@@ -9,6 +9,9 @@
  *   node tools/generate-selfhost-keys.mjs            # print .env lines
  *   node tools/generate-selfhost-keys.mjs >> .env    # append to .env
  *
+ * Without Node on the machine (the install itself needs only Docker):
+ *   docker run --rm -v "$PWD/tools:/tools:ro" node:22-alpine node /tools/generate-selfhost-keys.mjs >> .env
+ *
  * The community compose ships WORKING DEFAULT keys for local play (see
  * docker-compose.community.yml). Run this script and set the printed values
  * in .env before exposing an install to a network — the defaults are public

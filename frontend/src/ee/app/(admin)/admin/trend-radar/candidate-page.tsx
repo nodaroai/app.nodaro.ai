@@ -4,14 +4,11 @@
 // draft (the top post's clip is downloaded into it in the background) and
 // goes to the trend editor.
 
-import { useState } from "react"
 import { Link, useNavigate, useParams } from "react-router-dom"
 import { ArrowLeft, Check, ExternalLink, Loader2, Minus, Plus, X } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 import { formatDay, formatPlays, formatSeconds, platformName } from "./format"
 import { Card, ReadingsChart, StatusPill } from "./parts"
@@ -28,8 +25,6 @@ export default function AdminTrendCandidatePage() {
   const { data: c, isLoading, error } = useRadarCandidate(id)
   const watch = useWatchCandidate()
   const reject = useRejectCandidate()
-  const [rejecting, setRejecting] = useState(false)
-  const [reason, setReason] = useState("")
   // The declaration the admin confirms for the top post's link before its
   // clip is downloaded into the draft: the box starts unticked, every time.
   const approve = useApproveFlow(c)
@@ -69,15 +64,12 @@ export default function AdminTrendCandidatePage() {
       onError: (e) => toast.error(e instanceof Error ? e.message : "Could not update"),
     })
   }
+  // One click, no reason asked: "not interesting" is the reason.
   const onReject = () => {
     reject.mutate(
-      { id: c.id, reason: reason.trim() },
+      { id: c.id },
       {
-        onSuccess: () => {
-          setRejecting(false)
-          setReason("")
-          toast.success("Rejected.")
-        },
+        onSuccess: () => toast.success("Marked not interesting."),
         onError: (e) => toast.error(e instanceof Error ? e.message : "Could not reject"),
       },
     )
@@ -103,7 +95,7 @@ export default function AdminTrendCandidatePage() {
           <p className="text-sm text-muted-foreground">
             {c.summary ?? `First seen on ${c.firstSeen.name} · ${formatDay(c.firstSeen.firstSeenAt)}${c.soundName ? ` · sound "${c.soundName}"` : ""}`}
           </p>
-          {c.status === "rejected" && c.rejectReason && <p className="text-sm text-muted-foreground">Rejected: {c.rejectReason}</p>}
+          {c.status === "rejected" && <p className="text-sm text-muted-foreground">{c.rejectReason ? `Rejected: ${c.rejectReason}` : "Marked not interesting."}</p>}
         </div>
         <div className="flex flex-wrap gap-2">
           {c.status === "approved" && c.trendId ? (
@@ -111,7 +103,10 @@ export default function AdminTrendCandidatePage() {
           ) : (
             <>
               {c.status !== "rejected" && (
-                <Button variant="ghost" onClick={() => setRejecting(true)} disabled={busy}>Reject…</Button>
+                <Button variant="outline" onClick={onReject} disabled={busy}>
+                  {reject.isPending ? <Loader2 className="h-4 w-4 me-2 animate-spin" /> : <X className="h-4 w-4 me-2" />}
+                  Not interesting
+                </Button>
               )}
               {c.status !== "watching" && (
                 <Button variant="outline" onClick={onWatch} disabled={busy}>Keep watching</Button>
@@ -290,23 +285,6 @@ export default function AdminTrendCandidatePage() {
           </Card>
         </aside>
       </div>
-
-      <Dialog open={rejecting} onOpenChange={(open) => !busy && setRejecting(open)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Reject "{c.name}"</DialogTitle>
-            <DialogDescription>The reason stays on the candidate; the daily run stops reading it.</DialogDescription>
-          </DialogHeader>
-          <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why it is not a trend for us" maxLength={500} rows={3} aria-label="Reason" />
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setRejecting(false)} disabled={busy}>Cancel</Button>
-            <Button variant="destructive" onClick={onReject} disabled={busy || reason.trim().length === 0}>
-              {reject.isPending && <Loader2 className="h-4 w-4 me-2 animate-spin" />}
-              Reject
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   )
 }

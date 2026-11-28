@@ -213,8 +213,14 @@ describe("the decisions", () => {
     expect(state.attached).toEqual([])
   })
 
-  it("reject needs a reason and keeps it; watch puts it back", async () => {
-    expect((await app.inject({ method: "POST", url: `/v1/trend-radar/candidates/${CANDIDATE}/reject`, headers: asAdmin, payload: {} })).statusCode).toBe(400)
+  it("reject takes no reason (marked not interesting), or keeps the one given; watch puts it back", async () => {
+    const quick = await app.inject({ method: "POST", url: `/v1/trend-radar/candidates/${CANDIDATE}/reject`, headers: asAdmin, payload: {} })
+    expect(quick.statusCode).toBe(200)
+    expect(quick.json().data.status).toBe("rejected")
+    expect(state.candidates.get(CANDIDATE)!.reject_reason).toBeNull()
+    // A blank or too long reason is still refused.
+    expect((await app.inject({ method: "POST", url: `/v1/trend-radar/candidates/${CANDIDATE}/reject`, headers: asAdmin, payload: { reason: "  " } })).statusCode).toBe(400)
+    expect((await app.inject({ method: "POST", url: `/v1/trend-radar/candidates/${CANDIDATE}/reject`, headers: asAdmin, payload: { reason: "x".repeat(501) } })).statusCode).toBe(400)
     const rejected = await app.inject({ method: "POST", url: `/v1/trend-radar/candidates/${CANDIDATE}/reject`, headers: asAdmin, payload: { reason: "a filter, not a clip" } })
     expect(rejected.statusCode).toBe(200)
     expect(rejected.json().data.status).toBe("rejected")

@@ -211,6 +211,8 @@ For anything reachable by other people:
 
 1. Mint fresh auth keys — `node tools/generate-selfhost-keys.mjs >> .env`
    (JWT secret + anon + service keys must always come from the same run).
+   No Node on the machine? Run the same generator in Docker:
+   `docker run --rm -v "$PWD/tools:/tools:ro" node:22-alpine node /tools/generate-selfhost-keys.mjs >> .env`.
    A changed anon key needs only a restart — the container hands it to the
    browser at runtime (`/config.js`), no rebuild. This one is enforced: once
    `PUBLIC_URL` is anything but an address on this machine, the stack refuses

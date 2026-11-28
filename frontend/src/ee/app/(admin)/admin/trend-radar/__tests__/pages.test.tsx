@@ -3,7 +3,7 @@
  * run's tiles and the candidates as a gallery (or a table), asks the resource
  * for a status and filters and sorts the rest itself; a tile opens the viewer,
  * where the keys decide and move on; a candidate's "Open as draft trend" approves and goes to the
- * trend editor, "Reject" needs a reason; the settings page saves the draft
+ * trend editor, "Not interesting" rejects in one click; the settings page saves the draft
  * whole and only when something changed.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -217,7 +217,7 @@ describe("the queue", () => {
     expect(screen.queryByText("Tiny Desk")).not.toBeInTheDocument()
   })
 
-  it("a tile opens the viewer; W keeps watching and moves on, R rejects with a reason", async () => {
+  it("a tile opens the viewer; W keeps watching and moves on, R marks it not interesting in one press", async () => {
     renderAt("/admin/trend-radar")
     fireEvent.click(await screen.findByRole("button", { name: "Phone on the Train: 14 people, 430M views" }))
     const dialog = await screen.findByRole("dialog")
@@ -228,9 +228,8 @@ describe("the queue", () => {
     await waitFor(() => expect(within(screen.getByRole("dialog")).getByText(/^2 of 2/)).toBeInTheDocument())
 
     fireEvent.keyDown(window, { key: "r" })
-    fireEvent.change(await screen.findByRole("textbox", { name: "Reason" }), { target: { value: "Not for us" } })
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Reject" }))
-    await waitFor(() => expect(fake.reject).toHaveBeenCalledWith("c2", { reason: "Not for us" }))
+    await waitFor(() => expect(fake.reject).toHaveBeenCalledWith("c2"))
+    expect(screen.queryByRole("textbox", { name: "Reason" })).not.toBeInTheDocument()
   })
 
   it("the viewer opens a candidate as a draft trend; the arrows move between candidates", async () => {
@@ -342,16 +341,12 @@ describe("one candidate", () => {
     expect(screen.queryByText("trend editor")).not.toBeInTheDocument()
   })
 
-  it("Reject needs a reason and sends it", async () => {
+  it("Not interesting rejects in one click, without asking for a reason", async () => {
     renderAt("/admin/trend-radar/c1")
     await screen.findByRole("heading", { name: "Phone on the Train" })
-    fireEvent.click(screen.getByRole("button", { name: "Reject…" }))
-    const dialog = await screen.findByRole("dialog")
-    const confirm = within(dialog).getByRole("button", { name: "Reject" })
-    expect(confirm).toBeDisabled()
-    fireEvent.change(within(dialog).getByRole("textbox", { name: "Reason" }), { target: { value: "a filter, not a clip" } })
-    fireEvent.click(confirm)
-    await waitFor(() => expect(fake.reject).toHaveBeenCalledWith("c1", { reason: "a filter, not a clip" }))
+    fireEvent.click(screen.getByRole("button", { name: "Not interesting" }))
+    await waitFor(() => expect(fake.reject).toHaveBeenCalledWith("c1"))
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   })
 
   it("an approved candidate offers only its draft", async () => {

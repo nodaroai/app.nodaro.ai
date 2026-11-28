@@ -59,7 +59,9 @@ const listQuery = z.object({
 const idParams = z.object({ id: z.string().regex(UUID_RE, "Not a candidate id.") })
 const approveBody = z.strictObject({ confirmationId: z.string().uuid().optional() })
 
-const rejectBody = z.strictObject({ reason: z.string().trim().min(1).max(500) })
+/** The reason is optional: one click marks a candidate not interesting. */
+const rejectBody = z.strictObject({ reason: z.string().trim().min(1).max(500).optional() })
+const NOT_INTERESTING = "Not interesting"
 
 const sourceBody = z.strictObject({
   id: z.string().regex(UUID_RE).optional(),
@@ -251,14 +253,15 @@ export async function trendRadarRoutes(app: FastifyInstance): Promise<void> {
   app.post("/v1/trend-radar/candidates/:id/reject", { preHandler: adminSession }, async (req, reply) => {
     const p = idParams.safeParse(req.params)
     if (!p.success) return badRequest(reply, p.error)
-    const b = rejectBody.safeParse(req.body)
+    const b = rejectBody.safeParse(req.body ?? {})
     if (!b.success) return badRequest(reply, b.error)
+    const reason = b.data.reason ?? null
     try {
       const row = await readCandidateRow(p.data.id)
       if (!row) return reply.status(404).send({ error: { code: "not_found", message: "Candidate not found" } })
       if (row.status === "approved") return approvedAlready(reply)
-      const updated = await updateCandidate(row.id, { status: "rejected", rejectReason: b.data.reason, event: { event: "rejected", detail: b.data.reason } })
-      await audit(req, "reject_trend_candidate", "trend_radar_candidate", row.id, { reason: b.data.reason })
+      const updated = await updateCandidate(row.id, { status: "rejected", rejectReason: reason, event: { event: "rejected", detail: reason ?? NOT_INTERESTING } })
+      await audit(req, "reject_trend_candidate", "trend_radar_candidate", row.id, { reason })
       return { data: toCard(updated) }
     } catch (e) {
       return failed(reply, req, e, "Failed to reject the candidate")

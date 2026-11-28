@@ -129,7 +129,7 @@ export function useWatchCandidate() {
 export function useRejectCandidate() {
   const invalidate = useInvalidateRadar()
   return useMutation({
-    mutationFn: ({ id, reason }: { id: string; reason: string }) => radarClient.trendRadar.reject(id, { reason }),
+    mutationFn: ({ id }: { id: string }) => radarClient.trendRadar.reject(id),
     onSuccess: () => void invalidate(),
   })
 }

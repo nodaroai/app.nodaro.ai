@@ -2,18 +2,18 @@
 // player, and the three decisions beside them. After a decision it moves to
 // the next candidate in the queue's order, so a day's queue is decided in one
 // pass. Keys: ← → (or K J) move, A opens as a draft trend, W keeps watching,
-// R rejects, O opens the full review; Esc closes.
+// R marks it not interesting (one press, no reason asked), O opens the full
+// review; Esc closes.
 
 import { useEffect, useRef, useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
 import type { TrendCandidateCard, TrendCandidatePost } from "@nodaro/sdk/trend-radar"
-import { ChevronLeft, ChevronRight, ExternalLink, Loader2, Plus } from "lucide-react"
+import { ChevronLeft, ChevronRight, ExternalLink, Loader2, Plus, X } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Kbd } from "@/components/ui/kbd"
-import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 import { useApproveFlow } from "./approve-flow"
 import { formatDay, formatDayChange, formatPlays, formatSeconds, platformName } from "./format"
@@ -64,14 +64,9 @@ export function QueueViewer({ cards, openId, platform, onOpenId }: ViewerProps) 
   const approve = useApproveFlow(card ?? undefined)
   const watch = useWatchCandidate()
   const reject = useRejectCandidate()
-  const [rejecting, setRejecting] = useState(false)
-  const [reason, setReason] = useState("")
   const [postUrl, setPostUrl] = useState<string | null>(null)
-  const reasonRef = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
-    setRejecting(false)
-    setReason("")
     setPostUrl(null)
   }, [openId])
 
@@ -100,13 +95,14 @@ export function QueueViewer({ cards, openId, platform, onOpenId }: ViewerProps) 
       onError: (e) => toast.error(e instanceof Error ? e.message : "Could not update"),
     })
   }
+  // One click, no reason asked: "not interesting" is the reason.
   const onReject = () => {
-    if (!card || busy || !reason.trim()) return
+    if (!card || busy || card.status === "rejected" || !approve.open) return
     reject.mutate(
-      { id: card.id, reason: reason.trim() },
+      { id: card.id },
       {
         onSuccess: () => {
-          toast.success(`Rejected "${card.name}".`)
+          toast.success(`"${card.name}" marked not interesting.`)
           advance()
         },
         onError: (e) => toast.error(e instanceof Error ? e.message : "Could not reject"),
@@ -125,12 +121,6 @@ export function QueueViewer({ cards, openId, platform, onOpenId }: ViewerProps) 
       onError: (e) => toast.error(e instanceof Error ? e.message : "Could not approve"),
     })
   }
-  const startReject = () => {
-    if (!card || card.status === "rejected" || !approve.open) return
-    setRejecting(true)
-    requestAnimationFrame(() => reasonRef.current?.focus())
-  }
-
   // The keys read the latest handlers without re-binding on every render.
   const keys = useRef<(e: KeyboardEvent) => void>(() => undefined)
   keys.current = (e: KeyboardEvent) => {
@@ -143,7 +133,7 @@ export function QueueViewer({ cards, openId, platform, onOpenId }: ViewerProps) 
       k: () => go(-1),
       a: onApprove,
       w: onWatch,
-      r: startReject,
+      r: onReject,
       o: () => card && navigate(`/admin/trend-radar/${card.id}`),
     }
     const run = action[k]
@@ -254,7 +244,12 @@ export function QueueViewer({ cards, openId, platform, onOpenId }: ViewerProps) 
                         Open as draft trend
                       </Button>
                       {card.status !== "watching" && <Button variant="outline" onClick={onWatch} disabled={busy}>Keep watching</Button>}
-                      <Button variant="ghost" onClick={startReject} disabled={busy || rejecting}>Reject…</Button>
+                      {card.status !== "rejected" && (
+                        <Button variant="outline" onClick={onReject} disabled={busy}>
+                          {reject.isPending ? <Loader2 className="h-4 w-4 me-2 animate-spin" /> : <X className="h-4 w-4 me-2" />}
+                          Not interesting
+                        </Button>
+                      )}
                       <Button variant="ghost" asChild><Link to={`/admin/trend-radar/${card.id}`}>Full review</Link></Button>
                     </div>
                   </>
@@ -262,24 +257,11 @@ export function QueueViewer({ cards, openId, platform, onOpenId }: ViewerProps) 
                   <Button variant="outline" asChild><Link to={`/admin/trend-radar/${card.id}`}>Full review</Link></Button>
                 )}
 
-                {rejecting && (
-                  <div className="space-y-2">
-                    <Textarea ref={reasonRef} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why it is not a trend for us" maxLength={500} rows={2} aria-label="Reason" />
-                    <div className="flex gap-2">
-                      <Button variant="destructive" size="sm" onClick={onReject} disabled={busy || !reason.trim()}>
-                        {reject.isPending && <Loader2 className="h-4 w-4 me-2 animate-spin" />}
-                        Reject
-                      </Button>
-                      <Button variant="outline" size="sm" onClick={() => setRejecting(false)} disabled={busy}>Cancel</Button>
-                    </div>
-                  </div>
-                )}
-
                 <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
                   <span><Kbd>←</Kbd> <Kbd>→</Kbd> move</span>
                   <span><Kbd>A</Kbd> draft</span>
                   <span><Kbd>W</Kbd> watch</span>
-                  <span><Kbd>R</Kbd> reject</span>
+                  <span><Kbd>R</Kbd> not interesting</span>
                   <span><Kbd>O</Kbd> full review</span>
                   <span>Click outside the video for the keys to work.</span>
                 </p>

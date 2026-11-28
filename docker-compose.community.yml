@@ -32,6 +32,8 @@
 #      defaults, naming each variable and this command. On localhost it
 #      starts and logs a warning — port 3000 below is published on every
 #      network interface, so mint your own before anyone else can reach it.
+#      Without Node on this machine, run the generator in Docker instead:
+#        docker run --rm -v "$PWD/tools:/tools:ro" node:22-alpine node /tools/generate-selfhost-keys.mjs >> .env
 #   2. Set POSTGRES_PASSWORD, DATABASE_URL, and the MinIO credentials
 #      (R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY) to fresh values.
 #   Changing SUPABASE_ANON_KEY (or PUBLIC_URL) needs only a restart — the
