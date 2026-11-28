@@ -21,8 +21,8 @@ const map: LocaleCatalogMap = {
   "fuji-pro-400h": { description: "ירוקים ושמיים בגווני פסטל" },
   "cinestill-800t": { description: "פילם טונגסטן עם הילה אדומה" },
   "bleach-bypass": { label: "Bleach Bypass", description: "קונטרסט גבוה, מופחת רוויה" },
-  "technicolor": { label: "Technicolor תלת־פסי", description: "Technicolor רטרו תוסס" },
-  "two-strip-technicolor": { label: "Technicolor דו־פסי", description: "Technicolor אדום־כחול של שנות ה־20 וה־30" },
+  "technicolor": { label: "Technicolor", description: "Technicolor רטרו תוסס" },
+  "two-strip-technicolor": { label: "Technicolor מוקדם", description: "Technicolor אדום־כחול של שנות ה־20 וה־30" },
   "eastman-color": { description: "פילם חמים דהוי של שנות ה־50/60" },
   "hand-tinted": { label: "צבוע ביד", description: "שחור־לבן שנצבע ביד" },
   "agfa-orwo": { description: "ירוקים קרירים מזרח־אירופאיים" },
@@ -39,11 +39,11 @@ const map: LocaleCatalogMap = {
   "lifestyle-warm-magazine": { label: "מגזין לייפסטייל חמים", description: "גריידינג אדיטוריאלי חמים ומודרני" },
   "kodachrome-64": { description: "אדומים רוויים וחמימות זהובה" },
   "ektachrome-100": { description: "כחולים נקיים וקרירים, צלילות של פילם שקופיות" },
-  "kodak-tri-x-400": { description: "צילום עיתונאי שחור־לבן עם גרגירים בולטים" },
-  "aerochrome": { description: "עלווה סוריאליסטית בגווני ורוד ומג׳נטה" },
-  "fuji-instax": { description: "פילם מיידי בגווני פסטל רכים" },
+  "kodak-tri-x-400": { label: "Kodak Tri-X 400", description: "צילום עיתונאי שחור־לבן עם גרגירים בולטים" },
+  "aerochrome": { label: "Aerochrome", description: "עלווה סוריאליסטית בגווני ורוד ומג׳נטה" },
+  "fuji-instax": { label: "Fuji Instax", description: "פילם מיידי בגווני פסטל רכים" },
   "cinestill-50d": { description: "פילם קולנוע לאור יום" },
-  "expired-film": { label: "פילם פג תוקף / חשוף לאור", description: "שינויי צבע ודליפות אור" },
+  "expired-film": { label: "פילם פג תוקף", description: "שינויי צבע ודליפות אור" },
 }
 
 export default map
