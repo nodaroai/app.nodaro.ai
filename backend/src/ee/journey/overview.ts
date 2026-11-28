@@ -50,7 +50,8 @@ export interface OverviewInput {
   readonly last30Days: JobCounts
   readonly milestones: Milestones
   readonly health: Health
-  readonly healthWeekAgo: Health
+  /** `null` for an account that did not exist a week ago. */
+  readonly healthWeekAgo: Health | null
 }
 
 export function buildOverview(input: OverviewInput) {
@@ -64,8 +65,8 @@ export function buildOverview(input: OverviewInput) {
     milestones: input.milestones,
     health: {
       ...input.health,
-      weekAgo: { score: input.healthWeekAgo.score },
-      change: input.health.score - input.healthWeekAgo.score,
+      weekAgo: input.healthWeekAgo ? { score: input.healthWeekAgo.score } : null,
+      change: input.healthWeekAgo ? input.health.score - input.healthWeekAgo.score : null,
     },
   }
 }

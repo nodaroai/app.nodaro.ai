@@ -5,6 +5,7 @@ const store = vi.hoisted(() => ({
   upsertSession: vi.fn().mockResolvedValue({ rejected: false, userId: null }),
   insertPageviews: vi.fn().mockResolvedValue(undefined),
   linkVisitor: vi.fn().mockResolvedValue(2),
+  hasVisits: vi.fn().mockResolvedValue(true),
   recordJourneyEvent: vi.fn().mockResolvedValue(true),
   refreshTouches: vi.fn().mockResolvedValue(undefined),
   touchSession: vi.fn().mockResolvedValue(true),
@@ -195,10 +196,40 @@ describe("POST /v1/journey/identify", () => {
     profile.createdAt = new Date().toISOString()
     const app = await build(USER)
     const res = await app.inject({ method: "POST", url: "/v1/journey/identify", payload: { visitorId: VISITOR } })
-    expect(res.statusCode).toBe(204)
+    expect(res.json()).toEqual({ linked: true })
     expect(store.linkVisitor).toHaveBeenCalledWith(VISITOR, USER)
     expect(store.recordJourneyEvent).toHaveBeenCalledWith(USER, "signup")
     expect(store.refreshTouches).toHaveBeenCalledWith(USER)
+    await app.close()
+  })
+
+  it("says the browser is not linked when nothing of it is stored, and records no sign-in", async () => {
+    vi.clearAllMocks()
+    store.linkVisitor.mockResolvedValueOnce(0)
+    store.hasVisits.mockResolvedValueOnce(false)
+    const app = await build(USER)
+    const res = await app.inject({ method: "POST", url: "/v1/journey/identify", payload: { visitorId: VISITOR } })
+    expect(res.json()).toEqual({ linked: false })
+    expect(store.recordJourneyEvent).not.toHaveBeenCalled()
+    await app.close()
+  })
+
+  it("a browser whose visits are all another account's is linked: there is nothing to ask again", async () => {
+    vi.clearAllMocks()
+    store.linkVisitor.mockResolvedValueOnce(0)
+    const app = await build(USER)
+    const res = await app.inject({ method: "POST", url: "/v1/journey/identify", payload: { visitorId: VISITOR } })
+    expect(res.json()).toEqual({ linked: true })
+    await app.close()
+  })
+
+  it("says so when the write fails, and never fails the page", async () => {
+    vi.clearAllMocks()
+    store.linkVisitor.mockRejectedValueOnce(new Error("db down"))
+    const app = await build(USER)
+    const res = await app.inject({ method: "POST", url: "/v1/journey/identify", payload: { visitorId: VISITOR } })
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toEqual({ linked: false })
     await app.close()
   })
 

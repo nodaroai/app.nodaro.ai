@@ -45,6 +45,13 @@ function localDay(value: string): Date | null {
   return Number.isNaN(d.getTime()) ? null : d
 }
 
+/** The local day of a moment, as a date input holds it. */
+export function localDayOf(iso: string): string {
+  const d = new Date(iso)
+  const two = (n: number) => String(n).padStart(2, "0")
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`
+}
+
 /** From/To dates as a range (To's whole day included); null when To comes before From. */
 export function customRange(fromDay: string, toDay: string): SignupRange | null {
   const from = localDay(fromDay)

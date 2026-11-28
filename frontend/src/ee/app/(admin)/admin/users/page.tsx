@@ -1,13 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react"
-import { useNavigate, useSearchParams } from "react-router-dom"
+import { useNavigate } from "react-router-dom"
 import { Loader2, Search } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { SortHeader } from "@/components/ui/sort-header"
 import {
   useAdminUsers,
   USER_SORT_DEFAULT_DIR,
-  type SortDir,
   type UserSortBy,
 } from "@/ee/hooks/queries/use-admin-queries"
 import { useAdminBlocks } from "@/ee/hooks/queries/use-admin-access"
@@ -19,16 +17,17 @@ import { useUsersLinkage } from "@/ee/components/admin/users-linkage/use-users-l
 import { sameTarget, visibleUsers } from "@/ee/components/admin/users-linkage/linkage-model"
 import type { ActiveTarget, LinkageCluster } from "@/ee/components/admin/users-linkage/types"
 import "@/ee/components/admin/users-linkage/users-linkage.css"
-import { useFirstTouches, useJourneySources, useSourceMembers, type SignupRange } from "@/ee/components/admin/journey/source-api"
+import { useFirstTouches, useJourneySources, useSourceMembers } from "@/ee/components/admin/journey/source-api"
 import { isUnknownSource } from "@/ee/components/admin/journey/sources"
 import { FirstTouchFilter } from "@/ee/components/admin/journey/channel-badge"
 import { FIRST_TOUCH_UNKNOWN } from "@/ee/components/admin/journey/channels"
 import { UserRow, type RowLinkage } from "./user-row"
 import { useDeploymentPayerMode } from "./user-admin-helpers"
+import { UsersTableHead } from "./users-table-head"
+import { useUserFilters } from "./use-user-filters"
 import { MapFallback, ViewToggle, type UsersView } from "./view-toggle"
 import { AtRiskButton } from "./at-risk-button"
 import { SignupRangeFilter } from "./signup-range-filter"
-import { ALL_TIME, type SignupPreset } from "./signup-range"
 import { SourceBar } from "./source-bar"
 import { SourceWorthTable } from "./source-worth-table"
 
@@ -56,26 +55,20 @@ function readStoredView(): UsersView {
 export default function AdminUsersPage() {
   const { user: currentUser, role: currentUserRole } = useAuth()
   const { payerMode, ready: surfaceReady } = useDeploymentPayerMode()
-  // The badge only: the expanded row reads each account's real state itself.
+  // The badge only: the account's own page reads its real state itself.
   const { data: blocks } = useAdminBlocks()
   const blockedIds = useMemo(() => new Set((blocks?.users ?? []).map((b) => b.userId)), [blocks])
   // Quietly stopped accounts wear a badge in the row and a held screen on the
   // map: the owner should not have to open each account to learn it.
   const quietIds = useMemo(() => new Set((blocks?.quiet ?? []).map((q) => q.userId)), [blocks])
-  const [page, setPage] = useState(0)
-  const [searchQuery, setSearchQuery] = useState("")
-  // The search runs on the server over every user, so wait for a pause in
-  // typing rather than querying on each keystroke.
-  const [debouncedSearch, setDebouncedSearch] = useState("")
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(searchQuery.trim())
-      setPage(0)
-    }, 300)
-    return () => clearTimeout(timer)
-  }, [searchQuery])
+  const {
+    page, setPage, searchQuery, setSearchQuery, debouncedSearch, sortBy, setSortBy, sortDir, setSortDir,
+    firstTouch, setFirstTouch, sourceKey, setSourceKey, signupPreset, signupRange, pickSignupRange,
+    linkParams, linkedRange, linksToFilter,
+  } = useUserFilters()
   // The map opens first (owner's call, 2026-10-13); a switch is remembered on this browser.
-  const [view, setViewRaw] = useState<UsersView>(() => readStoredView())
+  // A link that filters opens the table it filters, and leaves the remembered choice alone.
+  const [view, setViewRaw] = useState<UsersView>(() => (linksToFilter ? "table" : readStoredView()))
   const setView = useCallback((v: UsersView) => {
     setViewRaw(v)
     try {
@@ -85,35 +78,6 @@ export default function AdminUsersPage() {
     }
   }, [])
   const navigate = useNavigate()
-  const [sortBy, setSortBy] = useState<UserSortBy>("created_at")
-  const [sortDir, setSortDir] = useState<SortDir>("desc")
-  // The first-touch channel filter (browser-direct source only: the payer route has no such filter).
-  const [firstTouch, setFirstTouchRaw] = useState("")
-  // A source chip of "Where they came from" (a source key, backend touch-source.ts); it and the channel menu exclude each other.
-  // A link from Site Analytics names a source and a sign-up start (`?source=<key>&from=<iso>`).
-  const [linkParams] = useSearchParams()
-  const linkedFrom = linkParams.get("from")
-  const linkedRange: SignupRange | null =
-    linkedFrom && Number.isFinite(Date.parse(linkedFrom)) ? { from: new Date(linkedFrom).toISOString(), to: null } : null
-  const [sourceKey, setSourceKeyRaw] = useState<string | null>(() => linkParams.get("source"))
-  const setFirstTouch = (value: string) => {
-    setFirstTouchRaw(value)
-    setSourceKeyRaw(null)
-    setPage(0)
-  }
-  const setSourceKey = (key: string | null) => {
-    setSourceKeyRaw(key)
-    setFirstTouchRaw("")
-    setPage(0)
-  }
-  // The sign-up range of the table and of the source counts.
-  const [signupPreset, setSignupPreset] = useState<SignupPreset>(linkedRange ? "custom" : "all")
-  const [signupRange, setSignupRange] = useState<SignupRange>(linkedRange ?? ALL_TIME)
-  const pickSignupRange = (preset: SignupPreset, range: SignupRange) => {
-    setSignupPreset(preset)
-    setSignupRange(range)
-    setPage(0)
-  }
   // Sources live on the journey, read through the backend (browser-direct only: the payer route has none).
   const touchesOn = surfaceReady && !payerMode
   const sources = useJourneySources(signupRange, touchesOn)
@@ -148,17 +112,17 @@ export default function AdminUsersPage() {
       : { from: signupRange.from, to: signupRange.to, ids: serverSource ? (members.data?.ids ?? []) : null },
   )
   const membersPending = serverSource !== null && members.data === undefined
+  // A source is chosen, but this database cannot say who came from it yet.
+  const sourceUnavailable = serverSource !== null && members.data?.unavailable === true
 
   // A direct link (`?user=<id>`, e.g. from "Signed in now") opens that person's page.
-  const [searchParams] = useSearchParams()
-  const linkedId = searchParams.get("user")
-  // That person now has a page of their own: the link goes straight to it.
+  const linkedId = linkParams.get("user")
   useEffect(() => {
     if (linkedId) navigate(`/admin/users/${encodeURIComponent(linkedId)}`, { replace: true })
   }, [linkedId, navigate])
   // "Show on map" from the per-user dashboard (`?map=<email>`): the map opens
   // with the address in the search box, as a row's own "Show on map" does.
-  const mapQuery = searchParams.get("map")
+  const mapQuery = linkParams.get("map")
   useEffect(() => {
     if (!mapQuery) return
     setSearchQuery(mapQuery)
@@ -166,7 +130,6 @@ export default function AdminUsersPage() {
   }, [mapQuery, setView])
   // While a source's ids load, the rows on screen belong to the last filter: show none.
   const shownUsers = membersPending ? [] : users
-  const listedUsers = shownUsers
 
   // Linked-account marking. Only where the free signup grant exists (credits
   // on, nobody paying for everyone); and the page stays exactly as it was
@@ -241,12 +204,11 @@ export default function AdminUsersPage() {
     forgetPointer()
   }
 
-  const filteredUsers = visibleUsers(listedUsers, marks, {
+  const filteredUsers = visibleUsers(shownUsers, marks, {
     onlyFlagged: linkage ? onlyFlagged : false,
     clusterId: selectedCluster ? selectedCluster.id : null,
   })
   const filtering = (linkage !== null && (onlyFlagged || selectedCluster !== null)) || firstTouch !== "" || sourceKey !== null || signupPreset !== "all"
-  // The last column opens the per-user dashboard.
   const columnCount = payerMode ? 8 : markedLayout ? 12 : 11
 
   // A row opens the account's own dashboard page.
@@ -337,7 +299,7 @@ export default function AdminUsersPage() {
       {touchesOn && (
         <>
           <div className="mb-3 flex flex-wrap items-center gap-3">
-            <SignupRangeFilter preset={signupPreset} onChange={pickSignupRange} />
+            <SignupRangeFilter preset={signupPreset} initialFrom={linkedRange?.from ?? null} onChange={pickSignupRange} />
             {!flaggedSwitchShown && <AtRiskButton />}
           </div>
           <SourceBar data={sources.data} selectedKey={sourceKey} onSelect={setSourceKey} />
@@ -384,101 +346,18 @@ export default function AdminUsersPage() {
           Role/Joined columns with no scrollbar. */}
       <div className="border rounded-lg overflow-x-auto">
         <table className="w-full text-sm">
-          <thead className="bg-muted/50">
-            {payerMode ? (
-              /* Under a payer the rows come from GET /v1/admin/users, which
-                 orders by join date and takes no sort parameter — so these are
-                 plain headers, not arrows that would do nothing when clicked.
-                 The three allowance columns replace the four credit columns. */
-              <tr>
-                <th className="w-8 px-2 py-2" />
-                <th className="text-left px-3 py-2 font-medium">Email</th>
-                <th className="text-left px-3 py-2 font-medium">Name</th>
-                <th className="text-left px-3 py-2 font-medium">Tier</th>
-                <th className="text-right px-3 py-2 font-medium">Granted</th>
-                <th className="text-right px-3 py-2 font-medium">Remaining</th>
-                <th className="text-right px-3 py-2 font-medium">Spent</th>
-                <th className="text-left px-3 py-2 font-medium">Signed up</th>
-              </tr>
-            ) : (
-            <tr>
-              <th className="w-8 px-2 py-2" />
-              <SortHeader
-                label="Email"
-                field="email"
-                active={sortBy === "email"}
-                dir={sortDir}
-                onSort={handleSort}
-              />
-              <th className="text-left px-3 py-2 font-medium">Name</th>
-              <SortHeader
-                label="Tier"
-                field="tier"
-                active={sortBy === "tier"}
-                dir={sortDir}
-                onSort={handleSort}
-              />
-              <SortHeader
-                label="Sub CR"
-                field="subscription_credits"
-                align="right"
-                active={sortBy === "subscription_credits"}
-                dir={sortDir}
-                onSort={handleSort}
-              />
-              <SortHeader
-                label="Topup CR"
-                field="topup_credits"
-                align="right"
-                active={sortBy === "topup_credits"}
-                dir={sortDir}
-                onSort={handleSort}
-              />
-              <SortHeader
-                label="Total"
-                field="total_credits"
-                align="right"
-                active={sortBy === "total_credits"}
-                dir={sortDir}
-                onSort={handleSort}
-              />
-              <SortHeader
-                label="Daily Spent"
-                field="daily_spent_credits"
-                align="right"
-                active={sortBy === "daily_spent_credits"}
-                dir={sortDir}
-                onSort={handleSort}
-              />
-              <SortHeader
-                label="Signed up"
-                field="created_at"
-                active={sortBy === "created_at"}
-                dir={sortDir}
-                onSort={handleSort}
-              />
-              <th className="text-left px-3 py-2 font-medium whitespace-nowrap">Source</th>
-              <th className="text-left px-3 py-2 font-medium whitespace-nowrap">Last visit from</th>
-              {markedLayout && <th className="text-left px-2 py-2 font-medium">Signals</th>}
-            </tr>
-            )}
-          </thead>
+          <UsersTableHead payerMode={payerMode} markedLayout={markedLayout} sortBy={sortBy} sortDir={sortDir} onSort={handleSort} />
           <tbody>
             {filteredUsers.map((user) => (
               <UserRow
                 key={user.id}
                 user={user}
                 onOpen={() => openUser(user.id)}
-                onCreditsAdjusted={loadUsers}
-                currentUserRole={currentUserRole}
-                currentUserId={currentUser?.id ?? ""}
                 isBlocked={blockedIds.has(user.id)}
                 isQuietStopped={quietIds.has(user.id)}
-                columnCount={columnCount}
                 linkage={rowLinkage(user.id)}
                 touch={payerMode ? undefined : (touches[user.id] ?? null)}
                 signalsPending={linkageLoading && !linkage}
-                onShowOnMap={showOnMap}
               />
             ))}
             {filteredUsers.length === 0 && (
@@ -486,6 +365,8 @@ export default function AdminUsersPage() {
                 <td colSpan={columnCount} className="px-3 py-8 text-center text-muted-foreground">
                   {membersPending
                     ? "Finding the users from this source…"
+                    : sourceUnavailable
+                    ? "The source counts are not on this database yet, so this source's users cannot be listed."
                     : debouncedSearch
                     ? "No users match your search."
                     : filtering

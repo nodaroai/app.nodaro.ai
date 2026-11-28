@@ -59,8 +59,9 @@ export interface HealthView {
   readonly score: number
   readonly reasons: readonly { readonly rule: string; readonly points: number; readonly text: string }[]
   readonly nextAction: { readonly kind: ActionKind; readonly label: string }
-  readonly weekAgo: { readonly score: number }
-  readonly change: number
+  /** Null for an account that did not exist a week ago. */
+  readonly weekAgo: { readonly score: number } | null
+  readonly change: number | null
 }
 
 export interface OverviewResponse {

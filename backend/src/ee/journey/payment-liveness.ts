@@ -8,12 +8,11 @@ import type { PaidEventRow, PaymentRow } from "./dashboard-reads.js"
  * or test mode; only the Stripe object does, and the journey records a payment
  * step (`paid`, keyed `paid:<payment id>`) for live events only
  * (billing/analytics/purchase-event.ts). A row is:
- *  - `live` when its payment id has that step, or the Stripe object read for
- *    it (an invoice) says `livemode: true`, or its id is a live-mode checkout
- *    session (`cs_live_…`);
- *  - `test` only on positive evidence: the Stripe object read for it says
- *    `livemode: false`, or its id is a test-mode checkout session
- *    (`cs_test_…`);
+ *  - `live` when its payment id has that step, or Stripe, asked about it
+ *    (payment-modes.ts, or an invoice read), says so, or its id is a live-mode
+ *    checkout session (`cs_live_…`);
+ *  - `test` only on positive evidence: Stripe, asked about it, says so, or its
+ *    id is a test-mode checkout session (`cs_test_…`);
  *  - `unverified` otherwise. It still counts as revenue and is flagged, with
  *    the reason (`unverifiedWhy`): it predates the first live payment step
  *    the journey recorded, or it has no step although it came later (the step
@@ -39,6 +38,8 @@ export interface LiveSet {
   readonly categories: ReadonlyMap<string, string | null>
   /** The first live payment step recorded on this database; `null` before any. */
   readonly trackingStart: string | null
+  /** What Stripe answered about a payment's mode, by id (payment-modes.ts): `true` live, `false` test. */
+  readonly modes?: ReadonlyMap<string, boolean>
 }
 
 type LivenessRow = Pick<PaymentRow, "stripe_transaction_id" | "created_at"> & { readonly type?: string | null }
@@ -68,6 +69,8 @@ function modeOfId(id: string | null): boolean | null {
   if (!id) return null
   if (id.startsWith("cs_live_")) return true
   if (id.startsWith("cs_test_")) return false
+  // A row written by hand as a test: no Stripe id starts so.
+  if (/^test[_-]/.test(id)) return false
   return null
 }
 
@@ -76,7 +79,8 @@ function modeOfId(id: string | null): boolean | null {
  * read (an invoice), else `null`.
  */
 export function livenessOf(row: LivenessRow, live: LiveSet, livemode: boolean | null = null): Liveness {
-  const mode = livemode ?? modeOfId(row.stripe_transaction_id)
+  const asked = row.stripe_transaction_id ? live.modes?.get(row.stripe_transaction_id) : undefined
+  const mode = livemode ?? modeOfId(row.stripe_transaction_id) ?? asked ?? null
   if (mode === true) return "live"
   if (mode === false) return "test"
   if (row.type === "refund") return "unverified"

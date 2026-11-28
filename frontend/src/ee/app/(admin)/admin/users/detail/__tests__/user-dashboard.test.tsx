@@ -322,12 +322,27 @@ describe("per-user dashboard", () => {
     expect(within(payments).getByText("not verified as live: no live payment was recorded")).toBeInTheDocument()
   })
 
+  it("names no score of a week ago for an account that did not exist then", () => {
+    const overview = makeOverview()
+    h.overview = { ...overview, health: { ...overview.health, weekAgo: null, change: null } }
+    renderPage()
+    expect(section("Health")).toHaveTextContent("joined less than a week ago")
+  })
+
+  it("keeps the summary sections in sight, above the tabs, whichever tab is open", async () => {
+    renderPage("#storage")
+    const tabs = screen.getByRole("tablist", { name: "Account tools" })
+    for (const name of ["Health", "Messages to this user", "Profitability", "When they were here"]) {
+      expect(section(name).compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    }
+  })
+
   it("switches tabs and keeps the choice in the address", async () => {
     renderPage()
     await userEvent.click(screen.getByRole("tab", { name: "Payments" }))
     expect(screen.getByTestId("hash")).toHaveTextContent("#payments")
     expect(section("Payments")).toBeInTheDocument()
-    expect(querySection("Health")).toBeNull()
+    expect(section("Health")).toBeInTheDocument()
     expect(querySection("Credits & plan")).toBeNull()
 
     await userEvent.click(screen.getByRole("tab", { name: "All" }))
@@ -339,7 +354,7 @@ describe("per-user dashboard", () => {
     renderPage("#storage")
     expect(screen.getByRole("tab", { name: "Storage" })).toHaveAttribute("aria-selected", "true")
     expect(section("Storage")).toBeInTheDocument()
-    expect(querySection("Messages to this user")).toBeNull()
+    expect(querySection("Payments")).toBeNull()
   })
 
   it("gives the Access panel free credits only where they exist, and says when the viewer is a super admin", () => {
@@ -404,7 +419,7 @@ describe("per-user dashboard", () => {
     await userEvent.click(within(section("Health")).getByRole("button", { name: "Offer credits or a plan" }))
     expect(screen.getByTestId("hash")).toHaveTextContent("#credits")
     expect(section("Credits & plan")).toBeInTheDocument()
-    expect(querySection("Health")).toBeNull()
+    expect(querySection("Storage")).toBeNull()
   })
 
   it("links a failures action to their jobs", () => {

@@ -16,6 +16,7 @@ const ALICE_ID = "00000000-0000-4000-8000-0000000000f1"
 const BOB_ID = "00000000-0000-4000-8000-0000000000f2"
 
 const h = vi.hoisted(() => ({
+  membersUnavailable: false,
   users: [] as AdminUser[],
   usersCalls: [] as Array<{ firstTouch: string; filters: AdminUsersFilters }>,
   sourcesCalls: [] as SignupRange[],
@@ -57,7 +58,7 @@ vi.mock("@/ee/components/admin/journey/source-api", () => ({
   },
   useSourceMembers: (q: SourceMembersQuery | null) => {
     h.membersCalls.push(q)
-    return { data: q ? { unavailable: false, ids: [BOB_ID], total: 1 } : undefined }
+    return { data: !q ? undefined : h.membersUnavailable ? { unavailable: true, ids: [], total: 0 } : { unavailable: false, ids: [BOB_ID], total: 1 } }
   },
   useFirstTouches: () => ({
     data: {
@@ -121,6 +122,7 @@ beforeEach(() => {
   localStorage.setItem("nodaro-admin-users-view", "table")
   h.users = [makeUser(ALICE_ID, "alice@x.test"), makeUser(BOB_ID, "bob@x.test")]
   h.usersCalls.length = 0
+  h.membersUnavailable = false
   h.sourcesCalls.length = 0
   h.membersCalls.length = 0
   h.sources = {
@@ -197,6 +199,21 @@ describe("a link from Site Analytics", () => {
     const from = "2026-11-01T00:00:00.000Z"
     renderPage(`/admin/users?source=${encodeURIComponent("ai-assistant:chatgpt")}&from=${encodeURIComponent(from)}`)
     expect(lastMembersCall()).toMatchObject({ key: "ai-assistant:chatgpt", range: { from, to: null } })
+  })
+
+  it("opens the table it filters even where the map is the remembered view, and shows the start", () => {
+    localStorage.setItem("nodaro-admin-users-view", "map")
+    renderPage("/admin/users?from=" + encodeURIComponent(new Date(2026, 10, 3, 9).toISOString()))
+    expect(screen.getByText("alice@x.test").closest("tr")).not.toBeNull()
+    expect(screen.getByLabelText("Signed up from")).toHaveValue("2026-11-03")
+    expect(localStorage.getItem("nodaro-admin-users-view")).toBe("map")
+  })
+
+  it("says why the table is empty while the database cannot list a source", () => {
+    h.membersUnavailable = true
+    h.users = []
+    renderPage("/admin/users?source=" + encodeURIComponent("ai-assistant:chatgpt"))
+    expect(screen.getByText(/not on this database yet, so this source/)).toBeInTheDocument()
   })
 
   it("ignores a start that is no date", () => {

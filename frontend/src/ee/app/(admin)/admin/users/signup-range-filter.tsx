@@ -1,17 +1,20 @@
 import { useState } from "react"
 import { Input } from "@/components/ui/input"
 import type { SignupRange } from "@/ee/components/admin/journey/source-api"
-import { customRange, presetRange, SIGNUP_PRESETS, type SignupPreset } from "./signup-range"
+import { customRange, localDayOf, presetRange, SIGNUP_PRESETS, type SignupPreset } from "./signup-range"
 
 /** Today / 7 days / 30 days / All time, or From and To dates: the sign-up range of the table and its counts. */
 export function SignupRangeFilter({
   preset,
+  initialFrom = null,
   onChange,
 }: {
   readonly preset: SignupPreset
+  /** The start (ISO) a link opened the page with: shown in the From field. */
+  readonly initialFrom?: string | null
   readonly onChange: (preset: SignupPreset, range: SignupRange) => void
 }) {
-  const [fromDay, setFromDay] = useState("")
+  const [fromDay, setFromDay] = useState(() => (initialFrom ? localDayOf(initialFrom) : ""))
   const [toDay, setToDay] = useState("")
   const [invalid, setInvalid] = useState(false)
 

@@ -9,7 +9,7 @@
  * paying for everyone) while its super-admin power follows the viewer's role.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { render, screen, within } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import { MemoryRouter, Route, Routes, useParams } from "react-router-dom"
 import userEvent from "@testing-library/user-event"
 import type { AdminUser } from "@/ee/hooks/queries/use-admin-queries"
@@ -188,6 +188,32 @@ describe("opening a row", () => {
     renderPage()
     await user.click(screen.getByText("bob@x.test"))
     expect(screen.getByTestId("user-dashboard")).toHaveTextContent(BOB_ID)
+  })
+
+  it("opens from anywhere in the row", async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(within(rowOf("bob@x.test")).getByText("free"))
+    expect(screen.getByTestId("user-dashboard")).toHaveTextContent(BOB_ID)
+  })
+
+  it("offers the email as a link, for the keyboard and a new tab", () => {
+    renderPage()
+    expect(screen.getByRole("link", { name: "bob@x.test" })).toHaveAttribute("href", `/admin/users/${BOB_ID}`)
+  })
+
+  it("stays put when the click ends a drag over text being copied", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 })
+    renderPage()
+    const selection = vi.spyOn(window, "getSelection").mockReturnValue({ toString: () => "bob@x.test" } as Selection)
+    fireEvent.click(screen.getByText("bob@x.test"), { detail: 1 })
+    fireEvent.click(within(rowOf("bob@x.test")).getByText("free"), { detail: 1 })
+    expect(screen.queryByTestId("user-dashboard")).toBeNull()
+    // Enter on the link is no drag: it follows, whatever is selected.
+    screen.getByRole("link", { name: "bob@x.test" }).focus()
+    await user.keyboard("{Enter}")
+    selection.mockRestore()
+    expect(screen.getByTestId("user-dashboard")).toBeInTheDocument()
   })
 })
 

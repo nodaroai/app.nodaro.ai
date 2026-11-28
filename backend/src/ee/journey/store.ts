@@ -144,6 +144,13 @@ export async function insertPageviews(sessionId: string, visitorId: string, user
   if (error) throw new Error(error.message)
 }
 
+/** Any visit of this browser is stored. */
+export async function hasVisits(visitorId: string): Promise<boolean> {
+  const { data, error } = await supabase.from("visitor_sessions").select("id").eq("visitor_id", visitorId).limit(1)
+  if (error) throw new Error(error.message)
+  return (data?.length ?? 0) > 0
+}
+
 /** Moves a browser's earlier visits to its account; returns how many visits moved. */
 export async function linkVisitor(visitorId: string, userId: string): Promise<number> {
   const { data, error } = await supabase.rpc("link_visitor_to_user", { p_visitor_id: visitorId, p_user_id: userId })

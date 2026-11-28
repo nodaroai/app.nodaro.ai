@@ -94,6 +94,52 @@ function healthHistory(parts: Awaited<ReturnType<typeof readHistoryParts>>, prof
   }
 }
 
+/** The overview of an account; `null` when it does not exist. */
+async function loadOverview(userId: string) {
+  const columns = hasCredits() ? "id, email, created_at, subscription_credits, topup_credits" : "id, email, created_at"
+  const profile = await readOptional<OverviewProfile>(supabase.from("profiles").select(columns).eq("id", userId).maybeSingle())
+  if (!profile) return null
+  const now = Date.now()
+  const weekAgo = now - 7 * DAY_MS
+  const thirtyDaysAgo = new Date(now - 30 * DAY_MS).toISOString()
+  const visitStarts = readVisitStarts(userId, new Date(now - HEALTH_WINDOW_DAYS * DAY_MS).toISOString())
+  const parts = readHistoryParts(userId, visitStarts)
+  const nowRead = readHealthMoment(userId, now, false, visitStarts)
+  const lastJobAt = nowRead.then((m) => m.lastJobAt)
+  const [consent, allTime, last30Days, milestoneJobs, activity, steps, freeCredits, momentNow, momentWeekAgo, historyParts] = await Promise.all([
+    readConsent(userId),
+    readJobCounts(userId, null, lastJobAt),
+    readJobCounts(userId, thirtyDaysAgo, lastJobAt),
+    readMilestoneJobs(userId),
+    readEarlyActivity(userId, profile.created_at),
+    readFirstSteps(userId),
+    hasCredits() ? readFreeCreditFacts(userId) : Promise.resolve(null),
+    nowRead,
+    readHealthMoment(userId, weekAgo, hasCredits(), visitStarts),
+    parts,
+  ])
+  const history = healthHistory(historyParts, profile, milestoneJobs)
+  return buildOverview({
+    email: profile.email,
+    consent,
+    allTime,
+    last30Days,
+    milestones: buildMilestones({
+      successes: milestoneJobs.successes,
+      firstVideo: milestoneJobs.firstVideo,
+      signupAt: profile.created_at,
+      activity,
+      firstShareAt: steps.shareAt,
+      firstWorkflowAt: steps.workflowAt,
+      firstTemplateWorkflowAt: steps.templateWorkflowAt,
+      firstInvitationAt: steps.invitationAt,
+      freeCredits,
+    }),
+    health: healthAt(history, momentNow),
+    healthWeekAgo: profile.created_at && Date.parse(profile.created_at) > weekAgo ? null : healthAt(history, momentWeekAgo),
+  })
+}
+
 export async function adminUserDashboardRoutes(app: FastifyInstance) {
   app.get("/v1/admin/users/:id/visits", { preHandler: requireAdmin }, async (req, reply) => {
     const params = userParams.safeParse(req.params ?? {})
@@ -123,48 +169,8 @@ export async function adminUserDashboardRoutes(app: FastifyInstance) {
     if (!params.success) return badRequest(reply, "Invalid user id")
     const userId = params.data.id
     try {
-      const columns = hasCredits() ? "id, email, created_at, subscription_credits, topup_credits" : "id, email, created_at"
-      const profile = await readOptional<OverviewProfile>(supabase.from("profiles").select(columns).eq("id", userId).maybeSingle())
-      if (!profile) return notFound(reply)
-      const now = Date.now()
-      const weekAgo = now - 7 * DAY_MS
-      const thirtyDaysAgo = new Date(now - 30 * DAY_MS).toISOString()
-      const visitStarts = readVisitStarts(userId, new Date(now - HEALTH_WINDOW_DAYS * DAY_MS).toISOString())
-      const parts = readHistoryParts(userId, visitStarts)
-      const nowRead = readHealthMoment(userId, now, false, visitStarts)
-      const lastJobAt = nowRead.then((m) => m.lastJobAt)
-      const [consent, allTime, last30Days, milestoneJobs, activity, steps, freeCredits, momentNow, momentWeekAgo, historyParts] = await Promise.all([
-        readConsent(userId),
-        readJobCounts(userId, null, lastJobAt),
-        readJobCounts(userId, thirtyDaysAgo, lastJobAt),
-        readMilestoneJobs(userId),
-        readEarlyActivity(userId, profile.created_at),
-        readFirstSteps(userId),
-        hasCredits() ? readFreeCreditFacts(userId) : Promise.resolve(null),
-        nowRead,
-        readHealthMoment(userId, weekAgo, hasCredits(), visitStarts),
-        parts,
-      ])
-      const history = healthHistory(historyParts, profile, milestoneJobs)
-      return buildOverview({
-        email: profile.email,
-        consent,
-        allTime,
-        last30Days,
-        milestones: buildMilestones({
-          successes: milestoneJobs.successes,
-          firstVideo: milestoneJobs.firstVideo,
-          signupAt: profile.created_at,
-          activity,
-          firstShareAt: steps.shareAt,
-          firstWorkflowAt: steps.workflowAt,
-          firstTemplateWorkflowAt: steps.templateWorkflowAt,
-          firstInvitationAt: steps.invitationAt,
-          freeCredits,
-        }),
-        health: healthAt(history, momentNow),
-        healthWeekAgo: healthAt(history, momentWeekAgo),
-      })
+      const overview = await loadOverview(userId)
+      return overview ?? notFound(reply)
     } catch (err) {
       return sendInternalError(reply, req, err, "Failed to load the overview")
     }

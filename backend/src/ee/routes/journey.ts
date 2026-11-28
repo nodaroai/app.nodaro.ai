@@ -5,7 +5,7 @@ import { rejectProgrammaticAuth } from "../../lib/api-auth-mode.js"
 import { supabase } from "../../lib/supabase.js"
 import { deviceCategoryOf } from "../billing/analytics/visit-ids.js"
 import { arrivalOf, ownPageOf } from "../journey/arrival.js"
-import { insertPageviews, linkVisitor, recordJourneyEvent, refreshTouches, touchSession, upsertSession } from "../journey/store.js"
+import { hasVisits, insertPageviews, linkVisitor, recordJourneyEvent, refreshTouches, touchSession, upsertSession } from "../journey/store.js"
 
 /**
  * The acquisition journey's intake.
@@ -26,7 +26,8 @@ import { insertPageviews, linkVisitor, recordJourneyEvent, refreshTouches, touch
  * that last interaction. The header sends one at most every 5 minutes, only
  * while its tab is visible and was used, and one more when the tab is left.
  *
- * Both answer 204 whatever happens to the write: analytics never fails a page.
+ * Neither ever fails a page: collect answers 204 whatever happens to the write,
+ * and identify says whether the browser is linked, so the header knows to ask again.
  */
 
 const uuid = z.string().uuid()
@@ -127,15 +128,18 @@ export async function journeyRoutes(app: FastifyInstance) {
     const parsed = identifySchema.safeParse(req.body)
     if (!parsed.success) return reply.status(204).send()
     try {
-      await linkVisitor(parsed.data.visitorId, userId)
+      const moved = await linkVisitor(parsed.data.visitorId, userId)
+      // Nothing of this browser is stored yet (its first page was lost): the header asks again on its next page.
+      if (moved === 0 && !(await hasVisits(parsed.data.visitorId))) return { linked: false }
       const { data: profile } = await supabase.from("profiles").select("created_at").eq("id", userId).maybeSingle()
       // A signup is recorded once per account (store.ts); a second "signup" is a login.
       const kind = signInKind((profile as { created_at?: string } | null)?.created_at)
       if (!(kind === "signup" && (await recordJourneyEvent(userId, "signup")))) await recordJourneyEvent(userId, "login")
       await refreshTouches(userId)
+      return { linked: true }
     } catch (err) {
       req.log.warn({ err: (err as Error).message }, "[journey] visitor not linked")
+      return { linked: false }
     }
-    return reply.status(204).send()
   })
 }

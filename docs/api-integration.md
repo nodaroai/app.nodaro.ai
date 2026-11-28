@@ -5237,8 +5237,10 @@ device type of the browser that opens the checkout are kept with them.
 ### The acquisition journey (Business and Cloud)
 
 Two first-party routes record how a visitor reached the product, for the admin
-panel's journey view and funnel. Both always answer `204` with no body, whatever
-happens to the write: analytics never fails a page.
+panel's journey view and funnel. Neither ever fails a page: `collect` always
+answers `204` with no body, whatever happens to the write, and `identify` answers
+`{ "linked": true }`, or `{ "linked": false }` when nothing of the browser is
+stored yet or the write failed (the sites' header then asks again on its next page).
 
 `POST /v1/journey/collect` (no sign-in needed; rate limited) takes the pages a
 browser saw on a Nodaro site:

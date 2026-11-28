@@ -2,7 +2,7 @@ import type { FastifyBaseLogger, FastifyInstance, FastifyReply } from "fastify"
 import type Stripe from "stripe"
 import { z } from "zod"
 import { supabase } from "../../lib/supabase.js"
-import { hasCredits } from "../../lib/config.js"
+import { config, hasCredits } from "../../lib/config.js"
 import { sendInternalError } from "../../lib/http-errors.js"
 import { requireAdmin } from "../middleware/require-admin.js"
 import { invoiceDocument } from "../billing/billing-documents.js"
@@ -10,7 +10,8 @@ import { getStripe } from "../billing/stripe-client.js"
 import { stripeCustomerIdOf } from "../billing/stripe-customer.js"
 import { readChargesByJob, readJobs, readLedger, readOptional, readPaidEvents, readPayments, readTrackingStart } from "../journey/dashboard-reads.js"
 import { readSubscription } from "../journey/overview-reads.js"
-import { liveSetOf } from "../journey/payment-liveness.js"
+import { liveSetOf, type LiveSet } from "../journey/payment-liveness.js"
+import { readPaymentModes } from "../journey/payment-modes.js"
 import { buildProfitView, earliest, periodRange, PROFIT_PERIODS, trendStart } from "../journey/profit.js"
 import { buildPurchasesView, type InvoiceFacts } from "../journey/purchases.js"
 
@@ -47,9 +48,12 @@ async function accountExists(id: string): Promise<boolean> {
   return (await readOptional<{ id: string }>(supabase.from("profiles").select("id").eq("id", id).maybeSingle())) !== null
 }
 
-async function readLiveSet(userId: string) {
-  const [events, trackingStart] = await Promise.all([readPaidEvents(userId), readTrackingStart()])
-  return liveSetOf(events.rows, trackingStart)
+/** The account's payments, and what is known of each one's mode: the recorded steps first, then Stripe for the rest. */
+async function readPaymentsAndModes(userId: string) {
+  const [payments, events, trackingStart] = await Promise.all([readPayments(userId), readPaidEvents(userId), readTrackingStart()])
+  const known = liveSetOf(events.rows, trackingStart)
+  const live: LiveSet = { ...known, modes: await readPaymentModes(payments.rows, known, config.STRIPE_SECRET_KEY, getStripe) }
+  return { payments, live }
 }
 
 function invoiceFacts(invoice: Stripe.Invoice): InvoiceFacts | null {
@@ -97,9 +101,8 @@ export async function adminUserMoneyRoutes(app: FastifyInstance) {
       const now = Date.now()
       const range = periodRange(query.data.period, now)
       const from = earliest(range.from, trendStart(now))
-      const [payments, live, jobs, charges, ledger] = await Promise.all([
-        readPayments(userId),
-        readLiveSet(userId),
+      const [{ payments, live }, jobs, charges, ledger] = await Promise.all([
+        readPaymentsAndModes(userId),
         readJobs(userId, { from }),
         readChargesByJob(userId, { from }),
         readLedger(userId, range, LEDGER_MAX),
@@ -125,9 +128,8 @@ export async function adminUserMoneyRoutes(app: FastifyInstance) {
     const userId = params.data.id
     try {
       if (!(await accountExists(userId))) return notFound(reply)
-      const [payments, live, customerId, subscription] = await Promise.all([
-        readPayments(userId),
-        readLiveSet(userId),
+      const [{ payments, live }, customerId, subscription] = await Promise.all([
+        readPaymentsAndModes(userId),
         stripeCustomerIdOf(userId),
         readSubscription(userId),
       ])

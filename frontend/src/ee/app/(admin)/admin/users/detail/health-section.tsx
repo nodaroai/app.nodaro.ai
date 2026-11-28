@@ -99,6 +99,8 @@ export function HealthSection({
   )
 }
 
+const changeText = (n: number): string => (n === 0 ? "no change" : n > 0 ? `up ${n}` : `down ${-n}`)
+
 function HealthBody({
   health,
   jobsPath,
@@ -111,7 +113,7 @@ function HealthBody({
   readonly onTab: (tab: TabId) => void
 }) {
   const step = nextStepOf(health.nextAction.kind)
-  const change = health.change === 0 ? "no change" : health.change > 0 ? `up ${health.change}` : `down ${-health.change}`
+  const since = health.weekAgo === null || health.change === null ? null : `was ${health.weekAgo.score} a week ago (${changeText(health.change)})`
   return (
     <div className="flex flex-col gap-6 md:flex-row md:items-start">
       <div className="flex items-center gap-4">
@@ -119,7 +121,7 @@ function HealthBody({
         <div className="space-y-1">
           <p className="text-xl font-semibold">Health: {healthBand(health.score)}</p>
           <p className="text-sm text-muted-foreground">
-            was {health.weekAgo.score} a week ago ({change})
+            {since ?? "joined less than a week ago"}
           </p>
         </div>
       </div>

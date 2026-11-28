@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useMemo, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import type { AdminUser } from "@/ee/hooks/queries/use-admin-queries"
 import { useAdminBlocks } from "@/ee/hooks/queries/use-admin-access"
@@ -27,6 +27,10 @@ function latest(a: string | null | undefined, b: string | null | undefined): str
   if (!a) return b ?? null
   if (!b) return a
   return Date.parse(a) >= Date.parse(b) ? a : b
+}
+
+function scrollTo(id: string): void {
+  document.getElementById(id)?.scrollIntoView?.({ behavior: "smooth", block: "start" })
 }
 
 export interface DashboardProps {
@@ -71,17 +75,15 @@ export function UserDashboard({ user, payerMode, currentUserRole, currentUserId,
 
   // The composer opens on a template; null is closed.
   const [composerTemplate, setComposerTemplate] = useState<string | null>(null)
-  // The messages section is in "All" only: switch there, then scroll once it is on screen.
-  const [pendingScroll, setPendingScroll] = useState(false)
-  useEffect(() => {
-    if (!pendingScroll || tab !== "all") return
-    document.getElementById("messages")?.scrollIntoView?.({ behavior: "smooth", block: "start" })
-    setPendingScroll(false)
-  }, [pendingScroll, tab])
-  const scrollToMessages = useCallback(() => {
-    if (tab !== "all") setTab("all")
-    setPendingScroll(true)
-  }, [tab, setTab])
+  const scrollToMessages = useCallback(() => scrollTo("messages"), [])
+  // A next action that names a tab is far above the tabs: open it and go there.
+  const openTab = useCallback(
+    (next: TabId) => {
+      setTab(next)
+      scrollTo("account-tools")
+    },
+    [setTab],
+  )
   const openComposer = useCallback(
     (templateId: string) => {
       setComposerTemplate(templateId)
@@ -119,7 +121,37 @@ export function UserDashboard({ user, payerMode, currentUserRole, currentUserId,
         onMessage={() => openComposer("general_followup")}
       />
 
-      <div role="tablist" aria-label="Sections" className="flex flex-wrap gap-1 border-b">
+      <HealthSection overview={overview} onMessage={openComposer} onTab={openTab} />
+      <MilestonesSection overview={overview} />
+      <GlanceCards
+        user={user}
+        payerMode={payerMode}
+        touch={touches.data ? (touches.data.users[user.id] ?? null) : payerMode ? null : undefined}
+        touchesUnavailable={payerMode || touches.data?.unavailable === true}
+        profitAll={showMoney ? profitAll.data : null}
+        purchases={showMoney ? purchases.data : null}
+        sameDevice={sameDevice}
+        jobs={overview.data?.jobs.allTime}
+        jobsPath={jobsPath}
+        onShowCluster={showOnMap}
+      />
+      <MessagesSection
+        userId={user.id}
+        email={user.email}
+        overview={overview}
+        composerTemplate={composerTemplate}
+        onCompose={openComposer}
+        onClose={() => setComposerTemplate(null)}
+      />
+      {showMoney && <ProfitSection userId={user.id} />}
+      <VisitsSection userId={user.id} jobsPath={jobsPath} recordingsUrl={recordingsUrl} />
+      <SignalsBlock linkage={linkage} onShowOnMap={showOnMap} />
+      <div className="rounded-xl border-2 border-purple-500/60">
+        <JourneyPanel userId={user.id} email={user.email} linkage={linkage?.mark ?? null} onShowOnMap={showOnMap ? () => showOnMap() : undefined} />
+      </div>
+
+      {/* The account's tools. Everything above stays in sight whichever tab is open. */}
+      <div id="account-tools" role="tablist" aria-label="Account tools" className="flex flex-wrap gap-1 border-b">
         {tabs.map((t) => (
           <button
             key={t.id}
@@ -133,39 +165,6 @@ export function UserDashboard({ user, payerMode, currentUserRole, currentUserId,
           </button>
         ))}
       </div>
-
-      {tab === "all" && (
-        <>
-          <HealthSection overview={overview} onMessage={openComposer} onTab={setTab} />
-          <MilestonesSection overview={overview} />
-          <GlanceCards
-            user={user}
-            payerMode={payerMode}
-            touch={touches.data ? (touches.data.users[user.id] ?? null) : payerMode ? null : undefined}
-            touchesUnavailable={payerMode || touches.data?.unavailable === true}
-            profitAll={showMoney ? profitAll.data : null}
-            purchases={showMoney ? purchases.data : null}
-            sameDevice={sameDevice}
-            jobs={overview.data?.jobs.allTime}
-            jobsPath={jobsPath}
-            onShowCluster={showOnMap}
-          />
-          <MessagesSection
-            userId={user.id}
-            email={user.email}
-            overview={overview}
-            composerTemplate={composerTemplate}
-            onCompose={openComposer}
-            onClose={() => setComposerTemplate(null)}
-          />
-          {showMoney && <ProfitSection userId={user.id} />}
-          <VisitsSection userId={user.id} jobsPath={jobsPath} recordingsUrl={recordingsUrl} />
-          <SignalsBlock linkage={linkage} onShowOnMap={showOnMap} />
-          <div className="rounded-xl border-2 border-purple-500/60">
-            <JourneyPanel userId={user.id} email={user.email} linkage={linkage?.mark ?? null} onShowOnMap={showOnMap ? () => showOnMap() : undefined} />
-          </div>
-        </>
-      )}
 
       {show("credits") && <CreditsPanel {...panelUser} />}
       {showMoney && show("payments") && <PaymentsPanel userId={user.id} />}
