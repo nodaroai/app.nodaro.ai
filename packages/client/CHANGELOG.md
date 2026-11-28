@@ -1,5 +1,16 @@
 # @nodaro/sdk
 
+## 2.84.0
+
+### Minor Changes
+
+- bdf2a08: `trendRadar.reject(id, { reason? })`: the reason is optional. `reject(id)` marks a candidate not interesting in one call; a candidate rejected that way has `rejectReason: null`.
+
+### Patch Changes
+
+- Updated dependencies [9282ce8]
+  - @nodaro/shared@3.78.1
+
 ## 2.83.0
 
 ### Minor Changes
