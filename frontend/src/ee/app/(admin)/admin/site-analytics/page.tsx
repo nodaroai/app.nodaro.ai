@@ -7,6 +7,7 @@ import { OnlineUsersSection } from "./online-users-section"
 import { RealtimeCard } from "./realtime-card"
 import { SearchSection } from "./search-section"
 import { SetupPanel } from "./setup-panel"
+import { SignupSourcesSection } from "./signup-sources-section"
 import { SourcesSection } from "./sources-section"
 import { TrafficSection } from "./traffic-section"
 import { SITE_ANALYTICS_DAYS, type SiteAnalyticsDays } from "./types"
@@ -74,6 +75,7 @@ export default function AdminSiteAnalyticsPage() {
       )}
 
       {/* Our own records, not Google's: shown whatever the Google report did. */}
+      <SignupSourcesSection days={days} />
       <OnlineUsersSection />
       <UserSurfacesSection />
 

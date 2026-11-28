@@ -10,7 +10,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { render, screen, within } from "@testing-library/react"
-import { MemoryRouter } from "react-router-dom"
+import { MemoryRouter, Route, Routes, useParams } from "react-router-dom"
 import userEvent from "@testing-library/user-event"
 import type { AdminUser } from "@/ee/hooks/queries/use-admin-queries"
 import type { AdminBlocks } from "@/ee/hooks/queries/use-admin-access"
@@ -57,6 +57,17 @@ vi.mock("@/ee/hooks/queries/use-admin-access", () => ({
 vi.mock("@/ee/components/admin/users-linkage/use-users-linkage", () => ({
   useUsersLinkage: () => ({ data: undefined, isLoading: false }),
   useClusterMembers: () => ({ data: undefined, isLoading: false, isError: false, error: null }),
+}))
+// The journey (first/last touch, the Journey panel) has its own tests.
+vi.mock("@/ee/components/admin/journey/api", () => ({
+  useJourneyTouches: () => ({ data: undefined }),
+  useUserJourney: () => ({ data: undefined, isLoading: false, error: null }),
+}))
+// Where the users came from (the source bar, the worth table, the rows' first touch) has its own tests.
+vi.mock("@/ee/components/admin/journey/source-api", () => ({
+  useJourneySources: () => ({ data: undefined }),
+  useSourceMembers: () => ({ data: undefined }),
+  useFirstTouches: () => ({ data: undefined }),
 }))
 vi.mock("@/hooks/use-auth", () => ({
   useAuth: () => ({ user: { id: "00000000-0000-4000-8000-0000000000f0" }, role: h.role }),
@@ -126,10 +137,18 @@ function blocksFor(userIds: readonly string[]): AdminBlocks {
 
 const rowOf = (email: string) => screen.getByText(email).closest("tr")!
 
+function DashboardStub() {
+  const { id } = useParams()
+  return <div data-testid="user-dashboard">{id}</div>
+}
+
 const renderPage = (path = "/admin/users") =>
   render(
     <MemoryRouter initialEntries={[path]}>
-      <AdminUsersPage />
+      <Routes>
+        <Route path="/admin/users" element={<AdminUsersPage />} />
+        <Route path="/admin/users/:id" element={<DashboardStub />} />
+      </Routes>
     </MemoryRouter>,
   )
 
@@ -164,80 +183,17 @@ describe("the Blocked badge", () => {
 })
 
 describe("opening a row", () => {
-  it("mounts the Access panel for that account, with free credits where they exist", async () => {
+  it("opens that account's own page", async () => {
     const user = userEvent.setup()
     renderPage()
-
-    expect(screen.queryByTestId("access-panel")).toBeNull()
     await user.click(screen.getByText("bob@x.test"))
-
-    const panel = screen.getByTestId("access-panel")
-    expect(panel).toHaveAttribute("data-user", "bob@x.test")
-    expect(panel).toHaveAttribute("data-free-credits", "true")
-    expect(panel).toHaveAttribute("data-super-admin", "false")
-  })
-
-  it("gives the panel no free-credit section where one account pays for everyone", async () => {
-    const user = userEvent.setup()
-    h.deploymentPayer = true
-    renderPage()
-
-    await user.click(screen.getByText("bob@x.test"))
-    expect(screen.getByTestId("access-panel")).toHaveAttribute("data-free-credits", "false")
-  })
-
-  it("gives the panel no free-credit section on an edition without credits", async () => {
-    const user = userEvent.setup()
-    h.credits = false
-    renderPage()
-
-    await user.click(screen.getByText("bob@x.test"))
-    expect(screen.getByTestId("access-panel")).toHaveAttribute("data-free-credits", "false")
-  })
-
-  it("tells the panel when the viewer is a super admin", async () => {
-    const user = userEvent.setup()
-    h.role = "super_admin"
-    renderPage()
-
-    await user.click(screen.getByText("bob@x.test"))
-    expect(screen.getByTestId("access-panel")).toHaveAttribute("data-super-admin", "true")
+    expect(screen.getByTestId("user-dashboard")).toHaveTextContent(BOB_ID)
   })
 })
 
 describe("a direct link (?user=<id>)", () => {
-  const CAROL_ID = "00000000-0000-4000-8000-0000000000f3"
-
-  it("opens that person above the list — even one not on this page — and lists them once", () => {
-    h.elsewhere = [makeUser(CAROL_ID, "carol@x.test")]
-    renderPage(`/admin/users?user=${CAROL_ID}`)
-    expect(screen.getByText("Opened from a link.")).toBeInTheDocument()
-    expect(screen.getByTestId("access-panel")).toHaveAttribute("data-user", "carol@x.test")
-    // Bob's cell also carries his Blocked badge.
-    const emails = screen.getAllByText(/@x\.test/).map((cell) => cell.textContent?.replace("Blocked", ""))
-    expect(emails).toEqual(["carol@x.test", "alice@x.test", "bob@x.test"])
-  })
-
-  it("with nobody else on the page, the linked person is not followed by 'No users found.'", () => {
-    h.users = []
-    h.elsewhere = [makeUser(CAROL_ID, "carol@x.test")]
-    renderPage(`/admin/users?user=${CAROL_ID}`)
-    expect(screen.getByText("carol@x.test")).toBeInTheDocument()
-    expect(screen.queryByText("No users found.")).toBeNull()
-  })
-
-  it("a person on this page is pinned, not shown twice", () => {
+  it("goes straight to that person's page", () => {
     renderPage(`/admin/users?user=${BOB_ID}`)
-    expect(screen.getAllByText("bob@x.test")).toHaveLength(1)
-    expect(screen.getByTestId("access-panel")).toHaveAttribute("data-user", "bob@x.test")
-  })
-
-  it("an id that matches nobody says so; Show all users drops the link", async () => {
-    const user = userEvent.setup()
-    renderPage("/admin/users?user=00000000-0000-4000-8000-0000000000ee")
-    expect(screen.getByText(/No user with that id/)).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Show all users" }))
-    expect(screen.queryByText(/No user with that id/)).toBeNull()
-    expect(screen.getByText("alice@x.test")).toBeInTheDocument()
+    expect(screen.getByTestId("user-dashboard")).toHaveTextContent(BOB_ID)
   })
 })

@@ -94,6 +94,8 @@ export default function AdminSettingsPage() {
   const [notifyEverySignupEnabled, setNotifyEverySignupEnabled] = useState(false)
   const [notifyWelcomeOfferEnabled, setNotifyWelcomeOfferEnabled] = useState(false)
   const [notifyCreditsDigestEnabled, setNotifyCreditsDigestEnabled] = useState(true)
+  const [notifyCreditPurchasesEnabled, setNotifyCreditPurchasesEnabled] = useState(true)
+  const [notifyAutoRechargeEnabled, setNotifyAutoRechargeEnabled] = useState(true)
   const [notifySlackWebhookUrl, setNotifySlackWebhookUrl] = useState("")
   const [adminMessagesDailyLimit, setAdminMessagesDailyLimit] = useState(50)
   // What the input shows while it is being edited. Kept as a string so the
@@ -134,6 +136,8 @@ export default function AdminSettingsPage() {
       setNotifyEverySignupEnabled(settings.notify_every_signup_enabled ?? false)
       setNotifyWelcomeOfferEnabled(settings.notify_welcome_offer_enabled ?? false)
       setNotifyCreditsDigestEnabled(settings.notify_credits_digest_enabled ?? true)
+      setNotifyCreditPurchasesEnabled(settings.notify_credit_purchases_enabled ?? true)
+      setNotifyAutoRechargeEnabled(settings.notify_auto_recharge_enabled ?? true)
       setNotifySlackWebhookUrl(settings.notify_slack_webhook_url ?? "")
       setAdminMessagesDailyLimit(settings.admin_messages_daily_limit ?? 50)
       setAdminMessagesLimitDraft(String(settings.admin_messages_daily_limit ?? 50))
@@ -216,6 +220,8 @@ export default function AdminSettingsPage() {
     if (notifyEverySignupEnabled !== (settings?.notify_every_signup_enabled ?? false)) updates.push({ key: "notify_every_signup_enabled", value: notifyEverySignupEnabled })
     if (notifyWelcomeOfferEnabled !== (settings?.notify_welcome_offer_enabled ?? false)) updates.push({ key: "notify_welcome_offer_enabled", value: notifyWelcomeOfferEnabled })
     if (notifyCreditsDigestEnabled !== (settings?.notify_credits_digest_enabled ?? true)) updates.push({ key: "notify_credits_digest_enabled", value: notifyCreditsDigestEnabled })
+    if (notifyCreditPurchasesEnabled !== (settings?.notify_credit_purchases_enabled ?? true)) updates.push({ key: "notify_credit_purchases_enabled", value: notifyCreditPurchasesEnabled })
+    if (notifyAutoRechargeEnabled !== (settings?.notify_auto_recharge_enabled ?? true)) updates.push({ key: "notify_auto_recharge_enabled", value: notifyAutoRechargeEnabled })
     // The webhook may legitimately be cleared to "" (turns notifications off), so
     // unlike consent_text this pushes even an empty value when it changed.
     if (notifySlackWebhookUrl.trim() !== (settings?.notify_slack_webhook_url ?? "")) updates.push({ key: "notify_slack_webhook_url", value: notifySlackWebhookUrl.trim() })
@@ -278,6 +284,8 @@ export default function AdminSettingsPage() {
     notifyEverySignupEnabled !== (settings.notify_every_signup_enabled ?? false) ||
     notifyWelcomeOfferEnabled !== (settings.notify_welcome_offer_enabled ?? false) ||
     notifyCreditsDigestEnabled !== (settings.notify_credits_digest_enabled ?? true) ||
+    notifyCreditPurchasesEnabled !== (settings.notify_credit_purchases_enabled ?? true) ||
+    notifyAutoRechargeEnabled !== (settings.notify_auto_recharge_enabled ?? true) ||
     notifySlackWebhookUrl.trim() !== (settings.notify_slack_webhook_url ?? "") ||
     adminMessagesDailyLimit !== (settings.admin_messages_daily_limit ?? 50)
   )
@@ -853,6 +861,27 @@ export default function AdminSettingsPage() {
               </p>
             </div>
             <Switch id="notify-credits-digest" checked={notifyCreditsDigestEnabled} onCheckedChange={setNotifyCreditsDigestEnabled} />
+          </div>
+
+          <div className="mt-4 flex items-center justify-between">
+            <div className="pr-4">
+              <Label htmlFor="notify-credit-purchases">Credit purchases</Label>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Every credit pack, credit load and organization pack as it is paid, with the amount and where the
+                buyer came from.
+              </p>
+            </div>
+            <Switch id="notify-credit-purchases" checked={notifyCreditPurchasesEnabled} onCheckedChange={setNotifyCreditPurchasesEnabled} />
+          </div>
+
+          <div className="mt-4 flex items-center justify-between">
+            <div className="pr-4">
+              <Label htmlFor="notify-auto-recharge">Auto-recharges</Label>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Every automatic top-up charged to a card on file, marked as one. Needs credit purchases on.
+              </p>
+            </div>
+            <Switch id="notify-auto-recharge" checked={notifyAutoRechargeEnabled} onCheckedChange={setNotifyAutoRechargeEnabled} />
           </div>
 
           <div className="mt-4 max-w-xs space-y-1.5">

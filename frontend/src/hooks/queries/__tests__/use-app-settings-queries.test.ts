@@ -128,6 +128,8 @@ describe("useAppSettings", () => {
       notify_every_signup_enabled: false,
       notify_welcome_offer_enabled: false,
       notify_credits_digest_enabled: true,
+      notify_credit_purchases_enabled: true,
+      notify_auto_recharge_enabled: true,
       notify_slack_webhook_url: "",
       admin_messages_daily_limit: 50,
     })

@@ -39,7 +39,9 @@ import { byNewest, invoiceDocument, paymentMethodView, receiptDocument, type Pur
 import { stripeCustomerIdOf } from "../billing/stripe-customer.js"
 import { grantPaidPlanChange, invoicePriceLines, notePlanCreditPeak } from "../billing/plan-change-credits.js"
 import { billingCheckoutStatusRoutes } from "./billing-checkout-status.js"
-import { gaClientIdField, gaSessionIdField, gaVisitMetadata } from "../billing/analytics/visit-ids.js"
+import { gaClientIdField, gaSessionIdField } from "../billing/analytics/visit-ids.js"
+import { checkoutVisitMetadata } from "../billing/analytics/checkout-visit.js"
+import { trackJourneyStep } from "../journey/track.js"
 import { beginReplacement, finishReplacement, REPLACEMENT_HANDLED, type ReplacingPurchase } from "../billing/replace-checkout-session.js"
 
 /** Extract origin from request headers for redirect URLs. */
@@ -349,7 +351,7 @@ export async function billingRoutes(app: FastifyInstance) {
 
     const { priceId, mode, embedded, returnPath, uiMode, replacesSessionId, gaClientId, gaSessionId } = parsed.data
     const checkoutMode = mode ?? (ON_SALE_PRICE_TO_PLAN[priceId] ? "subscription" : "payment")
-    const visit = gaVisitMetadata({ gaClientId, gaSessionId })
+    const visit = checkoutVisitMetadata(req, { gaClientId, gaSessionId }, "checkout")
 
     // Validate price ID
     if (checkoutMode === "subscription" && !ON_SALE_PRICE_TO_PLAN[priceId]) {
@@ -468,6 +470,7 @@ export async function billingRoutes(app: FastifyInstance) {
         ...(uiMode === "embedded" ? embeddedSessionParams() : hostedReturn()),
       })
 
+      trackJourneyStep(userId, "checkout_started", { kind: checkoutMode === "subscription" ? "plan" : "pack", priceId }, { log: req.log })
       if (uiMode === "embedded") return reply.send({ data: embeddedSessionAnswer(session) })
       return reply.send({ data: { url: session.url } })
     } catch (err) {
@@ -585,7 +588,7 @@ export async function billingRoutes(app: FastifyInstance) {
             quantity: 1,
           },
         ],
-        metadata: { userId, kind: "load", loadUsd: String(amountUsd), ...gaVisitMetadata({ gaClientId, gaSessionId }) },
+        metadata: { userId, kind: "load", loadUsd: String(amountUsd), ...checkoutVisitMetadata(req, { gaClientId, gaSessionId }, "credit-load") },
         // Save the card for off-session auto-recharge (design §5.1), and
         // have Stripe email the charge receipt (Billing-UX, 2026-08-12);
         // grant sizing never reads PI metadata from here.
@@ -596,6 +599,7 @@ export async function billingRoutes(app: FastifyInstance) {
         ...(uiMode === "embedded" ? embeddedSessionParams() : hostedReturn()),
       })
 
+      trackJourneyStep(userId, "checkout_started", { kind: "load", amountUsd }, { log: req.log })
       if (uiMode === "embedded") return reply.send({ data: { ...embeddedSessionAnswer(session), credits } })
       return reply.send({ data: { url: session.url, credits } })
     } catch (err) {

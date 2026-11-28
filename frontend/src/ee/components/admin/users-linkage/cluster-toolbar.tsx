@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { ChevronDown, X } from "lucide-react"
 import {
   AXIS_LABELS,
@@ -53,6 +53,7 @@ export function ClusterToolbar({
   pinned,
   onUnpin,
   inlineMax = INLINE_PILLS,
+  besideFlagged,
 }: {
   readonly linkage: LinkageResponse
   readonly users: UsersById
@@ -65,6 +66,8 @@ export function ClusterToolbar({
   readonly pinned: ActiveTarget | null
   readonly onUnpin: () => void
   readonly inlineMax?: number
+  /** Another switch of the table's, shown right after "Flagged only". */
+  readonly besideFlagged?: ReactNode
 }) {
   const inline = linkage.clusters.slice(0, inlineMax)
   const folded = linkage.clusters.slice(inlineMax)
@@ -97,6 +100,7 @@ export function ClusterToolbar({
           >
             Flagged only
           </button>
+          {besideFlagged}
           <span aria-hidden className="mx-1 h-5 w-px flex-none bg-border" />
           {inline.map((cluster) => (
             <ClusterPill

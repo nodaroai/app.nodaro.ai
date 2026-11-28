@@ -16,6 +16,7 @@ import userEvent from "@testing-library/user-event"
 import type { AdminUser } from "@/ee/hooks/queries/use-admin-queries"
 import type { AdminBlocks } from "@/ee/hooks/queries/use-admin-access"
 import type { ClusterMembers, LinkageResponse } from "@/ee/components/admin/users-linkage/types"
+import { SignalsDetail } from "@/ee/components/admin/users-linkage/signals-detail"
 
 const h = vi.hoisted(() => ({
   users: [] as AdminUser[],
@@ -68,6 +69,17 @@ vi.mock("@/ee/components/admin/users-linkage/use-users-linkage", () => ({
     h.askedKey = key
     return { data: key ? h.members : undefined, isLoading: false, isError: false, error: null }
   },
+}))
+// The journey (first/last touch, the Journey panel) has its own tests.
+vi.mock("@/ee/components/admin/journey/api", () => ({
+  useJourneyTouches: () => ({ data: undefined }),
+  useUserJourney: () => ({ data: undefined, isLoading: false, error: null }),
+}))
+// Where the users came from (the source bar, the worth table, the rows' first touch) has its own tests.
+vi.mock("@/ee/components/admin/journey/source-api", () => ({
+  useJourneySources: () => ({ data: undefined }),
+  useSourceMembers: () => ({ data: undefined }),
+  useFirstTouches: () => ({ data: undefined }),
 }))
 vi.mock("@/hooks/use-auth", () => ({
   useAuth: () => ({ user: { id: "00000000-0000-4000-8000-0000000000f0" }, role: h.role }),
@@ -580,13 +592,16 @@ describe("taking a cluster's free credits back", () => {
   })
 })
 
-describe("opening a row", () => {
-  it("shows a flagged account's three keys, who shares them, and the gate's decision", async () => {
-    const user = userEvent.setup()
-    mount()
+describe("an account's signals (shown on its own page)", () => {
+  const detailOf = (id: string, fixture: LinkageResponse = linkageFixture()) => {
+    const mark = fixture.users[id]!
+    const cluster = fixture.clusters.find((c) => c.id === mark.clusterId) ?? null
+    render(<SignalsDetail user={mark} cluster={cluster} partial={fixture.partial} />)
+    return screen.getByTestId("signals-detail")
+  }
 
-    await user.click(screen.getByText("alice@x.test"))
-    const detail = screen.getByTestId("signals-detail")
+  it("shows a flagged account's three keys, who shares them, and the gate's decision", () => {
+    const detail = detailOf(ALICE)
     expect(within(detail).getByText(DEV_SHARED)).toBeInTheDocument()
     expect(within(detail).getByText("shared with 2 other accounts")).toBeInTheDocument()
     expect(within(detail).getByText("unique in system")).toBeInTheDocument()
@@ -594,39 +609,25 @@ describe("opening a row", () => {
     expect(within(detail).getByText(/^Free credits withheld at signup/)).toHaveTextContent("cluster #1")
   })
 
-  it("shows an unflagged account's unique keys too, and nothing for an account without signals", async () => {
-    const user = userEvent.setup()
-    mount()
-
-    await user.click(screen.getByText("dave@x.test"))
-    expect(within(screen.getByTestId("signals-detail")).getAllByText("unique in system")).toHaveLength(3)
-
-    await user.click(screen.getByText("carol@x.test"))
-    expect(screen.queryByTestId("signals-detail")).toBeNull()
+  it("shows an unflagged account's unique keys too", () => {
+    expect(within(detailOf(DAVE)).getAllByText("unique in system")).toHaveLength(3)
   })
 
-  it("says when the network was not a real client address, instead of calling it unique", async () => {
-    const user = userEvent.setup()
+  it("says when the network was not a real client address, instead of calling it unique", () => {
     const dave = linkageFixture().users[DAVE]!
-    h.linkage = {
-      ...linkageFixture(),
-      users: { ...linkageFixture().users, [DAVE]: { ...dave, signals: { ...dave.signals!, ip: null } } },
-    }
-    mount()
-
-    await user.click(screen.getByText("dave@x.test"))
-    const detail = screen.getByTestId("signals-detail")
+    const fixture = { ...linkageFixture(), users: { ...linkageFixture().users, [DAVE]: { ...dave, signals: { ...dave.signals!, ip: null } } } }
+    const detail = detailOf(DAVE, fixture)
     expect(within(detail).getAllByText("unique in system")).toHaveLength(2)
     expect(within(detail).getByText(/no real client address recorded/)).toBeInTheDocument()
   })
 
-  it("will not call a lone key unique after a partial walk", async () => {
-    const user = userEvent.setup()
+  it("will not call a lone key unique after a partial walk", () => {
+    expect(within(detailOf(DAVE, { ...linkageFixture(), partial: true })).getAllByText("not checked (too many clusters)")).toHaveLength(3)
+  })
+
+  it("the page says when the walk was partial", () => {
     h.linkage = { ...linkageFixture(), partial: true }
     mount()
-
-    await user.click(screen.getByText("dave@x.test"))
-    expect(within(screen.getByTestId("signals-detail")).getAllByText("not checked (too many clusters)")).toHaveLength(3)
     expect(screen.getByText("(newest clusters only)")).toBeInTheDocument()
   })
 })

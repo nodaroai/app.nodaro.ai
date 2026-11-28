@@ -64,6 +64,8 @@ const CONFIG_ON = {
   everySignupEnabled: false,
   welcomeOfferEnabled: false,
   creditsDigestEnabled: true,
+  creditPurchasesEnabled: true,
+  autoRechargeAlertsEnabled: true,
   slackWebhookUrl: "https://hooks.slack.com/services/T0/B0/secret",
 }
 

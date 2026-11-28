@@ -103,6 +103,7 @@ const SetupPage = lazy(() => import("@/app/setup/page"))
 const AdminLayout = lazy(() => import("@/ee/layouts/admin-layout"))
 const AdminDashboard = lazy(() => import("@/ee/app/(admin)/admin/page"))
 const AdminUsers = lazy(() => import("@/ee/app/(admin)/admin/users/page"))
+const AdminUserDashboard = lazy(() => import("@/ee/app/(admin)/admin/users/detail/page"))
 const AdminJobs = lazy(() => import("@/ee/app/(admin)/admin/jobs/page"))
 const AdminJob = lazy(() => import("@/ee/app/(admin)/admin/job/page"))
 const AdminUsage = lazy(() => import("@/ee/app/(admin)/admin/usage/page"))
@@ -124,6 +125,7 @@ const AdminCopilotGaps = lazy(() => import("@/ee/app/(admin)/admin/copilot-gaps/
 const AdminKieCredits = lazy(() => import("@/ee/app/(admin)/admin/kie-credits/page"))
 const AdminHostedDeployments = lazy(() => import("@/ee/app/(admin)/admin/hosted-deployments/page"))
 const AdminSiteAnalytics = lazy(() => import("@/ee/app/(admin)/admin/site-analytics/page"))
+const AdminJourneyFunnel = lazy(() => import("@/ee/app/(admin)/admin/journey-funnel/page"))
 const AdminHeaderVersions = lazy(() => import("@/ee/app/(admin)/admin/header-versions/page"))
 const AdminSubscriptions = lazy(() => import("@/ee/app/(admin)/admin/subscriptions/page"))
 const AdminLlmModels = lazy(() => import("@/ee/app/(admin)/admin/llm-models/page"))
@@ -171,6 +173,7 @@ const adminRoutes: RouteObject[] = hasAdmin() ? [
     children: [
       { index: true, element: <SuspenseWrapper><AdminDashboard /></SuspenseWrapper> },
       { path: "users", element: <SuspenseWrapper><AdminUsers /></SuspenseWrapper> },
+      { path: "users/:id", element: <SuspenseWrapper><AdminUserDashboard /></SuspenseWrapper> },
       { path: "blocks", element: <SuspenseWrapper><AdminBlocks /></SuspenseWrapper> },
       { path: "jobs", element: <SuspenseWrapper><AdminJobs /></SuspenseWrapper> },
       { path: "job/:id", element: <SuspenseWrapper><AdminJob /></SuspenseWrapper> },
@@ -194,6 +197,7 @@ const adminRoutes: RouteObject[] = hasAdmin() ? [
       { path: "kie-credits", element: <SuspenseWrapper><AdminKieCredits /></SuspenseWrapper> },
       { path: "hosted-deployments", element: <SuspenseWrapper><AdminHostedDeployments /></SuspenseWrapper> },
       { path: "site-analytics", element: <SuspenseWrapper><AdminSiteAnalytics /></SuspenseWrapper> },
+      { path: "journey-funnel", element: <SuspenseWrapper><AdminJourneyFunnel /></SuspenseWrapper> },
       { path: "header-versions", element: <SuspenseWrapper><AdminHeaderVersions /></SuspenseWrapper> },
       { path: "subscriptions", element: <SuspenseWrapper><AdminSubscriptions /></SuspenseWrapper> },
       { path: "llm-models", element: <SuspenseWrapper><AdminLlmModels /></SuspenseWrapper> },

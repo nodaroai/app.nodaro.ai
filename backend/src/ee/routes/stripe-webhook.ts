@@ -26,6 +26,8 @@ import { invoicePriceLines } from "../billing/plan-change-credits.js"
 import { invoiceRenewalLines, type RenewalInvoiceLine } from "../billing/subscription-renewal.js"
 import { StripeEventRetryError } from "../billing/stripe-event-retry.js"
 import { reportStripePurchase } from "../billing/analytics/report-purchase.js"
+import { trackStripePayment } from "../journey/track-payment.js"
+import { notifyCreditPurchase } from "../notifications/credit-purchase-notify.js"
 import { config } from "../../lib/config.js"
 import type Stripe from "stripe"
 
@@ -314,6 +316,8 @@ export async function stripeWebhookRoutes(app: FastifyInstance) {
     // awaited: the acknowledgement below does not wait on it or depend on it.
     try {
       reportStripePurchase(event, req.log)
+      trackStripePayment(event, req.log)
+      notifyCreditPurchase(event)
     } catch {
       // Analytics never reaches the acknowledgement.
     }

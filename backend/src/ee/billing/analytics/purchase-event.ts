@@ -1,5 +1,5 @@
 import type Stripe from "stripe"
-import { gaVisitIdsOf } from "./visit-ids.js"
+import { gaVisitIdsOf, type DeviceCategory } from "./visit-ids.js"
 
 /**
  * Which Stripe events are a purchase for the site analytics, and what each one
@@ -45,6 +45,11 @@ export interface PurchaseFacts {
   readonly gaClientId: string | null
   /** That visit's session id — only for a payment made during that visit. */
   readonly gaSessionId: string | null
+  /** Where and on what that visit was (ISO 3166-1 alpha-2; GA4 device category). */
+  readonly country: string | null
+  readonly device: DeviceCategory | null
+  /** When Stripe says the payment happened, in ms since the epoch. */
+  readonly occurredAtMs: number | null
 }
 
 const USER_ID = /^[A-Za-z0-9-]{1,64}$/
@@ -52,6 +57,13 @@ const ITEM_ID_MAX = 100
 
 export function purchaseOfStripeEvent(event: Stripe.Event): PurchaseFacts | null {
   if (event.livemode === false) return null
+  const facts = factsOf(event)
+  if (!facts) return null
+  const occurredAtMs = typeof event.created === "number" && event.created > 0 ? event.created * 1000 : null
+  return { ...facts, occurredAtMs }
+}
+
+function factsOf(event: Stripe.Event): Omit<PurchaseFacts, "occurredAtMs"> | null {
   switch (event.type) {
     case "checkout.session.completed":
     case "checkout.session.async_payment_succeeded":
@@ -65,7 +77,7 @@ export function purchaseOfStripeEvent(event: Stripe.Event): PurchaseFacts | null
   }
 }
 
-function fromCheckoutSession(session: Stripe.Checkout.Session): PurchaseFacts | null {
+function fromCheckoutSession(session: Stripe.Checkout.Session): Omit<PurchaseFacts, "occurredAtMs"> | null {
   // A subscription's Checkout is reported by its first invoice.
   if (session.mode !== "payment" || session.payment_status !== "paid") return null
   const amountMinor = session.amount_total ?? 0
@@ -82,6 +94,8 @@ function fromCheckoutSession(session: Stripe.Checkout.Session): PurchaseFacts | 
     userId: userIdOf(metadata.userId ?? metadata.actorUserId),
     gaClientId: visit.clientId,
     gaSessionId: visit.sessionId,
+    country: visit.country,
+    device: visit.device,
   }
 }
 
@@ -92,7 +106,7 @@ function checkoutItem(metadata: Readonly<Record<string, string>>): PurchaseItem 
   return { id: "payment", name: "Payment", category: "payment" }
 }
 
-function fromInvoice(invoice: Stripe.Invoice): PurchaseFacts | null {
+function fromInvoice(invoice: Stripe.Invoice): Omit<PurchaseFacts, "occurredAtMs"> | null {
   const subscription = invoice.parent?.subscription_details
   if (!subscription || !invoice.id) return null
   const amountMinor = invoice.amount_paid ?? 0
@@ -109,10 +123,13 @@ function fromInvoice(invoice: Stripe.Invoice): PurchaseFacts | null {
     gaClientId: visit.clientId,
     // Only the first payment is made during the visit that started the Checkout.
     gaSessionId: reason === "subscription_create" ? visit.sessionId : null,
+    // A renewal is not made from a browser: no country or device of its own.
+    country: reason === "subscription_create" ? visit.country : null,
+    device: reason === "subscription_create" ? visit.device : null,
   }
 }
 
-function fromAutoRecharge(intent: Stripe.PaymentIntent): PurchaseFacts | null {
+function fromAutoRecharge(intent: Stripe.PaymentIntent): Omit<PurchaseFacts, "occurredAtMs"> | null {
   // Checkout-created intents are reported by their Checkout (above).
   if (intent.metadata?.kind !== "auto_recharge") return null
   const amountMinor = intent.amount_received ?? 0
@@ -125,6 +142,8 @@ function fromAutoRecharge(intent: Stripe.PaymentIntent): PurchaseFacts | null {
     userId: userIdOf(intent.metadata.userId),
     gaClientId: null,
     gaSessionId: null,
+    country: null,
+    device: null,
   }
 }
 

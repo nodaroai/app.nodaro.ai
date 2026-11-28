@@ -245,6 +245,36 @@ describe("useAdminUsers search", () => {
     )
   })
 
+  it("filters on the sign-up range, keyed apart from the unfiltered list", async () => {
+    const builder = { ...profilesBuilder(), gte: vi.fn(), lt: vi.fn() }
+    builder.gte.mockReturnValue(builder)
+    builder.lt.mockReturnValue(builder)
+    mockCreateClient.mockReturnValue({ from: vi.fn(() => ({ select: vi.fn(() => builder) })) })
+    useAdminUsers(0, 50, "created_at", "desc", undefined, "", "", { from: "2026-11-01T00:00:00.000Z", to: null })
+    const opts = mockUseQuery.mock.calls[0][0]
+    expect(opts.queryKey).toEqual(["admin", "users", 0, 50, "signed-up", "2026-11-01T00:00:00.000Z", ""])
+    await opts.queryFn()
+    expect(builder.gte).toHaveBeenCalledWith("created_at", "2026-11-01T00:00:00.000Z")
+    expect(builder.lt).not.toHaveBeenCalled()
+  })
+
+  it("reads a source's page by its ids, whatever the page number", async () => {
+    const builder = { ...profilesBuilder(), in: vi.fn() }
+    builder.in.mockReturnValue(builder)
+    mockCreateClient.mockReturnValue({ from: vi.fn(() => ({ select: vi.fn(() => builder) })) })
+    useAdminUsers(2, 50, "created_at", "desc", undefined, "", "", { ids: ["a", "b"] })
+    await mockUseQuery.mock.calls[0][0].queryFn()
+    expect(builder.in).toHaveBeenCalledWith("id", ["a", "b"])
+    expect(builder.range).toHaveBeenCalledWith(0, 1)
+  })
+
+  it("reads nothing for a source page with nobody on it", async () => {
+    const builder = profilesBuilder()
+    useAdminUsers(0, 50, "created_at", "desc", undefined, "", "", { ids: [] })
+    expect(await mockUseQuery.mock.calls[0][0].queryFn()).toEqual([])
+    expect(builder.range).not.toHaveBeenCalled()
+  })
+
   it("keeps the current rows while a new search loads", () => {
     useAdminUsers(0, 50, "created_at", "desc", undefined, "dana")
     expect(mockUseQuery.mock.calls[0][0].placeholderData).toBe("keepPreviousData")

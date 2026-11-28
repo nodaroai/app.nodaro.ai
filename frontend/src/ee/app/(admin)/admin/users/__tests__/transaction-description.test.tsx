@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest"
 import { render, screen } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
-import { TransactionDescription } from "../user-expanded-row"
+import { TransactionDescription } from "../parts/recent-transactions"
 
 function renderLine(tx: { description: string | null; job_id?: string | null }) {
   return render(

@@ -8,6 +8,8 @@ import { pollWelcomeOffer, welcomeLabelsFor, countSubscribed } from "./welcome-o
 import { pullLoopsUnsubscribes } from "./loops-unsubscribe-pull.js"
 import { maybeSendCreditsDigest } from "./credits-digest.js"
 import { sectionBlocks } from "./slack-blocks.js"
+import { PAYMENT_IMAGES, paymentBlocks } from "./payment-images.js"
+import { sourceLineFor } from "./journey-source.js"
 import type { SecondSubscriptionAction } from "../billing/second-subscription.js"
 
 export { israelParts, startOfIsraelDayUtc }
@@ -87,26 +89,19 @@ export async function notifyPaidConversion(userId: string, priorTier: string | n
     if (newTier.toLowerCase() === "free") return
     const email = (await userEmail(userId)) ?? userId
     const text = `:tada: Paid conversion — ${email} → ${newTier}`
-    await post({ text, blocks: paidConversionBlocks(text) })
+    const source = await sourceLineFor(userId)
+    await post({ text, blocks: paidConversionBlocks(source ? `${text}\n${source}` : text) })
   } catch {
     /* a notification must never break billing */
   }
 }
 
-/** The celebration banner served from the app's own public files, so a paid
- *  conversion stands out in a busy channel. `text` stays the phone preview. */
-export const PAID_CONVERSION_IMAGE_PATH = "/notifications/paid-conversion.jpg"
+/** The celebration banner (payment-images.ts), so a paid conversion stands
+ *  out in a busy channel. `text` stays the phone preview. */
+export const PAID_CONVERSION_IMAGE_PATH = PAYMENT_IMAGES["paid-conversion"].path
 
 export function paidConversionBlocks(text: string): unknown[] {
-  const origin = (config.PUBLIC_URL ?? "").trim().replace(/\/$/, "")
-  return [
-    { type: "section", text: { type: "mrkdwn", text } },
-    {
-      type: "image",
-      image_url: `${origin || "https://app.nodaro.ai"}${PAID_CONVERSION_IMAGE_PATH}`,
-      alt_text: "New paying customer",
-    },
-  ]
+  return paymentBlocks(text, "paid-conversion")
 }
 
 export async function notifyCancellation(
@@ -124,7 +119,7 @@ export async function notifyCancellation(
     const text = scheduled
       ? `:warning: Scheduled to cancel — ${email} (${priorTier}, active until period end)`
       : `:warning: Cancellation — ${email} (was ${priorTier})`
-    await post({ text })
+    await post({ text, blocks: paymentBlocks(text, scheduled ? "cancel-scheduled" : "subscription-canceled") })
   } catch {
     /* never break billing */
   }
@@ -153,7 +148,7 @@ export async function notifySecondSubscription(
     if (!cfg.slackWebhookUrl) return false
     const email = (await userEmail(userId)) ?? userId
     const text = `:rotating_light: Second subscription — ${email}: kept ${keptId}, ${secondId} ${action}${note ? ` (${note})` : ""}`
-    return await post({ text })
+    return await post({ text, blocks: paymentBlocks(text, "double-subscription") })
   } catch {
     /* never break billing */
     return false
@@ -217,7 +212,8 @@ async function pollEverySignup(now: Date, enabled: boolean): Promise<void> {
     if (enabled) {
       for (const r of ((data ?? []) as Array<{ id: string; email: string }>)) {
         const product = await signupProduct(r.id)
-        await post({ text: `New signup: ${r.email} (${product})` })
+        const source = await sourceLineFor(r.id)
+        await post({ text: `New signup: ${r.email} (${product})${source ? `\n${source}` : ""}` })
       }
     }
     await writeNotifyState("notify_signup_cursor", nowIso)

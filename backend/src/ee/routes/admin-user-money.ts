@@ -1,0 +1,148 @@
+import type { FastifyBaseLogger, FastifyInstance, FastifyReply } from "fastify"
+import type Stripe from "stripe"
+import { z } from "zod"
+import { supabase } from "../../lib/supabase.js"
+import { hasCredits } from "../../lib/config.js"
+import { sendInternalError } from "../../lib/http-errors.js"
+import { requireAdmin } from "../middleware/require-admin.js"
+import { invoiceDocument } from "../billing/billing-documents.js"
+import { getStripe } from "../billing/stripe-client.js"
+import { stripeCustomerIdOf } from "../billing/stripe-customer.js"
+import { readChargesByJob, readJobs, readLedger, readOptional, readPaidEvents, readPayments, readTrackingStart } from "../journey/dashboard-reads.js"
+import { readSubscription } from "../journey/overview-reads.js"
+import { liveSetOf } from "../journey/payment-liveness.js"
+import { buildProfitView, earliest, periodRange, PROFIT_PERIODS, trendStart } from "../journey/profit.js"
+import { buildPurchasesView, type InvoiceFacts } from "../journey/purchases.js"
+
+/**
+ * The money parts of the admin's per-user dashboard. Cloud only: without
+ * credits there is no billing, and the routes are not registered (404), like
+ * every other credit route.
+ *
+ * GET /v1/admin/users/:id/profit?period=this-month|last-month|all   what the
+ *   account paid (real money only), what its jobs cost the platform, the
+ *   credits it received and used, per medium, and a six-month trend
+ *   (journey/profit.ts says how each number is read).
+ * GET /v1/admin/users/:id/purchases   each payment and refund with its
+ *   document and a link to exactly that object in the Stripe dashboard; the
+ *   customer and the current plan.
+ *
+ * Admins only; the routes write nothing. Payment fees are not stored in the
+ * database, so the profit reports them as unknown (`fees: null`).
+ */
+
+export const MAX_INVOICES = 100
+const LEDGER_MAX = 5000
+
+const userParams = z.object({ id: z.uuid() })
+const profitQuery = z.object({ period: z.enum(PROFIT_PERIODS).default("this-month") })
+
+function badRequest(reply: FastifyReply, message: string) {
+  return reply.status(400).send({ error: { code: "validation_error", message } })
+}
+
+const notFound = (reply: FastifyReply) => reply.status(404).send({ error: { code: "not_found", message: "User not found" } })
+
+async function accountExists(id: string): Promise<boolean> {
+  return (await readOptional<{ id: string }>(supabase.from("profiles").select("id").eq("id", id).maybeSingle())) !== null
+}
+
+async function readLiveSet(userId: string) {
+  const [events, trackingStart] = await Promise.all([readPaidEvents(userId), readTrackingStart()])
+  return liveSetOf(events.rows, trackingStart)
+}
+
+function invoiceFacts(invoice: Stripe.Invoice): InvoiceFacts | null {
+  const doc = invoiceDocument(invoice)
+  if (!doc) return null
+  return {
+    id: doc.id,
+    number: doc.number,
+    status: doc.status,
+    hostedUrl: doc.url,
+    pdfUrl: doc.pdfUrl,
+    description: doc.description,
+    livemode: typeof invoice.livemode === "boolean" ? invoice.livemode : null,
+  }
+}
+
+/**
+ * The customer's invoices by id. When Stripe cannot be reached the failure is
+ * logged and the answer says `invoicesUnavailable: true`; the stored payments
+ * are still listed, without their invoice links.
+ */
+async function readInvoices(customerId: string | null, log: FastifyBaseLogger): Promise<{ readonly invoices: ReadonlyMap<string, InvoiceFacts>; readonly unavailable: boolean }> {
+  if (!customerId) return { invoices: new Map(), unavailable: false }
+  try {
+    const list = await getStripe().invoices.list({ customer: customerId, limit: MAX_INVOICES })
+    const facts = list.data.map(invoiceFacts).filter((f): f is InvoiceFacts => f !== null)
+    return { invoices: new Map(facts.map((f) => [f.id, f])), unavailable: false }
+  } catch (err) {
+    log.warn({ err }, "admin purchases: Stripe invoices could not be read")
+    return { invoices: new Map(), unavailable: true }
+  }
+}
+
+export async function adminUserMoneyRoutes(app: FastifyInstance) {
+  if (!hasCredits()) return
+
+  app.get("/v1/admin/users/:id/profit", { preHandler: requireAdmin }, async (req, reply) => {
+    const params = userParams.safeParse(req.params ?? {})
+    if (!params.success) return badRequest(reply, "Invalid user id")
+    const query = profitQuery.safeParse(req.query ?? {})
+    if (!query.success) return badRequest(reply, "period must be this-month, last-month or all")
+    const userId = params.data.id
+    try {
+      if (!(await accountExists(userId))) return notFound(reply)
+      const now = Date.now()
+      const range = periodRange(query.data.period, now)
+      const from = earliest(range.from, trendStart(now))
+      const [payments, live, jobs, charges, ledger] = await Promise.all([
+        readPayments(userId),
+        readLiveSet(userId),
+        readJobs(userId, { from }),
+        readChargesByJob(userId, { from }),
+        readLedger(userId, range, LEDGER_MAX),
+      ])
+      return buildProfitView({
+        period: query.data.period,
+        now,
+        payments: payments.rows,
+        live,
+        jobs: jobs.rows,
+        charges: charges.charges,
+        ledger: ledger.rows,
+        truncated: payments.truncated || jobs.truncated || charges.truncated || ledger.truncated,
+      })
+    } catch (err) {
+      return sendInternalError(reply, req, err, "Failed to load the profit")
+    }
+  })
+
+  app.get("/v1/admin/users/:id/purchases", { preHandler: requireAdmin }, async (req, reply) => {
+    const params = userParams.safeParse(req.params ?? {})
+    if (!params.success) return badRequest(reply, "Invalid user id")
+    const userId = params.data.id
+    try {
+      if (!(await accountExists(userId))) return notFound(reply)
+      const [payments, live, customerId, subscription] = await Promise.all([
+        readPayments(userId),
+        readLiveSet(userId),
+        stripeCustomerIdOf(userId),
+        readSubscription(userId),
+      ])
+      const invoices = await readInvoices(customerId, req.log)
+      return buildPurchasesView({
+        payments: payments.rows,
+        live,
+        invoices: invoices.invoices,
+        invoicesUnavailable: invoices.unavailable,
+        customerId,
+        subscription,
+        truncated: payments.truncated,
+      })
+    } catch (err) {
+      return sendInternalError(reply, req, err, "Failed to load the purchases")
+    }
+  })
+}

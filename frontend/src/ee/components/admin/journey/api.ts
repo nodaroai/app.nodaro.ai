@@ -1,0 +1,65 @@
+import { keepPreviousData, useQuery } from "@tanstack/react-query"
+import { getAuthHeaders } from "@/lib/api"
+import { hasAdmin } from "@/lib/edition"
+import type { FunnelFilters, FunnelResponse, TouchesResponse, UserJourneyResponse } from "./types"
+
+/** The server's own sentence when it has one. */
+async function errorFrom(res: Response, fallback: string): Promise<Error> {
+  const body = (await res.json().catch(() => null)) as { error?: { message?: unknown } } | null
+  return new Error(typeof body?.error?.message === "string" ? body.error.message : fallback)
+}
+
+async function getJson<T>(url: string, fallback: string, signal?: AbortSignal): Promise<T> {
+  const res = await fetch(url, { headers: await getAuthHeaders(), signal })
+  if (!res.ok) throw await errorFrom(res, fallback)
+  return (await res.json()) as T
+}
+
+/** The query string of the funnel's filters; an empty filter is left out. */
+export function funnelSearch(filters: FunnelFilters): string {
+  const params = new URLSearchParams({ from: filters.from, to: filters.to })
+  if (filters.channels.length > 0) params.set("channel", filters.channels.join(","))
+  if (filters.source) params.set("source", filters.source)
+  if (filters.campaign) params.set("campaign", filters.campaign)
+  if (filters.landing) params.set("landing", filters.landing)
+  return params.toString()
+}
+
+/** Under ["admin", "users"], so what refreshes the users list refreshes these too. */
+export const journeyKeys = {
+  user: (id: string) => ["admin", "users", "journey", id] as const,
+  touches: (ids: readonly string[]) => ["admin", "users", "journey-touches", [...ids].sort().join(",")] as const,
+}
+
+export function useUserJourney(userId: string) {
+  return useQuery<UserJourneyResponse>({
+    queryKey: journeyKeys.user(userId),
+    queryFn: ({ signal }) =>
+      getJson<UserJourneyResponse>(`/v1/admin/users/${encodeURIComponent(userId)}/journey`, "Failed to load the journey", signal),
+    enabled: hasAdmin() && userId.length > 0,
+    staleTime: 60_000,
+  })
+}
+
+export function useJourneyTouches(ids: readonly string[], enabled: boolean) {
+  return useQuery<TouchesResponse>({
+    queryKey: journeyKeys.touches(ids),
+    queryFn: ({ signal }) =>
+      getJson<TouchesResponse>(`/v1/admin/journey/touches?ids=${encodeURIComponent(ids.join(","))}`, "Failed to load the channels", signal),
+    enabled: enabled && hasAdmin() && ids.length > 0,
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
+  })
+}
+
+/** Null filters (a range that runs backwards) ask nothing; the last answer stays on screen. */
+export function useJourneyFunnel(filters: FunnelFilters | null) {
+  const search = filters ? funnelSearch(filters) : ""
+  return useQuery<FunnelResponse>({
+    queryKey: ["admin", "journey", "funnel", search] as const,
+    queryFn: ({ signal }) => getJson<FunnelResponse>(`/v1/admin/journey/funnel?${search}`, "Failed to load the funnel", signal),
+    enabled: hasAdmin() && filters !== null,
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
+  })
+}
