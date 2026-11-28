@@ -189,11 +189,26 @@ jobs:
             exit 1
           fi
           echo "$out"
-          for expected in SUPABASE_JWT_SECRET SUPABASE_SERVICE_ROLE_KEY SUPABASE_ANON_KEY "node tools/generate-selfhost-keys.mjs >> .env"; do
+          for expected in SUPABASE_JWT_SECRET SUPABASE_SERVICE_ROLE_KEY SUPABASE_ANON_KEY "node tools/generate-selfhost-keys.mjs >> .env" "node:22-alpine node /tools/generate-selfhost-keys.mjs >> .env"; do
             printf '%s' "$out" | grep -qF -- "$expected" || { echo "::error::the refusal does not name: $expected"; exit 1; }
           done
           if printf '%s' "$out" | grep -qE 'eyJ[A-Za-z0-9_-]{10,}|change-me-please'; then
             echo "::error::the refusal printed a key or the secret"
+            exit 1
+          fi
+          # The Docker command the refusal prints for a machine without Node,
+          # run exactly as printed: it appends to the install's .env, and the
+          # check reads that file like the stack does. Removed afterwards so
+          # the steps below boot on the committed defaults.
+          mint=$(printf '%s\n' "$out" | sed -n 's/^ *\(docker run .*generate-selfhost-keys\.mjs >> \.env\)$/\1/p' | head -n 1)
+          [ -n "$mint" ] || { echo "::error::the refusal prints no Docker mint command"; exit 1; }
+          [ ! -e .env ] || { echo "::error::the checkout already has a .env"; exit 1; }
+          sh -c "$mint"
+          docker_minted=0
+          dc run --rm --no-deps keys-check || docker_minted=$?
+          rm -f .env
+          if [ "$docker_minted" -ne 0 ]; then
+            echo "::error::a set minted with the printed Docker command was refused"
             exit 1
           fi
           eval "$(node tools/generate-selfhost-keys.mjs | sed 's/^/export /')"

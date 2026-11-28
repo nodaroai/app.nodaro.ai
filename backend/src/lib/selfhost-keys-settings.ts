@@ -38,11 +38,31 @@ type Env = Readonly<Record<string, string | undefined>>
 /** The JWT secret docker-compose.community.yml ships (public by definition). */
 export const SELFHOST_DEFAULT_JWT_SECRET = "nodaro-community-default-jwt-secret-change-me-please"
 
+/** The generator, run with this machine's Node from the install's folder. */
+const GENERATOR_WITH_NODE = "node tools/generate-selfhost-keys.mjs"
+
+/**
+ * The same generator run in Docker, for a machine with Docker and no Node
+ * (all the install itself needs): the install's tools folder mounted
+ * read-only into a throwaway Node container.
+ */
+const GENERATOR_IN_DOCKER = 'docker run --rm -v "$PWD/tools:/tools:ro" node:22-alpine node /tools/generate-selfhost-keys.mjs'
+
+const SECRET_LINE_ONLY = " | grep '^SUPABASE_JWT_SECRET='"
+
 /** Mints a matched secret + anon + service role set and appends it to .env. */
-export const SELFHOST_MINT_KEYS_COMMAND = "node tools/generate-selfhost-keys.mjs >> .env"
+export const SELFHOST_MINT_KEYS_COMMAND = `${GENERATOR_WITH_NODE} >> .env`
+
+/** SELFHOST_MINT_KEYS_COMMAND without Node on the machine. */
+export const SELFHOST_MINT_KEYS_DOCKER_COMMAND = `${GENERATOR_IN_DOCKER} >> .env`
 
 /** Mints only a fresh secret (a managed project keeps its own keys). */
-export const SELFHOST_MINT_SECRET_ONLY_COMMAND = "node tools/generate-selfhost-keys.mjs | grep '^SUPABASE_JWT_SECRET=' >> .env"
+export const SELFHOST_MINT_SECRET_ONLY_COMMAND = `${GENERATOR_WITH_NODE}${SECRET_LINE_ONLY} >> .env`
+
+/** SELFHOST_MINT_SECRET_ONLY_COMMAND without Node on the machine. */
+export const SELFHOST_MINT_SECRET_ONLY_DOCKER_COMMAND = `${GENERATOR_IN_DOCKER}${SECRET_LINE_ONLY} >> .env`
+
+const WITHOUT_NODE = "No Node on this machine? Run the first command in Docker instead:"
 
 /** Restarts the compose stack with the new values. */
 export const SELFHOST_RESTART_COMMAND = "docker compose -f docker-compose.community.yml up -d"
@@ -152,10 +172,21 @@ function findingLine(f: SelfhostKeyFinding): string {
 /** What to run, for the bundled stack (a whole new set) or a managed project (a secret only; its own keys). */
 function fixLines(env: Env, findings: readonly SelfhostKeyFinding[]): string[] {
   if (usesBundledSupabase(env)) {
-    return ["Mint your own set (the secret and both keys come from one run), then restart:", `  ${SELFHOST_MINT_KEYS_COMMAND}`, `  ${SELFHOST_RESTART_COMMAND}`]
+    return [
+      "Mint your own set (the secret and both keys come from one run), then restart:",
+      `  ${SELFHOST_MINT_KEYS_COMMAND}`,
+      `  ${SELFHOST_RESTART_COMMAND}`,
+      WITHOUT_NODE,
+      `  ${SELFHOST_MINT_KEYS_DOCKER_COMMAND}`,
+    ]
   }
   const secretLines = findings.some((f) => f.variable === "SUPABASE_JWT_SECRET")
-    ? ["Mint a secret of your own for the bundled auth and database services (your project's keys stay as they are):", `  ${SELFHOST_MINT_SECRET_ONLY_COMMAND}`]
+    ? [
+        "Mint a secret of your own for the bundled auth and database services (your project's keys stay as they are):",
+        `  ${SELFHOST_MINT_SECRET_ONLY_COMMAND}`,
+        WITHOUT_NODE,
+        `  ${SELFHOST_MINT_SECRET_ONLY_DOCKER_COMMAND}`,
+      ]
     : []
   const keyLines = findings.some((f) => f.variable !== "SUPABASE_JWT_SECRET")
     ? ["Set SUPABASE_SERVICE_ROLE_KEY and SUPABASE_ANON_KEY to your Supabase project's own keys (its API settings)."]
@@ -198,6 +229,6 @@ export function selfhostKeysWarning(env: Env): string | null {
   return [
     `running on the public default Supabase keys (${defaults.map((f) => f.variable).join(", ")}), allowed only because PUBLIC_URL is an address on this machine.`,
     "Anyone who can reach this machine's port can read and change every account's data with them.",
-    `Before anyone else can reach it, mint your own: ${SELFHOST_MINT_KEYS_COMMAND}`,
+    `Before anyone else can reach it, mint your own: ${SELFHOST_MINT_KEYS_COMMAND} (without Node on this machine: ${SELFHOST_MINT_KEYS_DOCKER_COMMAND})`,
   ].join(" ")
 }

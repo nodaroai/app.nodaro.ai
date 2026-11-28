@@ -295,8 +295,17 @@ node tools/generate-selfhost-keys.mjs >> .env
 docker compose -f docker-compose.community.yml up -d
 ```
 
-All three values come from one run of the generator. Mint them again together
-whenever you replace them.
+Run both from the folder that holds `docker-compose.community.yml`. All three
+values come from one run of the generator. Mint them again together whenever
+you replace them.
+
+**Without Node on the machine.** The install itself needs only Docker, so the
+generator can run in a throwaway Node container instead, with the `tools`
+folder mounted read-only. It replaces the first command; restart as above:
+
+```bash
+docker run --rm -v "$PWD/tools:/tools:ro" node:22-alpine node /tools/generate-selfhost-keys.mjs >> .env
+```
 
 **This is enforced in production.** An install counts as production when
 `NODE_ENV=production`, which the image always sets, and `PUBLIC_URL` is
@@ -319,7 +328,7 @@ The check runs in three places, so nothing starts half-way:
 - the API's own configuration, at boot
 
 Each refusal names every offending variable, never its value, and gives the
-command above. There is no switch to turn it off.
+commands above, the Docker one included. There is no switch to turn it off.
 
 **Local play is unaffected.** On the quickstart's `http://localhost:3000` the
 stack starts on the defaults and logs a warning on every boot. That warning
@@ -335,6 +344,8 @@ own without touching your project's keys:
 
 ```bash
 node tools/generate-selfhost-keys.mjs | grep '^SUPABASE_JWT_SECRET=' >> .env
+# without Node on the machine:
+docker run --rm -v "$PWD/tools:/tools:ro" node:22-alpine node /tools/generate-selfhost-keys.mjs | grep '^SUPABASE_JWT_SECRET=' >> .env
 ```
 
 **Upgrading an install that already runs on the defaults behind a domain:**
@@ -2996,7 +3007,8 @@ keys its secret did not sign, while `PUBLIC_URL` is not an address on this
 machine. With `up -d` you see only `service "keys-check" didn't complete
 successfully: exit 1`. Read the full message with `docker compose -f
 docker-compose.community.yml logs keys-check`. Then run the command it gives
-(`node tools/generate-selfhost-keys.mjs >> .env`) and restart. See
+(`node tools/generate-selfhost-keys.mjs >> .env`, or its Docker twin when the
+machine has no Node) and restart. See
 [2b-1](#2b-1-supabase-keys-in-production).
 
 **`port is already allocated` on `docker compose up`.** Only two host

@@ -12,13 +12,15 @@
 import { describe, it, expect } from "vitest"
 import { execFileSync } from "node:child_process"
 import { createHmac } from "node:crypto"
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import {
   SELFHOST_DEFAULT_JWT_SECRET,
   SELFHOST_MINT_KEYS_COMMAND,
+  SELFHOST_MINT_KEYS_DOCKER_COMMAND,
   SELFHOST_MINT_SECRET_ONLY_COMMAND,
+  SELFHOST_MINT_SECRET_ONLY_DOCKER_COMMAND,
   isLoopbackUrl,
   selfhostKeyFindings,
   selfhostKeysEnforced,
@@ -86,12 +88,44 @@ describe("the shipped defaults", () => {
   })
 })
 
+describe("the mint commands", () => {
+  /** The host path of the script a command runs: the Node one directly, the Docker one through its mount. */
+  function scriptRun(command: string): string {
+    const docker = command.match(/^docker run --rm -v "\$PWD\/([^":]+):([^":]+):ro" node:\d+-alpine node (\S+) /)
+    if (docker) {
+      const [, hostDir, mountDir, script] = docker
+      expect(script!.startsWith(`${mountDir}/`), "the script is inside the mounted folder").toBe(true)
+      return resolve(root, hostDir!, script!.slice(mountDir!.length + 1))
+    }
+    const node = command.match(/^node (\S+) /)
+    expect(node, `a command the rule knows: ${command}`).not.toBeNull()
+    return resolve(root, node![1]!)
+  }
+
+  it("all four run the generator this repository ships, from the install's folder", () => {
+    const generator = resolve(root, "tools", "generate-selfhost-keys.mjs")
+    expect(existsSync(generator)).toBe(true)
+    for (const command of [SELFHOST_MINT_KEYS_COMMAND, SELFHOST_MINT_KEYS_DOCKER_COMMAND, SELFHOST_MINT_SECRET_ONLY_COMMAND, SELFHOST_MINT_SECRET_ONLY_DOCKER_COMMAND]) {
+      expect(scriptRun(command)).toBe(generator)
+      expect(command.endsWith(" >> .env"), "appends to the install's .env").toBe(true)
+    }
+  })
+
+  it("the Docker twin of each command keeps what the Node one does with the output", () => {
+    const tail = (command: string) => command.slice(command.indexOf("generate-selfhost-keys.mjs"))
+    expect(tail(SELFHOST_MINT_KEYS_DOCKER_COMMAND)).toBe(tail(SELFHOST_MINT_KEYS_COMMAND))
+    expect(tail(SELFHOST_MINT_SECRET_ONLY_DOCKER_COMMAND)).toBe(tail(SELFHOST_MINT_SECRET_ONLY_COMMAND))
+  })
+})
+
 describe("production on the public defaults is refused", () => {
   it("names every offending variable and the command to mint new keys, never a value", () => {
     const problem = selfhostKeysProblem(withDefaults)
     expect(problem).not.toBeNull()
     for (const name of ["SUPABASE_JWT_SECRET", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_ANON_KEY"]) expect(problem).toContain(name)
     expect(problem).toContain(SELFHOST_MINT_KEYS_COMMAND)
+    // The install itself needs only Docker, so the refusal also says how to mint without Node.
+    expect(problem).toContain(SELFHOST_MINT_KEYS_DOCKER_COMMAND)
     expect(problem).toContain("row level security")
     for (const value of [DEFAULTS.secret, DEFAULTS.anon, DEFAULTS.service]) expect(problem).not.toContain(value)
     // Not even a recognizable piece of a key.
@@ -173,8 +207,10 @@ describe("a managed Supabase project", () => {
     const problem = selfhostKeysProblem({ ...MANAGED, SUPABASE_JWT_SECRET: SELFHOST_DEFAULT_JWT_SECRET, SUPABASE_SERVICE_ROLE_KEY: "sb_secret_example" })
     expect(problem).toContain("SUPABASE_JWT_SECRET")
     expect(problem).toContain(SELFHOST_MINT_SECRET_ONLY_COMMAND)
+    expect(problem).toContain(SELFHOST_MINT_SECRET_ONLY_DOCKER_COMMAND)
     // Appending a whole new set would overwrite the project's own keys.
     expect(problem).not.toContain(SELFHOST_MINT_KEYS_COMMAND)
+    expect(problem).not.toContain(SELFHOST_MINT_KEYS_DOCKER_COMMAND)
   })
 
   it("the shipped default keys are refused there too, pointing at the project's own keys", () => {
@@ -204,6 +240,7 @@ describe("development and the quick-start demo are unaffected", () => {
     const warning = selfhostKeysWarning(env)
     expect(warning).toMatch(/public default Supabase keys/)
     expect(warning).toContain(SELFHOST_MINT_KEYS_COMMAND)
+    expect(warning).toContain(SELFHOST_MINT_KEYS_DOCKER_COMMAND)
     for (const value of [DEFAULTS.secret, DEFAULTS.anon, DEFAULTS.service]) expect(warning).not.toContain(value)
   })
 
