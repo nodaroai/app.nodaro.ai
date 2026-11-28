@@ -129,6 +129,8 @@ export const ENTRY_BY_LINK: readonly string[] = [
   // hasAdmin(), never by a surface nav entry.
   "/admin",
   "users",
+  // One user's dashboard, opened from the Users table (admin-only).
+  "users/:id",
   "blocks",
   "jobs",
   // One job on a page of its own, opened from the Jobs page (admin-only).
@@ -153,6 +155,8 @@ export const ENTRY_BY_LINK: readonly string[] = [
   "kie-credits",
   "hosted-deployments",
   "site-analytics",
+  // The acquisition funnel (admin-only).
+  "journey-funnel",
   "subscriptions",
   "llm-models",
   "node-defaults",

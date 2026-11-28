@@ -45,6 +45,10 @@ export interface ReportDeps {
 export interface MeasurementPayload {
   readonly client_id: string
   readonly user_id?: string
+  /** When the payment happened; GA4 takes up to 72 hours back. */
+  readonly timestamp_micros?: number
+  readonly user_location?: { readonly country_id: string }
+  readonly device?: { readonly category: string }
   readonly events: ReadonlyArray<{ readonly name: "purchase"; readonly params: Readonly<Record<string, unknown>> }>
 }
 
@@ -78,13 +82,17 @@ const THREE_DECIMAL = new Set(["BHD", "JOD", "KWD", "OMR", "TND"])
  * visits were kept, an auto-recharge) a stand-in derived from the account, the
  * same for every such payment of that account. Null when there is neither.
  */
-export function purchasePayload(facts: PurchaseFacts): MeasurementPayload | null {
+export function purchasePayload(facts: PurchaseFacts, nowMs: number = Date.now()): MeasurementPayload | null {
   const clientId = facts.gaClientId ?? (facts.userId ? accountClientId(facts.userId) : null)
   if (!clientId) return null
   const value = majorUnits(facts.amountMinor, facts.currency)
+  const occurredAt = paymentTimestampMicros(facts.occurredAtMs, nowMs)
   return {
     client_id: clientId,
     ...(facts.userId ? { user_id: facts.userId } : {}),
+    ...(occurredAt !== null ? { timestamp_micros: occurredAt } : {}),
+    ...(facts.country ? { user_location: { country_id: facts.country } } : {}),
+    ...(facts.device ? { device: { category: facts.device } } : {}),
     events: [
       {
         name: "purchase",
@@ -108,6 +116,32 @@ export function purchasePayload(facts: PurchaseFacts): MeasurementPayload | null
       },
     ],
   }
+}
+
+/**
+ * A purchase made from a browser that should have carried its visit, but did
+ * not. Renewals, plan changes and auto-recharges are made without a browser,
+ * so their stand-in id is expected.
+ */
+export function missingVisit(facts: PurchaseFacts): boolean {
+  if (facts.gaClientId) return false
+  if (facts.item.category === "auto_recharge") return false
+  return facts.item.category !== "subscription" || facts.item.variant === "subscription_create"
+}
+
+/** GA4 drops an event stamped more than 72 hours back; keep a margin under it. */
+const MAX_BACKDATE_MS = 71 * 60 * 60 * 1000
+
+/**
+ * The payment's own time in microseconds, so a webhook that arrives late (a
+ * Stripe retry, a slow bank) still files the purchase when it was made. Null
+ * when unknown, in the future, or too old for GA4 to take: GA then stamps it
+ * on arrival, which beats a purchase it would throw away.
+ */
+export function paymentTimestampMicros(occurredAtMs: number | null, nowMs: number): number | null {
+  if (occurredAtMs === null || !Number.isFinite(occurredAtMs)) return null
+  if (occurredAtMs > nowMs || nowMs - occurredAtMs > MAX_BACKDATE_MS) return null
+  return Math.trunc(occurredAtMs) * 1000
 }
 
 /** A stable stand-in client id for an account, in GA's own shape (two runs of digits). */
@@ -180,6 +214,12 @@ export async function reportStripePurchaseNow(
   const payload = facts ? purchasePayload(facts) : null
   if (!facts || !payload) return "skipped"
   if (!(await deps.claimOnce(facts.transactionId))) return "duplicate"
+  if (missingVisit(facts)) {
+    log?.warn(
+      { transactionId: facts.transactionId, category: facts.item.category },
+      "[analytics] purchase has no visit ids; GA4 will file it as Unassigned",
+    )
+  }
   try {
     if (await deps.send(payload, cfg)) return "sent"
     log?.warn({ transactionId: facts.transactionId }, "[analytics] purchase not accepted by Google Analytics")

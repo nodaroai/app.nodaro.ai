@@ -1,5 +1,11 @@
 # @nodaro/shared
 
+## 3.78.1
+
+### Patch Changes
+
+- 9282ce8: Hebrew Color / Look catalog: six film-emulation tiles get names short enough to show whole on the tile (Technicolor, Technicolor מוקדם, Kodak Tri-X 400, Aerochrome, Fuji Instax, פילם פג תוקף). Their descriptions are unchanged.
+
 ## 3.78.0
 
 ### Minor Changes

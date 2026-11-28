@@ -23,6 +23,9 @@ function facts(overrides: Partial<PurchaseFacts> = {}): PurchaseFacts {
     userId: USER,
     gaClientId: "1234567890.1700000000",
     gaSessionId: "1700000500",
+    country: null,
+    device: null,
+    occurredAtMs: null,
     ...overrides,
   }
 }

@@ -95,6 +95,7 @@ const PUBLIC_ROUTE_READS: Readonly<Record<string, Read>> = {
   "GET /v1/content-rights/declaration": none("the rights declaration text, the same for everyone"),
   "GET /v1/content-complaints/statements": none("the complaints form's statements"),
   "POST /v1/content-complaints": none("a complaint submission: it stores one and answers no one's work"),
+  "POST /v1/journey/collect": none("the pages a visitor saw, stored for the admin's journey view; it answers no one's work"),
   "GET /v1/content-complaints/verify": none("a complainant's one-time email proof; answers whether it held"),
   "GET /v1/node-presets/factory": CATALOG,
   "GET /v1/node-presets/factory/groups": CATALOG,

@@ -19,6 +19,10 @@ export interface NotifyConfig {
   welcomeOfferEnabled: boolean
   /** Daily credits digest (per-user committed credits + USD cost + KIE balance movement), sent at `digestHour`. */
   creditsDigestEnabled: boolean
+  /** Every credit purchase (a pack, a load, an organization pack) as it is paid. */
+  creditPurchasesEnabled: boolean
+  /** Every auto-recharge charge, marked as such. Off keeps the purchases of people without the ones the card on file made. */
+  autoRechargeAlertsEnabled: boolean
   /** Slack incoming-webhook URL (the routing target). Empty = notifications off. */
   slackWebhookUrl: string
 }
@@ -30,6 +34,8 @@ export const NOTIFY_CONFIG_DEFAULTS: NotifyConfig = {
   everySignupEnabled: false,
   welcomeOfferEnabled: false,
   creditsDigestEnabled: true,
+  creditPurchasesEnabled: true,
+  autoRechargeAlertsEnabled: true,
   slackWebhookUrl: "",
 }
 
@@ -47,6 +53,8 @@ const CONFIG_KEYS = [
   "notify_every_signup_enabled",
   "notify_welcome_offer_enabled",
   "notify_credits_digest_enabled",
+  "notify_credit_purchases_enabled",
+  "notify_auto_recharge_enabled",
   "notify_slack_webhook_url",
 ] as const
 
@@ -98,6 +106,12 @@ async function refresh(): Promise<NotifyConfig> {
         break
       case "notify_credits_digest_enabled":
         if (typeof v === "boolean") cfg.creditsDigestEnabled = v
+        break
+      case "notify_credit_purchases_enabled":
+        if (typeof v === "boolean") cfg.creditPurchasesEnabled = v
+        break
+      case "notify_auto_recharge_enabled":
+        if (typeof v === "boolean") cfg.autoRechargeAlertsEnabled = v
         break
       case "notify_slack_webhook_url":
         if (typeof v === "string") cfg.slackWebhookUrl = v.trim()

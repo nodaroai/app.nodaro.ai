@@ -52,6 +52,7 @@ import {
   Receipt,
   OctagonAlert,
   Route,
+  Filter,
 } from "lucide-react"
 import { useAdminComplaintCount } from "@/ee/hooks/queries/use-admin-complaints-queries"
 import { Button } from "@/components/ui/button"
@@ -77,6 +78,7 @@ const ADMIN_NAV = [
   { href: "/admin/usage", label: "Usage", icon: Activity },
   { href: "/admin/live-usage", label: "Live usage", icon: Gauge },
   { href: "/admin/site-analytics", label: "Site Analytics", icon: TrendingUp },
+  { href: "/admin/journey-funnel", label: "Funnel", icon: Filter },
   ...(isCloud() ? [{ href: "/admin/header-versions", label: "Header versions", icon: PanelTop }] : []),
   { href: "/admin/alerts", label: "Alerts", icon: Bell },
   { href: "/admin/models", label: "Models", icon: Cpu },

@@ -43,6 +43,9 @@ describe("purchaseOfStripeEvent — one-time Checkouts", () => {
       userId: USER,
       gaClientId: VISIT.ga_client_id,
       gaSessionId: VISIT.ga_session_id,
+      country: null,
+      device: null,
+      occurredAtMs: null,
     })
   })
 
@@ -101,6 +104,9 @@ describe("purchaseOfStripeEvent — subscriptions", () => {
       userId: USER,
       gaClientId: VISIT.ga_client_id,
       gaSessionId: VISIT.ga_session_id,
+      country: null,
+      device: null,
+      occurredAtMs: null,
     })
   })
 
@@ -134,6 +140,9 @@ describe("purchaseOfStripeEvent — auto-recharge and the rest", () => {
       userId: USER,
       gaClientId: null,
       gaSessionId: null,
+      country: null,
+      device: null,
+      occurredAtMs: null,
     })
   })
 

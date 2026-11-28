@@ -99,19 +99,22 @@ export function MessageUserDialog({
   onOpenChange,
   userId,
   userEmail,
+  initialTemplateId = "issue_detected",
 }: {
   readonly open: boolean
   readonly onOpenChange: (open: boolean) => void
   readonly userId: string
   readonly userEmail: string
+  /** The template the dialog opens on (the dashboard's template starters pick one). */
+  readonly initialTemplateId?: string
 }) {
   const { data: config, isLoading: loadingTemplates } = useAdminMessageTemplates()
   const previewMut = useAdminMessagePreviewMutation()
   const sendMut = useAdminSendMessageMutation()
 
   const templates = config?.templates ?? []
-  const [templateId, setTemplateId] = useState("issue_detected")
-  const [vars, setVars] = useState<Vars>(() => initialVars("issue_detected"))
+  const [templateId, setTemplateId] = useState(initialTemplateId)
+  const [vars, setVars] = useState<Vars>(() => initialVars(initialTemplateId))
   const [previewHtml, setPreviewHtml] = useState<string | null>(null)
   const [previewSubject, setPreviewSubject] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)

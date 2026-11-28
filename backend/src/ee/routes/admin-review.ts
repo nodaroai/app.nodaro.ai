@@ -1,4 +1,3 @@
-// @registry-enumerates the review's media-kind sets carry every node unit whose contract.producer is image, video or audio
 import type { FastifyInstance } from "fastify"
 import { z } from "zod"
 import { supabase } from "../../lib/supabase.js"
@@ -6,9 +5,7 @@ import { requireAdmin } from "../middleware/require-admin.js"
 import { streamR2Object } from "../../lib/storage.js"
 import { resolveHeldJob } from "../../lib/job-policy-review.js"
 import { MAX_HELD_OBJECTS, extractJobOutputs, isOwnedOrRelayedObjectKey } from "../../lib/job-policy-outputs.js"
-import { IMAGE_JOB_TYPES, VIDEO_JOB_TYPES, AUDIO_JOB_TYPES } from "../../lib/job-finalize.js"
-import { UNIT_NODE_DESCRIPTORS } from "../../lib/unit-descriptors.js"
-import { composeSet, unitProducers } from "../../lib/unit-compose.js"
+import { mediaKindFor, type MediaKind } from "../../lib/job-media-kind.js"
 
 /**
  * The review surface — six routes under `/v1/admin/review` (spec §8).
@@ -59,30 +56,9 @@ import { composeSet, unitProducers } from "../../lib/unit-compose.js"
 // Wire shapes
 // ---------------------------------------------------------------------------
 
-type MediaKind = "image" | "video" | "audio" | "other"
-
-// Legacy job types ∪ every node unit whose `contract.producer` is that medium
-// (lib/unit-compose.ts unitProducers). A unit's job runs under its OWN type —
-// the video worker stamps `job_type` with it at pickup — and that type is in
-// none of the finalize arrays, so without the units an image unit's held output
-// previewed as a download link. A "dynamic" producer decides its medium at run
-// time and stays "other" here; each held object still carries its own kind.
-const IMAGE = composeSet("admin-review IMAGE", new Set<string>(IMAGE_JOB_TYPES), unitProducers(UNIT_NODE_DESCRIPTORS, "image"))
-const VIDEO = composeSet("admin-review VIDEO", new Set<string>(VIDEO_JOB_TYPES), unitProducers(UNIT_NODE_DESCRIPTORS, "video"))
-const AUDIO = composeSet("admin-review AUDIO", new Set<string>(AUDIO_JOB_TYPES), unitProducers(UNIT_NODE_DESCRIPTORS, "audio"))
-
-/** Derived, never stored: `lib/job-finalize.ts` already owns this
- *  classification and `job-finalize-types.test.ts` asserts the three arrays are
- *  pairwise disjoint, so a new generation type classifies the day it is added
- *  there; a node unit classifies by its manifest's producer the day it lands.
- *  `"other"` renders as a download-only row, not a broken `<video>`. */
-function mediaKindFor(jobType: string | null): MediaKind {
-  if (!jobType) return "other"
-  if (IMAGE.has(jobType)) return "image"
-  if (VIDEO.has(jobType)) return "video"
-  if (AUDIO.has(jobType)) return "audio"
-  return "other"
-}
+// The medium of a job, by its type: lib/job-media-kind.ts (shared with the
+// admin's per-user dashboard). `"other"` renders as a download-only row, not a
+// broken `<video>`.
 
 /** As stored in `jobs.held_objects` (D7) — keys, never URLs. */
 interface HeldObjectRow {

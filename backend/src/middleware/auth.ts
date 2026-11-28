@@ -235,6 +235,9 @@ const PUBLIC_ROUTES: { method?: string; path: string; prefix?: boolean; pattern?
   // one-time link that proves the complainant's email.
   { method: "GET", path: "/v1/content-complaints/statements" },
   { method: "POST", path: "/v1/content-complaints" },
+  // The acquisition journey's page intake (ee/routes/journey.ts): a visitor
+  // has no account yet. A signed-in session that sends it still resolves.
+  { method: "POST", path: "/v1/journey/collect" },
   { method: "GET", path: "/v1/content-complaints/verify" },
   // The built-in ("factory") preset catalog: the deployment's own list, the
   // same for every caller and holding no user data, so a client app can show

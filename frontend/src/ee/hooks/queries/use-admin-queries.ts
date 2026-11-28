@@ -9,6 +9,7 @@ import {
 import { createClient } from "@/lib/supabase"
 import { hasAdmin } from "@/lib/edition"
 import { queryKeys } from "@/lib/query-keys"
+import { FIRST_TOUCH_UNKNOWN } from "@/ee/components/admin/journey/channels"
 import { jobFiltersKey, serverParams, type AdminJobFilters } from "@/ee/app/(admin)/admin/jobs/jobs-filters"
 import {
   getAuthHeaders,
@@ -333,6 +334,13 @@ export const USER_SORT_DEFAULT_DIR: Record<UserSortBy, SortDir> = {
  * wrong source. Under a payer the key gains a discriminator so the two sources
  * never share a cache entry; on mainline the key is untouched.
  */
+/** The Users table's sign-up range (ISO, open ends null) and, when a source is picked, the server's page of its ids. */
+export interface AdminUsersFilters {
+  readonly from?: string | null
+  readonly to?: string | null
+  readonly ids?: readonly string[] | null
+}
+
 export function useAdminUsers(
   page: number,
   pageSize = 50,
@@ -340,12 +348,23 @@ export function useAdminUsers(
   sortDir: SortDir = "desc",
   source?: { readonly viaRoute: boolean; readonly ready: boolean },
   search = "",
+  /** First-touch channel slug, or FIRST_TOUCH_UNKNOWN for accounts from before tracking; "" for all. Browser-direct source only. */
+  firstTouch = "",
+  /** Sign-up range and a source's page of ids. Browser-direct source only. */
+  filters: AdminUsersFilters = {},
 ) {
   const viaRoute = source?.viaRoute === true
   // The search runs in the query, over every user — filtering the rows of the
   // loaded page only found a user who happened to be on it.
   const term = sanitizeUserSearch(search)
-  const baseKey = queryKeys.admin.users(page, pageSize, sortBy, sortDir, term)
+  const listKey = queryKeys.admin.users(page, pageSize, sortBy, sortDir, term)
+  const from = viaRoute ? null : (filters.from ?? null)
+  const to = viaRoute ? null : (filters.to ?? null)
+  const ids = viaRoute ? null : (filters.ids ?? null)
+  // The key is unchanged without a filter.
+  const withTouch = firstTouch && !viaRoute ? [...listKey, "first-touch", firstTouch] : listKey
+  const withRange = from || to ? [...withTouch, "signed-up", from ?? "", to ?? ""] : withTouch
+  const baseKey = ids ? [...withRange, "ids", ids.join(",")] : withRange
   return useQuery({
     queryKey: viaRoute ? [...baseKey, "route"] : baseKey,
     queryFn: async (): Promise<AdminUser[]> => {
@@ -361,6 +380,8 @@ export function useAdminUsers(
         const json = (await res.json()) as { data?: readonly AdminUser[] }
         return [...(json.data ?? [])]
       }
+      // A source's page (the server sorted and paged it): nobody on it, nothing to read.
+      if (ids && ids.length === 0) return []
       const supabase = createClient()
       const sortColumn = USER_SORT_COLUMN[sortBy] ?? "created_at"
       const ascending = sortDir === "asc"
@@ -372,11 +393,20 @@ export function useAdminUsers(
         .select(ADMIN_USER_COLUMNS)
       // The same two columns the page renders and the search box names.
       if (term) query = query.or(`email.ilike.%${term}%,full_name.ilike.%${term}%`)
+      // first_touch_channel (migration 270) is not in the generated types.
+      if (firstTouch === FIRST_TOUCH_UNKNOWN) query = query.is("first_touch_channel" as never, null)
+      else if (firstTouch && CHANNEL_SLUG.test(firstTouch)) query = query.eq("first_touch_channel" as never, firstTouch as never)
+      if (from) query = query.gte("created_at", from)
+      if (to) query = query.lt("created_at", to)
+      // A source's page is already the page: the ids are its rows, the range is the server's.
+      if (ids) query = query.in("id", [...ids])
+      const first = ids ? 0 : page * pageSize
+      const last = ids ? ids.length - 1 : (page + 1) * pageSize - 1
       const { data, error } = await query
         .order(sortColumn, { ascending, nullsFirst: false })
         // Stable secondary sort so paginated rows don't shift around between pages.
         .order("id", { ascending: true })
-        .range(page * pageSize, (page + 1) * pageSize - 1)
+        .range(first, last)
       if (error) throw error
       return (data ?? []).map(adminUserOf)
     },
@@ -447,6 +477,8 @@ export function useAdminUser(id: string | null, source?: { readonly viaRoute: bo
     retry: false,
   })
 }
+
+const CHANNEL_SLUG = /^[a-z][a-z-]{0,39}$/
 
 /** An account id (a UUID). */
 const USER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -1000,6 +1032,8 @@ export function useAdminSettings() {
         // what was saved (the welcome-offer switch did exactly that).
         notify_welcome_offer_enabled: (settings.notify_welcome_offer_enabled as boolean | undefined) ?? false,
         notify_credits_digest_enabled: (settings.notify_credits_digest_enabled as boolean | undefined) ?? true,
+        notify_credit_purchases_enabled: (settings.notify_credit_purchases_enabled as boolean | undefined) ?? true,
+        notify_auto_recharge_enabled: (settings.notify_auto_recharge_enabled as boolean | undefined) ?? true,
         notify_slack_webhook_url: (settings.notify_slack_webhook_url as string | undefined) ?? "",
         // Same class of omission, higher stakes: the page seeds its per-service
         // margin table from this key, so an unmapped value read as {} and the

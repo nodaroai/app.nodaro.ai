@@ -1,0 +1,112 @@
+import { useState } from "react"
+import { Loader2 } from "lucide-react"
+import { useJourneyFunnel } from "@/ee/components/admin/journey/api"
+import { channelLabel, FUNNEL_CHANNEL_CHIPS } from "@/ee/components/admin/journey/channels"
+import type { FunnelFilters as Filters, FunnelView } from "@/ee/components/admin/journey/types"
+import { FunnelChart } from "./funnel-chart"
+import { DROP_AFTER, DROP_TEXT, growthText, inputDay, rangeOfDays } from "./funnel-copy"
+import { FunnelFilters, type FunnelFilterState } from "./funnel-filters"
+
+const DEFAULT_DAYS = 30
+
+function initialState(now: Date): FunnelFilterState {
+  const from = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (DEFAULT_DAYS - 1))
+  return { chip: "all", fromDay: inputDay(from), toDay: inputDay(now), source: "", campaign: "", landing: "" }
+}
+
+function Card({ label, value, hint }: { readonly label: string; readonly value: string; readonly hint: string }) {
+  return (
+    <div className="rounded-lg border bg-card p-4 space-y-1">
+      <p className="text-sm text-muted-foreground">{label}</p>
+      <p className="text-lg font-semibold">{value}</p>
+      <p className="text-sm">{hint}</p>
+    </div>
+  )
+}
+
+function ChannelCards({ cards }: { readonly cards: FunnelView["cards"] }) {
+  const { bestPaying, mostVisitors, fastestGrowing } = cards
+  return (
+    <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+      <Card
+        label="Pays the most"
+        value={bestPaying ? channelLabel(bestPaying.channel) : "Not enough data"}
+        hint={bestPaying ? `${bestPaying.paid.toLocaleString("en-US")} of ${bestPaying.visitors.toLocaleString("en-US")} visitors paid` : "No channel has paying visitors yet"}
+      />
+      <Card
+        label="Brings the most people"
+        value={mostVisitors ? channelLabel(mostVisitors.channel) : "Not enough data"}
+        hint={mostVisitors ? `${Math.round(mostVisitors.share * 100)}% of all visitors` : "No visitors in this range"}
+      />
+      <Card
+        label="Growing the fastest"
+        value={fastestGrowing ? channelLabel(fastestGrowing.channel) : "Not enough data"}
+        hint={fastestGrowing ? growthText(fastestGrowing.ratio) : "No channel grew on the period before"}
+      />
+    </div>
+  )
+}
+
+function BiggestDrop({ view }: { readonly view: FunnelView }) {
+  const drop = view.biggestDrop
+  if (!drop) return null
+  return (
+    <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 space-y-1">
+      <p className="font-semibold text-destructive">The biggest drop: {DROP_AFTER[drop.from]}</p>
+      <p className="text-sm">
+        {DROP_TEXT[drop.to]} {drop.lost.toLocaleString("en-US")} people in this range. This is the step to fix first.
+      </p>
+    </div>
+  )
+}
+
+/**
+ * Where people stop: visitors → signed up → free credits → first generation
+ * → checkout → paid, by channel, source, campaign and landing page.
+ */
+export default function AdminJourneyFunnelPage() {
+  const [state, setState] = useState<FunnelFilterState>(() => initialState(new Date()))
+  const range = rangeOfDays(state.fromDay, state.toDay)
+  const chip = FUNNEL_CHANNEL_CHIPS.find((c) => c.id === state.chip)
+  const filters: Filters | null = range
+    ? { ...range, channels: chip?.channels ?? [], source: state.source, campaign: state.campaign, landing: state.landing }
+    : null
+  const { data, isLoading, isFetching, error } = useJourneyFunnel(filters)
+  const view = data && !data.unavailable ? data : null
+
+  return (
+    <div className="p-6 space-y-6 max-w-6xl">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold">Where do people stop?</h1>
+          <p className="text-sm text-muted-foreground">
+            Everyone whose first visit in the range matches the filters, and how many of them reached each step in it.
+          </p>
+        </div>
+        {isFetching && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Loading" />}
+      </div>
+
+      <FunnelFilters state={state} options={view?.options ?? { sources: [], campaigns: [], landings: [] }} onChange={setState} />
+      {!range && <p className="text-sm text-destructive">The range must end on or after the day it starts.</p>}
+
+      {isLoading && !data ? (
+        <div className="flex justify-center py-16">
+          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" aria-label="Loading" />
+        </div>
+      ) : error && !data ? (
+        <p className="text-sm text-destructive">{error.message}</p>
+      ) : data?.unavailable ? (
+        <p className="text-sm text-muted-foreground">Journey tracking is not on this database yet.</p>
+      ) : view ? (
+        <>
+          <FunnelChart view={view} />
+          <BiggestDrop view={view} />
+          <ChannelCards cards={view.cards} />
+          <p className="text-xs text-muted-foreground">
+            A visitor counts under the channel of their first visit in the range. Each step is counted on its own, so a person who paid without taking the free credits still counts as paid. The cards compare every channel over the whole range, whatever the filters; growth is on the same number of days before it.
+          </p>
+        </>
+      ) : null}
+    </div>
+  )
+}

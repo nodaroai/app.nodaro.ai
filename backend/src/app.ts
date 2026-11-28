@@ -236,6 +236,11 @@ import { editorProjectRoutes } from "./ee/routes/editor-projects.js"
 import { editorProjectsStore } from "./ee/lib/editor-projects/bucket.js"
 import { adminFreeGrantRoutes } from "./ee/routes/admin-free-grants.js"
 import { adminUsersLinkageRoutes } from "./ee/routes/admin-users-linkage.js"
+import { journeyRoutes } from "./ee/routes/journey.js"
+import { adminJourneyRoutes } from "./ee/routes/admin-journey.js"
+import { adminJourneySourcesRoutes } from "./ee/routes/admin-journey-sources.js"
+import { adminUserDashboardRoutes } from "./ee/routes/admin-user-dashboard.js"
+import { adminUserMoneyRoutes } from "./ee/routes/admin-user-money.js"
 import { adminAccessRoutes } from "./ee/routes/admin-access.js"
 import { adminRoutes } from "./ee/routes/admin.js"
 import { libraryRoutes } from "./routes/library.js"
@@ -818,6 +823,12 @@ export async function buildApp() {
   await app.register(generateLocationAssetRoutes)
   await app.register(generateSurroundContinuationRoutes)
   await app.register(generateLocationMotionRoutes)
+  if (hasAdmin()) await app.register(journeyRoutes)
+  if (hasAdmin()) await app.register(adminJourneyRoutes)
+  if (hasAdmin()) await app.register(adminJourneySourcesRoutes)
+  if (hasAdmin()) await app.register(adminUserDashboardRoutes)
+  // The money parts of the per-user dashboard: Cloud only, like every credit route.
+  if (hasAdmin() && hasCredits()) await app.register(adminUserMoneyRoutes)
   if (hasAdmin()) await app.register(adminSettingsRoutes)
   if (hasAdmin()) await app.register(adminImportSourcesRoutes)
   if (hasAdmin()) await app.register(adminImportShareRoutes)

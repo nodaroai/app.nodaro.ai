@@ -5231,7 +5231,64 @@ its query; it wins over `embedded`. Without it the app's own `/billing` and
 Google Analytics client and session ids (read from the `_ga` cookies). They are
 kept on the payment so that, once it settles, it is reported to the site's
 analytics against the visit that started it (see `GA4_MEASUREMENT_ID` in the
-deployment guide). A malformed value is ignored, never refused.
+deployment guide). A malformed value is ignored, never refused. The country and
+device type of the browser that opens the checkout are kept with them.
+
+### The acquisition journey (Business and Cloud)
+
+Two first-party routes record how a visitor reached the product, for the admin
+panel's journey view and funnel. Neither ever fails a page: `collect` always
+answers `204` with no body, whatever happens to the write, and `identify` answers
+`{ "linked": true }`, or `{ "linked": false }` when nothing of the browser is
+stored yet or the write failed (the sites' header then asks again on its next page).
+
+`POST /v1/journey/collect` (no sign-in needed; rate limited) takes the pages a
+browser saw on a Nodaro site:
+
+```json
+{
+  "visitorId": "<uuid>",
+  "sessionId": "<uuid>",
+  "consent": true,
+  "arrival": { "landingUrl": "https://nodaro.ai/?utm_source=google&utm_medium=cpc", "referrer": "https://www.google.com/" },
+  "pages": [{ "url": "https://nodaro.ai/pricing", "title": "Pricing", "at": 1764151200000 }]
+}
+```
+
+`consent` must be `true`, and states that the sender collects under the site's own analytics rule: the Nodaro sites' shared header sends it only where the sites' analytics run, never in a frame, and never when the browser asks not to be tracked (Global Privacy Control). A batch holds at most 10 pages. `arrival` goes with a visit's first batch. Only pages of Nodaro sites
+are kept, and of each page only its host and path (never the query string, and never the token of an invitation, share or embed address, nor a long id: those segments are stored as `…`). A page title is kept for the public sites only, never for the app.
+From the landing page the server keeps the UTM tags and the kind of ad click id
+(and Google's click id itself), and works out the visit's channel the way GA4's
+default channel grouping does, plus `ai-assistant` for ChatGPT, Perplexity,
+Gemini, Claude and Copilot. Sent with a signed-in session, the visit is filed
+under the account.
+
+A batch with no pages and an `activeAt` (the time of the last real interaction, in milliseconds) is a heartbeat: the visit lasts until that time, so a visit spent on one page (the editor) is measured by use, not by page changes. The shared header sends one at most every 5 minutes, only while its tab is visible and was used since the last one, and one more when the tab is hidden or closed. A heartbeat never starts a visit and counts no page; a batch with neither pages nor `activeAt` is dropped.
+
+```json
+{ "visitorId": "<uuid>", "sessionId": "<uuid>", "consent": true, "pages": [], "activeAt": 1764151500000 }
+```
+
+`POST /v1/journey/identify` (a signed-in browser session only) takes
+`{ "visitorId": "<uuid>" }` right after a sign-in (the Nodaro sites' shared header sends it). The server records it as the account's signup when the account was made in the last 24 hours, and as a login otherwise; an older `kind` field is accepted and ignored. Then the browser's earlier visits move to the account, and the account's
+first touch (its first visit's channel) and last touch (its last visit with a
+channel other than direct before its first payment) are worked out from them.
+A browser whose visits already belong to another account keeps them there.
+
+The admin panel reads the journey back through three administrator-only routes, which are not part of the public API: `GET /v1/admin/users/:id/journey` (one account's arrival, visits and steps), `GET /v1/admin/journey/funnel?from&to&channel&source&campaign&landing` (the funnel, by default the last 30 days) and `GET /v1/admin/journey/touches?ids=…` (first and last touch for the Users table).
+
+The admin's page for one account reads four more administrator-only routes, also outside the public API. Each answers empty lists, never an error, while a journey table has not reached the database yet.
+
+- `GET /v1/admin/users/:id/visits?days=2|3|7|30|all` (default `30`): the account's visits, newest first and at most 200. Each has its start, its end (the last time the person used the page), its length in seconds, the channel, source, site and landing page, the number of pages seen, how many images, videos, audio files and other results the person started during it, and the credits those runs used. A run counts in a visit when it started between the visit's start and five minutes after its end. If two visits overlap, the run counts in the one that started later. A summary gives the period's totals: visits, total and average length, results by kind (including runs started outside any visit, for example through the API), and credits used.
+- `GET /v1/admin/users/:id/overview`: the top of the page in one answer.
+  - The marketing-email consent: its status, the dates it was given, declined, withdrawn or stopped, how many times the prompt was shown, the consent version, the app that asked, and whether the answer still has to reach the mailing list.
+  - The account's jobs: how many there are, how many failed, and when the last one ran, for all time and for the last 30 days. It also gives the path of the admin Jobs page filtered to this account.
+  - Milestones, each with `reached` and `at`: made something that succeeded, first video, shared a result (downloads are not recorded, so they do not count), came back on another day, used up the free credits (Cloud only), saved a workflow (`fromTemplate` when it started from a template), ten results within seven days, and invited a teammate.
+  - A health score from 0 to 100. Fixed rules make it: how recently the person was active, visits this week against last week, results in the last seven days, failed runs in a row, no credits left, and the share of the plan's credits used before renewal. Each rule that applies gives a reason sentence with its numbers. The answer also suggests one next step, and gives the score as it was a week ago.
+- `GET /v1/admin/users/:id/profit?period=this-month|last-month|all` (Cloud only; `404` elsewhere): a per-account money summary for admins over the period: what the account paid and was refunded, the credits it received (from a plan, top-ups, the free grant or other sources) against the credits it used, a row for each kind of result, and the last six months month by month.
+
+  A payment is left out only when it is known to be a Stripe test-mode payment. Every other payment counts; `revenueUnverified` says how much of it could not be confirmed as live (from before payments were tracked, or with no record of the live payment). A refund counts unless it is known to be a test one.
+- `GET /v1/admin/users/:id/purchases` (Cloud only; `404` elsewhere): each payment and refund, newest first. Each one has its date, its kind (`plan`, `credits`, `auto-recharge` or `refund`), a description, the amount and currency, the credits it granted, its status, whether it is confirmed live (`liveness`: `live`, `test` or `unverified`, with `unverifiedWhy`), the invoice or receipt link, and a link to that payment, invoice or subscription in the Stripe dashboard (or to the customer when the object has no page there, as for a refund). Only an object known to be in test mode links to the dashboard's test view. Auto-recharge is known only from the journey's record of the payment, so an auto-recharge from before the journey started shows as `credits`. The answer also gives the customer's dashboard link and the current subscription: its link, when it was bought and when it renews. If Stripe cannot be reached, the stored payments are still listed without their invoice links, and `invoicesUnavailable` is `true`.
 
 On a deployment-payer instance the billing account manages the
 deployment's pool and per-user allowances through
