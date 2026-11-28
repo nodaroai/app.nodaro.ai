@@ -315,8 +315,8 @@ export class TrendRadarResource {
     return res.data
   }
 
-  /** `POST /v1/trend-radar/candidates/:id/reject` → the card, `rejected` with the reason (1–500 characters). */
-  async reject(id: string, body: { reason: string }): Promise<TrendCandidateCard> {
+  /** `POST /v1/trend-radar/candidates/:id/reject` → the card, `rejected`. The reason (1–500 characters) is optional: without one the candidate is marked not interesting. */
+  async reject(id: string, body: { reason?: string } = {}): Promise<TrendCandidateCard> {
     const res = await this.client.request<{ data: TrendCandidateCard }>("POST", `/v1/trend-radar/candidates/${encodeURIComponent(id)}/reject`, { body })
     return res.data
   }

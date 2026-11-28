@@ -70,6 +70,7 @@ describe("trendRadar resource", () => {
       .mockReturnValueOnce(mockOk({ data: { trendId: "t1", clip: "attaching" } }))
       .mockReturnValueOnce(mockOk({ data: { ...card, status: "watching" } }))
       .mockReturnValueOnce(mockOk({ data: { ...card, status: "rejected" } }))
+      .mockReturnValueOnce(mockOk({ data: { ...card, status: "rejected" } }))
     const c = client(fetchMock)
     expect(await c.trendRadar.approve(card.id)).toEqual({ trendId: "t1", clip: "attaching" })
     expect(call(fetchMock, 0).url).toBe(`https://api.example.com/v1/trend-radar/candidates/${card.id}/approve`)
@@ -79,6 +80,9 @@ describe("trendRadar resource", () => {
     expect((await c.trendRadar.reject(card.id, { reason: "a filter, not a clip" })).status).toBe("rejected")
     expect(call(fetchMock, 2).url).toBe(`https://api.example.com/v1/trend-radar/candidates/${card.id}/reject`)
     expect(JSON.parse(call(fetchMock, 2).init.body!)).toEqual({ reason: "a filter, not a clip" })
+    // Without a reason: one click, "not interesting".
+    expect((await c.trendRadar.reject(card.id)).status).toBe("rejected")
+    expect(JSON.parse(call(fetchMock, 3).init.body!)).toEqual({})
   })
 
   it("settings(), updateSettings() and run() use the settings and run routes", async () => {
