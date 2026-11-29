@@ -326,6 +326,14 @@ export interface GenerateImageParams extends StructuredReferenceParams, Generati
    * levers. Fields you pass override it; your `prompt` is wrapped in its pre/post text.
    */
   presetId?: string
+  /**
+   * Which preset your app made this request from, when it applied the preset
+   * itself: kept on the job as `input_data.sourcePresetId` and returned by
+   * `jobs.list` / `jobs.get`. A label only: it applies nothing and changes
+   * neither the prompt nor the price. With `presetId` you do not need it: the id
+   * applied is recorded. A platform that predates it ignores it.
+   */
+  sourcePresetId?: string
   /** Values for the preset's placeholders that have no default, e.g. `{ BRAND: "Acme" }`.
    *  Without them such a preset answers 400 `preset_variables_required`, naming them. */
   presetVariables?: Record<string, string>

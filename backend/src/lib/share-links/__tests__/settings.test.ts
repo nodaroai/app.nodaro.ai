@@ -33,6 +33,12 @@ describe("publicSettingsOf", () => {
     })
   })
 
+  it("drops the label of the preset a job was made with, whatever the id looks like", () => {
+    for (const sourcePresetId of ["generate-image/character-pack-video", UUID, "studio-look"]) {
+      expect(publicSettingsOf({ sourcePresetId, aspectRatio: "16:9" })).toEqual({ aspectRatio: "16:9" })
+    }
+  })
+
   it("drops every internal key, at any depth", () => {
     const settings = publicSettingsOf({
       userId: "u",

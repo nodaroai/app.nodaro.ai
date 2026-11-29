@@ -110,6 +110,8 @@ describe("generate_image preset application", () => {
     expect(body?.resolution).toBe("2K")
     // presetId itself must NOT leak into the route payload.
     expect(body?.presetId).toBeUndefined()
+    // It is recorded as the label the route keeps on the job.
+    expect(body?.sourcePresetId).toBe("generate-image/location-board")
   })
 
   it("lets an explicit prompt become the CORE the preset's pre/post text wraps", async () => {
@@ -860,11 +862,11 @@ describe("generate_image { presetId } sends the editor's request", () => {
   }
 
   it.each(ALL.filter((p) => !/\{[A-Z_]+\}/.test(JSON.stringify(p.data))).map((p) => [p.id, p] as const))(
-    "%s: the body is the editor-equivalent build, with nothing added",
+    "%s: the body is the editor-equivalent build, with only the preset's label added",
     async (_id, preset) => {
       const body = await sharedGenerateImageBody({ presetId: preset.id })
       const { mcp_client: _c, userId: _u, ...sent } = body as Record<string, unknown>
-      expect(sent).toEqual(buildGenerateImagePresetBody(preset.data))
+      expect(sent).toEqual({ ...buildGenerateImagePresetBody(preset.data), sourcePresetId: preset.id })
     },
   )
 })
