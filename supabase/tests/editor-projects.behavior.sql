@@ -104,15 +104,15 @@ SELECT pg_temp.assert_eq(f || ': executable by service_role only',
    AND NOT has_function_privilege('authenticated', f, 'EXECUTE')
    AND NOT has_function_privilege('anon', f, 'EXECUTE'))::text, 'true')
 FROM unnest(ARRAY[
-  'public.editor_project_save(uuid, uuid, text, text, integer, text, text)',
+  'public.editor_project_save(uuid, uuid, text, text, integer, text, text, text[])',
   'public.editor_project_claim(uuid, uuid, text, boolean)',
   'public.editor_project_release(uuid, uuid, text)'
 ]) AS f;
 SELECT pg_temp.assert_eq('the five-argument editor_project_save no longer exists',
   (to_regprocedure('public.editor_project_save(uuid, uuid, text, text, integer)') IS NULL)::text, 'true');
-SELECT pg_temp.assert_eq('exactly one editor_project_save exists, the seven-argument one',
+SELECT pg_temp.assert_eq('exactly one editor_project_save exists, the eight-argument one (migration 858 added the file names)',
   (SELECT string_agg(oid::regprocedure::text, ';') FROM pg_proc WHERE proname = 'editor_project_save' AND pronamespace = 'public'::regnamespace),
-  'editor_project_save(uuid,uuid,text,text,integer,text,text)');
+  'editor_project_save(uuid,uuid,text,text,integer,text,text,text[])');
 SELECT pg_temp.assert_eq(p || ': SECURITY DEFINER',
   (SELECT prosecdef::text FROM pg_proc WHERE proname = p AND pronamespace = 'public'::regnamespace), 'true')
 FROM unnest(ARRAY['editor_project_save', 'editor_project_claim', 'editor_project_release']) AS p;

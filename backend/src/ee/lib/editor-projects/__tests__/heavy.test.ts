@@ -79,7 +79,7 @@ describe("the heavy-work pool", () => {
     expect(big.text.length).toBeLessThan(8 * 1024 * 1024)
     await canonicalContent(gz({}).gz, gz({}).hash)
     // Unlimited, it rebuilds; held to 100 ms, it is killed.
-    expect((await versionContent(big.gz, { kind: "full", content_hash: big.hash }, null)).length).toBeGreaterThan(0)
+    expect((await versionContent(big.gz, { kind: "full", content_hash: big.hash }, null)).gz.length).toBeGreaterThan(0)
     restore = __setHeavyLimitsForTests({ timeoutMs: 100 })
     const { ticks, outcome } = await timerTicks(() => versionContent(big.gz, { kind: "full", content_hash: big.hash }, null))
     expect(refusal(outcome)).toEqual({ status: 500, code: "version_unreadable" })
@@ -119,7 +119,7 @@ describe("the heavy-work pool", () => {
     const patch = await versionPatch(a.gz, a.hash, b.gz, b.hash)
     expect(patch).not.toBeNull()
     const rebuilt = await versionContent(patch!, { kind: "patch", content_hash: b.hash }, { file: a.gz, content_hash: a.hash })
-    expect(rebuilt.length).toBeGreaterThan(0)
+    expect(rebuilt.gz.length).toBeGreaterThan(0)
   })
 
   it("a cut over a text past 2 MB is never diffed", async () => {

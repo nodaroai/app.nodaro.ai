@@ -74,19 +74,22 @@ export interface WelcomePopupFacts {
   offerOn: boolean
   /** `profiles.free_grant_state`; only an unclaimed grant has an offer to make. */
   grantState: string | null
+  /** The grant comes in parts (welcome-parts.ts) and one is still open. */
+  openPart?: boolean
   record: WelcomePopupRecord
 }
 
 /**
  * Whether the pop-up should open by itself now: the offer is on, the grant is
- * unclaimed, "Maybe later" was never answered, it has opened by itself fewer
+ * unclaimed (or one of its parts is still open), "Maybe later" was never answered, it has opened by itself fewer
  * than WELCOME_POPUP_MAX_SHOWINGS times, and not within the last day.
  *
  * Until the counting columns exist (`record.showings` null) the rule is the
  * one before them: shown once, never again.
  */
 export function welcomePopupDue(facts: WelcomePopupFacts, now: number): boolean {
-  if (!facts.offerOn || facts.grantState !== "unclaimed") return false
+  if (!facts.offerOn) return false
+  if (facts.grantState !== "unclaimed" && !(facts.grantState === "granted" && facts.openPart === true)) return false
   const { record } = facts
   if (record.showings === null) return record.seenAt === null
   if (record.showings.declinedAt !== null) return false

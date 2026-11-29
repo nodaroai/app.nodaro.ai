@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils"
 import { creditUnits } from "@/lib/credit-units"
 import { WelcomeCreditBadge } from "./welcome-credit-badge"
 import { useWelcomeOffer, useWelcomeOfferClaim } from "./use-welcome-offer"
+import { WelcomePartsAsk } from "./welcome-parts"
 import { useWelcomeOfferStore } from "./welcome-offer-store"
 import { formatNumber } from "@/lib/i18n/format"
 
@@ -67,14 +68,19 @@ export function WelcomeOfferBanner() {
             {pendingConsent ? t("welcome.pending.title", params) : t("welcome.banner.title", params)}
           </p>
           <p className="mt-0.5 text-xs text-[var(--welcome-muted)]">
-            {pendingConsent ? t("welcome.pending.body") : t("welcome.banner.body")}
+            {pendingConsent ? t("welcome.pending.body") : t(offer.parts ? "welcome.parts.lead" : "welcome.banner.body")}
           </p>
-          {failed && (
+          {failed && !offer.parts && (
             <p role="alert" className="mt-1 text-xs text-destructive">
               {t("welcome.error")}
             </p>
           )}
         </div>
+        {offer.parts ? (
+          <div className="w-full">
+            <WelcomePartsAsk parts={offer.parts} pending={pending} failed={failed} onClaim={(asked) => void run(asked)} idPrefix="welcome-banner" compact />
+          </div>
+        ) : (
         <Button
           onClick={() => void run()}
           disabled={pending}
@@ -84,6 +90,7 @@ export function WelcomeOfferBanner() {
           {pendingConsent ? t("welcome.pending.cta") : t("welcome.cta", params)}
           <ArrowRight className={cn("ms-1 h-3.5 w-3.5", isRtl && "rotate-180")} />
         </Button>
+        )}
       </div>
     </div>
   )

@@ -236,6 +236,7 @@ import { editorProjectRoutes } from "./ee/routes/editor-projects.js"
 import { editorProjectsStore } from "./ee/lib/editor-projects/bucket.js"
 import { adminFreeGrantRoutes } from "./ee/routes/admin-free-grants.js"
 import { adminUsersLinkageRoutes } from "./ee/routes/admin-users-linkage.js"
+import { consentRegionRoutes } from "./ee/routes/consent-region.js"
 import { journeyRoutes } from "./ee/routes/journey.js"
 import { adminJourneyRoutes } from "./ee/routes/admin-journey.js"
 import { adminJourneySourcesRoutes } from "./ee/routes/admin-journey-sources.js"
@@ -866,6 +867,8 @@ export async function buildApp() {
   if (hasCredits()) for (const route of Object.values(UNIT_EE_ROUTES)) await app.register(route)
   // Marketing-email consent prompt + Loops sync (Cloud-only).
   if (hasCredits()) await app.register(consentRoutes)
+  // Which privacy choices a visitor is asked for (public; the shared header reads it).
+  if (hasCredits()) await app.register(consentRegionRoutes)
   // Trends: the public catalog and trend runs (Cast Swap recipes; ee/lib/trends).
   if (hasCredits()) await app.register(trendRoutes)
   // Video Remake: whether people choose a direct run's style per engine (public; the admin's setting).

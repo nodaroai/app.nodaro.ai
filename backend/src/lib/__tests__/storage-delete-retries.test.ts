@@ -16,6 +16,10 @@ const h = vi.hoisted(() => {
     claimAnswers: [] as Answer[],
     lastRead: [] as unknown[],
     upsertAnswer: { data: null, error: null } as Answer,
+    /** Answers for the next upserts, in order, before `upsertAnswer`. */
+    upsertAnswers: [] as Answer[],
+    /** The columns each claim asked back. */
+    claimColumns: [] as string[],
     updateAnswer: { data: null, error: null } as Answer,
     deleteAnswer: { data: null, error: null } as Answer,
     upserts: [] as Array<{ rows: unknown; opts: unknown }>,
@@ -44,7 +48,7 @@ const h = vi.hoisted(() => {
       select: vi.fn(() => read),
       upsert: vi.fn((rows: unknown, opts: unknown) => {
         state.upserts.push({ rows, opts })
-        return resolved(state.upsertAnswer)
+        return resolved(state.upsertAnswers.shift() ?? state.upsertAnswer)
       }),
       update: vi.fn((values: Record<string, unknown>) => {
         // A claim: update(...).in(r2_key).is(...).or(...).select(...)
@@ -53,7 +57,8 @@ const h = vi.hoisted(() => {
         const claim: Record<string, unknown> = {}
         claim.is = vi.fn((...a: unknown[]) => { filters.push(["is", ...a]); return claim })
         claim.or = vi.fn((...a: unknown[]) => { filters.push(["or", ...a]); return claim })
-        claim.select = vi.fn(() => {
+        claim.select = vi.fn((columns: string) => {
+          state.claimColumns.push(columns)
           const answer = state.claimAnswers.shift() ?? { data: state.lastRead, error: null }
           return resolved(answer)
         })
@@ -99,6 +104,7 @@ const h = vi.hoisted(() => {
     deletableKeys: vi.fn(),
     blankUrlsInEveryJobOutput: vi.fn(),
     urlsLinkedByJobsSince: vi.fn(),
+    deliverablesStillInUse: vi.fn(),
   }
 })
 
@@ -108,7 +114,10 @@ vi.mock("@/lib/storage.js", () => ({
   deleteFromR2: h.deleteFromR2,
   headR2Object: h.headR2Object,
   isStorageConfigured: () => h.state.storageConfigured,
+  isUncountedObject: (key: string, metadata?: Record<string, string>) => metadata?.["nodaro-uncounted"] === key,
 }))
+const usage = vi.hoisted(() => ({ calls: [] as Array<[string, number]> }))
+vi.mock("@/utils/file-validation.js", () => ({ updateStorageUsage: vi.fn(async (uid: string, delta: number) => { usage.calls.push([uid, delta]) }) }))
 vi.mock("@/lib/key-ownership.js", () => ({ keysHeldByOtherLibraryRows: h.keysHeldByOtherLibraryRows }))
 vi.mock("@/lib/asset-delete.js", () => ({ deletableKeys: h.deletableKeys }))
 const covers = vi.hoisted(() => ({ named: new Set<string>() }))
@@ -118,6 +127,8 @@ vi.mock("@/lib/job-output-references.js", () => ({
   urlsLinkedByJobsSince: h.urlsLinkedByJobsSince,
 }))
 vi.mock("@/lib/config.js", () => ({ config: h.config }))
+const lookups = vi.hoisted(() => ({ Unavailable: class DeliverableLookupUnavailableError extends Error {} }))
+vi.mock("@/lib/deleted-job-deliverables.js", () => ({ deliverablesStillInUse: h.deliverablesStillInUse, DeliverableLookupUnavailableError: lookups.Unavailable }))
 
 import { CLOCK_SKEW_MS, MAX_DELETE_RETRIES, retryFailedStorageDeletes, startStorageDeleteRetry } from "../storage-delete-retries.js"
 import {
@@ -151,6 +162,8 @@ const row = (
  * The row the funnel writes for a failure: a fresh record, or a refreshed one.
  * Only the failure's own fields — never the retry's bookkeeping (attempts,
  * last attempt, error, give-up), which a re-record keeps (decided 2026-10-09).
+ * A record of any source but "job-delete" has no owner to give a charge back
+ * to (`give_back_to`, migration 863); a "job-delete" one leaves it as it is.
  */
 const recordedRow = (key: string, url: string | null, source: string, jobId: string | null) => ({
   r2_key: key,
@@ -158,6 +171,7 @@ const recordedRow = (key: string, url: string | null, source: string, jobId: str
   source,
   job_id: jobId,
   failed_at: expect.any(String),
+  ...(source === "job-delete" ? {} : { give_back_to: null }),
 })
 /** The retry pass's own columns: a re-record never writes them. */
 const RETRY_BOOKKEEPING = ["attempts", "last_attempt_at", "last_error", "gave_up_at"] as const
@@ -182,6 +196,8 @@ beforeEach(() => {
     claimAnswers: [],
     lastRead: [],
     upsertAnswer: { data: null, error: null },
+    upsertAnswers: [],
+    claimColumns: [],
     updateAnswer: { data: null, error: null },
     deleteAnswer: { data: null, error: null },
     upserts: [],
@@ -198,6 +214,8 @@ beforeEach(() => {
   h.batchDeleteFromR2.mockImplementation(async (keys: string[]) => ({ deleted: keys.length, errors: 0, notDeleted: [] }))
   h.blankUrlsInEveryJobOutput.mockResolvedValue(1)
   h.urlsLinkedByJobsSince.mockResolvedValue(new Set())
+  h.deliverablesStillInUse.mockResolvedValue(new Map())
+  usage.calls = []
   // The object that failed: written well before its record.
   h.headR2Object.mockResolvedValue({ exists: true, lastModified: new Date("2026-10-01T00:00:00Z") })
 })
@@ -297,6 +315,52 @@ describe("recordFailedDeletes", () => {
   it("throws on any other failure, so the reaper leaves the batch unmarked", async () => {
     h.state.upsertAnswer = { data: null, error: { code: "57014", message: "timeout" } }
     await expect(recordFailedDeletes([{ key: KEY, url: URL_, source: "job-output", jobId: JOB, attemptedAt: new Date() }])).rejects.toThrow(/timeout/)
+  })
+
+  describe("whose storage gets the file's charge back (give_back_to, migration 863)", () => {
+    const OWNER = "aaaaaaaa-2222-4333-8444-555555555555"
+    const MOVED_AT = new Date("2026-10-06T08:00:00.000Z")
+    const deferred = () => new Map<string, Record<string, unknown>>([
+      [KEY, { r2_key: KEY, url: URL_, source: "job-delete", job_id: JOB, attempts: 0, last_attempt_at: RECORDED_AT, last_error: null, gave_up_at: null, failed_at: RECORDED_AT, created_at: RECORDED_AT, give_back_to: OWNER }],
+    ])
+
+    it("another source's record of a deleted job's key clears its owner: a stale owner never outlives the source that wrote it", async () => {
+      const table = deferred()
+      await recordFailedDeletes([{ key: KEY, url: URL_, source: "retention", jobId: JOB, attemptedAt: MOVED_AT }])
+      applyUpsert(table, h.state.upserts[0]!.rows as Array<Record<string, unknown>>)
+      expect(table.get(KEY)).toEqual(expect.objectContaining({ source: "retention", give_back_to: null }))
+    })
+
+    it("a job-delete re-record leaves the owner its deferral wrote", async () => {
+      const table = deferred()
+      await recordFailedDeletes([{ key: KEY, url: URL_, source: "job-delete", jobId: JOB, attemptedAt: MOVED_AT }])
+      const [written] = h.state.upserts[0]!.rows as Array<Record<string, unknown>>
+      expect(written).not.toHaveProperty("give_back_to")
+      applyUpsert(table, h.state.upserts[0]!.rows as Array<Record<string, unknown>>)
+      expect(table.get(KEY)).toEqual(expect.objectContaining({ source: "job-delete", give_back_to: OWNER, failed_at: MOVED_AT.toISOString() }))
+    })
+
+    it("both kinds at once go in two writes, so the job-delete row's owner is never written over", async () => {
+      const other = `images/${JOB}-v1.png`
+      await recordFailedDeletes([
+        { key: KEY, url: URL_, source: "job-delete", jobId: JOB, attemptedAt: MOVED_AT },
+        { key: other, url: null, source: "media", jobId: null, attemptedAt: MOVED_AT },
+      ])
+      expect(h.state.upserts.map((u) => (u.rows as Array<Record<string, unknown>>).map((r) => [r.r2_key, "give_back_to" in r]))).toEqual([
+        [[other, true]],
+        [[KEY, false]],
+      ])
+    })
+
+    it.each([
+      ["PGRST204", "Could not find the 'give_back_to' column of 'storage_delete_retries' in the schema cache"],
+      ["42703", 'column "give_back_to" of relation "storage_delete_retries" does not exist'],
+      ["42703", "missing"],
+    ])("a database without the column (%s, %s): written again without it, and recorded", async (code, message) => {
+      h.state.upsertAnswers = [{ data: null, error: { code, message } }]
+      expect(await recordFailedDeletes([{ key: KEY, url: URL_, source: "job-output", jobId: JOB, attemptedAt: MOVED_AT }])).toEqual({ recorded: 1, unavailable: false })
+      expect(h.state.upserts.map((u) => "give_back_to" in (u.rows as Array<Record<string, unknown>>)[0]!)).toEqual([true, false])
+    })
   })
 })
 
@@ -600,6 +664,174 @@ describe("retryFailedStorageDeletes", () => {
     expect(result.errors).toBeGreaterThan(0)
   })
 
+  describe("a deleted job's file asks the deleted-job check again, whole (decided 2026-11-23)", () => {
+    // lib/deleted-job-files.ts records "job-delete" with each file's job. The
+    // retry asks lib/deleted-job-deliverables.ts again before it retries: every
+    // place that can name the file, unfinished jobs and runs, the Library, the
+    // hold, the relay rule and video-editor projects (any, the owner unknown).
+    const DELIVERABLE = `thumbnails/${JOB}.png`
+    const recordOf = (jobId: string | null = JOB, key = DELIVERABLE) => row(0, key, `https://cdn.example.com/${key}`, jobId, RECORDED_AT, "job-delete")
+
+    it("asks it with the key, the record's job and no owner, and retries the delete when nothing uses the file", async () => {
+      h.state.selectAnswers = [{ data: [recordOf()], error: null }]
+      h.headR2Object.mockResolvedValue({ exists: true, lastModified: new Date("2026-10-01T00:00:00Z") })
+
+      const result = await retryFailedStorageDeletes()
+
+      expect(h.deliverablesStillInUse).toHaveBeenCalledWith([{ key: DELIVERABLE, jobId: JOB }])
+      expect(h.batchDeleteFromR2).toHaveBeenCalledWith([DELIVERABLE])
+      expect(result).toMatchObject({ retried: 1, deleted: 1, released: 0 })
+    })
+
+    it("keeps the file and drops the record when something still uses it: no lookup in storage, no delete", async () => {
+      h.state.selectAnswers = [{ data: [recordOf()], error: null }]
+      h.deliverablesStillInUse.mockResolvedValue(new Map([[DELIVERABLE, "named-elsewhere"]]))
+
+      const result = await retryFailedStorageDeletes()
+
+      expect(h.headR2Object).not.toHaveBeenCalled()
+      expect(h.batchDeleteFromR2).not.toHaveBeenCalled()
+      expect(h.state.deleteFilters).toEqual([{ key: DELIVERABLE, failedAt: RECORDED_AT }])
+      expect(result).toMatchObject({ retried: 0, released: 1, errors: 0 })
+    })
+
+    it("reads the job from the key when the record has none, and keeps a key whose job cannot be told", async () => {
+      h.state.selectAnswers = [{ data: [recordOf(null), recordOf(null, "images/no-job-here.png")], error: null }]
+      h.headR2Object.mockResolvedValue({ exists: true, lastModified: new Date("2026-10-01T00:00:00Z") })
+
+      const result = await retryFailedStorageDeletes()
+
+      expect(h.deliverablesStillInUse).toHaveBeenCalledWith([{ key: DELIVERABLE, jobId: JOB }])
+      expect(h.batchDeleteFromR2).toHaveBeenCalledWith([DELIVERABLE])
+      expect(result.released).toBe(1)
+    })
+
+    it("deletes nothing and drops no record when the check fails", async () => {
+      h.state.selectAnswers = [{ data: [recordOf()], error: null }]
+      h.deliverablesStillInUse.mockRejectedValue(new Error("lookup down"))
+      const err = vi.spyOn(console, "error").mockImplementation(() => {})
+      try {
+        const result = await retryFailedStorageDeletes()
+
+        expect(h.batchDeleteFromR2).not.toHaveBeenCalled()
+        expect(h.state.deletes).toEqual([])
+        expect(result.errors).toBeGreaterThan(0)
+      } finally {
+        err.mockRestore()
+      }
+    })
+
+    it.each([
+      ["its lookup is not on this database yet", () => new lookups.Unavailable("file_tokens_named_anywhere is not on this database yet"), 0],
+      ["it fails", () => new Error("lookup down"), 1],
+    ] as const)("when the check cannot run (%s), those records wait as they are and the other records go on", async (_label, error, errorCount) => {
+      const other = row(0, `images/${JOB}-other.png`, null, JOB, RECORDED_AT, "retention")
+      h.state.selectAnswers = [{ data: [recordOf(), other], error: null }]
+      h.deliverablesStillInUse.mockRejectedValue(error())
+      h.headR2Object.mockResolvedValue({ exists: true, lastModified: new Date("2026-10-01T00:00:00Z") })
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+      const err = vi.spyOn(console, "error").mockImplementation(() => {})
+      try {
+        const result = await retryFailedStorageDeletes()
+        // The other record is retried; the deleted job's file is neither deleted nor its record dropped.
+        expect(h.batchDeleteFromR2).toHaveBeenCalledWith([`images/${JOB}-other.png`])
+        expect(h.state.deleteFilters).toEqual([{ key: `images/${JOB}-other.png`, failedAt: RECORDED_AT }])
+        expect(result.errors).toBe(errorCount)
+      } finally {
+        warn.mockRestore()
+        err.mockRestore()
+      }
+    })
+
+    describe("a file its delete left on the list, with whose storage gets its charge back", () => {
+      const OWNER = "aaaaaaaa-2222-4333-8444-555555555555"
+      const withOwner = (giveBackTo: string | null, key = DELIVERABLE) => ({ ...recordOf(JOB, key), give_back_to: giveBackTo })
+
+      it("a removal stopped after the delete committed is finished here: the file is deleted and its charge given back, once", async () => {
+        h.state.selectAnswers = [{ data: [withOwner(OWNER)], error: null }]
+        h.headR2Object.mockResolvedValue({ exists: true, lastModified: new Date("2026-10-01T00:00:00Z"), sizeBytes: 300 })
+
+        const result = await retryFailedStorageDeletes()
+
+        expect(h.batchDeleteFromR2).toHaveBeenCalledWith([DELIVERABLE])
+        expect(result).toMatchObject({ deleted: 1 })
+        expect(usage.calls).toEqual([[OWNER, -300]])
+      })
+
+      it("a file already gone (the removal deleted it, and gave its charge back) gives nothing back", async () => {
+        h.state.selectAnswers = [{ data: [withOwner(OWNER)], error: null }]
+        h.headR2Object.mockResolvedValue({ exists: false })
+
+        await retryFailedStorageDeletes()
+
+        expect(h.batchDeleteFromR2).not.toHaveBeenCalled()
+        expect(usage.calls).toEqual([])
+      })
+
+      it("a record another source wrote gives nothing back, whatever owner it carries", async () => {
+        h.state.selectAnswers = [{ data: [{ ...row(0, DELIVERABLE, `https://cdn.example.com/${DELIVERABLE}`, JOB, RECORDED_AT, "retention"), give_back_to: OWNER }], error: null }]
+        h.headR2Object.mockResolvedValue({ exists: true, lastModified: new Date("2026-10-01T00:00:00Z"), sizeBytes: 300 })
+
+        const result = await retryFailedStorageDeletes()
+
+        expect(h.batchDeleteFromR2).toHaveBeenCalledWith([DELIVERABLE])
+        expect(result).toMatchObject({ deleted: 1 })
+        expect(usage.calls).toEqual([])
+      })
+
+      it("a database without the column: the claim is made again without it, the pass goes on, and nothing is given back", async () => {
+        // A full first batch, so the pass reads a second one.
+        const full = Array.from({ length: 100 }, (_, i) => recordOf(JOB, `images/${JOB}-p${i}.png`))
+        h.state.selectAnswers = [{ data: full, error: null }, { data: [recordOf()], error: null }]
+        h.state.claimAnswers = [{ data: null, error: { code: "PGRST204", message: "Could not find the 'give_back_to' column of 'storage_delete_retries' in the schema cache" } }]
+        h.headR2Object.mockResolvedValue({ exists: true, lastModified: new Date("2026-10-01T00:00:00Z"), sizeBytes: 300 })
+
+        const result = await retryFailedStorageDeletes()
+
+        // The first claim asked for the column; the same claim again, and the next batch's, did not.
+        expect(h.state.claimColumns).toEqual([
+          expect.stringContaining("give_back_to"),
+          expect.not.stringContaining("give_back_to"),
+          expect.not.stringContaining("give_back_to"),
+        ])
+        expect(result).toMatchObject({ deleted: 101, errors: 0 })
+        expect(usage.calls).toEqual([])
+
+        // The next pass asks for the column again (it may have arrived since).
+        h.state.claimColumns = []
+        h.state.selectAnswers = [{ data: [recordOf()], error: null }]
+        await retryFailedStorageDeletes()
+        expect(h.state.claimColumns).toEqual([expect.stringContaining("give_back_to")])
+      })
+
+      it("nothing is given back for a record with no owner, an uncounted file, or a delete storage did not confirm", async () => {
+        const other = `images/${JOB}-v1.png`
+        const third = `images/${JOB}-v2.png`
+        h.state.selectAnswers = [{ data: [withOwner(null), withOwner(OWNER, other), withOwner(OWNER, third)], error: null }]
+        h.headR2Object.mockImplementation(async (key: string) => ({
+          exists: true,
+          lastModified: new Date("2026-10-01T00:00:00Z"),
+          sizeBytes: 300,
+          ...(key === other ? { metadata: { "nodaro-uncounted": other } } : {}),
+        }))
+        h.batchDeleteFromR2.mockImplementation(async (keys: string[]) => ({ deleted: keys.length - 1, errors: 1, notDeleted: [third] }))
+
+        await retryFailedStorageDeletes()
+
+        expect(usage.calls).toEqual([])
+      })
+    })
+
+    it("is not asked for any other source", async () => {
+      h.state.selectAnswers = [{ data: [row(0, DELIVERABLE, null, JOB, RECORDED_AT, "retention")], error: null }]
+      h.headR2Object.mockResolvedValue({ exists: true, lastModified: new Date("2026-10-01T00:00:00Z") })
+
+      await retryFailedStorageDeletes()
+
+      expect(h.deliverablesStillInUse).not.toHaveBeenCalled()
+    })
+  })
+
   describe("a failed delete that checked job links: a job made after the failure that links the file keeps it (decided 2026-10-09)", () => {
     // The user's own deletes that checked job links on their first try record
     // "asset" (the library delete, and the media delete through it) or "media"
@@ -613,7 +845,8 @@ describe("retryFailedStorageDeletes", () => {
     // are retried without it.
     const FILE = "images/u-1/asset-1.png"
     const FILE_URL = `https://cdn.example.com/${FILE}`
-    const recordOf = (source: string, url: string | null = FILE_URL) => row(0, FILE, url, null, RECORDED_AT, source)
+    // A job deleted for good records its job with every file (lib/deleted-job-files.ts).
+    const recordOf = (source: string, url: string | null = FILE_URL) => row(0, FILE, url, source === "job-delete" ? JOB : null, RECORDED_AT, source)
 
     describe.each(["asset", "media", "job-delete"])("source %s", (source) => {
       it("keeps the file and drops the record when such a job links it: no lookup in storage, no delete, no blanking", async () => {

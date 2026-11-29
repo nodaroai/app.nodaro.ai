@@ -41,6 +41,7 @@ import { isMissingFunctionError } from "../lib/postgrest-errors.js"
 // relay delete rule that is decidable at asset-creation time.
 import { isOwnedObjectKey } from "../lib/job-policy-outputs.js"
 import { companionsForRow } from "../lib/asset-companions.js"
+import { LIBRARY_MEDIA_FIELDS, libraryImagesOf, libraryMediaOf } from "../lib/library-filing.js"
 
 export interface JobContext {
   jobId: string
@@ -1881,11 +1882,8 @@ export async function createAssetFromJob(
     const output = job.output_data as Record<string, unknown> | null
     if (!output) return
 
-    const mediaFields: Array<{ key: string; type: "image" | "video" | "audio"; mime: string }> = [
-      { key: "imageUrl", type: "image", mime: "image/png" },
-      { key: "videoUrl", type: "video", mime: "video/mp4" },
-      { key: "audioUrl", type: "audio", mime: "audio/mpeg" },
-    ]
+    // What the Library files (lib/library-filing.ts, the one rule a deleted job's give-back reads too).
+    const mediaFields = LIBRARY_MEDIA_FIELDS
 
     // A job that files extra images beside its result (`output_data.libraryImages`,
     // job-finalize.ts extraImageSets) holds several image rows, so its result is
@@ -2013,34 +2011,11 @@ export async function createAssetFromJob(
   }
 }
 
-/**
- * `output_data.libraryMedia`: the media kinds of a job's output that are Library
- * items, when the job says so — a result that rides with by-products of its own
- * (Replace Audio: the video is the result; the mix, the music and the speech
- * beside it are the job's files, not Library items). Undefined when the job
- * says nothing the Library files: every media field is filed, as before.
- */
-export function libraryMediaOf(output: Record<string, unknown>): ReadonlySet<"image" | "video" | "audio"> | undefined {
-  const raw = output.libraryMedia
-  if (!Array.isArray(raw)) return undefined
-  const kinds = raw.filter((k): k is "image" | "video" | "audio" => k === "image" || k === "video" || k === "audio")
-  return kinds.length > 0 ? new Set(kinds) : undefined
-}
+// `libraryMediaOf`: lib/library-filing.ts (the one rule of what the Library files).
+export { libraryMediaOf }
 
 /** The image types an extra Library image is stored as, by extension. */
 const LIBRARY_IMAGE_MIME: Readonly<Record<string, string>> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp" }
-
-/** `output_data.libraryImages`: the extra images to file, each a stored url and, when given, its name. */
-function libraryImagesOf(output: Record<string, unknown>): Array<{ url: string; name?: string }> {
-  const raw = output.libraryImages
-  if (!Array.isArray(raw)) return []
-  return raw.flatMap((entry) => {
-    if (typeof entry !== "object" || entry === null) return []
-    const { url, name } = entry as { url?: unknown; name?: unknown }
-    if (typeof url !== "string" || !url) return []
-    return [{ url, ...(typeof name === "string" && name.trim() ? { name: name.trim() } : {}) }]
-  })
-}
 
 /** A Library filename from an image's name: its words kept, path and control characters dropped, 100 characters at most. */
 export function libraryFileStem(name: string): string {

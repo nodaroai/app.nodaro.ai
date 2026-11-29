@@ -11,7 +11,7 @@ import {
   CurrentFileUnreadable,
   cutVersion,
   currentFileState,
-  readVersionGzip,
+  readVersionContent,
   thinVersions,
   type VersionContext,
 } from "../lib/editor-projects/version-store.js"
@@ -137,7 +137,7 @@ export async function editorProjectVersionRoutes(app: FastifyInstance, opts: { g
     const savedBytes = row.size_bytes ?? 0
     await requireRoomFor(ctx.userId, Math.max(savedBytes, version.size_bytes))
     // Rebuilt and verified before anything is cut or saved (the gzip of its canonical text).
-    const gz = await readVersionGzip(ctx, version)
+    const { gz, names } = await readVersionContent(ctx, version)
     // The current state, kept as a version. A failure here fails the restore —
     // except a current file that is missing or unreadable: there is no state
     // to keep, and saving version n is the repair. A repair deletes no file
@@ -168,7 +168,7 @@ export async function editorProjectVersionRoutes(app: FastifyInstance, opts: { g
       // A repair never deletes the file it replaces: when it was truly absent
       // there is nothing to delete; when the holder saved the same content again
       // meanwhile (a new, healthy key, fenced only by its hash), it survives.
-      { keepReplaced: broken !== null },
+      { keepReplaced: broken !== null, names },
     )
     const repaired = broken !== null
     await thinVersions(ctx)

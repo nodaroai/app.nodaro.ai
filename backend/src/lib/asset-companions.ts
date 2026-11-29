@@ -52,6 +52,25 @@ export const COMPANION_OUTPUT_FIELDS: ReadonlyArray<{
   { field: "__castSwapEngineVideoUrl", of: "video" },
 ]
 
+/** The `output_data` lists of a video's parts (each `{ url }`), recorded as its row's companions too. */
+export const COMPANION_LIST_FIELDS = ["unassembledClips", "assemblyClips"] as const
+
+/**
+ * The urls a job's output names as the companions of its `type` row: each
+ * declared field's url, and for a video each of its parts'. Not yet fenced to
+ * the job's own key family (`companionsForRow` does that).
+ */
+export function companionOutputUrls(output: Record<string, unknown>, type: "image" | "video" | "audio"): string[] {
+  const urls: unknown[] = COMPANION_OUTPUT_FIELDS.filter((field) => field.of === type).map(({ field }) => output[field])
+  if (type === "video") {
+    for (const field of COMPANION_LIST_FIELDS) {
+      const list = output[field]
+      if (Array.isArray(list)) urls.push(...list.map((part) => (part as { url?: unknown } | null)?.url))
+    }
+  }
+  return urls.filter((url): url is string => typeof url === "string" && url.length > 0)
+}
+
 export interface AssetCompanion {
   readonly key: string
   /** The bytes charged for it at upload, given back when it is deleted (0 for an uncounted one). */
@@ -85,14 +104,7 @@ export async function companionsForRow(
   chargeOf: (key: string) => Promise<CompanionCharge>,
 ): Promise<AssetCompanion[]> {
   const companions: AssetCompanion[] = []
-  const urls = COMPANION_OUTPUT_FIELDS.filter(field => field.of === type).map(({ field }) => output[field])
-  if (type === "video") {
-    for (const list of [output.unassembledClips, output.assemblyClips]) {
-      if (Array.isArray(list)) urls.push(...list.map(part => part?.url))
-    }
-  }
-  for (const url of urls) {
-    if (typeof url !== "string" || !url) continue
+  for (const url of companionOutputUrls(output, type)) {
     const key = keyOfUrl(url)
     if (key === primaryKey || !isCanonicalObjectKey(key) || !isOwnedObjectKey(jobId, key)) continue
     if (companions.some((c) => c.key === key)) continue

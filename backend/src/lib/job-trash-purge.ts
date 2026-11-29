@@ -67,7 +67,8 @@ export async function purgeExpiredTrashedJobs(nowMs: number = Date.now(), logger
     )
     for (const { id: jobId } of rows) {
       try {
-        const deleted = await deleteJobWithPrivateMedia({ jobId, actorUserId: null, isAdmin: true, onlyTrashedBefore: cutoff, logger })
+        // No request waits on the purge: it removes each job's files before the next job.
+        const deleted = await deleteJobWithPrivateMedia({ jobId, actorUserId: null, isAdmin: true, onlyTrashedBefore: cutoff, logger, waitForFileRemoval: true })
         if (deleted) purged++
       } catch {
         failed++

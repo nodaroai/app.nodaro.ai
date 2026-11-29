@@ -408,7 +408,7 @@ BEGIN
   -- added here (it must not read the cover, or be one of the settle paths).
   PERFORM pg_temp.assert_eq('L the pool writers are known (either SET form)', array_to_string(v_writers, ','), (SELECT string_agg(x, ',' ORDER BY x) FROM unnest(ARRAY[
     'activate_signup_grant(uuid,integer)', 'add_subscription_credits(uuid,integer)', 'add_topup_credits(uuid,integer)',
-    'admin_adjust_credits(uuid,text,integer)', 'claim_signup_grant(uuid,integer,boolean,boolean,boolean)',
+    'admin_adjust_credits(uuid,text,integer)', 'claim_signup_grant(uuid,integer,boolean,boolean,boolean)', 'claim_welcome_parts(uuid,text[],integer,boolean)',
     'clawback_topup_credits(uuid,text,integer,numeric)', 'commit_credits(uuid,integer)', 'commit_credits_metered(uuid,integer)',
     'deduct_credits(uuid,integer)', 'expire_topup_credits(uuid)', 'grant_plan_change_credits(uuid,text,integer,integer,numeric,text)',
     'grant_topup_credits_idempotent(uuid,integer,text,numeric)',

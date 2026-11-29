@@ -7,13 +7,20 @@ import { useCallback } from "react"
 export const DEFAULT_PROJECT_NAME = "My Recent Flows"
 
 /**
- * A project's name for display. The per-user DEFAULT project is created with
- * the English "My Recent Flows" and persisted as such — that string is chrome,
- * not something the user typed, so it reads in the user's language. A default
- * project the user has RENAMED, and every regular project, show verbatim.
+ * A project's name for display. "My Recent Flows" is CREATED by the app, not
+ * typed by the user: migration 119 seeds it on every user's default project,
+ * and the dashboard's older quick-create and its client fallback made a regular
+ * project under the same name. It is chrome, so wherever a project still
+ * carries it, it reads in the user's language — the default project and a
+ * regular one alike, so one account never shows the same name in two
+ * languages. A project the user has RENAMED shows verbatim.
+ *
+ * `isDefault` is accepted so callers can pass a project as they hold it, but
+ * the name alone decides: the workflow lists know the project's name and
+ * whether it is the default, and nothing else about it.
  */
 export function projectDisplayName(project: { readonly name: string; readonly isDefault?: boolean }, locale: LocaleId): string {
-  if (project.isDefault && project.name === DEFAULT_PROJECT_NAME) return translate(locale, "projects.defaultName")
+  if (project.name === DEFAULT_PROJECT_NAME) return translate(locale, "projects.defaultName")
   return project.name
 }
 
@@ -22,7 +29,7 @@ export const DEFAULT_PROJECT_DESCRIPTION = "Auto-created workspace for new workf
 
 /** Same rule for the seeded DESCRIPTION: chrome while it still equals the seed. */
 export function projectDisplayDescription(project: { readonly description: string; readonly isDefault?: boolean }, locale: LocaleId): string {
-  if (project.isDefault && project.description === DEFAULT_PROJECT_DESCRIPTION) return translate(locale, "projects.defaultDescription")
+  if (project.description === DEFAULT_PROJECT_DESCRIPTION) return translate(locale, "projects.defaultDescription")
   return project.description
 }
 

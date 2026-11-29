@@ -157,6 +157,12 @@ export interface ModelCostDisplay extends DisplayUnitInfo {
 /** Where an account's free signup grant stands. */
 export type FreeGrantState = "unclaimed" | "granted" | "withheld" | "revoked"
 
+/** The welcome credits' two answers: a yes to product emails, a yes to measurement cookies. */
+export type WelcomePart = "email" | "measurement"
+
+/** Where each part stands: its credits, and whether the account has them. */
+export type WelcomeParts = Record<WelcomePart, { credits: number; granted: boolean }>
+
 /** `UserBalance.welcomeOffer` — what an app needs to show the welcome offer. */
 export interface WelcomeOfferState {
   /**
@@ -187,6 +193,12 @@ export interface WelcomeOfferState {
    * be more than a claim grants today (an earlier, larger grant is kept).
    */
   credits: number
+  /**
+   * The credits in two parts, each its own answer, paid once and kept when the
+   * consent is withdrawn. Present only while the deployment gives them apart
+   * and the account has parts; name the open ones in `claimWelcomeOffer`.
+   */
+  parts?: WelcomeParts
 }
 
 /** What `claimWelcomeOffer` sends: the browser signals plus the app answering. */
@@ -205,6 +217,12 @@ export interface WelcomeOfferClaimInput extends SignupKeys {
    * "yes" in another language replaces it.
    */
   locale?: string
+  /**
+   * The answers given, while `balance().welcomeOffer.parts` is present: only
+   * what the person ticked. Left out, the claim is the email answer alone. An
+   * unknown part, an empty list or more than two entries is refused (400).
+   */
+  parts?: WelcomePart[]
 }
 
 /** The answer of `POST /v1/credits/welcome-offer/claim`. */
@@ -220,6 +238,8 @@ export interface WelcomeOfferClaimResult {
    * given, which can be more than a claim grants today.
    */
   credits: number
+  /** Where each part stands after the claim; with it, `credits` is what this claim added. */
+  parts?: WelcomeParts
 }
 
 /**

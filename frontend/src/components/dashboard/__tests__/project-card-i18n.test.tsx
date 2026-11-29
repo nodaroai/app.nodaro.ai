@@ -27,9 +27,16 @@ describe("ProjectCard in Hebrew", () => {
     expect(screen.getByTitle(translate("he", "project.autoCreated"))).toBeTruthy()
     expect(screen.getByRole("button", { name: translate("he", "project.optionsFor", { name: translate("he", "projects.defaultName") }) })).toBeTruthy()
   })
-  it("keeps a regular project's name verbatim", () => {
+  it("shows a regular project's seeded name in the user's language too, without the default's star", () => {
     act(() => useLocaleStore.getState().setLocale("he"))
     render_({ name: "My Recent Flows", isDefault: false })
-    expect(screen.getByRole("heading", { name: "My Recent Flows" })).toBeTruthy()
+    expect(screen.getByRole("heading", { name: translate("he", "projects.defaultName") })).toBeTruthy()
+    expect(screen.queryByText("My Recent Flows")).toBeNull()
+    expect(screen.queryByTitle(translate("he", "project.autoCreated"))).toBeNull()
+  })
+  it("keeps a regular project's own name verbatim", () => {
+    act(() => useLocaleStore.getState().setLocale("he"))
+    render_({ name: "Client work", isDefault: false })
+    expect(screen.getByRole("heading", { name: "Client work" })).toBeTruthy()
   })
 })

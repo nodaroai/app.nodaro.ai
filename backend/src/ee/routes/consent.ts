@@ -6,9 +6,9 @@ import { rejectProgrammaticAuth } from "../../lib/api-auth-mode.js"
 import { getConsentConfig } from "../lib/consent-config.js"
 import { syncConsentRow } from "../lib/consent-loops-sync.js"
 import { consentLocaleField } from "../lib/consent-locale.js"
-import { CONSENT_KIND, recordConsentGrant, recordConsentOptOut } from "../lib/consent-record.js"
+import { CONSENT_KIND, recordConsentGrant, recordConsentOptOut, recordMeasurementConsent } from "../lib/consent-record.js"
 import { getWelcomeOfferConfig } from "../lib/welcome-offer-config.js"
-import { readFreeGrantState, readWelcomeOfferState } from "../billing/signup-grant.js"
+import { readFreeGrantState, readWelcomeOfferState, settleWelcomeParts } from "../billing/signup-grant.js"
 
 /**
  * Marketing-email consent — Cloud-only (registered under hasCredits()). The
@@ -33,7 +33,8 @@ async function welcomeOfferOwnsTheAsk(userId: string): Promise<boolean> {
     const cfg = await getWelcomeOfferConfig()
     if (!cfg.enabled) return false
     if ((await readFreeGrantState(userId)) === "unclaimed") return true
-    return (await readWelcomeOfferState(userId))?.consentPending === true
+    const state = await readWelcomeOfferState(userId, Date.now(), cfg.split)
+    return state?.consentPending === true || state?.parts?.email.granted === false
   } catch {
     return false
   }
@@ -50,6 +51,17 @@ const answerBody = z.object({
 // An opt-out carries only the language; a body that is not an object, or names
 // none we ship, records no language and the opt-out still goes through.
 const optOutBody = z.object({ locale: consentLocaleField })
+
+const measurementBody = answerBody.extend({ granted: z.boolean() })
+
+/** The consent is recorded; a part it pays that fails is picked up by the next answer. */
+async function settleParts(req: FastifyRequest, userId: string): Promise<void> {
+  try {
+    await settleWelcomeParts(userId, req.log)
+  } catch (err) {
+    req.log.warn({ err: (err as Error).message, userId }, "welcome credits: part not added")
+  }
+}
 
 function requireBrowserUser(req: FastifyRequest, reply: FastifyReply): string | null {
   const userId = req.userId
@@ -148,7 +160,30 @@ export async function consentRoutes(app: FastifyInstance): Promise<void> {
       if (error) return sendInternalError(reply, req, new Error(error), "Failed to record consent")
 
       void syncConsentRow(userId).catch(() => {})
+      await settleParts(req, userId)
       return { status: "granted" }
+    },
+  )
+
+  // Measurement cookies: the choice a signed-in person makes in the privacy
+  // choices. Withdrawing keeps the credits a yes once paid.
+  app.post(
+    "/v1/consent/measurement",
+    { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } },
+    async (req, reply) => {
+      const userId = requireBrowserUser(req, reply)
+      if (!userId) return
+      const parsed = measurementBody.safeParse(req.body ?? {})
+      if (!parsed.success) {
+        return reply.status(400).send({
+          error: { code: "validation_error", message: parsed.error.issues[0]?.message ?? "Invalid body" },
+        })
+      }
+      const { granted, sourceApp, locale } = parsed.data
+      const { error } = await recordMeasurementConsent(userId, granted, sourceApp ?? null, locale ?? null, req.log)
+      if (error) return sendInternalError(reply, req, new Error(error), "Failed to record consent")
+      if (granted) await settleParts(req, userId)
+      return { status: granted ? "granted" : "withdrawn" }
     },
   )
 

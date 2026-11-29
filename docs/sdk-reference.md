@@ -1503,7 +1503,7 @@ type TrashEntry =
 Newest first. A **removed** item stays until `sessions.restoreItem(session.id,
 job.id)` or `sessions.removeItem(session.id, job.id, { forever: true })`. A
 **deleted** job stays until `purgeAt` (30 days after `deletedAt`), then it is
-deleted for good (a copy saved to the Library stays; a video's kept original goes unless a Library item of that video, another job or a run in progress uses it); `jobs.restore(job.id)` brings it back into
+deleted for good (a copy saved to the Library stays; its preview, images, thumbnails, audio and other result files go unless a Library item, a workflow or a copy of one, a published app, a run, an entity, another job or a video-editor project still uses them, and a video's kept original goes unless a Library item of that video, another job or a run in progress uses it); `jobs.restore(job.id)` brings it back into
 every session it was in, `jobs.delete(job.id, { forever: true })` deletes it
 now. A removed item whose job you also deleted is listed once, as the deleted
 job. A job no session ever held has no tool, so `tool` leaves it out: pass
@@ -1857,7 +1857,7 @@ restore(id: string): Promise<{ success: true }>
 
 `delete` sends a job to the [Trash](#clienttrash) (`DELETE /v1/jobs/:id`): it
 is left out of every read from then on, stays restorable for 30 days, and is
-then deleted for good, as a delete always was (the job and its private media; a copy saved to the Library stays). `restore` (`POST /v1/jobs/:id/restore`)
+then deleted for good, as a delete always was (the job and its private media; a copy saved to the Library stays; its result files go unless something still uses them, see [the Trash](#clienttrash)). `restore` (`POST /v1/jobs/:id/restore`)
 brings it back, into every session it was in. `{ forever: true }` deletes a job
 already in the Trash for good now; on a live job it throws a `NodaroError` with
 code `not_in_trash` (status 409). Only the job's owner (or an admin) may delete
@@ -8863,6 +8863,7 @@ the deployment names its unit per interface language it also carries
 | `popupSeen` | `boolean` | `!popupDue`, kept for apps written before `popupDue` (they open the popup while it is `false`). Read `popupDue` instead. |
 | `consentPending` | `boolean` | The account already has its credits but still owes the email consent; the web apps block creation until a claim records it. |
 | `credits` | `number` | The credits a claim grants. Name this figure in the offer instead of hard-coding one — it follows the server when the grant changes. With `consentPending`, the credits the account was granted, which can be more than a claim grants today (an earlier, larger grant is kept). |
+| `parts` | `WelcomeParts` (optional) | `{ email, measurement }`, each `{ credits, granted }`: the credits in two parts, each its own answer, paid once and kept when the consent is withdrawn. Present only while the deployment gives them apart and the account has parts. `credits` is then what the email answer adds (the other part's figure once that one is granted), for an app that knows no parts. |
 
 ```ts
 const balance = await client.credits.balance()
@@ -9202,6 +9203,10 @@ absent, never refused — and `locale?: string`, the interface language the user
 answered in: the id of a language Nodaro ships (`"en"`, `"ja"`, `"pt-BR"`, …),
 matched exactly and case-sensitively, so `"en-US"` or `"pt-br"` is stored as
 absent. It is recorded with the consent as the language of the latest one.
+`parts?: ("email" | "measurement")[]` names the answers given while
+`balance().welcomeOffer.parts` is present: send only what the person ticked. Left
+out, the claim is the email answer alone; an unknown part, an empty list or more
+than two entries is refused with `400`.
 
 **`WelcomeOfferClaimResult`:**
 
@@ -9209,7 +9214,8 @@ absent. It is recorded with the consent as the language of the latest one.
 |-------|------|-------------|
 | `consent` | `"granted"` | The email consent is recorded. |
 | `grant` | `FreeGrantState` | Where the grant stands after the call: `"granted"` — the grant has landed: this call topped the subscription credits up to `credits`, or it had landed before; `"withheld"` — the abuse checks refused it; `"revoked"` — the grant was taken back earlier and the claim moves nothing; `"unclaimed"` — nothing moved (treat it as a failure and let the user retry). |
-| `credits` | `number` | The grant's figure — the same as `balance().welcomeOffer.credits`. A grant tops the subscription credits up to it; it is not added on top of what is there. For an account granted before the call, what it was given, which can be more than a claim grants today. |
+| `credits` | `number` | The grant's figure — the same as `balance().welcomeOffer.credits`. A grant tops the subscription credits up to it; it is not added on top of what is there. For an account granted before the call, what it was given, which can be more than a claim grants today. With `parts`, what this claim added. |
+| `parts` | `WelcomeParts` (optional) | Where each part stands after the claim; present only while the credits come in parts. |
 
 #### `markWelcomeOfferSeen(event?)`
 

@@ -1,4 +1,4 @@
-import { config, hasAdmin, hasCredits, isMultiUser } from "./lib/config.js"
+import { config, hasAdmin, hasCredits, isCloud, isMultiUser } from "./lib/config.js"
 import { buildApp } from "./app.js"
 import { startCommunityReaperCron } from "./ee/services/community/reaper.js"
 import { startCleanupCron } from "./ee/billing/cleanup-cron.js"
@@ -16,6 +16,8 @@ import { startCastSwapDepthClipsSweep } from "./lib/cast-swap-depth-clips-sweep.
 import { startJobTrashPurge } from "./lib/job-trash-purge.js"
 import { startJobScratchSweep } from "./lib/job-scratch-sweep.js"
 import { startStorageDeleteRetry } from "./lib/storage-delete-retries.js"
+import { startEditorProjectNamesBackfill } from "./ee/lib/editor-projects/named-files-backfill.js"
+import { drainDeletedJobFileRemovals } from "./lib/workflow-delete.js"
 import { startWebhookDispatcher } from "./lib/webhooks/dispatcher.js"
 import { startScheduleCron, stopScheduleCron } from "./lib/schedule-cron.js"
 import { SHUTDOWN_DRAIN_MS } from "./lib/worker-drain.js"
@@ -76,6 +78,7 @@ async function main() {
   let stopCastSwapDepthClipsSweep: (() => Promise<void>) | undefined
   let stopJobScratchSweep: (() => Promise<void>) | undefined
   let stopStorageDeleteRetry: (() => Promise<void>) | undefined
+  let stopEditorProjectNamesBackfill: (() => Promise<void>) | undefined
   let stopWebhookDispatcher: (() => Promise<void>) | undefined
   let stopJobTrashPurge: (() => Promise<void>) | undefined
   let stopUnconfirmedImportsSweep: (() => Promise<void>) | undefined
@@ -88,6 +91,9 @@ async function main() {
   app.addHook("onClose", async () => { await stopCastSwapDepthClipsSweep?.() })
   app.addHook("onClose", async () => { await stopJobScratchSweep?.() })
   app.addHook("onClose", async () => { await stopStorageDeleteRetry?.() })
+  app.addHook("onClose", async () => { await stopEditorProjectNamesBackfill?.() })
+  // The file removal a delete for good started after answering (lib/workflow-delete.ts).
+  app.addHook("onClose", async () => { await drainDeletedJobFileRemovals() })
   app.addHook("onClose", async () => { await stopWebhookDispatcher?.() })
   app.addHook("onClose", async () => { await stopJobTrashPurge?.() })
   app.addHook("onClose", async () => { await stopUnconfirmedImportsSweep?.() })
@@ -166,6 +172,11 @@ async function main() {
   // Storage deletes that failed, retried — ALL editions: every delete path
   // records into storage_delete_retries (lib/storage-delete.ts).
   stopStorageDeleteRetry = startStorageDeleteRetry((message) => app.log.warn(message))
+  // The file names existing video-editor projects hold, read once from their
+  // files (migration 858; ee/lib/editor-projects/named-files-backfill.ts):
+  // until then a job deleted for good keeps every file. Cloud only, where
+  // editor projects exist; idempotent, so every replica may run it.
+  if (isCloud()) stopEditorProjectNamesBackfill = startEditorProjectNamesBackfill(app.log)
   // Outbound webhooks: sends what the trigger on `jobs` records (migration
   // 521) — ALL editions, every replica (the claim is SKIP LOCKED + leased),
   // each environment only its own endpoints (staging and production share one
