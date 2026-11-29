@@ -50,6 +50,7 @@ const INTERNAL_KEY_NAMES: ReadonlySet<string> = new Set(
   [
     "usageLogId", "force_private", "provider", "resolvedModel", "origin", "idempotencyKey",
     "mcpClient", "source", "sourceDetail", "importVia", "unscoredUrl", "lane", "engine", "units",
+    "sourcePresetId",
   ].map(normalizedKey),
 )
 

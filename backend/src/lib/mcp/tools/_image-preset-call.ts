@@ -149,6 +149,8 @@ export async function presetImageBody(
   return {
     body: {
       ...built,
+      // Applied here, so the route sees no `presetId` to record.
+      sourcePresetId: presetId,
       mcp_client: session.clientName,
       userId: session.userId,
     },

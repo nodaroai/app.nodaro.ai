@@ -553,6 +553,52 @@ describe("validation — refused before anything is created", () => {
 // every planned job — once for `count` (one model), once PER MODEL for
 // `models` (that model as the explicit `provider` edit) — and each model's
 // levers are then snapped by the route like any single call.
+// `sourcePresetId` only says which preset the caller used.
+describe("sourcePresetId — a label on the job, nothing else", () => {
+  const LABEL = "generate-image/character-pack-video"
+  const base = { prompt: "a red car", provider: "gpt-image-2", aspectRatio: "16:9", resolution: "2K" }
+  const queued = () => vi.mocked(videoQueue.add).mock.calls.map((c) => c[1] as Record<string, unknown>)
+  const prices = () => vi.mocked(reserveCreditsForJob).mock.calls.map((c) => c[3])
+
+  it("is stored; the prompt, the provider call and the price are those of the same call without it", async () => {
+    expect((await post(base, KEY)).statusCode).toBe(200)
+    expect((await post({ ...base, sourcePresetId: LABEL }, "client-key-0002")).statusCode).toBe(200)
+    const [without, labelled] = rows()
+    expect(labelled).toEqual({ ...without, sourcePresetId: LABEL })
+    const [a, b] = queued()
+    expect({ ...b, jobId: "", usageLogId: "" }).toEqual({ ...a, jobId: "", usageLogId: "" })
+    expect(prices()[1]).toBe(prices()[0])
+  })
+
+  it("is absent when not sent", async () => {
+    await post(base, KEY)
+    expect(rows()[0]).not.toHaveProperty("sourcePresetId")
+  })
+
+  it("is on every job of a count and of a models request, and never on the provider call", async () => {
+    await post({ ...base, count: 2, sourcePresetId: LABEL }, KEY)
+    await post({ prompt: "a red car", models: ["gpt-image-2", "imagen4"], sourcePresetId: LABEL }, "client-key-0002")
+    expect(rows().map((r) => r.sourcePresetId)).toEqual([LABEL, LABEL, LABEL, LABEL])
+    const queuedJobs = vi.mocked(videoQueue.addBulk).mock.calls.flatMap((c) => c[0] as Array<{ data: Record<string, unknown> }>)
+    expect(queuedJobs).toHaveLength(4)
+    for (const job of queuedJobs) expect(job.data).not.toHaveProperty("sourcePresetId")
+  })
+
+  it("names a preset that no longer exists without failing the run: it is not looked up", async () => {
+    expect((await post({ ...base, sourcePresetId: "generate-image/gone" }, KEY)).statusCode).toBe(200)
+    expect(rows()[0]!.sourcePresetId).toBe("generate-image/gone")
+  })
+
+  it.each([
+    { why: "empty", value: "" },
+    { why: "too long", value: "x".repeat(201) },
+    { why: "not a string", value: 7 },
+  ])("is refused when $why", async ({ value }) => {
+    expect((await post({ ...base, sourcePresetId: value }, KEY)).statusCode).toBe(400)
+    expect(h.inserted).toEqual([])
+  })
+})
+
 describe("presetId with count / models — the preset applied for every planned job", () => {
   const PRESET_ID = "generate-image/cinematic-still"
   const presetData = () => presetCatalog("generate-image").find((p) => p.id === PRESET_ID)!.data as Record<string, unknown>
@@ -567,8 +613,11 @@ describe("presetId with count / models — the preset applied for every planned 
     expect(rows().map((r) => r.prompt)).toEqual([expected.prompt, expected.prompt])
     expect(rows().map((r) => r.seed)).toEqual([5, 6])
     expect(h.inserted.map((c) => c.key)).toEqual([`${KEY}:0`, `${KEY}:1`])
-    // Never stored on a job: the preset is applied, not recorded.
-    for (const r of rows()) expect(r).not.toHaveProperty("presetId")
+    // Applied, and recorded under its own name: `presetId` on a job would apply it again on a re-run.
+    for (const r of rows()) {
+      expect(r).not.toHaveProperty("presetId")
+      expect(r.sourcePresetId).toBe(PRESET_ID)
+    }
     expect(res.json().groups).toEqual([{ model: expected.provider, jobIds: ["job-1", "job-2"], credits: 120 }])
   })
 
@@ -596,6 +645,16 @@ describe("presetId with count / models — the preset applied for every planned 
     const debit = vi.mocked(reserveCreditsForJob).mock.calls.map((c) => c[3])
     expect(h.checkIds).toEqual(debit)
     expect(debit).toEqual(["gpt-image-2", "gpt-image-2", "flux-2-max:2MP:0ref", "flux-2-max:2MP:0ref"])
+  })
+
+  it("presetId + models: every job records the preset", async () => {
+    await post({ presetId: PRESET_ID, prompt: "a lighthouse", models: ["gpt-image-2", "imagen4"], count: 2 }, KEY)
+    expect(rows().map((r) => r.sourcePresetId)).toEqual([PRESET_ID, PRESET_ID, PRESET_ID, PRESET_ID])
+  })
+
+  it("presetId wins over a sourcePresetId sent with it: it is the preset that was applied", async () => {
+    await post({ presetId: PRESET_ID, sourcePresetId: "generate-image/character-board", prompt: "a lighthouse" }, KEY)
+    expect(rows()[0]!.sourcePresetId).toBe(PRESET_ID)
   })
 
   it("presetId + models + provider is refused like any models + provider", async () => {

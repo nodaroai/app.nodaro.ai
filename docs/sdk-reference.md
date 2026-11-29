@@ -4037,6 +4037,11 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 >   presetVariables: { BRAND: "Acme" },
 > })
 > ```
+>
+> The job records the id as `input_data.sourcePresetId`. An app that applies a
+> preset itself sends `sourcePresetId` instead of `presetId`: a label kept on the
+> job and returned by `jobs.list` / `jobs.get`, which applies nothing and changes
+> neither the prompt nor the price.
 
 > **Typed structured references.**
 > `run("generate-image" | "generate-video" | "text-to-video", …)` (and the same
