@@ -55,7 +55,7 @@ export async function reserveLlmCallImpl(
   req: FastifyRequest,
   reply: FastifyReply,
   jobId: string,
-  args: { feature: MeteredLlmFeature; calls: readonly [LlmPlannedCall, ...LlmPlannedCall[]] },
+  args: { feature: MeteredLlmFeature; calls: readonly [LlmPlannedCall, ...LlmPlannedCall[]]; holdCapCredits?: number },
 ): Promise<LlmReserveResult> {
   // `undefined` promises a reply was sent: an unauthenticated call gets the guard's 401, never silence.
   if (!req.userId) {
@@ -74,7 +74,11 @@ export async function reserveLlmCallImpl(
     sendLlmModelUnpriced(reply, err)
     return undefined
   }
-  const { chargeId, holdCredits } = hold
+  const { chargeId } = hold
+  // A plugin's hold cap (`lib/llm-hold-cap.ts`): never held above it. The settle still charges the actual (D1), and a
+  // hold committed whole (D10) is this one.
+  const cap = args.holdCapCredits
+  const holdCredits = cap !== undefined && Number.isSafeInteger(cap) && cap > 0 ? Math.min(hold.holdCredits, cap) : hold.holdCredits
   const reservation = await reserveCreditsForJob(req, reply, jobId, chargeId, { holdCredits })
   if (!reservation || reply.sent) return undefined
   return { metered: true, reservation, chargeId, holdCredits }

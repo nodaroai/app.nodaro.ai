@@ -77,6 +77,11 @@ describe("tk.capabilities", () => {
     expect(buildToolkit().capabilities?.llmChatEstimateUsage).toBe(true)
   })
 
+  it("advertises that the chat route holds a plugin child call at most at its holdCapCredits", () => {
+    // routes/__tests__/llm-metered-text-routes.test.ts proves the route: the hold and the pre-check capped, the charge not.
+    expect(buildToolkit().capabilities?.llmChatHoldCap).toBe(true)
+  })
+
   it("advertises the video scene cuts route", () => {
     // routes/__tests__/video-scene-cuts.test.ts proves the route: a child of a
     // job only, the cuts of a real clip in seconds from its first frame.

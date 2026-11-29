@@ -96,12 +96,17 @@ function loadImpl(): Promise<typeof import("../ee/billing/llm-billing-impl.js")>
  * row it was given is deleted; a balance below the hold is refused `402
  * insufficient_credits` ("Needs up to N credits"). Under the rollback, or
  * without credits: `{ metered: false }`, nothing reserved.
+ *
+ * `holdCapCredits` (a plugin's honoured cap, `lib/llm-hold-cap.ts`): the hold
+ * is `min(hold, cap)` and the balance is checked against that. The settle is
+ * unchanged — the actual cost, an overrun collected — and a hold committed
+ * whole is the capped one.
  */
 export async function reserveLlmCall(
   req: FastifyRequest,
   reply: FastifyReply,
   jobId: string,
-  args: { feature: MeteredLlmFeature; calls: readonly [LlmPlannedCall, ...LlmPlannedCall[]] },
+  args: { feature: MeteredLlmFeature; calls: readonly [LlmPlannedCall, ...LlmPlannedCall[]]; holdCapCredits?: number },
 ): Promise<LlmReserveResult> {
   if (!llmMeteredPricing()) return { metered: false }
   return (await loadImpl()).reserveLlmCallImpl(req, reply, jobId, args)

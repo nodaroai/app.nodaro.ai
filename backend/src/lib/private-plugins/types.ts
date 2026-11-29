@@ -4219,6 +4219,18 @@ export interface PluginCapabilities {
    */
   readonly llmChatEstimateUsage?: boolean
   /**
+   * `POST /v1/llm-chat/generate`, sent by `tk.http.workerRequest` with a
+   * parent job, takes `holdCapCredits` (a positive whole number of credits):
+   * the call is held at `min(its hold, the cap)` and the balance pre-check is
+   * held to the cap too, so a payer the cap covers is never refused for it.
+   * Its CHARGE is not capped: it settles at its real cost, any overrun above
+   * the hold collected as for every metered call; a cost that cannot be
+   * computed is charged the capped hold. Any other caller's cap is ignored,
+   * and the field is never stored (`lib/llm-hold-cap.ts`). False (or absent):
+   * an older host, which ignores the field and holds the call as before.
+   */
+  readonly llmChatHoldCap?: boolean
+  /**
    * `POST /v1/video-face-mesh` (through `tk.http.workerRequest`, a child of
    * the calling job) takes `parts`: `"full"` (left out: the wireframe and the
    * eye and lip outlines, exactly as before), `"features"` (the eye and lip

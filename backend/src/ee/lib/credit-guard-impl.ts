@@ -121,9 +121,23 @@ async function chargedBatchTotal(identifiers: readonly string[]): Promise<number
  * The post-markup credits a route's `computeCredits` prices this request at,
  * or undefined when the route has none (its reservation then prices the
  * identifier from model_pricing). Marked up ONCE, here, so the check, the
- * reservation and a quote all read the same final number.
+ * reservation and a quote all read the same final number. A route's
+ * `capCredits` (a plugin child LLM call's hold cap, `lib/llm-hold-cap.ts`)
+ * holds that number to its cap; a request with no computed price is not capped.
  */
 export async function routeCreditOverride(
+  req: FastifyRequest,
+  modelIdentifier: string,
+  opts: CreditGuardOpts | undefined,
+): Promise<number | undefined> {
+  const priced = await computedRouteCredits(req, modelIdentifier, opts)
+  if (priced === undefined) return undefined
+  const cap = opts?.capCredits?.(req)
+  return cap !== undefined && Number.isSafeInteger(cap) && cap > 0 ? Math.min(priced, cap) : priced
+}
+
+/** `routeCreditOverride` before its cap: the route's charged figure, else its base figure marked up. */
+async function computedRouteCredits(
   req: FastifyRequest,
   modelIdentifier: string,
   opts: CreditGuardOpts | undefined,

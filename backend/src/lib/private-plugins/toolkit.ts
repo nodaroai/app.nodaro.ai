@@ -1877,6 +1877,9 @@ const HOST_CAPABILITIES: PluginCapabilities = Object.freeze({
   // The workflow estimate prices an llm-chat node at its own `data.expectedUsage` (ee/billing/credits.ts
   // `expectedLlmUsageOf`).
   llmChatEstimateUsage: true,
+  // POST /v1/llm-chat/generate holds a plugin child call at most at its `holdCapCredits`, its charge unchanged
+  // (lib/llm-hold-cap.ts).
+  llmChatHoldCap: true,
   // POST /v1/video-face-mesh draws only the parts a child asks for (`parts`: the eye and lip outlines, or the lip
   // outline) and answers them (routes/video-face-mesh.ts).
   videoFaceMeshParts: true,

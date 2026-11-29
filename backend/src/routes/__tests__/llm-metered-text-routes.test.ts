@@ -1103,3 +1103,144 @@ describe("Gemini 4 Neon with a video or audio reference — metered (decided 202
     expect(held()).toBeGreaterThanOrEqual(probeCharge)
   })
 })
+
+const { withJobSubmissionContext } = await import("../../lib/job-submission-context.js")
+const { insertSyncJob } = await import("../../lib/insert-job.js")
+
+describe("a plugin child call's hold cap (holdCapCredits, lib/llm-hold-cap.ts; decided 2026-11-29: hold what we quote)", () => {
+  const PARENT = "33333333-3333-4333-8333-333333333333"
+  const URL = "/v1/llm-chat/generate"
+  const FABLE = textBody(8000, { maxTokens: 2000, llmModel: "claude-fable-5" })
+  /** The hold of FABLE uncapped (the first test of this file). */
+  const UNCAPPED = 368
+  /** The app with every request authenticated as `authKind` (the toolkit's requests are "internal"). */
+  async function appAs(authKind?: string) {
+    const app = Fastify()
+    app.addHook("onRequest", async (req, reply) => {
+      ;(req.raw as { setTimeout: (ms: number) => void }).setTimeout = () => {}
+      ;(reply.raw as { setTimeout: (ms: number) => void }).setTimeout = () => {}
+    })
+    app.addHook("preHandler", async (req) => {
+      ;(req as { userId?: string }).userId = "user-1"
+      if (authKind) (req as { authKind?: string }).authKind = authKind
+    })
+    await app.register(llmChatRoutes)
+    await app.ready()
+    return app
+  }
+  /** A request sent as the plugin toolkit's `workerRequest` sends it: internal, with its server-only scope naming a parent. */
+  const asPluginChild = async (payload: Record<string, unknown>, url = URL) => {
+    const app = await appAs("internal")
+    return withJobSubmissionContext({ userId: "user-1", method: "POST", url, parentJobId: PARENT, trustedPluginCaller: true }, () =>
+      app.inject({ method: "POST", url, payload }))
+  }
+  const holdOf = () => (h.reserveCreditsForJob.mock.calls.at(-1)![4] as { holdCredits: number }).holdCredits
+  const storedInput = () => (vi.mocked(insertSyncJob).mock.calls.at(-1)![1] as { input_data: Record<string, unknown> }).input_data
+
+  it("a plugin child call is held at its cap; it is still charged what it cost, above the cap (the overrun collected)", async () => {
+    const commit = commitReturns(27)
+    h.llmComplete.mockResolvedValueOnce(fableKieResponse())
+    const res = await asPluginChild({ ...FABLE, holdCapCredits: 20 })
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toEqual({ jobId: JOB, generatedText: "the answer" })
+    expect(h.reserveCreditsForJob).toHaveBeenCalledWith(expect.anything(), expect.anything(), JOB, "llm-chat:claude-fable-5", { holdCredits: 20 })
+    // The settle is unchanged: the call's own 27, through the commit that collects what is above the hold.
+    expect(commit).toHaveBeenCalledWith(LOG, 27, { collectOverHold: true })
+    expect(billingWrite()).toMatchObject({ credits_actual: 27 })
+  })
+
+  it("a cap at or above the hold changes nothing", async () => {
+    for (const cap of [UNCAPPED, UNCAPPED + 1, 10_000]) {
+      commitReturns(27)
+      h.llmComplete.mockResolvedValueOnce(fableKieResponse())
+      await asPluginChild({ ...FABLE, holdCapCredits: cap })
+      expect(holdOf(), String(cap)).toBe(UNCAPPED)
+    }
+  })
+
+  it("a cost that cannot be computed is charged the CAPPED hold whole (D10), never more", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const commit = commitReturns(20)
+    // gemini-4-argon has no KIE rate: an answer on that lane cannot be costed.
+    h.llmComplete.mockResolvedValueOnce({ text: "ok", model: "gemini-4-argon", lane: "kie", usage: { inputTokens: 10, outputTokens: 10 } })
+    await asPluginChild(textBody(100, { llmModel: "gemini-4-argon", holdCapCredits: 20 }))
+    expect(holdOf()).toBe(20)
+    expect(commit).toHaveBeenCalledWith(LOG, 20, { collectOverHold: true })
+    expect(ledgerWrite()).toMatchObject({ costUsd: null, source: "uncomputable" })
+  })
+
+  it("every other caller's cap is ignored: a browser, an API key, and an internal request with no plugin parent", async () => {
+    const callers = [
+      async () => (await appAs()).inject({ method: "POST", url: URL, payload: { ...FABLE, holdCapCredits: 20 } }),
+      async () => (await appAs("api_key")).inject({ method: "POST", url: URL, payload: { ...FABLE, holdCapCredits: 20 } }),
+      async () => (await appAs("internal")).inject({ method: "POST", url: URL, payload: { ...FABLE, holdCapCredits: 20 } }),
+      // A parent named by a scope that is not the plugin toolkit's.
+      async () => {
+        const app = await appAs("internal")
+        return withJobSubmissionContext({ userId: "user-1", method: "POST", url: URL, parentJobId: PARENT }, () => app.inject({ method: "POST", url: URL, payload: { ...FABLE, holdCapCredits: 20 } }))
+      },
+    ]
+    for (const [i, send] of callers.entries()) {
+      commitReturns(27)
+      h.llmComplete.mockResolvedValueOnce(fableKieResponse())
+      expect((await send()).statusCode, String(i)).toBe(200)
+      expect(holdOf(), String(i)).toBe(UNCAPPED)
+    }
+  })
+
+  it("the cap is never stored, whoever sends it", async () => {
+    commitReturns(27)
+    h.llmComplete.mockResolvedValueOnce(fableKieResponse())
+    await asPluginChild({ ...FABLE, holdCapCredits: 20 })
+    expect(storedInput()).not.toHaveProperty("holdCapCredits")
+    expect(JSON.stringify(storedInput())).not.toContain("holdCapCredits")
+    commitReturns(27)
+    h.llmComplete.mockResolvedValueOnce(fableKieResponse())
+    await (await appAs()).inject({ method: "POST", url: URL, payload: { ...FABLE, holdCapCredits: 20 } })
+    expect(storedInput()).not.toHaveProperty("holdCapCredits")
+  })
+
+  it("a cap that is not a positive whole number is Zod's 400, before anything is held", async () => {
+    for (const cap of [2.5, 0, -3, "20"]) {
+      h.reserveCreditsForJob.mockClear()
+      const res = await asPluginChild({ ...FABLE, holdCapCredits: cap })
+      expect(res.statusCode, String(cap)).toBe(400)
+      expect(h.reserveCreditsForJob).not.toHaveBeenCalled()
+    }
+  })
+
+  it("the stream route ignores it (no plugin sends one there) and never stores it", async () => {
+    commitReturns(27)
+    h.llmStream.mockResolvedValueOnce(fableKieResponse())
+    await asPluginChild({ ...FABLE, holdCapCredits: 20 }, "/v1/llm-chat/generate-stream")
+    expect(holdOf()).toBe(UNCAPPED)
+    expect(storedInput()).not.toHaveProperty("holdCapCredits")
+  })
+
+  it("rollback: the tier id is reserved and committed exactly as before, the cap ignored", async () => {
+    h.rollback.value = true
+    const commit = vi.spyOn(CreditsService, "commitCredits").mockResolvedValue(undefined as never)
+    h.llmComplete.mockResolvedValueOnce(fableKieResponse())
+    await asPluginChild({ ...FABLE, holdCapCredits: 20 })
+    expect(h.reserveCreditsForJob.mock.calls.at(-1)).toHaveLength(4)
+    expect(commit.mock.calls.at(-1)).toEqual([LOG])
+  })
+
+  it("the generate route's guard holds its pre-check to the honoured cap; no other route's guard has one", async () => {
+    h.guards.length = 0
+    await buildApp()
+    const capped = h.guards.filter((g) => (g.opts as { capCredits?: unknown } | undefined)?.capCredits !== undefined)
+    expect(capped).toHaveLength(1)
+    const capOf = (capped[0]!.opts as { capCredits: (req: unknown) => number | undefined }).capCredits
+    const req = (authKind: string | undefined, body: unknown) => ({ authKind, userId: "user-1", method: "POST", url: URL, body })
+    // A plugin child's own request: its cap.
+    expect(await withJobSubmissionContext({ userId: "user-1", method: "POST", url: URL, parentJobId: PARENT, trustedPluginCaller: true }, () => capOf(req("internal", { holdCapCredits: 20 })))).toBe(20)
+    // Its malformed cap, or none: no cap.
+    for (const body of [{ holdCapCredits: 2.5 }, { holdCapCredits: "20" }, {}, null]) {
+      expect(await withJobSubmissionContext({ userId: "user-1", method: "POST", url: URL, parentJobId: PARENT, trustedPluginCaller: true }, () => capOf(req("internal", body)))).toBeUndefined()
+    }
+    // Any other caller: no cap.
+    expect(capOf(req(undefined, { holdCapCredits: 20 }))).toBeUndefined()
+    expect(capOf(req("internal", { holdCapCredits: 20 }))).toBeUndefined()
+  })
+})
