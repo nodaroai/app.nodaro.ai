@@ -69,6 +69,40 @@ export type DeleteSource =
 /** The one source whose record may carry whose storage gets the file's charge back (`give_back_to`). */
 const GIVES_BACK_SOURCE: DeleteSource = "job-delete"
 
+/**
+ * The `failed_at` of a record written BEFORE its file was checked: a deleted
+ * job's file, put on the list ahead of its removal
+ * (lib/deleted-job-file-deferral.ts). No delete of it has failed yet, so it
+ * carries no failure moment, and the earliest one there is says so to every
+ * reader of the list, whatever release it runs:
+ *   - this release's retry pass reads the record's own moment off
+ *     `created_at` instead (`recordMomentOf`) and runs the whole deleted-job
+ *     check before it deletes;
+ *   - a retry pass from before these records existed takes a "job-delete"
+ *     record for a file already checked. It compares the stored object's date
+ *     with `failed_at`, finds every object newer than this one, and so KEEPS
+ *     the file and drops the record (staging and production share one
+ *     database, and production may still run that release).
+ * A real failure recorded at the key afterwards (`recordFailedDeletes`, after
+ * the check) writes its own moment over it.
+ */
+export const UNCHECKED_FAILED_AT = new Date(0).toISOString()
+
+/** Whether `failedAt` (as written here, or as the database spells it back) is `UNCHECKED_FAILED_AT`. */
+export function isUncheckedFailedAt(failedAt: string): boolean {
+  return Date.parse(failedAt) === Date.parse(UNCHECKED_FAILED_AT)
+}
+
+/**
+ * The moment a record stands for: when its failed delete began (`failed_at`),
+ * or, for a record written before its file was checked, when it was written
+ * (`created_at`, which its writer sets to its own clock). A record of that
+ * kind with no `created_at` keeps the earliest moment, which keeps the file.
+ */
+export function recordMomentOf(row: { readonly failed_at: string; readonly created_at?: string | null }): string {
+  return isUncheckedFailedAt(row.failed_at) && row.created_at ? row.created_at : row.failed_at
+}
+
 export interface FailedDelete {
   readonly key: string
   /** The url that links the file, blanked everywhere once it is gone; null when none is known. */
@@ -166,7 +200,8 @@ export function keyFailures(
  * the column the records are written without it.
  *
  * Returns `unavailable` when the database does not have the record yet
- * (staging ahead of `main`); throws on any other failure.
+ * (staging ahead of `main`), with `recorded` the files written before that
+ * answer (the two kinds go in two writes); throws on any other failure.
  */
 export async function recordFailedDeletes(
   files: readonly FailedDelete[],
@@ -187,6 +222,7 @@ export async function recordFailedDeletes(
   // with `give_back_to: null` would have its deferral's owner cleared.
   const jobDelete = rows.filter((r) => r.source === GIVES_BACK_SOURCE)
   const others = rows.filter((r) => r.source !== GIVES_BACK_SOURCE)
+  let recorded = 0
   for (const group of [others, jobDelete]) {
     if (group.length === 0) continue
     let { error } = await upsert(group === others ? group.map((r) => ({ ...r, give_back_to: null })) : group)
@@ -199,12 +235,14 @@ export async function recordFailedDeletes(
     if (error) {
       if (notOnThisDatabase(error)) {
         console.warn(`[storage-delete] ${group.length} failed delete(s) not recorded for retry (${STORAGE_DELETE_RETRIES_TABLE} is not on this database yet): ${group.map((r) => r.r2_key).join(", ")}`)
-        return { recorded: 0, unavailable: true }
+        // What an earlier group wrote stays written, and is counted.
+        return { recorded, unavailable: true }
       }
       throw new Error(`recording failed storage deletes failed${error.code ? ` (${error.code})` : ""}: ${error.message ?? "unknown error"}`)
     }
+    recorded += group.length
   }
-  return { recorded: rows.length, unavailable: false }
+  return { recorded, unavailable: false }
 }
 
 async function record(files: readonly FailedDelete[], opts: RecordOptions): Promise<void> {

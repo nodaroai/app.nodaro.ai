@@ -126,10 +126,13 @@ vi.mock("../supabase.js", () => ({
       },
       delete: () => ({
         in: (_col: string, keys: string[]) => ({
-          eq: async (_c: string, stamp: string) => {
-            db.deferred = db.deferred.filter((d) => !(keys.includes(String(d.r2_key)) && d.failed_at === stamp))
-            return { error: null }
-          },
+          // Two filters, each on the column it names, as the database applies them.
+          eq: (first: string, firstValue: string) => ({
+            eq: async (second: string, secondValue: string) => {
+              db.deferred = db.deferred.filter((d) => !(keys.includes(String(d.r2_key)) && d[first] === firstValue && d[second] === secondValue))
+              return { error: null }
+            },
+          }),
         }),
       }),
     } : ({
@@ -220,6 +223,8 @@ vi.mock("../storage-delete.js", () => ({
   isRetryableDeleteKey: () => true,
   publicUrlOfKey: (key: string) => `${CDN}/${key}`,
   STORAGE_DELETE_RETRIES_TABLE: "storage_delete_retries",
+  // The mark of a record written before its check (lib/storage-delete.ts).
+  UNCHECKED_FAILED_AT: "1970-01-01T00:00:00.000Z",
   keyFailures: vi.fn((keys: string[], source: string) => keys.map((key) => ({ key, source }))),
   recordFailedDeletes: vi.fn(async (files: Array<{ key: string; source: string }>) => {
     db.retried.push(...files.map((f) => [f.key, f.source] as [string, string]))

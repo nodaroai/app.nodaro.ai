@@ -141,6 +141,22 @@ the release that reads the records. On a database without it nothing is written 
 behaves as before: a file whose first delete fails is recorded by the delete
 itself, after the check, and its charge is given back at that first try.
 
+The column can also be there while a deployment still runs the earlier release
+(its deploy was skipped, or is late). So a record written before the check is
+marked as one: the moment its delete failed is set to the earliest moment
+there is, because no delete of it has failed yet, and when it was written goes
+in the record's creation moment. The earlier cleanup deletes a listed file only
+when the stored file is older than the failure moment; no stored file is older
+than that mark, so the old cleanup code that may still be running keeps such a
+file and drops its record. The cost is accepted: a file whose record was
+dropped that way stays in storage with nothing naming it, as every such file
+did before the records existed. A file still in use is never deleted. The
+current retry pass reads the creation moment wherever it asks "since when" of
+a marked record (a newer job that links the file, a new file stored under the
+same key), so its own behaviour is the same as with a real moment. A delete
+that fails after the check records that failure's real moment over the mark,
+and from then on the record is an ordinary failed delete to every release.
+
 A kept original beside a preview, and a raw clip, keep the rules they had
 before deliverables were removed: a Library row, an unfinished job's input,
 another job's output, the hold and the relay rule. Nothing reads them from a

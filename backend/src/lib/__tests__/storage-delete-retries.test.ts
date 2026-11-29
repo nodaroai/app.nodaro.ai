@@ -135,8 +135,11 @@ import {
   deleteKeyRecordingFailure,
   deleteKeysRecordingFailures,
   failedKeys,
+  isUncheckedFailedAt,
   keyFailures,
   recordFailedDeletes,
+  recordMomentOf,
+  UNCHECKED_FAILED_AT,
 } from "../storage-delete.js"
 
 const JOB = "00000000-0000-4000-8000-0000000000aa"
@@ -338,6 +341,36 @@ describe("recordFailedDeletes", () => {
       expect(written).not.toHaveProperty("give_back_to")
       applyUpsert(table, h.state.upserts[0]!.rows as Array<Record<string, unknown>>)
       expect(table.get(KEY)).toEqual(expect.objectContaining({ source: "job-delete", give_back_to: OWNER, failed_at: MOVED_AT.toISOString() }))
+    })
+
+    it("a failure recorded over a record written before its check replaces the mark with the failure's own moment", async () => {
+      // lib/deleted-job-file-deferral.ts writes the record before the check, with
+      // no failure moment; the delete that fails after the check records its own.
+      const table = new Map<string, Record<string, unknown>>([
+        [KEY, { ...deferred().get(KEY)!, failed_at: UNCHECKED_FAILED_AT, created_at: RECORDED_AT }],
+      ])
+      expect(recordMomentOf(table.get(KEY) as { failed_at: string; created_at: string })).toBe(RECORDED_AT)
+      await recordFailedDeletes([{ key: KEY, url: URL_, source: "job-delete", jobId: JOB, attemptedAt: MOVED_AT }])
+      applyUpsert(table, h.state.upserts[0]!.rows as Array<Record<string, unknown>>)
+      const after = table.get(KEY) as { failed_at: string; created_at: string; give_back_to: string; last_attempt_at: string }
+      // Checked now: its moment is the failure's, everywhere it is read.
+      expect(isUncheckedFailedAt(after.failed_at)).toBe(false)
+      expect(after).toMatchObject({ failed_at: MOVED_AT.toISOString(), created_at: RECORDED_AT, give_back_to: OWNER, last_attempt_at: RECORDED_AT })
+      expect(recordMomentOf(after)).toBe(MOVED_AT.toISOString())
+    })
+
+    it("both kinds at once, the second write refused as not on this database: the first write's records are counted", async () => {
+      const other = `images/${JOB}-v1.png`
+      h.state.upsertAnswers = [{ data: null, error: null }, { data: null, error: { code: "42P01", message: "missing" } }]
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+      try {
+        expect(await recordFailedDeletes([
+          { key: KEY, url: URL_, source: "job-delete", jobId: JOB, attemptedAt: MOVED_AT },
+          { key: other, url: null, source: "media", jobId: null, attemptedAt: MOVED_AT },
+        ])).toEqual({ recorded: 1, unavailable: true })
+      } finally {
+        warn.mockRestore()
+      }
     })
 
     it("both kinds at once go in two writes, so the job-delete row's owner is never written over", async () => {
@@ -804,6 +837,37 @@ describe("retryFailedStorageDeletes", () => {
         expect(h.state.claimColumns).toEqual([expect.stringContaining("give_back_to")])
       })
 
+      it.each([
+        ["42703", "missing"],
+        ["PGRST204", "Could not find a column in the schema cache"],
+      ])("a claim refused for any missing column (%s, %s) is made again without the owner column, and the pass goes on", async (code, message) => {
+        h.state.selectAnswers = [{ data: [withOwner(OWNER)], error: null }]
+        h.state.claimAnswers = [{ data: null, error: { code, message } }]
+        h.headR2Object.mockResolvedValue({ exists: true, lastModified: new Date("2026-10-01T00:00:00Z"), sizeBytes: 300 })
+
+        const result = await retryFailedStorageDeletes()
+
+        expect(h.state.claimColumns).toEqual([expect.stringContaining("give_back_to"), expect.not.stringContaining("give_back_to")])
+        expect(h.batchDeleteFromR2).toHaveBeenCalledWith([DELIVERABLE])
+        expect(result).toMatchObject({ deleted: 1, errors: 0 })
+      })
+
+      it.each([
+        ["42703", "missing"],
+        ["PGRST204", "Could not find a column in the schema cache"],
+      ])("a claim still refused without the owner column (%s, %s) makes the pass a no-op: nothing deleted, nothing dropped, no error counted", async (code, message) => {
+        h.state.selectAnswers = [{ data: [withOwner(OWNER)], error: null }]
+        h.state.claimAnswers = [{ data: null, error: { code, message } }, { data: null, error: { code, message } }]
+
+        const result = await retryFailedStorageDeletes()
+
+        expect(h.state.claimColumns).toHaveLength(2)
+        expect(h.headR2Object).not.toHaveBeenCalled()
+        expect(h.batchDeleteFromR2).not.toHaveBeenCalled()
+        expect(h.state.deletes).toEqual([])
+        expect(result).toEqual({ retried: 0, deleted: 0, failed: 0, gaveUp: 0, released: 0, errors: 0 })
+      })
+
       it("nothing is given back for a record with no owner, an uncounted file, or a delete storage did not confirm", async () => {
         const other = `images/${JOB}-v1.png`
         const third = `images/${JOB}-v2.png`
@@ -819,6 +883,107 @@ describe("retryFailedStorageDeletes", () => {
         await retryFailedStorageDeletes()
 
         expect(usage.calls).toEqual([])
+      })
+    })
+
+    describe("a record its delete wrote before the check carries no failure moment (UNCHECKED_FAILED_AT)", () => {
+      // lib/deleted-job-file-deferral.ts: `failed_at` is the earliest moment
+      // there is, and the record's own moment is `created_at`.
+      /** As the database spells the mark back. */
+      const MARK_FROM_DB = "1970-01-01T00:00:00+00:00"
+      const WRITTEN_AT = "2026-10-02T00:00:00.000Z"
+      const unchecked = (failedAt = MARK_FROM_DB, createdAt: string | null = WRITTEN_AT) => ({
+        ...recordOf(),
+        failed_at: failedAt,
+        ...(createdAt ? { created_at: createdAt } : {}),
+      })
+
+      it("the claim asks for when the record was written", async () => {
+        h.state.selectAnswers = [{ data: [unchecked()], error: null }]
+        h.headR2Object.mockResolvedValue({ exists: false })
+        await retryFailedStorageDeletes()
+        expect(h.state.claimColumns[0]).toContain("created_at")
+      })
+
+      it.each([MARK_FROM_DB, UNCHECKED_FAILED_AT])("mark spelled %s: an object written before the record is the deleted job's file, checked and deleted as before the mark", async (mark) => {
+        h.state.selectAnswers = [{ data: [{ ...unchecked(mark), give_back_to: "aaaaaaaa-2222-4333-8444-555555555555" }], error: null }]
+        // After the mark, before the record: a pass reading `failed_at` here would keep it for ever.
+        h.headR2Object.mockResolvedValue({ exists: true, lastModified: new Date("2026-10-01T00:00:00Z"), sizeBytes: 300 })
+
+        const result = await retryFailedStorageDeletes()
+
+        expect(h.deliverablesStillInUse).toHaveBeenCalledWith([{ key: DELIVERABLE, jobId: JOB }])
+        expect(h.batchDeleteFromR2).toHaveBeenCalledWith([DELIVERABLE])
+        expect(result).toMatchObject({ retried: 1, deleted: 1, released: 0 })
+        expect(usage.calls).toEqual([["aaaaaaaa-2222-4333-8444-555555555555", -300]])
+        // The record dropped is named by its own `failed_at`, as the database spelled it.
+        expect(h.state.deleteFilters).toEqual([{ key: DELIVERABLE, failedAt: mark }])
+      })
+
+      it("an object written after the record is a new one at the key: kept, the record dropped", async () => {
+        h.state.selectAnswers = [{ data: [unchecked()], error: null }]
+        h.headR2Object.mockResolvedValue({ exists: true, lastModified: new Date("2026-10-03T00:00:00Z") })
+
+        const result = await retryFailedStorageDeletes()
+
+        expect(h.batchDeleteFromR2).not.toHaveBeenCalled()
+        expect(result).toMatchObject({ retried: 0, deleted: 0, released: 1 })
+      })
+
+      it("a newer job's link is asked since the record was written, less the clock allowance", async () => {
+        h.state.selectAnswers = [{ data: [unchecked()], error: null }]
+        h.headR2Object.mockResolvedValue({ exists: false })
+
+        await retryFailedStorageDeletes()
+
+        expect(h.urlsLinkedByJobsSince).toHaveBeenCalledWith([
+          { url: `https://cdn.example.com/${DELIVERABLE}`, since: new Date(Date.parse(WRITTEN_AT) - CLOCK_SKEW_MS) },
+        ])
+      })
+
+      it("a record with the mark and no written moment keeps its file (the earliest moment: every object is newer)", async () => {
+        h.state.selectAnswers = [{ data: [unchecked(MARK_FROM_DB, null)], error: null }]
+        h.headR2Object.mockResolvedValue({ exists: true, lastModified: new Date("2026-10-01T00:00:00Z") })
+
+        const result = await retryFailedStorageDeletes()
+
+        expect(h.batchDeleteFromR2).not.toHaveBeenCalled()
+        expect(result).toMatchObject({ retried: 0, released: 1 })
+      })
+
+      describe("the retry pass of the release before these records existed keeps the file", () => {
+        // FIXTURE: `isNewerObject` and `CLOCK_SKEW_MS` of that release's
+        // backend/src/lib/storage-delete-retries.ts, copied as they were. That
+        // pass runs no deleted-job check on a "job-delete" record; it deletes
+        // only an object this function answers false for, and drops the record
+        // of one it answers true for. Do not update it with the live function.
+        const EARLIER_CLOCK_SKEW_MS = 1000
+        function earlierIsNewerObject(lastModified: Date | undefined, failedAt: string): boolean {
+          const began = Date.parse(failedAt)
+          if (!lastModified || !Number.isFinite(began)) return true
+          return lastModified.getTime() >= Math.floor(began / 1000) * 1000 - EARLIER_CLOCK_SKEW_MS
+        }
+        /** That pass's "jobs since" moment for a record (it only ever keeps a file). */
+        const earlierSince = (failedAt: string) => new Date(Date.parse(failedAt) - EARLIER_CLOCK_SKEW_MS)
+
+        it.each([MARK_FROM_DB, UNCHECKED_FAILED_AT])("mark spelled %s: every stored object reads as newer than the record, whenever it was written", (mark) => {
+          for (const lastModified of [new Date(0), new Date(1000), new Date("2024-01-01T00:00:00Z"), new Date("2026-10-01T00:00:00Z"), new Date(), undefined]) {
+            expect(earlierIsNewerObject(lastModified, mark)).toBe(true)
+          }
+          // Its job-link question takes a moment it can send, and reaches back before every job.
+          expect(earlierSince(mark).toISOString()).toBe("1969-12-31T23:59:59.000Z")
+        })
+
+        it("the record's own moment in `failed_at` would have had that pass delete the file unchecked", () => {
+          // What the mark replaces: the file predates the record, so it reads as the one that failed.
+          expect(earlierIsNewerObject(new Date("2026-10-01T00:00:00Z"), WRITTEN_AT)).toBe(false)
+        })
+
+        it("a failure recorded after the check reads there as it always did", () => {
+          const failedAt = "2026-10-06T08:00:00.000Z"
+          expect(earlierIsNewerObject(new Date("2026-10-01T00:00:00Z"), failedAt)).toBe(false)
+          expect(earlierIsNewerObject(new Date("2026-10-06T08:00:00Z"), failedAt)).toBe(true)
+        })
       })
     })
 

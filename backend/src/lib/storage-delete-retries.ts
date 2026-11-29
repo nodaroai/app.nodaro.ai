@@ -52,6 +52,13 @@
  * the owner when another source records the key). A pass that stops between
  * its delete and the give-back gives nothing back.
  *
+ * A record its delete wrote BEFORE the check carries no failure moment
+ * (`failed_at` is `UNCHECKED_FAILED_AT`, lib/storage-delete.ts, so that a
+ * retry pass from before these records existed keeps its file). Wherever this
+ * pass asks "since the failure" of such a record — a newer job's link, a new
+ * object at the key — it asks since the record was written (`created_at`,
+ * `recordMomentOf`). The record it drops is still named by its `failed_at`.
+ *
  * Every other record is retried without it. The free-user reaper and the
  * canceled-user wipe record theirs as "retention" (decided 2026-10-09): the
  * account's files are going, so a later echo of one does not keep it — its
@@ -103,7 +110,7 @@ import { keysHeldByOtherLibraryRows } from "./key-ownership.js"
 import { coverKeysNamedByJobs } from "./job-cover/cover-job-refs.js"
 import { blankUrlsInEveryJobOutput, urlsLinkedByJobsSince } from "./job-output-references.js"
 import { isMissingColumnError, isMissingTableError } from "./postgrest-errors.js"
-import { isRetryableDeleteKey, STORAGE_DELETE_RETRIES_TABLE as TABLE, type DeleteSource } from "./storage-delete.js"
+import { isRetryableDeleteKey, recordMomentOf, STORAGE_DELETE_RETRIES_TABLE as TABLE, type DeleteSource } from "./storage-delete.js"
 import { STORAGE_DELETES_OFF, storageDeletesSkipped } from "./storage-deletes-setting.js"
 import { DeliverableLookupUnavailableError, deliverablesStillInUse } from "./deleted-job-deliverables.js"
 import { keyStem } from "./job-key-family.js"
@@ -126,7 +133,7 @@ const MIN_HOURS_BETWEEN_ATTEMPTS = 20
 /** How far storage's clock may run behind ours: an object dated this close before a failed delete is kept. */
 export const CLOCK_SKEW_MS = 1000
 
-const RETRY_COLUMNS_BASE = "r2_key, url, source, job_id, attempts, failed_at"
+const RETRY_COLUMNS_BASE = "r2_key, url, source, job_id, attempts, failed_at, created_at"
 /** With migration 863's `give_back_to` (a deleted job's file whose charge the pass that deletes it gives back). */
 const RETRY_COLUMNS_WITH_OWNER = `${RETRY_COLUMNS_BASE}, give_back_to`
 
@@ -137,6 +144,8 @@ interface RetryRow {
   job_id: string | null
   attempts: number
   failed_at: string
+  /** When the record was written: the moment of one written before its file was checked (`recordMomentOf`). */
+  created_at?: string | null
   give_back_to?: string | null
 }
 
@@ -269,7 +278,7 @@ export async function retryFailedStorageDeletes(): Promise<RetryResult> {
       // other paths are retried without asking.
       const guardedLinks = rows
         .filter((r) => GUARDED_BY_NEWER_JOB_LINKS.has(r.source) && r.url && ours.has(r.r2_key))
-        .map((r) => ({ key: r.r2_key, url: r.url as string, since: new Date(Date.parse(r.failed_at) - CLOCK_SKEW_MS) }))
+        .map((r) => ({ key: r.r2_key, url: r.url as string, since: new Date(Date.parse(recordMomentOf(r)) - CLOCK_SKEW_MS) }))
       if (guardedLinks.length > 0) {
         const linked = await urlsLinkedByJobsSince(guardedLinks.map(({ url, since }) => ({ url, since })))
         for (const l of guardedLinks) if (linked.has(l.url)) ours.delete(l.key)
@@ -332,7 +341,7 @@ export async function retryFailedStorageDeletes(): Promise<RetryResult> {
     candidates.forEach((r, i) => {
       const head = heads[i]!
       if (!head.exists) alreadyGone.push(r)
-      else if (isNewerObject(head.lastModified, r.failed_at)) rewritten.push(r)
+      else if (isNewerObject(head.lastModified, recordMomentOf(r))) rewritten.push(r)
       else toDelete.push(r)
     })
 

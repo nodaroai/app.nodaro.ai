@@ -37,6 +37,8 @@ const h = vi.hoisted(() => ({
   deferred: [] as Array<Record<string, unknown>>,
   /** The deferral's write calls (each with `ignoreDuplicates`). */
   deferralWrites: 0,
+  /** Each clear of the deferral's records: its keys and the two filters it named. */
+  clears: [] as Array<{ keys: string[]; filters: Record<string, string> }>,
   /** The database has migration 863's `give_back_to`. */
   ownerColumn: true,
   /** The deferral's write fails with this. */
@@ -108,10 +110,14 @@ vi.mock("../supabase.js", () => ({
           },
           delete: () => ({
             in: (_col: string, keys: string[]) => ({
-              eq: async (_c: string, stamp: string) => {
-                h.deferred = h.deferred.filter((d) => !(keys.includes(String(d.r2_key)) && d.failed_at === stamp))
-                return { error: null }
-              },
+              // Two filters, each on the column it names, as the database applies them.
+              eq: (first: string, firstValue: string) => ({
+                eq: async (second: string, secondValue: string) => {
+                  h.clears.push({ keys, filters: { [first]: firstValue, [second]: secondValue } })
+                  h.deferred = h.deferred.filter((d) => !(keys.includes(String(d.r2_key)) && d[first] === firstValue && d[second] === secondValue))
+                  return { error: null }
+                },
+              }),
             }),
           }),
         }
@@ -152,6 +158,7 @@ vi.mock("../config.js", async (orig) => {
 })
 
 import type { DeferralWrite } from "../deleted-job-file-deferral.js"
+import { UNCHECKED_FAILED_AT } from "../storage-delete.js"
 import {
   _resetRecordedFilesReportForTests,
   deferDeletedJobFiles,
@@ -191,6 +198,7 @@ beforeEach(() => {
   h.retries = []
   h.deferred = []
   h.deferralWrites = 0
+  h.clears = []
   h.ownerColumn = true
   h.deferralError = null
   h.usage = []
@@ -543,7 +551,10 @@ describe("a delete's files on the retry list first (durable), then removed", () 
     // One upsert for them all.
     expect(h.deferralWrites).toBe(1)
     const byKey = new Map(h.deferred.map((d) => [d.r2_key, d]))
-    expect(byKey.get(THUMB2)).toMatchObject({ source: "job-delete", job_id: JOB, give_back_to: OWNER2, last_attempt_at: deferral.stamp, failed_at: deferral.stamp })
+    // No failure moment (written before the check): the record's own moment is `created_at`.
+    expect(byKey.get(THUMB2)).toMatchObject({ source: "job-delete", job_id: JOB, give_back_to: OWNER2, last_attempt_at: deferral.stamp, created_at: deferral.stamp, failed_at: UNCHECKED_FAILED_AT })
+    expect(UNCHECKED_FAILED_AT).toBe("1970-01-01T00:00:00.000Z")
+    expect(h.deferred.every((d) => d.failed_at === UNCHECKED_FAILED_AT && d.created_at === deferral.stamp)).toBe(true)
     // The preview the Library filed, and the raw clip (its bytes came back with the delete): nothing to give back.
     expect(byKey.get(PREVIEW)).toMatchObject({ give_back_to: null })
     expect(byKey.get(RAW)).toMatchObject({ give_back_to: null })
@@ -588,6 +599,40 @@ describe("a delete's files on the retry list first (durable), then removed", () 
     const outcome = await removeDeletedJobsFiles(answer(), { deferral })
     expect([...outcome.givenBack]).toEqual([[OWNER2, 300]])
     expect(h.deferred).toEqual([])
+  })
+
+  it("a removal clears only its own records: unchecked still, and written at its moment", async () => {
+    const deferral = writtenOf(await deferDeletedJobFiles(answer()))
+    // The same keys, as three records that are not this deferral's any more.
+    const others = [
+      // A failed delete since wrote its own moment over the mark.
+      { r2_key: RAW, source: "job-delete", failed_at: "2026-11-01T00:00:00.000Z", created_at: deferral.stamp },
+      // Another delete's record of the key, written at another moment.
+      { r2_key: THUMB2, source: "job-delete", failed_at: UNCHECKED_FAILED_AT, created_at: "2026-11-01T00:00:00.000Z" },
+      // A record of another source that happens to share the moment.
+      { r2_key: PREVIEW, source: "asset", failed_at: deferral.stamp, created_at: deferral.stamp },
+    ]
+    h.deferred = others.map((r) => ({ ...r }))
+    await removeDeletedJobsFiles(answer(), { deferral: { status: "written", deferral } })
+    expect(h.clears.length).toBeGreaterThan(0)
+    for (const clear of h.clears) expect(clear.filters).toEqual({ failed_at: UNCHECKED_FAILED_AT, created_at: deferral.stamp })
+    expect(h.deferred).toEqual(others)
+  })
+
+  it("a delete that fails after the check writes its own moment over the mark, and the removal leaves that record", async () => {
+    h.bucketFails = new Set([THUMB2])
+    const deferral = writtenOf(await deferDeletedJobFiles(answer()))
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      await removeDeletedJobsFiles(answer(), { deferral: { status: "written", deferral } })
+    } finally {
+      warn.mockRestore()
+    }
+    expect(h.deferred.map((d) => d.r2_key)).toEqual([THUMB2])
+    const left = h.deferred[0]!
+    expect(left.failed_at).not.toBe(UNCHECKED_FAILED_AT)
+    expect(Date.parse(String(left.failed_at))).toBeGreaterThanOrEqual(Date.parse(deferral.stamp))
+    expect(left).toMatchObject({ created_at: deferral.stamp, give_back_to: OWNER2 })
   })
 
   it("a key already on the list keeps its record: the deferral never takes it over", async () => {

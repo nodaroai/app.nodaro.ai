@@ -20,20 +20,34 @@
  * A key already on the list keeps its record as it is (never overwritten).
  * The records go in one upsert per `ROWS_PER_WRITE` files.
  *
- * ONLY ON A DATABASE WITH `give_back_to` (migration 863). Staging and
- * production share one database, and the retry pass of an earlier release
- * treats every `job-delete` record as one whose file was already checked (its
- * first delete failed after the check). A record written here is written
- * BEFORE the check, so on a database without the column nothing is written,
- * and the delete behaves as it did before this list existed (`unsupported`):
- * the column arrives with the release that reads these records.
+ * WRITTEN BEFORE THE CHECK, AND MARKED SO. Staging and production share one
+ * database, and the retry pass of an earlier release treats every
+ * `job-delete` record as one whose file was already checked (its first delete
+ * failed after the check). Two things keep that pass from deleting a file
+ * still in use:
+ *   - nothing is written on a database without `give_back_to` (migration
+ *     863), where the delete behaves as it did before this list existed
+ *     (`unsupported`): the column arrives with the release that reads these
+ *     records;
+ *   - the column can be there while a deployment still runs the earlier
+ *     release (its deploy skipped or late), so a record carries no failure
+ *     moment: `failed_at` is `UNCHECKED_FAILED_AT` (lib/storage-delete.ts),
+ *     the earliest there is. The earlier pass deletes only an object older
+ *     than `failed_at`; none is, so it keeps the file and drops the record.
+ *     The file then stays in storage with nothing naming it, as every such
+ *     file did before this list existed: kept, never deleted in use.
+ * The record's own moment is `created_at`, written here from the same clock
+ * reading as `last_attempt_at` (the table's default would be the database's
+ * clock, a little later). This release's retry pass reads it there
+ * (`recordMomentOf`). A delete that fails after the check is recorded by the
+ * storage funnel, which writes that failure's real moment over the mark.
  *
  * Never throws: a write that fails is logged, and the removal still runs (that
  * delete's files are then as durable as before this existed).
  */
 import { supabase } from "./supabase.js"
 import { isMissingColumnError, isMissingTableError } from "./postgrest-errors.js"
-import { publicUrlOfKey, STORAGE_DELETE_RETRIES_TABLE as TABLE } from "./storage-delete.js"
+import { publicUrlOfKey, STORAGE_DELETE_RETRIES_TABLE as TABLE, UNCHECKED_FAILED_AT } from "./storage-delete.js"
 
 interface Logger {
   warn(fields: Record<string, unknown>, message: string): void
@@ -105,7 +119,9 @@ export async function writeDeferral(files: readonly DeferredFile[], logger?: Log
       url: publicUrlOfKey(f.key),
       source: "job-delete",
       job_id: f.jobId,
-      failed_at: stamp,
+      // No delete has failed yet: see "WRITTEN BEFORE THE CHECK" at the top.
+      failed_at: UNCHECKED_FAILED_AT,
+      created_at: stamp,
       last_attempt_at: stamp,
       give_back_to: f.giveBackTo,
     }))
@@ -123,7 +139,10 @@ export async function writeDeferral(files: readonly DeferredFile[], logger?: Log
 
 /**
  * Takes the deferral's records of `keys` off the retry list — only a record
- * still this deferral's (a failed delete since moved its moment, and stays).
+ * still this deferral's: written at its moment (`created_at`, which nothing
+ * writes again) and still unchecked (a failed delete since wrote its own
+ * moment over the mark, and stays). Another delete's record of the key, made
+ * after this one's was taken off, has its own `created_at` and stays too.
  * Never throws: a record left behind is checked again by the retry pass, which
  * finds the file gone or still in use.
  */
@@ -131,7 +150,7 @@ export async function clearDeferral(deferral: Deferral, keys: readonly string[],
   const mine = [...new Set(keys)].filter((key) => deferral.keys.has(key))
   for (const chunk of chunks(mine, KEYS_PER_CLEAR)) {
     try {
-      const { error } = await supabase.from(TABLE).delete().in("r2_key", chunk).eq("failed_at", deferral.stamp)
+      const { error } = await supabase.from(TABLE).delete().in("r2_key", chunk).eq("failed_at", UNCHECKED_FAILED_AT).eq("created_at", deferral.stamp)
       if (error) throw new Error(error.message)
     } catch (err) {
       warn(logger, { keys: chunk.length, err: err instanceof Error ? err.message : String(err) }, "a deleted job's settled files stay on the retry list; the retry pass checks them again")
