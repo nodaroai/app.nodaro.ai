@@ -105,6 +105,22 @@ export function trackEvent(name: AnalyticsEvent, params: AnalyticsParams = {}): 
 // what the loader pushed (another tab may have changed the browser's key since).
 let sentIdentity: AnalyticsIdentity | null = null
 let pageMarkedInternal: boolean | null = null
+let latestIdentity: AnalyticsIdentity | null = null
+let watching = false
+
+/**
+ * The privacy choice may arrive after the sign-in was told: the analytics that
+ * started with it (index.html's loader, whose listener is first) hear it now.
+ */
+function watchConsent(): void {
+  if (watching || typeof window === "undefined") return
+  watching = true
+  window.addEventListener("nodaro:consent", () => {
+    sentIdentity = null
+    pageMarkedInternal = null
+    syncAnalyticsIdentity(latestIdentity)
+  })
+}
 
 /**
  * Tell the analytics who is signed in (null: nobody), once the page is shown.
@@ -113,6 +129,8 @@ let pageMarkedInternal: boolean | null = null
 export function syncAnalyticsIdentity(identity: AnalyticsIdentity | null): void {
   whenActivated(() => {
     try {
+      latestIdentity = identity
+      watchConsent()
       if (sameIdentity(identity, sentIdentity)) return
       const previous = sentIdentity
       sentIdentity = identity

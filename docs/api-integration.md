@@ -5033,7 +5033,27 @@ hours. Only "Maybe later" answers the popup; a close without an answer (the ×,
 Escape, a click outside) lets it open by itself again on a later visit, and an
 app should not open it by itself twice in one visit. The count is kept on the
 account, so every app shares it. `popupSeen` is `!popupDue`, kept for apps
-written before `popupDue`. Two writes answer it:
+written before `popupDue`.
+
+**In two parts.** A deployment may give the welcome credits in two equal parts,
+one for a yes to product emails and one for a yes to measurement cookies.
+`welcomeOffer` then also carries `parts: { email, measurement }`, each
+`{ credits, granted }`. Each part is paid once, on its own, and is kept when the
+consent is later withdrawn; an account that answered one is offered the other
+(`popupDue` follows the same rule). An account whose grant was made whole has no
+`parts`. `claim` takes `parts: ("email" | "measurement")[]`, the answers given
+(left out: the email answer alone; a value it cannot read is a `400`), records
+each as its own consent, and answers `parts` with `credits` as what this claim
+added. `POST /v1/consent/measurement` with `{ granted, sourceApp?, locale? }`
+records a change of the measurement choice from a signed-in browser session.
+
+`GET /v1/consent/region` (no credential) answers which privacy choices the
+visitor is asked for: `{ mode, recording }`, where `mode` is `"in"` (nothing
+optional before a yes), `"no"` (a notice on entry) or `"out"` (everything can be
+turned off), and `recording` says whether page recording may start without a
+yes. A place that is not known answers `"in"`.
+
+Two writes answer the offer:
 
 | Method | Path | Body | Purpose |
 |---|---|---|---|

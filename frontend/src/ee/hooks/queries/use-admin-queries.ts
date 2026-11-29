@@ -1017,6 +1017,7 @@ export function useAdminSettings() {
         consent_version: (settings.consent_version as number | undefined) ?? 1,
         // Welcome credits opt-in switch (same reasoning as consent above).
         welcome_offer_enabled: (settings.welcome_offer_enabled as boolean | undefined) ?? false,
+        welcome_offer_split_enabled: (settings.welcome_offer_split_enabled as boolean | undefined) ?? false,
         // Free credits per organisation (the domain rule's two runtime knobs).
         signup_grant_domain_others_max: (settings.signup_grant_domain_others_max as number | undefined) ?? 0,
         signup_grant_public_email_domains: Array.isArray(settings.signup_grant_public_email_domains)

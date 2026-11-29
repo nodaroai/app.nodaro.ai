@@ -1,14 +1,16 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { z } from "zod"
+import type { LocaleId } from "@nodaro/shared/i18n"
 import { sendInternalError } from "../../lib/http-errors.js"
 import { rejectProgrammaticAuth } from "../../lib/api-auth-mode.js"
 import { callerKeyHash } from "../../routes/oauth-register.js"
-import { grantedCreditsFigure, readFreeGrant, runSignupGrantClaim, type FreeGrantState } from "../billing/signup-grant.js"
+import { grantedCreditsFigure, readFreeGrant, runSignupGrantClaim, settleWelcomeParts, type FreeGrantState } from "../billing/signup-grant.js"
+import { readWelcomeParts, WELCOME_PARTS, type WelcomePart, type WelcomePartsState } from "../billing/welcome-parts.js"
 import { SIGNUP_GRANTS_NOT_APPLICABLE, signupGrantsApply } from "../billing/free-grant-scope.js"
 import { recordWelcomePopupLater, recordWelcomePopupShown, type WelcomePopupEvent } from "../billing/welcome-popup.js"
 import { TIER_CREDITS } from "../billing/stripe-config.js"
 import { consentLocaleField } from "../lib/consent-locale.js"
-import { recordConsentGrant } from "../lib/consent-record.js"
+import { recordConsentGrant, recordMeasurementConsent } from "../lib/consent-record.js"
 import { syncConsentRow } from "../lib/consent-loops-sync.js"
 import { getWelcomeOfferConfig } from "../lib/welcome-offer-config.js"
 import { clientAddress } from "../../lib/client-address.js"
@@ -57,6 +59,18 @@ const claimBody = z.object({
   deviceKey: fingerprint,
 })
 
+// The answers given, with the grant in parts (welcome-parts.ts). Not lenient:
+// an answer nobody can read is refused, never taken for a yes to emails. A
+// client that knows no parts sends none, and asked about emails only.
+const partsField = z.array(z.enum(WELCOME_PARTS)).min(1).max(WELCOME_PARTS.length).optional()
+
+function askedParts(body: unknown): WelcomePart[] | null {
+  const given = typeof body === "object" && body !== null ? (body as { parts?: unknown }).parts : undefined
+  const parsed = partsField.safeParse(given)
+  if (!parsed.success) return null
+  return [...new Set(parsed.data ?? ["email" as const])]
+}
+
 // Lenient by contract: only a known event is read. No body, an unknown event
 // or a body that is not an object is "later", which is what every client
 // released before showings were counted sends on any close, so their answer
@@ -66,7 +80,10 @@ const seenBody = z.object({ event: z.enum(["shown", "later"]) })
 export interface WelcomeOfferClaimResponse {
   consent: "granted"
   grant: FreeGrantState
+  /** Credits: with the grant in parts, what this claim added; else the grant's figure. */
   credits: number
+  /** Where each part stands now; only with the grant in parts. */
+  parts?: WelcomePartsState
 }
 
 function requireBrowserUser(req: FastifyRequest, reply: FastifyReply): string | null {
@@ -83,6 +100,23 @@ async function invalidateBalance(userId: string): Promise<void> {
   // Lazy: `routes/credits.ts` pulls in the whole billing surface.
   const { invalidateBalanceCache } = await import("./credits.js")
   invalidateBalanceCache(userId)
+}
+
+/** Records each answer as its own consent; the first failure's message, or null. */
+async function recordAnswers(
+  userId: string,
+  asked: readonly WelcomePart[],
+  body: { sourceApp?: string; locale?: LocaleId },
+  req: FastifyRequest,
+): Promise<string | null> {
+  const app = body.sourceApp ?? null
+  const locale = body.locale ?? null
+  if (asked.includes("email")) {
+    const { error } = await recordConsentGrant(userId, app, locale, req.log)
+    if (error) return error
+  }
+  if (asked.includes("measurement")) return (await recordMeasurementConsent(userId, true, app, locale, req.log)).error
+  return null
 }
 
 export async function welcomeOfferRoutes(app: FastifyInstance): Promise<void> {
@@ -105,12 +139,14 @@ export async function welcomeOfferRoutes(app: FastifyInstance): Promise<void> {
       // no fingerprints rather than failing the user's "yes".
       const parsed = claimBody.safeParse(req.body ?? {})
       const body = parsed.success ? parsed.data : {}
+      const asked: WelcomePart[] | null = cfg.split ? askedParts(req.body) : ["email"]
+      if (!asked) {
+        return reply.status(400).send({ error: { code: "validation_error", message: "parts must name email, measurement or both" } })
+      }
 
       try {
-        const consent = await recordConsentGrant(userId, body.sourceApp ?? null, body.locale ?? null, req.log)
-        if (consent.error) {
-          return sendInternalError(reply, req, new Error(consent.error), "Failed to record consent")
-        }
+        const consentError = await recordAnswers(userId, asked, body, req)
+        if (consentError) return sendInternalError(reply, req, new Error(consentError), "Failed to record consent")
 
         const grant = await readFreeGrant(userId)
         let state: FreeGrantState = grant?.state ?? "unclaimed"
@@ -118,6 +154,7 @@ export async function welcomeOfferRoutes(app: FastifyInstance): Promise<void> {
         // what it was given — possibly an earlier, larger grant — the same
         // figure the balance's `welcomeOffer.credits` names for it.
         const alreadyGranted = state === "granted"
+        let moved = 0
         if (state === "unclaimed") {
           const outcome = await runSignupGrantClaim(
             {
@@ -130,16 +167,24 @@ export async function welcomeOfferRoutes(app: FastifyInstance): Promise<void> {
               cookieKey: signupCookieKey(req, reply)?.key ?? null,
             },
             req.log,
-            { requireConsent: true },
+            { requireConsent: true, ...(cfg.split ? { split: true } : {}) },
           )
           state = outcome.state
+          moved = outcome.credits ?? 0
+        } else if (cfg.split) {
+          moved = await settleWelcomeParts(userId, req.log)
         }
 
         // The consent-pending mark and the popup state ride the cached
         // balance; the claim invalidates it only when credits moved.
         await invalidateBalance(userId)
-        void syncConsentRow(userId).catch(() => {})
+        if (asked.includes("email")) void syncConsentRow(userId).catch(() => {})
 
+        const parts = cfg.split ? await readWelcomeParts(userId, state) : null
+        if (parts) {
+          const response: WelcomeOfferClaimResponse = { consent: "granted", grant: state, credits: moved, parts }
+          return response
+        }
         const credits = alreadyGranted ? await grantedCreditsFigure(userId) : TIER_CREDITS.free
         const response: WelcomeOfferClaimResponse = { consent: "granted", grant: state, credits }
         return response
@@ -172,7 +217,7 @@ export async function welcomeOfferRoutes(app: FastifyInstance): Promise<void> {
 
       const event: WelcomePopupEvent = seenBody.safeParse(req.body).data?.event ?? "later"
       try {
-        const { error } = event === "shown" ? await recordWelcomePopupShown(userId) : await recordWelcomePopupLater(userId)
+        const { error } = event === "shown" ? await (cfg.split ? recordWelcomePopupShown(userId, Date.now(), true) : recordWelcomePopupShown(userId)) : await recordWelcomePopupLater(userId)
         if (error) return sendInternalError(reply, req, new Error(error), "Failed to record the welcome popup")
         await invalidateBalance(userId)
         return { ok: true }

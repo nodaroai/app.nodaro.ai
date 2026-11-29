@@ -345,6 +345,7 @@
         "backend/src/ee/billing/video-route-ugc.ts",
         "backend/src/ee/billing/voice-changer-pro-credits.ts",
         "backend/src/ee/billing/voice-changer-pro-pricing.ts",
+        "backend/src/ee/billing/welcome-parts.ts",
         "backend/src/ee/billing/welcome-popup-rule.ts",
         "backend/src/ee/billing/welcome-popup.ts",
         "backend/src/ee/billing/whole-request-quotes.ts",

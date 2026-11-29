@@ -156,6 +156,16 @@ export function clientCountry(req: AddressedRequest): string | null {
   return /^[A-Z]{2}$/.test(value) && value !== "XX" && value !== "T1" ? value : null
 }
 
+/**
+ * The first-level region Cloudflare states (`CF-Region-Code`: "CA", "QC"), or
+ * null: sent only with its visitor-location headers on. Trusted like the
+ * country above: never for anything but what the caller itself is shown.
+ */
+export function clientRegionCode(req: AddressedRequest): string | null {
+  const value = headerValue(req, "cf-region-code")?.trim().toUpperCase() ?? ""
+  return /^[A-Z0-9]{1,3}$/.test(value) ? value : null
+}
+
 /** The client's network (IPv4 address / IPv6 /64), or null when unknown. */
 export function clientNetworkKey(req: AddressedRequest): string | null {
   const address = clientAddress(req)

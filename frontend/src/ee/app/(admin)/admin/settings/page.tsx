@@ -83,6 +83,7 @@ export default function AdminSettingsPage() {
   const [consentVersion, setConsentVersion] = useState(1)
   // Welcome credits opt-in: the signup grant waits for the email "yes".
   const [welcomeOfferEnabled, setWelcomeOfferEnabled] = useState(false)
+  const [welcomeSplitEnabled, setWelcomeSplitEnabled] = useState(false)
   // Free credits per organisation: how many other accounts a company domain may
   // already hold, and public mail providers the compiled list is missing.
   const [domainOthersMax, setDomainOthersMax] = useState(0)
@@ -128,6 +129,7 @@ export default function AdminSettingsPage() {
       setConsentText(settings.consent_text ?? "")
       setConsentVersion(settings.consent_version ?? 1)
       setWelcomeOfferEnabled(settings.welcome_offer_enabled ?? false)
+      setWelcomeSplitEnabled(settings.welcome_offer_split_enabled ?? false)
       setDomainOthersMax(settings.signup_grant_domain_others_max ?? 0)
       setPublicEmailDomains((settings.signup_grant_public_email_domains ?? []).join("\n"))
       setNotifyDigestEnabled(settings.notify_digest_enabled ?? true)
@@ -211,6 +213,7 @@ export default function AdminSettingsPage() {
     if (consentText.trim() && consentText.trim() !== (settings?.consent_text ?? "")) updates.push({ key: "consent_text", value: consentText.trim() })
     if (consentVersion !== (settings?.consent_version ?? 1)) updates.push({ key: "consent_version", value: consentVersion })
     if (welcomeOfferEnabled !== (settings?.welcome_offer_enabled ?? false)) updates.push({ key: "welcome_offer_enabled", value: welcomeOfferEnabled })
+    if (welcomeSplitEnabled !== (settings?.welcome_offer_split_enabled ?? false)) updates.push({ key: "welcome_offer_split_enabled", value: welcomeSplitEnabled })
     if (domainOthersMax !== (settings?.signup_grant_domain_others_max ?? 0)) updates.push({ key: "signup_grant_domain_others_max", value: domainOthersMax })
     if (publicDomainsChanged) updates.push({ key: "signup_grant_public_email_domains", value: publicEmailDomainList })
 
@@ -276,6 +279,7 @@ export default function AdminSettingsPage() {
     (consentText.trim() !== "" && consentText.trim() !== (settings.consent_text ?? "")) ||
     consentVersion !== (settings.consent_version ?? 1) ||
     welcomeOfferEnabled !== (settings.welcome_offer_enabled ?? false) ||
+    welcomeSplitEnabled !== (settings.welcome_offer_split_enabled ?? false) ||
     domainOthersMax !== (settings.signup_grant_domain_others_max ?? 0) ||
     publicDomainsChanged ||
     notifyDigestEnabled !== (settings.notify_digest_enabled ?? true) ||
@@ -641,6 +645,18 @@ export default function AdminSettingsPage() {
               </p>
             </div>
             <Switch id="welcome-offer-enabled" checked={welcomeOfferEnabled} onCheckedChange={setWelcomeOfferEnabled} />
+          </div>
+
+          <div className="mt-4 flex items-center justify-between">
+            <div className="pr-4">
+              <Label htmlFor="welcome-split-enabled">Free credits in two parts</Label>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                When on, half of the free credits come with a yes to product emails and half with a yes to measurement
+                cookies, each on its own and each once. Accounts that already have their credits are not asked again. Needs
+                the switch above. Turn on only after migration 862 and the shared header that shows it are in production.
+              </p>
+            </div>
+            <Switch id="welcome-split-enabled" checked={welcomeSplitEnabled} onCheckedChange={setWelcomeSplitEnabled} />
           </div>
 
           <div className="mt-4 space-y-2">

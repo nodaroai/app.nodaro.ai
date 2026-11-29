@@ -1,5 +1,6 @@
 import { supabase } from "../../lib/supabase.js"
 import { isMissingColumnError } from "../../lib/postgrest-errors.js"
+import { hasOpenPart, readWelcomeParts } from "./welcome-parts.js"
 import { recordedShowings, welcomePopupDue, type WelcomePopupRecord, type WelcomePopupShowingColumns } from "./welcome-popup-rule.js"
 
 /**
@@ -106,7 +107,7 @@ export interface ShownOutcome {
  * (a compare-and-set), so of two concurrent calls one counts and the other
  * matches no row, which leaves the count right either way.
  */
-export async function recordWelcomePopupShown(userId: string, now: number = Date.now()): Promise<ShownOutcome> {
+export async function recordWelcomePopupShown(userId: string, now: number = Date.now(), split = false): Promise<ShownOutcome> {
   const nowIso = new Date(now).toISOString()
   const { data, error } = await supabase
     .from("profiles")
@@ -121,7 +122,9 @@ export async function recordWelcomePopupShown(userId: string, now: number = Date
   const seenAt = text(row.welcome_offer_seen_at)
   const read = showingColumnsOf(row)
   const record: WelcomePopupRecord = { seenAt, showings: read }
-  if (!welcomePopupDue({ offerOn: true, grantState: text(row.free_grant_state), record }, now)) {
+  const grantState = text(row.free_grant_state)
+  const openPart = split && grantState === "granted" && hasOpenPart(await readWelcomeParts(userId, grantState))
+  if (!welcomePopupDue({ offerOn: true, grantState, openPart, record }, now)) {
     return { error: null, counted: false }
   }
   const shown = recordedShowings(record)

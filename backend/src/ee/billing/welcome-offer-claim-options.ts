@@ -16,10 +16,11 @@ import type { ClaimOptions } from "./signup-grant.js"
  *   non-browser client can, which is the same trust the keyless fallback
  *   (`isForeignOrigin`) already extends — and what it buys is today's
  *   unconditional grant, nothing more.
- * - Anything else: consent first.
+ * - Anything else: consent first (with the grant in parts, one part per
+ *   consent given: welcome-parts.ts).
  */
 export async function welcomeClaimOptions(req: FastifyRequest): Promise<ClaimOptions> {
   const cfg = await getWelcomeOfferConfig()
   if (!cfg.enabled) return {}
-  return isExtensionOrigin(firstHeaderValue(req.headers?.origin)) ? { markConsentPending: true } : { requireConsent: true }
+  return isExtensionOrigin(firstHeaderValue(req.headers?.origin)) ? { markConsentPending: true } : { requireConsent: true, ...(cfg.split ? { split: true } : {}) }
 }

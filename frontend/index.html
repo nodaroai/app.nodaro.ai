@@ -121,6 +121,9 @@
           return;
         }
 
+        // What this page has started (declared before the first start below).
+        var started = {};
+
         // A page another Nodaro surface prerendered may never be shown:
         // start analytics only once it is (src/lib/prerender.ts, same rule).
         if (document.prerendering) {
@@ -129,7 +132,25 @@
           startAnalytics();
         }
 
+        // The visitor's privacy choice (the shared header asks for it and keeps
+        // it in the nodaro_consent cookie, `1.<mode>.<measure><record><ads>.…`).
+        // Nothing starts before it is known: a page with no choice yet waits for
+        // the header's nodaro:consent event. Global Privacy Control is a no.
+        // Each script starts once, when its own answer is yes; a later no stops the
+        // recording and the measurement tag, and a later yes lets them run again.
+        function choiceNow() {
+          if (navigator.globalPrivacyControl === true) return null;
+          if (window.__NODARO_CONSENT__) return window.__NODARO_CONSENT__;
+          var m = /(?:^|; *)nodaro_consent=1\.(?:in|no|out)\.([01])([01])([01])\.[ei]\.\d+(?:;|$)/.exec(document.cookie || "");
+          return m ? { measurement: m[1] === "1", recording: m[2] === "1", ads: m[3] === "1" } : null;
+        }
         function startAnalytics() {
+          startAllowed(choiceNow());
+          window.addEventListener("nodaro:consent", function () { startAllowed(choiceNow()); });
+        }
+
+        function startAllowed(choice) {
+          if (!choice) return;
           var clarityId = "%VITE_CLARITY_ID%";
           var gtmId = "%VITE_GTM_ID%";
           // Treat empty or unsubstituted ("%VITE_…%") values as disabled.
@@ -146,18 +167,20 @@
           var isProdHost = productionHosts.indexOf(window.location.hostname) !== -1;
 
           // Microsoft Clarity
-          if (!unset(clarityId) && isProdHost) {
+          if (!unset(clarityId) && isProdHost && choice.recording && !started.clarity) {
+            started.clarity = true;
             (function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script",clarityId);
           }
+          if (started.clarity && window.clarity) {
+            if (started.recording !== undefined && started.recording !== choice.recording) window.clarity(choice.recording ? "start" : "stop");
+            started.recording = choice.recording;
+            window.clarity("consentv2", { ad_Storage: choice.recording && choice.ads ? "granted" : "denied", analytics_Storage: choice.recording ? "granted" : "denied" });
+          }
 
-          // Google Tag Manager. `dataLayer` is created either way so anything
-          // that pushes to it always has somewhere to go.
-          window.dataLayer = window.dataLayer || [];
-          if (!unset(gtmId) && isProdHost) {
+          function exposeGa() {
             // The app's own GA4 identity and events (sign-in, runs, checkout)
             // need the tag's measurement id; without it this sends none of them.
-            var gaId = "%VITE_GA_ID%";
-            if (!unset(gaId)) {
+            if (!unset(gaId) && choice.measurement && started.gtm && !window.__NODARO_GA__) {
               // A browser a staff account signed in on marks its traffic
               // internal BEFORE the container loads, so the visit's first page
               // view is marked too (the role is known only once the app has
@@ -173,12 +196,33 @@
               } catch (e) {}
               window.__NODARO_GA__ = { measurementId: gaId, internal: markedInternal };
             }
+          }
+
+          // Google Tag Manager. `dataLayer` is created either way so anything
+          // that pushes to it always has somewhere to go.
+          window.dataLayer = window.dataLayer || [];
+          var gaId = "%VITE_GA_ID%";
+          // Without the measurement answer its tag is off entirely, never cookieless.
+          if (!unset(gaId)) window["ga-disable-" + gaId] = !choice.measurement;
+          if (!unset(gtmId) && isProdHost && (choice.measurement || choice.ads) && !started.gtm) {
+            started.gtm = true;
+            // What each Google tag in the container may do, before it loads.
+            (function () { window.dataLayer.push(arguments); })("consent", "default", {
+              analytics_storage: choice.measurement ? "granted" : "denied",
+              ad_storage: choice.ads ? "granted" : "denied",
+              ad_user_data: choice.ads ? "granted" : "denied",
+              ad_personalization: choice.ads ? "granted" : "denied"
+            });
+            exposeGa();
             (function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
             new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
             j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
             'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
             })(window,document,'script','dataLayer',gtmId);
+          } else if (isProdHost) {
+            exposeGa();
           }
+          if (!choice.measurement) delete window.__NODARO_GA__;
         }
       })();
     </script>

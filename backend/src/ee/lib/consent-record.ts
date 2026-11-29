@@ -4,8 +4,10 @@ import { supabase } from "../../lib/supabase.js"
 import { isMissingColumnError } from "../../lib/postgrest-errors.js"
 import { getConsentConfig } from "./consent-config.js"
 
-/** The one consent kind the platform records today. */
+/** The email consent; the one the Loops sync reads. */
 export const CONSENT_KIND = "marketing_email"
+/** Measurement cookies linked to the account. Never pushed to Loops. */
+export const MEASUREMENT_CONSENT_KIND = "measurement_cookies"
 
 type ConsentRowWrite = { user_id: string; locale?: LocaleId | null } & Record<string, unknown>
 
@@ -113,6 +115,30 @@ export async function recordConsentOptOut(
       loops_dirty: true,
       ...(status === "declined" ? { declined_at: nowIso } : { withdrawn_at: nowIso }),
       ...(locale ? { locale } : {}),
+    },
+    log,
+  )
+}
+
+/** Record a signed-in person's choice on measurement cookies. */
+export async function recordMeasurementConsent(
+  userId: string,
+  granted: boolean,
+  sourceApp: string | null,
+  locale: LocaleId | null,
+  log: FastifyBaseLogger,
+): Promise<{ error: string | null }> {
+  const nowIso = new Date().toISOString()
+  return upsertConsentRow(
+    {
+      user_id: userId,
+      kind: MEASUREMENT_CONSENT_KIND,
+      status: granted ? "granted" : "withdrawn",
+      updated_at: nowIso,
+      source_app: sourceApp,
+      locale,
+      loops_dirty: false,
+      ...(granted ? { granted_at: nowIso, withdrawn_at: null } : { withdrawn_at: nowIso }),
     },
     log,
   )

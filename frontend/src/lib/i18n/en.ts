@@ -645,6 +645,16 @@ export const en = {
   "welcome.claimed": "{credits} credits added",
   "welcome.done": "Done",
   "welcome.error": "That didn't go through. Please try again.",
+  "welcome.parts.lead": "Each yes adds its credits instantly. Change your mind anytime and keep the credits.",
+  "welcome.parts.email.title": "Emails",
+  "welcome.parts.email.body": "Product updates, tips and offers",
+  "welcome.parts.email.received": "You got {credits} credits for saying yes to emails",
+  "welcome.parts.measurement.title": "Measurement cookies",
+  "welcome.parts.measurement.body": "Google Analytics and our own count, linked to your account",
+  "welcome.parts.measurement.received": "You got {credits} credits for allowing measurement cookies",
+  "welcome.parts.acceptAll": "Accept all & get {credits} credits",
+  "welcome.parts.acceptOne": "Accept & get {credits} more credits",
+  "welcome.parts.onlyTicked": "Only what I ticked: {credits} credits",
 
   // ── Legal ───────────────────────────────────────────────────────────────
   "legal.terms": "Terms of Service",
