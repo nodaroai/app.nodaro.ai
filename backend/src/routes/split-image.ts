@@ -3,6 +3,7 @@ import { z } from "zod"
 import { safeUrlSchema } from "../lib/url-validator.js"
 import { safeFetch } from "../lib/safe-fetch.js"
 import sharp from "sharp"
+import { findRowCuts } from "../lib/row-gaps.js"
 import { uploadBufferToR2 } from "../lib/storage.js"
 import { randomUUID } from "node:crypto"
 import { formatZodError } from "../lib/zod-error.js"
@@ -12,7 +13,25 @@ export const splitImageBody = z.object({
   gridCols: z.number().int().min(1).max(6),
   gridRows: z.number().int().min(1).max(6),
   names: z.array(z.string().min(1)).min(1).max(36),
+  rowCut: z.enum(["equal", "gap"]).optional(),
 })
+
+interface RowBands {
+  readonly bands: readonly { readonly top: number; readonly height: number }[]
+  /** Only for `gap`: whether every boundary had a clear gap. */
+  readonly rowsFound?: boolean
+}
+
+/** Each row's top and height: equal rows, or (`gap`) rows that end where the sheet's own do. */
+async function rowBands(image: Buffer, height: number, rows: number, rowCut: "equal" | "gap"): Promise<RowBands> {
+  const equal = Math.floor(height / rows)
+  if (rowCut === "equal") {
+    return { bands: Array.from({ length: rows }, (_, row) => ({ top: row * equal, height: equal })) }
+  }
+  const { cuts, found } = await findRowCuts(image, rows)
+  const edges = [0, ...cuts, height]
+  return { bands: edges.slice(0, -1).map((top, row) => ({ top, height: edges[row + 1]! - top })), rowsFound: found }
+}
 
 function isBlockedUpstreamUrlError(error: unknown): boolean {
   return error instanceof Error && (
@@ -30,7 +49,7 @@ export async function splitImageRoutes(app: FastifyInstance) {
       })
     }
 
-    const { imageUrl, gridCols, gridRows, names } = parsed.data
+    const { imageUrl, gridCols, gridRows, names, rowCut = "equal" } = parsed.data
     const expectedCount = gridCols * gridRows
     if (names.length !== expectedCount) {
       return reply.status(400).send({
@@ -58,7 +77,7 @@ export async function splitImageRoutes(app: FastifyInstance) {
       }
 
       const cellWidth = Math.floor(metadata.width / gridCols)
-      const cellHeight = Math.floor(metadata.height / gridRows)
+      const { bands, rowsFound } = await rowBands(imageBuffer, metadata.height, gridRows, rowCut)
       const batchId = randomUUID()
 
       const results: { name: string; url: string }[] = []
@@ -68,10 +87,10 @@ export async function splitImageRoutes(app: FastifyInstance) {
           const index = row * gridCols + col
           const name = names[index]
           const left = col * cellWidth
-          const top = row * cellHeight
+          const { top, height } = bands[row]!
 
           const croppedBuffer = await sharp(imageBuffer)
-            .extract({ left, top, width: cellWidth, height: cellHeight })
+            .extract({ left, top, width: cellWidth, height })
             .png()
             .toBuffer()
 
@@ -81,7 +100,7 @@ export async function splitImageRoutes(app: FastifyInstance) {
         }
       }
 
-      return { images: results }
+      return { images: results, ...(rowsFound === undefined ? {} : { rowsFound }) }
     } catch (err) {
       const message = err instanceof Error ? err.message : "Unknown error"
       const isBlocked = isBlockedUpstreamUrlError(err)

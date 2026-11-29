@@ -8442,9 +8442,12 @@ one. Absent when any photo will do.
 **A grid to split — `sheet`.** On a factory preset that makes a regular grid of views,
 `sheet` is `{ cols, rows, panels }`: `panels` names each view, row by row, left to right
 (`face-front`, `face-45`, `face-profile`, `body-front`, `body-side`, `body-back`). Cut the
-result into `cols` × `rows` equal parts with `POST /v1/split-image` to use each view on its
-own. The model is asked for an even grid but does not always draw one, so show the parts
-before you use them.
+result into `cols` × `rows` parts with `POST /v1/split-image` to use each view on its own:
+`{ imageUrl, gridCols, gridRows, names, rowCut: "gap" }`. The model is asked for an even grid
+but does not always draw one; `rowCut: "gap"` cuts at the empty band between the rows (the
+default, `"equal"`, cuts equal heights; columns are always equal). The answer is
+`{ images: [{ name, url }], rowsFound }`: `rowsFound: false` means a boundary had no clear
+band and was cut at the equal height. Show the parts before you use them.
 
 **Example pictures — `previewUrl`.** For a factory preset, an absolute URL on the
 server you asked (`https://<host>/preset-previews/<nodeType>/<slug>.<hash>.webp`),

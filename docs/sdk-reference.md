@@ -4106,7 +4106,11 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 >   does not apply (it would throw — the answer has no `jobId`). `run` answers
 >   `SplitImageResult` — `{ images: { name, url }[] }`, one PNG per tile, in
 >   `names` order. `names` must hold exactly `gridCols × gridRows` entries
->   (`gridCols` and `gridRows` each 1–6).
+>   (`gridCols` and `gridRows` each 1–6). `rowCut: "gap"` cuts between rows at
+>   the empty band near the equal line instead of at equal heights (the
+>   default, `"equal"`), and adds `rowsFound` to the answer: `false` when a
+>   boundary had no clear band and was cut at the equal height. Columns are
+>   always equal, and rows may then differ in height.
 > - `generate-mask` (`POST /v1/generate-mask`) is the SDK's one way to start a
 >   Generate Mask job: `GenerateMaskParams` is `@nodaro/shared`'s `GenerateMaskRequest` plus the
 >   session fields, and `runAndWait("generate-mask", …)` resolves
