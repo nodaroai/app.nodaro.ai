@@ -219,10 +219,10 @@ describe("recovery", () => {
     expect(DEFERRED_CHILD_SWEEP.longParentMs).toBeLessThan(24 * 3_600_000)
   })
 
-  it("the 12-hour bound outlasts the longest Video Remake job, a long clip's included: a live run's held takes are never released for its length", () => {
+  it("the 12-hour bound outlasts the longest Video Remake job, a long clip's and the soundless retry included: a live run's held takes are never released for its length", () => {
     const longClip = { v: 1, sourceSec: 120, videoSec: 120, fps: 24, byFrame: true, parts: [0, 1, 2, 3, 4].map((k) => ({ startFrame: k * 576, frames: 576 })) }
     const longest = castSwapJobBudgetMs({ faceMasking: { mode: "auto" }, preciseUpscaleWaitMs: 45 * MIN, longClip })!
-    expect(longest).toBe(496 * MIN)
+    expect(longest).toBe(596 * MIN) // 9 h 56 min
     expect(DEFERRED_CHILD_SWEEP.longParentMs).toBeGreaterThan(longest)
   })
 })

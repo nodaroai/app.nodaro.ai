@@ -350,6 +350,15 @@ describe("cancelledHoldPastGrace — the live sweep's per-kind threshold", () =>
     expect(cancelledHoldPastGrace({ provider_kind: "pre-task", provider_call_started_at: ago(30 * MIN + NODE_TIMEOUT_MS - MIN) }, now)).toBe(false)
     expect(cancelledHoldPastGrace({ provider_kind: "pre-task", provider_call_started_at: ago(30 * MIN + NODE_TIMEOUT_MS + MIN) }, now)).toBe(true)
   })
+  it("m2: the longest declared budget (a masked Video Remake long clip with the soundless retry, 596 min) is waited whole, and its grace and cap ticks end inside the 24-hour window", () => {
+    const longClip = { v: 1, sourceSec: 120, videoSec: 120, fps: 24, byFrame: true, parts: [0, 1, 2, 3, 4].map((k) => ({ startFrame: k * 576, frames: 576 })) }
+    const input_data = { faceMasking: { mode: "auto" }, preciseUpscaleWaitMs: 45 * MIN, longClip }
+    const budget = 596 * MIN
+    const row = (startedAgo: number) => ({ provider_kind: "pre-task", provider_call_started_at: ago(startedAgo), job_type: "cast-swap", input_data })
+    expect(cancelledHoldPastGrace(row(STALE_THRESHOLD_MS["pre-task"] + budget - MIN), now)).toBe(false)
+    expect(cancelledHoldPastGrace(row(STALE_THRESHOLD_MS["pre-task"] + budget + MIN), now)).toBe(true)
+    expect(STALE_THRESHOLD_MS["pre-task"] + budget + (METERED_SWEEP_MAX_ATTEMPTS + 1) * RECONCILE_TICK_MS).toBeLessThan(CANCELLED_HOLD_WINDOW_MS)
+  })
   it("no stamp and no kind: anchored on the row's creation, as a worker row", () => {
     expect(cancelledHoldPastGrace({ provider_kind: null, provider_call_started_at: null, created_at: ago(31 * MIN) }, now)).toBe(false)
     expect(cancelledHoldPastGrace({ provider_kind: null, provider_call_started_at: null, created_at: ago(31 * MIN + NODE_TIMEOUT_MS) }, now)).toBe(true)

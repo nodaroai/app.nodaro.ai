@@ -107,7 +107,7 @@ export class KieError extends Error {
    *  user-facing message. */
   public promptRefused = false
   /** True when a content-policy refusal's own words blame the GENERATED AUDIO
-   *  (see `GENERATED_AUDIO_RE`), not the picture. Read duck-typed by
+   *  (see `blamesGeneratedAudio`), not the picture. Read duck-typed by
    *  `lib/safety-block.ts` (`audioRefusedOf`) to name it on the job's
    *  `error_hint` (`subject: "audio"`); this flag never changes the user-facing
    *  message. */
@@ -201,10 +201,32 @@ const MEDIA_LOAD_FAILED_RE =
 const REFUSED_INPUT_VIDEO_RE =
   /video_urls?\b[^.]*\b(?:duration|length|long|size|seconds)\b|\bvideo_\d+ duration\b|\bduration of the video\b|\b(?:input|reference) video (?:duration|must)\b|\bvideo pixel count\b|\bno valid characters detected in the video\b/i
 
-/** A content refusal's words blaming the audio the model made. Deliberately this
- *  phrase only: a refusal about the video that mentions its sound, or the audio
- *  it was sent, is not this. */
-const GENERATED_AUDIO_RE = /\bgenerated audio\b/i
+/** A content refusal's words blaming the audio the model made: "the generated
+ *  audio may involve copyright restrictions", "the output audio may be related to
+ *  copyright restrictions" (the video supplier's measured refusal, decided
+ *  2026-11-30), or that refusal's own code (`OutputAudioSensitiveContentDetected`)
+ *  when it reaches the text. Deliberately these only: a refusal about the video
+ *  or a picture that mentions its sound, or the audio it was sent ("input
+ *  audio"), is not this. */
+const GENERATED_AUDIO_RE = /\b(?:generated|output) audio\b|\bOutputAudioSensitiveContent/i
+
+/** A content refusal's words naming the prompt (the plural counts: reading too
+ *  much here errs toward treating it as the prompt's fault). */
+const PROMPT_RE = /\bprompts?\b/i
+
+/** True when a content refusal's words name the prompt (`PROMPT_RE`): the one
+ *  test behind `subject: "prompt"` on the default route and a routed one. */
+export function namesPrompt(words: string): boolean {
+  return PROMPT_RE.test(words)
+}
+
+/** True when a content refusal's words blame the audio the model made
+ *  (`GENERATED_AUDIO_RE`): the one test behind `subject: "audio"` on the default
+ *  route (`createUpstreamFailureError`) and a routed one
+ *  (`lib/routed-content-refusal.ts`). Read only on a refusal of content. */
+export function blamesGeneratedAudio(words: string): boolean {
+  return GENERATED_AUDIO_RE.test(words)
+}
 
 /** The provider's own words inside one of our wrapped internal messages:
  *  `task failed: [400] <failMsg>` (pollKieTask), or
@@ -557,8 +579,8 @@ export function createUpstreamFailureError(
     // The provider's words only, never our wrapper or `context`. The plural
     // counts: reading too much here errs toward treating it as the prompt's fault.
     const providerWords = providerWordsOf(internalMessage)
-    err.promptRefused = cls !== null && /\bprompts?\b/i.test(providerWords)
-    err.audioRefused = cls !== null && GENERATED_AUDIO_RE.test(providerWords)
+    err.promptRefused = cls !== null && namesPrompt(providerWords)
+    err.audioRefused = cls !== null && blamesGeneratedAudio(providerWords)
     return err
   }
   const err = createSanitizedError(internalMessage, context, true, contentPolicy, {

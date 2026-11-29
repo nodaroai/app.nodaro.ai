@@ -209,6 +209,61 @@ describe("createUpstreamFailureError — a refusal whose provider words blame th
   })
 })
 
+/**
+ * The video supplier's measured refusal of the sound a take made (decided 2026-11-30): "the OUTPUT audio may be related
+ * to copyright restrictions", which may come with its code `OutputAudioSensitiveContentDetected` and no other subject.
+ * Each wording names the audio; a refusal of a picture, of the video, or of an input never does.
+ */
+describe("createUpstreamFailureError — the supplier's output-audio refusal names the audio", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+  })
+  const OUTPUT_AUDIO = "The request failed because the output audio may be related to copyright restrictions."
+  const CODED = `copyright_violation: OutputAudioSensitiveContentDetected.PolicyViolation: ${OUTPUT_AUDIO}`
+
+  it("each wording, as the poll reports it, classed by its own words: copyright, the audio named", () => {
+    for (const words of [OUTPUT_AUDIO, CODED, "THE OUTPUT AUDIO may be related to copyright restrictions", "The generated audio may involve copyright restrictions"]) {
+      const err = createUpstreamFailureError(`task failed: [400] ${words}`, "Generation")
+      expect(err.contentPolicyClass, words).toBe("copyright")
+      expect(err.audioRefused, words).toBe(true)
+      expect(err.inputVideoRefused, words).toBe(false)
+      expect(err.inputImageRefused, words).toBe(false)
+    }
+  })
+
+  it("the supplier's code alone, when it is all that reaches the text: a content refusal naming the audio", () => {
+    const err = createUpstreamFailureError("task failed: [400] OutputAudioSensitiveContentDetected", "Generation")
+    expect(err.contentPolicy).toBe(true)
+    expect(err.audioRefused).toBe(true)
+    expect(createUpstreamFailureError("task failed: [400] OutputAudioSensitiveContentDetected.PolicyViolation", "Generation", { contentPolicy: true, contentPolicyClass: "copyright" }).audioRefused).toBe(true)
+  })
+
+  it("out of a createTask wrapper too", () => {
+    const err = createUpstreamFailureError(`submit failed: 422 - ${JSON.stringify({ code: 422, msg: CODED })}`, "Generation")
+    expect(err.audioRefused).toBe(true)
+  })
+
+  it("a picture, the video or an input refused never names the audio", () => {
+    for (const words of [
+      "The request failed because the output video may be related to copyright restrictions.",
+      "The output image may contain protected or restricted IP content.",
+      "The request failed because the input image may be related to copyright restrictions.",
+      "Input video may be related to copyright restrictions. Please try a different video.",
+      "The request failed because the input audio may be related to copyright restrictions.",
+      "OutputVideoSensitiveContentDetected.PolicyViolation: the output may be related to copyright restrictions.",
+      "InputAudioSensitiveContentDetected.PolicyViolation: the input audio may be related to copyright restrictions.",
+      "The output audiobook cover may involve copyright restrictions",
+      "Your prompt contains sensitive content",
+    ]) {
+      expect(createUpstreamFailureError(`task failed: [400] ${words}`, "Generation").audioRefused, words).toBe(false)
+    }
+  })
+
+  it("output audio named in a failure that is no refusal of content is no flag", () => {
+    expect(createUpstreamFailureError("task failed: [500] output audio was empty", "Generation").audioRefused).toBe(false)
+  })
+})
+
 describe("KieError.contentPolicy", () => {
   it("defaults to false for a plain constructor call (existing 3-arg / 4-arg call sites unaffected)", () => {
     const threeArg = new KieError("msg", "internal details", "context")

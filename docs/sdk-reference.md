@@ -1655,7 +1655,8 @@ without naming a content-policy class (`kind: "input-refused"`, `subject:
 input images as possibly copyrighted — send a different picture, `subject:
 "prompt"` on any class when the provider's own words named the prompt — changing
 the prompt is the fix, and `subject: "audio"` on any class when they blamed the
-generated audio, not the picture), or whose
+audio the model made, worded as its generated or its output audio, not the
+picture), or whose
 request the provider refused as it was sent, naming a fault of it, so the same
 request is refused again (`kind: "request-refused"` — change the input images,
 the video, the prompt or the settings; with `subject: "input_video"` when the

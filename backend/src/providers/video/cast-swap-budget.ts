@@ -37,7 +37,9 @@
  *
  * The masked bounds must match the cast-swap plugin's `maskedHeartbeatMaxMs`
  * (handler.ts: 90 + 60 min for "always", + 90 more for "auto", + 180 for the
- * face check's ladder of two more engine runs), plus the Precise upscale's wait.
+ * face check's ladder of two more engine runs), plus the Precise upscale's wait
+ * and the soundless retry's 100 minutes (the engine's addition when it sends
+ * it; below).
  *
  * 2026-11-22, the Precise upscale: a Precise run (masked or not) may send its
  * take to Topaz video upscale after the edit (`castSwap.preciseUpscale`). The
@@ -80,15 +82,75 @@
  * a plan that is not one the engine would make (not an object, another `v`,
  * fewer than two parts, parts that do not follow on), adds nothing: every
  * other job keeps its bound exactly.
+ *
+ * Decided 2026-11-29, the soundless retry: an engine take refused for its
+ * sound (or by a block that names nothing) is sent once more in the same job,
+ * the same videos with their sound removed, before any masked retry (which
+ * still follows when that one is refused too). The engine grows its keep-alive
+ * when it sends it, by one more take's wait plus the copies of the videos
+ * (handler.ts `SOUNDLESS_RETRY_MS`). Whether a run may send it is decided in
+ * the engine from what it finds (the source has sound, the delivery lays the
+ * source's sound back), which neither the queue payload nor the stored row
+ * carries, so every bound allows for it, as a depth reference takes the "auto"
+ * bound: the safe upper bound.
+ *  - a run of the whole clip (full, masked "always" or "auto", a depth
+ *    reference, a Full Quality redo, a payload that is not an object): one
+ *    more take's wait and the copies' ffmpeg step,
+ *    `CAST_SWAP_SOUNDLESS_RETRY_MS` (90 + 10 = 100 min), on top of every
+ *    other step of its bound;
+ *  - an unmasked preview: one more preview-length take,
+ *    `CAST_SWAP_PREVIEW_SOUNDLESS_RETRY_MS` (the preview's own 30 min again).
+ *    A preview renders a few seconds of the clip, so its second take is as
+ *    short as its first; a whole clip's 100 minutes would make a 4-second
+ *    preview's bound longer than a full clip's was. Every reader floors a
+ *    budget at the 90-minute default (`budgetExcessMs`,
+ *    `effectiveHeartbeatMaxMs`), so an unmasked preview's clocks stay 90
+ *    minutes, which hold two short takes. One that carries the Precise upscale
+ *    step adds its wait on top, as before: at most 60 + 45 = 105 minutes, where
+ *    it was 30 + 45 = 75 and so read as 90. A masked preview keeps the masked
+ *    bound, the whole-clip allowance included;
+ *  - a long clip: its parts run at once and each part sends its own retry
+ *    inside its own run, so the slowest part is still one run's bound, which
+ *    now holds its retry; the long clip's 31 minutes are unchanged. (The
+ *    engine also grows the job's own keep-alive by each part's retry, a
+ *    ceiling that stacks per part, not time the parts take one after
+ *    another.)
+ * The worst unmasked long clip then gets 251 minutes (the run's 120, the
+ * retry's 100, the plan's 16 and the join's 15), where the engine's own
+ * arithmetic is about 215 (plan 16, take 90, retried take 90, join 15, fit).
  */
 
 const MINUTE_MS = 60_000
 
-/** A full clip. */
-export const CAST_SWAP_FULL_BUDGET_MS = 120 * MINUTE_MS
+/**
+ * One engine take's wait: the engine waits on each take for at most 90 minutes (handler.ts `CHILD_WAIT_MS`). The
+ * face check's ladder and the soundless retry are counted in these.
+ */
+export const CAST_SWAP_ENGINE_TAKE_MS = 90 * MINUTE_MS
 
-/** A preview run (`preview: true`). */
-export const CAST_SWAP_PREVIEW_BUDGET_MS = 30 * MINUTE_MS
+/** One of the engine's ffmpeg steps at its longest (`FFMPEG_TIMEOUT_MS`): the soundless retry's copies of its videos. */
+const ENGINE_FFMPEG_STEP_MS = 10 * MINUTE_MS
+
+/**
+ * The soundless retry (decided 2026-11-29) on a run of the whole clip: one more take's wait and the copies of its
+ * videos without their sound (100 min), the engine's own `SOUNDLESS_RETRY_MS`.
+ */
+export const CAST_SWAP_SOUNDLESS_RETRY_MS = CAST_SWAP_ENGINE_TAKE_MS + ENGINE_FFMPEG_STEP_MS
+
+/** A full clip's one run: its take and its fit (before the soundless retry). */
+const FULL_RUN_MS = 120 * MINUTE_MS
+
+/** A preview's one run (`preview: true`, a few seconds of the clip; before the soundless retry). */
+const PREVIEW_RUN_MS = 30 * MINUTE_MS
+
+/** The soundless retry on an unmasked preview: one more preview-length take, the preview run's own bound again. */
+export const CAST_SWAP_PREVIEW_SOUNDLESS_RETRY_MS = PREVIEW_RUN_MS
+
+/** A full clip: its run and the soundless retry (220 min). */
+export const CAST_SWAP_FULL_BUDGET_MS = FULL_RUN_MS + CAST_SWAP_SOUNDLESS_RETRY_MS
+
+/** A preview run (`preview: true`): its run and one more preview-length take (60 min). */
+export const CAST_SWAP_PREVIEW_BUDGET_MS = PREVIEW_RUN_MS + CAST_SWAP_PREVIEW_SOUNDLESS_RETRY_MS
 
 /** The Precise upscale's allowance on a masked bound for a run that names no step and records no wait. */
 export const CAST_SWAP_PRECISE_UPSCALE_WAIT_MS = 15 * MINUTE_MS
@@ -103,13 +165,13 @@ export const CAST_SWAP_PRECISE_UPSCALE_MAX_WAIT_MS = 45 * MINUTE_MS
  * the ladder, so only the masked bounds carry it; the plugin's
  * `maskedHeartbeatMaxMs` grows by the same.
  */
-export const CAST_SWAP_FACE_CHECK_LADDER_MS = 2 * 90 * MINUTE_MS
+export const CAST_SWAP_FACE_CHECK_LADDER_MS = 2 * CAST_SWAP_ENGINE_TAKE_MS
 
-/** A run with face masking "always": the edit plus the mask jobs, and the face check's ladder (before the Precise upscale's wait). */
-const MASK_ALWAYS_BASE_MS = 150 * MINUTE_MS + CAST_SWAP_FACE_CHECK_LADDER_MS
+/** A run with face masking "always": the edit plus the mask jobs, the face check's ladder and the soundless retry (before the Precise upscale's wait). */
+const MASK_ALWAYS_BASE_MS = 150 * MINUTE_MS + CAST_SWAP_FACE_CHECK_LADDER_MS + CAST_SWAP_SOUNDLESS_RETRY_MS
 
-/** A run with face masking "auto": the mask jobs and a possible second edit, and the face check's ladder (before the Precise upscale's wait). */
-const MASK_AUTO_BASE_MS = 240 * MINUTE_MS + CAST_SWAP_FACE_CHECK_LADDER_MS
+/** A run with face masking "auto": the mask jobs and a possible second edit, the face check's ladder and the soundless retry (before the Precise upscale's wait). */
+const MASK_AUTO_BASE_MS = 240 * MINUTE_MS + CAST_SWAP_FACE_CHECK_LADDER_MS + CAST_SWAP_SOUNDLESS_RETRY_MS
 
 /** A run with face masking "always", with the Precise upscale's default wait (no recorded one). */
 export const CAST_SWAP_MASK_ALWAYS_BUDGET_MS = MASK_ALWAYS_BASE_MS + CAST_SWAP_PRECISE_UPSCALE_WAIT_MS
@@ -216,7 +278,8 @@ function runShapeBudgetMs(data: object): number {
  *  "auto" or the run is a depth reference, then "always" (each plus the
  *  upscale's recorded wait, else its default); otherwise the preview bound
  *  only when `data.preview === true`, else the full-clip bound, either one
- *  plus the upscale's wait only when the run carries that step. A long clip
+ *  plus the upscale's wait only when the run carries that step. Every bound
+ *  holds the soundless retry (the preview's its own short take). A long clip
  *  (its part plan, `longClip` / `__longClip`) adds `CAST_SWAP_LONG_CLIP_MS`. */
 export function castSwapJobBudgetMs(data: unknown): number | undefined {
   if (!data || typeof data !== "object") return CAST_SWAP_FULL_BUDGET_MS
