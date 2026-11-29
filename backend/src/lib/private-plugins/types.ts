@@ -6731,7 +6731,13 @@ export type PluginAlternateRoutePoll =
        */
       completedAt?: string
     }
-  /** Ended without a result and NOT charged (a refusal included). Admin-routed jobs never fall back. */
+  /**
+   * Ended without a result and NOT charged (a refusal included). Admin-routed jobs never fall back.
+   * `message` is the route's words, for logs only. `code` is a stable class: "failed" | "expired", or
+   * "content_refused" (ADDITIVE): a `failed` task the route refused for its content. The host then fails the job
+   * with its own content-refusal sentence and hint, classified from `message`, which is never shown
+   * (lib/routed-content-refusal.ts).
+   */
   | { state: "failed" | "expired"; message: string; code?: string }
   /** This process cannot read that task (no key here): core leaves the job alone for a process that can. */
   | { state: "unreadable" }

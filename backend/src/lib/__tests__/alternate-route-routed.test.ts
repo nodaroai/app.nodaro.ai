@@ -104,6 +104,11 @@ import { setPluginServices, _resetPluginServicesForTests } from "../private-plug
 import type { PluginAlternateRoutesService } from "../private-plugins/types.js"
 import { ROUTED_FAILURE_MESSAGE, finalizeRoutedDraft, takeAlternateRoute } from "../alternate-route.js"
 import { ALTERNATE_ROUTE_KEY } from "../alternate-route-request.js"
+import { RoutedContentRefusalError } from "../routed-content-refusal.js"
+import { CONTENT_POLICY_MESSAGES } from "../../providers/kie/client.js"
+import { providerDetailOf } from "../provider-error-detail.js"
+import { audioRefusedOf, inputImageRefusedOf, promptRefusedOf, refusalHintFor, safetyBlockOf } from "../safety-block.js"
+import { noteRouteFailure } from "../video-route-failures.js"
 import { VIDEO_ROUTE_STAMP_KEY, videoRouteRequestKey, videoRouteStamp } from "../video-route-decision.js"
 import { isDeterministicJobError } from "../deterministic-job-error.js"
 
@@ -202,7 +207,39 @@ describe("an admin-routed run", () => {
     const s = service({ poll: vi.fn(async () => ({ state: "failed" as const, message: "upstream error" })) })
     const err = await failure(takeAlternateRoute(run()))
     expect(isDeterministicJobError(err)).toBe(true)
+    expect(err.message).toBe(ROUTED_FAILURE_MESSAGE)
     expect(s.start).toHaveBeenCalledTimes(1)
+    expect(noteRouteFailure).toHaveBeenCalledWith("seedance-2-5")
+  })
+
+  it("a task the route refused for its CONTENT fails with the content-refusal sentence and flags, uncounted", async () => {
+    const words = "copyright_violation: OutputAudioSensitiveContentDetected.PolicyViolation: The request failed because the output audio may be related to copyright restrictions."
+    const s = service({ poll: vi.fn(async () => ({ state: "failed" as const, message: words, code: "content_refused" })) })
+    const err = await failure(takeAlternateRoute(run()))
+    expect(err).toBeInstanceOf(RoutedContentRefusalError)
+    expect(err.message).toBe(CONTENT_POLICY_MESSAGES.copyright)
+    expect(err.message).not.toMatch(/route|supplier|PolicyViolation/i)
+    expect(isDeterministicJobError(err)).toBe(true)
+    expect(err).toMatchObject({ routedFailure: true, contentPolicy: true, contentPolicyClass: "copyright", audioRefused: true, inputVideoRefused: false })
+    // error_detail never carries the route's words.
+    expect(providerDetailOf(err)).toBe("The video model refused this for its content (copyright).")
+    // The worker's hint, as for a refusal on the default upstream.
+    expect(refusalHintFor(safetyBlockOf(err, "seedance-2-5"), false, false, inputImageRefusedOf(err), null, promptRefusedOf(err), audioRefusedOf(err)))
+      .toEqual({ kind: "safety-block", class: "copyright", retried: false, subject: "audio" })
+    expect(s.start).toHaveBeenCalledTimes(1)
+    expect(noteRouteFailure).not.toHaveBeenCalled()
+    expect(record()).toMatchObject({ state: "failed", send: 1, reason: "content_refused" })
+    expect(JSON.stringify(record())).not.toMatch(/PolicyViolation/)
+  })
+
+  it("a content refusal with no class in its words is a safety block; one naming the input video says so", async () => {
+    service({ poll: vi.fn(async () => ({ state: "failed" as const, message: "PolicyViolation", code: "content_refused" })) })
+    const err = await failure(takeAlternateRoute(run()))
+    expect(err).toMatchObject({ contentPolicyClass: "safety" })
+    expect(err.message).toBe(CONTENT_POLICY_MESSAGES.safety)
+    const video = new RoutedContentRefusalError("Input video may be related to copyright restrictions")
+    expect(video).toMatchObject({ contentPolicyClass: "copyright", inputVideoRefused: true })
+    expect(video.message).toMatch(/one of your videos as possibly copyrighted/)
   })
 
   it("reads a task it already holds, never starting another", async () => {
@@ -459,6 +496,15 @@ describe("a plugin's segment sent inside its parent with its run's bound token (
   it("a segment whose task FAILED never becomes a billed task on the ledger (never charged)", async () => {
     service({ poll: vi.fn(async () => ({ state: "failed" as const, message: "x" })) })
     expect(isDeterministicJobError(await failure(takeAlternateRoute(segment(await bound()))))).toBe(true)
+    expect(ledger.rows.filter((r) => r.kind === "task")).toEqual([])
+  })
+
+  it("a segment the route refused for its content carries the content-refusal flags to the plugin's run, uncounted", async () => {
+    service({ poll: vi.fn(async () => ({ state: "failed" as const, message: "the output audio may be related to copyright restrictions", code: "content_refused" })) })
+    const err = await failure(takeAlternateRoute(segment(await bound())))
+    expect(err).toBeInstanceOf(RoutedContentRefusalError)
+    expect(err).toMatchObject({ contentPolicy: true, contentPolicyClass: "copyright", deterministic: true })
+    expect(noteRouteFailure).not.toHaveBeenCalled()
     expect(ledger.rows.filter((r) => r.kind === "task")).toEqual([])
   })
 

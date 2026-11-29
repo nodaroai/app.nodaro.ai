@@ -62,6 +62,7 @@ import { foreignVideoRouteStamp, VIDEO_ROUTE_STAMP_KEY, rowlessRouteTaskId, rowl
 import { getAppSettings, settingsReadFailed } from "./app-settings.js"
 import { noteRouteFailure } from "./video-route-failures.js"
 import { probeRefVideoDurations } from "./ref-video-probe.js"
+import { isRouteContentRefusal, ROUTE_CONTENT_REFUSED_CODE, RoutedContentRefusalError } from "./routed-content-refusal.js"
 
 /** How long the worker reads a running task before leaving it to the recovery. */
 export const ALTERNATE_ROUTE_BUDGET_MS = 20 * 60_000
@@ -583,7 +584,9 @@ async function pollToResult(service: PluginAlternateRoutesService, polling: Poll
       console.warn(`[alternate-route] job ${p.jobId}: task ${p.taskRef} ${polled.state}: ${redactProviderDetail(polled.message) ?? "(no words)"}`)
       // A task existed: a routed run is never started again, nor sent to the default route.
       // How it ended goes on the ledger (not billed), so its settlement never waits on it.
-      if (p.routed && (polled.state === "failed" || polled.state === "expired")) await recordRouteTaskOutcome(p.jobId, p.send ?? 1, "", p.taskRef, polled.state)
+      const refused = polled.state === "failed" && isRouteContentRefusal(polled)
+      if (p.routed && (polled.state === "failed" || polled.state === "expired")) await recordRouteTaskOutcome(p.jobId, p.send ?? 1, "", p.taskRef, polled.state, refused ? contentRefusalDetail(polled.message) : undefined)
+      if (p.routed && refused) throw routedContentRefusal(p.jobId, p.routed.model, polled.message)
       if (p.routed) throw routedFailure(p.jobId, p.routed, `its task ${polled.state}`)
       // (An unrouted run always carries its default request; one without it is left to the recovery, never resent blind.)
       if (!p.fallback) throw new AlternateRoutePendingError(PENDING_MESSAGE)
@@ -619,6 +622,24 @@ function routedFailure(jobId: string, stamp: VideoRouteStamp, why: string): Erro
   void noteRouteFailure(stamp.model)
   // Only the platform's own words travel with the error: the route's text stays in the admin logs.
   return Object.assign(new Error(ROUTED_FAILURE_MESSAGE), { deterministic: true as const, routedFailure: true as const })
+}
+
+/**
+ * The final error of a routed run the route refused for its CONTENT
+ * (`code: "content_refused"`): the platform's own content-refusal sentence,
+ * class and hint (lib/routed-content-refusal.ts), final and refunded like any
+ * routed failure. The person's content, not a fault of the route: never
+ * counted toward the model's failure alert. The route's words go to this one
+ * log line (redacted) and the route's ledger, never to the job's answers.
+ */
+function routedContentRefusal(jobId: string, model: string, words: string): RoutedContentRefusalError {
+  console.warn(`[alternate-route] job ${jobId}: routed ${model} run refused for its content: ${redactProviderDetail(words) ?? "(no words)"}`)
+  return new RoutedContentRefusalError(words)
+}
+
+/** What the route's ledger keeps of a content refusal (admin-only): the code and the route's words, redacted. */
+function contentRefusalDetail(words: string): Record<string, unknown> {
+  return { refusal: { code: ROUTE_CONTENT_REFUSED_CODE, words: redactProviderDetail(words) ?? "" } }
 }
 
 /**
@@ -730,7 +751,12 @@ async function runRoutedSend(service: PluginAlternateRoutesService, run: Alterna
   try {
     return await runRouted(service, run, current, stamp, undefined, { send, requote })
   } catch (err) {
-    if ((err as { routedFailure?: unknown } | null)?.routedFailure === true) await noteSendFailed(jobId, send, (err as { startUnanswered?: unknown }).startUnanswered === true ? "start-unanswered" : undefined)
+    if ((err as { routedFailure?: unknown } | null)?.routedFailure === true) {
+      const reason = (err as { startUnanswered?: unknown }).startUnanswered === true
+        ? "start-unanswered"
+        : err instanceof RoutedContentRefusalError ? ROUTE_CONTENT_REFUSED_CODE : undefined
+      await noteSendFailed(jobId, send, reason)
+    }
     throw err
   }
 }
@@ -1052,8 +1078,11 @@ async function runRowlessRouted(run: AlternateRouteRun): Promise<ProviderResult>
       return { url: polled.resultUrl, cost: verifiedReportedUsd(polled), routedVia: routeId, routedCredits: await rowlessSegmentDone(parentJobId, segmentKey, taskRef, receipt, usd(polled.estimatedCostUsd), routeCostBasisOf(polled), routeCompletedAtOf(polled)) }
     }
     if (polled?.state === "failed" || polled?.state === "expired") {
+      const refused = polled.state === "failed" && isRouteContentRefusal(polled)
       // How the segment ended goes on the parent's ledger (not billed), so the run's settlement never waits on it.
-      await recordRouteTaskOutcome(parentJobId, 1, segmentKey, taskRef, polled.state)
+      await recordRouteTaskOutcome(parentJobId, 1, segmentKey, taskRef, polled.state, refused ? contentRefusalDetail(polled.message) : undefined)
+      // A refusal of the segment's content carries the platform's content-refusal flags, so the plugin's run can say so.
+      if (refused) throw routedContentRefusal(parentJobId ?? "?", run.provider, polled.message)
       throw failure(`its task ${polled.state}`)
     }
     // Past the budget the segment is left for the plugin's own resume (its checkpoint holds the task).

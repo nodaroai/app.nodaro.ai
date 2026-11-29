@@ -872,6 +872,7 @@
         "backend/src/lib/retained-videos.ts",
         "backend/src/lib/retired-price-id.ts",
         "backend/src/lib/route-node-gate.ts",
+        "backend/src/lib/routed-content-refusal.ts",
         "backend/src/lib/run-model.ts",
         "backend/src/lib/runtime-env.ts",
         "backend/src/lib/safe-fetch-bytes.ts",

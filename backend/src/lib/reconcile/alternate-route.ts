@@ -62,6 +62,7 @@ import {
 } from "../alternate-route-request.js"
 import { ALTERNATE_ROUTE_BUDGET_MS, ALTERNATE_ROUTE_MAX_READ_FAILURES, ALTERNATE_ROUTE_POLL_MS, ROUTED_FAILURE_MESSAGE, noteDoneWithoutResult } from "../alternate-route.js"
 import { foreignVideoRouteStamp, videoRouteStampOf } from "../video-route-decision.js"
+import { isRouteContentRefusal, ROUTE_CONTENT_REFUSED_CODE, RoutedContentRefusalError } from "../routed-content-refusal.js"
 import { KieError, MAX_POLL_ATTEMPTS, createKieTask, createUpstreamFailureError, isInputVideoRefusal } from "../../providers/kie/client.js"
 import { deriveKieEgressDimensions } from "../../providers/kie/egress-dimensions.js"
 import { bumpAttemptsOrExhaust } from "./bump-attempts.js"
@@ -248,9 +249,15 @@ export async function reconcileAlternateRouteJob(
   }
 
   if (polled?.state === "failed" || polled?.state === "expired") {
-    // A routed run's send that ended with no result goes on its ledger as such (not billed).
-    if (record.routed) await recordRouteTaskOutcome(row.id, record.send ?? 1, "", taskRef, polled.state)
-    return resendDefault(row.id, current, record, polled.state, polled.message, opts)
+    const refused = polled.state === "failed" && isRouteContentRefusal(polled)
+    // A routed run's send that ended with no result goes on its ledger as such (not billed), with why
+    // when the route refused its content (the route's words, admin-only).
+    if (record.routed) {
+      await recordRouteTaskOutcome(row.id, record.send ?? 1, "", taskRef, polled.state, refused
+        ? { refusal: { code: ROUTE_CONTENT_REFUSED_CODE, words: redactProviderDetail(polled.message) ?? "" } }
+        : undefined)
+    }
+    return resendDefault(row.id, current, record, polled.state, polled.message, opts, refused)
   }
   const done = polled as Extract<PluginAlternateRoutePoll, { state: "done" }>
   const url = typeof done.resultUrl === "string" && done.resultUrl.length > 0 ? done.resultUrl : undefined
@@ -340,12 +347,28 @@ async function resendDefault(
   reason: string,
   upstreamMessage: string,
   opts?: { claimant?: FinalizeClaimant; pollToEnd?: boolean },
+  contentRefused = false,
 ): Promise<void> {
   const held = current.provider_task_id as string
   const fallback = record?.fallback
   // A run the admin routed was priced on the route: it is never sent to the
   // default upstream. It fails and is refunded instead.
   if (record?.routed || videoRouteStampOf(current.input_data, jobId)) {
+    if (contentRefused) {
+      // The route refused its content: the platform's own content-refusal sentence and hint, as the worker writes them
+      // (lib/routed-content-refusal.ts); the route's words stay in this log line and on the ledger.
+      console.warn(`[reconcile/alternate-route] job ${jobId}: routed run refused for its content: ${redactProviderDetail(upstreamMessage) ?? "(no words)"}; failing and refunding it, never resending`)
+      const err = new RoutedContentRefusalError(upstreamMessage)
+      const hint = hintOf(err, current.input_data)
+      const flipped = await markJobFailed(jobId, {
+        error_message: err.message,
+        error_detail: providerDetailOf(err),
+        reconcile_last_error: "alternate_route_content_refused",
+        ...(hint ? { error_hint: hint } : {}),
+      })
+      if (flipped) await refundReservedCreditsForJob(jobId)
+      return
+    }
     console.warn(`[reconcile/alternate-route] job ${jobId}: routed run ended (${reason}); failing and refunding it, never resending`)
     const flipped = await markJobFailed(jobId, {
       error_message: ROUTED_FAILURE_MESSAGE,
