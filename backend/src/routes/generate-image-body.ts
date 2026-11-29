@@ -92,8 +92,14 @@ const STRUCTURED_LIST_BOUND =
 export const generateImageBody = z.object({
   /** Apply a node preset (factory id or one of yours) as the editor does: its prompt,
    *  pre/post text, style, negative prompt and levers. Explicit fields override it.
-   *  Consumed before validation (`applyGenerateImagePreset`); never stored on the job. */
+   *  Consumed before validation (`applyGenerateImagePreset`), which records the id as
+   *  `sourcePresetId`; never stored on the job under this name. */
   presetId: presetIdSchema.optional(),
+  /** Which preset the caller made this request from: a label kept on the job
+   *  (`input_data.sourcePresetId`) and nothing else. It applies nothing, is not looked
+   *  up, and never reaches the prompt, the price or the provider. With `presetId`, the
+   *  id applied is recorded instead. The caller's own word: never trust it for access. */
+  sourcePresetId: presetIdSchema.optional(),
   /** Values for the preset's placeholders that have no default, e.g. { "BRAND": "Acme" }. */
   presetVariables: presetVariablesSchema.optional(),
   /** The client app that sent this request (`GET /v1/jobs?origin=` filters on it). */

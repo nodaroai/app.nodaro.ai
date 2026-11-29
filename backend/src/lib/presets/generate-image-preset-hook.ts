@@ -7,7 +7,8 @@
  *
  * Explicit fields in the body override the preset; every other field (the
  * caller's references, structured fields, sessionId, origin, `count`, …) is
- * kept — so `count` makes N images of the preset's request.
+ * kept — so `count` makes N images of the preset's request. The id applied is
+ * recorded on every job as `sourcePresetId`.
  *
  * A fan-out (`models`, lib/image-batch.ts) is the preset applied once PER
  * MODEL, through the same `buildGenerateImagePresetBody`, with that model as the
@@ -92,7 +93,8 @@ export async function applyGenerateImagePreset(req: FastifyRequest, reply: Fasti
     if (typeof one.prompt !== "string" || !one.prompt.trim()) {
       return reply.status(400).send({ error: { code: "no_prompt", message: "This preset ships no prompt — pass prompt." } })
     }
-    built.push({ ...kept, ...one })
+    // The job records which preset it was made with, over any label the caller sent.
+    built.push({ ...kept, ...one, sourcePresetId: id.data })
   }
   if (!models) {
     req.body = built[0]

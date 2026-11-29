@@ -23,6 +23,7 @@ export const PRESET_CONTENT_PT_BR: Record<string, PresetCopy> = {
   "generate-image/product-in-hand": { name: "Produto na mão — foto de celular", description: "Conecte uma foto do produto às referências." },
   "generate-image/skin-detail-sheet": { name: "Folha de detalhes da pele", description: "Conecte uma foto nítida do rosto → referência de pele em seis painéis." },
   "generate-image/character-reference-grid": { name: "Grade de referência de personagem", description: "Conecte uma foto → grade de identidade limpa em 4 ângulos (sem enfeites) — a âncora de consistência mais forte." },
+  "generate-image/character-pack-video": { name: "Pacote de personagem para vídeo", description: "Conecte uma foto do rosto e, se tiver, uma de corpo inteiro → seis vistas limpas do rosto e do corpo, prontas como referências para qualquer modelo de vídeo." },
   "generate-image/cast-mega-grid": { name: "Megagrade do elenco", description: "Conecte de 2 a 4 referências de personagem → uma única folha de elenco rotulada; depois, mencione os integrantes do elenco pelo nome nas cenas." },
   "generate-image/cast-scene": { name: "Cena do elenco (por nome)", description: "Conecte uma grade de elenco → monte uma cena citando os personagens pelo nome; nunca descreva de novo a aparência deles." },
   "generate-image/label-elements": { name: "Rotular elementos", description: "Passo 1 · conecte uma foto → a mesma imagem com um rótulo numerado em cada elemento alterável." },

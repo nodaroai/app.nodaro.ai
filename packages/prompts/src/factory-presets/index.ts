@@ -13,7 +13,7 @@ import { SWITCHX_PRESETS } from "./switchx.js"
 import { MOTION_GRAPHICS_PRESETS } from "./motion-graphics.js"
 import { LOTTIE_OVERLAY_PRESETS } from "./lottie-overlay.js"
 
-export type { FactoryPreset, FactoryPresetGroup } from "./types.js"
+export type { FactoryPreset, FactoryPresetGroup, PresetReference, PresetSheet, PresetSheetPanel } from "./types.js"
 export { groupFactoryPresets } from "./types.js"
 export type { PresetShelf } from "./shelves.js"
 export { PRESET_SHELF_ORDER, presetShelf, presetShelfRank } from "./shelves.js"

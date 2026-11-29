@@ -1339,10 +1339,21 @@ on: send its value in `presetVariables`, e.g.
 `{ "presetId": "generate-image/logo-wordmark", "presetVariables": { "BRAND": "Acme" } }`.
 Without it the route answers `400` with `code: "preset_variables_required"` and
 `tokens: ["BRAND"]`. An unknown `presetId` answers `404 preset_not_found`. The
-credit check prices the request after the preset is applied, and neither
-`presetId` nor `presetVariables` is stored on the job. A preset combines with
+credit check prices the request after the preset is applied. The job records the
+id as `input_data.sourcePresetId` (not `presetId`); `presetVariables` is not
+stored. A preset combines with
 `count` and `models` — several images in one call, see
 [§ 4g](#4g-several-images-in-one-call-count-models).
+
+**Labelling a job (`sourcePresetId`).** An app that applies a preset itself, and
+so sends the finished request without `presetId`, can send
+`"sourcePresetId": "generate-image/character-pack-video"` (1–200 characters). It
+is a label only: it applies nothing, is not checked against the presets that
+exist, and changes neither the prompt, the price nor what the model receives. It
+is kept on every job the request makes and returned in `input_data` by
+`GET /v1/jobs` and `GET /v1/jobs/:id` (not by `/status`). With `presetId`, the id
+applied is recorded instead. Jobs made before this have no label. It is the
+caller's own word, so do not base access or price on it.
 
 A preset call cannot use one of your own palettes or moodboards yet: when its
 `direction` names one (`"palette:<id>"`, `"moodboard:<id>"` — sent by you, or
@@ -8411,7 +8422,7 @@ factory catalog it reads as anyone can.
 | `GET` | `/v1/node-presets/favorites` | `nodeType` (**required**) | Your favorite preset ids (see [Favorites](#favorites)). |
 | `GET` | `/v1/node-preset-groups` | `nodeType` (optional) | Your preset folders/sections. |
 
-A custom preset has `{ id, nodeType, name, description?, data, groupId?, tags, sortOrder, minReferences, needsImage, previewUrl, createdAt, updatedAt }`. The factory response is `{ data: [...] }`, where each entry has `{ id, name, description?, group?, groupKind?, section?, platforms?, data, minReferences, needsImage, previewUrl, previewSrcSet? }`.
+A custom preset has `{ id, nodeType, name, description?, data, groupId?, tags, sortOrder, minReferences, needsImage, previewUrl, createdAt, updatedAt }`. The factory response is `{ data: [...] }`, where each entry has `{ id, name, description?, group?, groupKind?, section?, platforms?, data, minReferences, needsImage, references?, sheet?, previewUrl, previewSrcSet? }`.
 
 **Where a preset is filed — `group`, `section`, `platforms`.** `group` is the folder
 (the Create Image tiles' groups are the everyday ones: YouTube, Shorts · TikTok, Social &
@@ -8433,6 +8444,21 @@ Grid two), and so does every template whose prompt uses `{image:N}` tokens —
 its count is the highest N. A preset of your own is counted the same way, from
 the `{image:N}` / `{image:N:label}` tokens in its prompt, its pre/post text and
 its negative prompt.
+
+**Photos with a job each — `references`.** On a factory preset whose photos differ,
+`references` lists them in the order to send them: `[{ "role": "face", "required": true },
+{ "role": "body", "required": false }]` is a face photo, then a full body photo if there is
+one. Absent when any photo will do.
+
+**A grid to split — `sheet`.** On a factory preset that makes a regular grid of views,
+`sheet` is `{ cols, rows, panels }`: `panels` names each view, row by row, left to right
+(`face-front`, `face-45`, `face-profile`, `body-front`, `body-side`, `body-back`). Cut the
+result into `cols` × `rows` parts with `POST /v1/split-image` to use each view on its own:
+`{ imageUrl, gridCols, gridRows, names, rowCut: "gap" }`. The model is asked for an even grid
+but does not always draw one; `rowCut: "gap"` cuts at the empty band between the rows (the
+default, `"equal"`, cuts equal heights; columns are always equal). The answer is
+`{ images: [{ name, url }], rowsFound }`: `rowsFound: false` means a boundary had no clear
+band and was cut at the equal height. Show the parts before you use them.
 
 **Example pictures — `previewUrl`.** For a factory preset, an absolute URL on the
 server you asked (`https://<host>/preset-previews/<nodeType>/<slug>.<hash>.webp`),

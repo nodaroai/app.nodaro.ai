@@ -23,6 +23,7 @@ export const PRESET_CONTENT_ES: Record<string, PresetCopy> = {
   "generate-image/product-in-hand": { name: "Producto en la mano — foto con teléfono", description: "Conecta una foto del producto a las referencias." },
   "generate-image/skin-detail-sheet": { name: "Hoja de detalles de la piel", description: "Conecta una foto nítida del rostro → referencia de piel en seis paneles." },
   "generate-image/character-reference-grid": { name: "Cuadrícula de referencia de personaje", description: "Conecta una foto → cuadrícula de identidad limpia en 4 ángulos (sin adornos) — el ancla de consistencia más fuerte." },
+  "generate-image/character-pack-video": { name: "Pack de personaje para video", description: "Conecta una foto del rostro y, si la tienes, una de cuerpo entero → seis vistas limpias de rostro y cuerpo, listas como referencias para cualquier modelo de video." },
   "generate-image/cast-mega-grid": { name: "Megacuadrícula del reparto", description: "Conecta de 2 a 4 referencias de personaje → una sola hoja de reparto rotulada; luego menciona a los integrantes del reparto por su nombre en las escenas." },
   "generate-image/cast-scene": { name: "Escena del reparto (por nombre)", description: "Conecta una cuadrícula de reparto → monta una escena nombrando a los personajes; nunca vuelvas a describir su aspecto." },
   "generate-image/label-elements": { name: "Rotular elementos", description: "Paso 1 · conecta una foto → la misma imagen con una etiqueta numerada en cada elemento modificable." },

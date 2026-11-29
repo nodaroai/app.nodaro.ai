@@ -4037,6 +4037,11 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 >   presetVariables: { BRAND: "Acme" },
 > })
 > ```
+>
+> The job records the id as `input_data.sourcePresetId`. An app that applies a
+> preset itself sends `sourcePresetId` instead of `presetId`: a label kept on the
+> job and returned by `jobs.list` / `jobs.get`, which applies nothing and changes
+> neither the prompt nor the price.
 
 > **Typed structured references.**
 > `run("generate-image" | "generate-video" | "text-to-video", …)` (and the same
@@ -4106,7 +4111,13 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 >   does not apply (it would throw — the answer has no `jobId`). `run` answers
 >   `SplitImageResult` — `{ images: { name, url }[] }`, one PNG per tile, in
 >   `names` order. `names` must hold exactly `gridCols × gridRows` entries
->   (`gridCols` and `gridRows` each 1–6).
+>   (`gridCols` and `gridRows` each 1–6). `rowCut: "gap"` cuts between rows at
+>   the empty band near the equal line instead of at equal heights (the
+>   default, `"equal"`), and adds `rowsFound` to the answer: `false` when a
+>   boundary had no clear band and was cut at the equal height. Columns are
+>   always equal, and rows may then differ in height. An image taller than 8,192
+>   pixels is cut at equal heights. A file over 60 MB, or a picture of more than
+>   100 million pixels, is a `400 image_too_large`.
 > - `generate-mask` (`POST /v1/generate-mask`) is the SDK's one way to start a
 >   Generate Mask job: `GenerateMaskParams` is `@nodaro/shared`'s `GenerateMaskRequest` plus the
 >   session fields, and `runAndWait("generate-mask", …)` resolves
@@ -9717,6 +9728,10 @@ carries:
   YouTube topic) and `platforms` (where the result is meant to be posted, most
   fitting first) — present only on a preset that has them, so a client groups
   and filters by them only then.
+- On a factory entry, `references` (the photos it works from, in the order to
+  send them, each with its `role` and whether it is `required`) and `sheet` (the
+  grid of views it makes: `cols`, `rows`, `panels`) — present only on a preset
+  that has them.
 
 Servers that predate these fields leave them out, so they are optional in the
 types.

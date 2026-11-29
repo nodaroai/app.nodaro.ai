@@ -9,10 +9,10 @@ behind those defaults so you can make your own trade-offs.
 
 | | **Reference Sheet boards** | **Cast & Consistency grids** |
 |---|---|---|
-| Presets | Character, Pose, Location, Product, Outfit, Scene, Creature, Vehicle, Food, Mascot, Pet Board | Character Reference Grid, Cast Mega Grid, Cast Scene |
+| Presets | Character, Pose, Location, Product, Outfit, Scene, Creature, Vehicle, Food, Mascot, Pet Board | Character Reference Grid, Character Pack for Video, Cast Mega Grid, Cast Scene |
 | What they make | A dense, editorial production sheet: hero shot, metadata block, labeled panels (views, expressions, details, lighting), HEX color palette | A sterile, neutral-background grid of canonical angles — no text, no decoration |
 | Made for | **Humans** — art direction, briefing, a project's visual bible | **Models** — feeding back into later generations as an identity anchor |
-| Default model | `gpt-image-2` @ 2K, 16:9 | `gpt-image-2` @ 4K, 3:4 |
+| Default model | `gpt-image-2` @ 2K, 16:9 | `gpt-image-2` @ 4K, 3:4 (Character Pack for Video: 1:1) |
 
 Both follow the same workflow: **connect one sharp, well-lit, front-facing photo** → generate →
 **reuse the result as a reference image** in every later generation (image or video) featuring that

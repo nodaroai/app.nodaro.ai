@@ -23,6 +23,7 @@ export const PRESET_CONTENT_KO: Record<string, PresetCopy> = {
   "generate-image/product-in-hand": { name: "손에 든 제품 — 폰 사진", description: "제품 사진을 레퍼런스에 연결하세요." },
   "generate-image/skin-detail-sheet": { name: "피부 디테일 시트", description: "선명한 얼굴 사진을 연결 → 6패널 피부 레퍼런스를 만듭니다." },
   "generate-image/character-reference-grid": { name: "캐릭터 레퍼런스 그리드", description: "사진을 연결 → 외모를 4가지 앵글로 보여 주는 깔끔한 그리드(장식 없음)를 만듭니다. 일관성을 유지하는 가장 강력한 기준이 됩니다." },
+  "generate-image/character-pack-video": { name: "영상용 캐릭터 팩", description: "얼굴 사진과 전신 사진(있는 경우)을 연결 → 얼굴과 전신을 담은 깔끔한 6가지 뷰를 만듭니다. 모든 영상 모델에서 레퍼런스로 쓸 수 있습니다." },
   "generate-image/cast-mega-grid": { name: "출연진 메가 그리드", description: "캐릭터 레퍼런스 2–4개를 연결 → 레이블이 붙은 출연진 시트 1장으로 정리합니다. 그런 다음 장면에서 출연진을 이름으로 참조하세요." },
   "generate-image/cast-scene": { name: "출연진 장면(이름으로 지정)", description: "출연진 그리드를 연결 → 캐릭터 이름을 지정해 장면을 연출하세요. 외모는 다시 묘사하지 마세요." },
   "generate-image/label-elements": { name: "요소에 레이블 달기", description: "1단계 · 사진을 연결 → 바꿀 수 있는 요소마다 번호 레이블을 붙인 같은 이미지를 만듭니다." },

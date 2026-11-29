@@ -33,6 +33,14 @@ const baseJob = {
   credits_actual: null,
 } as never
 
+describe("sanitizeJobForPublic — the preset a job was made with", () => {
+  it.each([["the owner", false], ["an admin", true]])("returns input_data.sourcePresetId to %s", (_who, isAdmin) => {
+    const job = { ...(baseJob as Record<string, unknown>), input_data: { prompt: "x", sourcePresetId: "generate-image/character-pack-video" } }
+    const out = sanitizeJobForPublic(job as never, isAdmin) as unknown as { input_data: Record<string, unknown> }
+    expect(out.input_data.sourcePresetId).toBe("generate-image/character-pack-video")
+  })
+})
+
 describe("sanitizeJobForPublic — recovering flag (audit UX)", () => {
   it("exposes recovering:true for a processing row the reconcile system has touched", () => {
     const job = { ...(baseJob as Record<string, unknown>), reconcile_attempts: 2 }
