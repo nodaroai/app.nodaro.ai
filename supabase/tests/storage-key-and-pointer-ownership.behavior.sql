@@ -207,8 +207,11 @@ BEGIN
           has_table_privilege(r, 'public.' || t, p)::text, 'false');
       END LOOP;
     END LOOP;
+    -- assets: by its columns, every one but its private companions (migration
+    -- 864; supabase/tests/asset-companions-private.behavior.sql holds which).
     PERFORM pg_temp.assert_eq(format('authenticated still reads %s', t),
-      has_table_privilege('authenticated', 'public.' || t, 'SELECT')::text, 'true');
+      (CASE WHEN t = 'assets' THEN has_any_column_privilege('authenticated', 'public.assets', 'SELECT')
+            ELSE has_table_privilege('authenticated', 'public.' || t, 'SELECT') END)::text, 'true');
     -- characters keeps its one FOR ALL policy: it also serves SELECT, and
     -- without the grants it admits no write.
     CONTINUE WHEN t = 'characters';

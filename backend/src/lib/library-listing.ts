@@ -111,7 +111,7 @@ function pageSource(listing: LibraryListing) {
       .rpc("library_assets_by_favorite", favoriteArgs(listing))
       // Every column (see the header: a filter can only name a selected column), and the same job embed.
       // trash-read: as above — the file outlives its deleted job, and so does its job's name.
-      // companions-read: as above, answered through withoutCompanions
+      // companions-read: every column, its companions column too: answered field by field (routes/library.ts, toLibraryItem), its metadata through withoutCompanions
       .select("*" + libraryJobEmbedSelect())
       .is(RESTRICTED_ASSET_COLUMN, null),
   )

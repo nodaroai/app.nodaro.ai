@@ -10,7 +10,7 @@
  * a duplicated or copied workflow's nodes and settings (Studio's
  * `settings.studio` among them), a published app's snapshot, a run's node
  * states, a view link's snapshot, a character's, location's or creature's
- * pictures, another job's input, a Library item's metadata, and the other
+ * pictures, another job's input, a Library item's metadata and companion files, and the other
  * places the lookup migration lists (`*_file_tokens_named_anywhere.sql`). Each
  * of them is indexed on the names of the files it holds (798's
  * `named_file_tokens` and the `*_named_file_tokens_index` migrations), and the check asks all of them at

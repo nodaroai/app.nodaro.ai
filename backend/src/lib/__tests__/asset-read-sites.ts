@@ -18,9 +18,10 @@
  * show an administrator everything, and never list a user's files to them.
  *
  * A third guard, `asset-companions-answers.test.ts`, holds what a row is
- * ANSWERED with (its metadata never carries the row's companions): it reads the
- * same chains plus the writes that select their row back, and the admin routes
- * too (`answeringAssetChains`), since an administrator's answer is an answer.
+ * ANSWERED with (no answer carries the row's companions, in its metadata or in
+ * its own column): it reads the same chains plus the writes that select their
+ * row back, and the admin routes too (`answeringAssetChains`), since an
+ * administrator's answer is an answer.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join, relative, sep } from "node:path"
