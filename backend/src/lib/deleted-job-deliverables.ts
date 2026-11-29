@@ -12,9 +12,13 @@
  * states, a view link's snapshot, a character's, location's or creature's
  * pictures, another job's input, a Library item's metadata, and the other
  * places the lookup migration lists (`*_file_tokens_named_anywhere.sql`). Each
- * of them is indexed on the names of the files it holds (798's
- * `named_file_tokens` and the `*_named_file_tokens_index` migrations), and the check asks all of them at
- * once. A file is KEPT when:
+ * of them is read by the names of the files it holds (798's
+ * `named_file_tokens`), and the check asks all of them at once. Seven places
+ * have their index on those names (migrations 800 to 806); the other places'
+ * index builds are deferred (decided 2026-11-29: they exceeded the migration
+ * statement limit on production-sized tables), so until they are built the
+ * lookup reads those tables whole, and the removal stays off
+ * (DELETED_JOB_FILE_REMOVAL). A file is KEPT when:
  *   - the deployment deletes nothing (STORAGE_DELETES=skip);
  *   - storage would refuse its key outright (a retained image or video);
  *   - its key does not read as exactly one file name (`fileTokenOfKey`): no

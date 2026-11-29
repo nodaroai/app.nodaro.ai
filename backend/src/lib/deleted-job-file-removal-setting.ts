@@ -18,8 +18,11 @@
  *     deployments can share one database, and a record another one wrote ahead
  *     of its check names a file nothing has checked yet.
  * What a deleted job's files are checked against is kept up to date either
- * way (the file names each place holds, the video-editor projects' names), so
- * the removal can be turned on at any time.
+ * way (the file names each place holds, the video-editor projects' names).
+ * Keep it off until the file-name indexes the check reads are all built: most
+ * are built later, outside the migrations (decided 2026-11-29), and until then
+ * each check reads the largest tables whole (a check that cannot finish keeps
+ * every file).
  *
  * `on`: the whole removal (lib/deleted-job-files.ts).
  *
