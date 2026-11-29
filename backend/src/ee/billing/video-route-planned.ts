@@ -10,18 +10,26 @@ import type { PluginAlternateRoutesService } from "../../lib/private-plugins/typ
 import { isRoutableVideoModel, priceFactorOf, priceFactorKey, videoRouteChoiceFor } from "../../lib/video-route-policy.js"
 import { rowlessRouteToken, rowlessRunTokenFor } from "../../lib/video-route-decision.js"
 import { routedChargedCredits, routeUsdToBaseCredits } from "./video-route-pricing.js"
-import { PriceNotConfiguredError } from "./price-not-configured.js"
+import { RouteCannotTakeRequestError, routeRefusalFromBody } from "../../lib/video-route-refusal.js"
 
+/**
+ * The route's price of a pricing-only plan, marked up at `priceId`. Throws
+ * `RouteCannotTakeRequestError`: `unavailable` where no route here quotes
+ * plans, else (a plan the route will not quote: it gives no reason) the
+ * generic refusal, which a caller that knows the request may explain.
+ */
 export function pricePlannedVideo(plan: Parameters<NonNullable<PluginAlternateRoutesService["quotePlan"]>>[0], priceId: string, settings: Awaited<ReturnType<typeof getAppSettings>>) {
   const quotePlan = getPluginServices().alternateRoutes?.quotePlan
-  if (!quotePlan) throw new PriceNotConfiguredError(priceId)
+  if (!quotePlan) throw new RouteCannotTakeRequestError(priceId, "unavailable", "no-plan-quote")
   let quote: ReturnType<typeof quotePlan>
   try {
     quote = quotePlan(plan)
   } catch {
-    throw new PriceNotConfiguredError(priceId)
+    quote = null
   }
-  if (!quote || !quote.routeId || !Number.isFinite(quote.usd) || quote.usd <= 0 || !Number.isFinite(quote.billedSeconds) || quote.billedSeconds <= 0) throw new PriceNotConfiguredError(priceId)
+  if (!quote || !quote.routeId || !Number.isFinite(quote.usd) || quote.usd <= 0 || !Number.isFinite(quote.billedSeconds) || quote.billedSeconds <= 0) {
+    throw new RouteCannotTakeRequestError(priceId, "other", "plan-not-quoted")
+  }
   const key = priceFactorKey({ model: plan.model, resolution: plan.draft ? "480p" : plan.resolution, hasRefVideo: plan.referenceVideoDurationsSec.length > 0, kind: "generate" })
   const base = routeUsdToBaseCredits(quote.usd * priceFactorOf(settings.video_route_price_factors, key))
   return { routeId: quote.routeId, credits: routedChargedCredits(base, priceId, settings) }
@@ -64,7 +72,10 @@ export async function routedRunPricingAnywhere(args: PlannedRun): Promise<Awaite
     body: JSON.stringify(args),
     signal: AbortSignal.timeout(10_000),
   }, { label: "video route planned segments", delaysMs: [500, 1500] })
-  if (!res.ok) throw new PriceNotConfiguredError(args.feeId)
+  if (!res.ok) {
+    // The API refused the plan with its reason: the same refusal here; any other failure, unavailable.
+    throw routeRefusalFromBody(args.feeId, await res.json().catch(() => null)) ?? new RouteCannotTakeRequestError(args.feeId, "unavailable", `plan-loopback-${res.status}`)
+  }
   const body = await res.json() as { pricing?: Awaited<ReturnType<typeof routedRunPricing>> | null }
   if (body.pricing === undefined) throw new Error("Invalid response to video route quote")
   return body.pricing ?? undefined

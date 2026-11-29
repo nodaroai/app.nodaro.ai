@@ -117,8 +117,9 @@ export interface RoutedListing {
  * The LISTED base of `priceId` when its model is on the alternate route at
  * MODEL level, and this environment's route can take it: `{ routed: true, base }`,
  * base undefined when the route lists no price for the id — then the id is
- * refused (`PriceNotConfiguredError` in the estimate paths), never the default
- * price and never a node-type row. `{ routed: false }` for every other id,
+ * refused (`RouteCannotTakeRequestError` in the estimate paths, with
+ * {@link routedListingRefusal}'s reason), never the default price and never a
+ * node-type row. `{ routed: false }` for every other id,
  * and whenever the policy keeps the model on the default route.
  *
  * A listing knows no service: the model lists, `GET /v1/credits/model-cost(s)`
@@ -135,4 +136,19 @@ export function routedListedPrice(listing: RoutedListing | undefined, priceId: s
   if (!view || !view.v2 || !view.capable(parsed.model)) return { routed: true, base: undefined }
   const factor = priceFactorOf(listing.factors, priceFactorKey(parsed))
   return { routed: true, base: routedListedBase(listing.pricesUsd, priceId, factor) }
+}
+
+/**
+ * Why a routed model's id has no listed price (lib/video-route-refusal.ts):
+ * `unavailable` when the route here cannot take the model at all, else
+ * `other` — an id is not a request (an estimate that has not measured a clip
+ * prices a stand-in id), so no narrower reason is read from it. Undefined for
+ * an id that is listed, or not routed.
+ */
+export function routedListingRefusal(listing: RoutedListing | undefined, priceId: string): "unavailable" | "other" | undefined {
+  const listed = routedListedPrice(listing, priceId)
+  if (!listed.routed || listed.base !== undefined) return undefined
+  const view = listing?.view
+  const model = routedPriceIdOf(priceId)?.model
+  return !view || !view.v2 || !model || !view.capable(model) ? "unavailable" : "other"
 }

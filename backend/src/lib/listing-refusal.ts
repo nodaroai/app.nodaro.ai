@@ -2,12 +2,14 @@
  * A listing refused rather than priced (a publish, a republish, a listing backfill): a metered LLM
  * model with no price (`llm_model_unpriced`, R49 — `llm-unpriced-refusal.ts`), or a UGC video whose
  * estimate failed for the saved settings or a choice the app's user can make
- * (`ugc_listing_unpriced`, `ee/billing/ugc-listing-unpriced.ts`) — never listed as free.
+ * (`ugc_listing_unpriced`, `ee/billing/ugc-listing-unpriced.ts`), or a video node whose model's selected
+ * route cannot take its request (`route_cannot_take_request`, `video-route-refusal.ts`) — never listed as free.
  *
  * Core: the errors are recognised by their names (core never imports `ee/` statically).
  */
 import type { FastifyReply } from "fastify"
 import { isLlmUnpricedError, replyIfLlmUnpriced } from "./llm-unpriced-refusal.js"
+import { isRouteCannotTakeRequestError, replyIfRouteRefused } from "./video-route-refusal.js"
 
 /** The listing's refusal of a UGC video it could not price, recognised without importing `ee/`. */
 export interface UgcListingUnpricedError extends Error {
@@ -21,12 +23,15 @@ export function isUgcListingUnpricedError(err: unknown): err is UgcListingUnpric
 }
 
 /**
- * Answer a listing's refusal: an unpriced LLM model's 400, or `503 ugc_listing_unpriced` for a UGC
- * video whose estimate failed (`{ error: { code, reason, choice, message } }` — try again). False (nothing
- * sent) for any other error.
+ * Answer a listing's refusal: an unpriced LLM model's 400, a routed video request's
+ * `route_cannot_take_request` (422, or 503 when the model cannot run at all), or `503 ugc_listing_unpriced`
+ * for a UGC video whose estimate failed (`{ error: { code, reason, choice, message } }` — try again). False
+ * (nothing sent) for any other error.
  */
 export async function replyIfListingRefused(reply: FastifyReply, err: unknown): Promise<boolean> {
   if (await replyIfLlmUnpriced(reply, err)) return true
+  // A video node whose model's selected route cannot take its request (lib/video-route-refusal.ts).
+  if (replyIfRouteRefused(reply, err, "listing")) return true
   if (!isUgcListingUnpricedError(err)) return false
   // `reason` names it as the unpriced-model refusal names its own, for a client keyed on `error.reason`.
   reply.status(503).send({ error: { code: err.code, reason: err.code, choice: err.choice, message: err.message } })
@@ -37,5 +42,6 @@ export async function replyIfListingRefused(reply: FastifyReply, err: unknown): 
 export function listingRefusalSkip(err: unknown): string | null {
   if (isLlmUnpricedError(err)) return `llm_model_unpriced: ${err.modelId}`
   if (isUgcListingUnpricedError(err)) return `ugc_listing_unpriced: ${err.choice}`
+  if (isRouteCannotTakeRequestError(err)) return `${err.code}: ${err.reason} (${err.priceId})`
   return null
 }

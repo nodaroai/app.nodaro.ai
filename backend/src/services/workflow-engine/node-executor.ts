@@ -4,6 +4,7 @@ import { ALTERNATE_ROUTE_JOB_TYPES } from "../../lib/alternate-route-request.js"
 import { projectDubbingCreditOverride, stampDubbingDuration } from "../../lib/dubbing-pricing.js"
 import { STOP_RULE_COLUMNS, finishesWhenStopped, stopsAtSegmentBoundary, unstartedSegmentJob, followedLane, stoppedFinishingError, type StopRuleRow } from "../../lib/stop-rule.js"
 import { bindRowlessRouteToken, rowlessRunTokenFor } from "../../lib/video-route-decision.js"
+import { isRouteCannotTakeRequestError } from "../../lib/video-route-refusal.js"
 import { dubbingRunImportRequest, dubbingSourceRefusal } from "../../lib/dubbing-source.js"
 import { SYNC_ROUTE_LANE_RULES } from "../../lib/concurrency-lanes/sync-route-lanes.js"
 import type { LeafLane } from "../../lib/concurrency-lanes/leaf-lanes.js"
@@ -3357,6 +3358,9 @@ async function executeWorkerNode(
       // P14/W3: a mapped billing refusal keeps its stable code (the worker
       // copies it into the node state) and its FIXED message — the raw RPC
       // text never reaches user-visible node states.
+      // A video request the model's selected route cannot take is no billing
+      // failure: the node says why in the refusal's own sentence, with its code.
+      if (isRouteCannotTakeRequestError(err)) throw Object.assign(new Error(err.message), { errorCode: err.code })
       const mapped = mapReserveError(err)
       const wrapped = new Error(
         `Credit reservation failed for ${node.type}: ${mapped ? mapped.message : err instanceof Error ? err.message : String(err)}`,

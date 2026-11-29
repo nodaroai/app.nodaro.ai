@@ -679,6 +679,18 @@ describe("POST /v1/credits/estimate-workflow", () => {
     expect(res.json().error).toMatchObject({ code: "validation_error", reason: "llm_model_unpriced", modelId: "claude-opus-5.5" })
   })
 
+  it("a video node whose model's selected route cannot take its request is refused saying why, never a 500", async () => {
+    const { RouteCannotTakeRequestError, ROUTE_REFUSAL_MESSAGES } = await import("@/lib/video-route-refusal.js")
+    const nodes = [{ type: "generate-video", data: { provider: "seedance-2-5", draft: true, referenceTaskType: "edit" } }]
+    for (const [reason, status] of [["draft_edit", 422], ["reference_unreadable", 422], ["size_or_length", 422], ["other", 422], ["unavailable", 503]] as const) {
+      mockEstimateWorkflowCredits.mockRejectedValueOnce(new RouteCannotTakeRequestError("seedance-2-5:30s:480p-ref", reason, "not-accepted:some-route-code"))
+      const res = await app.inject({ method: "POST", url: "/v1/credits/estimate-workflow", payload: { nodes } })
+      expect(res.statusCode, reason).toBe(status)
+      expect(res.json()).toEqual({ error: { code: "route_cannot_take_request", reason, message: ROUTE_REFUSAL_MESSAGES[reason], identifier: "seedance-2-5:30s:480p-ref" } })
+      expect(res.body).not.toContain("some-route-code")
+    }
+  })
+
   it("returns estimated total credits", async () => {
     mockEstimateWorkflowCredits.mockReturnValue(14)
 

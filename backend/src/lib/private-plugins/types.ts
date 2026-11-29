@@ -6808,7 +6808,7 @@ export interface PluginAlternateRoutesService {
    * default prices, then the markup) and settles from the finished task's
    * `providerCostUsd`. Pure and synchronous; never throws. Null = this request
    * cannot be quoted (the host then refuses to admit it on the route: 503
-   * `price_not_configured`). `prices()` is for listings only.
+   * `route_cannot_take_request`, reason `unavailable`). `prices()` is for listings only.
    */
   quote?(req: PluginAlternateRouteRequest): { billedSeconds: number; usd: number } | null
   /** A pricing-only plan: no prompts or invented media URLs; never submits a task. */
@@ -6834,6 +6834,15 @@ export interface PluginAlternateRoutesService {
    * would accept. Pure; never throws. The host records it beside a refused
    * request (Admin → Video route's coverage). Absent: the
    * host records only that the route declined.
+   *
+   * The code is never shown. The host tells the person why in its own words
+   * (`route_cannot_take_request`, lib/video-route-refusal.ts) for these codes:
+   * "draft-edit" (a draft that is an edit or an extension);
+   * "unpriced-missing-reference-lengths" and "reference-lengths-mismatch" (a
+   * reference video that could not be read); "resolution-not-offered",
+   * "duration-out-of-range", "reference-video-length-out-of-range" and
+   * "reference-videos-too-long" (a size or length not offered). Any other
+   * code reads as the generic refusal.
    */
   explain?(req: PluginAlternateRouteRequest): string | null
   /**

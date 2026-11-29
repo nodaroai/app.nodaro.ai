@@ -193,6 +193,8 @@ export function registerNodeQuote(app: FastifyInstance): void {
       200: { description: "The quote", content: { "application/json": { schema: z.object({ data: quoteResponse }) } } },
       400: { description: "Invalid body (the run route's own 400), or a node type that cannot be quoted" },
       403: { description: "A model or node this deployment does not offer the caller (the run's own 403), or an outside link this deployment does not import" },
+      422: { description: "`route_cannot_take_request`: a video request this deployment cannot run on the chosen model right now (the run's own refusal), with a `reason` (`draft_edit`, `reference_unreadable`, `size_or_length`, `other`) and a sentence that says why" },
+      503: { description: "`route_cannot_take_request` with `reason: \"unavailable\"`: the chosen video model cannot run at all right now" },
     },
   })
 

@@ -61,6 +61,8 @@ vi.mock("../../../lib/supabase.js", () => ({
           insert: () => ({ select: () => ({ single: () => Promise.resolve({ data: { id: "job-1" }, error: null }) }) }),
           upsert: () => ({ select: () => Promise.resolve({ data: [{ id: "job-1" }], error: null }) }),
           update: () => ({ eq: () => Promise.resolve({ data: null, error: null }) }),
+          // A job whose admission is refused is removed before anything is held.
+          delete: () => ({ eq: () => Promise.resolve({ data: null, error: null }) }),
         }
       }
       if (table === "model_pricing") {
@@ -86,6 +88,23 @@ vi.mock("../../billing/credits.js", async () => {
 vi.mock("../../../lib/queue.js", () => ({
   videoQueue: { add: vi.fn(() => Promise.resolve({ id: "queue-1" })) },
 }))
+// A refusal by the model's selected route, armed for one case: the quote's
+// consult and the run's admission both refuse; otherwise both pass through.
+const routeRefusal = vi.hoisted(() => ({ armed: null as null | (() => Error) }))
+vi.mock("../../billing/video-route-admission.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../billing/video-route-admission.js")>()
+  return {
+    ...actual,
+    quoteRoutedVideo: vi.fn(async (args: Parameters<typeof actual.quoteRoutedVideo>[0]) => {
+      if (routeRefusal.armed) throw routeRefusal.armed()
+      return actual.quoteRoutedVideo(args)
+    }),
+    admitRoutedVideo: vi.fn(async (args: Parameters<typeof actual.admitRoutedVideo>[0]) => {
+      if (routeRefusal.armed) throw routeRefusal.armed()
+      return actual.admitRoutedVideo(args)
+    }),
+  }
+})
 
 // The routes are imported once, before any case: the first case's time is
 // then its own work, not the module graph it would otherwise load cold (6 s
@@ -857,5 +876,36 @@ describe("/v1/video-to-video with no model named", () => {
     expect(name).toBe("video-to-video")
     expect(queued).toMatchObject({ provider: "wan", duration: "10", resolution: "1080p", videoUrl: CLIP })
     expect(queued).not.toHaveProperty("referenceVideoUrls")
+  })
+})
+
+describe("a request the model's selected route cannot take: the quote and the run give the same refusal", () => {
+  afterEach(() => { routeRefusal.armed = null })
+  const params = {
+    prompt: "make it night", provider: "seedance-2-5", resolution: "480p", duration: -1, aspectRatio: "adaptive",
+    referenceTaskType: "edit", draft: true, referenceVideoUrls: [CLIP],
+  }
+  it.each([
+    ["draft_edit", 422],
+    ["reference_unreadable", 422],
+    ["size_or_length", 422],
+    ["other", 422],
+    ["unavailable", 503],
+  ] as const)("%s: %s route_cannot_take_request, nothing held or queued", async (reason, status) => {
+    const { RouteCannotTakeRequestError, ROUTE_REFUSAL_MESSAGES } = await import("../../../lib/video-route-refusal.js")
+    const { videoQueue } = await import("../../../lib/queue.js")
+    routeRefusal.armed = () => new RouteCannotTakeRequestError("seedance-2-5:30s:480p-ref", reason, "not-accepted:some-route-code")
+    const app = await buildApp()
+    const q = await app.inject({ method: "POST", url: "/v1/quote", payload: { type: "generate-video", params } })
+    const run = await app.inject({ method: "POST", url: "/v1/generate-video", payload: params })
+    const body = { error: { code: "route_cannot_take_request", reason, message: ROUTE_REFUSAL_MESSAGES[reason], identifier: "seedance-2-5:30s:480p-ref" } }
+    expect(q.statusCode, q.body).toBe(status)
+    expect(q.json()).toEqual(body)
+    expect(run.statusCode, run.body).toBe(status)
+    expect(run.json()).toEqual(body)
+    // Never the operator's sentence, never the route's own code; never held, never sent anywhere.
+    for (const answer of [q.body, run.body]) expect(answer).not.toMatch(/price_not_configured|operator|model_pricing|some-route-code/)
+    expect(reserveSpy).not.toHaveBeenCalled()
+    expect(videoQueue.add).not.toHaveBeenCalled()
   })
 })
