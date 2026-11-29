@@ -1,6 +1,7 @@
 import { supabase } from "./supabase.js"
 import { MAX_CHILD_JOB_DEPTH } from "./public-job-data.js"
 import { deferRuleOf, deferredSettlementOf, listOpenDeferredChildren, planDeliveredChildren, resolveDeferredChild, type OpenDeferredChild } from "./deferred-child-settlement.js"
+import { deliveredTakesOf, planListedRun } from "./deferred-child-settlement-sweep.js"
 
 /**
  * A DELETE NEVER STRANDS A HELD STEP. `jobs.parent_job_id` is ON DELETE
@@ -14,7 +15,10 @@ import { deferRuleOf, deferredSettlementOf, listOpenDeferredChildren, planDelive
  * was decided but had not landed is settled instead, and a `"delivered"` step
  * of a run that COMPLETED is decided as the sweep decides it — charged when the
  * run's completion lists it among the files it delivered, released otherwise:
- * deleting a delivered video never gives its upscale back). Only the open ones
+ * deleting a delivered video never gives its upscale back; and an engine take
+ * of a run that COMPLETED naming the takes it delivered — a long clip's parts,
+ * `__deliveredTakes` — is decided as the sweep decides it, charged when named
+ * and released otherwise). Only the open ones
  * are read (migration 693's index), so a delete with nothing held costs one
  * small read.
  *
@@ -82,22 +86,33 @@ export async function heldChildrenInScope(scope: DeleteScopeForRelease): Promise
 }
 
 /**
- * The settle-or-release of each held `"delivered"` child whose run COMPLETED
- * (`planDeliveredChildren` on the run's output); every other child is absent.
+ * The settle-or-release of each held child whose run COMPLETED and decided it
+ * in its completion, as the sweep decides it: a `"delivered"` child by
+ * `planDeliveredChildren` on the run's output; an engine take by the takes the
+ * run named (`__deliveredTakes`, `planListedRun`) when it named any. Every
+ * other child is absent — released, as before (a single take, and a long
+ * clip's take whose run named none: the sweep never settles one either).
  * Null when the runs could not be read (each such child is then released).
  */
 async function deliveredDecisions(children: readonly OpenDeferredChild[]): Promise<Map<string, "settled" | "released"> | null> {
   const out = new Map<string, "settled" | "released">()
-  const delivered = children.filter((c) => c.parent_job_id && deferRuleOf(c) === "delivered" && deferredSettlementOf(c.held_completion_fields)?.state === "held")
-  if (delivered.length === 0) return out
+  const held = children.filter((c) => c.parent_job_id && deferredSettlementOf(c.held_completion_fields)?.state === "held")
+  if (held.length === 0) return out
+  const delivered = held.filter((c) => deferRuleOf(c) === "delivered")
+  const takes = held.filter((c) => deferRuleOf(c) !== "delivered")
   // trash-read: the runs about to be deleted, Trash included.
-  const { data, error } = await supabase.from("jobs").select("id, status, output_data").in("id", [...new Set(delivered.map((c) => c.parent_job_id!))])
+  const { data, error } = await supabase.from("jobs").select("id, status, output_data").in("id", [...new Set(held.map((c) => c.parent_job_id!))])
   if (error) return null
   for (const run of (data ?? []) as Array<{ id: string; status: string; output_data: unknown }>) {
     if (run.status !== "completed") continue
     const plan = planDeliveredChildren(run.output_data, delivered.filter((c) => c.parent_job_id === run.id))
     for (const id of plan.settle) out.set(id, "settled")
     for (const id of plan.release) out.set(id, "released")
+    const listed = deliveredTakesOf(run.output_data)
+    if (!listed) continue
+    const named = planListedRun(listed, takes.filter((c) => c.parent_job_id === run.id).map((c) => c.id))
+    for (const id of named.settle) out.set(id, "settled")
+    for (const id of named.release) out.set(id, "released")
   }
   return out
 }
@@ -129,8 +144,8 @@ export async function releaseHeldChildrenBeforeDelete(scope: DeleteScopeForRelea
   for (const child of children) {
     try {
       // A child already decided "settled" (its commit had not landed) is
-      // settled now; a delivered step of a completed run as that run decides;
-      // every other is released.
+      // settled now; a delivered step, or a take its completed run named, as
+      // that run decides; every other is released.
       const decided = deferredSettlementOf(child.held_completion_fields)?.state === "settled" ? "settled" : byRun?.get(child.id) ?? "released"
       const outcome = await resolveDeferredChild(child.id, decided, { reason: "its run was deleted", by: "delete" })
       if (outcome === "pending") console.error(`[ALERT] [deferred-settlement] held child ${child.id} could not be released before its delete — its hold stays reserved with no job`)

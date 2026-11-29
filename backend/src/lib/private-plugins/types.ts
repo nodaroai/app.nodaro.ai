@@ -4347,7 +4347,10 @@ export interface PluginCapabilities {
    * completion. A child left held is resolved by the host some minutes after
    * its parent ends — a completed run keeps ONE take charged: if one is
    * settled every other held take is released, else the latest is settled and
-   * the rest released; a failed or cancelled run's are released — and released
+   * the rest released; a run that delivers several takes names them in its
+   * completion under the server-only `__deliveredTakes` (a string array of
+   * child job ids), and then exactly the held takes it names are charged and
+   * every other one released; a failed or cancelled run's are released — and released
    * when its parent runs implausibly long (12 h) or is deleted. A failed deferred child
    * is refunded as before. Not honoured for a voiced video or outside Cloud.
    * False (or absent): an older host, whose route ignores the field and

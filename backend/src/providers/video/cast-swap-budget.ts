@@ -180,9 +180,11 @@ export const CAST_SWAP_LONG_CLIP_MS = LONG_CLIP_PLAN_MS + LONG_CLIP_JOIN_MS
 /**
  * Whether the job carries a long clip's plan (`longClip`, else `__longClip`) the engine would make (its
  * `parseLongClipPlan`): version 1, positive lengths and rate, and at least two parts, each starting where the
- * one before it ends. A preview never runs in parts.
+ * one before it ends. A preview never runs in parts. Also read by the deferred
+ * take sweep (lib/deferred-child-settlement-sweep.ts): such a run delivers
+ * several held takes, never one.
  */
-function carriesLongClip(data: object): boolean {
+export function carriesLongClip(data: object): boolean {
   const d = data as { longClip?: unknown; __longClip?: unknown; preview?: unknown }
   if (d.preview === true) return false
   const plan = d.longClip !== undefined ? d.longClip : d.__longClip
