@@ -725,6 +725,27 @@ describe("GET /v1/admin/jobs/:jobId", () => {
     expect(res.json().data.error_detail).toBe(words)
   })
 
+  // The records a routed video keeps on its input (server-only `__` keys, which
+  // no owner-facing job read returns) are what an admin opens the job page for.
+  it("returns a routed video's routing records in its input, as stored", async () => {
+    const input = {
+      type: "image-to-video", prompt: "a cat",
+      __videoRoute: { route: "alternate", routeId: "r1", priceId: "seedance-2-5:8s:720p", quotedUsd: 0.5, sig: "stamp-signature" },
+      __videoRouteOutcome: { route: "alternate", why: "accepted" },
+      __alternateRoute: { state: "failed", at: 1, routeId: "r1", taskRef: "route-task-ref", message: "the route's own words" },
+    }
+    const job = jobsChain({ data: { id: JOB_ID, status: "failed", input_data: input, user_id: VALID_UUID, usage_log_id: null, parent_job_id: null }, error: null })
+    const count = jobsChain({ data: null, error: null })
+    count.then = vi.fn().mockImplementation((resolve: (v: unknown) => void) => resolve({ count: 0, error: null }))
+    mockFrom.mockImplementation((table: string) => {
+      if (table !== "jobs") return jobsChain({ data: [], error: null })
+      return mockFrom.mock.calls.filter(([t]) => t === "jobs").length === 1 ? job : count
+    })
+    const res = await adminGet(`/v1/admin/jobs/${JOB_ID}`)
+    expect(res.statusCode).toBe(200)
+    expect(res.json().data.input_data).toEqual(input)
+  })
+
   it("a failed child count reads as unknown, never as none", async () => {
     const job = jobsChain({ data: { id: JOB_ID, status: "completed", user_id: VALID_UUID }, error: null })
     const count = jobsChain({ data: null, error: null })
