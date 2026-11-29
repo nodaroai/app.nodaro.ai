@@ -1,5 +1,19 @@
 # @nodaro/sdk
 
+## 2.85.0
+
+### Minor Changes
+
+- 4293f38: New Generate Image preset, Character Pack for Video: six clean face and full body views from a face photo and an optional full body photo, on an even grid that splits into separate references. Factory presets can now say which photos they work from (`references`) and which grid of views they make (`sheet`).
+- 59ba3b2: `generate-image` takes `sourcePresetId`: a label saying which preset the request was made from, kept on the job as `input_data.sourcePresetId`. A call with `presetId` records it by itself.
+- eb9a683: `split-image` takes `rowCut: "gap"`: cut between rows at the empty band the sheet really has, instead of at equal heights. The answer's `rowsFound` says whether every boundary had one.
+
+### Patch Changes
+
+- 61cf1bb: Docs of `split-image`: `rowCut: "gap"` cuts an image taller than 8,192 pixels at equal heights, and an image over 60 MB or 100 million pixels is refused.
+- Updated dependencies [4293f38]
+  - @nodaro/prompts@1.63.0
+
 ## 2.84.0
 
 ### Minor Changes
