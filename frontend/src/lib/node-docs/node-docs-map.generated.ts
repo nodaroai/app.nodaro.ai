@@ -2,7 +2,7 @@
 import type { NodeDocsSection } from "./node-docs"
 
 /** The date the docs site produced the snapshot. */
-export const NODE_DOCS_SNAPSHOT_DATE = "2026-11-13"
+export const NODE_DOCS_SNAPSHOT_DATE = "2026-11-29"
 
 /** The sections each node's page has, in page order. */
 export const NODE_DOCS_SECTIONS: Readonly<Record<string, readonly NodeDocsSection[]>> = {
@@ -36,13 +36,13 @@ export const NODE_DOCS_SECTIONS: Readonly<Record<string, readonly NodeDocsSectio
   "cinematic-avatar": ["when-to-use", "quick-start", "inputs", "settings", "credits", "tips", "faq"],
   "lip-sync": ["when-to-use", "quick-start", "inputs", "settings", "models", "credits", "tips", "api", "faq"],
   "speech-to-video": ["when-to-use", "quick-start", "inputs", "settings", "credits", "tips", "faq"],
-  "motion-transfer": ["when-to-use", "quick-start", "inputs", "settings", "models", "credits", "tips", "faq"],
-  "face-swap": ["when-to-use", "quick-start", "inputs", "settings", "troubleshooting", "credits", "tips", "faq"],
+  "motion-transfer": ["when-to-use", "quick-start", "inputs", "settings", "limits", "models", "credits", "tips", "faq"],
+  "face-swap": ["when-to-use", "quick-start", "inputs", "settings", "troubleshooting", "limits", "credits", "tips", "faq"],
   "extend-video": ["when-to-use", "quick-start", "inputs", "settings", "models", "credits", "tips", "api", "faq"],
-  "edit-video-pro": ["when-to-use", "quick-start", "inputs", "settings", "models", "credits", "tips", "faq"],
+  "edit-video-pro": ["when-to-use", "quick-start", "inputs", "settings", "models", "credits", "api", "tips", "faq"],
   "video-retake": ["when-to-use", "quick-start", "inputs", "settings", "models", "credits", "limits", "tips", "faq"],
   "video-to-video": ["when-to-use", "quick-start", "inputs", "settings", "models", "credits", "tips", "api", "faq"],
-  "switchx": ["when-to-use", "quick-start", "inputs", "settings", "limits", "credits", "tips", "faq"],
+  "switchx": ["when-to-use", "quick-start", "inputs", "settings", "limits", "credits", "api", "tips", "faq"],
   "video-depth": ["when-to-use", "quick-start", "inputs", "outputs", "settings", "models", "credits", "tips", "troubleshooting", "api", "faq"],
   "video-mask": ["when-to-use", "quick-start", "inputs", "outputs", "settings", "limits", "credits", "tips", "troubleshooting", "api", "faq"],
   "trim-video": ["when-to-use", "quick-start", "inputs", "credits", "tips", "faq"],
@@ -76,7 +76,7 @@ export const NODE_DOCS_SECTIONS: Readonly<Record<string, readonly NodeDocsSectio
   "motion-graphics": ["when-to-use", "quick-start", "inputs", "outputs", "settings", "credits", "tips", "faq"],
   "after-effects": ["when-to-use", "quick-start", "inputs", "settings", "credits", "tips", "faq"],
   "lottie-overlay": ["when-to-use", "quick-start", "inputs", "settings", "credits", "tips", "faq"],
-  "add-captions": ["when-to-use", "quick-start", "inputs", "settings", "credits", "tips", "troubleshooting", "faq"],
+  "add-captions": ["when-to-use", "quick-start", "inputs", "settings", "limits", "credits", "tips", "troubleshooting", "faq"],
   "render-video": ["when-to-use", "quick-start", "inputs", "settings", "credits", "tips", "api", "faq"],
   "video-overlay": ["when-to-use", "quick-start", "inputs", "limits", "credits", "tips", "faq"],
   "generate-3d-scene": ["when-to-use", "quick-start", "inputs", "settings", "credits", "tips", "troubleshooting", "api", "faq"],
@@ -100,7 +100,7 @@ export const NODE_DOCS_SECTIONS: Readonly<Record<string, readonly NodeDocsSectio
   "reference-audio": ["when-to-use", "quick-start", "outputs", "settings", "tips", "troubleshooting", "faq"],
   "text-to-speech": ["when-to-use", "quick-start", "inputs", "settings", "models", "credits", "tips", "troubleshooting", "api", "faq"],
   "text-to-dialogue": ["when-to-use", "quick-start", "inputs", "settings", "limits", "models", "credits", "tips", "api", "faq"],
-  "voice-changer": ["when-to-use", "quick-start", "inputs", "settings", "models", "tips", "troubleshooting", "api", "faq"],
+  "voice-changer": ["when-to-use", "quick-start", "inputs", "settings", "models", "credits", "limits", "tips", "troubleshooting", "api", "faq"],
   "voice-changer-pro": ["when-to-use", "quick-start", "inputs", "settings", "credits", "tips", "troubleshooting", "api", "faq"],
   "voice-design": ["when-to-use", "quick-start", "inputs", "settings", "models", "tips", "api", "faq"],
   "voice-remix": ["when-to-use", "quick-start", "inputs", "settings", "tips", "api", "faq"],
@@ -112,13 +112,13 @@ export const NODE_DOCS_SECTIONS: Readonly<Record<string, readonly NodeDocsSectio
   "suno-extend": ["when-to-use", "quick-start", "inputs", "settings", "tips", "troubleshooting", "faq"],
   "suno-mashup": ["when-to-use", "quick-start", "inputs", "settings", "tips", "faq"],
   "suno-replace-section": ["when-to-use", "quick-start", "inputs", "settings", "tips", "faq"],
-  "suno-add-vocals": ["when-to-use", "quick-start", "inputs", "settings", "tips", "faq"],
-  "suno-add-instrumental": ["when-to-use", "quick-start", "inputs", "settings", "tips", "faq"],
+  "suno-add-vocals": ["when-to-use", "quick-start", "inputs", "settings", "credits", "tips", "faq"],
+  "suno-add-instrumental": ["when-to-use", "quick-start", "inputs", "settings", "credits", "tips", "faq"],
   "suno-upload-extend": ["when-to-use", "quick-start", "inputs", "settings", "tips", "faq"],
   "suno-style-boost": ["when-to-use", "quick-start", "inputs", "settings", "tips", "faq"],
-  "suno-convert-wav": ["when-to-use", "quick-start", "inputs", "settings", "tips", "faq"],
+  "suno-convert-wav": ["when-to-use", "quick-start", "inputs", "settings", "tips", "api", "faq"],
   "text-to-audio": ["when-to-use", "quick-start", "inputs", "settings", "models", "credits", "tips", "api", "faq"],
-  "audio-isolation": ["when-to-use", "quick-start", "inputs", "settings", "models", "tips", "api", "faq"],
+  "audio-isolation": ["when-to-use", "quick-start", "inputs", "settings", "models", "credits", "limits", "tips", "api", "faq"],
   "audio-separation": ["when-to-use", "quick-start", "inputs", "settings", "credits", "tips", "api", "faq"],
   "suno-separate": ["when-to-use", "quick-start", "inputs", "settings", "credits", "tips", "api", "faq"],
   "silence-detect": ["when-to-use", "quick-start", "inputs", "settings", "credits", "tips", "api", "faq"],
@@ -150,6 +150,7 @@ export const NODE_DOCS_SECTIONS: Readonly<Record<string, readonly NodeDocsSectio
   "web-scrape": ["when-to-use", "quick-start", "credits", "tips", "api", "faq"],
   "site-capture": ["when-to-use", "quick-start", "settings", "inputs", "outputs", "credits", "tips", "troubleshooting", "api", "faq"],
   "meta-ads-scrape": ["when-to-use", "quick-start", "settings", "inputs", "outputs", "credits", "tips", "troubleshooting", "api", "faq"],
+  "instagram-scrape": ["when-to-use", "quick-start", "settings", "inputs", "outputs", "credits", "tips", "troubleshooting", "api", "faq"],
   "youtube-video": ["when-to-use", "quick-start", "outputs", "tips", "api", "faq"],
   "telegram-channel-feed": ["when-to-use", "quick-start", "settings", "outputs", "credits", "limits", "tips", "faq"],
   "rss-feed": ["faq"],
