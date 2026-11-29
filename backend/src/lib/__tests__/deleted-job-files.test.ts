@@ -154,8 +154,12 @@ vi.mock("../../utils/file-validation.js", () => ({
 }))
 vi.mock("../config.js", async (orig) => {
   const real = await orig<{ config: Record<string, unknown> }>()
-  return { ...real, config: { ...real.config, R2_PUBLIC_URL: "https://cdn.test", R2_PUBLIC_FALLBACK_DOMAIN: "media.test" } }
+  // The removal of a deleted job's result files is on here (a deployment that
+  // never set DELETED_JOB_FILE_REMOVAL has it off: the tests of that say so).
+  return { ...real, config: { ...real.config, R2_PUBLIC_URL: "https://cdn.test", R2_PUBLIC_FALLBACK_DOMAIN: "media.test", DELETED_JOB_FILE_REMOVAL: "on" } }
 })
+
+import { config } from "../config.js"
 
 import type { DeferralWrite } from "../deleted-job-file-deferral.js"
 import { UNCHECKED_FAILED_AT } from "../storage-delete.js"
@@ -203,6 +207,7 @@ beforeEach(() => {
   h.deferralError = null
   h.usage = []
   h.rpcCalls = []
+  ;(config as Record<string, unknown>).DELETED_JOB_FILE_REMOVAL = "on"
   _resetRecordedFilesReportForTests()
 })
 
@@ -525,6 +530,102 @@ describe("a deleted job's deliverables (migration 799)", () => {
     } finally {
       warn.mockRestore()
     }
+  })
+})
+
+describe("with the removal of result files switched off (DELETED_JOB_FILE_REMOVAL, off unless set)", () => {
+  const switchOff = (mode: "off" | undefined = "off") => { (config as Record<string, unknown>).DELETED_JOB_FILE_REMOVAL = mode }
+  /** A job with a kept original and a raw clip beside its preview and thumbnail, all answered (migration 799 applied). */
+  const full = () => ({
+    deleted: true,
+    baseUrls: [],
+    storedBytesByOwner: {},
+    recordedFilesByJob: { [JOB]: { recorded: [ORIGINAL, RAW], named: [`${CDN}/${PREVIEW}`] } },
+    deliverablesByJob: { [JOB]: { owner: OWNER, files: [`${CDN}/${PREVIEW}`, `${CDN}/${THUMB}`], filing: { completed: true, child: false, cleaned: false, output: { videoUrl: `${CDN}/${PREVIEW}` } } } },
+  })
+
+  it.each([["off" as const], [undefined]])("%s: only the recorded files go; the preview and the thumbnail are never asked about, sized, deleted or given back", async (mode) => {
+    switchOff(mode)
+    h.charges = new Map([[PREVIEW, 5000], [THUMB, 300]])
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      const outcome = await remove(full())
+      expect([...outcome.removed].sort()).toEqual([ORIGINAL, RAW].sort())
+      expect(h.bucket.flat().sort()).toEqual([ORIGINAL, RAW].sort())
+      expect([...outcome.kept]).toEqual([])
+      expect([...outcome.givenBack]).toEqual([])
+      expect(h.usage).toEqual([])
+      // The deliverable check's lookups are never made.
+      expect(h.rpcCalls.some(([fn]) => fn === "file_tokens_named_anywhere" || fn === "in_flight_rows_naming")).toBe(false)
+      // Nor is the database reported as one that lacks the answer.
+      expect(warn.mock.calls.filter((c) => String(c[0]).includes("migration 799"))).toEqual([])
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it("is the removal of a delete that answered no deliverables: the same files go, the same stay", async () => {
+    const { deliverablesByJob: _none, ...before799 } = full()
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      const asBefore = await remove(before799)
+      const sentBefore = h.bucket.flat().sort()
+      h.bucket = []
+      switchOff()
+      const off = await remove(full())
+      expect({ removed: [...off.removed].sort(), kept: [...off.kept], failed: off.failed, givenBack: [...off.givenBack] })
+        .toEqual({ removed: [...asBefore.removed].sort(), kept: [...asBefore.kept], failed: asBefore.failed, givenBack: [...asBefore.givenBack] })
+      expect(h.bucket.flat().sort()).toEqual(sentBefore)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it("an original the job delivered as its result stays, as it did before deliverables were removed", async () => {
+    switchOff()
+    const outcome = await remove({
+      deleted: true,
+      baseUrls: [],
+      storedBytesByOwner: {},
+      recordedFilesByJob: { [JOB]: { recorded: [ORIGINAL], named: [`${CDN}/${ORIGINAL}`] } },
+      deliverablesByJob: { [JOB]: { owner: OWNER, files: [`${CDN}/${ORIGINAL}`] } },
+    })
+    expect([...outcome.kept]).toEqual([[ORIGINAL, "delivered"]])
+    expect(h.bucket).toEqual([])
+  })
+
+  it("the recorded files keep their own rules: a Library item of the preview keeps the original, never the raw clip", async () => {
+    switchOff()
+    h.assets = [{ id: "a1", r2_key: PREVIEW, job_id: null }]
+    const outcome = await remove(full())
+    expect(outcome.kept.get(ORIGINAL)).toBe("library")
+    expect(outcome.removed).toEqual([RAW])
+  })
+
+  it.each([["off" as const], [undefined]])("%s: nothing is written on the retry list ahead of the check, not for a recorded file either", async (mode) => {
+    switchOff(mode)
+    expect(await deferDeletedJobFiles(full())).toEqual({ status: "none" })
+    expect(h.deferralWrites).toBe(0)
+    expect(h.deferred).toEqual([])
+  })
+
+  it("a recorded file whose delete storage does not confirm is recorded after its check, as a job-delete", async () => {
+    switchOff()
+    h.bucketFails = new Set([RAW])
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      const outcome = await remove(full())
+      expect(outcome.failed).toEqual([RAW])
+      expect(h.retries).toEqual([expect.objectContaining({ r2_key: RAW, source: "job-delete", job_id: JOB })])
+      expect(h.deferred).toEqual([])
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it("on: the same answer takes the preview and the thumbnail too", async () => {
+    const outcome = await remove(full())
+    expect([...outcome.removed].sort()).toEqual([ORIGINAL, PREVIEW, RAW, THUMB].sort())
   })
 })
 

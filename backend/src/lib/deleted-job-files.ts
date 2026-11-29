@@ -75,6 +75,14 @@
  * A process that stops in between leaves the records, and the retry pass —
  * which runs the same check — finishes the removal and the give-back.
  *
+ * SWITCHED PER DEPLOYMENT (`DELETED_JOB_FILE_REMOVAL`,
+ * lib/deleted-job-file-removal-setting.ts; off unless set). Off, the delete's
+ * deliverables are read as not answered, which is this file as it was before
+ * migration 799: only a recorded file its output does not name is removed
+ * (migration 736's rules), a delivered one stays, nothing is given back here,
+ * and nothing is written on the retry list ahead of the check. The funnel
+ * then waits for the removal inside the request, as it did then.
+ *
  * Never throws, and never blocks or fails the delete that called it.
  */
 import { supabase } from "./supabase.js"
@@ -86,6 +94,7 @@ import { relayOwnedKeysStrict } from "./asset-delete.js"
 import { urlsLinkedByJobsSince } from "./job-output-references.js"
 import { deleteKeysRecordingFailures, isRetryableDeleteKey, keyFailures, publicUrlOfKey, recordFailedDeletes } from "./storage-delete.js"
 import { storageDeletesSkipped } from "./storage-deletes-setting.js"
+import { deletedJobFileRemovalOn } from "./deleted-job-file-removal-setting.js"
 import { isKeptOriginalKey, previewKeyOfKeptOriginal } from "./video-original-keys.js"
 import { restrictedKeyOfAddress } from "./content-restriction-address.js"
 import { deliverablesStillInUse, type DeliverableKeptBecause } from "./deleted-job-deliverables.js"
@@ -350,7 +359,7 @@ async function recordedFilesKept(
 /** What a delete's answer leaves to remove: each file, its job, and whose storage gets its charge back. */
 export interface DeletedJobCandidates {
   readonly recorded: readonly DeletedJobFiles[]
-  /** Undefined when the delete answered no deliverables (migration 799 not applied). */
+  /** Undefined when the delete answered no deliverables (migration 799 not applied), or their removal is off on this deployment. */
   readonly deliverables: readonly DeletedJobDeliverables[] | undefined
   /** Recorded files under 736's rules (not delivered, not a deliverable). */
   readonly recordedKeys: readonly string[]
@@ -366,12 +375,15 @@ export interface DeletedJobCandidates {
 /**
  * The files a delete's answer leaves to remove (see the note at the top), or
  * undefined when the delete answered no recorded files (migration 736 not
- * applied). Pure: the deferral and the removal read the same list.
+ * applied). Reads nothing but the answer and the deployment's switch
+ * (`deletedJobFileRemovalOn`): the deferral and the removal read the same
+ * list. With the switch off no deliverable is on it: a recorded file the job
+ * delivered is `delivered`, kept, and the rest are `recordedKeys`.
  */
 export function deletedJobCandidates(answer: unknown): DeletedJobCandidates | undefined {
   const recorded = recordedFilesOf(answer)
   if (recorded === undefined) return undefined
-  const deliverables = deliverablesOf(answer)
+  const deliverables = deletedJobFileRemovalOn() ? deliverablesOf(answer) : undefined
   const jobOfKey = new Map<string, string>()
   const deliverableKeys = new Set<string>()
   const ownerToCharge = new Map<string, string>()
@@ -409,13 +421,14 @@ export function deletedJobCandidates(answer: unknown): DeletedJobCandidates | un
  * (lib/deleted-job-file-deferral.ts), with whose storage gets a deliverable's
  * charge back: what the retry pass finishes when the removal below never runs
  * or never ends. `none` when nothing is written (the deployment deletes
- * nothing, the delete answered nothing to remove, the write failed);
+ * nothing, or has the removal of a deleted job's result files switched off;
+ * the delete answered nothing to remove; the write failed);
  * `unsupported` on a database without migration 863, where nothing is written
  * either. Never throws.
  */
 export async function deferDeletedJobFiles(answer: unknown, logger?: Logger): Promise<DeferralWrite> {
   try {
-    if (storageDeletesSkipped()) return NO_DEFERRAL
+    if (storageDeletesSkipped() || !deletedJobFileRemovalOn()) return NO_DEFERRAL
     const candidates = deletedJobCandidates(answer)
     if (!candidates) return NO_DEFERRAL
     const keys = [...new Set([...candidates.recordedKeys, ...candidates.deliverableKeys])].filter((key) => isRetryableDeleteKey(key))
@@ -473,7 +486,7 @@ export async function removeDeletedJobsFiles(
     warnOnce(RECORDED_FILES_FIELD, opts.logger, scope, "the delete answered no recorded files (migration 736 not applied): the deleted jobs' files stay in storage")
     return outcome()
   }
-  if (candidates.deliverables === undefined) {
+  if (candidates.deliverables === undefined && deletedJobFileRemovalOn()) {
     warnOnce(DELIVERABLES_FIELD, opts.logger, scope, "the delete answered no deliverables (migration 799 not applied): the deleted jobs' previews, images and other results stay in storage")
   }
   const { recorded, recordedKeys, deliverableKeys, jobOfKey, ownerToCharge } = candidates

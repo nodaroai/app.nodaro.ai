@@ -20,6 +20,8 @@ const h = vi.hoisted(() => {
     upsertAnswers: [] as Answer[],
     /** The columns each claim asked back. */
     claimColumns: [] as string[],
+    /** The filters each read asked beyond the usual ones (a source left out). */
+    readFilters: [] as unknown[][],
     updateAnswer: { data: null, error: null } as Answer,
     deleteAnswer: { data: null, error: null } as Answer,
     upserts: [] as Array<{ rows: unknown; opts: unknown }>,
@@ -36,11 +38,20 @@ const h = vi.hoisted(() => {
   const from = vi.fn((table: string) => {
     if (table !== "storage_delete_retries") throw new Error(`unexpected table ${table}`)
     const read: Record<string, unknown> = {}
+    /** The source a read leaves out (`.neq("source", …)`), as the database would. */
+    let readWithout: unknown
+    const sourceIsNot = (source: unknown) => (r: unknown) => source === undefined || (r as { source?: unknown } | null)?.source !== source
     read.is = vi.fn(() => read)
+    read.neq = vi.fn((col: string, value: unknown) => {
+      state.readFilters.push(["neq", col, value])
+      if (col === "source") readWithout = value
+      return read
+    })
     read.or = vi.fn(() => read)
     read.order = vi.fn(() => read)
     read.limit = vi.fn(() => {
-      const answer = state.selectAnswers.shift() ?? { data: [], error: null }
+      const canned = state.selectAnswers.shift() ?? { data: [], error: null }
+      const answer = Array.isArray(canned.data) ? { ...canned, data: canned.data.filter(sourceIsNot(readWithout)) } : canned
       state.lastRead = (answer.data as unknown[] | null) ?? []
       return resolved(answer)
     })
@@ -55,20 +66,29 @@ const h = vi.hoisted(() => {
         // A counted failure: update(...).eq(r2_key).eq(last_attempt_at)
         const filters: unknown[][] = []
         const claim: Record<string, unknown> = {}
+        /** The source a claim leaves out, and the keys it names: applied when it runs (`select`). */
+        let claimWithout: unknown
+        let claimKeys: string[] = []
         claim.is = vi.fn((...a: unknown[]) => { filters.push(["is", ...a]); return claim })
+        claim.neq = vi.fn((...a: unknown[]) => {
+          filters.push(["neq", ...a])
+          if (a[0] === "source") claimWithout = a[1]
+          return claim
+        })
         claim.or = vi.fn((...a: unknown[]) => { filters.push(["or", ...a]); return claim })
         claim.select = vi.fn((columns: string) => {
           state.claimColumns.push(columns)
-          const answer = state.claimAnswers.shift() ?? { data: state.lastRead, error: null }
+          for (const k of claimKeys) {
+            const r = state.table?.get(k)
+            if (r && sourceIsNot(claimWithout)(r)) state.table!.set(k, { ...r, ...values })
+          }
+          const answer = state.claimAnswers.shift() ?? { data: state.lastRead.filter(sourceIsNot(claimWithout)), error: null }
           return resolved(answer)
         })
         return {
           in: vi.fn((_col: string, keys: unknown) => {
             state.claims.push({ values, keys, filters })
-            for (const k of keys as string[]) {
-              const r = state.table?.get(k)
-              if (r) state.table!.set(k, { ...r, ...values })
-            }
+            claimKeys = keys as string[]
             return claim
           }),
           eq: vi.fn((_col: string, key: unknown) => ({
@@ -95,8 +115,13 @@ const h = vi.hoisted(() => {
   return {
     state,
     from,
-    /** Mutable: a test sets STORAGE_DELETES on it, and beforeEach resets it. */
-    config: { R2_PUBLIC_URL: "https://cdn.example.com", STORAGE_DELETES: "on" },
+    /**
+     * Mutable: a test sets STORAGE_DELETES or DELETED_JOB_FILE_REMOVAL on it, and
+     * beforeEach resets both. The removal of a deleted job's result files is on
+     * here (a deployment that never set it has it off: the tests of that are
+     * named so).
+     */
+    config: { R2_PUBLIC_URL: "https://cdn.example.com", STORAGE_DELETES: "on", DELETED_JOB_FILE_REMOVAL: "on" },
     batchDeleteFromR2: vi.fn(),
     deleteFromR2: vi.fn(),
     headR2Object: vi.fn(),
@@ -201,6 +226,7 @@ beforeEach(() => {
     upsertAnswer: { data: null, error: null },
     upsertAnswers: [],
     claimColumns: [],
+    readFilters: [],
     updateAnswer: { data: null, error: null },
     deleteAnswer: { data: null, error: null },
     upserts: [],
@@ -212,6 +238,7 @@ beforeEach(() => {
     storageConfigured: true,
   })
   h.config.STORAGE_DELETES = "on"
+  h.config.DELETED_JOB_FILE_REMOVAL = "on"
   h.keysHeldByOtherLibraryRows.mockResolvedValue(new Set())
   h.deletableKeys.mockImplementation(async (keys: string[]) => keys)
   h.batchDeleteFromR2.mockImplementation(async (keys: string[]) => ({ deleted: keys.length, errors: 0, notDeleted: [] }))
@@ -418,6 +445,68 @@ describe("retryFailedStorageDeletes", () => {
     expect(h.blankUrlsInEveryJobOutput).not.toHaveBeenCalled()
     expect(warnLog).toHaveBeenCalledWith(expect.stringContaining("STORAGE_DELETES=skip"))
     warnLog.mockRestore()
+  })
+
+  describe("with the removal of a deleted job's result files switched off (DELETED_JOB_FILE_REMOVAL, off unless set)", () => {
+    // Two deployments can share this list. One that has the removal off must
+    // leave every "job-delete" record exactly as it is: a record another
+    // deployment wrote ahead of its check names a file nothing has checked,
+    // and a claim's stamp would hide it from that deployment's pass for a day.
+    const OTHER = "images/00000000-0000-4000-8000-0000000000bb.png"
+    const OTHER_URL = `https://cdn.example.com/${OTHER}`
+    const OWNER = "00000000-0000-4000-8000-0000000000cc"
+    const jobDelete = { ...row(2, KEY, URL_, JOB, RECORDED_AT, "job-delete"), last_attempt_at: "2026-10-03T00:00:00Z", give_back_to: OWNER }
+    const other = { ...row(0, OTHER, OTHER_URL, null, RECORDED_AT, "retention"), last_attempt_at: null }
+
+    it.each([["off"], [undefined]])("%s: a job-delete record is neither read nor claimed, and keeps its attempts and last attempt; another source's record in the same batch is retried", async (mode) => {
+      ;(h.config as Record<string, unknown>).DELETED_JOB_FILE_REMOVAL = mode
+      const table = new Map<string, Record<string, unknown>>([[KEY, { ...jobDelete }], [OTHER, { ...other }]])
+      h.state.table = table
+      h.state.selectAnswers = [{ data: [jobDelete, other], error: null }]
+
+      const result = await retryFailedStorageDeletes()
+
+      expect(h.state.readFilters).toEqual([["neq", "source", "job-delete"]])
+      expect(h.state.claims).toHaveLength(1)
+      expect(h.state.claims[0]!.keys).toEqual([OTHER])
+      expect(h.state.claims[0]!.filters).toContainEqual(["neq", "source", "job-delete"])
+      // The deleted job's file: not checked, not sized, not deleted, not given back, its record untouched.
+      expect(h.deliverablesStillInUse).not.toHaveBeenCalled()
+      expect(h.headR2Object).toHaveBeenCalledTimes(1)
+      expect(h.headR2Object).toHaveBeenCalledWith(OTHER)
+      expect(h.batchDeleteFromR2).toHaveBeenCalledWith([OTHER])
+      expect(usage.calls).toEqual([])
+      expect(table.get(KEY)).toEqual(jobDelete)
+      expect(h.state.deletes).toEqual([OTHER])
+      expect(h.state.updates).toEqual([])
+      expect(result).toEqual({ retried: 1, deleted: 1, failed: 0, gaveUp: 0, released: 0, errors: 0 })
+    })
+
+    it("a key that became a deleted job's between the read and the claim is not claimed either", async () => {
+      h.config.DELETED_JOB_FILE_REMOVAL = "off"
+      // Read as another source's; a delete for good on another deployment has recorded it since.
+      const table = new Map<string, Record<string, unknown>>([[KEY, { ...jobDelete }]])
+      h.state.table = table
+      h.state.selectAnswers = [{ data: [{ ...jobDelete, source: "retention" }], error: null }]
+      h.state.claimAnswers = [{ data: [], error: null }]
+
+      const result = await retryFailedStorageDeletes()
+
+      expect(table.get(KEY)).toEqual(jobDelete)
+      expect(h.batchDeleteFromR2).not.toHaveBeenCalled()
+      expect(result).toEqual({ retried: 0, deleted: 0, failed: 0, gaveUp: 0, released: 0, errors: 0 })
+    })
+
+    it("on: a job-delete record is read and claimed like any other (no source is left out)", async () => {
+      h.state.selectAnswers = [{ data: [jobDelete], error: null }]
+
+      await retryFailedStorageDeletes()
+
+      expect(h.state.readFilters).toEqual([])
+      expect(h.state.claims[0]!.keys).toEqual([KEY])
+      expect(h.state.claims[0]!.filters).not.toContainEqual(["neq", "source", "job-delete"])
+      expect(h.deliverablesStillInUse).toHaveBeenCalledTimes(1)
+    })
   })
 
   it("a retried delete that succeeds blanks the file's links everywhere, then drops the record", async () => {

@@ -25,6 +25,7 @@
  * plain stub) reads as `on`.
  */
 import { config } from "./config.js"
+import { deletedJobFileRemovalBootLine } from "./deleted-job-file-removal-setting.js"
 
 /** What a skipped delete's warning says. */
 export const STORAGE_DELETES_OFF = "storage deletes are off on this deployment (STORAGE_DELETES=skip)"
@@ -59,11 +60,14 @@ export function storageDeletesBootLine(processName: string): string | null {
 }
 
 /**
- * Logs `storageDeletesBootLine` when deletes are off; nothing otherwise. Called
- * by every process entry (backend/src/<name>.ts) as it starts, with the name
- * start.sh starts it by (lib/__tests__/storage-deletes-boot-processes.test.ts).
+ * Logs `storageDeletesBootLine` when deletes are off, and always the line that
+ * says whether a deleted job's result files are removed here
+ * (`deletedJobFileRemovalBootLine`, lib/deleted-job-file-removal-setting.ts).
+ * Called by every process entry (backend/src/<name>.ts) as it starts, with the
+ * name start.sh starts it by (lib/__tests__/storage-deletes-boot-processes.test.ts).
  */
 export function logStorageDeletesAtBoot(processName: string): void {
   const line = storageDeletesBootLine(processName)
   if (line) console.warn(line)
+  console.warn(deletedJobFileRemovalBootLine(processName))
 }

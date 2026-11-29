@@ -11,6 +11,7 @@ import { hasCredits } from "./config.js"
 import type { DeleteScopeForRelease } from "./deferred-child-delete.js"
 import { deferDeletedJobFiles, removeDeletedJobsFiles } from "./deleted-job-files.js"
 import type { DeferralWrite } from "./deleted-job-file-deferral.js"
+import { deletedJobFileRemovalOn } from "./deleted-job-file-removal-setting.js"
 
 interface WorkflowDeleteLogger {
   warn(fields: Record<string, unknown>, message: string): void
@@ -204,8 +205,12 @@ async function deleteWithPrivateMedia(args: {
   // files; on a database with migration 863 only): a process that stops before
   // the removal ends leaves them to the retry pass, which finishes the removal
   // and the give-back.
+  // With the removal of result files switched off on this deployment
+  // (DELETED_JOB_FILE_REMOVAL), nothing is written on the retry list and only
+  // the recorded files go, inside the request: as before that removal existed,
+  // when nothing but the request made sure they went.
   const deferral = await deferDeletedJobFiles(data, args.logger)
-  if (args.waitForFileRemoval) await removeNow(data, args.logger, args.scope, deferral)
+  if (args.waitForFileRemoval || !deletedJobFileRemovalOn()) await removeNow(data, args.logger, args.scope, deferral)
   else removeDeletedJobFilesLater(data, args.logger, args.scope, deferral)
 
   const keys = new Set<string>()

@@ -52,6 +52,14 @@
  * the owner when another source records the key). A pass that stops between
  * its delete and the give-back gives nothing back.
  *
+ * With the removal of a deleted job's result files switched off on this
+ * deployment (`DELETED_JOB_FILE_REMOVAL`,
+ * lib/deleted-job-file-removal-setting.ts), a "job-delete" record is not read
+ * and not claimed: it stays exactly as it is (its attempts, its last attempt,
+ * its owner), for a deployment sharing this database where the removal is on,
+ * or for this one once it is. Not filtered after the claim: a claim stamps the
+ * record, which would hide it from that other deployment's pass for a day.
+ *
  * A record its delete wrote BEFORE the check carries no failure moment
  * (`failed_at` is `UNCHECKED_FAILED_AT`, lib/storage-delete.ts, so that a
  * retry pass from before these records existed keeps its file). Wherever this
@@ -113,6 +121,7 @@ import { isMissingColumnError, isMissingTableError } from "./postgrest-errors.js
 import { isRetryableDeleteKey, recordMomentOf, STORAGE_DELETE_RETRIES_TABLE as TABLE, type DeleteSource } from "./storage-delete.js"
 import { STORAGE_DELETES_OFF, storageDeletesSkipped } from "./storage-deletes-setting.js"
 import { DeliverableLookupUnavailableError, deliverablesStillInUse } from "./deleted-job-deliverables.js"
+import { deletedJobFileRemovalOn } from "./deleted-job-file-removal-setting.js"
 import { keyStem } from "./job-key-family.js"
 
 /**
@@ -120,6 +129,9 @@ import { keyStem } from "./job-key-family.js"
  * user's own deletes that checked job links on their first try.
  */
 const GUARDED_BY_NEWER_JOB_LINKS: ReadonlySet<string> = new Set<DeleteSource>(["asset", "media", "job-delete"])
+
+/** The source of a deleted job's file (lib/deleted-job-files.ts). */
+const JOB_DELETE_SOURCE: DeleteSource = "job-delete"
 
 /** Retries per file before the pass logs it and gives up. */
 export const MAX_DELETE_RETRIES = 5
@@ -208,12 +220,12 @@ export async function retryFailedStorageDeletes(): Promise<RetryResult> {
   let errors = 0
   /** Whether this database has `give_back_to` (cleared for the rest of the pass, which goes on without it, when it does not). */
   let ownerColumn = true
+  /** Whether "job-delete" records are left out of this pass (see the note at the top). */
+  const jobDeleteWaits = !deletedJobFileRemovalOn()
 
   for (let batch = 0; batch < MAX_BATCHES_PER_PASS; batch++) {
-    const { data, error } = await supabase
-      .from(TABLE)
-      .select("r2_key")
-      .is("gave_up_at", null)
+    const unfinished = supabase.from(TABLE).select("r2_key").is("gave_up_at", null)
+    const { data, error } = await (jobDeleteWaits ? unfinished.neq("source", JOB_DELETE_SOURCE) : unfinished)
       // Not a record tried within the last day (this pass's included).
       .or(due)
       .order("created_at", { ascending: true })
@@ -232,14 +244,15 @@ export async function retryFailedStorageDeletes(): Promise<RetryResult> {
     // claimed since the read is not returned here. The stamp is this pass's
     // mark on the row: the attempt it counts names it.
     const claimedAt = new Date().toISOString()
-    const claim = (columns: string) =>
-      supabase
+    const claim = (columns: string) => {
+      const mine = supabase
         .from(TABLE)
         .update({ last_attempt_at: claimedAt })
         .in("r2_key", read.map((r) => r.r2_key))
         .is("gave_up_at", null)
-        .or(due)
-        .select(columns)
+      // Asked again here: a key read as another source's may be a deleted job's by now.
+      return (jobDeleteWaits ? mine.neq("source", JOB_DELETE_SOURCE) : mine).or(due).select(columns)
+    }
     let claimed = await claim(ownerColumn ? RETRY_COLUMNS_WITH_OWNER : RETRY_COLUMNS_BASE)
     // A database without migration 863 yet: the claim did not run, so it is made
     // again without the column (and nothing is given back on this database).

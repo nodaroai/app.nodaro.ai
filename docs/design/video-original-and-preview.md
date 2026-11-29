@@ -145,6 +145,10 @@ file's size comes off its owner's storage once: a delivered original's with
 its record (above), one a Library row was counted for with that row, and any
 other when the delete removes it. See
 [the files a job deleted for good leaves behind](./deleted-job-files.md).
+That removal is off unless a deployment turns it on
+(`DELETED_JOB_FILE_REMOVAL=on`): where it is off, the preview, the other
+result files and a delivered original stay, and the retry pass leaves the
+records of a deleted job's files as they are instead of asking that check.
 
 A job that ends while its result is stored never keeps the original:
 

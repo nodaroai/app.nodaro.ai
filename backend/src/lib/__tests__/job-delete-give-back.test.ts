@@ -240,12 +240,15 @@ vi.mock("../storage-deletes-setting.js", () => ({ storageDeletesSkipped: () => f
 vi.mock("../relay-possible.js", () => ({ relayPossible: () => false }))
 vi.mock("../config.js", async (orig) => {
   const real = await orig<{ config: Record<string, unknown> }>()
-  return { ...real, config: { ...real.config, R2_PUBLIC_URL: CDN }, hasCredits: () => db.credits }
+  // The removal of a deleted job's result files is on here (a deployment that
+  // never set DELETED_JOB_FILE_REMOVAL has it off: the tests of that say so).
+  return { ...real, config: { ...real.config, R2_PUBLIC_URL: CDN, DELETED_JOB_FILE_REMOVAL: "on" }, hasCredits: () => db.credits }
 })
 vi.mock("../job-cover/cover-release.js", () => ({ readCoversInScope: vi.fn(async () => []) }))
 vi.mock("../job-cover/cover-store.js", () => ({ releaseCoversOfJobs: vi.fn(async () => {}) }))
 vi.mock("../deferred-child-delete.js", () => ({ releaseHeldChildrenBeforeDelete: vi.fn(async () => {}) }))
 
+import { config } from "../config.js"
 import { reapRecordedObjects } from "../job-server-output.js"
 import { _resetRecordedFilesReportForTests } from "../deleted-job-files.js"
 import {
@@ -300,6 +303,7 @@ beforeEach(() => {
   db.projectWorkflows = new Map([["proj-1", ["wf-1"]]])
   _resetStoredBytesReportForTests()
   _resetRecordedFilesReportForTests()
+  ;(config as Record<string, unknown>).DELETED_JOB_FILE_REMOVAL = "on"
   db.jobs.set(JOB, { id: JOB, user_id: USER, workflow_id: "wf-1", parent_job_id: null, server_output: { stored: { [KEY]: 9000 } }, output_data: OUTPUT })
 })
 
@@ -571,6 +575,83 @@ describe("a deleted job's deliverables: each charge given back once, by whicheve
     } finally {
       warn.mockRestore()
     }
+  })
+})
+
+describe("with the removal of result files switched off (DELETED_JOB_FILE_REMOVAL, off unless set): a delete for good as before that removal existed", () => {
+  const THUMB = `thumbnails/${JOB}.png`
+  const switchOff = (mode: "off" | undefined = "off") => { (config as Record<string, unknown>).DELETED_JOB_FILE_REMOVAL = mode }
+
+  it.each([["off" as const], [undefined]])("%s: the kept original goes inside the request and its recorded bytes come back once; the preview stays, and nothing goes on the retry list", async (mode) => {
+    switchOff(mode)
+    db.charges = new Map([[PREVIEW, 5000]])
+    // No drain: the removal is done when the delete answers, as it was then.
+    expect(await deleteJobNow({ jobId: JOB, actorUserId: USER, isAdmin: false })).toBe(true)
+    expect(db.deleted).toEqual([KEY])
+    expect(refunded()).toBe(9000)
+    expect(db.deferred).toEqual([])
+    expect(db.retried).toEqual([])
+    await drainDeletedJobFileRemovals()
+    expect(db.deleted).toEqual([KEY])
+  })
+
+  it("a job's preview and thumbnail stay, nothing is given back for them, and nothing is recorded", async () => {
+    switchOff()
+    db.jobs.set(JOB, { id: JOB, user_id: USER, workflow_id: "wf-1", parent_job_id: null, server_output: null, output_data: { videoUrl: `${CDN}/${PREVIEW}`, thumbnailUrl: `${CDN}/${THUMB}` } })
+    db.charges = new Map([[PREVIEW, 5000], [THUMB, 300]])
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      expect(await deleteJobNow({ jobId: JOB, actorUserId: USER, isAdmin: false })).toBe(true)
+      expect(db.jobs.has(JOB)).toBe(false)
+      expect(db.deleted).toEqual([])
+      expect(refunded()).toBe(0)
+      expect(db.deferred).toEqual([])
+      expect(db.retried).toEqual([])
+      // Not reported as a database that lacks the answer: it has it, and the removal is off.
+      expect(warn.mock.calls.filter((c) => String(c[0]).includes("migration 799"))).toEqual([])
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it("an original the job delivered as its result stays; its recorded bytes come back with the record, once", async () => {
+    switchOff()
+    db.jobs.set(JOB, { id: JOB, user_id: USER, workflow_id: "wf-1", parent_job_id: null, server_output: { stored: { [KEY]: 9000 } }, output_data: { videoUrl: `${CDN}/${KEY}`, originalVideoUrl: `${CDN}/${KEY}` } })
+    db.charges = new Map([[KEY, 9000]])
+    expect(await deleteJobNow({ jobId: JOB, actorUserId: USER, isAdmin: false })).toBe(true)
+    expect(db.deleted).toEqual([])
+    expect(refunded()).toBe(9000)
+    expect(db.deferred).toEqual([])
+  })
+
+  it("a Library item of the preview keeps the original beside it, as it always did", async () => {
+    switchOff()
+    db.assets = [{ id: "asset-1", r2_key: PREVIEW, job_id: null }]
+    expect(await deleteJobNow({ jobId: JOB, actorUserId: USER, isAdmin: false })).toBe(true)
+    expect(db.deleted).toEqual([])
+    expect(refunded()).toBe(9000)
+  })
+
+  it("a kept original whose bucket delete fails is recorded for the retry pass after its check, and only it", async () => {
+    switchOff()
+    db.bucket = "fails"
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      expect(await deleteJobNow({ jobId: JOB, actorUserId: USER, isAdmin: false })).toBe(true)
+      expect(db.retried).toEqual([[KEY, "job-delete"]])
+      expect(db.deferred).toEqual([])
+      expect(refunded()).toBe(9000)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it("a project's delete: every job's original goes, every preview stays", async () => {
+    switchOff()
+    expect(await deleteProjectNow({ projectId: "proj-1", userId: USER })).toBe(true)
+    expect(db.deleted).toEqual([KEY])
+    expect(refunded()).toBe(9000)
+    expect(db.deferred).toEqual([])
   })
 })
 

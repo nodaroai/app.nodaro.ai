@@ -1503,7 +1503,7 @@ type TrashEntry =
 Newest first. A **removed** item stays until `sessions.restoreItem(session.id,
 job.id)` or `sessions.removeItem(session.id, job.id, { forever: true })`. A
 **deleted** job stays until `purgeAt` (30 days after `deletedAt`), then it is
-deleted for good (a copy saved to the Library stays; its preview, images, thumbnails, audio and other result files go unless a Library item, a workflow or a copy of one, a published app, a run, an entity, another job or a video-editor project still uses them, and a video's kept original goes unless a Library item of that video, another job or a run in progress uses it); `jobs.restore(job.id)` brings it back into
+deleted for good (a copy saved to the Library stays; its preview, images, thumbnails, audio and other result files go unless a Library item, a workflow or a copy of one, a published app, a run, an entity, another job or a video-editor project still uses them, and a video's kept original goes unless a Library item of that video, another job or a run in progress uses it; the result files go only on a deployment that has turned that on, `DELETED_JOB_FILE_REMOVAL=on`, and stay in storage otherwise); `jobs.restore(job.id)` brings it back into
 every session it was in, `jobs.delete(job.id, { forever: true })` deletes it
 now. A removed item whose job you also deleted is listed once, as the deleted
 job. A job no session ever held has no tool, so `tool` leaves it out: pass
@@ -1857,7 +1857,7 @@ restore(id: string): Promise<{ success: true }>
 
 `delete` sends a job to the [Trash](#clienttrash) (`DELETE /v1/jobs/:id`): it
 is left out of every read from then on, stays restorable for 30 days, and is
-then deleted for good, as a delete always was (the job and its private media; a copy saved to the Library stays; its result files go unless something still uses them, see [the Trash](#clienttrash)). `restore` (`POST /v1/jobs/:id/restore`)
+then deleted for good, as a delete always was (the job and its private media; a copy saved to the Library stays; its result files go unless something still uses them, on a deployment that has turned that on, see [the Trash](#clienttrash)). `restore` (`POST /v1/jobs/:id/restore`)
 brings it back, into every session it was in. `{ forever: true }` deletes a job
 already in the Trash for good now; on a live job it throws a `NodaroError` with
 code `not_in_trash` (status 409). Only the job's owner (or an admin) may delete

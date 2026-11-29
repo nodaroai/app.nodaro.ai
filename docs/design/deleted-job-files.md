@@ -11,6 +11,28 @@ This note is about how the platform tells "unused" apart from "still shown
 somewhere", when the only thing that pointed at a file, the job's row, is
 being deleted.
 
+## Switched per deployment
+
+The removal of a job's result files is off unless a deployment turns it on
+(`DELETED_JOB_FILE_REMOVAL=on`, see [deployment](../deployment.md)). Off, a
+delete for good behaves as it did before this removal existed:
+
+- the files the job's output names stay in storage, and nothing is given back
+  for them;
+- a kept original or a raw clip is still removed under its own rules (see
+  [a video's original and its preview](./video-original-and-preview.md)),
+  inside the request, and its recorded storage is still given back;
+- nothing is put on the storage-delete retry list ahead of the check;
+- the retry pass neither reads nor claims a record of a deleted job's file:
+  each stays exactly as it is. Two deployments can share one database, and a
+  record another one wrote ahead of its check names a file nothing has checked
+  yet. A claim would also stamp the record, which would hide it from that
+  deployment's own pass for a day.
+
+Everything the check reads is kept up to date in either mode (the indexes
+below, the names video-editor projects hold), so the removal can be turned on
+at any time. The rest of this note describes a deployment that has it on.
+
 ## Where a file's address goes
 
 A job's output holds the addresses of its files. Those addresses do not stay
