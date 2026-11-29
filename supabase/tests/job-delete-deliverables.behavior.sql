@@ -22,9 +22,10 @@
 --      unfinished job and a running run are answered by the in-flight lookup;
 --      a workflow delete takes the names its own rows held with it;
 --   4. the indexes: the places whose index is built (800 to 806) and that
---      the rest are deferred (their migrations, 807 to 857, 859 and 860, build
---      nothing: the builds exceeded the migration statement limit on
---      production-sized tables, decided 2026-11-29), so section 3 above holds
+--      the rest are deferred (their migrations, 807 to 857, build nothing,
+--      and 859 and 860 only their small btree index: the builds exceeded the
+--      migration statement limit on production-sized tables, decided
+--      2026-11-29), so section 3 above holds
 --      the lookup's answers without them; each built index read in the
 --      lookup's generic plan, its expression the lookup's probe word for word;
 --   5. every column of the schema that can hold an address is read by the
@@ -487,9 +488,12 @@ SELECT pg_temp.assert_eq('the deferred migrations build nothing: no other index 
   (SELECT count(*)::text FROM pg_index AS i JOIN pg_class AS ic ON ic.oid = i.indexrelid
     WHERE ic.relnamespace = 'public'::regnamespace AND pg_get_indexdef(i.indexrelid) LIKE '%named_file_tokens(%'),
   '7');
-SELECT pg_temp.assert_eq('the video-editor places'' indexes of the rows not read yet are deferred with theirs (the lookup reads those rows without them)',
-  (SELECT count(*)::text FROM pg_indexes WHERE schemaname = 'public' AND indexname LIKE 'idx\_editor\_%\_named\_files\_unknown'),
-  '0');
+SELECT pg_temp.assert_eq('the video-editor places also find their rows not read yet (built: small btree indexes)',
+  (SELECT string_agg(indexname, ',' ORDER BY indexname) FROM pg_indexes WHERE schemaname = 'public' AND indexname LIKE 'idx\_editor\_%\_named\_files\_unknown'),
+  'idx_editor_project_versions_named_files_unknown,idx_editor_projects_named_files_unknown');
+SELECT pg_temp.assert_eq('the projects one only finds a project with content (as the lookup asks)',
+  (SELECT pg_get_expr(i.indpred, i.indrelid) FROM pg_index AS i WHERE i.indexrelid = 'public.idx_editor_projects_named_files_unknown'::regclass),
+  '((named_files IS NULL) AND (blob_key IS NOT NULL))');
 SELECT pg_temp.assert_eq('each built one is a GIN index on named_file_tokens, none partial',
   (SELECT string_agg(t.index_name, ', ') FROM token_indexes AS t
      JOIN pg_class AS ic ON ic.relname = t.index_name

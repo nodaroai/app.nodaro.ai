@@ -107,8 +107,7 @@ On production-sized tables most of these builds took longer than a migration
 statement may run, so their migrations were made to build nothing (decided
 2026-11-29). Seven places have their index (workflows, their saved versions,
 templates, published apps, community listings and their snapshots, view
-links); every other place's index, and the video-editor places' index of the
-rows whose names are not read yet, is built later by a method that does not
+links); every other place's index is built later by a method that does not
 block writes. Each one's definition is its place's question in the lookup.
 Until they are built the lookup gives the same answers, reading those tables
 whole, so the removal stays off: on a large database each check would scan the
