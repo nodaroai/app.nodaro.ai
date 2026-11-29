@@ -301,7 +301,7 @@ SELECT pg_temp.assert_eq('service_role: deleting_jobs_records',
   '["videos/00000000-0000-4000-8000-0000000736d1-master.mov"]');
 SELECT pg_temp.assert_eq('service_role: deleted_jobs_answer, for a row that still exists',
   public.deleted_jobs_answer(public.deleting_jobs_records(ARRAY['00000000-0000-4000-8000-0000000736d1'::uuid]))::text,
-  '{"recordedFilesByJob": {}, "storedBytesByOwner": {}}');
+  '{"deliverablesByJob": {}, "recordedFilesByJob": {}, "storedBytesByOwner": {}}');
 RESET ROLE;
 
 DO $$ BEGIN RAISE NOTICE 'ALL BEHAVIOR ASSERTIONS PASSED'; END $$;

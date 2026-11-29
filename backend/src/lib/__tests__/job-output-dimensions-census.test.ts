@@ -180,7 +180,9 @@ describe("the stamp runs in both writers that complete a job", () => {
 
   it("the stamp reads the image the library and the MCP envelope read", () => {
     expect(assetKindOf({ imageUrl: "https://cdn/x.png" })).toBe("image")
-    expect(blankComments(read("workers/shared.ts"))).toMatch(/key: "imageUrl", type: "image"/)
+    // The Library files what lib/library-filing.ts lists, and the worker files through that list.
+    expect(blankComments(read("lib/library-filing.ts"))).toMatch(/key: "imageUrl", type: "image"/)
+    expect(blankComments(read("workers/shared.ts"))).toMatch(/const mediaFields = LIBRARY_MEDIA_FIELDS/)
     expect(blankComments(read("lib/job-output-dimensions.ts"))).toMatch(/out\.imageUrl/)
   })
 })

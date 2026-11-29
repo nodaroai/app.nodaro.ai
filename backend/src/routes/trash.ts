@@ -52,7 +52,7 @@ openApiRegistry.registerPath({
   method: "get",
   path: "/v1/trash",
   description:
-    "Your Trash, newest first: the items you removed from sessions (`removed`, each with its session — kept until you restore it or delete it for good) and the jobs you deleted (`deleted`, kept 30 days, then deleted for good — a copy saved to the Library stays). A removed item whose job you also deleted is listed once, as the deleted job. " +
+    "Your Trash, newest first: the items you removed from sessions (`removed`, each with its session — kept until you restore it or delete it for good) and the jobs you deleted (`deleted`, kept 30 days, then deleted for good — a copy saved to the Library stays, and the job's result files go unless something still uses them). A removed item whose job you also deleted is listed once, as the deleted job. " +
     "`projectId` scopes it to one project (its sessions' removed items, and deleted jobs a session of it held), or with `none` to the sessions with no project and General. `tool` keeps what a session of that tool holds or held, so a job no session ever held is left out; `type` filters on the job's `input_data.type`, like `GET /v1/jobs` — use it alone to include deleted jobs that were never in a session.",
   security: [{ bearerAuth: [] }],
   request: {

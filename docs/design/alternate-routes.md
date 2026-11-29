@@ -138,6 +138,15 @@ selection suppresses legacy routing for that model or service.
   is unavailable or refuses the request, the run does not use the default
   upstream. Unreadable routing settings also refuse new submissions for
   routable video models.
+- **A failed routed run is final and refunded.** It is never resent and never
+  sent to the default upstream. The person reads a fixed sentence that names
+  nothing about where it ran. When the route refused the run for its content
+  (its poll fails with `code: "content_refused"`), the job fails with the
+  platform's own content-refusal sentence, class and `error_hint`: the same as
+  a refusal on the default upstream, classified from the route's words
+  (`lib/routed-content-refusal.ts`). It is not counted toward the route's
+  failure alert. The route's words go only to the server log and to the
+  ledger's task row (`detail.refusal`), never to the job's answers.
 - **A "service"** is the parent job's type for a plugin's child job, else the
   job's own type.
 - **Settings are per environment.** Staging and production keep separate

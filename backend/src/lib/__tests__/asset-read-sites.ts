@@ -16,6 +16,11 @@
  * a file outside the internal directories below. Those are exempt as a whole,
  * each for its stated reason: they run jobs, delete bytes, sweep storage or
  * show an administrator everything, and never list a user's files to them.
+ *
+ * A third guard, `asset-companions-answers.test.ts`, holds what a row is
+ * ANSWERED with (its metadata never carries the row's companions): it reads the
+ * same chains plus the writes that select their row back, and the admin routes
+ * too (`answeringAssetChains`), since an administrator's answer is an answer.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join, relative, sep } from "node:path"
@@ -98,12 +103,32 @@ export interface AssetRead {
   readonly fromAssets: boolean
 }
 
+/** A file outside the internal directories (`INTERNAL_ASSET_READERS`). */
+const isUserFacing = (file: string) => !INTERNAL_ASSET_READERS.some(([re]) => re.test(file))
+
+/** The admin routes: internal to the reads above (an administrator sees every file), yet what they answer is still an answer. */
+const ADMIN_ROUTES = /^ee\/routes\/admin[^/]*\.ts$/
+
 /** Every user-facing read of `assets` under backend/src (see the header). */
 export function userFacingAssetReads(): AssetRead[] {
+  return assetChains(isUserFacing, false)
+}
+
+/**
+ * Every chain that can answer a caller an `assets` row: the user-facing reads,
+ * the user-facing writes that select their row back (`.update(…).select()`),
+ * and the admin routes' reads and writes alike.
+ */
+export function answeringAssetChains(): AssetRead[] {
+  return assetChains((file) => isUserFacing(file) || ADMIN_ROUTES.test(file), true)
+}
+
+/** The chains on `assets` in the files `include` admits; `writes`: a write that selects its row back counts too. */
+function assetChains(include: (file: string) => boolean, writes: boolean): AssetRead[] {
   const reads: AssetRead[] = []
   for (const abs of walk(SRC)) {
     const file = relative(SRC, abs).split(sep).join("/")
-    if (INTERNAL_ASSET_READERS.some(([re]) => re.test(file))) continue
+    if (!include(file)) continue
     const lines = readFileSync(abs, "utf8").replace(/\r\n/g, "\n").split("\n")
     lines.forEach((line, i) => {
       const rpc = line.match(/\.rpc\(\s*["']([a-z_]+)["']/)
@@ -121,11 +146,24 @@ export function userFacingAssetReads(): AssetRead[] {
       // An assets embed in another table's select (`still:assets!thumbnail_asset_id(...)`, `x:assets(...)`).
       const embed = !fromAssets && /\.select\([\s\S]*?(\bassets!|:assets\()/.test(chain)
       if (!fromAssets && !embed) return
-      if (fromAssets && /\.(update|insert|upsert|delete)\(/.test(chain)) return
       if (fromAssets && !chain.includes(".select(")) return
+      if (fromAssets && !writes && /\.(update|insert|upsert|delete)\(/.test(chain)) return
       const above = lines.slice(Math.max(0, i - 3), i).join("\n")
       reads.push({ file, line: i + 1, chain, above, lead: `${above}\n${line.slice(0, from.index)}`, fromAssets })
     })
   }
   return reads
+}
+
+/** The text of the chain's first `.select(…)` call, between its parentheses ("" when it has none). */
+export function selectArgs(chain: string): string {
+  const start = chain.indexOf(".select(")
+  if (start === -1) return ""
+  let depth = 0
+  for (let i = start + ".select".length; i < chain.length; i++) {
+    const ch = chain[i]
+    if (ch === "(") depth++
+    else if (ch === ")" && --depth === 0) return chain.slice(start + ".select(".length, i)
+  }
+  return chain.slice(start + ".select(".length)
 }

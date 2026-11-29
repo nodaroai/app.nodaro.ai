@@ -141,6 +141,13 @@ export interface CreditGuardOpts {
    *  route whose pricing depends on the model (/v1/video-to-video: a Seedance
    *  edit is priced by its clip, every other model at its flat row). */
   computeCredits?: (parsedBody: unknown, req: FastifyRequest) => number | undefined | Promise<number | undefined>
+  /** The most this request's computed price (`computeChargedCredits` /
+   *  `computeCredits`, after markup) may be, in final credits — a plugin
+   *  child LLM call's honoured hold cap (`lib/llm-hold-cap.ts`), so the
+   *  pre-check never refuses a payer the call's own capped hold covers.
+   *  `undefined` = no cap. A request with no computed price (its
+   *  model_pricing row prices it) is not capped. */
+  capCredits?: (req: FastifyRequest) => number | undefined
   /** Anti-double-click dedup. Default: true. Set to false on routes whose
    *  response body shape is incompatible with `{ jobId, deduped: true }` —
    *  e.g., a route that returns a resource row (`{ id, name, ... }`) rather than a job, where

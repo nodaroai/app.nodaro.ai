@@ -16,11 +16,19 @@ import { appSettingsChangedSince, appSettingsVersion, forgetAppSettingsVersion }
 export interface WelcomeOfferConfig {
   /** Master on/off. False = the grant is unconditional and no surface shows. */
   enabled: boolean
+  /**
+   * The credits come in two parts, one per answer (product emails, measurement
+   * cookies; billing/welcome-parts.ts). False = the whole grant for the email
+   * answer, as before. Read only while `enabled`. Turned on after migration
+   * 862 has reached production.
+   */
+  split: boolean
 }
 
-export const WELCOME_OFFER_CONFIG_DEFAULTS: WelcomeOfferConfig = { enabled: false }
+export const WELCOME_OFFER_CONFIG_DEFAULTS: WelcomeOfferConfig = { enabled: false, split: false }
 
 export const WELCOME_OFFER_ENABLED_KEY = "welcome_offer_enabled"
+export const WELCOME_OFFER_SPLIT_KEY = "welcome_offer_split_enabled"
 
 const CACHE_TTL_MS = 60_000
 /** After a failed read, retry this soon rather than sitting on the fallback. */
@@ -47,12 +55,12 @@ export async function getWelcomeOfferConfig(): Promise<WelcomeOfferConfig> {
 type FlagRead = { ok: true; enabled: boolean } | { ok: false }
 
 /** A missing row is a real answer (off); a PostgREST error or a throw is not. */
-async function readFlag(): Promise<FlagRead> {
+async function readFlag(key: string): Promise<FlagRead> {
   try {
     const { data, error } = await supabase
       .from("app_settings")
       .select("key, value")
-      .eq("key", WELCOME_OFFER_ENABLED_KEY)
+      .eq("key", key)
       .maybeSingle()
     if (error) return { ok: false }
     const value = (data as { value?: unknown } | null)?.value
@@ -65,9 +73,10 @@ async function readFlag(): Promise<FlagRead> {
 async function refresh(): Promise<WelcomeOfferConfig> {
   // The version before the rows, so rows are never filed under a newer version than they were read at.
   const version = await appSettingsVersion()
-  const read = await readFlag()
-  if (read.ok) {
-    cached = { enabled: read.enabled }
+  const read = await readFlag(WELCOME_OFFER_ENABLED_KEY)
+  const split: FlagRead = read.ok && read.enabled ? await readFlag(WELCOME_OFFER_SPLIT_KEY) : { ok: true, enabled: false }
+  if (read.ok && split.ok) {
+    cached = { enabled: read.enabled, split: split.enabled }
     cachedAt = Date.now()
     cachedVersion = version
     return cached

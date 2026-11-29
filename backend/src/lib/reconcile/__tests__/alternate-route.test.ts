@@ -67,7 +67,8 @@ import {
   reconcileAlternateRouteJob,
 } from "../alternate-route.js"
 import { ALTERNATE_ROUTE_CLAIM_REF, ALTERNATE_ROUTE_KEY } from "../../alternate-route-request.js"
-import { createUpstreamFailureError } from "../../../providers/kie/client.js"
+import { CONTENT_POLICY_MESSAGES, createUpstreamFailureError } from "../../../providers/kie/client.js"
+import { ROUTED_FAILURE_MESSAGE } from "../../alternate-route.js"
 import { STALE_THRESHOLD_MS } from "../types.js"
 
 const BODY = { prompt: "Change the jacket in @video_1", resolution: "720p", reference_video_urls: ["https://media.example/clip.mp4"] }
@@ -284,6 +285,30 @@ describe("a task this process can read", () => {
     await reconcileAlternateRouteJob(rowArg())
     expect(mocks.createKieTask).not.toHaveBeenCalled()
     expect(mocks.markJobFailed).toHaveBeenCalledWith("j-1", expect.objectContaining({ reconcile_last_error: "upstream_failed" }))
+    expect(mocks.refund).toHaveBeenCalledWith("j-1")
+  })
+
+  it("a ROUTED run that failed: never resent, failed with the fixed routed sentence and refunded", async () => {
+    service(async () => ({ state: "failed", message: "upstream crashed", code: "failed" }))
+    ;(job().input_data as Record<string, unknown>)[ALTERNATE_ROUTE_KEY] = { state: "running", at: 1, routeId: "route-1", taskRef: "task-9", routed: true }
+    await reconcileAlternateRouteJob(rowArg())
+    expect(mocks.createKieTask).not.toHaveBeenCalled()
+    expect(mocks.markJobFailed).toHaveBeenCalledWith("j-1", expect.objectContaining({ error_message: ROUTED_FAILURE_MESSAGE, reconcile_last_error: "alternate_route_failed" }))
+    expect(mocks.refund).toHaveBeenCalledWith("j-1")
+  })
+
+  it("a ROUTED run the route refused for its content: the content-refusal sentence and hint, never the route's words", async () => {
+    service(async () => ({ state: "failed", message: "copyright_violation: The request failed because the output audio may be related to copyright restrictions.", code: "content_refused" }))
+    ;(job().input_data as Record<string, unknown>)[ALTERNATE_ROUTE_KEY] = { state: "running", at: 1, routeId: "route-1", taskRef: "task-9", routed: true }
+    await reconcileAlternateRouteJob(rowArg())
+    expect(mocks.createKieTask).not.toHaveBeenCalled()
+    const failed = (mocks.markJobFailed.mock.calls[0] as unknown as [string, Record<string, unknown>])[1]
+    expect(failed).toEqual({
+      error_message: CONTENT_POLICY_MESSAGES.copyright,
+      error_detail: "The video model refused this for its content (copyright).",
+      reconcile_last_error: "alternate_route_content_refused",
+      error_hint: { kind: "safety-block", class: "copyright", retried: false, subject: "audio" },
+    })
     expect(mocks.refund).toHaveBeenCalledWith("j-1")
   })
 

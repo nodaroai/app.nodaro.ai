@@ -2,7 +2,7 @@ import type { CSSProperties } from "react"
 import { Link } from "react-router-dom"
 import { Calendar, Loader2 } from "lucide-react"
 import type { SubscriptionInfo, UserBalance } from "@/lib/api"
-import { PRICING_TIERS } from "@/lib/pricing-data"
+import { tierDisplayName } from "@/lib/tier-display-name"
 import { getScheduledCancelDate } from "@/ee/lib/subscription"
 import { isOneTimeGrantTier } from "./subscription-allocation"
 import { creditUnits } from "@/lib/credit-units"
@@ -87,8 +87,7 @@ export function CurrentPlanCard({
 }: CurrentPlanCardProps) {
   const tr = useT()
   const effectiveTier = balance?.effectiveTier ?? "free"
-  const tierName =
-    PRICING_TIERS.find((t) => t.id === effectiveTier)?.name ?? effectiveTier
+  const tierName = tierDisplayName(effectiveTier, tr) ?? effectiveTier
   const scheduledCancelDate = getScheduledCancelDate(subscription)
 
   // payg has no paid period — the mock shows an em-dash; the pool's monthly

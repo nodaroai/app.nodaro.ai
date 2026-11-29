@@ -126,6 +126,7 @@ export async function resolveCopilotAssetRefs(
   const assets = await supabase
     .from("assets")
     // fileless-read: a lookup by id; a row with no address resolves to nothing, below
+    // companions-read: only its thumbnail is read off the metadata, never the metadata itself
     .select("id, type, r2_url, filename, mime_type, size_bytes, metadata")
     .in("id", remaining)
     .is(RESTRICTED_ASSET_COLUMN, null)

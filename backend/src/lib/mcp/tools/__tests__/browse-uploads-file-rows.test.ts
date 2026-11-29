@@ -192,3 +192,20 @@ describe("browse_uploads on an install with no row lacking a file answers as bef
     })
   })
 })
+
+describe("browse_uploads answers no row's companions (lib/asset-companions.ts)", () => {
+  it("reads the thumbnail and the render label off the metadata, and nothing of its companions", async () => {
+    const engineKey = `videos/${id(9001)}-engine.mp4`
+    db.tables = {
+      assets: [file(1, 59, { metadata: { thumbnail_url: "https://pub-test.r2.dev/thumbs/1.jpg", quality: "proxy", companions: [{ key: engineKey, sizeBytes: 4096 }] } })],
+    }
+    const server = buildServer()
+    registerGallery({ server, session: newSession({ userId: USER, scopes: ["assets:read"] as Scope[], clientName: "Claude" }), fastify: Fastify() })
+    const result = await callTool(server, "browse_uploads", {})
+    const items = (result as unknown as { structuredContent: Answer }).structuredContent.items
+    expect(items).toEqual([expect.objectContaining({ jobId: id(1), thumbnailUrl: "https://pub-test.r2.dev/thumbs/1.jpg", preview: true })])
+    // Neither the model's text nor the widget's items carry the companions.
+    expect(JSON.stringify(result)).not.toContain("companions")
+    expect(JSON.stringify(result)).not.toContain(engineKey)
+  })
+})

@@ -4219,6 +4219,18 @@ export interface PluginCapabilities {
    */
   readonly llmChatEstimateUsage?: boolean
   /**
+   * `POST /v1/llm-chat/generate`, sent by `tk.http.workerRequest` with a
+   * parent job, takes `holdCapCredits` (a positive whole number of credits):
+   * the call is held at `min(its hold, the cap)` and the balance pre-check is
+   * held to the cap too, so a payer the cap covers is never refused for it.
+   * Its CHARGE is not capped: it settles at its real cost, any overrun above
+   * the hold collected as for every metered call; a cost that cannot be
+   * computed is charged the capped hold. Any other caller's cap is ignored,
+   * and the field is never stored (`lib/llm-hold-cap.ts`). False (or absent):
+   * an older host, which ignores the field and holds the call as before.
+   */
+  readonly llmChatHoldCap?: boolean
+  /**
    * `POST /v1/video-face-mesh` (through `tk.http.workerRequest`, a child of
    * the calling job) takes `parts`: `"full"` (left out: the wireframe and the
    * eye and lip outlines, exactly as before), `"features"` (the eye and lip
@@ -6731,7 +6743,13 @@ export type PluginAlternateRoutePoll =
        */
       completedAt?: string
     }
-  /** Ended without a result and NOT charged (a refusal included). Admin-routed jobs never fall back. */
+  /**
+   * Ended without a result and NOT charged (a refusal included). Admin-routed jobs never fall back.
+   * `message` is the route's words, for logs only. `code` is a stable class: "failed" | "expired", or
+   * "content_refused" (ADDITIVE): a `failed` task the route refused for its content. The host then fails the job
+   * with its own content-refusal sentence and hint, classified from `message`, which is never shown
+   * (lib/routed-content-refusal.ts).
+   */
   | { state: "failed" | "expired"; message: string; code?: string }
   /** This process cannot read that task (no key here): core leaves the job alone for a process that can. */
   | { state: "unreadable" }

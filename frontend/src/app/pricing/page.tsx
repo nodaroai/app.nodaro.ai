@@ -18,6 +18,7 @@ import { useUserCredits } from "@/ee/hooks/queries/use-credits-queries"
 import { TopupSection } from "./topup-section"
 import { TOPUP_SECTION_ID } from "./topup-anchor"
 import { useT, type MessageKey } from "@/lib/i18n"
+import { tierDisplayName } from "@/lib/tier-display-name"
 import { PersonalFreeCreditsOnly } from "@/components/billing/personal-free-credits-only"
 import { creditUnits } from "@/lib/credit-units"
 import { formatNumber } from "@/lib/i18n/format"
@@ -243,7 +244,7 @@ export default function PricingPage() {
   // payg, and subscribed states); hidden while signed out / not loaded.
   const effectiveTier = creditBalance?.effectiveTier
   const currentPlanName = effectiveTier
-    ? PRICING_TIERS.find((t) => t.id === effectiveTier)?.name ??
+    ? tierDisplayName(effectiveTier, t) ??
       effectiveTier.charAt(0).toUpperCase() + effectiveTier.slice(1)
     : null
 

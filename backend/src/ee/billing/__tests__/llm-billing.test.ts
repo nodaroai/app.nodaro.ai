@@ -356,6 +356,70 @@ describe("reserveLlmCall", () => {
     expect(jobDeletes()).toEqual([expect.objectContaining({ filters: [["id", JOB]] })])
   })
 
+  describe("a plugin's hold cap (holdCapCredits, lib/llm-hold-cap.ts; decided 2026-11-29)", () => {
+    const capped = (holdCapCredits: number, balance?: number) => {
+      if (balance !== undefined) profile(balance)
+      const reply = fakeReply()
+      return {
+        reply,
+        result: reserveLlmCall(fakeReq(), reply as unknown as FastifyReply, JOB, { feature: "llm-chat", calls: [{ modelId: "claude-fable-5", request: H1 }], holdCapCredits }),
+      }
+    }
+
+    it("holds min(hold, cap): 20 for a 368 hold; a cap at or above it holds 368", async () => {
+      const { result } = capped(20)
+      expect(await result).toMatchObject({ metered: true, chargeId: "llm-chat:claude-fable-5", holdCredits: 20 })
+      expect(reserveCalls()[0]![1]).toMatchObject({ p_credits: 20, p_model_identifier: "llm-chat:claude-fable-5" })
+      for (const cap of [368, 500]) {
+        h.rpc.mockClear()
+        expect(await capped(cap).result, String(cap)).toMatchObject({ holdCredits: 368 })
+        expect(reserveCalls()[0]![1]).toMatchObject({ p_credits: 368 })
+      }
+    })
+
+    it("the balance is checked against the capped hold: 200 covers a cap of 20 (uncapped it is refused), and a balance under the cap is refused for the cap", async () => {
+      const covered = capped(20, 200)
+      expect(await covered.result).toMatchObject({ metered: true, holdCredits: 20 })
+      expect(covered.reply.sent).toBe(false)
+      const short = capped(20, 10)
+      expect(await short.result).toBeUndefined()
+      expect(short.reply.statusCode).toBe(402)
+      expect(short.reply.body).toMatchObject({ error: { code: "insufficient_credits", message: "Needs up to 20 credits" }, required: 20 })
+    })
+
+    it("a cap that is not a positive whole number is no cap", async () => {
+      for (const cap of [0, -5, 2.5, Number.NaN]) {
+        h.rpc.mockClear()
+        expect(await capped(cap).result, String(cap)).toMatchObject({ holdCredits: 368 })
+      }
+    })
+
+    it("a hold committed whole (a cost that cannot be computed, D10) is the capped one", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {})
+      const commit = commitSpy().mockResolvedValue({ charged: 20, collectedOverHold: 0, shortfall: 0 })
+      const spend = new LlmSpend()
+      spend.add("gemini-4-argon", textReq("gemini-4-argon", 100), { response: { text: "ok", model: "m", lane: "kie", usage: { inputTokens: 10, outputTokens: 10 } } })
+      expect(await settleLlmJob(JOB, meteredReserve("llm-chat:gemini-4-argon", 20), spend)).toEqual({ outcome: "charged", charged: 20, shortfall: 0 })
+      expect(commit).toHaveBeenCalledWith(LOG, 20, { collectOverHold: true })
+    })
+
+    it("the guard's pre-check is held to the route's capCredits: a 200 balance passes a 368 pre-check capped at 20", async () => {
+      profile(200)
+      const opts = { computeCredits: (body: unknown) => llmPrecheckBaseCredits("llm-chat", body as { llmModel?: string; maxTokens?: number }, 8000) }
+      const body = { llmModel: "claude-fable-5", maxTokens: 2000 }
+      const refused = fakeReply()
+      await creditGuardImpl(() => "llm-chat:claude-fable-5", opts)(fakeReq(body), refused as unknown as FastifyReply)
+      expect(refused.statusCode).toBe(402)
+      const passed = fakeReply()
+      await creditGuardImpl(() => "llm-chat:claude-fable-5", { ...opts, capCredits: () => 20 })(fakeReq(body), passed as unknown as FastifyReply)
+      expect(passed.sent).toBe(false)
+      // No cap answered: the pre-check as before.
+      const uncapped = fakeReply()
+      await creditGuardImpl(() => "llm-chat:claude-fable-5", { ...opts, capCredits: () => undefined })(fakeReq(body), uncapped as unknown as FastifyReply)
+      expect(uncapped.statusCode).toBe(402)
+    })
+  })
+
   it("400 llm_model_unpriced from the guard preHandler: no job row, no reservation", async () => {
     const reply = fakeReply()
     const guard = creditGuardImpl(() => "llm-chat:claude-ghost-9", {

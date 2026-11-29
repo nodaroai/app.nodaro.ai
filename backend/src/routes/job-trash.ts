@@ -27,7 +27,7 @@ openApiRegistry.registerPath({
   method: "delete",
   path: "/v1/jobs/{id}",
   description:
-    "Delete one of your jobs: it goes to the Trash (`GET /v1/trash`). It is left out of every read from then on, stays restorable for 30 days (`POST /v1/jobs/{id}/restore`, back into the sessions it was in), and is then deleted for good, as a delete always was (the job and its private media; a copy saved to the Library stays). With `forever=true` a job already in the Trash is deleted for good now; a live job answers 409 `not_in_trash`. A running job keeps running: cancel it first to stop it. Nothing is refunded. OAuth apps need `assets:write`.",
+    "Delete one of your jobs: it goes to the Trash (`GET /v1/trash`). It is left out of every read from then on, stays restorable for 30 days (`POST /v1/jobs/{id}/restore`, back into the sessions it was in), and is then deleted for good, as a delete always was (the job and its private media; a copy saved to the Library stays). Its preview, images, thumbnails, audio and other result files go with it unless something still uses them (a Library item, a workflow or a copy of one, a published app, a run, an entity, another job, a job still running, a video-editor project); a removed file's size comes off your storage use once (one a Library item was counted for, when you delete that item). With `forever=true` a job already in the Trash is deleted for good now; a live job answers 409 `not_in_trash`. A running job keeps running: cancel it first to stop it. Nothing is refunded. OAuth apps need `assets:write`.",
   security: [{ bearerAuth: [] }],
   request: { params: z.object({ id: z.string().uuid() }), query: deleteQuery },
   responses: {

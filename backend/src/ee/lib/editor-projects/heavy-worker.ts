@@ -22,6 +22,7 @@ const transferables = (result: HeavyResult): ArrayBuffer[] => {
     case "diff":
       return result.patch ? [result.patch.buffer as ArrayBuffer] : []
     case "verified":
+    case "names":
       return []
   }
 }

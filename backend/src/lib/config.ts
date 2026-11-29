@@ -209,6 +209,27 @@ export const envSchema = z.object({
     (v) => (typeof v === "string" ? v.trim().toLowerCase() || undefined : v),
     z.enum(["on", "skip"]).default("on"),
   ),
+  /**
+   * Whether a job deleted for good takes its result files with it (the files
+   * its output names: its preview, images, thumbnails, audio), each removed
+   * only when nothing still uses it (lib/deleted-job-files.ts).
+   *
+   * `off` (the default) leaves them in storage, as every release before this
+   * removal did: the delete still removes the files the job's server-only
+   * record held (a kept original, a raw clip) and gives their storage back,
+   * writes nothing on the storage-delete retry list ahead of its check, and
+   * the retry pass leaves every "job-delete" record where it is. `on` turns
+   * the removal on for this deployment; set it on every service of the
+   * environment.
+   *
+   * Blank = unset. Anything but `on` / `off` (any case) refuses to boot — a
+   * typo must not silently delete. Read through `deletedJobFileRemovalOn()`
+   * (lib/deleted-job-file-removal-setting.ts).
+   */
+  DELETED_JOB_FILE_REMOVAL: z.preprocess(
+    (v) => (typeof v === "string" ? v.trim().toLowerCase() || undefined : v),
+    z.enum(["on", "off"]).default("off"),
+  ),
   REPLICATE_API_TOKEN: z.string().default(""),
   /** Replicate Standard Webhooks signing secret. Required in Cloud edition for character LoRA training callbacks. */
   REPLICATE_WEBHOOK_SECRET: z.string().default(""),

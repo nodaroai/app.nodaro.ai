@@ -5,6 +5,7 @@ import { PATCH_TEXT_MAX_BYTES, PROJECT_TEXT_MAX_BYTES } from "./limits.js"
 import { MAX_INDEX_OPS, applyProjectPatch, checkedPatch } from "./patch.js"
 import { EditorProjectRefusal, refuse } from "./refusal.js"
 import { rebuildVersionText, storesAsPatch } from "./versions.js"
+import { namedFileTokens } from "../../../lib/named-file-tokens.js"
 
 /**
  * The CPU-heavy work of the editor-project routes, as whole pipelines from
@@ -13,6 +14,11 @@ import { rebuildVersionText, storesAsPatch } from "./versions.js"
  * (`heavy.ts` → `heavy-worker.ts`), with a wall-clock and a memory limit;
  * nothing here runs on a request thread, and a job hands back only bytes and
  * flags, never a parsed value. Pure: no storage, no database, no logging.
+ *
+ * Every job that builds or reads a project's text also answers the names of
+ * our stored files that text holds (`names`, lib/named-file-tokens.ts): the
+ * database records them with the file (migration 858), so a job deleted for
+ * good never removes a file a project still uses.
  *
  * Refusals are thrown as `EditorProjectRefusal` (`refusal.ts`) and answered
  * as they are; the inflate cap is enforced while inflating, so a small body
@@ -35,6 +41,8 @@ export type HeavyJob =
   | { kind: "diff"; base: Uint8Array; baseHash: string; current: Uint8Array; currentHash: string }
   /** A version's whole content, rebuilt and verified, as gzip. */
   | { kind: "version"; file: Uint8Array; version: VersionToRebuild; base: { file: Uint8Array; content_hash: string } | null }
+  /** The names of our stored files a stored project or version file's text holds (null when it does not inflate within the cap). */
+  | { kind: "names"; file: Uint8Array }
 
 export interface VersionToRebuild {
   kind: "full" | "patch"
@@ -42,10 +50,11 @@ export interface VersionToRebuild {
 }
 
 export type HeavyResult =
-  | { kind: "content"; text: Uint8Array; gz: Uint8Array }
-  | { kind: "verified"; ok: boolean; textBytes: number }
+  | { kind: "content"; text: Uint8Array; gz: Uint8Array; names: string[] }
+  | { kind: "verified"; ok: boolean; textBytes: number; names: string[] }
   | { kind: "diff"; patch: Uint8Array | null }
-  | { kind: "version"; gz: Uint8Array }
+  | { kind: "version"; gz: Uint8Array; names: string[] }
+  | { kind: "names"; names: string[] | null }
 
 export function runHeavyJob(job: HeavyJob): HeavyResult {
   switch (job.kind) {
@@ -59,12 +68,24 @@ export function runHeavyJob(job: HeavyJob): HeavyResult {
     }
     case "verify": {
       const text = textWithHash(job.file, job.hash)
-      return { kind: "verified", ok: text !== null, textBytes: text === null ? 0 : Buffer.byteLength(text, "utf8") }
+      return { kind: "verified", ok: text !== null, textBytes: text === null ? 0 : Buffer.byteLength(text, "utf8"), names: text === null ? [] : namedFileTokens([text]) }
     }
     case "diff":
       return { kind: "diff", patch: diffOf(job) }
-    case "version":
-      return { kind: "version", gz: own(gzipSync(Buffer.from(versionText(job), "utf8"))) }
+    case "version": {
+      const text = versionText(job)
+      return { kind: "version", gz: own(gzipSync(Buffer.from(text, "utf8"))), names: namedFileTokens([text]) }
+    }
+    case "names": {
+      let text: string
+      try {
+        text = inflate(job.file, PROJECT_TEXT_MAX_BYTES).toString("utf8")
+      } catch (err) {
+        if (err instanceof EditorProjectRefusal) return { kind: "names", names: null }
+        throw err
+      }
+      return { kind: "names", names: namedFileTokens([text]) }
+    }
   }
 }
 
@@ -97,7 +118,7 @@ function contentOf(value: unknown, expected: string): HeavyResult {
   const bytes = Buffer.from(text, "utf8")
   if (bytes.length > PROJECT_TEXT_MAX_BYTES) throw refuse(413, "too_large")
   if (contentHash(text) !== expected) throw refuse(422, "hash_mismatch")
-  return { kind: "content", text: own(bytes), gz: own(gzipSync(bytes)) }
+  return { kind: "content", text: own(bytes), gz: own(gzipSync(bytes)), names: namedFileTokens([text]) }
 }
 
 /** The file's text when it inflates within the cap and hashes to `hash`, else null. */

@@ -29,12 +29,15 @@ vi.mock("@/lib/supabase.js", () => ({ supabase: { from: (...a: unknown[]) => moc
 vi.mock("@/ee/billing/welcome-popup.js", () => ({ recordWelcomePopupShown: mockShown, recordWelcomePopupLater: mockLater }))
 vi.mock("@/lib/api-auth-mode.js", () => ({ rejectProgrammaticAuth: (...a: unknown[]) => mockReject(...a) }))
 vi.mock("@/ee/lib/welcome-offer-config.js", () => ({ getWelcomeOfferConfig: mockConfig }))
-vi.mock("@/ee/lib/consent-record.js", () => ({ recordConsentGrant: mockRecordConsent }))
+const parts = vi.hoisted(() => ({ measurement: vi.fn(), settle: vi.fn(), read: vi.fn() }))
+vi.mock("@/ee/lib/consent-record.js", () => ({ recordConsentGrant: mockRecordConsent, recordMeasurementConsent: parts.measurement }))
+vi.mock("@/ee/billing/welcome-parts.js", () => ({ readWelcomeParts: parts.read, WELCOME_PARTS: ["email", "measurement"] }))
 vi.mock("@/ee/lib/consent-loops-sync.js", () => ({ syncConsentRow: mockSync }))
 vi.mock("@/ee/billing/signup-grant.js", () => ({
   readFreeGrant: mockReadFreeGrant,
   runSignupGrantClaim: mockRunClaim,
   grantedCreditsFigure: mockGrantedFigure,
+  settleWelcomeParts: parts.settle,
 }))
 vi.mock("@/ee/routes/credits.js", () => ({ invalidateBalanceCache: mockInvalidate }))
 // The leaf the consumers read from forwards to the mock above.
@@ -316,5 +319,71 @@ describe("the welcome offer on a deployment with a single payer", () => {
       return true
     })
     expect((await claim()).statusCode).toBe(403)
+  })
+})
+
+describe("POST /v1/credits/welcome-offer/claim, with the grant in parts", () => {
+  const PARTS = { email: { credits: 150, granted: true }, measurement: { credits: 150, granted: false } }
+
+  beforeEach(() => {
+    mockConfig.mockResolvedValue({ enabled: true, split: true })
+    parts.measurement.mockResolvedValue({ error: null })
+    parts.settle.mockResolvedValue(150)
+    parts.read.mockResolvedValue(PARTS)
+    mockRunClaim.mockResolvedValue({ state: "granted", granted: true, decision: null, credits: 150 })
+  })
+
+  it("records only the answers given, and answers what moved and where each part stands", async () => {
+    const res = await claim({ parts: ["measurement"], sourceApp: "app" })
+    expect(res.json()).toEqual({ consent: "granted", grant: "granted", credits: 150, parts: PARTS })
+    expect(parts.measurement).toHaveBeenCalledWith(USER, true, "app", null, expect.anything())
+    expect(mockRecordConsent).not.toHaveBeenCalled()
+    expect(mockSync).not.toHaveBeenCalled()
+    expect(mockRunClaim.mock.calls[0][2]).toEqual({ requireConsent: true, split: true })
+  })
+
+  it("records both for both", async () => {
+    await claim({ parts: ["email", "measurement"] })
+    expect(mockRecordConsent).toHaveBeenCalledTimes(1)
+    expect(parts.measurement).toHaveBeenCalledTimes(1)
+  })
+
+  it("a client that names no parts asked about emails", async () => {
+    await claim({})
+    expect(mockRecordConsent).toHaveBeenCalledTimes(1)
+    expect(parts.measurement).not.toHaveBeenCalled()
+  })
+
+  it("an answer it cannot read is refused, never taken for a yes", async () => {
+    for (const bad of [[], ["terms"], "email", ["email", "measurement", "email"], null]) {
+      const res = await claim({ parts: bad })
+      expect(res.statusCode, JSON.stringify(bad)).toBe(400)
+    }
+    expect(mockRecordConsent).not.toHaveBeenCalled()
+    expect(parts.measurement).not.toHaveBeenCalled()
+    expect(mockRunClaim).not.toHaveBeenCalled()
+  })
+
+  it("adds the remaining part to an account already granted, with no second decision", async () => {
+    mockReadFreeGrant.mockResolvedValue({ state: "granted", createdAt: new Date() })
+    const res = await claim({ parts: ["measurement"] })
+    expect(mockRunClaim).not.toHaveBeenCalled()
+    expect(parts.settle).toHaveBeenCalledWith(USER, expect.anything())
+    expect(res.json().credits).toBe(150)
+  })
+
+  it("an account whose grant was made whole answers its own figure, as before", async () => {
+    mockReadFreeGrant.mockResolvedValue({ state: "granted", createdAt: new Date() })
+    parts.settle.mockResolvedValue(0)
+    parts.read.mockResolvedValue(null)
+    const res = await claim({ parts: ["email"] })
+    expect(res.json()).toEqual({ consent: "granted", grant: "granted", credits: TIER_CREDITS.free })
+  })
+
+  it("500s and claims nothing when an answer cannot be recorded", async () => {
+    parts.measurement.mockResolvedValue({ error: "db down" })
+    const res = await claim({ parts: ["measurement"] })
+    expect(res.statusCode).toBe(500)
+    expect(mockRunClaim).not.toHaveBeenCalled()
   })
 })

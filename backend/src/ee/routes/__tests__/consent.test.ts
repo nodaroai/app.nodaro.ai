@@ -19,7 +19,7 @@ vi.mock("@/ee/lib/consent-loops-sync.js", () => ({ syncConsentRow: vi.fn().mockR
 vi.mock("@/ee/routes/credits.js", () => ({ invalidateBalanceCache: vi.fn() }))
 // The leaf the consumers read from forwards to the mock above.
 vi.mock("@/ee/billing/balance-cache.js", async () => ({ invalidateBalanceCache: (await import("@/ee/routes/credits.js")).invalidateBalanceCache }))
-vi.mock("@/ee/lib/welcome-offer-config.js", () => ({ getWelcomeOfferConfig: vi.fn().mockResolvedValue({ enabled: false }) }))
+vi.mock("@/ee/lib/welcome-offer-config.js", () => ({ getWelcomeOfferConfig: vi.fn().mockResolvedValue({ enabled: false, split: false }) }))
 vi.mock("@/ee/billing/signup-grant.js", () => ({ readFreeGrantState: vi.fn(), readWelcomeOfferState: vi.fn() }))
 
 import { consentRoutes } from "../consent.js"
@@ -123,22 +123,22 @@ describe("GET /v1/consent/state", () => {
   // Welcome offer ON: the popup / banner own the ask for these two accounts,
   // and this read must not burn one of their cadence-limited shows.
   it("yields to the welcome offer for an unclaimed account (no RPC, no stamp)", async () => {
-    vi.mocked(getWelcomeOfferConfig).mockResolvedValue({ enabled: true })
+    vi.mocked(getWelcomeOfferConfig).mockResolvedValue({ enabled: true, split: false })
     vi.mocked(readFreeGrantState).mockResolvedValue("unclaimed")
     const res = await app.inject({ method: "GET", url: "/v1/consent/state?userId=u1" })
     expect(res.json()).toMatchObject({ shouldShow: false, status: "welcome_offer" })
     expect(supabase.rpc).not.toHaveBeenCalled()
-    vi.mocked(getWelcomeOfferConfig).mockResolvedValue({ enabled: false })
+    vi.mocked(getWelcomeOfferConfig).mockResolvedValue({ enabled: false, split: false })
   })
 
   it("yields to the welcome offer for an extension-granted account that still owes consent", async () => {
-    vi.mocked(getWelcomeOfferConfig).mockResolvedValue({ enabled: true })
+    vi.mocked(getWelcomeOfferConfig).mockResolvedValue({ enabled: true, split: false })
     vi.mocked(readFreeGrantState).mockResolvedValue("granted")
     vi.mocked(readWelcomeOfferState).mockResolvedValue({ popupDue: false, popupSeen: true, consentPending: true })
     const res = await app.inject({ method: "GET", url: "/v1/consent/state?userId=u1" })
     expect(res.json()).toMatchObject({ shouldShow: false, status: "welcome_offer" })
     expect(supabase.rpc).not.toHaveBeenCalled()
-    vi.mocked(getWelcomeOfferConfig).mockResolvedValue({ enabled: false })
+    vi.mocked(getWelcomeOfferConfig).mockResolvedValue({ enabled: false, split: false })
   })
 
   it("shouldShow:true with text+version when the RPC stamps a show", async () => {

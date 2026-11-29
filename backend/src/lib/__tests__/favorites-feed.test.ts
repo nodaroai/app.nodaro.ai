@@ -162,6 +162,15 @@ describe("GET /v1/favorites' read", () => {
     expect(by("mood/no-such-mood").catalog?.label).toBeNull()
   })
 
+  it("answers a file's thumbnail off its metadata, and nothing of its companions (lib/asset-companions.ts)", async () => {
+    const engineKey = `videos/${uuid(9)}-engine.mp4`
+    db.tables.assets = [{ ...db.tables.assets![0]!, metadata: { thumbnail_url: "https://cdn.test/up.jpg", companions: [{ key: engineKey, sizeBytes: 4096 }] } }]
+    const page = await readFavoritesPage(USER, ["asset"], 50, null)
+    expect(page.data.map((item) => item.asset?.thumbnailUrl)).toEqual(["https://cdn.test/up.jpg"])
+    expect(JSON.stringify(page)).not.toContain("companions")
+    expect(JSON.stringify(page)).not.toContain(engineKey)
+  })
+
   it("leaves out a job the caller may no longer see, and keeps paging past it", async () => {
     db.tables.jobs = db.tables.jobs!.filter((j) => j.id !== uuid(101))
     const page = await readFavoritesPage(USER, ["job"], 1, null)

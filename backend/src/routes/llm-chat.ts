@@ -5,6 +5,7 @@ import { z } from "zod"
 import { supabase } from "../lib/supabase.js"
 import { insertSyncJob, insertSyncJobIdempotent } from "../lib/insert-job.js"
 import { announceCreatedJob } from "../lib/job-submission-context.js"
+import { honouredHoldCap, honouredHoldCapOfBody } from "../lib/llm-hold-cap.js"
 import { IDEMPOTENCY_WINNER_GONE, IdempotencyWinnerGoneError } from "../lib/idempotent-insert.js"
 import { KEYED_CHAT_COLUMNS, answerKeyedChat, claimKeyedChatCall, keyedChatCallOf, relayIdempotencyKeyOf, type KeyedChatRow } from "../lib/llm-chat-keyed.js"
 import { config } from "../lib/config.js"
@@ -75,7 +76,16 @@ const llmChatBody = z.object({
   reasoningEffort: z.enum(LLM_REASONING_EFFORTS).optional(),
   advancedMode: z.boolean().optional(),
   ...LLM_CHEAP_LANES_SHAPE,
+  // A plugin's hold cap on this call, in credits (`lib/llm-hold-cap.ts`): honoured on the generate route only, and only
+  // for a trusted plugin worker request with a parent job; ignored for every other caller. Never stored.
+  holdCapCredits: z.number().int().positive().optional(),
 })
+
+/** The body without its hold cap: never stored (the hold it leaves is the usage log's own). */
+function withoutHoldCap<T extends { holdCapCredits?: unknown }>(body: T): Omit<T, "holdCapCredits"> {
+  const { holdCapCredits: _cap, ...rest } = body
+  return rest
+}
 
 function buildUserContent(
   userInput: string,
@@ -324,7 +334,8 @@ export async function llmChatRoutes(app: FastifyInstance) {
       // last: the request waits for its slot before the handler reserves.
       preHandler: [
         claimKeyedChatCall,
-        creditGuard((req) => resolveLlmCreditId("llm-chat", req.body), { computeCredits: llmChatPrecheck, runModel: llmRunModel("llm-chat") }),
+        // A plugin child call's hold cap (`lib/llm-hold-cap.ts`) holds the pre-check to it as the reserve below is.
+        creditGuard((req) => resolveLlmCreditId("llm-chat", req.body), { computeCredits: llmChatPrecheck, capCredits: honouredHoldCapOfBody, runModel: llmRunModel("llm-chat") }),
         laneGuard(...syncRouteLane("/v1/llm-chat/generate")),
       ],
       config: { requestTimeout: LLM_ROUTE_REQUEST_TIMEOUT_MS } as Record<string, unknown>,
@@ -409,7 +420,7 @@ export async function llmChatRoutes(app: FastifyInstance) {
         force_private: extractForcePrivate(req.body) || undefined,
         user_id: userId,
         status: "pending",
-        input_data: { ...buildJobInputData(parsed.data, "llm-chat"), resolvedModel: llmModel },
+        input_data: { ...buildJobInputData(withoutHoldCap(parsed.data), "llm-chat"), resolvedModel: llmModel },
       }
       let job: { id: string }
       const keyed = keyedChatCallOf(req)
@@ -444,8 +455,11 @@ export async function llmChatRoutes(app: FastifyInstance) {
       announceCreatedJob(req, job.id)
 
       // Metered (the default): hold one attempt of this call. A reference
-      // video/audio of unknown length is held at the 60 s default (B3).
-      const reserve = await reserveLlmCall(req, reply, job.id, { feature: "llm-chat", calls: [{ modelId: llmModel, request }] })
+      // video/audio of unknown length is held at the 60 s default (B3). A
+      // plugin child call's hold cap (`lib/llm-hold-cap.ts`): never held above
+      // it, still charged what it costs.
+      const holdCap = honouredHoldCap(req, parsed.data.holdCapCredits)
+      const reserve = await reserveLlmCall(req, reply, job.id, { feature: "llm-chat", calls: [{ modelId: llmModel, request }], ...(holdCap !== undefined ? { holdCapCredits: holdCap } : {}) })
       if (!reserve || reply.sent) return
       if (reserve.metered) {
         if (!(await stampSyncLlmCallStart(job.id, reserve, reply))) return
@@ -638,7 +652,7 @@ export async function llmChatRoutes(app: FastifyInstance) {
           force_private: extractForcePrivate(req.body) || undefined,
           user_id: userId,
           status: "pending",
-          input_data: { ...buildJobInputData(parsed.data, "llm-chat-stream"), resolvedModel: llmModel },
+          input_data: { ...buildJobInputData(withoutHoldCap(parsed.data), "llm-chat-stream"), resolvedModel: llmModel },
         })
 
       if (jobError) {

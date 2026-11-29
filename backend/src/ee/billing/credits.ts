@@ -612,7 +612,14 @@ export interface UserBalance {
    * `credits`: what a claim grants (the signup grant's own amount, the figure
    * the claim route answers with), so no client has to hard-code it.
    */
-  welcomeOffer?: { popupDue: boolean; popupSeen: boolean; consentPending: boolean; credits: number }
+  welcomeOffer?: {
+    popupDue: boolean
+    popupSeen: boolean
+    consentPending: boolean
+    credits: number
+    /** The credits in two parts, each its own answer; present only while they come in parts. */
+    parts?: { email: { credits: number; granted: boolean }; measurement: { credits: number; granted: boolean } }
+  }
   /** "First Remake on us" (ee/lib/first-remake-offer.ts): present only while
    *  the account never paid and has not used the offer — the Video Remake
    *  page offers only the runs it covers (`allowed`) while it is present. */

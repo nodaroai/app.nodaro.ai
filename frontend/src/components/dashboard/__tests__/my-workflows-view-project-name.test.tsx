@@ -27,10 +27,10 @@ afterEach(() => {
 })
 
 describe("MyWorkflowsView project caption", () => {
-  it("shows the default project's seeded name in the user's language, a regular project's verbatim", () => {
+  it("shows the seeded project name in the user's language for the default project and a regular one alike", () => {
     act(() => useLocaleStore.getState().setLocale("he"))
     render(<MemoryRouter><MyWorkflowsView onCreateWorkflow={() => {}} onMoveWorkflow={() => {}} /></MemoryRouter>)
-    expect(screen.getAllByText(translate("he", "projects.defaultName")).length).toBe(1)
-    expect(screen.getAllByText("My Recent Flows").length).toBe(1)
+    expect(screen.getAllByText(translate("he", "projects.defaultName")).length).toBe(2)
+    expect(screen.queryAllByText("My Recent Flows").length).toBe(0)
   })
 })

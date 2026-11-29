@@ -167,6 +167,7 @@ const PUBLIC_ROUTE_READS: Readonly<Record<string, Read>> = {
   "GET /v1/templates/browse": asks("the template marketplace: lists nothing", "routes/workflow-templates.ts"),
   "GET /v1/tutorials": published("the tutorial channel: templates and videos an administrator lists (Admin → Tutorials)", "routes/tutorials.ts"),
   "GET /v1/nodes": CATALOG,
+  "GET /v1/consent/region": none("which privacy choices the visitor's place asks for; serves no work"),
   "GET /v1/picker-catalogs": CATALOG,
   "GET /v1/picker-catalogs/*": CATALOG,
   "GET /v1/catalogs": CATALOG,

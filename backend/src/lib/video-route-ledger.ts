@@ -381,17 +381,26 @@ function outcomeOf(raw: unknown): RouteTaskOutcome | null {
  * Records how a send that did not deliver ended (`failed`, `expired`,
  * `unresolved`): a task row with no bill. Never over a task that has a bill
  * (a delivered send stays delivered). Never throws: a missed record leaves
- * the start unresolved, which the settlement reads again.
+ * the start unresolved, which the settlement reads again. `detail` (optional,
+ * admin-only like the whole ledger) says why, e.g. a refusal of content with
+ * the route's own words.
  */
-export async function recordRouteTaskOutcome(jobId: string, send: number, key: string, ref: string | null, outcome: Exclude<RouteTaskOutcome, "done">): Promise<boolean> {
+export async function recordRouteTaskOutcome(
+  jobId: string,
+  send: number,
+  key: string,
+  ref: string | null,
+  outcome: Exclude<RouteTaskOutcome, "done">,
+  detail?: Readonly<Record<string, unknown>>,
+): Promise<boolean> {
   try {
-    const row = { job_id: jobId, env: getRuntimeEnv(), kind: "task", send, key, ref, billed_usd: null, outcome, updated_at: new Date().toISOString() }
+    const row = { job_id: jobId, env: getRuntimeEnv(), kind: "task", send, key, ref, billed_usd: null, outcome, ...(detail ? { detail } : {}), updated_at: new Date().toISOString() }
     const inserted = await ledger().insert(row)
     if (!inserted.error) return true
     if (inserted.error.code !== "23505") return false
     // Only over a row that already says the send did NOT deliver: a task recorded delivered
     // (no outcome, or `done`) stays delivered whatever is learned of it later.
-    const { data, error } = await ledger().update({ outcome, updated_at: row.updated_at })
+    const { data, error } = await ledger().update({ outcome, ...(detail ? { detail } : {}), updated_at: row.updated_at })
       .eq("job_id", jobId).eq("kind", "task").eq("send", send).eq("key", key).is("billed_usd", null)
       .in("outcome", ["failed", "expired", "unresolved"]).select("id")
     return !error && Array.isArray(data) && data.length > 0
