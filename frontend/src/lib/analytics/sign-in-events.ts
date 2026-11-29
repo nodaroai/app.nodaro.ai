@@ -1,4 +1,4 @@
-import { trackEvent } from "./site-analytics"
+import { tagVisit, trackEvent } from "./site-analytics"
 
 /**
  * `sign_up` / `login` for the site analytics, reported where a sign-in
@@ -48,6 +48,31 @@ export function reportSignIn(user: SignInUser, method?: string): void {
       return
     }
     trackEvent("login", { method: how })
+  } catch {
+    // Analytics never breaks a sign-in.
+  }
+}
+
+/** A failed sign-in return, as the page that handled it saw it. Every part is a short code or a host name. */
+export interface SignInFailure {
+  /** The auth server's error code (`bad_oauth_state`, `access_denied`, …). */
+  readonly errorCode: string
+  /** The host the sign-in started on, when it is known. */
+  readonly startHost: string | null
+  /** What was done: went on signed in, retried once, or said the sign-in failed. */
+  readonly outcome: "continue" | "retry" | "failed"
+}
+
+const CODE = /^[a-z0-9_.:-]{1,64}$/i
+
+/** Report a failed sign-in return (the event, and a Clarity tag for its recordings). Never throws. */
+export function reportSignInFailure(failure: SignInFailure): void {
+  try {
+    const errorCode = CODE.test(failure.errorCode) ? failure.errorCode : "other"
+    const startHost = failure.startHost && CODE.test(failure.startHost) ? failure.startHost : "unknown"
+    const failureHost = typeof window === "undefined" ? "unknown" : window.location.host
+    trackEvent("sign_in_failed", { error_code: errorCode, start_host: startHost, failure_host: failureHost, outcome: failure.outcome })
+    tagVisit("sign_in_failure", `${errorCode}:${failure.outcome}`)
   } catch {
     // Analytics never breaks a sign-in.
   }

@@ -201,3 +201,21 @@ export function createSharedSupabaseClient<Db = any>(
 
   return client
 }
+
+// Where a sign-in started, for the auth server's site address to recover a failed return (see sign-in-start.ts).
+export {
+  SIGN_IN_START_COOKIE,
+  SIGN_IN_START_MAX_AGE_SECONDS,
+  clearSignInStart,
+  isNodaroHost,
+  isSignInReturnUrl,
+  markSignInStartCompleted,
+  markSignInStartRetried,
+  parseSignInStart,
+  planSignInRecovery,
+  readSignInStart,
+  rememberSignInStart,
+  signInReturnError,
+  type SignInRecovery,
+  type SignInStart,
+} from "./sign-in-start.js"
