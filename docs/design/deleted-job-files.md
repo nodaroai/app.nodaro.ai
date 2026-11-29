@@ -30,8 +30,9 @@ delete for good behaves as it did before this removal existed:
   deployment's own pass for a day.
 
 Everything the check reads is kept up to date in either mode (the indexes
-below, the names video-editor projects hold), so the removal can be turned on
-at any time. The rest of this note describes a deployment that has it on.
+below, the names video-editor projects hold). Most of those indexes are not
+built yet (below: "Indexes built later"), and the removal stays off until they
+are. The rest of this note describes a deployment that has it on.
 
 ## Where a file's address goes
 
@@ -94,10 +95,23 @@ Each place above gets one GIN index on that function over its columns, in a
 migration of its own (an index build holds a lock on its table while it reads
 it, and a migration file is one transaction). A test on a real database holds
 the schema to the list: every JSON, array or address-like text column is
-either in an index or listed with the reason it cannot hold one of our files
+either read by the lookup's question for its place (the expression its index
+is built on) or listed with the reason it cannot hold one of our files
 (another site's addresses, ids and labels, billing and audit records, evidence
 the legal hold already keeps). A new column fails that proof until it is one
 or the other.
+
+### Indexes built later
+
+On production-sized tables most of these builds took longer than a migration
+statement may run, so their migrations were made to build nothing (decided
+2026-11-29). Seven places have their index (workflows, their saved versions,
+templates, published apps, community listings and their snapshots, view
+links); every other place's index is built later by a method that does not
+block writes. Each one's definition is its place's question in the lookup.
+Until they are built the lookup gives the same answers, reading those tables
+whole, so the removal stays off: on a large database each check would scan the
+largest tables, and a check that cannot finish keeps every file.
 
 The backend reads a key's name the same way, and the two readings are held to
 one golden table. A key that does not read as exactly one name (no extension,
@@ -131,8 +145,9 @@ about; a name one place answers is not asked of the places after it. The
 function that computes the names declares a high cost: without it the
 planner, guessing that a name matches a small share of the rows, prefers to
 scan a large table "until the first match" — and a name nearly always matches
-nothing, so the scan would read the whole table. The proof holds each probe's
-generic plan to its index and to no table scan.
+nothing, so the scan would read the whole table. The proof holds the probe of
+each place whose index is built to that index in its generic plan, and to no
+table scan.
 
 Any lookup that fails keeps every file it was asked about. A delete storage
 does not confirm goes to the daily retry pass, which asks the same check again
@@ -191,8 +206,9 @@ database index can read, and it can hold the address of any file. The backend
 writes every project file and every version file itself, from text it has
 just built, so it also records the file names that text holds (`named_files`,
 read the same way, on the same thread that builds the text) with the save and
-with every version row. Those names are indexed like every other place's, so a
-project or version of any user that names a file keeps it.
+with every version row. Those names are read like every other place's (their
+index is one of those built later), so a project or version of any user that
+names a file keeps it.
 
 Projects and versions saved before that have no names yet. While any project
 with content, or any version, has none, every file is kept (a project never

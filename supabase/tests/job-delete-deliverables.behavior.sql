@@ -21,9 +21,16 @@
 --      post and a moodboard; a name nothing holds is not answered; an
 --      unfinished job and a running run are answered by the in-flight lookup;
 --      a workflow delete takes the names its own rows held with it;
---   4. the plan: each place's index read in the lookup's generic plan;
---   5. every column of the schema that can hold an address is indexed or
---      listed here with why it is not, so a new one fails this proof;
+--   4. the indexes: the places whose index is built (800 to 806) and that
+--      the rest are deferred (their migrations, 807 to 857, build nothing,
+--      and 859 and 860 only their small btree index: the builds exceeded the
+--      migration statement limit on production-sized tables, decided
+--      2026-11-29), so section 3 above holds
+--      the lookup's answers without them; each built index read in the
+--      lookup's generic plan, its expression the lookup's probe word for word;
+--   5. every column of the schema that can hold an address is read by the
+--      lookup's probe for its place or listed here with why it is not, so a
+--      new one fails this proof;
 --   6. the grants.
 --
 -- Run locally (throwaway container; CI runs the image named below):
@@ -371,7 +378,7 @@ SELECT pg_temp.assert_eq('the in-flight lookup: the running run and the unfinish
 -- A run and a job that settle are read by the settled indexes from then on.
 UPDATE workflow_executions SET status = 'completed' WHERE id = '00000000-0000-4000-8000-0000000741c4';
 UPDATE jobs SET status = 'completed' WHERE id = '00000000-0000-4000-8000-0000000741c8';
-SELECT pg_temp.assert_eq('once settled, the run and the job are in the settled indexes',
+SELECT pg_temp.assert_eq('once settled, the run and the job are answered by the settled probes',
   (SELECT string_agg(x, ',' ORDER BY x) FROM public.file_tokens_named_anywhere(ARRAY[
     '00000000-0000-4000-8000-0000000741a4.png', '00000000-0000-4000-8000-0000000741a8.png']) AS x),
   '00000000-0000-4000-8000-0000000741a4.png,00000000-0000-4000-8000-0000000741a8.png');
@@ -393,11 +400,13 @@ SELECT pg_temp.assert_eq('the names only the deleted workflow held are no longer
   '00000000-0000-4000-8000-0000000741a1.mp4');
 
 -- ---------------------------------------------------------------------------
--- 4. The plan. Each place's probe, in its generic plan (the plan a cached
--- call uses), with sequential scans allowed. The largest places are filled
--- first, so an index is chosen over a scan the way it is on a real database;
--- and every index's expression is the lookup's probe for its place, word for
--- word, so the planner can match each one.
+-- 4. The indexes and the plan. Only the places of 800 to 806 have their index;
+-- the others are deferred (their migrations build nothing), and every answer
+-- above was given without them. Each built index's probe, in its generic plan
+-- (the plan a cached call uses), with sequential scans allowed. The largest
+-- places are filled first, so an index is chosen over a scan the way it is on
+-- a real database; and every built index's expression is the lookup's probe
+-- for its place, word for word, so the planner can match each one.
 -- ---------------------------------------------------------------------------
 INSERT INTO workflows (id, project_id, user_id, name, nodes)
 SELECT gen_random_uuid(), '00000000-0000-4000-8000-0000000741f2', '00000000-0000-4000-8000-000000074102', 'bulk',
@@ -472,21 +481,56 @@ SELECT ic.relname::text AS index_name, tc.relname::text AS table_name,
   JOIN pg_class AS ic ON ic.oid = i.indexrelid
   JOIN pg_class AS tc ON tc.oid = i.indrelid
  WHERE ic.relname LIKE 'idx\_%\_named\_file\_tokens' AND ic.relnamespace = 'public'::regnamespace;
-SELECT pg_temp.assert_eq('one index per place, each read by named_file_tokens: 60', (SELECT count(*)::text FROM token_indexes), '60');
-SELECT pg_temp.assert_eq('the video-editor places also find their rows not read yet',
+SELECT pg_temp.assert_eq('the places whose index is built: those of 800 to 806',
+  (SELECT string_agg(table_name, ',' ORDER BY table_name) FROM token_indexes),
+  'community_listing_snapshots,community_listings,published_apps,workflow_history,workflow_templates,workflow_view_links,workflows');
+SELECT pg_temp.assert_eq('the deferred migrations build nothing: no other index reads named_file_tokens, under any name',
+  (SELECT count(*)::text FROM pg_index AS i JOIN pg_class AS ic ON ic.oid = i.indexrelid
+    WHERE ic.relnamespace = 'public'::regnamespace AND pg_get_indexdef(i.indexrelid) LIKE '%named_file_tokens(%'),
+  '7');
+SELECT pg_temp.assert_eq('the video-editor places also find their rows not read yet (built: small btree indexes)',
   (SELECT string_agg(indexname, ',' ORDER BY indexname) FROM pg_indexes WHERE schemaname = 'public' AND indexname LIKE 'idx\_editor\_%\_named\_files\_unknown'),
   'idx_editor_project_versions_named_files_unknown,idx_editor_projects_named_files_unknown');
 SELECT pg_temp.assert_eq('the projects one only finds a project with content (as the lookup asks)',
   (SELECT pg_get_expr(i.indpred, i.indrelid) FROM pg_index AS i WHERE i.indexrelid = 'public.idx_editor_projects_named_files_unknown'::regclass),
   '((named_files IS NULL) AND (blob_key IS NOT NULL))');
-SELECT pg_temp.assert_eq('each is a GIN index on named_file_tokens',
+SELECT pg_temp.assert_eq('each built one is a GIN index on named_file_tokens, none partial',
   (SELECT string_agg(t.index_name, ', ') FROM token_indexes AS t
      JOIN pg_class AS ic ON ic.relname = t.index_name
      JOIN pg_am AS am ON am.oid = ic.relam
-    WHERE am.amname <> 'gin' OR t.expr NOT LIKE 'named_file_tokens(%'),
+    WHERE am.amname <> 'gin' OR t.expr NOT LIKE 'named_file_tokens(%' OR t.partial),
   NULL);
-SELECT pg_temp.assert_eq('only jobs and runs are partial',
-  (SELECT string_agg(table_name, ',' ORDER BY table_name) FROM token_indexes WHERE partial), 'jobs,workflow_executions');
+
+-- The places the lookup asks, each read off its first probe: its heading, its
+-- table, its alias and the arguments of its named_file_tokens call. The
+-- deferred indexes are built from these probes (the expression, and for jobs
+-- and runs the status condition beside it), so they are what section 5 holds
+-- the schema to.
+CREATE TEMP TABLE lookup_places AS
+SELECT m[1] AS heading, m[2] AS tbl, m[3] AS alias, m[4] AS args
+  FROM pg_proc AS p,
+       regexp_matches(p.prosrc,
+         E'-- ([a-z0-9_]+)\n  IF cardinality\\(v_left\\) > 0\n     AND EXISTS \\(SELECT 1 FROM public\\.([a-z0-9_]+) AS ([a-z0-9_]+) WHERE public\\.named_file_tokens\\(([^\n]*)\\) && v_left',
+         'g') AS m
+ WHERE p.oid = 'public.file_tokens_named_anywhere(text[])'::regprocedure;
+CREATE TEMP TABLE lookup_columns AS
+SELECT DISTINCT p.tbl, c[1] AS col
+  FROM lookup_places AS p, regexp_matches(p.args, '\m' || p.alias || '\.([a-z0-9_]+)', 'g') AS c;
+SELECT pg_temp.assert_eq('the lookup asks 60 places, each once, under its own heading',
+  (SELECT count(*)::text || ' ' || count(DISTINCT tbl)::text || ' ' || count(*) FILTER (WHERE heading <> tbl)::text FROM lookup_places),
+  '60 60 0');
+SELECT pg_temp.assert_eq('every built index is on a place the lookup asks',
+  (SELECT string_agg(t.table_name, ',') FROM token_indexes AS t WHERE NOT EXISTS (SELECT 1 FROM lookup_places AS p WHERE p.tbl = t.table_name)),
+  NULL);
+SELECT pg_temp.assert_eq('the settled conditions beside the jobs and runs probes leave out exactly the in-flight lookup''s statuses',
+  (SELECT (position($q$&& v_left AND j.status NOT IN ('pending', 'queued', 'processing', 'pending_review'))$q$ IN prosrc) > 0)::text
+       || ' ' || (position($q$&& v_left AND we.status NOT IN ('pending', 'running', 'stopping'))$q$ IN prosrc) > 0)::text
+     FROM pg_proc WHERE oid = 'public.file_tokens_named_anywhere(text[])'::regprocedure)
+  || ' ' ||
+  (SELECT (position($q$j.status IN ('pending', 'queued', 'processing', 'pending_review')$q$ IN prosrc) > 0)::text
+       || ' ' || (position($q$we.status IN ('pending', 'running')$q$ IN prosrc) > 0 AND position($q$we.status = 'stopping'$q$ IN prosrc) > 0)::text
+     FROM pg_proc WHERE oid = 'public.in_flight_rows_naming(text[])'::regprocedure),
+  'true true true true');
 
 DO $$
 DECLARE plan text;
@@ -494,21 +538,29 @@ DECLARE src text;
 DECLARE r record;
 DECLARE kind text;
 DECLARE missing text := '';
+DECLARE probed text := '';
 BEGIN
   IF current_setting('enable_seqscan') <> 'on' THEN RAISE EXCEPTION 'ASSERT FAIL [sequential scans must be allowed]'; END IF;
-  -- The places filled above, as a real database's are: each probed through
-  -- its index, never scanned. (A place the planner knows to be empty is
-  -- scanned, which costs nothing; on a real database every place holds rows.)
+  -- The places filled above, as a real database's are, that have their index
+  -- built: each probed through it, never scanned. (A place the planner knows
+  -- to be empty is scanned, which costs nothing; on a real database every
+  -- place holds rows. A place whose index is deferred is scanned until it is
+  -- built.)
   FOR r IN SELECT index_name, table_name FROM token_indexes
-            WHERE table_name IN ('workflows', 'workflow_history', 'jobs', 'workflow_executions', 'assets', 'characters', 'editor_projects', 'editor_project_versions') LOOP
+            WHERE table_name IN ('workflows', 'workflow_history', 'jobs', 'workflow_executions', 'assets', 'characters', 'editor_projects', 'editor_project_versions')
+            ORDER BY table_name LOOP
     FOR kind IN SELECT unnest(ARRAY['batch', 'name']) LOOP
       plan := pg_temp.probe_plan(r.table_name, kind);
       IF plan IS NULL OR position(r.index_name IN plan) = 0 OR position('Seq Scan' IN plan) > 0 THEN
         RAISE EXCEPTION 'ASSERT FAIL [the lookup''s % probe of % does not read its index]: %', kind, r.table_name, coalesce(plan, '<no probe>');
       END IF;
     END LOOP;
+    probed := probed || r.table_name || ' ';
   END LOOP;
-  RAISE NOTICE 'ok  the lookup probes the filled places through their indexes, both probes, in generic plans (scans allowed)';
+  IF probed <> 'workflow_history workflows ' THEN
+    RAISE EXCEPTION 'ASSERT FAIL [the filled places with a built index are workflows and workflow_history]: %', probed;
+  END IF;
+  RAISE NOTICE 'ok  the lookup probes the filled places with a built index through it, both probes, in generic plans (scans allowed)';
   -- Word for word: the lookup's body, without its schema and aliases, holds
   -- each index's expression followed by the overlap and the containment it
   -- asks, for its place.
@@ -556,22 +608,18 @@ BEGIN
 END $$;
 RESET plan_cache_mode;
 
--- The partial indexes are the exact complements of the in-flight lookup's
--- statuses (both written out; the backend's test holds them to
--- IN_FLIGHT_JOB_STATUSES and ACTIVE_EXECUTION_STATUSES).
-SELECT pg_temp.assert_eq('the jobs index leaves out exactly the in-flight statuses',
-  (SELECT pg_get_expr(i.indpred, i.indrelid) FROM pg_index AS i WHERE i.indexrelid = 'public.idx_jobs_named_file_tokens'::regclass),
-  '(status <> ALL (ARRAY[''pending''::text, ''queued''::text, ''processing''::text, ''pending_review''::text]))');
-SELECT pg_temp.assert_eq('the runs index leaves out exactly the active statuses',
-  (SELECT pg_get_expr(i.indpred, i.indrelid) FROM pg_index AS i WHERE i.indexrelid = 'public.idx_workflow_executions_named_file_tokens'::regclass),
-  '(status <> ALL (ARRAY[''pending''::text, ''running''::text, ''stopping''::text]))');
+-- The jobs and runs indexes are deferred; the settled conditions they will
+-- carry are the lookup's (held above to the exact complements of the in-flight
+-- lookup's statuses; the backend's test holds both to IN_FLIGHT_JOB_STATUSES
+-- and ACTIVE_EXECUTION_STATUSES).
 
 -- ---------------------------------------------------------------------------
 -- 5. Every column that can hold an address. A json/jsonb or array column, or
 -- a text column whose name says it holds an address, a file or a body of
--- text, is either read by an index above or listed here with why it is not.
--- A new one fails here until it is one or the other; an entry for a column
--- that is gone, or that an index now reads, fails too.
+-- text, is either read by the lookup's probe for its place (the expression its
+-- index is built on, or will be once a deferred one is) or listed here with
+-- why it is not. A new one fails here until it is one or the other; an entry
+-- for a column that is gone, or that the lookup now reads, fails too.
 -- ---------------------------------------------------------------------------
 CREATE TEMP TABLE not_a_place (tbl text, cols text[], reason text);
 INSERT INTO not_a_place (tbl, cols, reason) VALUES
@@ -600,9 +648,9 @@ INSERT INTO not_a_place (tbl, cols, reason) VALUES
   ('deployment_integration_keys', '{allowed_cidrs}', 'network ranges'),
   ('developer_app_authorizations', '{scopes_granted}', 'scope names'),
   ('developer_apps', '{allowed_origins,homepage_url,redirect_uris,scopes_requested}', 'origins, redirects and scopes of an outside app'),
-  ('editor_project_versions', '{blob_key,content_hash}', 'the key and hash of the version''s file in its own bucket; the names that content holds are named_files, indexed'),
-  ('editor_project_versions', '{label}', 'a version''s name, at most 120 characters; its content''s names are named_files, indexed'),
-  ('editor_projects', '{blob_key,content_hash}', 'the key and hash of the content''s file in its own bucket; the names that content holds are named_files, indexed'),
+  ('editor_project_versions', '{blob_key,content_hash}', 'the key and hash of the version''s file in its own bucket; the names that content holds are named_files, read by the lookup'),
+  ('editor_project_versions', '{label}', 'a version''s name, at most 120 characters; its content''s names are named_files, read by the lookup'),
+  ('editor_projects', '{blob_key,content_hash}', 'the key and hash of the content''s file in its own bucket; the names that content holds are named_files, read by the lookup'),
   ('engine_environments', '{platform_supports,supports}', 'capability lists'),
   ('first_remake_offers', '{hold_ids}', 'hold ids'),
   ('http_credentials', '{bound_url,config}', 'an outside service''s credentials and address'),
@@ -828,15 +876,24 @@ SELECT DISTINCT tc.relname::text AS tbl, a.attname::text AS col
 CREATE TEMP TABLE listed_columns AS
 SELECT n.tbl, unnest(n.cols) AS col FROM not_a_place AS n;
 
-SELECT pg_temp.assert_eq('every column that can hold an address is indexed or listed with why not',
+-- Where a place's index is built, the columns read off its probe are exactly
+-- the ones its index reads, so the reading below is the index's for the
+-- deferred places too.
+SELECT pg_temp.assert_eq('a built index reads exactly the columns of its place''s probe',
+  (SELECT string_agg(coalesce(i.tbl, l.tbl) || '.' || coalesce(i.col, l.col), ', ' ORDER BY coalesce(i.tbl, l.tbl), coalesce(i.col, l.col))
+     FROM indexed_columns AS i
+     FULL JOIN (SELECT * FROM lookup_columns WHERE tbl IN (SELECT table_name FROM token_indexes)) AS l USING (tbl, col)
+    WHERE i.tbl IS NULL OR l.tbl IS NULL),
+  NULL);
+SELECT pg_temp.assert_eq('every column that can hold an address is read by the lookup or listed with why not',
   (SELECT string_agg(c.tbl || '.' || c.col, ', ' ORDER BY c.tbl, c.col) FROM address_columns AS c
-    WHERE NOT EXISTS (SELECT 1 FROM indexed_columns AS i WHERE i.tbl = c.tbl AND i.col = c.col)
+    WHERE NOT EXISTS (SELECT 1 FROM lookup_columns AS i WHERE i.tbl = c.tbl AND i.col = c.col)
       AND NOT EXISTS (SELECT 1 FROM listed_columns AS l WHERE l.tbl = c.tbl AND l.col = c.col)),
   NULL);
-SELECT pg_temp.assert_eq('every listed column exists and is not indexed (no stale entry)',
+SELECT pg_temp.assert_eq('every listed column exists and is not read by the lookup (no stale entry)',
   (SELECT string_agg(l.tbl || '.' || l.col, ', ' ORDER BY l.tbl, l.col) FROM listed_columns AS l
     WHERE NOT EXISTS (SELECT 1 FROM address_columns AS c WHERE c.tbl = l.tbl AND c.col = l.col)
-       OR EXISTS (SELECT 1 FROM indexed_columns AS i WHERE i.tbl = l.tbl AND i.col = l.col)),
+       OR EXISTS (SELECT 1 FROM lookup_columns AS i WHERE i.tbl = l.tbl AND i.col = l.col)),
   NULL);
 
 -- ---------------------------------------------------------------------------
