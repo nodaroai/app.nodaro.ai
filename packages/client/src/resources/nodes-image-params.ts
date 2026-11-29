@@ -199,7 +199,7 @@ export type EditImageParams = EditImageFromUrlParams | EditImageFromTaskParams
  * themselves ({@link SplitImageResult}).
  */
 export interface SplitImageParams {
-  /** The image to cut — a public http(s) URL. */
+  /** The image to cut — a public http(s) URL; at most 60 MB and 100 million pixels (`400 image_too_large`). */
   imageUrl: string
   /** Columns, 1–6. */
   gridCols: number
@@ -215,7 +215,8 @@ export interface SplitImageParams {
    * Where to cut between rows. `"equal"` (the default): rows of the same
    * height. `"gap"`: at the empty band between one row and the next, near
    * the equal line, so uneven rows do not lose a head. Columns are always
-   * equal. Needs a platform that has it; an older one cuts equal rows and
+   * equal, and an image taller than 8,192 pixels is cut at equal heights.
+   * Needs a platform that has it; an older one cuts equal rows and
    * answers no `rowsFound`.
    */
   rowCut?: "equal" | "gap"
