@@ -1,4 +1,5 @@
 import { supabase } from "../../../lib/supabase.js"
+import { isMissingColumnError, isMissingFunctionError } from "../../../lib/postgrest-errors.js"
 
 /**
  * Every database read and write of the editor-project routes (migration 703),
@@ -53,6 +54,12 @@ export interface VersionRecord {
   content_hash: string
   size_bytes: number
   blob_key: string
+  /**
+   * The names of our stored files the version's content holds (migration 858):
+   * written with the row, never read back here (a job deleted for good asks
+   * the database). Absent on a record read from the database.
+   */
+  named_files?: readonly string[]
 }
 
 const VERSION_COLUMNS = "number, label, author, kind, base_number, content_hash, size_bytes, blob_key"
@@ -138,10 +145,22 @@ export async function findVersionByKey(projectId: string, blobKey: string): Prom
   return (data as { number: number } | null) ?? null
 }
 
-/** Inserts a version row. Throws the database's error as it came (a taken number is `23505`). */
+/**
+ * Inserts a version row. Throws the database's error as it came (a taken
+ * number is `23505`). A database without `named_files` yet (staging runs this
+ * code before `main` applies migration 858) takes the row without it: its
+ * names are then not known, which keeps every file a deleted job leaves.
+ */
 export async function insertVersion(projectId: string, version: VersionRecord): Promise<void> {
   const { error } = await supabase.from(VERSIONS).insert({ project_id: projectId, ...version }).select("number").single()
-  if (error) throw error
+  if (!error) return
+  if (version.named_files !== undefined && isMissingColumnError(error) && /named_files/.test(error.message ?? "")) {
+    const { named_files: _names, ...withoutNames } = version
+    const again = await supabase.from(VERSIONS).insert({ project_id: projectId, ...withoutNames }).select("number").single()
+    if (again.error) throw again.error
+    return
+  }
+  throw error
 }
 
 /** Deletes one version row: the key of the file it named, or null when there was no such row. */
@@ -239,8 +258,10 @@ export async function saveProject(args: {
   sizeBytes: number
   blobKey: string
   base?: string
+  /** The names of our stored files the content holds (migration 858), recorded with it. */
+  namedFiles?: readonly string[]
 }): Promise<{ revision: number; saved: boolean; previousBlobKey: string | null }> {
-  const { data, error } = await supabase.rpc("editor_project_save", {
+  const params = {
     p_id: args.id,
     p_user: args.userId,
     p_holder: args.holder,
@@ -248,7 +269,14 @@ export async function saveProject(args: {
     p_size: args.sizeBytes,
     p_blob_key: args.blobKey,
     ...(args.base !== undefined ? { p_base: args.base } : {}),
-  })
+  }
+  let { data, error } = await supabase.rpc("editor_project_save", args.namedFiles !== undefined ? { ...params, p_named_files: [...args.namedFiles] } : params)
+  // A database without migration 858's form (staging ahead of `main`) has no
+  // such call: nothing ran, so the save is made without the names, which
+  // leaves them unknown (every file a deleted job leaves is then kept).
+  if (error && args.namedFiles !== undefined && isMissingFunctionError(error)) {
+    ;({ data, error } = await supabase.rpc("editor_project_save", params))
+  }
   if (error) throw error
   const row = (Array.isArray(data) ? data[0] : data) as { revision: number | string; saved: boolean; previous_blob_key: string | null } | undefined
   if (!row) throw new Error("editor_project_save returned no row")

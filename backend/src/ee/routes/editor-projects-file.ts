@@ -218,9 +218,11 @@ export async function commit(
   row: ProjectRow,
   gz: Buffer,
   base?: string,
-  options: { keepReplaced?: boolean } = {},
+  options: { keepReplaced?: boolean; names?: readonly string[] } = {},
 ): Promise<Saved> {
   const { userId, projectId, holder, hash, log } = save
+  // The names of our stored files this content holds, recorded with it (migration 858).
+  const namedFiles = options.names
   if (row.content_hash === hash && isProjectFileKey(userId, projectId, row.blob_key)) {
     // A row whose file is gone is never answered "saved". A save of this same
     // content cannot repair it: the database does not repoint a row for the
@@ -232,7 +234,7 @@ export async function commit(
     // Already saved: nothing is written; the call only refreshes the claim,
     // and only while the row still holds this content (base = this hash).
     try {
-      const result = await saveProject({ userId, id: projectId, holder, hash, sizeBytes: row.size_bytes ?? 0, blobKey: row.blob_key, base: hash })
+      const result = await saveProject({ userId, id: projectId, holder, hash, sizeBytes: row.size_bytes ?? 0, blobKey: row.blob_key, base: hash, ...(namedFiles ? { namedFiles } : {}) })
       return { revision: result.revision, saved: false }
     } catch (err) {
       if (refusalOf(err)?.code !== "base_mismatch") throw err
@@ -245,7 +247,7 @@ export async function commit(
   await store.put(key, gz)
   let result: { revision: number; saved: boolean; previousBlobKey: string | null }
   try {
-    result = await saveProject({ userId, id: projectId, holder, hash, sizeBytes: gz.length, blobKey: key, base })
+    result = await saveProject({ userId, id: projectId, holder, hash, sizeBytes: gz.length, blobKey: key, base, ...(namedFiles ? { namedFiles } : {}) })
   } catch (err) {
     const refusal = refusalOf(err)
     if (refusal && NAMED_REFUSALS.has(refusal.code)) {
@@ -380,10 +382,10 @@ async function putContent(req: FastifyRequest, save: SaveRequest, store: EditorP
   // then exactly, before anything is written.
   const replaced = row.size_bytes ?? 0
   const total = row.content_hash !== save.hash ? await requireRoomFor(save.userId, body.length - replaced) : null
-  const { text, gz } = await canonicalContent(body, save.hash)
+  const { text, gz, names } = await canonicalContent(body, save.hash)
   requireRoom(total, gz.length - replaced)
   await policeContent(save, text)
-  return commit(save, store, row, gz)
+  return commit(save, store, row, gz, undefined, { names })
 }
 
 async function patchFile(req: FastifyRequest, userId: string, gates: EditorProjectGates) {
@@ -416,10 +418,10 @@ async function patchContent(req: FastifyRequest, save: SaveRequest, store: Edito
   const replaced = row.size_bytes ?? 0
   const total = row.content_hash !== hash ? await requireRoomFor(userId, 0) : null
   // The op rules first, then the patch (ee/lib/editor-projects/heavy-jobs.ts).
-  const { text, gz } = await patchedContent(body, stored, hash)
+  const { text, gz, names } = await patchedContent(body, stored, hash)
   requireRoom(total, gz.length - replaced)
   await policeContent(save, text)
-  return commit(save, store, row, gz, base)
+  return commit(save, store, row, gz, base, { names })
 }
 
 /**

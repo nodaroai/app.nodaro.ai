@@ -25,15 +25,24 @@
  * paths are the user's own deletes (`GUARDED_BY_NEWER_JOB_LINKS`): `source`
  * "asset" — the library delete, and the media delete of a file with a library
  * row (through the same asset delete) — "media" — the media delete's
- * row-less branch and media-process — and "job-delete" — the recorded files
- * a job deleted for good leaves (`lib/deleted-job-files.ts`), which asked
- * every job's output first. Their first-try rules differ: the
+ * row-less branch and media-process — and "job-delete" — the files a job
+ * deleted for good leaves (`lib/deleted-job-files.ts`), which asked every
+ * job's output first. Their first-try rules differ: the
  * library delete and media-process held a file one of the user's jobs linked,
  * the media delete did not (the job being wiped still names the url). One
  * rule for all of them on the retry: only a job made since the failure counts
  * — a new link, like a rewritten object — so the job being wiped never pins
  * the file. Compared with the same clock allowance as below, in the same
  * direction: a job made in the failure's second keeps the file.
+ *
+ * A "job-delete" record asks the deleted-job check once more, whole
+ * (`deliverablesStillInUse`, lib/deleted-job-deliverables.ts, decided
+ * 2026-11-23): every place that can name the file, unfinished jobs and runs,
+ * the Library, the hold and the relay rule. It asks that of a kept original
+ * or a raw clip too, which the first try checked by fewer rules: a retry
+ * keeps more than the first try would have, never less. A check that cannot
+ * run (its lookup not on this database yet, or failing) leaves those records
+ * for the next pass and never stops the pass for the others.
  *
  * Every other record is retried without it. The free-user reaper and the
  * canceled-user wipe record theirs as "retention" (decided 2026-10-09): the
@@ -87,6 +96,8 @@ import { blankUrlsInEveryJobOutput, urlsLinkedByJobsSince } from "./job-output-r
 import { isMissingColumnError, isMissingTableError } from "./postgrest-errors.js"
 import { isRetryableDeleteKey, STORAGE_DELETE_RETRIES_TABLE as TABLE, type DeleteSource } from "./storage-delete.js"
 import { STORAGE_DELETES_OFF, storageDeletesSkipped } from "./storage-deletes-setting.js"
+import { DeliverableLookupUnavailableError, deliverablesStillInUse } from "./deleted-job-deliverables.js"
+import { keyStem } from "./job-key-family.js"
 
 /**
  * The sources whose failed delete a job made after the failure keeps: the
@@ -126,6 +137,15 @@ export function isNewerObject(lastModified: Date | undefined, failedAt: string):
   const began = Date.parse(failedAt)
   if (!lastModified || !Number.isFinite(began)) return true
   return lastModified.getTime() >= Math.floor(began / 1000) * 1000 - CLOCK_SKEW_MS
+}
+
+/** Whether a missing deleted-job lookup was already reported (once per process). */
+let lookupUnavailableReported = false
+
+/** The job id a key of a job's own family starts its file name with, or null. */
+function jobIdOfFamilyKey(key: string): string | null {
+  const head = keyStem(key).slice(0, 36)
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(head) ? head : null
 }
 
 export interface RetryResult {
@@ -210,6 +230,8 @@ export async function retryFailedStorageDeletes(): Promise<RetryResult> {
     }
 
     const keys = rows.map((r) => r.r2_key)
+    /** Records whose check could not run: left as they are, neither retried nor dropped. */
+    const deferred = new Set<string>()
     let ours: Set<string>
     try {
       // Any library row naming the key holds it: none counts as the file's own.
@@ -228,6 +250,40 @@ export async function retryFailedStorageDeletes(): Promise<RetryResult> {
       if (guardedLinks.length > 0) {
         const linked = await urlsLinkedByJobsSince(guardedLinks.map(({ url, since }) => ({ url, since })))
         for (const l of guardedLinks) if (linked.has(l.url)) ours.delete(l.key)
+      }
+      // A deleted job's file (lib/deleted-job-files.ts): retried only when the
+      // delete's own check still finds nothing that uses it, every place asked
+      // again (lib/deleted-job-deliverables.ts); a key whose job cannot be told
+      // stays. A check that cannot run never stops the pass: those records are
+      // left as they are for the next pass (neither retried nor dropped), and
+      // the other records go on.
+      const jobDeleteRows = rows.filter((r) => r.source === "job-delete" && ours.has(r.r2_key))
+      if (jobDeleteRows.length > 0) {
+        const files = jobDeleteRows.flatMap((r) => {
+          const jobId = r.job_id ?? jobIdOfFamilyKey(r.r2_key)
+          if (!jobId) {
+            ours.delete(r.r2_key)
+            return []
+          }
+          return [{ key: r.r2_key, jobId }]
+        })
+        try {
+          for (const key of (await deliverablesStillInUse(files)).keys()) ours.delete(key)
+        } catch (err) {
+          for (const f of files) {
+            ours.delete(f.key)
+            deferred.add(f.key)
+          }
+          if (err instanceof DeliverableLookupUnavailableError) {
+            if (!lookupUnavailableReported) {
+              lookupUnavailableReported = true
+              console.warn(`[storage-delete] ${err.message}: deleted jobs' files wait for it, the other records are retried`)
+            }
+          } else {
+            console.error("[storage-delete] The deleted-job check failed; those files wait for the next pass:", err)
+            errors++
+          }
+        }
       }
     } catch (err) {
       console.error("[storage-delete] Failed-delete retry guard lookup failed:", err)
@@ -258,7 +314,7 @@ export async function retryFailedStorageDeletes(): Promise<RetryResult> {
     })
 
     const now = new Date().toISOString()
-    const released = [...rows.filter((r) => !ours.has(r.r2_key)), ...rewritten]
+    const released = [...rows.filter((r) => !ours.has(r.r2_key) && !deferred.has(r.r2_key)), ...rewritten]
 
     const stillThere = new Set<string>()
     if (toDelete.length > 0) {

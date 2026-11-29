@@ -9,7 +9,7 @@ import { readCoversInScope, type CoverScope } from "./job-cover/cover-release.js
 import { releaseCoversOfJobs } from "./job-cover/cover-store.js"
 import { hasCredits } from "./config.js"
 import type { DeleteScopeForRelease } from "./deferred-child-delete.js"
-import { removeDeletedJobsRecordedFiles } from "./deleted-job-files.js"
+import { removeDeletedJobsFiles } from "./deleted-job-files.js"
 
 interface WorkflowDeleteLogger {
   warn(fields: Record<string, unknown>, message: string): void
@@ -76,10 +76,35 @@ export function _resetStoredBytesReportForTests(): void {
 }
 
 /**
+ * The file removals deletes for good have started and not finished, run one at
+ * a time per process: a purge or a project delete answers at once, and its
+ * lookups never pile up against the database beside other deletes' lookups.
+ */
+let removals: Promise<void> = Promise.resolve()
+
+function removeDeletedJobFilesLater(answer: unknown, logger: WorkflowDeleteLogger | undefined, scope: DeleteScope): void {
+  removals = removals.then(async () => {
+    try {
+      await removeDeletedJobsFiles(answer, { logger, scope })
+    } catch (err) {
+      // It never throws; this keeps the queue going if it ever does.
+      const message = err instanceof Error ? err.message : String(err)
+      if (logger) logger.warn({ ...scope, err: message }, "the deleted jobs' files were not removed; they stay in storage")
+      else console.warn(`[workflow-delete] the deleted jobs' files were not removed; they stay in storage: ${message}`)
+    }
+  })
+}
+
+/** Waits for every file removal started so far (the server's shutdown, and tests). Never throws. */
+export async function drainDeletedJobFileRemovals(): Promise<void> {
+  await removals
+}
+
+/**
  * Atomically delete an owner-scoped workflow (or project, or job) while
  * retaining what its cascading job delete would otherwise erase: the
  * server-only R2 cleanup manifest of private Recast bases, and the files the
- * deleted jobs' server-only records held (lib/deleted-job-files.ts).
+ * deleted jobs' records held and their outputs name (lib/deleted-job-files.ts).
  * The private URLs never leave this backend helper or enter owner-readable
  * jobs JSON. R2 deletion is deliberately best-effort after the durable delete:
  * a storage outage must not resurrect a workflow the user already destroyed.
@@ -161,15 +186,16 @@ async function deleteWithPrivateMedia(args: {
   // delete really happened. Never throws.
   await giveBackDeletedJobsStoredBytes(data, args.logger)
 
-  // The files those records held (a kept original, a raw clip), as the same
-  // delete answered them (migration 736): removed now unless something still
-  // uses them, giving nothing back — their bytes came back just above. Never
-  // throws; a file storage does not confirm gone goes to the retry pass.
-  try {
-    await removeDeletedJobsRecordedFiles(data, { logger: args.logger, scope: args.scope })
-  } catch (err) {
-    args.logger?.warn({ ...args.scope, err: err instanceof Error ? err.message : String(err) }, "the deleted jobs' recorded files were not removed; they stay in storage")
-  }
+  // The deleted jobs' files, as the same delete answered them: those records
+  // held (a kept original, a raw clip; migration 736) and those their outputs
+  // name (a preview, images, thumbnails, audio; migration 799). Removed unless
+  // something still uses them, and each removed file's storage given back once
+  // with it (lib/deleted-job-files.ts, BYTES) — after this delete has answered,
+  // never holding the request for its lookups. A process that stops first
+  // leaves those files in storage and their charge in place, as before this
+  // removal existed: nothing is lost. The recorded bytes above stay given back
+  // in the request: they are the record's, which this delete destroyed.
+  removeDeletedJobFilesLater(data, args.logger, args.scope)
 
   const keys = new Set<string>()
   let skipped = 0

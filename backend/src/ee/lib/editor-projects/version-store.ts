@@ -97,6 +97,8 @@ export async function cutVersion(
     content_hash: current.hash,
     size_bytes: stored.gz.length,
     blob_key: key,
+    // The names the version's whole content holds (a patch rebuilds to it), recorded with its row (migration 858).
+    named_files: current.names,
   }
   const number = await insertNumbered(ctx, record)
   if ((await liveNow(ctx)) === false) {
@@ -131,7 +133,7 @@ export class CurrentFileUnreadable extends EditorProjectRefusal {
 }
 
 /** The project's saved content: the file its row names (its gzip), verified against the row's hash; and its text's size. */
-async function currentContent(ctx: VersionContext, row: ProjectRow): Promise<{ hash: string; gz: Buffer; textBytes: number }> {
+async function currentContent(ctx: VersionContext, row: ProjectRow): Promise<{ hash: string; gz: Buffer; textBytes: number; names: string[] }> {
   let current = row
   let reason: "absent" | "unverifiable" = "absent"
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -151,7 +153,7 @@ async function currentContent(ctx: VersionContext, row: ProjectRow): Promise<{ h
       if (gz && expected) {
         // The saved file is the canonical text's gzip, written by this server.
         const facts = await fileFacts(gz, expected)
-        if (facts.ok) return { hash: expected, gz, textBytes: facts.textBytes }
+        if (facts.ok) return { hash: expected, gz, textBytes: facts.textBytes, names: facts.names }
         reason = "unverifiable"
       }
     }
@@ -188,7 +190,7 @@ export async function currentFileState(ctx: VersionContext, row: ProjectRow): Pr
 async function storedForm(
   ctx: VersionContext,
   versions: VersionRecord[],
-  current: { hash: string; gz: Buffer; textBytes: number },
+  current: { hash: string; gz: Buffer; textBytes: number; names: string[] },
 ): Promise<{ kind: "full" | "patch"; base_number: number | null; gz: Buffer }> {
   const whole = { kind: "full" as const, base_number: null, gz: current.gz }
   if (current.textBytes > DIFF_TEXT_MAX_BYTES) return whole
@@ -291,6 +293,11 @@ async function versionFile(ctx: VersionContext, key: string): Promise<Buffer> {
  * memory limit — never other content.
  */
 export async function readVersionGzip(ctx: VersionContext, version: VersionRecord): Promise<Buffer> {
+  return (await readVersionContent(ctx, version)).gz
+}
+
+/** `readVersionGzip`, with the names of our stored files the content holds (what a restore records with it). */
+export async function readVersionContent(ctx: VersionContext, version: VersionRecord): Promise<{ gz: Buffer; names: string[] }> {
   const file = await versionFile(ctx, version.blob_key)
   if (version.kind === "full") return versionContent(file, version, null)
   const base = version.base_number === null ? null : await readVersionRecord(ctx.projectId, version.base_number)

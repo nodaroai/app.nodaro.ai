@@ -239,36 +239,36 @@ const overLimits = (err: unknown): boolean => err instanceof HeavyJobKilled && e
 const asSaveRefusal = (err: unknown): unknown => (overLimits(err) ? refuse(422, "too_complex") : err)
 
 /** PUT: the body (gzip) as canonical text and its gzip, checked against `hash`. */
-export async function canonicalContent(body: Uint8Array, hash: string): Promise<{ text: Buffer; gz: Buffer }> {
+export async function canonicalContent(body: Uint8Array, hash: string): Promise<{ text: Buffer; gz: Buffer; names: string[] }> {
   const copy = owned(body)
   try {
     const result = await run({ kind: "content", body: copy, hash }, [copy.buffer as ArrayBuffer])
     if (result.kind !== "content") throw new Error("unexpected job result")
-    return { text: asBuffer(result.text), gz: asBuffer(result.gz) }
+    return { text: asBuffer(result.text), gz: asBuffer(result.gz), names: result.names }
   } catch (err) {
     throw asSaveRefusal(err)
   }
 }
 
 /** PATCH: the client's patch (gzip) applied to the saved file (gzip), checked against `hash`. */
-export async function patchedContent(patch: Uint8Array, base: Uint8Array, hash: string): Promise<{ text: Buffer; gz: Buffer }> {
+export async function patchedContent(patch: Uint8Array, base: Uint8Array, hash: string): Promise<{ text: Buffer; gz: Buffer; names: string[] }> {
   const p = owned(patch)
   const b = owned(base)
   try {
     const result = await run({ kind: "patch", patch: p, base: b, hash }, [p.buffer as ArrayBuffer, b.buffer as ArrayBuffer])
     if (result.kind !== "content") throw new Error("unexpected job result")
-    return { text: asBuffer(result.text), gz: asBuffer(result.gz) }
+    return { text: asBuffer(result.text), gz: asBuffer(result.gz), names: result.names }
   } catch (err) {
     throw asSaveRefusal(err)
   }
 }
 
-/** Whether a stored project file inflates to text with `hash`, and that text's size in bytes. */
-export async function fileFacts(file: Uint8Array, hash: string): Promise<{ ok: boolean; textBytes: number }> {
+/** Whether a stored project file inflates to text with `hash`, that text's size in bytes, and the file names it holds. */
+export async function fileFacts(file: Uint8Array, hash: string): Promise<{ ok: boolean; textBytes: number; names: string[] }> {
   const copy = owned(file)
   try {
     const result = await run({ kind: "verify", file: copy, hash }, [copy.buffer as ArrayBuffer])
-    return result.kind === "verified" ? { ok: result.ok, textBytes: result.textBytes } : { ok: false, textBytes: 0 }
+    return result.kind === "verified" ? { ok: result.ok, textBytes: result.textBytes, names: result.names } : { ok: false, textBytes: 0, names: [] }
   } catch (err) {
     throw asSaveRefusal(err)
   }
@@ -290,12 +290,12 @@ export async function versionPatch(base: Uint8Array, baseHash: string, current: 
   }
 }
 
-/** A version's whole content as gzip, rebuilt and verified (500 `version_unreadable` otherwise, past the limits included). */
+/** A version's whole content as gzip, rebuilt and verified (500 `version_unreadable` otherwise, past the limits included), with the file names it holds. */
 export async function versionContent(
   file: Uint8Array,
   version: VersionToRebuild,
   base: { file: Uint8Array; content_hash: string } | null,
-): Promise<Buffer> {
+): Promise<{ gz: Buffer; names: string[] }> {
   const f = owned(file)
   const b = base ? owned(base.file) : null
   try {
@@ -304,8 +304,21 @@ export async function versionContent(
       b ? [f.buffer as ArrayBuffer, b.buffer as ArrayBuffer] : [f.buffer as ArrayBuffer],
     )
     if (result.kind !== "version") throw new Error("unexpected job result")
-    return asBuffer(result.gz)
+    return { gz: asBuffer(result.gz), names: result.names }
   } catch (err) {
     throw overLimits(err) ? refuse(500, "version_unreadable") : err
   }
+}
+
+/**
+ * The names of our stored files a stored project or version file's text holds
+ * (lib/named-file-tokens.ts): null when the file does not inflate within the
+ * project cap (no editor can read it either). Throws when the work itself
+ * fails (past its limits, no worker), so a caller never takes that for "none".
+ */
+export async function fileNames(file: Uint8Array): Promise<string[] | null> {
+  const copy = owned(file)
+  const result = await run({ kind: "names", file: copy }, [copy.buffer as ArrayBuffer])
+  if (result.kind !== "names") throw new Error("unexpected job result")
+  return result.names
 }

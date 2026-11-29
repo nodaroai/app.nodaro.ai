@@ -10,7 +10,8 @@
  * claimed), so each recorded byte comes back exactly once in every order.
  *
  * The same answer carries the files those records held (`recordedFilesByJob`,
- * migration 736): the delete removes each one nothing still uses
+ * migration 736) and the files the jobs' outputs name (`deliverablesByJob`,
+ * migration 799): the delete removes each one nothing still uses
  * (lib/deleted-job-files.ts), and removing it gives nothing back a second time.
  */
 import ts from "typescript"
@@ -24,6 +25,7 @@ interface JobRow {
   parent_job_id: string | null
   server_output: { stored: Record<string, number> } | null
   output_data?: Record<string, unknown> | null
+  status?: string
 }
 
 const db = vi.hoisted(() => ({
@@ -48,6 +50,10 @@ const db = vi.hoisted(() => ({
   bucket: "ok" as "ok" | "fails" | "throws",
   /** Keys handed to the storage-delete retry pass, with their source. */
   retried: [] as Array<[string, string]>,
+  /** File names some other place still names (`file_tokens_named_anywhere`). */
+  named: new Set<string>(),
+  /** What each key was charged when it was stored (`storageChargeOf`); 0 when unlisted. */
+  charges: new Map<string, number>(),
 }))
 
 const CDN = vi.hoisted(() => "https://cdn.test")
@@ -69,6 +75,23 @@ function recordedFilesByJob(ids: string[]): Record<string, { recorded: string[];
     if (recorded.length === 0) continue
     const { originalVideoUrl: _original, ...rest } = row.output_data ?? {}
     out[id] = { recorded, named: [...new Set(urlsIn(rest))].filter((u) => u.toLowerCase().includes(id)).sort() }
+  }
+  return out
+}
+
+/** The output fields migration 799 answers of a deleted job (`LIBRARY_FILING_OUTPUT_FIELDS`). */
+const FILING_FIELDS = vi.hoisted(() => ["imageUrl", "videoUrl", "audioUrl", "libraryMedia", "libraryImages", "engineVideoUrl", "__castSwapEngineVideoUrl", "unassembledClips", "assemblyClips"])
+
+/** `deliverablesByJob` (migration 799): each job's own urls its output names, without `originalVideoUrl`, and its filing facts. */
+function deliverablesByJob(ids: string[]): Record<string, { owner: string | null; files: string[]; filing: Record<string, unknown> }> {
+  const out: Record<string, { owner: string | null; files: string[]; filing: Record<string, unknown> }> = {}
+  for (const id of ids) {
+    const row = db.jobs.get(id)!
+    const { originalVideoUrl: _original, ...rest } = row.output_data ?? {}
+    const files = [...new Set(urlsIn(rest))].filter((u) => u.toLowerCase().includes(id)).sort()
+    const output = Object.fromEntries(Object.entries(row.output_data ?? {}).filter(([k]) => FILING_FIELDS.includes(k)))
+    const filing = { completed: (row.status ?? "completed") === "completed", child: row.parent_job_id !== null, cleaned: row.output_data?._cleaned === true, output }
+    if (files.length > 0) out[id] = { owner: row.user_id, files, filing }
   }
   return out
 }
@@ -103,6 +126,8 @@ vi.mock("../supabase.js", () => ({
         eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }),
         // The Library rows naming a set of keys (lib/key-ownership.ts).
         in: async (_col: string, keys: string[]) => ({ data: table === "assets" ? db.assets.filter((a) => keys.includes(a.r2_key)) : [], error: null }),
+        // Whether any video-editor project exists (none here).
+        limit: async () => ({ data: [], error: null }),
       }),
     })),
     rpc: vi.fn(async (fn: string, args: Record<string, unknown>) => {
@@ -125,7 +150,8 @@ vi.mock("../supabase.js", () => ({
         return { data: { owner: row?.user_id ?? null, claimed }, error: null }
       }
       // No other job's output and no in-flight job's input names anything here.
-      if (fn === "urls_linked_by_jobs_since" || fn === "in_flight_job_inputs_naming") return { data: [], error: null }
+      if (fn === "urls_linked_by_jobs_since" || fn === "in_flight_job_inputs_naming" || fn === "in_flight_rows_naming") return { data: [], error: null }
+      if (fn === "file_tokens_named_anywhere") return { data: (args.p_tokens as string[]).filter((t) => db.named.has(t)), error: null }
       let ids: string[]
       if (fn === "delete_job_with_recast_cleanup" || fn === "delete_trashed_job_with_recast_cleanup") {
         const row = db.jobs.get(String(args.p_job_id))
@@ -147,8 +173,9 @@ vi.mock("../supabase.js", () => ({
         if (row.user_id && bytes > 0) stored[row.user_id] = (stored[row.user_id] ?? 0) + bytes
       }
       const files = recordedFilesByJob(ids)
+      const deliverables = deliverablesByJob(ids)
       for (const id of ids) db.jobs.delete(id)
-      return { data: { deleted: true, baseUrls: [], ...(db.oldFunction ? {} : { storedBytesByOwner: stored, recordedFilesByJob: files }) }, error: null }
+      return { data: { deleted: true, baseUrls: [], ...(db.oldFunction ? {} : { storedBytesByOwner: stored, recordedFilesByJob: files, deliverablesByJob: deliverables }) }, error: null }
     }),
   },
 }))
@@ -176,6 +203,10 @@ vi.mock("../storage-delete.js", () => ({
   }),
 }))
 vi.mock("../legal-hold.js", () => ({ heldAmong: vi.fn(async () => new Set<string>()) }))
+vi.mock("../storage.js", async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  storageChargeOf: vi.fn(async (key: string) => ({ bytes: db.charges.get(key) ?? 0, uncounted: false })),
+}))
 vi.mock("../storage-deletes-setting.js", () => ({ storageDeletesSkipped: () => false }))
 vi.mock("../relay-possible.js", () => ({ relayPossible: () => false }))
 vi.mock("../config.js", async (orig) => {
@@ -190,13 +221,26 @@ import { reapRecordedObjects } from "../job-server-output.js"
 import { _resetRecordedFilesReportForTests } from "../deleted-job-files.js"
 import {
   _resetStoredBytesReportForTests,
-  deleteJobWithPrivateMedia,
-  deleteProjectWithPrivateMedia,
-  deleteWorkflowWithPrivateMedia,
+  deleteJobWithPrivateMedia as deleteJobNow,
+  deleteProjectWithPrivateMedia as deleteProjectNow,
+  deleteWorkflowWithPrivateMedia as deleteWorkflowNow,
+  drainDeletedJobFileRemovals,
 } from "../workflow-delete.js"
 
-const USER = "u1"
-const MEMBER = "u2"
+/** Each delete, with the file removal it starts after answering (lib/workflow-delete.ts) run to its end. */
+const settled = <A extends unknown[]>(run: (...args: A) => Promise<boolean>) => async (...args: A): Promise<boolean> => {
+  try {
+    return await run(...args)
+  } finally {
+    await drainDeletedJobFileRemovals()
+  }
+}
+const deleteJobWithPrivateMedia = settled(deleteJobNow)
+const deleteProjectWithPrivateMedia = settled(deleteProjectNow)
+const deleteWorkflowWithPrivateMedia = settled(deleteWorkflowNow)
+
+const USER = "aaaaaaaa-1111-4222-8333-444444444444"
+const MEMBER = "bbbbbbbb-1111-4222-8333-444444444444"
 const JOB = "11111111-2222-4333-8444-555555555555"
 const CHILD = "22222222-3333-4444-8555-666666666666"
 const KEY = `videos/${JOB}-master.mov`
@@ -220,6 +264,8 @@ beforeEach(() => {
   db.trashed = []
   db.bucket = "ok"
   db.retried = []
+  db.named = new Set()
+  db.charges = new Map()
   db.projectWorkflows = new Map([["proj-1", ["wf-1"]]])
   _resetStoredBytesReportForTests()
   _resetRecordedFilesReportForTests()
@@ -227,11 +273,11 @@ beforeEach(() => {
 })
 
 describe("each recorded byte comes back once, in every order", () => {
-  it("job row present: the Library delete gives it back; the job delete after it gives nothing", async () => {
+  it("job row present: the Library delete gives it back; the job delete after it gives nothing, and takes the preview nothing names", async () => {
     await libraryDelete()
     await purge()
     expect(refunded()).toBe(9000)
-    expect(db.deleted).toEqual([KEY])
+    expect([...db.deleted].sort()).toEqual([KEY, PREVIEW].sort())
   })
 
   it("job deleted for good while a Library item holds its preview, then the Library delete: the job delete gives it back and keeps the file; the Library delete deletes it and gives nothing", async () => {
@@ -244,16 +290,24 @@ describe("each recorded byte comes back once, in every order", () => {
     expect(db.deleted).toEqual([KEY])
   })
 
-  it("job deleted for good with no Library item: its original is removed, and given back once", async () => {
+  it("job deleted for good with no Library item: its original and its preview are removed, and the original's bytes given back once", async () => {
     expect(await purge()).toBe(true)
-    expect(db.deleted).toEqual([KEY])
+    expect([...db.deleted].sort()).toEqual([KEY, PREVIEW].sort())
     expect(refunded()).toBe(9000)
     // A Library delete or a sweep after it finds nothing to give back.
     await libraryDelete()
     expect(refunded()).toBe(9000)
   })
 
-  it("an original the job delivered as its result stays: its output names it", async () => {
+  it("an original the job delivered as its result is a deliverable: removed when nothing names it, its bytes given back once", async () => {
+    db.jobs.set(JOB, { id: JOB, user_id: USER, workflow_id: "wf-1", parent_job_id: null, server_output: { stored: { [KEY]: 9000 } }, output_data: { videoUrl: `${CDN}/${KEY}`, originalVideoUrl: `${CDN}/${KEY}` } })
+    expect(await purge()).toBe(true)
+    expect(db.deleted).toEqual([KEY])
+    expect(refunded()).toBe(9000)
+  })
+
+  it("an original the job delivered as its result stays while a copy of its workflow names it, and is given back once all the same", async () => {
+    db.named = new Set([`${JOB}-master.mov`])
     db.jobs.set(JOB, { id: JOB, user_id: USER, workflow_id: "wf-1", parent_job_id: null, server_output: { stored: { [KEY]: 9000 } }, output_data: { videoUrl: `${CDN}/${KEY}`, originalVideoUrl: `${CDN}/${KEY}` } })
     expect(await purge()).toBe(true)
     expect(db.deleted).toEqual([])
@@ -277,7 +331,7 @@ describe("each recorded byte comes back once, in every order", () => {
     db.jobs.set(CHILD, { id: CHILD, user_id: USER, workflow_id: null, parent_job_id: JOB, server_output: { stored: { [`videos/${CHILD}-master.mov`]: 500 } } })
     await purge()
     expect(refunded()).toBe(9500)
-    expect([...db.deleted].sort()).toEqual([KEY, `videos/${CHILD}-master.mov`].sort())
+    expect([...db.deleted].sort()).toEqual([KEY, PREVIEW, `videos/${CHILD}-master.mov`].sort())
   })
 
   it("a workflow with another member's job gives back each job's own owner", async () => {
@@ -285,11 +339,11 @@ describe("each recorded byte comes back once, in every order", () => {
     expect(await deleteWorkflowWithPrivateMedia({ workflowId: "wf-1", userId: USER })).toBe(true)
     expect(refunded(USER)).toBe(9000)
     expect(refunded(MEMBER)).toBe(200)
-    expect([...db.deleted].sort()).toEqual([KEY, `videos/${CHILD}-master.mov`].sort())
+    expect([...db.deleted].sort()).toEqual([KEY, PREVIEW, `videos/${CHILD}-master.mov`].sort())
   })
 })
 
-describe("every permanent delete removes the deleted jobs' unused recorded files, giving nothing back twice", () => {
+describe("every permanent delete removes the deleted jobs' unused files, giving nothing back twice", () => {
   it.each([
     ["History delete for good", () => deleteJobWithPrivateMedia({ jobId: JOB, actorUserId: USER, isAdmin: false })],
     ["the Trash's delete forever", () => deleteJobWithPrivateMedia({ jobId: JOB, actorUserId: USER, isAdmin: false, onlyTrashedBefore: "infinity" })],
@@ -298,7 +352,7 @@ describe("every permanent delete removes the deleted jobs' unused recorded files
     ["a project delete", () => deleteProjectWithPrivateMedia({ projectId: "proj-1", userId: USER })],
   ] as const)("%s", async (_label, run) => {
     expect(await run()).toBe(true)
-    expect(db.deleted).toEqual([KEY])
+    expect([...db.deleted].sort()).toEqual([KEY, PREVIEW].sort())
     expect(refunded()).toBe(9000)
   })
 
@@ -308,7 +362,7 @@ describe("every permanent delete removes the deleted jobs' unused recorded files
     try {
       expect(await purge()).toBe(true)
       expect(db.jobs.has(JOB)).toBe(false)
-      expect(db.retried).toEqual([[KEY, "job-delete"]])
+      expect([...db.retried].sort()).toEqual([[KEY, "job-delete"], [PREVIEW, "job-delete"]].sort())
       expect(refunded()).toBe(9000)
     } finally {
       warn.mockRestore()
@@ -322,6 +376,124 @@ describe("every permanent delete removes the deleted jobs' unused recorded files
     expect(db.deleted).toEqual([])
     expect(refunded()).toBe(0)
     expect(db.jobs.get(JOB)!.server_output!.stored).toEqual({ [KEY]: 9000 })
+  })
+})
+
+describe("a deleted job's deliverables: each charge given back once, by whichever record carries it", () => {
+  const THUMB = `thumbnails/${JOB}.png`
+  const withResults = (extra: Partial<JobRow> = {}, output: Record<string, unknown> = {}) => {
+    db.jobs.set(JOB, { id: JOB, user_id: USER, workflow_id: "wf-1", parent_job_id: null, server_output: null, output_data: { videoUrl: `${CDN}/${PREVIEW}`, thumbnailUrl: `${CDN}/${THUMB}`, ...output }, ...extra })
+    db.charges = new Map([[PREVIEW, 5000], [THUMB, 300]])
+  }
+
+  it("the preview the Library filed gives nothing back (its row did, or will); the thumbnail no row carries is given back once", async () => {
+    withResults()
+    expect(await purge()).toBe(true)
+    expect([...db.deleted].sort()).toEqual([PREVIEW, THUMB].sort())
+    expect(refunded()).toBe(300)
+    // The job is gone: a second delete, a retention sweep or a Library delete finds nothing of it to give back.
+    expect(await purge()).toBe(false)
+    expect(refunded()).toBe(300)
+  })
+
+  it("a Library item naming the preview keeps it and gives nothing back here: the item's own delete gives its size back", async () => {
+    withResults()
+    db.assets = [{ id: "asset-1", r2_key: PREVIEW, job_id: null }]
+    expect(await purge()).toBe(true)
+    expect(db.deleted).toEqual([THUMB])
+    expect(refunded()).toBe(300)
+  })
+
+  it("a file something still names stays, and nothing is given back for it", async () => {
+    withResults()
+    db.named = new Set([`${JOB}.mp4`, `${JOB}.png`])
+    expect(await purge()).toBe(true)
+    expect(db.deleted).toEqual([])
+    expect(refunded()).toBe(0)
+  })
+
+  it("a child job's result, which the Library never files, is given back with its parent's delete", async () => {
+    withResults()
+    db.jobs.set(CHILD, { id: CHILD, user_id: USER, workflow_id: null, parent_job_id: JOB, server_output: null, output_data: { videoUrl: `${CDN}/videos/${CHILD}.mp4` } })
+    db.charges.set(`videos/${CHILD}.mp4`, 700)
+    expect(await purge()).toBe(true)
+    expect(refunded()).toBe(300 + 700)
+  })
+
+  it("a by-product the job says is not a Library item (libraryMedia) is given back", async () => {
+    withResults({}, { audioUrl: `${CDN}/audios/${JOB}-mix.mp3`, libraryMedia: ["video"] })
+    db.charges.set(`audios/${JOB}-mix.mp3`, 40)
+    expect(await purge()).toBe(true)
+    expect(refunded()).toBe(300 + 40)
+  })
+
+  it("a job that did not complete files nothing: its files are given back", async () => {
+    withResults({ status: "failed" })
+    expect(await purge()).toBe(true)
+    expect(refunded()).toBe(5000 + 300)
+  })
+
+  it("a job a retention pass already processed gives nothing back (the canceled-account wipe reset the whole count)", async () => {
+    withResults({}, { _cleaned: true })
+    expect(await purge()).toBe(true)
+    expect([...db.deleted].sort()).toEqual([PREVIEW, THUMB].sort())
+    expect(refunded()).toBe(0)
+  })
+
+  it("an uncounted file, or one storage cannot size, gives nothing back", async () => {
+    withResults()
+    db.charges = new Map()
+    expect(await purge()).toBe(true)
+    expect(refunded()).toBe(0)
+  })
+
+  it("a file whose bucket delete fails goes to the retry pass and is given back once now (the retry pass gives nothing back)", async () => {
+    withResults()
+    db.bucket = "fails"
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      expect(await purge()).toBe(true)
+      expect([...db.retried].sort()).toEqual([[PREVIEW, "job-delete"], [THUMB, "job-delete"]].sort())
+      expect(refunded()).toBe(300)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it("a delivered original is given back once, as the record it is: never sized again as a deliverable", async () => {
+    db.jobs.set(JOB, { id: JOB, user_id: USER, workflow_id: "wf-1", parent_job_id: null, server_output: { stored: { [KEY]: 9000 } }, output_data: { videoUrl: `${CDN}/${KEY}`, originalVideoUrl: `${CDN}/${KEY}` }, status: "failed" })
+    db.charges = new Map([[KEY, 9000]])
+    expect(await purge()).toBe(true)
+    expect(db.deleted).toEqual([KEY])
+    expect(refunded()).toBe(9000)
+  })
+
+  it("a deployment without the filing facts (799 not applied) gives nothing back for deliverables", async () => {
+    withResults()
+    db.oldFunction = true
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      await purge()
+      expect(refunded()).toBe(0)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+})
+
+describe("the delete answers before its files are removed", () => {
+  it("answers once the database delete is done; the files go after, and a shutdown waits for them", async () => {
+    const { heldAmong } = await import("../legal-hold.js")
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    vi.mocked(heldAmong).mockImplementationOnce(async () => { await gate; return new Set<string>() })
+    expect(await deleteJobNow({ jobId: JOB, actorUserId: USER, isAdmin: false })).toBe(true)
+    // The recorded bytes came back in the request; the files have not gone yet.
+    expect(refunded()).toBe(9000)
+    expect(db.deleted).toEqual([])
+    release()
+    await drainDeletedJobFileRemovals()
+    expect([...db.deleted].sort()).toEqual([KEY, PREVIEW].sort())
   })
 })
 

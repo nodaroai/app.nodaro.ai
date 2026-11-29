@@ -120,7 +120,8 @@ deleted, giving nothing back a second time, unless something still uses it:
   preview or another of its files (the original goes with that item, when the
   item is deleted). A raw clip is not kept for a library item: nothing in the
   library reads it;
-- the job delivered it as its result (it completed on its original);
+- the job delivered it as its result (it completed on its original): it is
+  then one of the job's result files, decided like the others (below);
 - another job's output names it, under the public host or the fallback host;
 - a job still in flight names the deleted job, or one of its files, in its
   input (asked before the other jobs' outputs, so a job that completes
@@ -129,13 +130,21 @@ deleted, giving nothing back a second time, unless something still uses it:
   deletes nothing.
 
 A lookup that fails keeps the file. A delete storage does not confirm goes to
-the storage-delete retry pass, which checks less before it tries again: a
-library row naming that very file, and a job made since the failure linking
-its public url. A delete the database refuses deletes nothing, and the answer
-covers only the jobs the delete really took: a job whose workflow or parent
-moved away while the delete ran keeps its files and its charge. The job's preview
-and its other result files stay: a workflow, a copy of one and other places
-can still show their address.
+the storage-delete retry pass, which asks the deleted-job check of
+[the files a job deleted for good leaves behind](./deleted-job-files.md) again
+before it tries (every place that can name the file, unfinished jobs and runs,
+the library, the hold and the relay rule): a retry keeps more than this first
+try would have, never less. A delete the database refuses deletes nothing, and
+the answer covers only the jobs the delete really took: a job whose workflow
+or parent moved away while the delete ran keeps its files and its charge.
+
+The job's preview and its other result files (and an original the job
+delivered as its result) go too, unless something still names them: every
+place a result's address is copied to is indexed and asked first. A removed
+file's size comes off its owner's storage once: a delivered original's with
+its record (above), one a Library row was counted for with that row, and any
+other when the delete removes it. See
+[the files a job deleted for good leaves behind](./deleted-job-files.md).
 
 A job that ends while its result is stored never keeps the original:
 

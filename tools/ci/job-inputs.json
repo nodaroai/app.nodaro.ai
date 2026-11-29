@@ -610,6 +610,7 @@
         "backend/src/lib/kie-inline-image.ts",
         "backend/src/lib/kling-image-4-subjects.ts",
         "backend/src/lib/legal-hold.ts",
+        "backend/src/lib/library-filing.ts",
         "backend/src/lib/library-voice-genders.ts",
         "backend/src/lib/link-imports.ts",
         "backend/src/lib/lip-sync-download-slots.ts",

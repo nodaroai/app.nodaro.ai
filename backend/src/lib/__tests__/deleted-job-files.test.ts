@@ -1,10 +1,11 @@
-// @test-watches supabase/migrations/736_job_delete_answers_recorded_files.sql
+// @test-watches supabase/migrations/736_job_delete_answers_recorded_files.sql supabase/migrations/799_job_delete_answers_deliverables.sql
 /**
- * A job deleted for good: the files its server-only record held are removed
- * unless something still uses them (decided 2026-11-23, lib/deleted-job-files.ts).
- * The delete function's answer is taken as migration 736 gives it; the storage
- * funnel (lib/storage-delete.ts) is the real one, over a fake bucket, so a
- * delete storage does not confirm is seen going to the retry pass.
+ * A job deleted for good: the files its server-only record held, and the
+ * files its output names, are removed unless something still uses them
+ * (decided 2026-11-23, lib/deleted-job-files.ts). The delete function's
+ * answer is taken as migrations 736 and 799 give it; the storage funnel
+ * (lib/storage-delete.ts) is the real one, over a fake bucket, so a delete
+ * storage does not confirm is seen going to the retry pass.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -15,6 +16,12 @@ const h = vi.hoisted(() => ({
   linked: new Set<string>(),
   /** Strings an in-flight job's input carries (a job id, a key). */
   inFlight: new Set<string>(),
+  /** Job ids an unfinished job or a running run names (`in_flight_rows_naming`). */
+  inFlightRows: new Set<string>(),
+  /** File names a settled row of some place names (`file_tokens_named_anywhere`). */
+  namedTokens: new Set<string>(),
+  /** What each key was charged when stored (`storageChargeOf`). */
+  charges: new Map<string, number>(),
   /** Keys held as evidence. */
   held: new Set<string>(),
   /** Keys our relay target made. */
@@ -22,7 +29,7 @@ const h = vi.hoisted(() => ({
   /** Keys the bucket fails to delete. */
   bucketFails: new Set<string>(),
   /** Which lookup fails. */
-  failing: null as null | "library" | "linked" | "in-flight" | "hold" | "relay",
+  failing: null as null | "library" | "linked" | "in-flight" | "hold" | "relay" | "named-anywhere",
   skip: false,
   bucket: [] as string[][],
   retries: [] as Array<Record<string, unknown>>,
@@ -41,6 +48,13 @@ vi.mock("../supabase.js", () => ({
       if (fn === "in_flight_job_inputs_naming") {
         if (h.failing === "in-flight") return { data: null, error: { message: "down" } }
         return { data: (args.p_needles as string[]).filter((n) => h.inFlight.has(n)), error: null }
+      }
+      if (fn === "in_flight_rows_naming") {
+        return { data: (args.p_needles as string[]).filter((n) => h.inFlightRows.has(n)), error: null }
+      }
+      if (fn === "file_tokens_named_anywhere") {
+        if (h.failing === "named-anywhere") return { data: null, error: { message: "down" } }
+        return { data: (args.p_tokens as string[]).filter((t) => h.namedTokens.has(t)), error: null }
       }
       if (fn === "increment_storage") {
         h.usage.push([String(args.p_user_id), Number(args.p_bytes)])
@@ -78,6 +92,7 @@ vi.mock("../storage.js", () => ({
     return { deleted: keys.length - notDeleted.length, errors: notDeleted.length, notDeleted, kept: [] }
   }),
   deleteFromR2: vi.fn(),
+  storageChargeOf: vi.fn(async (key: string) => ({ bytes: h.charges.get(key) ?? 0, uncounted: false })),
 }))
 vi.mock("../legal-hold.js", () => ({
   heldAmong: vi.fn(async (keys: string[]) => {
@@ -103,9 +118,10 @@ vi.mock("../config.js", async (orig) => {
 
 import {
   _resetRecordedFilesReportForTests,
+  deliverablesOf,
   recordedFilesOf,
   removableRecordedKeys,
-  removeDeletedJobsRecordedFiles,
+  removeDeletedJobsFiles,
 } from "../deleted-job-files.js"
 
 const JOB = "11111111-2222-4333-8444-555555555555"
@@ -120,12 +136,15 @@ function answerFor(recorded: string[], named: string[] = [`${CDN}/${PREVIEW}`], 
   return { deleted: true, baseUrls: [], storedBytesByOwner: {}, recordedFilesByJob: { [jobId]: { recorded, named } } }
 }
 
-const remove = (answer: unknown) => removeDeletedJobsRecordedFiles(answer)
+const remove = (answer: unknown) => removeDeletedJobsFiles(answer)
 
 beforeEach(() => {
   h.assets = []
   h.linked = new Set()
   h.inFlight = new Set()
+  h.inFlightRows = new Set()
+  h.namedTokens = new Set()
+  h.charges = new Map()
   h.held = new Set()
   h.relay = new Set()
   h.bucketFails = new Set()
@@ -305,6 +324,155 @@ describe("a delete storage does not confirm", () => {
       const outcome = await remove(answerFor([ORIGINAL, RAW]))
       expect([...outcome.failed].sort()).toEqual([ORIGINAL, RAW].sort())
       expect(h.retries.map((r) => [r.r2_key, r.source]).sort()).toEqual([[ORIGINAL, "job-delete"], [RAW, "job-delete"]].sort())
+    } finally {
+      warn.mockRestore()
+    }
+  })
+})
+
+const OWNER = "aaaaaaaa-2222-4333-8444-555555555555"
+const THUMB = `thumbnails/${JOB}.png`
+
+/** A delete's answer as migration 799 gives it: the job's record and its own files' urls. */
+function answerWithDeliverables(files: string[], recorded: string[] = [], named: string[] = files, jobId = JOB) {
+  return {
+    deleted: true,
+    baseUrls: [],
+    storedBytesByOwner: {},
+    recordedFilesByJob: recorded.length > 0 ? { [jobId]: { recorded, named } } : {},
+    deliverablesByJob: { [jobId]: { owner: OWNER, files } },
+  }
+}
+
+describe("a deleted job's deliverables (migration 799)", () => {
+  it("reads each url to the key it names, keeping only the job's own canonical keys", () => {
+    const [job] = deliverablesOf({
+      deliverablesByJob: {
+        [JOB]: {
+          owner: OWNER,
+          files: [
+            `${CDN}/${PREVIEW}?v=2`,
+            `https://media.test/${THUMB}`,
+            `${CDN}/cdn-cgi/image/width=200/images/${JOB}-v1.png`,
+            `${CDN}/images/${OTHER}.png`,
+            "https://elsewhere.test/videos/" + JOB + ".mp4",
+            `${CDN}/videos/${JOB}%2F..%2Fx.mp4`,
+          ],
+        },
+        "not-a-job": { owner: OWNER, files: [`${CDN}/videos/not-a-job.mp4`] },
+      },
+    })!
+    expect([...job!.keys].sort()).toEqual([PREVIEW, THUMB, `images/${JOB}-v1.png`].sort())
+    expect(job!.owner).toBe(OWNER)
+    expect(deliverablesOf({ deliverablesByJob: { [JOB]: { owner: OWNER, files: [] } } })).toHaveLength(1)
+    expect(deliverablesOf({ recordedFilesByJob: {} })).toBeUndefined()
+  })
+
+  it("removes a preview and a thumbnail nothing names, gives nothing back, and records a failure as a job-delete", async () => {
+    h.bucketFails = new Set([THUMB])
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      const outcome = await remove(answerWithDeliverables([`${CDN}/${PREVIEW}`, `${CDN}/${THUMB}`]))
+      expect(outcome.removed).toEqual([PREVIEW])
+      expect(outcome.failed).toEqual([THUMB])
+      expect(h.retries).toEqual([expect.objectContaining({ r2_key: THUMB, source: "job-delete", job_id: JOB })])
+      expect(h.usage).toEqual([])
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it("keeps a deliverable something still names: a place (a video-editor project among them), an unfinished job, a Library row", async () => {
+    h.namedTokens = new Set([`${JOB}.png`])
+    let outcome = await remove(answerWithDeliverables([`${CDN}/${PREVIEW}`, `${CDN}/${THUMB}`]))
+    expect(outcome.kept.get(THUMB)).toBe("named-elsewhere")
+    expect(outcome.removed).toEqual([PREVIEW])
+
+    h.namedTokens = new Set()
+    h.inFlightRows = new Set([JOB])
+    h.bucket = []
+    outcome = await remove(answerWithDeliverables([`${CDN}/${PREVIEW}`]))
+    expect(outcome.kept.get(PREVIEW)).toBe("in-flight")
+    expect(h.bucket).toEqual([])
+
+    h.inFlightRows = new Set()
+    h.assets = [{ id: "a1", r2_key: PREVIEW, job_id: null }]
+    outcome = await remove(answerWithDeliverables([`${CDN}/${PREVIEW}`]))
+    expect(outcome.kept.get(PREVIEW)).toBe("library")
+  })
+
+  it("an original the job delivered as its result is a deliverable: removed when nothing names it", async () => {
+    const outcome = await remove(answerWithDeliverables([`${CDN}/${ORIGINAL}`], [ORIGINAL, RAW], [`${CDN}/${ORIGINAL}`]))
+    expect([...outcome.removed].sort()).toEqual([ORIGINAL, RAW].sort())
+    expect(outcome.kept.size).toBe(0)
+  })
+
+  it("a recorded file that is not delivered keeps 736's rules: a node state naming it does not keep it", async () => {
+    h.namedTokens = new Set([`${JOB}-master.mov`])
+    const outcome = await remove(answerWithDeliverables([`${CDN}/${PREVIEW}`], [ORIGINAL], [`${CDN}/${PREVIEW}`]))
+    expect(outcome.removed).toContain(ORIGINAL)
+    expect(outcome.removed).toContain(PREVIEW)
+  })
+
+  it("a deliverable lookup that fails keeps every file, the recorded ones too, and never throws", async () => {
+    h.failing = "named-anywhere"
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      const outcome = await remove(answerWithDeliverables([`${CDN}/${PREVIEW}`], [RAW], [`${CDN}/${PREVIEW}`]))
+      expect(h.bucket).toEqual([])
+      expect(outcome.kept.get(PREVIEW)).toBe("unchecked")
+      expect(outcome.kept.get(RAW)).toBe("unchecked")
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it("gives back, once per owner, what a removed deliverable no Library row or record carries was charged", async () => {
+    h.charges = new Map([[PREVIEW, 5000], [THUMB, 300]])
+    const answer = {
+      ...answerWithDeliverables([`${CDN}/${PREVIEW}`, `${CDN}/${THUMB}`]),
+      deliverablesByJob: { [JOB]: { owner: OWNER, files: [`${CDN}/${PREVIEW}`, `${CDN}/${THUMB}`], filing: { completed: true, child: false, cleaned: false, output: { videoUrl: `${CDN}/${PREVIEW}` } } } },
+    }
+    const outcome = await remove(answer)
+    expect([...outcome.givenBack]).toEqual([[OWNER, 300]])
+    expect(h.usage).toEqual([[OWNER, -300]])
+  })
+
+  it("gives nothing back without filing facts, for a cleaned job, for a kept file, or for a recorded one", async () => {
+    h.charges = new Map([[PREVIEW, 5000], [THUMB, 300], [ORIGINAL, 9000]])
+    const filing = (extra: Record<string, unknown> = {}) => ({ completed: true, child: false, cleaned: false, output: {}, ...extra })
+    const run = (entry: Record<string, unknown>, recorded: string[] = []) =>
+      remove({ ...answerWithDeliverables([], recorded, [`${CDN}/${PREVIEW}`]), deliverablesByJob: { [JOB]: { owner: OWNER, files: [`${CDN}/${THUMB}`, `${CDN}/${ORIGINAL}`], ...entry } } })
+    expect((await run({})).givenBack.size).toBe(0)
+    expect((await run({ filing: filing({ cleaned: true }) })).givenBack.size).toBe(0)
+    h.namedTokens = new Set([`${JOB}.png`])
+    let outcome = await run({ filing: filing() }, [ORIGINAL])
+    expect(outcome.kept.get(THUMB)).toBe("named-elsewhere")
+    // The original is the record's: its bytes came back with the delete, never here.
+    expect(outcome.removed).toContain(ORIGINAL)
+    expect(outcome.givenBack.size).toBe(0)
+    h.namedTokens = new Set()
+    outcome = await run({ filing: filing(), owner: "not-a-uuid" })
+    expect(outcome.givenBack.size).toBe(0)
+    expect(h.usage).toEqual([])
+  })
+
+  it("the delete answers exactly the output fields the Library filing reads (migration 799 holds the list)", async () => {
+    const { readFileSync } = await import("node:fs")
+    const { LIBRARY_FILING_OUTPUT_FIELDS } = await import("../library-filing.js")
+    const sql = readFileSync(new URL("../../../../supabase/migrations/799_job_delete_answers_deliverables.sql", import.meta.url), "utf8")
+    const list = /WHERE e\.key IN \(([^)]*)\)/.exec(sql)?.[1]
+    expect(list).toBeDefined()
+    expect([...list!.matchAll(/'([A-Za-z_]+)'/g)].map((m) => m[1]).sort()).toEqual([...LIBRARY_FILING_OUTPUT_FIELDS].sort())
+  })
+
+  it("an answer without deliverables (migration 799 not applied) removes only the recorded files, and says so once", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      await remove(answerFor([ORIGINAL]))
+      await remove(answerFor([ORIGINAL]))
+      expect(warn.mock.calls.filter((c) => String(c[0]).includes("migration 799 not applied"))).toHaveLength(1)
+      expect(h.rpcCalls.some(([fn]) => fn === "file_tokens_named_anywhere")).toBe(false)
     } finally {
       warn.mockRestore()
     }
