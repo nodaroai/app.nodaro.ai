@@ -87,6 +87,8 @@ export async function recoverNextVideoAssembly(): Promise<void> {
       await finish(claim, "discard")
       return
     }
+    // The assembled video's companions (lib/asset-companions.ts): `finish_video_assembly`
+    // records them on its Library row's server-only `companions` column (migration 866).
     const companions = await companionsForRow(id, output, "video", key, storageChargeOf)
     mayHavePublished = true
     cleanCandidate = !(await finish(claim, "publish", {

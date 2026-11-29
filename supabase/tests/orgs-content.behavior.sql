@@ -5,8 +5,9 @@
 -- Runs AFTER the whole migration chain, as `postgres`, inside one transaction
 -- that rolls back. It asserts the INTENDED postcondition rather than diffing
 -- before/after: for pre-organization data (every workspace_id NULL), what each
--- user can see, change and delete is exactly what they own — plus the one
--- known carve-out, public completed jobs. That holds before the RLS rewrite
+-- user can see, change and delete is exactly what they own (a published,
+-- finished job included, since 867: the gallery serves it through the API, not
+-- through a browser read of the table). That holds before the RLS rewrite
 -- (today's user_id policies) and must still hold after it: the OWNERSHIP
 -- assertions — who sees, edits and deletes which rows — are the invariant, and
 -- they run unchanged on every part of the content-scoping migration.
@@ -93,7 +94,8 @@ INSERT INTO characters (id, project_id, user_id, name) VALUES
 INSERT INTO folders (id, project_id, name) VALUES
   ('e5000000-0000-4000-8000-000000000101', 'c0000000-0000-4000-8000-000000000101', 'U1 folder');
 
--- Jobs: the one carve-out in today's rules is "public AND completed".
+-- Jobs: one published and finished, one published but pending, one private.
+-- None of them is anyone's but U1's to read directly (867).
 INSERT INTO jobs (id, workflow_id, user_id, status, is_public) VALUES
   ('f0000000-0000-4000-8000-000000000101', 'd0000000-0000-4000-8000-000000000101', '00000000-0000-4000-8000-000000000101', 'completed', true),
   ('f0000000-0000-4000-8000-000000000102', 'd0000000-0000-4000-8000-000000000101', '00000000-0000-4000-8000-000000000101', 'pending',   true),
@@ -201,8 +203,8 @@ SELECT pg_temp.assert_eq('...and the extra one is exactly the workflow they were
   (SELECT count(*)::text FROM workflows WHERE id = 'd0000000-0000-4000-8000-000000000101'), '1');
 SELECT pg_temp.assert_eq('U2 does NOT see U1''s location that sits in U2''s project (today''s rule: creator only)',
   (SELECT count(*)::text FROM locations WHERE name LIKE 'U%'), '0');
-SELECT pg_temp.assert_eq('U2 sees only the public completed job of U1''s',
-  (SELECT count(*)::text FROM jobs WHERE id::text LIKE 'f0000000%'), '1');
+SELECT pg_temp.assert_eq('U2 sees none of U1''s jobs, the published, finished one included',
+  (SELECT count(*)::text FROM jobs WHERE id::text LIKE 'f0000000%'), '0');
 -- A VIEWER grant reads and does not write. This is the assertion that would
 -- catch a grant being treated as edit access.
 WITH u AS (UPDATE workflows SET name = 'hijack' WHERE id = 'd0000000-0000-4000-8000-000000000101' RETURNING 1)
@@ -218,8 +220,8 @@ SELECT pg_temp.assert_eq('U4 sees no projects',  (SELECT count(*)::text FROM pro
 SELECT pg_temp.assert_eq('U4 sees no workflows', (SELECT count(*)::text FROM workflows WHERE name LIKE 'U%'), '0');
 SELECT pg_temp.assert_eq('U4 sees no entities',
   ((SELECT count(*) FROM locations WHERE name LIKE 'U%') + (SELECT count(*) FROM objects WHERE name LIKE 'U%') + (SELECT count(*) FROM creatures WHERE name LIKE 'U%'))::text, '0');
-SELECT pg_temp.assert_eq('U4 sees exactly the public completed job',
-  (SELECT count(*)::text FROM jobs WHERE id::text LIKE 'f0000000%'), '1');
+SELECT pg_temp.assert_eq('U4 sees no job, not even the published, finished one',
+  (SELECT count(*)::text FROM jobs WHERE id::text LIKE 'f0000000%'), '0');
 RESET ROLE;
 
 -- ----------------------------------------------------- U3: platform admin

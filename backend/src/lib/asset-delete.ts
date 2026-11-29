@@ -11,7 +11,7 @@ import { judgeAssetRowDelete } from "./key-ownership.js"
 import { isKeptOriginalKey, jobIdOfKeptOriginalKey, keptOriginalKeysOf } from "./video-original-keys.js"
 import { claimStoredObjects, jobIdOfStoreId } from "./job-server-output.js"
 import { headR2Object } from "./storage.js"
-import { companionsOf } from "./asset-companions.js"
+import { companionsOf, type CompanionsRow } from "./asset-companions.js"
 import { releaseCompanions } from "./asset-companion-release.js"
 
 /**
@@ -661,9 +661,13 @@ export async function permanentlyDeleteAsset(opts: {
     .delete()
     .eq("id", asset.id)
     .eq("user_id", userId)
-    // `metadata` rides back with the deleted row: it records the row's
-    // companion files (lib/asset-companions.ts), released below at no extra read.
-    .select("id, metadata")
+    // The deleted row rides back whole: its companion files (lib/asset-companions.ts)
+    // are in its `companions` column, or in `metadata` (a row written before the
+    // column, or a database without it: staging runs ahead of production's
+    // schema), released below at no extra read. Every column, so the statement
+    // names none a database may not have yet: this delete runs after the row's
+    // object is gone, and a refused statement would leave the row behind without its file.
+    .select("*")
 
   if (deleteError) {
     return { ok: false, dbError: deleteError }
@@ -674,10 +678,10 @@ export async function permanentlyDeleteAsset(opts: {
   // same checks, and their recorded bytes join the refund below. Only for the
   // row THIS call removed, and never for a relay-owned object.
   let companionRefund = 0
-  const deletedRow = (deletedRows ?? [])[0] as { metadata?: unknown } | undefined
+  const deletedRow = (deletedRows ?? [])[0] as CompanionsRow | undefined
   // Only a worker-written origin row (`refundable`) carries companions: a recorded
-  // reference never does, whatever its metadata says.
-  const companions = deletedRow && !relayOwned && refundable ? companionsOf(deletedRow.metadata, asset.r2_key) : []
+  // reference never does, whatever it records.
+  const companions = deletedRow && !relayOwned && refundable ? companionsOf(deletedRow, asset.r2_key) : []
   if (companions.length > 0) {
     const released = await releaseCompanions({ userId, companions, objectDeleted: r2Deleted, rowOwned, blockOnOwnJobReferrers })
     companionRefund = released.refundBytes
