@@ -41,7 +41,10 @@ are copied as they are, into places that keep no other record of them:
 - a video-editor project and its versions, by the names the backend recorded
   with their content (below).
 
-That is 60 tables.
+That is 60 tables. Every other column that can hold text is either one whose
+values a CHECK fixes, one whose name says it holds a machine value (an id, a
+status, a hash, a time, a provider), or listed in the proof with why no file
+of ours is named there; a new one fails the proof until it is one of those.
 
 An address can be written several ways and still name the same file: the
 public host or the fallback host, `http` or `https`, with a query string,
@@ -116,9 +119,27 @@ database yet, or failing) leaves those records for the next pass and never
 stops the pass for the others.
 
 The removal runs after the delete has answered, one removal at a time per
-process, so a user's delete never waits for the lookups. A process that stops
-before it runs leaves the files in storage with their charge, as before this
-existed; a shutdown waits for the removals already started.
+process, so a user's delete never waits for the lookups; the Trash purge, with
+no request to hold, waits for each of its own. Before answering, the delete
+writes every file it leaves to remove on the storage-delete retry list (one
+write per 1,000 files), each record saying whose storage gets a deliverable's
+charge back, and dated so the retry pass leaves it alone for a day. The
+removal takes off the records of what it removed or kept, and leaves the ones
+it could not check or whose delete storage did not confirm. A process that
+stops before the removal ends (a deploy) leaves the records: the retry pass
+runs the same check, deletes what nothing uses and gives the charge back for
+what it deletes. A recorded file's charge came back with the delete itself, so
+it never rides on a record. Whichever path deletes a file gives its charge
+back, at most once (see Bytes); a file already gone gives nothing back to
+either.
+
+Those records are written only on a database that has the column saying whose
+charge a file is. A record is written before the check, and the retry pass of
+an earlier release takes a deleted job's record for one whose file was already
+checked (staging and production share one database); the column arrives with
+the release that reads the records. On a database without it nothing is written first, and a delete
+behaves as before: a file whose first delete fails is recorded by the delete
+itself, after the check, and its charge is given back at that first try.
 
 A kept original beside a preview, and a raw clip, keep the rules they had
 before deliverables were removed: a Library row, an unfinished job's input,
@@ -135,8 +156,9 @@ read the same way, on the same thread that builds the text) with the save and
 with every version row. Those names are indexed like every other place's, so a
 project or version of any user that names a file keeps it.
 
-Projects and versions saved before that have no names yet. While any row has
-none, every file is kept. Their content is only in the bucket, which a
+Projects and versions saved before that have no names yet. While any project
+with content, or any version, has none, every file is kept (a project never
+saved holds nothing, and a new project is made naming nothing). Their content is only in the bucket, which a
 migration cannot read, so the backend reads it once: on Cloud, at boot and
 then hourly while a read failed, a page at a time, writing a row's names only
 while it still names the file it read and still has none. A file that is gone
@@ -153,7 +175,7 @@ never removed.
 
 Every file a job stores in its own key family is counted against its owner's
 storage when it is stored, unless it is marked uncounted. Three things give a
-file's count back, and each exactly once:
+file's count back, and each at most once:
 
 - a kept original or raw clip, whose bytes the job's record holds: the delete
   answers them and gives them back as it happens;
@@ -166,10 +188,19 @@ file's count back, and each exactly once:
   says is not a Library item, a job's set of pictures, the files of a job that
   did not complete): every other path that gives one back also deletes it, and
   gives back only what storage confirmed gone. So such a file still in storage
-  was never given back, and the job's delete gives back its size when it
-  removes it — the size read from storage before the delete, nothing when
-  storage cannot say — whether storage confirms the delete or leaves it to the
-  retry pass, which gives nothing back.
+  was never given back, and whichever path deletes it — the job's removal, or
+  the retry pass for one left on its list — gives back its size then, at most
+  once: the size read from storage before the delete, nothing when storage
+  cannot say.
+
+A deleted file's count is not given back at all in three cases:
+
+- the process stops between the storage delete and the give-back;
+- storage reported a delete as failed but had in fact removed the object: the
+  retry pass finds it gone, and a file already gone gives nothing back;
+- a file's first delete fails when its retry record carries no owner: the
+  write that puts the delete's files on the list failed, or the file already
+  had a record of its own, which that write never takes over.
 
 Which files a Library row was counted for is one rule, shared by the worker
 that files a job and by the delete, which answers the facts the rule reads off

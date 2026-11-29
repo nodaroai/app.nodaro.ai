@@ -17,4 +17,4 @@
 -- migration, safely retried, instead of queueing its writes behind it.
 SET LOCAL lock_timeout = '2s';
 CREATE INDEX IF NOT EXISTS idx_characters_named_file_tokens
-  ON public.characters USING gin (public.named_file_tokens(ARRAY[visual_traits, character_sheet, expressions, poses, lighting_variations, angles, motions, voice, personality, reference_photos, real_life_refs_by_variant, body_angles, reference_videos_by_variant, sheets, detail_closeups, outfit_variations, selected_asset_by_variant, boards, person, wardrobe], ARRAY[reference_image_url, source_image_url, description, canonical_description, seed_prompt]));
+  ON public.characters USING gin (public.named_file_tokens(ARRAY[visual_traits, character_sheet, expressions, poses, lighting_variations, angles, motions, voice, personality, reference_photos, real_life_refs_by_variant, body_angles, reference_videos_by_variant, sheets, detail_closeups, outfit_variations, selected_asset_by_variant, boards, person, wardrobe], ARRAY[reference_image_url, source_image_url, description, canonical_description, seed_prompt, base_outfit, style]));

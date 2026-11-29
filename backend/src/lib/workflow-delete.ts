@@ -9,7 +9,8 @@ import { readCoversInScope, type CoverScope } from "./job-cover/cover-release.js
 import { releaseCoversOfJobs } from "./job-cover/cover-store.js"
 import { hasCredits } from "./config.js"
 import type { DeleteScopeForRelease } from "./deferred-child-delete.js"
-import { removeDeletedJobsFiles } from "./deleted-job-files.js"
+import { deferDeletedJobFiles, removeDeletedJobsFiles } from "./deleted-job-files.js"
+import type { DeferralWrite } from "./deleted-job-file-deferral.js"
 
 interface WorkflowDeleteLogger {
   warn(fields: Record<string, unknown>, message: string): void
@@ -82,17 +83,20 @@ export function _resetStoredBytesReportForTests(): void {
  */
 let removals: Promise<void> = Promise.resolve()
 
-function removeDeletedJobFilesLater(answer: unknown, logger: WorkflowDeleteLogger | undefined, scope: DeleteScope): void {
-  removals = removals.then(async () => {
-    try {
-      await removeDeletedJobsFiles(answer, { logger, scope })
-    } catch (err) {
-      // It never throws; this keeps the queue going if it ever does.
-      const message = err instanceof Error ? err.message : String(err)
-      if (logger) logger.warn({ ...scope, err: message }, "the deleted jobs' files were not removed; they stay in storage")
-      else console.warn(`[workflow-delete] the deleted jobs' files were not removed; they stay in storage: ${message}`)
-    }
-  })
+async function removeNow(answer: unknown, logger: WorkflowDeleteLogger | undefined, scope: DeleteScope, deferral: DeferralWrite): Promise<void> {
+  try {
+    await removeDeletedJobsFiles(answer, { logger, scope, deferral })
+  } catch (err) {
+    // It never throws; this keeps the queue going if it ever does. The files a
+    // written deferral put on the retry list stay there.
+    const message = err instanceof Error ? err.message : String(err)
+    if (logger) logger.warn({ ...scope, err: message }, "the deleted jobs' files were not removed; the retry pass removes the ones on its list")
+    else console.warn(`[workflow-delete] the deleted jobs' files were not removed; the retry pass removes the ones on its list: ${message}`)
+  }
+}
+
+function removeDeletedJobFilesLater(answer: unknown, logger: WorkflowDeleteLogger | undefined, scope: DeleteScope, deferral: DeferralWrite): void {
+  removals = removals.then(() => removeNow(answer, logger, scope, deferral))
 }
 
 /** Waits for every file removal started so far (the server's shutdown, and tests). Never throws. */
@@ -119,6 +123,8 @@ async function deleteWithPrivateMedia(args: {
   scope: DeleteScope
   resourceLabel: "workflow" | "project" | "job"
   logger?: WorkflowDeleteLogger
+  /** Remove the deleted jobs' files before answering (the Trash purge: no request waits on it). */
+  waitForFileRemoval?: boolean
 }): Promise<boolean> {
   // RELAY RULE (spec 2026-09-04-sai-local-development §9.3, D18): an object our
   // relay target created is never deleted here. Read BEFORE the RPC, because
@@ -189,13 +195,18 @@ async function deleteWithPrivateMedia(args: {
   // The deleted jobs' files, as the same delete answered them: those records
   // held (a kept original, a raw clip; migration 736) and those their outputs
   // name (a preview, images, thumbnails, audio; migration 799). Removed unless
-  // something still uses them, and each removed file's storage given back once
-  // with it (lib/deleted-job-files.ts, BYTES) — after this delete has answered,
-  // never holding the request for its lookups. A process that stops first
-  // leaves those files in storage and their charge in place, as before this
-  // removal existed: nothing is lost. The recorded bytes above stay given back
-  // in the request: they are the record's, which this delete destroyed.
-  removeDeletedJobFilesLater(data, args.logger, args.scope)
+  // something still uses them, and each removed file's storage given back at
+  // most once with it (lib/deleted-job-files.ts, BYTES) — after this delete has
+  // answered, never holding the request for its lookups (the purge, with no
+  // request to hold, waits). The recorded bytes above stay given back in the
+  // request: they are the record's, which this delete destroyed.
+  // First on the retry list, durably, in the request (one upsert per 1000
+  // files; on a database with migration 863 only): a process that stops before
+  // the removal ends leaves them to the retry pass, which finishes the removal
+  // and the give-back.
+  const deferral = await deferDeletedJobFiles(data, args.logger)
+  if (args.waitForFileRemoval) await removeNow(data, args.logger, args.scope, deferral)
+  else removeDeletedJobFilesLater(data, args.logger, args.scope, deferral)
 
   const keys = new Set<string>()
   let skipped = 0
@@ -315,6 +326,8 @@ export function deleteJobWithPrivateMedia(args: {
   isAdmin: boolean
   onlyTrashedBefore?: string
   logger?: WorkflowDeleteLogger
+  /** Remove the deleted jobs' files before answering (the Trash purge: no request waits on it). */
+  waitForFileRemoval?: boolean
 }): Promise<boolean> {
   const rpcArgs = {
     p_job_id: args.jobId,
@@ -331,5 +344,6 @@ export function deleteJobWithPrivateMedia(args: {
     scope: { jobId: args.jobId },
     resourceLabel: "job",
     logger: args.logger,
+    ...(args.waitForFileRemoval ? { waitForFileRemoval: true } : {}),
   })
 }

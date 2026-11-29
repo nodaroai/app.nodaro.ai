@@ -17,4 +17,4 @@
 -- migration, safely retried, instead of queueing its writes behind it.
 SET LOCAL lock_timeout = '2s';
 CREATE INDEX IF NOT EXISTS idx_faces_named_file_tokens
-  ON public.faces USING gin (public.named_file_tokens(ARRAY[expressions], ARRAY[source_image_url, description]));
+  ON public.faces USING gin (public.named_file_tokens(ARRAY[expressions], ARRAY[source_image_url, description, style]));

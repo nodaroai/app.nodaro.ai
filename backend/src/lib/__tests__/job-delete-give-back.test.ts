@@ -54,6 +54,10 @@ const db = vi.hoisted(() => ({
   named: new Set<string>(),
   /** What each key was charged when it was stored (`storageChargeOf`); 0 when unlisted. */
   charges: new Map<string, number>(),
+  /** Records a delete put on the storage-delete retry list before removing its files. */
+  deferred: [] as Array<Record<string, unknown>>,
+  /** How the retry list answers that write: written, refused (migration 863's column missing), or failing. */
+  deferral: "ok" as "ok" | "no-owner-column" | "fails",
 }))
 
 const CDN = vi.hoisted(() => "https://cdn.test")
@@ -109,7 +113,26 @@ function cascade(start: string[]): string[] {
 
 vi.mock("../supabase.js", () => ({
   supabase: {
-    from: vi.fn((table: string) => ({
+    from: vi.fn((table: string) => table === "storage_delete_retries" ? {
+      // A delete's deferral (lib/deleted-job-file-deferral.ts): new keys only, then cleared by its moment.
+      upsert: (rows: Array<Record<string, unknown>>) => {
+        if (db.deferral === "no-owner-column") {
+          return { select: async () => ({ data: null, error: { code: "PGRST204", message: "Could not find the 'give_back_to' column of 'storage_delete_retries' in the schema cache" } }) }
+        }
+        if (db.deferral === "fails") return { select: async () => ({ data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } }) }
+        const fresh = rows.filter((r) => !db.deferred.some((d) => d.r2_key === r.r2_key))
+        db.deferred.push(...fresh)
+        return { select: async () => ({ data: fresh.map((r) => ({ r2_key: r.r2_key })), error: null }) }
+      },
+      delete: () => ({
+        in: (_col: string, keys: string[]) => ({
+          eq: async (_c: string, stamp: string) => {
+            db.deferred = db.deferred.filter((d) => !(keys.includes(String(d.r2_key)) && d.failed_at === stamp))
+            return { error: null }
+          },
+        }),
+      }),
+    } : ({
       // Moving a job to the Trash (lib/job-trash.ts): an update that stamps the row.
       update: (patch: Record<string, unknown>) => {
         const chain = {
@@ -196,6 +219,7 @@ vi.mock("../storage-delete.js", () => ({
   deleteKeyRecordingFailure: vi.fn(async (key: string) => { db.deleted.push(key) }),
   isRetryableDeleteKey: () => true,
   publicUrlOfKey: (key: string) => `${CDN}/${key}`,
+  STORAGE_DELETE_RETRIES_TABLE: "storage_delete_retries",
   keyFailures: vi.fn((keys: string[], source: string) => keys.map((key) => ({ key, source }))),
   recordFailedDeletes: vi.fn(async (files: Array<{ key: string; source: string }>) => {
     db.retried.push(...files.map((f) => [f.key, f.source] as [string, string]))
@@ -266,6 +290,8 @@ beforeEach(() => {
   db.retried = []
   db.named = new Set()
   db.charges = new Map()
+  db.deferred = []
+  db.deferral = "ok"
   db.projectWorkflows = new Map([["proj-1", ["wf-1"]]])
   _resetStoredBytesReportForTests()
   _resetRecordedFilesReportForTests()
@@ -447,17 +473,79 @@ describe("a deleted job's deliverables: each charge given back once, by whicheve
     expect(refunded()).toBe(0)
   })
 
-  it("a file whose bucket delete fails goes to the retry pass and is given back once now (the retry pass gives nothing back)", async () => {
+  it("a file whose bucket delete fails stays on the retry list with whose charge it is, and nothing is given back until a delete removes it", async () => {
     withResults()
     db.bucket = "fails"
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     try {
       expect(await purge()).toBe(true)
       expect([...db.retried].sort()).toEqual([[PREVIEW, "job-delete"], [THUMB, "job-delete"]].sort())
+      expect(refunded()).toBe(0)
+      expect(db.deferred.find((d) => d.r2_key === THUMB)).toMatchObject({ source: "job-delete", give_back_to: USER })
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it("a removal stopped after the delete committed (a deploy) leaves every file on the retry list, nothing given back: the retry pass finishes both", async () => {
+    withResults()
+    db.charges.set(THUMB, 300)
+    const { heldAmong } = await import("../legal-hold.js")
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    vi.mocked(heldAmong).mockImplementationOnce(async () => { await gate; return new Set<string>() })
+    try {
+      expect(await deleteJobNow({ jobId: JOB, actorUserId: USER, isAdmin: false })).toBe(true)
+      // The process stops here: the job is gone, its files are not, and the list holds them.
+      expect(db.jobs.has(JOB)).toBe(false)
+      expect(db.deleted).toEqual([])
+      expect(refunded()).toBe(0)
+      expect(db.deferred.map((d) => [d.r2_key, d.give_back_to]).sort()).toEqual([[PREVIEW, null], [THUMB, USER]].sort())
+    } finally {
+      release()
+      await drainDeletedJobFileRemovals()
+    }
+    // Here the removal ran after all: it took them off the list and gave the thumbnail back once.
+    expect(db.deferred).toEqual([])
+    expect(refunded()).toBe(300)
+  })
+
+  it("a deferral write that fails never stops the removal: the files go and the thumbnail is given back once", async () => {
+    withResults()
+    db.deferral = "fails"
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      expect(await purge()).toBe(true)
+      expect([...db.deleted].sort()).toEqual([PREVIEW, THUMB].sort())
+      expect(db.deferred).toEqual([])
       expect(refunded()).toBe(300)
     } finally {
       warn.mockRestore()
     }
+  })
+
+  it("on a database without migration 863 nothing goes on the list first, and a failed bucket delete is given back at once, as before", async () => {
+    withResults()
+    db.deferral = "no-owner-column"
+    db.bucket = "fails"
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      expect(await purge()).toBe(true)
+      expect(db.deferred).toEqual([])
+      expect([...db.retried].sort()).toEqual([[PREVIEW, "job-delete"], [THUMB, "job-delete"]].sort())
+      expect(refunded()).toBe(300)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it("the Trash purge waits for its own removals: they are done when it answers", async () => {
+    withResults()
+    db.charges.set(THUMB, 300)
+    expect(await deleteJobNow({ jobId: JOB, actorUserId: null, isAdmin: true, onlyTrashedBefore: "infinity", waitForFileRemoval: true })).toBe(true)
+    expect([...db.deleted].sort()).toEqual([PREVIEW, THUMB].sort())
+    expect(db.deferred).toEqual([])
+    expect(refunded()).toBe(300)
   })
 
   it("a delivered original is given back once, as the record it is: never sized again as a deliverable", async () => {

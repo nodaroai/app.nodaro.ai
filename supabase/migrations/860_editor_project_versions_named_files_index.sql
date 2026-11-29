@@ -4,8 +4,10 @@
 -- (`file_tokens_named_anywhere`).
 --
 -- A video-editor project version's content, as the names the backend read off it when it wrote the
--- file (`named_files`, migration 858). The second index finds a row whose
--- names are not known yet, which keeps every file.
+-- file (`named_files`, migration 858), read once more by `named_file_tokens`
+-- so the index holds exactly the names every other place's index holds, and
+-- the planner weighs it as it weighs theirs (798's cost note). The second
+-- index finds a version whose names are not known yet, which keeps every file.
 --
 -- THE BUILD, alone in its own file (379's, 519's, 569's, 662's and 738's
 -- reasoning): two builds of the same table, each reading `editor_project_versions` once

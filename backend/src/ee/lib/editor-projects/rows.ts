@@ -85,8 +85,17 @@ export async function countLiveProjects(userId: string): Promise<number> {
   return count ?? 0
 }
 
+/**
+ * A new project holds no content, so it names no file (`named_files: []`,
+ * migration 858). A database without the column yet (staging ahead of `main`)
+ * takes the row without it: a project with no content never holds back a
+ * deleted job's files either way.
+ */
 export async function createProject(userId: string, name: string): Promise<{ id: string; name: string; revision: number }> {
-  const { data, error } = await supabase.from(PROJECTS).insert({ user_id: userId, name }).select("id, name, revision").single()
+  let { data, error } = await supabase.from(PROJECTS).insert({ user_id: userId, name, named_files: [] }).select("id, name, revision").single()
+  if (error && isMissingColumnError(error) && /named_files/.test(error.message ?? "")) {
+    ;({ data, error } = await supabase.from(PROJECTS).insert({ user_id: userId, name }).select("id, name, revision").single())
+  }
   if (error) throw error
   return data as { id: string; name: string; revision: number }
 }

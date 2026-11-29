@@ -66,6 +66,9 @@ export type DeleteSource =
   | "job-cover"
   | "job-delete"
 
+/** The one source whose record may carry whose storage gets the file's charge back (`give_back_to`). */
+const GIVES_BACK_SOURCE: DeleteSource = "job-delete"
+
 export interface FailedDelete {
   readonly key: string
   /** The url that links the file, blanked everywhere once it is gone; null when none is known. */
@@ -153,9 +156,17 @@ export function keyFailures(
  * last attempt, error and give-up — is never written here, so a re-record
  * keeps it (decided 2026-10-09): a key a sweep lists again every day still
  * gives up after `MAX_DELETE_RETRIES`, and a given-up key stays given up. A
- * new record takes the table's defaults (no attempts, not given up). Returns
- * `unavailable` when the database does not have the record yet (staging ahead
- * of `main`); throws on any other failure.
+ * new record takes the table's defaults (no attempts, not given up).
+ *
+ * Whose storage gets the file's charge back (`give_back_to`, migration 863)
+ * belongs to a deleted job's file only (lib/deleted-job-file-deferral.ts): a
+ * record of any other source is written with none, so an owner never outlives
+ * the source that wrote it, and a "job-delete" re-record leaves it as its
+ * deferral wrote it (a new one takes the default, none). On a database without
+ * the column the records are written without it.
+ *
+ * Returns `unavailable` when the database does not have the record yet
+ * (staging ahead of `main`); throws on any other failure.
  */
 export async function recordFailedDeletes(
   files: readonly FailedDelete[],
@@ -169,15 +180,29 @@ export async function recordFailedDeletes(
     job_id: f.jobId,
     failed_at: f.attemptedAt.toISOString(),
   }))
-  const { error } = await supabase
-    .from(STORAGE_DELETE_RETRIES_TABLE)
-    .upsert(rows, { onConflict: "r2_key" })
-  if (error) {
-    if (notOnThisDatabase(error)) {
-      console.warn(`[storage-delete] ${rows.length} failed delete(s) not recorded for retry (${STORAGE_DELETE_RETRIES_TABLE} is not on this database yet): ${rows.map((r) => r.r2_key).join(", ")}`)
-      return { recorded: 0, unavailable: true }
+  const upsert = (group: ReadonlyArray<Record<string, unknown>>) =>
+    supabase.from(STORAGE_DELETE_RETRIES_TABLE).upsert([...group], { onConflict: "r2_key" })
+  // Two writes when both kinds are recorded at once: an upsert of several rows
+  // writes every column any of them names, so a "job-delete" row beside one
+  // with `give_back_to: null` would have its deferral's owner cleared.
+  const jobDelete = rows.filter((r) => r.source === GIVES_BACK_SOURCE)
+  const others = rows.filter((r) => r.source !== GIVES_BACK_SOURCE)
+  for (const group of [others, jobDelete]) {
+    if (group.length === 0) continue
+    let { error } = await upsert(group === others ? group.map((r) => ({ ...r, give_back_to: null })) : group)
+    // A database without migration 863 yet: written again without the column
+    // (on any missing column: a write without it is the record as it was
+    // before 863, and a column still missing then is reported below).
+    if (error && group === others && isMissingColumnError(error)) {
+      ;({ error } = await upsert(group))
     }
-    throw new Error(`recording failed storage deletes failed${error.code ? ` (${error.code})` : ""}: ${error.message ?? "unknown error"}`)
+    if (error) {
+      if (notOnThisDatabase(error)) {
+        console.warn(`[storage-delete] ${group.length} failed delete(s) not recorded for retry (${STORAGE_DELETE_RETRIES_TABLE} is not on this database yet): ${group.map((r) => r.r2_key).join(", ")}`)
+        return { recorded: 0, unavailable: true }
+      }
+      throw new Error(`recording failed storage deletes failed${error.code ? ` (${error.code})` : ""}: ${error.message ?? "unknown error"}`)
+    }
   }
   return { recorded: rows.length, unavailable: false }
 }

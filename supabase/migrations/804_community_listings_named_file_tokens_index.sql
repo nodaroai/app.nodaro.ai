@@ -17,4 +17,4 @@
 -- migration, safely retried, instead of queueing its writes behind it.
 SET LOCAL lock_timeout = '2s';
 CREATE INDEX IF NOT EXISTS idx_community_listings_named_file_tokens
-  ON public.community_listings USING gin (public.named_file_tokens(ARRAY[preview_images], ARRAY[preview_media_url, title, description]));
+  ON public.community_listings USING gin (public.named_file_tokens(ARRAY[preview_images], ARRAY[preview_media_url, title, description, style]));

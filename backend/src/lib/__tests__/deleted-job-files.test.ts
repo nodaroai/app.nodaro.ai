@@ -33,6 +33,14 @@ const h = vi.hoisted(() => ({
   skip: false,
   bucket: [] as string[][],
   retries: [] as Array<Record<string, unknown>>,
+  /** Records on the retry list written by a delete's deferral (lib/deleted-job-file-deferral.ts). */
+  deferred: [] as Array<Record<string, unknown>>,
+  /** The deferral's write calls (each with `ignoreDuplicates`). */
+  deferralWrites: 0,
+  /** The database has migration 863's `give_back_to`. */
+  ownerColumn: true,
+  /** The deferral's write fails with this. */
+  deferralError: null as null | { code: string; message: string },
   usage: [] as Array<[string, number]>,
   rpcCalls: [] as Array<[string, Record<string, unknown>]>,
 }))
@@ -75,10 +83,37 @@ vi.mock("../supabase.js", () => ({
       }
       if (table === "storage_delete_retries") {
         return {
-          upsert: async (rows: Array<Record<string, unknown>>) => {
-            h.retries.push(...rows)
-            return { error: null }
+          // The funnel's failure record (awaited as it is), or the deferral's (with `.select`, new keys only).
+          upsert: (rows: Array<Record<string, unknown>>, opts?: { ignoreDuplicates?: boolean }) => {
+            if (opts?.ignoreDuplicates) h.deferralWrites++
+            const refused = !h.ownerColumn && rows.some((r) => "give_back_to" in r)
+              ? { code: "PGRST204", message: "Could not find the 'give_back_to' column of 'storage_delete_retries' in the schema cache" }
+              : opts?.ignoreDuplicates ? h.deferralError : null
+            if (refused) {
+              const failed = Promise.resolve({ data: null, error: refused })
+              return Object.assign(failed, { select: async () => ({ data: null, error: refused }) })
+            }
+            const fresh = opts?.ignoreDuplicates ? rows.filter((r) => !h.deferred.some((d) => d.r2_key === r.r2_key)) : rows
+            if (opts?.ignoreDuplicates) h.deferred.push(...fresh)
+            else {
+              h.retries.push(...rows)
+              // A re-record moves an existing record's moment, keeping the rest.
+              for (const r of rows) {
+                const d = h.deferred.find((x) => x.r2_key === r.r2_key)
+                if (d) Object.assign(d, r)
+              }
+            }
+            const done = Promise.resolve({ error: null })
+            return Object.assign(done, { select: async () => ({ data: fresh.map((r) => ({ r2_key: r.r2_key })), error: null }) })
           },
+          delete: () => ({
+            in: (_col: string, keys: string[]) => ({
+              eq: async (_c: string, stamp: string) => {
+                h.deferred = h.deferred.filter((d) => !(keys.includes(String(d.r2_key)) && d.failed_at === stamp))
+                return { error: null }
+              },
+            }),
+          }),
         }
       }
       throw new Error(`unexpected table ${table}`)
@@ -116,8 +151,10 @@ vi.mock("../config.js", async (orig) => {
   return { ...real, config: { ...real.config, R2_PUBLIC_URL: "https://cdn.test", R2_PUBLIC_FALLBACK_DOMAIN: "media.test" } }
 })
 
+import type { DeferralWrite } from "../deleted-job-file-deferral.js"
 import {
   _resetRecordedFilesReportForTests,
+  deferDeletedJobFiles,
   deliverablesOf,
   recordedFilesOf,
   removableRecordedKeys,
@@ -152,6 +189,10 @@ beforeEach(() => {
   h.skip = false
   h.bucket = []
   h.retries = []
+  h.deferred = []
+  h.deferralWrites = 0
+  h.ownerColumn = true
+  h.deferralError = null
   h.usage = []
   h.rpcCalls = []
   _resetRecordedFilesReportForTests()
@@ -476,6 +517,155 @@ describe("a deleted job's deliverables (migration 799)", () => {
     } finally {
       warn.mockRestore()
     }
+  })
+})
+
+describe("a delete's files on the retry list first (durable), then removed", () => {
+  const OWNER2 = "aaaaaaaa-2222-4333-8444-555555555555"
+  const THUMB2 = `thumbnails/${JOB}.png`
+  const answer = () => ({
+    deleted: true,
+    baseUrls: [],
+    storedBytesByOwner: {},
+    recordedFilesByJob: { [JOB]: { recorded: [RAW], named: [`${CDN}/${PREVIEW}`] } },
+    deliverablesByJob: { [JOB]: { owner: OWNER2, files: [`${CDN}/${PREVIEW}`, `${CDN}/${THUMB2}`], filing: { completed: true, child: false, cleaned: false, output: { videoUrl: `${CDN}/${PREVIEW}` } } } },
+  })
+
+  /** The deferral a write put on the list (it must have). */
+  const writtenOf = (write: DeferralWrite) => {
+    if (write.status !== "written") throw new Error(`the deferral was not written: ${write.status}`)
+    return write.deferral
+  }
+
+  it("writes every file to remove, with whose storage gets a deliverable's charge back, and leaves them a day before the retry pass", async () => {
+    const deferral = writtenOf(await deferDeletedJobFiles(answer()))
+    expect([...deferral.keys].sort()).toEqual([PREVIEW, RAW, THUMB2].sort())
+    // One upsert for them all.
+    expect(h.deferralWrites).toBe(1)
+    const byKey = new Map(h.deferred.map((d) => [d.r2_key, d]))
+    expect(byKey.get(THUMB2)).toMatchObject({ source: "job-delete", job_id: JOB, give_back_to: OWNER2, last_attempt_at: deferral.stamp, failed_at: deferral.stamp })
+    // The preview the Library filed, and the raw clip (its bytes came back with the delete): nothing to give back.
+    expect(byKey.get(PREVIEW)).toMatchObject({ give_back_to: null })
+    expect(byKey.get(RAW)).toMatchObject({ give_back_to: null })
+  })
+
+  it("a removal that ends takes off what it removed or kept; a failed delete stays, and its charge is the retry pass's to give back", async () => {
+    h.charges = new Map([[THUMB2, 300], [PREVIEW, 5000]])
+    h.namedTokens = new Set([`${JOB}.mp4`])
+    h.bucketFails = new Set([THUMB2])
+    const deferral = await deferDeletedJobFiles(answer())
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      const outcome = await removeDeletedJobsFiles(answer(), { deferral })
+      expect(outcome.kept.get(PREVIEW)).toBe("named-elsewhere")
+      expect(outcome.removed).toEqual([RAW])
+      expect(outcome.failed).toEqual([THUMB2])
+      // Nothing given back: the thumbnail is still there.
+      expect(h.usage).toEqual([])
+      // Only the failed one stays on the list, its charge's owner with it.
+      expect(h.deferred.map((d) => [d.r2_key, d.give_back_to])).toEqual([[THUMB2, OWNER2]])
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it("a removal that cannot check leaves every record for the retry pass, and gives nothing back", async () => {
+    h.failing = "named-anywhere"
+    const deferral = await deferDeletedJobFiles(answer())
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      await removeDeletedJobsFiles(answer(), { deferral })
+      expect(h.deferred).toHaveLength(3)
+      expect(h.usage).toEqual([])
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it("a removal that ends gives back what it removed and clears its records: the retry pass finds nothing to do", async () => {
+    h.charges = new Map([[THUMB2, 300]])
+    const deferral = await deferDeletedJobFiles(answer())
+    const outcome = await removeDeletedJobsFiles(answer(), { deferral })
+    expect([...outcome.givenBack]).toEqual([[OWNER2, 300]])
+    expect(h.deferred).toEqual([])
+  })
+
+  it("a key already on the list keeps its record: the deferral never takes it over", async () => {
+    h.deferred = [{ r2_key: THUMB2, source: "asset", failed_at: "2026-01-01T00:00:00.000Z" }]
+    const deferral = await deferDeletedJobFiles(answer())
+    expect(writtenOf(deferral).keys.has(THUMB2)).toBe(false)
+    await removeDeletedJobsFiles(answer(), { deferral })
+    expect(h.deferred.map((d) => d.r2_key)).toEqual([THUMB2])
+  })
+
+  it("a project's thousands of files go in one upsert per 1000", async () => {
+    const many = Array.from({ length: 2300 }, (_, i) => `${CDN}/images/${JOB}-v${i}.png`)
+    const deferral = writtenOf(await deferDeletedJobFiles({ ...answer(), deliverablesByJob: { [JOB]: { owner: OWNER2, files: many } } }))
+    expect(h.deferralWrites).toBe(3)
+    expect(deferral.keys.size).toBe(2300 + 1)
+  })
+
+  it("a deferral write that fails still lets the removal run: the files are removed and what it deleted is given back", async () => {
+    h.deferralError = { code: "57014", message: "canceling statement due to statement timeout" }
+    h.charges = new Map([[THUMB2, 300]])
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      const deferral = await deferDeletedJobFiles(answer())
+      expect(deferral).toEqual({ status: "none" })
+      const outcome = await removeDeletedJobsFiles(answer(), { deferral })
+      expect([...outcome.removed].sort()).toEqual([PREVIEW, RAW, THUMB2].sort())
+      expect([...outcome.givenBack]).toEqual([[OWNER2, 300]])
+      expect(h.deferred).toEqual([])
+      expect(warn.mock.calls.some((c) => String(c[0]).includes("could not be put on the retry list"))).toBe(true)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  describe("a database without migration 863 (give_back_to): as before the deferral existed", () => {
+    // Staging and production share one database, and a release without this
+    // code takes a job-delete record for one whose file was already checked:
+    // a record written before the check must never reach it.
+    it("writes no record at all, and never again without the column", async () => {
+      h.ownerColumn = false
+      expect(await deferDeletedJobFiles(answer())).toEqual({ status: "unsupported" })
+      expect(h.deferralWrites).toBe(1)
+      expect(h.deferred).toEqual([])
+    })
+
+    it("the removal still runs, and gives back a file whose delete failed at its first try (no retry pass gives it back there)", async () => {
+      h.ownerColumn = false
+      h.charges = new Map([[THUMB2, 300]])
+      h.bucketFails = new Set([THUMB2])
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+      try {
+        const deferral = await deferDeletedJobFiles(answer())
+        const outcome = await removeDeletedJobsFiles(answer(), { deferral })
+        expect(outcome.failed).toEqual([THUMB2])
+        expect([...outcome.givenBack]).toEqual([[OWNER2, 300]])
+        // The funnel's own record, written without the column.
+        expect(h.retries).toEqual([expect.objectContaining({ r2_key: THUMB2, source: "job-delete" })])
+        expect(h.retries[0]).not.toHaveProperty("give_back_to")
+        expect(h.deferred).toEqual([])
+      } finally {
+        warn.mockRestore()
+      }
+    })
+
+    it("a delete that throws: every file left to the retry pass is given back at once, as before", async () => {
+      h.ownerColumn = false
+      h.charges = new Map([[THUMB2, 300]])
+      const { batchDeleteFromR2 } = await import("../storage.js")
+      vi.mocked(batchDeleteFromR2).mockRejectedValueOnce(new Error("storage down"))
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+      try {
+        const outcome = await removeDeletedJobsFiles(answer(), { deferral: await deferDeletedJobFiles(answer()) })
+        expect([...outcome.failed].sort()).toEqual([PREVIEW, RAW, THUMB2].sort())
+        expect([...outcome.givenBack]).toEqual([[OWNER2, 300]])
+      } finally {
+        warn.mockRestore()
+      }
+    })
   })
 })
 

@@ -99,9 +99,9 @@ BEGIN
   END IF;
   -- community_listings
   IF cardinality(v_left) > 0
-     AND EXISTS (SELECT 1 FROM public.community_listings AS cl WHERE public.named_file_tokens(ARRAY[cl.preview_images], ARRAY[cl.preview_media_url, cl.title, cl.description]) && v_left) THEN
+     AND EXISTS (SELECT 1 FROM public.community_listings AS cl WHERE public.named_file_tokens(ARRAY[cl.preview_images], ARRAY[cl.preview_media_url, cl.title, cl.description, cl.style]) && v_left) THEN
     v_hit := ARRAY(SELECT n.token FROM unnest(v_left) AS n(token)
-                   WHERE EXISTS (SELECT 1 FROM public.community_listings AS cl WHERE public.named_file_tokens(ARRAY[cl.preview_images], ARRAY[cl.preview_media_url, cl.title, cl.description]) @> ARRAY[n.token]));
+                   WHERE EXISTS (SELECT 1 FROM public.community_listings AS cl WHERE public.named_file_tokens(ARRAY[cl.preview_images], ARRAY[cl.preview_media_url, cl.title, cl.description, cl.style]) @> ARRAY[n.token]));
     IF cardinality(v_hit) = 0 THEN v_hit := v_left; END IF;
     v_found := v_found || v_hit;
     v_left := ARRAY(SELECT unnest(v_left) EXCEPT SELECT unnest(v_hit));
@@ -162,45 +162,45 @@ BEGIN
   END IF;
   -- characters
   IF cardinality(v_left) > 0
-     AND EXISTS (SELECT 1 FROM public.characters AS ch WHERE public.named_file_tokens(ARRAY[ch.visual_traits, ch.character_sheet, ch.expressions, ch.poses, ch.lighting_variations, ch.angles, ch.motions, ch.voice, ch.personality, ch.reference_photos, ch.real_life_refs_by_variant, ch.body_angles, ch.reference_videos_by_variant, ch.sheets, ch.detail_closeups, ch.outfit_variations, ch.selected_asset_by_variant, ch.boards, ch.person, ch.wardrobe], ARRAY[ch.reference_image_url, ch.source_image_url, ch.description, ch.canonical_description, ch.seed_prompt]) && v_left) THEN
+     AND EXISTS (SELECT 1 FROM public.characters AS ch WHERE public.named_file_tokens(ARRAY[ch.visual_traits, ch.character_sheet, ch.expressions, ch.poses, ch.lighting_variations, ch.angles, ch.motions, ch.voice, ch.personality, ch.reference_photos, ch.real_life_refs_by_variant, ch.body_angles, ch.reference_videos_by_variant, ch.sheets, ch.detail_closeups, ch.outfit_variations, ch.selected_asset_by_variant, ch.boards, ch.person, ch.wardrobe], ARRAY[ch.reference_image_url, ch.source_image_url, ch.description, ch.canonical_description, ch.seed_prompt, ch.base_outfit, ch.style]) && v_left) THEN
     v_hit := ARRAY(SELECT n.token FROM unnest(v_left) AS n(token)
-                   WHERE EXISTS (SELECT 1 FROM public.characters AS ch WHERE public.named_file_tokens(ARRAY[ch.visual_traits, ch.character_sheet, ch.expressions, ch.poses, ch.lighting_variations, ch.angles, ch.motions, ch.voice, ch.personality, ch.reference_photos, ch.real_life_refs_by_variant, ch.body_angles, ch.reference_videos_by_variant, ch.sheets, ch.detail_closeups, ch.outfit_variations, ch.selected_asset_by_variant, ch.boards, ch.person, ch.wardrobe], ARRAY[ch.reference_image_url, ch.source_image_url, ch.description, ch.canonical_description, ch.seed_prompt]) @> ARRAY[n.token]));
+                   WHERE EXISTS (SELECT 1 FROM public.characters AS ch WHERE public.named_file_tokens(ARRAY[ch.visual_traits, ch.character_sheet, ch.expressions, ch.poses, ch.lighting_variations, ch.angles, ch.motions, ch.voice, ch.personality, ch.reference_photos, ch.real_life_refs_by_variant, ch.body_angles, ch.reference_videos_by_variant, ch.sheets, ch.detail_closeups, ch.outfit_variations, ch.selected_asset_by_variant, ch.boards, ch.person, ch.wardrobe], ARRAY[ch.reference_image_url, ch.source_image_url, ch.description, ch.canonical_description, ch.seed_prompt, ch.base_outfit, ch.style]) @> ARRAY[n.token]));
     IF cardinality(v_hit) = 0 THEN v_hit := v_left; END IF;
     v_found := v_found || v_hit;
     v_left := ARRAY(SELECT unnest(v_left) EXCEPT SELECT unnest(v_hit));
   END IF;
   -- creatures
   IF cardinality(v_left) > 0
-     AND EXISTS (SELECT 1 FROM public.creatures AS cr WHERE public.named_file_tokens(ARRAY[cr.angles, cr.poses, cr.variations, cr.custom_variations, cr.motion_clips, cr.reference_photos, cr.sheets, cr.detail_closeups, cr.selected_asset_by_variant, cr.boards, cr.voice], ARRAY[cr.main_image_url, cr.source_image_url, cr.description, cr.canonical_description]) && v_left) THEN
+     AND EXISTS (SELECT 1 FROM public.creatures AS cr WHERE public.named_file_tokens(ARRAY[cr.angles, cr.poses, cr.variations, cr.custom_variations, cr.motion_clips, cr.reference_photos, cr.sheets, cr.detail_closeups, cr.selected_asset_by_variant, cr.boards, cr.voice], ARRAY[cr.main_image_url, cr.source_image_url, cr.description, cr.canonical_description, cr.species, cr.style]) && v_left) THEN
     v_hit := ARRAY(SELECT n.token FROM unnest(v_left) AS n(token)
-                   WHERE EXISTS (SELECT 1 FROM public.creatures AS cr WHERE public.named_file_tokens(ARRAY[cr.angles, cr.poses, cr.variations, cr.custom_variations, cr.motion_clips, cr.reference_photos, cr.sheets, cr.detail_closeups, cr.selected_asset_by_variant, cr.boards, cr.voice], ARRAY[cr.main_image_url, cr.source_image_url, cr.description, cr.canonical_description]) @> ARRAY[n.token]));
+                   WHERE EXISTS (SELECT 1 FROM public.creatures AS cr WHERE public.named_file_tokens(ARRAY[cr.angles, cr.poses, cr.variations, cr.custom_variations, cr.motion_clips, cr.reference_photos, cr.sheets, cr.detail_closeups, cr.selected_asset_by_variant, cr.boards, cr.voice], ARRAY[cr.main_image_url, cr.source_image_url, cr.description, cr.canonical_description, cr.species, cr.style]) @> ARRAY[n.token]));
     IF cardinality(v_hit) = 0 THEN v_hit := v_left; END IF;
     v_found := v_found || v_hit;
     v_left := ARRAY(SELECT unnest(v_left) EXCEPT SELECT unnest(v_hit));
   END IF;
   -- locations
   IF cardinality(v_left) > 0
-     AND EXISTS (SELECT 1 FROM public.locations AS lo WHERE public.named_file_tokens(ARRAY[lo.time_of_day, lo.weather, lo.angles, lo.custom_variations, lo.lighting, lo.seasons, lo.atmosphere_motions, lo.reference_photos, lo.sheets, lo.detail_closeups, lo.selected_asset_by_variant, lo.boards], ARRAY[lo.main_image_url, lo.source_image_url, lo.description, lo.canonical_description]) && v_left) THEN
+     AND EXISTS (SELECT 1 FROM public.locations AS lo WHERE public.named_file_tokens(ARRAY[lo.time_of_day, lo.weather, lo.angles, lo.custom_variations, lo.lighting, lo.seasons, lo.atmosphere_motions, lo.reference_photos, lo.sheets, lo.detail_closeups, lo.selected_asset_by_variant, lo.boards], ARRAY[lo.main_image_url, lo.source_image_url, lo.description, lo.canonical_description, lo.style]) && v_left) THEN
     v_hit := ARRAY(SELECT n.token FROM unnest(v_left) AS n(token)
-                   WHERE EXISTS (SELECT 1 FROM public.locations AS lo WHERE public.named_file_tokens(ARRAY[lo.time_of_day, lo.weather, lo.angles, lo.custom_variations, lo.lighting, lo.seasons, lo.atmosphere_motions, lo.reference_photos, lo.sheets, lo.detail_closeups, lo.selected_asset_by_variant, lo.boards], ARRAY[lo.main_image_url, lo.source_image_url, lo.description, lo.canonical_description]) @> ARRAY[n.token]));
+                   WHERE EXISTS (SELECT 1 FROM public.locations AS lo WHERE public.named_file_tokens(ARRAY[lo.time_of_day, lo.weather, lo.angles, lo.custom_variations, lo.lighting, lo.seasons, lo.atmosphere_motions, lo.reference_photos, lo.sheets, lo.detail_closeups, lo.selected_asset_by_variant, lo.boards], ARRAY[lo.main_image_url, lo.source_image_url, lo.description, lo.canonical_description, lo.style]) @> ARRAY[n.token]));
     IF cardinality(v_hit) = 0 THEN v_hit := v_left; END IF;
     v_found := v_found || v_hit;
     v_left := ARRAY(SELECT unnest(v_left) EXCEPT SELECT unnest(v_hit));
   END IF;
   -- objects
   IF cardinality(v_left) > 0
-     AND EXISTS (SELECT 1 FROM public.objects AS ob WHERE public.named_file_tokens(ARRAY[ob.angles, ob.materials, ob.variations, ob.custom_variations, ob.motion_clips, ob.reference_photos, ob.sheets, ob.detail_closeups, ob.selected_asset_by_variant, ob.boards], ARRAY[ob.main_image_url, ob.source_image_url, ob.description, ob.canonical_description]) && v_left) THEN
+     AND EXISTS (SELECT 1 FROM public.objects AS ob WHERE public.named_file_tokens(ARRAY[ob.angles, ob.materials, ob.variations, ob.custom_variations, ob.motion_clips, ob.reference_photos, ob.sheets, ob.detail_closeups, ob.selected_asset_by_variant, ob.boards], ARRAY[ob.main_image_url, ob.source_image_url, ob.description, ob.canonical_description, ob.style]) && v_left) THEN
     v_hit := ARRAY(SELECT n.token FROM unnest(v_left) AS n(token)
-                   WHERE EXISTS (SELECT 1 FROM public.objects AS ob WHERE public.named_file_tokens(ARRAY[ob.angles, ob.materials, ob.variations, ob.custom_variations, ob.motion_clips, ob.reference_photos, ob.sheets, ob.detail_closeups, ob.selected_asset_by_variant, ob.boards], ARRAY[ob.main_image_url, ob.source_image_url, ob.description, ob.canonical_description]) @> ARRAY[n.token]));
+                   WHERE EXISTS (SELECT 1 FROM public.objects AS ob WHERE public.named_file_tokens(ARRAY[ob.angles, ob.materials, ob.variations, ob.custom_variations, ob.motion_clips, ob.reference_photos, ob.sheets, ob.detail_closeups, ob.selected_asset_by_variant, ob.boards], ARRAY[ob.main_image_url, ob.source_image_url, ob.description, ob.canonical_description, ob.style]) @> ARRAY[n.token]));
     IF cardinality(v_hit) = 0 THEN v_hit := v_left; END IF;
     v_found := v_found || v_hit;
     v_left := ARRAY(SELECT unnest(v_left) EXCEPT SELECT unnest(v_hit));
   END IF;
   -- faces
   IF cardinality(v_left) > 0
-     AND EXISTS (SELECT 1 FROM public.faces AS fa WHERE public.named_file_tokens(ARRAY[fa.expressions], ARRAY[fa.source_image_url, fa.description]) && v_left) THEN
+     AND EXISTS (SELECT 1 FROM public.faces AS fa WHERE public.named_file_tokens(ARRAY[fa.expressions], ARRAY[fa.source_image_url, fa.description, fa.style]) && v_left) THEN
     v_hit := ARRAY(SELECT n.token FROM unnest(v_left) AS n(token)
-                   WHERE EXISTS (SELECT 1 FROM public.faces AS fa WHERE public.named_file_tokens(ARRAY[fa.expressions], ARRAY[fa.source_image_url, fa.description]) @> ARRAY[n.token]));
+                   WHERE EXISTS (SELECT 1 FROM public.faces AS fa WHERE public.named_file_tokens(ARRAY[fa.expressions], ARRAY[fa.source_image_url, fa.description, fa.style]) @> ARRAY[n.token]));
     IF cardinality(v_hit) = 0 THEN v_hit := v_left; END IF;
     v_found := v_found || v_hit;
     v_left := ARRAY(SELECT unnest(v_left) EXCEPT SELECT unnest(v_hit));
@@ -324,9 +324,9 @@ BEGIN
   END IF;
   -- copilot_messages
   IF cardinality(v_left) > 0
-     AND EXISTS (SELECT 1 FROM public.copilot_messages AS cm WHERE public.named_file_tokens(ARRAY[cm.content], ARRAY[cm.text_preview]) && v_left) THEN
+     AND EXISTS (SELECT 1 FROM public.copilot_messages AS cm WHERE public.named_file_tokens(ARRAY[cm.content], ARRAY[cm.text_preview, cm.context_preamble]) && v_left) THEN
     v_hit := ARRAY(SELECT n.token FROM unnest(v_left) AS n(token)
-                   WHERE EXISTS (SELECT 1 FROM public.copilot_messages AS cm WHERE public.named_file_tokens(ARRAY[cm.content], ARRAY[cm.text_preview]) @> ARRAY[n.token]));
+                   WHERE EXISTS (SELECT 1 FROM public.copilot_messages AS cm WHERE public.named_file_tokens(ARRAY[cm.content], ARRAY[cm.text_preview, cm.context_preamble]) @> ARRAY[n.token]));
     IF cardinality(v_hit) = 0 THEN v_hit := v_left; END IF;
     v_found := v_found || v_hit;
     v_left := ARRAY(SELECT unnest(v_left) EXCEPT SELECT unnest(v_hit));
@@ -583,9 +583,10 @@ BEGIN
     v_found := v_found || v_hit;
     v_left := ARRAY(SELECT unnest(v_left) EXCEPT SELECT unnest(v_hit));
   END IF;
-  -- A video-editor project or version whose names are not read yet keeps every name.
+  -- A video-editor project with content, or a version, whose names are not
+  -- read yet keeps every name (a project never saved holds nothing: 858's rule).
   IF cardinality(v_left) > 0
-     AND (EXISTS (SELECT 1 FROM public.editor_projects AS ep WHERE ep.named_files IS NULL)
+     AND (EXISTS (SELECT 1 FROM public.editor_projects AS ep WHERE ep.named_files IS NULL AND ep.blob_key IS NOT NULL)
           OR EXISTS (SELECT 1 FROM public.editor_project_versions AS epv WHERE epv.named_files IS NULL)) THEN
     v_found := v_found || v_left;
     v_left := '{}';

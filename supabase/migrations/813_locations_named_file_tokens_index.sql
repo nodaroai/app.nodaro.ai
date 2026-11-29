@@ -17,4 +17,4 @@
 -- migration, safely retried, instead of queueing its writes behind it.
 SET LOCAL lock_timeout = '2s';
 CREATE INDEX IF NOT EXISTS idx_locations_named_file_tokens
-  ON public.locations USING gin (public.named_file_tokens(ARRAY[time_of_day, weather, angles, custom_variations, lighting, seasons, atmosphere_motions, reference_photos, sheets, detail_closeups, selected_asset_by_variant, boards], ARRAY[main_image_url, source_image_url, description, canonical_description]));
+  ON public.locations USING gin (public.named_file_tokens(ARRAY[time_of_day, weather, angles, custom_variations, lighting, seasons, atmosphere_motions, reference_photos, sheets, detail_closeups, selected_asset_by_variant, boards], ARRAY[main_image_url, source_image_url, description, canonical_description, style]));

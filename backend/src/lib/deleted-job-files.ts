@@ -40,7 +40,7 @@
  * BYTES. Every file a job stores in its own key family is charged to its
  * owner's storage when it is stored, unless it is marked uncounted
  * (`storageChargeOf`, lib/storage.ts, the one sizing rule every give-back
- * uses). Three things give such a charge back, and each exactly once:
+ * uses). Three things give such a charge back, and each at most once:
  *   - a recorded file (server_output.stored): its recorded bytes, answered by
  *     the delete itself (`storedBytesByOwner`, migration 708) and given back by
  *     the funnel before this runs. Never sized again here;
@@ -52,13 +52,28 @@
  *   - every other file (a thumbnail, a child job's result, a by-product, a set's
  *     pictures, a file whose job never filed): every other path that gives one
  *     back also deletes it, and gives back only what storage confirmed gone. So
- *     one still in storage was not given back: when this removes it, its charge
- *     (read before the delete; 0 when storage cannot say) is given back to the
- *     job's owner, once, the delete confirmed or left to the retry pass (which
- *     gives nothing back). Not for a job a retention pass already processed
+ *     one still in storage was not given back: whichever path deletes it — this
+ *     removal, or the retry pass for one left to it — gives its charge back to
+ *     the job's owner then, at most once (read before the delete; 0 when
+ *     storage cannot say). The retry record carries whose it is
+ *     (`give_back_to`). Not for a job a retention pass already processed
  *     (`_cleaned`: the canceled-account wipe resets the whole count), nor when
- *     the job's owner or filing facts are not answered.
+ *     the job's owner or filing facts are not answered. Nothing is given back
+ *     for a deleted file when the process stops between the storage delete and
+ *     the give-back; when a delete storage reported failed had in fact removed
+ *     the object (the retry pass finds it gone); or when a first delete fails
+ *     for a file whose record carries no owner — the deferral write failed, or
+ *     the key already had a record of its own. On a database without
+ *     `give_back_to` (migration 863) no retry pass gives one back, so this
+ *     removal gives back what it leaves to the retry pass too, at its first
+ *     try, as before the deferral existed.
  * A file kept gives nothing back.
+ *
+ * DURABLE. The delete writes every file it leaves to remove on the
+ * storage-delete retry list first (lib/deleted-job-file-deferral.ts, on a
+ * database with migration 863), then this runs after the delete has answered.
+ * A process that stops in between leaves the records, and the retry pass —
+ * which runs the same check — finishes the removal and the give-back.
  *
  * Never throws, and never blocks or fails the delete that called it.
  */
@@ -77,6 +92,7 @@ import { deliverablesStillInUse, type DeliverableKeptBecause } from "./deleted-j
 import { libraryChargedUrls } from "./library-filing.js"
 import { storageChargeOf } from "./storage.js"
 import { updateStorageUsage } from "../utils/file-validation.js"
+import { clearDeferral, NO_DEFERRAL, writeDeferral, type DeferralWrite } from "./deleted-job-file-deferral.js"
 
 /** The delete functions' answer field (migration 736). */
 export const RECORDED_FILES_FIELD = "recordedFilesByJob"
@@ -331,40 +347,33 @@ async function recordedFilesKept(
   return pending
 }
 
+/** What a delete's answer leaves to remove: each file, its job, and whose storage gets its charge back. */
+export interface DeletedJobCandidates {
+  readonly recorded: readonly DeletedJobFiles[]
+  /** Undefined when the delete answered no deliverables (migration 799 not applied). */
+  readonly deliverables: readonly DeletedJobDeliverables[] | undefined
+  /** Recorded files under 736's rules (not delivered, not a deliverable). */
+  readonly recordedKeys: readonly string[]
+  /** Deliverables, a delivered recorded file among them. */
+  readonly deliverableKeys: readonly string[]
+  readonly jobOfKey: ReadonlyMap<string, string>
+  /** The deliverables whose charge this delete gives back when it removes them, each with the owner it goes to. */
+  readonly ownerToCharge: ReadonlyMap<string, string>
+  /** Recorded files the job delivered, kept as always before migration 799. */
+  readonly delivered: readonly string[]
+}
+
 /**
- * Remove the files the jobs a delete for good took leave unused (see the
- * note at the top). `answer` is the delete function's answer for a delete
- * that happened (`deleted` true). Never throws.
+ * The files a delete's answer leaves to remove (see the note at the top), or
+ * undefined when the delete answered no recorded files (migration 736 not
+ * applied). Pure: the deferral and the removal read the same list.
  */
-export async function removeDeletedJobsFiles(
-  answer: unknown,
-  opts: { readonly logger?: Logger; readonly scope?: Record<string, unknown> } = {},
-): Promise<RemovalOutcome> {
-  const kept = new Map<string, KeptBecause>()
-  const removed: string[] = []
-  const failed: string[] = []
-  const givenBack = new Map<string, number>()
-  const outcome = (): RemovalOutcome => ({ removed, kept, failed, givenBack })
-  const keep = (keys: Iterable<string>, why: KeptBecause): void => {
-    for (const key of keys) if (!kept.has(key)) kept.set(key, why)
-  }
-  const scope = opts.scope ?? {}
-
+export function deletedJobCandidates(answer: unknown): DeletedJobCandidates | undefined {
   const recorded = recordedFilesOf(answer)
-  if (recorded === undefined) {
-    warnOnce(RECORDED_FILES_FIELD, opts.logger, scope, "the delete answered no recorded files (migration 736 not applied): the deleted jobs' files stay in storage")
-    return outcome()
-  }
+  if (recorded === undefined) return undefined
   const deliverables = deliverablesOf(answer)
-  if (deliverables === undefined) {
-    warnOnce(DELIVERABLES_FIELD, opts.logger, scope, "the delete answered no deliverables (migration 799 not applied): the deleted jobs' previews, images and other results stay in storage")
-  }
-
-  // Every candidate, with its job: a deliverable when the delete answered one
-  // (a recorded file its output names is one too), otherwise a recorded file.
   const jobOfKey = new Map<string, string>()
   const deliverableKeys = new Set<string>()
-  /** The deliverables whose charge this delete gives back when it removes them, each with its owner. */
   const ownerToCharge = new Map<string, string>()
   for (const job of deliverables ?? []) {
     for (const key of job.keys) {
@@ -376,6 +385,7 @@ export async function removeDeletedJobsFiles(
   // A recorded file's bytes came back with the delete (`storedBytesByOwner`): never sized again.
   for (const job of recorded) for (const key of job.recorded) ownerToCharge.delete(key)
   const recordedKeys: string[] = []
+  const delivered: string[] = []
   for (const job of recorded) {
     const removable = new Set(removableRecordedKeys(job))
     for (const key of job.recorded) {
@@ -385,17 +395,94 @@ export async function removeDeletedJobsFiles(
         // Delivered as the result: a deliverable, under the deliverable check.
         deliverableKeys.add(key)
       } else {
-        keep([key], "delivered")
+        delivered.push(key)
         continue
       }
       jobOfKey.set(key, job.jobId)
     }
   }
-  if (recordedKeys.length === 0 && deliverableKeys.size === 0) return outcome()
+  return { recorded, deliverables, recordedKeys, deliverableKeys: [...deliverableKeys], jobOfKey, ownerToCharge, delivered }
+}
+
+/**
+ * Puts every file the delete leaves to remove on the storage-delete retry list
+ * (lib/deleted-job-file-deferral.ts), with whose storage gets a deliverable's
+ * charge back: what the retry pass finishes when the removal below never runs
+ * or never ends. `none` when nothing is written (the deployment deletes
+ * nothing, the delete answered nothing to remove, the write failed);
+ * `unsupported` on a database without migration 863, where nothing is written
+ * either. Never throws.
+ */
+export async function deferDeletedJobFiles(answer: unknown, logger?: Logger): Promise<DeferralWrite> {
+  try {
+    if (storageDeletesSkipped()) return NO_DEFERRAL
+    const candidates = deletedJobCandidates(answer)
+    if (!candidates) return NO_DEFERRAL
+    const keys = [...new Set([...candidates.recordedKeys, ...candidates.deliverableKeys])].filter((key) => isRetryableDeleteKey(key))
+    return await writeDeferral(
+      keys.map((key) => ({ key, jobId: candidates.jobOfKey.get(key)!, giveBackTo: candidates.ownerToCharge.get(key) ?? null })),
+      logger,
+    )
+  } catch (err) {
+    warn(logger, { err: err instanceof Error ? err.message : String(err) }, "a deleted job's files could not be put on the retry list")
+    return NO_DEFERRAL
+  }
+}
+
+/**
+ * Remove the files the jobs a delete for good took leave unused (see the
+ * note at the top). `answer` is the delete function's answer for a delete
+ * that happened (`deleted` true). With a `written` deferral
+ * (lib/deleted-job-file-deferral.ts, written before this runs), each file is
+ * also on the storage-delete retry list: a file this removes or keeps comes off
+ * it, and one it could not check, or whose delete storage did not confirm,
+ * stays on it for the retry pass. A removed deliverable's charge is given back
+ * here only when this removal deleted it (the retry pass gives back the ones it
+ * deletes) — except after an `unsupported` deferral (no migration 863), where
+ * no retry pass gives one back: there a file left to the retry pass is given
+ * back here too, as before the deferral existed. Never throws.
+ */
+export async function removeDeletedJobsFiles(
+  answer: unknown,
+  opts: { readonly logger?: Logger; readonly scope?: Record<string, unknown>; readonly deferral?: DeferralWrite } = {},
+): Promise<RemovalOutcome> {
+  const kept = new Map<string, KeptBecause>()
+  const removed: string[] = []
+  const failed: string[] = []
+  const givenBack = new Map<string, number>()
+  const outcome = (): RemovalOutcome => ({ removed, kept, failed, givenBack })
+  const keep = (keys: Iterable<string>, why: KeptBecause): void => {
+    for (const key of keys) if (!kept.has(key)) kept.set(key, why)
+  }
+  const scope = opts.scope ?? {}
+  const deferral = opts.deferral?.status === "written" ? opts.deferral.deferral : null
+  /** No retry pass gives a charge back on this database (no migration 863): this removal gives back what it leaves to one. */
+  const givesBackWhatItLeaves = opts.deferral?.status === "unsupported"
+  // The deferral's records of what this settled (removed, or kept on purpose)
+  // come off the retry list; what it could not settle stays there.
+  const settle = async (): Promise<RemovalOutcome> => {
+    if (deferral) {
+      const settled = [...removed, ...[...kept].filter(([, why]) => why !== "unchecked").map(([key]) => key)]
+      await clearDeferral(deferral, settled, opts.logger)
+    }
+    return outcome()
+  }
+
+  const candidates = deletedJobCandidates(answer)
+  if (candidates === undefined) {
+    warnOnce(RECORDED_FILES_FIELD, opts.logger, scope, "the delete answered no recorded files (migration 736 not applied): the deleted jobs' files stay in storage")
+    return outcome()
+  }
+  if (candidates.deliverables === undefined) {
+    warnOnce(DELIVERABLES_FIELD, opts.logger, scope, "the delete answered no deliverables (migration 799 not applied): the deleted jobs' previews, images and other results stay in storage")
+  }
+  const { recorded, recordedKeys, deliverableKeys, jobOfKey, ownerToCharge } = candidates
+  keep(candidates.delivered, "delivered")
+  if (recordedKeys.length === 0 && deliverableKeys.length === 0) return settle()
 
   if (storageDeletesSkipped()) {
     keep([...recordedKeys, ...deliverableKeys], "storage-deletes-off")
-    return outcome()
+    return settle()
   }
   // A key storage would refuse outright fails a whole batch: never sent.
   const plainRecorded = recordedKeys.filter((key) => isRetryableDeleteKey(key))
@@ -404,17 +491,17 @@ export async function removeDeletedJobsFiles(
   let pending: string[]
   try {
     const recordedPending = plainRecorded.length > 0 ? await recordedFilesKept(recorded, plainRecorded, jobOfKey, kept) : []
-    const deliverableFiles = [...deliverableKeys].map((key) => ({ key, jobId: jobOfKey.get(key)! }))
+    const deliverableFiles = deliverableKeys.map((key) => ({ key, jobId: jobOfKey.get(key)! }))
     const inUse = deliverableFiles.length > 0 ? await deliverablesStillInUse(deliverableFiles) : new Map<string, DeliverableKeptBecause>()
     for (const [key, why] of inUse) keep([key], why)
-    pending = [...recordedPending, ...[...deliverableKeys].filter((key) => !inUse.has(key))]
+    pending = [...recordedPending, ...deliverableKeys.filter((key) => !inUse.has(key))]
   } catch (err) {
     const unchecked = [...plainRecorded, ...deliverableKeys].filter((key) => !kept.has(key))
-    warn(opts.logger, { ...scope, kept: unchecked.length, err: err instanceof Error ? err.message : String(err) }, "a deleted job's files could not be checked: they stay in storage")
+    warn(opts.logger, { ...scope, kept: unchecked.length, err: err instanceof Error ? err.message : String(err) }, "a deleted job's files could not be checked: they stay in storage (the retry pass checks them again)")
     keep(unchecked, "unchecked")
-    return outcome()
+    return settle()
   }
-  if (pending.length === 0) return outcome()
+  if (pending.length === 0) return settle()
 
   // What each deliverable whose charge is this delete's to give back was
   // charged, read before it goes (0 when storage cannot say, or for an
@@ -439,7 +526,8 @@ export async function removeDeletedJobsFiles(
   const attemptedAt = new Date()
   try {
     // Holds, kept prefixes and the deployment setting are asked again inside;
-    // a key storage does not confirm gone is recorded for the retry pass.
+    // a key storage does not confirm gone is recorded for the retry pass
+    // (its record keeps whose charge it is, so the retry gives it back).
     const result = await deleteKeysRecordingFailures(pending, "job-delete", recordOpts)
     const notDeleted = new Set(result.notDeleted ?? [])
     const notConfirmed = new Set(result.failed)
@@ -450,8 +538,9 @@ export async function removeDeletedJobsFiles(
     }
   } catch (err) {
     // The delete threw before saying what it did (its funnel records nothing
-    // then): every file goes to the retry pass, which checks again and deletes
-    // what is still there.
+    // then): every file goes to the retry pass, which checks again, deletes
+    // what is still there and gives back what it deletes (on a database with
+    // migration 863; without it, given back here, as before).
     failed.push(...pending)
     warn(opts.logger, { ...scope, keys: pending.length, err: err instanceof Error ? err.message : String(err) }, "removing a deleted job's files failed; they are left to the storage-delete retry pass")
     try {
@@ -459,16 +548,17 @@ export async function removeDeletedJobsFiles(
     } catch (recordErr) {
       console.error(`[deleted-job-files] ${pending.length} file(s) of deleted jobs could not be recorded for retry: ${pending.join(", ")}`, recordErr)
     }
-    await giveBack(pending)
-    return outcome()
+    if (givesBackWhatItLeaves) await giveBack(pending)
+    return settle()
   }
   if (failed.length > 0) {
     warn(opts.logger, { ...scope, attempted: pending.length, failed: failed.length }, "some of a deleted job's files were not removed; they are left to the storage-delete retry pass")
   }
-  // Removed, or left to the retry pass (which gives nothing back): their charge
-  // is this delete's to give back, once. A file held at the last moment is kept.
-  await giveBack([...removed, ...failed])
-  return outcome()
+  // Given back for what this removal deleted, at most once: a file left to the
+  // retry pass is given back by the pass that deletes it (on a database without
+  // migration 863, here, as before). A file held at the last moment is kept.
+  await giveBack(givesBackWhatItLeaves ? [...removed, ...failed] : removed)
+  return settle()
 }
 
 /** Storage reads in flight at once: a project delete can answer thousands of files. */

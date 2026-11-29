@@ -17,4 +17,4 @@
 -- migration, safely retried, instead of queueing its writes behind it.
 SET LOCAL lock_timeout = '2s';
 CREATE INDEX IF NOT EXISTS idx_copilot_messages_named_file_tokens
-  ON public.copilot_messages USING gin (public.named_file_tokens(ARRAY[content], ARRAY[text_preview]));
+  ON public.copilot_messages USING gin (public.named_file_tokens(ARRAY[content], ARRAY[text_preview, context_preamble]));

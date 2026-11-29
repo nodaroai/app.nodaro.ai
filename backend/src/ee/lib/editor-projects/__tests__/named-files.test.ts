@@ -55,9 +55,9 @@ vi.mock("../../../../lib/supabase.js", () => ({
       insert: (values: Record<string, unknown>) => ({
         select: () => ({
           single: async () => {
-            if (!h.versionsColumn && "named_files" in values) return { data: null, error: { code: "PGRST204", message: "Could not find the 'named_files' column of 'editor_project_versions'" } }
-            h.inserts.push(values)
-            return { data: { number: values.number }, error: null }
+            if (!h.versionsColumn && "named_files" in values) return { data: null, error: { code: "PGRST204", message: `Could not find the 'named_files' column of '${table}'` } }
+            h.inserts.push({ table, ...values })
+            return { data: { number: values.number, id: PROJECT, name: values.name, revision: 0 }, error: null }
           },
         }),
       }),
@@ -77,13 +77,13 @@ vi.mock("../../../../lib/supabase.js", () => ({
 
 import { __restartHeavyWorkersForTests, canonicalContent, fileNames } from "../heavy.js"
 import { canonicalJson, contentHash } from "../canonical.js"
-import { insertVersion, saveProject } from "../rows.js"
+import { createProject, insertVersion, saveProject } from "../rows.js"
 import { backfillEditorProjectNames } from "../named-files-backfill.js"
 import { EditorProjectRefusal } from "../refusal.js"
 import type { EditorProjectsStore } from "../bucket.js"
 
 const USER = "aaaaaaaa-1111-4222-8333-444444444444"
-const PROJECT = "bbbbbbbb-1111-4222-8333-444444444444"
+const PROJECT = vi.hoisted(() => "bbbbbbbb-1111-4222-8333-444444444444")
 const NAME = "0f8b2c4d-1111-4222-8333-444455556666.mp4"
 const CONTENT = { clips: [{ src: `https://cdn.test/videos/${NAME}` }, { src: "https://elsewhere.test/a.mp4" }] }
 const log = { warn: vi.fn(), info: vi.fn() } as never
@@ -127,6 +127,14 @@ describe("the names are recorded with the content", () => {
     h.saveForm = "old"
     expect((await save([NAME])).saved).toBe(true)
     expect(h.rpcCalls.map(([, args]) => "p_named_files" in args)).toEqual([true, false])
+  })
+
+  it("a new project names nothing ([]), so it never holds back a deleted job's files; without the column it is made without it", async () => {
+    await createProject(USER, "p")
+    expect(h.inserts[0]).toMatchObject({ table: "editor_projects", named_files: [] })
+    h.versionsColumn = false
+    await createProject(USER, "p")
+    expect(h.inserts[1]).not.toHaveProperty("named_files")
   })
 
   it("a version row carries them; a database without the column takes the row without them", async () => {

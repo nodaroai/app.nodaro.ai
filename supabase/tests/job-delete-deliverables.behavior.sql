@@ -314,9 +314,16 @@ SELECT pg_temp.assert_eq('a template''s Markdown, a snippet''s text, an editor p
     '00000000-0000-4000-8000-0000000741a0.png']) AS x),
   '00000000-0000-4000-8000-0000000741af.png,00000000-0000-4000-8000-0000000741b3.png,'
   '00000000-0000-4000-8000-0000000741b4.mp4,00000000-0000-4000-8000-0000000741b5.mp3');
--- A project (or a version) whose names are not read yet keeps every name.
-UPDATE editor_projects SET named_files = NULL WHERE id = '00000000-0000-4000-8000-0000000741cc';
-SELECT pg_temp.assert_eq('an editor project not read yet keeps every name',
+-- A project never saved (no content) does not hold anything back, read or not.
+INSERT INTO editor_projects (id, user_id, name) VALUES
+  ('00000000-0000-4000-8000-0000000741ce', '00000000-0000-4000-8000-000000074102', 'empty');
+SELECT pg_temp.assert_eq('a project never saved, its names not read, keeps nothing back',
+  (SELECT count(*)::text FROM public.file_tokens_named_anywhere(ARRAY['00000000-0000-4000-8000-0000000741a0.png']) AS x),
+  '0');
+DELETE FROM editor_projects WHERE id = '00000000-0000-4000-8000-0000000741ce';
+-- A project with content (or a version) whose names are not read yet keeps every name.
+UPDATE editor_projects SET named_files = NULL, blob_key = 'editor-projects/x/c.json.gz' WHERE id = '00000000-0000-4000-8000-0000000741cc';
+SELECT pg_temp.assert_eq('an editor project with content, not read yet, keeps every name',
   (SELECT string_agg(x, ',' ORDER BY x) FROM public.file_tokens_named_anywhere(ARRAY['00000000-0000-4000-8000-0000000741a0.png']) AS x),
   '00000000-0000-4000-8000-0000000741a0.png');
 UPDATE editor_projects SET named_files = '{}' WHERE id = '00000000-0000-4000-8000-0000000741cc';
@@ -469,6 +476,9 @@ SELECT pg_temp.assert_eq('one index per place, each read by named_file_tokens: 6
 SELECT pg_temp.assert_eq('the video-editor places also find their rows not read yet',
   (SELECT string_agg(indexname, ',' ORDER BY indexname) FROM pg_indexes WHERE schemaname = 'public' AND indexname LIKE 'idx\_editor\_%\_named\_files\_unknown'),
   'idx_editor_project_versions_named_files_unknown,idx_editor_projects_named_files_unknown');
+SELECT pg_temp.assert_eq('the projects one only finds a project with content (as the lookup asks)',
+  (SELECT pg_get_expr(i.indpred, i.indrelid) FROM pg_index AS i WHERE i.indexrelid = 'public.idx_editor_projects_named_files_unknown'::regclass),
+  '((named_files IS NULL) AND (blob_key IS NOT NULL))');
 SELECT pg_temp.assert_eq('each is a GIN index on named_file_tokens',
   (SELECT string_agg(t.index_name, ', ') FROM token_indexes AS t
      JOIN pg_class AS ic ON ic.relname = t.index_name
@@ -688,7 +698,103 @@ INSERT INTO not_a_place (tbl, cols, reason) VALUES
   ('trend_radar_candidates', '{label,reject_reason,summary}', 'about public posts on other sites'),
   ('journey_events', '{once_key,props}', 'a visit''s analytics event: a step name and its counters'),
   ('pageviews', '{path,title}', 'a visit''s analytics: which page of a Nodaro site was seen'),
-  ('visitor_sessions', '{landing_path,utm_content}', 'a visit''s analytics: the landing page and campaign tag');
+  ('visitor_sessions', '{landing_path,utm_content}', 'a visit''s analytics: the landing page and campaign tag'),
+  -- Every other text column whose values are not fixed and whose name is not a
+  -- machine value's: what it holds, and why no file of ours is named there.
+  ('admin_alerts', '{severity}', 'a setting word'),
+  ('api_keys', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),
+  ('api_tokens', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),
+  ('app_earnings', '{app_name_snapshot,app_slug_snapshot}', 'a copy of an app''s name or slug, kept for its run history'),
+  ('app_reports', '{node}', 'a machine value the platform writes (a client, an environment, a task, a queue, a period, a reference)'),
+  ('app_runs', '{app_name_snapshot,app_slug_snapshot}', 'a copy of an app''s name or slug, kept for its run history'),
+  ('app_runs', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),
+  ('catalog_favorites', '{catalog}', 'a machine value the platform writes (a client, an environment, a task, a queue, a period, a reference)'),
+  ('characters', '{gender,lora_trigger_word}', 'a setting word'),
+  ('characters', '{lora_training_error}', 'an error the platform writes'),
+  ('characters', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),
+  ('client_apps', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),
+  ('collections', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),
+  ('color_palettes', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),
+  ('community_listings', '{creator_display_name}', 'a person''s name'),
+  ('copilot_turns', '{error}', 'an error the platform writes'),
+  ('creatures', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),
+  ('credit_cost_audit', '{nodaro_credit_identifier}', 'a machine value the platform writes (a client, an environment, a task, a queue, a period, a reference)'),
+  ('deployment_integration_keys', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),
+  ('developer_apps', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),
+  ('editor_project_versions', '{author}', 'a person''s name'),
+  ('editor_projects', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),
+  ('faces', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),
+  ('first_remake_offers', '{finalize_error}', 'an error the platform writes'),
+  ('folders', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),
+  ('generation_sessions', '{tool}', 'a machine value the platform writes (a client, an environment, a task, a queue, a period, a reference)'),
+  ('http_credentials', '{bound_match}', 'a machine value the platform writes (a client, an environment, a task, a queue, a period, a reference)'),
+  ('http_credentials', '{ciphertext}', 'an encrypted secret'),
+  ('http_credentials', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),
+  ('jobs', '{finalize_claimed_by,input_fingerprint,mcp_client}', 'a machine value the platform writes (a client, an environment, a task, a queue, a period, a reference)'),
+  ('jobs', '{reconcile_last_error}', 'an error the platform writes'),
+  ('lane_history_days', '{runtime_env}', 'a machine value the platform writes (a client, an environment, a task, a queue, a period, a reference)'),
+  ('lane_provider_daily', '{runtime_env}', 'a machine value the platform writes (a client, an environment, a task, a queue, a period, a reference)'),
+  ('lane_requeue_payloads', '{bull_queue}', 'a machine value the platform writes (a client, an environment, a task, a queue, a period, a reference)'),
+  ('lane_requeue_payloads', '{name}', 'a BullMQ job name the platform writes when it parks a queue entry: never loaded as media'),
+  ('lane_usage_daily', '{payer,runtime_env}', 'a machine value the platform writes (a client, an environment, a task, a queue, a period, a reference)'),
+  ('llm_calls', '{error}', 'an error the platform writes'),
+  ('llm_calls', '{task}', 'a machine value the platform writes (a client, an environment, a task, a queue, a period, a reference)'),
+  ('llm_prompt_versions', '{task}', 'a machine value the platform writes (a client, an environment, a task, a queue, a period, a reference)'),
+  ('llm_side_holds', '{sweep_last_error}', 'an error the platform writes'),
+  ('locations', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),
+  ('model_execution_stats', '{aspect_ratio,quality}', 'a setting word'),
+  ('model_pricing', '{tier_restriction}', 'a setting word'),
+  ('monthly_statements', '{month}', 'a machine value the platform writes (a client, an environment, a task, a queue, a period, a reference)'),
+  ('moodboards', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),
+  ('nodaro_motion_settings_sets', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),
+  ('node_preset_groups', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),
+  ('node_presets', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),
+  ('objects', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),
+  ('organizations', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),
+  ('picker_catalog_gaps', '{dimension,observed,observed_norm}', 'a word a model chose that no picker lists, counted'),
+  ('pipelines', '{language}', 'a setting word'),
+  ('plugin_account_secrets', '{ciphertext}', 'an encrypted secret'),
+  ('plugin_account_secrets', '{plugin,runtime_env}', 'a machine value the platform writes (a client, an environment, a task, a queue, a period, a reference)'),
+  ('profiles', '{first_touch_channel,last_touch_channel,preferred_locale}', 'a machine value the platform writes (a client, an environment, a task, a queue, a period, a reference)'),
+  ('profiles', '{full_name}', 'a person''s name'),
+  ('projects', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),
+  ('prompt_snippets', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),
+  ('provider_credentials', '{ciphertext}', 'an encrypted secret'),
+  ('published_apps', '{creator_display_name}', 'a person''s name'),
+  ('published_apps', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),
+  ('retained_images', '{sha256}', 'a hash'),
+  ('retained_videos', '{sha256}', 'a hash'),
+  ('rights_complaint_events', '{actor}', 'a complaint or counter notice: evidence (some of it encrypted), which the legal hold keeps'),
+  ('rights_complaints', '{complainant_address_enc,complainant_name_enc,complainant_phone_enc,decision,explanation,original_work,reference,signature_enc}', 'a complaint or counter notice: evidence (some of it encrypted), which the legal hold keeps'),
+  ('rights_counter_notices', '{address_enc,location_before,name_enc,phone_enc,reference,signature_enc}', 'a complaint or counter notice: evidence (some of it encrypted), which the legal hold keeps'),
+  ('scene3d_artifacts', '{sha256}', 'a hash'),
+  ('scene3d_deliveries', '{source_plan_sha256}', 'a hash'),
+  ('scene3d_upload_intents', '{receipt_etag,receipt_sha256}', 'a hash'),
+  ('scheduled_posts', '{last_error}', 'an error the platform writes'),
+  ('social_connections', '{display_name,platform_username}', 'a person''s name'),
+  ('storage_delete_retries', '{last_error}', 'an error the platform writes'),
+  ('style_presets', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),
+  ('tracked_competitors', '{brand,website}', 'other accounts and posts on other sites'),
+  ('tracked_competitors', '{last_scan_error}', 'an error the platform writes'),
+  ('trend_radar_candidates', '{first_seen_name,name,sound_name}', 'other accounts and posts on other sites'),
+  ('trend_radar_sources', '{last_error}', 'an error the platform writes'),
+  ('trend_radar_sources', '{name}', 'other accounts and posts on other sites'),
+  ('trend_tags', '{tag}', 'a short name people give a row: shown as a label, never loaded as media'),
+  ('tutorial_categories', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),
+  ('user_consents', '{source_app}', 'a machine value the platform writes (a client, an environment, a task, a queue, a period, a reference)'),
+  ('video_route_deferred_repayments', '{last_error}', 'an error the platform writes'),
+  ('video_route_ledger', '{ref}', 'a machine value the platform writes (a client, an environment, a task, a queue, a period, a reference)'),
+  ('visitor_sessions', '{gclid}', 'a machine value the platform writes (a client, an environment, a task, a queue, a period, a reference)'),
+  ('voice_clones', '{accent,gender}', 'a setting word'),
+  ('voice_clones', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),
+  ('voice_favorites', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),
+  ('webhook_deliveries', '{last_error}', 'an error the platform writes'),
+  ('webhooks', '{runtime_env}', 'a machine value the platform writes (a client, an environment, a task, a queue, a period, a reference)'),
+  ('workflow_executions', '{mcp_client,runtime_env}', 'a machine value the platform writes (a client, an environment, a task, a queue, a period, a reference)'),
+  ('workflow_templates', '{creator_display_name}', 'a person''s name'),
+  ('workflow_templates', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),
+  ('workflows', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),
+  ('workspaces', '{name}', 'a short name people give a row: shown as a label, never loaded as media');
 
 CREATE TEMP TABLE address_columns AS
 SELECT c.table_name::text AS tbl, c.column_name::text AS col
@@ -700,7 +806,16 @@ SELECT c.table_name::text AS tbl, c.column_name::text AS col
          AND (c.column_name ~ '(url|image|video|audio|thumb|avatar|pictur|media|poster|cover|key|path|src|file|photo|portrait|sheet|logo|icon|banner|frame|clip|asset|link|preview|still|render|output|result|uri)'
            OR c.column_name ~ '(^|_)(content|body|text)(_|$)'
            -- Free text a person or a model writes, where an address can be pasted.
-           OR c.column_name ~ '(descr|markdown|prompt|note|message|caption|comment|summary|instruction|bio|title|label|reason|detail|transcript|lyric|script|query|answer|question|subject|feedback|story)')));
+           OR c.column_name ~ '(descr|markdown|prompt|note|message|caption|comment|summary|instruction|bio|title|label|reason|detail|transcript|lyric|script|query|answer|question|subject|feedback|story)'
+           -- And every other text column, unless its values are fixed by a
+           -- CHECK listing them, or its name says it holds a machine value
+           -- (an id, a status or kind, a hash, a token, a time, a slug, an
+           -- email, a provider or model id, a code, a version, a locale...),
+           -- which nobody writes an address into.
+           OR (NOT EXISTS (SELECT 1 FROM pg_constraint AS k
+                            WHERE k.conrelid = to_regclass('public.' || quote_ident(c.table_name)) AND k.contype = 'c'
+                              AND pg_get_constraintdef(k.oid) ~ ('\m' || c.column_name || '\M.*(= ANY|IN \()'))
+               AND c.column_name !~ '(^id$|_id$|^status$|_status$|_type$|^type$|^kind$|_kind$|hash|token|_at$|^slug$|_slug$|^email|_email|^provider|_provider|^model|_model|^source$|^platform$|^locale$|^country|^currency|^tier$|_tier$|^role$|^mode$|^code$|_code$|^action$|^event$|^ip|_ip$|^lane|^stage|^step|^state$|^version|_version$|^category$|_category$|^format$|^engine|^env|^origin$|^client|secret|password|^scope|^plan|^stripe|^sku|_sku$|^etag|^mime|^bucket|^region|^device|^browser|^os$|^utm|^channel|^site$|^host|_host$|^domain|^handle$|^username|^user_agent|^referrer)'))));
 CREATE TEMP TABLE indexed_columns AS
 SELECT DISTINCT tc.relname::text AS tbl, a.attname::text AS col
   FROM pg_index AS i
