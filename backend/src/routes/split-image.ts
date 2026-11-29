@@ -1,12 +1,17 @@
-import type { FastifyInstance } from "fastify"
+import type { FastifyInstance, FastifyReply } from "fastify"
 import { z } from "zod"
 import { safeUrlSchema } from "../lib/url-validator.js"
 import { safeFetch } from "../lib/safe-fetch.js"
 import sharp from "sharp"
 import { findRowCuts } from "../lib/row-gaps.js"
+import { readBodyCapped } from "../lib/media-import.js"
+import { DOWNSCALE_INPUT_PIXEL_CEILING } from "../lib/image-pixel-fit.js"
 import { uploadBufferToR2 } from "../lib/storage.js"
 import { randomUUID } from "node:crypto"
 import { formatZodError } from "../lib/zod-error.js"
+
+/** The largest file the route reads into memory. */
+export const SPLIT_IMAGE_MAX_BYTES = 60 * 1024 * 1024
 
 export const splitImageBody = z.object({
   imageUrl: safeUrlSchema,
@@ -31,6 +36,10 @@ async function rowBands(image: Buffer, height: number, rows: number, rowCut: "eq
   const { cuts, found } = await findRowCuts(image, rows)
   const edges = [0, ...cuts, height]
   return { bands: edges.slice(0, -1).map((top, row) => ({ top, height: edges[row + 1]! - top })), rowsFound: found }
+}
+
+function imageTooLarge(reply: FastifyReply, message: string): FastifyReply {
+  return reply.status(400).send({ error: { code: "image_too_large", message } })
 }
 
 function isBlockedUpstreamUrlError(error: unknown): boolean {
@@ -69,11 +78,17 @@ export async function splitImageRoutes(app: FastifyInstance) {
       if (!response.ok) {
         throw new Error(`Failed to download image: ${response.status}`)
       }
-      const imageBuffer = Buffer.from(await response.arrayBuffer())
-      const metadata = await sharp(imageBuffer).metadata()
+      const imageBuffer = await readBodyCapped(response, SPLIT_IMAGE_MAX_BYTES)
+      if (!imageBuffer) return imageTooLarge(reply, `The image is larger than ${SPLIT_IMAGE_MAX_BYTES / (1024 * 1024)} MB`)
+      // The header alone: the size is judged before any pixel is decoded.
+      const metadata = await sharp(imageBuffer, { limitInputPixels: false }).metadata()
 
       if (!metadata.width || !metadata.height) {
         throw new Error("Could not read image dimensions")
+      }
+
+      if (metadata.width * metadata.height > DOWNSCALE_INPUT_PIXEL_CEILING) {
+        return imageTooLarge(reply, `The image has more than ${DOWNSCALE_INPUT_PIXEL_CEILING / 1_000_000} million pixels`)
       }
 
       const cellWidth = Math.floor(metadata.width / gridCols)

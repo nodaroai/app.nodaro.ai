@@ -14,6 +14,12 @@ export interface RowCuts {
 
 /** Most columns the picture is squeezed to, never enlarged; the height is kept, so a cut is exact. */
 const MAX_SAMPLE_WIDTH = 512
+/**
+ * The tallest picture that is read line by line. Every line is held in memory
+ * and sorted on the event loop, and a plain picture hundreds of thousands of
+ * lines tall is a small file; above this a sheet is cut at its equal lines.
+ */
+export const MAX_SCANNED_HEIGHT = 8192
 /** How far from the equal line a boundary may be, as a part of a row's height. */
 const REACH = 0.25
 /** The most a color channel varies along an empty line (lighting, noise). */
@@ -85,6 +91,11 @@ export async function findRowCuts(image: Buffer, rows: number): Promise<RowCuts>
   if (rows < 2) return { cuts: [], found: true }
   const { height, width: fullWidth } = await sharp(image).metadata()
   if (!height || !fullWidth) throw new Error("Could not read image dimensions")
+  const rowHeight = height / rows
+  const equalLine = (i: number): number => Math.floor(rowHeight) * (i + 1)
+  if (height > MAX_SCANNED_HEIGHT) {
+    return { cuts: Array.from({ length: rows - 1 }, (_, i) => equalLine(i)), found: false }
+  }
   const width = Math.min(MAX_SAMPLE_WIDTH, fullWidth)
   const data = await sharp(image)
     .flatten({ background: "#ffffff" })
@@ -94,9 +105,8 @@ export async function findRowCuts(image: Buffer, rows: number): Promise<RowCuts>
     .toBuffer()
   const sample: Sample = { data, width }
 
-  const rowHeight = height / rows
   const boundaries = Array.from({ length: rows - 1 }, (_, i) => {
-    const equal = Math.floor(rowHeight) * (i + 1)
+    const equal = equalLine(i)
     const from = Math.max(0, Math.round(equal - rowHeight * REACH))
     const to = Math.min(height, Math.round(equal + rowHeight * REACH))
     const band = longestEmptyBand(sample, from, to)

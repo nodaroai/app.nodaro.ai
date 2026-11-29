@@ -4115,7 +4115,9 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 >   the empty band near the equal line instead of at equal heights (the
 >   default, `"equal"`), and adds `rowsFound` to the answer: `false` when a
 >   boundary had no clear band and was cut at the equal height. Columns are
->   always equal, and rows may then differ in height.
+>   always equal, and rows may then differ in height. An image taller than 8,192
+>   pixels is cut at equal heights. A file over 60 MB, or a picture of more than
+>   100 million pixels, is a `400 image_too_large`.
 > - `generate-mask` (`POST /v1/generate-mask`) is the SDK's one way to start a
 >   Generate Mask job: `GenerateMaskParams` is `@nodaro/shared`'s `GenerateMaskRequest` plus the
 >   session fields, and `runAndWait("generate-mask", …)` resolves

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import sharp from "sharp"
-import { findRowCuts } from "../row-gaps.js"
+import { findRowCuts, MAX_SCANNED_HEIGHT } from "../row-gaps.js"
 
 const W = 600
 const H = 900
@@ -45,6 +45,11 @@ describe("findRowCuts", () => {
   it("looks only near the equal line: a gap far from it is not a row boundary", async () => {
     const { cuts, found } = await findRowCuts(await sheet([{ left: 20, top: 0, width: 400, height: 200 }, { left: 20, top: 230, width: 400, height: 670 }]), 2)
     expect({ cuts, found }).toEqual({ cuts: [450], found: false })
+  })
+
+  it("does not read a very tall picture: equal lines, at once", async () => {
+    const tall = await sharp({ create: { width: 64, height: MAX_SCANNED_HEIGHT + 2, channels: 3, background: "#ccc" } }).png().toBuffer()
+    expect(await findRowCuts(tall, 2)).toEqual({ cuts: [MAX_SCANNED_HEIGHT / 2 + 1], found: false })
   })
 
   it("has nothing to cut in one row", async () => {
