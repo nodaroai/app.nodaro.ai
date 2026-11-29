@@ -98,9 +98,10 @@ interface Props {
   /** The trend's optional people (a box may be for one of them). */
   readonly people?: readonly MarkPerson[]
   /**
-   * The optional people a run can leave empty: with examples, only those some
-   * example has no pictures for (an example fills every other empty slot with
-   * its own person). Absent: every one of `people` (a trend with no examples).
+   * The optional people a run can leave empty, as the server says
+   * (`AdminTrendFaceMaskState.emptiablePeople`): never one an original look
+   * fills, and with examples only those some example has no pictures for.
+   * Absent: every one of `people`.
    */
   readonly emptiablePeople?: readonly string[]
   /** The clip keeps its people (Keep people): the marks leave a person out, or mark the main character. */

@@ -613,14 +613,9 @@ export default function AdminTrendEditorPage() {
                 }
                 roleOutlines={savedOutlines ? { target: server.draft.faceMasking?.target ?? "head" } : undefined}
                 keepPeople={savedPreparation === "keep-people"}
-                // With examples, a run leaves empty only the optional people some example has no pictures for.
-                emptiablePeople={
-                  server.draft.examples.length > 0
-                    ? server.draft.slots
-                        .filter((slot) => server.draft.examples.some((ex) => !(ex.slots[slot.key]?.length ?? 0)))
-                        .map((slot) => slot.key)
-                    : undefined
-                }
+                // The server's: a person an original look fills is never left empty, and with examples only those
+                // some example has no pictures for are.
+                emptiablePeople={server.faceMaskState?.emptiablePeople}
                 // Full depth's scene written in words (a description, the default, alone or beside the original):
                 // the clip's stored description.
                 sceneDescription={

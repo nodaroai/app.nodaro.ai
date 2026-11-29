@@ -33,17 +33,22 @@
  * whose examples fill every marked person needs no variant; its slot marks
  * are allowed but do nothing at run time (`faceMaskVariantsApply`).
  *
- * A person with an original look (`defaultImages`) is filled by it whenever a
- * run leaves it empty on a trend that shows its original (compose.ts), so
- * such a run never leaves that person empty. The sets above still count them:
- * a superset of what runs can need, so every run finds its variant (a run's
- * empty set is a subset of what the sets were made from), while some
- * variants are made that no run uses.
+ * A person with an original look on this trend (`emptyFillOf` is
+ * `"default"`, empty-fill.ts: its own `defaultImages`, or on a trend that
+ * hides its original the shown original's pictures) is filled by that look
+ * whenever a run leaves it empty (compose.ts), so no run ever leaves that
+ * person empty: the sets leave them out (decided 2026-11-30), and publishing
+ * asks only for the variants a run can use. Only who can be left empty
+ * changes: such a person's marks are still marks (`markedPeople`), kept in
+ * every variant's boxes and key, and the variants a draft keeps
+ * (`keptSets`) still count them, so one made before is kept and matches
+ * again if the look goes.
  */
 import { createHash } from "node:crypto"
 import { CAST_SWAP_FACE_MASK_MARK_LIMITS } from "@nodaro/render-rules"
 import { CAST_SWAP_FACE_MASKING_DEFAULTS } from "@nodaro/shared/models"
 import { boxOf, erasedBoxesOf, faceMaskingOn, faceMaskingSourceOf, slotMarksOf, type MaskEraseBox } from "../../../lib/cast-swap-face-masking.js"
+import { emptyFillOf } from "./empty-fill.js"
 import { faceMaskSettingsKey, stableJson } from "./face-mask.js"
 import type { TrendFaceMaskOutline, TrendFaceMaskVariant, TrendFaceMaskVariantJob, TrendVersionData } from "./types.js"
 
@@ -51,6 +56,8 @@ import type { TrendFaceMaskOutline, TrendFaceMaskVariant, TrendFaceMaskVariantJo
 export const MAX_MARKED_PEOPLE = CAST_SWAP_FACE_MASK_MARK_LIMITS.maxMarkedPeople
 
 type MarksData = Pick<TrendVersionData, "slots" | "faceMasking">
+/** What decides who a run can leave empty: the marks, the examples, and the original's looks (`emptyFillOf`). */
+type PeopleData = MarksData & Pick<TrendVersionData, "examples" | "hideOriginal">
 
 /** A set of slot keys as stored and compared: each once, sorted. A new array. */
 export function canonicalSlots(keys: readonly string[]): string[] {
@@ -80,14 +87,29 @@ export function faceMaskVariantsOverCap(data: MarksData): boolean {
 }
 
 /**
- * The marked people a run can leave empty, sorted: every one on a trend with
- * no examples; with examples, those some example has no pictures for (the
- * example fills every other one).
+ * The optional people (marked or not) a run can leave empty, in slot order:
+ * none with an original look on this trend (it fills them, `emptyFillOf`
+ * `"default"`); of the others, every one on a trend with no examples, and
+ * with examples those some example has no pictures for (the example fills
+ * every other one). The admin's face mask panel reads it for the people a run
+ * can keep blurred.
  */
-export function emptiablePeople(data: MarksData & Pick<TrendVersionData, "examples">): string[] {
-  const people = markedPeople(data)
-  if (data.examples.length === 0) return people
-  return people.filter((k) => data.examples.some((ex) => !exampleHasPictures(ex, k)))
+export function emptiableOptionalPeople(data: PeopleData): string[] {
+  return data.slots
+    .filter((s) => s.kind === "person" && !s.required && emptyFillOf(data, s) !== "default")
+    .map((s) => s.key)
+    .filter((k) => data.examples.length === 0 || data.examples.some((ex) => !exampleHasPictures(ex, k)))
+}
+
+/** The marked people a run can leave empty, sorted (`emptiableOptionalPeople` that carry slot marks). */
+export function emptiablePeople(data: PeopleData): string[] {
+  const emptiable = new Set(emptiableOptionalPeople(data))
+  return markedPeople(data).filter((k) => emptiable.has(k))
+}
+
+/** The marked people `example` leaves empty: those a run can leave empty that it has no pictures for. */
+function keptByExample(data: PeopleData, example: TrendVersionData["examples"][number]): string[] {
+  return emptiablePeople(data).filter((k) => !exampleHasPictures(example, k))
 }
 
 /** Whether `example` has pictures for slot `key`. */
@@ -97,28 +119,26 @@ function exampleHasPictures(example: TrendVersionData["examples"][number], key: 
 
 /**
  * Whether this trend's runs can leave a marked person empty, so it needs its
- * variants: it masks, has marked people, and either has NO examples or has an
- * example without pictures for a marked person (an example fills only the
- * slots it has pictures for).
+ * variants: it masks, has marked people with no original look, and either has
+ * NO examples or has an example without pictures for one of them (an example
+ * fills only the slots it has pictures for).
  */
-export function faceMaskVariantsApply(data: MarksData & Pick<TrendVersionData, "examples">): boolean {
+export function faceMaskVariantsApply(data: PeopleData): boolean {
   return emptiablePeople(data).length > 0
 }
 
 /**
  * Every set of marked people a run can leave empty (canonical, in a fixed
  * order: by size, then by key), or none when the variants do not apply or the
- * trend has more marked people than the cap. With no examples: each non-empty
- * subset of the marked people. With examples: for each example, each
- * non-empty subset of the marked people it has no pictures for (the person
- * running it may fill any of those), each set once.
+ * trend has more marked people than the cap. Never a person with an original
+ * look (`emptiablePeople`). With no examples: each non-empty subset of the
+ * marked people a run can leave empty. With examples: for each example, each
+ * non-empty subset of those it has no pictures for (the person running it may
+ * fill any of those), each set once.
  */
-export function faceMaskVariantSets(data: MarksData & Pick<TrendVersionData, "examples">): string[][] {
+export function faceMaskVariantSets(data: PeopleData): string[][] {
   if (!faceMaskVariantsApply(data) || faceMaskVariantsOverCap(data)) return []
-  const groups =
-    data.examples.length === 0
-      ? [markedPeople(data)]
-      : data.examples.map((ex) => markedPeople(data).filter((k) => !exampleHasPictures(ex, k)))
+  const groups = data.examples.length === 0 ? [emptiablePeople(data)] : data.examples.map((ex) => keptByExample(data, ex))
   const seen = new Set<string>()
   const sets: string[][] = []
   for (const people of groups) {
@@ -135,11 +155,11 @@ export function faceMaskVariantSets(data: MarksData & Pick<TrendVersionData, "ex
 
 /**
  * The sets whose variants a draft keeps: every non-empty subset of the marked
- * people (none over the cap), even one no run can leave empty now. With
- * examples the reachable sets (`faceMaskVariantSets`) are only those an
- * example leaves empty, and they change as examples are added and removed;
- * a variant made for the others is paid for, so it is kept and matches again
- * once a run can use it.
+ * people (none over the cap), even one no run can leave empty now. The
+ * reachable sets (`faceMaskVariantSets`) leave out the people an original look
+ * fills and, with examples, keep only those an example leaves empty, and they
+ * change as looks and examples are added and removed; a variant made for the
+ * others is paid for, so it is kept and matches again once a run can use it.
  */
 function keptSets(data: MarksData): string[][] {
   if (faceMaskVariantsOverCap(data)) return []
@@ -243,7 +263,7 @@ export interface FaceMaskVariantsState {
   variants: FaceMaskVariantEntry[]
 }
 
-type VariantData = MarksData & Pick<TrendVersionData, "source" | "faceMask" | "examples">
+type VariantData = PeopleData & Pick<TrendVersionData, "source" | "faceMask">
 
 /** The draft's variants, as the editor shows them and publishing checks them. */
 export function faceMaskVariantsState(data: VariantData): FaceMaskVariantsState {
@@ -284,13 +304,13 @@ export function faceMaskVariantFor(
 
 /**
  * `data` with its face mask's person variants held to the sets of its marked
- * people (`keptSets`: with no examples, exactly the sets a run can leave
- * empty): a variant for a set that no longer exists is dropped (an out-of-date one for a current set stays, shown as
+ * people (`keptSets`: with no examples and no original looks, exactly the sets
+ * a run can leave empty): a variant for a set that no longer exists is dropped (an out-of-date one for a current set stays, shown as
  * such); a job record (in the making or failed) is kept only while it is for
  * a current set and that set's current key.
  *
- * While the person masks do not apply at all — masking off, examples that fill every marked person, or more
- * marked people than the cap — the trend may only be passing through (an
+ * While the person masks do not apply at all — masking off, examples or original looks that fill every marked
+ * person, or more marked people than the cap — the trend may only be passing through (an
  * example added and removed, a fourth person marked by mistake), so its
  * variants are left as they are and match again once it is back; only the
  * job records whose key no longer matches are dropped. `abandoned`: the jobs

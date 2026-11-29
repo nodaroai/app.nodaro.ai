@@ -141,7 +141,7 @@ vi.mock("../../lib/trends/media.js", async (importOriginal) => {
   }
 })
 
-import { registerTrendFaceMaskVariantRoutes, FACE_MASK_VARIANT_JOB_TYPE } from "../admin-trends-face-mask-variants.js"
+import { registerTrendFaceMaskVariantRoutes, FACE_MASK_VARIANT_JOB_TYPE, withVariantsState } from "../admin-trends-face-mask-variants.js"
 import { withMarksForSource } from "../admin-trends-face-mask.js"
 import { createsChildJob, jobSubmissionParentJobId } from "../../../lib/job-submission-context.js"
 import { _resetPluginSupportsForTests, setPluginSupports } from "../../../lib/private-plugins/supports-registry.js"
@@ -648,5 +648,28 @@ describe("second review fixes", () => {
     }
     // Back as it was: the kept variant matches again.
     expect(faceMaskVariantKey(stored, ["amy"])).toBe(variant.key)
+  })
+})
+
+describe("withVariantsState: who a run can leave empty, for the panel", () => {
+  const STATE = { status: "approved" as const, reasons: [] }
+  const look = (key: string) => [`https://cdn.test/trends/${T1}/${key}-look.jpg`]
+  const withLook = (d: TrendVersionData, key: string): TrendVersionData => ({ ...d, slots: d.slots.map((s) => (s.key === key ? { ...s, defaultImages: look(key) } : s)) })
+
+  it("says nothing of it while every optional person can be left empty (the state as before)", () => {
+    expect(withVariantsState(draft([]), STATE)).toEqual(STATE)
+  })
+
+  it("leaves out a person an original look fills, marked or not (decided 2026-11-30)", () => {
+    expect(withVariantsState(withLook(draft([]), "amy"), STATE)).toEqual({ ...STATE, emptiablePeople: ["ben"] })
+    const marked = withVariantsState(withLook(draft([slotMark("amy", 10), slotMark("ben", 40)]), "amy"), STATE)
+    expect(marked.emptiablePeople).toEqual(["ben"])
+    expect(marked.variants).toMatchObject({ applies: true, people: ["amy", "ben"] })
+    expect(marked.variants!.variants.map((v) => v.emptySlots)).toEqual([["ben"]])
+  })
+
+  it("with examples, lists only those some example has no pictures for", () => {
+    const ex = { videoUrl: `https://cdn.test/trends/${T1}/ex.mp4`, width: 720, height: 1280, durationSec: 12, sourceJobId: "j", slots: { lead: [look("lead")[0]!], amy: [look("amy")[0]!] } }
+    expect(withVariantsState(draft([], { examples: [ex] }), STATE)).toEqual({ ...STATE, emptiablePeople: ["ben"] })
   })
 })

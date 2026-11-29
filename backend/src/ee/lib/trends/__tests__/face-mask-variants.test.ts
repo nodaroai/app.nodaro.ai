@@ -13,6 +13,8 @@ import type { FaceMaskMark } from "@nodaro/render-rules"
 import { composeTrendRun, TrendRunError } from "../compose.js"
 import { faceMaskSettingsKey } from "../face-mask.js"
 import {
+  emptiableOptionalPeople,
+  emptiablePeople,
   faceMaskVariantBoxes,
   faceMaskVariantFor,
   faceMaskVariantKey,
@@ -155,6 +157,112 @@ describe("which people are marked, and which sets a run can leave empty", () => 
     })
     expect(faceMaskVariantsOverCap(four)).toBe(true)
     expect(faceMaskVariantSets(four)).toEqual([])
+  })
+})
+
+describe("a person with an original look (decided 2026-11-30)", () => {
+  const ex = (slots: Record<string, string[]>) => ({ videoUrl: img("ex"), width: 720, height: 1280, durationSec: 12, sourceJobId: "j", slots })
+  const marks = [slotMark("amy", 10), slotMark("ben", 40)]
+  /** `d` with `looks` as the slots' own original looks (`defaultImages`). */
+  const withLooks = (d: TrendVersionData, looks: Record<string, string[]>): TrendVersionData => ({
+    ...d,
+    slots: d.slots.map((s) => (looks[s.key] ? { ...s, defaultImages: looks[s.key] } : s)),
+  })
+
+  it("is never left empty, so the sets, the apply and who can be left empty leave them out", () => {
+    const d = withLooks(data(marks), { amy: [img("amy-look")] })
+    expect(markedPeople(d)).toEqual(["amy", "ben"])
+    expect(emptiablePeople(d)).toEqual(["ben"])
+    expect(emptiableOptionalPeople(d)).toEqual(["ben", "cat"])
+    expect(faceMaskVariantsApply(d)).toBe(true)
+    expect(faceMaskVariantSets(d)).toEqual([["ben"]])
+    // Every marked person with a look: no run leaves one empty, so no variant applies.
+    const both = withLooks(data(marks), { amy: [img("amy-look")], ben: [img("ben-look")] })
+    expect(faceMaskVariantsApply(both)).toBe(false)
+    expect(faceMaskVariantSets(both)).toEqual([])
+    expect(faceMaskVariantsState(both)).toMatchObject({ applies: false, people: ["amy", "ben"], variants: [] })
+  })
+
+  it("only an https look counts (the only one a run sends), as the run's own rule says", () => {
+    const d = withLooks(data(marks), { amy: ["http://cdn.example.com/amy-look.jpg"] })
+    expect(faceMaskVariantSets(d)).toEqual([["amy"], ["ben"], ["amy", "ben"]])
+  })
+
+  it("on a trend that hides its original, the shown original's (Example 1's) pictures are the look, its own never", () => {
+    const hidden = {
+      ...withLooks(data(marks), { ben: [img("ben-own-look")] }),
+      hideOriginal: true,
+      examples: [ex({ lead: [img("x")], amy: [img("xa")] }), ex({ lead: [img("y")], ben: [img("yb")] })],
+    }
+    // Amy has Example 1's pictures as her look; Ben's own look is never used there, and Example 1 has none of him.
+    expect(emptiablePeople(hidden)).toEqual(["ben"])
+    expect(faceMaskVariantSets(hidden)).toEqual([["ben"]])
+  })
+
+  it("keeps the marks in every variant's boxes and key, so a variant made before the look still matches", () => {
+    const before = withVariants(data(marks), [["amy"], ["ben"], ["amy", "ben"]])
+    const after = withLooks(before, { amy: [img("amy-look")] })
+    expect(faceMaskVariantBoxes(after, ["ben"])).toEqual(faceMaskVariantBoxes(before, ["ben"]))
+    expect(faceMaskVariantKey(after, ["ben"])).toBe(faceMaskVariantKey(before, ["ben"]))
+    expect(faceMaskVariantsState(after).variants.map((v) => [v.emptySlots, v.status])).toEqual([[["ben"], "approved"]])
+    // The ones no run can use now are kept, and match again once the look goes.
+    expect(withCurrentVariants(after).data.faceMask!.variants).toHaveLength(3)
+    expect(faceMaskVariantsState(before).variants.map((v) => v.status)).toEqual(["approved", "approved", "approved"])
+  })
+
+  it("publishing asks only for the variants a run can use", () => {
+    const ALL = { roleKinds: ["person"], fullQuality: true, resolutions: ["480p", "720p", "1080p"], trendRun: true, faceMasking: true, storedFaceMask: true, storedFaceMaskRequired: true, faceMaskRecipe: "1" }
+    const env = (name: string, castSwap: Record<string, unknown> = ALL): EngineEnvironment => ({ env: name, pluginBuildId: "b", supports: { castSwap: castSwap as never }, updatedAt: "2026-10-27T00:00:00Z" })
+    const ENVS = [env("staging"), env("production")]
+    const REQ = ["staging", "production"]
+    const d = withLooks(data(marks), { amy: [img("amy-look")] })
+    const blockers = publishBlockers(d, ENVS, REQ)
+    expect(blockers.map((b) => [b.code, b.slots])).toEqual([["face_mask_variant_missing", ["ben"]]])
+    expect(publishBlockers(withVariants(d, [["ben"]]), ENVS, REQ)).toEqual([])
+    // Every marked person with a look: no variant, and no need of an engine that refuses to mask per run for it.
+    const both = withLooks(data(marks), { amy: [img("amy-look")], ben: [img("ben-look")] })
+    const old = [env("staging", { ...ALL, storedFaceMaskRequired: false }), env("production")]
+    expect(publishBlockers(both, old, REQ)).toEqual([])
+  })
+
+  it("every run finds its variant: the sets hold exactly what compose leaves empty, over looks, hidden originals, examples and fills", () => {
+    const LOOKS: Record<string, string[] | undefined>[] = [{}, { amy: [img("amy-look")] }, { amy: ["http://cdn.example.com/amy-look.jpg"] }, { amy: [img("amy-look")], ben: [img("ben-look")] }]
+    const EXAMPLES = [
+      [],
+      [ex({ lead: [img("x")], amy: [img("xa")] }), ex({ lead: [img("y")], ben: [img("yb")] })],
+      [ex({ lead: [img("x")] }), ex({ lead: [img("y")], amy: [img("ya")], ben: [img("yb")] })],
+    ]
+    const OPTIONAL = ["amy", "ben", "cat"]
+    const subsets = Array.from({ length: 1 << OPTIONAL.length }, (_, bits) => OPTIONAL.filter((_, i) => bits & (1 << i)))
+    let runs = 0
+    for (const hideOriginal of [false, true]) {
+      for (const looks of LOOKS) {
+        for (const examples of EXAMPLES) {
+          const plain = { ...withLooks(data(marks), looks as Record<string, string[]>), examples, ...(hideOriginal ? { hideOriginal: true } : {}) }
+          const sets = faceMaskVariantSets(plain)
+          const d = withVariants(plain, sets)
+          const reachable = new Set<string>()
+          for (const example of [undefined, ...examples.map((_, i) => i + 1)]) {
+            for (const filled of subsets) {
+              const req = { slots: Object.fromEntries(["lead", ...filled].map((k) => [k, { images: [img(k)] }])), ...(example ? { example } : {}) }
+              const where = `hide ${hideOriginal}, looks ${JSON.stringify(looks)}, ${examples.length} examples, example ${example}, filled ${filled.join("+")}`
+              let run: ReturnType<typeof composeTrendRun>
+              try {
+                run = composeTrendRun(trend(d), req)
+              } catch (e) {
+                throw new Error(`${where}: ${(e as Error).message}`)
+              }
+              const left = run.display.slots.filter((s) => s.images.length === 0 && markedPeople(d).includes(s.key)).map((s) => s.key).sort()
+              if (left.length > 0) reachable.add(left.join(","))
+              runs++
+            }
+          }
+          // No set is made that no run can use: the sets are exactly the runs' empty sets.
+          expect([...reachable].sort(), JSON.stringify({ hideOriginal, looks, examples: examples.length })).toEqual(sets.map((set) => set.join(",")).sort())
+        }
+      }
+    }
+    expect(runs).toBeGreaterThan(200)
   })
 })
 

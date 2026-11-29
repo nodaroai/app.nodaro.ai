@@ -12358,6 +12358,12 @@ export interface AdminTrendFaceMaskState {
   /** The person masks, when some optional person has face marks. */
   variants?: AdminTrendFaceMaskVariantsState
   /**
+   * The optional people (slot keys, marked or not) a run can leave empty: never
+   * one the trend's original look fills, and with examples only those some
+   * example has no pictures for. Absent: every optional person can be.
+   */
+  emptiablePeople?: string[]
+  /**
    * The approved mask's stored scene texts were made with another scene
    * description step than the draft's (`sceneStepKey`). The texts are still
    * sent: the panel says so and offers a remake. Never makes it out of date.

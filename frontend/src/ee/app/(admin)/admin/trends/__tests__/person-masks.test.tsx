@@ -120,24 +120,33 @@ describe("the hint for optional people without person marks", { timeout: scaledT
     expect(await screen.findByTestId("face-mask-unmarked-people")).toHaveTextContent(/Ben has no person marks, so a run that leaves this person empty keeps them blurred/)
   })
 
-  it("says nothing on a trend whose examples have pictures for every optional person", async () => {
+  it("says nothing on a trend whose examples have pictures for every optional person (the server lists no one)", async () => {
     const pics = { dancer: ["https://cdn.test/d.png"], amy: ["https://cdn.test/a.png"], ben: ["https://cdn.test/b.png"] }
     const example = { videoUrl: "https://cdn.test/ex.mp4", width: 720, height: 1280, durationSec: 12, slots: pics, sourceJobId: "j" }
     routes[`GET ${BASE}`] = () => ({
-      body: { data: detail({ faceMaskState: { status: "approved", reasons: [] } }, { slots: SLOTS, faceMasking: MASKING, faceMask: STORED, examples: [example] }) },
+      body: { data: detail({ faceMaskState: { status: "approved", reasons: [], emptiablePeople: [] } }, { slots: SLOTS, faceMasking: MASKING, faceMask: STORED, examples: [example] }) },
     })
     renderEditor()
     expect(await screen.findByLabelText("Face mask")).toBeInTheDocument()
     expect(screen.queryByTestId("face-mask-unmarked-people")).toBeNull()
   })
 
-  it("lists only the people an example has no pictures for on a trend with examples", async () => {
+  it("lists only the people an example has no pictures for on a trend with examples (as the server says)", async () => {
     const example = { videoUrl: "https://cdn.test/ex.mp4", width: 720, height: 1280, durationSec: 12, slots: { dancer: ["https://cdn.test/d.png"], amy: ["https://cdn.test/a.png"] }, sourceJobId: "j" }
     routes[`GET ${BASE}`] = () => ({
-      body: { data: detail({ faceMaskState: { status: "approved", reasons: [] } }, { slots: SLOTS, faceMasking: MASKING, faceMask: STORED, examples: [example] }) },
+      body: { data: detail({ faceMaskState: { status: "approved", reasons: [], emptiablePeople: ["ben"] } }, { slots: SLOTS, faceMasking: MASKING, faceMask: STORED, examples: [example] }) },
     })
     renderEditor()
     expect(await screen.findByTestId("face-mask-unmarked-people")).toHaveTextContent(/^Ben has no person marks/)
+  })
+
+  it("leaves out a person the server says an original look fills, on a trend with no examples", async () => {
+    const slots = SLOTS.map((s) => (s.key === "amy" ? { ...s, defaultImages: ["https://cdn.test/amy-look.png"] } : s))
+    routes[`GET ${BASE}`] = () => ({
+      body: { data: detail({ faceMaskState: { status: "approved", reasons: [], emptiablePeople: ["ben"] } }, { slots, faceMasking: MASKING, faceMask: STORED }) },
+    })
+    renderEditor()
+    expect(await screen.findByTestId("face-mask-unmarked-people")).toHaveTextContent(/^Ben has no person marks, so a run that leaves this person empty/)
   })
 })
 

@@ -69,6 +69,7 @@ import { TrendMediaError, copyToTrendStorage } from "../lib/trends/media.js"
 import { faceMaskState, reusableFaceMaskBase } from "../lib/trends/face-mask.js"
 import {
   MAX_MARKED_PEOPLE,
+  emptiableOptionalPeople,
   faceMaskVariantBoxes,
   faceMaskVariantKey,
   faceMaskVariantsState,
@@ -155,10 +156,24 @@ export async function faceMaskStateWithVariants(req: FastifyRequest, draft: Tren
   return withVariantsState(draft, faceMaskState(draft, environments, TREND_PUBLISH_ENVIRONMENTS))
 }
 
-/** `state` plus the draft's person variants, when it has marked people. */
-export function withVariantsState<T extends object>(draft: TrendVersionData, state: T): T & { variants?: ReturnType<typeof faceMaskVariantsState> } {
+/**
+ * `state` plus the draft's person variants when it has marked people, and the optional people a run can leave empty
+ * (`emptiablePeople`, marked or not: never one an original look fills, and with examples only those some example has
+ * no pictures for) when that is not every optional person; absent, every one can be. The panel warns of the unmarked
+ * ones among them, whom such a run keeps blurred.
+ */
+export function withVariantsState<T extends object>(
+  draft: TrendVersionData,
+  state: T,
+): T & { emptiablePeople?: string[]; variants?: ReturnType<typeof faceMaskVariantsState> } {
   const variants = faceMaskVariantsState(draft)
-  return variants.people.length > 0 ? { ...state, variants } : state
+  const emptiable = emptiableOptionalPeople(draft)
+  const optional = draft.slots.filter((s) => s.kind === "person" && !s.required).length
+  return {
+    ...state,
+    ...(emptiable.length < optional ? { emptiablePeople: emptiable } : {}),
+    ...(variants.people.length > 0 ? { variants } : {}),
+  }
 }
 
 /**
