@@ -60,6 +60,17 @@ describe("withoutCompanions", () => {
     expect(withoutCompanions({ name: "Song", companions: [{ key: "x" }] })).toEqual({ name: "Song" })
     expect(withoutCompanions(undefined)).toEqual({})
   })
+
+  it("answers a stored row's metadata without them, never touching the row's own copy", () => {
+    const stored = { thumbnail_url: "t.jpg", quality: "proxy", companions: [{ key: "videos/j-engine.mp4", sizeBytes: 4 }] }
+    expect(withoutCompanions(stored)).toEqual({ thumbnail_url: "t.jpg", quality: "proxy" })
+    // The row keeps them: its delete reads them as stored (companionsOf).
+    expect(stored.companions).toEqual([{ key: "videos/j-engine.mp4", sizeBytes: 4 }])
+  })
+
+  it("reads anything but an object as no metadata", () => {
+    for (const value of [null, undefined, "x", 3, [{ companions: [] }]]) expect(withoutCompanions(value)).toEqual({})
+  })
 })
 
 describe("companionsForRow", () => {

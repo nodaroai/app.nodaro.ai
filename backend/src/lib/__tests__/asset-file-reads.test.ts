@@ -20,20 +20,7 @@
  * files, and is not held here.
  */
 import { describe, expect, it } from "vitest"
-import { userFacingAssetReads, type AssetRead } from "./asset-read-sites.js"
-
-/** The text of the chain's first `.select(…)` call, between its parentheses. */
-function selectArgs(chain: string): string {
-  const start = chain.indexOf(".select(")
-  if (start === -1) return ""
-  let depth = 0
-  for (let i = start + ".select".length; i < chain.length; i++) {
-    const ch = chain[i]
-    if (ch === "(") depth++
-    else if (ch === ")" && --depth === 0) return chain.slice(start + ".select(".length, i)
-  }
-  return chain.slice(start + ".select(".length)
-}
+import { selectArgs, userFacingAssetReads, type AssetRead } from "./asset-read-sites.js"
 
 /** Whether the read answers an address (r2_url, every column) or a count. */
 export function answersFilesOrCount(chain: string): boolean {

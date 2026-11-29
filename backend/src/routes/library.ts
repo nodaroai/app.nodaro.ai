@@ -95,7 +95,9 @@ function toLibraryItem(a: LibraryAssetRow, favorited: boolean | undefined) {
     sizeBytes: a.size_bytes,
     url: a.r2_url,
     thumbnailUrl: (a.metadata as Record<string, unknown>)?.thumbnail_url ?? null,
-    metadata: a.metadata ?? {},
+    // Without the row's companions (lib/asset-companions.ts): the keys of the
+    // job's hidden files, kept for the row's delete and refund, never answered.
+    metadata: withoutCompanions(a.metadata),
     isLibraryItem: a.is_library_item ?? false,
     uploadSource: a.upload_source ?? "manual_upload",
     // Origin of the media (migration 285). `null` = created before the

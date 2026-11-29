@@ -101,6 +101,7 @@ function pageSource(listing: LibraryListing) {
         // null for an upload, or once that job's history is deleted.
         // trash-read: a file kept in the library outlives its deleted job by design
         // (like its render label), and so does the name its owner gave that job.
+        // companions-read: answered through withoutCompanions (routes/library.ts, toLibraryItem)
         .select("id, user_id, type, filename, mime_type, size_bytes, r2_key, r2_url, metadata, is_library_item, upload_source, source, source_detail" + libraryJobEmbedSelect() + ", created_at, job_id")
         .is(RESTRICTED_ASSET_COLUMN, null),
     )
@@ -110,6 +111,7 @@ function pageSource(listing: LibraryListing) {
       .rpc("library_assets_by_favorite", favoriteArgs(listing))
       // Every column (see the header: a filter can only name a selected column), and the same job embed.
       // trash-read: as above — the file outlives its deleted job, and so does its job's name.
+      // companions-read: as above, answered through withoutCompanions
       .select("*" + libraryJobEmbedSelect())
       .is(RESTRICTED_ASSET_COLUMN, null),
   )

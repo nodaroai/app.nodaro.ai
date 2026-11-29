@@ -585,6 +585,7 @@ export function registerGallery({ server, session, fastify }: RegisterGalleryOpt
         let query = onlyAssetFiles(
           supabase
             .from("assets")
+            // companions-read: only its thumbnail and render label are read off the metadata, never the metadata itself
             .select(
               "id, type, filename, mime_type, size_bytes, r2_url, metadata, created_at, job_id",
             )

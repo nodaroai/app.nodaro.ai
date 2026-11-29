@@ -200,6 +200,7 @@ async function hydrateAssets(userId: string, ids: string[]): Promise<Map<string,
   const { data, error } = await onlyAssetFiles(
     supabase
       .from("assets") // tenant-scope-ignore: the or() below is the caller's own file or a shared library item
+      // companions-read: only its thumbnail is read off the metadata, never the metadata itself
       .select("id, type, filename, r2_url, metadata, created_at")
       .in("id", ids)
       .is(RESTRICTED_ASSET_COLUMN, null)

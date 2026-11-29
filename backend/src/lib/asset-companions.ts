@@ -143,12 +143,20 @@ export function companionsOf(metadata: unknown, primaryKey: string | null): Asse
 }
 
 /**
- * A caller's `metadata` with any `companions` taken out: only
- * `createAssetFromJob` records companions, never a request body (a row naming
- * companions it did not make would steer what its delete removes).
+ * `metadata` with any `companions` taken out, every other key kept (anything
+ * but an object reads as none). The one rule for both directions:
+ *   - a WRITE from a caller's body: only `createAssetFromJob` records
+ *     companions, never a request (a row naming companions it did not make
+ *     would steer what its delete removes);
+ *   - an ANSWER of a row's `metadata` to a caller (`GET /v1/library`, the
+ *     admin's promote and demote): companions are the platform's bookkeeping
+ *     for the row's delete and refund (the keys of a job's hidden files), never
+ *     a caller's. The row itself keeps them; only what is answered drops them.
+ * The reads that delete, refund or account for files read the row as stored
+ * (`companionsOf`), never through this.
  */
-export function withoutCompanions(metadata: Record<string, unknown> | undefined): Record<string, unknown> {
-  if (!metadata) return {}
-  const { companions: _dropped, ...rest } = metadata
+export function withoutCompanions(metadata: unknown): Record<string, unknown> {
+  if (typeof metadata !== "object" || metadata === null || Array.isArray(metadata)) return {}
+  const { companions: _dropped, ...rest } = metadata as Record<string, unknown>
   return rest
 }

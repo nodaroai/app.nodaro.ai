@@ -97,6 +97,7 @@ async function editedImageUrl(userId: string, assetId: string): Promise<{ url: s
   const { data, error } = await supabase
     .from("assets")
     // fileless-read: a lookup by id; a row with no address is a 404, below
+    // companions-read: only its thumbnail is read off the metadata, never the metadata itself
     .select("id, type, mime_type, r2_url, metadata")
     .eq("id", assetId)
     .eq("user_id", userId)
