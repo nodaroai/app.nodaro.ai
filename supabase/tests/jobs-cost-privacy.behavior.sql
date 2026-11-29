@@ -1,5 +1,5 @@
 -- ============================================================================
--- Behavioral proof: the browser's view of `jobs` (migration 347).
+-- Behavioral proof: the browser's view of `jobs` (migrations 347 and 867).
 --
 -- Grants are not provable from SQL text -- the survey's whole starting point is
 -- that a column-level REVOKE reads correct and does nothing. This executes the
@@ -37,15 +37,17 @@ INSERT INTO workflows (id, project_id, user_id, name) VALUES
   ('d0000000-0000-4000-8000-000000000801', 'c0000000-0000-4000-8000-000000000801', '00000000-0000-4000-8000-000000000801', 'jc wf');
 
 -- ------------------------------------------------------------------- grants
--- 1. THE INVARIANT: the exact set of columns `authenticated` may SELECT.
---    Anything more is a re-leak; anything less breaks Realtime.
+-- 1. THE INVARIANT: the exact set of columns `authenticated` may SELECT
+--    (867: a job's id, owner and status; its result comes through the API).
+--    Anything more is a re-leak; anything less breaks the studios' Realtime
+--    job sync, which filters on user_id and reads id and status.
 SELECT pg_temp.assert_eq(
-  'authenticated may SELECT exactly {id, output_data, status, user_id} on jobs',
+  'authenticated may SELECT exactly {id, status, user_id} on jobs',
   (SELECT coalesce(string_agg(column_name, ',' ORDER BY column_name), '<none>')
      FROM information_schema.columns
     WHERE table_schema = 'public' AND table_name = 'jobs'
       AND has_column_privilege('authenticated', 'public.jobs', column_name, 'SELECT')),
-  'id,output_data,status,user_id');
+  'id,status,user_id');
 
 -- 2. Named, so a failure reads as the leak it is rather than as a set diff.
 SELECT pg_temp.assert_eq('authenticated cannot SELECT jobs.provider_cost',
@@ -91,16 +93,24 @@ SELECT pg_temp.assert_eq('a worker that writes is_public = true still publishes'
   (SELECT is_public::text FROM jobs WHERE id = 'f0000000-0000-4000-8000-000000000802'), 'true');
 
 -- ---------------------------------------------------------------- RLS + ACL
--- 8. THE SURPRISING FACT THE MIGRATION DEPENDS ON: the 032 policy reads
---    is_public, which `authenticated` can no longer SELECT -- and it still
---    filters correctly. Column privileges do not reach policy expressions.
+-- 8. The SELECT policy keeps a job to its owner and admins (867): published
+--    work reaches other people through the API, never through this table. A
+--    non-owner sees neither the published job nor the private one, while the
+--    owner still sees both of theirs.
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000802","role":"authenticated"}';
 SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000000802';
-SELECT pg_temp.assert_eq('a non-owner still sees a public+completed job through the policy',
-  (SELECT count(*)::text FROM jobs WHERE id = 'f0000000-0000-4000-8000-000000000802'), '1');
+SELECT pg_temp.assert_eq('a non-owner does not see a public+completed job',
+  (SELECT count(*)::text FROM jobs WHERE id = 'f0000000-0000-4000-8000-000000000802'), '0');
 SELECT pg_temp.assert_eq('...and still cannot see the private one',
   (SELECT count(*)::text FROM jobs WHERE id = 'f0000000-0000-4000-8000-000000000801'), '0');
+RESET ROLE;
+SET LOCAL ROLE authenticated;
+SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000801","role":"authenticated"}';
+SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000000801';
+SELECT pg_temp.assert_eq('the owner sees both of their jobs, public and private',
+  (SELECT count(*)::text FROM jobs
+    WHERE id IN ('f0000000-0000-4000-8000-000000000801', 'f0000000-0000-4000-8000-000000000802')), '2');
 RESET ROLE;
 
 DO $$ BEGIN RAISE NOTICE 'ALL BEHAVIOR ASSERTIONS PASSED'; END $$;

@@ -190,9 +190,11 @@ SELECT pg_temp.assert_eq('R5 the whole row is refused',
   pg_temp.refused($q$SELECT to_jsonb(a) FROM public.assets AS a WHERE a.id = '00000000-0000-4000-8000-000000086422'$q$), 'refused');
 SELECT pg_temp.assert_eq('R5 a filter on the column is refused',
   pg_temp.refused($q$SELECT id FROM public.assets WHERE companions IS NOT NULL$q$), 'refused');
-SELECT pg_temp.assert_eq('R6 the user''s own job: its output reads',
-  (SELECT output_data->>'videoUrl' FROM public.jobs WHERE id = '00000000-0000-4000-8000-000000086411'),
-  'https://cdn.test/videos/00000000-0000-4000-8000-000000086411.mp4');
+SELECT pg_temp.assert_eq('R6 the user''s own job: its id and status read',
+  (SELECT id::text || '/' || status FROM public.jobs WHERE id = '00000000-0000-4000-8000-000000086411'),
+  '00000000-0000-4000-8000-000000086411/completed');
+SELECT pg_temp.assert_eq('R6 its output is refused too (a job''s result comes through the API: 867)',
+  pg_temp.refused($q$SELECT output_data FROM public.jobs WHERE id = '00000000-0000-4000-8000-000000086411'$q$), 'refused');
 SELECT pg_temp.assert_eq('R6 its recovery copy of the companions is refused',
   pg_temp.refused($q$SELECT video_assembly_recovery FROM public.jobs WHERE id = '00000000-0000-4000-8000-000000086411'$q$), 'refused');
 RESET ROLE;
