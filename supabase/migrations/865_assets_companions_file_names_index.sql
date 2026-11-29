@@ -1,16 +1,26 @@
 -- 865 — the names of our stored files that `public.assets` holds, indexed
--- again with its companions column (864): DEFERRED (decided 2026-11-29).
+-- again with its companions column (864): DEFERRED (decided 2026-11-29). The
+-- second of three files (864 to 866).
 --
 -- An index of this shape on a production-sized table exceeds the migration
 -- statement limit: 807's build was cancelled on production, which blocked
 -- writes to its table for two minutes and stopped the production deploy until
 -- the file-name index builds 807 to 857 were deferred (810, `assets`, among
 -- them). This file builds nothing, so the next release does not stop the same
--- way; the index is built later by a non-blocking method, together with 810's.
+-- way.
 --
--- 866 is unchanged: it swaps this index into 810's place only when it exists
--- (`to_regclass(...) IS NOT NULL`), so without it 866 leaves the indexes as
--- they are. Until the index is built the lookup (`file_tokens_named_anywhere`)
--- reads `assets` without it (the same answers, more slowly), and the removal
--- of a deleted job's files stays off (DELETED_JOB_FILE_REMOVAL).
+-- THE LATER BUILD, by a method that does not block writes, is ONE index on
+-- `assets`: it takes the place of 810's, under 810's name, on the `assets`
+-- probe of the lookup as 866 defines it (`file_tokens_named_anywhere`: the
+-- row's metadata and companions, its file and its url). Exactly:
+--
+--   CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_assets_named_file_tokens
+--     ON public.assets USING gin (public.named_file_tokens(ARRAY[metadata, companions], ARRAY[r2_key, r2_url]));
+--
+-- 810's own expression (`ARRAY[metadata]` alone) is not built: 866's probe
+-- never asks it. 866 needs no index and does not fail without one; on a
+-- database that built an earlier shape before the deferral, it brings that
+-- one to this name and expression, or drops it. Until the index is built the
+-- lookup reads `assets` without it (the same answers, more slowly), and the
+-- removal of a deleted job's files stays off (DELETED_JOB_FILE_REMOVAL).
 SELECT 1;

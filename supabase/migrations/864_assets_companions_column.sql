@@ -29,12 +29,13 @@
 --     directly (the platform's browser code, the SDK and the products read
 --     files through the API, which runs as the service role).
 --
--- 865 builds the file-name index over the column, and 866 moves every writer
--- onto it (the database routes a `metadata.companions` written by any writer
--- into this column). The rows that hold them in `metadata` today are moved by
--- a migration of their own, in a later release: the release before this one
--- reads them from `metadata` only, and it keeps serving until this release is
--- deployed, so its permanent deletes must still find them there.
+-- 865 states the file-name index over the column, built later by a method
+-- that does not block writes, and 866 moves every writer onto the column (the
+-- database routes a `metadata.companions` written by any writer into it).
+-- The rows that hold them in `metadata` today are moved by a migration of
+-- their own, in a later release: the release before this one reads them from
+-- `metadata` only, and it keeps serving until this release is deployed, so
+-- its permanent deletes must still find them there.
 --
 -- Locks: ACCESS EXCLUSIVE on `assets` from the first statement until the file
 -- commits. Every statement is metadata-only (a nullable column with no

@@ -20,7 +20,8 @@
 --      refused. Their own job's recovery copy is refused, its output is not.
 --   N. The same as the anonymous role, for the shared and library rows.
 --   S. The service role reads the column, and a job deleted for good still
---      finds a file a row records there (the lookup's `assets` place, 866).
+--      finds a file a row records there (the lookup's `assets` place, 866),
+--      with no index on the file names of `assets` (865 builds none).
 --   T. Every write of `metadata.companions` lands in the column (866's
 --      trigger): on insert and on an update of `metadata`, after what the
 --      column holds; anything but an array is dropped; other updates leave
@@ -28,9 +29,15 @@
 --   A. The clip assembly (722, 866): publication records the companions in
 --      the column, and a late Library row filed with the worker's own list
 --      in `metadata` ends with exactly the recovered list.
+--   I. 866 needs no index: run again (`\ir` of the REAL file, never a copy)
+--      with none, it leaves none; on a database holding an earlier shape it
+--      leaves exactly the shape 865 states for the later build (the probe's
+--      expression under 810's name), or none, never 810's metadata-only one;
+--      and the lookup still answers.
 --
 -- Own uuid range ...-0000000864xx. Runs AFTER the whole migration chain, as
--- `postgres`, in a transaction that rolls back.
+-- `postgres`, in a transaction that rolls back. IF 866 IS RENUMBERED, the
+-- `\ir` lines of section I must follow it.
 --
 -- Run locally (throwaway container, same image as CI):
 --   docker run -d --rm --name mig-test -e POSTGRES_PASSWORD=postgres -p 5433:5432 supabase/postgres:15.8.1.085
@@ -59,7 +66,17 @@ BEGIN
 EXCEPTION WHEN insufficient_privilege THEN
   RETURN 'refused';
 END $$;
-GRANT EXECUTE ON FUNCTION pg_temp.assert_eq(text, text, text), pg_temp.refused(text) TO anon, authenticated, service_role;
+-- Every index on `assets` whose expression reads `named_file_tokens`, as
+-- `name=expression` (the schema left out), or NULL when there is none.
+CREATE FUNCTION pg_temp.assets_file_name_indexes() RETURNS text
+LANGUAGE sql AS $$
+  SELECT string_agg(ic.relname || '=' || replace(pg_get_expr(i.indexprs, i.indrelid), 'public.', ''), '; ' ORDER BY ic.relname)
+    FROM pg_index AS i
+    JOIN pg_class AS ic ON ic.oid = i.indexrelid
+   WHERE i.indrelid = 'public.assets'::regclass
+     AND pg_get_expr(i.indexprs, i.indrelid) LIKE '%named_file_tokens(%'
+$$;
+GRANT EXECUTE ON FUNCTION pg_temp.assert_eq(text, text, text), pg_temp.refused(text), pg_temp.assets_file_name_indexes() TO anon, authenticated, service_role;
 
 -- ---------------------------------------------------------------------------
 -- P. Privileges.
@@ -225,6 +242,8 @@ SELECT pg_temp.assert_eq('S1 the service role reads every row''s companions',
   '23=videos/00000000-0000-4000-8000-000000086413-part-1.mp4, 24=videos/00000000-0000-4000-8000-000000086414-engine.mp4');
 SELECT pg_temp.assert_eq('S1 an uncounted companion keeps its mark',
   (SELECT (companions -> 0 ->> 'uncounted') FROM public.assets WHERE id = '00000000-0000-4000-8000-000000086423'), 'true');
+SELECT pg_temp.assert_eq('S2 no index reads the file names of assets (865 builds none): the lookup below answers without one',
+  pg_temp.assets_file_name_indexes(), NULL);
 SELECT pg_temp.assert_eq('S2 a job deleted for good still finds a file a row records in the column',
   (SELECT string_agg(x, ',' ORDER BY x) FROM public.file_tokens_named_anywhere(ARRAY[
      '00000000-0000-4000-8000-000000086412-engine.mp4', '00000000-0000-4000-8000-000000086499-engine.mp4']) AS x),
@@ -273,6 +292,47 @@ BEGIN
     (SELECT r2_url || ' ' || companions::text || ' ' || (metadata ? 'companions')::text FROM public.assets WHERE job_id = jid),
     candidate || ' ' || recovered::text || ' false');
 END $$;
+RESET ROLE;
+
+-- ---------------------------------------------------------------------------
+-- I. 866 needs no index on `assets`, and settles an earlier shape of it.
+-- ---------------------------------------------------------------------------
+-- The one index 865 states for the later build.
+\set later_build 'idx_assets_named_file_tokens=named_file_tokens(ARRAY[metadata, companions], ARRAY[r2_key, r2_url])'
+
+\ir ../migrations/866_assets_companions_private.sql
+SELECT pg_temp.assert_eq('I1 run again with no index, 866 builds none and fails on none',
+  pg_temp.assets_file_name_indexes(), NULL);
+
+-- A database that built 810's index (metadata only) before it was deferred.
+CREATE INDEX idx_assets_named_file_tokens ON public.assets USING gin (public.named_file_tokens(ARRAY[metadata], ARRAY[r2_key, r2_url]));
+\ir ../migrations/866_assets_companions_private.sql
+SELECT pg_temp.assert_eq('I2 810''s metadata-only index is dropped, so the later build does not find its name taken',
+  pg_temp.assets_file_name_indexes(), NULL);
+
+-- One that built 865's index under its own name, beside 810's.
+CREATE INDEX idx_assets_named_file_tokens ON public.assets USING gin (public.named_file_tokens(ARRAY[metadata], ARRAY[r2_key, r2_url]));
+CREATE INDEX idx_assets_named_file_tokens_with_companions ON public.assets USING gin (public.named_file_tokens(ARRAY[metadata, companions], ARRAY[r2_key, r2_url]));
+\ir ../migrations/866_assets_companions_private.sql
+SELECT pg_temp.assert_eq('I3 865''s index takes 810''s name, 810''s dropped: the later build''s shape',
+  pg_temp.assets_file_name_indexes(), :'later_build');
+
+\ir ../migrations/866_assets_companions_private.sql
+SELECT pg_temp.assert_eq('I4 run again with that shape in place, the index is kept as it is',
+  pg_temp.assets_file_name_indexes(), :'later_build');
+
+-- One that built 865's index alone.
+DROP INDEX public.idx_assets_named_file_tokens;
+CREATE INDEX idx_assets_named_file_tokens_with_companions ON public.assets USING gin (public.named_file_tokens(ARRAY[metadata, companions], ARRAY[r2_key, r2_url]));
+\ir ../migrations/866_assets_companions_private.sql
+SELECT pg_temp.assert_eq('I5 865''s index alone takes 810''s name',
+  pg_temp.assets_file_name_indexes(), :'later_build');
+
+SET LOCAL ROLE service_role;
+SELECT pg_temp.assert_eq('I6 after every run the lookup still finds the file a row records in the column',
+  (SELECT string_agg(x, ',' ORDER BY x) FROM public.file_tokens_named_anywhere(ARRAY[
+     '00000000-0000-4000-8000-000000086412-engine.mp4', '00000000-0000-4000-8000-000000086499-engine.mp4']) AS x),
+  '00000000-0000-4000-8000-000000086412-engine.mp4');
 RESET ROLE;
 
 DO $$ BEGIN RAISE NOTICE 'ALL BEHAVIOR ASSERTIONS PASSED'; END $$;

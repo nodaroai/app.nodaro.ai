@@ -5,11 +5,15 @@
 -- 1. THE LOOKUP. A job deleted for good asks `file_tokens_named_anywhere`
 --    (861) which of its files any place still names, and keeps those. A
 --    Library row's place now reads its `companions` column beside its
---    `metadata` (865's index), so a companion a row records keeps its file
---    until the row's own delete releases it, as it did from `metadata`. The
---    function is 861's, word for word, but for its `assets` probes; 865's
---    index then takes 810's name (the lookup's places are held to their
---    indexes by name and expression: supabase/tests/job-delete-deliverables.behavior.sql).
+--    `metadata`, so a companion a row records keeps its file until the row's
+--    own delete releases it, as it did from `metadata`. The function is
+--    861's, word for word, but for its `assets` probes. It needs no index:
+--    the place's index, on exactly this probe's expression, is built later
+--    by a method that does not block writes (865 states it), and until then
+--    the probe reads `assets` without it, with the same answers. An earlier
+--    shape of that index, on a database that built one before the builds
+--    were deferred, is settled below so the later build finds the name free
+--    or already right.
 --
 -- 2. ONE WAY IN. `assets_keep_companions_private`, BEFORE INSERT and BEFORE
 --    UPDATE OF metadata: a row written with `metadata.companions` has them
@@ -31,14 +35,15 @@
 --    where it is: `jobs` grants browser roles four columns only (347, 598),
 --    and 723 revokes this one by name.
 --
--- Locks: the index swap takes ACCESS EXCLUSIVE on `assets` for a moment (a
--- dropped index, a renamed one, a trigger), bounded by the lock_timeout; no
--- statement reads or rewrites the table. Safe to re-run: the swap runs only
--- while 865's index still has its own name.
+-- Locks: the trigger takes SHARE ROW EXCLUSIVE on `assets` for a moment; on
+-- a database holding an earlier index shape, its drop or rename takes ACCESS
+-- EXCLUSIVE for a moment. Each is bounded by the lock_timeout, and no
+-- statement reads or rewrites the table or builds an index. Safe to re-run:
+-- an index already in its final shape is kept.
 SET LOCAL lock_timeout = '2s';
 
 -- ---------------------------------------------------------------------------
--- 1. The lookup and its index.
+-- 1. The lookup, and any earlier shape of its index.
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.file_tokens_named_anywhere(p_tokens text[])
 RETURNS SETOF text
@@ -613,11 +618,27 @@ REVOKE EXECUTE ON FUNCTION public.file_tokens_named_anywhere(text[]) FROM anon;
 REVOKE EXECUTE ON FUNCTION public.file_tokens_named_anywhere(text[]) FROM authenticated;
 GRANT EXECUTE ON FUNCTION public.file_tokens_named_anywhere(text[]) TO service_role;
 
+-- The `assets` place's index, `idx_assets_named_file_tokens` on the probe's
+-- expression above, is built later (865); nothing here needs it, and nothing
+-- here fails without it. A database that built an earlier shape before the
+-- builds were deferred is brought to the same state:
+--   - 865's, under its own name (the probe's expression): it takes 810's name,
+--     810's index dropped first;
+--   - 810's alone, which reads `metadata` only and which the probe never
+--     asks: dropped, so the later build does not find its name taken and
+--     skip. Matched by its exact expression (the schema left out, which
+--     pg_get_expr writes only when `public` is not on the search path), so
+--     the probe's own index under that name is kept.
 DO $$
 BEGIN
   IF to_regclass('public.idx_assets_named_file_tokens_with_companions') IS NOT NULL THEN
     DROP INDEX IF EXISTS public.idx_assets_named_file_tokens;
     ALTER INDEX public.idx_assets_named_file_tokens_with_companions RENAME TO idx_assets_named_file_tokens;
+  ELSIF EXISTS (SELECT 1 FROM pg_index AS i
+                 WHERE i.indexrelid = to_regclass('public.idx_assets_named_file_tokens')
+                   AND replace(pg_get_expr(i.indexprs, i.indrelid), 'public.', '')
+                       = 'named_file_tokens(ARRAY[metadata], ARRAY[r2_key, r2_url])') THEN
+    DROP INDEX public.idx_assets_named_file_tokens;
   END IF;
 END;
 $$;
