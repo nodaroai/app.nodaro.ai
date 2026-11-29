@@ -211,14 +211,26 @@ export interface SplitImageParams {
    * `400 validation_error` otherwise.
    */
   names: string[]
+  /**
+   * Where to cut between rows. `"equal"` (the default): rows of the same
+   * height. `"gap"`: at the empty band between one row and the next, near
+   * the equal line, so uneven rows do not lose a head. Columns are always
+   * equal. Needs a platform that has it; an older one cuts equal rows and
+   * answers no `rowsFound`.
+   */
+  rowCut?: "equal" | "gap"
   [k: string]: unknown
 }
 
 /** One tile of a split — see {@link SplitImageResult}. */
 export type SplitImageTile = { name: string; url: string }
 
-/** What `nodes.run("split-image", …)` answers: every tile as a PNG, in `names` order. */
-export type SplitImageResult = { images: SplitImageTile[] }
+/**
+ * What `nodes.run("split-image", …)` answers: every tile as a PNG, in `names`
+ * order. `rowsFound` comes with `rowCut: "gap"` only: `false` when a boundary
+ * had no clear gap and was cut at the equal height, so show the tiles first.
+ */
+export type SplitImageResult = { images: SplitImageTile[]; rowsFound?: boolean }
 
 /**
  * Typed request body for `nodes.run("generate-mask", …)` / `runAndWait` — a
