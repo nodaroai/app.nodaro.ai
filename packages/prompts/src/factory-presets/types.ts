@@ -1,3 +1,20 @@
+/** A view a panel of a character sheet shows. */
+export type PresetSheetPanel = "face-front" | "face-45" | "face-profile" | "body-front" | "body-side" | "body-back"
+
+/** A photo a preset works from. */
+export interface PresetReference {
+  readonly role: "face" | "body"
+  readonly required: boolean
+}
+
+/** The regular grid of views a preset makes, so a client can cut it into separate images. */
+export interface PresetSheet {
+  readonly cols: number
+  readonly rows: number
+  /** The panels, row by row, left to right (`cols * rows` of them). */
+  readonly panels: readonly PresetSheetPanel[]
+}
+
 export interface FactoryPreset {
   /** Stable slug "<nodeType>/<kebab-name>" — used as a React key and in exports. */
   readonly id: string
@@ -34,6 +51,14 @@ export interface FactoryPreset {
    * the count a client sees is the larger of the two (`presetMinReferences`).
    */
   readonly minReferences?: number
+  /**
+   * The photos the preset works from, in the order they are sent, when each has
+   * a job of its own (a face photo, then an optional full body photo). Absent
+   * when any connected photo will do.
+   */
+  readonly references?: readonly PresetReference[]
+  /** The grid of views the preset makes; absent on a preset that makes one picture. */
+  readonly sheet?: PresetSheet
 }
 
 /** A render-ready bucket of factory presets sharing one `group` (or the leading

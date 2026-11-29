@@ -1,4 +1,11 @@
-import { factoryPresetPreviewSize, factoryPresetPreviewSrcSet, factoryPresetPreviewUrl, presetMinReferences } from "@nodaro/prompts/presets"
+import {
+  factoryPresetPreviewSize,
+  factoryPresetPreviewSrcSet,
+  factoryPresetPreviewUrl,
+  presetMinReferences,
+  type PresetReference,
+  type PresetSheet,
+} from "@nodaro/prompts/presets"
 import { appBaseUrl } from "../deployment-urls.js"
 import { sitePictureAddress } from "../site-picture-path.js"
 
@@ -45,6 +52,10 @@ export interface CatalogEntry {
   readonly platforms?: readonly string[]
   readonly data: Readonly<Record<string, unknown>>
   readonly minReferences?: number
+  /** The photos it works from, when each has a job of its own; see `FactoryPreset`. */
+  readonly references?: readonly PresetReference[]
+  /** The grid of views it makes; see `FactoryPreset`. */
+  readonly sheet?: PresetSheet
   /**
    * A deployment preset's own example picture (lib/presets/app-presets.ts,
    * `PackPreset`). Bundled presets never carry one: theirs is the committed file.
@@ -84,6 +95,8 @@ export function factoryPresetView(nodeType: string, preset: CatalogEntry, baseUr
     ...(preset.platforms && preset.platforms.length > 0 ? { platforms: preset.platforms } : {}),
     data: preset.data,
     ...referenceFields(nodeType, preset.data, preset.minReferences),
+    ...(preset.references ? { references: preset.references } : {}),
+    ...(preset.sheet ? { sheet: preset.sheet } : {}),
     // A deployment preset names its own picture, at one size; a bundled one is
     // looked up among the committed files (null until one is committed).
     previewUrl:
