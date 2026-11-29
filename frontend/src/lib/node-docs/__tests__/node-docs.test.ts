@@ -37,7 +37,6 @@ const snapshot: Snapshot = JSON.parse(readFileSync(join(__dirname, "..", "node-d
  * `adminOnly` in code, so it is listed here rather than skipped.
  */
 const AWAITING_DOCS_PAGE: Readonly<Record<string, string>> = {
-  "instagram-scrape": "hidden from users in production (availability settings); the page is written and held until release",
   "suno-speech": "new node (decided 2026-11-17): its page is written in docs/nodes/suno-music/suno-speech.md and reaches the docs site with the release",
   "replace-audio": "new node (Nodaro Cloud): its page is written under docs/nodes/ and reaches the docs site with the release",
   "long-image": "new node (decided 2026-11-22): its page is written in docs/nodes/ai-image/long-image.md and reaches the docs site with the release",
