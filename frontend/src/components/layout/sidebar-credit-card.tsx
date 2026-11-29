@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils"
 import { useAuth } from "@/hooks/use-auth"
 import { hasCredits } from "@/lib/edition"
 import { useUserCredits } from "@/ee/hooks/queries/use-credits-queries"
-import { PRICING_TIERS } from "@/lib/pricing-data"
+import { tierDisplayName } from "@/lib/tier-display-name"
 import { surfaceBillingSelfServe, surfaceSidebarCreditCardHidden } from "@/lib/surface-selectors"
 import { creditUnits, creditUnitLabel } from "@/lib/credit-units"
 import { spendableCredits, type BalanceWithAllowance, type CreditAllowance } from "@/lib/spendable-credits"
@@ -243,7 +243,7 @@ export function SidebarCreditCard({ isCollapsed, isRtl }: SidebarCreditCardProps
     )
   }
 
-  const tierName = PRICING_TIERS.find((tier) => tier.id === creditBalance.effectiveTier)?.name
+  const tierName = tierDisplayName(creditBalance.effectiveTier, t)
   const planLabel = (tierName ?? creditBalance.effectiveTier).toUpperCase()
   const subPct = creditBalance.total > 0 ? (creditBalance.subscription / creditBalance.total) * 100 : 0
   const topupPct = creditBalance.total > 0 ? (creditBalance.topup / creditBalance.total) * 100 : 0
