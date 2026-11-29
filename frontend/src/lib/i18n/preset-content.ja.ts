@@ -23,6 +23,7 @@ export const PRESET_CONTENT_JA: Record<string, PresetCopy> = {
   "generate-image/product-in-hand": { name: "手に持った商品（スマホ写真）", description: "商品の写真をリファレンスに接続してください。" },
   "generate-image/skin-detail-sheet": { name: "肌ディテールシート", description: "鮮明な顔写真を接続 → 6パネルの肌リファレンスを作成します。" },
   "generate-image/character-reference-grid": { name: "キャラクターリファレンスグリッド", description: "写真を接続 → 外見を 4 アングルで示す、すっきりしたグリッド（装飾なし）を作成します。一貫性を保つための最も強力な基準になります。" },
+  "generate-image/character-pack-video": { name: "動画用キャラクターパック", description: "顔写真と、あれば全身写真を接続 → 顔と全身のすっきりした 6 つのビューを作成します。どの動画モデルでもリファレンスとして使えます。" },
   "generate-image/cast-mega-grid": { name: "キャストメガグリッド", description: "キャラクターのリファレンスを 2〜4 枚接続 → ラベル付きのキャストシートを 1 枚にまとめます。その後、シーンではキャストを名前で参照してください。" },
   "generate-image/cast-scene": { name: "キャストシーン（名前で指定）", description: "キャストグリッドを接続 → キャラクターを名前で指定してシーンを演出してください。外見は描写し直さないでください。" },
   "generate-image/label-elements": { name: "要素にラベル付け", description: "ステップ 1 · 写真を接続 → 変更できる各要素に番号ラベルを付けた、同じ画像を作成します。" },

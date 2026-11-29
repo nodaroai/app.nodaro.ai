@@ -23,6 +23,7 @@ export const PRESET_CONTENT_DE: Record<string, PresetCopy> = {
   "generate-image/product-in-hand": { name: "Produkt in der Hand – Handyfoto", description: "Verbinde ein Foto des Produkts mit den Referenzen." },
   "generate-image/skin-detail-sheet": { name: "Hautdetail-Blatt", description: "Verbinde ein scharfes Gesichtsfoto → eine Hautreferenz in sechs Feldern." },
   "generate-image/character-reference-grid": { name: "Figuren-Referenzraster", description: "Verbinde ein Foto → sauberes Identitätsraster aus 4 Winkeln (ohne Deko) – der stärkste Anker für Konsistenz." },
+  "generate-image/character-pack-video": { name: "Figurenpaket für Video", description: "Verbinde ein Gesichtsfoto und, falls vorhanden, ein Ganzkörperfoto → sechs saubere Ansichten von Gesicht und Körper als Referenzen für jedes Videomodell." },
   "generate-image/cast-mega-grid": { name: "Besetzungs-Megaraster", description: "Verbinde 2–4 Figurenreferenzen → ein beschriftetes Besetzungsblatt; nenne die Figuren dann in Szenen beim Namen." },
   "generate-image/cast-scene": { name: "Besetzungsszene (nach Name)", description: "Verbinde ein Besetzungsraster → inszeniere eine Szene und nenne die Figuren beim Namen; beschreibe ihr Aussehen nie erneut." },
   "generate-image/label-elements": { name: "Elemente beschriften", description: "Schritt 1 · verbinde ein Foto → dasselbe Bild mit einer nummerierten Beschriftung an jedem änderbaren Element." },

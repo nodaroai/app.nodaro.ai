@@ -8411,7 +8411,7 @@ factory catalog it reads as anyone can.
 | `GET` | `/v1/node-presets/favorites` | `nodeType` (**required**) | Your favorite preset ids (see [Favorites](#favorites)). |
 | `GET` | `/v1/node-preset-groups` | `nodeType` (optional) | Your preset folders/sections. |
 
-A custom preset has `{ id, nodeType, name, description?, data, groupId?, tags, sortOrder, minReferences, needsImage, previewUrl, createdAt, updatedAt }`. The factory response is `{ data: [...] }`, where each entry has `{ id, name, description?, group?, groupKind?, section?, platforms?, data, minReferences, needsImage, previewUrl, previewSrcSet? }`.
+A custom preset has `{ id, nodeType, name, description?, data, groupId?, tags, sortOrder, minReferences, needsImage, previewUrl, createdAt, updatedAt }`. The factory response is `{ data: [...] }`, where each entry has `{ id, name, description?, group?, groupKind?, section?, platforms?, data, minReferences, needsImage, references?, sheet?, previewUrl, previewSrcSet? }`.
 
 **Where a preset is filed — `group`, `section`, `platforms`.** `group` is the folder
 (the Create Image tiles' groups are the everyday ones: YouTube, Shorts · TikTok, Social &
@@ -8433,6 +8433,18 @@ Grid two), and so does every template whose prompt uses `{image:N}` tokens —
 its count is the highest N. A preset of your own is counted the same way, from
 the `{image:N}` / `{image:N:label}` tokens in its prompt, its pre/post text and
 its negative prompt.
+
+**Photos with a job each — `references`.** On a factory preset whose photos differ,
+`references` lists them in the order to send them: `[{ "role": "face", "required": true },
+{ "role": "body", "required": false }]` is a face photo, then a full body photo if there is
+one. Absent when any photo will do.
+
+**A grid to split — `sheet`.** On a factory preset that makes a regular grid of views,
+`sheet` is `{ cols, rows, panels }`: `panels` names each view, row by row, left to right
+(`face-front`, `face-45`, `face-profile`, `body-front`, `body-side`, `body-back`). Cut the
+result into `cols` × `rows` equal parts with `POST /v1/split-image` to use each view on its
+own. The model is asked for an even grid but does not always draw one, so show the parts
+before you use them.
 
 **Example pictures — `previewUrl`.** For a factory preset, an absolute URL on the
 server you asked (`https://<host>/preset-previews/<nodeType>/<slug>.<hash>.webp`),

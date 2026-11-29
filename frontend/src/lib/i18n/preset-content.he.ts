@@ -46,6 +46,7 @@ export const PRESET_CONTENT_HE: Record<string, PresetCopy> = {
 
   // ── Cast & Consistency ──
   "generate-image/character-reference-grid": { name: "רשת רפרנס לדמות", description: "חברו תמונה ← רשת זהות נקייה מ־4 זוויות (ללא קישוטים) — עוגן העקביות החזק ביותר." },
+  "generate-image/character-pack-video": { name: "חבילת דמות לווידאו", description: "חברו תמונת פנים, ותמונת גוף מלא אם יש ← שש זוויות נקיות של הפנים והגוף, מוכנות כרפרנס לכל מודל וידאו." },
   "generate-image/cast-mega-grid": { name: "רשת שחקנים מלאה", description: "חברו 2–4 רפרנסים של דמויות ← גיליון שחקנים מתויג; אחר כך ציינו אותם בשמם בסצנות." },
   "generate-image/cast-scene": { name: "סצנת שחקנים (לפי שם)", description: "חברו רשת שחקנים ← ביימו סצנה תוך אזכור השמות; בלי לתאר מחדש את המראה." },
 

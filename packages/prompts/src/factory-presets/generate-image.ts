@@ -2,6 +2,7 @@ import type { FactoryPreset } from "./types.js"
 import { stylizedSubjectFor, editsFor } from "./shared-image.js"
 import { NEUTRAL_PERSON, REALISM_FINISH, REALISM_SKIN, realismEmptyHands, realismViewpoint } from "../realism-wording.js"
 import { GENERATE_IMAGE_TILE_PRESETS } from "./tiles/index.generated.js"
+import { VIDEO_CHARACTER_SHEET_PRESET } from "./video-character-sheets.js"
 
 /** Joins the sentences of one prompt with single spaces. */
 const sentences = (...parts: string[]): string => parts.join(" ")
@@ -231,6 +232,7 @@ export const GENERATE_IMAGE_PRESETS: readonly FactoryPreset[] = [
         "stylization, illustration, decorative background, props, text, labels, UI elements, dramatic lighting, inconsistent face between panels, identity drift, changed outfit, deformed, blurry, watermark",
     },
   },
+  VIDEO_CHARACTER_SHEET_PRESET,
   {
     id: "generate-image/cast-mega-grid",
     name: "Cast Mega Grid",

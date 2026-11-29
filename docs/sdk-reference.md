@@ -9717,6 +9717,10 @@ carries:
   YouTube topic) and `platforms` (where the result is meant to be posted, most
   fitting first) — present only on a preset that has them, so a client groups
   and filters by them only then.
+- On a factory entry, `references` (the photos it works from, in the order to
+  send them, each with its `role` and whether it is `required`) and `sheet` (the
+  grid of views it makes: `cols`, `rows`, `panels`) — present only on a preset
+  that has them.
 
 Servers that predate these fields leave them out, so they are optional in the
 types.

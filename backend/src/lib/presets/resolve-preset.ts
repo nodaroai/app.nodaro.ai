@@ -1,3 +1,4 @@
+import type { PresetReference, PresetSheet } from "@nodaro/prompts/presets"
 import { portablePresetData, presetCatalog } from "./app-presets.js"
 import { factoryPresetView, referenceFields } from "./preset-view.js"
 import { supabase } from "../supabase.js"
@@ -20,6 +21,10 @@ export interface ResolvedPreset {
   minReferences: number
   /** `minReferences > 0`. */
   needsImage: boolean
+  /** The photos a factory preset works from, when each has a job of its own. */
+  references?: readonly PresetReference[]
+  /** The grid of views a factory preset makes. */
+  sheet?: PresetSheet
   /** The preset's example picture, or null (see lib/presets/preset-view.ts). */
   previewUrl: string | null
 }
@@ -58,6 +63,8 @@ export async function resolvePreset(args: {
       data: portablePresetData(nodeType, factory.data as Record<string, unknown>)!,
       minReferences: view.minReferences,
       needsImage: view.needsImage,
+      ...(view.references ? { references: view.references } : {}),
+      ...(view.sheet ? { sheet: view.sheet } : {}),
       previewUrl: view.previewUrl,
     }
   }
