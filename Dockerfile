@@ -426,6 +426,43 @@ RUN if [ -n "$(printenv NPM_TOKEN)" ]; then \
 # ── Stage 6: Production runner ────────────────────────────────────────
 # Debian slim (glibc) — required for Remotion's chrome-headless-shell.
 # Alpine (musl) is incompatible with Chrome/Chromium glibc binaries.
+# deno — yt-dlp's JavaScript runtime, PINNED by version and SHA-256, per arch.
+#
+# yt-dlp runs YouTube's player JavaScript to unlock the formats of the clients
+# that need it; with a runtime it asks a second client for the HD streams
+# (tv_samsung beside visionos), so one client refused is no longer HD lost.
+# yt-dlp starts deno with no permission at all (no file, network, environment
+# or process access), so that third-party code can only compute. The platform
+# passes `--no-js-runtimes --js-runtimes deno:/usr/local/bin/deno` on every
+# yt-dlp run (ytDlpJsRuntimeArgs, backend/src/providers/video/ytdlp-bin.ts):
+# Node, which the image carries for the server, is never the runtime.
+#
+# Fetched in a stage of its own: the release is a zip, and the runner has no
+# unzip. The SHA-256s are deno's own `<asset>.zip.sha256sum` release files, so a
+# bump can be checked against upstream without trusting whoever made it:
+#   curl -fsSL https://github.com/denoland/deno/releases/download/v<ver>/deno-x86_64-unknown-linux-gnu.zip.sha256sum
+# Bump it together with the checksums; yt-dlp needs deno 2.3.0 or newer. The
+# weekly pin watch (.github/workflows/pin-watch.yml) opens an issue when deno has
+# a newer release.
+FROM node:22-slim AS deno-fetch
+# pin-watch: denoland/deno
+ARG DENO_VERSION=2.9.8
+ARG DENO_SHA256_AMD64=e890975bc2549807bbcc0b584ffafda72cc7c93349dd99c80483dd784f6c4609
+ARG DENO_SHA256_ARM64=d49596c20b9788cf8f5d8ddf644103d4bde56ed239753f0bdb92ba9361d51905
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends curl ca-certificates unzip; \
+    case "$(dpkg --print-architecture)" in \
+      amd64) target=x86_64-unknown-linux-gnu; sha="${DENO_SHA256_AMD64}" ;; \
+      arm64) target=aarch64-unknown-linux-gnu; sha="${DENO_SHA256_ARM64}" ;; \
+      *) echo "unsupported arch for deno: $(dpkg --print-architecture)" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL "https://github.com/denoland/deno/releases/download/v${DENO_VERSION}/deno-${target}.zip" -o /tmp/deno.zip; \
+    echo "${sha}  /tmp/deno.zip" | sha256sum -c -; \
+    mkdir -p /opt/deno; \
+    unzip -q /tmp/deno.zip -d /opt/deno; \
+    /opt/deno/deno --version
+
 FROM node:22-slim AS runner
 
 # ffmpeg is PINNED — to an exact static build, by URL + SHA256, per arch.
@@ -528,27 +565,41 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 #
 # Keep the pin CURRENT. Which YouTube player client yt-dlp asks by default is
 # upstream's moving answer to what YouTube still serves, and a stale pin degrades
-# quietly instead of failing: the image carries no JavaScript runtime, and
+# quietly instead of failing: the image then carried no JavaScript runtime, and
 # 2026.07.04's only default client without one (android_vr) has had every media
 # address refused (HTTP 403) since 2026-08-17, so each YouTube download fell
-# through the client ladder to the android client's single 360p stream. When
+# through the client ladder to the android client's single 360p stream (deno,
+# the runtime it now has, is pinned in the deno-fetch stage above). When
 # YouTube imports land at 360p, compare this pin with upstream's latest release
 # first. `backend/src/providers/video/__tests__/ytdlp-pin.test.ts` holds the floor,
 # and the weekly pin watch (.github/workflows/pin-watch.yml) opens an issue when
 # upstream has a newer release.
 # pin-watch: yt-dlp/yt-dlp
 ARG YT_DLP_VERSION=2026.11.23
+# The binary is checked against a SHA-256 pinned per arch before it is installed:
+# the values of that release's own SHA2-256SUMS asset, so a bump can be checked
+# against upstream without trusting whoever made it. Bump them with the version
+# (the weekly pin watch, .github/workflows/pin-watch.yml, opens an issue when
+# yt-dlp has a newer release):
+#   curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/download/<ver>/SHA2-256SUMS | grep -E ' yt-dlp_linux(_aarch64)?$'
+ARG YT_DLP_SHA256_AMD64=249ddb058234276bc449b9cd9492aad9f133bda5923c61a9e39983ae114ef17d
+ARG YT_DLP_SHA256_ARM64=fb847a2e4a9ddc8cf5fcfb4bb7f42ba8969ecf72068def0278074f9d300bd13c
 RUN set -eux; \
     case "$(dpkg --print-architecture)" in \
-      amd64) asset=yt-dlp_linux ;; \
-      arm64) asset=yt-dlp_linux_aarch64 ;; \
+      amd64) asset=yt-dlp_linux; sha="${YT_DLP_SHA256_AMD64}" ;; \
+      arm64) asset=yt-dlp_linux_aarch64; sha="${YT_DLP_SHA256_ARM64}" ;; \
       *) echo "unsupported arch for yt-dlp: $(dpkg --print-architecture)" >&2; exit 1 ;; \
     esac; \
     curl -fsSL "https://github.com/yt-dlp/yt-dlp/releases/download/${YT_DLP_VERSION}/${asset}" \
-      -o /usr/local/bin/yt-dlp; \
-    chmod 0755 /usr/local/bin/yt-dlp; \
+      -o /tmp/yt-dlp; \
+    echo "${sha}  /tmp/yt-dlp" | sha256sum -c -; \
+    install -m 0755 /tmp/yt-dlp /usr/local/bin/yt-dlp; \
+    rm -f /tmp/yt-dlp; \
     /usr/local/bin/yt-dlp --version
 ENV YOUTUBE_DL_DIR=/usr/local/bin
+# yt-dlp's JavaScript runtime (see the deno-fetch stage), checked to run here.
+COPY --from=deno-fetch /opt/deno/deno /usr/local/bin/deno
+RUN /usr/local/bin/deno --version
 
 # Create non-root user (node:22-slim already has uid 1000 node user, || true for safety)
 RUN groupadd --gid 1000 node || true \

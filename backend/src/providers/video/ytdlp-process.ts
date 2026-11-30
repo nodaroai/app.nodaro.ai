@@ -7,6 +7,7 @@
 import { spawn, type ChildProcess } from "node:child_process"
 import { BOX_SHORTAGE_MESSAGE, isResourceShortage, spawnShowsShortage } from "./ffmpeg-shortage-retry.js"
 import { retryOnBoxShortage } from "./box-shortage.js"
+import { namesJsRuntime, ytDlpJsRuntimeArgs } from "./ytdlp-bin.js"
 
 export type YtDlpHaltReason = "aborted" | "out_of_time" | "refused" | "too_much_output" | "server_busy"
 
@@ -39,7 +40,20 @@ const KILL_GRACE_MS = 2_000
  * signal to the bootloader alone leaves running.
  */
 export function spawnYtDlpProcess(bin: string, args: readonly string[], env?: NodeJS.ProcessEnv): ChildProcess {
-  return spawn(bin, [...args], { stdio: ["ignore", "pipe", "pipe"], ...(env ? { env } : {}), ...(GROUP_KILL ? { detached: true } : {}) })
+  return spawn(bin, ytDlpArgv(args), { stdio: ["ignore", "pipe", "pipe"], ...(env ? { env } : {}), ...(GROUP_KILL ? { detached: true } : {}) })
+}
+
+/**
+ * The argv every yt-dlp process runs with: deno as its only JavaScript runtime
+ * (`ytDlpJsRuntimeArgs`), then the caller's flags. A caller never chooses the
+ * runtime — a `--js-runtimes` of its own could put Node back — so one is
+ * refused here. Exported for tests.
+ */
+export function ytDlpArgv(args: readonly string[]): string[] {
+  if (args.some(namesJsRuntime)) {
+    throw new Error("yt-dlp's JavaScript runtime is pinned by the platform (ytDlpJsRuntimeArgs); a caller may not set --js-runtimes")
+  }
+  return [...ytDlpJsRuntimeArgs(), ...args]
 }
 
 /** Stop a yt-dlp process and what it started: SIGTERM to its group, SIGKILL a moment later. */

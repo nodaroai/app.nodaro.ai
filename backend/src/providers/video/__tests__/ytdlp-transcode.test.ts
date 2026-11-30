@@ -47,6 +47,7 @@ import { buildYtAudioExtractionArgs } from "../../audio/youtube-extractor.js"
 import { socialPostArgs } from "../social-post-video.js"
 import { FFMPEG_KILL_GRACE_MS, FFMPEG_SLOT_BACKSTOP_MS, withFfmpegSlot } from "../ffmpeg-utils.js"
 import { withYtDlpAdmission, withYtDlpOptionsAdmission, YTDLP_TRANSCODE_HOLD_MS } from "../ytdlp-admission.js"
+import { ytDlpJsRuntimeOptions } from "../ytdlp-bin.js"
 
 const URL_ = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
 const SECTION = { startSec: 60, endSec: 120 }
@@ -323,7 +324,17 @@ describe("the admission around a yt-dlp run", () => {
       const run = vi.fn(async () => "ok")
       await expect(withYtDlpOptionsAdmission({ extractAudio: true, audioFormat: "mp3" }, run)).rejects.toThrow(/runYtDlpOptions/)
       expect(run).not.toHaveBeenCalled()
-      await expect(withYtDlpOptionsAdmission({ mergeOutputFormat: "mp4", noPlaylist: true }, run)).resolves.toBe("ok")
+      await expect(withYtDlpOptionsAdmission({ mergeOutputFormat: "mp4", noPlaylist: true, ...ytDlpJsRuntimeOptions() }, run)).resolves.toBe("ok")
+      expect(run).toHaveBeenCalledOnce()
+    })
+
+    it("a library run that does not pin deno as yt-dlp's JavaScript runtime is refused — the library spawns past the process funnel", async () => {
+      const run = vi.fn(async () => "ok")
+      await expect(withYtDlpOptionsAdmission({ mergeOutputFormat: "mp4", noPlaylist: true }, run)).rejects.toThrow(/ytDlpJsRuntimeOptions/)
+      await expect(withYtDlpOptionsAdmission({ mergeOutputFormat: "mp4", jsRuntimes: "node" }, run)).rejects.toThrow(/ytDlpJsRuntimeOptions/)
+      await expect(
+        withYtDlpOptionsAdmission({ mergeOutputFormat: "mp4", ...ytDlpJsRuntimeOptions(), extractorArgs: "x", jsRuntimesExtra: undefined }, run),
+      ).resolves.toBe("ok")
       expect(run).toHaveBeenCalledOnce()
     })
 

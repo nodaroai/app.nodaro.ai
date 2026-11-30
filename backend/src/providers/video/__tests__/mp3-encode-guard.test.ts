@@ -54,7 +54,6 @@ const NOT_AN_ENCODE: Readonly<Record<string, string>> = {
   "backend/src/providers/video/merge-video-audio.ts": "audio_<i>.mp3 are the MP3 tracks it downloads and reads; its output is AAC in MP4",
   "backend/src/providers/video/slideshow.ts": "input-audio.mp3 is the track it downloads and reads; its output is AAC in MP4",
   "backend/src/providers/video/still-to-video.ts": "input-audio.mp3 is the track it downloads and reads; its output is AAC in MP4",
-  "backend/src/providers/video/youtube-video.ts": ".avi/.flv are names of files yt-dlp wrote, looked for after the download",
   "backend/src/workers/render-worker.ts": "audio-<i>.mp3 are the tracks it downloads and reads; its output is AAC in MP4",
   "backend/src/workers/handlers/heygen-avatar-audio-cap.ts": ".mp3 is a key of its extension → MIME map; its cut encodes AAC",
   "backend/src/ee/pipelines/services/pipeline-final-merge.ts": "music.mp3 / narration.mp3 are tracks it downloads and reads; its output is AAC in MP4",

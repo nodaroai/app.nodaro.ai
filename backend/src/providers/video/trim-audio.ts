@@ -2,6 +2,7 @@ import { join } from "node:path"
 import youtubedl from "youtube-dl-exec"
 import { ytProxyOption } from "./yt-proxy.js"
 import { withYtDlpOptionsAdmission } from "./ytdlp-admission.js"
+import { ytDlpJsRuntimeOptions } from "./ytdlp-bin.js"
 import { downloadFile, runFfmpeg, createWorkDir, cleanupWorkDir } from "./ffmpeg-utils.js"
 import { mp3EncodeArgs } from "./mp3-encode.js"
 import { DeterministicJobError } from "../../lib/deterministic-job-error.js"
@@ -94,6 +95,9 @@ export async function trimAudio(options: TrimAudioOptions, rights: ImportRights)
           // Residential proxy for YouTube (datacenter IP bot-block); no-op when unset.
           ...ytProxyOption(videoUrl),
           extractorArgs: "youtube:player_client=android",
+          // deno as yt-dlp's only JavaScript runtime — the library spawns yt-dlp
+          // itself, so the pin the process funnel adds rides its options here.
+          ...ytDlpJsRuntimeOptions(),
           addHeader: [
             "referer:youtube.com",
             "user-agent:Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",

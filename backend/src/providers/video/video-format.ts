@@ -21,13 +21,25 @@
  * re-encode entirely — what arrives is already in the target codec.
  */
 /**
+ * The audio filter that keeps STEREO (decided 2026-11-30): at most two
+ * channels, or a stream whose channel count is not stated (`<=?`). YouTube
+ * also serves some audio in 5.1 (formats 256 and 258), which the plain best
+ * audio would take; a stereo stream is preferred, and a sound that still comes
+ * with more channels is encoded to two after the download (`stereo-audio.ts`).
+ */
+export const STEREO_AUDIO_FILTER = "[audio_channels<=?2]"
+
+/**
  * The ordered fallback branches, video-half first. `videoFormatSelector` and the
  * `VIDEO_FORMAT_SELECTOR` constant are both derived from this one list so a
  * capped and an uncapped selector can never drift apart.
  */
 const BASE_BRANCHES = [
-  "bv*[vcodec^=avc1]+ba[ext=m4a]", // h264 video + aac audio, muxed — cleanest mp4
+  `bv*[vcodec^=avc1]+ba[ext=m4a]${STEREO_AUDIO_FILTER}`, // h264 video + stereo aac audio — cleanest mp4
+  `bv*[vcodec^=avc1]+ba${STEREO_AUDIO_FILTER}`,          // h264 video + stereo audio of any codec
+  "bv*[vcodec^=avc1]+ba[ext=m4a]", // h264 video + aac audio (more channels: encoded to stereo after)
   "bv*[vcodec^=avc1]+ba",          // h264 video + whatever audio exists
+  `bv*+ba${STEREO_AUDIO_FILTER}`,  // any video + stereo audio (re-encode fixes the codec)
   "bv*+ba",                        // any video + any audio (re-encode fixes the codec)
   "b[vcodec^=avc1]",               // single combined h264 file (YouTube-style vcodec)
   "b[vcodec^=h264]",               // single combined h264 file (TikTok-style vcodec)
@@ -96,6 +108,12 @@ export function sectionHdVideoSelector(maxHeight?: number): string {
   return [`bv*[vcodec^=avc1]${h}`, `bv*${h}`, "bv*"].join("/")
 }
 
-/** The audio half — m4a/aac preferred (stream-copies cleanly), anything else
- *  is re-encoded to aac at mux time. */
-export const SECTION_HD_AUDIO_SELECTOR = "ba[ext=m4a]/ba"
+/** The audio half — stereo first (`STEREO_AUDIO_FILTER`), m4a/aac preferred
+ *  within it (stereo AAC stream-copies at mux time); anything else, 5.1 among
+ *  it, is encoded to stereo AAC at mux time (`sectionMuxArgs`). */
+export const SECTION_HD_AUDIO_SELECTOR = [
+  `ba[ext=m4a]${STEREO_AUDIO_FILTER}`,
+  `ba${STEREO_AUDIO_FILTER}`,
+  "ba[ext=m4a]",
+  "ba",
+].join("/")

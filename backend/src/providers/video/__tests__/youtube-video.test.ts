@@ -1,7 +1,8 @@
+// @test-reads-none reads back only the temp files its own tests write; reads no repo file
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
-import { mkdtempSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { EventEmitter } from "node:events"
 
 vi.mock("node:child_process", () => ({ spawn: vi.fn(), execFile: vi.fn() }))
@@ -230,7 +231,7 @@ describe("probeStreams", () => {
     vi.mocked(spawn).mockReturnValue(
       fakeProc({ stdout: JSON.stringify({ streams: [{ codec_type: "video", codec_name: "h264", width: 1920, height: 1080 }] }) }) as never,
     )
-    await expect(probeStreams("/tmp/x.mp4")).resolves.toEqual({ videoCodec: "h264", hasAudio: false, width: 1920, height: 1080 })
+    await expect(probeStreams("/tmp/x.mp4")).resolves.toEqual({ videoCodec: "h264", hasAudio: false, width: 1920, height: 1080, audioCodec: null, audioChannels: null })
   })
 
   it("sees audio regardless of stream order", async () => {
@@ -238,14 +239,14 @@ describe("probeStreams", () => {
       fakeProc({
         stdout: JSON.stringify({
           streams: [
-            { codec_type: "audio", codec_name: "aac" },
+            { codec_type: "audio", codec_name: "aac", channels: 6 },
             { codec_type: "video", codec_name: "hevc" },
           ],
         }),
       }) as never,
     )
-    // No size reported: unknown, not zero.
-    await expect(probeStreams("/tmp/x.mp4")).resolves.toEqual({ videoCodec: "hevc", hasAudio: true, width: null, height: null })
+    // No size reported: unknown, not zero. The audio's codec and channels are read (5.1 here: stereo-audio.ts encodes it to two).
+    await expect(probeStreams("/tmp/x.mp4")).resolves.toEqual({ videoCodec: "hevc", hasAudio: true, width: null, height: null, audioCodec: "aac", audioChannels: 6 })
   })
 
   /**
@@ -255,12 +256,12 @@ describe("probeStreams", () => {
    */
   it("reports unknown (null), not missing, when the probe fails", async () => {
     vi.mocked(spawn).mockReturnValue(fakeProc({ code: 1 }) as never)
-    await expect(probeStreams("/tmp/x.mp4")).resolves.toEqual({ videoCodec: null, hasAudio: null, width: null, height: null })
+    await expect(probeStreams("/tmp/x.mp4")).resolves.toEqual({ videoCodec: null, hasAudio: null, width: null, height: null, audioCodec: null, audioChannels: null })
   })
 
   it("reports unknown when ffprobe cannot be spawned at all", async () => {
     vi.mocked(spawn).mockReturnValue(fakeProc({ error: new Error("ENOENT") }) as never)
-    await expect(probeStreams("/tmp/x.mp4")).resolves.toEqual({ videoCodec: null, hasAudio: null, width: null, height: null })
+    await expect(probeStreams("/tmp/x.mp4")).resolves.toEqual({ videoCodec: null, hasAudio: null, width: null, height: null, audioCodec: null, audioChannels: null })
   })
 })
 
@@ -627,6 +628,122 @@ describe("downloadYouTubeVideo — proxy pool failover", () => {
  * no-audio error.
  */
 /**
+ * A whole video's audio lands as stereo too: YouTube's merge can take a 5.1
+ * stream (format 258) when no stereo one is offered, and an h264 download is
+ * otherwise kept as it arrived. Only the sound is encoded; the picture is copied.
+ */
+describe("downloadYouTubeVideo — a whole video's 5.1 audio is downmixed to stereo", () => {
+  let outPath: string
+  beforeEach(() => {
+    vi.mocked(spawn).mockReset()
+    outPath = join(mkdtempSync(join(tmpdir(), "stereo-")), "x.mp4")
+    writeFileSync(outPath, "downloaded-video")
+  })
+  const probeJson = (channels: number) =>
+    JSON.stringify({ streams: [{ codec_type: "video", codec_name: "h264", width: 1920, height: 1080 }, { codec_type: "audio", codec_name: "aac", channels }] })
+
+  it("6 channels: one ffmpeg copies the picture and encodes the sound to two", async () => {
+    vi.mocked(spawn)
+      .mockImplementationOnce(() => fakeProc({ code: 0 }) as never) // yt-dlp
+      .mockImplementationOnce(() => fakeProc({ stdout: probeJson(6) }) as never) // ffprobe
+      .mockImplementationOnce((_cmd, args) => {
+        writeFileSync((args as string[]).at(-1)!, "stereo-video") // ffmpeg writes its output
+        return fakeProc({ code: 0 }) as never
+      })
+    await expect(downloadYouTubeVideo({ url: "https://www.tiktok.com/@a/video/1", outPath })).resolves.toBeUndefined()
+    expect(vi.mocked(spawn)).toHaveBeenCalledTimes(3)
+    const [cmd, ffmpegArgs] = vi.mocked(spawn).mock.calls[2] as unknown as [string, string[]]
+    expect(cmd).toBe("ffmpeg")
+    expect(ffmpegArgs.join(" ")).toContain("-c:v copy -c:a aac -ac 2")
+    expect(readFileSync(outPath, "utf8")).toBe("stereo-video")
+  })
+
+  it("an aborted (deadline-held) download kills the downmix and leaves no temp file", async () => {
+    const controller = new AbortController()
+    let killedWith: string | undefined
+    vi.mocked(spawn)
+      .mockImplementationOnce(() => fakeProc({ code: 0 }) as never) // yt-dlp
+      .mockImplementationOnce(() => fakeProc({ stdout: probeJson(6) }) as never) // ffprobe
+      .mockImplementationOnce((_cmd, args) => {
+        // ffmpeg starts writing its output, then the caller aborts while it runs.
+        writeFileSync((args as unknown as string[]).at(-1)!, "partial")
+        const proc = new EventEmitter() as EventEmitter & { stdout: EventEmitter; stderr: EventEmitter; kill: (signal?: string) => boolean }
+        proc.stdout = new EventEmitter()
+        proc.stderr = new EventEmitter()
+        proc.kill = (signal?: string) => {
+          killedWith = signal
+          queueMicrotask(() => proc.emit("close", null))
+          return true
+        }
+        queueMicrotask(() => controller.abort())
+        return proc as never
+      })
+    const run = downloadYouTubeVideo({
+      url: "https://www.tiktok.com/@a/video/1",
+      outPath,
+      hardening: { extraArgs: [], env: { PATH: "/usr/bin" }, totalTimeoutMs: 60_000, signal: controller.signal },
+    })
+    await expect(run).rejects.toMatchObject({ name: "YtDlpHaltError", reason: "aborted" })
+    expect(vi.mocked(spawn)).toHaveBeenCalledTimes(3)
+    expect(killedWith).toBe("SIGKILL")
+    // The partial stereo copy is gone; only the download itself is left, the caller's to clean.
+    expect(readdirSync(dirname(outPath)).filter((name) => name.startsWith(".stereo-"))).toEqual([])
+  })
+
+  it("2 channels: nothing is encoded, the file is kept as it arrived", async () => {
+    vi.mocked(spawn)
+      .mockImplementationOnce(() => fakeProc({ code: 0 }) as never)
+      .mockImplementationOnce(() => fakeProc({ stdout: probeJson(2) }) as never)
+    await expect(downloadYouTubeVideo({ url: "https://www.tiktok.com/@a/video/1", outPath })).resolves.toBeUndefined()
+    expect(vi.mocked(spawn)).toHaveBeenCalledTimes(2)
+    expect(readFileSync(outPath, "utf8")).toBe("downloaded-video")
+  })
+
+  /** The mux's one rule (`fitsStereo`) on both of the whole video's branches. */
+  const probeOf = (videoCodec: string, audio: { codec_name?: string; channels?: number }) =>
+    JSON.stringify({ streams: [{ codec_type: "video", codec_name: videoCodec, width: 1280, height: 720 }, { codec_type: "audio", ...audio }] })
+  const ffmpegRun = () =>
+    vi.mocked(spawn).mockImplementationOnce((_cmd, args) => {
+      writeFileSync((args as unknown as string[]).at(-1)!, "encoded")
+      return fakeProc({ code: 0 }) as never
+    })
+  const ffmpegArgsOf = (call: number) => (vi.mocked(spawn).mock.calls[call] as unknown as [string, string[]])[1].join(" ")
+
+  it.each([
+    ["stereo Opus", { codec_name: "opus", channels: 2 }],
+    ["mono AAC", { codec_name: "aac", channels: 1 }],
+    ["AAC of unknown channels", { codec_name: "aac" }],
+  ])("h264 with %s: the sound is encoded to stereo AAC, the picture copied", async (_name, audio) => {
+    vi.mocked(spawn)
+      .mockImplementationOnce(() => fakeProc({ code: 0 }) as never)
+      .mockImplementationOnce(() => fakeProc({ stdout: probeOf("h264", audio) }) as never)
+    ffmpegRun()
+    await expect(downloadYouTubeVideo({ url: "https://www.tiktok.com/@a/video/1", outPath })).resolves.toBeUndefined()
+    expect(vi.mocked(spawn)).toHaveBeenCalledTimes(3)
+    expect(ffmpegArgsOf(2)).toContain("-c:v copy -c:a aac -ac 2")
+  })
+
+  it("not h264 (re-encoded anyway): stereo AAC keeps its channels, 5.1 is made two, by the same rule", async () => {
+    vi.mocked(spawn)
+      .mockImplementationOnce(() => fakeProc({ code: 0 }) as never)
+      .mockImplementationOnce(() => fakeProc({ stdout: probeOf("vp9", { codec_name: "aac", channels: 2 }) }) as never)
+    ffmpegRun()
+    await expect(downloadYouTubeVideo({ url: "https://www.tiktok.com/@a/video/1", outPath })).resolves.toBeUndefined()
+    expect(ffmpegArgsOf(2)).toContain("-c:v libx264")
+    expect(ffmpegArgsOf(2)).not.toContain("-ac 2")
+
+    vi.mocked(spawn).mockReset()
+    writeFileSync(outPath, "downloaded-video")
+    vi.mocked(spawn)
+      .mockImplementationOnce(() => fakeProc({ code: 0 }) as never)
+      .mockImplementationOnce(() => fakeProc({ stdout: probeOf("vp9", { codec_name: "aac", channels: 6 }) }) as never)
+    ffmpegRun()
+    await expect(downloadYouTubeVideo({ url: "https://www.tiktok.com/@a/video/1", outPath })).resolves.toBeUndefined()
+    expect(ffmpegArgsOf(2)).toContain("-c:a aac -ac 2")
+  })
+})
+
+/**
  * What a part landed at is logged with the step and the attempt that produced
  * it — the line that tells, after a release, whether parts arrive in HD
  * through the production proxy.
@@ -651,6 +768,8 @@ describe("downloadYouTubeVideo — a part logs the step it landed on", () => {
           writeFileSync(join(dir, "part.aud.m4a"), "audio-half")
           return fakeProc({ code: 0 }) as never
         })
+        // ffprobe of the audio half (stereo AAC: the mux copies it)
+        .mockImplementationOnce(() => fakeProc({ stdout: JSON.stringify({ streams: [{ codec_type: "audio", codec_name: "aac", channels: 2 }] }) }) as never)
         // the local mux writes the part
         .mockImplementationOnce(() => {
           writeFileSync(outPath, "muxed-part")
@@ -661,7 +780,7 @@ describe("downloadYouTubeVideo — a part logs the step it landed on", () => {
           stdout: JSON.stringify({
             streams: [
               { codec_type: "video", codec_name: "h264", width: 1280, height: 720 },
-              { codec_type: "audio", codec_name: "aac" },
+              { codec_type: "audio", codec_name: "aac", channels: 2 },
             ],
           }),
         }) as never)
@@ -673,8 +792,8 @@ describe("downloadYouTubeVideo — a part logs the step it landed on", () => {
       const lines = log.mock.calls.map((call) => String(call[0]))
       expect(lines).toContain("[download-video] attempt 1/3 (HD≤1080, direct) failed (ERROR: ffmpeg exited with code 8); trying next")
       expect(lines).toContain("[download-video] section landed HD≤720 1280x720 on attempt 2/3 (HD≤720, direct)")
-      // The progressive step was never reached.
-      expect(vi.mocked(spawn)).toHaveBeenCalledTimes(5)
+      // The progressive step was never reached: the refused video half, the two halves, the audio half's probe, the mux, the part's probe.
+      expect(vi.mocked(spawn)).toHaveBeenCalledTimes(6)
     } finally {
       log.mockRestore()
     }
@@ -704,7 +823,8 @@ describe("downloadYouTubeVideo — silent-download proxy failover (Instagram)", 
     JSON.stringify({
       streams: [
         { codec_type: "video", codec_name: "h264" },
-        ...(hasAudio ? [{ codec_type: "audio", codec_name: "aac" }] : []),
+        // A real probe states the channel count; stereo AAC is kept as it is (fitsStereo).
+        ...(hasAudio ? [{ codec_type: "audio", codec_name: "aac", channels: 2 }] : []),
       ],
     })
 

@@ -23,6 +23,7 @@ vi.mock("../ffmpeg-threads.js", async (importOriginal) => ({
 
 import { runYtDlpOptions } from "../ytdlp-options-run.js"
 import { YtDlpHaltError } from "../ytdlp-process.js"
+import { ytDlpJsRuntimeArgs } from "../ytdlp-bin.js"
 
 const AUDIO = { extractAudio: true, audioFormat: "mp3", audioQuality: 0, noPlaylist: true, output: "/tmp/x.%(ext)s" }
 const URL_ = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
@@ -96,12 +97,15 @@ describe.runIf(process.platform !== "win32")("runYtDlpOptions", () => {
     await expect(runYtDlpOptions(URL_, AUDIO, { bin: join(dir, "nope") })).rejects.toMatchObject({ code: "ENOENT" })
   })
 
-  it("spawns the url first, then the options as flags, then the quota's thread counts for the ffmpeg it starts", async () => {
+  it("spawns deno as the only JS runtime, the url, then the options as flags, then the quota's thread counts for the ffmpeg it starts", async () => {
     fx.placed = { decode: 3, filter: 3, encode: 3 }
     const argsFile = join(dir, "args")
     const bin = script("yt-dlp", `for a in "$@"; do echo "$a"; done > "${argsFile}"`)
     await runYtDlpOptions(URL_, { ...AUDIO, addHeader: ["referer:youtube.com", "x:y"] }, { bin })
-    const argv = readFileSync(argsFile, "utf8").trimEnd().split("\n")
+    const all = readFileSync(argsFile, "utf8").trimEnd().split("\n")
+    const runtime = ytDlpJsRuntimeArgs()
+    expect(all.slice(0, runtime.length)).toEqual(runtime)
+    const argv = all.slice(runtime.length)
     expect(argv.slice(0, 7)).toEqual([URL_, "--extract-audio", "--audio-format", "mp3", "--audio-quality", "0", "--no-playlist"])
     expect(argv).toEqual(expect.arrayContaining(["--add-header", "referer:youtube.com", "ExtractAudio+ffmpeg_i:-threads 3"]))
     expect(argv.indexOf("ExtractAudio+ffmpeg_i:-threads 3")).toBeGreaterThan(argv.indexOf("--no-playlist"))
@@ -112,6 +116,6 @@ describe.runIf(process.platform !== "win32")("runYtDlpOptions", () => {
     const argsFile = join(dir, "args")
     const bin = script("yt-dlp", `for a in "$@"; do echo "$a"; done > "${argsFile}"`)
     await runYtDlpOptions(URL_, { mergeOutputFormat: "mp4", noPlaylist: true }, { bin })
-    expect(readFileSync(argsFile, "utf8").trimEnd().split("\n")).toEqual([URL_, "--merge-output-format", "mp4", "--no-playlist"])
+    expect(readFileSync(argsFile, "utf8").trimEnd().split("\n")).toEqual([...ytDlpJsRuntimeArgs(), URL_, "--merge-output-format", "mp4", "--no-playlist"])
   })
 })

@@ -162,7 +162,7 @@ describe("the ffmpeg stages after a download, held to the fetch's deadline and a
     vi.advanceTimersByTime(1_001)
     expect(spawned.procs[0].kill).toHaveBeenCalledWith("SIGKILL")
     spawned.procs[0].emit("close", null)
-    expect(await run).toEqual({ videoCodec: null, hasAudio: null, width: null, height: null })
+    expect(await run).toEqual({ videoCodec: null, hasAudio: null, width: null, height: null, audioCodec: null, audioChannels: null })
   })
 })
 

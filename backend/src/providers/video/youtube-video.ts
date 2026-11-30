@@ -1,5 +1,4 @@
-import { spawnFfmpeg } from "./ffmpeg-process.js"
-import { withFfmpegSlot } from "./ffmpeg-utils.js"
+import { fitsStereo, runStereoFit, sectionMuxArgs, stereoDownmixArgs } from "./stereo-audio.js"
 import {
   FetchDeadline,
   YtDlpHaltError,
@@ -21,7 +20,7 @@ import { videoFormatSelector, sectionHdVideoSelector, SECTION_HD_AUDIO_SELECTOR 
 import { ytProxyArgs, resolveAttemptChain } from "./yt-proxy.js"
 import { startProxyAuthShim } from "./proxy-auth-shim.js"
 import { ytDataApiProbe } from "./youtube-data-api.js"
-import { probeStreams, reencodeToH264 } from "./video-file-stages.js"
+import { probeStreams, reencodeToH264, type ProbedStreams } from "./video-file-stages.js"
 import { withYtDlpAdmission } from "./ytdlp-admission.js"
 import { resolveYtDlpBin, ytDlpBin } from "./ytdlp-bin.js"
 import {
@@ -450,45 +449,6 @@ export function spawnYtDlpDownload(
 }
 
 /**
- * Mux an HD section's two stream halves into `outPath`. The video stream is
- * COPIED (no quality loss — the whole point of the HD path); audio re-encodes
- * to aac (cheap, and normalizes an opus/webm fallback half). `-shortest`
- * squares off the halves' slightly different section boundaries. Same
- * promise/watchdog pattern as `reencodeToH264`.
- */
-/** The longest the section mux holds its slot — its watchdog's own limit. */
-const MUX_HOLD_MS = 10 * 60 * 1000
-
-async function muxSectionStreams(videoPath: string, audioPath: string, outPath: string): Promise<void> {
-  // Admitted like every ffmpeg. The video stream is COPIED and only the audio
-  // re-encodes, so it takes the default estimate for the threads it will run with.
-  await withFfmpegSlot(
-    () => new Promise<void>((resolve, reject) => {
-      const proc = spawnFfmpeg([
-        "-y",
-        "-i", videoPath,
-        "-i", audioPath,
-        "-c:v", "copy",
-        "-c:a", "aac",
-        "-movflags", "+faststart",
-        "-shortest",
-        outPath,
-      ], { stdio: ["ignore", "ignore", "pipe"] })
-      const watchdog = setTimeout(() => proc.kill("SIGKILL"), MUX_HOLD_MS)
-      let stderrBuf = ""
-      proc.stderr.on("data", (chunk: Buffer) => { stderrBuf += chunk.toString() })
-      proc.on("error", (err) => { clearTimeout(watchdog); reject(err) })
-      proc.on("close", (code) => {
-        clearTimeout(watchdog)
-        if (code === 0) resolve()
-        else reject(new Error(`ffmpeg section mux exited with code ${code}: ${stderrBuf.trim().split("\n").pop()}`))
-      })
-    }),
-    { timeoutMs: MUX_HOLD_MS, label: "section mux" },
-  )
-}
-
-/**
  * HD SECTION DOWNLOAD (2026-08-02 import-quality fix): fetch the section's
  * DASH halves SEQUENTIALLY — one yt-dlp run for the video-only stream, one
  * for the audio-only stream — then mux locally into `outPath`.
@@ -514,6 +474,9 @@ async function downloadSectionHd(opts: {
   proxyArgs: string[]
   extractorArgs: string[]
   onProgress?: (pct: number) => void
+  /** The download's stage limits (a hardened download's deadline and abort; none for a part today). */
+  stageLimits?: () => { timeoutMs: number; signal?: AbortSignal } | undefined
+  reencodeLimits?: () => { deadline: FetchDeadline; signal?: AbortSignal } | undefined
 }): Promise<void> {
   const base = opts.outPath.replace(/\.[^./\\]+$/, "")
   const vidArgs = buildYtDlpSectionStreamArgs({
@@ -528,7 +491,15 @@ async function downloadSectionHd(opts: {
   await spawnYtDlpDownload([...audArgs, ...opts.extractorArgs])
   const videoPath = await findDownloadedFile(`${base}.vid.mp4`)
   const audioPath = await findDownloadedFile(`${base}.aud.m4a`)
-  await muxSectionStreams(videoPath, audioPath, opts.outPath)
+  // Stereo AAC is copied; anything else (5.1, mono, opus, unknown) is encoded to stereo AAC (stereo-audio.ts).
+  // Held like every stage after a download: a part is never a hardened (deadline-held) download today, so
+  // both limits are undefined, but the probe and the mux follow the same rules as the re-encode.
+  const audio = await probeStreams(audioPath, opts.stageLimits?.())
+  await runStereoFit(
+    sectionMuxArgs(videoPath, audioPath, opts.outPath, { codec: audio.audioCodec, channels: audio.audioChannels }),
+    "section mux",
+    opts.reencodeLimits?.(),
+  )
   await fs.rename(`${base}.vid.jpg`, `${base}.jpg`).catch(() => {})
   await fs.unlink(videoPath).catch(() => {})
   await fs.unlink(audioPath).catch(() => {})
@@ -657,7 +628,7 @@ export async function downloadYouTubeVideo(opts: {
   // the degraded-source signature, and burning more paid-proxy attempts on them
   // buys nothing.
   let lastError: unknown = new Error("download not attempted")
-  let result: { actualPath: string; videoCodec: string | null; hasAudio: boolean | null; width?: number | null; height?: number | null } | undefined
+  let result: ({ actualPath: string } & ProbedStreams) | undefined
   // The attempt that produced the file — the "section landed" telemetry below.
   let landed: { name: string; step: SectionStep } | undefined
   for (let i = 0; i < plan.length && !result; i++) {
@@ -679,7 +650,10 @@ export async function downloadYouTubeVideo(opts: {
         // (it has no separate streams to give).
         await runThroughClientLadder(
           url,
-          (rung) => downloadSectionHd({ url, outPath, maxHeight: step.maxHeight, section, proxyArgs, extractorArgs: [...rung.extractorArgs], onProgress }),
+          (rung) => downloadSectionHd({
+            url, outPath, maxHeight: step.maxHeight, section, proxyArgs, extractorArgs: [...rung.extractorArgs], onProgress,
+            stageLimits, reencodeLimits,
+          }),
           separateStreamRungs(url),
         )
       } else if (section) {
@@ -736,7 +710,7 @@ export async function downloadYouTubeVideo(opts: {
     if (step) landed = { name: attemptName(i, proxy, step), step }
   }
   if (!result) throw lastError
-  const { actualPath, videoCodec, hasAudio, width, height } = result
+  const { actualPath, videoCodec, hasAudio, audioCodec, audioChannels, width, height } = result
   // What a part actually landed at, and on which attempt — the line that tells,
   // after a release, whether parts arrive in HD through the production proxy
   // (grep `section landed`).
@@ -759,11 +733,26 @@ export async function downloadYouTubeVideo(opts: {
   // Re-encode to h264 if needed for downstream compatibility. A null codec means
   // the probe failed — re-encode anyway; normalizing is the safe fallback. Pass
   // hasAudio so a legit silent video re-encodes video-only (`-an`) instead of
-  // aborting on `-c:a aac` (exit 234).
+  // aborting on `-c:a aac` (exit 234). The audio always lands as stereo AAC, by
+  // the ONE rule the section mux follows (`fitsStereo`, stereo-audio.ts): copied
+  // only when it is AAC with exactly two channels, otherwise (Opus, mono, 5.1,
+  // unknown) encoded to stereo AAC. The re-encode encodes the audio anyway and
+  // makes it two channels by that rule; an h264 download has only its sound
+  // encoded, the picture copied.
+  const stereoEncode = hasAudio !== false && !fitsStereo({ codec: audioCodec, channels: audioChannels })
   if (videoCodec !== "h264") {
     onProcessingStart?.()
     const tmpPath = join(dirname(outPath), `.reencode-${randomUUID()}.mp4`)
-    await reencodeToH264(actualPath, tmpPath, hasAudio, reencodeLimits(), width && height ? { canvas: { width, height } } : undefined)
+    await reencodeToH264(
+      actualPath, tmpPath, hasAudio, reencodeLimits(), width && height ? { canvas: { width, height } } : undefined,
+      { stereo: stereoEncode },
+    )
+    await fs.unlink(actualPath).catch(() => {})
+    await fs.rename(tmpPath, outPath)
+  } else if (stereoEncode) {
+    onProcessingStart?.()
+    const tmpPath = join(dirname(outPath), `.stereo-${randomUUID()}.mp4`)
+    await runStereoFit(stereoDownmixArgs(actualPath, tmpPath), "stereo downmix", reencodeLimits())
     await fs.unlink(actualPath).catch(() => {})
     await fs.rename(tmpPath, outPath)
   } else if (actualPath !== outPath) {

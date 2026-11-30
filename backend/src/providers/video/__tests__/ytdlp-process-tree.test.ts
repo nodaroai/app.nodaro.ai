@@ -4,6 +4,9 @@
  * starts a child and waits stands in for the bootloader.
  */
 import { describe, it, expect } from "vitest"
+import { chmodSync, mkdtempSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { killYtDlpProcess, spawnYtDlpProcess } from "../ytdlp-process.js"
 
 const groupAlive = (pid: number): boolean => {
@@ -17,7 +20,13 @@ const groupAlive = (pid: number): boolean => {
 
 describe.runIf(process.platform === "linux")("stopping yt-dlp stops what it started", () => {
   it("kills the whole group, the grandchild included", async () => {
-    const proc = spawnYtDlpProcess("sh", ["-c", "sleep 60 & wait"])
+    // A script, not `sh -c`: every yt-dlp argv starts with the JS runtime pin
+    // (`ytDlpArgv`), which a script ignores and `sh` would take as its options.
+    const dir = mkdtempSync(join(tmpdir(), "ytdlp-tree-"))
+    const bin = join(dir, "yt-dlp")
+    writeFileSync(bin, "#!/bin/sh\nsleep 60 &\nwait\n")
+    chmodSync(bin, 0o755)
+    const proc = spawnYtDlpProcess(bin, [])
     const pid = proc.pid as number
     expect(pid).toBeGreaterThan(0)
     // Let the shell start its child.

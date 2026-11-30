@@ -127,7 +127,10 @@ describe("ffmpeg admission census", () => {
       // runReencode only spawns; its one caller holds the slot around it.
       heldBy: { runReencode: "reencodeToH264" },
     },
-    "providers/video/youtube-video.ts": { how: "muxSectionStreams: withFfmpegSlot (copy video, aac audio: the default estimate)" },
+    "providers/video/stereo-audio.ts": {
+      how: "runStereoFit: withFfmpegSlot (the section mux and the stereo downmix: copy video, at most the audio encoded: the default estimate)",
+      heldBy: { runFit: "runStereoFit" },
+    },
     "providers/audio/pcm-stream.ts": { how: "streamPcm: withFfmpegSlot around the spawn" },
     "providers/video/video-mask.ts": { how: "renderMaskVideo: withFfmpegSlot (the canvas model at the mask's size) around the stdin-fed encode" },
     "providers/video/mask-erase.ts": { how: "decodeMaskVideoRle: withFfmpegSlot (the canvas model at the mask's size) around the stdout-read gray decode" },

@@ -47,7 +47,7 @@ export function buildYtAudioExtractionArgs(url: string, outputPath: string, prox
  * chain × the default → android client ladder over the shared pinned-binary
  * spawn. The naive single web-client `youtube-dl-exec` call this replaced died
  * in production the day YouTube's web client started requiring a JS runtime
- * (deno) the image does not carry; the android rung needs none, which is
+ * (deno) the image did not carry then; the android rung needs none, which is
  * why every OTHER audio path (trim-audio, workers/shared — hard android pins)
  * kept working while this one failed. The ladder is preferred over a hard pin:
  * a refused default rung costs one attempt, and the default rung follows

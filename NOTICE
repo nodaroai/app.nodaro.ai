@@ -45,12 +45,13 @@ Binaries bundled in the Docker image
 --------------------------------------------------------------------------------
 The published Docker image installs Debian packages for `ffmpeg` (GPL-2.0+ /
 LGPL-2.1+ depending on build configuration) and `aubio-tools` (GPL-3.0), plus
-`yt-dlp` (Unlicense) and the Caddy web server (Apache-2.0). All are separate,
-unmodified executables invoked as child processes — none is linked into
-Nodaro's code, which remains under the licenses described above. Distributing
-the image distributes those binaries; their corresponding source is available
-from Debian (`apt-get source ffmpeg aubio` — https://www.debian.org), from
-https://github.com/yt-dlp/yt-dlp, and from https://github.com/caddyserver/caddy.
+`yt-dlp` (Unlicense), the Deno runtime yt-dlp runs (MIT) and the Caddy web
+server (Apache-2.0). All are separate, unmodified executables invoked as child
+processes — none is linked into Nodaro's code, which remains under the licenses
+described above. Distributing the image distributes those binaries; their
+corresponding source is available from Debian (`apt-get source ffmpeg aubio` —
+https://www.debian.org), from https://github.com/yt-dlp/yt-dlp, from
+https://github.com/denoland/deno, and from https://github.com/caddyserver/caddy.
 The render worker additionally downloads Chrome Headless Shell (Chromium,
 BSD-3-Clause and other licenses) via `@remotion/renderer`.
 
