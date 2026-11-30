@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
-import { act, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 
@@ -21,8 +21,9 @@ vi.mock("@/lib/edition", async (orig) => ({
   isCloud: () => true,
   hasCredits: () => false,
 }))
+const signInWithGoogle = vi.hoisted(() => vi.fn(async () => {}))
 vi.mock("@/hooks/use-auth", () => ({
-  useAuth: () => ({ user: null, loading: false, signInWithGoogle: vi.fn(), signInWithEmail: vi.fn() }),
+  useAuth: () => ({ user: null, loading: false, signInWithGoogle, signInWithEmail: vi.fn() }),
 }))
 vi.mock("@/lib/supabase", () => ({
   createClient: () => ({ auth: { getUser: async () => ({ data: { user: null } }) } }),
@@ -36,6 +37,7 @@ import LoginPage from "../login/page"
 
 beforeEach(() => {
   header.mode = null
+  signInWithGoogle.mockClear()
   vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ providers: [] }) }) as Response))
 })
 afterEach(() => vi.unstubAllGlobals())
@@ -56,12 +58,56 @@ describe("the sign-in page under Nodaro's site header", () => {
     header.mode = "default"
     await open()
     expect(screen.getByTestId("site-header")).toHaveAttribute("data-public", "true")
-    expect(screen.getByRole("heading", { level: 1, name: "Visual workflows for AI video generation" })).toBeInTheDocument()
+    expect(screen.getByRole("heading", { level: 1, name: "Visual workflows for AI content creation" })).toBeInTheDocument()
     expect(screen.getByText("Connect models on a canvas, from prompt to final cut")).toBeInTheDocument()
     expect(screen.getByText("The leading image, video and audio models in one place")).toBeInTheDocument()
-    expect(screen.getByText("Reuse a workflow, or publish it as an app")).toBeInTheDocument()
+    expect(screen.getByText("Automate workflows and publish straight to your social accounts")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Get started free" })).toBeEnabled()
     expect(screen.queryByRole("button", { name: "Continue with Google" })).toBeNull()
+    // No title of its own over the button: the header's sign-in window carries one.
+    expect(screen.queryByRole("heading", { level: 2 })).toBeNull()
+  })
+
+  it("its button opens the header's sign-in window, and starts no sign-in of its own", async () => {
+    header.mode = "default"
+    const asked: unknown[] = []
+    const take = (event: Event) => {
+      asked.push((event as CustomEvent).detail)
+      event.preventDefault()
+    }
+    window.addEventListener("nodaro:open-sign-in", take)
+    try {
+      await open()
+      fireEvent.click(screen.getByRole("button", { name: "Get started free" }))
+      await act(async () => {})
+      expect(asked).toEqual([{ reason: "action" }])
+      expect(signInWithGoogle).not.toHaveBeenCalled()
+      expect(screen.getByRole("button", { name: "Get started free" })).toBeEnabled()
+    } finally {
+      window.removeEventListener("nodaro:open-sign-in", take)
+    }
+  })
+
+  it("a header that does not take the ask: the button goes to Google as before", async () => {
+    header.mode = "default"
+    await open()
+    fireEvent.click(screen.getByRole("button", { name: "Get started free" }))
+    await act(async () => {})
+    expect(signInWithGoogle).toHaveBeenCalledTimes(1)
+  })
+
+  it("without the site header the button never asks for the window", async () => {
+    const asked = vi.fn((event: Event) => event.preventDefault())
+    window.addEventListener("nodaro:open-sign-in", asked)
+    try {
+      await open()
+      fireEvent.click(screen.getByRole("button", { name: "Continue with Google" }))
+      await act(async () => {})
+      expect(asked).not.toHaveBeenCalled()
+      expect(signInWithGoogle).toHaveBeenCalledTimes(1)
+    } finally {
+      window.removeEventListener("nodaro:open-sign-in", asked)
+    }
   })
 
   it("no header: the page as it was", async () => {
@@ -69,6 +115,7 @@ describe("the sign-in page under Nodaro's site header", () => {
     expect(screen.queryByTestId("site-header")).toBeNull()
     expect(screen.getByRole("button", { name: "Continue with Google" })).toBeInTheDocument()
     expect(screen.queryByText("Connect models on a canvas, from prompt to final cut")).toBeNull()
+    expect(screen.getByRole("heading", { level: 2, name: "Sign in" })).toBeInTheDocument()
   })
 
   it("a deployment's own header is never shown on it", async () => {

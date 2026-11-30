@@ -606,7 +606,7 @@ export const en = {
   "header.units.meter": "{unit} left: {left} of {total}",
 
   // ── Auth / login ────────────────────────────────────────────────────────
-  "auth.tagline": "Visual workflows for AI video generation",
+  "auth.tagline": "Visual workflows for AI content creation",
   "auth.signIn": "Sign in",
   "auth.signInToServer": "Sign in to this server",
   "auth.selfHostedBadge": "SELF-HOSTED · {host}",
@@ -632,7 +632,7 @@ export const en = {
   "auth.getStartedFree": "Get started free",
   "auth.pitchPointCanvas": "Connect models on a canvas, from prompt to final cut",
   "auth.pitchPointModels": "The leading image, video and audio models in one place",
-  "auth.pitchPointReuse": "Reuse a workflow, or publish it as an app",
+  "auth.pitchPointAutomate": "Automate workflows and publish straight to your social accounts",
 
   // Welcome credits opt-in (popup + banner on the home tab, Cloud only)
   "welcome.eyebrow": "Welcome to Nodaro",

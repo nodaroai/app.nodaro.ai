@@ -25,12 +25,13 @@ import { whenActivated } from "@/lib/prerender"
 import { Check } from "lucide-react"
 import { SiteHeaderSlot } from "@/components/layout/site-header-slot"
 import { useSharedHeaderMode } from "@/lib/shared-header"
+import { openHeaderSignIn } from "@/lib/header-sign-in"
 import type { MessageKey } from "@/lib/i18n"
 
 const PENDING_PLAN_KEY = "nodaro_pending_plan"
 
 /** What the page says of Flow under Nodaro's site header, beside the sign-in. */
-const PITCH_POINTS: readonly MessageKey[] = ["auth.pitchPointCanvas", "auth.pitchPointModels", "auth.pitchPointReuse"]
+const PITCH_POINTS: readonly MessageKey[] = ["auth.pitchPointCanvas", "auth.pitchPointModels", "auth.pitchPointAutomate"]
 
 const noop = () => {}
 
@@ -263,6 +264,25 @@ export default function LoginPage() {
   // itself); a white-label or self-hosted deployment keeps the page as it was.
   const siteHeader = useSharedHeaderMode() === "default" && !window.opener
 
+  /** The plan picked on the pricing page outlives the sign-in, whichever way it goes. */
+  function keepPendingPlan() {
+    const plan = searchParams.get("plan")
+    if (plan) localStorage.setItem(PENDING_PLAN_KEY, plan)
+  }
+
+  // Under the site header the button opens the header's own sign-in window,
+  // the one every Nodaro product's "Log in" opens (the Google button, the
+  // product-updates box, the terms). The header reloads this page once the
+  // person is signed in, and the page then goes on to where they were going.
+  // A header that does not take the ask (not loaded yet, or one without the
+  // window) leaves the sign-in as it was: straight to Google.
+  function handleSiteSignIn() {
+    if (pending) return
+    keepPendingPlan()
+    if (openHeaderSignIn()) return
+    void handleGoogleSignIn()
+  }
+
   async function handleGoogleSignIn() {
     // One sign-in at a time: a double click would start two, and the second's
     // verifier would replace the first's. The ref holds before React re-renders
@@ -273,11 +293,7 @@ export default function LoginPage() {
     ownSignIn.current = true
     setError(null)
 
-    // Persist plan param through the OAuth redirect
-    const plan = searchParams.get("plan")
-    if (plan) {
-      localStorage.setItem(PENDING_PLAN_KEY, plan)
-    }
+    keepPendingPlan()
 
     try {
       await signInWithGoogle()
@@ -386,8 +402,10 @@ export default function LoginPage() {
         </div>
         )}
 
-        {/* Login card */}
-        <div className="rounded-xl border border-white/[0.08] bg-card/60 backdrop-blur-sm p-6 shadow-lg space-y-4">
+        {/* Login card. Under the site header it is the button and the line under it, with no
+            frame and no title: the header's sign-in window, which the button opens, carries its own. */}
+        <div className={siteHeader ? "space-y-4" : "rounded-xl border border-white/[0.08] bg-card/60 backdrop-blur-sm p-6 shadow-lg space-y-4"}>
+          {!siteHeader && (
           <div className="space-y-1.5">
             <h2 className="text-lg font-semibold">{isCloud() ? t("auth.signIn") : t("auth.signInToServer")}</h2>
             {!isCloud() && (
@@ -396,6 +414,7 @@ export default function LoginPage() {
               </p>
             )}
           </div>
+          )}
 
           {showEmailAuth && (
             <>
@@ -437,7 +456,7 @@ export default function LoginPage() {
             <Button
               variant={showEmailAuth ? "outline" : "default"}
               className="w-full"
-              onClick={handleGoogleSignIn}
+              onClick={siteHeader && !showEmailAuth ? handleSiteSignIn : handleGoogleSignIn}
               disabled={pending}
             >
               {pending ? t("auth.redirecting") : siteHeader && !showEmailAuth ? t("auth.getStartedFree") : t("auth.continueWithGoogle")}

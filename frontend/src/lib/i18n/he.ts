@@ -601,7 +601,7 @@ export const he: ChromeDict = {
   "header.units.meter": "{unit} שנותרו: {left} מתוך {total}",
 
   // Auth / login
-  "auth.tagline": "תהליכי עבודה חזותיים ליצירת וידאו בבינה מלאכותית",
+  "auth.tagline": "תהליכי עבודה חזותיים ליצירת תוכן בבינה מלאכותית",
   "auth.signIn": "התחברות",
   "auth.signInToServer": "התחברות לשרת זה",
   "auth.selfHostedBadge": "אירוח עצמי · {host}",
@@ -625,7 +625,7 @@ export const he: ChromeDict = {
   "auth.getStartedFree": "התחלה בחינם",
   "auth.pitchPointCanvas": "חברו מודלים על קנבס, מהפרומפט ועד לגרסה הסופית",
   "auth.pitchPointModels": "המודלים המובילים לתמונה, לווידאו ולאודיו במקום אחד",
-  "auth.pitchPointReuse": "השתמשו שוב בתהליך עבודה, או פרסמו אותו כאפליקציה",
+  "auth.pitchPointAutomate": "הפכו תהליכי עבודה לאוטומטיים ופרסמו ישירות לחשבונות הרשתות החברתיות שלכם",
   "auth.continueWithSso": "כניסה מאוחדת (SSO)",
   "auth.ssoExchanging": "מתבצעת כניסה…",
 
