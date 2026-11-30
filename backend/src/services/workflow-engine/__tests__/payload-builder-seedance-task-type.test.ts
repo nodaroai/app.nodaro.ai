@@ -1,4 +1,4 @@
-// @test-watches backend/src/services/workflow-engine/payload-builder.ts
+// @test-watches backend/src/services/workflow-engine/payload-builder.ts backend/src/lib/video-run-levers.ts
 /**
  * buildPayload: a video node's Seedance 2.5 reference task type.
  *
@@ -176,17 +176,24 @@ describe("guard: no lane requests a task type without its price arguments", () =
     expect(result).not.toHaveProperty("videoCreditIdArgs")
   })
 
-  it("the source has exactly the two known places that put the key on a payload", () => {
+  it("the source has exactly the known places that put the key on a payload", () => {
     const sites = writtenKeySites(readFileSync(join(HERE, "..", "payload-builder.ts"), "utf8"))
+    // The lanes' levers are shaped by one builder the run and its estimates share (lib/video-run-levers.ts).
+    const levers = writtenKeySites(readFileSync(join(HERE, "..", "..", "..", "lib", "video-run-levers.ts"), "utf8"))
     expect(
-      sites.map((site) => site.where),
+      [...sites.map((site) => site.where), ...levers.map((site) => `video-run-levers › ${site.where}`)],
       "A new place puts referenceTaskType on a payload. Build the lane's result through videoGenerationResult " +
         "(it returns the price arguments the executor re-prices from), or add a reasoned exemption here.",
     ).toStrictEqual([
       // videoGenerationResult: always returns the price arguments with it.
       "videoGenerationResult",
-      // The Video to Video node's Seedance edit (the exemption above).
-      'buildPayloadOf › case "video-to-video"',
+      // The Video to Video node's Seedance edit (the exemption above), whose
+      // levers the payload builder spreads from the shared builder.
+      "video-run-levers › seedanceVideoEditRun",
+      // An estimate's reading of a generation lane (never a payload the
+      // executor reserves): the value videoGenerationResult requests, by the
+      // same rule (`listedSeedanceTaskType`).
+      "video-run-levers › generationRun",
     ])
   })
 })

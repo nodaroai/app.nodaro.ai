@@ -78,6 +78,8 @@ vi.mock("../ffmpeg-utils.js", () => ({
 
 vi.mock("node:fs", () => ({
   promises: { writeFile: mocks.fsWriteFile },
+  // ytdlp-bin.ts asks whether the image's deno is installed (it is not, here).
+  existsSync: () => false,
 }))
 
 vi.mock("youtube-dl-exec", () => ({
@@ -801,6 +803,8 @@ describe("trimAudio", () => {
     await trimAudio({ videoUrl: url }, RIGHTS)
     expect(mocks.youtubedl).toHaveBeenCalled()
     expect(mocks.downloadFile).not.toHaveBeenCalled()
+    // The library spawns yt-dlp itself: its options carry deno as the only JS runtime.
+    expect(mocks.youtubedl.mock.calls[0][1]).toMatchObject({ noJsRuntimes: true, jsRuntimes: "deno" })
   })
 
   it("default audioFormat is mp3, encoded through the MP3 chain (mp3-encode.ts)", async () => {

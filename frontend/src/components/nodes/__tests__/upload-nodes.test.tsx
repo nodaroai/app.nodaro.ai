@@ -1,9 +1,19 @@
 import { describe, it, expect, vi } from "vitest"
 import { render, screen } from "@testing-library/react"
+import type { ComponentProps } from "react"
+import type * as XyFlow from "@xyflow/react"
+import type { NodeProps } from "@xyflow/react"
+import type * as PopoverUi from "@/components/ui/popover"
+import type * as BaseNodeModule from "../base-node"
+import type * as CachedImageModule from "@/components/ui/cached-image"
+import type * as AudioResultOverlayModule from "../audio-result-overlay"
+import { nodeProps } from "@/test-utils/typed-mocks"
+
+const { workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
 
 vi.mock("@xyflow/react", () => ({
   Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" },
-  Handle: ({ type, position, id }: any) => (
+  Handle: ({ type, position, id }: ComponentProps<typeof XyFlow.Handle>) => (
     <div data-testid={`handle-${type}-${id}`} data-type={type} data-position={position} />
   ),
   NodeResizer: () => null,
@@ -14,10 +24,10 @@ vi.mock("@xyflow/react", () => ({
 }))
 
 vi.mock("@/components/ui/popover", () => ({
-  Popover: ({ children }: any) => <>{children}</>,
-  PopoverAnchor: ({ children }: any) => <>{children}</>,
+  Popover: ({ children }: ComponentProps<typeof PopoverUi.Popover>) => <>{children}</>,
+  PopoverAnchor: ({ children }: ComponentProps<typeof PopoverUi.PopoverAnchor>) => <>{children}</>,
   PopoverContent: () => null,
-  PopoverTrigger: ({ children }: any) => <>{children}</>,
+  PopoverTrigger: ({ children }: ComponentProps<typeof PopoverUi.PopoverTrigger>) => <>{children}</>,
 }))
 
 vi.mock("@/hooks/use-handle-connections", () => ({
@@ -25,7 +35,7 @@ vi.mock("@/hooks/use-handle-connections", () => ({
 }))
 
 vi.mock("../base-node", () => ({
-  BaseNode: ({ children, label, category, credits, id, handles }: any) => (
+  BaseNode: ({ children, label, category, credits, id, handles }: ComponentProps<typeof BaseNodeModule.BaseNode>) => (
     <div
       data-testid="base-node"
       data-label={label}
@@ -33,7 +43,7 @@ vi.mock("../base-node", () => ({
       data-credits={credits}
       data-id={id}
     >
-      {handles?.filter((h: any) => !h.external).map((h: any) => (
+      {handles?.filter((h) => !h.external).map((h) => (
         <div
           key={`${h.type}-${h.id}`}
           data-testid={`handle-${h.type}-${h.id}`}
@@ -46,7 +56,7 @@ vi.mock("../base-node", () => ({
   ),
 }))
 
-function MockIcon(props: any) {
+function MockIcon(props: Record<string, unknown>) {
   return <span data-testid="mock-icon" {...props} />
 }
 
@@ -73,15 +83,14 @@ vi.mock("lucide-react", () => ({
 }))
 
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: (selector: any) =>
-    selector({
-      updateNodeData: () => {},
-      videoAutoplay: false,
-      openFreeCut: () => {},
-      openImageEdit: () => {},
-      edges: [],
-      nodes: [],
-    }),
+  useWorkflowStore: workflowStore({
+    updateNodeData: () => {},
+    videoAutoplay: false,
+    openFreeCut: () => {},
+    openImageEdit: () => {},
+    edges: [],
+    nodes: [],
+  }),
 }))
 
 vi.mock("@/hooks/use-upstream-url", () => ({
@@ -100,7 +109,9 @@ vi.mock("@/hooks/use-file-upload", () => ({
 }))
 
 vi.mock("@/components/ui/cached-image", () => ({
-  CachedImage: (props: any) => <img data-testid="cached-image" src={props.src} alt={props.alt} />,
+  CachedImage: ({ src, alt }: ComponentProps<typeof CachedImageModule.CachedImage>) => (
+    <img data-testid="cached-image" src={src} alt={alt} />
+  ),
 }))
 
 vi.mock("@/components/ui/image-lightbox", () => ({
@@ -124,7 +135,7 @@ vi.mock("@/components/editor/save-to-library-button", () => ({
 }))
 
 vi.mock("@/lib/utils", () => ({
-  cn: (...args: any[]) => args.filter(Boolean).join(" "),
+  cn: (...args: unknown[]) => args.filter(Boolean).join(" "),
   copyToClipboard: vi.fn(),
   computeDeleteResultUpdates: vi.fn().mockReturnValue({
     generatedResults: [],
@@ -133,7 +144,13 @@ vi.mock("@/lib/utils", () => ({
 }))
 
 vi.mock("../audio-result-overlay", () => ({
-  AudioResultOverlay: ({ url }: any) => <div data-testid="audio-overlay"><audio src={url} controls /></div>,
+  AudioResultOverlay: ({ url }: ComponentProps<typeof AudioResultOverlayModule.AudioResultOverlay>) => (
+    <div data-testid="audio-overlay">
+      <audio src={url} controls>
+        <track kind="captions" />
+      </audio>
+    </div>
+  ),
 }))
 
 import { UploadImageNode } from "../upload-image-node"
@@ -144,34 +161,19 @@ import { UploadAudioNode } from "../upload-audio-node"
 // Helpers
 // ---------------------------------------------------------------------------
 
-function renderImageNode(overrides: Record<string, unknown> = {}) {
-  const defaultProps = {
-    id: "node-1",
-    data: { label: "Upload Image" },
-    selected: false,
-    ...overrides,
-  } as any
-  return render(<UploadImageNode {...defaultProps} />)
+// Each helper's `data` replaces the default whole. It stays loose: the cases
+// render partial data (no assetId, url, filename, …) that the upload data types require.
+
+function renderImageNode(overrides: Partial<NodeProps> = {}) {
+  return render(<UploadImageNode {...nodeProps({ id: "node-1", type: "upload-image", data: { label: "Upload Image" }, selected: false, ...overrides })} />)
 }
 
-function renderVideoNode(overrides: Record<string, unknown> = {}) {
-  const defaultProps = {
-    id: "node-1",
-    data: { label: "Upload Video" },
-    selected: false,
-    ...overrides,
-  } as any
-  return render(<UploadVideoNode {...defaultProps} />)
+function renderVideoNode(overrides: Partial<NodeProps> = {}) {
+  return render(<UploadVideoNode {...nodeProps({ id: "node-1", type: "upload-video", data: { label: "Upload Video" }, selected: false, ...overrides })} />)
 }
 
-function renderAudioNode(overrides: Record<string, unknown> = {}) {
-  const defaultProps = {
-    id: "node-1",
-    data: { label: "Upload Audio" },
-    selected: false,
-    ...overrides,
-  } as any
-  return render(<UploadAudioNode {...defaultProps} />)
+function renderAudioNode(overrides: Partial<NodeProps> = {}) {
+  return render(<UploadAudioNode {...nodeProps({ id: "node-1", type: "upload-audio", data: { label: "Upload Audio" }, selected: false, ...overrides })} />)
 }
 
 // ---------------------------------------------------------------------------

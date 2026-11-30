@@ -4,21 +4,44 @@
 // not be made.
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { act, cleanup, render, screen, within } from "@testing-library/react"
+import type { ComponentProps } from "react"
+import type * as BaseNodeModule from "../base-node"
+import type * as NodeQuickStripModule from "../node-quick-strip"
+import type * as CachedImageModule from "@/components/ui/cached-image"
+import type * as UgcCreatorRunModule from "@/lib/ugc-creator-run"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
+import type { UgcCreatorData } from "@/types/nodes"
+import { dataFactory, nodeProps } from "@/test-utils/typed-mocks"
 
-const { store, strip, pick } = vi.hoisted(() => ({
-  store: { nodes: [] as unknown[], edges: [] as unknown[], updateNodeData: vi.fn(), isReadOnly: false },
-  strip: { props: undefined as undefined | Record<string, unknown> },
-  pick: vi.fn(),
-}))
+const { workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
+
+type StripProps = ComponentProps<typeof NodeQuickStripModule.NodeQuickStrip>
+/** The store's fields stay writable here: the tests flip `isReadOnly`. */
+type Writable<T> = { -readonly [K in keyof T]: T[K] }
+
+const { store, strip, pick } = vi.hoisted(() => {
+  // One object, handed to the selector by reference: a test's `store.isReadOnly = true` reaches it.
+  const store: Writable<Pick<WorkflowState, "nodes" | "edges" | "updateNodeData" | "isReadOnly">> = {
+    nodes: [],
+    edges: [],
+    updateNodeData: vi.fn<WorkflowState["updateNodeData"]>(),
+    isReadOnly: false,
+  }
+  return {
+    store,
+    strip: { props: undefined as StripProps | undefined },
+    pick: vi.fn<typeof UgcCreatorRunModule.pickUgcCreator>(),
+  }
+})
 
 vi.mock("@xyflow/react", () => ({
   Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" },
   Handle: () => null,
 }))
-vi.mock("../base-node", () => ({ BaseNode: ({ children, topToolbarContent }: any) => <div data-testid="base-node">{topToolbarContent}{children}</div> }))
+vi.mock("../base-node", () => ({ BaseNode: ({ children, topToolbarContent }: ComponentProps<typeof BaseNodeModule.BaseNode>) => <div data-testid="base-node">{topToolbarContent}{children}</div> }))
 vi.mock("../handle-with-popover", () => ({ HandleWithPopover: () => null, HANDLE_COLORS: { look: "#000", image: "#000" } }))
 vi.mock("../node-quick-strip", () => ({
-  NodeQuickStrip: (props: Record<string, any>) => {
+  NodeQuickStrip: (props: StripProps) => {
     strip.props = props
     return <div data-testid="strip">{props.children}</div>
   },
@@ -27,9 +50,9 @@ vi.mock("../editable-node-label", () => ({ EditableNodeLabel: () => null }))
 vi.mock("../node-job-progress", () => ({ NodeJobProgress: () => <span>progress</span> }))
 vi.mock("../ugc-node-pips", () => ({ UgcInputPips: () => null, ugcNodeHandles: () => [], ugcPipTop: () => 0 }))
 vi.mock("lucide-react", () => new Proxy({}, { get: (_t, prop) => (typeof prop === "string" && prop !== "then" ? () => null : undefined), has: () => true }))
-vi.mock("@/hooks/use-workflow-store", () => ({ useWorkflowStore: (selector: any) => selector(store) }))
+vi.mock("@/hooks/use-workflow-store", () => ({ useWorkflowStore: workflowStore(store) }))
 vi.mock("@/hooks/use-upstream-image-aspect", () => ({ useUpstreamImageAspect: () => undefined }))
-vi.mock("@/components/ui/cached-image", () => ({ CachedImage: (p: { src: string; alt: string }) => <img src={p.src} alt={p.alt} /> }))
+vi.mock("@/components/ui/cached-image", () => ({ CachedImage: (p: ComponentProps<typeof CachedImageModule.CachedImage>) => <img src={p.src} alt={p.alt} /> }))
 vi.mock("@/lib/ugc-creator-run", () => ({ pickUgcCreator: pick }))
 
 import { UgcCreatorNode } from "../ugc-creator-node"
@@ -40,8 +63,18 @@ const t = (key: Parameters<typeof translate>[1], vars?: Record<string, string | 
 const rec = (u: string) => ({ v: 1, kind: "sampled", gender: "woman", identityImages: [u], traits: { t: 1 } })
 const PAIR = [{ imageUrl: "https://cdn.example/a.png", record: rec("https://cdn.example/a.png") }, { imageUrl: "https://cdn.example/b.png", record: rec("https://cdn.example/b.png") }]
 
-function renderNode(data: Record<string, unknown>) {
-  return render(<UgcCreatorNode {...({ id: "c", data: { label: "UGC Creator", source: "sampled", gender: "woman", keepResult: false, ...data }, selected: false } as any)} />)
+const ugcCreatorData = dataFactory<UgcCreatorData>({
+  label: "UGC Creator",
+  source: "sampled",
+  gender: "woman",
+  keepResult: false,
+  // required by UgcCreatorData; the node's defaultData value, which the node does not read.
+  fieldMappings: {},
+})
+
+/** Renders the node with `data` merged over the defaults. */
+function renderNode(data: Partial<UgcCreatorData>) {
+  return render(<UgcCreatorNode {...nodeProps({ id: "c", type: "ugc-creator", data: ugcCreatorData(data) })} />)
 }
 
 afterEach(() => {
@@ -76,7 +109,8 @@ describe("UGC Creator's card while its options wait", () => {
   })
 
   it("while a run is starting (pending), the options stay in view but cannot be picked", () => {
-    renderNode({ candidates: PAIR, executionStatus: "pending" })
+    // "pending" is the store's runtime-only status before a run starts; the data type's union leaves it out.
+    renderNode({ candidates: PAIR, executionStatus: "pending" as unknown as UgcCreatorData["executionStatus"] })
     const uses = screen.getAllByText(t("ugc.creator.useThis")).map((b) => b.closest("button") as HTMLButtonElement)
     expect(uses).toHaveLength(2)
     expect(uses.every((b) => b.disabled)).toBe(true)
@@ -109,7 +143,7 @@ describe("UGC Creator's card while its options wait", () => {
     screen.getAllByText(t("ugc.creator.useThis"))[1]!.closest("button")!.focus()
     screen.getAllByText(t("ugc.creator.useThis"))[1]!.click()
     // The store took the options away and kept the picked creator.
-    view.rerender(<UgcCreatorNode {...({ id: "c", data: { label: "UGC Creator", source: "sampled", gender: "woman", keepResult: true, generatedImageUrl: "https://cdn.example/b.png", executionStatus: "completed" }, selected: false } as any)} />)
+    view.rerender(<UgcCreatorNode {...nodeProps({ id: "c", type: "ugc-creator", data: { label: "UGC Creator", source: "sampled", gender: "woman", keepResult: true, generatedImageUrl: "https://cdn.example/b.png", executionStatus: "completed" } })} />)
     expect(document.activeElement).toBe(screen.getByTestId("ugc-creator-preview"))
   })
 

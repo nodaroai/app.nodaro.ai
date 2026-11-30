@@ -1,38 +1,42 @@
 import { describe, it, expect, vi, afterEach } from "vitest"
 import { render, cleanup, fireEvent } from "@testing-library/react"
+import type { ComponentProps, CSSProperties } from "react"
+import type * as XyFlow from "@xyflow/react"
+
+const { selectorStore, workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
 
 // AnimatedFlowEdge pulls BaseEdge / EdgeLabelRenderer / the path helpers /
 // useStore from @xyflow/react. We mock the whole module to exactly the surface
 // the component touches: BaseEdge becomes a real <path> carrying the computed
 // `style` + `path` (so the inert-stroke / dash / opacity logic is observable),
 // EdgeLabelRenderer is a passthrough, the path helpers return a deterministic
-// tuple, and useStore feeds a zoom of 1. This isolates the styling decision
+// tuple, useStore feeds a zoom of 1, and Position gives the edge its sides. This isolates the styling decision
 // this task changed from React Flow's internal edge/node registration. Mocking
 // (rather than a real ReactFlowProvider) avoids the real BaseEdge's
 // useInternalNode + registered-edge-in-store requirements, which a bare
 // provider can't supply for a standalone edge rendered outside <ReactFlow>.
 const FAKE_PATH = "M0,0 L10,10"
 vi.mock("@xyflow/react", () => ({
-  BaseEdge: ({ path, style, id }: any) => (
+  Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" },
+  BaseEdge: ({ path, style, id }: ComponentProps<typeof XyFlow.BaseEdge>) => (
     <path data-testid="base-edge" data-edge-id={id} d={path} style={style} />
   ),
   // The real EdgeLabelRenderer portals children OUT of the <svg> into an HTML
   // overlay div, so a passthrough fragment is the faithful, namespace-safe stub
   // (a literal <div> here would be invalid inside our SVG-namespaced container).
-  EdgeLabelRenderer: ({ children }: any) => <>{children}</>,
+  EdgeLabelRenderer: ({ children }: ComponentProps<typeof XyFlow.EdgeLabelRenderer>) => <>{children}</>,
   getBezierPath: () => [FAKE_PATH, 5, 5],
   getSmoothStepPath: () => [FAKE_PATH, 5, 5],
-  useStore: (sel: any) => sel({ transform: [0, 0, 1] }),
+  useStore: selectorStore<Pick<XyFlow.ReactFlowState, "transform">>({ transform: [0, 0, 1] }),
 }))
 
 // Zustand store — the edge only reads deleteEdge / updateEdgeData / hoveredEdgeId.
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: (selector: any) =>
-    selector({
-      deleteEdge: () => {},
-      updateEdgeData: () => {},
-      hoveredEdgeId: null,
-    }),
+  useWorkflowStore: workflowStore({
+    deleteEdge: () => {},
+    updateEdgeData: () => {},
+    hoveredEdgeId: null,
+  }),
 }))
 
 // describeEdgeBehavior is only used for the (label-gated) Radix tooltip text;
@@ -48,14 +52,15 @@ vi.mock("../workflow-editor/use-edge-insert-animation", () => ({
   useEdgeInsertAnimation: () => ({ style: {} }),
 }))
 
+import { Position } from "@xyflow/react"
 import { AnimatedFlowEdge } from "../animated-flow-edge"
 import { edgeModeMenu } from "../edge-mode-menu"
 
-type EdgeData = Record<string, unknown>
+type EdgeData = NonNullable<ComponentProps<typeof AnimatedFlowEdge>["data"]>
 
 afterEach(() => cleanup())
 
-function renderEdge(opts: { data?: EdgeData; selected?: boolean; style?: Record<string, unknown> } = {}) {
+function renderEdge(opts: { data?: EdgeData; selected?: boolean; style?: CSSProperties } = {}) {
   const { data, selected = false, style = { stroke: "#888888", strokeWidth: 2 } } = opts
   // Edges render their <path>/<title> children inside React Flow's <svg>. Render
   // into an SVG-namespaced container so the SVG namespace is correct — otherwise
@@ -72,14 +77,13 @@ function renderEdge(opts: { data?: EdgeData; selected?: boolean; style?: Record<
       sourceY={0}
       targetX={100}
       targetY={0}
-      sourcePosition={"right" as any}
-      targetPosition={"left" as any}
-      style={style as any}
-      data={data as any}
+      sourcePosition={Position.Right}
+      targetPosition={Position.Left}
+      style={style}
+      data={data}
       selected={selected}
-      {...({} as any)}
     />,
-    { container: svg as unknown as HTMLElement },
+    { container: svg },
   )
 }
 

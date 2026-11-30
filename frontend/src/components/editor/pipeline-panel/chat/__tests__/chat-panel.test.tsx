@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
-import { render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 
@@ -134,5 +134,29 @@ describe("ChatPanel", () => {
     await waitFor(() =>
       expect(screen.getByTestId("chat-panel-resize-handle")).toBeInTheDocument(),
     )
+  })
+
+  it("resizes from the keyboard: the handle is a slider of the panel's width", async () => {
+    window.localStorage.setItem("nodaro-pipeline-chat-width", "400")
+    wrap(<ChatPanel pipelineId="p1" stage="script" />)
+    const handle = await screen.findByRole("separator", { name: "Chat panel width" })
+    expect(handle).toHaveAttribute("tabindex", "0")
+    expect(handle).toHaveAttribute("aria-valuenow", "400")
+    const panel = screen.getByTestId("chat-panel")
+
+    fireEvent.keyDown(handle, { key: "ArrowUp" })
+    expect(panel.style.width).toBe("416px")
+    // In a left-to-right page the free edge is on the left: Left widens.
+    fireEvent.keyDown(handle, { key: "ArrowLeft" })
+    expect(panel.style.width).toBe("432px")
+    fireEvent.keyDown(handle, { key: "ArrowRight" })
+    expect(panel.style.width).toBe("416px")
+    fireEvent.keyDown(handle, { key: "End" })
+    expect(panel.style.width).toBe("640px")
+    expect(handle).toHaveAttribute("aria-valuenow", "640")
+    fireEvent.keyDown(handle, { key: "PageUp" })
+    expect(panel.style.width).toBe("640px")
+    fireEvent.keyDown(handle, { key: "Home" })
+    expect(panel.style.width).toBe("280px")
   })
 })

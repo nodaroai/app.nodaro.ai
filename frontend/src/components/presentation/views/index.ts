@@ -1,4 +1,4 @@
-export { HorizontalView } from "./horizontal-view"
+export { HorizontalView, SPLIT_MIN, SPLIT_MAX } from "./horizontal-view"
 export { VerticalView } from "./vertical-view"
 export { GalleryView } from "./gallery-view"
 export { FullscreenView } from "./fullscreen-view"

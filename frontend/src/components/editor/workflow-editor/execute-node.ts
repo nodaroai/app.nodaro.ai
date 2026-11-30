@@ -222,7 +222,6 @@ import {
   addCaptionsApi,
   mixAudioApi,
   combineAudioApi,
-  generateImage,
   createReferenceBoard,
   generateVideoPro,
   continueGenerateVideoPro,
@@ -311,7 +310,6 @@ import { formatNumber } from "@/lib/i18n/format";
 import { confirmNodeLink, hasOwnLinkBox, isNodeLinkRightsTicked } from "@/lib/node-link-rights";
 import { previewSingleRunRefusal } from "./preview-gate";
 import { completeAsPassThrough } from "./pass-through";
-import { resolveTemplate, applyTemplate } from "@/lib/prompt-templates";
 import {
   LLM_FEATURE_DEFAULTS
 } from "@nodaro/shared/llm-models"
@@ -328,8 +326,7 @@ import {
   entityImageUrl,
   characterMentionableAssetArrays,
   wiredCharacterVideoUrls,
-  expandExtraRefsToConnectedReferences,
-  type ExtraRefCharacterContext
+  expandExtraRefsToConnectedReferences
 } from "@nodaro/shared/entities"
 import { applyPromptAffixes, appendPromptHints, composeNegative, computeNodePrompt, computeScriptTopic, computeLlmChatFields, NODE_PROMPT_CANDIDATE_FIELDS } from "@nodaro/prompts/prompt-fields"
 import { buildExtraRefCharacterContextLookup } from "@/lib/extra-ref-character-context";
@@ -348,7 +345,6 @@ import { scene3DAdvancedEngines } from "@/lib/scene3d-pro-availability"
 import { analyzablePickerHint } from "@/lib/picker-labels";
 import { useLocaleStore } from "@/lib/locale-store";
 import { getGenerateTextTemplate } from "@/lib/generate-text-templates";
-import { buildScenePrompt } from "@/lib/prompt-builder";
 import type {
   SceneNodeType,
   WorkflowNode,
@@ -446,7 +442,6 @@ import type {
   ObjectNodeData,
   CreatureNodeData,
   LocationNodeData,
-  SceneNodeDataType,
   CombineTextNodeData,
   SplitTextData,
   PreviewNodeData,
@@ -460,7 +455,6 @@ import type {
   ContentRecipeNodeData,
   ContentIdeasNodeData,
   VideoAuditNodeData,
-  SubWorkflowData,
   SocialMediaFormatData,
   SocialPostData,
   SaveToStorageData,
@@ -479,7 +473,6 @@ import type {
   ExtractFieldNodeData,
   JsonProcessNodeData,
   FilterListNodeData,
-  FilterListCondition,
   RouterNodeData,
   DeduplicateNodeData,
   MergeListsNodeData,
@@ -505,7 +498,7 @@ import { promptCreditsShortfall } from "./credits-shortfall";
 import { jobGoneMessage, shouldStopPolling } from "./poll-connection";
 import { iterationIdempotencyKey } from "@/lib/idempotency-key";
 import { PLATFORM_SPECS } from "@/lib/social-media-specs";
-import { extractNodeOutput, collectMediaAssets, buildAutoComposition, collectAncestorRefs, IMAGE_SOURCE_TYPES, VIDEO_SOURCE_TYPES_FOR_RENDER, AUDIO_SOURCE_TYPES, VIDEO_URL_RE } from "./execution-graph";
+import { extractNodeOutput, collectMediaAssets, buildAutoComposition, collectAncestorRefs, VIDEO_URL_RE } from "./execution-graph";
 import { runScene3DJob } from "./scene3d-execution";
 import { resolveScene3DReferences, checkScene3DReferenceLimit } from "@/lib/scene3d/references";
 import { planRevisionId } from "@/lib/scene3d/plan-view";

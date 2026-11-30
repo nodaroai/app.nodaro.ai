@@ -384,6 +384,15 @@ describe("POST /v1/app/:slug/runs/:runId/resume", () => {
       expect(res.statusCode).toBe(402)
       nothingWritten()
     })
+
+    it.each([false, true])("a step holding a routed video node its route cannot take (dryRun %s): refused with the refusal's 422 and reason, never a 500, nothing created", async (dryRun) => {
+      const { RouteCannotTakeRequestError } = await import("../../lib/video-route-refusal.js")
+      mocks.price.mockRejectedValue(new RouteCannotTakeRequestError("seedance-2-5:auto:720p", "size_or_length", "not-accepted:duration-out-of-range"))
+      const res = await post(dryRun ? { dryRun: true, reviewer: "app" } : { reviewer: "app" })
+      expect(res.statusCode).toBe(422)
+      expect(res.json().error).toMatchObject({ code: "route_cannot_take_request", reason: "size_or_length", identifier: "seedance-2-5:auto:720p" })
+      nothingWritten()
+    })
   })
 })
 

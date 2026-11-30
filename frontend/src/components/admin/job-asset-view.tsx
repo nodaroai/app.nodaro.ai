@@ -77,6 +77,7 @@ function renderAsset(asset: ExtractedAsset, sizes: Sizes) {
   switch (asset.kind) {
     case "video":
       return (
+        // eslint-disable-next-line jsx-a11y/media-has-caption -- a job's output video, shown to an admin; no captions exist for it
         <video
           controls
           preload="metadata"

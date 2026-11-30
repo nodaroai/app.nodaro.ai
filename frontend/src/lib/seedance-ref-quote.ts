@@ -13,6 +13,12 @@
  * nodes) with a clip wired into a reference-video handle, and Video to Video's
  * Seedance edit lane (its source clip IS reference video 1).
  *
+ * A model an admin may put on the alternate route (`isRoutableVideoModel`,
+ * the shared list) is asked for its Run even without a clip its price follows
+ * (MAGI-2, whose runs are priced on their output seconds alone on either
+ * route): only the server knows which route the run takes, so the Run button
+ * shows the server's figure for the run.
+ *
  * The request is also a string — its quote key, `seedance-ref-quote:<json>` —
  * so the run estimate reads and prefetches it through the same price cache as
  * every model id (`hooks/use-model-credit-cost.ts` routes the prefix to the
@@ -52,10 +58,10 @@ import {
 } from "@nodaro/shared/video"
 import { wiredCharacterVideoUrls } from "@nodaro/shared/entities"
 import { hasFeature } from "@nodaro/shared/model-catalog"
-import { bypassTeleports } from "@nodaro/render-rules"
+import { bypassTeleports, isRoutableVideoModel, routedRunBillsReferenceVideoSeconds } from "@nodaro/render-rules"
 import { computeNodePrompt } from "@nodaro/prompts/prompt-fields"
 import { buildNodeRefMap } from "@/lib/node-refs"
-import { assembleVideoPrompt, expandWiredCharacterRefsForVideo } from "@/lib/video-prompt-assembly"
+import { expandWiredCharacterRefsForVideo } from "@/lib/video-prompt-assembly"
 import { resolveNodeInputs } from "@/components/editor/workflow-editor/node-input-resolver"
 import { seedanceRefQuoteKey } from "@/lib/seedance-ref-quote-key"
 import { sendsReferenceVideo } from "@/lib/audio-reference-handles"
@@ -65,6 +71,28 @@ export { SEEDANCE_REF_QUOTE_PREFIX, seedanceRefQuoteKey, isSeedanceRefQuoteKey, 
 const VIDEO_GENERATION_TYPES = new Set(["generate-video", "image-to-video", "text-to-video"])
 
 const NO_RERUNS: ReadonlySet<string> = new Set()
+
+/**
+ * The prompt a run quote is asked with. A video run's price never follows its
+ * prompt's words (the route bills seconds; the default rows are per model,
+ * length and size), but its run route refuses a body without one, so the quote
+ * sends this stand-in: the price shows while the prompt is empty, and typing
+ * it asks nothing new. A prompt the run itself refuses (empty, too long) is
+ * the run's to refuse.
+ */
+export const QUOTE_PROMPT_STAND_IN = "A video."
+
+/**
+ * Whether a Run of `provider` with NO reference clip still asks the server for
+ * the run's own price (`/v1/quote`): the Seedance 2 family, and every model an
+ * admin may route (the shared list, MAGI-2 too). The listed row cannot stand in
+ * for it there: a listing names the model-level route only, while a run is held
+ * at its own service's route (an admin may route the model for one service and
+ * not another) and that route's own factor.
+ */
+function asksServerWithoutClips(provider: string | undefined): boolean {
+  return isSeedance2Provider(provider) || isRoutableVideoModel(provider)
+}
 
 /**
  * The quote request for `storedNode`, or undefined when its price does not
@@ -113,7 +141,7 @@ export function seedanceRefQuoteRequest(
   // wired as a reference video (the run sends it as the character only).
   const subjectsPriced = !!soundtrackProvider && videoCharacterClipsBilledAsReferenceVideo(soundtrackProvider)
   const subjectClips = subjectsPriced ? runSubjectClips : []
-  if (clipEdges.length === 0 && !soundtrack && subjectClips.length === 0 && !(forRun && isSeedance2Provider(soundtrackProvider))) return undefined
+  if (clipEdges.length === 0 && !soundtrack && subjectClips.length === 0 && !(forRun && asksServerWithoutClips(soundtrackProvider))) return undefined
 
   let provider: string
   let resolution: string | undefined
@@ -130,7 +158,12 @@ export function seedanceRefQuoteRequest(
     resolution = data.v2vResolution as string | undefined
     duration = VIDEO_DURATION_AUTO
   }
-  if (!billsReferenceVideoSeconds(provider)) return undefined
+  // Whether the price follows the clips: on the default route, or on the
+  // alternate route (`routedRunBillsReferenceVideoSeconds`, the shared list).
+  const billsClips = billsReferenceVideoSeconds(provider) || routedRunBillsReferenceVideoSeconds(provider)
+  // A routable model's Run is priced by the server whatever its clips (only it knows the route).
+  const routable = isRoutableVideoModel(provider)
+  if (!billsClips && !(forRun && routable)) return undefined
 
   // Resolve only the wires whose clip is already what the run will send.
   const stale = new Set(clipEdges.filter((e) => rerunIds.has(e.source)).map((e) => e.id))
@@ -139,10 +172,11 @@ export function seedanceRefQuoteRequest(
   const wiredUrls = isGeneration
     ? (inputs.referenceVideoUrls ?? []).filter((u): u is string => typeof u === "string" && u.length > 0)
     : inputs.videoUrl ? [inputs.videoUrl] : []
-  const unknown = Math.max(0, clipEdges.length - wiredUrls.length)
+  // A clip not produced yet moves the price only where the price follows the clips.
+  const unknown = billsClips ? Math.max(0, clipEdges.length - wiredUrls.length) : 0
   const pricedWiredUrls = subjectsPriced ? wiredUrls : wiredUrls.filter((u) => !runSubjectClips.includes(u))
   const urls = [...pricedWiredUrls, ...subjectClips.filter((c) => !pricedWiredUrls.includes(c))]
-  if (urls.length === 0 && unknown === 0 && !soundtrack && !(forRun && isSeedance2Provider(provider))) return undefined
+  if (urls.length === 0 && unknown === 0 && !soundtrack && !(forRun && asksServerWithoutClips(provider))) return undefined
   const soundtrackAudioUrl = soundtrack
     ? (inputs.referenceAudioUrls ?? []).find((u): u is string => typeof u === "string" && u.length > 0)
     : undefined
@@ -158,11 +192,10 @@ export function seedanceRefQuoteRequest(
   let runQuote: SeedanceRefEstimateRequest["runQuote"]
   const start = inputs.startFrameUrl ?? inputs.imageUrl
   const imageMode = type === "image-to-video" || (type === "generate-video" && Boolean(start || inputs.endFrameUrl))
-  if (forRun && isSeedance2Provider(provider) && unknown === 0) {
+  if (forRun && routable && unknown === 0) {
     const runType = !isGeneration ? "video-to-video" : imageMode ? "generate-video" : "text-to-video"
-    const prompt = assembleVideoPrompt(type, { node, nodes, edges, refMap: buildNodeRefMap(node.id, nodes, edges), inputs })
     const params: Record<string, unknown> = {
-      provider, prompt: prompt || inputs.prompt,
+      provider, prompt: QUOTE_PROMPT_STAND_IN,
       ...(resolution ? { resolution } : {}), ...(isGeneration && duration !== undefined ? { duration } : {}),
       ...(start && imageMode ? { imageUrl: start } : {}), ...(inputs.endFrameUrl ? { endFrameUrl: inputs.endFrameUrl } : {}),
       ...(isGeneration ? { referenceVideoUrls: urls } : { videoUrl: urls[0] }),
@@ -180,10 +213,13 @@ export function seedanceRefQuoteRequest(
     ...(resolution !== undefined ? { resolution } : {}),
     ...(duration !== undefined ? { duration } : {}),
     ...(data.draft === true ? { draft: true } : {}),
-    ...(taskType ? { referenceTaskType: taskType } : forRun && !isGeneration && !runQuote ? { referenceTaskType: "edit" as const } : {}),
+    // Video to Video's edit lane requests `edit` (beside a run quote too: its prompt-free fallback is the edit).
+    ...(taskType ? { referenceTaskType: taskType } : forRun && !isGeneration ? { referenceTaskType: "edit" as const } : {}),
     referenceVideoUrls: urls,
     ...(runQuote ? { runQuote } : {}),
-    ...(forRun && !runQuote && isSeedance2Provider(provider) ? {
+    // The routed request's service and levers: what the prompt-free reference-video
+    // estimate of this request reads (asked when the run quote fails for a moment).
+    ...(forRun && routable ? {
       routeService: imageMode && Array.isArray(data.dialogue) && data.dialogue.length > 0 && data.characterVoices ? "voiced-video" as const : imageMode ? "image-to-video" as const : "text-to-video" as const,
       ...(typeof data.seed === "number" ? { seed: data.seed } : {}),
       ...(data.webSearch === true || data.nsfwChecker === true ? { unsupportedSettings: true } : {}),
@@ -278,7 +314,7 @@ export function seedanceRefQuoteKeyFor(
     if (typeof provider !== "string" || !(node.type === "lip-sync" ? isSeedance2Provider(provider) : isSeedanceExtendProvider(provider))) return undefined
     const inputs = resolveNodeInputs(effective, nodes as WorkflowNode[], bypassTeleports(nodes as WorkflowNode[], edges as WorkflowEdge[]) as WorkflowEdge[])
     const params: Record<string, unknown> = {
-      provider, prompt: inputs.prompt ?? data.prompt, resolution: data.resolution,
+      provider, prompt: QUOTE_PROMPT_STAND_IN, resolution: data.resolution,
       ...(node.type === "lip-sync" ? { imageUrl: inputs.imageUrl, audioUrl: inputs.audioUrl, seed: data.seed }
         : { videoUrl: inputs.videoUrl, duration: data.duration, referenceImageUrls: inputs.referenceImageUrls }),
     }

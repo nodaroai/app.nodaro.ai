@@ -57,6 +57,7 @@ const TABLE: Case[] = [
   ["cast-swap-stylerefs:R:0", "image-to-image", 1, step("Styled role picture", "styled-picture", 0), false, "styleRefs"],
   ["cast-swap-stylerefs:R:3:retry1", "image-to-image", 1, step("Styled role picture", "styled-picture", 3), false, "styleRefs"],
   ["cast-swap-llm:R:photo-labels:1:1:0a1b2c3d", "llm-chat", 1, step("Photo labels", "labels", 1), false, "references"],
+  ["cast-swap-llm:R:worn-items:1:1:0a1b2c3d", "llm-chat", 1, step("Worn items", "labels", 1), false, "references"],
   ["cast-swap-llm:R:engine-prompt:run:1:0a1b2c3d", "llm-chat", 1, step("Engine prompt", "engine-prompt"), false, "prompt"],
   ["cast-swap-llm:R:clip-body-pick:run:1:0a1b2c3d", "llm-chat", 1, step("Body from the clip — frame pick", "clip-body-llm"), false, "references"],
   ["cast-swap-llm:R:clip-body-describe:run:1:0a1b2c3d", "llm-chat", 1, step("Body from the clip — words", "clip-body-llm"), false, "references"],
@@ -228,6 +229,7 @@ describe("reusedOf", () => {
         [
           entry("reference-sheet", { role: 1 }),
           entry("photo-labels", { role: 0 }),
+          entry("worn-items", { role: 1 }),
           entry("clip-body-picture", { role: 2 }),
           entry("styled-picture", { role: 0 }),
           entry("vocals"),
@@ -240,6 +242,7 @@ describe("reusedOf", () => {
     ).toEqual([
       { step: "reference-sheet", name: "Reference sheet (kept)", role: 1, jobId: null, count: 1, quoteLine: "references" },
       { step: "photo-labels", name: "Photo labels (kept)", role: 0, jobId: null, count: 1, quoteLine: "references" },
+      { step: "worn-items", name: "Worn items (kept)", role: 1, jobId: null, count: 1, quoteLine: "references" },
       { step: "clip-body-picture", name: "Body from the clip — picture (kept)", role: 2, jobId: null, count: 1, quoteLine: "references" },
       { step: "styled-picture", name: "Styled role picture (kept)", role: 0, jobId: null, count: 1, quoteLine: "styleRefs" },
       { step: "vocals", name: "Vocals split (kept vocals)", role: null, jobId: null, count: 1, quoteLine: "referenceAudio" },

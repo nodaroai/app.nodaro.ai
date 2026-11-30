@@ -40,7 +40,7 @@ function UploadAudioNodeComponent({ id, data, selected }: NodeProps) {
   const [previewOpen, setPreviewOpen] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData)
-  const { upload, isUploading, uploadError, clearError, storageExceeded, clearStorageExceeded } = useFileUpload()
+  const { isUploading, uploadError, clearError, storageExceeded, clearStorageExceeded } = useFileUpload()
   const mediaEditor = useMediaEditor({
     onComplete: async (results) => {
       const result = results[0]

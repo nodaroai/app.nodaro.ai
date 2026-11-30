@@ -1,5 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { render, screen, fireEvent } from "@testing-library/react"
+import type { ComponentProps } from "react"
+import type * as CachedImageModule from "@/components/ui/cached-image"
+import type * as AssetQueries from "@/hooks/queries/use-assets-queries"
+import type { DbCreature, DbObject } from "@/lib/api"
 
 vi.mock("lucide-react", () => new Proxy({}, {
   // Any icon name resolves to a null component — the rich picker-ui package
@@ -9,19 +13,21 @@ vi.mock("lucide-react", () => new Proxy({}, {
 }))
 
 vi.mock("@/components/ui/cached-image", () => ({
-  CachedImage: (props: any) => <img alt={props.alt} src={props.src} />,
+  CachedImage: (props: ComponentProps<typeof CachedImageModule.CachedImage>) => <img alt={props.alt} src={props.src} />,
 }))
 
 vi.mock("@/hooks/use-auth", () => ({
   useAuth: () => ({ user: { id: "user-1" } }),
 }))
 
-type AssetQueryResult = { data: any[]; isLoading: boolean; error: unknown }
-const useCharactersMock = vi.fn<() => AssetQueryResult>(() => ({ data: [], isLoading: false, error: null }))
-const useObjectsMock = vi.fn<() => AssetQueryResult>(() => ({ data: [], isLoading: false, error: null }))
-const useCreaturesMock = vi.fn<() => AssetQueryResult>(() => ({ data: [], isLoading: false, error: null }))
-const useLocationsMock = vi.fn<() => AssetQueryResult>(() => ({ data: [], isLoading: false, error: null }))
-const useFacesMock = vi.fn<() => AssetQueryResult>(() => ({ data: [], isLoading: false, error: null }))
+/** What the modal reads of an asset list query, typed by the real hook. */
+type ListRead<Hook extends (...args: never[]) => { data: unknown; isLoading: boolean; error: unknown }> =
+  Pick<ReturnType<Hook>, "data" | "isLoading" | "error">
+const useCharactersMock = vi.fn<() => ListRead<typeof AssetQueries.useCharacters>>(() => ({ data: [], isLoading: false, error: null }))
+const useObjectsMock = vi.fn<() => ListRead<typeof AssetQueries.useObjects>>(() => ({ data: [], isLoading: false, error: null }))
+const useCreaturesMock = vi.fn<() => ListRead<typeof AssetQueries.useCreatures>>(() => ({ data: [], isLoading: false, error: null }))
+const useLocationsMock = vi.fn<() => ListRead<typeof AssetQueries.useLocations>>(() => ({ data: [], isLoading: false, error: null }))
+const useFacesMock = vi.fn<() => ListRead<typeof AssetQueries.useFaces>>(() => ({ data: [], isLoading: false, error: null }))
 
 vi.mock("@/hooks/queries/use-assets-queries", () => ({
   useCharacters: () => useCharactersMock(),
@@ -33,12 +39,50 @@ vi.mock("@/hooks/queries/use-assets-queries", () => ({
 
 import { AssetSelectionModal } from "../asset-selection-modal"
 
-const FOX = {
+const FOX: DbCreature = {
   id: "cre-1",
   name: "Red Fox",
   species: "red fox",
   sourceImageUrl: "https://example.com/fox.png",
   description: "a sly fox",
+  // required by DbCreature, absent from this fixture (the modal reads none of them)
+  userId: "user-1",
+  nodeId: "n1",
+  projectId: null,
+  category: null,
+  style: null,
+  angles: [],
+  poses: [],
+  variations: [],
+  motionClips: [],
+  referencePhotos: [],
+  canonicalDescription: "",
+  styleLock: false,
+  voice: null,
+  createdAt: "2026-01-01",
+  updatedAt: "2026-01-01",
+}
+
+const SWORD: DbObject = {
+  id: "obj-1",
+  name: "Sword",
+  sourceImageUrl: "https://example.com/sword.png",
+  description: "",
+  // required by DbObject, absent from this fixture (the modal reads none of them)
+  userId: "user-1",
+  nodeId: "n2",
+  projectId: null,
+  category: null,
+  style: null,
+  angles: [],
+  materials: [],
+  variations: [],
+  motionClips: [],
+  referencePhotos: [],
+  canonicalDescription: "",
+  styleLock: false,
+  createdAt: "2026-01-01",
+  updatedAt: "2026-01-01",
 }
 
 describe("AssetSelectionModal — creature support", () => {
@@ -79,7 +123,7 @@ describe("AssetSelectionModal — creature support", () => {
 
   it("filtering to the creature tab keeps creatures and hides other types", () => {
     useObjectsMock.mockReturnValue({
-      data: [{ id: "obj-1", name: "Sword", sourceImageUrl: "https://example.com/sword.png", description: "" }],
+      data: [SWORD],
       isLoading: false,
       error: null,
     })

@@ -84,6 +84,7 @@ export function MultiImageLightbox({ items, startIndex, onClose, actions }: Mult
   if (!current) return null
 
   return createPortal(
+    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- not a control: a click on the backdrop closes the lightbox, as Escape and the Close button do
     <div
       role="dialog"
       aria-modal="true"
@@ -107,7 +108,7 @@ export function MultiImageLightbox({ items, startIndex, onClose, actions }: Mult
 
       {/* Optional per-item actions (top-left). Buttons stopPropagation themselves. */}
       {actions && (
-        <div className="absolute top-4 start-4 flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+        <div role="presentation" className="absolute top-4 start-4 flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
           {actions(current)}
         </div>
       )}
@@ -150,6 +151,7 @@ export function MultiImageLightbox({ items, startIndex, onClose, actions }: Mult
             width: `min(90vw, calc(90vh * ${aspect}))`,
             height: `min(90vh, calc(90vw / ${aspect}))`,
           }}
+          role="presentation"
           onClick={(e) => e.stopPropagation()}
         >
           <CachedImage
@@ -178,6 +180,7 @@ export function MultiImageLightbox({ items, startIndex, onClose, actions }: Mult
 
       {/* Footer position indicator + name */}
       <div
+        role="presentation"
         className="absolute bottom-4 left-1/2 -translate-x-1/2 px-3 py-1.5 rounded-full bg-black/40 backdrop-blur-sm border border-white/10 text-white text-xs flex items-center gap-2"
         onClick={(e) => e.stopPropagation()}
       >

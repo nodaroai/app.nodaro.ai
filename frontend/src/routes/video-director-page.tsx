@@ -226,6 +226,7 @@ export default function VideoDirectorPage() {
 
         {phase === "completed" && videoUrl && (
           <div className="space-y-4">
+            {/* eslint-disable-next-line jsx-a11y/media-has-caption -- the video the director generated; no captions exist for it */}
             <video
               key={videoUrl}
               src={videoUrl}

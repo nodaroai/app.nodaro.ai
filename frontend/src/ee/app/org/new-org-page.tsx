@@ -171,7 +171,6 @@ export default function NewOrgPage() {
               onChange={(e) => setName(e.target.value)}
               placeholder={kind === "school" ? t("org.schoolNamePlaceholder") : t("org.teamNamePlaceholder")}
               maxLength={120}
-              autoFocus
               disabled={busy}
             />
           </div>

@@ -3,7 +3,6 @@
 import { useLocalizeModelDescription } from "@/lib/i18n/labels"
 import { useT } from "@/lib/i18n"
 import { useState, useRef, useEffect, memo } from "react"
-import { X, Upload } from "lucide-react"
 import { Label } from "@/components/ui/label"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
@@ -135,12 +134,7 @@ function ReferenceBoardConfigImpl({
   sources,
   fieldMappings,
   onMapField,
-  nodes,
-  edges,
   nodeRefs,
-  refMap,
-  variableDisplayMode,
-  nodeId,
 }: ConfigProps<ReferenceBoardData> & { nodeId?: string }) {
   const t = useT()
   // Prefetch credits for the two supported providers

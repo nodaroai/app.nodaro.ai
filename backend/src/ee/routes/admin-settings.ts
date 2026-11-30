@@ -5,6 +5,8 @@ import { invalidateSettingsCache } from "../../lib/app-settings.js"
 import { invalidateConsentConfigCache } from "../lib/consent-config.js"
 import { WELCOME_OFFER_ENABLED_KEY, invalidateWelcomeOfferConfigCache } from "../lib/welcome-offer-config.js"
 import { invalidateSignupGrantConfigCache } from "../lib/signup-grant-config.js"
+import { emailOffCountriesError, invalidateEmailOptInConfigCache, WELCOME_EMAIL_OFF_COUNTRIES_KEY } from "../lib/email-optin-config.js"
+import { EMAIL_OFF_DEFAULT_COUNTRIES } from "../lib/consent-region.js"
 import { invalidateNotifyConfigCache } from "../notifications/notify-config.js"
 import {
   ADMIN_MESSAGES_DAILY_LIMIT_KEY,
@@ -57,7 +59,11 @@ export async function adminSettingsRoutes(app: FastifyInstance) {
       settings[row.key] = row.value
     }
 
-    return { settings }
+    // The built-in value a setting stands for while no row is stored, where
+    // an edit must start from the real value (a list that replaces it whole).
+    const defaults = { [WELCOME_EMAIL_OFF_COUNTRIES_KEY]: [...EMAIL_OFF_DEFAULT_COUNTRIES] }
+
+    return { settings, defaults }
   })
 
   // Get single setting by key
@@ -254,6 +260,16 @@ export async function adminSettingsRoutes(app: FastifyInstance) {
       }
     }
 
+    // Where the sign-in window's "email me" box starts unticked. A value the
+    // reader cannot take would fall back to the built-in list, so a typo is
+    // refused here rather than read as a different list.
+    if (key === WELCOME_EMAIL_OFF_COUNTRIES_KEY) {
+      const problem = emailOffCountriesError(value)
+      if (problem) {
+        return reply.status(400).send({ error: { code: "validation_error", message: problem } })
+      }
+    }
+
     if (key === "consent_login_definition") {
       if (value !== "session" && value !== "app_open") {
         return reply.status(400).send({
@@ -300,7 +316,6 @@ export async function adminSettingsRoutes(app: FastifyInstance) {
       key === "notify_milestones_enabled" ||
       key === "notify_every_signup_enabled" ||
       key === "notify_welcome_offer_enabled" ||
-      key === "welcome_offer_split_enabled" ||
       key === "notify_credits_digest_enabled" ||
       key === "notify_credit_purchases_enabled" ||
       key === "notify_auto_recharge_enabled" ||
@@ -430,6 +445,7 @@ export async function adminSettingsRoutes(app: FastifyInstance) {
     invalidateConsentConfigCache()
     invalidateWelcomeOfferConfigCache()
     invalidateSignupGrantConfigCache()
+    invalidateEmailOptInConfigCache()
     invalidateNotifyConfigCache()
     invalidateAdminMessageConfigCache()
 

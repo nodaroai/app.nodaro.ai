@@ -1,5 +1,4 @@
-import { spawnFfmpeg } from "./ffmpeg-process.js"
-import { withFfmpegSlot } from "./ffmpeg-utils.js"
+import { fitsStereo, runStereoFit, sectionMuxArgs, stereoDownmixArgs } from "./stereo-audio.js"
 import {
   FetchDeadline,
   YtDlpHaltError,
@@ -21,9 +20,17 @@ import { videoFormatSelector, sectionHdVideoSelector, SECTION_HD_AUDIO_SELECTOR 
 import { ytProxyArgs, resolveAttemptChain } from "./yt-proxy.js"
 import { startProxyAuthShim } from "./proxy-auth-shim.js"
 import { ytDataApiProbe } from "./youtube-data-api.js"
-import { probeStreams, reencodeToH264 } from "./video-file-stages.js"
+import { probeStreams, reencodeToH264, type ProbedStreams } from "./video-file-stages.js"
 import { withYtDlpAdmission } from "./ytdlp-admission.js"
 import { resolveYtDlpBin, ytDlpBin } from "./ytdlp-bin.js"
+import {
+  sectionDownloadPlan,
+  sectionDownloadRange,
+  sectionFormatSelector,
+  sectionStepLabel,
+  type SectionStep,
+  type VideoSection,
+} from "./youtube-section.js"
 
 /**
  * Shared yt-dlp video provider — the single source of the referer/UA spoof for
@@ -85,48 +92,9 @@ function deriveOutputTemplate(outPath: string): string {
   return outPath.replace(/\.[^./\\]+$/, "") + ".%(ext)s"
 }
 
-/** Seconds of slack added on each side of a requested section (keyframe pad). */
-export const SECTION_PAD_SEC = 3
-
-/**
- * A requested part of a video, in seconds. By default the fetch is padded
- * ±SECTION_PAD_SEC for a client that trims the small result itself (Studio,
- * Recast, the voice changer). `exact` asks for the range itself, cut at both
- * ends by `--force-keyframes-at-cuts`: for a client that never trims — the
- * editor's Video URL node, whose consumers measure the file. Video Analysis
- * prices by that length, so a padded 1:00 part (1:06) billed the 3-minute
- * bucket, and a padded 10:00 part (10:06) ran past the length it reads.
- */
-export interface VideoSection {
-  readonly startSec: number
-  readonly endSec: number
-  readonly exact?: boolean
-}
-
-/** The `--download-sections` value for a section: padded, or exact. Exported for tests. */
-export function sectionDownloadRange(section: VideoSection): string {
-  const pad = section.exact ? 0 : SECTION_PAD_SEC
-  return `*${Math.max(0, section.startSec - pad)}-${section.endSec + pad}`
-}
-
-/**
- * The `--format` selector for a SECTION (trim) download: a SINGLE combined
- * (progressive) stream, NOT the HD two-stream DASH selector.
- *
- * WHY (measured): a section download fetches the media with a separate ffmpeg
- * process, and ffmpeg fetching the TWO separate DASH streams (video + audio) of
- * an HD format concurrently THROUGH AN HTTP PROXY stalls indefinitely — the exact
- * "trim hangs forever" bug. A SINGLE progressive stream (YouTube format 22=720p
- * or 18=360p, both muxed h264/aac mp4) fetches fine through the same proxy.
- * Progressive tops out at 720p — there is no 1080p muxed stream — which is the
- * accepted quality trade for an EFFICIENT trim (only the range's bytes, no
- * whole-video download). `b`/`best` already means "best PRE-MUXED format", so
- * these branches never select a video-only stream.
- */
-export function sectionFormatSelector(maxHeight?: number): string {
-  const h = maxHeight ? `[height<=${maxHeight}]` : ""
-  return [`b[ext=mp4]${h}`, `b${h}`, "b[ext=mp4]", "b"].join("/")
-}
+// The section's range, its progressive selector and the order a part is tried
+// in live in `youtube-section.ts`; re-exported here for the existing importers.
+export { SECTION_PAD_SEC, sectionDownloadRange, sectionFormatSelector, type VideoSection } from "./youtube-section.js"
 
 /**
  * yt-dlp args for ONE half of an HD section download (video-only or
@@ -481,45 +449,6 @@ export function spawnYtDlpDownload(
 }
 
 /**
- * Mux an HD section's two stream halves into `outPath`. The video stream is
- * COPIED (no quality loss — the whole point of the HD path); audio re-encodes
- * to aac (cheap, and normalizes an opus/webm fallback half). `-shortest`
- * squares off the halves' slightly different section boundaries. Same
- * promise/watchdog pattern as `reencodeToH264`.
- */
-/** The longest the section mux holds its slot — its watchdog's own limit. */
-const MUX_HOLD_MS = 10 * 60 * 1000
-
-async function muxSectionStreams(videoPath: string, audioPath: string, outPath: string): Promise<void> {
-  // Admitted like every ffmpeg. The video stream is COPIED and only the audio
-  // re-encodes, so it takes the default estimate for the threads it will run with.
-  await withFfmpegSlot(
-    () => new Promise<void>((resolve, reject) => {
-      const proc = spawnFfmpeg([
-        "-y",
-        "-i", videoPath,
-        "-i", audioPath,
-        "-c:v", "copy",
-        "-c:a", "aac",
-        "-movflags", "+faststart",
-        "-shortest",
-        outPath,
-      ], { stdio: ["ignore", "ignore", "pipe"] })
-      const watchdog = setTimeout(() => proc.kill("SIGKILL"), MUX_HOLD_MS)
-      let stderrBuf = ""
-      proc.stderr.on("data", (chunk: Buffer) => { stderrBuf += chunk.toString() })
-      proc.on("error", (err) => { clearTimeout(watchdog); reject(err) })
-      proc.on("close", (code) => {
-        clearTimeout(watchdog)
-        if (code === 0) resolve()
-        else reject(new Error(`ffmpeg section mux exited with code ${code}: ${stderrBuf.trim().split("\n").pop()}`))
-      })
-    }),
-    { timeoutMs: MUX_HOLD_MS, label: "section mux" },
-  )
-}
-
-/**
  * HD SECTION DOWNLOAD (2026-08-02 import-quality fix): fetch the section's
  * DASH halves SEQUENTIALLY — one yt-dlp run for the video-only stream, one
  * for the audio-only stream — then mux locally into `outPath`.
@@ -534,7 +463,8 @@ async function muxSectionStreams(videoPath: string, audioPath: string, outPath: 
  * The thumbnail sidecar rides the VIDEO pass and is renamed onto `outPath`'s
  * basename (where the download-video route looks for it). Stream temps are
  * cleaned best-effort; the caller's temp workdir owns anything left behind.
- * Throws on any failure — the caller falls back to the progressive path.
+ * Throws on any failure — the caller moves on to the next attempt of the part's
+ * plan (the next proxy, then 720, then the progressive path: `sectionDownloadPlan`).
  */
 async function downloadSectionHd(opts: {
   url: string
@@ -544,6 +474,9 @@ async function downloadSectionHd(opts: {
   proxyArgs: string[]
   extractorArgs: string[]
   onProgress?: (pct: number) => void
+  /** The download's stage limits (a hardened download's deadline and abort; none for a part today). */
+  stageLimits?: () => { timeoutMs: number; signal?: AbortSignal } | undefined
+  reencodeLimits?: () => { deadline: FetchDeadline; signal?: AbortSignal } | undefined
 }): Promise<void> {
   const base = opts.outPath.replace(/\.[^./\\]+$/, "")
   const vidArgs = buildYtDlpSectionStreamArgs({
@@ -558,7 +491,15 @@ async function downloadSectionHd(opts: {
   await spawnYtDlpDownload([...audArgs, ...opts.extractorArgs])
   const videoPath = await findDownloadedFile(`${base}.vid.mp4`)
   const audioPath = await findDownloadedFile(`${base}.aud.m4a`)
-  await muxSectionStreams(videoPath, audioPath, opts.outPath)
+  // Stereo AAC is copied; anything else (5.1, mono, opus, unknown) is encoded to stereo AAC (stereo-audio.ts).
+  // Held like every stage after a download: a part is never a hardened (deadline-held) download today, so
+  // both limits are undefined, but the probe and the mux follow the same rules as the re-encode.
+  const audio = await probeStreams(audioPath, opts.stageLimits?.())
+  await runStereoFit(
+    sectionMuxArgs(videoPath, audioPath, opts.outPath, { codec: audio.audioCodec, channels: audio.audioChannels }),
+    "section mux",
+    opts.reencodeLimits?.(),
+  )
   await fs.rename(`${base}.vid.jpg`, `${base}.jpg`).catch(() => {})
   await fs.unlink(videoPath).catch(() => {})
   await fs.unlink(audioPath).catch(() => {})
@@ -659,7 +600,18 @@ export async function downloadYouTubeVideo(opts: {
   // The ordered download attempts (proxy url or null = direct) — YouTube runs
   // pool-first, Instagram direct-first with the pool as failover, everything
   // else a single direct attempt (see yt-proxy's resolveAttemptChain).
-  const attempts = resolveAttemptChain(url)
+  const proxies = resolveAttemptChain(url)
+  // A whole video tries each proxy once (its client ladder inside). A part
+  // (section) runs `sectionDownloadPlan`: on YouTube HD at the asked height
+  // through every proxy, then HD at 720 through every proxy, and only then the
+  // progressive single stream — so one proxy's 360p never ends a part another
+  // proxy could have fetched in HD. Any other host keeps its order of before,
+  // attempt by attempt (HD, then progressive), its free attempt first.
+  const plan: { proxy: string | null; step?: SectionStep }[] = section
+    ? sectionDownloadPlan(proxies, maxHeight, { youtube: isAllowedSocialVideoUrl(url, YOUTUBE_HOSTS) })
+    : proxies.map((proxy) => ({ proxy }))
+  const attemptName = (i: number, proxy: string | null, step: SectionStep | undefined): string =>
+    `attempt ${i + 1}/${plan.length} (${step ? `${sectionStepLabel(step)}, ` : ""}${proxy ? "proxy" : "direct"})`
 
   // Try each attempt in turn: exhaust the (cheap, main) tier before escalating
   // to the fallback. First USABLE result wins; a failed SPAWN advances to the
@@ -676,12 +628,12 @@ export async function downloadYouTubeVideo(opts: {
   // the degraded-source signature, and burning more paid-proxy attempts on them
   // buys nothing.
   let lastError: unknown = new Error("download not attempted")
-  let result: { actualPath: string; videoCodec: string | null; hasAudio: boolean | null; width?: number | null; height?: number | null } | undefined
-  // Which section path produced the file — the "section landed" telemetry below.
-  let sectionPath: "HD" | "progressive" | undefined
-  for (let i = 0; i < attempts.length && !result; i++) {
-    const proxy = attempts[i]
-    const isLastAttempt = i === attempts.length - 1
+  let result: ({ actualPath: string } & ProbedStreams) | undefined
+  // The attempt that produced the file — the "section landed" telemetry below.
+  let landed: { name: string; step: SectionStep } | undefined
+  for (let i = 0; i < plan.length && !result; i++) {
+    const { proxy, step } = plan[i]
+    const isLastAttempt = i === plan.length - 1
     // A section (trim) download fetches the media with a SEPARATE ffmpeg process
     // (yt-dlp's FFmpegFD), which can't authenticate to the proxy: its no-creds
     // first CONNECT dies ("ffmpeg exited with code 187") where the native
@@ -692,30 +644,25 @@ export async function downloadYouTubeVideo(opts: {
     let spawned = false
     try {
       const proxyArgs = proxy ? ["--proxy", shim ? shim.url : proxy] : []
-      if (section) {
-        // HD section first (sequential two-stream — full DASH quality), with
-        // the proven progressive single-stream path as the in-attempt
-        // fallback. See downloadSectionHd / sectionFormatSelector. The HD
-        // ladder skips a progressive-only client (it has no separate streams
-        // to give); the progressive fallback runs the full ladder.
-        try {
-          await runThroughClientLadder(
-            url,
-            (rung) => downloadSectionHd({ url, outPath, maxHeight, section, proxyArgs, extractorArgs: [...rung.extractorArgs], onProgress }),
-            separateStreamRungs(url),
-          )
-          sectionPath = "HD"
-        } catch (hdErr) {
-          // A halt (the hold's ceiling, an abort) is the same on the progressive path: never start a second section run.
-          if (hdErr instanceof YtDlpHaltError) throw hdErr
-          const firstLine = (hdErr instanceof Error ? hdErr.message : String(hdErr)).split("\n")[0]
-          console.log(`[download-video] HD section download failed (${firstLine}); progressive section fallback`)
-          const args = buildYtDlpVideoArgs({ url, outPath, maxFilesizeBytes, maxHeight, section, proxyArgs })
-          await runThroughClientLadder(url, (rung) =>
-            spawnYtDlpDownload([...args, ...rung.extractorArgs], onProgress),
-          )
-          sectionPath = "progressive"
-        }
+      if (section && step?.kind === "hd") {
+        // Sequential two-stream — full DASH quality at this step's height cap.
+        // See downloadSectionHd. The HD ladder skips a progressive-only client
+        // (it has no separate streams to give).
+        await runThroughClientLadder(
+          url,
+          (rung) => downloadSectionHd({
+            url, outPath, maxHeight: step.maxHeight, section, proxyArgs, extractorArgs: [...rung.extractorArgs], onProgress,
+            stageLimits, reencodeLimits,
+          }),
+          separateStreamRungs(url),
+        )
+      } else if (section) {
+        // The proven progressive single stream, through the full ladder (android
+        // last). See sectionFormatSelector.
+        const args = buildYtDlpVideoArgs({ url, outPath, maxFilesizeBytes, maxHeight, section, proxyArgs })
+        await runThroughClientLadder(url, (rung) =>
+          spawnYtDlpDownload([...args, ...rung.extractorArgs], onProgress),
+        )
       } else {
         const args = buildYtDlpVideoArgs({
           url, outPath, maxFilesizeBytes, maxHeight, section, proxyArgs,
@@ -730,14 +677,12 @@ export async function downloadYouTubeVideo(opts: {
       }
       spawned = true
     } catch (err) {
-      // A halt is the same through every proxy: stop here, never spawn again.
+      // A halt is the same through every proxy and step: stop here, never spawn again.
       if (err instanceof YtDlpHaltError) throw err
       lastError = err
       if (!isLastAttempt) {
         const firstLine = (err instanceof Error ? err.message : String(err)).split("\n")[0]
-        console.log(
-          `[download-video] attempt ${i + 1}/${attempts.length} (${proxy ? "proxy" : "direct"}) failed (${firstLine}); trying next`,
-        )
+        console.log(`[download-video] ${attemptName(i, proxy, step)} failed (${firstLine}); trying next`)
       }
     } finally {
       // Tear the shim down whether the attempt succeeded or threw — it holds a
@@ -758,19 +703,19 @@ export async function downloadYouTubeVideo(opts: {
       // fails at spawn level.
       await fs.unlink(actualPath).catch(() => {})
       lastError = new Error("downloaded file has no audio track (degraded source response)")
-      console.log(
-        `[download-video] attempt ${i + 1}/${attempts.length} (${proxy ? "proxy" : "direct"}) downloaded SILENT; retrying via next attempt`,
-      )
+      console.log(`[download-video] ${attemptName(i, proxy, step)} downloaded SILENT; retrying via next attempt`)
       continue
     }
     result = { actualPath, ...probed }
+    if (step) landed = { name: attemptName(i, proxy, step), step }
   }
   if (!result) throw lastError
-  const { actualPath, videoCodec, hasAudio, width, height } = result
-  // What a part actually landed at — the one line that tells, after a release,
-  // whether parts arrive in HD through the production proxy (grep `section landed`).
-  if (sectionPath) {
-    console.log(`[download-video] section landed ${sectionPath} ${width ?? "?"}x${height ?? "?"}`)
+  const { actualPath, videoCodec, hasAudio, audioCodec, audioChannels, width, height } = result
+  // What a part actually landed at, and on which attempt — the line that tells,
+  // after a release, whether parts arrive in HD through the production proxy
+  // (grep `section landed`).
+  if (landed) {
+    console.log(`[download-video] section landed ${sectionStepLabel(landed.step)} ${width ?? "?"}x${height ?? "?"} on ${landed.name}`)
   }
 
   // Import callers (requireAudio) fail on a silent download — a voice changer
@@ -788,11 +733,26 @@ export async function downloadYouTubeVideo(opts: {
   // Re-encode to h264 if needed for downstream compatibility. A null codec means
   // the probe failed — re-encode anyway; normalizing is the safe fallback. Pass
   // hasAudio so a legit silent video re-encodes video-only (`-an`) instead of
-  // aborting on `-c:a aac` (exit 234).
+  // aborting on `-c:a aac` (exit 234). The audio always lands as stereo AAC, by
+  // the ONE rule the section mux follows (`fitsStereo`, stereo-audio.ts): copied
+  // only when it is AAC with exactly two channels, otherwise (Opus, mono, 5.1,
+  // unknown) encoded to stereo AAC. The re-encode encodes the audio anyway and
+  // makes it two channels by that rule; an h264 download has only its sound
+  // encoded, the picture copied.
+  const stereoEncode = hasAudio !== false && !fitsStereo({ codec: audioCodec, channels: audioChannels })
   if (videoCodec !== "h264") {
     onProcessingStart?.()
     const tmpPath = join(dirname(outPath), `.reencode-${randomUUID()}.mp4`)
-    await reencodeToH264(actualPath, tmpPath, hasAudio, reencodeLimits(), width && height ? { canvas: { width, height } } : undefined)
+    await reencodeToH264(
+      actualPath, tmpPath, hasAudio, reencodeLimits(), width && height ? { canvas: { width, height } } : undefined,
+      { stereo: stereoEncode },
+    )
+    await fs.unlink(actualPath).catch(() => {})
+    await fs.rename(tmpPath, outPath)
+  } else if (stereoEncode) {
+    onProcessingStart?.()
+    const tmpPath = join(dirname(outPath), `.stereo-${randomUUID()}.mp4`)
+    await runStereoFit(stereoDownmixArgs(actualPath, tmpPath), "stereo downmix", reencodeLimits())
     await fs.unlink(actualPath).catch(() => {})
     await fs.rename(tmpPath, outPath)
   } else if (actualPath !== outPath) {

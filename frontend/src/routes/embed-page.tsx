@@ -16,13 +16,13 @@
 import { listingCeilingCredits } from "@/lib/listing-price"
 import { appRunListedPrice } from "@/lib/run-price"
 import { setEditPlanPerMinute } from "@/lib/edit-plan-modes"
-import { useEffect, useState } from "react"
+import { useEffect } from "react"
 import { useParams, useSearchParams } from "react-router-dom"
 import { useTheme } from "next-themes"
 import { Loader2, Clock } from "lucide-react"
 import { useAuth } from "@/hooks/use-auth"
 import { useSurfaceAvailabilityLoader } from "@/hooks/use-surface-availability-loader"
-import { useAppRunnerStore, createBridgedRun } from "@/hooks/use-app-runner-store"
+import { useAppRunnerStore } from "@/hooks/use-app-runner-store"
 import { usePresentationStore } from "@/hooks/use-presentation-store"
 import { PresentationView } from "@/components/presentation/presentation-view"
 import { AppRenderReviewProvider } from "@/components/render/app-render-review"
@@ -59,8 +59,8 @@ export default function EmbedPage() {
   const errorMessage = useAppRunnerStore((s) => s.errorMessage)
   const executionStatus = useAppRunnerStore((s) => s.executionStatus)
   const nodeStates = useAppRunnerStore((s) => s.nodeStates)
-  const completedNodes = useAppRunnerStore((s) => s.completedNodes)
-  const totalNodes = useAppRunnerStore((s) => s.totalNodes)
+  useAppRunnerStore((s) => s.completedNodes)
+  useAppRunnerStore((s) => s.totalNodes)
   const appRun = useAppRunnerStore((s) => s.run)
   const cancel = useAppRunnerStore((s) => s.cancel)
   const updateInputValue = useAppRunnerStore((s) => s.updateInputValue)
@@ -317,6 +317,7 @@ export default function EmbedPage() {
             {t("runner.deleteRunDesc")}
           </p>
           <DialogFooter className="flex gap-2 sm:justify-end">
+            {/* eslint-disable-next-line jsx-a11y/no-autofocus -- the confirmation the user's Delete opened; Cancel is the safe first focus */}
             <Button variant="outline" onClick={() => runSlots.setDeleteConfirmSlotId(null)} autoFocus>
               {t("common.cancel")}
             </Button>

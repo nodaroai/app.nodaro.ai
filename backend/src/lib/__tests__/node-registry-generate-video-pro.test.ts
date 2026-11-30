@@ -50,13 +50,14 @@ describe("generate-video-pro node registry", () => {
       "wan-3-prime",
       "happyhorse-ref2v",
       "vidu-q4",
-      "magi-2",
+      // `magi-2` is left out by its catalog `gvpExcluded` (decided 2026-11-30).
       // Admitted by its catalog opt-in without reference images (decided 2026-11-12).
       "pixverse-v6-max",
     ])
     // kling-3-omni is deliberately absent: it passes every capability check
     // but has no working dispatch path (VIDEO_PROVIDERS_WITHOUT_DISPATCH).
     expect(d?.providers).not.toContain("kling-3-omni")
+    expect(d?.providers).not.toContain("magi-2")
     // `veo3` (VEO 3.1 Quality) left on 2026-09-15: KIE serves
     // reference-to-video on the Fast and Lite SKUs only, so the anchor wave
     // has nowhere to put the identity refs the keyframes bar requires. The

@@ -68,6 +68,7 @@ export function ComponentPreviewModal({
       className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4"
       onClick={onClose}
     >
+      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- only stops a click inside the dialog from reaching the backdrop, which closes it; not a control */}
       <div
         role="dialog"
         aria-modal="true"

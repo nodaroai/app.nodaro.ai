@@ -3,7 +3,7 @@
 import { useT } from "@/lib/i18n"
 import { memo, useState, useEffect, useMemo } from "react"
 import { Position, type NodeProps } from "@xyflow/react"
-import { GalleryHorizontalEnd, Loader2, AlertCircle, X, Images as ImagesIcon, Volume2, Film, ArrowLeftRight, RotateCcw } from "lucide-react"
+import { GalleryHorizontalEnd, AlertCircle, X, Images as ImagesIcon, Volume2, Film, ArrowLeftRight, RotateCcw } from "lucide-react"
 import { BaseNode } from "./base-node"
 import { RunNodeButton } from "./run-node-button"
 import { EditableNodeLabel } from "./editable-node-label"

@@ -149,6 +149,7 @@ const HOSTED_JOBS = {
   'frontend-tests': ['ubuntu-slim', `the fan-in check, at the tail of every run; ${SHORT}`],
   'backend-tests': ['ubuntu-slim', `the fan-in check, at the tail of every run; ${SHORT}`],
   'tenant-scope-lint': ['ubuntu-slim', SHORT],
+  'frontend-lint': ['ubuntu-latest', 'a few minutes with no build (npm ci, then ESLint at ~1 GB); the pool gets the heavy jobs only'],
   'chrome-i18n-coverage': ['ubuntu-slim', SHORT],
   'check-no-internal-specs': ['ubuntu-slim', SHORT],
   'check-ee-imports': ['ubuntu-slim', `${SHORT}; it reads secrets.PRIVATE_LEAK_SYMBOLS, and no secret reaches the pool`],

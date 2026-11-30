@@ -7,7 +7,7 @@ import { generateLocationAsset, removeLocationAsset } from "@/lib/api"
 import { tx, useT, type MessageKey } from "@/lib/i18n"
 import { MultiImageLightbox } from "@/components/ui/multi-image-lightbox"
 import { useLocalizedCatalog } from "@/hooks/use-localized-entry"
-import { useLocationStudioJobs } from "./use-location-studio-jobs"
+import { useLocationStudioJobs, type LocationStudioJobs } from "./use-location-studio-jobs"
 import { presetState, lowerNameSet } from "../studio-shell/preset-state"
 import type { LocationStudioState } from "./use-location-studio"
 import type { LocationAssetItem, LocationNodeData } from "@/types/nodes"
@@ -86,7 +86,6 @@ export function EnvironmentalAssetTab({
   presets,
   iconLabel,
 }: EnvironmentalAssetTabProps) {
-  const t = useT()
   const data = studio.stagedData
   const [customPrompt, setCustomPrompt] = useState("")
   const jobs = useLocationStudioJobs([])
@@ -110,8 +109,46 @@ export function EnvironmentalAssetTab({
     })
   }, [jobs.onFailed])
 
+  // `stagedData` starts null and is filled by an effect, so the gate opens
+  // while mounted: the hooks that need the data live in the body, which mounts
+  // only once it is there. The ones above stay here, so the in-flight jobs,
+  // the typed prompt and the catalog's labels do not wait for it.
   if (!data) return null
+  return (
+    <EnvironmentalAssetBody
+      studio={studio}
+      bucketName={bucketName}
+      presets={presets}
+      iconLabel={iconLabel}
+      data={data}
+      customPrompt={customPrompt}
+      setCustomPrompt={setCustomPrompt}
+      jobs={jobs}
+      resolveLabel={resolveLabel}
+    />
+  )
+}
 
+interface EnvironmentalAssetBodyProps extends EnvironmentalAssetTabProps {
+  readonly data: LocationNodeData
+  readonly customPrompt: string
+  readonly setCustomPrompt: (value: string) => void
+  readonly jobs: LocationStudioJobs
+  readonly resolveLabel: (id: string, englishLabel: string) => string
+}
+
+function EnvironmentalAssetBody({
+  studio,
+  bucketName,
+  presets,
+  iconLabel,
+  data,
+  customPrompt,
+  setCustomPrompt,
+  jobs,
+  resolveLabel,
+}: EnvironmentalAssetBodyProps) {
+  const t = useT()
   const items: ReadonlyArray<LocationAssetItem> =
     ((data as unknown as Record<LocationEnvironmentalBucket, LocationAssetItem[] | undefined>)[
       bucketName
@@ -385,6 +422,9 @@ export function EnvironmentalAssetTab({
           return (
             <div
               key={`${item.url}-${originalIdx}`}
+              // The mouse's way in; the keyboard's and a screen reader's is
+              // the CoverButton below, so the card itself is no control.
+              role="presentation"
               onClick={(e) => {
                 // In selection mode, clicking anywhere on the card toggles
                 // selection. Outside selection mode a click opens the asset in
@@ -427,7 +467,7 @@ export function EnvironmentalAssetTab({
                 aria-label={t("studio.selectNamed", { name: item.name })}
                 className={
                   "absolute top-1 start-1 size-4 accent-[#22d3ee] cursor-pointer "
-                  + (isSelectionMode ? "opacity-100" : "opacity-0 group-hover:opacity-100")
+                  + (isSelectionMode ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100")
                 }
               />
               {!isSelectionMode && (
@@ -438,13 +478,15 @@ export function EnvironmentalAssetTab({
                     void handleRemove(originalIdx)
                   }}
                   aria-label={t("cfgshared.removeModel", { name: item.name })}
-                  className="absolute top-1 end-1 px-1.5 py-0.5 text-[11px] rounded bg-black/60 text-white opacity-0 group-hover:opacity-100 hover:bg-black/80"
+                  className="absolute top-1 end-1 px-1.5 py-0.5 text-[11px] rounded bg-black/60 text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-black/80"
                 >
                   {t("common.remove")}
                 </button>
               )}
+              {/* In selection mode it toggles the card and says whether it is picked. */}
               <CoverButton
                 label={t(isSelectionMode ? "common.select" : "common.preview")}
+                pressed={isSelectionMode ? isSelected : undefined}
                 onActivate={() => (isSelectionMode ? toggleSelected(originalIdx) : setLightboxIndex(visibleItems.indexOf(item)))}
               />
             </div>

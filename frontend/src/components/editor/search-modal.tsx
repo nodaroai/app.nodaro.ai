@@ -118,7 +118,7 @@ export function SearchModal({ open, onClose }: SearchModalProps) {
         // `is_default` (migration 119) is not in the generated DB types yet — same
         // untyped read the projects store does via `select("*")`.
         projects: ((projectsData || []) as unknown) as Project[],
-        workflows: (workflowsData || []).map((w: any) => ({
+        workflows: (workflowsData || []).map((w) => ({
           ...w,
           project_name: w.projects?.name,
         })) as Workflow[],
@@ -211,8 +211,10 @@ export function SearchModal({ open, onClose }: SearchModalProps) {
       <div className="absolute inset-0 bg-black/50" />
 
       {/* Modal */}
+      {/* Catches the arrow, Enter and Escape keys its field and results send. */}
       <div
         ref={containerRef}
+        role="presentation"
         className={cn(
           "relative w-full max-w-xl",
           "bg-white dark:bg-[#1E1E1E]",

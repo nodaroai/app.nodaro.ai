@@ -81,19 +81,28 @@ export function ImportCharacterModal({
 
   return createPortal(
     <div
+      role="presentation"
       className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/50"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose()
       }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.stopPropagation()
+          onClose()
+        }
+      }}
     >
       <div
+        role="presentation"
         className="bg-background border rounded-lg shadow-xl w-full max-w-lg mx-4"
         onMouseDown={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3 border-b">
           <h3 className="text-sm font-semibold">{t("entity.importCharactersTitle")}</h3>
-          <button aria-label={t("common.close")} type="button" onClick={onClose} className="p-1 rounded-md hover:bg-muted">
+          {/* eslint-disable-next-line jsx-a11y/no-autofocus -- the dialog the user opened to import characters; focus inside lets Escape close it */}
+          <button autoFocus aria-label={t("common.close")} type="button" onClick={onClose} className="p-1 rounded-md hover:bg-muted">
             <X className="w-4 h-4" />
           </button>
         </div>

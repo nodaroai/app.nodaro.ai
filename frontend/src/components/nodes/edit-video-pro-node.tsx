@@ -212,6 +212,7 @@ function EditVideoProNodeComponent({ id, data, selected }: NodeProps) {
                 and stamps sourceDurationSec via loadedmetadata (mirrors
                 video-retake-node.tsx's source-preview + duration probe). */}
             {status !== "running" && status !== "failed" && !activeUrl && upstreamVideoUrl && (
+              // eslint-disable-next-line jsx-a11y/media-has-caption -- the user's source video from the wired input; no captions exist for it
               <video
                 src={upstreamVideoUrl}
                 controls

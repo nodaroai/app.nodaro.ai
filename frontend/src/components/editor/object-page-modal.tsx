@@ -350,7 +350,7 @@ no shadows, professional product photography`
             results.push(imageUrl)
             setRefinedResults([...results])
           }
-        } catch (err) {
+        } catch {
           // Silently skip — continues generating remaining images
         }
       }
@@ -424,7 +424,7 @@ no shadows, professional product photography`
           style: data.style,
         })
         // Saved successfully
-      } catch (err) {
+      } catch {
         toast.error(tx("entity.saveRefinedFailed"))
       }
     }
@@ -505,7 +505,7 @@ no shadows, professional product photography`
                 [assetConfig.dataKey]: [...accumulatedAssets[assetConfig.dataKey]],
               })
             }
-          } catch (err) {
+          } catch {
             // Silently skip — continues generating remaining assets
           }
         }
@@ -645,6 +645,7 @@ no shadows, professional product photography`
         onClick={onClose}
         onPointerDown={(e) => e.stopPropagation()}
       >
+        {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- only stops a click inside the dialog from reaching the backdrop, which closes it; not a control */}
         <div
           role="dialog"
           aria-modal="true"
@@ -957,6 +958,7 @@ no shadows, professional product photography`
           onClick={closeRefinePicker}
         >
           <div
+            role="presentation"
             className="bg-card rounded-xl p-6 max-w-md w-full mx-4 shadow-2xl border"
             onClick={(e) => e.stopPropagation()}
           >
@@ -973,6 +975,7 @@ no shadows, professional product photography`
               {refinedResults.map((url, i) => (
                 <div
                   key={i}
+                  role="presentation"
                   className={cn(
                     "relative cursor-pointer rounded-lg border-2 transition-all group",
                     selectedRefinedIndex === i

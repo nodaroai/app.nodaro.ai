@@ -220,6 +220,7 @@ export function CreatureAssetTab({
         {items.map((item, idx) => (
           <div
             key={`${item.url}-${idx}`}
+            role="presentation"
             onClick={() => setLightboxIndex(idx)}
             className="relative group border border-[#1e293b] rounded overflow-hidden bg-[#0e1117] cursor-zoom-in"
           >

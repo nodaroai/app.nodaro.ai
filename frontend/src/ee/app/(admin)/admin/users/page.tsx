@@ -210,7 +210,7 @@ export default function AdminUsersPage() {
   // in the search box, which flies to it and lights its cluster (focusForQuery).
   // A hook, so it lives ABOVE the loading return below — placed after it, the
   // hook count changed once the rows arrived (React #310, staging 2026-10-13).
-  const showOnMap = useMemo(
+  useMemo(
     () =>
       linkageOn && marksSeen
         ? (email: string) => {

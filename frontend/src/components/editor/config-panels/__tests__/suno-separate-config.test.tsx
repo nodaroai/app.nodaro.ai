@@ -4,45 +4,52 @@
  * Demucs" switch (no fallback for one instrument), every stem a full-stems run
  * returned, and both takes of a one-instrument run.
  */
-import { createContext } from "react"
+import { createContext, type ComponentProps, type ContextType } from "react"
 import { describe, it, expect, vi } from "vitest"
 import { render, screen, within } from "@testing-library/react"
 import { SUNO_SEPARATE_TYPES, SUNO_STEM_NAMES } from "@nodaro/shared/models"
+import type * as SelectUi from "@/components/ui/select"
+import type * as SwitchUi from "@/components/ui/switch"
+import type * as InputUi from "@/components/ui/input"
+import type * as LabelUi from "@/components/ui/label"
+import type * as ButtonUi from "@/components/ui/button"
+import type * as AudioPlayerModule from "@/components/audio-player"
+import type { SunoSeparateData, WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { configProps, dataFactory, workflowEdge, workflowNode } from "@/test-utils/typed-mocks"
 
 vi.mock("@/components/ui/select", () => ({
-  MappableFieldCtx: createContext<unknown>(null),
-  Select: ({ children, value, disabled }: any) => <div data-testid="select" data-value={value} data-disabled={disabled ? "true" : undefined}>{children}</div>,
-  SelectContent: ({ children }: any) => <div>{children}</div>,
-  SelectItem: ({ children, value }: any) => <option value={value}>{children}</option>,
-  SelectTrigger: ({ children, ...props }: any) => <div {...props}>{children}</div>,
+  MappableFieldCtx: createContext<ContextType<typeof SelectUi.MappableFieldCtx>>(null),
+  Select: ({ children, value, disabled }: ComponentProps<typeof SelectUi.Select>) => <div data-testid="select" data-value={value} data-disabled={disabled ? "true" : undefined}>{children}</div>,
+  SelectContent: ({ children }: ComponentProps<typeof SelectUi.SelectContent>) => <div>{children}</div>,
+  SelectItem: ({ children, value }: ComponentProps<typeof SelectUi.SelectItem>) => <option value={value}>{children}</option>,
+  // The panel gives a SelectTrigger only its accessible name.
+  SelectTrigger: ({ children, "aria-label": ariaLabel }: ComponentProps<typeof SelectUi.SelectTrigger>) => <div aria-label={ariaLabel}>{children}</div>,
   SelectValue: () => <span />,
 }))
 vi.mock("@/components/ui/switch", () => ({
-  Switch: ({ checked, disabled, onCheckedChange, ...p }: any) => (
-    <input type="checkbox" role="switch" checked={!!checked} disabled={disabled} onChange={(e) => onCheckedChange?.(e.target.checked)} {...p} />
+  // The panel gives a Switch only its id and its hint beside its state.
+  Switch: ({ id, checked, disabled, onCheckedChange, "aria-describedby": describedBy }: ComponentProps<typeof SwitchUi.Switch>) => (
+    <input type="checkbox" role="switch" id={id} aria-describedby={describedBy} checked={!!checked} disabled={disabled} onChange={(e) => onCheckedChange?.(e.target.checked)} />
   ),
 }))
-vi.mock("@/components/ui/input", () => ({ Input: (props: any) => <input {...props} /> }))
-vi.mock("@/components/ui/label", () => ({ Label: ({ children, ...p }: any) => <label {...p}>{children}</label> }))
+vi.mock("@/components/ui/input", () => ({ Input: (props: ComponentProps<typeof InputUi.Input>) => <input {...props} /> }))
+vi.mock("@/components/ui/label", () => ({ Label: ({ children, ...p }: ComponentProps<typeof LabelUi.Label>) => <label {...p}>{children}</label> }))
 vi.mock("@/components/ui/checkbox", () => ({ Checkbox: () => <input type="checkbox" /> }))
-vi.mock("@/components/ui/button", () => ({ Button: ({ children, ...p }: any) => <button {...p}>{children}</button> }))
+vi.mock("@/components/ui/button", () => ({ Button: ({ children, ...p }: ComponentProps<typeof ButtonUi.Button>) => <button {...p}>{children}</button> }))
 vi.mock("@/components/audio-player", () => ({
-  WaveformAudioPlayer: ({ url }: any) => <div data-testid="player" data-url={url} />,
+  WaveformAudioPlayer: ({ url }: ComponentProps<typeof AudioPlayerModule.WaveformAudioPlayer>) => <div data-testid="player" data-url={url} />,
 }))
 vi.mock("@/hooks/queries/use-prompt-snippets-queries", () => ({ useSnippetPool: () => [] }))
 
 import { SunoSeparateConfig } from "../audio-configs"
 
-const base = { label: "Suno Separate", type: "separate_vocal", taskId: "", audioId: "" }
-function renderPanel(data: Record<string, unknown>, graph: { nodes?: unknown[]; edges?: unknown[] } = {}) {
+const base = { label: "Suno Separate", type: "separate_vocal", taskId: "", audioId: "" } satisfies SunoSeparateData
+const separateData = dataFactory<SunoSeparateData>(base)
+function renderPanel(data: Partial<SunoSeparateData>, graph: { nodes?: WorkflowNode[]; edges?: WorkflowEdge[] } = {}) {
   return render(
     <SunoSeparateConfig
-      data={{ ...base, ...data } as any}
-      onUpdate={() => {}}
+      {...configProps(separateData(data), { nodes: graph.nodes ?? [], edges: graph.edges ?? [] })}
       nodeId="sep"
-      nodes={(graph.nodes ?? []) as any}
-      edges={(graph.edges ?? []) as any}
-      {...({} as any)}
     />,
   )
 }
@@ -126,10 +133,11 @@ describe("SunoSeparateConfig", () => {
 
   it("hides the Suno id fields when other audio is wired and no ids are known; shows them unconnected", () => {
     const nodes = [
-      { id: "up", type: "audio-upload", data: { label: "Song", audioUrl: "https://cdn/song.mp3" } },
-      { id: "sep", type: "suno-separate", data: base },
+      // Was "audio-upload", which is no node type; "upload-audio" is, and is no Suno source either.
+      workflowNode("up", "upload-audio", { label: "Song", audioUrl: "https://cdn/song.mp3" }),
+      workflowNode("sep", "suno-separate", base),
     ]
-    const { unmount } = renderPanel({}, { nodes, edges: [{ id: "e", source: "up", target: "sep" }] })
+    const { unmount } = renderPanel({}, { nodes, edges: [workflowEdge("up", "sep", { id: "e" })] })
     expect(screen.queryByText("Task ID")).toBeNull()
     unmount()
     renderPanel({}, { nodes, edges: [] })
@@ -138,10 +146,10 @@ describe("SunoSeparateConfig", () => {
 
   it("keeps the Suno id fields for a wired Suno source that has not run yet", () => {
     const nodes = [
-      { id: "gen", type: "suno-generate", data: { label: "Suno Generate" } },
-      { id: "sep", type: "suno-separate", data: base },
+      workflowNode("gen", "suno-generate", { label: "Suno Generate" }),
+      workflowNode("sep", "suno-separate", base),
     ]
-    renderPanel({}, { nodes, edges: [{ id: "e", source: "gen", target: "sep" }] })
+    renderPanel({}, { nodes, edges: [workflowEdge("gen", "sep", { id: "e" })] })
     expect(screen.getByText("Task ID")).toBeInTheDocument()
   })
 })

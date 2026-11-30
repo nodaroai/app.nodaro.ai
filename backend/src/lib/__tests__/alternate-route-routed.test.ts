@@ -171,6 +171,36 @@ async function failure(p: Promise<unknown>): Promise<Error> {
   return err as Error
 }
 
+describe("an admin-routed MAGI-2 run: the route takes no frame", () => {
+  const FRAME = "https://media.example/jobs/j-1/start.png"
+  const magiStamp = () => videoRouteStamp("j-1", { route: "alternate", routeId: "route-1", service: "image-to-video" }, { model: "magi-2", priceId: "magi-2:5s:1080p", requestKey: videoRouteRequestKey({ provider: "magi-2" }), quotedUsd: 0.5, quotedSec: 5, factor: 1, factorKey: "magi-2:1080p:noref:generate" })
+  const defaultBody = Object.freeze({ first_frame_url: FRAME, prompt: "A cat walks", duration: 5, resolution: "1080p", generate_audio: true })
+  const routedBody = Object.freeze({ prompt: "A cat walks\n\n@image_1 is the opening frame.", reference_image_urls: [FRAME], duration: 5, aspect_ratio: "16:9", resolution: "1080p", generate_audio: true })
+
+  it("starts from the routed body: the frame among the reference images, never a frame", async () => {
+    mocks.rows["j-1"]!.input_data = { provider: "magi-2", [VIDEO_ROUTE_STAMP_KEY]: magiStamp() }
+    const s = service()
+    const built = vi.fn(async () => routedBody)
+    const result = await takeAlternateRoute({ provider: "magi-2", taskModel: "magi-2/image-to-video", body: defaultBody, routedBody: built, reconcileOpts: { routeJob: { jobId: "j-1", jobType: "image-to-video" as const } } })
+    expect(result).toMatchObject({ url: "https://out.example/v.mp4", routedVia: "route-1" })
+    expect(built).toHaveBeenCalledTimes(1)
+    const sent = s.start.mock.calls[0]![1]
+    expect(sent).toMatchObject({ model: "magi-2", referenceImageUrls: [FRAME], resolution: "1080p", durationSec: 5, outputSec: 5, service: "image-to-video", kind: "generate" })
+    expect(sent.firstFrameUrl).toBeUndefined()
+    expect(s.accepts).not.toHaveBeenCalled()
+  })
+
+  it("a job without the server's decision never builds the routed body (MAGI-2 is routed only by the admin's setting)", async () => {
+    mocks.rows["j-1"]!.input_data = { provider: "magi-2" }
+    const s = service()
+    const built = vi.fn(async () => routedBody)
+    expect(await takeAlternateRoute({ provider: "magi-2", taskModel: "magi-2/image-to-video", body: defaultBody, routedBody: built, reconcileOpts: { routeJob: { jobId: "j-1", jobType: "image-to-video" as const } } })).toBeNull()
+    expect(built).not.toHaveBeenCalled()
+    expect(s.accepts).not.toHaveBeenCalled()
+    expect(s.start).not.toHaveBeenCalled()
+  })
+})
+
 describe("an admin-routed run", () => {
   it("starts on the route with service and kind, never asking accepts, and returns its result", async () => {
     const s = service()

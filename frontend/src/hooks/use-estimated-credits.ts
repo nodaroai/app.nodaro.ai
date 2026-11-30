@@ -12,7 +12,7 @@ import type { WorkflowNode } from "@/types/nodes"
  *  re-render when the credits actually change — even though the selector
  *  itself re-runs on any store update, that's a few microseconds of pure
  *  math on a JSON object. */
-export function useEstimatedCredits(node: WorkflowNode): number {
+export function useEstimatedCredits(node: Pick<WorkflowNode, "id" | "type" | "data">): number {
   return useWorkflowStore((s) => {
     const data = node.data as Record<string, unknown>
     const utility = estimateVideoUtilityBaseCredits(node, s.nodes as WorkflowNode[], s.edges)
@@ -40,7 +40,7 @@ export function useEstimatedCredits(node: WorkflowNode): number {
  * as one whole run — what the route and the workflow run reserve, and what
  * the config panel and the workflow estimate quote.
  */
-export function useVideoUtilityCredits(node: WorkflowNode): number {
+export function useVideoUtilityCredits(node: Pick<WorkflowNode, "id" | "type" | "data">): number {
   const base = useEstimatedCredits(node)
   // The whole run's price for those units — marked up once, as the run is charged (lib/unit-quote.ts).
   return useUnitQuoteCredits(node.type, base / VIDEO_UTIL_PRICING.CREDIT_UNIT)

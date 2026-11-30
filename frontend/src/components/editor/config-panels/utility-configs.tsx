@@ -32,7 +32,6 @@ import {
   type JsonProcessNodeData,
   type FilterListNodeData,
   type FilterListCondition,
-  type FilterListOperator,
   type RouterNodeData,
   type RouterConditionGroup,
   type DeduplicateNodeData,

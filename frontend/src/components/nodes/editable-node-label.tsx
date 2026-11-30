@@ -121,6 +121,9 @@ export function EditableNodeLabel({ label, icon, onSave, onIconClick }: Editable
           dir={textDir}
           className="truncate cursor-text hover:text-primary-ink transition-colors"
           {...pressable((e) => { e.stopPropagation(); setEditing(true) })}
+          // The same role and tab stop `pressable` sets, written out so the a11y lint sees a button beside onMouseDown.
+          role="button"
+          tabIndex={0}
           onMouseDown={(e) => e.stopPropagation()}
           title={t("node.clickToRename")}
         >

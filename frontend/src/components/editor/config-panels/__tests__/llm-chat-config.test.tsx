@@ -1,5 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { render, screen, fireEvent, within } from "@testing-library/react"
+import type { ComponentProps } from "react"
+import type * as LlmModelSelectModule from "../llm-model-select"
+import type * as MappableFieldModule from "../mappable-field"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
+import type { useSaveTemplatesMutation } from "@/hooks/queries/use-user-settings-queries"
+import type { UploadResult } from "@/lib/api"
+import type { LLMChatData } from "@/types/nodes"
+import { configProps, dataFactory, workflowNode, type OnUpdate, type SelectorStore } from "@/test-utils/typed-mocks"
 
 // --- Icon stub (avoid pulling real SVGs / lucide internals) ---
 vi.mock("lucide-react", () => new Proxy({}, {
@@ -10,12 +18,23 @@ vi.mock("lucide-react", () => new Proxy({}, {
 }))
 
 // --- Workflow store: selector-based mock. Tests override via `storeState`. ---
-const createNodesFromWriterMock = vi.fn()
-const runAllWriterImageNodesMock = vi.fn()
-const setUserTextTemplatesMock = vi.fn()
-let storeState: Record<string, unknown> = {}
+/** The slice of the workflow store the panel reads. */
+type LlmStore = Pick<
+  WorkflowState,
+  | "selectedNodeId"
+  | "nodes"
+  | "edges"
+  | "userTextTemplates"
+  | "userPromptTemplates"
+  | "setUserTextTemplates"
+  | "createNodesFromWriter"
+  | "runAllWriterImageNodes"
+>
+const createNodesFromWriterMock = vi.fn<NonNullable<WorkflowState["createNodesFromWriter"]>>()
+const runAllWriterImageNodesMock = vi.fn<NonNullable<WorkflowState["runAllWriterImageNodes"]>>()
+const setUserTextTemplatesMock = vi.fn<WorkflowState["setUserTextTemplates"]>()
 
-function baseStoreState() {
+function baseStoreState(): LlmStore {
   return {
     selectedNodeId: "llm-node-1",
     nodes: [],
@@ -28,13 +47,16 @@ function baseStoreState() {
   }
 }
 
-const getStateMock = vi.fn(() => storeState)
-vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: Object.assign(
-    (selector: any) => selector(storeState),
+let storeState: LlmStore = baseStoreState()
+
+const getStateMock = vi.fn((): LlmStore => storeState)
+vi.mock("@/hooks/use-workflow-store", () => {
+  const useWorkflowStore: SelectorStore<LlmStore> = Object.assign(
+    <T,>(selector: (state: LlmStore) => T): T => selector(storeState),
     { getState: () => getStateMock() },
-  ),
-}))
+  )
+  return { useWorkflowStore }
+})
 
 // --- Auth ---
 vi.mock("@/hooks/use-auth", () => ({
@@ -42,14 +64,14 @@ vi.mock("@/hooks/use-auth", () => ({
 }))
 
 // --- Save-templates mutation ---
-const saveTemplatesMutateMock = vi.fn()
+const saveTemplatesMutateMock = vi.fn<ReturnType<typeof useSaveTemplatesMutation>["mutate"]>()
 vi.mock("@/hooks/queries/use-user-settings-queries", () => ({
   useSaveTemplatesMutation: () => ({ mutate: saveTemplatesMutateMock, isPending: false }),
 }))
 
 // --- Heavy children mocked to keep the test focused on the merge surface ---
 vi.mock("../llm-model-select", () => ({
-  LlmModelSelect: ({ value }: any) => (
+  LlmModelSelect: ({ value }: ComponentProps<typeof LlmModelSelectModule.LlmModelSelect>) => (
     <div data-testid="llm-model-select">model:{value ?? "default"}</div>
   ),
 }))
@@ -63,7 +85,7 @@ vi.mock("@/hooks/queries/use-prompt-snippets-queries", () => ({
   useSnippetPool: () => [],
 }))
 vi.mock("../mappable-field", () => ({
-  MappableField: ({ label, children }: any) => (
+  MappableField: ({ label, children }: ComponentProps<typeof MappableFieldModule.MappableField>) => (
     <div data-testid="mappable-field" data-label={label}>
       {children}
     </div>
@@ -75,30 +97,38 @@ vi.mock("../mappable-field", () => ({
 
 import { LLMChatConfig } from "../llm-chat-config"
 
+const llmChatData = dataFactory<LLMChatData>({
+  label: "Generate Text",
+  systemPrompt: "You are helpful",
+  userInput: "",
+  temperature: 0.7,
+  maxTokens: 2048,
+  fieldMappings: {},
+})
+
+/** A finished upload of a PDF, answered at `url`. */
+function pdfUpload(url: string): UploadResult {
+  return {
+    url,
+    thumbnailUrl: null,
+    assetId: null,
+    category: "document",
+    filename: "x.pdf",
+    mimeType: "application/pdf",
+    sizeBytes: 8,
+    metadata: null,
+    r2Key: "uploads/documents/x.pdf",
+  }
+}
+
 function renderConfig(
-  dataOverrides: Record<string, unknown> = {},
-  store: Record<string, unknown> = {},
+  dataOverrides: Partial<LLMChatData> = {},
+  store: Partial<LlmStore> = {},
 ) {
   storeState = { ...baseStoreState(), ...store }
-  const props = {
-    data: {
-      label: "Generate Text",
-      systemPrompt: "You are helpful",
-      userInput: "",
-      temperature: 0.7,
-      maxTokens: 2048,
-      fieldMappings: {},
-      ...dataOverrides,
-    },
-    onUpdate: vi.fn(),
-    sources: [],
-    fieldMappings: {},
-    onMapField: vi.fn(),
-    nodes: [],
-    ...({} as any),
-  } as any
-  const utils = render(<LLMChatConfig {...props} />)
-  return { ...utils, onUpdate: props.onUpdate }
+  const onUpdate = vi.fn<OnUpdate>()
+  const utils = render(<LLMChatConfig {...configProps(llmChatData(dataOverrides), { onUpdate })} />)
+  return { ...utils, onUpdate }
 }
 
 describe("LLMChatConfig (Generate Text — merged presets + fan-out)", () => {
@@ -145,8 +175,8 @@ describe("LLMChatConfig (Generate Text — merged presets + fan-out)", () => {
     expect(onUpdate).toHaveBeenCalledTimes(1)
     const arg = onUpdate.mock.calls[0][0]
     expect(arg.templateId).toBe("photo-shoot")
-    expect(typeof arg.systemPrompt).toBe("string")
-    expect(arg.systemPrompt.length).toBeGreaterThan(0)
+    expect(arg.systemPrompt).toEqual(expect.any(String))
+    expect(arg.systemPrompt).not.toBe("")
     expect(arg.userInput).toBeTruthy() // defaultInput applied because input was empty
     expect(arg.maxTokens).toBe(16384)
   })
@@ -192,7 +222,7 @@ describe("LLMChatConfig (Generate Text — merged presets + fan-out)", () => {
       { templateId: "photo-shoot" },
       {
         selectedNodeId: "llm-node-1",
-        nodes: [{ id: "img-1", type: "generate-image", data: {} }],
+        nodes: [workflowNode("img-1", "generate-image")],
         edges: [{ id: "e1", source: "img-1", target: "llm-node-1" }],
       },
     )
@@ -379,7 +409,7 @@ describe("LLMChatConfig — documents (referenceFileUrls)", () => {
 describe("LlmFileRefs — uploads", () => {
   it("refuses a non-PDF and a file over the call's whole limit before uploading, and uploads a PDF", async () => {
     const api = await import("@/lib/api")
-    const upload = vi.spyOn(api, "uploadFile").mockResolvedValue({ url: "https://media.example/uploads/documents/x.pdf" } as never)
+    const upload = vi.spyOn(api, "uploadFile").mockResolvedValue(pdfUpload("https://media.example/uploads/documents/x.pdf"))
     const { LlmFileRefs } = await import("../llm-file-refs")
     const onChange = vi.fn()
     const { container } = render(<LlmFileRefs urls={[]} onChange={onChange} />)
@@ -403,8 +433,8 @@ describe("LlmFileRefs — uploads", () => {
 describe("LlmFileRefs — an upload that lands after another change", () => {
   it("adds to the list as it is when the upload lands, not the one it started from", async () => {
     const api = await import("@/lib/api")
-    let finish: (v: unknown) => void = () => {}
-    const upload = vi.spyOn(api, "uploadFile").mockImplementation(() => new Promise((resolve) => { finish = resolve }) as never)
+    let finish: (v: UploadResult) => void = () => {}
+    const upload = vi.spyOn(api, "uploadFile").mockImplementation(() => new Promise<UploadResult>((resolve) => { finish = resolve }))
     const { LlmFileRefs } = await import("../llm-file-refs")
     const onChange = vi.fn()
     const { container, rerender } = render(<LlmFileRefs urls={["https://media.example/a.pdf"]} onChange={onChange} />)
@@ -412,7 +442,7 @@ describe("LlmFileRefs — an upload that lands after another change", () => {
     fireEvent.change(input, { target: { files: [new File(["%PDF-1.4"], "c.pdf", { type: "application/pdf" })] } })
     // While it uploads, a link is added elsewhere.
     rerender(<LlmFileRefs urls={["https://media.example/a.pdf", "https://media.example/b.pdf"]} onChange={onChange} />)
-    finish({ url: "https://media.example/c.pdf" })
+    finish(pdfUpload("https://media.example/c.pdf"))
     await vi.waitFor(() => expect(onChange).toHaveBeenCalledWith(["https://media.example/a.pdf", "https://media.example/b.pdf", "https://media.example/c.pdf"]))
     upload.mockRestore()
   })

@@ -1,3 +1,4 @@
+import { useId } from "react"
 import { useVideoRouteDraft } from "@/ee/hooks/use-video-route-draft"
 import { Loader2, Route as RouteIcon } from "lucide-react"
 import { toast } from "sonner"
@@ -14,8 +15,8 @@ import {
 import { type VideoRouteAccountDay, type VideoRouteChoice, type VideoRoutePolicy, type VideoRouteView } from "@/ee/lib/video-route-api"
 
 /**
- * Admin → Video route: which route each Seedance 2.x model takes, per
- * service (backend/src/ee/routes/admin-video-route.ts). A change applies to
+ * Admin → Video route: which route each routable video model (the Seedance
+ * 2.x family and MAGI-2) takes, per service (backend/src/ee/routes/admin-video-route.ts). A change applies to
  * NEW jobs only, in every environment on this database; a job keeps the
  * route it was admitted on. A routed run is held from the route's quote and
  * charged what the route billed, marked up as the platform price is.
@@ -198,6 +199,7 @@ export default function AdminVideoRoutePage() {
   const decideHold = useDecideVideoRouteHold()
   // The edits, and the saved setting they were started from (hooks/use-video-route-draft.ts).
   const { draft, setDraft, baseUpdatedAt, staleChanges, reset, factors, setFactors, factorsBaseUpdatedAt, factorsStale, resetFactors } = useVideoRouteDraft(data)
+  const fieldId = useId()
 
   if (isLoading || !draft) {
     return isError ? <p className="p-6 text-sm text-destructive">Could not load the video route setting.</p> : <Loader2 className="m-6 size-5 animate-spin" />
@@ -227,7 +229,7 @@ export default function AdminVideoRoutePage() {
         <div>
           <h1 className="text-xl font-semibold">Video route</h1>
           <p className="text-sm text-muted-foreground">
-            Which provider runs each Seedance model. A change applies to new jobs in this environment only.
+            Which provider runs each routable video model (Seedance 2.x and MAGI-2). A change applies to new jobs in this environment only.
             Routed runs settle from the route's verified bill. A bill far above its quote waits here for a decision.
           </p>
           <p className="text-xs text-muted-foreground">
@@ -277,35 +279,39 @@ export default function AdminVideoRoutePage() {
       </section>
 
       <section className="grid gap-3 sm:grid-cols-2">
-        <label className="flex flex-col gap-1 text-sm">
+        <label htmlFor={`${fieldId}-route-balance`} className="flex flex-col gap-1 text-sm">
           Alert when the route's balance is below (USD)
           <Input
+            id={`${fieldId}-route-balance`}
             inputMode="decimal"
             value={draft.routeBalanceAlertUsd ?? ""}
             placeholder="No alert"
             onChange={(e) => setDraft({ ...draft, routeBalanceAlertUsd: numberOrNull(e.target.value) })}
           />
         </label>
-        <label className="flex flex-col gap-1 text-sm">
+        <label htmlFor={`${fieldId}-provider-balance`} className="flex flex-col gap-1 text-sm">
           Alert when the default provider's balance is below (its credits)
           <Input
+            id={`${fieldId}-provider-balance`}
             inputMode="decimal"
             value={draft.defaultProviderBalanceAlertCredits ?? ""}
             placeholder="No alert"
             onChange={(e) => setDraft({ ...draft, defaultProviderBalanceAlertCredits: numberOrNull(e.target.value) })}
           />
         </label>
-        <label className="flex flex-col gap-1 text-sm">
+        <label htmlFor={`${fieldId}-spend-drift`} className="flex flex-col gap-1 text-sm">
           Daily account check: alert when the account's spend and everything recorded (all environments) differ by more than (% of what was recorded)
           <Input
+            id={`${fieldId}-spend-drift`}
             inputMode="decimal"
             value={draft.spendDriftAlertPercent}
             onChange={(e) => setDraft({ ...draft, spendDriftAlertPercent: numberOrNull(e.target.value) ?? 0 })}
           />
         </label>
-        <label className="flex flex-col gap-1 text-sm">
+        <label htmlFor={`${fieldId}-other-spend`} className="flex flex-col gap-1 text-sm">
           Known other spend on the route's account (USD per day)
           <Input
+            id={`${fieldId}-other-spend`}
             inputMode="decimal"
             aria-label="Known other spend on the route's account (USD per day)"
             // A setting saved before this field existed comes back without it.
@@ -324,9 +330,10 @@ export default function AdminVideoRoutePage() {
             onChange={(e) => setDraft({ ...draft, failureAlert: { ...draft.failureAlert, failures: Math.max(1, Math.round(numberOrNull(e.target.value) ?? 1)) } })}
           />
         </label>
-        <label className="flex flex-col gap-1 text-sm">
+        <label htmlFor={`${fieldId}-bill-anomaly`} className="flex flex-col gap-1 text-sm">
           Hold a bill for a decision when it is more than this many times its quote
           <Input
+            id={`${fieldId}-bill-anomaly`}
             inputMode="decimal"
             aria-label="Bill anomaly multiple"
             value={draft.billAnomalyMultiple}

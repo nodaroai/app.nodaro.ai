@@ -85,7 +85,7 @@ function ApplyEdlNodeComponent({ id, data, selected }: NodeProps) {
           )}
 
           {hasResult && output === "video" && (
-            // eslint-disable-next-line jsx-a11y/media-has-caption
+            // eslint-disable-next-line jsx-a11y/media-has-caption -- the user's video cut by the edit plan; no captions exist for it
             <video
               src={activeUrl}
               controls
@@ -98,7 +98,7 @@ function ApplyEdlNodeComponent({ id, data, selected }: NodeProps) {
           {hasResult && output === "audio" && (
             <div className="flex flex-col items-center justify-center gap-2 flex-1 rounded-md bg-muted/30 p-2">
               <AudioLines className="w-5 h-5 text-muted-foreground" />
-              {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
+              {/* eslint-disable-next-line jsx-a11y/media-has-caption -- the user's audio cut by the edit plan; no captions exist for it */}
               <audio src={activeUrl} controls className="w-full" onError={() => setMediaError(true)} />
             </div>
           )}

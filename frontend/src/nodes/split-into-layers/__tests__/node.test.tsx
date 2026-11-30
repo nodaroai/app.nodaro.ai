@@ -2,14 +2,30 @@
 // wired, and under the base each layer as a named thumbnail that opens the preview.
 import { describe, it, expect, vi, afterEach } from "vitest"
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+import type { ComponentProps } from "react"
+import type * as BaseNodeModule from "@/components/nodes/base-node"
+import type * as HandleWithPopoverModule from "@/components/nodes/handle-with-popover"
+import type * as MediaPreviewModalModule from "@/components/editor/media-preview-modal"
+import type * as CachedImageModule from "@/components/ui/cached-image"
+import type { UnitNodeKit } from "@/nodes/kit"
+import type { GeneratedResult } from "@/types/nodes"
+import type { SplitIntoLayersData } from "../types"
+import { nodeProps } from "@/test-utils/typed-mocks"
 
-const kit = vi.hoisted(() => ({ isSettingsOpen: false, videoAutoplay: false, updateNodeData: vi.fn(), run: vi.fn(), toggleSettings: vi.fn(), openFreeCut: vi.fn() }))
+const kit = vi.hoisted((): UnitNodeKit => ({
+  isSettingsOpen: false,
+  videoAutoplay: false,
+  updateNodeData: vi.fn<UnitNodeKit["updateNodeData"]>(),
+  run: vi.fn<UnitNodeKit["run"]>(),
+  toggleSettings: vi.fn<UnitNodeKit["toggleSettings"]>(),
+  openFreeCut: vi.fn<UnitNodeKit["openFreeCut"]>(),
+}))
 
 vi.mock("@xyflow/react", () => ({ Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" } }))
-vi.mock("@/components/nodes/base-node", () => ({ BaseNode: ({ children }: any) => <div data-testid="base-node">{children}</div> }))
+vi.mock("@/components/nodes/base-node", () => ({ BaseNode: ({ children }: ComponentProps<typeof BaseNodeModule.BaseNode>) => <div data-testid="base-node">{children}</div> }))
 vi.mock("@/components/nodes/handle-with-popover", () => ({
   HANDLE_COLORS: { image: "image", look: "look" },
-  HandleWithPopover: ({ handleId, type, label }: any) => <div data-testid={`pip-${type}-${handleId}`}>{label}</div>,
+  HandleWithPopover: ({ handleId, type, label }: ComponentProps<typeof HandleWithPopoverModule.HandleWithPopover>) => <div data-testid={`pip-${type}-${handleId}`}>{label}</div>,
 }))
 vi.mock("@/components/nodes/run-node-button", () => ({ RunNodeButton: () => null }))
 vi.mock("@/components/nodes/editable-node-label", () => ({ EditableNodeLabel: () => null }))
@@ -17,9 +33,9 @@ vi.mock("@/components/nodes/node-job-progress", () => ({ NodeJobProgress: () => 
 vi.mock("@/components/nodes/use-unit-node-kit", () => ({ useUnitNodeKit: () => kit }))
 vi.mock("@/components/nodes/use-unit-upstream-output", () => ({ useUnitUpstreamOutput: () => undefined }))
 vi.mock("@/components/editor/media-preview-modal", () => ({
-  MediaPreviewModal: ({ isOpen, url }: any) => (isOpen ? <div data-testid="preview">{url}</div> : null),
+  MediaPreviewModal: ({ isOpen, url }: ComponentProps<typeof MediaPreviewModalModule.MediaPreviewModal>) => (isOpen ? <div data-testid="preview">{url}</div> : null),
 }))
-vi.mock("@/components/ui/cached-image", () => ({ CachedImage: ({ src, alt }: any) => <img src={src} alt={alt} /> }))
+vi.mock("@/components/ui/cached-image", () => ({ CachedImage: ({ src, alt }: ComponentProps<typeof CachedImageModule.CachedImage>) => <img src={src} alt={alt} /> }))
 vi.mock("@/components/ui/delete-confirmation-dialog", () => ({ DeleteConfirmationDialog: () => null }))
 vi.mock("@/hooks/use-file-upload", () => ({ useFileUpload: () => ({ upload: vi.fn(), isUploading: false, uploadError: null }) }))
 vi.mock("@/hooks/use-result-aspect-ratio", () => ({ useResultAspectRatio: () => ({ aspectRatio: undefined, onLoadDimensions: vi.fn() }) }))
@@ -35,8 +51,17 @@ import { definition } from "../definition.generated"
 import { translate } from "@/lib/i18n"
 
 const t = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate("en", key, vars)
-const renderNode = (data: Record<string, unknown>) =>
-  render(<SplitIntoLayersNode {...({ id: "split", data: { ...definition.defaultData, ...data }, selected: false } as any)} />)
+const renderNode = (data: Partial<SplitIntoLayersData>) => {
+  const full: SplitIntoLayersData = { ...definition.defaultData, ...data }
+  return render(<SplitIntoLayersNode {...nodeProps({ id: "split", type: definition.type, data: full })} />)
+}
+
+/**
+ * A take that carries its own layers: a run's side outputs ride on each take
+ * (unit-compose.ts, `read: "take"`), fields GeneratedResult does not name.
+ */
+type LayerTake = GeneratedResult & Pick<SplitIntoLayersData, "generatedLayerUrls" | "generatedLayerData" | "layersNotSaved">
+const take = (row: LayerTake): GeneratedResult => row
 
 const BASE = "https://r2.test/base.png"
 const LAYERS = ["https://r2.test/l1.png", "https://r2.test/l2.png", "https://r2.test/l3.png"]
@@ -51,7 +76,7 @@ const RUN = {
     { zIndex: 2, url: LAYERS[1] },
     { name: "Title", zIndex: 3, url: LAYERS[2] },
   ],
-}
+} satisfies Partial<SplitIntoLayersData>
 
 afterEach(() => cleanup())
 
@@ -89,8 +114,8 @@ describe("SplitIntoLayersNode", () => {
     renderNode({
       ...RUN,
       generatedResults: [
-        { url: BASE, jobId: "job-2", timestamp: "2026-11-11T11:00:00.000Z", generatedLayerUrls: LAYERS, generatedLayerData: RUN.generatedLayerData },
-        { url: "https://r2.test/old-base.png", jobId: "job-1", timestamp: "2026-11-11T10:00:00.000Z", generatedLayerUrls: older, generatedLayerData: [{ name: "Old", zIndex: 1, url: older[0] }] },
+        take({ url: BASE, jobId: "job-2", timestamp: "2026-11-11T11:00:00.000Z", generatedLayerUrls: LAYERS, generatedLayerData: RUN.generatedLayerData }),
+        take({ url: "https://r2.test/old-base.png", jobId: "job-1", timestamp: "2026-11-11T10:00:00.000Z", generatedLayerUrls: older, generatedLayerData: [{ name: "Old", zIndex: 1, url: older[0] }] }),
       ],
       activeResultIndex: 1,
     })
@@ -108,10 +133,10 @@ describe("SplitIntoLayersNode", () => {
       layersNotSaved: 3,
       __listResults: [BASE, "https://r2.test/b.png"],
       generatedResults: [
-        { url: BASE, jobId: "job-1", timestamp: "2026-11-11T11:00:00.000Z", generatedLayerUrls: LAYERS, generatedLayerData: RUN.generatedLayerData, layersNotSaved: 0 },
-        { url: "https://r2.test/b.png", jobId: "job-2", timestamp: "2026-11-11T11:00:00.000Z", generatedLayerUrls: second, generatedLayerData: [{ name: "Bee", zIndex: 1, url: second[0] }], layersNotSaved: 3 },
+        take({ url: BASE, jobId: "job-1", timestamp: "2026-11-11T11:00:00.000Z", generatedLayerUrls: LAYERS, generatedLayerData: RUN.generatedLayerData, layersNotSaved: 0 }),
+        take({ url: "https://r2.test/b.png", jobId: "job-2", timestamp: "2026-11-11T11:00:00.000Z", generatedLayerUrls: second, generatedLayerData: [{ name: "Bee", zIndex: 1, url: second[0] }], layersNotSaved: 3 }),
       ],
-    }
+    } satisfies Partial<SplitIntoLayersData>
     renderNode({ ...batch, activeResultIndex: 0 })
     expect(screen.getAllByRole("button", { name: /^Open / }).map((b) => b.getAttribute("title"))).toEqual(["Fox", t("splitIntoLayers.layerN", { n: 2 }), "Title"])
     expect(screen.queryByRole("status")).toBeNull()
@@ -141,8 +166,8 @@ describe("SplitIntoLayersNode", () => {
       ...RUN,
       layersNotSaved: 4,
       generatedResults: [
-        { url: BASE, jobId: "job-2", timestamp: "2026-11-11T11:00:00.000Z", generatedLayerUrls: LAYERS, generatedLayerData: RUN.generatedLayerData, layersNotSaved: 0 },
-        { url: "https://r2.test/old-base.png", jobId: "job-1", timestamp: "2026-11-11T10:00:00.000Z", generatedLayerUrls: null, generatedLayerData: null, layersNotSaved: 3 },
+        take({ url: BASE, jobId: "job-2", timestamp: "2026-11-11T11:00:00.000Z", generatedLayerUrls: LAYERS, generatedLayerData: RUN.generatedLayerData, layersNotSaved: 0 }),
+        take({ url: "https://r2.test/old-base.png", jobId: "job-1", timestamp: "2026-11-11T10:00:00.000Z", generatedLayerUrls: null, generatedLayerData: null, layersNotSaved: 3 }),
       ],
       activeResultIndex: 0,
     })

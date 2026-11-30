@@ -36,6 +36,7 @@ export function AppMarketplaceCard({ app, isFavorited, onToggleFavorite, videoAu
 
   return (
     <div
+      role="presentation"
       className="group relative bg-card border border-border rounded-xl overflow-hidden hover:border-zinc-400 dark:hover:border-zinc-600 transition-all cursor-pointer"
       onClick={() => onPreview ? onPreview(app) : onSelect ? onSelect(app) : navigate(`/app/${app.slug}`)}
       onDoubleClick={() => { if (onPreview && onSelect) onSelect(app) }}

@@ -65,7 +65,7 @@ function VideoOutputCardImpl({ label, status, url, nodeId, onOpenMedia, elementS
         <ShimmerPlaceholder />
       ) : url ? (
         <>
-          <div className="relative group rounded-lg overflow-hidden cursor-pointer" onClick={handleClick}>
+          <div role="presentation" className="relative group rounded-lg overflow-hidden cursor-pointer" onClick={handleClick}>
             <video
               ref={videoRef}
               src={url}
@@ -82,8 +82,7 @@ function VideoOutputCardImpl({ label, status, url, nodeId, onOpenMedia, elementS
               </div>
             )}
             {/* Bottom-left: play/pause — visible on hover/touch */}
-            {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events,jsx-a11y/no-static-element-interactions */}
-            <div className="media-overlay-controls absolute bottom-2 start-2 hidden md:flex opacity-0 group-hover:opacity-100 transition-opacity duration-200" onClick={(e) => e.stopPropagation()}>
+            <div role="presentation" className="media-overlay-controls absolute bottom-2 start-2 hidden md:flex opacity-0 group-hover:opacity-100 transition-opacity duration-200" onClick={(e) => e.stopPropagation()}>
               <GlassButton onClick={togglePlay} title={paused ? t("common.play") : t("common.pause")}>
                 {paused
                   ? <Play className="w-3.5 h-3.5 ms-0.5" fill="white" />
@@ -91,8 +90,7 @@ function VideoOutputCardImpl({ label, status, url, nodeId, onOpenMedia, elementS
               </GlassButton>
             </div>
             {/* Bottom-right: mute/unmute — visible on hover/touch */}
-            {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events,jsx-a11y/no-static-element-interactions */}
-            <div className="media-overlay-controls absolute bottom-2 end-2 hidden md:flex opacity-0 group-hover:opacity-100 transition-opacity duration-200" onClick={(e) => e.stopPropagation()}>
+            <div role="presentation" className="media-overlay-controls absolute bottom-2 end-2 hidden md:flex opacity-0 group-hover:opacity-100 transition-opacity duration-200" onClick={(e) => e.stopPropagation()}>
               <GlassButton onClick={toggleMute} title={muted ? t("present.unmute") : t("present.mute")}>
                 {muted
                   ? <VolumeX className="w-3.5 h-3.5" />
@@ -100,8 +98,7 @@ function VideoOutputCardImpl({ label, status, url, nodeId, onOpenMedia, elementS
               </GlassButton>
             </div>
             {/* Top-right: download, copy, menu — visible on hover/touch */}
-            {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events,jsx-a11y/no-static-element-interactions */}
-            <div className="media-overlay-controls absolute top-2 end-2 hidden md:flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity duration-200" onClick={(e) => e.stopPropagation()}>
+            <div role="presentation" className="media-overlay-controls absolute top-2 end-2 hidden md:flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity duration-200" onClick={(e) => e.stopPropagation()}>
               <GlassButton onClick={() => openVideoDownload(url, () => downloadFile(url, `${label.replace(/\s+/g, "-").toLowerCase()}.mp4`))} title={t("common.download")}>
                 <Download className="w-3.5 h-3.5" />
               </GlassButton>

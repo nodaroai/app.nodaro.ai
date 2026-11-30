@@ -40,6 +40,7 @@ import { recordedVideoLengthField, runResultIdentity } from "@/lib/run-result-id
 import { shouldAbandonNode } from "./abandon-guard";
 import { tx } from "@/lib/i18n";
 import { failedJobError } from "@/lib/failed-job-error";
+import { namingMissingPrompt } from "./routed-prompt-refusal";
 
 /** Extract kieTaskId from output data for downstream video chaining. */
 const extractKieTaskId = (od: Record<string, unknown>) => {
@@ -421,7 +422,11 @@ export function runVideoGeneration(
         attachReferenceVideoVariant: extras?.attachReferenceVideoVariant,
         userId: ctx.userId,
         idempotencyKey,
-      }),
+      })
+        // A routed model's refusal of a run sent with no prompt says the prompt is missing (routed-prompt-refusal.ts).
+        .catch((err: unknown) => {
+          throw namingMissingPrompt(err, prompt, useWorkflowStore.getState().nodes.find((n) => n.id === nodeId)?.data?.label as string | undefined)
+        }),
     "generatedVideoUrl",
     "Video generation",
     ctx,

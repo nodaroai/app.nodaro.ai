@@ -127,6 +127,31 @@ describe("GET /v1/present/:token — the estimate is the viewer's", () => {
     expect(body.nodes).toHaveLength(3)
   })
 
+  it("a routed video node its route cannot take still renders the page — the cost omitted, `estimatedCostUnpriced` says why in the run's words", async () => {
+    const { RouteCannotTakeRequestError, ROUTE_REFUSAL_MESSAGES } = await import("../../lib/video-route-refusal.js")
+    h.estimate.mockRejectedValueOnce(new RouteCannotTakeRequestError("seedance-2-5:auto:720p", "size_or_length", "not-accepted:duration-out-of-range"))
+    const res = await app.inject({ method: "GET", url: "/v1/present/tok", headers: { "x-user-id": VIEWER_ID } })
+    expect(res.statusCode).toBe(200)
+    const body = res.json()
+    expect(body).not.toHaveProperty("estimatedCost")
+    expect(body).not.toHaveProperty("estimatedCostIsEstimate")
+    expect(body.estimatedCostUnpriced).toEqual({
+      reason: "route_cannot_take_request",
+      refusal: "size_or_length",
+      identifier: "seedance-2-5:auto:720p",
+      message: ROUTE_REFUSAL_MESSAGES.size_or_length,
+    })
+    // The route's own code stays in the server log, never on the page.
+    expect(JSON.stringify(body)).not.toContain("duration-out-of-range")
+    expect(body.nodes).toHaveLength(3)
+  })
+
+  it("any other estimate failure is still a failure (only a refusal is served without a price)", async () => {
+    h.estimate.mockRejectedValueOnce(new Error("database down"))
+    const res = await app.inject({ method: "GET", url: "/v1/present/tok", headers: { "x-user-id": VIEWER_ID } })
+    expect(res.statusCode).toBe(500)
+  })
+
   it("an anonymous viewer is asked as no one", async () => {
     await app.inject({ method: "GET", url: "/v1/present/tok" })
     expect(h.asked[0]?.userId ?? null).toBeNull()

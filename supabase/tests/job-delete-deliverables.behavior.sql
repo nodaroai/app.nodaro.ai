@@ -854,7 +854,7 @@ INSERT INTO not_a_place (tbl, cols, reason) VALUES
   ('trend_radar_sources', '{name}', 'other accounts and posts on other sites'),
   ('trend_tags', '{tag}', 'a short name people give a row: shown as a label, never loaded as media'),
   ('tutorial_categories', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),
-  ('user_consents', '{source_app}', 'a machine value the platform writes (a client, an environment, a task, a queue, a period, a reference)'),
+  ('user_consents', '{grant_source,source_app}', 'a machine value the platform writes (a client, an environment, a task, a queue, a period, a reference)'),
   ('video_route_deferred_repayments', '{last_error}', 'an error the platform writes'),
   ('video_route_ledger', '{ref}', 'a machine value the platform writes (a client, an environment, a task, a queue, a period, a reference)'),
   ('visitor_sessions', '{gclid}', 'a machine value the platform writes (a client, an environment, a task, a queue, a period, a reference)'),

@@ -27,6 +27,7 @@ vi.mock("@/lib/edition", async (orig) => ({ ...(await orig()), hasCredits: () =>
 import { SunoFieldEditModal } from "../suno-field-edit-modal"
 import type { SunoEditField } from "@/components/editor/config-panels/suno-field-editor"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
+import { workflowEdge, workflowNode } from "@/test-utils/typed-mocks"
 
 // usePromptEditorRefs also needs React Query (useSnippetPool) and React Router
 // (useAuth → useNavigate). Wrap both providers — same wiring documented in
@@ -46,11 +47,9 @@ describe("SunoFieldEditModal", () => {
   // The store is a real singleton — seed a bare Suno node before each test.
   beforeEach(() => {
     useWorkflowStore.setState({
-      nodes: [
-        { id: "n1", type: "suno-generate", position: { x: 0, y: 0 }, data: { label: "S", model: "V5", fieldMappings: {} } },
-      ] as any,
+      nodes: [workflowNode("n1", "suno-generate", { label: "S", model: "V5", fieldMappings: {} })],
       edges: [],
-    } as any)
+    })
   })
 
   it("renders no dialog when field is null", () => {
@@ -72,11 +71,9 @@ describe("SunoFieldEditModal", () => {
   // editor. Keys off the EDGE, NOT a manual fieldMappings entry (that UI is gone).
   it("renders read-only (no editor) when the field's handle is wired by an edge", async () => {
     useWorkflowStore.setState({
-      nodes: [
-        { id: "n1", type: "suno-generate", position: { x: 0, y: 0 }, data: { label: "S", model: "V5" } },
-      ] as any,
-      edges: [{ id: "e1", source: "t1", target: "n1", targetHandle: "field-title" }] as any,
-    } as any)
+      nodes: [workflowNode("n1", "suno-generate", { label: "S", model: "V5" })],
+      edges: [workflowEdge("t1", "n1", { id: "e1", targetHandle: "field-title" })],
+    })
     renderModal("title")
     // The editable <Input> is NOT mounted...
     expect(screen.queryByPlaceholderText("Song title")).toBeNull()
@@ -91,12 +88,12 @@ describe("SunoFieldEditModal", () => {
   it("renders no manual source dropdown even with a compatible upstream source", async () => {
     useWorkflowStore.setState({
       nodes: [
-        { id: "n1", type: "suno-generate", position: { x: 0, y: 0 }, data: { label: "S", model: "V5" } },
-        { id: "sg", type: "style-guide", position: { x: 0, y: 0 }, data: { label: "Style guide", text: "noir" } },
-      ] as any,
+        workflowNode("n1", "suno-generate", { label: "S", model: "V5" }),
+        workflowNode("sg", "style-guide", { label: "Style guide", text: "noir" }),
+      ],
       // Connected, but NOT to the field-style handle → the field stays editable.
-      edges: [{ id: "e1", source: "sg", target: "n1", targetHandle: "audio-style" }] as any,
-    } as any)
+      edges: [workflowEdge("sg", "n1", { id: "e1", targetHandle: "audio-style" })],
+    })
     renderModal("style")
     // The editor is mounted (unwired)...
     expect(await screen.findByPlaceholderText(/pop, rock, jazz/i)).toBeInTheDocument()

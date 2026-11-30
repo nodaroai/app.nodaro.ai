@@ -1,34 +1,46 @@
 /**
- * What a Generate Video / Video to Video node shows for a Seedance run with a
- * reference video: the server's quote when exact; the range "shortest clip –
- * worst case" (and the worst case on Run) while a clip is not produced yet;
- * and NO figure while the quote loads or was refused — never the row price,
- * which is below what the run reserves.
+ * What a Generate Video / Video to Video node shows for a run the server
+ * quotes (a Seedance run with a reference video, a routable model's Run): the
+ * server's quote when exact; the range "shortest clip – worst case" (and the
+ * worst case on Run) while a clip is not produced yet; NO figure while the
+ * quote loads or after the server refused the request — never the row price,
+ * which is below what a run with clips reserves. A quote that failed for a
+ * moment (a rate limit, a server or network failure) falls back: the row for a
+ * run with no reference clip, the prompt-free reference-video estimate for one
+ * with clips. The prompt is not part of the quote, so typing it asks nothing.
  */
-import { describe, it, expect, vi, beforeEach } from "vitest"
-import { renderHook } from "@testing-library/react"
+import { describe, it, expect, beforeEach, vi } from "vitest"
+import { act, renderHook } from "@testing-library/react"
 
-const quote = vi.hoisted(() => ({ value: undefined as undefined | { credits: number; min: number; exact: boolean }, keys: [] as Array<string | undefined> }))
+type State = { quote: undefined | { credits: number; min: number; exact: boolean }; failure: undefined | "transient" | "refused" }
+const quote = vi.hoisted(() => ({
+  byKey: new Map<string, { quote: undefined | { credits: number; min: number; exact: boolean }; failure: undefined | "transient" | "refused" }>(),
+  keys: [] as Array<string | undefined>,
+}))
 vi.mock("@/hooks/use-model-credit-cost", () => ({
-  useSeedanceRefQuote: (key: string | undefined) => {
+  useSeedanceRefQuoteState: (key: string | undefined) => {
     quote.keys.push(key)
-    return key ? quote.value : undefined
+    return (key && quote.byKey.get(key)) ?? { quote: undefined, failure: undefined }
   },
 }))
 
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
+import { parseSeedanceRefQuoteKey, seedanceRefQuoteKey } from "@/lib/seedance-ref-quote"
 import { useNodeVideoPrice } from "../use-seedance-ref-price"
 
 const upload = { id: "clip", type: "upload-video", position: { x: 0, y: 0 }, data: { label: "clip", url: "https://cdn.example/clip.mp4" } }
 const gv = { id: "gv", type: "generate-video", position: { x: 0, y: 0 }, data: { label: "gv", provider: "seedance-2-5", duration: 8 } }
 const wire = { id: "e", source: "clip", target: "gv", sourceHandle: "video", targetHandle: "videoReferences" }
 
-function setGraph(wired: boolean) {
-  useWorkflowStore.setState({ nodes: [upload, gv] as never, edges: (wired ? [wire] : []) as never })
+function setGraph(wired: boolean, data: Record<string, unknown> = gv.data) {
+  useWorkflowStore.setState({ nodes: [upload, { ...gv, data }] as never, edges: (wired ? [wire] : []) as never })
 }
+/** The key the node asks with (the last one the hook read). */
+const lastKey = () => quote.keys.filter((k): k is string => k !== undefined)[0]!
+const answer = (key: string, state: State) => quote.byKey.set(key, state)
 
 beforeEach(() => {
-  quote.value = undefined
+  quote.byKey = new Map()
   quote.keys = []
 })
 
@@ -43,20 +55,91 @@ describe("useNodeVideoPrice", () => {
     setGraph(true)
     const { result } = renderHook(() => useNodeVideoPrice("gv", 760))
     expect(result.current).toEqual({ credits: undefined, creditsRange: undefined, runCredits: 0, quoted: true })
-    expect(quote.keys.at(-1)).toMatch(/^seedance-ref-quote:/)
+    expect(lastKey()).toMatch(/^seedance-ref-quote:/)
   })
 
   it("exact quote: that figure on the node and on Run", () => {
     setGraph(true)
-    quote.value = { credits: 1911, min: 1911, exact: true }
+    renderHook(() => useNodeVideoPrice("gv", 760))
+    answer(lastKey(), { quote: { credits: 1911, min: 1911, exact: true }, failure: undefined })
     const { result } = renderHook(() => useNodeVideoPrice("gv", 760))
     expect(result.current).toEqual({ credits: 1911, creditsRange: undefined, runCredits: 1911, quoted: true })
   })
 
   it("a clip not produced yet: the range on the node, the worst case on Run", () => {
     setGraph(true)
-    quote.value = { credits: 5700, min: 950, exact: false }
+    renderHook(() => useNodeVideoPrice("gv", 760))
+    answer(lastKey(), { quote: { credits: 5700, min: 950, exact: false }, failure: undefined })
     const { result } = renderHook(() => useNodeVideoPrice("gv", 760))
     expect(result.current).toEqual({ credits: undefined, creditsRange: { min: 950, max: 5700 }, runCredits: 5700, quoted: true })
+  })
+
+  it("an empty prompt still shows a price: the quote is asked with a stand-in prompt", () => {
+    setGraph(false, { ...gv.data, prompt: "" })
+    const { result } = renderHook(() => useNodeVideoPrice("gv", 760))
+    const params = parseSeedanceRefQuoteKey(lastKey())?.runQuote?.params as Record<string, unknown>
+    expect(typeof params.prompt).toBe("string")
+    expect((params.prompt as string).trim()).not.toBe("")
+    expect(result.current.credits).toBeUndefined()
+    answer(lastKey(), { quote: { credits: 440, min: 440, exact: true }, failure: undefined })
+    const { result: again } = renderHook(() => useNodeVideoPrice("gv", 760))
+    expect(again.current.credits).toBe(440)
+  })
+
+  it("changing only the prompt asks nothing new: the quote key is the same", () => {
+    setGraph(true, { ...gv.data, prompt: "a" })
+    renderHook(() => useNodeVideoPrice("gv", 760))
+    const first = lastKey()
+    for (const prompt of ["a c", "a cat", "a cat walks", ""]) {
+      quote.keys = []
+      act(() => setGraph(true, { ...gv.data, prompt }))
+      renderHook(() => useNodeVideoPrice("gv", 760))
+      expect(lastKey(), prompt).toBe(first)
+    }
+  })
+
+  it("a quote that failed for a moment, on a run with no reference clip: the row price, never nothing", () => {
+    setGraph(false)
+    renderHook(() => useNodeVideoPrice("gv", 760))
+    answer(lastKey(), { quote: undefined, failure: "transient" })
+    const { result } = renderHook(() => useNodeVideoPrice("gv", 760))
+    expect(result.current).toEqual({ credits: 760, creditsRange: undefined, runCredits: 760, quoted: true })
+  })
+
+  it("a quote the server refused shows no figure: the run would be refused too", () => {
+    setGraph(false)
+    renderHook(() => useNodeVideoPrice("gv", 760))
+    answer(lastKey(), { quote: undefined, failure: "refused" })
+    const { result } = renderHook(() => useNodeVideoPrice("gv", 760))
+    expect(result.current).toEqual({ credits: undefined, creditsRange: undefined, runCredits: 0, quoted: true })
+  })
+
+  it("a run with clips whose Run quote failed for a moment: the same request's prompt-free estimate, never the row", () => {
+    setGraph(true)
+    renderHook(() => useNodeVideoPrice("gv", 760))
+    const runKey = lastKey()
+    const request = parseSeedanceRefQuoteKey(runKey)!
+    expect(request.runQuote).toBeDefined()
+    const { runQuote: _run, ...estimate } = request
+    answer(runKey, { quote: undefined, failure: "transient" })
+    const { result: waiting } = renderHook(() => useNodeVideoPrice("gv", 760))
+    expect(waiting.current.credits).toBeUndefined()
+    answer(seedanceRefQuoteKey(estimate), { quote: { credits: 1650, min: 1650, exact: true }, failure: undefined })
+    const { result } = renderHook(() => useNodeVideoPrice("gv", 760))
+    expect(result.current).toEqual({ credits: 1650, creditsRange: undefined, runCredits: 1650, quoted: true })
+  })
+
+  it("a Video to Video edit's fallback is the edit: its prompt-free estimate requests the edit task type", () => {
+    const v2v = { id: "gv", type: "video-to-video", position: { x: 0, y: 0 }, data: { label: "v2v", provider: "seedance-2-5", v2vResolution: "720p", prompt: "" } }
+    useWorkflowStore.setState({ nodes: [upload, v2v] as never, edges: [{ ...wire, targetHandle: "video" }] as never })
+    renderHook(() => useNodeVideoPrice("gv", 760))
+    const runKey = lastKey()
+    expect(parseSeedanceRefQuoteKey(runKey)?.runQuote?.type).toBe("video-to-video")
+    answer(runKey, { quote: undefined, failure: "transient" })
+    quote.keys = []
+    renderHook(() => useNodeVideoPrice("gv", 760))
+    const fallbackKey = quote.keys.filter((k): k is string => k !== undefined && k !== runKey)[0]!
+    expect(parseSeedanceRefQuoteKey(fallbackKey)).toMatchObject({ provider: "seedance-2-5", referenceTaskType: "edit", referenceVideoUrls: ["https://cdn.example/clip.mp4"] })
+    expect(parseSeedanceRefQuoteKey(fallbackKey)?.runQuote).toBeUndefined()
   })
 })

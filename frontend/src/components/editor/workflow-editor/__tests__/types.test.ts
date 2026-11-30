@@ -30,16 +30,18 @@ import {
   FAN_IN_NODE_TYPES,
   MAX_CONSECUTIVE_POLL_FAILURES,
 } from "../types"
+import type { SceneNodeType, WorkflowNode } from "@/types/nodes"
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-function makeNode(type: string | undefined): any {
+/** A node of `type`, labelled with its type unless told otherwise. */
+function makeNode(type: SceneNodeType, label: string = type): WorkflowNode {
   return {
     id: "test-node",
     type,
-    data: { label: type ?? "unknown" },
+    data: { label },
     position: { x: 0, y: 0 },
   }
 }
@@ -74,11 +76,13 @@ describe("isExecutableNode", () => {
   })
 
   it("returns false for an unknown type", () => {
-    expect(isExecutableNode(makeNode("totally-made-up"))).toBe(false)
+    // Deliberately not a SceneNodeType: the case is a node of a type the editor does not know.
+    expect(isExecutableNode(makeNode("totally-made-up" as unknown as SceneNodeType))).toBe(false)
   })
 
   it("returns false when type is undefined", () => {
-    expect(isExecutableNode(makeNode(undefined))).toBe(false)
+    // Deliberately not a SceneNodeType: the case is a node saved with no type at all.
+    expect(isExecutableNode(makeNode(undefined as unknown as SceneNodeType, "unknown"))).toBe(false)
   })
 })
 
@@ -296,7 +300,7 @@ describe("MAX_CONSECUTIVE_POLL_FAILURES", () => {
 
 describe("reduce node type sets", () => {
   it("reduce IS executable", () => {
-    expect(isExecutableNode({ type: "reduce" } as any)).toBe(true)
+    expect(isExecutableNode(makeNode("reduce"))).toBe(true)
   })
   it("FAN_IN_NODE_TYPES exports 'reduce'", () => {
     expect(FAN_IN_NODE_TYPES.has("reduce")).toBe(true)

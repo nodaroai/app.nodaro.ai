@@ -596,6 +596,7 @@ export function ExecutionDetailModal({ job, open, onClose, onDeleted, showDollar
                         </div>
                       ) : stateOutputUrl && isVideoUrl(stateOutputUrl) ? (
                         <div className="rounded-lg overflow-hidden bg-gray-100 dark:bg-[#0D0D0D] border border-gray-200 dark:border-[#2D2D2D]">
+                          {/* eslint-disable-next-line jsx-a11y/media-has-caption -- the video a node generated; no captions exist for it */}
                           <video src={stateOutputUrl} controls className="w-full max-h-[400px]" />
                         </div>
                       ) : stateOutputUrl && isImageUrl(stateOutputUrl) ? (
@@ -685,7 +686,7 @@ export function ExecutionDetailModal({ job, open, onClose, onDeleted, showDollar
       await deleteJob(job.id)
       onDeleted?.(job.id)
       onClose()
-    } catch (error) {
+    } catch {
       toast.error(tx("exec.deleteJobFailed"))
     } finally {
       setIsDeleting(false)
@@ -878,6 +879,7 @@ export function ExecutionDetailModal({ job, open, onClose, onDeleted, showDollar
                     {outputUrl ? (
                       <div className="rounded-lg overflow-hidden bg-gray-100 dark:bg-[#0D0D0D] border border-gray-200 dark:border-[#2D2D2D]">
                         {isVideo ? (
+                          // eslint-disable-next-line jsx-a11y/media-has-caption -- the video the run generated; no captions exist for it
                           <video
                             src={outputUrl}
                             controls
@@ -1022,6 +1024,7 @@ export function ExecutionDetailModal({ job, open, onClose, onDeleted, showDollar
           </Button>
           {jobIsPreview && <PreviewBadge className="absolute top-5 start-4 z-10 px-2 py-1 text-[11px]" />}
           {isVideo ? (
+            // eslint-disable-next-line jsx-a11y/media-has-caption -- the video the run generated; no captions exist for it
             <video
               src={outputUrl}
               controls
@@ -1030,6 +1033,7 @@ export function ExecutionDetailModal({ job, open, onClose, onDeleted, showDollar
               onClick={(e) => e.stopPropagation()}
             />
           ) : (
+            // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- only stops a click on the picture from closing the lightbox; not a control
             <img
               src={outputUrl}
               alt={t("exec.outputFullscreenAlt")}

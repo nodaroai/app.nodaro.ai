@@ -16,7 +16,7 @@
  * then the canvas), for ANY template: GET /v1/templates/:slug answers an admin
  * whether the template is listed or not, on or off.
  */
-import { Suspense, useDeferredValue, useMemo, useState } from "react"
+import { Suspense, useDeferredValue, useId, useMemo, useState } from "react"
 import { Copy, ExternalLink, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
@@ -192,6 +192,7 @@ export default function AdminTemplatesPage() {
   const [preview, setPreview] = useState<OpenPreview | null>(null)
   // Captured once: the preview's "New" badge reads it.
   const [now] = useState(() => Date.now())
+  const fieldId = useId()
   const deferredSearch = useDeferredValue(search.trim())
 
   const list = useAdminTemplatesList({ search: deferredSearch, listed: listed === "all" ? "" : listed })
@@ -220,13 +221,13 @@ export default function AdminTemplatesPage() {
 
       <div className="flex flex-wrap items-end gap-3 mb-4">
         <div className="w-64">
-          <label className="text-xs font-medium text-muted-foreground mb-1 block">Search</label>
-          <Input placeholder="Name or description" value={search} onChange={(e) => setSearch(e.target.value)} className="text-sm" />
+          <label htmlFor={`${fieldId}-search`} className="text-xs font-medium text-muted-foreground mb-1 block">Search</label>
+          <Input id={`${fieldId}-search`} placeholder="Name or description" value={search} onChange={(e) => setSearch(e.target.value)} className="text-sm" />
         </div>
         <div className="w-40">
-          <label className="text-xs font-medium text-muted-foreground mb-1 block">Listing</label>
+          <label htmlFor={`${fieldId}-listing`} className="text-xs font-medium text-muted-foreground mb-1 block">Listing</label>
           <Select value={listed} onValueChange={(v) => setListed(v as typeof listed)}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectTrigger id={`${fieldId}-listing`}><SelectValue /></SelectTrigger>
             <SelectContent>
               {LISTING_OPTIONS.map((option) => (
                 <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
@@ -235,9 +236,9 @@ export default function AdminTemplatesPage() {
           </Select>
         </div>
         <div className="w-32">
-          <label className="text-xs font-medium text-muted-foreground mb-1 block">Status</label>
+          <label htmlFor={`${fieldId}-status`} className="text-xs font-medium text-muted-foreground mb-1 block">Status</label>
           <Select value={status} onValueChange={(v) => setStatus(v as StatusFilter)}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectTrigger id={`${fieldId}-status`}><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All</SelectItem>
               <SelectItem value="on">On</SelectItem>

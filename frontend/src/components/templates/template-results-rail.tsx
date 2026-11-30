@@ -8,6 +8,7 @@ function ResultTile({ result }: { readonly result: TemplateResult }) {
   return (
     <figure className="flex w-[200px] flex-none flex-col gap-1.5">
       {result.kind === "video" ? (
+        // eslint-disable-next-line jsx-a11y/media-has-caption -- an example result the template's workflow generated; no captions exist for it
         <video
           src={result.url}
           poster={result.posterUrl}
@@ -18,6 +19,7 @@ function ResultTile({ result }: { readonly result: TemplateResult }) {
         />
       ) : result.kind === "audio" ? (
         <div className="flex h-[112px] w-full items-center rounded-[10px] bg-[var(--home-raised)] px-2">
+          {/* eslint-disable-next-line jsx-a11y/media-has-caption -- an example result the template's workflow generated; no captions exist for it */}
           <audio src={result.url} controls preload="metadata" className="w-full" />
         </div>
       ) : (

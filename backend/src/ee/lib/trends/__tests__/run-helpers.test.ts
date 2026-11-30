@@ -14,6 +14,8 @@ import {
   mayHaveFullQuality,
   runEngineOf,
   toTrendRun,
+  TREND_RUN_UNCHANGED_MESSAGE,
+  unchangedOf,
   withPreparedPreview,
   withoutUnsupportedFields,
   withoutUnsupportedPulseAudio,
@@ -709,5 +711,73 @@ describe("a trend run read by the size delivered", () => {
     expect(sizeOf(row("completed", { resolution: "720p" }, {}))).toBe("720p")
     expect(sizeOf(row("completed", { resolution: "720p" }, { resolution: "huge" }))).toBe("720p")
     expect(sizeOf(row("completed", {}, {}))).toBe("480p")
+  })
+})
+
+describe("a trend run whose video came back unchanged (decided 2026-11-30)", () => {
+  const NO_RUN_CREDITS = new Map() as unknown as RunCredits
+  const SENTENCE = "We couldn't put you in this video. You weren't charged; try another photo."
+  const row = (output: Record<string, unknown>, over: Partial<RunJobRow> = {}, input: Record<string, unknown> = {}): RunJobRow => ({
+    id: "j-1",
+    status: "completed",
+    progress: 100,
+    // A Prism draft: one that offers Full Quality when its video changed.
+    input_data: { type: "cast-swap", trend: { id: "t", slug: "s", version: 1, name: "N" }, engine: "nodaro-prism", resolution: "480p", draft: true, ...input },
+    output_data: { videoUrl: "https://cdn.example/out.mp4", ...output },
+    error_message: null,
+    error_hint: null,
+    created_at: "2026-11-30T10:00:00.000Z",
+    started_at: null,
+    completed_at: "2026-11-30T10:01:00.000Z",
+    usage_log_id: null,
+    ...over,
+  })
+  const read = (r: RunJobRow) => toTrendRun(r, undefined, NO_RUN_CREDITS)!
+
+  it("carries the engine's sentence from the job's mark, and offers no Full Quality", () => {
+    const run = read(row({ unchanged: { message: SENTENCE } }))
+    expect(run.unchanged).toEqual({ message: SENTENCE })
+    expect(run.fullQualityUntil).toBeNull()
+    // The result is still the run's: it is delivered, only marked.
+    expect(run.videoUrl).toBe("https://cdn.example/out.mp4")
+    expect(run.status).toBe("completed")
+  })
+
+  it("the same draft whose video changed: no `unchanged` key, and its Full Quality window as before", () => {
+    const run = read(row({}))
+    expect(run).not.toHaveProperty("unchanged")
+    expect(run.fullQualityUntil).toBe("2026-12-07T10:01:00.000Z")
+  })
+
+  it("reads the mark as the pages do: an object or true is unchanged; absent, false, a string or a list is not", () => {
+    expect(read(row({ unchanged: {} })).unchanged).toEqual({ message: TREND_RUN_UNCHANGED_MESSAGE })
+    expect(read(row({ unchanged: true })).unchanged).toEqual({ message: TREND_RUN_UNCHANGED_MESSAGE })
+    expect(read(row({ unchanged: { message: "   " } })).unchanged).toEqual({ message: TREND_RUN_UNCHANGED_MESSAGE })
+    expect(read(row({ unchanged: { message: 42 } })).unchanged).toEqual({ message: TREND_RUN_UNCHANGED_MESSAGE })
+    for (const unchanged of [false, "yes", ["x"], null, 0]) expect(read(row({ unchanged }))).not.toHaveProperty("unchanged")
+    // The fallback is the engine's own trend sentence.
+    expect(TREND_RUN_UNCHANGED_MESSAGE).toBe(SENTENCE)
+  })
+
+  it("passes a sentence on trimmed and capped, never anything else from the mark", () => {
+    expect(read(row({ unchanged: { message: `  ${SENTENCE}  `, detail: "hidden" } })).unchanged).toEqual({ message: SENTENCE })
+    expect(read(row({ unchanged: { message: "x".repeat(1000) } })).unchanged!.message).toHaveLength(400)
+    // Never cut inside a character.
+    expect(Array.from(read(row({ unchanged: { message: "😀".repeat(500) } })).unchanged!.message)).toEqual(Array(400).fill("😀"))
+  })
+
+  it("only a completed run is unchanged: a failed, cancelled or running one is not, whatever its output holds", () => {
+    for (const status of ["failed", "cancelled", "processing", "pending"]) {
+      expect(read(row({ unchanged: { message: SENTENCE } }, { status, completed_at: null }))).not.toHaveProperty("unchanged")
+    }
+    expect(unchangedOf("completed", null)).toBeNull()
+    expect(unchangedOf("completed", [{ unchanged: {} }])).toBeNull()
+  })
+
+  it("a plain run and a Full Quality version are marked too; neither had a window to lose", () => {
+    const plain = read(row({ unchanged: { message: SENTENCE } }, {}, { draft: false }))
+    expect(plain).toMatchObject({ unchanged: { message: SENTENCE }, fullQualityUntil: null })
+    const fq = read(row({ unchanged: { message: SENTENCE } }, {}, { draft: false, fullQualityOf: "draft-1", resolution: "1080p" }))
+    expect(fq).toMatchObject({ unchanged: { message: SENTENCE }, fullQualityUntil: null, fullQualityOf: "draft-1" })
   })
 })

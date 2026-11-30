@@ -106,6 +106,27 @@ export function ChatPanel({ pipelineId, stage, onApplied }: Props) {
     dragging.current = true
     document.body.style.cursor = "col-resize"
   }
+  // The keyboard's resize (WCAG 2.1.1): Up / Down widen and narrow the panel,
+  // Left / Right move its free edge the way they point (outward is the inline
+  // start), Page Up / Page Down by more, Home / End to the narrowest and widest.
+  function onResizeKey(e: React.KeyboardEvent<HTMLDivElement>) {
+    const rtl = useLocaleStore.getState().dir === "rtl"
+    const steps: Record<string, number> = {
+      ArrowUp: 16,
+      ArrowDown: -16,
+      [rtl ? "ArrowRight" : "ArrowLeft"]: 16,
+      [rtl ? "ArrowLeft" : "ArrowRight"]: -16,
+      PageUp: 64,
+      PageDown: -64,
+    }
+    let next: number | null = null
+    if (e.key === "Home") next = MIN_WIDTH
+    else if (e.key === "End") next = MAX_WIDTH
+    else if (e.key in steps) next = width + steps[e.key]!
+    if (next === null) return
+    e.preventDefault()
+    setWidth(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, next)))
+  }
   useEffect(() => {
     function onMove(e: MouseEvent) {
       if (!dragging.current) return
@@ -166,9 +187,22 @@ export function ChatPanel({ pipelineId, stage, onApplied }: Props) {
       style={{ insetInlineEnd: 420, width }}
       data-testid="chat-panel"
     >
+      {/* The WAI-ARIA window splitter: a focusable separator whose arrows move
+          its edge the way they point (a slider's would run opposite on this
+          start edge). jsx-a11y counts every separator as static. */}
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- a focusable separator is an ARIA widget (the window splitter pattern) */}
       <div
-        className="absolute start-0 top-0 h-full w-1 cursor-col-resize hover:bg-[#ff0073]/40"
+        role="separator"
+        aria-orientation="vertical"
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a focusable separator is an ARIA widget (the window splitter pattern)
+        tabIndex={0}
+        aria-label={t("pipe.chatPanelWidth")}
+        aria-valuemin={MIN_WIDTH}
+        aria-valuemax={MAX_WIDTH}
+        aria-valuenow={width}
+        className="absolute start-0 top-0 h-full w-1 cursor-col-resize hover:bg-[#ff0073]/40 focus-visible:outline-none focus-visible:bg-[#ff0073]/60"
         onMouseDown={onMouseDown}
+        onKeyDown={onResizeKey}
         data-testid="chat-panel-resize-handle"
       />
       <div className="flex items-center justify-between px-3 py-2 border-b border-zinc-200 dark:border-[#2D2D2D] bg-white dark:bg-[#1E1E1E]">

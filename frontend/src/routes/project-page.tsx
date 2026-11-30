@@ -189,6 +189,7 @@ export default function ProjectPage() {
                   handleRename()
                 }
               }}
+              // eslint-disable-next-line jsx-a11y/no-autofocus -- the dialog the user opened to rename the project
               autoFocus
             />
           </div>

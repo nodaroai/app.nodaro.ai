@@ -63,7 +63,7 @@ import { usecaseKeptSpeakerNames } from "../lib/use-case/wrapper-output-speakers
 import { usecaseFramesAvailable, usecaseInnerDenial, usecaseMulticamDenial } from "../lib/use-case/inner-availability.js"
 import { executeInlineGraph, InlineGraphUnavailableError } from "../services/use-case-execution.js"
 import { UnqueuedRunError } from "../lib/enqueue-execution.js"
-import { replyIfLlmUnpriced } from "../lib/llm-unpriced-refusal.js"
+import { replyIfEstimateRefused } from "../lib/estimate-refusal.js"
 import { parentExecutionIdOf } from "../lib/concurrency-lanes/parent-execution.js"
 import { importViaOf } from "../lib/import-via.js"
 
@@ -187,8 +187,9 @@ function registerUseCase(app: FastifyInstance, type: UseCaseNodeType): void {
     try {
       return { data: { ...(await estimateUseCaseCredits(p.prep.graph)), durationSec } }
     } catch (err) {
-      // A metered LLM step whose model has no price (R49): refused, as its run would be.
-      if (await replyIfLlmUnpriced(reply, err)) return reply
+      // A metered LLM step whose model has no price (R49), or a routed video step its route cannot take:
+      // refused as its run would be, with the refusal's own status and reason (lib/estimate-refusal.ts).
+      if (await replyIfEstimateRefused(reply, err, `POST ${d.route}/estimate`)) return reply
       throw err
     }
   })
@@ -231,7 +232,8 @@ function registerUseCase(app: FastifyInstance, type: UseCaseNodeType): void {
       try {
         estimate = await estimateUseCaseCredits(prep.graph)
       } catch (err) {
-        if (await replyIfLlmUnpriced(reply, err)) return reply
+        // An estimate's refusal: the run is refused before any job row, saying why (lib/estimate-refusal.ts).
+        if (await replyIfEstimateRefused(reply, err, `POST ${d.route}`)) return reply
         throw err
       }
       feeCredits = estimate.feeCredits

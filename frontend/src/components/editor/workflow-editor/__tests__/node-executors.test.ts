@@ -20,7 +20,7 @@ const mockUpdateNodeData = vi.fn((id: string, patch: Record<string, unknown>) =>
 const mockToastInfo = vi.fn()
 const mockToastError = vi.fn()
 const mockToastSuccess = vi.fn()
-let mockNodes: any[] = []
+let mockNodes: WorkflowNode[] = []
 
 vi.mock("sonner", () => ({
   toast: {
@@ -76,24 +76,11 @@ import {
   runCombineVideos,
   runApplyEdl,
 } from "../node-executors"
+import type { WorkflowNode } from "@/types/nodes"
+import { workflowNode } from "@/test-utils/typed-mocks"
+import { executionContext, retiredNodeType } from "@/test-utils/typed-mocks-workflow-editor"
 
-function makeCtx(overrides: any = {}) {
-  return {
-    userId: "u1",
-    projectId: "p1",
-    trackInterval: (i: any) => i,
-    untrackInterval: vi.fn(),
-    save: vi.fn(),
-    setIsRunning: vi.fn(),
-    isWorkflowStale: () => false,
-    isStorageError: () => false,
-    setShowStorageExceeded: vi.fn(),
-    setStorageExceededData: vi.fn(),
-    setShowInsufficientCredits: vi.fn(),
-    setInsufficientCreditsData: vi.fn(),
-    ...overrides,
-  } as any
-}
+const makeCtx = executionContext
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -125,7 +112,7 @@ describe("runImageGeneration", () => {
       status: "completed",
       output_data: { imageUrl: "http://img.png" },
     })
-    mockNodes = [{ id: "n1", data: { generatedResults: [] } }]
+    mockNodes = [workflowNode("n1", "generate-image", { generatedResults: [] })]
 
     const promise = runImageGeneration("n1", "prompt", makeCtx())
     await vi.advanceTimersByTimeAsync(100)
@@ -175,7 +162,7 @@ describe("runEditImage", () => {
       status: "completed",
       output_data: { imageUrl: "http://edited.png" },
     })
-    mockNodes = [{ id: "n1", data: { generatedResults: [] } }]
+    mockNodes = [workflowNode("n1", retiredNodeType("edit-image"), { generatedResults: [] })]
 
     const promise = runEditImage("n1", "http://src.png", makeCtx(), "fix sky")
     await vi.advanceTimersByTimeAsync(100)
@@ -225,7 +212,7 @@ describe("runImageToImage", () => {
       status: "completed",
       output_data: { imageUrl: "http://transformed.png" },
     })
-    mockNodes = [{ id: "n1", data: { generatedResults: [] } }]
+    mockNodes = [workflowNode("n1", retiredNodeType("image-to-image"), { generatedResults: [] })]
 
     const promise = runImageToImage("n1", "http://src.png", "transform it", makeCtx())
     await vi.advanceTimersByTimeAsync(100)
@@ -275,7 +262,7 @@ describe("runVideoGeneration", () => {
       status: "completed",
       output_data: { videoUrl: "http://vid.mp4" },
     })
-    mockNodes = [{ id: "n1", data: { generatedResults: [] } }]
+    mockNodes = [workflowNode("n1", "generate-video", { generatedResults: [] })]
 
     const promise = runVideoGeneration("n1", "http://frame.png", makeCtx())
     await vi.advanceTimersByTimeAsync(100)
@@ -296,7 +283,7 @@ describe("runVideoGeneration", () => {
     vi.useFakeTimers()
     mockGenerateVideo.mockResolvedValue({ jobId: "j-task" })
     mockGetJobStatusLean.mockResolvedValue({ status: "completed", output_data: { videoUrl: "http://vid.mp4", kieTaskId: "task-grok" } })
-    mockNodes = [{ id: "n1", data: { generatedResults: [] } }]
+    mockNodes = [workflowNode("n1", "generate-video", { generatedResults: [] })]
     const promise = runVideoGeneration("n1", "http://frame.png", makeCtx())
     await vi.advanceTimersByTimeAsync(100)
     await vi.advanceTimersByTimeAsync(2000)
@@ -312,7 +299,7 @@ describe("runVideoGeneration", () => {
     vi.useFakeTimers()
     mockGenerateVideo.mockResolvedValue({ jobId: "j-res" })
     mockGetJobStatusLean.mockResolvedValue({ status: "completed", output_data: { videoUrl: "http://vid.mp4", kieTaskId: "task-grok", recordedResolution: "480p" } })
-    mockNodes = [{ id: "n1", data: { generatedResults: [], resolution: "720p" } }]
+    mockNodes = [workflowNode("n1", "generate-video", { generatedResults: [], resolution: "720p" })]
     const promise = runVideoGeneration("n1", "http://frame.png", makeCtx())
     await vi.advanceTimersByTimeAsync(100)
     await vi.advanceTimersByTimeAsync(2000)
@@ -344,7 +331,7 @@ describe("runVideoGeneration", () => {
       // Each run its own job: a poll of a job id already in flight joins it.
       mockGenerateVideo.mockResolvedValue({ jobId: `j-length-${++run}` })
       mockGetJobStatusLean.mockResolvedValue({ status: "completed", output_data: outputData })
-      mockNodes = [{ id: "n1", data: { generatedResults: [], duration: -1 } }]
+      mockNodes = [workflowNode("n1", "generate-video", { generatedResults: [], duration: -1 })]
       const promise = runVideoGeneration("n1", "http://frame.png", makeCtx(), undefined, undefined, "seedance-2-5", undefined, -1, "p",
         undefined, undefined, "16:9", undefined, undefined, undefined, undefined, undefined, "720p",
         undefined, undefined, undefined, undefined, undefined, undefined, extras)
@@ -396,7 +383,7 @@ describe("runVideoToVideoGeneration", () => {
       status: "completed",
       output_data: { videoUrl: "http://v2v.mp4" },
     })
-    mockNodes = [{ id: "n1", data: { generatedResults: [] } }]
+    mockNodes = [workflowNode("n1", "video-to-video", { generatedResults: [] })]
 
     const promise = runVideoToVideoGeneration("n1", "http://source.mp4", makeCtx())
     await vi.advanceTimersByTimeAsync(100)
@@ -446,7 +433,7 @@ describe("runTextToVideoGeneration", () => {
       status: "completed",
       output_data: { videoUrl: "http://t2v.mp4" },
     })
-    mockNodes = [{ id: "n1", data: { generatedResults: [] } }]
+    mockNodes = [workflowNode("n1", "text-to-video", { generatedResults: [] })]
 
     const promise = runTextToVideoGeneration("n1", "a cat dancing", makeCtx())
     await vi.advanceTimersByTimeAsync(100)
@@ -467,7 +454,7 @@ describe("runTextToVideoGeneration", () => {
     vi.useFakeTimers()
     mockTextToVideo.mockResolvedValue({ jobId: "j6" })
     mockGetJobStatusLean.mockResolvedValue({ status: "completed", output_data: { videoUrl: "http://t2v.mp4", durationSec: 24.3 } })
-    mockNodes = [{ id: "n1", data: { generatedResults: [] } }]
+    mockNodes = [workflowNode("n1", "text-to-video", { generatedResults: [] })]
     const promise = runTextToVideoGeneration("n1", "edit @video_1", makeCtx(), "seedance-2-5", { duration: -1 })
     await vi.advanceTimersByTimeAsync(100)
     await vi.advanceTimersByTimeAsync(2000)
@@ -510,7 +497,7 @@ describe("runTextToSpeechGeneration", () => {
       status: "completed",
       output_data: { audioUrl: "http://audio.mp3" },
     })
-    mockNodes = [{ id: "n1", data: { generatedResults: [] } }]
+    mockNodes = [workflowNode("n1", "text-to-speech", { generatedResults: [] })]
 
     const promise = runTextToSpeechGeneration("n1", "Hello world", makeCtx())
     await vi.advanceTimersByTimeAsync(100)
@@ -561,7 +548,7 @@ describe("runScriptGeneration", () => {
       status: "completed",
       output_data: { script },
     })
-    mockNodes = [{ id: "n1", data: { generatedResults: [] } }]
+    mockNodes = [workflowNode("n1", "generate-script", { generatedResults: [] })]
 
     const promise = runScriptGeneration("n1", "write a script", makeCtx())
     await vi.advanceTimersByTimeAsync(100)
@@ -611,7 +598,7 @@ describe("runCombineVideos", () => {
       status: "completed",
       output_data: { videoUrl: "http://combined.mp4" },
     })
-    mockNodes = [{ id: "n1", data: { generatedResults: [] } }]
+    mockNodes = [workflowNode("n1", "combine-videos", { generatedResults: [] })]
 
     const promise = runCombineVideos(
       "n1", ["http://a.mp4", "http://b.mp4"], "fade", 500, "keep", makeCtx(),
@@ -656,15 +643,12 @@ describe("runApplyEdl", () => {
     vi.useFakeTimers()
     mockApplyEdl.mockResolvedValue({ jobId: "j-edl" })
     mockGetJobStatusLean.mockResolvedValue({ status: "completed", output_data: outputData })
-    mockNodes = [{
-      id: "n1",
-      data: {
-        output: "video",
-        generatedResults: [{ url: "http://take-0.mp4", timestamp: "t0", jobId: "j-0", generatedJson: EARLIER }],
-        generatedVideoUrl: "http://take-0.mp4",
-        generatedJson: EARLIER,
-      },
-    }]
+    mockNodes = [workflowNode("n1", "apply-edl", {
+      output: "video",
+      generatedResults: [{ url: "http://take-0.mp4", timestamp: "t0", jobId: "j-0", generatedJson: EARLIER }],
+      generatedVideoUrl: "http://take-0.mp4",
+      generatedJson: EARLIER,
+    })]
     const promise = runApplyEdl("n1", { edl: { version: 1, sources: [], segments: [] }, output: "video" }, makeCtx())
     await vi.advanceTimersByTimeAsync(100)
     await vi.advanceTimersByTimeAsync(2000)
@@ -687,5 +671,36 @@ describe("runApplyEdl", () => {
     expect(completion).toHaveProperty("generatedJson", undefined)
     expect((completion.generatedResults as Array<Record<string, unknown>>)[0]).toHaveProperty("generatedJson", undefined)
     expect(mockNodes[0].data.generatedJson).toBeUndefined()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// runVideoGeneration — a routed model's refusal of a run with no prompt
+// ---------------------------------------------------------------------------
+
+describe("runVideoGeneration — a route's refusal of a run sent with no prompt names the prompt", () => {
+  const refusal = (reason: string) =>
+    Object.assign(new Error("This model can't run this request right now; try another model or setting."), { code: "route_cannot_take_request", reason })
+  const run = (prompt: string | undefined) => {
+    const promise = runVideoGeneration("n1", "http://frame.png", makeCtx(), undefined, undefined, "seedance-2-5", undefined, 8, prompt)
+    promise.catch(() => {})
+    return promise
+  }
+
+  it("an empty prompt and the route's catch-all refusal: the message says the prompt is missing, the code stays", async () => {
+    mockNodes = [workflowNode("n1", "generate-video", { label: "Shot 1" })]
+    mockGenerateVideo.mockRejectedValue(refusal("other"))
+    const err = await run("  ").then(() => null, (e: unknown) => e as Error & { code?: string })
+    expect(err?.message).toBe('Node "Shot 1": no prompt — type one, mention a character, or connect a cinematography source')
+    expect(err?.code).toBe("route_cannot_take_request")
+    // The run's failure toast carries it.
+    expect(mockToastError).toHaveBeenCalledWith(expect.any(String), { description: err?.message })
+  })
+
+  it("a prompt was sent, or the refusal names its own setting: the route's sentence as it was", async () => {
+    mockGenerateVideo.mockRejectedValue(refusal("other"))
+    await expect(run("a cat walks")).rejects.toThrow("This model can't run this request right now")
+    mockGenerateVideo.mockRejectedValue(refusal("size_or_length"))
+    await expect(run("")).rejects.toThrow("This model can't run this request right now")
   })
 })

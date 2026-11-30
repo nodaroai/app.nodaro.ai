@@ -12,6 +12,10 @@ import { handlePriceNotConfigured } from "../lib/credit-guard-impl.js"
 import { seedance2RefVideoChargedQuote } from "../billing/seedance2-ref-video-quote.js"
 import { videoHdrAddonBaseCredits } from "../../lib/video-hdr-addon.js"
 import { routedRefVideoEstimate } from "../billing/video-route-admission.js"
+import { routeIgnoresSeed } from "@nodaro/render-rules"
+import { videoGenerationCreditId } from "@nodaro/shared/credits"
+import { isRoutableVideoModel } from "../../lib/video-route-policy.js"
+import { getModelCreditCostFromDB } from "../billing/credits.js"
 
 const ROUTE = "/v1/credits/seedance-ref-estimate"
 const MAX_CLIPS = SEEDANCE_2_5_REF_LIMITS.videos
@@ -22,7 +26,7 @@ export const seedanceRefEstimateBody = z.object({
   seed: z.number().int().optional(),
   generateAudio: z.boolean().optional(),
   unsupportedSettings: z.boolean().optional(),
-  /** A Seedance 2 model (seedance-2, seedance-2-fast, seedance-2-mini, seedance-2-5, seedance-2-5-flash). */
+  /** A model whose price follows its reference clips (Seedance 2, Kling 4.0, Kling 4.0 Flash, Gemini Omni Flash 1.2), or MAGI-2 (a routable model priced per second of output, its clips adding nothing). */
   provider: z.string().min(1).max(64),
   /** The run's resolution; omitted = the model's default, as the run sends it. */
   resolution: z.string().min(1).max(16).optional(),
@@ -84,12 +88,18 @@ export function ignoringUnknownTaskType(body: unknown): unknown {
  * of the same request reserves. Clips not produced yet (`unknownReferenceVideos`)
  * are quoted at the provider's worst case with the cheapest run their lengths allow as `min`, and
  * `exact: false` — never a figure below the reservation.
+ *
+ * MAGI-2 (a routable model) is priced here too, per second of output video on
+ * either route: by the route's quote when an admin routed it, else at its plain
+ * row; its reference clips do not change the price. A seed is ignored where its
+ * route ignores one.
  */
 export function registerSeedanceRefEstimate(app: FastifyInstance): void {
   openApiRegistry.registerPath({
     method: "post", path: ROUTE,
     description:
-      "Credits for a Seedance 2 generation with reference video(s), without creating a job. " +
+      "Credits for a video generation with reference video(s) whose price follows its clips (the Seedance 2 family and Kling 4.0; " +
+      "and MAGI-2, priced per second of output video on either route: its reference videos do not change the price), without creating a job. " +
       "The reference clips are probed and priced exactly as the run's reservation prices them (input + output seconds). " +
       "Clips not produced yet (unknownReferenceVideos) are quoted at the provider's worst case (exact: false; min = the least the run can reserve, whatever their length). Both are reservations: a run whose length the model decides is charged what it makes, which can be below min.",
     security: [{ bearerAuth: [] }],
@@ -127,8 +137,11 @@ export function registerSeedanceRefEstimate(app: FastifyInstance): void {
     if (hdrProblem) {
       return reply.status(400).send({ error: { code: hdrProblem.code, message: hdrProblem.message } })
     }
-    if (!billsReferenceVideoSeconds(provider)) {
-      return reply.status(400).send({ error: { code: "validation_error", message: `"${provider}" is not a model whose price follows its reference clips (Seedance 2, Kling 4.0, Kling 4.0 Flash, Gemini Omni Flash 1.2).` } })
+    // A routable model whose default route bills no reference clip (MAGI-2) is priced here too: by its route's
+    // quote when routed, else its plain row — per second of output either way.
+    const clipsFreeOnDefault = !billsReferenceVideoSeconds(provider)
+    if (clipsFreeOnDefault && !isRoutableVideoModel(provider)) {
+      return reply.status(400).send({ error: { code: "validation_error", message: `"${provider}" is not a model this estimate prices (Seedance 2, Kling 4.0, Kling 4.0 Flash, Gemini Omni Flash 1.2, MAGI-2).` } })
     }
     const soundtrack = parsed.data.soundtrackAudioUrl !== undefined || parsed.data.unknownSoundtrack === true
     if (referenceVideoUrls.length + unknownClips === 0 && !soundtrack) {
@@ -154,8 +167,16 @@ export function registerSeedanceRefEstimate(app: FastifyInstance): void {
       // A Kling 4.0 HDR run's add-on, at the size and length it runs at.
       // A model the admin routed for Generate Video: the route's own quote (or its listing while a clip is not produced yet).
       if (soundtrackSec === undefined && hdrProblem === undefined && parsed.data.dynamicRange !== "hdr") {
-        const routed = await routedRefVideoEstimate({ provider, resolution, duration, draft, referenceTaskType, durationsSec: probed, unknownClips, seed: parsed.data.seed, routeService: parsed.data.routeService, generateAudio: parsed.data.generateAudio, unsupportedSettings: parsed.data.unsupportedSettings })
+        // A model whose route ignores a seed (MAGI-2) is priced as the run it is, a seed or not.
+        const seed = routeIgnoresSeed(provider) ? undefined : parsed.data.seed
+        const routed = await routedRefVideoEstimate({ provider, resolution, duration, draft, referenceTaskType, durationsSec: probed, unknownClips, seed, routeService: parsed.data.routeService, generateAudio: parsed.data.generateAudio, unsupportedSettings: parsed.data.unsupportedSettings })
         if (routed) return { data: routed }
+      }
+      // Not routed, and its default route bills no reference clip: the plain row, exact whatever the clips' lengths.
+      if (clipsFreeOnDefault) {
+        const identifier = videoGenerationCreditId({ provider, duration, resolution: resolution ?? uiResolutionFill(provider), hasVideoRef: false })
+        const credits = (await getModelCreditCostFromDB(identifier)).creditCost
+        return { data: { credits, min: credits, exact: true } }
       }
       const hdrAddonBase = await videoHdrAddonBaseCredits({ provider, duration, resolution: resolution ?? uiResolutionFill(provider), dynamicRange: parsed.data.dynamicRange })
       return { data: await seedance2RefVideoChargedQuote({ provider, resolution, duration, draft, referenceTaskType, durationsSec, unknownClips, videoTrim, hdrAddonBase }) }

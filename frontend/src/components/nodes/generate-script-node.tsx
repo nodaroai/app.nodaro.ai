@@ -21,7 +21,7 @@ import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { useLlmNodePrice } from "@/hooks/use-llm-price"
 import { creditUnits } from "@/lib/credit-units"
 import { NodeJobProgress } from "./node-job-progress"
-import type { GenerateScriptData, GeneratedScriptResult } from "@/types/nodes"
+import type { GenerateScriptData } from "@/types/nodes"
 
 const isVisualPicker = (s: string) => VISUAL_PARAMETER_PICKER_NODE_TYPES.has(s)
 const ACCEPTS_PROMPT = (t: string) => isValidGenerateScriptConnection("prompt", t, isVisualPicker)
@@ -37,7 +37,7 @@ function GenerateScriptNodeComponent({ id, data, selected }: NodeProps) {
   // Priced as the run is: a legacy script provider resolves to its model (`llmNodePriceIds`).
   const { credits, estimate: creditsEstimate } = useLlmNodePrice({ type: "generate-script", data: nodeData }, 10)
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData)
-  const runSingleNode = useWorkflowStore((s) => s.runSingleNode)
+  useWorkflowStore((s) => s.runSingleNode)
   const generateSceneImage = useWorkflowStore((s) => s.generateSceneImage)
   const expandStoryboard = useWorkflowStore((s) => s.expandStoryboard)
   const createSceneNodeFromScript = useWorkflowStore((s) => s.createSceneNodeFromScript)

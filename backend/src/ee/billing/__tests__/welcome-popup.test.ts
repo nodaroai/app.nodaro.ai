@@ -61,7 +61,7 @@ vi.mock("@/lib/supabase.js", () => {
   return { supabase: { from } }
 })
 
-import { readWelcomePopupRow, recordWelcomePopupLater, recordWelcomePopupShown } from "../welcome-popup.js"
+import { readWelcomePopupAnswered, readWelcomePopupRow, recordWelcomePopupLater, recordWelcomePopupShown } from "../welcome-popup.js"
 
 const USER = "00000000-0000-4000-8000-000000000001"
 const NOW = Date.parse("2026-11-16T12:00:00.000Z")
@@ -255,5 +255,42 @@ describe("recordWelcomePopupLater", () => {
     expect(h.calls).toHaveLength(1)
     h.results.push({}, { error: { code: "57014", message: "timeout again" } })
     expect(await recordWelcomePopupLater(USER, NOW)).toEqual({ error: "timeout again" })
+  })
+})
+
+describe("readWelcomePopupAnswered (the sign-in box's earlier answer)", () => {
+  // Before migration 653 every close, "Maybe later" included, stamped only
+  // seen_at; those closes were never written to declined_at.
+  const BEFORE_653 = "2026-11-10T09:00:00.000Z"
+  const AFTER_653 = "2026-11-20T09:00:00.000Z"
+
+  it("is true after \"Maybe later\"", async () => {
+    h.results.push({ data: { welcome_offer_seen_at: AFTER_653, welcome_offer_declined_at: AFTER_653 } })
+    expect(await readWelcomePopupAnswered(USER)).toBe(true)
+    expect(h.calls.at(-1)).toMatchObject({ table: "profiles", filters: [["eq", "id", USER]] })
+  })
+
+  it("is true for a close stamped before showings were counted: it may have been a \"Maybe later\"", async () => {
+    h.results.push({ data: { welcome_offer_seen_at: BEFORE_653, welcome_offer_declined_at: null } })
+    expect(await readWelcomePopupAnswered(USER)).toBe(true)
+  })
+
+  it("is false for a pop-up first shown after that and closed without an answer, or never shown", async () => {
+    h.results.push({ data: { welcome_offer_seen_at: AFTER_653, welcome_offer_declined_at: null } })
+    expect(await readWelcomePopupAnswered(USER)).toBe(false)
+    h.results.push({ data: { welcome_offer_seen_at: null, welcome_offer_declined_at: null } })
+    expect(await readWelcomePopupAnswered(USER)).toBe(false)
+  })
+
+  it("reads the one old stamp on a database without the counting columns", async () => {
+    h.results.push({ error: SCHEMA_CACHE_MISS }, { data: { welcome_offer_seen_at: AFTER_653 } })
+    expect(await readWelcomePopupAnswered(USER)).toBe(true)
+    h.results.push({ error: MISSING_COLUMN }, { data: { welcome_offer_seen_at: null } })
+    expect(await readWelcomePopupAnswered(USER)).toBe(false)
+  })
+
+  it("throws when it cannot be read: unknown is never no", async () => {
+    h.results.push({ error: { code: "08006", message: "connection lost" } })
+    await expect(readWelcomePopupAnswered(USER)).rejects.toThrow("connection lost")
   })
 })

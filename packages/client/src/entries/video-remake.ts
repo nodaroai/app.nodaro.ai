@@ -30,6 +30,7 @@ export {
   type VideoRemakeJobOutput,
   type VideoRemakeLongClips,
   type VideoRemakePartial,
+  type VideoRemakeUnchanged,
   type VideoRemakePartialReason,
   type VideoRemakeIntentPopupCode,
   type VideoRemakeIntentReportedCode,

@@ -1,6 +1,10 @@
-// @test-units-by-name it reads only the Seedance 2.x price ids, never a node unit
+// @test-units-by-name it reads only the routable models' price ids, never a node unit
 import { describe, expect, it } from "vitest"
-import { CREDIT_BASE_USD } from "@nodaro/shared/models"
+import { CREDIT_BASE_USD, SEEDANCE_2_PROVIDERS } from "@nodaro/shared/models"
+import { creditsToUsd } from "@nodaro/shared/credits"
+import { ROUTABLE_VIDEO_MODELS, isRoutablePriceId, routeIgnoresSeed } from "@nodaro/render-rules"
+import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
+import { applyServiceMarkup } from "../service-margin.js"
 import { STATIC_CREDIT_COSTS, PriceNotConfiguredError, chargedPriceTableFrom } from "../credits.js"
 import {
   ROUTE_PRICE_ROUND_TO,
@@ -87,26 +91,92 @@ describe("routedQuote — the admission hold", () => {
 })
 
 describe("routed price ids", () => {
-  it("parses every Seedance 2.x id the platform prices (a new id shape fails here)", () => {
-    const ids = Object.keys(STATIC_CREDIT_COSTS).filter((id) => id.startsWith("seedance-2"))
-    expect(ids.length).toBeGreaterThan(0)
-    for (const id of ids) {
-      const parsed = routedPriceIdOf(id)
-      expect(parsed, id).toBeDefined()
-      expect(isRoutableVideoModel(parsed!.model), id).toBe(true)
+  /** A static id that belongs to routable model `m`: its head is `m`, or `m` followed by `-` (an extend or finalize of it). */
+  const belongsTo = (id: string, m: string) => {
+    const head = id.split(":")[0]!
+    return head === m || head.startsWith(`${m}-`)
+  }
+
+  it("parses every routable model's id the platform prices (a new id shape fails here)", () => {
+    for (const model of ROUTABLE_VIDEO_MODELS) {
+      const ids = Object.keys(STATIC_CREDIT_COSTS).filter((id) => belongsTo(id, model))
+      expect(ids.length, model).toBeGreaterThan(0)
+      for (const id of ids) {
+        const parsed = routedPriceIdOf(id)
+        expect(parsed, id).toBeDefined()
+        expect(isRoutableVideoModel(parsed!.model), id).toBe(true)
+      }
     }
     expect(routedPriceIdOf("seedance-2-5:8s:720p-ref")).toEqual({ model: "seedance-2-5", kind: "generate", resolution: "720p", hasRefVideo: true, seconds: 8 })
     expect(routedPriceIdOf("seedance-2-5-hd:8s-ref")).toEqual({ model: "seedance-2-5", kind: "draft-finalize", resolution: undefined, hasRefVideo: true, seconds: 8 })
     expect(routedPriceIdOf("seedance-2-5-flash-extend:720p:per-1s")).toMatchObject({ model: "seedance-2-5-flash", kind: "extend", resolution: "720p" })
+    expect(routedPriceIdOf("magi-2:5s:1080p")).toEqual({ model: "magi-2", kind: "generate", resolution: "1080p", hasRefVideo: false, seconds: 5 })
+    expect(routedPriceIdOf("magi-2")).toEqual({ model: "magi-2", kind: "generate", resolution: undefined, hasRefVideo: false })
     expect(routedPriceIdOf("kling-3.0:5s")).toBeUndefined()
-    // The orchestrator asks admission only for ids starting "seedance-2" (node-executor.ts): every routed id does.
-    for (const id of Object.keys(STATIC_CREDIT_COSTS)) {
-      if (routedPriceIdOf(id)) expect(id.startsWith("seedance-2"), id).toBe(true)
-    }
-    // A Seedance head with a segment of no known shape is no routed id.
-    for (const odd of ["seedance-2-5:8s:720p:extra", "seedance-2-5:fast", "seedance-2-5:8s:720p-hdr", "seedance-2-5:999s"]) {
+    // A routable head with a segment of no known shape is no routed id.
+    for (const odd of ["seedance-2-5:8s:720p:extra", "seedance-2-5:fast", "seedance-2-5:8s:720p-hdr", "seedance-2-5:999s", "magi-2:5s:1080p:audio"]) {
       expect(routedPriceIdOf(odd), odd).toBeUndefined()
     }
+  })
+
+  it("the orchestrator's and the credit guard's check (`isRoutablePriceId`) admits every routed id and no other model's", () => {
+    for (const id of Object.keys(STATIC_CREDIT_COSTS)) {
+      if (routedPriceIdOf(id)) expect(isRoutablePriceId(id), id).toBe(true)
+      if (isRoutablePriceId(id)) expect(ROUTABLE_VIDEO_MODELS.some((m) => belongsTo(id, m)), id).toBe(true)
+    }
+    // A retired model's id is read as the one it runs as, as every price read does.
+    expect(isRoutablePriceId("seedance-2-extend:8s:720p")).toBe(true)
+    expect(isRoutablePriceId("kling-3.0:5s")).toBe(false)
+    expect(isRoutablePriceId("generate-video-pro")).toBe(false)
+  })
+
+  it("every Seedance 2.x model, and MAGI-2, may be routed (the one shared list)", () => {
+    for (const m of SEEDANCE_2_PROVIDERS) expect(ROUTABLE_VIDEO_MODELS, m).toContain(m)
+    expect(ROUTABLE_VIDEO_MODELS).toContain("magi-2")
+    expect(isRoutableVideoModel("magi-2")).toBe(true)
+    expect(isRoutableVideoModel("kling-4")).toBe(false)
+  })
+
+  it("a route ignores a seed only for a model offered without one (its default route drops it too)", () => {
+    const ignoring = ROUTABLE_VIDEO_MODELS.filter((m) => routeIgnoresSeed(m))
+    expect(ignoring).toEqual(["magi-2"])
+    for (const m of ignoring) expect(MODEL_CATALOG[m]?.noSeed, m).toBe(true)
+    expect(routeIgnoresSeed("seedance-2-5")).toBe(false)
+  })
+})
+
+describe("MAGI-2 on the route: the listed rows are what a run is held at, whatever its references", () => {
+  // The route bills a run's output seconds only, at one rate. Expressed here as the
+  // listed base it converts to — 40 credits a second — so no rate is written: a quote of N seconds at that
+  // rate, at factor 1, must land exactly on the `magi-2:<N>s:1080p` row, marked up as the row is.
+  const docsSettings = { cost_markup_percent: 10, service_margin_percent: {} } as Parameters<typeof routedChargedCredits>[2]
+  const magi: PluginAlternateRouteRequest = { ...request, model: "magi-2", resolution: "1080p" }
+  const perSecondUsd = creditsToUsd(40)
+
+  it("lists 40 credits a second, 4-30 s, the bare id the 5 s price", () => {
+    for (let n = 4; n <= 30; n++) expect(STATIC_CREDIT_COSTS[`magi-2:${n}s:1080p`], `${n}s`).toBe(40 * n)
+    expect(STATIC_CREDIT_COSTS["magi-2"]).toBe(STATIC_CREDIT_COSTS["magi-2:5s:1080p"])
+    expect(STATIC_CREDIT_COSTS["magi-2:5s:1080p"]).toBe(200)
+  })
+
+  it("a route quote of N output seconds at factor 1 is the N-second row, base and charged", () => {
+    for (let n = 4; n <= 30; n++) {
+      const id = `magi-2:${n}s:1080p`
+      const q = routedQuote({ service: service(() => ({ billedSeconds: n, usd: perSecondUsd * n })), request: { ...magi, durationSec: n, outputSec: n }, priceId: id, factorKey: "k", factors: {}, settings: docsSettings })
+      expect(q.baseCredits, id).toBe(STATIC_CREDIT_COSTS[id])
+      expect(q.chargedCredits, id).toBe(applyServiceMarkup(STATIC_CREDIT_COSTS[id]!, docsSettings, id))
+    }
+    // The 5 s run: 200 base, 220 charged at a 10% markup; 10 s: 400 and 440.
+    const five = routedQuote({ service: service(() => ({ billedSeconds: 5, usd: perSecondUsd * 5 })), request: magi, priceId: "magi-2:5s:1080p", factorKey: "k", factors: {}, settings: docsSettings })
+    expect(five).toMatchObject({ baseCredits: 200, chargedCredits: 220 })
+    const ten = routedQuote({ service: service(() => ({ billedSeconds: 10, usd: perSecondUsd * 10 })), request: { ...magi, durationSec: 10, outputSec: 10 }, priceId: "magi-2:10s:1080p", factorKey: "k", factors: {}, settings: docsSettings })
+    expect(ten).toMatchObject({ baseCredits: 400, chargedCredits: 440 })
+  })
+
+  it("worked example: 5 s of output with a 3 s reference video bills its 5 output seconds — the 5 s row's price", () => {
+    const q = routedQuote({ service: service(() => ({ billedSeconds: 5, usd: perSecondUsd * 5 })), request: { ...magi, durationSec: 5, outputSec: 5, referenceVideoUrls: ["https://cdn.example/r.mp4"], referenceVideoDurationsSec: [3] }, priceId: "magi-2:5s:1080p", factorKey: "k", factors: {}, settings: docsSettings })
+    expect(q.baseCredits).toBe(STATIC_CREDIT_COSTS["magi-2:5s:1080p"])
+    expect(q).toMatchObject({ baseCredits: 200, chargedCredits: 220 })
   })
 })
 
@@ -133,7 +203,7 @@ describe("listing a routed model", () => {
   it("is inert with nothing routed: the table is the one it always was", () => {
     const plain = chargedPriceTableFrom(rows, settings)
     const withNone = chargedPriceTableFrom(rows, settings, undefined, undefined)
-    for (const id of Object.keys(STATIC_CREDIT_COSTS).filter((i) => i.startsWith("seedance-2"))) {
+    for (const id of Object.keys(STATIC_CREDIT_COSTS).filter((i) => routedPriceIdOf(i))) {
       expect(withNone.base(id)).toBe(plain.base(id))
     }
     expect(routedListedPrice({ policy: defaultVideoRoutePolicy(), view, pricesUsd: prices, factors: {} }, "seedance-2-5:8s:720p")).toEqual({ routed: false })

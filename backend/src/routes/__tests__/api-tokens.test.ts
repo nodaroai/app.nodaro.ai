@@ -1176,4 +1176,22 @@ describe("GET /v1/api/schema — estimatedCredits", () => {
     })
     expect(body.workflowId).toBe(WF)
   })
+
+  it("a routed video node its route cannot take still describes the workflow — the cost omitted, `estimatedCreditsUnpriced` says why", async () => {
+    serveWorkflow()
+    const { RouteCannotTakeRequestError, ROUTE_REFUSAL_MESSAGES } = await import("../../lib/video-route-refusal.js")
+    schemaEstimate.fn.mockRejectedValueOnce(new RouteCannotTakeRequestError("magi-2:auto:1080p", "unavailable", "no-route"))
+    const res = await get()
+    expect(res.statusCode).toBe(200)
+    const body = res.json()
+    expect(body).not.toHaveProperty("estimatedCredits")
+    expect(body).not.toHaveProperty("estimatedCreditsIsEstimate")
+    expect(body.estimatedCreditsUnpriced).toEqual({
+      reason: "route_cannot_take_request",
+      refusal: "unavailable",
+      identifier: "magi-2:auto:1080p",
+      message: ROUTE_REFUSAL_MESSAGES.unavailable,
+    })
+    expect(body.workflowId).toBe(WF)
+  })
 })

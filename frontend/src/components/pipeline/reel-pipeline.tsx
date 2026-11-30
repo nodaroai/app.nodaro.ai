@@ -246,7 +246,7 @@ export function ReelPipeline({
           className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/90 p-8"
           onClick={() => setPlaying(null)}
         >
-          {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
+          {/* eslint-disable-next-line jsx-a11y/media-has-caption -- a reel shot's generated clip; no captions exist for it */}
           <video
             src={playing}
             controls

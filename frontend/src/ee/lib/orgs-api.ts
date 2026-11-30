@@ -10,7 +10,6 @@ import type {
   OrgAuditEntry,
   OrgMemberView,
   OrgPage as Page,
-  OrgRole,
   OrgSettings,
   UsageLogEntry,
   UsageQuery,

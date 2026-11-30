@@ -29,7 +29,8 @@ import { importViaOf } from "../lib/import-via.js"
 import { ACTIVE_EXECUTION_STATUSES } from "../lib/request-helpers.js"
 import { estimateWorkflowCreditsDetailed, type EstimateNode, type EstimateEdge } from "../ee/billing/credits.js"
 import { existingDraftsFor } from "../ee/billing/existing-drafts-option.js"
-import { isLlmUnpricedError, llmUnpricedMessage, refuseIfRunUnpriced } from "../lib/llm-unpriced-refusal.js"
+import { refuseIfRunUnpriced } from "../lib/llm-unpriced-refusal.js"
+import { describeEstimate } from "../lib/estimate-refusal.js"
 import { usecaseViewerEstimateFor } from "../lib/use-case/inner-availability.js"
 import { exposedTextCaps, exposedVideoLinkNodeIds } from "../lib/exposed-text-caps.js"
 import { ugcPublishedGraph } from "../lib/ugc-composed-graph.js"
@@ -240,22 +241,20 @@ export async function presentationRoutes(app: FastifyInstance) {
     // BEFORE its user types, so an exposed speech text is priced at its input's
     // character limit (or the model's cap), never the author's placeholder.
     const wfEstimateEdges = (workflow.edges ?? []) as EstimateEdge[]
-    // A metered LLM model with no price (R51): the page still renders — its cost is omitted and
-    // `estimatedCostUnpriced` says why; the run is what is refused (POST …/run).
-    let estimate: Awaited<ReturnType<typeof estimateWorkflowCreditsDetailed>> | undefined
-    let estimatedCostUnpriced: { reason: "llm_model_unpriced"; modelId: string; message: string } | undefined
-    try {
-      estimate = await estimateWorkflowCreditsDetailed(shown, wfEstimateEdges, {
-        speechTextCaps: exposedTextCaps(workflow.settings as Record<string, unknown> | null, shown),
-        // A use-case node is priced on the recordings and framing source the viewer's run reads (decided 2026-10-19/20).
-        ...(await usecaseViewerEstimateFor(shown, req.userId)),
-        // A finalize of a Seedance draft the viewer already has: its exact price; an anonymous viewer has none (decided 2026-11-13).
-        ...existingDraftsFor(req.userId),
-      })
-    } catch (err) {
-      if (!isLlmUnpricedError(err)) throw err
-      estimatedCostUnpriced = { reason: "llm_model_unpriced", modelId: err.modelId, message: await llmUnpricedMessage(err) }
-    }
+    // An estimate's refusal — a metered LLM model with no price (R51), a routed video node its route cannot
+    // take — never fails the page: its cost is omitted and `estimatedCostUnpriced` says why, in the run's own
+    // words (lib/estimate-refusal.ts); the run is what is refused (POST …/run).
+    const { estimate, unpriced: estimatedCostUnpriced } = await describeEstimate(
+      async () =>
+        estimateWorkflowCreditsDetailed(shown, wfEstimateEdges, {
+          speechTextCaps: exposedTextCaps(workflow.settings as Record<string, unknown> | null, shown),
+          // A use-case node is priced on the recordings and framing source the viewer's run reads (decided 2026-10-19/20).
+          ...(await usecaseViewerEstimateFor(shown, req.userId)),
+          // A finalize of a Seedance draft the viewer already has: its exact price; an anonymous viewer has none (decided 2026-11-13).
+          ...existingDraftsFor(req.userId),
+        }),
+      "GET /v1/present/:token",
+    )
 
     // Extract presentation settings from workflow settings
     const settings = (workflow.settings ?? {}) as Record<string, unknown>

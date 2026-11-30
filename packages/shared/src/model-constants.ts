@@ -2971,6 +2971,11 @@ export const GVP_DEFAULT_PROVIDER = "seedance-2"
  * a model that takes a start frame but no reference images, on keyframes from
  * its start anchor or text alone. The capability bar itself is unchanged, so
  * no other start-frame-only model (wan-i2v, hailuo, bytedance) rides in.
+ *
+ * The other way round, a catalog `gvpExcluded` (with its reason) leaves out a
+ * model that meets the bar (MAGI-2, decided 2026-11-30: its runs may take no
+ * exact start frame, and the engine chains segments on exact frames) — its
+ * capability fields stay what the model really takes.
  */
 function deriveGvpSupportedProviders(): VideoGenProvider[] {
   const dispatchable = new Set<string>(VIDEO_GEN_PROVIDERS as readonly string[])
@@ -2990,7 +2995,9 @@ function deriveGvpSupportedProviders(): VideoGenProvider[] {
         // ...and must actually REACH a provider. Capability alone is not
         // enough: kling-3-omni passes every check above and still fails at the
         // router (see VIDEO_PROVIDERS_WITHOUT_DISPATCH).
-        !VIDEO_PROVIDERS_WITHOUT_DISPATCH.has(m.id),
+        !VIDEO_PROVIDERS_WITHOUT_DISPATCH.has(m.id) &&
+        // ...and the catalog does not leave it out of the pro set, with its reason (MAGI-2).
+        m.gvpExcluded === undefined,
     )
     .map((m) => m.id as VideoGenProvider)
 

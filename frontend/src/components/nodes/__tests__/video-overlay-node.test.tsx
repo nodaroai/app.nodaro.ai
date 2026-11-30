@@ -5,15 +5,21 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react"
-import type { NodeProps } from "@xyflow/react"
+import type { ComponentProps } from "react"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
+import type * as BaseNodeModule from "@/components/nodes/base-node"
+import type * as NodeQuickStripModule from "@/components/nodes/node-quick-strip"
+import type * as VideoResultOverlayModule from "@/components/nodes/video-result-overlay"
+import type { GeneratedResult, VideoOverlayData, WorkflowEdge } from "@/types/nodes"
+import { dataFactory, nodeProps, workflowNode } from "@/test-utils/typed-mocks"
+import { sizedResizeObserver } from "@/test-utils/typed-mocks-nodes"
 
 vi.mock("@xyflow/react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@xyflow/react")>()
   return { ...actual, useUpdateNodeInternals: () => vi.fn(), Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" } }
 })
 vi.mock("@/components/nodes/base-node", () => ({
-  BaseNode: ({ children, topToolbarContent, credits, creditsRange }: { children?: import("react").ReactNode; topToolbarContent?: import("react").ReactNode; credits?: number; creditsRange?: { min: number; max: number } }) => (
+  BaseNode: ({ children, topToolbarContent, credits, creditsRange }: ComponentProps<typeof BaseNodeModule.BaseNode>) => (
     <div data-testid="base-node" data-credits={String(credits)} data-range={creditsRange ? `${creditsRange.min}-${creditsRange.max}` : ""}>{topToolbarContent}{children}</div>
   ),
 }))
@@ -23,13 +29,13 @@ vi.mock("@/hooks/use-unit-quote-credits", () => ({ useUnitQuoteCredits: (id: str
 vi.mock("@/components/nodes/editable-node-label", () => ({ EditableNodeLabel: () => null }))
 vi.mock("@/components/nodes/handle-with-popover", () => ({ HandleWithPopover: () => null, HANDLE_COLORS: { image: "#000", video: "#000" } }))
 vi.mock("@/components/nodes/node-quick-strip", () => ({
-  NodeQuickStrip: ({ disabled, disabledReason, credits }: { disabled?: boolean; disabledReason?: string; credits?: number }) => (
+  NodeQuickStrip: ({ disabled, disabledReason, credits }: ComponentProps<typeof NodeQuickStripModule.NodeQuickStrip>) => (
     <button type="button" data-testid="run" disabled={disabled} title={disabledReason} data-credits={String(credits)}>Run</button>
   ),
 }))
 
 vi.mock("@/components/nodes/video-result-overlay", () => ({
-  VideoResultOverlay: ({ url }: { url: string }) => <div data-testid="result-video">{url}</div>,
+  VideoResultOverlay: ({ url }: ComponentProps<typeof VideoResultOverlayModule.VideoResultOverlay>) => <div data-testid="result-video">{url}</div>,
 }))
 
 import { videoOverlayCompositionKey, videoOverlaySlotSources, type VideoOverlayLayerInput } from "@nodaro/shared/video"
@@ -39,23 +45,47 @@ import { useVideoOverlayAspectStore } from "@/hooks/use-video-overlay-aspects"
 import { useVideoOverlaySelectionStore } from "@/hooks/use-video-overlay-selection"
 
 type TestEdge = { id: string; source: string; target: string; targetHandle: string }
+type Layers = VideoOverlayData["layers"]
 
-function seedStore(edges: TestEdge[], layers: unknown[] = [], extra: Record<string, unknown> = {}) {
+const videoOverlayData = dataFactory<VideoOverlayData>({ label: "Video Overlay", layers: [], fieldMappings: {} })
+
+/** Seeds the canvas; returns the node's data, the very object the store holds. */
+function seedStore(edges: TestEdge[], layers: Layers = [], extra: Partial<VideoOverlayData> = {}): VideoOverlayData {
+  const data = videoOverlayData({ layers, ...extra })
   useWorkflowStore.setState({
     isReadOnly: false,
     nodes: [
-      { id: "vo", type: "video-overlay", position: { x: 0, y: 0 }, data: { label: "Video Overlay", layers, fieldMappings: {}, ...extra } },
-      { id: "vid", type: "upload-video", position: { x: 0, y: 0 }, data: { url: "https://x/base.mp4" } },
-      { id: "img", type: "upload-image", position: { x: 0, y: 0 }, data: { url: "https://x/a.png" } },
+      { id: "vo", type: "video-overlay", position: { x: 0, y: 0 }, data },
+      // The sources: `workflowNode` gives each the label its node type requires.
+      workflowNode("vid", "upload-video", { url: "https://x/base.mp4" }),
+      workflowNode("img", "upload-image", { url: "https://x/a.png" }),
     ],
-    edges: edges.map((e) => ({ ...e, sourceHandle: null })),
-  } as never)
+    edges: edges.map((e): WorkflowEdge => ({ ...e, sourceHandle: null })),
+  })
+  return data
 }
 
-function renderNode(edges: TestEdge[], layers: unknown[] = [], extra: Record<string, unknown> = {}) {
+/**
+ * The run's result as the node reads it: a run stamps `resultCompositionKey` on
+ * the result, a key `GeneratedResult` does not declare (the node reads it
+ * through a cast of its own).
+ */
+type StampedResult = GeneratedResult & { readonly resultCompositionKey?: string }
+const stampedResult = (key?: string): StampedResult => ({
+  url: "https://x/out.mp4",
+  // required by GeneratedResult; no case reads it
+  timestamp: "2026-01-01T00:00:00.000Z",
+  jobId: "j1",
+  ...(key ? { resultCompositionKey: key } : {}),
+})
+
+/** The overlay node's props for `data`, as React Flow passes them. */
+const voProps = (data: Record<string, unknown>) => nodeProps({ id: "vo", type: "video-overlay", data })
+
+function renderNode(edges: TestEdge[], layers: Layers = [], extra: Partial<VideoOverlayData> = {}) {
   seedStore(edges, layers, extra)
   const data = useWorkflowStore.getState().nodes[0]!.data
-  render(<VideoOverlayNode {...({ id: "vo", data, selected: false } as unknown as NodeProps)} />)
+  render(<VideoOverlayNode {...voProps(data)} />)
 }
 
 beforeEach(() => {
@@ -68,12 +98,12 @@ beforeEach(() => {
 describe("VideoOverlayNode — the price its Run button and pill show", () => {
   const baseEdge = { id: "e1", source: "vid", target: "vo", targetHandle: "video" }
   const withBaseLength = (sec: number) =>
-    useWorkflowStore.setState((s) => ({ nodes: s.nodes.map((n) => (n.id === "vid" ? { ...n, data: { ...n.data, duration: sec } } : n)) }) as never)
-  const renderSeeded = (edges: TestEdge[], layers: unknown[], baseSec?: number) => {
+    useWorkflowStore.setState((s) => ({ nodes: s.nodes.map((n) => (n.id === "vid" ? { ...n, data: { ...n.data, duration: sec } } : n)) }))
+  const renderSeeded = (edges: TestEdge[], layers: Layers, baseSec?: number) => {
     seedStore(edges, layers)
     if (baseSec !== undefined) withBaseLength(baseSec)
     const data = useWorkflowStore.getState().nodes[0]!.data
-    render(<VideoOverlayNode {...({ id: "vo", data, selected: false } as unknown as NodeProps)} />)
+    render(<VideoOverlayNode {...voProps(data)} />)
   }
 
   it("an image-only node: the flat row", () => {
@@ -97,20 +127,20 @@ describe("VideoOverlayNode — the price its Run button and pill show", () => {
   it("UGC Cards' layer plan (its card images) keeps the flat row, the base's length not read", () => {
     seedStore([baseEdge, { id: "e3", source: "cards", target: "vo", targetHandle: "layerPlan" }], [])
     useWorkflowStore.setState((s) => ({
-      nodes: [...s.nodes, { id: "cards", type: "ugc-cards", position: { x: 0, y: 0 }, data: { label: "UGC Cards" } }],
+      nodes: [...s.nodes, workflowNode("cards", "ugc-cards", { label: "UGC Cards" })],
       edges: s.edges.map((e) => (e.id === "e3" ? { ...e, sourceHandle: "layerPlan" } : e)),
-    }) as never)
+    }))
     const data = useWorkflowStore.getState().nodes[0]!.data
-    render(<VideoOverlayNode {...({ id: "vo", data, selected: false } as unknown as NodeProps)} />)
+    render(<VideoOverlayNode {...voProps(data)} />)
     expect(screen.getByTestId("run")).toHaveAttribute("data-credits", "22")
     expect(screen.getByTestId("base-node")).toHaveAttribute("data-range", "")
   })
 
   it("a plan whose layers are not known before the run (a Text node) is quoted as a video run, at the cap while the base is not measured", () => {
     seedStore([baseEdge, { id: "e3", source: "txt", target: "vo", targetHandle: "layerPlan" }], [])
-    useWorkflowStore.setState((s) => ({ nodes: [...s.nodes, { id: "txt", type: "text", position: { x: 0, y: 0 }, data: { label: "Text", text: "[]" } }] }) as never)
+    useWorkflowStore.setState((s) => ({ nodes: [...s.nodes, workflowNode("txt", "text-prompt", { label: "Text", text: "[]" })] }))
     const data = useWorkflowStore.getState().nodes[0]!.data
-    render(<VideoOverlayNode {...({ id: "vo", data, selected: false } as unknown as NodeProps)} />)
+    render(<VideoOverlayNode {...voProps(data)} />)
     expect(screen.getByTestId("run")).toHaveAttribute("data-credits", "132")
   })
 
@@ -152,12 +182,7 @@ describe("VideoOverlayNode", () => {
     const realRO = globalThis.ResizeObserver
     beforeEach(() => {
       // A stage with a real size (the setup polyfill never reports one).
-      globalThis.ResizeObserver = class {
-        constructor(private cb: ResizeObserverCallback) {}
-        observe() { this.cb([{ contentRect: { width: 400, height: 300 } } as ResizeObserverEntry], this as unknown as ResizeObserver) }
-        unobserve() {}
-        disconnect() {}
-      } as unknown as typeof ResizeObserver
+      globalThis.ResizeObserver = sizedResizeObserver(400, 300)
     })
     afterEach(() => { globalThis.ResizeObserver = realRO })
 
@@ -175,7 +200,7 @@ describe("VideoOverlayNode", () => {
       const data = removeFirstFour()
       expect(data.layers).toHaveLength(24)
       expect(data.layers.slice(0, 4)).toEqual([null, null, null, null])
-      render(<VideoOverlayNode {...({ id: "vo", data, selected: false } as unknown as NodeProps)} />)
+      render(<VideoOverlayNode {...voProps(data)} />)
       const drawn = screen.getAllByRole("img", { name: /^Layer \d+$/ }).map((el) => el.getAttribute("aria-label"))
       expect(drawn).toHaveLength(20)
       expect(new Set(drawn)).toEqual(new Set(Array.from({ length: 20 }, (_, i) => `Layer ${i + 5}`)))
@@ -194,9 +219,9 @@ describe("VideoOverlayNode", () => {
         executionStatus: "completed",
         generatedVideoUrl: "https://x/out.mp4",
         activeResultIndex: 0,
-        generatedResults: [{ url: "https://x/out.mp4", jobId: "j1", resultCompositionKey: backendKey }],
+        generatedResults: [stampedResult(backendKey)],
       }
-      render(<VideoOverlayNode {...({ id: "vo", data: stamped, selected: false } as unknown as NodeProps)} />)
+      render(<VideoOverlayNode {...voProps(stamped)} />)
       expect(screen.getByRole("button", { name: "Result" })).toHaveAttribute("aria-pressed", "true")
       expect(screen.queryByText("Result (old)")).not.toBeInTheDocument()
     })
@@ -209,11 +234,11 @@ describe("VideoOverlayNode", () => {
     ]
     const box = { anchor: "top", x: 0, y: 12, width: 78, height: 52, fit: "contain" } as const
     const plan = [{ imageUrl: "https://x/s1.png", start: 0, ...box }]
-    function renderPlanNode(planText: string, extra: Record<string, unknown> = {}, layers: unknown[] = []) {
+    function renderPlanNode(planText: string, extra: Partial<VideoOverlayData> = {}, layers: Layers = []) {
       seedStore(planEdges, layers, extra)
-      useWorkflowStore.setState((st) => ({ nodes: [...st.nodes, { id: "plan", type: "text-prompt", position: { x: 0, y: 0 }, data: { text: planText } }] }) as never)
+      useWorkflowStore.setState((st) => ({ nodes: [...st.nodes, workflowNode("plan", "text-prompt", { text: planText })] }))
       const data = useWorkflowStore.getState().nodes[0]!.data
-      render(<VideoOverlayNode {...({ id: "vo", data, selected: false } as unknown as NodeProps)} />)
+      render(<VideoOverlayNode {...voProps(data)} />)
     }
 
     it("a plan with a layer enables Run (no handle layer needed)", () => {
@@ -232,12 +257,7 @@ describe("VideoOverlayNode", () => {
     it("draws the plan's layer on the stage, read-only, with the hint", () => {
       const realRO = globalThis.ResizeObserver
       // A stage with a real size (the setup polyfill never reports one).
-      globalThis.ResizeObserver = class {
-        constructor(private cb: ResizeObserverCallback) {}
-        observe() { this.cb([{ contentRect: { width: 400, height: 300 } } as ResizeObserverEntry], this as unknown as ResizeObserver) }
-        unobserve() {}
-        disconnect() {}
-      } as unknown as typeof ResizeObserver
+      globalThis.ResizeObserver = sizedResizeObserver(400, 300)
       try {
         renderPlanNode(JSON.stringify(plan))
         expect(screen.getByRole("img", { name: "From the layer plan" })).toBeInTheDocument()
@@ -251,7 +271,7 @@ describe("VideoOverlayNode", () => {
         executionStatus: "completed",
         generatedVideoUrl: "https://x/out.mp4",
         activeResultIndex: 0,
-        generatedResults: [{ url: "https://x/out.mp4", jobId: "j1", resultCompositionKey: key }],
+        generatedResults: [stampedResult(key)],
       })
       expect(screen.getByRole("button", { name: "Result" })).toHaveAttribute("aria-pressed", "true")
     })
@@ -270,12 +290,12 @@ describe("VideoOverlayNode", () => {
       sources: videoOverlaySlotSources(dbLayers, ["https://x/a.png"]),
       data: { layers: dbLayers, outputAspect: "9:16" },
     })
-    const result = (key?: string) => ({
+    const result = (key?: string): Partial<VideoOverlayData> => ({
       executionStatus: "completed",
       outputAspect: "9:16",
       generatedVideoUrl: "https://x/out.mp4",
       activeResultIndex: 0,
-      generatedResults: [{ url: "https://x/out.mp4", jobId: "j1", ...(key ? { resultCompositionKey: key } : {}) }],
+      generatedResults: [stampedResult(key)],
     })
 
     it("parity: the canvas key for the node equals the backend key for the same resolved inputs → the result reads fresh", () => {
@@ -294,46 +314,42 @@ describe("VideoOverlayNode", () => {
 
   // The base is movable now; an image-only node that never moved it is untouched: no write on mount, the same key.
   it("an image-only node with no base box: mounting the node writes nothing, and its key is unchanged", () => {
-    seedStore([{ id: "e1", source: "vid", target: "vo", targetHandle: "video" }, { id: "e2", source: "img", target: "vo", targetHandle: "overlay" }], [], { outputAspect: "9:16", probedVideo: { url: "https://x/base.mp4", durationSec: 5, width: 1920, height: 1080 } })
+    const seeded = seedStore([{ id: "e1", source: "vid", target: "vo", targetHandle: "video" }, { id: "e2", source: "img", target: "vo", targetHandle: "overlay" }], [], { outputAspect: "9:16", probedVideo: { url: "https://x/base.mp4", durationSec: 5, width: 1920, height: 1080 } })
     const before = useWorkflowStore.getState().nodes[0]!.data
-    render(<VideoOverlayNode {...({ id: "vo", data: before, selected: false } as unknown as NodeProps)} />)
+    expect(before).toBe(seeded)
+    render(<VideoOverlayNode {...voProps(before)} />)
     expect(useWorkflowStore.getState().nodes[0]!.data).toBe(before)
     expect(before).not.toHaveProperty("baseBox")
-    expect(videoOverlayCompositionKey({ baseUrl: "https://x/base.mp4", sources: ["https://x/a.png"], data: before as never })).toBe(
+    expect(videoOverlayCompositionKey({ baseUrl: "https://x/base.mp4", sources: ["https://x/a.png"], data: seeded })).toBe(
       videoOverlayCompositionKey({ baseUrl: "https://x/base.mp4", sources: ["https://x/a.png"], data: { layers: [], outputAspect: "9:16" } }),
     )
   })
 
   describe("a video wired into a layer handle", () => {
     const CLIP = "https://x/signed/clip"
-    function seedWithClip(extra: Record<string, unknown>, columnType = "video-url") {
+    function seedWithClip(extra: Partial<VideoOverlayData>, columnType = "video-url") {
       seedStore([{ id: "e1", source: "vid", target: "vo", targetHandle: "video" }], [], extra)
       useWorkflowStore.setState((s) => ({
-        nodes: [...s.nodes, { id: "clips", type: "list", position: { x: 0, y: 0 }, data: { label: "Clips", columns: [{ id: "c", handleId: "c", name: "Clips", type: columnType }], rows: [[CLIP]] } }],
+        nodes: [...s.nodes, workflowNode("clips", "list", { label: "Clips", columns: [{ id: "c", handleId: "c", name: "Clips", type: columnType }], rows: [[CLIP]] })],
         edges: [...s.edges, { id: "e2", source: "clips", target: "vo", sourceHandle: "c", targetHandle: "overlay" }],
-      }) as never)
+      }))
       return useWorkflowStore.getState().nodes[0]!.data
     }
 
     it("satisfies a stack layout: Run is enabled (the wire is the stack's video layer)", () => {
       const data = seedWithClip({ outputAspect: "9:16", layout: "stack-whole" })
-      render(<VideoOverlayNode {...({ id: "vo", data, selected: false } as unknown as NodeProps)} />)
+      render(<VideoOverlayNode {...voProps(data)} />)
       expect(screen.getByTestId("run")).not.toBeDisabled()
     })
 
     it("draws the wired video on the stage as a video, and an image wire as an image", () => {
       const realRO = globalThis.ResizeObserver
       // A stage with a real size (the setup polyfill never reports one).
-      globalThis.ResizeObserver = class {
-        constructor(private cb: ResizeObserverCallback) {}
-        observe() { this.cb([{ contentRect: { width: 400, height: 300 } } as ResizeObserverEntry], this as unknown as ResizeObserver) }
-        unobserve() {}
-        disconnect() {}
-      } as unknown as typeof ResizeObserver
+      globalThis.ResizeObserver = sizedResizeObserver(400, 300)
       try {
         const data = seedWithClip({ outputAspect: "9:16" })
-        useWorkflowStore.setState((s) => ({ edges: [...s.edges, { id: "e3", source: "img", target: "vo", sourceHandle: null, targetHandle: "overlay2" }] }) as never)
-        render(<VideoOverlayNode {...({ id: "vo", data, selected: false } as unknown as NodeProps)} />)
+        useWorkflowStore.setState((s) => ({ edges: [...s.edges, { id: "e3", source: "img", target: "vo", sourceHandle: null, targetHandle: "overlay2" }] }))
+        render(<VideoOverlayNode {...voProps(data)} />)
         // The stage element asks for the first frame (#t=0.001); the layer's URL is the plain one.
         expect(screen.getByRole("img", { name: "Layer 1" }).querySelector("video")).toHaveAttribute("src", `${CLIP}#t=0.001`)
         expect(screen.getByRole("img", { name: "Layer 2" }).querySelector("img")).toHaveAttribute("src", "https://x/a.png")
@@ -345,8 +361,8 @@ describe("VideoOverlayNode", () => {
     // The base's length cap is shown in the panel only: the server measures the real file and decides.
     it("on a base past 60 s, Run stays enabled (the panel warns; the server decides)", () => {
       const data = seedWithClip({ probedVideo: { url: "https://x/base.mp4", durationSec: 61 } })
-      useWorkflowStore.setState((s) => ({ nodes: s.nodes.map((n) => (n.id === "vid" ? { ...n, data: { ...n.data, duration: 61 } } : n)) }) as never)
-      render(<VideoOverlayNode {...({ id: "vo", data, selected: false } as unknown as NodeProps)} />)
+      useWorkflowStore.setState((s) => ({ nodes: s.nodes.map((n) => (n.id === "vid" ? { ...n, data: { ...n.data, duration: 61 } } : n)) }))
+      render(<VideoOverlayNode {...voProps(data)} />)
       expect(screen.getByTestId("run")).not.toBeDisabled()
     })
 
@@ -355,15 +371,10 @@ describe("VideoOverlayNode", () => {
     // instead of being overridden — and it stays 30 % wide.
     it("a drag on the pip inset turns the layout Custom and moves it, keeping its width", async () => {
       const realRO = globalThis.ResizeObserver
-      globalThis.ResizeObserver = class {
-        constructor(private cb: ResizeObserverCallback) {}
-        observe() { this.cb([{ contentRect: { width: 400, height: 300 } } as ResizeObserverEntry], this as unknown as ResizeObserver) }
-        unobserve() {}
-        disconnect() {}
-      } as unknown as typeof ResizeObserver
+      globalThis.ResizeObserver = sizedResizeObserver(400, 300)
       try {
         const data = seedWithClip({ layout: "pip", probedVideo: { url: "https://x/base.mp4", durationSec: 10, width: 1920, height: 1080 } })
-        render(<VideoOverlayNode {...({ id: "vo", data, selected: false } as unknown as NodeProps)} />)
+        render(<VideoOverlayNode {...voProps(data)} />)
         const inset = screen.getByRole("img", { name: "Layer 1" })
         // 1920×1080 in 400×300: the stage is 400 px wide, so 40 px is 10 % of the output width. Shift: no snapping.
         fireEvent.pointerDown(inset, { pointerId: 1, clientX: 100, clientY: 100, shiftKey: true })
@@ -382,18 +393,13 @@ describe("VideoOverlayNode", () => {
     // Base dragging end to end: the stage's base drag goes through the layers writer; under an edge layout it turns Custom first.
     it("a drag on the base under Video at bottom turns the layout Custom and moves the base, keeping its box", async () => {
       const realRO = globalThis.ResizeObserver
-      globalThis.ResizeObserver = class {
-        constructor(private cb: ResizeObserverCallback) {}
-        observe() { this.cb([{ contentRect: { width: 400, height: 300 } } as ResizeObserverEntry], this as unknown as ResizeObserver) }
-        unobserve() {}
-        disconnect() {}
-      } as unknown as typeof ResizeObserver
+      globalThis.ResizeObserver = sizedResizeObserver(400, 300)
       try {
         const data = seedWithClip({ outputAspect: "9:16", layout: "video-bottom", probedVideo: { url: "https://x/base.mp4", durationSec: 10, width: 1920, height: 1080 } })
         // Selected from the Base video card: the node's panel is open.
-        useWorkflowStore.setState({ selectedNodeId: "vo" } as never)
+        useWorkflowStore.setState({ selectedNodeId: "vo" })
         useVideoOverlaySelectionStore.getState().selectBase("vo", true)
-        render(<VideoOverlayNode {...({ id: "vo", data, selected: false } as unknown as NodeProps)} />)
+        render(<VideoOverlayNode {...voProps(data)} />)
         // 9:16 in 400×300: the stage is 300 px tall, so 30 px is 10 % of the output height. Shift: no snapping.
         fireEvent.pointerDown(screen.getByRole("img", { name: "Base video" }), { pointerId: 1, clientX: 100, clientY: 200, shiftKey: true })
         fireEvent.pointerMove(screen.getByRole("group", { name: "Preview" }), { pointerId: 1, clientX: 100, clientY: 170, shiftKey: true })
@@ -409,18 +415,15 @@ describe("VideoOverlayNode", () => {
 
     function withStage<T>(body: () => Promise<T>): Promise<T> {
       const realRO = globalThis.ResizeObserver
-      globalThis.ResizeObserver = class {
-        constructor(private cb: ResizeObserverCallback) {}
-        observe() { this.cb([{ contentRect: { width: 400, height: 300 } } as ResizeObserverEntry], this as unknown as ResizeObserver) }
-        unobserve() {}
-        disconnect() {}
-      } as unknown as typeof ResizeObserver
+      globalThis.ResizeObserver = sizedResizeObserver(400, 300)
       return body().finally(() => { globalThis.ResizeObserver = realRO })
     }
     function renderImageOnly(onNodeClick = vi.fn()) {
       seedStore([{ id: "e1", source: "vid", target: "vo", targetHandle: "video" }, { id: "e2", source: "img", target: "vo", targetHandle: "overlay2" }], [], { outputAspect: "9:16", probedVideo: { url: "https://x/base.mp4", durationSec: 5, width: 1920, height: 1080 } })
       const before = useWorkflowStore.getState().nodes[0]!.data
-      render(<div onClick={onNodeClick}><VideoOverlayNode {...({ id: "vo", data: before, selected: false } as unknown as NodeProps)} /></div>)
+      // Stands in for React Flow's node wrapper, which is focusable and takes clicks and keys
+      // (its role, `group`, takes no handlers under jsx-a11y).
+      render(<div role="button" tabIndex={0} onClick={onNodeClick} onKeyDown={() => {}}><VideoOverlayNode {...voProps(before)} /></div>)
       return before
     }
 
@@ -442,7 +445,7 @@ describe("VideoOverlayNode", () => {
 
     it("a click with jitter on the selected base writes nothing (same data)", () =>
       withStage(async () => {
-        useWorkflowStore.setState({ selectedNodeId: "vo" } as never)
+        useWorkflowStore.setState({ selectedNodeId: "vo" })
         useVideoOverlaySelectionStore.getState().selectBase("vo", true)
         const before = renderImageOnly()
         const stage = screen.getByRole("group", { name: "Preview" })
@@ -456,7 +459,7 @@ describe("VideoOverlayNode", () => {
     it("the selected base is let go on Escape, on a press outside it, and when the panel shows another node", () =>
       withStage(async () => {
         const base = () => "vo" in useVideoOverlaySelectionStore.getState().base
-        useWorkflowStore.setState({ selectedNodeId: "vo" } as never)
+        useWorkflowStore.setState({ selectedNodeId: "vo" })
         useVideoOverlaySelectionStore.getState().selectBase("vo", true)
         renderImageOnly()
         expect(screen.getByRole("img", { name: "Base video" })).toBeInTheDocument()
@@ -485,7 +488,7 @@ describe("VideoOverlayNode", () => {
         cardMenu.remove()
         otherMenu.remove()
         act(() => useVideoOverlaySelectionStore.getState().selectBase("vo", true))
-        act(() => useWorkflowStore.setState({ selectedNodeId: "other" } as never))
+        act(() => useWorkflowStore.setState({ selectedNodeId: "other" }))
         expect(base()).toBe(false)
         expect(screen.queryByRole("img", { name: "Base video" })).toBeNull()
       }))
@@ -494,9 +497,9 @@ describe("VideoOverlayNode", () => {
       withStage(async () => {
         const data = seedWithClip({ outputAspect: "9:16", layout: "stack-whole", probedVideo: { url: "https://x/base.mp4", durationSec: 10, width: 1920, height: 1080 } })
         useVideoOverlayAspectStore.setState({ aspects: { [CLIP]: 16 / 9 } })
-        useWorkflowStore.setState({ selectedNodeId: "vo" } as never)
+        useWorkflowStore.setState({ selectedNodeId: "vo" })
         useVideoOverlaySelectionStore.getState().selectBase("vo", true)
-        render(<VideoOverlayNode {...({ id: "vo", data, selected: false } as unknown as NodeProps)} />)
+        render(<VideoOverlayNode {...voProps(data)} />)
         // 9:16 in 400×300: 30 px is 10 % of the output height. Shift: no snapping.
         fireEvent.pointerDown(screen.getByRole("img", { name: "Base video" }), { pointerId: 1, clientX: 100, clientY: 100, shiftKey: true })
         fireEvent.pointerMove(screen.getByRole("group", { name: "Preview" }), { pointerId: 1, clientX: 100, clientY: 70, shiftKey: true })
@@ -512,13 +515,13 @@ describe("VideoOverlayNode", () => {
 
     it("a result stamped with the wire as a video reads fresh; once the same link reads as an image, it reads old", () => {
       const key = videoOverlayCompositionKey({ baseUrl: "https://x/base.mp4", sources: [CLIP], data: { layers: [] }, videoSlots: [1] })
-      const stamped = { executionStatus: "completed", generatedVideoUrl: "https://x/out.mp4", activeResultIndex: 0, generatedResults: [{ url: "https://x/out.mp4", jobId: "j1", resultCompositionKey: key }] }
+      const stamped: Partial<VideoOverlayData> = { executionStatus: "completed", generatedVideoUrl: "https://x/out.mp4", activeResultIndex: 0, generatedResults: [stampedResult(key)] }
       const data = seedWithClip(stamped)
-      const { unmount } = render(<VideoOverlayNode {...({ id: "vo", data, selected: false } as unknown as NodeProps)} />)
+      const { unmount } = render(<VideoOverlayNode {...voProps(data)} />)
       expect(screen.getByRole("button", { name: "Result" })).toHaveAttribute("aria-pressed", "true")
       unmount()
       const asImage = seedWithClip(stamped, "image-url")
-      render(<VideoOverlayNode {...({ id: "vo", data: asImage, selected: false } as unknown as NodeProps)} />)
+      render(<VideoOverlayNode {...voProps(asImage)} />)
       expect(screen.getByRole("button", { name: "Result (old)" })).toHaveAttribute("aria-pressed", "false")
     })
   })

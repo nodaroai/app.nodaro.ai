@@ -412,6 +412,8 @@ function throwApiError(errJson: Record<string, unknown> | null, fallback: Messag
   throw Object.assign(
     new Error(message),
     errObj?.code ? { code: errObj.code } : {},
+    // A refusal's own reason beside its code (`route_cannot_take_request`'s `reason`), for a caller that names it.
+    typeof errObj?.reason === "string" ? { reason: errObj.reason } : {},
     serverMessage !== undefined ? { serverMessage } : {},
     // A 400 `validation_error` names each refused field (`{ path, message }`); kept so a form can say each at its field.
     Array.isArray(errObj?.issues) ? { issues: errObj.issues } : {},
@@ -7958,14 +7960,7 @@ export interface UserBalance {
    * extension, email consent still owed; creation is blocked until given.
    * `credits`: what a claim grants — the figure the popup and banner show.
    */
-  welcomeOffer?: {
-    popupDue?: boolean
-    popupSeen: boolean
-    consentPending: boolean
-    credits: number
-    /** The credits in two parts, each its own answer; absent while they come as one. */
-    parts?: { email: { credits: number; granted: boolean }; measurement: { credits: number; granted: boolean } }
-  }
+  welcomeOffer?: { popupDue?: boolean; popupSeen: boolean; consentPending: boolean; credits: number }
   /**
    * Track A — the requester's per-user allowance on a deployment-payer
    * instance, in RAW Nodaro credits. `total` is deliberately NOT overloaded
@@ -9316,6 +9311,11 @@ export function unshareWorkflow(workflowId: string): Promise<void> {
   )
 }
 
+/** Why a shared workflow's page carries no price (`GET /v1/present/:token`'s `estimatedCostUnpriced`). */
+export type SharedWorkflowUnpriced =
+  | { reason: "llm_model_unpriced"; modelId: string; message: string }
+  | { reason: "route_cannot_take_request"; refusal: string; identifier: string; message: string }
+
 /** Get shared workflow data by token. */
 export async function getSharedWorkflow(token: string): Promise<{
   workflowId: string
@@ -9327,10 +9327,12 @@ export async function getSharedWorkflow(token: string): Promise<{
   /** `estimatedCost` holds a metered LLM estimate (show it `≈`); absent for a fixed figure. */
   estimatedCostIsEstimate?: boolean
   /**
-   * The workflow holds a metered LLM model with no price (R51): the page renders with `estimatedCost`
-   * absent, and a run is refused `400 llm_model_unpriced` with this same message.
+   * The run cannot be priced because it would be refused: the page renders with `estimatedCost` absent,
+   * and a run is refused with this same message — a metered LLM model with no price (R51,
+   * `400 llm_model_unpriced`), or a routed video node its model's route cannot take
+   * (`route_cannot_take_request`; `refusal` is that refusal's `error.reason`, `identifier` its price id).
    */
-  estimatedCostUnpriced?: { reason: "llm_model_unpriced"; modelId: string; message: string }
+  estimatedCostUnpriced?: SharedWorkflowUnpriced
   presentationSettings?: PresentationSettings
 }> {
   return apiRequest(
@@ -12745,6 +12747,8 @@ export interface AdminTrendRun {
   /** A draft's Full Quality version: a pointer only; its result is on its own run. */
   fullQuality: { jobId: string; status: string; refused?: true } | null
   fullQualityUntil: string | null
+  /** A completed run whose video came back unchanged (not charged), with the sentence to show; absent otherwise. */
+  unchanged?: { message: string }
   ownerIsAdmin: boolean
 }
 
@@ -12954,7 +12958,7 @@ export type SheetLayout<K extends SheetKind = SheetKind> = (typeof SHEET_LAYOUTS
 export const LLM_INPUTS = ["clip", "rolePhotos", "references", "extraPrompt"] as const
 export type LlmInput = (typeof LLM_INPUTS)[number]
 /** The steps a run may go on without (`skippedSteps[].step`). */
-export const SKIPPABLE_STEPS = ["face-mesh", "photo-labels", "head-crop", "reference-sheet", "engine-prompt", "scene-description", "clip-body", "style-refs"] as const
+export const SKIPPABLE_STEPS = ["face-mesh", "photo-labels", "head-crop", "reference-sheet", "engine-prompt", "scene-description", "clip-body", "style-refs", "worn-items"] as const
 export type SkippableStep = (typeof SKIPPABLE_STEPS)[number]
 export const SKIP_REASONS = ["failed", "timed_out", "frame_count_mismatch", "invalid_output", "too_long", "unavailable", "no_face", "no_frame"] as const
 export type SkipReason = (typeof SKIP_REASONS)[number]

@@ -38,7 +38,6 @@ export function DraftBanner({
 }) {
   return (
     <section
-      role="region"
       aria-label="Draft"
       data-draft-banner
       className="mb-6 rounded-lg border-2 border-amber-500/60 bg-amber-50 p-4 text-amber-950 dark:bg-amber-500/10 dark:text-amber-100"

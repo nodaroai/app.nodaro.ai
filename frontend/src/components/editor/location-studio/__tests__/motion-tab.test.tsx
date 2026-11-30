@@ -227,6 +227,27 @@ describe("MotionTab", () => {
     expect(card.textContent).toContain("drone fly-over")
   })
 
+  it("a card's selection is reachable by keyboard only in selection mode, and says whether it is picked", async () => {
+    const items: LocationAssetItem[] = [
+      { name: "drift", url: "https://example.com/a.mp4" },
+      { name: "pan", url: "https://example.com/b.mp4" },
+    ]
+    renderTab(makeStudio({ stagedData: makeStagedData({ atmosphereMotions: items }) }))
+    // Outside selection mode the card does nothing, so it has no control of its own.
+    expect(screen.queryByRole("button", { name: "Select" })).toBeNull()
+
+    await userEvent.click(screen.getByLabelText("Select drift"))
+    const toggles = screen.getAllByRole("button", { name: "Select" })
+    expect(toggles.map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "false"])
+    // It lets the pointer through to the video's own controls.
+    expect(toggles[1]!.className).toContain("pointer-events-none")
+
+    toggles[1]!.focus()
+    await userEvent.keyboard(" ")
+    expect(screen.getAllByRole("button", { name: "Select" }).map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "true"])
+    expect(screen.getByLabelText("Select pan")).toBeChecked()
+  })
+
   it("disabled when isApprovingMainImage is true", () => {
     renderTab(makeStudio({ isApprovingMainImage: true }))
     expect(screen.getByRole("button", { name: "drone fly-over" })).toBeDisabled()
@@ -432,5 +453,24 @@ describe("MotionTab (i18n)", () => {
     expect(
       screen.getByRole("button", { name: "slow dolly-in" }),
     ).toBeInTheDocument()
+  })
+})
+
+describe("MotionTab — staged data arriving and leaving while mounted", () => {
+  // `stagedData` starts null and is filled by an effect, so the tab is first
+  // drawn without it. Its hooks used to sit after the null check: React threw
+  // (#310) the moment the data arrived.
+  it("draws the tab once the data arrives and nothing once it goes, without throwing", () => {
+    const { container, rerender } = render(<MotionTab studio={makeStudio({ stagedData: null })} />)
+    expect(container.innerHTML).toBe("")
+
+    expect(() => rerender(<MotionTab studio={makeStudio()} />)).not.toThrow()
+    expect(screen.getByRole("button", { name: "parallax" })).toBeInTheDocument()
+
+    expect(() => rerender(<MotionTab studio={makeStudio({ stagedData: null })} />)).not.toThrow()
+    expect(container.innerHTML).toBe("")
+
+    expect(() => rerender(<MotionTab studio={makeStudio()} />)).not.toThrow()
+    expect(screen.getByRole("button", { name: "parallax" })).toBeInTheDocument()
   })
 })

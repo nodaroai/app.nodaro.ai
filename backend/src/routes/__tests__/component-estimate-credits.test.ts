@@ -78,6 +78,16 @@ describe("POST /v1/component/estimate-credits", () => {
     expect(res.json().error).toMatchObject({ reason: "llm_model_unpriced", modelId: "claude-opus-5.5" })
   })
 
+  it.each(["size_or_length", "unavailable"] as const)("a routed video node its route cannot take (%s) is refused as estimate-workflow refuses it: the refusal's own status and body", async (reason) => {
+    const { RouteCannotTakeRequestError, ROUTE_REFUSAL_MESSAGES } = await import("../../lib/video-route-refusal.js")
+    mockEstimate.mockRejectedValueOnce(new RouteCannotTakeRequestError("seedance-2-5:auto:720p", reason, "not-accepted:duration-out-of-range"))
+    const res = await app.inject({ method: "POST", url: "/v1/component/estimate-credits", payload: { appSlug: "deliver", exposedSettings: { "img-1:duration": -1 } } })
+    expect(res.statusCode).toBe(reason === "unavailable" ? 503 : 422)
+    expect(res.json()).toEqual({
+      error: { code: "route_cannot_take_request", reason, message: ROUTE_REFUSAL_MESSAGES[reason], identifier: "seedance-2-5:auto:720p" },
+    })
+  })
+
   it("a metered LLM line makes it an estimate (`estimatedCreditsIsEstimate`); a fixed figure is byte-identical", async () => {
     const payload = { appSlug: "deliver", exposedSettings: {} }
     mockEstimateFlag.value = true

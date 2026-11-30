@@ -36,7 +36,7 @@ function RecipeTextModal({
   if (!isOpen) return null
   return createPortal(
     <div role="presentation" className="fixed inset-0 z-[9999] bg-black/80 flex items-center justify-center p-8" onClick={onClose}>
-      <div
+      <div role="presentation"
         className="relative w-full max-w-3xl max-h-[85vh] bg-background rounded-lg border border-border shadow-xl flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >

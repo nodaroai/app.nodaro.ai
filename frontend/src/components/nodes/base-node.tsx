@@ -523,8 +523,8 @@ function BaseNodeComponent({
   const isEditing = useWorkflowStore((s) => s.selectedNodeId === id)
   // On-canvas settings button (right of the node): toggles this node's config
   // panel. Shown on hover / when this is the single focused node / while open.
-  const isFocusedNode = useWorkflowStore((s) => s.focusedNodeId === id)
-  const selectNode = useWorkflowStore((s) => s.selectNode)
+  useWorkflowStore((s) => s.focusedNodeId === id)
+  useWorkflowStore((s) => s.selectNode)
   const logicalW = visualW != null ? visualW / zoom : undefined
   const logicalH = visualH != null ? visualH / zoom : undefined
   const isNew = newNodeIds.has(id)

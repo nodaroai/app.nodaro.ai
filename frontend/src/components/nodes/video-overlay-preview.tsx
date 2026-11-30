@@ -14,7 +14,7 @@ import {
   type VideoOverlayOutputAspect,
 } from "@nodaro/shared/video"
 import { snapBox, type Rect } from "@/lib/image-overlay-snap"
-import { isEditableTarget } from "@/lib/dom-editable"
+import { overlayStageKeyDown, OVERLAY_STAGE_FOCUS_RING } from "@/lib/overlay-stage-keys"
 import { resolveVideoOverlayStage, type VideoOverlayStageItem } from "@/lib/video-overlay-stage"
 import { useVideoOverlayAspectStore } from "@/hooks/use-video-overlay-aspects"
 import { UPSTREAM_VIDEO_PROBE_TIMEOUT_MS } from "@/hooks/use-upstream-video-probe"
@@ -371,18 +371,14 @@ export function VideoOverlayPreview(p: VideoOverlayPreviewProps) {
   const stackedOffStage = !!stackedItem && !videoOverlayLayerLive(stackedItem.layer, time)
 
   return (
-    <div role="group" aria-label={t("common.preview")}
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-noninteractive-tabindex -- the stage is a labelled, focusable group of free-form layers, which no ARIA widget role describes: Delete removes the selected layer, and Escape or a click on its background clears the selection
+    <div role="group" aria-label={t("common.preview")} tabIndex={0}
+      aria-keyshortcuts="Delete Backspace Escape"
+      data-overlay-stage=""
       ref={containerRef}
-      tabIndex={-1}
-      onKeyDown={(e) => {
-        if (e.key !== "Delete" && e.key !== "Backspace") return
-        if (isEditableTarget(e.target)) return
-        // The selected LAYER is what Delete means on the stage — never the node.
-        e.preventDefault()
-        e.stopPropagation()
-        if (p.selected !== null) p.onRemove(p.selected)
-      }}
-      className="relative w-full h-full overflow-hidden rounded-xl bg-black/20 select-none outline-none"
+      // The selected LAYER is what Delete means on the stage — never the node.
+      onKeyDown={(e) => overlayStageKeyDown(e, p.selected, { remove: p.onRemove, deselect: () => onSelect(null) })}
+      className={`relative w-full h-full overflow-hidden rounded-xl bg-black/20 select-none outline-none ${OVERLAY_STAGE_FOCUS_RING}`}
       onPointerMove={onPointerMove}
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
@@ -431,6 +427,7 @@ export function VideoOverlayPreview(p: VideoOverlayPreviewProps) {
           {baseFrame && (
             // The SELECTED base's handle area (selected from the Base video card; an
             // unselected base renders none): under every layer — they take the pointer first — over its picture.
+            // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- not a control: the click only keeps the stage from clearing the selection; dragging is a pointer shortcut, and the Base video card sets the base by keyboard
             <div
               className="nodrag nopan absolute cursor-move"
               style={{ left: baseFrame.drawn.left * stage.scale, top: baseFrame.drawn.top * stage.scale, width: baseFrame.drawn.width * stage.scale, height: baseFrame.drawn.height * stage.scale, zIndex: 0 }}
@@ -479,6 +476,7 @@ export function VideoOverlayPreview(p: VideoOverlayPreviewProps) {
             const isSel = p.selected === i
             const { layer } = item
             return (
+              // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- not a control: the click only keeps the stage from clearing the selection; dragging is a pointer shortcut, and the layer cards select and set layers by keyboard
               <div
                 key={i}
                 className={`nodrag nopan absolute ${isSel ? "cursor-move" : "cursor-pointer"}`}
@@ -508,7 +506,7 @@ export function VideoOverlayPreview(p: VideoOverlayPreviewProps) {
       )}
 
       {selectedDrawn && (
-        <div
+        <div role="presentation"
           className="nodrag nopan absolute top-2 left-1/2 -translate-x-1/2 z-50 flex items-center gap-1 px-1.5 py-1 rounded-md bg-black/60 backdrop-blur-sm border border-white/10 text-white"
           onClick={(e) => e.stopPropagation()}
           onPointerDown={(e) => e.stopPropagation()}

@@ -80,7 +80,7 @@ describe("Brazilian Portuguese dictionary", () => {
 
   it("carries nothing copied from the Hebrew, Japanese or Korean references", () => {
     // Hebrew letters, invisible direction marks, CJK and Hangul.
-    const foreign = /[֐-׿‎‏‪-‮⁦-⁩　-ヿ㐀-鿿가-힣＀-￯]/
+    const foreign = /[֐-׿‎‏‪-‮⁦-⁩\u3000-ヿ㐀-鿿가-힣＀-￯]/
     // Reviewed: UGC Script's language choice names each language in itself ("עברית").
     const ENDONYM: ReadonlySet<string> = new Set(["ugc.script.languageHe"])
     const bad = entries.filter(([k, v]) => !ENDONYM.has(k) && foreign.test(v.replace(PLACEHOLDER, "")))

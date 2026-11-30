@@ -1,3 +1,4 @@
+import { useId } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -57,6 +58,7 @@ export function FunnelFilters({
   readonly onChange: (next: FunnelFilterState) => void
 }) {
   const set = (patch: Partial<FunnelFilterState>) => onChange({ ...state, ...patch })
+  const fieldId = useId()
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Channel">
@@ -75,13 +77,13 @@ export function FunnelFilters({
         ))}
       </div>
       <div className="flex flex-wrap items-end gap-3">
-        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+        <label htmlFor={`${fieldId}-from`} className="flex flex-col gap-1 text-xs text-muted-foreground">
           From
-          <Input type="date" value={state.fromDay} max={state.toDay} onChange={(e) => set({ fromDay: e.target.value })} className="h-8 w-[150px] text-sm" />
+          <Input id={`${fieldId}-from`} type="date" value={state.fromDay} max={state.toDay} onChange={(e) => set({ fromDay: e.target.value })} className="h-8 w-[150px] text-sm" />
         </label>
-        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+        <label htmlFor={`${fieldId}-to`} className="flex flex-col gap-1 text-xs text-muted-foreground">
           To
-          <Input type="date" value={state.toDay} min={state.fromDay} onChange={(e) => set({ toDay: e.target.value })} className="h-8 w-[150px] text-sm" />
+          <Input id={`${fieldId}-to`} type="date" value={state.toDay} min={state.fromDay} onChange={(e) => set({ toDay: e.target.value })} className="h-8 w-[150px] text-sm" />
         </label>
         <OptionSelect label="Source" value={state.source} options={options.sources} onChange={(source) => set({ source })} />
         <OptionSelect label="Campaign" value={state.campaign} options={options.campaigns} onChange={(campaign) => set({ campaign })} />

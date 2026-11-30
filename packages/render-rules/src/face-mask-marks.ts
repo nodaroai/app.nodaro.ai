@@ -82,8 +82,11 @@ export function faceMaskMarkSlot(mark: Pick<FaceMaskMark, "label">): string | nu
  * `faceMasking.marks`' limits: at most `maxMarks` marks (erased and slot
  * marks together, the most boxes one mask-erase job takes), each edge within
  * `edgePct` (inclusive), and at most `maxMarkedPeople` optional people with
- * slot marks (a trend with more cannot be published: each combination of
- * them left empty is its own mask, 2^k − 1 of them).
+ * slot marks that a run can leave empty (a trend with more cannot be
+ * published: each combination of them left empty is its own mask, 2^k − 1 of
+ * them). A marked person a run never leaves empty is not counted: one an
+ * Original look fills, or one every example has pictures of (decided
+ * 2026-11-30; `emptiablePeople` in the backend's `face-mask-variants.ts`).
  */
 export const CAST_SWAP_FACE_MASK_MARK_LIMITS = {
   maxMarks: 50,

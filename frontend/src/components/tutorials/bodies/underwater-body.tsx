@@ -62,7 +62,6 @@ export default function UnderwaterBody({ nodes }: TutorialBodyProps) {
   const get = (label: string) => byLabel.get(norm(label))
   const scenePrompt = (i: number) => nodeText(get(`Scene ${i} Text Prompt`))
   const sceneStill = (i: number) => nodeMedia(get(`Scene ${i}`))
-  const sceneShot = (i: number) => nodeMedia(get(`Scene ${i} video`))
   const sceneMotion = (i: number) => nodeText(get(`Scene ${i} video`))
 
   const stills = Array.from({ length: SCENE_COUNT }, (_, i) => sceneStill(i + 1))

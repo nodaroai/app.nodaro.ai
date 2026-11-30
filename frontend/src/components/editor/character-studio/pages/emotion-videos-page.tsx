@@ -40,6 +40,7 @@ export function EmotionVideosPage({ state }: StudioPageProps<CharacterStudioStat
           </h3>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {urls.map((url, i) => (
+              // eslint-disable-next-line jsx-a11y/media-has-caption -- a generated emotion clip of the character; no captions exist for it
               <video
                 key={`${url}-${i}`}
                 src={url}

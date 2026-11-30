@@ -16,7 +16,7 @@ function ThreeDTitleNodeComponent({ id, data, selected }: NodeProps) {
   const nodeData = data as ThreeDTitleData
   const { credits, estimate: creditsEstimate } = useLlmNodeCredits("3d-title", nodeData, 15)
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData)
-  const runSingleNode = useWorkflowStore((s) => s.runSingleNode)
+  useWorkflowStore((s) => s.runSingleNode)
   const status = nodeData.executionStatus ?? "idle"
   const isRunning = status === "running"
   const titlePlan = nodeData.titlePlan as Record<string, unknown> | undefined

@@ -26,7 +26,6 @@ import { UNIT_DEFINITIONS } from "@/nodes/_generated/definitions"
 import type { UnitNodeData, UnitNodeType } from "@/nodes/_generated/definitions"
 import { composeNodeDefinitions } from "@/lib/unit-compose"
 import {
-  MODIFY_IMAGE_PROVIDERS,
   type ImageI2IProvider,
   type ImageGenProvider,
   type ImageEditProvider,

@@ -78,7 +78,8 @@ describe("getSceneMoodDisplay", () => {
   })
 
   it("returns empty string for undefined", () => {
-    expect(getSceneMoodDisplay(undefined as any)).toBe("")
+    // Deliberately no mood, which the type forbids: a scene saved without one.
+    expect(getSceneMoodDisplay(undefined as unknown as ScriptScene["mood"])).toBe("")
   })
 
   it("handles single-element array", () => {
@@ -227,7 +228,7 @@ describe("mapScriptSceneToNodeData", () => {
   })
 
   it("handles missing mood", () => {
-    const scene = makeScene({ mood: undefined } as any)
+    const scene = makeScene({ mood: undefined })
     expect(mapScriptSceneToNodeData(scene).mood).toEqual([])
   })
 

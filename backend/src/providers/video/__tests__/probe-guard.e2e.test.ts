@@ -348,7 +348,7 @@ describe("a raw ffprobe run is never handed a link (fail closed)", () => {
     await expect(scanPacketEnds(link, 0)).rejects.toThrow(/outside the probe guard/)
     await expect(probeVideoFramePtsMs(link)).rejects.toThrow(/outside the probe guard/)
     // The download stage's stream check never rejects: it answers "unknown" without reading the link.
-    await expect(probeStreams(link)).resolves.toEqual({ videoCodec: null, hasAudio: null, width: null, height: null })
+    await expect(probeStreams(link)).resolves.toEqual({ videoCodec: null, hasAudio: null, width: null, height: null, audioCodec: null, audioChannels: null })
     expect(media.hits).toEqual([])
   })
 

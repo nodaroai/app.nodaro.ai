@@ -176,7 +176,7 @@ export function VideoRetakeQuickToolbar({
   if (isCompact) {
     const summary = `${modelShort} · ${aspectShort} · ${modeShort}`
     return (
-      <div
+      <div role="presentation"
         className={`${containerClass} gap-1.5`}
         style={toolbarTransform}
         onClick={(e) => e.stopPropagation()}
@@ -271,7 +271,7 @@ export function VideoRetakeQuickToolbar({
 
   // ── Default mode ───────────────────────────────────────────────────────
   return (
-    <div
+    <div role="presentation"
       className={`${containerClass} gap-0.5`}
       style={toolbarTransform}
       onClick={(e) => e.stopPropagation()}

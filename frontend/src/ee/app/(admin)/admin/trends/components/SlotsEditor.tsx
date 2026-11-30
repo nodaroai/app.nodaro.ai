@@ -12,7 +12,7 @@
 // person leaves the slot empty (unless the trend hides its original). Never
 // needed to publish.
 
-import { useState } from "react"
+import { useId, useState } from "react"
 import { ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -185,6 +185,7 @@ interface CardProps {
 function SlotCard({ trendId, slot, index, count, hasPreview, fullDepth, hideOriginal, original, originalWaitFor, kindFull, onChange, onHintImage, onDefaultImages, onMove, onRemove }: CardProps) {
   const n = index + 1
   const keyOk = SLOT_KEY_RE.test(slot.key)
+  const fieldId = useId()
   const setChip = (chip: TrendChipKey, v: TrendChoice | "default") => {
     const defaults = { ...slot.defaults }
     if (v === "default") delete defaults[chip]
@@ -239,8 +240,8 @@ function SlotCard({ trendId, slot, index, count, hasPreview, fullDepth, hideOrig
             </SelectContent>
           </Select>
         </div>
-        <label className="flex min-h-9 items-center gap-2 self-end text-sm">
-          <Switch aria-label={`Slot ${n} required`} checked={slot.required} onCheckedChange={(required) => onChange({ ...slot, required })} />
+        <label htmlFor={`${fieldId}-required`} className="flex min-h-9 items-center gap-2 self-end text-sm">
+          <Switch id={`${fieldId}-required`} aria-label={`Slot ${n} required`} checked={slot.required} onCheckedChange={(required) => onChange({ ...slot, required })} />
           Required
         </label>
       </div>
@@ -271,9 +272,10 @@ function SlotCard({ trendId, slot, index, count, hasPreview, fullDepth, hideOrig
         />
       )}
 
-      <label className="flex flex-col gap-1 text-sm">
+      <label htmlFor={`${fieldId}-role`} className="flex flex-col gap-1 text-sm">
         <span className="font-medium">In the clip</span>
         <Input
+          id={`${fieldId}-role`}
           value={slot.roleName}
           maxLength={200}
           aria-invalid={!slot.roleName.trim()}
@@ -284,9 +286,10 @@ function SlotCard({ trendId, slot, index, count, hasPreview, fullDepth, hideOrig
         <span className="text-xs text-muted-foreground">Describe them as the source clip shows them, never by a name: "the singer", not "David". Hidden from users; goes into the prompt.</span>
       </label>
       {hasPreview && (
-        <label className="flex flex-col gap-1 text-sm">
+        <label htmlFor={`${fieldId}-preview-role`} className="flex flex-col gap-1 text-sm">
           <span className="font-medium">In the 4 s preview</span>
           <Input
+            id={`${fieldId}-preview-role`}
             value={slot.previewRoleName ?? ""}
             maxLength={200}
             placeholder="Same as the full run"
@@ -384,7 +387,7 @@ function HintPicture({ trendId, n, url, onChange }: HintProps) {
       </span>
       {url ? (
         <div className="relative self-start">
-          <img src={url} alt={`Slot ${n} hint picture`} className="h-20 w-20 rounded object-cover" />
+          <img src={url} alt={`Slot ${n} hint`} className="h-20 w-20 rounded object-cover" />
           <button
             type="button"
             aria-label={`Remove slot ${n} hint picture`}

@@ -73,7 +73,6 @@ export function PlatformCard({ provider, connections, onConnectionChange }: Plat
       const { url } = await getSocialAuthUrl(provider.id)
       const popup = window.open(url, `social-auth-${provider.id}`, "width=600,height=700,scrollbars=yes")
 
-      let interval: ReturnType<typeof setInterval>
       const cleanup = () => {
         clearInterval(interval)
         window.removeEventListener("message", handler)
@@ -100,7 +99,7 @@ export function PlatformCard({ provider, connections, onConnectionChange }: Plat
       }
       window.addEventListener("message", handler)
 
-      interval = setInterval(() => {
+      const interval = setInterval(() => {
         if (popup?.closed) {
           cleanup()
           setConnecting(false)

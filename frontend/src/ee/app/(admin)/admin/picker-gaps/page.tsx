@@ -1,4 +1,4 @@
-import { useState, useDeferredValue } from "react"
+import { useId, useState, useDeferredValue } from "react"
 import { Loader2, CheckCircle, XCircle, PlusCircle, Download } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -41,6 +41,7 @@ export default function AdminPickerGapsPage() {
   const [picker, setPicker] = useState("all")
   const [gapType, setGapType] = useState("all")
   const [status, setStatus] = useState("new")
+  const fieldId = useId()
   const deferredPicker = useDeferredValue(picker)
 
   const [exporting, setExporting] = useState(false)
@@ -76,13 +77,13 @@ export default function AdminPickerGapsPage() {
 
       <div className="flex flex-wrap items-end gap-3 mb-4">
         <div className="w-44">
-          <label className="text-xs font-medium text-muted-foreground mb-1 block">Picker</label>
-          <Input placeholder="person, styling…" value={picker === "all" ? "" : picker} onChange={(e) => { setPicker(e.target.value || "all"); setOffset(0) }} className="text-sm" />
+          <label htmlFor={`${fieldId}-picker`} className="text-xs font-medium text-muted-foreground mb-1 block">Picker</label>
+          <Input id={`${fieldId}-picker`} placeholder="person, styling…" value={picker === "all" ? "" : picker} onChange={(e) => { setPicker(e.target.value || "all"); setOffset(0) }} className="text-sm" />
         </div>
         <div className="w-36">
-          <label className="text-xs font-medium text-muted-foreground mb-1 block">Type</label>
+          <label htmlFor={`${fieldId}-type`} className="text-xs font-medium text-muted-foreground mb-1 block">Type</label>
           <Select value={gapType} onValueChange={(v) => { setGapType(v); setOffset(0) }}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectTrigger id={`${fieldId}-type`}><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All</SelectItem>
               <SelectItem value="item">Missing item</SelectItem>
@@ -91,9 +92,9 @@ export default function AdminPickerGapsPage() {
           </Select>
         </div>
         <div className="w-36">
-          <label className="text-xs font-medium text-muted-foreground mb-1 block">Status</label>
+          <label htmlFor={`${fieldId}-status`} className="text-xs font-medium text-muted-foreground mb-1 block">Status</label>
           <Select value={status} onValueChange={(v) => { setStatus(v); setOffset(0) }}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectTrigger id={`${fieldId}-status`}><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All</SelectItem>
               <SelectItem value="new">New</SelectItem>

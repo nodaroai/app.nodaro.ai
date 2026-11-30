@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 // Mock variables (declared before vi.mock calls)
 // ---------------------------------------------------------------------------
 
-const mockUpdateNodeData = vi.fn()
+const mockUpdateNodeData = vi.fn<WorkflowState["updateNodeData"]>()
 const mockToastError = vi.fn()
 const mockToastSuccess = vi.fn()
 const mockToastInfo = vi.fn()
@@ -77,7 +77,7 @@ vi.mock("../types", () => ({
   },
   MAX_CONSECUTIVE_POLL_FAILURES: 20,
   NODE_CREDIT_COSTS: { "generate-image": 1 } as Record<string, number>,
-  isExecutableNode: (n: any) =>
+  isExecutableNode: (n: WorkflowNode) =>
     new Set(["generate-image", "image-to-video", "generate-video"]).has(n.type ?? ""),
 }))
 
@@ -107,7 +107,10 @@ vi.mock("../list-execution", () => ({
 // ---------------------------------------------------------------------------
 
 import { attachToRunningExecution, detachActiveWorkflowStream, handleRun, handleRunFromHere, handleRunSelected, hasActiveWorkflowStream, isStreaming, streamBackendExecution, teardownActiveWorkflowStream } from "../run-handlers"
-import type { ExecutionContext } from "../types"
+import type { TriggeredRunPaint } from "../run-handlers"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
+import type { WorkflowNode } from "@/types/nodes"
+import { executionContext } from "@/test-utils/typed-mocks-workflow-editor"
 
 // Pull the SSE callbacks object (2nd arg to streamWorkflowExecution) so a test
 // can drive onDiscarded directly instead of relying on the poll loop.
@@ -128,23 +131,7 @@ function lastSseCallbacks(): {
 
 // trackInterval must return a real timer id (not the interval object) so the
 // stale-check / poll intervals advance under fake timers.
-function makeCtx(overrides: Partial<ExecutionContext> = {}): ExecutionContext {
-  return {
-    userId: "u1",
-    projectId: "p1",
-    trackInterval: (i) => i,
-    untrackInterval: vi.fn(),
-    save: vi.fn(),
-    setIsRunning: vi.fn(),
-    isWorkflowStale: () => false,
-    isStorageError: () => false,
-    setShowStorageExceeded: vi.fn(),
-    setStorageExceededData: vi.fn(),
-    setShowInsufficientCredits: vi.fn(),
-    setInsufficientCreditsData: vi.fn(),
-    ...overrides,
-  } as ExecutionContext
-}
+const makeCtx = executionContext
 
 // ---------------------------------------------------------------------------
 // Tests — whole-workflow discard detach
@@ -202,7 +189,7 @@ describe("streamBackendExecution — discarded run detach", () => {
     // on a single field would let a result leaking through a different field slip
     // by; instead, scan every patch written to done-node for the discarded url.
     const discardedUrl = "https://cdn.example.com/discarded.png"
-    const paintedDone = mockUpdateNodeData.mock.calls.find((c: any[]) => {
+    const paintedDone = mockUpdateNodeData.mock.calls.find((c) => {
       if (c[0] !== "done-node") return false
       const patch = (c[1] ?? {}) as Record<string, unknown>
       if (patch.generatedImageUrl !== undefined) return true
@@ -291,7 +278,7 @@ describe("streamBackendExecution — discarded run detach", () => {
 
     // … the discarded result is NEVER painted onto the canvas …
     const discardedUrl = "https://cdn.example.com/discarded.png"
-    const paintedDone = mockUpdateNodeData.mock.calls.find((c: any[]) => {
+    const paintedDone = mockUpdateNodeData.mock.calls.find((c) => {
       if (c[0] !== "done-node") return false
       const patch = (c[1] ?? {}) as Record<string, unknown>
       if (patch.generatedImageUrl !== undefined) return true
@@ -338,7 +325,7 @@ describe("streamBackendExecution — discarded run detach", () => {
     oldCallbacks.onDiscarded?.()
 
     const revertedNew = mockUpdateNodeData.mock.calls.find(
-      (c: any[]) => c[0] === "new-node" && c[1]?.executionStatus === "idle",
+      (c) => c[0] === "new-node" && c[1]?.executionStatus === "idle",
     )
     expect(revertedNew).toBeUndefined()
     // The stale onDiscarded also must not toast against the new run.
@@ -465,7 +452,7 @@ describe("streamBackendExecution — failed run settles orphaned nodes", () => {
     await vi.advanceTimersByTimeAsync(1000)
 
     const revertedToIdle = mockUpdateNodeData.mock.calls.find(
-      (c: any[]) => c[1]?.executionStatus === "idle",
+      (c) => c[1]?.executionStatus === "idle",
     )
     expect(revertedToIdle).toBeUndefined()
     expect(mockToastSuccess).toHaveBeenCalledWith("Backend execution completed")
@@ -583,7 +570,7 @@ describe("streamBackendExecution — a followed Telegram run", () => {
       { id: "llm", type: "llm-chat", data: { label: "l", executionStatus: "pending" } },
     ]
     const order: string[] = []
-    const paintable = vi.fn((states: Record<string, unknown>) => ({ llm: states.llm }) as never)
+    const paintable = vi.fn<TriggeredRunPaint["paintable"]>((states) => ({ llm: states.llm }))
     const settle = vi.fn(() => void order.push("settle"))
     mockGetWorkflowExecution.mockResolvedValue({ status: "completed", nodeStates: {} })
 

@@ -24,6 +24,10 @@ export interface ProbedStreams {
    *  it. `null` / absent: unknown (the probe failed, or no video stream). */
   width?: number | null
   height?: number | null
+  /** The first audio stream's codec and channel count (`stereo-audio.ts` reads
+   *  them). `null` / absent: unknown, or no audio stream. */
+  audioCodec?: string | null
+  audioChannels?: number | null
 }
 
 const positiveInt = (value: unknown): number | null =>
@@ -44,12 +48,12 @@ export function probeStreams(
   limits?: { timeoutMs?: number; signal?: AbortSignal },
 ): Promise<ProbedStreams> {
   return new Promise((resolve) => {
-    const unknown: ProbedStreams = { videoCodec: null, hasAudio: null, width: null, height: null }
+    const unknown: ProbedStreams = { videoCodec: null, hasAudio: null, width: null, height: null, audioCodec: null, audioChannels: null }
     // A local file only: a link is never read here (it would be unchecked), it is simply not known.
     if (unguardedProbeLinkRefusal([filePath], undefined)) return resolve(unknown)
     const proc = spawn("ffprobe", [
       "-v", "error",
-      "-show_entries", "stream=codec_type,codec_name,width,height",
+      "-show_entries", "stream=codec_type,codec_name,width,height,channels",
       "-of", "json",
       filePath,
     ], { stdio: ["ignore", "pipe", "pipe"] })
@@ -69,15 +73,18 @@ export function probeStreams(
         // JSON, not CSV: ffprobe emits fields in its own fixed order, not the
         // order `-show_entries` lists them, so positional parsing is a trap.
         const { streams } = JSON.parse(stdout) as {
-          streams?: Array<{ codec_type?: string; codec_name?: string; width?: number; height?: number }>
+          streams?: Array<{ codec_type?: string; codec_name?: string; width?: number; height?: number; channels?: number }>
         }
         if (!Array.isArray(streams)) return resolve(unknown)
         const video = streams.find((s) => s.codec_type === "video")
+        const audio = streams.find((s) => s.codec_type === "audio")
         resolve({
           videoCodec: video?.codec_name ?? null,
-          hasAudio: streams.some((s) => s.codec_type === "audio"),
+          hasAudio: audio !== undefined,
           width: positiveInt(video?.width),
           height: positiveInt(video?.height),
+          audioCodec: audio?.codec_name ?? null,
+          audioChannels: positiveInt(audio?.channels),
         })
       } catch {
         resolve(unknown)
@@ -126,6 +133,8 @@ export async function reencodeToH264(
   limits?: { deadline: FetchDeadline; signal?: AbortSignal },
   /** The source's picture size, when probed — the memory prediction's canvas. */
   launch?: { canvas?: { width: number; height: number } },
+  /** `stereo`: encode the audio on two channels (`-ac 2`): a downloaded video's audio always lands as stereo. */
+  audio?: { stereo?: boolean },
 ): Promise<void> {
   if (limits?.signal?.aborted) throw new YtDlpHaltError("the re-encode was aborted", "aborted")
   if (limits && limits.deadline.remainingMs() <= 0) throw new YtDlpHaltError("the re-encode ran out of time", "out_of_time")
@@ -141,7 +150,7 @@ export async function reencodeToH264(
         if (left !== undefined && left <= 0) {
           return Promise.reject(new YtDlpHaltError("the re-encode ran out of time", "out_of_time"))
         }
-        return runReencode(inputPath, outputPath, hasAudio, limits ? { timeoutMs: left!, signal: limits.signal } : undefined)
+        return runReencode(inputPath, outputPath, hasAudio, limits ? { timeoutMs: left!, signal: limits.signal } : undefined, audio?.stereo === true)
       },
       {
         timeoutMs: REENCODE_HOLD_MS, signal: limits?.signal, label: "re-encode", peakMemoryMiB: reencodePeakMemoryMiB(launch?.canvas),
@@ -162,11 +171,12 @@ function runReencode(
   outputPath: string,
   hasAudio: boolean | null,
   limits: { timeoutMs: number; signal?: AbortSignal } | undefined,
+  stereo = false,
 ): Promise<void> {
   if (limits?.signal?.aborted) return Promise.reject(new YtDlpHaltError("the re-encode was aborted", "aborted"))
   return new Promise((resolve, reject) => {
     let halted: YtDlpHaltError | undefined
-    const audioArgs = hasAudio === false ? ["-an"] : ["-c:a", "aac"]
+    const audioArgs = hasAudio === false ? ["-an"] : ["-c:a", "aac", ...(stereo ? ["-ac", "2"] : [])]
     const proc = spawnFfmpeg([
       "-i", inputPath,
       "-c:v", "libx264",

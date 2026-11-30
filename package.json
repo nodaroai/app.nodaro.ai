@@ -40,6 +40,9 @@
   "overrides": {
     "axios": "1.18.1",
     "basic-ftp": "^6.0.1",
+    "eslint-plugin-jsx-a11y": {
+      "eslint": "^10.0.1"
+    },
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "react": "19.2.3",

@@ -5,6 +5,7 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { VIDEO_DURATION_AUTO } from "@nodaro/shared/model-catalog"
 import {
+  QUOTE_PROMPT_STAND_IN,
   seedanceRefQuoteRequest,
   seedanceRefQuoteKey,
   seedanceRefQuoteKeyFor,
@@ -214,6 +215,72 @@ describe("seedanceRefQuoteRequest — Kling 4.0 video subjects", () => {
     expect(seedanceRefQuoteRequest(gv("kling-4"), [maya(), gv("kling-4")], [charWire])).toBeUndefined()
     const s = gv("seedance-2-5")
     expect(seedanceRefQuoteRequest(s, [maya({ subjectVideoUrl: MAYA_CLIP }), s], [charWire])).toBeUndefined()
+  })
+})
+
+// MAGI-2 is priced on its output seconds alone, on either route: a reference
+// clip never moves its price. An admin may route it, and only the server knows
+// the route, so its Run asks the server (`/v1/quote` for the run's own body).
+describe("seedanceRefQuoteRequest — MAGI-2 (a routable model whose clips move no price)", () => {
+  const gv = (data: Record<string, unknown> = {}) => node("gv", "generate-video", { provider: "magi-2", duration: 5, ...data })
+  const wires = [edge("clip", "gv", "videoReferences")]
+
+  it("a run with a wired reference video asks the server for the run's own price", () => {
+    const g = gv({ aspectRatio: "16:9", prompt: "dance like this" })
+    const key = seedanceRefQuoteKeyFor(g, [upload, g], wires)
+    expect(key).toBeDefined()
+    expect(parseSeedanceRefQuoteKey(key!)?.runQuote).toMatchObject({
+      type: "text-to-video", params: { provider: "magi-2", duration: 5, referenceVideoUrls: [CLIP], aspectRatio: "16:9" },
+    })
+  })
+
+  it("a clip not produced yet moves nothing: the Run asks the run's own price, never a worst case", () => {
+    const g = gv()
+    const req = seedanceRefQuoteRequest(g, [empty, g], [edge("empty", "gv", "videoReferences")], undefined, true)
+    expect(req).toMatchObject({ provider: "magi-2", referenceVideoUrls: [], routeService: "text-to-video" })
+    expect(req?.unknownReferenceVideos).toBeUndefined()
+    expect(req?.runQuote).toMatchObject({ type: "text-to-video", params: { provider: "magi-2", duration: 5, referenceVideoUrls: [] } })
+    // Outside a Run nothing is asked: its clips never move the row price.
+    expect(seedanceRefQuoteRequest(g, [upload, g], wires)).toBeUndefined()
+  })
+
+  it("no reference video: the Run still asks the server for the run's own price (a listing knows no per-service route)", () => {
+    const g = gv({ prompt: "a cat walks" })
+    const key = seedanceRefQuoteKeyFor(g, [upload, g], [])
+    expect(key).toBeDefined()
+    expect(parseSeedanceRefQuoteKey(key!)?.runQuote).toMatchObject({
+      type: "text-to-video", params: { provider: "magi-2", duration: 5, referenceVideoUrls: [] },
+    })
+    // Asked for a run (`forRun`, which the node's own price display and its Run
+    // button both use, through seedanceRefQuoteKeyFor) it is quoted; only the
+    // plain reference-video request, which has no clip to price, asks nothing.
+    expect(seedanceRefQuoteRequest(g, [upload, g], [])).toBeUndefined()
+  })
+
+  it("the prompt is no part of the quote: a stand-in is sent, so an empty or half-typed prompt asks the same quote", () => {
+    const keyOf = (prompt: string, wired: boolean) => {
+      const g = gv({ prompt })
+      return seedanceRefQuoteKeyFor(g, [upload, g], wired ? wires : [])!
+    }
+    for (const wired of [false, true]) {
+      const key = keyOf("", wired)
+      expect(parseSeedanceRefQuoteKey(key)?.runQuote?.params).toMatchObject({ prompt: QUOTE_PROMPT_STAND_IN })
+      for (const prompt of ["a", "a cat walks", "a cat walks across the street at dusk"]) expect(keyOf(prompt, wired), prompt).toBe(key)
+    }
+    expect(QUOTE_PROMPT_STAND_IN.trim()).not.toBe("")
+  })
+})
+
+describe("the prompt in the other run quotes", () => {
+  it("Seedance Lip Sync and Extend are asked with the stand-in prompt too", () => {
+    const lip = node("ls", "lip-sync", { provider: "seedance-2", prompt: "say hi", resolution: "720p" })
+    const ext = node("ex", "extend-video", { provider: "seedance-2-5-extend", prompt: "keep going", duration: 8 })
+    for (const n of [lip, ext]) {
+      const key = seedanceRefQuoteKeyFor(n, [upload, n], [edge("clip", n.id, "video")])!
+      expect(parseSeedanceRefQuoteKey(key)?.runQuote?.params, n.type).toMatchObject({ prompt: QUOTE_PROMPT_STAND_IN })
+      const other = { ...n, data: { ...n.data, prompt: "" } } as WorkflowNode
+      expect(seedanceRefQuoteKeyFor(other, [upload, other], [edge("clip", n.id, "video")]), n.type).toBe(key)
+    }
   })
 })
 

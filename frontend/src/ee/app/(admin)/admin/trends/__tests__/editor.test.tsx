@@ -821,7 +821,7 @@ describe("the trend editor", { timeout: scaledTimeout(20_000) }, () => {
     })
     renderEditor()
     await user.click(await screen.findByRole("button", { name: /copy inputs/i }))
-    expect(screen.queryByAltText("dancer picture 1")).not.toBeInTheDocument()
+    expect(screen.queryByAltText("dancer 1")).not.toBeInTheDocument()
   })
 
   it("deletes a run after confirming, and not while it runs", async () => {
@@ -998,7 +998,7 @@ describe("the trend editor", { timeout: scaledTimeout(20_000) }, () => {
       renderEditor()
       expect(await screen.findByText("As in the original: Place (no pictures).")).toBeInTheDocument()
       expect(screen.queryByText(/^No pictures for:/)).toBeNull()
-      expect(screen.getByAltText("Dancer picture 1")).toBeInTheDocument()
+      expect(screen.getByAltText("Dancer 1")).toBeInTheDocument()
     })
 
     it("still flags a required slot an example has no pictures for", async () => {
@@ -1099,7 +1099,7 @@ describe("the original's display copy and a slot's hint picture", { timeout: sca
     const roleName = await screen.findByLabelText(ROLE_NAME)
     expect(screen.queryByText("Unsaved changes.")).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: /save draft/i })).toBeDisabled()
-    expect(screen.getByRole("img", { name: "Slot 1 hint picture" })).toHaveAttribute("src", HINT)
+    expect(screen.getByRole("img", { name: "Slot 1 hint" })).toHaveAttribute("src", HINT)
     expect(screen.getByRole("img", { name: "The original as users see it" })).toHaveAttribute("src", DISPLAY.posterUrl)
 
     await user.type(roleName, "!")
@@ -1118,14 +1118,14 @@ describe("the original's display copy and a slot's hint picture", { timeout: sca
     const group = await screen.findByRole("group", { name: "Slot 1 hint picture" })
     await user.type(within(group).getByLabelText("Add hint picture: URL"), "https://u.example/actor.png{Enter}")
     await waitFor(() => expect(sentTo(`POST ${BASE}/media`)).toEqual([{ url: "https://u.example/actor.png", kind: "hint" }]))
-    expect(await screen.findByRole("img", { name: "Slot 1 hint picture" })).toHaveAttribute("src", HINT)
+    expect(await screen.findByRole("img", { name: "Slot 1 hint" })).toHaveAttribute("src", HINT)
     await user.click(screen.getByRole("button", { name: /save draft/i }))
     await waitFor(() => expect(saved()).toHaveLength(1))
     expect(saved()[0]!.data.slots[0]!.hintImageUrl).toBe(HINT)
 
     routes[`PUT ${BASE}/draft`] = () => ({ body: { data: { version: 2, revision: "rev-3" } } })
     await user.click(screen.getByRole("button", { name: "Remove slot 1 hint picture" }))
-    expect(screen.queryByRole("img", { name: "Slot 1 hint picture" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("img", { name: "Slot 1 hint" })).not.toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: /save draft/i }))
     await waitFor(() => expect(saved()).toHaveLength(2))
     expect(saved()[1]!.data.slots[0]).not.toHaveProperty("hintImageUrl")
@@ -1147,7 +1147,7 @@ describe("the original's display copy and a slot's hint picture", { timeout: sca
     await waitFor(() => expect(sentTo(`POST ${BASE}/media`)).toHaveLength(1))
     await user.type(screen.getByLabelText(ROLE_NAME), "!")
     release()
-    expect(await screen.findByRole("img", { name: "Slot 1 hint picture" })).toBeInTheDocument()
+    expect(await screen.findByRole("img", { name: "Slot 1 hint" })).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: /save draft/i }))
     await waitFor(() => expect(saved()).toHaveLength(1))
     expect(saved()[0]!.data.slots[0]).toMatchObject({ roleName: "the woman on the left!", hintImageUrl: HINT })

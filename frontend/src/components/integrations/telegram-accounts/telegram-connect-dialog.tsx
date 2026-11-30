@@ -155,6 +155,7 @@ export function TelegramConnectDialog({ open, onOpenChange, onConnected }: Teleg
               value={code}
               onChange={(e) => setCode(e.target.value)}
               aria-invalid={view.error === "code_invalid"}
+              // eslint-disable-next-line jsx-a11y/no-autofocus -- the code step of the login the user started
               autoFocus
             />
             {view.error === "code_invalid" && <p className="text-[11px] text-destructive">{t("tgacct.code.invalid")}</p>}
@@ -180,6 +181,7 @@ export function TelegramConnectDialog({ open, onOpenChange, onConnected }: Teleg
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               aria-invalid={view.error === "password_invalid"}
+              // eslint-disable-next-line jsx-a11y/no-autofocus -- the password step of the login the user started
               autoFocus
             />
             {view.hint && <p className="text-[11px] text-muted-foreground">{t("tgacct.password.hint", { hint: view.hint })}</p>}

@@ -79,6 +79,31 @@ describe("a draft's fullQuality", () => {
   })
 })
 
+describe("a run whose video came back unchanged", () => {
+  it("carries `unchanged` with its sentence, and no Full Quality window", async () => {
+    const message = "We couldn't put you in this video. You weren't charged; try another photo."
+    const draft: TrendRun = {
+      ...fullQualityRun,
+      jobId: "job-draft",
+      resolution: "480p",
+      draft: true,
+      fullQualityOf: null,
+      fullQualityUntil: null,
+      unchanged: { message },
+    }
+    const fetchMock = vi.fn().mockReturnValueOnce(mockOk({ data: draft }))
+    const run = await make(fetchMock).trends.getRun("job-draft")
+    expect(run.unchanged).toEqual({ message })
+    expect(run.fullQualityUntil).toBeNull()
+  })
+
+  it("is absent on a run whose video changed (and from an older server)", async () => {
+    const fetchMock = vi.fn().mockReturnValueOnce(mockOk({ data: fullQualityRun }))
+    const run = await make(fetchMock).trends.getRun("job-fq")
+    expect(run.unchanged).toBeUndefined()
+  })
+})
+
 describe("trends.getRun", () => {
   it("GETs /v1/trends/runs/:jobId and returns the run", async () => {
     const fetchMock = vi.fn().mockReturnValueOnce(mockOk({ data: fullQualityRun }))

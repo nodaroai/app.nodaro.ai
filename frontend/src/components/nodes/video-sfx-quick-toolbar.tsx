@@ -145,7 +145,7 @@ export function VideoSfxQuickToolbar({
     "node-menu-surface dark:border-white/10 dark:text-white"
 
   return (
-    <div
+    <div role="presentation"
       className={`${containerClass} gap-0.5`}
       style={toolbarTransform}
       onClick={(e) => e.stopPropagation()}

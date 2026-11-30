@@ -155,7 +155,7 @@ describe("StepsDialog", () => {
     renderWith(<StepsDialog jobId={RUN_ID} onClose={() => {}} />)
     const dialog = await screen.findByRole("dialog")
     const out = await within(dialog).findByTestId("style-refs-outputs")
-    expect(within(out).getByRole("img", { name: "Role 1 styled picture" })).toHaveAttribute("src", "https://cdn.test/styled/role-1.png")
+    expect(within(out).getByRole("img", { name: "Role 1, styled" })).toHaveAttribute("src", "https://cdn.test/styled/role-1.png")
     expect(within(out).getByText("Role 1 · Sent: styled picture + original")).toBeInTheDocument()
     expect(within(out).getByText("Role 2 · Sent: styled picture only")).toBeInTheDocument()
     expect(within(out).getByText("Style the role pictures — role 3: failed")).toBeInTheDocument()

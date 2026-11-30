@@ -182,7 +182,6 @@
  "backend/src/providers/video/__tests__/ffmpeg-stall-watchdog.e2e.test.ts",
  "backend/src/providers/video/__tests__/ffmpeg-threads.e2e.test.ts",
  "backend/src/providers/video/__tests__/grayscale-video.e2e.test.ts",
- "backend/src/providers/video/__tests__/reencode-admission.test.ts",
  "backend/src/providers/video/__tests__/speaker-frames-budget.test.ts",
  "backend/src/providers/video/__tests__/speaker-view-budget-turn-split.test.ts",
  "backend/src/providers/video/__tests__/video-overlay-pinned-ffmpeg.e2e.test.ts",

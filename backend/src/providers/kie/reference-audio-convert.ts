@@ -65,16 +65,27 @@ async function alreadyListed(url: string, formats: readonly string[]): Promise<b
   }
 }
 
+/** How a clip is prepared beyond its model's rule. */
+export interface ReferenceAudioPrepareOptions {
+  /**
+   * Converted whatever its format: a clip in a format the model takes is still
+   * sent as an MP3 of our own when its LINK names another format and the
+   * receiver judges the clip by its link (MAGI-2's routed send,
+   * `magi2RoutedSendConverts`).
+   */
+  readonly convert?: boolean
+}
+
 /**
  * The URL to send `provider` for the reference audio at `url`: `url` itself
  * when the model takes its format (or the model converts nothing), else an MP3
  * of it in the running job's scratch folder. Throws a sanitized error when the
  * clip cannot be fetched, decoded or stored.
  */
-export async function prepareReferenceAudio(url: string, provider: string, inputLabel = "reference audio"): Promise<string> {
+export async function prepareReferenceAudio(url: string, provider: string, inputLabel = "reference audio", options: ReferenceAudioPrepareOptions = {}): Promise<string> {
   const rule = VIDEO_REF_AUDIO_RULES[provider]
   if (rule?.convertsTo !== "mp3" || !rule.formats) return url
-  if (await alreadyListed(url, rule.formats)) return url
+  if (!options.convert && await alreadyListed(url, rule.formats)) return url
   const label = `${provider} ${inputLabel}`
   let workDir: string | undefined
   try {
@@ -107,10 +118,11 @@ export async function prepareReferenceAudio(url: string, provider: string, input
  * Every clip of `urls` prepared for `provider` (`prepareReferenceAudio`), each
  * under its own number, in order. A failure fails the run only once every clip
  * has finished, so no conversion outlives the job's scratch folder.
+ * `convert(url)` true: that clip is converted whatever its format.
  */
-export async function prepareReferenceAudioUrls(provider: string, urls: readonly string[]): Promise<string[]> {
+export async function prepareReferenceAudioUrls(provider: string, urls: readonly string[], convert?: (url: string) => boolean): Promise<string[]> {
   if (!convertsReferenceAudio(provider) || urls.length === 0) return [...urls]
-  const settled = await Promise.allSettled(urls.map((u, i) => prepareReferenceAudio(u, provider, `reference audio #${i + 1}`)))
+  const settled = await Promise.allSettled(urls.map((u, i) => prepareReferenceAudio(u, provider, `reference audio #${i + 1}`, { convert: convert?.(u) === true })))
   const failed = settled.find((s): s is PromiseRejectedResult => s.status === "rejected")
   if (failed) throw failed.reason
   return settled.map((s) => (s as PromiseFulfilledResult<string>).value)

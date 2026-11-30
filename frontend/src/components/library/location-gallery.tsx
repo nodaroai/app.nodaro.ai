@@ -449,6 +449,7 @@ function PermanentDeleteModal({
             value={confirmText}
             onChange={(e) => onConfirmTextChange(e.target.value)}
             disabled={deleting}
+            // eslint-disable-next-line jsx-a11y/no-autofocus -- the confirmation the user opened to delete the location forever
             autoFocus
             autoComplete="off"
             className="w-full px-3 py-2 text-sm bg-background border border-border rounded-md outline-none focus:ring-2 focus:ring-destructive/40"

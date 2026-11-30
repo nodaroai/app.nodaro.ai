@@ -11,8 +11,6 @@ import { spendableCredits } from "@/lib/spendable-credits"
 import type { UserBalance } from "@/lib/api"
 import { WelcomeCreditBadge } from "./welcome-credit-badge"
 import { useWelcomeOffer, useWelcomeOfferClaim } from "./use-welcome-offer"
-import type { WelcomePart } from "./welcome-offer-api"
-import { WelcomePartsAsk } from "./welcome-parts"
 import { useWelcomeOfferStore } from "./welcome-offer-store"
 
 /**
@@ -53,12 +51,12 @@ export function WelcomeOfferCard() {
   // A "yes" from an earlier opening is still on its way for this account.
   const earlierClaimOut = !pending && userId !== undefined && inFlightFor === userId
 
-  async function claim(asked?: readonly WelcomePart[]) {
+  async function claim() {
     if (earlierClaimOut || !userId) return
     setInFlightFor(userId)
     let result: Awaited<ReturnType<typeof run>>
     try {
-      result = await run(asked)
+      result = await run()
     } finally {
       if (useWelcomeOfferStore.getState().claimInFlightFor === userId) setInFlightFor(null)
     }
@@ -86,12 +84,7 @@ export function WelcomeOfferCard() {
         <WelcomeCreditBadge credits={offer.credits} size="sm" />
         <div className="min-w-0 flex-1">
           <p className="text-[15px] font-bold leading-tight text-foreground">{title}</p>
-          <p className="mt-0.5 text-xs text-[var(--welcome-muted)]">{t(offer.parts ? "welcome.parts.lead" : "welcome.banner.body")}</p>
-          {offer.parts ? (
-            <div className="mt-3">
-              <WelcomePartsAsk parts={offer.parts} pending={pending || earlierClaimOut} failed={failed} onClaim={(asked) => void claim(asked)} idPrefix="welcome-card" compact />
-            </div>
-          ) : (
+          <p className="mt-0.5 text-xs text-[var(--welcome-muted)]">{t("welcome.banner.body")}</p>
           <Button
             onClick={() => void claim()}
             disabled={pending || earlierClaimOut}
@@ -101,8 +94,7 @@ export function WelcomeOfferCard() {
             {t("welcome.cta", params)}
             <ArrowRight className={cn("ms-1 h-3.5 w-3.5", isRtl && "rotate-180")} />
           </Button>
-          )}
-          {failed && !offer.parts && (
+          {failed && (
             <p role="alert" className="mt-2 text-xs text-destructive">
               {t("welcome.error")}
             </p>

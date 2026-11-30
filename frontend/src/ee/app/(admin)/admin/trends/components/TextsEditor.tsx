@@ -2,7 +2,7 @@
 // draft, so they change for users at the next publish), and the catalog fields
 // on the trend itself — its address (slug) and tags — which apply at once.
 
-import { useState } from "react"
+import { useId, useState } from "react"
 import { toast } from "sonner"
 import { Input } from "@/components/ui/input"
 import type { AdminTrendRow, TrendLocalizedText } from "@/lib/api"
@@ -43,6 +43,7 @@ function CatalogFields({ trend }: { readonly trend: AdminTrendRow }) {
   const [tags, setTags] = useState(trend.tags.join(", "))
   const serverKey = `${trend.slug}\n${trend.tags.join(",")}`
   const [seen, setSeen] = useState(serverKey)
+  const fieldId = useId()
   if (seen !== serverKey) {
     // The server's slug or tags moved: show what it has.
     setSeen(serverKey)
@@ -74,9 +75,10 @@ function CatalogFields({ trend }: { readonly trend: AdminTrendRow }) {
   return (
     <div className="grid gap-3 rounded-md border p-3 sm:grid-cols-2">
       <p className="text-xs text-muted-foreground sm:col-span-2">These apply at once, without publishing.</p>
-      <label className="flex flex-col gap-1 text-sm">
+      <label htmlFor={`${fieldId}-slug`} className="flex flex-col gap-1 text-sm">
         <span className="font-medium">Slug</span>
         <Input
+          id={`${fieldId}-slug`}
           className="h-9 font-mono"
           value={slug}
           autoCapitalize="none"
@@ -86,9 +88,10 @@ function CatalogFields({ trend }: { readonly trend: AdminTrendRow }) {
           onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
         />
       </label>
-      <label className="flex flex-col gap-1 text-sm">
+      <label htmlFor={`${fieldId}-tags`} className="flex flex-col gap-1 text-sm">
         <span className="font-medium">Tags</span>
         <Input
+          id={`${fieldId}-tags`}
           className="h-9"
           value={tags}
           placeholder="dance, office"

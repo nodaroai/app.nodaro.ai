@@ -59,6 +59,7 @@ vi.mock("../ffmpeg-threads.js", async (importOriginal) => ({
 
 import { audioPeakMemoryMiB, canvasPeakMemoryMiB } from "../ffmpeg-memory-model.js"
 import { YTDLP_ENCODING_POSTPROCESSORS, ytDlpPeakMemoryMiB, ytDlpThreadArgs } from "../ytdlp-ffmpeg-limits.js"
+import { ytDlpJsRuntimeArgs } from "../ytdlp-bin.js"
 import { ytDlpTranscodeReason } from "../ytdlp-transcode.js"
 import { buildYtDlpSectionStreamArgs, buildYtDlpVideoArgs, spawnYtDlpDownload } from "../youtube-video.js"
 import { buildYtAudioExtractionArgs } from "../../audio/youtube-extractor.js"
@@ -177,7 +178,7 @@ describe("the funnel: every transcoding lane spawns the pinned argv and reserves
   it("an HD section's video half: the argv carries the threads, the reservation matches its height", async () => {
     const args = hdVideo(720)
     await run(args)
-    expect(fx.spawned[0]!.args).toEqual([...args, ...ytDlpThreadArgs(same(3))])
+    expect(fx.spawned[0]!.args).toEqual([...ytDlpJsRuntimeArgs(), ...args, ...ytDlpThreadArgs(same(3))])
     expect(fx.spawned[0]!.args).toContain("ffmpeg_i:-threads 3")
     expect(fx.slots).toHaveLength(1)
     expect(fx.slots[0]!.peakMemoryMiB).toBe(canvasPeakMemoryMiB({ width: 1280, height: 720 }, 1, same(3), { inputs: 1, cameraMegapixels: undefined }))
@@ -212,14 +213,14 @@ describe("the funnel: every transcoding lane spawns the pinned argv and reserves
     fx.placed = undefined
     const args = hdVideo(1080)
     await run(args)
-    expect(fx.spawned[0]!.args).toEqual(args)
+    expect(fx.spawned[0]!.args).toEqual([...ytDlpJsRuntimeArgs(), ...args])
     expect(fx.slots[0]!.peakMemoryMiB).toBe(canvasPeakMemoryMiB({ width: 1920, height: 1080 }, 1, fx.effective, { inputs: 1, cameraMegapixels: undefined }))
   })
 
   it("a run that only copies streams spawns its own argv and reserves nothing", async () => {
     const args = buildYtDlpVideoArgs({ url: URL_, outPath: "/tmp/o.mp4", proxyArgs: [] })
     await run(args)
-    expect(fx.spawned[0]!.args).toEqual(args)
+    expect(fx.spawned[0]!.args).toEqual([...ytDlpJsRuntimeArgs(), ...args])
     expect(fx.slots).toHaveLength(0)
   })
 })

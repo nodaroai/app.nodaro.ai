@@ -1,14 +1,24 @@
 import { describe, it, expect, vi } from "vitest"
 import { render, screen, fireEvent } from "@testing-library/react"
+import type { ComponentProps, ReactNode } from "react"
+import type * as XyFlow from "@xyflow/react"
+import type * as BaseNodeModule from "../base-node"
+import type * as HandleWithPopoverModule from "../handle-with-popover"
+import type * as LlmOutputViewModule from "../llm-output-view"
+import type * as ResultsThumbnailsPanelModule from "../results-thumbnails-panel"
+import type { LLMChatData } from "@/types/nodes"
+import { nodeProps } from "@/test-utils/typed-mocks"
 import { LLMChatNode } from "../llm-chat-node"
+
+const { workflowStoreSplit } = await vi.hoisted(() => import("@/test-utils/typed-mocks-nodes"))
 
 vi.mock("@xyflow/react", () => ({
   Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" },
-  Handle: ({ type, position, id }: any) => (
+  Handle: ({ type, position, id }: ComponentProps<typeof XyFlow.Handle>) => (
     <div data-testid={`handle-${type}-${id}`} data-type={type} data-position={position} />
   ),
   NodeResizer: () => null,
-  NodeToolbar: ({ children }: any) => <div data-testid="node-toolbar">{children}</div>,
+  NodeToolbar: ({ children }: ComponentProps<typeof XyFlow.NodeToolbar>) => <div data-testid="node-toolbar">{children}</div>,
   useStore: vi.fn(() => 1),
   useNodeId: vi.fn(() => "test-node"),
   useUpdateNodeInternals: vi.fn(() => () => {}),
@@ -20,7 +30,7 @@ vi.mock("../base-node", () => ({
   BaseNode: ({
     children, label, category, credits, id, isRunning, handles,
     topToolbarContent, rawToolbarContent, bottomToolbarContent, enableZoomHandle, keepTopToolbarVisible,
-  }: any) => (
+  }: ComponentProps<typeof BaseNodeModule.BaseNode>) => (
     <div
       data-testid="base-node"
       data-label={label}
@@ -31,7 +41,7 @@ vi.mock("../base-node", () => ({
       data-enable-zoom-handle={String(!!enableZoomHandle)}
       data-keep-top-toolbar-visible={String(!!keepTopToolbarVisible)}
     >
-      {(handles ?? []).filter((h: any) => !h.external).map((h: any) => (
+      {(handles ?? []).filter((h) => !h.external).map((h) => (
         <div key={`${h.type}-${h.id}`} data-testid={`handle-${h.type}-${h.id}`} data-type={h.type} data-position={h.position} />
       ))}
       {topToolbarContent}
@@ -43,8 +53,8 @@ vi.mock("../base-node", () => ({
 }))
 
 vi.mock("../handle-with-popover", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  HandleWithPopover: ({ nodeType, handleId, type, color, label }: any) => (
+  ...(await importOriginal<typeof import("../handle-with-popover")>()),
+  HandleWithPopover: ({ nodeType, handleId, type, color, label }: ComponentProps<typeof HandleWithPopoverModule.HandleWithPopover>) => (
     <div
       data-testid={`handle-popover-${type}-${handleId}`}
       data-node-type={nodeType}
@@ -57,7 +67,7 @@ vi.mock("../handle-with-popover", async (importOriginal) => ({
 }))
 
 vi.mock("lucide-react", () => {
-  const I = (p: any) => <span data-testid="mock-icon" {...p} />
+  const I = (p: Record<string, unknown>) => <span data-testid="mock-icon" {...p} />
   return {
     MessageSquare: I, Type: I, Loader2: I, AlertCircle: I, X: I, FileText: I,
     Copy: I, Download: I, BookOpen: I, ImageIcon: I, List: I,
@@ -69,7 +79,7 @@ vi.mock("lucide-react", () => {
 // Lazy rendered (Markdown / JSON) view — stub so the test doesn't pull in
 // react-markdown. Reports which mode it received.
 vi.mock("../llm-output-view", () => ({
-  LlmOutputView: ({ text, json }: any) => (
+  LlmOutputView: ({ text, json }: ComponentProps<typeof LlmOutputViewModule.LlmOutputView>) => (
     <div data-testid="llm-output-view" data-mode={json !== undefined ? "json" : "markdown"}>{text}</div>
   ),
 }))
@@ -79,20 +89,20 @@ vi.mock("../llm-chat-quick-toolbar", () => ({
 }))
 
 vi.mock("../results-thumbnails-panel", () => ({
-  ResultsThumbnailsPanel: (p: any) => (
+  ResultsThumbnailsPanel: (p: ComponentProps<typeof ResultsThumbnailsPanelModule.ResultsThumbnailsPanel>) => (
     <div data-testid="results-thumbnails-panel" data-count={p.results?.length ?? 0} data-media-type={p.mediaType} />
   ),
 }))
 
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: Object.assign(
-    (selector: any) => selector({
+  useWorkflowStore: workflowStoreSplit(
+    {
       updateNodeData: () => {},
       runSingleNode: () => {},
       nodes: [],
       edges: [],
-    }),
-    { getState: () => ({ nodes: [], edges: [] }) },
+    },
+    { nodes: [], edges: [] },
   ),
 }))
 
@@ -112,17 +122,13 @@ vi.mock("@/lib/generate-text-templates", () => ({
 
 vi.mock("react-dom", async () => {
   const actual = await vi.importActual("react-dom")
-  return { ...actual, createPortal: (node: any) => node }
+  return { ...actual, createPortal: (node: ReactNode) => node }
 })
 
-function renderNode(overrides: Record<string, unknown> = {}) {
-  const defaultProps = {
-    id: "node-1",
-    data: { label: "Generate Text", templateId: "custom" },
-    selected: false,
-    ...overrides,
-  } as any
-  return render(<LLMChatNode {...defaultProps} />)
+/** Renders the node with `data` in place of the default (not merged over it). The data is
+ *  partial: one case is a node with no template at all. */
+function renderNode({ data = { label: "Generate Text", templateId: "custom" } }: { data?: Partial<LLMChatData> } = {}) {
+  return render(<LLMChatNode {...nodeProps({ id: "node-1", type: "llm-chat", data })} />)
 }
 
 describe("LLMChatNode", () => {

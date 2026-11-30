@@ -180,6 +180,7 @@ export function UrlInputRow({
           onKeyDown={(e) => e.key === "Enter" && onSubmit()}
           placeholder={t("apps.previewMediaPlaceholder")}
           className="flex-1 bg-muted/30 border border-border rounded-lg px-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:border-[#ff0073]/50"
+          // eslint-disable-next-line jsx-a11y/no-autofocus -- the field appears when the user presses Or paste a URL
           autoFocus
         />
         <button
@@ -238,6 +239,7 @@ export function FileDropZone({
   const t = useT()
   return (
     <div
+      role="presentation"
       className={`relative flex flex-col items-center justify-center ${height} border-2 border-dashed rounded-lg transition-all duration-200 cursor-pointer ${
         isDragOver
           ? "border-[#ff0073]/60 bg-[#ff0073]/5"

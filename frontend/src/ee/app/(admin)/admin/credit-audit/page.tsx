@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react"
+import { useId, useState, useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
@@ -138,6 +138,7 @@ function formatPeriod(minutes: number): string {
 export default function AdminCreditAudit() {
   const [token, setToken] = useState("")
   const [lookbackMinutes, setLookbackMinutes] = useState(10080) // 7 days
+  const fieldId = useId()
   const [auditMode, setAuditMode] = useState<AuditMode>("theoretical")
   const [llmDays, setLlmDays] = useState<number>(7)
   const [loading, setLoading] = useState(false)
@@ -294,10 +295,11 @@ export default function AdminCreditAudit() {
         <>
         <div className="flex flex-col sm:flex-row gap-3 items-end">
           <div className="flex-1 min-w-0">
-            <label className="text-xs font-medium text-muted-foreground mb-1 block">
+            <label htmlFor={`${fieldId}-token`} className="text-xs font-medium text-muted-foreground mb-1 block">
               Provider Session Token
             </label>
             <Input
+              id={`${fieldId}-token`}
               type="password"
               placeholder="Paste authorization header from provider logs"
               value={token}
@@ -306,10 +308,11 @@ export default function AdminCreditAudit() {
             />
           </div>
           <div className="w-36">
-            <label className="text-xs font-medium text-muted-foreground mb-1 block">
+            <label htmlFor={`${fieldId}-range`} className="text-xs font-medium text-muted-foreground mb-1 block">
               Time Range
             </label>
             <select
+              id={`${fieldId}-range`}
               value={lookbackMinutes}
               onChange={e => setLookbackMinutes(Number(e.target.value))}
               className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"

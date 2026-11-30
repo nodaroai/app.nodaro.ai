@@ -50,14 +50,11 @@ import {
   getOutputType,
   getNodeResult,
 } from "@/lib/presentation-utils"
-import { EXECUTABLE_TYPES, isExecutableNode } from "@/components/editor/workflow-editor/types"
 import { useLiveRunFigure } from "@/hooks/use-live-run-estimate"
 import { useChosenRecordingLengths } from "@/hooks/use-chosen-recording-lengths"
 import { recordingLengthPending, runCostLabel } from "@/lib/run-price"
-import { getModelIdentifier } from "@/components/editor/config-panels/helpers"
 import { useVideoLinkRightsVersion } from "@/lib/video-link-rights"
 import { getCachedCredits, prefetchModelCredits, isModelUnpriced } from "@/ee/hooks/use-model-credits"
-import { isExpandedClone } from "@nodaro/shared/workflow"
 import { calculateMonetizedCost } from "@nodaro/shared/credits"
 import { getItemSortId } from "@nodaro/shared/apps"
 import type { PresentationItem, ExposableField } from "@nodaro/shared/types"
@@ -100,6 +97,8 @@ import { RichtextEditor } from "./richtext-editor"
 import { GroupCard } from "./group-card"
 import {
   HorizontalView,
+  SPLIT_MIN,
+  SPLIT_MAX,
   VerticalView,
   GalleryView,
   FullscreenView,
@@ -198,7 +197,7 @@ interface PresentationViewProps {
   runSlots?: RunSlotsApi
 }
 
-export function PresentationView({ mode, isOwner, onExitFullscreen, onRun, onCancel, onNewRun, newRunAction, inputsReadOnly, suppressOutputFallback, isRunning: externalIsRunning, showFullscreenToggle, headerLeft, headerActions, onHiddenNodesChange, onNodeStatesChange, runSlots }: PresentationViewProps) {
+export function PresentationView({ mode, isOwner, onRun, onCancel, onNewRun, newRunAction, inputsReadOnly, suppressOutputFallback, isRunning: externalIsRunning, showFullscreenToggle, headerLeft, headerActions, onHiddenNodesChange, onNodeStatesChange, runSlots }: PresentationViewProps) {
   const { user, signOut: globalSignOut } = useAuth()
   const navigate = useNavigate()
   const t = useT()
@@ -862,7 +861,7 @@ export function PresentationView({ mode, isOwner, onExitFullscreen, onRun, onCan
     const handleMouseMove = (ev: MouseEvent) => {
       if (!isDraggingDivider.current) return
       const ratio = Math.round(((ev.clientX - rect.left) / rect.width) * 100)
-      pendingClamped = Math.max(25, Math.min(75, ratio))
+      pendingClamped = Math.max(SPLIT_MIN, Math.min(SPLIT_MAX, ratio))
       if (rafId === null) rafId = requestAnimationFrame(flush)
     }
 
@@ -886,6 +885,10 @@ export function PresentationView({ mode, isOwner, onExitFullscreen, onRun, onCan
     document.addEventListener("mouseup", handleMouseUp)
     dividerCleanupRef.current = handleMouseUp
   }, [updatePresentationSettings])
+  const handleSplitRatioChange = useCallback(
+    (ratio: number) => updatePresentationSettings({ splitRatio: ratio }),
+    [updatePresentationSettings],
+  )
 
   // Drag-to-reorder
   const sensors = useSensors(
@@ -2015,6 +2018,7 @@ export function PresentationView({ mode, isOwner, onExitFullscreen, onRun, onCan
           splitRatio={splitRatio}
           containerRef={containerRef}
           handleDividerMouseDown={handleDividerMouseDown}
+          onSplitRatioChange={handleSplitRatioChange}
         />
       )}
       {viewMode === "vertical" && <VerticalView {...editableProps} />}

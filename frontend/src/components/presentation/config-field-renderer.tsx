@@ -10,7 +10,6 @@ import {
   getAspectRatiosForModel,
   getSourcePhotoAspectRatios,
   getAspectRatiosForVideoModel,
-  getVideoResolutionOptions,
   gvpVideoResolutionOptions,
   gvpShownResolution,
   IMAGE_QUALITY_OPTIONS,

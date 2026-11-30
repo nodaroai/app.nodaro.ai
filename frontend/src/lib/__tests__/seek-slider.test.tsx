@@ -44,7 +44,8 @@ describe("pressable hands the event over", () => {
   it("from a key press, so a handler that stops propagation works", () => {
     const parent = vi.fn()
     render(
-      <div onKeyDown={parent}>
+      // An ancestor that only listens for keys bubbling up from inside it: no control of its own (presentation).
+      <div role="presentation" onKeyDown={parent}>
         <div {...pressable((e) => e.stopPropagation())}>Open</div>
       </div>,
     )

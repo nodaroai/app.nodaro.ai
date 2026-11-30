@@ -17,6 +17,7 @@
     "test:coverage": "vitest run --coverage",
     "test:qualify-shared": "node scripts/qualify-no-isolate.mjs",
     "test:perf": "playwright test -c playwright.perf.config.ts",
+    "test:sign-in": "playwright test -c playwright.sign-in.config.ts",
     "gen:node-docs": "node ../scripts/gen-node-docs.mjs"
   },
   "dependencies": {
@@ -107,6 +108,7 @@
     "@xyflow/system": "0.0.76",
     "axe-core": "^4.14.0",
     "eslint": "^10.0.1",
+    "eslint-plugin-jsx-a11y": "^6.10.2",
     "eslint-plugin-react-hooks": "^7.1.1",
     "jsdom": "^27.4.0",
     "tailwindcss": "^4",

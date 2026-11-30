@@ -166,6 +166,7 @@ export default function AppRunnerPage() {
           {t("runner.archiveDescPre")}{t("common.fragmentGap")}<Link to="/archived-runs" className="underline">{t("runner.archivedRuns")}</Link>{t("common.sentenceEnd")}
         </p>
         <DialogFooter className="flex gap-2 sm:justify-end">
+          {/* eslint-disable-next-line jsx-a11y/no-autofocus -- the confirmation the user's Delete opened; Cancel is the safe first focus */}
           <Button variant="outline" onClick={() => runSlots.setDeleteConfirmSlotId(null)} autoFocus>
             {t("common.cancel")}
           </Button>

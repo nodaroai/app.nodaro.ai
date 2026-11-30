@@ -39,6 +39,7 @@ import { ffmpegEffectiveThreads, ffmpegThreads } from "./ffmpeg-threads.js"
 import { ytDlpPeakMemoryMiB, ytDlpThreadArgs } from "./ytdlp-ffmpeg-limits.js"
 import { YtDlpHaltError } from "./ytdlp-process.js"
 import { ytDlpOptionsToArgs, ytDlpTranscodeReason } from "./ytdlp-transcode.js"
+import { pinsDenoRuntime } from "./ytdlp-bin.js"
 
 /** The longest a re-encoding yt-dlp run holds its slot: a very slow section of a long video fits, a hang does not live forever. */
 export const YTDLP_TRANSCODE_HOLD_MS = 30 * 60 * 1000
@@ -124,9 +125,14 @@ export async function withYtDlpAdmission<T>(
  * process group.
  */
 export async function withYtDlpOptionsAdmission<T>(options: Readonly<Record<string, unknown>>, run: () => Promise<T>): Promise<T> {
-  const why = ytDlpTranscodeReason(ytDlpOptionsToArgs(options))
+  const args = ytDlpOptionsToArgs(options)
+  const why = ytDlpTranscodeReason(args)
   if (why !== undefined) {
     throw new Error(`youtube-dl-exec cannot hold a yt-dlp run that encodes (${why}): use runYtDlpOptions`)
+  }
+  // The library spawns yt-dlp itself, past `spawnYtDlpProcess`, so its options must carry the runtime pin.
+  if (!pinsDenoRuntime(args)) {
+    throw new Error("a youtube-dl-exec run must pin yt-dlp's JavaScript runtime: spread ytDlpJsRuntimeOptions() into its options")
   }
   return run()
 }

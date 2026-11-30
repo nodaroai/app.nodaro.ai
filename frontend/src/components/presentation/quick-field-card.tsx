@@ -10,7 +10,6 @@ import {
   readQuickConfigValue,
   resolveQuickConfigOptions,
   type NodeQuickConfigControl,
-  type QuickConfigControl,
   type QuickConfigOption,
 } from "@/components/nodes/node-quick-configs"
 import { useSurfaceAvailability } from "@/lib/surface-availability"

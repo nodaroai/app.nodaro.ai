@@ -5,21 +5,11 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 // ---------------------------------------------------------------------------
 
 const mockUpdateNodeData = vi.fn()
-const mockSetState = vi.fn()
-let mockNodes: Array<{
-  id: string
-  type?: string
-  data: Record<string, unknown>
-  position: { x: number; y: number }
-  hidden?: boolean
-}> = []
-let mockEdges: Array<{
-  id: string
-  source: string
-  target: string
-  sourceHandle?: string
-  targetHandle?: string
-}> = []
+/** The one state write `expandLoopResults` makes: `useWorkflowStore.setState({ nodes, edges, isDirty })`. */
+type ExpandedState = Pick<WorkflowState, "nodes" | "edges" | "isDirty">
+const mockSetState = vi.fn<(state: ExpandedState) => void>()
+let mockNodes: WorkflowNode[] = []
+let mockEdges: WorkflowEdge[] = []
 
 const mockExecuteNode = vi.fn()
 const mockExtractNodeOutput = vi.fn()
@@ -35,7 +25,7 @@ vi.mock("@/hooks/use-workflow-store", () => ({
       nodes: mockNodes,
       edges: mockEdges,
     }),
-    setState: (state: unknown) => mockSetState(state),
+    setState: (state: ExpandedState) => mockSetState(state),
   },
 }))
 
@@ -67,34 +57,17 @@ vi.mock("../execution-graph", () => ({
 // ---------------------------------------------------------------------------
 
 import { executeNodeForList, expandLoopResults } from "../list-execution"
-import type { ExecutionContext } from "../types"
-import type { WorkflowNode } from "@/types/nodes"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
+import type { GeneratedResult, WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { executionContext, retiredNodeType } from "@/test-utils/typed-mocks-workflow-editor"
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-function makeCtx(overrides: Partial<ExecutionContext> = {}): ExecutionContext {
-  return {
-    userId: "u1",
-    projectId: "p1",
-    trackInterval: (i) => i,
-    untrackInterval: vi.fn(),
-    save: vi.fn(),
-    setIsRunning: vi.fn(),
-    isWorkflowStale: () => false,
-    isStorageError: () => false,
-    setShowStorageExceeded: vi.fn(),
-    setStorageExceededData: vi.fn(),
-    setShowInsufficientCredits: vi.fn(),
-    setInsufficientCreditsData: vi.fn(),
-    ...overrides,
-  } as ExecutionContext
-}
+const makeCtx = executionContext
 
-function makeNode(
-  overrides: Partial<(typeof mockNodes)[0]> = {},
-): (typeof mockNodes)[0] {
+function makeNode(overrides: Partial<WorkflowNode> = {}): WorkflowNode {
   return {
     id: "n1",
     type: "generate-image",
@@ -102,6 +75,34 @@ function makeNode(
     data: { label: "Gen Image" },
     ...overrides,
   }
+}
+
+/** The state `expandLoopResults` wrote with its one `setState` call. */
+function writtenState(): ExpandedState {
+  const call = mockSetState.mock.calls[0]
+  if (!call) throw new Error("expandLoopResults wrote no state")
+  return call[0]
+}
+
+/** A node `expandLoopResults` wrote, by id; a missing one fails the test by name. */
+function writtenNode(id: string): WorkflowNode {
+  const node = writtenState().nodes.find((n) => n.id === id)
+  if (!node) throw new Error(`expandLoopResults wrote no node "${id}"`)
+  return node
+}
+
+/** An entry with the keys of a `GeneratedResult`; the test checks their values. */
+function isGeneratedResult(value: unknown): value is GeneratedResult {
+  return typeof value === "object" && value !== null && "url" in value && "jobId" in value && "timestamp" in value
+}
+
+/** A written node's results; none, or an entry that is no result, fails the test by name. */
+function resultsOf(node: WorkflowNode): readonly GeneratedResult[] {
+  const results = node.data.generatedResults
+  if (!Array.isArray(results)) throw new Error(`node "${node.id}" has no results`)
+  const entries: unknown[] = results
+  if (!entries.every(isGeneratedResult)) throw new Error(`node "${node.id}" has a result that is no GeneratedResult`)
+  return entries
 }
 
 // ---------------------------------------------------------------------------
@@ -130,8 +131,7 @@ describe("expandLoopResults — output URL field mapping", () => {
     ]
     expandLoopResults()
 
-    const state = mockSetState.mock.calls[0][0]
-    const clone0 = state.nodes.find((n: any) => n.id === "n1_iter_0")
+    const clone0 = writtenNode("n1_iter_0")
     expect(clone0.data.generatedImageUrl).toBe("img1.png")
     // Should NOT have video or audio URL fields
     expect(clone0.data.generatedVideoUrl).toBeUndefined()
@@ -152,8 +152,7 @@ describe("expandLoopResults — output URL field mapping", () => {
     ]
     expandLoopResults()
 
-    const state = mockSetState.mock.calls[0][0]
-    const clone0 = state.nodes.find((n: any) => n.id === "n1_iter_0")
+    const clone0 = writtenNode("n1_iter_0")
     expect(clone0.data.generatedVideoUrl).toBe("vid1.mp4")
     expect(clone0.data.generatedImageUrl).toBeUndefined()
   })
@@ -172,8 +171,7 @@ describe("expandLoopResults — output URL field mapping", () => {
     ]
     expandLoopResults()
 
-    const state = mockSetState.mock.calls[0][0]
-    const clone0 = state.nodes.find((n: any) => n.id === "n1_iter_0")
+    const clone0 = writtenNode("n1_iter_0")
     expect(clone0.data.generatedAudioUrl).toBe("audio1.mp3")
     expect(clone0.data.generatedVideoUrl).toBeUndefined()
     expect(clone0.data.generatedImageUrl).toBeUndefined()
@@ -191,7 +189,7 @@ describe("expandLoopResults — output URL field mapping", () => {
       "suno-music-video",
       "combine-videos",
       "render-video",
-    ]
+    ] as const
 
     for (const vType of videoTypes) {
       mockSetState.mockReset()
@@ -209,9 +207,8 @@ describe("expandLoopResults — output URL field mapping", () => {
       mockEdges = []
       expandLoopResults()
 
-      const state = mockSetState.mock.calls[0]?.[0]
-      expect(state).toBeDefined()
-      const clone = state.nodes.find((n: any) => n.id === "n1_iter_0")
+      expect(mockSetState.mock.calls[0]?.[0]).toBeDefined()
+      const clone = writtenNode("n1_iter_0")
       expect(clone.data.generatedVideoUrl).toBe("v1.mp4")
     }
   })
@@ -226,7 +223,7 @@ describe("expandLoopResults — output URL field mapping", () => {
       "suno-cover",
       "suno-extend",
       "suno-separate",
-    ]
+    ] as const
 
     for (const aType of audioTypes) {
       mockSetState.mockReset()
@@ -244,9 +241,8 @@ describe("expandLoopResults — output URL field mapping", () => {
       mockEdges = []
       expandLoopResults()
 
-      const state = mockSetState.mock.calls[0]?.[0]
-      expect(state).toBeDefined()
-      const clone = state.nodes.find((n: any) => n.id === "n1_iter_0")
+      expect(mockSetState.mock.calls[0]?.[0]).toBeDefined()
+      const clone = writtenNode("n1_iter_0")
       expect(clone.data.generatedAudioUrl).toBe("a1.mp3")
     }
   })
@@ -278,12 +274,11 @@ describe("expandLoopResults — clone data integrity", () => {
     ]
     expandLoopResults()
 
-    const state = mockSetState.mock.calls[0][0]
-    const clone0 = state.nodes.find((n: any) => n.id === "n1_iter_0")
+    const clone0 = writtenNode("n1_iter_0")
     expect(clone0.data.generatedResults).toHaveLength(1)
-    expect(clone0.data.generatedResults[0].url).toBe("url1.png")
-    expect(clone0.data.generatedResults[0].jobId).toBe("")
-    expect(clone0.data.generatedResults[0].timestamp).toBeDefined()
+    expect(resultsOf(clone0)[0].url).toBe("url1.png")
+    expect(resultsOf(clone0)[0].jobId).toBe("")
+    expect(resultsOf(clone0)[0].timestamp).toBeDefined()
     expect(clone0.data.activeResultIndex).toBe(0)
   })
 
@@ -303,8 +298,7 @@ describe("expandLoopResults — clone data integrity", () => {
     ]
     expandLoopResults()
 
-    const state = mockSetState.mock.calls[0][0]
-    const clone0 = state.nodes.find((n: any) => n.id === "n1_iter_0")
+    const clone0 = writtenNode("n1_iter_0")
     expect(clone0.data.__listResults).toBeUndefined()
     expect(clone0.data.__listInputs).toBeUndefined()
     expect(clone0.data.__listTotal).toBeUndefined()
@@ -325,9 +319,8 @@ describe("expandLoopResults — clone data integrity", () => {
     ]
     expandLoopResults()
 
-    const state = mockSetState.mock.calls[0][0]
-    const clone0 = state.nodes.find((n: any) => n.id === "n1_iter_0")
-    const clone1 = state.nodes.find((n: any) => n.id === "n1_iter_1")
+    const clone0 = writtenNode("n1_iter_0")
+    const clone1 = writtenNode("n1_iter_1")
     expect(clone0.data.prompt).toBe("a cat in space")
     expect(clone1.data.prompt).toBe("a dog on mars")
   })
@@ -349,8 +342,7 @@ describe("expandLoopResults — clone data integrity", () => {
     ]
     expandLoopResults()
 
-    const state = mockSetState.mock.calls[0][0]
-    const clone0 = state.nodes.find((n: any) => n.id === "n1_iter_0")
+    const clone0 = writtenNode("n1_iter_0")
     expect(clone0.data.prompt).toBeUndefined()
   })
 
@@ -368,7 +360,7 @@ describe("expandLoopResults — clone data integrity", () => {
     ]
     expandLoopResults()
 
-    const state = mockSetState.mock.calls[0][0]
+    const state = writtenState()
     expect(state.isDirty).toBe(true)
   })
 })
@@ -410,8 +402,8 @@ describe("expandLoopResults — fan-out edges from list source", () => {
 
     expandLoopResults()
 
-    const state = mockSetState.mock.calls[0][0]
-    const cloneEdges = state.edges.filter((e: any) => e.id.includes("_iter_"))
+    const state = writtenState()
+    const cloneEdges = state.edges.filter((e) => e.id.includes("_iter_"))
     // list1 is not cloneable, n2 is -> fan-out pattern
     expect(cloneEdges).toHaveLength(3)
     expect(cloneEdges[0].source).toBe("list1") // source stays as original
@@ -434,7 +426,7 @@ describe("expandLoopResults — fan-out edges from list source", () => {
       }),
       makeNode({
         id: "out1",
-        type: "output",
+        type: "preview",
         data: { label: "Output" },
       }),
     ]
@@ -442,8 +434,8 @@ describe("expandLoopResults — fan-out edges from list source", () => {
 
     expandLoopResults()
 
-    const state = mockSetState.mock.calls[0][0]
-    const cloneEdges = state.edges.filter((e: any) => e.id.includes("_iter_"))
+    const state = writtenState()
+    const cloneEdges = state.edges.filter((e) => e.id.includes("_iter_"))
     // out1 is not cloneable and n1 is cloneable -> no case handles this (falls through)
     expect(cloneEdges).toHaveLength(0)
   })
@@ -499,31 +491,31 @@ describe("expandLoopResults — multi-node pipeline chains", () => {
 
     expandLoopResults()
 
-    const state = mockSetState.mock.calls[0][0]
+    const state = writtenState()
     // All three originals should be hidden
     const hiddenOriginals = state.nodes.filter(
-      (n: any) => !n.id.includes("_iter_") && n.hidden,
+      (n) => !n.id.includes("_iter_") && n.hidden,
     )
     expect(hiddenOriginals).toHaveLength(3)
 
     // 2 iterations x 3 nodes = 6 clones
-    const clones = state.nodes.filter((n: any) => n.id.includes("_iter_"))
+    const clones = state.nodes.filter((n) => n.id.includes("_iter_"))
     expect(clones).toHaveLength(6)
 
     // Clone edges: e1 and e2 each cloned twice = 4 clone edges
-    const cloneEdges = state.edges.filter((e: any) => e.id.includes("_iter_"))
+    const cloneEdges = state.edges.filter((e) => e.id.includes("_iter_"))
     expect(cloneEdges).toHaveLength(4)
 
     // Verify edge n1_iter_0 -> n2_iter_0
     expect(
       cloneEdges.find(
-        (e: any) => e.source === "n1_iter_0" && e.target === "n2_iter_0",
+        (e) => e.source === "n1_iter_0" && e.target === "n2_iter_0",
       ),
     ).toBeDefined()
     // Verify edge n2_iter_1 -> n3_iter_1
     expect(
       cloneEdges.find(
-        (e: any) => e.source === "n2_iter_1" && e.target === "n3_iter_1",
+        (e) => e.source === "n2_iter_1" && e.target === "n3_iter_1",
       ),
     ).toBeDefined()
   })
@@ -553,12 +545,12 @@ describe("expandLoopResults — multi-node pipeline chains", () => {
 
     expandLoopResults()
 
-    const state = mockSetState.mock.calls[0][0]
+    const state = writtenState()
     // Original edge should still be present
-    const origEdge = state.edges.find((e: any) => e.id === "e1")
+    const origEdge = state.edges.find((e) => e.id === "e1")
     expect(origEdge).toBeDefined()
     // Plus cloned edges
-    const cloneEdges = state.edges.filter((e: any) => e.id.includes("_iter_"))
+    const cloneEdges = state.edges.filter((e) => e.id.includes("_iter_"))
     expect(cloneEdges).toHaveLength(2)
   })
 })
@@ -570,7 +562,7 @@ describe("expandLoopResults — multi-node pipeline chains", () => {
 describe("executeNodeForList — ai-writer output handling", () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockNodes = [makeNode({ id: "n1", type: "ai-writer" })]
+    mockNodes = [makeNode({ id: "n1", type: retiredNodeType("ai-writer") })]
     mockEdges = []
   })
 
@@ -579,13 +571,13 @@ describe("executeNodeForList — ai-writer output handling", () => {
     mockExecuteNode.mockResolvedValue("Written output")
     const nodeWithText = makeNode({
       id: "n1",
-      type: "ai-writer",
+      type: retiredNodeType("ai-writer"),
       data: { label: "Writer" },
     })
     mockNodes = [nodeWithText]
 
     return executeNodeForList(
-      nodeWithText as unknown as WorkflowNode,
+      nodeWithText,
       ["topic1"],
       makeCtx(),
     ).then(() => {
@@ -621,7 +613,7 @@ describe("executeNodeForList — node not found", () => {
     })
 
     await executeNodeForList(
-      node as unknown as WorkflowNode,
+      node,
       ["a", "b", "c"],
       makeCtx(),
     )
@@ -641,7 +633,7 @@ describe("executeNodeForList — node not found", () => {
     })
 
     await executeNodeForList(
-      node as unknown as WorkflowNode,
+      node,
       ["a"],
       makeCtx(),
     )
@@ -690,21 +682,21 @@ describe("expandLoopResults — list source type exclusions", () => {
 
     expandLoopResults()
 
-    const state = mockSetState.mock.calls[0][0]
+    const state = writtenState()
     // split-text should NOT be hidden
     const splitNode = state.nodes.find(
-      (n: any) => n.id === "split1" && !n.id.includes("_iter_"),
+      (n) => n.id === "split1" && !n.id.includes("_iter_"),
     )
     expect(splitNode?.hidden).toBeFalsy()
 
     // split-text should NOT have _iter_ clones
-    const splitClones = state.nodes.filter((n: any) =>
+    const splitClones = state.nodes.filter((n) =>
       n.id.startsWith("split1_iter_"),
     )
     expect(splitClones).toHaveLength(0)
 
     // n2 SHOULD have _iter_ clones
-    const genClones = state.nodes.filter((n: any) =>
+    const genClones = state.nodes.filter((n) =>
       n.id.startsWith("n2_iter_"),
     )
     expect(genClones).toHaveLength(2)

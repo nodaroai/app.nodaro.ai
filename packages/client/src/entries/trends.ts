@@ -25,6 +25,7 @@ export {
   type TrendRunOptions,
   type TrendRunDisplaySlot,
   type TrendRun,
+  type TrendRunUnchanged,
   type ListTrendsParams,
   type ListTrendRunsParams,
   type TrendPage,

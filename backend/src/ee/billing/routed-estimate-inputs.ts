@@ -1,4 +1,10 @@
-import type { EstimateEdge, EstimateNode } from "./credits.js"
+import { referenceModalityForHandle } from "@nodaro/shared/workflow"
+import { withWiredSettings } from "@nodaro/shared/nodes"
+import { extendSourceEstimateSec, isRoutablePriceId } from "@nodaro/render-rules"
+import { tailExtendRunLevers, videoNodeRunOf, type VideoNodeRun } from "../../lib/video-run-levers.js"
+import type { ChargedPriceTable, EstimateEdge, EstimateNode } from "./credits.js"
+import { seedanceRefVideoEstimateInput } from "./seedance-ref-video-estimate-input.js"
+import { uploadClipSec } from "./upload-clip-lengths.js"
 
 /** Structural inputs available before execution produces the frame URLs.
  * These mirror input-resolver's typed handles and selected-node fallbacks;
@@ -22,4 +28,95 @@ export function routedEstimateData(
     hasEndFrame: wired(["endFrame"]) || selected("selectedEndFrameNodeId") || url("endFrameUrl"),
     unknownReferenceVideos,
   }
+}
+
+/** What a routed node's estimate asks its route about (`estimateRoutedNode`): the run, and what is wired into it. */
+export interface RoutedRunEstimateArgs {
+  /** The run the node makes (`videoNodeRunOf`, the workflow run's own levers). */
+  readonly run: VideoNodeRun
+  /** The measured lengths of the clips the run sends as reference videos, in order (an extend: its source); NaN = unreadable. */
+  readonly clipsSec: readonly number[]
+  /** Clips the run sends whose length the estimate does not know (not produced yet): each at the worst case. */
+  readonly unknownClips: number
+  /** Reference images and reference audio clips wired into the node (the media a route judges by count). */
+  readonly imageRefCount: number
+  readonly audioRefCount: number
+}
+
+/**
+ * The run a node of a routable model makes, as its estimate reads it — the
+ * levers from the builder the workflow run sends (lib/video-run-levers.ts),
+ * the frames and references wired into it, and its reference clips' lengths
+ * (an upload the estimate's pre-pass probed; any other clip unknown) — or
+ * undefined for a node that makes no video run a route may take.
+ */
+export function routedEstimateRun(
+  node: EstimateNode,
+  nodes: ReadonlyArray<EstimateNode>,
+  edges: ReadonlyArray<EstimateEdge> | undefined,
+  prices: Pick<ChargedPriceTable, "uploadClipSec">,
+  rerunIds: ReadonlySet<string>,
+): RoutedRunEstimateArgs | undefined {
+  const priced = withWiredSettings(node, nodes, edges) as EstimateNode
+  const flags = routedEstimateData(priced, nodes, edges)
+  const into = (modality: "image" | "audio") => (edges ?? []).filter((e) => e.target === node.id && referenceModalityForHandle(e.targetHandle) === modality).length
+  const imageRefCount = into("image")
+  const run = videoNodeRunOf(node.type, priced.data ?? {}, {
+    hasStartFrame: flags.hasStartFrame === true,
+    hasEndFrame: flags.hasEndFrame === true,
+    hasImageRefs: imageRefCount > 0,
+  })
+  if (!run) return undefined
+  const counts = { imageRefCount, audioRefCount: into("audio") }
+  if (run.jobType === "extend-video") {
+    const sec = extendSourceSec(node, nodes, edges, prices, rerunIds)
+    return { run, ...counts, clipsSec: sec === undefined ? [] : [sec], unknownClips: sec === undefined ? 1 : 0 }
+  }
+  // The reference clips a routed run bills, read as the node's own estimate reads them.
+  const clips = seedanceRefVideoEstimateInput(node, nodes, edges, prices, "routed")
+  return { run, ...counts, clipsSec: clips?.durationsSec ?? [], unknownClips: clips?.unknownClips ?? 0 }
+}
+
+/** The source an Extend Video node continues: its `video` wire's upstream node, else its first input's. */
+export function extendVideoSource(
+  node: EstimateNode,
+  nodes: ReadonlyArray<EstimateNode>,
+  edges: ReadonlyArray<EstimateEdge> | undefined,
+): EstimateNode | undefined {
+  if (node.id === undefined || !edges) return undefined
+  const inputs = edges.filter((e) => e.target === node.id)
+  const wire = inputs.find((e) => e.targetHandle === "video") ?? inputs[0]
+  return wire && nodes.find((n) => n.id === wire.source)
+}
+
+/**
+ * The source the estimate's pre-pass probes for an Extend Video node a route
+ * may take (a tail-recipe model on the shared routable list): its upload,
+ * which admission measures before it holds the run. Undefined for any other node.
+ */
+export function routableExtendSource(
+  node: EstimateNode,
+  nodes: ReadonlyArray<EstimateNode>,
+  edges: ReadonlyArray<EstimateEdge> | undefined,
+): EstimateNode | undefined {
+  if (node.type !== "extend-video") return undefined
+  const levers = tailExtendRunLevers(withWiredSettings(node, nodes, edges).data ?? {})
+  return levers && isRoutablePriceId(levers.provider) ? extendVideoSource(node, nodes, edges) : undefined
+}
+
+/** An extend's source length: an upload as probed, else the length the graph records for it (`extendSourceEstimateSec`); undefined while unknown. */
+function extendSourceSec(
+  node: EstimateNode,
+  nodes: ReadonlyArray<EstimateNode>,
+  edges: ReadonlyArray<EstimateEdge> | undefined,
+  prices: Pick<ChargedPriceTable, "uploadClipSec">,
+  rerunIds: ReadonlySet<string>,
+): number | undefined {
+  const probed = uploadClipSec(prices as ChargedPriceTable, extendVideoSource(node, nodes, edges))
+  if (probed !== undefined) return probed
+  if (!edges || !node.id) return undefined
+  const graphNodes = nodes.flatMap((n) => (n.id === undefined ? [] : [{ ...n, id: n.id }]))
+  const graphEdges = edges.flatMap((e) => (e.source === undefined ? [] : [{ ...e, source: e.source }]))
+  const recorded = extendSourceEstimateSec({ id: node.id }, graphNodes, graphEdges, rerunIds)
+  return recorded !== undefined && Number.isFinite(recorded) && recorded > 0 ? recorded : undefined
 }

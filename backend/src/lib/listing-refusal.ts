@@ -8,8 +8,9 @@
  * Core: the errors are recognised by their names (core never imports `ee/` statically).
  */
 import type { FastifyReply } from "fastify"
-import { isLlmUnpricedError, replyIfLlmUnpriced } from "./llm-unpriced-refusal.js"
-import { isRouteCannotTakeRequestError, replyIfRouteRefused } from "./video-route-refusal.js"
+import { replyIfEstimateRefused } from "./estimate-refusal.js"
+import { isLlmUnpricedError } from "./llm-unpriced-refusal.js"
+import { isRouteCannotTakeRequestError } from "./video-route-refusal.js"
 
 /** The listing's refusal of a UGC video it could not price, recognised without importing `ee/`. */
 export interface UgcListingUnpricedError extends Error {
@@ -29,9 +30,10 @@ export function isUgcListingUnpricedError(err: unknown): err is UgcListingUnpric
  * (nothing sent) for any other error.
  */
 export async function replyIfListingRefused(reply: FastifyReply, err: unknown): Promise<boolean> {
-  if (await replyIfLlmUnpriced(reply, err)) return true
-  // A video node whose model's selected route cannot take its request (lib/video-route-refusal.ts).
-  if (replyIfRouteRefused(reply, err, "listing")) return true
+  // An estimate's refusal (lib/estimate-refusal.ts): an unpriced LLM model, or a video node whose model's
+  // selected route cannot take its request for the saved settings or for any choice the app's user can make
+  // (never listed without that choice: an "up to" that left it out could be charged above if it ran later).
+  if (await replyIfEstimateRefused(reply, err, "listing")) return true
   if (!isUgcListingUnpricedError(err)) return false
   // `reason` names it as the unpriced-model refusal names its own, for a client keyed on `error.reason`.
   reply.status(503).send({ error: { code: err.code, reason: err.code, choice: err.choice, message: err.message } })

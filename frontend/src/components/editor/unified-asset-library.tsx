@@ -492,6 +492,7 @@ export function UnifiedAssetLibraryModal({ open, onClose }: UnifiedAssetLibraryM
           onClick={onClose}
         >
           <div
+            role="presentation"
             className="bg-white dark:bg-[#1E1E1E] border border-gray-200 dark:border-[#2D2D2D] rounded-xl shadow-2xl w-[1100px] max-w-[95vw] max-h-[85vh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
@@ -1133,6 +1134,7 @@ export function UnifiedAssetLibraryButton() {
           onClick={() => setOpen(false)}
         >
           <div
+            role="presentation"
             className="bg-white dark:bg-[#1E1E1E] border border-gray-200 dark:border-[#2D2D2D] rounded-xl shadow-2xl w-[600px] max-w-[95vw] max-h-[80vh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >

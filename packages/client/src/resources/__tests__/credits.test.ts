@@ -303,21 +303,25 @@ describe("credits resource", () => {
     expect(single.estimate).toBe(true)
   })
 
-  it("modelCosts() caps the request at 50 identifiers", async () => {
-    const fetchMock = vi.fn().mockReturnValueOnce(mockOk({ data: {}, missing: [], errors: [] }))
+  it("modelCosts() sends a whole price list in one request, capped at the route's 5000 identifiers", async () => {
+    const fetchMock = vi.fn().mockReturnValueOnce(mockOk({ data: {}, missing: [], errors: [] })).mockReturnValueOnce(mockOk({ data: {}, missing: [], errors: [] }))
     const c = createClient({
       baseUrl: "https://api.example.com",
       auth: new StaticTokenAuth("t"),
       fetch: fetchMock,
     })
-    const ids = Array.from({ length: 75 }, (_, i) => `m${i}`)
-    await c.credits.modelCosts(ids)
+    const list = Array.from({ length: 1400 }, (_, i) => `m${i}`)
+    await c.credits.modelCosts(list)
+    const whole = JSON.parse((fetchMock.mock.calls[0][1] as { body: string }).body) as { models: string[] }
+    expect(whole.models).toEqual(list)
 
-    const init = fetchMock.mock.calls[0][1] as { body: string }
-    const sent = JSON.parse(init.body) as { models: string[] }
-    expect(sent.models).toHaveLength(50)
+    const over = Array.from({ length: 5075 }, (_, i) => `m${i}`)
+    await c.credits.modelCosts(over)
+    const sent = JSON.parse((fetchMock.mock.calls[1][1] as { body: string }).body) as { models: string[] }
+    expect(sent.models).toHaveLength(5000)
     expect(sent.models[0]).toBe("m0")
-    expect(sent.models[49]).toBe("m49")
+    expect(sent.models[4999]).toBe("m4999")
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
   it("rejects with InsufficientCreditsError on 402 (carries required/available)", async () => {

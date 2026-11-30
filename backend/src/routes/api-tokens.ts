@@ -35,7 +35,8 @@ import { deploymentPayerActive, deploymentPayerId } from "../lib/deployment-paye
 import { billingPairColumns } from "../lib/insert-job.js"
 import { estimateWorkflowCreditsDetailed, type EstimateNode } from "../ee/billing/credits.js"
 import { existingDraftsFor } from "../ee/billing/existing-drafts-option.js"
-import { isLlmUnpricedError, llmUnpricedMessage, refuseIfRunUnpriced } from "../lib/llm-unpriced-refusal.js"
+import { refuseIfRunUnpriced } from "../lib/llm-unpriced-refusal.js"
+import { describeEstimate } from "../lib/estimate-refusal.js"
 import { unfillableCloneRefusal } from "../lib/clone-app-run.js"
 import { usecaseViewerEstimateFor } from "../lib/use-case/inner-availability.js"
 import { exposedTextCaps } from "../lib/exposed-text-caps.js"
@@ -699,22 +700,20 @@ export async function apiTokenRoutes(app: FastifyInstance) {
       // Described BEFORE the caller's inputs exist: an exposed speech text is
       // priced at its input's character limit (or the model's cap), never at
       // the author's placeholder (lib/exposed-text-caps.ts).
-      // A metered LLM model with no price (R51): the schema still answers — its cost is omitted and
-      // `estimatedCreditsUnpriced` says why; the run is what is refused (POST /v1/api/run).
-      let estimate: Awaited<ReturnType<typeof estimateWorkflowCreditsDetailed>> | undefined
-      let estimatedCreditsUnpriced: { reason: "llm_model_unpriced"; modelId: string; message: string } | undefined
-      try {
-        estimate = await estimateWorkflowCreditsDetailed(nodes as EstimateNode[], edges, {
-          speechTextCaps: exposedTextCaps(settings, nodes as EstimateNode[]),
-          // A use-case node is priced on the recordings and framing source the caller's run reads (decided 2026-10-19/20).
-          ...(await usecaseViewerEstimateFor(nodes as EstimateNode[], resolved.userId)),
-          // A finalize of a Seedance draft the token's user already has: its exact price (decided 2026-11-13).
-          ...existingDraftsFor(resolved.userId),
-        })
-      } catch (err) {
-        if (!isLlmUnpricedError(err)) throw err
-        estimatedCreditsUnpriced = { reason: "llm_model_unpriced", modelId: err.modelId, message: await llmUnpricedMessage(err) }
-      }
+      // An estimate's refusal — a metered LLM model with no price (R51), a routed video node its route
+      // cannot take — never fails the schema: its cost is omitted and `estimatedCreditsUnpriced` says why,
+      // in the run's own words (lib/estimate-refusal.ts); the run is what is refused (POST /v1/api/run).
+      const { estimate, unpriced: estimatedCreditsUnpriced } = await describeEstimate(
+        async () =>
+          estimateWorkflowCreditsDetailed(nodes as EstimateNode[], edges, {
+            speechTextCaps: exposedTextCaps(settings, nodes as EstimateNode[]),
+            // A use-case node is priced on the recordings and framing source the caller's run reads (decided 2026-10-19/20).
+            ...(await usecaseViewerEstimateFor(nodes as EstimateNode[], resolved.userId)),
+            // A finalize of a Seedance draft the token's user already has: its exact price (decided 2026-11-13).
+            ...existingDraftsFor(resolved.userId),
+          }),
+        "GET /v1/api/schema",
+      )
 
       const inputs = sortedInputs.map((node) => {
         const fieldSchema = getInputFieldSchema(node.type ?? "")

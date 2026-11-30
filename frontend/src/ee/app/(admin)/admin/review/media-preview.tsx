@@ -73,9 +73,11 @@ export function MediaPreview({
     return <img data-testid="review-media" src={src} alt="" className="max-h-64 rounded-md object-contain" />
   }
   if (mediaKind === "video") {
+    // eslint-disable-next-line jsx-a11y/media-has-caption -- a held job's generated video under review; no captions exist for it
     return <video data-testid="review-media" src={src} controls className="max-h-64 w-full rounded-md" />
   }
   if (mediaKind === "audio") {
+    // eslint-disable-next-line jsx-a11y/media-has-caption -- a held job's generated audio under review; no captions exist for it
     return <audio data-testid="review-media" src={src} controls className="w-full" />
   }
   return (

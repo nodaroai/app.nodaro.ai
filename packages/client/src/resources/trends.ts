@@ -522,9 +522,24 @@ export interface TrendRun {
   /**
    * Until when a completed run can be finished in Full Quality — a Nodaro
    * Prism draft only (the same take at 1080p); `null` otherwise, a plain
-   * run and every Nodaro Pulse run included.
+   * run, every Nodaro Pulse run and an {@link unchanged} draft included.
    */
   fullQualityUntil: string | null
+  /**
+   * Present on a completed run whose video came back unchanged: the person
+   * could not be put in the video, and its video was not charged (what the
+   * run was charged is {@link creditsCharged}). Show `message` with the result. Such a draft has no Full Quality
+   * (`fullQualityUntil: null`; asking for it anyway is refused
+   * `409 unchanged_no_full_quality`). Absent on every other run, and from an
+   * older server.
+   */
+  unchanged?: TrendRunUnchanged
+}
+
+/** {@link TrendRun.unchanged}: a completed run whose video came back unchanged. */
+export interface TrendRunUnchanged {
+  /** One English sentence to show the person, for example "We couldn't put you in this video. You weren't charged; try another photo." */
+  message: string
 }
 
 export interface ListTrendsParams {

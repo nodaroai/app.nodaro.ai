@@ -80,7 +80,7 @@ interface EditorToolbarProps {
   readonly onTabChange?: (tab: EditorTab) => void
 }
 
-export function EditorToolbar({ projectId, onSave, saving, onNavigate, activeTab = "editor", onTabChange }: EditorToolbarProps) {
+export function EditorToolbar({ projectId, onSave, saving, onNavigate }: EditorToolbarProps) {
   const t = useT()
   const sharedHeader = useSharedHeaderActive()
   // Under the hosted header the phone's drawer button has no slot in the
@@ -105,9 +105,9 @@ export function EditorToolbar({ projectId, onSave, saving, onNavigate, activeTab
   const setFlowPromptTemplates = useWorkflowStore((s) => s.setFlowPromptTemplates)
   const videoAutoplay = useWorkflowStore((s) => s.videoAutoplay)
   const setVideoAutoplay = useWorkflowStore((s) => s.setVideoAutoplay)
-  const focusedNodeId = useWorkflowStore((s) => s.focusedNodeId)
-  const selectedNodeId = useWorkflowStore((s) => s.selectedNodeId)
-  const selectNode = useWorkflowStore((s) => s.selectNode)
+  useWorkflowStore((s) => s.focusedNodeId)
+  useWorkflowStore((s) => s.selectedNodeId)
+  useWorkflowStore((s) => s.selectNode)
   const [flowTemplatesOpen, setFlowTemplatesOpen] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [importing, setImporting] = useState(false)
@@ -118,7 +118,7 @@ export function EditorToolbar({ projectId, onSave, saving, onNavigate, activeTab
 
   useEffect(() => {
     const supabase = createClient()
-    supabase.auth.getUser().then(({ data: { user } }: { data: { user: any } }) => {
+    supabase.auth.getUser().then(({ data: { user } }) => {
       setUserId(user?.id ?? undefined)
     })
   }, [])

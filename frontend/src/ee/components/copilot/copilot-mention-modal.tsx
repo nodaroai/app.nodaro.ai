@@ -16,6 +16,7 @@ import type { CopilotMention, CopilotMentionVariant } from "@/ee/lib/copilot/typ
 import { useT } from "@/lib/i18n"
 import { useAppDir } from "@/lib/locale-store"
 import { cn } from "@/lib/utils"
+import { pressable } from "@/lib/pressable"
 import { KIND_UI, MentionThumb, PreviewableThumb, SECTION_LABEL_KEY, SECTION_TABS, VariantThumb, safeThumbUrl, scrolledNearBottom, sectionOf } from "./copilot-mention-picker"
 import { MentionPreview, type MentionPreviewContent } from "./copilot-mention-preview"
 
@@ -275,13 +276,12 @@ function ModalTile({
       </span>
       {cornerAction && (
         <span
-          role="button"
-          tabIndex={-1}
-          aria-label={cornerAction.label}
-          onClick={(e) => {
+          {...pressable((e) => {
             e.stopPropagation()
             cornerAction.onClick()
-          }}
+          })}
+          tabIndex={-1}
+          aria-label={cornerAction.label}
           className="absolute top-1.5 end-1.5 w-[20px] h-[20px] rounded-md border border-border bg-[var(--copilot-card)] text-[var(--copilot-dim)] hover:text-foreground flex items-center justify-center"
         >
           <ChevronRight className={cn("w-3 h-3", isRtl && "rotate-180")} strokeWidth={2.2} aria-hidden />

@@ -122,8 +122,25 @@ describe("usePresentationStore.loadSharedWorkflow — the seeded figure's estima
     expect(usePresentationStore.getState()).toMatchObject({
       estimatedCost: 0,
       estimatedCostIsEstimate: false,
-      estimatedCostUnpriced: { modelId: "x-model", message },
+      estimatedCostUnpriced: { reason: "llm_model_unpriced", modelId: "x-model", message },
       executionStatus: "idle",
+    })
+  })
+
+  it("a routed video node its route cannot take: the page loads (never failed), with no figure (0), and keeps why", async () => {
+    const message = "This size or length is not offered on this model right now. Try another resolution, length or model."
+    usePresentationStore.setState({ executionStatus: "idle" })
+    vi.mocked(getSharedWorkflow).mockResolvedValue({
+      workflowId: "wf", name: "W", nodes: [], edges: [], isOwner: false,
+      estimatedCostUnpriced: { reason: "route_cannot_take_request", refusal: "size_or_length", identifier: "seedance-2-5:auto:720p", message },
+    } as never)
+    await usePresentationStore.getState().loadSharedWorkflow("tok-routed")
+    expect(usePresentationStore.getState()).toMatchObject({
+      workflowId: "wf",
+      estimatedCost: 0,
+      estimatedCostUnpriced: { reason: "route_cannot_take_request", message },
+      executionStatus: "idle",
+      errorMessage: null,
     })
   })
 })

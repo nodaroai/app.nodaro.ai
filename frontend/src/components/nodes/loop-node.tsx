@@ -24,11 +24,11 @@ import { upstreamSubgraphFingerprint } from "@/lib/node-fingerprint"
 import { BaseNode } from "./base-node"
 import { EditableNodeLabel } from "./editable-node-label"
 import { HandleIcon } from "./handle-icon"
-import { HandleWithPopover, HANDLE_COLORS } from "./handle-with-popover"
+import { HandleWithPopover } from "./handle-with-popover"
 import { RunNodeButton } from "./run-node-button"
 import { useT } from "@/lib/i18n"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
-import { LOOP_COLUMN_TYPE_META, LOOP_COL_ADD_HANDLE, TEXT_CELL_CONTROLS_MIN_LINES, TEXT_CELL_DEFAULT_MAX_LINES, TEXT_FONT_SIZE_CLASS, TEXT_FONT_SIZE_DEFAULT, loopColBaseHandle, loopColInputHandle, resolveViewMode, type LoopNodeData, type LoopColumn, type WorkflowNode } from "@/types/nodes"
+import { LOOP_COLUMN_TYPE_META, LOOP_COL_ADD_HANDLE, TEXT_CELL_CONTROLS_MIN_LINES, TEXT_CELL_DEFAULT_MAX_LINES, TEXT_FONT_SIZE_CLASS, TEXT_FONT_SIZE_DEFAULT, loopColBaseHandle, loopColInputHandle, resolveViewMode, type LoopNodeData, type LoopColumn } from "@/types/nodes"
 import { isValidLoopColumnConnection, DATA_HANDLE_COLORS, type LoopColumnType } from "@/lib/data-handles"
 import { isVisualPickerType } from "@/lib/parameter-picker-types"
 import { CachedImage } from "@/components/ui/cached-image"
@@ -401,7 +401,7 @@ function LoopNodeComponent({ id, data, selected, type }: NodeProps) {
   }, [resizingCol, columns, id, updateNodeData])
 
   // Effective column width: use drag-in-progress width during resize, otherwise persisted width
-  const getColWidth = useCallback((colIdx: number, col: LoopColumn) => {
+  useCallback((colIdx: number, col: LoopColumn) => {
     if (dragColWidth && dragColWidth.colIdx === colIdx) return dragColWidth.width
     return col.width
   }, [dragColWidth])
@@ -439,7 +439,7 @@ function LoopNodeComponent({ id, data, selected, type }: NodeProps) {
 
     let latestRows = [...(nodeData.rows ?? [])]
     const newRowIndices: number[] = []
-    for (const file of imageFiles) {
+    for (const _file of imageFiles) {
       if (latestRows.length >= maxItems) break
       const newRow = columns.map(() => "")
       latestRows.push(newRow)

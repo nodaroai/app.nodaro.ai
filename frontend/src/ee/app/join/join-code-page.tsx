@@ -71,7 +71,6 @@ export default function JoinCodePage() {
               onChange={(e) => setCode(e.target.value)}
               placeholder="BCDF-GHJK"
               autoComplete="off"
-              autoFocus
               spellCheck={false}
               // Wide tracking so a code read off the screen is easy to check
               // against a code read aloud.

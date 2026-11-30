@@ -3,7 +3,7 @@
 import { useT } from "@/lib/i18n"
 import { memo, useState, useMemo, useCallback } from "react"
 import { Position, type NodeProps } from "@xyflow/react"
-import { Captions, Loader2, AlertCircle, X, Film, LayoutGrid, Braces } from "lucide-react"
+import { Captions, Loader2, AlertCircle, Film, LayoutGrid, Braces } from "lucide-react"
 import { BaseNode } from "./base-node"
 import { NodeJobProgress } from "./node-job-progress"
 import { RunNodeButton } from "./run-node-button"

@@ -33,6 +33,7 @@ export function ImageLightbox({ src, alt, onClose }: ImageLightboxProps) {
   if (!src) return null
 
   return createPortal(
+    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- not a control: a click on the backdrop closes the lightbox, as Escape and the Close button do
     <div
       role="dialog"
       aria-modal="true"
@@ -59,6 +60,7 @@ export function ImageLightbox({ src, alt, onClose }: ImageLightboxProps) {
             width: `min(90vw, calc(90vh * ${aspect}))`,
             height: `min(90vh, calc(90vw / ${aspect}))`,
           }}
+          role="presentation"
           onClick={(e) => e.stopPropagation()}
         >
           <CachedImage

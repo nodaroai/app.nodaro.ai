@@ -28,6 +28,7 @@ export function SilentCutPreview({ pipelineId, previewUrl }: Props) {
       rejectPlaceholder={t("pipe.silentCutChangePlaceholder")}
       cardTestId="silent-cut-preview"
     >
+      {/* eslint-disable-next-line jsx-a11y/media-has-caption -- the silent cut rendered for review; no captions exist for it */}
       <video
         controls
         src={previewUrl}

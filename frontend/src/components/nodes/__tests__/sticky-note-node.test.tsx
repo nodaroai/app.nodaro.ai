@@ -1,18 +1,26 @@
 // @test-units-by-name looks up only the sticky-note definition (NODE_DEFINITIONS)
 import { describe, it, expect, vi } from "vitest"
 import { render, screen, fireEvent } from "@testing-library/react"
+import type { ComponentProps } from "react"
+import type * as XyFlow from "@xyflow/react"
+import type { NodeProps } from "@xyflow/react"
+import type * as BaseNodeModule from "../base-node"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
+import { nodeProps } from "@/test-utils/typed-mocks"
 import { StickyNoteNode } from "../sticky-note-node"
 import { INK, NODE_COLORS } from "@/lib/node-colors"
+
+const { workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
 
 vi.mock("@xyflow/react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@xyflow/react")>()
   return {
     ...actual,
-    Handle: ({ type, position, id }: any) => (
+    Handle: ({ type, position, id }: ComponentProps<typeof XyFlow.Handle>) => (
       <div data-testid={`handle-${id}`} data-type={type} data-position={position} />
     ),
     NodeResizer: () => null,
-    NodeToolbar: ({ children, isVisible }: any) => isVisible ? <div data-testid="node-toolbar">{children}</div> : null,
+    NodeToolbar: ({ children, isVisible }: ComponentProps<typeof XyFlow.NodeToolbar>) => isVisible ? <div data-testid="node-toolbar">{children}</div> : null,
     useStore: vi.fn(() => 1),
     useNodeId: vi.fn(() => "test-node"),
     useReactFlow: vi.fn(() => ({ getNodes: vi.fn(() => []), getEdges: vi.fn(() => []), setNodes: vi.fn(), setEdges: vi.fn() })),
@@ -20,7 +28,7 @@ vi.mock("@xyflow/react", async (importOriginal) => {
 })
 
 vi.mock("../base-node", () => ({
-  BaseNode: ({ children, label, category, credits, id, isRunning }: any) => (
+  BaseNode: ({ children, label, category, credits, id, isRunning }: ComponentProps<typeof BaseNodeModule.BaseNode>) => (
     <div data-testid="base-node" data-label={label} data-category={category} data-credits={credits} data-id={id} data-is-running={isRunning}>
       {children}
     </div>
@@ -32,22 +40,26 @@ vi.mock("lucide-react", async (importOriginal) => {
   return { ...actual }
 })
 
-const updateNodeDataMock = vi.fn()
+const updateNodeDataMock = vi.fn<WorkflowState["updateNodeData"]>()
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: (selector: any) => selector({
-    updateNodeData: (...args: unknown[]) => updateNodeDataMock(...args),
+  useWorkflowStore: workflowStore({
+    // A getter: the factory runs before this file's own declarations.
+    get updateNodeData() {
+      return updateNodeDataMock
+    },
     updateNode: () => {},
   }),
 }))
 
-function renderNode(overrides: Record<string, unknown> = {}) {
-  const defaultProps = {
-    id: "node-1",
-    data: { label: "Note", text: "", color: "#2d2d44" },
-    selected: false,
-    ...overrides,
-  } as any
-  return render(<StickyNoteNode {...defaultProps} />)
+// `data` replaces the default whole. It stays loose: the cases leave out
+// fields StickyNoteData requires (fontSize, alignment, textColor…) on purpose,
+// to see the note's fallbacks.
+function renderNode(overrides: Partial<NodeProps> = {}) {
+  return render(
+    <StickyNoteNode
+      {...nodeProps({ id: "node-1", type: "sticky-note", data: { label: "Note", text: "", color: "#2d2d44" }, selected: false, ...overrides })}
+    />,
+  )
 }
 
 const body = () => screen.getByLabelText("Note body") as HTMLTextAreaElement

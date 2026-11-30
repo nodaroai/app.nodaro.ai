@@ -13,10 +13,19 @@ vi.mock("@nodaro/render-rules", async (importOriginal) => {
 })
 
 import { render, screen, cleanup } from "@testing-library/react"
+import type { ComponentProps } from "react"
+import type * as BaseNodeModule from "../base-node"
+import type * as HandleWithPopoverModule from "../handle-with-popover"
+import type * as NodeQuickStripModule from "../node-quick-strip"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
+import type { GeneratedResult, SpeakerViewData, WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { dataFactory, nodeProps, workflowNode } from "@/test-utils/typed-mocks"
+
+const { workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
 
 const { store, strip } = vi.hoisted(() => ({
-  store: { nodes: [] as unknown[], edges: [] as unknown[], updateNodeData: vi.fn() },
-  strip: { props: undefined as undefined | Record<string, unknown> },
+  store: { nodes: [] as WorkflowNode[], edges: [] as WorkflowEdge[], updateNodeData: vi.fn<WorkflowState["updateNodeData"]>() },
+  strip: { props: undefined as undefined | ComponentProps<typeof NodeQuickStripModule.NodeQuickStrip> },
 }))
 
 vi.mock("@xyflow/react", () => ({
@@ -28,13 +37,13 @@ vi.mock("@xyflow/react", () => ({
   useUpdateNodeInternals: vi.fn(() => () => {}),
   useConnection: vi.fn(() => ({ inProgress: false, fromHandle: null, fromNode: null })),
 }))
-vi.mock("../base-node", () => ({ BaseNode: ({ children, topToolbarContent }: any) => <div data-testid="base-node">{topToolbarContent}{children}</div> }))
-vi.mock("../handle-with-popover", () => ({ HandleWithPopover: ({ handleId, type }: any) => <i data-testid={`handle-${type}-${handleId}`} />, HANDLE_COLORS: { video: "#000", audio: "#000" } }))
-vi.mock("../node-quick-strip", () => ({ NodeQuickStrip: (props: Record<string, unknown>) => { strip.props = props; return null } }))
+vi.mock("../base-node", () => ({ BaseNode: ({ children, topToolbarContent }: ComponentProps<typeof BaseNodeModule.BaseNode>) => <div data-testid="base-node">{topToolbarContent}{children}</div> }))
+vi.mock("../handle-with-popover", () => ({ HandleWithPopover: ({ handleId, type }: ComponentProps<typeof HandleWithPopoverModule.HandleWithPopover>) => <i data-testid={`handle-${type}-${handleId}`} />, HANDLE_COLORS: { video: "#000", audio: "#000" } }))
+vi.mock("../node-quick-strip", () => ({ NodeQuickStrip: (props: ComponentProps<typeof NodeQuickStripModule.NodeQuickStrip>) => { strip.props = props; return null } }))
 vi.mock("../editable-node-label", () => ({ EditableNodeLabel: () => null }))
 vi.mock("../node-job-progress", () => ({ NodeJobProgress: () => <span>progress</span> }))
 vi.mock("lucide-react", () => new Proxy({}, { get: (_t, prop) => (typeof prop === "string" && prop !== "then" ? () => null : undefined), has: () => true }))
-vi.mock("@/hooks/use-workflow-store", () => ({ useWorkflowStore: (selector: any) => selector(store) }))
+vi.mock("@/hooks/use-workflow-store", () => ({ useWorkflowStore: workflowStore(store) }))
 vi.mock("@/hooks/use-render-final", () => ({
   useRenderFinal: () => ({ renderFinal: vi.fn(), updatePreview: vi.fn(), finalCredits: 0, previewCredits: 0, canUpdatePreview: true, canRenderFinal: true, checkPending: false, checking: null }),
 }))
@@ -46,12 +55,18 @@ vi.mock("@/hooks/use-result-aspect-ratio", () => ({ useResultAspectRatio: () => 
 import { SpeakerViewNode } from "../speaker-view-node"
 import { translate } from "@/lib/i18n"
 
-const take = (url: string, quality: "proxy" | "final") => ({ url, jobId: url, timestamp: "t", quality })
+const take = (url: string, quality: "proxy" | "final"): GeneratedResult => ({ url, jobId: url, timestamp: "t", quality })
 const t = (key: Parameters<typeof translate>[1]) => translate("en", key)
 
-function renderNode(data: Record<string, unknown> = {}) {
-  store.nodes = [{ id: "sv", type: "speaker-view", data }]
-  return render(<SpeakerViewNode {...({ id: "sv", data: { label: "Speaker View", ...data }, selected: false } as any)} />)
+const speakerViewData = dataFactory<SpeakerViewData>({
+  label: "Speaker View",
+  // required by SpeakerViewData, absent from this test's defaults (the node's defaultData has `{}`)
+  fieldMappings: {},
+})
+
+function renderNode(data: Partial<SpeakerViewData> = {}) {
+  store.nodes = [workflowNode("sv", "speaker-view", data)]
+  return render(<SpeakerViewNode {...nodeProps({ id: "sv", type: "speaker-view", data: speakerViewData(data) })} />)
 }
 
 afterEach(() => { cleanup(); store.nodes = []; store.edges = [] })

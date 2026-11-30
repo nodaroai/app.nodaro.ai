@@ -87,7 +87,7 @@ describe("Hebrew dictionary — right-to-left marks", () => {
 
   it("keeps a Latin token's leading punctuation attached with an LRM", () => {
     const offenders: string[] = []
-    const token = /(^|[\s(\[“"״'])([@.+/-]+)(?=[A-Za-z0-9_{])/g
+    const token = /(^|[\s([“"״'])([@.+/-]+)(?=[A-Za-z0-9_{])/g
     for (const [key, value] of entries) {
       if (key in PUNCTUATION_EXEMPT || !HEBREW.test(value)) continue
       for (const m of value.matchAll(token)) {

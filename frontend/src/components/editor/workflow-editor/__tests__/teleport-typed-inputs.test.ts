@@ -12,16 +12,19 @@ vi.mock("@/lib/prompt-builder", () => ({
 }))
 
 import { getListFanOutForNode, resolveNodeInputs } from "../node-input-resolver"
+import type { SceneNodeType, WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { workflowNode } from "@/test-utils/typed-mocks"
 
 // The canvas now lets a Teleport Receive feed typed inputs (audio, image) by
 // what its Send carries. A wire that connects must also RUN: through the pair,
 // the consumer resolves exactly the inputs the direct wire gives it.
 
-function node(id: string, type: string, data: Record<string, unknown> = {}): any {
-  return { id, type, data: { label: id, ...data }, position: { x: 0, y: 0 } }
+/** A node labelled with its id. */
+function node(id: string, type: SceneNodeType, data: Record<string, unknown> = {}): WorkflowNode {
+  return workflowNode(id, type, { label: id, ...data })
 }
 
-function edge(source: string, sourceHandle: string, target: string, targetHandle: string, data?: Record<string, unknown>): any {
+function edge(source: string, sourceHandle: string, target: string, targetHandle: string, data?: Record<string, unknown>): WorkflowEdge {
   return { id: `${source}->${target}`, source, sourceHandle, target, targetHandle, data }
 }
 
@@ -30,7 +33,14 @@ const LIST = node("o", "list", {
   rows: [["a red fox"], ["a blue whale"], ["a green frog"]],
 })
 
-const CASES = [
+interface TeleportCase {
+  origin: WorkflowNode
+  handle: string
+  consumer: SceneNodeType
+  input: string
+}
+
+const CASES: TeleportCase[] = [
   { origin: node("o", "upload-video", { url: "https://cdn.example/v.mp4" }), handle: "video", consumer: "trim-video", input: "in" },
   { origin: node("o", "text-prompt", { text: "a quiet harbour at dawn" }), handle: "text", consumer: "generate-image", input: "prompt" },
   { origin: LIST, handle: "col_c1", consumer: "generate-image", input: "prompt" },
@@ -100,7 +110,7 @@ describe("the price reads a Settings input through a Teleport pair as the run do
     const { estimateRunCreditLines } = await import("../estimate-run-credits")
     const image = node("i", "generate-image", { provider: "nano-banana-pro" })
     const provider = node("p", "provider", { category: "image", provider: "seedream" })
-    const asked = (nodes: any[], edges: any[]): string[] => {
+    const asked = (nodes: WorkflowNode[], edges: WorkflowEdge[]): string[] => {
       const ids: string[] = []
       estimateRunCreditLines([image], nodes, edges, (id) => { ids.push(id); return 10 })
       return ids

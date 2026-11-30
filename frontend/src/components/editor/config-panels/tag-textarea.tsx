@@ -1289,6 +1289,9 @@ export function TagTextarea(props: TagTextareaProps) {
                         {showModeChip && (
                           <span
                             role="button"
+                            // Kept out of the Tab order: the field's own Right
+                            // arrow drills into the mode picker (handleKeyDown).
+                            tabIndex={-1}
                             aria-label={t("cfgext.tagTaPickUsageMode")}
                             title={t("cfgext.tagTaPickUsageModeTitle")}
                             className={`inline-flex items-center rounded-md border px-1.5 py-0 text-[11px] font-medium leading-4 shrink-0 cursor-pointer transition-colors ${

@@ -97,7 +97,8 @@ import {
   type SupersedingRun,
 } from "../lib/continue-from-failed-lineage.js"
 import { retryStampOf } from "../lib/schedule-retry.js"
-import { refuseIfRunUnpriced, replyIfLlmUnpriced } from "../lib/llm-unpriced-refusal.js"
+import { refuseIfRunUnpriced } from "../lib/llm-unpriced-refusal.js"
+import { replyIfEstimateRefused } from "../lib/estimate-refusal.js"
 import { unfillableCloneRefusal } from "../lib/clone-app-run.js"
 
 openApiRegistry.registerPath({
@@ -1093,8 +1094,9 @@ export async function workflowExecutionRoutes(app: FastifyInstance) {
           ...(continuationPricing ? { continuation: continuationPricing } : {}),
         })
       } catch (err) {
-        // A metered LLM model with no price (R49): refused before anything runs.
-        if (await replyIfLlmUnpriced(reply, err)) return reply
+        // A metered LLM model with no price (R49), or a routed video node its route cannot take: refused
+        // before anything runs, with the refusal's own status and reason (lib/estimate-refusal.ts).
+        if (await replyIfEstimateRefused(reply, err, "POST /v1/workflows/:id/run")) return reply
         return sendInternalError(reply, req, err, "Failed to check credits for the continuation")
       }
       if (credits && !credits.sufficient) {

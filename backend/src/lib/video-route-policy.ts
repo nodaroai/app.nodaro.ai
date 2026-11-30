@@ -15,7 +15,7 @@
  * reverse.
  */
 import { z } from "zod"
-import { SEEDANCE_2_PROVIDERS } from "@nodaro/shared/models"
+import { isRoutablePriceId, isRoutableVideoModel, routedRunBillsReferenceVideoSeconds, type RoutedPriceKind } from "@nodaro/render-rules"
 import { getRuntimeEnv } from "./runtime-env.js"
 
 /**
@@ -32,24 +32,25 @@ export function videoRoutePriceFactorsKey(env = getRuntimeEnv()): string {
   return `video_route_price_factors:${env}`
 }
 
-/** The models a route may be chosen for: the Seedance 2.x family, from its one shared set. */
-export const ROUTABLE_VIDEO_MODELS: readonly string[] = Object.freeze([...SEEDANCE_2_PROVIDERS])
-
-export function isRoutableVideoModel(model: unknown): model is string {
-  return typeof model === "string" && SEEDANCE_2_PROVIDERS.has(model)
-}
+/**
+ * The models a route may be chosen for (the Seedance 2.x family and MAGI-2),
+ * and which price ids may be a routed run's: ONE list, `@nodaro/render-rules`
+ * `video-routes.ts`, that every site reads.
+ */
+export { ROUTABLE_VIDEO_MODELS, isRoutablePriceId, isRoutableVideoModel } from "@nodaro/render-rules"
 
 /**
- * Whether a usage log's price id may be a routed job's (pure, no read): every
- * id a route prices names a Seedance 2.x model first (`seedance-2…`). Any
- * other id is settled as always, with nothing read about routing.
+ * Whether a usage log's price id may be a routed job's (pure, no read): a run
+ * fee of a plugin's routed run, or an id whose head names a routable model's
+ * run ({@link isRoutablePriceId}). Any other id is settled as always, with
+ * nothing read about routing.
  */
 export function routedRunFee(action: string | null | undefined): boolean {
   return action === "generate-video-pro" || action === "edit-video-pro" || action === "ugc-clip"
 }
 
 export function routedSettleCandidate(action: string | null | undefined): boolean {
-  return routedRunFee(action) || (typeof action === "string" && action.startsWith("seedance-2"))
+  return routedRunFee(action) || isRoutablePriceId(action)
 }
 
 export type VideoRouteChoice = "default" | "alternate"
@@ -217,7 +218,7 @@ export function revertedVideoRoutePolicy(policy: VideoRoutePolicy | null | undef
 // ── Price correction factors ──
 
 /** The kind of run a factor prices. */
-export type VideoRoutePriceKind = "generate" | "draft-finalize" | "extend"
+export type VideoRoutePriceKind = RoutedPriceKind
 
 /** One factor: what a routed quote of its key is multiplied by. */
 export const priceFactorSchema = z.strictObject({
@@ -238,9 +239,15 @@ export const PRICE_FACTOR_MAX_AUTO_STEP = 1.25
 /** The highest a factor rises automatically; past it only an alert (and an admin) can move it. */
 export const PRICE_FACTOR_MAX_AUTO = 2
 
-/** The key of a factor: model, resolution, with or without a reference video, kind. */
+/**
+ * The key of a factor: model, resolution, with or without a reference video,
+ * kind. A reference video makes its own key only where the model's routed run
+ * bills it (`routedRunBillsReferenceVideoSeconds`): a MAGI-2 run with one is
+ * priced, held and corrected as the run without it.
+ */
 export function priceFactorKey(args: { model: string; resolution: string | undefined; hasRefVideo: boolean; kind: VideoRoutePriceKind }): string {
-  return `${args.model}:${args.resolution ?? "default"}:${args.hasRefVideo ? "ref" : "noref"}:${args.kind}`
+  const ref = args.hasRefVideo && routedRunBillsReferenceVideoSeconds(args.model)
+  return `${args.model}:${args.resolution ?? "default"}:${ref ? "ref" : "noref"}:${args.kind}`
 }
 
 /** The stored factors, entry by entry (a bad one dropped). Never throws. */

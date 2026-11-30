@@ -2,12 +2,17 @@ import { describe, it, expect, vi } from "vitest"
 import { render, screen, fireEvent } from "@testing-library/react"
 import { VoiceChangerProConfig } from "../audio-configs"
 import type { VoiceChangerProData } from "@/types/nodes"
+import type { ComponentProps } from "react"
+import type * as SelectUi from "@/components/ui/select"
+import type * as VoiceBrowserModule from "../voice-browser"
+import { selectParts } from "@/test-utils/typed-mocks-config-panels"
+import type { OnUpdate } from "@/test-utils/typed-mocks"
 
 // VoiceBrowser is exercised elsewhere; stub it to a button that adds a voice.
 // The compact variant (used inline on keep-slot rows) is labeled differently
 // so tests can target the top-level "add" browser vs a row's picker.
 vi.mock("../voice-browser", () => ({
-  VoiceBrowser: ({ onSelect, compact, triggerAriaLabel }: { onSelect: (id: string, n: string, t: string) => void; compact?: boolean; triggerAriaLabel?: string }) => (
+  VoiceBrowser: ({ onSelect, compact, triggerAriaLabel }: ComponentProps<typeof VoiceBrowserModule.VoiceBrowser>) => (
     <button aria-label={triggerAriaLabel} onClick={() => onSelect("vX", "Voice X", "premade")}>{compact ? "pick-voice" : "add-voice"}</button>
   ),
 }))
@@ -18,55 +23,38 @@ vi.mock("../voice-browser", () => ({
 // onto the native <select> so multiple selects on screen stay distinguishable
 // via getByRole("combobox", { name }) / getByLabelText. role="combobox"
 // mirrors Radix's a11y exposure.
-vi.mock("@/components/ui/select", () => {
-  const React = require("react")
-  return {
-    Select: ({ children, value, onValueChange }: any) => {
-      const items: any[] = []
-      let triggerLabel: string | undefined
-      let triggerId: string | undefined
-      React.Children.forEach(children, (child: any) => {
-        if (!child) return
-        if (child.type?.displayName === "SelectContent" || child.props?.__content) {
-          React.Children.forEach(child.props?.children, (item: any) => {
-            if (item) items.push(item)
-          })
-        }
-        if (child.type?.displayName === "SelectTrigger") {
-          triggerLabel = child.props?.["aria-label"]
-          triggerId = child.props?.id
-        }
-      })
-      return (
-        <select
-          role="combobox"
-          id={triggerId}
-          aria-label={triggerLabel}
-          value={value ?? ""}
-          onChange={(e: any) => onValueChange?.(e.target.value)}
-        >
-          {items}
-        </select>
-      )
-    },
-    SelectContent: Object.assign(({ children }: any) => <>{children}</>, {
-      displayName: "SelectContent",
-    }),
-    SelectItem: ({ children, value }: any) => <option value={value}>{children}</option>,
-    SelectTrigger: Object.assign(
-      ({ children }: any) => <>{children}</>,
-      { displayName: "SelectTrigger" },
-    ),
-    SelectValue: () => null,
-  }
-})
+vi.mock("@/components/ui/select", () => ({
+  Select: ({ children, value, onValueChange }: ComponentProps<typeof SelectUi.Select>) => {
+    const { items, trigger } = selectParts(children)
+    return (
+      <select
+        role="combobox"
+        id={trigger?.id}
+        aria-label={trigger?.["aria-label"]}
+        value={value ?? ""}
+        onChange={(e) => onValueChange?.(e.target.value)}
+      >
+        {items}
+      </select>
+    )
+  },
+  SelectContent: Object.assign(({ children }: ComponentProps<typeof SelectUi.SelectContent>) => <>{children}</>, {
+    displayName: "SelectContent",
+  }),
+  SelectItem: ({ children, value }: ComponentProps<typeof SelectUi.SelectItem>) => <option value={value}>{children}</option>,
+  SelectTrigger: Object.assign(
+    ({ children }: ComponentProps<typeof SelectUi.SelectTrigger>) => <>{children}</>,
+    { displayName: "SelectTrigger" },
+  ),
+  SelectValue: () => null,
+}))
 
 const baseData: VoiceChangerProData = {
   label: "Voice Changer Pro", orderedVoices: [], model: "eleven_english_sts_v2",
   preserveBackground: true, removeBackgroundNoise: false, fieldMappings: {},
 }
 
-function renderPanel(over: Partial<VoiceChangerProData> = {}, onUpdate = vi.fn()) {
+function renderPanel(over: Partial<VoiceChangerProData> = {}, onUpdate = vi.fn<OnUpdate>()) {
   const data: VoiceChangerProData = { ...baseData, ...over }
   render(
     <VoiceChangerProConfig
@@ -83,7 +71,7 @@ function renderPanel(over: Partial<VoiceChangerProData> = {}, onUpdate = vi.fn()
 
 describe("VoiceChangerProConfig", () => {
   it("appends a picked voice to orderedVoices (immutably)", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     renderPanel({}, onUpdate)
     fireEvent.click(screen.getByText("add-voice"))
     expect(onUpdate).toHaveBeenCalledWith({
@@ -92,7 +80,7 @@ describe("VoiceChangerProConfig", () => {
   })
 
   it("removes a voice by index", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     renderPanel({
       orderedVoices: [
         { voiceId: "v1", voiceLabel: "One", voiceType: "premade" },
@@ -135,7 +123,7 @@ describe("VoiceChangerProConfig", () => {
   })
 
   it("updates stability for the right voice index immutably", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     renderPanel({
       orderedVoices: [
         { voiceId: "v1", voiceLabel: "One", voiceType: "premade" },
@@ -162,7 +150,7 @@ describe("VoiceChangerProConfig", () => {
   })
 
   it("writes the chosen volume mode immutably for the right voice", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     renderPanel({
       orderedVoices: [
         { voiceId: "v1", voiceLabel: "One", voiceType: "premade" },
@@ -210,7 +198,7 @@ describe("VoiceChangerProConfig", () => {
   })
 
   it("updates manual volume and speaker boost for the right voice", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     renderPanel({
       orderedVoices: [{ voiceId: "v1", voiceLabel: "One", voiceType: "premade", volumeMode: "manual" }],
     }, onUpdate)
@@ -226,13 +214,15 @@ describe("VoiceChangerProConfig", () => {
   })
 
   it("does not mutate the original orderedVoices array when updating a voice", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const original = [{ voiceId: "v1", voiceLabel: "One", voiceType: "premade" as const }]
     renderPanel({ orderedVoices: original }, onUpdate)
     fireEvent.change(screen.getByLabelText(/Style Exaggeration/), { target: { value: "0.5" } })
     // Original entry must be untouched (immutability).
     expect(original[0]).toEqual({ voiceId: "v1", voiceLabel: "One", voiceType: "premade" })
-    const arg = onUpdate.mock.calls[0][0].orderedVoices
+    const written = onUpdate.mock.calls[0][0].orderedVoices
+    if (!Array.isArray(written)) throw new Error("the panel wrote no orderedVoices list")
+    const arg: readonly unknown[] = written
     expect(arg).not.toBe(original)
     expect(arg[0]).not.toBe(original[0])
   })
@@ -258,7 +248,7 @@ describe("VoiceChangerProConfig", () => {
   })
 
   it("removes a null keep-slot by index like any other voice", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     renderPanel({
       orderedVoices: [
         null,
@@ -272,7 +262,7 @@ describe("VoiceChangerProConfig", () => {
   })
 
   it("reorders a null keep-slot with a real voice positionally", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     renderPanel({
       orderedVoices: [
         { voiceId: "v1", voiceLabel: "One", voiceType: "premade" },
@@ -291,7 +281,7 @@ describe("VoiceChangerProConfig", () => {
   // ----- Keep-slot creation controls ---------------------------------------
 
   it("appends a null keep-slot via the 'Keep original' add button", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     renderPanel({
       orderedVoices: [{ voiceId: "v1", voiceLabel: "One", voiceType: "premade" }],
     }, onUpdate)
@@ -302,7 +292,7 @@ describe("VoiceChangerProConfig", () => {
   })
 
   it("converts a voice row to a keep-slot in place (settings discarded)", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     renderPanel({
       orderedVoices: [
         { voiceId: "v1", voiceLabel: "One", voiceType: "premade", stability: 0.8 },
@@ -316,7 +306,7 @@ describe("VoiceChangerProConfig", () => {
   })
 
   it("fills a keep-slot with a picked voice in place", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     renderPanel({
       orderedVoices: [null, { voiceId: "v2", voiceLabel: "Two", voiceType: "premade" }],
     }, onUpdate)
@@ -341,7 +331,7 @@ describe("VoiceChangerProConfig", () => {
   })
 
   it("defaults separation quality to 'fast' and updates on change", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     renderPanel({}, onUpdate)
     const sep = screen.getByLabelText(/Separation quality/) as HTMLSelectElement
     expect(sep.value).toBe("fast")
@@ -374,7 +364,7 @@ describe("VoiceChangerProConfig", () => {
     })
 
     it("writes the chosen music volume mode immutably", () => {
-      const onUpdate = vi.fn()
+      const onUpdate = vi.fn<OnUpdate>()
       renderPanel({}, onUpdate)
       fireEvent.change(screen.getByLabelText(/Music volume mode/), { target: { value: "normalize" } })
       expect(onUpdate).toHaveBeenCalledWith({ musicVolumeMode: "normalize" })
@@ -412,7 +402,7 @@ describe("VoiceChangerProConfig", () => {
     })
 
     it("updates the manual music level immutably (no other fields touched)", () => {
-      const onUpdate = vi.fn()
+      const onUpdate = vi.fn<OnUpdate>()
       renderPanel({ musicVolumeMode: "manual" }, onUpdate)
       fireEvent.change(screen.getByLabelText(/Music level \(/), { target: { value: "150" } })
       expect(onUpdate).toHaveBeenCalledWith({ musicVolume: 150 })
@@ -426,7 +416,7 @@ describe("VoiceChangerProConfig", () => {
   })
 
   it("reorders voices and respects bounds", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     renderPanel({
       orderedVoices: [
         { voiceId: "v1", voiceLabel: "One", voiceType: "premade" },
@@ -468,7 +458,7 @@ describe("VoiceChangerProConfig", () => {
     })
 
     it("writes seed for the right voice index immutably", () => {
-      const onUpdate = vi.fn()
+      const onUpdate = vi.fn<OnUpdate>()
       renderPanel({
         orderedVoices: [
           { voiceId: "v1", voiceLabel: "One", voiceType: "premade" },
@@ -486,7 +476,7 @@ describe("VoiceChangerProConfig", () => {
     })
 
     it("treats 0 as an explicit seed (not unset)", () => {
-      const onUpdate = vi.fn()
+      const onUpdate = vi.fn<OnUpdate>()
       renderPanel({
         orderedVoices: [{ voiceId: "v1", voiceLabel: "One", voiceType: "premade" }],
       }, onUpdate)
@@ -497,7 +487,7 @@ describe("VoiceChangerProConfig", () => {
     })
 
     it("clears the seed (unset) when the input is emptied", () => {
-      const onUpdate = vi.fn()
+      const onUpdate = vi.fn<OnUpdate>()
       renderPanel({
         orderedVoices: [{ voiceId: "v1", voiceLabel: "One", voiceType: "premade", seed: 123 }],
       }, onUpdate)
@@ -526,7 +516,7 @@ describe("VoiceChangerProConfig", () => {
     })
 
     it("sets voiceFx with a reverb preset and reveals wetDryMix only", () => {
-      const onUpdate = vi.fn()
+      const onUpdate = vi.fn<OnUpdate>()
       renderPanel({}, onUpdate)
       fireEvent.change(screen.getByLabelText("Voice FX"), { target: { value: "hall" } })
       expect(onUpdate).toHaveBeenCalledWith({ voiceFx: { preset: "hall" } })
@@ -553,14 +543,14 @@ describe("VoiceChangerProConfig", () => {
     })
 
     it("clears voiceFx when None is selected", () => {
-      const onUpdate = vi.fn()
+      const onUpdate = vi.fn<OnUpdate>()
       renderPanel({ voiceFx: { preset: "hall", wetDryMix: 50 } }, onUpdate)
       fireEvent.change(screen.getByLabelText("Voice FX"), { target: { value: "__none__" } })
       expect(onUpdate).toHaveBeenCalledWith({ voiceFx: undefined })
     })
 
     it("preserves existing params when switching to another preset of the same family", () => {
-      const onUpdate = vi.fn()
+      const onUpdate = vi.fn<OnUpdate>()
       renderPanel({ voiceFx: { preset: "hall", wetDryMix: 70 } }, onUpdate)
       fireEvent.change(screen.getByLabelText("Voice FX"), { target: { value: "church" } })
       expect(onUpdate).toHaveBeenCalledWith({ voiceFx: { preset: "church", wetDryMix: 70 } })

@@ -791,11 +791,13 @@ function SortableConnectionRow(
           //
           // PROP ORDER: spread `attributes` FIRST so our explicit
           // `aria-label` (with the position number) wins over any future
-          // generic aria-label dnd-kit might ship in attributes.
+          // generic aria-label dnd-kit might ship in attributes. `role` is
+          // dnd-kit's own default, written out so the a11y lint sees a button.
           <span
             ref={setActivatorNodeRef}
             {...attributes}
             {...listeners}
+            role="button"
             tabIndex={isTabStop ? 0 : -1}
             onFocus={() => onGripFocus(edgeId)}
             aria-label={t("handle.dragToReorder", { n: position })}
@@ -989,7 +991,6 @@ function ThumbnailButton({
           // Cloudflare image-resize transform for cdn.nodaro.ai URLs.
           // Logical 32px × 3 (retina) = 96px wide variant; pass-through
           // for non-R2 URLs (e.g., http(s) uploads still hosted directly).
-          // eslint-disable-next-line @next/next/no-img-element
           <img
             src={optimizedImageUrl(thumbnailUrl, { width: 96, quality: 80 })}
             alt=""
@@ -1063,7 +1064,6 @@ function ThumbnailPreview({
         // Logical 240px max × 2 (retina) = 480px wide variant; pass-through
         // for non-R2 URLs. Quality 85 (slight bump over thumb's 80) for the
         // larger preview surface.
-        // eslint-disable-next-line @next/next/no-img-element
         <img
           src={optimizedImageUrl(url, { width: 480, quality: 85 })}
           alt={alt}

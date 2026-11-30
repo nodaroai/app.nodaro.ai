@@ -11,8 +11,8 @@ const mockExtractNodeOutput = vi.fn()
 const mockToastError = vi.fn()
 const mockToastSuccess = vi.fn()
 const mockToastInfo = vi.fn()
-let mockNodes: any[] = []
-let mockEdges: any[] = []
+let mockNodes: WorkflowNode[] = []
+let mockEdges: WorkflowEdge[] = []
 
 // ---------------------------------------------------------------------------
 // Mocks
@@ -196,23 +196,11 @@ vi.mock("../types", () => ({
 // ---------------------------------------------------------------------------
 
 import { executeNode } from "../execute-node"
+import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { workflowNode } from "@/test-utils/typed-mocks"
+import { executionContext } from "@/test-utils/typed-mocks-workflow-editor"
 
-function makeCtx(overrides: any = {}) {
-  return {
-    userId: "u1",
-    projectId: "p1",
-    trackInterval: (i: any) => i,
-    untrackInterval: vi.fn(),
-    save: vi.fn(),
-    setIsRunning: vi.fn(),
-    isWorkflowStale: () => false,
-    isStorageError: () => false,
-    setShowStorageExceeded: vi.fn(),
-    setStorageExceededData: vi.fn(),
-    setShowInsufficientCredits: vi.fn(),
-    ...overrides,
-  } as any
-}
+const makeCtx = executionContext
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -222,8 +210,8 @@ beforeEach(() => {
 
 describe("executeNode: reduce", () => {
   it("refuses a dependency node before resolving inputs or starting its executor", async () => {
-    const node = { id: "linked", type: "generate-image", position: { x: 0, y: 0 }, data: { keyframeId: "A", prompt: "Frame" } }
-    await expect(executeNode(node as any, makeCtx())).rejects.toMatchObject({ code: "sequence_execution_required" })
+    const node = workflowNode("linked", "generate-image", { keyframeId: "A", prompt: "Frame" })
+    await expect(executeNode(node, makeCtx())).rejects.toMatchObject({ code: "sequence_execution_required" })
     expect(mockResolveNodeInputs).not.toHaveBeenCalled()
     expect(mockExecuteReduce).not.toHaveBeenCalled()
   })
@@ -236,7 +224,7 @@ describe("executeNode: reduce", () => {
       meta: { summary: "joined 2" },
     })
 
-    const node = {
+    const node: WorkflowNode = {
       id: "C1",
       type: "reduce",
       position: { x: 0, y: 0 },
@@ -245,7 +233,7 @@ describe("executeNode: reduce", () => {
         strategyId: "concat",
         strategyConfig: { separator: "-" },
       },
-    } as any
+    }
 
     const out = await executeNode(node, makeCtx())
 
@@ -282,7 +270,7 @@ describe("executeNode: reduce", () => {
       meta: { summary: "picked 1 of 3", selectedIndex: 1, reasoning: "y wins" },
     })
 
-    const node = {
+    const node: WorkflowNode = {
       id: "C10",
       type: "reduce",
       position: { x: 0, y: 0 },
@@ -291,7 +279,7 @@ describe("executeNode: reduce", () => {
         strategyId: "pick-best-llm",
         strategyConfig: { criteria: "best", inputKind: "text" },
       },
-    } as any
+    }
 
     await executeNode(node, makeCtx())
 
@@ -315,12 +303,12 @@ describe("executeNode: reduce", () => {
       meta: { summary: "ok" },
     })
 
-    const node = {
+    const node: WorkflowNode = {
       id: "C11",
       type: "reduce",
       position: { x: 0, y: 0 },
       data: { label: "reduce", strategyId: "concat", strategyConfig: {} },
-    } as any
+    }
 
     await executeNode(node, makeCtx())
 
@@ -345,12 +333,12 @@ describe("executeNode: reduce", () => {
       meta: { summary: "picked", selectedIndex: 75, reasoning: "best" },
     })
 
-    const node = {
+    const node: WorkflowNode = {
       id: "C12",
       type: "reduce",
       position: { x: 0, y: 0 },
       data: { label: "reduce", strategyId: "pick-best-llm", strategyConfig: { criteria: "x" } },
-    } as any
+    }
 
     await executeNode(node, makeCtx())
 
@@ -372,7 +360,7 @@ describe("executeNode: reduce", () => {
       meta: { summary: "empty" },
     })
 
-    const node = {
+    const node: WorkflowNode = {
       id: "C2",
       type: "reduce",
       position: { x: 0, y: 0 },
@@ -381,7 +369,7 @@ describe("executeNode: reduce", () => {
         strategyId: "first-non-empty",
         strategyConfig: {},
       },
-    } as any
+    }
 
     await executeNode(node, makeCtx())
 
@@ -401,7 +389,7 @@ describe("executeNode: reduce", () => {
     mockResolveNodeInputs.mockReturnValue({ inputs: ["x"] })
     mockExecuteReduce.mockRejectedValue(new Error("strategy boom"))
 
-    const node = {
+    const node: WorkflowNode = {
       id: "C3",
       type: "reduce",
       position: { x: 0, y: 0 },
@@ -410,7 +398,7 @@ describe("executeNode: reduce", () => {
         strategyId: "concat",
         strategyConfig: {},
       },
-    } as any
+    }
 
     await expect(executeNode(node, makeCtx())).rejects.toThrow("strategy boom")
     expect(mockUpdateNodeData).toHaveBeenCalledWith(

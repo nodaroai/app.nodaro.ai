@@ -116,6 +116,7 @@ export function ConnectNodeDialog({ focusedLabel, newLabel, options, onConfirm, 
     )
 
   return (
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the dialog only catches the arrow, Enter and Escape keys its field and rows send; not a control
     <div
       ref={dialogRef}
       role="dialog"
@@ -139,6 +140,7 @@ export function ConnectNodeDialog({ focusedLabel, newLabel, options, onConfirm, 
       <div className="px-4 pt-3 pb-1">
         <label className="block text-xs font-semibold text-[#475569] dark:text-[#cbd5e1] mb-1.5">{t("connect.name")}</label>
         <input
+          // eslint-disable-next-line jsx-a11y/no-autofocus -- the dialog opens when the user adds a node from a focused one
           autoFocus
           aria-label={t("connect.nameAria")}
           placeholder={newName}

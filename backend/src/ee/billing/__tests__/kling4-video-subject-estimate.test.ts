@@ -35,7 +35,7 @@ vi.mock("../../../lib/config.js", async (importOriginal) => ({
 
 import { CreditsService } from "../credits.js"
 import { __forgetUploadClipLengths, knownClipUrl } from "../upload-clip-lengths.js"
-import { refVideoClipSources } from "../seedance-ref-video-estimate.js"
+import { refVideoClipSources } from "../seedance-ref-video-estimate-input.js"
 import { buildPayload } from "../../../services/workflow-engine/payload-builder.js"
 import { resolveNodeInputs } from "../../../services/workflow-engine/input-resolver.js"
 import { extractSavedNodeOutput } from "../../../services/workflow-engine/output-extractor.js"

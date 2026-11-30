@@ -4,15 +4,31 @@
 import { describe, it, expect, vi, afterEach } from "vitest"
 import { render, screen, cleanup } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import type { ComponentProps } from "react"
+import type * as XyFlow from "@xyflow/react"
+import type * as BaseNodeModule from "@/components/nodes/base-node"
+import type * as HandleWithPopoverModule from "@/components/nodes/handle-with-popover"
+import type * as RenderReviewBarModule from "@/components/render/render-review-bar"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
+import type { GeneratedResult } from "@/types/nodes"
+import type { TightenEpisodeData } from "../types"
+import { nodeProps } from "@/test-utils/typed-mocks"
 
-const store = vi.hoisted(() => ({ updateNodeData: vi.fn(), runSingleNode: vi.fn(), nodes: [{ id: "t1", type: "tighten-episode", data: {} }], edges: [] }))
+const { workflowNode, workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
+
+const store = vi.hoisted(() => ({
+  updateNodeData: vi.fn<WorkflowState["updateNodeData"]>(),
+  runSingleNode: vi.fn<NonNullable<WorkflowState["runSingleNode"]>>(),
+  nodes: [workflowNode("t1", "tighten-episode")],
+  edges: [],
+}))
 const fanOut = vi.hoisted(() => ({ listDriven: false }))
 const pips = vi.hoisted(() => ({ masterShown: true }))
 vi.mock("@/hooks/use-target-handle-shown", () => ({ useTargetHandleShown: (_id: string, _type: string, handle: string) => handle !== "masterAudio" || pips.masterShown }))
 
 vi.mock("@xyflow/react", () => ({
   Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" },
-  Handle: ({ type, id }: any) => <div data-testid={`handle-${type}-${id}`} />,
+  Handle: ({ type, id }: ComponentProps<typeof XyFlow.Handle>) => <div data-testid={`handle-${type}-${id}`} />,
   NodeResizer: () => null,
   useStore: vi.fn(() => 1),
   useNodeId: vi.fn(() => "t1"),
@@ -20,10 +36,10 @@ vi.mock("@xyflow/react", () => ({
   useConnection: vi.fn(() => ({ inProgress: false, fromHandle: null, fromNode: null })),
 }))
 vi.mock("@/components/nodes/base-node", () => ({
-  BaseNode: ({ children }: any) => <div data-testid="base-node">{children}</div>,
+  BaseNode: ({ children }: ComponentProps<typeof BaseNodeModule.BaseNode>) => <div data-testid="base-node">{children}</div>,
 }))
 vi.mock("@/components/nodes/handle-with-popover", () => ({
-  HandleWithPopover: ({ handleId, type, label, top }: any) => <div data-testid={`pip-${type}-${handleId}`} data-top={top}>{label}</div>,
+  HandleWithPopover: ({ handleId, type, label, top }: ComponentProps<typeof HandleWithPopoverModule.HandleWithPopover>) => <div data-testid={`pip-${type}-${handleId}`} data-top={top}>{label}</div>,
   HANDLE_COLORS: { video: "#000", audio: "#111" },
 }))
 vi.mock("@/components/nodes/run-node-button", () => ({ RunNodeButton: () => null }))
@@ -34,15 +50,15 @@ vi.mock("lucide-react", () => new Proxy({}, {
   has: () => true,
 }))
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: (selector: any) => selector(store),
+  useWorkflowStore: workflowStore(store),
 }))
 vi.mock("@/hooks/use-use-case-credits", () => ({ useUseCaseCredits: () => 10 }))
 vi.mock("@/hooks/use-result-aspect-ratio", () => ({
   useResultAspectRatio: () => ({ aspectRatio: undefined, onLoadDimensions: () => {} }),
 }))
-vi.mock("@/components/render/render-review-bar", () => ({ RenderReviewBar: ({ busy }: any) => <div data-testid="render-review-bar" data-busy={String(busy)} /> }))
+vi.mock("@/components/render/render-review-bar", () => ({ RenderReviewBar: ({ busy }: ComponentProps<typeof RenderReviewBarModule.RenderReviewBar>) => <div data-testid="render-review-bar" data-busy={String(busy)} /> }))
 vi.mock("@/components/editor/workflow-editor/use-case-render-final-set", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
+  ...(await importOriginal<typeof import("@/components/editor/workflow-editor/use-case-render-final-set")>()),
   usecaseListDriven: () => fanOut.listDriven,
 }))
 vi.mock("@/components/render/review-cut-button", () => ({ ReviewCutButton: () => null }))
@@ -52,9 +68,12 @@ import { translate } from "@/lib/i18n"
 
 const t = (key: Parameters<typeof translate>[1]) => translate("en", key)
 
-function renderNode(data: Record<string, unknown>) {
-  return render(<TightenEpisodeNode {...({ id: "t1", data, selected: false } as any)} />)
+function renderNode(data: TightenEpisodeData) {
+  return render(<TightenEpisodeNode {...nodeProps({ id: "t1", type: "tighten-episode", data })} />)
 }
+
+/** The job of a finished take whose run the test does not look at. */
+const TAKE_JOB = "job-take"
 
 afterEach(() => {
   cleanup()
@@ -89,7 +108,7 @@ describe("TightenEpisodeNode", () => {
 
   it("under a multicam take, the camera note: a speaker with no clear camera, and recordings that could not be lined up", () => {
     renderNode({
-      label: "T", fieldMappings: {}, executionStatus: "completed", generatedVideoUrl: "https://r2/ep.mp4", generatedResults: [{ url: "https://r2/ep.mp4", quality: "final" }],
+      label: "T", fieldMappings: {}, executionStatus: "completed", generatedVideoUrl: "https://r2/ep.mp4", generatedResults: [{ url: "https://r2/ep.mp4", quality: "final", jobId: TAKE_JOB, timestamp: "t" }],
       useCaseCameras: { speakers: [{ speaker: "speaker_1", ordinal: 1, camera: null, marginDb: 0.4 }, { speaker: "speaker_0", ordinal: 2, camera: 2, marginDb: 7 }], syncNotes: ["weak"], mapNotes: [] },
     })
     expect(screen.getByText(translate("en", "node.usecaseCameraUnclear", { n: 1 }))).toBeInTheDocument()
@@ -97,17 +116,17 @@ describe("TightenEpisodeNode", () => {
   })
 
   it("no cameras report: no note", () => {
-    renderNode({ label: "T", fieldMappings: {}, executionStatus: "completed", generatedVideoUrl: "https://r2/ep.mp4", generatedResults: [{ url: "https://r2/ep.mp4", quality: "final" }] })
+    renderNode({ label: "T", fieldMappings: {}, executionStatus: "completed", generatedVideoUrl: "https://r2/ep.mp4", generatedResults: [{ url: "https://r2/ep.mp4", quality: "final", jobId: TAKE_JOB, timestamp: "t" }] })
     expect(screen.queryByTestId("use-case-camera-note")).toBeNull()
   })
 
   it("a finished video episode plays", () => {
-    renderNode({ label: "T", fieldMappings: {}, executionStatus: "completed", generatedVideoUrl: "https://r2/ep.mp4", generatedResults: [{ url: "https://r2/ep.mp4", quality: "final" }] })
+    renderNode({ label: "T", fieldMappings: {}, executionStatus: "completed", generatedVideoUrl: "https://r2/ep.mp4", generatedResults: [{ url: "https://r2/ep.mp4", quality: "final", jobId: TAKE_JOB, timestamp: "t" }] })
     expect(document.querySelector("video")?.getAttribute("src")).toBe("https://r2/ep.mp4")
   })
 
   it("a finished audio episode plays as audio, and its media pip says so", () => {
-    renderNode({ label: "T", fieldMappings: {}, executionStatus: "completed", output: "audio", generatedAudioUrl: "https://r2/ep.m4a", generatedResults: [{ url: "https://r2/ep.m4a" }] })
+    renderNode({ label: "T", fieldMappings: {}, executionStatus: "completed", output: "audio", generatedAudioUrl: "https://r2/ep.m4a", generatedResults: [{ url: "https://r2/ep.m4a", jobId: TAKE_JOB, timestamp: "t" }] })
     expect(document.querySelector("video")).toBeNull()
     expect(document.querySelector("audio")?.getAttribute("src")).toBe("https://r2/ep.m4a")
     expect(screen.getByTestId("pip-source-media").textContent).toBe(t("node.tightenEpisodeAudio"))
@@ -131,13 +150,13 @@ describe("TightenEpisodeNode", () => {
     renderNode({
       label: "T", fieldMappings: {}, executionStatus: "completed",
       generatedVideoUrl: "https://r2/old.mp4", generatedAudioUrl: "https://r2/ep.m4a",
-      generatedResults: [{ url: "https://r2/ep.m4a" }, { url: "https://r2/old.mp4" }], activeResultIndex: 0,
+      generatedResults: [{ url: "https://r2/ep.m4a", jobId: TAKE_JOB, timestamp: "t" }, { url: "https://r2/old.mp4", jobId: TAKE_JOB, timestamp: "t" }], activeResultIndex: 0,
     })
     expect(document.querySelector("audio")?.getAttribute("src")).toBe("https://r2/ep.m4a")
     expect(document.querySelector("video")).toBeNull()
   })
 
-  const preview = { label: "T", fieldMappings: {}, executionStatus: "completed", generatedVideoUrl: "https://r2/p.mp4", generatedResults: [{ url: "https://r2/p.mp4", quality: "proxy", jobId: "00000000-0000-4000-8000-000000000001" }] }
+  const preview = { label: "T", fieldMappings: {}, executionStatus: "completed", generatedVideoUrl: "https://r2/p.mp4", generatedResults: [{ url: "https://r2/p.mp4", quality: "proxy", jobId: "00000000-0000-4000-8000-000000000001", timestamp: "t" }] } satisfies TightenEpisodeData
 
   it("a Preview take of a run it can continue offers Render final", () => {
     renderNode({ ...preview, useCaseJobId: "00000000-0000-4000-8000-000000000001" })
@@ -145,12 +164,14 @@ describe("TightenEpisodeNode", () => {
   })
 
   it("a click that queued the run keeps the bar, busy — it does not vanish", () => {
-    renderNode({ ...preview, executionStatus: "pending" })
+    // "pending" is outside TightenEpisodeData's executionStatus on purpose: the store writes it while a run starts, and the node reads it.
+    renderNode({ ...preview, executionStatus: "pending" as unknown as TightenEpisodeData["executionStatus"] })
     expect(screen.getByTestId("render-review-bar").getAttribute("data-busy")).toBe("true")
   })
 
   it("no Render final when the take names no run", () => {
-    renderNode({ ...preview, useCaseJobId: "00000000-0000-4000-8000-000000000001", generatedResults: [{ url: "https://r2/p.mp4", quality: "proxy" }] })
+    // A take that names no run (no jobId) is outside GeneratedResult on purpose: an older take, as the canvas may still hold one.
+    renderNode({ ...preview, useCaseJobId: "00000000-0000-4000-8000-000000000001", generatedResults: [{ url: "https://r2/p.mp4", quality: "proxy", timestamp: "t" } as unknown as GeneratedResult] })
     expect(screen.queryByTestId("render-review-bar")).toBeNull()
   })
 
@@ -161,7 +182,7 @@ describe("TightenEpisodeNode", () => {
   })
 
   it("a Final on show (review off, or a Render final done) offers no Render final", () => {
-    renderNode({ ...preview, useCaseJobId: "00000000-0000-4000-8000-000000000001", generatedResults: [{ url: "https://r2/f.mp4", quality: "final", jobId: "00000000-0000-4000-8000-00000000000f" }] })
+    renderNode({ ...preview, useCaseJobId: "00000000-0000-4000-8000-000000000001", generatedResults: [{ url: "https://r2/f.mp4", quality: "final", jobId: "00000000-0000-4000-8000-00000000000f", timestamp: "t" }] })
     expect(screen.queryByTestId("render-review-bar")).toBeNull()
   })
 
@@ -175,7 +196,7 @@ describe("TightenEpisodeNode", () => {
   })
 
   it("a failed run under an earlier take keeps the take and shows a compact strip", () => {
-    renderNode({ ...preview, executionStatus: "failed", errorMessage: "boom", useCaseJobId: "job-0", generatedResults: [{ url: "https://r2/p.mp4", quality: "final" }] })
+    renderNode({ ...preview, executionStatus: "failed", errorMessage: "boom", useCaseJobId: "job-0", generatedResults: [{ url: "https://r2/p.mp4", quality: "final", jobId: TAKE_JOB, timestamp: "t" }] })
     expect(screen.getByText("boom")).toBeInTheDocument()
     const strip = screen.getByText("boom").closest("div.bg-red-500\\/5")!
     expect(strip.className).not.toMatch(/flex-1/)

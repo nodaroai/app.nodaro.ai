@@ -60,9 +60,15 @@ function renderActions(state: string | null | undefined) {
   const view = render(
     <QueryClientProvider client={qc}>
       {/* A row that toggles on click, as the admin tables' rows can. */}
-      <div onClick={onRowClick}>
-        <FreeGrantActions userId={USER_ID} state={state} onChanged={onChanged} />
-      </div>
+      <table>
+        <tbody>
+          <tr onClick={onRowClick}>
+            <td>
+              <FreeGrantActions userId={USER_ID} state={state} onChanged={onChanged} />
+            </td>
+          </tr>
+        </tbody>
+      </table>
     </QueryClientProvider>,
   )
   return { ...view, onChanged, onRowClick }

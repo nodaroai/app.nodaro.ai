@@ -183,6 +183,7 @@ export function VoiceResource({ voice: v, onVoiceChange, sourceImageUrl }: Voice
           <div className="text-[12px] text-slate-200">
             {v.voiceName} <span className="text-[11px] text-slate-500">· {t(VOICE_TYPE_KEYS[v.voiceType ?? "premade"])}</span>
           </div>
+          {/* eslint-disable-next-line jsx-a11y/media-has-caption -- the chosen voice's preview sample; no captions exist for it */}
           {v.previewUrl && <audio src={v.previewUrl} controls className="w-full h-8" />}
           <textarea
             value={v.traits}
@@ -222,7 +223,9 @@ export function VoiceResource({ voice: v, onVoiceChange, sourceImageUrl }: Voice
               </div>
             )}
             {error && <div className="text-[11px] text-red-400">{error}</div>}
+            {/* eslint-disable-next-line jsx-a11y/media-has-caption -- the speech generated for the lip-sync; no captions exist for it */}
             {audioUrl && <audio src={audioUrl} controls className="w-full" />}
+            {/* eslint-disable-next-line jsx-a11y/media-has-caption -- the lip-sync video generated; no captions exist for it */}
             {videoUrl && <video src={videoUrl} controls className="w-full rounded" />}
           </div>
         </div>
@@ -298,6 +301,7 @@ function DesignAuditionPanel() {
         {busy ? t("entity.voiceAuditioning") : t("entity.voiceAudition")}
       </button>
       {error && <div className="text-[11px] text-red-400">{error}</div>}
+      {/* eslint-disable-next-line jsx-a11y/media-has-caption -- the audition the voice generated; no captions exist for it */}
       {audioUrl && <audio src={audioUrl} controls className="w-full" />}
     </div>
   )

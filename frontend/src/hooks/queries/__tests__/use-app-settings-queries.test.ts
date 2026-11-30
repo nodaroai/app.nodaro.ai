@@ -1,8 +1,9 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from "vitest"
+import { captureMutation, type UseMutationMock } from "@/test-utils/typed-mocks-rest"
 
 const mockUseQuery = vi.fn()
-const mockUseMutation = vi.fn()
+const mockUseMutation = vi.fn<UseMutationMock>()
 const mockUseQueryClient = vi.fn()
 const mockIsCommunity = vi.fn()
 const mockGetAuthHeaders = vi.fn()
@@ -120,9 +121,9 @@ describe("useAppSettings", () => {
       consent_text: "",
       consent_version: 1,
       welcome_offer_enabled: false,
-      welcome_offer_split_enabled: false,
       signup_grant_domain_others_max: 0,
       signup_grant_public_email_domains: [],
+      welcome_email_optin_off_countries: [],
       notify_digest_enabled: true,
       notify_digest_hour: 8,
       notify_milestones_enabled: true,
@@ -189,12 +190,7 @@ describe("useUpdateSettingMutation", () => {
 
   it("mutationFn sends PUT request", async () => {
     mockFetch.mockResolvedValue({ ok: true, json: async () => ({}) })
-    let captured: any
-    mockUseMutation.mockImplementation((opts: any) => {
-      captured = opts
-      return { mutate: vi.fn() }
-    })
-    useUpdateSettingMutation()
+    const captured = captureMutation(mockUseMutation, useUpdateSettingMutation)
 
     await captured.mutationFn({ key: "ai_provider", value: "kie" })
     expect(mockFetch).toHaveBeenCalledWith(
@@ -205,12 +201,7 @@ describe("useUpdateSettingMutation", () => {
 
   it("mutationFn throws on failure", async () => {
     mockFetch.mockResolvedValue({ ok: false })
-    let captured: any
-    mockUseMutation.mockImplementation((opts: any) => {
-      captured = opts
-      return { mutate: vi.fn() }
-    })
-    useUpdateSettingMutation()
+    const captured = captureMutation(mockUseMutation, useUpdateSettingMutation)
 
     await expect(captured.mutationFn({ key: "x", value: "y" })).rejects.toThrow(
       "Failed to update setting"
@@ -218,14 +209,9 @@ describe("useUpdateSettingMutation", () => {
   })
 
   it("onSuccess invalidates appSettings and admin.settings queries", async () => {
-    let captured: any
-    mockUseMutation.mockImplementation((opts: any) => {
-      captured = opts
-      return { mutate: vi.fn() }
-    })
-    useUpdateSettingMutation()
+    const captured = captureMutation(mockUseMutation, useUpdateSettingMutation)
 
-    captured.onSuccess()
+    captured.onSuccess(undefined, { key: "ai_provider", value: "kie" }, undefined)
     expect(mockInvalidateQueries).toHaveBeenCalledWith({ queryKey: ["app-settings"] })
     expect(mockInvalidateQueries).toHaveBeenCalledWith({ queryKey: ["admin", "settings"] })
   })

@@ -1,19 +1,31 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { render, screen, fireEvent } from "@testing-library/react"
+import type { ComponentProps } from "react"
+import type { LucideProps } from "lucide-react"
+import type * as CachedImageUi from "@/components/ui/cached-image"
+import type * as MappableFieldModule from "../mappable-field"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
+import type { ObjectNodeData } from "@/types/nodes"
+import type { OnUpdate } from "@/test-utils/typed-mocks"
+
+const { configProps, dataFactory, workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
 
 vi.mock("lucide-react", async (importOriginal) => {
-  const actual = await importOriginal<Record<string, any>>()
-  const Icon = (props: any) => <span data-testid="mock-icon" {...props} />
+  const actual = await importOriginal<typeof import("lucide-react")>()
+  // The panels here give an icon only its className; an SVG's props do not type-check spread onto a <span>.
+  const Icon = ({ className }: LucideProps) => <span data-testid="mock-icon" className={className} />
   // Stub every real lucide export by name so icons pulled in later by an
   // imported component (e.g. the Asset Picker) already exist on the mock.
-  const out: Record<string, any> = {}
+  const out: Record<string, typeof Icon> = {}
   for (const k of Object.keys(actual)) out[k] = Icon
   return out
 })
 
-const setObjectStudioNodeIdMock = vi.fn()
+const { setObjectStudioNodeIdMock } = vi.hoisted(() => ({
+  setObjectStudioNodeIdMock: vi.fn<WorkflowState["setObjectStudioNodeId"]>(),
+}))
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: (selector: any) => selector({
+  useWorkflowStore: workflowStore({
     setObjectStudioNodeId: setObjectStudioNodeIdMock,
     setCharacterStudioNodeId: vi.fn(),
     setLocationStudioNodeId: vi.fn(),
@@ -30,7 +42,7 @@ vi.mock("@/components/editor/media-editor", () => ({
 }))
 
 vi.mock("@/components/ui/cached-image", () => ({
-  CachedImage: (props: any) => <img alt={props.alt} src={props.src} />,
+  CachedImage: (props: ComponentProps<typeof CachedImageUi.CachedImage>) => <img alt={props.alt} src={props.src} />,
 }))
 
 vi.mock("@/hooks/queries/use-assets-queries", () => ({
@@ -60,7 +72,7 @@ vi.mock("./model-description-hint", () => ({
 }))
 
 vi.mock("./mappable-field", () => ({
-  MappableField: ({ children }: any) => <div data-testid="mappable-field">{children}</div>,
+  MappableField: ({ children }: ComponentProps<typeof MappableFieldModule.MappableField>) => <div data-testid="mappable-field">{children}</div>,
 }))
 
 vi.mock("./entity-shared", () => ({
@@ -77,41 +89,45 @@ const STUDIO_BUTTON = translate("en", "cfgext.entOpenObjectStudio")
 const UNNAMED_OBJECT = translate("en", "cfgext.entUnnamedObject")
 const STYLE_LOCK = translate("en", "cfgext.entStyleLock")
 
-function renderObjectConfig(overrides: Record<string, unknown> = {}) {
-  const defaultProps = {
-    data: {
-      label: "Object",
-      style: "realistic",
-      category: "weapon",
-      objectName: "Sword",
-      description: "",
-      provider: "nano-banana",
-      sourceImageUrl: "",
-      executionStatus: "idle",
-      activeResultIndex: 0,
-      generatedResults: [],
-      fieldMappings: {},
-      angles: [],
-      materials: [],
-      variations: [],
-      anglesStatus: "idle",
-      materialsStatus: "idle",
-      variationsStatus: "idle",
-      customVariations: [],
-      motionClips: [],
-      motionStatus: "idle",
-      referencePhotos: [],
-      canonicalDescription: "",
-      styleLock: true,
-    },
-    onUpdate: vi.fn(),
-    sources: [],
-    fieldMappings: {},
-    onMapField: vi.fn(),
-    nodeId: "obj-node-1",
-    ...overrides,
-  } as any
-  return render(<ObjectConfig {...defaultProps} />)
+const objectData = dataFactory<ObjectNodeData>({
+  label: "Object",
+  // The Object node's defaultData values (no saved object yet).
+  objectDbId: "",
+  projectId: "",
+  createdAt: "",
+  style: "realistic",
+  category: "weapon",
+  objectName: "Sword",
+  description: "",
+  provider: "nano-banana",
+  sourceImageUrl: "",
+  executionStatus: "idle",
+  activeResultIndex: 0,
+  generatedResults: [],
+  fieldMappings: {},
+  angles: [],
+  materials: [],
+  variations: [],
+  anglesStatus: "idle",
+  materialsStatus: "idle",
+  variationsStatus: "idle",
+  customVariations: [],
+  motionClips: [],
+  motionStatus: "idle",
+  referencePhotos: [],
+  canonicalDescription: "",
+  styleLock: true,
+})
+
+/** What a case changes: the node's data, the panel's `onUpdate`, its `nodeId` (an explicit undefined is kept). */
+interface ObjectConfigOverrides {
+  readonly data?: Partial<ObjectNodeData>
+  readonly onUpdate?: OnUpdate
+  readonly nodeId?: string
+}
+
+function renderObjectConfig({ data, ...overrides }: ObjectConfigOverrides = {}) {
+  return render(<ObjectConfig {...configProps(objectData(data))} nodeId="obj-node-1" {...overrides} />)
 }
 
 describe("ObjectConfig (Phase E3/2 — Studio stub)", () => {
@@ -141,12 +157,12 @@ describe("ObjectConfig (Phase E3/2 — Studio stub)", () => {
   })
 
   it("shows the object name in the summary", () => {
-    renderObjectConfig({ data: { objectName: "Excalibur", style: "realistic", category: "weapon", description: "", provider: "nano-banana", sourceImageUrl: "", executionStatus: "idle", activeResultIndex: 0, generatedResults: [], fieldMappings: {}, angles: [], materials: [], variations: [], anglesStatus: "idle", materialsStatus: "idle", variationsStatus: "idle", customVariations: [], motionClips: [], motionStatus: "idle", referencePhotos: [], canonicalDescription: "", styleLock: true } })
+    renderObjectConfig({ data: { objectName: "Excalibur" } })
     expect(screen.getByText("Excalibur")).toBeInTheDocument()
   })
 
   it("shows '(unnamed object)' when no objectName", () => {
-    renderObjectConfig({ data: { objectName: "", style: "realistic", category: "weapon", description: "", provider: "nano-banana", sourceImageUrl: "", executionStatus: "idle", activeResultIndex: 0, generatedResults: [], fieldMappings: {}, angles: [], materials: [], variations: [], anglesStatus: "idle", materialsStatus: "idle", variationsStatus: "idle", customVariations: [], motionClips: [], motionStatus: "idle", referencePhotos: [], canonicalDescription: "", styleLock: true } })
+    renderObjectConfig({ data: { objectName: "" } })
     expect(screen.getByText(UNNAMED_OBJECT)).toBeInTheDocument()
   })
 
@@ -156,7 +172,7 @@ describe("ObjectConfig (Phase E3/2 — Studio stub)", () => {
   })
 
   it("calls onUpdate when toggling style lock", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     renderObjectConfig({ onUpdate })
     const checkbox = screen.getByLabelText(STYLE_LOCK) as HTMLInputElement
     fireEvent.click(checkbox)

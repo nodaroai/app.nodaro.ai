@@ -28,17 +28,15 @@ vi.mock("@/lib/prompt-builder", () => ({
 
 import { resolveNodeInputs } from "../node-input-resolver"
 import { extractNodeOutput, detectPreviewItemType } from "../execution-graph"
+import type { WorkflowEdge } from "@/types/nodes"
+import { workflowNode as makeNode } from "@/test-utils/typed-mocks"
 
 const ANALYSIS = {
   meta: { durationSec: 72 },
   scenes: [{ sceneNumber: 1, startSec: 0, endSec: 2.1, label: "establishing" }],
 }
 
-function makeNode(id: string, type: string, data: Record<string, unknown> = {}): any {
-  return { id, type, data: { label: type, ...data }, position: { x: 0, y: 0 } }
-}
-
-function edge(source: string, target: string, targetHandle?: string, sourceHandle?: string): any {
+function edge(source: string, target: string, targetHandle?: string, sourceHandle?: string): WorkflowEdge {
   return { id: `${source}->${target}:${targetHandle ?? ""}`, source, target, targetHandle, sourceHandle }
 }
 

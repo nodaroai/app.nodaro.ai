@@ -19,7 +19,7 @@ vi.mock("@/ee/lib/consent-loops-sync.js", () => ({ syncConsentRow: vi.fn().mockR
 vi.mock("@/ee/routes/credits.js", () => ({ invalidateBalanceCache: vi.fn() }))
 // The leaf the consumers read from forwards to the mock above.
 vi.mock("@/ee/billing/balance-cache.js", async () => ({ invalidateBalanceCache: (await import("@/ee/routes/credits.js")).invalidateBalanceCache }))
-vi.mock("@/ee/lib/welcome-offer-config.js", () => ({ getWelcomeOfferConfig: vi.fn().mockResolvedValue({ enabled: false, split: false }) }))
+vi.mock("@/ee/lib/welcome-offer-config.js", () => ({ getWelcomeOfferConfig: vi.fn().mockResolvedValue({ enabled: false }) }))
 vi.mock("@/ee/billing/signup-grant.js", () => ({ readFreeGrantState: vi.fn(), readWelcomeOfferState: vi.fn() }))
 
 import { consentRoutes } from "../consent.js"
@@ -123,22 +123,22 @@ describe("GET /v1/consent/state", () => {
   // Welcome offer ON: the popup / banner own the ask for these two accounts,
   // and this read must not burn one of their cadence-limited shows.
   it("yields to the welcome offer for an unclaimed account (no RPC, no stamp)", async () => {
-    vi.mocked(getWelcomeOfferConfig).mockResolvedValue({ enabled: true, split: false })
+    vi.mocked(getWelcomeOfferConfig).mockResolvedValue({ enabled: true })
     vi.mocked(readFreeGrantState).mockResolvedValue("unclaimed")
     const res = await app.inject({ method: "GET", url: "/v1/consent/state?userId=u1" })
     expect(res.json()).toMatchObject({ shouldShow: false, status: "welcome_offer" })
     expect(supabase.rpc).not.toHaveBeenCalled()
-    vi.mocked(getWelcomeOfferConfig).mockResolvedValue({ enabled: false, split: false })
+    vi.mocked(getWelcomeOfferConfig).mockResolvedValue({ enabled: false })
   })
 
   it("yields to the welcome offer for an extension-granted account that still owes consent", async () => {
-    vi.mocked(getWelcomeOfferConfig).mockResolvedValue({ enabled: true, split: false })
+    vi.mocked(getWelcomeOfferConfig).mockResolvedValue({ enabled: true })
     vi.mocked(readFreeGrantState).mockResolvedValue("granted")
     vi.mocked(readWelcomeOfferState).mockResolvedValue({ popupDue: false, popupSeen: true, consentPending: true })
     const res = await app.inject({ method: "GET", url: "/v1/consent/state?userId=u1" })
     expect(res.json()).toMatchObject({ shouldShow: false, status: "welcome_offer" })
     expect(supabase.rpc).not.toHaveBeenCalled()
-    vi.mocked(getWelcomeOfferConfig).mockResolvedValue({ enabled: false, split: false })
+    vi.mocked(getWelcomeOfferConfig).mockResolvedValue({ enabled: false })
   })
 
   it("shouldShow:true with text+version when the RPC stamps a show", async () => {
@@ -293,5 +293,23 @@ describe("POST /v1/consent/grant on a deployment with a single payer", () => {
     expect(supabase.rpc).not.toHaveBeenCalled()
     const tables = vi.mocked(supabase.from).mock.calls.map((call) => call[0])
     expect(tables.every((table) => table === "user_consents" || table === "profiles")).toBe(true)
+  })
+})
+
+describe("POST /v1/consent/measurement", () => {
+  // The shared header records a signed-in person's measurement-cookie choice on
+  // the account. A record only: nothing is ever given for it.
+  it.each([
+    [true, "granted"],
+    [false, "withdrawn"],
+  ])("records %s as %s and moves no credits", async (granted, status) => {
+    const upsert = mockUpsertOk()
+    const res = await app.inject({ method: "POST", url: "/v1/consent/measurement", payload: { userId: "u1", granted, sourceApp: "tools", locale: "en" } })
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toEqual({ status })
+    expect(upsert.mock.calls[0][0]).toMatchObject({ kind: "measurement_cookies", status, loops_dirty: false })
+    expect(supabase.rpc).not.toHaveBeenCalled()
+    expect(vi.mocked(supabase.from).mock.calls.map((call) => call[0])).toEqual(["user_consents"])
+    expect(syncConsentRow).not.toHaveBeenCalled()
   })
 })

@@ -341,6 +341,9 @@ function GenerateImageConfigImpl({ data, onUpdate, sources, fieldMappings, onMap
   const [isCustomStyle, setIsCustomStyle] = useState(
     () => !!data.style && !imageStylePresets().some((p) => p.value === data.style)
   )
+  // The custom style field takes focus only when the user picks Custom, never
+  // as the panel opens on a node that already has a custom style.
+  const [customStylePicked, setCustomStylePicked] = useState(false)
   const styleNodeConnected = hasConnectedStyleNode(nodeId, nodes, edges ?? [])
   const [showAssetLibrary, setShowAssetLibrary] = useState(false)
   const [showDefineNewMenu, setShowDefineNewMenu] = useState(false)
@@ -518,6 +521,7 @@ function GenerateImageConfigImpl({ data, onUpdate, sources, fieldMappings, onMap
           onValueChange={(v) => {
             if (v === "__custom__") {
               setIsCustomStyle(true)
+              setCustomStylePicked(true)
               onUpdate({ style: "" })
             } else if (v === "__none__") {
               setIsCustomStyle(false)
@@ -544,7 +548,8 @@ function GenerateImageConfigImpl({ data, onUpdate, sources, fieldMappings, onMap
             value={data.style}
             onChange={(e) => onUpdate({ style: e.target.value })}
             placeholder={t("imgcfg.describeStyle")}
-            autoFocus
+            // eslint-disable-next-line jsx-a11y/no-autofocus -- only right after the user picks Custom in the style menu
+            autoFocus={customStylePicked}
           />
         )}
         <p className="text-[11px] text-muted-foreground mt-0.5">
@@ -992,7 +997,7 @@ function GenerateImageConfigImpl({ data, onUpdate, sources, fieldMappings, onMap
 // drag — skips reconciling this ~840-line subtree.
 export const GenerateImageConfig = memo(GenerateImageConfigImpl)
 
-function ModifyImageConfigImpl({ data, onUpdate, sources, fieldMappings, onMapField, nodes, edges, nodeRefs, refMap, variableDisplayMode, nodeId }: ConfigProps<ModifyImageData> & { nodeId?: string }) {
+function ModifyImageConfigImpl({ data, onUpdate, sources, fieldMappings, onMapField, nodes, edges, nodeRefs, refMap, nodeId }: ConfigProps<ModifyImageData> & { nodeId?: string }) {
   const localizeOption = useLocalizeOptionLabel()
   const offeredModifyModels = useOfferedModels(MODIFY_IMAGE_MODELS, { nodeType: "modify-image" }, data.provider || IMAGE_MODEL_ROLE_DEFAULTS.edit)
   const styleCatalog = useLocalizedCatalog("style")
@@ -1104,6 +1109,9 @@ function ModifyImageConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
   const [isCustomStyle, setIsCustomStyle] = useState(
     () => !!data.style && !imageStylePresets().some((p) => p.value === data.style)
   )
+  // The custom style field takes focus only when the user picks Custom, never
+  // as the panel opens on a node that already has a custom style.
+  const [customStylePicked, setCustomStylePicked] = useState(false)
   const styleNodeConnected = hasConnectedStyleNode(nodeId, nodes, edges ?? [])
   const [showAssetLibrary, setShowAssetLibrary] = useState(false)
   const [showDefineNewMenu, setShowDefineNewMenu] = useState(false)
@@ -1498,6 +1506,7 @@ function ModifyImageConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
           onValueChange={(v) => {
             if (v === "__custom__") {
               setIsCustomStyle(true)
+              setCustomStylePicked(true)
               onUpdate({ style: "" })
             } else if (v === "__none__") {
               setIsCustomStyle(false)
@@ -1524,7 +1533,8 @@ function ModifyImageConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
             value={data.style ?? ""}
             onChange={(e) => onUpdate({ style: e.target.value })}
             placeholder={t("imgcfg.describeStyle")}
-            autoFocus
+            // eslint-disable-next-line jsx-a11y/no-autofocus -- only right after the user picks Custom in the style menu
+            autoFocus={customStylePicked}
           />
         )}
         <p className="text-[11px] text-muted-foreground mt-0.5">
@@ -1943,7 +1953,7 @@ function ModifyImageConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
 export const ModifyImageConfig = memo(ModifyImageConfigImpl)
 
 export function UpscaleImageConfig({ data, onUpdate, sources, fieldMappings, onMapField }: ConfigProps<UpscaleImageData>) {
-  const localizeOption = useLocalizeOptionLabel()
+  useLocalizeOptionLabel()
   const t = useT()
   const offeredUpscaleModels = useOfferedModels(UPSCALE_IMAGE_MODELS, { nodeType: "upscale-image" }, data.provider || "recraft-upscale")
   useEffect(() => { prefetchModelCredits(UPSCALE_IMAGE_MODELS.map((m) => m.value)) }, [])
@@ -2024,7 +2034,7 @@ export function UpscaleImageConfig({ data, onUpdate, sources, fieldMappings, onM
   )
 }
 
-export function RemoveBackgroundConfig({ data }: ConfigProps<RemoveBackgroundData>) {
+export function RemoveBackgroundConfig(_props: ConfigProps<RemoveBackgroundData>) {
   const t = useT()
   return (
     <div className="flex flex-col gap-3">

@@ -70,6 +70,7 @@ function TileAudioControl({ url, jobLabel }: { url: string; jobLabel: string }) 
 
   return (
     <>
+      {/* eslint-disable-next-line jsx-a11y/media-has-caption -- a job's generated audio; no captions exist for it */}
       <audio
         ref={audioRef}
         src={url}

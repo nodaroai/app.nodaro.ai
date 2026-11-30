@@ -12,12 +12,21 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen } from "@testing-library/react"
+import type { ComponentProps, ComponentType } from "react"
+import type { NodeProps } from "@xyflow/react"
 import { LOOK_PREVIEW_SETS, registerLookPreviews, resetLookPreviewsForTests } from "@nodaro/picker-ui"
+import type * as BaseNodeModule from "../base-node"
+import type * as ParameterNodePrefsModule from "@/lib/parameter-node-prefs"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
+import type { SceneNodeType, WorkflowNode } from "@/types/nodes"
+import { nodeProps, workflowNode } from "@/test-utils/typed-mocks"
 
-let mockNodes: Array<{ id: string; type: string; data: Record<string, unknown> }> = []
-const updateNodeData = vi.fn()
-const updateNode = vi.fn()
-const setStickyLookPreviewStyle = vi.fn()
+const { workflowStoreSplit } = await vi.hoisted(() => import("@/test-utils/typed-mocks-nodes"))
+
+let mockNodes: WorkflowNode[] = []
+const updateNodeData = vi.fn<WorkflowState["updateNodeData"]>()
+const updateNode = vi.fn<WorkflowState["updateNode"]>()
+const setStickyLookPreviewStyle = vi.fn<typeof ParameterNodePrefsModule.setStickyLookPreviewStyle>()
 
 vi.mock("@xyflow/react", () => ({
   Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" },
@@ -30,25 +39,48 @@ vi.mock("@xyflow/react", () => ({
 }))
 
 vi.mock("@/lib/parameter-node-prefs", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  setStickyLookPreviewStyle: (...args: unknown[]) => setStickyLookPreviewStyle(...args),
+  ...(await importOriginal<typeof import("@/lib/parameter-node-prefs")>()),
+  setStickyLookPreviewStyle: (...args: Parameters<typeof ParameterNodePrefsModule.setStickyLookPreviewStyle>) =>
+    setStickyLookPreviewStyle(...args),
 }))
 
 vi.mock("../editable-node-label", () => ({ EditableNodeLabel: () => null }))
 vi.mock("../handle-with-popover", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
+  ...(await importOriginal<typeof import("../handle-with-popover")>()),
   HandleWithPopover: () => null,
 }))
 vi.mock("../handle-icon", () => ({ HandleIcon: () => null }))
-vi.mock("../base-node", () => ({ BaseNode: ({ children }: any) => <div>{children}</div> }))
+vi.mock("../base-node", () => ({
+  BaseNode: ({ children }: ComponentProps<typeof BaseNodeModule.BaseNode>) => <div>{children}</div>,
+}))
 vi.mock("../run-node-button", () => ({ RunNodeButton: () => null }))
 
 vi.mock("@/hooks/use-workflow-store", () => ({
   EXECUTION_DATA_KEYS: new Set(["executionStatus"]),
-  useWorkflowStore: Object.assign(
-    (selector: any) =>
-      selector({ updateNodeData, updateNode, runFromHere: () => {}, openFullscreenSettings: () => {}, nodes: mockNodes, edges: [], loadGeneration: 0 }),
-    { getState: () => ({ nodes: mockNodes, edges: [] }) },
+  // Getters: the factory runs before this file's own declarations, and each
+  // test sets `mockNodes` before it renders.
+  useWorkflowStore: workflowStoreSplit(
+    {
+      get updateNodeData() {
+        return updateNodeData
+      },
+      get updateNode() {
+        return updateNode
+      },
+      runFromHere: () => {},
+      openFullscreenSettings: () => {},
+      get nodes() {
+        return mockNodes
+      },
+      edges: [],
+      loadGeneration: 0,
+    },
+    {
+      get nodes() {
+        return mockNodes
+      },
+      edges: [],
+    },
   ),
 }))
 
@@ -59,9 +91,9 @@ import { MoodNode } from "../mood-node"
 const REAL = "Preview: Real preview"
 const ILLUSTRATION = "Preview: Illustration"
 
-function renderNode(Node: any, type: string, data: Record<string, unknown>) {
-  mockNodes = [{ id: "n1", type, data }]
-  return render(<Node id="n1" data={data} selected type={type} {...({} as any)} />)
+function renderNode(Node: ComponentType<NodeProps>, type: SceneNodeType, data: Record<string, unknown>) {
+  mockNodes = [workflowNode("n1", type, data)]
+  return render(<Node {...nodeProps({ id: "n1", type, data, selected: true })} />)
 }
 
 beforeEach(() => {

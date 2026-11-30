@@ -5,6 +5,7 @@
 // a run reads it (`noPersonSourceClipOffered`). It changes no mask's settings, so
 // an approved mask stays approved.
 
+import { useId } from "react"
 import { Switch } from "@/components/ui/switch"
 
 interface Props {
@@ -13,10 +14,11 @@ interface Props {
 }
 
 export function NoPersonSourceClipToggle({ checked, onChange }: Props) {
+  const switchId = useId()
   return (
     <div className="flex flex-col gap-2 rounded-md border p-3">
-      <label className="flex min-h-9 items-center gap-2 text-sm">
-        <Switch aria-label="Send the clip as it is first" checked={checked} onCheckedChange={onChange} />
+      <label htmlFor={switchId} className="flex min-h-9 items-center gap-2 text-sm">
+        <Switch id={switchId} aria-label="Send the clip as it is first" checked={checked} onCheckedChange={onChange} />
         Send the clip as it is first
       </label>
       <p className="text-xs text-muted-foreground">

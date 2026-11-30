@@ -33,7 +33,7 @@ import {
   continuationRefusal,
   loadContinuationSource,
 } from "../services/workflow-engine/run-continuation.js"
-import { replyIfLlmUnpriced } from "../lib/llm-unpriced-refusal.js"
+import { replyIfEstimateRefused } from "../lib/estimate-refusal.js"
 
 const params = z.object({ id: z.string().uuid() })
 const body = z.object({
@@ -75,6 +75,8 @@ openApiRegistry.registerPath({
     401: { description: "Unauthorized" },
     404: { description: "Workflow or execution not found" },
     409: { description: "The execution has not completed" },
+    422: { description: "A video node in the run whose model's route cannot take its request (route_cannot_take_request, with its reason), as the run would be refused" },
+    503: { description: "A video node in the run whose model cannot run at all right now (route_cannot_take_request, reason unavailable)" },
   },
 })
 
@@ -185,8 +187,10 @@ export async function workflowRenderFinalRoutes(app: FastifyInstance) {
         },
       })
     } catch (err) {
-      // A metered LLM model with no price (R49): refused, as its run would be.
-      if (await replyIfLlmUnpriced(reply, err)) return reply
+      // A metered LLM model with no price (R49), or a routed video node its route cannot take: refused as
+      // its run would be, with the refusal's own status and reason (lib/estimate-refusal.ts) — never a
+      // null figure, which says "not billed in credits on this edition".
+      if (await replyIfEstimateRefused(reply, err, "POST /v1/workflows/:id/render-final/estimate")) return reply
       return sendInternalError(reply, req, err, "Failed to quote the Render final")
     }
   })

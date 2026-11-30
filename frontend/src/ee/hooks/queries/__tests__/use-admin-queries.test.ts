@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
+import { captureMutation, type UseMutationMock } from "@/test-utils/typed-mocks-rest"
 
 const mockUseQuery = vi.fn()
 const mockUseInfiniteQuery = vi.fn()
-const mockUseMutation = vi.fn()
+const mockUseMutation = vi.fn<UseMutationMock>()
 const mockInvalidateQueries = vi.fn()
 const mockHasAdmin = vi.fn()
 const mockGetAuthHeaders = vi.fn()
@@ -527,16 +528,8 @@ describe("admin mutation hooks", () => {
     mockGetAuthHeaders.mockResolvedValue({ Authorization: "Bearer tok" })
     mockInvalidateQueries.mockResolvedValue(undefined)
     globalThis.fetch = mockFetch as unknown as typeof fetch
-    mockUseMutation.mockImplementation((opts: unknown) => {
-      // Store opts so we can call onSuccess later
-      return { mutate: vi.fn(), _opts: opts }
-    })
+    mockUseMutation.mockReturnValue({ mutate: vi.fn() })
   })
-
-  function captureMutationOpts(hookFn: () => unknown): any {
-    const result = hookFn() as any
-    return result._opts
-  }
 
   it("useUpdateModelPricingMutation calls useMutation", () => {
     useUpdateModelPricingMutation()
@@ -544,8 +537,8 @@ describe("admin mutation hooks", () => {
   })
 
   it("useUpdateModelPricingMutation onSuccess invalidates admin.models", () => {
-    const opts = captureMutationOpts(useUpdateModelPricingMutation)
-    opts.onSuccess()
+    const opts = captureMutation(mockUseMutation, useUpdateModelPricingMutation)
+    opts.onSuccess(undefined, { modelId: "m1", pricing: {} }, undefined)
     expect(mockInvalidateQueries).toHaveBeenCalledWith({
       queryKey: ["admin", "models"],
     })
@@ -557,8 +550,8 @@ describe("admin mutation hooks", () => {
   })
 
   it("useAdminAdjustCreditsMutation onSuccess invalidates users and userTransactions", () => {
-    const opts = captureMutationOpts(useAdminAdjustCreditsMutation)
-    opts.onSuccess(undefined, { userId: "u1", amount: 10, type: "topup" })
+    const opts = captureMutation(mockUseMutation, useAdminAdjustCreditsMutation)
+    opts.onSuccess(undefined, { userId: "u1", amount: 10, creditType: "topup", description: "", adminUserId: "admin-1" }, undefined)
     expect(mockInvalidateQueries).toHaveBeenCalledWith({
       queryKey: ["admin", "users"],
     })
@@ -573,8 +566,8 @@ describe("admin mutation hooks", () => {
   })
 
   it("useResolveReportMutation onSuccess invalidates reports, reportCount, and gallery", () => {
-    const opts = captureMutationOpts(useResolveReportMutation)
-    opts.onSuccess()
+    const opts = captureMutation(mockUseMutation, useResolveReportMutation)
+    opts.onSuccess(undefined, { reportId: "r1", action: "dismiss" }, undefined)
     expect(mockInvalidateQueries).toHaveBeenCalledWith({
       queryKey: ["admin", "reports"],
     })
@@ -587,40 +580,40 @@ describe("admin mutation hooks", () => {
   })
 
   it("useCreateAlertMutation onSuccess invalidates admin.alerts", () => {
-    const opts = captureMutationOpts(useCreateAlertMutation)
-    opts.onSuccess()
+    const opts = captureMutation(mockUseMutation, useCreateAlertMutation)
+    opts.onSuccess(undefined, {}, undefined)
     expect(mockInvalidateQueries).toHaveBeenCalledWith({
       queryKey: ["admin", "alerts"],
     })
   })
 
   it("useUpdateAlertMutation onSuccess invalidates admin.alerts", () => {
-    const opts = captureMutationOpts(useUpdateAlertMutation)
-    opts.onSuccess()
+    const opts = captureMutation(mockUseMutation, useUpdateAlertMutation)
+    opts.onSuccess(undefined, { id: "alert-1" }, undefined)
     expect(mockInvalidateQueries).toHaveBeenCalledWith({
       queryKey: ["admin", "alerts"],
     })
   })
 
   it("useDeleteAlertMutation onSuccess invalidates admin.alerts", () => {
-    const opts = captureMutationOpts(useDeleteAlertMutation)
-    opts.onSuccess()
+    const opts = captureMutation(mockUseMutation, useDeleteAlertMutation)
+    opts.onSuccess(undefined, "alert-1", undefined)
     expect(mockInvalidateQueries).toHaveBeenCalledWith({
       queryKey: ["admin", "alerts"],
     })
   })
 
   it("useAdminChangeTierMutation onSuccess invalidates admin users", () => {
-    const opts = captureMutationOpts(useAdminChangeTierMutation)
-    opts.onSuccess()
+    const opts = captureMutation(mockUseMutation, useAdminChangeTierMutation)
+    opts.onSuccess(undefined, { userId: "u1", tier: "pro" }, undefined)
     expect(mockInvalidateQueries).toHaveBeenCalledWith({
       queryKey: ["admin", "users"],
     })
   })
 
   it("useAdminChangeStorageMutation onSuccess invalidates admin users and billing storage", () => {
-    const opts = captureMutationOpts(useAdminChangeStorageMutation)
-    opts.onSuccess(undefined, { userId: "u5", storageLimitBytes: 1024 })
+    const opts = captureMutation(mockUseMutation, useAdminChangeStorageMutation)
+    opts.onSuccess(undefined, { userId: "u5", storageLimitBytes: 1024 }, undefined)
     expect(mockInvalidateQueries).toHaveBeenCalledWith({
       queryKey: ["admin", "users"],
     })
@@ -630,8 +623,8 @@ describe("admin mutation hooks", () => {
   })
 
   it("useAdminChangeRoleMutation onSuccess invalidates admin users", () => {
-    const opts = captureMutationOpts(useAdminChangeRoleMutation)
-    opts.onSuccess()
+    const opts = captureMutation(mockUseMutation, useAdminChangeRoleMutation)
+    opts.onSuccess(undefined, { userId: "u1", role: "admin" }, undefined)
     expect(mockInvalidateQueries).toHaveBeenCalledWith({
       queryKey: ["admin", "users"],
     })

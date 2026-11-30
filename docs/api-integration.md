@@ -476,7 +476,13 @@ options, and a reference clip the user supplies at its longest. A UGC video is
 priced again for each combination, so a script length or language the user can
 choose counts at its priciest. Up to 256
 combinations are priced one by one; past that, each other field is taken at its
-priciest value for each model. The `max*` fields appear on the browse, detail and
+priciest value for each model. A video node whose model's route cannot take its
+request, at the saved settings or for any choice the user can make (for example an
+exposed length that offers Auto on a model whose route takes only set lengths), is
+never listed: the publish is refused with that request's
+`422 route_cannot_take_request` (`503` when the model cannot run at all right now)
+and its `reason`, and nothing is written. Remove the choice the route does not take
+(restrict the field's values), then publish again. The `max*` fields appear on the browse, detail and
 app-page responses only when they differ from "from"; a version published before
 the range existed carries none until it is republished or backfilled.
 `estimatedCreditsIsEstimate: true` (browse, detail, app page, your own apps
@@ -2142,7 +2148,7 @@ All errors share the same shape:
 | 409 | `batch_in_progress` | — | A batch route (an [image batch](#4g-several-images-in-one-call-count-models); `/v1/generate-character`, `/v1/generate-creature`, `/v1/generate-location` and `/v1/generate-object` with `count` 2 or more; `/v1/video-sfx` with `versions` 2 or more) received a second request with the same `Idempotency-Key` while another request is still creating the batch's jobs (or took the batch over from this one). Nothing more was created or charged by this request. Retry it shortly: it returns the same jobs. |
 | 422 | `idempotency_key_reused` | — | A batch route's `Idempotency-Key` already belongs to a different request: another route's jobs, or the same route's jobs for a different body while any still waits. Nothing is created, charged or queued. Send the same request again, or use a new key. (Use-case runs answer the same situation as a `409`, above.) |
 | 422 | `job_blocked` | — | A job policy or content guard registered by this deployment refused the generation before it ran. `message` is user-facing text written by the deployment's policy (or by the platform, when the policy supplies none) — show it as-is. No job was created and nothing was charged. The platform does not retry a refused request; whether the same request would be judged differently is the deployment's policy's business. Only occurs on deployments that register a job policy — see [deployment.md](./deployment.md#surface-profile-nodaro_surface_profile). Two bookkeeping inserts are the honest exception: the Suno voice-persona ownership rows and the connected-cloud LLM mirror row treat a block as best-effort — the operation proceeds and its row is simply not recorded — so a policy blocking one of those neither stops the call nor reaches you as a 422. |
-| 422 | `route_cannot_take_request` | `reason`, `identifier` | (Cloud edition only) A video request this deployment cannot run on the chosen model right now. It is refused, never sent anywhere else, and nothing is created, held or charged. `message` says why in words you can show as-is, and `reason` says it as a value: `draft_edit` (a draft cannot be an edit or an extension on this model right now: turn off draft, or try another model), `reference_unreadable` (a reference video could not be read: check that it is still available, for example that a temporary upload was not deleted), `size_or_length` (this resolution or length is not offered on the model right now) or `other` (try another model or setting). `identifier` is the credit id the request was priced under. The run route, `POST /v1/quote`, `POST /v1/credits/estimate-workflow`, the reference-video and Generate Video Pro estimates and a workflow run's node all answer the same refusal for the same request, so a quote that is refused this way would be refused by the run. Retrying the same request does not help: change the setting, the input or the model. |
+| 422 | `route_cannot_take_request` | `reason`, `identifier` | (Cloud edition only) A video request this deployment cannot run on the chosen model right now. It is refused, never sent anywhere else, and nothing is created, held or charged. `message` says why in words you can show as-is, and `reason` says it as a value: `draft_edit` (a draft cannot be an edit or an extension on this model right now: turn off draft, or try another model), `reference_unreadable` (a reference video could not be read: check that it is still available, for example that a temporary upload was not deleted), `size_or_length` (this resolution or length is not offered on the model right now) or `other` (try another model or setting). `identifier` is the credit id the request was priced under. The run route, `POST /v1/quote`, `POST /v1/credits/estimate-workflow`, the reference-video and Generate Video Pro estimates and a workflow run's node all answer the same refusal for the same request, so a quote that is refused this way would be refused by the run. So do the other estimates of a workflow with such a node — `POST /v1/component/estimate-credits`, `POST /v1/workflows/:id/render-final/estimate` and each use-case node's `…/estimate` — the checks a run makes before it starts: a run of named nodes that continues an execution (a Render final, a continue-from-failed), an app run's Retry (`POST /v1/app/:slug/runs/:runId/resume`, its `dryRun` quote included) and a use-case node's run and continue; and a publish (`POST /v1/apps/publish`, `POST /v1/templates/publish`) whose saved settings or any choice its user can make is refused. Nothing is created, held or written. `GET /v1/present/:token` and `GET /v1/api/schema` describe the workflow anyway, without its price (see [A model with no price yet](#a-model-with-no-price-yet-llm_model_unpriced)). Retrying the same request does not help: change the setting, the input or the model. |
 | 409 | `large_upload_unavailable` | — | `POST /v1/uploads/large/start` (or `/complete`) on a deployment that checks every upload's bytes with an upload policy: the large-upload lane would bypass it, so it is closed there. Send the file with `POST /v1/upload` instead. See [Large uploads straight to storage](#large-uploads-straight-to-storage). |
 | 422 | `media_too_long` | — | The file is longer than 30 minutes, the most media imported into the editor may be (`POST /v1/uploads/large/complete`, and `POST /v1/download-video` for a direct file whose header says so). A stored copy was removed and nothing was counted against storage. A direct file that turns out too long once downloaded fails the same way, on its progress stream. |
 | 422 | `media_too_large` | — | The file is over 10 GiB, the most a file imported into the editor may be (`POST /v1/uploads/large/start`, `POST /v1/download-video`). |
@@ -3622,8 +3628,11 @@ so a value the model doesn't support is ignored, never a 400:
   nothing else runs text-to-video at `aspectRatio` `16:9` (default), `21:9`,
   `4:3`, `1:1`, `3:4` or `9:16` (another ratio is moved to the nearest of
   them); `POST /v1/generate-video` with an `imageUrl` (and an optional
-  `endFrameUrl`) runs image-to-video — the clip starts on the image, keeps its
-  shape (`aspectRatio` is not sent) and ends on the end frame; and any
+  `endFrameUrl`) guides the clip with the image — it is not guaranteed to be
+  the clip's exact first frame: on the alternate route
+  ([Video route](features/video-route.md)), which takes no frame, the image
+  (and the end frame) joins the reference images and is named in the prompt
+  as the opening (and closing) frame; and any
   `referenceImageUrls` (≤ 10), `referenceVideoUrls` (≤ 5) or
   `referenceAudioUrls` (≤ 5) on either route runs reference-to-video at
   `aspectRatio`, with frames joining the reference images after yours and
@@ -3635,12 +3644,14 @@ so a value the model doesn't support is ignored, never a 400:
   (`too_many_references`, `video_format_unsupported`, `video_too_long`,
   `audio_too_short`, `audio_too_long`, `audio_total_too_long`). `duration`
   4–30, any whole second (default 5); `resolution` is always `1080p` (anything
-  else renders and bills 1080p); `seed` a whole number 0–2147483647 (anything
-  else, `-1` included, is left out); `prompt` up to 15,000 characters, quoted
+  else renders and bills 1080p); no seed (a `seed` sent is ignored, never
+  refused); `prompt` up to 15,000 characters, quoted
   text spoken as dialogue. Sound is made with the picture unless
   `sound: false` (or `generateAudio: false`), at the same price either way. A
-  `negativePrompt` is dropped. Priced per second (`magi-2:<N>s:1080p`); runs
-  on free credits as a 4 s clip.
+  `negativePrompt` is dropped. Priced per second of output video
+  (`magi-2:<N>s:1080p`) on either route: reference images, videos and audio
+  do not change the price (`POST /v1/quote` returns the run's own figure).
+  Runs on free credits as a 4 s clip. Not offered by Generate Video Pro.
 - **`grok-imagine-video-1.5`** (Grok Imagine 1.5) needs an `imageUrl`: it is
   the exact first frame. An `endFrameUrl` is the exact last frame, and the
   **same URL as both** makes a seamless loop. Up to **4** in-between frames go
@@ -4974,6 +4985,16 @@ are not registered and return 404.
 | `GET` | `/v1/credits/transactions` | `limit` (1–50, default 20), `cursor` (ISO timestamp for page-forward) | Return `{ data: Transaction[], nextCursor }`. Cursor is the `created_at` of the last row; pass it as `?cursor=` on the next request. `nextCursor` is `null` when there are no more rows. |
 | `GET` | `/v1/credits/usage-summary` | `from` / `to` (an ISO timestamp, or a date alone — `2026-10-01` is that whole UTC day; inclusive; default the last 30 days up to now; at most a year apart, else `400`), `bucket` (`day`, `week` or `month`; default `day`) | The period's usage summed for a billing screen: `{ data: UsageSummary }`. On a deployment-payer instance the billing account's own session only (`403 payer_balance_jwt_only` to its tokens). |
 
+**Prices.** `POST /v1/credits/model-costs` with `{ "models": [<identifier>, …] }`
+answers the credits each identifier is charged, as `{ data, missing, errors }`
+(public: prices are not per user). It takes 1 to 5000 identifiers in one call,
+so a page can ask for its whole price list at once (every length, size and
+sound setting of every model it offers) and price each change from memory;
+more than 5000 is a `400 validation_error`. An identifier with no price lands
+in `missing` and never fails the call. `GET /v1/credits/model-cost?model=<id>`
+answers one identifier. The SDK's `client.credits.modelCosts(ids)` sends up to
+5000 ([SDK reference](./sdk-reference.md)).
+
 **`UsageSummary`** (`GET /v1/credits/usage-summary`): `{ period: { from, to,
 bucket }, totals, mostUsed, byModel, byCategory, overTime, bySession,
 byWorkflow, truncated, partial }`. Personal money only: a workspace-paid run
@@ -5037,29 +5058,31 @@ app should not open it by itself twice in one visit. The count is kept on the
 account, so every app shares it. `popupSeen` is `!popupDue`, kept for apps
 written before `popupDue`.
 
-**In two parts.** A deployment may give the welcome credits in two equal parts,
-one for a yes to product emails and one for a yes to measurement cookies.
-`welcomeOffer` then also carries `parts: { email, measurement }`, each
-`{ credits, granted }`. Each part is paid once, on its own, and is kept when the
-consent is later withdrawn; an account that answered one is offered the other
-(`popupDue` follows the same rule). An account whose grant was made whole has no
-`parts`. `claim` takes `parts: ("email" | "measurement")[]`, the answers given
-(left out: the email answer alone; a value it cannot read is a `400`), records
-each as its own consent, and answers `parts` with `credits` as what this claim
-added. `POST /v1/consent/measurement` with `{ granted, sourceApp?, locale? }`
-records a change of the measurement choice from a signed-in browser session.
+The welcome credits are one figure, for a yes to product emails; nothing is
+ever given for a yes to cookies or measurement. `POST /v1/consent/measurement`
+with `{ granted, sourceApp?, locale? }` records a change of the
+measurement-cookie choice on the account, from a signed-in browser session, and
+moves no credits.
 
 `GET /v1/consent/region` (no credential) answers which privacy choices the
-visitor is asked for: `{ mode, recording }`, where `mode` is `"in"` (nothing
-optional before a yes), `"no"` (a notice on entry) or `"out"` (everything can be
-turned off), and `recording` says whether page recording may start without a
-yes. A place that is not known answers `"in"`.
+visitor is asked for: `{ mode, recording, emailDefault }`, where `mode` is
+`"in"` (nothing optional before a yes), `"no"` (a notice on entry) or `"out"`
+(everything can be turned off), and `recording` says whether page recording may
+start without a yes. A place that is not known answers `"in"`. `emailDefault`
+says whether an "email me" box (the sign-in window's) starts ticked for this
+visitor: `"off"` where a yes to marketing email must be given by the person
+(by default the places `mode` asks first, Israel, all of Canada and
+Australia; an administrator may set another list of two-letter country codes,
+`welcome_email_optin_off_countries`, which replaces it whole and cannot be
+empty) and wherever the place is not known,
+`"on"` elsewhere. A server released before it leaves `emailDefault` out: read
+that as `"off"`.
 
 Two writes answer the offer:
 
 | Method | Path | Body | Purpose |
 |---|---|---|---|
-| `POST` | `/v1/credits/welcome-offer/claim` | `{ sourceApp?, locale?, browserKey?, deviceKey? }` (all optional; a malformed value is stored as absent, never a 400) | The user's "yes": records the marketing-email consent, then claims the free signup grant with it. `locale` is the interface language the yes was given in — the id of a language Nodaro ships (`"en"`, `"ja"`, `"pt-BR"`, …), matched exactly and case-sensitively, so `"en-US"` or `"pt-br"` is stored as absent; it is recorded with the consent as the language of the latest one. Returns `{ consent: "granted", grant, credits }` — `grant` is where the free grant stands afterwards — `"granted"` (the grant has landed: this claim topped the subscription credits up to `credits`, or it had landed before), `"withheld"` (the abuse checks refused it), `"revoked"` (taken back earlier; the claim moves nothing) or `"unclaimed"` (nothing moved, e.g. the consent was not yet visible to the claim — treat it as a failure and let the user retry). `credits` is the grant's figure: a grant tops the subscription credits UP TO it, it is not added on top. An account already decided only has its consent recorded; when it was already granted, `credits` is what it was given, which can be more than a claim grants today. Rate limited to 10 a minute. |
+| `POST` | `/v1/credits/welcome-offer/claim` | `{ sourceApp?, locale?, browserKey?, deviceKey?, source?, preTicked? }` (all optional; a malformed `sourceApp`, `locale` or key is stored as absent, never a 400; a `parts` list that does not name `"email"` is refused with `400` and records nothing). `source: "sign-in-checkbox"` with `preTicked: boolean` says the yes came from the sign-in window's "email me" box, and whether the box was ticked as the window opened; both are recorded with the consent. Such a claim never opts in a person who already answered about email (the popup's "Maybe later", a close of the popup from before "Maybe later" was recorded apart, or product emails declined or withdrawn, including one written while the claim runs): it records nothing, claims nothing and answers `{ consent: "unchanged", grant, credits }`. `preTicked: true` is taken only where the box may start ticked for the request's place (`emailDefault: "on"`); elsewhere, and where the place is not known, the claim is `"unchanged"` too. A person whose yes is already on record keeps that record, and the claim goes on. Any other `source`, `source` without a boolean `preTicked`, or `preTicked` without `source` is a `400` that records nothing | The user's "yes": records the marketing-email consent, then claims the free signup grant with it. `locale` is the interface language the yes was given in — the id of a language Nodaro ships (`"en"`, `"ja"`, `"pt-BR"`, …), matched exactly and case-sensitively, so `"en-US"` or `"pt-br"` is stored as absent; it is recorded with the consent as the language of the latest one. Returns `{ consent: "granted", grant, credits }` (`"unchanged"` for a box's claim that met an earlier answer, above) — `grant` is where the free grant stands afterwards — `"granted"` (the grant has landed: this claim topped the subscription credits up to `credits`, or it had landed before), `"withheld"` (the abuse checks refused it), `"revoked"` (taken back earlier; the claim moves nothing) or `"unclaimed"` (nothing moved, e.g. the consent was not yet visible to the claim — treat it as a failure and let the user retry). `credits` is the grant's figure: a grant tops the subscription credits UP TO it, it is not added on top. An account already decided only has its consent recorded; when it was already granted, `credits` is what it was given, which can be more than a claim grants today. Rate limited to 10 a minute. |
 | `POST` | `/v1/credits/welcome-offer/seen` | `{ event?: "shown" \| "later" }` | What happened to the popup. `"shown"`: it opened by itself; this counts one showing while the popup is due, and nothing otherwise (a second one within 24 hours, after "Maybe later", after the third; still `200`). `"later"`: the user answered "Maybe later", and the popup does not open by itself again. No body, or an `event` that is neither, is read as `"later"`, which is what apps written before the event send on any close. A close without an answer is reported by not calling this. Returns `{ ok: true }`. Rate limited to 10 a minute. |
 
 Both are **browser session only**: the consent is a person's choice in a
@@ -5385,6 +5408,17 @@ omitted and `estimatedCostUnpriced: { reason: "llm_model_unpriced", modelId, mes
 `estimatedCreditsUnpriced` in the same shape. On a deployment running the
 tier-pricing rollback (`LLM_TIER_PRICING_ROLLBACK`), every model has a tier
 price and none of this applies.
+
+The same two routes do the same for a video node whose model's route cannot
+take its request ([`route_cannot_take_request`](#8-error-envelope), for
+example a routed model left on Auto length): the price is omitted and
+`estimatedCostUnpriced` / `estimatedCreditsUnpriced` is
+`{ reason: "route_cannot_take_request", refusal, identifier, message }`, where
+`refusal` is the refusal's own `reason` (`draft_edit`, `reference_unreadable`,
+`size_or_length`, `unavailable` or `other`), `identifier` the credit id the
+request was priced under and `message` the sentence the run's refusal says.
+So `estimatedCost` / `estimatedCredits` can be absent: show no price, and the
+reason if you like.
 
 ## 12b. Billing surface
 
@@ -5791,7 +5825,7 @@ Send `{}` (no draft) for the lowest price any draft can finalize for, returned w
 
 ### Seedance reference-video estimates
 
-`POST /v1/credits/seedance-ref-estimate` returns the credits a Seedance 2 or Kling 4.0 generation with reference video(s) reserves (`seedance-2`, `seedance-2-fast`, `seedance-2-mini`, `seedance-2-5`, `kling-4`, `kling-4-flash`) — Generate Video with reference videos wired, or Video to Video's Seedance 2.5 Edit lane, whose source clip is reference video 1. Such a run is billed for the reference clips' seconds plus the output seconds (on `kling-4` and `kling-4-flash`, the output plus the longer of the output and the clips), so the price depends on the clips' real lengths: the server measures them and prices them exactly as the run's reservation does. It reads prices without creating a job or reserving credits. Cloud only; requires authentication; rate-limited to 60 requests a minute.
+`POST /v1/credits/seedance-ref-estimate` returns the credits a Seedance 2 or Kling 4.0 generation with reference video(s) reserves (`seedance-2`, `seedance-2-fast`, `seedance-2-mini`, `seedance-2-5`, `kling-4`, `kling-4-flash`) — Generate Video with reference videos wired, or Video to Video's Seedance 2.5 Edit lane, whose source clip is reference video 1. Such a run is billed for the reference clips' seconds plus the output seconds (on `kling-4` and `kling-4-flash`, the output plus the longer of the output and the clips), so the price depends on the clips' real lengths: the server measures them and prices them exactly as the run's reservation does. It also prices `magi-2` with reference video(s), though a MAGI-2 run is priced per second of output video on either route and its reference videos do not change the price: the answer is the price of its output length. It reads prices without creating a job or reserving credits. Cloud only; requires authentication; rate-limited to 60 requests a minute.
 
 ```json
 {"provider":"seedance-2-5","resolution":"720p","duration":8,"referenceVideoUrls":["https://…/clip.mp4"]}
@@ -5799,7 +5833,7 @@ Send `{}` (no draft) for the lowest price any draft can finalize for, returned w
 
 | Field | Type | Meaning |
 |---|---|---|
-| `provider` | string | A Seedance 2 model, `kling-4` or `kling-4-flash`. Any other model is a `400 validation_error` whose message names the models that qualify (Seedance 2, Kling 4.0, Kling 4.0 Flash). |
+| `provider` | string | A Seedance 2 model, `kling-4`, `kling-4-flash`, `gemini-omni-flash-1-2` or `magi-2`. Any other model is a `400 validation_error` whose message names the models this estimate prices. |
 | `resolution` | string? | As the run sends it; omitted = the model's default. |
 | `duration` | number? | Output seconds; `-1` = Auto, priced as the run reserves it: the longest clip's length rounded up to a whole second plus one second (never above the model's longest clip), or the model's longest clip while a clip is unmeasured or unknown, or when `referenceTaskType` is `reference`. Omitted = the model's default. |
 | `draft` | boolean? | Seedance 2.5 Draft: priced at 480p. |
@@ -6549,6 +6583,17 @@ the job fails as any run does, with nothing delivered. A whole result has no
 job lists, the status routes, webhooks) and the MCP job tools, which also say
 it in words.
 
+**A result in which nothing changed.** Where Nodaro checks it, a completed run
+whose video came back in effect a copy of its clip, although the request asked
+for a change, is not charged for its video (the run's `creditsCharged`, or
+the job's charge, says what was), and its `output_data` carries
+`unchanged` beside `videoUrl`: `{ "message": "<one English sentence to show the
+person>" }`. A run you made directly gets your own clip back, and the sentence
+says to describe the change differently. A trend run keeps its result, and the
+sentence says the person could not be put in the video and to try another photo.
+A result that changed has no `unchanged`. Such a draft has no Full Quality
+(`409 unchanged_no_full_quality`).
+
 **Flash choices.** Where Nodaro offers it, each engine also has a Flash
 choice beside it: `"nodaro-prism-flash"` (Nodaro Prism Flash) and
 `"nodaro-pulse-flash"` (Nodaro Pulse Flash). Each one runs its engine on the faster,
@@ -7295,6 +7340,7 @@ Refusals, all before anything is charged (bodies are
 | `409` | `full_quality_pending` | **Not final — try again later** (`retryable: true`): an earlier try's 1080p render of this draft is being reviewed (try again once the review ends), or has not started yet. |
 | `409` | `full_quality_unavailable` | **Final:** the run cannot be finished at Full Quality — nothing kept to re-render, no readable completion time, or the 1080p finalize refuses this draft. On the start only, also when every try failed ("failed too many times") or no try can be started for this run. |
 | `409` | `long_clip_no_full_quality` | The run was a clip longer than 30 s made in parts (see Long clips above): it has no Full Quality yet. Run it again at the resolution you want. |
+| `409` | `unchanged_no_full_quality` | The draft's video came back unchanged (its `output_data.unchanged`; a trend run's `unchanged`): there is nothing to finish. Run it again with the change described differently, or, for a trend run, with another photo. |
 | `410` | `draft_expired` | More than 7 days after the draft completed, or the draft can no longer be finished at Full Quality. |
 | `422` | `job_blocked` | The request was blocked by the job policy (start only). |
 | `503` | `job_read_failed` | The draft could not be read just now (`retryable: true`); try again. |
@@ -7562,6 +7608,16 @@ Each run carries its `engine` (`"nodaro-prism"` or `"nodaro-pulse"`) and
 `draft: true`) has `fullQualityUntil` (the end of its 7 days) and can be
 finished at [Full Quality](#full-quality). A plain run and every Nodaro
 Pulse run have `fullQualityUntil: null`.
+
+A completed run whose video came back unchanged carries `unchanged`, with
+one English sentence to show the person, for example
+`"unchanged": { "message": "We couldn't put you in this video. You weren't charged; try another photo." }`.
+The person could not be put in the video, and its video was not charged
+(`creditsCharged` says what the run was). Such a draft has `fullQualityUntil: null`: there is nothing to finish
+(asking anyway is refused `409 unchanged_no_full_quality`). Every other run
+has no `unchanged` key. It is read from the run's job, whose `output_data`
+carries the same `unchanged` (see
+[A result in which nothing changed](#13f-video-remake-cloud-edition)).
 
 A run's `creditsCharged` is what the whole run cost once settled: its own
 charge plus every step it ran (the reference preparation, the mask, the

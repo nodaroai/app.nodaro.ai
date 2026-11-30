@@ -25,7 +25,7 @@ import { loopVideoRepeatCount } from "@/lib/loop-video-count"
 function LoopVideoNodeComponent({ id, data, selected }: NodeProps) {
   const t = useT()
   const nodeData = data as LoopVideoData
-  const credits = useVideoUtilityCredits({ id, type: "loop-video", data: nodeData } as any)
+  const credits = useVideoUtilityCredits({ id, type: "loop-video", data: nodeData })
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData)
   const runSingleNode = useWorkflowStore((s) => s.runSingleNode)
   const selectNode = useWorkflowStore((s) => s.selectNode)

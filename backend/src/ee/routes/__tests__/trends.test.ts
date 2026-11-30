@@ -2582,6 +2582,25 @@ describe("GET /v1/trends/runs", () => {
     expect(draft.fullQualityUntil).toEqual(expect.any(String))
   })
 
+  it("a draft whose video came back unchanged (decided 2026-11-30) says so, with the engine's sentence, and has no Full Quality", async () => {
+    const SENTENCE = "We couldn't put you in this video. You weren't charged; try another photo."
+    const CHANGED = "00000000-0000-4000-8000-0000000000ea"
+    feed([
+      jobRow(DRAFT_JOB, {
+        input_data: runInput({ resolution: "480p", draft: true }),
+        output_data: { videoUrl: `https://out.example/${DRAFT_JOB}.mp4`, __castSwapChildJobId: "child-1", unchanged: { message: SENTENCE } },
+      }),
+      jobRow(CHANGED, { input_data: runInput({ resolution: "480p", draft: true }), created_at: "2026-10-19T10:00:00.000000+00:00" }),
+    ])
+    const res = await app.inject({ method: "GET", url: "/v1/trends/runs", headers: as() })
+    expect(res.statusCode).toBe(200)
+    const [unchanged, changed] = res.json().data
+    expect(unchanged).toMatchObject({ jobId: DRAFT_JOB, draft: true, videoUrl: `https://out.example/${DRAFT_JOB}.mp4`, unchanged: { message: SENTENCE }, fullQualityUntil: null })
+    expect(changed).not.toHaveProperty("unchanged")
+    expect(changed.fullQualityUntil).toEqual(expect.any(String))
+    expectNoHidden(res.body)
+  })
+
   it("a Full Quality version whose draft was deleted is still listed, with its own result and charge", async () => {
     feed(
       [jobRow(FQ_JOB, { input_data: runInput({ fullQualityOf: DRAFT_JOB, resolution: "1080p", draft: false, __draftJobId: DRAFT_JOB }) })],

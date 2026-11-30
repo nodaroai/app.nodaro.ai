@@ -1,5 +1,15 @@
 import { describe, it, expect, vi } from "vitest"
 import { render, screen } from "@testing-library/react"
+import type { ComponentProps } from "react"
+import type * as XyFlow from "@xyflow/react"
+import type { NodeProps } from "@xyflow/react"
+import type * as PopoverUi from "@/components/ui/popover"
+import type * as BaseNodeModule from "../base-node"
+import type * as RunNodeButtonModule from "../run-node-button"
+import type { SubWorkflowData, SubWorkflowInputData, SubWorkflowOutputData } from "@/types/nodes"
+import { dataFactory, nodeProps } from "@/test-utils/typed-mocks"
+
+const { workflowStoreSplit } = await vi.hoisted(() => import("@/test-utils/typed-mocks-nodes"))
 
 // ---------------------------------------------------------------------------
 // Mocks — all declared before component imports
@@ -9,11 +19,11 @@ vi.mock("@xyflow/react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@xyflow/react")>()
   return {
     ...actual,
-    Handle: ({ type, position, id }: any) => (
+    Handle: ({ type, position, id }: ComponentProps<typeof XyFlow.Handle>) => (
       <div data-testid={`handle-${type}-${id}`} data-type={type} data-position={position} />
     ),
     NodeResizer: () => null,
-    NodeToolbar: ({ children }: any) => <div data-testid="node-toolbar">{children}</div>,
+    NodeToolbar: ({ children }: ComponentProps<typeof XyFlow.NodeToolbar>) => <div data-testid="node-toolbar">{children}</div>,
     useStore: vi.fn(() => 1),
     useNodeId: vi.fn(() => "test-node"),
     useReactFlow: vi.fn(() => ({ getNodes: vi.fn(() => []), getEdges: vi.fn(() => []), setNodes: vi.fn(), setEdges: vi.fn() })),
@@ -23,10 +33,10 @@ vi.mock("@xyflow/react", async (importOriginal) => {
 })
 
 vi.mock("@/components/ui/popover", () => ({
-  Popover: ({ children }: any) => <>{children}</>,
-  PopoverAnchor: ({ children }: any) => <>{children}</>,
+  Popover: ({ children }: ComponentProps<typeof PopoverUi.Popover>) => <>{children}</>,
+  PopoverAnchor: ({ children }: ComponentProps<typeof PopoverUi.PopoverAnchor>) => <>{children}</>,
   PopoverContent: () => null,
-  PopoverTrigger: ({ children }: any) => <>{children}</>,
+  PopoverTrigger: ({ children }: ComponentProps<typeof PopoverUi.PopoverTrigger>) => <>{children}</>,
 }))
 
 vi.mock("@/hooks/use-handle-connections", () => ({
@@ -34,7 +44,17 @@ vi.mock("@/hooks/use-handle-connections", () => ({
 }))
 
 vi.mock("../base-node", () => ({
-  BaseNode: ({ children, label, category, credits, id, isRunning, handles, toolbarActions, topToolbarContent }: any) => (
+  BaseNode: ({
+    children,
+    label,
+    category,
+    credits,
+    id,
+    isRunning,
+    handles,
+    toolbarActions,
+    topToolbarContent,
+  }: ComponentProps<typeof BaseNodeModule.BaseNode>) => (
     <div
       data-testid="base-node"
       data-label={label}
@@ -43,7 +63,7 @@ vi.mock("../base-node", () => ({
       data-id={id}
       data-is-running={isRunning}
     >
-      {handles?.filter((h: any) => !h.external).map((h: any) => (
+      {handles?.filter((h) => !h.external).map((h) => (
         <div
           key={`${h.type}-${h.id}`}
           data-testid={`handle-${h.type}-${h.id}`}
@@ -60,8 +80,8 @@ vi.mock("../base-node", () => ({
 }))
 
 vi.mock("../run-node-button", () => ({
-  RunNodeButton: (props: any) => (
-    <div data-testid="run-node-button" data-credits={props.credits} data-node-id={props.nodeId} />
+  RunNodeButton: ({ credits, nodeId }: ComponentProps<typeof RunNodeButtonModule.RunNodeButton>) => (
+    <div data-testid="run-node-button" data-credits={credits} data-node-id={nodeId} />
   ),
 }))
 
@@ -72,16 +92,15 @@ vi.mock("lucide-react", async (importOriginal) => {
 
 vi.mock("@/hooks/use-workflow-store", () => ({
   EXECUTION_DATA_KEYS: new Set(["executionStatus"]),
-  useWorkflowStore: Object.assign(
-    (selector: any) =>
-      selector({
-        updateNodeData: () => {},
-        runSingleNode: () => {},
-        nodes: [],
-        edges: [],
-        projectId: "test-project",
-      }),
-    { getState: () => ({ nodes: [], edges: [], projectId: "test-project" }) },
+  useWorkflowStore: workflowStoreSplit(
+    {
+      updateNodeData: () => {},
+      runSingleNode: () => {},
+      nodes: [],
+      edges: [],
+      projectId: "test-project",
+    },
+    { nodes: [], edges: [], projectId: "test-project" },
   ),
 }))
 
@@ -109,34 +128,47 @@ import { SubWorkflowNode } from "../sub-workflow-node"
 // Helpers
 // ---------------------------------------------------------------------------
 
-function renderInputNode(overrides: Record<string, unknown> = {}) {
-  const defaultProps = {
-    id: "sw-input-1",
-    data: { label: "Sub-Workflow Input" },
-    selected: false,
-    ...overrides,
-  } as any
-  return render(<SubWorkflowInputNode {...defaultProps} />)
+// Each helper's `data` replaces the default whole; each case builds it from
+// the node's factory. The fields a type requires that a case leaves out take
+// the value the node reads as "not set" (its defaultData's, but no ports).
+
+const inputData = dataFactory<SubWorkflowInputData>({
+  label: "Sub-Workflow Input",
+  // required by SubWorkflowInputData, absent from this test's defaults
+  routeId: "",
+  ports: [],
+})
+
+const outputData = dataFactory<SubWorkflowOutputData>({
+  label: "Sub-Workflow Output",
+  // required by SubWorkflowOutputData, absent from this test's defaults
+  routeId: "",
+  ports: [],
+  visibleOutputPortId: "",
+})
+
+const subWorkflowData = dataFactory<SubWorkflowData>({
+  label: "Sub-Workflow",
+  // required by SubWorkflowData, absent from this test's defaults: as in the
+  // sub-workflow node's defaultData
+  referencedWorkflowId: "",
+  referencedWorkflowName: "",
+  selectedRouteId: "",
+  routeSnapshot: null,
+  fieldMappings: {},
+  executionStatus: "idle",
+})
+
+function renderInputNode(overrides: Partial<NodeProps> & { data?: SubWorkflowInputData } = {}) {
+  return render(<SubWorkflowInputNode {...nodeProps({ id: "sw-input-1", type: "sub-workflow-input", data: inputData(), selected: false, ...overrides })} />)
 }
 
-function renderOutputNode(overrides: Record<string, unknown> = {}) {
-  const defaultProps = {
-    id: "sw-output-1",
-    data: { label: "Sub-Workflow Output" },
-    selected: false,
-    ...overrides,
-  } as any
-  return render(<SubWorkflowOutputNode {...defaultProps} />)
+function renderOutputNode(overrides: Partial<NodeProps> & { data?: SubWorkflowOutputData } = {}) {
+  return render(<SubWorkflowOutputNode {...nodeProps({ id: "sw-output-1", type: "sub-workflow-output", data: outputData(), selected: false, ...overrides })} />)
 }
 
-function renderSubWorkflowNode(overrides: Record<string, unknown> = {}) {
-  const defaultProps = {
-    id: "sw-1",
-    data: { label: "Sub-Workflow" },
-    selected: false,
-    ...overrides,
-  } as any
-  return render(<SubWorkflowNode {...defaultProps} />)
+function renderSubWorkflowNode(overrides: Partial<NodeProps> & { data?: SubWorkflowData } = {}) {
+  return render(<SubWorkflowNode {...nodeProps({ id: "sw-1", type: "sub-workflow", data: subWorkflowData(), selected: false, ...overrides })} />)
 }
 
 // ---------------------------------------------------------------------------
@@ -157,19 +189,19 @@ describe("SubWorkflowInputNode", () => {
   })
 
   it("shows placeholder when no ports", () => {
-    renderInputNode({ data: { label: "Input", ports: [] } })
+    renderInputNode({ data: inputData({ label: "Input", ports: [] }) })
     expect(screen.getByText("Click to add ports...")).toBeInTheDocument()
   })
 
   it("renders port names with media types and colored dots", () => {
     renderInputNode({
-      data: {
+      data: inputData({
         label: "Input",
         ports: [
           { id: "p1", name: "Image In", mediaType: "image" },
           { id: "p2", name: "Text In", mediaType: "text" },
         ],
-      },
+      }),
     })
     expect(screen.getByText("Image In")).toBeInTheDocument()
     expect(screen.getByText("Text In")).toBeInTheDocument()
@@ -179,10 +211,10 @@ describe("SubWorkflowInputNode", () => {
 
   it("creates source handles for ports", () => {
     renderInputNode({
-      data: {
+      data: inputData({
         label: "Input",
         ports: [{ id: "p1", name: "Image", mediaType: "image" }],
-      },
+      }),
     })
     const handle = screen.getAllByTestId(/handle-(source|target)-p1/)[0]
     expect(handle).toHaveAttribute("data-type", "source")
@@ -190,7 +222,7 @@ describe("SubWorkflowInputNode", () => {
   })
 
   it("shows fallback handle when no ports", () => {
-    renderInputNode({ data: { label: "Input", ports: [] } })
+    renderInputNode({ data: inputData({ label: "Input", ports: [] }) })
     const handle = screen.getAllByTestId("handle-source-out")[0]
     expect(handle).toHaveAttribute("data-type", "source")
   })
@@ -214,51 +246,51 @@ describe("SubWorkflowOutputNode", () => {
   })
 
   it("shows placeholder when no ports", () => {
-    renderOutputNode({ data: { label: "Output", ports: [] } })
+    renderOutputNode({ data: outputData({ label: "Output", ports: [] }) })
     expect(screen.getByText("Click to add ports...")).toBeInTheDocument()
   })
 
   it("renders port names", () => {
     renderOutputNode({
-      data: {
+      data: outputData({
         label: "Output",
         ports: [{ id: "p1", name: "Video Out", mediaType: "video" }],
-      },
+      }),
     })
     expect(screen.getByText("Video Out")).toBeInTheDocument()
   })
 
   it("shows (visible) marker for visibleOutputPortId", () => {
     renderOutputNode({
-      data: {
+      data: outputData({
         label: "Output",
         ports: [
           { id: "p1", name: "Video Out", mediaType: "video" },
           { id: "p2", name: "Audio Out", mediaType: "audio" },
         ],
         visibleOutputPortId: "p1",
-      },
+      }),
     })
     expect(screen.getByText("(visible)")).toBeInTheDocument()
   })
 
   it("shows Preview label for visible port", () => {
     renderOutputNode({
-      data: {
+      data: outputData({
         label: "Output",
         ports: [{ id: "p1", name: "Result", mediaType: "image" }],
         visibleOutputPortId: "p1",
-      },
+      }),
     })
     expect(screen.getByText("Preview: Result")).toBeInTheDocument()
   })
 
   it("creates target handles for ports", () => {
     renderOutputNode({
-      data: {
+      data: outputData({
         label: "Output",
         ports: [{ id: "p1", name: "In", mediaType: "text" }],
-      },
+      }),
     })
     const handle = screen.getAllByTestId(/handle-(source|target)-p1/)[0]
     expect(handle).toHaveAttribute("data-type", "target")
@@ -284,35 +316,35 @@ describe("SubWorkflowNode", () => {
   })
 
   it("shows 'Select a workflow...' placeholder when no referencedWorkflowId", () => {
-    renderSubWorkflowNode({ data: { label: "Sub-Workflow" } })
+    renderSubWorkflowNode({ data: subWorkflowData({ label: "Sub-Workflow" }) })
     expect(screen.getByText("Select a workflow...")).toBeInTheDocument()
   })
 
   it("shows workflow name when referenced", () => {
     renderSubWorkflowNode({
-      data: {
+      data: subWorkflowData({
         label: "Sub-Workflow",
         referencedWorkflowId: "wf-1",
         referencedWorkflowName: "My Awesome Workflow",
-      },
+      }),
     })
     expect(screen.getByText("My Awesome Workflow")).toBeInTheDocument()
   })
 
   it("shows 'Unnamed' when referencedWorkflowName is empty", () => {
     renderSubWorkflowNode({
-      data: {
+      data: subWorkflowData({
         label: "Sub-Workflow",
         referencedWorkflowId: "wf-1",
         referencedWorkflowName: "",
-      },
+      }),
     })
     expect(screen.getByText("Unnamed")).toBeInTheDocument()
   })
 
   it("shows route label when routeSnapshot is set", () => {
     renderSubWorkflowNode({
-      data: {
+      data: subWorkflowData({
         label: "Sub-Workflow",
         referencedWorkflowId: "wf-1",
         referencedWorkflowName: "My WF",
@@ -323,20 +355,20 @@ describe("SubWorkflowNode", () => {
           outputPorts: [],
           visibleOutputPortId: "",
         },
-      },
+      }),
     })
     expect(screen.getByTestId("base-node")).toHaveAttribute("data-label", "Process Image")
   })
 
   it("shows progress bar when running", () => {
     const { container } = renderSubWorkflowNode({
-      data: {
+      data: subWorkflowData({
         label: "Sub-Workflow",
         referencedWorkflowId: "wf-1",
         referencedWorkflowName: "WF",
         executionStatus: "running",
         subWorkflowProgress: { currentNode: "gen-1", completed: 2, total: 5 },
-      },
+      }),
     })
     expect(screen.getByText("2/5")).toBeInTheDocument()
     // Progress bar exists
@@ -345,20 +377,20 @@ describe("SubWorkflowNode", () => {
 
   it("shows error message when failed", () => {
     renderSubWorkflowNode({
-      data: {
+      data: subWorkflowData({
         label: "Sub-Workflow",
         referencedWorkflowId: "wf-1",
         referencedWorkflowName: "WF",
         executionStatus: "failed",
         errorMessage: "Circular reference detected",
-      },
+      }),
     })
     expect(screen.getByText("Circular reference detected")).toBeInTheDocument()
   })
 
   it("shows image preview when completed with visible output", () => {
     renderSubWorkflowNode({
-      data: {
+      data: subWorkflowData({
         label: "Sub-Workflow",
         referencedWorkflowId: "wf-1",
         referencedWorkflowName: "WF",
@@ -371,14 +403,14 @@ describe("SubWorkflowNode", () => {
           visibleOutputPortId: "p1",
         },
         outputResults: { p1: "https://example.com/result.png" },
-      },
+      }),
     })
     const img = screen.getByAltText("Output")
     expect(img).toHaveAttribute("src", "https://example.com/result.png")
   })
 
   it("shows fallback handles when no routeSnapshot", () => {
-    renderSubWorkflowNode({ data: { label: "Sub-Workflow" } })
+    renderSubWorkflowNode({ data: subWorkflowData({ label: "Sub-Workflow" }) })
     expect(screen.getAllByTestId("handle-target-in")[0]).toHaveAttribute("data-type", "target")
     expect(screen.getAllByTestId("handle-source-out")[0]).toHaveAttribute("data-type", "source")
   })
@@ -392,7 +424,7 @@ describe("SubWorkflowNode", () => {
 
   it("shows dynamic handles from routeSnapshot", () => {
     renderSubWorkflowNode({
-      data: {
+      data: subWorkflowData({
         label: "Sub-Workflow",
         referencedWorkflowId: "wf-1",
         referencedWorkflowName: "WF",
@@ -403,7 +435,7 @@ describe("SubWorkflowNode", () => {
           outputPorts: [{ id: "op1", name: "Result Video", mediaType: "video" }],
           visibleOutputPortId: "op1",
         },
-      },
+      }),
     })
     const inputHandle = screen.getAllByTestId("handle-target-in_ip1")[0]
     expect(inputHandle).toHaveAttribute("data-type", "target")

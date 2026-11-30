@@ -39,7 +39,7 @@
  *    has not run, or the wired upload is empty), TA1 cannot be judged: the swap
  *    is allowed and the plan says the cameras may need re-wiring (Round 2).
  */
-import { RENDER_JSON_HANDLE, renderNodeOf, renderTranscriptOutputOf } from "@nodaro/shared/nodes"
+import { RENDER_JSON_HANDLE, renderNodeOf } from "@nodaro/shared/nodes"
 import { getExposableFields } from "@/components/presentation/exposable-fields"
 import { buildEffectiveEdl, findEffectiveEdlIssues } from "@nodaro/render-rules"
 import { NODE_DEFINITIONS, type WorkflowEdge, type WorkflowNode } from "@/types/nodes"

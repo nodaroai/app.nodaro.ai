@@ -3,6 +3,7 @@ import { CachedImage } from "@/components/ui/cached-image"
 import { formatCount } from "@/lib/template-utils"
 import type { CommunityCard as CommunityCardData } from "@/lib/api"
 import { useT } from "@/lib/i18n"
+import { pressable } from "@/lib/pressable"
 
 interface CommunityCardProps {
   item: CommunityCardData
@@ -16,7 +17,8 @@ export function CommunityCard({ item, onClick }: CommunityCardProps) {
   return (
     <div
       className="group relative bg-card border border-border rounded-xl overflow-hidden hover:border-zinc-400 dark:hover:border-zinc-600 transition-all cursor-pointer"
-      onClick={onClick}
+      aria-label={item.title}
+      {...pressable(onClick)}
     >
       {/* Preview media (square — portraits/objects/locations vary, square keeps the grid even) */}
       <div className="relative aspect-square bg-gradient-to-br from-zinc-100 to-zinc-200 dark:from-zinc-800 dark:to-zinc-900 overflow-hidden">

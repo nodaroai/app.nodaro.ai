@@ -18,7 +18,7 @@ function MotionGraphicsNodeComponent({ id, data, selected }: NodeProps) {
   const mgFeature = motionGraphicsFeature(nodeData.engine)
   const { credits, estimate: creditsEstimate } = useLlmNodeCredits(mgFeature, nodeData, 10)
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData)
-  const runSingleNode = useWorkflowStore((s) => s.runSingleNode)
+  useWorkflowStore((s) => s.runSingleNode)
   const status = nodeData.executionStatus ?? "idle"
   const isRunning = status === "running"
   const motionPlan = nodeData.motionPlan as Record<string, unknown> | undefined

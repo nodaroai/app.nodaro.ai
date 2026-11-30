@@ -1,8 +1,16 @@
 import { describe, it, expect, vi } from "vitest"
 import { render } from "@testing-library/react"
+import type { ComponentProps } from "react"
 import { SelectorConfig } from "../selector-config"
 import type { SelectorNodeData } from "@/types/nodes"
 import type { FullSelectorMode } from "@nodaro/shared/workflow"
+import type * as LabelUi from "@/components/ui/label"
+import type * as InputUi from "@/components/ui/input"
+import type * as CheckboxUi from "@/components/ui/checkbox"
+import type * as RadioGroupUi from "@/components/ui/radio-group"
+import type * as SelectUi from "@/components/ui/select"
+import { configProps } from "@/test-utils/typed-mocks"
+import { selectParts } from "@/test-utils/typed-mocks-config-panels"
 
 // ── Shadcn mocks ─────────────────────────────────────────────────────────────
 // Mock UI primitives so snapshots are stable across shadcn / Radix internal
@@ -10,7 +18,7 @@ import type { FullSelectorMode } from "@nodaro/shared/workflow"
 // controls) for the snapshot to capture per-mode field composition.
 
 vi.mock("@/components/ui/label", () => ({
-  Label: ({ children, htmlFor, ...props }: any) => (
+  Label: ({ children, htmlFor, ...props }: ComponentProps<typeof LabelUi.Label>) => (
     <label htmlFor={htmlFor} {...props}>
       {children}
     </label>
@@ -18,91 +26,73 @@ vi.mock("@/components/ui/label", () => ({
 }))
 
 vi.mock("@/components/ui/input", () => ({
-  Input: (props: any) => <input {...props} />,
+  Input: (props: ComponentProps<typeof InputUi.Input>) => <input {...props} />,
 }))
 
 vi.mock("@/components/ui/checkbox", () => ({
-  Checkbox: ({ checked, onCheckedChange, ...props }: any) => (
+  // The panel gives a Checkbox only its id beside its state.
+  Checkbox: ({ id, checked, onCheckedChange }: ComponentProps<typeof CheckboxUi.Checkbox>) => (
     <input
       type="checkbox"
+      id={id}
       checked={!!checked}
-      onChange={(e: any) => onCheckedChange?.(e.target.checked)}
-      {...props}
+      onChange={(e) => onCheckedChange?.(e.target.checked)}
     />
   ),
 }))
 
 // React Context-based mock so we don't leak internal props through React.cloneElement
 // into the DOM (which would surface as lowercased HTML attributes like __groupvalue).
-vi.mock("@/components/ui/radio-group", () => {
-  const React = require("react")
-  const RadioCtx = React.createContext({ value: "", onValueChange: undefined })
+vi.mock("@/components/ui/radio-group", async () => {
+  const { createContext, useContext } = await import("react")
+  const RadioCtx = createContext<{ value: string; onValueChange?: (value: string) => void }>({ value: "" })
   return {
-    RadioGroup: ({ children, value, onValueChange, ...props }: any) => (
+    RadioGroup: ({ children, value, onValueChange, ...props }: ComponentProps<typeof RadioGroupUi.RadioGroup>) => (
       <RadioCtx.Provider value={{ value: value ?? "", onValueChange }}>
         <div role="radiogroup" data-value={value ?? ""} {...props}>
           {children}
         </div>
       </RadioCtx.Provider>
     ),
-    RadioGroupItem: ({ value, ...props }: any) => {
-      const ctx = React.useContext(RadioCtx)
+    // The panel gives a RadioGroupItem only its id beside its value.
+    RadioGroupItem: ({ id, value }: ComponentProps<typeof RadioGroupUi.RadioGroupItem>) => {
+      const ctx = useContext(RadioCtx)
       return (
         <input
           type="radio"
+          id={id}
           value={value}
           checked={ctx.value === value}
           onChange={() => ctx.onValueChange?.(value)}
-          {...props}
         />
       )
     },
   }
 })
 
-vi.mock("@/components/ui/select", () => {
-  const React = require("react")
-  return {
-    Select: ({ children, value, onValueChange }: any) => {
-      const items: any[] = []
-      React.Children.forEach(children, (child: any) => {
-        if (!child) return
-        if (child.type?.displayName === "SelectContent") {
-          React.Children.forEach(child.props?.children, (item: any) => {
-            if (item) items.push(item)
-          })
-        }
-      })
-      let triggerId: string | undefined
-      let triggerAriaLabel: string | undefined
-      React.Children.forEach(children, (child: any) => {
-        if (!child) return
-        if (child.type?.displayName === "SelectTrigger") {
-          triggerId = child.props?.id
-          triggerAriaLabel = child.props?.["aria-label"]
-        }
-      })
-      return (
-        <select
-          id={triggerId}
-          aria-label={triggerAriaLabel}
-          value={value ?? ""}
-          onChange={(e: any) => onValueChange?.(e.target.value)}
-        >
-          {items}
-        </select>
-      )
-    },
-    SelectContent: Object.assign(({ children }: any) => <>{children}</>, {
-      displayName: "SelectContent",
-    }),
-    SelectItem: ({ children, value }: any) => <option value={value}>{children}</option>,
-    SelectTrigger: Object.assign(({ children }: any) => <>{children}</>, {
-      displayName: "SelectTrigger",
-    }),
-    SelectValue: () => null,
-  }
-})
+vi.mock("@/components/ui/select", () => ({
+  Select: ({ children, value, onValueChange }: ComponentProps<typeof SelectUi.Select>) => {
+    const { items, trigger } = selectParts(children)
+    return (
+      <select
+        id={trigger?.id}
+        aria-label={trigger?.["aria-label"]}
+        value={value ?? ""}
+        onChange={(e) => onValueChange?.(e.target.value)}
+      >
+        {items}
+      </select>
+    )
+  },
+  SelectContent: Object.assign(({ children }: ComponentProps<typeof SelectUi.SelectContent>) => <>{children}</>, {
+    displayName: "SelectContent",
+  }),
+  SelectItem: ({ children, value }: ComponentProps<typeof SelectUi.SelectItem>) => <option value={value}>{children}</option>,
+  SelectTrigger: Object.assign(({ children }: ComponentProps<typeof SelectUi.SelectTrigger>) => <>{children}</>, {
+    displayName: "SelectTrigger",
+  }),
+  SelectValue: () => null,
+}))
 
 // ── Test helpers ─────────────────────────────────────────────────────────────
 
@@ -123,20 +113,13 @@ function makeData(mode: FullSelectorMode): SelectorNodeData {
   }
 }
 
-const baseProps = {
-  sources: [],
-  fieldMappings: {},
-  onMapField: vi.fn(),
-  nodes: [],
-}
-
 // ── Snapshot tests ───────────────────────────────────────────────────────────
 
 describe("SelectorConfig — per-mode snapshots", () => {
   for (const mode of MODES) {
     it(`renders the ${mode} mode panel`, () => {
       const { container } = render(
-        <SelectorConfig {...baseProps} data={makeData(mode)} onUpdate={vi.fn()} />,
+        <SelectorConfig {...configProps(makeData(mode))} />,
       )
       expect(container.firstChild).toMatchSnapshot()
     })

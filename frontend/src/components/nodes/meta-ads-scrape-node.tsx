@@ -186,6 +186,7 @@ function RunningSkeleton() {
 /** Inline player for the featured creative — mounts only after the play pill is pressed, keyed per ad. */
 function FeaturedVideo({ src, poster, onUnavailable }: { readonly src: string; readonly poster: string | null; readonly onUnavailable: () => void }) {
   return (
+    // eslint-disable-next-line jsx-a11y/media-has-caption -- a scraped Meta ad's video; no captions exist for it
     <video
       src={getVideoProxyUrl(src)}
       poster={poster ?? undefined}

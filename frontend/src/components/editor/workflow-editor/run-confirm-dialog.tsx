@@ -190,6 +190,7 @@ export function useRunConfirm(
         </AlertDialogHeader>
         {info && <RunConfirmBreakdown info={info} />}
         <AlertDialogFooter>
+          {/* eslint-disable-next-line jsx-a11y/no-autofocus -- the confirmation the user's Run opened; Cancel is the safe first focus */}
           <AlertDialogCancel autoFocus onClick={() => settle(false)}>{t("common.cancel")}</AlertDialogCancel>
           <AlertDialogAction
             onClick={() => settle(true)}
@@ -210,6 +211,7 @@ export function useRunConfirm(
           <AlertDialogDescription>{ask?.body}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
+          {/* eslint-disable-next-line jsx-a11y/no-autofocus -- the question the user's Run opened; Cancel is the safe first focus */}
           <AlertDialogCancel autoFocus onClick={() => settleAsk(false)}>{t("common.cancel")}</AlertDialogCancel>
           <AlertDialogAction
             onClick={() => settleAsk(true)}

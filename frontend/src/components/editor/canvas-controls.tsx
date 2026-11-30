@@ -197,6 +197,7 @@ function ZoomControl({
       <input
         type="text"
         inputMode="decimal"
+        // eslint-disable-next-line jsx-a11y/no-autofocus -- the field appears when the user double-clicks or double-taps the zoom to type one
         autoFocus
         value={draft}
         onChange={(e) => setDraft(e.target.value)}

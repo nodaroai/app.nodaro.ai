@@ -1,14 +1,22 @@
 import { describe, it, expect, vi } from "vitest"
 import { render, screen } from "@testing-library/react"
+import type { ComponentProps, ReactNode } from "react"
+import type * as XyFlow from "@xyflow/react"
+import type * as BaseNodeModule from "../base-node"
+import type * as HandleWithPopoverModule from "../handle-with-popover"
+import type { CombineTextNodeData } from "@/types/nodes"
+import { nodeProps } from "@/test-utils/typed-mocks"
 import { CombineTextNode } from "../combine-text-node"
+
+const { workflowStoreSplit } = await vi.hoisted(() => import("@/test-utils/typed-mocks-nodes"))
 
 vi.mock("@xyflow/react", () => ({
   Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" },
-  Handle: ({ type, position, id }: any) => (
+  Handle: ({ type, position, id }: ComponentProps<typeof XyFlow.Handle>) => (
     <div data-testid={`handle-${type}-${id}`} data-type={type} data-position={position} />
   ),
   NodeResizer: () => null,
-  NodeToolbar: ({ children }: any) => <div data-testid="node-toolbar">{children}</div>,
+  NodeToolbar: ({ children }: ComponentProps<typeof XyFlow.NodeToolbar>) => <div data-testid="node-toolbar">{children}</div>,
   useStore: vi.fn(() => 1),
   useNodeId: vi.fn(() => "test-node"),
   useUpdateNodeInternals: vi.fn(() => () => {}),
@@ -17,7 +25,7 @@ vi.mock("@xyflow/react", () => ({
 }))
 
 vi.mock("../base-node", () => ({
-  BaseNode: ({ children, label, category, credits, id, isRunning }: any) => (
+  BaseNode: ({ children, label, category, credits, id, isRunning }: ComponentProps<typeof BaseNodeModule.BaseNode>) => (
     <div data-testid="base-node" data-label={label} data-category={category} data-credits={credits} data-id={id} data-is-running={isRunning}>
       {children}
     </div>
@@ -25,8 +33,8 @@ vi.mock("../base-node", () => ({
 }))
 
 vi.mock("../handle-with-popover", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  HandleWithPopover: ({ nodeType, handleId, type, color, label }: any) => (
+  ...(await importOriginal<typeof import("../handle-with-popover")>()),
+  HandleWithPopover: ({ nodeType, handleId, type, color, label }: ComponentProps<typeof HandleWithPopoverModule.HandleWithPopover>) => (
     <div
       data-testid={`handle-popover-${type}-${handleId}`}
       data-node-type={nodeType}
@@ -51,28 +59,24 @@ vi.mock("../run-node-button", () => ({
 
 vi.mock("@/hooks/use-workflow-store", () => ({
   EXECUTION_DATA_KEYS: new Set(["executionStatus"]),
-  useWorkflowStore: Object.assign(
-    (selector: any) => selector({
+  useWorkflowStore: workflowStoreSplit(
+    {
       runFromHere: () => {},
       loadGeneration: 0,
-    }),
-    { getState: () => ({ nodes: [], edges: [] }) },
+    },
+    { nodes: [], edges: [] },
   ),
 }))
 
 vi.mock("react-dom", async () => {
   const actual = await vi.importActual("react-dom")
-  return { ...actual, createPortal: (node: any) => node }
+  return { ...actual, createPortal: (node: ReactNode) => node }
 })
 
-function renderNode(overrides: Record<string, unknown> = {}) {
-  const defaultProps = {
-    id: "node-1",
-    data: { label: "Combine Text", separator: "newline" },
-    selected: false,
-    ...overrides,
-  } as any
-  return render(<CombineTextNode {...defaultProps} />)
+/** Renders the node with `data` in place of the default (not merged over it). The data is
+ *  partial: the placeholder case is a node with no combined text at all. */
+function renderNode({ data = { label: "Combine Text", separator: "newline" } }: { data?: Partial<CombineTextNodeData> } = {}) {
+  return render(<CombineTextNode {...nodeProps({ id: "node-1", type: "combine-text", data })} />)
 }
 
 describe("CombineTextNode", () => {

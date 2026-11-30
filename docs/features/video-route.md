@@ -1,8 +1,9 @@
 # Video route (Admin, Cloud)
 
-**Admin → Video route** chooses which provider runs each Seedance 2.x model
-(Seedance 2, 2 Fast, 2 Mini, 2.5 and 2.5 Flash): the platform's default
-provider, or an **alternate route** the deployment operates. The choice is
+**Admin → Video route** chooses which provider runs each routable video
+model — the Seedance 2.x models (Seedance 2, 2 Fast, 2 Mini, 2.5 and 2.5
+Flash) and MAGI-2: the platform's default provider, or an **alternate route**
+the deployment operates. The choice is
 made per model, and can be overridden per service: a platform lane (Generate
 Video, Text to Video, Extend, Lip Sync, voiced video, character / location /
 object / creature motion) or a plugin feature that runs the model for its own
@@ -36,6 +37,23 @@ the default provider unless the alternate route is chosen for it.
   others were refused.
 - **Follow-ups stay on their route.** A Seedance 2.5 draft is finalized to
   1080p on the provider that made it.
+
+## MAGI-2 on the alternate route
+
+The alternate route takes MAGI-2 the way its own supplier does, and the
+request is decided, priced and sent the same way:
+
+- **No frame.** A wired first frame (and a last frame) is sent as a
+  reference image, named in the prompt as the opening (and closing) frame,
+  the same way frames go beside references. It guides the clip; it is not
+  its exact first frame.
+- **1080p** always, and whole seconds from 4 to 30.
+- **No seed.** MAGI-2 is offered without one; a seed a request still carries
+  is ignored, never a reason to refuse it.
+- **Priced per second of output video.** Reference images, videos and audio
+  do not change the price of a MAGI-2 run on the route: the Run button and
+  `/v1/quote` show the run's price for its length, which is what the run holds
+  (see [MAGI-2 pricing](../nodes/ai-video/generate-video.md#magi-2)).
 
 ## What a run on the alternate route costs
 
@@ -121,9 +139,9 @@ the default provider unless the alternate route is chosen for it.
 
 ## Stopping a run
 
-For the Seedance 2.x models (on either provider), a run whose video has
-already started is not cancelled by **Stop**, by stopping an app run, or by a
-node that timed out. The provider is already making it, so it finishes, lands
+For the Seedance 2.x models and MAGI-2 (on either provider), a run whose
+video has already started is not cancelled by **Stop**, by stopping an app
+run, or by a node that timed out. The provider is already making it, so it finishes, lands
 in **My Library**, and is charged like any finished run. The node shows that
 it stopped and that the video finishes in the library; nodes after it do not
 get it. A run stopped before its video started is cancelled and its credits

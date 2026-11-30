@@ -1,10 +1,20 @@
 import { describe, it, expect, vi } from "vitest"
 import { render, screen } from "@testing-library/react"
+import type { ComponentProps } from "react"
+import type * as XyFlow from "@xyflow/react"
+import type * as BaseNodeModule from "../base-node"
+import type * as EditableNodeLabelModule from "../editable-node-label"
+import type * as HandleIconModule from "../handle-icon"
+import type * as HandleWithPopoverModule from "../handle-with-popover"
+import type { ExtractFieldNodeData } from "@/types/nodes"
+import { dataFactory, nodeProps } from "@/test-utils/typed-mocks"
 import { ExtractFieldNode } from "../extract-field-node"
+
+const { workflowStoreSplit } = await vi.hoisted(() => import("@/test-utils/typed-mocks-nodes"))
 
 vi.mock("@xyflow/react", () => ({
   Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" },
-  Handle: ({ type, position, id }: any) => (
+  Handle: ({ type, position, id }: ComponentProps<typeof XyFlow.Handle>) => (
     <div data-testid={`handle-${id}`} data-type={type} data-position={position} />
   ),
   NodeResizer: () => null,
@@ -14,7 +24,7 @@ vi.mock("@xyflow/react", () => ({
 }))
 
 vi.mock("../base-node", () => ({
-  BaseNode: ({ children, label, category, credits, id, isRunning }: any) => (
+  BaseNode: ({ children, label, category, credits, id, isRunning }: ComponentProps<typeof BaseNodeModule.BaseNode>) => (
     <div
       data-testid="base-node"
       data-label={label}
@@ -41,42 +51,38 @@ vi.mock("../run-node-button", () => ({
 
 vi.mock("@/hooks/use-workflow-store", () => ({
   EXECUTION_DATA_KEYS: new Set(["executionStatus"]),
-  useWorkflowStore: Object.assign(
-    (selector: any) =>
-      selector({
-        runFromHere: () => {},
-        updateNodeData: () => {},
-        loadGeneration: 0,
-      }),
-    { getState: () => ({ nodes: [], edges: [] }) },
+  useWorkflowStore: workflowStoreSplit(
+    {
+      runFromHere: () => {},
+      updateNodeData: () => {},
+      loadGeneration: 0,
+    },
+    { nodes: [], edges: [] },
   ),
 }))
 
 vi.mock("../editable-node-label", () => ({
-  EditableNodeLabel: ({ label }: any) => (
+  EditableNodeLabel: ({ label }: ComponentProps<typeof EditableNodeLabelModule.EditableNodeLabel>) => (
     <div data-testid="editable-label">{label ?? "(no label)"}</div>
   ),
 }))
 
 vi.mock("../handle-icon", () => ({
-  HandleIcon: ({ icon }: any) => <div data-testid="handle-icon">{icon}</div>,
+  HandleIcon: ({ icon }: ComponentProps<typeof HandleIconModule.HandleIcon>) => <div data-testid="handle-icon">{icon}</div>,
 }))
 
 vi.mock("../handle-with-popover", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  HandleWithPopover: ({ handleId, label, type }: any) => (
+  ...(await importOriginal<typeof import("../handle-with-popover")>()),
+  HandleWithPopover: ({ handleId, label, type }: ComponentProps<typeof HandleWithPopoverModule.HandleWithPopover>) => (
     <div data-testid={`handle-with-popover-${handleId}`} data-label={label} data-type={type} />
   ),
 }))
 
-function renderNode(overrides: Record<string, unknown> = {}) {
-  const defaultProps = {
-    id: "node-1",
-    data: { label: "Extract Field", mode: "custom", field: "" },
-    selected: false,
-    ...overrides,
-  } as any
-  return render(<ExtractFieldNode {...defaultProps} />)
+const extractFieldData = dataFactory<ExtractFieldNodeData>({ label: "Extract Field", mode: "custom", field: "" })
+
+/** Renders the node with `data` in place of the defaults (not merged over them). */
+function renderNode({ data = extractFieldData() }: { data?: ExtractFieldNodeData } = {}) {
+  return render(<ExtractFieldNode {...nodeProps({ id: "node-1", type: "extract-field", data })} />)
 }
 
 describe("ExtractFieldNode", () => {

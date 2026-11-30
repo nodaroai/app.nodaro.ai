@@ -6,7 +6,7 @@
 // so a fix or restyle here applies to every audio surface in the app.
 
 import { seekSlider } from "@/lib/seek-slider"
-import { memo } from "react"
+import { memo, type MouseEvent } from "react"
 import { Play, Pause, Square, Download } from "lucide-react"
 import { useT } from "@/lib/i18n"
 import type { AudioPlayerControlsConfig } from "./types"
@@ -50,6 +50,15 @@ function AudioPlayerControlsComponent({
   onSeek,
 }: AudioPlayerControlsProps) {
   const t = useT()
+  // The progress bar: a click seeks the mouse's way, and the slider's keys the keyboard's.
+  const progressSlider = {
+    ...seekSlider({ label: t("common.position"), fraction: progress, onSeek }),
+    onClick: (e: MouseEvent<HTMLDivElement>) => {
+      e.stopPropagation()
+      const rect = e.currentTarget.getBoundingClientRect()
+      onSeek(Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)))
+    },
+  }
   return (
     <div className="flex w-full items-center gap-2">
       {config.playPause && (
@@ -81,12 +90,7 @@ function AudioPlayerControlsComponent({
       {showProgressBar && (
         <div
           className="flex-1 min-w-[40px] h-1.5 rounded-full bg-foreground/15 cursor-pointer"
-          {...seekSlider({ label: t("common.position"), fraction: progress, onSeek })}
-          onClick={(e) => {
-            e.stopPropagation()
-            const rect = e.currentTarget.getBoundingClientRect()
-            onSeek(Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)))
-          }}
+          {...progressSlider}
         >
           <div
             className="h-full rounded-full bg-[#ff0073]"

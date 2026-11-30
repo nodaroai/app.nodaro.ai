@@ -399,7 +399,7 @@ function LLMChatNodeComponent({ id, data, selected }: NodeProps) {
           className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70 backdrop-blur-sm"
           onClick={() => { setShowLog(false); setExpandedLogIndex(null) }}
         >
-          <div
+          <div role="presentation"
             className="relative bg-[#0f0f11] border border-white/10 rounded-2xl shadow-2xl flex flex-col"
             style={{ width: '860px', maxHeight: '85vh' }}
             onClick={(e) => e.stopPropagation()}
@@ -474,7 +474,7 @@ function LLMChatNodeComponent({ id, data, selected }: NodeProps) {
                         const sys = (r as Record<string, unknown>).systemPrompt as string | undefined
                         const usr = (r as Record<string, unknown>).userPrompt as string | undefined
                         return (
-                          <div
+                          <div role="presentation"
                             key={iterIdx}
                             className="relative cursor-pointer hover:bg-white/3 transition-colors"
                             onClick={() => setExpandedLogIndex(isExpanded ? null : globalIdx)}

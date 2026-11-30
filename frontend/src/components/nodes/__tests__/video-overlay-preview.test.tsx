@@ -6,8 +6,10 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { act, cleanup, render, screen, fireEvent } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { evenVideoOverlayRect, expandVideoOverlayLayer, resolveVideoOverlayGeometry, resolveVideoOverlayStackRects, type VideoOverlayLayer } from "@nodaro/shared/video"
 import { useVideoOverlayAspectStore } from "@/hooks/use-video-overlay-aspects"
+import { sizedResizeObserver } from "@/test-utils/typed-mocks-nodes"
 import { VIDEO_OVERLAY_SHAPE_PROBE_TIMEOUT_MS, VideoOverlayPreview, VideoOverlayShapeProbe, videoOverlayFirstFrameSrc, videoOverlayLayerLive } from "../video-overlay-preview"
 
 const realRO = globalThis.ResizeObserver
@@ -15,12 +17,7 @@ beforeEach(() => {
   // The shapes a stage read are shared by URL: each test starts with none.
   useVideoOverlayAspectStore.setState({ aspects: {}, unreadable: {} })
   // A stage with a real size (the setup polyfill never reports one).
-  globalThis.ResizeObserver = class {
-    constructor(private cb: ResizeObserverCallback) {}
-    observe() { this.cb([{ contentRect: { width: 400, height: 300 } } as ResizeObserverEntry], this as unknown as ResizeObserver) }
-    unobserve() {}
-    disconnect() {}
-  } as unknown as typeof ResizeObserver
+  globalThis.ResizeObserver = sizedResizeObserver(400, 300)
 })
 afterEach(() => { globalThis.ResizeObserver = realRO })
 
@@ -80,6 +77,48 @@ describe("VideoOverlayPreview", () => {
     const { onRemove } = renderStage(0)
     fireEvent.keyDown(screen.getByRole("img", { name: "Layer 1" }).closest("[tabindex]")!, { key: "Delete" })
     expect(onRemove).toHaveBeenCalledWith(0)
+  })
+})
+
+describe("VideoOverlayPreview — the stage by keyboard", () => {
+  it("is a labelled tab stop that names its keys", async () => {
+    renderStage(null)
+    await userEvent.tab()
+    const stage = screen.getByRole("group", { name: "Preview" })
+    expect(stage).toHaveFocus()
+    expect(stage).toHaveAttribute("aria-keyshortcuts", "Delete Backspace Escape")
+  })
+
+  it("Delete and Backspace, once the stage has keyboard focus, remove the selected layer and never reach the canvas", async () => {
+    const canvasKeys = vi.fn()
+    const onRemove = vi.fn()
+    render(<div role="presentation" onKeyDown={canvasKeys}><VideoOverlayPreview baseUrl="https://x/base.mp4" sources={sources} layers={layers} baseFit="cover" backgroundColor="#000000" selected={0} onSelect={vi.fn()} onLayerChange={vi.fn()} onReorder={vi.fn()} onRemove={onRemove} /></div>)
+    await userEvent.tab()
+    await userEvent.keyboard("{Delete}")
+    await userEvent.keyboard("{Backspace}")
+    expect(onRemove).toHaveBeenNthCalledWith(1, 0)
+    expect(onRemove).toHaveBeenNthCalledWith(2, 0)
+    expect(canvasKeys).not.toHaveBeenCalled()
+  })
+
+  it("Escape clears the selection, as a click on the stage's background does", async () => {
+    const outer = vi.fn()
+    const onSelect = vi.fn()
+    render(<div role="presentation" onKeyDown={outer}><VideoOverlayPreview baseUrl="https://x/base.mp4" sources={sources} layers={layers} baseFit="cover" backgroundColor="#000000" selected={0} onSelect={onSelect} onLayerChange={vi.fn()} onReorder={vi.fn()} onRemove={vi.fn()} /></div>)
+    await userEvent.tab()
+    await userEvent.keyboard("{Escape}")
+    expect(onSelect).toHaveBeenCalledWith(null)
+    expect(outer).not.toHaveBeenCalled()
+  })
+
+  it("Escape with nothing selected is left to what holds the stage", async () => {
+    const outer = vi.fn()
+    const onSelect = vi.fn()
+    render(<div role="presentation" onKeyDown={outer}><VideoOverlayPreview baseUrl="https://x/base.mp4" sources={sources} layers={layers} baseFit="cover" backgroundColor="#000000" selected={null} onSelect={onSelect} onLayerChange={vi.fn()} onReorder={vi.fn()} onRemove={vi.fn()} /></div>)
+    await userEvent.tab()
+    await userEvent.keyboard("{Escape}")
+    expect(onSelect).not.toHaveBeenCalled()
+    expect(outer).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -153,6 +192,7 @@ describe("VideoOverlayPreview — a stored partial box", () => {
       { imageUrl: "https://x/a.png", start: 0, width: 40 },
       { imageUrl: "https://x/b.png", start: 0, anchor: null, width: 30 },
       expandVideoOverlayLayer({ imageUrl: "https://x/c.png", start: 0 }),
+      // Deliberately malformed: partial boxes the layer type forbids, as workflow JSON may store them.
     ] as unknown as VideoOverlayLayer[]
     const draw = (selected: number | null) =>
       render(
@@ -177,6 +217,7 @@ describe("VideoOverlayPreview — a stored partial box", () => {
   })
 
   it("selecting the partial layer does not throw either", () => {
+    // Deliberately malformed: a partial box the layer type forbids, as workflow JSON may store it.
     const partial = [{ imageUrl: "https://x/a.png", start: 0, anchor: null, width: 30 }] as unknown as VideoOverlayLayer[]
     expect(() =>
       render(
@@ -361,7 +402,9 @@ describe("VideoOverlayPreview — the base", () => {
   function renderBaseStage(extra: Partial<Parameters<typeof VideoOverlayPreview>[0]> = {}, onNodeClick = vi.fn()) {
     const onBaseChange = vi.fn()
     render(
-      <div data-testid="node-wrapper" onClick={onNodeClick}>
+      // Stands in for React Flow's node wrapper, which is focusable and takes clicks and keys
+      // (its role, `group`, takes no handlers under jsx-a11y).
+      <div data-testid="node-wrapper" role="button" tabIndex={0} onClick={onNodeClick} onKeyDown={() => {}}>
         <VideoOverlayPreview
           baseUrl="https://x/base.mp4"
           sources={[]}

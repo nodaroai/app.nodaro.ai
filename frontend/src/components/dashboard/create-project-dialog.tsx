@@ -52,6 +52,7 @@ export function CreateProjectDialog({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder={t("dash.projectNamePlaceholder")}
+              // eslint-disable-next-line jsx-a11y/no-autofocus -- the dialog the user opened to create a project
               autoFocus
             />
           </div>

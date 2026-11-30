@@ -1,5 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { render, screen, fireEvent } from "@testing-library/react"
+import type { ComponentProps, PropsWithChildren } from "react"
+import type * as CachedImageModule from "@/components/ui/cached-image"
+import type * as InputUi from "@/components/ui/input"
+import type * as AssetQueries from "@/hooks/queries/use-assets-queries"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
+import type { DbCreature } from "@/lib/api"
+import type { WorkflowNode } from "@/types/nodes"
+
+const { workflowStoreSplit } = await vi.hoisted(() => import("@/test-utils/typed-mocks-nodes"))
 
 vi.mock("lucide-react", () => new Proxy({}, {
   // Any icon name resolves to a null component — the rich picker-ui package
@@ -9,16 +18,16 @@ vi.mock("lucide-react", () => new Proxy({}, {
 }))
 
 vi.mock("@/components/ui/cached-image", () => ({
-  CachedImage: (props: any) => <img alt={props.alt} src={props.src} />,
+  CachedImage: (props: ComponentProps<typeof CachedImageModule.CachedImage>) => <img alt={props.alt} src={props.src} />,
 }))
 
 vi.mock("@/components/ui/input", () => ({
-  Input: (props: any) => <input {...props} />,
+  Input: (props: ComponentProps<typeof InputUi.Input>) => <input {...props} />,
 }))
 
 // Stub the shadcn Select so the project-filter dropdown is inert.
 vi.mock("@/components/ui/select", () => {
-  const Passthrough = ({ children }: any) => <div>{children}</div>
+  const Passthrough = ({ children }: PropsWithChildren) => <div>{children}</div>
   return {
     Select: Passthrough,
     SelectContent: Passthrough,
@@ -51,29 +60,41 @@ vi.mock("../object-page-modal", () => ({ ObjectPageModal: () => null }))
 vi.mock("../creature-studio/creature-studio-modal", () => ({ default: () => <div data-testid="creature-studio" /> }))
 vi.mock("../location-studio/location-studio-modal", () => ({ default: () => null }))
 
-const addNodeMock = vi.fn(() => "new-node-1")
-const updateNodeDataMock = vi.fn()
-const selectNodeMock = vi.fn()
-let mockNodes: Array<{ id: string; type: string; position: { x: number; y: number }; data: Record<string, unknown> }> = []
+const { addNodeMock, updateNodeDataMock, selectNodeMock } = vi.hoisted(() => ({
+  addNodeMock: vi.fn<WorkflowState["addNode"]>(() => "new-node-1"),
+  updateNodeDataMock: vi.fn<WorkflowState["updateNodeData"]>(),
+  selectNodeMock: vi.fn<WorkflowState["selectNode"]>(),
+}))
+let mockNodes: WorkflowNode[] = []
 
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: Object.assign(
-    (selector: any) => selector({
-      nodes: mockNodes,
+  useWorkflowStore: workflowStoreSplit(
+    {
+      get nodes() {
+        return mockNodes
+      },
       selectNode: selectNodeMock,
       addNode: addNodeMock,
       updateNodeData: updateNodeDataMock,
-    }),
-    { getState: () => ({ nodes: mockNodes, addNode: addNodeMock, selectNode: selectNodeMock }) },
+    },
+    {
+      get nodes() {
+        return mockNodes
+      },
+      addNode: addNodeMock,
+      selectNode: selectNodeMock,
+    },
   ),
 }))
 
-type AssetQueryResult = { data: any[]; isLoading: boolean; error: unknown }
-const useCharactersMock = vi.fn<() => AssetQueryResult>(() => ({ data: [], isLoading: false, error: null }))
-const useObjectsMock = vi.fn<() => AssetQueryResult>(() => ({ data: [], isLoading: false, error: null }))
-const useCreaturesMock = vi.fn<() => AssetQueryResult>(() => ({ data: [], isLoading: false, error: null }))
-const useLocationsMock = vi.fn<() => AssetQueryResult>(() => ({ data: [], isLoading: false, error: null }))
-const useFacesMock = vi.fn<() => AssetQueryResult>(() => ({ data: [], isLoading: false, error: null }))
+/** What the library reads of an asset list query, typed by the real hook. */
+type ListRead<Hook extends (...args: never[]) => { data: unknown; isLoading: boolean; error: unknown }> =
+  Pick<ReturnType<Hook>, "data" | "isLoading" | "error">
+const useCharactersMock = vi.fn<() => ListRead<typeof AssetQueries.useCharacters>>(() => ({ data: [], isLoading: false, error: null }))
+const useObjectsMock = vi.fn<() => ListRead<typeof AssetQueries.useObjects>>(() => ({ data: [], isLoading: false, error: null }))
+const useCreaturesMock = vi.fn<() => ListRead<typeof AssetQueries.useCreatures>>(() => ({ data: [], isLoading: false, error: null }))
+const useLocationsMock = vi.fn<() => ListRead<typeof AssetQueries.useLocations>>(() => ({ data: [], isLoading: false, error: null }))
+const useFacesMock = vi.fn<() => ListRead<typeof AssetQueries.useFaces>>(() => ({ data: [], isLoading: false, error: null }))
 
 vi.mock("@/hooks/queries/use-assets-queries", () => ({
   useCharacters: () => useCharactersMock(),
@@ -85,7 +106,7 @@ vi.mock("@/hooks/queries/use-assets-queries", () => ({
 
 import { UnifiedAssetLibraryModal } from "../unified-asset-library"
 
-const FOX = {
+const FOX: DbCreature = {
   id: "cre-1",
   name: "Red Fox",
   species: "red fox",
@@ -97,6 +118,16 @@ const FOX = {
   angles: [],
   poses: [{ name: "sitting", url: "https://example.com/pose.png" }],
   variations: [],
+  // required by DbCreature, absent from this fixture (the library reads none of them)
+  userId: "user-1",
+  nodeId: "n1",
+  motionClips: [],
+  referencePhotos: [],
+  canonicalDescription: "",
+  styleLock: false,
+  voice: null,
+  createdAt: "2026-01-01",
+  updatedAt: "2026-01-01",
 }
 
 describe("UnifiedAssetLibraryModal — Creatures tab", () => {

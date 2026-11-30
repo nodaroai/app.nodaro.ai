@@ -98,7 +98,7 @@ export function InlineNodePrompt({ nodeId, onFocusChange, affordancesVisible = f
   }
 
   return (
-    <div
+    <div role="presentation"
       // nopan always; nodrag only while focused so an unfocused click can still
       // be discriminated as click-vs-drag by React Flow. `relative` anchors the
       // focus-only edit affordances. No border/divider — the prompt flows

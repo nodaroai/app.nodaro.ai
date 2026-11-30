@@ -336,6 +336,9 @@ export const TranscriptPane = forwardRef<TranscriptPaneHandle, TranscriptPanePro
       )}
       <div
         ref={scrollRef}
+        // A named region in the Tab order, so the keyboard can scroll the
+        // transcript and its keys reach it (axe's scrollable-region-focusable).
+        role="region"
         tabIndex={0}
         aria-label={t("node.transcript")}
         data-testid="review-transcript"

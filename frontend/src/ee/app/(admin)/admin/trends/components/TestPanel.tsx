@@ -23,7 +23,7 @@
 // and Draft a switch of its own: the engine's 480p take whatever the sizes, so
 // the size buttons step aside while it is on.
 
-import { useRef, useState } from "react"
+import { useId, useRef, useState } from "react"
 import { Copy, Eye, Link2, ListChecks, Loader2, Maximize2, Play, Sparkles, Trash2, X } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -133,6 +133,7 @@ export function TestPanel({ trendId, slots, hasPreview, previewInput, engine, fl
   const [deleting, setDeleting] = useState<AdminTrendRun | null>(null)
   const remove = useDeleteTrendTestRun(trendId)
   const formTop = useRef<HTMLDivElement>(null)
+  const fieldId = useId()
 
   /** The form set to `r`'s inputs, by slot key; a slot it filled from an example or a default stays empty. */
   const copyInputs = (r: AdminTrendRun) => {
@@ -241,7 +242,7 @@ export function TestPanel({ trendId, slots, hasPreview, previewInput, engine, fl
                   <div className="flex flex-wrap gap-2">
                     {list.map((url, j) => (
                       <div key={url + j} className="relative">
-                        <img src={url} alt={`${s.key} picture ${j + 1}`} className="h-16 w-16 rounded object-cover" />
+                        <img src={url} alt={`${s.key} ${j + 1}`} className="h-16 w-16 rounded object-cover" />
                         <button
                           type="button"
                           aria-label={`Remove ${s.key} picture ${j + 1}`}
@@ -300,8 +301,8 @@ export function TestPanel({ trendId, slots, hasPreview, previewInput, engine, fl
           })}
 
           <div className="flex flex-wrap items-center gap-4 text-sm">
-            <label className={cn("flex min-h-9 items-center gap-2", !hasPreview && "opacity-50")}>
-              <Switch aria-label="4 s preview" checked={hasPreview && preview} disabled={!hasPreview} onCheckedChange={setPreview} />
+            <label htmlFor={`${fieldId}-preview`} className={cn("flex min-h-9 items-center gap-2", !hasPreview && "opacity-50")}>
+              <Switch id={`${fieldId}-preview`} aria-label="4 s preview" checked={hasPreview && preview} disabled={!hasPreview} onCheckedChange={setPreview} />
               4 s preview
             </label>
             {hasPreview && preview && (
@@ -346,11 +347,11 @@ export function TestPanel({ trendId, slots, hasPreview, previewInput, engine, fl
               </span>
             )}
           </div>
-          <label className="flex flex-col gap-1 text-sm">
+          <label htmlFor={`${fieldId}-details`} className="flex flex-col gap-1 text-sm">
             <span className="font-medium">
               Details <span className="text-xs font-normal text-muted-foreground">optional, as a user's "Add details"</span>
             </span>
-            <Textarea rows={2} maxLength={1000} value={details} onChange={(e) => setDetails(e.target.value)} />
+            <Textarea id={`${fieldId}-details`} rows={2} maxLength={1000} value={details} onChange={(e) => setDetails(e.target.value)} />
           </label>
           <div className="flex flex-wrap items-center gap-3">
             <Button type="button" className="min-h-9" disabled={!canRun} onClick={run}>
@@ -440,6 +441,7 @@ function RunVideo({ url, posterUrl }: { readonly url: string; readonly posterUrl
     )
   return (
     <div className="flex flex-col gap-1">
+      {/* eslint-disable-next-line jsx-a11y/media-has-caption -- a test run's generated video; no captions exist for it */}
       <video
         ref={video}
         src={url}
@@ -531,7 +533,7 @@ function RunCard({
               </span>
               <div className="flex gap-1">
                 {s.images.map((u, i) => (
-                  <img key={u + i} src={u} alt={`${s.label} picture ${i + 1}`} className="h-10 w-10 rounded object-cover" />
+                  <img key={u + i} src={u} alt={`${s.label} ${i + 1}`} className="h-10 w-10 rounded object-cover" />
                 ))}
               </div>
               {CHIPS_BY_KIND[s.kind].some((c) => s[c]) && (

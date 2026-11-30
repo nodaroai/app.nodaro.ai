@@ -25,6 +25,7 @@ export function CharacterAssetVideoGrid({
     <div className="grid grid-cols-3 gap-4">
       {items.map((item, i) => (
         <div key={`${item.name}-${i}`} className="flex flex-col gap-1.5">
+          {/* eslint-disable-next-line jsx-a11y/media-has-caption -- the character's own motion clip or uploaded reference video; no captions exist for it */}
           <video
             src={item.url}
             controls

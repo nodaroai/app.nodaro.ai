@@ -141,6 +141,7 @@ function MatchedFile({ complaintId, asset: a }: { readonly complaintId: string; 
             placeholder="Reason (kept on the restriction's record)"
             value={reason}
             maxLength={4000}
+            // eslint-disable-next-line jsx-a11y/no-autofocus -- the field opens when the admin presses Restrict…
             autoFocus
             onChange={(e) => setReason(e.target.value)}
           />
@@ -319,6 +320,7 @@ function CaseRestrictions({ complaint: c }: { readonly complaint: ComplaintCase 
                       placeholder="Why (a mistake, a complaint withdrawn)"
                       value={reason}
                       maxLength={4000}
+                      // eslint-disable-next-line jsx-a11y/no-autofocus -- the field opens when the admin presses Lift…
                       autoFocus
                       onChange={(e) => setReason(e.target.value)}
                     />

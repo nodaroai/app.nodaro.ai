@@ -1,0 +1,36 @@
+# Weekly: is any binary the Dockerfile pins behind its upstream's latest release?
+#
+# A stale pin fails nothing. yt-dlp's default YouTube clients are upstream's
+# moving answer to what YouTube still serves, and a five-month-old yt-dlp pin
+# landed every YouTube part at 360p with every check green. This compares each
+# pin the Dockerfile marks with a `# pin-watch: <owner/repo>` comment (on the
+# line above its ARG) with that repository's latest release, and keeps ONE
+# issue (label `pin-watch`) open while any is behind: opened, updated each
+# week, closed once every watched pin is current. The logic and its tests:
+# tools/ci/pin-watch.mjs, tools/__tests__/pin-watch.test.mjs.
+#
+# It reads the Dockerfile on `dev`, where a bump lands.
+name: pin-watch
+on:
+  schedule:
+    - cron: '23 6 * * 1'    # Mondays, 06:23 UTC
+  workflow_dispatch:
+permissions: { contents: read, issues: write }
+concurrency:
+  group: pin-watch
+  cancel-in-progress: false
+jobs:
+  watch:
+    if: github.repository == 'nodaroai/app.nodaro.ai-internal'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with: { ref: dev, persist-credentials: false }
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - name: Compare the watched pins with upstream and keep the issue current
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PIN_WATCH_REF: dev
+        run: node tools/ci/pin-watch.mjs

@@ -48,7 +48,9 @@ export function TutorialLightbox({
   }, [onClose, zoom, zoomTo])
 
   return (
+    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- not a control: a click on the backdrop closes the lightbox, as Escape and the Close button do
     <div className="tl" onClick={onClose} role="dialog" aria-modal="true" aria-label={alt ?? t("common.image")}>
+      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- only stops a click on the picture from closing the lightbox; not a control (+ and - and the buttons zoom it) */}
       <img
         className="tl-img"
         src={src}
@@ -79,7 +81,7 @@ export function TutorialLightbox({
         draggable={false}
       />
 
-      <div className="tl-bar" onClick={(e) => e.stopPropagation()}>
+      <div role="presentation" className="tl-bar" onClick={(e) => e.stopPropagation()}>
         <button type="button" onClick={() => zoomTo(zoom - STEP)} aria-label={t("templates.zoomOut")} disabled={zoom <= MIN_ZOOM}>
           <ZoomOut className="tl-icon" />
         </button>

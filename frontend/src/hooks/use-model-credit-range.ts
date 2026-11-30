@@ -6,8 +6,8 @@ import { creditRangesFrom, isVariablePricedModel, VARIABLE_PRICED_MODELS, type C
 import { queryClient } from "@/lib/query-client"
 import { queryKeys } from "@/lib/query-keys"
 
-/** `POST /v1/credits/model-costs` answers at most this many identifiers per request. */
-const MODEL_COSTS_BATCH = 50
+/** `POST /v1/credits/model-costs` answers at most this many identifiers per request (`MODEL_COSTS_MAX_IDS`). */
+const MODEL_COSTS_BATCH = 5000
 
 /**
  * The charged price of every variant of every variable-priced model, read in

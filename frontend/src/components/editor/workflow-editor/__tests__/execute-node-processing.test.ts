@@ -9,7 +9,7 @@ const mockToastError = vi.fn()
 const mockToastSuccess = vi.fn()
 const mockToastInfo = vi.fn()
 const mockResolveNodeInputs = vi.fn()
-const mockExtractNodeOutput = vi.fn()
+const mockExtractNodeOutput = vi.fn<typeof Graph.extractNodeOutput>()
 const mockCollectMediaAssets = vi.fn()
 const mockBuildAutoComposition = vi.fn()
 const mockCollectAncestorRefs = vi.fn()
@@ -60,9 +60,9 @@ const mockVoiceChangerApi = vi.fn()
 const mockImageCollageApi = vi.fn()
 const mockTranscribeApi = vi.fn()
 const mockExtendVideo = vi.fn()
-let mockNodes: any[] = []
-let mockEdges: any[] = []
-let mockCharacterDefinitions: any[] = []
+let mockNodes: WorkflowNode[] = []
+let mockEdges: WorkflowEdge[] = []
+let mockCharacterDefinitions: CharacterDefinition[] = []
 
 // ---------------------------------------------------------------------------
 // Mocks
@@ -186,7 +186,7 @@ vi.mock("../node-input-resolver", () => ({
 }))
 
 vi.mock("../execution-graph", () => ({
-  extractNodeOutput: (...args: unknown[]) => mockExtractNodeOutput(...args),
+  extractNodeOutput: (...args: Parameters<typeof Graph.extractNodeOutput>) => mockExtractNodeOutput(...args),
   detectPreviewItemType: (_nodeType: string, value?: string) => {
     if (!value) return "text"
     if (/\.(png|jpe?g|gif|webp|svg|bmp)$/i.test(value)) return "image"
@@ -268,36 +268,20 @@ vi.mock("../types", () => ({
 import { executeNode } from "../execute-node"
 import { getModelIdentifier } from "@/components/editor/config-panels/helpers"
 import { nodaroVideoUpscaleModeCreditId } from "@nodaro/render-rules"
-import { DEFAULT_VIDEO_OVERLAY_LAYER, VIDEO_OVERLAY_MAX_COMPOSITION_KEY_LENGTH, expandVideoOverlayLayer, videoOverlayCompositionKey, videoOverlaySlotSources } from "@nodaro/shared/video"
+import { DEFAULT_VIDEO_OVERLAY_LAYER, VIDEO_OVERLAY_MAX_COMPOSITION_KEY_LENGTH, expandVideoOverlayLayer, videoOverlayCompositionKey, videoOverlaySlotSources, type VideoOverlayBoxInput } from "@nodaro/shared/video"
+import type { CharacterDefinition, SceneNodeType, VideoOverlayData, WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import type * as Graph from "../execution-graph"
+import { dataFactory, workflowNode } from "@/test-utils/typed-mocks"
+import { executionContext } from "@/test-utils/typed-mocks-workflow-editor"
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-function makeCtx(overrides: any = {}) {
-  return {
-    userId: "u1",
-    projectId: "p1",
-    trackInterval: (i: any) => i,
-    untrackInterval: vi.fn(),
-    save: vi.fn(),
-    setIsRunning: vi.fn(),
-    isWorkflowStale: () => false,
-    isStorageError: () => false,
-    setShowStorageExceeded: vi.fn(),
-    setStorageExceededData: vi.fn(),
-    setShowInsufficientCredits: vi.fn(),
-    ...overrides,
-  } as any
-}
+const makeCtx = executionContext
 
-function makeNode(type: string, data: any = {}) {
-  return {
-    id: "n1",
-    type,
-    position: { x: 0, y: 0 },
-    data: { label: type, ...data },
-  } as any
+function makeNode(type: SceneNodeType, data: Record<string, unknown> = {}): WorkflowNode {
+  return workflowNode("n1", type, data)
 }
 
 // ---------------------------------------------------------------------------
@@ -436,9 +420,10 @@ describe("motion-transfer", () => {
 
   it("rejects when no motion video found", async () => {
     // Provide an image source but no video source
-    const imageNode = {
+    const imageNode: WorkflowNode = {
       id: "img1",
       type: "generate-image",
+      position: { x: 0, y: 0 },
       data: { label: "Img" },
     }
     mockNodes = [makeNode("motion-transfer", {}), imageNode]
@@ -455,14 +440,16 @@ describe("motion-transfer", () => {
   })
 
   it("calls motionTransferApi with correct args when both inputs are present", async () => {
-    const imageNode = {
+    const imageNode: WorkflowNode = {
       id: "img1",
       type: "generate-image",
+      position: { x: 0, y: 0 },
       data: { label: "Img" },
     }
-    const videoNode = {
+    const videoNode: WorkflowNode = {
       id: "vid1",
       type: "image-to-video",
+      position: { x: 0, y: 0 },
       data: { label: "Vid" },
     }
     mockNodes = [makeNode("motion-transfer", {}), imageNode, videoNode]
@@ -470,7 +457,7 @@ describe("motion-transfer", () => {
       { id: "e1", source: "img1", target: "n1" },
       { id: "e2", source: "vid1", target: "n1" },
     ]
-    mockExtractNodeOutput.mockImplementation((node: any) => {
+    mockExtractNodeOutput.mockImplementation((node) => {
       if (node.id === "img1") return "http://character.png"
       if (node.id === "vid1") return "http://motion.mp4"
       return undefined
@@ -1843,10 +1830,10 @@ describe("mix-audio through a Teleport pair", () => {
   // the origin (runGraph() reads the bypassed graph).
   it("applies the volume and duck key saved for the Receive to the origin's track", async () => {
     mockNodes = [
-      { id: "voice", type: "upload-audio", position: { x: 0, y: 0 }, data: {} },
-      { id: "music", type: "upload-audio", position: { x: 0, y: 0 }, data: {} },
-      { id: "s", type: "teleport-send", position: { x: 0, y: 0 }, data: {} },
-      { id: "r", type: "teleport-receive", position: { x: 0, y: 0 }, data: {} },
+      workflowNode("voice", "upload-audio"),
+      workflowNode("music", "upload-audio"),
+      workflowNode("s", "teleport-send"),
+      workflowNode("r", "teleport-receive"),
     ]
     mockEdges = [
       { id: "e1", source: "voice", sourceHandle: "audio", target: "n1", targetHandle: "in" },
@@ -2184,14 +2171,16 @@ describe("voice-changer-pro", () => {
 
 describe("motion-transfer with kling-3.0 provider", () => {
   it("passes provider and backgroundSource to motionTransferApi", async () => {
-    const imageNode = {
+    const imageNode: WorkflowNode = {
       id: "img1",
       type: "generate-image",
+      position: { x: 0, y: 0 },
       data: { label: "Img" },
     }
-    const videoNode = {
+    const videoNode: WorkflowNode = {
       id: "vid1",
       type: "image-to-video",
+      position: { x: 0, y: 0 },
       data: { label: "Vid" },
     }
     mockNodes = [makeNode("motion-transfer", {}), imageNode, videoNode]
@@ -2199,7 +2188,7 @@ describe("motion-transfer with kling-3.0 provider", () => {
       { id: "e1", source: "img1", target: "n1" },
       { id: "e2", source: "vid1", target: "n1" },
     ]
-    mockExtractNodeOutput.mockImplementation((node: any) => {
+    mockExtractNodeOutput.mockImplementation((node) => {
       if (node.id === "img1") return "http://character.png"
       if (node.id === "vid1") return "http://motion.mp4"
       return undefined
@@ -2315,10 +2304,14 @@ describe("image-collage", () => {
 
 describe("video-overlay", () => {
   const V = "http://vid.mp4"
+  // fieldMappings: required by VideoOverlayData, absent from these tests' nodes (none maps a field).
+  const overlayData = dataFactory<VideoOverlayData>({ label: "video-overlay", layers: [], fieldMappings: {} })
+  /** makeNode("video-overlay", data), its data kept as VideoOverlayData for the assembly helpers the tests call. */
+  const overlayNode = (data: Partial<VideoOverlayData>) => ({ ...makeNode("video-overlay"), data: overlayData(data) })
 
   it("no base video → a toast, a reject, no API call", async () => {
     mockResolveNodeInputs.mockReturnValue({ overlayImageUrls: ["http://a.png"] })
-    const promise = executeNode(makeNode("video-overlay", { layers: [] }), makeCtx())
+    const promise = executeNode(overlayNode({ layers: [] }), makeCtx())
     promise.catch(() => {})
     await expect(promise).rejects.toThrow("Video Overlay needs a base video")
     expect(mockToastError).toHaveBeenCalledWith('Node "video-overlay": no base video connected (video handle)')
@@ -2328,7 +2321,7 @@ describe("video-overlay", () => {
 
   it("end ≤ start → the validator's English in the reject, the user's words in the toast, no API call", async () => {
     mockResolveNodeInputs.mockReturnValue({ videoUrl: V, overlayImageUrls: ["http://a.png", "http://b.png"] })
-    const promise = executeNode(makeNode("video-overlay", { layers: [null, { start: 5, end: 4 }] }), makeCtx())
+    const promise = executeNode(overlayNode({ layers: [null, { start: 5, end: 4 }] }), makeCtx())
     promise.catch(() => {})
     await expect(promise).rejects.toThrow("Layer 2: end (4 s) must be after start (5 s)")
     // tx() in the UI language (English here): proccfg.videoOverlay.layerPrefix + err.end_before_start.
@@ -2341,7 +2334,7 @@ describe("video-overlay", () => {
     mockResolveNodeInputs.mockReturnValue({ videoUrl: V, overlayImageUrls: ["http://a.png"] })
     mockVideoOverlayApi.mockResolvedValue({ jobId: "j1" })
     mockPollJobWithNodeUpdate.mockResolvedValue(undefined)
-    const node = makeNode("video-overlay", { layers: [null, null, { imageUrl: "http://own.png", start: 1 }] })
+    const node = overlayNode({ layers: [null, null, { imageUrl: "http://own.png", start: 1 }] })
     await executeNode(node, makeCtx())
     expect(mockPollJobWithNodeUpdate).toHaveBeenCalledWith("n1", expect.any(Function), "generatedVideoUrl", "Video Overlay", expect.anything(), expect.any(Function))
     await mockPollJobWithNodeUpdate.mock.calls[0][1]()
@@ -2365,7 +2358,7 @@ describe("video-overlay", () => {
     mockResolveNodeInputs.mockReturnValue({ videoUrl: V, overlayImageUrls: wired, overlayVideoSlots: [2] })
     mockVideoOverlayApi.mockResolvedValue({ jobId: "j1" })
     mockPollJobWithNodeUpdate.mockResolvedValue(undefined)
-    const node = makeNode("video-overlay", { layers: [null, { start: 1, sound: { volume: 0.5 } }], outputAspect: "9:16", layout: "stack-whole" })
+    const node = overlayNode({ layers: [null, { start: 1, sound: { volume: 0.5 } }], outputAspect: "9:16", layout: "stack-whole" })
     await executeNode(node, makeCtx())
     await mockPollJobWithNodeUpdate.mock.calls[0][1]()
     const key = videoOverlayCompositionKey({ baseUrl: V, sources: videoOverlaySlotSources(node.data.layers, wired), data: node.data, videoSlots: [2] })
@@ -2392,7 +2385,7 @@ describe("video-overlay", () => {
     mockResolveNodeInputs.mockReturnValue({ videoUrl: V, overlayImageUrls: ["http://a.png"] })
     mockVideoOverlayApi.mockResolvedValue({ jobId: "j1" })
     mockPollJobWithNodeUpdate.mockResolvedValue(undefined)
-    await executeNode(makeNode("video-overlay", { layers: [{ start: 1, sound: { volume: 0.5 } }] }), makeCtx())
+    await executeNode(overlayNode({ layers: [{ start: 1, sound: { volume: 0.5 } }] }), makeCtx())
     expect(mockToastError).not.toHaveBeenCalled()
     await mockPollJobWithNodeUpdate.mock.calls[0][1]()
     expect(mockVideoOverlayApi.mock.calls[0][0].layers).toEqual([{ ...DEFAULT_VIDEO_OVERLAY_LAYER, imageUrl: "http://a.png", start: 1, slot: 1 }])
@@ -2403,7 +2396,7 @@ describe("video-overlay", () => {
     mockResolveNodeInputs.mockReturnValue({ videoUrl: V, overlayImageUrls: ["http://x/clip"], overlayVideoSlots: [1] })
     mockVideoOverlayApi.mockResolvedValue({ jobId: "j1" })
     mockPollJobWithNodeUpdate.mockResolvedValue(undefined)
-    await executeNode(makeNode("video-overlay", { layers: [], probedVideo: { url: V, durationSec: 61 } }), makeCtx())
+    await executeNode(overlayNode({ layers: [], probedVideo: { url: V, durationSec: 61 } }), makeCtx())
     expect(mockToastError).not.toHaveBeenCalled()
     await mockPollJobWithNodeUpdate.mock.calls[0][1]()
     expect(mockVideoOverlayApi).toHaveBeenCalledTimes(1)
@@ -2411,11 +2404,11 @@ describe("video-overlay", () => {
 
   // The DAG sends the same request (video-overlay-wiring.test.ts, same fixture).
   it("a base box the canvas wrote rides in the request as stored, with the layers, the key and nothing else changed", async () => {
-    const baseBox = { anchor: "center", x: 10, y: -5, width: 60, height: 40, fit: "cover" }
+    const baseBox: VideoOverlayBoxInput = { anchor: "center", x: 10, y: -5, width: 60, height: 40, fit: "cover" }
     mockResolveNodeInputs.mockReturnValue({ videoUrl: V, overlayImageUrls: ["http://a.png"] })
     mockVideoOverlayApi.mockResolvedValue({ jobId: "j1" })
     mockPollJobWithNodeUpdate.mockResolvedValue(undefined)
-    const node = makeNode("video-overlay", { layers: [], outputAspect: "9:16", baseBox })
+    const node = overlayNode({ layers: [], outputAspect: "9:16", baseBox })
     await executeNode(node, makeCtx())
     await mockPollJobWithNodeUpdate.mock.calls[0][1]()
     expect(mockVideoOverlayApi).toHaveBeenCalledWith({
@@ -2433,7 +2426,7 @@ describe("video-overlay", () => {
     mockResolveNodeInputs.mockReturnValue({ videoUrl: V, overlayImageUrls: [long] })
     mockVideoOverlayApi.mockResolvedValue({ jobId: "j1" })
     mockPollJobWithNodeUpdate.mockResolvedValue(undefined)
-    await executeNode(makeNode("video-overlay", { layers: [] }), makeCtx())
+    await executeNode(overlayNode({ layers: [] }), makeCtx())
     await mockPollJobWithNodeUpdate.mock.calls[0][1]()
     expect(mockVideoOverlayApi.mock.calls[0][0]).not.toHaveProperty("resultCompositionKey")
   })
@@ -2443,7 +2436,7 @@ describe("video-overlay", () => {
     mockResolveNodeInputs.mockReturnValue({ videoUrl: V, overlayImageUrls: wired })
     mockVideoOverlayApi.mockResolvedValue({ jobId: "j1" })
     mockPollJobWithNodeUpdate.mockResolvedValue(undefined)
-    const node = makeNode("video-overlay", { layers: [] })
+    const node = overlayNode({ layers: [] })
     await executeNode(node, makeCtx(), undefined, "http://row-img.png", 0)
     await mockPollJobWithNodeUpdate.mock.calls[0][1]()
     expect(mockVideoOverlayApi).toHaveBeenCalledWith(expect.objectContaining({ videoUrl: V }))
@@ -2462,7 +2455,7 @@ describe("video-overlay", () => {
     mockResolveNodeInputs.mockReturnValue({ videoUrl: V, overlayImageUrls: wired })
     mockVideoOverlayApi.mockResolvedValue({ jobId: "j1" })
     mockPollJobWithNodeUpdate.mockResolvedValue(undefined)
-    const node = makeNode("video-overlay", { layers: [{ start: 2, preset: "card" }], outputAspect: "9:16" })
+    const node = overlayNode({ layers: [{ start: 2, preset: "card" }], outputAspect: "9:16" })
     await executeNode(node, makeCtx())
     const extra = mockPollJobWithNodeUpdate.mock.calls[0][5] as (od: Record<string, unknown>) => Record<string, unknown>
     const warnings = [{ layer: 0, slot: 1, code: "clipped", detail: "ends at 9 s, clipped to the video end (5.00 s)" }]

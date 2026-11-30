@@ -59,6 +59,7 @@ export function MentionPreview({
   }, [onClose])
 
   return createPortal(
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- not a control: its mousedown only keeps focus in the composer underneath
     <div
       role="dialog"
       aria-modal

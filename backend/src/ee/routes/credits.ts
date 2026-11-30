@@ -20,8 +20,7 @@ import { sendInternalError } from "../../lib/http-errors.js"
 import { handlePriceNotConfigured } from "../lib/credit-guard-impl.js"
 import { chargedCredits, estimateWorkflowCreditsDetailed, getChargedPriceTable, isMeteredLlmQuoteId, meteredLlmQuote, type UserBalance } from "../billing/credits.js"
 import { existingDraftsFor } from "../billing/existing-drafts-option.js"
-import { replyIfLlmUnpriced } from "../../lib/llm-unpriced-refusal.js"
-import { replyIfRouteRefused } from "../../lib/video-route-refusal.js"
+import { replyIfEstimateRefused } from "../../lib/estimate-refusal.js"
 import { llmModelUnpricedMessage, sendLlmModelUnpriced } from "../billing/llm-unpriced-reply.js"
 import { callerKeyHash } from "../../routes/oauth-register.js"
 import { config } from "../../lib/config.js"
@@ -39,7 +38,6 @@ import {
 import { withheldForKeylessOnly } from "../billing/signup-grant-policy.js"
 import { getCachedBalance, invalidateBalanceCache, setCachedBalance } from "../billing/balance-cache.js"
 import { modelCostDisplay, modelCostsDisplay, withBalanceDisplay } from "../billing/credit-display.js"
-import { singleFigure } from "../billing/welcome-parts.js"
 import { welcomeClaimOptions } from "../billing/welcome-offer-claim-options.js"
 import { getWelcomeOfferConfig } from "../lib/welcome-offer-config.js"
 import { TIER_CREDITS } from "../billing/stripe-config.js"
@@ -133,11 +131,9 @@ async function welcomeOfferForBalance(userId: string): Promise<UserBalance["welc
   try {
     const cfg = await getWelcomeOfferConfig()
     if (!cfg.enabled) return null
-    const state = await readWelcomeOfferState(userId, Date.now(), cfg.split)
+    const state = await readWelcomeOfferState(userId)
     if (!state) return null
-    // With the grant in parts, a client that knows none is told what its one ask would add.
-    const open = state.parts ? singleFigure(state.parts) : TIER_CREDITS.free
-    const credits = state.consentPending ? await grantedCreditsFigure(userId) : open
+    const credits = state.consentPending ? await grantedCreditsFigure(userId) : TIER_CREDITS.free
     return { ...state, credits }
   } catch {
     return null
@@ -182,8 +178,28 @@ function requireInternalCall(req: FastifyRequest, reply: FastifyReply): boolean 
   return false
 }
 
+/**
+ * The most identifiers one `POST /v1/credits/model-costs` call takes. A client
+ * asks for a whole price list in one call (every length, size and sound
+ * setting of every video model it offers: about 1,400 ids today), so the bound
+ * keeps room for the catalog to grow several times over. Each identifier is
+ * one lookup in the table the call reads once, and a full list of typical ids
+ * (about 30 characters) is a body of some 150 KB, well inside the 1 MB JSON
+ * limit. `@nodaro/sdk`'s `credits.modelCosts` sends up to the same number.
+ */
+export const MODEL_COSTS_MAX_IDS = 5000
+
+/** How many unpriced identifiers a `model-costs` warning names; the rest are counted. */
+const MODEL_COSTS_WARN_NAMED = 20
+
+/** The identifiers a warning names: the first few, and how many more there are. */
+function namedForWarning(ids: readonly string[]): string {
+  const named = ids.slice(0, MODEL_COSTS_WARN_NAMED).join(", ")
+  return ids.length > MODEL_COSTS_WARN_NAMED ? `${named} (and ${ids.length - MODEL_COSTS_WARN_NAMED} more)` : named
+}
+
 const modelCostsBody = z.object({
-  models: z.array(z.string().min(1)).min(1).max(50),
+  models: z.array(z.string().min(1)).min(1).max(MODEL_COSTS_MAX_IDS),
 })
 
 const reserveBody = z.object({
@@ -246,9 +262,9 @@ export async function creditsRoutes(app: FastifyInstance) {
   // OpenAPI doc on editions where the route actually exists (Cloud).
   openApiRegistry.registerPath({
     method: "post", path: "/v1/credits/model-costs",
-    description: "Batch credit-cost lookup for model identifiers (max 50 per request). Public — prices are not per user.",
+    description: `Batch credit-cost lookup for model identifiers (max ${MODEL_COSTS_MAX_IDS} per request). Public — prices are not per user.`,
     security: [],
-    request: { body: { content: { "application/json": { schema: zOpenApi.object({ models: zOpenApi.array(zOpenApi.string()).max(50) }) } } } },
+    request: { body: { content: { "application/json": { schema: zOpenApi.object({ models: zOpenApi.array(zOpenApi.string()).max(MODEL_COSTS_MAX_IDS) }) } } } },
     responses: { 200: { description: "Costs by identifier", content: { "application/json": { schema: zOpenApi.object({
       data: zOpenApi.record(zOpenApi.string(), zOpenApi.number()),
       missing: zOpenApi.array(zOpenApi.string()),
@@ -448,7 +464,8 @@ export async function creditsRoutes(app: FastifyInstance) {
    * Priced from ONE read of the price table (`getChargedPriceTable`, the batch
    * twin of the Run button's lookup), not one database query per identifier:
    * the model pickers ask for every variant of every variable-priced model at
-   * once. An unpriced identifier lands in `missing` and never fails the batch —
+   * once, and a client may ask for its whole price list (up to
+   * `MODEL_COSTS_MAX_IDS`) in one call. An unpriced identifier lands in `missing` and never fails the batch —
    * the hard-fail policy still triggers when the user actually runs the node.
    * A failed table read prices from STATIC_CREDIT_COSTS rather than failing
    * identifiers. A metered LLM price key is answered with its estimate and
@@ -493,13 +510,14 @@ export async function creditsRoutes(app: FastifyInstance) {
         if (cost === undefined) missing.push(model)
         else costs[model] = cost
       }
+      // A whole price list can name many ids: the warning names the first few and counts the rest.
       if (missing.length > 0) {
         console.warn(
-          `[credits] model-costs: ${missing.length} unpriced identifier(s): ${missing.join(", ")}`,
+          `[credits] model-costs: ${missing.length} unpriced identifier(s): ${namedForWarning(missing)}`,
         )
       }
       if (errors.length > 0) {
-        console.warn(`[credits] model-costs: ${errors.length} LLM model(s) with no rate: ${errors.join(", ")}`)
+        console.warn(`[credits] model-costs: ${errors.length} LLM model(s) with no rate: ${namedForWarning(errors)}`)
       }
       // The same figures in the deployment's display unit; absent without one.
       const display = modelCostsDisplay(costs)
@@ -727,10 +745,9 @@ export async function creditsRoutes(app: FastifyInstance) {
         },
       }
     } catch (error) {
-      // A metered LLM model with no price (R49): the run would be refused, so is its estimate.
-      if (await replyIfLlmUnpriced(reply, error)) return reply
-      // A video node whose model's selected route cannot take its request: refused as its run would be, saying why.
-      if (replyIfRouteRefused(reply, error, "POST /v1/credits/estimate-workflow")) return reply
+      // A metered LLM model with no price (R49), or a video node whose model's selected route cannot take its
+      // request: the run would be refused, so is its estimate, saying why (lib/estimate-refusal.ts).
+      if (await replyIfEstimateRefused(reply, error, "POST /v1/credits/estimate-workflow")) return reply
       console.error("[credits] Failed to estimate workflow:", error)
       return reply.status(500).send({
         error: { code: "internal_error", message: "Failed to estimate workflow" },

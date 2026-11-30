@@ -65,7 +65,7 @@ function BestPosts({ ids, posts, onRead }: { readonly ids: readonly string[]; re
 }
 
 /** One platform's numbers in one period. */
-function PeriodCells({ p, isOwn, posts, onRead }: { readonly p: CompetitorPeriodPlatform | null; readonly isOwn: boolean; readonly posts: Readonly<Record<string, CompetitorPost>>; readonly onRead: (post: SocialPost) => void }) {
+function PeriodCells({ p, posts, onRead }: { readonly p: CompetitorPeriodPlatform | null; readonly isOwn: boolean; readonly posts: Readonly<Record<string, CompetitorPost>>; readonly onRead: (post: SocialPost) => void }) {
   const t = useT()
   const dash = <span className="text-muted-foreground">—</span>
   if (!p) return <>{[0, 1, 2, 3, 4, 5].map((i) => <td key={i} className="px-3 py-2.5">{dash}</td>)}</>

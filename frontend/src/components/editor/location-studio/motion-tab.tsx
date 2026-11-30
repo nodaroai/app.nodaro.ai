@@ -8,7 +8,7 @@ import { generateLocationMotion, removeLocationAsset } from "@/lib/api"
 import { tx, useT } from "@/lib/i18n"
 import { MultiImageLightbox } from "@/components/ui/multi-image-lightbox"
 import { useLocalizedCatalog } from "@/hooks/use-localized-entry"
-import { useLocationStudioJobs } from "./use-location-studio-jobs"
+import { useLocationStudioJobs, type LocationStudioJobs } from "./use-location-studio-jobs"
 import { presetState, lowerNameSet } from "../studio-shell/preset-state"
 import type { LocationStudioState } from "./use-location-studio"
 import type { LocationAssetItem, LocationNodeData } from "@/types/nodes"
@@ -55,7 +55,6 @@ interface MotionTabProps {
 }
 
 export function MotionTab({ studio }: MotionTabProps) {
-  const t = useT()
   const data = studio.stagedData
   const [customPrompt, setCustomPrompt] = useState("")
   const [provider, setProvider] = useState<LocationAtmosphereProvider>("kling")
@@ -75,8 +74,47 @@ export function MotionTab({ studio }: MotionTabProps) {
     })
   }, [jobs.onFailed])
 
+  // `stagedData` starts null and is filled by an effect, so the gate opens
+  // while mounted: the hooks that need the data live in the body, which mounts
+  // only once it is there. The ones above stay here, so the in-flight jobs,
+  // the typed prompt, the chosen provider and the catalog's labels do not
+  // wait for it.
   if (!data) return null
+  return (
+    <MotionTabBody
+      studio={studio}
+      data={data}
+      customPrompt={customPrompt}
+      setCustomPrompt={setCustomPrompt}
+      provider={provider}
+      setProvider={setProvider}
+      jobs={jobs}
+      resolveLabel={resolveLabel}
+    />
+  )
+}
 
+interface MotionTabBodyProps extends MotionTabProps {
+  readonly data: LocationNodeData
+  readonly customPrompt: string
+  readonly setCustomPrompt: (value: string) => void
+  readonly provider: LocationAtmosphereProvider
+  readonly setProvider: (value: LocationAtmosphereProvider) => void
+  readonly jobs: LocationStudioJobs
+  readonly resolveLabel: (id: string, englishLabel: string) => string
+}
+
+function MotionTabBody({
+  studio,
+  data,
+  customPrompt,
+  setCustomPrompt,
+  provider,
+  setProvider,
+  jobs,
+  resolveLabel,
+}: MotionTabBodyProps) {
+  const t = useT()
   const items: ReadonlyArray<LocationAssetItem> = data.atmosphereMotions ?? []
   const noSourceImage = !data.sourceImageUrl
   const disabled = studio.isApprovingMainImage || noSourceImage
@@ -309,6 +347,10 @@ export function MotionTab({ studio }: MotionTabProps) {
             <div
               key={`${item.url}-${originalIdx}`}
               data-testid={`motion-card-${originalIdx}`}
+              // The mouse's way in; in selection mode the keyboard's and a
+              // screen reader's is the CoverButton below, so the card itself
+              // is no control.
+              role="presentation"
               onClick={(e) => {
                 if (isSelectionMode) {
                   e.preventDefault()
@@ -322,6 +364,7 @@ export function MotionTab({ studio }: MotionTabProps) {
                   : "border-[#1e293b] " + (isSelectionMode ? "cursor-pointer" : ""))
               }
             >
+              {/* eslint-disable-next-line jsx-a11y/media-has-caption -- an atmosphere motion generated from the location's image; no captions exist for it */}
               <video
                 src={item.url}
                 preload="metadata"
@@ -343,11 +386,11 @@ export function MotionTab({ studio }: MotionTabProps) {
                 aria-label={t("studio.selectNamed", { name: item.name })}
                 className={
                   "absolute top-1 start-1 size-4 accent-[#22d3ee] cursor-pointer z-10 "
-                  + (isSelectionMode ? "opacity-100" : "opacity-0 group-hover:opacity-100")
+                  + (isSelectionMode ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100")
                 }
               />
               {!isSelectionMode && (
-                <div className="absolute top-1 end-1 flex gap-1 opacity-0 group-hover:opacity-100 z-10">
+                <div className="absolute top-1 end-1 flex gap-1 opacity-0 group-hover:opacity-100 has-[:focus-visible]:opacity-100 z-10">
                   <button
                     type="button"
                     onClick={(e) => {
@@ -373,8 +416,12 @@ export function MotionTab({ studio }: MotionTabProps) {
                   </button>
                 </div>
               )}
-              {/* The card only does something in selection mode; then this is its keyboard control. */}
-              {isSelectionMode && <CoverButton label={t("common.select")} onActivate={() => toggleSelected(originalIdx)} />}
+              {/* The card only does something in selection mode; then this is its
+                  keyboard control, saying whether the card is picked. It takes no
+                  pointer events, so the video's own controls stay usable. */}
+              {isSelectionMode && (
+                <CoverButton label={t("common.select")} pressed={isSelected} onActivate={() => toggleSelected(originalIdx)} />
+              )}
             </div>
           )
         })}

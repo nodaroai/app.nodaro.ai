@@ -586,9 +586,30 @@ registered in BOTH model maps under that id. The pure `buildMagi2Request`
   INTEGER `duration` 4-30 (default 5), `resolution` always `1080p`,
   `aspect_ratio` (text and reference: the catalog's six, off-list snapped,
   16:9 for no shape), `generate_audio` always sent (true unless the request
-  turns sound off — `applyVideoAudioToggle`, `field: "generateAudio"`), `seed`
-  only a whole number 0-2147483647. Never `negative_prompt` (the catalog's
-  `noNegativePrompt` drops it), `nsfw_checker` or a string seed.
+  turns sound off — `applyVideoAudioToggle`, `field: "generateAudio"`). No
+  `seed` (decided 2026-11-30: offered without one — catalog `noSeed`, both
+  configs `omitSeed`; a seed a request carries is ignored, never refused).
+  Never `negative_prompt` (the catalog's `noNegativePrompt` drops it) or
+  `nsfw_checker`.
+- **Alternate route (decided 2026-11-30):** a routable model (the shared list,
+  `@nodaro/render-rules` `video-routes.ts`). `runMagi2` hands the prepared
+  request to `takeAlternateRoute` before the default send, as the Seedance
+  paths do. The route takes no frame, so a routed send is built with
+  `framesAsReferences` (`seatMagi2Inputs`: a wired first / last frame joins the
+  reference images, named in the prompt, by the rule frames follow beside
+  references), with every reference image converted to JPEG or PNG
+  (`magi2RoutedBody`, `AlternateRouteRun.routedBody` — asked only for a routed
+  send). Admission builds the request with the same builder
+  (`ee/billing/video-route-request.ts`), always at 1080p. The route judges an
+  input by its link's format, so the send and admission read ONE decision
+  (`magi-2-routed-media.ts`, `magi2RoutedSendConverts`): an image or audio clip
+  whose link names a format the send converts (WebP, HEIC, M4A, …) goes as a
+  copy of our own whatever its bytes (`ensureImageForProvider`'s `reencode`,
+  `prepareReferenceAudioUrls`' `convert`), and admission asks with a stand-in
+  link naming that copy's format; a format nothing converts (BMP, a WebM
+  reference video) is still refused at admission. The default request is
+  unchanged. MAGI-2 is not offered in Generate Video Pro (catalog
+  `gvpExcluded`).
 - **No content-filter parameter** in any of the three schemas, so no
   `safetyLevers`.
 - **References:** 10 images (JPG / PNG / WEBP, the shared size normalization),
@@ -602,7 +623,11 @@ registered in BOTH model maps under that id. The pure `buildMagi2Request`
   MP3 at the provider (`reference-audio-convert.ts`); reference videos are sent
   as they came.
 - **Billing:** KIE 17.6 cr/s on all three task models, sound on or off,
-  references free. One `magi-2:<N>s:1080p` ladder; the bare id = 5 s. The
+  references free. One `magi-2:<N>s:1080p` ladder at 50 credits a second
+  (repriced 2026-11-30, migration 881); the bare id = 5 s. A routed run is
+  held at the route's quote and charged its verified bill, which is per
+  second of output video too: reference images, videos and audio add nothing
+  (measured 2026-11-30, `video-routes.ts`). The
   runner reports `magi2CostUsd(seconds)` as the provider cost and writes a
   credit-audit row. Poll budget: the default video budget
   (`MAX_POLL_ATTEMPTS_VIDEO`); a 30 s render's time is not measured yet.

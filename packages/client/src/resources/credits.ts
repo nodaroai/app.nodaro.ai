@@ -157,12 +157,6 @@ export interface ModelCostDisplay extends DisplayUnitInfo {
 /** Where an account's free signup grant stands. */
 export type FreeGrantState = "unclaimed" | "granted" | "withheld" | "revoked"
 
-/** The welcome credits' two answers: a yes to product emails, a yes to measurement cookies. */
-export type WelcomePart = "email" | "measurement"
-
-/** Where each part stands: its credits, and whether the account has them. */
-export type WelcomeParts = Record<WelcomePart, { credits: number; granted: boolean }>
-
 /** `UserBalance.welcomeOffer` — what an app needs to show the welcome offer. */
 export interface WelcomeOfferState {
   /**
@@ -193,12 +187,6 @@ export interface WelcomeOfferState {
    * be more than a claim grants today (an earlier, larger grant is kept).
    */
   credits: number
-  /**
-   * The credits in two parts, each its own answer, paid once and kept when the
-   * consent is withdrawn. Present only while the deployment gives them apart
-   * and the account has parts; name the open ones in `claimWelcomeOffer`.
-   */
-  parts?: WelcomeParts
 }
 
 /** What `claimWelcomeOffer` sends: the browser signals plus the app answering. */
@@ -218,17 +206,34 @@ export interface WelcomeOfferClaimInput extends SignupKeys {
    */
   locale?: string
   /**
-   * The answers given, while `balance().welcomeOffer.parts` is present: only
-   * what the person ticked. Left out, the claim is the email answer alone. An
-   * unknown part, an empty list or more than two entries is refused (400).
+   * Where the yes came from, when it is the sign-in window's "email me" box:
+   * `"sign-in-checkbox"`, sent with `preTicked`. It is recorded with the
+   * consent. Such a claim never opts in a person who already answered about
+   * email (popup "Maybe later", emails declined or withdrawn): the server then
+   * records nothing and answers `consent: "unchanged"`. Any other value,
+   * `source` without a boolean `preTicked`, or `preTicked` without `source`,
+   * is refused with 400.
    */
-  parts?: WelcomePart[]
+  source?: "sign-in-checkbox"
+  /**
+   * With `source`: `true` when the box was already ticked as the window
+   * opened (the visitor's place allows a ticked default), `false` when the
+   * person ticked it. `true` is taken only where the box may start ticked for
+   * the request's place (`GET /v1/consent/region`'s `emailDefault: "on"`);
+   * elsewhere the claim answers `consent: "unchanged"`.
+   */
+  preTicked?: boolean
 }
 
 /** The answer of `POST /v1/credits/welcome-offer/claim`. */
 export interface WelcomeOfferClaimResult {
-  /** The email consent is recorded. */
-  consent: "granted"
+  /**
+   * `"granted"`: the email consent is recorded (or was on record already).
+   * `"unchanged"`: a claim from the sign-in window's box met an earlier answer
+   * about email, so nothing was recorded or claimed; `grant` and `credits`
+   * say where the account stands.
+   */
+  consent: "granted" | "unchanged"
   /** Where the free grant stands after the claim — `"withheld"` when the abuse gate refused it. */
   grant: FreeGrantState
   /**
@@ -238,8 +243,6 @@ export interface WelcomeOfferClaimResult {
    * given, which can be more than a claim grants today.
    */
   credits: number
-  /** Where each part stands after the claim; with it, `credits` is what this claim added. */
-  parts?: WelcomeParts
 }
 
 /**
@@ -540,8 +543,11 @@ export interface CreditHistoryOptions extends CreditHistoryFilters {
   cursor?: string
 }
 
-/** Max identifiers per `model-costs` batch — the route caps the request at 50. */
-const MODEL_COSTS_LIMIT = 50
+/**
+ * Max identifiers per `model-costs` batch: the route takes up to 5000 in one
+ * call (a whole price list), and answers more with a 400.
+ */
+const MODEL_COSTS_LIMIT = 5000
 
 export class CreditsResource {
   constructor(private client: NodaroClientCore) {}
@@ -618,8 +624,10 @@ export class CreditsResource {
 
   /**
    * `POST /v1/credits/model-costs` → per-identifier credit cost, for editor
-   * cost previews. Capped at the first {@link MODEL_COSTS_LIMIT} identifiers
-   * (the route's request limit). Preserves the `{ data, missing, errors }`
+   * cost previews and whole price lists. Capped at the first
+   * {@link MODEL_COSTS_LIMIT} (5000) identifiers, the route's request limit
+   * (a server from before it took 5000 caps a call at 50 and answers more
+   * with a 400). Preserves the `{ data, missing, errors }`
    * fault-isolation shape verbatim, plus `estimates` / `errorCodes` when a
    * metered LLM price key was asked (see {@link ModelCostsResult}).
    */

@@ -4,30 +4,24 @@ import {
   discoverRoutes,
   detectCyclicReference,
 } from "../sub-workflow-utils"
-import type { SubWorkflowInputData, SubWorkflowOutputData } from "@/types/nodes"
+import type { SubWorkflowInputData, SubWorkflowOutputData, SubWorkflowPort, WorkflowNode } from "@/types/nodes"
+import { workflowNode as makeNode } from "@/test-utils/typed-mocks"
+
+/** What detectCyclicReference reads a workflow's graph with. */
+type WorkflowLoader = Parameters<typeof detectCyclicReference>[2]
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-function makeNode(
-  id: string,
-  type: string,
-  data: Record<string, unknown> = {},
-): any {
-  return { id, type, data: { label: type, ...data }, position: { x: 0, y: 0 } }
+function makeInputNode(id: string, routeId: string, ports: SubWorkflowPort[] = []): WorkflowNode {
+  const data: SubWorkflowInputData = { label: "sub-workflow-input", routeId, ports }
+  return makeNode(id, "sub-workflow-input", data)
 }
 
-function makeEdge(source: string, target: string): any {
-  return { id: `${source}->${target}`, source, target }
-}
-
-function makeInputNode(id: string, routeId: string, ports: any[] = []): any {
-  return makeNode(id, "sub-workflow-input", { routeId, ports } as SubWorkflowInputData)
-}
-
-function makeOutputNode(id: string, routeId: string, ports: any[] = [], visibleOutputPortId = ""): any {
-  return makeNode(id, "sub-workflow-output", { routeId, ports, visibleOutputPortId } as SubWorkflowOutputData)
+function makeOutputNode(id: string, routeId: string, ports: SubWorkflowPort[] = [], visibleOutputPortId = ""): WorkflowNode {
+  const data: SubWorkflowOutputData = { label: "sub-workflow-output", routeId, ports, visibleOutputPortId }
+  return makeNode(id, "sub-workflow-output", data)
 }
 
 // ---------------------------------------------------------------------------
@@ -120,20 +114,20 @@ describe("discoverRoutes", () => {
 
 describe("detectCyclicReference", () => {
   it("returns true for self-reference", async () => {
-    const loader = vi.fn()
+    const loader = vi.fn<WorkflowLoader>()
     const result = await detectCyclicReference("wf-1", "wf-1", loader)
     expect(result).toBe(true)
     expect(loader).not.toHaveBeenCalled()
   })
 
   it("returns false when loader returns null", async () => {
-    const loader = vi.fn().mockResolvedValue(null)
+    const loader = vi.fn<WorkflowLoader>().mockResolvedValue(null)
     const result = await detectCyclicReference("wf-1", "wf-2", loader)
     expect(result).toBe(false)
   })
 
   it("returns false when target has no sub-workflow nodes", async () => {
-    const loader = vi.fn().mockResolvedValue({
+    const loader = vi.fn<WorkflowLoader>().mockResolvedValue({
       nodes: [makeNode("n1", "generate-image")],
       edges: [],
     })
@@ -143,7 +137,7 @@ describe("detectCyclicReference", () => {
 
   it("returns false for non-cyclic chain", async () => {
     // wf-1 calls wf-2, wf-2 calls wf-3 (no cycle back to wf-1)
-    const loader = vi.fn().mockImplementation(async (id: string) => {
+    const loader = vi.fn<WorkflowLoader>().mockImplementation(async (id: string) => {
       if (id === "wf-2") {
         return {
           nodes: [makeNode("n1", "sub-workflow", { referencedWorkflowId: "wf-3" })],
@@ -162,7 +156,7 @@ describe("detectCyclicReference", () => {
 
   it("returns true for direct cycle (target references current)", async () => {
     // wf-2 has a sub-workflow node pointing back to wf-1
-    const loader = vi.fn().mockResolvedValue({
+    const loader = vi.fn<WorkflowLoader>().mockResolvedValue({
       nodes: [makeNode("n1", "sub-workflow", { referencedWorkflowId: "wf-1" })],
       edges: [],
     })
@@ -172,7 +166,7 @@ describe("detectCyclicReference", () => {
 
   it("returns true for transitive cycle (3 levels)", async () => {
     // wf-1 → wf-2 → wf-3 → wf-1
-    const loader = vi.fn().mockImplementation(async (id: string) => {
+    const loader = vi.fn<WorkflowLoader>().mockImplementation(async (id: string) => {
       if (id === "wf-2") {
         return {
           nodes: [makeNode("n1", "sub-workflow", { referencedWorkflowId: "wf-3" })],
@@ -193,7 +187,7 @@ describe("detectCyclicReference", () => {
   })
 
   it("skips sub-workflow nodes with no referencedWorkflowId", async () => {
-    const loader = vi.fn().mockResolvedValue({
+    const loader = vi.fn<WorkflowLoader>().mockResolvedValue({
       nodes: [
         makeNode("n1", "sub-workflow", {}), // no referencedWorkflowId
         makeNode("n2", "generate-image"),

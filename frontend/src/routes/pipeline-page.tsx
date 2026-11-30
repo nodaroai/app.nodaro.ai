@@ -1381,6 +1381,7 @@ function Lightbox({
         </button>
       </div>
       <div
+        role="presentation"
         className="relative flex flex-1 items-center justify-center overflow-hidden p-4"
         onClick={(e) => e.stopPropagation()}
       >
@@ -1395,6 +1396,7 @@ function Lightbox({
           </button>
         )}
         {item.kind === "video" ? (
+          // eslint-disable-next-line jsx-a11y/media-has-caption -- a video the pipeline generated; no captions exist for it
           <video
             key={item.url}
             src={item.url}
@@ -1422,6 +1424,7 @@ function Lightbox({
       </div>
       {count > 1 && (
         <div
+          role="presentation"
           className="flex gap-2 overflow-x-auto px-4 py-3"
           onClick={(e) => e.stopPropagation()}
         >
@@ -1869,7 +1872,7 @@ function PipelineSession({ pipelineId }: { pipelineId: string }) {
                   {t("pipe.closeX")}
                 </button>
               </div>
-              {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
+              {/* eslint-disable-next-line jsx-a11y/media-has-caption -- a clip of the reel the pipeline generated; no captions exist for it */}
               <video
                 key={selectedClip.url}
                 src={selectedClip.url}

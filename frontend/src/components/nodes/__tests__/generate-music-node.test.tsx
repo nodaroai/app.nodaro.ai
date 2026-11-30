@@ -1,5 +1,15 @@
 import { describe, it, expect, vi } from "vitest"
 import { render, screen } from "@testing-library/react"
+import type { ComponentProps } from "react"
+import type * as XyFlow from "@xyflow/react"
+import type * as BaseNodeModule from "../base-node"
+import type * as HandleWithPopoverModule from "../handle-with-popover"
+import type * as RunNodeButtonModule from "../run-node-button"
+import type * as AudioResultOverlayModule from "../audio-result-overlay"
+import type { GenerateMusicData } from "@/types/nodes"
+import { nodeProps } from "@/test-utils/typed-mocks"
+
+const { workflowStoreSplit } = await vi.hoisted(() => import("@/test-utils/typed-mocks-nodes"))
 
 // ---------------------------------------------------------------------------
 // Mocks — all declared before component imports
@@ -7,11 +17,11 @@ import { render, screen } from "@testing-library/react"
 
 vi.mock("@xyflow/react", () => ({
   Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" },
-  Handle: ({ type, position, id }: any) => (
+  Handle: ({ type, position, id }: ComponentProps<typeof XyFlow.Handle>) => (
     <div data-testid={`handle-${type}-${id}`} data-type={type} data-position={position} />
   ),
   NodeResizer: () => null,
-  NodeToolbar: ({ children }: any) => <div data-testid="node-toolbar">{children}</div>,
+  NodeToolbar: ({ children }: ComponentProps<typeof XyFlow.NodeToolbar>) => <div data-testid="node-toolbar">{children}</div>,
   useStore: vi.fn(() => 1),
   useNodeId: vi.fn(() => "test-node"),
   useReactFlow: vi.fn(() => ({ getNodes: vi.fn(() => []), getEdges: vi.fn(() => []), setNodes: vi.fn(), setEdges: vi.fn() })),
@@ -20,7 +30,7 @@ vi.mock("@xyflow/react", () => ({
 }))
 
 vi.mock("../base-node", () => ({
-  BaseNode: ({ children, label, category, credits, id, isRunning, handles }: any) => (
+  BaseNode: ({ children, label, category, credits, id, isRunning, handles }: ComponentProps<typeof BaseNodeModule.BaseNode>) => (
     <div
       data-testid="base-node"
       data-label={label}
@@ -29,7 +39,7 @@ vi.mock("../base-node", () => ({
       data-id={id}
       data-is-running={isRunning}
     >
-      {handles?.filter((h: any) => !h.external).map((h: any) => (
+      {handles?.filter((h) => !h.external).map((h) => (
         <div
           key={`${h.type}-${h.id}`}
           data-testid={`handle-${h.type}-${h.id}`}
@@ -43,8 +53,8 @@ vi.mock("../base-node", () => ({
 }))
 
 vi.mock("../handle-with-popover", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  HandleWithPopover: ({ nodeType, handleId, type, color, label }: any) => (
+  ...(await importOriginal<typeof import("../handle-with-popover")>()),
+  HandleWithPopover: ({ nodeType, handleId, type, color, label }: ComponentProps<typeof HandleWithPopoverModule.HandleWithPopover>) => (
     <div
       data-testid={`handle-popover-${type}-${handleId}`}
       data-node-type={nodeType}
@@ -57,7 +67,7 @@ vi.mock("../handle-with-popover", async (importOriginal) => ({
 }))
 
 vi.mock("../run-node-button", () => ({
-  RunNodeButton: (props: any) => (
+  RunNodeButton: (props: ComponentProps<typeof RunNodeButtonModule.RunNodeButton>) => (
     <div data-testid="run-node-button" data-credits={props.credits} data-node-id={props.nodeId} />
   ),
 }))
@@ -68,24 +78,23 @@ vi.mock("../run-node-button", () => ({
 // the strip can never crash this test at import.
 vi.mock("lucide-react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("lucide-react")>()
-  const I = (p: any) => <span data-testid="mock-icon" {...p} />
+  const I = (p: Record<string, unknown>) => <span data-testid="mock-icon" {...p} />
   return { ...actual, Music: I, Loader2: I, AlertCircle: I, X: I, AudioLines: I, Volume2: I, Type: I, LayoutGrid: I, Sparkles: I }
 })
 
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: Object.assign(
-    (selector: any) =>
-      selector({
-        updateNodeData: () => {},
-        runSingleNode: () => {},
-        selectNode: () => {},
-        duplicateNode: () => {},
-        newNodeIds: new Set(),
-        clearNewNode: () => {},
-        nodes: [],
-        edges: [],
-      }),
-    { getState: () => ({ nodes: [], edges: [] }) },
+  useWorkflowStore: workflowStoreSplit(
+    {
+      updateNodeData: () => {},
+      runSingleNode: () => {},
+      selectNode: () => {},
+      duplicateNode: () => {},
+      newNodeIds: new Set<string>(),
+      clearNewNode: () => {},
+      nodes: [],
+      edges: [],
+    },
+    { nodes: [], edges: [] },
   ),
 }))
 
@@ -98,7 +107,9 @@ vi.mock("@/components/ui/delete-confirmation-dialog", () => ({
 }))
 
 vi.mock("../audio-result-overlay", () => ({
-  AudioResultOverlay: ({ url }: any) => <div data-testid="audio-overlay"><audio src={url} controls /></div>,
+  AudioResultOverlay: ({ url }: ComponentProps<typeof AudioResultOverlayModule.AudioResultOverlay>) => (
+    <div data-testid="audio-overlay"><audio src={url} controls><track kind="captions" /></audio></div>
+  ),
 }))
 
 // ---------------------------------------------------------------------------
@@ -111,14 +122,10 @@ import { GenerateMusicNode } from "../generate-music-node"
 // Helpers
 // ---------------------------------------------------------------------------
 
-function renderNode(overrides: Record<string, unknown> = {}) {
-  const defaultProps = {
-    id: "music-1",
-    data: { label: "Generate Music" },
-    selected: false,
-    ...overrides,
-  } as any
-  return render(<GenerateMusicNode {...defaultProps} />)
+/** Renders the node with `data` in place of the default (not merged over it). The cases leave
+ *  out what they don't test, so the data is partial: the node's own defaults are not filled in. */
+function renderNode({ id = "music-1", data = { label: "Generate Music" } }: { id?: string; data?: Partial<GenerateMusicData> } = {}) {
+  return render(<GenerateMusicNode {...nodeProps({ id, type: "generate-music", data })} />)
 }
 
 // ---------------------------------------------------------------------------
@@ -139,7 +146,8 @@ describe("GenerateMusicNode", () => {
       data: {
         label: "Generate Music",
         generatedAudioUrl: "https://example.com/song.mp3",
-        generatedResults: [{ url: "https://example.com/song.mp3", jobId: "j1" }],
+        // timestamp: required by GeneratedResult; the node does not read it.
+        generatedResults: [{ url: "https://example.com/song.mp3", jobId: "j1", timestamp: "2026-01-01T00:00:00.000Z" }],
         activeResultIndex: 0,
       },
     })

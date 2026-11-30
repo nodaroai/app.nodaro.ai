@@ -50,28 +50,6 @@ describe("getWelcomeOfferConfig", () => {
     expect((await getWelcomeOfferConfig()).enabled).toBe(true)
   })
 
-  it("comes in parts only when its own row says so, and the row is not read while the offer is off", async () => {
-    const answers: Record<string, unknown> = { welcome_offer_enabled: true, welcome_offer_split_enabled: true }
-    const asked: string[] = []
-    vi.mocked(supabase.from).mockReturnValue({
-      select: () => ({
-        eq: (_column: string, key: string) => {
-          asked.push(key)
-          return { maybeSingle: async () => ({ data: { key, value: answers[key] }, error: null }) }
-        },
-      }),
-    } as never)
-    expect(await getWelcomeOfferConfig()).toEqual({ enabled: true, split: true })
-    answers.welcome_offer_split_enabled = "true"
-    invalidateWelcomeOfferConfigCache()
-    expect(await getWelcomeOfferConfig()).toEqual({ enabled: true, split: false })
-    answers.welcome_offer_enabled = false
-    invalidateWelcomeOfferConfigCache()
-    asked.length = 0
-    expect(await getWelcomeOfferConfig()).toEqual({ enabled: false, split: false })
-    expect(asked).toEqual(["welcome_offer_enabled"])
-  })
-
   it("ignores a non-boolean value (a stray string cannot switch the gate on)", async () => {
     mockSetting({ key: WELCOME_OFFER_ENABLED_KEY, value: "true" })
     expect((await getWelcomeOfferConfig()).enabled).toBe(false)
@@ -109,12 +87,10 @@ describe("getWelcomeOfferConfig", () => {
   it("caches the answer until invalidated", async () => {
     mockSetting({ key: WELCOME_OFFER_ENABLED_KEY, value: true })
     await getWelcomeOfferConfig()
-    // Two reads: the offer, and (on) whether it comes in parts.
-    expect(supabase.from).toHaveBeenCalledTimes(2)
     await getWelcomeOfferConfig()
-    expect(supabase.from).toHaveBeenCalledTimes(2)
+    expect(supabase.from).toHaveBeenCalledTimes(1)
     invalidateWelcomeOfferConfigCache()
     await getWelcomeOfferConfig()
-    expect(supabase.from).toHaveBeenCalledTimes(4)
+    expect(supabase.from).toHaveBeenCalledTimes(2)
   })
 })

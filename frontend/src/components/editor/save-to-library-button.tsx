@@ -43,9 +43,16 @@ function AdminSaveDialog({ open, onClose, onSave, saving }: AdminDialogProps) {
 
   return createPortal(
     <div
+      role="presentation"
       className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose()
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.stopPropagation()
+          onClose()
+        }
       }}
     >
       <div className="w-full max-w-sm bg-background border border-border rounded-xl shadow-2xl mx-4 overflow-hidden">
@@ -59,6 +66,8 @@ function AdminSaveDialog({ open, onClose, onSave, saving }: AdminDialogProps) {
           </div>
           <button
             type="button"
+            // eslint-disable-next-line jsx-a11y/no-autofocus -- the dialog the user opened with Save to library; focus inside lets Escape close it
+            autoFocus
             onClick={onClose}
             aria-label={t("common.close")}
             className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-muted transition-colors text-muted-foreground"

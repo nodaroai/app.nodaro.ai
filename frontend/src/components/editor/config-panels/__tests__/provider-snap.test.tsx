@@ -27,6 +27,34 @@ import { WiredSettingsScope } from "../wired-settings-context"
 import { videoGenerationCreditId } from "@nodaro/shared/credits"
 import { MODEL_CATALOG, VIDEO_DURATION_AUTO, isAutoVideoDuration } from "@nodaro/shared/model-catalog"
 import { SEEDANCE_EDIT_REF_VIDEO_SEC } from "@nodaro/shared/models"
+import type { ComponentProps, ReactElement } from "react"
+import type * as LabelUi from "@/components/ui/label"
+import type * as TextareaUi from "@/components/ui/textarea"
+import type * as InputUi from "@/components/ui/input"
+import type * as ButtonUi from "@/components/ui/button"
+import type * as SelectUi from "@/components/ui/select"
+import type * as CachedImageUi from "@/components/ui/cached-image"
+import type * as TabsUi from "@/components/ui/tabs"
+import type * as TooltipUi from "@/components/ui/tooltip"
+import type * as MappableFieldModule from "@/components/editor/config-panels/mappable-field"
+import type * as AspectRatioSelectorModule from "@/components/editor/config-panels/aspect-ratio-selector"
+import type * as ModelSelectOptionModule from "@/components/editor/config-panels/model-select-option"
+import type {
+  GenerateImageData,
+  GenerateVideoNodeData,
+  ImageToVideoData,
+  LipSyncData,
+  ModifyImageData,
+  TextToVideoData,
+  UpscaleImageData,
+  VideoDepthData,
+  VideoToVideoData,
+  WorkflowEdge,
+  WorkflowNode,
+} from "@/types/nodes"
+import type { OnUpdate } from "@/test-utils/typed-mocks"
+
+const { configProps, dataFactory, mergedUpdates, sourceInfo, workflowNode, workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
 
 // =============================================================================
 // Module-level mocks — keep these as thin as possible. We only care about the
@@ -36,16 +64,16 @@ import { SEEDANCE_EDIT_REF_VIDEO_SEC } from "@nodaro/shared/models"
 // The filter checkbox's lock (`nsfw-filter-checkbox.tsx`) reads the server: no admin lock here.
 vi.mock("@/hooks/queries/use-provider-safety-locks", () => ({ useFilterForcedOn: () => false, useProviderSafetyLocks: () => ({ data: [] }) }))
 vi.mock("@/components/ui/label", () => ({
-  Label: ({ children, ...props }: any) => <label {...props}>{children}</label>,
+  Label: ({ children, ...props }: ComponentProps<typeof LabelUi.Label>) => <label {...props}>{children}</label>,
 }))
 vi.mock("@/components/ui/textarea", () => ({
-  Textarea: (props: any) => <textarea {...props} />,
+  Textarea: (props: ComponentProps<typeof TextareaUi.Textarea>) => <textarea {...props} />,
 }))
 vi.mock("@/components/ui/input", () => ({
-  Input: (props: any) => <input {...props} />,
+  Input: (props: ComponentProps<typeof InputUi.Input>) => <input {...props} />,
 }))
 vi.mock("@/components/ui/button", () => ({
-  Button: ({ children, ...props }: any) => <button {...props}>{children}</button>,
+  Button: ({ children, ...props }: ComponentProps<typeof ButtonUi.Button>) => <button {...props}>{children}</button>,
 }))
 vi.mock("@/components/ui/separator", () => ({
   Separator: () => <hr />,
@@ -53,14 +81,14 @@ vi.mock("@/components/ui/separator", () => ({
 vi.mock("@/components/ui/select", () => ({
   // `disabled` and `value` ride along as attributes so a test can find a
   // locked control and what it shows; no other case reads them.
-  Select: ({ children, disabled, value }: any) => <div data-select-disabled={disabled ? "true" : "false"} data-value={value}>{children}</div>,
-  SelectContent: ({ children }: any) => <div>{children}</div>,
-  SelectItem: ({ children, value, disabled }: any) => <option value={value} disabled={disabled}>{children}</option>,
-  SelectTrigger: ({ children }: any) => <div>{children}</div>,
+  Select: ({ children, disabled, value }: ComponentProps<typeof SelectUi.Select>) => <div data-select-disabled={disabled ? "true" : "false"} data-value={value}>{children}</div>,
+  SelectContent: ({ children }: ComponentProps<typeof SelectUi.SelectContent>) => <div>{children}</div>,
+  SelectItem: ({ children, value, disabled }: ComponentProps<typeof SelectUi.SelectItem>) => <option value={value} disabled={disabled}>{children}</option>,
+  SelectTrigger: ({ children }: ComponentProps<typeof SelectUi.SelectTrigger>) => <div>{children}</div>,
   SelectValue: () => <span />,
 }))
 vi.mock("@/components/ui/cached-image", () => ({
-  CachedImage: (props: any) => <img src={props.src} alt={props.alt} />,
+  CachedImage: (props: ComponentProps<typeof CachedImageUi.CachedImage>) => <img src={props.src} alt={props.alt} />,
 }))
 vi.mock("@/components/ui/slider", () => ({
   Slider: () => <div data-testid="slider" />,
@@ -72,16 +100,16 @@ vi.mock("@/components/ui/checkbox", () => ({
   Checkbox: () => <input type="checkbox" />,
 }))
 vi.mock("@/components/ui/tabs", () => ({
-  Tabs: ({ children }: any) => <div>{children}</div>,
-  TabsContent: ({ children }: any) => <div>{children}</div>,
-  TabsList: ({ children }: any) => <div>{children}</div>,
-  TabsTrigger: ({ children }: any) => <div>{children}</div>,
+  Tabs: ({ children }: ComponentProps<typeof TabsUi.Tabs>) => <div>{children}</div>,
+  TabsContent: ({ children }: ComponentProps<typeof TabsUi.TabsContent>) => <div>{children}</div>,
+  TabsList: ({ children }: ComponentProps<typeof TabsUi.TabsList>) => <div>{children}</div>,
+  TabsTrigger: ({ children }: ComponentProps<typeof TabsUi.TabsTrigger>) => <div>{children}</div>,
 }))
 vi.mock("@/components/ui/tooltip", () => ({
-  Tooltip: ({ children }: any) => <div>{children}</div>,
-  TooltipContent: ({ children }: any) => <div>{children}</div>,
-  TooltipProvider: ({ children }: any) => <div>{children}</div>,
-  TooltipTrigger: ({ children }: any) => <div>{children}</div>,
+  Tooltip: ({ children }: ComponentProps<typeof TooltipUi.Tooltip>) => <div>{children}</div>,
+  TooltipContent: ({ children }: ComponentProps<typeof TooltipUi.TooltipContent>) => <div>{children}</div>,
+  TooltipProvider: ({ children }: ComponentProps<typeof TooltipUi.TooltipProvider>) => <div>{children}</div>,
+  TooltipTrigger: ({ children }: ComponentProps<typeof TooltipUi.TooltipTrigger>) => <div>{children}</div>,
 }))
 
 // Editor sub-components — render to nothing so we can focus on the effect.
@@ -89,10 +117,10 @@ vi.mock("@/components/editor/config-panels/tag-textarea", () => ({
   TagTextarea: () => <textarea />,
 }))
 vi.mock("@/components/editor/config-panels/mappable-field", () => ({
-  MappableField: ({ children }: any) => <div>{children}</div>,
+  MappableField: ({ children }: ComponentProps<typeof MappableFieldModule.MappableField>) => <div>{children}</div>,
 }))
 vi.mock("@/components/editor/config-panels/aspect-ratio-selector", () => ({
-  AspectRatioSelector: ({ disabled, value }: any) => <div data-testid="aspect-ratio-selector" data-disabled={disabled ? "true" : "false"} data-value={value} />,
+  AspectRatioSelector: ({ disabled, value }: ComponentProps<typeof AspectRatioSelectorModule.AspectRatioSelector>) => <div data-testid="aspect-ratio-selector" data-disabled={disabled ? "true" : "false"} data-value={value} />,
 }))
 vi.mock("@/components/editor/config-panels/reference-image-list", () => ({
   ReferenceImageList: () => <div />,
@@ -101,7 +129,7 @@ vi.mock("@/components/editor/config-panels/injected-reference-list", () => ({
   InjectedReferenceList: () => <div />,
 }))
 vi.mock("@/lib/picker-ui", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
+  ...(await importOriginal<typeof import("@/lib/picker-ui")>()),
   PromptEditor: () => <div />,
   CameraMotionPicker: () => null,
 }))
@@ -146,7 +174,7 @@ vi.mock("@/hooks/queries/use-prompt-snippets-queries", () => ({
   useSnippetPool: () => [],
 }))
 vi.mock("@/components/editor/config-panels/model-select-option", () => ({
-  ModelSelectOption: ({ value, label }: any) => <option value={value}>{label}</option>,
+  ModelSelectOption: ({ value, label }: ComponentProps<typeof ModelSelectOptionModule.ModelSelectOption>) => <option value={value}>{label}</option>,
 }))
 vi.mock("@/components/editor/config-panels/model-description-hint", () => ({
   ModelDescriptionHint: () => null,
@@ -163,9 +191,12 @@ vi.mock("@/components/editor/media-editor", () => ({
 // statically (`.getState()`). Provide both APIs on the mock.
 // The graph the store holds — a test may wire clips in (the panel reads the
 // reference clips' lengths from it, as the node's price does).
-const storeGraph = vi.hoisted(() => ({ nodes: [] as any[], edges: [] as any[] }))
-vi.mock("@/hooks/use-workflow-store", () => {
-  const state = {
+const storeGraph = vi.hoisted(() => {
+  const graph: { nodes: WorkflowNode[]; edges: WorkflowEdge[] } = { nodes: [], edges: [] }
+  return graph
+})
+vi.mock("@/hooks/use-workflow-store", () => ({
+  useWorkflowStore: workflowStore({
     characterDefinitions: [],
     addCharacterDefinition: vi.fn(),
     addNode: vi.fn(),
@@ -173,11 +204,8 @@ vi.mock("@/hooks/use-workflow-store", () => {
     deleteEdge: vi.fn(),
     get nodes() { return storeGraph.nodes },
     get edges() { return storeGraph.edges },
-  }
-  const useWorkflowStore: any = (selector: any) => selector(state)
-  useWorkflowStore.getState = () => state
-  return { useWorkflowStore }
-})
+  }),
+}))
 vi.mock("@/ee/hooks/use-model-credits", () => ({
   prefetchModelCredits: vi.fn(),
   useModelCredits: () => ({ data: null, isLoading: false }),
@@ -194,11 +222,8 @@ vi.mock("@/lib/multi-provider/intersect-model-options", () => ({
   }),
 }))
 vi.mock("@/lib/lazy-with-retry", () => ({
-  lazyWithRetry: (loader: any) => {
-    // Return a no-op component that won't crash Suspense
-    const Comp = () => null
-    return Comp as any
-  },
+  // A no-op component that won't crash Suspense, whatever it is asked to load.
+  lazyWithRetry: () => () => null,
 }))
 
 // Misc
@@ -216,85 +241,75 @@ vi.mock("lucide-react", () => new Proxy({}, {
 // Helpers
 // =============================================================================
 
-function baseGenerateImageData(overrides: Partial<any> = {}): any {
-  return {
-    label: "Generate Image",
-    prompt: "test",
-    provider: "nano-banana-pro",
-    model: "",
-    style: "",
-    aspectRatio: "1:1",
-    negativePrompt: "",
-    fieldMappings: {},
-    ...overrides,
-  }
-}
+const baseGenerateImageData = dataFactory<GenerateImageData>({
+  label: "Generate Image",
+  prompt: "test",
+  provider: "nano-banana-pro",
+  model: "",
+  style: "",
+  aspectRatio: "1:1",
+  negativePrompt: "",
+  fieldMappings: {},
+})
 
-function baseModifyImageData(overrides: Partial<any> = {}): any {
-  return {
-    label: "Modify Image",
-    prompt: "test",
-    provider: "nano-banana",
-    style: "",
-    fieldMappings: {},
-    ...overrides,
-  }
-}
+const baseModifyImageData = dataFactory<ModifyImageData>({
+  label: "Modify Image",
+  prompt: "test",
+  provider: "nano-banana",
+  style: "",
+  fieldMappings: {},
+})
 
-function baseImageToVideoData(overrides: Partial<any> = {}): any {
-  return {
-    label: "Image to Video",
-    prompt: "test",
-    provider: "seedance-2-fast",
-    duration: 5,
-    fieldMappings: {},
-    ...overrides,
-  }
-}
+const baseImageToVideoData = dataFactory<ImageToVideoData>({
+  label: "Image to Video",
+  prompt: "test",
+  provider: "seedance-2-fast",
+  model: "",
+  duration: 5,
+  fieldMappings: {},
+})
 
-function baseTextToVideoData(overrides: Partial<any> = {}): any {
-  return {
-    label: "Text to Video",
-    prompt: "test",
-    provider: "seedance-2-fast",
-    duration: 5,
-    fieldMappings: {},
-    ...overrides,
-  }
-}
+const baseTextToVideoData = dataFactory<TextToVideoData>({
+  label: "Text to Video",
+  prompt: "test",
+  negativePrompt: "",
+  provider: "seedance-2-fast",
+  aspectRatio: "16:9",
+  duration: 5,
+  fieldMappings: {},
+})
 
-function baseGenerateVideoData(overrides: Partial<any> = {}): any {
-  return {
-    label: "Generate Video",
-    prompt: "test",
-    provider: "seedance-2-fast",
-    duration: 5,
-    fieldMappings: {},
-    ...overrides,
-  }
-}
+const baseGenerateVideoData = dataFactory<GenerateVideoNodeData>({
+  label: "Generate Video",
+  prompt: "test",
+  provider: "seedance-2-fast",
+  duration: 5,
+  fieldMappings: {},
+})
 
-function baseLipSyncData(overrides: Partial<any> = {}): any {
-  return {
-    label: "Lip Sync",
-    provider: "kling-avatar",
-    fieldMappings: {},
-    ...overrides,
-  }
-}
+/** Overrides every legacy video panel's data takes (Image to Video, Text to Video). */
+type LegacyVideoPanelData = Partial<ImageToVideoData> & Partial<TextToVideoData>
+/** Overrides every video panel's data takes (the legacy two and Generate Video). */
+type VideoPanelData = LegacyVideoPanelData & Partial<GenerateVideoNodeData>
 
-function commonProps(onUpdate: any, data: any): any {
+const baseLipSyncData = dataFactory<LipSyncData>({
+  label: "Lip Sync",
+  prompt: "",
+  provider: "kling-avatar",
+  resolution: "720p",
+  fieldMappings: {},
+})
+
+function commonProps<T>(onUpdate: OnUpdate, data: T) {
   return {
-    data,
-    onUpdate,
-    sources: [],
-    fieldMappings: {},
-    onMapField: vi.fn(),
-    nodes: [],
-    edges: [],
-    nodeRefs: [],
-    refMap: new Map<string, string>(),
-    variableDisplayMode: "names" as const,
+    ...configProps(data, {
+      onUpdate,
+      edges: [],
+      nodeRefs: [],
+      refMap: new Map<string, string>(),
+      // Was "names", which is no display mode; "annotated" takes the same branch (anything but "raw").
+      variableDisplayMode: "annotated",
+    }),
     nodeId: "n1",
   }
 }
@@ -315,8 +330,8 @@ describe("GenerateImageConfig — 'auto' keeps a wired photo's shape on every mo
   // without one it is the model's default shape. So it is a real choice on
   // every model, and opening the panel must not reset it.
   it("keeps 'auto' on a model without a native auto", () => {
-    for (const provider of ["seedream-5-pro", "nano-banana-pro", "flux", "qwen"]) {
-      const onUpdate = vi.fn()
+    for (const provider of ["seedream-5-pro", "nano-banana-pro", "flux", "qwen"] as const) {
+      const onUpdate = vi.fn<OnUpdate>()
       render(<GenerateImageConfig {...commonProps(onUpdate, baseGenerateImageData({ provider, aspectRatio: "auto" }))} />)
       for (const [u] of onUpdate.mock.calls) {
         expect("aspectRatio" in u, provider).toBe(false)
@@ -325,7 +340,7 @@ describe("GenerateImageConfig — 'auto' keeps a wired photo's shape on every mo
   })
 
   it("keeps 'auto' with several models selected", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     render(<GenerateImageConfig {...commonProps(onUpdate, baseGenerateImageData({ provider: "seedream-5-pro", providers: ["seedream-5-pro", "flux"], aspectRatio: "auto" }))} />)
     for (const [u] of onUpdate.mock.calls) {
       expect("aspectRatio" in u).toBe(false)
@@ -333,18 +348,18 @@ describe("GenerateImageConfig — 'auto' keeps a wired photo's shape on every mo
   })
 
   it("still snaps any other stale ratio to the model's first listed ratio — never to Auto", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     // Seedream lists 1:1 first and has no 4:5.
     render(<GenerateImageConfig {...commonProps(onUpdate, baseGenerateImageData({ provider: "seedream-5-pro", aspectRatio: "4:5" }))} />)
-    const merged: Record<string, unknown> = onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {})
+    const merged: Record<string, unknown> = mergedUpdates(onUpdate)
     expect(merged.aspectRatio).toBe("1:1")
   })
 
   it("leaves a native-auto model's snap exactly as before", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     // GPT Image 2 lists auto first and has no 3:2.
     render(<GenerateImageConfig {...commonProps(onUpdate, baseGenerateImageData({ provider: "gpt-image-2", aspectRatio: "3:2" }))} />)
-    const merged: Record<string, unknown> = onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {})
+    const merged: Record<string, unknown> = mergedUpdates(onUpdate)
     expect(merged.aspectRatio).toBe("auto")
   })
 })
@@ -354,27 +369,27 @@ describe("GenerateImageConfig — provider-snap useEffect", () => {
     // nano-banana (v1) has no entry in IMAGE_RESOLUTION_OPTIONS — the lever
     // doesn't exist. A persisted "1K" must be cleared so the route Zod doesn't
     // see a stale value.
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseGenerateImageData({ provider: "nano-banana", resolution: "1K" })
     render(<GenerateImageConfig {...commonProps(onUpdate, data)} />)
     expect(onUpdate).toHaveBeenCalled()
-    const merged: Record<string, unknown> = onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {})
+    const merged: Record<string, unknown> = mergedUpdates(onUpdate)
     expect(merged.resolution).toBeUndefined()
     expect("resolution" in merged).toBe(true)
   })
 
   it("snaps resolution to first valid value when current value is invalid for new provider", () => {
     // flux supports 1K, 2K only. Stale "4K" must snap to "1K" (first).
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseGenerateImageData({ provider: "flux", resolution: "4K" })
     render(<GenerateImageConfig {...commonProps(onUpdate, data)} />)
-    const merged: Record<string, unknown> = onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {})
+    const merged: Record<string, unknown> = mergedUpdates(onUpdate)
     expect(merged.resolution).toBe("1K")
   })
 
   it("preserves resolution when current value is valid for new provider", () => {
     // nano-banana-pro supports 1K, 2K, 4K. data.resolution = "2K" is valid.
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseGenerateImageData({ provider: "nano-banana-pro", resolution: "2K" })
     render(<GenerateImageConfig {...commonProps(onUpdate, data)} />)
     // No resolution-related update should happen.
@@ -385,33 +400,33 @@ describe("GenerateImageConfig — provider-snap useEffect", () => {
 
   it("clears quality when provider has no quality lever", () => {
     // nano-banana-pro has no quality lever; gpt-image does.
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseGenerateImageData({ provider: "nano-banana-pro", quality: "high" })
     render(<GenerateImageConfig {...commonProps(onUpdate, data)} />)
-    const merged: Record<string, unknown> = onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {})
+    const merged: Record<string, unknown> = mergedUpdates(onUpdate)
     expect(merged.quality).toBeUndefined()
     expect("quality" in merged).toBe(true)
   })
 
   it("snaps quality to first valid when invalid for new provider", () => {
     // gpt-image supports medium, high. Stale "premium" snaps to "medium".
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseGenerateImageData({
       provider: "gpt-image",
       quality: "premium",
       aspectRatio: "1:1", // gpt-image supports 1:1, 3:2, 2:3
     })
     render(<GenerateImageConfig {...commonProps(onUpdate, data)} />)
-    const merged: Record<string, unknown> = onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {})
+    const merged: Record<string, unknown> = mergedUpdates(onUpdate)
     expect(merged.quality).toBe("medium")
   })
 
   it("snaps aspect ratio to first valid when invalid for new provider", () => {
     // gpt-image supports 1:1, 3:2, 2:3 — "21:9" is invalid.
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseGenerateImageData({ provider: "gpt-image", aspectRatio: "21:9" })
     render(<GenerateImageConfig {...commonProps(onUpdate, data)} />)
-    const merged: Record<string, unknown> = onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {})
+    const merged: Record<string, unknown> = mergedUpdates(onUpdate)
     expect(merged.aspectRatio).toBe("1:1")
   })
 
@@ -419,7 +434,7 @@ describe("GenerateImageConfig — provider-snap useEffect", () => {
   // included (no `resolutionsByAspectRatio`): the panel leaves its size alone,
   // an unset ratio (Auto, as the run sends it) too.
   it.each([["auto", "2K"], ["auto", "4K"], ["1:1", "4K"], ["1:1", "2K"], ["16:9", "4K"], [undefined, "4K"]])("keeps gpt-image-2's size at every ratio (%s, %s)", (aspectRatio, resolution) => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseGenerateImageData({ provider: "gpt-image-2", aspectRatio, resolution })
     render(<GenerateImageConfig {...commonProps(onUpdate, data)} />)
     for (const [u] of onUpdate.mock.calls) expect("resolution" in u).toBe(false)
@@ -427,24 +442,24 @@ describe("GenerateImageConfig — provider-snap useEffect", () => {
 
   it("a size gpt-image-2 does not list at all still snaps to its first; 8K lands on its largest (decided 2026-11-23)", () => {
     const snapOf = (resolution: string) => {
-      const onUpdate = vi.fn()
+      const onUpdate = vi.fn<OnUpdate>()
       render(<GenerateImageConfig {...commonProps(onUpdate, baseGenerateImageData({ provider: "gpt-image-2", aspectRatio: "1:1", resolution }))} />)
-      return (onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {}) as Record<string, unknown>).resolution
+      return mergedUpdates(onUpdate).resolution
     }
     expect(snapOf("3K")).toBe("1K")
     expect(snapOf("8K")).toBe("4K")
   })
 
   it.each(["27:16", "16:27", "9:8", "8:9"])("snaps GPT Image 2.5's 4K to 1K at %s, the only size it renders there", (aspectRatio) => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseGenerateImageData({ provider: "gpt-image-2-5-flare", aspectRatio, resolution: "4K" })
     render(<GenerateImageConfig {...commonProps(onUpdate, data)} />)
-    const merged: Record<string, unknown> = onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {})
+    const merged: Record<string, unknown> = mergedUpdates(onUpdate)
     expect(merged.resolution).toBe("1K")
   })
 
   it("keeps GPT Image 2.5's 4K at a ratio that renders it", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseGenerateImageData({ provider: "gpt-image-2-5-flare", aspectRatio: "21:9", resolution: "4K" })
     render(<GenerateImageConfig {...commonProps(onUpdate, data)} />)
     for (const [u] of onUpdate.mock.calls) expect("resolution" in u).toBe(false)
@@ -452,7 +467,7 @@ describe("GenerateImageConfig — provider-snap useEffect", () => {
 
   it("does not snap when stable provider state is consistent", () => {
     // nano-banana-pro + 2K + 16:9 — all valid. No effect-driven onUpdate calls.
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseGenerateImageData({
       provider: "nano-banana-pro",
       resolution: "2K",
@@ -471,59 +486,59 @@ describe("GenerateImageConfig — provider-snap useEffect", () => {
   it("flux-2-max with no resolution → snaps to '2 MP' (not 0.5 MP options[0])", () => {
     // flux-2-max options are ["0.5 MP","1 MP","2 MP","4 MP"]. Without the
     // flux-2-aware override, options[0] = "0.5 MP". We want "2 MP".
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseGenerateImageData({ provider: "flux-2-max" }) // no resolution field
     render(<GenerateImageConfig {...commonProps(onUpdate, data)} />)
-    const merged: Record<string, unknown> = onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {})
+    const merged: Record<string, unknown> = mergedUpdates(onUpdate)
     expect(merged.resolution).toBe("2 MP")
   })
 
   it("flux-2-max with stale '2K' resolution → snaps to '2 MP'", () => {
     // Switching from a provider that had "2K" (e.g. nano-banana-pro) to
     // flux-2-max; "2K" is invalid for flux-2-max, must snap to "2 MP".
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseGenerateImageData({ provider: "flux-2-max", resolution: "2K" })
     render(<GenerateImageConfig {...commonProps(onUpdate, data)} />)
-    const merged: Record<string, unknown> = onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {})
+    const merged: Record<string, unknown> = mergedUpdates(onUpdate)
     expect(merged.resolution).toBe("2 MP")
   })
 
   it("flux-2-pro with no resolution → snaps to '2 MP'", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseGenerateImageData({ provider: "flux-2-pro" })
     render(<GenerateImageConfig {...commonProps(onUpdate, data)} />)
-    const merged: Record<string, unknown> = onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {})
+    const merged: Record<string, unknown> = mergedUpdates(onUpdate)
     expect(merged.resolution).toBe("2 MP")
   })
 
   it("minimax-h3-image with no resolution → writes '2K', the size it renders (not options[0] 1K)", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseGenerateImageData({ provider: "minimax-h3-image" })
     render(<GenerateImageConfig {...commonProps(onUpdate, data)} />)
-    const merged: Record<string, unknown> = onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {})
+    const merged: Record<string, unknown> = mergedUpdates(onUpdate)
     expect(merged.resolution).toBe("2K")
   })
 
   it("minimax-h3-image with a stale '2 MP' → snaps to '2K'; a valid '1K' is kept", () => {
-    const stale = vi.fn()
+    const stale = vi.fn<OnUpdate>()
     render(<GenerateImageConfig {...commonProps(stale, baseGenerateImageData({ provider: "minimax-h3-image", resolution: "2 MP" }))} />)
-    expect(stale.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {}).resolution).toBe("2K")
-    const kept = vi.fn()
+    expect(mergedUpdates(stale).resolution).toBe("2K")
+    const kept = vi.fn<OnUpdate>()
     render(<GenerateImageConfig {...commonProps(kept, baseGenerateImageData({ provider: "minimax-h3-image", resolution: "1K" }))} />)
-    expect(kept.mock.calls.some(([u]: any) => "resolution" in u)).toBe(false)
+    expect(kept.mock.calls.some(([u]) => "resolution" in u)).toBe(false)
   })
 
   it("flux-2-klein with no resolution → snaps to '1 MP'", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseGenerateImageData({ provider: "flux-2-klein" })
     render(<GenerateImageConfig {...commonProps(onUpdate, data)} />)
-    const merged: Record<string, unknown> = onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {})
+    const merged: Record<string, unknown> = mergedUpdates(onUpdate)
     expect(merged.resolution).toBe("1 MP")
   })
 
   it("flux-2-max with valid '4 MP' → preserves it", () => {
     // User explicitly picked "4 MP" — do not overwrite.
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseGenerateImageData({ provider: "flux-2-max", resolution: "4 MP" })
     render(<GenerateImageConfig {...commonProps(onUpdate, data)} />)
     for (const [u] of onUpdate.mock.calls) {
@@ -537,12 +552,10 @@ describe("GenerateImageConfig — provider-snap useEffect", () => {
 // =============================================================================
 
 describe("UpscaleImageConfig — upscale factor snap useEffect", () => {
-  const upscaleData = (overrides: Record<string, unknown>) => ({ label: "Upscale Image", provider: "recraft-upscale", fieldMappings: {}, ...overrides })
-  const mergedUpdates = (onUpdate: ReturnType<typeof vi.fn>): Record<string, unknown> =>
-    onUpdate.mock.calls.reduce((acc: Record<string, unknown>, [u]: any) => ({ ...acc, ...u }), {})
+  const upscaleData = dataFactory<UpscaleImageData>({ label: "Upscale Image", provider: "recraft-upscale", fieldMappings: {} })
 
   it("clears a Nodaro Image Upscale 8x left on Recraft, which takes no factor", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     render(<UpscaleImageConfig {...commonProps(onUpdate, upscaleData({ provider: "recraft-upscale", upscaleFactor: "8" }))} />)
     const merged = mergedUpdates(onUpdate)
     expect("upscaleFactor" in merged).toBe(true)
@@ -550,7 +563,7 @@ describe("UpscaleImageConfig — upscale factor snap useEffect", () => {
   })
 
   it("snaps a Nodaro Image Upscale 8x left on Topaz to 2, the factor its run renders", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     render(<UpscaleImageConfig {...commonProps(onUpdate, upscaleData({ provider: "topaz-image-upscale", upscaleFactor: "8" }))} />)
     expect(mergedUpdates(onUpdate).upscaleFactor).toBe("2")
   })
@@ -563,7 +576,7 @@ describe("UpscaleImageConfig — upscale factor snap useEffect", () => {
       // A saved Recraft node's own 4 is not rewritten when its panel is viewed.
       upscaleData({ provider: "recraft-upscale", upscaleFactor: "4" }),
     ]) {
-      const onUpdate = vi.fn()
+      const onUpdate = vi.fn<OnUpdate>()
       render(<UpscaleImageConfig {...commonProps(onUpdate, data)} />)
       expect("upscaleFactor" in mergedUpdates(onUpdate), String(data.provider)).toBe(false)
     }
@@ -577,43 +590,43 @@ describe("UpscaleImageConfig — upscale factor snap useEffect", () => {
 describe("ModifyImageConfig — provider-snap useEffect", () => {
   it("clears resolution when nano-banana-edit (no resolution lever)", () => {
     // nano-banana-edit explicitly forces resolutionOptions to undefined.
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseModifyImageData({ provider: "nano-banana-edit", resolution: "2K" })
     render(<ModifyImageConfig {...commonProps(onUpdate, data)} />)
-    const merged: Record<string, unknown> = onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {})
+    const merged: Record<string, unknown> = mergedUpdates(onUpdate)
     expect(merged.resolution).toBeUndefined()
     expect("resolution" in merged).toBe(true)
   })
 
   it("snaps GPT Image 2.5's 2K to 1K at 9:8, the only size it renders there", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseModifyImageData({ provider: "gpt-image-2-5-sunburst-i2i", aspectRatio: "9:8", resolution: "2K" })
     render(<ModifyImageConfig {...commonProps(onUpdate, data)} />)
-    const merged: Record<string, unknown> = onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {})
+    const merged: Record<string, unknown> = mergedUpdates(onUpdate)
     expect(merged.resolution).toBe("1K")
   })
 
   it("clears quality when nano-banana-edit (no quality lever)", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseModifyImageData({ provider: "nano-banana-edit", quality: "high" })
     render(<ModifyImageConfig {...commonProps(onUpdate, data)} />)
-    const merged: Record<string, unknown> = onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {})
+    const merged: Record<string, unknown> = mergedUpdates(onUpdate)
     expect(merged.quality).toBeUndefined()
     expect("quality" in merged).toBe(true)
   })
 
   it("snaps invalid resolution to first valid for flux-i2i", () => {
     // flux-i2i supports 1K, 2K only.
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseModifyImageData({ provider: "flux-i2i", resolution: "4K" })
     render(<ModifyImageConfig {...commonProps(onUpdate, data)} />)
-    const merged: Record<string, unknown> = onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {})
+    const merged: Record<string, unknown> = mergedUpdates(onUpdate)
     expect(merged.resolution).toBe("1K")
   })
 
   it("keeps gpt-image-2-i2i's 4K at 1:1, at Auto and at an unset ratio", () => {
     for (const aspectRatio of ["1:1", "auto", undefined] as const) {
-      const onUpdate = vi.fn()
+      const onUpdate = vi.fn<OnUpdate>()
       render(<ModifyImageConfig {...commonProps(onUpdate, baseModifyImageData({ provider: "gpt-image-2-i2i", aspectRatio, resolution: "4K" }))} />)
       for (const [u] of onUpdate.mock.calls) expect("resolution" in u, String(aspectRatio)).toBe(false)
     }
@@ -624,8 +637,8 @@ describe("ModifyImageConfig — provider-snap useEffect", () => {
   // nearest ratio where the model has no native auto. Opening the panel must
   // not reset it.
   it("keeps 'auto' on a model without a native auto", () => {
-    for (const provider of ["seedream-5-pro-i2i", "nano-banana-edit", "flux-kontext", "qwen-edit"]) {
-      const onUpdate = vi.fn()
+    for (const provider of ["seedream-5-pro-i2i", "nano-banana-edit", "flux-kontext", "qwen-edit"] as const) {
+      const onUpdate = vi.fn<OnUpdate>()
       render(<ModifyImageConfig {...commonProps(onUpdate, baseModifyImageData({ provider, aspectRatio: "auto" }))} />)
       for (const [u] of onUpdate.mock.calls) {
         expect("aspectRatio" in u, provider).toBe(false)
@@ -634,37 +647,37 @@ describe("ModifyImageConfig — provider-snap useEffect", () => {
   })
 
   it("still snaps any other stale ratio to the model's first listed ratio — never to Auto", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     // Seedream lists 1:1 first and has no 4:5.
     render(<ModifyImageConfig {...commonProps(onUpdate, baseModifyImageData({ provider: "seedream-5-pro-i2i", aspectRatio: "4:5" }))} />)
-    const merged: Record<string, unknown> = onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {})
+    const merged: Record<string, unknown> = mergedUpdates(onUpdate)
     expect(merged.aspectRatio).toBe("1:1")
   })
 
   it("leaves a native-auto model's snap exactly as before", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     // GPT Image 2 (I2I) lists auto first and has no 3:2.
     render(<ModifyImageConfig {...commonProps(onUpdate, baseModifyImageData({ provider: "gpt-image-2-i2i", aspectRatio: "3:2" }))} />)
-    const merged: Record<string, unknown> = onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {})
+    const merged: Record<string, unknown> = mergedUpdates(onUpdate)
     expect(merged.aspectRatio).toBe("auto")
   })
 
   it("clears maskUrl when provider does not support mask", () => {
     // nano-banana (default) is not in I2I_MASK_SUPPORT.
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseModifyImageData({
       provider: "nano-banana",
       maskUrl: "https://example.com/mask.png",
     })
     render(<ModifyImageConfig {...commonProps(onUpdate, data)} />)
-    const merged: Record<string, unknown> = onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {})
+    const merged: Record<string, unknown> = mergedUpdates(onUpdate)
     expect(merged.maskUrl).toBeUndefined()
     expect("maskUrl" in merged).toBe(true)
   })
 
-  for (const provider of ["gpt-image-2-6-flare-i2i", "gpt-image-2-6-sunburst-i2i", "ideogram-edit", "flux-fill"]) {
+  for (const provider of ["gpt-image-2-6-flare-i2i", "gpt-image-2-6-sunburst-i2i", "ideogram-edit", "flux-fill"] as const) {
     it(`${provider} takes a mask: the mask section shows and a painted mask is kept`, () => {
-      const onUpdate = vi.fn()
+      const onUpdate = vi.fn<OnUpdate>()
       const data = baseModifyImageData({ provider, maskUrl: "https://example.com/mask.png" })
       const { getByText, getByAltText } = render(<ModifyImageConfig {...commonProps(onUpdate, data)} />)
       for (const [u] of onUpdate.mock.calls) expect("maskUrl" in u, provider).toBe(false)
@@ -673,12 +686,12 @@ describe("ModifyImageConfig — provider-snap useEffect", () => {
     })
   }
 
-  for (const provider of ["gpt-image-2-6-economy-i2i", "gpt-image-2-5-flare-i2i", "gpt-image-2-i2i"]) {
+  for (const provider of ["gpt-image-2-6-economy-i2i", "gpt-image-2-5-flare-i2i", "gpt-image-2-i2i"] as const) {
     it(`${provider} takes no mask: no mask section, a stale mask cleared`, () => {
-      const onUpdate = vi.fn()
+      const onUpdate = vi.fn<OnUpdate>()
       const data = baseModifyImageData({ provider, maskUrl: "https://example.com/mask.png" })
       const { queryByText } = render(<ModifyImageConfig {...commonProps(onUpdate, data)} />)
-      const merged: Record<string, unknown> = onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {})
+      const merged: Record<string, unknown> = mergedUpdates(onUpdate)
       expect("maskUrl" in merged).toBe(true)
       expect(merged.maskUrl).toBeUndefined()
       expect(queryByText("Inpainting Mask")).toBeNull()
@@ -688,24 +701,24 @@ describe("ModifyImageConfig — provider-snap useEffect", () => {
   it("flux-2-pro (modify-image) with stale '2K' → snaps to '2 MP'", () => {
     // flux-2-pro is a valid modify-image provider. Stale "2K" must snap to
     // "2 MP" (the provider default), not options[0] = "0.5 MP".
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseModifyImageData({ provider: "flux-2-pro", resolution: "2K" })
     render(<ModifyImageConfig {...commonProps(onUpdate, data)} />)
-    const merged: Record<string, unknown> = onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {})
+    const merged: Record<string, unknown> = mergedUpdates(onUpdate)
     expect(merged.resolution).toBe("2 MP")
   })
 
   it("flux-2-max (modify-image) with no resolution → snaps to '2 MP'", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseModifyImageData({ provider: "flux-2-max" })
     render(<ModifyImageConfig {...commonProps(onUpdate, data)} />)
-    const merged: Record<string, unknown> = onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {})
+    const merged: Record<string, unknown> = mergedUpdates(onUpdate)
     expect(merged.resolution).toBe("2 MP")
   })
 
   it("flux-2-max (modify-image) with valid '1 MP' → preserves it", () => {
     // "1 MP" is valid for flux-2-max — do not overwrite with the default.
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseModifyImageData({ provider: "flux-2-max", resolution: "1 MP" })
     render(<ModifyImageConfig {...commonProps(onUpdate, data)} />)
     for (const [u] of onUpdate.mock.calls) {
@@ -728,16 +741,16 @@ describe("ImageToVideoConfig — provider-snap useEffect", () => {
   it("snaps duration when invalid for new provider", () => {
     // kling supports [5, 10]; minimax supports [5] only. Stale duration=10 on
     // minimax is invalid — must be snapped to 5.
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseImageToVideoData({ provider: "minimax", duration: 10 })
     render(<ImageToVideoConfig {...commonProps(onUpdate, data)} />)
-    const merged: Record<string, unknown> = onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {})
+    const merged: Record<string, unknown> = mergedUpdates(onUpdate)
     expect(merged.duration).toBe(5)
   })
 
   it("snaps invalid resolution to first valid for the current provider", () => {
     // veo3 supports 720p, 1080p. Stale "480p" snaps to "720p".
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseImageToVideoData({ provider: "veo3", resolution: "480p" })
     render(<ImageToVideoConfig {...commonProps(onUpdate, data)} />)
     expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ resolution: "720p" }))
@@ -745,7 +758,7 @@ describe("ImageToVideoConfig — provider-snap useEffect", () => {
 
   it("clears resolution when provider has no resolution lever", () => {
     // minimax has no entry in VIDEO_RESOLUTION_OPTIONS — clear stale value.
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseImageToVideoData({ provider: "minimax", resolution: "1080p" })
     render(<ImageToVideoConfig {...commonProps(onUpdate, data)} />)
     expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ resolution: undefined }))
@@ -756,14 +769,14 @@ describe("ImageToVideoConfig — provider-snap useEffect", () => {
     // catalog lever is ["2K", "768P"], so the fail-safe must snap the stale
     // value to opts[0] ("2K" — the KIE default and what billing collapses
     // non-768P values to anyway).
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseImageToVideoData({ provider: "minimax-h3", resolution: "720p" })
     render(<ImageToVideoConfig {...commonProps(onUpdate, data)} />)
     expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ resolution: "2K" }))
   })
 
   it("preserves a valid 768P selection on minimax-h3 (no snap)", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseImageToVideoData({ provider: "minimax-h3", resolution: "768P" })
     render(<ImageToVideoConfig {...commonProps(onUpdate, data)} />)
     expect(onUpdate).not.toHaveBeenCalledWith(
@@ -773,7 +786,7 @@ describe("ImageToVideoConfig — provider-snap useEffect", () => {
 
   it("preserves resolution when valid for the current provider", () => {
     // veo3 supports 720p, 1080p. data.resolution = "1080p" is valid.
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseImageToVideoData({ provider: "veo3", resolution: "1080p" })
     render(<ImageToVideoConfig {...commonProps(onUpdate, data)} />)
     expect(onUpdate).not.toHaveBeenCalledWith(
@@ -783,7 +796,7 @@ describe("ImageToVideoConfig — provider-snap useEffect", () => {
 
   it("preserves resolution as undefined when provider has no lever and value already absent", () => {
     // minimax + no resolution = no-op.
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseImageToVideoData({ provider: "minimax" })
     render(<ImageToVideoConfig {...commonProps(onUpdate, data)} />)
     expect(onUpdate).not.toHaveBeenCalledWith(
@@ -800,7 +813,7 @@ describe("ImageToVideoConfig — Seedance 2 resolved-mode indicator", () => {
   // regression that re-introduces a chooser or a seedance2InputMode write.
 
   it("shows a read-only resolved-mode indicator for seedance-2-fast (no toggle, no write)", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseImageToVideoData({ provider: "seedance-2-fast" })
     // No connections → strict First Frame mode.
     const { getByText, queryByRole } = render(<ImageToVideoConfig {...commonProps(onUpdate, data)} />)
@@ -816,10 +829,10 @@ describe("ImageToVideoConfig — Seedance 2 resolved-mode indicator", () => {
   })
 
   it("resolves to Reference mode when a reference image is connected", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseImageToVideoData({ provider: "seedance-2-fast" })
     const sources = [
-      { id: "img1", type: "upload-image", label: "Ref", targetHandle: "references" },
+      sourceInfo({ id: "img1", type: "upload-image", label: "Ref", targetHandle: "references" }),
     ]
     const { getByText } = render(
       <ImageToVideoConfig {...commonProps(onUpdate, data)} sources={sources} />,
@@ -831,7 +844,7 @@ describe("ImageToVideoConfig — Seedance 2 resolved-mode indicator", () => {
   })
 
   it("does not render the indicator for non-Seedance-2 providers", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseImageToVideoData({ provider: "minimax" })
     const { queryByText } = render(<ImageToVideoConfig {...commonProps(onUpdate, data)} />)
     expect(queryByText(/^Mode:/)).toBeNull()
@@ -844,7 +857,7 @@ describe("GenerateVideoConfig — Seedance 2 resolved-mode indicator", () => {
   // from per-handle sources.
 
   it("shows a read-only resolved-mode indicator for seedance-2-fast (no toggle, no write)", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseGenerateVideoData({ provider: "seedance-2-fast" })
     const { getByText, queryByRole } = render(<GenerateVideoConfig {...commonProps(onUpdate, data)} />)
     expect(getByText(/^Mode:/)).toBeTruthy()
@@ -857,10 +870,10 @@ describe("GenerateVideoConfig — Seedance 2 resolved-mode indicator", () => {
   })
 
   it("resolves to Reference mode when a reference image is connected to imageReferences", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseGenerateVideoData({ provider: "seedance-2-fast" })
     const sources = [
-      { id: "img1", type: "upload-image", label: "Ref", targetHandle: "imageReferences" },
+      sourceInfo({ id: "img1", type: "upload-image", label: "Ref", targetHandle: "imageReferences" }),
     ]
     const { getByText } = render(
       <GenerateVideoConfig {...commonProps(onUpdate, data)} sources={sources} />,
@@ -872,7 +885,7 @@ describe("GenerateVideoConfig — Seedance 2 resolved-mode indicator", () => {
   })
 
   it("does not render the indicator for non-Seedance-2 providers", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseGenerateVideoData({ provider: "minimax" })
     const { queryByText } = render(<GenerateVideoConfig {...commonProps(onUpdate, data)} />)
     expect(queryByText(/^Mode:/)).toBeNull()
@@ -886,7 +899,7 @@ describe("GenerateVideoConfig — Seedance 2.5 reference task type", () => {
   // longest, so it locks). Each explanation is ONE line, under the select.
   // Nothing rewrites the node's stored ratio or length.
   const CLIP_URL = "https://cdn.example/clip.mp4"
-  const STORED = { provider: "seedance-2-5", aspectRatio: "16:9", duration: 5, resolution: "720p" }
+  const STORED = { provider: "seedance-2-5", aspectRatio: "16:9", duration: 5, resolution: "720p" } satisfies Partial<GenerateVideoNodeData>
   const EDIT_LINE = "Edit keeps the video's own shape and length."
   const EXTEND_LINE = "Extend keeps the video's own shape."
   const NOT_APPLIED = `Edit needs a reference video of ${SEEDANCE_EDIT_REF_VIDEO_SEC.min}–${SEEDANCE_EDIT_REF_VIDEO_SEC.max} seconds. This one runs as with Auto.`
@@ -899,12 +912,12 @@ describe("GenerateVideoConfig — Seedance 2.5 reference task type", () => {
       { id: "clip", type: "upload-video", position: { x: 0, y: 0 }, data: { label: "Clip", url: CLIP_URL, ...(sec !== undefined ? { generatedResults: [{ url: CLIP_URL, duration: sec }] } : {}) } },
     ]
     storeGraph.edges = [{ id: "e-clip", source: "clip", target: "n1", sourceHandle: "video", targetHandle: "videoReferences" }]
-    return [{ id: "clip", type: "upload-video", label: "Clip", targetHandle: "videoReferences" }]
+    return [sourceInfo({ id: "clip", type: "upload-video", label: "Clip", targetHandle: "videoReferences" })]
   }
 
   function open(extra: Record<string, unknown>, clipSec: number | undefined | "none" = 6) {
     const sources = clipSec === "none" ? [] : wireClip(clipSec)
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseGenerateVideoData({ ...STORED, ...extra })
     const utils = render(<GenerateVideoConfig {...commonProps(onUpdate, data)} sources={sources} />)
     const ratio = () => utils.getByTestId("aspect-ratio-selector")
@@ -913,7 +926,7 @@ describe("GenerateVideoConfig — Seedance 2.5 reference task type", () => {
     const ratioLocked = () => ratio().getAttribute("data-disabled") === "true"
     const lengthLocked = () => length().getAttribute("data-select-disabled") === "true"
     // What the panel WROTE: never an aspect ratio or a length.
-    const wroteRatioOrLength = () => onUpdate.mock.calls.some(([u]: any) => "aspectRatio" in u || "duration" in u)
+    const wroteRatioOrLength = () => onUpdate.mock.calls.some(([u]) => "aspectRatio" in u || "duration" in u)
     return { ...utils, onUpdate, data, ratio, length, ratioLocked, lengthLocked, wroteRatioOrLength }
   }
 
@@ -944,7 +957,7 @@ describe("GenerateVideoConfig — Seedance 2.5 reference task type", () => {
     expect(p.queryByText(EDIT_LINE)).toBeNull()
     expect(p.wroteRatioOrLength()).toBe(false)
     // The run estimate (and the node's pill, generate-video-node.test.tsx) name the stored length's row.
-    const node = { id: "n1", type: "generate-video", position: { x: 0, y: 0 }, data: p.data } as any
+    const node = workflowNode("n1", "generate-video", p.data)
     expect(getModelIdentifier(node, storeGraph.edges, [...storeGraph.nodes, node])).toBe(
       videoGenerationCreditId({ provider: "seedance-2-5", duration: 5, nodeType: "image-to-video", resolution: "720p", hasVideoRef: true }),
     )
@@ -985,7 +998,7 @@ describe("GenerateVideoConfig — Seedance 2.5 reference task type", () => {
       const data = baseGenerateVideoData({ ...STORED, referenceTaskType: "extend", duration: VIDEO_DURATION_AUTO })
       return render(
         <WiredSettingsScope nodeId="n1" nodeType="generate-video" data={data}>
-          <GenerateVideoConfig {...commonProps(vi.fn(), data)} sources={sources} />
+          <GenerateVideoConfig {...commonProps(vi.fn<OnUpdate>(), data)} sources={sources} />
         </WiredSettingsScope>,
       )
     }
@@ -1027,7 +1040,7 @@ describe("GenerateVideoConfig — Seedance 2.5 reference task type", () => {
     expect(p.ratioLocked()).toBe(false)
     expect(p.lengthLocked()).toBe(false)
     expect(p.queryByText(NOT_APPLIED)).toBeNull()
-    expect(p.onUpdate.mock.calls.some(([u]: any) => "referenceTaskType" in u)).toBe(false)
+    expect(p.onUpdate.mock.calls.some(([u]) => "referenceTaskType" in u)).toBe(false)
   })
 
   it("with Draft on, the select is enabled and locks and explains exactly as with Draft off (a draft declares as any run)", () => {
@@ -1044,7 +1057,7 @@ describe("GenerateVideoConfig — Seedance 2.5 reference task type", () => {
       ratioLocked: p.ratioLocked(),
       lengthLocked: p.lengthLocked(),
       lines: [EDIT_LINE, EXTEND_LINE, NOT_APPLIED, EXTEND_AUTO_LINE].filter((line) => p.queryByText(line) !== null),
-      wroteTaskType: p.onUpdate.mock.calls.some(([u]: any) => "referenceTaskType" in u),
+      wroteTaskType: p.onUpdate.mock.calls.some(([u]) => "referenceTaskType" in u),
       wroteRatioOrLength: p.wroteRatioOrLength(),
     })
     for (const [extra, clipSec] of cases) {
@@ -1073,16 +1086,16 @@ describe("GenerateVideoConfig — Seedance 2.5 reference task type", () => {
 describe("TextToVideoConfig — provider-snap useEffect", () => {
   // Regression: same duration-snap gap as ImageToVideoConfig.
   it("snaps duration when invalid for new provider", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseTextToVideoData({ provider: "minimax", duration: 10 })
     render(<TextToVideoConfig {...commonProps(onUpdate, data)} />)
-    const merged: Record<string, unknown> = onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {})
+    const merged: Record<string, unknown> = mergedUpdates(onUpdate)
     expect(merged.duration).toBe(5)
   })
 
   it("snaps invalid resolution to first valid for the current provider", () => {
     // veo3 supports 720p, 1080p. Stale "480p" snaps to "720p".
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseTextToVideoData({ provider: "veo3", resolution: "480p" })
     render(<TextToVideoConfig {...commonProps(onUpdate, data)} />)
     expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ resolution: "720p" }))
@@ -1090,14 +1103,14 @@ describe("TextToVideoConfig — provider-snap useEffect", () => {
 
   it("clears resolution when provider has no resolution lever", () => {
     // minimax has no resolution entry.
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseTextToVideoData({ provider: "minimax", resolution: "1080p" })
     render(<TextToVideoConfig {...commonProps(onUpdate, data)} />)
     expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ resolution: undefined }))
   })
 
   it("preserves valid resolution for current provider", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseTextToVideoData({ provider: "veo3", resolution: "1080p" })
     render(<TextToVideoConfig {...commonProps(onUpdate, data)} />)
     expect(onUpdate).not.toHaveBeenCalledWith(
@@ -1110,16 +1123,17 @@ describe("ImageToVideoConfig / TextToVideoConfig — a stale Seedance 2.5 refere
   // The legacy panels show no "Use the reference video as" select, but both run
   // engines honour the stored value on these node types, so their provider
   // snap clears it on a model that takes none (as Generate Video's does).
-  it.each<[string, any, (o: any) => any]>([
-    ["Image to Video", ImageToVideoConfig, baseImageToVideoData],
-    ["Text to Video", TextToVideoConfig, baseTextToVideoData],
-  ])("%s: kept on Seedance 2.5, cleared on a switch to a model that takes none", (_name, Config, baseData) => {
-    const onUpdate = vi.fn()
-    const wroteTaskType = () => onUpdate.mock.calls.some(([u]: any) => "referenceTaskType" in u)
-    const on25 = baseData({ provider: "seedance-2-5", referenceTaskType: "edit" })
-    const { rerender } = render(<Config {...commonProps(onUpdate, on25)} />)
+  // Each case draws its own panel, so its data and its props stay one type.
+  it.each<[string, (onUpdate: OnUpdate, data: LegacyVideoPanelData) => ReactElement]>([
+    ["Image to Video", (onUpdate, data) => <ImageToVideoConfig {...commonProps(onUpdate, baseImageToVideoData(data))} />],
+    ["Text to Video", (onUpdate, data) => <TextToVideoConfig {...commonProps(onUpdate, baseTextToVideoData(data))} />],
+  ])("%s: kept on Seedance 2.5, cleared on a switch to a model that takes none", (_name, panel) => {
+    const onUpdate = vi.fn<OnUpdate>()
+    const wroteTaskType = () => onUpdate.mock.calls.some(([u]) => "referenceTaskType" in u)
+    const on25: LegacyVideoPanelData = { provider: "seedance-2-5", referenceTaskType: "edit" }
+    const { rerender } = render(panel(onUpdate, on25))
     expect(wroteTaskType()).toBe(false)
-    rerender(<Config {...commonProps(onUpdate, { ...on25, provider: "seedance-2" })} />)
+    rerender(panel(onUpdate, { ...on25, provider: "seedance-2" }))
     expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ referenceTaskType: undefined }))
   })
 })
@@ -1131,7 +1145,7 @@ describe("ImageToVideoConfig / TextToVideoConfig — a stale Seedance 2.5 refere
 describe("LipSyncConfig — provider-snap useEffect", () => {
   it("clears resolution when switching to a Replicate provider (no resolution lever)", () => {
     // latentsync is Replicate; resolution lever doesn't apply.
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseLipSyncData({ provider: "latentsync", resolution: "720p" })
     render(<LipSyncConfig {...commonProps(onUpdate, data)} />)
     expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ resolution: undefined }))
@@ -1141,7 +1155,7 @@ describe("LipSyncConfig — provider-snap useEffect", () => {
     // sync-lipsync-v3 is fal; without the FAL_LIP_SYNC_PROVIDERS exclusion in
     // isKie it would render the KIE resolution dropdown + persist a stale
     // data.resolution the lip-sync route's Zod enum rejects.
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseLipSyncData({ provider: "sync-lipsync-v3", resolution: "720p" })
     render(<LipSyncConfig {...commonProps(onUpdate, data)} />)
     expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ resolution: undefined }))
@@ -1149,14 +1163,14 @@ describe("LipSyncConfig — provider-snap useEffect", () => {
 
   it("snaps 1080p to 720p for non-seedance KIE provider", () => {
     // kling-avatar (KIE, no 1080p support) — 1080p invalid, must snap.
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseLipSyncData({ provider: "kling-avatar", resolution: "1080p" })
     render(<LipSyncConfig {...commonProps(onUpdate, data)} />)
     expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ resolution: "720p" }))
   })
 
   it("preserves 1080p for seedance-2 (supports 1080p)", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseLipSyncData({ provider: "seedance-2", resolution: "1080p" })
     render(<LipSyncConfig {...commonProps(onUpdate, data)} />)
     expect(onUpdate).not.toHaveBeenCalledWith(
@@ -1165,7 +1179,7 @@ describe("LipSyncConfig — provider-snap useEffect", () => {
   })
 
   it("preserves 720p for kling-avatar (valid value)", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseLipSyncData({ provider: "kling-avatar", resolution: "720p" })
     render(<LipSyncConfig {...commonProps(onUpdate, data)} />)
     expect(onUpdate).not.toHaveBeenCalledWith(
@@ -1176,8 +1190,9 @@ describe("LipSyncConfig — provider-snap useEffect", () => {
   // A saved node on a model retired from Lip Sync (decided 2026-11-12): the
   // panel says so and offers the models that run; nothing is rewritten under
   // it — not its model, not its other settings.
-  it.each(["wav2lip", "video-retalking", "sadtalker"])("a saved node on retired %s: shows it, offers the running models, rewrites nothing", (provider) => {
-    const onUpdate = vi.fn()
+  // Deliberately not providers the type lists: retired models a saved node can still carry.
+  it.each(["wav2lip", "video-retalking", "sadtalker"] as unknown as LipSyncData["provider"][])("a saved node on retired %s: shows it, offers the running models, rewrites nothing", (provider) => {
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseLipSyncData({ provider, resolution: "1080p", pads: "0 10 0 0", enhancer: "gfpgan" })
     const { container, getByRole } = render(<LipSyncConfig {...commonProps(onUpdate, data)} />)
     expect(onUpdate).not.toHaveBeenCalled()
@@ -1192,7 +1207,7 @@ describe("LipSyncConfig — provider-snap useEffect", () => {
 
   it("snaps stale 1080p to 720p for seedance-2-fast (no fast 1080p SKU)", () => {
     // seedance-2-fast is 480p/720p only — a stale 1080p must snap to the default 720p.
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseLipSyncData({ provider: "seedance-2-fast", resolution: "1080p" })
     render(<LipSyncConfig {...commonProps(onUpdate, data)} />)
     expect(onUpdate).toHaveBeenCalledWith(
@@ -1201,14 +1216,14 @@ describe("LipSyncConfig — provider-snap useEffect", () => {
   })
 
   it("clears 1.5's 1080p, fast mode and seed on a node switched to OmniHuman 2.0 (it takes none of them)", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseLipSyncData({ provider: "omnihuman-2-0", resolution: "1080p", fastMode: true, seed: 42 })
     render(<LipSyncConfig {...commonProps(onUpdate, data)} />)
     expect(onUpdate).toHaveBeenCalledWith({ resolution: undefined, fastMode: undefined, seed: undefined })
   })
 
   it("keeps OmniHuman 1.5's 1080p, fast mode and seed", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseLipSyncData({ provider: "omnihuman-1-5", resolution: "1080p", fastMode: true, seed: 42 })
     render(<LipSyncConfig {...commonProps(onUpdate, data)} />)
     expect(onUpdate).not.toHaveBeenCalled()
@@ -1222,29 +1237,29 @@ describe("LipSyncConfig — provider-snap useEffect", () => {
 describe("GenerateVideoConfig — provider-snap useEffect", () => {
   it("snaps duration when invalid for current provider (minimax → 5)", () => {
     // minimax supports [5] only — stale duration=10 must snap to 5.
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseGenerateVideoData({ provider: "minimax", duration: 10 })
     render(<GenerateVideoConfig {...commonProps(onUpdate, data)} />)
-    const merged: Record<string, unknown> = onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {})
+    const merged: Record<string, unknown> = mergedUpdates(onUpdate)
     expect(merged.duration).toBe(5)
   })
 
   it("snaps invalid resolution to first valid for the current provider (veo3 480p → 720p)", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseGenerateVideoData({ provider: "veo3", resolution: "480p" })
     render(<GenerateVideoConfig {...commonProps(onUpdate, data)} />)
     expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ resolution: "720p" }))
   })
 
   it("clears resolution when provider has no resolution lever (minimax)", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseGenerateVideoData({ provider: "minimax", resolution: "1080p" })
     render(<GenerateVideoConfig {...commonProps(onUpdate, data)} />)
     expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ resolution: undefined }))
   })
 
   it("preserves resolution when valid for the current provider (veo3 + 1080p)", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseGenerateVideoData({ provider: "veo3", resolution: "1080p" })
     render(<GenerateVideoConfig {...commonProps(onUpdate, data)} />)
     expect(onUpdate).not.toHaveBeenCalledWith(
@@ -1255,13 +1270,13 @@ describe("GenerateVideoConfig — provider-snap useEffect", () => {
   it("renders without crashing for t2v-only providers in the unified picker (grok)", () => {
     // `grok` only appears in VIDEO_T2V_MODELS; verify GenerateVideoConfig (which
     // uses VIDEO_GEN_MODELS = i2v ∪ t2v) still mounts and reads its provider.
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseGenerateVideoData({ provider: "grok", duration: 6 })
     expect(() => render(<GenerateVideoConfig {...commonProps(onUpdate, data)} />)).not.toThrow()
   })
 
   it("renders without crashing for i2v-only providers (kling-master)", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseGenerateVideoData({ provider: "kling-master", duration: 5 })
     expect(() => render(<GenerateVideoConfig {...commonProps(onUpdate, data)} />)).not.toThrow()
   })
@@ -1283,12 +1298,12 @@ describe("GenerateVideoConfig — Wan 3 / Gemini Omni Flash defaults", () => {
   const optionValues = (container: HTMLElement): string[] =>
     Array.from(container.querySelectorAll("option")).map((o) => o.getAttribute("value") ?? "")
 
-  for (const provider of ["wan-3", "wan-3-prime"]) {
+  for (const provider of ["wan-3", "wan-3-prime"] as const) {
     it(`${provider}: persists duration 5 + resolution "720p" + aspectRatio "adaptive" when all are unset`, () => {
-      const onUpdate = vi.fn()
+      const onUpdate = vi.fn<OnUpdate>()
       const data = baseGenerateVideoData({ provider, duration: undefined, resolution: undefined, aspectRatio: undefined })
       render(<GenerateVideoConfig {...commonProps(onUpdate, data)} />)
-      const merged: Record<string, unknown> = onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {})
+      const merged: Record<string, unknown> = mergedUpdates(onUpdate)
       expect(merged.duration).toBe(5)
       expect(merged.resolution).toBe("720p")
       // The backend DAG path fills "adaptive" for an untouched Wan node, so the
@@ -1301,15 +1316,15 @@ describe("GenerateVideoConfig — Wan 3 / Gemini Omni Flash defaults", () => {
       // Same rule the shared credit identifier applies: unsupported and omitted
       // both collapse to the declared 720p default, so a stale "2K" carried in
       // from minimax-h3 must not silently become the cheapest 480p tier.
-      const onUpdate = vi.fn()
+      const onUpdate = vi.fn<OnUpdate>()
       const data = baseGenerateVideoData({ provider, duration: 5, resolution: "2K" })
       render(<GenerateVideoConfig {...commonProps(onUpdate, data)} />)
-      const merged: Record<string, unknown> = onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {})
+      const merged: Record<string, unknown> = mergedUpdates(onUpdate)
       expect(merged.resolution).toBe("720p")
     })
 
     it(`${provider}: preserves an explicitly picked valid resolution (480p)`, () => {
-      const onUpdate = vi.fn()
+      const onUpdate = vi.fn<OnUpdate>()
       const data = baseGenerateVideoData({ provider, duration: 8, resolution: "480p" })
       render(<GenerateVideoConfig {...commonProps(onUpdate, data)} />)
       for (const [u] of onUpdate.mock.calls) {
@@ -1318,7 +1333,7 @@ describe("GenerateVideoConfig — Wan 3 / Gemini Omni Flash defaults", () => {
     })
 
     it(`${provider}: preserves "adaptive" (its catalog default ratio)`, () => {
-      const onUpdate = vi.fn()
+      const onUpdate = vi.fn<OnUpdate>()
       const data = baseGenerateVideoData({ provider, duration: 5, resolution: "720p", aspectRatio: "adaptive" })
       render(<GenerateVideoConfig {...commonProps(onUpdate, data)} />)
       for (const [u] of onUpdate.mock.calls) {
@@ -1331,7 +1346,7 @@ describe("GenerateVideoConfig — Wan 3 / Gemini Omni Flash defaults", () => {
       // family owns a bespoke block. Without one, Wan 3 would ship with no
       // resolution UI at all and every run would take the wire default.
       const { container } = render(
-        <GenerateVideoConfig {...commonProps(vi.fn(), baseGenerateVideoData({ provider, duration: 5, resolution: "720p" }))} />,
+        <GenerateVideoConfig {...commonProps(vi.fn<OnUpdate>(), baseGenerateVideoData({ provider, duration: 5, resolution: "720p" }))} />,
       )
       const values = optionValues(container)
       expect(values).toEqual(expect.arrayContaining(["480p", "720p", "1080p"]))
@@ -1339,7 +1354,7 @@ describe("GenerateVideoConfig — Wan 3 / Gemini Omni Flash defaults", () => {
 
     it(`${provider}: offers the full contiguous 2-30s duration ladder`, () => {
       const { container } = render(
-        <GenerateVideoConfig {...commonProps(vi.fn(), baseGenerateVideoData({ provider, duration: 5, resolution: "720p" }))} />,
+        <GenerateVideoConfig {...commonProps(vi.fn<OnUpdate>(), baseGenerateVideoData({ provider, duration: 5, resolution: "720p" }))} />,
       )
       const values = optionValues(container)
       for (const d of [2, 5, 15, 30]) expect(values).toContain(String(d))
@@ -1347,10 +1362,10 @@ describe("GenerateVideoConfig — Wan 3 / Gemini Omni Flash defaults", () => {
   }
 
   it("gemini-omni-flash: persists the 8s default when duration is unset", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseGenerateVideoData({ provider: "gemini-omni-flash", duration: undefined })
     render(<GenerateVideoConfig {...commonProps(onUpdate, data)} />)
-    const merged: Record<string, unknown> = onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {})
+    const merged: Record<string, unknown> = mergedUpdates(onUpdate)
     expect(merged.duration).toBe(8)
   })
 
@@ -1359,7 +1374,7 @@ describe("GenerateVideoConfig — Wan 3 / Gemini Omni Flash defaults", () => {
     // inside this block: the gate alone would render the SIBLING's option list.
     const { container } = render(
       <GenerateVideoConfig
-        {...commonProps(vi.fn(), baseGenerateVideoData({ provider: "gemini-omni-flash", duration: 8, resolution: "1080p" }))}
+        {...commonProps(vi.fn<OnUpdate>(), baseGenerateVideoData({ provider: "gemini-omni-flash", duration: 8, resolution: "1080p" }))}
       />,
     )
     const values = optionValues(container)
@@ -1369,7 +1384,7 @@ describe("GenerateVideoConfig — Wan 3 / Gemini Omni Flash defaults", () => {
   })
 
   it("gemini-omni-flash: preserves a valid 4K resolution", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseGenerateVideoData({ provider: "gemini-omni-flash", duration: 8, resolution: "4k" })
     render(<GenerateVideoConfig {...commonProps(onUpdate, data)} />)
     for (const [u] of onUpdate.mock.calls) {
@@ -1391,39 +1406,37 @@ describe("GenerateVideoConfig — Wan 3 / Gemini Omni Flash defaults", () => {
 describe("video configs — aspectRatio snap on provider switch", () => {
   const MINIMAX_FIRST = getAspectRatiosForVideoModel("minimax")[0]!.value
 
-  const cases: Array<[string, (o: Partial<any>) => any, (props: any) => any]> = [
-    ["ImageToVideoConfig", baseImageToVideoData, ImageToVideoConfig],
-    ["TextToVideoConfig", baseTextToVideoData, TextToVideoConfig],
-    ["GenerateVideoConfig", baseGenerateVideoData, GenerateVideoConfig],
+  // Each case draws its own panel, so its data and its props stay one type.
+  const cases: Array<[string, (onUpdate: OnUpdate, data: VideoPanelData) => ReactElement]> = [
+    ["ImageToVideoConfig", (onUpdate, data) => <ImageToVideoConfig {...commonProps(onUpdate, baseImageToVideoData(data))} />],
+    ["TextToVideoConfig", (onUpdate, data) => <TextToVideoConfig {...commonProps(onUpdate, baseTextToVideoData(data))} />],
+    ["GenerateVideoConfig", (onUpdate, data) => <GenerateVideoConfig {...commonProps(onUpdate, baseGenerateVideoData(data))} />],
   ]
 
-  for (const [name, baseData, Config] of cases) {
+  for (const [name, panel] of cases) {
     it(`${name}: snaps stale "adaptive" → first valid option when switching to a non-Seedance provider`, () => {
       // minimax has no "adaptive" (only the generic VIDEO_RATIOS fallback /
       // its own catalog set). A defaulted-adaptive Seedance node switched to
       // minimax must snap so the t2v/i2v Zod enum accepts the value.
-      const onUpdate = vi.fn()
-      const data = baseData({ provider: "minimax", aspectRatio: "adaptive", duration: 5 })
-      render(<Config {...commonProps(onUpdate, data)} />)
-      const merged: Record<string, unknown> = onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {})
+      const onUpdate = vi.fn<OnUpdate>()
+      render(panel(onUpdate, { provider: "minimax", aspectRatio: "adaptive", duration: 5 }))
+      const merged: Record<string, unknown> = mergedUpdates(onUpdate)
       expect(merged.aspectRatio).toBe(MINIMAX_FIRST)
       // sanity: the snapped value is actually valid for minimax
       expect(getAspectRatiosForVideoModel("minimax").some((o) => o.value === merged.aspectRatio)).toBe(true)
     })
 
     it(`${name}: snaps stale "21:9" → first valid option when switching to minimax`, () => {
-      const onUpdate = vi.fn()
-      const data = baseData({ provider: "minimax", aspectRatio: "21:9", duration: 5 })
-      render(<Config {...commonProps(onUpdate, data)} />)
-      const merged: Record<string, unknown> = onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {})
+      const onUpdate = vi.fn<OnUpdate>()
+      render(panel(onUpdate, { provider: "minimax", aspectRatio: "21:9", duration: 5 }))
+      const merged: Record<string, unknown> = mergedUpdates(onUpdate)
       expect(merged.aspectRatio).toBe(MINIMAX_FIRST)
     })
 
     it(`${name}: preserves a valid Seedance ratio ("21:9" on seedance-2-fast)`, () => {
       // 21:9 IS valid for Seedance 2 — must not be snapped/cleared.
-      const onUpdate = vi.fn()
-      const data = baseData({ provider: "seedance-2-fast", aspectRatio: "21:9", duration: 5 })
-      render(<Config {...commonProps(onUpdate, data)} />)
+      const onUpdate = vi.fn<OnUpdate>()
+      render(panel(onUpdate, { provider: "seedance-2-fast", aspectRatio: "21:9", duration: 5 }))
       for (const [u] of onUpdate.mock.calls) {
         expect("aspectRatio" in u).toBe(false)
       }
@@ -1433,9 +1446,8 @@ describe("video configs — aspectRatio snap on provider switch", () => {
       // An unset value must NOT be snapped — it resolves to the provider's own
       // run default (adaptive for Seedance, undefined for others). Snapping it
       // would persist a value the run-default logic deliberately leaves open.
-      const onUpdate = vi.fn()
-      const data = baseData({ provider: "minimax", duration: 5 })
-      render(<Config {...commonProps(onUpdate, data)} />)
+      const onUpdate = vi.fn<OnUpdate>()
+      render(panel(onUpdate, { provider: "minimax", duration: 5, aspectRatio: undefined }))
       for (const [u] of onUpdate.mock.calls) {
         expect("aspectRatio" in u).toBe(false)
       }
@@ -1456,44 +1468,45 @@ describe("ImageToVideoConfig / TextToVideoConfig — Wan 3.0 parity with the uni
   const optionValues = (container: HTMLElement): string[] =>
     Array.from(container.querySelectorAll("option")).map((o) => o.getAttribute("value") ?? "")
 
-  for (const provider of ["wan-3", "wan-3-prime"]) {
+  for (const provider of ["wan-3", "wan-3-prime"] as const) {
     it(`${provider}: ImageToVideoConfig snaps a stale resolution to 720p, never opts[0] (480p)`, () => {
-      const onUpdate = vi.fn()
+      const onUpdate = vi.fn<OnUpdate>()
       const data = baseImageToVideoData({ provider, resolution: "2K" })
       render(<ImageToVideoConfig {...commonProps(onUpdate, data)} />)
-      const merged: Record<string, unknown> = onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {})
+      const merged: Record<string, unknown> = mergedUpdates(onUpdate)
       expect(merged.resolution).toBe("720p")
     })
 
     it(`${provider}: TextToVideoConfig snaps a stale resolution to 720p, never opts[0] (480p)`, () => {
-      const onUpdate = vi.fn()
+      const onUpdate = vi.fn<OnUpdate>()
       const data = baseTextToVideoData({ provider, resolution: "2K" })
       render(<TextToVideoConfig {...commonProps(onUpdate, data)} />)
-      const merged: Record<string, unknown> = onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {})
+      const merged: Record<string, unknown> = mergedUpdates(onUpdate)
       expect(merged.resolution).toBe("720p")
     })
 
     it(`${provider}: ImageToVideoConfig renders the full resolution ladder`, () => {
       const { container } = render(
-        <ImageToVideoConfig {...commonProps(vi.fn(), baseImageToVideoData({ provider, resolution: "720p" }))} />,
+        <ImageToVideoConfig {...commonProps(vi.fn<OnUpdate>(), baseImageToVideoData({ provider, resolution: "720p" }))} />,
       )
       expect(optionValues(container)).toEqual(expect.arrayContaining(["480p", "720p", "1080p"]))
     })
 
     it(`${provider}: TextToVideoConfig renders the full resolution ladder`, () => {
       const { container } = render(
-        <TextToVideoConfig {...commonProps(vi.fn(), baseTextToVideoData({ provider, resolution: "720p" }))} />,
+        <TextToVideoConfig {...commonProps(vi.fn<OnUpdate>(), baseTextToVideoData({ provider, resolution: "720p" }))} />,
       )
       expect(optionValues(container)).toEqual(expect.arrayContaining(["480p", "720p", "1080p"]))
     })
 
     it(`${provider}: both panels preserve an explicitly picked 480p`, () => {
-      for (const [Panel, base] of [
-        [ImageToVideoConfig, baseImageToVideoData],
-        [TextToVideoConfig, baseTextToVideoData],
-      ] as const) {
-        const onUpdate = vi.fn()
-        render(<Panel {...commonProps(onUpdate, base({ provider, resolution: "480p" }))} />)
+      const panels: Array<(onUpdate: OnUpdate, data: LegacyVideoPanelData) => ReactElement> = [
+        (onUpdate, data) => <ImageToVideoConfig {...commonProps(onUpdate, baseImageToVideoData(data))} />,
+        (onUpdate, data) => <TextToVideoConfig {...commonProps(onUpdate, baseTextToVideoData(data))} />,
+      ]
+      for (const panel of panels) {
+        const onUpdate = vi.fn<OnUpdate>()
+        render(panel(onUpdate, { provider, resolution: "480p" }))
         for (const [u] of onUpdate.mock.calls) {
           expect("resolution" in u).toBe(false)
         }
@@ -1507,37 +1520,42 @@ describe("ImageToVideoConfig / TextToVideoConfig — Wan 3.0 parity with the uni
 // =============================================================================
 
 describe("GenerateVideoConfig / ImageToVideoConfig — frame handling fail-safe", () => {
-  const frame = [{ id: "img1", type: "upload-image", label: "Start", targetHandle: "startFrame" }]
+  const frame = [sourceInfo({ id: "img1", type: "upload-image", label: "Start", targetHandle: "startFrame" })]
 
   it("clears frameDelivery on a model with no reference-image support (the lever does not exist)", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseGenerateVideoData({ provider: "veo3", frameDelivery: "reference" })
     render(<GenerateVideoConfig {...commonProps(onUpdate, data)} />)
-    const merged: Record<string, unknown> = onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {})
+    const merged: Record<string, unknown> = mergedUpdates(onUpdate)
     expect("frameDelivery" in merged).toBe(true)
     expect(merged.frameDelivery).toBeUndefined()
   })
 
   it("preserves frameDelivery on a reference-capable model", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseGenerateVideoData({ provider: "seedance-2", frameDelivery: "reference" })
     render(<GenerateVideoConfig {...commonProps(onUpdate, data)} />)
     for (const [u] of onUpdate.mock.calls) expect("frameDelivery" in u).toBe(false)
   })
 
   it("clears a frameFit value the select cannot render (stale / injected), on both panels", () => {
-    for (const Comp of [GenerateVideoConfig, ImageToVideoConfig]) {
-      const onUpdate = vi.fn()
-      const data = baseGenerateVideoData({ provider: "seedance-2-5", frameFit: "stretch" })
-      render(<Comp {...commonProps(onUpdate, data)} />)
-      const merged: Record<string, unknown> = onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {})
+    // Deliberately not a frameFit the type allows: the stale value the panel must clear.
+    const STALE_FRAME_FIT = "stretch" as unknown as ImageToVideoData["frameFit"]
+    const panels: Array<(onUpdate: OnUpdate, data: VideoPanelData) => ReactElement> = [
+      (onUpdate, data) => <GenerateVideoConfig {...commonProps(onUpdate, baseGenerateVideoData(data))} />,
+      (onUpdate, data) => <ImageToVideoConfig {...commonProps(onUpdate, baseImageToVideoData(data))} />,
+    ]
+    for (const panel of panels) {
+      const onUpdate = vi.fn<OnUpdate>()
+      render(panel(onUpdate, { provider: "seedance-2-5", frameFit: STALE_FRAME_FIT }))
+      const merged: Record<string, unknown> = mergedUpdates(onUpdate)
       expect("frameFit" in merged).toBe(true)
       expect(merged.frameFit).toBeUndefined()
     }
   })
 
   it("leaves both fields alone when unset", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     render(<GenerateVideoConfig {...commonProps(onUpdate, baseGenerateVideoData({ provider: "veo3" }))} />)
     for (const [u] of onUpdate.mock.calls) {
       expect("frameFit" in u).toBe(false)
@@ -1546,7 +1564,7 @@ describe("GenerateVideoConfig / ImageToVideoConfig — frame handling fail-safe"
   })
 
   it("mounts the controls only while a frame is wired", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseGenerateVideoData({ provider: "seedance-2-5" })
     const bare = render(<GenerateVideoConfig {...commonProps(onUpdate, data)} />)
     expect(bare.queryByText("Frame fit")).toBeNull()
@@ -1557,7 +1575,7 @@ describe("GenerateVideoConfig / ImageToVideoConfig — frame handling fail-safe"
   })
 
   it("the resolved-mode indicator follows auto → reference on the Seedance 2.0 family, not on 2.5", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const s20 = render(<GenerateVideoConfig {...commonProps(onUpdate, baseGenerateVideoData({ provider: "seedance-2-fast" }))} sources={frame} />)
     expect(s20.getByText(/^Mode: Reference/)).toBeTruthy()
     expect(s20.getByText(/Use @image_1 as the opening \(first\) frame/)).toBeTruthy()
@@ -1576,19 +1594,19 @@ describe("GenerateVideoConfig / ImageToVideoConfig — frame handling fail-safe"
 // + inferno); resolution / side-by-side / output fps are fal-only.
 // =============================================================================
 
-function baseVideoDepthData(overrides: Partial<any> = {}): any {
-  return {
-    label: "Video Depth",
-    provider: "video-depth-anything",
-    modelSize: "large",
-    fieldMappings: {},
-    ...overrides,
-  }
-}
+const baseVideoDepthData = dataFactory<VideoDepthData>({
+  label: "Video Depth",
+  provider: "video-depth-anything",
+  modelSize: "large",
+  fieldMappings: {},
+})
 
 describe("VideoDepthConfig — provider-snap useEffect", () => {
+  // Deliberately not a resolution the type allows: a stale value the panel must snap.
+  const STALE_DEPTH_RESOLUTION = "4k" as unknown as VideoDepthData["resolution"]
+
   it("switching fal → Replicate snaps a turbo colormap to grayscale and clears the fal-only levers", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const fal = baseVideoDepthData({ colormap: "turbo", resolution: "720p", sideBySide: true })
     const view = render(<VideoDepthConfig {...commonProps(onUpdate, fal)} />)
     // Valid fal data → nothing to fix.
@@ -1605,20 +1623,20 @@ describe("VideoDepthConfig — provider-snap useEffect", () => {
   })
 
   it("keeps inferno on Replicate (it offers grayscale and inferno)", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     render(<VideoDepthConfig {...commonProps(onUpdate, baseVideoDepthData({ provider: "depth-anything-frames", colormap: "inferno" }))} />)
     expect(onUpdate).not.toHaveBeenCalled()
   })
 
   it("never invents a colormap the node does not carry", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     render(<VideoDepthConfig {...commonProps(onUpdate, baseVideoDepthData({ provider: "depth-anything-frames" }))} />)
     expect(onUpdate).not.toHaveBeenCalled()
   })
 
   it("snaps a stale resolution on fal to auto", () => {
-    const onUpdate = vi.fn()
-    render(<VideoDepthConfig {...commonProps(onUpdate, baseVideoDepthData({ resolution: "4k" }))} />)
+    const onUpdate = vi.fn<OnUpdate>()
+    render(<VideoDepthConfig {...commonProps(onUpdate, baseVideoDepthData({ resolution: STALE_DEPTH_RESOLUTION }))} />)
     expect(onUpdate).toHaveBeenCalledWith({ resolution: "auto" })
   })
 })
@@ -1627,35 +1645,33 @@ describe("VideoDepthConfig — provider-snap useEffect", () => {
 // VideoToVideoConfig — Seed follows the catalog's seed capability
 // =============================================================================
 
-function baseVideoToVideoData(overrides: Partial<any> = {}): any {
-  return {
-    label: "Video to Video",
-    prompt: "make it black and white",
-    provider: "seedance-2-5",
-    fieldMappings: {},
-    ...overrides,
-  }
-}
+const baseVideoToVideoData = dataFactory<VideoToVideoData>({
+  label: "Video to Video",
+  prompt: "make it black and white",
+  provider: "seedance-2-5",
+  duration: 5,
+  fieldMappings: {},
+})
 
 describe("VideoToVideoConfig — seed on a model that takes none", () => {
   // Seedance 2.5 Edit runs on the text-to-video lane and KIE refuses a seed on
   // Seedance 2.5, so a Seed field there is a lever that does nothing. The
   // panel reads `modelTakesSeed` (MODEL_CATALOG `noSeed`) rather than a list.
   it("shows no Seed field for Seedance 2.5 Edit", () => {
-    const view = render(<VideoToVideoConfig {...commonProps(vi.fn(), baseVideoToVideoData())} />)
+    const view = render(<VideoToVideoConfig {...commonProps(vi.fn<OnUpdate>(), baseVideoToVideoData())} />)
     expect(view.container.querySelector('input[type="number"][placeholder="Random"]')).toBeNull()
   })
 
   it("clears a stale seed carried onto Seedance 2.5 Edit", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     render(<VideoToVideoConfig {...commonProps(onUpdate, baseVideoToVideoData({ seed: 42 }))} />)
-    const merged: Record<string, unknown> = onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {})
+    const merged: Record<string, unknown> = mergedUpdates(onUpdate)
     expect(Object.prototype.hasOwnProperty.call(merged, "seed")).toBe(true)
     expect(merged.seed).toBeUndefined()
   })
 
   it("clears the seed when the provider switches to Seedance 2.5 Edit", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const view = render(<VideoToVideoConfig {...commonProps(onUpdate, baseVideoToVideoData({ provider: "runway-aleph", seed: 42 }))} />)
     expect(onUpdate).not.toHaveBeenCalledWith(expect.objectContaining({ seed: undefined }))
     view.rerender(<VideoToVideoConfig {...commonProps(onUpdate, baseVideoToVideoData({ provider: "seedance-2-5", seed: 42 }))} />)
@@ -1665,7 +1681,7 @@ describe("VideoToVideoConfig — seed on a model that takes none", () => {
   })
 
   it("leaves the seed alone on a provider that takes one", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     render(<VideoToVideoConfig {...commonProps(onUpdate, baseVideoToVideoData({ provider: "wan-videoedit", seed: 42 }))} />)
     for (const [u] of onUpdate.mock.calls) {
       expect(Object.prototype.hasOwnProperty.call(u, "seed")).toBe(false)
@@ -1679,16 +1695,16 @@ describe("VideoToVideoConfig — seed on a model that takes none", () => {
 
 describe("Image panels — the output format", () => {
   const merged = (onUpdate: ReturnType<typeof vi.fn>): Record<string, unknown> =>
-    onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {})
+    mergedUpdates(onUpdate)
   const option = (container: HTMLElement, value: string) =>
     container.querySelector<HTMLOptionElement>(`option[value="${value}"]`)
-  const gen = (data: Record<string, unknown>) => {
-    const onUpdate = vi.fn()
+  const gen = (data: Partial<GenerateImageData>) => {
+    const onUpdate = vi.fn<OnUpdate>()
     const view = render(<GenerateImageConfig {...commonProps(onUpdate, baseGenerateImageData({ provider: "gpt-image-2-6-flare", ...data }))} />)
     return { ...view, onUpdate }
   }
-  const mod = (data: Record<string, unknown>) => {
-    const onUpdate = vi.fn()
+  const mod = (data: Partial<ModifyImageData>) => {
+    const onUpdate = vi.fn<OnUpdate>()
     const view = render(<ModifyImageConfig {...commonProps(onUpdate, baseModifyImageData({ provider: "gpt-image-2-6-flare-i2i", ...data }))} />)
     return { ...view, onUpdate }
   }
@@ -1786,10 +1802,10 @@ describe("Image panels — the output format", () => {
 
 describe("GenerateImageConfig: 8K on a model that does not list it", () => {
   it("lands on the model's largest size; every other stale size keeps its snap", () => {
-    const merged = (data: Record<string, unknown>) => {
-      const onUpdate = vi.fn()
+    const merged = (data: Partial<GenerateImageData>) => {
+      const onUpdate = vi.fn<OnUpdate>()
       render(<GenerateImageConfig {...commonProps(onUpdate, baseGenerateImageData(data))} />)
-      return onUpdate.mock.calls.reduce((acc: any, [u]: any) => ({ ...acc, ...u }), {}) as Record<string, unknown>
+      return mergedUpdates(onUpdate)
     }
     expect(merged({ provider: "nano-banana-pro", resolution: "8K", aspectRatio: "1:1" }).resolution).toBe("4K")
     // A stale size that is not 8K still snaps to the first listed one.
@@ -1797,7 +1813,7 @@ describe("GenerateImageConfig: 8K on a model that does not list it", () => {
   })
 
   it("with several models selected, 8K is kept: each model runs it at its own largest size", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     render(<GenerateImageConfig {...commonProps(onUpdate, baseGenerateImageData({ provider: "nano-banana-pro", providers: ["nano-banana-pro", "seedream-5-pro"], resolution: "8K", aspectRatio: "1:1" }))} />)
     for (const [u] of onUpdate.mock.calls) expect("resolution" in u).toBe(false)
   })

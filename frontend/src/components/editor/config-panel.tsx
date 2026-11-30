@@ -64,7 +64,6 @@ import {
   getModelIdentifier,
   type SourceNodeInfo,
   TextPromptConfig,
-  ListConfig,
   LoopConfig,
   UploadImageConfig,
   UploadVideoConfig,
@@ -308,7 +307,7 @@ const RUN_FROM_HERE_TYPES: Set<string> = new Set([
 const KLING3_DIRECTOR_TYPES = new Set(["image-to-video", "text-to-video", "generate-video"])
 
 /** Extracted to isolate type checking scope — TS JSX children inference limit */
-function NodeTypeConfig({ nodeType, nodeData, configProps, updateNodeData, onExpandDirector, update, selectedNodeId, displayedNodeId }: {
+function NodeTypeConfig({ nodeType, nodeData, configProps, updateNodeData, onExpandDirector, selectedNodeId, displayedNodeId }: {
   nodeType: string
   nodeData: Record<string, unknown>
   configProps: any
@@ -629,7 +628,7 @@ export function ConfigPanel() {
 
   useEffect(() => {
     const supabase = createClient()
-    supabase.auth.getUser().then(({ data: { user } }: { data: { user: any } }) => {
+    supabase.auth.getUser().then(({ data: { user } }) => {
       setUserId(user?.id ?? undefined)
     })
   }, [])
@@ -1016,6 +1015,10 @@ export function ConfigPanel() {
           : "flex flex-col h-full min-h-0"
       }
         ref={panelBodyRef}
+        // Not a control: its key and double-click handlers only catch what
+        // bubbles up from the controls inside it (jsx-a11y's documented use
+        // of role="presentation" for a delegating container).
+        role="presentation"
         // Marker consumed by workflow-canvas's document-level shortcut handler:
         // keydown events originating inside the panel are the panel's to handle
         // (tile grids, tabs, selects) — the canvas must not hijack them.
@@ -1194,7 +1197,7 @@ export function ConfigPanel() {
             <ResultsGallery nodeId={selectedNodeId} nodeType={nodeType} nodeData={nodeData} onUpdate={update} />
           )}
 
-          {(REPEATABLE_NODE_TYPES.has(nodeType) && (
+          {REPEATABLE_NODE_TYPES.has(nodeType) && (
             <div className="flex items-center gap-2 pt-2">
               <span className="text-xs text-muted-foreground whitespace-nowrap">{t("configPanel.repeat")}</span>
               <input
@@ -1211,7 +1214,7 @@ export function ConfigPanel() {
               />
               <span className="text-xs text-muted-foreground">{t("configPanel.times")}</span>
             </div>
-          )) as any /* TS JSX children inference limit */}
+          )}
 
           <div className="flex flex-col gap-2 pt-2">
             {/* Tile-grid pickers in fullscreen hide the Run button (pickers
@@ -1332,7 +1335,7 @@ export function ConfigPanel() {
             )}
           </div>
           {/* Presentation display settings */}
-          {(nodeData.presentationInput || nodeData.presentationOutput) && (
+          {!!(nodeData.presentationInput || nodeData.presentationOutput) && (
             <div className="rounded-xl border border-gray-200 dark:border-[#2D2D2D] bg-white dark:bg-[#1E1E1E] p-3 shadow-sm">
               <PresentationDisplayConfig
                 display={nodeData.presentationDisplay as PresentationDisplay ?? {}}

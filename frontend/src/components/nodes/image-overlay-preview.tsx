@@ -7,7 +7,7 @@ import { CachedImage } from "@/components/ui/cached-image"
 import { resolveOverlayGeometry, overlayRenderOrder, clampOverlayEdit, normalizeOverlayLayer } from "@/lib/image-overlay-geometry"
 import { DEFAULT_OVERLAY_TEXT as DEFAULT_TEXT_STYLE, DEFAULT_OVERLAY_QR as DEFAULT_QR_STYLE, DEFAULT_OVERLAY_SHAPE as DEFAULT_SHAPE_STYLE } from "@nodaro/shared/media"
 import { snapBox, type Rect } from "@/lib/image-overlay-snap"
-import { isEditableTarget } from "@/lib/dom-editable"
+import { overlayStageKeyDown, OVERLAY_STAGE_FOCUS_RING } from "@/lib/overlay-stage-keys"
 import { qrLinkLabel } from "@/lib/image-overlay-labels"
 
 const SNAP_PX = 6
@@ -195,19 +195,15 @@ export function ImageOverlayPreview(p: ImageOverlayPreviewProps) {
   const order = overlayRenderOrder(layers)
 
   return (
-    <div role="group" aria-label={t("common.preview")}
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-noninteractive-tabindex -- the stage is a labelled, focusable group of free-form layers, which no ARIA widget role describes: Delete removes the selected layer, and Escape or a click on its background clears the selection
+    <div role="group" aria-label={t("common.preview")} tabIndex={0}
+      aria-keyshortcuts="Delete Backspace Escape"
+      data-overlay-stage=""
       ref={containerRef}
-      tabIndex={-1}
-      onKeyDown={(e) => {
-        if (e.key !== "Delete" && e.key !== "Backspace") return
-        if (isEditableTarget(e.target)) return
-        // The selected LAYER is what Delete means on the stage — never let the
-        // key reach React Flow, which would delete the whole node.
-        e.preventDefault()
-        e.stopPropagation()
-        if (p.selected !== null && p.onRemove) p.onRemove(p.selected)
-      }}
-      className="relative w-full h-full overflow-hidden rounded-xl bg-black/20 select-none outline-none"
+      // The selected LAYER is what Delete means on the stage — never let the
+      // key reach React Flow, which would delete the whole node.
+      onKeyDown={(e) => overlayStageKeyDown(e, p.selected, { remove: p.onRemove, deselect: () => onSelect(null) })}
+      className={`relative w-full h-full overflow-hidden rounded-xl bg-black/20 select-none outline-none ${OVERLAY_STAGE_FOCUS_RING}`}
       onPointerMove={onPointerMove}
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
@@ -285,6 +281,7 @@ export function ImageOverlayPreview(p: ImageOverlayPreviewProps) {
               ? { left: box.left * s, top: box.top * s, width: box.width * s, height: box.height * s, transform: `rotate(${layer.rotation}deg)` }
               : { left: `calc(${ax * 100}% + ${layer.x}%)`, top: `calc(${ay * 100}% + ${layer.y}%)`, transform: `translate(${-ax * 100}%, ${-ay * 100}%) rotate(${layer.rotation}deg)` }
             return (
+              // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- not a control: the click only keeps the stage from clearing the selection; dragging is a pointer shortcut, and the layer list selects layers by keyboard
               <div
                 key={i}
                 className={`nodrag nopan absolute ${isSel ? "cursor-move" : "cursor-pointer"}`}
@@ -385,7 +382,7 @@ export function ImageOverlayPreview(p: ImageOverlayPreviewProps) {
       )}
 
       {p.selected !== null && ((layers[p.selected]?.kind ?? "image") !== "image" || p.layerUrls[p.selected]) && (
-        <div
+        <div role="presentation"
           className="nodrag nopan absolute top-2 left-1/2 -translate-x-1/2 z-50 flex items-center gap-1 px-1.5 py-1 rounded-md bg-black/60 backdrop-blur-sm border border-white/10 text-white"
           onClick={(e) => e.stopPropagation()}
           onPointerDown={(e) => e.stopPropagation()}

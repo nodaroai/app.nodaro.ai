@@ -20,7 +20,9 @@ vi.mock("@/lib/api", () => ({
   getModelCreditCost: vi.fn(),
   estimateSeedanceRefCredits: vi.fn(async (request: unknown) => {
     api.quotes.push(request)
-    if (api.refuse) throw new Error("video_too_long")
+    // A refusal as the API client throws it (`throwApiError`): the server's code
+    // on the error. A failure with no code is a network failure, asked again.
+    if (api.refuse) throw Object.assign(new Error("The reference video is too long."), { code: "video_too_long" })
     return { credits: 1911, min: 1911, exact: true }
   }),
 }))

@@ -21,6 +21,7 @@ function isChunkError(error: unknown): boolean {
   )
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- React.lazy's own bound is ComponentType<any>
 export function lazyWithRetry<T extends React.ComponentType<any>>(
   factory: () => Promise<{ default: T }>,
 ): React.LazyExoticComponent<T> {

@@ -25,7 +25,7 @@ export function __forgetUploadClipLengths(): void {
 /**
  * The clip a source hands the run unchanged — an upload's file — else
  * undefined. An uploaded AUDIO counts too: a Kling 4.0 soundtrack is priced by
- * its audio's length (`seedance-ref-video-estimate.ts`).
+ * its audio's length (`seedance-ref-video-estimate-input.ts`).
  */
 export function knownClipUrl(source: EstimateNode | undefined): string | undefined {
   if (source?.type !== "upload-video" && source?.type !== "upload-audio") return undefined
@@ -72,10 +72,9 @@ export async function withUploadClipLengths(
   }
   if (urls.size === 0) return prices
   const lengths = await Promise.all([...urls].map(async (url) => [url, await clipLengthSec(url)] as const))
-  return {
-    base: (identifier) => prices.base(identifier),
-    charge: (identifier, baseCredits) => prices.charge(identifier, baseCredits),
-    editPlanPerMinute: prices.editPlanPerMinute,
-    uploadClipSec: new Map(lengths),
-  }
+  // Everything else the table carries is kept — a routed model's price (`routedNode`, `routes`,
+  // `refuses`) included: an upload wired into a routed run must not price it as the default. The
+  // default table a node kept on the default route is priced from (`unrouted`) gets the same lengths.
+  const uploadClipSec = new Map(lengths)
+  return { ...prices, uploadClipSec, ...(prices.unrouted ? { unrouted: { ...prices.unrouted, uploadClipSec } } : {}) }
 }

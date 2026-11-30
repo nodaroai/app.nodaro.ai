@@ -6,7 +6,6 @@ import {
   computeSnippetInsertPrefix,
   appendSnippetText,
   groupSnippetsByCategory,
-  type SnippetPoolItem,
 } from "../snippet-pool"
 import type { PromptSnippet } from "../api"
 

@@ -63,7 +63,9 @@ describe("useModelCreditRange", () => {
     await waitFor(() => expect(result.current).toBeDefined())
 
     const requested = batchCalls.flat()
-    expect(batchCalls.every((batch) => batch.length <= 50)).toBe(true)
+    // The route takes up to 5000 identifiers a call: every variant fits in as few calls as that allows.
+    expect(batchCalls.every((batch) => batch.length <= 5000)).toBe(true)
+    expect(batchCalls).toHaveLength(Math.ceil(requested.length / 5000))
     expect(new Set(requested).size).toBe(requested.length)
     expect(queryClient.getQueryData(queryKeys.credits.modelCost("nano-banana-2:2K"))).toBe(55)
   })

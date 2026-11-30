@@ -13,17 +13,6 @@ import {
 import { compareWithPluginGate } from "./signup-gate-seam.js"
 import { signupGrantsApply } from "./free-grant-scope.js"
 import { hasGrantedConsent } from "../lib/consent-record.js"
-import { getWelcomeOfferConfig } from "../lib/welcome-offer-config.js"
-import {
-  addConsentedParts,
-  claimPartsRpc,
-  hasOpenPart,
-  readConsentedParts,
-  readWelcomeParts,
-  recordedPartsCredits,
-  type WelcomePart,
-  type WelcomePartsState,
-} from "./welcome-parts.js"
 import { readWelcomePopupRow } from "./welcome-popup.js"
 import { welcomePopupDue } from "./welcome-popup-rule.js"
 import { isMissingColumnError, isMissingTableError } from "../../lib/postgrest-errors.js"
@@ -65,8 +54,6 @@ export interface ClaimOutcome {
   /** True when the claim stopped at the consent gate: no decision was made,
    *  the account stays 'unclaimed' until marketing-email consent is granted. */
   consentRequired?: boolean
-  /** Credits this claim moved. */
-  credits?: number
 }
 
 /**
@@ -79,9 +66,6 @@ export interface ClaimOptions {
   /** Decide only once marketing-email consent is 'granted'; otherwise stay
    *  'unclaimed' and record nothing but a keyed observation. */
   requireConsent?: boolean
-  /** With `requireConsent`: the grant comes in parts, one per consent given
-   *  (welcome-parts.ts), and any one of them is enough to decide. */
-  split?: boolean
   /** Extension exception: grant now and mark `welcome_consent_pending`, so
    *  the web apps block creation until consent is given somewhere. */
   markConsentPending?: boolean
@@ -129,19 +113,6 @@ async function ledgerTopUp(
     balanceAfter: after,
   })
   await invalidateBalance(userId)
-}
-
-/** The whole grant in one transaction: the offer off, the extension, or the offer before its parts. */
-async function claimWhole(userId: string, withhold: boolean, options: ClaimOptions): Promise<TransitionRow | null> {
-  const { data, error } = await supabase.rpc("claim_signup_grant", {
-    p_user_id: userId,
-    p_grant_amount: TIER_CREDITS.free,
-    p_withhold: withhold,
-    ...(options.requireConsent === true ? { p_require_consent: true } : {}),
-    ...(options.markConsentPending === true ? { p_mark_consent_pending: true } : {}),
-  })
-  if (error) throw error
-  return firstRow(data)
 }
 
 /**
@@ -220,9 +191,7 @@ export async function runSignupGrantClaim(
   // keyed boot claim still leaves its fingerprints (the corpus every later
   // signup is scored against) and stops; the keyless balance-poll fallback
   // writes nothing at all — it runs every 30 s and has nothing to add.
-  const split = options.requireConsent === true && options.split === true
-  const parts: WelcomePart[] = split ? await readConsentedParts(userId) : []
-  if (options.requireConsent === true && !(split ? parts.length > 0 : await hasGrantedConsent(userId))) {
+  if (options.requireConsent === true && !(await hasGrantedConsent(userId))) {
     if (hasKeys) {
       await recordSignals()
       // Once per boot claim (the keyless balance poll is silent): the answer
@@ -243,7 +212,16 @@ export async function runSignupGrantClaim(
   // The two new arguments travel ONLY when set: with the offer off this is
   // the pre-426 three-argument call, so a dev deploy running ahead of the
   // migration keeps working. The RPC re-checks consent inside the transaction.
-  const row = split ? firstRow(await claimPartsRpc(userId, parts, decision.decision === "withheld")) : await claimWhole(userId, decision.decision === "withheld", options)
+  const { data, error: rpcError } = await supabase.rpc("claim_signup_grant", {
+    p_user_id: userId,
+    p_grant_amount: TIER_CREDITS.free,
+    p_withhold: decision.decision === "withheld",
+    ...(options.requireConsent === true ? { p_require_consent: true } : {}),
+    ...(options.markConsentPending === true ? { p_mark_consent_pending: true } : {}),
+  })
+  if (rpcError) throw rpcError
+
+  const row = firstRow(data)
   const state = asState(row?.state, "unclaimed")
 
   // Record what was decided next to the signals it came from. Best-effort;
@@ -269,11 +247,9 @@ export async function runSignupGrantClaim(
     await takeBackFromSiblings({ userId, browserKey, deviceKey, ipHash, reasons: decision.reasons }, log)
   }
 
-  const before = Number(row?.old_credits ?? 0)
-  const after = Number(row?.new_credits ?? 0)
-  await ledgerTopUp(userId, before, after, "Free signup grant")
+  await ledgerTopUp(userId, Number(row?.old_credits ?? 0), Number(row?.new_credits ?? 0), "Free signup grant")
 
-  return { state, granted: row?.did_claim === true, decision, credits: Math.max(0, after - before) }
+  return { state, granted: row?.did_claim === true, decision }
 }
 
 /** The account's claim row, as the keyless retry and the balance notice read it. */
@@ -426,17 +402,6 @@ export async function takeBackFromSiblings(
   return taken
 }
 
-/** The parts' credits while the grant comes in parts; null otherwise. A failed read throws: an activation must not pay a guess. */
-async function activationCredits(userId: string): Promise<number | null> {
-  return (await getWelcomeOfferConfig()).split ? recordedPartsCredits(userId) : null
-}
-
-/** A consent recorded after the grant was decided pays its part (welcome-parts.ts). Off unless the grant comes in parts. */
-export async function settleWelcomeParts(userId: string, log: FastifyBaseLogger): Promise<number> {
-  if (!signupGrantsApply() || !(await getWelcomeOfferConfig()).split) return 0
-  return addConsentedParts(userId, await readFreeGrantState(userId), (before, after) => ledgerTopUp(userId, before, after, "Free signup grant"), log)
-}
-
 /** 'withheld' → 'granted'. Returns false when the account was not withheld. */
 export async function activateSignupGrant(
   userId: string,
@@ -444,11 +409,9 @@ export async function activateSignupGrant(
 ): Promise<{ activated: boolean; state: FreeGrantState }> {
   // Nothing activated; the state reported is the one the account was left in.
   if (!signupGrantsApply()) return { activated: false, state: (await readFreeGrantState(userId)) ?? "withheld" }
-  // An account withheld on its parts is paid the parts it answered; any other, the whole grant.
-  const amount = (await activationCredits(userId)) ?? TIER_CREDITS.free
   const { data, error } = await supabase.rpc("activate_signup_grant", {
     p_user_id: userId,
-    p_grant_amount: amount,
+    p_grant_amount: TIER_CREDITS.free,
   })
   if (error) throw error
 
@@ -702,18 +665,15 @@ export async function readFreeGrantState(userId: string): Promise<FreeGrantState
 export async function readWelcomeOfferState(
   userId: string,
   now: number = Date.now(),
-  split = false,
-): Promise<{ popupDue: boolean; popupSeen: boolean; consentPending: boolean; parts?: WelcomePartsState } | null> {
+): Promise<{ popupDue: boolean; popupSeen: boolean; consentPending: boolean } | null> {
   try {
     const row = await readWelcomePopupRow(userId)
     if (!row) return null
-    const parts = split ? await readWelcomeParts(userId, row.grantState) : null
-    const popupDue = welcomePopupDue({ offerOn: true, grantState: row.grantState, openPart: hasOpenPart(parts), record: row.record }, now)
+    const popupDue = welcomePopupDue({ offerOn: true, grantState: row.grantState, record: row.record }, now)
     return {
       popupDue,
       popupSeen: row.record.showings === null ? row.record.seenAt !== null : !popupDue,
       consentPending: row.consentPending,
-      ...(parts ? { parts } : {}),
     }
   } catch {
     return null

@@ -171,7 +171,7 @@ export function RunSlotItem({
           <div className="flex items-center justify-between gap-1.5">
             <div className="flex items-center gap-1 min-w-0 flex-1">
               {editing && !isOriginal ? (
-                <div className="flex items-center gap-1 flex-1" onClick={(e) => e.stopPropagation()}>
+                <div role="presentation" className="flex items-center gap-1 flex-1" onClick={(e) => e.stopPropagation()}>
                   <input
                     ref={inputRef}
                     value={editValue}
@@ -237,7 +237,10 @@ export function RunSlotItem({
                     <span
                       role="button"
                       tabIndex={0}
+                      aria-label={t("common.details")}
+                      // It only shows its tooltip: a click or Enter/Space on it must not select the run.
                       onClick={(e) => e.stopPropagation()}
+                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation() } }}
                       className="opacity-0 group-hover:opacity-100 p-1 hover:bg-muted rounded transition-all cursor-pointer"
                     >
                       <Info className="h-3 w-3 text-muted-foreground" />

@@ -1,6 +1,5 @@
 import { supabase } from "../../lib/supabase.js"
 import { isMissingColumnError } from "../../lib/postgrest-errors.js"
-import { hasOpenPart, readWelcomeParts } from "./welcome-parts.js"
 import { recordedShowings, welcomePopupDue, type WelcomePopupRecord, type WelcomePopupShowingColumns } from "./welcome-popup-rule.js"
 
 /**
@@ -77,6 +76,35 @@ export async function readWelcomePopupRow(userId: string): Promise<WelcomePopupR
   }
 }
 
+/**
+ * When migration 653 reached production (2026-11-16 17:45 UTC), with a margin.
+ * Before it every close of the pop-up, "Maybe later" included, stamped
+ * `welcome_offer_seen_at` alone; after it `seen_at` is the first showing.
+ */
+export const WELCOME_POPUP_ANSWERS_RECORDED_SINCE = Date.parse("2026-11-16T18:30:00Z")
+
+/**
+ * Whether the account may have answered the pop-up: "Maybe later" on record,
+ * or a close stamped before 653, which cannot be told from a "Maybe later"
+ * (on a database without the counting columns, any `seen_at`). For the
+ * sign-in window's box, which must never opt in a person who said no; the
+ * pop-up's own schedule (`welcomePopupDue`) reads these columns its own way.
+ * Throws when it cannot be read: unknown is never "no answer".
+ */
+export async function readWelcomePopupAnswered(userId: string): Promise<boolean> {
+  const counted = await supabase.from("profiles").select("welcome_offer_seen_at, welcome_offer_declined_at").eq("id", userId).maybeSingle()
+  if (counted.error && isMissingColumnError(counted.error)) {
+    const old = await supabase.from("profiles").select("welcome_offer_seen_at").eq("id", userId).maybeSingle()
+    if (old.error) throw new Error(old.error.message)
+    return text((old.data as RawRow | null)?.welcome_offer_seen_at) !== null
+  }
+  if (counted.error) throw new Error(counted.error.message)
+  const row = (counted.data ?? {}) as RawRow
+  if (text(row.welcome_offer_declined_at) !== null) return true
+  const seenAt = Date.parse(text(row.welcome_offer_seen_at) ?? "")
+  return Number.isFinite(seenAt) && seenAt < WELCOME_POPUP_ANSWERS_RECORDED_SINCE
+}
+
 /** The stamp the pop-up had before showings were counted: first one wins. */
 async function stampSeen(userId: string, nowIso: string): Promise<string | null> {
   const { error } = await supabase
@@ -107,7 +135,7 @@ export interface ShownOutcome {
  * (a compare-and-set), so of two concurrent calls one counts and the other
  * matches no row, which leaves the count right either way.
  */
-export async function recordWelcomePopupShown(userId: string, now: number = Date.now(), split = false): Promise<ShownOutcome> {
+export async function recordWelcomePopupShown(userId: string, now: number = Date.now()): Promise<ShownOutcome> {
   const nowIso = new Date(now).toISOString()
   const { data, error } = await supabase
     .from("profiles")
@@ -122,9 +150,7 @@ export async function recordWelcomePopupShown(userId: string, now: number = Date
   const seenAt = text(row.welcome_offer_seen_at)
   const read = showingColumnsOf(row)
   const record: WelcomePopupRecord = { seenAt, showings: read }
-  const grantState = text(row.free_grant_state)
-  const openPart = split && grantState === "granted" && hasOpenPart(await readWelcomeParts(userId, grantState))
-  if (!welcomePopupDue({ offerOn: true, grantState, openPart, record }, now)) {
+  if (!welcomePopupDue({ offerOn: true, grantState: text(row.free_grant_state), record }, now)) {
     return { error: null, counted: false }
   }
   const shown = recordedShowings(record)

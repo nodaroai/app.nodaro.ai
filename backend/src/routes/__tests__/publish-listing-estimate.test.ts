@@ -340,6 +340,28 @@ describe("a publish whose graph holds an unpriced metered LLM model", () => {
   })
 })
 
+// A video node whose model's route cannot take its request — at the saved settings or for any choice the
+// app's user can make (an exposed length that offers Auto on a routed model) — is never listed: a listed
+// "up to" that leaves a choice out could be charged above it if that choice runs later (fail closed). The
+// publish answers the run's own refusal and writes nothing.
+describe("a publish whose graph holds a video node its route cannot take", () => {
+  it.each([
+    ["/v1/apps/publish", "published_apps", "size_or_length", 422],
+    ["/v1/templates/publish", "workflow_templates", "size_or_length", 422],
+    ["/v1/apps/publish", "published_apps", "unavailable", 503],
+  ] as const)("%s answers the refusal's own status and reason (%s), and stores nothing", async (url, table, reason, status) => {
+    const { RouteCannotTakeRequestError, ROUTE_REFUSAL_MESSAGES } = await import("../../lib/video-route-refusal.js")
+    serve({ workflows: WORKFLOW })
+    estimates.listing.mockRejectedValue(new RouteCannotTakeRequestError("seedance-2-5:auto:720p", reason, "not-accepted:duration-out-of-range"))
+    const res = await app.inject({ method: "POST", url, headers: { "x-user-id": OWNER }, payload: { workflowId: WORKFLOW_ID, name: "Cut" } })
+    expect(res.statusCode).toBe(status)
+    expect(res.json()).toEqual({
+      error: { code: "route_cannot_take_request", reason, message: ROUTE_REFUSAL_MESSAGES[reason], identifier: "seedance-2-5:auto:720p" },
+    })
+    expect(writes.find((w) => w.table === table && w.op === "insert")).toBeUndefined()
+  })
+})
+
 // A UGC video the listing could not price (its estimate failed, for the saved settings or for a choice
 // the app's user can make) is never listed as free: the publish is refused, naming the choice.
 describe("a publish whose UGC video could not be priced", () => {

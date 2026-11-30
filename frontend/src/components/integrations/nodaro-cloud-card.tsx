@@ -9,7 +9,7 @@ import { getAuthHeaders } from "@/lib/api"
 import { isCloud } from "@/lib/edition"
 import { creditUnits } from "@/lib/credit-units"
 import { useT, tx } from "@/lib/i18n"
-import { NodaroScopeDialog, type NodaroProviderPrefs } from "./nodaro-scope-dialog"
+import { NodaroScopeDialog } from "./nodaro-scope-dialog"
 import { formatNumber } from "@/lib/i18n/format"
 
 /**

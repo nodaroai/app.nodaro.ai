@@ -926,10 +926,12 @@ function VoiceList({
 
               {voice.description && (
                 <Tooltip>
+                  {/* A mouse hint inside the row's own button, whose name
+                      already reads the description; it only keeps a click
+                      on it from choosing the voice. */}
                   <TooltipTrigger asChild>
                     <span
-                      role="button"
-                      aria-label={t("cfgext.voiceDescriptionLabel")}
+                      role="presentation"
                       className="absolute top-1.5 end-1.5 opacity-0 group-hover:opacity-100 transition-opacity p-1 rounded-md hover:bg-accent"
                       onClick={(e) => e.stopPropagation()}
                     >

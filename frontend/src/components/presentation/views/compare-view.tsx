@@ -15,6 +15,7 @@ import { getOutputType, type OutputType } from "@/lib/presentation-utils"
 import { isVideoUrl, isImageUrl, isAudioUrl } from "@/lib/media-type"
 import { GlassCard } from "../output-cards/shared"
 import { useT } from "@/lib/i18n"
+import { seekSlider } from "@/lib/seek-slider"
 import { PreviewBadge } from "@/components/render/preview-badge"
 import type { ViewProps } from "./types"
 
@@ -337,6 +338,7 @@ function ItemSelect({
 }
 
 function VisualSlider({ leftItem, rightItem, fullscreen }: { leftItem: CompareItem; rightItem: CompareItem; fullscreen?: boolean }) {
+  const t = useT()
   const [position, setPosition] = useState(50)
   const containerRef = useRef<HTMLDivElement>(null)
   const isDragging = useRef(false)
@@ -410,6 +412,14 @@ function VisualSlider({ leftItem, rightItem, fullscreen }: { leftItem: CompareIt
     updatePosition(e.touches[0].clientX)
   }, [updatePosition])
 
+  // The drag handle: the mouse and touch drag it, the slider's keys move it from the keyboard.
+  const handle = {
+    ...seekSlider({ label: t("present.compareDivider"), fraction: position / 100, onSeek: (f) => setPosition(Math.max(2, Math.min(98, f * 100))) }),
+    onMouseDown: handleMouseDown,
+    onTouchStart: handleTouchStart,
+    onTouchMove: handleTouchMove,
+  }
+
   const renderMedia = (item: CompareItem, className: string) => {
     if (item.outputType === "image" && item.url) {
       return <CachedImage src={item.url} alt={item.title} className={className} />
@@ -451,11 +461,9 @@ function VisualSlider({ leftItem, rightItem, fullscreen }: { leftItem: CompareIt
 
       {/* Drag handle */}
       <div
-        className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 z-20 w-8 h-8 rounded-full bg-white border-2 border-[#ff0073] cursor-ew-resize flex items-center justify-center shadow-lg"
+        className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 z-20 w-8 h-8 rounded-full bg-white border-2 border-[#ff0073] cursor-ew-resize flex items-center justify-center shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ff0073] focus-visible:ring-offset-2"
         style={{ left: `${position}%` }}
-        onMouseDown={handleMouseDown}
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
+        {...handle}
       >
         <div className="flex gap-0.5">
           <div className="w-0.5 h-3 bg-[#ff0073]/60 rounded-full" />
@@ -487,6 +495,7 @@ function CompareItemDisplay({ item }: { item: CompareItem }) {
       {item.outputType === "image" && item.url ? (
         <CachedImage src={item.url} alt={item.title} className="w-full rounded-lg" thumbnail thumbnailWidth={480} />
       ) : item.outputType === "video" && item.url ? (
+        // eslint-disable-next-line jsx-a11y/media-has-caption -- a video a run generated; no captions exist for it
         <video src={item.url} controls className="w-full rounded-lg" />
       ) : item.outputType === "audio" && item.url ? (
         <WaveformAudioPlayer url={item.url} variant="compact" className="w-full" />

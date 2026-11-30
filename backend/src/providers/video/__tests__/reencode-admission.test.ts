@@ -6,9 +6,6 @@
 // already holding back.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { EventEmitter } from "node:events"
-import { readFileSync } from "node:fs"
-import { dirname, join } from "node:path"
-import { fileURLToPath } from "node:url"
 import type { FfmpegThreads } from "../ffmpeg-threads.js"
 
 const fx = vi.hoisted(() => ({
@@ -53,6 +50,7 @@ vi.mock("../ffmpeg-threads.js", async (importOriginal) => ({
 import { canvasPeakMemoryMiB } from "../ffmpeg-memory-model.js"
 import { REENCODE_ASSUMED_CANVAS, reencodePeakMemoryMiB, reencodeToH264 } from "../video-file-stages.js"
 import { FetchDeadline, YtDlpHaltError } from "../ytdlp-process.js"
+import { runStereoFit, sectionMuxArgs, stereoDownmixArgs } from "../stereo-audio.js"
 
 const UHD = { width: 3840, height: 2160 }
 const same = (t: number): FfmpegThreads => ({ decode: t, filter: t, encode: t })
@@ -137,15 +135,49 @@ describe("reencodeToH264 reserves memory before it starts", () => {
   })
 })
 
-describe("the section mux is admitted too", () => {
-  const HERE = dirname(fileURLToPath(import.meta.url))
-  const source = readFileSync(join(HERE, "..", "youtube-video.ts"), "utf8")
+describe("the section mux and the stereo downmix are admitted too", () => {
+  it("runStereoFit spawns inside withFfmpegSlot, once its slot is granted", async () => {
+    let grant!: () => void
+    fx.hold = new Promise<void>((resolve) => { grant = resolve })
+    const run = runStereoFit(sectionMuxArgs("/tmp/v.mp4", "/tmp/a.m4a", "/tmp/o.mp4", { codec: "aac", channels: 6 }), "section mux")
+    await Promise.resolve()
+    expect(fx.slots).toHaveLength(1)
+    expect(fx.slots[0]!.opts.label).toBe("section mux")
+    expect(fx.spawns).toBe(0)
+    grant()
+    await run
+    expect(fx.spawns).toBe(1)
+  })
 
-  it("muxSectionStreams spawns inside withFfmpegSlot", () => {
-    const start = source.indexOf("async function muxSectionStreams")
-    expect(start).toBeGreaterThan(0)
-    const body = source.slice(start, source.indexOf("/**\n * HD SECTION DOWNLOAD"))
-    expect(body.indexOf("withFfmpegSlot(")).toBeGreaterThan(-1)
-    expect(body.indexOf("spawnFfmpeg(")).toBeGreaterThan(body.indexOf("withFfmpegSlot("))
+  it("held like the re-encode: the deadline's wait for memory is excused, a spent deadline never queues", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    const spent = new FetchDeadline(1_000)
+    vi.setSystemTime(Date.now() + 1_500)
+    await expect(runStereoFit(stereoDownmixArgs("/tmp/in.mp4", "/tmp/out.mp4"), "stereo downmix", { deadline: spent })).rejects.toMatchObject({ reason: "out_of_time" })
+    expect(fx.slots).toHaveLength(0)
+
+    let grant!: () => void
+    fx.hold = new Promise<void>((resolve) => { grant = resolve })
+    const deadline = new FetchDeadline(1_000)
+    const run = runStereoFit(stereoDownmixArgs("/tmp/in.mp4", "/tmp/out.mp4"), "stereo downmix", { deadline }).catch((e: unknown) => e)
+    await Promise.resolve()
+    expect(fx.slots[0]!.opts.deadline).toBe(deadline)
+    vi.setSystemTime(Date.now() + 1_500) // it waited 1.5 s for memory, on a 1 s slice
+    grant()
+    expect(await run).toBeUndefined()
+    expect(fx.spawns).toBe(1)
+  })
+
+  it("an abort while it waits for memory halts it as aborted, and nothing is spawned", async () => {
+    fx.hold = new Promise<void>(() => undefined)
+    const controller = new AbortController()
+    const run = runStereoFit(stereoDownmixArgs("/tmp/in.mp4", "/tmp/out.mp4"), "stereo downmix", {
+      deadline: new FetchDeadline(60_000),
+      signal: controller.signal,
+    }).catch((e: unknown) => e)
+    await Promise.resolve()
+    controller.abort()
+    expect(await run).toMatchObject({ name: "YtDlpHaltError", reason: "aborted" })
+    expect(fx.spawns).toBe(0)
   })
 })

@@ -234,6 +234,16 @@ describe("renderFinal on POST /v1/workflows/:id/run", () => {
 describe("renderFinal is checked against the payer's balance before the run starts", () => {
   const short = { sufficient: false, required: 530, available: 50, message: "Insufficient credits. Required: 530, Available: 50" }
 
+  it("a run set holding a routed video node its route cannot take is refused before it starts, with the refusal's 422 and reason", async () => {
+    const { RouteCannotTakeRequestError } = await import("../../lib/video-route-refusal.js")
+    mocks.estimate.mockRejectedValueOnce(new RouteCannotTakeRequestError("seedance-2-5:auto:720p", "size_or_length", "not-accepted:duration-out-of-range"))
+    const res = await run(renderFinal)
+    expect(res.statusCode).toBe(422)
+    expect(res.json().error).toMatchObject({ code: "route_cannot_take_request", reason: "size_or_length", identifier: "seedance-2-5:auto:720p" })
+    expect(mocks.inserts).toEqual([])
+    expect(mocks.queueAdd).not.toHaveBeenCalled()
+  })
+
   it("a payer who cannot cover the run set gets a 402, and nothing is created or charged", async () => {
     mocks.estimate.mockResolvedValueOnce(530)
     mocks.afford.mockResolvedValue(short)
@@ -425,6 +435,22 @@ describe("POST /v1/workflows/:id/render-final/estimate", () => {
     expect(res.statusCode).toBe(400)
     expect(res.json().error.code).toBe("validation_error")
   })
+
+  it.each(["size_or_length", "unavailable"] as const)(
+    "a routed video node in the run set its route cannot take (%s): refused as the run would be, with the refusal's own status and reason — never a 500, never a figure of null",
+    async (reason) => {
+      const { RouteCannotTakeRequestError, ROUTE_REFUSAL_MESSAGES } = await import("../../lib/video-route-refusal.js")
+      useGraph(FIXTURE.cases["multicam"]!)
+      mocks.loadSource.mockResolvedValue(source())
+      mocks.estimate.mockRejectedValueOnce(new RouteCannotTakeRequestError("seedance-2-5:auto:720p", reason, "not-accepted:duration-out-of-range"))
+      const res = await quote({ renderNodeId: "render", continueFromExecutionId: PRIOR })
+      expect(res.statusCode).toBe(reason === "unavailable" ? 503 : 422)
+      expect(res.json()).toEqual({
+        error: { code: "route_cannot_take_request", reason, message: ROUTE_REFUSAL_MESSAGES[reason], identifier: "seedance-2-5:auto:720p" },
+      })
+      expect(mocks.inserts).toEqual([])
+    },
+  )
 })
 
 describe("Render final re-applies the earlier run's overrides: a node unit's app fields are held to their declaration", () => {

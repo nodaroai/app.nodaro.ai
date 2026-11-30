@@ -99,6 +99,7 @@ export function ResumeRunDialog({
           <AlertDialogCancel onClick={onCancel}>{t("common.cancel")}</AlertDialogCancel>
           <Button variant="outline" onClick={onStartOver} data-testid="resume-run-start-over">{t("runner.startOver")}</Button>
           <Button
+            // eslint-disable-next-line jsx-a11y/no-autofocus -- the confirmation the user's Retry opened
             autoFocus
             disabled={!text.canRetry}
             onClick={onConfirm}

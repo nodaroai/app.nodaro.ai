@@ -21,7 +21,7 @@ export function ImageGridOutput({
       <IterationProgress status={status} iterationTotal={iterationTotal} iterationCompleted={iterationCompleted} />
       <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${columns ?? 3}, 1fr)` }}>
         {results.filter(Boolean).map((url, i) => (
-          <div
+          <div role="presentation"
             key={i}
             className="aspect-square rounded-md overflow-hidden cursor-pointer relative group"
             onClick={() => onOpenMedia?.(url)}

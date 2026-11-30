@@ -1,39 +1,70 @@
 import { describe, it, expect, vi } from "vitest"
 import { render, screen } from "@testing-library/react"
+import type { ComponentProps } from "react"
+import type * as XyFlow from "@xyflow/react"
+import type * as CustomHandleModule from "../custom-handle"
+import type * as InlineNodePromptModule from "../inline-node-prompt/inline-node-prompt"
+import type * as AltKeyModule from "@/hooks/use-alt-key"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
+import type { SceneNodeType } from "@/types/nodes"
+import { workflowNode } from "@/test-utils/typed-mocks"
+
+const { selectorStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
+
+type AltKeyState = ReturnType<typeof AltKeyModule.useAltKeyStore.getState>
+/** The part of the workflow store BaseNode reads here. */
+type StoreSlice = Pick<
+  WorkflowState,
+  "nodes" | "updateNodeWithData" | "newNodeIds" | "clearNewNode" | "selectedNodeId" | "quickStripPinnedNodeId" | "inlinePromptMode"
+>
+/** The part of the React Flow store BaseNode reads here. */
+type FlowSlice = Pick<XyFlow.ReactFlowState, "transform" | "elementsSelectable">
 
 // Mutable config the hoisted mocks read at render time. `vi.hoisted` so the
 // holder exists before the (hoisted) mock factories run. Each test reassigns
-// `cfg.store` / `cfg.xyflow` via setup() before rendering.
-const cfg = vi.hoisted(() => ({
-  store: {} as Record<string, unknown>,
-  xyflow: {} as Record<string, unknown>,
-}))
+// `cfg.store` / `cfg.xyflow` via setup() before rendering; these first values
+// are never read.
+const cfg = vi.hoisted(() => {
+  const holder: { store: StoreSlice; xyflow: FlowSlice } = {
+    store: {
+      nodes: [],
+      updateNodeWithData: () => {},
+      newNodeIds: new Set<string>(),
+      clearNewNode: () => {},
+      selectedNodeId: null,
+      quickStripPinnedNodeId: null,
+      inlinePromptMode: false,
+    },
+    xyflow: { transform: [0, 0, 1], elementsSelectable: true },
+  }
+  return holder
+})
 
 // BaseNode reads `elementsSelectable` (inline gate) and `transform` (run strip)
 // from the React Flow store via useStore.
 vi.mock("@xyflow/react", () => ({
   Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" },
-  Handle: ({ id, type }: any) => <div data-testid={`handle-${id}`} data-type={type} />,
-  NodeToolbar: ({ children }: any) => <div>{children}</div>,
-  NodeResizeControl: ({ position }: any) => <div data-testid="resize-control" data-position={position} />,
-  useStore: (sel: any) => sel(cfg.xyflow),
+  Handle: ({ id, type }: ComponentProps<typeof XyFlow.Handle>) => <div data-testid={`handle-${id}`} data-type={type} />,
+  NodeToolbar: ({ children }: ComponentProps<typeof XyFlow.NodeToolbar>) => <div>{children}</div>,
+  NodeResizeControl: ({ position }: ComponentProps<typeof XyFlow.NodeResizeControl>) => <div data-testid="resize-control" data-position={position} />,
+  useStore: <T,>(sel: (s: FlowSlice) => T) => sel(cfg.xyflow),
   useUpdateNodeInternals: () => () => {},
 }))
 
 vi.mock("../custom-handle", () => ({
-  CustomHandle: ({ position }: any) => <div data-testid="zoom-handle" data-position={position} />,
+  CustomHandle: ({ position }: ComponentProps<typeof CustomHandleModule.CustomHandle>) => <div data-testid="zoom-handle" data-position={position} />,
 }))
 vi.mock("@/components/editor/mobile-canvas-context", () => ({
   useMobileCanvas: () => ({ isMobile: false }),
 }))
 vi.mock("@/hooks/use-alt-key", () => ({
-  useAltKeyStore: (selector: any) => selector({ pressed: false }),
+  useAltKeyStore: selectorStore<Pick<AltKeyState, "pressed">>({ pressed: false }),
 }))
 vi.mock("@/components/editor/workflow-editor/use-node-insert-animation", () => ({
   useNodeInsertAnimation: () => undefined,
 }))
 vi.mock("lucide-react", () => {
-  const I = (p: any) => <span {...p} />
+  const I = (p: Record<string, unknown>) => <span {...p} />
   return { MoreHorizontal: I, SlidersHorizontal: I }
 })
 
@@ -41,11 +72,11 @@ vi.mock("lucide-react", () => {
 // the inline editor (the `showInline` gate), not the editor's internals — those
 // are covered by inline-node-prompt's own tests.
 vi.mock("../inline-node-prompt/inline-node-prompt", () => ({
-  InlineNodePrompt: ({ nodeId }: any) => <div data-testid="inline-node-prompt" data-node-id={nodeId} />,
+  InlineNodePrompt: ({ nodeId }: ComponentProps<typeof InlineNodePromptModule.InlineNodePrompt>) => <div data-testid="inline-node-prompt" data-node-id={nodeId} />,
 }))
 
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: Object.assign((selector: any) => selector(cfg.store), {
+  useWorkflowStore: Object.assign(<T,>(selector: (s: StoreSlice) => T) => selector(cfg.store), {
     getState: () => cfg.store,
     setState: () => {},
   }),
@@ -57,11 +88,11 @@ function setup({
   inlinePromptMode = true,
   elementsSelectable = true,
   nodeType = "generate-image",
-}: { inlinePromptMode?: boolean; elementsSelectable?: boolean; nodeType?: string } = {}) {
+}: { inlinePromptMode?: boolean; elementsSelectable?: boolean; nodeType?: SceneNodeType } = {}) {
   cfg.store = {
-    nodes: [{ id: "n1", type: nodeType, data: {} }],
+    nodes: [workflowNode("n1", nodeType)],
     updateNodeWithData: () => {},
-    newNodeIds: new Set(),
+    newNodeIds: new Set<string>(),
     clearNewNode: () => {},
     selectedNodeId: null,
     quickStripPinnedNodeId: null,
