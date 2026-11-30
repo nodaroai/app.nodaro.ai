@@ -17,7 +17,8 @@
  *                                      resolutions: { [engineChoice]?: size[] },
  *                                      portion: boolean,
  *                                      shortClips: boolean,
- *                                      longClips: { maxSourceSec: number } | null }
+ *                                      longClips: { maxSourceSec: number } | null,
+ *                                      motionRoute?: { live: boolean } }
  *
  * TRANSITION SHIM (the 2026-11-17 engine ids): each map also answers every
  * engine under its previous id (`"motion-prism"`, `"motion-pulse"`), the same
@@ -179,6 +180,17 @@
  * engine switch is on, else `null`. It follows the engine alone and is in
  * every answer, as `portion` is. A client reading a server from before it
  * finds none and treats it as `null`.
+ *
+ * `motionRoute` (decided 2026-12-01) says whether a typed motion change is
+ * priced its own way here (the estimate's `motionRoute`): `{ live: true }`
+ * while the deployment's engine switch is on, `{ live: false }` while it is
+ * off, so a client asks for a new estimate as the typed text changes only
+ * where a price can turn on it. Unlike the fields above it is LEFT OUT when
+ * the engine declares nothing (`castSwap.motionRoute`): such an engine may
+ * still price that way, so its answer is never `live: false`. A client that
+ * finds none keeps asking again as the text changes. It follows the engine
+ * alone and is in every answer of an engine that declares it, the
+ * failed-read one included (lib/video-remake-motion-route.ts).
  */
 import type { FastifyInstance, RouteHandlerMethod } from "fastify"
 import { NODARO_MOTION_ENGINES, NODARO_MOTION_LEGACY_ENGINE_OF, type NodaroMotionEngine } from "@nodaro/shared/models"
@@ -198,6 +210,7 @@ import { flashOfferedEngines } from "../../lib/video-remake-flash.js"
 import { engineTakesFlashChoices } from "../../lib/nodaro-motion-flash-offer.js"
 import { enginePreciseUpscale } from "../../lib/video-remake-upscale-choice.js"
 import { engineLongClips, engineTakesPortion, engineTakesShortClips } from "../../lib/video-remake-portion.js"
+import { engineMotionRoute, type VideoRemakeMotionRouteLive } from "../../lib/video-remake-motion-route.js"
 import { qualityOffered, type VideoRemakeQualityOffered } from "../../lib/video-remake-quality.js"
 import {
   deliveredResolutionsOffered,
@@ -254,6 +267,8 @@ function answer(
   quality: VideoRemakeQualityOffered,
   /** The engine's part-of-the-clip, short-clip and long-clip capabilities (`castSwap.portion`, `.shortClips`, `.longClips`); the engine alone. */
   clipLength: { portion: boolean; shortClips: boolean; longClips: { maxSourceSec: number } | null },
+  /** Whether a typed motion change is priced its own way here (`castSwap.motionRoute`); null: the engine does not say, and neither does the answer. */
+  motionRoute: VideoRemakeMotionRouteLive | null,
 ) {
   return {
     engines: withPreviousEngineIds(engines),
@@ -272,6 +287,8 @@ function answer(
     shortClips: clipLength.shortClips,
     // A fresh record in every answer: a caller's change to one never reaches the next.
     longClips: clipLength.longClips ? { maxSourceSec: clipLength.longClips.maxSourceSec } : null,
+    // Only where the engine says: "not said" is no key at all, never `live: false`.
+    ...(motionRoute ? { motionRoute: { live: motionRoute.live } } : {}),
   }
 }
 
@@ -293,9 +310,10 @@ const styleChoiceHandler: RouteHandlerMethod = async (req, reply) => {
   const roleFace = engineTakesRoleFace(castSwap)
   const takesResolutions = deliveredResolutionsReadSettings(castSwap)
   const clipLength = { portion: engineTakesPortion(castSwap), shortClips: engineTakesShortClips(castSwap), longClips: engineLongClips(castSwap) }
+  const motionRoute = engineMotionRoute(castSwap)
   // What the answer says without the settings: people choose the style, no custom style, no roles planned from the prompt, no 3D previz clip.
   const withoutSettings = () =>
-    answer(styleChoices(null), { styleOnly, preciseArtStyle, preciseArtStyleAlone, customStyle: customStyleEngines(false) }, false, false, roleFace, false, flashOfferedEngines(null, castSwap), deliveredResolutionsOffered(castSwap, null), qualityOffered(castSwap, null), clipLength)
+    answer(styleChoices(null), { styleOnly, preciseArtStyle, preciseArtStyleAlone, customStyle: customStyleEngines(false) }, false, false, roleFace, false, flashOfferedEngines(null, castSwap), deliveredResolutionsOffered(castSwap, null), qualityOffered(castSwap, null), clipLength, motionRoute)
   // Nothing of the answer reads the settings for this engine: it enforces no Style choice, takes no custom style, plans no roles, takes no 3D previz clip,
   // no Flash choice, and offers no delivered size stepped up on a Prism-family engine (Pulse's needs no row).
   if (!takesStyleChoice && !takesCustomStyle && !takesPlanRoles && !takesPreviz && !engineTakesFlashChoices(castSwap) && !takesResolutions) {
@@ -328,6 +346,7 @@ const styleChoiceHandler: RouteHandlerMethod = async (req, reply) => {
       deliveredResolutionsOffered(castSwap, precise),
       qualityOffered(castSwap, precise),
       clipLength,
+      motionRoute,
     ),
   )
 }

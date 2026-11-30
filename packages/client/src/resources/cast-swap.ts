@@ -1402,6 +1402,28 @@ export interface VideoRemakeStyleChoice {
    * from an older server: no clip over 30 s runs whole.
    */
   longClips?: VideoRemakeLongClips | null
+  /**
+   * Whether a typed motion change is priced its own way here (see
+   * {@link VideoRemakeEstimate.motionRoute}): `{ live: true }` where the
+   * deployment routes such requests, `{ live: false }` where it does not.
+   * Where it is `live`, the price of a request with no role can turn on its
+   * typed text (`prePrompt` / `postPrompt`), so ask for a new estimate when
+   * the text changes; where it is not, the text never changes a price and
+   * the estimate in hand still holds.
+   *
+   * Absent means "not said", never `false`: an older server or engine may
+   * route such requests without saying so. Treat absent as `live: true`.
+   */
+  motionRoute?: VideoRemakeMotionRouteLive
+}
+
+/**
+ * {@link VideoRemakeStyleChoice.motionRoute}: whether the deployment prices a
+ * typed motion change its own way.
+ */
+export interface VideoRemakeMotionRouteLive {
+  /** `true` where such requests are routed and priced by their typed text. */
+  live: boolean
 }
 
 /**

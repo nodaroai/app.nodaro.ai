@@ -6349,7 +6349,7 @@ length, with its own cast and new music, and can change the motion itself.
 |---|---|---|
 | `POST` | `/v1/video-remake/estimate` | Quote a run in credits before starting it. Free: nothing is created or reserved. Returns `{ engine, totalCredits, expectedCredits, breakdown, privacyCredits?, settlesLower, firstRemakeOffer?, resolution?, motionRoute? }`: `totalCredits` is held when the run starts, `expectedCredits` is what it is expected to be charged (`firstRemakeOffer`: see [First Remake on us](#first-remake-on-us); `resolution`, the size the run delivers: see The size delivered below; a request that names `quality` is also answered `quality`, `qualityOffered` and `engineResolution?`: see Quality below; `motionRoute`, only on a quote for a routed run: see Why a quote is higher below). |
 | `POST` | `/v1/video-remake` | Start the run. Returns `202 { jobId }`; follow the job like any other (`GET /v1/jobs/:id`). Takes an `Idempotency-Key` (see below). |
-| `GET` | `/v1/video-remake/style-choice` | Whether you choose a run's `style`, per engine, or it is fixed as Motion (`"precise"` sets only what Nodaro's own apps run), whether the engine takes a style-only run, whether a Precise run takes an art style (see Style below), whether a run may state a 3D previz clip (`previz`, see A 3D previz clip below), whether such a clip's roles can be planned (`planRolesPreviz`, see Roles planned from the prompt below), whether a person role may keep its own face (`roleFace`, see The Face chip below), whether each engine's Flash choice is offered (`flash`, see Flash choices below), and the sizes each engine choice delivers here (`resolutions`, see The size delivered below), the sizes where a run has a Quality choice (`quality`, see Quality below), whether a run takes a part of the clip (`portion`), whether a clip of 2 s or more is accepted (`shortClips`) and whether a whole clip longer than 30 s runs in parts (`longClips`; all three under A part of the clip, short clips and long clips below). Public: no sign-in needed. |
+| `GET` | `/v1/video-remake/style-choice` | Whether you choose a run's `style`, per engine, or it is fixed as Motion (`"precise"` sets only what Nodaro's own apps run), whether the engine takes a style-only run, whether a Precise run takes an art style (see Style below), whether a run may state a 3D previz clip (`previz`, see A 3D previz clip below), whether such a clip's roles can be planned (`planRolesPreviz`, see Roles planned from the prompt below), whether a person role may keep its own face (`roleFace`, see The Face chip below), whether each engine's Flash choice is offered (`flash`, see Flash choices below), and the sizes each engine choice delivers here (`resolutions`, see The size delivered below), the sizes where a run has a Quality choice (`quality`, see Quality below), whether a run takes a part of the clip (`portion`), whether a clip of 2 s or more is accepted (`shortClips`) and whether a whole clip longer than 30 s runs in parts (`longClips`; all three under A part of the clip, short clips and long clips below), and whether a typed motion change is priced its own way here (`motionRoute`, see Why a quote is higher below). Public: no sign-in needed. |
 | `GET` | `/v1/video-remake/advanced` | Whether the Video Remake page shows its Advanced options (see below). Public: no sign-in needed. |
 | `POST` | `/v1/video-remake/describe-style` | Put an image's visual style into words, for a run's custom style (see A custom style below). Body `{ imageUrl, note? }`; returns `{ text, medium?, tones? }`. Free: no job, nothing charged. Signed in; 10 calls a minute per account. |
 | `POST` | `/v1/video-remake/plan-roles` | Plan a run's roles from a request in the person's own words and loose reference images (see Roles planned from the prompt below). Body `{ videoUrl, prompt, images, engine?, roles?, references?, preview?, previewStart?, portionStart?, portionSec?, clipKind?, previz? }`; returns `{ prompt, roles, references, postPrompt, removed, unresolved }`. Free: no job, nothing charged. Signed in; 6 calls a minute and 60 a day per account. |
@@ -6523,8 +6523,18 @@ role and typed text usually takes 10–30 seconds while the request is read, and
 stays under a minute, whether or not it ends up routed; asking again for the
 same request is quicker. A client with its own timeout below 60 seconds should
 allow about a minute for it. `POST /v1/video-to-video` with a Video Remake
-engine (below) passes it on in `videoRemake.quote`, and `POST /v1/quote` for
-such a request as a `motion_route` warning.
+engine (below) passes the estimate's `motionRoute` on in `videoRemake.quote`,
+and `POST /v1/quote` for such a request as a `motion_route` warning.
+
+Whether a deployment routes such requests at all is another `motionRoute`, the
+one on `GET /v1/video-remake/style-choice`: `{ "live": true }` where it does,
+`{ "live": false }` where it does not. Where it is live, the price of a
+request with no role can turn on its typed text, so ask for a new estimate
+when the text changes, and never start a run on the estimate of other text.
+Where it is not live, the text never changes a price and the estimate in hand
+still holds. A server or engine from before the field leaves it out: read that
+as "not said", never as `false` (it may still route such requests), and keep
+asking again as the text changes.
 
 **A part of the clip, short clips and long clips.** Three choices a deployment
 may turn on for its engine. Each is off unless `GET /v1/video-remake/style-choice`

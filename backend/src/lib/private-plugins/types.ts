@@ -5813,6 +5813,15 @@ export interface PluginSupports {
      */
     readonly longClips?: { readonly maxSourceSec: number }
     /**
+     * Whether this deployment's engine prices a typed motion change its own way (decided 2026-12-01):
+     * `live: true` while its switch is on, `live: false` while it is off, read at load. The platform
+     * passes it on as `motionRoute` on `GET /v1/video-remake/style-choice`, so a client asks for a new
+     * estimate when the typed text changes only where a price can turn on it. Absent (an engine from
+     * before it, which may or may not price that way): the answer has no `motionRoute` at all, never
+     * `live: false` (lib/video-remake-motion-route.ts).
+     */
+    readonly motionRoute?: { readonly live: boolean }
+    /**
      * Video Remake's delivered resolution (2026-11-26): a run and its estimate that carry no `upscale`
      * key read `resolution` as the size DELIVERED (`"480p" | "720p" | "1080p" | "4k"`), however the engine
      * makes it; the estimate's and the completed job's `resolution` answer the size delivered, and the
