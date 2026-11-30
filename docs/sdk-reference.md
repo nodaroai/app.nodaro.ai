@@ -3243,6 +3243,8 @@ files it in a session. Refusals carry a `VideoRemakeFullQualityRefusalCode`:
 `401 unauthorized`, `404 not_found`, `409 not_completed`, `409 not_a_draft`,
 `410 draft_expired`, `409 full_quality_pending`, `409 full_quality_unavailable`,
 `409 long_clip_no_full_quality` (a clip over 30 s made in parts),
+`409 unchanged_no_full_quality` (the draft's video came back unchanged: its
+output's `unchanged`),
 `402 insufficient_credits` (or a workspace cap), `422 job_blocked`,
 `503 job_read_failed` (retryable), `503 estimate_unavailable`,
 `503 host_too_old` — the full table is in the
@@ -3394,7 +3396,8 @@ interface TrendRun {
   creditsReleased?: number | null    // what went back from creditsHeld once every hold in the run settled; null until then
   fullQualityOf: string | null       // a Full Quality version: the draft run it was made from; else null
   fullQuality: { jobId: string; status: string; refused?: true } | null // a draft's newest Full Quality try: a pointer only; refused: the provider refused it, or blocked it for a copyright or a likeness, so another try fails the same way
-  fullQualityUntil: string | null    // until when a completed draft can be finished in Full Quality; null for a plain run and every nodaro-pulse run
+  fullQualityUntil: string | null    // until when a completed draft can be finished in Full Quality; null for a plain run, every nodaro-pulse run and an unchanged draft
+  unchanged?: { message: string }    // a completed run whose video came back unchanged: the person could not be put in it, and its video was not charged (creditsCharged says what the run was); show message with the result. Absent otherwise (and from an older server)
 }
 
 interface TrendTag {

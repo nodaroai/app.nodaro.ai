@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, expectTypeOf, it, vi } from "vitest"
 import {
   createClient,
   StaticTokenAuth,
@@ -8,7 +8,11 @@ import {
   type TrendOriginal,
   type TrendRun,
   type TrendRunRequest,
+  type TrendRunUnchanged,
   type TrendSlotKind,
+  type VideoRemakeFullQualityRefusalCode,
+  type VideoRemakeJobOutput,
+  type VideoRemakeUnchanged,
 } from "../../index.js"
 import * as trendsEntry from "../../entries/trends.js"
 
@@ -374,5 +378,17 @@ describe("trends signed out: the catalog, its tags and a trend's page are public
       expect(call(fetchMock, i).init.method).toBe("GET")
       expect(call(fetchMock, i).init.headers.Authorization).toBeUndefined()
     }
+  })
+})
+
+describe("a run whose video came back unchanged: its types", () => {
+  it("TrendRun.unchanged and a Video Remake job's output.unchanged are { message }, optional; the refusal code is named", () => {
+    // Checked by `tsc -p packages/client/tsconfig.type-tests.json` (CI's SDK type tests): vitest does not typecheck.
+    expectTypeOf<TrendRun["unchanged"]>().toEqualTypeOf<TrendRunUnchanged | undefined>()
+    expectTypeOf<TrendRunUnchanged>().toEqualTypeOf<{ message: string }>()
+    expectTypeOf<VideoRemakeJobOutput["unchanged"]>().toEqualTypeOf<VideoRemakeUnchanged | undefined>()
+    expectTypeOf<VideoRemakeUnchanged>().toEqualTypeOf<{ message: string }>()
+    expectTypeOf<"unchanged_no_full_quality">().toMatchTypeOf<VideoRemakeFullQualityRefusalCode>()
+    expect(true).toBe(true)
   })
 })

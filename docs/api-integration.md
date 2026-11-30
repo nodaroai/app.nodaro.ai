@@ -6583,6 +6583,17 @@ the job fails as any run does, with nothing delivered. A whole result has no
 job lists, the status routes, webhooks) and the MCP job tools, which also say
 it in words.
 
+**A result in which nothing changed.** Where Nodaro checks it, a completed run
+whose video came back in effect a copy of its clip, although the request asked
+for a change, is not charged for its video (the run's `creditsCharged`, or
+the job's charge, says what was), and its `output_data` carries
+`unchanged` beside `videoUrl`: `{ "message": "<one English sentence to show the
+person>" }`. A run you made directly gets your own clip back, and the sentence
+says to describe the change differently. A trend run keeps its result, and the
+sentence says the person could not be put in the video and to try another photo.
+A result that changed has no `unchanged`. Such a draft has no Full Quality
+(`409 unchanged_no_full_quality`).
+
 **Flash choices.** Where Nodaro offers it, each engine also has a Flash
 choice beside it: `"nodaro-prism-flash"` (Nodaro Prism Flash) and
 `"nodaro-pulse-flash"` (Nodaro Pulse Flash). Each one runs its engine on the faster,
@@ -7329,6 +7340,7 @@ Refusals, all before anything is charged (bodies are
 | `409` | `full_quality_pending` | **Not final — try again later** (`retryable: true`): an earlier try's 1080p render of this draft is being reviewed (try again once the review ends), or has not started yet. |
 | `409` | `full_quality_unavailable` | **Final:** the run cannot be finished at Full Quality — nothing kept to re-render, no readable completion time, or the 1080p finalize refuses this draft. On the start only, also when every try failed ("failed too many times") or no try can be started for this run. |
 | `409` | `long_clip_no_full_quality` | The run was a clip longer than 30 s made in parts (see Long clips above): it has no Full Quality yet. Run it again at the resolution you want. |
+| `409` | `unchanged_no_full_quality` | The draft's video came back unchanged (its `output_data.unchanged`; a trend run's `unchanged`): there is nothing to finish. Run it again with the change described differently, or, for a trend run, with another photo. |
 | `410` | `draft_expired` | More than 7 days after the draft completed, or the draft can no longer be finished at Full Quality. |
 | `422` | `job_blocked` | The request was blocked by the job policy (start only). |
 | `503` | `job_read_failed` | The draft could not be read just now (`retryable: true`); try again. |
@@ -7596,6 +7608,16 @@ Each run carries its `engine` (`"nodaro-prism"` or `"nodaro-pulse"`) and
 `draft: true`) has `fullQualityUntil` (the end of its 7 days) and can be
 finished at [Full Quality](#full-quality). A plain run and every Nodaro
 Pulse run have `fullQualityUntil: null`.
+
+A completed run whose video came back unchanged carries `unchanged`, with
+one English sentence to show the person, for example
+`"unchanged": { "message": "We couldn't put you in this video. You weren't charged; try another photo." }`.
+The person could not be put in the video, and its video was not charged
+(`creditsCharged` says what the run was). Such a draft has `fullQualityUntil: null`: there is nothing to finish
+(asking anyway is refused `409 unchanged_no_full_quality`). Every other run
+has no `unchanged` key. It is read from the run's job, whose `output_data`
+carries the same `unchanged` (see
+[A result in which nothing changed](#13f-video-remake-cloud-edition)).
 
 A run's `creditsCharged` is what the whole run cost once settled: its own
 charge plus every step it ran (the reference preparation, the mask, the

@@ -12747,6 +12747,8 @@ export interface AdminTrendRun {
   /** A draft's Full Quality version: a pointer only; its result is on its own run. */
   fullQuality: { jobId: string; status: string; refused?: true } | null
   fullQualityUntil: string | null
+  /** A completed run whose video came back unchanged (not charged), with the sentence to show; absent otherwise. */
+  unchanged?: { message: string }
   ownerIsAdmin: boolean
 }
 

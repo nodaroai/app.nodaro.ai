@@ -541,6 +541,11 @@ export type VideoRemakeResolution = "480p" | "720p" | "1080p" | "4k"
  */
 export type VideoRemakeQuality = "full" | "economy"
 
+/** {@link VideoRemakeJobOutput.unchanged}: a result in which nothing changed. */
+export interface VideoRemakeUnchanged {
+  message: string
+}
+
 /**
  * The Video Remake keys of a completed job's output (`GET /v1/jobs/:id`,
  * `output_data`) that a client reads; the output carries others too.
@@ -563,6 +568,14 @@ export interface VideoRemakeJobOutput {
    * clip (or the part asked for).
    */
   partial?: VideoRemakePartial
+  /**
+   * Present only when the video came back in effect a copy of its clip,
+   * although the request asked for a change: its remake was not charged, and
+   * `message` is one English sentence to show the person (a direct run gets
+   * its own clip back; a trend run keeps its result). Such a draft has no Full
+   * Quality (`unchanged_no_full_quality`). Absent: the video changed.
+   */
+  unchanged?: VideoRemakeUnchanged
   /**
    * The size the video was delivered at (see {@link VideoRemakeResolution}).
    * Rarely smaller than the size asked for, when that size could not be
@@ -1190,6 +1203,8 @@ export interface VideoRemakeFullQualityResult {
  * - `long_clip_no_full_quality` (409): the run was a clip longer than 30 s
  *   made in parts (see {@link VideoRemakeLongClips}), which has no Full
  *   Quality yet; run it again at the resolution you want;
+ * - `unchanged_no_full_quality` (409): the draft's video came back unchanged
+ *   ({@link VideoRemakeJobOutput.unchanged}), so there is nothing to finish;
  * - `job_read_failed` (503, retryable), `estimate_unavailable` (503, try
  *   again shortly), `host_too_old` (503).
  *
@@ -1209,6 +1224,7 @@ export type VideoRemakeFullQualityRefusalCode =
   | "user_allowance_exceeded"
   | "job_blocked"
   | "long_clip_no_full_quality"
+  | "unchanged_no_full_quality"
   | "job_read_failed"
   | "estimate_unavailable"
   | "host_too_old"

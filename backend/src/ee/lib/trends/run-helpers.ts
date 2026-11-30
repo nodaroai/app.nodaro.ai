@@ -135,7 +135,15 @@ export interface TrendRun {
    * the draft are not listed.
    */
   fullQuality: { jobId: string; status: string; refused?: true } | null
+  /** Null on an unchanged run (`unchanged`): there is nothing to finish. */
   fullQualityUntil: string | null
+  /**
+   * A completed run whose video came back unchanged (decided 2026-11-30): the
+   * person was not put in the video, and its video was not charged (what the
+   * run was charged is `creditsCharged`). `message` is the sentence to show. Absent on every other run. Read from the job's
+   * `output_data.unchanged`, the engine's own mark (`unchangedOf`).
+   */
+  unchanged?: { message: string }
 }
 
 type Chips = Partial<Record<"body" | "outfit" | "hair" | "face" | "coat" | "shape" | "finish", Choice>>
@@ -299,6 +307,27 @@ function runResolutionOf(status: string, input: Rec, output: unknown): string {
   return made !== null && (VIDEO_REMAKE_DELIVERED_SIZES as readonly string[]).includes(made) ? made : asked
 }
 
+/** What a trend run whose video came back unchanged says when the engine named no sentence (the engine's own words). */
+export const TREND_RUN_UNCHANGED_MESSAGE = "We couldn't put you in this video. You weren't charged; try another photo."
+/** The longest sentence passed on from the engine's mark. */
+const UNCHANGED_MESSAGE_MAX = 400
+
+/**
+ * A completed run's `unchanged` (decided 2026-11-30), from the engine's mark on
+ * its job, `output_data.unchanged`: an object (its `message` passed on when it
+ * is a non-empty string, else `TREND_RUN_UNCHANGED_MESSAGE`), or `true` from an
+ * engine that names no sentence. Anything else (absent, `false`, a string, a
+ * list), and any run not completed, is null: a run whose video changed.
+ */
+export function unchangedOf(status: string, output: unknown): { message: string } | null {
+  if (status !== "completed" || !isRec(output)) return null
+  const raw = output.unchanged
+  if (raw !== true && !isRec(raw)) return null
+  // Capped by characters, never inside one (a surrogate pair stays whole).
+  const text = isRec(raw) && typeof raw.message === "string" ? Array.from(raw.message.trim()).slice(0, UNCHANGED_MESSAGE_MAX).join("") : ""
+  return { message: text.length > 0 ? text : TREND_RUN_UNCHANGED_MESSAGE }
+}
+
 /** A Cast Swap job row → `TrendRun`, or null when it is not a trend run. */
 export function toTrendRun(
   raw: RunJobRow,
@@ -317,8 +346,10 @@ export function toTrendRun(
   const draft = input.draft === true
   const eligible = fullQualityEligible(input)
   const completedAt = row.completed_at ?? null
+  const unchanged = unchangedOf(row.status, row.output_data)
+  // An unchanged draft has nothing to finish: the engine refuses its Full Quality (`unchanged_no_full_quality`).
   const fullQualityUntil =
-    eligible && row.status === "completed" && completedAt && !Number.isNaN(Date.parse(completedAt))
+    eligible && !unchanged && row.status === "completed" && completedAt && !Number.isNaN(Date.parse(completedAt))
       ? new Date(Date.parse(completedAt) + FULL_QUALITY_WINDOW_MS).toISOString()
       : null
   const details = str(input.details)
@@ -351,6 +382,7 @@ export function toTrendRun(
     fullQualityOf: str(input.fullQualityOf),
     fullQuality: fqRow ? { jobId: fqRow.id, status: fqRow.status, ...(wasRefused(fqRow) ? { refused: true as const } : {}) } : null,
     fullQualityUntil,
+    ...(unchanged ? { unchanged } : {}),
   }
 }
 
