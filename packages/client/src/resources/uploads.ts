@@ -1,5 +1,6 @@
 import type { NodaroClientCore } from "../core.js"
 import { LargeUploadUnavailableError, NodaroError } from "../errors.js"
+import { canReportUploadProgress, xhrFetch } from "../xhr-transport.js"
 
 /**
  * The most `POST /v1/upload` ({@link UploadsResource.upload}) takes: 500 MB.
@@ -12,11 +13,50 @@ const PART_ATTEMPTS = 3
 /** `/complete` reads the stored file's length and makes its poster before it answers. */
 const COMPLETE_TIMEOUT_MS = 5 * 60 * 1000
 
+/** How much of a file has gone up: its bytes sent so far, and its size. */
+export interface UploadProgress {
+  /** The file's bytes sent so far. Never goes down; at `total`, every byte has been sent. */
+  readonly loaded: number
+  /** The file's size in bytes. */
+  readonly total: number
+}
+
+/** Options of {@link UploadsResource.upload}. */
+export interface UploadOptions {
+  /**
+   * Called as the file goes up. In a browser it follows the bytes as they are
+   * sent (the request goes out with `XMLHttpRequest`, since `fetch` cannot
+   * report upload progress, so a `fetch` given to the client is not called for
+   * it), and the client's timeout counts from the last bytes sent, so a long
+   * upload is cut only when it stalls. Where `XMLHttpRequest` is missing
+   * (Node), the request goes through `fetch` with its timeout from the start,
+   * and this is called once, after the upload succeeded.
+   *
+   * `{ loaded: total, total }` is reported once. It means every byte was
+   * sent, not that the upload was accepted: the server may still refuse the
+   * file once it has arrived (a full storage, for example), and the call then
+   * rejects. The upload has succeeded when the returned promise resolves.
+   */
+  readonly onProgress?: (progress: UploadProgress) => void
+  /** Cancels the upload: the request is aborted and the call rejects with the signal's `reason`. */
+  readonly signal?: AbortSignal
+}
+
 /** Options of {@link UploadsResource.uploadLarge}. */
 export interface UploadLargeOptions {
   /** The name to store the file under; defaults to the file's own name, else `upload`. */
   readonly filename?: string
-  /** Called as parts finish, with the bytes sent so far and the file's size. */
+  /**
+   * Called as the file goes up, with the bytes sent so far and the file's
+   * size, across every part on the large lane. In a browser it follows the
+   * bytes as they are sent (the requests carrying the file go out with
+   * `XMLHttpRequest`, so a `fetch` given to the client is not called for
+   * them); elsewhere it is called as parts finish, and once at the end for a
+   * file of 500 MB or less. The count never goes down (a part sent again
+   * counts once it passes what was already reported), and the file's size is
+   * reported once. Reaching the size means every byte was sent; the upload
+   * has succeeded when the returned promise resolves.
+   */
   readonly onProgress?: (sentBytes: number, totalBytes: number) => void
   /** Cancels the upload; the server's copy of the parts is aborted. */
   readonly signal?: AbortSignal
@@ -67,19 +107,34 @@ export class UploadsResource {
    * URL + storage metadata (unwraps the `{ data }` envelope). Throws
    * `StorageExceededError` (413) over the storage cap and the SDK's other typed
    * errors on the usual statuses.
+   *
+   * `options.onProgress` reports the bytes sent as they go up (see
+   * {@link UploadOptions}), and `options.signal` cancels the upload. Without
+   * them the request is exactly the one this method has always sent.
    */
-  async upload(file: File): Promise<UploadResult> {
-    return this.uploadMultipart(file)
+  async upload(file: File, options: UploadOptions = {}): Promise<UploadResult> {
+    const { onProgress, signal } = options
+    if (!onProgress) return this.uploadMultipart(file, undefined, signal)
+    const total = file.size
+    const progress = fileProgress(total, (loaded) => onProgress({ loaded, total }))
+    const result = await this.uploadMultipart(file, undefined, signal, progress.body)
+    progress.done()
+    return result
   }
 
-  private async uploadMultipart(file: Blob, filename?: string, signal?: AbortSignal): Promise<UploadResult> {
+  private async uploadMultipart(
+    file: Blob,
+    filename?: string,
+    signal?: AbortSignal,
+    onUploadProgress?: (loaded: number, total: number) => void,
+  ): Promise<UploadResult> {
     const form = new FormData()
     if (filename !== undefined) form.append("file", file, filename)
     else form.append("file", file)
     const res = await this.client.request<{ data: UploadResult }>(
       "POST",
       "/v1/upload",
-      { body: form, ...(signal ? { signal } : {}) },
+      { body: form, ...(signal ? { signal } : {}), ...(onUploadProgress ? { onUploadProgress } : {}) },
     )
     return res.data
   }
@@ -100,9 +155,11 @@ export class UploadsResource {
    *
    * Returns the same result as {@link upload}. Parts are sent `concurrency` at
    * a time (default 3); a part that fails is tried twice more before the
-   * upload fails. `onProgress(sentBytes, totalBytes)` is called as parts
-   * finish (once at the end on the small path). Aborting `signal`, or any
-   * failure, aborts the upload on the server (best-effort).
+   * upload fails. `onProgress(sentBytes, totalBytes)` follows the bytes as they
+   * go up in a browser, across every part, and is called as parts finish
+   * elsewhere (once at the end on the small path); see
+   * {@link UploadLargeOptions.onProgress}. Aborting `signal`, or any failure,
+   * aborts the upload on the server (best-effort).
    *
    * A file over 500 MB on a deployment without the lane — one that checks every
    * upload's bytes (409 `large_upload_unavailable`), or an older server (404) —
@@ -118,8 +175,11 @@ export class UploadsResource {
     const filename = options.filename ?? (file.name && file.name.length > 0 ? file.name : "upload")
     const signal = options.signal
     if (file.size <= UPLOAD_MAX_BYTES) {
-      const result = await this.uploadMultipart(file, filename, signal)
-      options.onProgress?.(file.size, file.size)
+      const onProgress = options.onProgress
+      if (!onProgress) return this.uploadMultipart(file, filename, signal)
+      const progress = fileProgress(file.size, (sent) => onProgress(sent, file.size))
+      const result = await this.uploadMultipart(file, filename, signal, progress.body)
+      progress.done()
       return result
     }
     let started: LargeUploadStart
@@ -154,38 +214,69 @@ export class UploadsResource {
    * {@link PART_ATTEMPTS} times. Each part is EXACTLY `partSize` bytes (the
    * last one the remainder): its URL has that length signed in, so storage
    * refuses any other. The runtime sets Content-Length from the slice itself.
+   *
+   * Progress is the finished parts' bytes plus, in a browser, the bytes of
+   * the parts on their way; it is reported only when it grows.
    */
   private async sendParts(file: Blob, partSize: number, partUrls: readonly string[], options: UploadLargeOptions): Promise<void> {
     const total = file.size
     const concurrency = Math.max(1, Math.floor(options.concurrency ?? 3))
+    const onProgress = options.onProgress
+    // The bytes each part on its way has sent, where the runtime can tell (a browser).
+    const inFlight = onProgress && canReportUploadProgress() ? new Map<number, number>() : undefined
     let next = 0
     let sent = 0
+    let reported = 0
     let failed: unknown
+    const report = (): void => {
+      let now = sent
+      for (const bytes of inFlight?.values() ?? []) now += bytes
+      if (now <= reported) return
+      reported = now
+      onProgress?.(now, total)
+    }
     const worker = async (): Promise<void> => {
       while (failed === undefined && next < partUrls.length) {
         const index = next++
         const start = index * partSize
         const part = file.slice(start, Math.min(start + partSize, total))
+        const onPartProgress = inFlight
+          ? (loaded: number) => {
+              inFlight.set(index, Math.min(loaded, part.size))
+              report()
+            }
+          : undefined
         try {
-          await this.putPart(partUrls[index]!, part, index + 1, options.signal)
+          await this.putPart(partUrls[index]!, part, index + 1, options.signal, onPartProgress)
         } catch (err) {
           failed ??= err
           return
+        } finally {
+          inFlight?.delete(index)
         }
         sent += part.size
-        options.onProgress?.(sent, total)
+        report()
       }
     }
     await Promise.all(Array.from({ length: Math.min(concurrency, partUrls.length) }, () => worker()))
     if (failed !== undefined) throw failed
   }
 
-  private async putPart(url: string, part: Blob, partNumber: number, signal: AbortSignal | undefined): Promise<void> {
+  private async putPart(
+    url: string,
+    part: Blob,
+    partNumber: number,
+    signal: AbortSignal | undefined,
+    onPartProgress?: (loaded: number) => void,
+  ): Promise<void> {
     let lastStatus = 0
     for (let attempt = 1; attempt <= PART_ATTEMPTS; attempt++) {
       signal?.throwIfAborted()
       try {
-        const res = await this.client.fetch(url, { method: "PUT", body: part, ...(signal ? { signal } : {}) })
+        const init = { method: "PUT", body: part, ...(signal ? { signal } : {}) }
+        // A try starts from nothing: what an earlier try sent must be sent again.
+        onPartProgress?.(0)
+        const res = onPartProgress ? await xhrFetch(url, init, onPartProgress) : await this.client.fetch(url, init)
         if (res.ok) return
         lastStatus = res.status
         // A refusal (expired link, wrong signature) will not change on a retry.
@@ -239,6 +330,27 @@ export class UploadsResource {
    */
   uploadJson(json: Record<string, unknown> | readonly unknown[]): Promise<UploadJsonResult> {
     return this.client.request<UploadJsonResult>("POST", "/v1/upload-json", { body: json })
+  }
+}
+
+/**
+ * Turns a request body's progress into the file's bytes. A multipart body is
+ * the file plus a few hundred bytes of part headers, so its count is scaled to
+ * the file. What is reported never goes down, and `done()` reports the whole
+ * file unless that was already said, so the last report is made exactly once.
+ */
+function fileProgress(size: number, report: (sent: number) => void) {
+  let last = -1
+  const emit = (sent: number): void => {
+    if (sent <= last) return
+    last = sent
+    report(sent)
+  }
+  return {
+    body: (loaded: number, total: number): void => {
+      if (total > 0) emit(Math.min(size, Math.floor((loaded / total) * size)))
+    },
+    done: (): void => emit(size),
   }
 }
 

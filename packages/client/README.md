@@ -198,6 +198,29 @@ const video = await client.nodes.runAndWait("generate-video", {
 console.log(video.videoUrl)
 ```
 
+## Upload a file, with progress and Cancel
+
+```ts
+const controller = new AbortController()
+
+const { url } = await client.uploads.upload(file, {
+  onProgress: ({ loaded, total }) => console.log(`${Math.round((loaded / total) * 100)}%`),
+  signal: controller.signal, // controller.abort() cancels; the call rejects with the signal's reason
+})
+```
+
+In a browser, `onProgress` follows the bytes as they are sent: the request
+goes out with `XMLHttpRequest` (fetch cannot report upload progress), with the
+same headers, authorization and errors, so a custom `fetch` given to
+`createClient` is not called for it; its timeout counts from the last bytes
+sent, so a long upload is cut only when it stalls. In Node it stays on `fetch` and
+`onProgress` is called once, at the end. Reaching `total` means every byte was
+sent, not that the file was accepted: the upload is done when the promise
+resolves. Without options, `upload(file)` sends
+exactly the request it always has. `uploadLarge(file, { onProgress, signal })`
+takes a file of any size, its `onProgress(sentBytes, totalBytes)` counted
+across every part.
+
 ## Quick start (browser, Supabase JWT — self-hosted / first-party)
 
 For a frontend talking to a Nodaro deployment you operate: your users log in
@@ -300,7 +323,7 @@ try {
 | `client.reduce` | Fan-in reducer (pick-best, concat, vote, merge…) |
 | `client.promptHelper` | Prompt enhancement / wizard |
 | `client.credits` | Balance + per-model cost lookup |
-| `client.uploads` | Signed upload URLs for image / video / audio |
+| `client.uploads` | Upload a file and get its public URL (`upload`, `uploadLarge` for any size), with `onProgress` and an `AbortSignal` to cancel; store JSON; import a picture from a link |
 | `client.library` | Generated-media library |
 | `client.presets` | Node presets: your own (create, update, delete, import, reorder, folders) and the factory catalog; favorites; `needsImage` / `previewUrl` |
 | `client.pickerCatalogs` | Parameter-picker catalog discovery + text→pickers AI Fill (`analyzeText`) |

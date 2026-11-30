@@ -9404,16 +9404,50 @@ as the packs.
 
 Upload a file to R2 and get back a public URL + storage metadata.
 
-#### `upload(file)`
+#### `upload(file, options?)`
 
 ```ts
-upload(file: File): Promise<UploadResult>
+upload(
+  file: File,
+  options?: {
+    onProgress?: (progress: { loaded: number; total: number }) => void
+    signal?: AbortSignal
+  },
+): Promise<UploadResult>
 ```
 
-Upload one file (`POST /v1/upload`, multipart). The SDK's `request` method
-detects the `FormData` body and lets the runtime set the multipart boundary.
-Returns the persisted asset's public URL and storage metadata. Throws
-`StorageExceededError` (413) over the storage cap.
+Upload one file (`POST /v1/upload`, multipart, up to 500 MB). The SDK's
+`request` method detects the `FormData` body and lets the runtime set the
+multipart boundary. Returns the persisted asset's public URL and storage
+metadata. Throws `StorageExceededError` (413) over the storage cap.
+
+| Option | Description |
+|--------|-------------|
+| `onProgress` | Called as the file goes up, with `loaded` (the file's bytes sent so far) and `total` (its size). `loaded` never goes down, and `{ loaded: total, total }` is reported once. It means every byte was sent, not that the upload was accepted: the server may still refuse the file once it has arrived (a full storage, for example), and the call then rejects. The upload has succeeded when the promise resolves. |
+| `signal` | Cancels the upload. The request is aborted and the call rejects with the signal's `reason` (a `DOMException` named `AbortError` when the signal was aborted without one), as the SDK's other requests do. |
+
+Where the progress comes from depends on the runtime:
+
+- **In a browser** (wherever `XMLHttpRequest` exists), `onProgress` follows
+  the bytes as they are sent. `fetch` cannot report upload progress, so a call
+  with `onProgress` is sent with `XMLHttpRequest`: the same URL, method,
+  headers, authorization and abort, and the same typed errors. The client's
+  `timeoutMs` counts from the last bytes sent instead of from the start, so a
+  long upload is cut only when no bytes have moved for that long (and the
+  server has that long to answer once the last byte is sent). A
+  custom `fetch` given to `createClient` is **not** called for that request,
+  so anything your `fetch` does around a request (reading the account's credits
+  or storage again after a write, for example) has to be done after `upload`
+  resolves. A cross-origin `XMLHttpRequest` that reports upload progress always
+  sends a CORS preflight first; the platform answers it.
+- **Elsewhere** (Node), the request goes through `fetch` as always, with
+  `timeoutMs` counted from the start, and `onProgress` is called once, after
+  the upload succeeded.
+
+A call with no options, or with `signal` alone, sends exactly the request
+`upload(file)` has always sent, through `fetch`, and `timeoutMs` (60 s unless
+the client sets another) bounds the whole upload from its start: raise it on
+the client for a large file on a slow connection.
 
 **`UploadResult`:**
 
@@ -9432,6 +9466,24 @@ Returns the persisted asset's public URL and storage metadata. Throws
 const result = await client.uploads.upload(file)
 console.log(result.url)        // use as sourceImageUrl / audioUrl / videoUrl
 console.log(result.assetId)    // reference back to the storage row
+```
+
+With a progress bar and a Cancel button:
+
+```ts
+const controller = new AbortController()
+cancelButton.onclick = () => controller.abort()
+
+try {
+  const result = await client.uploads.upload(file, {
+    onProgress: ({ loaded, total }) => { bar.value = total ? loaded / total : 1 },
+    signal: controller.signal,
+  })
+  console.log(result.url)
+} catch (err) {
+  if (controller.signal.aborted) console.log("Upload cancelled")
+  else throw err
+}
 ```
 
 #### `uploadLarge(file, options?)`
@@ -9474,8 +9526,8 @@ is exported from `@nodaro/sdk` (and `@nodaro/sdk/uploads`).
 | Option | Default | Description |
 |--------|---------|-------------|
 | `filename` | the file's own name, else `upload` | The name to store the file under. |
-| `onProgress` | — | Called as parts finish, with the bytes sent so far and the file's size (once, at the end, for a file sent with `upload`). |
-| `signal` | — | Cancels the upload. On the large lane, the server's copy of the parts is aborted. |
+| `onProgress` | — | Called as the file goes up, with the bytes sent so far and the file's size, counted across every part on the large lane. In a browser it follows the bytes as they are sent, and the requests that carry the file (`POST /v1/upload`, or each part's `PUT`) go out with `XMLHttpRequest`, so a custom `fetch` is not called for them (see `upload`). Elsewhere it is called as parts finish, and once at the end for a file of 500 MB or less. The count never goes down (a part sent again counts only once it passes what was already reported), and the file's size is reported once. Reaching it means every byte was sent; the upload has succeeded when the promise resolves. |
+| `signal` | — | Cancels the upload; the call rejects with the signal's `reason`. On the large lane, the server's copy of the parts is aborted. |
 | `concurrency` | `3` | Parts sent at once on the large lane. A part that fails is tried twice more. |
 
 On the large lane, any failure or a cancel aborts the upload on the server

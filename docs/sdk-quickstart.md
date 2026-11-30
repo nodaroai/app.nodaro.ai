@@ -703,6 +703,30 @@ Nodaro Pulse trends have no draft and no Full Quality. `client.trends.tags()` li
 the catalog's tags with their labels in your language, to filter `list({ tag })`
 by. See [SDK Reference → client.trends](./sdk-reference.md#clienttrends).
 
+### Upload a file with a progress bar and Cancel
+
+`client.uploads.upload(file)` stores a file (up to 500 MB) and returns its
+public URL. Pass `onProgress` to follow the bytes as they go up and `signal` to
+cancel:
+
+```ts
+const controller = new AbortController()
+cancelButton.onclick = () => controller.abort()
+
+const { url } = await client.uploads.upload(file, {
+  onProgress: ({ loaded, total }) => { bar.value = total ? loaded / total : 1 },
+  signal: controller.signal, // aborting rejects the call with the signal's reason
+})
+```
+
+In a browser the progress follows the bytes as they are sent; in Node,
+`onProgress` is called once, after the upload succeeded. Reaching `total`
+means every byte was sent, not that the file was accepted: the upload is done
+when the promise resolves. A file of any size
+goes through `client.uploads.uploadLarge(file, { onProgress, signal })`, whose
+`onProgress(sentBytes, totalBytes)` counts every part. See
+[SDK Reference → client.uploads](./sdk-reference.md#clientuploads).
+
 ### Share a result by link
 
 Turn on a view-only link to one of your results (or a session, or a project),
@@ -815,6 +839,14 @@ const client = createClient({
 - **Telemetry** — wrap with OpenTelemetry / Datadog tracing
 
 `timeoutMs` aborts the request via `AbortController` after the given milliseconds.
+
+One request does not go through your `fetch`: in a browser, an upload that
+reports its progress (`uploads.upload` or `uploads.uploadLarge` with
+`onProgress`) is sent with `XMLHttpRequest`, because `fetch` cannot report
+upload progress. It keeps the same URL, headers, authorization and errors;
+do whatever your `fetch` would have done around it after the upload resolves.
+Its `timeoutMs` counts from the last bytes sent, so a long upload is cut only
+when it stalls.
 Long-running operations like video generation should use `workflows.run()` plus
 polling rather than waiting for a single HTTP response — most generation
 workflows take longer than any reasonable HTTP timeout.
