@@ -710,6 +710,7 @@ function SceneEditor({
               placeholder={t("pipe.regenFeedbackPlaceholder")}
               disabled={isRegenerating}
               rows={3}
+              // eslint-disable-next-line jsx-a11y/no-autofocus -- the field appears when the user asks to regenerate the scene
               autoFocus
               className="resize-none text-sm"
             />

@@ -56,15 +56,18 @@ export function KeepersShelfButton({ kind, dbId, sourceImageUrl }: KeepersShelfB
       <TooltipProvider delayDuration={0}>
         <Tooltip>
           <TooltipTrigger asChild>
-            {/* span wrapper so the tooltip still fires while the button is disabled —
-                focusable then, so a keyboard user reaches the reason too */}
-            <span tabIndex={reason ? 0 : undefined}>
+            {/* span wrapper so the tooltip still fires on hover while the button
+                is off (it takes no pointer events then). The button is marked
+                aria-disabled rather than disabled, so it stays in the Tab order
+                and a keyboard user reaches the reason too. */}
+            <span>
               <Button
                 variant="ghost"
                 size="sm"
-                className="h-7 gap-1.5 text-[11px] text-slate-300 hover:text-white hover:bg-[#1e293b]"
-                disabled={reason !== null}
+                className="h-7 gap-1.5 text-[11px] text-slate-300 hover:text-white hover:bg-[#1e293b] aria-disabled:pointer-events-none aria-disabled:opacity-50"
+                aria-disabled={reason !== null || undefined}
                 onClick={() => {
+                  if (reason !== null) return
                   setEverOpened(true)
                   setOpen(true)
                 }}

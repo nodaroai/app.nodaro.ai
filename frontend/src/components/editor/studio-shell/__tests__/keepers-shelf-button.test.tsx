@@ -43,19 +43,21 @@ describe("KeepersShelfButton", () => {
 
   it("is disabled until the item is saved, and does not mount the dialog without a row", () => {
     render(<KeepersShelfButton kind="location" dbId="" sourceImageUrl={IMG} />)
-    expect(screen.getByRole("button", { name: /Keepers shelf/ })).toBeDisabled()
+    const button = screen.getByRole("button", { name: /Keepers shelf/ })
+    expect(button).toHaveAttribute("aria-disabled", "true")
+    fireEvent.click(button)
     expect(dialog.render).not.toHaveBeenCalled()
   })
 
   it("is disabled while the item has no main image (it would stay off the shelf even when marked)", () => {
     render(<KeepersShelfButton kind="object" dbId={ID} sourceImageUrl={null} />)
-    expect(screen.getByRole("button", { name: /Keepers shelf/ })).toBeDisabled()
+    expect(screen.getByRole("button", { name: /Keepers shelf/ })).toHaveAttribute("aria-disabled", "true")
   })
 
   it("opens the shelf dialog for the item's kind and row", async () => {
     render(<KeepersShelfButton kind="creature" dbId={ID} sourceImageUrl={IMG} />)
     const button = screen.getByRole("button", { name: /Keepers shelf/ })
-    expect(button).not.toBeDisabled()
+    expect(button).not.toHaveAttribute("aria-disabled")
     fireEvent.click(button)
     await waitFor(() => expect(screen.getByTestId("shelf-dialog")).toHaveTextContent(`creature:${ID}`))
   })

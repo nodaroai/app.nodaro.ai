@@ -235,6 +235,11 @@ export function MediaPreviewModal({ isOpen, onClose, type, url, quality, clips, 
   if (!isOpen || !hasContent) return null
 
   const shouldAutoPlay = (initialVideoPlayState ?? "loop") === "loop" && effectiveType === "video"
+  // The progress bar: a click seeks the mouse's way, and the slider's keys the keyboard's.
+  const progressSlider = {
+    ...seekSlider({ label: t("common.position"), fraction: duration > 0 ? currentTime / duration : 0, onSeek: (f) => { const v = videoRef.current; if (v && Number.isFinite(v.duration) && v.duration > 0) v.currentTime = f * v.duration } }),
+    onClick: handleSeek,
+  }
 
   return createPortal(
     <div role="presentation"
@@ -244,6 +249,7 @@ export function MediaPreviewModal({ isOpen, onClose, type, url, quality, clips, 
       onTouchEnd={hasNav ? handleTouchEnd : undefined}
       onMouseMove={effectiveType === "video" ? resetHideTimer : undefined}
     >
+      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- only stops a click inside the dialog from reaching the backdrop, which closes it; not a control */}
       <div
         role="dialog"
         aria-modal="true"
@@ -299,6 +305,7 @@ export function MediaPreviewModal({ isOpen, onClose, type, url, quality, clips, 
 
         {effectiveType === "text" ? (
           <div
+            role="presentation"
             className="bg-card border border-border rounded-lg p-6 max-w-2xl max-h-[80vh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
@@ -308,6 +315,7 @@ export function MediaPreviewModal({ isOpen, onClose, type, url, quality, clips, 
           </div>
         ) : effectiveType === "video" ? (
           <div className="relative max-w-full max-h-[80vh] flex items-center justify-center">
+            {/* eslint-disable-next-line jsx-a11y/media-has-caption -- the user's own or generated video being previewed; no captions exist for it */}
             <video
               ref={videoRef}
               key={effectiveUrl}
@@ -331,8 +339,7 @@ export function MediaPreviewModal({ isOpen, onClose, type, url, quality, clips, 
               <div
                 ref={progressBarRef}
                 className="w-full h-1.5 bg-white/20 rounded-full cursor-pointer mb-3 group/progress"
-                onClick={handleSeek}
-                {...seekSlider({ label: t("common.position"), fraction: duration > 0 ? currentTime / duration : 0, onSeek: (f) => { const v = videoRef.current; if (v && Number.isFinite(v.duration) && v.duration > 0) v.currentTime = f * v.duration } })}
+                {...progressSlider}
               >
                 <div
                   className="h-full bg-[#ff0073] rounded-full relative"

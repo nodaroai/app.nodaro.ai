@@ -68,6 +68,7 @@ export function SnippetMenuButton({ pool, value, onInsert, target, media }: Snip
         <PopoverContent align="end" className="w-[340px] p-0">
           <div className="p-2 border-b border-border">
             <Input
+              // eslint-disable-next-line jsx-a11y/no-autofocus -- the search opens with the menu the user opened
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}

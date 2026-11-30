@@ -240,6 +240,7 @@ export function AssetCard({ item, isVideo, onDelete, onRefine, onRegenerate, onR
       {refining && onRefine && (
         <div className="absolute inset-x-0 bottom-0 bg-[#0d1017]/95 p-2 space-y-1.5">
           <input
+            // eslint-disable-next-line jsx-a11y/no-autofocus -- the field appears when the user presses Refine
             autoFocus
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
@@ -383,6 +384,7 @@ function DescriptionRow({
     <div className="space-y-1">
       <div className="flex items-center gap-1">
         <textarea
+          // eslint-disable-next-line jsx-a11y/no-autofocus -- the field appears when the user clicks the description to edit it
           autoFocus
           value={description}
           onChange={(e) => onDescriptionChange?.(e.target.value)}

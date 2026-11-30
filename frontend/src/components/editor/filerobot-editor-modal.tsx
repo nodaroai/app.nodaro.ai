@@ -366,6 +366,7 @@ export function FilerobotEditorModal({
           onClick={() => setShowCloseConfirm(false)}
         >
           <div
+            role="presentation"
             className={`rounded-lg p-6 max-w-sm mx-4 shadow-xl border ${isDark ? "bg-[#1E1E1E] border-[#2D2D2D]" : "bg-white border-[#E2E8F0]"}`}
             onClick={(e) => e.stopPropagation()}
           >

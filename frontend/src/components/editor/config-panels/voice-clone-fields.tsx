@@ -84,6 +84,7 @@ function RecordingUpload({ label, hint, url, busy, disabled, removeLabel, testId
     <div className="space-y-1" data-testid={testId}>
       <Label id={labelId}>{label}</Label>
       <p className="text-[11px] text-muted-foreground">{hint}</p>
+      {/* eslint-disable-next-line jsx-a11y/media-has-caption -- the voice sample the user uploaded; no captions exist for it */}
       {url && <audio controls src={url} aria-labelledby={labelId} className="w-full h-8" />}
       <div className="flex items-center gap-2">
         <input

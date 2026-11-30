@@ -1320,6 +1320,7 @@ export function SunoMusicVideoConfig({ data, onUpdate, nodes, edges, nodeId }: C
       <SunoIdFields taskId={data.taskId} audioId={data.audioId} inherited={inherited} onUpdate={onUpdate} />
       {data.generatedVideoUrl && (
         <div className="rounded-md border overflow-hidden">
+          {/* eslint-disable-next-line jsx-a11y/media-has-caption -- the music video Suno generated; no captions exist for it */}
           <video src={data.generatedVideoUrl} controls className="w-full" />
         </div>
       )}

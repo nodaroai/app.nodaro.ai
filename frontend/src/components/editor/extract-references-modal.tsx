@@ -623,6 +623,7 @@ export function ExtractReferencesModal({
                   value={nameInput}
                   onChange={(e) => setNameInput(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter") handleConfirmExtraction() }}
+                  // eslint-disable-next-line jsx-a11y/no-autofocus -- the field appears when the user finishes marking a region to name it
                   autoFocus
                 />
                 <div className="flex rounded-md border overflow-hidden">

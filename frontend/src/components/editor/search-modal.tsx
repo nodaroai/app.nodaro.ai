@@ -211,8 +211,10 @@ export function SearchModal({ open, onClose }: SearchModalProps) {
       <div className="absolute inset-0 bg-black/50" />
 
       {/* Modal */}
+      {/* Catches the arrow, Enter and Escape keys its field and results send. */}
       <div
         ref={containerRef}
+        role="presentation"
         className={cn(
           "relative w-full max-w-xl",
           "bg-white dark:bg-[#1E1E1E]",

@@ -1,4 +1,3 @@
-import { seekSlider } from "@/lib/seek-slider"
 import { useCallback, useRef, useState, useEffect } from "react"
 import { Play, Pause, Repeat } from "lucide-react"
 import { cn } from "@/lib/utils"
@@ -232,6 +231,37 @@ export function TrimPanel({
     startHandleDrag(x, type)
   }
 
+  // The keyboard's way to the handles (WCAG 2.1.1): the start, the end and the
+  // playhead are each a slider. An arrow moves one by a hundredth of the clip
+  // (at least 0.1 s), Page Up / Page Down by a tenth, Home / End to the ends
+  // of its range.
+  const thumbKeys = (value: number, min: number, max: number, move: (next: number) => void) =>
+    (e: React.KeyboardEvent<HTMLDivElement>) => {
+      if (duration <= 0) return
+      const small = Math.max(0.1, duration / 100)
+      const big = Math.max(small, duration / 10)
+      const steps: Record<string, number> = { ArrowRight: small, ArrowUp: small, ArrowLeft: -small, ArrowDown: -small, PageUp: big, PageDown: -big }
+      let next: number | null = null
+      if (e.key === "Home") next = min
+      else if (e.key === "End") next = max
+      else if (e.key in steps) next = value + steps[e.key]!
+      if (next === null) return
+      e.preventDefault()
+      e.stopPropagation()
+      move(Math.min(max, Math.max(min, next)))
+    }
+  const thumbValue = (seconds: number) => Math.round(seconds * 100) / 100
+  const moveStart = (startTime: number) => {
+    if (isPlaying) stopPlayback()
+    onTrimChange({ startTime, endTime: trim.endTime })
+    seekToTime(startTime)
+  }
+  const moveEnd = (endTime: number) => {
+    if (isPlaying) stopPlayback()
+    onTrimChange({ startTime: trim.startTime, endTime })
+    seekToTime(endTime)
+  }
+
   return (
     <div className="flex flex-col gap-2">
       {/* Play + Loop — own row on mobile, inline on desktop */}
@@ -266,12 +296,12 @@ export function TrimPanel({
         </span>
       </div>
 
-      {/* Track */}
+      {/* Track — a click seeks there; the keyboard moves the playhead slider below */}
       <div
         ref={trackRef}
+        role="presentation"
         className="relative h-12 bg-[#1a1a2a] rounded-lg overflow-hidden select-none cursor-pointer touch-none"
         onClick={handleTrackClick}
-        {...seekSlider({ label: t("common.position"), fraction: trim.endTime > trim.startTime ? (playhead - trim.startTime) / (trim.endTime - trim.startTime) : 0, onSeek: (f) => seekToTime(trim.startTime + f * (trim.endTime - trim.startTime)) })}
       >
         {/* Filmstrip */}
         {mediaType === "video" && (
@@ -300,9 +330,10 @@ export function TrimPanel({
         <div className="absolute top-0 bottom-0 left-0 bg-black/50 pointer-events-none" style={{ width: `${startPct}%` }} />
         <div className="absolute top-0 bottom-0 right-0 bg-black/50 pointer-events-none" style={{ width: `${100 - endPct}%` }} />
 
-        {/* Active region — drag to slide */}
+        {/* Active region — drag to slide (a mouse grip: the keyboard moves its two ends) */}
         <div
           data-trim-handle
+          aria-hidden="true"
           className="absolute top-0 bottom-0 border-t-2 border-b-2 border-[#ff0073]/30 cursor-grab active:cursor-grabbing touch-none"
           style={{ left: `${startPct}%`, right: `${100 - endPct}%` }}
           onMouseDown={(e) => handleDown(e, "region")}
@@ -312,7 +343,15 @@ export function TrimPanel({
         {/* Start handle */}
         <div
           data-trim-handle
-          className="absolute top-0 bottom-0 cursor-ew-resize z-10 touch-none"
+          role="slider"
+          tabIndex={0}
+          aria-label={t("mediaed.trimStart")}
+          aria-valuemin={0}
+          aria-valuemax={thumbValue(Math.max(0, trim.endTime - 0.1))}
+          aria-valuenow={thumbValue(trim.startTime)}
+          aria-valuetext={formatTime(trim.startTime)}
+          onKeyDown={thumbKeys(trim.startTime, 0, Math.max(0, trim.endTime - 0.1), moveStart)}
+          className="absolute top-0 bottom-0 cursor-ew-resize z-10 touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white"
           style={{ left: `calc(${startPct}% - 8px)`, width: 16 }}
           onMouseDown={(e) => handleDown(e, "start")}
           onTouchStart={(e) => handleDown(e, "start")}
@@ -326,7 +365,15 @@ export function TrimPanel({
         {/* End handle */}
         <div
           data-trim-handle
-          className="absolute top-0 bottom-0 cursor-ew-resize z-10 touch-none"
+          role="slider"
+          tabIndex={0}
+          aria-label={t("mediaed.trimEnd")}
+          aria-valuemin={thumbValue(Math.min(duration, trim.startTime + 0.1))}
+          aria-valuemax={thumbValue(duration)}
+          aria-valuenow={thumbValue(trim.endTime)}
+          aria-valuetext={formatTime(trim.endTime)}
+          onKeyDown={thumbKeys(trim.endTime, Math.min(duration, trim.startTime + 0.1), duration, moveEnd)}
+          className="absolute top-0 bottom-0 cursor-ew-resize z-10 touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white"
           style={{ left: `calc(${endPct}% - 8px)`, width: 16 }}
           onMouseDown={(e) => handleDown(e, "end")}
           onTouchStart={(e) => handleDown(e, "end")}
@@ -340,7 +387,15 @@ export function TrimPanel({
         {/* Playhead */}
         <div
           data-trim-handle
-          className="absolute top-0 bottom-0 z-20 cursor-ew-resize touch-none"
+          role="slider"
+          tabIndex={0}
+          aria-label={t("common.position")}
+          aria-valuemin={thumbValue(trim.startTime)}
+          aria-valuemax={thumbValue(trim.endTime)}
+          aria-valuenow={thumbValue(Math.max(trim.startTime, Math.min(playhead, trim.endTime)))}
+          aria-valuetext={formatTime(playhead)}
+          onKeyDown={thumbKeys(playhead, trim.startTime, trim.endTime, seekToTime)}
+          className="absolute top-0 bottom-0 z-20 cursor-ew-resize touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white"
           style={{ left: `calc(${playheadPct}% - 8px)`, width: 16 }}
           onMouseDown={(e) => handleDown(e, "playhead")}
           onTouchStart={(e) => handleDown(e, "playhead")}

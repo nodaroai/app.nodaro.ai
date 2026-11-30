@@ -431,6 +431,7 @@ export function FreeCutEditorModal({ videoUrl, freecutProjectUrl, additionalAsse
           onClick={() => setShowNewProjectConfirm(false)}
         >
           <div
+            role="presentation"
             className="bg-[#1E1E1E] border border-[#2D2D2D] rounded-lg p-6 max-w-sm mx-4 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
@@ -465,6 +466,7 @@ export function FreeCutEditorModal({ videoUrl, freecutProjectUrl, additionalAsse
           onClick={() => setShowCloseConfirm(false)}
         >
           <div
+            role="presentation"
             className="bg-[#1E1E1E] border border-[#2D2D2D] rounded-lg p-6 max-w-sm mx-4 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >

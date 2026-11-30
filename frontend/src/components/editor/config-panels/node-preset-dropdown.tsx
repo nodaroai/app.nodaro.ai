@@ -667,6 +667,7 @@ function PresetDropdownInner({ nodeId, nodeType, data, updateNodeData, variant, 
             {saving ? (
               <div className="flex gap-1">
                 <Input
+                  // eslint-disable-next-line jsx-a11y/no-autofocus -- the field appears when the user presses Save as a new preset
                   autoFocus
                   placeholder={t("preset.namePlaceholder")}
                   value={newName}

@@ -239,6 +239,7 @@ function IterationCard({
                 </div>
               )}
               {resultIsUrl && mediaType === "video" && (
+                // eslint-disable-next-line jsx-a11y/media-has-caption -- the video an iteration generated; no captions exist for it
                 <video
                   src={result}
                   controls

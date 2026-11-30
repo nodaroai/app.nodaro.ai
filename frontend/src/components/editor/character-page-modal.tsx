@@ -653,6 +653,7 @@ centered composition, high quality, single character`
         onClick={onClose}
         onPointerDown={(e) => e.stopPropagation()}
       >
+        {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- only stops a click inside the dialog from reaching the backdrop, which closes it; not a control */}
         <div
           role="dialog"
           aria-modal="true"
@@ -987,6 +988,7 @@ centered composition, high quality, single character`
                       <p className="text-sm text-muted-foreground mt-1">{data.voice.traits}</p>
                     )}
                     {data.voice.previewUrl && (
+                      // eslint-disable-next-line jsx-a11y/media-has-caption -- the chosen voice's preview sample; no captions exist for it
                       <audio controls src={data.voice.previewUrl} className="w-full mt-3" />
                     )}
                   </div>
@@ -1069,6 +1071,7 @@ centered composition, high quality, single character`
           onClick={closeRefinePicker}
         >
           <div
+            role="presentation"
             className="bg-card rounded-xl p-6 max-w-md w-full mx-4 shadow-2xl border"
             onClick={(e) => e.stopPropagation()}
           >
@@ -1085,6 +1088,7 @@ centered composition, high quality, single character`
               {refinedResults.map((url, i) => (
                 <div
                   key={i}
+                  role="presentation"
                   className={cn(
                     "relative cursor-pointer rounded-lg border-2 transition-all group",
                     selectedRefinedIndex === i

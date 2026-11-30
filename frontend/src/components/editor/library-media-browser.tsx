@@ -445,6 +445,7 @@ const AssetCard = memo(function AssetCard({
     <div className="group relative rounded-lg border border-border bg-muted/20 overflow-hidden hover:border-[#ff0073]/30 transition-colors">
       {/* Thumbnail area */}
       <div
+        role="presentation"
         className="aspect-square bg-muted/30 flex items-center justify-center relative overflow-hidden cursor-pointer"
         onClick={(e) => {
           e.stopPropagation()

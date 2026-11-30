@@ -200,6 +200,7 @@ export function ScriptPreviewModal({
       onClick={(e) => { if (e.target === e.currentTarget) onClose() }}
     >
       <div
+        role="presentation"
         className="relative bg-white dark:bg-[#1E1E1E] border border-gray-200 dark:border-[#2D2D2D] rounded-xl shadow-2xl w-[95vw] max-w-[1400px] max-h-[85vh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >

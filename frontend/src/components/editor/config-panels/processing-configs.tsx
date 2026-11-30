@@ -1412,8 +1412,9 @@ export function SplitMediaConfig({ data, onUpdate }: ConfigProps<SplitMediaData>
                     className="w-3.5 h-3.5"
                   />
                   <span className="text-[11px] text-muted-foreground">{t("proccfg.chunk", { n: i + 1 })}</span>
-                  <a {...videoDownloadLinkProps(url)} className="text-[11px] text-primary-ink hover:underline ms-auto" onClick={(e) => e.stopPropagation()}>{t("proccfg.download")}</a>
+                  <ChunkDownloadLink url={url} label={t("proccfg.download")} />
                 </div>
+                {/* eslint-disable-next-line jsx-a11y/media-has-caption -- a video chunk the node generated; no captions exist for it */}
                 <video controls src={url} className="w-full rounded" style={{ maxHeight: '80px' }} />
               </div>
             ))}
@@ -2780,5 +2781,13 @@ export function ManualEditConfig({ data, onUpdate }: ConfigProps<ManualEditData>
         {t("proccfg.0CreditsConnectVideosImagesAnd")}
       </p>
     </div>
+  )
+}
+
+/** A generated video chunk's Download link: a video result, so it goes through the shared download helper. */
+function ChunkDownloadLink({ url, label }: { readonly url: string; readonly label: string }) {
+  const link = videoDownloadLinkProps(url)
+  return (
+    <a href={link.href} download={link.download} target={link.target} rel={link.rel} className="text-[11px] text-primary-ink hover:underline ms-auto" onClick={(e) => e.stopPropagation()}>{label}</a>
   )
 }

@@ -552,6 +552,7 @@ export function LLMChatConfig({ data, onUpdate, sources, fieldMappings, onMapFie
             {data.generatedItems.map((item, idx) => (
               <div key={idx} className="group">
                 <div
+                  role="presentation"
                   className="relative flex items-start gap-2 p-2 rounded-lg bg-[#F8FAFC] dark:bg-[#121212] hover:bg-gray-100 dark:hover:bg-[#1a1a1a] cursor-pointer transition-colors"
                   onClick={() => setExpandedItemIndex(expandedItemIndex === idx ? null : idx)}
                 >

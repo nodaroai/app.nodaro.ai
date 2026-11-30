@@ -351,6 +351,7 @@ export function Kling3DirectorModal({ isOpen, onClose, nodeId }: Kling3DirectorM
       onClick={onClose}
     >
       <div
+        role="presentation"
         className="relative bg-background dark:bg-[#1E1E1E] border border-border dark:border-[#2D2D2D] rounded-xl w-[90vw] h-[85vh] max-w-6xl flex flex-col overflow-hidden shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
@@ -459,6 +460,7 @@ export function Kling3DirectorModal({ isOpen, onClose, nodeId }: Kling3DirectorM
                 )}
 
                 {status !== "running" && activeVideoUrl && (
+                  // eslint-disable-next-line jsx-a11y/media-has-caption -- the video Kling generated; no captions exist for it
                   <video
                     key={activeVideoUrl}
                     src={activeVideoUrl}

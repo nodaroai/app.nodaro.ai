@@ -257,6 +257,7 @@ export function SceneEditorModal({ isOpen, onClose, nodeId }: SceneEditorModalPr
       onClick={onClose}
     >
       <div
+        role="presentation"
         className="relative bg-background dark:bg-[#1E1E1E] border border-border dark:border-[#2D2D2D] rounded-xl w-[90vw] h-[85vh] max-w-6xl flex flex-col overflow-hidden shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
@@ -422,6 +423,7 @@ export function SceneEditorModal({ isOpen, onClose, nodeId }: SceneEditorModalPr
 
                   {!generatingVideo && activeVideoUrl && (
                     <div className="relative">
+                      {/* eslint-disable-next-line jsx-a11y/media-has-caption -- the video generated for the scene; no captions exist for it */}
                       <video
                         key={activeVideoUrl}
                         src={activeVideoUrl}

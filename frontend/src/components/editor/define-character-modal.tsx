@@ -108,12 +108,20 @@ export function DefineCharacterModal({
 
   return createPortal(
     <div
+      role="presentation"
       className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/50"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) handleClose()
       }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.stopPropagation()
+          handleClose()
+        }
+      }}
     >
       <div
+        role="presentation"
         className="bg-background border rounded-lg shadow-xl w-full max-w-md mx-4"
         onMouseDown={(e) => e.stopPropagation()}
       >
@@ -136,6 +144,7 @@ export function DefineCharacterModal({
               onChange={(e) => { setName(e.target.value); setError("") }}
               placeholder={t("entity.characterNamePlaceholder")}
               className="w-full px-3 py-2 text-sm border rounded-md bg-background focus:outline-none focus:ring-1 focus:ring-primary"
+              // eslint-disable-next-line jsx-a11y/no-autofocus -- the dialog the user opened to define a character
               autoFocus
             />
           </div>

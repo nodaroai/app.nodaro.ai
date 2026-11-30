@@ -254,6 +254,7 @@ function QuickAddInput({
         onChange={(e) => setName(e.target.value)}
         placeholder={t(QUICK_ADD_KEYS[category].name)}
         className="h-6 text-[11px]"
+        // eslint-disable-next-line jsx-a11y/no-autofocus -- the row appears when the user presses Add or picks Create new
         autoFocus
         onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); handleAdd() } if (e.key === "Escape") setExpanded(false) }}
       />

@@ -436,6 +436,7 @@ function AnimatedFlowEdgeComponent({
             {/* Mode dropdown */}
             {showModeMenu && (
               <div
+                role="presentation"
                 className="mt-1.5"
                 style={{
                   background: "#1e1e3a",
@@ -480,6 +481,8 @@ function AnimatedFlowEdgeComponent({
                           }}
                           onMouseOver={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "rgba(255,255,255,0.05)" }}
                           onMouseOut={(e) => { (e.currentTarget as HTMLButtonElement).style.background = isActive ? "rgba(167, 139, 250, 0.1)" : "transparent" }}
+                          onFocus={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.05)" }}
+                          onBlur={(e) => { e.currentTarget.style.background = isActive ? "rgba(167, 139, 250, 0.1)" : "transparent" }}
                           onClick={(e) => { e.stopPropagation(); handleModeSelect(opt.value) }}
                         >
                           {/* Radio circle */}
