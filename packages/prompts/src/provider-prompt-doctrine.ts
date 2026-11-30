@@ -662,6 +662,7 @@ const MAGI_2_DOCTRINE: ProviderPromptDoctrine = {
 
 **Length and constraints**
 - Whole seconds from 4 to 30 (default 5), always 1080p.
+- Priced per second of output video: reference images, videos and audio do not change the price.
 - There is no negative prompt: state camera moves and anything to avoid in the prompt itself. There is no seed either: each run is a new take.
 
 Source: KIE MAGI-2 market contracts (magi-2/text-to-video, magi-2/image-to-video,

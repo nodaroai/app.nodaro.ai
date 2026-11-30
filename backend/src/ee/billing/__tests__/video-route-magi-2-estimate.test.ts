@@ -7,12 +7,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
  * `estimateNodeCredits`), with a reference video wired as a GRAPH fact — an
  * upload on the node's reference-video handle, its length probed by the
  * estimate's own pre-pass — never a hand-made `referenceVideoUrls`:
- *  - routed: the route bills the output's seconds AND the clip's, so the
- *    estimate is what admission holds (5 s + a 3 s clip = 8 billed seconds);
- *  - on the default route the clip adds nothing (MAGI-2's own price), as before;
- *  - a clip the estimate cannot measure yet is priced at the worst case;
- *  - a process with no route loaded (the listing only) never quotes the
- *    no-reference row for a run with a clip.
+ *  - MAGI-2 is priced per second of output video on either route: its route
+ *    bills the output's seconds only, so a reference clip adds nothing — the
+ *    5 s row (220 charged) with a 3 s clip, with a clip not produced yet, and
+ *    with no route loaded (the listing only) — and its clips are never probed;
+ *  - a model whose route DOES bill its clips (Seedance 2.5) is still priced
+ *    with them (below).
  */
 const probe = vi.hoisted(() => ({ durations: new Map<string, number>(), calls: [] as string[] }))
 vi.mock("../../../providers/video/ffmpeg-utils.js", async (importOriginal) => ({
@@ -59,8 +59,13 @@ const upload = { id: "clip", type: "upload-video", data: { url: CLIP } }
 const magi = { id: "gv", type: "generate-video", data: { provider: "magi-2", duration: 5, prompt: "dance like this" } }
 const wire = { source: "clip", target: "gv", sourceHandle: "video", targetHandle: "videoReferences" }
 
-/** The route's rule in these tests: 50 credits' worth a second, output plus reference-video seconds. */
-const perSecondUsd = creditsToUsd(50)
+/**
+ * The route's rule in these tests: MAGI-2 40 credits' worth a second of output
+ * only; Seedance 50 a second, output plus reference-video seconds.
+ */
+const perSecondUsd = creditsToUsd(40)
+const seedancePerSecondUsd = creditsToUsd(50)
+const billsReferences = (model: string) => model !== "magi-2"
 /** The route's listing: one row per length, 4-30 s, as the platform prices MAGI-2. */
 const listing = Array.from({ length: 27 }, (_, i) => ({ id: `magi-2:${i + 4}s:1080p`, usd: perSecondUsd * (i + 4) }))
 
@@ -76,12 +81,13 @@ function loadRoute(): void {
       prices: () => listing,
       quote: (req) => {
         const out = req.outputSec ?? req.durationSec ?? 0
-        const refs = (req.referenceVideoDurationsSec ?? []).reduce((a, b) => a + Math.ceil(b), 0)
-        return { billedSeconds: out + refs, usd: perSecondUsd * (out + refs) }
+        const refs = billsReferences(req.model) ? (req.referenceVideoDurationsSec ?? []).reduce((a, b) => a + Math.ceil(b), 0) : 0
+        return { billedSeconds: out + refs, usd: (billsReferences(req.model) ? seedancePerSecondUsd : perSecondUsd) * (out + refs) }
       },
       quotePlan: (plan) => {
-        const billed = plan.outputSec + plan.referenceVideoDurationsSec.reduce((a, b) => a + Math.ceil(b), 0)
-        return { routeId: "r1", billedSeconds: billed, usd: perSecondUsd * billed }
+        const refs = billsReferences(plan.model) ? plan.referenceVideoDurationsSec.reduce((a, b) => a + Math.ceil(b), 0) : 0
+        const billed = plan.outputSec + refs
+        return { routeId: "r1", billedSeconds: billed, usd: (billsReferences(plan.model) ? seedancePerSecondUsd : perSecondUsd) * billed }
       },
     },
   })
@@ -97,50 +103,61 @@ beforeEach(() => {
 })
 
 describe("MAGI-2 run estimate with a wired reference video", () => {
-  it("routed: 5 s of output and a 3 s uploaded clip are 8 billed seconds — 440, what admission holds", async () => {
+  it("routed: 5 s of output with a 3 s uploaded clip is the 5 s row — 220, what admission holds — and the clip is never probed", async () => {
     loadRoute()
     settings.value = { ...settings.value, video_route_policy: routedMagi() }
-    const total = await CreditsService.estimateWorkflowCredits([upload, magi], [wire])
-    expect(total).toBe(440)
-    // The clip's length came from the estimate's own pre-pass, not from the node's data.
-    expect(probe.calls).toEqual([CLIP])
+    expect(await CreditsService.estimateWorkflowCredits([upload, magi], [wire])).toBe(220)
+    expect(await CreditsService.estimateWorkflowCredits([magi], [])).toBe(220)
+    // 10 s: the 10 s row, 440 charged, clip or none.
+    const ten = { ...magi, data: { ...magi.data, duration: 10 } }
+    expect(await CreditsService.estimateWorkflowCredits([upload, ten], [wire])).toBe(440)
+    expect(probe.calls).toEqual([])
   })
 
-  it("on the default route (another model routed) the clip adds nothing: the 5 s row, 275", async () => {
+  it("on the default route (another model routed) the clip adds nothing: the 5 s row, 220", async () => {
     loadRoute()
     settings.value = { ...settings.value, video_route_policy: { ...defaultVideoRoutePolicy(), models: { "seedance-2-5": { route: "alternate" } } } }
-    expect(await CreditsService.estimateWorkflowCredits([upload, magi], [wire])).toBe(275)
+    expect(await CreditsService.estimateWorkflowCredits([upload, magi], [wire])).toBe(220)
   })
 
-  it("with nothing routed the clip adds nothing: the 5 s row, 275", async () => {
-    expect(await CreditsService.estimateWorkflowCredits([upload, magi], [wire])).toBe(275)
+  it("with nothing routed the clip adds nothing: the 5 s row, 220", async () => {
+    expect(await CreditsService.estimateWorkflowCredits([upload, magi], [wire])).toBe(220)
   })
 
-  it("routed, a clip whose length is not known yet (a generation's output): the worst case, never the no-reference row", async () => {
+  it("routed, a clip whose length is not known yet (a generation's output): still the 5 s row, never a worst case", async () => {
     loadRoute()
     settings.value = { ...settings.value, video_route_policy: routedMagi() }
     const producer = { id: "clip", type: "generate-video", data: { provider: "magi-2", duration: 4, prompt: "a cat" } }
     const total = await CreditsService.estimateWorkflowCredits([producer, magi], [wire])
     const producerOnly = await CreditsService.estimateWorkflowCredits([producer], [])
-    // The longest the clip may be (30 s): 5 + 30 billed seconds, 1750 base marked up 10%.
-    expect(total - producerOnly).toBe(1925)
+    expect(total - producerOnly).toBe(220)
   })
 
-  it("no route loaded here (the published listing only): the listed rows for the billed seconds, never the no-reference row", async () => {
+  it("no route loaded here (the published listing only): the listed row of the output's length, clip or none", async () => {
     settings.value = {
       ...settings.value,
       video_route_policy: routedMagi(),
       video_route_listing: { [getRuntimeEnv()]: { v2: true, capable: ["magi-2"], pricesUsd: Object.fromEntries(listing.map((p) => [p.id, p.usd])), at: "2026-11-30T00:00:00Z" } },
     }
-    // The 3 s clip measured: the 8 s row, as admission holds it.
-    expect(await CreditsService.estimateWorkflowCredits([upload, magi], [wire])).toBe(440)
-    // A clip not known yet: the longest it may be, 5 + 30 s, past the longest row — the rows' own rate.
+    expect(await CreditsService.estimateWorkflowCredits([upload, magi], [wire])).toBe(220)
     const producer = { id: "clip", type: "generate-video", data: { provider: "magi-2", duration: 4, prompt: "a cat" } }
     const total = await CreditsService.estimateWorkflowCredits([producer, magi], [wire])
     const producerOnly = await CreditsService.estimateWorkflowCredits([producer], [])
-    expect(total - producerOnly).toBe(1925)
-    // No clip: the listed 5 s row.
-    expect(await CreditsService.estimateWorkflowCredits([magi], [])).toBe(275)
+    expect(total - producerOnly).toBe(220)
+    expect(await CreditsService.estimateWorkflowCredits([magi], [])).toBe(220)
+  })
+
+  it("no route loaded here, and a listing that does not say the route takes the model: a run is priced nowhere, clip or none", async () => {
+    const rows = Object.fromEntries(listing.map((p) => [p.id, p.usd]))
+    for (const snap of [{ v2: false, capable: ["magi-2"] }, { v2: true, capable: ["seedance-2-5"] }]) {
+      settings.value = {
+        cost_markup_percent: 10, service_margin_percent: {},
+        video_route_policy: routedMagi(),
+        video_route_listing: { [getRuntimeEnv()]: { ...snap, pricesUsd: rows, at: "2026-11-30T00:00:00Z" } },
+      }
+      await expect(CreditsService.estimateWorkflowCredits([magi], []), JSON.stringify(snap)).rejects.toMatchObject({ name: "RouteCannotTakeRequestError", reason: "unavailable" })
+      await expect(CreditsService.estimateWorkflowCredits([upload, magi], [wire]), JSON.stringify(snap)).rejects.toMatchObject({ name: "RouteCannotTakeRequestError", reason: "unavailable" })
+    }
   })
 
   it("no route loaded here: a run's add-on (the seamless-loop trim of a framed run) rides on the listed price, as on the route's", async () => {
@@ -152,8 +169,15 @@ describe("MAGI-2 run estimate with a wired reference video", () => {
     const framed = { ...magi, data: { ...magi.data, startFrameUrl: "https://cdn.example/frame.png" } }
     const looped = { ...framed, data: { ...framed.data, loopTrim: { enabled: true } } }
     const plain = await CreditsService.estimateWorkflowCredits([upload, framed], [wire])
-    expect(plain).toBe(440)
+    expect(plain).toBe(220)
     expect(await CreditsService.estimateWorkflowCredits([upload, looped], [wire])).toBeGreaterThan(plain)
+  })
+
+  it("the shared routable list: only the Seedance 2.x family's routed runs bill their reference videos", async () => {
+    const { ROUTABLE_VIDEO_MODELS, routedRunBillsReferenceVideoSeconds } = await import("@nodaro/render-rules")
+    for (const model of ROUTABLE_VIDEO_MODELS) expect(routedRunBillsReferenceVideoSeconds(model), model).toBe(model.startsWith("seedance-"))
+    expect(routedRunBillsReferenceVideoSeconds("magi-2")).toBe(false)
+    expect(routedRunBillsReferenceVideoSeconds("kling-4")).toBe(false)
   })
 })
 

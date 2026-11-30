@@ -92,10 +92,12 @@ vi.mock("@/ee/hooks/use-speech-pricing", () => ({
 }))
 
 // The video-utility pills read their one-unit price through the core shim.
-vi.mock("@/hooks/use-model-credit-cost", () => ({
+vi.mock("@/hooks/use-model-credit-cost", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/use-model-credit-cost")>()),
   useModelCredits: () => 0,
   useModelCreditCost: () => ({ data: undefined }),
   useSeedanceRefQuote: () => undefined,
+  useSeedanceRefQuoteState: () => ({ quote: undefined, failure: undefined }),
 }))
 vi.mock("@/ee/hooks/use-providers-credits-sum", () => ({
   useProvidersCreditsSum: () => 0,

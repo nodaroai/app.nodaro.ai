@@ -49,7 +49,7 @@ describe("MAGI-2 catalog entry (decided 2026-11-26)", () => {
     expect(getMaxVideoPromptChars("magi-2")).toBe(15000)
   })
 
-  it("prices 50 credits a second, at any resolution or sound setting", () => {
+  it("prices 40 credits a second of output video, at any resolution or sound setting", () => {
     for (let s = 4; s <= 30; s++) {
       expect(buildVideoCreditModelIdentifier("magi-2", s, undefined, undefined, undefined, "1080p")).toBe(`magi-2:${s}s:1080p`)
     }
@@ -59,7 +59,7 @@ describe("MAGI-2 catalog entry (decided 2026-11-26)", () => {
     for (const row of entry.pricing) {
       const m = /^magi-2:(\d+)s:1080p$/.exec(row.identifier)
       const seconds = m ? Number(m[1]) : 5
-      expect(row.credits, row.identifier).toBe(50 * seconds)
+      expect(row.credits, row.identifier).toBe(40 * seconds)
     }
   })
 

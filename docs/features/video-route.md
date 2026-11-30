@@ -50,13 +50,10 @@ request is decided, priced and sent the same way:
 - **1080p** always, and whole seconds from 4 to 30.
 - **No seed.** MAGI-2 is offered without one; a seed a request still carries
   is ignored, never a reason to refuse it.
-- **Reference videos are billed.** Each second of a reference video is billed
-  like a second of output, so a run is priced as output seconds plus
-  reference-video seconds. The Run button and `/v1/quote` show that price for
-  the run, counting each reference video rounded up to a whole second, which is
-  what the run holds; the final charge counts a fraction of a second in
-  proportion, so it can be up to one second per reference video lower (see
-  [MAGI-2 pricing](../nodes/ai-video/generate-video.md#magi-2)).
+- **Priced per second of output video.** Reference images, videos and audio
+  do not change the price of a MAGI-2 run on the route: the Run button and
+  `/v1/quote` show the run's price for its length, which is what the run holds
+  (see [MAGI-2 pricing](../nodes/ai-video/generate-video.md#magi-2)).
 
 ## What a run on the alternate route costs
 

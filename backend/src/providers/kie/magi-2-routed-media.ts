@@ -30,8 +30,14 @@ const MAGI_2 = "magi-2"
 /** The formats a routed send gives every reference image, as the image conversion names them (`ensureImageForProvider`'s `acceptedFormats`). */
 export const MAGI_2_ROUTED_IMAGE_FORMATS: readonly string[] = ["jpeg", "png"]
 
-/** The image formats the conversion reads (sharp, with its HEIF fallback), by the extensions their links end in. */
-const CONVERTIBLE_IMAGE_EXTENSIONS: readonly string[] = ["jpg", "jpeg", "png", "webp", "gif", "avif", "heic", "heif", "tif", "tiff"]
+/**
+ * The image formats the conversion reads (sharp, with its HEIF fallback), by
+ * the extensions their links end in. `jfif`, `jpe` and `pjpeg` name JPEG
+ * files: the route judges a link by the format it names and takes only `jpg`
+ * / `jpeg` / `png`, so such a link is sent as a JPEG copy of our own (whatever
+ * its bytes, as a JPEG at a `.webp` link is) and asked about as one.
+ */
+const CONVERTIBLE_IMAGE_EXTENSIONS: readonly string[] = ["jpg", "jpeg", "jfif", "jpe", "pjpeg", "png", "webp", "gif", "avif", "heic", "heif", "tif", "tiff"]
 
 /**
  * The extensions of the audio containers the conversion decodes, per demuxer
@@ -46,7 +52,7 @@ export const AUDIO_DEMUXER_EXTENSIONS: Readonly<Record<string, readonly string[]
   aiff: ["aif", "aiff", "aifc"],
   caf: ["caf"],
   au: ["au", "snd"],
-  mov: ["m4a", "m4b", "mp4", "mov", "3gp", "3g2"],
+  mov: ["m4a", "m4b", "m4r", "mp4", "mov", "qt", "3gp", "3gpp", "3g2"],
   aac: ["aac"],
   ac3: ["ac3"],
   eac3: ["eac3", "ec3"],

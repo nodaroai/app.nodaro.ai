@@ -3642,11 +3642,10 @@ so a value the model doesn't support is ignored, never a 400:
   refused); `prompt` up to 15,000 characters, quoted
   text spoken as dialogue. Sound is made with the picture unless
   `sound: false` (or `generateAudio: false`), at the same price either way. A
-  `negativePrompt` is dropped. Priced per second (`magi-2:<N>s:1080p`); on
-  the alternate route a reference video's seconds are billed like output
-  seconds (the run is priced as output + reference-video seconds: `POST
-  /v1/quote` returns that figure for the request). Runs on free credits as a
-  4 s clip. Not offered by Generate Video Pro.
+  `negativePrompt` is dropped. Priced per second of output video
+  (`magi-2:<N>s:1080p`) on either route: reference images, videos and audio
+  do not change the price (`POST /v1/quote` returns the run's own figure).
+  Runs on free credits as a 4 s clip. Not offered by Generate Video Pro.
 - **`grok-imagine-video-1.5`** (Grok Imagine 1.5) needs an `imageUrl`: it is
   the exact first frame. An `endFrameUrl` is the exact last frame, and the
   **same URL as both** makes a seamless loop. Up to **4** in-between frames go

@@ -153,6 +153,10 @@ rather than refused (`routeIgnoresSeed`). Its default request is unchanged.
 Only the admin's setting routes it (`routedOnlyByPolicy`): the legacy consult,
 which offers a run to the route before any routing setting is saved, never
 offers it.
+Whether a routed run is billed on its reference videos' seconds is stated per
+model on the same list (`routedRunBillsReferenceVideoSeconds`): the Seedance
+2.x family's are; MAGI-2's are not, so a MAGI-2 run is priced, held and
+corrected on its output seconds alone, and an estimate reads none of its clips.
 
 - **One decision, at admission.** `decideVideoRoute`
   (`lib/video-route-decision.ts`) reads the policy first, so a model left on
@@ -180,8 +184,13 @@ offers it.
   per-model routing, does not know the model, or took the request and gave
   no quote is `unavailable` (503). The route's code goes only to the server
   log and Admin's coverage (`__videoRouteOutcome`), never into an answer or a
-  job's error. A workflow estimate prices a pricing-only plan, which carries
-  no reason: it asks the route's `explain` on the node's own request instead.
+  job's error. A workflow estimate asks the route admission's own decision and
+  quote, on the request the node's run sends (built by the run's own builder,
+  `lib/video-run-levers.ts`, its media as stand-ins, a clip not produced yet at
+  the lengths that bound its cost). It refuses with admission's reason what the
+  node's settings decide (the model cannot run, a length, size or draft the route
+  does not take, a setting the host refuses) and prices a decline over the run's
+  media at the route's quote: the estimate cannot see every picture a run sends.
 - **A failed routed run is final and refunded.** It is never resent and never
   sent to the default upstream. The person reads a fixed sentence that names
   nothing about where it ran. When the route refused the run for its content

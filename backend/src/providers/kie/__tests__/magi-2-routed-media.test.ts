@@ -9,13 +9,14 @@ import { AUDIO_DEMUXER_EXTENSIONS, MAGI_2_ROUTED_IMAGE_FORMATS, magi2RoutedAdmis
  * converted copy, and admission asks with a stand-in naming the copy's format.
  */
 describe("a routed MAGI-2 send's media formats", () => {
-  it("images: JPEG and PNG go as they are; WebP, HEIC, AVIF, GIF and TIFF are converted; a link naming no format goes as it is", () => {
+  it("images: JPEG and PNG go as they are; WebP, HEIC, AVIF, GIF, TIFF and JPEG at a link the route does not take are converted; a link naming no format goes as it is", () => {
     expect(MAGI_2_ROUTED_IMAGE_FORMATS).toEqual(["jpeg", "png"])
     for (const url of ["https://cdn.example/a.jpg", "https://cdn.example/a.JPEG", "https://cdn.example/a.png?x=1", "https://cdn.example/upload/abc123"]) {
       expect(magi2RoutedSendConverts(url, "image"), url).toBe(false)
       expect(magi2RoutedAdmissionLink(url, "image", 0), url).toBe(url)
     }
-    for (const ext of ["webp", "heic", "heif", "avif", "gif", "tif", "tiff"]) {
+    // JFIF / JPE / PJPEG are JPEG files at links the route refuses: sent as a `.jpg` copy.
+    for (const ext of ["webp", "heic", "heif", "avif", "gif", "tif", "tiff", "jfif", "jpe", "pjpeg"]) {
       const url = `https://cdn.example/frame.${ext}`
       expect(magi2RoutedSendConverts(url, "image"), url).toBe(true)
       expect(magi2RoutedAdmissionLink(url, "image", 2), url).toBe("https://converted.invalid/reference-image-3.jpg")
@@ -35,7 +36,7 @@ describe("a routed MAGI-2 send's media formats", () => {
       expect(magi2RoutedSendConverts(url, "audio"), url).toBe(false)
       expect(magi2RoutedAdmissionLink(url, "audio", 0), url).toBe(url)
     }
-    for (const ext of ["m4a", "aac", "ogg", "opus", "flac", "webm", "aiff"]) {
+    for (const ext of ["m4a", "m4r", "3gpp", "qt", "aac", "ogg", "opus", "flac", "webm", "aiff"]) {
       const url = `https://cdn.example/voice.${ext}`
       expect(magi2RoutedSendConverts(url, "audio"), url).toBe(true)
       expect(magi2RoutedAdmissionLink(url, "audio", 0), url).toBe("https://converted.invalid/reference-audio-1.mp3")

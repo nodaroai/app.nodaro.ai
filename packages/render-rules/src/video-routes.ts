@@ -27,6 +27,14 @@ interface RoutableVideoModel {
    */
   readonly priceHeads: Readonly<Record<string, RoutedPriceKind>>
   /**
+   * Whether a ROUTED run of the model is billed on its reference videos'
+   * seconds as well as its output's. Stated for every model, so a new one
+   * says which it is: the Seedance 2.x family's route bills both (as its
+   * default route does); MAGI-2's bills its output seconds only (measured
+   * 2026-11-30: reference images, videos and audio add nothing).
+   */
+  readonly routedBillsReferenceVideoSeconds: boolean
+  /**
    * A seed a request carries is IGNORED on the route, never a reason to refuse
    * the request (decided 2026-11-30 for MAGI-2, which is offered without a
    * seed: its catalog entry says `noSeed`, so the default route drops it too).
@@ -44,12 +52,12 @@ interface RoutableVideoModel {
 }
 
 const ROUTABLE_VIDEO_MODEL_TABLE: Readonly<Record<string, RoutableVideoModel>> = {
-  "seedance-2": { priceHeads: { "seedance-2": "generate", "seedance-2-0-extend": "extend" } },
-  "seedance-2-fast": { priceHeads: { "seedance-2-fast": "generate" } },
-  "seedance-2-mini": { priceHeads: { "seedance-2-mini": "generate" } },
-  "seedance-2-5": { priceHeads: { "seedance-2-5": "generate", "seedance-2-5-hd": "draft-finalize", "seedance-2-5-extend": "extend" } },
-  "seedance-2-5-flash": { priceHeads: { "seedance-2-5-flash": "generate", "seedance-2-5-flash-extend": "extend" } },
-  "magi-2": { priceHeads: { "magi-2": "generate" }, ignoresSeed: true, policyOnly: true },
+  "seedance-2": { priceHeads: { "seedance-2": "generate", "seedance-2-0-extend": "extend" }, routedBillsReferenceVideoSeconds: true },
+  "seedance-2-fast": { priceHeads: { "seedance-2-fast": "generate" }, routedBillsReferenceVideoSeconds: true },
+  "seedance-2-mini": { priceHeads: { "seedance-2-mini": "generate" }, routedBillsReferenceVideoSeconds: true },
+  "seedance-2-5": { priceHeads: { "seedance-2-5": "generate", "seedance-2-5-hd": "draft-finalize", "seedance-2-5-extend": "extend" }, routedBillsReferenceVideoSeconds: true },
+  "seedance-2-5-flash": { priceHeads: { "seedance-2-5-flash": "generate", "seedance-2-5-flash-extend": "extend" }, routedBillsReferenceVideoSeconds: true },
+  "magi-2": { priceHeads: { "magi-2": "generate" }, routedBillsReferenceVideoSeconds: false, ignoresSeed: true, policyOnly: true },
 }
 
 /** The models a route may be chosen for: every Seedance 2.x model, and MAGI-2. */
@@ -63,15 +71,14 @@ export function isRoutableVideoModel(model: unknown): model is string {
 
 /**
  * Whether a ROUTED run of `model` is billed on its reference videos' seconds as
- * well as its output's: true for every model on this list — the route counts a
- * second of reference video like a second of output, whatever the model's
- * default price does with it (the Seedance 2.x family bills its clips on the
- * default route too; MAGI-2's default price ignores them). So an estimate that
- * may price a routed run reads the run's reference clips for every routable
- * model, and keeps each model's default rule for a run on the default route.
+ * well as its output's (`RoutableVideoModel.routedBillsReferenceVideoSeconds`):
+ * the Seedance 2.x family, whose clips its default route bills too; not MAGI-2,
+ * whose route bills its output seconds only. An estimate that may price a
+ * routed run reads the run's reference clips only where this is true, and
+ * keeps each model's default rule for a run on the default route.
  */
 export function routedRunBillsReferenceVideoSeconds(model: unknown): boolean {
-  return isRoutableVideoModel(model)
+  return isRoutableVideoModel(model) && ROUTABLE_VIDEO_MODEL_TABLE[model]!.routedBillsReferenceVideoSeconds
 }
 
 /** Whether the route ignores a seed a request for `model` carries (see `RoutableVideoModel.ignoresSeed`). */

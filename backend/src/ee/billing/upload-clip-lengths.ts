@@ -25,7 +25,7 @@ export function __forgetUploadClipLengths(): void {
 /**
  * The clip a source hands the run unchanged — an upload's file — else
  * undefined. An uploaded AUDIO counts too: a Kling 4.0 soundtrack is priced by
- * its audio's length (`seedance-ref-video-estimate.ts`).
+ * its audio's length (`seedance-ref-video-estimate-input.ts`).
  */
 export function knownClipUrl(source: EstimateNode | undefined): string | undefined {
   if (source?.type !== "upload-video" && source?.type !== "upload-audio") return undefined

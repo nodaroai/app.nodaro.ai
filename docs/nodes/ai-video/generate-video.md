@@ -905,23 +905,23 @@ A 7.2 s clip at 720p is charged as 8 s: 242<!-- credits: ltx-2.5-fast:8s:720p --
 
 Every figure above is what a run is charged on Nodaro Cloud; `GET /v1/credits/model-cost?model=<composite>` returns the live price of any composite.
 
-**MAGI-2** (`magi-2`) is priced per second at 1080p via `magi-2:<N>s:1080p` (N = 4–30). **One ladder serves every run**, with sound on or off; reference images and audio add nothing to the price:
+**MAGI-2** (`magi-2`) is priced per second of output video at 1080p via `magi-2:<N>s:1080p` (N = 4–30). **One ladder serves every run**, with sound on or off; reference images, videos and audio do not change the price:
 
 | Length | 1080p |
 |---|---|
-| 4s | 220<!-- credits: magi-2:4s:1080p --> |
-| 5s | 275<!-- credits: magi-2:5s:1080p --> |
-| 6s | 330<!-- credits: magi-2:6s:1080p --> |
-| 8s | 440<!-- credits: magi-2:8s:1080p --> |
-| 10s | 550<!-- credits: magi-2:10s:1080p --> |
-| 15s | 825<!-- credits: magi-2:15s:1080p --> |
-| 20s | 1100<!-- credits: magi-2:20s:1080p --> |
-| 25s | 1375<!-- credits: magi-2:25s:1080p --> |
-| 30s | 1650<!-- credits: magi-2:30s:1080p --> |
+| 4s | 176<!-- credits: magi-2:4s:1080p --> |
+| 5s | 220<!-- credits: magi-2:5s:1080p --> |
+| 6s | 264<!-- credits: magi-2:6s:1080p --> |
+| 8s | 352<!-- credits: magi-2:8s:1080p --> |
+| 10s | 440<!-- credits: magi-2:10s:1080p --> |
+| 15s | 660<!-- credits: magi-2:15s:1080p --> |
+| 20s | 880<!-- credits: magi-2:20s:1080p --> |
+| 25s | 1100<!-- credits: magi-2:25s:1080p --> |
+| 30s | 1320<!-- credits: magi-2:30s:1080p --> |
 
-Every whole second between has its own row. An omitted `duration` runs and bills 5 s, so the bare identifier `magi-2` (275<!-- credits: magi-2 -->) is the 5 s default; any `resolution` runs and bills 1080p.
+Every whole second between has its own row. An omitted `duration` runs and bills 5 s, so the bare identifier `magi-2` (220<!-- credits: magi-2 -->) is the 5 s default; any `resolution` runs and bills 1080p.
 
-**Reference videos.** On the alternate route ([Video route](../../features/video-route.md)), each second of a reference video is billed like a second of output, so a run is charged like a clip as long as its output and its reference videos together (**output seconds + reference-video seconds**; in the final charge a fraction of a second counts in proportion, rounded up). The price shown before the run and the credits it holds count each reference video **rounded up to a whole second** (a 2.4-second clip counts as 3), so the hold can be up to one second per reference video above the final charge; the difference is returned when the run settles. A 5-second clip with a 3-second reference video is charged as 8 seconds: 440<!-- credits: magi-2:8s:1080p --> credits. The node's price and the Run button ask the server for the run's own price once every reference video's length is known; while one is not (its source has not run yet), they show the range it can cost. On the default route the reference video adds nothing, and the run is charged its output row. A run on the alternate route is held at that quote and charged the route's verified bill for it.
+**References.** On either route a MAGI-2 run is priced per second of output video: reference images, videos and audio do not change the price, so a 5-second clip costs 220<!-- credits: magi-2:5s:1080p --> credits and a 10-second clip 440<!-- credits: magi-2:10s:1080p -->, with or without a reference video. On the alternate route ([Video route](../../features/video-route.md)) the Run button asks the server for the run's own price; the run is held at that quote and charged the route's verified bill for it.
 
 ### Loop trim add-on
 

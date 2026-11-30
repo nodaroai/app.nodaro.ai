@@ -145,18 +145,18 @@ describe("routed price ids", () => {
   })
 })
 
-describe("MAGI-2 on the route: the listed rows are what a no-reference run is held at", () => {
-  // The route bills per output second (and per reference-video second) at one rate. Expressed here as the
-  // listed base it converts to — 50 credits a second — so no rate is written: a quote of N seconds at that
+describe("MAGI-2 on the route: the listed rows are what a run is held at, whatever its references", () => {
+  // The route bills a run's output seconds only, at one rate. Expressed here as the
+  // listed base it converts to — 40 credits a second — so no rate is written: a quote of N seconds at that
   // rate, at factor 1, must land exactly on the `magi-2:<N>s:1080p` row, marked up as the row is.
   const docsSettings = { cost_markup_percent: 10, service_margin_percent: {} } as Parameters<typeof routedChargedCredits>[2]
   const magi: PluginAlternateRouteRequest = { ...request, model: "magi-2", resolution: "1080p" }
-  const perSecondUsd = creditsToUsd(50)
+  const perSecondUsd = creditsToUsd(40)
 
-  it("lists 50 credits a second, 4-30 s, the bare id the 5 s price", () => {
-    for (let n = 4; n <= 30; n++) expect(STATIC_CREDIT_COSTS[`magi-2:${n}s:1080p`], `${n}s`).toBe(50 * n)
+  it("lists 40 credits a second, 4-30 s, the bare id the 5 s price", () => {
+    for (let n = 4; n <= 30; n++) expect(STATIC_CREDIT_COSTS[`magi-2:${n}s:1080p`], `${n}s`).toBe(40 * n)
     expect(STATIC_CREDIT_COSTS["magi-2"]).toBe(STATIC_CREDIT_COSTS["magi-2:5s:1080p"])
-    expect(STATIC_CREDIT_COSTS["magi-2:5s:1080p"]).toBe(250)
+    expect(STATIC_CREDIT_COSTS["magi-2:5s:1080p"]).toBe(200)
   })
 
   it("a route quote of N output seconds at factor 1 is the N-second row, base and charged", () => {
@@ -166,15 +166,17 @@ describe("MAGI-2 on the route: the listed rows are what a no-reference run is he
       expect(q.baseCredits, id).toBe(STATIC_CREDIT_COSTS[id])
       expect(q.chargedCredits, id).toBe(applyServiceMarkup(STATIC_CREDIT_COSTS[id]!, docsSettings, id))
     }
-    // The 5 s run: 250 base, 275 charged at a 10% markup.
+    // The 5 s run: 200 base, 220 charged at a 10% markup; 10 s: 400 and 440.
     const five = routedQuote({ service: service(() => ({ billedSeconds: 5, usd: perSecondUsd * 5 })), request: magi, priceId: "magi-2:5s:1080p", factorKey: "k", factors: {}, settings: docsSettings })
-    expect(five).toMatchObject({ baseCredits: 250, chargedCredits: 275 })
+    expect(five).toMatchObject({ baseCredits: 200, chargedCredits: 220 })
+    const ten = routedQuote({ service: service(() => ({ billedSeconds: 10, usd: perSecondUsd * 10 })), request: { ...magi, durationSec: 10, outputSec: 10 }, priceId: "magi-2:10s:1080p", factorKey: "k", factors: {}, settings: docsSettings })
+    expect(ten).toMatchObject({ baseCredits: 400, chargedCredits: 440 })
   })
 
-  it("worked example: 5 s of output with a 3 s reference video bills 8 seconds — the 8 s row's price", () => {
-    const q = routedQuote({ service: service(() => ({ billedSeconds: 8, usd: perSecondUsd * (5 + 3) })), request: { ...magi, durationSec: 5, outputSec: 5, referenceVideoUrls: ["https://cdn.example/r.mp4"], referenceVideoDurationsSec: [3] }, priceId: "magi-2:5s:1080p", factorKey: "k", factors: {}, settings: docsSettings })
-    expect(q.baseCredits).toBe(STATIC_CREDIT_COSTS["magi-2:8s:1080p"])
-    expect(q).toMatchObject({ baseCredits: 400, chargedCredits: 440 })
+  it("worked example: 5 s of output with a 3 s reference video bills its 5 output seconds — the 5 s row's price", () => {
+    const q = routedQuote({ service: service(() => ({ billedSeconds: 5, usd: perSecondUsd * 5 })), request: { ...magi, durationSec: 5, outputSec: 5, referenceVideoUrls: ["https://cdn.example/r.mp4"], referenceVideoDurationsSec: [3] }, priceId: "magi-2:5s:1080p", factorKey: "k", factors: {}, settings: docsSettings })
+    expect(q.baseCredits).toBe(STATIC_CREDIT_COSTS["magi-2:5s:1080p"])
+    expect(q).toMatchObject({ baseCredits: 200, chargedCredits: 220 })
   })
 })
 

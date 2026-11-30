@@ -1,7 +1,7 @@
 ---
 node_type: generate-video
-generated_at: 2026-11-29T23:49:45.656Z
-generated_from: 9d1aee2216
+generated_at: 2026-11-30T10:42:14.262Z
+generated_from: d466077f08
 ---
 
 # Generate Video
@@ -620,6 +620,7 @@ Prompt structure (KIE contract guidance): describe the subjects, the action, the
 
 **Length and constraints**
 - Whole seconds from 4 to 30 (default 5), always 1080p.
+- Priced per second of output video: reference images, videos and audio do not change the price.
 - There is no negative prompt: state camera moves and anything to avoid in the prompt itself. There is no seed either: each run is a new take.
 
 Source: KIE MAGI-2 market contracts (magi-2/text-to-video, magi-2/image-to-video,

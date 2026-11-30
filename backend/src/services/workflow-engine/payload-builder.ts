@@ -7,7 +7,6 @@ import { aiAvatarCreditIdOf, switchXQuoteCreditId } from "../../lib/probed-credi
 import { buildSpeakerFramesPayload } from "./speaker-frames-payload.js"
 import { DUBBING_VOICE_LOCK_MESSAGE, dubbingModelIdentifier } from "../../lib/dubbing-model.js"
 import { retiredEditProviderReason } from "../../lib/retired-edit-providers.js"
-import { tailRecipeSeconds } from "../../lib/extend-recipe.js"
 import { SUNO_WAV_DEMUCS_MESSAGE, SUNO_WAV_NO_STEM_IDS_MESSAGE, SUNO_WAV_STEM_CODE } from "../../lib/suno-id-source.js"
 import { pixverseExtendPromptProblem, pixverseExtendSeconds } from "../../lib/extend-native.js"
 import { imageCollageCreditModelIdentifier } from "../../lib/image-collage-credit-id.js"
@@ -76,8 +75,6 @@ import {
   videoOverlayCompositionKey,
   videoOverlaySlotSources,
   type VideoOverlayNodeFields,
-  uiAspectRatioFill,
-  uiResolutionFill,
   type FrameFit,
   type FrameDelivery,
   characterReferencesFromWired,
@@ -90,7 +87,6 @@ import {
   defaultImageModel,
   pricedSentImages,
   IMAGE_MODEL_ROLE_DEFAULTS,
-  isSeedanceDraftCapable,
   SEEDANCE_DRAFT_FINALIZE_PROVIDER,
   type SourceImageSize,
   MODEL_CATALOG,
@@ -131,21 +127,17 @@ import {
   videoToVideoClipRateOf,
   videoToVideoSentResolution,
   lipSyncAudioRateOf,
-  isSeedanceLipSyncProvider,
   referenceAudioLipSyncCreditId,
   isDrivingAudioLipSyncProvider,
   drivingAudioLipSyncResolution,
   drivingAudioQuoteId,
-  seedanceLipSyncResolution,
   resolveCinematicCreditId,
   buildVideoAnalysisCreditId,
   buildVideoAuditCreditId,
   validateAiAvatarPayload,
   validateCinematicAvatarPayload,
   speedRampCreditId,
-  seedanceVideoEditCreditId,
   tailExtendCreditId,
-  tailExtendResolution,
   pixverseExtendCreditId,
   grokExtendCreditId,
   grokExtendSeconds,
@@ -190,8 +182,6 @@ import {
   isPixverseExtendProvider,
   isGrokExtendProvider,
   canonicalVideoProvider,
-  SEEDANCE_VIDEO_EDIT_SHAPE,
-  SEEDANCE_VIDEO_EDIT_TASK_TYPE,
   listedSeedanceTaskType,
   isMinimaxH3Provider,
   isWan3Provider,
@@ -265,6 +255,7 @@ import { normalizeCollageLabels } from "../../providers/image/collage-badges.js"
 
 // Shared logic from packages/shared — single source of truth
 import { resolveVideoRequestNorm } from "../../lib/video-request-norm.js"
+import { lipSyncRunResolution, seedanceDraftField, seedanceVideoEditRun, tailExtendRunLevers, videoGenerationRunLevers, videoGenerationRunNorm } from "../../lib/video-run-levers.js"
 import { videoCreditIdOf, type VideoCreditIdArgs } from "../../lib/video-credit-id.js"
 import { LEGACY_VIDEO_NODE_DEFAULT_PROVIDER } from "../../lib/generated-video-length.js"
 import {
@@ -799,16 +790,6 @@ export function assertRequiredMediaInputs(
 /** The three cases that keep their own node-specific wording still carry the
  *  same coded shape as the table guard, so a caller can branch on `code`
  *  regardless of which of the two refusals fired. Message is unchanged. */
-/**
- * The `draft` key a Seedance generation payload carries: `{ draft: true }` only
- * for a draft-capable model whose node asks for a draft (the worker sets the
- * provider flag, and the finalize gate reads `input_data.draft` off the job);
- * nothing otherwise, so every other payload is byte-identical.
- */
-function seedanceDraftField(provider: string | undefined, draft: unknown): { draft?: true } {
-  return draft === true && isSeedanceDraftCapable(provider) ? { draft: true } : {}
-}
-
 /**
  * Whether a video node's run plays its first reference audio clip as the
  * soundtrack (@nodaro/shared `audioSoundtrackActive`) — that clip is then a
@@ -4329,18 +4310,9 @@ function buildPayloadOf(
       })
       // Normalize the SAME values the branch already emits — the ui-fill is the
       // effective request for an untouched node (video-ui-defaults.ts), so
-      // normalizing raw `data.*` would erase it (R5).
-      const i2vNorm = resolveVideoRequestNorm({
-        provider,
-        aspectRatio: (data.aspectRatio as string | undefined) ?? uiAspectRatioFill(provider),
-        resolution: (data.resolution as string | undefined) ?? uiResolutionFill(provider),
-        duration: data.duration as number | string | undefined,
-        draft: data.draft === true,
-        // The frame rate (LTX 2.5; nothing for a model without the setting):
-        // the same reading the routes and the KIE runner take, so the length
-        // its cap allows is the one priced and sent.
-        fps: data.fps,
-      })
+      // normalizing raw `data.*` would erase it (R5). One builder with the
+      // estimates that price this run (lib/video-run-levers.ts).
+      const i2vNorm = videoGenerationRunNorm(provider, data)
       if (i2vNorm.adjustments.length > 0) {
         console.warn(
           `[payload-builder] ${node.id} (${provider}): ` +
@@ -4378,23 +4350,15 @@ function buildPayloadOf(
           audioUrl: resolvedInputs.audioUrl,
           prompt: i2vPrompt,
           provider,
-          duration: i2vNorm.duration ?? data.duration,
           mode: data.mode ?? data.kling3Mode,
-          sound: data.sound ?? data.kling3Sound,
-          generateAudio: data.generateAudio,
           negativePrompt: data.negativePrompt,
           cfgScale: data.cfgScale,
-          // Seedance 2 / MiniMax H3 config pickers render defaults in the UI
-          // without persisting them to data until the user explicitly picks,
-          // so untouched nodes submitted aspectRatio / resolution undefined.
-          // Fill the defaults here so the request matches the UI. (H3 has no
-          // resolution lever — its catalog declares no resolutions, so the
-          // resolution fallback stays undefined by construction.)
-          aspectRatio: i2vNorm.aspectRatio,
-          resolution: i2vNorm.resolution,
-          ...(i2vNorm.fps !== undefined ? { fps: i2vNorm.fps } : {}),
-          ...seedanceDraftField(provider, data.draft),
-          seed: data.seed,
+          // The length, sound, ratio, resolution, frame rate, draft, seed and the
+          // web-search / NSFW switches, as one builder shapes them
+          // (lib/video-run-levers.ts). (H3 has no resolution lever — its catalog
+          // declares no resolutions, so the resolution fallback stays undefined
+          // by construction.)
+          ...videoGenerationRunLevers(provider, data, i2vNorm),
           cameraFixed: data.cameraFixed,
           multiShot: data.multiShot,
           shots: data.shots,
@@ -4414,8 +4378,6 @@ function buildPayloadOf(
           // priced on that clip's measured length — node-executor measures it and re-prices the run before the hold.
           ...(isDrivingAudioRun(provider, resolvedInputs.referenceAudioUrls?.length ?? 0) ? { drivingAudioPending: true } : {}),
           audioSoundtrack: data.audioSoundtrack,
-          webSearch: data.webSearch,
-          nsfwChecker: data.nsfwChecker,
           // VEO uses its REFERENCE_2_VIDEO endpoint when the user picked
           // reference mode OR when reference images are wired (without this
           // refs-present arm, refs attached to a VEO i2v node were silently
@@ -4505,17 +4467,7 @@ function buildPayloadOf(
       }
       // See the i2v note above (R5): the ui-fill is the effective request for an
       // untouched node, so it is what gets normalized — never raw `data.*`.
-      const t2vNorm = resolveVideoRequestNorm({
-        provider,
-        aspectRatio: (data.aspectRatio as string | undefined) ?? uiAspectRatioFill(provider),
-        resolution: (data.resolution as string | undefined) ?? uiResolutionFill(provider),
-        duration: data.duration as number | string | undefined,
-        draft: data.draft === true,
-        // The frame rate (LTX 2.5; nothing for a model without the setting):
-        // the same reading the routes and the KIE runner take, so the length
-        // its cap allows is the one priced and sent.
-        fps: data.fps,
-      })
+      const t2vNorm = videoGenerationRunNorm(provider, data)
       if (t2vNorm.adjustments.length > 0) {
         console.warn(
           `[payload-builder] ${node.id} (${provider}): ` +
@@ -4540,22 +4492,15 @@ function buildPayloadOf(
           jobId,
           prompt: t2vPrompt,
           provider,
-          duration: t2vNorm.duration ?? data.duration,
           mode: data.mode ?? data.kling3Mode,
-          sound: data.sound ?? data.kling3Sound,
-          // See i2v note above — Seedance 2 / MiniMax H3 UI default fallbacks.
-          aspectRatio: t2vNorm.aspectRatio,
+          // See i2v note above: one builder for the levers (lib/video-run-levers.ts).
+          ...videoGenerationRunLevers(provider, data, t2vNorm),
           negativePrompt: data.negativePrompt,
           cfgScale: data.cfgScale,
           multiShot: data.multiShot,
           shots: data.shots,
           elements: data.elements,
           removeWatermark: data.removeWatermark,
-          seed: data.seed,
-          resolution: t2vNorm.resolution,
-          ...(t2vNorm.fps !== undefined ? { fps: t2vNorm.fps } : {}),
-          ...seedanceDraftField(provider, data.draft),
-          generateAudio: data.generateAudio,
           referenceImageUrls: t2vReferenceImageUrls,
           referenceVideoUrls: resolvedInputs.referenceVideoUrls,
           referenceAudioUrls: resolvedInputs.referenceAudioUrls,
@@ -4563,8 +4508,6 @@ function buildPayloadOf(
           // priced on that clip's measured length — node-executor measures it and re-prices the run before the hold.
           ...(isDrivingAudioRun(provider, resolvedInputs.referenceAudioUrls?.length ?? 0) ? { drivingAudioPending: true } : {}),
           audioSoundtrack: data.audioSoundtrack,
-          webSearch: data.webSearch,
-          nsfwChecker: data.nsfwChecker,
           enableTranslation: data.enableTranslation,
           ...scene3DWarningsField({ references: t2vScene3D, node, buildCtx, data, provider }),
           usageLogId,
@@ -4896,17 +4839,7 @@ function buildPayloadOf(
       // models (Grok Imagine 1, Wan 2.6/2.7) whose mode variants could declare
       // different lists. And the fill is what gets normalized, never raw
       // `data.*` — normalizing raw data would erase the fill (R5).
-      const gvNorm = resolveVideoRequestNorm({
-        provider: resolvedProvider,
-        aspectRatio: (data.aspectRatio as string | undefined) ?? uiAspectRatioFill(resolvedProvider),
-        resolution: (data.resolution as string | undefined) ?? uiResolutionFill(resolvedProvider),
-        duration: data.duration as number | string | undefined,
-        draft: data.draft === true,
-        // The frame rate (LTX 2.5; nothing for a model without the setting):
-        // the same reading the routes and the KIE runner take, so the length
-        // its cap allows is the one priced and sent.
-        fps: data.fps,
-      })
+      const gvNorm = videoGenerationRunNorm(resolvedProvider, data)
       if (gvNorm.adjustments.length > 0) {
         console.warn(
           `[payload-builder] ${node.id} (${resolvedProvider}): ` +
@@ -4984,19 +4917,14 @@ function buildPayloadOf(
           ...(isDrivingAudioRun(resolvedProvider, resolvedInputs.referenceAudioUrls?.length ?? 0) ? { drivingAudioPending: true } : {}),
           audioUrl: resolvedInputs.audioUrl,
           ...scene3DWarningsField({ references: gvScene3D, node, buildCtx, data, provider: resolvedProvider }),
-          duration: gvNorm.duration ?? data.duration,
           mode: data.mode ?? data.kling3Mode,
-          sound: data.sound ?? data.kling3Sound,
-          generateAudio: data.generateAudio,
           cfgScale: data.cfgScale,
-          // Seedance 2 config pickers render defaults in the UI without
-          // persisting them to data until the user explicitly picks; fill
-          // them in here so the worker request matches the visible UI state.
-          aspectRatio: gvNorm.aspectRatio,
-          resolution: gvNorm.resolution,
-          ...(gvNorm.fps !== undefined ? { fps: gvNorm.fps } : {}),
-          ...seedanceDraftField(resolvedProvider, data.draft),
-          seed: data.seed,
+          // The length, sound, ratio, resolution, frame rate, draft, seed and
+          // the web-search / NSFW switches: one builder with the estimates that
+          // price this run (lib/video-run-levers.ts). Seedance 2 config pickers
+          // render defaults in the UI without persisting them to data until the
+          // user explicitly picks; its fills make the request match the UI.
+          ...videoGenerationRunLevers(resolvedProvider, data, gvNorm),
           cameraFixed: data.cameraFixed,
           multiShot: data.multiShot,
           shots: data.shots,
@@ -5009,8 +4937,6 @@ function buildPayloadOf(
           grokMode: data.grokMode,
           videoSize: data.videoSize,
           removeWatermark: data.removeWatermark,
-          webSearch: data.webSearch,
-          nsfwChecker: data.nsfwChecker,
           generationType,
           loopTrim: data.loopTrim,
           // Start/end frame handling. Read straight off the node (an unset node
@@ -5556,38 +5482,26 @@ function buildPayloadOf(
           ? [resolvedInputs.referenceImageUrls]
           : Array.isArray(resolvedInputs.referenceImageUrls) ? (resolvedInputs.referenceImageUrls as string[]) : []
         const editImageUrls = [...wiredImages, ...editMention.additionalUrls.filter((u) => !wiredImages.includes(u))]
-        const editNorm = resolveVideoRequestNorm({
-          provider: v2vProvider,
-          aspectRatio: SEEDANCE_VIDEO_EDIT_SHAPE.aspectRatio,
-          // The node's one resolution field (`v2vResolution`) serves every provider.
-          resolution: (data.v2vResolution as string | undefined) ?? uiResolutionFill(v2vProvider),
-          duration: SEEDANCE_VIDEO_EDIT_SHAPE.duration,
-          draft: data.draft === true,
-        })
+        // The edit shape (Auto length, adaptive ratio), the node's one
+        // resolution field and its draft toggle, and the REQUESTED edit task
+        // type (the executor resolves it once the clip is measured,
+        // lib/seedance-task-type-stamp.ts): ONE builder, shared with the
+        // server's estimates of this run (lib/video-run-levers.ts).
+        const edit = seedanceVideoEditRun(data)!
         return {
           jobName: "text-to-video",
           queueName: "video-generation",
           // ONE builder, shared with the pre-run estimator and both FE quote
           // sites — a quote that disagrees with this reserve is the documented
           // price_not_configured / blank-pill trap.
-          modelIdentifier: seedanceVideoEditCreditId(v2vProvider, editNorm.resolution),
+          modelIdentifier: edit.modelIdentifier,
           payload: {
             jobId,
             prompt: editMention.prompt,
-            provider: v2vProvider,
-            duration: SEEDANCE_VIDEO_EDIT_SHAPE.duration,
-            aspectRatio: SEEDANCE_VIDEO_EDIT_SHAPE.aspectRatio,
-            resolution: editNorm.resolution,
-            ...seedanceDraftField(v2vProvider, data.draft),
-            generateAudio: data.generateAudio as boolean | undefined,
-            seed: data.seed as number | undefined,
+            ...edit.levers,
             referenceVideoUrls: editVideoUrl ? [editVideoUrl] : undefined,
             referenceImageUrls: editImageUrls.length > 0 ? editImageUrls : undefined,
             referenceAudioUrls: resolvedInputs.referenceAudioUrls,
-            // REQUESTED, as the route requests it: the executor resolves it
-            // once the clip is measured (lib/seedance-task-type-stamp.ts), and
-            // it moves nothing priced here (the edit shape is already its own).
-            referenceTaskType: SEEDANCE_VIDEO_EDIT_TASK_TYPE,
             usageLogId,
           },
         }
@@ -5851,7 +5765,6 @@ function buildPayloadOf(
       // The Seedance 2 family: its plain 8-second row at the resolution the run
       // sends (decided 2026-11-16; `seedanceLipSyncCreditId`, the route's own).
       // MiniMax Hailuo 3 holds `minimax-h3:8s`, the route's row (decided 2026-11-16).
-      const seedanceLipSync = isSeedanceLipSyncProvider(provider)
       const lipSyncIdentifier = referenceAudioLipSyncCreditId(provider, data.resolution)
         ?? (provider === "infinitalk" ? `infinitalk:${lipSyncResolution}` : provider)
       return {
@@ -5865,7 +5778,8 @@ function buildPayloadOf(
           audioUrl: resolvedInputs.audioUrl || data.audioUrl,
           prompt: applyPromptAffixes((resolvedInputs.prompt || data.prompt) as string | undefined, readPromptAffixes(data), refMap) || "A person talking naturally",
           provider,
-          resolution: seedanceLipSync ? seedanceLipSyncResolution(provider, data.resolution) : data.resolution,
+          // One reading with the server's estimates of this run (lib/video-run-levers.ts).
+          resolution: lipSyncRunResolution(provider, data.resolution),
           audioDurationSec: typeof data.audioDurationSec === "number" ? data.audioDurationSec : undefined,
           guidanceScale: data.guidanceScale,
           inferenceSteps: data.inferenceSteps,
@@ -6297,6 +6211,9 @@ function buildPayloadOf(
         if (isGeminiOmniExtendProvider(tailProvider) && !prompt?.trim()) {
           throw new Error(`prompt (what happens next) is required for ${tailProvider}`)
         }
+        // The model it runs as, the length and the resolution the row is priced
+        // at: one builder with the server's estimates of this run (lib/video-run-levers.ts).
+        const sent = tailExtendRunLevers(data)!
         return {
           jobName: "extend-video",
           queueName: "video-generation",
@@ -6312,12 +6229,12 @@ function buildPayloadOf(
               : tailExtendCreditId(tailProvider, duration, resolution),
           payload: {
             jobId,
-            provider: tailProvider,
+            provider: sent.provider,
             video: resolvedInputs.videoUrl || data.videoUrl,
             prompt,
-            duration: tailRecipeSeconds(tailProvider, duration),
-            resolution: tailExtendResolution(tailProvider, resolution),
-            generateAudio: data.generateAudio,
+            duration: sent.duration,
+            resolution: sent.resolution,
+            generateAudio: sent.generateAudio,
             usageLogId,
           },
         }

@@ -189,8 +189,49 @@ describe("POST /v1/credits/seedance-ref-estimate", () => {
       const res = await post(payload)
       expect(res.statusCode).toBe(200)
       const row = applyServiceMarkup(STATIC_CREDIT_COSTS["magi-2:5s:1080p"]!, settings.value as Parameters<typeof applyServiceMarkup>[1], "magi-2:5s:1080p")
-      expect(row).toBe(275)
+      expect(row).toBe(220)
       expect(res.json().data).toEqual({ credits: row, min: row, exact: true })
+    }
+  })
+
+  it("MAGI-2 on the alternate route: priced on its output alone, whatever its clips (a seed ignored)", async () => {
+    const { setPluginServices, _resetPluginServicesForTests } = await import("../../../lib/private-plugins/services-registry.js")
+    const { _resetAlternateRoutePricesForTests } = await import("../../../lib/alternate-route-prices.js")
+    const { defaultVideoRoutePolicy } = await import("../../../lib/video-route-policy.js")
+    const { creditsToUsd } = await import("@nodaro/shared/credits")
+    const asked: Array<{ outputSec: number; referenceVideoDurationsSec: readonly number[] }> = []
+    _resetPluginServicesForTests()
+    _resetAlternateRoutePricesForTests()
+    setPluginServices({
+      alternateRoutes: {
+        accepts: () => ({ routeId: "r1" }),
+        capable: (model) => model === "magi-2",
+        start: async () => ({ taskRef: "t" }),
+        poll: async () => ({ state: "running" }),
+        prices: () => [{ id: "magi-2:5s:1080p", usd: creditsToUsd(200) }],
+        quote: () => null,
+        // A route that would bill reference seconds if it were asked about any: none is sent.
+        quotePlan: (plan) => {
+          asked.push({ outputSec: plan.outputSec, referenceVideoDurationsSec: plan.referenceVideoDurationsSec })
+          const billed = plan.outputSec + plan.referenceVideoDurationsSec.reduce((a, b) => a + b, 0)
+          return { routeId: "r1", billedSeconds: billed, usd: creditsToUsd(40) * billed }
+        },
+      },
+    })
+    settings.value = { cost_markup_percent: 10, video_route_policy: { ...defaultVideoRoutePolicy(), models: { "magi-2": { route: "alternate" } } } }
+    try {
+      for (const payload of [
+        { provider: "magi-2", duration: 5, referenceVideoUrls: [CLIP_4], routeService: "text-to-video" },
+        { provider: "magi-2", duration: 5, referenceVideoUrls: [], unknownReferenceVideos: 1, seed: 42, routeService: "text-to-video" },
+      ]) {
+        const res = await post(payload)
+        expect(res.statusCode, JSON.stringify(res.json())).toBe(200)
+        expect(res.json().data).toEqual({ credits: 220, min: 220, exact: true })
+      }
+      expect(asked.every((a) => a.outputSec === 5 && a.referenceVideoDurationsSec.length === 0)).toBe(true)
+    } finally {
+      _resetPluginServicesForTests()
+      _resetAlternateRoutePricesForTests()
     }
   })
 

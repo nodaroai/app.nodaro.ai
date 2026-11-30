@@ -1,6 +1,6 @@
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
-import { useSeedanceRefQuote } from "@/hooks/use-model-credit-cost"
-import { seedanceRefQuoteKeyFor } from "@/lib/seedance-ref-quote"
+import { useSeedanceRefQuoteState } from "@/hooks/use-model-credit-cost"
+import { parseSeedanceRefQuoteKey, seedanceRefQuoteKey, seedanceRefQuoteKeyFor } from "@/lib/seedance-ref-quote"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
 
 /** What a video node shows for its price. */
@@ -28,16 +28,39 @@ export function runButtonCreditOverride(
 }
 
 /**
+ * What stands in for a run quote that failed for a moment (a rate limit, a
+ * server or network failure), from the request its key names:
+ *   - a run that sends no reference clip: its row price (`row`), the price the
+ *     node lists for these settings;
+ *   - a run with reference clips asked of `/v1/quote` (a routable model's
+ *     Run): the same request's reference-video estimate, which needs no prompt
+ *     (`fallbackKey`) — never the row, which is below what such a run holds;
+ *   - any other: nothing (no figure).
+ */
+export function transientQuoteFallback(quoteKey: string): { row: true } | { fallbackKey: string } | undefined {
+  const request = parseSeedanceRefQuoteKey(quoteKey)
+  if (!request) return undefined
+  const sendsClips = request.referenceVideoUrls.length > 0 || (request.unknownReferenceVideos ?? 0) > 0 || !!request.soundtrackAudioUrl || request.unknownSoundtrack === true
+  if (!sendsClips) return { row: true }
+  if (!request.runQuote) return undefined
+  const { runQuote: _run, ...estimate } = request
+  return { fallbackKey: seedanceRefQuoteKey(estimate) }
+}
+
+/**
  * The price a Generate Video / Video to Video node shows. A Seedance run with
  * reference video(s) is billed input + output seconds, so it is priced by the
- * server from the probed clips (`useSeedanceRefQuote`) — exactly what a run of
- * this node reserves:
+ * server from the probed clips (`useSeedanceRefQuoteState`) — exactly what a
+ * run of this node reserves:
  *
  * - quote exact → that figure, on the node and the Run button;
  * - a clip not produced yet → the range "shortest clip – worst case" on the
  *   node (priced by the video's length) and the worst case on the Run button;
- * - quote loading or refused → no figure at all, rather than a row price below
- *   what the run reserves.
+ * - quote loading, or refused by the server → no figure at all, rather than a
+ *   row price below what the run reserves;
+ * - quote failed for a moment → `transientQuoteFallback`: the row price for a
+ *   run with no reference clip, the prompt-free reference-video estimate of a
+ *   run with clips. Never a figure for other settings: each key's own answer.
  *
  * Any other node keeps `rowCredits`, its credit id's row price.
  */
@@ -46,9 +69,15 @@ export function useNodeVideoPrice(nodeId: string, rowCredits: number): NodeVideo
     const node = s.nodes.find((n) => n.id === nodeId)
     return node ? seedanceRefQuoteKeyFor(node as WorkflowNode, s.nodes as WorkflowNode[], s.edges as WorkflowEdge[]) : undefined
   })
-  const quote = useSeedanceRefQuote(quoteKey)
+  const { quote, failure } = useSeedanceRefQuoteState(quoteKey)
+  const fallback = failure === "transient" && quoteKey !== undefined ? transientQuoteFallback(quoteKey) : undefined
+  const fallbackQuote = useSeedanceRefQuoteState(fallback && "fallbackKey" in fallback ? fallback.fallbackKey : undefined).quote
   if (quoteKey === undefined) return { credits: rowCredits, creditsRange: undefined, runCredits: rowCredits, quoted: false }
-  if (!quote) return { credits: undefined, creditsRange: undefined, runCredits: 0, quoted: true }
-  if (quote.exact) return { credits: quote.credits, creditsRange: undefined, runCredits: quote.credits, quoted: true }
-  return { credits: undefined, creditsRange: { min: quote.min, max: quote.credits }, runCredits: quote.credits, quoted: true }
+  const shown = quote ?? fallbackQuote
+  if (!shown) {
+    if (fallback && "row" in fallback) return { credits: rowCredits, creditsRange: undefined, runCredits: rowCredits, quoted: true }
+    return { credits: undefined, creditsRange: undefined, runCredits: 0, quoted: true }
+  }
+  if (shown.exact) return { credits: shown.credits, creditsRange: undefined, runCredits: shown.credits, quoted: true }
+  return { credits: undefined, creditsRange: { min: shown.min, max: shown.credits }, runCredits: shown.credits, quoted: true }
 }

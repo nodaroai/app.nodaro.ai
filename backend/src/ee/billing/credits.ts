@@ -1,7 +1,8 @@
 import { isMissingFunctionError } from "../../lib/postgrest-errors.js"
 import { retryCreditTransaction } from "./credit-transaction-retry.js"
 import { pluginServicesLoaded } from "../../lib/private-plugins/services-registry.js"
-import { routedEstimateData } from "./routed-estimate-inputs.js"
+import { routableExtendSource, routedEstimateRun } from "./routed-estimate-inputs.js"
+import { routedWorkflowVideoAddonBase } from "../../lib/loop-trim-addon.js"
 import {
   usdToCredits,
   buildLipSyncCreditId,
@@ -205,7 +206,8 @@ import { RouteCannotTakeRequestError } from "../../lib/video-route-refusal.js"
 import { anyModelRouted } from "../../lib/video-route-policy.js"
 import { routeListingSource } from "../../lib/alternate-route-prices.js"
 import { HOST_ROUTES_PER_MODEL } from "../../lib/video-route-host.js"
-import { refVideoClipSources, seedanceDraftFinalizeEstimateCredits, seedanceFinalizeDraftQuoteOf, seedanceRefVideoEstimateCredits, seedanceRefVideoEstimateInput, unpricedWiredClip } from "./seedance-ref-video-estimate.js"
+import { seedanceDraftFinalizeEstimateCredits, seedanceFinalizeDraftQuoteOf, seedanceRefVideoEstimateCredits } from "./seedance-ref-video-estimate.js"
+import { refVideoClipSources, unpricedWiredClip } from "./seedance-ref-video-estimate-input.js"
 import { uploadClipSec, withUploadClipLengths } from "./upload-clip-lengths.js"
 import { listingCeiling, listingFieldDomains, listingOpenValueNodeIds } from "./listing-range.js"
 import { dubbingModelIdentifier } from "../../lib/dubbing-model.js"
@@ -704,7 +706,7 @@ export interface StorageProfile {
 // The class lives in a leaf module (price-not-configured.ts) so the routed
 // pricing modules this one loads can throw it without importing it back.
 import { PriceNotConfiguredError } from "./price-not-configured.js"
-import { registeredRoutedNodeEstimators } from "./routed-node-estimators.js"
+import { registeredRoutedNodeEstimators, type RoutedNodeEstimateArgs } from "./routed-node-estimators.js"
 export { PriceNotConfiguredError }
 
 // ============================================================
@@ -1822,20 +1824,21 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "vidu-q4:13s:4k": 2030, "vidu-q4:14s:4k": 2190, "vidu-q4:15s:4k": 2340, "vidu-q4:16s:4k": 2500,
   // ── MAGI-2 (KIE magi-2/text-to-video + image-to-video + reference-to-video) ──
   //    ONE per-second ladder for all three task models, for sound on or off and
-  //    whatever references a run carries: credits = 50 × seconds (repriced
-  //    2026-11-30, migration 881 — the listed price of a routed run with no
-  //    reference video, which the alternate route bills at the same rule).
-  //    1080p is the only resolution. ONE ROW PER SECOND across 4-30s — the tier
-  //    lookup snaps UP and falls back to the LAST tier. The bare id is the
-  //    DEFAULT render (5s @ 1080p, the catalog's defaultDuration). Change these
-  //    only with their model_pricing migration.
-  "magi-2": 250,                  // (5s 1080p default render)
-  "magi-2:4s:1080p": 200, "magi-2:5s:1080p": 250, "magi-2:6s:1080p": 300, "magi-2:7s:1080p": 350, "magi-2:8s:1080p": 400,
-  "magi-2:9s:1080p": 450, "magi-2:10s:1080p": 500, "magi-2:11s:1080p": 550, "magi-2:12s:1080p": 600, "magi-2:13s:1080p": 650,
-  "magi-2:14s:1080p": 700, "magi-2:15s:1080p": 750, "magi-2:16s:1080p": 800, "magi-2:17s:1080p": 850, "magi-2:18s:1080p": 900,
-  "magi-2:19s:1080p": 950, "magi-2:20s:1080p": 1000, "magi-2:21s:1080p": 1050, "magi-2:22s:1080p": 1100, "magi-2:23s:1080p": 1150,
-  "magi-2:24s:1080p": 1200, "magi-2:25s:1080p": 1250, "magi-2:26s:1080p": 1300, "magi-2:27s:1080p": 1350, "magi-2:28s:1080p": 1400,
-  "magi-2:29s:1080p": 1450, "magi-2:30s:1080p": 1500,
+  //    whatever references a run carries: credits = 40 × seconds of output
+  //    video (repriced 2026-11-30, migration 881 — the listed price of a run on
+  //    the alternate route, which bills a run's output seconds only: reference
+  //    images, videos and audio add nothing). 1080p is the only resolution.
+  //    ONE ROW PER SECOND across 4-30s — the tier lookup snaps UP and falls back
+  //    to the LAST tier. The bare id is the DEFAULT render (5s @ 1080p, the
+  //    catalog's defaultDuration). Change these only with their model_pricing
+  //    migration.
+  "magi-2": 200,                  // (5s 1080p default render)
+  "magi-2:4s:1080p": 160, "magi-2:5s:1080p": 200, "magi-2:6s:1080p": 240, "magi-2:7s:1080p": 280, "magi-2:8s:1080p": 320,
+  "magi-2:9s:1080p": 360, "magi-2:10s:1080p": 400, "magi-2:11s:1080p": 440, "magi-2:12s:1080p": 480, "magi-2:13s:1080p": 520,
+  "magi-2:14s:1080p": 560, "magi-2:15s:1080p": 600, "magi-2:16s:1080p": 640, "magi-2:17s:1080p": 680, "magi-2:18s:1080p": 720,
+  "magi-2:19s:1080p": 760, "magi-2:20s:1080p": 800, "magi-2:21s:1080p": 840, "magi-2:22s:1080p": 880, "magi-2:23s:1080p": 920,
+  "magi-2:24s:1080p": 960, "magi-2:25s:1080p": 1000, "magi-2:26s:1080p": 1040, "magi-2:27s:1080p": 1080, "magi-2:28s:1080p": 1120,
+  "magi-2:29s:1080p": 1160, "magi-2:30s:1080p": 1200,
   // ── Kling 4.0 (KIE kling-4.0/reference-to-video + kling-4.0/keyframe-to-video) ──
   //    Two ids, one per endpoint, ONE ROW PER SECOND across 3-30s at 720p /
   //    1080p (4K below): credits = KIE cr/s × seconds × 2.5, rounded UP to the next 10
@@ -4018,8 +4021,7 @@ export interface ChargedPriceTable {
   /** True for an id whose model the admin routed (its listed price is the route's, as it is: a `-ref` row is a whole-run price, never a per-second rate). */
   routes?(identifier: string): boolean
   /** A routed node's price for this request (`estimateRoutedNode`), where this process can quote it. */
-  routedNode?(args: { nodeType: string; data: Record<string, unknown>; priceId: string; referenceVideoDurationsSec?: readonly number[] }):
-    { kind: "route"; credits: number } | { kind: "default" } | { kind: "listed" } | null
+  routedNode?(args: RoutedNodeEstimateArgs): { kind: "route"; credits: number } | { kind: "default" } | { kind: "listed" } | null
   /** The same table with no routing (the default prices), for a node admission keeps on the default route. */
   readonly unrouted?: ChargedPriceTable
   readonly seedanceDrafts?: {
@@ -6214,7 +6216,7 @@ async function estimateRunGraphFigures(
   // With one, the uploaded reference clips of a Seedance reference-video
   // run are probed (cached per URL), as its reservation probes them.
   const prices = hasCredits()
-    ? await withExistingSeedanceDrafts(await withUploadClipLengths(await getChargedPriceTable(), lengthPricedUploads(nodes, edges)), nodes, edges, runRerunIds(nodes, options?.runNodeIds), options?.existingDrafts)
+    ? await withExistingSeedanceDrafts(await withLengthPricedUploads(await getChargedPriceTable(), nodes, edges), nodes, edges, runRerunIds(nodes, options?.runNodeIds), options?.existingDrafts)
     : STATIC_BASE_PRICES
   // UGC graphs (Cloud only): the clip model and length live in the plugin, so the UGC part is priced through
   // its seam (spec 6.8). The UGC nodes, and the nodes downstream of UGC Clip that the seam's figure already
@@ -6767,24 +6769,28 @@ function estimateNodeCredits(
   // while the flag is off: the flat row below, byte for byte.
   const speech = speechEstimate(priced.type, priced.data ?? {}, upstreamSpeechText(priced, nodes, edges ?? [], speechTextCaps ?? {}))
   if (speech) return (chargedCredits(prices, speech.quoteId) ?? chargedCredits(prices, node.type) ?? 0)
-  // A model the admin routed: its own request, priced as its admission holds
-  // it — the route's quote, or the default price where admission keeps it on
-  // the default route. A request not concrete yet keeps the listed price.
-  // Its reference clips are read as a ROUTED run bills them: for every routable
-  // model, MAGI-2 included, whose default price ignores them.
+  // A model the admin routed: the request its run sends — built from the
+  // node's settings by the very builder the workflow run sends
+  // (lib/video-run-levers.ts: a Video to Video edit in the edit's shape, an
+  // extend with its source, the model a node that names none runs) — priced as
+  // its admission holds it: the route's quote (a whole run, never a row's
+  // units), the default price where admission keeps it on the default route,
+  // or admission's own refusal. A request not concrete yet keeps the listed
+  // price. Its reference clips are read as a ROUTED run bills them
+  // (`routedRunBillsReferenceVideoSeconds`: not MAGI-2's, priced on its output alone).
   let routedListed = false
-  if (prices.routedNode && priced.data && typeof priced.data.provider === "string") {
-    const refInput = seedanceRefVideoEstimateInput(node, nodes, edges, prices, "routed")
-    const routedId = getNodeModelIdentifier(priced, {})
+  const routedRun = prices.routedNode ? routedEstimateRun(node, nodes, edges, prices, rerunIds) : undefined
+  if (prices.routedNode && routedRun) {
+    const routedId = getNodeModelIdentifier({ ...priced, data: { ...priced.data, provider: routedRun.run.provider } }, {})
     routedListed = prices.routes?.(routedId) === true
-    const routedPrice = prices.routedNode({
-      nodeType: node.type,
-      data: routedEstimateData(priced, nodes, edges, refInput?.unknownClips),
-      priceId: routedId,
-      ...(refInput ? { referenceVideoDurationsSec: refInput.durationsSec } : {}),
-    })
-    if (routedPrice?.kind === "route") return routedPrice.credits * Math.max(1, unitsOf(node, priced))
+    const routedPrice = prices.routedNode({ ...routedRun, priceId: routedId })
+    if (routedPrice?.kind === "route") return routedPrice.credits
     if (routedPrice?.kind === "default" && prices.unrouted) return estimateNodeCredits(node, nodes, edges, prices.unrouted, speechTextCaps, unitsOf, wires, rerunIds)
+    // Listed (no route loaded here to quote): the listed row, with the run's own
+    // add-on riding on it, as on the route's quote (a seamless-loop trim).
+    const addon = routedPrice?.kind === "listed" ? routedWorkflowVideoAddonBase(routedRun.run.jobType, routedRun.run.levers) : 0
+    const listed = addon > 0 ? chargedCredits(prices, routedId) : undefined
+    if (listed !== undefined) return listed + prices.charge(routedId, addon)
   }
   // A Seedance run with reference video(s) is billed input + output seconds:
   // priced as the reservation prices it, from the clips' probed lengths (the
@@ -7269,17 +7275,31 @@ function videoDepthSource(
 
 /**
  * The upstream nodes whose clip length prices a node of the graph before the
- * run — Seedance reference clips and Video Depth's source. The estimate's
- * pre-pass probes the uploads among them (`withUploadClipLengths`).
+ * run — Seedance reference clips and Video Depth's source, and, where a model
+ * is routed (`prices.routedNode`), the source of an extend a route may take,
+ * which its routed run bills as a reference video. The estimate's pre-pass
+ * probes the uploads among them (`withUploadClipLengths`).
  */
 function lengthPricedUploads(
   nodes: ReadonlyArray<EstimateNode>,
   edges: ReadonlyArray<EstimateEdge> | undefined,
+  routed: boolean,
 ): Array<EstimateNode | undefined> {
   return [
     ...refVideoClipSources(nodes, edges),
     ...nodes.flatMap((n) => (n.type === "video-depth" ? [videoDepthSource(n, nodes, edges)] : [])),
+    ...(routed ? nodes.map((n) => routableExtendSource(n, nodes, edges)) : []),
   ]
+}
+
+/** `prices` with the lengths of the graph's length-priced uploads (`lengthPricedUploads`), except `replaceable` ones. */
+function withLengthPricedUploads(
+  prices: ChargedPriceTable,
+  nodes: ReadonlyArray<EstimateNode>,
+  edges: ReadonlyArray<EstimateEdge> | undefined,
+  replaceable?: ReadonlySet<string>,
+): Promise<ChargedPriceTable> {
+  return withUploadClipLengths(prices, lengthPricedUploads(nodes, edges, prices.routedNode !== undefined), replaceable)
 }
 
 /**
@@ -9123,7 +9143,7 @@ export async function estimateRunSetCreditsWithoutUgc(
 ): Promise<number> {
   const edges = bypassTeleports(nodes, rawEdges)
   const prices = hasCredits()
-    ? await withExistingSeedanceDrafts(await withUploadClipLengths(await getChargedPriceTable(), lengthPricedUploads(nodes, edges)), nodes, edges, runNodeIds, existingDrafts)
+    ? await withExistingSeedanceDrafts(await withLengthPricedUploads(await getChargedPriceTable(), nodes, edges), nodes, edges, runNodeIds, existingDrafts)
     : STATIC_BASE_PRICES
   const covered = new Set(ugcChains(nodes, edges).flatMap((c) => c.members.map((m) => m.id)))
   return sumWorkflowEstimate(nodes, edges, prices, { runNodeIds, ...usecaseExpandFlags(viewer) }, (n) => UGC_NODE_TYPES.has(n.type) || (n.id !== undefined && covered.has(n.id)))
@@ -9303,7 +9323,7 @@ async function listingPricer(
   const replaced = options.publishType === "template" || !options.replaceableMediaNodeIds
     ? new Set(nodes.flatMap((n) => (n.id && n.type === "upload-video" ? [n.id] : [])))
     : options.replaceableMediaNodeIds
-  const prices = hasCredits() ? await withUploadClipLengths(await getChargedPriceTable(), lengthPricedUploads(nodes, edges), replaced) : STATIC_BASE_PRICES
+  const prices = hasCredits() ? await withLengthPricedUploads(await getChargedPriceTable(), nodes, edges, replaced) : STATIC_BASE_PRICES
   const memo: UgcAnswerMemo = new Map()
   // The app inputs its user types with no enumerable domain: a length mapped from one is open.
   const openValues = listingOpenValues(options, nodes)

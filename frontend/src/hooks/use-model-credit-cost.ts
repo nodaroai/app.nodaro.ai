@@ -183,22 +183,51 @@ const HD_DRAFT_LASTING_REFUSALS: ReadonlySet<string> = new Set([
 ])
 
 /**
- * The quote for a Seedance 2 run with reference video(s) — `undefined` while
- * it loads, when it failed (a clip the run would refuse), or with no key.
- * `exact: false` while a clip is not produced yet: `credits` is then the most
- * the run can reserve and `min` the least.
+ * The failures of a quote that say nothing about the request: a rate limit, a
+ * server or network failure (no code at all). Asked again on the next read,
+ * and meanwhile a figure that does not need the answer stands. Every other
+ * failure is the server's answer for the request (a refusal the run gives too).
  */
-export function useSeedanceRefQuote(quoteKey: string | undefined): SeedanceRefQuote | undefined {
+const TRANSIENT_QUOTE_FAILURES: ReadonlySet<string> = new Set(["rate_limit_exceeded", "internal_error", "dedup_race_winner_unresolvable"])
+
+/** Whether a failed quote failed for a moment rather than refusing its request (`TRANSIENT_QUOTE_FAILURES`). */
+export function isTransientQuoteFailure(err: unknown): boolean {
+  const code = refusalCode(err)
+  return code === undefined || TRANSIENT_QUOTE_FAILURES.has(code)
+}
+
+/** A reference-video quote as a price display reads it. */
+export interface SeedanceRefQuoteState {
+  /** The answer for this key (a refetch that failed keeps the key's own earlier answer). */
+  readonly quote: SeedanceRefQuote | undefined
+  /** Why there is no answer: it failed for a moment (`isTransientQuoteFailure`), or the server refused the request. */
+  readonly failure: "transient" | "refused" | undefined
+}
+
+/**
+ * The quote for a Seedance 2 run with reference video(s), and why there is
+ * none — undefined both while it loads and with no key. `exact: false` while
+ * a clip is not produced yet: `credits` is then the most the run can reserve
+ * and `min` the least. Only the key's own answer is ever returned, never one
+ * for other settings.
+ */
+export function useSeedanceRefQuoteState(quoteKey: string | undefined): SeedanceRefQuoteState {
   // Nothing runs on a view-only canvas, so it asks no price.
   const readOnly = useReadOnlyCanvas()
   // The app's one client, named explicitly: the run estimate reads this cache
   // through `getCachedModelCredits`, which has no React context either.
-  const { data, isError } = useQuery({
+  const { data, isError, error } = useQuery({
     ...seedanceRefQuoteQuery(quoteKey ?? ""),
     enabled: !readOnly && !!quoteKey && hasCredits(),
     gcTime: 30 * 60_000,
   }, queryClient)
-  return isError ? undefined : data
+  if (!quoteKey) return { quote: undefined, failure: undefined }
+  return { quote: data, failure: isError && !data ? (isTransientQuoteFailure(error) ? "transient" : "refused") : undefined }
+}
+
+/** {@link useSeedanceRefQuoteState}'s quote: `undefined` while it loads, when it failed, or with no key. */
+export function useSeedanceRefQuote(quoteKey: string | undefined): SeedanceRefQuote | undefined {
+  return useSeedanceRefQuoteState(quoteKey).quote
 }
 
 /** Public model-cost metadata; community builds never request billing data. */
@@ -259,6 +288,8 @@ export async function prefetchModelCreditCosts(models: readonly string[]): Promi
   if (!hasCredits() || models.length === 0) return
   // Reference-video quote keys go to their own endpoint (the server probes the
   // clips); one it refuses (a clip the run would refuse too) is not asked again.
+  // A failure that says nothing about the request (a rate limit, a server or
+  // network failure) is asked again on the next estimate.
   const quotes = models.filter((m) => isSeedanceRefQuoteKey(m) && getCachedModelCredits(m) === undefined && !unpricedModelIds.has(m))
   // So do Seedance 2.5 HD keys: a finalize of a draft not made yet, or of one
   // that exists. Only a lasting refusal is remembered (`HD_*_LASTING_REFUSALS`).
@@ -269,7 +300,9 @@ export async function prefetchModelCreditCosts(models: readonly string[]): Promi
     if (code !== undefined && lasting.has(code)) rememberUnpricedModels([key])
   }
   const quoted = Promise.allSettled([
-    ...quotes.map((key) => queryClient.fetchQuery(seedanceRefQuoteQuery(key)).catch(() => rememberUnpricedModels([key]))),
+    ...quotes.map((key) => queryClient.fetchQuery(seedanceRefQuoteQuery(key)).catch((err: unknown) => {
+      if (!isTransientQuoteFailure(err)) rememberUnpricedModels([key])
+    })),
     ...hdQuotes.map((key) => queryClient.fetchQuery(seedanceHdQuoteQuery(key)).catch(rememberLasting(key, HD_PLAN_LASTING_REFUSALS))),
     ...hdDrafts.map((key) => queryClient.fetchQuery(seedanceHdDraftQuery(parseSeedanceHdDraftKey(key)!)).catch(rememberLasting(key, HD_DRAFT_LASTING_REFUSALS))),
   ])

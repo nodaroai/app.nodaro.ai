@@ -8,7 +8,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
  *    frame joins the reference images — one rule for the quote and the send;
  *  - always 1080p (its one resolution), the snapped whole-second length;
  *  - a seed it still carries is ignored, never a refusal;
- *  - with no reference video, the hold is the listed row (50 credits a second);
+ *  - the hold is the listed row of its output length (40 credits a second):
+ *    the route bills a run's output seconds only, so reference images, videos
+ *    and audio add nothing;
  *  - asked with the formats the send gives its media: an image or audio clip in
  *    a format the send converts (a WebP frame, an M4A clip) is never refused for
  *    it; one nothing converts (a WebM reference video) still is.
@@ -45,6 +47,12 @@ const { _resetAlternateRoutePricesForTests } = await import("../../../lib/altern
 const { defaultVideoRoutePolicy } = await import("../../../lib/video-route-policy.js")
 const { alternateRouteRequestOf } = await import("../../../lib/alternate-route-request.js")
 const { buildMagi2Request } = await import("../../../providers/kie/magi-2.js")
+const { videoNodeRunOf } = await import("../../../lib/video-run-levers.js")
+/** A MAGI-2 Generate Video node's run as an estimate reads it (the workflow run's own levers), with its clips' lengths. */
+const magiRun = (data: Record<string, unknown>, clipsSec: number[] = []) => ({
+  run: videoNodeRunOf("generate-video", data, { hasStartFrame: false, hasEndFrame: false, hasImageRefs: false })!,
+  clipsSec, unknownClips: 0, imageRefCount: 0, audioRefCount: 0,
+})
 const { creditsToUsd } = await import("@nodaro/shared/credits")
 type AltRequest = import("../../../lib/private-plugins/types.js").PluginAlternateRouteRequest
 
@@ -53,8 +61,8 @@ const FRAME = "https://cdn.example/frame.png"
 const END = "https://cdn.example/end.png"
 const REF = "https://cdn.example/ref.png"
 const CLIP = "https://cdn.example/clip.mp4"
-/** The route's rule for these tests: 50 credits' worth a second, output plus reference-video seconds. */
-const perSecondUsd = creditsToUsd(50)
+/** The route's rule for these tests: 40 credits' worth a second of output; reference media add nothing. */
+const perSecondUsd = creditsToUsd(40)
 const quoted: AltRequest[] = []
 
 /** A link's extension, as the route reads it (its path's; none = not judged). */
@@ -83,17 +91,14 @@ beforeEach(() => {
       start: async () => ({ taskRef: "t" }),
       poll: async () => ({ state: "running" }),
       prices: () => [{ id: "magi-2:5s:1080p", usd: perSecondUsd * 5 }],
+      // The route's bill: the output's seconds only, whatever references the run sends.
       quote: (req) => {
         quoted.push(req)
         const out = req.outputSec ?? req.durationSec ?? 0
-        const refs = (req.referenceVideoDurationsSec ?? []).reduce((a, b) => a + b, 0)
-        return { billedSeconds: out + refs, usd: perSecondUsd * (out + refs) }
+        return { billedSeconds: out, usd: perSecondUsd * out }
       },
-      // The planned form a run estimate prices by (no job yet), at the same rule.
-      quotePlan: (plan) => {
-        const billed = plan.outputSec + plan.referenceVideoDurationsSec.reduce((a, b) => a + b, 0)
-        return plan.resolution === "1080p" ? { routeId: "r1", billedSeconds: billed, usd: perSecondUsd * billed } : null
-      },
+      // The planned form other quotes price by (no job yet), at the same rule.
+      quotePlan: (plan) => (plan.resolution === "1080p" ? { routeId: "r1", billedSeconds: plan.outputSec, usd: perSecondUsd * plan.outputSec } : null),
     },
   })
 })
@@ -128,9 +133,9 @@ describe("MAGI-2 admission is the routed send", () => {
     expect(req.firstFrameUrl).toBeUndefined()
     expect(req.referenceImageUrls).toEqual([FRAME])
     expect(req).toMatchObject({ resolution: "1080p", durationSec: 5, outputSec: 5, aspectRatio: "16:9" })
-    // 250 base (the 5 s row), marked up 10% as the row is.
-    expect(STATIC_CREDIT_COSTS["magi-2:5s:1080p"]).toBe(250)
-    expect(admitted!.holdCredits).toBe(275)
+    // 200 base (the 5 s row), marked up 10% as the row is.
+    expect(STATIC_CREDIT_COSTS["magi-2:5s:1080p"]).toBe(200)
+    expect(admitted!.holdCredits).toBe(220)
     expect(admitted!.stamp.factorKey).toBe("magi-2:1080p:noref:generate")
   })
 
@@ -158,7 +163,7 @@ describe("MAGI-2 admission is the routed send", () => {
 
   it("a seed it still carries is ignored, never a refusal", async () => {
     const admitted = await admit({ prompt: "a cat walks", duration: 5, seed: 42 }, "text-to-video")
-    expect(admitted?.holdCredits).toBe(275)
+    expect(admitted?.holdCredits).toBe(220)
     expect(quoted.at(-1)).not.toHaveProperty("seed")
   })
 
@@ -166,59 +171,62 @@ describe("MAGI-2 admission is the routed send", () => {
     for (const provider of [undefined, "seedance-2-5"]) {
       h.job = { job_type: "text-to-video", parent_job_id: null, input_data: { prompt: "a cat walks", duration: 5, seed: 42, ...(provider ? { provider } : {}) } }
       const admitted = await admitRoutedVideo({ jobId: JOB, priceId: "magi-2:5s:1080p" })
-      expect(admitted?.holdCredits, String(provider)).toBe(275)
+      expect(admitted?.holdCredits, String(provider)).toBe(220)
     }
     const { estimateRoutedNode } = await import("../video-route-admission.js")
     const { currentRouteView } = await import("../../../lib/alternate-route-prices.js")
-    const est = estimateRoutedNode({ nodeType: "generate-video", data: { prompt: "p", duration: 5, seed: 7 }, priceId: "magi-2:5s:1080p", referenceVideoDurationsSec: [], settings: h.settings as never, view: currentRouteView() })
-    expect(est).toEqual({ kind: "route", credits: 275 })
+    const est = estimateRoutedNode({ ...magiRun({ provider: "magi-2", prompt: "p", duration: 5, seed: 7 }), priceId: "magi-2:5s:1080p", settings: h.settings as never, view: currentRouteView() })
+    expect(est).toEqual({ kind: "route", credits: 220 })
   })
 
-  it("worked example: 5 s of output with a 3 s reference video is held as 8 billed seconds (the 8 s row's price)", async () => {
+  it("worked example: 5 s of output with a 3 s reference video is held as its 5 output seconds (the 5 s row's price)", async () => {
     const admitted = await admit({ prompt: "dance like this", duration: 5, referenceVideoUrls: [CLIP] }, "text-to-video")
     expect(quoted.at(-1)!.referenceVideoDurationsSec).toEqual([3])
-    expect(STATIC_CREDIT_COSTS["magi-2:8s:1080p"]).toBe(400)
-    expect(admitted!.holdCredits).toBe(440)
-    expect(admitted!.stamp.factorKey).toBe("magi-2:1080p:ref:generate")
+    expect(admitted!.holdCredits).toBe(220)
+    // Priced, held and corrected as the run without the clip: one factor key.
+    expect(admitted!.stamp.factorKey).toBe("magi-2:1080p:noref:generate")
+    // 10 s: the 10 s row, 400 base, 440 charged.
+    expect(STATIC_CREDIT_COSTS["magi-2:10s:1080p"]).toBe(400)
+    expect((await admit({ prompt: "dance like this", duration: 10, referenceVideoUrls: [CLIP] }, "text-to-video", "magi-2:10s:1080p"))!.holdCredits).toBe(440)
   })
 
   it("a run estimate of the routed node equals its admission hold — with a reference video and a seed", async () => {
     const { estimateRoutedNode } = await import("../video-route-admission.js")
     const { currentRouteView } = await import("../../../lib/alternate-route-prices.js")
     const data = { provider: "magi-2", prompt: "dance like this", duration: 5, referenceVideoUrls: [CLIP], seed: 42 }
-    const est = estimateRoutedNode({ nodeType: "generate-video", data, priceId: "magi-2:5s:1080p", referenceVideoDurationsSec: [3], settings: h.settings as never, view: currentRouteView() })
+    const est = estimateRoutedNode({ ...magiRun(data), priceId: "magi-2:5s:1080p", settings: h.settings as never, view: currentRouteView() })
     const held = (await admit(data, "text-to-video"))!.holdCredits
-    expect(held).toBe(440)
+    expect(held).toBe(220)
     expect(est).toEqual({ kind: "route", credits: held })
     // No reference video: the listed 5 s row, the same as its hold.
     const plain = { provider: "magi-2", prompt: "p", duration: 5, seed: 7 }
-    expect(estimateRoutedNode({ nodeType: "generate-video", data: plain, priceId: "magi-2:5s:1080p", referenceVideoDurationsSec: [], settings: h.settings as never, view: currentRouteView() })).toEqual({ kind: "route", credits: (await admit(plain, "text-to-video"))!.holdCredits })
+    expect(estimateRoutedNode({ ...magiRun(plain), priceId: "magi-2:5s:1080p", settings: h.settings as never, view: currentRouteView() })).toEqual({ kind: "route", credits: (await admit(plain, "text-to-video"))!.holdCredits })
   })
 })
 
 describe("MAGI-2 admission asks with the formats its routed send gives the media", () => {
   it("a WebP first frame: asked as the converted copy the send makes (a JPEG reference image), and admitted", async () => {
     const admitted = await admit({ prompt: "a cat walks", duration: 5, imageUrl: "https://cdn.example/frame.webp" })
-    expect(admitted?.holdCredits).toBe(275)
+    expect(admitted?.holdCredits).toBe(220)
     expect(quoted.at(-1)!.referenceImageUrls).toEqual(["https://converted.invalid/reference-image-1.jpg"])
   })
 
   it("a WebP reference image beside a PNG one: only the WebP is a stand-in, the PNG goes as it is", async () => {
     const admitted = await admit({ prompt: "these two", duration: 5, referenceImageUrls: [REF, "https://cdn.example/style.webp"] }, "text-to-video")
-    expect(admitted?.holdCredits).toBe(275)
+    expect(admitted?.holdCredits).toBe(220)
     expect(quoted.at(-1)!.referenceImageUrls).toEqual([REF, "https://converted.invalid/reference-image-2.jpg"])
   })
 
   it("M4A reference audio: asked as the MP3 the send converts it to, and admitted", async () => {
     const admitted = await admit({ prompt: "sing along", duration: 5, referenceAudioUrls: ["https://cdn.example/voice.m4a"] }, "text-to-video")
-    expect(admitted?.holdCredits).toBe(275)
+    expect(admitted?.holdCredits).toBe(220)
     expect(quoted.at(-1)!.referenceAudioUrls).toEqual(["https://converted.invalid/reference-audio-1.mp3"])
   })
 
   it("a link that names no format is asked as it is (the route judges none)", async () => {
     const plain = "https://cdn.example/upload/7f3a"
     const admitted = await admit({ prompt: "a cat walks", duration: 5, imageUrl: plain, referenceAudioUrls: ["https://cdn.example/audio/9b"] })
-    expect(admitted?.holdCredits).toBe(275)
+    expect(admitted?.holdCredits).toBe(220)
     expect(quoted.at(-1)!.referenceImageUrls).toEqual([plain])
     expect(quoted.at(-1)!.referenceAudioUrls).toEqual(["https://cdn.example/audio/9b"])
   })

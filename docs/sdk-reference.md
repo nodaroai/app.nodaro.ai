@@ -4007,7 +4007,8 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 > `referenceAudioUrls` (≤ 5) switch either call to its reference mode, the
 > frames joining the references. `duration` 4–30 (default 5), always 1080p,
 > no seed (one sent is ignored), sound on unless `sound: false` (the same
-> price), no negative prompt. See [MAGI-2](nodes/ai-video/generate-video.md#magi-2).
+> price), no negative prompt. Priced per second of output video: references do
+> not change the price. See [MAGI-2](nodes/ai-video/generate-video.md#magi-2).
 > **Grok Imagine 1.5** (`grok-imagine-video-1.5`) needs `imageUrl` (the exact
 > first frame); `endFrameUrl` is the exact last frame, the same URL as both
 > makes a seamless loop, and up to 4 in-between frames go in

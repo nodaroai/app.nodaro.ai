@@ -15,7 +15,7 @@
  * reverse.
  */
 import { z } from "zod"
-import { isRoutablePriceId, isRoutableVideoModel, type RoutedPriceKind } from "@nodaro/render-rules"
+import { isRoutablePriceId, isRoutableVideoModel, routedRunBillsReferenceVideoSeconds, type RoutedPriceKind } from "@nodaro/render-rules"
 import { getRuntimeEnv } from "./runtime-env.js"
 
 /**
@@ -239,9 +239,15 @@ export const PRICE_FACTOR_MAX_AUTO_STEP = 1.25
 /** The highest a factor rises automatically; past it only an alert (and an admin) can move it. */
 export const PRICE_FACTOR_MAX_AUTO = 2
 
-/** The key of a factor: model, resolution, with or without a reference video, kind. */
+/**
+ * The key of a factor: model, resolution, with or without a reference video,
+ * kind. A reference video makes its own key only where the model's routed run
+ * bills it (`routedRunBillsReferenceVideoSeconds`): a MAGI-2 run with one is
+ * priced, held and corrected as the run without it.
+ */
 export function priceFactorKey(args: { model: string; resolution: string | undefined; hasRefVideo: boolean; kind: VideoRoutePriceKind }): string {
-  return `${args.model}:${args.resolution ?? "default"}:${args.hasRefVideo ? "ref" : "noref"}:${args.kind}`
+  const ref = args.hasRefVideo && routedRunBillsReferenceVideoSeconds(args.model)
+  return `${args.model}:${args.resolution ?? "default"}:${ref ? "ref" : "noref"}:${args.kind}`
 }
 
 /** The stored factors, entry by entry (a bad one dropped). Never throws. */
