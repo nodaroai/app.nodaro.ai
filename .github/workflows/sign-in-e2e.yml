@@ -1,19 +1,14 @@
-name: Nightly Sign-in E2E
+name: Sign-in E2E
 
 # Sign-in across Nodaro's sites, in a real browser against the live sites
-# (frontend/playwright/sign-in/), once a night and on demand. It tests what is
-# deployed, not a branch, so it never runs on a pull request. The signed-in
-# tests need a test account (the four secrets below) and are skipped without
-# it; the signed-out ones always run.
+# (frontend/playwright/sign-in/), on demand only: it has no schedule and never
+# runs on a pull request (it tests what is deployed, not a branch). The
+# signed-in tests need a test account (the four secrets below) and are skipped
+# without it; the signed-out ones always run.
 #
-# A scheduled run reports its checks on main's HEAD, and a red check there
-# makes Railway skip the production deploy (see nightly-coverage.yml) — so
-# nothing here may mark main red: the job continues on error, every step has
-# its own timeout under the job's, and the last step states in the job summary
-# whether the suite passed, failed or never ran.
+# It never blocks anything: the job continues on error, and the last step
+# states in the job summary whether the suite passed, failed or never ran.
 on:
-  schedule:
-    - cron: "23 3 * * *"
   workflow_dispatch:
 
 permissions:
@@ -26,7 +21,7 @@ env:
 
 jobs:
   sign-in-e2e:
-    name: Sign-in E2E (nightly)
+    name: Sign-in E2E
     # The public mirror receives this file with dev and main; it runs only here.
     if: github.repository == 'nodaroai/app.nodaro.ai-internal'
     # A named image, not ubuntu-latest: Playwright installs system packages per
@@ -78,4 +73,4 @@ jobs:
             skipped|"") line="⚠️ the sign-in suite never ran — a setup step failed; this run never blocks anything" ;;
             *) line="⚠️ the sign-in suite did not finish (outcome: $OUTCOME); this run never blocks anything" ;;
           esac
-          printf '### Nightly Sign-in E2E\n\n%s\n' "$line" >> "$GITHUB_STEP_SUMMARY"
+          printf '### Sign-in E2E\n\n%s\n' "$line" >> "$GITHUB_STEP_SUMMARY"

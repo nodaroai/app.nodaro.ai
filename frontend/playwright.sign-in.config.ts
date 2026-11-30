@@ -7,7 +7,7 @@
  *
  * The signed-out tests always run. The signed-in ones need a test account
  * (the spec's header names the variables) and are skipped without it. CI runs
- * them once a night and on demand (.github/workflows/nightly-sign-in-e2e.yml),
+ * them on demand only (.github/workflows/sign-in-e2e.yml),
  * never on a pull request: they test what is deployed, not a branch.
  */
 import { defineConfig, devices } from "@playwright/test"

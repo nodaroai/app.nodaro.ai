@@ -136,4 +136,4 @@ npm run test:sign-in                         # Playwright's Chromium
 E2E_BROWSER_CHANNEL=chrome npm run test:sign-in   # the machine's Google Chrome
 ```
 
-The signed-out tests always run. The signed-in ones sign a dedicated test account in with its password (never through Google) and are skipped unless `E2E_SUPABASE_URL`, `E2E_SUPABASE_ANON_KEY`, `E2E_SIGN_IN_EMAIL` and `E2E_SIGN_IN_PASSWORD` are set. CI runs the suite once a night and on demand (`.github/workflows/nightly-sign-in-e2e.yml`), never on a pull request: it tests what is deployed, not a branch.
+The signed-out tests always run. The signed-in ones sign a dedicated test account in with its password (never through Google) and are skipped unless `E2E_SUPABASE_URL`, `E2E_SUPABASE_ANON_KEY`, `E2E_SIGN_IN_EMAIL` and `E2E_SIGN_IN_PASSWORD` are set. CI runs the suite on demand only (`.github/workflows/sign-in-e2e.yml`), never on a pull request: it tests what is deployed, not a branch.
