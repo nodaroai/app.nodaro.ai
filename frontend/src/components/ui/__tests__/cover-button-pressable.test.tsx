@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest"
+import { useState } from "react"
 import { render, screen, fireEvent, cleanup } from "@testing-library/react"
 import { CoverButton } from "../cover-button"
 import { pressable } from "@/lib/pressable"
@@ -68,6 +69,31 @@ describe("CoverButton", () => {
 
   it("leaves no control inside another (axe clean)", async () => {
     const { container } = render(<Card onOpen={vi.fn()} onDownload={vi.fn()} />)
+    expect(await axeViolations(container)).toEqual([])
+  })
+
+  it("is a plain button unless told it toggles a state", () => {
+    render(<CoverButton label="Preview" onActivate={vi.fn()} />)
+    expect(screen.getByRole("button", { name: "Preview" })).not.toHaveAttribute("aria-pressed")
+  })
+
+  it("says a card's selection as a toggle button's pressed state", async () => {
+    function Selectable() {
+      const [picked, setPicked] = useState(false)
+      return (
+        <div role="presentation" className="relative" onClick={() => setPicked((p) => !p)}>
+          <img src="x.png" alt="" />
+          <CoverButton label="Select" pressed={picked} onActivate={() => setPicked((p) => !p)} />
+        </div>
+      )
+    }
+    const { container } = render(<Selectable />)
+    const toggle = screen.getByRole("button", { name: "Select" })
+    expect(toggle).toHaveAttribute("aria-pressed", "false")
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute("aria-pressed", "true")
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute("aria-pressed", "false")
     expect(await axeViolations(container)).toEqual([])
   })
 })

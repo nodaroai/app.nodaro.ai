@@ -347,6 +347,10 @@ function MotionTabBody({
             <div
               key={`${item.url}-${originalIdx}`}
               data-testid={`motion-card-${originalIdx}`}
+              // The mouse's way in; in selection mode the keyboard's and a
+              // screen reader's is the CoverButton below, so the card itself
+              // is no control.
+              role="presentation"
               onClick={(e) => {
                 if (isSelectionMode) {
                   e.preventDefault()
@@ -360,6 +364,7 @@ function MotionTabBody({
                   : "border-[#1e293b] " + (isSelectionMode ? "cursor-pointer" : ""))
               }
             >
+              {/* eslint-disable-next-line jsx-a11y/media-has-caption -- an atmosphere motion generated from the location's image; no captions exist for it */}
               <video
                 src={item.url}
                 preload="metadata"
@@ -381,11 +386,11 @@ function MotionTabBody({
                 aria-label={t("studio.selectNamed", { name: item.name })}
                 className={
                   "absolute top-1 start-1 size-4 accent-[#22d3ee] cursor-pointer z-10 "
-                  + (isSelectionMode ? "opacity-100" : "opacity-0 group-hover:opacity-100")
+                  + (isSelectionMode ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100")
                 }
               />
               {!isSelectionMode && (
-                <div className="absolute top-1 end-1 flex gap-1 opacity-0 group-hover:opacity-100 z-10">
+                <div className="absolute top-1 end-1 flex gap-1 opacity-0 group-hover:opacity-100 has-[:focus-visible]:opacity-100 z-10">
                   <button
                     type="button"
                     onClick={(e) => {
@@ -411,8 +416,12 @@ function MotionTabBody({
                   </button>
                 </div>
               )}
-              {/* The card only does something in selection mode; then this is its keyboard control. */}
-              {isSelectionMode && <CoverButton label={t("common.select")} onActivate={() => toggleSelected(originalIdx)} />}
+              {/* The card only does something in selection mode; then this is its
+                  keyboard control, saying whether the card is picked. It takes no
+                  pointer events, so the video's own controls stay usable. */}
+              {isSelectionMode && (
+                <CoverButton label={t("common.select")} pressed={isSelected} onActivate={() => toggleSelected(originalIdx)} />
+              )}
             </div>
           )
         })}

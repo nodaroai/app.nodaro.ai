@@ -227,6 +227,27 @@ describe("MotionTab", () => {
     expect(card.textContent).toContain("drone fly-over")
   })
 
+  it("a card's selection is reachable by keyboard only in selection mode, and says whether it is picked", async () => {
+    const items: LocationAssetItem[] = [
+      { name: "drift", url: "https://example.com/a.mp4" },
+      { name: "pan", url: "https://example.com/b.mp4" },
+    ]
+    renderTab(makeStudio({ stagedData: makeStagedData({ atmosphereMotions: items }) }))
+    // Outside selection mode the card does nothing, so it has no control of its own.
+    expect(screen.queryByRole("button", { name: "Select" })).toBeNull()
+
+    await userEvent.click(screen.getByLabelText("Select drift"))
+    const toggles = screen.getAllByRole("button", { name: "Select" })
+    expect(toggles.map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "false"])
+    // It lets the pointer through to the video's own controls.
+    expect(toggles[1]!.className).toContain("pointer-events-none")
+
+    toggles[1]!.focus()
+    await userEvent.keyboard(" ")
+    expect(screen.getAllByRole("button", { name: "Select" }).map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "true"])
+    expect(screen.getByLabelText("Select pan")).toBeChecked()
+  })
+
   it("disabled when isApprovingMainImage is true", () => {
     renderTab(makeStudio({ isApprovingMainImage: true }))
     expect(screen.getByRole("button", { name: "drone fly-over" })).toBeDisabled()

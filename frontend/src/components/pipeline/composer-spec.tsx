@@ -430,7 +430,7 @@ function SlatePreview({
         <div className="absolute inset-x-0 top-0 h-10 bg-black" />
         <div className="absolute inset-x-0 bottom-0 h-10 bg-black" />
         {shot.video_url ? (
-          // eslint-disable-next-line jsx-a11y/media-has-caption
+          // eslint-disable-next-line jsx-a11y/media-has-caption -- a pipeline shot's generated clip; no captions exist for it
           <video
             key={shot.video_url}
             src={shot.video_url}

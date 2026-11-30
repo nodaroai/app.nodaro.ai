@@ -422,6 +422,9 @@ function EnvironmentalAssetBody({
           return (
             <div
               key={`${item.url}-${originalIdx}`}
+              // The mouse's way in; the keyboard's and a screen reader's is
+              // the CoverButton below, so the card itself is no control.
+              role="presentation"
               onClick={(e) => {
                 // In selection mode, clicking anywhere on the card toggles
                 // selection. Outside selection mode a click opens the asset in
@@ -464,7 +467,7 @@ function EnvironmentalAssetBody({
                 aria-label={t("studio.selectNamed", { name: item.name })}
                 className={
                   "absolute top-1 start-1 size-4 accent-[#22d3ee] cursor-pointer "
-                  + (isSelectionMode ? "opacity-100" : "opacity-0 group-hover:opacity-100")
+                  + (isSelectionMode ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100")
                 }
               />
               {!isSelectionMode && (
@@ -475,13 +478,15 @@ function EnvironmentalAssetBody({
                     void handleRemove(originalIdx)
                   }}
                   aria-label={t("cfgshared.removeModel", { name: item.name })}
-                  className="absolute top-1 end-1 px-1.5 py-0.5 text-[11px] rounded bg-black/60 text-white opacity-0 group-hover:opacity-100 hover:bg-black/80"
+                  className="absolute top-1 end-1 px-1.5 py-0.5 text-[11px] rounded bg-black/60 text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-black/80"
                 >
                   {t("common.remove")}
                 </button>
               )}
+              {/* In selection mode it toggles the card and says whether it is picked. */}
               <CoverButton
                 label={t(isSelectionMode ? "common.select" : "common.preview")}
+                pressed={isSelectionMode ? isSelected : undefined}
                 onActivate={() => (isSelectionMode ? toggleSelected(originalIdx) : setLightboxIndex(visibleItems.indexOf(item)))}
               />
             </div>

@@ -1015,6 +1015,10 @@ export function ConfigPanel() {
           : "flex flex-col h-full min-h-0"
       }
         ref={panelBodyRef}
+        // Not a control: its key and double-click handlers only catch what
+        // bubbles up from the controls inside it (jsx-a11y's documented use
+        // of role="presentation" for a delegating container).
+        role="presentation"
         // Marker consumed by workflow-canvas's document-level shortcut handler:
         // keydown events originating inside the panel are the panel's to handle
         // (tile grids, tabs, selects) — the canvas must not hijack them.

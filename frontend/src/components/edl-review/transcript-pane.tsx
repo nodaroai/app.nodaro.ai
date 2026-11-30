@@ -336,7 +336,9 @@ export const TranscriptPane = forwardRef<TranscriptPaneHandle, TranscriptPanePro
       )}
       <div
         ref={scrollRef}
-        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scroll container: focusable so the keyboard can scroll the transcript and its keys reach it (the rule's documented exception)
+        // A named region in the Tab order, so the keyboard can scroll the
+        // transcript and its keys reach it (axe's scrollable-region-focusable).
+        role="region"
         tabIndex={0}
         aria-label={t("node.transcript")}
         data-testid="review-transcript"

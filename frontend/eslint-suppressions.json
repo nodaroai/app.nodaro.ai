@@ -2,38 +2,6 @@
   "src/components/editor/config-panel.tsx": {
     "@typescript-eslint/no-explicit-any": {
       "count": 2
-    },
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 1
-    }
-  },
-  "src/components/editor/location-studio/environmental-asset-tab.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 1
-    }
-  },
-  "src/components/editor/location-studio/motion-tab.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/media-has-caption": {
-      "count": 1
-    },
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 1
-    }
-  },
-  "src/components/editor/media-editor/crop-panel.tsx": {
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 2
-    }
-  },
-  "src/lib/lazy-with-retry.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
     }
   }
 }

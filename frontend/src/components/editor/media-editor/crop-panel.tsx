@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useId, useRef, useState } from "react"
 import { parseAspectRatio, type CropState } from "./utils"
-import { RECT_HANDLES, clampRect, dragRect, eventClientXY, isCornerHandle, isEdgeHandle, type RectDrag } from "./rect-handles"
-import { useT } from "@/lib/i18n"
+import { RECT_HANDLES, clampRect, dragRect, eventClientXY, isCornerHandle, isEdgeHandle, type RectDrag, type RectHandle } from "./rect-handles"
+import { useT, type MessageKey } from "@/lib/i18n"
 
 interface CropPanelProps {
   mediaUrl: string
@@ -19,6 +19,51 @@ interface CropPanelProps {
 const MIN_CROP_SIZE = 20
 
 type DragType = RectDrag | null
+
+/** What a screen reader calls each handle. */
+const HANDLE_LABEL: Record<RectHandle, MessageKey> = {
+  nw: "mediaed.cropTopLeft",
+  ne: "mediaed.cropTopRight",
+  sw: "mediaed.cropBottomLeft",
+  se: "mediaed.cropBottomRight",
+  n: "mediaed.cropTopEdge",
+  s: "mediaed.cropBottomEdge",
+  w: "mediaed.cropLeftEdge",
+  e: "mediaed.cropRightEdge",
+}
+
+/** An arrow's direction on screen (the picture is never mirrored). */
+const ARROWS: Readonly<Record<string, readonly [number, number]>> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+}
+/** Display pixels an arrow moves the box or a handle; with Shift, further. */
+const KEY_STEP = 1
+const SHIFT_KEY_STEP = 10
+
+/**
+ * The drag one key press stands for on the box (`move`) or a handle, or null
+ * when the key does nothing there. An edge moves along its own axis only. A
+ * corner moves along the box's diagonal, both axes at the box's own ratio:
+ * the ratio a corner keeps would undo a pull along one axis that grows it.
+ */
+function keyDrag(type: RectDrag, key: string, step: number, ratio: number): { readonly dx: number; readonly dy: number } | null {
+  const dir = ARROWS[key]
+  if (!dir) return null
+  let dx = dir[0] * step
+  let dy = dir[1] * step
+  if (type === "e" || type === "w") return dx === 0 ? null : { dx, dy: 0 }
+  if (type === "n" || type === "s") return dy === 0 ? null : { dx: 0, dy }
+  if (isCornerHandle(type)) {
+    // nw and se grow outward with both deltas of one sign, ne and sw with opposite signs.
+    const sign = type === "nw" || type === "se" ? 1 : -1
+    if (dx !== 0) dy = (sign * dx) / ratio
+    else dx = sign * dy * ratio
+  }
+  return { dx, dy }
+}
 
 export function CropPanel(props: CropPanelProps) {
   // The natural size starts at 0 (`use-media-editor`) and arrives once the
@@ -41,6 +86,7 @@ function CropPanelBody({
   videoRef,
 }: CropPanelProps) {
   const t = useT()
+  const keysHintId = useId()
   const wrapperRef = useRef<HTMLDivElement>(null)
   const [imgSize, setImgSize] = useState({ w: 0, h: 0 })
   const [dragType, setDragType] = useState<DragType>(null)
@@ -151,6 +197,22 @@ function CropPanelBody({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dragType, crop])
 
+  // The keyboard's way to the same drags (WCAG 2.1.1): the box and each
+  // handle are in the Tab order, and an arrow moves the focused one as a drag
+  // by that much would, kept inside the picture the same way.
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>, type: RectDrag) => {
+    if (!crop || e.altKey || e.ctrlKey || e.metaKey) return
+    const ratio = crop.width / crop.height
+    const step = keyDrag(type, e.key, e.shiftKey ? SHIFT_KEY_STEP : KEY_STEP, ratio)
+    if (!step) return
+    e.preventDefault()
+    e.stopPropagation()
+    onCropChange(clampCrop(dragRect(crop, type, step.dx, step.dy), isCornerHandle(type) ? ratio : null))
+    if (isEdgeHandle(type) && onAspectRatioChange && aspectRatio !== "custom") {
+      onAspectRatioChange("custom")
+    }
+  }
+
   return (
     <div className="flex flex-col gap-3 items-center">
       <div
@@ -184,7 +246,11 @@ function CropPanelBody({
             <div className="absolute bg-black/60" style={{ top: crop.y, left: 0, width: crop.x, height: crop.height }} />
             <div className="absolute bg-black/60" style={{ top: crop.y, left: crop.x + crop.width, right: 0, height: crop.height }} />
 
+            {/* The pointer's drag surface. The keyboard moves the box from the
+                control inside it, which takes no pointer events, so the box
+                itself is no control (and no control holds the handles). */}
             <div
+              role="presentation"
               className="absolute border-2 border-white/80 pointer-events-auto touch-none"
               style={{ left: crop.x, top: crop.y, width: crop.width, height: crop.height, cursor: "move" }}
               onMouseDown={(e) => handlePointerDown(e, "move")}
@@ -196,16 +262,30 @@ function CropPanelBody({
                 <div className="absolute top-1/3 left-0 right-0 h-px bg-white/20" />
                 <div className="absolute top-2/3 left-0 right-0 h-px bg-white/20" />
               </div>
+              <div
+                role="button"
+                tabIndex={0}
+                aria-label={t("mediaed.cropArea")}
+                aria-describedby={keysHintId}
+                className="absolute inset-0 pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#ff0073]"
+                onKeyDown={(e) => handleKeyDown(e, "move")}
+              />
               {RECT_HANDLES.map(({ type, style, cursor }) => (
                 <div
                   key={type}
-                  className="absolute w-4 h-4 bg-white border-2 border-[#ff0073] rounded-full z-10 pointer-events-auto touch-none"
+                  role="button"
+                  tabIndex={0}
+                  aria-label={t(HANDLE_LABEL[type])}
+                  aria-describedby={keysHintId}
+                  className="absolute w-4 h-4 bg-white border-2 border-[#ff0073] rounded-full z-10 pointer-events-auto touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ff0073] focus-visible:ring-offset-2 focus-visible:ring-offset-white"
                   style={{ ...style, cursor }}
                   onMouseDown={(e) => handlePointerDown(e, type)}
                   onTouchStart={(e) => handlePointerDown(e, type)}
+                  onKeyDown={(e) => handleKeyDown(e, type)}
                 />
               ))}
             </div>
+            <span id={keysHintId} className="sr-only">{t("mediaed.cropKeysHint")}</span>
           </div>
         )}
       </div>

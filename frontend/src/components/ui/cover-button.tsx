@@ -13,20 +13,27 @@ import { cn } from "@/lib/utils"
  * buttons exactly as before; Enter or Space on it run `onActivate` once (its
  * click does not bubble to the card's own handler). The guard test accepts a
  * clickable element whose children include a CoverButton.
+ *
+ * `pressed`, when the card's click toggles a state (a card picked in a
+ * selection), makes it a toggle button that says that state (`aria-pressed`).
+ * Left out, it is a plain button.
  */
 export function CoverButton({
   label,
   onActivate,
+  pressed,
   className,
 }: {
   readonly label: string
   readonly onActivate: () => void
+  readonly pressed?: boolean
   readonly className?: string
 }) {
   return (
     <button
       type="button"
       aria-label={label}
+      aria-pressed={pressed}
       onClick={(event: MouseEvent<HTMLButtonElement>) => {
         event.stopPropagation()
         onActivate()

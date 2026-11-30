@@ -601,6 +601,24 @@ describe("EnvironmentalAssetTab — bulk select & delete", () => {
     expect(screen.queryByRole("toolbar", { name: /bulk actions/i })).toBeNull()
     expect(studio.patch).not.toHaveBeenCalled()
   })
+
+  it("each card's keyboard control previews it, then in selection mode toggles it and says whether it is picked", async () => {
+    renderTab(makeWithItems())
+    // Outside selection mode: a plain Preview button per card, no pressed state.
+    const previews = screen.getAllByRole("button", { name: "Preview" })
+    expect(previews).toHaveLength(3)
+    for (const p of previews) expect(p).not.toHaveAttribute("aria-pressed")
+
+    await userEvent.click(screen.getByLabelText("Select neon"))
+    const toggles = screen.getAllByRole("button", { name: "Select" })
+    expect(toggles.map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "false", "false"])
+
+    toggles[2]!.focus()
+    await userEvent.keyboard("{Enter}")
+    expect(screen.getByText("2 selected")).toBeInTheDocument()
+    expect(screen.getAllByRole("button", { name: "Select" }).map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "false", "true"])
+    expect(screen.getByLabelText("Select cinematic")).toBeChecked()
+  })
 })
 
 describe("EnvironmentalAssetTab — staged data arriving and leaving while mounted", () => {
