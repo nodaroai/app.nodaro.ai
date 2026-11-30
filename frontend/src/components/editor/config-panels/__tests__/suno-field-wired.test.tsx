@@ -1,16 +1,19 @@
 import { describe, it, expect, beforeEach, vi } from "vitest"
 import { render, screen } from "@testing-library/react"
+import type { ComponentProps } from "react"
 import { SunoField, isSunoFieldWired } from "../suno-field"
 import { translate } from "@/lib/i18n"
 import { SunoFieldAiButton } from "@/components/nodes/suno-field-ai-button"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import type { WorkflowEdge } from "@/types/nodes"
+import type * as PromptHelperButtonModule from "@/components/editor/config-panels/prompt-helper-button"
+import { workflowEdge, workflowNode } from "@/test-utils/typed-mocks"
 
 // Stub PromptHelperButton so a VISIBLE SunoFieldAiButton renders a real <button>
 // (so "hidden" === no button in the DOM is unambiguous). Mirrors the existing
 // suno-field-ai-button.test.tsx stub.
 vi.mock("@/components/editor/config-panels/prompt-helper-button", () => ({
-  PromptHelperButton: ({ nodeType }: any) => (
+  PromptHelperButton: ({ nodeType }: ComponentProps<typeof PromptHelperButtonModule.PromptHelperButton>) => (
     <button type="button" aria-label="Generate with AI" data-node-type={nodeType}>
       Generate with AI
     </button>
@@ -18,7 +21,7 @@ vi.mock("@/components/editor/config-panels/prompt-helper-button", () => ({
 }))
 
 const edge = (targetHandle: string, target = "n1"): WorkflowEdge =>
-  ({ id: "e", source: "src", target, targetHandle } as unknown as WorkflowEdge)
+  workflowEdge("src", target, { id: "e", targetHandle })
 
 /**
  * THE UNIFIED PREDICATE (Fix #2). One source of truth for "this Suno field is
@@ -66,16 +69,11 @@ describe("read-only ⇔ AI-button-hidden (via the unified predicate)", () => {
   beforeEach(() => {
     useWorkflowStore.setState({
       nodes: [
-        {
-          id: "n1",
-          type: "suno-generate",
-          position: { x: 0, y: 0 },
-          // Wired ONLY by fieldMappings (no edge) — the previously-drifting case.
-          data: { label: "S", model: "V5", fieldMappings: { style: { sourceNodeId: "src" } } },
-        },
-      ] as any,
-      edges: [] as any,
-    } as any)
+        // Wired ONLY by fieldMappings (no edge) — the previously-drifting case.
+        workflowNode("n1", "suno-generate", { label: "S", model: "V5", fieldMappings: { style: { sourceNodeId: "src" } } }),
+      ],
+      edges: [],
+    })
   })
 
   it("SunoField renders read-only (editor unmounted) for a fieldMappings-only field", () => {
@@ -106,9 +104,9 @@ describe("read-only ⇔ AI-button-hidden (via the unified predicate)", () => {
     ]
     for (const { edges, data } of cases) {
       useWorkflowStore.setState({
-        nodes: [{ id: "n1", type: "suno-generate", position: { x: 0, y: 0 }, data: { label: "S", model: "V5", ...data } }] as any,
-        edges: edges as any,
-      } as any)
+        nodes: [workflowNode("n1", "suno-generate", { label: "S", model: "V5", ...data })],
+        edges,
+      })
       const wired = isSunoFieldWired("style", data, edges, "n1")
       const { container, unmount } = render(<SunoFieldAiButton nodeId="n1" field="style" />)
       const hidden = container.querySelector("button") === null

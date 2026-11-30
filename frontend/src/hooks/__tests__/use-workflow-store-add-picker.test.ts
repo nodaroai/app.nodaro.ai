@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest"
+import type { SceneNodeType } from "@/types/nodes"
 
 // Delegate to real @xyflow/react. The store relies on applyNodeChanges /
 // applyEdgeChanges semantics (select/dimensions/position events apply
@@ -79,7 +80,8 @@ describe("addNodeAndOpenPicker", () => {
 
   it("returns undefined when the node type is unknown (delegates to addNode failure path)", () => {
     const id = useWorkflowStore.getState().addNodeAndOpenPicker(
-      "not-a-real-type" as any,
+      // Deliberately not a node type: the failure path under test.
+      "not-a-real-type" as unknown as SceneNodeType,
       { x: 0, y: 0 },
     )
     expect(id).toBeUndefined()

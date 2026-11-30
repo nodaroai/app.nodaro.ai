@@ -30,7 +30,7 @@ function UpscaleImageNodeComponent({ id, data, selected }: NodeProps) {
   const t = useT()
   const nodeData = data as UpscaleImageData
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData)
-  const runSingleNode = useWorkflowStore((s) => s.runSingleNode)
+  useWorkflowStore((s) => s.runSingleNode)
   const selectNode = useWorkflowStore((s) => s.selectNode)
   const openImageEdit = useWorkflowStore((s) => s.openImageEdit)
   const status = nodeData.executionStatus ?? "idle"

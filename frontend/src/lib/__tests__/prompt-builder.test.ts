@@ -8,6 +8,10 @@ import {
 import type { SceneNodeDataType } from "@/types/nodes"
 import type { CharacterDefinition } from "@/types/nodes"
 
+// Deliberately not a shot type or a camera angle: the fallbacks under test.
+const UNKNOWN_SHOT_TYPE = "unknown" as unknown as SceneNodeDataType["shotType"]
+const UNKNOWN_CAMERA_ANGLE = "unknown" as unknown as SceneNodeDataType["cameraAngle"]
+
 function makeSceneData(overrides: Partial<SceneNodeDataType> = {}): SceneNodeDataType {
   return {
     label: "Scene 1",
@@ -80,12 +84,12 @@ describe("buildScenePrompt", () => {
     })
 
     it("defaults to MEDIUM SHOT for unknown shot type", () => {
-      const result = buildScenePrompt(makeSceneData({ shotType: "unknown" as any }), [])
+      const result = buildScenePrompt(makeSceneData({ shotType: UNKNOWN_SHOT_TYPE }), [])
       expect(result).toContain("MEDIUM SHOT")
     })
 
     it("defaults to eye level for unknown angle", () => {
-      const result = buildScenePrompt(makeSceneData({ cameraAngle: "unknown" as any }), [])
+      const result = buildScenePrompt(makeSceneData({ cameraAngle: UNKNOWN_CAMERA_ANGLE }), [])
       expect(result).toContain("eye level")
     })
 
@@ -401,8 +405,8 @@ describe("buildVideoPrompt", () => {
 
   it("returns fallback string when everything is empty/default", () => {
     const data = makeSceneData({
-      shotType: "unknown" as any,
-      cameraAngle: "unknown" as any,
+      shotType: UNKNOWN_SHOT_TYPE,
+      cameraAngle: UNKNOWN_CAMERA_ANGLE,
       summary: "",
       narration: "",
       generatedPrompt: "",

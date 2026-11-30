@@ -350,7 +350,7 @@ no shadows, professional product photography`
             results.push(imageUrl)
             setRefinedResults([...results])
           }
-        } catch (err) {
+        } catch {
           // Silently skip — continues generating remaining images
         }
       }
@@ -424,7 +424,7 @@ no shadows, professional product photography`
           style: data.style,
         })
         // Saved successfully
-      } catch (err) {
+      } catch {
         toast.error(tx("entity.saveRefinedFailed"))
       }
     }
@@ -505,7 +505,7 @@ no shadows, professional product photography`
                 [assetConfig.dataKey]: [...accumulatedAssets[assetConfig.dataKey]],
               })
             }
-          } catch (err) {
+          } catch {
             // Silently skip — continues generating remaining assets
           }
         }

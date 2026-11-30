@@ -69,7 +69,7 @@ describe("GVP_SUPPORTED_PROVIDERS", () => {
       "wan-3-prime",
       "happyhorse-ref2v",
       "vidu-q4",
-      "magi-2",
+      // `magi-2` meets the bar and is left out by its catalog `gvpExcluded` (decided 2026-11-30).
       // Admitted by its explicit catalog opt-in, `gvpWithoutReferences` (decided
       // 2026-11-12): a start frame and no reference images.
       "pixverse-v6-max",
@@ -91,6 +91,20 @@ describe("GVP_SUPPORTED_PROVIDERS", () => {
     // The start-frame-only models the bar keeps out stay out.
     for (const id of ["wan-i2v", "hailuo-2.3-pro", "hailuo-2.3", "bytedance-pro", "bytedance-pro-fast", "kling-turbo", "minimax"]) {
       expect(isGvpSupportedProvider(id), id).toBe(false)
+    }
+  })
+
+  it("a catalog `gvpExcluded` leaves out exactly the models it names, each with its reason, never beside the opt-in", () => {
+    const excluded = Object.values(MODEL_CATALOG).filter((m) => m.gvpExcluded !== undefined)
+    expect(excluded.map((m) => m.id)).toEqual(["magi-2"])
+    for (const m of excluded) {
+      expect(m.gvpExcluded!.trim().length, m.id).toBeGreaterThan(0)
+      expect(m.gvpWithoutReferences, m.id).toBeUndefined()
+      expect(isGvpSupportedProvider(m.id), m.id).toBe(false)
+      // It is excluded, not incapable: it meets the keyframes bar on its own fields.
+      expect(m.modes as readonly string[], m.id).toContain("i2v")
+      expect(m.features ?? [], m.id).toContain("reference-image")
+      expect(segmentDurationsFor(m.id).length, m.id).toBeGreaterThan(0)
     }
   })
 
@@ -129,7 +143,9 @@ describe("GVP_SUPPORTED_PROVIDERS", () => {
       (id) =>
         MODEL_CATALOG[id]?.kind === "video" &&
         !VIDEO_PROVIDERS_WITHOUT_DISPATCH.has(id) &&
-        !MODEL_CATALOG[id]?.features?.includes("keyframes"),
+        !MODEL_CATALOG[id]?.features?.includes("keyframes") &&
+        // A model the catalog leaves out of the pro set, with its reason (it keeps its forwarding path).
+        MODEL_CATALOG[id]?.gvpExcluded === undefined,
     )
     // A model opted in without reference images has no forwarding path by design.
     const optedIn = GVP_SUPPORTED_PROVIDERS.filter((p) => MODEL_CATALOG[p]?.gvpWithoutReferences === true)
@@ -250,7 +266,7 @@ describe("GVP_END_FRAME_PROVIDERS", () => {
       "gemini-omni-flash-1-2",
       "wan-3",
       "wan-3-prime",
-      "magi-2",
+      // `magi-2` left with GVP_SUPPORTED_PROVIDERS (its catalog `gvpExcluded`).
     ])
   })
 

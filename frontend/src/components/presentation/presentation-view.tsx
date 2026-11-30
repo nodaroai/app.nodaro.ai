@@ -50,14 +50,11 @@ import {
   getOutputType,
   getNodeResult,
 } from "@/lib/presentation-utils"
-import { EXECUTABLE_TYPES, isExecutableNode } from "@/components/editor/workflow-editor/types"
 import { useLiveRunFigure } from "@/hooks/use-live-run-estimate"
 import { useChosenRecordingLengths } from "@/hooks/use-chosen-recording-lengths"
 import { recordingLengthPending, runCostLabel } from "@/lib/run-price"
-import { getModelIdentifier } from "@/components/editor/config-panels/helpers"
 import { useVideoLinkRightsVersion } from "@/lib/video-link-rights"
 import { getCachedCredits, prefetchModelCredits, isModelUnpriced } from "@/ee/hooks/use-model-credits"
-import { isExpandedClone } from "@nodaro/shared/workflow"
 import { calculateMonetizedCost } from "@nodaro/shared/credits"
 import { getItemSortId } from "@nodaro/shared/apps"
 import type { PresentationItem, ExposableField } from "@nodaro/shared/types"
@@ -198,7 +195,7 @@ interface PresentationViewProps {
   runSlots?: RunSlotsApi
 }
 
-export function PresentationView({ mode, isOwner, onExitFullscreen, onRun, onCancel, onNewRun, newRunAction, inputsReadOnly, suppressOutputFallback, isRunning: externalIsRunning, showFullscreenToggle, headerLeft, headerActions, onHiddenNodesChange, onNodeStatesChange, runSlots }: PresentationViewProps) {
+export function PresentationView({ mode, isOwner, onRun, onCancel, onNewRun, newRunAction, inputsReadOnly, suppressOutputFallback, isRunning: externalIsRunning, showFullscreenToggle, headerLeft, headerActions, onHiddenNodesChange, onNodeStatesChange, runSlots }: PresentationViewProps) {
   const { user, signOut: globalSignOut } = useAuth()
   const navigate = useNavigate()
   const t = useT()

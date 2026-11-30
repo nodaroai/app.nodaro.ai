@@ -10,8 +10,8 @@ const mockCollapseExpandedClones = vi.fn()
 const mockGate = vi.fn()
 const mockToastInfo = vi.fn()
 const mockToastError = vi.fn()
-let mockNodes: any[] = []
-let mockEdges: any[] = []
+let mockNodes: WorkflowNode[] = []
+let mockEdges: WorkflowEdge[] = []
 
 vi.mock("sonner", () => ({ toast: { error: (...a: unknown[]) => mockToastError(...a), success: vi.fn(), info: (...a: unknown[]) => mockToastInfo(...a) } }))
 
@@ -53,7 +53,7 @@ vi.mock("../types", () => ({
   MAX_CONSECUTIVE_POLL_FAILURES: 5,
   updateAwaitingReviewIfChanged: vi.fn(),
   NODE_CREDIT_COSTS: {} as Record<string, number>,
-  isExecutableNode: (n: any) => n.type === "generate-image" || n.type === "apply-edl",
+  isExecutableNode: (n: WorkflowNode) => n.type === "generate-image" || n.type === "apply-edl",
   getFanOutMultiplier: () => 1,
   getCostMultiplier: () => 1,
   getCostFactors: () => ({ fanOut: 1, units: 1, unitKind: null }),
@@ -79,27 +79,16 @@ vi.mock("../video-link-run-gate", () => ({
 
 import { getCachedCredits } from "@/ee/hooks/use-model-credits"
 import { detachActiveWorkflowStream, handleRunUpToHere, RUN_CONFIRM_CREDITS } from "../run-handlers"
+import type { SceneNodeType, WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { workflowEdge, workflowNode } from "@/test-utils/typed-mocks"
+import { executionContext } from "@/test-utils/typed-mocks-workflow-editor"
 
 afterEach(() => detachActiveWorkflowStream())
 
-function makeCtx(overrides: Record<string, unknown> = {}) {
-  return {
-    userId: "u1",
-    projectId: "p1",
-    trackInterval: (i: unknown) => i,
-    untrackInterval: vi.fn(),
-    isWorkflowStale: () => false,
-    isStorageError: () => false,
-    setShowStorageExceeded: vi.fn(),
-    setStorageExceededData: vi.fn(),
-    setShowInsufficientCredits: vi.fn(),
-    setInsufficientCreditsData: vi.fn(),
-    ...overrides,
-  } as any
-}
+const makeCtx = executionContext
 
-const node = (id: string, type: string, data: Record<string, unknown> = {}) => ({ id, type, position: { x: 0, y: 0 }, data: { label: id, ...data } })
-const edge = (source: string, target: string) => ({ id: `${source}->${target}`, source, target })
+const node = (id: string, type: SceneNodeType, data: Record<string, unknown> = {}) => workflowNode(id, type, { label: id, ...data })
+const edge = workflowEdge
 const ranImage = { generatedResults: [{ url: "https://cdn/x.png" }], activeResultIndex: 0 }
 
 beforeEach(() => {

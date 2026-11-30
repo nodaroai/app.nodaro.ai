@@ -17,9 +17,12 @@
 import { describe, it, expect, vi } from "vitest"
 import { render, screen } from "@testing-library/react"
 import { getCompositionEffectPromptHint } from "@nodaro/prompts/pickers"
+import type { ComponentProps } from "react"
+import type * as ParameterNodeShellModule from "../parameter-node-shell"
+import { nodeProps } from "@/test-utils/typed-mocks"
 
 vi.mock("../parameter-node-shell", () => ({
-  ParameterNodeShell: ({ children, label }: any) => (
+  ParameterNodeShell: ({ children, label }: ComponentProps<typeof ParameterNodeShellModule.ParameterNodeShell>) => (
     <div data-testid="parameter-node-shell" data-label={label}>
       {children}
     </div>
@@ -31,11 +34,11 @@ import { CompositionEffectsNode } from "../composition-effects-node"
 function renderNode(compositionEffect: string | undefined) {
   return render(
     <CompositionEffectsNode
-      {...({
+      {...nodeProps({
         id: "node-1",
+        type: "composition-effects",
         data: { label: "Composition Effects", compositionEffect },
-        selected: false,
-      } as any)}
+      })}
     />,
   )
 }

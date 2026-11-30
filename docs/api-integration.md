@@ -3622,8 +3622,11 @@ so a value the model doesn't support is ignored, never a 400:
   nothing else runs text-to-video at `aspectRatio` `16:9` (default), `21:9`,
   `4:3`, `1:1`, `3:4` or `9:16` (another ratio is moved to the nearest of
   them); `POST /v1/generate-video` with an `imageUrl` (and an optional
-  `endFrameUrl`) runs image-to-video — the clip starts on the image, keeps its
-  shape (`aspectRatio` is not sent) and ends on the end frame; and any
+  `endFrameUrl`) guides the clip with the image — it is not guaranteed to be
+  the clip's exact first frame: on the alternate route
+  ([Video route](features/video-route.md)), which takes no frame, the image
+  (and the end frame) joins the reference images and is named in the prompt
+  as the opening (and closing) frame; and any
   `referenceImageUrls` (≤ 10), `referenceVideoUrls` (≤ 5) or
   `referenceAudioUrls` (≤ 5) on either route runs reference-to-video at
   `aspectRatio`, with frames joining the reference images after yours and
@@ -3635,12 +3638,15 @@ so a value the model doesn't support is ignored, never a 400:
   (`too_many_references`, `video_format_unsupported`, `video_too_long`,
   `audio_too_short`, `audio_too_long`, `audio_total_too_long`). `duration`
   4–30, any whole second (default 5); `resolution` is always `1080p` (anything
-  else renders and bills 1080p); `seed` a whole number 0–2147483647 (anything
-  else, `-1` included, is left out); `prompt` up to 15,000 characters, quoted
+  else renders and bills 1080p); no seed (a `seed` sent is ignored, never
+  refused); `prompt` up to 15,000 characters, quoted
   text spoken as dialogue. Sound is made with the picture unless
   `sound: false` (or `generateAudio: false`), at the same price either way. A
-  `negativePrompt` is dropped. Priced per second (`magi-2:<N>s:1080p`); runs
-  on free credits as a 4 s clip.
+  `negativePrompt` is dropped. Priced per second (`magi-2:<N>s:1080p`); on
+  the alternate route a reference video's seconds are billed like output
+  seconds (the run is priced as output + reference-video seconds: `POST
+  /v1/quote` returns that figure for the request). Runs on free credits as a
+  4 s clip. Not offered by Generate Video Pro.
 - **`grok-imagine-video-1.5`** (Grok Imagine 1.5) needs an `imageUrl`: it is
   the exact first frame. An `endFrameUrl` is the exact last frame, and the
   **same URL as both** makes a seamless loop. Up to **4** in-between frames go
@@ -5791,7 +5797,7 @@ Send `{}` (no draft) for the lowest price any draft can finalize for, returned w
 
 ### Seedance reference-video estimates
 
-`POST /v1/credits/seedance-ref-estimate` returns the credits a Seedance 2 or Kling 4.0 generation with reference video(s) reserves (`seedance-2`, `seedance-2-fast`, `seedance-2-mini`, `seedance-2-5`, `kling-4`, `kling-4-flash`) — Generate Video with reference videos wired, or Video to Video's Seedance 2.5 Edit lane, whose source clip is reference video 1. Such a run is billed for the reference clips' seconds plus the output seconds (on `kling-4` and `kling-4-flash`, the output plus the longer of the output and the clips), so the price depends on the clips' real lengths: the server measures them and prices them exactly as the run's reservation does. It reads prices without creating a job or reserving credits. Cloud only; requires authentication; rate-limited to 60 requests a minute.
+`POST /v1/credits/seedance-ref-estimate` returns the credits a Seedance 2 or Kling 4.0 generation with reference video(s) reserves (`seedance-2`, `seedance-2-fast`, `seedance-2-mini`, `seedance-2-5`, `kling-4`, `kling-4-flash`) — Generate Video with reference videos wired, or Video to Video's Seedance 2.5 Edit lane, whose source clip is reference video 1. It also prices `magi-2` with reference video(s): on the alternate route its clips' seconds are billed beside the output's, and on the default route they add nothing (the answer is then its plain row, exact). Such a run is billed for the reference clips' seconds plus the output seconds (on `kling-4` and `kling-4-flash`, the output plus the longer of the output and the clips), so the price depends on the clips' real lengths: the server measures them and prices them exactly as the run's reservation does. It reads prices without creating a job or reserving credits. Cloud only; requires authentication; rate-limited to 60 requests a minute.
 
 ```json
 {"provider":"seedance-2-5","resolution":"720p","duration":8,"referenceVideoUrls":["https://…/clip.mp4"]}

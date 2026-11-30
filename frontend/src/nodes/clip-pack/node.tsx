@@ -95,9 +95,11 @@ function ClipPackNodeComponent({ id, data, selected }: NodeProps) {
           {isAudio ? (
             <div className="flex flex-col items-center justify-center gap-2 flex-1 rounded-md bg-muted/30 p-2">
               <AudioLines className="w-5 h-5 text-muted-foreground" />
+              {/* eslint-disable-next-line jsx-a11y/media-has-caption -- a rendered audio clip of the user's recording; no captions exist for it */}
               <audio src={activeUrl} controls className="w-full" onError={() => setMediaError(true)} />
             </div>
           ) : (
+            // eslint-disable-next-line jsx-a11y/media-has-caption -- a rendered clip of the user's recording (captions, when on, are burned into the picture); no caption track exists for it
             <video
               src={activeUrl}
               controls

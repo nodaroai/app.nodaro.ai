@@ -24,7 +24,7 @@ import type { CombineVideosData } from "@/types/nodes"
 function CombineVideosNodeComponent({ id, data, selected }: NodeProps) {
   const t = useT()
   const nodeData = data as CombineVideosData
-  const credits = useVideoUtilityCredits({ id, type: "combine-videos", data: nodeData } as any)
+  const credits = useVideoUtilityCredits({ id, type: "combine-videos", data: nodeData })
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData)
   const runSingleNode = useWorkflowStore((s) => s.runSingleNode)
   const selectNode = useWorkflowStore((s) => s.selectNode)

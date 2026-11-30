@@ -32,13 +32,6 @@ interface GalleryReport {
   } | null
 }
 
-interface ReportsResponse {
-  readonly data: readonly GalleryReport[]
-  readonly total: number
-  readonly page: number
-  readonly limit: number
-}
-
 const STATUS_FILTERS: readonly { readonly value: ReportStatus | "all"; readonly label: string }[] = [
   { value: "all", label: "All" },
   { value: "pending", label: "Pending" },

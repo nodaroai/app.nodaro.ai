@@ -11,7 +11,7 @@ export type RoutedNodeEstimate = { kind: "route"; credits: number } | { kind: "d
 // The settings and route view are passed through as the caller holds them (typed loosely: this leaf imports nothing).
 export interface RoutedNodeEstimators {
   estimateRoutedNode(args: { nodeType: string; data: Record<string, unknown>; priceId: string; referenceVideoDurationsSec?: readonly number[]; settings: unknown; view: unknown }): RoutedNodeEstimate
-  listedRoutedNode(args: { nodeType: string; priceId: string; settings: unknown }): RoutedNodeEstimate
+  listedRoutedNode(args: { nodeType: string; data?: Record<string, unknown>; priceId: string; referenceVideoDurationsSec?: readonly number[]; settings: unknown }): RoutedNodeEstimate
 }
 
 let registered: RoutedNodeEstimators | undefined

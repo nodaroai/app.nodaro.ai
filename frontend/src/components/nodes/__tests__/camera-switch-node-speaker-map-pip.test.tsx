@@ -5,28 +5,40 @@
 // edge the canvas cannot draw).
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { render, cleanup, act } from "@testing-library/react"
+import type { ComponentProps } from "react"
+import type * as XyFlow from "@xyflow/react"
+import type * as BaseNodeModule from "../base-node"
+import type * as HandleWithPopoverModule from "../handle-with-popover"
+import type { WorkflowEdge } from "@/types/nodes"
+import { nodeProps, workflowEdge } from "@/test-utils/typed-mocks"
+
+const { selectorStore, workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
 
 const m = vi.hoisted(() => ({
   baseHandles: [] as string[],
   popoverHandles: [] as string[],
-  edges: [] as Array<{ target: string; targetHandle?: string }>,
+  edges: [] as WorkflowEdge[],
 }))
 
 vi.mock("@xyflow/react", () => ({
   Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" },
   Handle: () => null,
   // React Flow's own store: the canvas's edges (the hook reads the wire there).
-  useStore: (selector: (s: { edges: unknown[] }) => unknown) => selector({ edges: m.edges }),
+  useStore: selectorStore<Pick<XyFlow.ReactFlowState, "edges">>({
+    get edges() {
+      return m.edges
+    },
+  }),
   useUpdateNodeInternals: vi.fn(() => () => {}),
 }))
 vi.mock("../base-node", () => ({
-  BaseNode: ({ handles, children }: any) => {
-    m.baseHandles = (handles ?? []).filter((h: any) => h.type === "target").map((h: any) => h.id)
+  BaseNode: ({ handles, children }: ComponentProps<typeof BaseNodeModule.BaseNode>) => {
+    m.baseHandles = (handles ?? []).filter((h) => h.type === "target").map((h) => h.id)
     return <div>{children}</div>
   },
 }))
 vi.mock("../handle-with-popover", () => ({
-  HandleWithPopover: ({ handleId, type }: any) => {
+  HandleWithPopover: ({ handleId, type }: ComponentProps<typeof HandleWithPopoverModule.HandleWithPopover>) => {
     if (type === "target") m.popoverHandles.push(handleId)
     return null
   },
@@ -42,7 +54,7 @@ vi.mock("lucide-react", () => new Proxy({}, {
 vi.mock("@/hooks/use-model-credit-cost", () => ({ useModelCredits: () => 10 }))
 vi.mock("@/hooks/use-workflow-store", () => ({
   // The workflow store holds no edges: the pip must follow the canvas's.
-  useWorkflowStore: (selector: any) => selector({ updateNodeData: () => {}, nodes: [], edges: [] }),
+  useWorkflowStore: workflowStore({ updateNodeData: () => {}, nodes: [], edges: [] }),
 }))
 
 import { CameraSwitchNode } from "../camera-switch-node"
@@ -51,7 +63,7 @@ import { __resetSurfaceAvailabilityForTests } from "@/lib/surface-availability"
 function renderNode() {
   m.baseHandles = []
   m.popoverHandles = []
-  return render(<CameraSwitchNode {...({ id: "cs", data: { label: "Camera Switch" }, selected: false } as any)} />)
+  return render(<CameraSwitchNode {...nodeProps({ id: "cs", type: "camera-switch", data: { label: "Camera Switch" } })} />)
 }
 
 describe("Camera Switch draws its Speaker map pip only for a viewer offered Speaker Map", () => {
@@ -68,7 +80,7 @@ describe("Camera Switch draws its Speaker map pip only for a viewer offered Spea
   })
 
   it("before availability has landed but already wired: the pip stays drawn under its wire", () => {
-    m.edges = [{ target: "cs", targetHandle: "speakerMap" }]
+    m.edges = [workflowEdge("sm", "cs", { targetHandle: "speakerMap" })]
     renderNode()
     expect(m.baseHandles).toContain("speakerMap")
     expect(m.popoverHandles).toContain("speakerMap")
@@ -90,7 +102,7 @@ describe("Camera Switch draws its Speaker map pip only for a viewer offered Spea
 
   it("withheld but already wired: the pip stays drawn under its wire", () => {
     __resetSurfaceAvailabilityForTests({ nodes: ["speaker-map"], models: [] })
-    m.edges = [{ target: "cs", targetHandle: "speakerMap" }]
+    m.edges = [workflowEdge("sm", "cs", { targetHandle: "speakerMap" })]
     renderNode()
     expect(m.baseHandles).toContain("speakerMap")
     expect(m.popoverHandles).toContain("speakerMap")

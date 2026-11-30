@@ -137,7 +137,7 @@ export async function executeComponent(
         queued.observe(undefined)
         pollFailures++
         if (shouldStopPolling(err, pollFailures, { nodeId: node.id, jobId })) {
-          throw new Error(jobGoneMessage())
+          throw new Error(jobGoneMessage(), { cause: err })
         }
         await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS))
         continue

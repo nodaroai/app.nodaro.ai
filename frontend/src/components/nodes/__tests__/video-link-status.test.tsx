@@ -3,6 +3,11 @@
 // about downloads the panel did not, and neither downloaded YouTube at all.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { render, screen, cleanup, fireEvent, act } from "@testing-library/react"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
+import type { SceneNodeType } from "@/types/nodes"
+import { workflowEdge, workflowNode } from "@/test-utils/typed-mocks"
+
+const { workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
 
 vi.mock("lucide-react", () => new Proxy({}, {
   get: (_t, prop) => (typeof prop === "string" && prop !== "then" ? () => null : undefined),
@@ -32,9 +37,12 @@ vi.mock("@/lib/content-rights", () => ({
   reloadDeclaration: (...a: unknown[]) => reloadDeclaration(...a),
 }))
 
-const canvas: { isReadOnly: boolean; nodes: unknown[]; edges: unknown[] } = { isReadOnly: false, nodes: [], edges: [] }
+// The store's fields this card reads, writable: each test sets them. Hoisted,
+// since the store's factory reads it.
+type Canvas = { -readonly [K in "isReadOnly" | "nodes" | "edges"]: WorkflowState[K] }
+const canvas = vi.hoisted((): Canvas => ({ isReadOnly: false, nodes: [], edges: [] }))
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: (selector: (s: typeof canvas) => unknown) => selector(canvas),
+  useWorkflowStore: workflowStore(canvas),
 }))
 
 import { VideoLinkStatus } from "../video-link-status"
@@ -66,9 +74,9 @@ beforeEach(() => {
 })
 
 /** Wire this Video URL node (n1) into a node of `type`, as the canvas would. */
-function feeds(type: string) {
-  canvas.nodes = [{ id: "n1", type: "youtube-video", data: {} }, { id: "c1", type, data: { label: "x" } }]
-  canvas.edges = [{ id: "e1", source: "n1", target: "c1", sourceHandle: "video", targetHandle: "video" }]
+function feeds(type: SceneNodeType) {
+  canvas.nodes = [workflowNode("n1", "youtube-video"), workflowNode("c1", type, { label: "x" })]
+  canvas.edges = [workflowEdge("n1", "c1", { id: "e1", sourceHandle: "video", targetHandle: "video" })]
 }
 
 afterEach(() => {
@@ -394,7 +402,8 @@ describe("VideoLinkStatus", () => {
   it("keeps a click on the card from reaching the canvas", () => {
     const onCanvasMouseDown = vi.fn()
     render(
-      <div onMouseDown={onCanvasMouseDown}>
+      // Stands in for the canvas pane, which takes the mouse; jsx-a11y wants a role and focus on it.
+      <div role="button" tabIndex={0} onMouseDown={onCanvasMouseDown}>
         <VideoLinkStatus nodeId="n1" data={nodeData({ youtubeUrl: YT, needsRangeChoice: true })} variant="card" />
       </div>,
     )

@@ -7,9 +7,10 @@ import { describe, expect, it } from "vitest"
  * Where the shared site header can appear — derived from the code, not a list
  * of routes. It mounts through ONE slot; the slot is rendered by ONE layout
  * (DashboardLayout: the signed-in app), which is the element of ONE route in
- * the router, and by the shared canvas page (`/view/:token`, Nodaro's own
- * header only, never its embed). So the admin layout and every other route —
- * sign-in and sign-up, shares, embeds, published apps, tutorials, OAuth, MCP —
+ * the router, by the shared canvas page (`/view/:token`, Nodaro's own header
+ * only, never its embed) and by the sign-in page (Nodaro's own header only,
+ * never in a pop-up). So the admin layout and every other route —
+ * sign-up, shares, embeds, published apps, tutorials, OAuth, MCP —
  * never render it, and inside it `sharedHeaderActive()` still keeps it off embedded,
  * white-label and prepaid pages (lib/__tests__/shared-header.test.ts).
  */
@@ -29,8 +30,15 @@ const FILES = sourceFiles(SRC).map((file) => ({ path: posix(relative(SRC, file))
 const where = (pattern: RegExp) => FILES.filter(({ src }) => pattern.test(src)).map(({ path }) => path).sort()
 
 describe("where the shared site header can render", () => {
-  it("the slot is rendered by DashboardLayout and the shared canvas page, and nowhere else", () => {
-    expect(where(/<SiteHeaderSlot\b/)).toEqual(["layouts/dashboard-layout.tsx", "routes/workflow-view-page.tsx"])
+  it("the slot is rendered by DashboardLayout, the shared canvas page and the sign-in page, and nowhere else", () => {
+    expect(where(/<SiteHeaderSlot\b/)).toEqual(["app/(auth)/login/page.tsx", "layouts/dashboard-layout.tsx", "routes/workflow-view-page.tsx"])
+  })
+
+  it("the sign-in page shows Nodaro's own header only, never in a sign-in pop-up", () => {
+    const login = FILES.find(({ path }) => path === "app/(auth)/login/page.tsx")?.src ?? ""
+    expect(login).toMatch(/const siteHeader = useSharedHeaderMode\(\) === "default" && !window\.opener/)
+    expect(login).toMatch(/if \(!siteHeader\) return page/)
+    expect(login.match(/<SiteHeaderSlot [^>]*publicPage \/>/g) ?? []).toHaveLength(1)
   })
 
   it("the shared canvas page is one route, and its embed never renders the slot", () => {

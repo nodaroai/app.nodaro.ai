@@ -29,7 +29,7 @@ function GenerateMusicNodeComponent({ id, data, selected }: NodeProps) {
   const t = useT()
   const nodeData = data as GenerateMusicData
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData)
-  const runSingleNode = useWorkflowStore((s) => s.runSingleNode)
+  useWorkflowStore((s) => s.runSingleNode)
   const status = nodeData.executionStatus ?? "idle"
   const results = nodeData.generatedResults ?? []
   const activeIndex = nodeData.activeResultIndex ?? 0

@@ -10,6 +10,7 @@ vi.mock("@/hooks/use-workflow-store", () => ({
 }))
 
 import { VIDEO_SOURCE_TYPES_FOR_RENDER, collectMediaAssets, detectPreviewItemType } from "../execution-graph"
+import { workflowNode as node } from "@/test-utils/typed-mocks"
 
 /**
  * VIDEO_SOURCE_TYPES_FOR_RENDER = the legacy rows ∪ every node unit whose
@@ -30,9 +31,6 @@ const LEGACY_RENDER_VIDEO_SOURCES = [
   "video-sfx", "ugc-clip", "video-mask", "mask-composite",
 ]
 
-const node = (id: string, type: string, data: Record<string, unknown> = {}) =>
-  ({ id, type, position: { x: 0, y: 0 }, data: { label: type, ...data } }) as any
-
 describe("VIDEO_SOURCE_TYPES_FOR_RENDER", () => {
   it("is the legacy rows, unchanged and in order, then the video-producing units (episode-trailer, gif-to-video, remove-audio, speaker-layout)", () => {
     expect([...VIDEO_SOURCE_TYPES_FOR_RENDER].slice(0, LEGACY_RENDER_VIDEO_SOURCES.length)).toEqual(LEGACY_RENDER_VIDEO_SOURCES)
@@ -51,13 +49,13 @@ describe("a Remove Audio source wired into a render", () => {
   const removeAudio = node("s", "remove-audio", { generatedVideoUrl: URL })
 
   it("collectMediaAssets collects its output as a video", () => {
-    const assets = collectMediaAssets(render, [{ id: "e", source: "s", target: "r" }] as any, [removeAudio, render])
+    const assets = collectMediaAssets(render, [{ id: "e", source: "s", target: "r" }], [removeAudio, render])
     expect(assets).toEqual([{ id: "s", type: "video", url: URL, label: "remove-audio", thumbnailUrl: undefined }])
   })
 
   it("collects the active take, as every video node's output is read", () => {
     const takes = node("s", "remove-audio", { generatedVideoUrl: URL, activeResultIndex: 1, generatedResults: [{ url: "https://a/0.mp4" }, { url: "https://a/1.mp4", thumbnailUrl: "https://a/1.jpg" }] })
-    const assets = collectMediaAssets(render, [{ id: "e", source: "s", target: "r" }] as any, [takes, render])
+    const assets = collectMediaAssets(render, [{ id: "e", source: "s", target: "r" }], [takes, render])
     expect(assets).toEqual([{ id: "s", type: "video", url: "https://a/1.mp4", label: "remove-audio", thumbnailUrl: "https://a/1.jpg" }])
   })
 
@@ -77,7 +75,7 @@ describe("a Trailer wired into a render", () => {
         { url: "https://a/1x1.mp4", format: "1:1" },
       ],
     })
-    const assets = collectMediaAssets(render, [{ id: "e", source: "t", target: "r" }] as any, [trailer, render])
+    const assets = collectMediaAssets(render, [{ id: "e", source: "t", target: "r" }], [trailer, render])
     expect(assets).toEqual([{ id: "t", type: "video", url: "https://a/9x16.mp4", label: "episode-trailer", thumbnailUrl: "https://a/9x16.jpg" }])
   })
 })

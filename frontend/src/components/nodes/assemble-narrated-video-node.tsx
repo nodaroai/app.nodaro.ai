@@ -28,7 +28,7 @@ function AssembleNarratedVideoNodeComponent({ id, data, selected }: NodeProps) {
   // — same client-side estimator pattern as combine-videos, so the Run
   // button reflects the actual block-count-driven charge instead of a flat
   // per-model rate.
-  const credits = useVideoUtilityCredits({ id, type: "assemble-narrated-video", data: nodeData } as any)
+  const credits = useVideoUtilityCredits({ id, type: "assemble-narrated-video", data: nodeData })
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData)
   const selectNode = useWorkflowStore((s) => s.selectNode)
   const isSettingsOpen = useWorkflowStore((s) => s.selectedNodeId === id)

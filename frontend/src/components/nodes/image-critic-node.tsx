@@ -33,7 +33,7 @@ function ImageCriticDetailsModal({ isOpen, onClose, data }: ImageCriticDetailsMo
       className="fixed inset-0 z-[9999] bg-black/80 flex items-center justify-center p-8"
       onClick={onClose}
     >
-      <div
+      <div role="presentation"
         className="relative w-full max-w-2xl max-h-[80vh] bg-background rounded-lg border border-border shadow-xl flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
@@ -113,7 +113,7 @@ function ImageCriticNodeComponent({ id, data, selected }: NodeProps) {
   const t = useT()
   const nodeData = data as ImageCriticData
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData)
-  const runSingleNode = useWorkflowStore((s) => s.runSingleNode)
+  useWorkflowStore((s) => s.runSingleNode)
   const status = nodeData.executionStatus ?? "idle"
   const { credits, estimate: creditsEstimate } = useLlmNodeCredits("image-critic", nodeData, 1)
   const [modalOpen, setModalOpen] = useState(false)

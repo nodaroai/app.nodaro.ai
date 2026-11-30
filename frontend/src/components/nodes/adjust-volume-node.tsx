@@ -70,6 +70,7 @@ function AdjustVolumeNodeComponent({ id, data, selected }: NodeProps) {
         )}
         {status !== "running" && activeUrl && isVideoOutput && (
           <div className="relative group">
+            {/* eslint-disable-next-line jsx-a11y/media-has-caption -- the volume-adjusted video of the user's media; no captions exist for it */}
             <video src={activeUrl} crossOrigin="anonymous" controls className="w-full rounded-md max-h-28 object-contain bg-black" />
             {results.length > 0 && (
               <button type="button" aria-label={t("common.remove")} className="absolute top-1 right-1 w-6 h-6 flex items-center justify-center bg-red-500/80 hover:bg-red-500 text-white rounded-full opacity-0 group-hover:opacity-100 transition-opacity" onClick={(e) => { e.stopPropagation(); setDeleteConfirm(activeIndex) }}><X className="w-3 h-3" /></button>

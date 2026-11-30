@@ -315,6 +315,7 @@ function VideoRetakeNodeComponent({ id, data, selected }: NodeProps) {
               the result video replaces this preview. */}
           {status !== "running" && status !== "failed" && !activeUrl && upstreamVideoUrl && (
             <div className="space-y-2 p-2">
+              {/* eslint-disable-next-line jsx-a11y/media-has-caption -- the user's source video from the wired input; no captions exist for it */}
               <video
                 src={upstreamVideoUrl}
                 controls

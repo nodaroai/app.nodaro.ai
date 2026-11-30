@@ -86,6 +86,7 @@ function EpisodeTrailerNodeComponent({ id, data, selected }: NodeProps) {
       badge={hasResult && showsPreview && <PreviewBadge className="absolute start-3 top-3 z-10 pointer-events-none" />}
       result={
         <>
+          {/* eslint-disable-next-line jsx-a11y/media-has-caption -- the rendered trailer of the user's episode; no captions exist for it */}
           <video
             src={activeUrl}
             controls

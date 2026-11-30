@@ -3,43 +3,46 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { layerSplitHoldCreditId } from "@nodaro/render-rules"
+import type { ComponentProps } from "react"
+import type * as SelectUi from "@/components/ui/select"
+import type * as ModelCreditCost from "@/hooks/use-model-credit-cost"
+import type { UnitConfigKit } from "../../exec-kit"
+import type { SplitIntoLayersData } from "../types"
+import type { OnUpdate } from "@/test-utils/typed-mocks"
+import { selectParts } from "@/test-utils/typed-mocks-config-panels"
 
-const m = vi.hoisted(() => ({ credits: true, useModelCredits: vi.fn() }))
+const m = vi.hoisted(() => ({ credits: true, useModelCredits: vi.fn<typeof ModelCreditCost.useModelCredits>() }))
 vi.mock("@/lib/edition", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/edition")>()), hasCredits: () => m.credits }))
 vi.mock("@/hooks/use-model-credit-cost", () => ({ useModelCredits: m.useModelCredits }))
-vi.mock("@/components/ui/select", () => {
-  const React = require("react")
-  return {
-    Select: ({ children, value, onValueChange }: any) => {
-      const items: any[] = []
-      React.Children.forEach(children, (child: any) => {
-        if (child?.type?.displayName === "SelectContent") React.Children.forEach(child.props?.children, (item: any) => { if (item) items.push(item) })
-      })
-      return <select role="combobox" value={value ?? ""} onChange={(e: any) => onValueChange?.(e.target.value)}>{items}</select>
-    },
-    SelectContent: Object.assign(({ children }: any) => <>{children}</>, { displayName: "SelectContent" }),
-    SelectItem: ({ children, value }: any) => <option value={value}>{typeof children === "string" ? children : value}</option>,
-    SelectTrigger: Object.assign(({ children }: any) => <>{children}</>, { displayName: "SelectTrigger" }),
-    SelectValue: () => null,
-  }
-})
+vi.mock("@/components/ui/select", () => ({
+  Select: ({ children, value, onValueChange }: ComponentProps<typeof SelectUi.Select>) => {
+    const { items } = selectParts(children)
+    return <select role="combobox" value={value ?? ""} onChange={(e) => onValueChange?.(e.target.value)}>{items}</select>
+  },
+  SelectContent: Object.assign(({ children }: ComponentProps<typeof SelectUi.SelectContent>) => <>{children}</>, { displayName: "SelectContent" }),
+  SelectItem: ({ children, value }: ComponentProps<typeof SelectUi.SelectItem>) => <option value={value}>{typeof children === "string" ? children : value}</option>,
+  SelectTrigger: Object.assign(({ children }: ComponentProps<typeof SelectUi.SelectTrigger>) => <>{children}</>, { displayName: "SelectTrigger" }),
+  SelectValue: () => null,
+}))
 
 import { ConfigPanel } from "../config"
 import { definition } from "../definition.generated"
 import { translate } from "@/lib/i18n"
 
 const t = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate("en", key, vars)
-const kit = { localizeNodeLabel: (label: string) => label }
+const kit: UnitConfigKit = { localizeNodeLabel: (label: string) => label }
 
-function renderPanel(data: Record<string, unknown> = {}) {
-  const onUpdate = vi.fn()
-  render(<ConfigPanel data={{ ...definition.defaultData, ...data } as never} onUpdate={onUpdate} sources={[]} fieldMappings={{}} onMapField={vi.fn()} nodes={[]} kit={kit} nodeId="s1" />)
+function renderPanel(data: Partial<SplitIntoLayersData> = {}) {
+  const onUpdate = vi.fn<OnUpdate>()
+  const panelData: SplitIntoLayersData = { ...definition.defaultData, ...data }
+  // A unit's panel takes ConfigProps<never> (exec-kit.ts, UnitConfigPanel): no node data is assignable to it, so the editor casts too.
+  render(<ConfigPanel data={panelData as never} onUpdate={onUpdate} sources={[]} fieldMappings={{}} onMapField={vi.fn()} nodes={[]} kit={kit} nodeId="s1" />)
   return onUpdate
 }
 
 beforeEach(() => {
   m.credits = true
-  m.useModelCredits.mockReset().mockImplementation((_id: string, fallback: number) => fallback)
+  m.useModelCredits.mockReset().mockImplementation((_id, fallback = 0) => fallback)
 })
 afterEach(() => cleanup())
 

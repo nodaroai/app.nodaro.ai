@@ -4,6 +4,8 @@ import { toast } from "sonner"
 import { en } from "@/lib/i18n/en"
 import { translate } from "@/lib/i18n"
 import { GalleryVisibilityCard, privateToastMessage } from "../gallery-visibility-card"
+import type { ComponentProps } from "react"
+import type * as AlertDialogUi from "@/components/ui/alert-dialog"
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
@@ -11,20 +13,20 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 // Action/Cancel be the buttons they wrap (jsdom lacks the portal/focus
 // machinery the real one needs).
 vi.mock("@/components/ui/alert-dialog", () => ({
-  AlertDialog: ({ open, onOpenChange, children }: any) =>
+  AlertDialog: ({ open, onOpenChange, children }: ComponentProps<typeof AlertDialogUi.AlertDialog>) =>
     open ? (
       <div role="alertdialog">
         {children}
-        <button type="button" data-testid="dismiss" onClick={() => onOpenChange(false)} />
+        <button type="button" data-testid="dismiss" onClick={() => onOpenChange?.(false)} />
       </div>
     ) : null,
-  AlertDialogContent: ({ children }: any) => <div>{children}</div>,
-  AlertDialogHeader: ({ children }: any) => <div>{children}</div>,
-  AlertDialogFooter: ({ children }: any) => <div>{children}</div>,
-  AlertDialogTitle: ({ children }: any) => <h2>{children}</h2>,
-  AlertDialogDescription: ({ children }: any) => <p>{children}</p>,
-  AlertDialogCancel: ({ children }: any) => <button type="button">{children}</button>,
-  AlertDialogAction: ({ children, onClick }: any) => (
+  AlertDialogContent: ({ children }: ComponentProps<typeof AlertDialogUi.AlertDialogContent>) => <div>{children}</div>,
+  AlertDialogHeader: ({ children }: ComponentProps<typeof AlertDialogUi.AlertDialogHeader>) => <div>{children}</div>,
+  AlertDialogFooter: ({ children }: ComponentProps<typeof AlertDialogUi.AlertDialogFooter>) => <div>{children}</div>,
+  AlertDialogTitle: ({ children }: ComponentProps<typeof AlertDialogUi.AlertDialogTitle>) => <h2>{children}</h2>,
+  AlertDialogDescription: ({ children }: ComponentProps<typeof AlertDialogUi.AlertDialogDescription>) => <p>{children}</p>,
+  AlertDialogCancel: ({ children }: ComponentProps<typeof AlertDialogUi.AlertDialogCancel>) => <button type="button">{children}</button>,
+  AlertDialogAction: ({ children, onClick }: ComponentProps<typeof AlertDialogUi.AlertDialogAction>) => (
     <button type="button" onClick={onClick}>
       {children}
     </button>

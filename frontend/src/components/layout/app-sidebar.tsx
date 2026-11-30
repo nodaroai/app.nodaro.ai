@@ -150,7 +150,6 @@ interface AppSidebarProps {
 }
 
 export function AppSidebar({
-  defaultCollapsed = false,
   onMobileClose,
   isMobileOpen = false,
   className,

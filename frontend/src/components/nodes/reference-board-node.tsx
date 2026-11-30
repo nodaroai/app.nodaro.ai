@@ -326,7 +326,7 @@ function ReferenceBoardNodeComponent({ id, data, selected }: NodeProps) {
 
           {/* ── Refine bar (only on a realized board) ──────────────── */}
           {activeUrl && (
-            <div
+            <div role="presentation"
               className="mt-1.5 flex flex-col gap-1 rounded-lg bg-black/30 border border-white/10 p-1.5 nodrag"
               onClick={(e) => e.stopPropagation()}
             >

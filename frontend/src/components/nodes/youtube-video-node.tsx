@@ -73,7 +73,7 @@ function VideoPlayerModal({
       className="fixed inset-0 z-[9999] bg-black/80 flex items-center justify-center"
       onClick={onClose}
     >
-      <div
+      <div role="presentation"
         className="relative w-[70vw] max-w-[960px] aspect-video"
         onClick={(e) => e.stopPropagation()}
       >
@@ -94,6 +94,7 @@ function VideoPlayerModal({
           />
         )}
         {showDownloadedPlayer && (
+          // eslint-disable-next-line jsx-a11y/media-has-caption -- the downloaded YouTube video; no caption file is downloaded with it
           <video
             src={downloadedVideoUrl}
             crossOrigin="anonymous"

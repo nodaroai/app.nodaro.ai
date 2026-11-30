@@ -1774,6 +1774,7 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
     supportsEndFrame: true,
     endFrameParam: "last_frame_url",
     extraParams: { generate_audio: true },
+    omitSeed: true,           // offered without a seed (catalog `noSeed`, decided 2026-11-30): a seed is never sent
     allowedDurations: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30],
   },
 
@@ -2284,6 +2285,7 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
     cost: 0.44,
     acceptsResolution: true,
     extraParams: { generate_audio: true },
+    omitSeed: true,           // offered without a seed (catalog `noSeed`): a seed is never sent
     allowedDurations: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30],
   },
 

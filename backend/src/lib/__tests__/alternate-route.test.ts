@@ -144,6 +144,25 @@ describe("inert without an opt-in", () => {
     expect(s.accepts).not.toHaveBeenCalled()
   })
 
+  it("MAGI-2 is routed only by the admin's setting: with no stored decision the legacy consult never offers it, nor asks for its routed body", async () => {
+    const s = service()
+    const routedBody = vi.fn(async () => ({ prompt: "p" }))
+    const magi = {
+      provider: "magi-2",
+      taskModel: "magi-2/image-to-video",
+      body: { first_frame_url: "https://media.example/f.png", prompt: "p", duration: 5, resolution: "1080p", generate_audio: true },
+      routedBody,
+      reconcileOpts: { routeJob: { jobId: "j-1", jobType: "image-to-video" as const } },
+    }
+    mocks.rows["j-1"]!.input_data = { provider: "magi-2" }
+    expect(await takeAlternateRoute(magi)).toBeNull()
+    expect(await takeAlternateRoute({ ...magi, taskModel: "magi-2/text-to-video", body: { prompt: "p", duration: 5, resolution: "1080p", generate_audio: true, aspect_ratio: "16:9" } })).toBeNull()
+    expect(s.accepts).not.toHaveBeenCalled()
+    expect(s.start).not.toHaveBeenCalled()
+    expect(routedBody).not.toHaveBeenCalled()
+    expect(job().provider_task_id).toBeNull()
+  })
+
   it("the plugin says no: null, and the row is not claimed", async () => {
     service({ accepts: vi.fn(() => null) })
     expect(await takeAlternateRoute(RUN)).toBeNull()

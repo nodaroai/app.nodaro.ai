@@ -71,6 +71,7 @@ function SpeakerLayoutNode({ id, type, data, selected }: NodeProps) {
       hasResult={hasResult}
       badge={hasResult && showsPreview && <PreviewBadge className="absolute start-3 top-3 z-10 pointer-events-none" />}
       result={
+        // eslint-disable-next-line jsx-a11y/media-has-caption -- the rendered speaker layout of the user's recording; no captions exist for it
         <video
           src={activeUrl}
           controls

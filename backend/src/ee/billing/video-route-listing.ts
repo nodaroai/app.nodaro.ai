@@ -6,6 +6,7 @@
  * without an import cycle.
  */
 import { usdToCredits } from "@nodaro/shared/credits"
+import { ROUTED_PRICE_HEADS } from "@nodaro/render-rules"
 import { pricedAsId } from "../../lib/retired-price-id.js"
 import { priceFactorKey, priceFactorOf, videoRouteChoiceFor, type VideoRoutePolicy, type VideoRoutePriceFactors, type VideoRoutePriceKind } from "../../lib/video-route-policy.js"
 import type { RouteView } from "../../lib/video-route-decision.js"
@@ -44,21 +45,12 @@ export function routedListedBase(
 
 /**
  * The platform price ids a route can price, by the id's leading segment: the
- * model the id belongs to and the kind of run it prices. Guarded by
- * `__tests__/video-route-pricing.test.ts`: every Seedance 2.x id in
- * `STATIC_CREDIT_COSTS` must parse here, and an id of another shape must not.
+ * model the id belongs to and the kind of run it prices — the shared list of
+ * routable models' price heads (`@nodaro/render-rules` `ROUTED_PRICE_HEADS`).
+ * Guarded by `__tests__/video-route-pricing.test.ts`: every routable model's
+ * id in `STATIC_CREDIT_COSTS` must parse here, and an id of another shape must not.
  */
-const ROUTED_PRICE_PREFIXES: Readonly<Record<string, { model: string; kind: VideoRoutePriceKind }>> = {
-  "seedance-2": { model: "seedance-2", kind: "generate" },
-  "seedance-2-fast": { model: "seedance-2-fast", kind: "generate" },
-  "seedance-2-mini": { model: "seedance-2-mini", kind: "generate" },
-  "seedance-2-5": { model: "seedance-2-5", kind: "generate" },
-  "seedance-2-5-flash": { model: "seedance-2-5-flash", kind: "generate" },
-  "seedance-2-5-hd": { model: "seedance-2-5", kind: "draft-finalize" },
-  "seedance-2-5-extend": { model: "seedance-2-5", kind: "extend" },
-  "seedance-2-5-flash-extend": { model: "seedance-2-5-flash", kind: "extend" },
-  "seedance-2-0-extend": { model: "seedance-2", kind: "extend" },
-}
+const ROUTED_PRICE_PREFIXES: Readonly<Record<string, { readonly model: string; readonly kind: VideoRoutePriceKind }>> = ROUTED_PRICE_HEADS
 
 /** The segments an id may carry after its head; any other segment makes it no routed id. */
 const RESOLUTION_SEGMENT = /^(480p|720p|1080p|4k)(-ref)?$/

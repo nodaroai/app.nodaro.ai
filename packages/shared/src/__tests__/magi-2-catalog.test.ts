@@ -44,11 +44,12 @@ describe("MAGI-2 catalog entry (decided 2026-11-26)", () => {
     expect(uiResolutionFill("magi-2")).toBe("1080p")
     expect(uiDurationFill("magi-2")).toBe(5)
     expect(entry.noNegativePrompt).toBe(true)
-    expect(entry.noSeed).toBeUndefined()
+    // Offered without a seed (decided 2026-11-30): the editor hides it, the API ignores one.
+    expect(entry.noSeed).toBe(true)
     expect(getMaxVideoPromptChars("magi-2")).toBe(15000)
   })
 
-  it("prices 44 credits a second rounded up to the next 10, at any resolution or sound setting", () => {
+  it("prices 50 credits a second, at any resolution or sound setting", () => {
     for (let s = 4; s <= 30; s++) {
       expect(buildVideoCreditModelIdentifier("magi-2", s, undefined, undefined, undefined, "1080p")).toBe(`magi-2:${s}s:1080p`)
     }
@@ -58,7 +59,7 @@ describe("MAGI-2 catalog entry (decided 2026-11-26)", () => {
     for (const row of entry.pricing) {
       const m = /^magi-2:(\d+)s:1080p$/.exec(row.identifier)
       const seconds = m ? Number(m[1]) : 5
-      expect(row.credits, row.identifier).toBe(Math.ceil((44 * seconds) / 10) * 10)
+      expect(row.credits, row.identifier).toBe(50 * seconds)
     }
   })
 
@@ -87,8 +88,13 @@ describe("MAGI-2 catalog entry (decided 2026-11-26)", () => {
     expect(getVideoAudioCapability("magi-2").affectsCost).toBeUndefined()
   })
 
-  it("is offered on Generate Video Pro, keyframes only", () => {
-    expect((GVP_SUPPORTED_PROVIDERS as readonly string[]).includes("magi-2")).toBe(true)
+  it("is not offered on Generate Video Pro (a reasoned catalog exclusion), and stays in Generate Video", () => {
+    expect(typeof entry.gvpExcluded).toBe("string")
+    expect(entry.gvpExcluded!.length).toBeGreaterThan(0)
+    expect((GVP_SUPPORTED_PROVIDERS as readonly string[]).includes("magi-2")).toBe(false)
     expect((GVP_EXTEND_PROVIDERS as readonly string[]).includes("magi-2")).toBe(false)
+    // Its capability fields are what the model takes: a start frame and reference images.
+    expect(entry.modes).toContain("i2v")
+    expect(entry.features).toContain("reference-image")
   })
 })

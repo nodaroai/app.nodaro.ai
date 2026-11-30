@@ -342,7 +342,7 @@ function TextPromptNodeComponent({ id, data, selected }: NodeProps) {
     >
       {/* Color swatches — centered above the label */}
       {(selected || isHovered) && (
-        <div
+        <div role="presentation"
           className="absolute flex items-center gap-1 px-2 py-[4px] bg-white border border-border dark:bg-[#1a1a1a] dark:border-white/10 rounded-xl shadow-xl backdrop-blur-sm z-10"
           style={{ top: -54, left: '50%', transform: 'translateX(-50%)' }}
           onClick={(e) => e.stopPropagation()}
@@ -539,7 +539,7 @@ function TextPromptNodeComponent({ id, data, selected }: NodeProps) {
           borderRadius: 14 / zoom,
         }}
       >
-        <div
+        <div role="presentation"
           ref={textWrapperRef}
           className={`text-prompt-tag-textarea w-full flex-1 min-h-0 nopan ${isFocused ? "nodrag" : ""}`}
           style={inkVars}
@@ -670,6 +670,7 @@ function TextPromptNodeComponent({ id, data, selected }: NodeProps) {
             <Type className="w-3.5 h-3.5" />
             {titleEditing ? (
               <input
+                // eslint-disable-next-line jsx-a11y/no-autofocus -- the rename field opens when the user activates the dialog's title
                 autoFocus
                 value={titleDraft}
                 onChange={(e) => setTitleDraft(e.target.value)}

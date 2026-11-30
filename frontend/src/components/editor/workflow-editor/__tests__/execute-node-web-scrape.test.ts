@@ -13,8 +13,8 @@ const mockExtractNodeOutput = vi.fn()
 const mockToastError = vi.fn()
 const mockToastSuccess = vi.fn()
 const mockToastInfo = vi.fn()
-let mockNodes: any[] = []
-let mockEdges: any[] = []
+let mockNodes: WorkflowNode[] = []
+let mockEdges: WorkflowEdge[] = []
 
 // ---------------------------------------------------------------------------
 // Mocks
@@ -201,23 +201,9 @@ vi.mock("../types", () => ({
 // ---------------------------------------------------------------------------
 
 import { executeNode } from "../execute-node"
-
-function makeCtx(overrides: any = {}) {
-  return {
-    userId: "u1",
-    projectId: "p1",
-    trackInterval: (i: any) => i,
-    untrackInterval: vi.fn(),
-    save: vi.fn(),
-    setIsRunning: vi.fn(),
-    isWorkflowStale: () => false,
-    isStorageError: () => false,
-    setShowStorageExceeded: vi.fn(),
-    setStorageExceededData: vi.fn(),
-    setShowInsufficientCredits: vi.fn(),
-    ...overrides,
-  } as any
-}
+import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { workflowNode } from "@/test-utils/typed-mocks"
+import { executionContext as makeCtx } from "@/test-utils/typed-mocks-workflow-editor"
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -233,12 +219,7 @@ beforeEach(() => {
  * polls, like every generation node.
  */
 describe("executeNode: web-scrape", () => {
-  const crawlNode = {
-    id: "node_1",
-    type: "web-scrape",
-    position: { x: 0, y: 0 },
-    data: { label: "Web Scrape", actor: "content-crawler", url: "https://owalalife.com/", mode: "site" },
-  } as any
+  const crawlNode = workflowNode("node_1", "web-scrape", { label: "Web Scrape", actor: "content-crawler", url: "https://owalalife.com/", mode: "site" })
 
   const patches = () => mockUpdateNodeData.mock.calls.filter((c) => c[0] === "node_1").map((c) => c[1] as Record<string, unknown>)
 

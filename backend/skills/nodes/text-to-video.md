@@ -1,7 +1,7 @@
 ---
 node_type: text-to-video
-generated_at: 2026-11-27T10:16:57.746Z
-generated_from: 2a700e8fd3
+generated_at: 2026-11-29T23:49:45.793Z
+generated_from: 9d1aee2216
 ---
 
 # Text to Video
@@ -569,8 +569,8 @@ Prompt structure (KIE contract guidance): describe the subjects, the action, the
 
 **Modes (picked by what is wired)**
 - Nothing wired → text-to-video, at the chosen aspect ratio (16:9 by default; also 21:9, 4:3, 1:1, 3:4, 9:16).
-- A first frame (optionally a last frame) → image-to-video. The clip starts from the first frame and keeps its shape (no aspect setting); with a last frame it ends on it. Describe the motion, the camera and the sound, not the still.
-- Any reference image, video or audio → reference-to-video. Frames are not taken beside references: a wired first or last frame joins the reference images (after the caller's own, ordinals unchanged) and is named in the prompt as the opening or closing frame — it guides the clip rather than pinning it. A lone last frame is handled the same way.
+- A first frame (optionally a last frame) GUIDES the clip; it is not guaranteed to be the exact first frame. It usually joins the reference images, named in the prompt as the opening (or closing) frame, the way frames go beside references. Describe the motion, the camera and the sound, not the still.
+- Any reference image, video or audio → reference-to-video. A wired first or last frame joins the reference images (after the caller's own, ordinals unchanged) and is named in the prompt as the opening or closing frame — it guides the clip rather than pinning it. A lone last frame is handled the same way.
 
 **References**
 - Up to 10 images (JPG / PNG / WEBP), 5 videos (MP4 / MOV) and 5 audio clips (MP3 / WAV). Each video or audio clip is 2-30 seconds, and the videos together, like the audio clips together, last at most 30 seconds — the platform refuses a request outside these limits before it runs. Audio in another format is converted to MP3.
@@ -582,7 +582,7 @@ Prompt structure (KIE contract guidance): describe the subjects, the action, the
 
 **Length and constraints**
 - Whole seconds from 4 to 30 (default 5), always 1080p.
-- There is no negative prompt: state camera moves and anything to avoid in the prompt itself. A seed (0-2147483647) repeats a take.
+- There is no negative prompt: state camera moves and anything to avoid in the prompt itself. There is no seed either: each run is a new take.
 
 Source: KIE MAGI-2 market contracts (magi-2/text-to-video, magi-2/image-to-video,
 magi-2/reference-to-video on docs.kie.ai). Captured 2026-11-26.

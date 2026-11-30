@@ -1,6 +1,5 @@
-import { useCallback, useMemo } from "react"
+import { useMemo } from "react"
 import { ChevronLeft, ChevronRight, ChevronUp, ChevronDown } from "lucide-react"
-import { useReactFlow } from "@xyflow/react"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { useT } from "@/lib/i18n"
 import type { WorkflowNode } from "@/types/nodes"

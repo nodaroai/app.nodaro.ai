@@ -206,7 +206,7 @@ export function GenerateImageQuickToolbar({
   if (isCompact) {
     const summary = `${modelShort} · ${aspectShort || currentAspect}${resolutionShort ? ` · ${resolutionShort}` : ""}`
     return withPriceNote(
-      <div
+      <div role="presentation"
         className={`${containerClass} gap-1.5`}
         style={pillStyle}
         onClick={(e) => e.stopPropagation()}
@@ -314,7 +314,7 @@ export function GenerateImageQuickToolbar({
   // <NodeRunStripControls> so the inline in-body strip renders the exact
   // same controls from the exact same hook.
   return withPriceNote(
-    <div
+    <div role="presentation"
       className={`${containerClass} gap-0.5`}
       style={pillStyle}
       onClick={(e) => e.stopPropagation()}

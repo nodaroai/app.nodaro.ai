@@ -1,5 +1,16 @@
 import { describe, it, expect, vi } from "vitest"
 import { render, screen } from "@testing-library/react"
+import type { ComponentProps } from "react"
+import type * as XyFlow from "@xyflow/react"
+import type * as BaseNodeModule from "../base-node"
+import type * as RunNodeButtonModule from "../run-node-button"
+import type * as CachedImageModule from "@/components/ui/cached-image"
+import type * as PopoverUi from "@/components/ui/popover"
+import { IMAGE_MODEL_ROLE_DEFAULTS } from "@nodaro/shared/model-catalog"
+import type { GenerateImageData } from "@/types/nodes"
+import { dataFactory, nodeProps } from "@/test-utils/typed-mocks"
+
+const { workflowStoreSplit } = await vi.hoisted(() => import("@/test-utils/typed-mocks-nodes"))
 
 // ---------------------------------------------------------------------------
 // Mocks — all declared before component imports
@@ -9,11 +20,11 @@ vi.mock("@xyflow/react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@xyflow/react")>()
   return {
     ...actual,
-    Handle: ({ type, position, id }: any) => (
+    Handle: ({ type, position, id }: ComponentProps<typeof XyFlow.Handle>) => (
       <div data-testid={`handle-${id}`} data-type={type} data-position={position} />
     ),
     NodeResizer: () => null,
-    NodeToolbar: ({ children }: any) => <div data-testid="node-toolbar">{children}</div>,
+    NodeToolbar: ({ children }: ComponentProps<typeof XyFlow.NodeToolbar>) => <div data-testid="node-toolbar">{children}</div>,
     useStore: vi.fn(() => 1),
     useNodeId: vi.fn(() => "test-node"),
     useReactFlow: vi.fn(() => ({ getNodes: vi.fn(() => []), getEdges: vi.fn(() => []), setNodes: vi.fn(), setEdges: vi.fn() })),
@@ -23,7 +34,7 @@ vi.mock("@xyflow/react", async (importOriginal) => {
 })
 
 vi.mock("../base-node", () => ({
-  BaseNode: ({ children, label, category, credits, id, isRunning, handles }: any) => (
+  BaseNode: ({ children, label, category, credits, id, isRunning, handles }: ComponentProps<typeof BaseNodeModule.BaseNode>) => (
     <div
       data-testid="base-node"
       data-label={label}
@@ -32,7 +43,7 @@ vi.mock("../base-node", () => ({
       data-id={id}
       data-is-running={isRunning}
     >
-      {handles?.filter((h: any) => !h.external).map((h: any) => (
+      {handles?.filter((h) => !h.external).map((h) => (
         <div
           key={h.id}
           data-testid={`handle-${h.id}`}
@@ -46,7 +57,7 @@ vi.mock("../base-node", () => ({
 }))
 
 vi.mock("../run-node-button", () => ({
-  RunNodeButton: (props: any) => (
+  RunNodeButton: (props: ComponentProps<typeof RunNodeButtonModule.RunNodeButton>) => (
     <div data-testid="run-node-button" data-credits={props.credits} data-node-id={props.nodeId} />
   ),
 }))
@@ -57,24 +68,23 @@ vi.mock("lucide-react", async (importOriginal) => {
 })
 
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: Object.assign(
-    (selector: any) =>
-      selector({
-        updateNodeData: () => {},
-        runSingleNode: () => {},
-        selectNode: () => {},
-        duplicateNode: () => {},
-        newNodeIds: new Set(),
-        clearNewNode: () => {},
-        nodes: [],
-        edges: [],
-        characterDefinitions: [],
-        addCharacterDefinition: () => {},
-        autoOpenEditorNodeId: null,
-        setAutoOpenEditorNodeId: () => {},
-        videoAutoplay: false,
-      }),
-    { getState: () => ({ nodes: [], edges: [] }) },
+  useWorkflowStore: workflowStoreSplit(
+    {
+      updateNodeData: () => {},
+      runSingleNode: () => {},
+      selectNode: () => {},
+      duplicateNode: () => {},
+      newNodeIds: new Set<string>(),
+      clearNewNode: () => {},
+      nodes: [],
+      edges: [],
+      characterDefinitions: [],
+      addCharacterDefinition: () => {},
+      autoOpenEditorNodeId: null,
+      setAutoOpenEditorNodeId: () => {},
+      videoAutoplay: false,
+    },
+    { nodes: [], edges: [] },
   ),
 }))
 
@@ -99,7 +109,7 @@ vi.mock("@/components/ui/delete-confirmation-dialog", () => ({
 }))
 
 vi.mock("@/components/ui/cached-image", () => ({
-  CachedImage: (props: any) => (
+  CachedImage: (props: ComponentProps<typeof CachedImageModule.CachedImage>) => (
     <img data-testid="cached-image" src={props.src} alt={props.alt} />
   ),
 }))
@@ -117,10 +127,10 @@ vi.mock("@/components/editor/extract-references-modal", () => ({
 }))
 
 vi.mock("@/components/ui/popover", () => ({
-  Popover: ({ children }: any) => <>{children}</>,
-  PopoverAnchor: ({ children }: any) => <>{children}</>,
+  Popover: ({ children }: ComponentProps<typeof PopoverUi.Popover>) => <>{children}</>,
+  PopoverAnchor: ({ children }: ComponentProps<typeof PopoverUi.PopoverAnchor>) => <>{children}</>,
   PopoverContent: () => null,
-  PopoverTrigger: ({ children }: any) => <>{children}</>,
+  PopoverTrigger: ({ children }: ComponentProps<typeof PopoverUi.PopoverTrigger>) => <>{children}</>,
 }))
 
 vi.mock("@/hooks/use-handle-connections", () => ({
@@ -150,14 +160,29 @@ import { GenerateImageNode } from "../generate-image-node"
 // Helpers
 // ---------------------------------------------------------------------------
 
-function renderNode(overrides: Record<string, unknown> = {}) {
-  const defaultProps = {
-    id: "gen-img-1",
-    data: { label: "Generate Image" },
-    selected: false,
-    ...overrides,
-  } as any
-  return render(<GenerateImageNode {...defaultProps} />)
+/** A result's `timestamp` (required by `GeneratedResult`; the node never reads it). */
+const RESULT_TIME = "2026-08-03T00:00:00.000Z"
+
+// A node with nothing set: each field `GenerateImageData` requires holds the
+// value the node reads the same as the field left out.
+const generateImageData = dataFactory<GenerateImageData>({
+  label: "Generate Image",
+  // required by GenerateImageData, absent from this test's defaults: the empty
+  // values (an empty aspect ratio reads as none) and the provider the node
+  // falls back to without one.
+  prompt: "",
+  provider: IMAGE_MODEL_ROLE_DEFAULTS.general,
+  style: "",
+  aspectRatio: "",
+  negativePrompt: "",
+  fieldMappings: {},
+  // required by GenerateImageData, absent from generate-image's defaultData
+  model: "",
+})
+
+/** Renders the node with `data` in place of the defaults (not merged over them). */
+function renderNode({ id = "gen-img-1", data = generateImageData() }: { id?: string; data?: GenerateImageData } = {}) {
+  return render(<GenerateImageNode {...nodeProps({ id, type: "generate-image", data })} />)
 }
 
 // ---------------------------------------------------------------------------
@@ -172,10 +197,9 @@ describe("GenerateImageNode", () => {
 
   it("renders with generatedImageUrl and shows CachedImage", () => {
     renderNode({
-      data: {
-        label: "Generate Image",
+      data: generateImageData({
         generatedImageUrl: "https://example.com/img.png",
-      },
+      }),
     })
     const img = screen.getByTestId("cached-image")
     expect(img).toBeInTheDocument()
@@ -184,16 +208,15 @@ describe("GenerateImageNode", () => {
 
   it("renders active image with multiple generatedResults", () => {
     renderNode({
-      data: {
-        label: "Generate Image",
+      data: generateImageData({
         generatedResults: [
-          { url: "https://example.com/a.png", jobId: "j1" },
-          { url: "https://example.com/b.png", jobId: "j2" },
-          { url: "https://example.com/c.png", jobId: "j3" },
+          { url: "https://example.com/a.png", jobId: "j1", timestamp: RESULT_TIME },
+          { url: "https://example.com/b.png", jobId: "j2", timestamp: RESULT_TIME },
+          { url: "https://example.com/c.png", jobId: "j3", timestamp: RESULT_TIME },
         ],
         activeResultIndex: 0,
         generatedImageUrl: "https://example.com/a.png",
-      },
+      }),
     })
     // Active image is shown (thumbnails are hidden by default, toggled via button)
     const images = screen.getAllByTestId("cached-image")
@@ -202,7 +225,7 @@ describe("GenerateImageNode", () => {
 
   it("shows spinner when running", () => {
     renderNode({
-      data: { label: "Generate Image", executionStatus: "running" },
+      data: generateImageData({ executionStatus: "running" }),
     })
     expect(screen.getByTestId("base-node")).toHaveAttribute("data-is-running", "true")
     const baseNode = screen.getByTestId("base-node")
@@ -211,11 +234,10 @@ describe("GenerateImageNode", () => {
 
   it("shows error message when failed", () => {
     renderNode({
-      data: {
-        label: "Generate Image",
+      data: generateImageData({
         executionStatus: "failed",
         errorMessage: "API error",
-      },
+      }),
     })
     expect(screen.getByText("Failed")).toBeInTheDocument()
     expect(screen.getByText("API error")).toBeInTheDocument()

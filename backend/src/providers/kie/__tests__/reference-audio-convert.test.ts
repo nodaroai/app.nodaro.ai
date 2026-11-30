@@ -58,6 +58,14 @@ describe("reference audio conversion", () => {
     expect(args.at(-1)).toMatch(/converted\.mp3$/)
   })
 
+  it("converts a clip whatever its format when the caller says so (a link the receiver judges, MAGI-2's routed send)", async () => {
+    m.probe.mockResolvedValue({ formatNames: ["mp3"] })
+    const sent = await prepareReferenceAudioUrls("magi-2", [M4A, MP3], (u) => u === M4A)
+    expect(sent).toEqual(["https://scratch.example.com/converted.mp3", MP3])
+    expect(m.download).toHaveBeenCalledTimes(1)
+    expect(m.download.mock.calls[0]![0]).toBe(M4A)
+  })
+
   it("never touches another model's audio", async () => {
     const sent = await prepareReferenceAudioUrls("seedance-2-5", [M4A])
     expect(sent).toEqual([M4A])

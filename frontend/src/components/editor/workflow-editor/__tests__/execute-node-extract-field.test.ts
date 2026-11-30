@@ -19,8 +19,8 @@ const mockExtractNodeOutput = vi.fn()
 const mockToastError = vi.fn()
 const mockToastSuccess = vi.fn()
 const mockToastInfo = vi.fn()
-let mockNodes: any[] = []
-let mockEdges: any[] = []
+let mockNodes: WorkflowNode[] = []
+let mockEdges: WorkflowEdge[] = []
 
 // ---------------------------------------------------------------------------
 // Mocks
@@ -205,23 +205,12 @@ vi.mock("../types", () => ({
 
 import { executeNode } from "../execute-node"
 import fixture from "../../../../../../backend/src/services/workflow-engine/__tests__/fixtures/edit-plan-review.json"
+import type { SceneNodeType, WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { workflowNode } from "@/test-utils/typed-mocks"
+import { executionContext } from "@/test-utils/typed-mocks-workflow-editor"
+import type { ExecutionContext } from "../types"
 
-function makeCtx(overrides: any = {}) {
-  return {
-    userId: "u1",
-    projectId: "p1",
-    trackInterval: (i: any) => i,
-    untrackInterval: vi.fn(),
-    save: vi.fn(),
-    setIsRunning: vi.fn(),
-    isWorkflowStale: () => false,
-    isStorageError: () => false,
-    setShowStorageExceeded: vi.fn(),
-    setStorageExceededData: vi.fn(),
-    setShowInsufficientCredits: vi.fn(),
-    ...overrides,
-  } as any
-}
+const makeCtx = executionContext
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -238,13 +227,13 @@ const CONCEPTS = [
 ]
 
 function run(data: Record<string, unknown>) {
-  const llm = { id: "llm", type: "llm-chat", position: { x: 0, y: 0 }, data: { label: "LLM" } }
-  const node = { id: "ex", type: "extract-field", position: { x: 0, y: 0 }, data: { label: "negative", mode: "custom", ...data } }
+  const llm = workflowNode("llm", "llm-chat", { label: "LLM" })
+  const node = workflowNode("ex", "extract-field", { label: "negative", mode: "custom", ...data })
   mockNodes = [llm, node]
   mockEdges = [{ id: "e1", source: "llm", sourceHandle: "items", target: "ex", targetHandle: "in" }]
   mockResolveNodeInputs.mockReturnValue({})
   mockExtractNodeOutput.mockReturnValue(JSON.stringify(CONCEPTS))
-  return executeNode(node as any, makeCtx())
+  return executeNode(node, makeCtx())
 }
 
 const lastPatch = () => mockUpdateNodeData.mock.calls.filter((c) => c[0] === "ex").at(-1)?.[1] as Record<string, unknown>
@@ -284,27 +273,29 @@ describe("executeNode: extract-field (List output is row-aligned)", () => {
 
 describe("executeNode: a fan-out iteration resolves its inputs on its ROW", () => {
   it("reads the row from its own argument, not from the iteration number", async () => {
-    const node = { id: "ex", type: "extract-field", position: { x: 0, y: 0 }, data: { label: "x", field: "" } }
+    const node = workflowNode("ex", "extract-field", { label: "x", field: "" })
     mockNodes = [node]
     mockResolveNodeInputs.mockReturnValue({})
     // Iteration #5 of a Repeat x2 fan-out sits on row 2.
-    await executeNode(node as any, makeCtx(), undefined, undefined, 5, undefined, undefined, 2)
+    await executeNode(node, makeCtx(), undefined, undefined, 5, undefined, undefined, 2)
     expect(mockResolveNodeInputs).toHaveBeenCalledWith(node, mockNodes, mockEdges, 2)
   })
 
   it("a row left on the context by mistake is ignored — the context is not a channel for it", async () => {
-    const node = { id: "ex", type: "extract-field", position: { x: 0, y: 0 }, data: { label: "x", field: "" } }
+    const node = workflowNode("ex", "extract-field", { label: "x", field: "" })
     mockNodes = [node]
     mockResolveNodeInputs.mockReturnValue({})
-    await executeNode(node as any, makeCtx({ listRowIndex: 2 }), undefined, undefined, 5)
+    // Deliberately not an ExecutionContext member: the row is an executeNode argument, never part of ctx.
+    const ctxWithRow = makeCtx({ listRowIndex: 2 } as unknown as Partial<ExecutionContext>)
+    await executeNode(node, ctxWithRow, undefined, undefined, 5)
     expect(mockResolveNodeInputs).toHaveBeenCalledWith(node, mockNodes, mockEdges, 5)
   })
 
   it("outside a list-driven fan-out the iteration number stands (repeat-only / provider-only runs)", async () => {
-    const node = { id: "ex", type: "extract-field", position: { x: 0, y: 0 }, data: { label: "x", field: "" } }
+    const node = workflowNode("ex", "extract-field", { label: "x", field: "" })
     mockNodes = [node]
     mockResolveNodeInputs.mockReturnValue({})
-    await executeNode(node as any, makeCtx(), undefined, undefined, 5)
+    await executeNode(node, makeCtx(), undefined, undefined, 5)
     expect(mockResolveNodeInputs).toHaveBeenCalledWith(node, mockNodes, mockEdges, 5)
   })
 })
@@ -314,13 +305,15 @@ describe("executeNode: a JSON consumer of a reviewed Edit Plan reads what the se
   // half of this check is backend edit-plan-review-engines.test.ts, on the same
   // fixture block.
   const { consumers } = fixture
-  const plan = { ...(fixture.cases as Record<string, { plan: { id: string } }>)[consumers.case]!.plan, position: { x: 0, y: 0 } }
-  const runConsumer = (type: string, data: Record<string, unknown>) => {
-    const node = { id: "consumer", type, position: { x: 0, y: 0 }, data: { label: type, ...data } }
+  const planNode = (fixture.cases as Record<string, { plan: { id: string; type: string; data: Record<string, unknown> } }>)[consumers.case]!.plan
+  if (planNode.type !== "edit-plan") throw new Error(`The fixture's plan is a "${planNode.type}" node, not an Edit Plan`)
+  const plan = workflowNode(planNode.id, planNode.type, planNode.data)
+  const runConsumer = (type: SceneNodeType, data: Record<string, unknown>) => {
+    const node = workflowNode("consumer", type, data)
     mockNodes = [plan, node]
     mockEdges = [{ id: "e-in", source: plan.id, sourceHandle: "edl", target: node.id, targetHandle: "in" }]
     mockResolveNodeInputs.mockReturnValue({})
-    return executeNode(node as any, makeCtx())
+    return executeNode(node, makeCtx())
   }
   const patchOf = () => mockUpdateNodeData.mock.calls.filter((c) => c[0] === "consumer").at(-1)?.[1] as Record<string, unknown>
 

@@ -38,6 +38,7 @@ function MetaLine({ parts }: { readonly parts: readonly string[] }) {
 
 function FeaturedVideo({ src, poster, onFail }: { readonly src: string; readonly poster: string | null; readonly onFail: () => void }) {
   return (
+    // eslint-disable-next-line jsx-a11y/media-has-caption -- a scraped post's video; no captions exist for it
     <video
       src={getVideoProxyUrl(src)}
       poster={poster ?? undefined}

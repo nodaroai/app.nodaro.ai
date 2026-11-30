@@ -31,9 +31,8 @@ export function downloadTextFile(text: string, filename: string) {
 }
 
 /** Pure computation for result deletion — returns update data for updateNodeData. */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function computeDeleteResultUpdates(
-  results: readonly any[],
+  results: readonly object[],
   activeIndex: number,
   indexToDelete: number,
   syncKey?: string,
@@ -48,7 +47,8 @@ export function computeDeleteResultUpdates(
     activeResultIndex: newActiveIndex,
   }
   if (syncKey) {
-    updates[syncKey] = newResults[newActiveIndex]?.[syncField]
+    const kept = newResults[newActiveIndex] as Readonly<Record<string, unknown>> | undefined
+    updates[syncKey] = kept?.[syncField]
   }
   return updates
 }

@@ -112,8 +112,8 @@ describe("?review=<plan id>", () => {
 // opener at all, and focus on <body> leaves a keyboard user nowhere. Those fall
 // back to the node being reviewed.
 describe("focus on close", () => {
-  // The React Flow node wrapper the review is anchored at.
-  const NodeEl = () => <div className="react-flow__node" data-id="cut" tabIndex={0} data-testid="cut-node" />
+  // The React Flow node wrapper the review is anchored at: focusable, a node by its role description.
+  const NodeEl = () => <div role="button" aria-roledescription="node" className="react-flow__node" data-id="cut" tabIndex={0} data-testid="cut-node" />
   const MenuLike = () => {
     const [shown, setShown] = useState(true)
     return shown ? (

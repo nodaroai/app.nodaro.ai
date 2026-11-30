@@ -1,9 +1,10 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from "vitest"
+import { captureMutation, type UseMutationMock } from "@/test-utils/typed-mocks-rest"
 
 const mockUseInfiniteQuery = vi.fn()
 const mockUseQuery = vi.fn()
-const mockUseMutation = vi.fn()
+const mockUseMutation = vi.fn<UseMutationMock>()
 const mockUseQueryClient = vi.fn()
 const mockUseAuth = vi.fn()
 const mockHasAdmin = vi.fn()
@@ -178,12 +179,7 @@ describe("useReportGalleryItemMutation", () => {
 
   it("mutationFn throws 'You already reported' on 429 status", async () => {
     mockFetch.mockResolvedValue({ status: 429, ok: false })
-    let captured: any
-    mockUseMutation.mockImplementation((opts: any) => {
-      captured = opts
-      return { mutate: vi.fn() }
-    })
-    useReportGalleryItemMutation()
+    const captured = captureMutation(mockUseMutation, useReportGalleryItemMutation)
 
     await expect(
       captured.mutationFn({ jobId: "j1", reason: "spam" })
@@ -192,12 +188,7 @@ describe("useReportGalleryItemMutation", () => {
 
   it("mutationFn throws generic error on non-ok non-429 status", async () => {
     mockFetch.mockResolvedValue({ status: 500, ok: false })
-    let captured: any
-    mockUseMutation.mockImplementation((opts: any) => {
-      captured = opts
-      return { mutate: vi.fn() }
-    })
-    useReportGalleryItemMutation()
+    const captured = captureMutation(mockUseMutation, useReportGalleryItemMutation)
 
     await expect(
       captured.mutationFn({ jobId: "j1", reason: "spam" })
@@ -221,12 +212,7 @@ describe("useDeleteGalleryItemMutation", () => {
 
   it("mutationFn sends DELETE request to correct url", async () => {
     mockFetch.mockResolvedValue({ ok: true, json: async () => ({}) })
-    let captured: any
-    mockUseMutation.mockImplementation((opts: any) => {
-      captured = opts
-      return { mutate: vi.fn() }
-    })
-    useDeleteGalleryItemMutation()
+    const captured = captureMutation(mockUseMutation, useDeleteGalleryItemMutation)
 
     await captured.mutationFn({ itemId: "item-1", userId: "u1" })
     expect(mockFetch).toHaveBeenCalledWith(
@@ -237,12 +223,7 @@ describe("useDeleteGalleryItemMutation", () => {
 
   it("mutationFn throws on non-ok response", async () => {
     mockFetch.mockResolvedValue({ ok: false })
-    let captured: any
-    mockUseMutation.mockImplementation((opts: any) => {
-      captured = opts
-      return { mutate: vi.fn() }
-    })
-    useDeleteGalleryItemMutation()
+    const captured = captureMutation(mockUseMutation, useDeleteGalleryItemMutation)
 
     await expect(
       captured.mutationFn({ itemId: "item-1", userId: "u1" })
@@ -250,14 +231,9 @@ describe("useDeleteGalleryItemMutation", () => {
   })
 
   it("onSettled invalidates gallery.all queries", () => {
-    let captured: any
-    mockUseMutation.mockImplementation((opts: any) => {
-      captured = opts
-      return { mutate: vi.fn() }
-    })
-    useDeleteGalleryItemMutation()
+    const captured = captureMutation(mockUseMutation, useDeleteGalleryItemMutation)
 
-    captured.onSettled()
+    captured.onSettled(undefined, null, { itemId: "item-1", userId: "u1" }, undefined)
     expect(mockInvalidateQueries).toHaveBeenCalledWith({
       queryKey: ["gallery"],
     })
@@ -274,12 +250,7 @@ describe("useDeleteGalleryItemMutation", () => {
       setQueriesData: setMock,
       setQueryData: vi.fn(),
     })
-    let captured: any
-    mockUseMutation.mockImplementation((opts: any) => {
-      captured = opts
-      return { mutate: vi.fn() }
-    })
-    useDeleteGalleryItemMutation()
+    const captured = captureMutation(mockUseMutation, useDeleteGalleryItemMutation)
 
     await captured.onMutate({ itemId: "item-1", userId: "u1" })
     expect(cancelMock).toHaveBeenCalled()
@@ -312,12 +283,7 @@ describe("useToggleFavoriteMutation", () => {
       getQueryData: vi.fn().mockReturnValue(["existing"]),
       setQueryData: setData,
     })
-    let captured: any
-    mockUseMutation.mockImplementation((opts: any) => {
-      captured = opts
-      return { mutate: vi.fn() }
-    })
-    useToggleFavoriteMutation("u1")
+    const captured = captureMutation(mockUseMutation, () => useToggleFavoriteMutation("u1"))
 
     const ctx = await captured.onMutate({ jobId: "job-1" })
     expect(setData).toHaveBeenCalledWith(
@@ -341,12 +307,7 @@ describe("useToggleFavoriteMutation", () => {
       getQueryData: vi.fn(),
       setQueryData: setData,
     })
-    let captured: any
-    mockUseMutation.mockImplementation((opts: any) => {
-      captured = opts
-      return { mutate: vi.fn() }
-    })
-    useToggleFavoriteMutation(undefined)
+    const captured = captureMutation(mockUseMutation, () => useToggleFavoriteMutation(undefined))
 
     const ctx = await captured.onMutate({ jobId: "job-1" })
     expect(setData).not.toHaveBeenCalled()
@@ -359,12 +320,7 @@ describe("useToggleFavoriteMutation", () => {
       invalidateQueries: mockInvalidateQueries,
       setQueryData: setData,
     })
-    let captured: any
-    mockUseMutation.mockImplementation((opts: any) => {
-      captured = opts
-      return { mutate: vi.fn() }
-    })
-    useToggleFavoriteMutation("u1")
+    const captured = captureMutation(mockUseMutation, () => useToggleFavoriteMutation("u1"))
 
     captured.onError(new Error("boom"), { jobId: "job-1" }, {
       previous: ["existing"],

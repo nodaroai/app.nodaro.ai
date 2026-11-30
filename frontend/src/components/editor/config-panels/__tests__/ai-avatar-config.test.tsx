@@ -11,26 +11,34 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { render } from "@testing-library/react"
+import type { ComponentProps } from "react"
 import { AiAvatarConfig } from "../ai-avatar-config"
+import type * as LabelUi from "@/components/ui/label"
+import type * as TextareaUi from "@/components/ui/textarea"
+import type * as InputUi from "@/components/ui/input"
+import type * as SelectUi from "@/components/ui/select"
+import type * as RadioGroupUi from "@/components/ui/radio-group"
+import type { AiAvatarData } from "@/types/nodes"
+import { configProps, dataFactory, mergedUpdates, type OnUpdate } from "@/test-utils/typed-mocks"
 
 // =============================================================================
 // Module-level mocks
 // =============================================================================
 
 vi.mock("@/components/ui/label", () => ({
-  Label: ({ children, ...props }: any) => <label {...props}>{children}</label>,
+  Label: ({ children, ...props }: ComponentProps<typeof LabelUi.Label>) => <label {...props}>{children}</label>,
 }))
 vi.mock("@/components/ui/textarea", () => ({
-  Textarea: (props: any) => <textarea {...props} />,
+  Textarea: (props: ComponentProps<typeof TextareaUi.Textarea>) => <textarea {...props} />,
 }))
 vi.mock("@/components/ui/input", () => ({
-  Input: (props: any) => <input {...props} />,
+  Input: (props: ComponentProps<typeof InputUi.Input>) => <input {...props} />,
 }))
 vi.mock("@/components/ui/select", () => ({
-  Select: ({ children }: any) => <div>{children}</div>,
-  SelectContent: ({ children }: any) => <div>{children}</div>,
-  SelectItem: ({ children, value }: any) => <option value={value}>{children}</option>,
-  SelectTrigger: ({ children }: any) => <div>{children}</div>,
+  Select: ({ children }: ComponentProps<typeof SelectUi.Select>) => <div>{children}</div>,
+  SelectContent: ({ children }: ComponentProps<typeof SelectUi.SelectContent>) => <div>{children}</div>,
+  SelectItem: ({ children, value }: ComponentProps<typeof SelectUi.SelectItem>) => <option value={value}>{children}</option>,
+  SelectTrigger: ({ children }: ComponentProps<typeof SelectUi.SelectTrigger>) => <div>{children}</div>,
   SelectValue: () => <span />,
 }))
 vi.mock("@/components/ui/slider", () => ({
@@ -40,8 +48,9 @@ vi.mock("@/components/ui/checkbox", () => ({
   Checkbox: () => <input type="checkbox" />,
 }))
 vi.mock("@/components/ui/radio-group", () => ({
-  RadioGroup: ({ children }: any) => <div>{children}</div>,
-  RadioGroupItem: (props: any) => <input type="radio" {...props} />,
+  RadioGroup: ({ children }: ComponentProps<typeof RadioGroupUi.RadioGroup>) => <div>{children}</div>,
+  // The panel gives a RadioGroupItem only its value and id; a Radix button's props do not type-check spread onto an <input>.
+  RadioGroupItem: ({ value, id }: ComponentProps<typeof RadioGroupUi.RadioGroupItem>) => <input type="radio" value={value} id={id} />,
 }))
 vi.mock("@/components/heygen/avatar-picker", () => ({
   AvatarPicker: () => <div data-testid="avatar-picker" />,
@@ -66,21 +75,22 @@ vi.mock("lucide-react", () => new Proxy({}, {
 // Helpers
 // =============================================================================
 
-function baseAiAvatarData(overrides: Partial<any> = {}): any {
-  return {
-    label: "AI Avatar",
-    avatarSource: "avatar",
-    speechMode: "text",
-    engine: "avatar-iv",
-    resolution: "720p",
-    aspectRatio: "16:9",
-    caption: false,
-    ...overrides,
-  }
-}
+const baseAiAvatarData = dataFactory<AiAvatarData>({
+  label: "AI Avatar",
+  // The AI Avatar node's defaultData values (no avatar picked yet).
+  provider: "heygen",
+  avatarId: "",
+  fieldMappings: {},
+  avatarSource: "avatar",
+  speechMode: "text",
+  engine: "avatar-iv",
+  resolution: "720p",
+  aspectRatio: "16:9",
+  caption: false,
+})
 
-function props(onUpdate: any, data: any): any {
-  return { data, onUpdate }
+function props(onUpdate: OnUpdate, data: AiAvatarData) {
+  return configProps(data, { onUpdate })
 }
 
 beforeEach(() => {
@@ -93,39 +103,33 @@ beforeEach(() => {
 
 describe("AiAvatarConfig — motion lever fail-safe useEffect", () => {
   it("clears motionPrompt when engine=avatar-v and avatarSource=avatar", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseAiAvatarData({
       engine: "avatar-v",
       avatarSource: "avatar",
       motionPrompt: "wave hands",
     })
     render(<AiAvatarConfig {...props(onUpdate, data)} />)
-    const merged: Record<string, unknown> = onUpdate.mock.calls.reduce(
-      (acc: any, [u]: any) => ({ ...acc, ...u }),
-      {},
-    )
+    const merged = mergedUpdates(onUpdate)
     expect(merged.motionPrompt).toBeUndefined()
     expect("motionPrompt" in merged).toBe(true)
   })
 
   it("clears expressiveness when engine=avatar-v and avatarSource=avatar", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseAiAvatarData({
       engine: "avatar-v",
       avatarSource: "avatar",
       expressiveness: "high",
     })
     render(<AiAvatarConfig {...props(onUpdate, data)} />)
-    const merged: Record<string, unknown> = onUpdate.mock.calls.reduce(
-      (acc: any, [u]: any) => ({ ...acc, ...u }),
-      {},
-    )
+    const merged = mergedUpdates(onUpdate)
     expect(merged.expressiveness).toBeUndefined()
     expect("expressiveness" in merged).toBe(true)
   })
 
   it("clears both motionPrompt and expressiveness together in one onUpdate call", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseAiAvatarData({
       engine: "avatar-v",
       avatarSource: "avatar",
@@ -133,10 +137,7 @@ describe("AiAvatarConfig — motion lever fail-safe useEffect", () => {
       expressiveness: "medium",
     })
     render(<AiAvatarConfig {...props(onUpdate, data)} />)
-    const merged: Record<string, unknown> = onUpdate.mock.calls.reduce(
-      (acc: any, [u]: any) => ({ ...acc, ...u }),
-      {},
-    )
+    const merged = mergedUpdates(onUpdate)
     expect(merged.motionPrompt).toBeUndefined()
     expect("motionPrompt" in merged).toBe(true)
     expect(merged.expressiveness).toBeUndefined()
@@ -144,7 +145,7 @@ describe("AiAvatarConfig — motion lever fail-safe useEffect", () => {
   })
 
   it("does NOT clear motionPrompt when engine=avatar-iv (supportsMotion=true)", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseAiAvatarData({
       engine: "avatar-iv",
       avatarSource: "avatar",
@@ -157,7 +158,7 @@ describe("AiAvatarConfig — motion lever fail-safe useEffect", () => {
   })
 
   it("does NOT clear motionPrompt when avatarSource=image (supportsMotion=true regardless of engine)", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseAiAvatarData({
       engine: "avatar-v",
       avatarSource: "image",
@@ -171,7 +172,7 @@ describe("AiAvatarConfig — motion lever fail-safe useEffect", () => {
 
   it("is a no-op when motionPrompt and expressiveness are already undefined (avatar-v)", () => {
     // No stale fields — no extra onUpdate call expected for the motion levers.
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     const data = baseAiAvatarData({ engine: "avatar-v", avatarSource: "avatar" })
     render(<AiAvatarConfig {...props(onUpdate, data)} />)
     // Verify no motion-lever keys appear in any update

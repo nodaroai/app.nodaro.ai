@@ -11,27 +11,37 @@
  * `{ speed: undefined }` as `{}`, and the store removes a stored value only when
  * the patch carries its key.
  */
-import { createContext, useContext } from "react"
+import { createContext, useContext, type ComponentProps } from "react"
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { render, fireEvent } from "@testing-library/react"
+import type * as SelectUi from "@/components/ui/select"
+import type * as PopoverUi from "@/components/ui/popover"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
 
-const updateNodeData = vi.fn()
+const { workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
+
+const updateNodeData = vi.fn<WorkflowState["updateNodeData"]>()
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: (sel: any) => sel({ updateNodeData }),
+  useWorkflowStore: workflowStore({
+    // A getter: the factory runs before this file's own declarations.
+    get updateNodeData() {
+      return updateNodeData
+    },
+  }),
 }))
 
 // A plain-element Select whose items are buttons calling the Select's
 // onValueChange — the user's pick, without Radix's portal/pointer plumbing.
 const PickContext = createContext<(v: string) => void>(() => {})
 vi.mock("@/components/ui/select", () => ({
-  Select: ({ children, onValueChange }: any) => (
+  Select: ({ children, onValueChange }: ComponentProps<typeof SelectUi.Select>) => (
     <PickContext.Provider value={onValueChange ?? (() => {})}>
       <div data-testid="select">{children}</div>
     </PickContext.Provider>
   ),
-  SelectTrigger: ({ children }: any) => <div>{children}</div>,
-  SelectContent: ({ children }: any) => <div>{children}</div>,
-  SelectItem: ({ children, value }: any) => {
+  SelectTrigger: ({ children }: ComponentProps<typeof SelectUi.SelectTrigger>) => <div>{children}</div>,
+  SelectContent: ({ children }: ComponentProps<typeof SelectUi.SelectContent>) => <div>{children}</div>,
+  SelectItem: ({ children, value }: ComponentProps<typeof SelectUi.SelectItem>) => {
     const pick = useContext(PickContext)
     return (
       <button type="button" data-testid={`item-${value}`} onClick={() => pick(value)}>
@@ -39,13 +49,13 @@ vi.mock("@/components/ui/select", () => ({
       </button>
     )
   },
-  SelectValue: ({ children }: any) => <span>{children}</span>,
+  SelectValue: ({ children }: ComponentProps<typeof SelectUi.SelectValue>) => <span>{children}</span>,
 }))
 
 vi.mock("@/components/ui/popover", () => ({
-  Popover: ({ children }: any) => <div>{children}</div>,
-  PopoverAnchor: ({ children }: any) => <>{children}</>,
-  PopoverContent: ({ children }: any) => <div>{children}</div>,
+  Popover: ({ children }: ComponentProps<typeof PopoverUi.Popover>) => <div>{children}</div>,
+  PopoverAnchor: ({ children }: ComponentProps<typeof PopoverUi.PopoverAnchor>) => <>{children}</>,
+  PopoverContent: ({ children }: ComponentProps<typeof PopoverUi.PopoverContent>) => <div>{children}</div>,
 }))
 
 import { QuickConfigSelect, getQuickConfigs, readQuickConfigValue } from "../node-quick-configs"

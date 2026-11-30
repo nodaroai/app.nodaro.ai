@@ -176,6 +176,24 @@ describe("POST /v1/credits/seedance-ref-estimate", () => {
     expect((await post({ provider: "seedance-2-5", referenceVideoUrls: [] })).statusCode).toBe(400)
   })
 
+  // MAGI-2: its default route bills no reference clip, its alternate route does
+  // (output plus reference-video seconds). With nothing routed here, the
+  // estimate is its plain row whatever the clips' lengths, exact — and a seed
+  // it still carries (the model is offered without one) changes nothing.
+  it("MAGI-2 on its default route: the plain row, exact, a seed or not", async () => {
+    settings.value = { cost_markup_percent: 10 }
+    for (const payload of [
+      { provider: "magi-2", duration: 5, referenceVideoUrls: [CLIP_4] },
+      { provider: "magi-2", duration: 5, referenceVideoUrls: [], unknownReferenceVideos: 1, seed: 42, routeService: "text-to-video" },
+    ]) {
+      const res = await post(payload)
+      expect(res.statusCode).toBe(200)
+      const row = applyServiceMarkup(STATIC_CREDIT_COSTS["magi-2:5s:1080p"]!, settings.value as Parameters<typeof applyServiceMarkup>[1], "magi-2:5s:1080p")
+      expect(row).toBe(275)
+      expect(res.json().data).toEqual({ credits: row, min: row, exact: true })
+    }
+  })
+
   // A run that declares `reference` with an automatic length is reserved at the
   // model's longest output (Seedance picks a reference's length; only an edit
   // follows its clip), so the estimate prices it there too.

@@ -215,9 +215,9 @@ describe("useWorkflowStore", () => {
       const targetId = nodes[1].id
 
       // Manually add an edge
-      useWorkflowStore.setState((s) => ({
+      useWorkflowStore.setState({
         edges: [{ id: "e1", source: sourceId, target: targetId }],
-      }))
+      })
 
       useWorkflowStore.getState().deleteNode(sourceId)
 

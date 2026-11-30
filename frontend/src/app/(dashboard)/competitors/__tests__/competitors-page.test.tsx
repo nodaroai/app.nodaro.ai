@@ -39,8 +39,9 @@ vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ user: { id: "u1" } }) }))
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 // A Cloud build: prices are shown, read live from the server.
 vi.mock("@/lib/edition", async (orig) => ({ ...(await orig<typeof import("@/lib/edition")>()), hasCredits: () => true }))
-// The row's menu as plain DOM: its items are buttons, its schedule a group of buttons.
-const RadioCtx = createContext<(value: string) => void>(() => undefined)
+// The row's menu as plain DOM: its items are buttons, its schedule a group of
+// buttons, each saying whether it is the one picked (aria-checked), as Radix's do.
+const RadioCtx = createContext<{ value?: string; onValueChange?: (value: string) => void }>({})
 vi.mock("@/components/ui/dropdown-menu", () => ({
   DropdownMenu: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   DropdownMenuTrigger: ({ children }: { children: ReactNode }) => <div>{children}</div>,
@@ -52,13 +53,13 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
       {children}
     </button>
   ),
-  DropdownMenuRadioGroup: ({ children, onValueChange }: { children: ReactNode; onValueChange: (value: string) => void }) => (
-    <RadioCtx.Provider value={onValueChange}>{children}</RadioCtx.Provider>
+  DropdownMenuRadioGroup: ({ children, value, onValueChange }: { children: ReactNode; value?: string; onValueChange: (value: string) => void }) => (
+    <RadioCtx.Provider value={{ value, onValueChange }}>{children}</RadioCtx.Provider>
   ),
   DropdownMenuRadioItem: function RadioItem({ children, value }: { children: ReactNode; value: string }) {
-    const pick = useContext(RadioCtx)
+    const group = useContext(RadioCtx)
     return (
-      <button type="button" role="menuitemradio" onClick={() => pick(value)}>
+      <button type="button" role="menuitemradio" aria-checked={group.value === value} onClick={() => group.onValueChange?.(value)}>
         {children}
       </button>
     )

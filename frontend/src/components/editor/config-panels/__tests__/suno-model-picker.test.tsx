@@ -10,7 +10,7 @@
  * in model-options.ts is display copy for it. The one narrowing is
  * add-instrumental / add-vocals, whose route accepts `SUNO_ADD_TRACK_MODELS`.
  */
-import { createContext, type ReactElement } from "react"
+import { createContext, type ComponentProps, type ContextType, type ReactElement } from "react"
 import { describe, it, expect, vi } from "vitest"
 import { render } from "@testing-library/react"
 import {
@@ -18,25 +18,42 @@ import {
   SUNO_ADD_TRACK_MODELS,
   DEFAULT_SUNO_MODEL,
 } from "@nodaro/shared/models"
+import type * as SelectUi from "@/components/ui/select"
+import type * as InputUi from "@/components/ui/input"
+import type * as LabelUi from "@/components/ui/label"
+import type * as ButtonUi from "@/components/ui/button"
+import type * as MappableFieldModule from "../mappable-field"
+import type * as ModelSelectOptionModule from "../model-select-option"
+import type {
+  SunoAddInstrumentalData,
+  SunoAddVocalsData,
+  SunoCoverData,
+  SunoExtendData,
+  SunoGenerateData,
+  SunoMashupData,
+  SunoUploadExtendData,
+} from "@/types/nodes"
+import { configProps, dataFactory } from "@/test-utils/typed-mocks"
 
 vi.mock("@/components/ui/select", () => ({
   // suno-field.tsx renders through this context; the mocked Select ignores it.
-  MappableFieldCtx: createContext<unknown>(null),
-  Select: ({ children, value }: any) => <div data-testid="select" data-value={value}>{children}</div>,
-  SelectContent: ({ children }: any) => <div>{children}</div>,
-  SelectItem: ({ children, value }: any) => <option value={value}>{children}</option>,
-  SelectTrigger: ({ children, ...props }: any) => <div {...props}>{children}</div>,
+  MappableFieldCtx: createContext<ContextType<typeof SelectUi.MappableFieldCtx>>(null),
+  Select: ({ children, value }: ComponentProps<typeof SelectUi.Select>) => <div data-testid="select" data-value={value}>{children}</div>,
+  SelectContent: ({ children }: ComponentProps<typeof SelectUi.SelectContent>) => <div>{children}</div>,
+  SelectItem: ({ children, value }: ComponentProps<typeof SelectUi.SelectItem>) => <option value={value}>{children}</option>,
+  // The panels give a SelectTrigger only its accessible name.
+  SelectTrigger: ({ children, "aria-label": ariaLabel }: ComponentProps<typeof SelectUi.SelectTrigger>) => <div aria-label={ariaLabel}>{children}</div>,
   SelectValue: () => <span />,
 }))
-vi.mock("@/components/ui/input", () => ({ Input: (props: any) => <input {...props} /> }))
-vi.mock("@/components/ui/label", () => ({ Label: ({ children, ...p }: any) => <label {...p}>{children}</label> }))
+vi.mock("@/components/ui/input", () => ({ Input: (props: ComponentProps<typeof InputUi.Input>) => <input {...props} /> }))
+vi.mock("@/components/ui/label", () => ({ Label: ({ children, ...p }: ComponentProps<typeof LabelUi.Label>) => <label {...p}>{children}</label> }))
 vi.mock("@/components/ui/checkbox", () => ({ Checkbox: () => <input type="checkbox" /> }))
-vi.mock("@/components/ui/button", () => ({ Button: ({ children, ...p }: any) => <button {...p}>{children}</button> }))
-vi.mock("../mappable-field", () => ({ MappableField: ({ children }: any) => <div>{children}</div> }))
+vi.mock("@/components/ui/button", () => ({ Button: ({ children, ...p }: ComponentProps<typeof ButtonUi.Button>) => <button {...p}>{children}</button> }))
+vi.mock("../mappable-field", () => ({ MappableField: ({ children }: ComponentProps<typeof MappableFieldModule.MappableField>) => <div>{children}</div> }))
 vi.mock("../tag-textarea", () => ({ TagTextarea: () => <textarea /> }))
 vi.mock("../model-description-hint", () => ({ ModelDescriptionHint: () => null }))
 vi.mock("../model-select-option", () => ({
-  ModelSelectOption: ({ value, label }: any) => <option value={value}>{label}</option>,
+  ModelSelectOption: ({ value, label }: ComponentProps<typeof ModelSelectOptionModule.ModelSelectOption>) => <option value={value}>{label}</option>,
 }))
 // Four of the panels pull the prompt-snippet pool, which reaches useAuth() →
 // useNavigate() and needs a Router. The pool is irrelevant to the model select.
@@ -52,10 +69,21 @@ import {
   SunoUploadExtendConfig,
 } from "../audio-configs"
 
-const noop = () => {}
-const common = { onUpdate: noop, sources: [], fieldMappings: {}, onMapField: noop, nodeRefs: [], refMap: new Map() } as any
-const data = (extra: Record<string, unknown> = {}) =>
-  ({ label: "Suno", model: DEFAULT_SUNO_MODEL, customMode: false, fieldMappings: {}, ...extra }) as any
+/** A panel's props over its node's data, nothing wired. */
+const common = <T,>(data: T) => configProps(data, { nodeRefs: [], refMap: new Map<string, string>() })
+
+// Each panel's node data: the default model in simple mode, nothing mapped, and
+// the rest of what its type requires at the node's defaultData values.
+const simple = { label: "Suno", model: DEFAULT_SUNO_MODEL, customMode: false, fieldMappings: {} } as const
+const generateData = (): SunoGenerateData => ({ ...simple, prompt: "" })
+const coverData = (): SunoCoverData => ({ ...simple, prompt: "" })
+const extendData = (): SunoExtendData => ({ ...simple, prompt: "", audioId: "", defaultParamFlag: true })
+const mashupData = dataFactory<SunoMashupData>({ ...simple, style: "", title: "", negativeStyle: "", vocalGender: "" })
+const addInstrumentalData = (): SunoAddInstrumentalData => ({ ...simple })
+const addVocalsData = (): SunoAddVocalsData => ({ ...simple })
+const uploadExtendData = (): SunoUploadExtendData => ({
+  ...simple, prompt: "", style: "", title: "", negativeStyle: "", vocalGender: "", continueAt: 0, defaultParamFlag: true,
+})
 
 /** The MODEL select only — these panels also render vocal-gender selects. */
 function modelSelect(container: HTMLElement): HTMLElement {
@@ -69,23 +97,23 @@ function optionValues(container: HTMLElement): (string | null)[] {
 }
 
 /** The five Suno panels whose route accepts the FULL version list. */
-const FULL_LIST_PANELS: ReadonlyArray<[string, (p: any) => ReactElement]> = [
-  ["suno-generate", SunoGenerateConfig],
-  ["suno-cover", SunoCoverConfig],
-  ["suno-extend", SunoExtendConfig],
-  ["suno-mashup", SunoMashupConfig],
-  ["suno-upload-extend", SunoUploadExtendConfig],
+const FULL_LIST_PANELS: ReadonlyArray<[string, () => ReactElement]> = [
+  ["suno-generate", () => <SunoGenerateConfig {...common(generateData())} />],
+  ["suno-cover", () => <SunoCoverConfig {...common(coverData())} />],
+  ["suno-extend", () => <SunoExtendConfig {...common(extendData())} />],
+  ["suno-mashup", () => <SunoMashupConfig {...common(mashupData())} />],
+  ["suno-upload-extend", () => <SunoUploadExtendConfig {...common(uploadExtendData())} />],
 ]
 
 /** add-instrumental / add-vocals — narrowed to SUNO_ADD_TRACK_MODELS. */
-const ADD_TRACK_PANELS: ReadonlyArray<[string, (p: any) => ReactElement]> = [
-  ["suno-add-instrumental", SunoAddInstrumentalConfig],
-  ["suno-add-vocals", SunoAddVocalsConfig],
+const ADD_TRACK_PANELS: ReadonlyArray<[string, () => ReactElement]> = [
+  ["suno-add-instrumental", () => <SunoAddInstrumentalConfig {...common(addInstrumentalData())} />],
+  ["suno-add-vocals", () => <SunoAddVocalsConfig {...common(addVocalsData())} />],
 ]
 
 describe("Suno model select — every version, current generation first", () => {
-  it.each(FULL_LIST_PANELS)("%s offers exactly SUNO_MODELS, in shared order", (_type, Config) => {
-    const { container } = render(<Config {...common} data={data()} />)
+  it.each(FULL_LIST_PANELS)("%s offers exactly SUNO_MODELS, in shared order", (_type, panel) => {
+    const { container } = render(panel())
     expect(optionValues(container)).toEqual([...SUNO_MODELS_SHARED])
   })
 
@@ -96,7 +124,7 @@ describe("Suno model select — every version, current generation first", () => 
   })
 
   it("a node carrying an earlier version renders it as an ordinary choice", () => {
-    const { container } = render(<SunoMashupConfig {...common} data={data({ model: "V5_5" })} />)
+    const { container } = render(<SunoMashupConfig {...common(mashupData({ model: "V5_5" }))} />)
     expect(optionValues(container)).toEqual([...SUNO_MODELS_SHARED])
     // The select is driven by the stored value — never silently reset to V6.
     expect(modelSelect(container).getAttribute("data-value")).toBe("V5_5")
@@ -108,15 +136,15 @@ describe("Suno add-track selects — narrowed to the versions their route accept
   // order, which lists the earlier versions ascending.
   const expected = SUNO_MODELS_SHARED.filter((m) => (SUNO_ADD_TRACK_MODELS as readonly string[]).includes(m))
 
-  it.each(ADD_TRACK_PANELS)("%s offers exactly SUNO_ADD_TRACK_MODELS", (_type, Config) => {
-    const { container } = render(<Config {...common} data={data()} />)
+  it.each(ADD_TRACK_PANELS)("%s offers exactly SUNO_ADD_TRACK_MODELS", (_type, panel) => {
+    const { container } = render(panel())
     const values = optionValues(container)
     expect(values).toEqual([...expected])
     expect([...values].sort()).toEqual([...SUNO_ADD_TRACK_MODELS].sort())
   })
 
   it("drops the versions those routes reject (V4, V4_5, V4_5ALL)", () => {
-    const { container } = render(<SunoAddVocalsConfig {...common} data={data()} />)
+    const { container } = render(<SunoAddVocalsConfig {...common(addVocalsData())} />)
     for (const rejected of ["V4", "V4_5", "V4_5ALL"]) {
       expect(SUNO_ADD_TRACK_MODELS as readonly string[]).not.toContain(rejected)
       expect(optionValues(container)).not.toContain(rejected)

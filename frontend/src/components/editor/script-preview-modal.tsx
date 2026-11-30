@@ -2,7 +2,7 @@
 
 import { useEffect, useCallback, useState, useMemo, createContext, useContext } from "react"
 import { createPortal } from "react-dom"
-import { X, ImageIcon, Film, Sparkles, Play, Loader2, AlertCircle, RotateCcw, Layers, Info, Link, Scissors, UserPlus, FileText, Plus, Trash2, Clapperboard, Eye, MessageSquare, Users, Pen, GripVertical } from "lucide-react"
+import { X, ImageIcon, Film, Sparkles, Play, Loader2, AlertCircle, RotateCcw, Layers, Link, Scissors, UserPlus, FileText, Plus, Trash2, Clapperboard, Eye, MessageSquare, Users, Pen, GripVertical } from "lucide-react"
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core"
 import { SortableContext, sortableKeyboardCoordinates, useSortable, rectSortingStrategy } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"

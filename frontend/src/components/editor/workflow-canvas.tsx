@@ -19,6 +19,7 @@ import {
   type NodeMouseHandler,
   type IsValidConnection,
   type FinalConnectionState,
+  type EdgeTypes,
 } from "@xyflow/react"
 import { useSearchParams, useNavigate } from "react-router-dom"
 import { cn } from "@/lib/utils"
@@ -338,9 +339,9 @@ function getEdgeLabel(
 }
 
 // Custom edge types with animated flowing dot
-const edgeTypes = {
-  default: AnimatedFlowEdge as any,
-  animatedFlow: AnimatedFlowEdge as any,
+const edgeTypes: EdgeTypes = {
+  default: AnimatedFlowEdge,
+  animatedFlow: AnimatedFlowEdge,
 }
 
 // Module-level function — no closure dependencies, stable reference

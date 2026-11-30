@@ -3,10 +3,17 @@
 // final runs with a one-shot override while the node stays on Preview).
 import { describe, it, expect, vi, afterEach } from "vitest"
 import { render, screen, cleanup } from "@testing-library/react"
+import type { ComponentProps } from "react"
+import type * as XyFlow from "@xyflow/react"
+import type * as BaseNodeModule from "../base-node"
+import type { ApplyEdlData, GeneratedResult } from "@/types/nodes"
+import { dataFactory, nodeProps } from "@/test-utils/typed-mocks"
+
+const { workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
 
 vi.mock("@xyflow/react", () => ({
   Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" },
-  Handle: ({ type, id }: any) => <div data-testid={`handle-${type}-${id}`} />,
+  Handle: ({ type, id }: ComponentProps<typeof XyFlow.Handle>) => <div data-testid={`handle-${type}-${id}`} />,
   NodeResizer: () => null,
   useStore: vi.fn(() => 1),
   useNodeId: vi.fn(() => "test-node"),
@@ -15,7 +22,7 @@ vi.mock("@xyflow/react", () => ({
 }))
 
 vi.mock("../base-node", () => ({
-  BaseNode: ({ children }: any) => <div data-testid="base-node">{children}</div>,
+  BaseNode: ({ children }: ComponentProps<typeof BaseNodeModule.BaseNode>) => <div data-testid="base-node">{children}</div>,
 }))
 vi.mock("../handle-with-popover", () => ({
   HandleWithPopover: () => null,
@@ -31,7 +38,7 @@ vi.mock("lucide-react", () => new Proxy({}, {
 }))
 
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: (selector: any) => selector({ updateNodeData: () => {}, runSingleNode: () => {} }),
+  useWorkflowStore: workflowStore({ updateNodeData: () => {}, runSingleNode: () => {} }),
 }))
 // The pill is `rate × minutes`: the core cost hook (react-query) and the minutes
 // resolver (workflow store) are irrelevant to the copy under test.
@@ -51,10 +58,17 @@ vi.mock("@/components/render/edited-since-note", () => ({ EditedSincePreviewNote
 import { ApplyEdlNode } from "../apply-edl-node"
 import { translate } from "@/lib/i18n"
 
-const take = (url: string, quality?: "proxy" | "final") => ({ url, jobId: url, timestamp: "t", ...(quality ? { quality } : {}) })
+const take = (url: string, quality?: "proxy" | "final"): GeneratedResult => ({ url, jobId: url, timestamp: "t", ...(quality ? { quality } : {}) })
 
-function renderNode(data: Record<string, unknown>) {
-  return render(<ApplyEdlNode {...({ id: "node-1", data: { label: "Apply EDL", executionStatus: "completed", ...data }, selected: false } as any)} />)
+const applyEdlData = dataFactory<ApplyEdlData>({
+  label: "Apply EDL",
+  executionStatus: "completed",
+  // required by ApplyEdlData, absent from this test's defaults (the node's defaultData has `{}`)
+  fieldMappings: {},
+})
+
+function renderNode(data: Partial<ApplyEdlData>) {
+  return render(<ApplyEdlNode {...nodeProps({ id: "node-1", type: "apply-edl", data: applyEdlData(data) })} />)
 }
 
 describe("ApplyEdlNode — the Preview label", () => {

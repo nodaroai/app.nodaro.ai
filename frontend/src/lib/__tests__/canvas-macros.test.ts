@@ -7,6 +7,7 @@
  * it, and it is offered only where all its nodes are.
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { execSync } from "node:child_process"
 import { readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 
@@ -210,7 +211,6 @@ describe("every creation site routes a picked entry through the macro dispatch",
   })
 
   it("finds no other component that dispatches on 'component' without it", () => {
-    const { execSync } = require("node:child_process") as typeof import("node:child_process")
     const hits = execSync(`grep -rlE 'type === "component"' ${join(SRC, "components")} --include=*.tsx || true`, { encoding: "utf8" })
       .split("\n").filter(Boolean).map((f) => f.slice(SRC.length + 1))
       .filter((f) => !f.includes("__tests__"))

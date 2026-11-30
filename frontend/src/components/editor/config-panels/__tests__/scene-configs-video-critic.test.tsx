@@ -1,9 +1,19 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { render, screen, fireEvent, waitFor } from "@testing-library/react"
+import type { ComponentProps } from "react"
 import { SceneConfig } from "../scene-configs"
 import type { SceneNodeFrontendData } from "@/types/nodes"
-import type { VideoCriticVerdict } from "@nodaro/shared/pipeline"
+import type { ShotSpec, VideoCriticShotFields, VideoCriticVerdict } from "@nodaro/shared/pipeline"
 import { translate } from "@/lib/i18n"
+import type * as SceneHelperHook from "@/hooks/use-scene-helper"
+import type * as PipelinesApi from "@/lib/pipelines-api"
+import type * as LabelUi from "@/components/ui/label"
+import type * as InputUi from "@/components/ui/input"
+import type * as TextareaUi from "@/components/ui/textarea"
+import type * as ButtonUi from "@/components/ui/button"
+import type * as SelectUi from "@/components/ui/select"
+import { configProps, type OnUpdate } from "@/test-utils/typed-mocks"
+import { listWritten, selectParts } from "@/test-utils/typed-mocks-config-panels"
 
 // Negative assertions keep their old substring breadth: an exact-string
 // matcher would let a renamed or extended string satisfy "must not be present".
@@ -12,11 +22,13 @@ const rx = (key: Parameters<typeof translate>[1]) => new RegExp(escapeRegExp(tra
 
 // ── Minimal mocks for heavy dependencies ────────────────────────────────────
 
+type SceneHelper = ReturnType<typeof SceneHelperHook.useSceneHelper>
+
 vi.mock("@/hooks/use-scene-helper", () => ({
-  useSceneHelper: () => ({
+  useSceneHelper: (): SceneHelper => ({
     state: { status: "idle" },
-    invoke: vi.fn(),
-    reset: vi.fn(),
+    invoke: vi.fn<SceneHelper["invoke"]>(),
+    reset: vi.fn<SceneHelper["reset"]>(),
   }),
 }))
 
@@ -29,7 +41,7 @@ vi.mock("../scene-helper-modal", () => ({
 }))
 
 vi.mock("@/components/ui/label", () => ({
-  Label: ({ children, htmlFor, ...props }: any) => (
+  Label: ({ children, htmlFor, ...props }: ComponentProps<typeof LabelUi.Label>) => (
     <label htmlFor={htmlFor} {...props}>
       {children}
     </label>
@@ -37,82 +49,67 @@ vi.mock("@/components/ui/label", () => ({
 }))
 
 vi.mock("@/components/ui/input", () => ({
-  Input: (props: any) => <input {...props} />,
+  Input: (props: ComponentProps<typeof InputUi.Input>) => <input {...props} />,
 }))
 
 vi.mock("@/components/ui/textarea", () => ({
-  Textarea: ({ ...props }: any) => <textarea {...props} />,
+  Textarea: (props: ComponentProps<typeof TextareaUi.Textarea>) => <textarea {...props} />,
 }))
 
 vi.mock("@/components/ui/button", () => ({
-  Button: ({ children, onClick, disabled, title, ...props }: any) => (
+  Button: ({ children, onClick, disabled, title, ...props }: ComponentProps<typeof ButtonUi.Button>) => (
     <button onClick={onClick} disabled={disabled} title={title} {...props}>
       {children}
     </button>
   ),
 }))
 
-vi.mock("@/components/ui/select", () => {
-  const React = require("react")
-  return {
-    Select: ({ children, value, onValueChange }: any) => {
-      const items: any[] = []
-      React.Children.forEach(children, (child: any) => {
-        if (!child) return
-        if (child.type?.displayName === "SelectContent" || child.props?.__content) {
-          React.Children.forEach(child.props?.children, (item: any) => {
-            if (item) items.push(item)
-          })
-        }
-      })
-      let triggerId: string | undefined
-      React.Children.forEach(children, (child: any) => {
-        if (!child) return
-        if (child.type?.displayName === "SelectTrigger") {
-          triggerId = child.props?.id
-        }
-      })
-      return (
-        <select
-          id={triggerId}
-          value={value ?? ""}
-          onChange={(e: any) => onValueChange?.(e.target.value)}
-          data-testid={triggerId ? `select-${triggerId}` : undefined}
-        >
-          {items}
-        </select>
-      )
-    },
-    SelectContent: Object.assign(({ children }: any) => <>{children}</>, {
-      displayName: "SelectContent",
-    }),
-    SelectItem: ({ children, value }: any) => <option value={value}>{children}</option>,
-    SelectTrigger: Object.assign(
-      ({ children, id }: any) => <span data-id={id}>{children}</span>,
-      { displayName: "SelectTrigger" },
-    ),
-    SelectValue: () => null,
-  }
-})
+vi.mock("@/components/ui/select", () => ({
+  Select: ({ children, value, onValueChange }: ComponentProps<typeof SelectUi.Select>) => {
+    // The trigger's id names the native <select> and its test id.
+    const { items, trigger } = selectParts(children)
+    const triggerId = trigger?.id
+    return (
+      <select
+        id={triggerId}
+        value={value ?? ""}
+        onChange={(e) => onValueChange?.(e.target.value)}
+        data-testid={triggerId ? `select-${triggerId}` : undefined}
+      >
+        {items}
+      </select>
+    )
+  },
+  SelectContent: Object.assign(({ children }: ComponentProps<typeof SelectUi.SelectContent>) => <>{children}</>, {
+    displayName: "SelectContent",
+  }),
+  SelectItem: ({ children, value }: ComponentProps<typeof SelectUi.SelectItem>) => <option value={value}>{children}</option>,
+  SelectTrigger: Object.assign(
+    ({ children, id }: ComponentProps<typeof SelectUi.SelectTrigger>) => <span data-id={id}>{children}</span>,
+    { displayName: "SelectTrigger" },
+  ),
+  SelectValue: () => null,
+}))
 
-const mockSkipShotVideoCriticFailure = vi.fn()
-const mockRetryShotVideoGeneration = vi.fn()
+type PipelinesApiClient = typeof PipelinesApi.pipelinesApi
+const mockSkipShotVideoCriticFailure = vi.fn<PipelinesApiClient["skipShotVideoCriticFailure"]>()
+const mockRetryShotVideoGeneration = vi.fn<PipelinesApiClient["retryShotVideoGeneration"]>()
 vi.mock("@/lib/pipelines-api", () => ({
   pipelinesApi: {
-    acceptMatchCutBreak: vi.fn(),
-    skipShotVideoCriticFailure: (...args: unknown[]) =>
+    acceptMatchCutBreak: vi.fn<PipelinesApiClient["acceptMatchCutBreak"]>(),
+    skipShotVideoCriticFailure: (...args: Parameters<PipelinesApiClient["skipShotVideoCriticFailure"]>) =>
       mockSkipShotVideoCriticFailure(...args),
-    retryShotVideoGeneration: (...args: unknown[]) =>
+    retryShotVideoGeneration: (...args: Parameters<PipelinesApiClient["retryShotVideoGeneration"]>) =>
       mockRetryShotVideoGeneration(...args),
   },
 }))
 
 // ── Test helpers ─────────────────────────────────────────────────────────────
 
-const BASE_SHOT = {
+const BASE_SHOT: ShotSpec = {
   shot_id: "shot_01",
-  camera: { shot_type: "medium" as const, angle: "eye_level" as const, motion: "static" as const },
-  shot_intensity_kind: "action_shot" as const,
+  camera: { shot_type: "medium", angle: "eye_level", motion: "static" },
+  shot_intensity_kind: "action_shot",
   action: "Hero walks toward camera",
   dialogue_line: null,
   duration_seconds: 3,
@@ -146,7 +143,10 @@ const BLOCKING_FINDING: IssueRecord = {
   suggested_fix: "Re-generate with steadier motion prompt",
 }
 
-function makeDataWithShot(shotPatch: Record<string, unknown> = {}): SceneNodeFrontendData {
+/** A shot as the panel reads it: the plan's fields plus the critic's (`ShotWithVideoCritic` in the panel). */
+type ShotWithVideoCritic = ShotSpec & VideoCriticShotFields
+
+function makeDataWithShot(shotPatch: Partial<ShotWithVideoCritic> = {}): SceneNodeFrontendData {
   return {
     scene_index: 1,
     description: "Test scene",
@@ -174,24 +174,16 @@ function makeDataWithShot(shotPatch: Record<string, unknown> = {}): SceneNodeFro
     // here (which would otherwise inject "Continuity from previous" into
     // the rendered DOM and break the `queryByText(/continuity/i)` assertion).
     pipeline_owned: true,
-  } as unknown as SceneNodeFrontendData
+  }
 }
 
 function renderPanel(data: SceneNodeFrontendData) {
-  const onUpdate = vi.fn()
-  render(
-    <SceneConfig
-      data={data}
-      onUpdate={onUpdate}
-      sources={[]}
-      fieldMappings={{}}
-      onMapField={vi.fn()}
-      nodes={[]}
-    />,
-  )
+  const onUpdate = vi.fn<OnUpdate>()
+  render(<SceneConfig {...configProps(data, { onUpdate })} />)
   return { onUpdate }
 }
 
+/** `Array.isArray` alone would type the elements `any`. */
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe("SceneConfig video-critic findings surface (Phase 1D.2c-b-ii)", () => {
@@ -343,11 +335,11 @@ describe("SceneConfig video-critic findings surface (Phase 1D.2c-b-ii)", () => {
       expect(onUpdate).toHaveBeenCalledTimes(1)
     })
 
-    const [updateArg] = onUpdate.mock.calls[0]
-    expect(updateArg.shots[0].video_critic_failed).toBe(false)
+    const [shot] = listWritten(onUpdate, "shots")
+    expect(shot.video_critic_failed).toBe(false)
     // Findings preserved (audit trail mirrors the server-side behavior).
-    expect(updateArg.shots[0].video_critic_findings).toBeDefined()
-    expect(updateArg.shots[0].video_critic_score).toBe(3)
+    expect(shot.video_critic_findings).toBeDefined()
+    expect(shot.video_critic_score).toBe(3)
   })
 
   // ── Test 7: Regenerate button calls retryShotVideoGeneration + strips fields
@@ -380,8 +372,7 @@ describe("SceneConfig video-critic findings surface (Phase 1D.2c-b-ii)", () => {
       expect(onUpdate).toHaveBeenCalledTimes(1)
     })
 
-    const [updateArg] = onUpdate.mock.calls[0]
-    const patchedShot = updateArg.shots[0]
+    const [patchedShot] = listWritten(onUpdate, "shots")
     // All video_critic_* gone.
     for (const key of Object.keys(patchedShot)) {
       expect(key.startsWith("video_critic_")).toBe(false)
@@ -400,7 +391,7 @@ describe("SceneConfig video-critic findings surface (Phase 1D.2c-b-ii)", () => {
       video_critic_findings: [BLOCKING_FINDING],
       video_critic_failed: true,
     })
-    ;(data as unknown as { pipeline_id: string | undefined }).pipeline_id = undefined
+    data.pipeline_id = undefined
 
     renderPanel(data)
 

@@ -1,7 +1,10 @@
-import { explicitFourKOf } from "@nodaro/shared/models"
+import { explicitFourKOf, isMagi2Provider, pricedOutputDurationSec } from "@nodaro/shared/models"
 import { SEEDANCE_LIP_SYNC_SECONDS, seedanceLipSyncResolution, tailExtendResolution } from "@nodaro/shared/credits"
 import { isSeedanceExtendProvider } from "@nodaro/shared/models"
-import { SEEDANCE_DRAFT_RESOLUTION, isSeedanceDraftCapable } from "@nodaro/shared/model-catalog"
+import { SEEDANCE_DRAFT_RESOLUTION, getModel, isSeedanceDraftCapable } from "@nodaro/shared/model-catalog"
+import { buildMagi2Request } from "../../providers/kie/magi-2.js"
+import { magi2RoutedAdmissionLink } from "../../providers/kie/magi-2-routed-media.js"
+import { alternateRouteRequestOf } from "../../lib/alternate-route-request.js"
 import { KIE_VIDEO_MODELS, KIE_TEXT_TO_VIDEO_MODELS } from "../../providers/kie/models.js"
 import { tailRecipeSeconds, TAIL_RECIPES } from "../../lib/extend-recipe.js"
 import { resolveSeedance2Inputs } from "@nodaro/prompts/assembly"
@@ -49,9 +52,12 @@ export function admissionRouteRequest(args: {
     : num(i.duration) ?? num(defaults?.duration) ?? args.pricedSec
   const resolution = i.draft === true && isSeedanceDraftCapable(args.model) ? SEEDANCE_DRAFT_RESOLUTION : lipSync ? seedanceLipSyncResolution(args.model, i.resolution)
     : extend ? tailExtendResolution(extend, i.resolution)
+    // A model that renders ONE resolution (MAGI-2: 1080p) is asked at it, whatever the input says or
+    // when it says nothing — the resolution its run renders and is priced at.
+    : soleResolutionOf(args.model)
     // A 4K spelling (`2160p`, `UHD`) reads as `4k` here too: a job input written past the HTTP
     // pre-check (a workflow payload) must quote and key its factor exactly as `4k` does.
-    : explicitFourKOf(args.model, i.resolution) ?? str(i.resolution) ?? str(defaults?.resolution)
+    ?? explicitFourKOf(args.model, i.resolution) ?? str(i.resolution) ?? str(defaults?.resolution)
   const voiced = Array.isArray(i.dialogue) && i.dialogue.length > 0 && typeof i.characterVoices === "object" && i.characterVoices !== null
   const generateAudio = lipSync || voiced ? false : typeof i.generateAudio === "boolean" ? i.generateAudio : typeof i.sound === "boolean" ? i.sound : defaults?.generate_audio === true
   const taskType = recipe?.referenceTaskType ?? str(i.referenceTaskType)
@@ -86,14 +92,23 @@ export function admissionRouteRequest(args: {
   }
 }
 
+/** The one resolution a model renders, when its catalog lists exactly one (MAGI-2: 1080p); else undefined. */
+function soleResolutionOf(model: string): string | undefined {
+  const listed = getModel(model)?.resolutions
+  return listed?.length === 1 ? listed[0] : undefined
+}
+
 /**
  * The frames and references seated as the default provider's Seedance path
  * seats them (`resolveSeedance2Inputs`, the one resolver it uses): with any
  * reference present the frames ride as reference images, so a lip-sync
  * (portrait + voice) or a voiced run is judged as the reference run it
  * really is, never as frames combined with references.
+ *
+ * MAGI-2 is asked as its ROUTED send is built ({@link seatedLikeMagi2Route}).
  */
 export function seatedLikeTheProvider(req: PluginAlternateRouteRequest): PluginAlternateRouteRequest {
+  if (isMagi2Provider(req.model)) return seatedLikeMagi2Route(req)
   const limits = { ...SEEDANCE_2_REF_LIMITS, ...(VIDEO_REF_LIMITS_BY_PROVIDER[req.model] ?? {}) }
   const r = resolveSeedance2Inputs({
     prompt: req.prompt,
@@ -126,6 +141,52 @@ export function seatedLikeTheProvider(req: PluginAlternateRouteRequest): PluginA
   }
 }
 
+/**
+ * A MAGI-2 request as its routed send is built, by the very calls the send
+ * makes (providers/kie/video.ts `runMagi2`): the default provider's builder
+ * with frames seated as references (`buildMagi2Request` with
+ * `framesAsReferences` — the route takes no frame, so a wired first or last
+ * frame joins the reference images and is named in the prompt), then the
+ * route's own request table (`alternateRouteRequestOf`). So what is decided
+ * and priced here is what is sent: 1080p always, the snapped whole-second
+ * length, the aspect ratio on the six the model takes, no frame. Every image
+ * and reference audio clip is asked in the format the send gives it
+ * (`magi2RoutedAdmissionLink`, the decision the send reads too): one the send
+ * converts (a WebP frame, an M4A clip) as a stand-in naming its copy's format,
+ * so the route never refuses a format the send would have converted; reference
+ * videos as they are. (One thing only the send knows: a reference run that
+ * names no shape follows its frame's measured shape there; here it is the 16:9
+ * default. The price does not depend on it.)
+ */
+function seatedLikeMagi2Route(req: PluginAlternateRouteRequest): PluginAlternateRouteRequest {
+  const { input } = buildMagi2Request({
+    prompt: req.prompt,
+    durationSec: pricedOutputDurationSec(req.model, req.durationSec),
+    aspectRatio: req.aspectRatio,
+    startFrameUrl: req.firstFrameUrl,
+    endFrameUrl: req.lastFrameUrl,
+    referenceImageUrls: req.referenceImageUrls,
+    referenceVideoUrls: req.referenceVideoUrls,
+    referenceAudioUrls: req.referenceAudioUrls,
+    generateAudio: req.generateAudio,
+    framesAsReferences: true,
+  })
+  const sent = alternateRouteRequestOf(input, { jobId: req.jobId, jobType: req.jobType, model: req.model, parent: req.parent })
+  // Unreachable while the builder writes only keys the request table maps (held by the parity test).
+  if (!sent) throw new Error("magi-2: the routed request has a setting the route cannot carry")
+  const { firstFrameUrl: _f, lastFrameUrl: _l, referenceVideoDurationsSec: _d, ...rest } = req
+  return {
+    ...rest,
+    ...sent,
+    referenceImageUrls: sent.referenceImageUrls.map((u, i) => magi2RoutedAdmissionLink(u, "image", i)),
+    referenceAudioUrls: sent.referenceAudioUrls.map((u, i) => magi2RoutedAdmissionLink(u, "audio", i)),
+    service: req.service,
+    kind: req.kind,
+    ...(sent.durationSec !== undefined ? { outputSec: sent.durationSec } : {}),
+    // Measured lengths stay index-aligned only while the clip list is unchanged.
+    ...(req.referenceVideoDurationsSec && sent.referenceVideoUrls.length === req.referenceVideoUrls.length ? { referenceVideoDurationsSec: req.referenceVideoDurationsSec } : {}),
+  }
+}
 
 /**
  * The voice track a voiced run synthesises only after admission: its shape (an

@@ -68,7 +68,6 @@ export function useUpstreamVideoProbe(
     if (!url || probed?.url === url) return
     let cancelled = false
     let settled = false
-    let timer: ReturnType<typeof setTimeout> | undefined
     const el = document.createElement("video")
     el.preload = "metadata"
     el.muted = true
@@ -96,7 +95,7 @@ export function useUpstreamVideoProbe(
     const onFail = () => finish({ url, error: true })
     el.addEventListener("loadedmetadata", onLoaded, { once: true })
     el.addEventListener("error", onFail, { once: true })
-    timer = setTimeout(onFail, UPSTREAM_VIDEO_PROBE_TIMEOUT_MS)
+    const timer = setTimeout(onFail, UPSTREAM_VIDEO_PROBE_TIMEOUT_MS)
     el.src = url
     return () => {
       cancelled = true

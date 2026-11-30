@@ -20,7 +20,6 @@ import { ACCEPTS_VIDEO_OR_POST_LINK, wiredSocialPostsVideoSec } from "@/lib/vide
 import { DATA_HANDLE_COLORS } from "@/lib/data-handles"
 import { buildVideoAnalysisCreditId } from "@nodaro/shared/credits"
 import { resolveVideoAnalysisModel } from "@nodaro/shared/llm-models"
-import type { VideoAnalysisResult } from "@nodaro/shared/video"
 import type { VideoAnalysisNodeData } from "@/types/nodes"
 
 function VideoAnalysisNodeComponent({ id, data, selected }: NodeProps) {

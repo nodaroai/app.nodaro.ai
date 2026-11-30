@@ -42,7 +42,7 @@ export default function ApiSettingsPage() {
   const t = useT()
   const isRtl = useAppDir() === "rtl"
   const docsPageUrl = useDocsPageUrl()
-  const { user, loading: authLoading } = useAuth()
+  const { loading: authLoading } = useAuth()
   const { data: tokens, isLoading } = useApiTokens()
   const createMutation = useCreateApiTokenMutation()
   const updateMutation = useUpdateApiTokenMutation()

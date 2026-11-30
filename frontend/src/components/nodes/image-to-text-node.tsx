@@ -40,7 +40,7 @@ function TextPreviewModal({
       className="fixed inset-0 z-[9999] bg-black/80 flex items-center justify-center p-8"
       onClick={onClose}
     >
-      <div
+      <div role="presentation"
         className="relative w-full max-w-2xl max-h-[80vh] bg-background rounded-lg border border-border shadow-xl flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
@@ -84,7 +84,7 @@ function ImageToTextNodeComponent({ id, data, selected }: NodeProps) {
   const t = useT()
   const nodeData = data as ImageToTextData
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData)
-  const runSingleNode = useWorkflowStore((s) => s.runSingleNode)
+  useWorkflowStore((s) => s.runSingleNode)
   const { credits, estimate: creditsEstimate } = useLlmNodeCredits("image-to-text", nodeData, 1)
   const status = nodeData.executionStatus ?? "idle"
   const results = nodeData.generatedResults ?? []

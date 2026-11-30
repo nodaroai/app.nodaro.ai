@@ -20,7 +20,7 @@ const mockToastSuccess = vi.fn()
 // The editor's blocking-dialog check (types.ts) and its credits half (credits-shortfall.ts).
 const mockCheckStorageError = vi.fn((_err: unknown, _ctx: unknown) => false)
 const mockPromptCreditsShortfall = vi.fn((_err: unknown, _ctx: unknown) => false)
-let mockNodes: any[] = []
+let mockNodes: WorkflowNode[] = []
 
 vi.mock("sonner", () => ({
   toast: {
@@ -113,23 +113,132 @@ import {
   handleGenerateObjectAsset,
   handleGenerateLocationAsset,
 } from "../asset-executors"
+import type {
+  CharacterNodeData,
+  FaceNodeData,
+  LocationNodeData,
+  ObjectNodeData,
+  WorkflowNode,
+} from "@/types/nodes"
+import type { ExecutionContext } from "../types"
+import { dataFactory, workflowNode } from "@/test-utils/typed-mocks"
+import { executionContext } from "@/test-utils/typed-mocks-workflow-editor"
 
-function makeCtx(overrides: any = {}) {
-  return {
-    userId: "u1",
-    projectId: "p1",
-    trackInterval: (i: any) => i,
-    untrackInterval: vi.fn(),
-    save: vi.fn(),
-    setIsRunning: vi.fn(),
-    isWorkflowStale: () => false,
-    isStorageError: () => false,
-    setShowStorageExceeded: vi.fn(),
-    setStorageExceededData: vi.fn(),
-    setShowInsufficientCredits: vi.fn(),
-    ...overrides,
-  } as any
-}
+const makeCtx = executionContext
+
+// Each node's data as its definition's defaultData builds it (NODE_DEFINITIONS
+// in @/types/nodes); a test sets the fields it is about.
+const characterData = dataFactory<CharacterNodeData>({
+  label: "Character Asset",
+  characterDbId: "",
+  characterName: "",
+  description: "",
+  sourceImageUrl: "",
+  gender: "other",
+  style: "realistic",
+  baseOutfit: "",
+  characterSheet: null,
+  projectId: "",
+  createdAt: "",
+  executionStatus: "idle",
+  generatedResults: [],
+  activeResultIndex: 0,
+  fieldMappings: {},
+  expressionSheet: "",
+  poseSheet: "",
+  lightingSheet: "",
+  anglesSheet: "",
+  expressions: [],
+  poses: [],
+  lightingVariations: [],
+  angles: [],
+  bodyAngles: [],
+  expressionStatus: "idle",
+  poseStatus: "idle",
+  lightingStatus: "idle",
+  anglesStatus: "idle",
+  bodyAnglesStatus: "idle",
+  customVariations: [],
+  motions: [],
+  motionStatus: "idle",
+  voice: null,
+  personality: null,
+})
+
+const faceData = dataFactory<FaceNodeData>({
+  label: "Face",
+  faceDbId: "",
+  faceName: "",
+  description: "",
+  sourceImageUrl: "",
+  style: "realistic",
+  projectId: "",
+  createdAt: "",
+  executionStatus: "idle",
+  generatedResults: [],
+  activeResultIndex: 0,
+  fieldMappings: {},
+})
+
+const objectData = dataFactory<ObjectNodeData>({
+  label: "Object/Props Asset",
+  objectDbId: "",
+  objectName: "",
+  description: "",
+  category: "other",
+  style: "realistic",
+  sourceImageUrl: "",
+  projectId: "",
+  createdAt: "",
+  executionStatus: "idle",
+  generatedResults: [],
+  activeResultIndex: 0,
+  fieldMappings: {},
+  angles: [],
+  materials: [],
+  variations: [],
+  anglesStatus: "idle",
+  materialsStatus: "idle",
+  variationsStatus: "idle",
+  customVariations: [],
+  motionClips: [],
+  motionStatus: "idle",
+  referencePhotos: [],
+  canonicalDescription: "",
+  styleLock: true,
+})
+
+const locationData = dataFactory<LocationNodeData>({
+  label: "Location Asset",
+  locationDbId: "",
+  locationName: "",
+  description: "",
+  category: "other",
+  style: "realistic",
+  sourceImageUrl: "",
+  projectId: "",
+  createdAt: "",
+  executionStatus: "idle",
+  generatedResults: [],
+  activeResultIndex: 0,
+  fieldMappings: {},
+  timeOfDay: [],
+  weather: [],
+  angles: [],
+  lighting: [],
+  lightingStatus: "idle",
+  seasons: [],
+  seasonsStatus: "idle",
+  atmosphereMotions: [],
+  atmosphereStatus: "idle",
+  referencePhotos: [],
+  canonicalDescription: "",
+  styleLock: true,
+  timeOfDayStatus: "idle",
+  weatherStatus: "idle",
+  anglesStatus: "idle",
+  customVariations: [],
+})
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -146,7 +255,7 @@ beforeEach(() => {
 describe("runCharacterGeneration", () => {
   it("sets running status initially", () => {
     mockGenerateCharacter.mockReturnValue(new Promise(() => {}))
-    runCharacterGeneration("n1", { characterName: "Alice", label: "Char" } as any, makeCtx())
+    runCharacterGeneration("n1", characterData({ characterName: "Alice", label: "Char" }), makeCtx())
     expect(mockUpdateNodeData).toHaveBeenCalledWith("n1", expect.objectContaining({ executionStatus: "running" }))
   })
 
@@ -154,7 +263,7 @@ describe("runCharacterGeneration", () => {
     mockGenerateCharacter.mockReturnValue(new Promise(() => {}))
     runCharacterGeneration(
       "n1",
-      {
+      characterData({
         characterName: "Bob",
         description: "A wizard",
         gender: "male",
@@ -162,7 +271,7 @@ describe("runCharacterGeneration", () => {
         baseOutfit: "robe",
         sourceImageUrl: "http://img.png",
         label: "Char",
-      } as any,
+      }),
       makeCtx({ userId: "u2" }),
     )
     expect(mockGenerateCharacter).toHaveBeenCalledWith(
@@ -180,7 +289,7 @@ describe("runCharacterGeneration", () => {
 
   it("rejects when API fails", async () => {
     mockGenerateCharacter.mockRejectedValue(new Error("API down"))
-    const promise = runCharacterGeneration("n1", { characterName: "Alice", label: "Char" } as any, makeCtx())
+    const promise = runCharacterGeneration("n1", characterData({ characterName: "Alice", label: "Char" }), makeCtx())
     promise.catch(() => {})
     await expect(promise).rejects.toThrow("API down")
     expect(mockUpdateNodeData).toHaveBeenCalledWith("n1", expect.objectContaining({ executionStatus: "failed" }))
@@ -193,7 +302,7 @@ describe("runCharacterGeneration", () => {
 describe("runFaceGeneration", () => {
   it("sets running status initially", () => {
     mockGenerateFace.mockReturnValue(new Promise(() => {}))
-    runFaceGeneration("n1", { faceName: "Face1", label: "Face" } as any, makeCtx())
+    runFaceGeneration("n1", faceData({ faceName: "Face1", label: "Face" }), makeCtx())
     expect(mockUpdateNodeData).toHaveBeenCalledWith("n1", expect.objectContaining({ executionStatus: "running" }))
   })
 
@@ -201,13 +310,13 @@ describe("runFaceGeneration", () => {
     mockGenerateFace.mockReturnValue(new Promise(() => {}))
     runFaceGeneration(
       "n1",
-      {
+      faceData({
         faceName: "Hero",
         description: "Scarred face",
         style: "realistic",
         sourceImageUrl: "http://face.png",
         label: "Face",
-      } as any,
+      }),
       makeCtx({ userId: "u3" }),
     )
     expect(mockGenerateFace).toHaveBeenCalledWith(
@@ -223,7 +332,7 @@ describe("runFaceGeneration", () => {
 
   it("rejects when API fails", async () => {
     mockGenerateFace.mockRejectedValue(new Error("Face API error"))
-    const promise = runFaceGeneration("n1", { faceName: "Face1", label: "Face" } as any, makeCtx())
+    const promise = runFaceGeneration("n1", faceData({ faceName: "Face1", label: "Face" }), makeCtx())
     promise.catch(() => {})
     await expect(promise).rejects.toThrow("Face API error")
     expect(mockUpdateNodeData).toHaveBeenCalledWith("n1", expect.objectContaining({ executionStatus: "failed" }))
@@ -236,7 +345,7 @@ describe("runFaceGeneration", () => {
 describe("runObjectGeneration", () => {
   it("sets running status initially", () => {
     mockGenerateObject.mockReturnValue(new Promise(() => {}))
-    runObjectGeneration("n1", { objectName: "Sword", label: "Obj" } as any, makeCtx())
+    runObjectGeneration("n1", objectData({ objectName: "Sword", label: "Obj" }), makeCtx())
     expect(mockUpdateNodeData).toHaveBeenCalledWith("n1", expect.objectContaining({ executionStatus: "running" }))
   })
 
@@ -244,14 +353,14 @@ describe("runObjectGeneration", () => {
     mockGenerateObject.mockReturnValue(new Promise(() => {}))
     runObjectGeneration(
       "n1",
-      {
+      objectData({
         objectName: "Shield",
         description: "Wooden shield",
         category: "weapon",
         style: "medieval",
         sourceImageUrl: "http://shield.png",
         label: "Obj",
-      } as any,
+      }),
       makeCtx({ userId: "u4" }),
     )
     expect(mockGenerateObject).toHaveBeenCalledWith({
@@ -275,12 +384,12 @@ describe("runObjectGeneration", () => {
     mockGenerateObject.mockReturnValue(new Promise(() => {}))
     runObjectGeneration(
       "n1",
-      {
+      objectData({
         objectName: "Excalibur",
         category: "weapon",
         style: "realistic",
         label: "Obj",
-      } as any,
+      }),
       makeCtx({ userId: "u5" }),
       {
         attachToObjectId: "obj-uuid-abc",
@@ -305,7 +414,7 @@ describe("runObjectGeneration", () => {
     // Suppress unhandled rejection — we never resolve the poll loop in
     // this test; the assertion only checks the first updateNodeData call
     // captured the right currentJobId.
-    runObjectGeneration("n1", { objectName: "Shield", label: "Obj" } as any, makeCtx()).catch(() => {})
+    runObjectGeneration("n1", objectData({ objectName: "Shield", label: "Obj" }), makeCtx()).catch(() => {})
     // Yield to the .then() handler so currentJobId is committed
     await new Promise((r) => setTimeout(r, 10))
     expect(mockUpdateNodeData).toHaveBeenCalledWith("n1", expect.objectContaining({ currentJobId: "job-a" }))
@@ -313,7 +422,7 @@ describe("runObjectGeneration", () => {
 
   it("rejects when API fails", async () => {
     mockGenerateObject.mockRejectedValue(new Error("Object API error"))
-    const promise = runObjectGeneration("n1", { objectName: "Sword", label: "Obj" } as any, makeCtx())
+    const promise = runObjectGeneration("n1", objectData({ objectName: "Sword", label: "Obj" }), makeCtx())
     promise.catch(() => {})
     await expect(promise).rejects.toThrow("Object API error")
     expect(mockUpdateNodeData).toHaveBeenCalledWith("n1", expect.objectContaining({ executionStatus: "failed" }))
@@ -326,7 +435,7 @@ describe("runObjectGeneration", () => {
 describe("runLocationGeneration", () => {
   it("sets running status initially", () => {
     mockGenerateLocation.mockReturnValue(new Promise(() => {}))
-    runLocationGeneration("n1", { locationName: "Forest", label: "Loc" } as any, makeCtx())
+    runLocationGeneration("n1", locationData({ locationName: "Forest", label: "Loc" }), makeCtx())
     expect(mockUpdateNodeData).toHaveBeenCalledWith("n1", expect.objectContaining({ executionStatus: "running" }))
   })
 
@@ -334,20 +443,20 @@ describe("runLocationGeneration", () => {
     mockGenerateLocation.mockReturnValue(new Promise(() => {}))
     runLocationGeneration(
       "n1",
-      {
+      locationData({
         locationName: "Castle",
         description: "Dark castle",
-        category: "building",
+        category: "historical",
         style: "gothic",
         sourceImageUrl: "http://castle.png",
         label: "Loc",
-      } as any,
+      }),
       makeCtx({ userId: "u5" }),
     )
     expect(mockGenerateLocation).toHaveBeenCalledWith({
       name: "Castle",
       description: "Dark castle",
-      category: "building",
+      category: "historical",
       style: "gothic",
       sourceImageUrl: "http://castle.png",
       userId: "u5",
@@ -356,7 +465,7 @@ describe("runLocationGeneration", () => {
 
   it("rejects when API fails", async () => {
     mockGenerateLocation.mockRejectedValue(new Error("Location API error"))
-    const promise = runLocationGeneration("n1", { locationName: "Forest", label: "Loc" } as any, makeCtx())
+    const promise = runLocationGeneration("n1", locationData({ locationName: "Forest", label: "Loc" }), makeCtx())
     promise.catch(() => {})
     await expect(promise).rejects.toThrow("Location API error")
     expect(mockUpdateNodeData).toHaveBeenCalledWith("n1", expect.objectContaining({ executionStatus: "failed" }))
@@ -374,21 +483,21 @@ describe("handleGenerateCharacterAsset", () => {
   })
 
   it("shows error when no characterName", async () => {
-    mockNodes = [{ id: "n1", data: { characterName: "", label: "Char" } }]
+    mockNodes = [workflowNode("n1", "character", { characterName: "", label: "Char" })]
     await handleGenerateCharacterAsset("n1", "expressions", makeCtx())
     expect(mockToastError).toHaveBeenCalledWith("Set a character name first")
     expect(mockGenerateCharacterAsset).not.toHaveBeenCalled()
   })
 
   it("shows error when no portrait URL", async () => {
-    mockNodes = [{ id: "n1", data: { characterName: "Alice", generatedResults: [], label: "Char" } }]
+    mockNodes = [workflowNode("n1", "character", { characterName: "Alice", generatedResults: [], label: "Char" })]
     await handleGenerateCharacterAsset("n1", "expressions", makeCtx())
     expect(mockToastError).toHaveBeenCalledWith("Generate or upload a main portrait first")
     expect(mockGenerateCharacterAsset).not.toHaveBeenCalled()
   })
 
   it("generates all expression variants", async () => {
-    mockNodes = [{ id: "n1", data: { characterName: "Alice", generatedResults: [{ url: "http://portrait.png" }], activeResultIndex: 0, label: "Char" } }]
+    mockNodes = [workflowNode("n1", "character", { characterName: "Alice", generatedResults: [{ url: "http://portrait.png" }], activeResultIndex: 0, label: "Char" })]
     mockGenerateCharacterAsset.mockResolvedValue({ jobId: "j1" })
     mockPollJobToCompletion.mockResolvedValue("http://result.png")
 
@@ -413,21 +522,21 @@ describe("handleGenerateObjectAsset", () => {
   })
 
   it("shows error when no objectName", async () => {
-    mockNodes = [{ id: "n1", data: { objectName: "", label: "Obj" } }]
+    mockNodes = [workflowNode("n1", "object", { objectName: "", label: "Obj" })]
     await handleGenerateObjectAsset("n1", "angles", makeCtx())
     expect(mockToastError).toHaveBeenCalledWith("Set an object name first")
     expect(mockGenerateObjectAsset).not.toHaveBeenCalled()
   })
 
   it("shows error when no main image", async () => {
-    mockNodes = [{ id: "n1", data: { objectName: "Chair", generatedResults: [], label: "Obj" } }]
+    mockNodes = [workflowNode("n1", "object", { objectName: "Chair", generatedResults: [], label: "Obj" })]
     await handleGenerateObjectAsset("n1", "angles", makeCtx())
     expect(mockToastError).toHaveBeenCalledWith("Generate or upload a main image first")
     expect(mockGenerateObjectAsset).not.toHaveBeenCalled()
   })
 
   it("generates all angle variants", async () => {
-    mockNodes = [{ id: "n1", data: { objectName: "Chair", generatedResults: [{ url: "http://chair.png" }], activeResultIndex: 0, label: "Obj" } }]
+    mockNodes = [workflowNode("n1", "object", { objectName: "Chair", generatedResults: [{ url: "http://chair.png" }], activeResultIndex: 0, label: "Obj" })]
     mockGenerateObjectAsset.mockResolvedValue({ jobId: "j1" })
     mockPollJobToCompletion.mockResolvedValue("http://result.png")
 
@@ -452,21 +561,21 @@ describe("handleGenerateLocationAsset", () => {
   })
 
   it("shows error when no locationName", async () => {
-    mockNodes = [{ id: "n1", data: { locationName: "", label: "Loc" } }]
+    mockNodes = [workflowNode("n1", "location", { locationName: "", label: "Loc" })]
     await handleGenerateLocationAsset("n1", "timeOfDay", makeCtx())
     expect(mockToastError).toHaveBeenCalledWith("Set a location name first")
     expect(mockGenerateLocationAsset).not.toHaveBeenCalled()
   })
 
   it("shows error when no main image", async () => {
-    mockNodes = [{ id: "n1", data: { locationName: "Forest", generatedResults: [], label: "Loc" } }]
+    mockNodes = [workflowNode("n1", "location", { locationName: "Forest", generatedResults: [], label: "Loc" })]
     await handleGenerateLocationAsset("n1", "timeOfDay", makeCtx())
     expect(mockToastError).toHaveBeenCalledWith("Generate or upload a main image first")
     expect(mockGenerateLocationAsset).not.toHaveBeenCalled()
   })
 
   it("generates all timeOfDay variants", async () => {
-    mockNodes = [{ id: "n1", data: { locationName: "Forest", generatedResults: [{ url: "http://forest.png" }], activeResultIndex: 0, label: "Loc" } }]
+    mockNodes = [workflowNode("n1", "location", { locationName: "Forest", generatedResults: [{ url: "http://forest.png" }], activeResultIndex: 0, label: "Loc" })]
     mockGenerateLocationAsset.mockResolvedValue({ jobId: "j1" })
     mockPollJobToCompletion.mockResolvedValue("http://result.png")
 
@@ -497,23 +606,23 @@ describe("asset batches stopped part-way by a credits shortfall", () => {
   const batches = [
     {
       name: "character expressions",
-      node: { id: "n1", data: { characterName: "Alice", generatedResults: [{ url: "http://portrait.png" }], activeResultIndex: 0, label: "Char" } },
+      node: workflowNode("n1", "character", { characterName: "Alice", generatedResults: [{ url: "http://portrait.png" }], activeResultIndex: 0, label: "Char" }),
       start: mockGenerateCharacterAsset,
-      run: (ctx: unknown) => handleGenerateCharacterAsset("n1", "expressions", ctx as never),
+      run: (ctx: ExecutionContext) => handleGenerateCharacterAsset("n1", "expressions", ctx),
       total: 6,
     },
     {
       name: "object angles",
-      node: { id: "n1", data: { objectName: "Chair", generatedResults: [{ url: "http://chair.png" }], activeResultIndex: 0, label: "Obj" } },
+      node: workflowNode("n1", "object", { objectName: "Chair", generatedResults: [{ url: "http://chair.png" }], activeResultIndex: 0, label: "Obj" }),
       start: mockGenerateObjectAsset,
-      run: (ctx: unknown) => handleGenerateObjectAsset("n1", "angles", ctx as never),
+      run: (ctx: ExecutionContext) => handleGenerateObjectAsset("n1", "angles", ctx),
       total: 5,
     },
     {
       name: "location times of day",
-      node: { id: "n1", data: { locationName: "Forest", generatedResults: [{ url: "http://forest.png" }], activeResultIndex: 0, label: "Loc" } },
+      node: workflowNode("n1", "location", { locationName: "Forest", generatedResults: [{ url: "http://forest.png" }], activeResultIndex: 0, label: "Loc" }),
       start: mockGenerateLocationAsset,
-      run: (ctx: unknown) => handleGenerateLocationAsset("n1", "timeOfDay", ctx as never),
+      run: (ctx: ExecutionContext) => handleGenerateLocationAsset("n1", "timeOfDay", ctx),
       total: 6,
     },
   ]

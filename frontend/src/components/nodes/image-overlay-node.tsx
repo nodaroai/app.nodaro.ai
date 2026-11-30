@@ -45,7 +45,6 @@ import { computeDeleteResultUpdates, copyToClipboard } from "@/lib/utils"
 import {
   OVERLAY_HANDLE_IDS,
   OVERLAY_MAX_LAYERS,
-  DEFAULT_OVERLAY_LAYER,
   visibleOverlayLayerCount,
   type ImageOverlayData,
   type OverlayLayerConfig,
@@ -185,7 +184,7 @@ function ImageOverlayNodeComponent({ id, data, selected }: NodeProps) {
         }
         handles={[
           { id: "image", type: "target", position: Position.Left, customStyle: { top: BASE_TOP, left: "-29px" }, external: true },
-          ...OVERLAY_HANDLE_IDS.slice(0, handleCount).filter((_, i) => isImageSlot(layers[i])).map((h, i) => ({
+          ...OVERLAY_HANDLE_IDS.slice(0, handleCount).filter((_, i) => isImageSlot(layers[i])).map((h) => ({
             id: h,
             type: "target" as const,
             position: Position.Left,

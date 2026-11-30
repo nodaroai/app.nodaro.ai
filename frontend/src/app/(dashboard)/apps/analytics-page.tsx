@@ -15,9 +15,7 @@ import {
   getAppAnalytics,
   getAppAnalyticsRuns,
   getAppEarnings,
-  type AnalyticsPeriod,
   type DailyAnalytics,
-  type AnalyticsRun,
 } from "@/lib/api"
 import { Card } from "@/components/ui/card"
 import { hasCredits } from "@/lib/edition"

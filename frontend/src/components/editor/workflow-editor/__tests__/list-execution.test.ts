@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const mockUpdateNodeData = vi.fn()
-const mockSetState = vi.fn()
-let mockNodes: Array<{ id: string; type?: string; data: Record<string, unknown>; position: { x: number; y: number }; hidden?: boolean }> = []
-let mockEdges: Array<{ id: string; source: string; target: string; sourceHandle?: string; targetHandle?: string }> = []
+/** The one state write `expandLoopResults` makes: `useWorkflowStore.setState({ nodes, edges, isDirty })`. */
+type ExpandedState = Pick<WorkflowState, "nodes" | "edges" | "isDirty">
+const mockSetState = vi.fn<(state: ExpandedState) => void>()
+let mockNodes: WorkflowNode[] = []
+let mockEdges: WorkflowEdge[] = []
 
 const mockExecuteNode = vi.fn()
 const mockExtractNodeOutput = vi.fn()
@@ -15,7 +17,7 @@ vi.mock("@/hooks/use-workflow-store", () => ({
       nodes: mockNodes,
       edges: mockEdges,
     }),
-    setState: (state: unknown) => mockSetState(state),
+    setState: (state: ExpandedState) => mockSetState(state),
   },
 }))
 
@@ -36,26 +38,13 @@ vi.mock("../list-fan-out-width", () => ({
 
 import { executeNodeForList, expandLoopResults, writeListResultMeta } from "../list-execution"
 import type { ExecutionContext } from "../types"
-import type { WorkflowNode } from "@/types/nodes"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
+import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { executionContext } from "@/test-utils/typed-mocks-workflow-editor"
 
-function makeCtx(overrides: Partial<ExecutionContext> = {}): ExecutionContext {
-  return {
-    userId: "u1",
-    projectId: "p1",
-    trackInterval: (i) => i,
-    untrackInterval: vi.fn(),
-    save: vi.fn(),
-    setIsRunning: vi.fn(),
-    isWorkflowStale: () => false,
-    isStorageError: () => false,
-    setShowStorageExceeded: vi.fn(),
-    setStorageExceededData: vi.fn(),
-    setShowInsufficientCredits: vi.fn(),
-    ...overrides,
-  } as ExecutionContext
-}
+const makeCtx = executionContext
 
-function makeNode(overrides: Partial<typeof mockNodes[0]> = {}): typeof mockNodes[0] {
+function makeNode(overrides: Partial<WorkflowNode> = {}): WorkflowNode {
   return {
     id: "n1",
     type: "generate-image",
@@ -63,6 +52,20 @@ function makeNode(overrides: Partial<typeof mockNodes[0]> = {}): typeof mockNode
     data: { label: "Gen Image" },
     ...overrides,
   }
+}
+
+/** The state `expandLoopResults` wrote with its one `setState` call. */
+function writtenState(): ExpandedState {
+  const call = mockSetState.mock.calls[0]
+  if (!call) throw new Error("expandLoopResults wrote no state")
+  return call[0]
+}
+
+/** A node `expandLoopResults` wrote, by id; a missing one fails the test by name. */
+function writtenNode(id: string): WorkflowNode {
+  const node = writtenState().nodes.find((n) => n.id === id)
+  if (!node) throw new Error(`expandLoopResults wrote no node "${id}"`)
+  return node
 }
 
 describe("executeNodeForList", () => {
@@ -83,7 +86,7 @@ describe("executeNodeForList", () => {
     })
     mockExtractNodeOutput.mockReturnValue("result.png")
 
-    await executeNodeForList(mockNodes[0] as unknown as WorkflowNode, ["a", "b", "c", "d", "e"], makeCtx())
+    await executeNodeForList(mockNodes[0], ["a", "b", "c", "d", "e"], makeCtx())
 
     expect(mockExecuteNode).toHaveBeenCalledTimes(5)
     expect(peak).toBe(2)
@@ -93,7 +96,7 @@ describe("executeNodeForList", () => {
     mockExecuteNode.mockResolvedValue(undefined)
     mockExtractNodeOutput.mockReturnValue("result.png")
 
-    await executeNodeForList(mockNodes[0] as unknown as WorkflowNode, ["a", "b"], makeCtx())
+    await executeNodeForList(mockNodes[0], ["a", "b"], makeCtx())
 
     // First call should set running state with list metadata
     expect(mockUpdateNodeData).toHaveBeenCalledWith("n1", expect.objectContaining({
@@ -110,7 +113,7 @@ describe("executeNodeForList", () => {
     mockExecuteNode.mockResolvedValue(undefined)
     mockExtractNodeOutput.mockReturnValue("result.png")
 
-    await executeNodeForList(mockNodes[0] as unknown as WorkflowNode, ["a", "b"], makeCtx())
+    await executeNodeForList(mockNodes[0], ["a", "b"], makeCtx())
 
     // Set true on the initial running-state write…
     expect(mockUpdateNodeData).toHaveBeenCalledWith("n1", expect.objectContaining({
@@ -131,7 +134,7 @@ describe("executeNodeForList", () => {
     // permanently exempt from the abandon-guard.
     mockExecuteNode.mockRejectedValue(new Error("fail"))
 
-    await executeNodeForList(mockNodes[0] as unknown as WorkflowNode, ["a"], makeCtx())
+    await executeNodeForList(mockNodes[0], ["a"], makeCtx())
 
     const lastCall = mockUpdateNodeData.mock.calls[mockUpdateNodeData.mock.calls.length - 1]
     expect((lastCall[1] as Record<string, unknown>).__listRunning).toBe(false)
@@ -141,7 +144,7 @@ describe("executeNodeForList", () => {
     mockExecuteNode.mockResolvedValue(undefined)
     mockExtractNodeOutput.mockReturnValue("result.png")
 
-    await executeNodeForList(mockNodes[0] as unknown as WorkflowNode, ["a", "b", "c"], makeCtx())
+    await executeNodeForList(mockNodes[0], ["a", "b", "c"], makeCtx())
 
     expect(mockExecuteNode).toHaveBeenCalledTimes(3)
   })
@@ -150,7 +153,7 @@ describe("executeNodeForList", () => {
     mockExecuteNode.mockResolvedValue(undefined)
     mockExtractNodeOutput.mockReturnValue("out.png")
 
-    await executeNodeForList(mockNodes[0] as unknown as WorkflowNode, ["my prompt"], makeCtx())
+    await executeNodeForList(mockNodes[0], ["my prompt"], makeCtx())
 
     // executeNode(freshNode, ctx, overridePrompt, overrideImageUrl, listIterationIndex)
     // For text: overridePrompt="my prompt", overrideImageUrl=undefined
@@ -169,7 +172,7 @@ describe("executeNodeForList", () => {
     mockExtractNodeOutput.mockReturnValue("out.png")
 
     await executeNodeForList(
-      mockNodes[0] as unknown as WorkflowNode,
+      mockNodes[0],
       ["https://example.com/img.png"],
       makeCtx(),
     )
@@ -189,7 +192,7 @@ describe("executeNodeForList", () => {
     mockExtractNodeOutput.mockReturnValue("out.mp4")
 
     await executeNodeForList(
-      mockNodes[0] as unknown as WorkflowNode,
+      mockNodes[0],
       ["video.mp4"],
       makeCtx(),
     )
@@ -209,7 +212,7 @@ describe("executeNodeForList", () => {
     mockExecuteNode.mockResolvedValue(undefined)
     mockExtractNodeOutput.mockReturnValue("result.png")
 
-    await executeNodeForList(mockNodes[0] as unknown as WorkflowNode, ["a"], makeCtx())
+    await executeNodeForList(mockNodes[0], ["a"], makeCtx())
 
     // Last updateNodeData call should set completed
     const lastCall = mockUpdateNodeData.mock.calls[mockUpdateNodeData.mock.calls.length - 1]
@@ -222,7 +225,7 @@ describe("executeNodeForList", () => {
   it("sets failed status when all items fail", async () => {
     mockExecuteNode.mockRejectedValue(new Error("fail"))
 
-    await executeNodeForList(mockNodes[0] as unknown as WorkflowNode, ["a"], makeCtx())
+    await executeNodeForList(mockNodes[0], ["a"], makeCtx())
 
     const lastCall = mockUpdateNodeData.mock.calls[mockUpdateNodeData.mock.calls.length - 1]
     expect(lastCall[1]).toEqual(expect.objectContaining({
@@ -238,7 +241,7 @@ describe("executeNodeForList", () => {
     })
     mockExtractNodeOutput.mockReturnValue("out.png")
 
-    await executeNodeForList(mockNodes[0] as unknown as WorkflowNode, ["a", "b"], makeCtx())
+    await executeNodeForList(mockNodes[0], ["a", "b"], makeCtx())
 
     const lastCall = mockUpdateNodeData.mock.calls[mockUpdateNodeData.mock.calls.length - 1]
     expect(lastCall[1].errorMessage).toContain("1/2 succeeded")
@@ -253,7 +256,7 @@ describe("executeNodeForList", () => {
       return `https://cdn.example/${i}.mp4`
     })
 
-    await executeNodeForList(mockNodes[0] as unknown as WorkflowNode, ["a", "b"], makeCtx(), undefined)
+    await executeNodeForList(mockNodes[0], ["a", "b"], makeCtx(), undefined)
 
     const lastCall = mockUpdateNodeData.mock.calls[mockUpdateNodeData.mock.calls.length - 1]
     expect(lastCall[1]).toEqual(expect.objectContaining({
@@ -270,7 +273,7 @@ describe("executeNodeForList", () => {
       return `https://cdn.example/${i}.png`
     })
 
-    await executeNodeForList(mockNodes[0] as unknown as WorkflowNode, ["a", "b"], makeCtx(), undefined)
+    await executeNodeForList(mockNodes[0], ["a", "b"], makeCtx(), undefined)
 
     const lastCall = mockUpdateNodeData.mock.calls[mockUpdateNodeData.mock.calls.length - 1]
     expect(lastCall[1]).toEqual(expect.objectContaining({
@@ -283,7 +286,7 @@ describe("executeNodeForList", () => {
     mockNodes = [makeNode({ type: "ugc-clip" })]
     mockExecuteNode.mockImplementation(async (_n: unknown, _c: unknown, _p: unknown, _m: unknown, i: number) => `v${i}`)
 
-    await executeNodeForList(mockNodes[0] as unknown as WorkflowNode, ["a", "b"], makeCtx(), undefined)
+    await executeNodeForList(mockNodes[0], ["a", "b"], makeCtx(), undefined)
 
     const lastCall = mockUpdateNodeData.mock.calls[mockUpdateNodeData.mock.calls.length - 1]
     expect(lastCall[1].executionStatus).toBe("completed")
@@ -292,7 +295,7 @@ describe("executeNodeForList", () => {
   it("resets __listResultMeta to [] at batch start", async () => {
     mockExecuteNode.mockResolvedValue(undefined)
 
-    await executeNodeForList(mockNodes[0] as unknown as WorkflowNode, ["a", "b"], makeCtx())
+    await executeNodeForList(mockNodes[0], ["a", "b"], makeCtx())
 
     expect(mockUpdateNodeData.mock.calls[0][1]).toEqual(expect.objectContaining({ __listResultMeta: [] }))
   })
@@ -305,7 +308,7 @@ describe("executeNodeForList", () => {
       throw new Error("Cancelled")
     })
 
-    await executeNodeForList(mockNodes[0] as unknown as WorkflowNode, ["a", "b"], makeCtx())
+    await executeNodeForList(mockNodes[0], ["a", "b"], makeCtx())
 
     const lastCall = mockUpdateNodeData.mock.calls[mockUpdateNodeData.mock.calls.length - 1]
     expect(lastCall[1].errorMessage).toBe("0/2 succeeded, 2 failed — This post's video link has expired.")
@@ -314,7 +317,7 @@ describe("executeNodeForList", () => {
   it("adds no reason when the failure has no words of its own", async () => {
     mockExecuteNode.mockRejectedValue("boom")
 
-    await executeNodeForList(mockNodes[0] as unknown as WorkflowNode, ["a"], makeCtx())
+    await executeNodeForList(mockNodes[0], ["a"], makeCtx())
 
     const lastCall = mockUpdateNodeData.mock.calls[mockUpdateNodeData.mock.calls.length - 1]
     expect(lastCall[1].errorMessage).toBe("0/1 succeeded, 1 failed")
@@ -331,7 +334,7 @@ describe("executeNodeForList", () => {
       throw Object.assign(new Error("A later failure."), { errorDetail: "a later item's words" })
     })
 
-    await executeNodeForList(mockNodes[0] as unknown as WorkflowNode, ["a", "b", "c"], makeCtx())
+    await executeNodeForList(mockNodes[0], ["a", "b", "c"], makeCtx())
 
     const lastCall = mockUpdateNodeData.mock.calls[mockUpdateNodeData.mock.calls.length - 1]
     expect(lastCall[1].errorMessage).toBe("0/3 succeeded, 3 failed — The model declined one of your pictures.")
@@ -348,7 +351,7 @@ describe("executeNodeForList", () => {
     mockNodes = [makeNode({ data: { label: "Gen Image", executionStatus: "failed", errorMessage: "An earlier sentence.", errorDetail: "an earlier run's words" } })]
     arrange()
 
-    await executeNodeForList(mockNodes[0] as unknown as WorkflowNode, ["a"], makeCtx())
+    await executeNodeForList(mockNodes[0], ["a"], makeCtx())
 
     const lastCall = mockUpdateNodeData.mock.calls[mockUpdateNodeData.mock.calls.length - 1]
     expect(Object.prototype.hasOwnProperty.call(lastCall[1], "errorDetail")).toBe(true)
@@ -363,7 +366,7 @@ describe("executeNodeForList", () => {
     mockExecuteNode.mockImplementation(async () => { callCount++ })
     mockExtractNodeOutput.mockReturnValue("out.png")
 
-    await executeNodeForList(mockNodes[0] as unknown as WorkflowNode, ["a", "b", "c"], ctx)
+    await executeNodeForList(mockNodes[0], ["a", "b", "c"], ctx)
 
     expect(mockExecuteNode).toHaveBeenCalledTimes(1)
   })
@@ -400,7 +403,7 @@ describe("executeNodeForList", () => {
     })
 
     await executeNodeForList(
-      mockNodes[0] as unknown as WorkflowNode,
+      mockNodes[0],
       ["a", "b", "c"],
       makeCtx(),
     )
@@ -452,12 +455,12 @@ describe("expandLoopResults", () => {
     expandLoopResults()
 
     expect(mockSetState).toHaveBeenCalledTimes(1)
-    const state = mockSetState.mock.calls[0][0]
+    const state = writtenState()
     // Original node should be hidden
-    expect(state.nodes.find((n: any) => n.id === "n1")?.hidden).toBe(true)
+    expect(state.nodes.find((n) => n.id === "n1")?.hidden).toBe(true)
     // 2 clones should exist
-    expect(state.nodes.find((n: any) => n.id === "n1_iter_0")).toBeDefined()
-    expect(state.nodes.find((n: any) => n.id === "n1_iter_1")).toBeDefined()
+    expect(state.nodes.find((n) => n.id === "n1_iter_0")).toBeDefined()
+    expect(state.nodes.find((n) => n.id === "n1_iter_1")).toBeDefined()
   })
 
   it("clone data has correct labels and status", () => {
@@ -474,9 +477,8 @@ describe("expandLoopResults", () => {
     ]
     expandLoopResults()
 
-    const state = mockSetState.mock.calls[0][0]
-    const clone0 = state.nodes.find((n: any) => n.id === "n1_iter_0")
-    const clone1 = state.nodes.find((n: any) => n.id === "n1_iter_1")
+    const clone0 = writtenNode("n1_iter_0")
+    const clone1 = writtenNode("n1_iter_1")
     expect(clone0.data.label).toBe("Gen #1")
     expect(clone0.data.executionStatus).toBe("completed")
     expect(clone1.data.label).toBe("Gen #2")
@@ -497,8 +499,7 @@ describe("expandLoopResults", () => {
     ]
     expandLoopResults()
 
-    const state = mockSetState.mock.calls[0][0]
-    const clone0 = state.nodes.find((n: any) => n.id === "n1_iter_0")
+    const clone0 = writtenNode("n1_iter_0")
     expect(clone0.data.__expandedClone).toBe(true)
     expect(clone0.data.__expandedFrom).toBe("n1")
   })
@@ -520,8 +521,8 @@ describe("expandLoopResults", () => {
     // list type is a multi-result node but LIST_SOURCE_TYPES are excluded from cloning.
     // setState is still called but the list node should NOT be hidden and no _iter_ clones created.
     if (mockSetState.mock.calls.length > 0) {
-      const state = mockSetState.mock.calls[0][0]
-      const cloneNodes = state.nodes.filter((n: any) => n.id.includes("_iter_"))
+      const state = writtenState()
+      const cloneNodes = state.nodes.filter((n) => n.id.includes("_iter_"))
       expect(cloneNodes).toHaveLength(0)
     }
   })
@@ -541,10 +542,9 @@ describe("expandLoopResults", () => {
     ]
     expandLoopResults()
 
-    const state = mockSetState.mock.calls[0][0]
-    const c0 = state.nodes.find((n: any) => n.id === "n1_iter_0")
-    const c1 = state.nodes.find((n: any) => n.id === "n1_iter_1")
-    const c2 = state.nodes.find((n: any) => n.id === "n1_iter_2")
+    const c0 = writtenNode("n1_iter_0")
+    const c1 = writtenNode("n1_iter_1")
+    const c2 = writtenNode("n1_iter_2")
     expect(c0.position).toEqual({ x: 100, y: 200 })
     expect(c1.position).toEqual({ x: 100, y: 420 })
     expect(c2.position).toEqual({ x: 100, y: 640 })
@@ -566,8 +566,8 @@ describe("expandLoopResults", () => {
     mockEdges = [{ id: "e1", source: "n1", target: "n2" }]
     expandLoopResults()
 
-    const state = mockSetState.mock.calls[0][0]
-    const cloneEdges = state.edges.filter((e: any) => e.id.includes("_iter_"))
+    const state = writtenState()
+    const cloneEdges = state.edges.filter((e) => e.id.includes("_iter_"))
     expect(cloneEdges).toHaveLength(2)
     expect(cloneEdges[0]).toEqual(expect.objectContaining({
       source: "n1_iter_0",
@@ -593,7 +593,7 @@ describe("executeNodeForList — fan-out plan (handle + rows)", () => {
   })
 
   const run = (items: string[], plan: { rows: Array<number | undefined>; targetHandle: string | null | undefined }) =>
-    executeNodeForList(mockNodes[0] as unknown as WorkflowNode, items, makeCtx(), plan)
+    executeNodeForList(mockNodes[0], items, makeCtx(), plan)
 
   it("a list that drives through the prompt handle still overrides the prompt", async () => {
     await run(["p1", "p2"], { rows: [0, 1], targetHandle: "prompt" })
@@ -612,7 +612,7 @@ describe("executeNodeForList — fan-out plan (handle + rows)", () => {
   it("each iteration resolves its inputs on ITS row, while keeping its own iteration number", async () => {
     // rows [0, 0, 2, 2] = two rows (1 and 3 of the table) x repeat 2.
     const ctx = makeCtx()
-    await executeNodeForList(mockNodes[0] as unknown as WorkflowNode, ["p1", "p1", "p3", "p3"], ctx, {
+    await executeNodeForList(mockNodes[0], ["p1", "p1", "p3", "p3"], ctx, {
       rows: [0, 0, 2, 2],
       targetHandle: "prompt",
     })
@@ -625,7 +625,7 @@ describe("executeNodeForList — fan-out plan (handle + rows)", () => {
 
   it("the row NEVER rides on the context — ctx reaches everything the node executes (a Sub-Workflow's children)", async () => {
     const ctx = makeCtx()
-    await executeNodeForList(mockNodes[0] as unknown as WorkflowNode, ["p1", "p3"], ctx, { rows: [0, 2], targetHandle: "prompt" })
+    await executeNodeForList(mockNodes[0], ["p1", "p3"], ctx, { rows: [0, 2], targetHandle: "prompt" })
     for (const call of mockExecuteNode.mock.calls) {
       expect(call[1]).toBe(ctx)
       expect(Object.keys(call[1] as object)).not.toContain("listRowIndex")
@@ -639,7 +639,7 @@ describe("executeNodeForList — fan-out plan (handle + rows)", () => {
   })
 
   it("without a plan nothing changes (repeat-only / provider-only / direct callers)", async () => {
-    await executeNodeForList(mockNodes[0] as unknown as WorkflowNode, ["my prompt"], makeCtx())
+    await executeNodeForList(mockNodes[0], ["my prompt"], makeCtx())
     const call = mockExecuteNode.mock.calls[0]
     expect(call[2]).toBe("my prompt")
     expect(call[7]).toBeUndefined()
@@ -651,7 +651,7 @@ describe("executeNodeForList — each iteration keeps its own result (A1b)", () 
     vi.clearAllMocks()
   })
 
-  it.each(["generate-video-pro", "edit-video-pro"])("%s keeps clip downloads and the job for each row sharing a URL", async type => {
+  it.each(["generate-video-pro", "edit-video-pro"] as const)("%s keeps clip downloads and the job for each row sharing a URL", async type => {
     mockNodes = [makeNode({ type })]
     const url = "https://clips/first"
     mockExecuteNode.mockReset().mockImplementation(async (node: WorkflowNode, ctx: ExecutionContext, _prompt, _url, i: number) => {
@@ -660,7 +660,7 @@ describe("executeNodeForList — each iteration keeps its own result (A1b)", () 
       ctx.onMediaTake?.(node.id, { jobId: `job-${i}`, url, timestamp: "t", unassembledClips: clips })
       return url
     })
-    await executeNodeForList(mockNodes[0] as unknown as WorkflowNode, ["a", "b", "c"], makeCtx())
+    await executeNodeForList(mockNodes[0], ["a", "b", "c"], makeCtx())
     expect(mockUpdateNodeData).toHaveBeenCalledWith("n1", expect.objectContaining({
       __listResults: [url, "", url],
       __listResultStamps: [
@@ -693,7 +693,7 @@ describe("executeNodeForList — each iteration keeps its own result (A1b)", () 
       return take.url
     })
 
-    await executeNodeForList(mockNodes[0] as unknown as WorkflowNode, ["x", "y", "z"], makeCtx())
+    await executeNodeForList(mockNodes[0], ["x", "y", "z"], makeCtx())
 
     const data = mockNodes[0].data
     expect(data.__listResults).toEqual(["a.mp4", "", "c.mp4"])

@@ -126,7 +126,7 @@ describe("useLiveRunEstimate", () => {
       metadata: { durationSeconds: 600, mediaUrl: "https://cdn/p.mp3" },
     })
     const nodes = [publisherMaster, tr, plan, ae]
-    let inputValues: Record<string, Record<string, unknown>> | undefined
+    let inputValues: Record<string, Record<string, unknown>> | undefined = undefined
     const { result, rerender } = renderHook(() =>
       useLiveRunEstimate({ nodes, edges: EDGES, inputValues, enabled: true }, deps(cache)),
     )

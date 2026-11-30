@@ -78,7 +78,6 @@ export function CharactersPanel({ pipelineId, plan, mode }: Props) {
 
   const approvedCount = orderedEntities.filter((e) => e.status === "approved").length
   const skippedCount = orderedEntities.filter((e) => e.status === "skipped").length
-  const remainingCount = pendingDescription.length
   const totalCount = orderedEntities.length
   // The user always edits the FIRST pending_description entity (sequential
   // walk per spec line 70). When that one transitions, the next one slides

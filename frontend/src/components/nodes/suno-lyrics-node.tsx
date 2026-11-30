@@ -24,7 +24,7 @@ function SunoLyricsNodeComponent({ id, data, selected }: NodeProps) {
   const t = useT()
   const nodeData = data as SunoLyricsData
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData)
-  const runSingleNode = useWorkflowStore((s) => s.runSingleNode)
+  useWorkflowStore((s) => s.runSingleNode)
   const status = nodeData.executionStatus ?? "idle"
   const activeText = nodeData.generatedText
   const credits = useModelCredits("suno-lyrics", 2)

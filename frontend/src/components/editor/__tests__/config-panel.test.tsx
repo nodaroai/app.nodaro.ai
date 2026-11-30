@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest"
+import { describe, it, expect } from "vitest"
 
 // ---------------------------------------------------------------------------
 // config-panel.tsx has many heavy transitive imports (Supabase, Zustand,

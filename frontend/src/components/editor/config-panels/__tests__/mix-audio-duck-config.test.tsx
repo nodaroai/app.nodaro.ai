@@ -6,53 +6,44 @@
  */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { render, screen, fireEvent } from "@testing-library/react"
+import type { ComponentProps } from "react"
 import { MixAudioConfig } from "../processing-configs"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import type { MixAudioData, WorkflowNode } from "@/types/nodes"
+import type * as SelectUi from "@/components/ui/select"
+import { configProps, workflowEdge, workflowNode, type OnUpdate } from "@/test-utils/typed-mocks"
+import { selectParts } from "@/test-utils/typed-mocks-config-panels"
 
 // Radix's portal listbox cannot be driven in jsdom: flatten to a native <select>
 // (the same pattern as voice-changer-pro-config.test.tsx).
-vi.mock("@/components/ui/select", () => {
-  const React = require("react")
-  return {
-    Select: ({ children, value, onValueChange }: any) => {
-      const items: any[] = []
-      let triggerLabel: string | undefined
-      React.Children.forEach(children, (child: any) => {
-        if (!child) return
-        if (child.type?.displayName === "SelectContent") {
-          React.Children.forEach(child.props?.children, (item: any) => { if (item) items.push(item) })
-        }
-        if (child.type?.displayName === "SelectTrigger") triggerLabel = child.props?.["aria-label"]
-      })
-      return (
-        <select role="combobox" aria-label={triggerLabel} value={value ?? ""} onChange={(e: any) => onValueChange?.(e.target.value)}>
-          {items}
-        </select>
-      )
-    },
-    SelectContent: Object.assign(({ children }: any) => <>{children}</>, { displayName: "SelectContent" }),
-    SelectItem: ({ children, value }: any) => <option value={value}>{children}</option>,
-    SelectTrigger: Object.assign(({ children }: any) => <>{children}</>, { displayName: "SelectTrigger" }),
-    SelectValue: () => null,
-  }
-})
+vi.mock("@/components/ui/select", () => ({
+  Select: ({ children, value, onValueChange }: ComponentProps<typeof SelectUi.Select>) => {
+    const { items, trigger } = selectParts(children)
+    return (
+      <select role="combobox" aria-label={trigger?.["aria-label"]} value={value ?? ""} onChange={(e) => onValueChange?.(e.target.value)}>
+        {items}
+      </select>
+    )
+  },
+  SelectContent: Object.assign(({ children }: ComponentProps<typeof SelectUi.SelectContent>) => <>{children}</>, { displayName: "SelectContent" }),
+  SelectItem: ({ children, value }: ComponentProps<typeof SelectUi.SelectItem>) => <option value={value}>{children}</option>,
+  SelectTrigger: Object.assign(({ children }: ComponentProps<typeof SelectUi.SelectTrigger>) => <>{children}</>, { displayName: "SelectTrigger" }),
+  SelectValue: () => null,
+}))
 
-const music = { id: "music", type: "generate-music", position: { x: 0, y: 0 }, data: { label: "Music bed" } } as unknown as WorkflowNode
-const voice = { id: "voice", type: "text-to-speech", position: { x: 0, y: 0 }, data: { label: "Narration" } } as unknown as WorkflowNode
-const mix = { id: "mix", type: "mix-audio", position: { x: 0, y: 0 }, data: {} } as unknown as WorkflowNode
+const music = workflowNode("music", "generate-music", { label: "Music bed" })
+const voice = workflowNode("voice", "text-to-speech", { label: "Narration" })
+const mix = workflowNode("mix", "mix-audio")
 
 function setup(over: Partial<MixAudioData> = {}, connected: WorkflowNode[] = [music, voice]) {
   useWorkflowStore.setState({
     selectedNodeId: "mix",
-    nodes: [mix, ...connected] as never,
-    edges: connected.map((n) => ({ id: `e-${n.id}`, source: n.id, target: "mix" })) as never,
+    nodes: [mix, ...connected],
+    edges: connected.map((n) => workflowEdge(n.id, "mix", { id: `e-${n.id}` })),
   })
-  const data = { label: "Mix Audio", trackCount: connected.length, trackVolumes: {}, fieldMappings: {}, ...over } as MixAudioData
-  const onUpdate = vi.fn()
-  render(
-    <MixAudioConfig data={data} onUpdate={onUpdate} sources={[]} fieldMappings={{}} onMapField={vi.fn()} nodes={[mix, ...connected]} />,
-  )
+  const data: MixAudioData = { label: "Mix Audio", trackCount: connected.length, trackVolumes: {}, fieldMappings: {}, ...over }
+  const onUpdate = vi.fn<OnUpdate>()
+  render(<MixAudioConfig {...configProps(data, { onUpdate, nodes: [mix, ...connected] })} />)
   return { onUpdate }
 }
 

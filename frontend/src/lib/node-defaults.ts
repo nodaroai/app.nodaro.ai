@@ -120,7 +120,7 @@ export function resolveNodeDefaults<T extends Record<string, unknown>>(
   const { nodeType, factory, adminDefaults, userId } = input
   if (!isNodeDefaultType(nodeType)) return factory
 
-  let result: Record<string, unknown> = { ...factory }
+  const result: Record<string, unknown> = { ...factory }
   const targetField = getTargetField(nodeType)
 
   // Layer 2: admin

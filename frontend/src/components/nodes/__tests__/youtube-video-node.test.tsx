@@ -1,6 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { render, screen, fireEvent } from "@testing-library/react"
+import type { ComponentProps, ReactNode } from "react"
+import type * as XyFlow from "@xyflow/react"
+import type { NodeProps } from "@xyflow/react"
+import type * as PopoverUi from "@/components/ui/popover"
+import type * as BaseNodeModule from "../base-node"
+import type * as CachedImageModule from "@/components/ui/cached-image"
+import type { YouTubeVideoData } from "@/types/nodes"
+import { dataFactory, nodeProps } from "@/test-utils/typed-mocks"
 import { YouTubeVideoNode } from "../youtube-video-node"
+
+const { workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
 
 const setVideoLinkUrl = vi.fn()
 const clearVideoLink = vi.fn()
@@ -24,7 +34,7 @@ vi.mock("@/lib/content-rights", () => ({
 
 vi.mock("@xyflow/react", () => ({
   Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" },
-  Handle: ({ type, position, id }: any) => (
+  Handle: ({ type, position, id }: ComponentProps<typeof XyFlow.Handle>) => (
     <div data-testid={`handle-${type}-${id}`} data-type={type} data-position={position} />
   ),
   NodeResizer: () => null,
@@ -35,10 +45,10 @@ vi.mock("@xyflow/react", () => ({
 }))
 
 vi.mock("@/components/ui/popover", () => ({
-  Popover: ({ children }: any) => <>{children}</>,
-  PopoverAnchor: ({ children }: any) => <>{children}</>,
+  Popover: ({ children }: ComponentProps<typeof PopoverUi.Popover>) => <>{children}</>,
+  PopoverAnchor: ({ children }: ComponentProps<typeof PopoverUi.PopoverAnchor>) => <>{children}</>,
   PopoverContent: () => null,
-  PopoverTrigger: ({ children }: any) => <>{children}</>,
+  PopoverTrigger: ({ children }: ComponentProps<typeof PopoverUi.PopoverTrigger>) => <>{children}</>,
 }))
 
 vi.mock("@/hooks/use-handle-connections", () => ({
@@ -46,7 +56,7 @@ vi.mock("@/hooks/use-handle-connections", () => ({
 }))
 
 vi.mock("../base-node", () => ({
-  BaseNode: ({ children, label, category, credits, id, isRunning }: any) => (
+  BaseNode: ({ children, label, category, credits, id, isRunning }: ComponentProps<typeof BaseNodeModule.BaseNode>) => (
     <div data-testid="base-node" data-label={label} data-category={category} data-credits={credits} data-id={id} data-is-running={isRunning}>
       {children}
     </div>
@@ -54,7 +64,7 @@ vi.mock("../base-node", () => ({
 }))
 
 vi.mock("lucide-react", () => {
-  const I = (p: any) => <span data-testid="mock-icon" {...p} />
+  const I = (p: Record<string, unknown>) => <span data-testid="mock-icon" {...p} />
   return {
     Link: I, X: I, Play: I, Video: I, Film: I, Music2: I, Camera: I,
     Hash: I, Download: I, AlertCircle: I, CheckCircle2: I, Loader2: I,
@@ -64,29 +74,38 @@ vi.mock("lucide-react", () => {
 })
 
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: (selector: any) => selector({
+  useWorkflowStore: workflowStore({
     updateNodeData: () => {},
   }),
 }))
 
 vi.mock("@/components/ui/cached-image", () => ({
-  CachedImage: (props: any) => <img data-testid="cached-image" src={props.src} alt={props.alt} />,
+  CachedImage: ({ src, alt }: ComponentProps<typeof CachedImageModule.CachedImage>) => (
+    <img data-testid="cached-image" src={src} alt={alt} />
+  ),
 }))
 
 
 vi.mock("react-dom", async () => {
   const actual = await vi.importActual("react-dom")
-  return { ...actual, createPortal: (node: any) => node }
+  return { ...actual, createPortal: (node: ReactNode) => node }
 })
 
-function renderNode(overrides: Record<string, unknown> = {}) {
-  const defaultProps = {
-    id: "node-1",
-    data: { label: "YouTube Video", youtubeUrl: "", videoId: "" },
-    selected: false,
-    ...overrides,
-  } as any
-  return render(<YouTubeVideoNode {...defaultProps} />)
+const youtubeData = dataFactory<YouTubeVideoData>({
+  label: "YouTube Video",
+  youtubeUrl: "",
+  videoId: "",
+  // required by YouTubeVideoData, absent from this test's defaults: "" as in the
+  // youtube-video node's defaultData (the card reads both by truthiness).
+  title: "",
+  thumbnailUrl: "",
+})
+
+// `data` replaces the default whole, as before; each case builds it from youtubeData.
+function renderNode(overrides: Partial<NodeProps> & { data?: YouTubeVideoData } = {}) {
+  return render(
+    <YouTubeVideoNode {...nodeProps({ id: "node-1", type: "youtube-video", data: youtubeData(), selected: false, ...overrides })} />,
+  )
 }
 
 beforeEach(() => {
@@ -128,12 +147,12 @@ describe("YouTubeVideoNode", () => {
 
   it("shows thumbnail when video resolved", () => {
     renderNode({
-      data: {
+      data: youtubeData({
         label: "YouTube Video",
         youtubeUrl: "https://youtube.com/watch?v=abc123",
         videoId: "abc123",
         thumbnailUrl: "https://img.youtube.com/vi/abc123/hqdefault.jpg",
-      },
+      }),
     })
     expect(screen.getByTestId("cached-image")).toBeInTheDocument()
   })
@@ -148,12 +167,12 @@ describe("YouTubeVideoNode", () => {
 
   it("offers the download on a YOUTUBE link that was never fetched — it used to say 'streams directly' and hand a web page downstream", () => {
     renderNode({
-      data: {
+      data: youtubeData({
         label: "YouTube Video",
         youtubeUrl: "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
         videoId: "aqz-KE-bpKQ",
         thumbnailUrl: "https://img.youtube.com/vi/aqz-KE-bpKQ/hqdefault.jpg",
-      },
+      }),
     })
     fireEvent.click(screen.getByRole("button", { name: /Download Video/ }))
     expect(ingestVideoLink).toHaveBeenCalledWith("node-1", { mode: "auto" })
@@ -161,14 +180,14 @@ describe("YouTubeVideoNode", () => {
 
   it("shows nothing to download once the file is there", () => {
     renderNode({
-      data: {
+      data: youtubeData({
         label: "YouTube Video",
         youtubeUrl: "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
         videoId: "aqz-KE-bpKQ",
         thumbnailUrl: "t.jpg",
         downloadedVideoUrl: "https://cdn.nodaro.ai/videos/yt-1.mp4",
         downloadedFromUrl: "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
-      },
+      }),
     })
     expect(screen.queryByRole("button", { name: /Download Video/ })).toBeNull()
     expect(screen.getByText("Downloaded and ready")).toBeInTheDocument()
@@ -176,14 +195,14 @@ describe("YouTubeVideoNode", () => {
 
   it("plays the DOWNLOADED file once there is one — for YouTube too, where it may be one part of the video", () => {
     renderNode({
-      data: {
+      data: youtubeData({
         label: "x",
         youtubeUrl: "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
         videoId: "aqz-KE-bpKQ",
         thumbnailUrl: "t.jpg",
         downloadedVideoUrl: "https://cdn.nodaro.ai/videos/yt-1.mp4",
         downloadedFromUrl: "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
-      },
+      }),
     })
     fireEvent.click(screen.getByTestId("cached-image"))
     expect(document.querySelector("video")).toHaveAttribute("src", "https://cdn.nodaro.ai/videos/yt-1.mp4")
@@ -192,12 +211,12 @@ describe("YouTubeVideoNode", () => {
 
   it("falls back to the YouTube embed while nothing is downloaded", () => {
     renderNode({
-      data: {
+      data: youtubeData({
         label: "x",
         youtubeUrl: "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
         videoId: "aqz-KE-bpKQ",
         thumbnailUrl: "t.jpg",
-      },
+      }),
     })
     fireEvent.click(screen.getByTestId("cached-image"))
     expect(document.querySelector("iframe")).toHaveAttribute("src", expect.stringContaining("/embed/aqz-KE-bpKQ"))
@@ -206,7 +225,7 @@ describe("YouTubeVideoNode", () => {
 
   it("the remove button clears through the controller, so a running download is dropped with it", () => {
     renderNode({
-      data: { label: "x", youtubeUrl: "https://www.tiktok.com/@someone/video/123", videoId: "123", title: "clip" },
+      data: youtubeData({ label: "x", youtubeUrl: "https://www.tiktok.com/@someone/video/123", videoId: "123", title: "clip" }),
     })
     fireEvent.click(screen.getByTitle("Remove"))
     expect(clearVideoLink).toHaveBeenCalledWith("node-1")
@@ -214,7 +233,7 @@ describe("YouTubeVideoNode", () => {
 
   it("does not badge a foreign host as a platform — 'x.com' is inside 'netflix.com'", () => {
     renderNode({
-      data: { label: "x", youtubeUrl: "https://www.netflix.com/watch/1", videoId: "", thumbnailUrl: "" },
+      data: youtubeData({ label: "x", youtubeUrl: "https://www.netflix.com/watch/1", videoId: "", thumbnailUrl: "" }),
     })
     expect(screen.queryByText("Twitter/X")).toBeNull()
     expect(document.querySelector(".border-dashed")).toBeInTheDocument()

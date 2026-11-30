@@ -22,7 +22,8 @@ import { probeRefVideoDurations } from "../../lib/ref-video-probe.js"
 import { admissionRouteRequest, seatedLikeTheProvider, str, strList, num } from "./video-route-request.js"
 export { admissionRouteRequest, VOICE_TRACK_STAND_IN } from "./video-route-request.js"
 import { seedanceExtendSentSec } from "@nodaro/shared/credits"
-import { isSeedanceExtendProvider, SEEDANCE_EDIT_REF_VIDEO_SEC, VIDEO_REF_VIDEO_DURATION_LIMITS } from "@nodaro/shared/models"
+import { billsReferenceVideoSeconds, isSeedanceExtendProvider, pricedOutputDurationSec, SEEDANCE_EDIT_REF_VIDEO_SEC, VIDEO_REF_VIDEO_DURATION_LIMITS } from "@nodaro/shared/models"
+import { routeIgnoresSeed } from "@nodaro/render-rules"
 import { tailCutSec } from "../../lib/extend-recipe.js"
 import { seedance2RefVideoQuoteBasis } from "./seedance2-ref-video-quote.js"
 import { refVideoWorstCaseSecFor } from "../../lib/ref-video-worst-case.js"
@@ -30,10 +31,10 @@ import { pricePlannedVideo } from "./video-route-planned.js"
 import { getVideoRouteSettings } from "./video-route-settings.js"
 import type { getAppSettings } from "../../lib/app-settings.js"
 import { getPluginServices, pluginServicesLoaded } from "../../lib/private-plugins/services-registry.js"
-import { currentRouteView } from "../../lib/alternate-route-prices.js"
+import { currentRouteView, routeListingSource } from "../../lib/alternate-route-prices.js"
 import { ALTERNATE_ROUTE_JOB_TYPES, alternateRouteRecordOf, alternateRouteTaskRefOf, type AlternateRouteJobType } from "../../lib/alternate-route-request.js"
 import type { PluginAlternateRouteRequest } from "../../lib/private-plugins/types.js"
-import { anyModelRouted, isRoutableVideoModel, priceFactorKey, videoRouteChoiceFor } from "../../lib/video-route-policy.js"
+import { anyModelRouted, isRoutableVideoModel, priceFactorKey, priceFactorOf, videoRouteChoiceFor } from "../../lib/video-route-policy.js"
 import {
   foreignVideoRouteStamp, VIDEO_ROUTE_STAMP_KEY,
   decideVideoRoute,
@@ -44,7 +45,7 @@ import {
   type VideoRouteDecision,
   type VideoRouteStamp,
 } from "../../lib/video-route-decision.js"
-import { routedPriceIdOf, routedQuote, type RoutedPriceId, type RoutedQuote } from "./video-route-pricing.js"
+import { routedChargedCredits, routedPriceIdOf, routedQuote, routeUsdToBaseCredits, type RoutedPriceId, type RoutedQuote } from "./video-route-pricing.js"
 import { config } from "../../lib/config.js"
 import { loopbackFetch } from "../../services/workflow-engine/loopback-fetch.js"
 import { PriceNotConfiguredError } from "./price-not-configured.js"
@@ -98,10 +99,13 @@ function extendSentSeconds(provider: unknown, seconds: number): number {
   return typeof provider === "string" && isSeedanceExtendProvider(provider) ? tailCutSec(provider, seconds) : seedanceExtendSentSec(seconds)
 }
 
-function unsupportedSetting(jobType: AlternateRouteJobType, input: Record<string, unknown>): string | undefined {
+function unsupportedSetting(jobType: AlternateRouteJobType, input: Record<string, unknown>, model: string): string | undefined {
   const plainVideo = jobType === "image-to-video" || jobType === "text-to-video"
   if (plainVideo && (input.webSearch === true || input.nsfwChecker === true)) return "unsupported-setting"
-  if ((plainVideo || jobType === "voiced-video") && typeof input.seed === "number") return "seed-set"
+  // A model whose route ignores a seed (MAGI-2: offered without one, `routeIgnoresSeed` in the
+  // shared routable list) is never refused for one a request still carries. Read on the PRICED
+  // model (the price id's), never the input's `provider` field, which may be absent or spelled otherwise.
+  if ((plainVideo || jobType === "voiced-video") && typeof input.seed === "number" && !routeIgnoresSeed(model)) return "seed-set"
   return undefined
 }
 
@@ -164,7 +168,7 @@ export async function consultRoute(args: {
     request = { ...request, outputSec: request.referenceVideoDurationsSec[0] }
   }
   const unread = referenceUnreadable ? { referenceUnreadable } : {}
-  const unsupported = unsupportedSetting(args.jobType, args.input)
+  const unsupported = unsupportedSetting(args.jobType, args.input, parsed.model)
   if (unsupported) return { decision: { route: "refused", why: "not-accepted", detail: unsupported }, request, ...unread }
   const decision = decideVideoRoute(args.settings.video_route_policy, args.view, { model: parsed.model, service: args.service, request })
   if (decision.route !== "alternate") return { decision, request, ...unread }
@@ -554,18 +558,98 @@ export function estimateRoutedNode(args: {
  * `estimateRoutedNode` where no route is loaded to quote (the standalone
  * orchestrator): the admin's choice for the node's own service decides —
  * "default" where admission keeps it on the default route, "listed" (the
- * published listing, the safe figure) where it routes.
+ * published listing, the safe figure) where it routes. A routed run with
+ * reference videos on a model whose price ids carry no reference row (MAGI-2)
+ * is priced from the listed rows for its billed seconds
+ * ({@link listedReferenceRunCredits}): the listed row of its length alone
+ * would leave its clips out.
  */
 export function listedRoutedNode(args: {
   data?: Record<string, unknown>
   nodeType: string
   priceId: string
+  /** The measured lengths of its reference clips, in order (the estimate's probe). */
+  referenceVideoDurationsSec?: readonly number[]
   settings: Awaited<ReturnType<typeof getAppSettings>>
-}): { kind: "default" } | { kind: "listed" } | null {
+}): { kind: "route"; credits: number } | { kind: "default" } | { kind: "listed" } | null {
   const jobType = estimatedJobType(args.nodeType, args.data ?? {})
   const parsed = routedPriceIdOf(args.priceId)
   if (!jobType || !parsed || parsed.kind === "draft-finalize") return null
-  return videoRouteChoiceFor(args.settings.video_route_policy, parsed.model, jobType) === "alternate" ? { kind: "listed" } : { kind: "default" }
+  if (videoRouteChoiceFor(args.settings.video_route_policy, parsed.model, jobType) !== "alternate") return { kind: "default" }
+  const referenced = listedReferenceRunCredits({ ...args, jobType, parsed })
+  if (referenced === undefined) return { kind: "listed" }
+  // The run's own add-ons ride on it, as on the route's quote (`estimateRoutedNode`).
+  const addon = routedWorkflowVideoAddonBase(jobType, args.data ?? {})
+  return { kind: "route", credits: addon > 0 ? referenced + applyServiceMarkup(addon, args.settings, args.priceId) : referenced }
+}
+
+/**
+ * A routed run's price from the published listing when it sends reference
+ * videos and its model's price ids carry no reference row — a model whose
+ * default price ignores its clips (`billsReferenceVideoSeconds` false: MAGI-2),
+ * so its listing has one row per output length and nothing that prices a clip.
+ * The route bills each second of a reference video like a second of output,
+ * so the run is priced as the listed row of its billed seconds: the output's,
+ * each measured clip rounded up to a whole second (as admission's quote counts
+ * it), and each clip not measured yet at the longest the model takes within its
+ * limits — never below what admission can hold. Past the longest listed row
+ * (5 s of output with a 30 s clip), that row's own rate per second. Marked up
+ * and factored as a routed run with a reference video is.
+ *
+ * Undefined (the listed row stands) for a run with no reference video, a
+ * model whose ids have reference rows (the Seedance 2.x family's `-ref`), a job
+ * type that takes no reference video, or a listing with no row to read.
+ */
+function listedReferenceRunCredits(args: {
+  data?: Record<string, unknown>
+  jobType: AlternateRouteJobType
+  parsed: RoutedPriceId
+  priceId: string
+  referenceVideoDurationsSec?: readonly number[]
+  settings: Awaited<ReturnType<typeof getAppSettings>>
+}): number | undefined {
+  const { parsed, settings } = args
+  if (billsReferenceVideoSeconds(parsed.model)) return undefined
+  if (args.jobType !== "text-to-video" && args.jobType !== "image-to-video" && args.jobType !== "voiced-video") return undefined
+  const measured = (args.referenceVideoDurationsSec ?? []).filter((d) => Number.isFinite(d) && d > 0)
+  const unknown = Math.max(0, Number(args.data?.unknownReferenceVideos) || 0) + (args.referenceVideoDurationsSec ?? []).length - measured.length
+  if (measured.length === 0 && unknown === 0) return undefined
+  const resolution = parsed.resolution
+  const outputSec = parsed.seconds ?? pricedOutputDurationSec(parsed.model, args.data?.duration as number | string | undefined)
+  if (!resolution || !(outputSec > 0)) return undefined
+  const clipsSec = [...measured, ...worstUnknownClipsSec(parsed.model, measured, unknown)]
+  const billedSec = clipsSec.reduce((sum, d) => sum + Math.ceil(d - 1e-9), outputSec)
+  const pricesUsd = routeListingSource(settings.video_route_listing, modelOfPriceId).pricesUsd
+  let usd: number | undefined
+  for (let sec = Math.floor(billedSec); sec >= 1 && usd === undefined; sec--) {
+    const rowUsd = pricesUsd?.[`${parsed.model}:${sec}s:${resolution}`]
+    if (rowUsd !== undefined && rowUsd > 0) usd = (rowUsd * billedSec) / sec
+  }
+  if (usd === undefined) return undefined
+  const factor = priceFactorOf(settings.video_route_price_factors, priceFactorKey({ model: parsed.model, resolution, hasRefVideo: true, kind: "generate" }))
+  return routedChargedCredits(routeUsdToBaseCredits(usd * Math.max(1, factor)), args.priceId, settings)
+}
+
+/**
+ * The lengths `unknown` clips not measured yet are priced at: the longest the
+ * model takes, within its limits beside the `measured` ones (the worst case
+ * `plannedReferenceRange` quotes). Throws `RouteCannotTakeRequestError` when
+ * the measured clips leave no room for the rest, as that quote does.
+ */
+function worstUnknownClipsSec(model: string, measured: readonly number[], unknown: number): number[] {
+  if (unknown === 0) return []
+  const limits = VIDEO_REF_VIDEO_DURATION_LIMITS[model]
+  const shortest = limits?.minSec ?? 1
+  const longest = refVideoWorstCaseSecFor(model)
+  let remaining = (limits?.maxTotalSec ?? Infinity) - measured.reduce((sum, d) => sum + d, 0)
+  if (unknown * shortest > remaining) throw new RouteCannotTakeRequestError(model, "size_or_length", "reference-videos-too-long")
+  const clips: number[] = []
+  for (let i = 0; i < unknown; i++) {
+    const sec = Math.min(longest, remaining - (unknown - i - 1) * shortest)
+    clips.push(sec)
+    remaining -= sec
+  }
+  return clips
 }
 
 /**
@@ -587,7 +671,7 @@ export function quoteRoutedRequest(args: {
   if (!parsed || parsed.kind === "draft-finalize") return null
   const policy = args.settings.video_route_policy
   if (videoRouteChoiceFor(policy, parsed.model, service) !== "alternate") return { kind: "default" }
-  const unsupported = unsupportedSetting(jobType, args.data)
+  const unsupported = unsupportedSetting(jobType, args.data, parsed.model)
   if (unsupported) throw routeRefusalOf(args.priceId, { why: "not-accepted", detail: unsupported })
   const request = admissionRouteRequest({ jobId: "estimate", jobType, model: parsed.model, parent: null, service, input: args.data, pricedSec: parsed.seconds })
   const measured = args.referenceVideoDurationsSec ?? []

@@ -15,6 +15,14 @@
  *     output follows the first frame.
  *   - nothing wired → `magi-2/text-to-video`.
  *
+ * The alternate route (lib/alternate-route.ts) takes no frame (decided
+ * 2026-11-30): its request is this builder's with `framesAsReferences`, where
+ * a wired first or last frame joins the reference images exactly as it does
+ * beside references ({@link seatMagi2Inputs}), so it guides the clip rather
+ * than being its exact first frame. Admission builds the routed request with
+ * the same call (ee/billing/video-route-request.ts), so the quote and the send
+ * never seat a frame differently. The default upstream's bodies are unchanged.
+ *
  * Each body is an explicit allow-list (the `MAGI_2_*_FIELDS` below), never a
  * spread of `extraParams` or of the caller's options, so no lever another model
  * carries (a negative prompt, a string seed, `nsfw_checker`, a camera setting)
@@ -26,13 +34,14 @@
  *   - `aspect_ratio` (text and reference runs only; a reference run that names
  *     none follows its wired frame's shape, else 16:9),
  *   - `generate_audio` (always sent: true unless the request turns sound off —
- *     the same price either way),
- *   - `seed` (only a whole number 0-2147483647; anything else is left out).
- * None of the three schemas has a content-filter parameter.
+ *     the same price either way).
+ * No seed (decided 2026-11-30: the model is offered without one, `noSeed` in
+ * the catalog; a seed a request carries is ignored, never refused). None of
+ * the three schemas has a content-filter parameter.
  */
 import { applyVideoAudioToggle, MAGI_2_RESOLUTION, SEEDANCE_2_REF_LIMITS, VIDEO_REF_LIMITS_BY_PROVIDER } from "@nodaro/shared/models"
 import { getModel } from "@nodaro/shared/model-catalog"
-import { resolveSeedance2Inputs } from "@nodaro/prompts/assembly"
+import { placeFramesAfterReferences, resolveSeedance2Inputs, type Seedance2InputsArgs, type Seedance2InputsResult } from "@nodaro/prompts/assembly"
 import { closestAspectRatio, snapAspectRatioToken } from "../video/aspect-ratio.js"
 import { neutralizeImageMentions } from "./image-mentions.js"
 import {
@@ -54,18 +63,15 @@ export const MAGI_2_DEFAULT_PROMPT = "smooth cinematic motion"
 /** The longest prompt every task model takes (`maxLength`). */
 export const MAGI_2_PROMPT_MAX = 15000
 
-/** The seeds the schemas accept (`minimum` / `maximum`, every task model). */
-export const MAGI_2_SEED_RANGE = { min: 0, max: 2147483647 } as const
-
 /** KIE's rate for every MAGI-2 task model: 17.6 KIE credits per second of video (read 2026-11-26). */
 export const MAGI_2_KIE_CREDITS_PER_SEC = 17.6
 
 /** The keys each body may carry — the allow-list the tests hold the builder to. */
-export const MAGI_2_TEXT_TO_VIDEO_FIELDS = ["prompt", "duration", "aspect_ratio", "resolution", "generate_audio", "seed"] as const
-export const MAGI_2_IMAGE_TO_VIDEO_FIELDS = ["first_frame_url", "last_frame_url", "prompt", "duration", "resolution", "generate_audio", "seed"] as const
+export const MAGI_2_TEXT_TO_VIDEO_FIELDS = ["prompt", "duration", "aspect_ratio", "resolution", "generate_audio"] as const
+export const MAGI_2_IMAGE_TO_VIDEO_FIELDS = ["first_frame_url", "last_frame_url", "prompt", "duration", "resolution", "generate_audio"] as const
 export const MAGI_2_REFERENCE_TO_VIDEO_FIELDS = [
   "prompt", "reference_image_urls", "reference_video_urls", "reference_audio_urls",
-  "duration", "aspect_ratio", "resolution", "generate_audio", "seed",
+  "duration", "aspect_ratio", "resolution", "generate_audio",
 ] as const
 
 export type Magi2TaskModel =
@@ -106,16 +112,42 @@ export function magi2FrameAspect(width: number | undefined, height: number | und
   return closestAspectRatio(width, height, getModel(MAGI_2_PROVIDER)?.aspectRatios ?? [])
 }
 
-/** A seed the schemas take, or undefined (left out of the body). */
-export function magi2Seed(seed: unknown): number | undefined {
-  return typeof seed === "number" && Number.isInteger(seed) && seed >= MAGI_2_SEED_RANGE.min && seed <= MAGI_2_SEED_RANGE.max
-    ? seed
-    : undefined
-}
-
 /** The reference caps the builder holds a run to (10 images / 5 videos / 5 audio). */
 function magi2Limits(): { images: number; videos: number; audio: number } {
   return { ...SEEDANCE_2_REF_LIMITS, ...(VIDEO_REF_LIMITS_BY_PROVIDER[MAGI_2_PROVIDER] ?? {}) }
+}
+
+/**
+ * How a MAGI-2 run's frames and references are seated, at the model's caps.
+ * By default the shared rule (`resolveSeedance2Inputs`): frames with nothing
+ * else wired run as frames; beside any reference they join the reference
+ * images. With `framesAsReferences` (the alternate route, which takes no
+ * frame) a frame ALWAYS joins them, by the very rule that seats frames beside
+ * references (`placeFramesAfterReferences`: after the caller's own images,
+ * named in the prompt as the opening or closing frame).
+ */
+export function seatMagi2Inputs(
+  args: Omit<Seedance2InputsArgs, "limits">,
+  opts: { readonly framesAsReferences?: boolean } = {},
+): Seedance2InputsResult {
+  const limits = magi2Limits()
+  const resolved = resolveSeedance2Inputs({ ...args, limits })
+  if (!opts.framesAsReferences || resolved.mode === "reference" || (!resolved.firstFrameUrl && !resolved.lastFrameUrl)) return resolved
+  const placed = placeFramesAfterReferences({
+    prompt: args.prompt,
+    firstFrameUrl: resolved.firstFrameUrl,
+    lastFrameUrl: resolved.lastFrameUrl,
+    refImageUrls: [],
+    imageCap: limits.images,
+  })
+  return {
+    mode: "reference",
+    referenceImageUrls: placed.imageUrls,
+    referenceVideoUrls: [],
+    referenceAudioUrls: [],
+    promptSuffix: placed.promptSuffix,
+    droppedRefImages: placed.droppedRefImages,
+  }
 }
 
 /** `base` and the frame line, inside the prompt cap: the caller's text is cut, the line kept whole. */
@@ -146,10 +178,11 @@ export interface Magi2RequestArgs {
   referenceImageUrls?: readonly string[]
   referenceVideoUrls?: readonly string[]
   referenceAudioUrls?: readonly string[]
-  seed?: number
   /** The request's audio fields (`sound` canonical, then `generateAudio`). */
   sound?: boolean
   generateAudio?: boolean
+  /** The alternate route's request: a wired frame joins the reference images ({@link seatMagi2Inputs}). */
+  framesAsReferences?: boolean
 }
 
 export interface Magi2Request {
@@ -161,17 +194,15 @@ export interface Magi2Request {
 }
 
 export function buildMagi2Request(args: Magi2RequestArgs): Magi2Request {
-  const limits = magi2Limits()
   const userPrompt = args.prompt.trim() ? args.prompt : MAGI_2_DEFAULT_PROMPT
-  const resolved = resolveSeedance2Inputs({
+  const resolved = seatMagi2Inputs({
     prompt: userPrompt,
     firstFrameUrl: args.startFrameUrl,
     lastFrameUrl: args.endFrameUrl,
     refImageUrls: args.referenceImageUrls,
     refVideoUrls: args.referenceVideoUrls,
     refAudioUrls: args.referenceAudioUrls,
-    limits,
-  })
+  }, { framesAsReferences: args.framesAsReferences })
 
   const common: Record<string, unknown> = {
     // INTEGER on purpose — the generic createTask path sends a string.
@@ -182,7 +213,6 @@ export function buildMagi2Request(args: Magi2RequestArgs): Magi2Request {
     generate_audio: true,
   }
   applyVideoAudioToggle(common, MAGI_2_PROVIDER, { sound: args.sound, generateAudio: args.generateAudio })
-  const seed = magi2Seed(args.seed)
 
   if (resolved.mode === "reference") {
     const input: Record<string, unknown> = { prompt: withFrameLine(userPrompt, resolved.promptSuffix) }
@@ -191,7 +221,6 @@ export function buildMagi2Request(args: Magi2RequestArgs): Magi2Request {
     if (resolved.referenceAudioUrls.length > 0) input.reference_audio_urls = resolved.referenceAudioUrls
     const followsFrame = args.frameAspectRatio !== undefined && !magi2NamesShape(args.aspectRatio)
     Object.assign(input, common, { aspect_ratio: followsFrame ? resolveMagi2Aspect(args.frameAspectRatio) : resolveMagi2Aspect(args.aspectRatio) })
-    if (seed !== undefined) input.seed = seed
     return { model: MAGI_2_REFERENCE_TO_VIDEO_MODEL, input, droppedRefImages: resolved.droppedRefImages }
   }
 
@@ -202,11 +231,9 @@ export function buildMagi2Request(args: Magi2RequestArgs): Magi2Request {
     const input: Record<string, unknown> = { first_frame_url: resolved.firstFrameUrl }
     if (resolved.lastFrameUrl) input.last_frame_url = resolved.lastFrameUrl
     Object.assign(input, { prompt }, common)
-    if (seed !== undefined) input.seed = seed
     return { model: MAGI_2_IMAGE_TO_VIDEO_MODEL, input, droppedRefImages: 0 }
   }
 
   const input: Record<string, unknown> = { prompt, ...common, aspect_ratio: resolveMagi2Aspect(args.aspectRatio) }
-  if (seed !== undefined) input.seed = seed
   return { model: MAGI_2_TEXT_TO_VIDEO_MODEL, input, droppedRefImages: 0 }
 }

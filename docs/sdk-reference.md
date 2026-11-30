@@ -4000,13 +4000,14 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 > [LTX 2.5](nodes/ai-video/generate-video.md#ltx-25--fast-and-pro).
 > **MAGI-2** (`magi-2`) runs `run("text-to-video")` prompt-only at
 > `aspectRatio` `16:9` (default) / `21:9` / `4:3` / `1:1` / `3:4` / `9:16`, and
-> `run("generate-video")` with an `imageUrl` as the first frame (an
-> `endFrameUrl` ends the clip; no `aspectRatio` is sent). Any
+> `run("generate-video")` with an `imageUrl` that guides the clip (an
+> `endFrameUrl` too; neither is guaranteed to be an exact frame — on the
+> alternate route both join the reference images). Any
 > `referenceImageUrls` (≤ 10), `referenceVideoUrls` (≤ 5, MP4 / MOV) or
 > `referenceAudioUrls` (≤ 5) switch either call to its reference mode, the
 > frames joining the references. `duration` 4–30 (default 5), always 1080p,
-> `seed` 0–2147483647, sound on unless `sound: false` (the same price), no
-> negative prompt. See [MAGI-2](nodes/ai-video/generate-video.md#magi-2).
+> no seed (one sent is ignored), sound on unless `sound: false` (the same
+> price), no negative prompt. See [MAGI-2](nodes/ai-video/generate-video.md#magi-2).
 > **Grok Imagine 1.5** (`grok-imagine-video-1.5`) needs `imageUrl` (the exact
 > first frame); `endFrameUrl` is the exact last frame, the same URL as both
 > makes a seamless loop, and up to 4 in-between frames go in

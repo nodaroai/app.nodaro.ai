@@ -82,7 +82,7 @@ vi.mock("../types", () => ({
   // through it, so a stubbed ../types must provide it or every tick throws.
   updateAwaitingReviewIfChanged: () => {},
   NODE_CREDIT_COSTS: { "generate-image": 1 } as Record<string, number>,
-  isExecutableNode: (n: any) => {
+  isExecutableNode: (n: WorkflowNode) => {
     const EXECUTABLE = new Set([
       "generate-image",
       "image-to-video",
@@ -122,29 +122,14 @@ vi.mock("../list-execution", () => ({
 import { restorePollingForRunningJobs } from "../run-handlers"
 import { videoOverlayCompositionKey, videoOverlaySlotSources } from "@nodaro/shared/video"
 import { videoOverlayResultFresh } from "@/lib/video-overlay-composition"
-import type { ExecutionContext } from "../types"
+import type { WorkflowNode } from "@/types/nodes"
+import { executionContext } from "@/test-utils/typed-mocks-workflow-editor"
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-function makeCtx(overrides: Partial<ExecutionContext> = {}): ExecutionContext {
-  return {
-    userId: "u1",
-    projectId: "p1",
-    trackInterval: (i) => i,
-    untrackInterval: vi.fn(),
-    save: vi.fn(),
-    setIsRunning: vi.fn(),
-    isWorkflowStale: () => false,
-    isStorageError: () => false,
-    setShowStorageExceeded: vi.fn(),
-    setStorageExceededData: vi.fn(),
-    setShowInsufficientCredits: vi.fn(),
-    setInsufficientCreditsData: vi.fn(),
-    ...overrides,
-  } as ExecutionContext
-}
+const makeCtx = executionContext
 
 function makeNode(
   id: string,

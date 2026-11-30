@@ -10,11 +10,6 @@ import { whenNodesMeasured } from "../use-elk-layout"
 
 type Node = { measured?: { width?: number } }
 
-/** Drives the rAF queue the helper waits on. */
-function flushFrames(n: number) {
-  for (let i = 0; i < n; i++) vi.advanceTimersByTime(16)
-}
-
 beforeEach(() => {
   vi.useFakeTimers()
   // jsdom has no rAF under fake timers; the helper's setTimeout path is what

@@ -1,39 +1,43 @@
 import { describe, it, expect, vi } from "vitest"
+import type { Connection, EdgeChange, NodeChange } from "@xyflow/react"
+import type { SceneNodeType, WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { workflowNode } from "@/test-utils/typed-mocks"
+
+/** The ids a change list removes. */
+function removedIds(changes: ReadonlyArray<NodeChange<WorkflowNode> | EdgeChange<WorkflowEdge>>): string[] {
+  return changes.flatMap((c) => (c.type === "remove" ? [c.id] : []))
+}
 
 // Mock @xyflow/react before importing the store (matches sibling tests)
 vi.mock("@xyflow/react", () => ({
-  applyNodeChanges: vi.fn((changes, nodes) => {
-    const removeIds = changes
-      .filter((c: { type: string }) => c.type === "remove")
-      .map((c: { id: string }) => c.id)
+  applyNodeChanges: vi.fn((changes: NodeChange<WorkflowNode>[], nodes: WorkflowNode[]) => {
+    const removeIds = removedIds(changes)
     if (removeIds.length > 0) {
-      return nodes.filter((n: { id: string }) => !removeIds.includes(n.id))
+      return nodes.filter((n) => !removeIds.includes(n.id))
     }
     return nodes
   }),
-  applyEdgeChanges: vi.fn((changes, edges) => {
-    const removeIds = changes
-      .filter((c: { type: string }) => c.type === "remove")
-      .map((c: { id: string }) => c.id)
+  applyEdgeChanges: vi.fn((changes: EdgeChange<WorkflowEdge>[], edges: WorkflowEdge[]) => {
+    const removeIds = removedIds(changes)
     if (removeIds.length > 0) {
-      return edges.filter((e: { id: string }) => !removeIds.includes(e.id))
+      return edges.filter((e) => !removeIds.includes(e.id))
     }
     return edges
   }),
-  addEdge: vi.fn((connection, edges) => [
+  addEdge: vi.fn((connection: WorkflowEdge | Connection, edges: WorkflowEdge[]): WorkflowEdge[] => [
     ...edges,
-    { ...connection, id: connection.id ?? `edge_mock` },
+    { ...connection, id: "id" in connection ? connection.id : `edge_mock` },
   ]),
 }))
+
+// Deliberately a retired node type (no longer a SceneNodeType): loadWorkflow migrates it to llm-chat.
+const AI_WRITER = "ai-writer" as unknown as SceneNodeType
 
 import { useWorkflowStore } from "../use-workflow-store"
 
 describe("loadWorkflow — autoLoopTrim → loopTrim migration", () => {
   it("migrates autoLoopTrim=true to loopTrim={enabled:true,framesToTest:8,quality:'precise'}", () => {
-    const nodes = [{
-      id: "n1", type: "image-to-video", position: { x: 0, y: 0 },
-      data: { label: "i2v", provider: "veo3.1", autoLoopTrim: true, fieldMappings: {} },
-    }] as any
+    const nodes = [workflowNode("n1", "image-to-video", { label: "i2v", provider: "veo3.1", autoLoopTrim: true, fieldMappings: {} })]
     useWorkflowStore.getState().loadWorkflow("w1", "test", nodes, [])
     const loaded = useWorkflowStore.getState().nodes.find((n) => n.id === "n1")
     const data = loaded?.data as Record<string, unknown>
@@ -42,10 +46,7 @@ describe("loadWorkflow — autoLoopTrim → loopTrim migration", () => {
   })
 
   it("migrates autoLoopTrim=false to loopTrim={enabled:false}", () => {
-    const nodes = [{
-      id: "n1", type: "image-to-video", position: { x: 0, y: 0 },
-      data: { label: "i2v", provider: "veo3.1", autoLoopTrim: false, fieldMappings: {} },
-    }] as any
+    const nodes = [workflowNode("n1", "image-to-video", { label: "i2v", provider: "veo3.1", autoLoopTrim: false, fieldMappings: {} })]
     useWorkflowStore.getState().loadWorkflow("w1", "test", nodes, [])
     const loaded = useWorkflowStore.getState().nodes.find((n) => n.id === "n1")
     const data = loaded?.data as Record<string, unknown>
@@ -54,10 +55,7 @@ describe("loadWorkflow — autoLoopTrim → loopTrim migration", () => {
   })
 
   it("leaves loopTrim untouched when autoLoopTrim is not present", () => {
-    const nodes = [{
-      id: "n1", type: "image-to-video", position: { x: 0, y: 0 },
-      data: { label: "i2v", provider: "veo3.1", fieldMappings: {} },
-    }] as any
+    const nodes = [workflowNode("n1", "image-to-video", { label: "i2v", provider: "veo3.1", fieldMappings: {} })]
     useWorkflowStore.getState().loadWorkflow("w1", "test", nodes, [])
     const loaded = useWorkflowStore.getState().nodes.find((n) => n.id === "n1")
     const data = loaded?.data as Record<string, unknown>
@@ -65,14 +63,11 @@ describe("loadWorkflow — autoLoopTrim → loopTrim migration", () => {
   })
 
   it("prefers existing loopTrim and drops orphan autoLoopTrim", () => {
-    const nodes = [{
-      id: "n1", type: "image-to-video", position: { x: 0, y: 0 },
-      data: {
-        label: "i2v", provider: "veo3.1", fieldMappings: {},
-        autoLoopTrim: true,
-        loopTrim: { enabled: true, framesToTest: 32, quality: "lossless" },
-      },
-    }] as any
+    const nodes = [workflowNode("n1", "image-to-video", {
+      label: "i2v", provider: "veo3.1", fieldMappings: {},
+      autoLoopTrim: true,
+      loopTrim: { enabled: true, framesToTest: 32, quality: "lossless" },
+    })]
     useWorkflowStore.getState().loadWorkflow("w1", "test", nodes, [])
     const loaded = useWorkflowStore.getState().nodes.find((n) => n.id === "n1")
     const data = loaded?.data as Record<string, unknown>
@@ -81,10 +76,7 @@ describe("loadWorkflow — autoLoopTrim → loopTrim migration", () => {
   })
 
   it("leaves non-i2v nodes untouched", () => {
-    const nodes = [{
-      id: "n1", type: "loop-video", position: { x: 0, y: 0 },
-      data: { label: "loop", autoLoopTrim: true, fieldMappings: {} } as any,
-    }] as any
+    const nodes = [workflowNode("n1", "loop-video", { label: "loop", autoLoopTrim: true, fieldMappings: {} })]
     useWorkflowStore.getState().loadWorkflow("w1", "test", nodes, [])
     const loaded = useWorkflowStore.getState().nodes.find((n) => n.id === "n1")
     const data = loaded?.data as Record<string, unknown>
@@ -95,14 +87,11 @@ describe("loadWorkflow — autoLoopTrim → loopTrim migration", () => {
 
 describe("loadWorkflow — character node migration", () => {
   it("migrates customVariations into expressions and clears it", () => {
-    const nodes = [{
-      id: "c1", type: "character", position: { x: 0, y: 0 },
-      data: {
-        label: "char", characterName: "Ada", fieldMappings: {},
-        expressions: [],
-        customVariations: [{ prompt: "winking playfully", url: "https://x/a.png", createdAt: "2026-01-01" }],
-      },
-    }] as any
+    const nodes = [workflowNode("c1", "character", {
+      label: "char", characterName: "Ada", fieldMappings: {},
+      expressions: [],
+      customVariations: [{ prompt: "winking playfully", url: "https://x/a.png", createdAt: "2026-01-01" }],
+    })]
     useWorkflowStore.getState().loadWorkflow("w1", "test", nodes, [])
     const loaded = useWorkflowStore.getState().nodes.find((n) => n.id === "c1")
     const data = loaded?.data as Record<string, unknown>
@@ -111,17 +100,14 @@ describe("loadWorkflow — character node migration", () => {
   })
 
   it("de-dupes customVariations against existing expression urls when migrating", () => {
-    const nodes = [{
-      id: "c1", type: "character", position: { x: 0, y: 0 },
-      data: {
-        label: "char", characterName: "Ada", fieldMappings: {},
-        expressions: [{ name: "existing", url: "https://x/a.png" }],
-        customVariations: [
-          { prompt: "winking playfully", url: "https://x/a.png", createdAt: "2026-01-01" },
-          { prompt: "smiling warmly", url: "https://x/b.png", createdAt: "2026-01-02" },
-        ],
-      },
-    }] as any
+    const nodes = [workflowNode("c1", "character", {
+      label: "char", characterName: "Ada", fieldMappings: {},
+      expressions: [{ name: "existing", url: "https://x/a.png" }],
+      customVariations: [
+        { prompt: "winking playfully", url: "https://x/a.png", createdAt: "2026-01-01" },
+        { prompt: "smiling warmly", url: "https://x/b.png", createdAt: "2026-01-02" },
+      ],
+    })]
     useWorkflowStore.getState().loadWorkflow("w1", "test", nodes, [])
     const loaded = useWorkflowStore.getState().nodes.find((n) => n.id === "c1")
     const data = loaded?.data as Record<string, unknown>
@@ -133,10 +119,7 @@ describe("loadWorkflow — character node migration", () => {
   })
 
   it("defaults motions/motionStatus/voice/personality on legacy character nodes", () => {
-    const nodes = [{
-      id: "c2", type: "character", position: { x: 0, y: 0 },
-      data: { label: "char", characterName: "Legacy", fieldMappings: {}, expressions: [], customVariations: [] },
-    }] as any
+    const nodes = [workflowNode("c2", "character", { label: "char", characterName: "Legacy", fieldMappings: {}, expressions: [], customVariations: [] })]
     useWorkflowStore.getState().loadWorkflow("w1", "test", nodes, [])
     const loaded = useWorkflowStore.getState().nodes.find((n) => n.id === "c2")
     const data = loaded?.data as Record<string, unknown>
@@ -149,14 +132,11 @@ describe("loadWorkflow — character node migration", () => {
   it("preserves existing motions/motionStatus/voice/personality when present", () => {
     const voice = { voiceId: "v1", voiceName: "Rachel", traits: "calm" }
     const personality = { mood: "serious", speechStyle: "terse", movementStyle: "deliberate", behavioralNotes: "" }
-    const nodes = [{
-      id: "c3", type: "character", position: { x: 0, y: 0 },
-      data: {
-        label: "char", characterName: "Full", fieldMappings: {}, expressions: [], customVariations: [],
-        motions: [{ name: "wave", url: "https://x/wave.mp4" }],
-        motionStatus: "completed", voice, personality,
-      },
-    }] as any
+    const nodes = [workflowNode("c3", "character", {
+      label: "char", characterName: "Full", fieldMappings: {}, expressions: [], customVariations: [],
+      motions: [{ name: "wave", url: "https://x/wave.mp4" }],
+      motionStatus: "completed", voice, personality,
+    })]
     useWorkflowStore.getState().loadWorkflow("w1", "test", nodes, [])
     const loaded = useWorkflowStore.getState().nodes.find((n) => n.id === "c3")
     const data = loaded?.data as Record<string, unknown>
@@ -167,10 +147,7 @@ describe("loadWorkflow — character node migration", () => {
   })
 
   it("leaves non-character nodes untouched", () => {
-    const nodes = [{
-      id: "n1", type: "image-to-video", position: { x: 0, y: 0 },
-      data: { label: "i2v", provider: "veo3.1", fieldMappings: {} },
-    }] as any
+    const nodes = [workflowNode("n1", "image-to-video", { label: "i2v", provider: "veo3.1", fieldMappings: {} })]
     useWorkflowStore.getState().loadWorkflow("w1", "test", nodes, [])
     const loaded = useWorkflowStore.getState().nodes.find((n) => n.id === "n1")
     const data = loaded?.data as Record<string, unknown>
@@ -191,14 +168,11 @@ describe("useWorkflowStore — characterStudioNodeId state", () => {
 
 describe("loadWorkflow — location node migration", () => {
   it("migrates customVariations into angles and clears the deprecated field", () => {
-    const nodes = [{
-      id: "loc1", type: "location", position: { x: 0, y: 0 },
-      data: {
-        label: "loc", locationName: "Forest", fieldMappings: {},
-        angles: [],
-        customVariations: [{ prompt: "from above", url: "https://x/a.png", createdAt: "2026-01-01" }],
-      },
-    }] as any
+    const nodes = [workflowNode("loc1", "location", {
+      label: "loc", locationName: "Forest", fieldMappings: {},
+      angles: [],
+      customVariations: [{ prompt: "from above", url: "https://x/a.png", createdAt: "2026-01-01" }],
+    })]
     useWorkflowStore.getState().loadWorkflow("w1", "test", nodes, [])
     const loaded = useWorkflowStore.getState().nodes.find((n) => n.id === "loc1")
     const data = loaded?.data as Record<string, unknown>
@@ -207,17 +181,14 @@ describe("loadWorkflow — location node migration", () => {
   })
 
   it("de-dupes customVariations against existing angle urls when migrating", () => {
-    const nodes = [{
-      id: "loc1", type: "location", position: { x: 0, y: 0 },
-      data: {
-        label: "loc", locationName: "Forest", fieldMappings: {},
-        angles: [{ name: "existing", url: "https://x/a.png" }],
-        customVariations: [
-          { prompt: "from above", url: "https://x/a.png", createdAt: "2026-01-01" },
-          { prompt: "low angle", url: "https://x/b.png", createdAt: "2026-01-02" },
-        ],
-      },
-    }] as any
+    const nodes = [workflowNode("loc1", "location", {
+      label: "loc", locationName: "Forest", fieldMappings: {},
+      angles: [{ name: "existing", url: "https://x/a.png" }],
+      customVariations: [
+        { prompt: "from above", url: "https://x/a.png", createdAt: "2026-01-01" },
+        { prompt: "low angle", url: "https://x/b.png", createdAt: "2026-01-02" },
+      ],
+    })]
     useWorkflowStore.getState().loadWorkflow("w1", "test", nodes, [])
     const loaded = useWorkflowStore.getState().nodes.find((n) => n.id === "loc1")
     const data = loaded?.data as Record<string, unknown>
@@ -229,10 +200,7 @@ describe("loadWorkflow — location node migration", () => {
   })
 
   it("defaults the 9 new Phase-2 location fields on legacy nodes", () => {
-    const nodes = [{
-      id: "loc2", type: "location", position: { x: 0, y: 0 },
-      data: { label: "loc", locationName: "Legacy", fieldMappings: {}, angles: [], customVariations: [] },
-    }] as any
+    const nodes = [workflowNode("loc2", "location", { label: "loc", locationName: "Legacy", fieldMappings: {}, angles: [], customVariations: [] })]
     useWorkflowStore.getState().loadWorkflow("w1", "test", nodes, [])
     const loaded = useWorkflowStore.getState().nodes.find((n) => n.id === "loc2")
     const data = loaded?.data as Record<string, unknown>
@@ -252,18 +220,15 @@ describe("loadWorkflow — location node migration", () => {
     const seasons = [{ name: "winter", url: "https://x/winter.png" }]
     const atmosphereMotions = [{ name: "fog drift", url: "https://x/fog.mp4" }]
     const referencePhotos = [{ kind: "wide", url: "https://x/wide.png" }]
-    const nodes = [{
-      id: "loc3", type: "location", position: { x: 0, y: 0 },
-      data: {
-        label: "loc", locationName: "Full", fieldMappings: {}, angles: [], customVariations: [],
-        lighting, lightingStatus: "completed",
-        seasons, seasonsStatus: "running",
-        atmosphereMotions, atmosphereStatus: "failed",
-        referencePhotos,
-        canonicalDescription: "A misty pine forest",
-        styleLock: false,
-      },
-    }] as any
+    const nodes = [workflowNode("loc3", "location", {
+      label: "loc", locationName: "Full", fieldMappings: {}, angles: [], customVariations: [],
+      lighting, lightingStatus: "completed",
+      seasons, seasonsStatus: "running",
+      atmosphereMotions, atmosphereStatus: "failed",
+      referencePhotos,
+      canonicalDescription: "A misty pine forest",
+      styleLock: false,
+    })]
     useWorkflowStore.getState().loadWorkflow("w1", "test", nodes, [])
     const loaded = useWorkflowStore.getState().nodes.find((n) => n.id === "loc3")
     const data = loaded?.data as Record<string, unknown>
@@ -279,10 +244,7 @@ describe("loadWorkflow — location node migration", () => {
   })
 
   it("leaves non-location nodes untouched", () => {
-    const nodes = [{
-      id: "n1", type: "character", position: { x: 0, y: 0 },
-      data: { label: "char", characterName: "Ada", fieldMappings: {}, expressions: [], customVariations: [] },
-    }] as any
+    const nodes = [workflowNode("n1", "character", { label: "char", characterName: "Ada", fieldMappings: {}, expressions: [], customVariations: [] })]
     useWorkflowStore.getState().loadWorkflow("w1", "test", nodes, [])
     const loaded = useWorkflowStore.getState().nodes.find((n) => n.id === "n1")
     const data = loaded?.data as Record<string, unknown>
@@ -310,10 +272,7 @@ describe("useWorkflowStore — locationStudioNodeId state", () => {
 
 describe("loadWorkflow — object node migration", () => {
   it("defaults the 5 new Phase-A object fields on legacy nodes", () => {
-    const nodes = [{
-      id: "obj1", type: "object", position: { x: 0, y: 0 },
-      data: { label: "obj", objectName: "Legacy", fieldMappings: {}, angles: [] },
-    }] as any
+    const nodes = [workflowNode("obj1", "object", { label: "obj", objectName: "Legacy", fieldMappings: {}, angles: [] })]
     useWorkflowStore.getState().loadWorkflow("w1", "test", nodes, [])
     const loaded = useWorkflowStore.getState().nodes.find((n) => n.id === "obj1")
     const data = loaded?.data as Record<string, unknown>
@@ -327,16 +286,13 @@ describe("loadWorkflow — object node migration", () => {
   it("preserves existing Phase-A object values when present", () => {
     const motionClips = [{ name: "spinning", url: "https://x/spin.mp4" }]
     const referencePhotos = [{ kind: "front", url: "https://x/front.png" }]
-    const nodes = [{
-      id: "obj2", type: "object", position: { x: 0, y: 0 },
-      data: {
-        label: "obj", objectName: "Full", fieldMappings: {}, angles: [],
-        motionClips, motionStatus: "completed",
-        referencePhotos,
-        canonicalDescription: "Brass compass with worn leather case",
-        styleLock: false,
-      },
-    }] as any
+    const nodes = [workflowNode("obj2", "object", {
+      label: "obj", objectName: "Full", fieldMappings: {}, angles: [],
+      motionClips, motionStatus: "completed",
+      referencePhotos,
+      canonicalDescription: "Brass compass with worn leather case",
+      styleLock: false,
+    })]
     useWorkflowStore.getState().loadWorkflow("w1", "test", nodes, [])
     const loaded = useWorkflowStore.getState().nodes.find((n) => n.id === "obj2")
     const data = loaded?.data as Record<string, unknown>
@@ -348,14 +304,11 @@ describe("loadWorkflow — object node migration", () => {
   })
 
   it("migrates animalId → legacyPickerSelection when category matches and clears *Id", () => {
-    const nodes = [{
-      id: "obj3", type: "object", position: { x: 0, y: 0 },
-      data: {
-        label: "obj", objectName: "Legacy animal", fieldMappings: {}, angles: [],
-        category: "animal",
-        animalId: "dog-golden-retriever",
-      },
-    }] as any
+    const nodes = [workflowNode("obj3", "object", {
+      label: "obj", objectName: "Legacy animal", fieldMappings: {}, angles: [],
+      category: "animal",
+      animalId: "dog-golden-retriever",
+    })]
     useWorkflowStore.getState().loadWorkflow("w1", "test", nodes, [])
     const loaded = useWorkflowStore.getState().nodes.find((n) => n.id === "obj3")
     const data = loaded?.data as Record<string, unknown>
@@ -365,10 +318,10 @@ describe("loadWorkflow — object node migration", () => {
 
   it("migrates vehicleId, furnitureId, weaponId on category match", () => {
     const nodes = [
-      { id: "v", type: "object", position: { x: 0, y: 0 }, data: { label: "v", fieldMappings: {}, category: "vehicle", vehicleId: "sedan" } },
-      { id: "f", type: "object", position: { x: 0, y: 0 }, data: { label: "f", fieldMappings: {}, category: "furniture", furnitureId: "sofa" } },
-      { id: "w", type: "object", position: { x: 0, y: 0 }, data: { label: "w", fieldMappings: {}, category: "weapon", weaponId: "katana" } },
-    ] as any
+      workflowNode("v", "object", { label: "v", fieldMappings: {}, category: "vehicle", vehicleId: "sedan" }),
+      workflowNode("f", "object", { label: "f", fieldMappings: {}, category: "furniture", furnitureId: "sofa" }),
+      workflowNode("w", "object", { label: "w", fieldMappings: {}, category: "weapon", weaponId: "katana" }),
+    ]
     useWorkflowStore.getState().loadWorkflow("w1", "test", nodes, [])
     const all = useWorkflowStore.getState().nodes
     expect((all.find((n) => n.id === "v")?.data as Record<string, unknown>).legacyPickerSelection)
@@ -383,14 +336,11 @@ describe("loadWorkflow — object node migration", () => {
   })
 
   it("does NOT migrate when animalId is set but category mismatches", () => {
-    const nodes = [{
-      id: "obj4", type: "object", position: { x: 0, y: 0 },
-      data: {
-        label: "obj", objectName: "Mismatch", fieldMappings: {}, angles: [],
-        category: "weapon",  // mismatch
-        animalId: "dog-golden-retriever",
-      },
-    }] as any
+    const nodes = [workflowNode("obj4", "object", {
+      label: "obj", objectName: "Mismatch", fieldMappings: {}, angles: [],
+      category: "weapon",  // mismatch
+      animalId: "dog-golden-retriever",
+    })]
     useWorkflowStore.getState().loadWorkflow("w1", "test", nodes, [])
     const loaded = useWorkflowStore.getState().nodes.find((n) => n.id === "obj4")
     const data = loaded?.data as Record<string, unknown>
@@ -400,15 +350,12 @@ describe("loadWorkflow — object node migration", () => {
   })
 
   it("re-migration prevention: legacyPickerSelection === null (user dismissed) is preserved", () => {
-    const nodes = [{
-      id: "obj5", type: "object", position: { x: 0, y: 0 },
-      data: {
-        label: "obj", objectName: "Dismissed", fieldMappings: {}, angles: [],
-        category: "animal",
-        animalId: "dog-golden-retriever",  // legacy field still present
-        legacyPickerSelection: null,  // user dismissed the banner
-      },
-    }] as any
+    const nodes = [workflowNode("obj5", "object", {
+      label: "obj", objectName: "Dismissed", fieldMappings: {}, angles: [],
+      category: "animal",
+      animalId: "dog-golden-retriever",  // legacy field still present
+      legacyPickerSelection: null,  // user dismissed the banner
+    })]
     useWorkflowStore.getState().loadWorkflow("w1", "test", nodes, [])
     const loaded = useWorkflowStore.getState().nodes.find((n) => n.id === "obj5")
     const data = loaded?.data as Record<string, unknown>
@@ -419,15 +366,12 @@ describe("loadWorkflow — object node migration", () => {
   })
 
   it("re-migration prevention: pre-set legacyPickerSelection object is preserved", () => {
-    const nodes = [{
-      id: "obj6", type: "object", position: { x: 0, y: 0 },
-      data: {
-        label: "obj", objectName: "Already-set", fieldMappings: {}, angles: [],
-        category: "animal",
-        animalId: "cat-tabby",
-        legacyPickerSelection: { kind: "animal", id: "dog-golden-retriever" },
-      },
-    }] as any
+    const nodes = [workflowNode("obj6", "object", {
+      label: "obj", objectName: "Already-set", fieldMappings: {}, angles: [],
+      category: "animal",
+      animalId: "cat-tabby",
+      legacyPickerSelection: { kind: "animal", id: "dog-golden-retriever" },
+    })]
     useWorkflowStore.getState().loadWorkflow("w1", "test", nodes, [])
     const loaded = useWorkflowStore.getState().nodes.find((n) => n.id === "obj6")
     const data = loaded?.data as Record<string, unknown>
@@ -437,15 +381,12 @@ describe("loadWorkflow — object node migration", () => {
   })
 
   it("multi-field *Id: category determines which wins (animal vs weapon both set)", () => {
-    const nodes = [{
-      id: "obj7", type: "object", position: { x: 0, y: 0 },
-      data: {
-        label: "obj", objectName: "Multi", fieldMappings: {}, angles: [],
-        category: "weapon",  // category drives selection
-        animalId: "dog-golden-retriever",
-        weaponId: "katana",
-      },
-    }] as any
+    const nodes = [workflowNode("obj7", "object", {
+      label: "obj", objectName: "Multi", fieldMappings: {}, angles: [],
+      category: "weapon",  // category drives selection
+      animalId: "dog-golden-retriever",
+      weaponId: "katana",
+    })]
     useWorkflowStore.getState().loadWorkflow("w1", "test", nodes, [])
     const loaded = useWorkflowStore.getState().nodes.find((n) => n.id === "obj7")
     const data = loaded?.data as Record<string, unknown>
@@ -457,10 +398,7 @@ describe("loadWorkflow — object node migration", () => {
   })
 
   it("leaves non-object nodes untouched", () => {
-    const nodes = [{
-      id: "n1", type: "character", position: { x: 0, y: 0 },
-      data: { label: "char", characterName: "Ada", fieldMappings: {}, expressions: [], customVariations: [] },
-    }] as any
+    const nodes = [workflowNode("n1", "character", { label: "char", characterName: "Ada", fieldMappings: {}, expressions: [], customVariations: [] })]
     useWorkflowStore.getState().loadWorkflow("w1", "test", nodes, [])
     const loaded = useWorkflowStore.getState().nodes.find((n) => n.id === "n1")
     const data = loaded?.data as Record<string, unknown>
@@ -493,27 +431,21 @@ describe("loadWorkflow — ai-writer → llm-chat merge migration", () => {
     const nodes = [
       // Source node so the edge below survives loadWorkflow's
       // "drop edges referencing nonexistent nodes" filter and reaches migration.
-      { id: "src", type: "text-prompt", position: { x: 0, y: 0 }, data: { label: "src", text: "hi", fieldMappings: {} } },
-      {
-        id: "w1", type: "ai-writer", position: { x: 0, y: 0 },
-        data: {
-          label: "AI Agent", templateId: "storyboard", systemPrompt: "s", userInput: "u",
-          provider: "claude", model: "old", generatedItems: ["a", "b"],
-          temperature: 0.7, maxTokens: 4096, fieldMappings: {},
-        },
-      },
-      {
-        id: "w2", type: "ai-writer", position: { x: 0, y: 0 },
-        data: {
-          label: "AI Agent 2", templateId: "custom", systemPrompt: "s2", userInput: "u2",
-          llmModel: "gpt-5.4", provider: "claude", model: "old2",
-          temperature: 0.7, maxTokens: 4096, fieldMappings: {},
-        },
-      },
-    ] as any
-    const edges = [
+      workflowNode("src", "text-prompt", { label: "src", text: "hi", fieldMappings: {} }),
+      workflowNode("w1", AI_WRITER, {
+        label: "AI Agent", templateId: "storyboard", systemPrompt: "s", userInput: "u",
+        provider: "claude", model: "old", generatedItems: ["a", "b"],
+        temperature: 0.7, maxTokens: 4096, fieldMappings: {},
+      }),
+      workflowNode("w2", AI_WRITER, {
+        label: "AI Agent 2", templateId: "custom", systemPrompt: "s2", userInput: "u2",
+        llmModel: "gpt-5.4", provider: "claude", model: "old2",
+        temperature: 0.7, maxTokens: 4096, fieldMappings: {},
+      }),
+    ]
+    const edges: WorkflowEdge[] = [
       { id: "e1", source: "src", target: "w1", targetHandle: "in" },
-    ] as any
+    ]
     useWorkflowStore.getState().loadWorkflow("w1", "test", nodes, edges)
 
     const w1 = useWorkflowStore.getState().nodes.find((n) => n.id === "w1")
@@ -544,15 +476,12 @@ describe("loadWorkflow — ai-writer → llm-chat merge migration", () => {
 
   it("leaves non-ai-writer nodes and their edges untouched", () => {
     const nodes = [
-      { id: "src", type: "text-prompt", position: { x: 0, y: 0 }, data: { label: "src", text: "hi", fieldMappings: {} } },
-      {
-        id: "k1", type: "llm-chat", position: { x: 0, y: 0 },
-        data: { label: "Generate Text", systemPrompt: "", userInput: "", temperature: 0.7, maxTokens: 2048, fieldMappings: {} },
-      },
-    ] as any
-    const edges = [
+      workflowNode("src", "text-prompt", { label: "src", text: "hi", fieldMappings: {} }),
+      workflowNode("k1", "llm-chat", { label: "Generate Text", systemPrompt: "", userInput: "", temperature: 0.7, maxTokens: 2048, fieldMappings: {} }),
+    ]
+    const edges: WorkflowEdge[] = [
       { id: "e1", source: "src", target: "k1", targetHandle: "in" },
-    ] as any
+    ]
     useWorkflowStore.getState().loadWorkflow("w1", "test", nodes, edges)
     const k1 = useWorkflowStore.getState().nodes.find((n) => n.id === "k1")
     expect(k1?.type).toBe("llm-chat")
@@ -570,20 +499,14 @@ describe("loadWorkflow — ai-writer → llm-chat merge migration", () => {
 
 describe("loadWorkflow — image-to-video + text-to-video → generate-video migration", () => {
   it("loadWorkflow migrates image-to-video to generate-video", () => {
-    const nodes = [{
-      id: "v1", type: "image-to-video", position: { x: 0, y: 0 },
-      data: { label: "i2v", provider: "veo3.1", fieldMappings: {} },
-    }] as any
+    const nodes = [workflowNode("v1", "image-to-video", { label: "i2v", provider: "veo3.1", fieldMappings: {} })]
     useWorkflowStore.getState().loadWorkflow("w1", "test", nodes, [])
     const loaded = useWorkflowStore.getState().nodes.find((n) => n.id === "v1")
     expect(loaded?.type).toBe("generate-video")
   })
 
   it("loadWorkflow migrates text-to-video to generate-video", () => {
-    const nodes = [{
-      id: "v2", type: "text-to-video", position: { x: 0, y: 0 },
-      data: { label: "t2v", provider: "veo3.1", fieldMappings: {} },
-    }] as any
+    const nodes = [workflowNode("v2", "text-to-video", { label: "t2v", provider: "veo3.1", fieldMappings: {} })]
     useWorkflowStore.getState().loadWorkflow("w1", "test", nodes, [])
     const loaded = useWorkflowStore.getState().nodes.find((n) => n.id === "v2")
     expect(loaded?.type).toBe("generate-video")
@@ -595,15 +518,15 @@ describe("loadWorkflow — legacy target handles judged by what the source pip e
   // `image` pip is a plain image to the classifiers; its `creator` record is not.
   it("the creator's image lands on the image lanes; its creator record keeps UGC Creator's own routing", () => {
     const nodes = [
-      { id: "c", type: "ugc-creator", position: { x: 0, y: 0 }, data: { label: "UGC Creator", source: "sampled", gender: "woman", keepResult: false, fieldMappings: {} } },
-      { id: "mt", type: "motion-transfer", position: { x: 0, y: 0 }, data: { label: "Motion Transfer", fieldMappings: {} } },
-      { id: "g", type: "generate-image", position: { x: 0, y: 0 }, data: { label: "Generate Image", fieldMappings: {} } },
-    ] as any
-    const edges = [
+      workflowNode("c", "ugc-creator", { label: "UGC Creator", source: "sampled", gender: "woman", keepResult: false, fieldMappings: {} }),
+      workflowNode("mt", "motion-transfer", { label: "Motion Transfer", fieldMappings: {} }),
+      workflowNode("g", "generate-image", { label: "Generate Image", fieldMappings: {} }),
+    ]
+    const edges: WorkflowEdge[] = [
       { id: "a", source: "c", sourceHandle: "image", target: "mt", targetHandle: "in" },
       { id: "b", source: "c", sourceHandle: "creator", target: "mt", targetHandle: "in" },
       { id: "d", source: "c", sourceHandle: "image", target: "g", targetHandle: null },
-    ] as any
+    ]
     useWorkflowStore.getState().loadWorkflow("w1", "test", nodes, edges)
     const handles = Object.fromEntries(useWorkflowStore.getState().edges.map((e) => [e.id, e.targetHandle]))
     expect(handles).toEqual({ a: "image", b: "prompt", d: "references" })
@@ -617,16 +540,16 @@ describe("loadWorkflow — legacy null-sourceHandle picker migration", () => {
   // source handle id so every downstream lookup sees a uniform shape.
   it("backfills sourceHandle on legacy edges from picker sources", () => {
     const nodes = [
-      { id: "picker", type: "mood", position: { x: 0, y: 0 }, data: { label: "Mood" } },
-      { id: "tgt", type: "generate-image", position: { x: 200, y: 0 }, data: { label: "GI", fieldMappings: {} } },
-      { id: "tp", type: "text-prompt", position: { x: 0, y: 200 }, data: { label: "TP" } },
-    ] as any
-    const edges = [
+      workflowNode("picker", "mood", { label: "Mood" }),
+      workflowNode("tgt", "generate-image", { label: "GI", fieldMappings: {} }, { position: { x: 200, y: 0 } }),
+      workflowNode("tp", "text-prompt", { label: "TP" }, { position: { x: 0, y: 200 } }),
+    ]
+    const edges: WorkflowEdge[] = [
       // Legacy: null sourceHandle on a mood node's output
       { id: "e1", source: "picker", sourceHandle: null, target: "tgt", targetHandle: "elements" },
       // Legacy: null sourceHandle on a text-prompt node's output
       { id: "e2", source: "tp", sourceHandle: null, target: "tgt", targetHandle: "prompt" },
-    ] as any
+    ]
     useWorkflowStore.getState().loadWorkflow("w1", "test", nodes, edges)
     const loaded = useWorkflowStore.getState().edges
     expect(loaded.find((e) => e.id === "e1")?.sourceHandle).toBe("out")
@@ -635,12 +558,12 @@ describe("loadWorkflow — legacy null-sourceHandle picker migration", () => {
 
   it("leaves non-null sourceHandle untouched", () => {
     const nodes = [
-      { id: "picker", type: "mood", position: { x: 0, y: 0 }, data: { label: "Mood" } },
-      { id: "tgt", type: "generate-image", position: { x: 200, y: 0 }, data: { label: "GI", fieldMappings: {} } },
-    ] as any
-    const edges = [
+      workflowNode("picker", "mood", { label: "Mood" }),
+      workflowNode("tgt", "generate-image", { label: "GI", fieldMappings: {} }, { position: { x: 200, y: 0 } }),
+    ]
+    const edges: WorkflowEdge[] = [
       { id: "e1", source: "picker", sourceHandle: "out", target: "tgt", targetHandle: "elements" },
-    ] as any
+    ]
     useWorkflowStore.getState().loadWorkflow("w1", "test", nodes, edges)
     const e = useWorkflowStore.getState().edges.find((edge) => edge.id === "e1")
     expect(e?.sourceHandle).toBe("out")
@@ -650,12 +573,12 @@ describe("loadWorkflow — legacy null-sourceHandle picker migration", () => {
     const nodes = [
       // An image producer (NOT a picker) — its legacy null sourceHandle is
       // handled by other migration paths if needed; we don't touch it here.
-      { id: "img", type: "generate-image", position: { x: 0, y: 0 }, data: { label: "GI", fieldMappings: {} } },
-      { id: "tgt", type: "image-to-video", position: { x: 200, y: 0 }, data: { label: "I2V", fieldMappings: {} } },
-    ] as any
-    const edges = [
+      workflowNode("img", "generate-image", { label: "GI", fieldMappings: {} }),
+      workflowNode("tgt", "image-to-video", { label: "I2V", fieldMappings: {} }, { position: { x: 200, y: 0 } }),
+    ]
+    const edges: WorkflowEdge[] = [
       { id: "e1", source: "img", sourceHandle: null, target: "tgt", targetHandle: "image" },
-    ] as any
+    ]
     useWorkflowStore.getState().loadWorkflow("w1", "test", nodes, edges)
     const e = useWorkflowStore.getState().edges.find((edge) => edge.id === "e1")
     // sourceHandle stays null (or whatever generate-image-handle-migration set it to)
@@ -681,20 +604,17 @@ describe("loadWorkflow — legacy loop bare-\"in\" edge rewrite (runs before loo
     const nodes = [
       // Upstream source so the edge survives loadWorkflow's "drop edges
       // referencing nonexistent nodes" filter and reaches the migration.
-      { id: "src", type: "text-prompt", position: { x: 0, y: 0 }, data: { label: "src", text: "a\nb", fieldMappings: {} } },
-      {
-        id: "loop1", type: "loop", position: { x: 200, y: 0 },
-        data: {
-          label: "Table",
-          columns: [{ id: "a", name: "Items", handleId: "col_a", type: "text" }],
-          rows: [[""]],
-          fieldMappings: {},
-        },
-      },
-    ] as any
-    const edges = [
+      workflowNode("src", "text-prompt", { label: "src", text: "a\nb", fieldMappings: {} }),
+      workflowNode("loop1", "loop", {
+        label: "Table",
+        columns: [{ id: "a", name: "Items", handleId: "col_a", type: "text" }],
+        rows: [[""]],
+        fieldMappings: {},
+      }, { position: { x: 200, y: 0 } }),
+    ]
+    const edges: WorkflowEdge[] = [
       { id: "e1", source: "src", sourceHandle: "prompt", target: "loop1", targetHandle: "in" },
-    ] as any
+    ]
     useWorkflowStore.getState().loadWorkflow("w1", "test", nodes, edges)
 
     const loaded = useWorkflowStore.getState().nodes.find((n) => n.id === "loop1")

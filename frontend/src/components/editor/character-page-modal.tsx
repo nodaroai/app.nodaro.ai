@@ -352,7 +352,7 @@ centered composition, high quality, single character`
             results.push(imageUrl)
             setRefinedResults([...results])
           }
-        } catch (err) {
+        } catch {
           // Silently skip — continues generating remaining images
         }
       }
@@ -425,7 +425,7 @@ centered composition, high quality, single character`
           style: data.style,
         })
         // Saved successfully
-      } catch (err) {
+      } catch {
         toast.error(tx("entity.saveRefinedFailed"))
       }
     }
@@ -510,7 +510,7 @@ centered composition, high quality, single character`
                 [assetConfig.dataKey]: [...accumulatedAssets[assetConfig.dataKey]],
               })
             }
-          } catch (err) {
+          } catch {
             // Silently skip — continues generating remaining assets
           }
         }

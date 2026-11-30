@@ -70,7 +70,7 @@ const CustomHandleComponent = ({
     e.stopPropagation()
     if (ds.active) onDragEnd(e)
     dragStartRef.current = null
-    try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId) } catch {}
+    try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId) } catch { /* the pointer was no longer captured: nothing to release */ }
   }, [onDragEnd])
 
   if (!visible) return null

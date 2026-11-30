@@ -14,8 +14,8 @@ import {
 import { type VideoRouteAccountDay, type VideoRouteChoice, type VideoRoutePolicy, type VideoRouteView } from "@/ee/lib/video-route-api"
 
 /**
- * Admin → Video route: which route each Seedance 2.x model takes, per
- * service (backend/src/ee/routes/admin-video-route.ts). A change applies to
+ * Admin → Video route: which route each routable video model (the Seedance
+ * 2.x family and MAGI-2) takes, per service (backend/src/ee/routes/admin-video-route.ts). A change applies to
  * NEW jobs only, in every environment on this database; a job keeps the
  * route it was admitted on. A routed run is held from the route's quote and
  * charged what the route billed, marked up as the platform price is.
@@ -227,7 +227,7 @@ export default function AdminVideoRoutePage() {
         <div>
           <h1 className="text-xl font-semibold">Video route</h1>
           <p className="text-sm text-muted-foreground">
-            Which provider runs each Seedance model. A change applies to new jobs in this environment only.
+            Which provider runs each routable video model (Seedance 2.x and MAGI-2). A change applies to new jobs in this environment only.
             Routed runs settle from the route's verified bill. A bill far above its quote waits here for a decision.
           </p>
           <p className="text-xs text-muted-foreground">

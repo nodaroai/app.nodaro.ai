@@ -1064,6 +1064,7 @@
         "backend/src/providers/kie/long-render.ts",
         "backend/src/providers/kie/ltx-2-5.ts",
         "backend/src/providers/kie/luma-client.ts",
+        "backend/src/providers/kie/magi-2-routed-media.ts",
         "backend/src/providers/kie/magi-2.ts",
         "backend/src/providers/kie/models.ts",
         "backend/src/providers/kie/omni-character.ts",

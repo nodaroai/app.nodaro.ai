@@ -1,6 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import type { ComponentType, ReactNode } from "react"
 import { render, screen, fireEvent } from "@testing-library/react"
+import type { NodeProps } from "@xyflow/react"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
+import type { SceneNodeType } from "@/types/nodes"
+import { nodeProps } from "@/test-utils/typed-mocks"
+
+const { workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
 
 /**
  * The "Edit video" action (the scissors on a video result) on the canvas.
@@ -61,23 +67,26 @@ vi.mock("@/hooks/use-file-upload", () => ({
   }),
 }))
 
-const openFreeCut = vi.fn()
-const storeState = {
-  updateNodeData: vi.fn(),
-  runSingleNode: vi.fn(),
-  selectNode: vi.fn(),
-  selectedNodeId: null,
-  videoAutoplay: false,
-  openFreeCut,
-  openImageEdit: vi.fn(),
-  nodes: [],
-  edges: [],
-}
+// Hoisted: the store's factory runs before this file's own declarations.
+const { openFreeCut, storeState } = vi.hoisted(() => {
+  const openFreeCut = vi.fn<WorkflowState["openFreeCut"]>()
+  return {
+    openFreeCut,
+    storeState: {
+      updateNodeData: vi.fn<WorkflowState["updateNodeData"]>(),
+      runSingleNode: vi.fn<NonNullable<WorkflowState["runSingleNode"]>>(),
+      selectNode: vi.fn<WorkflowState["selectNode"]>(),
+      selectedNodeId: null,
+      videoAutoplay: false,
+      openFreeCut,
+      openImageEdit: vi.fn<WorkflowState["openImageEdit"]>(),
+      nodes: [],
+      edges: [],
+    },
+  }
+})
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: Object.assign(
-    (selector: (s: unknown) => unknown) => selector(storeState),
-    { getState: () => storeState },
-  ),
+  useWorkflowStore: workflowStore(storeState),
 }))
 
 import { VideoResultOverlay } from "../video-result-overlay"
@@ -92,10 +101,8 @@ const VIDEO = "https://cdn.example/out/clip.mp4"
 const PROJECT = "https://cdn.example/out/clip.freecut.json"
 const RESULT = { url: VIDEO, jobId: "j1", freecutProjectUrl: PROJECT }
 
-type AnyNode = ComponentType<Record<string, unknown>>
-function renderNode(Node: unknown, data: Record<string, unknown>) {
-  const C = Node as AnyNode
-  return render(<C id="N1" data={{ label: "Node", ...data }} selected={false} />)
+function renderNode(Node: ComponentType<NodeProps>, type: SceneNodeType, data: Record<string, unknown>) {
+  return render(<Node {...nodeProps({ id: "N1", type, data: { label: "Node", ...data } })} />)
 }
 
 const editButton = (name: RegExp = /edit in nodarocut/i) => screen.queryByRole("button", { name })
@@ -126,19 +133,19 @@ describe.each([
   })
 
   it("a legacy node on the overlay (Trim Video) opens its active result with its saved project", () => {
-    renderNode(TrimVideoNode, { executionStatus: "completed", generatedResults: [RESULT], activeResultIndex: 0, generatedVideoUrl: VIDEO })
+    renderNode(TrimVideoNode, "trim-video", { executionStatus: "completed", generatedResults: [RESULT], activeResultIndex: 0, generatedVideoUrl: VIDEO })
     fireEvent.click(editButton()!)
     expect(openFreeCut).toHaveBeenCalledWith("N1", VIDEO, PROJECT)
   })
 
   it("a node unit on the overlay (GIF to Video) opens its active result", () => {
-    renderNode(GifToVideoNode, { executionStatus: "completed", generatedResults: [RESULT], activeResultIndex: 0, generatedVideoUrl: VIDEO })
+    renderNode(GifToVideoNode, "gif-to-video", { executionStatus: "completed", generatedResults: [RESULT], activeResultIndex: 0, generatedVideoUrl: VIDEO })
     fireEvent.click(editButton()!)
     expect(openFreeCut).toHaveBeenCalledWith("N1", VIDEO, PROJECT)
   })
 
   it("a hand-written button (Upload Video) opens the uploaded video, with its tooltip", () => {
-    renderNode(UploadVideoNode, { url: VIDEO, r2Url: VIDEO })
+    renderNode(UploadVideoNode, "upload-video", { url: VIDEO, r2Url: VIDEO })
     const button = editButton()
     expect(button).toHaveAttribute("title", "Edit in NodaroCut")
     fireEvent.click(button!)
@@ -146,7 +153,7 @@ describe.each([
   })
 
   it("Face Swap's button carries no tooltip", () => {
-    renderNode(FaceSwapNode, { executionStatus: "completed", generatedResults: [RESULT], activeResultIndex: 0, generatedVideoUrl: VIDEO })
+    renderNode(FaceSwapNode, "face-swap", { executionStatus: "completed", generatedResults: [RESULT], activeResultIndex: 0, generatedVideoUrl: VIDEO })
     const button = editButton()
     expect(button).not.toBeNull()
     expect(button).not.toHaveAttribute("title")
@@ -155,7 +162,7 @@ describe.each([
   })
 
   it("the Component node's video preview says Edit video, without a tooltip", () => {
-    renderNode(ComponentNode, {
+    renderNode(ComponentNode, "component", {
       appSlug: "my-app",
       executionStatus: "completed",
       componentMetadata: { inputs: [], outputs: [{ id: "out", name: "Video", type: "video", mediaPreview: true }], exposedSettings: [] },
@@ -180,7 +187,7 @@ describe.each(["off", "OFF", " none ", "false", "disabled"])("Edit video with FR
 
   it("the shared result overlay draws no button, though the node hands it one", () => {
     render(
-      <VideoResultOverlay url={VIDEO} videoAutoplay={false} label="Clip" hasResults onExpand={() => {}} onDelete={() => {}} onEdit={() => openFreeCut()} />,
+      <VideoResultOverlay url={VIDEO} videoAutoplay={false} label="Clip" hasResults onExpand={() => {}} onDelete={() => {}} onEdit={() => openFreeCut("N1", VIDEO)} />,
     )
     assertAbsent()
     // The rest of the result's buttons stay.
@@ -188,30 +195,30 @@ describe.each(["off", "OFF", " none ", "false", "disabled"])("Edit video with FR
   })
 
   it("a legacy node on the overlay (Trim Video) offers none", () => {
-    renderNode(TrimVideoNode, { executionStatus: "completed", generatedResults: [RESULT], activeResultIndex: 0, generatedVideoUrl: VIDEO })
+    renderNode(TrimVideoNode, "trim-video", { executionStatus: "completed", generatedResults: [RESULT], activeResultIndex: 0, generatedVideoUrl: VIDEO })
     expect(document.querySelector("video")).not.toBeNull()
     assertAbsent()
   })
 
   it("a node unit on the overlay (GIF to Video) offers none", () => {
-    renderNode(GifToVideoNode, { executionStatus: "completed", generatedResults: [RESULT], activeResultIndex: 0, generatedVideoUrl: VIDEO })
+    renderNode(GifToVideoNode, "gif-to-video", { executionStatus: "completed", generatedResults: [RESULT], activeResultIndex: 0, generatedVideoUrl: VIDEO })
     expect(document.querySelector("video")).not.toBeNull()
     assertAbsent()
   })
 
   it("a node with its own result buttons (Upload Video) offers none", () => {
-    renderNode(UploadVideoNode, { url: VIDEO, r2Url: VIDEO })
+    renderNode(UploadVideoNode, "upload-video", { url: VIDEO, r2Url: VIDEO })
     expect(screen.getByRole("button", { name: /download/i })).toBeTruthy()
     assertAbsent()
   })
 
   it("Face Swap offers none", () => {
-    renderNode(FaceSwapNode, { executionStatus: "completed", generatedResults: [RESULT], activeResultIndex: 0, generatedVideoUrl: VIDEO })
+    renderNode(FaceSwapNode, "face-swap", { executionStatus: "completed", generatedResults: [RESULT], activeResultIndex: 0, generatedVideoUrl: VIDEO })
     assertAbsent()
   })
 
   it("the Component node's video preview offers none", () => {
-    renderNode(ComponentNode, {
+    renderNode(ComponentNode, "component", {
       appSlug: "my-app",
       executionStatus: "completed",
       componentMetadata: { inputs: [], outputs: [{ id: "out", name: "Video", type: "video", mediaPreview: true }], exposedSettings: [] },
@@ -227,7 +234,12 @@ describe("EditVideoButton", () => {
     setEditor(undefined)
     const onEdit = vi.fn()
     const onNodeClick = vi.fn()
-    render(<div onClick={onNodeClick}><EditVideoButton onEdit={onEdit} /></div>)
+    render(
+      // Stands in for React Flow's node wrapper: focusable, with click and key handlers.
+      <div role="button" tabIndex={0} onClick={onNodeClick} onKeyDown={() => {}}>
+        <EditVideoButton onEdit={onEdit} />
+      </div>,
+    )
     const button = editButton()!
     expect(button).toHaveAttribute("title", "Edit in NodaroCut")
     fireEvent.click(button)

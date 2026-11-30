@@ -1,5 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { render, screen, fireEvent } from "@testing-library/react"
+import type { ComponentProps } from "react"
+import type * as CachedImageModule from "@/components/ui/cached-image"
+import type * as AssetQueries from "@/hooks/queries/use-assets-queries"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
+import type { DbCreature } from "@/lib/api"
+import type { WorkflowNode } from "@/types/nodes"
+import { workflowNode } from "@/test-utils/typed-mocks"
+
+const { workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
 
 // Stub every lucide icon the gallery uses to a plain span.
 vi.mock("lucide-react", () => new Proxy({}, {
@@ -10,7 +19,7 @@ vi.mock("lucide-react", () => new Proxy({}, {
 }))
 
 vi.mock("@/components/ui/cached-image", () => ({
-  CachedImage: (props: any) => <img alt={props.alt} src={props.src} />,
+  CachedImage: (props: ComponentProps<typeof CachedImageModule.CachedImage>) => <img alt={props.alt} src={props.src} />,
 }))
 
 vi.mock("@/hooks/use-auth", () => ({
@@ -18,15 +27,19 @@ vi.mock("@/hooks/use-auth", () => ({
 }))
 
 // Mutable workflow-store mock fields so each test can assert on the actions.
-const addNodeMock = vi.fn(() => "new-node-1")
-const updateNodeDataMock = vi.fn()
-const selectNodeMock = vi.fn()
-const setCreatureStudioNodeIdMock = vi.fn()
-let mockNodes: Array<{ id: string; type: string; position: { x: number; y: number }; data: Record<string, unknown> }> = []
+const { addNodeMock, updateNodeDataMock, selectNodeMock, setCreatureStudioNodeIdMock } = vi.hoisted(() => ({
+  addNodeMock: vi.fn<WorkflowState["addNode"]>(() => "new-node-1"),
+  updateNodeDataMock: vi.fn<WorkflowState["updateNodeData"]>(),
+  selectNodeMock: vi.fn<WorkflowState["selectNode"]>(),
+  setCreatureStudioNodeIdMock: vi.fn<WorkflowState["setCreatureStudioNodeId"]>(),
+}))
+let mockNodes: WorkflowNode[] = []
 
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: (selector: any) => selector({
-    nodes: mockNodes,
+  useWorkflowStore: workflowStore({
+    get nodes() {
+      return mockNodes
+    },
     selectNode: selectNodeMock,
     addNode: addNodeMock,
     updateNodeData: updateNodeDataMock,
@@ -35,15 +48,16 @@ vi.mock("@/hooks/use-workflow-store", () => ({
   }),
 }))
 
-// useCreatures is the data source the gallery renders.
-const useCreaturesMock = vi.fn()
+// useCreatures is the data source the gallery renders: what it reads of the query, typed by the real hook.
+type CreaturesRead = Pick<ReturnType<typeof AssetQueries.useCreatures>, "data" | "isLoading" | "error" | "refetch">
+const useCreaturesMock = vi.fn<(...args: Parameters<typeof AssetQueries.useCreatures>) => CreaturesRead>()
 vi.mock("@/hooks/queries/use-assets-queries", () => ({
-  useCreatures: (...args: unknown[]) => useCreaturesMock(...args),
+  useCreatures: (...args: Parameters<typeof AssetQueries.useCreatures>) => useCreaturesMock(...args),
 }))
 
 import { CreatureGalleryButton } from "../creature-gallery"
 
-const FOX = {
+const FOX: DbCreature = {
   id: "cre-1",
   userId: "user-1",
   nodeId: "n1",
@@ -61,12 +75,14 @@ const FOX = {
   referencePhotos: [],
   canonicalDescription: "",
   styleLock: true,
+  // required by DbCreature, absent from this fixture (the gallery does not read it)
+  voice: null,
   createdAt: "2026-01-01",
   updatedAt: "2026-01-01",
 }
 
-function mockCreatures(data: unknown[], extra: Record<string, unknown> = {}) {
-  useCreaturesMock.mockReturnValue({ data, isLoading: false, error: null, refetch: vi.fn(), ...extra })
+function mockCreatures(data: DbCreature[], extra: Partial<CreaturesRead> = {}) {
+  useCreaturesMock.mockReturnValue({ data, isLoading: false, error: null, refetch: vi.fn<CreaturesRead["refetch"]>(), ...extra })
 }
 
 describe("CreatureGalleryButton", () => {
@@ -125,9 +141,7 @@ describe("CreatureGalleryButton", () => {
   })
 
   it("clicking a creature already on canvas opens its Studio without adding a node", () => {
-    mockNodes = [
-      { id: "existing-1", type: "creature", position: { x: 0, y: 0 }, data: { creatureDbId: "cre-1" } },
-    ]
+    mockNodes = [workflowNode("existing-1", "creature", { creatureDbId: "cre-1" })]
     mockCreatures([FOX])
     render(<CreatureGalleryButton />)
     fireEvent.click(screen.getByRole("button", { name: /Animal\/Creature/ }))

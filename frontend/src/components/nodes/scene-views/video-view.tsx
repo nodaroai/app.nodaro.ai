@@ -36,6 +36,7 @@ function VideoView({ data }: SceneViewProps) {
         <div className="text-[11px] text-zinc-500 dark:text-zinc-400">{data.duration_seconds}s</div>
       </div>
       {compositeUrl ? (
+        // eslint-disable-next-line jsx-a11y/media-has-caption -- the scene's generated composite video; no captions exist for it
         <video
           controls
           src={compositeUrl}

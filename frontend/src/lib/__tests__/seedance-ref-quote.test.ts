@@ -217,6 +217,42 @@ describe("seedanceRefQuoteRequest — Kling 4.0 video subjects", () => {
   })
 })
 
+// MAGI-2 bills no reference clip on its default route, but an admin may put it
+// on the alternate route, which bills its reference-video seconds too: only the
+// server knows the route, so a run with a wired reference video asks it
+// (`/v1/quote` for the run — output plus reference-video seconds when routed).
+describe("seedanceRefQuoteRequest — MAGI-2 (a routable model whose route bills its clips)", () => {
+  const gv = (data: Record<string, unknown> = {}) => node("gv", "generate-video", { provider: "magi-2", duration: 5, ...data })
+  const wires = [edge("clip", "gv", "videoReferences")]
+
+  it("a run with a wired reference video asks the server for the run's own price", () => {
+    const g = gv({ aspectRatio: "16:9", prompt: "dance like this" })
+    const key = seedanceRefQuoteKeyFor(g, [upload, g], wires)
+    expect(key).toBeDefined()
+    expect(parseSeedanceRefQuoteKey(key!)?.runQuote).toMatchObject({
+      type: "text-to-video", params: { provider: "magi-2", duration: 5, referenceVideoUrls: [CLIP], aspectRatio: "16:9" },
+    })
+  })
+
+  it("a clip not produced yet is quoted by the estimate with its route's service named", () => {
+    const g = gv()
+    const req = seedanceRefQuoteRequest(g, [empty, g], [edge("empty", "gv", "videoReferences")], undefined, true)
+    expect(req).toMatchObject({ provider: "magi-2", referenceVideoUrls: [], unknownReferenceVideos: 1, routeService: "text-to-video" })
+    expect(req?.runQuote).toBeUndefined()
+  })
+
+  it("no reference video: the Run still asks the server for the run's own price (a listing knows no per-service route)", () => {
+    const g = gv({ prompt: "a cat walks" })
+    const key = seedanceRefQuoteKeyFor(g, [upload, g], [])
+    expect(key).toBeDefined()
+    expect(parseSeedanceRefQuoteKey(key!)?.runQuote).toMatchObject({
+      type: "text-to-video", params: { provider: "magi-2", duration: 5, referenceVideoUrls: [] },
+    })
+    // Outside a Run (a node's own price display), nothing to ask: its row price.
+    expect(seedanceRefQuoteRequest(g, [upload, g], [])).toBeUndefined()
+  })
+})
+
 describe("seedanceRefQuoteRequest — Video to Video's Seedance edit lane", () => {
   it("prices the source clip at Auto with the node's one resolution field and its draft toggle", () => {
     const v = node("v2v", "video-to-video", { provider: "seedance-2-5", v2vResolution: "1080p", draft: true })

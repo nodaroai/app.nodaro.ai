@@ -20,7 +20,15 @@ const MIN_CROP_SIZE = 20
 
 type DragType = RectDrag | null
 
-export function CropPanel({
+export function CropPanel(props: CropPanelProps) {
+  // The natural size starts at 0 (`use-media-editor`) and arrives once the
+  // media loads, so the gate can open while mounted: the panel's hooks live in
+  // the body, which mounts only once the size is known.
+  if (!props.naturalWidth || !props.naturalHeight) return null
+  return <CropPanelBody {...props} />
+}
+
+function CropPanelBody({
   mediaUrl,
   mediaType,
   naturalWidth,
@@ -37,8 +45,6 @@ export function CropPanel({
   const [imgSize, setImgSize] = useState({ w: 0, h: 0 })
   const [dragType, setDragType] = useState<DragType>(null)
   const dragStartRef = useRef<{ x: number; y: number; crop: CropState } | null>(null)
-
-  if (!naturalWidth || !naturalHeight) return null
 
   const onDisplaySizeRef = useRef(onDisplaySizeChange)
   onDisplaySizeRef.current = onDisplaySizeChange

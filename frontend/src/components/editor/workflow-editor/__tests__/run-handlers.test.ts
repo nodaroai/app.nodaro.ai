@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 // Mock variables (declared before vi.mock calls)
 // ---------------------------------------------------------------------------
 
-const mockUpdateNodeData = vi.fn()
+const mockUpdateNodeData = vi.fn<WorkflowState["updateNodeData"]>()
 const mockMarkNodesStatus = vi.fn()
 const mockToastError = vi.fn()
 const mockToastSuccess = vi.fn()
@@ -22,8 +22,8 @@ const mockGetJobStatusLean = vi.fn()
 const mockRunWorkflow = vi.fn()
 const mockGetWorkflowExecution = vi.fn()
 const mockConfirmLink = vi.fn()
-let mockNodes: any[] = []
-let mockEdges: any[] = []
+let mockNodes: WorkflowNode[] = []
+let mockEdges: WorkflowEdge[] = []
 
 // ---------------------------------------------------------------------------
 // Mocks
@@ -123,11 +123,11 @@ vi.mock("../types", () => ({
     awaiting: boolean,
     updateFn: (id: string, data: Record<string, unknown>) => void,
   ) => {
-    const prev = mockNodes.find((n: any) => n.id === nodeId)?.data?.jobAwaitingReview
+    const prev = mockNodes.find((n) => n.id === nodeId)?.data?.jobAwaitingReview
     if (awaiting !== Boolean(prev)) updateFn(nodeId, { jobAwaitingReview: awaiting })
   },
   NODE_CREDIT_COSTS: { "generate-image": 1 } as Record<string, number>,
-  isExecutableNode: (n: any) => {
+  isExecutableNode: (n: WorkflowNode) => {
     const EXECUTABLE = new Set([
       "generate-image",
       "image-to-video",
@@ -195,30 +195,17 @@ import {
 afterEach(() => detachActiveWorkflowStream())
 import { getCachedCredits } from "@/ee/hooks/use-model-credits"
 import { clearNodeLinkRights, tickNodeLinkRights } from "@/lib/node-link-rights"
+import type { SceneNodeType, WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
+import { executionContext, pollIntervals } from "@/test-utils/typed-mocks-workflow-editor"
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-function makeCtx(overrides: any = {}) {
-  return {
-    userId: "u1",
-    projectId: "p1",
-    trackInterval: (i: any) => i,
-    untrackInterval: vi.fn(),
-    save: vi.fn(),
-    setIsRunning: vi.fn(),
-    isWorkflowStale: () => false,
-    isStorageError: () => false,
-    setShowStorageExceeded: vi.fn(),
-    setStorageExceededData: vi.fn(),
-    setShowInsufficientCredits: vi.fn(),
-    setInsufficientCreditsData: vi.fn(),
-    ...overrides,
-  } as any
-}
+const makeCtx = executionContext
 
-function makeNode(id: string, type = "generate-image", extras: any = {}) {
+function makeNode(id: string, type: SceneNodeType = "generate-image", extras: Partial<WorkflowNode> = {}): WorkflowNode {
   return {
     id,
     type,
@@ -430,7 +417,7 @@ describe("handleRunSingleNode", () => {
     const ctx = makeCtx()
     const save = vi.fn().mockResolvedValue(undefined)
     const setIsRunning = vi.fn()
-    const pollIntervalsRef = { current: new Set() } as any
+    const pollIntervalsRef = pollIntervals()
 
     await handleRunSingleNode(
       "missing",
@@ -451,7 +438,7 @@ describe("handleRunSingleNode", () => {
     const ctx = makeCtx()
     const save = vi.fn().mockResolvedValue(undefined)
     const setIsRunning = vi.fn()
-    const pollIntervalsRef = { current: new Set() } as any
+    const pollIntervalsRef = pollIntervals()
 
     await handleRunSingleNode(
       "n1",
@@ -476,7 +463,7 @@ describe("handleRunSingleNode", () => {
     const ctx = makeCtx()
     const save = vi.fn().mockResolvedValue(undefined)
     const setIsRunning = vi.fn()
-    const pollIntervalsRef = { current: new Set() } as any
+    const pollIntervalsRef = pollIntervals()
 
     await handleRunSingleNode(
       "n1",
@@ -504,7 +491,7 @@ describe("handleRunSingleNode", () => {
     const ctx = makeCtx()
     const save = vi.fn().mockResolvedValue(undefined)
     const setIsRunning = vi.fn()
-    const pollIntervalsRef = { current: new Set() } as any
+    const pollIntervalsRef = pollIntervals()
 
     await handleRunSingleNode(
       "n1",
@@ -780,7 +767,7 @@ describe("handleRunSelected", () => {
 
 describe("clearConnectedListRows", () => {
   it("clears rows on a list node whose only column is connected to upstream", () => {
-    const listNode = {
+    const listNode: WorkflowNode = {
       id: "list-1",
       type: "list",
       position: { x: 0, y: 0 },
@@ -790,7 +777,7 @@ describe("clearConnectedListRows", () => {
         // Stale rows persisted from previous run's upstream output.
         rows: [["stale-1"], ["stale-2"], ["stale-3"]],
       },
-    } as any
+    }
 
     clearConnectedListRows([listNode])
 
@@ -800,7 +787,7 @@ describe("clearConnectedListRows", () => {
   })
 
   it("only clears cells in connected columns, preserves manual columns", () => {
-    const listNode = {
+    const listNode: WorkflowNode = {
       id: "loop-1",
       type: "list",
       position: { x: 0, y: 0 },
@@ -815,7 +802,7 @@ describe("clearConnectedListRows", () => {
           ["from-upstream-2", "manual-b"],
         ],
       },
-    } as any
+    }
 
     clearConnectedListRows([listNode])
 
@@ -829,7 +816,7 @@ describe("clearConnectedListRows", () => {
   })
 
   it("skips list/loop nodes with no connected columns (fully manual table)", () => {
-    const manualList = {
+    const manualList: WorkflowNode = {
       id: "list-manual",
       type: "list",
       position: { x: 0, y: 0 },
@@ -838,7 +825,7 @@ describe("clearConnectedListRows", () => {
         columns: [{ id: "c1", handleId: "col_c1" }], // no connectedSourceId
         rows: [["user-typed-1"], ["user-typed-2"]],
       },
-    } as any
+    }
 
     clearConnectedListRows([manualList])
 
@@ -847,12 +834,12 @@ describe("clearConnectedListRows", () => {
   })
 
   it("skips non-list/loop node types", () => {
-    const imgNode = {
+    const imgNode: WorkflowNode = {
       id: "img-1",
       type: "generate-image",
       position: { x: 0, y: 0 },
       data: { label: "Image", rows: [["whatever"]] },
-    } as any
+    }
 
     clearConnectedListRows([imgNode])
 
@@ -860,12 +847,12 @@ describe("clearConnectedListRows", () => {
   })
 
   it("handles list node with no columns defined (legacy/uninitialized)", () => {
-    const legacyList = {
+    const legacyList: WorkflowNode = {
       id: "list-legacy",
       type: "list",
       position: { x: 0, y: 0 },
       data: { label: "Legacy", items: "line1\nline2" },
-    } as any
+    }
 
     clearConnectedListRows([legacyList])
 
@@ -875,7 +862,7 @@ describe("clearConnectedListRows", () => {
   })
 
   it("runs across multiple list/loop nodes in a single pass", () => {
-    const nodes = [
+    const nodes: WorkflowNode[] = [
       {
         id: "list-a",
         type: "list",
@@ -894,7 +881,7 @@ describe("clearConnectedListRows", () => {
           rows: [["y"], ["z"]],
         },
       },
-    ] as any
+    ]
 
     clearConnectedListRows(nodes)
 
@@ -972,7 +959,7 @@ describe("run handlers clear connected list rows at execution start", () => {
 // ---------------------------------------------------------------------------
 
 describe("resetNodeAccumulation", () => {
-  function makeNodeWithAccumulation() {
+  function makeNodeWithAccumulation(): WorkflowNode {
     // Use generate-image because the test-file mock whitelists only a small
     // set of node types for isExecutableNode. The accumulation logic is
     // type-agnostic: the same clearing applies to every executable node
@@ -998,7 +985,7 @@ describe("resetNodeAccumulation", () => {
         __listInputs: ["in-a", "in-b"],
         listResults: ["run2-a", "run2-b"],
       },
-    } as any
+    }
   }
 
   it("empties generatedResults and resets activeResultIndex on an executable node", () => {
@@ -1015,7 +1002,7 @@ describe("resetNodeAccumulation", () => {
   })
 
   it("resets non-zero activeResultIndex", () => {
-    const node = {
+    const node: WorkflowNode = {
       id: "n",
       type: "generate-image",
       position: { x: 0, y: 0 },
@@ -1023,7 +1010,7 @@ describe("resetNodeAccumulation", () => {
         generatedResults: [{ url: "a" }, { url: "b" }],
         activeResultIndex: 1,
       },
-    } as any
+    }
 
     resetNodeAccumulation([node])
 
@@ -1033,7 +1020,7 @@ describe("resetNodeAccumulation", () => {
   })
 
   it("leaves UGC Clip's Re-render marks at a run's start: a mark goes when a run renders its clip", () => {
-    const node = { id: "n", type: "ugc-clip", position: { x: 0, y: 0 }, data: { rerender: { "2": 1 }, rerenderPending: { "2": true } } } as any
+    const node: WorkflowNode = { id: "n", type: "ugc-clip", position: { x: 0, y: 0 }, data: { rerender: { "2": 1 }, rerenderPending: { "2": true } } }
 
     resetNodeAccumulation([node], { preserveHistory: true })
 
@@ -1055,18 +1042,18 @@ describe("resetNodeAccumulation", () => {
   })
 
   it("skips source nodes entirely (text-prompt, upload-*, triggers, list, loop)", () => {
-    const textPrompt = {
+    const textPrompt: WorkflowNode = {
       id: "tp",
       type: "text-prompt",
       position: { x: 0, y: 0 },
       data: { text: "hello", generatedResults: [{ text: "stale" }] },
-    } as any
-    const listNode = {
+    }
+    const listNode: WorkflowNode = {
       id: "ln",
       type: "list",
       position: { x: 0, y: 0 },
       data: { rows: [["a"]], generatedResults: [{ text: "stale" }] },
-    } as any
+    }
 
     resetNodeAccumulation([textPrompt, listNode])
 
@@ -1075,12 +1062,12 @@ describe("resetNodeAccumulation", () => {
   })
 
   it("skips nodes with no accumulation fields set (no pointless store write)", () => {
-    const freshNode = {
+    const freshNode: WorkflowNode = {
       id: "fresh",
       type: "generate-image",
       position: { x: 0, y: 0 },
       data: { label: "Fresh" },
-    } as any
+    }
 
     resetNodeAccumulation([freshNode])
 
@@ -1088,7 +1075,7 @@ describe("resetNodeAccumulation", () => {
   })
 
   it("only patches fields that are currently set, leaves others untouched", () => {
-    const partial = {
+    const partial: WorkflowNode = {
       id: "p",
       type: "generate-image",
       position: { x: 0, y: 0 },
@@ -1097,7 +1084,7 @@ describe("resetNodeAccumulation", () => {
         generatedResults: [{ url: "img-a", jobId: "j1" }],
         // __listResults, listResults, activeResultIndex not set
       },
-    } as any
+    }
 
     resetNodeAccumulation([partial])
 
@@ -1109,12 +1096,12 @@ describe("resetNodeAccumulation", () => {
   })
 
   it("skips already-empty generatedResults to avoid no-op writes", () => {
-    const emptyGen = {
+    const emptyGen: WorkflowNode = {
       id: "eg",
       type: "generate-image",
       position: { x: 0, y: 0 },
       data: { generatedResults: [] },
-    } as any
+    }
 
     resetNodeAccumulation([emptyGen])
 
@@ -1123,23 +1110,23 @@ describe("resetNodeAccumulation", () => {
 
   it("runs across a mixed batch of nodes", () => {
     const execA = makeNodeWithAccumulation()
-    const textPrompt = {
+    const textPrompt: WorkflowNode = {
       id: "tp",
       type: "text-prompt",
       position: { x: 0, y: 0 },
       data: { text: "x" },
-    } as any
-    const execB = {
+    }
+    const execB: WorkflowNode = {
       id: "img",
       type: "image-to-video",
       position: { x: 0, y: 0 },
       data: { generatedResults: [{ url: "old" }] },
-    } as any
+    }
 
     resetNodeAccumulation([execA, textPrompt, execB])
 
     expect(mockUpdateNodeData).toHaveBeenCalledTimes(2)
-    const patchedIds = mockUpdateNodeData.mock.calls.map((c: any[]) => c[0])
+    const patchedIds = mockUpdateNodeData.mock.calls.map((c) => c[0])
     expect(patchedIds).toEqual(expect.arrayContaining(["ef", "img"]))
     expect(patchedIds).not.toContain("tp")
   })
@@ -1150,7 +1137,7 @@ describe("resetNodeAccumulation", () => {
 // ---------------------------------------------------------------------------
 
 describe("run handlers reset accumulation at execution start", () => {
-  function makeAccumulatedExecNode(id: string, type = "generate-image", extras: any = {}) {
+  function makeAccumulatedExecNode(id: string, type: SceneNodeType = "generate-image", extras: Record<string, unknown> = {}): WorkflowNode {
     return {
       id,
       type,
@@ -1180,8 +1167,8 @@ describe("run handlers reset accumulation at execution start", () => {
     await handleRun(ctx, "p1", "wf-1", vi.fn().mockResolvedValue(undefined), vi.fn())
 
     const generatedResultPatches = mockUpdateNodeData.mock.calls
-      .filter((c: any[]) => c[1]?.generatedResults !== undefined)
-      .map((c: any[]) => c[0])
+      .filter((c) => c[1]?.generatedResults !== undefined)
+      .map((c) => c[0])
     expect(generatedResultPatches).not.toContain("a")
     expect(generatedResultPatches).not.toContain("b")
   })
@@ -1196,23 +1183,23 @@ describe("run handlers reset accumulation at execution start", () => {
     mockNodes.splice(0, mockNodes.length, target, sibling)
 
     const ctx = makeCtx()
-    const pollRef = { current: new Set<any>() } as any
+    const pollRef = pollIntervals()
     await handleRunSingleNode("target", ctx, "p1", vi.fn().mockResolvedValue(undefined), vi.fn(), pollRef)
 
     // generatedResults / activeResultIndex preserved on target (history intact).
     const generatedResultPatches = mockUpdateNodeData.mock.calls
-      .filter((c: any[]) => c[1]?.generatedResults !== undefined)
-      .map((c: any[]) => c[0])
+      .filter((c) => c[1]?.generatedResults !== undefined)
+      .map((c) => c[0])
     expect(generatedResultPatches).toEqual([])
 
     // But transient list-state fields on the target are still cleared.
     const listStatePatch = mockUpdateNodeData.mock.calls.find(
-      (c: any[]) => c[0] === "target" && c[1]?.__listResults === undefined && "__listResults" in c[1],
+      (c) => c[0] === "target" && c[1]?.__listResults === undefined && "__listResults" in c[1],
     )
     expect(listStatePatch).toBeDefined()
 
     // Sibling's data is untouched.
-    const siblingPatches = mockUpdateNodeData.mock.calls.filter((c: any[]) => c[0] === "sibling")
+    const siblingPatches = mockUpdateNodeData.mock.calls.filter((c) => c[0] === "sibling")
     expect(siblingPatches).toEqual([])
   })
 
@@ -1230,8 +1217,8 @@ describe("run handlers reset accumulation at execution start", () => {
     // Selected node's history is preserved (no generatedResults clear), matching
     // per-node / run-from-here. Unselected nodes are never touched either.
     const patchedIds = mockUpdateNodeData.mock.calls
-      .filter((c: any[]) => c[1]?.generatedResults !== undefined)
-      .map((c: any[]) => c[0])
+      .filter((c) => c[1]?.generatedResults !== undefined)
+      .map((c) => c[0])
     expect(patchedIds).toEqual([])
   })
 
@@ -1253,8 +1240,8 @@ describe("run handlers reset accumulation at execution start", () => {
     // With preserveHistory, generatedResults is NOT cleared on subset nodes —
     // the new run prepends to existing history via syncNodeStatesToStore.
     const patchedIds = mockUpdateNodeData.mock.calls
-      .filter((c: any[]) => c[1]?.generatedResults !== undefined)
-      .map((c: any[]) => c[0])
+      .filter((c) => c[1]?.generatedResults !== undefined)
+      .map((c) => c[0])
     expect(patchedIds).not.toContain("up")
     expect(patchedIds).not.toContain("start")
     expect(patchedIds).not.toContain("down")
@@ -1315,7 +1302,7 @@ describe("run confirmation gate", () => {
     vi.mocked(getCachedCredits).mockReturnValue(RUN_CONFIRM_CREDITS + 1)
     const confirmRun = vi.fn().mockResolvedValue(false)
     const ctx = makeCtx({ confirmRun })
-    await handleRunSingleNode("n1", ctx, "p1", vi.fn().mockResolvedValue(undefined), vi.fn(), { current: new Set() } as any)
+    await handleRunSingleNode("n1", ctx, "p1", vi.fn().mockResolvedValue(undefined), vi.fn(), pollIntervals())
     expect(confirmRun).toHaveBeenCalledWith(expect.objectContaining({ trigger: "single", alwaysConfirm: false }))
     expect(mockMarkNodesStatus).not.toHaveBeenCalled()
   })
@@ -1327,7 +1314,7 @@ describe("run confirmation gate", () => {
     // threshold itself must NOT prompt.
     vi.mocked(getCachedCredits).mockReturnValue(RUN_CONFIRM_CREDITS)
     const confirmRun = vi.fn().mockResolvedValue(false)
-    await handleRunSingleNode("n1", makeCtx({ confirmRun }), "p1", vi.fn().mockResolvedValue(undefined), vi.fn(), { current: new Set() } as any)
+    await handleRunSingleNode("n1", makeCtx({ confirmRun }), "p1", vi.fn().mockResolvedValue(undefined), vi.fn(), pollIntervals())
     expect(confirmRun).not.toHaveBeenCalled()
   })
 })
@@ -1352,6 +1339,13 @@ describe("restorePollingForRunningJobs — a held job", () => {
     )
   }
 
+  /** The first patch the poll wrote that set `executionStatus` to `status`; throws when it wrote none. */
+  function patchSetting(status: string): Record<string, unknown> {
+    const patch = mockUpdateNodeData.mock.calls.map((c) => c[1]).find((p) => p.executionStatus === status)
+    if (!patch) throw new Error(`no patch set executionStatus to "${status}"`)
+    return patch
+  }
+
   it("paints the overlay flag for a job parked in pending_review and keeps polling", async () => {
     mockNodes = [makeNode("n1", "generate-image", { data: { label: "generate-image", currentJobId: "j1" } })]
     mockGetJobStatusLean.mockResolvedValue({ status: "pending_review" })
@@ -1362,7 +1356,7 @@ describe("restorePollingForRunningJobs — a held job", () => {
     expect(mockUpdateNodeData).toHaveBeenCalledWith("n1", { jobAwaitingReview: true })
     // Not terminal: no executionStatus write, so the loop is still alive.
     const terminal = mockUpdateNodeData.mock.calls.find(
-      (c: any) => c[1] && "executionStatus" in c[1],
+      (c) => c[1] && "executionStatus" in c[1],
     )
     expect(terminal).toBeUndefined()
   })
@@ -1374,10 +1368,7 @@ describe("restorePollingForRunningJobs — a held job", () => {
     restoreOne()
     await vi.advanceTimersByTimeAsync(3000)
 
-    const failed = mockUpdateNodeData.mock.calls
-      .map((c: any) => c[1])
-      .find((patch: any) => patch?.executionStatus === "failed")
-    expect(failed).toBeDefined()
+    const failed = patchSetting("failed")
     expect("jobAwaitingReview" in failed).toBe(true)
     expect(failed.jobAwaitingReview).toBeUndefined()
   })
@@ -1394,10 +1385,7 @@ describe("restorePollingForRunningJobs — a held job", () => {
     restoreOne()
     await vi.advanceTimersByTimeAsync(3000)
 
-    const completed = mockUpdateNodeData.mock.calls
-      .map((c: any) => c[1])
-      .find((patch: any) => patch?.executionStatus === "completed")
-    expect(completed).toBeDefined()
+    const completed = patchSetting("completed")
     expect("jobAwaitingReview" in completed).toBe(true)
     expect(completed.jobAwaitingReview).toBeUndefined()
   })

@@ -77,6 +77,7 @@ export const STEP_LABELS: Readonly<Record<SkippableStep, string>> = {
   "scene-description": "Scene description",
   "clip-body": "Body from the clip",
   "style-refs": "Style the role pictures",
+  "worn-items": "Worn items",
 }
 
 /** A skip reason as an admin reads it; one with no wording of its own reads as its id with spaces. */

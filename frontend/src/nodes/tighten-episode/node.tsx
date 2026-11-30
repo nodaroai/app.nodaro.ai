@@ -81,9 +81,11 @@ function TightenEpisodeNodeComponent({ id, type, data, selected }: NodeProps) {
       result={isAudio ? (
         <div className="flex flex-col items-center justify-center gap-2 flex-1 rounded-md bg-muted/30 p-2">
           <AudioLines className="w-5 h-5 text-muted-foreground" />
+          {/* eslint-disable-next-line jsx-a11y/media-has-caption -- the tightened audio of the user's episode; no captions exist for it */}
           <audio src={activeUrl} controls className="w-full" onError={() => setMediaError(true)} />
         </div>
       ) : (
+        // eslint-disable-next-line jsx-a11y/media-has-caption -- the tightened video of the user's episode (captions, when on, are burned into the picture); no caption track exists for it
         <video
           src={activeUrl}
           controls

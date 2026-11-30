@@ -1,29 +1,35 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest"
+import type { Connection, EdgeChange, NodeChange } from "@xyflow/react"
+import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import type { WorkflowSnapshot } from "../use-undo-redo-store"
+import type { WorkflowState } from "../use-workflow-store"
+import { workflowNode } from "@/test-utils/typed-mocks"
 
-const mockApplyNodeChanges = vi.fn((changes: any[], nodes: any[]) => {
-  const removeIds = changes
-    .filter((c: { type: string }) => c.type === "remove")
-    .map((c: { id: string }) => c.id)
+/** The ids a change list removes. */
+function removedIds(changes: ReadonlyArray<NodeChange<WorkflowNode> | EdgeChange<WorkflowEdge>>): string[] {
+  return changes.flatMap((c) => (c.type === "remove" ? [c.id] : []))
+}
+
+const mockApplyNodeChanges = vi.fn((changes: NodeChange<WorkflowNode>[], nodes: WorkflowNode[]) => {
+  const removeIds = removedIds(changes)
   if (removeIds.length > 0) {
-    return nodes.filter((n: { id: string }) => !removeIds.includes(n.id))
+    return nodes.filter((n) => !removeIds.includes(n.id))
   }
   return nodes
 })
 
 vi.mock("@xyflow/react", () => ({
-  applyNodeChanges: (changes: any[], nodes: any[]) => mockApplyNodeChanges(changes, nodes),
-  applyEdgeChanges: vi.fn((changes, edges) => {
-    const removeIds = changes
-      .filter((c: { type: string }) => c.type === "remove")
-      .map((c: { id: string }) => c.id)
+  applyNodeChanges: (changes: NodeChange<WorkflowNode>[], nodes: WorkflowNode[]) => mockApplyNodeChanges(changes, nodes),
+  applyEdgeChanges: vi.fn((changes: EdgeChange<WorkflowEdge>[], edges: WorkflowEdge[]) => {
+    const removeIds = removedIds(changes)
     if (removeIds.length > 0) {
-      return edges.filter((e: { id: string }) => !removeIds.includes(e.id))
+      return edges.filter((e) => !removeIds.includes(e.id))
     }
     return edges
   }),
-  addEdge: vi.fn((connection, edges) => [
+  addEdge: vi.fn((connection: WorkflowEdge | Connection, edges: WorkflowEdge[]): WorkflowEdge[] => [
     ...edges,
-    { ...connection, id: connection.id ?? `edge_mock` },
+    { ...connection, id: "id" in connection ? connection.id : `edge_mock` },
   ]),
 }))
 
@@ -117,8 +123,8 @@ describe("useWorkflowStore advanced", () => {
     it("removes an edge when given a remove change", () => {
       useWorkflowStore.setState({
         edges: [
-          { id: "e1", source: "a", target: "b" } as any,
-          { id: "e2", source: "b", target: "c" } as any,
+          { id: "e1", source: "a", target: "b" },
+          { id: "e2", source: "b", target: "c" },
         ],
       })
 
@@ -131,23 +137,18 @@ describe("useWorkflowStore advanced", () => {
     })
 
     it("cleans up fieldMappings on the target node when an edge is removed", () => {
-      const targetNode = {
-        id: "nodeB",
-        type: "generate-image",
-        position: { x: 0, y: 0 },
-        data: {
-          label: "Generate Image",
-          fieldMappings: {
-            prompt: { sourceNodeId: "nodeA", sourceField: "text" },
-          },
+      const targetNode = workflowNode("nodeB", "generate-image", {
+        label: "Generate Image",
+        fieldMappings: {
+          prompt: { sourceNodeId: "nodeA", sourceField: "text" },
         },
-      }
+      })
       useWorkflowStore.setState({
         nodes: [
-          { id: "nodeA", type: "text-prompt", position: { x: 0, y: 0 }, data: { label: "Text Prompt" } } as any,
-          targetNode as any,
+          workflowNode("nodeA", "text-prompt", { label: "Text Prompt" }),
+          targetNode,
         ],
-        edges: [{ id: "e1", source: "nodeA", target: "nodeB" } as any],
+        edges: [{ id: "e1", source: "nodeA", target: "nodeB" }],
       })
 
       useWorkflowStore.getState().onEdgesChange([{ type: "remove", id: "e1" }])
@@ -159,7 +160,7 @@ describe("useWorkflowStore advanced", () => {
 
     it("does NOT mark dirty for select-only edge changes", () => {
       useWorkflowStore.setState({
-        edges: [{ id: "e1", source: "a", target: "b" } as any],
+        edges: [{ id: "e1", source: "a", target: "b" }],
         isDirty: false,
       })
 
@@ -195,16 +196,11 @@ describe("useWorkflowStore advanced", () => {
     })
 
     it("auto-creates a column via quick-add handle when connecting to a List node", () => {
-      const listNode = {
-        id: "loop_1",
-        type: "list",
-        position: { x: 200, y: 0 },
-        data: { label: "Table", columns: [], rows: [], fieldMappings: {} },
-      }
+      const listNode = workflowNode("loop_1", "list", { label: "Table", columns: [], rows: [], fieldMappings: {} }, { position: { x: 200, y: 0 } })
       useWorkflowStore.setState({
         nodes: [
-          { id: "src_1", type: "text-prompt", position: { x: 0, y: 0 }, data: { label: "Text Prompt" } } as any,
-          listNode as any,
+          workflowNode("src_1", "text-prompt", { label: "Text Prompt" }),
+          listNode,
         ],
       })
 
@@ -223,21 +219,16 @@ describe("useWorkflowStore advanced", () => {
     })
 
     it("does NOT auto-create columns on a List node that already has columns", () => {
-      const listNode = {
-        id: "loop_1",
-        type: "list",
-        position: { x: 200, y: 0 },
-        data: {
-          label: "Table",
-          columns: [{ id: "col1", name: "Existing", handleId: "existing" }],
-          rows: [["hello"]],
-          fieldMappings: {},
-        },
-      }
+      const listNode = workflowNode("loop_1", "list", {
+        label: "Table",
+        columns: [{ id: "col1", name: "Existing", handleId: "existing" }],
+        rows: [["hello"]],
+        fieldMappings: {},
+      }, { position: { x: 200, y: 0 } })
       useWorkflowStore.setState({
         nodes: [
-          { id: "src_1", type: "text-prompt", position: { x: 0, y: 0 }, data: { label: "Text Prompt" } } as any,
-          listNode as any,
+          workflowNode("src_1", "text-prompt", { label: "Text Prompt" }),
+          listNode,
         ],
       })
 
@@ -258,23 +249,13 @@ describe("useWorkflowStore advanced", () => {
     it("auto-populates Preview with handle-aware items and preserves duplicate source nodes by handle", () => {
       useWorkflowStore.setState({
         nodes: [
-          {
-            id: "voice_1",
-            type: "voice-design",
-            position: { x: 0, y: 0 },
-            data: {
-              label: "Voice Design",
-              generatedVoiceId: "voice_123",
-              generatedResults: [{ url: "https://cdn.example.com/voice-preview.mp3" }],
-              activeResultIndex: 0,
-            },
-          } as any,
-          {
-            id: "preview_1",
-            type: "preview",
-            position: { x: 200, y: 0 },
-            data: { label: "Preview", previewItems: [], itemOrder: [] },
-          } as any,
+          workflowNode("voice_1", "voice-design", {
+            label: "Voice Design",
+            generatedVoiceId: "voice_123",
+            generatedResults: [{ url: "https://cdn.example.com/voice-preview.mp3" }],
+            activeResultIndex: 0,
+          }),
+          workflowNode("preview_1", "preview", { label: "Preview", previewItems: [], itemOrder: [] }, { position: { x: 200, y: 0 } }),
         ],
       })
 
@@ -313,22 +294,12 @@ describe("useWorkflowStore advanced", () => {
       // column lookup misses; the rows[0][0] fallback must still surface "hello".
       useWorkflowStore.setState({
         nodes: [
-          {
-            id: "list_1",
-            type: "list",
-            position: { x: 0, y: 0 },
-            data: {
-              label: "List",
-              columns: [{ id: "a", handleId: "col_a", type: "text" }],
-              rows: [["hello"]],
-            },
-          } as any,
-          {
-            id: "preview_1",
-            type: "preview",
-            position: { x: 200, y: 0 },
-            data: { label: "Preview", previewItems: [], itemOrder: [] },
-          } as any,
+          workflowNode("list_1", "list", {
+            label: "List",
+            columns: [{ id: "a", handleId: "col_a", type: "text" }],
+            rows: [["hello"]],
+          }),
+          workflowNode("preview_1", "preview", { label: "Preview", previewItems: [], itemOrder: [] }, { position: { x: 200, y: 0 } }),
         ],
       })
 
@@ -351,27 +322,17 @@ describe("useWorkflowStore advanced", () => {
     it("auto-populates Preview from distinct sub-workflow output ports", () => {
       useWorkflowStore.setState({
         nodes: [
-          {
-            id: "sub_1",
-            type: "sub-workflow",
-            position: { x: 0, y: 0 },
-            data: {
-              label: "Sub Workflow",
-              outputResults: {
-                img_port: "https://cdn.example.com/preview.png",
-                txt_port: "hello world",
-              },
-              routeSnapshot: {
-                visibleOutputPortId: "img_port",
-              },
+          workflowNode("sub_1", "sub-workflow", {
+            label: "Sub Workflow",
+            outputResults: {
+              img_port: "https://cdn.example.com/preview.png",
+              txt_port: "hello world",
             },
-          } as any,
-          {
-            id: "preview_1",
-            type: "preview",
-            position: { x: 200, y: 0 },
-            data: { label: "Preview", previewItems: [], itemOrder: [] },
-          } as any,
+            routeSnapshot: {
+              visibleOutputPortId: "img_port",
+            },
+          }),
+          workflowNode("preview_1", "preview", { label: "Preview", previewItems: [], itemOrder: [] }, { position: { x: 200, y: 0 } }),
         ],
       })
 
@@ -404,8 +365,8 @@ describe("useWorkflowStore advanced", () => {
     it("triggers autoExecuteNode on the target when an edge is connected", () => {
       useWorkflowStore.setState({
         nodes: [
-          { id: "src_1", type: "text-prompt", position: { x: 0, y: 0 }, data: { label: "Source", generatedText: "hi" } } as any,
-          { id: "combine_1", type: "combine-text", position: { x: 200, y: 0 }, data: { label: "Combine" } } as any,
+          workflowNode("src_1", "text-prompt", { label: "Source", generatedText: "hi" }),
+          workflowNode("combine_1", "combine-text", { label: "Combine" }, { position: { x: 200, y: 0 } }),
         ],
       })
 
@@ -570,11 +531,11 @@ describe("useWorkflowStore advanced", () => {
       useWorkflowStore.getState().addNode("text-prompt", { x: 0, y: 0 })
       useWorkflowStore.getState().addNode("generate-image", { x: 200, y: 0 })
 
-      const snapshot = {
+      const snapshot: WorkflowSnapshot = {
         nodes: [
-          { id: "node_99", type: "text-prompt" as const, position: { x: 10, y: 20 }, data: { label: "Restored" } },
-        ] as any[],
-        edges: [] as any[],
+          workflowNode("node_99", "text-prompt", { label: "Restored" }, { position: { x: 10, y: 20 } }),
+        ],
+        edges: [],
         characterDefinitions: [],
         flowPromptTemplates: {},
         workflowName: "Restored Workflow",
@@ -590,12 +551,12 @@ describe("useWorkflowStore advanced", () => {
     })
 
     it("recalculates nextNodeId from max existing node IDs in snapshot", () => {
-      const snapshot = {
+      const snapshot: WorkflowSnapshot = {
         nodes: [
-          { id: "node_50", type: "text-prompt" as const, position: { x: 0, y: 0 }, data: { label: "A" } },
-          { id: "node_100", type: "text-prompt" as const, position: { x: 200, y: 0 }, data: { label: "B" } },
-        ] as any[],
-        edges: [] as any[],
+          workflowNode("node_50", "text-prompt", { label: "A" }),
+          workflowNode("node_100", "text-prompt", { label: "B" }, { position: { x: 200, y: 0 } }),
+        ],
+        edges: [],
         characterDefinitions: [],
         flowPromptTemplates: {},
         workflowName: "Snap",
@@ -612,9 +573,9 @@ describe("useWorkflowStore advanced", () => {
 
     it("restores characterDefinitions from the snapshot", () => {
       const charDef = { id: "char_1", name: "Hero", type: "description" as const, description: "The main hero" }
-      const snapshot = {
-        nodes: [] as any[],
-        edges: [] as any[],
+      const snapshot: WorkflowSnapshot = {
+        nodes: [],
+        edges: [],
         characterDefinitions: [charDef],
         flowPromptTemplates: { tmpl1: "test template" },
         workflowName: "CharSnap",
@@ -633,13 +594,13 @@ describe("useWorkflowStore advanced", () => {
   // ---------------------------------------------------------------
   describe("batchAddNodesAndEdges", () => {
     it("adds multiple nodes and edges at once", () => {
-      const newNodes = [
-        { id: "node_200", type: "text-prompt" as const, position: { x: 0, y: 0 }, data: { label: "A" } },
-        { id: "node_201", type: "generate-image" as const, position: { x: 200, y: 0 }, data: { label: "B" } },
-      ] as any[]
-      const newEdges = [
+      const newNodes: WorkflowNode[] = [
+        workflowNode("node_200", "text-prompt", { label: "A" }),
+        workflowNode("node_201", "generate-image", { label: "B" }, { position: { x: 200, y: 0 } }),
+      ]
+      const newEdges: WorkflowEdge[] = [
         { id: "e_batch", source: "node_200", target: "node_201" },
-      ] as any[]
+      ]
 
       useWorkflowStore.getState().batchAddNodesAndEdges(newNodes, newEdges)
 
@@ -652,9 +613,9 @@ describe("useWorkflowStore advanced", () => {
     it("appends to existing nodes and edges", () => {
       useWorkflowStore.getState().addNode("text-prompt", { x: 0, y: 0 })
 
-      const batchNodes = [
-        { id: "node_300", type: "generate-image" as const, position: { x: 200, y: 0 }, data: { label: "Batch" } },
-      ] as any[]
+      const batchNodes: WorkflowNode[] = [
+        workflowNode("node_300", "generate-image", { label: "Batch" }, { position: { x: 200, y: 0 } }),
+      ]
 
       useWorkflowStore.getState().batchAddNodesAndEdges(batchNodes, [])
 
@@ -662,9 +623,9 @@ describe("useWorkflowStore advanced", () => {
     })
 
     it("updates nextNodeId to avoid ID collisions after batch add", () => {
-      const batchNodes = [
-        { id: "node_500", type: "text-prompt" as const, position: { x: 0, y: 0 }, data: { label: "High ID" } },
-      ] as any[]
+      const batchNodes: WorkflowNode[] = [
+        workflowNode("node_500", "text-prompt", { label: "High ID" }),
+      ]
 
       useWorkflowStore.getState().batchAddNodesAndEdges(batchNodes, [])
 
@@ -695,10 +656,10 @@ describe("useWorkflowStore advanced", () => {
       //    is now stale/low relative to the live max suffix (8).
       useWorkflowStore.getState().reconcileFromRemote({
         nodes: [
-          { id: "node_3", type: "text-prompt", position: { x: 0, y: 0 }, data: { label: "Remote A" } },
-          { id: "node_8", type: "generate-image", position: { x: 200, y: 0 }, data: { label: "Remote B" } },
-        ] as any[],
-        edges: [] as any[],
+          workflowNode("node_3", "text-prompt", { label: "Remote A" }),
+          workflowNode("node_8", "generate-image", { label: "Remote B" }, { position: { x: 200, y: 0 } }),
+        ],
+        edges: [],
         updatedAt: new Date().toISOString(),
       })
 
@@ -730,8 +691,8 @@ describe("useWorkflowStore advanced", () => {
       // raw setNodes append — another path that never reseeds the counter).
       useWorkflowStore.setState({
         nodes: [
-          { id: "node_42", type: "text-prompt", position: { x: 0, y: 0 }, data: { label: "Stale" } },
-        ] as any[],
+          workflowNode("node_42", "text-prompt", { label: "Stale" }),
+        ],
       })
 
       useWorkflowStore.getState().addNode("text-prompt", { x: 100, y: 100 })
@@ -808,27 +769,22 @@ describe("useWorkflowStore advanced", () => {
   // ---------------------------------------------------------------
   describe("deleteEdge with fieldMappings", () => {
     it("cleans up fieldMappings on the target node when edge is deleted", () => {
-      const targetNode = {
-        id: "nodeB",
-        type: "generate-image",
-        position: { x: 200, y: 0 },
-        data: {
-          label: "Generate Image",
-          fieldMappings: {
-            prompt: { sourceNodeId: "nodeA", sourceField: "text" },
-            negativePrompt: { sourceNodeId: "nodeC", sourceField: "text" },
-          },
+      const targetNode = workflowNode("nodeB", "generate-image", {
+        label: "Generate Image",
+        fieldMappings: {
+          prompt: { sourceNodeId: "nodeA", sourceField: "text" },
+          negativePrompt: { sourceNodeId: "nodeC", sourceField: "text" },
         },
-      }
+      }, { position: { x: 200, y: 0 } })
       useWorkflowStore.setState({
         nodes: [
-          { id: "nodeA", type: "text-prompt", position: { x: 0, y: 0 }, data: { label: "A" } } as any,
-          targetNode as any,
-          { id: "nodeC", type: "text-prompt", position: { x: 0, y: 200 }, data: { label: "C" } } as any,
+          workflowNode("nodeA", "text-prompt", { label: "A" }),
+          targetNode,
+          workflowNode("nodeC", "text-prompt", { label: "C" }, { position: { x: 0, y: 200 } }),
         ],
         edges: [
-          { id: "e1", source: "nodeA", target: "nodeB" } as any,
-          { id: "e2", source: "nodeC", target: "nodeB" } as any,
+          { id: "e1", source: "nodeA", target: "nodeB" },
+          { id: "e2", source: "nodeC", target: "nodeB" },
         ],
       })
 
@@ -843,25 +799,20 @@ describe("useWorkflowStore advanced", () => {
     })
 
     it("preserves fieldMappings when there is still another edge from the same source", () => {
-      const targetNode = {
-        id: "nodeB",
-        type: "generate-image",
-        position: { x: 200, y: 0 },
-        data: {
-          label: "Generate Image",
-          fieldMappings: {
-            prompt: { sourceNodeId: "nodeA", sourceField: "text" },
-          },
+      const targetNode = workflowNode("nodeB", "generate-image", {
+        label: "Generate Image",
+        fieldMappings: {
+          prompt: { sourceNodeId: "nodeA", sourceField: "text" },
         },
-      }
+      }, { position: { x: 200, y: 0 } })
       useWorkflowStore.setState({
         nodes: [
-          { id: "nodeA", type: "text-prompt", position: { x: 0, y: 0 }, data: { label: "A" } } as any,
-          targetNode as any,
+          workflowNode("nodeA", "text-prompt", { label: "A" }),
+          targetNode,
         ],
         edges: [
-          { id: "e1", source: "nodeA", target: "nodeB" } as any,
-          { id: "e_dup", source: "nodeA", target: "nodeB" } as any,
+          { id: "e1", source: "nodeA", target: "nodeB" },
+          { id: "e_dup", source: "nodeA", target: "nodeB" },
         ],
       })
 
@@ -888,24 +839,19 @@ describe("useWorkflowStore advanced", () => {
     it("REGRESSION: clears loop column connectedSourceId even when parallel non-column edge survives", () => {
       useWorkflowStore.setState({
         nodes: [
-          { id: "sourceA", type: "text-prompt", position: { x: 0, y: 0 }, data: { label: "A" } } as any,
-          {
-            id: "loopB",
-            type: "list",
-            position: { x: 200, y: 0 },
-            data: {
-              label: "Loop",
-              columns: [{ handleId: "col1", connectedSourceId: "sourceA", connectedSourceHandle: "out" }],
-              rows: [],
-            },
-          } as any,
+          workflowNode("sourceA", "text-prompt", { label: "A" }),
+          workflowNode("loopB", "list", {
+            label: "Loop",
+            columns: [{ handleId: "col1", connectedSourceId: "sourceA", connectedSourceHandle: "out" }],
+            rows: [],
+          }, { position: { x: 200, y: 0 } }),
         ],
         edges: [
           // e1: column input wire — the one being deleted.
-          { id: "e1", source: "sourceA", sourceHandle: "out", target: "loopB", targetHandle: "col1_in" } as any,
+          { id: "e1", source: "sourceA", sourceHandle: "out", target: "loopB", targetHandle: "col1_in" },
           // e2: parallel wire to a non-column field. Triggers the
           // stillConnected guard if we only check (source, target) pairs.
-          { id: "e2", source: "sourceA", sourceHandle: "out", target: "loopB", targetHandle: "someField" } as any,
+          { id: "e2", source: "sourceA", sourceHandle: "out", target: "loopB", targetHandle: "someField" },
         ],
       })
 
@@ -936,25 +882,20 @@ describe("useWorkflowStore advanced", () => {
     it("removes all edges matching (node, handle, direction='target') AND cleans up fieldMappings", () => {
       useWorkflowStore.setState({
         nodes: [
-          { id: "nodeA", type: "text-prompt", position: { x: 0, y: 0 }, data: { label: "A" } } as any,
-          { id: "nodeC", type: "text-prompt", position: { x: 0, y: 200 }, data: { label: "C" } } as any,
-          {
-            id: "nodeB",
-            type: "generate-image",
-            position: { x: 200, y: 0 },
-            data: {
-              label: "GI",
-              fieldMappings: {
-                prompt: { sourceNodeId: "nodeA", sourceField: "text" },
-                seed: { sourceNodeId: "nodeC", sourceField: "text" },
-              },
+          workflowNode("nodeA", "text-prompt", { label: "A" }),
+          workflowNode("nodeC", "text-prompt", { label: "C" }, { position: { x: 0, y: 200 } }),
+          workflowNode("nodeB", "generate-image", {
+            label: "GI",
+            fieldMappings: {
+              prompt: { sourceNodeId: "nodeA", sourceField: "text" },
+              seed: { sourceNodeId: "nodeC", sourceField: "text" },
             },
-          } as any,
+          }, { position: { x: 200, y: 0 } }),
         ],
         edges: [
-          { id: "e1", source: "nodeA", target: "nodeB", targetHandle: "prompt" } as any,
-          { id: "e2", source: "nodeC", target: "nodeB", targetHandle: "prompt" } as any,
-          { id: "e_other", source: "nodeC", target: "nodeB", targetHandle: "negative" } as any,
+          { id: "e1", source: "nodeA", target: "nodeB", targetHandle: "prompt" },
+          { id: "e2", source: "nodeC", target: "nodeB", targetHandle: "prompt" },
+          { id: "e_other", source: "nodeC", target: "nodeB", targetHandle: "negative" },
         ],
       })
 
@@ -979,29 +920,19 @@ describe("useWorkflowStore advanced", () => {
       // Cleanup applies to TARGET nodes whose source is now fully removed.
       useWorkflowStore.setState({
         nodes: [
-          { id: "nodeA", type: "text-prompt", position: { x: 0, y: 0 }, data: { label: "A" } } as any,
-          {
-            id: "nodeB",
-            type: "generate-image",
-            position: { x: 200, y: 0 },
-            data: {
-              label: "GI",
-              fieldMappings: { prompt: { sourceNodeId: "nodeA", sourceField: "text" } },
-            },
-          } as any,
-          {
-            id: "nodeC",
-            type: "generate-image",
-            position: { x: 400, y: 0 },
-            data: {
-              label: "GI2",
-              fieldMappings: { prompt: { sourceNodeId: "nodeA", sourceField: "text" } },
-            },
-          } as any,
+          workflowNode("nodeA", "text-prompt", { label: "A" }),
+          workflowNode("nodeB", "generate-image", {
+            label: "GI",
+            fieldMappings: { prompt: { sourceNodeId: "nodeA", sourceField: "text" } },
+          }, { position: { x: 200, y: 0 } }),
+          workflowNode("nodeC", "generate-image", {
+            label: "GI2",
+            fieldMappings: { prompt: { sourceNodeId: "nodeA", sourceField: "text" } },
+          }, { position: { x: 400, y: 0 } }),
         ],
         edges: [
-          { id: "e1", source: "nodeA", sourceHandle: "out", target: "nodeB", targetHandle: "prompt" } as any,
-          { id: "e2", source: "nodeA", sourceHandle: "out", target: "nodeC", targetHandle: "prompt" } as any,
+          { id: "e1", source: "nodeA", sourceHandle: "out", target: "nodeB", targetHandle: "prompt" },
+          { id: "e2", source: "nodeA", sourceHandle: "out", target: "nodeC", targetHandle: "prompt" },
         ],
       })
 
@@ -1019,9 +950,9 @@ describe("useWorkflowStore advanced", () => {
     })
 
     it("is a no-op when no edges match (no spurious state changes)", () => {
-      const before = {
-        nodes: [{ id: "nodeA", type: "text-prompt", position: { x: 0, y: 0 }, data: { label: "A" } } as any],
-        edges: [{ id: "e1", source: "nodeA", target: "nodeB", targetHandle: "prompt" } as any],
+      const before: Pick<WorkflowState, "nodes" | "edges"> = {
+        nodes: [workflowNode("nodeA", "text-prompt", { label: "A" })],
+        edges: [{ id: "e1", source: "nodeA", target: "nodeB", targetHandle: "prompt" }],
       }
       useWorkflowStore.setState(before)
 
@@ -1038,20 +969,17 @@ describe("useWorkflowStore advanced", () => {
       // are gone in one synchronous call (the user-visible behavior).
       useWorkflowStore.setState({
         nodes: [
-          { id: "tgt", type: "generate-image", position: { x: 0, y: 0 }, data: { label: "GI", fieldMappings: {} } } as any,
-          ...Array.from({ length: 5 }, (_, i) => ({
-            id: `src${i}`,
-            type: "text-prompt",
-            position: { x: 0, y: i * 100 },
-            data: { label: `S${i}` },
-          })) as any[],
+          workflowNode("tgt", "generate-image", { label: "GI", fieldMappings: {} }),
+          ...Array.from({ length: 5 }, (_, i) =>
+            workflowNode(`src${i}`, "text-prompt", { label: `S${i}` }, { position: { x: 0, y: i * 100 } }),
+          ),
         ],
-        edges: Array.from({ length: 5 }, (_, i) => ({
+        edges: Array.from({ length: 5 }, (_, i): WorkflowEdge => ({
           id: `e${i}`,
           source: `src${i}`,
           target: "tgt",
           targetHandle: "prompt",
-        })) as any[],
+        })),
       })
 
       useWorkflowStore.getState().disconnectAllHandleEdges("tgt", "prompt", "target")
@@ -1065,22 +993,17 @@ describe("useWorkflowStore advanced", () => {
       // when a column's _in edge goes away — the batched version must too.
       useWorkflowStore.setState({
         nodes: [
-          { id: "src", type: "text-prompt", position: { x: 0, y: 0 }, data: { label: "S" } } as any,
-          {
-            id: "loop",
-            type: "list",
-            position: { x: 200, y: 0 },
-            data: {
-              label: "Loop",
-              columns: [{ handleId: "col1", connectedSourceId: "src", connectedSourceHandle: "out" }],
-              rows: [],
-            },
-          } as any,
+          workflowNode("src", "text-prompt", { label: "S" }),
+          workflowNode("loop", "list", {
+            label: "Loop",
+            columns: [{ handleId: "col1", connectedSourceId: "src", connectedSourceHandle: "out" }],
+            rows: [],
+          }, { position: { x: 200, y: 0 } }),
         ],
         edges: [
           // Match the `col1_in` pattern that loopColInputHandle creates so
           // the targetHandle.endsWith("_in") guard fires.
-          { id: "e1", source: "src", sourceHandle: "out", target: "loop", targetHandle: "col1_in" } as any,
+          { id: "e1", source: "src", sourceHandle: "out", target: "loop", targetHandle: "col1_in" },
         ],
       })
 
@@ -1105,25 +1028,20 @@ describe("useWorkflowStore advanced", () => {
     it("REGRESSION: clears loop column connectedSourceId even when parallel non-column edge survives (batched)", () => {
       useWorkflowStore.setState({
         nodes: [
-          { id: "srcA", type: "text-prompt", position: { x: 0, y: 0 }, data: { label: "A" } } as any,
-          {
-            id: "loopB",
-            type: "list",
-            position: { x: 200, y: 0 },
-            data: {
-              label: "Loop",
-              columns: [{ handleId: "col1", connectedSourceId: "srcA", connectedSourceHandle: "out" }],
-              rows: [],
-            },
-          } as any,
+          workflowNode("srcA", "text-prompt", { label: "A" }),
+          workflowNode("loopB", "list", {
+            label: "Loop",
+            columns: [{ handleId: "col1", connectedSourceId: "srcA", connectedSourceHandle: "out" }],
+            rows: [],
+          }, { position: { x: 200, y: 0 } }),
         ],
         edges: [
           // e1: column input wire — the one being removed by disconnectAll.
-          { id: "e1", source: "srcA", sourceHandle: "out", target: "loopB", targetHandle: "col1_in" } as any,
+          { id: "e1", source: "srcA", sourceHandle: "out", target: "loopB", targetHandle: "col1_in" },
           // e2: parallel wire to a non-column field on the SAME node pair.
           // The (srcA, loopB) pair survives — old code skipped column
           // cleanup entirely.
-          { id: "e2", source: "srcA", sourceHandle: "out", target: "loopB", targetHandle: "someField" } as any,
+          { id: "e2", source: "srcA", sourceHandle: "out", target: "loopB", targetHandle: "someField" },
         ],
       })
 
@@ -1152,28 +1070,23 @@ describe("useWorkflowStore advanced", () => {
     it("REGRESSION: clears BOTH loop column ref AND fieldMappings when a single _in edge is the only wire", () => {
       useWorkflowStore.setState({
         nodes: [
-          { id: "srcA", type: "text-prompt", position: { x: 0, y: 0 }, data: { label: "A" } } as any,
-          {
-            id: "loopB",
-            type: "list",
-            position: { x: 200, y: 0 },
-            data: {
-              label: "Loop",
-              // Loop holds both: a column referencing srcA via `_in`...
-              columns: [{ handleId: "col1", connectedSourceId: "srcA", connectedSourceHandle: "out" }],
-              rows: [],
-              // ...AND a fieldMappings entry keyed by sourceNodeId.
-              fieldMappings: {
-                someParam: { sourceNodeId: "srcA", sourceField: "text" },
-              },
+          workflowNode("srcA", "text-prompt", { label: "A" }),
+          workflowNode("loopB", "list", {
+            label: "Loop",
+            // Loop holds both: a column referencing srcA via `_in`...
+            columns: [{ handleId: "col1", connectedSourceId: "srcA", connectedSourceHandle: "out" }],
+            rows: [],
+            // ...AND a fieldMappings entry keyed by sourceNodeId.
+            fieldMappings: {
+              someParam: { sourceNodeId: "srcA", sourceField: "text" },
             },
-          } as any,
+          }, { position: { x: 200, y: 0 } }),
         ],
         edges: [
           // SINGLE edge — its removal triggers both arms:
           //   - isLoopColumnEdge=true (handle ends with "_in")
           //   - stillConnected=false (no parallel wires)
-          { id: "e1", source: "srcA", sourceHandle: "out", target: "loopB", targetHandle: "col1_in" } as any,
+          { id: "e1", source: "srcA", sourceHandle: "out", target: "loopB", targetHandle: "col1_in" },
         ],
       })
 

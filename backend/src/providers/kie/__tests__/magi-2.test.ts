@@ -8,7 +8,7 @@ import { videoProviderFoldsLoneEndFrame, VIDEO_REF_LIMITS_BY_PROVIDER } from "@n
 import {
   buildMagi2Request,
   magi2CostUsd,
-  magi2Seed,
+  seatMagi2Inputs,
   magi2FrameAspect,
   magi2NamesShape,
   resolveMagi2Aspect,
@@ -98,13 +98,20 @@ describe("MAGI-2 request bodies (magi-2.ts)", () => {
     expect((input.reference_audio_urls as string[]).length).toBe(5)
   })
 
-  it("sound is on unless turned off, and a seed is sent only inside 0-2147483647", () => {
+  it("sound is on unless turned off, and no body ever carries a seed (the model is offered without one)", () => {
     expect(buildMagi2Request({ prompt: "p", durationSec: 5, sound: false }).input.generate_audio).toBe(false)
     expect(buildMagi2Request({ prompt: "p", durationSec: 5, generateAudio: false }).input.generate_audio).toBe(false)
-    expect(buildMagi2Request({ prompt: "p", durationSec: 5, seed: 42 }).input.seed).toBe(42)
-    expect(buildMagi2Request({ prompt: "p", durationSec: 5, seed: -1 }).input).not.toHaveProperty("seed")
-    expect(magi2Seed(2147483648)).toBeUndefined()
-    expect(magi2Seed(1.5)).toBeUndefined()
+    // A seed the caller still sends (an API body, a saved node) is not a builder argument at all.
+    const seeded = { prompt: "p", durationSec: 5, seed: 42 } as Parameters<typeof buildMagi2Request>[0]
+    expect(buildMagi2Request(seeded).input).not.toHaveProperty("seed")
+    expect(buildMagi2Request({ ...seeded, startFrameUrl: img(1) }).input).not.toHaveProperty("seed")
+    expect(buildMagi2Request({ ...seeded, referenceImageUrls: [img(1)] }).input).not.toHaveProperty("seed")
+    for (const fields of [MAGI_2_TEXT_TO_VIDEO_FIELDS, MAGI_2_IMAGE_TO_VIDEO_FIELDS, MAGI_2_REFERENCE_TO_VIDEO_FIELDS]) {
+      expect(fields as readonly string[]).not.toContain("seed")
+    }
+    expect(getModel("magi-2")?.noSeed).toBe(true)
+    expect(KIE_VIDEO_MODELS["magi-2"]?.omitSeed).toBe(true)
+    expect(KIE_TEXT_TO_VIDEO_MODELS["magi-2"]?.omitSeed).toBe(true)
   })
 
   it("an empty prompt is sent as the default text, and a reference run's prompt stays inside the cap", () => {
@@ -204,5 +211,62 @@ describe("MAGI-2 render budget", () => {
     expect(longRenderPollAttempts("seedance-2-5", { resolution: "1080p", duration: 30 }, MAX_POLL_ATTEMPTS_VIDEO)).toBe(MAX_POLL_ATTEMPTS_VIDEO)
     expect(longRenderPollAttempts("wan-3", { resolution: "1080p", duration: 30 }, MAX_POLL_ATTEMPTS_VIDEO)).toBe(MAX_POLL_ATTEMPTS_VIDEO)
     expect(providerKindForVideoModel("wan-3", { resolution: "1080p", duration: 30 })).toBe("kie-standard")
+  })
+})
+
+describe("MAGI-2 on the alternate route: frames join the reference images (decided 2026-11-30)", () => {
+  const routed = (args: Omit<Parameters<typeof buildMagi2Request>[0], "framesAsReferences">) => buildMagi2Request({ ...args, framesAsReferences: true })
+
+  it("a lone first frame is sent as the one reference image, named as the opening frame — never as a frame", () => {
+    const { model, input } = routed({ prompt: "walks", durationSec: 8, startFrameUrl: img(1) })
+    expect(model).toBe(MAGI_2_REFERENCE_TO_VIDEO_MODEL)
+    expect(input.reference_image_urls).toEqual([img(1)])
+    expect(input).not.toHaveProperty("first_frame_url")
+    expect(input).not.toHaveProperty("last_frame_url")
+    expect(String(input.prompt)).toMatch(/^walks\n\n.*opening/)
+    expect(input).toMatchObject({ duration: 8, resolution: "1080p", generate_audio: true, aspect_ratio: "16:9" })
+    keysWithin(input, MAGI_2_REFERENCE_TO_VIDEO_FIELDS)
+  })
+
+  it("a first and last frame both join the images (opening then closing), the way frames join beside references", () => {
+    const { model, input } = routed({ prompt: "walks", durationSec: 8, startFrameUrl: img(1), endFrameUrl: img(2) })
+    expect(model).toBe(MAGI_2_REFERENCE_TO_VIDEO_MODEL)
+    expect(input.reference_image_urls).toEqual([img(1), img(2)])
+    expect(String(input.prompt)).toMatch(/opening/)
+    expect(String(input.prompt)).toMatch(/closing/)
+    // The same frames beside a reference are seated by the same rule, after the caller's own image.
+    const withRef = routed({ prompt: "walks", durationSec: 8, startFrameUrl: img(1), endFrameUrl: img(2), referenceImageUrls: [img(7)] })
+    expect(withRef.input.reference_image_urls).toEqual([img(7), img(1), img(2)])
+  })
+
+  it("a lone last frame keeps its closing-frame line, as on the default route", () => {
+    const def = buildMagi2Request({ prompt: "ends here", durationSec: 5, endFrameUrl: img(3) })
+    expect(routed({ prompt: "ends here", durationSec: 5, endFrameUrl: img(3) })).toEqual(def)
+    expect(String(def.input.prompt)).toMatch(/closing/)
+  })
+
+  it("a reference-frame run follows the measured frame's shape when no ratio is named, like any reference run", () => {
+    expect(routed({ prompt: "p", durationSec: 5, startFrameUrl: img(1), frameAspectRatio: "9:16" }).input.aspect_ratio).toBe("9:16")
+    expect(routed({ prompt: "p", durationSec: 5, startFrameUrl: img(1), frameAspectRatio: "9:16", aspectRatio: "21:9" }).input.aspect_ratio).toBe("21:9")
+  })
+
+  it("text runs and runs with references are the default request exactly; the default route's frame body is unchanged", () => {
+    const text = { prompt: "a fox", durationSec: 5, aspectRatio: "9:16" }
+    expect(routed(text)).toEqual(buildMagi2Request(text))
+    const refs = { prompt: "p", durationSec: 6, startFrameUrl: img(9), referenceImageUrls: [img(1)], referenceAudioUrls: ["https://cdn.example/a.mp3"] }
+    expect(routed(refs)).toEqual(buildMagi2Request(refs))
+    // Default route: still the exact first frame.
+    expect(buildMagi2Request({ prompt: "walks", durationSec: 8, startFrameUrl: img(1) }).model).toBe(MAGI_2_IMAGE_TO_VIDEO_MODEL)
+  })
+
+  it("seatMagi2Inputs is the one rule: frames only move with framesAsReferences, and only when no reference already seated them", () => {
+    expect(seatMagi2Inputs({ firstFrameUrl: img(1) }).mode).toBe("first-frame")
+    expect(seatMagi2Inputs({ firstFrameUrl: img(1) }, { framesAsReferences: true })).toMatchObject({ mode: "reference", referenceImageUrls: [img(1)] })
+    expect(seatMagi2Inputs({}, { framesAsReferences: true }).mode).toBe("first-frame")
+    expect(seatMagi2Inputs({}, { framesAsReferences: true }).referenceImageUrls).toEqual([])
+    // 10 caller images and a frame: the frame is kept and the last caller image dropped, as beside references.
+    const full = seatMagi2Inputs({ firstFrameUrl: img(99), refImageUrls: Array.from({ length: 10 }, (_, i) => img(i)) }, { framesAsReferences: true })
+    expect(full.referenceImageUrls.at(-1)).toBe(img(99))
+    expect(full.droppedRefImages).toBe(1)
   })
 })

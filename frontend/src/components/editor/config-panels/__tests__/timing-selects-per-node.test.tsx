@@ -21,6 +21,7 @@
  */
 import { describe, it, expect, vi } from "vitest"
 import { render, screen } from "@testing-library/react"
+import type { ComponentProps, ComponentType } from "react"
 import {
   TRANSITION_POSITIONS,
   TRANSITION_DURATIONS,
@@ -31,17 +32,17 @@ import {
   CHARACTER_MOTION_POSITIONS,
   CHARACTER_MOTION_PACES,
 } from "@nodaro/prompts/pickers"
-import type { WorkflowNode } from "@/types/nodes"
+import type { CharacterFxData, CharacterMotionData, TransitionData } from "@/types/nodes"
+import type { ConfigProps } from "../types"
+import type * as SelectUi from "@/components/ui/select"
+
+const { configProps, dataFactory, workflowNode, workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
 
 // The only store consumer in this tree is the preview's hint-mode toggle.
 vi.mock("@/hooks/use-workflow-store", () => {
   const noop = () => {}
   return {
-    useWorkflowStore: Object.assign(
-      (selector: (s: Record<string, unknown>) => unknown) =>
-        selector({ updateNode: noop, updateNodeData: noop }),
-      { getState: () => ({ updateNode: noop, updateNodeData: noop }) },
-    ),
+    useWorkflowStore: workflowStore({ updateNode: noop, updateNodeData: noop }),
   }
 })
 
@@ -63,12 +64,12 @@ vi.mock("@/lib/picker-ui", async (importOriginal) => ({
 // without pointer events). Flatten it so every option — with the `title` the
 // panel puts its catalog description into — is in the DOM.
 vi.mock("@/components/ui/select", () => ({
-  Select: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
-  SelectContent: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
-  SelectItem: ({ children, value, title }: { children?: React.ReactNode; value: string; title?: string }) => (
+  Select: ({ children }: ComponentProps<typeof SelectUi.Select>) => <div>{children}</div>,
+  SelectContent: ({ children }: ComponentProps<typeof SelectUi.SelectContent>) => <div>{children}</div>,
+  SelectItem: ({ children, value, title }: ComponentProps<typeof SelectUi.SelectItem>) => (
     <option value={value} title={title}>{children}</option>
   ),
-  SelectTrigger: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  SelectTrigger: ({ children }: ComponentProps<typeof SelectUi.SelectTrigger>) => <div>{children}</div>,
   SelectValue: () => <span />,
 }))
 
@@ -83,25 +84,24 @@ const CHARACTER_FX_TIMING: TimingCatalogs = [CHARACTER_FX_POSITIONS, CHARACTER_F
 
 const FIELDS = ["Position", "Duration", "Intensity"] as const
 
-function renderPanel(
-  Panel: React.ComponentType<any>,
+/** Renders `Panel` over `data` inside its node's preview context. `data` is checked against the panel's own data type. */
+function renderPanel<T extends Record<string, unknown>>(
+  Panel: ComponentType<ConfigProps<T>>,
   type: "transition" | "character-fx" | "character-motion",
-  data: Record<string, unknown>,
+  data: NoInfer<T>,
 ) {
-  const node = { id: `${type}-1`, type, position: { x: 0, y: 0 }, data } as unknown as WorkflowNode
+  const node = workflowNode(`${type}-1`, type, data)
   return render(
     <ParameterPreviewContext.Provider value={{ node, nodes: [node], edges: [] }}>
-      <Panel
-        data={data as never}
-        onUpdate={() => {}}
-        sources={[]}
-        fieldMappings={{}}
-        onMapField={() => {}}
-        nodes={[node]}
-      />
+      <Panel {...configProps(data, { nodes: [node] })} />
     </ParameterPreviewContext.Provider>,
   )
 }
+
+// Each panel's data: its node's defaultData label and pick, which every case overrides.
+const transition = dataFactory<TransitionData>({ label: "Transition", transition: "auto" })
+const characterFx = dataFactory<CharacterFxData>({ label: "Character FX", characterFx: "auto" })
+const characterMotion = dataFactory<CharacterMotionData>({ label: "Character Motion", characterMotion: "auto" })
 
 /** What each named dropdown rendered: `{ value, label, title }` per option, in
  *  the order of `fields` (Position / Duration / Intensity by default). Located
@@ -143,7 +143,7 @@ describe("timing dropdowns render each node's OWN catalogs", () => {
 
   it("Transition renders the transition timing catalogs", () => {
     // A transition that is not a cut: a cut offers fewer levers (transition-config-blend.test.tsx).
-    renderPanel(TransitionConfig, "transition", { transition: "cross-dissolve" })
+    renderPanel(TransitionConfig, "transition", transition({ transition: "cross-dissolve" }))
     expect(renderedTiming()).toEqual(expectedTiming(TRANSITION_TIMING))
   })
 
@@ -151,7 +151,7 @@ describe("timing dropdowns render each node's OWN catalogs", () => {
     // The debt the transition pass left: both panels read one constant built
     // from TRANSITION_*. Pointing this panel back at it fails here on the
     // position and duration tooltips.
-    renderPanel(CharacterFxConfig, "character-fx", { characterFx: "werewolf" })
+    renderPanel(CharacterFxConfig, "character-fx", characterFx({ characterFx: "werewolf" }))
     const rendered = renderedTiming()
     expect(rendered).toEqual(expectedTiming(CHARACTER_FX_TIMING))
     expect(rendered).not.toEqual(expectedTiming(TRANSITION_TIMING))
@@ -160,7 +160,7 @@ describe("timing dropdowns render each node's OWN catalogs", () => {
   it("both panels lead every dropdown with the no-op `auto` and bind the stored value", () => {
     // `auto` is the default the panel falls back to when the field is unset;
     // it must be the first option of every scale on both nodes.
-    renderPanel(CharacterFxConfig, "character-fx", { characterFx: "werewolf", position: "full" })
+    renderPanel(CharacterFxConfig, "character-fx", characterFx({ characterFx: "werewolf", position: "full" }))
     for (const column of renderedTiming()) {
       expect(column[0]?.value).toBe("auto")
     }
@@ -171,7 +171,7 @@ describe("Character Motion renders its own two timing catalogs", () => {
   const MOTION_FIELDS = ["Position", "Pace"] as const
 
   it("Position and Pace show the character-motion rows with their own tooltips", () => {
-    renderPanel(CharacterMotionConfig, "character-motion", { characterMotion: "wave-hello" })
+    renderPanel(CharacterMotionConfig, "character-motion", characterMotion({ characterMotion: "wave-hello" }))
     expect(renderedTiming(MOTION_FIELDS)).toEqual(
       [CHARACTER_MOTION_POSITIONS, CHARACTER_MOTION_PACES].map((rows) =>
         rows.map((o) => ({ value: o.id, label: o.label, title: o.description })),
@@ -184,7 +184,7 @@ describe("Character Motion renders its own two timing catalogs", () => {
   })
 
   it("renders no Duration or Intensity dropdown", () => {
-    renderPanel(CharacterMotionConfig, "character-motion", { characterMotion: "wave-hello" })
+    renderPanel(CharacterMotionConfig, "character-motion", characterMotion({ characterMotion: "wave-hello" }))
     expect(screen.queryAllByText("Duration").filter((el) => el.tagName === "LABEL")).toEqual([])
     expect(screen.queryAllByText("Intensity").filter((el) => el.tagName === "LABEL")).toEqual([])
   })

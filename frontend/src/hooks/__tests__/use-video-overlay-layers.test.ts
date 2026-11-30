@@ -201,8 +201,6 @@ describe("useVideoOverlayLayers — layouts", () => {
     const v = view()
     return { base: v.stage.base?.drawn, items: v.stage.items.map((i) => i?.drawn) }
   }
-  /** The run's verdict on the node as stored now (the canvas run and the DAG assemble the same request). */
-  const verdict = () => validateVideoOverlayRequest(view().request)
 
   it("a card drag under video-bottom: the layout turns Custom, the base stays on the bottom edge", () => {
     const result = setup({ outputAspect: "9:16", layout: "video-bottom", layers: [CARD] })

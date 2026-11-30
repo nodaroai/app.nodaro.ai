@@ -2,7 +2,7 @@
 
 import { listingCeilingCredits } from "@/lib/listing-price"
 import { useCallback, useMemo, useEffect, useRef, useState } from "react"
-import { Puzzle, RefreshCw } from "lucide-react"
+import { Puzzle } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Label } from "@/components/ui/label"
 import { Input } from "@/components/ui/input"

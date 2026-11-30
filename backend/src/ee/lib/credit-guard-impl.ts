@@ -4,6 +4,7 @@
 // at runtime.
 
 import { admitRoutedVideo } from "../billing/video-route-admission.js"
+import { isRoutablePriceId } from "../../lib/video-route-policy.js"
 import type { FastifyRequest, FastifyReply } from "fastify"
 import { CreditsService, PriceNotConfiguredError, getModelCreditCostFromDB, checkRunSetCredits, DEPLOYMENT_OUT_OF_CREDITS, type ReserveResult, type CreditProfile, type StorageProfile } from "../billing/credits.js"
 import { supabase } from "../../lib/supabase.js"
@@ -480,7 +481,7 @@ export function creditGuardImpl(
         ? { ...(profile as CreditProfile), subscription_credits: ((profile as CreditProfile).subscription_credits ?? 0) + pendingCover.cover }
         : (profile as CreditProfile)
       let preflightCredits = computedCreditOverride
-      if (!batchIds && !opts?.checkOnly && modelIdentifier.startsWith("seedance-2")) {
+      if (!batchIds && !opts?.checkOnly && isRoutablePriceId(modelIdentifier)) {
         const { videoPreflightQuote } = await import("../billing/video-route-preflight.js")
         const routed = await videoPreflightQuote(req, modelIdentifier, routeName, opts?.routedVideoInput)
         if (routed) preflightCredits = routed.price + (routed.withAddons ? await routedAddonCredits(req, modelIdentifier) : 0)

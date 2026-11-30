@@ -6,13 +6,13 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const mockUpdateNodeData = vi.fn()
 const mockDeleteNode = vi.fn()
-const mockBatchAddNodesAndEdges = vi.fn()
+const mockBatchAddNodesAndEdges = vi.fn<WorkflowState["batchAddNodesAndEdges"]>()
 const mockToastError = vi.fn()
 const mockToastSuccess = vi.fn()
 const mockToastInfo = vi.fn()
 const mockExecuteNode = vi.fn()
-let mockNodes: any[] = []
-let mockEdges: any[] = []
+let mockNodes: WorkflowNode[] = []
+let mockEdges: WorkflowEdge[] = []
 
 vi.mock("sonner", () => ({
   toast: {
@@ -51,6 +51,10 @@ import {
   handleCreateNodesFromWriter,
   handleRunAllWriterImageNodes,
 } from "../ai-writer-handlers"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
+import type { SceneNodeType, WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { workflowEdge, workflowNode } from "@/test-utils/typed-mocks"
+import { executionContext, pollIntervals, retiredNodeType } from "@/test-utils/typed-mocks-workflow-editor"
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -58,11 +62,11 @@ import {
 
 function makeNode(
   id: string,
-  type: string,
+  type: SceneNodeType,
   data: Record<string, unknown> = {},
   position: { x: number; y: number } = { x: 0, y: 0 },
-): any {
-  return { id, type, data: { label: type, ...data }, position }
+): WorkflowNode {
+  return workflowNode(id, type, data, { position })
 }
 
 function makeEdge(
@@ -70,42 +74,27 @@ function makeEdge(
   target: string,
   sourceHandle = "out",
   targetHandle = "in",
-): any {
-  return {
-    id: `${source}->${target}`,
-    source,
-    target,
-    sourceHandle,
-    targetHandle,
-  }
+): WorkflowEdge {
+  return workflowEdge(source, target, { sourceHandle, targetHandle })
 }
 
 function makeWriterNode(
   id: string,
   data: Record<string, unknown> = {},
   position: { x: number; y: number } = { x: 100, y: 100 },
-): any {
-  return makeNode(id, "ai-writer", data, position)
+): WorkflowNode {
+  return makeNode(id, retiredNodeType("ai-writer"), data, position)
 }
 
-function makeCtx(): any {
-  return {
-    userId: "u1",
-    projectId: "p1",
-    trackInterval: (i: any) => i,
-    untrackInterval: vi.fn(),
-    save: vi.fn(),
-    setIsRunning: vi.fn(),
-    isWorkflowStale: () => false,
-    isStorageError: () => false,
-    setShowStorageExceeded: vi.fn(),
-    setStorageExceededData: vi.fn(),
-    setShowInsufficientCredits: vi.fn(),
-  }
-}
+const makeCtx = executionContext
 
-function makePollIntervalsRef(): any {
-  return { current: new Set() }
+const makePollIntervalsRef = pollIntervals
+
+/** A created node's prompt; fails the test when it has none. */
+function promptOf(node: WorkflowNode): string {
+  const { prompt } = node.data
+  if (typeof prompt !== "string") throw new Error(`node ${node.id} has no prompt`)
+  return prompt
 }
 
 // ---------------------------------------------------------------------------
@@ -218,7 +207,7 @@ describe("handleCreateNodesFromWriter", () => {
     handleCreateNodesFromWriter("w1")
 
     const [, newEdges] = mockBatchAddNodesAndEdges.mock.calls[0]
-    const writerEdges = newEdges.filter((e: any) => e.source === "w1")
+    const writerEdges = newEdges.filter((e) => e.source === "w1")
     expect(writerEdges).toHaveLength(2)
     for (const edge of writerEdges) {
       expect(edge.sourceHandle).toBe("text")
@@ -236,7 +225,7 @@ describe("handleCreateNodesFromWriter", () => {
     handleCreateNodesFromWriter("w1")
 
     const [, newEdges] = mockBatchAddNodesAndEdges.mock.calls[0]
-    const faceEdges = newEdges.filter((e: any) => e.source === "face_1")
+    const faceEdges = newEdges.filter((e) => e.source === "face_1")
     expect(faceEdges).toHaveLength(2)
     for (const edge of faceEdges) {
       expect(edge.sourceHandle).toBe("faceRef")
@@ -254,7 +243,7 @@ describe("handleCreateNodesFromWriter", () => {
     handleCreateNodesFromWriter("w1")
 
     const [, newEdges] = mockBatchAddNodesAndEdges.mock.calls[0]
-    const faceEdges = newEdges.filter((e: any) => e.source === "face_1")
+    const faceEdges = newEdges.filter((e) => e.source === "face_1")
     expect(faceEdges).toHaveLength(1)
   })
 
@@ -266,7 +255,7 @@ describe("handleCreateNodesFromWriter", () => {
 
     const [newNodes] = mockBatchAddNodesAndEdges.mock.calls[0]
     expect(newNodes[0].data.prompt).toHaveLength(1503) // 1500 + "..."
-    expect(newNodes[0].data.prompt.endsWith("...")).toBe(true)
+    expect(promptOf(newNodes[0]).endsWith("...")).toBe(true)
   })
 
   it("calls batchAddNodesAndEdges and updates writer with createdNodeIds", () => {
@@ -277,7 +266,7 @@ describe("handleCreateNodesFromWriter", () => {
 
     expect(mockBatchAddNodesAndEdges).toHaveBeenCalledTimes(1)
     const [newNodes] = mockBatchAddNodesAndEdges.mock.calls[0]
-    const createdIds = newNodes.map((n: any) => n.id)
+    const createdIds = newNodes.map((n) => n.id)
 
     expect(mockUpdateNodeData).toHaveBeenCalledWith("node_1", {
       createdNodeIds: createdIds,
@@ -327,11 +316,11 @@ describe("handleCreateNodesFromWriter", () => {
     handleCreateNodesFromWriter("w1")
 
     const [, newEdges] = mockBatchAddNodesAndEdges.mock.calls[0]
-    const uploadEdges = newEdges.filter((e: any) => e.source === "upload_1")
+    const uploadEdges = newEdges.filter((e) => e.source === "upload_1")
     expect(uploadEdges).toHaveLength(1)
     expect(uploadEdges[0].sourceHandle).toBe("image")
 
-    const charEdges = newEdges.filter((e: any) => e.source === "char_1")
+    const charEdges = newEdges.filter((e) => e.source === "char_1")
     expect(charEdges).toHaveLength(1)
     expect(charEdges[0].sourceHandle).toBe("characterRef")
   })
@@ -463,7 +452,10 @@ describe("handleRunAllWriterImageNodes", () => {
     ]
     const ctx = makeCtx()
     const pollRef = makePollIntervalsRef()
-    pollRef.current.add(123)
+    // A poll still running. Only its handle is needed (the run counts the set), so the interval is cleared at once.
+    const livePoll = setInterval(() => {}, 60_000)
+    clearInterval(livePoll)
+    pollRef.current.add(livePoll)
 
     await handleRunAllWriterImageNodes("w1", ctx, pollRef)
 

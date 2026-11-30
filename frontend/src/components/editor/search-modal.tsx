@@ -118,7 +118,7 @@ export function SearchModal({ open, onClose }: SearchModalProps) {
         // `is_default` (migration 119) is not in the generated DB types yet — same
         // untyped read the projects store does via `select("*")`.
         projects: ((projectsData || []) as unknown) as Project[],
-        workflows: (workflowsData || []).map((w: any) => ({
+        workflows: (workflowsData || []).map((w) => ({
           ...w,
           project_name: w.projects?.name,
         })) as Workflow[],

@@ -5,11 +5,18 @@
 // quality, quoting every preview at the final's price.
 import { describe, it, expect, vi, afterEach } from "vitest"
 import { render, cleanup } from "@testing-library/react"
+import type { ComponentProps } from "react"
+import type * as BaseNodeModule from "../base-node"
+import type * as RunNodeButtonModule from "../run-node-button"
+import type { ApplyEdlData } from "@/types/nodes"
+import { dataFactory, nodeProps } from "@/test-utils/typed-mocks"
+
+const { workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
 
 const m = vi.hoisted(() => ({
   rate: { "apply-edl": 10, "apply-edl:proxy": 1 } as Record<string, number>,
-  pill: [] as number[],
-  button: [] as number[],
+  pill: [] as Array<number | undefined>,
+  button: [] as Array<number | undefined>,
   ids: [] as Array<string | undefined>,
 }))
 
@@ -23,13 +30,13 @@ vi.mock("@xyflow/react", () => ({
   useConnection: vi.fn(() => ({ inProgress: false, fromHandle: null, fromNode: null })),
 }))
 vi.mock("../base-node", () => ({
-  BaseNode: ({ credits, topToolbarContent, children }: any) => {
+  BaseNode: ({ credits, topToolbarContent, children }: ComponentProps<typeof BaseNodeModule.BaseNode>) => {
     m.pill.push(credits)
     return <div>{topToolbarContent}{children}</div>
   },
 }))
 vi.mock("../run-node-button", () => ({
-  RunNodeButton: ({ credits }: any) => {
+  RunNodeButton: ({ credits }: ComponentProps<typeof RunNodeButtonModule.RunNodeButton>) => {
     m.button.push(credits)
     return null
   },
@@ -42,7 +49,7 @@ vi.mock("lucide-react", () => new Proxy({}, {
   has: () => true,
 }))
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: (selector: any) => selector({ updateNodeData: () => {}, runSingleNode: () => {} }),
+  useWorkflowStore: workflowStore({ updateNodeData: () => {}, runSingleNode: () => {} }),
 }))
 // The pill asks the whole render's price at its quality's row and minutes
 // (lib/unit-quote.ts); this stand-in answers it as the row × the minutes.
@@ -64,17 +71,23 @@ vi.mock("@/components/render/edited-since-note", () => ({ EditedSincePreviewNote
 
 import { ApplyEdlNode } from "../apply-edl-node"
 
-function renderNode(data: Record<string, unknown>) {
+const applyEdlData = dataFactory<ApplyEdlData>({
+  label: "Apply EDL",
+  // required by ApplyEdlData, absent from this test's defaults (the node's defaultData has `{}`)
+  fieldMappings: {},
+})
+
+function renderNode(data: Partial<ApplyEdlData>) {
   m.pill = []
   m.button = []
   m.ids = []
-  render(<ApplyEdlNode {...({ id: "node-1", data: { label: "Apply EDL", ...data }, selected: false } as any)} />)
+  render(<ApplyEdlNode {...nodeProps({ id: "node-1", type: "apply-edl", data: applyEdlData(data) })} />)
 }
 
 describe("ApplyEdlNode prices the render on its quality's row", () => {
   afterEach(() => cleanup())
 
-  it.each([
+  it.each<{ name: string; data: Partial<ApplyEdlData>; id: string; credits: number }>([
     { name: "a video proxy", data: { output: "video", quality: "proxy" }, id: "apply-edl:proxy", credits: 1 * 4 },
     { name: "an audio proxy", data: { output: "audio", quality: "proxy" }, id: "apply-edl:proxy", credits: 1 * 4 },
     { name: "a final", data: { quality: "final" }, id: "apply-edl", credits: 10 * 4 },

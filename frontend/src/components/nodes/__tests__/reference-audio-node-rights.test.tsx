@@ -8,10 +8,22 @@
 import { useState, type ComponentProps } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import type * as XyFlow from "@xyflow/react"
+import type * as PopoverUi from "@/components/ui/popover"
+import type * as BaseNodeModule from "../base-node"
+import type * as CachedImageModule from "@/components/ui/cached-image"
+import type * as RightsDeclarationBoxModule from "@/components/content-rights/rights-declaration-box"
+import type * as Api from "@/lib/api"
+import type * as NodeLinkRights from "@/lib/node-link-rights"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
+import type { ReferenceAudioData } from "@/types/nodes"
+import { dataFactory, nodeProps } from "@/test-utils/typed-mocks"
+
+const { workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
 
 vi.mock("@xyflow/react", () => ({
   Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" },
-  Handle: ({ type, position, id }: any) => <div data-testid={`handle-${type}-${id}`} data-type={type} data-position={position} />,
+  Handle: ({ type, position, id }: ComponentProps<typeof XyFlow.Handle>) => <div data-testid={`handle-${type}-${id}`} data-type={type} data-position={position} />,
   NodeResizer: () => null,
   useStore: vi.fn(() => 1),
   useNodeId: vi.fn(() => "test-node"),
@@ -19,33 +31,41 @@ vi.mock("@xyflow/react", () => ({
   useConnection: vi.fn(() => ({ inProgress: false, fromHandle: null, fromNode: null })),
 }))
 vi.mock("@/components/ui/popover", () => ({
-  Popover: ({ children }: any) => <>{children}</>,
-  PopoverAnchor: ({ children }: any) => <>{children}</>,
+  Popover: ({ children }: ComponentProps<typeof PopoverUi.Popover>) => <>{children}</>,
+  PopoverAnchor: ({ children }: ComponentProps<typeof PopoverUi.PopoverAnchor>) => <>{children}</>,
   PopoverContent: () => null,
-  PopoverTrigger: ({ children }: any) => <>{children}</>,
+  PopoverTrigger: ({ children }: ComponentProps<typeof PopoverUi.PopoverTrigger>) => <>{children}</>,
 }))
 vi.mock("@/hooks/use-handle-connections", () => ({ useHandleConnections: () => [] }))
 vi.mock("../base-node", () => ({
-  BaseNode: ({ children }: any) => <div data-testid="base-node">{children}</div>,
+  BaseNode: ({ children }: ComponentProps<typeof BaseNodeModule.BaseNode>) => <div data-testid="base-node">{children}</div>,
 }))
 vi.mock("@/components/ui/cached-image", () => ({
-  CachedImage: (props: any) => <img data-testid="cached-image" src={props.src} alt={props.alt} />,
+  CachedImage: (props: ComponentProps<typeof CachedImageModule.CachedImage>) => <img data-testid="cached-image" src={props.src} alt={props.alt} />,
 }))
 
-const harness = vi.hoisted(() => ({
-  extract: vi.fn(),
-  status: vi.fn(),
-  confirm: vi.fn(),
-  writes: [] as Array<Record<string, unknown>>,
-  apply: (_patch: Record<string, unknown>) => {},
-  update: (_id: string, _patch: Record<string, unknown>) => {},
-}))
+const harness = vi.hoisted(() => {
+  const update: WorkflowState["updateNodeData"] = () => {}
+  return {
+    extract: vi.fn<typeof Api.extractYouTubeAudioApi>(),
+    status: vi.fn<typeof Api.getJobStatusLean>(),
+    confirm: vi.fn<typeof NodeLinkRights.confirmNodeLink>(),
+    writes: [] as Array<Record<string, unknown>>,
+    apply: (_patch: Record<string, unknown>) => {},
+    update,
+  }
+})
 harness.update = (_id, patch) => {
   harness.writes.push(patch)
   harness.apply(patch)
 }
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: (selector: (state: unknown) => unknown) => selector({ updateNodeData: harness.update }),
+  useWorkflowStore: workflowStore({
+    // A getter: `harness.update` is replaced below, after the factory's slice is built.
+    get updateNodeData() {
+      return harness.update
+    },
+  }),
 }))
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
@@ -57,7 +77,7 @@ vi.mock("@/lib/node-link-rights", async (importOriginal) => ({
   confirmNodeLink: harness.confirm,
 }))
 vi.mock("@/components/content-rights/rights-declaration-box", () => ({
-  RightsDeclarationBox: ({ checked, onCheckedChange }: { checked: boolean; onCheckedChange: (checked: boolean) => void }) => (
+  RightsDeclarationBox: ({ checked, onCheckedChange }: ComponentProps<typeof RightsDeclarationBoxModule.RightsDeclarationBox>) => (
     <input type="checkbox" aria-label="rights" checked={checked} onChange={(e) => onCheckedChange(e.target.checked)} />
   ),
 }))
@@ -70,11 +90,26 @@ import { isReferenceAudioExtracting } from "@/lib/youtube-audio-extraction"
 const LINK = "https://youtu.be/abc"
 const AUDIO = "https://cdn/ref.mp3"
 
+const referenceAudioData = dataFactory<ReferenceAudioData>({
+  label: "Ref Audio",
+  sourceType: "youtube",
+  // required by ReferenceAudioData; the node's defaultData values. The node reads each by
+  // truthiness, so "" reads as unset, as these fields did before.
+  youtubeUrl: "",
+  uploadedFileUrl: "",
+  directUrl: "",
+  videoTitle: "",
+  videoThumbnail: "",
+  videoDuration: "",
+  extractedAudioUrl: "",
+  extractionStatus: "idle",
+})
+
 // The card over node data that follows its own writes, as the workflow store does.
-function Card({ initial }: { initial: Record<string, unknown> }) {
-  const [data, setData] = useState({ label: "Ref Audio", sourceType: "youtube", extractionStatus: "idle", ...initial })
+function Card({ initial }: { initial: Partial<ReferenceAudioData> }) {
+  const [data, setData] = useState(referenceAudioData(initial))
   harness.apply = (patch) => setData((d) => ({ ...d, ...patch }))
-  return <ReferenceAudioNode {...({ id: "n1", data, selected: false } as unknown as ComponentProps<typeof ReferenceAudioNode>)} />
+  return <ReferenceAudioNode {...nodeProps({ id: "n1", type: "reference-audio", data })} />
 }
 
 const box = () => screen.queryByRole("checkbox", { name: "rights" }) as HTMLInputElement | null

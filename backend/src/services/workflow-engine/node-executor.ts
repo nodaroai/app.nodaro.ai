@@ -118,7 +118,7 @@ import { PARENT_EXECUTION_HEADER } from "../../lib/concurrency-lanes/parent-exec
 import { STEP_OF_RUN_HEADER } from "../../lib/step-of-run.js"
 import { executionCancelledNow } from "./execution-cancel-check.js"
 import { executeUseCaseNode } from "./use-case-node.js"
-import { isUseCaseNodeType, previewRefusalOfCode } from "@nodaro/render-rules"
+import { isRoutablePriceId, isUseCaseNodeType, previewRefusalOfCode } from "@nodaro/render-rules"
 import { getAppSettings } from "../../lib/app-settings.js"
 import { videoUtilityChargeBaseCredits } from "../../lib/video-utility-credits.js"
 import { stampVideoUtilityLength, videoUtilityMeasuredBaseCredits, videoUtilityReserveUnits } from "../../lib/video-utility-length.js"
@@ -3234,8 +3234,8 @@ async function executeWorkerNode(
       // is decided and stored on the job here, and the node is held at the
       // route's quote (ee/billing/video-route-admission.ts). Null — the
       // shipped state — leaves the chain below as it always was.
-      // Asked only for a Seedance 2.x price id (every routable model's ids start so), so every other node's reservation is untouched.
-      const routedVideo = meteredHold || !reserveModelIdentifier.startsWith("seedance-2")
+      // Asked only for a routable model's price id (`isRoutablePriceId`, the one shared list), so every other node's reservation is untouched.
+      const routedVideo = meteredHold || !isRoutablePriceId(reserveModelIdentifier)
         ? null
         : await (await import("../../ee/billing/video-route-admission.js")).admitRoutedVideoAnywhere({ jobId, priceId: reserveModelIdentifier, payload })
       const routedAddon = routedVideo ? routedWorkflowVideoAddonBase(jobName, payload) : 0
