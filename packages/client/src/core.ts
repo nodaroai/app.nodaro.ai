@@ -17,6 +17,7 @@
  * client missing it fails to compile rather than at run time.
  */
 import { readBinaryResponse } from "./binary-response.js"
+import { canReportUploadProgress, xhrFetch, type UploadProgressListener } from "./xhr-transport.js"
 import { throwFromResponse } from "./errors.js"
 import type { Auth } from "./auth.js"
 import type { DeveloperAppKind, DeveloperAppScope } from "./resources/developer-apps.js"
@@ -96,6 +97,19 @@ interface RequestOptions {
   signal?: AbortSignal
   /** This request's timeout in ms, in place of the client's `timeoutMs`. */
   timeoutMs?: number
+  /**
+   * Called with the request body's bytes sent so far and its total size (0
+   * when the runtime cannot tell) as the body goes up. `fetch` cannot report
+   * that, so where `XMLHttpRequest` exists (a browser) the request is sent
+   * with it instead: the same URL, method, headers, body, abort and typed
+   * errors, but a `fetch` given to the client is not called for it. Its
+   * timeout counts from the last bytes sent rather than from the start, so a
+   * long upload is cut only when it stalls (and the server has the timeout to
+   * answer once the last byte is sent). Where `XMLHttpRequest` is missing
+   * (Node), the request goes through `fetch` as always, with the timeout from
+   * the start, and this is never called.
+   */
+  onUploadProgress?: UploadProgressListener
 }
 
 /**
@@ -222,14 +236,15 @@ export class NodaroClientCore {
     if (token) headers["Authorization"] = `Bearer ${token}`
 
     const ac = new AbortController()
-    const timeoutId = setTimeout(() => ac.abort(), options.timeoutMs ?? this.timeoutMs)
+    const timeoutMs = options.timeoutMs ?? this.timeoutMs
+    let timeoutId = setTimeout(() => ac.abort(), timeoutMs)
     const abort = () => ac.abort(options.signal?.reason)
     options.signal?.addEventListener("abort", abort, { once: true })
     if (options.signal?.aborted) abort()
 
     try {
       ac.signal.throwIfAborted()
-      const res = await this.fetch(url, {
+      const init = {
         method,
         headers,
         body:
@@ -239,7 +254,16 @@ export class NodaroClientCore {
               ? (options.body as FormData)
               : JSON.stringify(options.body),
         signal: ac.signal,
-      })
+      }
+      const onUploadProgress = options.onUploadProgress
+      const res = onUploadProgress && canReportUploadProgress()
+        ? await xhrFetch(url, init, (loaded, total) => {
+            // Bytes are moving: the timeout starts again from them.
+            clearTimeout(timeoutId)
+            timeoutId = setTimeout(() => ac.abort(), timeoutMs)
+            onUploadProgress(loaded, total)
+          })
+        : await this.fetch(url, init)
 
       if (!res.ok) {
         let errBody: Record<string, unknown> = {}
