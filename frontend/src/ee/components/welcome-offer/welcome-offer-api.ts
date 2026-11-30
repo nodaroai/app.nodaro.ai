@@ -5,13 +5,6 @@ import { consentInterfaceLocale } from "@/ee/lib/consent-locale"
  *  mounts the welcome offer passes its own slug; this build is app.nodaro.ai. */
 export const SOURCE_APP = "app"
 
-/** The welcome credits' two parts, present only while the server gives them apart. */
-export type WelcomePart = "email" | "measurement"
-export type WelcomeParts = Readonly<Record<WelcomePart, { readonly credits: number; readonly granted: boolean }>>
-
-/** Tells the shared header the person said yes to measurement cookies here, so it keeps the choice. */
-export const CONSENT_GRANT_EVENT = "nodaro:consent-grant"
-
 export type WelcomeGrantState = "unclaimed" | "granted" | "withheld"
 
 /** Shape of POST /v1/credits/welcome-offer/claim (Cloud-only backend route). */
@@ -19,8 +12,6 @@ export interface WelcomeOfferClaimResult {
   consent: "granted"
   grant: WelcomeGrantState
   credits: number
-  /** Where each part stands now; only while they come apart. */
-  parts?: WelcomeParts
 }
 
 /**
@@ -32,16 +23,14 @@ export interface WelcomeOfferClaimResult {
  * the consent. Throws on failure; the popup keeps its CTA up so the user can
  * retry.
  */
-export async function claimWelcomeOffer(keys: { browserKey?: string; deviceKey?: string }, parts?: readonly WelcomePart[]): Promise<WelcomeOfferClaimResult> {
+export async function claimWelcomeOffer(keys: { browserKey?: string; deviceKey?: string }): Promise<WelcomeOfferClaimResult> {
   const res = await fetch("/v1/credits/welcome-offer/claim", {
     method: "POST",
     headers: { "Content-Type": "application/json", ...(await getAuthHeaders()) },
-    body: JSON.stringify({ sourceApp: SOURCE_APP, locale: consentInterfaceLocale(), ...keys, ...(parts ? { parts } : {}) }),
+    body: JSON.stringify({ sourceApp: SOURCE_APP, locale: consentInterfaceLocale(), ...keys }),
   })
   if (!res.ok) throw new Error(`welcome offer claim failed (${res.status})`)
-  const result = (await res.json()) as WelcomeOfferClaimResult
-  if (parts?.includes("measurement")) window.dispatchEvent(new CustomEvent(CONSENT_GRANT_EVENT, { detail: { measurement: true } }))
-  return result
+  return (await res.json()) as WelcomeOfferClaimResult
 }
 
 /**

@@ -39,7 +39,6 @@ import {
 import { withheldForKeylessOnly } from "../billing/signup-grant-policy.js"
 import { getCachedBalance, invalidateBalanceCache, setCachedBalance } from "../billing/balance-cache.js"
 import { modelCostDisplay, modelCostsDisplay, withBalanceDisplay } from "../billing/credit-display.js"
-import { singleFigure } from "../billing/welcome-parts.js"
 import { welcomeClaimOptions } from "../billing/welcome-offer-claim-options.js"
 import { getWelcomeOfferConfig } from "../lib/welcome-offer-config.js"
 import { TIER_CREDITS } from "../billing/stripe-config.js"
@@ -133,11 +132,9 @@ async function welcomeOfferForBalance(userId: string): Promise<UserBalance["welc
   try {
     const cfg = await getWelcomeOfferConfig()
     if (!cfg.enabled) return null
-    const state = await readWelcomeOfferState(userId, Date.now(), cfg.split)
+    const state = await readWelcomeOfferState(userId)
     if (!state) return null
-    // With the grant in parts, a client that knows none is told what its one ask would add.
-    const open = state.parts ? singleFigure(state.parts) : TIER_CREDITS.free
-    const credits = state.consentPending ? await grantedCreditsFigure(userId) : open
+    const credits = state.consentPending ? await grantedCreditsFigure(userId) : TIER_CREDITS.free
     return { ...state, credits }
   } catch {
     return null

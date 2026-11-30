@@ -17,13 +17,6 @@ your yes: say yes to product updates and tips by email — in the welcome
 pop-up, or in the banner on the home screen — and the free credits land in
 your account at once. You can unsubscribe anytime.
 
-A deployment may give the credits in two equal parts: one for a yes to product
-emails and one for a yes to measurement cookies. Each is its own box, neither is
-ticked for you, and each lands on its own; **Accept all** answers both. An account
-that answered one is offered the other, and a yes to measurement cookies given
-before signing up counts. Withdrawing a consent later keeps the credits. An
-account that already received its whole grant is not asked again.
-
 The pop-up opens by itself on the home screen. Closing it without answering
 (the ×, Escape, or a click outside it) keeps the offer open, and the pop-up
 opens by itself again on a later visit: at most once a day, three times in

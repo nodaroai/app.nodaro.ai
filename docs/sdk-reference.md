@@ -8920,7 +8920,6 @@ the deployment names its unit per interface language it also carries
 | `popupSeen` | `boolean` | `!popupDue`, kept for apps written before `popupDue` (they open the popup while it is `false`). Read `popupDue` instead. |
 | `consentPending` | `boolean` | The account already has its credits but still owes the email consent; the web apps block creation until a claim records it. |
 | `credits` | `number` | The credits a claim grants. Name this figure in the offer instead of hard-coding one — it follows the server when the grant changes. With `consentPending`, the credits the account was granted, which can be more than a claim grants today (an earlier, larger grant is kept). |
-| `parts` | `WelcomeParts` (optional) | `{ email, measurement }`, each `{ credits, granted }`: the credits in two parts, each its own answer, paid once and kept when the consent is withdrawn. Present only while the deployment gives them apart and the account has parts. `credits` is then what the email answer adds (the other part's figure once that one is granted), for an app that knows no parts. |
 
 ```ts
 const balance = await client.credits.balance()
@@ -9260,19 +9259,24 @@ absent, never refused — and `locale?: string`, the interface language the user
 answered in: the id of a language Nodaro ships (`"en"`, `"ja"`, `"pt-BR"`, …),
 matched exactly and case-sensitively, so `"en-US"` or `"pt-br"` is stored as
 absent. It is recorded with the consent as the language of the latest one.
-`parts?: ("email" | "measurement")[]` names the answers given while
-`balance().welcomeOffer.parts` is present: send only what the person ticked. Left
-out, the claim is the email answer alone; an unknown part, an empty list or more
-than two entries is refused with `400`.
+`source?: "sign-in-checkbox"` with `preTicked?: boolean` says the yes came from
+the sign-in window's "email me" box, and whether the box was ticked as the
+window opened (`emailDefault: "on"` on `GET /v1/consent/region`) rather than by
+the person; both are recorded with the consent. Such a claim never opts in a
+person who already answered about email (the welcome popup's "Maybe later", or
+product emails declined or withdrawn): nothing is recorded or claimed, and
+`consent` is `"unchanged"`. `preTicked: true` is taken only where the box may
+start ticked for the request's place; elsewhere the claim is `"unchanged"` too.
+Another `source`, one without a boolean `preTicked`, or `preTicked` without
+`source`, is refused with `400`.
 
 **`WelcomeOfferClaimResult`:**
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `consent` | `"granted"` | The email consent is recorded. |
+| `consent` | `"granted" \| "unchanged"` | `"granted"`: the email consent is recorded, or was on record already. `"unchanged"`: a claim from the sign-in window's box met an earlier answer about email; nothing was recorded or claimed, and `grant` and `credits` say where the account stands. |
 | `grant` | `FreeGrantState` | Where the grant stands after the call: `"granted"` — the grant has landed: this call topped the subscription credits up to `credits`, or it had landed before; `"withheld"` — the abuse checks refused it; `"revoked"` — the grant was taken back earlier and the claim moves nothing; `"unclaimed"` — nothing moved (treat it as a failure and let the user retry). |
-| `credits` | `number` | The grant's figure — the same as `balance().welcomeOffer.credits`. A grant tops the subscription credits up to it; it is not added on top of what is there. For an account granted before the call, what it was given, which can be more than a claim grants today. With `parts`, what this claim added. |
-| `parts` | `WelcomeParts` (optional) | Where each part stands after the claim; present only while the credits come in parts. |
+| `credits` | `number` | The grant's figure — the same as `balance().welcomeOffer.credits`. A grant tops the subscription credits up to it; it is not added on top of what is there. For an account granted before the call, what it was given, which can be more than a claim grants today. |
 
 #### `markWelcomeOfferSeen(event?)`
 

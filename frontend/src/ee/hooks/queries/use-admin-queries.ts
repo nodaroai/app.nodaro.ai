@@ -1017,11 +1017,18 @@ export function useAdminSettings() {
         consent_version: (settings.consent_version as number | undefined) ?? 1,
         // Welcome credits opt-in switch (same reasoning as consent above).
         welcome_offer_enabled: (settings.welcome_offer_enabled as boolean | undefined) ?? false,
-        welcome_offer_split_enabled: (settings.welcome_offer_split_enabled as boolean | undefined) ?? false,
         // Free credits per organisation (the domain rule's two runtime knobs).
         signup_grant_domain_others_max: (settings.signup_grant_domain_others_max as number | undefined) ?? 0,
         signup_grant_public_email_domains: Array.isArray(settings.signup_grant_public_email_domains)
           ? (settings.signup_grant_public_email_domains as unknown[]).filter((d): d is string => typeof d === "string")
+          : [],
+        // Where the sign-in window's "email me" box starts unticked: the saved list (empty = none
+        // saved) and the built-in one in force until a list is saved.
+        welcome_email_optin_off_countries: Array.isArray(settings.welcome_email_optin_off_countries)
+          ? (settings.welcome_email_optin_off_countries as unknown[]).filter((c): c is string => typeof c === "string")
+          : [],
+        welcome_email_optin_builtin_countries: Array.isArray(data.defaults?.welcome_email_optin_off_countries)
+          ? (data.defaults.welcome_email_optin_off_countries as unknown[]).filter((c): c is string => typeof c === "string")
           : [],
         // Internal founder-notification knobs (same reasoning as consent above).
         notify_digest_enabled: (settings.notify_digest_enabled as boolean | undefined) ?? true,

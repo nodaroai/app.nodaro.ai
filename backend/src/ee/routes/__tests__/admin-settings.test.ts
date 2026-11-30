@@ -466,3 +466,42 @@ describe("PUT /v1/admin/settings — consent knobs", () => {
     expect(invalidateSettingsCache).toHaveBeenCalled()
   })
 })
+
+describe("PUT /v1/admin/settings/welcome_email_optin_off_countries — where the email box starts unticked", () => {
+  const URL = "/v1/admin/settings/welcome_email_optin_off_countries"
+  const upsertOk = (value: unknown) => {
+    const single = vi.fn().mockResolvedValue({ data: { key: "welcome_email_optin_off_countries", value, updated_at: "2026-11-30" }, error: null })
+    vi.mocked(supabase.from).mockReturnValue({ upsert: vi.fn().mockReturnValue({ select: vi.fn().mockReturnValue({ single }) }) } as never)
+  }
+
+  // A country the reader could not take would be ticked by default: every
+  // entry is refused unless it is a two-letter code.
+  it("refuses anything but a list of two-letter codes, and an empty list", async () => {
+    for (const value of ["DE", ["Germany"], ["DE", ""], [1], { DE: true }, []]) {
+      const res = await app.inject({ method: "PUT", url: URL, payload: { value, userId: "admin-1" } })
+      expect(res.statusCode, JSON.stringify(value)).toBe(400)
+      expect(res.json().error.message).toContain("welcome_email_optin_off_countries")
+    }
+    expect(supabase.from).not.toHaveBeenCalled()
+  })
+
+  it("writes a list of codes", async () => {
+    for (const value of [["DE", "gb"], ["US"]]) {
+      upsertOk(value)
+      const res = await app.inject({ method: "PUT", url: URL, payload: { value, userId: "admin-1" } })
+      expect(res.statusCode, JSON.stringify(value)).toBe(200)
+      expect(invalidateSettingsCache).toHaveBeenCalled()
+    }
+  })
+})
+
+describe("GET /v1/admin/settings — the built-in values a setting starts from", () => {
+  it("names the built-in country list, so the admin field starts from the real list", async () => {
+    vi.mocked(supabase.from).mockReturnValue({ select: () => ({ order: () => Promise.resolve({ data: [], error: null }) }) } as never)
+    const res = await app.inject({ method: "GET", url: "/v1/admin/settings?userId=admin-1" })
+    expect(res.statusCode).toBe(200)
+    const builtIn = res.json().defaults.welcome_email_optin_off_countries as string[]
+    for (const country of ["DE", "FR", "GB", "CH", "BR", "TR", "IL", "CA", "AU"]) expect(builtIn).toContain(country)
+    expect(builtIn).not.toContain("US")
+  })
+})

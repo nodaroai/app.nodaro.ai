@@ -21,8 +21,6 @@ export type {
   SignupGrantClaimResult,
   FreeGrantState,
   WelcomeOfferState,
-  WelcomePart,
-  WelcomeParts,
   FirstRemakeOfferState,
   WelcomeOfferClaimInput,
   WelcomeOfferClaimResult,

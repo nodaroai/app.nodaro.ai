@@ -645,16 +645,6 @@ export const he: ChromeDict = {
   "welcome.claimed": "{credits} קרדיטים נוספו",
   "welcome.done": "סיום",
   "welcome.error": "משהו לא עבד. נסו שוב.",
-  "welcome.parts.lead": "כל אישור מוסיף את הקרדיטים שלו מיד. אפשר לבטל בכל עת, והקרדיטים נשארים.",
-  "welcome.parts.email.title": "מיילים",
-  "welcome.parts.email.body": "עדכוני מוצר, טיפים ומבצעים",
-  "welcome.parts.email.received": "התקבלו {credits} קרדיטים על אישור מיילים",
-  "welcome.parts.measurement.title": "עוגיות מדידה",
-  "welcome.parts.measurement.body": "Google Analytics ומדידה שלנו, מחוברות לחשבון",
-  "welcome.parts.measurement.received": "התקבלו {credits} קרדיטים על אישור עוגיות מדידה",
-  "welcome.parts.acceptAll": "אישור הכול וקבלת {credits} קרדיטים",
-  "welcome.parts.acceptOne": "אישור וקבלת עוד {credits} קרדיטים",
-  "welcome.parts.onlyTicked": "רק מה שסומן: {credits} קרדיטים",
 
   // Legal
   "legal.terms": "תנאי שימוש",

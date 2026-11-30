@@ -5042,29 +5042,31 @@ app should not open it by itself twice in one visit. The count is kept on the
 account, so every app shares it. `popupSeen` is `!popupDue`, kept for apps
 written before `popupDue`.
 
-**In two parts.** A deployment may give the welcome credits in two equal parts,
-one for a yes to product emails and one for a yes to measurement cookies.
-`welcomeOffer` then also carries `parts: { email, measurement }`, each
-`{ credits, granted }`. Each part is paid once, on its own, and is kept when the
-consent is later withdrawn; an account that answered one is offered the other
-(`popupDue` follows the same rule). An account whose grant was made whole has no
-`parts`. `claim` takes `parts: ("email" | "measurement")[]`, the answers given
-(left out: the email answer alone; a value it cannot read is a `400`), records
-each as its own consent, and answers `parts` with `credits` as what this claim
-added. `POST /v1/consent/measurement` with `{ granted, sourceApp?, locale? }`
-records a change of the measurement choice from a signed-in browser session.
+The welcome credits are one figure, for a yes to product emails; nothing is
+ever given for a yes to cookies or measurement. `POST /v1/consent/measurement`
+with `{ granted, sourceApp?, locale? }` records a change of the
+measurement-cookie choice on the account, from a signed-in browser session, and
+moves no credits.
 
 `GET /v1/consent/region` (no credential) answers which privacy choices the
-visitor is asked for: `{ mode, recording }`, where `mode` is `"in"` (nothing
-optional before a yes), `"no"` (a notice on entry) or `"out"` (everything can be
-turned off), and `recording` says whether page recording may start without a
-yes. A place that is not known answers `"in"`.
+visitor is asked for: `{ mode, recording, emailDefault }`, where `mode` is
+`"in"` (nothing optional before a yes), `"no"` (a notice on entry) or `"out"`
+(everything can be turned off), and `recording` says whether page recording may
+start without a yes. A place that is not known answers `"in"`. `emailDefault`
+says whether an "email me" box (the sign-in window's) starts ticked for this
+visitor: `"off"` where a yes to marketing email must be given by the person
+(by default the places `mode` asks first, Israel, all of Canada and
+Australia; an administrator may set another list of two-letter country codes,
+`welcome_email_optin_off_countries`, which replaces it whole and cannot be
+empty) and wherever the place is not known,
+`"on"` elsewhere. A server released before it leaves `emailDefault` out: read
+that as `"off"`.
 
 Two writes answer the offer:
 
 | Method | Path | Body | Purpose |
 |---|---|---|---|
-| `POST` | `/v1/credits/welcome-offer/claim` | `{ sourceApp?, locale?, browserKey?, deviceKey? }` (all optional; a malformed value is stored as absent, never a 400) | The user's "yes": records the marketing-email consent, then claims the free signup grant with it. `locale` is the interface language the yes was given in — the id of a language Nodaro ships (`"en"`, `"ja"`, `"pt-BR"`, …), matched exactly and case-sensitively, so `"en-US"` or `"pt-br"` is stored as absent; it is recorded with the consent as the language of the latest one. Returns `{ consent: "granted", grant, credits }` — `grant` is where the free grant stands afterwards — `"granted"` (the grant has landed: this claim topped the subscription credits up to `credits`, or it had landed before), `"withheld"` (the abuse checks refused it), `"revoked"` (taken back earlier; the claim moves nothing) or `"unclaimed"` (nothing moved, e.g. the consent was not yet visible to the claim — treat it as a failure and let the user retry). `credits` is the grant's figure: a grant tops the subscription credits UP TO it, it is not added on top. An account already decided only has its consent recorded; when it was already granted, `credits` is what it was given, which can be more than a claim grants today. Rate limited to 10 a minute. |
+| `POST` | `/v1/credits/welcome-offer/claim` | `{ sourceApp?, locale?, browserKey?, deviceKey?, source?, preTicked? }` (all optional; a malformed `sourceApp`, `locale` or key is stored as absent, never a 400; a `parts` list that does not name `"email"` is refused with `400` and records nothing). `source: "sign-in-checkbox"` with `preTicked: boolean` says the yes came from the sign-in window's "email me" box, and whether the box was ticked as the window opened; both are recorded with the consent. Such a claim never opts in a person who already answered about email (the popup's "Maybe later", a close of the popup from before "Maybe later" was recorded apart, or product emails declined or withdrawn, including one written while the claim runs): it records nothing, claims nothing and answers `{ consent: "unchanged", grant, credits }`. `preTicked: true` is taken only where the box may start ticked for the request's place (`emailDefault: "on"`); elsewhere, and where the place is not known, the claim is `"unchanged"` too. A person whose yes is already on record keeps that record, and the claim goes on. Any other `source`, `source` without a boolean `preTicked`, or `preTicked` without `source` is a `400` that records nothing | The user's "yes": records the marketing-email consent, then claims the free signup grant with it. `locale` is the interface language the yes was given in — the id of a language Nodaro ships (`"en"`, `"ja"`, `"pt-BR"`, …), matched exactly and case-sensitively, so `"en-US"` or `"pt-br"` is stored as absent; it is recorded with the consent as the language of the latest one. Returns `{ consent: "granted", grant, credits }` (`"unchanged"` for a box's claim that met an earlier answer, above) — `grant` is where the free grant stands afterwards — `"granted"` (the grant has landed: this claim topped the subscription credits up to `credits`, or it had landed before), `"withheld"` (the abuse checks refused it), `"revoked"` (taken back earlier; the claim moves nothing) or `"unclaimed"` (nothing moved, e.g. the consent was not yet visible to the claim — treat it as a failure and let the user retry). `credits` is the grant's figure: a grant tops the subscription credits UP TO it, it is not added on top. An account already decided only has its consent recorded; when it was already granted, `credits` is what it was given, which can be more than a claim grants today. Rate limited to 10 a minute. |
 | `POST` | `/v1/credits/welcome-offer/seen` | `{ event?: "shown" \| "later" }` | What happened to the popup. `"shown"`: it opened by itself; this counts one showing while the popup is due, and nothing otherwise (a second one within 24 hours, after "Maybe later", after the third; still `200`). `"later"`: the user answered "Maybe later", and the popup does not open by itself again. No body, or an `event` that is neither, is read as `"later"`, which is what apps written before the event send on any close. A close without an answer is reported by not calling this. Returns `{ ok: true }`. Rate limited to 10 a minute. |
 
 Both are **browser session only**: the consent is a person's choice in a

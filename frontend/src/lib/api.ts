@@ -7958,14 +7958,7 @@ export interface UserBalance {
    * extension, email consent still owed; creation is blocked until given.
    * `credits`: what a claim grants — the figure the popup and banner show.
    */
-  welcomeOffer?: {
-    popupDue?: boolean
-    popupSeen: boolean
-    consentPending: boolean
-    credits: number
-    /** The credits in two parts, each its own answer; absent while they come as one. */
-    parts?: { email: { credits: number; granted: boolean }; measurement: { credits: number; granted: boolean } }
-  }
+  welcomeOffer?: { popupDue?: boolean; popupSeen: boolean; consentPending: boolean; credits: number }
   /**
    * Track A — the requester's per-user allowance on a deployment-payer
    * instance, in RAW Nodaro credits. `total` is deliberately NOT overloaded

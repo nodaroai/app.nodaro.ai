@@ -9,8 +9,7 @@ import { CONSENT_REQUIRED_EVENT } from "@/lib/consent-required-event"
 import type { UserBalance } from "@/lib/api"
 import { useUserCredits } from "@/ee/hooks/queries/use-credits-queries"
 import { collectKeys } from "@/ee/lib/ensure-signup-grant"
-import { claimWelcomeOffer, markWelcomeOfferSeen, type WelcomeOfferClaimResult, type WelcomePart, type WelcomeParts } from "./welcome-offer-api"
-import { openCredits, openParts } from "./welcome-parts"
+import { claimWelcomeOffer, markWelcomeOfferSeen, type WelcomeOfferClaimResult } from "./welcome-offer-api"
 import { useWelcomeOfferStore } from "./welcome-offer-store"
 import { autoShownThisVisit, markAutoShownThisVisit } from "./welcome-popup-visit"
 import { formatNumber } from "@/lib/i18n/format"
@@ -18,8 +17,7 @@ import { personalFreeCreditsShown } from "@/lib/surface-selectors"
 
 /**
  * Which welcome surface applies to this account, if any:
- *  - "offer"           — credits not claimed yet, or one of their two parts still
- *                        open: the popup (when due) + the banner
+ *  - "offer"           — credits not claimed yet: the popup (when due) + the banner
  *  - "consent-pending" — granted through the extension, consent still owed:
  *                        the blocking banner (and the popup on a refused create)
  *  - null              — nothing to show (offer off, the account is settled, or
@@ -36,10 +34,8 @@ export interface WelcomeOffer {
   popupDue: boolean
   /** The server's credit figure (`welcomeOffer.credits`) in the display unit, formatted for copy; "" while there is no offer. */
   credits: string
-  /** Where each of the credits' two parts stands; null while they come as one. */
-  parts: WelcomeParts | null
-  /** The person's yes (to the parts named, where they come apart) — consent + claim in one server call. */
-  claim: (parts?: readonly WelcomePart[]) => Promise<WelcomeOfferClaimResult>
+  /** "Yes, email me & add the credits" — consent + claim in one server call. */
+  claim: () => Promise<WelcomeOfferClaimResult>
   /** The popup just opened by itself: not again in this visit, and the server counts the showing. */
   markShown: () => void
   /** "Maybe later": the answer; the popup does not open by itself again. */
@@ -71,15 +67,12 @@ export function useWelcomeOffer(): WelcomeOffer {
   // payer, and the shared header withholds it under `billing.selfServe:
   // false`). The consent ask is not an offer and stays: it is the only way out
   // of a refused create (`403 consent_required`).
-  const parts = offer?.parts ?? null
-  const state = balance?.freeGrantState
-  const claimable = state === "unclaimed" || (state === "granted" && parts !== null && openParts(parts).length > 0)
   const mode: WelcomeOfferMode =
     !offer || balance?.freeGrantState === "withheld"
       ? null
       : offer.consentPending
         ? "consent-pending"
-        : claimable && personalFreeCreditsShown(surface.deploymentPayer)
+        : balance?.freeGrantState === "unclaimed" && personalFreeCreditsShown(surface.deploymentPayer)
           ? "offer"
           : null
   // The server decides when the popup opens by itself (`popupDue`: at most
@@ -88,9 +81,9 @@ export function useWelcomeOffer(): WelcomeOffer {
   const serverDue = offer ? (typeof offer.popupDue === "boolean" ? offer.popupDue : offer.popupSeen === false) : false
   const popupDue = mode === "offer" && serverDue && !(userId && autoShownThisVisit(userId))
 
-  const claim = useCallback(async (asked?: readonly WelcomePart[]) => {
+  const claim = useCallback(async () => {
     const keys = await collectKeys()
-    const result = await (asked ? claimWelcomeOffer(keys, asked) : claimWelcomeOffer(keys))
+    const result = await claimWelcomeOffer(keys)
     if (userId) await invalidateBalance(queryClient, userId)
     return result
   }, [queryClient, userId])
@@ -116,10 +109,9 @@ export function useWelcomeOffer(): WelcomeOffer {
 
   // The server's figure (what a claim grants), never a local copy. Empty
   // only while there is no offer to show (mode null) — nothing renders then.
-  const figure = offer && parts && mode === "offer" ? openCredits(parts) : offer?.credits
-  const credits = figure === undefined ? "" : formatNumber(creditUnits(figure))
+  const credits = offer ? formatNumber(creditUnits(offer.credits)) : ""
 
-  return { mode, popupDue, credits, parts: mode === "offer" ? parts : null, claim, markShown, answerLater }
+  return { mode, popupDue, credits, claim, markShown, answerLater }
 }
 
 /**
@@ -132,12 +124,12 @@ export function useWelcomeOfferClaim(offer: Pick<WelcomeOffer, "mode" | "claim">
   const [pending, setPending] = useState(false)
   const [failed, setFailed] = useState(false)
 
-  const run = useCallback(async (asked?: readonly WelcomePart[]): Promise<WelcomeOfferClaimResult | null> => {
+  const run = useCallback(async (): Promise<WelcomeOfferClaimResult | null> => {
     if (pending) return null
     setPending(true)
     setFailed(false)
     try {
-      const result = await offer.claim(asked)
+      const result = await offer.claim()
       // The server recorded the yes but moved nothing (its own consent
       // re-check, or a lost race): not a success — keep the CTA up.
       if (result.grant === "unclaimed") {
@@ -147,8 +139,7 @@ export function useWelcomeOfferClaim(offer: Pick<WelcomeOffer, "mode" | "claim">
       // A fresh grant gets the "credits added" strip. An extension-granted
       // account already had them — its consent just lifted the block — and a
       // withheld grant shows the first-purchase banner from the balance.
-      // (A part answered elsewhere meanwhile moves nothing: no strip for zero.)
-      if (offer.mode === "offer" && result.grant === "granted" && result.credits > 0) setClaimed(result.credits)
+      if (offer.mode === "offer" && result.grant === "granted") setClaimed(result.credits)
       return result
     } catch {
       setFailed(true)

@@ -8,8 +8,6 @@ import { useAppDir } from "@/lib/locale-store"
 import { cn } from "@/lib/utils"
 import { WelcomeCreditBadge } from "./welcome-credit-badge"
 import { useConsentAskVersion, useWelcomeOffer, useWelcomeOfferClaim } from "./use-welcome-offer"
-import type { WelcomePart } from "./welcome-offer-api"
-import { WelcomePartsAsk } from "./welcome-parts"
 import { whenActivated } from "@/lib/prerender"
 
 /** The home (Continue) tab — the only place the popup opens on its own. */
@@ -76,8 +74,8 @@ export function WelcomeOfferPopup() {
     offer.answerLater()
   }
 
-  async function claim(asked?: readonly WelcomePart[]) {
-    const result = await run(asked)
+  async function claim() {
+    const result = await run()
     if (result) setOpen(false)
   }
 
@@ -107,24 +105,18 @@ export function WelcomeOfferPopup() {
             {pendingConsent ? t("welcome.pending.title", params) : t("welcome.title", params)}
           </DialogTitle>
           <DialogDescription className="mx-auto mt-3 max-w-[360px] text-sm leading-relaxed text-[var(--welcome-fg2)]">
-            {pendingConsent ? t("welcome.pending.body") : t(offer.parts ? "welcome.parts.lead" : "welcome.body")}
+            {pendingConsent ? t("welcome.pending.body") : t("welcome.body")}
           </DialogDescription>
 
-          {offer.parts ? (
-            <div className="mt-5">
-              <WelcomePartsAsk parts={offer.parts} pending={pending} failed={failed} onClaim={(asked) => void claim(asked)} idPrefix="welcome-popup" />
-            </div>
-          ) : (
           <Button
-            onClick={() => void claim()}
+            onClick={claim}
             disabled={pending}
             className="mt-6 h-12 w-full max-w-[380px] rounded-full bg-[var(--welcome-accent)] px-6 text-[15px] font-bold text-white shadow-[0_10px_30px_rgba(255,42,127,0.35)] hover:bg-[var(--welcome-accent)] hover:brightness-110"
           >
             {pendingConsent ? t("welcome.pending.cta") : t("welcome.cta", params)}
             <ArrowRight className={cn("ms-1 h-4 w-4", isRtl && "rotate-180")} />
           </Button>
-          )}
-          {failed && !offer.parts && (
+          {failed && (
             <p role="alert" className="mt-3 text-xs text-destructive">
               {t("welcome.error")}
             </p>
