@@ -1173,6 +1173,7 @@
         "backend/src/providers/video/video-format.ts",
         "backend/src/providers/video/working-copy-encode.ts",
         "backend/src/providers/video/youtube-data-api.ts",
+        "backend/src/providers/video/youtube-section.ts",
         "backend/src/providers/video/youtube-video.ts",
         "backend/src/providers/video/yt-proxy.ts",
         "backend/src/providers/video/ytdlp-admission.ts",

@@ -22,7 +22,7 @@ import {
   YtUrlNotAllowedError,
   type YtClientRung,
 } from "../youtube-video.js"
-import { VIDEO_FORMAT_SELECTOR, videoFormatSelector } from "../video-format.js"
+import { VIDEO_FORMAT_SELECTOR, videoFormatSelector, sectionHdVideoSelector } from "../video-format.js"
 
 /** Minimal stand-in for a spawned child: emits stdout/stderr, then closes. */
 function fakeProc(opts: { stdout?: string; stderr?: string; code?: number; error?: Error }) {
@@ -428,11 +428,10 @@ describe("downloadYouTubeVideo — client ladder wiring", () => {
     ).rejects.toThrow("ERROR: unable to download video data: HTTP Error 403")
   })
 
-  it("a SECTION download runs the HD two-stream ladder first, then the progressive fallback ladder — section args ride EVERY spawn (2026-08-02 import-quality fix)", async () => {
-    vi.mocked(spawn)
-      .mockImplementationOnce(() => fakeProc({ stderr: "ERROR: hd default down", code: 1 }) as never)
-      .mockImplementationOnce(() => fakeProc({ stderr: "ERROR: default down", code: 1 }) as never)
-      .mockImplementationOnce(() => fakeProc({ stderr: "ERROR: android down", code: 1 }) as never)
+  it("a SECTION download runs HD at the asked height, then HD at 720, then the progressive fallback ladder — section args ride EVERY spawn", async () => {
+    for (const msg of ["hd uncapped down", "hd 720 down", "default down", "android down"]) {
+      vi.mocked(spawn).mockImplementationOnce(() => fakeProc({ stderr: `ERROR: ${msg}`, code: 1 }) as never)
+    }
 
     await expect(
       downloadYouTubeVideo({
@@ -442,32 +441,37 @@ describe("downloadYouTubeVideo — client ladder wiring", () => {
       }),
     ).rejects.toThrow("android down")
 
-    // 1 HD attempt (the default rung's VIDEO half fails; the progressive-only
-    // android rung has no separate halves to give, so the HD ladder skips it)
-    // + 2 progressive attempts (the full ladder).
-    expect(vi.mocked(spawn)).toHaveBeenCalledTimes(3)
-    // The HD half: video-only selector, no merge flag, padded section range, never android.
-    const hd = argsOfCall(0)
-    expect(hd[hd.indexOf("--format") + 1]).toBe("bv*[vcodec^=avc1]/bv*/bv*")
-    expect(hd).not.toContain("--merge-output-format")
-    expect(hd[hd.indexOf("--download-sections") + 1]).toBe("*7-23")
-    expect(hd.join(" ")).not.toContain("player_client")
-    // The progressive fallback: the proven single-stream selector, same range,
-    // default first and android last.
-    for (const call of [1, 2]) {
+    // 1 HD attempt uncapped + 1 HD attempt at 720 (each: the default rung's
+    // VIDEO half fails; the progressive-only android rung has no separate
+    // halves to give, so the HD ladder skips it) + 2 progressive attempts (the
+    // full ladder).
+    expect(vi.mocked(spawn)).toHaveBeenCalledTimes(4)
+    const formats = [0, 1, 2, 3].map((c) => argsOfCall(c)[argsOfCall(c).indexOf("--format") + 1])
+    expect(formats).toEqual([
+      sectionHdVideoSelector(),
+      sectionHdVideoSelector(720),
+      "b[ext=mp4]/b/b[ext=mp4]/b",
+      "b[ext=mp4]/b/b[ext=mp4]/b",
+    ])
+    for (const call of [0, 1]) {
+      const hd = argsOfCall(call)
+      expect(hd).not.toContain("--merge-output-format")
+      expect(hd.join(" ")).not.toContain("player_client")
+    }
+    for (const call of [0, 1, 2, 3]) {
       const args = argsOfCall(call)
-      expect(args[args.indexOf("--format") + 1]).toBe("b[ext=mp4]/b/b[ext=mp4]/b")
       expect(args[args.indexOf("--download-sections") + 1]).toBe("*7-23")
     }
-    expect(argsOfCall(1).join(" ")).not.toContain("player_client")
-    expect(argsOfCall(2)).toContain("youtube:player_client=android")
+    // The progressive fallback: default first, android last.
+    expect(argsOfCall(2).join(" ")).not.toContain("player_client")
+    expect(argsOfCall(3)).toContain("youtube:player_client=android")
   })
 
-  it("the HD section path never runs the progressive-only android rung, through any proxy", async () => {
+  it("a part tries HD on EVERY proxy (1080, then 720) before any progressive attempt, and never on the android rung", async () => {
     process.env.YTDLP_PROXY_POOL = "http://u:p@main:1 | http://u:p@fallback:2"
     try {
-      // Per proxy: 1 HD spawn (default) + 2 progressive spawns (default, android).
-      for (let i = 0; i < 6; i++) {
+      // HD≤1080 × 2 proxies, HD≤720 × 2 proxies, then progressive (default, android) × 2 proxies.
+      for (let i = 0; i < 8; i++) {
         vi.mocked(spawn).mockImplementationOnce(() => fakeProc({ stderr: `ERROR: spawn ${i} down`, code: 1 }) as never)
       }
       await expect(
@@ -477,16 +481,73 @@ describe("downloadYouTubeVideo — client ladder wiring", () => {
           section: { startSec: 10, endSec: 20 },
           maxHeight: 1080,
         }),
-      ).rejects.toThrow("spawn 5 down")
-      expect(vi.mocked(spawn)).toHaveBeenCalledTimes(6)
-      const hdSpawns = vi.mocked(spawn).mock.calls
-        .map((call) => call[1] as string[])
-        .filter((args) => args[args.indexOf("--format") + 1].startsWith("bv*"))
-      expect(hdSpawns).toHaveLength(2)
-      for (const args of hdSpawns) expect(args.join(" ")).not.toContain("player_client=android")
+      ).rejects.toThrow("spawn 7 down") // the last proxy's progressive android rung
+      expect(vi.mocked(spawn)).toHaveBeenCalledTimes(8)
+      const calls = vi.mocked(spawn).mock.calls.map((call) => call[1] as string[])
+      const formats = calls.map((args) => args[args.indexOf("--format") + 1])
+      const progressive = sectionFormatSelector(1080)
+      expect(formats).toEqual([
+        sectionHdVideoSelector(1080), sectionHdVideoSelector(1080),
+        sectionHdVideoSelector(720), sectionHdVideoSelector(720),
+        progressive, progressive, progressive, progressive,
+      ])
+      // Every attempt went through a proxy (the localhost auth shim of that proxy).
+      for (const args of calls) expect(args).toContain("--proxy")
+      for (const args of calls.slice(0, 4)) expect(args.join(" ")).not.toContain("player_client=android")
+      expect(calls[5]).toContain("youtube:player_client=android")
+      expect(calls[7]).toContain("youtube:player_client=android")
     } finally {
       delete process.env.YTDLP_PROXY_POOL
     }
+  })
+
+  it("a part of a non-YouTube link has no 720 step: HD at the asked height, then the progressive stream", async () => {
+    for (const msg of ["hd 1080 down", "progressive down"]) {
+      vi.mocked(spawn).mockImplementationOnce(() => fakeProc({ stderr: `ERROR: ${msg}`, code: 1 }) as never)
+    }
+    await expect(
+      downloadYouTubeVideo({ url: "https://www.tiktok.com/@a/video/1", outPath: "/tmp/x.mp4", section: { startSec: 10, endSec: 20 }, maxHeight: 1080 }),
+    ).rejects.toThrow("progressive down")
+    expect(vi.mocked(spawn)).toHaveBeenCalledTimes(2)
+    expect(argsOfCall(0)[argsOfCall(0).indexOf("--format") + 1]).toBe(sectionHdVideoSelector(1080))
+    expect(argsOfCall(1)[argsOfCall(1).indexOf("--format") + 1]).toBe(sectionFormatSelector(1080))
+  })
+
+  it("an Instagram part keeps the order of before: HD then progressive on the free direct attempt, and only then the pool", async () => {
+    process.env.YTDLP_PROXY_POOL = "http://u:p@main:1"
+    try {
+      for (const msg of ["hd direct down", "progressive direct down", "hd pool down", "progressive pool down"]) {
+        vi.mocked(spawn).mockImplementationOnce(() => fakeProc({ stderr: `ERROR: ${msg}`, code: 1 }) as never)
+      }
+      await expect(
+        downloadYouTubeVideo({ url: "https://www.instagram.com/reels/DYFWlx7xBi0/", outPath: "/tmp/x.mp4", section: { startSec: 10, endSec: 20 }, maxHeight: 1080 }),
+      ).rejects.toThrow("progressive pool down")
+      expect(vi.mocked(spawn)).toHaveBeenCalledTimes(4)
+      const calls = vi.mocked(spawn).mock.calls.map((call) => call[1] as string[])
+      const formats = calls.map((args) => args[args.indexOf("--format") + 1])
+      expect(formats).toEqual([
+        sectionHdVideoSelector(1080), sectionFormatSelector(1080), // the free direct attempt, both steps
+        sectionHdVideoSelector(1080), sectionFormatSelector(1080), // then the paid pool
+      ])
+      // Direct attempts carry no proxy; the pool's go through it (its localhost auth shim).
+      expect(calls[0]).not.toContain("--proxy")
+      expect(calls[1]).not.toContain("--proxy")
+      expect(calls[2]).toContain("--proxy")
+      expect(calls[3]).toContain("--proxy")
+    } finally {
+      delete process.env.YTDLP_PROXY_POOL
+    }
+  })
+
+  it("a part asked at 720 or less has no second HD pass", async () => {
+    for (const msg of ["hd 720 down", "default down", "android down"]) {
+      vi.mocked(spawn).mockImplementationOnce(() => fakeProc({ stderr: `ERROR: ${msg}`, code: 1 }) as never)
+    }
+    await expect(
+      downloadYouTubeVideo({ url: "https://www.youtube.com/watch?v=x", outPath: "/tmp/x.mp4", section: { startSec: 10, endSec: 20 }, maxHeight: 720 }),
+    ).rejects.toThrow("android down")
+    expect(vi.mocked(spawn)).toHaveBeenCalledTimes(3)
+    expect(argsOfCall(0)[argsOfCall(0).indexOf("--format") + 1]).toBe(sectionHdVideoSelector(720))
   })
 
   it("every ladder rung shares the capped --format — maxHeight lives in the BASE args", async () => {
@@ -565,6 +626,61 @@ describe("downloadYouTubeVideo — proxy pool failover", () => {
  * again. Only the last attempt's silent file still fails with the canonical
  * no-audio error.
  */
+/**
+ * What a part landed at is logged with the step and the attempt that produced
+ * it — the line that tells, after a release, whether parts arrive in HD
+ * through the production proxy.
+ */
+describe("downloadYouTubeVideo — a part logs the step it landed on", () => {
+  beforeEach(() => vi.mocked(spawn).mockReset())
+
+  it("HD≤1080 fails, HD≤720 lands: `section landed HD≤720 1280x720 on attempt 2/3 (HD≤720, direct)`", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "section-landed-"))
+    const outPath = join(dir, "part.mp4")
+    const log = vi.spyOn(console, "log").mockImplementation(() => {})
+    try {
+      vi.mocked(spawn)
+        // attempt 1 (HD≤1080): the video half is refused
+        .mockImplementationOnce(() => fakeProc({ stderr: "ERROR: ffmpeg exited with code 8", code: 1 }) as never)
+        // attempt 2 (HD≤720): the video half, then the audio half, land
+        .mockImplementationOnce(() => {
+          writeFileSync(join(dir, "part.vid.mp4"), "video-half")
+          return fakeProc({ code: 0 }) as never
+        })
+        .mockImplementationOnce(() => {
+          writeFileSync(join(dir, "part.aud.m4a"), "audio-half")
+          return fakeProc({ code: 0 }) as never
+        })
+        // the local mux writes the part
+        .mockImplementationOnce(() => {
+          writeFileSync(outPath, "muxed-part")
+          return fakeProc({ code: 0 }) as never
+        })
+        // ffprobe of the part
+        .mockImplementationOnce(() => fakeProc({
+          stdout: JSON.stringify({
+            streams: [
+              { codec_type: "video", codec_name: "h264", width: 1280, height: 720 },
+              { codec_type: "audio", codec_name: "aac" },
+            ],
+          }),
+        }) as never)
+
+      await expect(
+        downloadYouTubeVideo({ url: "https://www.youtube.com/watch?v=x", outPath, section: { startSec: 10, endSec: 20 }, maxHeight: 1080 }),
+      ).resolves.toBeUndefined()
+
+      const lines = log.mock.calls.map((call) => String(call[0]))
+      expect(lines).toContain("[download-video] attempt 1/3 (HD≤1080, direct) failed (ERROR: ffmpeg exited with code 8); trying next")
+      expect(lines).toContain("[download-video] section landed HD≤720 1280x720 on attempt 2/3 (HD≤720, direct)")
+      // The progressive step was never reached.
+      expect(vi.mocked(spawn)).toHaveBeenCalledTimes(5)
+    } finally {
+      log.mockRestore()
+    }
+  })
+})
+
 describe("downloadYouTubeVideo — silent-download proxy failover (Instagram)", () => {
   const IG_URL = "https://www.instagram.com/reels/DYFWlx7xBi0/"
   const IG_PROXY = "http://u:p@isp1:1"
