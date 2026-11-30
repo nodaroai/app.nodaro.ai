@@ -135,7 +135,7 @@ function SpeakerViewNodeComponent({ id, data, selected }: NodeProps) {
           )}
 
           {hasResult && (
-            // eslint-disable-next-line jsx-a11y/media-has-caption
+            // eslint-disable-next-line jsx-a11y/media-has-caption -- the rendered speaker view of the user's recording; no captions exist for it
             <video
               src={activeUrl}
               controls

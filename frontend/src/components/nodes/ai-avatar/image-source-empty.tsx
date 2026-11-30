@@ -10,6 +10,7 @@ import { Loader2, Upload, User } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useFileUpload } from "@/hooks/use-file-upload"
 import { FIELD_SURFACE, GHOST_BUTTON, KICKER, PINK_LINK } from "./styles"
+import { UPLOAD_FOCUS_RING, UPLOAD_INPUT, openPickerOnKey } from "./upload-input"
 
 interface ImageSourceEmptyProps {
   readonly onUploaded: (url: string) => void
@@ -52,39 +53,41 @@ export function ImageSourceEmpty({ onUploaded, onOpenSettings, onUseCatalog }: I
         </button>
       </div>
 
-      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- not a control: the click only keeps the node from taking it; the file input inside is the control */}
-      <label
-        className={cn(
-          "nodrag nopan flex-1 min-h-0 flex flex-col items-center justify-center gap-1.5 text-center px-6",
-          FIELD_SURFACE, "border-dashed cursor-pointer transition-colors",
-          "hover:border-[#ff0073]/60 hover:bg-muted/40",
-          isUploading && "opacity-70 cursor-progress",
-        )}
-        onClick={stop}
-      >
-        {isUploading ? (
-          <Loader2 className="size-6 text-muted-foreground animate-spin" />
-        ) : (
-          <Upload className="size-6 text-muted-foreground" />
-        )}
-        <span className="text-[12px] text-foreground/85">
-          {isUploading ? t("pipe.uploading") : t("node.uploadAPortrait")}
-        </span>
-        <span className="text-[11px] text-muted-foreground leading-snug">
-          {t("node.orWireImageIntoInput")}
-        </span>
-        {uploadError && (
-          <span className="text-[11px] text-red-500 leading-snug" role="alert">{uploadError}</span>
-        )}
-        <input
-          type="file"
-          accept="image/*"
-          className="hidden"
-          disabled={isUploading}
-          aria-label={t("node.uploadAPortrait")}
-          onChange={handleFile}
-        />
-      </label>
+      {/* Keeps the label's clicks (and its file input's) from the node; `contents` draws no box of its own. */}
+      <div role="presentation" className="contents" onClick={stop}>
+        <label
+          className={cn(
+            "nodrag nopan flex-1 min-h-0 flex flex-col items-center justify-center gap-1.5 text-center px-6",
+            FIELD_SURFACE, "border-dashed cursor-pointer transition-colors",
+            "hover:border-[#ff0073]/60 hover:bg-muted/40", UPLOAD_FOCUS_RING,
+            isUploading && "opacity-70 cursor-progress",
+          )}
+        >
+          {isUploading ? (
+            <Loader2 className="size-6 text-muted-foreground animate-spin" />
+          ) : (
+            <Upload className="size-6 text-muted-foreground" />
+          )}
+          <span className="text-[12px] text-foreground/85">
+            {isUploading ? t("pipe.uploading") : t("node.uploadAPortrait")}
+          </span>
+          <span className="text-[11px] text-muted-foreground leading-snug">
+            {t("node.orWireImageIntoInput")}
+          </span>
+          {uploadError && (
+            <span className="text-[11px] text-red-500 leading-snug" role="alert">{uploadError}</span>
+          )}
+          <input
+            type="file"
+            accept="image/*"
+            className={UPLOAD_INPUT}
+            disabled={isUploading}
+            aria-label={t("node.uploadAPortrait")}
+            onChange={handleFile}
+            onKeyDown={openPickerOnKey}
+          />
+        </label>
+      </div>
 
       <div className="flex items-center gap-2.5 shrink-0">
         <span className="text-[11px] text-muted-foreground">{t("node.preferAReadyMadeAvatar")}</span>

@@ -370,7 +370,6 @@ export function PromptQuickEditModal() {
               )}
             </DialogTitle>
             <div className="flex items-center gap-2 shrink-0">
-              {/* eslint-disable-next-line jsx-a11y/label-has-associated-control */}
               <label
                 htmlFor="prompt-edit-toggle"
                 className="text-[11px] font-bold tracking-widest uppercase text-muted-foreground cursor-pointer select-none"

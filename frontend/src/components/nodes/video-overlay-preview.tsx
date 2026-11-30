@@ -14,7 +14,7 @@ import {
   type VideoOverlayOutputAspect,
 } from "@nodaro/shared/video"
 import { snapBox, type Rect } from "@/lib/image-overlay-snap"
-import { isEditableTarget } from "@/lib/dom-editable"
+import { overlayStageKeyDown, OVERLAY_STAGE_FOCUS_RING } from "@/lib/overlay-stage-keys"
 import { resolveVideoOverlayStage, type VideoOverlayStageItem } from "@/lib/video-overlay-stage"
 import { useVideoOverlayAspectStore } from "@/hooks/use-video-overlay-aspects"
 import { UPSTREAM_VIDEO_PROBE_TIMEOUT_MS } from "@/hooks/use-upstream-video-probe"
@@ -371,19 +371,14 @@ export function VideoOverlayPreview(p: VideoOverlayPreviewProps) {
   const stackedOffStage = !!stackedItem && !videoOverlayLayerLive(stackedItem.layer, time)
 
   return (
-    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- not a control: the stage takes Delete from its layers and a click on its background clears the selection; the layer cards select and remove layers by keyboard
-    <div role="group" aria-label={t("common.preview")}
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-noninteractive-tabindex -- the stage is a labelled, focusable group of free-form layers, which no ARIA widget role describes: Delete removes the selected layer, and Escape or a click on its background clears the selection
+    <div role="group" aria-label={t("common.preview")} tabIndex={0}
+      aria-keyshortcuts="Delete Backspace Escape"
+      data-overlay-stage=""
       ref={containerRef}
-      tabIndex={-1}
-      onKeyDown={(e) => {
-        if (e.key !== "Delete" && e.key !== "Backspace") return
-        if (isEditableTarget(e.target)) return
-        // The selected LAYER is what Delete means on the stage — never the node.
-        e.preventDefault()
-        e.stopPropagation()
-        if (p.selected !== null) p.onRemove(p.selected)
-      }}
-      className="relative w-full h-full overflow-hidden rounded-xl bg-black/20 select-none outline-none"
+      // The selected LAYER is what Delete means on the stage — never the node.
+      onKeyDown={(e) => overlayStageKeyDown(e, p.selected, { remove: p.onRemove, deselect: () => onSelect(null) })}
+      className={`relative w-full h-full overflow-hidden rounded-xl bg-black/20 select-none outline-none ${OVERLAY_STAGE_FOCUS_RING}`}
       onPointerMove={onPointerMove}
       onPointerUp={endDrag}
       onPointerCancel={endDrag}

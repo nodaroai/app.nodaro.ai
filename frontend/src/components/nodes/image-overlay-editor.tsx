@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react"
 import { ChevronDown, ChevronUp, Image as ImageIcon, Link2, Loader2, Lock, MonitorSmartphone, QrCode, Square, Trash2, Type, Upload } from "lucide-react"
 import { useT } from "@/lib/i18n"
 import { isEditableTarget } from "@/lib/dom-editable"
+import { escapeIsTheStages } from "@/lib/overlay-stage-keys"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select"
@@ -117,6 +118,9 @@ export function ImageOverlayEditor({ nodeId, open, onOpenChange, initialSelected
       <DialogContent
         className="w-[96vw] max-w-[96vw] sm:max-w-[96vw] h-[92vh] max-h-[92vh] p-0 gap-0 overflow-hidden flex flex-col"
         showCloseButton
+        // Escape on the stage with a layer selected clears the selection (the
+        // stage's own key); the next Escape closes the dialog.
+        onEscapeKeyDown={(e) => { if (escapeIsTheStages(e, selected)) e.preventDefault() }}
         onKeyDown={(e) => {
           if (e.key !== "Delete" && e.key !== "Backspace") return
           if (isEditableTarget(e.target)) return

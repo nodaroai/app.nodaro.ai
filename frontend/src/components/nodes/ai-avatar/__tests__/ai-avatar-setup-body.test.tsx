@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { render, screen, fireEvent, cleanup, within, waitFor } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import type { HeygenAvatar, HeygenVoice } from "@/lib/api"
 import type { AiAvatarData } from "@/types/nodes"
 
@@ -281,6 +282,42 @@ describe("AiAvatarSetupBody — empty, image source", () => {
     expect((screen.getByAltText("Source image") as HTMLImageElement).src).toBe("https://cdn/wired.png")
     expect(status()).toHaveAttribute("data-ready")
     expect(status()).toHaveTextContent("Ready to run · image, voice and script are set")
+  })
+})
+
+describe("AiAvatarSetupBody — the upload labels by keyboard", () => {
+  // Each label is the visible face of a file input that stays in the Tab order
+  // (sr-only, never display:none): Enter or Space opens the picker, the label
+  // rings while the input has keyboard focus, and a click stays off the node.
+  async function expectKeyboardUpload(name: string) {
+    const input = screen.getByLabelText(name) as HTMLInputElement
+    expect(input).toHaveAttribute("type", "file")
+    expect(input).toHaveClass("sr-only")
+    expect(input).not.toHaveClass("hidden")
+    expect(input.closest("label")!.className).toContain("has-[:focus-visible]:ring-2")
+    const openPicker = vi.spyOn(input, "click").mockImplementation(() => undefined)
+    input.focus()
+    await userEvent.keyboard("{Enter}")
+    await userEvent.keyboard(" ")
+    await userEvent.keyboard("a")
+    expect(openPicker).toHaveBeenCalledTimes(2)
+    openPicker.mockRestore()
+  }
+
+  it("Upload a portrait", async () => {
+    const onNode = vi.fn()
+    render(<div role="presentation" onClick={onNode}><AiAvatarSetupBody nodeId="N1" data={data({ avatarSource: "image" })} /></div>)
+    await expectKeyboardUpload("Upload a portrait")
+    fireEvent.click(screen.getByText("Upload a portrait"))
+    expect(onNode).not.toHaveBeenCalled()
+  })
+
+  it("Replace image", async () => {
+    const onNode = vi.fn()
+    render(<div role="presentation" onClick={onNode}><AiAvatarSetupBody nodeId="N1" data={data({ avatarSource: "image", imageUrl: "https://cdn/uploads/portrait-final.png", voiceId: "brian", script: "hi" })} /></div>)
+    await expectKeyboardUpload("Replace image")
+    fireEvent.click(screen.getByText("Replace image"))
+    expect(onNode).not.toHaveBeenCalled()
   })
 })
 

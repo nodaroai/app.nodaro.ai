@@ -19,6 +19,7 @@ import { VoiceRow } from "./voice-row"
 import { formatScriptMeta } from "./catalog-helpers"
 import type { AiAvatarWiringInfo } from "./use-ai-avatar-wiring"
 import { FIELD_SURFACE, GHOST_BUTTON, KICKER, META_MONO, PANEL_BG, PANEL_EDGE } from "./styles"
+import { UPLOAD_FOCUS_RING, UPLOAD_INPUT, openPickerOnKey } from "./upload-input"
 
 /** Longest script HeyGen accepts (mirrors the config panel's maxLength). */
 const SCRIPT_MAX = 5000
@@ -142,12 +143,14 @@ export function ConfiguredView({ data, wiring, onUpdate, onChangeAvatar }: Confi
                 <Link2 className="size-2.5" /> {t("node.wiredInputTakesPriority")}
               </span>
             ) : (
-              // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- not a control: the click only keeps the node from taking it; the file input inside is the control
-              <label className={cn(GHOST_BUTTON, "w-full", isUploading && "opacity-70 cursor-progress")} onClick={stop}>
-                {isUploading ? <Loader2 className="size-3 animate-spin" /> : null}
-                {isUploading ? t("pipe.uploading") : t("node.replaceImage")}
-                <input type="file" accept="image/*" className="hidden" disabled={isUploading} aria-label={t("node.replaceImage")} onChange={handleReplace} />
-              </label>
+              // Keeps the label's clicks (and its file input's) from the node; `contents` draws no box of its own.
+              <div role="presentation" className="contents" onClick={stop}>
+                <label className={cn(GHOST_BUTTON, "w-full", UPLOAD_FOCUS_RING, isUploading && "opacity-70 cursor-progress")}>
+                  {isUploading ? <Loader2 className="size-3 animate-spin" /> : null}
+                  {isUploading ? t("pipe.uploading") : t("node.replaceImage")}
+                  <input type="file" accept="image/*" className={UPLOAD_INPUT} disabled={isUploading} aria-label={t("node.replaceImage")} onChange={handleReplace} onKeyDown={openPickerOnKey} />
+                </label>
+              </div>
             )
           ) : (
             <button type="button" className={cn(GHOST_BUTTON, "w-full")} onClick={(e) => { stop(e); onChangeAvatar() }}>
