@@ -1,0 +1,81 @@
+name: Nightly Sign-in E2E
+
+# Sign-in across Nodaro's sites, in a real browser against the live sites
+# (frontend/playwright/sign-in/), once a night and on demand. It tests what is
+# deployed, not a branch, so it never runs on a pull request. The signed-in
+# tests need a test account (the four secrets below) and are skipped without
+# it; the signed-out ones always run.
+#
+# A scheduled run reports its checks on main's HEAD, and a red check there
+# makes Railway skip the production deploy (see nightly-coverage.yml) — so
+# nothing here may mark main red: the job continues on error, every step has
+# its own timeout under the job's, and the last step states in the job summary
+# whether the suite passed, failed or never ran.
+on:
+  schedule:
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Same install-time skips as ci.yml.
+env:
+  YOUTUBE_DL_SKIP_DOWNLOAD: "1"
+  ONNXRUNTIME_NODE_INSTALL: skip
+
+jobs:
+  sign-in-e2e:
+    name: Sign-in E2E (nightly)
+    # The public mirror receives this file with dev and main; it runs only here.
+    if: github.repository == 'nodaroai/app.nodaro.ai-internal'
+    # A named image, not ubuntu-latest: Playwright installs system packages per
+    # OS release and refuses one it does not know yet.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        timeout-minutes: 3
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Pin npm 11
+        timeout-minutes: 2
+        run: corepack enable npm && corepack prepare npm@11.12.1 --activate
+      - name: Install workspace dependencies
+        timeout-minutes: 10
+        run: npm ci
+      - name: Install Playwright's Chromium
+        timeout-minutes: 5
+        run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - name: Run the sign-in suite
+        id: suite
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          E2E_SUPABASE_URL: ${{ secrets.E2E_SUPABASE_URL }}
+          E2E_SUPABASE_ANON_KEY: ${{ secrets.E2E_SUPABASE_ANON_KEY }}
+          E2E_SIGN_IN_EMAIL: ${{ secrets.E2E_SIGN_IN_EMAIL }}
+          E2E_SIGN_IN_PASSWORD: ${{ secrets.E2E_SIGN_IN_PASSWORD }}
+        working-directory: frontend
+        run: npm run test:sign-in
+      - name: Outcome
+        if: always()
+        timeout-minutes: 2
+        env:
+          OUTCOME: ${{ steps.suite.outcome }}
+        run: |
+          case "$OUTCOME" in
+            success) line="the sign-in suite passed on the live sites" ;;
+            failure) line="⚠️ the sign-in suite FAILED on the live sites — see the step above; this run never blocks anything" ;;
+            skipped|"") line="⚠️ the sign-in suite never ran — a setup step failed; this run never blocks anything" ;;
+            *) line="⚠️ the sign-in suite did not finish (outcome: $OUTCOME); this run never blocks anything" ;;
+          esac
+          printf '### Nightly Sign-in E2E\n\n%s\n' "$line" >> "$GITHUB_STEP_SUMMARY"

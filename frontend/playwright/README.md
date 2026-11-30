@@ -125,3 +125,15 @@ For `film-director-canvas-build.spec.ts` the prereqs are:
 - `PLAYWRIGHT_EDITOR_URL` — the workflow editor URL to navigate to (see Option A step 4 above).
 - `PLAYWRIGHT_SUPABASE_SESSION_JSON` — the Supabase session JSON (see Option A step 3 above).
 - `window.__nodaroTest` — a dev-only helper mounted by `WorkflowCanvas` (see `frontend/src/components/editor/workflow-canvas.tsx`). Gated by `import.meta.env.DEV`, so it's only available against `npm run dev` — never against a production build.
+
+## Sign-in across the sites (`playwright/sign-in/`)
+
+A separate suite with its own config (`playwright.sign-in.config.ts`): it opens the live sites, so it needs nothing running.
+
+```bash
+cd frontend
+npm run test:sign-in                         # Playwright's Chromium
+E2E_BROWSER_CHANNEL=chrome npm run test:sign-in   # the machine's Google Chrome
+```
+
+The signed-out tests always run. The signed-in ones sign a dedicated test account in with its password (never through Google) and are skipped unless `E2E_SUPABASE_URL`, `E2E_SUPABASE_ANON_KEY`, `E2E_SIGN_IN_EMAIL` and `E2E_SIGN_IN_PASSWORD` are set. CI runs the suite once a night and on demand (`.github/workflows/nightly-sign-in-e2e.yml`), never on a pull request: it tests what is deployed, not a branch.
