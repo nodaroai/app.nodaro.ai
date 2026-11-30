@@ -3191,7 +3191,7 @@ export const TextToVideoConfig = memo(TextToVideoConfigImpl)
 //     `connectedRefImageOrder`).
 //   - Kling 3.0 dispatches to Kling3StudioConfig (same as i2v/t2v).
 // ---------------------------------------------------------------------------
-function GenerateVideoConfigImpl({ data: rawData, onUpdate: rawOnUpdate, sources, fieldMappings, onMapField, nodes, edges, onUpdateNode, nodeId }: ConfigProps<GenerateVideoNodeData> & { nodeId?: string }) {
+function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMappings, onMapField, nodes, edges, onUpdateNode, nodeId }: ConfigProps<GenerateVideoNodeData> & { nodeId?: string }) {
   // The free-credit video limits: what the server would refuse is shown locked, with why.
   const freeVideoLimits = useFreeVideoLimits()
   const freeResLock = (r: string) => lockedVideoResolution(freeVideoLimits, currentProvider, r)
@@ -3213,17 +3213,10 @@ function GenerateVideoConfigImpl({ data: rawData, onUpdate: rawOnUpdate, sources
   const negativeSnippets = useSnippetPool("video", "negative")
   useEffect(() => { prefetchModelCredits(VIDEO_GEN_MODELS.map((m) => m.value)) }, [])
   const [lightboxImage, setLightboxImage] = useState<string | null>(null)
-  // GenerateVideoNodeData is structurally `ImageToVideoData & TextToVideoData`
-  // (with Omits to resolve conflicts) — but the Omit×2 intersection collapses
-  // field types into `{}` for TypeScript's narrowing. Treat the data as
-  // ImageToVideoData + the generate-video-only `referenceImageOrder` field
-  // here since the i2v shape is the structural superset that covers every
-  // control rendered below. The unified provider type is widened separately
-  // via `currentProvider`. This mirrors the t2v config which casts
-  // GenerateVideoNodeData → ImageToVideoData when dispatching to Kling3Studio.
-  type DataView = ImageToVideoData & { referenceImageOrder?: readonly string[]; keepOriginalSound?: boolean; audioSoundtrack?: boolean; dynamicRange?: "sdr" | "hdr" }
-  const data = rawData as unknown as DataView
-  const onUpdate = rawOnUpdate as unknown as (u: Partial<DataView>) => void
+  // GenerateVideoNodeData keeps every field it inherits from ImageToVideoData and
+  // TextToVideoData with its own type (OmitKnown, types/nodes.ts), so the panel
+  // reads it as it is and writes a typed patch.
+  const onUpdate: (u: Partial<GenerateVideoNodeData>) => void = rawOnUpdate
 
   // Per-field Edit⇄Final toggle (provider-less path — preserves the prior
   // provider-less preview behavior; no buildImagePrompt upgrade in this task
@@ -3241,10 +3234,10 @@ function GenerateVideoConfigImpl({ data: rawData, onUpdate: rawOnUpdate, sources
     negativeSnippets,
     // Video negative-routing prediction — matches this panel's effective provider
     // (the unified node's `currentProvider`, resolved by image presence at run).
-    videoProvider: (rawData.provider || "seedance-2-fast") as string,
+    videoProvider: (data.provider || "seedance-2-fast") as string,
   })
 
-  const currentProvider = (rawData.provider || "seedance-2-fast") as string
+  const currentProvider = (data.provider || "seedance-2-fast") as string
 
   // A wired-in Character enables the optional "save result to character"
   // control — the finished clip is appended to that character's
@@ -3326,7 +3319,7 @@ function GenerateVideoConfigImpl({ data: rawData, onUpdate: rawOnUpdate, sources
   useEffect(() => {
     if (!isLtx25) return
     const snap = ltx25LengthSnap(currentProvider, data as unknown as Ltx25FieldData)
-    if (Object.keys(snap).length > 0) onUpdate(snap as Partial<DataView>)
+    if (Object.keys(snap).length > 0) onUpdate(snap)
   }, [currentProvider, data.resolution, data.fps, data.duration]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const baseDurations = VIDEO_DURATION_OPTIONS[currentProvider]?.map((o) => o.value) ?? null
@@ -4384,7 +4377,7 @@ function GenerateVideoConfigImpl({ data: rawData, onUpdate: rawOnUpdate, sources
         <PixverseV6MaxFields
           provider={currentProvider}
           data={data as unknown as PixverseV6MaxFieldData}
-          onUpdate={(u) => onUpdate(u as Partial<DataView>)}
+          onUpdate={(u) => onUpdate(u as Partial<GenerateVideoNodeData>)}
           showAspectRatio={true}
           idPrefix="gv"
           freeResLock={freeResLock}
@@ -4402,7 +4395,7 @@ function GenerateVideoConfigImpl({ data: rawData, onUpdate: rawOnUpdate, sources
         <Ltx25Fields
           provider={currentProvider}
           data={data as unknown as Ltx25FieldData}
-          onUpdate={(u) => onUpdate(u as Partial<DataView>)}
+          onUpdate={(u) => onUpdate(u as Partial<GenerateVideoNodeData>)}
           showAspectRatio={connectedImages.length === 0 && !drivingAudioRun}
           frameSetsShape={connectedImages.length > 0}
           idPrefix="gv"
@@ -4422,7 +4415,7 @@ function GenerateVideoConfigImpl({ data: rawData, onUpdate: rawOnUpdate, sources
           <Magi2Fields
             provider={currentProvider}
             data={data as unknown as Magi2FieldData}
-            onUpdate={(u) => onUpdate(u as Partial<DataView>)}
+            onUpdate={(u) => onUpdate(u as Partial<GenerateVideoNodeData>)}
             showAspectRatio={connectedImages.length === 0 || anyReference}
             unsetFollowsFrame={anyReference && connectedImages.length > 0}
             showReferenceLimits={anyReference}

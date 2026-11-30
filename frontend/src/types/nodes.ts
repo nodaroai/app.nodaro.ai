@@ -2135,7 +2135,8 @@ export type ImageToVideoData = PromptAffixFields & {
   [key: string]: unknown
   label: string
   provider: ImageToVideoProvider
-  model: string
+  /** A display name only: no run reads it (the provider is the model). */
+  model?: string
   duration: number
   motion?: "subtle" | "moderate" | "dynamic"
   motionEnabled?: boolean
@@ -2409,18 +2410,28 @@ export type TextToVideoData = PromptAffixFields & {
   pausedAtTime?: number
 }
 
+/**
+ * `Omit` for a node data type. The built-in `Omit<T, K>` maps over `keyof T`,
+ * which is just `string` when T has an index signature (`[key: string]: unknown`,
+ * as every node data type does), so it keeps the index signature and DROPS every
+ * named field. This one maps over T's own keys (a homomorphic mapped type), so the
+ * index signature and every named field but K survive with their types and `?`.
+ */
+export type OmitKnown<T, K extends PropertyKey> = { [P in keyof T as P extends K ? never : P]: T[P] }
+
 /** Generate Video node data — superset of ImageToVideoData ∪ TextToVideoData.
  *  Normalized via load-time migration (generate-video-handle-migration.ts) to
  *  drop kling3Mode/Sound, seedance2InputMode, and connectedRefImageOrder.
  *
  *  The intersection `ImageToVideoData & TextToVideoData` narrows `provider`
  *  to the overlap of both provider unions (which is too restrictive) and
- *  collides on required-vs-optional fields. We instead Omit the conflicting
- *  fields from each side and re-declare them with the unified, looser shape.
+ *  collides on required-vs-optional fields. We instead omit the conflicting
+ *  fields from each side (OmitKnown, so every other named field keeps its
+ *  type) and re-declare them with the unified, looser shape.
  */
 export type GenerateVideoNodeData =
-  & Omit<ImageToVideoData, "provider" | "aspectRatio" | "connectedRefImageOrder">
-  & Omit<TextToVideoData, "provider" | "aspectRatio" | "prompt" | "negativePrompt" | "connectedRefImageOrder">
+  & OmitKnown<ImageToVideoData, "provider" | "aspectRatio" | "connectedRefImageOrder">
+  & OmitKnown<TextToVideoData, "provider" | "aspectRatio" | "prompt" | "negativePrompt" | "connectedRefImageOrder">
   & {
     provider: VideoGenProvider
     /** Unified aspect ratio — superset of i2v and t2v values. */

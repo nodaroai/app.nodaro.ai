@@ -1,7 +1,7 @@
 ---
 node_type: generate-video
-generated_at: 2026-11-30T10:42:14.262Z
-generated_from: d466077f08
+generated_at: 2026-11-30T19:23:12.792Z
+generated_from: 9dca9b9df6
 ---
 
 # Generate Video
@@ -15,7 +15,6 @@ generated_from: d466077f08
 
 **Required data fields:**
 - `label: string`
-- `model: string`
 - `duration: number`
 - `fieldMappings: FieldMappings`
 - `provider: VideoGenProvider`
@@ -23,6 +22,7 @@ generated_from: d466077f08
 **Optional data fields:**
 - `promptPrefix?: string`
 - `promptSuffix?: string`
+- `model?: string`
 - `motion?: "subtle" | "moderate" | "dynamic"`
 - `motionEnabled?: boolean`
 - `prompt?: string`

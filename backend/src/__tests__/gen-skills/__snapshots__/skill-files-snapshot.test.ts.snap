@@ -319,7 +319,6 @@ exports[`per-node skill file snapshots > generate-video.md auto-gen blocks match
 
 **Required data fields:**
 - \`label: string\`
-- \`model: string\`
 - \`duration: number\`
 - \`fieldMappings: FieldMappings\`
 - \`provider: VideoGenProvider\`
@@ -327,6 +326,7 @@ exports[`per-node skill file snapshots > generate-video.md auto-gen blocks match
 **Optional data fields:**
 - \`promptPrefix?: string\`
 - \`promptSuffix?: string\`
+- \`model?: string\`
 - \`motion?: "subtle" | "moderate" | "dynamic"\`
 - \`motionEnabled?: boolean\`
 - \`prompt?: string\`
@@ -913,13 +913,13 @@ exports[`per-node skill file snapshots > image-to-video.md auto-gen blocks match
 **Required data fields:**
 - \`label: string\`
 - \`provider: ImageToVideoProvider\`
-- \`model: string\`
 - \`duration: number\`
 - \`fieldMappings: FieldMappings\`
 
 **Optional data fields:**
 - \`promptPrefix?: string\`
 - \`promptSuffix?: string\`
+- \`model?: string\`
 - \`motion?: "subtle" | "moderate" | "dynamic"\`
 - \`motionEnabled?: boolean\`
 - \`prompt?: string\`

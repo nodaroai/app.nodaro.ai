@@ -667,7 +667,8 @@ function resolveTypeNodeFields(
     const ref = typeNode.asKindOrThrow(SyntaxKind.TypeReference)
     const typeName = ref.getTypeName().getText()
     const args = ref.getTypeArguments()
-    if (typeName === "Omit" && args.length === 2) {
+    // OmitKnown (types/nodes.ts) is Omit that keeps a data type's named fields past its index signature.
+    if ((typeName === "Omit" || typeName === "OmitKnown") && args.length === 2) {
       const base = resolveTypeNodeFields(sourceFile, args[0], seen) ?? []
       const keys = extractStringLiteralKeys(args[1])
       return base.filter((f) => !keys.has(f.name))

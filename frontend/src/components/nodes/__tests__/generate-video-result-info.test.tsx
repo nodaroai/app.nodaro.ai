@@ -83,6 +83,9 @@ describe("GenerateVideoResultInfo", () => {
   const nodeData: GenerateVideoNodeData = {
     label: "Generate Video",
     provider: "kling-3.0",
+    // required by GenerateVideoNodeData (inherited from ImageToVideoData), absent from this test's node: the node's defaultData values
+    duration: 4,
+    fieldMappings: {},
   }
 
   function renderPill() {

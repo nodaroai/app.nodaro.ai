@@ -211,7 +211,13 @@ import { VIDEO_DURATION_AUTO } from "@nodaro/shared/model-catalog"
 // Helpers
 // ---------------------------------------------------------------------------
 
-const generateVideoData = dataFactory<GenerateVideoNodeData>({ label: "Generate Video", provider: "kling" })
+const generateVideoData = dataFactory<GenerateVideoNodeData>({
+  label: "Generate Video",
+  provider: "kling",
+  // required by GenerateVideoNodeData (inherited from ImageToVideoData), absent from this test's defaults: the node's defaultData values
+  duration: 4,
+  fieldMappings: {},
+})
 
 /** Renders the node with `overrides` merged over the defaults. */
 function renderNode(overrides: Partial<GenerateVideoNodeData> = {}) {
