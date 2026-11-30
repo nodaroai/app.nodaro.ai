@@ -597,6 +597,25 @@ describe("video_remake", () => {
     expect(res.content[0]!.text).not.toMatch(/prepar/i)
   })
 
+  it("passes on motionRoute, why the price is higher, only where the engine routed the run (bare or under data)", async () => {
+    const motionRoute = { routed: true, people: 2 }
+    for (const body of [{ ...QUOTE, motionRoute }, { data: { ...QUOTE, motionRoute } }]) {
+      const { fastify } = stubFastify({ "/v1/video-remake/estimate": { statusCode: 200, body } })
+      const res = await callTool(serverWith(fastify), "video_remake", ARGS)
+      expect(res.structuredContent).toEqual({ ...PRO, totalCredits: 12, breakdown: { base: 5, references: 0, motion: 7 }, settlesLower: false, motionRoute, confirmed: false })
+      // The text says why, right after the price.
+      expect(res.content[0]!.text).toContain("costs about 12 credits. It costs more because each of the 2 people in the clip is kept by their own face.")
+    }
+    // One person: worded for one.
+    const single = stubFastify({ "/v1/video-remake/estimate": { statusCode: 200, body: { ...QUOTE, motionRoute: { routed: true, people: 1 } } } })
+    expect((await callTool(serverWith(single.fastify), "video_remake", ARGS)).content[0]!.text).toContain(" It costs more because the person in the clip is kept by their own face.")
+    // A quote that was not routed carries none, and says nothing of it.
+    const { fastify } = stubFastify({ "/v1/video-remake/estimate": { statusCode: 200, body: { ...QUOTE, motionRoute: { routed: false, people: 0 } } } })
+    const plain = await callTool(serverWith(fastify), "video_remake", ARGS)
+    expect(plain.structuredContent).not.toHaveProperty("motionRoute")
+    expect(plain.content[0]!.text).not.toContain("costs more because")
+  })
+
   it("sends pet and product roles, their preview settings, resolution, draft and prepare_references to the route in camelCase", async () => {
     const { fastify, calls } = stubFastify({ "/v1/video-remake/estimate": { statusCode: 200, body: QUOTE } })
     const res = await callTool(serverWith(fastify), "video_remake", {

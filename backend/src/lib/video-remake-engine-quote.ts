@@ -36,7 +36,7 @@ import {
 } from "@nodaro/shared/models"
 import { config } from "./config.js"
 import { callerGrantOf, withJobSubmissionContext } from "./job-submission-context.js"
-import { neutralBreakdown, privacyCreditsOf, withStepFolded } from "./nodaro-motion-quote.js"
+import { motionRouteOf, motionRoutePeople, neutralBreakdown, privacyCreditsOf, withStepFolded, type VideoRemakeMotionRoute } from "./nodaro-motion-quote.js"
 import { CAST_SWAP_PREFIX, VIDEO_REMAKE_PREFIX } from "./video-remake-paths.js"
 import { deliveredSizeOfQuote, type VideoRemakeDeliveredSize } from "./video-remake-delivered-resolution.js"
 
@@ -134,6 +134,11 @@ export interface VideoRemakeEngineQuote {
    * them). How the engine makes the size is never named: none of the earlier fields is answered.
    */
   resolution?: VideoRemakeDeliveredSize
+  /**
+   * Why the price is higher, as the engine answers it: only for an instruction that asks a person in the clip to
+   * move, look or feel differently, made with each person kept by their own face (`people` of them). Absent otherwise.
+   */
+  motionRoute?: VideoRemakeMotionRoute
 }
 
 /** The engine's estimate answer (bare, or under `data`) as a quote; undefined when it is not one. */
@@ -147,6 +152,7 @@ export function videoRemakeEngineQuoteOf(answer: unknown, asked: NodaroMotionEng
   const priced: CastSwapEngine = castSwapEngineOfRun(quote.engine) ?? castSwapEngineOfRun(asked) ?? CAST_SWAP_ENGINE_WHEN_OMITTED
   const privacyCredits = privacyCreditsOf(quote)
   const delivered = deliveredSizeOfQuote(quote)
+  const motionRoute = motionRouteOf(quote)
   return {
     engine: flash ?? nodaroMotionEngineOf(priced),
     engineName: flash ? VIDEO_REMAKE_FLASH_ENGINE_NAMES[flash] : nodaroMotionEngineName(priced),
@@ -157,6 +163,7 @@ export function videoRemakeEngineQuoteOf(answer: unknown, asked: NodaroMotionEng
     ...(privacyCredits !== undefined ? { privacyCredits } : {}),
     settlesLower: quote.settlesLower === true,
     ...(delivered !== undefined ? { resolution: delivered } : {}),
+    ...(motionRoute !== undefined ? { motionRoute } : {}),
   }
 }
 
@@ -206,6 +213,10 @@ export function videoRemakeNodeQuote(quote: VideoRemakeEngineQuote): {
             code: "refused_clip_retry",
             message: `If the video model refuses the clip the run is retried once, for ${quote.privacyCredits} more credits charged only then. They are in neither figure, and a run needs the balance for both.`,
           }]
+        : []),
+      // Why the price is higher, where the engine routed the run (the quote's `motionRoute`).
+      ...(quote.motionRoute
+        ? [{ code: "motion_route", message: `Priced for a motion change: ${motionRoutePeople(quote.motionRoute)} is kept by their own face.` }]
         : []),
     ],
   }

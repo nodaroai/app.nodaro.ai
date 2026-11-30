@@ -2431,7 +2431,7 @@ recreates a whole video from zero instead.
 
 ```ts
 run(params: VideoRemakeParams, options?: { idempotencyKey?: string }): Promise<{ jobId: string; deduped?: boolean }> // POST /v1/video-remake → 202 (200 + deduped on a keyed repeat)
-estimate(params: VideoRemakeParams): Promise<VideoRemakeEstimate> // POST /v1/video-remake/estimate, free
+estimate(params: VideoRemakeParams): Promise<VideoRemakeEstimate> // POST /v1/video-remake/estimate, free; the first estimate of a request with no role and typed text usually takes 10–30 s and stays under a minute: with a timeout of your own below 60 s, allow about a minute
 intent(params: VideoRemakeParams, options?: { timeoutMs?: number; signal?: AbortSignal }): Promise<VideoRemakeIntentCheck> // POST /v1/video-remake/intent, free; never refuses a run; waits 10 s by default
 fullQualityEstimate(jobId: string): Promise<VideoRemakeFullQualityEstimate> // POST /v1/video-remake/:jobId/full-quality/estimate, free
 fullQuality(jobId: string, params?: { sessionId?: string }): Promise<VideoRemakeFullQualityResult> // POST /v1/video-remake/:jobId/full-quality → 202 (200 + existing)
@@ -2513,6 +2513,14 @@ interface VideoRemakeEstimate {
                           // Remake on us — allowed: these options are a covered run; coverCredits: what
                           // the offer would cover of this quote (0 when the balance covers it)
   resolution?: VideoRemakeResolution // the size the run would deliver (absent from a server whose engine does not answer it)
+  motionRoute?: { routed: true; people: number }
+                          // why this quote is higher: present only when the run was routed. Where the
+                          // deployment routes such requests, a request with no role whose typed text asks a
+                          // person in the clip to move, look or feel differently may be made with each person
+                          // in the clip kept by their own face, which costs more; people: how many (1–4).
+                          // Absent from every other quote, and from a server that does not route runs. Show it
+                          // beside the price. The first estimate of a request with no role and typed text
+                          // usually takes 10–30 s and stays under a minute, routed or not; asking again is quicker
 }
 
 interface VideoRemakeFullQualityEstimate {
@@ -4630,7 +4638,8 @@ provider: "nodaro-prism" | "nodaro-pulse", resolution?, draft? })`
 `VideoToVideoRemakeQuote`: `{ quoteOnly: true, message, videoRemake: { quote,
 run } }`, where `quote` is Video Remake's estimate (`totalCredits`,
 `expectedCredits`, `breakdown`, `privacyCredits?`, `settlesLower`, `engine`,
-`engineName`) and `run.body` is the body for `client.videoRemake.run`. Nothing
+`engineName`, `resolution?`, and `motionRoute?` when the instruction was routed: see
+`VideoRemakeEstimate`) and `run.body` is the body for `client.videoRemake.run`. Nothing
 is held.
 
 ```ts
@@ -4645,7 +4654,8 @@ The other Video to Video fields are ignored for these two providers and a
 reference list is refused (400). `isVideoToVideoRemakeQuote(result)` tells the
 quote from a started job when the provider is not known at compile time.
 `nodes.quote("video-to-video", …)` answers the same figures as a `NodeQuote`
-with a `quote_only_provider` warning. `nodes.runAndWait` rejects with a
+with a `quote_only_provider` warning (and a `motion_route` warning when the
+quote carries `motionRoute`). `nodes.runAndWait` rejects with a
 `NodaroError` of code `quote_only_provider` before anything is sent, since
 there is no job to wait for. Details and refusals:
 [Video to Video → Video Remake's engines as providers](nodes/ai-video/video-to-video.md#video-remakes-engines-as-providers-api).

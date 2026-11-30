@@ -180,7 +180,7 @@ import {
   loadedEngineTakesPlanRolesPreviz,
   loadedEngineTakesPreviz,
 } from "../../cast-swap-engines.js"
-import { neutralBreakdown, privacyCreditsOf, withStepFolded } from "../../nodaro-motion-quote.js"
+import { motionRouteOf, motionRoutePeople, neutralBreakdown, privacyCreditsOf, withStepFolded } from "../../nodaro-motion-quote.js"
 import { originalCdnImageUrls } from "../../cdn-original-url.js"
 import { clientRequestIdSchema, errorResult, GET_JOB_POLL_HINT, idempotencyHeaders, parseJobId } from "./_verb-helpers.js"
 import { amountsNote, amountWord, statedAmount, statedAmountRecord, unitFields } from "../amounts.js"
@@ -1000,6 +1000,9 @@ export function registerCastSwapTools({ server, session, fastify, quoteFor, vide
         // How the size is made: answered only to a request that named `quality` (an engine without the choice, or a
         // request that named none, answers nothing, and nothing is said).
         const made = qualityQuoteOf(quote)
+        // Why the price is higher, where the engine says the run was routed (each person kept by their own face).
+        const motionRoute = motionRouteOf(quote)
+        const routeSentence = motionRoute ? ` It costs more because ${motionRoutePeople(motionRoute)} is kept by their own face.` : ""
         const qualitySentence =
           made.quality === "economy"
             ? // A "full" asked for where only Economy can be had (4K on an engine choice that does not render 4K itself): said, never passed off as Full.
@@ -1017,7 +1020,7 @@ export function registerCastSwapTools({ server, session, fastify, quoteFor, vide
             {
               type: "text" as const,
               text:
-                `This ${engineName} ${args.preview ? "preview " : "run "}costs about ${statedAmount(expected ?? quote.totalCredits)} ${amountWord()}${held}.${sizeSentence}${qualitySentence}${references}${retry}${lower}${imageStyle}${intentMismatch ? intentMismatchSentence(intentMismatch) : ""} ` +
+                `This ${engineName} ${args.preview ? "preview " : "run "}costs about ${statedAmount(expected ?? quote.totalCredits)} ${amountWord()}${held}.${routeSentence}${sizeSentence}${qualitySentence}${references}${retry}${lower}${imageStyle}${intentMismatch ? intentMismatchSentence(intentMismatch) : ""} ` +
                 (plannedAnswer ? `${plannedAnswer.sentence} ` : "") +
                 `${QUOTE_NEXT}${
                   quoteFor?.next ??
@@ -1041,6 +1044,8 @@ export function registerCastSwapTools({ server, session, fastify, quoteFor, vide
             ...(delivered !== undefined ? { resolution: delivered } : {}),
             // How the size is made, to a request that named `quality`.
             ...made,
+            // The dearer way, as the engine answers it: only where it routed the run.
+            ...(motionRoute !== undefined ? { motionRoute } : {}),
             confirmed: false,
             ...(plannedAnswer ? { planned: plannedAnswer.planned, arguments: plannedAnswer.arguments } : {}),
             ...(intentMismatch ? { intent: intentMismatch } : {}),

@@ -401,6 +401,17 @@ describe("registerFirstRemakeEstimateHook", () => {
     await a.close()
   })
 
+  it("keeps every field of the engine's quote beside the offer: motionRoute (why the price is higher) included", async () => {
+    status("available", 300)
+    const a = Fastify()
+    a.addHook("preHandler", async (req) => { (req as { userId?: string }).userId = USER })
+    registerFirstRemakeEstimateHook(a)
+    a.post("/v1/video-remake/estimate", async () => ({ totalCredits: 400, settlesLower: true, motionRoute: { routed: true, people: 2 } }))
+    const res = await a.inject({ method: "POST", url: "/v1/video-remake/estimate", payload: PRISM_PREVIEW })
+    expect(res.json()).toEqual({ totalCredits: 400, settlesLower: true, motionRoute: { routed: true, people: 2 }, firstRemakeOffer: { allowed: true, coverCredits: 100 } })
+    await a.close()
+  })
+
   it("judges a trend run's injected body as the engine reads it: marked, by the size delivered", async () => {
     setPluginSupports({ castSwap: { roleKinds: [], fixedReferences: true, fullQuality: true, resolutions: ["720p"], trendRun: true, upscaleChoice: true, deliveredResolution: true, trendDeliveredResolution: true } } as never)
     status("available", 300)
