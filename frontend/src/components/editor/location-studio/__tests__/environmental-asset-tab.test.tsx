@@ -602,3 +602,26 @@ describe("EnvironmentalAssetTab — bulk select & delete", () => {
     expect(studio.patch).not.toHaveBeenCalled()
   })
 })
+
+describe("EnvironmentalAssetTab — staged data arriving and leaving while mounted", () => {
+  // `stagedData` starts null and is filled by an effect, so the tab is first
+  // drawn without it. Its hooks used to sit after the null check: React threw
+  // (#310) the moment the data arrived.
+  const tab = (studio: LocationStudioState) => (
+    <EnvironmentalAssetTab studio={studio} bucketName="lighting" presets={LIGHTING_PRESETS} iconLabel="Lighting" />
+  )
+
+  it("draws the tab once the data arrives and nothing once it goes, without throwing", () => {
+    const { container, rerender } = render(tab(makeStudio({ stagedData: null })))
+    expect(container.innerHTML).toBe("")
+
+    expect(() => rerender(tab(makeStudio()))).not.toThrow()
+    expect(screen.getByRole("button", { name: "neon" })).toBeInTheDocument()
+
+    expect(() => rerender(tab(makeStudio({ stagedData: null })))).not.toThrow()
+    expect(container.innerHTML).toBe("")
+
+    expect(() => rerender(tab(makeStudio()))).not.toThrow()
+    expect(screen.getByRole("button", { name: "neon" })).toBeInTheDocument()
+  })
+})

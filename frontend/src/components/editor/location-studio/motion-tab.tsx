@@ -8,7 +8,7 @@ import { generateLocationMotion, removeLocationAsset } from "@/lib/api"
 import { tx, useT } from "@/lib/i18n"
 import { MultiImageLightbox } from "@/components/ui/multi-image-lightbox"
 import { useLocalizedCatalog } from "@/hooks/use-localized-entry"
-import { useLocationStudioJobs } from "./use-location-studio-jobs"
+import { useLocationStudioJobs, type LocationStudioJobs } from "./use-location-studio-jobs"
 import { presetState, lowerNameSet } from "../studio-shell/preset-state"
 import type { LocationStudioState } from "./use-location-studio"
 import type { LocationAssetItem, LocationNodeData } from "@/types/nodes"
@@ -55,7 +55,6 @@ interface MotionTabProps {
 }
 
 export function MotionTab({ studio }: MotionTabProps) {
-  const t = useT()
   const data = studio.stagedData
   const [customPrompt, setCustomPrompt] = useState("")
   const [provider, setProvider] = useState<LocationAtmosphereProvider>("kling")
@@ -75,8 +74,47 @@ export function MotionTab({ studio }: MotionTabProps) {
     })
   }, [jobs.onFailed])
 
+  // `stagedData` starts null and is filled by an effect, so the gate opens
+  // while mounted: the hooks that need the data live in the body, which mounts
+  // only once it is there. The ones above stay here, so the in-flight jobs,
+  // the typed prompt, the chosen provider and the catalog's labels do not
+  // wait for it.
   if (!data) return null
+  return (
+    <MotionTabBody
+      studio={studio}
+      data={data}
+      customPrompt={customPrompt}
+      setCustomPrompt={setCustomPrompt}
+      provider={provider}
+      setProvider={setProvider}
+      jobs={jobs}
+      resolveLabel={resolveLabel}
+    />
+  )
+}
 
+interface MotionTabBodyProps extends MotionTabProps {
+  readonly data: LocationNodeData
+  readonly customPrompt: string
+  readonly setCustomPrompt: (value: string) => void
+  readonly provider: LocationAtmosphereProvider
+  readonly setProvider: (value: LocationAtmosphereProvider) => void
+  readonly jobs: LocationStudioJobs
+  readonly resolveLabel: (id: string, englishLabel: string) => string
+}
+
+function MotionTabBody({
+  studio,
+  data,
+  customPrompt,
+  setCustomPrompt,
+  provider,
+  setProvider,
+  jobs,
+  resolveLabel,
+}: MotionTabBodyProps) {
+  const t = useT()
   const items: ReadonlyArray<LocationAssetItem> = data.atmosphereMotions ?? []
   const noSourceImage = !data.sourceImageUrl
   const disabled = studio.isApprovingMainImage || noSourceImage

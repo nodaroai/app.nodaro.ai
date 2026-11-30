@@ -19,20 +19,16 @@ import tseslint from "typescript-eslint"
  * `renderHook` is used.
  *
  * KNOWN is the burn-down: the findings that predate the rule, by file, with
- * how many that file carries. It only shrinks. A file not on it, or more
- * findings than it lists, fails the build; a file that no longer has them
- * fails too, so the entry is removed and the debt stays honest. Most of
- * these hooks follow an edition gate (`if (!hasCredits()) return`) — a
- * build-time constant, so the count never changes at run time — but the
- * rule cannot know that, and each is a wait for a real one to hide behind.
+ * how many that file carries. It only shrinks, and it is empty now. A file not
+ * on it, or more findings than it lists, fails the build; a file that no
+ * longer has them fails too, so the entry is removed and the debt stays
+ * honest. A hook behind an early return moves into a child component that
+ * the outer one renders only once its condition holds, never onto this list:
+ * a condition on a run-time value (data still loading, a size not yet known)
+ * can change while the component is mounted, and React then throws.
  */
 
-const KNOWN: Readonly<Record<string, number>> = {
-  "src/components/editor/location-studio/environmental-asset-tab.tsx": 3,
-  "src/components/editor/location-studio/motion-tab.tsx": 3,
-  "src/components/editor/media-editor/crop-panel.tsx": 10,
-  "src/components/presentation/restrict-popover.tsx": 2,
-}
+const KNOWN: Readonly<Record<string, number>> = {}
 
 describe("rules of hooks", () => {
   it("no NEW hook is called conditionally or after a return; the known debt only shrinks", async () => {

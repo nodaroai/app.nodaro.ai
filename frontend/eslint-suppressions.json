@@ -360,9 +360,6 @@
     },
     "jsx-a11y/no-static-element-interactions": {
       "count": 1
-    },
-    "react-hooks/rules-of-hooks": {
-      "count": 3
     }
   },
   "src/components/editor/location-studio/motion-tab.tsx": {
@@ -374,17 +371,11 @@
     },
     "jsx-a11y/no-static-element-interactions": {
       "count": 1
-    },
-    "react-hooks/rules-of-hooks": {
-      "count": 3
     }
   },
   "src/components/editor/media-editor/crop-panel.tsx": {
     "jsx-a11y/no-static-element-interactions": {
       "count": 2
-    },
-    "react-hooks/rules-of-hooks": {
-      "count": 10
     }
   },
   "src/components/editor/media-editor/trim-panel.tsx": {
@@ -1533,11 +1524,6 @@
   "src/components/presentation/picker-restrict-dialog.tsx": {
     "jsx-a11y/label-has-associated-control": {
       "count": 1
-    }
-  },
-  "src/components/presentation/restrict-popover.tsx": {
-    "react-hooks/rules-of-hooks": {
-      "count": 2
     }
   },
   "src/components/presentation/views/compare-view.tsx": {
