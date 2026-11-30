@@ -14,6 +14,9 @@
  * whose search came back full is searched again in other orders while the
  * budget lasts (`DEEP_SORTS`), so a big trend's people are counted past one
  * search's ceiling.
+ *
+ * A run whose process ended (a deploy) is continued (`claim-run.ts`): the
+ * sources and candidates it had already read are not read again.
  */
 import type { FastifyInstance } from "fastify"
 import { config } from "../../../lib/config.js"
@@ -25,11 +28,12 @@ import { israelParts } from "../../notifications/israel-time.js"
 import { getNotifyConfig } from "../../notifications/notify-config.js"
 import { sendSlack } from "../../notifications/slack-client.js"
 import { clusterPosts, panelGrowthPct } from "./cluster.js"
+import { closeRun, type OpenRun } from "./open-run.js"
 import { dayChangePct, labelOf, passesNow, statusOf } from "./labels.js"
 import { nameOfSlug, newTemplatePages, parseSitemap, slugOfName, templateSlugOf } from "./sitemap.js"
 import { keepStill, keptStills, withKeptStill, type KeepStill } from "./stills.js"
 import {
-  countSearch,
+  countSearches,
   listOpenCandidates,
   listReadings,
   listSources,
@@ -40,7 +44,6 @@ import {
   updateOpenCandidate,
   upsertCandidate,
   writeReading,
-  writeSettings,
   type StoredSettings,
 } from "./store.js"
 import { TREND_CANDIDATE_PLATFORMS, type TrendCandidatePlatform, type TrendCandidatePlatforms, type TrendCandidateReading, type TrendCandidateSearch, type TrendRadarLastRun } from "./types.js"
@@ -49,6 +52,8 @@ const SITEMAP_MAX_BYTES = 8 * 1024 * 1024
 const SITEMAP_CHILDREN_MAX = 20
 const SEARCH_WAIT_MS = 150_000
 const SEARCH_POLL_MS = 3_000
+/** Candidates read at the same time; each is three searches at once. */
+export const READ_CONCURRENCY = 2
 /** New names a run takes from one source read; the rest are left unseen, so the next read takes them. */
 const NEW_NAMES_PER_SOURCE = 25
 /** Template slugs remembered per source: what the latest read listed comes first, so a catalog larger than this forgets only pages it no longer lists. */
@@ -114,6 +119,15 @@ export interface RunDeps {
   now?: () => Date
 }
 
+/** The run being made (`claim-run.ts`). */
+export interface RunClaim {
+  run: OpenRun
+  /** Whether an earlier process began it: what that read is left out. */
+  resumed: boolean
+  /** Whether the run is still this process's. */
+  held?: () => boolean
+}
+
 export interface RunReport extends TrendRadarLastRun {
   candidatesRead: number
   passed: string[]
@@ -146,7 +160,7 @@ async function suggestsDefault(query: string): Promise<boolean | null> {
   }
 }
 
-async function notifyDefault(text: string): Promise<void> {
+export async function notifyFounder(text: string): Promise<void> {
   const cfg = await getNotifyConfig()
   if (!cfg.slackWebhookUrl) return
   await sendSlack(cfg.slackWebhookUrl, { text, noUnfurl: true })
@@ -280,11 +294,18 @@ function messageOf(e: unknown): string {
  * others kept; all failing fails the read.
  */
 async function spend(searches: number, today: string, report: RunReport): Promise<void> {
-  for (let i = 0; i < searches; i++) {
-    report.searchesUsed++
-    await countSearch(today).catch(() => undefined)
-  }
+  // Off the budget at once, so a candidate read beside this one sees it.
+  report.searchesUsed += searches
+  const counted = counting.then(() => countSearches(today, searches)).then(
+    () => undefined,
+    () => undefined,
+  )
+  counting = counted
+  await counted
 }
+
+/** The day's counter is a read-then-write, so the run's counts go one after another. */
+let counting: Promise<void> = Promise.resolve()
 
 async function searchPlatforms(c: Candidate, runner: string, today: string, deps: Resolved, report: RunReport): Promise<PlatformAnswer[]> {
   await spend(RADAR_SEARCHES.length, today, report)
@@ -327,9 +348,8 @@ function distinctPosts(posts: readonly SocialPost[]): SocialPost[] {
  * and the answers so far kept; one the account cannot pay for ends the day
  * like any other. One search at a time, so each is spent before it is sent.
  */
-async function deepen(c: Candidate, runner: string, today: string, answers: readonly PlatformAnswer[], searchesLeft: number, deps: Resolved, report: RunReport): Promise<PlatformAnswer[]> {
+async function deepen(c: Candidate, runner: string, today: string, answers: readonly PlatformAnswer[], searchesLeft: () => number, deps: Resolved, report: RunReport): Promise<PlatformAnswer[]> {
   const query = `${c.name} ai`
-  let left = searchesLeft
   const deepened: PlatformAnswer[] = []
   for (const a of answers) {
     if (!a.capped || !DEEP_PLATFORMS.has(a.platform)) {
@@ -339,8 +359,7 @@ async function deepen(c: Candidate, runner: string, today: string, answers: read
     let posts = a.posts
     let capped: boolean = a.capped
     for (const sort of DEEP_SORTS) {
-      if (left <= 0) break
-      left--
+      if (searchesLeft() <= 0) break
       await spend(1, today, report)
       let found: SocialPost[]
       try {
@@ -386,7 +405,7 @@ function earliestOf(a: string | null | undefined, b: string | null): string | nu
 async function readCandidate(c: Candidate, runner: string, today: string, settings: StoredSettings, searchesLeft: () => number, deps: Resolved, report: RunReport): Promise<void> {
   try {
     const first = await searchPlatforms(c, runner, today, deps, report)
-    const answers = await deepen(c, runner, today, first, searchesLeft(), deps, report)
+    const answers = await deepen(c, runner, today, first, searchesLeft, deps, report)
     const cluster = clusterPosts(answers.flatMap((a) => a.posts))
     // A platform whose searches all returned as many posts as they may hides more creators.
     const cappedBy = new Set(answers.filter((a) => a.capped).map((a) => a.platform))
@@ -465,31 +484,58 @@ export function readingOrder<T extends { created_at: string; last_read_at?: stri
   return [...never, ...read]
 }
 
+/** Takes the candidates in order, `READ_CONCURRENCY` at a time. */
+async function readInOrder(rows: readonly Candidate[], read: (c: Candidate) => Promise<void>): Promise<void> {
+  const queue = rows.values()
+  const reader = async () => {
+    for (const c of queue) await read(c)
+  }
+  await Promise.all(Array.from({ length: READ_CONCURRENCY }, reader))
+}
+
+/** Whether the row was read since the run first started. */
+function readSince(at: string | null | undefined, run: OpenRun): boolean {
+  return !!at && Date.parse(at) >= Date.parse(run.startedAt)
+}
+
+/** A run made without a claim: untracked. */
+function untracked(startedAt: Date): RunClaim {
+  return { run: { id: null, day: israelParts(startedAt).date, startedAt: startedAt.toISOString(), beatAt: null, resumes: 0, searchesBefore: 0 }, resumed: false }
+}
+
 /** The whole daily run. Never throws for a source's or a candidate's own failure. */
-export async function runTrendRadar(given: RunDeps & { search: RadarSearch }): Promise<RunReport> {
+export async function runTrendRadar(given: RunDeps & { search: RadarSearch; claim?: RunClaim }): Promise<RunReport> {
   const deps: Resolved = {
     fetchText: given.fetchText ?? fetchTextDefault,
     search: given.search,
     suggests: given.suggests ?? suggestsDefault,
-    notify: given.notify ?? notifyDefault,
+    notify: given.notify ?? notifyFounder,
     keepStill: given.keepStill ?? keepStill,
     now: given.now ?? (() => new Date()),
   }
-  const startedAt = deps.now()
-  const today = israelParts(startedAt).date
+  const { run, resumed, held = () => true } = given.claim ?? untracked(deps.now())
+  const today = run.day
   const settings = await readSettings()
-  const report: RunReport = { at: startedAt.toISOString(), sourcesRead: 0, namesSeen: 0, searchesUsed: 0, candidatesRead: 0, passed: [], skipped: [] }
+  const report: RunReport = { at: run.startedAt, sourcesRead: 0, namesSeen: 0, searchesUsed: 0, candidatesRead: 0, passed: [], skipped: [] }
 
   for (const source of await listSources()) {
-    if (source.enabled && source.kind === "sitemap" && source.url) await readSource(source, deps, report)
+    if (!source.enabled || source.kind !== "sitemap" || !source.url) continue
+    if (resumed && readSince(source.lastReadAt, run)) {
+      report.sourcesRead++
+      report.namesSeen += source.pages ?? 0
+    } else await readSource(source, deps, report)
   }
 
   const runner = settings.runnerUserId
   const used = settings.searchesDate === today ? settings.searchesToday : 0
-  const open = readingOrder(await listOpenCandidates())
+  const listed = readingOrder(await listOpenCandidates())
+  const open = resumed ? listed.filter((c) => !readSince(c.last_read_at, run)) : listed
+  report.candidatesRead = listed.length - open.length
   const searchesLeft = () => settings.thresholds.dailySearchBudget - used - report.searchesUsed
   let stoppedEarly: string | null = null
-  for (const c of open) {
+  await readInOrder(open, async (c) => {
+    // Another process continues this run: it reads the rest.
+    if (!held()) return
     if (stoppedEarly) report.skipped.push({ what: `candidate ${c.slug}`, why: "the account the run searches as is out of credits" })
     else if (!runner) report.skipped.push({ what: `candidate ${c.slug}`, why: "no runner: save the settings as an admin once" })
     // A candidate is read whole or not at all: a reading of one platform is not comparable with yesterday's three.
@@ -503,11 +549,14 @@ export async function runTrendRadar(given: RunDeps & { search: RadarSearch }): P
         report.skipped.push({ what: `candidate ${c.slug}`, why: e.message })
       }
     }
-  }
+  })
+  if (!held()) return report
 
   await pruneReadings(settings.retentionDays).catch(() => undefined)
-  const lastRun: TrendRadarLastRun = { at: report.at, sourcesRead: report.sourcesRead, namesSeen: report.namesSeen, searchesUsed: report.searchesUsed, stoppedEarly }
-  await writeSettings({ lastRun, lastRunDate: today })
+  // A continued run's searches are the earlier processes' too.
+  const searchesUsed = report.searchesUsed + (resumed ? Math.max(0, used - run.searchesBefore) : 0)
+  const lastRun: TrendRadarLastRun = { at: report.at, sourcesRead: report.sourcesRead, namesSeen: report.namesSeen, searchesUsed, stoppedEarly }
+  if (!(await closeRun(run, lastRun))) return report
   if (stoppedEarly && (settings.alerts.slackNewCandidate || settings.alerts.slackDailySummary)) {
     await deps.notify(`:warning: Trend Radar stopped early: the account it searches as is out of credits. ${report.candidatesRead} candidates were read; the rest wait for the next run. Add credits to that account or lower the daily search budget.`).catch(() => undefined)
   }

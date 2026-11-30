@@ -3327,6 +3327,11 @@ Enable it with `TREND_RADAR_ENABLED=true` on the API service and confirm
 not need it. With two environments on one database, enable it on **one**,
 the production one. The run searches as the admin who last saved the
 radar's settings (or pressed "Run now"), so save the settings once.
+A deploy during the run does not end the day's reading: the run keeps a
+heartbeat on the settings row, and when it stops for five minutes the
+tick continues the run from the candidates it had not read yet (at most
+five times a day; after that the run is closed and the admin page says
+why). The run columns arrive with migration 883.
 
 If you're still stuck, file an issue with the Docker logs at
 <https://github.com/nodaroai/app.nodaro.ai/issues>.

@@ -63,6 +63,22 @@ vi.mock("../../lib/trend-radar/run.js", () => ({
   }),
   runDue: vi.fn(() => state.due),
 }))
+// Which run to make is claim-run.ts's (its own tests); here the tick claims the day once when due.
+vi.mock("../../lib/trend-radar/claim-run.js", () => {
+  const run = (now: Date) => ({ run: { id: "run-1", day: now.toISOString().slice(0, 10), startedAt: now.toISOString(), beatAt: now.toISOString(), resumes: 0, searchesBefore: 0 }, resumed: false })
+  return {
+    claimAskedRun: vi.fn(async (now: Date) => run(now)),
+    claimDueRun: vi.fn(async (now: Date) => {
+      const today = now.toISOString().slice(0, 10)
+      if (!state.due || state.claimedDay === today) return null
+      state.claimedDay = today
+      return run(now)
+    }),
+  }
+})
+vi.mock("../../lib/trend-radar/open-run.js", () => ({
+  keepRun: vi.fn(() => ({ held: () => true, stop: () => undefined })),
+}))
 vi.mock("../../lib/trend-radar/store.js", () => {
   const card = (row: Record<string, unknown>) => ({ id: row.id, name: row.name, slug: row.slug, status: row.status, trendId: row.trend_id ?? null })
   const apply = (id: string, update: Record<string, unknown>) => {
@@ -83,11 +99,6 @@ vi.mock("../../lib/trend-radar/store.js", () => {
       const row = state.candidates.get(id)
       if (!row || !["watching", "candidate", "slowing"].includes(row.status as string)) return null
       return apply(id, update)
-    }),
-    claimRunDay: vi.fn(async (today: string) => {
-      if (state.claimedDay === today) return false
-      state.claimedDay = today
-      return true
     }),
     readPublicSettings: vi.fn(async () => ({ sources: [], thresholds: {}, alerts: {}, retentionDays: 90, runAt: "06:00" })),
     writeSettings: vi.fn(async (patch: unknown) => {
