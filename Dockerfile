@@ -533,7 +533,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # address refused (HTTP 403) since 2026-08-17, so each YouTube download fell
 # through the client ladder to the android client's single 360p stream. When
 # YouTube imports land at 360p, compare this pin with upstream's latest release
-# first. `backend/src/providers/video/__tests__/ytdlp-pin.test.ts` holds the floor.
+# first. `backend/src/providers/video/__tests__/ytdlp-pin.test.ts` holds the floor,
+# and the weekly pin watch (.github/workflows/pin-watch.yml) opens an issue when
+# upstream has a newer release.
+# pin-watch: yt-dlp/yt-dlp
 ARG YT_DLP_VERSION=2026.11.23
 RUN set -eux; \
     case "$(dpkg --print-architecture)" in \
