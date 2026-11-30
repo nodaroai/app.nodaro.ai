@@ -8,4 +8,4 @@ import { creditId as unit_split_into_layers } from "../split-into-layers/price-i
 export const UNIT_PRICE_IDS: Readonly<Record<string, UnitCreditId>> = Object.assign(Object.create(null), {
   "long-image": unit_long_image, // unit:long-image
   "split-into-layers": unit_split_into_layers, // unit:split-into-layers
-})
+} satisfies Readonly<Record<string, UnitCreditId>>)

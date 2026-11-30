@@ -11,8 +11,7 @@ import { formatShotTime, shotCutsResultOf, type ShotCutsData } from "./types"
  * CLAUDE.md Provider Enum Sync 12b does not apply). Below it, the last run's
  * shots.
  */
-export function ConfigPanel({ data: raw, onUpdate }: ConfigProps<never> & { readonly kit: UnitConfigKit; readonly nodeId: string }) {
-  const data = raw as unknown as ShotCutsData
+export function ConfigPanel({ data, onUpdate }: ConfigProps<ShotCutsData> & { readonly kit: UnitConfigKit; readonly nodeId: string }) {
   const t = useT()
   const result = shotCutsResultOf(data.generatedJson)
   return (

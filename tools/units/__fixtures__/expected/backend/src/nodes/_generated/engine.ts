@@ -6,4 +6,4 @@ import { payload as unit_fixture_echo } from "../fixture-echo/payload.js" // uni
 
 export const UNIT_PAYLOADS: Readonly<Record<string, UnitPayload>> = Object.assign(Object.create(null), {
   "fixture-echo": unit_fixture_echo, // unit:fixture-echo
-})
+} satisfies Readonly<Record<string, UnitPayload>>)

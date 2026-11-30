@@ -10,4 +10,4 @@ export const UNIT_QUOTES: Readonly<Record<string, UnitQuote>> = Object.assign(Ob
   "long-image": unit_long_image, // unit:long-image
   "split-into-layers": unit_split_into_layers, // unit:split-into-layers
   "suno-speech": unit_suno_speech, // unit:suno-speech
-})
+} satisfies Readonly<Record<string, UnitQuote>>)

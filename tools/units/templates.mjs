@@ -30,7 +30,7 @@ export function aggregateSource(agg, members) {
   const lines = [
     GENERATED_HEADER,
     `// @registry ${agg.tree === "frontend" ? "frontend/src/nodes" : "backend/src/nodes"}/*/${agg.member}`,
-    `// @registry-exports ${agg.id}: ${agg.exportName}${agg.id === "definitions" ? " UnitNodeType UnitNodeData" : ""}`,
+    `// @registry-exports ${agg.id}: ${agg.exportName}${agg.id === "definitions" ? " UnitNodeType UnitNodeDataByType" : ""}`,
   ]
   const dir = (u) => u.dirs[agg.tree]
   // The unit kit types the collection, so a member that does not fit fails typecheck at its line.
@@ -49,8 +49,11 @@ export function aggregateSource(agg, members) {
     for (const u of members) lines.push(`  ${unitBinding(u.type)}, ${tag(u.type)}`)
     lines.push("]", "", "export type UnitNodeType =", "  | never")
     for (const u of members) lines.push(`  | ${JSON.stringify(u.type)} ${tag(u.type)}`)
-    lines.push("", "export type UnitNodeData =", "  | never")
-    for (const u of typed) lines.push(`  | ${unitBinding(u.type)}_data ${tag(u.type)}`)
+    // The units' half of NodeDataByType, from which SceneNodeType and SceneNodeData are read.
+    // The validator requires types.ts, so every unit has its row (NodeDataByTypeChecked holds it).
+    lines.push("", "// Each unit's data type (types.ts) by its type id: the units' half of NodeDataByType (types/nodes.ts).", "export type UnitNodeDataByType = {")
+    for (const u of typed) lines.push(`  ${JSON.stringify(u.type)}: ${unitBinding(u.type)}_data ${tag(u.type)}`)
+    lines.push("}")
     // unit.json appFields against types.ts: a value the unit's data type does not take
     // for that field fails typecheck at the unit's line (the validator requires types.ts).
     lines.push("", "// Each unit's app fields (unit.json appFields) against its data type (types.ts): a value it does not take fails typecheck at its line.", "export type UnitAppFieldsChecked = [")
@@ -62,9 +65,18 @@ export function aggregateSource(agg, members) {
     // Null-prototype: composers look a unit up by any node.type a workflow
     // carries, and on a plain object "constructor" / "toString" / "__proto__"
     // would answer with Object's own members instead of undefined.
-    lines.push(`export const ${agg.exportName}: Readonly<Record<string, ${agg.kitType}>> = Object.assign(Object.create(null), {`)
+    // Object.create(null) is `any`, so the annotation alone checks no member:
+    // `satisfies` holds each one to the collection's type, failing at its line.
+    // The configs are typed by type: each unit's panel takes its own node's data
+    // (UnitConfigPanel<Data>); a unit may have no config.tsx, so each key is optional.
+    let type = `Readonly<Record<string, ${agg.kitType}>>`
+    if (agg.id === "configs") {
+      lines.splice(3, 0, 'import type { UnitNodeDataByType } from "./definitions"')
+      type = `{ readonly [K in keyof UnitNodeDataByType]?: ${agg.kitType}<UnitNodeDataByType[K]> }`
+    }
+    lines.push(`export const ${agg.exportName}: ${type} = Object.assign(Object.create(null), {`)
     for (const u of members) lines.push(`  ${JSON.stringify(u.type)}: ${unitBinding(u.type)}, ${tag(u.type)}`)
-    lines.push("})")
+    lines.push(`} satisfies ${type})`)
   }
   return `${lines.join("\n")}\n`
 }

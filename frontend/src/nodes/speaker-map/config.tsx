@@ -23,8 +23,7 @@ const SPEAKER_MAP_MARGIN_SLIDER = { min: 1, max: 12, step: 0.5 } as const
  * master / wide no longer wired shows as None, and both engines drop it from
  * the run (speakerMapRunInputs), so there is nothing to clear here either.
  */
-export function ConfigPanel({ data: raw, onUpdate, sources = [], kit }: ConfigProps<never> & { readonly kit: UnitConfigKit; readonly nodeId: string }) {
-  const data = raw as unknown as SpeakerMapData
+export function ConfigPanel({ data, onUpdate, sources = [], kit }: ConfigProps<SpeakerMapData> & { readonly kit: UnitConfigKit; readonly nodeId: string }) {
   const t = useT()
   // One row per upstream node wired into Cameras (the node id IS the recording's id in the result).
   const cameras = useMemo(() => {

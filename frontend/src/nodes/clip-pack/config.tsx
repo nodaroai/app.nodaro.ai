@@ -62,8 +62,7 @@ type Framing = NonNullable<ClipPackData["framing"]>
  * (`UseCaseMulticamSection`) — only to a viewer who may use Speaker Map; any
  * other viewer is told their run reads the first recording only.
  */
-export function ConfigPanel({ data: raw, onUpdate, nodeId, nodes, edges, sources = [] }: ConfigProps<never> & { readonly kit: UnitConfigKit; readonly nodeId: string }) {
-  const data = raw as unknown as ClipPackData
+export function ConfigPanel({ data, onUpdate, nodeId, nodes, edges, sources = [] }: ConfigProps<ClipPackData> & { readonly kit: UnitConfigKit; readonly nodeId: string }) {
   const t = useT()
   const switchLabel = useSpeakerSwitchLabel()
   const viewer = useUseCaseMulticamViewer()

@@ -8,4 +8,4 @@ import { descriptor as unit_fixture_echo } from "../fixture-echo/descriptor.gene
 export const UNIT_REGISTRY: Readonly<Record<string, UnitDescriptor>> = Object.assign(Object.create(null), {
   "fixture-case": unit_fixture_case, // unit:fixture-case
   "fixture-echo": unit_fixture_echo, // unit:fixture-echo
-})
+} satisfies Readonly<Record<string, UnitDescriptor>>)

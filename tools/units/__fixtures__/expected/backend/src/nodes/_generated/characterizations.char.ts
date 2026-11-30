@@ -4,4 +4,4 @@
 import type { UnitCharacterization } from "../../providers/video/__characterization__/operation-types.js"
 
 export const UNIT_CHARACTERIZATIONS: Readonly<Record<string, UnitCharacterization>> = Object.assign(Object.create(null), {
-})
+} satisfies Readonly<Record<string, UnitCharacterization>>)

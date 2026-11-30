@@ -548,7 +548,8 @@ function DelimiterSelect({
 }
 
 export function LoopConfig({ data, onUpdate, onRemoveColumnEdges, nodes, nodeId }: {
-  data: LoopNodeData
+  /** Either shape a `list` node can carry (NodeDataByType["list"]): columns and rows may be absent until migrated. */
+  data: ListNodeData | LoopNodeData
   onUpdate: (patch: Partial<LoopNodeData>) => void
   onRemoveColumnEdges?: (colHandleId: string) => void
   nodes?: ReadonlyArray<{ id: string; type?: string; data: Record<string, unknown> }>

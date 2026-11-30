@@ -8,4 +8,4 @@ import { option as unit_fixture_echo } from "../fixture-echo/option" // unit:fix
 export const UNIT_OPTIONS: Readonly<Record<string, UnitOption>> = Object.assign(Object.create(null), {
   "fixture-case": unit_fixture_case, // unit:fixture-case
   "fixture-echo": unit_fixture_echo, // unit:fixture-echo
-})
+} satisfies Readonly<Record<string, UnitOption>>)

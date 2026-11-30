@@ -6,4 +6,4 @@ import { creditId as unit_fixture_echo } from "../fixture-echo/price-id" // unit
 
 export const UNIT_PRICE_IDS: Readonly<Record<string, UnitCreditId>> = Object.assign(Object.create(null), {
   "fixture-echo": unit_fixture_echo, // unit:fixture-echo
-})
+} satisfies Readonly<Record<string, UnitCreditId>>)

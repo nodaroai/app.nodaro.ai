@@ -4,4 +4,4 @@
 import type { UnitRoute } from "../../../nodes/kit.js"
 
 export const UNIT_EE_ROUTES: Readonly<Record<string, UnitRoute>> = Object.assign(Object.create(null), {
-})
+} satisfies Readonly<Record<string, UnitRoute>>)

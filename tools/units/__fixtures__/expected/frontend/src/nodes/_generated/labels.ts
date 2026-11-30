@@ -6,4 +6,4 @@ import { labels as unit_fixture_echo } from "../fixture-echo/labels.generated" /
 
 export const UNIT_LABELS: Readonly<Record<string, UnitLabels>> = Object.assign(Object.create(null), {
   "fixture-echo": unit_fixture_echo, // unit:fixture-echo
-})
+} satisfies Readonly<Record<string, UnitLabels>>)

@@ -120,7 +120,7 @@ export function toNodeTypeDefinition(u: UnitDefinition): NodeTypeDefinition {
     category: u.category,
     inputs: u.inputs,
     outputs: u.outputs,
-    // A unit's types.ts interface is in SceneNodeData through UnitNodeData.
+    // A unit's types.ts interface is in SceneNodeData through its row in UnitNodeDataByType.
     defaultData: u.defaultData as unknown as SceneNodeData,
   }
 }

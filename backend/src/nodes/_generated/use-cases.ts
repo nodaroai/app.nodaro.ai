@@ -14,4 +14,4 @@ export const UNIT_USE_CASES: Readonly<Record<string, UnitUseCase>> = Object.assi
   "episode-trailer": unit_episode_trailer, // unit:episode-trailer
   "speaker-layout": unit_speaker_layout, // unit:speaker-layout
   "tighten-episode": unit_tighten_episode, // unit:tighten-episode
-})
+} satisfies Readonly<Record<string, UnitUseCase>>)

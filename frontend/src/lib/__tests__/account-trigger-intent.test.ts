@@ -88,7 +88,7 @@ describe("the editor's settings panel", () => {
   it("records the owner's change for a Telegram account trigger, through the recording update, one panel per node", () => {
     const panel = readFileSync(join(__dirname, "..", "..", "components", "editor", "config-panel.tsx"), "utf8")
     expect(panel).toMatch(
-      /case "telegram-account-trigger": return <TelegramAccountTriggerConfig key=\{selectedNodeId \?\? ""\} \{\.\.\.configProps\} onUpdate=\{updateAccountTrigger\} \/>/,
+      /case "telegram-account-trigger": return <TelegramAccountTriggerConfig key=\{selectedNodeId \?\? ""\} \{\.\.\.base\} data=\{node\.data\} onUpdate=\{updateAccountTrigger\} \/>/,
     )
     expect(panel).toMatch(/recordingAccountTriggerUpdate\(selectedNodeId, updateNodeData/)
   })

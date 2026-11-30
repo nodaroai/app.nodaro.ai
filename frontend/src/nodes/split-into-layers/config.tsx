@@ -42,8 +42,7 @@ export function useHoldCredits(data: Readonly<Record<string, unknown>>): number 
  * route and the server payload use, so a stale or hand-written value shows as
  * the value a run sends.
  */
-export function ConfigPanel({ data: raw, onUpdate }: ConfigProps<never> & { readonly kit: UnitConfigKit; readonly nodeId: string }) {
-  const data = raw as unknown as SplitIntoLayersData
+export function ConfigPanel({ data, onUpdate }: ConfigProps<SplitIntoLayersData> & { readonly kit: UnitConfigKit; readonly nodeId: string }) {
   const t = useT()
   const maxLayers = layerSplitMaxLayers(data.maxLayers)
   const size = layerSplitSize(data.size)

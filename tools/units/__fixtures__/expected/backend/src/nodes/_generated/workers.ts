@@ -6,4 +6,4 @@ import { worker as unit_fixture_echo } from "../fixture-echo/worker.js" // unit:
 
 export const UNIT_WORKERS: Readonly<Record<string, UnitWorker>> = Object.assign(Object.create(null), {
   "fixture-echo": unit_fixture_echo, // unit:fixture-echo
-})
+} satisfies Readonly<Record<string, UnitWorker>>)

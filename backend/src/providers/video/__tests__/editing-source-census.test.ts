@@ -225,7 +225,11 @@ function handlerKeys(): string[] {
   const mapOf = (init: ts.Expression | undefined) => {
     if (!init) return
     if (ts.isObjectLiteralExpression(init)) take(init)
-    else if (ts.isCallExpression(init)) for (const a of init.arguments) if (ts.isObjectLiteralExpression(a)) take(a)
+    // A generated aggregate: Object.assign(Object.create(null), { … } satisfies <its type>).
+    else if (ts.isCallExpression(init)) for (const arg of init.arguments) {
+      const a = ts.isSatisfiesExpression(arg) ? arg.expression : arg
+      if (ts.isObjectLiteralExpression(a)) take(a)
+    }
   }
   eachSourceFile(["Handlers", "UNIT_WORKERS"], (sf, rel) => {
     if (!/^workers\/handlers\/[^/]+\.ts$/.test(rel) && rel !== "nodes/_generated/workers.ts") return

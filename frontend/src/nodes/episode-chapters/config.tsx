@@ -12,8 +12,7 @@ import type { EpisodeChaptersData } from "./types"
  * depends on a provider or on the recording, so nothing needs snapping
  * (CLAUDE.md Provider Enum Sync 12b does not apply).
  */
-export function ConfigPanel({ data: raw, onUpdate, nodeId, nodes, edges }: ConfigProps<never> & { readonly kit: UnitConfigKit; readonly nodeId: string }) {
-  const data = raw as unknown as EpisodeChaptersData
+export function ConfigPanel({ data, onUpdate, nodeId, nodes, edges }: ConfigProps<EpisodeChaptersData> & { readonly kit: UnitConfigKit; readonly nodeId: string }) {
   const t = useT()
   return (
     <div className="space-y-4">

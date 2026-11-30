@@ -32,15 +32,19 @@ import { useProvidersCreditsSum } from "@/ee/hooks/use-providers-credits-sum"
 import { createClient } from "@/lib/supabase"
 // @registry-enumerates lists the autoExecute types of NODE_DEFINITIONS (and renders a unit panel by type, UNIT_CONFIGS[nodeType])
 import { UNIT_CONFIGS } from "@/nodes/_generated/configs"
+import type { UnitConfigKit, UnitConfigPanel } from "@/nodes/exec-kit"
 import { pipelinesApi } from "@/lib/pipelines-api"
 import {
   NODE_DEFINITIONS,
-  type TextToVideoData,
-  type GenerateVideoNodeData,
+  type AnyWorkflowNode,
+  type WorkflowNodeOf,
+  type WorkflowNodeIn,
+  type UnitNodeDataByType,
   type FieldMappings,
   type PresentationDisplay,
 } from "@/types/nodes"
 import { PresentationDisplayConfig } from "./config-panels/presentation-display-config"
+import type { ConfigProps } from "./config-panels/types"
 import { PresetDropdown } from "./config-panels/node-preset-dropdown"
 import { PromptInjectionSection } from "./config-panels/prompt-injection-section"
 import { PromptAffixSection } from "./config-panels/prompt-affix-section"
@@ -304,13 +308,33 @@ const RUN_FROM_HERE_TYPES: Set<string> = new Set([
   "telegram-account-send",
 ])
 
+/** What every panel gets beside its node's data (the data is passed per case, typed by the node's type). */
+type PanelBaseProps = Omit<ConfigProps<unknown>, "data"> & { readonly onRemoveColumnEdges: (colHandleId: string) => void }
+
 const KLING3_DIRECTOR_TYPES = new Set(["image-to-video", "text-to-video", "generate-video"])
 
+/** The node units' types (UNIT_CONFIGS holds the panel of each unit that has one). */
+type UnitPanelType = keyof typeof UNIT_CONFIGS
+/** A node whose unit has its own panel (the aggregate has a null prototype, so `in` sees only units). */
+const isUnitNode = (node: AnyWorkflowNode): node is WorkflowNodeIn<UnitPanelType> => node.type in UNIT_CONFIGS
+
+/** A node unit's own panel (frontend/src/nodes/<type>/config.tsx), handed its own node's data. */
+function UnitConfigBody<K extends UnitPanelType>({ node, base, kit, nodeId }: {
+  readonly node: WorkflowNodeOf<K>
+  readonly base: PanelBaseProps
+  readonly kit: UnitConfigKit
+  readonly nodeId: string
+}) {
+  const Panel: UnitConfigPanel<UnitNodeDataByType[K]> | undefined = UNIT_CONFIGS[node.type]
+  return Panel ? <Panel {...base} data={node.data} kit={kit} nodeId={nodeId} /> : null
+}
+
 /** Extracted to isolate type checking scope — TS JSX children inference limit */
-function NodeTypeConfig({ nodeType, nodeData, configProps, updateNodeData, onExpandDirector, selectedNodeId, displayedNodeId }: {
-  nodeType: string
+function NodeTypeConfig({ node, nodeData, configProps: base, updateNodeData, onExpandDirector, selectedNodeId, displayedNodeId }: {
+  /** The node the panel shows, typed by its type: each case below reads its own node's data. */
+  node: AnyWorkflowNode
   nodeData: Record<string, unknown>
-  configProps: any
+  configProps: PanelBaseProps
   updateNodeData: (id: string, data: Record<string, unknown>) => void
   onExpandDirector: () => void
   update: (data: Record<string, unknown>) => void
@@ -333,6 +357,7 @@ function NodeTypeConfig({ nodeType, nodeData, configProps, updateNodeData, onExp
   // "approved" (verdicts are immutable after that).
   const localizeUnitNodeLabel = useLocalizeNodeLabel()
   const unitConfigKit = useMemo(() => ({ localizeNodeLabel: localizeUnitNodeLabel }), [localizeUnitNodeLabel])
+  const nodeType = node.type
   const scenePipelineId = nodeType === "scene" ? (nodeData.pipeline_id as string | undefined) : undefined
   const { data: sceneImagesStage } = useQuery({
     queryKey: ["pipeline-stage", scenePipelineId, "scene_images"],
@@ -348,91 +373,90 @@ function NodeTypeConfig({ nodeType, nodeData, configProps, updateNodeData, onExp
   // The two differ only during the ~200 ms slide-out after a deselect, when a
   // unit panel can still render its nodeId-gated parts (Chapters'
   // RunUpToHereNotice). This is a deliberate, negligible delta (decided 2026-10-18).
-  const UnitConfig = UNIT_CONFIGS[nodeType]
-  if (UnitConfig) return <UnitConfig {...configProps} kit={unitConfigKit} nodeId={displayedNodeId} />
+  if (isUnitNode(node)) return <UnitConfigBody node={node} base={base} kit={unitConfigKit} nodeId={displayedNodeId} />
 
-  switch (nodeType) {
-    case "text-prompt": return <TextPromptConfig {...configProps} nodeId={selectedNodeId} />
+  switch (node.type) {
+    case "text-prompt": return <TextPromptConfig {...base} data={node.data} nodeId={selectedNodeId} />
     case "list":
-      return <LoopConfig {...configProps} nodeId={selectedNodeId} />
-    case "upload-image": return <UploadImageConfig {...configProps} />
-    case "upload-video": return <UploadVideoConfig {...configProps} />
-    case "upload-audio": return <UploadAudioConfig {...configProps} />
-    case "rss-feed": return <RSSFeedConfig {...configProps} />
-    case "youtube-video": return <YouTubeVideoConfig {...configProps} nodeId={selectedNodeId} />
-    case "web-scrape": return <WebScrapeConfig {...configProps} />
-    case "site-capture": return <SiteCaptureConfig {...configProps} />
-    case "meta-ads-scrape": return <MetaAdsScrapeConfig {...configProps} />
-    case "instagram-scrape": return <InstagramScrapeConfig {...configProps} />
-    case "social-search": return <SocialSearchConfig {...configProps} />
-    case "video-analysis": return <VideoAnalysisConfig {...configProps} />
-    case "video-audit": return <VideoAuditConfig {...configProps} />
-    case "reference-audio": return <ReferenceAudioConfig {...configProps} nodeId={selectedNodeId} />
-    case "webhook-trigger": return <WebhookTriggerConfig {...configProps} nodeId={selectedNodeId} />
-    case "schedule-trigger": return <ScheduleTriggerConfig {...configProps} />
-    case "tone": return <ToneConfig {...configProps} />
-    case "style-guide": return <StyleGuideConfig {...configProps} />
-    case "provider": return <ProviderConfig {...configProps} />
-    case "scene-count": return <SceneCountConfig {...configProps} />
-    case "duration": return <DurationConfig {...configProps} />
-    case "aspect-ratio": return <AspectRatioConfig {...configProps} />
-    case "motion": return <MotionConfig {...configProps} />
-    case "camera-motion": return <CameraMotionConfig {...configProps} nodeId={selectedNodeId} />
-    case "music-genre": return <MusicGenreConfig {...configProps} />
-    case "music-mood": return <MusicMoodConfig {...configProps} />
-    case "instrumentation": return <InstrumentationConfig {...configProps} />
-    case "voice-character": return <VoiceCharacterConfig {...configProps} />
-    case "voice-delivery": return <VoiceDeliveryConfig {...configProps} />
-    case "framing": return <FramingConfig {...configProps} />
-    case "lens": return <LensConfig {...configProps} />
-    case "camera-format": return <CameraFormatConfig {...configProps} />
-    case "lighting": return <LightingConfig {...configProps} />
-    case "color-look": return <ColorLookConfig {...configProps} />
-    case "atmosphere": return <AtmosphereConfig {...configProps} />
-    case "action-fx": return <ActionFxConfig {...configProps} />
-    case "style": return <StyleConfig {...configProps} />
-    case "setting": return <SettingConfig {...configProps} />
-    case "loop-subject": return <LoopSubjectConfig {...configProps} />
-    case "person": return <PersonConfig {...configProps} />
-    case "mood": return <MoodConfig {...configProps} />
-    case "photographer": return <PhotographerConfig {...configProps} />
-    case "aesthetic": return <AestheticConfig {...configProps} />
-    case "era": return <EraConfig {...configProps} />
-    case "pose": return <PoseConfig {...configProps} />
-    case "styling": return <StylingConfig {...configProps} />
-    case "material": return <MaterialConfig {...configProps} />
-    case "animal": return <AnimalConfig {...configProps} />
-    case "vehicle": return <VehicleConfig {...configProps} />
-    case "weapon": return <WeaponConfig {...configProps} />
-    case "furniture": return <FurnitureConfig {...configProps} />
-    case "photo-genre": return <PhotoGenreConfig {...configProps} />
-    case "backdrop": return <BackdropConfig {...configProps} />
-    case "held-prop": return <HeldPropConfig {...configProps} />
-    case "temporal": return <TemporalConfig {...configProps} />
-    case "exposure-settings": return <ExposureSettingsConfig {...configProps} />
-    case "render-quality": return <RenderQualityConfig {...configProps} />
-    case "composition-effects": return <CompositionEffectsConfig {...configProps} />
-    case "post-process-effects": return <PostProcessEffectsConfig {...configProps} />
-    case "transition": return <TransitionConfig {...configProps} />
-    case "character-fx": return <CharacterFxConfig {...configProps} />
-    case "character-motion": return <CharacterMotionConfig {...configProps} />
-    case "generate-script": return <GenerateScriptConfig {...configProps} nodeId={selectedNodeId} />
-    case "generate-image": return <GenerateImageConfig {...configProps} nodeId={selectedNodeId} />
-    case "modify-image": return <ModifyImageConfig {...configProps} nodeId={selectedNodeId} />
-    case "upscale-image": return <UpscaleImageConfig {...configProps} />
-    case "remove-background": return <RemoveBackgroundConfig {...configProps} />
-    case "generate-mask": return <GenerateMaskConfig {...configProps} nodeId={selectedNodeId} />
-    case "paint-mask": return <PaintMaskConfig {...configProps} nodeId={selectedNodeId} />
+      return <LoopConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "upload-image": return <UploadImageConfig {...base} data={node.data} />
+    case "upload-video": return <UploadVideoConfig {...base} data={node.data} />
+    case "upload-audio": return <UploadAudioConfig {...base} data={node.data} />
+    case "rss-feed": return <RSSFeedConfig {...base} data={node.data} />
+    case "youtube-video": return <YouTubeVideoConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "web-scrape": return <WebScrapeConfig {...base} data={node.data} />
+    case "site-capture": return <SiteCaptureConfig {...base} data={node.data} />
+    case "meta-ads-scrape": return <MetaAdsScrapeConfig {...base} data={node.data} />
+    case "instagram-scrape": return <InstagramScrapeConfig {...base} data={node.data} />
+    case "social-search": return <SocialSearchConfig {...base} data={node.data} />
+    case "video-analysis": return <VideoAnalysisConfig {...base} data={node.data} />
+    case "video-audit": return <VideoAuditConfig {...base} data={node.data} />
+    case "reference-audio": return <ReferenceAudioConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "webhook-trigger": return <WebhookTriggerConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "schedule-trigger": return <ScheduleTriggerConfig {...base} data={node.data} />
+    case "tone": return <ToneConfig {...base} data={node.data} />
+    case "style-guide": return <StyleGuideConfig {...base} data={node.data} />
+    case "provider": return <ProviderConfig {...base} data={node.data} />
+    case "scene-count": return <SceneCountConfig {...base} data={node.data} />
+    case "duration": return <DurationConfig {...base} data={node.data} />
+    case "aspect-ratio": return <AspectRatioConfig {...base} data={node.data} />
+    case "motion": return <MotionConfig {...base} data={node.data} />
+    case "camera-motion": return <CameraMotionConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "music-genre": return <MusicGenreConfig {...base} data={node.data} />
+    case "music-mood": return <MusicMoodConfig {...base} data={node.data} />
+    case "instrumentation": return <InstrumentationConfig {...base} data={node.data} />
+    case "voice-character": return <VoiceCharacterConfig {...base} data={node.data} />
+    case "voice-delivery": return <VoiceDeliveryConfig {...base} data={node.data} />
+    case "framing": return <FramingConfig {...base} data={node.data} />
+    case "lens": return <LensConfig {...base} data={node.data} />
+    case "camera-format": return <CameraFormatConfig {...base} data={node.data} />
+    case "lighting": return <LightingConfig {...base} data={node.data} />
+    case "color-look": return <ColorLookConfig {...base} data={node.data} />
+    case "atmosphere": return <AtmosphereConfig {...base} data={node.data} />
+    case "action-fx": return <ActionFxConfig {...base} data={node.data} />
+    case "style": return <StyleConfig {...base} data={node.data} />
+    case "setting": return <SettingConfig {...base} data={node.data} />
+    case "loop-subject": return <LoopSubjectConfig {...base} data={node.data} />
+    case "person": return <PersonConfig {...base} data={node.data} />
+    case "mood": return <MoodConfig {...base} data={node.data} />
+    case "photographer": return <PhotographerConfig {...base} data={node.data} />
+    case "aesthetic": return <AestheticConfig {...base} data={node.data} />
+    case "era": return <EraConfig {...base} data={node.data} />
+    case "pose": return <PoseConfig {...base} data={node.data} />
+    case "styling": return <StylingConfig {...base} data={node.data} />
+    case "material": return <MaterialConfig {...base} data={node.data} />
+    case "animal": return <AnimalConfig {...base} data={node.data} />
+    case "vehicle": return <VehicleConfig {...base} data={node.data} />
+    case "weapon": return <WeaponConfig {...base} data={node.data} />
+    case "furniture": return <FurnitureConfig {...base} data={node.data} />
+    case "photo-genre": return <PhotoGenreConfig {...base} data={node.data} />
+    case "backdrop": return <BackdropConfig {...base} data={node.data} />
+    case "held-prop": return <HeldPropConfig {...base} data={node.data} />
+    case "temporal": return <TemporalConfig {...base} data={node.data} />
+    case "exposure-settings": return <ExposureSettingsConfig {...base} data={node.data} />
+    case "render-quality": return <RenderQualityConfig {...base} data={node.data} />
+    case "composition-effects": return <CompositionEffectsConfig {...base} data={node.data} />
+    case "post-process-effects": return <PostProcessEffectsConfig {...base} data={node.data} />
+    case "transition": return <TransitionConfig {...base} data={node.data} />
+    case "character-fx": return <CharacterFxConfig {...base} data={node.data} />
+    case "character-motion": return <CharacterMotionConfig {...base} data={node.data} />
+    case "generate-script": return <GenerateScriptConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "generate-image": return <GenerateImageConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "modify-image": return <ModifyImageConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "upscale-image": return <UpscaleImageConfig {...base} data={node.data} />
+    case "remove-background": return <RemoveBackgroundConfig {...base} data={node.data} />
+    case "generate-mask": return <GenerateMaskConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "paint-mask": return <PaintMaskConfig {...base} data={node.data} nodeId={selectedNodeId} />
     // ImageToVideoConfig dispatches the kling-3.0 provider to the
     // (lazy-loaded) Kling3StudioConfig internally — no separate branch needed
     // here, which keeps the studio panel in a single on-demand chunk.
-    case "image-to-video": return <ImageToVideoConfig {...configProps} onUpdateNode={updateNodeData} nodeId={selectedNodeId} />
-    case "video-to-video": return <VideoToVideoConfig {...configProps} nodeId={selectedNodeId} />
-    case "switchx": return <SwitchXConfig {...configProps} nodeId={selectedNodeId} />
+    case "image-to-video": return <ImageToVideoConfig {...base} data={node.data} onUpdateNode={updateNodeData} nodeId={selectedNodeId} />
+    case "video-to-video": return <VideoToVideoConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "switchx": return <SwitchXConfig {...base} data={node.data} nodeId={selectedNodeId} />
     case "text-to-video": return (
       <>
-        <TextToVideoConfig {...configProps} nodeId={selectedNodeId} />
-        {(nodeData as TextToVideoData).provider === "kling-3.0" && (
+        <TextToVideoConfig {...base} data={node.data} nodeId={selectedNodeId} />
+        {node.data.provider === "kling-3.0" && (
           <Button variant="outline" className="w-full mt-2" onClick={onExpandDirector}>
             <Maximize2 className="w-4 h-4 me-2" />
             {t("configPanel.expandDirector")}
@@ -446,8 +470,8 @@ function NodeTypeConfig({ nodeType, nodeData, configProps, updateNodeData, onExp
     // when targeting kling-3.0 from the unified node.
     case "generate-video": return (
       <>
-        <GenerateVideoConfig {...configProps} onUpdateNode={updateNodeData} nodeId={selectedNodeId} />
-        {(nodeData as GenerateVideoNodeData).provider === "kling-3.0" && (
+        <GenerateVideoConfig {...base} data={node.data} onUpdateNode={updateNodeData} nodeId={selectedNodeId} />
+        {node.data.provider === "kling-3.0" && (
           <Button variant="outline" className="w-full mt-2" onClick={onExpandDirector}>
             <Maximize2 className="w-4 h-4 me-2" />
             {t("configPanel.expandDirector")}
@@ -455,158 +479,158 @@ function NodeTypeConfig({ nodeType, nodeData, configProps, updateNodeData, onExp
         )}
       </>
     )
-    case "generate-video-pro": return <GenerateVideoProConfig {...configProps} nodeId={selectedNodeId} />
-    case "edit-video-pro": return <EditVideoProConfig {...configProps} nodeId={selectedNodeId} />
-    case "text-to-speech": return <TextToSpeechConfig {...configProps} nodeId={selectedNodeId} />
-    case "qa-check": return <QACheckConfig {...configProps} />
-    case "image-critic": return <ImageCriticConfig {...configProps} nodeId={selectedNodeId} />
-    case "generate-music": return <GenerateMusicConfig {...configProps} nodeId={selectedNodeId} />
-    case "text-to-audio": return <TextToAudioConfig {...configProps} nodeId={selectedNodeId} />
-    case "audio-isolation": return <AudioIsolationConfig {...configProps} />
-    case "text-to-dialogue": return <TextToDialogueConfig {...configProps} />
-    case "voice-changer": return <VoiceChangerConfig {...configProps} />
-    case "voice-changer-pro": return <VoiceChangerProConfig {...configProps} />
-    case "dubbing": return <DubbingConfig {...configProps} nodeId={selectedNodeId} />
-    case "voice-remix": return <VoiceRemixConfig {...configProps} nodeId={selectedNodeId} />
-    case "voice-design": return <VoiceDesignConfig {...configProps} nodeId={selectedNodeId} />
-    case "forced-alignment": return <ForcedAlignmentConfig {...configProps} nodeId={selectedNodeId} />
-    case "suno-voice": return <SunoVoiceConfig {...configProps} />
-    case "suno-generate": return <SunoGenerateConfig {...configProps} nodeId={selectedNodeId} />
-    case "suno-cover": return <SunoCoverConfig {...configProps} nodeId={selectedNodeId} />
-    case "suno-extend": return <SunoExtendConfig {...configProps} nodeId={selectedNodeId} />
-    case "suno-lyrics": return <SunoLyricsConfig {...configProps} nodeId={selectedNodeId} />
-    case "suno-separate": return <SunoSeparateConfig {...configProps} nodeId={selectedNodeId} />
-    case "audio-separation": return <AudioSeparationConfig {...configProps} />
-    case "suno-music-video": return <SunoMusicVideoConfig {...configProps} nodeId={selectedNodeId} />
-    case "suno-mashup": return <SunoMashupConfig {...configProps} />
-    case "suno-replace-section": return <SunoReplaceSectionConfig {...configProps} nodeId={selectedNodeId} />
-    case "suno-style-boost": return <SunoStyleBoostConfig {...configProps} nodeId={selectedNodeId} />
-    case "suno-add-instrumental": return <SunoAddInstrumentalConfig {...configProps} nodeId={selectedNodeId} />
-    case "suno-add-vocals": return <SunoAddVocalsConfig {...configProps} nodeId={selectedNodeId} />
-    case "suno-convert-wav": return <SunoConvertWavConfig {...configProps} nodeId={selectedNodeId} />
-    case "suno-upload-extend": return <SunoUploadExtendConfig {...configProps} nodeId={selectedNodeId} />
-    case "lip-sync": return <LipSyncConfig {...configProps} nodeId={selectedNodeId} />
-    case "speech-to-video": return <SpeechToVideoConfig {...configProps} nodeId={selectedNodeId} />
-    case "ai-avatar": return <AiAvatarConfig {...configProps} />
-    case "cinematic-avatar": return <CinematicAvatarConfig {...configProps} nodeId={selectedNodeId} />
-    case "motion-transfer": return <MotionTransferConfig {...configProps} nodeId={selectedNodeId} />
-    case "transcribe": return <TranscribeConfig {...configProps} nodeId={selectedNodeId} />
-    case "image-to-text": return <ImageToTextConfig {...configProps} nodeId={selectedNodeId} />
-    case "describe-to-picker": return <DescribeToPickerConfig {...configProps} nodeId={selectedNodeId} />
-    case "llm-chat": return <LLMChatConfig {...configProps} nodeId={selectedNodeId} />
-    case "video-upscale": return <VideoUpscaleConfig {...configProps} nodeId={selectedNodeId} />
-    case "video-depth": return <VideoDepthConfig {...configProps} />
-    case "extend-video": return <ExtendVideoConfig {...configProps} nodeId={selectedNodeId} />
-    case "video-retake": return <VideoRetakeConfig {...configProps} nodeId={selectedNodeId} />
-    case "face-swap": return <FaceSwapConfig {...configProps} nodeId={selectedNodeId} />
-    case "video-sfx": return <VideoSfxConfig {...configProps} nodeId={selectedNodeId} />
-    case "video-mask": return <VideoMaskConfig {...configProps} nodeId={selectedNodeId} />
-    case "combine-videos": return <CombineVideosConfig {...configProps} />
-    case "apply-edl": return <ApplyEdlConfig {...configProps} nodeId={selectedNodeId} />
-    case "edit-plan": return <EditPlanConfig {...configProps} />
-    case "camera-switch": return <CameraSwitchConfig {...configProps} nodeId={selectedNodeId} />
-    case "speaker-view": return <SpeakerViewConfig {...configProps} nodeId={selectedNodeId} />
-    case "speaker-frames": return <SpeakerFramesConfig {...configProps} nodeId={selectedNodeId} />
-    case "content-recipe": return <ContentRecipeConfig {...configProps} />
-    case "content-ideas": return <ContentIdeasConfig {...configProps} />
-    case "ugc-creator": return <UgcCreatorConfig {...configProps} nodeId={selectedNodeId} />
+    case "generate-video-pro": return <GenerateVideoProConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "edit-video-pro": return <EditVideoProConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "text-to-speech": return <TextToSpeechConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "qa-check": return <QACheckConfig {...base} data={node.data} />
+    case "image-critic": return <ImageCriticConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "generate-music": return <GenerateMusicConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "text-to-audio": return <TextToAudioConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "audio-isolation": return <AudioIsolationConfig {...base} data={node.data} />
+    case "text-to-dialogue": return <TextToDialogueConfig {...base} data={node.data} />
+    case "voice-changer": return <VoiceChangerConfig {...base} data={node.data} />
+    case "voice-changer-pro": return <VoiceChangerProConfig {...base} data={node.data} />
+    case "dubbing": return <DubbingConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "voice-remix": return <VoiceRemixConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "voice-design": return <VoiceDesignConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "forced-alignment": return <ForcedAlignmentConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "suno-voice": return <SunoVoiceConfig {...base} data={node.data} />
+    case "suno-generate": return <SunoGenerateConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "suno-cover": return <SunoCoverConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "suno-extend": return <SunoExtendConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "suno-lyrics": return <SunoLyricsConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "suno-separate": return <SunoSeparateConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "audio-separation": return <AudioSeparationConfig {...base} data={node.data} />
+    case "suno-music-video": return <SunoMusicVideoConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "suno-mashup": return <SunoMashupConfig {...base} data={node.data} />
+    case "suno-replace-section": return <SunoReplaceSectionConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "suno-style-boost": return <SunoStyleBoostConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "suno-add-instrumental": return <SunoAddInstrumentalConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "suno-add-vocals": return <SunoAddVocalsConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "suno-convert-wav": return <SunoConvertWavConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "suno-upload-extend": return <SunoUploadExtendConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "lip-sync": return <LipSyncConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "speech-to-video": return <SpeechToVideoConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "ai-avatar": return <AiAvatarConfig {...base} data={node.data} />
+    case "cinematic-avatar": return <CinematicAvatarConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "motion-transfer": return <MotionTransferConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "transcribe": return <TranscribeConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "image-to-text": return <ImageToTextConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "describe-to-picker": return <DescribeToPickerConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "llm-chat": return <LLMChatConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "video-upscale": return <VideoUpscaleConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "video-depth": return <VideoDepthConfig {...base} data={node.data} />
+    case "extend-video": return <ExtendVideoConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "video-retake": return <VideoRetakeConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "face-swap": return <FaceSwapConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "video-sfx": return <VideoSfxConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "video-mask": return <VideoMaskConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "combine-videos": return <CombineVideosConfig {...base} data={node.data} />
+    case "apply-edl": return <ApplyEdlConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "edit-plan": return <EditPlanConfig {...base} data={node.data} />
+    case "camera-switch": return <CameraSwitchConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "speaker-view": return <SpeakerViewConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "speaker-frames": return <SpeakerFramesConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "content-recipe": return <ContentRecipeConfig {...base} data={node.data} />
+    case "content-ideas": return <ContentIdeasConfig {...base} data={node.data} />
+    case "ugc-creator": return <UgcCreatorConfig {...base} data={node.data} nodeId={selectedNodeId} />
     // Keyed by its node: a line edit in progress belongs to the node it was begun on.
-    case "ugc-script": return <UgcScriptConfig key={displayedNodeId} {...configProps} />
-    case "ugc-clips": return <UgcClipsConfig {...configProps} />
-    case "ugc-clip": return <UgcClipConfig {...configProps} />
-    case "ugc-cards": return <UgcCardsConfig {...configProps} />
+    case "ugc-script": return <UgcScriptConfig key={displayedNodeId} {...base} data={node.data} />
+    case "ugc-clips": return <UgcClipsConfig {...base} data={node.data} />
+    case "ugc-clip": return <UgcClipConfig {...base} data={node.data} />
+    case "ugc-cards": return <UgcCardsConfig {...base} data={node.data} />
     case "ugc-finish-clips": return <UgcFinishClipsConfig />
-    case "assemble-narrated-video": return <AssembleNarratedVideoConfig {...configProps} />
-    case "image-collage": return <ImageCollageConfig {...configProps} />
-    case "image-overlay": return <ImageOverlayConfig {...configProps} nodeId={selectedNodeId} />
-    case "video-overlay": return <VideoOverlayConfig {...configProps} nodeId={selectedNodeId} />
-    case "merge-video-audio": return <MergeVideoAudioConfig {...configProps} />
-    case "replace-audio": return <ReplaceAudioConfig {...configProps} />
-    case "add-captions": return <AddCaptionsConfig {...configProps} nodeId={selectedNodeId} />
-    case "resize-video": return <ResizeVideoConfig {...configProps} />
-    case "social-media-format": return <SocialMediaFormatConfig {...configProps} />
-    case "trim-audio": return <TrimAudioConfig {...configProps} />
-    case "split-media": return <SplitMediaConfig {...configProps} />
-    case "extract-audio": return <ExtractAudioConfig {...configProps} />
-    case "silence-detect": return <SilenceDetectConfig {...configProps} />
-    case "audio-sync": return <AudioSyncConfig {...configProps} />
-    case "mix-audio": return <MixAudioConfig {...configProps} />
-    case "combine-audio": return <CombineAudioConfig {...configProps} />
-    case "adjust-volume": return <AdjustVolumeConfig {...configProps} />
-    case "pitch-tempo": return <PitchTempoConfig {...configProps} />
-    case "audio-fx": return <AudioFxConfig {...configProps} />
-    case "trim-video": return <TrimVideoConfig {...configProps} />
-    case "extract-frame": return <ExtractFrameConfig {...configProps} />
-    case "video-composer": return <VideoComposerConfig {...configProps} />
-    case "after-effects": return <AfterEffectsConfig {...configProps} />
-    case "lottie-overlay": return <LottieOverlayConfig {...configProps} />
-    case "3d-title": return <ThreeDTitleConfig {...configProps} nodeId={selectedNodeId} />
-    case "generate-3d-scene": return <Generate3DSceneConfig {...configProps} nodeId={selectedNodeId} />
-    case "edit-3d-scene": return <Edit3DSceneConfig {...configProps} nodeId={selectedNodeId} />
-    case "pro-3d-render": return <Pro3DRenderConfig {...configProps} nodeId={selectedNodeId} />
-    case "motion-graphics": return <MotionGraphicsConfig {...configProps} nodeId={selectedNodeId} />
-    case "composite": return <CompositeConfig {...configProps} />
-    case "render-video": return <RenderVideoConfig {...configProps} />
-    case "speed-ramp": return <SpeedRampConfig {...configProps} />
-    case "loop-video": return <LoopVideoConfig {...configProps} />
-    case "fade-video": return <FadeVideoConfig {...configProps} />
-    case "mask-composite": return <MaskCompositeConfig {...configProps} />
-    case "still-to-video": return <StillToVideoConfig {...configProps} />
-    case "slideshow": return <SlideshowConfig {...configProps} />
-    case "transcode-video": return <TranscodeVideoConfig {...configProps} />
-    case "manual-edit": return <ManualEditConfig {...configProps} />
-    case "combine-text": return <CombineTextConfig {...configProps} />
-    case "split-text": return <SplitTextConfig {...configProps} />
-    case "extract-field": return <ExtractFieldConfig {...configProps} />
-    case "json-process": return <JsonProcessConfig {...configProps} />
-    case "filter-list": return <FilterListConfig {...configProps} />
-    case "deduplicate": return <DeduplicateConfig {...configProps} />
-    case "merge-lists": return <MergeListsConfig {...configProps} />
-    case "sort-list": return <SortListConfig {...configProps} />
-    case "selector": return <SelectorConfig {...configProps} />
-    case "reference-sheet": return <ReferenceSheetConfig {...configProps} nodeId={selectedNodeId} />
-    case "reference-board": return <ReferenceBoardConfig {...configProps} nodeId={selectedNodeId} />
-    case "preview": return <PreviewConfig {...configProps} />
-    case "teleport-send": case "teleport-receive": return <TeleporterConfig {...configProps} nodeType={nodeType} />
-    case "router": return <RouterConfig {...configProps} />
+    case "assemble-narrated-video": return <AssembleNarratedVideoConfig {...base} data={node.data} />
+    case "image-collage": return <ImageCollageConfig {...base} data={node.data} />
+    case "image-overlay": return <ImageOverlayConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "video-overlay": return <VideoOverlayConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "merge-video-audio": return <MergeVideoAudioConfig {...base} data={node.data} />
+    case "replace-audio": return <ReplaceAudioConfig {...base} data={node.data} />
+    case "add-captions": return <AddCaptionsConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "resize-video": return <ResizeVideoConfig {...base} data={node.data} />
+    case "social-media-format": return <SocialMediaFormatConfig {...base} data={node.data} />
+    case "trim-audio": return <TrimAudioConfig {...base} data={node.data} />
+    case "split-media": return <SplitMediaConfig {...base} data={node.data} />
+    case "extract-audio": return <ExtractAudioConfig {...base} data={node.data} />
+    case "silence-detect": return <SilenceDetectConfig {...base} data={node.data} />
+    case "audio-sync": return <AudioSyncConfig {...base} data={node.data} />
+    case "mix-audio": return <MixAudioConfig {...base} data={node.data} />
+    case "combine-audio": return <CombineAudioConfig {...base} data={node.data} />
+    case "adjust-volume": return <AdjustVolumeConfig {...base} data={node.data} />
+    case "pitch-tempo": return <PitchTempoConfig {...base} data={node.data} />
+    case "audio-fx": return <AudioFxConfig {...base} data={node.data} />
+    case "trim-video": return <TrimVideoConfig {...base} data={node.data} />
+    case "extract-frame": return <ExtractFrameConfig {...base} data={node.data} />
+    case "video-composer": return <VideoComposerConfig {...base} data={node.data} />
+    case "after-effects": return <AfterEffectsConfig {...base} data={node.data} />
+    case "lottie-overlay": return <LottieOverlayConfig {...base} data={node.data} />
+    case "3d-title": return <ThreeDTitleConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "generate-3d-scene": return <Generate3DSceneConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "edit-3d-scene": return <Edit3DSceneConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "pro-3d-render": return <Pro3DRenderConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "motion-graphics": return <MotionGraphicsConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "composite": return <CompositeConfig {...base} data={node.data} />
+    case "render-video": return <RenderVideoConfig {...base} data={node.data} />
+    case "speed-ramp": return <SpeedRampConfig {...base} data={node.data} />
+    case "loop-video": return <LoopVideoConfig {...base} data={node.data} />
+    case "fade-video": return <FadeVideoConfig {...base} data={node.data} />
+    case "mask-composite": return <MaskCompositeConfig {...base} data={node.data} />
+    case "still-to-video": return <StillToVideoConfig {...base} data={node.data} />
+    case "slideshow": return <SlideshowConfig {...base} data={node.data} />
+    case "transcode-video": return <TranscodeVideoConfig {...base} data={node.data} />
+    case "manual-edit": return <ManualEditConfig {...base} data={node.data} />
+    case "combine-text": return <CombineTextConfig {...base} data={node.data} />
+    case "split-text": return <SplitTextConfig {...base} data={node.data} />
+    case "extract-field": return <ExtractFieldConfig {...base} data={node.data} />
+    case "json-process": return <JsonProcessConfig {...base} data={node.data} />
+    case "filter-list": return <FilterListConfig {...base} data={node.data} />
+    case "deduplicate": return <DeduplicateConfig {...base} data={node.data} />
+    case "merge-lists": return <MergeListsConfig {...base} data={node.data} />
+    case "sort-list": return <SortListConfig {...base} data={node.data} />
+    case "selector": return <SelectorConfig {...base} data={node.data} />
+    case "reference-sheet": return <ReferenceSheetConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "reference-board": return <ReferenceBoardConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "preview": return <PreviewConfig {...base} data={node.data} />
+    case "teleport-send": case "teleport-receive": return <TeleporterConfig {...base} data={node.data} nodeType={nodeType} />
+    case "router": return <RouterConfig {...base} data={node.data} />
     // Group has no config panel (title is inline on the node); Collect uses CollectConfig for handle reorder.
-    case "collect": return <CollectConfig {...configProps} nodeId={selectedNodeId} />
-    case "reduce": return <ReduceConfig {...configProps} />
-    case "save-to-storage": return <SaveToStorageConfig {...configProps} />
-    case "webhook-output": return <WebhookOutputConfig {...configProps} />
-    case "instagram-post": return <InstagramPostConfig {...configProps} />
-    case "tiktok-post": return <TiktokPostConfig {...configProps} />
-    case "youtube-upload": return <YoutubeUploadConfig {...configProps} />
-    case "linkedin-post": return <LinkedinPostConfig {...configProps} />
-    case "x-post": return <XPostConfig {...configProps} />
-    case "facebook-post": return <FacebookPostConfig {...configProps} />
-    case "telegram-post": return <TelegramPostConfig {...configProps} />
-    case "telegram-account-send": return <TelegramAccountSendConfig {...configProps} />
-    case "publish-social": return <PublishSocialConfig {...configProps} />
-    case "telegram-trigger": return <TelegramTriggerConfig {...configProps} />
+    case "collect": return <CollectConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "reduce": return <ReduceConfig {...base} data={node.data} />
+    case "save-to-storage": return <SaveToStorageConfig {...base} data={node.data} />
+    case "webhook-output": return <WebhookOutputConfig {...base} data={node.data} />
+    case "instagram-post": return <InstagramPostConfig {...base} data={node.data} />
+    case "tiktok-post": return <TiktokPostConfig {...base} data={node.data} />
+    case "youtube-upload": return <YoutubeUploadConfig {...base} data={node.data} />
+    case "linkedin-post": return <LinkedinPostConfig {...base} data={node.data} />
+    case "x-post": return <XPostConfig {...base} data={node.data} />
+    case "facebook-post": return <FacebookPostConfig {...base} data={node.data} />
+    case "telegram-post": return <TelegramPostConfig {...base} data={node.data} />
+    case "telegram-account-send": return <TelegramAccountSendConfig {...base} data={node.data} />
+    case "publish-social": return <PublishSocialConfig {...base} data={node.data} />
+    case "telegram-trigger": return <TelegramTriggerConfig {...base} data={node.data} />
     // Keyed by node: a draft typed for one trigger never lands on another.
-    case "telegram-account-trigger": return <TelegramAccountTriggerConfig key={selectedNodeId ?? ""} {...configProps} onUpdate={updateAccountTrigger} />
-    case "telegram-channel-feed": return <TelegramChannelFeedConfig {...configProps} nodeId={selectedNodeId} />
-    case "collection-read": return <CollectionReadConfig {...configProps} />
-    case "inspiration-read": return <InspirationReadConfig {...configProps} />
-    case "competitor-read": return <CompetitorReadConfig {...configProps} />
-    case "collection-write": return <CollectionWriteConfig {...configProps} />
-    case "sub-workflow-input": return <SubWorkflowInputConfig {...configProps} />
-    case "sub-workflow-output": return <SubWorkflowOutputConfig {...configProps} />
-    case "sub-workflow": return <SubWorkflowConfig {...configProps} />
-    case "component": return <ComponentConfig {...configProps} nodeId={selectedNodeId} />
-    case "character": return <CharacterConfig {...configProps} nodeId={selectedNodeId} />
-    case "face": return <FaceConfig {...configProps} />
-    case "object": return <ObjectConfig {...configProps} nodeId={selectedNodeId!} />
-    case "creature": return <CreatureConfig {...configProps} nodeId={selectedNodeId!} />
-    case "location": return <LocationConfig {...configProps} nodeId={selectedNodeId!} />
+    case "telegram-account-trigger": return <TelegramAccountTriggerConfig key={selectedNodeId ?? ""} {...base} data={node.data} onUpdate={updateAccountTrigger} />
+    case "telegram-channel-feed": return <TelegramChannelFeedConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "collection-read": return <CollectionReadConfig {...base} data={node.data} />
+    case "inspiration-read": return <InspirationReadConfig {...base} data={node.data} />
+    case "competitor-read": return <CompetitorReadConfig {...base} data={node.data} />
+    case "collection-write": return <CollectionWriteConfig {...base} data={node.data} />
+    case "sub-workflow-input": return <SubWorkflowInputConfig {...base} data={node.data} />
+    case "sub-workflow-output": return <SubWorkflowOutputConfig {...base} data={node.data} />
+    case "sub-workflow": return <SubWorkflowConfig {...base} data={node.data} />
+    case "component": return <ComponentConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "character": return <CharacterConfig {...base} data={node.data} nodeId={selectedNodeId} />
+    case "face": return <FaceConfig {...base} data={node.data} />
+    case "object": return <ObjectConfig {...base} data={node.data} nodeId={selectedNodeId!} />
+    case "creature": return <CreatureConfig {...base} data={node.data} nodeId={selectedNodeId!} />
+    case "location": return <LocationConfig {...base} data={node.data} nodeId={selectedNodeId!} />
     case "scene": return (
       <SceneConfig
-        {...configProps}
+        {...base} data={node.data}
         stageOutput={sceneImagesStage?.output as { match_cut_verdicts?: Record<string, import("@nodaro/shared/pipeline").MatchCutVerdict>; match_cut_break_pending?: string[] } | undefined}
       />
     )
-    case "generative-pipeline": return <GenerativePipelineConfig {...configProps} />
+    case "generative-pipeline": return <GenerativePipelineConfig {...base} data={node.data} />
     default: return null
   }
 }
@@ -854,8 +878,7 @@ export function ConfigPanel() {
 
   // useMemo must be called unconditionally (before any early return) to satisfy React's rules of hooks
   const configProps = useMemo(
-    () => ({
-      data: (displayNode?.data ?? {}) as any,
+    (): PanelBaseProps => ({
       onUpdate: update,
       sources,
       fieldMappings,
@@ -870,7 +893,7 @@ export function ConfigPanel() {
       variableDisplayMode,
       onRemoveColumnEdges: removeLoopColumnEdges,
     }),
-    [displayNode?.data, update, sources, fieldMappings, handleMapField, nodes, edges, nodeRefs, refMap, variableDisplayMode, removeLoopColumnEdges]
+    [update, sources, fieldMappings, handleMapField, nodes, edges, nodeRefs, refMap, variableDisplayMode, removeLoopColumnEdges]
   )
 
   // Multi-provider sum + repeat count for the GenerateButton's displayed total.
@@ -926,6 +949,9 @@ export function ConfigPanel() {
   }
 
   const selectedNode = displayNode
+  // The store's node with its data tied to its type, so each panel below is handed its own
+  // type's data. WorkflowNode does not tie them yet; once it is AnyWorkflowNode this view goes.
+  const selectedDisplayNode = selectedNode as AnyWorkflowNode
   const nodeType = selectedNode.type as string
   const nodeData = selectedNode.data as Record<string, unknown>
   // Locks run-affecting config (model, resolution, prompt, pickers, …) while
@@ -1143,7 +1169,7 @@ export function ConfigPanel() {
               {isExpanded ? (
                 <TileCommitContext.Provider value={{ commit: closeFullscreenSettings }}>
                   <NodeTypeConfig
-                    nodeType={nodeType}
+                    node={selectedDisplayNode}
                     nodeData={nodeData}
                     configProps={configProps}
                     updateNodeData={updateNodeData}
@@ -1155,7 +1181,7 @@ export function ConfigPanel() {
                 </TileCommitContext.Provider>
               ) : (
                 <NodeTypeConfig
-                  nodeType={nodeType}
+                  node={selectedDisplayNode}
                   nodeData={nodeData}
                   configProps={configProps}
                   updateNodeData={updateNodeData}

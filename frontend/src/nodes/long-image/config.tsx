@@ -96,8 +96,7 @@ function productNames(): string {
  * the route and the server payload use, so a stale or hand-written value shows
  * as the value a run sends.
  */
-export function ConfigPanel({ data: raw, onUpdate, nodeId }: ConfigProps<never> & { readonly kit: UnitConfigKit; readonly nodeId: string }) {
-  const data = raw as unknown as LongImageData
+export function ConfigPanel({ data, onUpdate, nodeId }: ConfigProps<LongImageData> & { readonly kit: UnitConfigKit; readonly nodeId: string }) {
   const t = useT()
   const mode = longImageMode(data.mode)
   const length = longImageLength(data.length)

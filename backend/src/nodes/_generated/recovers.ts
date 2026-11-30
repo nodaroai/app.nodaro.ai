@@ -8,4 +8,4 @@ import { recover as unit_split_into_layers } from "../split-into-layers/recover.
 export const UNIT_RECOVERS: Readonly<Record<string, UnitRecover>> = Object.assign(Object.create(null), {
   "long-image": unit_long_image, // unit:long-image
   "split-into-layers": unit_split_into_layers, // unit:split-into-layers
-})
+} satisfies Readonly<Record<string, UnitRecover>>)

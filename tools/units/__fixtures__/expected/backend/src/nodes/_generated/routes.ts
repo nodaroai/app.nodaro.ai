@@ -6,4 +6,4 @@ import { route as unit_fixture_echo } from "../fixture-echo/route.js" // unit:fi
 
 export const UNIT_ROUTES: Readonly<Record<string, UnitRoute>> = Object.assign(Object.create(null), {
   "fixture-echo": unit_fixture_echo, // unit:fixture-echo
-})
+} satisfies Readonly<Record<string, UnitRoute>>)

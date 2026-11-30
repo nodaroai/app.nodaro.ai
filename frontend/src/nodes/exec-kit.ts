@@ -21,8 +21,13 @@ export interface UnitConfigKit {
   localizeNodeLabel(label: string): string
 }
 
-/** config.tsx — the config panel body; `nodeId` is the node the panel shows. */
-export type UnitConfigPanel = ComponentType<ConfigProps<never> & { readonly kit: UnitConfigKit; readonly nodeId: string }>
+/**
+ * config.tsx — the config panel body; `nodeId` is the node the panel shows.
+ * `Data` is the unit's own data type (types.ts): the configs aggregate types each
+ * unit's panel with its node's data (UnitNodeDataByType), so a panel written for
+ * another shape fails typecheck at its aggregate line.
+ */
+export type UnitConfigPanel<Data> = ComponentType<ConfigProps<Data> & { readonly kit: UnitConfigKit; readonly nodeId: string }>
 
 /**
  * The engine services exec.ts reaches. execute-node.ts builds one per run

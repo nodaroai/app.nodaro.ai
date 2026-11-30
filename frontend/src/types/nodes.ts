@@ -23,7 +23,7 @@ import type { TtsOutputFormat, TtsReplica } from "@nodaro/shared/models"
 // the reviewed composer of the definitions aggregate — NODE_DEFINITIONS is the
 // legacy literal below ∪ every unit, each at its position.after.
 import { UNIT_DEFINITIONS } from "@/nodes/_generated/definitions"
-import type { UnitNodeData, UnitNodeType } from "@/nodes/_generated/definitions"
+import type { UnitNodeDataByType, UnitNodeType } from "@/nodes/_generated/definitions"
 import { composeNodeDefinitions } from "@/lib/unit-compose"
 import {
   type ImageI2IProvider,
@@ -502,6 +502,9 @@ export type ListNodeData = {
   rows?: string[][]
   fieldMappings: Record<string, string>
   maxItems?: number
+  /** As on LoopNodeData: a list node carries either shape, and its panel (LoopConfig) reads both. */
+  minRows?: number
+  defaultRows?: number
   showData?: boolean
   thumbnailSize?: "sm" | "md" | "lg"
   galleryCols?: number
@@ -7755,13 +7758,14 @@ export interface GenerativePipelineNodeData {
  * React Flow-specific fields the canvas needs.
  *
  * This is the data shape for the pipeline-managed scene node, registered
- * under the canonical React Flow node type `"scene"`. It REPLACES the
- * legacy `SceneNodeDataType` (above), which is kept in the union as
- * harmless dead code until the legacy `scene-node.tsx` +
- * `scene-editor-modal.tsx` callers are removed in a follow-up cleanup.
+ * under the canonical React Flow node type `"scene"` (its row in
+ * NodeDataByType, below). It REPLACES the legacy `SceneNodeDataType`
+ * (above), which no row names: it stays only for its legacy callers
+ * (`scene-node.tsx`, `scene-editor-modal.tsx`, the script's scene expansion)
+ * until a follow-up cleanup removes them.
  *
  * Imported from `@nodaro/shared` with an alias because the local
- * `SceneNodeData` union (below) shadows the same name.
+ * `SceneNodeData` (below, every node type's data) shadows the same name.
  */
 export type SceneNodeFrontendData = SharedSceneNodeData & {
   [key: string]: unknown
@@ -7785,455 +7789,274 @@ export type SceneNodeFrontendData = SharedSceneNodeData & {
   view_mode?: "default" | "storyboard" | "video" | "scripting"
 }
 
-// --- Union Types ---
+// --- Node data by type ---
+//
+// The one place a node's `data` is tied to its `type`: every type the editor
+// knows has exactly one row, and the editor's type and data unions are read
+// from it (SceneNodeType, SceneNodeData). The legacy rows are here; a node
+// unit's row is generated beside its manifest (UnitNodeDataByType,
+// _generated/definitions.ts), so no unit id is written in this file (G2).
+// From the map come the typed node (WorkflowNodeOf / AnyWorkflowNode, whose
+// `switch (node.type)` narrows `node.data`) and the config panel's dispatch
+// (each panel handed its own type's data). A new legacy type is a row here.
+export interface LegacyNodeDataByType {
+  "text-prompt": TextPromptData
+  /** Either shape: load normalizes a legacy `items` list (list-loop-migration.ts), but a node that skipped it (an agent's or an import's JSON) still carries it; LoopConfig reads both. */
+  "list": ListNodeData | LoopNodeData
+  /** @deprecated alias of "list", renamed on load (list-loop-migration.ts): the shape a save may still carry. */
+  "loop": ListNodeData | LoopNodeData
+  "upload-image": UploadImageData
+  "upload-video": UploadVideoData
+  "upload-audio": UploadAudioData
+  "rss-feed": RSSFeedData
+  "youtube-video": YouTubeVideoData
+  "web-scrape": WebScrapeNodeData
+  "site-capture": SiteCaptureNodeData
+  "meta-ads-scrape": MetaAdsScrapeNodeData
+  "instagram-scrape": InstagramScrapeNodeData
+  "social-search": SocialSearchNodeData
+  "reference-audio": ReferenceAudioData
+  "tone": ToneData
+  "style-guide": StyleGuideData
+  "provider": ProviderData
+  "scene-count": SceneCountData
+  "duration": DurationData
+  "aspect-ratio": AspectRatioData
+  "motion": MotionData
+  "camera-motion": CameraMotionData
+  "transition": TransitionData
+  "character-fx": CharacterFxData
+  "character-motion": CharacterMotionData
+  "framing": FramingData
+  "lens": LensData
+  "camera-format": CameraFormatData
+  "lighting": LightingData
+  "color-look": ColorLookData
+  "atmosphere": AtmosphereData
+  "action-fx": ActionFxData
+  "style": StyleData
+  "setting": SettingData
+  "loop-subject": LoopSubjectData
+  "person": PersonData
+  "mood": MoodData
+  "photographer": PhotographerData
+  "aesthetic": AestheticData
+  "era": EraData
+  "pose": PoseData
+  "styling": StylingData
+  "material": MaterialData
+  "animal": AnimalData
+  "vehicle": VehicleData
+  "weapon": WeaponData
+  "furniture": FurnitureData
+  "photo-genre": PhotoGenreData
+  "backdrop": BackdropData
+  "held-prop": HeldPropData
+  "temporal": TemporalData
+  "exposure-settings": ExposureSettingsData
+  "render-quality": RenderQualityData
+  "composition-effects": CompositionEffectsData
+  "post-process-effects": PostProcessEffectsData
+  "generate-script": GenerateScriptData
+  "generate-image": GenerateImageData
+  "modify-image": ModifyImageData
+  "upscale-image": UpscaleImageData
+  "remove-background": RemoveBackgroundData
+  "image-to-video": ImageToVideoData
+  "video-to-video": VideoToVideoData
+  "switchx": SwitchXData
+  "video-retake": VideoRetakeData
+  "text-to-video": TextToVideoData
+  "generate-video": GenerateVideoNodeData
+  "generate-video-pro": GenerateVideoProNodeData
+  "edit-video-pro": EditVideoProNodeData
+  "video-sfx": VideoSfxNodeData
+  "video-mask": VideoMaskNodeData
+  "text-to-speech": TextToSpeechData
+  "qa-check": QACheckData
+  "image-critic": ImageCriticData
+  "generate-music": GenerateMusicData
+  "text-to-audio": TextToAudioData
+  "suno-voice": SunoVoiceData
+  "suno-generate": SunoGenerateData
+  "suno-cover": SunoCoverData
+  "suno-extend": SunoExtendData
+  "suno-lyrics": SunoLyricsData
+  "suno-separate": SunoSeparateData
+  "suno-music-video": SunoMusicVideoData
+  "suno-mashup": SunoMashupData
+  "suno-replace-section": SunoReplaceSectionData
+  "suno-style-boost": SunoStyleBoostData
+  "suno-add-instrumental": SunoAddInstrumentalData
+  "suno-add-vocals": SunoAddVocalsData
+  "suno-convert-wav": SunoConvertWavData
+  "suno-upload-extend": SunoUploadExtendData
+  "transcribe": TranscribeData
+  "image-to-text": ImageToTextData
+  "describe-to-picker": DescribeToPickerData
+  "audio-isolation": AudioIsolationData
+  "audio-separation": AudioSeparationData
+  "text-to-dialogue": TextToDialogueData
+  "voice-changer": VoiceChangerData
+  "voice-changer-pro": VoiceChangerProData
+  "dubbing": DubbingData
+  "voice-remix": VoiceRemixData
+  "voice-design": VoiceDesignData
+  "forced-alignment": ForcedAlignmentData
+  "video-analysis": VideoAnalysisNodeData
+  "video-audit": VideoAuditNodeData
+  "combine-videos": CombineVideosData
+  "apply-edl": ApplyEdlData
+  "speaker-view": SpeakerViewData
+  "edit-plan": EditPlanNodeData
+  "camera-switch": CameraSwitchNodeData
+  "speaker-frames": SpeakerFramesNodeData
+  "content-recipe": ContentRecipeNodeData
+  "content-ideas": ContentIdeasNodeData
+  "ugc-creator": UgcCreatorData
+  "ugc-script": UgcScriptData
+  "ugc-clips": UgcClipsData
+  "ugc-clip": UgcClipData
+  "ugc-cards": UgcCardsData
+  "ugc-finish-clips": UgcFinishClipsData
+  "image-collage": ImageCollageData
+  "image-overlay": ImageOverlayData
+  "assemble-narrated-video": AssembleNarratedVideoData
+  "merge-video-audio": MergeVideoAudioData
+  "replace-audio": ReplaceAudioNodeData
+  "still-to-video": StillToVideoData
+  "slideshow": SlideshowData
+  "add-captions": AddCaptionsData
+  "resize-video": ResizeVideoData
+  "social-media-format": SocialMediaFormatData
+  "trim-audio": TrimAudioData
+  "split-media": SplitMediaData
+  "extract-audio": ExtractAudioData
+  "silence-detect": SilenceDetectNodeData
+  "audio-sync": AudioSyncNodeData
+  "mix-audio": MixAudioData
+  "combine-audio": CombineAudioData
+  "adjust-volume": AdjustVolumeData
+  "pitch-tempo": PitchTempoData
+  "audio-fx": AudioFxData
+  "trim-video": TrimVideoData
+  "extract-frame": ExtractFrameData
+  "video-composer": VideoComposerData
+  "after-effects": AfterEffectsData
+  "lottie-overlay": LottieOverlayData
+  "3d-title": ThreeDTitleData
+  "generate-3d-scene": Generate3DSceneData
+  "edit-3d-scene": Edit3DSceneData
+  "pro-3d-render": Pro3DRenderData
+  "motion-graphics": MotionGraphicsData
+  "composite": CompositeData
+  "render-video": RenderVideoData
+  "speed-ramp": SpeedRampData
+  "loop-video": LoopVideoData
+  "fade-video": FadeVideoData
+  "mask-composite": MaskCompositeData
+  "video-overlay": VideoOverlayData
+  "transcode-video": TranscodeVideoData
+  "manual-edit": ManualEditData
+  "lip-sync": LipSyncData
+  "speech-to-video": SpeechToVideoData
+  "ai-avatar": AiAvatarData
+  "cinematic-avatar": CinematicAvatarData
+  "motion-transfer": MotionTransferData
+  "video-upscale": VideoUpscaleData
+  "video-depth": VideoDepthData
+  "extend-video": ExtendVideoData
+  "face-swap": FaceSwapData
+  "generate-mask": GenerateMaskData
+  "paint-mask": PaintMaskData
+  "save-to-storage": SaveToStorageData
+  "webhook-output": WebhookOutputData
+  "scene": SceneNodeFrontendData
+  "character": CharacterNodeData
+  "face": FaceNodeData
+  "object": ObjectNodeData
+  "creature": CreatureNodeData
+  "location": LocationNodeData
+  "llm-chat": LLMChatData
+  "combine-text": CombineTextNodeData
+  "split-text": SplitTextData
+  "extract-field": ExtractFieldNodeData
+  "json-process": JsonProcessNodeData
+  "filter-list": FilterListNodeData
+  "deduplicate": DeduplicateNodeData
+  "merge-lists": MergeListsNodeData
+  "sort-list": SortListNodeData
+  "selector": SelectorNodeData
+  "preview": PreviewNodeData
+  "sticky-note": StickyNoteData
+  "group": GroupNodeData
+  "collect": CollectNodeData
+  "teleport-send": TeleportSendData
+  "teleport-receive": TeleportReceiveData
+  "router": RouterNodeData
+  "reduce": ReduceNodeData
+  "sub-workflow-input": SubWorkflowInputData
+  "sub-workflow-output": SubWorkflowOutputData
+  "sub-workflow": SubWorkflowData
+  "webhook-trigger": WebhookTriggerData
+  "schedule-trigger": ScheduleTriggerData
+  "instagram-post": SocialPostData
+  "tiktok-post": SocialPostData
+  "youtube-upload": SocialPostData
+  "linkedin-post": SocialPostData // gitleaks:allow — a node type name, not a credential
+  "x-post": SocialPostData
+  "facebook-post": SocialPostData
+  "telegram-post": SocialPostData
+  "publish-social": SocialPostData
+  "telegram-trigger": TelegramTriggerData
+  "telegram-account-trigger": TelegramAccountTriggerData
+  "telegram-account-send": TelegramAccountSendData
+  "telegram-channel-feed": TelegramChannelFeedData
+  "collection-write": CollectionWriteData
+  "collection-read": CollectionReadData
+  "inspiration-read": InspirationReadData
+  "competitor-read": CompetitorReadData
+  "component": ComponentNodeData
+  "music-genre": MusicGenreData
+  "music-mood": MusicMoodData
+  "instrumentation": InstrumentationData
+  "voice-character": VoiceCharacterData
+  "voice-delivery": VoiceDeliveryData
+  "generative-pipeline": GenerativePipelineNodeData
+  "reference-sheet": ReferenceSheetData
+  "reference-board": ReferenceBoardData
+}
+export interface NodeDataByType extends LegacyNodeDataByType, UnitNodeDataByType {}
+export type { UnitNodeDataByType }
 
-export type SceneNodeData =
-  | TextPromptData
-  | UploadImageData
-  | UploadVideoData
-  | UploadAudioData
-  | RSSFeedData
-  | YouTubeVideoData
-  | ReferenceAudioData
-  | ToneData
-  | StyleGuideData
-  | ProviderData
-  | SceneCountData
-  | DurationData
-  | AspectRatioData
-  | MotionData
-  | CameraMotionData
-  | TransitionData
-  | CharacterFxData
-  | CharacterMotionData
-  | ReferenceSheetData
-  | FramingData
-  | LensData
-  | CameraFormatData
-  | LightingData
-  | ColorLookData
-  | AtmosphereData
-  | ActionFxData
-  | StyleData
-  | SettingData
-  | LoopSubjectData
-  | PersonData
-  | MoodData
-  | PhotographerData
-  | AestheticData
-  | EraData
-  | PoseData
-  | StylingData
-  | MaterialData
-  | AnimalData
-  | VehicleData
-  | WeaponData
-  | FurnitureData
-  | PhotoGenreData
-  | BackdropData
-  | HeldPropData
-  | TemporalData
-  | ExposureSettingsData
-  | RenderQualityData
-  | CompositionEffectsData
-  | PostProcessEffectsData
-  | GenerateScriptData
-  | GenerateImageData
-  | ReferenceBoardData
-  | ModifyImageData
-  | UpscaleImageData
-  | RemoveBackgroundData
-  | ImageToVideoData
-  | VideoToVideoData
-  | SwitchXData
-  | VideoRetakeData
-  | TextToVideoData
-  | GenerateVideoNodeData
-  | GenerateVideoProNodeData
-  | EditVideoProNodeData
-  | VideoSfxNodeData
-  | VideoMaskNodeData
-  | TextToSpeechData
-  | QACheckData
-  | ImageCriticData
-  | GenerateMusicData
-  | TextToAudioData
-  | SunoVoiceData
-  | SunoGenerateData
-  | SunoCoverData
-  | SunoExtendData
-  | SunoLyricsData
-  | SunoSeparateData
-  | SunoMusicVideoData
-  | SunoMashupData
-  | SunoReplaceSectionData
-  | SunoStyleBoostData
-  | SunoAddInstrumentalData
-  | SunoAddVocalsData
-  | SunoConvertWavData
-  | SunoUploadExtendData
-  | TranscribeData
-  | ImageToTextData
-  | DescribeToPickerData
-  | AudioIsolationData
-  | AudioSeparationData
-  | TextToDialogueData
-  | VoiceChangerData
-  | VoiceChangerProData
-  | DubbingData
-  | VoiceRemixData
-  | VoiceDesignData
-  | ForcedAlignmentData
-  | CombineVideosData
-  | ApplyEdlData
-  | SpeakerViewData
-  | ImageCollageData
-  | ImageOverlayData
-  | AssembleNarratedVideoData
-  | MergeVideoAudioData
-  | ReplaceAudioNodeData
-  | StillToVideoData
-  | SlideshowData
-  | AddCaptionsData
-  | ResizeVideoData
-  | SocialMediaFormatData
-  | TrimAudioData
-  | SplitMediaData
-  | ExtractAudioData
-  | MixAudioData
-  | CombineAudioData
-  | AdjustVolumeData
-  | PitchTempoData
-  | AudioFxData
-  | TrimVideoData
-  | ExtractFrameData
-  | VideoComposerData
-  | AfterEffectsData
-  | LottieOverlayData
-  | ThreeDTitleData
-  | Generate3DSceneData
-  | Edit3DSceneData
-  | Pro3DRenderData
-  | MotionGraphicsData
-  | CompositeData
-  | RenderVideoData
-  | SpeedRampData
-  | LoopVideoData
-  | FadeVideoData
-  | MaskCompositeData
-  | VideoOverlayData
-  | TranscodeVideoData
-  | ManualEditData
-  | LipSyncData
-  | SpeechToVideoData
-  | AiAvatarData
-  | CinematicAvatarData
-  | MotionTransferData
-  | VideoUpscaleData
-  | VideoDepthData
-  | ExtendVideoData
-  | FaceSwapData
-  | GenerateMaskData
-  | PaintMaskData
-  | SaveToStorageData
-  | WebhookOutputData
-  | SceneNodeDataType
-  | CharacterNodeData
-  | ObjectNodeData
-  | CreatureNodeData
-  | LocationNodeData
-  | FaceNodeData
-  | LLMChatData
-  | WebScrapeNodeData
-  | SiteCaptureNodeData
-  | SilenceDetectNodeData
-  | AudioSyncNodeData
-  | MetaAdsScrapeNodeData
-  | InstagramScrapeNodeData
-  | SocialSearchNodeData
-  | VideoAnalysisNodeData
-  | VideoAuditNodeData
-  | EditPlanNodeData
-  | CameraSwitchNodeData
-  | SpeakerFramesNodeData
-  | ContentRecipeNodeData
-  | ContentIdeasNodeData
-  | UgcCreatorData
-  | UgcScriptData
-  | UgcClipsData
-  | UgcClipData
-  | UgcCardsData
-  | UgcFinishClipsData
-  | ListNodeData
-  | LoopNodeData
-  | CombineTextNodeData
-  | SplitTextData
-  | ExtractFieldNodeData
-  | JsonProcessNodeData
-  | FilterListNodeData
-  | DeduplicateNodeData
-  | MergeListsNodeData
-  | SortListNodeData
-  | SelectorNodeData
-  | PreviewNodeData
-  | StickyNoteData
-  | GroupNodeData
-  | CollectNodeData
-  | TeleportSendData
-  | TeleportReceiveData
-  | RouterNodeData
-  | ReduceNodeData
-  | SubWorkflowInputData
-  | SubWorkflowOutputData
-  | SubWorkflowData
-  | ComponentNodeData
-  | WebhookTriggerData
-  | ScheduleTriggerData
-  | TelegramTriggerData
-  | TelegramAccountTriggerData
-  | TelegramAccountSendData
-  | TelegramChannelFeedData
-  | CollectionWriteData
-  | CollectionReadData
-  | InspirationReadData
-  | CompetitorReadData
-  | SocialPostData
-  | MusicGenreData
-  | MusicMoodData
-  | InstrumentationData
-  | VoiceCharacterData
-  | VoiceDeliveryData
-  | GenerativePipelineNodeData
-  | SceneNodeFrontendData
-  // Every node unit's data interface (frontend/src/nodes/<type>/types.ts).
-  | UnitNodeData
+/** Every node type the editor knows: a key of NodeDataByType. */
+export type SceneNodeType = keyof NodeDataByType
+/** The data of a node of any type the editor knows: a value of NodeDataByType. */
+export type SceneNodeData = NodeDataByType[SceneNodeType]
 
-export type SceneNodeType =
-  | "text-prompt"
-  | "list"
-  | "loop" // @deprecated — alias of "list"; migrated on load (list-loop-migration.ts)
-  | "upload-image"
-  | "upload-video"
-  | "upload-audio"
-  | "rss-feed"
-  | "youtube-video"
-  | "web-scrape"
-  | "site-capture"
-  | "meta-ads-scrape"
-  | "instagram-scrape"
-  | "social-search"
-  | "reference-audio"
-  | "tone"
-  | "style-guide"
-  | "provider"
-  | "scene-count"
-  | "duration"
-  | "aspect-ratio"
-  | "motion"
-  | "camera-motion"
-  | "transition"
-  | "character-fx"
-  | "character-motion"
-  | "framing"
-  | "lens"
-  | "camera-format"
-  | "lighting"
-  | "color-look"
-  | "atmosphere"
-  | "action-fx"
-  | "style"
-  | "setting"
-  | "loop-subject"
-  | "person"
-  | "mood"
-  | "photographer"
-  | "aesthetic"
-  | "era"
-  | "pose"
-  | "styling"
-  | "material"
-  | "animal"
-  | "vehicle"
-  | "weapon"
-  | "furniture"
-  | "photo-genre"
-  | "backdrop"
-  | "held-prop"
-  | "temporal"
-  | "exposure-settings"
-  | "render-quality"
-  | "composition-effects"
-  | "post-process-effects"
-  | "generate-script"
-  | "generate-image"
-  | "modify-image"
-  | "upscale-image"
-  | "remove-background"
-  | "image-to-video"
-  | "video-to-video"
-  | "switchx"
-  | "video-retake"
-  | "text-to-video"
-  | "generate-video"
-  | "generate-video-pro"
-  | "edit-video-pro"
-  | "video-sfx"
-  | "video-mask"
-  | "text-to-speech"
-  | "qa-check"
-  | "image-critic"
-  | "generate-music"
-  | "text-to-audio"
-  | "suno-voice"
-  | "suno-generate"
-  | "suno-cover"
-  | "suno-extend"
-  | "suno-lyrics"
-  | "suno-separate"
-  | "suno-music-video"
-  | "suno-mashup"
-  | "suno-replace-section"
-  | "suno-style-boost"
-  | "suno-add-instrumental"
-  | "suno-add-vocals"
-  | "suno-convert-wav"
-  | "suno-upload-extend"
-  | "transcribe"
-  | "image-to-text"
-  | "describe-to-picker"
-  | "audio-isolation"
-  | "audio-separation"
-  | "text-to-dialogue"
-  | "voice-changer"
-  | "voice-changer-pro"
-  | "dubbing"
-  | "voice-remix"
-  | "voice-design"
-  | "forced-alignment"
-  | "video-analysis"
-  | "video-audit"
-  | "combine-videos"
-  | "apply-edl"
-  | "speaker-view"
-  | "edit-plan"
-  | "camera-switch"
-  | "speaker-frames"
-  | "content-recipe"
-  | "content-ideas"
-  | "ugc-creator"
-  | "ugc-script"
-  | "ugc-clips"
-  | "ugc-clip"
-  | "ugc-cards"
-  | "ugc-finish-clips"
-  | "image-collage"
-  | "image-overlay"
-  | "assemble-narrated-video"
-  | "merge-video-audio"
-  | "replace-audio"
-  | "still-to-video"
-  | "slideshow"
-  | "add-captions"
-  | "resize-video"
-  | "social-media-format"
-  | "trim-audio"
-  | "split-media"
-  | "extract-audio"
-  | "silence-detect"
-  | "audio-sync"
-  | "mix-audio"
-  | "combine-audio"
-  | "adjust-volume"
-  | "pitch-tempo"
-  | "audio-fx"
-  | "trim-video"
-  | "extract-frame"
-  | "video-composer"
-  | "after-effects"
-  | "lottie-overlay"
-  | "3d-title"
-  | "generate-3d-scene"
-  | "edit-3d-scene"
-  | "pro-3d-render"
-  | "motion-graphics"
-  | "composite"
-  | "render-video"
-  | "speed-ramp"
-  | "loop-video"
-  | "fade-video"
-  | "mask-composite"
-  | "video-overlay"
-  | "transcode-video"
-  | "manual-edit"
-  | "lip-sync"
-  | "speech-to-video"
-  | "ai-avatar"
-  | "cinematic-avatar"
-  | "motion-transfer"
-  | "video-upscale"
-  | "video-depth"
-  | "extend-video"
-  | "face-swap"
-  | "generate-mask"
-  | "paint-mask"
-  | "save-to-storage"
-  | "webhook-output"
-  | "scene"
-  | "character"
-  | "face"
-  | "object"
-  | "creature"
-  | "location"
-  | "llm-chat"
-  | "combine-text"
-  | "split-text"
-  | "extract-field"
-  | "json-process"
-  | "filter-list"
-  | "deduplicate"
-  | "merge-lists"
-  | "sort-list"
-  | "selector"
-  | "preview"
-  | "sticky-note"
-  | "group"
-  | "collect"
-  | "teleport-send"
-  | "teleport-receive"
-  | "router"
-  | "reduce"
-  | "sub-workflow-input"
-  | "sub-workflow-output"
-  | "sub-workflow"
-  | "webhook-trigger"
-  | "schedule-trigger"
-  | "instagram-post"
-  | "tiktok-post"
-  | "youtube-upload"
-  | "linkedin-post"
-  | "x-post"
-  | "facebook-post"
-  | "telegram-post"
-  | "publish-social"
-  | "telegram-trigger"
-  | "telegram-account-trigger"
-  | "telegram-account-send"
-  | "telegram-channel-feed"
-  | "collection-write"
-  | "collection-read"
-  | "inspiration-read"
-  | "competitor-read"
-  | "component"
-  | "music-genre"
-  | "music-mood"
-  | "instrumentation"
-  | "voice-character"
-  | "voice-delivery"
-  | "generative-pipeline"
-  | "reference-sheet"
-  | "reference-board"
-  // Every node unit's type id (frontend/src/nodes/<type>/).
-  | UnitNodeType
+/**
+ * The units' half of the map holds exactly the units' types, and no type has a
+ * row in both halves. Each fails typecheck at this line, naming the type. A
+ * unit with no types.ts would have no row; gen:units refuses one.
+ */
+type NodeDataByTypeCovers<
+  UnitWithoutRow extends never = Exclude<UnitNodeType, keyof UnitNodeDataByType>,
+  RowWithoutUnit extends never = Exclude<keyof UnitNodeDataByType, UnitNodeType>,
+  RowInBothHalves extends never = Extract<keyof LegacyNodeDataByType, keyof UnitNodeDataByType>,
+> = [UnitWithoutRow, RowWithoutUnit, RowInBothHalves]
+export type NodeDataByTypeChecked = NodeDataByTypeCovers
+
+/** React Flow's node fields, without the two this file ties together. */
+export type WorkflowNodeBase = Omit<Node<Record<string, unknown>, SceneNodeType>, "type" | "data">
+/** A node of the type `K`, its data that type's (NodeDataByType). */
+export interface WorkflowNodeOf<K extends SceneNodeType> extends WorkflowNodeBase {
+  type: K
+  data: NodeDataByType[K]
+}
+/** A node of any of the types `T`, its data tied to its type: `switch (node.type)` narrows `node.data`. */
+export type WorkflowNodeIn<T extends SceneNodeType> = { [K in T]: WorkflowNodeOf<K> }[T]
+/** A node of any type the editor knows, its data tied to its type. */
+export type AnyWorkflowNode = WorkflowNodeIn<SceneNodeType>
 
 export type WorkflowNode = Node<SceneNodeData, SceneNodeType>
 export type WorkflowEdge = Edge

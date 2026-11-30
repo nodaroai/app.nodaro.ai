@@ -6,4 +6,4 @@ import { budget as unit_fixture_echo } from "../fixture-echo/budget.js" // unit:
 
 export const UNIT_BUDGETS: Readonly<Record<string, UnitBudget>> = Object.assign(Object.create(null), {
   "fixture-echo": unit_fixture_echo, // unit:fixture-echo
-})
+} satisfies Readonly<Record<string, UnitBudget>>)

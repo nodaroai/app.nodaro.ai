@@ -1,7 +1,2 @@
 {
-  "src/components/editor/config-panel.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    }
-  }
 }
