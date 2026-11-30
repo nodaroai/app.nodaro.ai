@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from "vitest"
 import { render, screen, fireEvent } from "@testing-library/react"
 import { ConfigFieldRenderer } from "../config-field-renderer"
 import { QuickFieldCard } from "../quick-field-card"
-import { getQuickConfigs, type NodeQuickConfigControl, type QuickConfigControl } from "@/components/nodes/node-quick-configs"
+import { getQuickConfigs, type NodeQuickConfigControl } from "@/components/nodes/node-quick-configs"
 
 /**
  * The app card for a field derived from a quick-strip control. It offers the strip's options for the node's

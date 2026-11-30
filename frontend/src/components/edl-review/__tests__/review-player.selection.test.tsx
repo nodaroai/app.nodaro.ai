@@ -7,8 +7,8 @@ vi.mock("@xyflow/react", () => ({
   addEdge: vi.fn((connection, edges) => [...edges, connection]),
 }))
 
-import { TRANSCRIPT, dialog, key, loadCanvas, mountInspector, wordGestures } from "./review-test-canvas"
-import { at, freshTake, h, loaded, media, player, tab, useHarness, withTake } from "./review-player-fixtures"
+import { TRANSCRIPT, key, loadCanvas, mountInspector, wordGestures } from "./review-test-canvas"
+import { at, freshTake, h, loaded, media, tab, useHarness, withTake } from "./review-player-fixtures"
 
 /**
  * The selection toolbar's Play (A3-4, decided 2026-10-07): it plays the

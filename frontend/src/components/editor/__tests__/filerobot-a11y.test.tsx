@@ -23,12 +23,14 @@ describe("useFilerobotA11y", () => {
     render(
       <Host>
         <div>
-          <div aria-selected="true" data-testid="FIE-tab-adjust" onClick={() => (picked += 1)} />
+          <div aria-selected="true" data-testid="FIE-tab-adjust" />
           <div aria-selected="false" data-testid="FIE-tab-filters" />
         </div>
         <button type="button" data-testid="FIE-topbar-menu-button" />
       </Host>,
     )
+    // Filerobot's tab answers a click and nothing else, from a listener of the library's own.
+    screen.getByTestId("FIE-tab-adjust").addEventListener("click", () => (picked += 1))
     const tabs = screen.getAllByRole("tab")
     expect(tabs).toHaveLength(2)
     expect(tabs[0]).toHaveAttribute("tabindex", "0")

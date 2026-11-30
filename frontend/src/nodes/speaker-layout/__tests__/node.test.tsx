@@ -5,15 +5,31 @@
 import { describe, it, expect, vi, afterEach } from "vitest"
 import { render, screen, cleanup } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import type { ComponentProps } from "react"
+import type * as XyFlow from "@xyflow/react"
+import type * as BaseNodeModule from "@/components/nodes/base-node"
+import type * as HandleWithPopoverModule from "@/components/nodes/handle-with-popover"
+import type * as RenderReviewBarModule from "@/components/render/render-review-bar"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
+import type { GeneratedResult } from "@/types/nodes"
+import type { SpeakerLayoutData } from "../types"
+import { nodeProps } from "@/test-utils/typed-mocks"
 
-const store = vi.hoisted(() => ({ updateNodeData: vi.fn(), runSingleNode: vi.fn(), nodes: [{ id: "sl1", type: "speaker-layout", data: {} }], edges: [] }))
+const { workflowNode, workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
+
+const store = vi.hoisted(() => ({
+  updateNodeData: vi.fn<WorkflowState["updateNodeData"]>(),
+  runSingleNode: vi.fn<NonNullable<WorkflowState["runSingleNode"]>>(),
+  nodes: [workflowNode("sl1", "speaker-layout")],
+  edges: [],
+}))
 const fanOut = vi.hoisted(() => ({ listDriven: false }))
 const pips = vi.hoisted(() => ({ masterShown: true }))
 vi.mock("@/hooks/use-target-handle-shown", () => ({ useTargetHandleShown: (_id: string, _type: string, handle: string) => handle !== "masterAudio" || pips.masterShown }))
 
 vi.mock("@xyflow/react", () => ({
   Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" },
-  Handle: ({ type, id }: any) => <div data-testid={`handle-${type}-${id}`} />,
+  Handle: ({ type, id }: ComponentProps<typeof XyFlow.Handle>) => <div data-testid={`handle-${type}-${id}`} />,
   NodeResizer: () => null,
   useStore: vi.fn(() => 1),
   useNodeId: vi.fn(() => "sl1"),
@@ -21,10 +37,10 @@ vi.mock("@xyflow/react", () => ({
   useConnection: vi.fn(() => ({ inProgress: false, fromHandle: null, fromNode: null })),
 }))
 vi.mock("@/components/nodes/base-node", () => ({
-  BaseNode: ({ children }: any) => <div data-testid="base-node">{children}</div>,
+  BaseNode: ({ children }: ComponentProps<typeof BaseNodeModule.BaseNode>) => <div data-testid="base-node">{children}</div>,
 }))
 vi.mock("@/components/nodes/handle-with-popover", () => ({
-  HandleWithPopover: ({ handleId, type, label, top }: any) => <div data-testid={`pip-${type}-${handleId}`} data-top={top}>{label}</div>,
+  HandleWithPopover: ({ handleId, type, label, top }: ComponentProps<typeof HandleWithPopoverModule.HandleWithPopover>) => <div data-testid={`pip-${type}-${handleId}`} data-top={top}>{label}</div>,
   HANDLE_COLORS: { video: "#000", audio: "#111" },
 }))
 vi.mock("@/components/nodes/run-node-button", () => ({ RunNodeButton: () => null }))
@@ -35,15 +51,15 @@ vi.mock("lucide-react", () => new Proxy({}, {
   has: () => true,
 }))
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: (selector: any) => selector(store),
+  useWorkflowStore: workflowStore(store),
 }))
 vi.mock("@/hooks/use-use-case-credits", () => ({ useUseCaseCredits: () => 10 }))
 vi.mock("@/hooks/use-result-aspect-ratio", () => ({
   useResultAspectRatio: () => ({ aspectRatio: undefined, onLoadDimensions: () => {} }),
 }))
-vi.mock("@/components/render/render-review-bar", () => ({ RenderReviewBar: ({ busy }: any) => <div data-testid="render-review-bar" data-busy={String(busy)} /> }))
+vi.mock("@/components/render/render-review-bar", () => ({ RenderReviewBar: ({ busy }: ComponentProps<typeof RenderReviewBarModule.RenderReviewBar>) => <div data-testid="render-review-bar" data-busy={String(busy)} /> }))
 vi.mock("@/components/editor/workflow-editor/use-case-render-final-set", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
+  ...(await importOriginal<typeof import("@/components/editor/workflow-editor/use-case-render-final-set")>()),
   usecaseListDriven: () => fanOut.listDriven,
 }))
 vi.mock("@/components/render/review-cut-button", () => ({ ReviewCutButton: () => <div data-testid="review-cut" /> }))
@@ -53,8 +69,8 @@ import { translate } from "@/lib/i18n"
 
 const t = (key: Parameters<typeof translate>[1]) => translate("en", key)
 
-function renderNode(data: Record<string, unknown>) {
-  return render(<SpeakerLayoutNode {...({ id: "sl1", type: "speaker-layout", data, selected: false } as any)} />)
+function renderNode(data: SpeakerLayoutData) {
+  return render(<SpeakerLayoutNode {...nodeProps({ id: "sl1", type: "speaker-layout", data })} />)
 }
 
 afterEach(() => {
@@ -66,7 +82,7 @@ afterEach(() => {
 })
 
 const JOB = "00000000-0000-4000-8000-000000000001"
-const preview = { label: "SL", fieldMappings: {}, reviewBeforeRender: true, executionStatus: "completed", generatedVideoUrl: "https://r2/p.mp4", generatedResults: [{ url: "https://r2/p.mp4", quality: "proxy", jobId: JOB }], useCaseJobId: JOB }
+const preview = { label: "SL", fieldMappings: {}, reviewBeforeRender: true, executionStatus: "completed", generatedVideoUrl: "https://r2/p.mp4", generatedResults: [{ url: "https://r2/p.mp4", quality: "proxy", jobId: JOB, timestamp: "t" }], useCaseJobId: JOB } satisfies SpeakerLayoutData
 
 describe("SpeakerLayoutNode", () => {
   it("empty: asks for a video recording", () => {
@@ -91,7 +107,7 @@ describe("SpeakerLayoutNode", () => {
   })
 
   it("a finished framed video plays", () => {
-    renderNode({ label: "SL", fieldMappings: {}, executionStatus: "completed", generatedVideoUrl: "https://r2/f.mp4", generatedResults: [{ url: "https://r2/f.mp4", quality: "final" }] })
+    renderNode({ label: "SL", fieldMappings: {}, executionStatus: "completed", generatedVideoUrl: "https://r2/f.mp4", generatedResults: [{ url: "https://r2/f.mp4", quality: "final", jobId: JOB, timestamp: "t" }] })
     expect(document.querySelector("video")?.getAttribute("src")).toBe("https://r2/f.mp4")
   })
 
@@ -102,15 +118,17 @@ describe("SpeakerLayoutNode", () => {
   })
 
   it("a click that queued the run keeps the bar, busy", () => {
-    renderNode({ ...preview, executionStatus: "pending" })
+    // "pending" is outside SpeakerLayoutData's executionStatus on purpose: the store writes it while a run starts, and the node reads it.
+    renderNode({ ...preview, executionStatus: "pending" as unknown as SpeakerLayoutData["executionStatus"] })
     expect(screen.getByTestId("render-review-bar").getAttribute("data-busy")).toBe("true")
   })
 
   it("no Render final for a Final take, a take naming no run, or a list-driven node", () => {
-    renderNode({ ...preview, generatedResults: [{ url: "https://r2/f.mp4", quality: "final", jobId: JOB }] })
+    renderNode({ ...preview, generatedResults: [{ url: "https://r2/f.mp4", quality: "final", jobId: JOB, timestamp: "t" }] })
     expect(screen.queryByTestId("render-review-bar")).toBeNull()
     cleanup()
-    renderNode({ ...preview, generatedResults: [{ url: "https://r2/p.mp4", quality: "proxy" }] })
+    // A take that names no run (no jobId) is outside GeneratedResult on purpose: an older take, as the canvas may still hold one.
+    renderNode({ ...preview, generatedResults: [{ url: "https://r2/p.mp4", quality: "proxy", timestamp: "t" } as unknown as GeneratedResult] })
     expect(screen.queryByTestId("render-review-bar")).toBeNull()
     cleanup()
     fanOut.listDriven = true
@@ -120,7 +138,7 @@ describe("SpeakerLayoutNode", () => {
 
   it("under a multicam take, the camera note", () => {
     renderNode({
-      label: "SL", fieldMappings: {}, executionStatus: "completed", generatedVideoUrl: "https://r2/f.mp4", generatedResults: [{ url: "https://r2/f.mp4", quality: "final" }],
+      label: "SL", fieldMappings: {}, executionStatus: "completed", generatedVideoUrl: "https://r2/f.mp4", generatedResults: [{ url: "https://r2/f.mp4", quality: "final", jobId: JOB, timestamp: "t" }],
       useCaseCameras: { speakers: [{ speaker: "speaker_1", ordinal: 1, camera: null, marginDb: 0.4 }], syncNotes: ["weak"], mapNotes: [] },
     })
     expect(screen.getByText(translate("en", "node.usecaseCameraUnclear", { n: 1 }))).toBeInTheDocument()

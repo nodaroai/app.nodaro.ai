@@ -194,11 +194,11 @@ describe("package root imports", () => {
   it("every override of a subpath vi.mock is a name that entry exports", { timeout: 60_000 }, () => {
     const maps = loadEntryMaps() as EntryMaps
     expect(deadMockKeys("sample.ts", `vi.mock("@nodaro/shared/models", async (o) => ({ ...(await o()), MODEL_CATALOG: [], notAName: 1 }))`, maps)).toEqual([
-      "sample.ts:1 @nodaro/shared/models overrides \`MODEL_CATALOG\`, which is exported by @nodaro/shared/model-catalog",
-      "sample.ts:1 @nodaro/shared/models overrides \`notAName\`, which @nodaro/shared does not export",
+      "sample.ts:1 @nodaro/shared/models overrides `MODEL_CATALOG`, which is exported by @nodaro/shared/model-catalog",
+      "sample.ts:1 @nodaro/shared/models overrides `notAName`, which @nodaro/shared does not export",
     ])
     expect(deadMockKeys("sample.ts", `vi.mock("@nodaro/sdk/client", async (o) => ({ ...(await o()), NotFoundError: class {} }))`, maps)).toEqual([
-      "sample.ts:1 @nodaro/sdk/client overrides \`NotFoundError\`, which is exported by @nodaro/sdk/errors",
+      "sample.ts:1 @nodaro/sdk/client overrides `NotFoundError`, which is exported by @nodaro/sdk/errors",
     ])
     expect(deadMockKeys("sample.ts", `vi.mock("@nodaro/sdk/supabase", () => ({ createSharedSupabaseClient: vi.fn() }))`, maps)).toEqual([])
     const dead: string[] = []

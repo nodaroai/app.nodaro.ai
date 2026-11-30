@@ -220,7 +220,6 @@ describe("choosing the clip preparation", { timeout: scaledTimeout(20_000) }, ()
   })
 
   it("Keep people keeps the whole person by default, has no fill, and its boxes mark the main character", async () => {
-    const user = userEvent.setup()
     routes[`GET ${BASE}`] = () => ({
       body: {
         data: detail(

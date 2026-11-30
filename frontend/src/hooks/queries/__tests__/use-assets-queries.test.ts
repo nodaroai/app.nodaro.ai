@@ -1,9 +1,10 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from "vitest"
+import { captureMutation, type UseMutationMock } from "@/test-utils/typed-mocks-rest"
 
 const mockUseQuery = vi.fn()
 const mockUseInfiniteQuery = vi.fn()
-const mockUseMutation = vi.fn()
+const mockUseMutation = vi.fn<UseMutationMock>()
 const mockInvalidateQueries = vi.fn()
 const mockUseQueryClient = vi.fn()
 
@@ -229,16 +230,13 @@ describe("useDeleteLibraryAssetMutation", () => {
     mockUseMutation.mockReturnValue({ mutate: vi.fn() })
     useDeleteLibraryAssetMutation()
     expect(mockUseMutation).toHaveBeenCalledTimes(1)
-    const opts = mockUseMutation.mock.calls[0][0]
-    expect(opts.mutationFn).toBeDefined()
+    expect(mockUseMutation).toHaveBeenCalledWith(expect.objectContaining({ mutationFn: expect.any(Function) }))
   })
 
   it("onSettled invalidates library.all and billing.storage", () => {
-    mockUseMutation.mockReturnValue({ mutate: vi.fn() })
-    useDeleteLibraryAssetMutation()
-    const opts = mockUseMutation.mock.calls[0][0]
-    // onSettled signature: (data, error, variables, context)
-    opts.onSettled(undefined, null, { assetId: "a1", userId: "user6" })
+    const captured = captureMutation(mockUseMutation, useDeleteLibraryAssetMutation)
+    // onSettled signature: (data, error, variables, onMutateResult)
+    captured.onSettled(undefined, null, { assetId: "a1", userId: "user6" }, undefined)
     expect(mockInvalidateQueries).toHaveBeenCalledWith({
       queryKey: ["library"],
     })
@@ -258,13 +256,8 @@ describe("useDeleteLibraryAssetMutation", () => {
       setQueriesData: setMock,
       setQueryData: vi.fn(),
     })
-    let captured: any
-    mockUseMutation.mockImplementation((opts: any) => {
-      captured = opts
-      return { mutate: vi.fn() }
-    })
-    useDeleteLibraryAssetMutation()
-    expect(captured.onMutate).toBeDefined()
+    const captured = captureMutation(mockUseMutation, useDeleteLibraryAssetMutation)
+    expect(mockUseMutation).toHaveBeenCalledWith(expect.objectContaining({ onMutate: expect.any(Function) }))
 
     await captured.onMutate({ assetId: "a1", userId: "user6" })
     // Cancels in-flight refetches, snapshots, then writes the optimistic update.
@@ -288,20 +281,12 @@ describe("useDeleteLibraryAssetMutation", () => {
       invalidateQueries: mockInvalidateQueries,
       setQueryData: restore,
     })
-    let captured: any
-    mockUseMutation.mockImplementation((opts: any) => {
-      captured = opts
-      return { mutate: vi.fn() }
-    })
-    useDeleteLibraryAssetMutation()
+    const captured = captureMutation(mockUseMutation, useDeleteLibraryAssetMutation)
 
-    const snap: [readonly unknown[], unknown][] = [
-      [["library", "list", "x"], { pages: [] }],
-    ]
     captured.onError(new Error("boom"), { assetId: "a1", userId: "user6" }, {
-      previous: snap,
+      previous: [[["library", "list", "x"], { pages: [], pageParams: [] }]],
     })
-    expect(restore).toHaveBeenCalledWith(["library", "list", "x"], { pages: [] })
+    expect(restore).toHaveBeenCalledWith(["library", "list", "x"], { pages: [], pageParams: [] })
   })
 })
 
@@ -315,15 +300,12 @@ describe("useRemoveLibraryAssetMutation", () => {
     mockUseMutation.mockReturnValue({ mutate: vi.fn() })
     useRemoveLibraryAssetMutation()
     expect(mockUseMutation).toHaveBeenCalledTimes(1)
-    const opts = mockUseMutation.mock.calls[0][0]
-    expect(opts.mutationFn).toBeDefined()
+    expect(mockUseMutation).toHaveBeenCalledWith(expect.objectContaining({ mutationFn: expect.any(Function) }))
   })
 
   it("onSettled invalidates library.all", () => {
-    mockUseMutation.mockReturnValue({ mutate: vi.fn() })
-    useRemoveLibraryAssetMutation()
-    const opts = mockUseMutation.mock.calls[0][0]
-    opts.onSettled()
+    const captured = captureMutation(mockUseMutation, useRemoveLibraryAssetMutation)
+    captured.onSettled(undefined, null, { assetId: "a1", userId: "user6" }, undefined)
     expect(mockInvalidateQueries).toHaveBeenCalledWith({
       queryKey: ["library"],
     })

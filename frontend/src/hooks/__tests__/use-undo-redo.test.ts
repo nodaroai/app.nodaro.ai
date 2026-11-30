@@ -1,44 +1,44 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest"
+import type { Connection, EdgeChange, NodeChange } from "@xyflow/react"
+import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { workflowNode } from "@/test-utils/typed-mocks"
+
+/** The ids a change list removes. */
+function removedIds(changes: ReadonlyArray<NodeChange<WorkflowNode> | EdgeChange<WorkflowEdge>>): string[] {
+  return changes.flatMap((c) => (c.type === "remove" ? [c.id] : []))
+}
 
 // Mock @xyflow/react before importing stores
 vi.mock("@xyflow/react", () => ({
-  applyNodeChanges: vi.fn((changes, nodes) => {
-    const removeIds = changes
-      .filter((c: { type: string }) => c.type === "remove")
-      .map((c: { id: string }) => c.id)
+  applyNodeChanges: vi.fn((changes: NodeChange<WorkflowNode>[], nodes: WorkflowNode[]) => {
+    const removeIds = removedIds(changes)
     if (removeIds.length > 0) {
-      return nodes.filter((n: { id: string }) => !removeIds.includes(n.id))
+      return nodes.filter((n) => !removeIds.includes(n.id))
     }
-    return nodes.map((n: { id: string; position?: { x: number; y: number } }) => {
-      const posChange = changes.find(
-        (c: { type: string; id: string }) => c.type === "position" && c.id === n.id
-      )
-      if (posChange) {
-        return { ...n, position: (posChange as { position: { x: number; y: number } }).position }
+    return nodes.map((n) => {
+      const posChange = changes.find((c) => c.type === "position" && c.id === n.id)
+      if (posChange?.type === "position") {
+        return { ...n, position: posChange.position }
       }
       return n
     })
   }),
-  applyEdgeChanges: vi.fn((changes, edges) => {
-    const removeIds = changes
-      .filter((c: { type: string }) => c.type === "remove")
-      .map((c: { id: string }) => c.id)
+  applyEdgeChanges: vi.fn((changes: EdgeChange<WorkflowEdge>[], edges: WorkflowEdge[]) => {
+    const removeIds = removedIds(changes)
 
     return edges
-      .filter((e: { id: string }) => !removeIds.includes(e.id))
-      .map((e: { id: string }) => {
-        const selectChange = changes.find(
-          (c: { type: string; id: string }) => c.type === "select" && c.id === e.id
-        )
-        if (selectChange) {
-          return { ...e, selected: (selectChange as { selected: boolean }).selected }
+      .filter((e) => !removeIds.includes(e.id))
+      .map((e) => {
+        const selectChange = changes.find((c) => c.type === "select" && c.id === e.id)
+        if (selectChange?.type === "select") {
+          return { ...e, selected: selectChange.selected }
         }
         return e
       })
   }),
-  addEdge: vi.fn((connection, edges) => [
+  addEdge: vi.fn((connection: WorkflowEdge | Connection, edges: WorkflowEdge[]): WorkflowEdge[] => [
     ...edges,
-    { ...connection, id: connection.id ?? `edge_mock` },
+    { ...connection, id: "id" in connection ? connection.id : `edge_mock` },
   ]),
 }))
 
@@ -56,15 +56,15 @@ function setupUndoSubscription() {
   let _debounceTimer: ReturnType<typeof setTimeout> | null = null
   let prevGeneration = useWorkflowStore.getState().loadGeneration
 
-  function cleanNodes(nodes: Array<Record<string, unknown>>) {
+  function cleanNodes(nodes: WorkflowNode[]) {
     return nodes.map(({ selected, dragging, measured, ...rest }) => rest)
   }
-  function cleanEdges(edges: Array<Record<string, unknown>>) {
+  function cleanEdges(edges: WorkflowEdge[]) {
     return edges.map(({ selected, ...rest }) => rest)
   }
   function hasCleanEdgeChange(
-    prevEdges: Array<Record<string, unknown>>,
-    currEdges: Array<Record<string, unknown>>,
+    prevEdges: WorkflowEdge[],
+    currEdges: WorkflowEdge[],
   ) {
     if (prevEdges === currEdges) return false
     if (prevEdges.length !== currEdges.length) return true
@@ -73,16 +73,14 @@ function setupUndoSubscription() {
     const cleanedCurr = cleanEdges(currEdges)
 
     for (let i = 0; i < cleanedPrev.length; i++) {
-      const prev = cleanedPrev[i]
-      const curr = cleanedCurr[i]
-      const prevKeys = Object.keys(prev)
-      const currKeys = Object.keys(curr)
+      const prev = Object.entries(cleanedPrev[i])
+      const curr = new Map(Object.entries(cleanedCurr[i]))
 
-      if (prevKeys.length !== currKeys.length) return true
+      if (prev.length !== curr.size) return true
 
-      for (const key of prevKeys) {
-        if (!(key in curr)) return true
-        if (prev[key] !== curr[key]) return true
+      for (const [key, value] of prev) {
+        if (!curr.has(key)) return true
+        if (value !== curr.get(key)) return true
       }
     }
 
@@ -91,12 +89,12 @@ function setupUndoSubscription() {
   function captureSnapshot(): WorkflowSnapshot {
     const s = useWorkflowStore.getState()
     return {
-      nodes: cleanNodes(s.nodes as unknown as Array<Record<string, unknown>>),
-      edges: cleanEdges(s.edges as unknown as Array<Record<string, unknown>>),
+      nodes: cleanNodes(s.nodes),
+      edges: cleanEdges(s.edges),
       characterDefinitions: s.characterDefinitions,
       flowPromptTemplates: s.flowPromptTemplates,
       workflowName: s.workflowName,
-    } as WorkflowSnapshot
+    }
   }
 
   function flushPending() {
@@ -123,10 +121,7 @@ function setupUndoSubscription() {
       prevState.workflowName === state.workflowName &&
       prevState.characterDefinitions === state.characterDefinitions &&
       prevState.flowPromptTemplates === state.flowPromptTemplates &&
-      !hasCleanEdgeChange(
-        prevState.edges as unknown as Array<Record<string, unknown>>,
-        state.edges as unknown as Array<Record<string, unknown>>,
-      ) &&
+      !hasCleanEdgeChange(prevState.edges, state.edges) &&
       (() => {
         const pn = prevState.nodes, cn = state.nodes
         if (pn === cn) return true
@@ -140,12 +135,12 @@ function setupUndoSubscription() {
 
     if (!_pendingSnapshot) {
       _pendingSnapshot = {
-        nodes: cleanNodes(prevState.nodes as unknown as Array<Record<string, unknown>>),
-        edges: cleanEdges(prevState.edges as unknown as Array<Record<string, unknown>>),
+        nodes: cleanNodes(prevState.nodes),
+        edges: cleanEdges(prevState.edges),
         characterDefinitions: prevState.characterDefinitions,
         flowPromptTemplates: prevState.flowPromptTemplates,
         workflowName: prevState.workflowName,
-      } as WorkflowSnapshot
+      }
     }
 
     if (_debounceTimer) clearTimeout(_debounceTimer)
@@ -383,9 +378,9 @@ describe("Undo/Redo System", () => {
     useWorkflowStore.getState().clearWorkflow()
     useUndoRedoStore.getState().clear()
     useWorkflowStore.getState().loadWorkflow("wf1", "Test", [
-      { id: "node_1", type: "generate-image", position: { x: 0, y: 0 }, data: { provider: "test" } },
-      { id: "node_2", type: "generate-image", position: { x: 200, y: 0 }, data: { provider: "test2" } },
-    ] as any, [], [], {})
+      workflowNode("node_1", "generate-image", { provider: "test" }),
+      workflowNode("node_2", "generate-image", { provider: "test2" }, { position: { x: 200, y: 0 } }),
+    ], [], [], {})
     sub = setupUndoSubscription()
 
     // User renames workflow
@@ -410,7 +405,7 @@ describe("Undo/Redo System", () => {
       measured: { width: 200, height: 100 },
     }))
     // Directly set nodes as onNodesChange would (without setting isDirty for dimensions)
-    useWorkflowStore.setState({ nodes: measuredNodes as any })
+    useWorkflowStore.setState({ nodes: measuredNodes })
     vi.advanceTimersByTime(301)
 
     // THE BUG: redo stack should NOT be cleared by dimension changes
@@ -428,11 +423,11 @@ describe("Undo/Redo System", () => {
     useWorkflowStore.getState().clearWorkflow()
     useUndoRedoStore.getState().clear()
     useWorkflowStore.getState().loadWorkflow("wf1", "Test", [
-      { id: "node_1", type: "generate-image", position: { x: 0, y: 0 }, data: { provider: "test" } },
-      { id: "node_2", type: "generate-image", position: { x: 200, y: 0 }, data: { provider: "test2" } },
-    ] as any, [
+      workflowNode("node_1", "generate-image", { provider: "test" }),
+      workflowNode("node_2", "generate-image", { provider: "test2" }, { position: { x: 200, y: 0 } }),
+    ], [
       { id: "e1", source: "node_1", target: "node_2" },
-    ] as any, [], {})
+    ], [], {})
     sub = setupUndoSubscription()
 
     useWorkflowStore.getState().setWorkflowName("Renamed")
@@ -444,7 +439,7 @@ describe("Undo/Redo System", () => {
     expect(sub.canRedo).toBe(true)
 
     useWorkflowStore.getState().onEdgesChange([
-      { type: "select", id: "e1", selected: true } as any,
+      { type: "select", id: "e1", selected: true },
     ])
     vi.advanceTimersByTime(301)
 

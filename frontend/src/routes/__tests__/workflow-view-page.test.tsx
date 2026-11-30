@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, afterEach } from "vitest"
 import { render, screen, cleanup, waitFor } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
+import type { ComponentProps } from "react"
+import type * as SeededViewCanvasModule from "@/components/workflow-view/seeded-view-canvas"
 
 const api = vi.hoisted(() => ({ getWorkflowView: vi.fn() }))
 vi.mock("@/lib/api", async (importOriginal) => ({
@@ -14,7 +16,7 @@ vi.mock("@/hooks/use-import-workflow-json", () => ({
 }))
 // The canvas has its own tests; here it only has to say what it was given.
 vi.mock("@/components/workflow-view/seeded-view-canvas", () => ({
-  SeededViewCanvas: ({ view, children }: any) => (
+  SeededViewCanvas: ({ view, children }: ComponentProps<typeof SeededViewCanvasModule.SeededViewCanvas>) => (
     <div data-testid="canvas">{view.nodes.length} nodes{children}</div>
   ),
 }))

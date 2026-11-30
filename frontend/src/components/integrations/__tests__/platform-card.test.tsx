@@ -5,6 +5,11 @@ import { PlatformCard } from "../platform-card"
 import { disconnectSocial, type SocialProviderInfo } from "@/lib/api"
 import { runtimeCallbackOrigin } from "@/lib/runtime-config"
 import type { SocialConnection } from "@/types/nodes"
+import type { ComponentProps } from "react"
+import type * as ButtonUi from "@/components/ui/button"
+import type * as InputUi from "@/components/ui/input"
+import type * as DialogUi from "@/components/ui/dialog"
+import type * as DropdownMenuUi from "@/components/ui/dropdown-menu"
 
 // `asChild` must be honoured, not dropped: the real Button renders a Radix
 // Slot that MERGES into its child, and AlertDialogAction/Cancel use that form.
@@ -12,28 +17,28 @@ import type { SocialConnection } from "@/types/nodes"
 // dialog button and makes an accessible-name query ambiguous — a DOM shape the
 // app never has.
 vi.mock("@/components/ui/button", () => ({
-  Button: ({ children, asChild, ...props }: any) =>
+  Button: ({ children, asChild, ...props }: ComponentProps<typeof ButtonUi.Button>) =>
     asChild ? children : <button {...props}>{children}</button>,
 }))
 vi.mock("@/components/ui/input", () => ({
-  Input: (props: any) => <input {...props} />,
+  Input: (props: ComponentProps<typeof InputUi.Input>) => <input {...props} />,
 }))
 vi.mock("@/components/ui/dialog", () => ({
-  Dialog: ({ open, children }: any) => (open ? <div data-testid="dialog">{children}</div> : null),
-  DialogContent: ({ children }: any) => <div>{children}</div>,
-  DialogHeader: ({ children }: any) => <div>{children}</div>,
-  DialogTitle: ({ children }: any) => <h2>{children}</h2>,
-  DialogDescription: ({ children }: any) => <p>{children}</p>,
+  Dialog: ({ open, children }: ComponentProps<typeof DialogUi.Dialog>) => (open ? <div data-testid="dialog">{children}</div> : null),
+  DialogContent: ({ children }: ComponentProps<typeof DialogUi.DialogContent>) => <div>{children}</div>,
+  DialogHeader: ({ children }: ComponentProps<typeof DialogUi.DialogHeader>) => <div>{children}</div>,
+  DialogTitle: ({ children }: ComponentProps<typeof DialogUi.DialogTitle>) => <h2>{children}</h2>,
+  DialogDescription: ({ children }: ComponentProps<typeof DialogUi.DialogDescription>) => <p>{children}</p>,
 }))
 // Radix DropdownMenu → plain DOM (jsdom lacks the pointer machinery), same
-// shells as gvp-continue-control.test.tsx. The account row uses `onSelect`,
-// which is the Radix spelling, so the shell maps that too.
+// shells as gvp-continue-control.test.tsx. The account row's items act on
+// `onSelect`, the Radix spelling, which a click of the shell's button runs.
 vi.mock("@/components/ui/dropdown-menu", () => ({
-  DropdownMenu: ({ children }: any) => <div>{children}</div>,
-  DropdownMenuTrigger: ({ children, ...props }: any) => <button type="button" {...props}>{children}</button>,
-  DropdownMenuContent: ({ children }: any) => <div data-testid="menu">{children}</div>,
-  DropdownMenuItem: ({ children, onSelect, onClick }: any) => (
-    <button type="button" onClick={onSelect ?? onClick}>{children}</button>
+  DropdownMenu: ({ children }: ComponentProps<typeof DropdownMenuUi.DropdownMenu>) => <div>{children}</div>,
+  DropdownMenuTrigger: ({ children, ...props }: ComponentProps<typeof DropdownMenuUi.DropdownMenuTrigger>) => <button type="button" {...props}>{children}</button>,
+  DropdownMenuContent: ({ children }: ComponentProps<typeof DropdownMenuUi.DropdownMenuContent>) => <div data-testid="menu">{children}</div>,
+  DropdownMenuItem: ({ children, onSelect }: ComponentProps<typeof DropdownMenuUi.DropdownMenuItem>) => (
+    <button type="button" onClick={(e) => onSelect?.(e.nativeEvent)}>{children}</button>
   ),
 }))
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))

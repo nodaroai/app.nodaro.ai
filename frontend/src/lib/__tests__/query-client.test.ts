@@ -40,21 +40,26 @@ describe("queryClient", () => {
   })
 
   describe("default mutation onError", () => {
-    it("calls toast.error with the error message for Error instances", () => {
+    /** The default onError, which each test first checks is a function. */
+    function defaultOnError() {
       const onError = queryClient.getDefaultOptions().mutations?.onError
       expect(onError).toBeTypeOf("function")
+      if (!onError) throw new Error("no default mutation onError")
+      return onError
+    }
+    /** The context useMutation hands onError beside the error. */
+    const context = { client: queryClient, meta: undefined }
 
-      ;(onError as Function)(new Error("test error"), "", undefined, undefined)
+    it("calls toast.error with the error message for Error instances", () => {
+      defaultOnError()(new Error("test error"), "", undefined, context)
 
       expect(mockToastError).toHaveBeenCalledOnce()
       expect(mockToastError).toHaveBeenCalledWith("test error")
     })
 
     it("calls toast.error with fallback message for non-Error objects", () => {
-      const onError = queryClient.getDefaultOptions().mutations?.onError
-      expect(onError).toBeTypeOf("function")
-
-      ;(onError as Function)("string error", "", undefined, undefined)
+      // Deliberately not an Error: what a mutation that throws a string hands onError.
+      defaultOnError()("string error" as unknown as Error, "", undefined, context)
 
       expect(mockToastError).toHaveBeenCalledOnce()
       expect(mockToastError).toHaveBeenCalledWith("Something went wrong")

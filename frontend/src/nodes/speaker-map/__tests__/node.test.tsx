@@ -2,13 +2,29 @@
 // one line per speaker after a run — the camera by its place in the run's recordings.
 import { describe, it, expect, vi, afterEach } from "vitest"
 import { render, screen, cleanup } from "@testing-library/react"
+import type { ComponentProps } from "react"
+import type { SpeakerMapResult } from "@nodaro/shared/edl"
+import type * as BaseNodeModule from "@/components/nodes/base-node"
+import type * as HandleWithPopoverModule from "@/components/nodes/handle-with-popover"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
+import type { SpeakerMapData } from "../types"
+import { nodeProps } from "@/test-utils/typed-mocks"
 
-const store = vi.hoisted(() => ({ updateNodeData: vi.fn(), runSingleNode: vi.fn(), selectNode: vi.fn(), openFreeCut: vi.fn(), selectedNodeId: null, videoAutoplay: false }))
+const { workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
+
+const store = vi.hoisted(() => ({
+  updateNodeData: vi.fn<WorkflowState["updateNodeData"]>(),
+  runSingleNode: vi.fn<NonNullable<WorkflowState["runSingleNode"]>>(),
+  selectNode: vi.fn<WorkflowState["selectNode"]>(),
+  openFreeCut: vi.fn<WorkflowState["openFreeCut"]>(),
+  selectedNodeId: null,
+  videoAutoplay: false,
+}))
 
 vi.mock("@xyflow/react", () => ({ Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" } }))
-vi.mock("@/components/nodes/base-node", () => ({ BaseNode: ({ children }: any) => <div data-testid="base-node">{children}</div> }))
+vi.mock("@/components/nodes/base-node", () => ({ BaseNode: ({ children }: ComponentProps<typeof BaseNodeModule.BaseNode>) => <div data-testid="base-node">{children}</div> }))
 vi.mock("@/components/nodes/handle-with-popover", () => ({
-  HandleWithPopover: ({ handleId, type, label }: any) => <div data-testid={`pip-${type}-${handleId}`}>{label}</div>,
+  HandleWithPopover: ({ handleId, type, label }: ComponentProps<typeof HandleWithPopoverModule.HandleWithPopover>) => <div data-testid={`pip-${type}-${handleId}`}>{label}</div>,
 }))
 vi.mock("@/components/nodes/run-node-button", () => ({ RunNodeButton: () => null }))
 vi.mock("@/components/nodes/editable-node-label", () => ({ EditableNodeLabel: () => null }))
@@ -18,14 +34,15 @@ vi.mock("lucide-react", () => new Proxy({}, {
   get: (_t, prop) => (typeof prop === "string" && prop !== "then" ? () => null : undefined),
   has: () => true,
 }))
-vi.mock("@/hooks/use-workflow-store", () => ({ useWorkflowStore: (selector: any) => selector(store) }))
+vi.mock("@/hooks/use-workflow-store", () => ({ useWorkflowStore: workflowStore(store) }))
 
 import { NodeComponent as SpeakerMapNode } from "../node"
 import { translate } from "@/lib/i18n"
 
 const t = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate("en", key, vars)
-const renderNode = (data: Record<string, unknown>) => render(<SpeakerMapNode {...({ id: "map", data: { label: "Speaker Map", fieldMappings: {}, ...data }, selected: false } as any)} />)
-const RESULT = {
+const renderNode = (data: Partial<SpeakerMapData>) =>
+  render(<SpeakerMapNode {...nodeProps({ id: "map", type: "speaker-map", data: { label: "Speaker Map", fieldMappings: {}, ...data } })} />)
+const RESULT: SpeakerMapResult = {
   version: 1,
   speakerMap: { A: "camB", B: "" },
   confidence: { A: { camera: "camB", marginDb: 7.5 }, B: { camera: "", marginDb: 1.2 } },
@@ -56,7 +73,8 @@ describe("SpeakerMapNode", () => {
   })
 
   it("a result that is not a Speaker Map result shows nothing of it", () => {
-    renderNode({ executionStatus: "completed", generatedJson: { speakerMap: { A: 7 } } })
+    // A malformed result (a camera that is not a string, no version) is outside SpeakerMapResult on purpose.
+    renderNode({ executionStatus: "completed", generatedJson: { speakerMap: { A: 7 } } as unknown as SpeakerMapResult })
     expect(screen.getByText(t("node.speakerMapConnect"))).toBeTruthy()
   })
 })

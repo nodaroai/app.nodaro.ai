@@ -102,7 +102,7 @@ describe("SUNO_STYLE_SUGGESTION_ITEMS", () => {
 
   it("tags have no brackets", () => {
     for (const item of SUNO_STYLE_SUGGESTION_ITEMS) {
-      expect(item.tag).not.toMatch(/[\[\]]/)
+      expect(item.tag).not.toMatch(/[[\]]/)
     }
   })
 

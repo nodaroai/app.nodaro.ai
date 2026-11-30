@@ -7,7 +7,8 @@ describe("cn", () => {
   })
 
   it("handles conditional classes via clsx", () => {
-    expect(cn("base", false && "hidden", "visible")).toBe("base visible")
+    const hidden = false
+    expect(cn("base", hidden && "hidden", "visible")).toBe("base visible")
   })
 
   it("deduplicates conflicting tailwind classes", () => {

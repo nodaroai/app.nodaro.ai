@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
+import { captureMutation, type UseMutationMock } from "@/test-utils/typed-mocks-rest"
 
 const mockUseQuery = vi.fn()
-const mockUseMutation = vi.fn()
+const mockUseMutation = vi.fn<UseMutationMock>()
 const mockUseQueryClient = vi.fn()
 const mockGetAuthHeaders = vi.fn()
 const mockFetch = vi.fn()
@@ -33,6 +34,24 @@ import {
   useSaveTemplatesMutation,
   useUpdateNodeMenuPrefsMutation,
 } from "../use-user-settings-queries"
+
+/** What the settings query answers: the hook's own type. */
+type UserSettings = NonNullable<ReturnType<typeof useUserSettings>["data"]>
+
+const SETTINGS: UserSettings = {
+  publicOutputs: true,
+  tier: "free",
+  privateOutputsAllowed: undefined,
+  privateOutputsEndedByPlanAt: null,
+  promptTemplates: {},
+  textTemplates: [],
+  preferredLocale: null,
+  showRecentNodes: false,
+  showMostUsedNodes: false,
+  variableDisplayMode: "raw",
+  nodeDoubleClickAction: "settings",
+  mcpFlowsEnabled: true,
+}
 
 describe("useUserSettings", () => {
   beforeEach(() => {
@@ -167,12 +186,7 @@ describe("useUpdatePublicOutputsMutation", () => {
 
   it("mutationFn sends PATCH request with publicOutputs", async () => {
     mockFetch.mockResolvedValue({ ok: true, json: async () => ({}) })
-    let captured: any
-    mockUseMutation.mockImplementation((opts: any) => {
-      captured = opts
-      return { mutate: vi.fn() }
-    })
-    useUpdatePublicOutputsMutation()
+    const captured = captureMutation(mockUseMutation, useUpdatePublicOutputsMutation)
 
     await captured.mutationFn({ userId: "u1", publicOutputs: false })
     expect(mockFetch).toHaveBeenCalledWith(
@@ -185,12 +199,7 @@ describe("useUpdatePublicOutputsMutation", () => {
 
   it("mutationFn throws on non-ok response", async () => {
     mockFetch.mockResolvedValue({ ok: false })
-    let captured: any
-    mockUseMutation.mockImplementation((opts: any) => {
-      captured = opts
-      return { mutate: vi.fn() }
-    })
-    useUpdatePublicOutputsMutation()
+    const captured = captureMutation(mockUseMutation, useUpdatePublicOutputsMutation)
 
     await expect(
       captured.mutationFn({ userId: "u1", publicOutputs: true })
@@ -198,14 +207,9 @@ describe("useUpdatePublicOutputsMutation", () => {
   })
 
   it("onSuccess invalidates userSettings.detail for the userId", () => {
-    let captured: any
-    mockUseMutation.mockImplementation((opts: any) => {
-      captured = opts
-      return { mutate: vi.fn() }
-    })
-    useUpdatePublicOutputsMutation()
+    const captured = captureMutation(mockUseMutation, useUpdatePublicOutputsMutation)
 
-    captured.onSuccess({}, { userId: "u1", publicOutputs: false })
+    captured.onSuccess({ publicOutputs: false, hiddenFromGallery: 0 }, { userId: "u1", publicOutputs: false }, undefined)
     expect(mockInvalidateQueries).toHaveBeenCalledWith({
       queryKey: ["user-settings", "u1"],
     })
@@ -215,12 +219,7 @@ describe("useUpdatePublicOutputsMutation", () => {
 
   it("mutationFn answers how many items the switch hid", async () => {
     mockFetch.mockResolvedValue({ ok: true, json: async () => ({ data: { publicOutputs: false, hiddenFromGallery: 8221 } }) })
-    let captured: any
-    mockUseMutation.mockImplementation((opts: any) => {
-      captured = opts
-      return { mutate: vi.fn() }
-    })
-    useUpdatePublicOutputsMutation()
+    const captured = captureMutation(mockUseMutation, useUpdatePublicOutputsMutation)
 
     await expect(captured.mutationFn({ userId: "u1", publicOutputs: false })).resolves.toEqual({
       publicOutputs: false,
@@ -233,12 +232,7 @@ describe("useUpdatePublicOutputsMutation", () => {
       ok: false,
       json: async () => ({ error: "Couldn't make outputs private. Please try again." }),
     })
-    let captured: any
-    mockUseMutation.mockImplementation((opts: any) => {
-      captured = opts
-      return { mutate: vi.fn() }
-    })
-    useUpdatePublicOutputsMutation()
+    const captured = captureMutation(mockUseMutation, useUpdatePublicOutputsMutation)
 
     await expect(captured.mutationFn({ userId: "u1", publicOutputs: false })).rejects.toThrow("Please try again")
   })
@@ -260,12 +254,7 @@ describe("useSaveTemplatesMutation", () => {
 
   it("mutationFn sends PATCH with promptTemplates", async () => {
     mockFetch.mockResolvedValue({ ok: true, json: async () => ({}) })
-    let captured: any
-    mockUseMutation.mockImplementation((opts: any) => {
-      captured = opts
-      return { mutate: vi.fn() }
-    })
-    useSaveTemplatesMutation()
+    const captured = captureMutation(mockUseMutation, useSaveTemplatesMutation)
 
     const templates = { scene: "A dark room" }
     await captured.mutationFn({ userId: "u1", promptTemplates: templates })
@@ -279,12 +268,7 @@ describe("useSaveTemplatesMutation", () => {
 
   it("mutationFn forwards textTemplates when provided (drops it when undefined)", async () => {
     mockFetch.mockResolvedValue({ ok: true, json: async () => ({}) })
-    let captured: any
-    mockUseMutation.mockImplementation((opts: any) => {
-      captured = opts
-      return { mutate: vi.fn() }
-    })
-    useSaveTemplatesMutation()
+    const captured = captureMutation(mockUseMutation, useSaveTemplatesMutation)
 
     const textTemplates = [{ id: "t1", label: "Blog", systemPrompt: "You write blogs." }]
     await captured.mutationFn({ userId: "u1", promptTemplates: { a: "b" }, textTemplates })
@@ -301,12 +285,7 @@ describe("useSaveTemplatesMutation", () => {
 
   it("mutationFn throws on non-ok response", async () => {
     mockFetch.mockResolvedValue({ ok: false })
-    let captured: any
-    mockUseMutation.mockImplementation((opts: any) => {
-      captured = opts
-      return { mutate: vi.fn() }
-    })
-    useSaveTemplatesMutation()
+    const captured = captureMutation(mockUseMutation, useSaveTemplatesMutation)
 
     await expect(
       captured.mutationFn({ userId: "u1", promptTemplates: {} })
@@ -314,14 +293,9 @@ describe("useSaveTemplatesMutation", () => {
   })
 
   it("onSuccess invalidates userSettings.detail for the userId", () => {
-    let captured: any
-    mockUseMutation.mockImplementation((opts: any) => {
-      captured = opts
-      return { mutate: vi.fn() }
-    })
-    useSaveTemplatesMutation()
+    const captured = captureMutation(mockUseMutation, useSaveTemplatesMutation)
 
-    captured.onSuccess({}, { userId: "u2", promptTemplates: {} })
+    captured.onSuccess({}, { userId: "u2", promptTemplates: {} }, undefined)
     expect(mockInvalidateQueries).toHaveBeenCalledWith({
       queryKey: ["user-settings", "u2"],
     })
@@ -349,12 +323,7 @@ describe("useUpdateNodeMenuPrefsMutation", () => {
 
   it("mutationFn sends PATCH and drops the untouched (undefined) field", async () => {
     mockFetch.mockResolvedValue({ ok: true, json: async () => ({}) })
-    let captured: any
-    mockUseMutation.mockImplementation((opts: any) => {
-      captured = opts
-      return { mutate: vi.fn() }
-    })
-    useUpdateNodeMenuPrefsMutation()
+    const captured = captureMutation(mockUseMutation, useUpdateNodeMenuPrefsMutation)
 
     await captured.mutationFn({ userId: "u1", showRecentNodes: true })
     expect(mockFetch).toHaveBeenCalledWith(
@@ -367,12 +336,7 @@ describe("useUpdateNodeMenuPrefsMutation", () => {
 
   it("mutationFn throws on non-ok response", async () => {
     mockFetch.mockResolvedValue({ ok: false })
-    let captured: any
-    mockUseMutation.mockImplementation((opts: any) => {
-      captured = opts
-      return { mutate: vi.fn() }
-    })
-    useUpdateNodeMenuPrefsMutation()
+    const captured = captureMutation(mockUseMutation, useUpdateNodeMenuPrefsMutation)
 
     await expect(
       captured.mutationFn({ userId: "u1", showMostUsedNodes: false })
@@ -389,12 +353,7 @@ describe("useUpdateNodeMenuPrefsMutation", () => {
       showMostUsedNodes: false,
     }
     mockGetQueryData.mockReturnValue(previous)
-    let captured: any
-    mockUseMutation.mockImplementation((opts: any) => {
-      captured = opts
-      return { mutate: vi.fn() }
-    })
-    useUpdateNodeMenuPrefsMutation()
+    const captured = captureMutation(mockUseMutation, useUpdateNodeMenuPrefsMutation)
 
     const ctx = await captured.onMutate({ userId: "u1", showRecentNodes: true })
     expect(mockCancelQueries).toHaveBeenCalledWith({ queryKey: ["user-settings", "u1"] })
@@ -407,12 +366,7 @@ describe("useUpdateNodeMenuPrefsMutation", () => {
 
   it("onMutate does not write the cache when there is no cached settings", async () => {
     mockGetQueryData.mockReturnValue(undefined)
-    let captured: any
-    mockUseMutation.mockImplementation((opts: any) => {
-      captured = opts
-      return { mutate: vi.fn() }
-    })
-    useUpdateNodeMenuPrefsMutation()
+    const captured = captureMutation(mockUseMutation, useUpdateNodeMenuPrefsMutation)
 
     const ctx = await captured.onMutate({ userId: "u1", showMostUsedNodes: true })
     expect(mockSetQueryData).not.toHaveBeenCalled()
@@ -420,14 +374,9 @@ describe("useUpdateNodeMenuPrefsMutation", () => {
   })
 
   it("onError rolls back to the previous snapshot", () => {
-    let captured: any
-    mockUseMutation.mockImplementation((opts: any) => {
-      captured = opts
-      return { mutate: vi.fn() }
-    })
-    useUpdateNodeMenuPrefsMutation()
+    const captured = captureMutation(mockUseMutation, useUpdateNodeMenuPrefsMutation)
 
-    const previous = { showRecentNodes: false }
+    const previous: UserSettings = { ...SETTINGS, showRecentNodes: false }
     captured.onError(
       new Error("boom"),
       { userId: "u1" },
@@ -437,12 +386,7 @@ describe("useUpdateNodeMenuPrefsMutation", () => {
   })
 
   it("onError is a no-op when there is no previous snapshot", () => {
-    let captured: any
-    mockUseMutation.mockImplementation((opts: any) => {
-      captured = opts
-      return { mutate: vi.fn() }
-    })
-    useUpdateNodeMenuPrefsMutation()
+    const captured = captureMutation(mockUseMutation, useUpdateNodeMenuPrefsMutation)
 
     captured.onError(
       new Error("boom"),
@@ -453,14 +397,9 @@ describe("useUpdateNodeMenuPrefsMutation", () => {
   })
 
   it("onSettled invalidates userSettings.detail for the userId", () => {
-    let captured: any
-    mockUseMutation.mockImplementation((opts: any) => {
-      captured = opts
-      return { mutate: vi.fn() }
-    })
-    useUpdateNodeMenuPrefsMutation()
+    const captured = captureMutation(mockUseMutation, useUpdateNodeMenuPrefsMutation)
 
-    captured.onSettled({}, null, { userId: "u3", showRecentNodes: true })
+    captured.onSettled({}, null, { userId: "u3", showRecentNodes: true }, undefined)
     expect(mockInvalidateQueries).toHaveBeenCalledWith({
       queryKey: ["user-settings", "u3"],
     })

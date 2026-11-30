@@ -38,9 +38,11 @@ describe("pressable", () => {
 })
 
 describe("CoverButton", () => {
+  // The card's click is the mouse's way in; the keyboard's and a screen
+  // reader's is its CoverButton, so the card itself is no control (presentation).
   function Card({ onOpen, onDownload }: { onOpen: () => void; onDownload: () => void }) {
     return (
-      <div className="relative" onClick={onOpen}>
+      <div role="presentation" className="relative" onClick={onOpen}>
         <img src="x.png" alt="" />
         <button type="button" onClick={(e) => { e.stopPropagation(); onDownload() }}>Download</button>
         <CoverButton label="Preview" onActivate={onOpen} />
