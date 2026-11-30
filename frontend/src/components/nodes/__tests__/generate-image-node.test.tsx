@@ -176,8 +176,6 @@ const generateImageData = dataFactory<GenerateImageData>({
   aspectRatio: "",
   negativePrompt: "",
   fieldMappings: {},
-  // required by GenerateImageData, absent from generate-image's defaultData
-  model: "",
 })
 
 /** Renders the node with `data` in place of the defaults (not merged over them). */

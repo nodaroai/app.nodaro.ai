@@ -1,7 +1,7 @@
 ---
 node_type: generate-image
-generated_at: 2026-11-30T19:42:19.170Z
-generated_from: 9dca9b9df6
+generated_at: 2026-11-30T22:28:21.336Z
+generated_from: 2ebd108060
 ---
 
 # generate-image
@@ -17,7 +17,6 @@ generated_from: 9dca9b9df6
 - `label: string`
 - `prompt: string`
 - `provider: ImageProvider`
-- `model: string`
 - `style: string`
 - `aspectRatio: string`
 - `negativePrompt: string`
@@ -27,6 +26,7 @@ generated_from: 9dca9b9df6
 - `promptPrefix?: string`
 - `promptSuffix?: string`
 - `providers?: readonly ImageProvider[]`
+- `model?: string`
 - `resolution?: string`
 - `quality?: string`
 - `background?: string`

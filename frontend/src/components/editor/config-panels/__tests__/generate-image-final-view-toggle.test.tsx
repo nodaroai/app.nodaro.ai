@@ -151,8 +151,6 @@ const generateImageData = dataFactory<GenerateImageData>({
   label: "Generate Image",
   prompt: "a knight",
   provider: "nano-banana-pro",
-  // required by GenerateImageData, absent from generate-image's defaultData
-  model: "",
   // generate-image's defaultData values
   style: "",
   aspectRatio: "16:9",

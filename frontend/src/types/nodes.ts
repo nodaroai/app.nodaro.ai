@@ -636,15 +636,15 @@ export type UploadImageData = {
   label: string
   assetId: string
   url: string
-  r2Url: string
-  thumbnailUrl: string
-  filename: string
-  fileSize: number
-  mimeType: string
-  externalUrl: string
-  isUploading: boolean
-  uploadError: string
-  metadata: {
+  r2Url?: string
+  thumbnailUrl?: string
+  filename?: string
+  fileSize?: number
+  mimeType?: string
+  externalUrl?: string
+  isUploading?: boolean
+  uploadError?: string
+  metadata?: {
     width?: number
     height?: number
     format?: string
@@ -670,15 +670,15 @@ export type UploadVideoData = {
   label: string
   assetId: string
   url: string
-  r2Url: string
-  thumbnailUrl: string
-  filename: string
-  fileSize: number
-  mimeType: string
-  externalUrl: string
-  isUploading: boolean
-  uploadError: string
-  metadata: {
+  r2Url?: string
+  thumbnailUrl?: string
+  filename?: string
+  fileSize?: number
+  mimeType?: string
+  externalUrl?: string
+  isUploading?: boolean
+  uploadError?: string
+  metadata?: {
     width?: number
     height?: number
     durationSeconds?: number
@@ -695,14 +695,14 @@ export type UploadAudioData = {
   label: string
   assetId: string
   url: string
-  r2Url: string
-  filename: string
-  fileSize: number
-  mimeType: string
-  externalUrl: string
-  isUploading: boolean
-  uploadError: string
-  metadata: {
+  r2Url?: string
+  filename?: string
+  fileSize?: number
+  mimeType?: string
+  externalUrl?: string
+  isUploading?: boolean
+  uploadError?: string
+  metadata?: {
     durationSeconds?: number
     codec?: string
     sampleRate?: number
@@ -1065,7 +1065,7 @@ export type InstrumentationData = {
   label: string
   preText?: string
   postText?: string
-  instruments?: string[]
+  instruments?: readonly string[]
   production?: string
   vocalPresence?: string | ReadonlyArray<string>
   singingStyle?: string | ReadonlyArray<string>
@@ -1901,7 +1901,9 @@ export type GenerateImageData = PromptAffixFields & {
    *  lives in a separate branch; execution treats it as fan-out via the
    *  shared expandItemsWithRepeat sentinel. */
   providers?: readonly ImageProvider[]
-  model: string
+  /** Read by no run and shown by no screen while `provider` is set: the provider is the
+   *  model. Node search still matches it. */
+  model?: string
   style: string
   aspectRatio: string
   negativePrompt: string
@@ -2180,7 +2182,8 @@ export type ImageToVideoData = PromptAffixFields & {
   [key: string]: unknown
   label: string
   provider: ImageToVideoProvider
-  /** A display name only: no run reads it (the provider is the model). */
+  /** Read by no run and shown by no screen while `provider` is set: the provider is the
+   *  model. Node search still matches it. */
   model?: string
   duration: number
   motion?: "subtle" | "moderate" | "dynamic"
@@ -2395,7 +2398,8 @@ export type TextToVideoData = PromptAffixFields & {
   prompt: string
   provider: TextToVideoProvider
   duration: number
-  aspectRatio: "16:9" | "9:16" | "1:1" | "4:3" | "3:4" | "4:5" | "5:4" | "2:3" | "3:2" | "21:9" | "9:21" | "adaptive"
+  /** Unset reads as the model's own default (`uiAspectRatioFill`, both engines). */
+  aspectRatio?: "16:9" | "9:16" | "1:1" | "4:3" | "3:4" | "4:5" | "5:4" | "2:3" | "3:2" | "21:9" | "9:21" | "adaptive"
   /** Frame rate, for a model with a frame-rate setting (catalog `frameRates`,
    *  LTX 2.5: 24, 25, 48 or 50; unset = its default, 24). Ignored by every
    *  other model. */
@@ -2815,8 +2819,9 @@ export type VideoToVideoData = PromptAffixFields & {
   prompt: string
   /** Includes the Seedance EDIT models, which are NOT `/v1/video-to-video`
    *  route providers — that lane dispatches as a text-to-video job in edit
-   *  shape (see SEEDANCE_VIDEO_EDIT_PROVIDERS in @nodaro/shared). */
-  provider: VideoToVideoNodeProvider
+   *  shape (see SEEDANCE_VIDEO_EDIT_PROVIDERS in @nodaro/shared). Unset reads
+   *  as the default model (`videoToVideoProviderOf`, both engines). */
+  provider?: VideoToVideoNodeProvider
   duration: number
   negativePrompt?: string
   fieldMappings: FieldMappings
@@ -8086,10 +8091,24 @@ export interface NodeTypeDefinition {
   readonly autoExecute?: boolean
 }
 
+/**
+ * A definition whose `defaultData` is its own type's data (NodeDataByType): a
+ * required field the default leaves out, or a value of the wrong type, fails
+ * at that entry. Write each default as a plain literal: an `as X` would turn
+ * the check back off, and gen:skills reads a plain literal or an `as`, never a
+ * `satisfies`. So a field the default does not set is optional in its type.
+ */
+export type NodeTypeDefinitionOf<K extends SceneNodeType> = Omit<NodeTypeDefinition, "type" | "defaultData"> & {
+  readonly type: K
+  readonly defaultData: NodeDataByType[K]
+}
+/** A definition of any type the editor knows, its default checked against that type's data. */
+type TypedNodeTypeDefinition = { [K in SceneNodeType]: NodeTypeDefinitionOf<K> }[SceneNodeType]
+
 // The hand-written definitions of every node that is not yet a unit — a
 // burn-down (tools/units/legacy-nodes.json lists its types; it only shrinks).
 // gen:skills and the G1 guard read this literal textually: keep it a literal.
-const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
+const LEGACY_NODE_DEFINITIONS: ReadonlyArray<TypedNodeTypeDefinition> = [
   // Input
   {
     type: "text-prompt",
@@ -8105,7 +8124,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     category: "input",
     inputs: ["in"],
     outputs: [],
-    defaultData: { label: "List", columns: [{ id: "default", name: "Items", handleId: "col_default", type: "text" }], rows: [[""]], fieldMappings: {} } as ListNodeData,
+    defaultData: { label: "List", columns: [{ id: "default", name: "Items", handleId: "col_default", type: "text" }], rows: [[""]], fieldMappings: {} },
   },
   {
     type: "upload-image",
@@ -8113,7 +8132,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     category: "input",
     inputs: ["in"],
     outputs: ["image"],
-    defaultData: { label: "Upload Image", assetId: "", url: "" } as unknown as SceneNodeData,
+    defaultData: { label: "Upload Image", assetId: "", url: "" },
   },
   {
     type: "upload-video",
@@ -8121,7 +8140,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     category: "input",
     inputs: ["in"],
     outputs: ["video"],
-    defaultData: { label: "Upload Video", assetId: "", url: "" } as unknown as SceneNodeData,
+    defaultData: { label: "Upload Video", assetId: "", url: "" },
   },
   {
     type: "upload-audio",
@@ -8129,7 +8148,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     category: "input",
     inputs: ["in"],
     outputs: ["audio"],
-    defaultData: { label: "Upload Audio", assetId: "", url: "" } as unknown as SceneNodeData,
+    defaultData: { label: "Upload Audio", assetId: "", url: "" },
   },
   {
     type: "rss-feed",
@@ -8153,7 +8172,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     category: "input",
     inputs: ["in"],
     outputs: ["json"],
-    defaultData: { label: "Web Scrape", actor: "google-search", query: "" } as WebScrapeNodeData,
+    defaultData: { label: "Web Scrape", actor: "google-search", query: "" },
   },
   {
     type: "site-capture",
@@ -8161,7 +8180,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     category: "input",
     inputs: ["in"],
     outputs: ["image", "json"],
-    defaultData: { label: "Site Capture", url: "", maxStills: 8 } as SiteCaptureNodeData,
+    defaultData: { label: "Site Capture", url: "", maxStills: 8 },
   },
   {
     type: "meta-ads-scrape",
@@ -8169,7 +8188,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     category: "input",
     inputs: ["in"],
     outputs: ["json", "text", "image", "video"],
-    defaultData: { label: "Meta Ads", mode: "search", query: "", count: 20, period: "30d", activeStatus: "active", countryCode: "ALL" } as MetaAdsScrapeNodeData,
+    defaultData: { label: "Meta Ads", mode: "search", query: "", count: 20, period: "30d", activeStatus: "active", countryCode: "ALL" },
   },
   {
     type: "instagram-scrape",
@@ -8177,7 +8196,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     category: "input",
     inputs: ["in"],
     outputs: ["json", "text", "image", "video"],
-    defaultData: { label: "Instagram", mode: "profile", targets: "", count: 20, period: "30d" } as InstagramScrapeNodeData,
+    defaultData: { label: "Instagram", mode: "profile", targets: "", count: 20, period: "30d" },
   },
   {
     type: "social-search",
@@ -8185,7 +8204,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     category: "input",
     inputs: ["in"],
     outputs: ["json", "text"],
-    defaultData: { label: "Social Search", platform: "tiktok", mode: "keyword", query: "", count: 20, period: "month", sort: "relevance", pickTop: 5 } as SocialSearchNodeData,
+    defaultData: { label: "Social Search", platform: "tiktok", mode: "keyword", query: "", count: 20, period: "month", sort: "relevance", pickTop: 5 },
   },
   {
     type: "reference-audio",
@@ -8201,7 +8220,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     category: "input",
     inputs: [],
     outputs: ["payload"],
-    defaultData: { label: "Webhook Trigger", params: [] } as unknown as SceneNodeData,
+    defaultData: { label: "Webhook Trigger", params: [] },
   },
   {
     type: "schedule-trigger",
@@ -8216,7 +8235,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       label: "Schedule Trigger",
       rules: [{ id: "rule-1", kind: "days", every: 1, hour: 9, minute: 0 }],
       active: false,
-    } as unknown as SceneNodeData,
+    },
   },
   // Parameter
   {
@@ -8413,7 +8432,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     category: "parameter",
     inputs: ["in"],
     outputs: ["out"],
-    defaultData: { label: "Music Genre", ...MUSIC_GENRE_DEFAULT_DATA } as MusicGenreData,
+    defaultData: { label: "Music Genre", ...MUSIC_GENRE_DEFAULT_DATA },
   },
   {
     type: "music-mood",
@@ -8421,7 +8440,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     category: "parameter",
     inputs: ["in"],
     outputs: ["out"],
-    defaultData: { label: "Music Mood", ...MUSIC_MOOD_DEFAULT_DATA } as MusicMoodData,
+    defaultData: { label: "Music Mood", ...MUSIC_MOOD_DEFAULT_DATA },
   },
   {
     type: "instrumentation",
@@ -8429,7 +8448,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     category: "parameter",
     inputs: ["in"],
     outputs: ["out"],
-    defaultData: { label: "Instrumentation", ...INSTRUMENTATION_DEFAULT_DATA } as InstrumentationData,
+    defaultData: { label: "Instrumentation", ...INSTRUMENTATION_DEFAULT_DATA },
   },
   {
     type: "voice-character",
@@ -8437,7 +8456,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     category: "parameter",
     inputs: ["in"],
     outputs: ["out"],
-    defaultData: { label: "Voice Character", ...VOICE_CHARACTER_DEFAULT_DATA } as VoiceCharacterData,
+    defaultData: { label: "Voice Character", ...VOICE_CHARACTER_DEFAULT_DATA },
   },
   {
     type: "voice-delivery",
@@ -8445,7 +8464,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     category: "parameter",
     inputs: ["in"],
     outputs: ["out"],
-    defaultData: { label: "Voice Delivery", ...VOICE_DELIVERY_DEFAULT_DATA } as VoiceDeliveryData,
+    defaultData: { label: "Voice Delivery", ...VOICE_DELIVERY_DEFAULT_DATA },
   },
   {
     type: "person",
@@ -8786,7 +8805,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       executionStatus: "idle",
       generatedResults: [],
       activeResultIndex: 0,
-    } as GenerateVideoProNodeData,
+    },
     exposableOutputs: [{ key: "result", label: "Result", outputType: "video" as const }],
     exposableFields: [
       {
@@ -8837,7 +8856,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       executionStatus: "idle",
       generatedResults: [],
       activeResultIndex: 0,
-    } as EditVideoProNodeData,
+    },
     exposableOutputs: [{ key: "result", label: "Result", outputType: "video" as const }],
     exposableFields: [
       {
@@ -8880,7 +8899,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       executionStatus: "idle",
       generatedResults: [],
       activeResultIndex: 0,
-    } as VideoSfxNodeData,
+    },
     exposableOutputs: [{ key: "result", label: "Result", outputType: "video" as const }],
     // Hand-declared: the node draws its own toolbar (no quick strip). Bounds are the route's (routes/video-sfx.ts).
     exposableFields: [
@@ -8907,7 +8926,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       executionStatus: "idle",
       generatedResults: [],
       activeResultIndex: 0,
-    } as VideoMaskNodeData,
+    },
     exposableOutputs: [{ key: "result", label: "Mask", outputType: "video" as const }],
   },
   {
@@ -8937,7 +8956,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       prompt: "",
       maxResolution: 1080,
       fieldMappings: {},
-    } as SwitchXData,
+    },
     // Only string-clean fields are exposed as published-app inputs: ExposableField
     // option values are strings, so numeric maxResolution/seed are kept editor-only
     // (a "1080" string would fail the route's numeric Zod).
@@ -8974,7 +8993,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       fps: 25,
       generateAudio: true,
       fieldMappings: {},
-    } as VideoRetakeData,
+    },
     // Hand-declared: the node draws its own toolbar (no quick strip). The retake window (start, length) is
     // bounded only by the wired video's length, which an app card's slider cannot know, so it stays in the panel.
     exposableFields: [
@@ -9125,7 +9144,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     defaultData: {
       label: "Suno Voice",
       status: "idle",
-    } as SunoVoiceData,
+    },
   },
   // Suno defaults use the literal "V6" (== DEFAULT_SUNO_MODEL): backend/scripts/gen-skills parses
   // NODE_DEFINITIONS textually and cannot resolve identifiers. Guarded by suno-model-picker.test.tsx.
@@ -9135,7 +9154,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     category: "ai",
     inputs: ["prompt", "audio-style", "voice", "field-style", "field-lyrics", "field-title", "field-negativeStyle"],
     outputs: ["audio"],
-    defaultData: { label: "Suno Create Music", prompt: "", model: "V6", lyrics: "", style: "", title: "", negativeStyle: "", fieldMappings: {} } as SunoGenerateData,
+    defaultData: { label: "Suno Create Music", prompt: "", model: "V6", lyrics: "", style: "", title: "", negativeStyle: "", fieldMappings: {} },
   },
   {
     type: "suno-cover",
@@ -9143,7 +9162,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     category: "ai",
     inputs: ["audio", "prompt", "voice"],
     outputs: ["audio"],
-    defaultData: { label: "Suno Cover", prompt: "", model: "V6", uploadUrl: "", lyrics: "", style: "", title: "", negativeStyle: "", fieldMappings: {} } as SunoCoverData,
+    defaultData: { label: "Suno Cover", prompt: "", model: "V6", uploadUrl: "", lyrics: "", style: "", title: "", negativeStyle: "", fieldMappings: {} },
   },
   {
     type: "suno-extend",
@@ -9151,7 +9170,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     category: "ai",
     inputs: ["audio", "prompt", "voice"],
     outputs: ["audio"],
-    defaultData: { label: "Suno Extend", audioId: "", defaultParamFlag: true, prompt: "", model: "V6", style: "", title: "", continueAt: 0, negativeStyle: "", fieldMappings: {} } as SunoExtendData,
+    defaultData: { label: "Suno Extend", audioId: "", defaultParamFlag: true, prompt: "", model: "V6", style: "", title: "", continueAt: 0, negativeStyle: "", fieldMappings: {} },
   },
   {
     type: "suno-lyrics",
@@ -9159,7 +9178,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     category: "ai",
     inputs: ["prompt"],
     outputs: ["text"],
-    defaultData: { label: "Suno Lyrics", prompt: "", fieldMappings: {} } as SunoLyricsData,
+    defaultData: { label: "Suno Lyrics", prompt: "", fieldMappings: {} },
     exposableFields: [{ key: "prompt", label: "Prompt", type: "text" as const }],
   },
   {
@@ -9168,7 +9187,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     category: "ai",
     inputs: ["audio"],
     outputs: ["instrumental", "vocals", "isolated", "without"],
-    defaultData: { label: "Suno Separate", type: "separate_vocal", stemName: "Lead Vocal", fallbackToDemucs: false, taskId: "", audioId: "", fieldMappings: {} } as SunoSeparateData,
+    defaultData: { label: "Suno Separate", type: "separate_vocal", stemName: "Lead Vocal", fallbackToDemucs: false, taskId: "", audioId: "", fieldMappings: {} },
   },
   {
     type: "suno-music-video",
@@ -9176,7 +9195,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     category: "ai",
     inputs: ["audio"],
     outputs: ["video"],
-    defaultData: { label: "Music Video", taskId: "", audioId: "", fieldMappings: {} } as SunoMusicVideoData,
+    defaultData: { label: "Music Video", taskId: "", audioId: "", fieldMappings: {} },
   },
   {
     type: "suno-mashup",
@@ -9184,7 +9203,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     category: "ai",
     inputs: ["audio1", "audio2"],
     outputs: ["audio"],
-    defaultData: { label: "Suno Mashup", model: "V6", customMode: false, style: "", title: "", negativeStyle: "", vocalGender: "", fieldMappings: {} } as SunoMashupData,
+    defaultData: { label: "Suno Mashup", model: "V6", customMode: false, style: "", title: "", negativeStyle: "", vocalGender: "", fieldMappings: {} },
   },
   {
     type: "suno-replace-section",
@@ -9192,7 +9211,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     category: "ai",
     inputs: ["audio", "prompt"],
     outputs: ["audio"],
-    defaultData: { label: "Suno Replace Section", infillStartS: 0, infillEndS: 30, prompt: "", tags: "", title: "", fieldMappings: {} } as SunoReplaceSectionData,
+    defaultData: { label: "Suno Replace Section", infillStartS: 0, infillEndS: 30, prompt: "", tags: "", title: "", fieldMappings: {} },
     // The section's window is bounded by the wired track's length (unknown here), so it stays in the panel.
     exposableFields: [
       { key: "prompt", label: "Prompt", type: "text" as const },
@@ -9205,7 +9224,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     category: "ai",
     inputs: ["prompt"],
     outputs: ["text"],
-    defaultData: { label: "Suno Style Boost", content: "", fieldMappings: {} } as SunoStyleBoostData,
+    defaultData: { label: "Suno Style Boost", content: "", fieldMappings: {} },
     exposableFields: [{ key: "content", label: "Style", type: "text" as const }],
   },
   {
@@ -9214,7 +9233,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     category: "ai",
     inputs: ["audio"],
     outputs: ["audio"],
-    defaultData: { label: "Suno Add Instrumental", model: "V6", fieldMappings: {} } as SunoAddInstrumentalData,
+    defaultData: { label: "Suno Add Instrumental", model: "V6", fieldMappings: {} },
     exposableFields: [
       { key: "style", label: "Style", type: "text" as const },
       { key: "title", label: "Title", type: "text" as const },
@@ -9226,7 +9245,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     category: "ai",
     inputs: ["audio", "prompt"],
     outputs: ["audio"],
-    defaultData: { label: "Suno Add Vocals", model: "V6", fieldMappings: {} } as SunoAddVocalsData,
+    defaultData: { label: "Suno Add Vocals", model: "V6", fieldMappings: {} },
     exposableFields: [
       { key: "prompt", label: "Prompt", type: "text" as const },
       { key: "style", label: "Style", type: "text" as const },
@@ -9239,7 +9258,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     category: "ai",
     inputs: ["audio"],
     outputs: ["audio"],
-    defaultData: { label: "Suno Convert WAV", fieldMappings: {} } as SunoConvertWavData,
+    defaultData: { label: "Suno Convert WAV", fieldMappings: {} },
   },
   {
     type: "suno-upload-extend",
@@ -9247,7 +9266,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     category: "ai",
     inputs: ["audio", "prompt"],
     outputs: ["audio"],
-    defaultData: { label: "Suno Upload Extend", prompt: "", model: "V6", style: "", title: "", negativeStyle: "", vocalGender: "", continueAt: 0, defaultParamFlag: true, fieldMappings: {} } as SunoUploadExtendData,
+    defaultData: { label: "Suno Upload Extend", prompt: "", model: "V6", style: "", title: "", negativeStyle: "", vocalGender: "", continueAt: 0, defaultParamFlag: true, fieldMappings: {} },
   },
   {
     type: "transcribe",
@@ -9265,7 +9284,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     category: "ai",
     inputs: ["image", "video", "text"],
     outputs: ["text"],
-    defaultData: { label: "Describe Image", detailLevel: "detailed", customPrompt: "", fieldMappings: {} } as ImageToTextData,
+    defaultData: { label: "Describe Image", detailLevel: "detailed", customPrompt: "", fieldMappings: {} },
   },
   {
     type: "describe-to-picker",
@@ -9273,7 +9292,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     category: "ai",
     inputs: ["image"],
     outputs: ["picker-json"],
-    defaultData: { label: "Describe to Picker" } as DescribeToPickerData,
+    defaultData: { label: "Describe to Picker" },
   },
   {
     type: "audio-isolation",
@@ -9287,7 +9306,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       executionStatus: "idle",
       generatedResults: [],
       activeResultIndex: 0,
-    } as AudioIsolationData,
+    },
   },
   {
     type: "audio-separation",
@@ -9303,7 +9322,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       executionStatus: "idle",
       generatedResults: [],
       activeResultIndex: 0,
-    } as AudioSeparationData,
+    },
   },
   {
     type: "text-to-dialogue",
@@ -9324,7 +9343,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       executionStatus: "idle",
       generatedResults: [],
       activeResultIndex: 0,
-    } as TextToDialogueData,
+    },
   },
   {
     type: "voice-changer",
@@ -9351,7 +9370,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       executionStatus: "idle",
       generatedResults: [],
       activeResultIndex: 0,
-    } as VoiceChangerData,
+    },
   },
   {
     type: "voice-changer-pro",
@@ -9375,7 +9394,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       executionStatus: "idle",
       generatedResults: [],
       activeResultIndex: 0,
-    } as VoiceChangerProData,
+    },
   },
   {
     type: "dubbing",
@@ -9390,7 +9409,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       executionStatus: "idle",
       generatedResults: [],
       activeResultIndex: 0,
-    } as DubbingData,
+    },
   },
   {
     type: "voice-remix",
@@ -9406,7 +9425,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       executionStatus: "idle",
       generatedResults: [],
       activeResultIndex: 0,
-    } as VoiceRemixData,
+    },
     // A published app can set what is voiced and the voice it is remixed into (the node takes no model).
     exposableFields: [
       { key: "voiceDescription", label: "Voice Description", type: "text" as const },
@@ -9434,7 +9453,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       executionStatus: "idle",
       generatedResults: [],
       activeResultIndex: 0,
-    } as VoiceDesignData,
+    },
     exposableOutputs: [
       { key: "audio", label: "Audio", outputType: "audio" as const },
       { key: "voiceId", label: "Voice ID", outputType: "data" as const },
@@ -9462,7 +9481,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       fieldMappings: {},
       executionStatus: "idle",
       alignmentResults: [],
-    } as ForcedAlignmentData,
+    },
   },
   {
     type: "video-analysis",
@@ -9476,7 +9495,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       label: "Video Analysis",
       analysisFocus: "",
       executionStatus: "idle",
-    } as VideoAnalysisNodeData,
+    },
   },
   {
     type: "video-audit",
@@ -9492,7 +9511,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     defaultData: {
       label: "AI Audit",
       executionStatus: "idle",
-    } as VideoAuditNodeData,
+    },
   },
   // Processing
   {
@@ -9511,7 +9530,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     // floor until an EDL is wired.
     inputs: ["edl", "transcript", "sources"],
     outputs: ["media", "json"],
-    defaultData: { label: "Apply EDL", output: "video", quality: "final", crossfadeMs: 0, fieldMappings: {} } as ApplyEdlData,
+    defaultData: { label: "Apply EDL", output: "video", quality: "final", crossfadeMs: 0, fieldMappings: {} },
   },
   {
     type: "speaker-view",
@@ -9523,7 +9542,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     // of `edl` and `video`. `tracks` (P3.9): Speaker Frames' face-track descriptor.
     inputs: ["edl", "video", "transcript", "tracks"],
     outputs: ["video", "json", "transcript"],
-    defaultData: { label: "Speaker View", quality: "final", fieldMappings: {} } as SpeakerViewData,
+    defaultData: { label: "Speaker View", quality: "final", fieldMappings: {} },
     exposableOutputs: [{ key: "result", label: "Result", outputType: "video" as const }],
     // SV17: the aspect and the layout; the normalizer snaps an invalid pair at run.
     exposableFields: [
@@ -9565,7 +9584,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       instructions: "",
       fieldMappings: {},
       executionStatus: "idle",
-    } as EditPlanNodeData,
+    },
   },
   {
     type: "camera-switch",
@@ -9579,7 +9598,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       label: "Camera Switch",
       fieldMappings: {},
       executionStatus: "idle",
-    } as CameraSwitchNodeData,
+    },
   },
   {
     type: "speaker-frames",
@@ -9592,7 +9611,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       label: "Speaker Frames",
       fieldMappings: {},
       executionStatus: "idle",
-    } as SpeakerFramesNodeData,
+    },
   },
   {
     type: "content-recipe",
@@ -9609,7 +9628,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       sourceUrl: "",
       fieldMappings: {},
       executionStatus: "idle",
-    } as ContentRecipeNodeData,
+    },
   },
   {
     type: "content-ideas",
@@ -9627,7 +9646,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       language: "",
       fieldMappings: {},
       executionStatus: "idle",
-    } as ContentIdeasNodeData,
+    },
   },
   // UGC video (Nodaro Cloud only; a private plugin serves every route).
   {
@@ -9643,7 +9662,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       gender: "woman",
       keepResult: false,
       fieldMappings: {},
-    } as UgcCreatorData,
+    },
   },
   {
     type: "ugc-script",
@@ -9657,7 +9676,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       targetDurationSec: 15,
       keepResult: false,
       fieldMappings: {},
-    } as UgcScriptData,
+    },
     // The video's length, an app input. Bounds and default are the wires' own
     // (UGC_SCRIPT_MIN/MAX/DEFAULT_TARGET_SEC, pinned by a test; the gen-skills
     // parser reads the bounds as literals). An app that restricts it gets a choice
@@ -9680,7 +9699,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     defaultData: {
       label: "UGC Clips",
       fieldMappings: {},
-    } as UgcClipsData,
+    },
   },
   {
     type: "ugc-clip",
@@ -9693,7 +9712,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       label: "UGC Clip",
       rerender: {},
       fieldMappings: {},
-    } as UgcClipData,
+    },
   },
   {
     type: "ugc-cards",
@@ -9705,7 +9724,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     defaultData: {
       label: "UGC Cards",
       fieldMappings: {},
-    } as UgcCardsData,
+    },
   },
   {
     type: "ugc-finish-clips",
@@ -9717,7 +9736,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     defaultData: {
       label: "UGC Finish",
       fieldMappings: {},
-    } as UgcFinishClipsData,
+    },
   },
   {
     type: "image-collage",
@@ -9736,7 +9755,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       executionStatus: "idle",
       generatedResults: [],
       activeResultIndex: 0,
-    } as ImageCollageData,
+    },
     exposableOutputs: [{ key: "image", label: "Image", outputType: "image" as const }],
   },
   {
@@ -9761,7 +9780,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       executionStatus: "idle",
       generatedResults: [],
       activeResultIndex: 0,
-    } as ImageOverlayData,
+    },
     exposableOutputs: [
       { key: "image", label: "Composited Image", outputType: "image" as const },
       { key: "mask", label: "Mask (white = may change)", outputType: "image" as const },
@@ -9787,7 +9806,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       executionStatus: "idle",
       generatedResults: [],
       activeResultIndex: 0,
-    } as VideoOverlayData,
+    },
     exposableOutputs: [{ key: "result", label: "Result", outputType: "video" as const }],
   },
   {
@@ -9804,7 +9823,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       trimStartFrames: 0,
       trimEndFrames: 0,
       fieldMappings: {},
-    } as AssembleNarratedVideoData,
+    },
   },
   {
     type: "merge-video-audio",
@@ -9821,7 +9840,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     category: "processing",
     inputs: ["in", "music"],
     outputs: ["video-out"],
-    defaultData: { label: "Replace Audio", musicSource: "input", musicPrompt: "", mode: "keep-speech", musicVolume: 80, speechVolume: 100, duckAmount: 70, fieldMappings: {}, executionStatus: "idle", generatedResults: [], activeResultIndex: 0 } as ReplaceAudioNodeData,
+    defaultData: { label: "Replace Audio", musicSource: "input", musicPrompt: "", mode: "keep-speech", musicVolume: 80, speechVolume: 100, duckAmount: 70, fieldMappings: {}, executionStatus: "idle", generatedResults: [], activeResultIndex: 0 },
   },
   {
     type: "still-to-video",
@@ -9829,7 +9848,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     category: "processing",
     inputs: ["image", "audio"],
     outputs: ["video"],
-    defaultData: { label: "Still to Video", motion: "none", intensity: 3, resolution: "1080p", aspectRatio: "16:9", fps: 30, fit: "cover", padColor: "#000000", fieldMappings: {} } as StillToVideoData,
+    defaultData: { label: "Still to Video", motion: "none", intensity: 3, resolution: "1080p", aspectRatio: "16:9", fps: 30, fit: "cover", padColor: "#000000", fieldMappings: {} },
   },
   {
     type: "slideshow",
@@ -9837,7 +9856,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     category: "processing",
     inputs: ["images", "audio", "transition"],
     outputs: ["video"],
-    defaultData: { label: "Slideshow", perImageDuration: 3, transitionDuration: 0.5, motion: "none", intensity: 3, resolution: "1080p", aspectRatio: "16:9", fps: 30, fit: "cover", padColor: "#000000", fieldMappings: {} } as SlideshowData,
+    defaultData: { label: "Slideshow", perImageDuration: 3, transitionDuration: 0.5, motion: "none", intensity: 3, resolution: "1080p", aspectRatio: "16:9", fps: 30, fit: "cover", padColor: "#000000", fieldMappings: {} },
   },
   {
     type: "add-captions",
@@ -9870,7 +9889,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       padColor: "#000000",
       formattedText: "",
       fieldMappings: {},
-    } as SocialMediaFormatData,
+    },
   },
   {
     type: "trim-audio",
@@ -9902,7 +9921,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     category: "processing",
     inputs: ["in"],
     outputs: ["json"],
-    defaultData: { label: "Silence Detect", thresholdDb: -35, minSilenceMs: 700, padMs: 120, fieldMappings: {} } as SilenceDetectNodeData,
+    defaultData: { label: "Silence Detect", thresholdDb: -35, minSilenceMs: 700, padMs: 120, fieldMappings: {} },
   },
   {
     type: "audio-sync",
@@ -9912,7 +9931,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     // source count (`audio-sync:<n>src`, lib/audio-sync.ts).
     inputs: ["sources"],
     outputs: ["json"],
-    defaultData: { label: "Audio Sync", fieldMappings: {} } as AudioSyncNodeData,
+    defaultData: { label: "Audio Sync", fieldMappings: {} },
   },
   {
     type: "mix-audio",
@@ -9952,7 +9971,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     category: "processing",
     inputs: ["in"],
     outputs: ["audio-out"],
-    defaultData: { label: "Audio FX", preset: "room", fieldMappings: {} } as AudioFxData,
+    defaultData: { label: "Audio FX", preset: "room", fieldMappings: {} },
   },
   {
     type: "trim-video",
@@ -9976,7 +9995,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       executionStatus: "idle",
       generatedResults: [],
       activeResultIndex: 0,
-    } as ExtractFrameData,
+    },
   },
   {
     type: "video-composer",
@@ -9993,7 +10012,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       backgroundColor: "#000000",
       fieldMappings: {},
       executionStatus: "idle",
-    } as VideoComposerData,
+    },
   },
   {
     type: "after-effects",
@@ -10008,7 +10027,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       durationSeconds: 10,
       fieldMappings: {},
       executionStatus: "idle",
-    } as AfterEffectsData,
+    },
   },
   {
     type: "lottie-overlay",
@@ -10023,7 +10042,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       durationSeconds: 10,
       fieldMappings: {},
       executionStatus: "idle",
-    } as LottieOverlayData,
+    },
   },
   {
     type: "3d-title",
@@ -10040,7 +10059,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       durationSeconds: 10,
       fieldMappings: {},
       executionStatus: "idle",
-    } as ThreeDTitleData,
+    },
   },
   {
     type: "generate-3d-scene",
@@ -10059,7 +10078,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       durationSeconds: 4,
       fieldMappings: {},
       executionStatus: "idle",
-    } as Generate3DSceneData,
+    },
   },
   {
     type: "edit-3d-scene",
@@ -10072,7 +10091,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       editPrompt: "",
       fieldMappings: {},
       executionStatus: "idle",
-    } as Edit3DSceneData,
+    },
   },
   {
     type: "pro-3d-render",
@@ -10109,7 +10128,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       maxRepairPasses: 2,
       fieldMappings: {},
       executionStatus: "idle",
-    } as Pro3DRenderData,
+    },
   },
   {
     type: "motion-graphics",
@@ -10133,7 +10152,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       durationSeconds: 5,
       fieldMappings: {},
       executionStatus: "idle",
-    } as MotionGraphicsData,
+    },
   },
   {
     type: "composite",
@@ -10149,7 +10168,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       durationSeconds: 10,
       backgroundColor: "#000000",
       executionStatus: "idle",
-    } as CompositeData,
+    },
   },
   {
     type: "render-video",
@@ -10170,7 +10189,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       executionStatus: "idle",
       generatedResults: [],
       activeResultIndex: 0,
-    } as RenderVideoData,
+    },
   },
   {
     type: "speed-ramp",
@@ -10211,7 +10230,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       executionStatus: "idle",
       generatedResults: [],
       activeResultIndex: 0,
-    } as MaskCompositeData,
+    },
     exposableOutputs: [{ key: "result", label: "Result", outputType: "video" as const }],
   },
   {
@@ -10246,7 +10265,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       executionStatus: "idle",
       generatedResults: [],
       activeResultIndex: 0,
-    } as LipSyncData,
+    },
     exposableOutputs: [{ key: "result", label: "Result", outputType: "video" as const }],
     exposableFields: [
       {
@@ -10278,7 +10297,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       executionStatus: "idle",
       generatedResults: [],
       activeResultIndex: 0,
-    } as SpeechToVideoData,
+    },
   },
   // AI Avatar (HeyGen V1 — default engine avatar-iv per ship gate)
   {
@@ -10301,7 +10320,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       executionStatus: "idle",
       generatedResults: [],
       activeResultIndex: 0,
-    } as AiAvatarData,
+    },
     exposableOutputs: [{ key: "result", label: "Result", outputType: "video" as const }],
     exposableFields: [
       {
@@ -10342,7 +10361,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       executionStatus: "idle",
       generatedResults: [],
       activeResultIndex: 0,
-    } as CinematicAvatarData,
+    },
     exposableOutputs: [{ key: "result", label: "Result", outputType: "video" as const }],
     exposableFields: [
       {
@@ -10379,7 +10398,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       executionStatus: "idle",
       generatedResults: [],
       activeResultIndex: 0,
-    } as MotionTransferData,
+    },
   },
   // Upscale Video (Topaz)
   {
@@ -10396,7 +10415,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       executionStatus: "idle",
       generatedResults: [],
       activeResultIndex: 0,
-    } as VideoUpscaleData,
+    },
   },
   // Video Depth (Depth Anything)
   {
@@ -10416,7 +10435,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       executionStatus: "idle",
       generatedResults: [],
       activeResultIndex: 0,
-    } as VideoDepthData,
+    },
   },
   {
     type: "extend-video",
@@ -10433,7 +10452,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       executionStatus: "idle",
       generatedResults: [],
       activeResultIndex: 0,
-    } as ExtendVideoData,
+    },
     exposableOutputs: [{ key: "result", label: "Result", outputType: "video" as const }],
     exposableFields: [
       {
@@ -10455,7 +10474,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       executionStatus: "idle",
       generatedResults: [],
       activeResultIndex: 0,
-    } as FaceSwapData,
+    },
     exposableOutputs: [{ key: "result", label: "Result", outputType: "video" as const }],
   },
   {
@@ -10473,7 +10492,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       executionStatus: "idle",
       generatedResults: [],
       activeResultIndex: 0,
-    } as GenerateMaskData,
+    },
     exposableOutputs: [
       { key: "image", label: "Image", outputType: "image" as const },
       { key: "mask", label: "Mask", outputType: "image" as const },
@@ -10491,7 +10510,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     defaultData: {
       label: "Paint Mask",
       fieldMappings: {},
-    } as PaintMaskData,
+    },
     exposableOutputs: [{ key: "mask", label: "Mask", outputType: "image" as const }],
   },
   // Output
@@ -10563,7 +10582,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       motionStatus: "idle",
       voice: null,
       personality: null,
-    } as CharacterNodeData,
+    },
   },
   // Face
   {
@@ -10585,7 +10604,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       generatedResults: [],
       activeResultIndex: 0,
       fieldMappings: {},
-    } as FaceNodeData,
+    },
   },
   // Object
   {
@@ -10623,7 +10642,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       styleLock: true,
       // updatedAt omitted — set on first save
       // legacyPickerSelection omitted — populated by loadWorkflow migration
-    } as ObjectNodeData,
+    },
   },
   // Animal/Creature (mirrors Object — Creature Studio asset model:
   // angles / poses / variations / motion clips / reference photos)
@@ -10665,7 +10684,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       canonicalDescription: "",
       styleLock: true,
       // updatedAt omitted — set on first save
-    } as CreatureNodeData,
+    },
   },
   // Location
   {
@@ -10704,7 +10723,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       weatherStatus: "idle",
       anglesStatus: "idle",
       customVariations: [],
-    } as LocationNodeData,
+    },
   },
   // Scene (Phase 1B.2 pipeline — REPLACES legacy SceneNodeDataType shape.
   // Legacy `SceneNodeDataType` is kept in the SceneNodeData union as harmless
@@ -10753,7 +10772,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       ...LLM_CHAT_SAMPLING_DEFAULTS,
       fieldMappings: {},
       templateId: "custom",
-    } as LLMChatData,
+    },
     exposableOutputs: [{ key: "result", label: "Result", outputType: "text" as const }, { key: "items", label: "Items", outputType: "text" as const }],
     exposableFields: [
       { key: "systemPrompt", label: "System Prompt", type: "text" as const },
@@ -10775,7 +10794,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       separator: "newline",
       customSeparator: "",
       combinedText: "",
-    } as CombineTextNodeData,
+    },
   },
   {
     type: "split-text",
@@ -10790,7 +10809,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       customSeparator: "",
       trimWhitespace: true,
       removeEmpty: true,
-    } as SplitTextData,
+    },
   },
   {
     type: "extract-field",
@@ -10803,7 +10822,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       label: "Extract Field",
       mode: "dropdown",
       field: "",
-    } as ExtractFieldNodeData,
+    },
   },
   {
     type: "json-process",
@@ -10819,7 +10838,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       filters: [],
       projections: [],
       expression: "",
-    } as JsonProcessNodeData,
+    },
   },
   {
     type: "filter-list",
@@ -10833,7 +10852,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       conditions: [],
       conditionLogic: "AND",
       caseSensitive: false,
-    } as FilterListNodeData,
+    },
   },
   {
     type: "deduplicate",
@@ -10846,7 +10865,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       label: "Remove Duplicates",
       field: "",
       mode: "dropdown",
-    } as DeduplicateNodeData,
+    },
   },
   {
     type: "merge-lists",
@@ -10859,7 +10878,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       label: "Merge Lists",
       mode: "concat",
       deduplicate: false,
-    } as MergeListsNodeData,
+    },
   },
   {
     type: "sort-list",
@@ -10874,7 +10893,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       mode: "dropdown",
       sortType: "auto",
       direction: "asc",
-    } as SortListNodeData,
+    },
   },
   {
     type: "selector",
@@ -10886,7 +10905,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     defaultData: {
       label: "Selector",
       config: { mode: "item", itemIndex: "1" },
-    } as SelectorNodeData,
+    },
   },
   {
     type: "reference-sheet",
@@ -10899,7 +10918,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       type: "full-reference",
       skin: "studio",
       flavour: { outputFormat: "still", withText: true, showLabels: true, aspect: "landscape", background: "grey" },
-    } as ReferenceSheetData,
+    },
   },
   {
     type: "reference-board",
@@ -10918,7 +10937,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       aspectRatio: "2:3",
       resolution: "4K",
       fieldMappings: {},
-    } as ReferenceBoardData,
+    },
     exposableOutputs: [{ key: "result", label: "Result", outputType: "image" as const }],
   },
   {
@@ -10931,7 +10950,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       label: "Preview",
       previewItems: [],
       itemOrder: [],
-    } as PreviewNodeData,
+    },
   },
   {
     type: "router",
@@ -10947,7 +10966,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
         { id: "default_a", name: "Route A", active: true },
         { id: "default_b", name: "Route B", active: false },
       ],
-    } as RouterNodeData,
+    },
   },
   {
     type: "reduce",
@@ -10961,7 +10980,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       // opens on it with a criteria placeholder rather than on plain joining.
       strategyId: "pick-best-llm",
       strategyConfig: { criteria: "Pick the highest-quality result.", inputKind: "text" },
-    } as ReduceNodeData,
+    },
   },
   {
     type: "sticky-note",
@@ -10981,7 +11000,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       bold: false,
       italic: false,
       alignment: "start",
-    } as StickyNoteData,
+    },
   },
   {
     type: "group",
@@ -10991,7 +11010,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     outputs: [],
     width: 500,
     height: 400,
-    defaultData: { label: "New group" } as GroupNodeData,
+    defaultData: { label: "New group" },
   },
   {
     type: "collect",
@@ -10999,7 +11018,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     category: "utility",
     inputs: ["in"],
     outputs: ["out"],
-    defaultData: { label: "Collect", order: [] } as CollectNodeData,
+    defaultData: { label: "Collect", order: [] },
   },
   {
     type: "teleport-send",
@@ -11011,7 +11030,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       label: "A",
       channel: "A",
       channelColor: "#f59e0b",
-    } as TeleportSendData,
+    },
   },
   {
     type: "teleport-receive",
@@ -11023,7 +11042,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       label: "A",
       channel: "A",
       channelColor: "#f59e0b",
-    } as TeleportReceiveData,
+    },
   },
   // Sub-Workflow
   {
@@ -11036,7 +11055,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       label: "Sub-Workflow Input",
       routeId: "",
       ports: [{ id: "", name: "Input", mediaType: "any" }],
-    } as SubWorkflowInputData,
+    },
   },
   {
     type: "sub-workflow-output",
@@ -11049,7 +11068,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       routeId: "",
       ports: [{ id: "", name: "Output", mediaType: "any" }],
       visibleOutputPortId: "",
-    } as SubWorkflowOutputData,
+    },
   },
   {
     type: "sub-workflow",
@@ -11065,7 +11084,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       routeSnapshot: null,
       fieldMappings: {},
       executionStatus: "idle",
-    } as SubWorkflowData,
+    },
   },
   // Social Media
   {
@@ -11080,7 +11099,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       action: "post-image",
       caption: "",
       fieldMappings: {},
-    } as SocialPostData,
+    },
   },
   {
     type: "tiktok-post",
@@ -11094,7 +11113,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       action: "post-video",
       caption: "",
       fieldMappings: {},
-    } as SocialPostData,
+    },
   },
   {
     type: "youtube-upload",
@@ -11112,7 +11131,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       tags: [],
       privacy: "private",
       fieldMappings: {},
-    } as SocialPostData,
+    },
   },
   {
     type: "linkedin-post",
@@ -11126,7 +11145,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       action: "post-image",
       caption: "",
       fieldMappings: {},
-    } as SocialPostData,
+    },
   },
   {
     type: "x-post",
@@ -11140,7 +11159,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       action: "post-tweet",
       caption: "",
       fieldMappings: {},
-    } as SocialPostData,
+    },
   },
   {
     type: "facebook-post",
@@ -11154,7 +11173,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       action: "post-image",
       caption: "",
       fieldMappings: {},
-    } as SocialPostData,
+    },
   },
   {
     type: "telegram-post",
@@ -11168,7 +11187,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       action: "send-message",
       caption: "",
       fieldMappings: {},
-    } as SocialPostData,
+    },
   },
   {
     type: "telegram-account-send",
@@ -11181,7 +11200,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       sendAs: "account",
       destination: "reply",
       text: "",
-    } as TelegramAccountSendData,
+    },
   },
   {
     type: "publish-social",
@@ -11197,7 +11216,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       action: "",
       caption: "",
       fieldMappings: {},
-    } as SocialPostData,
+    },
   },
   {
     type: "telegram-trigger",
@@ -11208,7 +11227,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
     defaultData: {
       label: "Telegram Trigger",
       messageTypeFilters: ["text", "photo", "video", "audio", "document"],
-    } as TelegramTriggerData,
+    },
   },
   {
     type: "telegram-account-trigger",
@@ -11226,7 +11245,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       includeOutgoing: false,
       inboxMode: false,
       isActive: false,
-    } as TelegramAccountTriggerData,
+    },
   },
   {
     type: "telegram-channel-feed",
@@ -11238,7 +11257,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       label: "Telegram Channel Feed",
       channel: "",
       limit: 5,
-    } as TelegramChannelFeedData,
+    },
   },
   // Collections (where a workflow's records live)
   {
@@ -11256,7 +11275,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       order: "newest",
       textFormat: "headlines",
       usage: "all",
-    } as CollectionReadData,
+    },
   },
   {
     type: "inspiration-read",
@@ -11273,7 +11292,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       windowUnit: "days",
       limit: 20,
       order: "newest",
-    } as InspirationReadData,
+    },
   },
   {
     type: "competitor-read",
@@ -11291,7 +11310,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       windowUnit: "days",
       limit: 20,
       order: "newest",
-    } as CompetitorReadData,
+    },
   },
   {
     type: "collection-write",
@@ -11308,7 +11327,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       dedupeKey: "",
       fieldMappings: {},
       markSourceUsed: false,
-    } as CollectionWriteData,
+    },
   },
   // Components
   {
@@ -11328,7 +11347,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       creatorId: "",
       estimatedCredits: 0,
       executionStatus: "idle",
-    } as ComponentNodeData,
+    },
   },
   // Generative Pipeline (Story → Video)
   {
@@ -11346,7 +11365,7 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<NodeTypeDefinition> = [
       format: "short_film",
       output_resolution: "720p",
       mode: "manual",
-    } as GenerativePipelineNodeData,
+    },
   },
 ]
 

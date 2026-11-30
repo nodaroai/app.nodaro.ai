@@ -94,7 +94,6 @@ _Generated from \`IMAGE_REFERENCE_PROMPT_DOCTRINE\` in \`@nodaro/prompts\` — e
 - \`label: string\`
 - \`prompt: string\`
 - \`provider: ImageProvider\`
-- \`model: string\`
 - \`style: string\`
 - \`aspectRatio: string\`
 - \`negativePrompt: string\`
@@ -104,6 +103,7 @@ _Generated from \`IMAGE_REFERENCE_PROMPT_DOCTRINE\` in \`@nodaro/prompts\` — e
 - \`promptPrefix?: string\`
 - \`promptSuffix?: string\`
 - \`providers?: readonly ImageProvider[]\`
+- \`model?: string\`
 - \`resolution?: string\`
 - \`quality?: string\`
 - \`background?: string\`

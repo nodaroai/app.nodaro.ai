@@ -1,7 +1,7 @@
 ---
 node_type: text-to-video
-generated_at: 2026-11-30T19:42:23.494Z
-generated_from: 9dca9b9df6
+generated_at: 2026-11-30T22:28:24.599Z
+generated_from: 2ebd108060
 ---
 
 # Text to Video
@@ -18,13 +18,13 @@ generated_from: 9dca9b9df6
 - `prompt: string`
 - `provider: TextToVideoProvider`
 - `duration: number`
-- `aspectRatio: "16:9" | "9:16" | "1:1" | "4:3" | "3:4" | "4:5" | "5:4" | "2:3" | "3:2" | "21:9" | "9:21" | "adaptive"`
 - `negativePrompt: string`
 - `fieldMappings: FieldMappings`
 
 **Optional data fields:**
 - `promptPrefix?: string`
 - `promptSuffix?: string`
+- `aspectRatio?: "16:9" | "9:16" | "1:1" | "4:3" | "3:4" | "4:5" | "5:4" | "2:3" | "3:2" | "21:9" | "9:21" | "adaptive"`
 - `fps?: number`
 - `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`

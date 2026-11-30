@@ -13,7 +13,8 @@ interface AspectRatioOption {
 
 interface AspectRatioSelectorProps {
   readonly options: readonly AspectRatioOption[]
-  readonly value: string
+  /** Unset: no tile is picked (the run sends the model's own default). */
+  readonly value: string | undefined
   readonly onValueChange: (value: string) => void
   readonly className?: string
   /** The value is decided elsewhere (e.g. a Seedance Edit keeps the video's
