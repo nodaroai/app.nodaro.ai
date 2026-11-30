@@ -114,9 +114,14 @@ ran. A failure's `error_detail` (a provider's words, which a deployment may
 show the owner) is one of a few fixed neutral sentences
 (`NEUTRAL_FAILURE_DETAIL`), never the route, its task reference or its own
 words; failure words that came from the route still pick the content-refusal
-sentence and hint, but go only to the server log. A delivered run leaves
-`jobs.provider` as the job recorded it, as the default upstream's recovery
-does; the analytics lane reads `provider_kind`.
+sentence and hint, but go only to the server log.
+
+A run the route made records the supplier its plugin names as `jobs.provider`
+(`providerName` on the service, a short lowercase slug), the way other runs
+record `kie`, `fal` or `replicate`, whether the worker delivers it or the
+recovery does. The name comes from the plugin at run time and never lives in
+this repo; a plugin that names none records `alternate`. The analytics lane
+reads `provider_kind`.
 
 ## Money
 
