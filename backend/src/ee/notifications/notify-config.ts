@@ -23,6 +23,9 @@ export interface NotifyConfig {
   creditPurchasesEnabled: boolean
   /** Every auto-recharge charge, marked as such. Off keeps the purchases of people without the ones the card on file made. */
   autoRechargeAlertsEnabled: boolean
+  /** The weekly summary of what users did, on Monday morning (ee/analytics/weekly/). */
+  weeklySummaryEnabled: boolean
+  weeklySummaryLanguage: "en" | "he"
   /** Slack incoming-webhook URL (the routing target). Empty = notifications off. */
   slackWebhookUrl: string
 }
@@ -36,6 +39,8 @@ export const NOTIFY_CONFIG_DEFAULTS: NotifyConfig = {
   creditsDigestEnabled: true,
   creditPurchasesEnabled: true,
   autoRechargeAlertsEnabled: true,
+  weeklySummaryEnabled: true,
+  weeklySummaryLanguage: "he",
   slackWebhookUrl: "",
 }
 
@@ -55,6 +60,8 @@ const CONFIG_KEYS = [
   "notify_credits_digest_enabled",
   "notify_credit_purchases_enabled",
   "notify_auto_recharge_enabled",
+  "notify_weekly_summary_enabled",
+  "notify_weekly_summary_language",
   "notify_slack_webhook_url",
 ] as const
 
@@ -112,6 +119,12 @@ async function refresh(): Promise<NotifyConfig> {
         break
       case "notify_auto_recharge_enabled":
         if (typeof v === "boolean") cfg.autoRechargeAlertsEnabled = v
+        break
+      case "notify_weekly_summary_enabled":
+        if (typeof v === "boolean") cfg.weeklySummaryEnabled = v
+        break
+      case "notify_weekly_summary_language":
+        if (v === "en" || v === "he") cfg.weeklySummaryLanguage = v
         break
       case "notify_slack_webhook_url":
         if (typeof v === "string") cfg.slackWebhookUrl = v.trim()

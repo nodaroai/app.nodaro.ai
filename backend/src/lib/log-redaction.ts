@@ -23,7 +23,9 @@
 // `token` is the one-time link of the public complaints form
 // (`/v1/content-complaints/verify?token=…`, good for 72 hours): logged, it
 // would let a log reader verify a complaint in the complainant's place.
-const SENSITIVE_QUERY_PARAMS = new Set(["code", "state", "access_token", "assertion", "sso_token", "token"])
+// `search`, `email`, `user` and `userEmail` are what an admin looks a person up
+// by: a name or an address, which has no place in a log.
+const SENSITIVE_QUERY_PARAMS = new Set(["code", "state", "access_token", "assertion", "sso_token", "token", "search", "email", "user", "useremail"])
 
 const REDACTED = "[redacted]"
 

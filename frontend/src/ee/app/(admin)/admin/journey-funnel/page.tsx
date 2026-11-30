@@ -1,10 +1,15 @@
 import { useState } from "react"
 import { Loader2 } from "lucide-react"
 import { useJourneyFunnel } from "@/ee/components/admin/journey/api"
+import { numbersOn } from "@/ee/components/admin/numbers/api"
+import { LanguageToggle, useNumbersLanguage } from "@/ee/components/admin/numbers/language"
+import { RetentionPanel } from "@/ee/components/admin/numbers/retention-table"
+import { SourceValueTable } from "@/ee/components/admin/numbers/source-value-table"
 import { channelLabel, FUNNEL_CHANNEL_CHIPS } from "@/ee/components/admin/journey/channels"
 import type { FunnelFilters as Filters, FunnelView } from "@/ee/components/admin/journey/types"
 import { FunnelChart } from "./funnel-chart"
 import { DROP_AFTER, DROP_TEXT, growthText, inputDay, rangeOfDays } from "./funnel-copy"
+import { useDeploymentPayerMode } from "../users/user-admin-helpers"
 import { FunnelFilters, type FunnelFilterState } from "./funnel-filters"
 
 const DEFAULT_DAYS = 30
@@ -73,6 +78,7 @@ export default function AdminJourneyFunnelPage() {
     : null
   const { data, isLoading, isFetching, error } = useJourneyFunnel(filters)
   const view = data && !data.unavailable ? data : null
+  const payer = useDeploymentPayerMode()
 
   return (
     <div className="p-6 space-y-6 max-w-6xl">
@@ -107,6 +113,26 @@ export default function AdminJourneyFunnelPage() {
           </p>
         </>
       ) : null}
+
+      {numbersOn() && payer.ready && !payer.payerMode && (
+        <div className="space-y-6 border-t pt-6">
+          <div className="flex justify-end">
+            <LanguageToggle />
+          </div>
+          <SourceValueTable />
+          <RetentionSection />
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** In the language of the numbers, which may be another than the page's. */
+function RetentionSection() {
+  const { dir, lang } = useNumbersLanguage()
+  return (
+    <div dir={dir} lang={lang}>
+      <RetentionPanel />
     </div>
   )
 }

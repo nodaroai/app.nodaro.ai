@@ -1,48 +1,87 @@
 import { useState } from "react"
 import { money } from "@/ee/components/admin/journey/format"
+import { dayWords, signKept } from "@/ee/components/admin/numbers/format"
+import { useNumbersLanguage, type Words } from "@/ee/components/admin/numbers/language"
 import { useUserProfit } from "./api"
 import { PROFIT_PERIOD_LABELS } from "./format"
 import { Section, SectionState, Segmented, Stat } from "./section"
 import { ByKindTable, CreditsUsedBar, TrendBars } from "./profit-charts"
 import { PROFIT_PERIODS, type ProfitPeriod, type ProfitResponse } from "./types"
 
-const PERIOD_OPTIONS = PROFIT_PERIODS.map((value) => ({ value, label: PROFIT_PERIOD_LABELS[value] }))
-
 /** Cloud only: the page does not render it elsewhere. */
 export function ProfitSection({ userId }: { readonly userId: string }) {
+  const { say, dir, lang } = useNumbersLanguage()
   const [period, setPeriod] = useState<ProfitPeriod>("this-month")
   const q = useUserProfit(userId, period)
   return (
     <Section
       id="profit"
-      title="Profitability"
+      title={say({ en: "Profitability", he: "רווחיות" })}
       tone="green"
-      aside={<Segmented label="Profit period" value={period} options={PERIOD_OPTIONS} onChange={setPeriod} />}
+      dir={dir}
+      lang={lang}
+      aside={
+        <Segmented
+          label={say({ en: "Profit period", he: "תקופה" })}
+          value={period}
+          options={PROFIT_PERIODS.map((value) => ({ value, label: say(PROFIT_PERIOD_LABELS[value]) }))}
+          onChange={setPeriod}
+        />
+      }
     >
-      <SectionState isLoading={q.isLoading} error={q.error} unavailable={q.data?.unavailable}>
+      <SectionState isLoading={q.isLoading} error={q.error} ready={q.data !== undefined} isOtherPeriod={q.isPlaceholderData} unavailable={q.data?.unavailable} lang={lang}>
         {q.data && <ProfitBody p={q.data} />}
       </SectionState>
     </Section>
   )
 }
 
-function margin(p: ProfitResponse): string | null {
-  return p.netRevenue > 0 ? `${Math.round((p.profit / p.netRevenue) * 100)}% margin` : null
+/** The profit with the payment fees off, where they are known. */
+const afterFees = (p: ProfitResponse): number => p.profit - (p.fees ?? 0)
+
+function margin(p: ProfitResponse): Words | null {
+  if (p.netRevenue <= 0) return null
+  const pct = signKept(`${Math.round((afterFees(p) / p.netRevenue) * 100)}%`)
+  return { en: `${pct} margin`, he: `${pct} רווח` }
+}
+
+/** Whether what the app recorded of them is what the payment provider has. */
+function ProviderChip({ p }: { readonly p: ProfitResponse }) {
+  const { say, lang } = useNumbersLanguage()
+  if (!p.provider) return null
+  const m = (n: number) => signKept(money(n, p.currency))
+  const { matches, recorded, provider, until } = p.provider
+  const day = dayWords(until, lang)
+  return (
+    <p>
+      <span
+        className={`inline-block rounded-full px-3 py-1 text-sm font-medium ${
+          matches ? "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-200" : "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+        }`}
+      >
+        {matches
+          ? say({ en: `Matches the payment provider to the cent (${day})`, he: `תואם לספק התשלומים עד הסנט (${day})` })
+          : say({
+              en: `Does not match the payment provider: ${m(provider)} there, ${m(recorded)} here (${day})`,
+              he: `לא תואם לספק התשלומים: ${m(provider)} אצלו, ${m(recorded)} אצלנו (${day})`,
+            })}
+      </span>
+    </p>
+  )
 }
 
 function ProfitBody({ p }: { readonly p: ProfitResponse }) {
+  const { say } = useNumbersLanguage()
   const m = (n: number) => money(n, p.currency)
+  const left = margin(p)
+  const fees: Words = p.fees === null ? { en: "before payment fees", he: "לפני עמלות סליקה" } : { en: "after payment fees", he: "אחרי עמלות סליקה" }
   return (
     <div className="space-y-6">
+      <ProviderChip p={p} />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat label="They paid" value={m(p.revenue)} hint={p.refunds > 0 ? `${m(p.refunds)} refunded` : undefined} />
-        <Stat label="Cost to us" value={m(p.cost.total)} hint="What their jobs cost us in models" />
-        <Stat
-          label="Profit"
-          value={m(p.profit)}
-          tone={p.profit >= 0 ? "good" : "bad"}
-          hint={[margin(p), "before payment fees"].filter(Boolean).join(" · ")}
-        />
+        <Stat label={say({ en: "They paid", he: "שולם" })} value={m(p.revenue)} hint={p.refunds > 0 ? say({ en: `${m(p.refunds)} refunded`, he: `הוחזרו ${m(p.refunds)}` }) : undefined} />
+        <Stat label={say({ en: "Cost to us", he: "העלות לנו" })} value={m(p.cost.total)} hint={say({ en: "What their jobs cost us in models", he: "כמה עלו לנו המודלים של ההרצות" })} />
+        <Stat label={say({ en: "Profit", he: "רווח" })} value={m(afterFees(p))} tone={afterFees(p) >= 0 ? "good" : "bad"} hint={[left ? say(left) : null, say(fees)].filter(Boolean).join(" · ")} />
         <FreeCreditsStat p={p} />
       </div>
 
@@ -55,66 +94,81 @@ function ProfitBody({ p }: { readonly p: ProfitResponse }) {
 
       <TrendBars p={p} />
 
-      {(p.revenueUnverified > 0 || p.testPaymentsExcluded > 0 || p.truncated) && (
-        <ul className="space-y-1 text-xs text-muted-foreground">
-          {p.revenueUnverified > 0 && (
-            <li>
-              {m(p.revenueUnverified)} of what they paid is not proven to be a real (live) payment: no live payment was recorded for it (from before
-              payments were tracked, or the record was not written). It is counted above; the Payments list says which.
-            </li>
-          )}
-          {p.testPaymentsExcluded > 0 && <li>{p.testPaymentsExcluded} test payment(s) are left out.</li>}
-          {p.truncated && <li>The account has more records than one answer reads; the oldest are not counted.</li>}
-        </ul>
-      )}
+      <Notes p={p} />
     </div>
+  )
+}
+
+function Notes({ p }: { readonly p: ProfitResponse }) {
+  const { say } = useNumbersLanguage()
+  if (p.revenueUnverified === 0 && p.testPaymentsExcluded === 0 && !p.truncated) return null
+  const unverified = money(p.revenueUnverified, p.currency)
+  return (
+    <ul className="space-y-1 text-xs text-muted-foreground">
+      {p.revenueUnverified > 0 && (
+        <li>
+          {say({
+            en: `${unverified} of what they paid is not proven to be a real (live) payment: no live payment was recorded for it (from before payments were tracked, or the record was not written). It is counted above; the Payments list says which.`,
+            he: `${unverified} ממה ששולם לא הוכחו כתשלום אמיתי: לא נרשם להם תשלום אמיתי (הם מלפני המעקב, או שהרישום לא נכתב). הם נספרים למעלה; ברשימת התשלומים כתוב אילו.`,
+          })}
+        </li>
+      )}
+      {p.testPaymentsExcluded > 0 && <li>{say({ en: `${p.testPaymentsExcluded} test payment(s) are left out.`, he: `${p.testPaymentsExcluded} תשלומי בדיקה לא נספרים.` })}</li>}
+      {p.truncated && <li>{say({ en: "The account has more records than one answer reads; the oldest are not counted.", he: "יש בחשבון יותר רשומות ממה שנקרא בפעם אחת; הישנות ביותר לא נספרות." })}</li>}
+    </ul>
   )
 }
 
 /** What their free credits cost; for an account that has not paid, all of it, said plainly. */
 function FreeCreditsStat({ p }: { readonly p: ProfitResponse }) {
-  if (p.freeCreditCostBasis === "not-paid-yet") {
-    return <Stat label="Free credits cost us" value={money(p.freeCreditCost, p.currency)} hint="All of it: they have not paid yet" />
-  }
-  return <Stat label="Free credits cost us" value={money(p.freeCreditCost, p.currency)} hint="An approximation: what their jobs before their first payment cost us" />
+  const { say } = useNumbersLanguage()
+  const hint: Words =
+    p.freeCreditCostBasis === "not-paid-yet"
+      ? { en: "All of it: they have not paid yet", he: "הכול: עוד לא היה תשלום" }
+      : { en: "An approximation: what their jobs before their first payment cost us", he: "הערכה: כמה עלו לנו ההרצות שלפני התשלום הראשון" }
+  return <Stat label={say({ en: "Free credits cost us", he: "הקרדיטים החינמיים עלו לנו" })} value={money(p.freeCreditCost, p.currency)} hint={say(hint)} />
+}
+
+/** When the fees were read, in the reader's language; the server's own words are English. */
+function feesNote(p: ProfitResponse, lang: "en" | "he"): string {
+  if (lang === "en") return p.feesNote
+  if (p.fees === null) return "העמלות נקראות מספק התשלומים פעם בלילה. הן עוד לא כאן."
+  return p.provider ? `נכון ל־${dayWords(p.provider.until, "he")}. עמלה של תשלום מאוחר יותר מתווספת בלילה שאחריו.` : "עמלה של תשלום חדש מתווספת בלילה שאחריו."
 }
 
 function LineByLine({ p }: { readonly p: ProfitResponse }) {
+  const { say, lang } = useNumbersLanguage()
   const m = (n: number) => money(n, p.currency)
-  const rows: readonly { readonly label: string; readonly value: string; readonly note?: string; readonly sign: "+" | "-" }[] = [
-    { label: "They paid", value: m(p.revenue), sign: "+" },
-    {
-      label: "Payment fees",
-      value: p.fees === null ? "not recorded" : m(p.fees),
-      note: p.fees === null ? p.feesNote : undefined,
-      sign: "-",
-    },
-    { label: "Models for jobs that worked", value: m(p.cost.succeeded), sign: "-" },
-    { label: "Models for jobs that failed", value: m(p.cost.failed), sign: "-" },
-    ...(p.cost.open > 0 ? [{ label: "Models for jobs still running", value: m(p.cost.open), sign: "-" as const }] : []),
-    { label: "Refunds", value: m(p.refunds), sign: "-" },
+  const rows: readonly { readonly key: string; readonly label: Words; readonly value: string; readonly note?: string; readonly sign: "+" | "-" }[] = [
+    { key: "paid", label: { en: "They paid", he: "שולם" }, value: m(p.revenue), sign: "+" },
+    { key: "fees", label: { en: "Payment fees", he: "עמלות סליקה" }, value: p.fees === null ? say({ en: "not known yet", he: "עוד לא ידוע" }) : m(p.fees), note: feesNote(p, lang), sign: "-" },
+    { key: "succeeded", label: { en: "Models for jobs that worked", he: "מודלים של הרצות שהצליחו" }, value: m(p.cost.succeeded), sign: "-" },
+    { key: "failed", label: { en: "Models for jobs that failed", he: "מודלים של הרצות שנכשלו" }, value: m(p.cost.failed), sign: "-" },
+    ...(p.cost.open > 0 ? [{ key: "open", label: { en: "Models for jobs still running", he: "מודלים של הרצות שעוד רצות" }, value: m(p.cost.open), sign: "-" as const }] : []),
+    { key: "refunds", label: { en: "Refunds", he: "החזרים" }, value: m(p.refunds), sign: "-" },
   ]
   return (
     <div className="rounded-lg border bg-background">
-      <h3 className="border-b px-4 py-2.5 text-sm font-semibold">The real cost, line by line</h3>
+      <h3 className="border-b px-4 py-2.5 text-sm font-semibold">{say({ en: "The real cost, line by line", he: "העלות האמיתית, שורה אחרי שורה" })}</h3>
       <dl className="divide-y text-sm">
         {rows.map((r) => (
-          <div key={r.label} className="flex items-baseline justify-between gap-4 px-4 py-2">
+          <div key={r.key} className="flex items-baseline justify-between gap-4 px-4 py-2">
             <dt>
               <span className="me-2 inline-block w-3 font-mono text-muted-foreground">{r.sign === "+" ? "" : "−"}</span>
-              {r.label}
+              {say(r.label)}
               {r.note && <span className="block ps-5 text-xs text-muted-foreground">{r.note}</span>}
             </dt>
-            <dd className="font-mono tabular-nums">{r.value}</dd>
+            <dd className="tabular-nums">{r.value}</dd>
           </div>
         ))}
         <div className="flex items-baseline justify-between gap-4 px-4 py-2.5 font-semibold">
           <dt>
-            <span className="me-2 inline-block w-3 font-mono">=</span>Real profit
-            {p.fees === null && <span className="block ps-5 text-xs font-normal text-muted-foreground">Before payment fees</span>}
+            <span className="me-2 inline-block w-3 font-mono">=</span>
+            {say({ en: "Real profit", he: "הרווח האמיתי" })}
+            {p.fees === null && <span className="block ps-5 text-xs font-normal text-muted-foreground">{say({ en: "Before payment fees", he: "לפני עמלות סליקה" })}</span>}
           </dt>
-          <dd className={`font-mono tabular-nums ${p.profit >= 0 ? "text-green-700 dark:text-green-400" : "text-red-700 dark:text-red-400"}`}>
-            {m(p.fees === null ? p.profit : p.profit - p.fees)}
+          <dd className={`tabular-nums ${afterFees(p) >= 0 ? "text-green-700 dark:text-green-400" : "text-red-700 dark:text-red-400"}`}>
+            <span dir="ltr">{m(afterFees(p))}</span>
           </dd>
         </div>
       </dl>

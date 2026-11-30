@@ -27,6 +27,8 @@ export async function handleMcpRequest(
   server: McpServer | Server,
   request: FastifyRequest,
   reply: FastifyReply,
+  /** `quiet`: the route writes its own line of what was asked for. */
+  { quiet = false }: { readonly quiet?: boolean } = {},
 ): Promise<void> {
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: undefined, // stateless — each request is independent
@@ -46,7 +48,7 @@ export async function handleMcpRequest(
   // Log the JSON-RPC method + tool name (if any) before handing off to the
   // transport. Lets us trace per-client behaviour in Railway when something
   // breaks (e.g. Cursor cancelling generate_image without a clear cause).
-  try {
+  if (!quiet) try {
     const body = request.body as Record<string, unknown> | undefined
     const method = typeof body?.method === "string" ? body.method : undefined
     const params = body?.params as Record<string, unknown> | undefined

@@ -1,6 +1,8 @@
 import { config, hasAdmin, hasCredits, isCloud, isMultiUser } from "./lib/config.js"
 import { buildApp } from "./app.js"
 import { startCommunityReaperCron } from "./ee/services/community/reaper.js"
+import { startAnalyticsCron } from "./ee/analytics/cron.js"
+import { startWeeklyCron } from "./ee/analytics/weekly/run.js"
 import { startCleanupCron } from "./ee/billing/cleanup-cron.js"
 import { releaseVideoRouteLeases } from "./ee/billing/video-route-watch.js"
 // Registers the routed-node estimators the price table prices a routed node with (every process that estimates).
@@ -137,6 +139,10 @@ async function main() {
   // Start billing cleanup cron jobs (cloud edition only)
   if (hasCredits()) {
     startCleanupCron()
+    // The customer numbers, once a night (production only).
+    startAnalyticsCron()
+    // What users did in the week, every Monday morning (production only).
+    startWeeklyCron()
   }
 
   // External-call reconciliation sweep — ALL editions (audit B2 / decision

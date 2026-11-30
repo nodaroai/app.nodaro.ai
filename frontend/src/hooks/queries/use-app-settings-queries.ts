@@ -44,6 +44,8 @@ export interface AppSettings {
   readonly notify_credits_digest_enabled?: boolean
   readonly notify_credit_purchases_enabled?: boolean
   readonly notify_auto_recharge_enabled?: boolean
+  readonly notify_weekly_summary_enabled?: boolean
+  readonly notify_weekly_summary_language?: "en" | "he"
   readonly notify_slack_webhook_url?: string
   /** Whether a model losing money on every run is switched off automatically (Cloud-only). Absent row reads as true. */
   readonly cost_shortfall_auto_pause_enabled?: boolean
@@ -107,6 +109,8 @@ async function fetchAppSettings(): Promise<AppSettings> {
     notify_credits_digest_enabled: (settings.notify_credits_digest_enabled as boolean | undefined) ?? true,
     notify_credit_purchases_enabled: (settings.notify_credit_purchases_enabled as boolean | undefined) ?? true,
     notify_auto_recharge_enabled: (settings.notify_auto_recharge_enabled as boolean | undefined) ?? true,
+    notify_weekly_summary_enabled: (settings.notify_weekly_summary_enabled as boolean | undefined) ?? true,
+    notify_weekly_summary_language: settings.notify_weekly_summary_language === "en" ? "en" : "he",
     notify_slack_webhook_url: (settings.notify_slack_webhook_url as string | undefined) ?? "",
     admin_messages_daily_limit: (settings.admin_messages_daily_limit as number | undefined) ?? 50,
   }

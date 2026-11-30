@@ -8,6 +8,8 @@ const fake = vi.hoisted(() => {
     /** table → answer for a select; a function sees the call. */
     tables: new Map<string, (call: Call) => Result>(),
     calls: [] as Call[],
+    /** What the database answers of the payment provider's money (analytics_person_money). */
+    provider: { data: null, error: { code: "PGRST202", message: "no function" } } as Result,
   }
   function from(table: string) {
     const call: Call = { table, columns: "", head: false, filters: [], range: null }
@@ -35,10 +37,10 @@ const fake = vi.hoisted(() => {
     builder.then = (resolve: (r: Result) => unknown, reject: (e: unknown) => unknown) => Promise.resolve(answer()).then(resolve, reject)
     return builder
   }
-  return { state, supabase: { from } }
+  return { state, supabase: { from, rpc: async () => state.provider } }
 })
 
-const admin = vi.hoisted(() => ({ allow: true }))
+const admin = vi.hoisted(() => ({ allow: true, auth: "jwt" }))
 const edition = vi.hoisted(() => ({ credits: true }))
 const stripe = vi.hoisted(() => ({ list: vi.fn(), customer: "cus_A1" as string | null }))
 
@@ -58,6 +60,9 @@ const USER = "33333333-3333-4333-8333-333333333333"
 
 async function build(): Promise<FastifyInstance> {
   const app = Fastify()
+  app.addHook("onRequest", async (req) => {
+    Object.assign(req, { authKind: admin.auth })
+  })
   await app.register(adminUserMoneyRoutes)
   await app.ready()
   return app
@@ -78,6 +83,7 @@ describe("admin user money routes", () => {
   beforeEach(async () => {
     fake.state.tables.clear()
     fake.state.calls.length = 0
+    fake.state.provider = { data: null, error: { code: "PGRST202", message: "no function" } }
     admin.allow = true
     edition.credits = true
     stripe.list.mockReset()
@@ -97,7 +103,17 @@ describe("admin user money routes", () => {
     await community.close()
   })
 
+  it.each(["api_token", "app_token", "internal"])("answers no person's money to an admin's %s", async (auth) => {
+    admin.auth = auth
+    for (const path of ["profit", "purchases"]) {
+      const res = await app.inject({ method: "GET", url: `/v1/admin/users/${USER}/${path}` })
+      expect([path, res.statusCode, res.json().error.code]).toEqual([path, 403, "in_app_only"])
+    }
+    admin.auth = "jwt"
+  })
+
   describe("GET /v1/admin/users/:id/profit", () => {
+
     it("refuses a non-admin", async () => {
       admin.allow = false
       expect((await app.inject({ method: "GET", url: `/v1/admin/users/${USER}/profit` })).statusCode).toBe(403)
@@ -132,6 +148,27 @@ describe("admin user money routes", () => {
       expect(fake.state.calls.some((c) => c.table === "visitor_sessions")).toBe(false)
       const start = fake.state.calls.find((c) => c.table === "journey_events" && c.filters.some(([op]) => op === "like"))!
       expect(start.filters).toContainEqual(["not", "once_key", "like"])
+    })
+
+    it("takes the fees from what Stripe itself has, and says whether the payments are the same there", async () => {
+      knownUser()
+      fake.state.tables.set("transactions", () => ({
+        data: [{ id: "t1", stripe_transaction_id: "pi_live", type: "topup", amount_usd: "20.00", credits_granted: 2000, tier: null, status: "completed", created_at: day(1), receipt_url: null }],
+        error: null,
+      }))
+      const until = new Date().toISOString()
+      const row = { currency: "usd", paid_minor: 2000, returned_minor: 0, fees_minor: 88, net_minor: 1912 }
+      fake.state.provider = { data: { until, period: [row], all: [row] }, error: null }
+      const body = (await app.inject({ method: "GET", url: `/v1/admin/users/${USER}/profit?period=this-month` })).json()
+      expect(body).toMatchObject({ revenue: 20, fees: 0.88, profitExcludesFees: true, provider: { until, recorded: 20, provider: 20, matches: true } })
+      expect(body.feesNote).toContain(until.slice(0, 10))
+    })
+
+    it("answers without the fees when they cannot be read", async () => {
+      knownUser()
+      const body = (await app.inject({ method: "GET", url: `/v1/admin/users/${USER}/profit?period=this-month` })).json()
+      expect(body).toMatchObject({ fees: null, provider: null })
+      expect(body.feesNote).toContain("not here yet")
     })
 
     it("counts a refund and a payment with no step, flagging the unproven revenue", async () => {

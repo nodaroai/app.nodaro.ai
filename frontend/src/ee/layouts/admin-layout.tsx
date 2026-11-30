@@ -53,6 +53,8 @@ import {
   OctagonAlert,
   Route,
   Filter,
+  CalendarDays,
+  ChartNoAxesCombined,
 } from "lucide-react"
 import { useAdminComplaintCount } from "@/ee/hooks/queries/use-admin-complaints-queries"
 import { Button } from "@/components/ui/button"
@@ -65,6 +67,7 @@ import {
 } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/hooks/use-auth"
+import { useBillingSurface } from "@/hooks/use-billing-surface"
 import { hasCredits, hasOrganizations, isCloud, isFeatureEnabled } from "@/lib/edition"
 
 const STORAGE_KEY = "nodaro-admin-sidebar-collapsed"
@@ -79,6 +82,8 @@ const ADMIN_NAV = [
   { href: "/admin/live-usage", label: "Live usage", icon: Gauge },
   { href: "/admin/site-analytics", label: "Site Analytics", icon: TrendingUp },
   { href: "/admin/journey-funnel", label: "Funnel", icon: Filter },
+  ...(hasCredits() ? [{ href: "/admin/numbers", label: "Numbers", icon: ChartNoAxesCombined }] : []),
+  ...(hasCredits() ? [{ href: "/admin/weekly", label: "Weekly summary", icon: CalendarDays }] : []),
   ...(isCloud() ? [{ href: "/admin/header-versions", label: "Header versions", icon: PanelTop }] : []),
   { href: "/admin/alerts", label: "Alerts", icon: Bell },
   { href: "/admin/models", label: "Models", icon: Cpu },
@@ -142,7 +147,12 @@ function useHeldJobCount(enabled: boolean): number {
   return data ?? 0
 }
 
+/** The company's money and customers: not shown where a deployment pays for everybody, as on the Users page. */
+const COMPANY_NUMBERS: ReadonlySet<string> = new Set(["/admin/numbers", "/admin/weekly"])
+
 export default function AdminLayout() {
+  const { surface } = useBillingSurface()
+  const nav = surface.deploymentPayer === true ? ADMIN_NAV.filter((item) => !COMPANY_NUMBERS.has(item.href)) : ADMIN_NAV
   const location = useLocation()
   const pathname = location.pathname
   const navigate = useNavigate()
@@ -163,6 +173,13 @@ export default function AdminLayout() {
       setCollapsed(stored === "true")
     }
     setMounted(true)
+  }, [])
+
+  // Every admin page names people, so a session recording shows none of it: the
+  // frame is masked below, and here the dialogs and menus that open outside it.
+  useEffect(() => {
+    document.body.setAttribute("data-clarity-mask", "true")
+    return () => document.body.removeAttribute("data-clarity-mask")
   }, [])
 
   // Close mobile menu on route change
@@ -201,7 +218,7 @@ export default function AdminLayout() {
 
   return (
     <TooltipProvider delayDuration={0}>
-      <div className="flex h-screen overflow-hidden bg-background">
+      <div className="flex h-screen overflow-hidden bg-background" data-clarity-mask="true">
         {/* Mobile overlay */}
         {mobileMenuOpen && (
           <div
@@ -272,7 +289,7 @@ export default function AdminLayout() {
 
           {/* Navigation */}
           <nav className="flex-1 min-h-0 overflow-y-auto px-2 py-3 flex flex-col gap-1">
-            {ADMIN_NAV.map((item) => {
+            {nav.map((item) => {
               const isActive =
                 item.href === "/admin"
                   ? pathname === "/admin"
