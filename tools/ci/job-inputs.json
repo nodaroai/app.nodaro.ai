@@ -247,6 +247,8 @@
     "migrations": {
       "job": "migration-behavior",
       "inputs": [
+        "backend/scripts/build-deferred-indexes.mjs",
+        "backend/scripts/lib/deferred-indexes.mjs",
         "backend/scripts/orgs-billing-concurrency.mjs",
         "backend/scripts/run-migrations.mjs",
         "backend/scripts/verify-catalog-favorites-cap-concurrency.mjs",
@@ -257,6 +259,7 @@
         "backend/scripts/verify-subscription-claim-concurrency.mjs",
         "backend/scripts/verify-video-route-credit-concurrency.mjs",
         "backend/scripts/verify-yearly-monthly-credits-concurrency.mjs",
+        "supabase/deferred-indexes/**",
         "supabase/migrations/**",
         "supabase/tests/**"
       ]
