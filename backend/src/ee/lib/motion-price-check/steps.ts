@@ -105,6 +105,8 @@ function llmCall(rest: readonly string[]): Named | null {
   const [step, scope] = rest
   if (step === undefined || !LLM_STEP.test(step)) return null
   if (step === "photo-labels") return named("Photo labels", "labels", "first", roleOf(scope))
+  // What a person keeping their own face wears on the head, read from their own photo: quoted with the references.
+  if (step === "worn-items") return named("Worn items", "labels", "first", roleOf(scope))
   const known = LLM_STEPS.get(step)
   return known ? named(known[0], known[1]) : named(`LLM call (${step})`, "other")
 }
@@ -204,6 +206,7 @@ interface Kept {
 const KEPT: ReadonlyMap<string, Kept> = new Map<string, Kept>([
   ["reference-sheet", { name: "Reference sheet (kept)", lines: () => ["references"] }],
   ["photo-labels", { name: "Photo labels (kept)", lines: () => ["references"] }],
+  ["worn-items", { name: "Worn items (kept)", lines: () => ["references"] }],
   ["clip-body-picture", { name: "Body from the clip — picture (kept)", lines: () => ["references"] }],
   ["styled-picture", { name: "Styled role picture (kept)", lines: () => ["styleRefs"] }],
   ["vocals", { name: "Vocals split (kept vocals)", lines: () => ["referenceAudio"] }],

@@ -12954,7 +12954,7 @@ export type SheetLayout<K extends SheetKind = SheetKind> = (typeof SHEET_LAYOUTS
 export const LLM_INPUTS = ["clip", "rolePhotos", "references", "extraPrompt"] as const
 export type LlmInput = (typeof LLM_INPUTS)[number]
 /** The steps a run may go on without (`skippedSteps[].step`). */
-export const SKIPPABLE_STEPS = ["face-mesh", "photo-labels", "head-crop", "reference-sheet", "engine-prompt", "scene-description", "clip-body", "style-refs"] as const
+export const SKIPPABLE_STEPS = ["face-mesh", "photo-labels", "head-crop", "reference-sheet", "engine-prompt", "scene-description", "clip-body", "style-refs", "worn-items"] as const
 export type SkippableStep = (typeof SKIPPABLE_STEPS)[number]
 export const SKIP_REASONS = ["failed", "timed_out", "frame_count_mismatch", "invalid_output", "too_long", "unavailable", "no_face", "no_frame"] as const
 export type SkipReason = (typeof SKIP_REASONS)[number]
