@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 
 const h = vi.hoisted(() => ({ getAuthHeaders: vi.fn(async () => ({ Authorization: "Bearer t" })) }))
 vi.mock("@/lib/api", () => ({ getAuthHeaders: h.getAuthHeaders }))
+vi.mock("@/hooks/use-billing-surface", () => ({ useBillingSurface: () => ({ surface: { deploymentPayer: false }, isLoading: false }) }))
 
 import AdminOrganizationsPage from "../page"
 
@@ -152,9 +153,9 @@ describe("the platform-admin organizations queue", () => {
     expect(await screen.findByText("Nothing is waiting for review.")).toBeInTheDocument()
   })
 
-  it("does not offer anything that would read another organization's insides", async () => {
+  it("offers nothing that manages an organization, and without the customer numbers nothing that opens one", async () => {
     // A platform admin decides whether an organization may operate here.
-    // Members, settings and workflows belong to the people who run it.
+    // Settings and what its people make belong to the people who run it.
     renderPage()
     const table = await screen.findByRole("table")
     const headers = within(table)

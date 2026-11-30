@@ -239,6 +239,8 @@ here for each one anyway.
 | `PLATFORM_OWNER_EMAIL` | `""` | Business/Cloud — the super_admin no other admin can demote; empty = none |
 | `PLATFORM_OPERATOR_EMAILS` | `""` | Comma-separated emails allowed to reach the **money** admin routes (credit grants, tier/role changes, model pricing and cost settings) on a deployment that sets `billing.payerAccount`. Those routes additionally require a non-federated account, so an identity the deployment's own SSO provider asserts can never reach them — and on such a deployment an SSO assertion for an address on this list is refused rather than newly linked, so the operator account cannot become federated and lock itself out (an operator account already linked to the provider is unaffected). Empty falls back to `PLATFORM_OWNER_EMAIL`; empty with no owner closes the money routes to everyone. Inert on deployments with no payer account. |
 | `SITE_ANALYTICS_SERVICE_ACCOUNT_JSON` · `SITE_ANALYTICS_GA4_PROPERTY_ID` · `SITE_ANALYTICS_SEARCH_CONSOLE_SITE` | `""` (the page explains the setup) | Business/Cloud — the admin panel's **Site Analytics** page: the site's Google Analytics traffic and Search Console search data, read on the server so every admin sees them without a Google login. In order: the key file of a Google service account (the JSON as downloaded, or its base64), the GA4 property **number** (not the `G-…` measurement id), and the Search Console site as Search Console names it (`sc-domain:example.com` or `https://example.com/`). One-time setup: turn on the Google Analytics Data API and the Google Search Console API in the service account's project, add its email as a **Viewer** on the GA4 property, and add it as a user (Restricted is enough) on the Search Console site. Read on first use, so a wrong value shows on the page instead of stopping the API |
+| `ANALYTICS_WAREHOUSE_SERVICE_ACCOUNT_JSON` · `ANALYTICS_WAREHOUSE_PROJECT_ID` · `ANALYTICS_WAREHOUSE_DATASET` · `ANALYTICS_WAREHOUSE_LOCATION` | `""` (nothing is copied) · `""` (the key's own project) · `analytics` · `EU` | Cloud only — the BigQuery dataset the nightly run copies the customer numbers' rows to: see [Customer numbers (Cloud)](#customer-numbers-cloud). In order: the key file of a Google service account (the JSON as downloaded, or its base64), the Google Cloud project's id, the dataset's name (lower case letters, digits and `_`), and where it is kept (`EU`, `US` or a region such as `europe-west1`), which cannot be changed once it exists. The numbers themselves need none of these. Read on first use, so a wrong value shows on Admin → Numbers instead of stopping the API |
+| `CLARITY_EXPORT_TOKEN` | `""` (not read) | Cloud only — Microsoft Clarity's own daily totals, beside the customer numbers: the Data Export API token of the site's project (Clarity → Settings → Data Export; a project admin makes it). Four of the ten requests a day are used, once a night; nobody is named in them |
 | `GA4_MEASUREMENT_ID` · `GA4_API_SECRET` | `""` (nothing is sent) | Cloud only — purchases in the site's Google Analytics. Every settled Stripe payment (a plan's first payment, its renewals and plan changes, a credit pack, a credit load, an auto-recharge) is sent to GA4 as a `purchase` through the Measurement Protocol, once per payment, with the account's internal id as the GA user id, and — when the checkout started in the browser — joined to the visit that started it (the visit's GA ids, and the country and device type of the browser that opened the checkout, are kept on the Stripe payment). Each purchase is stamped with the time Stripe settled it, so a late webhook still lands on the right day (up to GA4's 72-hour limit). A browser checkout that arrives without the GA ids still goes ahead, and the server logs a warning naming the page it came from: its purchase reaches GA4 under a stand-in id and shows as Unassigned. In order: the GA4 measurement id (`G-…`), and a Measurement Protocol API secret of that web stream (GA Admin → Data streams → the stream → Measurement Protocol API secrets). Both are needed; either empty, or a malformed id, sends nothing. Test-mode payments are never sent |
 | `EXTERNAL_SSO_PROVIDERS` | `""` (SSO off) | Trusted external identity providers, as inline JSON or `@/path/to/file.json`. Unset ⇒ no SSO button (`GET /v1/sso/providers` answers an empty list) and every per-provider route answers `404 unknown_provider`. A malformed value **fails the boot loud** (never silently disables auth). Shape + linking rules: [External SSO](./sso.md) |
 | `EXTERNAL_SSO_LINK_EXISTING` | `false` | Whether a verified-email assertion may link to a **pre-existing** account not already SSO-linked. Default `false` is takeover-safe; `true` links only when the IdP also asserts a verified email. One account is outside the flag: a deployment's own `billing.payerAccount` links on its first verified assertion either way. See [External SSO](./sso.md#account-linking-rules) |
@@ -2938,6 +2940,39 @@ the longest queue timeout an admin can set plus 30 minutes. Not yet extended:
 the editor's own wait on a component it runs from the canvas (30 minutes, or
 the server's limit for a long render inside) does not yet grow by the time the
 component waits in line — a later editor update brings that.
+
+### Customer numbers (Cloud)
+
+The admin panel's [customer numbers](./features/customer-numbers.md) are counted
+every night at 02:30 UTC and the weekly summary is written on Mondays at 08:00
+(Asia/Jerusalem), both on one process and only on the install named `production` where
+scheduled work runs: set `RUNTIME_ENV=production` (on Railway the environment's own name
+says it) and leave `SCHEDULE_TRIGGERS_ENABLED` on. Anywhere else that shares the database
+they are read and never made, and cannot be started by hand either; where one account pays
+for everybody (`billing.payerAccount`) there are none. They need the
+migrations, a live Stripe key for the money (a test-mode key is skipped, with the reason
+in the night's log) and nothing else. Each part below is optional, and Admin → Numbers
+says which are connected:
+
+- **The warehouse** (BigQuery). Create a Google Cloud project, turn on the BigQuery
+  API, and create a service account with two roles and no others: **BigQuery Data
+  Editor** (on a dataset made beforehand; or on the project, where the first night makes
+  the dataset) and **BigQuery Job User** (on the project). Set its key in
+  `ANALYTICS_WAREHOUSE_SERVICE_ACCOUNT_JSON`. The first night counts every day and
+  copies the whole history, later ones the rows that may still change; another project,
+  dataset or location is copied whole again. What is copied, why, for how
+  long, and how an account is forgotten is in the
+  [design note](./design/customer-numbers.md#what-may-leave-and-what-may-not).
+- **The recording tool's totals**: `CLARITY_EXPORT_TOKEN`.
+- **The mailing tool**: with `LOOPS_API_KEY`, each night tells Loops a customer's
+  segment, only of accounts that agreed to marketing messages and that Loops has as
+  subscribed contacts. The four contact properties are made the first time.
+- **The team channel**: the weekly summary is posted to the Slack webhook of Admin →
+  Settings → Notifications, where it can be switched off and its language chosen. It
+  is worded through the models the product already uses; with none set up it is in the
+  app's own words.
+- **An administrator's assistant**: `POST /v1/admin/mcp`, with a numbers key made on
+  Admin → Numbers, which opens nothing else. It does not need `MCP_ENABLED`.
 
 ### Plugin daemon host (Cloud)
 

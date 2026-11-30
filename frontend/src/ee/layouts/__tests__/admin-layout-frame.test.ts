@@ -13,7 +13,12 @@ const source = readFileSync(join(__dirname, "..", "admin-layout.tsx"), "utf8")
 
 describe("admin frame", () => {
   it("never lets the document scroll", () => {
-    expect(source).toContain(`<div className="flex h-screen overflow-hidden bg-background">`)
+    expect(source).toMatch(/<div className="flex h-screen overflow-hidden bg-background"[ >]/)
+  })
+
+  it("shows nothing in a session recording, the dialogs that open outside it too", () => {
+    expect(source).toMatch(/<div className="flex h-screen [^"]*" data-clarity-mask="true">/)
+    expect(source).toContain(`document.body.setAttribute("data-clarity-mask", "true")`)
   })
 
   it("scrolls the sidebar menu inside the sidebar", () => {

@@ -27,6 +27,8 @@ const CONFIG = {
   creditsDigestEnabled: true,
   creditPurchasesEnabled: true,
   autoRechargeAlertsEnabled: true,
+  weeklySummaryEnabled: true,
+  weeklySummaryLanguage: "he" as const,
   slackWebhookUrl: "https://hooks.slack.com/services/T0/B0/secret",
 }
 const once = { claimOnce: vi.fn(async () => true) }

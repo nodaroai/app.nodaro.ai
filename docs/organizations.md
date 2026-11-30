@@ -316,9 +316,21 @@ about their existence.
 | `GET` | `/v1/admin/orgs/:id` | platform admin | One organization, same shape. |
 | `PATCH` | `/v1/admin/orgs/:id` | platform admin | `{ status: "active" | "suspended" }`. Approving a `pending` organization and restoring a suspended one are the same call. |
 
-The surface stops there on purpose. A platform administrator decides whether
-an organization may **operate** on the instance; renaming it, reading its
-members and changing its settings belong to the people who run it.
+The surface changes nothing else on purpose. A platform administrator decides
+whether an organization may **operate** on the instance; renaming it and changing
+its settings belong to the people who run it.
+
+On Nodaro Cloud a platform administrator signed in to the app can also read an
+organization as a customer. These two answer an admin's browser session only,
+never an API key or an app's token, and are not part of the public API:
+
+| Method | Path | What it answers |
+|--------|------|-----------------|
+| `GET` | `/v1/admin/organizations` | Every organization in one line: seats, seats in use, credits spent in the last 30 days, credits left. |
+| `GET` | `/v1/admin/organizations/:id` | One of them: members and their roles, who was active and when, seats in use, spend, workspaces with their budgets, credits and a health score with its reasons. |
+
+A seat is in use when its member ran something or visited in the last 30 days.
+They show counts: nothing that people in the organization made, wrote or uploaded.
 
 ## Budgets and credits
 

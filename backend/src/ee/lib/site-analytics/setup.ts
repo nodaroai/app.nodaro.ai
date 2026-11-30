@@ -30,34 +30,36 @@ export interface SiteAnalyticsSetup {
   readonly problems: readonly string[]
 }
 
-const KEY_FILE_PROBLEM =
-  "SITE_ANALYTICS_SERVICE_ACCOUNT_JSON is not a service account key file. Paste the JSON Google downloads for the key (or its base64)."
-const RSA_KEY_PROBLEM =
-  "SITE_ANALYTICS_SERVICE_ACCOUNT_JSON holds a key in the older RSA format. Create a new JSON key for the service account in Google Cloud and paste that file unchanged."
+const KEY_VARIABLE = "SITE_ANALYTICS_SERVICE_ACCOUNT_JSON"
+const keyFileProblem = (variable: string): string =>
+  `${variable} is not a service account key file. Paste the JSON Google downloads for the key (or its base64).`
+const rsaKeyProblem = (variable: string): string =>
+  `${variable} holds a key in the older RSA format. Create a new JSON key for the service account in Google Cloud and paste that file unchanged.`
 const PKCS8_HEADER = "-----BEGIN PRIVATE KEY-----"
 const PKCS8_FOOTER = "-----END PRIVATE KEY-----"
 
-function keyFileText(raw: string): string | null {
+/** The key file's JSON, pasted as it is or as its base64; null when it is neither. */
+export function keyFileText(raw: string): string | null {
   if (raw.startsWith("{")) return raw
   const decoded = Buffer.from(raw, "base64").toString("utf8").trim()
   return decoded.startsWith("{") ? decoded : null
 }
 
-/** The key file as pasted, or its base64 — a one-line variable often holds it that way. */
-export function parseServiceAccount(raw: string): ServiceAccountParse {
+/** The key file as pasted, or its base64 — a one-line variable often holds it that way. `variable` is the one a problem names. */
+export function parseServiceAccount(raw: string, variable: string = KEY_VARIABLE): ServiceAccountParse {
   const text = keyFileText(raw.trim())
-  if (!text) return { ok: false, problem: KEY_FILE_PROBLEM }
+  if (!text) return { ok: false, problem: keyFileProblem(variable) }
   let file: unknown
   try {
     file = JSON.parse(text)
   } catch {
-    return { ok: false, problem: KEY_FILE_PROBLEM }
+    return { ok: false, problem: keyFileProblem(variable) }
   }
   const { client_email: email, private_key: key } = (file ?? {}) as { client_email?: unknown; private_key?: unknown }
-  if (typeof email !== "string" || !email.includes("@") || typeof key !== "string") return { ok: false, problem: KEY_FILE_PROBLEM }
-  if (key.includes("BEGIN RSA PRIVATE KEY")) return { ok: false, problem: RSA_KEY_PROBLEM }
+  if (typeof email !== "string" || !email.includes("@") || typeof key !== "string") return { ok: false, problem: keyFileProblem(variable) }
+  if (key.includes("BEGIN RSA PRIVATE KEY")) return { ok: false, problem: rsaKeyProblem(variable) }
   // Google's key files hold a PKCS#8 key; anything else would only fail later, when signing.
-  if (!key.includes(PKCS8_HEADER) || !key.includes(PKCS8_FOOTER)) return { ok: false, problem: KEY_FILE_PROBLEM }
+  if (!key.includes(PKCS8_HEADER) || !key.includes(PKCS8_FOOTER)) return { ok: false, problem: keyFileProblem(variable) }
   // A key whose newlines arrived escaped ("\\n" after parsing) would not import.
   const privateKey = key.includes("\n") ? key : key.replace(/\\n/g, "\n")
   return { ok: true, account: { clientEmail: email.trim(), privateKey } }
@@ -109,7 +111,7 @@ const orProblem =
 
 export function resolveSetup(env: SiteAnalyticsEnv): SiteAnalyticsSetup {
   // The key file's own reason (an RSA key, a missing email…) is the one the admin reads.
-  const account = readVariable<ServiceAccount>("SITE_ANALYTICS_SERVICE_ACCOUNT_JSON", env.serviceAccountJson, (raw) => {
+  const account = readVariable<ServiceAccount>(KEY_VARIABLE, env.serviceAccountJson, (raw) => {
     const parsed = parseServiceAccount(raw)
     return parsed.ok ? { value: parsed.account } : { problem: parsed.problem }
   })

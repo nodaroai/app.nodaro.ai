@@ -441,6 +441,27 @@ export const envSchema = z.object({
   SITE_ANALYTICS_GA4_PROPERTY_ID: z.string().default(""),
   SITE_ANALYTICS_SEARCH_CONSOLE_SITE: z.string().default(""),
   /**
+   * The analytics warehouse (Cloud): the BigQuery dataset the nightly run
+   * copies to what the data map allows (`ee/analytics/warehouse/data-map.ts`).
+   * A Google service account's key file (JSON, or its base64) that may run
+   * jobs in the project and edit the dataset; the project (empty = the key's
+   * own); the dataset's name; where it is kept (`EU`, `US` or a region),
+   * which cannot be changed once it exists. No key = nothing is copied; the
+   * numbers themselves do not need it. Parsed on first use in
+   * `ee/analytics/warehouse/setup.ts`, never here, so a bad value cannot stop
+   * the server.
+   */
+  ANALYTICS_WAREHOUSE_SERVICE_ACCOUNT_JSON: z.string().default(""),
+  ANALYTICS_WAREHOUSE_PROJECT_ID: z.string().default(""),
+  ANALYTICS_WAREHOUSE_DATASET: z.string().default("analytics"),
+  ANALYTICS_WAREHOUSE_LOCATION: z.string().default("EU"),
+  /**
+   * Microsoft Clarity's own totals (Cloud): the Data Export API token of the
+   * site's project (Clarity → Settings → Data Export; a project admin makes
+   * it). Read once a night for the customer numbers. Empty = not read.
+   */
+  CLARITY_EXPORT_TOKEN: z.string().default(""),
+  /**
    * Purchases in the site's Google Analytics (Cloud): every settled Stripe
    * payment is sent to GA4 through its Measurement Protocol, joined to the
    * visit that started the checkout. The GA4 measurement id (`G-…`) and a

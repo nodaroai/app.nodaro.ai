@@ -11,6 +11,7 @@ They read like lightweight RFDs (cf. [Oxide's RFDs](https://rfd.shared.oxide.com
 | Doc | What it covers |
 |-----|----------------|
 | [array-input-fan-out](./array-input-fan-out.md) | Fan-out semantics (`each`/`all`/`last`/`item:N`), zip-by-index, cancellation, partial-failure refunds |
+| [customer-numbers](./customer-numbers.md) | The admin panel's customer numbers: one nightly run, plain models that can be asked about any past day, every number held to an outside total, a warehouse copy whose data map states what may leave and why, and an assistant that is given ids, never names |
 | [external-call-reconciliation](./external-call-reconciliation.md) | Recovering jobs stuck at an external provider — idempotent compare-and-set finalize, per-provider staleness thresholds, stall-retry idempotency |
 | [content-guard](./content-guard.md) | Refusing a request by registration, before any credit is reserved or provider called, on every generation lane |
 | [job-policy-seam](./job-policy-seam.md) | Gating generations by registration — a request gate at the job-insert funnel and a result gate before publication, fail-closed, verdict-idempotent by payload hash, with the money and storage consequences applied by the platform |

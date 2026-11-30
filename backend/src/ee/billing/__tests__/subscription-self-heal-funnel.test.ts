@@ -2,7 +2,9 @@
 /**
  * TOTALITY: the only code that lists a customer's Stripe subscriptions to
  * repair our records is subscription-self-heal.ts, and nothing upserts a
- * subscriptions row. A row is created, claimed and granted only by the Stripe
+ * subscriptions row. (The nightly customer numbers list every subscription to
+ * count them, ee/analytics/stripe/source.ts: they write their own tables,
+ * migration 869, and repair nothing.) A row is created, claimed and granted only by the Stripe
  * webhook (subscription-grant.ts); an upsert elsewhere would create one that
  * defaults to granted with no credits behind it, or mark an ungranted one
  * active.
@@ -31,8 +33,14 @@ const files = sources(SRC).map((f) => ({ path: relative(SRC, f), text: readFileS
 
 describe("subscription self-heal funnel", () => {
   it("lists Stripe subscriptions for a repair only in subscription-self-heal.ts", () => {
-    const listers = files.filter((f) => /subscriptions\s*\.list\(/.test(f.text)).map((f) => f.path)
-    expect(listers).toEqual(["ee/billing/subscription-self-heal.ts"])
+    const listers = files.filter((f) => /subscriptions\s*\.list\(/.test(f.text)).map((f) => f.path).sort()
+    expect(listers).toEqual(["ee/analytics/stripe/source.ts", "ee/billing/subscription-self-heal.ts"])
+  })
+
+  it("the numbers that list them repair nothing of billing's", () => {
+    const analytics = files.filter((f) => f.path.startsWith("ee/analytics/"))
+    expect(analytics.length).toBeGreaterThan(0)
+    expect(analytics.filter((f) => /from\(\s*["'](?:subscriptions|stripe_customers|profiles|transactions|credit_transactions)["']\s*\)\s*\.(?:insert|update|upsert|delete)\(/.test(f.text)).map((f) => f.path)).toEqual([])
   })
 
   it("never upserts a subscriptions row", () => {

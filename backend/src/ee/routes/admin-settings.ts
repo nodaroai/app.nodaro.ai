@@ -303,13 +303,20 @@ export async function adminSettingsRoutes(app: FastifyInstance) {
       key === "welcome_offer_split_enabled" ||
       key === "notify_credits_digest_enabled" ||
       key === "notify_credit_purchases_enabled" ||
-      key === "notify_auto_recharge_enabled"
+      key === "notify_auto_recharge_enabled" ||
+      key === "notify_weekly_summary_enabled"
     ) {
       if (typeof value !== "boolean") {
         return reply.status(400).send({
           error: { code: "validation_error", message: `${key} must be a boolean` },
         })
       }
+    }
+
+    if (key === "notify_weekly_summary_language" && value !== "en" && value !== "he") {
+      return reply.status(400).send({
+        error: { code: "validation_error", message: "notify_weekly_summary_language must be \"en\" or \"he\"" },
+      })
     }
 
     if (key === "notify_digest_hour") {

@@ -6,6 +6,7 @@ import type { McpSession } from "../session.js"
 import { passesGate, type ToolGate } from "../tool-schemas.js"
 import { supabase } from "../../supabase.js"
 import { sideHoldChargesFor, withSideCharge } from "../../job-step-charge.js"
+import { failureClassOf, type FailureClass } from "./_failure-class.js"
 import { resumeFailedRunHint } from "./_resume-hint.js"
 import { CHILD_JOB_COLUMN, maskTrendRunError, trendRunErrorText, TRASHED_JOB_COLUMN } from "../../public-job-data.js"
 import { providerWordsShownTo, type ProviderWordsReader } from "../../provider-words.js"
@@ -21,15 +22,6 @@ export interface RegisterDiagnoseOpts {
   /** Kept for registrar symmetry; handler queries Supabase directly. */
   fastify: FastifyInstance
 }
-
-export type FailureClass =
-  | "content_policy"
-  | "validation"
-  | "rate_limited"
-  | "timeout"
-  | "post_processing"
-  | "provider_error"
-  | "unknown"
 
 const REMEDIATION: Record<FailureClass, string> = {
   content_policy:
@@ -52,34 +44,11 @@ function mk(cls: FailureClass): { class: FailureClass; remediation: string } {
   return { class: cls, remediation: REMEDIATION[cls] }
 }
 
-/**
- * Best-effort, heuristic classification of a failure from its persisted error
- * string. The worker stores the raw `error.message` (not the error type), so a
- * post-delivery failure is recognized only by message keywords — treat the
- * class as a hint, not a guarantee. Post-processing keywords are checked
- * before validation on purpose: "ffmpeg failed: invalid codec" is a
- * post-processing failure even though it contains "invalid".
- */
+/** The class of a failure's error text (`_failure-class.ts`) and what to do about it. */
 export function classifyFailure(
   message: string | null | undefined,
 ): { class: FailureClass; remediation: string } {
-  const m = (message ?? "").toLowerCase().trim()
-  if (!m) return mk("unknown")
-  if (/moderat|nsfw|safety|sensitive|content policy|flagged|prohibited|copyright/.test(m))
-    return mk("content_policy")
-  if (
-    /rate.?limit|too many requests|\b429\b|quota|insufficient.*(balance|credit)|out of credit/.test(
-      m,
-    )
-  )
-    return mk("rate_limited")
-  if (/timed out|timeout|etimedout|econnreset|econnrefused|socket hang|network/.test(m))
-    return mk("timeout")
-  if (/ffmpeg|transcode|watermark|\br2\b|\bmux\b|stitch|re-?encode|post-?process|upload|concat/.test(m))
-    return mk("post_processing")
-  if (/\b(invalid|required|missing|unsupported|must be|bad request|validation|not allowed)\b|\b400\b/.test(m))
-    return mk("validation")
-  return mk("provider_error")
+  return mk(failureClassOf(message))
 }
 
 /**

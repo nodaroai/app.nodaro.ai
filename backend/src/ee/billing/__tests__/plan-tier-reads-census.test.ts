@@ -99,6 +99,9 @@ const TIER_READS: Readonly<Record<string, Entry>> = {
   "ee/billing/downgrade-floor.ts#readStoredTier": exempt(2, "a tier writer reading the subscriber's own row as the plan its write leaves, for tierColumns' private-outputs reset, which asks the payer rule itself (planAllowsPrivateOutputs)"),
   "ee/concurrency-lanes/live-usage.ts#createProfileLookup": exempt(1, "the admin live-usage view: each account's own plan"),
   "ee/lib/network-blocking.ts#payingAmong": exempt(1, "an admin's collateral count for a network block: whether an account itself ever paid"),
+  "ee/analytics/facts/load.ts#accountOf": exempt(1, "the nightly customer numbers: how much of its plan's credits each account has used, for the admin's screens; no gate, and no client is told"),
+  "ee/analytics/live.ts#readProfile": exempt(1, "the admin's per-user dashboard: the account's own row, for its health score; no gate, and no client is told"),
+  "ee/analytics/live.ts#readPlan": exempt(1, "the admin's per-user dashboard: how much of the plan's credits the account has used; no gate, and no client is told"),
   "lib/access-blocks.ts#readQuietStops": exempt(1, "an admin-applied quiet stop leaves out accounts that themselves pay; not a plan gate"),
 }
 

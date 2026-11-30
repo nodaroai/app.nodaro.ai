@@ -10,10 +10,11 @@
  * own tests and are stubbed here.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { render, screen, within } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import type { AdminUser } from "@/ee/hooks/queries/use-admin-queries"
+import { __forgetLanguage } from "@/ee/components/admin/numbers/language"
 import type { OverviewResponse, ProfitResponse, PurchasesResponse, VisitsResponse } from "../types"
 
 const USER_ID = "00000000-0000-4000-8000-0000000000a1"
@@ -26,11 +27,17 @@ const h = vi.hoisted(() => ({
   profit: undefined as ProfitResponse | undefined,
   purchases: undefined as PurchasesResponse | undefined,
   profitCalls: [] as string[],
+  /** What is shown is the answer of the period before. */
+  otherPeriod: false,
+  /** The overview is still read, or the last read of anything failed. */
+  overviewLoading: false,
+  failed: null as Error | null,
   composer: null as string | null,
   role: "admin",
   payer: false,
 }))
 
+const toasts = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }))
 vi.mock("@/lib/edition", async (orig) => ({
   ...(await orig<typeof import("@/lib/edition")>()),
   hasAdmin: () => true,
@@ -49,13 +56,13 @@ vi.mock("@/ee/hooks/queries/use-admin-access", () => ({
   useAdminBlocks: () => ({ data: { users: [], quiet: [] } }),
 }))
 vi.mock("../api", () => ({
-  useUserOverview: () => ({ data: h.overview, isLoading: false, error: null }),
-  useUserVisits: () => ({ data: h.visits, isLoading: false, error: null }),
+  useUserOverview: () => ({ data: h.overviewLoading ? undefined : h.overview, isLoading: h.overviewLoading, error: h.failed }),
+  useUserVisits: () => ({ data: h.visits, isLoading: false, error: h.failed, isPlaceholderData: h.otherPeriod }),
   useUserProfit: (_id: string, period: string, enabled = true) => {
     if (enabled && h.credits) h.profitCalls.push(period)
-    return { data: h.credits && enabled ? h.profit : undefined, isLoading: false, error: null }
+    return { data: h.credits && enabled ? h.profit : undefined, isLoading: false, error: h.failed, isPlaceholderData: h.otherPeriod }
   },
-  useUserPurchases: (_id: string, enabled = true) => ({ data: h.credits && enabled ? h.purchases : undefined, isLoading: false, error: null }),
+  useUserPurchases: (_id: string, enabled = true) => ({ data: h.credits && enabled ? h.purchases : undefined, isLoading: false, error: h.failed }),
 }))
 vi.mock("@/ee/components/admin/journey/api", () => ({
   useUserJourney: () => ({ data: undefined, isLoading: false, error: null }),
@@ -85,7 +92,7 @@ vi.mock("@/ee/components/admin/user-messages/user-messages-section", () => ({
     return <div data-testid="message-log">{composer?.templateId ? `composer:${composer.templateId}` : "composer closed"}</div>
   },
 }))
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock("sonner", () => ({ toast: toasts }))
 
 import AdminUserDashboardPage from "../page"
 
@@ -244,6 +251,8 @@ const section = (name: string) => screen.getByRole("region", { name })
 const querySection = (name: string) => screen.queryByRole("region", { name })
 
 beforeEach(() => {
+  localStorage.setItem("nodaro-admin-numbers-language", "en")
+  __forgetLanguage("en")
   h.role = "admin"
   h.payer = false
   h.credits = true
@@ -253,8 +262,199 @@ beforeEach(() => {
   h.profit = makeProfit()
   h.purchases = PURCHASES
   h.profitCalls = []
+  h.otherPeriod = false
+  h.overviewLoading = false
+  h.failed = null
   h.composer = null
   Element.prototype.scrollIntoView = vi.fn()
+})
+
+/** The overview as Cloud answers it: the customer numbers' own health, the step that goes with staying and the experiment. */
+function withNumbers(over: Partial<OverviewResponse["health"]> = {}, rest: Partial<OverviewResponse> = {}): OverviewResponse {
+  const base = makeOverview()
+  return {
+    ...base,
+    health: {
+      ...base.health,
+      score: 64,
+      stage: "active",
+      risk: "medium",
+      reasons: [
+        { rule: "failures", points: -20, text: "The last 4 runs failed one after another.", textHe: "4 ההרצות האחרונות נכשלו זו אחר זו." },
+        { rule: "recency", points: 15, text: "Active today.", textHe: "פעילות היום." },
+      ],
+      nextAction: { kind: "win-back", label: "Send a win-back message", labelHe: "לשלוח הודעת חזרה" },
+      weekAgo: { score: 81 },
+      change: -17,
+      days: [{ day: "2026-10-04", score: 81 }, { day: "2026-11-28", score: 64 }],
+      failedRuns: [{ id: "7f3a91c2-1111-4111-8111-111111111111", at: "2026-11-27T10:00:00Z", model: "model-a", kind: "Generate video", ran: { name: "generate-video", label: "Generate video" }, what: { en: "No result came in time", he: "לא הגיעה תוצאה בזמן" } }],
+      ...over,
+    },
+    aha: { step: "first-video", words: { en: "Made a video", he: "סרטון ראשון" }, reached: true, proven: false },
+    experiments: [],
+    ...rest,
+  }
+}
+
+describe("the customer numbers on the dashboard (Cloud)", () => {
+  it("shows the risk of leaving, the last weeks, and the runs behind a reason by their ids", () => {
+    h.overview = withNumbers()
+    renderPage()
+    const health = section("Health")
+    expect(within(health).getByText("Health: needs attention")).toBeInTheDocument()
+    expect(within(health).getByText(/Risk of leaving/)).toHaveTextContent("Risk of leaving: Medium")
+    expect(within(health).getByRole("img", { name: "Score from 81 on 4 Oct 2026 to 64 on 28 Nov 2026" })).toBeInTheDocument()
+    expect(within(health).getByRole("link", { name: "7f3a91c2" })).toHaveAttribute("href", "/admin/job/7f3a91c2-1111-4111-8111-111111111111")
+    expect(within(health).getByRole("button", { name: /Copy run ID 7f3a91c2-1111/ })).toBeInTheDocument()
+  })
+
+  it("takes the band from the risk, not from the score", () => {
+    h.overview = withNumbers({ score: 64, risk: "high" })
+    renderPage()
+    expect(within(section("Health")).getByText("Health: at risk")).toBeInTheDocument()
+  })
+
+  it("says when the account has left", () => {
+    h.overview = withNumbers({ stage: "left", risk: null })
+    renderPage()
+    expect(within(section("Health")).getByText(/Left: nothing for 30 days/)).toBeInTheDocument()
+  })
+
+  it("reads in Hebrew, reasons and action alike", async () => {
+    h.overview = withNumbers()
+    renderPage()
+    const health = section("Health")
+    await userEvent.click(within(health).getByRole("button", { name: "עברית" }))
+    expect(within(health).getByText("4 ההרצות האחרונות נכשלו זו אחר זו.")).toBeInTheDocument()
+    expect(within(health).getByRole("button", { name: "לשלוח הודעת חזרה" })).toBeInTheDocument()
+    expect(within(health).getByText(/היה 81 לפני שבוע/)).toBeInTheDocument()
+    await userEvent.click(within(health).getByRole("button", { name: "English" }))
+  })
+
+  it("marks the step that goes with staying, and says it is only a candidate until it is proven", () => {
+    h.overview = withNumbers()
+    renderPage()
+    const aha = section("Did they get the 'aha'?")
+    expect(within(within(aha).getByTestId("milestone-firstVideo")).getByText("Best candidate so far")).toBeInTheDocument()
+    expect(within(aha).getByText(/The step that goes with staying/).closest("p")).toHaveTextContent("Made a video. Reached.")
+    expect(within(aha).queryByText(/side by side/)).toBeNull()
+  })
+
+  it.each([
+    ["second-day", "Ran something on a second day"],
+    ["ten-results", "Made ten results"],
+    ["from-template", "Started from a template"],
+    ["saved-workflow", "Saved a workflow"],
+    ["long-visit", "Stayed half an hour in one day"],
+  ])("marks no milestone with a step it does not say the same as: %s", (step, en) => {
+    h.overview = withNumbers({}, { aha: { step, words: { en, he: "צעד" }, reached: false, proven: false } })
+    renderPage()
+    const aha = section("Did they get the 'aha'?")
+    expect(within(aha).queryByText("Best candidate so far")).toBeNull()
+    expect(within(aha).getByText(/The step that goes with staying/).closest("p")).toHaveTextContent(`${en}. Not reached yet.`)
+  })
+
+  it("calls it the aha moment once it is proven", () => {
+    h.overview = withNumbers({}, { aha: { step: "first-video", words: { en: "Made a video", he: "סרטון ראשון" }, reached: false, proven: true } })
+    renderPage()
+    const aha = section("Did they get the 'aha'?")
+    expect(within(within(aha).getByTestId("milestone-firstVideo")).getByText("The aha moment")).toBeInTheDocument()
+    expect(within(aha).getByText(/Not reached yet/)).toBeInTheDocument()
+  })
+
+  const experiment = { experiment: "next-action-1", arm: "control" as const, enteredOn: "2026-11-12", action: "win-back", running: true }
+
+  it("suggests no message in the comparison group of a running experiment", () => {
+    h.overview = withNumbers({}, { experiments: [experiment] })
+    renderPage()
+    const health = section("Health")
+    expect(within(health).getByText("In the comparison group")).toBeInTheDocument()
+    expect(within(health).queryByRole("button", { name: "Send a win-back message" })).toBeNull()
+  })
+
+  it("never withholds what is owed to a customer, nor once the experiment is over", () => {
+    h.overview = withNumbers({ nextAction: { kind: "save-cancel", label: "Ask why they are leaving" } }, { experiments: [experiment] })
+    const first = renderPage()
+    expect(within(section("Health")).getByRole("button", { name: "Ask why they are leaving" })).toBeInTheDocument()
+    first.unmount()
+    h.overview = withNumbers({}, { experiments: [{ ...experiment, running: false }] })
+    renderPage()
+    expect(within(section("Health")).getByRole("button", { name: "Send a win-back message" })).toBeInTheDocument()
+  })
+
+  it("offers to write a tip only to somebody who agreed to marketing emails", () => {
+    const unasked = { ...makeOverview().consent, status: "never-asked" }
+    h.overview = withNumbers({}, { consent: unasked })
+    const first = renderPage()
+    const health = section("Health")
+    expect(within(health).queryByRole("button", { name: "Send a win-back message" })).toBeNull()
+    expect(within(health).getByText("Send a win-back message")).toBeInTheDocument()
+    expect(within(health).getByText("They did not agree to marketing emails, so this is not written to them.")).toBeInTheDocument()
+    first.unmount()
+    // What is owed to a customer is not marketing.
+    h.overview = withNumbers({ nextAction: { kind: "save-cancel", label: "Ask why they are leaving" } }, { consent: unasked })
+    renderPage()
+    expect(within(section("Health")).getByRole("button", { name: "Ask why they are leaving" })).toBeInTheDocument()
+  })
+
+  it("says when the account is in the message group, and sends a failed payment to its tab", async () => {
+    h.overview = withNumbers({ nextAction: { kind: "fix-payment", label: "Help them fix the payment" } }, { experiments: [{ ...experiment, arm: "message" }] })
+    renderPage()
+    const health = section("Health")
+    expect(within(health).getByText("Experiment: message group")).toBeInTheDocument()
+    await userEvent.click(within(health).getByRole("button", { name: "Help them fix the payment" }))
+    expect(screen.getByTestId("hash")).toHaveTextContent("#payments")
+  })
+
+  it("exports their data, only where there are customer numbers, and says why when it cannot", async () => {
+    const saved = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined)
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: () => undefined }))
+    const asked: string[] = []
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      asked.push(String(url))
+      return asked.length === 1 ? new Response("{}", { status: 200 }) : new Response(JSON.stringify({ error: { code: "rate_limit_exceeded", message: "Too many requests" } }), { status: 429 })
+    }))
+    renderPage()
+    await userEvent.click(screen.getByRole("button", { name: "Export their data" }))
+    await waitFor(() => expect(saved).toHaveBeenCalledTimes(1))
+    expect(asked[0]).toMatch(/\/v1\/admin\/analytics\/customers\/[^/]+\/export$/)
+    await userEvent.click(screen.getByRole("button", { name: "Export their data" }))
+    await waitFor(() => expect(toasts.error).toHaveBeenCalledWith("Too many requests"))
+    expect(saved).toHaveBeenCalledTimes(1)
+    saved.mockRestore()
+    vi.unstubAllGlobals()
+  })
+
+  it("waits in one language, the numbers' own, from its first moment", () => {
+    h.overviewLoading = true
+    localStorage.setItem("nodaro-admin-numbers-language", "he")
+    __forgetLanguage("he")
+    renderPage()
+    for (const name of ["בריאות", "האם היה רגע ה\"וואו\"?"]) {
+      expect(section(name)).toHaveAttribute("dir", "rtl")
+      expect(section(name)).toHaveAttribute("lang", "he")
+      expect(section(name)).toHaveTextContent("טוען…")
+    }
+  })
+
+  it("waits in English where there are no customer numbers", () => {
+    h.overviewLoading = true
+    h.credits = false
+    localStorage.setItem("nodaro-admin-numbers-language", "he")
+    __forgetLanguage("he")
+    renderPage()
+    for (const name of ["Health", "Did they get the 'aha'?"]) expect(section(name)).toHaveTextContent("Loading…")
+  })
+
+  it("is the dashboard's own without them: no export, no language, no chip", () => {
+    h.credits = false
+    renderPage()
+    expect(screen.queryByRole("button", { name: "Export their data" })).toBeNull()
+    const health = section("Health")
+    expect(within(health).queryByRole("group", { name: "Language" })).toBeNull()
+    expect(within(health).queryByText(/Risk of leaving/)).toBeNull()
+    expect(within(health).getByText("Last seen 20 days ago")).toBeInTheDocument()
+  })
 })
 
 describe("per-user dashboard", () => {
@@ -285,7 +485,7 @@ describe("per-user dashboard", () => {
 
     const profit = section("Profitability")
     expect(within(profit).getByText("The real cost, line by line")).toBeInTheDocument()
-    expect(within(profit).getByText("not recorded")).toBeInTheDocument()
+    expect(within(profit).getByText("not known yet")).toBeInTheDocument()
     expect(within(profit).getByText(/not proven to be a real \(live\) payment/)).toBeInTheDocument()
 
     const visits = section("When they were here")
@@ -322,11 +522,68 @@ describe("per-user dashboard", () => {
     expect(within(payments).getByText("not verified as live: no live payment was recorded")).toBeInTheDocument()
   })
 
-  it("names no score of a week ago for an account that did not exist then", () => {
+  it("takes the payment fees off the profit once they are known, and says the provider has the same", () => {
+    const profit = makeProfit()
+    h.profit = { ...profit, fees: 1.5, feesNote: "As Stripe had them on 2026-11-28.", provider: { until: "2026-11-28T02:31:00Z", recorded: 20, provider: 20, matches: true } }
+    renderPage()
+    const profitability = section("Profitability")
+    expect(profitability).toHaveTextContent("Matches the payment provider to the cent (28 Nov 2026)")
+    expect(profitability).toHaveTextContent("after payment fees")
+    expect(profitability).toHaveTextContent("As Stripe had them on 2026-11-28.")
+    expect(profitability).not.toHaveTextContent("not known yet")
+  })
+
+  it("says what each side has when they differ, a minus before its amount in Hebrew too", () => {
+    h.profit = { ...makeProfit(), provider: { until: "2026-11-28T02:31:00Z", recorded: 20, provider: 25, matches: false } }
+    const { unmount } = renderPage()
+    expect(section("Profitability")).toHaveTextContent("Does not match the payment provider: $25 there, $20 here (28 Nov 2026)")
+    unmount()
+    h.profit = { ...makeProfit(), provider: { until: "2026-11-28T02:31:00Z", recorded: -12, provider: 0, matches: false } }
+    renderPage()
+    expect(section("Profitability").textContent).toContain("$0 there, \u200E-$12 here")
+  })
+
+  it("shows nobody's money of another period: until this one's is read, none", () => {
+    h.otherPeriod = true
+    renderPage()
+    for (const [name, number] of [["Profitability", "83% margin"], ["When they were here", "12 min"]] as const) {
+      expect(section(name).querySelector('[aria-busy="true"]'), name).not.toBeNull()
+      expect(section(name), name).toHaveTextContent("Loading…")
+      for (const shown of within(section(name)).queryAllByText(new RegExp(number))) expect(shown, name).not.toBeVisible()
+    }
+    for (const label of within(section("Profitability")).getAllByText("They paid")) expect(label).not.toBeVisible()
+  })
+
+  it("says what is left of the money in words that fit a loss", () => {
+    h.profit = { ...makeProfit(), revenue: 10, netRevenue: 10, profit: -5, cost: { succeeded: 14, failed: 1, open: 0, total: 15 } }
+    renderPage()
+    expect(section("Profitability").textContent).toContain("\u200E-50% margin")
+    expect(within(section("Profitability")).getAllByText("-$5")[0]).toBeInTheDocument()
+  })
+
+  it("keeps what it has when only the next read of it failed, and says that it is from before", () => {
+    h.failed = new Error("down")
+    renderPage()
+    for (const name of ["Health", "Did they get the 'aha'?", "When they were here", "Profitability"]) {
+      expect(within(section(name)).getByRole("status"), name).toHaveTextContent("It could not be read again just now")
+      expect(section(name), name).not.toHaveTextContent(/^down$/)
+    }
+    for (const label of within(section("Profitability")).getAllByText("They paid")) expect(label).toBeVisible()
+  })
+
+  it("says why where there is nothing to keep", () => {
+    h.failed = new Error("down")
+    h.profit = undefined
+    renderPage()
+    expect(section("Profitability")).toHaveTextContent("down")
+    expect(within(section("Profitability")).queryByRole("status")).toBeNull()
+  })
+
+  it("names no score of a week ago where none was kept, and does not say why there is none", () => {
     const overview = makeOverview()
     h.overview = { ...overview, health: { ...overview.health, weekAgo: null, change: null } }
     renderPage()
-    expect(section("Health")).toHaveTextContent("joined less than a week ago")
+    expect(section("Health")).toHaveTextContent("no score of a week ago to compare with")
   })
 
   it("keeps the summary sections in sight, above the tabs, whichever tab is open", async () => {

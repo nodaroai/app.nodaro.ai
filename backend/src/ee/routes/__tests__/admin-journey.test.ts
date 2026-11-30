@@ -40,7 +40,7 @@ const fake = vi.hoisted(() => {
   return { state, supabase }
 })
 
-const admin = vi.hoisted(() => ({ allow: true }))
+const admin = vi.hoisted(() => ({ allow: true, auth: "jwt" }))
 const estimate = vi.hoisted(() => ({ fn: vi.fn().mockResolvedValue(["ai video generator"]) }))
 
 vi.mock("@/lib/supabase.js", () => ({ supabase: fake.supabase }))
@@ -80,6 +80,9 @@ const session = (over: Record<string, unknown>) => ({
 
 async function build(): Promise<FastifyInstance> {
   const app = Fastify()
+  app.addHook("onRequest", async (req) => {
+    Object.assign(req, { authKind: admin.auth })
+  })
   await app.register(adminJourneyRoutes)
   await app.ready()
   return app
@@ -106,6 +109,14 @@ describe("admin journey routes", () => {
       admin.allow = false
       const res = await app.inject({ method: "GET", url: `/v1/admin/users/${USER}/journey` })
       expect(res.statusCode).toBe(403)
+    })
+
+    it.each(["api_token", "app_token", "internal"])("refuses an admin's %s: it is one person's visits", async (auth) => {
+      admin.auth = auth
+      const res = await app.inject({ method: "GET", url: `/v1/admin/users/${USER}/journey` })
+      admin.auth = "jwt"
+      expect(res.statusCode).toBe(403)
+      expect(res.json().error.code).toBe("in_app_only")
     })
 
     it("refuses an id that is not a uuid", async () => {
