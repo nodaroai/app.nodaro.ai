@@ -1422,6 +1422,48 @@ jobs:
       - name: Check admin-client imports
         run: node backend/scripts/check-admin-client-import.mjs
 
+  frontend-lint:
+    name: Frontend Lint
+    # The whole frontend lint (decided 2026-11-30). The errors that predate it
+    # are listed in frontend/eslint-suppressions.json (ESLint's bulk
+    # suppressions, by file and rule): a new error fails here, and so does an
+    # entry whose error is gone (`npx eslint --prune-suppressions` in frontend/
+    # removes it). No type information, so no built packages; ~2 min and ~1 GB.
+    needs: [changes]
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VERIFIED: ${{ needs.changes.outputs.mode == 'verified' }}
+      YOUTUBE_DL_SKIP_DOWNLOAD: true
+    steps:
+      - name: Already verified
+        if: env.VERIFIED == 'true'
+        env:
+          REASON: ${{ needs.changes.outputs.reason }}
+        run: |
+          printf '### Frontend Lint: verified\n\n%s\n' "$REASON" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@v5
+        if: env.VERIFIED != 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        if: env.VERIFIED != 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Pin npm 11
+        if: env.VERIFIED != 'true'
+        run: corepack enable npm && corepack prepare npm@11.12.1 --activate
+      - name: Install workspace dependencies
+        if: env.VERIFIED != 'true'
+        run: npm ci
+      - name: Lint the frontend
+        if: env.VERIFIED != 'true'
+        working-directory: frontend
+        run: npx eslint .
+
   migration-behavior:
     name: Migration Behavior (real Postgres)
     needs: [changes]
@@ -2119,7 +2161,7 @@ jobs:
     # Without it here, a migration whose proof failed still reached production
     # — the job ran, went red, and nothing downstream cared. Found while
     # planning the content-scoping migrations, 2026-08-23.
-    needs: [prepare-packages, build-backend, frontend-tests, backend-tests, ffmpeg-ledger-redis, media-e2e, typecheck, tenant-scope-lint, check-ee-imports, check-pricing-leaks, check-billing-dumps, check-public-surface, check-surface-funnel, backend-boot-smoke, migration-behavior]
+    needs: [prepare-packages, build-backend, frontend-tests, backend-tests, ffmpeg-ledger-redis, media-e2e, typecheck, tenant-scope-lint, frontend-lint, check-ee-imports, check-pricing-leaks, check-billing-dumps, check-public-surface, check-surface-funnel, backend-boot-smoke, migration-behavior]
     env:
       # Disable CLI telemetry. The CLI flushes anonymous PostHog analytics on
       # exit; on a runner that flush can time out and surface as a spurious
