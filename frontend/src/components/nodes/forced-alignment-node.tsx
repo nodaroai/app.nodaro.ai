@@ -23,7 +23,7 @@ function ForcedAlignmentNodeComponent({ id, data, selected }: NodeProps) {
   const t = useT()
   const nodeData = data as ForcedAlignmentData
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData)
-  const runSingleNode = useWorkflowStore((s) => s.runSingleNode)
+  useWorkflowStore((s) => s.runSingleNode)
   const status = nodeData.executionStatus ?? "idle"
   const alignment = nodeData.alignmentResults ?? []
   const credits = useModelCredits("elevenlabs-forced-alignment", 3)

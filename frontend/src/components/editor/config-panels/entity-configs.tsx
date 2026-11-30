@@ -29,15 +29,9 @@ import type {
   ObjectNodeData,
   CreatureNodeData,
   LocationNodeData,
-  GeneratedScript,
-  GeneratedScriptResult,
 } from "@/types/nodes"
 import { ANIMALS } from "@nodaro/shared/catalogs"
 import { DEFAULT_IDENTITY_LOCK } from "@nodaro/prompts/doctrine"
-import {
-  LocationAssetButton,
-  LocationAssetGrid,
-} from "./entity-shared"
 import { IMAGE_GEN_MODELS, IMAGE_GEN_MODEL_IDS, withoutDeniedModels } from "./model-options"
 import { ModelSearchSelect } from "./model-search-select"
 import { ModelDescriptionHint } from "./model-description-hint"

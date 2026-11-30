@@ -41,7 +41,7 @@ function GenerateMaskNodeComponent({ id, data, selected }: NodeProps) {
   const t = useT()
   const nodeData = data as GenerateMaskData
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData)
-  const runSingleNode = useWorkflowStore((s) => s.runSingleNode)
+  useWorkflowStore((s) => s.runSingleNode)
   const selectNode = useWorkflowStore((s) => s.selectNode)
   const isSettingsOpen = useWorkflowStore((s) => s.selectedNodeId === id)
 

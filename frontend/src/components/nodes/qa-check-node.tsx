@@ -14,7 +14,7 @@ import type { QACheckData } from "@/types/nodes"
 function QACheckNodeComponent({ id, data, selected }: NodeProps) {
   const nodeData = data as QACheckData
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData)
-  const runSingleNode = useWorkflowStore((s) => s.runSingleNode)
+  useWorkflowStore((s) => s.runSingleNode)
   const status = nodeData.executionStatus ?? "idle"
   const { credits, estimate: creditsEstimate } = useLlmNodeCredits("qa-check", nodeData, 1)
 

@@ -186,7 +186,6 @@ function ColorField({
 
 export function MotionGraphicsPreview({
   motionPlan,
-  fps,
   onUpdate,
   onRegenerate,
   isGenerating,

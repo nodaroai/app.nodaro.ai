@@ -101,7 +101,7 @@ export function shotsOf(set: ShotTrackSet): Shot[] {
       const cx = median(boxes.map((b) => b.x + b.w / 2))
       const cy = median(boxes.map((b) => b.y + b.h / 2))
       const same = found.find((p) => Math.abs(median(p.boxes.map((b) => b.x + b.w / 2)) - cx) <= SAME_PLACE.x && Math.abs(median(p.boxes.map((b) => b.y + b.h / 2)) - cy) <= SAME_PLACE.y && !boxes.some((b) => p.moments.has(b.ms)))
-      if (same) for (const b of boxes) (same.boxes.push(b), same.moments.add(b.ms))
+      if (same) for (const b of boxes) { same.boxes.push(b); same.moments.add(b.ms) }
       else found.push({ boxes: [...boxes], moments: new Set(boxes.map((b) => b.ms)) })
     }
     const faces = found

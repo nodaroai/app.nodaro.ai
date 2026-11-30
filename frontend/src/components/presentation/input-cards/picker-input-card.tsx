@@ -37,7 +37,6 @@ import {
   useShowsLookRenders,
   type MultiDimParameterPickerMeta,
   type MultiDimValue,
-  type ParameterPickerMeta,
   type SingleDimParameterPickerMeta,
 } from "@/lib/picker-ui"
 

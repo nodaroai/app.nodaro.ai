@@ -84,7 +84,7 @@ function ImageToTextNodeComponent({ id, data, selected }: NodeProps) {
   const t = useT()
   const nodeData = data as ImageToTextData
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData)
-  const runSingleNode = useWorkflowStore((s) => s.runSingleNode)
+  useWorkflowStore((s) => s.runSingleNode)
   const { credits, estimate: creditsEstimate } = useLlmNodeCredits("image-to-text", nodeData, 1)
   const status = nodeData.executionStatus ?? "idle"
   const results = nodeData.generatedResults ?? []

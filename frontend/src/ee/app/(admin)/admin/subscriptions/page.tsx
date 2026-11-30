@@ -64,7 +64,7 @@ export default function AdminSubscriptionsPage() {
       }
       return res.json()
     },
-    onSuccess: (result, userId) => {
+    onSuccess: (result) => {
       const synced = result?.data
       toast.success(`Synced: ${synced?.tier} tier, renews ${new Date(synced?.periodEnd).toLocaleDateString()}`)
       setSyncingUser(null)

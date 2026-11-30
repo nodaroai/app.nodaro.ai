@@ -16,7 +16,6 @@ import { bypassTeleports, editPlanProducerKind, handedOnTaskOf, splitMediaParts 
 import {
   DYNAMIC_PRODUCER_TYPES,
   VIDEO_PRODUCER_TYPES,
-  AUDIO_PRODUCER_TYPES,
   FAN_OUT_EACH_TYPES,
   FAN_OUT_EACH_HANDLES,
   defaultEdgeOutputMode,
@@ -60,7 +59,6 @@ import type {
   VoiceChangerProData,
   DubbingData,
   ApplyEdlData,
-  GeneratedResult,
   LoopNodeData,
 } from "@/types/nodes";
 import { loopColInputHandle, OVERLAY_HANDLE_IDS } from "@/types/nodes";
@@ -113,6 +111,7 @@ export function resolveSeedPromptHint(
     case "object":
     // Creature's `type` handle accepts the same object-type pickers (animal
     // is the relevant family), so it resolves seed hints from the same set.
+    // falls through
     case "creature":
       pickerNodeTypes = OBJECT_PICKER_NODE_TYPES;
       break;

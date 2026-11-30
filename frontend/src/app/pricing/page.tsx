@@ -122,6 +122,48 @@ export default function PricingPage() {
     )
   }
 
+  return (
+    <PricingPlans
+      user={user}
+      authLoading={authLoading}
+      plans={plans}
+      plansPending={plansPending}
+      plansLoading={plansLoading}
+      plansFetching={plansFetching}
+      unpricedNote={unpricedNote}
+      featureText={featureText}
+    />
+  )
+}
+
+interface PricingPlansProps {
+  readonly user: ReturnType<typeof useAuth>["user"]
+  readonly authLoading: boolean
+  readonly plans: ReturnType<typeof useBillingPlans>["data"]
+  readonly plansPending: boolean
+  readonly plansLoading: boolean
+  readonly plansFetching: boolean
+  /** What a paid plan without a listed price says. */
+  readonly unpricedNote: string
+  /** A tier feature in the interface language. */
+  readonly featureText: (f: TierFeature) => string
+}
+
+/**
+ * The plans and top-ups, on an edition that sells them. A component of its
+ * own so its hooks never follow the edition gate in `PricingPage`.
+ */
+function PricingPlans({
+  user,
+  authLoading,
+  plans,
+  plansPending,
+  plansLoading,
+  plansFetching,
+  unpricedNote,
+  featureText,
+}: PricingPlansProps) {
+  const t = useT()
   const navigate = useNavigate()
   const [loadingTier, setLoadingTier] = useState<string | null>(null)
   const [billingCycle, setBillingCycle] = useState<BillingCycle>("annual")

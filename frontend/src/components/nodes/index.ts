@@ -215,13 +215,14 @@ import { CollectNode } from "./collect-node";
 import { SelectorNode } from "./selector-node";
 import { ReferenceSheetNode } from "./reference-sheet-node";
 import { ReferenceBoardNode } from "./reference-board-node";
+import type { NodeTypes } from "@xyflow/react";
 import type { SceneNodeType } from "@/types/nodes";
 import type { UnitNodeType } from "@/nodes/_generated/definitions";
 import { UNIT_COMPONENTS } from "@/nodes/_generated/components";
 import { composeRecord } from "@/lib/unit-compose";
 
 // The canvas components of every node that is not yet a unit.
-const LEGACY_NODE_TYPES: Record<Exclude<SceneNodeType, UnitNodeType>, React.ComponentType<any>> = {
+const LEGACY_NODE_TYPES: Record<Exclude<SceneNodeType, UnitNodeType>, NodeTypes[string]> = {
   // Input
   "text-prompt": TextPromptNode,
   list: LoopNode,
@@ -476,4 +477,4 @@ const LEGACY_NODE_TYPES: Record<Exclude<SceneNodeType, UnitNodeType>, React.Comp
  * one), so UNIT_COMPONENTS holds exactly the UnitNodeType keys the legacy
  * table lacks, and composeRecord refuses a key in both.
  */
-export const nodeTypes = composeRecord("nodeTypes", LEGACY_NODE_TYPES, UNIT_COMPONENTS) as Record<SceneNodeType, React.ComponentType<any>>;
+export const nodeTypes = composeRecord("nodeTypes", LEGACY_NODE_TYPES, UNIT_COMPONENTS) as Record<SceneNodeType, NodeTypes[string]>;

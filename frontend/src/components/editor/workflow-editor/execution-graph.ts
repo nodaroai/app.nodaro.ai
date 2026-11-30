@@ -5,7 +5,7 @@ import { useWorkflowStore } from "@/hooks/use-workflow-store";
 import { runGraph } from "./run-graph";
 import { proShotStills } from "@/lib/scene3d/pro-media-result";
 import { collectAncestorRefs as sharedCollectAncestorRefs } from "@nodaro/shared/entities";
-import { isExpandedClone, aggregateByType, buildChildrenByParent, isAggregateableType, isCollectInEdge, parseGroupHandle, type AggregationBuckets, type Member } from "@nodaro/shared/workflow";
+import { isExpandedClone, aggregateByType, isAggregateableType, isCollectInEdge, parseGroupHandle, type AggregationBuckets, type Member } from "@nodaro/shared/workflow";
 import { PARAMETER_NODE_TYPES } from "@nodaro/shared/catalogs";
 import { getOutputType } from "@nodaro/shared/apps";
 import { ASPECT_RATIO_DIMENSIONS, sunoSeparateHandleUrl } from "@nodaro/shared/models";

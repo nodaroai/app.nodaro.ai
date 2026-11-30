@@ -5,7 +5,7 @@ import type { MessageKey } from "@/lib/i18n/en"
 import { useState, useCallback, useRef, useMemo } from "react"
 import { optimizedImageUrl } from "@/lib/image"
 import { isMultiColumnList } from "@/lib/list-loop-migration"
-import { X, Plus, Loader2, Check, Download, AlertCircle, Upload, Film, Music, Link, GripVertical, Scissors } from "lucide-react"
+import { X, Plus, Loader2, AlertCircle, Upload, Film, Music, Link, GripVertical, Scissors } from "lucide-react"
 import {
   DndContext,
   closestCenter,
@@ -62,7 +62,6 @@ import {
   type RSSFeedData,
   type YouTubeVideoData,
   type ReferenceAudioData,
-  type WorkflowNode,
 } from "@/types/nodes"
 import type { ConfigProps } from "./types"
 import { PromptHelperButton } from "./prompt-helper-button"

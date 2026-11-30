@@ -227,7 +227,6 @@ export async function handleRunAllWriterImageNodes(
   ctx.setIsRunning(true);
 
   const CONCURRENCY = 3;
-  let completed = 0;
   const total = targetNodes.length;
   const queue = [...targetNodes];
 
@@ -240,7 +239,6 @@ export async function handleRunAllWriterImageNodes(
       } catch {
         // Error already handled via toast in executeNode
       }
-      completed += 1;
     }
   }
 

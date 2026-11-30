@@ -6,7 +6,6 @@ import { MODEL_CATALOG, VIDEO_DURATION_AUTO, aspectRatioOptionsByKind, resolutio
 import {
   supportsAutoVideoDuration,
   GVP_SUPPORTED_PROVIDERS,
-  type ImageToVideoProvider,
   type SunoModel,
 } from "@nodaro/shared/models"
 import { STYLES, stylesForMedia } from "@nodaro/prompts/pickers"
@@ -15,15 +14,9 @@ import {
   menuRowModel,
   IMAGE_GEN_MODELS,
   IMAGE_I2I_MODELS,
-  MODIFY_IMAGE_MODELS,
-  UPSCALE_IMAGE_MODELS,
   VIDEO_I2V_MODELS,
   VIDEO_T2V_MODELS,
-  VIDEO_GEN_MODELS,
-  GVP_PROVIDERS,
-  EVP_PROVIDERS,
   VIDEO_V2V_MODELS,
-  EXTEND_VIDEO_MODELS,
   LIP_SYNC_MODELS,
   TTS_MODELS,
   DIALOGUE_MODELS,

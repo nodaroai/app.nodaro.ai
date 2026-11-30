@@ -4,11 +4,6 @@
       "count": 6
     }
   },
-  "src/app/(dashboard)/apps/analytics-page.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 2
-    }
-  },
   "src/app/(dashboard)/archived-runs/page.tsx": {
     "jsx-a11y/no-autofocus": {
       "count": 1
@@ -27,11 +22,6 @@
       "count": 1
     }
   },
-  "src/app/(dashboard)/settings/api/page.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
   "src/app/(dashboard)/settings/page.tsx": {
     "jsx-a11y/no-autofocus": {
       "count": 3
@@ -42,29 +32,9 @@
       "count": 1
     }
   },
-  "src/app/pricing/page.tsx": {
-    "react-hooks/rules-of-hooks": {
-      "count": 11
-    }
-  },
   "src/components/admin/job-asset-view.tsx": {
     "jsx-a11y/media-has-caption": {
       "count": 1
-    }
-  },
-  "src/components/app-runner/app-runner-layout.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/app-runner/mobile-app-header.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 2
-    }
-  },
-  "src/components/app-runner/mobile-app-shell.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 4
     }
   },
   "src/components/app-runner/resume-run-dialog.tsx": {
@@ -103,11 +73,6 @@
   },
   "src/components/collections/collection-form-dialog.tsx": {
     "jsx-a11y/no-autofocus": {
-      "count": 1
-    }
-  },
-  "src/components/competitors/brand-over-time.tsx": {
-    "@typescript-eslint/no-unused-vars": {
       "count": 1
     }
   },
@@ -192,9 +157,6 @@
     }
   },
   "src/components/editor/character-page-modal.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 3
-    },
     "jsx-a11y/click-events-have-key-events": {
       "count": 3
     },
@@ -226,11 +188,6 @@
       "count": 1
     }
   },
-  "src/components/editor/component-marketplace-modal.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 3
-    }
-  },
   "src/components/editor/component-preview-modal.tsx": {
     "jsx-a11y/click-events-have-key-events": {
       "count": 1
@@ -241,9 +198,6 @@
   },
   "src/components/editor/config-panel.tsx": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 4
-    },
-    "@typescript-eslint/no-unused-vars": {
       "count": 2
     },
     "jsx-a11y/no-static-element-interactions": {
@@ -426,39 +380,13 @@
     }
   },
   "src/components/editor/config-panels/audio-configs.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 4
-    },
     "jsx-a11y/media-has-caption": {
       "count": 1
     }
   },
-  "src/components/editor/config-panels/component-config.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/editor/config-panels/entity-configs.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 4
-    }
-  },
-  "src/components/editor/config-panels/helpers.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 2
-    }
-  },
   "src/components/editor/config-panels/image-configs.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 3
-    },
     "jsx-a11y/no-autofocus": {
       "count": 2
-    }
-  },
-  "src/components/editor/config-panels/input-configs.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 3
     }
   },
   "src/components/editor/config-panels/llm-chat-config.tsx": {
@@ -469,29 +397,9 @@
       "count": 1
     }
   },
-  "src/components/editor/config-panels/lottie-slot-controls.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/editor/config-panels/model-options.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 7
-    }
-  },
-  "src/components/editor/config-panels/music-config.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
   "src/components/editor/config-panels/node-preset-dropdown.tsx": {
     "jsx-a11y/no-autofocus": {
       "count": 1
-    }
-  },
-  "src/components/editor/config-panels/parameter-configs.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 3
     }
   },
   "src/components/editor/config-panels/processing-configs.tsx": {
@@ -505,16 +413,6 @@
       "count": 1
     }
   },
-  "src/components/editor/config-panels/reference-board-config.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 7
-    }
-  },
-  "src/components/editor/config-panels/script-configs.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
   "src/components/editor/config-panels/snippet-menu-button.tsx": {
     "jsx-a11y/no-autofocus": {
       "count": 1
@@ -523,16 +421,6 @@
   "src/components/editor/config-panels/tag-textarea.tsx": {
     "jsx-a11y/interactive-supports-focus": {
       "count": 1
-    }
-  },
-  "src/components/editor/config-panels/utility-configs.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/editor/config-panels/video-configs.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 17
     }
   },
   "src/components/editor/config-panels/voice-browser.tsx": {
@@ -572,18 +460,7 @@
       "count": 2
     }
   },
-  "src/components/editor/editor-toolbar.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unused-vars": {
-      "count": 5
-    }
-  },
   "src/components/editor/execution-detail-modal.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    },
     "jsx-a11y/click-events-have-key-events": {
       "count": 1
     },
@@ -605,11 +482,6 @@
     },
     "jsx-a11y/no-static-element-interactions": {
       "count": 1
-    }
-  },
-  "src/components/editor/focus-mode-nav.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 2
     }
   },
   "src/components/editor/freecut-editor-modal.tsx": {
@@ -634,9 +506,6 @@
     }
   },
   "src/components/editor/iteration-results-panel.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 2
-    },
     "jsx-a11y/media-has-caption": {
       "count": 1
     }
@@ -720,15 +589,7 @@
       "count": 2
     }
   },
-  "src/components/editor/motion-graphics-preview.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
   "src/components/editor/object-page-modal.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 3
-    },
     "jsx-a11y/click-events-have-key-events": {
       "count": 3
     },
@@ -744,11 +605,6 @@
       "count": 1
     },
     "jsx-a11y/no-static-element-interactions": {
-      "count": 1
-    }
-  },
-  "src/components/editor/pipeline-panel/characters-panel.tsx": {
-    "@typescript-eslint/no-unused-vars": {
       "count": 1
     }
   },
@@ -773,9 +629,6 @@
     }
   },
   "src/components/editor/scene-config.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 3
-    },
     "jsx-a11y/no-autofocus": {
       "count": 1
     }
@@ -792,9 +645,6 @@
     }
   },
   "src/components/editor/script-preview-modal.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    },
     "jsx-a11y/click-events-have-key-events": {
       "count": 1
     },
@@ -803,9 +653,6 @@
     }
   },
   "src/components/editor/search-modal.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
     "jsx-a11y/no-static-element-interactions": {
       "count": 1
     }
@@ -825,11 +672,6 @@
       "count": 2
     },
     "jsx-a11y/no-static-element-interactions": {
-      "count": 2
-    }
-  },
-  "src/components/editor/workflow-canvas.tsx": {
-    "@typescript-eslint/no-explicit-any": {
       "count": 2
     }
   },
@@ -1034,66 +876,8 @@
       "count": 2
     }
   },
-  "src/components/editor/workflow-editor/ai-writer-handlers.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/editor/workflow-editor/component-executor.ts": {
-    "preserve-caught-error": {
-      "count": 1
-    }
-  },
-  "src/components/editor/workflow-editor/execute-node.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 11
-    }
-  },
-  "src/components/editor/workflow-editor/execution-graph.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/editor/workflow-editor/node-input-resolver.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 2
-    },
-    "no-fallthrough": {
-      "count": 1
-    }
-  },
-  "src/components/editor/workflow-editor/poll-job.ts": {
-    "preserve-caught-error": {
-      "count": 1
-    }
-  },
-  "src/components/editor/workflow-editor/preview-gate.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
   "src/components/editor/workflow-editor/run-confirm-dialog.tsx": {
     "jsx-a11y/no-autofocus": {
-      "count": 2
-    }
-  },
-  "src/components/editor/workflow-editor/run-handlers.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/editor/workflow-editor/scene-story-handlers.ts": {
-    "prefer-const": {
-      "count": 1
-    }
-  },
-  "src/components/editor/workflow-editor/speaker-view-executor.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/editor/workflow-editor/workflow-editor-main.tsx": {
-    "@typescript-eslint/no-unused-vars": {
       "count": 2
     }
   },
@@ -1148,29 +932,9 @@
       "count": 11
     }
   },
-  "src/components/integrations/account-row.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/integrations/nodaro-cloud-card.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/integrations/platform-card.tsx": {
-    "prefer-const": {
-      "count": 1
-    }
-  },
   "src/components/integrations/telegram-accounts/telegram-connect-dialog.tsx": {
     "jsx-a11y/no-autofocus": {
       "count": 2
-    }
-  },
-  "src/components/layout/app-sidebar.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
     }
   },
   "src/components/library/location-gallery.tsx": {
@@ -1592,11 +1356,6 @@
       "count": 10
     }
   },
-  "src/components/nodes/add-captions-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
   "src/components/nodes/adjust-volume-node.tsx": {
     "jsx-a11y/media-has-caption": {
       "count": 1
@@ -1623,31 +1382,11 @@
       "count": 1
     }
   },
-  "src/components/nodes/assemble-narrated-video-node.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/audio-isolation-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/base-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 2
-    }
-  },
   "src/components/nodes/combine-text-node.tsx": {
     "jsx-a11y/click-events-have-key-events": {
       "count": 1
     },
     "jsx-a11y/no-static-element-interactions": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/combine-videos-node.tsx": {
-    "@typescript-eslint/no-explicit-any": {
       "count": 1
     }
   },
@@ -1667,21 +1406,6 @@
       "count": 1
     }
   },
-  "src/components/nodes/custom-handle.tsx": {
-    "no-empty": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/deduplicate-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/edit-image-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
   "src/components/nodes/edit-video-pro-node.tsx": {
     "jsx-a11y/media-has-caption": {
       "count": 1
@@ -1692,70 +1416,12 @@
       "count": 1
     }
   },
-  "src/components/nodes/extend-video-node.tsx": {
-    "@typescript-eslint/no-unused-expressions": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/extract-field-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/extract-frame-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/face-swap-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/filter-list-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/forced-alignment-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/generate-image-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 2
-    }
-  },
   "src/components/nodes/generate-image-quick-toolbar.tsx": {
     "jsx-a11y/click-events-have-key-events": {
       "count": 2
     },
     "jsx-a11y/no-static-element-interactions": {
       "count": 2
-    }
-  },
-  "src/components/nodes/generate-mask-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/generate-music-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/generate-script-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 2
-    }
-  },
-  "src/components/nodes/generate-video-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
     }
   },
   "src/components/nodes/generate-video-quick-toolbar.tsx": {
@@ -1780,9 +1446,6 @@
     }
   },
   "src/components/nodes/image-critic-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    },
     "jsx-a11y/click-events-have-key-events": {
       "count": 1
     },
@@ -1791,16 +1454,8 @@
     }
   },
   "src/components/nodes/image-overlay-editor.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    },
     "jsx-a11y/role-supports-aria-props": {
       "count": 1
-    }
-  },
-  "src/components/nodes/image-overlay-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 2
     }
   },
   "src/components/nodes/image-overlay-preview.tsx": {
@@ -1814,25 +1469,12 @@
       "count": 1
     }
   },
-  "src/components/nodes/image-to-image-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
   "src/components/nodes/image-to-text-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    },
     "jsx-a11y/click-events-have-key-events": {
       "count": 1
     },
     "jsx-a11y/no-static-element-interactions": {
       "count": 1
-    }
-  },
-  "src/components/nodes/index.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
     }
   },
   "src/components/nodes/inline-node-prompt/inline-node-prompt.tsx": {
@@ -1843,14 +1485,6 @@
   "src/components/nodes/instagram-scrape-node.tsx": {
     "jsx-a11y/media-has-caption": {
       "count": 1
-    }
-  },
-  "src/components/nodes/lip-sync-node.tsx": {
-    "@typescript-eslint/no-unused-expressions": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unused-vars": {
-      "count": 2
     }
   },
   "src/components/nodes/llm-chat-node.tsx": {
@@ -1869,38 +1503,8 @@
       "count": 2
     }
   },
-  "src/components/nodes/loop-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 4
-    }
-  },
-  "src/components/nodes/loop-video-node.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/merge-lists-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
   "src/components/nodes/meta-ads-scrape-node.tsx": {
     "jsx-a11y/media-has-caption": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/modify-image-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/motion-graphics-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/motion-transfer-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
       "count": 1
     }
   },
@@ -1909,11 +1513,6 @@
       "count": 1
     },
     "jsx-a11y/no-static-element-interactions": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/parameter-node-shell.tsx": {
-    "@typescript-eslint/no-unused-vars": {
       "count": 1
     }
   },
@@ -1930,29 +1529,11 @@
       "count": 1
     }
   },
-  "src/components/nodes/prompt-quick-edit-modal.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    },
-    "no-empty": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/qa-check-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
   "src/components/nodes/reference-board-node.tsx": {
     "jsx-a11y/click-events-have-key-events": {
       "count": 1
     },
     "jsx-a11y/no-static-element-interactions": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/remove-background-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
       "count": 1
     }
   },
@@ -1966,21 +1547,6 @@
   },
   "src/components/nodes/scene-views/video-view.tsx": {
     "jsx-a11y/media-has-caption": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/slideshow-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/sort-list-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/speech-to-video-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
       "count": 1
     }
   },
@@ -2003,71 +1569,6 @@
       "count": 1
     }
   },
-  "src/components/nodes/suno-add-instrumental-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/suno-add-vocals-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/suno-convert-wav-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/suno-cover-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/suno-extend-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/suno-generate-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/suno-lyrics-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/suno-mashup-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/suno-music-video-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/suno-replace-section-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/suno-separate-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/suno-style-boost-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/suno-upload-extend-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
   "src/components/nodes/text-prompt-node.tsx": {
     "jsx-a11y/click-events-have-key-events": {
       "count": 1
@@ -2079,30 +1580,7 @@
       "count": 2
     }
   },
-  "src/components/nodes/text-to-audio-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/text-to-dialogue-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/text-to-speech-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/three-d-title-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
   "src/components/nodes/transcribe-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    },
     "jsx-a11y/click-events-have-key-events": {
       "count": 1
     },
@@ -2110,28 +1588,8 @@
       "count": 1
     }
   },
-  "src/components/nodes/trim-video-node.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/upload-audio-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
   "src/components/nodes/upload-image-node.tsx": {
     "jsx-a11y/no-static-element-interactions": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/upscale-image-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/video-analysis-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
       "count": 1
     }
   },
@@ -2167,26 +1625,6 @@
       "count": 1
     }
   },
-  "src/components/nodes/video-to-video-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/voice-design-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/voice-remix-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/nodes/webhook-trigger-node.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
   "src/components/nodes/youtube-video-node.tsx": {
     "jsx-a11y/click-events-have-key-events": {
       "count": 1
@@ -2199,16 +1637,6 @@
     }
   },
   "src/components/presentation/__tests__/quick-field-card.test.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/presentation/config-field-renderer.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/components/presentation/helpers.ts": {
     "@typescript-eslint/no-unused-vars": {
       "count": 1
     }
@@ -2229,11 +1657,6 @@
       "count": 2
     }
   },
-  "src/components/presentation/input-cards/picker-input-card.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
   "src/components/presentation/input-cards/shared.tsx": {
     "jsx-a11y/click-events-have-key-events": {
       "count": 1
@@ -2250,11 +1673,6 @@
       "count": 1
     },
     "jsx-a11y/no-static-element-interactions": {
-      "count": 1
-    }
-  },
-  "src/components/presentation/node-section.tsx": {
-    "@typescript-eslint/no-unused-vars": {
       "count": 1
     }
   },
@@ -2292,16 +1710,6 @@
       "count": 1
     }
   },
-  "src/components/presentation/presentation-view.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 5
-    }
-  },
-  "src/components/presentation/quick-field-card.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
   "src/components/presentation/restrict-popover.tsx": {
     "react-hooks/rules-of-hooks": {
       "count": 2
@@ -2333,19 +1741,9 @@
       "count": 1
     }
   },
-  "src/components/render/app-render-review.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
   "src/components/settings/__tests__/gallery-visibility-card.test.tsx": {
     "@typescript-eslint/no-explicit-any": {
       "count": 8
-    }
-  },
-  "src/components/speaker-view/region-editor/region-model.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 5
     }
   },
   "src/components/speaker-view/region-editor/region-transport.tsx": {
@@ -2364,11 +1762,6 @@
   "src/components/templates/template-results-rail.tsx": {
     "jsx-a11y/media-has-caption": {
       "count": 2
-    }
-  },
-  "src/components/tutorials/bodies/underwater-body.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
     }
   },
   "src/components/tutorials/tutorial-audio.tsx": {
@@ -2428,11 +1821,6 @@
     },
     "jsx-a11y/no-static-element-interactions": {
       "count": 3
-    }
-  },
-  "src/ee/app/(admin)/admin/alerts/page.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
     }
   },
   "src/ee/app/(admin)/admin/app-reports/page.tsx": {
@@ -2506,9 +1894,6 @@
     }
   },
   "src/ee/app/(admin)/admin/reports/page.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    },
     "jsx-a11y/click-events-have-key-events": {
       "count": 1
     },
@@ -2522,16 +1907,6 @@
   "src/ee/app/(admin)/admin/review/media-preview.tsx": {
     "jsx-a11y/media-has-caption": {
       "count": 2
-    }
-  },
-  "src/ee/app/(admin)/admin/settings/page.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 2
-    }
-  },
-  "src/ee/app/(admin)/admin/subscriptions/page.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
     }
   },
   "src/ee/app/(admin)/admin/templates/page.tsx": {
@@ -2598,11 +1973,6 @@
   },
   "src/ee/app/(admin)/admin/trends/page.tsx": {
     "jsx-a11y/label-has-associated-control": {
-      "count": 1
-    }
-  },
-  "src/ee/app/(admin)/admin/users/page.tsx": {
-    "@typescript-eslint/no-unused-vars": {
       "count": 1
     }
   },
@@ -2690,16 +2060,6 @@
       "count": 1
     }
   },
-  "src/ee/lib/freecut-ai/shot-layout.ts": {
-    "@typescript-eslint/no-unused-expressions": {
-      "count": 1
-    }
-  },
-  "src/ee/lib/orgs-api.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
   "src/hooks/__tests__/use-billing-surface.test.tsx": {
     "@typescript-eslint/no-unused-vars": {
       "count": 1
@@ -2765,16 +2125,6 @@
       "count": 32
     }
   },
-  "src/hooks/use-auth.ts": {
-    "prefer-const": {
-      "count": 1
-    }
-  },
-  "src/hooks/use-upstream-video-probe.ts": {
-    "prefer-const": {
-      "count": 1
-    }
-  },
   "src/lib/__tests__/canvas-macros.test.ts": {
     "@typescript-eslint/no-require-imports": {
       "count": 1
@@ -2818,21 +2168,6 @@
       "count": 1
     }
   },
-  "src/lib/compute-injected-refs.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/lib/execution-error-text.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 2
-    }
-  },
-  "src/lib/ffmpeg-handles.ts": {
-    "no-fallthrough": {
-      "count": 2
-    }
-  },
   "src/lib/i18n/__tests__/de-dictionary.test.ts": {
     "no-irregular-whitespace": {
       "count": 1
@@ -2854,21 +2189,6 @@
     }
   },
   "src/lib/lazy-with-retry.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "src/lib/node-defaults.ts": {
-    "prefer-const": {
-      "count": 1
-    }
-  },
-  "src/lib/replace-render-node.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/lib/utils.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1
     }
@@ -2941,15 +2261,7 @@
       "count": 1
     }
   },
-  "src/routes/auth-callback.tsx": {
-    "prefer-const": {
-      "count": 1
-    }
-  },
   "src/routes/embed-page.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 4
-    },
     "jsx-a11y/no-autofocus": {
       "count": 1
     }
@@ -2978,11 +2290,6 @@
   "src/types/__tests__/nodes.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 2
-    }
-  },
-  "src/types/nodes.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
     }
   }
 }

@@ -30,7 +30,6 @@ import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { MediaPreviewModal } from "@/components/editor/media-preview-modal"
 import { DeleteConfirmationDialog } from "@/components/ui/delete-confirmation-dialog"
 const ExtractReferencesModal = lazy(() => import("@/components/editor/extract-references-modal").then(m => ({ default: m.ExtractReferencesModal })))
-import { SaveToLibraryButton } from "@/components/editor/save-to-library-button"
 import { CachedImage } from "@/components/ui/cached-image"
 import { ResultsThumbnailsPanel } from "./results-thumbnails-panel"
 import { GenerateImageQuickToolbar } from "./generate-image-quick-toolbar"
@@ -112,9 +111,7 @@ function GenerateImageNodeComponent({ id, data, selected }: NodeProps) {
     : undefined
   const openImageEdit = useWorkflowStore((s) => s.openImageEdit)
   const addCharacterDefinition = useWorkflowStore((s) => s.addCharacterDefinition)
-  const allCharDefs = useWorkflowStore((s) => s.characterDefinitions)
-  const attachedIds = nodeData.characterDefinitionIds ?? []
-  const attachedCount = allCharDefs.filter((c) => attachedIds.includes(c.id)).length
+  useWorkflowStore((s) => s.characterDefinitions)
   const [previewOpen, setPreviewOpen] = useState(false)
   const [deleteConfirm, setDeleteConfirm] = useState<number | null>(null)
   const [extractOpen, setExtractOpen] = useState(false)

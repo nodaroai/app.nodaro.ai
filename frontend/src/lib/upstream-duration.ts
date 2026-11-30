@@ -44,7 +44,7 @@ export function getUpstreamDuration(
  *  incoming edges sorted by edge id (stable). Each entry may be undefined. A
  *  run sends one length per CLIP instead: {@link combineRunUpstreamDurations}. */
 export function getCombineUpstreamDurations(
-  node: WorkflowNode,
+  node: Pick<WorkflowNode, "id" | "type" | "data">,
   nodes: ReadonlyArray<WorkflowNode>,
   edges: ReadonlyArray<WorkflowEdge>,
   durationOf: WireDurationReader = runWireDurationReader(nodes, edges),

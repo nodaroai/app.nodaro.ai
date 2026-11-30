@@ -26,7 +26,7 @@ function SunoMusicVideoNodeComponent({ id, data, selected }: NodeProps) {
   const t = useT()
   const nodeData = data as SunoMusicVideoData
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData)
-  const runSingleNode = useWorkflowStore((s) => s.runSingleNode)
+  useWorkflowStore((s) => s.runSingleNode)
   const videoAutoplay = useWorkflowStore((s) => s.videoAutoplay)
   const openFreeCut = useWorkflowStore((s) => s.openFreeCut)
   const status = nodeData.executionStatus ?? "idle"

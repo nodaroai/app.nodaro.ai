@@ -24,7 +24,7 @@ function SunoStyleBoostNodeComponent({ id, data, selected }: NodeProps) {
   const t = useT()
   const nodeData = data as SunoStyleBoostData
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData)
-  const runSingleNode = useWorkflowStore((s) => s.runSingleNode)
+  useWorkflowStore((s) => s.runSingleNode)
   const status = nodeData.executionStatus ?? "idle"
   const generatedText = nodeData.generatedText
   const credits = useModelCredits("suno-style-boost", 1)

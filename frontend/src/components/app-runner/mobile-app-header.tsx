@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { LogIn, LogOut, Shuffle, LayoutGrid, ChevronDown, Plus, Sun, Moon } from "lucide-react"
+import { LogIn, LogOut, Shuffle, LayoutGrid, ChevronDown, Plus } from "lucide-react"
 import { NodaroLogo } from "@/components/nodaro-logo"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { CreditBalance } from "@/ee/components/credits/CreditBalance"

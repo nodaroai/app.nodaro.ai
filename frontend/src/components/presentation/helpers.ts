@@ -1,5 +1,5 @@
 import type { WorkflowNode } from "@/types/nodes"
-import { NODE_DEF_MAP, EDIT_VIDEO_PRO_SPAN_DEFAULTS, EDIT_VIDEO_PRO_DEFAULT_SPAN_SEC } from "@/types/nodes"
+import { EDIT_VIDEO_PRO_SPAN_DEFAULTS, EDIT_VIDEO_PRO_DEFAULT_SPAN_SEC } from "@/types/nodes"
 import { migrateToItems, canonicalExposedFieldKey } from "@nodaro/shared/apps"
 import { deriveLottieSlotFields, LOTTIE_SLOT_FIELD_PREFIX } from "@nodaro/shared/media"
 import type { ExposableField, PresentationItem } from "@nodaro/shared/types"

@@ -59,9 +59,6 @@ import type {
   CompositionEffectsData,
   PostProcessEffectsData,
   TransitionData,
-  TransitionPosition,
-  TransitionDuration,
-  TransitionIntensity,
   CharacterFxData,
   CharacterMotionData,
 } from "@/types/nodes"

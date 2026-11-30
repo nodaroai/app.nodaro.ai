@@ -113,7 +113,7 @@ function ImageCriticNodeComponent({ id, data, selected }: NodeProps) {
   const t = useT()
   const nodeData = data as ImageCriticData
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData)
-  const runSingleNode = useWorkflowStore((s) => s.runSingleNode)
+  useWorkflowStore((s) => s.runSingleNode)
   const status = nodeData.executionStatus ?? "idle"
   const { credits, estimate: creditsEstimate } = useLlmNodeCredits("image-critic", nodeData, 1)
   const [modalOpen, setModalOpen] = useState(false)

@@ -28,7 +28,6 @@ import tseslint from "typescript-eslint"
  */
 
 const KNOWN: Readonly<Record<string, number>> = {
-  "src/app/pricing/page.tsx": 11,
   "src/components/editor/location-studio/environmental-asset-tab.tsx": 3,
   "src/components/editor/location-studio/motion-tab.tsx": 3,
   "src/components/editor/media-editor/crop-panel.tsx": 10,

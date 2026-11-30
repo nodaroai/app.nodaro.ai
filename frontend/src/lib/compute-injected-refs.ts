@@ -41,7 +41,7 @@
  * behavior in `resolveCharacterMentions` + `buildCanonicalFallback`.
  */
 
-import { characterMentionSlug, findCharacterMentionTokens, type UsageMode } from "@nodaro/shared/entities"
+import { findCharacterMentionTokens, type UsageMode } from "@nodaro/shared/entities"
 import type { ConnectedReference } from "@nodaro/shared/types"
 
 /** Origin of a tile — drives badge color + remove behavior. */

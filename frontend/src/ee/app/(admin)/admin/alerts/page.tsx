@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Bell, Plus, Trash2, Loader2, AlertTriangle, Check } from "lucide-react"
+import { Bell, Plus, Trash2, Loader2, AlertTriangle } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
