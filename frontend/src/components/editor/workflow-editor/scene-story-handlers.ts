@@ -472,7 +472,6 @@ export function handleExpandStoryboard(
         label: `Scene ${scene.sceneNumber} Image`,
         prompt: scene.imagePrompt,
         provider: IMAGE_MODEL_ROLE_DEFAULTS.general,
-        model: "gemini-2.5-flash-image",
         style: "",
         aspectRatio: "16:9",
         negativePrompt: "",
