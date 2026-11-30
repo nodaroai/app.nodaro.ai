@@ -9171,6 +9171,7 @@ export const en = {
   "freecutAi.compare": "Compare",
   "freecutAi.originalBadge": "Original",
   "freecutAi.backToEdit": "Back to the edit",
+  "freecutAi.originalCaptions": "Captions",
   "freecutAi.videoLabel": "Video",
   "freecutAi.details": "Details ({n})",
   "freecutAi.cannotHead": "Not possible yet:",

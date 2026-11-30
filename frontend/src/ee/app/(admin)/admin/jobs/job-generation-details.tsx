@@ -264,7 +264,7 @@ function StyleRefsOutputs({ out }: { out: NonNullable<StepOutputs["styleRefs"]> 
     <h3 className="text-sm font-semibold">Style the role pictures</h3>
     {out.roles.length > 0 && <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
       {out.roles.map((r, i) => <figure key={`${r.role}-${i}`} className="flex min-w-0 flex-col gap-1">
-        {isWebUrl(r.styledUrl) && <img src={r.styledUrl} alt={`Role ${r.role + 1} styled picture`} className="max-h-64 w-full rounded bg-muted object-contain" loading="lazy" />}
+        {isWebUrl(r.styledUrl) && <img src={r.styledUrl} alt={`Role ${r.role + 1}, styled`} className="max-h-64 w-full rounded bg-muted object-contain" loading="lazy" />}
         <figcaption className="text-xs text-muted-foreground">Role {r.role + 1} · {STYLE_REFS_SENT_LABELS[r.sent] ?? r.sent}</figcaption>
       </figure>)}
     </div>}

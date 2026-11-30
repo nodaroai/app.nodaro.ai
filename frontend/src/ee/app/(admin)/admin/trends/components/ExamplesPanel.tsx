@@ -65,6 +65,7 @@ export function ExamplesPanel({ examples, slots, busy, onReorder, onRemove, rend
           const kept = slots.filter((s) => !s.required && !(ex.slots[s.key]?.length ?? 0)).map((s) => labelOf(s.key))
           return (
             <li key={`${ex.sourceJobId}-${i}`} className="flex flex-col gap-3 rounded-md border p-3 sm:flex-row">
+              {/* eslint-disable-next-line jsx-a11y/media-has-caption -- a trend example's generated video; no captions exist for it */}
               <video
                 src={ex.videoUrl}
                 poster={ex.posterUrl}
@@ -87,7 +88,7 @@ export function ExamplesPanel({ examples, slots, busy, onReorder, onRemove, rend
                       <span className="text-muted-foreground">{labelOf(key)}</span>
                       <div className="flex gap-1">
                         {urls.map((u, k) => (
-                          <img key={u + k} src={u} alt={`${labelOf(key)} picture ${k + 1}`} className="h-10 w-10 rounded object-cover" />
+                          <img key={u + k} src={u} alt={`${labelOf(key)} ${k + 1}`} className="h-10 w-10 rounded object-cover" />
                         ))}
                       </div>
                     </div>

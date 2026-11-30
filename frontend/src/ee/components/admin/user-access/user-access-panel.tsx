@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useId, useState } from "react"
 import { Ban, EyeOff, Loader2, Network, ShieldCheck, TriangleAlert } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -66,6 +66,7 @@ export function UserAccessPanel({
   const grantState = user.free_grant_state ?? null
   const canTakeBack = showFreeCredits && (grantState === "granted" || grantState === "withheld")
   const [alsoTakeBack, setAlsoTakeBack] = useState(true)
+  const takeBackId = useId()
   const [days, setDays] = useState<BlockDays>(DEFAULT_BLOCK_DAYS)
   const paidPlan = (user.subscription_tier ?? "free") !== "free"
 
@@ -229,8 +230,8 @@ export function UserAccessPanel({
             onChange={(e) => setReason(e.target.value)}
           />
           {canTakeBack && (
-            <label className="flex items-center gap-2 text-xs">
-              <Checkbox checked={alsoTakeBack} onCheckedChange={(v) => setAlsoTakeBack(v === true)} />
+            <label htmlFor={takeBackId} className="flex items-center gap-2 text-xs">
+              <Checkbox id={takeBackId} checked={alsoTakeBack} onCheckedChange={(v) => setAlsoTakeBack(v === true)} />
               Also take back the free credits
             </label>
           )}

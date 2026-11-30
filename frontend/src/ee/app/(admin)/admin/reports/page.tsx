@@ -2,6 +2,7 @@ import { useState } from "react"
 import { Loader2, CheckCircle, XCircle, Eye, Trash2, ExternalLink } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
+import { pressable } from "@/lib/pressable"
 import { CachedImage } from "@/components/ui/cached-image"
 import { WaveformAudioPlayer } from "@/components/audio-player"
 import { useAuth } from "@/hooks/use-auth"
@@ -216,7 +217,8 @@ export default function AdminGalleryReportsPage() {
                   {/* Thumbnail */}
                   <div
                     className="w-20 h-20 rounded-md overflow-hidden bg-zinc-100 dark:bg-zinc-900 flex-shrink-0 cursor-pointer"
-                    onClick={() => setPreviewReport(report)}
+                    aria-label="Preview the output"
+                    {...pressable(() => setPreviewReport(report))}
                   >
                     {outputUrl && outputType === "image" ? (
                       <CachedImage src={outputUrl} alt="" className="w-full h-full object-cover" thumbnail thumbnailWidth={160} />
@@ -350,6 +352,7 @@ export default function AdminGalleryReportsPage() {
                   {outputUrl && outputType === "image" ? (
                     <CachedImage src={outputUrl} alt="" className="max-w-full max-h-[60vh] object-contain" />
                   ) : outputUrl && outputType === "video" ? (
+                    // eslint-disable-next-line jsx-a11y/media-has-caption -- a reported job's generated video; no captions exist for it
                     <video src={outputUrl} controls className="max-w-full max-h-[60vh]" />
                   ) : outputUrl && outputType === "audio" ? (
                     <div className="p-8">

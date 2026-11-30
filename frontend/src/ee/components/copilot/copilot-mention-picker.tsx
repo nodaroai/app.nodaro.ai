@@ -27,6 +27,7 @@ import {
 import { useT, type MessageKey } from "@/lib/i18n"
 import { useAppDir } from "@/lib/locale-store"
 import { cn } from "@/lib/utils"
+import { pressable } from "@/lib/pressable"
 import { MentionPreview, type MentionPreviewContent } from "./copilot-mention-preview"
 
 /** The composer's `aria-controls` target. */
@@ -417,14 +418,14 @@ export function CopilotMentionPicker({
                   <span className="ms-auto text-[11px] text-[var(--copilot-dim)] whitespace-nowrap">{t(KIND_UI[item.kind].chipKey)}</span>
                   {hasVariants && (
                     <span
+                      {...pressable((e) => {
+                        e.stopPropagation()
+                        setDrill(item)
+                      })}
                       role="button"
                       tabIndex={-1}
                       aria-label={t(K.pickerVariantsOf, { name: item.name })}
                       onMouseDown={(e) => e.preventDefault()}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        setDrill(item)
-                      }}
                       className="w-[20px] h-[20px] rounded-md border border-border text-[var(--copilot-dim)] hover:text-foreground flex items-center justify-center"
                     >
                       <ChevronRight className={cn("w-3 h-3", isRtl && "rotate-180")} strokeWidth={2.2} aria-hidden />
@@ -506,6 +507,10 @@ export function PreviewableThumb({
   if (!onPreview) return <>{children}</>
   return (
     <span
+      {...pressable((e) => {
+        e.stopPropagation()
+        onPreview()
+      })}
       role="button"
       tabIndex={-1}
       aria-label={t(K.pickerPreviewOf, { name: label })}
@@ -513,10 +518,6 @@ export function PreviewableThumb({
       // Focus must stay in the composer: its blur closes the picker, so a
       // thumbnail that stole focus would close the list it sits in.
       onMouseDown={(e) => e.preventDefault()}
-      onClick={(e) => {
-        e.stopPropagation()
-        onPreview()
-      }}
       className="relative flex-none cursor-zoom-in"
     >
       {children}

@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from "react"
+import { Fragment, useId, useMemo, useState } from "react"
 import { Loader2, CheckCircle, CheckCheck, XCircle, ChevronRight, ChevronDown, Download, ExternalLink } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -101,6 +101,7 @@ export default function AdminAppReportsPage() {
   // The picker searches every account on the server; the picked one is kept for its label and the export.
   const [pickedUser, setPickedUser] = useState<AdminUserLite | null>(null)
   const [userTerm, setUserTerm] = useState("")
+  const fieldId = useId()
   const userSearch = useAdminUserSearch(useDebouncedValue(userTerm))
   const userOptions = userTerm.trim() ? (userSearch.data ?? []) : pickedUser ? [pickedUser] : []
   const { data: admins, isSuccess: adminsLoaded, isError: adminsFailed } = useAdminAccounts()
@@ -155,17 +156,17 @@ export default function AdminAppReportsPage() {
 
       <div className="flex flex-wrap items-end gap-3 mb-4">
         <div className="w-44">
-          <label className="text-xs font-medium text-muted-foreground mb-1 block">Kind</label>
-          <Input placeholder="missing-picker, internal-error…" value={kind === "all" ? "" : kind} onChange={(e) => { setKind(e.target.value || "all"); setOffset(0) }} className="text-sm" />
+          <label htmlFor={`${fieldId}-kind`} className="text-xs font-medium text-muted-foreground mb-1 block">Kind</label>
+          <Input id={`${fieldId}-kind`} placeholder="missing-picker, internal-error…" value={kind === "all" ? "" : kind} onChange={(e) => { setKind(e.target.value || "all"); setOffset(0) }} className="text-sm" />
         </div>
         <div className="w-36">
-          <label className="text-xs font-medium text-muted-foreground mb-1 block">App</label>
-          <Input placeholder="person, studio…" value={appSlug === "all" ? "" : appSlug} onChange={(e) => { setAppSlug(e.target.value || "all"); setOffset(0) }} className="text-sm" />
+          <label htmlFor={`${fieldId}-app`} className="text-xs font-medium text-muted-foreground mb-1 block">App</label>
+          <Input id={`${fieldId}-app`} placeholder="person, studio…" value={appSlug === "all" ? "" : appSlug} onChange={(e) => { setAppSlug(e.target.value || "all"); setOffset(0) }} className="text-sm" />
         </div>
         <div className="w-36">
-          <label className="text-xs font-medium text-muted-foreground mb-1 block">Status</label>
+          <label htmlFor={`${fieldId}-status`} className="text-xs font-medium text-muted-foreground mb-1 block">Status</label>
           <Select value={status} onValueChange={(v) => { setStatus(v); setOffset(0) }}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectTrigger id={`${fieldId}-status`}><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All</SelectItem>
               <SelectItem value="new">New</SelectItem>
@@ -176,7 +177,7 @@ export default function AdminAppReportsPage() {
           </Select>
         </div>
         <div>
-          <label className="text-xs font-medium text-muted-foreground mb-1 block">User</label>
+          <span className="text-xs font-medium text-muted-foreground mb-1 block">User</span>
           <UserFilter
             users={userOptions}
             value={userFilter}

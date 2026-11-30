@@ -187,6 +187,16 @@ export default function AdminLayout() {
     setMobileMenuOpen(false)
   }, [pathname])
 
+  // Escape closes the mobile menu, as a press on its backdrop does.
+  useEffect(() => {
+    if (!mobileMenuOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileMenuOpen(false)
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [mobileMenuOpen])
+
   useEffect(() => {
     if (loading) return
     if (!user) {
@@ -222,6 +232,7 @@ export default function AdminLayout() {
         {/* Mobile overlay */}
         {mobileMenuOpen && (
           <div
+            role="presentation"
             className="fixed inset-0 z-30 bg-black/50 md:hidden"
             onClick={() => setMobileMenuOpen(false)}
           />

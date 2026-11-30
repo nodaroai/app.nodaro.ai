@@ -1,4 +1,4 @@
-import { useState, useDeferredValue } from "react"
+import { useId, useState, useDeferredValue } from "react"
 import { Loader2, CheckCircle, XCircle, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -28,6 +28,7 @@ export default function AdminCreditAnomaliesPage() {
   const [status, setStatus] = useState("all")
   const [anomalyType, setAnomalyType] = useState("all")
   const [model, setModel] = useState("")
+  const fieldId = useId()
   const deferredModel = useDeferredValue(model)
 
   const summaryQuery = useAdminCreditAnomaliesSummary()
@@ -111,12 +112,12 @@ export default function AdminCreditAnomaliesPage() {
       {/* Filters */}
       <div className="flex flex-wrap items-end gap-3 mb-4">
         <div className="w-40">
-          <label className="text-xs font-medium text-muted-foreground mb-1 block">Status</label>
+          <label htmlFor={`${fieldId}-status`} className="text-xs font-medium text-muted-foreground mb-1 block">Status</label>
           <Select
             value={status}
             onValueChange={(v) => { setStatus(v); setOffset(0) }}
           >
-            <SelectTrigger>
+            <SelectTrigger id={`${fieldId}-status`}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -128,12 +129,12 @@ export default function AdminCreditAnomaliesPage() {
           </Select>
         </div>
         <div className="w-40">
-          <label className="text-xs font-medium text-muted-foreground mb-1 block">Type</label>
+          <label htmlFor={`${fieldId}-type`} className="text-xs font-medium text-muted-foreground mb-1 block">Type</label>
           <Select
             value={anomalyType}
             onValueChange={(v) => { setAnomalyType(v); setOffset(0) }}
           >
-            <SelectTrigger>
+            <SelectTrigger id={`${fieldId}-type`}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -150,8 +151,9 @@ export default function AdminCreditAnomaliesPage() {
           </Select>
         </div>
         <div className="w-48">
-          <label className="text-xs font-medium text-muted-foreground mb-1 block">Model</label>
+          <label htmlFor={`${fieldId}-model`} className="text-xs font-medium text-muted-foreground mb-1 block">Model</label>
           <Input
+            id={`${fieldId}-model`}
             placeholder="Filter by model..."
             value={model}
             onChange={(e) => { setModel(e.target.value); setOffset(0) }}

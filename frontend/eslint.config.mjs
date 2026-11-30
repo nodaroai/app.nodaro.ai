@@ -41,6 +41,13 @@ const eslintConfig = defineConfig([
     ...jsxA11y.flatConfigs.recommended,
   },
   {
+    files: ["src/**/*.{jsx,tsx}"],
+    rules: {
+      // The recommended options, plus `region`: a scroll box a keyboard must reach to scroll (WCAG 2.1.1, axe's scrollable-region-focusable).
+      "jsx-a11y/no-noninteractive-tabindex": ["error", { tags: [], roles: ["tabpanel", "region"], allowExpressionValues: true }],
+    },
+  },
+  {
     rules: {
       // ESLint 10 promoted this to recommended — disable for now, enable incrementally
       "no-useless-assignment": "off",

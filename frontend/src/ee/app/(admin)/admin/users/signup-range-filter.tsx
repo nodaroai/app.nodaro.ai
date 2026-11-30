@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useId, useState } from "react"
 import { Input } from "@/components/ui/input"
 import type { SignupRange } from "@/ee/components/admin/journey/source-api"
 import { customRange, localDayOf, presetRange, SIGNUP_PRESETS, type SignupPreset } from "./signup-range"
@@ -17,6 +17,7 @@ export function SignupRangeFilter({
   const [fromDay, setFromDay] = useState(() => (initialFrom ? localDayOf(initialFrom) : ""))
   const [toDay, setToDay] = useState("")
   const [invalid, setInvalid] = useState(false)
+  const fieldId = useId()
 
   const pickDays = (nextFrom: string, nextTo: string) => {
     setFromDay(nextFrom)
@@ -51,9 +52,10 @@ export function SignupRangeFilter({
           </button>
         ))}
       </div>
-      <label className="flex items-center gap-1.5 text-muted-foreground">
+      <label htmlFor={`${fieldId}-from`} className="flex items-center gap-1.5 text-muted-foreground">
         From
         <Input
+          id={`${fieldId}-from`}
           type="date"
           value={fromDay}
           onChange={(e) => pickDays(e.target.value, toDay)}
@@ -61,9 +63,10 @@ export function SignupRangeFilter({
           aria-label="Signed up from"
         />
       </label>
-      <label className="flex items-center gap-1.5 text-muted-foreground">
+      <label htmlFor={`${fieldId}-to`} className="flex items-center gap-1.5 text-muted-foreground">
         To
         <Input
+          id={`${fieldId}-to`}
           type="date"
           value={toDay}
           onChange={(e) => pickDays(fromDay, e.target.value)}

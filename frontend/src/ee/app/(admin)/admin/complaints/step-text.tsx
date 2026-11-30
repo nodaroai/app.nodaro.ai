@@ -39,6 +39,7 @@ export function StepText({
         onSubmit(text.trim() || null)
       }}
     >
+      {/* eslint-disable-next-line jsx-a11y/no-autofocus -- the form opens when the admin presses the step's button */}
       <Input className="max-w-md" aria-label={label} placeholder={placeholder} value={text} maxLength={maxLength} autoFocus onChange={(e) => setText(e.target.value)} />
       <Button type="submit" size="sm" disabled={busy || (required && text.trim() === "")}>
         {busy && <Loader2 className="me-2 h-4 w-4 animate-spin" aria-hidden="true" />}

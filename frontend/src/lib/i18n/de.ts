@@ -8898,6 +8898,7 @@ export const de: ChromeDict = {
   "freecutAi.compare": "Vergleichen",
   "freecutAi.originalBadge": "Original",
   "freecutAi.backToEdit": "Zurück zur Bearbeitung",
+  "freecutAi.originalCaptions": "Untertitel",
   "freecutAi.videoLabel": "Video",
   "freecutAi.details": "Details ({n})",
   "freecutAi.cannotHead": "Noch nicht möglich:",

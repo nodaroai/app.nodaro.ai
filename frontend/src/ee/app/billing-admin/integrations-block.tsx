@@ -413,6 +413,7 @@ function KeyRow({
               // would have to find their way back to the row they were on.
               // It moves to the destructive action, which is also what a
               // screen reader then announces.
+              // eslint-disable-next-line jsx-a11y/no-autofocus -- the confirmation opens when the payer presses Revoke
               autoFocus
               disabled={pending}
               onClick={() => {

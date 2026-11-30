@@ -8898,6 +8898,7 @@ export const ko: ChromeDict = {
   "freecutAi.compare": "비교",
   "freecutAi.originalBadge": "원본",
   "freecutAi.backToEdit": "편집으로 돌아가기",
+  "freecutAi.originalCaptions": "자막",
   "freecutAi.videoLabel": "동영상",
   "freecutAi.details": "세부 정보({n})",
   "freecutAi.cannotHead": "아직 할 수 없는 일:",

@@ -228,6 +228,7 @@ function InlineEditableCell({
         }}
         disabled={disabled}
         className="h-7 w-20 text-sm font-mono"
+        // eslint-disable-next-line jsx-a11y/no-autofocus -- the field opens when the admin presses the cost to edit it
         autoFocus
       />
     )

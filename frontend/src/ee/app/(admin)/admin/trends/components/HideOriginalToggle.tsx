@@ -5,6 +5,7 @@
 // its original publishes only with an example (`hide_original_needs_example`),
 // so the editor says so while the draft has none.
 
+import { useId } from "react"
 import { Switch } from "@/components/ui/switch"
 
 interface Props {
@@ -15,10 +16,11 @@ interface Props {
 }
 
 export function HideOriginalToggle({ checked, examples, onChange }: Props) {
+  const switchId = useId()
   return (
     <div className="flex flex-col gap-2 rounded-md border p-3">
-      <label className="flex min-h-9 items-center gap-2 text-sm">
-        <Switch aria-label="Hide the original" checked={checked} onCheckedChange={onChange} />
+      <label htmlFor={switchId} className="flex min-h-9 items-center gap-2 text-sm">
+        <Switch id={switchId} aria-label="Hide the original" checked={checked} onCheckedChange={onChange} />
         Hide the original
       </label>
       <p className="text-xs text-muted-foreground">Visitors see example 1 as the original; the original clip is never shown.</p>

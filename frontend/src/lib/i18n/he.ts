@@ -9084,6 +9084,7 @@ export const he: ChromeDict = {
   "freecutAi.compare": "השוואה",
   "freecutAi.originalBadge": "מקור",
   "freecutAi.backToEdit": "חזרה לעריכה",
+  "freecutAi.originalCaptions": "כתוביות",
   "freecutAi.videoLabel": "סרטון",
   "freecutAi.details": "פרטים ({n})",
   "freecutAi.cannotHead": "עדיין לא אפשרי:",

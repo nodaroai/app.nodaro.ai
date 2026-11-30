@@ -9,7 +9,7 @@
 // Dragging to set the sort order is a later nicety: the order is a
 // number, as on the other admin lists.
 
-import { useMemo, useState } from "react"
+import { useId, useMemo, useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
 import { Loader2, Plus, RefreshCw, Tags, TrendingUp, Film } from "lucide-react"
 import { toast } from "sonner"
@@ -226,6 +226,7 @@ function TrendRow({ trend }: { readonly trend: AdminTrendListItem }) {
 function SortOrderInput({ value, onCommit }: { readonly value: number; readonly onCommit: (n: number) => void }) {
   const [text, setText] = useState(String(value))
   const [seen, setSeen] = useState(value)
+  const inputId = useId()
   // A refetch moved it: show the server's value.
   if (seen !== value) {
     setSeen(value)
@@ -240,9 +241,10 @@ function SortOrderInput({ value, onCommit }: { readonly value: number; readonly 
     if (n !== value) onCommit(n)
   }
   return (
-    <label className="flex items-center gap-2 text-xs">
+    <label htmlFor={inputId} className="flex items-center gap-2 text-xs">
       <span className="text-muted-foreground">Order</span>
       <Input
+        id={inputId}
         type="number"
         inputMode="numeric"
         aria-label="Sort order"

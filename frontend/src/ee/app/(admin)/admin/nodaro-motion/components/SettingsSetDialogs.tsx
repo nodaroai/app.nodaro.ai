@@ -51,6 +51,7 @@ export function NameDialog({
           </DialogHeader>
           <div className="my-4 flex flex-col gap-2">
             <Label htmlFor="settings-set-name">Name</Label>
+            {/* eslint-disable-next-line jsx-a11y/no-autofocus -- the admin opened this dialog to name the set */}
             <Input id="settings-set-name" value={name} maxLength={120} autoFocus onChange={(e) => setName(e.target.value)} />
             {error && (
               <p role="alert" className="text-sm text-destructive">

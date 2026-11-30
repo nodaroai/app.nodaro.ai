@@ -114,6 +114,7 @@ export function SourceClipEditor({ trendId, source, previewStart, previewClip, o
       {source ? (
         <>
           <div className="flex flex-col gap-3 sm:flex-row">
+            {/* eslint-disable-next-line jsx-a11y/media-has-caption -- the trend's source clip; no captions exist for it */}
             <video
               ref={videoRef}
               key={source.videoUrl}
@@ -289,6 +290,7 @@ function PreviewInputRow({ clip }: { readonly clip: AdminTrendPreviewClip }) {
       <span className="text-muted-foreground">
         Cut from the source at the preview start when the draft was saved: every preview run edits this file as it is.
       </span>
+      {/* eslint-disable-next-line jsx-a11y/media-has-caption -- the preview clip cut from the trend's source; no captions exist for it */}
       <video
         ref={videoRef}
         key={clip.videoUrl}

@@ -262,7 +262,7 @@ export default function AiEditPanel({ editorWindow, editorOrigin, videos, opened
   return (
     <div className={cn("flex h-full", view === "original" ? "w-full" : "w-[360px] shrink-0", className)}>
       <ConfettiBurst fire={celebrated} />
-      {view === "original" && session.video ? <OriginalView url={session.video.url} onBack={backToEdit} /> : null}
+      {view === "original" && session.video ? <OriginalView url={session.video.url} heard={heard} onBack={backToEdit} /> : null}
       <aside className="relative flex h-full w-[360px] shrink-0 flex-col border-s border-white/10 bg-[#0b0b11] text-white" aria-label={t("freecutAi.title")}>
         {phase.kind === "running" && <RunMarshal />}
         <div className="flex items-center justify-between px-4 pb-1 pt-3">

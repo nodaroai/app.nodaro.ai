@@ -101,7 +101,7 @@ function ReferenceCard({ trendId, index, reference, hasPreview, onAddImage, onCh
       <div className="flex flex-wrap gap-2">
         {reference.images.map((url, j) => (
           <div key={url + j} className="relative">
-            <img src={url} alt={`Reference ${n}, picture ${j + 1}`} className="h-20 w-20 rounded object-cover" />
+            <img src={url} alt={`Reference ${n}, ${j + 1} of ${reference.images.length}`} className="h-20 w-20 rounded object-cover" />
             <button
               type="button"
               aria-label={`Remove picture ${j + 1} of reference ${n}`}

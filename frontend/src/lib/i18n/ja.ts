@@ -8898,6 +8898,7 @@ export const ja: ChromeDict = {
   "freecutAi.compare": "比較",
   "freecutAi.originalBadge": "元の動画",
   "freecutAi.backToEdit": "編集に戻る",
+  "freecutAi.originalCaptions": "字幕",
   "freecutAi.videoLabel": "動画",
   "freecutAi.details": "詳細（{n}）",
   "freecutAi.cannotHead": "まだできないこと：",

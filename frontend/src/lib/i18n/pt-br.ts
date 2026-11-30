@@ -8898,6 +8898,7 @@ export const ptBR: ChromeDict = {
   "freecutAi.compare": "Comparar",
   "freecutAi.originalBadge": "Original",
   "freecutAi.backToEdit": "Voltar à edição",
+  "freecutAi.originalCaptions": "Legendas",
   "freecutAi.videoLabel": "Vídeo",
   "freecutAi.details": "Detalhes ({n})",
   "freecutAi.cannotHead": "Ainda não é possível:",
