@@ -1,5 +1,17 @@
 import { describe, it, expect, vi } from "vitest"
 import { fireEvent, render, screen } from "@testing-library/react"
+import type { ComponentProps } from "react"
+import type * as XyFlow from "@xyflow/react"
+import type * as BaseNodeModule from "../base-node"
+import type * as HandleWithPopoverModule from "../handle-with-popover"
+import type * as EditableNodeLabelModule from "../editable-node-label"
+import type * as NodeQuickStripModule from "../node-quick-strip"
+import type * as NodeJobProgressModule from "../node-job-progress"
+import type * as VideoResultOverlayModule from "../video-result-overlay"
+import type { ContentPolicyRewriteEntry, GeneratedResult, GenerateVideoProNodeData } from "@/types/nodes"
+import { dataFactory, nodeProps } from "@/test-utils/typed-mocks"
+
+const { workflowStoreSplit } = await vi.hoisted(() => import("@/test-utils/typed-mocks-nodes"))
 
 // ---------------------------------------------------------------------------
 // Mocks — all declared before the component import. Harness mirrors
@@ -13,11 +25,11 @@ vi.mock("@xyflow/react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@xyflow/react")>()
   return {
     ...actual,
-    Handle: ({ type, position, id }: any) => (
+    Handle: ({ type, position, id }: ComponentProps<typeof XyFlow.Handle>) => (
       <div data-testid={`handle-${id}`} data-type={type} data-position={position} />
     ),
     NodeResizer: () => null,
-    NodeToolbar: ({ children }: any) => <div data-testid="node-toolbar">{children}</div>,
+    NodeToolbar: ({ children }: ComponentProps<typeof XyFlow.NodeToolbar>) => <div data-testid="node-toolbar">{children}</div>,
     useStore: vi.fn(() => 1),
     useNodeId: vi.fn(() => "test-node"),
     useUpdateNodeInternals: vi.fn(() => vi.fn()),
@@ -32,7 +44,7 @@ vi.mock("@xyflow/react", async (importOriginal) => {
 })
 
 vi.mock("../base-node", () => ({
-  BaseNode: ({ children, label, category, credits, id, isRunning, handles, topToolbarContent, rawToolbarContent, bottomToolbarContent }: any) => (
+  BaseNode: ({ children, label, category, credits, id, isRunning, handles, topToolbarContent, rawToolbarContent, bottomToolbarContent }: ComponentProps<typeof BaseNodeModule.BaseNode>) => (
     <div
       data-testid="base-node"
       data-label={label}
@@ -41,7 +53,7 @@ vi.mock("../base-node", () => ({
       data-id={id}
       data-is-running={String(isRunning)}
     >
-      {handles?.map((h: any) => (
+      {handles?.map((h) => (
         <div key={h.id} data-testid={`handle-config-${h.id}`} data-type={h.type} data-position={h.position} />
       ))}
       {topToolbarContent}
@@ -53,8 +65,10 @@ vi.mock("../base-node", () => ({
 }))
 
 vi.mock("../handle-with-popover", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  HandleWithPopover: (props: any) => <div data-testid={`pip-${props.handleId}`} data-type={props.type} />,
+  ...(await importOriginal<typeof import("../handle-with-popover")>()),
+  HandleWithPopover: (props: ComponentProps<typeof HandleWithPopoverModule.HandleWithPopover>) => (
+    <div data-testid={`pip-${props.handleId}`} data-type={props.type} />
+  ),
 }))
 
 // The real handle-with-popover (loaded via importOriginal above to keep
@@ -65,11 +79,11 @@ vi.mock("../handle-with-popover", async (importOriginal) => ({
 vi.mock("../missing-refs-chip", () => ({ MissingRefsChip: () => null }))
 
 vi.mock("../editable-node-label", () => ({
-  EditableNodeLabel: ({ label }: any) => <div data-testid="editable-label">{label}</div>,
+  EditableNodeLabel: ({ label }: ComponentProps<typeof EditableNodeLabelModule.EditableNodeLabel>) => <div data-testid="editable-label">{label}</div>,
 }))
 
 vi.mock("../node-quick-strip", () => ({
-  NodeQuickStrip: ({ children }: any) => <div data-testid="quick-strip">{children}</div>,
+  NodeQuickStrip: ({ children }: ComponentProps<typeof NodeQuickStripModule.NodeQuickStrip>) => <div data-testid="quick-strip">{children}</div>,
 }))
 
 vi.mock("@/hooks/use-auth", () => ({ useCachedUserId: () => undefined, getCachedUserId: () => undefined }))
@@ -79,29 +93,32 @@ vi.mock("../gvp-continue-control", () => ({
 }))
 
 vi.mock("../node-job-progress", () => ({
-  NodeJobProgress: ({ progress }: any) => <div data-testid="node-job-progress" data-progress={String(progress ?? "")} />,
+  NodeJobProgress: ({ progress }: ComponentProps<typeof NodeJobProgressModule.NodeJobProgress>) => (
+    <div data-testid="node-job-progress" data-progress={String(progress ?? "")} />
+  ),
 }))
 
 // Stubbed: only `url` matters for this test — the overlay's own controls
 // (expand/download/copy/settings) aren't under test here.
 vi.mock("../video-result-overlay", () => ({
-  VideoResultOverlay: ({ url }: any) => <div data-testid="video-result-overlay" data-url={url} />,
+  VideoResultOverlay: ({ url }: ComponentProps<typeof VideoResultOverlayModule.VideoResultOverlay>) => (
+    <div data-testid="video-result-overlay" data-url={url} />
+  ),
 }))
 
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: Object.assign(
-    (selector: any) =>
-      selector({
-        updateNodeData: () => {},
-        runSingleNode: () => {},
-        selectNode: () => {},
-        openFreeCut: () => {},
-        nodes: [],
-        edges: [],
-        videoAutoplay: false,
-        selectedNodeId: null,
-      }),
-    { getState: () => ({ nodes: [], edges: [] }) },
+  useWorkflowStore: workflowStoreSplit(
+    {
+      updateNodeData: () => {},
+      runSingleNode: () => {},
+      selectNode: () => {},
+      openFreeCut: () => {},
+      nodes: [],
+      edges: [],
+      videoAutoplay: false,
+      selectedNodeId: null,
+    },
+    { nodes: [], edges: [] },
   ),
 }))
 
@@ -122,7 +139,7 @@ vi.mock("@/components/editor/workflow-editor/types", () => ({
 }))
 
 vi.mock("@nodaro/shared/credits", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
+  ...(await importOriginal<typeof import("@nodaro/shared/credits")>()),
   buildVideoCreditModelIdentifier: vi.fn(() => "seedance-2"),
 }))
 
@@ -140,21 +157,34 @@ vi.mock("@/components/ui/delete-confirmation-dialog", () => ({
 
 import { GenerateVideoProNode } from "../generate-video-pro-node"
 
-function renderNode(overrides: Record<string, unknown> = {}) {
+const generateVideoProData = dataFactory<GenerateVideoProNodeData>({
+  label: "Generate Video Pro",
+  provider: "seedance-2",
+  duration: 8,
+})
+
+/** Renders the node with `overrides` merged over the defaults. */
+function renderNode(overrides: Partial<GenerateVideoProNodeData> = {}) {
   return render(
-    <GenerateVideoProNode
-      id="gvp-1"
-      data={{ label: "Generate Video Pro", provider: "seedance-2", duration: 8, ...overrides } as never}
-      selected={false}
-      {...({} as any)}
-    />,
+    <GenerateVideoProNode {...nodeProps({ id: "gvp-1", type: "generate-video-pro", data: generateVideoProData(overrides) })} />,
   )
 }
 
-const BASE_RESULT = {
+const BASE_RESULT: GeneratedResult = {
   url: "https://cdn.example.com/video.mp4",
   jobId: "job-1",
   timestamp: "2026-08-03T00:00:00.000Z",
+}
+
+/**
+ * A result carrying the rewrites the job recorded. `GeneratedResult` does not
+ * declare `contentPolicyRewrites`; the node reads it off the active result as
+ * `{ contentPolicyRewrites?: ContentPolicyRewriteEntry[] }`.
+ */
+function rewrittenResult(
+  rewrites: ContentPolicyRewriteEntry[],
+): GeneratedResult & { readonly contentPolicyRewrites: ContentPolicyRewriteEntry[] } {
+  return { ...BASE_RESULT, contentPolicyRewrites: rewrites }
 }
 
 describe("GenerateVideoProNode — content-policy rewrite disclosure", () => {
@@ -163,12 +193,7 @@ describe("GenerateVideoProNode — content-policy rewrite disclosure", () => {
       executionStatus: "completed",
       generatedVideoUrl: BASE_RESULT.url,
       activeResultIndex: 0,
-      generatedResults: [
-        {
-          ...BASE_RESULT,
-          contentPolicyRewrites: [{ segment: 2, original: "a", rewritten: "b" }],
-        },
-      ],
+      generatedResults: [rewrittenResult([{ segment: 2, original: "a", rewritten: "b" }])],
     })
 
     expect(
@@ -186,8 +211,10 @@ describe("GenerateVideoProNode — content-policy rewrite disclosure", () => {
     try {
       fireEvent.click(screen.getByRole("button", { name: /Download · 2/i }))
       // An address on no storage this deployment names keeps the proxy link (lib/video-result-download.ts); the server names the file.
-      expect(click.mock.instances[0]).toHaveProperty("download", "")
-      expect((click.mock.instances[0] as unknown as HTMLAnchorElement).href).toContain(`/v1/image-proxy?url=${encodeURIComponent(clips[1]!.url)}&download=1`)
+      const anchor = click.mock.instances[0]
+      if (!(anchor instanceof HTMLAnchorElement)) throw new Error("Download · 2 clicked no link")
+      expect(anchor).toHaveProperty("download", "")
+      expect(anchor.href).toContain(`/v1/image-proxy?url=${encodeURIComponent(clips[1]!.url)}&download=1`)
     } finally {
       click.mockRestore()
     }
@@ -199,13 +226,10 @@ describe("GenerateVideoProNode — content-policy rewrite disclosure", () => {
       generatedVideoUrl: BASE_RESULT.url,
       activeResultIndex: 0,
       generatedResults: [
-        {
-          ...BASE_RESULT,
-          contentPolicyRewrites: [
-            { segment: 2, original: "a", rewritten: "b" },
-            { segment: 4, original: "c", rewritten: "d" },
-          ],
-        },
+        rewrittenResult([
+          { segment: 2, original: "a", rewritten: "b" },
+          { segment: 4, original: "c", rewritten: "d" },
+        ]),
       ],
     })
 

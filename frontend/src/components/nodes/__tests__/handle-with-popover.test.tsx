@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { render as rtlRender, screen, fireEvent } from "@testing-library/react"
-import { ReactFlowProvider, Position, useConnection } from "@xyflow/react"
+import { ReactFlowProvider, Position, useConnection, type ConnectionInProgress, type InternalNode, type Node } from "@xyflow/react"
 import { type ReactElement } from "react"
 import { HandleWithPopover } from "../handle-with-popover"
 import { TARGET_HANDLE_ACCEPTS } from "@/lib/target-handle-registry"
@@ -22,6 +22,37 @@ Object.defineProperty(HTMLElement.prototype, "releasePointerCapture", { configur
 
 const render = (ui: ReactElement) => rtlRender(<ReactFlowProvider>{ui}</ReactFlowProvider>)
 
+/** The handle a drag starts from, as the pip reads it. */
+type DragHandle = Pick<ConnectionInProgress["fromHandle"], "nodeId" | "id" | "type">
+
+/**
+ * What `useConnection` returns while a drag from `from`, a handle of a
+ * `fromType` node, is in progress. The pip reads `inProgress`, `fromHandle`
+ * and `fromNode.type`; the rest is filled at rest so the value is a whole
+ * `ConnectionInProgress`.
+ */
+function dragging(from: DragHandle, fromType: string): ConnectionInProgress<InternalNode> {
+  const origin = { x: 0, y: 0 }
+  const side = from.type === "source" ? Position.Right : Position.Left
+  const node: Node = { id: from.nodeId, type: fromType, position: origin, data: {} }
+  return {
+    inProgress: true,
+    isValid: null,
+    from: origin,
+    fromHandle: { ...from, position: side, x: 0, y: 0, width: 0, height: 0 },
+    fromPosition: side,
+    fromNode: { ...node, measured: {}, internals: { positionAbsolute: origin, z: 0, userNode: node } },
+    to: origin,
+    toHandle: null,
+    toPosition: Position.Left,
+    toNode: null,
+    pointer: origin,
+  }
+}
+
+/** Puts a drag from `from` (a handle of a `fromType` node) in progress for the next render. */
+const drag = (from: DragHandle, fromType: string) => vi.mocked(useConnection).mockReturnValue(dragging(from, fromType))
+
 function pip() {
   return screen.getByRole("button", { name: /Prompt/i })
 }
@@ -35,7 +66,9 @@ describe("HandleWithPopover — click isolation from node focus", () => {
   it("does not bubble a click to the surrounding node element", () => {
     const nodeClick = vi.fn()
     render(
-      <div onClick={nodeClick} data-testid="node-wrapper">
+      // Stands in for React Flow's node wrapper: focusable, with click and key handlers. Its
+      // own name keeps it from taking the pip's ("Prompt") from its content, as the real one does.
+      <div role="button" aria-label="Node" tabIndex={0} onClick={nodeClick} onKeyDown={() => {}} data-testid="node-wrapper">
         <HandleWithPopover
           nodeId="n1"
           nodeType="generate-image"
@@ -62,12 +95,7 @@ describe("HandleWithPopover — entity image handle lights up image inputs (drag
 
   // Simulate an in-progress drag FROM the given source handle of a node.
   const dragFrom = (nodeId: string, handleId: string, nodeType: string) =>
-    vi.mocked(useConnection).mockReturnValue({
-      inProgress: true,
-      fromHandle: { nodeId, id: handleId, type: "source" },
-      fromNode: { type: nodeType },
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } as any)
+    drag({ nodeId, id: handleId, type: "source" }, nodeType)
 
   // Render an image-INPUT target pip (image-to-image's `image`) whose accepts
   // predicate is a spy, so we can assert exactly which source TYPE it receives.
@@ -155,12 +183,7 @@ describe("HandleWithPopover — an EDL drag does not light the Transcript pip (d
   const pip = () => screen.getByRole("button", { name: /Transcript/i })
 
   const dragFrom = (nodeId: string, handleId: string, nodeType: string) =>
-    vi.mocked(useConnection).mockReturnValue({
-      inProgress: true,
-      fromHandle: { nodeId, id: handleId, type: "source" },
-      fromNode: { type: nodeType },
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } as any)
+    drag({ nodeId, id: handleId, type: "source" }, nodeType)
 
   it("target-direction: dragging Edit Plan's edl leaves the Transcript pip dark", () => {
     dragFrom("plan1", "edl", "edit-plan")
@@ -175,12 +198,7 @@ describe("HandleWithPopover — an EDL drag does not light the Transcript pip (d
   })
 
   it("source-direction: dragging back from the Transcript input leaves Edit Plan's edl pip dark", () => {
-    vi.mocked(useConnection).mockReturnValue({
-      inProgress: true,
-      fromHandle: { nodeId: "cap1", id: "transcript", type: "target" },
-      fromNode: { type: "add-captions" },
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } as any)
+    drag({ nodeId: "cap1", id: "transcript", type: "target" }, "add-captions")
     render(
       <HandleWithPopover
         nodeId="plan1"
@@ -224,34 +242,19 @@ describe("HandleWithPopover — a Transcript drag does not light the EDL pip (dr
     )
 
   it("target-direction: dragging Transcribe's json leaves the EDL pip dark", () => {
-    vi.mocked(useConnection).mockReturnValue({
-      inProgress: true,
-      fromHandle: { nodeId: "tr1", id: "json", type: "source" },
-      fromNode: { type: "transcribe" },
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } as any)
+    drag({ nodeId: "tr1", id: "json", type: "source" }, "transcribe")
     renderEdlPip()
     expect(screen.getByRole("button", { name: /EDL/i }).className).not.toContain("valid-candidate")
   })
 
   it("target-direction: an EDL source still lights it", () => {
-    vi.mocked(useConnection).mockReturnValue({
-      inProgress: true,
-      fromHandle: { nodeId: "plan1", id: "edl", type: "source" },
-      fromNode: { type: "edit-plan" },
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } as any)
+    drag({ nodeId: "plan1", id: "edl", type: "source" }, "edit-plan")
     renderEdlPip()
     expect(screen.getByRole("button", { name: /EDL/i }).className).toContain("valid-candidate")
   })
 
   it("source-direction: dragging back from the EDL input leaves Transcribe's json pip dark", () => {
-    vi.mocked(useConnection).mockReturnValue({
-      inProgress: true,
-      fromHandle: { nodeId: "render1", id: "edl", type: "target" },
-      fromNode: { type: "apply-edl" },
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } as any)
+    drag({ nodeId: "render1", id: "edl", type: "target" }, "apply-edl")
     render(
       <HandleWithPopover
         nodeId="tr1"
@@ -274,14 +277,6 @@ describe("HandleWithPopover — a UGC pip lights exactly where a drop connects (
   beforeEach(() => {
     vi.mocked(useConnection).mockReset()
   })
-
-  const drag = (from: { nodeId: string; id: string; type: "source" | "target" }, fromType: string) =>
-    vi.mocked(useConnection).mockReturnValue({
-      inProgress: true,
-      fromHandle: from,
-      fromNode: { type: fromType },
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } as any)
 
   /** An input pip with the accepts predicate its node draws it with (the shared registry row). */
   const renderInput = (nodeType: string, handleId: string) => {
@@ -388,13 +383,7 @@ describe("HandleWithPopover — a use-case node's json drag does not light an au
       />,
     )
 
-  const dragFrom = (handleId: string) =>
-    vi.mocked(useConnection).mockReturnValue({
-      inProgress: true,
-      fromHandle: { nodeId: "te1", id: handleId, type: "source" },
-      fromNode: { type: "tighten-episode" },
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } as any)
+  const dragFrom = (handleId: string) => drag({ nodeId: "te1", id: handleId, type: "source" }, "tighten-episode")
 
   it("target-direction: dragging Tighten Episode's json leaves Trim Audio's in dark, as the drop refuses it", () => {
     dragFrom("json")
@@ -409,12 +398,7 @@ describe("HandleWithPopover — a use-case node's json drag does not light an au
   })
 
   it("source-direction: dragging back from Trim Audio's in leaves the json pip dark", () => {
-    vi.mocked(useConnection).mockReturnValue({
-      inProgress: true,
-      fromHandle: { nodeId: "trim1", id: "in", type: "target" },
-      fromNode: { type: "trim-audio" },
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } as any)
+    drag({ nodeId: "trim1", id: "in", type: "target" }, "trim-audio")
     render(
       <HandleWithPopover
         nodeId="te1"

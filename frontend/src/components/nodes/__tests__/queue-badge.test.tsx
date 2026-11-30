@@ -1,6 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { render, screen, cleanup, fireEvent } from "@testing-library/react"
 import type { JobQueueInfo } from "@/lib/api"
+import type { WorkflowNode } from "@/types/nodes"
+import { workflowNode } from "@/test-utils/typed-mocks"
+
+const { workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
 
 // Icons only — render nothing, so text assertions are unambiguous.
 vi.mock("lucide-react", () => new Proxy({} as Record<PropertyKey, unknown>, {
@@ -8,12 +12,13 @@ vi.mock("lucide-react", () => new Proxy({} as Record<PropertyKey, unknown>, {
   has: () => true,
 }))
 
-const store = vi.hoisted(() => ({ nodes: [] as Array<{ id: string; data: Record<string, unknown> }> }))
+const store = vi.hoisted(() => {
+  const state: { nodes: WorkflowNode[] } = { nodes: [] }
+  return state
+})
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: Object.assign(
-    (selector: (s: unknown) => unknown) => selector(store),
-    { getState: () => store },
-  ),
+  // The same object the tests re-seed, so each render reads its current nodes.
+  useWorkflowStore: workflowStore(store),
 }))
 
 import { QueueBadge, queueBadgeText, queueOrdinal } from "../queue-badge"
@@ -23,7 +28,7 @@ const OWN_LINE: JobQueueInfo & { jobId: string } = { lane: "provider", position:
 
 /** A node running job j1, with `data` on top. */
 function renderFor(data: Record<string, unknown>) {
-  store.nodes = [{ id: "n1", data: { currentJobId: "j1", ...data } }]
+  store.nodes = [workflowNode("n1", "generate-video", { currentJobId: "j1", ...data })]
   return render(<QueueBadge nodeId="n1" />)
 }
 
@@ -63,10 +68,11 @@ describe("QueueBadge", () => {
   })
 
   it("plan upgrade line links to /pricing in a new tab, without a click on the node", () => {
-    store.nodes = [{ id: "n1", data: { executionStatus: "running", currentJobId: "j1", queueInfo: { ...OWN_LINE, upgradeHint: "plan" } } }]
-    // The node card's own click handler stands in for React Flow's.
+    store.nodes = [workflowNode("n1", "generate-video", { executionStatus: "running", currentJobId: "j1", queueInfo: { ...OWN_LINE, upgradeHint: "plan" } })]
+    // The node card's own click handler stands in for React Flow's: like its
+    // wrapper, focusable, with click and key handlers.
     const onNodeClick = vi.fn()
-    render(<div onClick={onNodeClick}><QueueBadge nodeId="n1" /></div>)
+    render(<div role="button" tabIndex={0} onClick={onNodeClick} onKeyDown={() => {}}><QueueBadge nodeId="n1" /></div>)
     const link = screen.getByRole("link", { name: "Need more at once? Upgrade your plan." })
     expect(link).toHaveAttribute("href", "/pricing")
     expect(link).toHaveAttribute("target", "_blank")

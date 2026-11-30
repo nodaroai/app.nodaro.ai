@@ -5,7 +5,14 @@
  * can reference to avoid duplicating boilerplate.
  */
 
-import React from "react"
+import React, { type ComponentProps } from "react"
+import type { NodeProps } from "@xyflow/react"
+import type * as XyFlow from "@xyflow/react"
+import type * as BaseNodeModule from "../../base-node"
+import type * as RunNodeButtonModule from "../../run-node-button"
+import type * as CachedImageModule from "@/components/ui/cached-image"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
+import { nodeProps, selectorStore } from "@/test-utils/typed-mocks"
 
 // ---------------------------------------------------------------------------
 // Mock BaseNode
@@ -18,15 +25,7 @@ export function MockBaseNode({
   credits,
   id,
   isRunning,
-}: {
-  children?: React.ReactNode
-  label?: string
-  category?: string
-  credits?: number
-  id?: string
-  isRunning?: boolean
-  [key: string]: unknown
-}) {
+}: ComponentProps<typeof BaseNodeModule.BaseNode>) {
   return React.createElement(
     "div",
     {
@@ -47,7 +46,7 @@ export function MockBaseNode({
 
 export const XYFLOW_MOCK = {
   Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" },
-  Handle: ({ type, position, id }: { type: string; position: string; id: string }) =>
+  Handle: ({ type, position, id }: ComponentProps<typeof XyFlow.Handle>) =>
     React.createElement("div", {
       "data-testid": `handle-${id}`,
       "data-type": type,
@@ -83,13 +82,13 @@ export const LUCIDE_MOCK = new Proxy(
 // Workflow store mock factory
 // ---------------------------------------------------------------------------
 
-export function createWorkflowStoreMock(overrides: Record<string, unknown> = {}) {
-  const defaults: Record<string, unknown> = {
+export function createWorkflowStoreMock(overrides: Partial<WorkflowState> = {}) {
+  const defaults: Partial<WorkflowState> = {
     updateNodeData: () => {},
     runSingleNode: () => {},
     selectNode: () => {},
     duplicateNode: () => {},
-    newNodeIds: new Set(),
+    newNodeIds: new Set<string>(),
     clearNewNode: () => {},
     nodes: [],
     edges: [],
@@ -102,14 +101,14 @@ export function createWorkflowStoreMock(overrides: Record<string, unknown> = {})
   }
 
   // Support Zustand selector pattern: useWorkflowStore((s) => s.foo)
-  return (selector: (s: Record<string, unknown>) => unknown) => selector(defaults)
+  return selectorStore(defaults)
 }
 
 // ---------------------------------------------------------------------------
 // Common component mocks
 // ---------------------------------------------------------------------------
 
-export function MockRunNodeButton(props: Record<string, unknown>) {
+export function MockRunNodeButton(props: ComponentProps<typeof RunNodeButtonModule.RunNodeButton>) {
   return React.createElement("div", {
     "data-testid": "run-node-button",
     "data-credits": props.credits,
@@ -125,11 +124,11 @@ export function MockDeleteConfirmationDialog() {
   return null
 }
 
-export function MockCachedImage(props: Record<string, unknown>) {
+export function MockCachedImage(props: ComponentProps<typeof CachedImageModule.CachedImage>) {
   return React.createElement("img", {
     "data-testid": "cached-image",
-    src: props.src as string,
-    alt: props.alt as string,
+    src: props.src,
+    alt: props.alt,
   })
 }
 
@@ -173,21 +172,11 @@ export function createModelCreditsMock(returnValue = 1) {
 // Node render helper
 // ---------------------------------------------------------------------------
 
+/** A node component's props: React Flow's resting values (`nodeProps`), the type "test". */
 export function createNodeProps(
   id: string,
   data: Record<string, unknown>,
-  overrides: Record<string, unknown> = {},
-) {
-  return {
-    id,
-    data,
-    selected: false,
-    type: "test",
-    zIndex: 0,
-    isConnectable: true,
-    xPos: 0,
-    yPos: 0,
-    dragging: false,
-    ...overrides,
-  } as any
+  overrides: Partial<NodeProps> = {},
+): NodeProps {
+  return nodeProps({ id, type: "test", data, ...overrides })
 }

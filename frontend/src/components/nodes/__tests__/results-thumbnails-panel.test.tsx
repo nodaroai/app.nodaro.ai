@@ -1,8 +1,11 @@
 import { describe, it, expect, vi } from "vitest"
 import { render, screen, fireEvent } from "@testing-library/react"
+import type { ComponentProps } from "react"
+import type * as CachedImageModule from "@/components/ui/cached-image"
 
+// The panel hands its thumbnails no click handler (the tile's button takes the click).
 vi.mock("@/components/ui/cached-image", () => ({
-  CachedImage: (p: any) => <img data-testid="cached-image" src={p.src} alt={p.alt} onClick={p.onClick} />,
+  CachedImage: ({ src, alt }: ComponentProps<typeof CachedImageModule.CachedImage>) => <img data-testid="cached-image" src={src} alt={alt} />,
 }))
 
 import { ResultsThumbnailsPanel } from "../results-thumbnails-panel"

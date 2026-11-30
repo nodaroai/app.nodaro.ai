@@ -1,10 +1,21 @@
 import { describe, it, expect, vi } from "vitest"
 import { render, screen } from "@testing-library/react"
+import type { ComponentProps } from "react"
+import type * as XyFlow from "@xyflow/react"
+import type { NodeProps } from "@xyflow/react"
+import type * as EditableNodeLabelModule from "../editable-node-label"
+import type * as HandleIconModule from "../handle-icon"
+import type * as HandleWithPopoverModule from "../handle-with-popover"
+import type * as BaseNodeModule from "../base-node"
+import type * as CachedImageModule from "@/components/ui/cached-image"
+import { nodeProps } from "@/test-utils/typed-mocks"
 import { LoopNode } from "../loop-node"
+
+const { workflowStoreSplit } = await vi.hoisted(() => import("@/test-utils/typed-mocks-nodes"))
 
 vi.mock("@xyflow/react", () => ({
   Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" },
-  Handle: ({ type, position, id }: any) => (
+  Handle: ({ type, position, id }: ComponentProps<typeof XyFlow.Handle>) => (
     <div data-testid={`handle-${id}`} data-type={type} data-position={position} />
   ),
   NodeResizer: () => null,
@@ -14,11 +25,11 @@ vi.mock("@xyflow/react", () => ({
 }))
 
 vi.mock("../editable-node-label", () => ({
-  EditableNodeLabel: ({ label }: any) => <div data-testid="editable-node-label">{label}</div>,
+  EditableNodeLabel: ({ label }: ComponentProps<typeof EditableNodeLabelModule.EditableNodeLabel>) => <div data-testid="editable-node-label">{label}</div>,
 }))
 
 vi.mock("../handle-icon", () => ({
-  HandleIcon: ({ label }: { label?: string }) => (
+  HandleIcon: ({ label }: ComponentProps<typeof HandleIconModule.HandleIcon>) => (
     <div data-testid="handle-icon" data-label={label ?? ""}>
       {label && <span data-testid="handle-icon-label">{label}</span>}
     </div>
@@ -26,8 +37,8 @@ vi.mock("../handle-icon", () => ({
 }))
 
 vi.mock("../handle-with-popover", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  HandleWithPopover: ({ handleId, label, type }: { handleId: string; label?: string; type: string }) => (
+  ...(await importOriginal<typeof import("../handle-with-popover")>()),
+  HandleWithPopover: ({ handleId, label, type }: ComponentProps<typeof HandleWithPopoverModule.HandleWithPopover>) => (
     <div data-testid={`handle-with-popover-${handleId}`} data-label={label ?? ""} data-type={type}>
       {label && <span data-testid="handle-with-popover-label">{label}</span>}
     </div>
@@ -35,33 +46,33 @@ vi.mock("../handle-with-popover", async (importOriginal) => ({
 }))
 
 vi.mock("../base-node", () => ({
-  BaseNode: ({ children, label, category, credits, id, isRunning, handles }: any) => (
+  BaseNode: ({ children, label, category, credits, id, isRunning, handles }: ComponentProps<typeof BaseNodeModule.BaseNode>) => (
     <div data-testid="base-node" data-label={label} data-category={category} data-credits={credits} data-id={id} data-is-running={isRunning}>
-      {handles?.map((h: any) => <div key={h.id} data-testid={`handle-${h.id}`} data-type={h.type} />)}
+      {handles?.map((h) => <div key={h.id} data-testid={`handle-${h.id}`} data-type={h.type} />)}
       {children}
     </div>
   ),
 }))
 
 vi.mock("lucide-react", () => {
-  const I = (p: any) => <span data-testid="mock-icon" {...p} />
+  const I = (p: Record<string, unknown>) => <span data-testid="mock-icon" {...p} />
   return { Braces: I, List: I, Copy: I, Download: I, Expand: I, Type: I, Table2: I, Info: I, Film: I, Image: I, Music: I, Plus: I, GripVertical: I, Link: I, Loader2: I, Upload: I, X: I }
 })
 
 vi.mock("../run-node-button", () => ({
-  RunNodeButton: (props: any) => <div data-testid="run-node-button" />,
+  RunNodeButton: () => <div data-testid="run-node-button" />,
 }))
 
 vi.mock("@/hooks/use-workflow-store", () => ({
   EXECUTION_DATA_KEYS: new Set(["executionStatus"]),
-  useWorkflowStore: Object.assign(
-    (selector: any) => selector({
+  useWorkflowStore: workflowStoreSplit(
+    {
       runFromHere: () => {},
       updateNodeData: () => {},
       edges: [],
       loadGeneration: 0,
-    }),
-    { getState: () => ({ nodes: [], edges: [] }) },
+    },
+    { nodes: [], edges: [] },
   ),
 }))
 
@@ -81,17 +92,15 @@ vi.mock("@/ee/components/credits/StorageExceededModal", () => ({
 }))
 
 vi.mock("@/components/ui/cached-image", () => ({
-  CachedImage: ({ src }: { src: string }) => <img data-testid="cached-image" src={src} alt="" />,
+  CachedImage: ({ src }: ComponentProps<typeof CachedImageModule.CachedImage>) => <img data-testid="cached-image" src={src} alt="" />,
 }))
 
-function renderNode(overrides: Record<string, unknown> = {}) {
-  const defaultProps = {
-    id: "node-1",
-    data: { label: "Table", columns: [], rows: [] },
-    selected: false,
-    ...overrides,
-  } as any
-  return render(<LoopNode {...defaultProps} />)
+// `data` replaces the default whole. It stays loose: two cases pass an older
+// shape (rows as objects, columns with no id or type) that LoopNodeData rejects.
+function renderNode(overrides: Partial<NodeProps> = {}) {
+  return render(
+    <LoopNode {...nodeProps({ id: "node-1", type: "list", data: { label: "Table", columns: [], rows: [] }, selected: false, ...overrides })} />,
+  )
 }
 
 describe("LoopNode", () => {

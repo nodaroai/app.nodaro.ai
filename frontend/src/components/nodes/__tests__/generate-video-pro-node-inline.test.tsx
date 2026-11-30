@@ -1,5 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { render, screen, within } from "@testing-library/react"
+import { useEffect, type ComponentProps } from "react"
+import type * as XyFlow from "@xyflow/react"
+import type * as BaseNodeModule from "../base-node"
+import type * as VideoResultOverlayModule from "../video-result-overlay"
+import type * as HandleWithPopoverModule from "../handle-with-popover"
+import type * as EditableNodeLabelModule from "../editable-node-label"
+import type * as NodeQuickStripModule from "../node-quick-strip"
+import type { GenerateVideoProNodeData } from "@/types/nodes"
+import { dataFactory, nodeProps } from "@/test-utils/typed-mocks"
+
+const { workflowStoreSplit } = await vi.hoisted(() => import("@/test-utils/typed-mocks-nodes"))
 
 // ---------------------------------------------------------------------------
 // Inline-prompt parity for Generate Video Pro (2026-09-16 "prompt drawer
@@ -17,11 +28,11 @@ vi.mock("@xyflow/react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@xyflow/react")>()
   return {
     ...actual,
-    Handle: ({ type, position, id }: any) => (
+    Handle: ({ type, position, id }: ComponentProps<typeof XyFlow.Handle>) => (
       <div data-testid={`handle-${id}`} data-type={type} data-position={position} />
     ),
     NodeResizer: () => null,
-    NodeToolbar: ({ children }: any) => <div data-testid="node-toolbar">{children}</div>,
+    NodeToolbar: ({ children }: ComponentProps<typeof XyFlow.NodeToolbar>) => <div data-testid="node-toolbar">{children}</div>,
     useStore: vi.fn(() => 1),
     useNodeId: vi.fn(() => "test-node"),
     useUpdateNodeInternals: vi.fn(() => vi.fn()),
@@ -37,41 +48,42 @@ vi.mock("../inline-node-prompt/use-inline-prompt-active", () => ({
 // BaseNode stand-in: reports the (simulated) measured chrome height the way
 // the real one does via `onChromeHeightChange`, and exposes the props under
 // test as data attributes.
-vi.mock("../base-node", async () => {
-  const React = await import("react")
-  return {
-    BaseNode: (props: any) => {
-      React.useEffect(() => {
-        props.onChromeHeightChange?.(state.chrome)
-      }, [props.onChromeHeightChange])
-      return (
-        <div data-testid="base-node" data-class={props.className ?? ""}>
-          {props.handles?.map((h: any) => (
-            <div key={h.id} data-testid={`handle-config-${h.id}`} data-handle-top={h.customStyle?.top} />
-          ))}
-          {props.topToolbarContent}
-          {props.children}
-        </div>
-      )
-    },
-  }
-})
+vi.mock("../base-node", () => ({
+  BaseNode: (props: ComponentProps<typeof BaseNodeModule.BaseNode>) => {
+    useEffect(() => {
+      props.onChromeHeightChange?.(state.chrome)
+    }, [props.onChromeHeightChange])
+    return (
+      <div data-testid="base-node" data-class={props.className ?? ""}>
+        {props.handles?.map((h) => (
+          <div key={h.id} data-testid={`handle-config-${h.id}`} data-handle-top={h.customStyle?.top} />
+        ))}
+        {props.topToolbarContent}
+        {props.children}
+      </div>
+    )
+  },
+}))
 
 vi.mock("../video-result-overlay", () => ({
-  VideoResultOverlay: (p: any) => (
+  VideoResultOverlay: (p: ComponentProps<typeof VideoResultOverlayModule.VideoResultOverlay>) => (
     <div data-testid="video-result-overlay" data-square-bottom={String(!!p.squareBottom)} />
   ),
 }))
 
 vi.mock("../handle-with-popover", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  HandleWithPopover: (props: any) => (
+  ...(await importOriginal<typeof import("../handle-with-popover")>()),
+  HandleWithPopover: (props: ComponentProps<typeof HandleWithPopoverModule.HandleWithPopover>) => (
     <div data-testid={`pip-${props.handleId}`} data-top={props.top} data-type={props.type} />
   ),
 }))
 vi.mock("../missing-refs-chip", () => ({ MissingRefsChip: () => null }))
-vi.mock("../editable-node-label", () => ({ EditableNodeLabel: ({ label }: any) => <div>{label}</div> }))
-vi.mock("../node-quick-strip", () => ({ NodeQuickStrip: ({ children }: any) => <div data-testid="quick-strip">{children}</div> }))
+vi.mock("../editable-node-label", () => ({
+  EditableNodeLabel: ({ label }: ComponentProps<typeof EditableNodeLabelModule.EditableNodeLabel>) => <div>{label}</div>,
+}))
+vi.mock("../node-quick-strip", () => ({
+  NodeQuickStrip: ({ children }: ComponentProps<typeof NodeQuickStripModule.NodeQuickStrip>) => <div data-testid="quick-strip">{children}</div>,
+}))
 vi.mock("../gvp-continue-control", () => ({ GvpContinueControl: () => null }))
 vi.mock("../node-job-progress", () => ({ NodeJobProgress: () => null }))
 vi.mock("@/components/editor/media-preview-modal", () => ({ MediaPreviewModal: () => null }))
@@ -87,41 +99,44 @@ vi.mock("@/hooks/use-result-aspect-ratio", () => ({
   useResultAspectRatio: () => ({ aspectRatio: undefined, onLoadDimensions: vi.fn() }),
 }))
 vi.mock("@nodaro/shared/credits", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
+  ...(await importOriginal<typeof import("@nodaro/shared/credits")>()),
   buildVideoCreditModelIdentifier: vi.fn(() => "seedance-2"),
 }))
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: Object.assign(
-    (selector: any) =>
-      selector({
-        updateNodeData: () => {},
-        openFreeCut: () => {},
-        selectNode: () => {},
-        selectedNodeId: null,
-        videoAutoplay: false,
-        nodes: [],
-        edges: [],
-      }),
-    { getState: () => ({ nodes: [], edges: [] }) },
+  useWorkflowStore: workflowStoreSplit(
+    {
+      updateNodeData: () => {},
+      openFreeCut: () => {},
+      selectNode: () => {},
+      selectedNodeId: null,
+      videoAutoplay: false,
+      nodes: [],
+      edges: [],
+    },
+    { nodes: [], edges: [] },
   ),
 }))
 
 import { GenerateVideoProNode } from "../generate-video-pro-node"
 
-const RESULT = {
+const RESULT: Partial<GenerateVideoProNodeData> = {
   generatedVideoUrl: "https://cdn.example.com/pro.mp4",
-  generatedResults: [{ url: "https://cdn.example.com/pro.mp4", jobId: "j1" }],
+  generatedResults: [{ url: "https://cdn.example.com/pro.mp4", jobId: "j1", timestamp: "2026-08-03T00:00:00.000Z" }],
   executionStatus: "completed",
 }
 
-function renderNode(overrides: Record<string, unknown> = {}) {
+const generateVideoProData = dataFactory<GenerateVideoProNodeData>({
+  label: "Generate Video Pro",
+  provider: "seedance-2",
+  // required by GenerateVideoProNodeData, absent from this test's defaults; the
+  // node hands it only to the price lookups this file stubs.
+  duration: 8,
+})
+
+/** Renders the node with `overrides` merged over the defaults. */
+function renderNode(overrides: Partial<GenerateVideoProNodeData> = {}) {
   return render(
-    <GenerateVideoProNode
-      id="gvp-1"
-      data={{ label: "Generate Video Pro", provider: "seedance-2", ...overrides } as never}
-      selected={false}
-      {...({} as any)}
-    />,
+    <GenerateVideoProNode {...nodeProps({ id: "gvp-1", type: "generate-video-pro", data: generateVideoProData(overrides) })} />,
   )
 }
 

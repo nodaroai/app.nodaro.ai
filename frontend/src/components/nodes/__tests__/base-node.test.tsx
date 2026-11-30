@@ -1,23 +1,33 @@
 import { describe, it, expect, vi } from "vitest"
 import { render, screen } from "@testing-library/react"
+import type { ComponentProps } from "react"
+import type * as XyFlow from "@xyflow/react"
+import type * as CustomHandleModule from "../custom-handle"
+import type * as NodePolicyOverlayModule from "../node-policy-overlay"
+import type * as AltKeyModule from "@/hooks/use-alt-key"
+
+const { selectorStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
+const { workflowStoreSplit } = await vi.hoisted(() => import("@/test-utils/typed-mocks-nodes"))
+
+type AltKeyState = ReturnType<typeof AltKeyModule.useAltKeyStore.getState>
 
 // BaseNode imports only these from @xyflow/react.
 vi.mock("@xyflow/react", () => ({
   Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" },
-  Handle: ({ id, type }: any) => <div data-testid={`handle-${id}`} data-type={type} />,
-  NodeToolbar: ({ children }: any) => <div data-testid="node-toolbar">{children}</div>,
-  NodeResizeControl: ({ position }: any) => (
+  Handle: ({ id, type }: ComponentProps<typeof XyFlow.Handle>) => <div data-testid={`handle-${id}`} data-type={type} />,
+  NodeToolbar: ({ children }: ComponentProps<typeof XyFlow.NodeToolbar>) => <div data-testid="node-toolbar">{children}</div>,
+  NodeResizeControl: ({ position }: ComponentProps<typeof XyFlow.NodeResizeControl>) => (
     <div data-testid="resize-control" data-position={position} />
   ),
   // NodeRunStripShell (mounted only when a toolbar prop is passed) reads canvas
   // zoom via useStore((s) => s.transform[2]).
-  useStore: (sel: any) => sel({ transform: [0, 0, 1] }),
+  useStore: selectorStore<Pick<XyFlow.ReactFlowState, "transform">>({ transform: [0, 0, 1] }),
   useUpdateNodeInternals: () => () => {},
 }))
 
 // Stub the magnifier so the gate is observable by test id.
 vi.mock("../custom-handle", () => ({
-  CustomHandle: ({ position }: any) => <div data-testid="zoom-handle" data-position={position} />,
+  CustomHandle: ({ position }: ComponentProps<typeof CustomHandleModule.CustomHandle>) => <div data-testid="zoom-handle" data-position={position} />,
 }))
 
 vi.mock("@/components/editor/mobile-canvas-context", () => ({
@@ -25,7 +35,7 @@ vi.mock("@/components/editor/mobile-canvas-context", () => ({
 }))
 
 vi.mock("@/hooks/use-alt-key", () => ({
-  useAltKeyStore: (selector: any) => selector({ pressed: false }),
+  useAltKeyStore: selectorStore<Pick<AltKeyState, "pressed">>({ pressed: false }),
 }))
 
 vi.mock("@/components/editor/workflow-editor/use-node-insert-animation", () => ({
@@ -35,7 +45,7 @@ vi.mock("@/components/editor/workflow-editor/use-node-insert-animation", () => (
 // The job-policy overlay is stubbed so this file asserts the MOUNT, not the
 // overlay's own rendering (that is node-policy-overlay.test.tsx's job).
 vi.mock("../node-policy-overlay", () => ({
-  NodePolicyOverlay: ({ nodeId }: any) => (
+  NodePolicyOverlay: ({ nodeId }: ComponentProps<typeof NodePolicyOverlayModule.NodePolicyOverlay>) => (
     <div data-testid="policy-overlay" data-node-id={nodeId} />
   ),
 }))
@@ -46,24 +56,23 @@ vi.mock("lucide-react", () => new Proxy({ MoreHorizontal: (p: Record<string, unk
 }))
 
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: Object.assign(
-    (selector: any) =>
-      selector({
-        nodes: [],
-        updateNodeWithData: () => {},
-        newNodeIds: new Set(),
-        clearNewNode: () => {},
-        selectedNodeId: null,
-      }),
-    { getState: () => ({ nodes: [] }) },
+  useWorkflowStore: workflowStoreSplit(
+    {
+      nodes: [],
+      updateNodeWithData: () => {},
+      newNodeIds: new Set<string>(),
+      clearNewNode: () => {},
+      selectedNodeId: null,
+    },
+    { nodes: [] },
   ),
 }))
 
 import { BaseNode } from "../base-node"
 
-function renderBase(props: Record<string, unknown> = {}) {
+function renderBase(props: Partial<ComponentProps<typeof BaseNode>> = {}) {
   return render(
-    <BaseNode id="n1" label="Node" icon={<span />} category="ai" selected handles={[]} {...(props as any)} />,
+    <BaseNode id="n1" label="Node" icon={<span />} category="ai" selected handles={[]} {...props} />,
   )
 }
 

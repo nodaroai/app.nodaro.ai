@@ -1,11 +1,17 @@
 import { describe, it, expect, vi } from "vitest"
 import { render, screen } from "@testing-library/react"
+import type { ComponentProps } from "react"
+import type * as XyFlow from "@xyflow/react"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
+import { nodeProps } from "@/test-utils/typed-mocks"
 import { SceneNode } from "../scene-node"
 import type { SceneNodeFrontendData } from "@/types/nodes"
 
+const { workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
+
 vi.mock("@xyflow/react", () => ({
   Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" },
-  Handle: ({ type, position, id }: any) => (
+  Handle: ({ type, position, id }: ComponentProps<typeof XyFlow.Handle>) => (
     <div data-testid={`handle-${id}`} data-type={type} data-position={position} />
   ),
 }))
@@ -22,7 +28,7 @@ vi.mock("@/components/nodes/editable-node-label", () => ({
 }))
 
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: (selector: any) => selector({ updateNodeData: vi.fn() }),
+  useWorkflowStore: workflowStore({ updateNodeData: vi.fn<WorkflowState["updateNodeData"]>() }),
 }))
 
 function makeData(overrides: Partial<SceneNodeFrontendData> = {}): SceneNodeFrontendData {
@@ -52,20 +58,7 @@ function makeData(overrides: Partial<SceneNodeFrontendData> = {}): SceneNodeFron
 }
 
 function renderNode(data: SceneNodeFrontendData, selected = false) {
-  return render(
-    <SceneNode
-      id="node-1"
-      data={data as any}
-      selected={selected}
-      type="scene"
-      dragging={false}
-      zIndex={0}
-      isConnectable={true}
-      positionAbsoluteX={0}
-      positionAbsoluteY={0}
-      {...({} as any)}
-    />,
-  )
+  return render(<SceneNode {...nodeProps({ id: "node-1", type: "scene", data, selected })} />)
 }
 
 describe("SceneNode (Phase 1B.2 pipeline)", () => {
@@ -91,7 +84,7 @@ describe("SceneNode (Phase 1B.2 pipeline)", () => {
 
   it("defaults to the storyboard view when view_mode is undefined", () => {
     // view_mode omitted -> storyboard. Storyboard renders the "No shots yet" empty state.
-    const data = makeData({ view_mode: undefined as any })
+    const data = makeData({ view_mode: undefined })
     renderNode(data)
     expect(screen.getByText(/No shots yet/i)).toBeInTheDocument()
   })
@@ -124,20 +117,7 @@ describe("SceneNode (Phase 1B.2 pipeline)", () => {
   it("highlights the border when selected", () => {
     const { rerender } = renderNode(makeData(), false)
     expect(screen.getByTestId("scene-node").className).toContain("border-zinc-300")
-    rerender(
-      <SceneNode
-        id="node-1"
-        data={makeData() as any}
-        selected={true}
-        type="scene"
-        dragging={false}
-        zIndex={0}
-        isConnectable={true}
-        positionAbsoluteX={0}
-        positionAbsoluteY={0}
-        {...({} as any)}
-      />,
-    )
+    rerender(<SceneNode {...nodeProps({ id: "node-1", type: "scene", data: makeData(), selected: true })} />)
     expect(screen.getByTestId("scene-node").className).toContain("border-blue-500")
   })
 

@@ -1,42 +1,50 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { render, screen, act, waitFor, fireEvent } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { createContext, useContext, type ComponentProps } from "react"
+import type * as SelectUi from "@/components/ui/select"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
 
-const updateNodeData = vi.fn()
+const { workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
+
+const updateNodeData = vi.fn<WorkflowState["updateNodeData"]>()
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: (sel: any) => sel({ updateNodeData }),
+  useWorkflowStore: workflowStore({
+    // A getter: the factory runs before this file's own declarations.
+    get updateNodeData() {
+      return updateNodeData
+    },
+  }),
 }))
 
 // Stub the Radix Select with the ONE behaviour under test: picking an item
 // reports the value, closes, and (like Radix's onCloseAutoFocus) returns focus
 // to the trigger. The Popover is REAL — its focus-outside dismissal is the
 // mechanism this file pins.
-vi.mock("@/components/ui/select", async () => {
-  const React = await import("react")
-  const Ctx = React.createContext<(v: string) => void>(() => {})
-  return {
-    Select: ({ children, onValueChange }: any) => (
-      <Ctx.Provider value={onValueChange}>{children}</Ctx.Provider>
-    ),
-    SelectTrigger: ({ children, ...p }: any) => (
-      <button type="button" data-testid="select-trigger" aria-label={p["aria-label"]}>
+const Ctx = createContext<ComponentProps<typeof SelectUi.Select>["onValueChange"]>(() => {})
+vi.mock("@/components/ui/select", () => ({
+  Select: ({ children, onValueChange }: ComponentProps<typeof SelectUi.Select>) => (
+    <Ctx.Provider value={onValueChange}>{children}</Ctx.Provider>
+  ),
+  SelectTrigger: ({ children, ...p }: ComponentProps<typeof SelectUi.SelectTrigger>) => (
+    <button type="button" data-testid="select-trigger" aria-label={p["aria-label"]}>
+      {children}
+    </button>
+  ),
+  SelectContent: ({ children }: ComponentProps<typeof SelectUi.SelectContent>) => <div>{children}</div>,
+  SelectItem: ({ children, value }: ComponentProps<typeof SelectUi.SelectItem>) => {
+    const onChange = useContext(Ctx)
+    return (
+      // `onChange!`: the strip always hands its Select an onValueChange.
+      <button type="button" data-testid={`item-${value}`} onClick={() => onChange!(value)}>
         {children}
       </button>
-    ),
-    SelectContent: ({ children }: any) => <div>{children}</div>,
-    SelectItem: ({ children, value }: any) => {
-      const onChange = React.useContext(Ctx)
-      return (
-        <button type="button" data-testid={`item-${value}`} onClick={() => onChange(value)}>
-          {children}
-        </button>
-      )
-    },
-    SelectValue: ({ children }: any) => <span>{children}</span>,
-  }
-})
+    )
+  },
+  SelectValue: ({ children }: ComponentProps<typeof SelectUi.SelectValue>) => <span>{children}</span>,
+}))
 
-import { QuickConfigSelect, type NodeQuickConfigControl, type QuickConfigControl } from "../node-quick-configs"
+import { QuickConfigSelect, type NodeQuickConfigControl } from "../node-quick-configs"
 
 const durationControl: NodeQuickConfigControl = {
   nodeType: "test-node",

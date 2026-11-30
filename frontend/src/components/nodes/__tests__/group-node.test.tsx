@@ -1,16 +1,24 @@
 import { describe, it, expect, vi } from "vitest"
 import { render, screen, fireEvent } from "@testing-library/react"
+import type { ComponentProps } from "react"
+import type * as XyFlow from "@xyflow/react"
+import type { NodeProps } from "@xyflow/react"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
+import type { GroupNodeData, WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { nodeProps, workflowEdge, workflowNode } from "@/test-utils/typed-mocks"
 import { GroupNode } from "../group-node"
 import { NODE_COLORS } from "@/lib/node-colors"
+
+const { workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
 
 vi.mock("@xyflow/react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@xyflow/react")>()
   return {
     ...actual,
     Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" },
-    NodeToolbar: ({ children, isVisible }: any) =>
+    NodeToolbar: ({ children, isVisible }: ComponentProps<typeof XyFlow.NodeToolbar>) =>
       isVisible ? <div data-testid="node-toolbar">{children}</div> : null,
-    Handle: ({ type, position, id, style }: any) => (
+    Handle: ({ type, position, id, style }: ComponentProps<typeof XyFlow.Handle>) => (
       <div
         data-testid={`handle-${id}`}
         data-type={type}
@@ -19,7 +27,7 @@ vi.mock("@xyflow/react", async (importOriginal) => {
         data-top={style?.top}
       />
     ),
-    NodeResizer: ({ isVisible, minWidth, minHeight }: any) => (
+    NodeResizer: ({ isVisible, minWidth, minHeight }: ComponentProps<typeof XyFlow.NodeResizer>) => (
       <div
         data-testid="node-resizer"
         data-is-visible={String(!!isVisible)}
@@ -34,41 +42,40 @@ vi.mock("@xyflow/react", async (importOriginal) => {
 // Pin the theme so the tint assertions below have one palette to expect.
 vi.mock("next-themes", () => ({ useTheme: () => ({ resolvedTheme: "dark" }) }))
 
-const updateNodeDataMock = vi.fn()
-const deleteEdgeMock = vi.fn()
+const updateNodeDataMock = vi.fn<WorkflowState["updateNodeData"]>()
+const deleteEdgeMock = vi.fn<WorkflowState["deleteEdge"]>()
 
 // Mutable per-test state ---
-let mockNodes: any[] = []
-let mockEdges: any[] = []
+let mockNodes: WorkflowNode[] = []
+let mockEdges: WorkflowEdge[] = []
 
-vi.mock("@/hooks/use-workflow-store", () => {
-  const useWorkflowStore: any = (selector: any) =>
-    selector({
-      nodes: mockNodes,
-      edges: mockEdges,
-      updateNodeData: updateNodeDataMock,
-      deleteEdge: deleteEdgeMock,
-    })
-  useWorkflowStore.getState = () => ({
-    nodes: mockNodes,
-    edges: mockEdges,
-    updateNodeData: updateNodeDataMock,
-    deleteEdge: deleteEdgeMock,
-  })
-  return { useWorkflowStore }
-})
+// Getters: the factory runs before this file's own declarations, and each
+// test swaps the arrays.
+vi.mock("@/hooks/use-workflow-store", () => ({
+  useWorkflowStore: workflowStore({
+    get nodes() {
+      return mockNodes
+    },
+    get edges() {
+      return mockEdges
+    },
+    get updateNodeData() {
+      return updateNodeDataMock
+    },
+    get deleteEdge() {
+      return deleteEdgeMock
+    },
+  }),
+}))
 
-function renderNode(overrides: Record<string, unknown> = {}) {
-  const defaultProps = {
-    id: "group-1",
-    data: { label: "New group" },
-    selected: false,
-    ...overrides,
-  } as any
-  return render(<GroupNode {...defaultProps} />)
+// `data` replaces the default whole, as before; it is checked against GroupNodeData.
+function renderNode(overrides: Partial<NodeProps> & { data?: GroupNodeData } = {}) {
+  return render(
+    <GroupNode {...nodeProps({ id: "group-1", type: "group", data: { label: "New group" }, selected: false, ...overrides })} />,
+  )
 }
 
-function resetMocks(nodes: any[] = [], edges: any[] = []) {
+function resetMocks(nodes: WorkflowNode[] = [], edges: WorkflowEdge[] = []) {
   updateNodeDataMock.mockClear()
   deleteEdgeMock.mockClear()
   mockNodes = nodes
@@ -77,32 +84,32 @@ function resetMocks(nodes: any[] = [], edges: any[] = []) {
 
 describe("GroupNode", () => {
   it("renders the title bar with default label", () => {
-    resetMocks([{ id: "group-1", type: "group", position: { x: 0, y: 0 }, data: { label: "New group" } }])
+    resetMocks([workflowNode("group-1", "group", { label: "New group" })])
     renderNode()
     expect(screen.getByText("New group")).toBeInTheDocument()
   })
 
   it("falls back to 'New group' when label is empty", () => {
-    resetMocks([{ id: "group-1", type: "group", position: { x: 0, y: 0 }, data: { label: "" } }])
+    resetMocks([workflowNode("group-1", "group", { label: "" })])
     renderNode({ data: { label: "" } })
     expect(screen.getByText("New group")).toBeInTheDocument()
   })
 
   it("renders no output handles when there are no members", () => {
-    resetMocks([{ id: "group-1", type: "group", position: { x: 0, y: 0 }, data: { label: "G" } }])
+    resetMocks([workflowNode("group-1", "group", { label: "G" })])
     const { container } = renderNode({ data: { label: "G" } })
     // Only the group itself, no children → no handles
     expect(container.querySelectorAll("[data-testid^='handle-out-']").length).toBe(0)
   })
 
   it("renders empty-state hint when group has no members", () => {
-    resetMocks([{ id: "group-1", type: "group", position: { x: 0, y: 0 }, data: { label: "G" } }])
+    resetMocks([workflowNode("group-1", "group", { label: "G" })])
     renderNode({ data: { label: "G" } })
     expect(screen.getByText("Drop nodes here")).toBeInTheDocument()
   })
 
   it("renders the NodeResizer with proper minWidth/minHeight (hidden when not selected)", () => {
-    resetMocks([{ id: "group-1", type: "group", position: { x: 0, y: 0 }, data: { label: "G" } }])
+    resetMocks([workflowNode("group-1", "group", { label: "G" })])
     renderNode({ data: { label: "G" }, selected: false })
     const resizer = screen.getByTestId("node-resizer")
     expect(resizer).toHaveAttribute("data-is-visible", "false")
@@ -111,18 +118,18 @@ describe("GroupNode", () => {
   })
 
   it("makes the NodeResizer visible when selected", () => {
-    resetMocks([{ id: "group-1", type: "group", position: { x: 0, y: 0 }, data: { label: "G" } }])
+    resetMocks([workflowNode("group-1", "group", { label: "G" })])
     renderNode({ data: { label: "G" }, selected: true })
     expect(screen.getByTestId("node-resizer")).toHaveAttribute("data-is-visible", "true")
   })
 
   it("renders an output handle per type present in members", () => {
     resetMocks([
-      { id: "group-1", type: "group", position: { x: 0, y: 0 }, data: { label: "G" } },
+      workflowNode("group-1", "group", { label: "G" }),
       // text-prompt child → text bucket
-      { id: "tp-1", parentId: "group-1", type: "text-prompt", position: { x: 0, y: 10 }, data: { text: "hello" } },
+      workflowNode("tp-1", "text-prompt", { text: "hello" }, { parentId: "group-1", position: { x: 0, y: 10 } }),
       // generate-image child with output → image bucket
-      { id: "gi-1", parentId: "group-1", type: "generate-image", position: { x: 0, y: 20 }, data: { generatedImageUrl: "https://x/img.png" } },
+      workflowNode("gi-1", "generate-image", { generatedImageUrl: "https://x/img.png" }, { parentId: "group-1", position: { x: 0, y: 20 } }),
     ])
     renderNode({ data: { label: "G" } })
     expect(screen.getByTestId("handle-out-text")).toBeInTheDocument()
@@ -136,8 +143,8 @@ describe("GroupNode", () => {
   // and pre-authored edges render (same fix as collect-node).
   it("renders the lane pip for a member BEFORE it has results", () => {
     resetMocks([
-      { id: "group-1", type: "group", position: { x: 0, y: 0 }, data: { label: "G" } },
-      { id: "gi-1", parentId: "group-1", type: "generate-image", position: { x: 0, y: 10 }, data: { label: "Cover", prompt: "x" } },
+      workflowNode("group-1", "group", { label: "G" }),
+      workflowNode("gi-1", "generate-image", { label: "Cover", prompt: "x" }, { parentId: "group-1", position: { x: 0, y: 10 } }),
     ])
     renderNode({ data: { label: "G" } })
     expect(screen.getByTestId("handle-out-image")).toBeInTheDocument()
@@ -145,8 +152,8 @@ describe("GroupNode", () => {
 
   it("renders the lane pip for a lane referenced by an outgoing edge", () => {
     resetMocks(
-      [{ id: "group-1", type: "group", position: { x: 0, y: 0 }, data: { label: "G" } }],
-      [{ id: "e1", source: "group-1", sourceHandle: "out-audio", target: "downstream", targetHandle: "in" }],
+      [workflowNode("group-1", "group", { label: "G" })],
+      [workflowEdge("group-1", "downstream", { id: "e1", sourceHandle: "out-audio", targetHandle: "in" })],
     )
     renderNode({ data: { label: "G" } })
     expect(screen.getByTestId("handle-out-audio")).toBeInTheDocument()
@@ -154,8 +161,8 @@ describe("GroupNode", () => {
 
   it("hides empty-state hint when there is at least one member output", () => {
     resetMocks([
-      { id: "group-1", type: "group", position: { x: 0, y: 0 }, data: { label: "G" } },
-      { id: "tp-1", parentId: "group-1", type: "text-prompt", position: { x: 0, y: 10 }, data: { text: "hello" } },
+      workflowNode("group-1", "group", { label: "G" }),
+      workflowNode("tp-1", "text-prompt", { text: "hello" }, { parentId: "group-1", position: { x: 0, y: 10 } }),
     ])
     renderNode({ data: { label: "G" } })
     expect(screen.queryByText("Drop nodes here")).not.toBeInTheDocument()
@@ -163,8 +170,8 @@ describe("GroupNode", () => {
 
   it("each handle is on the right side and typed as source", () => {
     resetMocks([
-      { id: "group-1", type: "group", position: { x: 0, y: 0 }, data: { label: "G" } },
-      { id: "tp-1", parentId: "group-1", type: "text-prompt", position: { x: 0, y: 10 }, data: { text: "hello" } },
+      workflowNode("group-1", "group", { label: "G" }),
+      workflowNode("tp-1", "text-prompt", { text: "hello" }, { parentId: "group-1", position: { x: 0, y: 10 } }),
     ])
     renderNode({ data: { label: "G" } })
     const handle = screen.getByTestId("handle-out-text")
@@ -173,7 +180,7 @@ describe("GroupNode", () => {
   })
 
   it("enters edit mode on double-click and commits new label on Enter", () => {
-    resetMocks([{ id: "group-1", type: "group", position: { x: 0, y: 0 }, data: { label: "Old" } }])
+    resetMocks([workflowNode("group-1", "group", { label: "Old" })])
     renderNode({ data: { label: "Old" } })
     const labelEl = screen.getByText("Old")
     fireEvent.doubleClick(labelEl)
@@ -184,7 +191,7 @@ describe("GroupNode", () => {
   })
 
   it("commits new label on blur", () => {
-    resetMocks([{ id: "group-1", type: "group", position: { x: 0, y: 0 }, data: { label: "Old" } }])
+    resetMocks([workflowNode("group-1", "group", { label: "Old" })])
     renderNode({ data: { label: "Old" } })
     fireEvent.doubleClick(screen.getByText("Old"))
     const input = screen.getByDisplayValue("Old") as HTMLInputElement
@@ -194,7 +201,7 @@ describe("GroupNode", () => {
   })
 
   it("cancels rename on Escape without calling updateNodeData", () => {
-    resetMocks([{ id: "group-1", type: "group", position: { x: 0, y: 0 }, data: { label: "Original" } }])
+    resetMocks([workflowNode("group-1", "group", { label: "Original" })])
     renderNode({ data: { label: "Original" } })
     fireEvent.doubleClick(screen.getByText("Original"))
     const input = screen.getByDisplayValue("Original") as HTMLInputElement
@@ -206,7 +213,7 @@ describe("GroupNode", () => {
   })
 
   it("commits 'New group' fallback when the input is cleared and committed", () => {
-    resetMocks([{ id: "group-1", type: "group", position: { x: 0, y: 0 }, data: { label: "Old" } }])
+    resetMocks([workflowNode("group-1", "group", { label: "Old" })])
     renderNode({ data: { label: "Old" } })
     fireEvent.doubleClick(screen.getByText("Old"))
     const input = screen.getByDisplayValue("Old") as HTMLInputElement
@@ -218,8 +225,8 @@ describe("GroupNode", () => {
   // --- tinted frames --------------------------------------------------------
   // A group with `data.color` becomes a titled section: the frame carries a wash
   // of the colour and the label above it becomes a solid banner in the same one.
-  const group = (data: Record<string, unknown>) => {
-    resetMocks([{ id: "group-1", type: "group", position: { x: 0, y: 0 }, data }])
+  const group = (data: GroupNodeData) => {
+    resetMocks([workflowNode("group-1", "group", data)])
     return data
   }
   const frame = () => document.querySelector(".group-node") as HTMLElement

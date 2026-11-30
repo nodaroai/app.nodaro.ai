@@ -24,14 +24,29 @@
  */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { render, screen, fireEvent } from "@testing-library/react"
+import type { ComponentProps } from "react"
+import type * as XyFlow from "@xyflow/react"
+import type * as PickerCatalogs from "@nodaro/prompts/picker-catalogs"
+import type * as EditableNodeLabelModule from "../editable-node-label"
+import type * as HandleWithPopoverModule from "../handle-with-popover"
+import type * as HandleIconModule from "../handle-icon"
+import type * as BaseNodeModule from "../base-node"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
+import type { SceneNodeType, WorkflowNode } from "@/types/nodes"
+import { nodeProps, workflowNode } from "@/test-utils/typed-mocks"
+
+const { workflowStoreSplit } = await vi.hoisted(() => import("@/test-utils/typed-mocks-nodes"))
 
 // ---------------------------------------------------------------------------
 // Mutable mock state — re-seeded per test.
 // ---------------------------------------------------------------------------
 
-let mockNodes: Array<{ id: string; type: string; data: Record<string, unknown> }> = []
-const updateNodeData = vi.fn()
-const updateNode = vi.fn()
+let mockNodes: WorkflowNode[] = []
+const updateNodeData = vi.fn<WorkflowState["updateNodeData"]>()
+const updateNode = vi.fn<WorkflowState["updateNode"]>()
+
+// Deliberately not a node type: the lever must stay away from any type the picker registry lacks.
+const UNKNOWN_TYPE = "__unknown-fallback-type__" as unknown as SceneNodeType
 
 // ---------------------------------------------------------------------------
 // Mocks — all declared before component imports
@@ -39,7 +54,7 @@ const updateNode = vi.fn()
 
 vi.mock("@xyflow/react", () => ({
   Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" },
-  Handle: ({ type, position, id }: any) => (
+  Handle: ({ type, position, id }: ComponentProps<typeof XyFlow.Handle>) => (
     <div data-testid={`handle-${id}`} data-type={type} data-position={position} />
   ),
   NodeResizer: () => null,
@@ -53,30 +68,32 @@ vi.mock("@xyflow/react", () => ({
 // `node.data`. Everything else in @nodaro/prompts stays real (the picker
 // components imported by mood-node need it).
 vi.mock("@nodaro/prompts/picker-catalogs", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  getParameterPromptHint: (node: any) =>
-    node?.data?.hintMode === "compact"
+  ...(await importOriginal<typeof import("@nodaro/prompts/picker-catalogs")>()),
+  getParameterPromptHint: (node: Parameters<typeof PickerCatalogs.getParameterPromptHint>[0]) => {
+    const data = node?.data
+    return typeof data === "object" && data !== null && "hintMode" in data && data.hintMode === "compact"
       ? "COMPACT-TERM"
-      : "FULL-LONG-FORM-PROMPT-HINT",
+      : "FULL-LONG-FORM-PROMPT-HINT"
+  },
 }))
 
 vi.mock("../editable-node-label", () => ({
-  EditableNodeLabel: ({ label }: any) => <div data-testid="editable-node-label">{label}</div>,
+  EditableNodeLabel: ({ label }: ComponentProps<typeof EditableNodeLabelModule.EditableNodeLabel>) => <div data-testid="editable-node-label">{label}</div>,
 }))
 
 vi.mock("../handle-with-popover", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  HandleWithPopover: ({ color, nodeType }: any) => (
+  ...(await importOriginal<typeof import("../handle-with-popover")>()),
+  HandleWithPopover: ({ color, nodeType }: ComponentProps<typeof HandleWithPopoverModule.HandleWithPopover>) => (
     <div data-testid="handle-with-popover" data-color={color} data-node-type={nodeType} />
   ),
 }))
 
 vi.mock("../handle-icon", () => ({
-  HandleIcon: ({ color }: any) => <div data-testid="handle-icon" data-color={color} />,
+  HandleIcon: ({ color }: ComponentProps<typeof HandleIconModule.HandleIcon>) => <div data-testid="handle-icon" data-color={color} />,
 }))
 
 vi.mock("../base-node", () => ({
-  BaseNode: ({ children }: any) => <div data-testid="base-node">{children}</div>,
+  BaseNode: ({ children }: ComponentProps<typeof BaseNodeModule.BaseNode>) => <div data-testid="base-node">{children}</div>,
 }))
 
 vi.mock("../run-node-button", () => ({
@@ -101,17 +118,29 @@ vi.mock("@/components/editor/config-panels/atmosphere-preview", () => ({
 
 vi.mock("@/hooks/use-workflow-store", () => ({
   EXECUTION_DATA_KEYS: new Set(["executionStatus"]),
-  useWorkflowStore: Object.assign(
-    (selector: any) =>
-      selector({
-        updateNodeData,
-        updateNode,
-        runFromHere: () => {},
-        nodes: mockNodes,
-        edges: [],
-        loadGeneration: 0,
-      }),
-    { getState: () => ({ nodes: mockNodes, edges: [] }) },
+  // Getters: the factory runs before this file's own declarations, and each
+  // test re-seeds `mockNodes`.
+  useWorkflowStore: workflowStoreSplit(
+    {
+      get updateNodeData() {
+        return updateNodeData
+      },
+      get updateNode() {
+        return updateNode
+      },
+      runFromHere: () => {},
+      get nodes() {
+        return mockNodes
+      },
+      edges: [],
+      loadGeneration: 0,
+    },
+    {
+      get nodes() {
+        return mockNodes
+      },
+      edges: [],
+    },
   ),
 }))
 
@@ -133,18 +162,10 @@ beforeEach(() => {
 describe("ParameterNodeShell — shared Prompt hint (Full / Compact) lever", () => {
   it("renders the lever for a registry picker, defaulting to Full when hintMode is absent", () => {
     // `displayMode: "prompt"` so the composed-hint preview is mounted.
-    mockNodes = [
-      { id: "node-1", type: "mood", data: { label: "Mood", mood: "calm", displayMode: "prompt" } },
-    ]
+    mockNodes = [workflowNode("node-1", "mood", { label: "Mood", mood: "calm", displayMode: "prompt" })]
 
     render(
-      <MoodNode
-        id="node-1"
-        data={{ label: "Mood", mood: "calm" } as any}
-        selected
-        type="mood"
-        {...({} as any)}
-      />,
+      <MoodNode {...nodeProps({ id: "node-1", type: "mood", data: { label: "Mood", mood: "calm" }, selected: true })} />,
     )
 
     // Absent hintMode === "full": the default is preserved, not written.
@@ -154,18 +175,10 @@ describe("ParameterNodeShell — shared Prompt hint (Full / Compact) lever", () 
   })
 
   it("writes hintMode:'compact' into node data when Compact is clicked", () => {
-    mockNodes = [
-      { id: "node-1", type: "mood", data: { label: "Mood", mood: "calm", displayMode: "prompt" } },
-    ]
+    mockNodes = [workflowNode("node-1", "mood", { label: "Mood", mood: "calm", displayMode: "prompt" })]
 
     render(
-      <MoodNode
-        id="node-1"
-        data={{ label: "Mood", mood: "calm" } as any}
-        selected
-        type="mood"
-        {...({} as any)}
-      />,
+      <MoodNode {...nodeProps({ id: "node-1", type: "mood", data: { label: "Mood", mood: "calm" }, selected: true })} />,
     )
 
     fireEvent.click(screen.getByLabelText(COMPACT_TAB))
@@ -176,18 +189,10 @@ describe("ParameterNodeShell — shared Prompt hint (Full / Compact) lever", () 
   })
 
   it("the composed-hint preview reflects the mode once data carries it", () => {
-    mockNodes = [
-      { id: "node-1", type: "mood", data: { label: "Mood", mood: "calm", displayMode: "prompt" } },
-    ]
+    mockNodes = [workflowNode("node-1", "mood", { label: "Mood", mood: "calm", displayMode: "prompt" })]
 
     const { rerender } = render(
-      <MoodNode
-        id="node-1"
-        data={{ label: "Mood", mood: "calm" } as any}
-        selected
-        type="mood"
-        {...({} as any)}
-      />,
+      <MoodNode {...nodeProps({ id: "node-1", type: "mood", data: { label: "Mood", mood: "calm" }, selected: true })} />,
     )
     expect(screen.getByText("FULL-LONG-FORM-PROMPT-HINT")).toBeInTheDocument()
 
@@ -196,21 +201,9 @@ describe("ParameterNodeShell — shared Prompt hint (Full / Compact) lever", () 
     // Apply the write the (mocked) store would have made, then re-render:
     // the shell reads its node from the store, so this is exactly the update
     // path a real click takes.
-    mockNodes = [
-      {
-        id: "node-1",
-        type: "mood",
-        data: { label: "Mood", mood: "calm", displayMode: "prompt", hintMode: "compact" },
-      },
-    ]
+    mockNodes = [workflowNode("node-1", "mood", { label: "Mood", mood: "calm", displayMode: "prompt", hintMode: "compact" })]
     rerender(
-      <MoodNode
-        id="node-1"
-        data={{ label: "Mood", mood: "calm" } as any}
-        selected
-        type="mood"
-        {...({} as any)}
-      />,
+      <MoodNode {...nodeProps({ id: "node-1", type: "mood", data: { label: "Mood", mood: "calm" }, selected: true })} />,
     )
 
     expect(screen.getByText("COMPACT-TERM")).toBeInTheDocument()
@@ -221,22 +214,10 @@ describe("ParameterNodeShell — shared Prompt hint (Full / Compact) lever", () 
   it("does NOT render the lever for a node type outside the picker registry", () => {
     // Free-text / pure-runtime parameter nodes carry no catalog term, so the
     // shell must not offer a mode that cannot change anything.
-    mockNodes = [
-      {
-        id: "node-1",
-        type: "__unknown-fallback-type__",
-        data: { label: "Unknown", displayMode: "prompt" },
-      },
-    ]
+    mockNodes = [workflowNode("node-1", UNKNOWN_TYPE, { label: "Unknown", displayMode: "prompt" })]
 
     render(
-      <ToneNode
-        id="node-1"
-        data={{ label: "Tone", tone: "calm" } as any}
-        selected
-        type="tone"
-        {...({} as any)}
-      />,
+      <ToneNode {...nodeProps({ id: "node-1", type: "tone", data: { label: "Tone", tone: "calm" }, selected: true })} />,
     )
 
     expect(screen.queryByLabelText(FULL_TAB)).not.toBeInTheDocument()

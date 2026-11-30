@@ -1,10 +1,22 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { render, screen, fireEvent, cleanup } from "@testing-library/react"
+import { Children, isValidElement, type ComponentProps, type ReactNode } from "react"
+import type * as XyFlow from "@xyflow/react"
+import type * as PopoverUi from "@/components/ui/popover"
+import type * as SelectUi from "@/components/ui/select"
+import type * as BaseNodeModule from "../base-node"
+import type * as EditableNodeLabelModule from "../editable-node-label"
+import type * as HandleIconModule from "../handle-icon"
+import type { ReduceNodeData } from "@/types/nodes"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
+import { dataFactory, nodeProps } from "@/test-utils/typed-mocks"
+
+const { workflowStoreSplit } = await vi.hoisted(() => import("@/test-utils/typed-mocks-nodes"))
 import { ReduceNode } from "../reduce-node"
 
 vi.mock("@xyflow/react", () => ({
   Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" },
-  Handle: ({ type, position, id }: any) => (
+  Handle: ({ type, position, id }: ComponentProps<typeof XyFlow.Handle>) => (
     <div data-testid={`handle-${type}-${id}`} data-type={type} data-position={position} />
   ),
   NodeResizer: () => null,
@@ -15,10 +27,10 @@ vi.mock("@xyflow/react", () => ({
 }))
 
 vi.mock("@/components/ui/popover", () => ({
-  Popover: ({ children }: any) => <>{children}</>,
-  PopoverAnchor: ({ children }: any) => <>{children}</>,
+  Popover: ({ children }: ComponentProps<typeof PopoverUi.Popover>) => <>{children}</>,
+  PopoverAnchor: ({ children }: ComponentProps<typeof PopoverUi.PopoverAnchor>) => <>{children}</>,
   PopoverContent: () => null,
-  PopoverTrigger: ({ children }: any) => <>{children}</>,
+  PopoverTrigger: ({ children }: ComponentProps<typeof PopoverUi.PopoverTrigger>) => <>{children}</>,
 }))
 
 vi.mock("@/hooks/use-handle-connections", () => ({
@@ -26,7 +38,7 @@ vi.mock("@/hooks/use-handle-connections", () => ({
 }))
 
 vi.mock("../base-node", () => ({
-  BaseNode: ({ children, label, category, credits, id, isRunning, handles }: any) => (
+  BaseNode: ({ children, label, category, credits, id, isRunning, handles }: ComponentProps<typeof BaseNodeModule.BaseNode>) => (
     <div
       data-testid="base-node"
       data-label={label}
@@ -34,7 +46,7 @@ vi.mock("../base-node", () => ({
       data-credits={credits}
       data-id={id}
       data-is-running={isRunning}
-      data-handles={JSON.stringify(handles?.map((h: any) => ({ id: h.id, type: h.type })) ?? [])}
+      data-handles={JSON.stringify(handles?.map((h) => ({ id: h.id, type: h.type })) ?? [])}
     >
       {children}
     </div>
@@ -42,7 +54,7 @@ vi.mock("../base-node", () => ({
 }))
 
 vi.mock("lucide-react", () => {
-  const I = (p: any) => <span data-testid="mock-icon" {...p} />
+  const I = (p: Record<string, unknown>) => <span data-testid="mock-icon" {...p} />
   return { Funnel: I, Trophy: I, Braces: I, FileText: I }
 })
 
@@ -52,70 +64,66 @@ vi.mock("@/components/ui/cached-image", () => ({
 
 // The MODE / AI Model chips are shadcn Selects — flatten to native <select>s
 // (same contract the reduce-configs test uses) so we can read + change them.
-vi.mock("@/components/ui/select", () => {
-  const React = require("react")
-  return {
-    Select: ({ children, value, onValueChange }: any) => {
-      const items: any[] = []
-      React.Children.forEach(children, (child: any) => {
-        if (child?.type?.displayName === "SelectContent") {
-          React.Children.forEach(child.props?.children, (item: any) => { if (item) items.push(item) })
-        }
-      })
-      return (
-        <select role="combobox" value={value ?? ""} onChange={(e: any) => onValueChange?.(e.target.value)}>
-          {items}
-        </select>
-      )
-    },
-    SelectContent: Object.assign(({ children }: any) => <>{children}</>, { displayName: "SelectContent" }),
-    SelectItem: ({ children, value }: any) => <option value={value}>{typeof children === "string" ? children : value}</option>,
-    SelectTrigger: Object.assign(({ children }: any) => <>{children}</>, { displayName: "SelectTrigger" }),
-    SelectValue: () => null,
-  }
-})
+vi.mock("@/components/ui/select", () => ({
+  Select: ({ children, value, onValueChange }: ComponentProps<typeof SelectUi.Select>) => {
+    const items: ReactNode[] = []
+    Children.forEach(children, (child) => {
+      if (isValidElement<{ children?: ReactNode }>(child) && typeof child.type !== "string" && "displayName" in child.type && child.type.displayName === "SelectContent") {
+        Children.forEach(child.props.children, (item) => { if (item) items.push(item) })
+      }
+    })
+    return (
+      <select role="combobox" value={value ?? ""} onChange={(e) => onValueChange?.(e.target.value)}>
+        {items}
+      </select>
+    )
+  },
+  SelectContent: Object.assign(({ children }: ComponentProps<typeof SelectUi.SelectContent>) => <>{children}</>, { displayName: "SelectContent" }),
+  SelectItem: ({ children, value }: ComponentProps<typeof SelectUi.SelectItem>) => <option value={value}>{typeof children === "string" ? children : value}</option>,
+  SelectTrigger: Object.assign(({ children }: ComponentProps<typeof SelectUi.SelectTrigger>) => <>{children}</>, { displayName: "SelectTrigger" }),
+  SelectValue: () => null,
+}))
 
 vi.mock("../run-node-button", () => ({
   RunNodeButton: () => <div data-testid="run-node-button" />,
 }))
 
-const updateNodeDataMock = vi.fn()
+const updateNodeDataMock = vi.fn<WorkflowState["updateNodeData"]>()
 
 vi.mock("@/hooks/use-workflow-store", () => ({
   EXECUTION_DATA_KEYS: new Set(["executionStatus"]),
-  useWorkflowStore: Object.assign(
-    (selector: any) =>
-      selector({
-        runFromHere: () => {},
-        updateNodeData: updateNodeDataMock,
-        loadGeneration: 0,
-      }),
-    { getState: () => ({ nodes: [], edges: [] }) },
+  useWorkflowStore: workflowStoreSplit(
+    {
+      runFromHere: () => {},
+      // A getter: the factory runs before this file's own declarations.
+      get updateNodeData() {
+        return updateNodeDataMock
+      },
+      loadGeneration: 0,
+    },
+    { nodes: [], edges: [] },
   ),
 }))
 
 vi.mock("../editable-node-label", () => ({
-  EditableNodeLabel: ({ label }: any) => (
+  EditableNodeLabel: ({ label }: ComponentProps<typeof EditableNodeLabelModule.EditableNodeLabel>) => (
     <div data-testid="editable-label">{label ?? "(no label)"}</div>
   ),
 }))
 
 vi.mock("../handle-icon", () => ({
-  HandleIcon: ({ icon }: any) => <div data-testid="handle-icon">{icon}</div>,
+  HandleIcon: ({ icon }: ComponentProps<typeof HandleIconModule.HandleIcon>) => <div data-testid="handle-icon">{icon}</div>,
 }))
 
-function renderNode(overrides: Record<string, unknown> = {}) {
-  const defaultProps = {
-    id: "C1",
-    data: {
-      label: "Choose Best",
-      strategyId: "concat",
-      strategyConfig: {},
-    },
-    selected: false,
-    ...overrides,
-  } as any
-  return render(<ReduceNode {...defaultProps} />)
+const reduceData = dataFactory<ReduceNodeData>({
+  label: "Choose Best",
+  strategyId: "concat",
+  strategyConfig: {},
+})
+
+/** Renders the node with `data` in place of the defaults (not merged over them). */
+function renderNode({ data = reduceData() }: { data?: ReduceNodeData } = {}) {
+  return render(<ReduceNode {...nodeProps({ id: "C1", type: "reduce", data })} />)
 }
 
 /** The <select> whose options include `optionValue` (there are 1-2 chips). */
@@ -256,7 +264,8 @@ describe("ReduceNode", () => {
   })
 
   it("falls back to 'Choose Best' when the strategyId is unknown", () => {
-    renderNode({ data: { label: "X", strategyId: "nonexistent-strategy", strategyConfig: {} } })
+    // Deliberately not a strategy id: the fallback must hold for an id the registry lacks.
+    renderNode({ data: { label: "X", strategyId: "nonexistent-strategy" as unknown as ReduceNodeData["strategyId"], strategyConfig: {} } })
     expect(screen.getByTestId("base-node").textContent ?? "").toContain("Choose Best")
   })
 

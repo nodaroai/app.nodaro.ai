@@ -5,7 +5,17 @@
 // `identityLock`. Legacy: the EXISTING usage-mode dropdown, no lock row.
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { render, screen, fireEvent } from "@testing-library/react"
-import { createContext, useContext } from "react"
+import { createContext, useContext, type ComponentProps } from "react"
+import type * as XyFlow from "@xyflow/react"
+import type * as PopoverUi from "@/components/ui/popover"
+import type * as SelectUi from "@/components/ui/select"
+import type * as BaseNodeModule from "../base-node"
+import type * as CachedImageModule from "@/components/ui/cached-image"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
+import type { CharacterNodeData } from "@/types/nodes"
+import { dataFactory, nodeProps } from "@/test-utils/typed-mocks"
+
+const { workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
 
 // Mutable holder so one file tests BOTH formats (same pattern as
 // character-ref-view.test.tsx).
@@ -18,7 +28,7 @@ vi.mock("@/lib/image-reference-format", () => ({
 
 vi.mock("@xyflow/react", () => ({
   Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" },
-  Handle: ({ type, id }: any) => <div data-testid={`handle-${type}-${id}`} />,
+  Handle: ({ type, id }: ComponentProps<typeof XyFlow.Handle>) => <div data-testid={`handle-${type}-${id}`} />,
   NodeResizer: () => null,
   useStore: vi.fn(() => 1),
   useNodeId: vi.fn(() => "test-node"),
@@ -27,10 +37,10 @@ vi.mock("@xyflow/react", () => ({
 }))
 
 vi.mock("@/components/ui/popover", () => ({
-  Popover: ({ children }: any) => <>{children}</>,
-  PopoverAnchor: ({ children }: any) => <>{children}</>,
+  Popover: ({ children }: ComponentProps<typeof PopoverUi.Popover>) => <>{children}</>,
+  PopoverAnchor: ({ children }: ComponentProps<typeof PopoverUi.PopoverAnchor>) => <>{children}</>,
   PopoverContent: () => null,
-  PopoverTrigger: ({ children }: any) => <>{children}</>,
+  PopoverTrigger: ({ children }: ComponentProps<typeof PopoverUi.PopoverTrigger>) => <>{children}</>,
 }))
 
 vi.mock("@/hooks/use-handle-connections", () => ({
@@ -38,13 +48,13 @@ vi.mock("@/hooks/use-handle-connections", () => ({
 }))
 
 vi.mock("../base-node", () => ({
-  BaseNode: ({ children }: any) => <div data-testid="base-node">{children}</div>,
+  BaseNode: ({ children }: ComponentProps<typeof BaseNodeModule.BaseNode>) => <div data-testid="base-node">{children}</div>,
 }))
 
 vi.mock("lucide-react", async (importOriginal) => {
-  const actual = await importOriginal<Record<string, any>>()
-  const Icon = (props: any) => <span data-testid="mock-icon" {...props} />
-  const out: Record<string, any> = {}
+  const actual = await importOriginal<typeof import("lucide-react")>()
+  const Icon = (props: Record<string, unknown>) => <span data-testid="mock-icon" {...props} />
+  const out: Record<string, unknown> = {}
   for (const k of Object.keys(actual)) out[k] = Icon
   return out
 })
@@ -54,7 +64,7 @@ vi.mock("../run-node-button", () => ({
 }))
 
 vi.mock("@/components/ui/cached-image", () => ({
-  CachedImage: (props: any) => <img data-testid="cached-image" src={props.src} alt={props.alt} />,
+  CachedImage: (props: ComponentProps<typeof CachedImageModule.CachedImage>) => <img data-testid="cached-image" src={props.src} alt={props.alt} />,
 }))
 
 vi.mock("@/components/editor/asset-picker/asset-picker-node-button", () => ({
@@ -65,38 +75,40 @@ vi.mock("@/components/editor/asset-picker/asset-picker-node-button", () => ({
 // SelectItem is a button that fires the owning Select's onValueChange. The
 // wrapper div exposes the controlled value via data-select-value so display
 // (read-through) assertions don't depend on Radix's SelectValue rendering.
-const SelectCtx = createContext<(v: string) => void>(() => {})
+const SelectCtx = createContext<ComponentProps<typeof SelectUi.Select>["onValueChange"]>(() => {})
 vi.mock("@/components/ui/select", () => ({
-  Select: ({ value, onValueChange, children }: any) => (
+  Select: ({ value, onValueChange, children }: ComponentProps<typeof SelectUi.Select>) => (
     <SelectCtx.Provider value={onValueChange}>
       <div data-testid="select" data-select-value={value}>{children}</div>
     </SelectCtx.Provider>
   ),
-  SelectTrigger: ({ children, ...rest }: any) => (
+  SelectTrigger: ({ children, ...rest }: ComponentProps<typeof SelectUi.SelectTrigger>) => (
     <button type="button" {...rest}>{children}</button>
   ),
   SelectValue: () => null,
-  SelectContent: ({ children }: any) => <div>{children}</div>,
-  SelectItem: ({ value, children }: any) => {
+  SelectContent: ({ children }: ComponentProps<typeof SelectUi.SelectContent>) => <div>{children}</div>,
+  SelectItem: ({ value, children }: ComponentProps<typeof SelectUi.SelectItem>) => {
     const onPick = useContext(SelectCtx)
     return (
-      <button type="button" data-item={value} onClick={() => onPick(value)}>
+      <button type="button" data-item={value} onClick={() => onPick?.(value)}>
         {children}
       </button>
     )
   },
 }))
 
-const updateNodeDataMock = vi.fn()
+const updateNodeDataMock = vi.fn<WorkflowState["updateNodeData"]>()
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: (selector: any) =>
-    selector({
-      updateNodeData: updateNodeDataMock,
-      runSingleNode: () => {},
-      setCharacterStudioNodeId: () => {},
-      nodes: [],
-      edges: [],
-    }),
+  useWorkflowStore: workflowStore({
+    // A getter: the factory runs before this file's own declarations.
+    get updateNodeData() {
+      return updateNodeDataMock
+    },
+    runSingleNode: () => {},
+    setCharacterStudioNodeId: () => {},
+    nodes: [],
+    edges: [],
+  }),
 }))
 
 vi.mock("@/ee/hooks/use-model-credits", () => ({
@@ -105,19 +117,49 @@ vi.mock("@/ee/hooks/use-model-credits", () => ({
 
 import { CharacterNode } from "../character-node"
 
-function renderCharacterNode(dataOverrides: Record<string, unknown> = {}) {
-  const props = {
-    id: "node-1",
-    data: {
-      label: "Character",
-      style: "realistic",
-      gender: "male",
-      characterName: "Hero",
-      ...dataOverrides,
-    },
-    selected: false,
-  } as any
-  return render(<CharacterNode {...props} />)
+const characterData = dataFactory<CharacterNodeData>({
+  label: "Character",
+  style: "realistic",
+  gender: "male",
+  characterName: "Hero",
+  // required by CharacterNodeData, absent from this test's defaults: the
+  // character node's own defaultData values, each read the same as the field
+  // left out (empty, idle, none).
+  characterDbId: "",
+  description: "",
+  sourceImageUrl: "",
+  baseOutfit: "",
+  characterSheet: null,
+  projectId: "",
+  createdAt: "",
+  executionStatus: "idle",
+  generatedResults: [],
+  activeResultIndex: 0,
+  fieldMappings: {},
+  expressionSheet: "",
+  poseSheet: "",
+  lightingSheet: "",
+  anglesSheet: "",
+  expressions: [],
+  poses: [],
+  lightingVariations: [],
+  angles: [],
+  bodyAngles: [],
+  expressionStatus: "idle",
+  poseStatus: "idle",
+  lightingStatus: "idle",
+  anglesStatus: "idle",
+  bodyAnglesStatus: "idle",
+  customVariations: [],
+  motions: [],
+  motionStatus: "idle",
+  voice: null,
+  personality: null,
+})
+
+/** Renders the node with `dataOverrides` merged over the defaults. */
+function renderCharacterNode(dataOverrides: Partial<CharacterNodeData> = {}) {
+  return render(<CharacterNode {...nodeProps({ id: "node-1", type: "character", data: characterData(dataOverrides) })} />)
 }
 
 beforeEach(() => {

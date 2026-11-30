@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { render, screen, fireEvent } from "@testing-library/react"
+import type { ComponentProps } from "react"
+import type * as DropdownMenuUi from "@/components/ui/dropdown-menu"
 
 // ---- Mocks ----------------------------------------------------------------
 
@@ -51,8 +53,9 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
   DropdownMenu: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   // asChild → render the child trigger button directly.
   DropdownMenuTrigger: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-  DropdownMenuContent: ({ children, onClick }: { children: React.ReactNode; onClick?: (e: React.MouseEvent) => void }) => (
-    <div data-testid="menu" onClick={onClick}>{children}</div>
+  // The real content is a focusable menu that handles keys as well as clicks.
+  DropdownMenuContent: ({ children, onClick }: ComponentProps<typeof DropdownMenuUi.DropdownMenuContent>) => (
+    <div role="menu" tabIndex={-1} data-testid="menu" onClick={onClick} onKeyDown={() => {}}>{children}</div>
   ),
   DropdownMenuItem: ({ children, onClick }: { children: React.ReactNode; onClick?: () => void }) => (
     <button type="button" onClick={onClick}>{children}</button>

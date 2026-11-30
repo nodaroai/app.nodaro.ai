@@ -1,5 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { render, screen, fireEvent } from "@testing-library/react"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
+import type { GenerateVideoNodeData } from "@/types/nodes"
+
+const { workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
 
 // ---------------------------------------------------------------------------
 // Mocks — declared before the component import
@@ -7,9 +11,14 @@ import { render, screen, fireEvent } from "@testing-library/react"
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
-const updateNodeData = vi.fn()
+const updateNodeData = vi.fn<WorkflowState["updateNodeData"]>()
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: (selector: any) => selector({ updateNodeData }),
+  useWorkflowStore: workflowStore({
+    // A getter: the factory runs before this file's own declarations.
+    get updateNodeData() {
+      return updateNodeData
+    },
+  }),
 }))
 
 // Stub the React-Query fetch so the pill renders the job's recorded settings
@@ -70,12 +79,18 @@ describe("videoModelLabelFor", () => {
 // ---------------------------------------------------------------------------
 
 describe("GenerateVideoResultInfo", () => {
+  // The node's own data is only the fallback; the job's recorded settings win.
+  const nodeData: GenerateVideoNodeData = {
+    label: "Generate Video",
+    provider: "kling-3.0",
+  }
+
   function renderPill() {
     return render(
       <GenerateVideoResultInfo
         nodeId="gv-1"
-        result={{ jobId: "job-1", url: "https://x/v.mp4" } as any}
-        data={{ label: "Generate Video", provider: "kling-3.0" } as any}
+        result={{ jobId: "job-1", url: "https://x/v.mp4", timestamp: "2026-08-03T00:00:00.000Z" }}
+        data={nodeData}
       />,
     )
   }
