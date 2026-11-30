@@ -4985,6 +4985,16 @@ are not registered and return 404.
 | `GET` | `/v1/credits/transactions` | `limit` (1–50, default 20), `cursor` (ISO timestamp for page-forward) | Return `{ data: Transaction[], nextCursor }`. Cursor is the `created_at` of the last row; pass it as `?cursor=` on the next request. `nextCursor` is `null` when there are no more rows. |
 | `GET` | `/v1/credits/usage-summary` | `from` / `to` (an ISO timestamp, or a date alone — `2026-10-01` is that whole UTC day; inclusive; default the last 30 days up to now; at most a year apart, else `400`), `bucket` (`day`, `week` or `month`; default `day`) | The period's usage summed for a billing screen: `{ data: UsageSummary }`. On a deployment-payer instance the billing account's own session only (`403 payer_balance_jwt_only` to its tokens). |
 
+**Prices.** `POST /v1/credits/model-costs` with `{ "models": [<identifier>, …] }`
+answers the credits each identifier is charged, as `{ data, missing, errors }`
+(public: prices are not per user). It takes 1 to 5000 identifiers in one call,
+so a page can ask for its whole price list at once (every length, size and
+sound setting of every model it offers) and price each change from memory;
+more than 5000 is a `400 validation_error`. An identifier with no price lands
+in `missing` and never fails the call. `GET /v1/credits/model-cost?model=<id>`
+answers one identifier. The SDK's `client.credits.modelCosts(ids)` sends up to
+5000 ([SDK reference](./sdk-reference.md)).
+
 **`UsageSummary`** (`GET /v1/credits/usage-summary`): `{ period: { from, to,
 bucket }, totals, mostUsed, byModel, byCategory, overTime, bySession,
 byWorkflow, truncated, partial }`. Personal money only: a workspace-paid run

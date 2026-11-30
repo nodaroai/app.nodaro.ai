@@ -543,8 +543,11 @@ export interface CreditHistoryOptions extends CreditHistoryFilters {
   cursor?: string
 }
 
-/** Max identifiers per `model-costs` batch — the route caps the request at 50. */
-const MODEL_COSTS_LIMIT = 50
+/**
+ * Max identifiers per `model-costs` batch: the route takes up to 5000 in one
+ * call (a whole price list), and answers more with a 400.
+ */
+const MODEL_COSTS_LIMIT = 5000
 
 export class CreditsResource {
   constructor(private client: NodaroClientCore) {}
@@ -621,8 +624,10 @@ export class CreditsResource {
 
   /**
    * `POST /v1/credits/model-costs` → per-identifier credit cost, for editor
-   * cost previews. Capped at the first {@link MODEL_COSTS_LIMIT} identifiers
-   * (the route's request limit). Preserves the `{ data, missing, errors }`
+   * cost previews and whole price lists. Capped at the first
+   * {@link MODEL_COSTS_LIMIT} (5000) identifiers, the route's request limit
+   * (a server from before it took 5000 caps a call at 50 and answers more
+   * with a 400). Preserves the `{ data, missing, errors }`
    * fault-isolation shape verbatim, plus `estimates` / `errorCodes` when a
    * metered LLM price key was asked (see {@link ModelCostsResult}).
    */

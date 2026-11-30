@@ -143,7 +143,7 @@ vi.mock("@/lib/config.js", () => ({
 // Imports (after mocks)
 // ---------------------------------------------------------------------------
 
-import { creditsRoutes, invalidateBalanceCache } from "../credits.js"
+import { creditsRoutes, invalidateBalanceCache, MODEL_COSTS_MAX_IDS } from "../credits.js"
 import { supabase } from "../../../lib/supabase.js"
 import { deploymentPayerActive, deploymentPayerId } from "../../../lib/deployment-payer.js"
 
@@ -354,8 +354,13 @@ describe("POST /v1/credits/model-costs", () => {
     expect(body.error.code).toBe("validation_error")
   })
 
-  it("returns 400 for > 50 models", async () => {
-    const models = Array.from({ length: 51 }, (_, i) => `model-${i}`)
+  it("takes up to 5000 identifiers in one call", () => {
+    // A client asks for its whole price list at once (about 1,400 video ids today); the bound keeps room to grow.
+    expect(MODEL_COSTS_MAX_IDS).toBe(5000)
+  })
+
+  it("returns 400 for more identifiers than it takes", async () => {
+    const models = Array.from({ length: MODEL_COSTS_MAX_IDS + 1 }, (_, i) => `model-${i}`)
     const res = await app.inject({
       method: "POST",
       url: "/v1/credits/model-costs",
@@ -365,6 +370,34 @@ describe("POST /v1/credits/model-costs", () => {
     expect(res.statusCode).toBe(400)
     const body = res.json()
     expect(body.error.code).toBe("validation_error")
+    expect(mockGetChargedPriceTable).not.toHaveBeenCalled()
+  })
+
+  it("prices a whole price list at the cap from one read of the price table, and names only a few unpriced ids in its warning", async () => {
+    const models = Array.from({ length: MODEL_COSTS_MAX_IDS }, (_, i) => `video-model:${i}s`)
+    // Every other identifier is priced; the rest are unpriced.
+    mockGetChargedPriceTable.mockResolvedValue(priceTable(Object.fromEntries(models.filter((_, i) => i % 2 === 0).map((id) => [id, 10]))))
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      const res = await app.inject({
+        method: "POST",
+        url: "/v1/credits/model-costs",
+        payload: { models },
+      })
+
+      expect(res.statusCode).toBe(200)
+      const body = res.json()
+      expect(Object.keys(body.data)).toHaveLength(MODEL_COSTS_MAX_IDS / 2)
+      expect(body.data["video-model:0s"]).toBe(11)
+      expect(body.missing).toHaveLength(MODEL_COSTS_MAX_IDS / 2)
+      expect(mockGetChargedPriceTable).toHaveBeenCalledTimes(1)
+      const said = warn.mock.calls.map((call) => String(call[0])).find((line) => line.includes("unpriced identifier"))
+      expect(said).toContain(`${MODEL_COSTS_MAX_IDS / 2} unpriced identifier(s)`)
+      expect(said).toContain("(and 2480 more)")
+      expect(said).not.toContain("video-model:4999s")
+    } finally {
+      warn.mockRestore()
+    }
   })
 
   it("returns each identifier at the price a run is charged, from one read of the price table", async () => {

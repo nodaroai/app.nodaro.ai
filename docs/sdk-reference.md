@@ -8989,7 +8989,10 @@ modelCosts(ids: string[]): Promise<ModelCostsResult>
 ```
 
 `POST /v1/credits/model-costs` → batch credit cost lookup for editor cost
-previews. Capped at the first 50 identifiers. Preserves fault-isolation:
+previews. Up to 5000 identifiers in one call, so a whole price list (every
+length, size and sound setting of every model a page offers) is one request;
+the SDK sends the first 5000 of a longer list. A server from before 5000 takes
+at most 50 and answers more with a 400. Preserves fault-isolation:
 identifiers with no pricing row land in `missing`; lookup failures in `errors`,
 instead of failing the whole batch. A speech model's per-100-characters row
 (`<model>:per-100-chars`) is a valid identifier: it is priced on an instance
