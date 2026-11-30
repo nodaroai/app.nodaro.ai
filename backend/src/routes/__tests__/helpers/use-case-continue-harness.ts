@@ -137,6 +137,8 @@ export const src = {
   source: null as Record<string, unknown> | null,
   finalCredits: { estimatedCredits: 600, sufficient: true, available: 5000 } as Record<string, unknown> | null,
   finalCreditsArgs: [] as unknown[],
+  /** Thrown by the Render final's price instead of answering (an estimate's refusal). */
+  finalCreditsThrows: null as Error | null,
   foundExec: null as string | null,
   graphReads: [] as string[],
   /** A final-chain wrapper of the source run already there (any status; the query filters). */
@@ -155,6 +157,8 @@ export const src = {
   steps: 900,
   /** What the steps hold while they render; null: their price (no UGC part). */
   stepsHold: null as number | null,
+  /** Thrown by the steps' run-set estimate instead of answering (an estimate's refusal). */
+  stepsThrows: null as Error | null,
   cover: { ok: true } as { ok: boolean; balance?: number; subscriptionRequired?: true },
   coverArgs: [] as unknown[],
 }
@@ -207,6 +211,7 @@ vi.mock("@/lib/render-final-run.js", async (orig) => ({
   ...(await orig<typeof import("@/lib/render-final-run.js")>()),
   renderFinalCredits: async (...a: unknown[]) => {
     src.finalCreditsArgs = a
+    if (src.finalCreditsThrows) throw src.finalCreditsThrows
     return src.finalCredits
   },
 }))
@@ -237,6 +242,7 @@ vi.mock("@/ee/billing/credits.js", async (orig) => ({
   },
   estimateRunSetFigures: async (...a: unknown[]) => {
     src.estimateArgs = a
+    if (src.stepsThrows) throw src.stepsThrows
     return { credits: src.steps, hold: src.stepsHold ?? src.steps }
   },
   runHoldsMeteredLlmEstimate: () => false,
@@ -355,8 +361,8 @@ beforeEach(() => {
   Object.assign(m, { credits: true, denied: false, deniedTypes: [], absent: false, authKind: "jwt", reserveSeen: [], existingByKey: null, stampThrows: false, guardCalls: 0, payer: undefined, seq: 0 })
   Object.assign(src, {
     wrapper: failedWrapper, wrapperError: null, graph, source: failedSource,
-    finalCredits: { estimatedCredits: 600, sufficient: true, available: 5000 }, finalCreditsArgs: [], foundExec: null, graphReads: [],
-    existingFinal: null, finalQueries: [], estimateArgs: [], steps: 900, stepsHold: null, cover: { ok: true }, coverArgs: [],
+    finalCredits: { estimatedCredits: 600, sufficient: true, available: 5000 }, finalCreditsArgs: [], finalCreditsThrows: null, foundExec: null, graphReads: [],
+    existingFinal: null, finalQueries: [], estimateArgs: [], steps: 900, stepsHold: null, stepsThrows: null, cover: { ok: true }, coverArgs: [],
     existingContinue: null, continueQueries: [], continuationsReadError: null, orFilters: [], rows: {}, writes: {},
   })
   const record = (row: Record<string, unknown>) => {

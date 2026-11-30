@@ -673,3 +673,34 @@ describe("runApplyEdl", () => {
     expect(mockNodes[0].data.generatedJson).toBeUndefined()
   })
 })
+
+// ---------------------------------------------------------------------------
+// runVideoGeneration — a routed model's refusal of a run with no prompt
+// ---------------------------------------------------------------------------
+
+describe("runVideoGeneration — a route's refusal of a run sent with no prompt names the prompt", () => {
+  const refusal = (reason: string) =>
+    Object.assign(new Error("This model can't run this request right now; try another model or setting."), { code: "route_cannot_take_request", reason })
+  const run = (prompt: string | undefined) => {
+    const promise = runVideoGeneration("n1", "http://frame.png", makeCtx(), undefined, undefined, "seedance-2-5", undefined, 8, prompt)
+    promise.catch(() => {})
+    return promise
+  }
+
+  it("an empty prompt and the route's catch-all refusal: the message says the prompt is missing, the code stays", async () => {
+    mockNodes = [workflowNode("n1", "generate-video", { label: "Shot 1" })]
+    mockGenerateVideo.mockRejectedValue(refusal("other"))
+    const err = await run("  ").then(() => null, (e: unknown) => e as Error & { code?: string })
+    expect(err?.message).toBe('Node "Shot 1": no prompt — type one, mention a character, or connect a cinematography source')
+    expect(err?.code).toBe("route_cannot_take_request")
+    // The run's failure toast carries it.
+    expect(mockToastError).toHaveBeenCalledWith(expect.any(String), { description: err?.message })
+  })
+
+  it("a prompt was sent, or the refusal names its own setting: the route's sentence as it was", async () => {
+    mockGenerateVideo.mockRejectedValue(refusal("other"))
+    await expect(run("a cat walks")).rejects.toThrow("This model can't run this request right now")
+    mockGenerateVideo.mockRejectedValue(refusal("size_or_length"))
+    await expect(run("")).rejects.toThrow("This model can't run this request right now")
+  })
+})

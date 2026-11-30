@@ -12,9 +12,11 @@
  * A failure is remembered (not asked again this session) only when it is the
  * server's lasting answer for that key — a coded refusal — never a rate limit,
  * a sign-in or a network failure, which would otherwise pin the finalize to the
- * provider's bare row until reload (decided 2026-11-12).
+ * provider's bare row until reload (decided 2026-11-12). A failure of a moment
+ * (a rate limit, a network failure) is asked again once its back-off has passed
+ * (`QUOTE_RETRY_BACKOFF_MS`), not on every estimate pass.
  */
-import { describe, it, expect, vi, beforeEach } from "vitest"
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 
 const api = vi.hoisted(() => ({
   batch: [] as string[][],
@@ -40,7 +42,7 @@ vi.mock("@/lib/edition", () => ({ hasCredits: () => true }))
 
 import { queryClient } from "@/lib/query-client"
 import { queryKeys } from "@/lib/query-keys"
-import { forgetUnpricedModels, getCachedModelCredits, isModelUnpriced, prefetchModelCreditCosts } from "../use-model-credit-cost"
+import { QUOTE_RETRY_BACKOFF_MS, forgetUnpricedModels, getCachedModelCredits, isModelUnpriced, prefetchModelCreditCosts } from "../use-model-credit-cost"
 import { seedanceHdDraftKey, seedanceHdQuoteKey } from "@/lib/seedance-hd-quote-key"
 
 const PLANNED = { provider: "seedance-2-5", resolution: "480p", duration: 5, draft: true, referenceTaskType: "edit" as const, referenceVideoUrls: ["https://cdn.example/ref.mp4"] }
@@ -78,15 +80,25 @@ describe("a finalize of a draft not made yet", () => {
 
   // Was: any failure remembered for the session, so a rate limit or a network
   // blip left the finalize on the bare 8 s row until reload.
-  it.each<[string, string | null]>([
-    ["a rate limit", "rate_limit_exceeded"],
-    ["a sign-in failure", "unauthorized"],
-    ["a network failure (no code)", null],
-  ])("%s is not remembered: the next estimate asks again", async (_name, code) => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it.each<[string, string | null, boolean]>([
+    ["a rate limit", "rate_limit_exceeded", true],
+    ["a sign-in failure", "unauthorized", false],
+    ["a network failure (no code)", null, true],
+  ])("%s is not remembered: asked again (after its back-off when it failed for a moment)", async (_name, code, backsOff) => {
+    // The clock alone is faked: the back-off reads Date.now().
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(Date.UTC(2026, 10, 30, 12))
     api.refuse = code
     await prefetchModelCreditCosts([KEY])
     expect(isModelUnpriced(KEY)).toBe(false)
     api.refuse = undefined
+    await prefetchModelCreditCosts([KEY])
+    expect(api.hd).toHaveLength(backsOff ? 1 : 2)
+    vi.setSystemTime(Date.UTC(2026, 10, 30, 12) + QUOTE_RETRY_BACKOFF_MS)
     await prefetchModelCreditCosts([KEY])
     expect(api.hd).toHaveLength(2)
     expect(getCachedModelCredits(KEY)).toBe(4324)

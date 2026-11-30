@@ -412,6 +412,8 @@ function throwApiError(errJson: Record<string, unknown> | null, fallback: Messag
   throw Object.assign(
     new Error(message),
     errObj?.code ? { code: errObj.code } : {},
+    // A refusal's own reason beside its code (`route_cannot_take_request`'s `reason`), for a caller that names it.
+    typeof errObj?.reason === "string" ? { reason: errObj.reason } : {},
     serverMessage !== undefined ? { serverMessage } : {},
     // A 400 `validation_error` names each refused field (`{ path, message }`); kept so a form can say each at its field.
     Array.isArray(errObj?.issues) ? { issues: errObj.issues } : {},
@@ -9309,6 +9311,11 @@ export function unshareWorkflow(workflowId: string): Promise<void> {
   )
 }
 
+/** Why a shared workflow's page carries no price (`GET /v1/present/:token`'s `estimatedCostUnpriced`). */
+export type SharedWorkflowUnpriced =
+  | { reason: "llm_model_unpriced"; modelId: string; message: string }
+  | { reason: "route_cannot_take_request"; refusal: string; identifier: string; message: string }
+
 /** Get shared workflow data by token. */
 export async function getSharedWorkflow(token: string): Promise<{
   workflowId: string
@@ -9320,10 +9327,12 @@ export async function getSharedWorkflow(token: string): Promise<{
   /** `estimatedCost` holds a metered LLM estimate (show it `≈`); absent for a fixed figure. */
   estimatedCostIsEstimate?: boolean
   /**
-   * The workflow holds a metered LLM model with no price (R51): the page renders with `estimatedCost`
-   * absent, and a run is refused `400 llm_model_unpriced` with this same message.
+   * The run cannot be priced because it would be refused: the page renders with `estimatedCost` absent,
+   * and a run is refused with this same message — a metered LLM model with no price (R51,
+   * `400 llm_model_unpriced`), or a routed video node its model's route cannot take
+   * (`route_cannot_take_request`; `refusal` is that refusal's `error.reason`, `identifier` its price id).
    */
-  estimatedCostUnpriced?: { reason: "llm_model_unpriced"; modelId: string; message: string }
+  estimatedCostUnpriced?: SharedWorkflowUnpriced
   presentationSettings?: PresentationSettings
 }> {
   return apiRequest(

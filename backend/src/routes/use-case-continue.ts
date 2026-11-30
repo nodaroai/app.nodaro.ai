@@ -65,7 +65,7 @@ import { usecaseKeptSpeakerNames } from "../lib/use-case/wrapper-output-speakers
 import { continuationInputOverrides } from "../services/workflow-engine/run-continuation.js"
 import { executeInlineGraph, InlineGraphUnavailableError } from "../services/use-case-execution.js"
 import { UnqueuedRunError } from "../lib/enqueue-execution.js"
-import { replyIfLlmUnpriced } from "../lib/llm-unpriced-refusal.js"
+import { replyIfEstimateRefused } from "../lib/estimate-refusal.js"
 import { parentExecutionIdOf } from "../lib/concurrency-lanes/parent-execution.js"
 import { importViaOf } from "../lib/import-via.js"
 
@@ -171,8 +171,9 @@ function registerContinue(app: FastifyInstance, type: UseCaseNodeType): void {
           })
           if (cover && !cover.ok) return reply.status(402).send(usecaseShortfallBody(cover))
         } catch (err) {
-          // A metered LLM model with no price (R49): refused before anything runs.
-          if (await replyIfLlmUnpriced(reply, err)) return reply
+          // A metered LLM model with no price (R49), or a routed video step its route cannot take: refused
+          // before anything runs, with the refusal's own status and reason (lib/estimate-refusal.ts).
+          if (await replyIfEstimateRefused(reply, err, `POST ${usecaseContinuePath(type)}`)) return reply
           return sendInternalError(reply, req, err, "Failed to continue the run")
         }
       }
@@ -210,8 +211,9 @@ function registerContinue(app: FastifyInstance, type: UseCaseNodeType): void {
               .send(usecaseShortfallBody(withhold || balance === null ? { message } : { message, figures: { required: credits.holdCredits, balance } }))
           }
         } catch (err) {
-          // A metered LLM model with no price (R49): refused before anything runs.
-          if (await replyIfLlmUnpriced(reply, err)) return reply
+          // A metered LLM model with no price (R49), or a routed video step its route cannot take: refused
+          // before anything runs, with the refusal's own status and reason (lib/estimate-refusal.ts).
+          if (await replyIfEstimateRefused(reply, err, `POST ${usecaseContinuePath(type)}`)) return reply
           return sendInternalError(reply, req, err, "Failed to continue the run")
         }
       }

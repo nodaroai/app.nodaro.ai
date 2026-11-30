@@ -684,3 +684,21 @@ describe("isNotFoundError / deleteOrAlreadyGone", () => {
     await expect(deleteOrAlreadyGone(Promise.reject(new Error("boom")))).rejects.toThrow("boom")
   })
 })
+
+describe("throwApiError keeps a refusal's own reason beside its code", () => {
+  it("a route's refusal (422 route_cannot_take_request) carries `reason`, so the editor can name what it refused", async () => {
+    vi.stubGlobal("fetch", mockFetchError(422, {
+      error: { code: "route_cannot_take_request", reason: "other", message: "This model can't run this request right now; try another model or setting.", identifier: "seedance-2-5:8s:720p" },
+    }))
+    const err = (await editImage("http://img.png").catch((e: unknown) => e)) as Error & { code?: string; reason?: string }
+    expect(err.code).toBe("route_cannot_take_request")
+    expect(err.reason).toBe("other")
+    expect(err.message).toBe("This model can't run this request right now; try another model or setting.")
+  })
+
+  it("a body with no reason adds none", async () => {
+    vi.stubGlobal("fetch", mockFetchError(404, { error: { code: "not_found", message: "Workflow not found" } }))
+    const err = await editImage("http://img.png").catch((e: unknown) => e)
+    expect(err).not.toHaveProperty("reason")
+  })
+})

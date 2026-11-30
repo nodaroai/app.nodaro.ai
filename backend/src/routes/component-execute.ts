@@ -19,7 +19,8 @@ import { BudgetedDeadline, executionBudgetExcessMs, executionMayDispatchBudgeted
 import { executionQueuedMs } from "../lib/concurrency-lanes/execution-wait.js"
 import { estimateWorkflowCreditsDetailed, type EstimateEdge, type EstimateNode } from "../ee/billing/credits.js"
 import { existingDraftsFor } from "../ee/billing/existing-drafts-option.js"
-import { refuseIfRunUnpriced, replyIfLlmUnpriced } from "../lib/llm-unpriced-refusal.js"
+import { refuseIfRunUnpriced } from "../lib/llm-unpriced-refusal.js"
+import { replyIfEstimateRefused } from "../lib/estimate-refusal.js"
 import { usecaseViewerEstimateFor } from "../lib/use-case/inner-availability.js"
 import { extractMcpClient } from "../lib/extract-mcp-client.js"
 import { sendInternalError } from "../lib/http-errors.js"
@@ -556,8 +557,10 @@ export async function componentExecuteRoutes(app: FastifyInstance) {
     try {
       estimate = await estimateWorkflowCreditsDetailed(priced, edges, { ...viewer, ...existingDraftsFor(req.userId) })
     } catch (err) {
-      // A metered LLM model with no price (R49): refused, as its run would be.
-      if (await replyIfLlmUnpriced(reply, err)) return reply
+      // A metered LLM model with no price (R49), or a routed video node its route cannot take: refused as
+      // its run would be, with the refusal's own status and reason, as the workflow estimate answers it
+      // (lib/estimate-refusal.ts).
+      if (await replyIfEstimateRefused(reply, err, "POST /v1/component/estimate-credits")) return reply
       throw err
     }
     // A metered LLM line makes the figure an estimate (`≈`, spec §8.5); present only then.

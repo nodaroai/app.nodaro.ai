@@ -476,7 +476,13 @@ options, and a reference clip the user supplies at its longest. A UGC video is
 priced again for each combination, so a script length or language the user can
 choose counts at its priciest. Up to 256
 combinations are priced one by one; past that, each other field is taken at its
-priciest value for each model. The `max*` fields appear on the browse, detail and
+priciest value for each model. A video node whose model's route cannot take its
+request, at the saved settings or for any choice the user can make (for example an
+exposed length that offers Auto on a model whose route takes only set lengths), is
+never listed: the publish is refused with that request's
+`422 route_cannot_take_request` (`503` when the model cannot run at all right now)
+and its `reason`, and nothing is written. Remove the choice the route does not take
+(restrict the field's values), then publish again. The `max*` fields appear on the browse, detail and
 app-page responses only when they differ from "from"; a version published before
 the range existed carries none until it is republished or backfilled.
 `estimatedCreditsIsEstimate: true` (browse, detail, app page, your own apps
@@ -2142,7 +2148,7 @@ All errors share the same shape:
 | 409 | `batch_in_progress` | — | A batch route (an [image batch](#4g-several-images-in-one-call-count-models); `/v1/generate-character`, `/v1/generate-creature`, `/v1/generate-location` and `/v1/generate-object` with `count` 2 or more; `/v1/video-sfx` with `versions` 2 or more) received a second request with the same `Idempotency-Key` while another request is still creating the batch's jobs (or took the batch over from this one). Nothing more was created or charged by this request. Retry it shortly: it returns the same jobs. |
 | 422 | `idempotency_key_reused` | — | A batch route's `Idempotency-Key` already belongs to a different request: another route's jobs, or the same route's jobs for a different body while any still waits. Nothing is created, charged or queued. Send the same request again, or use a new key. (Use-case runs answer the same situation as a `409`, above.) |
 | 422 | `job_blocked` | — | A job policy or content guard registered by this deployment refused the generation before it ran. `message` is user-facing text written by the deployment's policy (or by the platform, when the policy supplies none) — show it as-is. No job was created and nothing was charged. The platform does not retry a refused request; whether the same request would be judged differently is the deployment's policy's business. Only occurs on deployments that register a job policy — see [deployment.md](./deployment.md#surface-profile-nodaro_surface_profile). Two bookkeeping inserts are the honest exception: the Suno voice-persona ownership rows and the connected-cloud LLM mirror row treat a block as best-effort — the operation proceeds and its row is simply not recorded — so a policy blocking one of those neither stops the call nor reaches you as a 422. |
-| 422 | `route_cannot_take_request` | `reason`, `identifier` | (Cloud edition only) A video request this deployment cannot run on the chosen model right now. It is refused, never sent anywhere else, and nothing is created, held or charged. `message` says why in words you can show as-is, and `reason` says it as a value: `draft_edit` (a draft cannot be an edit or an extension on this model right now: turn off draft, or try another model), `reference_unreadable` (a reference video could not be read: check that it is still available, for example that a temporary upload was not deleted), `size_or_length` (this resolution or length is not offered on the model right now) or `other` (try another model or setting). `identifier` is the credit id the request was priced under. The run route, `POST /v1/quote`, `POST /v1/credits/estimate-workflow`, the reference-video and Generate Video Pro estimates and a workflow run's node all answer the same refusal for the same request, so a quote that is refused this way would be refused by the run. Retrying the same request does not help: change the setting, the input or the model. |
+| 422 | `route_cannot_take_request` | `reason`, `identifier` | (Cloud edition only) A video request this deployment cannot run on the chosen model right now. It is refused, never sent anywhere else, and nothing is created, held or charged. `message` says why in words you can show as-is, and `reason` says it as a value: `draft_edit` (a draft cannot be an edit or an extension on this model right now: turn off draft, or try another model), `reference_unreadable` (a reference video could not be read: check that it is still available, for example that a temporary upload was not deleted), `size_or_length` (this resolution or length is not offered on the model right now) or `other` (try another model or setting). `identifier` is the credit id the request was priced under. The run route, `POST /v1/quote`, `POST /v1/credits/estimate-workflow`, the reference-video and Generate Video Pro estimates and a workflow run's node all answer the same refusal for the same request, so a quote that is refused this way would be refused by the run. So do the other estimates of a workflow with such a node — `POST /v1/component/estimate-credits`, `POST /v1/workflows/:id/render-final/estimate` and each use-case node's `…/estimate` — the checks a run makes before it starts: a run of named nodes that continues an execution (a Render final, a continue-from-failed), an app run's Retry (`POST /v1/app/:slug/runs/:runId/resume`, its `dryRun` quote included) and a use-case node's run and continue; and a publish (`POST /v1/apps/publish`, `POST /v1/templates/publish`) whose saved settings or any choice its user can make is refused. Nothing is created, held or written. `GET /v1/present/:token` and `GET /v1/api/schema` describe the workflow anyway, without its price (see [A model with no price yet](#a-model-with-no-price-yet-llm_model_unpriced)). Retrying the same request does not help: change the setting, the input or the model. |
 | 409 | `large_upload_unavailable` | — | `POST /v1/uploads/large/start` (or `/complete`) on a deployment that checks every upload's bytes with an upload policy: the large-upload lane would bypass it, so it is closed there. Send the file with `POST /v1/upload` instead. See [Large uploads straight to storage](#large-uploads-straight-to-storage). |
 | 422 | `media_too_long` | — | The file is longer than 30 minutes, the most media imported into the editor may be (`POST /v1/uploads/large/complete`, and `POST /v1/download-video` for a direct file whose header says so). A stored copy was removed and nothing was counted against storage. A direct file that turns out too long once downloaded fails the same way, on its progress stream. |
 | 422 | `media_too_large` | — | The file is over 10 GiB, the most a file imported into the editor may be (`POST /v1/uploads/large/start`, `POST /v1/download-video`). |
@@ -5393,6 +5399,17 @@ omitted and `estimatedCostUnpriced: { reason: "llm_model_unpriced", modelId, mes
 tier-pricing rollback (`LLM_TIER_PRICING_ROLLBACK`), every model has a tier
 price and none of this applies.
 
+The same two routes do the same for a video node whose model's route cannot
+take its request ([`route_cannot_take_request`](#8-error-envelope), for
+example a routed model left on Auto length): the price is omitted and
+`estimatedCostUnpriced` / `estimatedCreditsUnpriced` is
+`{ reason: "route_cannot_take_request", refusal, identifier, message }`, where
+`refusal` is the refusal's own `reason` (`draft_edit`, `reference_unreadable`,
+`size_or_length`, `unavailable` or `other`), `identifier` the credit id the
+request was priced under and `message` the sentence the run's refusal says.
+So `estimatedCost` / `estimatedCredits` can be absent: show no price, and the
+reason if you like.
+
 ## 12b. Billing surface
 
 Two endpoints let a client render cost and usage views without hard-coding
@@ -5798,7 +5815,7 @@ Send `{}` (no draft) for the lowest price any draft can finalize for, returned w
 
 ### Seedance reference-video estimates
 
-`POST /v1/credits/seedance-ref-estimate` returns the credits a Seedance 2 or Kling 4.0 generation with reference video(s) reserves (`seedance-2`, `seedance-2-fast`, `seedance-2-mini`, `seedance-2-5`, `kling-4`, `kling-4-flash`) — Generate Video with reference videos wired, or Video to Video's Seedance 2.5 Edit lane, whose source clip is reference video 1. It also prices `magi-2` with reference video(s): on the alternate route its clips' seconds are billed beside the output's, and on the default route they add nothing (the answer is then its plain row, exact). Such a run is billed for the reference clips' seconds plus the output seconds (on `kling-4` and `kling-4-flash`, the output plus the longer of the output and the clips), so the price depends on the clips' real lengths: the server measures them and prices them exactly as the run's reservation does. It reads prices without creating a job or reserving credits. Cloud only; requires authentication; rate-limited to 60 requests a minute.
+`POST /v1/credits/seedance-ref-estimate` returns the credits a Seedance 2 or Kling 4.0 generation with reference video(s) reserves (`seedance-2`, `seedance-2-fast`, `seedance-2-mini`, `seedance-2-5`, `kling-4`, `kling-4-flash`) — Generate Video with reference videos wired, or Video to Video's Seedance 2.5 Edit lane, whose source clip is reference video 1. Such a run is billed for the reference clips' seconds plus the output seconds (on `kling-4` and `kling-4-flash`, the output plus the longer of the output and the clips), so the price depends on the clips' real lengths: the server measures them and prices them exactly as the run's reservation does. It also prices `magi-2` with reference video(s), though a MAGI-2 run is priced per second of output video on either route and its reference videos do not change the price: the answer is the price of its output length. It reads prices without creating a job or reserving credits. Cloud only; requires authentication; rate-limited to 60 requests a minute.
 
 ```json
 {"provider":"seedance-2-5","resolution":"720p","duration":8,"referenceVideoUrls":["https://…/clip.mp4"]}
@@ -5806,7 +5823,7 @@ Send `{}` (no draft) for the lowest price any draft can finalize for, returned w
 
 | Field | Type | Meaning |
 |---|---|---|
-| `provider` | string | A Seedance 2 model, `kling-4` or `kling-4-flash`. Any other model is a `400 validation_error` whose message names the models that qualify (Seedance 2, Kling 4.0, Kling 4.0 Flash). |
+| `provider` | string | A Seedance 2 model, `kling-4`, `kling-4-flash`, `gemini-omni-flash-1-2` or `magi-2`. Any other model is a `400 validation_error` whose message names the models this estimate prices. |
 | `resolution` | string? | As the run sends it; omitted = the model's default. |
 | `duration` | number? | Output seconds; `-1` = Auto, priced as the run reserves it: the longest clip's length rounded up to a whole second plus one second (never above the model's longest clip), or the model's longest clip while a clip is unmeasured or unknown, or when `referenceTaskType` is `reference`. Omitted = the model's default. |
 | `draft` | boolean? | Seedance 2.5 Draft: priced at 480p. |

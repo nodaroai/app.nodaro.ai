@@ -26,7 +26,7 @@ export const seedanceRefEstimateBody = z.object({
   seed: z.number().int().optional(),
   generateAudio: z.boolean().optional(),
   unsupportedSettings: z.boolean().optional(),
-  /** A model whose price follows its reference clips (Seedance 2, Kling 4.0, Kling 4.0 Flash, Gemini Omni Flash 1.2), or one an admin may route whose route bills them (MAGI-2). */
+  /** A model whose price follows its reference clips (Seedance 2, Kling 4.0, Kling 4.0 Flash, Gemini Omni Flash 1.2), or MAGI-2 (a routable model priced per second of output, its clips adding nothing). */
   provider: z.string().min(1).max(64),
   /** The run's resolution; omitted = the model's default, as the run sends it. */
   resolution: z.string().min(1).max(16).optional(),
@@ -89,17 +89,17 @@ export function ignoringUnknownTaskType(body: unknown): unknown {
  * are quoted at the provider's worst case with the cheapest run their lengths allow as `min`, and
  * `exact: false` — never a figure below the reservation.
  *
- * MAGI-2 (a routable model whose default price ignores its reference clips) is
- * priced here too: by the route's quote — output seconds plus reference-video
- * seconds — when an admin routed it, else at its plain row (the default route
- * bills no reference clip). A seed is ignored where its route ignores one.
+ * MAGI-2 (a routable model) is priced here too, per second of output video on
+ * either route: by the route's quote when an admin routed it, else at its plain
+ * row; its reference clips do not change the price. A seed is ignored where its
+ * route ignores one.
  */
 export function registerSeedanceRefEstimate(app: FastifyInstance): void {
   openApiRegistry.registerPath({
     method: "post", path: ROUTE,
     description:
       "Credits for a video generation with reference video(s) whose price follows its clips (the Seedance 2 family and Kling 4.0; " +
-      "MAGI-2 on the alternate route, where its clips' seconds are billed beside the output's — on the default route it is its plain row), without creating a job. " +
+      "and MAGI-2, priced per second of output video on either route: its reference videos do not change the price), without creating a job. " +
       "The reference clips are probed and priced exactly as the run's reservation prices them (input + output seconds). " +
       "Clips not produced yet (unknownReferenceVideos) are quoted at the provider's worst case (exact: false; min = the least the run can reserve, whatever their length). Both are reservations: a run whose length the model decides is charged what it makes, which can be below min.",
     security: [{ bearerAuth: [] }],
@@ -137,10 +137,11 @@ export function registerSeedanceRefEstimate(app: FastifyInstance): void {
     if (hdrProblem) {
       return reply.status(400).send({ error: { code: hdrProblem.code, message: hdrProblem.message } })
     }
-    // On its default route a routable model may bill no reference clip (MAGI-2), while its alternate route does.
+    // A routable model whose default route bills no reference clip (MAGI-2) is priced here too: by its route's
+    // quote when routed, else its plain row — per second of output either way.
     const clipsFreeOnDefault = !billsReferenceVideoSeconds(provider)
     if (clipsFreeOnDefault && !isRoutableVideoModel(provider)) {
-      return reply.status(400).send({ error: { code: "validation_error", message: `"${provider}" is not a model whose price follows its reference clips (Seedance 2, Kling 4.0, Kling 4.0 Flash, Gemini Omni Flash 1.2, MAGI-2).` } })
+      return reply.status(400).send({ error: { code: "validation_error", message: `"${provider}" is not a model this estimate prices (Seedance 2, Kling 4.0, Kling 4.0 Flash, Gemini Omni Flash 1.2, MAGI-2).` } })
     }
     const soundtrack = parsed.data.soundtrackAudioUrl !== undefined || parsed.data.unknownSoundtrack === true
     if (referenceVideoUrls.length + unknownClips === 0 && !soundtrack) {

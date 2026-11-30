@@ -13,6 +13,7 @@ import {
   getSharedWorkflow,
   runSharedWorkflow,
   getSharedExecutionStatus,
+  type SharedWorkflowUnpriced,
 } from "@/lib/api"
 import { composeLottieSlotOverrides, collectSlotExposedNodeIds } from "@/lib/lottie-slot-overrides"
 import { withVideoLinkRightsConfirmations } from "@/lib/video-link-rights"
@@ -41,8 +42,12 @@ interface PresentationState {
   estimatedCost: number
   /** The seeded `estimatedCost` holds a metered LLM estimate (charged its actual usage): shown `≈` until the live figure is in. */
   estimatedCostIsEstimate: boolean
-  /** The server could not price the run (a metered LLM model with no price, R51): no figure, and why. Null otherwise. */
-  estimatedCostUnpriced: { modelId: string; message: string } | null
+  /**
+   * The server could not price the run because the run would be refused — a metered LLM model with no
+   * price (R51, `modelId` set), or a routed video node its route cannot take: no figure, and why, in the
+   * run's own words. The page itself is served as usual. Null otherwise.
+   */
+  estimatedCostUnpriced: { reason: SharedWorkflowUnpriced["reason"]; message: string; modelId?: string } | null
   /**
    * A published app's listed price, fixed + per minute (with the creator's
    * fee): what its Run button shows until the user's recording and its
@@ -68,6 +73,13 @@ interface PresentationState {
   updateNodeOutput: (nodeId: string, output: Record<string, unknown>) => void
   run: () => Promise<void>
   reset: () => void
+}
+
+/** The page's "no price", as the store keeps it: why, and the unpriced model when that is why. */
+function unpricedOf(u: SharedWorkflowUnpriced): NonNullable<PresentationState["estimatedCostUnpriced"]> {
+  return u.reason === "llm_model_unpriced"
+    ? { reason: u.reason, modelId: u.modelId, message: u.message }
+    : { reason: u.reason, message: u.message }
 }
 
 // Track poll timeout outside Zustand state to avoid triggering re-renders
@@ -122,9 +134,7 @@ export const usePresentationStore = create<PresentationState>((set, get) => ({
         isOwner: data.isOwner,
         estimatedCost: data.estimatedCost ?? 0,
         estimatedCostIsEstimate: data.estimatedCostIsEstimate === true,
-        estimatedCostUnpriced: data.estimatedCostUnpriced
-          ? { modelId: data.estimatedCostUnpriced.modelId, message: data.estimatedCostUnpriced.message }
-          : null,
+        estimatedCostUnpriced: data.estimatedCostUnpriced ? unpricedOf(data.estimatedCostUnpriced) : null,
         listedPrice: null,
         presentationSettings: data.presentationSettings ?? DEFAULT_PRESENTATION_SETTINGS,
         executionStatus: "idle",

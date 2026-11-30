@@ -625,8 +625,9 @@ registered in BOTH model maps under that id. The pure `buildMagi2Request`
 - **Billing:** KIE 17.6 cr/s on all three task models, sound on or off,
   references free. One `magi-2:<N>s:1080p` ladder at 50 credits a second
   (repriced 2026-11-30, migration 881); the bare id = 5 s. A routed run is
-  held at the route's quote and charged its verified bill, which counts a
-  reference video's seconds like output seconds. The
+  held at the route's quote and charged its verified bill, which is per
+  second of output video too: reference images, videos and audio add nothing
+  (measured 2026-11-30, `video-routes.ts`). The
   runner reports `magi2CostUsd(seconds)` as the provider cost and writes a
   credit-audit row. Poll budget: the default video budget
   (`MAX_POLL_ATTEMPTS_VIDEO`); a 30 s render's time is not measured yet.

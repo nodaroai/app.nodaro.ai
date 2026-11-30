@@ -524,6 +524,18 @@ describe("POST /v1/workflows/:id/run — continueMode \"from-failed\" (a saved w
       expect(vi.mocked(renderFinalCredits).mock.calls[0]![0].runNodeIds).toEqual(["hook"])
     })
 
+    it("a continuation holding a routed video node its route cannot take is refused before it starts — the refusal's own 4xx and reason, never a 500", async () => {
+      const { RouteCannotTakeRequestError, ROUTE_REFUSAL_MESSAGES } = await import("../../lib/video-route-refusal.js")
+      vi.mocked(renderFinalCredits).mockRejectedValueOnce(new RouteCannotTakeRequestError("seedance-2-5:auto:720p", "size_or_length", "not-accepted:duration-out-of-range"))
+      const res = await fromFailed()
+      expect(res.statusCode).toBe(422)
+      expect(res.json()).toEqual({
+        error: { code: "route_cannot_take_request", reason: "size_or_length", message: ROUTE_REFUSAL_MESSAGES.size_or_length, identifier: "seedance-2-5:auto:720p" },
+      })
+      expect(mocks.inserts).toHaveLength(0)
+      expect(mocks.queueAdd).not.toHaveBeenCalled()
+    })
+
     it("a retry of a request that already started its run answers that run (200 deduped), never the 402", async () => {
       mocks.executions.push({ id: "00000000-0000-4000-8000-000000000077", user_id: USER, idempotency_key: "retry-key-0000001" })
       const res = await fromFailed({}, { "idempotency-key": "retry-key-0000001" })

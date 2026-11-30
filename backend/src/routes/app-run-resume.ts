@@ -80,7 +80,7 @@ import { resumeRouteNodeIds, resumeSource } from "../lib/app-run-resume.js"
 import { usecaseViewerEstimateFor } from "../lib/use-case/inner-availability.js"
 import { requireAppScope } from "../lib/scope-prehandler.js"
 import type { WorkflowExecutionJob } from "../services/workflow-engine/types.js"
-import { replyIfLlmUnpriced } from "../lib/llm-unpriced-refusal.js"
+import { replyIfEstimateRefused } from "../lib/estimate-refusal.js"
 import { APP_NOT_FOUND, publishedAppWithheld } from "../lib/published-app-access.js"
 
 /** The app version the run ran is gone: it cannot be continued; starting over runs the current one. */
@@ -282,8 +282,9 @@ export async function appRunResumeRoutes(app: FastifyInstance) {
           ? await resumePrice({ userId, billingContext, webFreeMode, version, nodes, edges, runSet, source, effective })
           : null
       } catch (err) {
-        // A metered LLM model with no price (R49): refused before anything runs.
-        if (await replyIfLlmUnpriced(reply, err)) return reply
+        // A metered LLM model with no price (R49), or a routed video step its route cannot take: refused
+        // before anything runs, with the refusal's own status and reason (lib/estimate-refusal.ts).
+        if (await replyIfEstimateRefused(reply, err, "POST /v1/app/:slug/runs/:runId/resume")) return reply
         throw err
       }
       const stepList = steps.map((id) => {

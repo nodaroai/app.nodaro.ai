@@ -117,6 +117,15 @@ describe("from-failed", () => {
     expect(m.failed).toHaveBeenCalledWith("job-1", expect.objectContaining({ from: ["processing"] }))
   })
 
+  it("a step holding a routed video node its route cannot take: refused before anything is held, with the refusal's 422 and reason, no row", async () => {
+    const { RouteCannotTakeRequestError } = await import("@/lib/video-route-refusal.js")
+    src.stepsThrows = new RouteCannotTakeRequestError("seedance-2-5:auto:720p", "size_or_length", "not-accepted:duration-out-of-range")
+    const res = await post({ jobId: ID, mode: "from-failed" })
+    expect(res.statusCode).toBe(422)
+    expect(res.json().error).toMatchObject({ code: "route_cannot_take_request", reason: "size_or_length", identifier: "seedance-2-5:auto:720p" })
+    nothingWritten()
+  })
+
   it("community (no credits): no fee held, still continues", async () => {
     m.credits = false
     expect((await post({ jobId: ID, mode: "from-failed" })).statusCode).toBe(202)
@@ -257,6 +266,15 @@ describe("render-final", () => {
     expect(res.statusCode).toBe(402)
     // The whole body: a deployment's pool is never stated, and nothing beside the error.
     expect(res.json()).toEqual({ error: { code: "insufficient_credits", message: "This deployment is out of credits. Contact your administrator." } })
+    nothingWritten()
+  })
+
+  it("a render holding a routed video node its route cannot take: refused with the refusal's own status and reason, never a 500, no row", async () => {
+    const { RouteCannotTakeRequestError, ROUTE_REFUSAL_MESSAGES } = await import("@/lib/video-route-refusal.js")
+    src.finalCreditsThrows = new RouteCannotTakeRequestError("magi-2:8s:1080p", "unavailable", "no-route")
+    const res = await post({ jobId: ID, mode: "render-final" })
+    expect(res.statusCode).toBe(503)
+    expect(res.json()).toEqual({ error: { code: "route_cannot_take_request", reason: "unavailable", message: ROUTE_REFUSAL_MESSAGES.unavailable, identifier: "magi-2:8s:1080p" } })
     nothingWritten()
   })
 

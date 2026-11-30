@@ -51,7 +51,7 @@ vi.mock("@/lib/config.js", async (orig) => ({ ...(await orig<typeof import("@/li
 vi.mock("../video-route-alerts.js", () => ({ recordVideoRouteAlert: vi.fn(async () => {}) }))
 
 const { admitRoutedVideo } = await import("../video-route-admission.js")
-const { CreditsService } = await import("../credits.js")
+const { CreditsService, estimateWorkflowListingCredits, estimateWorkflowListingRange } = await import("../credits.js")
 const { __forgetUploadClipLengths } = await import("../upload-clip-lengths.js")
 const { setPluginServices, _resetPluginServicesForTests } = await import("../../../lib/private-plugins/services-registry.js")
 const { _resetAlternateRoutePricesForTests } = await import("../../../lib/alternate-route-prices.js")
@@ -219,5 +219,29 @@ describe("Extend Video on the route", () => {
     const nodes = [upload(12), extend]
     const held = await hold(extend, { videoUrl: clipUrl(12), prompt: "keep going" })
     expect(await estimate(nodes, [{ source: "clip", target: "ext", sourceHandle: "video", targetHandle: "video" }])).toBe(held)
+  })
+})
+
+describe("a published listing's range on a routed model (publish and template publish price it)", () => {
+  const field = (nodeId: string, f: string, allowedValues?: unknown[]) =>
+    ({ type: "field", id: `${nodeId}-${f}`, nodeId, field: f, ...(allowedValues ? { allowedValues } : {}) })
+  const range = (nodes: SimpleNode[], items: unknown[]) =>
+    estimateWorkflowListingRange(nodes, [], { publishType: "app", replaceableMediaNodeIds: new Set(), snapshotSettings: { presentationSettings: { inputItems: items } } })
+  const listing = (nodes: SimpleNode[]) => estimateWorkflowListingCredits(nodes, [], { publishType: "app", replaceableMediaNodeIds: new Set() })
+  const gv = (duration: number): SimpleNode =>
+    ({ id: "gv", type: "generate-video", data: { provider: "seedance-2-5", resolution: "720p", aspectRatio: "16:9", prompt: "dance like this", duration } })
+
+  it("every choice the route takes: the range is over them", async () => {
+    const r = await range([gv(8)], [field("gv", "duration", [8, 12])])
+    expect(r.floor).toEqual(await listing([gv(8)]))
+    expect(r.ceiling.preview).toBe((await listing([gv(12)])).preview)
+  })
+
+  it("an exposed length that offers Auto, which the route refuses: the listing is refused with the route's reason (fail closed — an \"up to\" that left it out could be charged above if it ran later)", async () => {
+    await expect(range([gv(8)], [field("gv", "duration", [-1, 8, 12])])).rejects.toEqual(refusal("size_or_length"))
+  })
+
+  it("the saved setting refused: refused as before", async () => {
+    await expect(range([gv(-1)], [field("gv", "duration", [-1, 8])])).rejects.toEqual(refusal("size_or_length"))
   })
 })
