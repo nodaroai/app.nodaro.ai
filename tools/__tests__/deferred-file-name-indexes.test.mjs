@@ -28,7 +28,7 @@ import {
   poolerConnection,
   selectDefinitions,
 } from "../../backend/scripts/lib/deferred-indexes.mjs"
-import { supabaseConnection } from "../../backend/scripts/build-deferred-indexes.mjs"
+import { estimateScan, supabaseConnection, watchBuild } from "../../backend/scripts/build-deferred-indexes.mjs"
 
 const root = new URL("../../", import.meta.url)
 const read = (p) => readFileSync(new URL(p, root), "utf8")
@@ -292,4 +292,130 @@ test("supabaseConnection: the direct host when it answers, else the pooler; the 
   assert.deepEqual(calls, ["POST /cli/login-role"])
   await assert.rejects(supabaseConnection({ ref: REF, token: "tok", reachable: async () => false, fetchImpl: async () => ({ ok: false, status: 401, text: async () => "unauthorized" }), say: () => {} }), /answered 401/)
   await assert.rejects(supabaseConnection({ ref: "nope", token: "tok" }), /not a project ref/)
+})
+
+test("estimates and progress come from a second, read-only session; a build that cannot fit is not started, and a dead build is not waited for", () => {
+  const src = code(read(RUNNER))
+  const watch = src.slice(src.indexOf("async function openWatch("), src.indexOf("async function estimateScan("))
+  assert.match(watch, /await watch\.query\("SET default_transaction_read_only = on"\)/, "the second session changes nothing")
+  assert.match(watch, /await watch\.query\(`SET statement_timeout = '\$\{sampleSeconds\}s'`\)/, "and stops a sample at its own limit")
+  assert.match(watch, /await watch\.query\("SET lock_timeout = '5s'"\)/, "never queues behind DDL")
+  assert.match(watch, /await watch\.query\("SET jit = off"\)/, "JIT compile time is not scaled into an estimate")
+  assert.match(watch, /\{ orThrow: true, queryTimeoutMs: \(sampleSeconds \+ 30\) \* 1000 \}/, "a failed connect does not end the run, and a read whose server is gone still ends")
+  assert.match(src, /if \(orThrow\) throw new Error\(`could not connect/)
+  // The sample runs on that session only, with the file's own expression and condition.
+  assert.match(src, /await watch\.query\(\n\s+`EXPLAIN \(ANALYZE, FORMAT JSON\) SELECT count\(\*\), sum\(cardinality\(public\.named_file_tokens\(\$\{d\.args\}\)\)\) FROM public\.\$\{d\.table\} TABLESAMPLE SYSTEM \(\$\{percent\}\)\$\{where\}`/)
+  assert.doesNotMatch(src, /client\.query\(\s*`EXPLAIN/)
+  // Opened beside the first session, while a temporary login still works.
+  const opened = src.indexOf("const watchRef = { current: await openWatch(pg, base, role, sampleTimeout) }")
+  const first = src.indexOf("const client = await connect(pg, base)")
+  assert.ok(first > 0 && opened > first && opened - first < 400)
+  // The time budget is checked before anything is dropped or built.
+  const budget = src.indexOf("budgetRefusal({ projection: projectionOf(d), leftSeconds: leftSeconds() })")
+  assert.ok(budget > 0 && budget < src.indexOf("DROP INDEX CONCURRENTLY IF EXISTS"), "the budget comes before the drop")
+  // Progress is read for the build's own session, and a gone session ends the wait.
+  assert.match(src, /watchBuild\(\{ watchRef, reopen: reopenWatch, client, buildPid: session\.pid, tag, everySeconds: progressSeconds, onGone: \(why\) => \{ gone = why \} \}\)/)
+  // Cheapest first, and a dry run counts each estimate against what the earlier ones leave.
+  assert.match(src, /definitions = \[\.\.\.definitions\]\.sort\(/)
+  assert.match(src, /leftSeconds: maxMinutes === null \? null : maxMinutes \* 60 - plannedSeconds/)
+  assert.match(src, /pg_backend_pid\(\) AS pid/)
+  assert.match(src, /if \(rows\.length === 0\) \{[\s\S]*?client\.connection\?\.stream\?\.destroy\(/)
+  assert.match(src, /process\.env\.PROGRESS_SECONDS \|\| "60"/)
+  assert.match(src, /process\.env\.SAMPLE_SECONDS \|\| "120"/)
+  // The workflow passes the limit and the memory as env, the limit below the build step's own.
+  const wf = read(WORKFLOW)
+  assert.match(wf, /max_build_minutes:[\s\S]*?default: "240"/)
+  assert.match(wf, /maintenance_work_mem:[\s\S]*?default: ""/)
+  assert.match(wf, /\n {10}MAX_BUILD_MINUTES: \$\{\{ inputs\.max_build_minutes \}\}\n/)
+  assert.match(wf, /\n {10}MAINTENANCE_WORK_MEM: \$\{\{ inputs\.maintenance_work_mem \}\}\n/)
+  const buildStep = wf.slice(wf.indexOf("      - name: Build\n"))
+  assert.ok(240 < Number(/timeout-minutes: (\d+)/.exec(buildStep)[1]), "the default limit leaves the build step time for GIN's own work")
+})
+
+test("watchBuild prints each reading and, when the build's session is gone, stops and cuts the waiting socket", async () => {
+  const readings = [
+    [{ state: "active", phase: "building index: scanning table", blocks_done: "10", blocks_total: "100", tuples_total: "0", lockers_total: "0" }],
+    [],
+  ]
+  const queries = []
+  const watch = { query: async (sql, params) => { queries.push({ sql, params }); return { rows: readings.shift() ?? [] } } }
+  let destroyed = null
+  const client = { connection: { stream: { destroy: (err) => { destroyed = err } } } }
+  const lines = []
+  let goneWhy = null
+  watchBuild({ watchRef: { current: watch }, client, buildPid: 4242, tag: "[1/1] idx_jobs_named_file_tokens on jobs", everySeconds: 0.01, say: (l) => lines.push(l), onGone: (why) => { goneWhy = why } })
+  for (let i = 0; i < 100 && destroyed === null; i++) await new Promise((r) => setTimeout(r, 5))
+  await new Promise((r) => setTimeout(r, 40))
+  assert.ok(destroyed instanceof Error && /pid 4242\) is gone/.test(destroyed.message), "the build's socket is cut")
+  assert.ok(queries.every((q) => q.params[0] === 4242), "it reads the build's own session")
+  assert.match(queries[0].sql, /FROM pg_stat_activity AS a\n\s+LEFT JOIN pg_stat_progress_create_index AS p ON p\.pid = a\.pid/)
+  assert.equal(queries.length, 2, "no reading after the session is gone")
+  assert.match(lines[0], /^\[1\/1\] idx_jobs_named_file_tokens on jobs: building index: scanning table: 10 of 100 blocks \(10\.0%\)/)
+  assert.match(lines[1], /the build's server session \(pid 4242\) is gone after .*; no longer waiting for it/)
+  assert.match(goneWhy, /^the build's server session \(pid 4242\) is gone after /, "the reason reaches the summary")
+})
+
+test("watchBuild stops reading, and leaves the build alone, when the read-only session fails; no session, no readings", async () => {
+  let calls = 0
+  const watch = { query: async () => { calls++; throw new Error("Connection terminated") } }
+  let destroyed = false
+  const client = { connection: { stream: { destroy: () => { destroyed = true } } } }
+  const lines = []
+  watchBuild({ watchRef: { current: { ...watch, end: async () => {} } }, client, buildPid: 1, tag: "t", everySeconds: 0.01, say: (l) => lines.push(l) })
+  await new Promise((r) => setTimeout(r, 80))
+  assert.equal(calls, 1)
+  assert.equal(destroyed, false)
+  assert.match(lines.join(""), /t: progress can no longer be read \(Connection terminated\); the build goes on/)
+  const stop = watchBuild({ watchRef: { current: null }, client, buildPid: 1, tag: "t", everySeconds: 0.01 })
+  assert.equal(typeof stop, "function")
+})
+
+test("watchBuild reopens the read-only session after a failed reading and goes on reading; it gives up after five failed reopenings", async () => {
+  let ended = false
+  const broken = { query: async () => { throw new Error("Query read timeout") }, end: async () => { ended = true } }
+  const fresh = { query: async () => ({ rows: [{ state: "active", phase: "building index: scanning table", blocks_done: "5", blocks_total: "10", tuples_total: "0", lockers_total: "0" }] }), end: async () => {} }
+  const watchRef = { current: broken }
+  let reopened = 0
+  const lines = []
+  const stop = watchBuild({ watchRef, reopen: async () => { reopened++; return fresh }, client: {}, buildPid: 7, tag: "t", everySeconds: 0.01, say: (l) => lines.push(l) })
+  for (let i = 0; i < 100 && !lines.some((l) => /blocks/.test(l)); i++) await new Promise((r) => setTimeout(r, 5))
+  stop()
+  assert.ok(ended, "the failed session is closed")
+  assert.equal(reopened, 1)
+  assert.equal(watchRef.current, fresh)
+  assert.match(lines.join("\n"), /t: progress could not be read \(Query read timeout\); the read-only session is reopened on the next reading\nt: reopening the read-only session\nt: building index: scanning table: 5 of 10 blocks/)
+
+  let attempts = 0
+  const out = []
+  watchBuild({ watchRef: { current: null }, reopen: async () => { attempts++; if (attempts === 2) throw new Error("the Management API answered 503"); return null }, client: {}, buildPid: 7, tag: "t", everySeconds: 0.01, say: (l) => out.push(l) })
+  for (let i = 0; i < 200 && !out.some((l) => /could not be reopened/.test(l)); i++) await new Promise((r) => setTimeout(r, 5))
+  await new Promise((r) => setTimeout(r, 40))
+  assert.equal(attempts, 5, "five tries, then no more")
+  assert.match(out.join("\n"), /t: reopening failed \(the Management API answered 503\)/)
+  assert.match(out.at(-1), /t: the read-only session could not be reopened 5 times; no more progress readings, the build goes on/)
+})
+
+test("estimateScan samples with the file's expression and condition and projects from the server's time; a timed-out sample is a lower bound", async () => {
+  const d = definitions.find((x) => x.name === "idx_jobs_named_file_tokens")
+  const sent = []
+  const plan = { "QUERY PLAN": [{ "Execution Time": 3000, Plan: { Plans: [{ "Actual Rows": 1900 }] } }] }
+  const watch = {
+    query: async (sql, params) => {
+      sent.push(sql)
+      if (sql.startsWith("SELECT reltuples")) { assert.deepEqual(params, ["public.jobs"]); return { rows: [{ reltuples: 2_000_000, relpages: 900_000 }] } }
+      return { rows: [plan] }
+    },
+  }
+  const e = await estimateScan(watch, d, 120)
+  assert.deepEqual(e, { percent: 0.1, rows: 2_000_000, sampled: 1900, sampleSeconds: 3, seconds: 3000, lowerBound: false })
+  assert.equal(sent[1], `EXPLAIN (ANALYZE, FORMAT JSON) SELECT count(*), sum(cardinality(public.named_file_tokens(${d.args}))) FROM public.jobs TABLESAMPLE SYSTEM (0.1) WHERE ${d.predicate}`)
+  const slow = {
+    query: async (sql) => {
+      if (sql.startsWith("SELECT reltuples")) return { rows: [{ reltuples: 2_000_000, relpages: 900_000 }] }
+      throw Object.assign(new Error("canceling statement due to statement timeout"), { code: "57014" })
+    },
+  }
+  assert.deepEqual(await estimateScan(slow, d, 120), { percent: 0.1, rows: 2_000_000, sampled: null, sampleSeconds: 120, seconds: 120_000, lowerBound: true })
+  const broken = { query: async (sql) => { if (sql.startsWith("SELECT reltuples")) return { rows: [] }; throw new Error("permission denied") } }
+  await assert.rejects(estimateScan(broken, d, 120), /permission denied/)
 })
