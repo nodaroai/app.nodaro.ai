@@ -188,10 +188,18 @@ describe("a task this process can read", () => {
     const [row, jobType, delivered, opts] = mocks.finalizeRecoveredMedia.mock.calls[0] as unknown as [Record<string, unknown>, string, Record<string, unknown>, Record<string, unknown>]
     expect(row.id).toBe("j-1")
     expect(jobType).toBe("text-to-video")
-    // `providerUsed: null` leaves `jobs.provider` as the job recorded it: an owner reads that column.
-    expect(delivered).toEqual({ url: "https://out.example/v.mp4", cost: 0.42, providerUsed: null, providerMs: 900 })
+    // A plugin that names no supplier records the neutral fallback (`routedProviderUsed`).
+    expect(delivered).toEqual({ url: "https://out.example/v.mp4", cost: 0.42, providerUsed: "alternate", providerMs: 900 })
     expect(delivered).not.toHaveProperty("kieTaskId")
     expect(opts).toEqual({ claimant: "worker" })
+  })
+
+  it("done on a route whose plugin names its supplier: the job records that supplier, as the worker would", async () => {
+    const s = service(async () => ({ state: "done", resultUrl: "https://out.example/v.mp4", providerCostUsd: 0.42 }))
+    setPluginServices({ alternateRoutes: { ...s, providerName: "acme-video" } as unknown as PluginAlternateRoutesService })
+    await reconcileAlternateRouteJob(rowArg(), { claimant: "worker" })
+    const delivered = (mocks.finalizeRecoveredMedia.mock.calls[0] as unknown as [unknown, unknown, Record<string, unknown>])[2]
+    expect(delivered.providerUsed).toBe("acme-video")
   })
 
   it("running (the cron's one read): attempts bumped, nothing sent", async () => {
@@ -435,5 +443,16 @@ describe("a ROUTED run of a post-processing lane that finished on the route", ()
     expect(mocks.markJobFailed).toHaveBeenCalledWith("j-1", expect.objectContaining({ error_detail: NEUTRAL_FAILURE_DETAIL.unfinished, reconcile_last_error: "alternate_route_unfinished" }))
     expect(mocks.refund).toHaveBeenCalledWith("j-1")
     expect(queue.tasks).toEqual([["j-1", 1, "task-9", 0.3, "", 0.28, "receipt", {}]])
+  })
+})
+
+describe("routedProviderUsed", () => {
+  it("records the plugin's supplier name when it is a plain slug, else the neutral fallback", async () => {
+    const { routedProviderUsed } = await import("../../alternate-route-request.js")
+    expect(routedProviderUsed({ providerName: "acme-video" })).toBe("acme-video")
+    expect(routedProviderUsed({ providerName: "kie.v2" })).toBe("kie.v2")
+    expect(routedProviderUsed(undefined)).toBe("alternate")
+    expect(routedProviderUsed({})).toBe("alternate")
+    for (const bad of ["", "Acme", "acme video", "https://acme.example", "a".repeat(41), "-acme"]) expect(routedProviderUsed({ providerName: bad })).toBe("alternate")
   })
 })

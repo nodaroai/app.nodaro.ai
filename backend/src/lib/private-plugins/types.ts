@@ -6791,6 +6791,13 @@ export interface PluginAlternateRoutesService {
   /** One status read. An upstream failure is RETURNED; a throw means the read itself failed (core reads again). */
   poll(routeId: string, taskRef: string): Promise<PluginAlternateRoutePoll>
   /**
+   * ADDITIVE-OPTIONAL. The supplier this route runs on, as a job records the
+   * provider that made it (`jobs.provider`, beside `kie`, `fal`, `replicate`):
+   * a short lowercase slug. Absent (an older plugin) or not a plain slug, the
+   * host records `alternate` (lib/alternate-route-request.ts `routedProviderUsed`).
+   */
+  readonly providerName?: string
+  /**
    * ADDITIVE-OPTIONAL (V2). What a run on this route costs, in USD (the unit
    * of `quote`), per listed platform price id — same grammar as the default
    * rows (`seedance-2-5:8s:720p`, `…-ref`, extend and draft-finalize rows).

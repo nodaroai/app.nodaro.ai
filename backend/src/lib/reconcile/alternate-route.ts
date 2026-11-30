@@ -57,6 +57,7 @@ import {
   isAlternateRouteResending,
   alternateRouteRecordOf,
   alternateRouteTaskRefOf,
+  routedProviderUsed,
   withAlternateRouteRecord,
   type AlternateRouteRecord,
 } from "../alternate-route-request.js"
@@ -360,10 +361,8 @@ export async function reconcileAlternateRouteJob(
       url,
       // The route's own figure; none reported leaves the planned figure saved with the reference.
       cost: record.routed ? verifiedReportedUsd(done) : (usd(done.providerCostUsd) ?? null),
-      // `jobs.provider` keeps what the job recorded (an owner reads it), as the
-      // default upstream's own recovery leaves it; the analytics lane reads
-      // `provider_kind`, which the delivery keeps.
-      providerUsed: null,
+      // The supplier the plugin names, as the worker records it (`routedProviderUsed`).
+      providerUsed: routedProviderUsed(service),
       ...(providerMs !== undefined ? { providerMs } : {}),
     },
     { claimant: opts?.claimant ?? "cron" },
