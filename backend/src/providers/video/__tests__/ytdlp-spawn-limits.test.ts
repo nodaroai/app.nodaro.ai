@@ -197,14 +197,14 @@ describe("downloadYouTubeVideo — a halt is never retried", () => {
   const hardening = { extraArgs: [], env: { PATH: "/usr/bin" }, totalTimeoutMs: 60_000 }
   const url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
 
-  it("an ordinary failure walks the YouTube client ladder", async () => {
+  it("an ordinary failure walks the YouTube client ladder (default, then android)", async () => {
     const run = downloadYouTubeVideo({ url, outPath: "/tmp/x.mp4", hardening }).catch((err: Error) => err)
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 2; i++) {
       await flush()
       spawned.procs[i]?.emit("close", 1)
     }
     await run
-    expect(spawned.calls).toHaveLength(3)
+    expect(spawned.calls).toHaveLength(2)
   })
 
   it("a refusal by the filter stops at the first client", async () => {
