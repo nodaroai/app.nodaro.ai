@@ -19,9 +19,25 @@ import { isCanonicalObjectKey } from "./key-ownership.js"
  * `r2_key` would leave both the object and its charge behind.
  *
  * The rule: `createAssetFromJob` records each companion on the result's row
- * (`metadata.companions: [{ key, sizeBytes }]`), and only a key in the job's
- * OWN key family (`isOwnedObjectKey`) — never a url the output merely repeats
- * or a relayed far-end object. A permanent delete of that row
+ * (`[{ key, sizeBytes }]`), and only a key in the job's OWN key family
+ * (`isOwnedObjectKey`) — never a url the output merely repeats or a relayed
+ * far-end object.
+ *
+ * WHERE THEY LIVE: the row's server-only `companions` column (migration 864),
+ * which no browser role can read: the keys are of files a person cannot
+ * otherwise reach, on their own rows and on every shared or library row the
+ * table's SELECT policy shows them. A writer hands them in as
+ * `metadata.companions`, the row's shape on every database, and the database
+ * moves them into the column as the row is written (`assets_keep_companions_private`,
+ * migration 866), so no writer can leave them in `metadata`; on a database
+ * before 864 (staging runs ahead of production's schema) they stay in
+ * `metadata`, as they always were. A row written before the column keeps them
+ * in `metadata` until a later migration moves them (it ships once this
+ * release, which reads both places, is the one serving). Every reader reads
+ * both (`companionsOf`), and nothing answers either (`withoutCompanions`,
+ * `answerableAssetRow`).
+ *
+ * A permanent delete of that row
  * (`permanentlyDeleteAsset`, through `releaseCompanions` in
  * asset-companion-release.ts) then releases each companion under the same checks
  * the row's own object takes: the legal hold, whose file
@@ -114,16 +130,34 @@ export async function companionsForRow(
   return companions
 }
 
+/** An `assets` row as read for its companions: the column (absent on a database before migration 864) and `metadata`. */
+export interface CompanionsRow {
+  readonly companions?: unknown
+  readonly metadata?: unknown
+}
+
+/** The entries a row records, wherever it records them: the column's first, then `metadata`'s. */
+function recordedEntries(row: CompanionsRow): unknown[] {
+  const metadata = row.metadata
+  const inMetadata = typeof metadata === "object" && metadata !== null ? (metadata as Record<string, unknown>).companions : undefined
+  return [...(Array.isArray(row.companions) ? row.companions : []), ...(Array.isArray(inMetadata) ? inMetadata : [])]
+}
+
 /**
- * The companions a row's `metadata` records, read defensively: only entries
- * whose key is in the SAME key family as the row's own object (so a row cannot
- * name another job's file as its companion), each size a non-negative integer
- * (anything else counts 0), and an uncounted one's always 0.
+ * The companions a row records, read defensively from both places they can
+ * be (the column, then `metadata`: a row written before the column holds them
+ * there until a later migration moves them, and so does every row on a
+ * database before 864, so its delete still releases and refunds them), the
+ * first entry of a key
+ * kept: only entries whose key is in the SAME key family as the row's own
+ * object (so a row cannot name another job's file as its companion), each
+ * size a non-negative integer (anything else counts 0), and an uncounted
+ * one's always 0.
  */
-export function companionsOf(metadata: unknown, primaryKey: string | null): AssetCompanion[] {
-  if (!primaryKey || typeof metadata !== "object" || metadata === null) return []
-  const raw = (metadata as Record<string, unknown>).companions
-  if (!Array.isArray(raw)) return []
+export function companionsOf(row: CompanionsRow | null | undefined, primaryKey: string | null): AssetCompanion[] {
+  if (!primaryKey || typeof row !== "object" || row === null) return []
+  const raw = recordedEntries(row)
+  if (raw.length === 0) return []
   const families = objectKeyJobIdCandidates(primaryKey)
   const out: AssetCompanion[] = []
   for (const entry of raw) {
@@ -147,11 +181,14 @@ export function companionsOf(metadata: unknown, primaryKey: string | null): Asse
  * but an object reads as none). The one rule for both directions:
  *   - a WRITE from a caller's body: only `createAssetFromJob` records
  *     companions, never a request (a row naming companions it did not make
- *     would steer what its delete removes);
+ *     would steer what its delete removes). The database moves a written
+ *     `metadata.companions` into the row's private column, so a caller's
+ *     body that kept them would set that column;
  *   - an ANSWER of a row's `metadata` to a caller (`GET /v1/library`, the
  *     admin's promote and demote): companions are the platform's bookkeeping
  *     for the row's delete and refund (the keys of a job's hidden files), never
  *     a caller's. The row itself keeps them; only what is answered drops them.
+ *     A row written before the column still holds them here until they are moved.
  * The reads that delete, refund or account for files read the row as stored
  * (`companionsOf`), never through this.
  */
@@ -159,4 +196,16 @@ export function withoutCompanions(metadata: unknown): Record<string, unknown> {
   if (typeof metadata !== "object" || metadata === null || Array.isArray(metadata)) return {}
   const { companions: _dropped, ...rest } = metadata as Record<string, unknown>
   return rest
+}
+
+/**
+ * A whole `assets` row (every column: a write's `.select()`, a `*`) as it may
+ * be answered to a caller: without its `companions` column, and its
+ * `metadata` without them (`withoutCompanions`). Every other column as stored.
+ */
+export function answerableAssetRow<T extends { readonly metadata?: unknown }>(
+  row: T,
+): Omit<T, "companions" | "metadata"> & { metadata: Record<string, unknown> } {
+  const { companions: _column, ...rest } = row as T & { companions?: unknown }
+  return { ...(rest as Omit<T, "companions" | "metadata">), metadata: withoutCompanions(row.metadata) }
 }

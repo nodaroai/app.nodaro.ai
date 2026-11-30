@@ -106,8 +106,13 @@ DO $$ BEGIN
   PERFORM pg_temp.assert_eq('authenticated holds no DELETE on jobs', has_table_privilege('authenticated', 'public.jobs', 'DELETE')::text, 'false');
   PERFORM pg_temp.assert_eq('anon holds no INSERT on jobs', has_table_privilege('anon', 'public.jobs', 'INSERT')::text, 'false');
   PERFORM pg_temp.assert_eq('anon holds no UPDATE on jobs', has_table_privilege('anon', 'public.jobs', 'UPDATE')::text, 'false');
-  -- The editor's Realtime feed still reads its four columns (347).
-  PERFORM pg_temp.assert_eq('authenticated still reads jobs.output_data', has_column_privilege('authenticated', 'public.jobs', 'output_data', 'SELECT')::text, 'true');
+  -- The studios' Realtime job sync still reads its three columns (867).
+  PERFORM pg_temp.assert_eq('authenticated still reads jobs.id, jobs.user_id and jobs.status',
+    (has_column_privilege('authenticated', 'public.jobs', 'id', 'SELECT')
+     AND has_column_privilege('authenticated', 'public.jobs', 'user_id', 'SELECT')
+     AND has_column_privilege('authenticated', 'public.jobs', 'status', 'SELECT'))::text, 'true');
+  PERFORM pg_temp.assert_eq('authenticated does not read jobs.output_data (it comes through the API)',
+    has_column_privilege('authenticated', 'public.jobs', 'output_data', 'SELECT')::text, 'false');
   PERFORM pg_temp.assert_eq('authenticated holds no INSERT on workflow_executions', has_table_privilege('authenticated', 'public.workflow_executions', 'INSERT')::text, 'false');
   PERFORM pg_temp.assert_eq('authenticated holds no UPDATE on workflow_executions', has_table_privilege('authenticated', 'public.workflow_executions', 'UPDATE')::text, 'false');
   PERFORM pg_temp.assert_eq('authenticated holds no DELETE on workflow_executions', has_table_privilege('authenticated', 'public.workflow_executions', 'DELETE')::text, 'false');

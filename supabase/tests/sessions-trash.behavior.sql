@@ -395,17 +395,30 @@ EXCEPTION WHEN invalid_parameter_value THEN
 END $$;
 
 -- 6. RLS: a deleted job is nobody's to read through the browser roles --------
--- J4 is A's public, completed, live job; JB is B's.
+-- J4 is A's public, completed, live job; JB is B's. A job is its owner's (and
+-- an admin's) to read directly, published or not (867).
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000056102","role":"authenticated"}';
 SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000056102';
 DO $$ BEGIN
-  IF (SELECT count(*) FROM public.jobs WHERE id = '00000000-0000-4000-8000-000000056134') <> 1 THEN
-    RAISE EXCEPTION 'ASSERT FAIL [a stranger reads a live public job]';
+  IF (SELECT count(*) FROM public.jobs WHERE id = '00000000-0000-4000-8000-000000056134') <> 0 THEN
+    RAISE EXCEPTION 'ASSERT FAIL [a stranger cannot read a live public job]';
   END IF;
-  RAISE NOTICE 'ok  a stranger reads a live public job';
+  RAISE NOTICE 'ok  a stranger cannot read a live public job';
 END $$;
 RESET ROLE;
+SET LOCAL ROLE authenticated;
+SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000056101","role":"authenticated"}';
+SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000056101';
+DO $$ BEGIN
+  IF (SELECT count(*) FROM public.jobs WHERE id = '00000000-0000-4000-8000-000000056134') <> 1 THEN
+    RAISE EXCEPTION 'ASSERT FAIL [the owner reads their live public job]';
+  END IF;
+  RAISE NOTICE 'ok  the owner reads their live public job';
+END $$;
+RESET ROLE;
+SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000056102","role":"authenticated"}';
+SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000056102';
 UPDATE jobs SET deleted_at = now() WHERE id = '00000000-0000-4000-8000-000000056134';
 SET LOCAL ROLE authenticated;
 DO $$ BEGIN

@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { getJobStatusBatch } from "@/lib/api"
 import { getCachedUserId } from "@/hooks/use-auth"
-import { useJobsRealtimeSync, type JobRealtimeRow } from "./use-jobs-realtime-sync"
+import { useJobsRealtimeSync, type JobStatusUpdate } from "./use-jobs-realtime-sync"
 
 /**
  * Location Studio job-status hook.
  *
  * Studio-side analog of useCharacterStudioJobs. Phase 2 #12: Supabase
  * Realtime is now the PRIMARY signal — `useJobsRealtimeSync` subscribes
- * to UPDATE events on the `jobs` table filtered by user_id and fires
- * the same `onResolved` / `onFailed` callbacks the polling tick fires.
+ * to UPDATE events on the `jobs` table filtered by user_id and, the moment
+ * one says a tracked job finished, reads that job through the API and fires
+ * the same `onResolved` / `onFailed` callbacks the polling tick fires (the
+ * event carries only the job's id, owner and status; the result is the
+ * API's).
  * The existing batch-polling stays as a FALLBACK (for clients where
  * realtime drops, RLS edge cases occur, or the websocket is offline)
  * but is throttled from 2s → 10s now that realtime carries the latency
@@ -159,8 +162,10 @@ export function useLocationStudioJobs(initial: ReadonlyArray<TrackedJob> = []): 
     () => new Set(tracked.filter((t) => !t.optimistic).map((t) => t.jobId)),
     [tracked],
   )
+  // The hook hands over the job as the API reports it (GET /v1/jobs/status),
+  // read the moment Realtime says it finished: the same row the poll reads.
   const handleRealtimeUpdate = useCallback(
-    (job: JobRealtimeRow) => {
+    (job: JobStatusUpdate) => {
       handleJobStatus(job.id, job.status, job.output_data)
     },
     [handleJobStatus],

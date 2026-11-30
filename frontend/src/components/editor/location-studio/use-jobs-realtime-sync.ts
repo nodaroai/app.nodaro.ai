@@ -1,7 +1,7 @@
 /**
  * Subscribes to Supabase Realtime UPDATE events on the `jobs` table for
- * the current user and invokes a caller-supplied handler when a tracked
- * job updates.
+ * the current user and, when a tracked job finishes, reads it through the
+ * API and invokes a caller-supplied handler with the API's row.
  *
  * Why a per-user filter with a per-INSTANCE channel topic
  * -------------------------------------------------------
@@ -28,15 +28,34 @@
  * the cost is one extra CDC subscription per concurrently-open consumer
  * (bounded: 2-3 while a studio is open).
  *
+ * Realtime says WHEN, the API says WHAT
+ * --------------------------------------
+ * Browser roles may read only a job's id, owner and status (migration 867),
+ * so a Realtime UPDATE carries exactly that. This hook reads `id` and
+ * `status` from the event and nothing else. When a tracked job's status says
+ * it finished (`completed` or `failed`), the hook reads that job at once
+ * through the API (`getJobStatusBatch`, GET /v1/jobs/status, the same call the
+ * studios' poll makes) and hands the caller the API's row: its status and its
+ * output, shaped by the server for this user. So a result reaches the studio
+ * as soon as the job finishes, never waiting for the poll, and never from the
+ * Realtime payload. Whatever else an event carries is never read, so the
+ * hook behaves the same before and after migration 867.
+ *
+ * One request at a time per hook instance: ids that finish while a read is in
+ * flight wait in `pending` and go in the next read, together. A read that
+ * fails is dropped; the caller's poll is the recovery path. An answer that
+ * lands after the job stopped being tracked, or after the effect was cleaned
+ * up (unmount, a new user), is dropped too.
+ *
  * Replacement for polling
  * -----------------------
  * Phase 2 #12 replaces the primary signal in `use-location-studio-jobs.ts`
  * with this realtime hook. The existing 2s polling stays as a fallback
  * (throttled to 10s) for clients where realtime drops, RLS edge cases
  * occur, or the connection is offline — the polling tick remains the
- * authoritative recovery path. Each event from this hook simply causes
- * the same `onJobUpdate` handler to fire sooner than the polling tick
- * would have.
+ * authoritative recovery path. Each finished job this hook reports simply
+ * causes the same `onJobUpdate` handler to fire sooner than the polling
+ * tick would have.
  *
  * Stale-closure prevention
  * ------------------------
@@ -47,16 +66,15 @@
  *
  * Migration
  * ---------
- * supabase/migrations/136_locations_jobs_realtime.sql adds:
- *   ALTER TABLE jobs REPLICA IDENTITY FULL;
- *   ALTER PUBLICATION supabase_realtime ADD TABLE jobs;
- * REPLICA IDENTITY FULL is required so unchanged-TOAST values like the
- * `output_data` JSONB column are emitted in the UPDATE WAL payload —
- * without it, a worker updating only `status` would produce an event
- * whose payload omits `output_data` and the studio would see no URL.
+ * supabase/migrations/137_locations_jobs_realtime.sql adds `jobs` to the
+ * `supabase_realtime` publication (with REPLICA IDENTITY FULL), and 867
+ * keeps `id`, `user_id` and `status` readable for `authenticated`: the
+ * primary key (Realtime refuses a change whose key the role cannot read),
+ * the channel's filter column and the status this hook reads.
  */
 import { useEffect, useRef } from "react"
 import { createClient } from "@/lib/supabase"
+import { getJobStatusBatch } from "@/lib/api"
 
 /**
  * Monotonic counter making every subscribe-effect run use a fresh channel
@@ -64,42 +82,49 @@ import { createClient } from "@/lib/supabase"
  */
 let channelSeq = 0
 
+/** The statuses after which a job changes no more; each one makes the hook
+ *  read the job through the API. */
+const FINISHED_STATUSES: ReadonlySet<string> = new Set(["completed", "failed"])
+
 /**
- * Raw shape of a `jobs` row as it arrives from Postgres replication
- * (snake_case columns from the underlying table). Only the columns the
- * studio's polling consumer reads are listed; extra columns in the WAL
- * payload are ignored.
- *
- * `output_data` is `unknown` because the worker writes provider-specific
- * shapes there (imageUrl for image jobs, videoUrl for video jobs, etc.)
- * — the consumer narrows it the same way the polling code already does.
+ * What this hook reads of a Realtime UPDATE on `jobs`: the job's id and its
+ * status. Typed loosely (every field optional, unknown) because the payload
+ * is whatever the role may read; nothing else is ever read from it.
  */
-export interface JobRealtimeRow {
-  readonly id: string
-  readonly status: string
-  readonly user_id: string | null
-  readonly output_data: unknown
+interface JobRealtimeEvent {
+  readonly id?: unknown
+  readonly status?: unknown
 }
 
 /**
- * Subscribes to Realtime UPDATE events on `jobs` filtered by user_id.
- * Events for jobs not in `trackedJobIds` are dropped before the
- * `onJobUpdate` handler is invoked.
+ * A tracked job as the API reports it (GET /v1/jobs/status): what the hook
+ * hands its caller. `output_data` is `unknown` because the worker writes
+ * provider-specific shapes there (imageUrl for image jobs, videoUrl for video
+ * jobs, etc.) — the consumer narrows it the same way the polling code does.
+ */
+export type JobStatusUpdate = Awaited<ReturnType<typeof getJobStatusBatch>>["jobs"][number]
+
+/**
+ * Subscribes to Realtime UPDATE events on `jobs` filtered by user_id. When an
+ * event says a tracked job finished, reads it through the API and calls
+ * `onJobUpdate` with the API's row. Events for jobs not in `trackedJobIds`,
+ * and events for a status that is not finished, are dropped.
  *
  * @param userId — The current user's id. When null/undefined the hook
  *   is a no-op (no channel is opened). Changing the id tears down the
  *   existing subscription and opens a fresh one.
  * @param trackedJobIds — Set of job ids the caller is currently
- *   interested in. Read fresh from a ref on every event, so the caller
- *   can mutate this set without forcing channel re-creation.
- * @param onJobUpdate — Called with the job row payload when an UPDATE
- *   event arrives for a tracked job. The caller is responsible for
- *   reacting to terminal statuses (`completed` / `failed`).
+ *   interested in. Read fresh from a ref on every event, and again when the
+ *   API's answer lands, so the caller can mutate this set without forcing
+ *   channel re-creation.
+ * @param onJobUpdate — Called with the job as the API reports it, once the
+ *   hook has read a tracked job that Realtime said finished. The caller is
+ *   responsible for reacting to its status (`completed` / `failed`).
  */
 export function useJobsRealtimeSync(
   userId: string | null | undefined,
   trackedJobIds: ReadonlySet<string>,
-  onJobUpdate: (job: JobRealtimeRow) => void,
+  onJobUpdate: (job: JobStatusUpdate) => void,
 ): void {
   const cbRef = useRef(onJobUpdate)
   cbRef.current = onJobUpdate
@@ -108,6 +133,36 @@ export function useJobsRealtimeSync(
 
   useEffect(() => {
     if (!userId) return
+
+    // Per effect run: a cleaned-up run never reports, and its reads never
+    // mix with the next run's.
+    let active = true
+    let reading = false
+    const pending = new Set<string>()
+
+    /** Reads every pending id through the API, one request at a time, and
+     *  reports each tracked job the API returns. */
+    const drain = async () => {
+      if (reading) return
+      reading = true
+      try {
+        while (active && pending.size > 0) {
+          const ids = [...pending]
+          pending.clear()
+          try {
+            const { jobs } = await getJobStatusBatch(ids)
+            if (!active) return
+            for (const job of jobs) {
+              if (trackedRef.current.has(job.id)) cbRef.current(job)
+            }
+          } catch {
+            // Dropped: the caller's poll reads these jobs again.
+          }
+        }
+      } finally {
+        reading = false
+      }
+    }
 
     const supabase = createClient()
     channelSeq += 1
@@ -124,16 +179,21 @@ export function useJobsRealtimeSync(
           table: "jobs",
           filter: `user_id=eq.${userId}`,
         },
-        (payload: { new: JobRealtimeRow | null }) => {
-          const next = payload.new
-          if (!next) return
-          if (!trackedRef.current.has(next.id)) return
-          cbRef.current(next)
+        (payload: { new: JobRealtimeEvent | null }) => {
+          const id = payload.new?.id
+          const status = payload.new?.status
+          if (typeof id !== "string" || typeof status !== "string") return
+          if (!FINISHED_STATUSES.has(status)) return
+          if (!trackedRef.current.has(id)) return
+          pending.add(id)
+          void drain()
         },
       )
       .subscribe()
 
     return () => {
+      active = false
+      pending.clear()
       void supabase.removeChannel(channel)
     }
   }, [userId])

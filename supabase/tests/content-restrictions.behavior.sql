@@ -90,11 +90,14 @@ VALUES ('00000000-0000-4000-8000-000000000954', '00000000-0000-4000-8000-0000000
 INSERT INTO jobs (id, user_id, job_type, status, is_public, output_data)
 VALUES ('00000000-0000-4000-8000-000000000961', '00000000-0000-4000-8000-000000000951', 'generate-image', 'processing', false, NULL);
 
--- 1. Before: another person sees the shared file and the public job's output.
+-- 1. Before: another person sees the shared file, and the owner sees the job
+--    (a job is its owner's and admins' to read directly, published or not: 867).
 SELECT pg_temp.assert_eq('before: another person sees the shared file',
   pg_temp.as_user('00000000-0000-4000-8000-000000000952', $q$SELECT count(*)::text FROM assets WHERE id = '00000000-0000-4000-8000-000000000954'$q$), '1');
-SELECT pg_temp.assert_eq('before: another person sees the public job''s output',
-  pg_temp.as_user('00000000-0000-4000-8000-000000000952', $q$SELECT (output_data IS NOT NULL)::text FROM jobs WHERE id = '00000000-0000-4000-8000-000000000955'$q$), 'true');
+SELECT pg_temp.assert_eq('before: the owner sees the job',
+  pg_temp.as_user('00000000-0000-4000-8000-000000000951', $q$SELECT count(*)::text FROM jobs WHERE id = '00000000-0000-4000-8000-000000000955'$q$), '1');
+SELECT pg_temp.assert_eq('before: another person does not see the published job',
+  pg_temp.as_user('00000000-0000-4000-8000-000000000952', $q$SELECT count(*)::text FROM jobs WHERE id = '00000000-0000-4000-8000-000000000955'$q$), '0');
 
 -- 2. The function refuses a nameless call, an unknown row, and an unfinished job.
 SELECT pg_temp.expect_error('restrict_content needs a file or a job',

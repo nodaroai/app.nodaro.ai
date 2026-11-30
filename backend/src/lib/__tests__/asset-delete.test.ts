@@ -920,25 +920,41 @@ describe("the stem fence", () => {
 
 /**
  * Companion files (lib/asset-companions.ts): a job's own secondary file
- * recorded on its result's row (`metadata.companions`) goes with that row's
+ * recorded on its result's row (its server-only `companions` column, or
+ * `metadata.companions` on a row from before that column) goes with that row's
  * object under the same checks, and its recorded bytes join the refund.
  */
 describe("permanentlyDeleteAsset — the row's companions", () => {
   const ENGINE_KEY = `videos/${NEAR_JOB}-engine.mp4`
   const FOREIGN_KEY = "videos/22222222-2222-4222-8222-222222222222-engine.mp4"
 
+  /** What the deleted row comes back with: the column (a migrated database), `metadata` (a row from before it), or a row from a database without the column. */
+  type Recorded = "column" | "metadata" | "metadata, no column"
+  /** The columns each delete's returning select asked for. */
+  let deleteSelects: unknown[] = []
+  beforeEach(() => {
+    deleteSelects = []
+  })
+
   function companionScenario(opts: {
     companions?: unknown
+    recordedIn?: Recorded
     companionAssetRefs?: number
     companionJobRefs?: number
   }): Scenario {
     const base = scenarioFor({ relayJobId: null })
+    const recordedIn = opts.recordedIn ?? "column"
     return (table, calls, terminal) => {
       if (table === "assets" && has(calls, "delete")) {
-        return {
-          data: [{ id: "asset-1", metadata: opts.companions === undefined ? {} : { companions: opts.companions } }],
-          error: null,
-        }
+        deleteSelects.push(calls.find((c) => c.method === "select")?.args[0])
+        const recorded = opts.companions === undefined ? undefined : opts.companions
+        const row =
+          recordedIn === "column"
+            ? { id: "asset-1", companions: recorded ?? null, metadata: {} }
+            : recordedIn === "metadata"
+              ? { id: "asset-1", companions: null, metadata: recorded === undefined ? {} : { companions: recorded } }
+              : { id: "asset-1", metadata: recorded === undefined ? {} : { companions: recorded } }
+        return { data: [row], error: null }
       }
       if (table === "assets" && eqVal(calls, "r2_key") === ENGINE_KEY && !has(calls, "neq")) {
         return { count: opts.companionAssetRefs ?? 0, error: null }
@@ -957,13 +973,42 @@ describe("permanentlyDeleteAsset — the row's companions", () => {
       blockOnOwnJobReferrers: true,
     })
 
-  it("deletes the companion with the row's object and refunds its bytes in the same decrement", async () => {
+  // Wherever the row records them: its column (migration 864), or `metadata` in
+  // the deploy window (a row written before the column, until they are moved, or a
+  // database without the column at all: staging runs ahead of production).
+  it.each<Recorded>(["column", "metadata", "metadata, no column"])(
+    "deletes the companion with the row's object and refunds its bytes in the same decrement (recorded in its %s)",
+    async (recordedIn) => {
+      useScenario(companionScenario({ companions: [{ key: ENGINE_KEY, sizeBytes: 1000 }], recordedIn }))
+      const result = await run()
+      expect(result).toEqual({ ok: true, r2Deleted: true })
+      expect(vi.mocked(deleteFromR2)).toHaveBeenCalledWith(NEAR_KEY)
+      expect(vi.mocked(deleteFromR2)).toHaveBeenCalledWith(ENGINE_KEY)
+      expect(vi.mocked(updateStorageUsage)).toHaveBeenCalledTimes(1)
+      expect(vi.mocked(updateStorageUsage)).toHaveBeenCalledWith(USER, -5096)
+    },
+  )
+
+  it("reads the deleted row back whole: its select names no column a database may not have yet", async () => {
     useScenario(companionScenario({ companions: [{ key: ENGINE_KEY, sizeBytes: 1000 }] }))
-    const result = await run()
-    expect(result).toEqual({ ok: true, r2Deleted: true })
-    expect(vi.mocked(deleteFromR2)).toHaveBeenCalledWith(NEAR_KEY)
-    expect(vi.mocked(deleteFromR2)).toHaveBeenCalledWith(ENGINE_KEY)
-    expect(vi.mocked(updateStorageUsage)).toHaveBeenCalledTimes(1)
+    await run()
+    expect(deleteSelects).toEqual(["*"])
+  })
+
+  it("an entry in both places is released and refunded once, as the column records it", async () => {
+    const base = companionScenario({})
+    useScenario((table, calls, terminal) => {
+      if (table === "assets" && has(calls, "delete")) {
+        return {
+          data: [{ id: "asset-1", companions: [{ key: ENGINE_KEY, sizeBytes: 1000 }], metadata: { companions: [{ key: ENGINE_KEY, sizeBytes: 9 }] } }],
+          error: null,
+        }
+      }
+      if (table === "assets" && eqVal(calls, "r2_key") === ENGINE_KEY && !has(calls, "neq")) return { count: 0, error: null }
+      return base(table, calls, terminal)
+    })
+    await run()
+    expect(vi.mocked(deleteFromR2).mock.calls.filter(([key]) => key === ENGINE_KEY)).toHaveLength(1)
     expect(vi.mocked(updateStorageUsage)).toHaveBeenCalledWith(USER, -5096)
   })
 

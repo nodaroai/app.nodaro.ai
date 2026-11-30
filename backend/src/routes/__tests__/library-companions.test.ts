@@ -1,9 +1,11 @@
 /**
  * `GET /v1/library` never answers a row's companions (lib/asset-companions.ts):
  * the keys and sizes of its job's secondary files, kept on the row for its
- * delete and refund. Every other metadata key is answered as stored, from both
- * of the listing's sources: the `assets` table, and the favorites function
- * (`?favorited=`, migration 688, which answers every column).
+ * delete and refund, in its server-only `companions` column (migration 864) or
+ * in `metadata` on a row from before it. Every other metadata key is answered
+ * as stored, from both of the listing's sources: the `assets` table, and the
+ * favorites function (`?favorited=`, migration 688, which answers every
+ * column, the `companions` column included).
  *
  * A real query builder (test/capturing-supabase.ts) answers the rows, so the
  * route is read end to end, the serialized answer included.
@@ -71,6 +73,7 @@ function row(id: string, metadata: Record<string, unknown> | null) {
 const WITH = "00000000-0000-4000-8000-000000000001"
 const WITHOUT = "00000000-0000-4000-8000-000000000002"
 const NONE = "00000000-0000-4000-8000-000000000003"
+const COLUMN = "00000000-0000-4000-8000-000000000004"
 
 let app: FastifyInstance
 beforeEach(async () => {
@@ -79,6 +82,8 @@ beforeEach(async () => {
     row(WITH, { ...SHOWN, companions: [{ key: ENGINE_KEY, sizeBytes: 4096 }, { key: PART_KEY, sizeBytes: 0, uncounted: true }] }),
     row(WITHOUT, { ...SHOWN }),
     row(NONE, null),
+    // A row of a migrated database: its companions in their own column.
+    { ...row(COLUMN, { ...SHOWN }), companions: [{ key: ENGINE_KEY, sizeBytes: 4096 }, { key: PART_KEY, sizeBytes: 0, uncounted: true }] },
   ]
   setFavoritesTablesPresentForTests(true)
   app = Fastify({ logger: false })
@@ -106,6 +111,7 @@ describe("GET /v1/library answers no row's companions", () => {
       expect(byId.get(WITHOUT)).toEqual(SHOWN)
       // A row with no metadata answers an empty object, as it always has.
       expect(byId.get(NONE)).toEqual({})
+      expect(byId.get(COLUMN)).toEqual(SHOWN)
       expect(res.body).not.toContain("companions")
       expect(res.body).not.toContain(ENGINE_KEY)
       expect(res.body).not.toContain(PART_KEY)

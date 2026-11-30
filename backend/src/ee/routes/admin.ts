@@ -7,7 +7,7 @@ import { collectAppR2KeyReport } from "../../lib/collect-app-r2-keys.js"
 import { collectAppExpungeTargets, redactAppExpungeTargets, type AppExpungeTargets } from "../../lib/app-expunge-targets.js"
 import { appRunContentRedaction } from "../../lib/app-run-content.js"
 import { deletableKeys } from "../../lib/asset-delete.js"
-import { withoutCompanions } from "../../lib/asset-companions.js"
+import { answerableAssetRow } from "../../lib/asset-companions.js"
 import { deleteKeysRecordingFailures } from "../../lib/storage-delete.js"
 import { refundClaimedRecordedObjects } from "../../lib/job-server-output.js"
 import { formatZodError } from "../../lib/zod-error.js"
@@ -413,7 +413,7 @@ export async function adminRoutes(app: FastifyInstance) {
     // Fetch the asset metadata for merging
     const { data: existing, error: fetchError } = await supabase
       .from("assets")
-      // companions-read: the merge's own read: written back whole, so the row keeps its companions
+      // companions-read: the merge's own read: written back whole, so the row keeps any companions its metadata still holds (the database moves them to their column)
       .select("id, metadata")
       .eq("id", assetId)
       .single()
@@ -452,7 +452,7 @@ export async function adminRoutes(app: FastifyInstance) {
         metadata: updatedMetadata,
       })
       .eq("id", assetId)
-      // companions-read: answered below through withoutCompanions
+      // companions-read: every column, its companions column too: answered below through answerableAssetRow
       .select()
       .single()
 
@@ -466,8 +466,9 @@ export async function adminRoutes(app: FastifyInstance) {
       success: true,
       message: "Asset promoted to library",
       // The row as written, its companions apart (lib/asset-companions.ts): the
-      // merge above keeps them on the row for its delete, the answer drops them.
-      data: { ...asset, metadata: withoutCompanions(asset.metadata) },
+      // row keeps them for its delete (its column, or `metadata` on a row written
+      // before the column), the answer drops both.
+      data: answerableAssetRow(asset),
     }
   })
 
@@ -493,7 +494,7 @@ export async function adminRoutes(app: FastifyInstance) {
     // Fetch the asset metadata for merging
     const { data: existing, error: fetchError } = await supabase
       .from("assets")
-      // companions-read: the merge's own read: written back whole, so the row keeps its companions
+      // companions-read: the merge's own read: written back whole, so the row keeps any companions its metadata still holds (the database moves them to their column)
       .select("id, metadata")
       .eq("id", assetId)
       .single()
@@ -532,7 +533,7 @@ export async function adminRoutes(app: FastifyInstance) {
         metadata: updatedMetadata,
       })
       .eq("id", assetId)
-      // companions-read: answered below through withoutCompanions
+      // companions-read: every column, its companions column too: answered below through answerableAssetRow
       .select()
       .single()
 
@@ -546,8 +547,9 @@ export async function adminRoutes(app: FastifyInstance) {
       success: true,
       message: "Asset demoted from library",
       // The row as written, its companions apart (lib/asset-companions.ts): the
-      // merge above keeps them on the row for its delete, the answer drops them.
-      data: { ...asset, metadata: withoutCompanions(asset.metadata) },
+      // row keeps them for its delete (its column, or `metadata` on a row written
+      // before the column), the answer drops both.
+      data: answerableAssetRow(asset),
     }
   })
 

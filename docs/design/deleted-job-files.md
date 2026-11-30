@@ -108,8 +108,11 @@ statement may run, so their migrations were made to build nothing (decided
 2026-11-29). Seven places have their index (workflows, their saved versions,
 templates, published apps, community listings and their snapshots, view
 links); every other place's index is built later by a method that does not
-block writes. Each one's definition is its place's question in the lookup.
-Until they are built the lookup gives the same answers, reading those tables
+block writes. Each one's definition is its place's question in the lookup as
+it stands now. For Library rows that question reads the row's private
+`companions` column beside its `metadata`, so their index is not the
+metadata-only one 810 first described: migration 865 states the exact
+statement to build. Until they are built the lookup gives the same answers, reading those tables
 whole, so the removal stays off: on a large database each check would scan the
 largest tables, and a check that cannot finish keeps every file.
 

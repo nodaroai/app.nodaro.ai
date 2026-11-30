@@ -1954,6 +1954,11 @@ export async function createAssetFromJob(
       // needs it. NULL on every non-relayed row, in every edition.
       // The job's own secondary files that go with this row (lib/asset-companions.ts):
       // recorded only beside the job's own output, each sized like the row itself.
+      // Handed in as `metadata.companions`, the row's shape on every database: the
+      // database moves them into the row's server-only `companions` column as the
+      // row is written (migration 866), where no browser role can read them; on a
+      // database before that column they stay in `metadata`, as before. Naming the
+      // column here would fail this insert (and lose the row) on such a database.
       const companions = ownOutput ? await companionsForRow(jobId, output, type, r2Key, storageChargeOf) : []
 
       const relayJobId =

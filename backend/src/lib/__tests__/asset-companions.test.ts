@@ -3,12 +3,13 @@ import { describe, it, expect, vi } from "vitest"
 vi.mock("../supabase.js", () => ({ supabase: { from: vi.fn() } }))
 vi.mock("../config.js", () => ({ config: { R2_PUBLIC_URL: "https://r2.test.com" } }))
 
-import { companionsForRow, companionsOf, withoutCompanions } from "../asset-companions.js"
+import { answerableAssetRow, companionsForRow, companionsOf, withoutCompanions } from "../asset-companions.js"
 
 const JOB = "11111111-1111-4111-8111-111111111111"
 const PRIMARY = `videos/${JOB}.mp4`
 
 describe("companionsOf", () => {
+  // The row's `companions` column (migration 864).
   it("keeps only entries in the row's own key family, each size a non-negative integer", () => {
     expect(
       companionsOf(
@@ -48,10 +49,66 @@ describe("companionsOf", () => {
     ])
   })
 
-  it("is empty without a key, without metadata, or without the list", () => {
+  it("is empty without a key, without a row, or without the list", () => {
     expect(companionsOf({ companions: [{ key: `videos/${JOB}-engine.mp4` }] }, null)).toEqual([])
     expect(companionsOf(null, PRIMARY)).toEqual([])
-    expect(companionsOf({ name: "x" }, PRIMARY)).toEqual([])
+    expect(companionsOf({ metadata: { name: "x" } }, PRIMARY)).toEqual([])
+    expect(companionsOf({ companions: null, metadata: null }, PRIMARY)).toEqual([])
+    expect(companionsOf({ companions: { key: `videos/${JOB}-engine.mp4` }, metadata: { companions: "x" } }, PRIMARY)).toEqual([])
+  })
+
+  // A row written before the column (until a later migration moves them), or
+  // any row on a database without the column (staging runs ahead of
+  // production's schema), holds them in `metadata`. Its delete still releases
+  // and refunds them.
+  it("reads a row whose companions are still in its metadata, under the same rules", () => {
+    expect(
+      companionsOf(
+        { metadata: { thumbnail_url: "t.jpg", companions: [{ key: `videos/${JOB}-engine.mp4`, sizeBytes: 7000 }, { key: PRIMARY, sizeBytes: 1 }] } },
+        PRIMARY,
+      ),
+    ).toEqual([{ key: `videos/${JOB}-engine.mp4`, sizeBytes: 7000 }])
+    // A row read from a database before the column: no `companions` field at all.
+    expect(companionsOf({ metadata: { companions: [{ key: `videos/${JOB}-part-1.mp4`, sizeBytes: 0, uncounted: true }] } }, PRIMARY)).toEqual([
+      { key: `videos/${JOB}-part-1.mp4`, sizeBytes: 0, uncounted: true },
+    ])
+  })
+
+  it("reads both places, the column first, each key once", () => {
+    expect(
+      companionsOf(
+        {
+          companions: [{ key: `videos/${JOB}-engine.mp4`, sizeBytes: 7000 }],
+          metadata: { companions: [{ key: `videos/${JOB}-engine.mp4`, sizeBytes: 1 }, { key: `videos/${JOB}-part-1.mp4`, sizeBytes: 30 }] },
+        },
+        PRIMARY,
+      ),
+    ).toEqual([
+      { key: `videos/${JOB}-engine.mp4`, sizeBytes: 7000 },
+      { key: `videos/${JOB}-part-1.mp4`, sizeBytes: 30 },
+    ])
+  })
+})
+
+describe("answerableAssetRow", () => {
+  it("answers a whole row without its companions column, its metadata without them, every other column as stored", () => {
+    const row = {
+      id: "a1",
+      r2_url: "https://r2.test.com/x.mp4",
+      is_library_item: true,
+      companions: [{ key: `videos/${JOB}-engine.mp4`, sizeBytes: 7000 }],
+      metadata: { promoted_at: "now", companions: [{ key: `videos/${JOB}-part-1.mp4`, sizeBytes: 3 }] },
+    }
+    const answered = answerableAssetRow(row)
+    expect(answered).toEqual({ id: "a1", r2_url: "https://r2.test.com/x.mp4", is_library_item: true, metadata: { promoted_at: "now" } })
+    expect(JSON.stringify(answered)).not.toContain("engine")
+    // The row keeps both.
+    expect(row.companions).toHaveLength(1)
+    expect(row.metadata.companions).toHaveLength(1)
+  })
+
+  it("answers a row read from a database without the column the same way", () => {
+    expect(answerableAssetRow({ id: "a1", metadata: null })).toEqual({ id: "a1", metadata: {} })
   })
 })
 
