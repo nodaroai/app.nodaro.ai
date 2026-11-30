@@ -8,7 +8,9 @@
  * sent must not hide that person's face. One variant per combination of
  * marked people left empty (every non-empty subset: 2^k − 1 of them, k at
  * most `CAST_SWAP_FACE_MASK_MARK_LIMITS.maxMarkedPeople`) is made ahead of
- * time from the approved mask's raw mask, by the core `mask-erase` job:
+ * time from the approved mask's raw mask, by the core `mask-erase` job (k
+ * counts the marked people a run can leave empty, `emptiablePeople`; decided
+ * 2026-11-30):
  *   - always erased (`eraseAlways`): the `"erased"` ("Everyone") marks'
  *     boxes — they apply in every variant exactly as in the base, whatever
  *     keep says;
@@ -52,7 +54,10 @@ import { emptyFillOf } from "./empty-fill.js"
 import { faceMaskSettingsKey, stableJson } from "./face-mask.js"
 import type { TrendFaceMaskOutline, TrendFaceMaskVariant, TrendFaceMaskVariantJob, TrendVersionData } from "./types.js"
 
-/** The most optional people with slot marks a published trend may have. */
+/**
+ * The most optional people with slot marks that a run can leave empty a published trend may have (2^3 − 1 = 7
+ * variants at most). A marked person an original look fills needs no variant and is not counted (decided 2026-11-30).
+ */
 export const MAX_MARKED_PEOPLE = CAST_SWAP_FACE_MASK_MARK_LIMITS.maxMarkedPeople
 
 type MarksData = Pick<TrendVersionData, "slots" | "faceMasking">
@@ -81,9 +86,9 @@ export function markedPeople(data: MarksData): string[] {
   return canonicalSlots(slotMarksOf(data.faceMasking).map((m) => m.slot).filter((k) => optional.has(k)))
 }
 
-/** Whether more optional people carry slot marks than a published trend may (`MAX_MARKED_PEOPLE`). */
-export function faceMaskVariantsOverCap(data: MarksData): boolean {
-  return markedPeople(data).length > MAX_MARKED_PEOPLE
+/** Whether more marked people a run can leave empty (`emptiablePeople`) than a published trend may have (`MAX_MARKED_PEOPLE`). */
+export function faceMaskVariantsOverCap(data: PeopleData): boolean {
+  return emptiablePeople(data).length > MAX_MARKED_PEOPLE
 }
 
 /**
@@ -154,16 +159,20 @@ export function faceMaskVariantSets(data: PeopleData): string[][] {
 }
 
 /**
- * The sets whose variants a draft keeps: every non-empty subset of the marked
- * people (none over the cap), even one no run can leave empty now. The
- * reachable sets (`faceMaskVariantSets`) leave out the people an original look
- * fills and, with examples, keep only those an example leaves empty, and they
- * change as looks and examples are added and removed; a variant made for the
- * others is paid for, so it is kept and matches again once a run can use it.
+ * The sets whose variants a draft keeps (none over the cap). With at most
+ * `MAX_MARKED_PEOPLE` marked people: every non-empty subset of them, even one
+ * no run can leave empty now. The reachable sets (`faceMaskVariantSets`) leave
+ * out the people an original look fills and, with examples, keep only those an
+ * example leaves empty, and they change as looks and examples are added and
+ * removed; a variant made for the others is paid for, so it is kept and
+ * matches again once a run can use it. With more marked people (some filled
+ * by an original look): the reachable sets only, so a mask never keeps more
+ * than 2^3 − 1 variants (the trend schema's bound).
  */
-function keptSets(data: MarksData): string[][] {
+function keptSets(data: PeopleData): string[][] {
   if (faceMaskVariantsOverCap(data)) return []
   const people = markedPeople(data)
+  if (people.length > MAX_MARKED_PEOPLE) return faceMaskVariantSets(data)
   const sets: string[][] = []
   for (let bits = 1; bits < 1 << people.length; bits++) sets.push(people.filter((_, i) => bits & (1 << i)))
   return sets
@@ -255,7 +264,9 @@ export interface FaceMaskVariantsState {
   applies: boolean
   /** The optional people with slot marks (sorted keys). */
   people: string[]
-  /** More marked people than `MAX_MARKED_PEOPLE`: publishing is refused. */
+  /** Those of them a run can leave empty (`emptiablePeople`: none an original look fills; sorted keys). */
+  emptiable: string[]
+  /** More of them a run can leave empty than `MAX_MARKED_PEOPLE`: publishing is refused. */
   overCap: boolean
   /** Why no variant can be made from the approved mask, or null. */
   baseProblem: FaceMaskVariantBaseProblem | null
@@ -281,7 +292,8 @@ export function faceMaskVariantsState(data: VariantData): FaceMaskVariantsState 
       : "missing"
     return { emptySlots: set, status, ...(variant ? { variant } : {}), ...(job ? { job } : {}) }
   })
-  return { applies, people, overCap: people.length > MAX_MARKED_PEOPLE, baseProblem: applies ? faceMaskVariantBaseProblem(data) : null, variants }
+  const emptiable = emptiablePeople(data)
+  return { applies, people, emptiable, overCap: emptiable.length > MAX_MARKED_PEOPLE, baseProblem: applies ? faceMaskVariantBaseProblem(data) : null, variants }
 }
 
 /**

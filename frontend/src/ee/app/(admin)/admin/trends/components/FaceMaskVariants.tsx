@@ -68,6 +68,8 @@ export function FaceMaskVariants({ trendId, state, people, dirty, revision, onRe
 
   if (!state || state.people.length === 0) return null
   const named = (keys: readonly string[]) => peopleNamed(keys, people)
+  // The marked people a run can leave empty: an original look fills the others (an older server sends all of them).
+  const emptiable = state.emptiable ?? state.people
   const todo = state.variants.filter((v) => v.status === "missing" || v.status === "out_of_date" || v.status === "failed").length
   const canMake = state.applies && !state.overCap && state.baseProblem === null && todo > 0 && !dirty && !start.isPending
 
@@ -77,17 +79,18 @@ export function FaceMaskVariants({ trendId, state, people, dirty, revision, onRe
         <Users className="h-3.5 w-3.5" /> Person masks
       </span>
       <p className="text-xs text-muted-foreground">
-        A run that leaves {named(state.people)} empty keeps that person as in the clip, so it gets a mask that leaves their face
+        A run that leaves {named(emptiable.length > 0 ? emptiable : state.people)} empty keeps that person as in the clip, so it gets a mask that leaves their face
         uncovered. One mask per combination, made from the approved face mask and approved as it finishes (billed to your account).
       </p>
       {state.overCap && (
         <p className="text-xs text-destructive">
-          {state.people.length} people have face marks; at most 3 may. Remove some of their marks: the trend can't be published until then.
+          {emptiable.length} people with face marks can be left empty by a run; at most 3 may. Give some of them an original look, or
+          remove their marks: the trend can't be published until then.
         </p>
       )}
       {!state.applies && (
         <p className="text-xs text-amber-700 dark:text-amber-400">
-          Every example has pictures for these people: an optional person left empty takes an example's person, so these face marks have no effect on runs.
+          No run leaves these people empty (each has an original look, or pictures in every example), so these face marks have no effect on runs.
         </p>
       )}
       {state.applies && state.baseProblem === "no_raw_mask" && (

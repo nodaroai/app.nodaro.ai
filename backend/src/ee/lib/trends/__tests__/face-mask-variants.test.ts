@@ -225,6 +225,51 @@ describe("a person with an original look (decided 2026-11-30)", () => {
     expect(publishBlockers(both, old, REQ)).toEqual([])
   })
 
+  describe("the cap counts only the marked people a run can leave empty", () => {
+    const slots = [person("lead", true), person("amy", false), person("ben", false), person("cat", false), person("dan", false)]
+    const fourMarks = [slotMark("amy", 10), slotMark("ben", 30), slotMark("cat", 50), slotMark("dan", 70)]
+    const four = (looks: Record<string, string[]>) => withLooks(data(fourMarks, { slots }), looks)
+
+    it("a fourth marked person with an original look is not over the cap; their marks still shape the others' variants", () => {
+      const d = four({ dan: [img("dan-look")] })
+      expect(markedPeople(d)).toEqual(["amy", "ben", "cat", "dan"])
+      expect(faceMaskVariantsOverCap(d)).toBe(false)
+      expect(faceMaskVariantSets(d)).toHaveLength(7)
+      expect(faceMaskVariantSets(d).flat()).not.toContain("dan")
+      expect(faceMaskVariantsState(d)).toMatchObject({ applies: true, overCap: false, people: ["amy", "ben", "cat", "dan"], emptiable: ["amy", "ben", "cat"] })
+      // Dan is filled in every run, so his boxes are kept (covered) in each variant.
+      expect(faceMaskVariantBoxes(d, ["amy"]).keep).toContainEqual(expect.objectContaining({ leftPct: 70 }))
+    })
+
+    it("publishes once the 7 variants a run can use are made; a fifth person a run can leave empty is over the cap", () => {
+      const ALL = { roleKinds: ["person"], fullQuality: true, resolutions: ["480p", "720p", "1080p"], trendRun: true, faceMasking: true, storedFaceMask: true, storedFaceMaskRequired: true, faceMaskRecipe: "1" }
+      const env = (name: string): EngineEnvironment => ({ env: name, pluginBuildId: "b", supports: { castSwap: ALL as never }, updatedAt: "2026-10-27T00:00:00Z" })
+      const ENVS = [env("staging"), env("production")]
+      const REQ = ["staging", "production"]
+      const d = four({ dan: [img("dan-look")] })
+      expect(publishBlockers(d, ENVS, REQ).map((b) => b.code)).toEqual(Array(7).fill("face_mask_variant_missing"))
+      expect(publishBlockers(withVariants(d, faceMaskVariantSets(d)), ENVS, REQ)).toEqual([])
+      const fiveSlots = [...slots, person("eve", false)]
+      const five = withLooks(data([...fourMarks, slotMark("eve", 80)], { slots: fiveSlots }), { dan: [img("dan-look")] })
+      const over = publishBlockers(five, ENVS, REQ)
+      expect(over.map((b) => [b.code, b.slots])).toEqual([["face_mask_people_over_cap", ["amy", "ben", "cat", "eve"]]])
+      expect(over[0]!.message).toMatch(/4 optional people with face marks can be left empty by a run; at most 3 may/)
+    })
+
+    it("keeps at most 7 variants when the look moves to another person (the schema's bound)", () => {
+      const before = four({ dan: [img("dan-look")] })
+      const made = withVariants(before, faceMaskVariantSets(before))
+      // The look moves from Dan to Amy: the sets are now Ben, Cat and Dan's.
+      const moved = { ...made, slots: made.slots.map((s) => (s.key === "dan" ? { ...s, defaultImages: undefined } : s.key === "amy" ? { ...s, defaultImages: [img("amy-look")] } : s)) }
+      const held = withCurrentVariants(moved).data
+      expect(held.faceMask!.variants!.length).toBeLessThanOrEqual(7)
+      expect(held.faceMask!.variants!.map((v) => v.emptySlots.join(",")).sort()).toEqual(["ben", "ben,cat", "cat"])
+      expect(faceMaskVariantsState(held).variants.filter((v) => v.status === "approved").map((v) => v.emptySlots.join(","))).toEqual(["ben", "cat", "ben,cat"])
+      const parsed = trendVersionDataSchema.safeParse(withVariants(moved, faceMaskVariantSets(moved)))
+      expect(parsed.success).toBe(true)
+    })
+  })
+
   it("every run finds its variant: the sets hold exactly what compose leaves empty, over looks, hidden originals, examples and fills", () => {
     const LOOKS: Record<string, string[] | undefined>[] = [{}, { amy: [img("amy-look")] }, { amy: ["http://cdn.example.com/amy-look.jpg"] }, { amy: [img("amy-look")], ben: [img("ben-look")] }]
     const EXAMPLES = [
@@ -532,14 +577,17 @@ describe("publishing (publishBlockers)", () => {
     expect(codes(moved)).toEqual(["face_mask_variant_out_of_date", "face_mask_variant_out_of_date", "face_mask_variant_out_of_date"])
   })
 
-  it("refuses more than 3 marked people, examples or not", () => {
+  it("refuses more than 3 marked people a run can leave empty; none once examples fill them (decided 2026-11-30)", () => {
     const slots = [person("lead", true), person("amy", false), person("ben", false), person("cat", false), person("dan", false)]
     const four = data([slotMark("amy", 10), slotMark("ben", 30), slotMark("cat", 50), slotMark("dan", 70)], { slots })
     const blockers = publishBlockers(four, ENVS, REQ)
     expect(blockers.map((b) => b.code)).toEqual(["face_mask_people_over_cap"])
+    expect(blockers[0]!.slots).toEqual(["amy", "ben", "cat", "dan"])
     expect(blockers[0]!.message).toMatch(/at most 3/)
+    // An example with pictures for everyone: no run leaves anyone empty, so no variant and no cap.
     const withExample = { ...four, examples: [{ videoUrl: img("ex"), width: 720, height: 1280, durationSec: 12, sourceJobId: "j", slots: Object.fromEntries(slots.map((s) => [s.key, [img(s.key)]])) }] }
-    expect(codes(withExample)).toContain("face_mask_people_over_cap")
+    expect(codes(withExample)).not.toContain("face_mask_people_over_cap")
+    expect(codes(withExample)).toEqual([])
   })
 
   it("asks for no variant on a trend with examples (slot marks there have no run effect)", () => {
