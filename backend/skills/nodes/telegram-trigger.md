@@ -1,7 +1,7 @@
 ---
 node_type: telegram-trigger
-generated_at: 2026-10-05T21:37:08.610Z
-generated_from: 066cc1460
+generated_at: 2026-11-30T19:43:03.900Z
+generated_from: 9dca9b9df6
 ---
 
 # Telegram Trigger
@@ -22,7 +22,7 @@ generated_from: 066cc1460
 - `messageTypeFilters?: string[]`
 - `triggerId?: string`
 - `isActive?: boolean`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 
 **Default data:**
 ```json

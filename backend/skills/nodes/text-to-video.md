@@ -1,7 +1,7 @@
 ---
 node_type: text-to-video
-generated_at: 2026-11-30T10:42:14.778Z
-generated_from: d466077f08
+generated_at: 2026-11-30T19:42:23.494Z
+generated_from: 9dca9b9df6
 ---
 
 # Text to Video
@@ -26,7 +26,7 @@ generated_from: d466077f08
 - `promptPrefix?: string`
 - `promptSuffix?: string`
 - `fps?: number`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedVideoUrl?: string`
 - `generatedResults?: GeneratedResult[]`

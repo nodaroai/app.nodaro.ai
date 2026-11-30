@@ -1,7 +1,7 @@
 ---
 node_type: social-search
-generated_at: 2026-10-14T09:27:17.284Z
-generated_from: ff6948d60
+generated_at: 2026-11-30T19:42:09.560Z
+generated_from: 9dca9b9df6
 ---
 
 # Social Search
@@ -30,7 +30,7 @@ generated_from: ff6948d60
 - `videoKind?: import("@nodaro/shared/social").SocialSearchVideoKind`
 - `pickTop?: number`
 - `keepPicks?: boolean`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `searchResults?: import("@nodaro/shared/social").SocialPost[]`
 - `pickedIds?: string[]`

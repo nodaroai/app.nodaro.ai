@@ -65,13 +65,8 @@ function seedStore(edges: TestEdge[], layers: Layers = [], extra: Partial<VideoO
   return data
 }
 
-/**
- * The run's result as the node reads it: a run stamps `resultCompositionKey` on
- * the result, a key `GeneratedResult` does not declare (the node reads it
- * through a cast of its own).
- */
-type StampedResult = GeneratedResult & { readonly resultCompositionKey?: string }
-const stampedResult = (key?: string): StampedResult => ({
+/** The run's result as the node reads it: a run stamps `resultCompositionKey` on the result. */
+const stampedResult = (key?: string): GeneratedResult => ({
   url: "https://x/out.mp4",
   // required by GeneratedResult; no case reads it
   timestamp: "2026-01-01T00:00:00.000Z",

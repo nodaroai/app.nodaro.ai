@@ -1,7 +1,7 @@
 ---
 node_type: suno-lyrics
-generated_at: 2026-10-14T00:02:32.550Z
-generated_from: b83a9467d
+generated_at: 2026-11-30T19:42:25.237Z
+generated_from: 9dca9b9df6
 ---
 
 # Suno Lyrics
@@ -20,7 +20,7 @@ generated_from: b83a9467d
 **Optional data fields:**
 - `promptPrefix?: string`
 - `promptSuffix?: string`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedText?: string`
 - `generatedTitle?: string`

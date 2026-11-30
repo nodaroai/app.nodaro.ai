@@ -1,7 +1,7 @@
 ---
 node_type: apply-edl
-generated_at: 2026-10-14T00:02:33.900Z
-generated_from: b83a9467d
+generated_at: 2026-11-30T19:42:30.734Z
+generated_from: 9dca9b9df6
 ---
 
 # Apply EDL
@@ -23,7 +23,7 @@ generated_from: b83a9467d
 - `quality?: "proxy" | "final"`
 - `crossfadeMs?: number`
 - `edl?: unknown`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedVideoUrl?: string`
 - `generatedAudioUrl?: string`

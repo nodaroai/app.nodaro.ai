@@ -233,7 +233,49 @@ export interface GeneratedResult {
   readonly speechUrl?: string
   readonly musicUrl?: string
   readonly mixUrl?: string
+  // A Video Overlay take: the key of the composition it was rendered from
+  // (`videoOverlayResultFresh` reads it: only a take of the current
+  // composition shows as the result), and the run's warnings and output
+  // length beside it. Every lane writes all of them through one mapping
+  // (lib/video-overlay-run-output.ts); a list fan-out's row carries its own key.
+  readonly resultCompositionKey?: string
+  readonly warnings?: readonly unknown[]
+  readonly durationSec?: number
+  // A Generate Video Pro take: the segments whose prompt the content-policy
+  // retry rewrote (the GVP plugin's finalize.ts). The node's notice reads the
+  // ACTIVE take's first, then the node's own field, so an older take never
+  // shows a newer run's notice.
+  readonly contentPolicyRewrites?: readonly ContentPolicyRewriteEntry[]
 }
+
+/**
+ * Every status the run handlers write to a node's `executionStatus`, whatever
+ * its type: a run marks each node it will run "pending" (run-handlers.ts, and
+ * triggered-run-paint.ts for a run a Telegram message started), then
+ * "running", and ends it "completed" or "failed"; a settle puts a node the run
+ * never finished back to "idle". A node type may declare more (Manual Edit's
+ * "awaiting-user"), never fewer.
+ */
+export type RunWrittenExecutionStatus = "idle" | "pending" | "running" | "completed" | "failed"
+
+/**
+ * The members of `Data` whose `executionStatus` leaves out a status the run
+ * handlers write (`RunWrittenExecutionStatus`); never when none does. A type
+ * that does not declare the field reads it through its index signature, so it
+ * is never listed.
+ */
+export type DataMissingRunStatus<Data> = Data extends { executionStatus?: infer Status }
+  ? [Exclude<RunWrittenExecutionStatus, Status>] extends [never] ? never : Data
+  : never
+
+/** Accepts only `never`: anything else is a type the compiler names in its error. */
+type NoneListed<Listed extends never> = Listed
+
+/**
+ * Fails the typecheck, naming each node data type that declares an
+ * `executionStatus` without every status the run handlers write to it.
+ */
+export type SceneNodeDataRunStatusChecked = NoneListed<DataMissingRunStatus<SceneNodeData>>
 
 /**
  * A PROVIDER's verdict: its safety filter blocked the generation (after the
@@ -1568,7 +1610,7 @@ export type ReferenceSheetData = {
    *  every other media node's generated* field so the shared poll helper can
    *  drive it via outputKey). */
   generatedImageUrl?: string
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   currentJobId?: string
   currentJobProgress?: number
   errorMessage?: string
@@ -1835,7 +1877,7 @@ export type GenerateScriptData = PromptAffixFields & {
   tone: string
   targetLength: number
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   currentJobProgress?: number
   errorMessage?: string
   generatedScript?: GeneratedScript
@@ -1936,7 +1978,7 @@ export type GenerateImageData = PromptAffixFields & {
   /** Extra reference images with per-ref descriptions. See `ExtraRef`. */
   extraRefs?: readonly ExtraRef[]
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   /** Structured detail for a safety-filter block (see `JobErrorHint`). Set
    *  alongside `errorMessage` on failure, cleared alongside it on the next
@@ -2004,7 +2046,7 @@ export type EditImageData = {
   characterDefinitionIds?: readonly string[]
   connectedMediaOrder?: readonly string[]
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedImageUrl?: string
   generatedResults?: GeneratedResult[]
@@ -2049,7 +2091,7 @@ export type ImageToImageData = {
   /** Extra reference images with per-ref descriptions. See `ExtraRef`. */
   extraRefs?: readonly ExtraRef[]
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedImageUrl?: string
   generatedResults?: GeneratedResult[]
@@ -2092,7 +2134,7 @@ export type ModifyImageData = PromptAffixFields & {
   /** Extra reference images with per-ref descriptions. See `ExtraRef`. */
   extraRefs?: readonly ExtraRef[]
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedImageUrl?: string
   generatedResults?: GeneratedResult[]
@@ -2108,7 +2150,7 @@ export type UpscaleImageData = {
   upscaleFactor?: string
   targetResolution?: "2K" | "4K" | "8K"
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedImageUrl?: string
   generatedResults?: GeneratedResult[]
@@ -2121,7 +2163,7 @@ export type RemoveBackgroundData = {
   [key: string]: unknown
   label: string
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedImageUrl?: string
   generatedResults?: GeneratedResult[]
@@ -2144,7 +2186,7 @@ export type ImageToVideoData = PromptAffixFields & {
   negativePrompt?: string
   generateAudio?: boolean
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedVideoUrl?: string
   generatedResults?: GeneratedResult[]
@@ -2307,7 +2349,7 @@ export type TextToSpeechData = PromptAffixFields & {
   /** The file (decided 2026-11-13): MP3 128 kbps (none stored), MP3 192 kbps or WAV 24 kHz — every model delivers each. */
   outputFormat?: TtsOutputFormat
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedAudioUrl?: string
   generatedResults?: GeneratedResult[]
@@ -2357,7 +2399,7 @@ export type TextToVideoData = PromptAffixFields & {
   fps?: number
   negativePrompt: string
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedVideoUrl?: string
   generatedResults?: GeneratedResult[]
@@ -2577,7 +2619,7 @@ export interface GenerateVideoProNodeData extends PromptAffixFields {
    *  (byte-identical to before these existed); recast pins 24/24. */
   smartCutFramesPrev?: number
   smartCutFramesNext?: number
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedVideoUrl?: string
   /** planOnly result — the full planned configuration returned by the engine. */
@@ -2646,7 +2688,7 @@ export interface EditVideoProNodeData extends PromptAffixFields {
   sourceDurationSec?: number
   referenceImageUrls?: string[]
   fieldMappings?: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedVideoUrl?: string
   generatedResults?: GeneratedResult[]
@@ -2702,7 +2744,7 @@ export interface VideoSfxNodeData extends PromptAffixFields {
   activeResultIndex?: number
   generatedResults?: GeneratedResult[]
   generatedVideoUrl?: string
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   currentJobId?: string
   currentJobProgress?: number
@@ -2757,7 +2799,7 @@ export interface VideoMaskNodeData extends PromptAffixFields {
   activeResultIndex?: number
   generatedResults?: GeneratedResult[]
   generatedVideoUrl?: string
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   currentJobId?: string
   currentJobProgress?: number
@@ -2796,7 +2838,7 @@ export type VideoToVideoData = PromptAffixFields & {
   // Runway Aleph params
   aspectRatio?: string
   seed?: number
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedVideoUrl?: string
   generatedResults?: GeneratedResult[]
@@ -2837,7 +2879,7 @@ export type SwitchXData = PromptAffixFields & {
   /** Run the node N times on Run (×1–×4), like generate-video. */
   repeatCount?: number
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedVideoUrl?: string
   generatedResults?: GeneratedResult[]
@@ -2877,7 +2919,7 @@ export type VideoRetakeData = PromptAffixFields & {
   currentJobProgress?: number
   videoPlayState?: "loop" | "paused" | "stopped"
   pausedAtTime?: number
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
 }
 
@@ -2889,7 +2931,7 @@ export type LipSyncData = PromptAffixFields & {
   resolution: "480p" | "720p" | "1080p" | "1440p" | "4k"
   prompt: string
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   currentJobProgress?: number
   errorMessage?: string
   generatedVideoUrl?: string
@@ -2959,7 +3001,7 @@ export type SpeechToVideoData = PromptAffixFields & {
   guidanceScale?: number
   shift?: number
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedVideoUrl?: string
   generatedResults?: GeneratedResult[]
@@ -3036,7 +3078,7 @@ export type AiAvatarData = {
   caption?: boolean
   captionStyle?: "default"         // burn-in caption style (set when caption on)
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   // Non-fatal notice from the last completed run (e.g. audio trimmed to 600s).
   // Distinct from errorMessage — the result is valid; this is just a heads-up.
@@ -3067,7 +3109,7 @@ export type CinematicAvatarData = PromptAffixFields & {
   resolution: "720p" | "1080p"
   enhancePrompt?: boolean
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedVideoUrl?: string
   generatedResults?: GeneratedResult[]
@@ -3091,7 +3133,7 @@ export type MotionTransferData = PromptAffixFields & {
   backgroundSource?: "input_video" | "input_image"
   videoDuration?: number // Detected from connected video (seconds), used for per-second pricing
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedVideoUrl?: string
   generatedResults?: GeneratedResult[]
@@ -3130,7 +3172,7 @@ export type VideoUpscaleData = {
    *  `targetResolution` is absent; a new node never writes it. */
   upscaleFactor?: "1" | "2" | "4"
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedVideoUrl?: string
   generatedResults?: GeneratedResult[]
@@ -3151,7 +3193,7 @@ export type VideoDepthData = {
   resolution?: VideoDepthResolution
   sideBySide?: boolean
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedVideoUrl?: string
   generatedResults?: GeneratedResult[]
@@ -3179,7 +3221,7 @@ export type ExtendVideoData = PromptAffixFields & {
   resolution?: "360p" | "480p" | "540p" | "720p" | "1080p" | "4k" // Catalog extend providers only (Seedance: 480p / 720p / 1080p; Kling 4: 720p / 1080p; PixVerse V6: 360p / 540p / 720p / 1080p; Gemini Omni Flash 1.2: 360p / 720p / 1080p / 4k) — default 720p. Never Grok's: it extends at its source's resolution
   generateAudio?: boolean          // Seedance and PixVerse V6 only — default true (Kling 4's sound is always on)
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedVideoUrl?: string
   generatedResults?: GeneratedResult[]
@@ -3197,7 +3239,7 @@ export type FaceSwapData = {
   label: string
   provider: FaceSwapProvider
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedVideoUrl?: string
   generatedResults?: GeneratedResult[]
@@ -3224,7 +3266,7 @@ export type GenerateMaskData = PromptAffixFields & {
   prompt: string
   threshold?: number
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedMaskUrl?: string
   generatedImageUrl?: string
@@ -3269,7 +3311,7 @@ export type QACheckData = {
   maxTokens?: number
   fieldMappings: FieldMappings
   currentJobId?: string
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   score?: number
   approved?: boolean
@@ -3295,7 +3337,7 @@ export type ImageCriticData = PromptAffixFields & {
   fieldMappings: FieldMappings
   // runtime
   currentJobId?: string
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   score?: number
   approved?: boolean
@@ -3322,7 +3364,7 @@ export type GenerateMusicData = PromptAffixFields & {
   referenceSource: "none" | "upload" | "youtube"
   modelVersion: string
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedAudioUrl?: string
   generatedResults?: GeneratedResult[]
@@ -3339,7 +3381,7 @@ export type TextToAudioData = PromptAffixFields & {
   loop?: boolean
   promptInfluence?: number
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedAudioUrl?: string
   generatedResults?: GeneratedResult[]
@@ -3422,7 +3464,7 @@ export type SunoGenerateData = PromptAffixFields & {
   personaId?: string
   personaModel?: SunoPersonaModel
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedAudioUrl?: string
   generatedResults?: GeneratedResult[]
@@ -3446,7 +3488,7 @@ export type SunoCoverData = PromptAffixFields & {
   personaId?: string
   personaModel?: SunoPersonaModel
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedAudioUrl?: string
   generatedResults?: GeneratedResult[]
@@ -3471,7 +3513,7 @@ export type SunoExtendData = PromptAffixFields & {
   instrumental?: boolean
   personaId?: string
   personaModel?: SunoPersonaModel
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedAudioUrl?: string
   generatedResults?: GeneratedResult[]
@@ -3485,7 +3527,7 @@ export type SunoLyricsData = PromptAffixFields & {
   [key: string]: unknown
   label: string
   prompt: string
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedText?: string
   generatedTitle?: string
@@ -3506,7 +3548,7 @@ export type SunoSeparateData = {
   fallbackToDemucs?: boolean
   taskId: string
   audioId: string
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedAudioUrl?: string
   generatedResults?: GeneratedResult[]
@@ -3530,7 +3572,7 @@ export type AudioSeparationData = {
   label: string
   mode: "vocal_instrumental" | "stems"
   quality: "auto" | "fast" | "best"
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedAudioUrl?: string
   generatedResults?: GeneratedResult[]
@@ -3552,7 +3594,7 @@ export type SunoMusicVideoData = {
   label: string
   taskId: string
   audioId: string
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedVideoUrl?: string
   generatedResults?: GeneratedResult[]
@@ -3572,7 +3614,7 @@ export type SunoMashupData = {
   negativeStyle: string
   vocalGender: string
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedAudioUrl?: string
   generatedResults?: GeneratedResult[]
@@ -3598,7 +3640,7 @@ export type SunoReplaceSectionData = PromptAffixFields & {
   /** Styles to exclude from the replacement segment */
   negativeTags?: string
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedAudioUrl?: string
   generatedResults?: GeneratedResult[]
@@ -3613,7 +3655,7 @@ export type SunoStyleBoostData = PromptAffixFields & {
   label: string
   content: string
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedText?: string
   generatedResults?: GeneratedResult[]
@@ -3645,7 +3687,7 @@ export type SunoAddInstrumentalData = {
   /** Manual Suno audio/track ID (auto-filled from a connected Suno node when wired) */
   audioId?: string
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedAudioUrl?: string
   generatedResults?: GeneratedResult[]
@@ -3681,7 +3723,7 @@ export type SunoAddVocalsData = {
   /** Manual Suno audio/track ID (auto-filled from a connected Suno node when wired) */
   audioId?: string
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedAudioUrl?: string
   generatedResults?: GeneratedResult[]
@@ -3698,7 +3740,7 @@ export type SunoConvertWavData = {
   /** Manual Suno audio/track ID (auto-filled from a connected Suno node when wired) */
   audioId?: string
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedAudioUrl?: string
   generatedResults?: GeneratedResult[]
@@ -3719,7 +3761,7 @@ export type SunoUploadExtendData = PromptAffixFields & {
   continueAt: number
   defaultParamFlag: boolean
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedAudioUrl?: string
   generatedResults?: GeneratedResult[]
@@ -3733,7 +3775,7 @@ export type AudioIsolationData = {
   [key: string]: unknown
   label: string
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedAudioUrl?: string
   generatedResults?: readonly GeneratedResult[]
@@ -3748,7 +3790,7 @@ export type TranscribeData = {
   diarize?: boolean
   tagAudioEvents?: boolean
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   currentJobProgress?: number
   errorMessage?: string
   generatedText?: string
@@ -3837,7 +3879,7 @@ export type TextToDialogueData = {
   /** The file the dialogue is delivered as, where the model offers a choice (`dialogueOutputFormats`; decided 2026-11-13). None = MP3 128 kbps. */
   outputFormat?: TtsOutputFormat
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedAudioUrl?: string
   /** Each result's Transcript (the `json` output handle) rides WITH its audio, so switching the active result switches both. Absent on a model without timings. */
@@ -3877,7 +3919,7 @@ export type VoiceChangerData = {
   seed?: number
   removeBackgroundNoise: boolean
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedAudioUrl?: string
   /** Set when the node ran in video mode (a video input was wired): the
@@ -3954,7 +3996,7 @@ export type VoiceChangerProData = {
     decay?: number
   }
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedAudioUrl?: string
   generatedVideoUrl?: string
@@ -3991,7 +4033,7 @@ export type DubbingData = {
   /** ElevenLabs' own watermark on video dubs. */
   watermark?: boolean
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedAudioUrl?: string
   /** Video mode (video in / video sourceUrl): the dubbed VIDEO. */
@@ -4008,7 +4050,7 @@ export type VoiceRemixData = PromptAffixFields & {
   text: string
   voiceDescription: string
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedAudioUrl?: string
   generatedResults?: GeneratedResult[]
@@ -4029,7 +4071,7 @@ export type VoiceDesignData = PromptAffixFields & {
   quality?: number
   shouldEnhance?: boolean
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedAudioUrl?: string
   generatedVoiceId?: string
@@ -4044,7 +4086,7 @@ export type ForcedAlignmentData = PromptAffixFields & {
   label: string
   transcript: string
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   alignmentResults?: AlignmentWord[]
   currentJobId?: string
@@ -4067,7 +4109,7 @@ export type ImageToTextData = PromptAffixFields & {
   temperature?: number
   maxTokens?: number
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   currentJobProgress?: number
   errorMessage?: string
   generatedText?: string
@@ -4097,7 +4139,7 @@ export type DescribeToPickerData = {
   maxTokens?: number
   /** Optional extra guidance appended to the analyzer system prompt. */
   instructions?: string
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   currentJobProgress?: number
   errorMessage?: string
   /** Latest emitted multi-section picker JSON `{ person:{…}, styling:{…} }`
@@ -4149,7 +4191,7 @@ export type CombineVideosData = {
   trimEndFrames?: number
   clipOrder?: string[]
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedVideoUrl?: string
   generatedResults?: readonly GeneratedResult[]
@@ -4176,7 +4218,7 @@ export type ApplyEdlData = {
    *  the `edl` handle). */
   edl?: unknown
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedVideoUrl?: string
   generatedAudioUrl?: string
@@ -4246,7 +4288,7 @@ export type SpeakerViewData = {
   edl?: unknown
   transcript?: unknown
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedVideoUrl?: string
   /** The EDL as it drew it, emitted on the `json` handle. */
@@ -4292,7 +4334,7 @@ export type ImageCollageData = {
    *  authoritative), and ids are stripped on edge delete. */
   imageOrder?: string[]
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedImageUrl?: string
   generatedResults?: readonly GeneratedResult[]
@@ -4399,7 +4441,7 @@ export type ImageOverlayData = {
   /** png (default, keeps alpha) | jpg | webp */
   outputFormat: "png" | "jpg" | "webp"
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedImageUrl?: string
   generatedResults?: readonly GeneratedResult[]
@@ -4460,7 +4502,7 @@ export type VideoOverlayData = {
   height?: number
   durationSec?: number
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedVideoUrl?: string
   generatedResults?: readonly GeneratedResult[]
@@ -4478,7 +4520,7 @@ export type AssembleNarratedVideoData = {
   trimStartFrames: number
   trimEndFrames: number
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedVideoUrl?: string
   generatedResults?: readonly GeneratedResult[]
@@ -4512,7 +4554,7 @@ export type MergeVideoAudioData = {
   backgroundVolume: number
   audioOffsets?: Record<string, number>
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedVideoUrl?: string
   generatedResults?: readonly GeneratedResult[]
@@ -4547,7 +4589,7 @@ export type ReplaceAudioNodeData = {
   /** How far the music dips while someone speaks, 0–100 percent (keep-speech). */
   duckAmount: number
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedVideoUrl?: string
   generatedResults?: readonly GeneratedResult[]
@@ -4566,7 +4608,7 @@ export type AddCaptionsData = {
   fontSize: number
   color: string
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedVideoUrl?: string
   generatedResults?: readonly GeneratedResult[]
@@ -4619,7 +4661,7 @@ export type ResizeVideoData = {
   method: "crop" | "pad" | "stretch"
   padColor: string
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedVideoUrl?: string
   generatedResults?: readonly GeneratedResult[]
@@ -4637,7 +4679,7 @@ export type SocialMediaFormatData = {
   padColor: string
   formattedText: string
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedImageUrl?: string
   generatedVideoUrl?: string
@@ -4681,7 +4723,7 @@ export type SocialPostData = {
   chatId?: string        // Telegram only
   parseMode?: string     // Telegram only
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   currentJobProgress?: number
   errorMessage?: string
   platformPostId?: string
@@ -4696,7 +4738,7 @@ export type TrimAudioData = {
   label: string
   audioFormat: "mp3" | "wav" | "aac"
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedAudioUrl?: string
   generatedVideoUrl?: string
@@ -4710,7 +4752,7 @@ export type ExtractAudioData = {
   [key: string]: unknown
   label: string
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedAudioUrl?: string
   generatedResults?: readonly GeneratedResult[]
@@ -4729,7 +4771,7 @@ export type SplitMediaData = {
   minPartDuration?: number
   audioFormat?: "mp3" | "wav" | "aac"
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedVideoUrls?: string[]
   generatedAudioUrls?: string[]
@@ -4758,7 +4800,7 @@ export type MixAudioData = {
    *  the `duckUnder` track — ends: a bed that stops with the episode. Needs a duck track. */
   endAt?: "longest" | "voice"
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedAudioUrl?: string
   generatedResults?: readonly GeneratedResult[]
@@ -4772,7 +4814,7 @@ export type CombineAudioData = {
   segmentOrder?: string[]
   segmentSettings?: Record<string, { startTime?: number; endTime?: number; volume?: number }>
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedAudioUrl?: string
   generatedResults?: readonly GeneratedResult[]
@@ -4794,7 +4836,7 @@ export type PitchTempoData = {
   /** Keep the voice's natural timbre while shifting pitch. */
   preserveFormants: boolean
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedAudioUrl?: string
   generatedVideoUrl?: string
@@ -4812,7 +4854,7 @@ export type AdjustVolumeData = {
   fadeIn: number
   fadeOut: number
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedAudioUrl?: string
   generatedVideoUrl?: string
@@ -4831,7 +4873,7 @@ export type AudioFxData = {
   eqLow?: number
   eqHigh?: number
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedAudioUrl?: string
   generatedResults?: readonly GeneratedResult[]
@@ -4873,7 +4915,7 @@ export type TrimVideoData = {
   smartLoopCutLookback?: number
   outputSilentVideo?: boolean
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedVideoUrl?: string
   generatedResults?: readonly GeneratedResult[]
@@ -4897,7 +4939,7 @@ export type ExtractFrameData = {
   /** Used when mode === "frame-from-end". 0 = last, 1 = second-to-last, etc. */
   framesFromEnd?: number
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedImageUrl?: string
   generatedResults?: GeneratedResult[]
@@ -4926,7 +4968,7 @@ export type VideoComposerData = {
   temperature?: number
   maxTokens?: number
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   currentJobProgress?: number
   errorMessage?: string
 }
@@ -4951,7 +4993,7 @@ export type AfterEffectsData = {
   maxTokens?: number
   fps: number
   durationSeconds: number
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   currentJobProgress?: number
   errorMessage?: string
 }
@@ -4977,7 +5019,7 @@ export type LottieOverlayData = {
   maxTokens?: number
   fps: number
   durationSeconds: number
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   currentJobProgress?: number
   errorMessage?: string
 }
@@ -5002,7 +5044,7 @@ export type ThreeDTitleData = PromptAffixFields & {
   maxTokens?: number
   fps: number
   durationSeconds: number
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   currentJobProgress?: number
   errorMessage?: string
 }
@@ -5131,7 +5173,7 @@ export type Generate3DSceneData = PromptAffixFields & Scene3DCommonFields & {
   reasoningEffort?: LlmReasoningEffort
   currentJobId?: string
   currentJobProgress?: number
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
 }
 
@@ -5162,7 +5204,7 @@ export type Edit3DSceneData = PromptAffixFields & Scene3DCommonFields & {
   reasoningEffort?: LlmReasoningEffort
   currentJobId?: string
   currentJobProgress?: number
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
 }
 
@@ -5213,7 +5255,7 @@ export type Pro3DRenderData = PromptAffixFields & Scene3DCommonFields & {
   lastQuoteMaxCredits?: number
   currentJobId?: string
   currentJobProgress?: number
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedVideoUrl?: string
   generatedResults?: readonly GeneratedResult[]
@@ -5241,7 +5283,7 @@ export type MotionGraphicsData = PromptAffixFields & {
   maxTokens?: number
   fps: number
   durationSeconds: number
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   currentJobProgress?: number
   errorMessage?: string
 }
@@ -5270,7 +5312,7 @@ export type CompositeData = {
   aspectRatio: "16:9" | "9:16" | "1:1" | "4:5"
   durationSeconds: number
   backgroundColor: string
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   currentJobProgress?: number
   errorMessage?: string
 }
@@ -5284,7 +5326,7 @@ export type RenderVideoData = {
   backgroundColor: string
   assetOrder?: string[]
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedVideoUrl?: string
   generatedResults?: readonly GeneratedResult[]
@@ -5327,7 +5369,7 @@ export type SpeedRampData = {
    *  should use `audioMode`. */
   adjustAudio?: boolean
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedVideoUrl?: string
   generatedResults?: readonly GeneratedResult[]
@@ -5348,7 +5390,7 @@ export type LoopVideoData = {
   smartLoopCutBeforeRepeat?: boolean
   smartLoopCutLookback?: number
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedVideoUrl?: string
   generatedResults?: readonly GeneratedResult[]
@@ -5365,7 +5407,7 @@ export type FadeVideoData = {
   fadeOutDuration: number
   color: "black" | "white"
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedVideoUrl?: string
   generatedResults?: readonly GeneratedResult[]
@@ -5400,7 +5442,7 @@ export type MaskCompositeData = {
   backgroundFit: MaskCompositeBackgroundFit
   audioSource: MaskCompositeAudioSource
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   currentJobId?: string
   generatedVideoUrl?: string
@@ -5420,7 +5462,7 @@ export type StillToVideoData = {
   fit: "cover" | "contain"
   padColor: string
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedVideoUrl?: string
   generatedResults?: readonly GeneratedResult[]
@@ -5448,7 +5490,7 @@ export type SlideshowData = {
   lastSlideCount?: number
   lastSilent?: boolean
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedVideoUrl?: string
   generatedResults?: readonly GeneratedResult[]
@@ -5464,7 +5506,7 @@ export type TranscodeVideoData = {
   resolution: "original" | "1080p" | "720p" | "480p"
   audioBitrate: "128k" | "192k" | "256k" | "320k"
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedVideoUrl?: string
   generatedResults?: readonly GeneratedResult[]
@@ -5477,7 +5519,7 @@ export type ManualEditData = {
   fieldMappings: FieldMappings
   mode?: "bypass" | "wait"
   editorLoad?: "first" | "all"
-  executionStatus?: "idle" | "running" | "awaiting-user" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "awaiting-user" | "completed" | "failed"
   errorMessage?: string
   generatedVideoUrl?: string
   generatedResults?: readonly GeneratedResult[]
@@ -5499,7 +5541,7 @@ export type SaveToStorageData = {
   quality: "draft" | "standard" | "high" | "4k"
   fieldMappings: FieldMappings
   currentJobId?: string
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   savedUrl?: string
   generatedResults?: readonly GeneratedResult[]
@@ -5518,7 +5560,7 @@ export type WebhookOutputData = {
    */
   credentialId?: string
   currentJobId?: string
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   webhookSuccess?: boolean
   webhookStatusCode?: number
@@ -5636,7 +5678,7 @@ export type CharacterNodeData = {
   characterSheet: CharacterSheet | null
   projectId: string
   createdAt: string
-  executionStatus: "idle" | "running" | "completed" | "failed"
+  executionStatus: "idle" | "pending" | "running" | "completed" | "failed"
   currentJobProgress?: number
   errorMessage?: string
   generatedResults: GeneratedResult[]
@@ -5815,7 +5857,7 @@ export type ObjectNodeData = {
   furnitureId?: string
   // Only meaningful when category === "weapon" — references an entry in packages/shared/src/weapons.ts
   weaponId?: string
-  executionStatus: "idle" | "running" | "completed" | "failed"
+  executionStatus: "idle" | "pending" | "running" | "completed" | "failed"
   currentJobProgress?: number
   errorMessage?: string
   generatedResults: GeneratedResult[]
@@ -5917,7 +5959,7 @@ export type CreatureNodeData = {
   sourceImageUrl: string
   projectId: string
   createdAt: string
-  executionStatus: "idle" | "running" | "completed" | "failed"
+  executionStatus: "idle" | "pending" | "running" | "completed" | "failed"
   currentJobProgress?: number
   errorMessage?: string
   generatedResults: GeneratedResult[]
@@ -6038,7 +6080,7 @@ export type LocationNodeData = {
   sourceImageUrl: string
   projectId: string
   createdAt: string
-  executionStatus: "idle" | "running" | "completed" | "failed"
+  executionStatus: "idle" | "pending" | "running" | "completed" | "failed"
   currentJobProgress?: number
   errorMessage?: string
   generatedResults: GeneratedResult[]
@@ -6116,7 +6158,7 @@ export type FaceNodeData = {
   provider?: string
   projectId: string
   createdAt: string
-  executionStatus: "idle" | "running" | "completed" | "failed"
+  executionStatus: "idle" | "pending" | "running" | "completed" | "failed"
   currentJobProgress?: number
   errorMessage?: string
   generatedResults: GeneratedResult[]
@@ -6148,7 +6190,7 @@ export type LLMChatData = PromptAffixFields & {
   templateId?: string
   generatedItems?: string[]
   createdNodeIds?: string[]
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedText?: string
   generatedResults?: Array<{ text: string; jobId?: string; timestamp?: string; systemPrompt?: string; userPrompt?: string; listValue?: string; runId?: string; model?: string; templateId?: string }>
@@ -6182,7 +6224,7 @@ export type WebScrapeNodeData = {
   target?: string
   resultsLimit?: number
   // execution state
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   // execution result — single structured json output (matches backend ActorOutput).
   // #765 invariant: this is the last GOOD payload — a failed or empty run
@@ -6215,7 +6257,7 @@ export type SiteCaptureNodeData = {
   url?: string
   /** How many section stills to aim for, 3 to 8 (default 8). */
   maxStills?: number
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   /** The last good capture's output (the route's output_data); its first still is the `image` pip's value. */
   generatedJson?: unknown
@@ -6265,7 +6307,7 @@ export type AudioSyncNodeData = {
   sourceOrder?: string[]
   fieldMappings?: Record<string, unknown>
   // execution state
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   currentJobId?: string
   currentJobProgress?: number
@@ -6288,7 +6330,7 @@ export type SilenceDetectNodeData = {
   /** Also list every silence at least this long, unpadded, as `allRanges` (ms). Absent: no list. Tighten Episode's own Silence Detect sets it (50). */
   allRangesMinMs?: number
   // execution state
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   currentJobId?: string
   currentJobProgress?: number
@@ -6321,7 +6363,7 @@ export type InstagramScrapeNodeData = {
   analysisModel?: string
   analysisFocus?: string
   // execution state — same #765 contract as WebScrapeNodeData
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedJson?: unknown
   lastRunOutcome?: "success" | "empty" | "failed"
@@ -6362,7 +6404,7 @@ export type SocialSearchNodeData = {
   /** Keep the picked posts on workflow runs instead of searching again */
   keepPicks?: boolean
   // execution state — same #765 contract as WebScrapeNodeData
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   /** Every post the last search found (the picker's grid) */
   searchResults?: import("@nodaro/shared/social").SocialPost[]
@@ -6417,7 +6459,7 @@ export type MetaAdsScrapeNodeData = {
   /** Optional analyst focus appended to the fixed prompt */
   analysisFocus?: string
   // execution state — same #765 contract as WebScrapeNodeData
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   /** Last GOOD payload (the normalized ad array); never overwritten by a failed/empty run. */
   generatedJson?: unknown
@@ -6480,7 +6522,7 @@ export type VideoAnalysisNodeData = PromptAffixFields & {
   translateOnScreenTextToEnglish?: boolean
   analysisFocus?: string
   // execution state
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   currentJobId?: string
   currentJobProgress?: number
@@ -6531,7 +6573,7 @@ export type EditPlanNodeData = PromptAffixFields & {
   transcript?: unknown
   silence?: unknown
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   currentJobId?: string
   currentJobProgress?: number
@@ -6578,7 +6620,7 @@ export type CameraSwitchNodeData = {
   edl?: unknown
   transcript?: unknown
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   currentJobId?: string
   currentJobProgress?: number
@@ -6602,7 +6644,7 @@ export type SpeakerFramesNodeData = {
    *  transcript's own label behind `speaker`, so a later rename re-maps it (P3-4). */
   trackAssignments?: Array<{ trackId: string; speaker: string | null; rawSpeaker?: string }>
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   currentJobId?: string
   currentJobProgress?: number
@@ -6645,7 +6687,7 @@ export type ContentRecipeNodeData = {
   /** The post's link when nothing is wired into Source post. */
   sourceUrl?: string
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   currentJobId?: string
   currentJobProgress?: number
@@ -6687,7 +6729,7 @@ export type ContentIdeasNodeData = {
   llmModel?: string
   reasoningEffort?: LlmReasoningEffort
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   currentJobId?: string
   currentJobProgress?: number
@@ -6743,7 +6785,7 @@ export type UgcCreatorData = {
   optionFailed?: boolean
   generatedImageUrl?: string
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   currentJobId?: string
   currentJobProgress?: number
@@ -6767,7 +6809,7 @@ export type UgcScriptData = {
   /** What the node hands on, by output handle. */
   ugcOutputs?: Record<string, string>
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   currentJobId?: string
   currentJobProgress?: number
@@ -6790,7 +6832,7 @@ export type UgcClipsData = {
   /** This run's clips, one per take. */
   __listResults?: string[]
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   currentJobId?: string
   currentJobProgress?: number
@@ -6820,7 +6862,7 @@ export type UgcClipData = {
   __listResults?: string[]
   __listResultMeta?: FanOutItemMeta[]
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   currentJobId?: string
   currentJobProgress?: number
@@ -6836,7 +6878,7 @@ export type UgcCardsData = {
   /** What the node hands on, by output handle. */
   ugcOutputs?: Record<string, string>
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   currentJobId?: string
   currentJobProgress?: number
@@ -6856,7 +6898,7 @@ export type UgcFinishClipsData = {
   __listResults?: string[]
   __listResultMeta?: FanOutItemMeta[]
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   currentJobId?: string
   currentJobProgress?: number
@@ -6903,7 +6945,7 @@ export type VideoAuditNodeData = {
   // inside it so downstream consumers see a plain analysis payload.
   lastAuditReport?: VideoAuditReport
   // execution state
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   currentJobId?: string
   currentJobProgress?: number
@@ -6920,7 +6962,7 @@ export type CombineTextNodeData = {
   separator: "newline" | "comma" | "space" | "double-newline" | "stars" | "custom"
   customSeparator: string
   combinedText: string
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
 }
 
@@ -6942,7 +6984,7 @@ export type PreviewNodeData = {
   previewItems: PreviewItem[]
   /** Persisted ordering by preview item key — survives re-execution */
   itemOrder: string[]
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
 }
 
@@ -6957,7 +6999,7 @@ export type SplitTextData = {
   trimWhitespace: boolean
   removeEmpty: boolean
   splitResults?: string[]
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
 }
 
@@ -6981,7 +7023,7 @@ export type ExtractFieldNodeData = {
   extractedText?: string
   /** Raw extracted JSON, populated when outputType is "json". */
   generatedJson?: unknown
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
 }
 
@@ -7001,7 +7043,7 @@ export type JsonProcessNodeData = {
   projections: string[]
   expression: string
   processedResult?: unknown
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
 }
 
@@ -7045,7 +7087,7 @@ export type FilterListNodeData = {
   caseSensitive?: boolean
   listResults?: string[]
   __listResults?: string[]
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
 }
 
@@ -7060,7 +7102,7 @@ export type DeduplicateNodeData = {
   mode?: "dropdown" | "custom"
   listResults?: string[]
   __listResults?: string[]
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
 }
 
@@ -7076,7 +7118,7 @@ export type MergeListsNodeData = {
   deduplicate: boolean
   listResults?: string[]
   __listResults?: string[]
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
 }
 
@@ -7093,7 +7135,7 @@ export type SortListNodeData = {
   direction: "asc" | "desc"
   listResults?: string[]
   __listResults?: string[]
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
 }
 
@@ -7111,7 +7153,7 @@ export type SelectorNodeData = {
   __restResults?: string[]
   __restTotal?: number
   // status
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
 }
 
@@ -7214,7 +7256,7 @@ export type RouterNodeData = {
   // Execution result fields
   activeRoutes?: string[]
   routeOutputs?: Record<string, string | undefined>
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
 }
 
 // --- Reduce Node Data ---
@@ -7237,7 +7279,7 @@ export interface ReduceNodeData {
   lastInputs?: string[]
   /** Snapshot of the most recent execution's meta payload. */
   lastMeta?: ReduceMeta
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   currentJobId?: string
   currentJobProgress?: number
@@ -7321,7 +7363,7 @@ export type SceneNodeDataType = {
   directorNotes: string
   referenceUrls: string[]
   generatedPrompt: string
-  executionStatus: "idle" | "running" | "completed" | "failed"
+  executionStatus: "idle" | "pending" | "running" | "completed" | "failed"
   currentJobProgress?: number
   errorMessage?: string
   generatedResults: GeneratedResult[]
@@ -7380,7 +7422,7 @@ export type SubWorkflowData = {
   selectedRouteId: string
   routeSnapshot: SubWorkflowRouteSnapshot | null
   fieldMappings: Record<string, FieldMapping>
-  executionStatus: "idle" | "running" | "completed" | "failed"
+  executionStatus: "idle" | "pending" | "running" | "completed" | "failed"
   currentJobProgress?: number
   errorMessage?: string
   outputResults?: Record<string, string>
@@ -7404,7 +7446,7 @@ export type ComponentNodeData = {
   estimatedCredits: number
   /** `estimatedCredits` holds a metered LLM call's ESTIMATE (the listing's flag, charged its actual usage): shown `≈N`. */
   estimatedCreditsIsEstimate?: boolean
-  executionStatus: "idle" | "running" | "completed" | "failed"
+  executionStatus: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedResults?: GeneratedResult[]
   activeResultIndex?: number
@@ -7468,7 +7510,7 @@ export type TelegramTriggerData = {
   messageTypeFilters?: string[]
   triggerId?: string
   isActive?: boolean
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
 }
 
 /**
@@ -7498,7 +7540,7 @@ export type TelegramAccountTriggerData = {
    */
   inboxMode?: boolean
   isActive?: boolean
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
 }
 
 /**
@@ -7523,7 +7565,7 @@ export type TelegramAccountSendData = {
   connectionId?: string
   /** Sent when nothing is wired into the text input. */
   text?: string
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
 }
 
 export type TelegramChannelFeedData = {
@@ -7540,7 +7582,7 @@ export type TelegramChannelFeedData = {
    * until the node first runs with a saved workflow; the run then clears it.
    */
   lastSeenId?: number
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   /** The `text` handle: the posts' digest. */
   generatedText?: string
@@ -7570,7 +7612,7 @@ export type CollectionWriteData = {
   fieldMappings: FieldMappings
   /** When the item is itself a collection record (a Read Collection row), mark THAT record used after the save — a queue's "done" step. */
   markSourceUsed?: boolean
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   currentJobId?: string
   /** The record the last run saved (the `json` handle). */
@@ -7598,7 +7640,7 @@ export type CollectionReadData = {
   textFormat: CollectionDigestFormat
   /** Every record (default), only the ones not used yet, or only the used ones. */
   usage?: CollectionUsage
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   currentJobId?: string
   currentJobProgress?: number
@@ -7630,7 +7672,7 @@ export type InspirationReadData = {
   timezone?: string
   limit: number
   order: CollectionReadOrder
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   currentJobId?: string
   currentJobProgress?: number
@@ -7660,7 +7702,7 @@ export type CompetitorReadData = {
   timezone?: string
   limit: number
   order: CollectionReadOrder
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   currentJobId?: string
   currentJobProgress?: number

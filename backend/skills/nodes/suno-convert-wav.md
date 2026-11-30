@@ -1,7 +1,7 @@
 ---
 node_type: suno-convert-wav
-generated_at: 2026-11-17T08:57:46.348Z
-generated_from: cb7abbeec4
+generated_at: 2026-11-30T19:42:27.017Z
+generated_from: 9dca9b9df6
 ---
 
 # Suno Convert WAV
@@ -20,7 +20,7 @@ generated_from: cb7abbeec4
 **Optional data fields:**
 - `taskId?: string`
 - `audioId?: string`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedAudioUrl?: string`
 - `generatedResults?: GeneratedResult[]`

@@ -1,7 +1,7 @@
 ---
 node_type: generate-music
-generated_at: 2026-10-24T23:37:38.180Z
-generated_from: db68a9ee4
+generated_at: 2026-11-30T19:42:24.049Z
+generated_from: 9dca9b9df6
 ---
 
 # generate-music
@@ -32,7 +32,7 @@ generated_from: db68a9ee4
 - `promptPrefix?: string`
 - `promptSuffix?: string`
 - `currentJobProgress?: number`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedAudioUrl?: string`
 - `generatedResults?: GeneratedResult[]`

@@ -1,7 +1,7 @@
 ---
 node_type: image-to-video
-generated_at: 2026-11-30T19:23:12.570Z
-generated_from: 9dca9b9df6
+generated_at: 2026-11-30T21:18:53.931Z
+generated_from: 0b8130f761
 ---
 
 # image-to-video
@@ -28,7 +28,7 @@ generated_from: 9dca9b9df6
 - `prompt?: string`
 - `negativePrompt?: string`
 - `generateAudio?: boolean`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedVideoUrl?: string`
 - `generatedResults?: GeneratedResult[]`

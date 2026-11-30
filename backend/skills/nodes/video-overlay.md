@@ -1,7 +1,7 @@
 ---
 node_type: video-overlay
-generated_at: 2026-11-11T12:25:47.499Z
-generated_from: 99c938475
+generated_at: 2026-11-30T19:42:34.804Z
+generated_from: 9dca9b9df6
 ---
 
 # Video Overlay
@@ -33,7 +33,7 @@ generated_from: 99c938475
 - `width?: number`
 - `height?: number`
 - `durationSec?: number`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedVideoUrl?: string`
 - `generatedResults?: readonly GeneratedResult[]`

@@ -1794,10 +1794,9 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
   markNodesStatus: (ids, status) => {
     if (ids.length === 0) return
     const idSet = new Set(ids)
-    // Build the patch as Record<string, unknown> so the literal status
-    // (which includes the runtime-only "pending" value, not present in the
-    // narrower SceneNodeData type) erases to unknown — same erasure
-    // updateNodeData/syncNodeStatesToStore rely on for "pending".
+    // One patch for every matched node, written untyped as updateNodeData and
+    // syncNodeStatesToStore write theirs. Every status here is one each node
+    // data type declares (RunWrittenExecutionStatus, types/nodes.ts).
     const patch: Record<string, unknown> = { executionStatus: status }
     setSkipUndoCapture(true)
     try {

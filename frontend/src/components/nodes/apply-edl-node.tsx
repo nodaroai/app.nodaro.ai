@@ -110,10 +110,9 @@ function ApplyEdlNodeComponent({ id, data, selected }: NodeProps) {
               that is not Preview-gated. It hides itself where the review cannot open. */}
           <ReviewCutButton renderId={id} />
 
-          {/* Render final / Update preview, while the take on show is a Preview.
-              "pending" is the runtime-only queued state (markNodesStatus), not in the narrower data type. */}
+          {/* Render final / Update preview, while the take on show is a Preview. */}
           {hasResult && showsPreview && (
-            <RenderReviewBar renderId={id} busy={(status as string) === "pending"} />
+            <RenderReviewBar renderId={id} busy={status === "pending"} />
           )}
 
           {status === "failed" && !activeUrl && (

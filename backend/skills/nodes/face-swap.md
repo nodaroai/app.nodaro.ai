@@ -1,7 +1,7 @@
 ---
 node_type: face-swap
-generated_at: 2026-11-22T09:59:00.108Z
-generated_from: a9a4168029
+generated_at: 2026-11-30T19:42:47.075Z
+generated_from: 9dca9b9df6
 ---
 
 # Face Swap
@@ -19,7 +19,7 @@ generated_from: a9a4168029
 - `fieldMappings: FieldMappings`
 
 **Optional data fields:**
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedVideoUrl?: string`
 - `generatedResults?: GeneratedResult[]`

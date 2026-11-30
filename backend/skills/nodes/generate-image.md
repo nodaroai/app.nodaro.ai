@@ -1,7 +1,7 @@
 ---
 node_type: generate-image
-generated_at: 2026-11-22T18:08:33.950Z
-generated_from: d1f3451e1d
+generated_at: 2026-11-30T19:42:19.170Z
+generated_from: 9dca9b9df6
 ---
 
 # generate-image
@@ -59,7 +59,7 @@ generated_from: d1f3451e1d
 - `direction?: DirectionFields`
 - `structured?: StructuredPromptFields`
 - `extraRefs?: readonly ExtraRef[]`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `errorHint?: JobErrorHint`
 - `errorDetail?: string`

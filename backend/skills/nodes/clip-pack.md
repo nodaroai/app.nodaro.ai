@@ -1,7 +1,7 @@
 ---
 node_type: clip-pack
-generated_at: 2026-10-20T02:45:47.947Z
-generated_from: ad22578da
+generated_at: 2026-11-30T19:42:30.739Z
+generated_from: 9dca9b9df6
 ---
 
 # Clip Pack
@@ -43,7 +43,7 @@ generated_from: ad22578da
 - `activeResultIndex?: number`
 - `failedClips?: number`
 - `useCaseCameras?: UseCaseCamerasReport`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `currentJobProgress?: number`
 

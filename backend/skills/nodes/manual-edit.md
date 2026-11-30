@@ -1,7 +1,7 @@
 ---
 node_type: manual-edit
-generated_at: 2026-09-27T12:51:24.575Z
-generated_from: c607aa02c
+generated_at: 2026-11-30T19:42:44.428Z
+generated_from: 9dca9b9df6
 ---
 
 # Manual Edit
@@ -20,7 +20,7 @@ generated_from: c607aa02c
 **Optional data fields:**
 - `mode?: "bypass" | "wait"`
 - `editorLoad?: "first" | "all"`
-- `executionStatus?: "idle" | "running" | "awaiting-user" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "awaiting-user" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedVideoUrl?: string`
 - `generatedResults?: readonly GeneratedResult[]`

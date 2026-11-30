@@ -1,7 +1,7 @@
 ---
 node_type: extract-frame
-generated_at: 2026-10-24T23:37:39.313Z
-generated_from: db68a9ee4
+generated_at: 2026-11-30T19:42:39.753Z
+generated_from: 9dca9b9df6
 ---
 
 # Extract Frame
@@ -22,7 +22,7 @@ generated_from: db68a9ee4
 **Optional data fields:**
 - `frameIndex?: number`
 - `framesFromEnd?: number`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedImageUrl?: string`
 - `generatedResults?: GeneratedResult[]`

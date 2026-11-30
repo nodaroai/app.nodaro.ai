@@ -136,7 +136,7 @@ _Generated from \`IMAGE_REFERENCE_PROMPT_DOCTRINE\` in \`@nodaro/prompts\` — e
 - \`direction?: DirectionFields\`
 - \`structured?: StructuredPromptFields\`
 - \`extraRefs?: readonly ExtraRef[]\`
-- \`executionStatus?: "idle" | "running" | "completed" | "failed"\`
+- \`executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"\`
 - \`errorMessage?: string\`
 - \`errorHint?: JobErrorHint\`
 - \`errorDetail?: string\`
@@ -233,7 +233,7 @@ exports[`per-node skill file snapshots > generate-music.md auto-gen blocks match
 - \`promptPrefix?: string\`
 - \`promptSuffix?: string\`
 - \`currentJobProgress?: number\`
-- \`executionStatus?: "idle" | "running" | "completed" | "failed"\`
+- \`executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"\`
 - \`errorMessage?: string\`
 - \`generatedAudioUrl?: string\`
 - \`generatedResults?: GeneratedResult[]\`
@@ -332,7 +332,7 @@ exports[`per-node skill file snapshots > generate-video.md auto-gen blocks match
 - \`prompt?: string\`
 - \`negativePrompt?: string\`
 - \`generateAudio?: boolean\`
-- \`executionStatus?: "idle" | "running" | "completed" | "failed"\`
+- \`executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"\`
 - \`errorMessage?: string\`
 - \`generatedVideoUrl?: string\`
 - \`generatedResults?: GeneratedResult[]\`
@@ -925,7 +925,7 @@ exports[`per-node skill file snapshots > image-to-video.md auto-gen blocks match
 - \`prompt?: string\`
 - \`negativePrompt?: string\`
 - \`generateAudio?: boolean\`
-- \`executionStatus?: "idle" | "running" | "completed" | "failed"\`
+- \`executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"\`
 - \`errorMessage?: string\`
 - \`generatedVideoUrl?: string\`
 - \`generatedResults?: GeneratedResult[]\`
@@ -1506,7 +1506,7 @@ exports[`per-node skill file snapshots > trim-video.md auto-gen blocks match sna
 - \`keepLastSeconds?: number\`
 - \`smartLoopCutLookback?: number\`
 - \`outputSilentVideo?: boolean\`
-- \`executionStatus?: "idle" | "running" | "completed" | "failed"\`
+- \`executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"\`
 - \`errorMessage?: string\`
 - \`generatedVideoUrl?: string\`
 - \`generatedResults?: readonly GeneratedResult[]\`

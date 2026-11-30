@@ -1,7 +1,7 @@
 ---
 node_type: mix-audio
-generated_at: 2026-10-14T09:49:18.126Z
-generated_from: 2c6fb981c
+generated_at: 2026-11-30T19:42:38.699Z
+generated_from: 9dca9b9df6
 ---
 
 # Mix Audio
@@ -25,7 +25,7 @@ generated_from: 2c6fb981c
 - `duckUnder?: string`
 - `duckAmount?: number`
 - `endAt?: "longest" | "voice"`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedAudioUrl?: string`
 - `generatedResults?: readonly GeneratedResult[]`

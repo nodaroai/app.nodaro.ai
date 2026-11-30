@@ -1,7 +1,7 @@
 ---
 node_type: extend-video
-generated_at: 2026-11-17T01:35:13.288Z
-generated_from: e4205ffe81
+generated_at: 2026-11-30T19:42:46.808Z
+generated_from: 9dca9b9df6
 ---
 
 # Extend Video
@@ -30,7 +30,7 @@ generated_from: e4205ffe81
 - `duration?: number`
 - `resolution?: "360p" | "480p" | "540p" | "720p" | "1080p" | "4k"`
 - `generateAudio?: boolean`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedVideoUrl?: string`
 - `generatedResults?: GeneratedResult[]`

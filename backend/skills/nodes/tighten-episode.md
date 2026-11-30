@@ -1,7 +1,7 @@
 ---
 node_type: tighten-episode
-generated_at: 2026-11-18T15:41:35.165Z
-generated_from: 14e3f9daf
+generated_at: 2026-11-30T19:42:30.736Z
+generated_from: 9dca9b9df6
 ---
 
 # Tighten Episode
@@ -43,7 +43,7 @@ generated_from: 14e3f9daf
 - `generatedResults?: readonly GeneratedResult[]`
 - `useCaseCameras?: UseCaseCamerasReport`
 - `activeResultIndex?: number`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `currentJobProgress?: number`
 

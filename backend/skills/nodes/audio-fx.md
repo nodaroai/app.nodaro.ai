@@ -1,7 +1,7 @@
 ---
 node_type: audio-fx
-generated_at: 2026-10-14T00:02:35.616Z
-generated_from: b83a9467d
+generated_at: 2026-11-30T19:42:39.459Z
+generated_from: 9dca9b9df6
 ---
 
 # Audio FX
@@ -24,7 +24,7 @@ generated_from: b83a9467d
 - `decay?: number`
 - `eqLow?: number`
 - `eqHigh?: number`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedAudioUrl?: string`
 - `generatedResults?: readonly GeneratedResult[]`

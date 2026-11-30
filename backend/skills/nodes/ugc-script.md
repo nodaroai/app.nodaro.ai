@@ -1,7 +1,7 @@
 ---
 node_type: ugc-script
-generated_at: 2026-10-14T00:02:34.398Z
-generated_from: b83a9467d
+generated_at: 2026-11-30T19:42:33.160Z
+generated_from: 9dca9b9df6
 ---
 
 # UGC Script
@@ -24,7 +24,7 @@ generated_from: b83a9467d
 - `result?: { plan: Record<string, unknown>; productCategory: string; warnings: unknown[]; notes: string[]; rounds: number }`
 - `exampleLines?: readonly string[]`
 - `ugcOutputs?: Record<string, string>`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `currentJobId?: string`
 - `currentJobProgress?: number`

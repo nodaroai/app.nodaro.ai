@@ -1,7 +1,7 @@
 ---
 node_type: telegram-account-send
-generated_at: 2026-10-14T00:02:40.227Z
-generated_from: b83a9467d
+generated_at: 2026-11-30T19:43:03.010Z
+generated_from: 9dca9b9df6
 ---
 
 # Telegram Reply
@@ -22,7 +22,7 @@ generated_from: b83a9467d
 - `destination?: string`
 - `connectionId?: string`
 - `text?: string`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 
 **Default data:**
 ```json

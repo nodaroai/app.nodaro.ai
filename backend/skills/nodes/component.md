@@ -1,7 +1,7 @@
 ---
 node_type: component
-generated_at: 2026-10-20T21:12:35.862Z
-generated_from: 9ae3392be
+generated_at: 2026-11-30T19:43:05.190Z
+generated_from: 9dca9b9df6
 ---
 
 # Component
@@ -23,7 +23,7 @@ generated_from: 9ae3392be
 - `creatorName: string`
 - `creatorId: string`
 - `estimatedCredits: number`
-- `executionStatus: "idle" | "running" | "completed" | "failed"`
+- `executionStatus: "idle" | "pending" | "running" | "completed" | "failed"`
 
 **Optional data fields:**
 - `outputResults?: Record<string, string>`

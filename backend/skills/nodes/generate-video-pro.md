@@ -1,7 +1,7 @@
 ---
 node_type: generate-video-pro
-generated_at: 2026-10-14T00:02:31.558Z
-generated_from: b83a9467d
+generated_at: 2026-11-30T19:42:21.158Z
+generated_from: 9dca9b9df6
 ---
 
 # Generate Video Pro
@@ -49,7 +49,7 @@ generated_from: b83a9467d
 - `smartCutAudio?: boolean`
 - `smartCutFramesPrev?: number`
 - `smartCutFramesNext?: number`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedVideoUrl?: string`
 - `generatedPlan?: Record<string, unknown>`

@@ -1,7 +1,7 @@
 ---
 node_type: generate-mask
-generated_at: 2026-10-14T00:02:37.004Z
-generated_from: b83a9467d
+generated_at: 2026-11-30T19:42:47.557Z
+generated_from: 9dca9b9df6
 ---
 
 # Generate Mask
@@ -22,7 +22,7 @@ generated_from: b83a9467d
 - `promptPrefix?: string`
 - `promptSuffix?: string`
 - `threshold?: number`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedMaskUrl?: string`
 - `generatedImageUrl?: string`

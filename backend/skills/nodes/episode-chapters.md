@@ -1,7 +1,7 @@
 ---
 node_type: episode-chapters
-generated_at: 2026-10-19T15:56:14.658Z
-generated_from: e04b2b33b
+generated_at: 2026-11-30T19:42:30.736Z
+generated_from: 9dca9b9df6
 ---
 
 # Chapters
@@ -27,7 +27,7 @@ generated_from: e04b2b33b
 - `generatedText?: string`
 - `generatedJson?: unknown`
 - `generatedTranscript?: unknown`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `currentJobProgress?: number`
 

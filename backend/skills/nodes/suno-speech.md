@@ -1,7 +1,7 @@
 ---
 node_type: suno-speech
-generated_at: 2026-11-17T08:57:46.371Z
-generated_from: cb7abbeec4
+generated_at: 2026-11-30T19:42:27.398Z
+generated_from: 9dca9b9df6
 ---
 
 # Suno Speech
@@ -25,7 +25,7 @@ generated_from: cb7abbeec4
 - `variety?: number`
 - `vocalGender?: SunoSpeechVocalGender`
 - `backgroundMusic?: boolean`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `currentJobId?: string`
 - `currentJobProgress?: number`

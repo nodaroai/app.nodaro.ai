@@ -1,7 +1,7 @@
 ---
 node_type: silence-detect
-generated_at: 2026-11-18T15:41:36.138Z
-generated_from: 14e3f9daf
+generated_at: 2026-11-30T19:42:37.839Z
+generated_from: 9dca9b9df6
 ---
 
 # Silence Detect
@@ -21,7 +21,7 @@ generated_from: 14e3f9daf
 - `minSilenceMs?: number`
 - `padMs?: number`
 - `allRangesMinMs?: number`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `currentJobId?: string`
 - `currentJobProgress?: number`

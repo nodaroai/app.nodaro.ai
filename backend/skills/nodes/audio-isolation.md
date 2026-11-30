@@ -1,7 +1,7 @@
 ---
 node_type: audio-isolation
-generated_at: 2026-11-18T17:40:08.320Z
-generated_from: 0a2b00bc3f
+generated_at: 2026-11-30T19:42:27.876Z
+generated_from: 9dca9b9df6
 ---
 
 # Voice Extractor
@@ -19,7 +19,7 @@ generated_from: 0a2b00bc3f
 
 **Optional data fields:**
 - `currentJobProgress?: number`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedAudioUrl?: string`
 - `generatedResults?: readonly GeneratedResult[]`

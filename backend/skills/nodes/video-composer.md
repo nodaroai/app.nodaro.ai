@@ -1,7 +1,7 @@
 ---
 node_type: video-composer
-generated_at: 2026-10-20T21:12:34.635Z
-generated_from: 9ae3392be
+generated_at: 2026-11-30T19:42:39.872Z
+generated_from: 9dca9b9df6
 ---
 
 # Compose Video
@@ -30,7 +30,7 @@ generated_from: 9ae3392be
 - `advancedMode?: boolean`
 - `temperature?: number`
 - `maxTokens?: number`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `currentJobProgress?: number`
 - `errorMessage?: string`
 

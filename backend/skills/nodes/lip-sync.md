@@ -1,7 +1,7 @@
 ---
 node_type: lip-sync
-generated_at: 2026-11-23T20:38:18.245Z
-generated_from: a5d67af6da
+generated_at: 2026-11-30T19:42:44.673Z
+generated_from: 9dca9b9df6
 ---
 
 # Lip Sync
@@ -23,7 +23,7 @@ generated_from: a5d67af6da
 **Optional data fields:**
 - `promptPrefix?: string`
 - `promptSuffix?: string`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `currentJobProgress?: number`
 - `errorMessage?: string`
 - `generatedVideoUrl?: string`

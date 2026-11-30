@@ -65,7 +65,7 @@ function UgcCreatorNodeComponent({ id, data, selected }: NodeProps) {
   // they take the single preview's place, and the node hands nothing on until one is picked.
   const pickPending = !running && ugcPickPending(d)
   // A run that is starting (a re-draw's save) counts as a run: its options stay in view, unpickable.
-  const runStarting = (status as string) === "pending"
+  const runStarting = status === "pending"
   const lookSources = useCreatorLookSources(id)
   // A pick takes the options away with the button pressed: focus lands on the creator now shown.
   const previewRef = useRef<HTMLDivElement>(null)

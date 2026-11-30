@@ -176,14 +176,8 @@ const BASE_RESULT: GeneratedResult = {
   timestamp: "2026-08-03T00:00:00.000Z",
 }
 
-/**
- * A result carrying the rewrites the job recorded. `GeneratedResult` does not
- * declare `contentPolicyRewrites`; the node reads it off the active result as
- * `{ contentPolicyRewrites?: ContentPolicyRewriteEntry[] }`.
- */
-function rewrittenResult(
-  rewrites: ContentPolicyRewriteEntry[],
-): GeneratedResult & { readonly contentPolicyRewrites: ContentPolicyRewriteEntry[] } {
+/** A result carrying the rewrites the job recorded; the node reads them off the active result first. */
+function rewrittenResult(rewrites: ContentPolicyRewriteEntry[]): GeneratedResult {
   return { ...BASE_RESULT, contentPolicyRewrites: rewrites }
 }
 

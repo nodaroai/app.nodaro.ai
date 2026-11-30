@@ -52,7 +52,7 @@ export type SplitIntoLayersData = {
   size?: "1K" | "1.5K" | "2K" | "auto"
   /** What to separate (optional, up to 2,000 characters; `<bbox>x1 y1 x2 y2</bbox>` marks on 0–1000). Empty: the main elements. */
   prompt?: string
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   currentJobProgress?: number
   currentJobId?: string

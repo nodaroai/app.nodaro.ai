@@ -1,7 +1,7 @@
 ---
 node_type: image-critic
-generated_at: 2026-10-20T21:12:33.843Z
-generated_from: 9ae3392be
+generated_at: 2026-11-30T19:42:23.869Z
+generated_from: 9dca9b9df6
 ---
 
 # Image Critic
@@ -29,7 +29,7 @@ generated_from: 9ae3392be
 - `temperature?: number`
 - `maxTokens?: number`
 - `currentJobId?: string`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `score?: number`
 - `approved?: boolean`

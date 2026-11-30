@@ -132,7 +132,7 @@ export function typesTs(o) {
     "  [key: string]: unknown",
     "  label: string",
     "  fieldMappings: FieldMappings",
-    '  executionStatus?: "idle" | "running" | "completed" | "failed"',
+    '  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"',
     "  errorMessage?: string",
     ...(o.kind === "worker" || useCase ? ["  currentJobProgress?: number"] : []),
     ...fields,

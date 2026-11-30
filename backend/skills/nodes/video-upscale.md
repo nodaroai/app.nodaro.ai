@@ -1,7 +1,7 @@
 ---
 node_type: video-upscale
-generated_at: 2026-11-24T12:11:59.731Z
-generated_from: 3ccd7b1c19
+generated_at: 2026-11-30T19:42:45.778Z
+generated_from: 9dca9b9df6
 ---
 
 # Upscale Video
@@ -23,7 +23,7 @@ generated_from: 3ccd7b1c19
 - `mode?: "transparent" | "sharp"`
 - `targetFps?: number`
 - `upscaleFactor?: "1" | "2" | "4"`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedVideoUrl?: string`
 - `generatedResults?: GeneratedResult[]`

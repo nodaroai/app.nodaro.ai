@@ -1,7 +1,7 @@
 ---
 node_type: motion-transfer
-generated_at: 2026-11-18T17:39:44.129Z
-generated_from: b26a20c51e
+generated_at: 2026-11-30T19:42:45.730Z
+generated_from: 9dca9b9df6
 ---
 
 # Motion Transfer
@@ -27,7 +27,7 @@ generated_from: b26a20c51e
 - `provider?: "kling" | "kling-3.0" | "wan-animate-move" | "wan-animate-replace"`
 - `backgroundSource?: "input_video" | "input_image"`
 - `videoDuration?: number`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedVideoUrl?: string`
 - `generatedResults?: GeneratedResult[]`

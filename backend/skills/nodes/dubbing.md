@@ -1,7 +1,7 @@
 ---
 node_type: dubbing
-generated_at: 2026-10-14T00:02:33.411Z
-generated_from: b83a9467d
+generated_at: 2026-11-30T19:42:28.913Z
+generated_from: 9dca9b9df6
 ---
 
 # Dubbing
@@ -30,7 +30,7 @@ generated_from: b83a9467d
 - `useProfanityFilter?: boolean`
 - `targetAccent?: string`
 - `watermark?: boolean`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedAudioUrl?: string`
 - `generatedVideoUrl?: string`

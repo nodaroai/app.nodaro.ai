@@ -1,7 +1,7 @@
 ---
 node_type: video-analysis
-generated_at: 2026-11-13T09:58:02.667Z
-generated_from: b46bdac042
+generated_at: 2026-11-30T19:42:30.008Z
+generated_from: 9dca9b9df6
 ---
 
 # Video Analysis
@@ -33,7 +33,7 @@ generated_from: b46bdac042
 - `translateSpeechToEnglish?: boolean`
 - `translateOnScreenTextToEnglish?: boolean`
 - `analysisFocus?: string`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `currentJobId?: string`
 - `currentJobProgress?: number`

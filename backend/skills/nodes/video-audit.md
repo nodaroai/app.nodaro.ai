@@ -1,7 +1,7 @@
 ---
 node_type: video-audit
-generated_at: 2026-11-13T09:58:02.690Z
-generated_from: b46bdac042
+generated_at: 2026-11-30T19:42:30.397Z
+generated_from: 9dca9b9df6
 ---
 
 # AI Audit
@@ -20,7 +20,7 @@ generated_from: b46bdac042
 - `videoUrl?: string`
 - `probedVideo?: ProbedVideoInfo`
 - `lastAuditReport?: VideoAuditReport`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `currentJobId?: string`
 - `currentJobProgress?: number`

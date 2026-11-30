@@ -1,7 +1,7 @@
 ---
 node_type: shot-cuts
-generated_at: 2026-11-04T12:55:54.222Z
-generated_from: 2cad74fa7
+generated_at: 2026-11-30T19:42:37.081Z
+generated_from: 9dca9b9df6
 ---
 
 # Shot Cuts
@@ -18,7 +18,7 @@ generated_from: 2cad74fa7
 - `fieldMappings: FieldMappings`
 
 **Optional data fields:**
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `currentJobProgress?: number`
 - `videoUrl?: string`

@@ -1082,7 +1082,7 @@ export async function handleRunSingleNode(
       const cur = useWorkflowStore
         .getState()
         .nodes.find((n) => n.id === nodeId);
-      if ((cur?.data as { executionStatus?: string } | undefined)?.executionStatus === "pending") {
+      if (cur?.data?.executionStatus === "pending") {
         useWorkflowStore.getState().markNodesStatus([nodeId], "failed");
       }
     })

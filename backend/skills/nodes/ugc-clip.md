@@ -1,7 +1,7 @@
 ---
 node_type: ugc-clip
-generated_at: 2026-10-14T00:02:34.508Z
-generated_from: b83a9467d
+generated_at: 2026-11-30T19:42:33.527Z
+generated_from: 9dca9b9df6
 ---
 
 # UGC Clip
@@ -29,7 +29,7 @@ generated_from: b83a9467d
 - `activeResultIndex?: number`
 - `__listResults?: string[]`
 - `__listResultMeta?: FanOutItemMeta[]`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `currentJobId?: string`
 - `currentJobProgress?: number`

@@ -152,8 +152,7 @@ function SpeakerViewNodeComponent({ id, data, selected }: NodeProps) {
           {hasResult && showsPreview && <EditedSincePreviewNote renderId={id} />}
           <ReviewCutButton renderId={id} />
           {hasResult && showsPreview && (
-            // "pending" is the runtime-only queued state (markNodesStatus), not in the narrower data type.
-            <RenderReviewBar renderId={id} busy={(status as string) === "pending"} />
+            <RenderReviewBar renderId={id} busy={status === "pending"} />
           )}
 
           {status === "failed" && !activeUrl && (

@@ -1,7 +1,7 @@
 ---
 node_type: generate-video
-generated_at: 2026-11-30T19:23:12.792Z
-generated_from: 9dca9b9df6
+generated_at: 2026-11-30T21:18:54.160Z
+generated_from: 0b8130f761
 ---
 
 # Generate Video
@@ -28,7 +28,7 @@ generated_from: 9dca9b9df6
 - `prompt?: string`
 - `negativePrompt?: string`
 - `generateAudio?: boolean`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedVideoUrl?: string`
 - `generatedResults?: GeneratedResult[]`

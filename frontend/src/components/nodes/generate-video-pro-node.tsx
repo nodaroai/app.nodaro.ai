@@ -34,7 +34,7 @@ import { SettingsChips, SettingsPriceNote } from "./settings-chips"
 import { estimateGenerateVideoProCredits } from "@/components/editor/workflow-editor/types"
 import { computeDeleteResultUpdates } from "@/lib/utils"
 import { audioReferencesLabel } from "@/lib/audio-reference-handles"
-import type { GenerateVideoProNodeData, GeneratedResult, ContentPolicyRewriteEntry } from "@/types/nodes"
+import type { GenerateVideoProNodeData, GeneratedResult } from "@/types/nodes"
 
 // Stable, module-level `accepts` predicates — see generate-image-node.tsx /
 // generate-video-node.tsx for why these live outside the component (avoids a
@@ -122,13 +122,9 @@ function GenerateVideoProNodeComponent({ id, data, selected }: NodeProps) {
   // and the reload/resume readers (reconcile-completed-jobs.ts,
   // run-handlers.ts's applyRestoredJobCompletion, use-workflow-persistence.ts's
   // syncNodeResultsFromDB) — see GenerateVideoProNodeData.contentPolicyRewrites
-  // for the full path list. `GeneratedResult` itself doesn't declare the
-  // field (kept off that shared 40+-node-type interface), hence the cast.
-  const contentPolicyRewrites =
-    (activeResult as unknown as { contentPolicyRewrites?: ContentPolicyRewriteEntry[] } | undefined)
-      ?.contentPolicyRewrites ??
-    nodeData.contentPolicyRewrites ??
-    []
+  // for the full path list; the live run's take carries it too
+  // (GeneratedResult.contentPolicyRewrites).
+  const contentPolicyRewrites = activeResult?.contentPolicyRewrites ?? nodeData.contentPolicyRewrites ?? []
   const contentPolicyNotice =
     contentPolicyRewrites.length > 0
       ? t(contentPolicyRewrites.length > 1 ? "node.segmentPromptAdjustedMany" : "node.segmentPromptAdjustedOne", { segments: contentPolicyRewrites.map((r) => r.segment).join(", ") })

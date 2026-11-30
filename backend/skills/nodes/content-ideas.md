@@ -1,7 +1,7 @@
 ---
 node_type: content-ideas
-generated_at: 2026-10-14T00:02:34.324Z
-generated_from: b83a9467d
+generated_at: 2026-11-30T19:42:32.893Z
+generated_from: 9dca9b9df6
 ---
 
 # Content Ideas
@@ -23,7 +23,7 @@ generated_from: b83a9467d
 - `language?: string`
 - `llmModel?: string`
 - `reasoningEffort?: LlmReasoningEffort`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `currentJobId?: string`
 - `currentJobProgress?: number`

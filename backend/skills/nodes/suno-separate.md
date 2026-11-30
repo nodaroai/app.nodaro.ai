@@ -1,7 +1,7 @@
 ---
 node_type: suno-separate
-generated_at: 2026-11-17T08:57:45.869Z
-generated_from: cb7abbeec4
+generated_at: 2026-11-30T19:42:25.353Z
+generated_from: 9dca9b9df6
 ---
 
 # Suno Separate
@@ -22,7 +22,7 @@ generated_from: cb7abbeec4
 **Optional data fields:**
 - `stemName?: SunoStemName`
 - `fallbackToDemucs?: boolean`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedAudioUrl?: string`
 - `generatedResults?: GeneratedResult[]`

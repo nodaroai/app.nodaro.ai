@@ -1,7 +1,7 @@
 ---
 node_type: suno-generate
-generated_at: 2026-10-24T23:37:38.225Z
-generated_from: db68a9ee4
+generated_at: 2026-11-30T19:42:24.649Z
+generated_from: 9dca9b9df6
 ---
 
 # Suno Create Music
@@ -37,7 +37,7 @@ generated_from: db68a9ee4
 - `duration?: number`
 - `personaId?: string`
 - `personaModel?: SunoPersonaModel`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedAudioUrl?: string`
 - `generatedResults?: GeneratedResult[]`

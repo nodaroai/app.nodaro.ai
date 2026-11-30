@@ -1,7 +1,7 @@
 ---
 node_type: split-text
-generated_at: 2026-10-14T00:02:37.958Z
-generated_from: b83a9467d
+generated_at: 2026-11-30T19:42:51.696Z
+generated_from: 9dca9b9df6
 ---
 
 # Split Text
@@ -22,7 +22,7 @@ generated_from: b83a9467d
 **Optional data fields:**
 - `customSeparator?: string`
 - `splitResults?: string[]`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 
 **Default data:**

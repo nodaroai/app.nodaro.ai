@@ -49,7 +49,7 @@ export type ClipPackData = {
   failedClips?: number
   /** The last multicam run's report: who was put on which camera, and Audio Sync's and Speaker Map's notes. */
   useCaseCameras?: UseCaseCamerasReport
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   currentJobProgress?: number
 }

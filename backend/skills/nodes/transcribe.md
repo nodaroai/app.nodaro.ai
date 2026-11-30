@@ -1,7 +1,7 @@
 ---
 node_type: transcribe
-generated_at: 2026-11-12T13:18:21.417Z
-generated_from: e096ef9ea8
+generated_at: 2026-11-30T19:42:27.434Z
+generated_from: 9dca9b9df6
 ---
 
 # Transcribe
@@ -22,7 +22,7 @@ generated_from: e096ef9ea8
 **Optional data fields:**
 - `diarize?: boolean`
 - `tagAudioEvents?: boolean`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `currentJobProgress?: number`
 - `errorMessage?: string`
 - `generatedText?: string`

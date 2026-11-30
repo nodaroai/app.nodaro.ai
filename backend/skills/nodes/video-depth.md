@@ -1,7 +1,7 @@
 ---
 node_type: video-depth
-generated_at: 2026-11-04T08:13:01.751Z
-generated_from: 41b14f895
+generated_at: 2026-11-30T19:42:46.568Z
+generated_from: 9dca9b9df6
 ---
 
 # Video Depth
@@ -23,7 +23,7 @@ generated_from: 41b14f895
 - `colormap?: VideoDepthColormap`
 - `resolution?: VideoDepthResolution`
 - `sideBySide?: boolean`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedVideoUrl?: string`
 - `generatedResults?: GeneratedResult[]`

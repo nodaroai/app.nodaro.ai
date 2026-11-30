@@ -22,7 +22,7 @@ export type EpisodeChaptersData = {
   /** The chapter list. */
   generatedJson?: unknown
   generatedTranscript?: unknown
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   currentJobProgress?: number
 }

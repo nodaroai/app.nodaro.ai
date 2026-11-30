@@ -1,7 +1,7 @@
 ---
 node_type: video-to-video
-generated_at: 2026-11-25T14:26:59.424Z
-generated_from: 9b2406d57f
+generated_at: 2026-11-30T19:42:22.884Z
+generated_from: 9dca9b9df6
 ---
 
 # Video to Video
@@ -35,7 +35,7 @@ generated_from: 9b2406d57f
 - `promptExtend?: boolean`
 - `aspectRatio?: string`
 - `seed?: number`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedVideoUrl?: string`
 - `generatedResults?: GeneratedResult[]`

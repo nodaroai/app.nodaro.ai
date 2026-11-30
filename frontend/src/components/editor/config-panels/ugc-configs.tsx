@@ -50,7 +50,7 @@ export function UgcCreatorConfig({ data, onUpdate, nodeId }: CreatorConfigProps)
   const running = data.executionStatus === "running"
   // A run that is starting (a re-draw's save) counts as a run: the options and Show new options stay
   // in view and cannot be pressed (this panel never relies on the fieldset around it for that).
-  const runStarting = (data.executionStatus as string | undefined) === "pending"
+  const runStarting = data.executionStatus === "pending"
   const pickPending = !running && ugcPickPending(data)
   const canDrawAgain = sampled && !running && (ugcPickPending(data) || (data.keepResult === true && isObject(data.result)))
   const override = filled(data.categoryOverride)

@@ -1,7 +1,7 @@
 ---
 node_type: object
-generated_at: 2026-10-14T00:02:37.402Z
-generated_from: b83a9467d
+generated_at: 2026-11-30T19:42:49.542Z
+generated_from: 9dca9b9df6
 ---
 
 # Object
@@ -23,7 +23,7 @@ generated_from: b83a9467d
 - `sourceImageUrl: string`
 - `projectId: string`
 - `createdAt: string`
-- `executionStatus: "idle" | "running" | "completed" | "failed"`
+- `executionStatus: "idle" | "pending" | "running" | "completed" | "failed"`
 - `generatedResults: GeneratedResult[]`
 - `activeResultIndex: number`
 - `fieldMappings: FieldMappings`

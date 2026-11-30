@@ -1,7 +1,7 @@
 ---
 node_type: speaker-view
-generated_at: 2026-10-20T02:38:06.891Z
-generated_from: caf9fb638
+generated_at: 2026-11-30T19:42:30.978Z
+generated_from: 9dca9b9df6
 ---
 
 # Speaker View
@@ -35,7 +35,7 @@ generated_from: caf9fb638
 - `requireFaces?: boolean`
 - `edl?: unknown`
 - `transcript?: unknown`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedVideoUrl?: string`
 - `generatedJson?: unknown`

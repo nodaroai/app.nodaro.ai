@@ -1,7 +1,7 @@
 ---
 node_type: video-retake
-generated_at: 2026-10-14T00:02:31.984Z
-generated_from: b83a9467d
+generated_at: 2026-11-30T19:42:23.183Z
+generated_from: 9dca9b9df6
 ---
 
 # Retake Video
@@ -39,7 +39,7 @@ generated_from: b83a9467d
 - `currentJobProgress?: number`
 - `videoPlayState?: "loop" | "paused" | "stopped"`
 - `pausedAtTime?: number`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 
 **Default data:**

@@ -1,7 +1,7 @@
 ---
 node_type: long-image
-generated_at: 2026-11-27T15:51:04.505Z
-generated_from: 4162b88591
+generated_at: 2026-11-30T19:42:19.172Z
+generated_from: 9dca9b9df6
 ---
 
 # Long Image
@@ -22,7 +22,7 @@ generated_from: 4162b88591
 - `length?: LongImageLength`
 - `resolution?: LongImageResolution`
 - `prompt?: string`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `currentJobId?: string`
 - `currentJobProgress?: number`
