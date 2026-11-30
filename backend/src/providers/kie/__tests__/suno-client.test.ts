@@ -359,6 +359,22 @@ describe("sunoGenerate — pollSunoTask behaviour (via sunoGenerate)", () => {
       .rejects.toThrow(/Music generation/)
   })
 
+  it("an audio file the provider recognised as a released recording fails with that reason, not 'try again'", async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ code: 0, data: { taskId: "t" } }))
+      .mockResolvedValueOnce(jsonResponse({
+        code: 200,
+        data: { taskId: "t", status: "GENERATE_AUDIO_FAILED", errorMessage: "This audio matches an existing recording in our catalog." },
+      }))
+
+    const err = await withTimers(() => sunoGenerate({ prompt: "p" })).catch((e: unknown) => e) as Error & { contentPolicyClass?: string }
+    expect(err.message).toMatch(/audio files as possibly copyrighted/)
+    expect(err.message).not.toMatch(/try again/i)
+    expect(err.contentPolicyClass).toBe("copyright")
+    // One create, one poll: a refusal of the input is never sent again.
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
   it("a task the provider timed out on its side (errorCode 524) is created once more, and its result returned", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined)
     const onTaskCreated = vi.fn(async () => undefined)

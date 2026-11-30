@@ -763,6 +763,22 @@ describe("copyrightSubjectOf", () => {
     expect(copyrightSubjectOf(INPUT_VIDEO_COPYRIGHT)).toBe("input_video")
   })
 
+  it("names the input audio the music model recognised as a released recording", () => {
+    const CATALOG = "This audio matches an existing recording in our catalog."
+    expect(classifyContentPolicyClass(CATALOG)).toBe("copyright")
+    expect(copyrightSubjectOf(CATALOG)).toBe("input_audio")
+    expect(copyrightSubjectOf("Uploaded audio contains copyrighted lyrics.")).toBe("input_audio")
+    // The audio the model made is not an input.
+    expect(copyrightSubjectOf("The generated audio may be related to copyright restrictions.")).toBeNull()
+
+    const err = createUpstreamFailureError(`Suno task failed: ${CATALOG}`, "Music generation")
+    expect(err.message).toBe(INPUT_COPYRIGHT_MESSAGES.input_audio)
+    expect(err.message).not.toMatch(/try again/i)
+    expect(err.isUpstreamFailure).toBe(true)
+    expect(err.contentPolicyClass).toBe("copyright")
+    expect(err.audioRefused).toBe(false)
+  })
+
   it("names nothing for the output case, a prompt, or an input mention without copyright", () => {
     expect(copyrightSubjectOf(OUTPUT_VIDEO_COPYRIGHT)).toBeNull()
     expect(copyrightSubjectOf("prompt may be related to copyright")).toBeNull()
