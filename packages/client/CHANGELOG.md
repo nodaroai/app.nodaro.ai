@@ -1,5 +1,16 @@
 # @nodaro/sdk
 
+## 2.86.0
+
+### Minor Changes
+
+- 50b54e3: `@nodaro/sdk/supabase` can keep where a sign-in started, so the auth server's site address can recover a sign-in it returns as failed. That happens when the provider step took longer than the server allows, or when the Back button replayed a finished sign-in. `rememberSignInStart` (written just before the provider opens) and `readSignInStart` are stored in a short-lived cookie on the shared domain. `planSignInRecovery` decides the next step: go on when the person is signed in after all, retry once, or say the sign-in failed on the page it started on. `isSignInReturnUrl` is the allow-list every address in it passes: https on a Nodaro site or the page's own origin.
+- 588b197: `uploads.upload(file, { onProgress, signal })` reports a file's bytes as they go up, as `{ loaded, total }`, and can be cancelled with an `AbortSignal` (the call rejects with the signal's `reason`). In a browser the request goes out with `XMLHttpRequest`, since `fetch` cannot report upload progress: the same URL, headers, auth and typed errors, but a custom `fetch` given to `createClient` is not called for it, and the client's `timeoutMs` counts from the last bytes sent rather than from the start, so a long upload is cut only when it stalls. Where `XMLHttpRequest` is missing (Node), the request stays on `fetch` and `onProgress` is called once, after the upload succeeded. Reaching `total` means every byte was sent, not that the server accepted the file; the upload has succeeded when the promise resolves. Without the second argument, `upload(file)` sends exactly the request it always has.
+
+  `uploads.uploadLarge`'s `onProgress(sentBytes, totalBytes)` now follows the bytes as they go up in a browser too, across every part: it was called only as parts finished, and only once at the end for a file of 500 MB or less. A caller that passes `onProgress` in a browser therefore has those requests sent with `XMLHttpRequest`. The reported count never goes down. New exported types: `UploadOptions`, `UploadProgress`.
+
+- 56fe81f: The welcome credits can come in two parts, one for a yes to product emails and one for a yes to measurement cookies: `balance().welcomeOffer.parts` says where each stands, and `claimWelcomeOffer({ parts })` names the answers given.
+
 ## 2.85.0
 
 ### Minor Changes
