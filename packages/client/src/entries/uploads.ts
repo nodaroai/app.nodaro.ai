@@ -7,4 +7,4 @@
  */
 export { UploadsResource, UPLOAD_MAX_BYTES } from "../resources/uploads.js"
 
-export type { UploadResult, UploadJsonResult, ImportUrlResult, UploadLargeOptions } from "../resources/uploads.js"
+export type { UploadResult, UploadJsonResult, ImportUrlResult, UploadLargeOptions, UploadOptions, UploadProgress } from "../resources/uploads.js"
