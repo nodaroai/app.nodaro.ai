@@ -44,7 +44,7 @@ export const EXPOSABLE_DECLARED_FIELDS: Readonly<Record<string, Readonly<Record<
     "aspectRatio": { kind: "select", values: ["16:9","9:16","1:1","4:3","3:4","21:9","adaptive"] },
     "generateAudio": { kind: "toggle", values: [true,false] },
     "noBackgroundMusic": { kind: "toggle", values: [true,false] },
-    "provider": { kind: "select", values: ["seedance-2","seedance-2-fast","seedance-2-mini","seedance-2-5","seedance-2-5-flash","minimax-h3","veo3.1","veo3_lite","gemini-omni-video","gemini-omni-flash","gemini-omni-flash-1-2","kling-4","kling-4-flash","grok-i2v","wan-3","wan-3-prime","happyhorse-ref2v","vidu-q4","magi-2","pixverse-v6-max"] },
+    "provider": { kind: "select", values: ["seedance-2","seedance-2-fast","seedance-2-mini","seedance-2-5","seedance-2-5-flash","minimax-h3","veo3.1","veo3_lite","gemini-omni-video","gemini-omni-flash","gemini-omni-flash-1-2","kling-4","kling-4-flash","grok-i2v","wan-3","wan-3-prime","happyhorse-ref2v","vidu-q4","pixverse-v6-max"] },
     "resolution": { kind: "select", values: ["480p","720p","1080p","4k"] },
   },
   "image-to-video": {

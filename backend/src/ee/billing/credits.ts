@@ -1822,18 +1822,20 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "vidu-q4:13s:4k": 2030, "vidu-q4:14s:4k": 2190, "vidu-q4:15s:4k": 2340, "vidu-q4:16s:4k": 2500,
   // ── MAGI-2 (KIE magi-2/text-to-video + image-to-video + reference-to-video) ──
   //    ONE per-second ladder for all three task models, for sound on or off and
-  //    whatever references a run carries (decided 2026-11-26): credits = 44 × seconds,
-  //    rounded UP to the next 10. 1080p is the only resolution. ONE ROW PER SECOND
-  //    across 4-30s — the tier lookup snaps UP and falls back to the LAST tier.
-  //    The bare id is the DEFAULT render (5s @ 1080p, the catalog's defaultDuration).
-  //    Machine-generated with its model_pricing migration — never edit one value by hand.
-  "magi-2": 220,                  // (5s 1080p default render)
-  "magi-2:4s:1080p": 180, "magi-2:5s:1080p": 220, "magi-2:6s:1080p": 270, "magi-2:7s:1080p": 310, "magi-2:8s:1080p": 360,
-  "magi-2:9s:1080p": 400, "magi-2:10s:1080p": 440, "magi-2:11s:1080p": 490, "magi-2:12s:1080p": 530, "magi-2:13s:1080p": 580,
-  "magi-2:14s:1080p": 620, "magi-2:15s:1080p": 660, "magi-2:16s:1080p": 710, "magi-2:17s:1080p": 750, "magi-2:18s:1080p": 800,
-  "magi-2:19s:1080p": 840, "magi-2:20s:1080p": 880, "magi-2:21s:1080p": 930, "magi-2:22s:1080p": 970, "magi-2:23s:1080p": 1020,
-  "magi-2:24s:1080p": 1060, "magi-2:25s:1080p": 1100, "magi-2:26s:1080p": 1150, "magi-2:27s:1080p": 1190, "magi-2:28s:1080p": 1240,
-  "magi-2:29s:1080p": 1280, "magi-2:30s:1080p": 1320,
+  //    whatever references a run carries: credits = 50 × seconds (repriced
+  //    2026-11-30, migration 881 — the listed price of a routed run with no
+  //    reference video, which the alternate route bills at the same rule).
+  //    1080p is the only resolution. ONE ROW PER SECOND across 4-30s — the tier
+  //    lookup snaps UP and falls back to the LAST tier. The bare id is the
+  //    DEFAULT render (5s @ 1080p, the catalog's defaultDuration). Change these
+  //    only with their model_pricing migration.
+  "magi-2": 250,                  // (5s 1080p default render)
+  "magi-2:4s:1080p": 200, "magi-2:5s:1080p": 250, "magi-2:6s:1080p": 300, "magi-2:7s:1080p": 350, "magi-2:8s:1080p": 400,
+  "magi-2:9s:1080p": 450, "magi-2:10s:1080p": 500, "magi-2:11s:1080p": 550, "magi-2:12s:1080p": 600, "magi-2:13s:1080p": 650,
+  "magi-2:14s:1080p": 700, "magi-2:15s:1080p": 750, "magi-2:16s:1080p": 800, "magi-2:17s:1080p": 850, "magi-2:18s:1080p": 900,
+  "magi-2:19s:1080p": 950, "magi-2:20s:1080p": 1000, "magi-2:21s:1080p": 1050, "magi-2:22s:1080p": 1100, "magi-2:23s:1080p": 1150,
+  "magi-2:24s:1080p": 1200, "magi-2:25s:1080p": 1250, "magi-2:26s:1080p": 1300, "magi-2:27s:1080p": 1350, "magi-2:28s:1080p": 1400,
+  "magi-2:29s:1080p": 1450, "magi-2:30s:1080p": 1500,
   // ── Kling 4.0 (KIE kling-4.0/reference-to-video + kling-4.0/keyframe-to-video) ──
   //    Two ids, one per endpoint, ONE ROW PER SECOND across 3-30s at 720p /
   //    1080p (4K below): credits = KIE cr/s × seconds × 2.5, rounded UP to the next 10
@@ -6768,9 +6770,11 @@ function estimateNodeCredits(
   // A model the admin routed: its own request, priced as its admission holds
   // it — the route's quote, or the default price where admission keeps it on
   // the default route. A request not concrete yet keeps the listed price.
+  // Its reference clips are read as a ROUTED run bills them: for every routable
+  // model, MAGI-2 included, whose default price ignores them.
   let routedListed = false
   if (prices.routedNode && priced.data && typeof priced.data.provider === "string") {
-    const refInput = seedanceRefVideoEstimateInput(node, nodes, edges, prices)
+    const refInput = seedanceRefVideoEstimateInput(node, nodes, edges, prices, "routed")
     const routedId = getNodeModelIdentifier(priced, {})
     routedListed = prices.routes?.(routedId) === true
     const routedPrice = prices.routedNode({

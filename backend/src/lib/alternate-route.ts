@@ -58,6 +58,7 @@ import {
 import type { ProviderResult, ReconcileOpts } from "../providers/provider.interface.js"
 import { hasCredits } from "./config.js"
 import { isRoutableVideoModel } from "./video-route-policy.js"
+import { routedOnlyByPolicy } from "@nodaro/render-rules"
 import { foreignVideoRouteStamp, VIDEO_ROUTE_STAMP_KEY, rowlessRouteTaskId, rowlessRunTokenFor, videoRouteRequestKey, videoRouteStamp, videoRouteStampOf, type VideoRouteStamp } from "./video-route-decision.js"
 import { getAppSettings, settingsReadFailed } from "./app-settings.js"
 import { noteRouteFailure } from "./video-route-failures.js"
@@ -121,9 +122,22 @@ export interface AlternateRouteRun {
   readonly provider: string
   /** The default upstream's task model. */
   readonly taskModel: string
-  /** The default route's prepared request: read, never changed. */
+  /** The default route's prepared request: read, never changed. What a legacy consult offers and falls back to. */
   readonly body: Readonly<Record<string, unknown>>
+  /**
+   * The request a ROUTED send is built from, when the route takes the inputs
+   * differently from the default upstream (MAGI-2: no frame, so a wired frame
+   * joins the reference images, and images go as JPEG or PNG). Asked only for
+   * a send on the route (a job's stored decision, or a rowless segment's
+   * token), never for the legacy consult or a fallback. Absent: `body`.
+   */
+  readonly routedBody?: () => Promise<Readonly<Record<string, unknown>>>
   readonly reconcileOpts?: ReconcileOpts
+}
+
+/** The body a routed send is built from (see `AlternateRouteRun.routedBody`). */
+async function routedBodyOf(run: AlternateRouteRun): Promise<Readonly<Record<string, unknown>>> {
+  return run.routedBody ? run.routedBody() : run.body
 }
 
 function sleep(ms: number): Promise<void> {
@@ -306,6 +320,9 @@ export async function takeAlternateRoute(run: AlternateRouteRun): Promise<Provid
     }
     if (!row?.provider_task_id && await routingSettingSaved()) return null
   }
+  // A model only the admin's setting routes (MAGI-2, `routedOnlyByPolicy`) is never
+  // offered to the legacy consult below: with no stored decision it takes the default route.
+  if (routedOnlyByPolicy(run.provider)) return null
   if (!service) return null
 
   // The legacy consult: only the two lanes an older plugin knows, with
@@ -816,7 +833,7 @@ async function runRouted(
     if (!held) throw routedFailure(jobId, stamp, "the held task could not be read")
     return held
   }
-  const base = prepared ?? alternateRouteRequestOf(run.body, { jobId, jobType, model: run.provider, parent: await readParent(row.parent_job_id) })
+  const base = prepared ?? alternateRouteRequestOf(await routedBodyOf(run), { jobId, jobType, model: run.provider, parent: await readParent(row.parent_job_id) })
   if (!base) throw routedFailure(jobId, stamp, "the prepared request has a setting the route cannot carry")
   // The lengths of the clips this run really sends: a finalize's are the
   // draft's (signed with the decision); a generation's are measured here,
@@ -1008,7 +1025,7 @@ async function runRowlessRouted(run: AlternateRouteRun): Promise<ProviderResult>
   if (!segmentKey) throw failure("it was sent with no segment key")
   const service = getPluginServices().alternateRoutes
   if (!service) throw failure("no alternate route service is loaded in this process")
-  const base = alternateRouteRequestOf(run.body, { jobId: parentJobId, jobType: "image-to-video", model: run.provider, parent: null })
+  const base = alternateRouteRequestOf(await routedBodyOf(run), { jobId: parentJobId, jobType: "image-to-video", model: run.provider, parent: null })
   if (!base) throw failure("the prepared request has a setting the route cannot carry")
   const durations = await measuredSentSec(base.referenceVideoUrls, run.provider)
   const req: PluginAlternateRouteRequest = {

@@ -179,7 +179,7 @@ describe("/v1/admin/video-route", () => {
     expect(data.updatedAt).toBeNull()
     expect(data.policy.models).toEqual({})
     expect(data.route).toEqual({ present: false, v2: false })
-    expect(data.models.map((m: { id: string }) => m.id)).toEqual(["seedance-2", "seedance-2-fast", "seedance-2-mini", "seedance-2-5", "seedance-2-5-flash"])
+    expect(data.models.map((m: { id: string }) => m.id)).toEqual(["seedance-2", "seedance-2-fast", "seedance-2-mini", "seedance-2-5", "seedance-2-5-flash", "magi-2"])
     expect(data.services.platform).toContain("extend-video")
   })
 
@@ -255,6 +255,13 @@ describe("/v1/admin/video-route", () => {
     // Not a factor key, or a factor below 1.
     expect((await app.inject({ method: "PUT", url: `${URL}/factors`, headers: as, payload: { expectedUpdatedAt: null, factors: { k: { factor: 1.2 } } } })).statusCode).toBe(400)
     expect((await app.inject({ method: "PUT", url: `${URL}/factors`, headers: as, payload: { expectedUpdatedAt: null, factors: { "seedance-2:720p:noref:generate": { factor: 0.5 } } } })).statusCode).toBe(400)
+  })
+
+  it("a factor key names a routable model (the shared list: MAGI-2 too), never another one", async () => {
+    const put = (key: string) => app.inject({ method: "PUT", url: `${URL}/factors`, headers: as, payload: { expectedUpdatedAt: null, factors: { [key]: { factor: 1.2 } } } })
+    expect((await put("magi-2:1080p:ref:generate")).statusCode).toBe(200)
+    expect((await put("kling-4:1080p:ref:generate")).statusCode).toBe(400)
+    expect((await put("seedance-2-5-extend:720p:noref:extend")).statusCode).toBe(400)
   })
 
   it("refuses a factor save made over a table that changed since (an automatic raise is never dropped)", async () => {

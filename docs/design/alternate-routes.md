@@ -130,11 +130,29 @@ mistakes it for one.
 ## Routing per model
 
 A deployment can also put whole models on the route: an admin chooses, per
-routable model (the Seedance 2.x family) and optionally per service, the
-default route or the alternate one (`video_route_policy`, Admin → Video
-route; `lib/video-route-policy.ts`). Before the first policy is saved, existing
+routable model (the Seedance 2.x family and MAGI-2) and optionally per
+service, the default route or the alternate one (`video_route_policy`, Admin →
+Video route; `lib/video-route-policy.ts`). Before the first policy is saved, existing
 legacy routing and pricing remain unchanged. After a policy is saved, a default
 selection suppresses legacy routing for that model or service.
+
+The routable models, and the price ids their routed runs are priced on, are
+one shared list (`@nodaro/render-rules` `video-routes.ts`) that every site
+reads: the policy parser, admission, settlement, the orchestrator's and the
+credit guard's "ask admission?" checks, the listing parser, the stop rule and
+the admin page. Each routable model has a send site in its default runner
+that hands the prepared request to the route; the send-site guard drives
+every listed model through its runner. Where the route takes a model's inputs
+differently from the default upstream, the routed send is built on its own
+(`AlternateRouteRun.routedBody`, asked only for a send on the route) and
+admission builds the request with the same call, so the quote and the send
+agree. MAGI-2 is such a model: its route takes no frame, so a wired first or
+last frame joins the reference images (named in the prompt as the opening or
+closing frame, as beside references), and a seed it still carries is ignored
+rather than refused (`routeIgnoresSeed`). Its default request is unchanged.
+Only the admin's setting routes it (`routedOnlyByPolicy`): the legacy consult,
+which offers a run to the route before any routing setting is saved, never
+offers it.
 
 - **One decision, at admission.** `decideVideoRoute`
   (`lib/video-route-decision.ts`) reads the policy first, so a model left on

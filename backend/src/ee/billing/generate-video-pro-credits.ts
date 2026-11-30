@@ -694,6 +694,15 @@ export async function computeGenerateVideoProPricing(args: {
   const tailSec = clampContextTailSec(args.tailSec)
   const resolution = clampResolution(provider, args.resolution)
 
+  // A model the catalog leaves out of Generate Video Pro (`gvpExcluded`, with its
+  // reason — MAGI-2) is never priced for it: the editor and the API no longer offer
+  // it, and this refuses a request that still names it (a workflow saved while it
+  // was offered) before anything is held.
+  const excluded = MODEL_CATALOG[provider]?.gvpExcluded
+  if (excluded !== undefined) {
+    throw new Error(`generate-video-pro: ${provider} is not offered in Generate Video Pro. ${excluded}`)
+  }
+
   const cap = generateVideoProCapSec()
   const bounds = boundsFor(provider)
 

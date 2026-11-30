@@ -699,6 +699,17 @@ export interface ModelCatalogEntryFields {
    * model that has `"reference-image"` (`gvp-supported-providers.test.ts`).
    */
   gvpWithoutReferences?: true
+  /**
+   * Generate Video Pro does NOT offer this model although it meets the pro
+   * engine's capability bar, and why (decided 2026-11-30, MAGI-2: its runs may
+   * take no exact start frame, and the pro engine chains its segments on exact
+   * frames). The capability fields stay honest — the model still takes a
+   * start frame and reference images in Generate Video; only the pro set
+   * leaves it out (`deriveGvpSupportedProviders`), and the pro pricing refuses
+   * it (`computeGenerateVideoProPricing`). Never set it beside
+   * `gvpWithoutReferences` (`gvp-supported-providers.test.ts`).
+   */
+  gvpExcluded?: string
   pricing: readonly PriceVariant[]
   /** Editorial highlight — "best in tier". Surfaces in MCP output as a ⭐. */
   featured?: boolean
@@ -3758,7 +3769,7 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     maker: "sand-ai",
     label: "MAGI-2",
     series: "MAGI",
-    description: "Sand AI MAGI-2 — 1080p video with its sound in one pass, 4–30s, from text, a first frame (and an optional last frame) or up to 10 image / 5 video / 5 audio references (audio alone works). Dialogue written in quotes is spoken.",
+    description: "Sand AI MAGI-2 — 1080p video with its sound in one pass, 4–30s, from text or up to 10 image / 5 video / 5 audio references (audio alone works). A wired first (and last) frame guides the clip; it is not guaranteed to be its exact first frame. Dialogue written in quotes is spoken. No seed.",
     useCases: ["long-form", "narrative", "dialogue", "reference"],
     features: ["end-frame", "audio", "reference-image", "reference-to-video"],
     aspectRatios: VIDEO_RATIOS_MAGI_2,
@@ -3769,13 +3780,16 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     durations: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30],
     defaultDuration: 5,
     noNegativePrompt: true,
+    // Offered without a seed (decided 2026-11-30): a seed a request carries is ignored.
+    noSeed: true,
+    gvpExcluded: "Its runs may take no exact start frame (a wired frame can guide the clip as a reference image), and Generate Video Pro chains its segments on exact frames.",
     pricing: [
-      { identifier: "magi-2", credits: 220, note: "default 5s 1080p — see :Ns:1080p variants for exact" },
-      { identifier: "magi-2:5s:1080p", credits: 220, note: "5s 1080p (the default length)" },
-      { identifier: "magi-2:4s:1080p", credits: 180, note: "4s 1080p (min)" },
-      { identifier: "magi-2:10s:1080p", credits: 440, note: "10s 1080p" },
-      { identifier: "magi-2:15s:1080p", credits: 660, note: "15s 1080p" },
-      { identifier: "magi-2:30s:1080p", credits: 1320, note: "30s 1080p (max)" },
+      { identifier: "magi-2", credits: 250, note: "default 5s 1080p — see :Ns:1080p variants for exact" },
+      { identifier: "magi-2:5s:1080p", credits: 250, note: "5s 1080p (the default length)" },
+      { identifier: "magi-2:4s:1080p", credits: 200, note: "4s 1080p (min)" },
+      { identifier: "magi-2:10s:1080p", credits: 500, note: "10s 1080p" },
+      { identifier: "magi-2:15s:1080p", credits: 750, note: "15s 1080p" },
+      { identifier: "magi-2:30s:1080p", credits: 1500, note: "30s 1080p (max)" },
     ],
   },
   // ── PixVerse ──

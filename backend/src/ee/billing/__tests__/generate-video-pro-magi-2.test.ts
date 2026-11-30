@@ -1,11 +1,13 @@
-// @test-units-by-name looks up only the magi-2 credit rows it names
+// @test-units-by-name looks up only the magi-2 catalog entry it names
 /**
- * Generate Video Pro prices MAGI-2 on its own per-second rows at 1080p (its one
- * resolution), keyframes only — the same `magi-2:<N>s:1080p` rows a single run
- * holds. model_pricing reads are mocked to MISS, so the real
- * STATIC_CREDIT_COSTS decide (as in generate-video-pro-credits.test.ts).
+ * MAGI-2 is not offered in Generate Video Pro (decided 2026-11-30): its runs
+ * may take no exact start frame, and the pro engine chains its segments on
+ * exact frames. The catalog says so with a reasoned exclusion (`gvpExcluded`),
+ * the pro set leaves it out (`GVP_SUPPORTED_PROVIDERS`), and the pro pricing
+ * refuses a request that still names it — a workflow saved while it was
+ * offered — before anything is held. model_pricing reads are mocked to MISS.
  */
-import { describe, it, expect, beforeEach, vi } from "vitest"
+import { describe, it, expect, vi } from "vitest"
 
 vi.mock("../../../lib/supabase.js", () => ({
   supabase: {
@@ -19,53 +21,30 @@ vi.mock("../../../lib/supabase.js", () => ({
   },
 }))
 
-import { buildVideoCreditModelIdentifier } from "@nodaro/shared/credits"
+import { GVP_SUPPORTED_PROVIDERS } from "@nodaro/shared/models"
+import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 import { computeGenerateVideoProPricing } from "../generate-video-pro-credits.js"
-import { STATIC_CREDIT_COSTS, invalidateModelPricingCache } from "../credits.js"
 
 const P = "magi-2"
 
-beforeEach(() => {
-  invalidateModelPricingCache()
-})
-
 describe("Generate Video Pro on MAGI-2", () => {
-  it("prices each keyframes segment at the row a single run of that length holds", async () => {
-    const p = await computeGenerateVideoProPricing({
+  it("is left out of the pro set by its catalog exclusion", () => {
+    expect(MODEL_CATALOG[P]?.gvpExcluded).toEqual(expect.any(String))
+    expect((GVP_SUPPORTED_PROVIDERS as readonly string[]).includes(P)).toBe(false)
+  })
+
+  it("refuses to price a keyframes run that still names it, saying why", async () => {
+    await expect(computeGenerateVideoProPricing({
       provider: P,
       resolution: "1080p",
-      // 23 s delivered as 3 segments: sum(10, 8, 6) == ceil(23 + 0.3 x 2).
       durationSec: 23,
       segmentDurations: [10, 8, 6],
       renderMethod: "keyframes",
       aspectRatio: "16:9",
-    })
-    expect(p.segmentCosts).toEqual([
-      STATIC_CREDIT_COSTS["magi-2:10s:1080p"]!,
-      STATIC_CREDIT_COSTS["magi-2:8s:1080p"]!,
-      STATIC_CREDIT_COSTS["magi-2:6s:1080p"]!,
-    ])
-    expect(p.segmentCosts).toEqual([440, 360, 270])
-    expect(STATIC_CREDIT_COSTS["magi-2:8s:1080p"]).toBe(STATIC_CREDIT_COSTS[buildVideoCreditModelIdentifier(P, 8, undefined, undefined, undefined, "1080p")])
-    expect(p.noRefPerSec).toBe(0)
-    expect(p.refPerSec).toBe(0)
-    expect(p.resolution).toBe("1080p")
+    })).rejects.toThrow(/magi-2 is not offered in Generate Video Pro/)
   })
 
-  it("a resolution it does not render is priced and rendered at 1080p", async () => {
-    const p = await computeGenerateVideoProPricing({
-      provider: P,
-      resolution: "720p",
-      durationSec: 23,
-      segmentDurations: [10, 8, 6],
-      renderMethod: "keyframes",
-      aspectRatio: "16:9",
-    })
-    expect(p.resolution).toBe("1080p")
-    expect(p.segmentCosts).toEqual([440, 360, 270])
-  })
-
-  it("the extend render is refused: MAGI-2 is keyframes only", async () => {
-    await expect(computeGenerateVideoProPricing({ provider: P, resolution: "1080p", durationSec: 30 })).rejects.toThrow(/renderMethod "keyframes" only/)
+  it("refuses the extend render the same way", async () => {
+    await expect(computeGenerateVideoProPricing({ provider: P, resolution: "1080p", durationSec: 30 })).rejects.toThrow(/not offered in Generate Video Pro/)
   })
 })
