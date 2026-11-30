@@ -500,6 +500,7 @@ export default function GalleryPage() {
                 {selectedItem.type === "image" ? (
                   <CachedImage src={selectedItem.outputUrl} alt="" className="max-w-full max-h-full object-contain" />
                 ) : selectedItem.type === "video" ? (
+                  // eslint-disable-next-line jsx-a11y/media-has-caption -- a video a user generated and shared to the gallery; no captions exist for it
                   <video key={selectedItem.id} src={selectedItem.outputUrl} controls autoPlay playsInline className="max-w-full max-h-full" />
                 ) : (
                   <div className="p-8 w-full">

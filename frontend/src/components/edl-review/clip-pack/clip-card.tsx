@@ -87,6 +87,7 @@ function Poster({ take, playing, label, onPlay }: { readonly take: SavedRenderIt
       <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-muted/60 px-2">
         <AudioLines aria-hidden className="h-6 w-6 text-muted-foreground" />
         {playing ? (
+          // eslint-disable-next-line jsx-a11y/media-has-caption -- a rendered audio clip of the user's recording; no captions exist for it
           <audio src={take.url} preload="none" controls autoPlay className="w-full" aria-label={label} />
         ) : (
           <button type="button" aria-label={label} onClick={onPlay} className="group flex h-9 w-9 items-center justify-center rounded-full bg-black/60 text-white transition-colors hover:bg-black/80">
@@ -97,6 +98,7 @@ function Poster({ take, playing, label, onPlay }: { readonly take: SavedRenderIt
     )
   }
   if (playing) {
+    // eslint-disable-next-line jsx-a11y/media-has-caption -- a rendered clip of the user's recording (captions, when on, are burned into the picture); no caption track exists for it
     return <video src={take.url} poster={take.thumbnailUrl} preload="none" controls autoPlay playsInline className="absolute inset-0 h-full w-full bg-black object-contain" />
   }
   return (

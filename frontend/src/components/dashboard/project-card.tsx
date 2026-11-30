@@ -139,7 +139,7 @@ export function ProjectCard({ project, onDelete, onRename, isOwn, showOwner, vie
           <p className="text-[11px] text-muted-foreground w-32 text-end hidden md:block flex-shrink-0">
             {formatDate(project.createdAt)}
           </p>
-          <div className="flex-shrink-0" onClick={(e) => e.preventDefault()}>
+          <div role="presentation" className="flex-shrink-0" onClick={(e) => e.preventDefault()}>
             {!readOnly && menuDropdown}
           </div>
         </Link>
@@ -223,6 +223,7 @@ export function ProjectCard({ project, onDelete, onRename, isOwn, showOwner, vie
                   handleRename()
                 }
               }}
+              // eslint-disable-next-line jsx-a11y/no-autofocus -- the dialog the user opened to rename the project
               autoFocus
             />
           </div>

@@ -96,7 +96,7 @@ export function GalleryView({
                     </span>
                     <div className="flex items-center justify-center h-24 rounded-lg bg-muted/30 text-muted-foreground">
                       {result.url && isVideoUrl(result.url) ? (
-                        <div className="relative w-full h-full cursor-pointer" onClick={() => onOpenMedia?.(node.id)}>
+                        <div role="presentation" className="relative w-full h-full cursor-pointer" onClick={() => onOpenMedia?.(node.id)}>
                           <video src={result.url} className="w-full h-full object-cover rounded-lg" muted playsInline />
                           <div className="absolute inset-0 flex items-center justify-center">
                             <div className="w-8 h-8 rounded-full bg-black/50 flex items-center justify-center">
@@ -223,7 +223,7 @@ function GalleryCard({
         </span>
         <StatusBadge status={status} />
       </div>
-      <div className="relative aspect-square rounded-lg overflow-hidden bg-muted/30 flex items-center justify-center" onClick={handleClick}>
+      <div role="presentation" className="relative aspect-square rounded-lg overflow-hidden bg-muted/30 flex items-center justify-center" onClick={handleClick}>
         {status === "running" ? (
           <div className="w-6 h-6 border-2 border-[#ff0073]/40 border-t-[#ff0073] rounded-full animate-spin" />
         ) : node.type === "social-media-format" ? (

@@ -10277,6 +10277,8 @@ export const en = {
   "present.swapSelections": "Swap selections",
   "present.selectTwoToCompare": "Select two items to compare",
   "present.fullscreenCompare": "Fullscreen compare",
+  "present.compareDivider": "Comparison divider",
+  "present.inputsWidth": "Inputs column width",
   "present.selectItemPlaceholder": "Select item...",
   "present.noContent": "No content",
   "present.runToSeeIO": "Run the workflow to see inputs & outputs",

@@ -53,6 +53,7 @@ export const PickerHeader = forwardRef<HTMLInputElement, PickerHeaderProps>(func
             onChange={(e) => onQuery(e.target.value)}
             placeholder={t("heygen.searchAvatarsByName", { total })}
             aria-label={t("heygen.searchAvatars")}
+            // eslint-disable-next-line jsx-a11y/no-autofocus -- the avatar picker the user opened; its search takes the first focus
             autoFocus
             className="min-w-0 flex-1 bg-transparent text-[13.5px] text-foreground placeholder:text-muted-foreground/70 outline-none [&::-webkit-search-cancel-button]:hidden"
           />

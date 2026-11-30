@@ -97,6 +97,8 @@ import { RichtextEditor } from "./richtext-editor"
 import { GroupCard } from "./group-card"
 import {
   HorizontalView,
+  SPLIT_MIN,
+  SPLIT_MAX,
   VerticalView,
   GalleryView,
   FullscreenView,
@@ -859,7 +861,7 @@ export function PresentationView({ mode, isOwner, onRun, onCancel, onNewRun, new
     const handleMouseMove = (ev: MouseEvent) => {
       if (!isDraggingDivider.current) return
       const ratio = Math.round(((ev.clientX - rect.left) / rect.width) * 100)
-      pendingClamped = Math.max(25, Math.min(75, ratio))
+      pendingClamped = Math.max(SPLIT_MIN, Math.min(SPLIT_MAX, ratio))
       if (rafId === null) rafId = requestAnimationFrame(flush)
     }
 
@@ -883,6 +885,10 @@ export function PresentationView({ mode, isOwner, onRun, onCancel, onNewRun, new
     document.addEventListener("mouseup", handleMouseUp)
     dividerCleanupRef.current = handleMouseUp
   }, [updatePresentationSettings])
+  const handleSplitRatioChange = useCallback(
+    (ratio: number) => updatePresentationSettings({ splitRatio: ratio }),
+    [updatePresentationSettings],
+  )
 
   // Drag-to-reorder
   const sensors = useSensors(
@@ -2012,6 +2018,7 @@ export function PresentationView({ mode, isOwner, onRun, onCancel, onNewRun, new
           splitRatio={splitRatio}
           containerRef={containerRef}
           handleDividerMouseDown={handleDividerMouseDown}
+          onSplitRatioChange={handleSplitRatioChange}
         />
       )}
       {viewMode === "vertical" && <VerticalView {...editableProps} />}

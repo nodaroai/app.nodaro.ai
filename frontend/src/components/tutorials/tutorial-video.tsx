@@ -78,6 +78,7 @@ export function TutorialVideo({
 
   return (
     <div className="tv" ref={wrapRef}>
+      {/* eslint-disable-next-line jsx-a11y/media-has-caption -- a clip a tutorial's workflow generated; no captions exist for it */}
       <video
         ref={videoRef}
         src={src}

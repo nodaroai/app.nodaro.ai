@@ -45,6 +45,7 @@ export function TutorialAudio({ src, label }: { src: string; label?: string }) {
 
   return (
     <div className="ta">
+      {/* eslint-disable-next-line jsx-a11y/media-has-caption -- a clip a tutorial's workflow generated; no captions exist for it */}
       <audio
         ref={audioRef}
         src={src}

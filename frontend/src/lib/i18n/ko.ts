@@ -9991,6 +9991,8 @@ export const ko: ChromeDict = {
   "present.swapSelections": "선택 항목 바꾸기",
   "present.selectTwoToCompare": "비교할 항목 2개를 선택하세요",
   "present.fullscreenCompare": "전체 화면 비교",
+  "present.compareDivider": "비교 구분선",
+  "present.inputsWidth": "입력 열 너비",
   "present.selectItemPlaceholder": "항목 선택…",
   "present.noContent": "콘텐츠 없음",
   "present.runToSeeIO": "워크플로를 실행하면 입력과 출력이 표시됩니다",

@@ -9991,6 +9991,8 @@ export const ptBR: ChromeDict = {
   "present.swapSelections": "Trocar seleções",
   "present.selectTwoToCompare": "Selecione dois itens para comparar",
   "present.fullscreenCompare": "Comparar em tela cheia",
+  "present.compareDivider": "Divisor da comparação",
+  "present.inputsWidth": "Largura da coluna de entradas",
   "present.selectItemPlaceholder": "Selecione um item…",
   "present.noContent": "Sem conteúdo",
   "present.runToSeeIO": "Execute o workflow para ver as entradas e saídas",

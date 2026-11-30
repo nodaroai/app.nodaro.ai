@@ -694,6 +694,7 @@ function TextTemplateCard({
                 "border-zinc-200 dark:border-zinc-700",
                 "focus:outline-none focus:ring-2 focus:ring-[#ff0073]/30 focus:border-[#ff0073]",
               )}
+              // eslint-disable-next-line jsx-a11y/no-autofocus -- the field appears when the user adds a template or presses Edit
               autoFocus
             />
           ) : (
@@ -952,6 +953,7 @@ function TemplateGroupCard({
               "border-zinc-200 dark:border-zinc-700",
               "focus:outline-none focus:ring-2 focus:ring-[#ff0073]/30 focus:border-[#ff0073]",
             )}
+            // eslint-disable-next-line jsx-a11y/no-autofocus -- the field appears when the user presses Edit
             autoFocus
           />
           {info.variables.length > 0 && (
@@ -1075,6 +1077,7 @@ function TemplateCard({
               "border-zinc-200 dark:border-zinc-700",
               "focus:outline-none focus:ring-2 focus:ring-[#ff0073]/30 focus:border-[#ff0073]",
             )}
+            // eslint-disable-next-line jsx-a11y/no-autofocus -- the field appears when the user presses Edit
             autoFocus
           />
           {info.variables.length > 0 && (

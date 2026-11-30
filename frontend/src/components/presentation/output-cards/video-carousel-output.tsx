@@ -18,6 +18,7 @@ export function VideoCarouselOutput({
       {/* Main video */}
       <div className="relative aspect-video rounded-lg overflow-hidden bg-black">
         {filtered[activeIndex] && (
+          // eslint-disable-next-line jsx-a11y/media-has-caption -- a video the run generated; no captions exist for it
           <video
             src={filtered[activeIndex]}
             controls

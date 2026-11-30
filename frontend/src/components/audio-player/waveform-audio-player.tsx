@@ -131,6 +131,7 @@ export function WaveformAudioPlayer({
   // Safety net: never leave audio unplayable.
   if (failed) {
     return (
+      // eslint-disable-next-line jsx-a11y/media-has-caption -- the audio this player plays (the user's own, generated, or a voice sample); no captions exist for it
       <audio
         src={url}
         crossOrigin="anonymous"

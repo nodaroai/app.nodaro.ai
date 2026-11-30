@@ -85,7 +85,6 @@ export function CachedImage({
   src,
   alt,
   className,
-  onClick,
   draggable,
   onError,
   onLoadDimensions,
@@ -202,7 +201,9 @@ export function CachedImage({
   // lightbox", so the hi-res should already be decoded by the time the
   // user actually clicks Enlarge. Skip when raw/full-view (the visible
   // image IS the hi-res already) or no onClick (no lightbox to optimize).
-  const shouldPrefetchOnHover = !raw && thumbnail && !!onClick && !!src
+  // A caller's onClick reaches the <img> through `...props`, beside the role and keys the
+  // caller gives it (a11y-dashboard-guard holds a clickable <CachedImage> to both).
+  const shouldPrefetchOnHover = !raw && thumbnail && !!props.onClick && !!src
   const handlePointerEnter = useCallback(() => {
     if (shouldPrefetchOnHover && src) prefetchFullSizeImage(src)
   }, [shouldPrefetchOnHover, src])
@@ -215,7 +216,6 @@ export function CachedImage({
       referrerPolicy={internal ? undefined : "no-referrer"}
       alt={alt}
       className={className}
-      onClick={onClick}
       onPointerEnter={shouldPrefetchOnHover ? handlePointerEnter : undefined}
       draggable={draggable}
       onLoad={(e) => {

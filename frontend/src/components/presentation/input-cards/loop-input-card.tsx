@@ -139,7 +139,7 @@ function RichMediaCell({
     return (
       <>
         {mimePrefix === "image/" && (
-          <div className="relative group rounded-lg overflow-hidden cursor-pointer" onClick={() => setPreviewOpen(true)}>
+          <div role="presentation" className="relative group rounded-lg overflow-hidden cursor-pointer" onClick={() => setPreviewOpen(true)}>
             <CachedImage
               src={value}
               alt={t("present.uploadAlt")}
@@ -150,7 +150,7 @@ function RichMediaCell({
           </div>
         )}
         {mimePrefix === "video/" && (
-          <div className="relative group rounded-lg overflow-hidden cursor-pointer" onClick={() => setPreviewOpen(true)}>
+          <div role="presentation" className="relative group rounded-lg overflow-hidden cursor-pointer" onClick={() => setPreviewOpen(true)}>
             <video
               src={value}
               className="w-full object-contain rounded-lg"

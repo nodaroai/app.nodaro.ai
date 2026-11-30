@@ -10186,6 +10186,8 @@ export const he: ChromeDict = {
   "present.swapSelections": "החלפת הבחירות",
   "present.selectTwoToCompare": "בחרו שני פריטים להשוואה",
   "present.fullscreenCompare": "השוואה במסך מלא",
+  "present.compareDivider": "קו ההשוואה",
+  "present.inputsWidth": "רוחב עמודת הקלטים",
   "present.selectItemPlaceholder": "בחרו פריט…",
   "present.noContent": "אין תוכן",
   "present.runToSeeIO": "הריצו את תהליך העבודה כדי לראות קלטים ופלטים",

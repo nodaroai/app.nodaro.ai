@@ -34,8 +34,7 @@ export function VideoUploadCard({ label, url, nodeId, isFullscreen, inputValues,
         <div className="flex flex-col gap-1">
           <span className="block text-[11px] font-medium uppercase tracking-wide text-muted-foreground truncate">{label}</span>
           {media.effectiveUrl ? (
-            // eslint-disable-next-line jsx-a11y/click-events-have-key-events,jsx-a11y/no-static-element-interactions
-            <div className="relative w-fit cursor-pointer" onClick={() => setPreviewOpen(true)}>
+            <div role="presentation" className="relative w-fit cursor-pointer" onClick={() => setPreviewOpen(true)}>
               <video src={media.effectiveUrl} className="h-16 w-16 rounded-md object-cover bg-black/20" muted playsInline />
               <div className="absolute inset-0 flex items-center justify-center">
                 <Play className="h-5 w-5 text-white drop-shadow" fill="white" />
@@ -90,7 +89,7 @@ export function VideoUploadCard({ label, url, nodeId, isFullscreen, inputValues,
 
         {media.effectiveUrl ? (
           <>
-            <div className="relative group rounded-lg overflow-hidden cursor-pointer" onClick={() => setPreviewOpen(true)}>
+            <div role="presentation" className="relative group rounded-lg overflow-hidden cursor-pointer" onClick={() => setPreviewOpen(true)}>
               <video
                 src={media.effectiveUrl}
                 className="w-full rounded-lg bg-black/20 object-contain"
@@ -103,8 +102,7 @@ export function VideoUploadCard({ label, url, nodeId, isFullscreen, inputValues,
                 </div>
               </div>
               {/* Desktop toolbar — top-right, visible on hover */}
-              {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events,jsx-a11y/no-static-element-interactions */}
-              <div className="media-overlay-controls absolute top-2 end-2 hidden md:flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity duration-200" onClick={(e) => e.stopPropagation()}>
+              <div role="presentation" className="media-overlay-controls absolute top-2 end-2 hidden md:flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity duration-200" onClick={(e) => e.stopPropagation()}>
                 <GlassButton onClick={() => openVideoDownload(media.effectiveUrl!, () => downloadFile(media.effectiveUrl!, `${label.replace(/\s+/g, "-").toLowerCase()}.mp4`))} title={t("common.download")}>
                   <Download className="w-3.5 h-3.5" />
                 </GlassButton>

@@ -111,6 +111,7 @@ export function DiscardFramingDialog({ open, onKeep, onDiscard }: { readonly ope
           <AlertDialogDescription>{t("speakerView.framing.discardBody")}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
+          {/* eslint-disable-next-line jsx-a11y/no-autofocus -- the question the user's Close opened over unsaved framing; Keep editing is the safe first focus */}
           <AlertDialogCancel autoFocus onClick={onKeep}>{t("speakerView.framing.keepEditing")}</AlertDialogCancel>
           <AlertDialogAction onClick={onDiscard}>{t("speakerView.framing.discard")}</AlertDialogAction>
         </AlertDialogFooter>

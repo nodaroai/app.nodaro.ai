@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState, type ReactNode } from "react"
+import { useId, useMemo, useState, type ReactNode } from "react"
 import { Filter, Search } from "lucide-react"
 import {
   Dialog,
@@ -170,6 +170,7 @@ function RestrictChecklistDialog({
   const [query, setQuery] = useState("")
   const t = useT()
   const localizePickerLabel = useLocalizePickerLabel()
+  const idPrefix = useId()
 
   const allIds = useMemo(() => entries.map((e) => e.id), [entries])
 
@@ -294,15 +295,18 @@ function RestrictChecklistDialog({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
                   {group.entries.map((e) => {
                     const isChecked = checked.has(e.id)
+                    const checkboxId = `${idPrefix}-${e.id}`
                     return (
                       <label
                         key={e.id}
+                        htmlFor={checkboxId}
                         className={cn(
                           "flex items-start gap-2 px-2 py-1.5 rounded cursor-pointer hover:bg-accent/50 transition-colors",
                           isChecked && "bg-[#ff0073]/5",
                         )}
                       >
                         <Checkbox
+                          id={checkboxId}
                           checked={isChecked}
                           onCheckedChange={() => toggle(e.id)}
                           className="mt-0.5"

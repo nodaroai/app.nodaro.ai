@@ -313,6 +313,7 @@ export function VideoPlayerDialog({
                   title={video.title}
                 />
               ) : (
+                // eslint-disable-next-line jsx-a11y/media-has-caption -- a tutorial video; the tutorial record has no caption file for it
                 <video
                   src={video.videoUrl}
                   controls

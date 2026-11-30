@@ -9991,6 +9991,8 @@ export const es: ChromeDict = {
   "present.swapSelections": "Intercambiar selecciones",
   "present.selectTwoToCompare": "Selecciona dos elementos para comparar",
   "present.fullscreenCompare": "Comparar en pantalla completa",
+  "present.compareDivider": "Divisor de la comparación",
+  "present.inputsWidth": "Ancho de la columna de entradas",
   "present.selectItemPlaceholder": "Selecciona un elemento…",
   "present.noContent": "Sin contenido",
   "present.runToSeeIO": "Ejecuta el flujo de trabajo para ver las entradas y salidas",

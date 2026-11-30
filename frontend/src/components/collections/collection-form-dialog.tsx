@@ -58,6 +58,7 @@ export function CollectionFormDialog({
               onChange={(e) => setName(e.target.value)}
               placeholder={t("collections.namePlaceholder")}
               maxLength={COLLECTION_NAME_MAX}
+              // eslint-disable-next-line jsx-a11y/no-autofocus -- the dialog the user opened to create or edit a collection
               autoFocus
               dir="auto"
             />

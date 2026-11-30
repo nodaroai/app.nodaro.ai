@@ -256,6 +256,7 @@ export function FullscreenView({
             className="max-w-[90vw] sm:max-w-[80vw] max-h-[70vh] rounded-xl object-contain"
           />
         ) : current.mediaType === "video" && current.url ? (
+          // eslint-disable-next-line jsx-a11y/media-has-caption -- a video the run generated; no captions exist for it
           <video
             key={`${current.nodeId}:${safeIndex}`}
             src={current.url}

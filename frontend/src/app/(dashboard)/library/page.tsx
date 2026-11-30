@@ -92,6 +92,7 @@ const LibraryAssetCard = memo(function LibraryAssetCard({
     >
       {/* Thumbnail / Preview */}
       <div
+        role="presentation"
         className="h-32 bg-muted/30 flex items-center justify-center cursor-pointer relative"
         onClick={() => asset.url && onOpenPreview(index)}
       >

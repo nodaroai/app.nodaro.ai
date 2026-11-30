@@ -9991,6 +9991,8 @@ export const ja: ChromeDict = {
   "present.swapSelections": "選択を入れ替え",
   "present.selectTwoToCompare": "比較する項目を 2 つ選択してください",
   "present.fullscreenCompare": "全画面で比較",
+  "present.compareDivider": "比較の境界線",
+  "present.inputsWidth": "入力列の幅",
   "present.selectItemPlaceholder": "項目を選択…",
   "present.noContent": "コンテンツがありません",
   "present.runToSeeIO": "ワークフローを実行すると、入力と出力が表示されます",

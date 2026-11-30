@@ -49,10 +49,12 @@ function Media({ testId, url, medium, poster, binding, shown }: {
     return (
       <>
         {shown && <AudioLines aria-hidden className="absolute inset-0 m-auto h-10 w-10 text-white/50" />}
+        {/* eslint-disable-next-line jsx-a11y/media-has-caption -- the user's recording or its rendered cut; its word-timed transcript is the pane beside the player, and no caption file exists for it */}
         <audio key={url} data-testid={testId} src={url} preload="metadata" className={hidden} {...binding} />
       </>
     )
   }
+  // eslint-disable-next-line jsx-a11y/media-has-caption -- the user's recording or its rendered cut; its word-timed transcript is the pane beside the player, and no caption file exists for it
   return <video key={url} data-testid={testId} src={url} poster={poster} preload="metadata" playsInline className={cn(MEDIA, hidden)} {...binding} />
 }
 
