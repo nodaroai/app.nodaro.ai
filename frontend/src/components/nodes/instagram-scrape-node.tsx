@@ -129,6 +129,7 @@ function RunningSkeleton() {
 
 function FeaturedVideo({ src, poster }: { readonly src: string; readonly poster: string | null }) {
   return (
+    // eslint-disable-next-line jsx-a11y/media-has-caption -- a scraped Instagram post's video; no captions exist for it
     <video
       src={getVideoProxyUrl(src)}
       poster={poster ?? undefined}

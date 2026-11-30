@@ -78,6 +78,7 @@ export function AiAvatarScriptModal({
 
         <div className="px-4 py-3 flex flex-col gap-2">
           <Textarea
+            // eslint-disable-next-line jsx-a11y/no-autofocus -- the script dialog opens when the user chooses to edit the script
             autoFocus
             value={draft}
             onChange={(e) => setDraft(e.target.value)}

@@ -219,6 +219,7 @@ function GroupNodeComponent({ id, data, selected, height }: NodeProps) {
         />
         {editing ? (
           <input
+            // eslint-disable-next-line jsx-a11y/no-autofocus -- the rename field opens when the user chooses to rename the group
             autoFocus
             value={labelDraft}
             onChange={(e) => setLabelDraft(e.target.value)}
@@ -239,7 +240,21 @@ function GroupNodeComponent({ id, data, selected, height }: NodeProps) {
         ) : (
           <span
             className={`truncate cursor-text transition-colors ${tint ? "" : "hover:text-foreground dark:hover:text-white/90"}`}
+            // A mouse renames by double-click (its single click still selects
+            // the group); the keyboard by Enter or Space, and so does a click
+            // with no mouse behind it (detail 0, e.g. a screen reader's).
+            role="button"
+            tabIndex={0}
             onDoubleClick={enterEditMode}
+            onClick={(e) => { if (e.detail === 0) enterEditMode() }}
+            onKeyDown={(e) => {
+              if (e.target !== e.currentTarget) return
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault()
+                e.stopPropagation()
+                enterEditMode()
+              }
+            }}
             onMouseDown={(e) => e.stopPropagation()}
             title={t("node.doubleClickToRename")}
           >

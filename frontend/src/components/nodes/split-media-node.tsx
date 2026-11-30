@@ -79,14 +79,15 @@ function SplitMediaNodeComponent({ id, data, selected }: NodeProps) {
               {showDetails && (
                 <div className="flex flex-col gap-2 max-h-48 overflow-y-auto pr-1">
                   {audioChunks.map((url, i) => (
-                    <div key={`a-${i}`} className="flex flex-col gap-0.5" onClick={(e) => e.stopPropagation()}>
+                    <div role="presentation" key={`a-${i}`} className="flex flex-col gap-0.5" onClick={(e) => e.stopPropagation()}>
                       <span className="text-[11px] text-muted-foreground">{t("proccfg.chunk", { n: i + 1 })}</span>
                       <WaveformAudioPlayer url={url} variant="mini" isInsideCanvas className="w-full" />
                     </div>
                   ))}
                   {videoChunks.map((url, i) => (
-                    <div key={`v-${i}`} className="flex flex-col gap-0.5" onClick={(e) => e.stopPropagation()}>
+                    <div role="presentation" key={`v-${i}`} className="flex flex-col gap-0.5" onClick={(e) => e.stopPropagation()}>
                       <span className="text-[11px] text-muted-foreground">{t("node.videoChunk")} {i + 1}</span>
+                      {/* eslint-disable-next-line jsx-a11y/media-has-caption -- a chunk of the user's split video; no captions exist for it */}
                       <video controls src={url} className="w-full rounded" style={{ maxHeight: '60px' }} />
                     </div>
                   ))}

@@ -791,11 +791,13 @@ function SortableConnectionRow(
           //
           // PROP ORDER: spread `attributes` FIRST so our explicit
           // `aria-label` (with the position number) wins over any future
-          // generic aria-label dnd-kit might ship in attributes.
+          // generic aria-label dnd-kit might ship in attributes. `role` is
+          // dnd-kit's own default, written out so the a11y lint sees a button.
           <span
             ref={setActivatorNodeRef}
             {...attributes}
             {...listeners}
+            role="button"
             tabIndex={isTabStop ? 0 : -1}
             onFocus={() => onGripFocus(edgeId)}
             aria-label={t("handle.dragToReorder", { n: position })}

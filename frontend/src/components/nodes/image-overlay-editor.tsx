@@ -224,7 +224,7 @@ export function ImageOverlayEditor({ nodeId, open, onOpenChange, initialSelected
                     onDelete={hasContent(i) ? () => deleteLayer(i) : undefined}
                   />
                 ))}
-                <li className="flex items-center gap-2 px-2 py-2 text-xs text-muted-foreground rounded-md" aria-disabled>
+                <li className="flex items-center gap-2 px-2 py-2 text-xs text-muted-foreground rounded-md">
                   <span className="w-9 h-7 rounded bg-muted/60 flex items-center justify-center shrink-0"><ImageIcon className="w-3.5 h-3.5" aria-hidden /></span>
                   <span className="flex-1 min-w-0">
                     <span className="block text-[11px] font-semibold uppercase tracking-wide">{t("overlayEditor.tag.base")}</span>

@@ -7,6 +7,7 @@ export function ProClipDownloads({ clips, inline = false }: { clips?: readonly D
   const t = useT()
   if (!clips?.length) return null
   return (
+    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- not a control: the click only keeps the node from taking it; the summary and the links are the controls
     <details className={`nodrag nowheel nopan rounded-md bg-background/95 px-2 py-1 text-xs shadow ${inline ? "" : "absolute bottom-10 left-2 z-20 max-w-[90%]"}`} onClick={event => event.stopPropagation()}>
       <summary className="cursor-pointer">{t("node.downloadSeparateClips", { n: clips.length })}</summary>
       <div className="max-h-36 overflow-auto">
