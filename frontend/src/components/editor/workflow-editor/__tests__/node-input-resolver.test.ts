@@ -14,23 +14,8 @@ vi.mock("@/lib/prompt-builder", () => ({
 }))
 
 import { resolveNodeInputs, resolveEdgeValuesForTableColumn, extractNodeOutputAsList, getListInputForNode, resolveLoopColumnValues, VIDEO_OUTPUT_NODE_TYPES } from "../node-input-resolver"
-import type { WorkflowNode } from "@/types/nodes"
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-function makeNode(
-  id: string,
-  type: string,
-  data: Record<string, unknown> = {},
-): any {
-  return { id, type, data: { label: type, ...data }, position: { x: 0, y: 0 } }
-}
-
-function makeEdge(source: string, target: string): any {
-  return { id: `${source}->${target}`, source, target }
-}
+import type { SceneNodeType, WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { workflowNode as makeNode, workflowEdge as makeEdge } from "@/test-utils/typed-mocks"
 
 // ---------------------------------------------------------------------------
 // resolveNodeInputs
@@ -42,7 +27,7 @@ function makeEdge(source: string, target: string): any {
 // Upscale Video node's own `kieTaskId` is the task it works ON: never handed on.
 describe("resolveNodeInputs — the upstream task", () => {
   const clip = "http://clip.mp4"
-  const inputsOf = (src: any, target: any) => resolveNodeInputs(target, [src, target], [makeEdge(src.id, target.id)])
+  const inputsOf = (src: WorkflowNode, target: WorkflowNode) => resolveNodeInputs(target, [src, target], [makeEdge(src.id, target.id)])
 
   it("hands a generation's task to the node that works on that model's task", () => {
     expect(inputsOf(makeNode("g", "generate-video", { provider: "grok-i2v", generatedVideoUrl: clip, kieTaskId: "task-grok" }), makeNode("x", "extend-video", { provider: "grok-extend" })).kieTaskId).toBe("task-grok")
@@ -133,7 +118,7 @@ describe("resolveNodeInputs", () => {
     const target = makeNode("t1", "generate-image")
     const edges = [{ id: "c1->t1", source: "c1", target: "t1", sourceHandle: "image" }]
 
-    const inputs = resolveNodeInputs(target, [char, target], edges as never)
+    const inputs = resolveNodeInputs(target, [char, target], edges)
     expect(inputs.referenceImageUrls).toContain("http://char.png") // the image still flows
     expect(inputs.attachToCharacterId).toBeUndefined() // no identity attach
     expect(inputs.injectCharacterContext).toBeUndefined() // no identity injection
@@ -148,7 +133,7 @@ describe("resolveNodeInputs", () => {
     const target = makeNode("t1", "generate-image")
     const edges = [{ id: "c1->t1", source: "c1", target: "t1", sourceHandle: "characterRef" }]
 
-    const inputs = resolveNodeInputs(target, [char, target], edges as never)
+    const inputs = resolveNodeInputs(target, [char, target], edges)
     expect(inputs.attachToCharacterId).toBe("db-1")
     expect(inputs.injectCharacterContext).toBe(true)
   })
@@ -335,14 +320,14 @@ describe("resolveNodeInputs", () => {
   })
 
   it("a video render wired into Mix Audio is a track (parity with the backend)", () => {
-    const cut = { id: "cut", type: "apply-edl", position: { x: 0, y: 0 }, data: { label: "Cut", output: "video", generatedVideoUrl: "https://r2/cut.mp4", fieldMappings: {} } }
-    const bed = { id: "bed", type: "upload-audio", position: { x: 0, y: 0 }, data: { label: "Bed", url: "https://r2/bed.mp3", assetId: "", fieldMappings: {} } }
-    const mix = { id: "mix", type: "mix-audio", position: { x: 0, y: 0 }, data: { label: "Mix", trackCount: 2, trackVolumes: {}, fieldMappings: {} } }
+    const cut = makeNode("cut", "apply-edl", { label: "Cut", output: "video", generatedVideoUrl: "https://r2/cut.mp4", fieldMappings: {} })
+    const bed = makeNode("bed", "upload-audio", { label: "Bed", url: "https://r2/bed.mp3", assetId: "", fieldMappings: {} })
+    const mix = makeNode("mix", "mix-audio", { label: "Mix", trackCount: 2, trackVolumes: {}, fieldMappings: {} })
     const edges = [
       { id: "e1", source: "cut", target: "mix", sourceHandle: "media", targetHandle: "in" },
       { id: "e2", source: "bed", target: "mix", sourceHandle: "audio", targetHandle: "in" },
     ]
-    const inputs = resolveNodeInputs(mix as never, [cut, bed, mix] as never, edges as never)
+    const inputs = resolveNodeInputs(mix, [cut, bed, mix], edges)
     expect(inputs.audioUrlsWithSourceIds).toEqual([
       { nodeId: "cut", url: "https://r2/cut.mp4" },
       { nodeId: "bed", url: "https://r2/bed.mp3" },
@@ -350,37 +335,37 @@ describe("resolveNodeInputs", () => {
     expect(inputs.videoUrl).toBeUndefined()
   })
 
-  it.each(["voice-changer", "voice-changer-pro", "dubbing"])(
+  it.each<SceneNodeType>(["voice-changer", "voice-changer-pro", "dubbing"])(
     "a %s video wired into Mix Audio is a track (parity with the backend), and still the video of a Merge",
     (type) => {
-      const vc = { id: "vc", type, position: { x: 0, y: 0 }, data: { label: "VC", generatedVideoUrl: "https://r2/vc.mp4", generatedAudioUrl: "https://r2/vc.mp3", fieldMappings: {} } }
-      const bed = { id: "bed", type: "upload-audio", position: { x: 0, y: 0 }, data: { label: "Bed", url: "https://r2/bed.mp3", assetId: "", fieldMappings: {} } }
-      const mix = { id: "mix", type: "mix-audio", position: { x: 0, y: 0 }, data: { label: "Mix", trackCount: 2, trackVolumes: {}, fieldMappings: {} } }
+      const vc = makeNode("vc", type, { label: "VC", generatedVideoUrl: "https://r2/vc.mp4", generatedAudioUrl: "https://r2/vc.mp3", fieldMappings: {} })
+      const bed = makeNode("bed", "upload-audio", { label: "Bed", url: "https://r2/bed.mp3", assetId: "", fieldMappings: {} })
+      const mix = makeNode("mix", "mix-audio", { label: "Mix", trackCount: 2, trackVolumes: {}, fieldMappings: {} })
       const edges = [
         { id: "e1", source: "vc", target: "mix", sourceHandle: "video", targetHandle: "in" },
         { id: "e2", source: "bed", target: "mix", sourceHandle: "audio", targetHandle: "in" },
       ]
-      const inputs = resolveNodeInputs(mix as never, [vc, bed, mix] as never, edges as never)
+      const inputs = resolveNodeInputs(mix, [vc, bed, mix], edges)
       expect(inputs.audioUrlsWithSourceIds).toEqual([
         { nodeId: "vc", url: "https://r2/vc.mp4" },
         { nodeId: "bed", url: "https://r2/bed.mp3" },
       ])
       expect(inputs.videoUrl).toBeUndefined()
-      const merge = { id: "merge", type: "merge-video-audio", position: { x: 0, y: 0 }, data: { label: "Merge", fieldMappings: {} } }
-      const m = resolveNodeInputs(merge as never, [vc, merge] as never, [{ id: "e3", source: "vc", target: "merge", sourceHandle: "video", targetHandle: "video" }] as never)
+      const merge = makeNode("merge", "merge-video-audio", { label: "Merge", fieldMappings: {} })
+      const m = resolveNodeInputs(merge, [vc, merge], [{ id: "e3", source: "vc", target: "merge", sourceHandle: "video", targetHandle: "video" }])
       expect(m.videoUrl).toBe("https://r2/vc.mp4")
     },
   )
 
   it("an uploaded video wired into Mix Audio is a track (parity with the backend)", () => {
-    const rec = { id: "rec", type: "upload-video", position: { x: 0, y: 0 }, data: { label: "Rec", url: "https://r2/rec.mp4", assetId: "", fieldMappings: {} } }
-    const bed = { id: "bed", type: "upload-audio", position: { x: 0, y: 0 }, data: { label: "Bed", url: "https://r2/bed.mp3", assetId: "", fieldMappings: {} } }
-    const mix = { id: "mix", type: "mix-audio", position: { x: 0, y: 0 }, data: { label: "Mix", trackCount: 2, trackVolumes: {}, fieldMappings: {} } }
+    const rec = makeNode("rec", "upload-video", { label: "Rec", url: "https://r2/rec.mp4", assetId: "", fieldMappings: {} })
+    const bed = makeNode("bed", "upload-audio", { label: "Bed", url: "https://r2/bed.mp3", assetId: "", fieldMappings: {} })
+    const mix = makeNode("mix", "mix-audio", { label: "Mix", trackCount: 2, trackVolumes: {}, fieldMappings: {} })
     const edges = [
       { id: "e1", source: "rec", target: "mix", sourceHandle: "video", targetHandle: "in" },
       { id: "e2", source: "bed", target: "mix", sourceHandle: "audio", targetHandle: "in" },
     ]
-    const inputs = resolveNodeInputs(mix as never, [rec, bed, mix] as never, edges as never)
+    const inputs = resolveNodeInputs(mix, [rec, bed, mix], edges)
     expect(inputs.audioUrlsWithSourceIds).toEqual([
       { nodeId: "rec", url: "https://r2/rec.mp4" },
       { nodeId: "bed", url: "https://r2/bed.mp3" },
@@ -491,7 +476,8 @@ describe("resolveNodeInputs", () => {
   })
 
   it("resolves ai-writer output as prompt", () => {
-    const writer = makeNode("w1", "ai-writer", {
+    // Deliberately not a SceneNodeType: "ai-writer" is retired, but saved workflows still carry it.
+    const writer = makeNode("w1", "ai-writer" as unknown as SceneNodeType, {
       generatedText: "A dramatic story",
     })
     const target = makeNode("t1", "generate-image")
@@ -915,7 +901,7 @@ describe("resolveNodeInputs — generate-video typed handle routing", () => {
       sourceHandle: null, targetHandle: "imageReferences",
     }]
 
-    const inputs = resolveNodeInputs(target, [src, target], edges as any)
+    const inputs = resolveNodeInputs(target, [src, target], edges)
     expect(inputs.referenceImageUrls).toEqual(["https://ref.png"])
   })
 
@@ -930,7 +916,7 @@ describe("resolveNodeInputs — generate-video typed handle routing", () => {
       sourceHandle: null, targetHandle: "videoReferences",
     }]
 
-    const inputs = resolveNodeInputs(target, [src, target], edges as any)
+    const inputs = resolveNodeInputs(target, [src, target], edges)
     expect(inputs.referenceVideoUrls).toEqual(["https://ref.mp4"])
   })
 
@@ -945,7 +931,7 @@ describe("resolveNodeInputs — generate-video typed handle routing", () => {
       sourceHandle: null, targetHandle: "audioReferences",
     }]
 
-    const inputs = resolveNodeInputs(target, [src, target], edges as any)
+    const inputs = resolveNodeInputs(target, [src, target], edges)
     expect(inputs.referenceAudioUrls).toEqual(["https://ref.mp3"])
   })
 
@@ -963,7 +949,7 @@ describe("resolveNodeInputs — generate-video typed handle routing", () => {
       sourceHandle: null, targetHandle: "negative",
     }]
 
-    const inputs = resolveNodeInputs(target, [src, target], edges as any)
+    const inputs = resolveNodeInputs(target, [src, target], edges)
     expect(inputs.negativePrompt).toBe("blurry, low quality")
     expect(inputs.prompt).toBeUndefined()
   })
@@ -981,20 +967,16 @@ describe("resolveNodeInputs — generate-video typed handle routing", () => {
       sourceHandle: null, targetHandle: "references",
     }]
 
-    const inputs = resolveNodeInputs(target, [src, target], edges as any)
+    const inputs = resolveNodeInputs(target, [src, target], edges)
     expect(inputs.referenceImageUrls).toEqual(["https://legacy.png"])
   })
 })
 
 describe("extractNodeOutputAsList", () => {
   it("extractNodeOutputAsList returns single-item generatedResults (no 2+ guard)", () => {
-    const node = {
-      id: "n1",
-      type: "generate-image",
-      data: {
-        generatedResults: [{ url: "https://cdn/img1.png" }],
-      },
-    } as unknown as WorkflowNode
+    const node = makeNode("n1", "generate-image", {
+      generatedResults: [{ url: "https://cdn/img1.png" }],
+    })
     const result = extractNodeOutputAsList(node)
     expect(result).toEqual(["https://cdn/img1.png"])
   })
@@ -1035,7 +1017,7 @@ describe("getListInputForNode (consumption: llm-chat items fan-out)", () => {
     const edges = [
       { id: "llm1->g1", source: "llm1", target: "g1", sourceHandle: "items", targetHandle: "prompt" },
     ]
-    const items = getListInputForNode(target as WorkflowNode, [llm, target] as WorkflowNode[], edges as any)
+    const items = getListInputForNode(target, [llm, target], edges)
     expect(items).toEqual(["prompt one", "prompt two", "prompt three"])
   })
 
@@ -1049,7 +1031,7 @@ describe("getListInputForNode (consumption: llm-chat items fan-out)", () => {
     const edges = [
       { id: "llm1->g1", source: "llm1", target: "g1", sourceHandle: "text", targetHandle: "prompt" },
     ]
-    const items = getListInputForNode(target as WorkflowNode, [llm, target] as WorkflowNode[], edges as any)
+    const items = getListInputForNode(target, [llm, target], edges)
     expect(items).toBeUndefined()
   })
 })
@@ -1097,10 +1079,10 @@ describe("resolveEdgeValuesForTableColumn (UI display helper)", () => {
     }
     const columns = [{ id: "c1", handleId: "col_c1", type: "text" as const }]
     const vals = resolveEdgeValuesForTableColumn(
-      edge as any,
-      splitNode as any,
-      [edge] as any,
-      [splitNode] as any,
+      edge,
+      splitNode,
+      [edge],
+      [splitNode],
       columns,
     )
     expect(vals).toEqual([
@@ -1129,10 +1111,10 @@ describe("resolveEdgeValuesForTableColumn (UI display helper)", () => {
     }
     const columns = [{ id: "c1", handleId: "col_c1", type: "text" as const, splitDelimiter: "," }]
     const vals = resolveEdgeValuesForTableColumn(
-      edge as any,
-      llm as any,
-      [edge] as any,
-      [llm] as any,
+      edge,
+      llm,
+      [edge],
+      [llm],
       columns,
     )
     expect(vals).toEqual(["alpha", "bravo", "charlie"])
@@ -1151,10 +1133,10 @@ describe("resolveEdgeValuesForTableColumn (UI display helper)", () => {
     }
     const columns = [{ id: "c1", handleId: "col_c1", type: "text" as const, splitDelimiter: "|" }]
     const vals = resolveEdgeValuesForTableColumn(
-      edge as any,
-      llm as any,
-      [edge] as any,
-      [llm] as any,
+      edge,
+      llm,
+      [edge],
+      [llm],
       columns,
     )
     expect(vals).toEqual(["first", "second", "third"])
@@ -1173,10 +1155,10 @@ describe("resolveEdgeValuesForTableColumn (UI display helper)", () => {
     }
     const columns = [{ id: "c1", handleId: "col_c1", type: "text" as const, splitDelimiter: ";" }]
     const vals = resolveEdgeValuesForTableColumn(
-      edge as any,
-      llm as any,
-      [edge] as any,
-      [llm] as any,
+      edge,
+      llm,
+      [edge],
+      [llm],
       columns,
     )
     expect(vals).toEqual(["x", "y", "z"])
@@ -1197,10 +1179,10 @@ describe("resolveEdgeValuesForTableColumn (UI display helper)", () => {
     }
     const columns = [{ id: "c1", handleId: "col_c1", type: "text" as const }]
     const vals = resolveEdgeValuesForTableColumn(
-      edge as any,
-      split as any,
-      [edge] as any,
-      [split] as any,
+      edge,
+      split,
+      [edge],
+      [split],
       columns,
     )
     expect(vals).toEqual(["one\ntwo"])
@@ -1234,10 +1216,10 @@ describe("List consumption: llm-chat items handle fans out over ===NEXT=== split
       },
     ]
     const vals = resolveLoopColumnValues(
-      list as any,
+      list,
       "col_a",
-      edges as any,
-      [llm, list] as any,
+      edges,
+      [llm, list],
     )
     expect(vals).toEqual(["p1", "p2", "p3"])
   })
@@ -1261,10 +1243,10 @@ describe("List consumption: llm-chat items handle fans out over ===NEXT=== split
       },
     ]
     const vals = resolveLoopColumnValues(
-      list as any,
+      list,
       "col_a",
-      edges as any,
-      [llm, list] as any,
+      edges,
+      [llm, list],
     )
     expect(vals).toEqual(["p1", "p2", "p3"])
   })
@@ -1282,10 +1264,10 @@ describe("List consumption: llm-chat items handle fans out over ===NEXT=== split
     }
     const columns = [{ id: "c1", handleId: "col_a", type: "text" as const }]
     const vals = resolveEdgeValuesForTableColumn(
-      edge as any,
-      llm as any,
-      [edge] as any,
-      [llm] as any,
+      edge,
+      llm,
+      [edge],
+      [llm],
       columns,
     )
     expect(vals).toEqual(["p1", "p2", "p3"])
@@ -1307,10 +1289,10 @@ describe("List consumption: llm-chat items handle fans out over ===NEXT=== split
     }
     const columns = [{ id: "c1", handleId: "col_a", type: "text" as const, splitDelimiter: "," }]
     const vals = resolveEdgeValuesForTableColumn(
-      edge as any,
-      llm as any,
-      [edge] as any,
-      [llm] as any,
+      edge,
+      llm,
+      [edge],
+      [llm],
       columns,
     )
     expect(vals).toEqual(["a, b, c", "d, e", "f"])
@@ -1344,10 +1326,10 @@ describe("List consumption: llm-chat items handle fans out over ===NEXT=== split
         data: { outputMode: "each" },
       },
     ]
-    const nodes = [llm, list, target] as any
-    expect(resolveNodeInputs(target as any, nodes, edges as any, 0).prompt).toBe("p1")
-    expect(resolveNodeInputs(target as any, nodes, edges as any, 1).prompt).toBe("p2")
-    expect(resolveNodeInputs(target as any, nodes, edges as any, 2).prompt).toBe("p3")
+    const nodes = [llm, list, target]
+    expect(resolveNodeInputs(target, nodes, edges, 0).prompt).toBe("p1")
+    expect(resolveNodeInputs(target, nodes, edges, 1).prompt).toBe("p2")
+    expect(resolveNodeInputs(target, nodes, edges, 2).prompt).toBe("p3")
   })
 
   it("resolveNodeInputs: items → llm-chat consumer per-iteration value picks the i-th split item", () => {
@@ -1369,21 +1351,16 @@ describe("List consumption: llm-chat items handle fans out over ===NEXT=== split
         data: { outputMode: "each" },
       },
     ]
-    const nodes = [upstream, target] as any
-    expect(resolveNodeInputs(target as any, nodes, edges as any, 0).prompt).toBe("p1")
-    expect(resolveNodeInputs(target as any, nodes, edges as any, 1).prompt).toBe("p2")
-    expect(resolveNodeInputs(target as any, nodes, edges as any, 2).prompt).toBe("p3")
+    const nodes = [upstream, target]
+    expect(resolveNodeInputs(target, nodes, edges, 0).prompt).toBe("p1")
+    expect(resolveNodeInputs(target, nodes, edges, 1).prompt).toBe("p2")
+    expect(resolveNodeInputs(target, nodes, edges, 2).prompt).toBe("p3")
   })
 })
 
 describe("extractNodeOutputAsList — transcribe dual text+json handle (FE/BE list-collector parity)", () => {
   const transcript = { version: 1, words: [{ text: "hi", startMs: 0, endMs: 100 }] }
-  const node = {
-    id: "t1",
-    type: "transcribe",
-    position: { x: 0, y: 0 },
-    data: { generatedJson: transcript, generatedResults: [{ text: "hi there", transcript }] },
-  } as unknown as WorkflowNode
+  const node = makeNode("t1", "transcribe", { generatedJson: transcript, generatedResults: [{ text: "hi there", transcript }] })
 
   it("json handle → one stringified Transcript item (matches backend collectItemsForEdge)", () => {
     expect(extractNodeOutputAsList(node, "json")).toEqual([JSON.stringify(transcript)])
@@ -1415,7 +1392,7 @@ describe("resolveNodeInputs — video-to-video reference handles", () => {
       { id: "s2->t1", source: "s2", target: "t1", sourceHandle: null, targetHandle: "imageReferences" },
     ]
 
-    const inputs = resolveNodeInputs(target, [a, b, target], edges as any)
+    const inputs = resolveNodeInputs(target, [a, b, target], edges)
     expect(inputs.referenceImageUrls).toEqual(["https://a.png", "https://b.png"])
   })
 
@@ -1430,7 +1407,7 @@ describe("resolveNodeInputs — video-to-video reference handles", () => {
       sourceHandle: null, targetHandle: "audioReferences",
     }]
 
-    const inputs = resolveNodeInputs(target, [src, target], edges as any)
+    const inputs = resolveNodeInputs(target, [src, target], edges)
     expect(inputs.referenceAudioUrls).toEqual(["https://ref.mp3"])
   })
 })
@@ -1455,7 +1432,7 @@ describe("resolveNodeInputs — video-overlay", () => {
     const inputs = resolveNodeInputs(
       target,
       [base, l1, l3, plan, target],
-      [edge("b", "video"), edge("l1", "overlay"), edge("l3", "overlay3"), edge("p", "layerPlan")] as any,
+      [edge("b", "video"), edge("l1", "overlay"), edge("l3", "overlay3"), edge("p", "layerPlan")],
     )
     expect(inputs.videoUrl).toBe("https://x/base.mp4")
     expect(inputs.overlayImageUrls).toEqual(["https://x/card1.png", undefined, "https://x/card3.png"])
@@ -1468,7 +1445,7 @@ describe("resolveNodeInputs — video-overlay", () => {
     const base = makeNode("b", "upload-video", { url: "https://x/base.mp4" })
     const other = makeNode("o", "upload-video", { url: "https://x/other.mp4" })
     const stray = makeNode("s", "upload-image", { url: "https://x/stray.png" })
-    const inputs = resolveNodeInputs(target, [base, other, stray, target], [edge("b", null), edge("o", null), edge("s", "overlay13")] as any)
+    const inputs = resolveNodeInputs(target, [base, other, stray, target], [edge("b", null), edge("o", null), edge("s", "overlay13")])
     expect(inputs.videoUrl).toBe("https://x/base.mp4")
     expect(inputs.overlayImageUrls).toBeUndefined()
   })
@@ -1485,10 +1462,10 @@ describe("resolveNodeInputs — video-overlay", () => {
       const target = makeNode("vo", "video-overlay")
       const gv = makeNode("gv", "generate-video", { generatedVideoUrl: CLIP })
       const gi = makeNode("gi", "upload-image", { url: "https://x/still" })
-      const inputs = resolveNodeInputs(target, [gv, gi, target], [edge("gv", "overlay2"), edge("gi", "overlay")] as any)
+      const inputs = resolveNodeInputs(target, [gv, gi, target], [edge("gv", "overlay2"), edge("gi", "overlay")])
       expect(inputs.overlayImageUrls).toEqual(["https://x/still", CLIP])
       expect(inputs.overlayVideoSlots).toEqual([2])
-      const imagesOnly = resolveNodeInputs(target, [gi, target], [edge("gi", "overlay")] as any)
+      const imagesOnly = resolveNodeInputs(target, [gi, target], [edge("gi", "overlay")])
       expect(imagesOnly).not.toHaveProperty("overlayVideoSlots")
     })
 
@@ -1497,7 +1474,7 @@ describe("resolveNodeInputs — video-overlay", () => {
       const col = (cell: string) => ({ columns: [{ id: "c", handleId: "c", name: "Clips", type: "video-url" }], rows: [[cell]] })
       const pngs = makeNode("lp", "list", col("https://x/still.png"))
       const bare = makeNode("lb", "list", col("https://x/signed/clip?sig=1"))
-      const inputs = resolveNodeInputs(target, [pngs, bare, target], [pip("lp", "c", "vo", "overlay"), pip("lb", "c", "vo", "overlay2")] as any)
+      const inputs = resolveNodeInputs(target, [pngs, bare, target], [pip("lp", "c", "vo", "overlay"), pip("lb", "c", "vo", "overlay2")])
       expect(inputs.overlayImageUrls).toEqual(["https://x/still.png", "https://x/signed/clip?sig=1"])
       expect(inputs.overlayVideoSlots).toEqual([2])
     })
@@ -1508,7 +1485,7 @@ describe("resolveNodeInputs — video-overlay", () => {
       const send = makeNode("ts", "teleport-send")
       const recv = makeNode("tr", "teleport-receive")
       const edges = [pip("gv", "video", "ts", "in"), pip("ts", "out", "tr", "in"), pip("tr", "out", "vo", "overlay")]
-      const inputs = resolveNodeInputs(target, [gv, send, recv, target], edges as any)
+      const inputs = resolveNodeInputs(target, [gv, send, recv, target], edges)
       expect(inputs.overlayImageUrls).toEqual([CLIP])
       expect(inputs.overlayVideoSlots).toEqual([1])
     })
@@ -1517,10 +1494,10 @@ describe("resolveNodeInputs — video-overlay", () => {
       const target = makeNode("vo", "video-overlay")
       const gv = makeNode("gv", "generate-video", { generatedVideoUrl: CLIP })
       const gi = makeNode("gi", "upload-image", { url: "https://x/still" })
-      const videoThenImage = resolveNodeInputs(target, [gv, gi, target], [edge("gv", "overlay"), edge("gi", "overlay")] as any)
+      const videoThenImage = resolveNodeInputs(target, [gv, gi, target], [edge("gv", "overlay"), edge("gi", "overlay")])
       expect(videoThenImage.overlayImageUrls).toEqual(["https://x/still"])
       expect(videoThenImage).not.toHaveProperty("overlayVideoSlots")
-      const imageThenVideo = resolveNodeInputs(target, [gv, gi, target], [edge("gi", "overlay"), edge("gv", "overlay")] as any)
+      const imageThenVideo = resolveNodeInputs(target, [gv, gi, target], [edge("gi", "overlay"), edge("gv", "overlay")])
       expect(imageThenVideo.overlayImageUrls).toEqual([CLIP])
       expect(imageThenVideo.overlayVideoSlots).toEqual([1])
     })
@@ -1528,7 +1505,7 @@ describe("resolveNodeInputs — video-overlay", () => {
     it("a dynamic producer's video pip is a video with an extension-less file", () => {
       const target = makeNode("vo", "video-overlay")
       const av = makeNode("av", "adjust-volume", { generatedVideoUrl: CLIP, generatedResults: [{ url: CLIP }] })
-      const inputs = resolveNodeInputs(target, [av, target], [pip("av", "video-out", "vo", "overlay")] as any)
+      const inputs = resolveNodeInputs(target, [av, target], [pip("av", "video-out", "vo", "overlay")])
       expect(inputs.overlayImageUrls?.[0]).toBeTruthy()
       expect(inputs.overlayVideoSlots).toEqual([1])
     })
@@ -1536,7 +1513,7 @@ describe("resolveNodeInputs — video-overlay", () => {
 })
 
 describe("Tighten Episode's inputs and its episode downstream", () => {
-  const wire = (source: string, target: string, sourceHandle: string | null, targetHandle: string | null): any =>
+  const wire = (source: string, target: string, sourceHandle: string | null, targetHandle: string | null): WorkflowEdge =>
     ({ id: `${source}->${target}:${targetHandle}`, source, target, sourceHandle, targetHandle })
 
   it("the recording on `media` → useCaseMedia, the bed on `music` → useCaseMusic", () => {

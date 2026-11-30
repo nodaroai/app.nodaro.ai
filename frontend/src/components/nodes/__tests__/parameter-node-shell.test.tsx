@@ -19,13 +19,26 @@
  */
 import { describe, it, expect, vi } from "vitest"
 import { render, screen } from "@testing-library/react"
+import type { ComponentProps } from "react"
+import type * as XyFlow from "@xyflow/react"
+import type * as EditableNodeLabelModule from "../editable-node-label"
+import type * as HandleWithPopoverModule from "../handle-with-popover"
+import type * as HandleIconModule from "../handle-icon"
+import type * as BaseNodeModule from "../base-node"
+import type * as RunNodeButtonModule from "../run-node-button"
+import type { SceneNodeType, WorkflowNode } from "@/types/nodes"
+
+const { nodeProps, workflowNode, workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
 
 // ---------------------------------------------------------------------------
 // Mutable mock state — re-assigned per test before render to vary the
 // node `type` (which drives the dispatch in ParameterNodeShell).
 // ---------------------------------------------------------------------------
 
-let mockNodes: Array<{ id: string; type: string; data: Record<string, unknown> }> = []
+let mockNodes: WorkflowNode[] = []
+
+// Deliberately not a node type: the fallback must hold for any type the picker registry lacks.
+const UNKNOWN_TYPE = "__unknown-fallback-type__" as unknown as SceneNodeType
 
 // ---------------------------------------------------------------------------
 // Mocks — all declared before component imports
@@ -33,7 +46,7 @@ let mockNodes: Array<{ id: string; type: string; data: Record<string, unknown> }
 
 vi.mock("@xyflow/react", () => ({
   Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" },
-  Handle: ({ type, position, id }: any) => (
+  Handle: ({ type, position, id }: ComponentProps<typeof XyFlow.Handle>) => (
     <div data-testid={`handle-${id}`} data-type={type} data-position={position} />
   ),
   NodeResizer: () => null,
@@ -44,7 +57,9 @@ vi.mock("@xyflow/react", () => ({
 }))
 
 vi.mock("../editable-node-label", () => ({
-  EditableNodeLabel: ({ label }: any) => <div data-testid="editable-node-label">{label}</div>,
+  EditableNodeLabel: ({ label }: ComponentProps<typeof EditableNodeLabelModule.EditableNodeLabel>) => (
+    <div data-testid="editable-node-label">{label}</div>
+  ),
 }))
 
 // Lightweight probe — captures the props we care about (color, nodeType)
@@ -52,8 +67,8 @@ vi.mock("../editable-node-label", () => ({
 // pulls in Radix Popover + a lazy-loaded HandlePopover which we don't
 // need for this test.
 vi.mock("../handle-with-popover", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  HandleWithPopover: ({ color, nodeType, label, handleId }: any) => (
+  ...(await importOriginal<typeof import("../handle-with-popover")>()),
+  HandleWithPopover: ({ color, nodeType, label, handleId }: ComponentProps<typeof HandleWithPopoverModule.HandleWithPopover>) => (
     <div
       data-testid="handle-with-popover"
       data-color={color}
@@ -65,13 +80,13 @@ vi.mock("../handle-with-popover", async (importOriginal) => ({
 }))
 
 vi.mock("../handle-icon", () => ({
-  HandleIcon: ({ color }: any) => (
+  HandleIcon: ({ color }: ComponentProps<typeof HandleIconModule.HandleIcon>) => (
     <div data-testid="handle-icon" data-color={color} />
   ),
 }))
 
 vi.mock("../base-node", () => ({
-  BaseNode: ({ children, label, category, credits, id, handles }: any) => (
+  BaseNode: ({ children, label, category, credits, id, handles }: ComponentProps<typeof BaseNodeModule.BaseNode>) => (
     <div
       data-testid="base-node"
       data-label={label}
@@ -84,7 +99,7 @@ vi.mock("../base-node", () => ({
       // (visible-but-hidden) so drag-to-connect works; when `external` is
       // true, BaseNode skips rendering and HandleWithPopover owns the pip.
       data-handles={JSON.stringify(
-        (handles ?? []).map((h: any) => ({
+        (handles ?? []).map((h) => ({
           id: h.id,
           type: h.type,
           external: h.external ?? false,
@@ -97,7 +112,7 @@ vi.mock("../base-node", () => ({
 }))
 
 vi.mock("../run-node-button", () => ({
-  RunNodeButton: (props: any) => (
+  RunNodeButton: (props: ComponentProps<typeof RunNodeButtonModule.RunNodeButton>) => (
     <div data-testid="run-node-button" data-credits={props.credits} />
   ),
 }))
@@ -122,18 +137,16 @@ vi.mock("@/components/editor/config-panels/atmosphere-preview", () => ({
 
 vi.mock("@/hooks/use-workflow-store", () => ({
   EXECUTION_DATA_KEYS: new Set(["executionStatus"]),
-  useWorkflowStore: Object.assign(
-    (selector: any) =>
-      selector({
-        updateNodeData: () => {},
-        updateNode: () => {},
-        runFromHere: () => {},
-        nodes: mockNodes,
-        edges: [],
-        loadGeneration: 0,
-      }),
-    { getState: () => ({ nodes: mockNodes, edges: [] }) },
-  ),
+  useWorkflowStore: workflowStore({
+    updateNodeData: () => {},
+    updateNode: () => {},
+    runFromHere: () => {},
+    get nodes() {
+      return mockNodes
+    },
+    edges: [],
+    loadGeneration: 0,
+  }),
 }))
 
 // ---------------------------------------------------------------------------
@@ -153,16 +166,10 @@ describe("ParameterNodeShell — typed source pip dispatch", () => {
     // Seed the store so the shell's `nodes.find(n => n.id === id)` resolves
     // to a node whose `type` is "mood" — a registered picker in the "look"
     // family with the indigo color #818CF8.
-    mockNodes = [{ id: "node-1", type: "mood", data: { label: "Mood", mood: "calm" } }]
+    mockNodes = [workflowNode("node-1", "mood", { label: "Mood", mood: "calm" })]
 
     render(
-      <MoodNode
-        id="node-1"
-        data={{ label: "Mood", mood: "calm" } as any}
-        selected={false}
-        type="mood"
-        {...({} as any)}
-      />,
+      <MoodNode {...nodeProps({ id: "node-1", type: "mood", data: { label: "Mood", mood: "calm" } })} />,
     )
 
     const pip = screen.getByTestId("handle-with-popover")
@@ -181,18 +188,10 @@ describe("ParameterNodeShell — typed source pip dispatch", () => {
     // Second positive case to confirm the dispatch is data-driven (not
     // hard-coded for mood). Atmosphere is also in the "look" family →
     // same indigo color.
-    mockNodes = [
-      { id: "node-1", type: "atmosphere", data: { label: "Atmosphere", atmosphere: "clear" } },
-    ]
+    mockNodes = [workflowNode("node-1", "atmosphere", { label: "Atmosphere", atmosphere: "clear" })]
 
     render(
-      <AtmosphereNode
-        id="node-1"
-        data={{ label: "Atmosphere", atmosphere: "clear" } as any}
-        selected={false}
-        type="atmosphere"
-        {...({} as any)}
-      />,
+      <AtmosphereNode {...nodeProps({ id: "node-1", type: "atmosphere", data: { label: "Atmosphere", atmosphere: "clear" } })} />,
     )
 
     const pip = screen.getByTestId("handle-with-popover")
@@ -207,16 +206,10 @@ describe("ParameterNodeShell — typed source pip dispatch", () => {
     // and text-prompt — formerly fallback cases — were added to the
     // registry as non-tile-grid hint producers, so a synthetic type is
     // needed to keep this assertion meaningful.)
-    mockNodes = [{ id: "node-1", type: "__unknown-fallback-type__", data: { label: "Unknown" } }]
+    mockNodes = [workflowNode("node-1", UNKNOWN_TYPE, { label: "Unknown" })]
 
     render(
-      <ToneNode
-        id="node-1"
-        data={{ label: "Tone", tone: "calm" } as any}
-        selected={false}
-        type="tone"
-        {...({} as any)}
-      />,
+      <ToneNode {...nodeProps({ id: "node-1", type: "tone", data: { label: "Tone", tone: "calm" } })} />,
     )
 
     expect(screen.getByTestId("handle-icon")).toBeInTheDocument()
@@ -239,16 +232,10 @@ describe("ParameterNodeShell — typed source pip dispatch", () => {
   // Uses a synthetic non-registry type because the previously-used `tone`
   // node was promoted into the registry as a non-tile-grid hint producer.
   it("REGRESSION: source handle entry has external:false for non-picker node (drag-to-connect preserved)", () => {
-    mockNodes = [{ id: "node-1", type: "__unknown-fallback-type__", data: { label: "Unknown" } }]
+    mockNodes = [workflowNode("node-1", UNKNOWN_TYPE, { label: "Unknown" })]
 
     render(
-      <ToneNode
-        id="node-1"
-        data={{ label: "Tone", tone: "calm" } as any}
-        selected={false}
-        type="tone"
-        {...({} as any)}
-      />,
+      <ToneNode {...nodeProps({ id: "node-1", type: "tone", data: { label: "Tone", tone: "calm" } })} />,
     )
 
     const baseNode = screen.getByTestId("base-node")
@@ -267,16 +254,10 @@ describe("ParameterNodeShell — typed source pip dispatch", () => {
   it("source handle entry has external:true for picker node (HandleWithPopover owns the pip)", () => {
     // Symmetric assertion: picker types MUST keep external:true so BaseNode
     // does NOT render a duplicate <Handle> on top of HandleWithPopover.
-    mockNodes = [{ id: "node-1", type: "mood", data: { label: "Mood", mood: "calm" } }]
+    mockNodes = [workflowNode("node-1", "mood", { label: "Mood", mood: "calm" })]
 
     render(
-      <MoodNode
-        id="node-1"
-        data={{ label: "Mood", mood: "calm" } as any}
-        selected={false}
-        type="mood"
-        {...({} as any)}
-      />,
+      <MoodNode {...nodeProps({ id: "node-1", type: "mood", data: { label: "Mood", mood: "calm" } })} />,
     )
 
     const baseNode = screen.getByTestId("base-node")
@@ -302,13 +283,7 @@ describe("ParameterNodeShell — typed source pip dispatch", () => {
     mockNodes = []
 
     render(
-      <MoodNode
-        id="node-1"
-        data={{ label: "Mood", mood: "calm" } as any}
-        selected={false}
-        type="mood"
-        {...({} as any)}
-      />,
+      <MoodNode {...nodeProps({ id: "node-1", type: "mood", data: { label: "Mood", mood: "calm" } })} />,
     )
 
     // Hydration fallback: legacy HandleIcon visible from first paint.
