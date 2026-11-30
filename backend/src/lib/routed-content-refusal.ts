@@ -13,21 +13,19 @@
  * toward the route's failure alert.
  */
 import {
+  blamesGeneratedAudio,
   classifyContentPolicyClass,
   CONTENT_POLICY_MESSAGES,
   copyrightSubjectOf,
   INPUT_COPYRIGHT_MESSAGES,
   isInputVideoRefusal,
+  namesPrompt,
   type ContentPolicyClass,
 } from "../providers/kie/client.js"
 
 /** The route's failure code for a refusal of content (the plugin contract's `PluginAlternateRoutePoll`). */
 export const ROUTE_CONTENT_REFUSED_CODE = "content_refused"
 
-/** A content refusal's words blaming the audio the model made ("the output audio may be related to copyright restrictions"). */
-const GENERATED_AUDIO_RE = /\b(?:generated|output) audio\b/i
-/** A content refusal's words naming the prompt. */
-const PROMPT_RE = /\bprompts?\b/i
 
 /** The class of a refusal the route named, from its words; `safety` when the words name none. */
 function classOf(words: string): ContentPolicyClass {
@@ -57,8 +55,9 @@ export class RoutedContentRefusalError extends Error {
     this.internalDetails = `The video model refused this for its content (${cls}).`
     this.inputVideoRefused = subject === "input_video" || isInputVideoRefusal(words)
     this.inputImageRefused = subject === "input_image"
-    this.promptRefused = PROMPT_RE.test(words)
-    this.audioRefused = GENERATED_AUDIO_RE.test(words)
+    this.promptRefused = namesPrompt(words)
+    // The same test as the default route's (`blamesGeneratedAudio`): "generated audio", "output audio" or its code.
+    this.audioRefused = blamesGeneratedAudio(words)
     Object.setPrototypeOf(this, new.target.prototype)
   }
 }

@@ -31,7 +31,8 @@
  * paid step.
  *
  * Only a trend whose runs can leave a marked person empty needs variants (no
- * examples, or an example without pictures for that person), at most `MAX_MARKED_PEOPLE` marked people, and an approved,
+ * examples, or an example without pictures for that person), at most `MAX_MARKED_PEOPLE` marked people a run can leave
+ * empty (none an original look fills), and an approved,
  * up-to-date face mask that kept its raw mask. Each action writes an
  * `admin_actions` row.
  */
@@ -69,6 +70,7 @@ import { TrendMediaError, copyToTrendStorage } from "../lib/trends/media.js"
 import { faceMaskState, reusableFaceMaskBase } from "../lib/trends/face-mask.js"
 import {
   MAX_MARKED_PEOPLE,
+  emptiableOptionalPeople,
   faceMaskVariantBoxes,
   faceMaskVariantKey,
   faceMaskVariantsState,
@@ -155,10 +157,24 @@ export async function faceMaskStateWithVariants(req: FastifyRequest, draft: Tren
   return withVariantsState(draft, faceMaskState(draft, environments, TREND_PUBLISH_ENVIRONMENTS))
 }
 
-/** `state` plus the draft's person variants, when it has marked people. */
-export function withVariantsState<T extends object>(draft: TrendVersionData, state: T): T & { variants?: ReturnType<typeof faceMaskVariantsState> } {
+/**
+ * `state` plus the draft's person variants when it has marked people, and the optional people a run can leave empty
+ * (`emptiablePeople`, marked or not: never one an original look fills, and with examples only those some example has
+ * no pictures for) when that is not every optional person; absent, every one can be. The panel warns of the unmarked
+ * ones among them, whom such a run keeps blurred.
+ */
+export function withVariantsState<T extends object>(
+  draft: TrendVersionData,
+  state: T,
+): T & { emptiablePeople?: string[]; variants?: ReturnType<typeof faceMaskVariantsState> } {
   const variants = faceMaskVariantsState(draft)
-  return variants.people.length > 0 ? { ...state, variants } : state
+  const emptiable = emptiableOptionalPeople(draft)
+  const optional = draft.slots.filter((s) => s.kind === "person" && !s.required).length
+  return {
+    ...state,
+    ...(emptiable.length < optional ? { emptiablePeople: emptiable } : {}),
+    ...(variants.people.length > 0 ? { variants } : {}),
+  }
 }
 
 /**
@@ -250,10 +266,10 @@ export function registerTrendFaceMaskVariantRoutes(app: FastifyInstance, deps: T
       const state = faceMaskVariantsState(draft)
       if (state.people.length === 0) return err(reply, 409, "no_person_marks", "No optional person has face marks: there is no person mask to make.")
       if (state.overCap) {
-        return err(reply, 409, "face_mask_people_over_cap", `At most ${MAX_MARKED_PEOPLE} optional people may have face marks. Remove some of their marks first.`)
+        return err(reply, 409, "face_mask_people_over_cap", `At most ${MAX_MARKED_PEOPLE} optional people with face marks may be left empty by a run. Give some of them an original look, or remove their marks first.`)
       }
       if (!state.applies) {
-        return err(reply, 409, "person_masks_not_needed", "Every example has pictures for the marked people: an optional person left empty takes an example's person, so no person mask is needed.")
+        return err(reply, 409, "person_masks_not_needed", "No run leaves a marked person empty (each has an original look, or pictures in every example), so no person mask is needed.")
       }
       const base = await faceMaskStateWithVariants(req, draft)
       if (base.status !== "approved" || state.baseProblem === "no_base" || state.baseProblem === "base_out_of_date") {

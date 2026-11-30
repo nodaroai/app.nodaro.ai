@@ -202,7 +202,7 @@ here for each one anyway.
 | `SITE_ASSET_ARCHIVE` | `auto` | Keeps every build's styling files (CSS, fonts, images under `/assets/`) in storage under `site-assets/`, so a page an earlier deploy served — a session replay, a tab left open — still gets its stylesheet at its original URL. Each boot copies the build's files once; nothing deletes them. `auto` = on for a production Cloud server only (`NODE_ENV=production`, as the image sets — never a developer's checkout); `on` / `off` decide for any edition. Needs storage configured. |
 | `R2_SHARED_WITH_RELAY_TARGET` | `false` | Set `true` ONLY when `R2_PUBLIC_URL` names the same bucket the instance's relay target (`NODARO_CLOUD_URL`) writes to. It keys on the SOURCE URL, not on the lane: **any** source URL that is already an object in this bucket is then referenced in place instead of being copied under a second key. That covers relayed outputs — which this instance also stops deleting and stops counting against its quota, because another instance created them — and it covers non-relayed sources too: the `save-to-storage` node stores a reference rather than an independent copy when its input is already in the bucket, so deleting that input's library item removes the object the save node points at. Strict parse: only `true` / `1` enable it |
 | `STORAGE_DELETES` | `on` | `skip` makes this install delete nothing from storage. Every delete (a user's or an administrator's permanent delete, the retention cleanup, a run's own cleanup, the retained snapshots' collection, the cleanup of `SCENE3D_PRIVATE_BUCKET` and of `EDITOR_PROJECTS_BUCKET`) is skipped with a warning in the log (`storage deletes are off on this deployment`) and the file stays. Everything around the delete still happens: rows are removed, and links and storage quotas are updated as before. Nothing is recorded for the daily retry of failed deletes, which does not run, and a content restriction moves no file to or from the `evidence/` prefix (each key is recorded as skipped). A job's own files that a content policy withholds (a blocked result, a held result that is rejected or expires, or a held job its owner cancels) are made private instead, with the canned ACL `private`, where objects are public by their own ACL (`STORAGE_OBJECT_ACL` set): the file stays, and its URL no longer reads it. Where objects are public by a bucket policy, or the store has no object ACLs (R2), those files stay as they are; a file whose ACL change fails is logged with its job and left as it is. For a deployment that shares its media storage with another deployment but runs on its own copy of the database, for example a staging environment restored from production: its rows name files the other deployment still references. `on`, unset or blank deletes as before; any other value stops the API from starting. Restart to apply |
-| `DELETED_JOB_FILE_REMOVAL` | `off` | Whether a job deleted for good (the Trash's delete forever, the purge 30 days after a delete, deleting its workflow or project) takes its result files with it. `off`, unset or blank: its preview, images, thumbnails, audio and other result files stay in storage and nothing is given back for them, as in every release before this setting; a video's kept original and raw clip are still removed unless something uses them, and their storage is still given back. Nothing is put on the daily retry list of failed deletes ahead of a check, and the daily retry leaves every record of a deleted job's file (source `job-delete`) exactly as it is, for an install sharing the database that has the removal on, or for this one once it is: while it is off here and on nowhere else, a kept original whose delete failed is not tried again. `on`: each result file is removed too when nothing still names it, and its size comes off its owner's storage use once (see [the files a job deleted for good leaves behind](design/deleted-job-files.md)). Set it on every service of the install (the API and every worker read it on their own); each process logs the mode it runs at boot (`a job deleted for good takes its result files with it` or `leaves its result files in storage`). The file names the check reads are kept up to date in either mode. Leave it off until the indexes the check reads are all built: the migrations build them for a few places only, and the rest are built later without blocking writes (see the note linked above). Until then each check reads the largest tables whole; a check that cannot finish keeps every file it was asked about, so nothing is removed wrongly, but every delete for good loads the database. Has no effect while `STORAGE_DELETES=skip`. Any other value stops the API from starting. Restart to apply |
+| `DELETED_JOB_FILE_REMOVAL` | `off` | Whether a job deleted for good (the Trash's delete forever, the purge 30 days after a delete, deleting its workflow or project) takes its result files with it. `off`, unset or blank: its preview, images, thumbnails, audio and other result files stay in storage and nothing is given back for them, as in every release before this setting; a video's kept original and raw clip are still removed unless something uses them, and their storage is still given back. Nothing is put on the daily retry list of failed deletes ahead of a check, and the daily retry leaves every record of a deleted job's file (source `job-delete`) exactly as it is, for an install sharing the database that has the removal on, or for this one once it is: while it is off here and on nowhere else, a kept original whose delete failed is not tried again. `on`: each result file is removed too when nothing still names it, and its size comes off its owner's storage use once (see [the files a job deleted for good leaves behind](design/deleted-job-files.md)). Set it on every service of the install (the API and every worker read it on their own); each process logs the mode it runs at boot (`a job deleted for good takes its result files with it` or `leaves its result files in storage`). The file names the check reads are kept up to date in either mode. Leave it off until the indexes the check reads are all built and valid: the migrations build them for a few places only, and the rest are built afterwards without blocking writes (see [2c-1](#2c-1-the-file-name-indexes-built-after-the-migrations); on a staging and a production service sharing one database, they are built once, then turn this on on staging first). Until then each check reads the largest tables whole; a check that cannot finish keeps every file it was asked about, so nothing is removed wrongly, but every delete for good loads the database. Has no effect while `STORAGE_DELETES=skip`. Any other value stops the API from starting. Restart to apply |
 | `MAX_CONCURRENT_NODES_PER_EXECUTION` | `6` (max 20) | Nodes one workflow run may execute at once — the self-host parallelism ceiling. Limits one run while lanes are not enforced; ignored once they are (see [Concurrency lanes](#concurrency-lanes)) |
 | `LANE_PROVIDER_PER_USER` · `LANE_LLM_PER_USER` · `LANE_LOCAL_PER_USER` · `LANE_RUN_PER_USER` | `12` · `24` · `24` · `12` (1 to 500) | Community and Business — how many jobs of each lane one person runs at once. See [Concurrency lanes](#concurrency-lanes) |
 | `LANE_QUEUE_TIMEOUT_MINUTES` · `LANE_LIVE_WAIT_MINUTES` | `120` (5 to 1440) · `10` (1 to 60) | How long a queued job, and a request answered while you wait, may wait for a free slot. See [Concurrency lanes](#concurrency-lanes) |
@@ -410,6 +410,79 @@ supabase db push
 
 Migrations are idempotent except where they explicitly aren't (e.g.
 seeded data); re-running them on a fresh DB is fine.
+
+### 2c-1. The file-name indexes built after the migrations
+
+The check that decides whether a job deleted for good may take its result
+files with it (`DELETED_JOB_FILE_REMOVAL`, off by default) reads one index per
+place a file's address can be copied to. The migrations build seven of them;
+the other 53 are defined in `supabase/deferred-indexes/file-name-indexes.sql`,
+which no migration path applies (on a large database their builds outlast a
+migration's time limit and would block writes; see
+[the files a job deleted for good leaves behind](design/deleted-job-files.md)).
+You need them only before you set `DELETED_JOB_FILE_REMOVAL=on`; leave that
+off until all 53 are built and valid.
+
+The image ships neither the file nor its runner, so run them from a checkout
+of the release you run. With the runner (`npm install` done, or
+`npm install --no-save --ignore-scripts pg@8`): it is a dry run, which builds
+nothing and prints each index's state, unless you pass `--build`. Run a dry
+run, then build, then a dry run again:
+
+```bash
+DATABASE_URL=postgres://postgres:YOUR-PASSWORD@HOST:5432/postgres node backend/scripts/build-deferred-indexes.mjs
+DATABASE_URL=postgres://postgres:YOUR-PASSWORD@HOST:5432/postgres node backend/scripts/build-deferred-indexes.mjs --build
+```
+
+It builds each index with `CREATE INDEX CONCURRENTLY` (reads and writes go
+on), one at a time on one session, after checking that the database's lookup
+asks for exactly that index. It drops and builds again an INVALID one that an
+interrupted build left (never while another session holds a lock on that
+table that a build or a drop takes), and it reports, without touching it, a
+valid index of the same name with another definition. An install that
+applied migration 810 before it was deferred has
+`idx_assets_named_file_tokens` without the companions column: drop it with
+`DROP INDEX CONCURRENTLY public.idx_assets_named_file_tokens;` and run again.
+It builds and drops nothing while any other session is building an index on
+the database: a build keeps running on the server after the program that
+started it is stopped, so let it finish or cancel it first (it shows in
+`SELECT pid, relid::regclass, phase FROM pg_stat_progress_create_index;`).
+
+- `ONLY="idx_jobs_named_file_tokens …"` builds the named indexes only. Start
+  with one small table's, then `idx_jobs_named_file_tokens`, then the rest.
+- `BUILD_LOCK_TIMEOUT` (default `15min`, never `0`) bounds each build's waits:
+  for every transaction already writing its table, and at the end for every
+  older snapshot anywhere in the database. Size it to the longest transaction
+  in the database, not to the table. A build that times out is left INVALID,
+  and the next run builds it again.
+- `DROP_LOCK_TIMEOUT` (default `10s`, never `0`) bounds the drop of an INVALID
+  leftover.
+
+Do not apply migrations or upgrade while it runs: a build holds a lock that a
+migration's `ALTER TABLE` of the same table would wait behind, and that
+table's writes would then wait behind the `ALTER TABLE`.
+
+With `psql` alone (psql runs each statement on its own, outside a
+transaction, which `CONCURRENTLY` needs):
+
+```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SET statement_timeout = 0" \
+  -c "SET lock_timeout = '15min'" -f supabase/deferred-indexes/file-name-indexes.sql
+```
+
+`IF NOT EXISTS` skips an index that exists even when it is INVALID, so check
+afterwards; this lists any that is not valid (drop each with
+`DROP INDEX CONCURRENTLY public.<name>;` and run the file again):
+
+```sql
+SELECT c.relname FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+ WHERE c.relname LIKE 'idx\_%\_named\_file\_tokens' AND NOT i.indisvalid;
+```
+
+On the bundled compose stack, `DATABASE_URL` is the one the `nodaro` service
+uses, with the `db` service reachable from where you run the command, or run
+`psql` inside it (`docker compose exec -T db psql -U postgres -d postgres …`,
+passing the file on standard input with `-f -`).
 
 ### 2d. Configure object storage
 

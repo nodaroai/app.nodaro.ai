@@ -1,0 +1,142 @@
+/**
+ * A routed video request that the route selected for its model cannot take
+ * (docs/design/alternate-routes.md, "Routing per model"). The run is refused,
+ * never sent to the default upstream, and every surface that prices or admits
+ * it (the run's credit guard, `POST /v1/quote`, the workflow estimate, the
+ * reference-video and Pro estimates, a standalone orchestrator's admission)
+ * answers with ONE stable code and a sentence that says why in plain words:
+ *
+ *   { "error": { "code": "route_cannot_take_request", "reason": <reason>, "message": <sentence>, "identifier": <price id> } }
+ *
+ * 422 when the request is the problem (change a setting or the input), 503
+ * when the model cannot run at all right now (`unavailable`).
+ *
+ * Nothing here names where a run goes. `reason` is the platform's own
+ * vocabulary; the route's refusal code and the decision's reason stay in the
+ * server log and Admin → Video route's coverage (`__videoRouteOutcome`),
+ * never in an answer or a job's error.
+ *
+ * A leaf module (type-only imports): core recognises the error by its name
+ * without importing `ee/`, and `ee/` throws it.
+ */
+import type { FastifyReply } from "fastify"
+
+export const ROUTE_CANNOT_TAKE_REQUEST = "route_cannot_take_request" as const
+
+/** Why a routed request is refused, in the platform's words. */
+export const ROUTE_REFUSAL_REASONS = ["draft_edit", "reference_unreadable", "size_or_length", "unavailable", "other"] as const
+export type RouteRefusalReason = (typeof ROUTE_REFUSAL_REASONS)[number]
+
+/** The person's sentence for each reason. No supplier, host, rate or route is named. */
+export const ROUTE_REFUSAL_MESSAGES: Readonly<Record<RouteRefusalReason, string>> = {
+  draft_edit: "A draft can't be an edit or an extension on this model right now. Turn off draft, or try another model.",
+  reference_unreadable: "The reference video could not be read. Check that it is still available, then try again.",
+  size_or_length: "This size or length is not offered on this model right now. Try another resolution, length or model.",
+  unavailable: "This model can't run right now. Try another model, or try again later.",
+  other: "This model can't run this request right now; try another model or setting.",
+}
+
+/** 503 only when the model cannot run at all; every refusal of the request itself is a 422. */
+export function routeRefusalStatus(reason: RouteRefusalReason): 422 | 503 {
+  return reason === "unavailable" ? 503 : 422
+}
+
+export class RouteCannotTakeRequestError extends Error {
+  readonly code = ROUTE_CANNOT_TAKE_REQUEST
+  readonly reason: RouteRefusalReason
+  readonly status: 422 | 503
+  /** The platform price id the request was priced under (public: a quote names it too). */
+  readonly priceId: string
+  /** Server-only: the decision's reason and the route's code, for the log. Never sent. */
+  readonly internalWhy: string | undefined
+  constructor(priceId: string, reason: RouteRefusalReason, internalWhy?: string) {
+    super(ROUTE_REFUSAL_MESSAGES[reason])
+    this.name = "RouteCannotTakeRequestError"
+    this.reason = reason
+    this.status = routeRefusalStatus(reason)
+    this.priceId = priceId
+    this.internalWhy = internalWhy
+  }
+}
+
+/** Recognised by name, as a module loaded twice (a test's mock, a dynamic import) still is. */
+export function isRouteCannotTakeRequestError(err: unknown): err is RouteCannotTakeRequestError {
+  return err instanceof Error && err.name === "RouteCannotTakeRequestError"
+}
+
+/**
+ * The route's own refusal codes (its `explain`) the platform says in plain
+ * words. Any other code is the generic sentence. A code is never shown.
+ */
+const EXPLAINED: Readonly<Record<string, RouteRefusalReason>> = {
+  "draft-edit": "draft_edit",
+  "unpriced-missing-reference-lengths": "reference_unreadable",
+  "reference-lengths-mismatch": "reference_unreadable",
+  "resolution-not-offered": "size_or_length",
+  "duration-out-of-range": "size_or_length",
+  "reference-video-length-out-of-range": "size_or_length",
+  "reference-videos-too-long": "size_or_length",
+}
+
+/** The decision reasons that mean the model cannot run at all here, whatever the request. */
+const UNAVAILABLE_WHY: ReadonlySet<string> = new Set(["no-route", "route-v1", "not-capable"])
+
+/**
+ * The reason for a refused routed request.
+ *   - `why`: the decision's reason (`decideVideoRoute`: no-route | route-v1 |
+ *     not-capable | not-accepted), or "no-quote" for a request the route took
+ *     but gave no quote for;
+ *   - `detail`: the route's code for a "not-accepted" (its `explain`), or the host's own;
+ *   - `referenceUnreadable`: the host's own measurement of a reference clip failed.
+ *
+ * A model that cannot run here at all is `unavailable`, whatever the request.
+ * Otherwise a draft that is an edit or an extension wins over everything a
+ * request can fix; then an unreadable reference (whatever code the route gave:
+ * a length check on a clip that cannot be read means nothing); then a size or
+ * length. A request the route took but could not quote is `unavailable`.
+ */
+export function routeRefusalReasonOf(args: { why: string; detail?: string; referenceUnreadable?: boolean }): RouteRefusalReason {
+  if (UNAVAILABLE_WHY.has(args.why)) return "unavailable"
+  const explained = args.detail ? EXPLAINED[args.detail] : undefined
+  if (explained === "draft_edit") return explained
+  if (args.referenceUnreadable || explained === "reference_unreadable") return "reference_unreadable"
+  if (args.why === "no-quote") return "unavailable"
+  return explained ?? "other"
+}
+
+/** The refusal of a decision that did not route: its reason, and what the log keeps. */
+export function routeRefusalOf(
+  priceId: string,
+  decision: { why: string; detail?: string },
+  opts: { referenceUnreadable?: boolean } = {},
+): RouteCannotTakeRequestError {
+  const internalWhy = decision.detail ? `${decision.why}:${decision.detail}` : decision.why
+  return new RouteCannotTakeRequestError(priceId, routeRefusalReasonOf({ ...decision, ...opts }), internalWhy)
+}
+
+/** The answer's body. */
+export function routeRefusalBody(err: RouteCannotTakeRequestError): {
+  error: { code: typeof ROUTE_CANNOT_TAKE_REQUEST; reason: RouteRefusalReason; message: string; identifier: string }
+} {
+  return { error: { code: err.code, reason: err.reason, message: err.message, identifier: err.priceId } }
+}
+
+/** Answer `err` when it is a routed refusal (logging what the answer leaves out); false (nothing sent) otherwise. */
+export function replyIfRouteRefused(reply: FastifyReply, err: unknown, routeName: string): boolean {
+  if (!isRouteCannotTakeRequestError(err)) return false
+  console.warn(`[video-route] ${routeName}: refused "${err.priceId}" (${err.reason}${err.internalWhy ? `; ${err.internalWhy}` : ""})`)
+  reply.status(err.status).send(routeRefusalBody(err))
+  return true
+}
+
+/**
+ * The refusal a loopback answer carries (the standalone orchestrator asks
+ * this container's API to admit or price a routed run), re-raised in the
+ * caller's process with the same reason; null for any other answer.
+ */
+export function routeRefusalFromBody(priceId: string, body: unknown): RouteCannotTakeRequestError | null {
+  const error = (body as { error?: { code?: unknown; reason?: unknown } } | null)?.error
+  if (error?.code !== ROUTE_CANNOT_TAKE_REQUEST) return null
+  const reason = (ROUTE_REFUSAL_REASONS as readonly unknown[]).includes(error.reason) ? (error.reason as RouteRefusalReason) : "other"
+  return new RouteCannotTakeRequestError(priceId, reason)
+}

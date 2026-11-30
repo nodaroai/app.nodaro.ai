@@ -6,6 +6,7 @@ import { rowlessRouteToken } from "../../lib/video-route-decision.js"
 import { isRoutableVideoModel, videoRouteChoiceFor, priceFactorKey, priceFactorOf } from "../../lib/video-route-policy.js"
 import { routedChargedCredits, routeUsdToBaseCredits } from "./video-route-pricing.js"
 import { PriceNotConfiguredError } from "./price-not-configured.js"
+import { RouteCannotTakeRequestError } from "../../lib/video-route-refusal.js"
 
 /** One UGC clip's planned takes and bounded, already-priced voice/reading work. */
 export async function quoteUgcRoutedClip(args: {
@@ -34,10 +35,10 @@ export async function quoteUgcRoutedClip(args: {
     generateAudio: args.hasReferenceAudio ? false : input.generate_audio !== false,
   }
   const service = getPluginServices().alternateRoutes
-  if (!service?.quotePlan) throw new PriceNotConfiguredError(priceId)
+  if (!service?.quotePlan) throw new RouteCannotTakeRequestError(priceId, "unavailable", "no-plan-quote")
   const quote = service.quotePlan(plan)
   if (!quote?.routeId || !Number.isFinite(quote.usd) || quote.usd <= 0 ||
-      !Number.isFinite(quote.billedSeconds) || quote.billedSeconds <= 0) throw new PriceNotConfiguredError(priceId)
+      !Number.isFinite(quote.billedSeconds) || quote.billedSeconds <= 0) throw new RouteCannotTakeRequestError(priceId, "other", "plan-not-quoted")
   const factorKey = priceFactorKey({ model, resolution, hasRefVideo: false, kind: "generate" })
   const base = routeUsdToBaseCredits(quote.usd * priceFactorOf(settings.video_route_price_factors, factorKey))
   const charged = routedChargedCredits(base, priceId, settings)

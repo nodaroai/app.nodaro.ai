@@ -28,7 +28,9 @@ export function storedDeferSettlement(inputData: unknown): boolean {
  * ROUTE that admitted it (never by a caller), server-only beside
  * `__deferSettlement`:
  *  - absent: an engine take — a completed run keeps ONE take charged
- *    (`planCompletedRun`, deferred-child-settlement-sweep.ts);
+ *    (`planCompletedRun`, deferred-child-settlement-sweep.ts), or, when its
+ *    completion names the takes it delivered (`DELIVERED_TAKES_OUTPUT_KEY`),
+ *    exactly those;
  *  - `"delivered"`: a step whose file the run may or may not deliver (Video
  *    Remake's upscale, /v1/video-upscale) — charged only when its run
  *    completed AND its output names the child among the files it delivered
@@ -52,6 +54,19 @@ export function storedDeferRule(inputData: unknown): DeferSettlementRule | null 
  * own settle cannot lose.
  */
 export const DELIVERED_HELD_CHILDREN_OUTPUT_KEY = "__deliveredHeldChildren"
+
+/**
+ * The server-only key of a PARENT's `output_data` naming the ENGINE takes
+ * (deferred children with no rule) its completion delivered, for a run that
+ * delivers SEVERAL of them (Video Remake's long clip: one take a part, joined
+ * into one result; decided 2026-11-27). A string array of child job ids,
+ * written by the plugin in the completion's own write, so a completed row
+ * never lacks it. When present, a held take of the completed run is charged
+ * only when the list names it and released otherwise (`planListedRun`,
+ * deferred-child-settlement-sweep.ts); absent, the one-take rule
+ * (`planCompletedRun`) decides, as before.
+ */
+export const DELIVERED_TAKES_OUTPUT_KEY = "__deliveredTakes"
 
 /**
  * The `/v1/video-upscale` providers whose job may be held under the

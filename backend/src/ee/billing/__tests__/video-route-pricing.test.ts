@@ -148,6 +148,10 @@ describe("listing a routed model", () => {
     expect(table.base("seedance-2-5:8s:480p")).toBeUndefined()
     expect(table.refuses?.("seedance-2-5:8s:480p")).toBe(true)
     expect(table.refuses?.("seedance-2-5:8s:720p")).toBe(false)
+    // Why, in the platform's words (lib/video-route-refusal.ts): an id is no request, so the generic refusal.
+    expect(table.routeRefusal?.("seedance-2-5:8s:480p")).toBe("other")
+    expect(table.routeRefusal?.("seedance-2-5:8s:720p")).toBeUndefined()
+    expect(table.routeRefusal?.("seedance-2:8s:720p")).toBeUndefined()
     // Another model is untouched.
     expect(table.base("seedance-2:8s:720p")).toBe(STATIC_CREDIT_COSTS["seedance-2:8s:720p"])
   })
@@ -157,6 +161,7 @@ describe("listing a routed model", () => {
       const table = chargedPriceTableFrom(rows, settings, undefined, { policy: routedPolicy("seedance-2-5"), view: v, pricesUsd: prices, factors: {} })
       expect(table.base("seedance-2-5:8s:720p")).toBeUndefined()
       expect(table.refuses?.("seedance-2-5:8s:720p")).toBe(true)
+      expect(table.routeRefusal?.("seedance-2-5:8s:720p")).toBe("unavailable")
     }
   })
 })

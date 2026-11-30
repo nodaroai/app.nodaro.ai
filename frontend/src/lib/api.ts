@@ -12319,7 +12319,9 @@ export interface AdminTrendFaceMaskVariantsState {
   applies: boolean
   /** The optional people with face marks (slot keys). */
   people: string[]
-  /** More than 3 people have face marks: the trend cannot be published. */
+  /** Those of them a run can leave empty (none an original look fills). Absent from an older server: `people`. */
+  emptiable?: string[]
+  /** More than 3 of them can be left empty by a run: the trend cannot be published. */
   overCap: boolean
   /** Why no person mask can be made from the approved face mask, or null. */
   baseProblem: "no_base" | "base_out_of_date" | "no_raw_mask" | null
@@ -12357,6 +12359,12 @@ export interface AdminTrendFaceMaskState {
   reasons: AdminTrendFaceMaskOutOfDate[]
   /** The person masks, when some optional person has face marks. */
   variants?: AdminTrendFaceMaskVariantsState
+  /**
+   * The optional people (slot keys, marked or not) a run can leave empty: never
+   * one the trend's original look fills, and with examples only those some
+   * example has no pictures for. Absent: every optional person can be.
+   */
+  emptiablePeople?: string[]
   /**
    * The approved mask's stored scene texts were made with another scene
    * description step than the draft's (`sceneStepKey`). The texts are still

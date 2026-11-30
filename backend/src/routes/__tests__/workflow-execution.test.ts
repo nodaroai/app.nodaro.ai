@@ -1286,7 +1286,9 @@ describe("GET /v1/workflow-executions/:id", () => {
 
   // The model fields follow the job reads' policy (`sanitizeJobForPublic`):
   // a job's owner never sees the provider or the model it ran; an admin does.
-  describe("the standalone-job fallback's triggerData: the model fields are admin-only", () => {
+  // A routed video's records (server-only `__` keys) reach neither: an admin
+  // reads them on the admin job page (`GET /v1/admin/jobs/:jobId`).
+  describe("the standalone-job fallback's triggerData: the model fields are admin-only, the routing records nobody's", () => {
     const mockJobRow = (inputData: Record<string, unknown>) => {
       vi.mocked(supabase.from).mockImplementation((table) => {
         if (table === "workflow_executions") {
@@ -1341,6 +1343,22 @@ describe("GET /v1/workflow-executions/:id", () => {
       const res = await getAs("admin")
       expect(res.statusCode).toBe(200)
       expect(res.json().data.triggerData).toEqual(inputData)
+    })
+
+    it("a routed video's records: neither the owner nor an admin reads them here", async () => {
+      const routed = {
+        ...inputData,
+        __videoRoute: { route: "alternate", routeId: "r1", quotedUsd: 0.5, sig: "stamp-signature" },
+        __videoRouteOutcome: { route: "alternate" },
+        __alternateRoute: { state: "running", at: 1, routeId: "r1", taskRef: "route-task-ref" },
+      }
+      for (const [role, expected] of [[undefined, { type: "generate-image", prompt: "a cat" }], ["admin", inputData]] as const) {
+        mockJobRow(routed)
+        const res = await getAs(role)
+        expect(res.statusCode).toBe(200)
+        expect(res.json().data.triggerData).toEqual(expected)
+        for (const trace of ["__videoRoute", "__alternateRoute", "stamp-signature", "route-task-ref"]) expect(res.body).not.toContain(trace)
+      }
     })
   })
 
@@ -2862,7 +2880,7 @@ describe("GET /v1/workflow-executions/:id/stream", () => {
     if (originalImpl) vi.mocked(createSSEStream).mockImplementation(originalImpl)
   })
 
-  it("the standalone-job SSE snapshot's triggerData drops input_data's server-only __ keys", async () => {
+  it("the standalone-job SSE snapshot's triggerData drops input_data's server-only __ keys (a trend run's hidden inputs, a routed video's records)", async () => {
     const sendEventSpy = vi.fn()
     const { createSSEStream } = await import("@/lib/sse.js")
     const originalImpl = vi.mocked(createSSEStream).getMockImplementation()
@@ -2892,7 +2910,12 @@ describe("GET /v1/workflow-executions/:id/stream", () => {
       status: "completed",
       provider: null,
       mcp_client: null,
-      input_data: { type: "cast-swap", trend: { id: "t" }, __videoUrl: "https://private.example/source.mp4", __postPrompt: "hidden" },
+      input_data: {
+        type: "cast-swap", trend: { id: "t" }, __videoUrl: "https://private.example/source.mp4", __postPrompt: "hidden",
+        __videoRoute: { route: "alternate", routeId: "r1", quotedUsd: 0.5, sig: "stamp-signature" },
+        __videoRouteOutcome: { route: "alternate" },
+        __alternateRoute: { state: "running", at: 1, routeId: "r1", taskRef: "route-task-ref" },
+      },
       credits: 40,
       error_message: null,
       started_at: "2026-05-20T20:00:00Z",

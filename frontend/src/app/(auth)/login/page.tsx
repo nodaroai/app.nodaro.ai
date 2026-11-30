@@ -174,6 +174,21 @@ export default function LoginPage() {
   // so the forward below stands down for it: the two would race for the kept
   // destination and navigate twice.
   const ownSignIn = useRef(false)
+  const googleStarting = useRef(false)
+
+  // Back from the provider can restore this page as it was left (the browser's
+  // page cache): mid-"Redirecting…", its buttons disabled for good. A restored
+  // page is ready for a new try.
+  useEffect(() => {
+    const onShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return
+      googleStarting.current = false
+      ownSignIn.current = false
+      setPending(false)
+    }
+    window.addEventListener("pageshow", onShow)
+    return () => window.removeEventListener("pageshow", onShow)
+  }, [])
 
   // A visitor who is already signed in (a "Sign in" or "Start free" link on
   // the site, a bookmark) goes on to where the link was taking them: this page
@@ -234,6 +249,11 @@ export default function LoginPage() {
   const notice = error ?? (signInIncomplete ? t("auth.signInIncomplete") : null)
 
   async function handleGoogleSignIn() {
+    // One sign-in at a time: a double click would start two, and the second's
+    // verifier would replace the first's. The ref holds before React re-renders
+    // the button disabled.
+    if (googleStarting.current) return
+    googleStarting.current = true
     setPending(true)
     ownSignIn.current = true
     setError(null)
@@ -250,6 +270,7 @@ export default function LoginPage() {
       setError(signInErrorText(err))
       setPending(false)
       ownSignIn.current = false
+      googleStarting.current = false
     }
   }
 
@@ -409,7 +430,14 @@ export default function LoginPage() {
           )}
 
           {notice && (
-            <p className="text-sm text-destructive">{notice}</p>
+            <div role="alert" className="space-y-2">
+              <p className="text-sm text-destructive">{notice}</p>
+              {signInIncomplete && !error && showGoogle && (
+                <Button variant="outline" size="sm" onClick={handleGoogleSignIn} disabled={pending}>
+                  {t("common.tryAgain")}
+                </Button>
+              )}
+            </div>
           )}
 
           {showSelfRegistration ? (

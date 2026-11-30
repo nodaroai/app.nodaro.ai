@@ -116,6 +116,102 @@ statement to build. Until they are built the lookup gives the same answers, read
 whole, so the removal stays off: on a large database each check would scan the
 largest tables, and a check that cannot finish keeps every file.
 
+The 53 deferred indexes are defined in one file outside the migrations,
+`supabase/deferred-indexes/file-name-indexes.sql`: one
+`CREATE INDEX CONCURRENTLY IF NOT EXISTS` per place, each exactly its place's
+two questions in the newest lookup (for jobs and runs, the same "settled rows
+only" condition). The Library's index reads its companions column, under the
+name the swap in migration 866 would have given it. A test fails when a place
+the lookup asks has neither a migration-built index nor a definition there,
+when a definition names a place that is not deferred, or when a definition
+differs from its place's question. `supabase db push` never reads that folder:
+it applies `supabase/migrations/` only.
+
+A `CONCURRENTLY` build reads its table without making reads or writes wait.
+It cannot run inside a transaction, and a migration file is one, so the file
+is run one statement at a time on a single session, with no statement time
+limit, by `backend/scripts/build-deferred-indexes.mjs`. It is a dry run unless
+given `--build`. For each index the runner:
+
+- checks that the database's own lookup asks its place with exactly this
+  definition, and refuses it otherwise (the database has not taken the release
+  the file belongs to, so the index would never be used);
+- leaves a valid index of the same definition as it is;
+- drops an INVALID one (what an interrupted build leaves, which
+  `IF NOT EXISTS` would skip forever) with `DROP INDEX CONCURRENTLY`, then
+  builds it again; never while another session holds `SHARE UPDATE EXCLUSIVE`
+  on that table (a build or a drop of its own may still be running there);
+- reports a valid index of that name with another definition, and leaves it:
+  a database that applied migration 810 before it was deferred has the
+  Library's index without the companions column. Someone drops it
+  (`DROP INDEX CONCURRENTLY public.idx_assets_named_file_tokens;`) and runs
+  the runner again;
+- builds a missing one, and prints its name, its table, the seconds it took
+  and whether it ended valid.
+
+One index's failure does not stop the others. What stops the whole run,
+building and dropping nothing, is another session building an index anywhere
+on the database (a row of `pg_stat_progress_create_index`, which every role
+sees even when it may not see the row's table). A build keeps running on the
+server after the job that started it is cancelled or times out, and a second
+build beside it would race it. The dry run says whether the role it runs as
+can see other sessions' builds in full, and warns when it cannot.
+
+Two lock wait limits:
+
+- **around a build** (default 15 minutes, never 0). A `CONCURRENTLY` build
+  waits for every transaction already writing its table before it reads it,
+  and at the end for every older snapshot anywhere in the database. A build
+  that times out there is left INVALID and its work is lost; the next run
+  drops it and builds it again. The limit is sized to the longest transaction
+  in the database, not to the table.
+- **around the drop** of an INVALID leftover (default 10 seconds, never 0).
+
+Nothing may change the schema while it runs. A build holds a lock that an
+`ALTER TABLE` of the same table would wait behind, and that table's writes
+would then wait behind the `ALTER TABLE`. So `main` is frozen for the whole
+run: no release and no migration until it has ended.
+
+On the cloud database the **Build Deferred Indexes** workflow runs the runner,
+reaching the database the way the release's migration step does. It runs from
+`main` only, it never fails its check (a red check on `main`'s head can stop a
+production deploy, so a step that failed or a build that did not end valid is
+an error annotation and a line in the run's summary), and it is a dry run
+unless told otherwise. A dry run warns, with counts, when any index is not
+valid, refused or differs. The order:
+
+1. Merge the release that carries the file to `main`, and let its production
+   deploy finish.
+2. Run the workflow as a dry run (the default). It connects, reads the state
+   and prints, for each index: missing, valid, INVALID, refused, or another
+   definition. This proves the connection before anything is built.
+3. Freeze `main`: no release and no migration until the last build has ended.
+4. Build in three dispatches with `dry_run` off, off-peak:
+   1. `only` one small table's index (for example
+      `idx_tutorial_categories_named_file_tokens`), to see a real build end
+      valid;
+   2. `only` `idx_jobs_named_file_tokens`, one of the largest tables;
+   3. the rest (`only` empty: whatever is built already is left as it is).
+   Before dispatching again after a run that did not finish clean, check that
+   no build of it is still running on the database.
+5. Run the dry run again. Every one of the 53 must read valid. Fix any that
+   does not (an INVALID one: run again; another definition: drop it, run
+   again) and repeat. Then lift the freeze.
+6. Only then consider `DELETED_JOB_FILE_REMOVAL=on`, on staging first, then
+   production. Staging and production share one database, so the indexes are
+   built once for both; a staging project with its own database
+   (`SUPABASE_STAGING_PROJECT_ID`) is built with the workflow's `staging`
+   target.
+
+The main-only guard stops accidents, not people: anyone who may dispatch a
+workflow on `main` can run it. A follow-up, not built yet, puts this workflow
+and the migration step of `ci.yml` behind a GitHub Environment limited to
+`main`, with a required reviewer and the database secrets scoped to that
+environment.
+
+A self-hosted install builds them the same way from a checkout (see
+[deployment](../deployment.md#2c-1-the-file-name-indexes-built-after-the-migrations)).
+
 The backend reads a key's name the same way, and the two readings are held to
 one golden table. A key that does not read as exactly one name (no extension,
 an unexpected character) is never removed: no index could tell it is unused.

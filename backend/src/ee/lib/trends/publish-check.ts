@@ -133,7 +133,8 @@
  * prompt style or scene no longer uses).
  *
  * Per-person variants (decided 2026-10-27, face-mask-variants.ts): more than
- * `MAX_MARKED_PEOPLE` optional people with slot marks is
+ * `MAX_MARKED_PEOPLE` optional people with slot marks that a run can leave
+ * empty (none an original look fills, decided 2026-11-30) is
  * `face_mask_people_over_cap`, always. A trend whose runs can leave a marked
  * person empty (no examples) needs, once its face mask is approved, every
  * variant made and up to date: `face_mask_variant_missing` (none yet, in the
@@ -207,7 +208,7 @@ import { faceMaskState, faceMaskStoredRequired, type FaceMaskOutOfDate } from ".
 import { faceSlotsWithoutOutlines, facesHiddenMask, roleFaceRemakeFor, trendMayKeepFaces } from "./role-face.js"
 import { engineTakesRoleFace, engineTakesRoleFaceStoredMask } from "../../../lib/cast-swap-role-face.js"
 import { previewClipState, type PreviewClipState } from "./preview-clip.js"
-import { MAX_MARKED_PEOPLE, emptiablePeople, faceMaskVariantsApply, faceMaskVariantsState, markedPeople } from "./face-mask-variants.js"
+import { MAX_MARKED_PEOPLE, emptiablePeople, faceMaskVariantsApply, faceMaskVariantsState } from "./face-mask-variants.js"
 import type { TrendPromptPartProblem } from "./prompt-parts-check.js"
 import type { CastSwapEngine, TrendResolution, TrendSlotKind, TrendVersionData } from "./types.js"
 
@@ -699,18 +700,18 @@ function faceChipStoredMaskBlockers(data: TrendVersionData, maskApproved: boolea
 }
 
 /**
- * The person variants' blockers: the cap on marked people (always), then,
+ * The person variants' blockers: the cap on marked people a run can leave empty (always), then,
  * when runs can leave a marked person empty and the base mask is approved
  * and up to date (`baseApproved`; otherwise the base's own blocker says it),
  * every variant missing or out of date.
  */
 function variantBlockers(data: TrendVersionData, baseApproved: boolean): PublishBlocker[] {
-  const people = markedPeople(data)
+  const people = emptiablePeople(data)
   if (people.length > MAX_MARKED_PEOPLE) {
     return [{
       code: "face_mask_people_over_cap",
       slots: people,
-      message: `${people.length} optional people have face marks; at most ${MAX_MARKED_PEOPLE} may. Remove the face marks of ${people.length - MAX_MARKED_PEOPLE} of them.`,
+      message: `${people.length} optional people with face marks can be left empty by a run; at most ${MAX_MARKED_PEOPLE} may. Give ${people.length - MAX_MARKED_PEOPLE} of them an original look or pictures in every example, or remove their face marks.`,
     }]
   }
   const state = faceMaskVariantsState(data)

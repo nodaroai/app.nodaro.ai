@@ -5,7 +5,9 @@ import { createClient } from "@/lib/supabase"
 import { DEFAULT_SIGN_IN_PATH, failedSignInPath, followSignInRedirect, takeSignInRedirect } from "@/lib/sign-in-redirect"
 import { isBlockedCallback, isFailedCallback } from "@/lib/sign-in-error"
 import { LOGIN_POPUP_MESSAGE_TYPE } from "@/lib/popup-message"
-import { reportSignIn } from "@/lib/analytics/sign-in-events"
+import { reportSignIn, reportSignInFailure } from "@/lib/analytics/sign-in-events"
+import { noteSignInCompleted } from "@/lib/sign-in-start"
+import { signInReturnError } from "@nodaro/sdk/supabase"
 
 export default function AuthCallback() {
   const navigate = useNavigate()
@@ -34,6 +36,11 @@ export default function AuthCallback() {
     // where the sign-in was going. Not in a pop-up: the page that opened it is
     // waiting for this window to close, which the wait below still does.
     if (!isPopup && isFailedCallback(window.location.search, window.location.hash)) {
+      reportSignInFailure({
+        errorCode: signInReturnError(window.location.search, window.location.hash)?.code ?? "unknown",
+        startHost: window.location.host,
+        outcome: "failed",
+      })
       navigate(failedSignInPath(kept), { replace: true })
       return
     }
@@ -48,6 +55,7 @@ export default function AuthCallback() {
 
     function onAuthSuccess(session: Session) {
       if (isPopup) {
+        noteSignInCompleted()
         // Send session tokens to opener (iframe) via postMessage.
         // Cross-origin iframes have partitioned localStorage, so the
         // session stored here is invisible to the iframe — tokens must
@@ -75,6 +83,8 @@ export default function AuthCallback() {
       // completes, once — never from the session listener, which also fires
       // on token refreshes and tab focus.
       reportSignIn(session.user)
+      // A Back press that replays this sign-in later continues instead of starting another.
+      noteSignInCompleted()
       followSignInRedirect(navigate, redirectUrl)
     }
 
@@ -102,6 +112,7 @@ export default function AuthCallback() {
         window.close()
         return
       }
+      reportSignInFailure({ errorCode: "no_session", startHost: window.location.host, outcome: "failed" })
       navigate(failedSignInPath(kept), { replace: true })
     }, 5000)
 

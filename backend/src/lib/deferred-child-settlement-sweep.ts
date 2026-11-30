@@ -1,5 +1,7 @@
 import { supabase } from "./supabase.js"
 import { hasCredits } from "./config.js"
+import { DELIVERED_TAKES_OUTPUT_KEY } from "./deferred-child-request.js"
+import { carriesLongClip } from "../providers/video/cast-swap-budget.js"
 import {
   deferRuleOf,
   deferredSettlementOf,
@@ -26,12 +28,25 @@ import {
  *  - none settled, several held → the most recently completed is SETTLED, the
  *    rest RELEASED.
  * An `[ALERT]` whenever such a run had more than one deferred child and the
- * sweep had to act. For a run that failed or was cancelled (`graceMs` ago), or
+ * sweep had to act.
+ *
+ * A run that delivers SEVERAL takes (Video Remake's long clip: one a part;
+ * decided 2026-11-27) is never decided by that one-take rule:
+ *  - its completion names the takes it delivered (`DELIVERED_TAKES_OUTPUT_KEY`)
+ *    → exactly the held takes it names are SETTLED and every other held take
+ *    is RELEASED (`planListedRun`), whatever its siblings' states, with an
+ *    `[ALERT]` (the run's own settle or release did not land);
+ *  - a long clip's run whose completion names none (an engine from before the
+ *    list) → which takes it delivered is not guessed: nothing is settled, and
+ *    each held take is released 12 hours (`longParentMs`) after it completed,
+ *    with an `[ALERT]`, as a run that never ended is.
+ *
+ * For a run that failed or was cancelled (`graceMs` ago), or
  * is gone: every held child is released. For a run still going `longParentMs`
  * after its held child completed: released, with an `[ALERT]` — 12 hours, while
- * the longest Video Remake run's own budget is 8 h 16 min
+ * the longest Video Remake run's own budget is 9 h 56 min
  * (providers/video/cast-swap-budget.ts: masked "auto", the face check's ladder,
- * the longest upscale wait and a long clip's plan and join) and the bound stays under the 24 hours
+ * the soundless retry, the longest upscale wait and a long clip's plan and join) and the bound stays under the 24 hours
  * after which the First Remake offer stops waiting for a run's holds
  * (migration 684, `p_ignore_holds`).
  *
@@ -67,7 +82,9 @@ interface ParentRow {
   id: string
   status: string
   completed_at: string | null
-  /** Read for a `"delivered"` child's decision (`planDeliveredChildren`). */
+  /** Read for a long clip's plan (`carriesLongClip`): a run that delivers several takes. */
+  input_data?: Record<string, unknown> | null
+  /** Read for a `"delivered"` child's decision (`planDeliveredChildren`) and the takes a completion delivered (`deliveredTakesOf`). */
   output_data?: Record<string, unknown> | null
 }
 
@@ -111,7 +128,7 @@ async function readParents(ids: readonly string[]): Promise<Map<string, ParentRo
   const out = new Map<string, ParentRow>()
   for (const batch of chunks([...new Set(ids)])) {
     // trash-read: a run in the Trash still decides what its held steps cost.
-    const { data, error } = await supabase.from("jobs").select("id, status, completed_at, output_data").in("id", batch)
+    const { data, error } = await supabase.from("jobs").select("id, status, completed_at, input_data, output_data").in("id", batch)
     if (error) {
       console.error(`[deferred-settlement-sweep] reading parents failed: ${error.message}`)
       return null
@@ -166,6 +183,28 @@ export function planCompletedRun(siblings: ReadonlyArray<{ id: string; completed
   const heldRows = siblings.filter((s) => held.includes(s.id))
   const keep = [...heldRows].sort((a, b) => (b.completed_at ?? "").localeCompare(a.completed_at ?? ""))[0]?.id ?? held[held.length - 1]!
   return { settle: [keep], release: held.filter((id) => id !== keep), alert }
+}
+
+/**
+ * The engine takes a COMPLETED run's own completion says it delivered
+ * (`DELIVERED_TAKES_OUTPUT_KEY`, a string array), or null when it names none
+ * (every run that delivers one take, and an engine from before the list).
+ */
+export function deliveredTakesOf(parentOutput: unknown): ReadonlySet<string> | null {
+  if (typeof parentOutput !== "object" || parentOutput === null || Array.isArray(parentOutput)) return null
+  const list = (parentOutput as Record<string, unknown>)[DELIVERED_TAKES_OUTPUT_KEY]
+  if (!Array.isArray(list)) return null
+  return new Set(list.filter((v): v is string => typeof v === "string" && v !== ""))
+}
+
+/**
+ * What a COMPLETED run that named the takes it delivered gets: the held takes
+ * it names SETTLED, every other held take RELEASED — never one it did not
+ * name settled. `alert` whenever there is one to decide (its own settle or
+ * release did not land).
+ */
+export function planListedRun(delivered: ReadonlySet<string>, held: readonly string[]): CompletedRunPlan {
+  return { settle: held.filter((id) => delivered.has(id)), release: held.filter((id) => !delivered.has(id)), alert: held.length > 0 }
 }
 
 export async function sweepDeferredChildSettlements(now: Date = new Date()): Promise<DeferredChildSweepSummary> {
@@ -252,6 +291,27 @@ export async function sweepDeferredChildSettlements(now: Date = new Date()): Pro
     if (completedRuns.includes(parentId) && held.length === 0) continue
     if (parent.status === "completed" && !completedRuns.includes(parentId)) continue // inside the grace period
     if (completedRuns.includes(parentId)) {
+      // A run that delivers several takes and named them: exactly those charged, every other one released.
+      const listed = deliveredTakesOf(parent.output_data)
+      if (listed) {
+        const plan = planListedRun(listed, held.map((c) => c.id))
+        if (plan.alert) {
+          console.error(`[ALERT] [deferred-settlement-sweep] run ${parentId} completed naming ${listed.size} delivered takes, ${held.length} still held — settling the ${plan.settle.length} it delivered, releasing the ${plan.release.length} it did not`)
+        }
+        for (const id of plan.settle) await act(id, "settled")
+        for (const id of plan.release) await act(id, "released", "a take its run did not deliver")
+        continue
+      }
+      // A long clip's run that named none (an engine from before the list): which takes it delivered is not guessed.
+      // Nothing is settled; each held take is released 12 hours after it completed, as a run that never ended.
+      if (parent.input_data && typeof parent.input_data === "object" && carriesLongClip(parent.input_data)) {
+        for (const c of held) {
+          if (ageMs(c.completed_at, nowMs) < DEFERRED_CHILD_SWEEP.longParentMs) continue
+          console.error(`[ALERT] [deferred-settlement-sweep] run ${parentId} delivered several takes without naming them — its held take ${c.id} is released 12 hours after it completed, uncharged`)
+          await act(c.id, "released", "its run did not name the takes it delivered")
+        }
+        continue
+      }
       const takes = (siblings.get(parentId) ?? []).map((s) => ({ id: s.id, completed_at: s.completed_at, state: deferredSettlementOf(s.held_completion_fields)?.state ?? "held" }))
       const plan = planCompletedRun(takes.length > 0 ? takes : held.map((c) => ({ id: c.id, completed_at: c.completed_at, state: "held" })), held.map((c) => c.id))
       if (plan.alert) {

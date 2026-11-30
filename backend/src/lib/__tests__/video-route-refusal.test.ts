@@ -1,0 +1,116 @@
+import { describe, expect, it, vi } from "vitest"
+import {
+  ROUTE_CANNOT_TAKE_REQUEST,
+  ROUTE_REFUSAL_MESSAGES,
+  ROUTE_REFUSAL_REASONS,
+  RouteCannotTakeRequestError,
+  isRouteCannotTakeRequestError,
+  replyIfRouteRefused,
+  routeRefusalBody,
+  routeRefusalFromBody,
+  routeRefusalOf,
+  routeRefusalReasonOf,
+  routeRefusalStatus,
+} from "../video-route-refusal.js"
+
+/**
+ * A routed video request the selected route cannot take
+ * (lib/video-route-refusal.ts): one code, a reason in the platform's words,
+ * a sentence that names nothing about where a run goes, and a status that is
+ * 503 only when the model cannot run at all.
+ */
+describe("the refusal's words", () => {
+  it("each reason has its sentence and status: 422 for the request, 503 only for a model that cannot run", () => {
+    expect(ROUTE_REFUSAL_MESSAGES).toEqual({
+      draft_edit: "A draft can't be an edit or an extension on this model right now. Turn off draft, or try another model.",
+      reference_unreadable: "The reference video could not be read. Check that it is still available, then try again.",
+      size_or_length: "This size or length is not offered on this model right now. Try another resolution, length or model.",
+      unavailable: "This model can't run right now. Try another model, or try again later.",
+      other: "This model can't run this request right now; try another model or setting.",
+    })
+    for (const reason of ROUTE_REFUSAL_REASONS) expect(routeRefusalStatus(reason), reason).toBe(reason === "unavailable" ? 503 : 422)
+  })
+
+  it("never names a route, a supplier, a price row or the operator", () => {
+    for (const sentence of Object.values(ROUTE_REFUSAL_MESSAGES)) {
+      expect(sentence).not.toMatch(/route|supplier|upstream|provider|alternate|operator|pric|model_pricing|STATIC_CREDIT_COSTS|\$|https?:/i)
+    }
+  })
+})
+
+describe("routeRefusalReasonOf", () => {
+  it.each([
+    [{ why: "no-route" }, "unavailable"],
+    [{ why: "route-v1" }, "unavailable"],
+    [{ why: "not-capable" }, "unavailable"],
+    [{ why: "no-quote" }, "unavailable"],
+    [{ why: "not-accepted", detail: "draft-edit" }, "draft_edit"],
+    [{ why: "not-accepted", detail: "unpriced-missing-reference-lengths" }, "reference_unreadable"],
+    [{ why: "not-accepted", detail: "reference-lengths-mismatch" }, "reference_unreadable"],
+    [{ why: "not-accepted", detail: "resolution-not-offered" }, "size_or_length"],
+    [{ why: "not-accepted", detail: "duration-out-of-range" }, "size_or_length"],
+    [{ why: "not-accepted", detail: "reference-video-length-out-of-range" }, "size_or_length"],
+    [{ why: "not-accepted", detail: "reference-videos-too-long" }, "size_or_length"],
+    [{ why: "not-accepted", detail: "seed-set" }, "other"],
+    [{ why: "not-accepted", detail: "adaptive-without-first-frame" }, "other"],
+    [{ why: "not-accepted" }, "other"],
+  ] as const)("%o → %s", (decision, reason) => {
+    expect(routeRefusalReasonOf(decision)).toBe(reason)
+  })
+
+  it("the host's own failed measurement of a clip says unreadable, whatever code the route gave", () => {
+    expect(routeRefusalReasonOf({ why: "not-accepted", referenceUnreadable: true })).toBe("reference_unreadable")
+    expect(routeRefusalReasonOf({ why: "not-accepted", detail: "adaptive-without-first-frame", referenceUnreadable: true })).toBe("reference_unreadable")
+    expect(routeRefusalReasonOf({ why: "not-accepted", detail: "duration-out-of-range", referenceUnreadable: true })).toBe("reference_unreadable")
+    expect(routeRefusalReasonOf({ why: "no-quote", referenceUnreadable: true })).toBe("reference_unreadable")
+  })
+
+  it("a draft edit wins over an unreadable clip; a model that cannot run wins over both", () => {
+    expect(routeRefusalReasonOf({ why: "not-accepted", detail: "draft-edit", referenceUnreadable: true })).toBe("draft_edit")
+    expect(routeRefusalReasonOf({ why: "no-route", referenceUnreadable: true })).toBe("unavailable")
+  })
+})
+
+describe("the error and its answer", () => {
+  it("carries the sentence as its message, and keeps the route's code for the log only", () => {
+    const err = routeRefusalOf("seedance-2-5:30s:480p-ref", { why: "not-accepted", detail: "draft-edit" })
+    expect(err).toBeInstanceOf(RouteCannotTakeRequestError)
+    expect(isRouteCannotTakeRequestError(err)).toBe(true)
+    expect(err).toMatchObject({ name: "RouteCannotTakeRequestError", code: ROUTE_CANNOT_TAKE_REQUEST, reason: "draft_edit", status: 422, priceId: "seedance-2-5:30s:480p-ref", internalWhy: "not-accepted:draft-edit" })
+    expect(err.message).toBe(ROUTE_REFUSAL_MESSAGES.draft_edit)
+    expect(routeRefusalBody(err)).toEqual({
+      error: { code: "route_cannot_take_request", reason: "draft_edit", message: ROUTE_REFUSAL_MESSAGES.draft_edit, identifier: "seedance-2-5:30s:480p-ref" },
+    })
+    expect(JSON.stringify(routeRefusalBody(err))).not.toContain("not-accepted")
+  })
+
+  it("is recognised by name (a module loaded twice), and nothing else is", () => {
+    const copy = Object.assign(new Error("x"), { name: "RouteCannotTakeRequestError" })
+    expect(isRouteCannotTakeRequestError(copy)).toBe(true)
+    expect(isRouteCannotTakeRequestError(Object.assign(new Error("x"), { name: "PriceNotConfiguredError" }))).toBe(false)
+    expect(isRouteCannotTakeRequestError({ name: "RouteCannotTakeRequestError" })).toBe(false)
+  })
+
+  it("replyIfRouteRefused answers the status and body, and leaves any other error alone", () => {
+    const sent: { status?: number; body?: unknown } = {}
+    const reply = { status: (s: number) => ((sent.status = s), reply), send: (b: unknown) => ((sent.body = b), reply) }
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    expect(replyIfRouteRefused(reply as never, new Error("other"), "/v1/x")).toBe(false)
+    expect(sent).toEqual({})
+    const err = new RouteCannotTakeRequestError("seedance-2:8s:720p", "unavailable", "no-route")
+    expect(replyIfRouteRefused(reply as never, err, "/v1/x")).toBe(true)
+    expect(sent).toEqual({ status: 503, body: routeRefusalBody(err) })
+    // The decision's reason goes to the log, never into the answer.
+    expect(warn.mock.calls.some((c) => String(c[0]).includes("no-route"))).toBe(true)
+    warn.mockRestore()
+  })
+
+  it("a loopback answer re-raises the same reason in the caller's process", () => {
+    const err = new RouteCannotTakeRequestError("seedance-2-5:8s:720p", "size_or_length")
+    const again = routeRefusalFromBody("seedance-2-5:8s:720p", JSON.parse(JSON.stringify(routeRefusalBody(err))))
+    expect(again).toMatchObject({ reason: "size_or_length", status: 422, message: err.message, priceId: "seedance-2-5:8s:720p" })
+    expect(routeRefusalFromBody("x", { error: { code: "route_cannot_take_request", reason: "made-up" } })?.reason).toBe("other")
+    expect(routeRefusalFromBody("x", { error: { code: "price_not_configured" } })).toBeNull()
+    expect(routeRefusalFromBody("x", null)).toBeNull()
+  })
+})

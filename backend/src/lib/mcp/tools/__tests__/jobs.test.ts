@@ -888,6 +888,39 @@ describe("MCP job reads never return server-only `__` output keys", () => {
   })
 })
 
+// A routed video keeps its routing records on its input (server-only `__`
+// keys: the signed decision, the admission's outcome, the route's record). No
+// MCP job read returns them; the request beside them stays.
+describe("MCP job reads never return a routed video's routing records", () => {
+  const input = {
+    type: "image-to-video", prompt: "a cat",
+    __videoRoute: { route: "alternate", routeId: "r1", priceId: "seedance-2-5:8s:720p", quotedUsd: 0.5, sig: "stamp-signature" },
+    __videoRouteOutcome: { route: "alternate", why: "accepted" },
+    __alternateRoute: { state: "running", at: 1, routeId: "r1", taskRef: "route-task-ref", message: "the route's own words" },
+  }
+  const row = { id: JOB, user_id: "u1", status: "completed", job_type: "image-to-video", progress: 100, input_data: input, output_data: { videoUrl: "https://r2/x.mp4" }, error_message: null, created_at: "2026-04-01T00:00:00Z" }
+  const TRACES = ["__videoRoute", "__alternateRoute", "quotedUsd", "stamp-signature", "route-task-ref", "the route's own words"]
+
+  it("get_job: neither the text nor the envelope carries them", async () => {
+    mockGetJob(row)
+    const server = buildServer()
+    registerJobs({ server, session: jobsSession(), fastify: Fastify() })
+    const result = await callTool(server, "get_job", { job_id: JOB })
+    const text = JSON.parse(result.content[0]!.text as string) as { data: Record<string, unknown> }
+    expect(text.data.input_data).toEqual({ type: "image-to-video", prompt: "a cat" })
+    for (const trace of TRACES) expect(JSON.stringify(result)).not.toContain(trace)
+  })
+
+  it("list_jobs", async () => {
+    mockListJobs([row])
+    const server = buildServer()
+    registerJobs({ server, session: jobsSession(), fastify: Fastify() })
+    const result = await callTool(server, "list_jobs", { limit: 10 })
+    expect(result.content[0]?.text).toContain("a cat")
+    for (const trace of TRACES) expect(JSON.stringify(result)).not.toContain(trace)
+  })
+})
+
 // ── A job waiting for a free slot (concurrency lanes) ─────────────────────
 // Waiting is never a failure to the agent: the answer says where the job
 // stands in line and to keep waiting. With no queue known, every answer is

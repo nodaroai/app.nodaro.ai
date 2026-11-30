@@ -383,6 +383,60 @@ const auth = supabaseAuth(supabase)
   `@supabase/ssr` and `@supabase/supabase-js` are **optional peer
   dependencies** — install both to use this export.
 
+### Sign-in start — `@nodaro/sdk/supabase`
+
+The auth server keeps an OAuth sign-in's return address only in its OAuth
+state. When it can't use that state, it sends the error to its **site address**
+instead of to the page the sign-in began on. That happens when the state
+expired because the person spent longer with the provider than the server
+allows, or when it was already used because the Back button replayed a sign-in
+that had finished. On sites that share one session across subdomains, the site
+address can then recover the sign-in from a short-lived cookie that the
+starting page writes on the shared domain.
+
+```ts
+import {
+  rememberSignInStart,
+  markSignInStartCompleted,
+  readSignInStart,
+  planSignInRecovery,
+  signInReturnError,
+} from "@nodaro/sdk/supabase"
+
+// On the sign-in page, just before opening the provider:
+const returnTo = `${location.origin}/login?redirect=${encodeURIComponent(target)}`
+rememberSignInStart({ login: location.href, returnTo, target }, { cookieDomain: ".example.com" })
+await supabase.auth.signInWithOAuth({ provider: "google", options: { redirectTo: returnTo } })
+
+// Once a session comes of it:
+markSignInStartCompleted({ cookieDomain: ".example.com" })
+
+// On the site address, when it receives `?error=…`:
+const { data: { session } } = await supabase.auth.getSession()
+const plan = planSignInRecovery({
+  start: readSignInStart(),
+  signedIn: session !== null,
+  errorCode: signInReturnError(location.search, location.hash)?.code ?? null,
+  fallback: { login: `${location.origin}/login`, target: `${location.origin}/` },
+})
+// plan.kind: "continue" (go to plan.href), "retry" (open the provider again,
+// returning to plan.returnTo), or "failed" (go to plan.href, the sign-in page
+// it began on, with ?failed=1).
+```
+
+- Every address it keeps (`login`, `returnTo`, `target`) must pass
+  `isSignInReturnUrl`: an https address on the Nodaro domain or one of its
+  subdomains (not the file host), on the default port, with no credentials, or
+  any address on the page's own origin. It checks them when writing the cookie
+  and again when reading it, so a cookie cannot turn a failed sign-in into an
+  open redirect.
+- A start lasts `SIGN_IN_START_MAX_AGE_SECONDS` (30 minutes).
+- `planSignInRecovery` allows at most one automatic retry for each start (call
+  `markSignInStartRetried` before retrying). It never retries a start that
+  already completed, nor a blocked account (`user_banned`), so it cannot loop.
+- `cookieDomain` is applied only on that domain; elsewhere the cookie is
+  host-only, like the session cookie.
+
 ---
 
 ## Errors
@@ -1601,7 +1655,8 @@ without naming a content-policy class (`kind: "input-refused"`, `subject:
 input images as possibly copyrighted — send a different picture, `subject:
 "prompt"` on any class when the provider's own words named the prompt — changing
 the prompt is the fix, and `subject: "audio"` on any class when they blamed the
-generated audio, not the picture), or whose
+audio the model made, worded as its generated or its output audio, not the
+picture), or whose
 request the provider refused as it was sent, naming a fault of it, so the same
 request is refused again (`kind: "request-refused"` — change the input images,
 the video, the prompt or the settings; with `subject: "input_video"` when the

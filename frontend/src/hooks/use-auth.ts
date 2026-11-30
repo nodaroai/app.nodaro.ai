@@ -3,6 +3,7 @@ import { resolveEffectiveTier } from "@nodaro/shared/credits"
 import { useNavigate } from "react-router-dom"
 import type { User } from "@supabase/supabase-js"
 import { createClient } from "@/lib/supabase"
+import { noteSignInStart } from "@/lib/sign-in-start"
 import { hasCredits } from "@/lib/edition"
 import { whenActivated } from "@/lib/prerender"
 import { hydrateWorkspaces, resetWorkspaceState } from "@/lib/workspace-context"
@@ -229,11 +230,13 @@ export function useAuth() {
 
   const signInWithGoogle = useCallback(async () => {
     const supabase = createClient()
+    const redirectTo = `${window.location.origin}/auth/callback`
+    // Where this sign-in began, for the auth server's site address to recover
+    // it if the provider's return comes back as a failure (lib/sign-in-start.ts).
+    noteSignInStart(redirectTo)
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
-      options: {
-        redirectTo: `${window.location.origin}/auth/callback`,
-      },
+      options: { redirectTo },
     })
     if (error) {
       throw new Error(error.message)

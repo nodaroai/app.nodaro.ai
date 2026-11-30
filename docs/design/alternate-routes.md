@@ -138,6 +138,23 @@ selection suppresses legacy routing for that model or service.
   is unavailable or refuses the request, the run does not use the default
   upstream. Unreadable routing settings also refuse new submissions for
   routable video models.
+- **A refusal says why, and names nothing.** Every surface that admits or
+  prices a routed request (the run's credit guard, `POST /v1/quote`, the
+  workflow estimate, the reference-video and Pro estimates, the standalone
+  orchestrator's admission through its loopback) answers one code,
+  `route_cannot_take_request`, with a `reason` in the platform's own words
+  and a sentence the person can read (`lib/video-route-refusal.ts`), never
+  `price_not_configured`. The decision's reason and the route's `explain` code
+  pick the reason: `draft_edit` (a draft that is an edit or an extension),
+  `reference_unreadable` (a reference clip this process could not measure, or
+  the route's code for missing reference lengths), `size_or_length` (a
+  resolution or length the route does not offer), else `other` (an id its
+  listing does not price included: an id is no request) — all 422. A route that is not loaded here, predates
+  per-model routing, does not know the model, or took the request and gave
+  no quote is `unavailable` (503). The route's code goes only to the server
+  log and Admin's coverage (`__videoRouteOutcome`), never into an answer or a
+  job's error. A workflow estimate prices a pricing-only plan, which carries
+  no reason: it asks the route's `explain` on the node's own request instead.
 - **A failed routed run is final and refunded.** It is never resent and never
   sent to the default upstream. The person reads a fixed sentence that names
   nothing about where it ran. When the route refused the run for its content
@@ -165,7 +182,7 @@ selection suppresses legacy routing for that model or service.
   could not cover is recorded and alerted; it blocks nothing and is repaid
   from nothing unless the policy's `enforceUnpaidCharges` is on (default
   off). A missing quote refuses the
-  request (`price_not_configured`). Model listings use the model-level
+  request (`route_cannot_take_request`, `unavailable`). Model listings use the model-level
   route; a node estimate or request quote also accounts for its service and
   inputs. Subscription and availability checks still apply.
 - **One switch.** A build lists a routed price, or lets an admin put a model

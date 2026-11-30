@@ -200,7 +200,8 @@ import { applyServiceMarkup } from "./service-margin.js"
 import { MEASURED_VIDEO_UTILITY_JOBS, videoUtilityEstimateBody, videoUtilityUnits } from "../../lib/video-utility-credits.js"
 import { priceMarginKey, speechUnitRowServed } from "../../lib/speech-credits.js"
 import { wholeRequestQuoteOf } from "./whole-request-quotes.js"
-import { modelOfPriceId, routedListedPrice, type RoutedListing } from "./video-route-listing.js"
+import { modelOfPriceId, routedListedPrice, routedListingRefusal, type RoutedListing } from "./video-route-listing.js"
+import { RouteCannotTakeRequestError } from "../../lib/video-route-refusal.js"
 import { anyModelRouted } from "../../lib/video-route-policy.js"
 import { routeListingSource } from "../../lib/alternate-route-prices.js"
 import { HOST_ROUTES_PER_MODEL } from "../../lib/video-route-host.js"
@@ -4008,8 +4009,10 @@ export interface ChargedPriceTable {
    *  exact finalize price by its provider task id, and the task a node that
    *  does not run hands on from an earlier run's state. */
   /** True for an id whose model the admin routed but whose price the route does not list: refused
-   *  (`PriceNotConfiguredError`) wherever it is estimated, never a node-type row or 0. */
+   *  (`RouteCannotTakeRequestError`, reason from `routeRefusal`) wherever it is estimated, never a node-type row or 0. */
   refuses?(identifier: string): boolean
+  /** Why `refuses` is true for an id (lib/video-route-refusal.ts): the route cannot take the model here (`unavailable`), else `other`. */
+  routeRefusal?(identifier: string): "unavailable" | "other" | undefined
   /** True for an id whose model the admin routed (its listed price is the route's, as it is: a `-ref` row is a whole-run price, never a per-second rate). */
   routes?(identifier: string): boolean
   /** A routed node's price for this request (`estimateRoutedNode`), where this process can quote it. */
@@ -4153,6 +4156,7 @@ export function chargedPriceTableFrom(
       return listed.routed && listed.base === undefined
     },
     routes: (asked) => routedListedPrice(routed, pricedAsId(asked)).routed,
+    routeRefusal: (asked) => routedListingRefusal(routed, pricedAsId(asked)),
     editPlanPerMinute,
     // A speech `:per-100-chars` row is served only while length pricing is on
     // (lib/speech-credits.ts): its absence is how a client learns the flag.
@@ -6925,8 +6929,11 @@ function meteredUsageCredits(
 function meteredChargedOrThrow(prices: ChargedPriceTable, identifier: string, units = 1): number | undefined {
   const credits = chargedCredits(prices, identifier, units)
   if (credits !== undefined) return credits
-  // A routed model's id the route does not list: refused, as its admission would be.
-  if (prices.refuses?.(identifier)) throw new PriceNotConfiguredError(identifier)
+  // A routed model's id the route does not list: refused, as its admission
+  // would be, saying why (lib/video-route-refusal.ts) — never a configuration gap.
+  if (prices.refuses?.(identifier)) {
+    throw new RouteCannotTakeRequestError(identifier, prices.routeRefusal?.(identifier) ?? "other", "not-listed")
+  }
   const metered = meteredLlmIdOf(identifier)
   if (!metered) return undefined
   meteredLlmEstimateBase(metered) // throws LlmUnpricedModelError for the unpriced lane

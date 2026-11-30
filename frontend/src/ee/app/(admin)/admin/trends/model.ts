@@ -769,7 +769,7 @@ export function describeBlocker(r: TrendPublishBlocker): string {
     case "face_mask_out_of_date":
       return `The face mask is out of date: ${describeFaceMaskOutOfDate({ why: r.why ?? "settings", env: r.env ?? "?" })}`
     case "face_mask_people_over_cap":
-      return `More than 3 people have face marks (${(r.slots ?? []).join(", ")}): remove some of their marks (6. Face masking).`
+      return `More than 3 people with face marks can be left empty by a run (${(r.slots ?? []).join(", ")}): give some of them an original look, or remove their marks (6. Face masking).`
     case "face_mask_variant_missing":
       return r.slots?.length
         ? `The person mask for runs without ${r.slots.join(", ")} is not made yet: make the person masks (6. Face masking).`

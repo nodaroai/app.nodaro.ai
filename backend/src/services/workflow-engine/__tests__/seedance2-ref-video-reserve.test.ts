@@ -19,7 +19,7 @@
  * we assert on the captured `creditOverride` option.
  */
 
-import { describe, it, expect, vi, beforeEach } from "vitest"
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 
 // ---------------------------------------------------------------------------
 // Hoisted mock state — declared before vi.mock() calls
@@ -98,6 +98,18 @@ vi.mock("@/ee/billing/credits.js", () => ({
 }))
 
 vi.mock("@/lib/queue.js", () => ({ videoQueue: { add: vi.fn().mockResolvedValue(undefined) } }))
+// A refusal by the model's selected route, armed for one case; otherwise the real admission (nothing routed here).
+const routeRefusal = vi.hoisted(() => ({ armed: null as null | (() => Error) }))
+vi.mock("@/ee/billing/video-route-admission.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/ee/billing/video-route-admission.js")>()
+  return {
+    ...actual,
+    admitRoutedVideoAnywhere: vi.fn(async (args: Parameters<typeof actual.admitRoutedVideoAnywhere>[0]) => {
+      if (routeRefusal.armed) throw routeRefusal.armed()
+      return actual.admitRoutedVideoAnywhere(args)
+    }),
+  }
+})
 vi.mock("@/lib/render-queue.js", () => ({ renderQueue: { add: vi.fn().mockResolvedValue(undefined) } }))
 vi.mock("@/workers/shared.js", () => ({ refundJobCredits: vi.fn().mockResolvedValue(undefined) }))
 
@@ -506,5 +518,28 @@ describe("node-executor — reference-video duration gate (Task 14)", () => {
     expect(updateFn).toHaveBeenCalledWith(
       expect.objectContaining({ input_data: expect.objectContaining({ refVideoDurationsSec: [6] }) }),
     )
+  })
+})
+
+describe("node-executor — a request the model's selected route cannot take", () => {
+  beforeEach(() => {
+    resetHarness()
+    setBuiltPayload(
+      { provider: "seedance-2", resolution: "720p", duration: 8, imageUrl: "https://in.png", referenceVideoUrls: ["https://ref.mp4"] },
+      "seedance-2:8s:720p-ref",
+    )
+  })
+  afterEach(() => { routeRefusal.armed = null })
+
+  it("fails the node with the refusal's own sentence and code, holds nothing and leaves no jobs row", async () => {
+    const { RouteCannotTakeRequestError, ROUTE_REFUSAL_MESSAGES } = await import("@/lib/video-route-refusal.js")
+    routeRefusal.armed = () => new RouteCannotTakeRequestError("seedance-2:8s:720p-ref", "reference_unreadable", "not-accepted:some-route-code")
+    const err = (await executeNode(makeNode(), {}, [], [], {}, makeCtx()).catch((e: unknown) => e)) as Error & { errorCode?: string }
+    // Never "Credit reservation failed" or the operator's price sentence: the node says why.
+    expect(err.message).toBe(ROUTE_REFUSAL_MESSAGES.reference_unreadable)
+    expect(err.errorCode).toBe("route_cannot_take_request")
+    expect(mockCheckCredits).not.toHaveBeenCalled()
+    expect(mockReserveCredits).not.toHaveBeenCalled()
+    expect(mockJobDelete).toHaveBeenCalledWith("id", "test-job-id")
   })
 })

@@ -28,6 +28,7 @@ import { LlmUnpricedModelError } from "../billing/llm-metered.js"
 import { abandonFirstRemakeCover, firstRemakeAdmit, firstRemakeCoverAvailable, pendingFirstRemakeCover, takeFirstRemakeOffer } from "./first-remake-offer.js"
 import { trustedPluginParentJobId } from "../../lib/job-submission-context.js"
 import { sendLlmModelUnpriced } from "../billing/llm-unpriced-reply.js"
+import { replyIfRouteRefused } from "../../lib/video-route-refusal.js"
 
 /** 403 body code when an extension-granted account has not consented yet. */
 export { CONSENT_REQUIRED_CODE } from "./consent-required.js"
@@ -81,6 +82,11 @@ export function handlePriceNotConfigured(
   reply: FastifyReply,
   routeName: string,
 ): boolean {
+  // A price missing because the model's selected route cannot take this
+  // request is no configuration gap: it is refused with its own code and a
+  // sentence that says why (lib/video-route-refusal.ts), on every surface that
+  // answers through here.
+  if (replyIfRouteRefused(reply, err, routeName)) return true
   if (!(err instanceof PriceNotConfiguredError)) return false
   console.error(
     `[credit-guard] ${routeName}: missing price for "${err.modelIdentifier}"`,

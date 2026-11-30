@@ -18,6 +18,9 @@ const h = vi.hoisted(() => ({
   draftSource: null as Record<string, unknown> | null,
   jobReadFails: false,
   settingsFail: false,
+  probeFails: false,
+  /** Clips the probe leaves out (a request over the model's cap is probed up to the cap). */
+  probeDrops: 0,
   updates: [] as Record<string, unknown>[],
   log: { action: "seedance-2-5:8s:720p", credits_used: 200, job_id: "11111111-1111-4111-8111-111111111111" } as Record<string, unknown>,
   commits: [] as unknown[][],
@@ -67,7 +70,10 @@ vi.mock("@/lib/supabase.js", () => ({
     },
   },
 }))
-vi.mock("@/lib/ref-video-probe.js", () => ({ probeRefVideoDurations: async (a: { referenceVideoUrls: readonly unknown[] }) => a.referenceVideoUrls.map(() => 14.2) }))
+vi.mock("@/lib/ref-video-probe.js", () => ({
+  probeRefVideoDurations: async (a: { referenceVideoUrls: readonly unknown[] }) =>
+    a.referenceVideoUrls.slice(0, a.referenceVideoUrls.length - h.probeDrops).map(() => (h.probeFails ? Number.NaN : 14.2)),
+}))
 const commitOutcome = vi.hoisted(() => ({
   next: null as null | { charged: number; collectedOverHold: number; shortfall: number },
   take(charged: number) {
@@ -91,6 +97,12 @@ vi.mock("@/lib/video-route-policy-store.js", () => ({
 const { admitRoutedVideo } = await import("../video-route-admission.js")
 const { settleRoutedJob } = await import("../video-route-settlement.js")
 const { PriceNotConfiguredError } = await import("../credits.js")
+const { ROUTE_REFUSAL_MESSAGES } = await import("../../../lib/video-route-refusal.js")
+/** The refusal a selected route's request gets: its reason, status and sentence (never `price_not_configured`). */
+const refused = (reason: string) => expect.objectContaining({
+  name: "RouteCannotTakeRequestError", code: "route_cannot_take_request", reason, status: reason === "unavailable" ? 503 : 422,
+  message: ROUTE_REFUSAL_MESSAGES[reason as keyof typeof ROUTE_REFUSAL_MESSAGES],
+})
 const { setPluginServices, _resetPluginServicesForTests } = await import("../../../lib/private-plugins/services-registry.js")
 const { _resetAlternateRoutePricesForTests } = await import("../../../lib/alternate-route-prices.js")
 const { VIDEO_ROUTE_STAMP_KEY, videoRouteStamp, videoRouteStampOf } = await import("../../../lib/video-route-decision.js")
@@ -119,6 +131,8 @@ beforeEach(() => {
   h.draftSource = null
   h.jobReadFails = false
   h.settingsFail = false
+  h.probeFails = false
+  h.probeDrops = 0
   _resetPluginServicesForTests()
   _resetAlternateRoutePricesForTests()
   setPluginServices({
@@ -149,7 +163,7 @@ describe("admitRoutedVideo", () => {
   it("refuses an unreadable route policy before consulting or reserving a default supplier", async () => {
     const { markSettingsReadFailed } = await import("../../../lib/app-settings-read-status.js")
     markSettingsReadFailed(h.settings)
-    await expect(admitRoutedVideo({ jobId: JOB, priceId: "seedance-2-5:8s:720p" })).rejects.toBeInstanceOf(PriceNotConfiguredError)
+    await expect(admitRoutedVideo({ jobId: JOB, priceId: "seedance-2-5:8s:720p" })).rejects.toEqual(refused("unavailable"))
     expect(quote).not.toHaveBeenCalled()
     expect(h.reads).toBe(0)
   })
@@ -230,7 +244,9 @@ describe("admitRoutedVideo", () => {
   it("hard-fails a routed run with no quote — never the default price", async () => {
     h.settings = { ...h.settings, video_route_policy: routed({ "seedance-2-5": { route: "alternate" } }) }
     quote.mockReturnValueOnce(null)
-    await expect(admitRoutedVideo({ jobId: JOB, priceId: "seedance-2-5:8s:720p" })).rejects.toBeInstanceOf(PriceNotConfiguredError)
+    await expect(admitRoutedVideo({ jobId: JOB, priceId: "seedance-2-5:8s:720p" })).rejects.toEqual(refused("unavailable"))
+    // Counted for Admin as a request it could not admit.
+    expect((h.job!.input_data as Record<string, { route?: string; why?: string }>).__videoRouteOutcome).toMatchObject({ route: "refused", why: "no-quote" })
   })
 
   it("never trusts a decision already on the row: a forged one is replaced by the server's own", async () => {
@@ -265,8 +281,8 @@ describe("a selected route that is gone or cannot take the model refuses the req
     const err = vi.spyOn(console, "error").mockImplementation(() => {})
     h.settings = { ...h.settings, video_route_policy: routed({ "seedance-2-5": { route: "alternate" } }) }
     route(over as Record<string, unknown> | null)
-    // Refused before anything is held, never sent to the default provider.
-    await expect(admitRoutedVideo({ jobId: JOB, priceId: "seedance-2-5:8s:720p" })).rejects.toBeInstanceOf(PriceNotConfiguredError)
+    // Refused before anything is held, never sent to the default provider: the model cannot run here (503).
+    await expect(admitRoutedVideo({ jobId: JOB, priceId: "seedance-2-5:8s:720p" })).rejects.toEqual(refused("unavailable"))
     expect(alerts).toHaveBeenCalledWith(expect.objectContaining({ key: `route-unavailable:seedance-2-5:${why}`, kind: "route-unavailable", model: "seedance-2-5", message: expect.stringMatching(words) }))
     expect(err.mock.calls.some((c) => String(c[0]).startsWith("[ALERT]") && words.test(String(c[0])))).toBe(true)
     err.mockRestore()
@@ -277,8 +293,100 @@ describe("a selected route that is gone or cannot take the model refuses the req
     alerts.mockClear()
     h.settings = { ...h.settings, video_route_policy: routed({ "seedance-2-5": { route: "alternate" } }) }
     route({ prices: () => [{ id: "seedance-2-5:8s:720p", usd: 0.2 }], accepts: () => null })
-    await expect(admitRoutedVideo({ jobId: JOB, priceId: "seedance-2-5:8s:720p" })).rejects.toBeInstanceOf(PriceNotConfiguredError)
+    await expect(admitRoutedVideo({ jobId: JOB, priceId: "seedance-2-5:8s:720p" })).rejects.toEqual(refused("other"))
     expect(alerts.mock.calls.filter((c) => (c[0] as { kind?: string }).kind === "route-unavailable")).toEqual([])
+  })
+})
+
+describe("a request the selected route declines is refused saying why, never sent to the default provider", () => {
+  const CLIP = "https://cdn.example.com/uploads/videos/clip.mp4"
+  /** A route that declines every request with `code` (its `explain`), or with no reason at all. */
+  const declining = (code: string | null) => {
+    _resetPluginServicesForTests()
+    _resetAlternateRoutePricesForTests()
+    setPluginServices({
+      alternateRoutes: {
+        accepts: () => null,
+        ...(code === null ? {} : { explain: () => code }),
+        quotePlan: () => null,
+        start: async () => ({ taskRef: "t" }),
+        poll: async () => ({ state: "running" }),
+        prices: () => [{ id: "seedance-2-5:8s:720p", usd: 0.2 }],
+        quote: (req: unknown) => quote(req),
+      },
+    } as never)
+  }
+  const draftEdit = { provider: "seedance-2-5", prompt: "make it night", resolution: "480p", duration: -1, aspectRatio: "adaptive", referenceTaskType: "edit", draft: true, referenceVideoUrls: [CLIP] }
+
+  it.each([
+    ["draft-edit", "draft_edit"],
+    ["unpriced-missing-reference-lengths", "reference_unreadable"],
+    ["reference-lengths-mismatch", "reference_unreadable"],
+    ["resolution-not-offered", "size_or_length"],
+    ["duration-out-of-range", "size_or_length"],
+    ["reference-video-length-out-of-range", "size_or_length"],
+    ["reference-videos-too-long", "size_or_length"],
+    ["adaptive-without-first-frame", "other"],
+  ] as const)("the route's %s: %s", async (code, reason) => {
+    h.settings = { ...h.settings, video_route_policy: routed({ "seedance-2-5": { route: "alternate" } }) }
+    declining(code)
+    h.job = { job_type: "image-to-video", parent_job_id: null, input_data: draftEdit }
+    await expect(admitRoutedVideo({ jobId: JOB, priceId: "seedance-2-5:30s:480p-ref" })).rejects.toEqual(refused(reason))
+    // Admin's coverage still counts the route's own code; the answer never carries it.
+    expect((h.job!.input_data as Record<string, { why?: string }>).__videoRouteOutcome!.why).toBe(`not-accepted:${code}`)
+    expect(quote).not.toHaveBeenCalled()
+  })
+
+  it("a clip this process could not read is said so, whatever code the route gave (or none)", async () => {
+    h.settings = { ...h.settings, video_route_policy: routed({ "seedance-2-5": { route: "alternate" } }) }
+    h.probeFails = true
+    h.job = { job_type: "image-to-video", parent_job_id: null, input_data: { ...draftEdit, draft: false } }
+    for (const code of ["adaptive-without-first-frame", null]) {
+      declining(code)
+      await expect(admitRoutedVideo({ jobId: JOB, priceId: "seedance-2-5:30s:480p-ref" })).rejects.toEqual(refused("reference_unreadable"))
+    }
+  })
+
+  it("fewer lengths than clips (a request over the model's cap) is not an unreadable clip", async () => {
+    h.settings = { ...h.settings, video_route_policy: routed({ "seedance-2-5": { route: "alternate" } }) }
+    h.probeDrops = 1
+    h.job = { job_type: "image-to-video", parent_job_id: null, input_data: { ...draftEdit, draft: false, referenceVideoUrls: [CLIP, `${CLIP}?2`] } }
+    declining("too-many-reference-videos")
+    await expect(admitRoutedVideo({ jobId: JOB, priceId: "seedance-2-5:30s:480p-ref" })).rejects.toEqual(refused("other"))
+  })
+
+  it("the quote (POST /v1/quote) refuses the draft edit with the same reason, and prices nothing", async () => {
+    const { quoteRoutedVideo } = await import("../video-route-admission.js")
+    h.settings = { ...h.settings, video_route_policy: routed({ "seedance-2-5": { route: "alternate" } }) }
+    declining("draft-edit")
+    await expect(quoteRoutedVideo({ priceId: "seedance-2-5:30s:480p-ref", jobType: "image-to-video", input: draftEdit })).rejects.toEqual(refused("draft_edit"))
+    expect(quote).not.toHaveBeenCalled()
+    // A route that gives no reason: the generic sentence.
+    declining(null)
+    await expect(quoteRoutedVideo({ priceId: "seedance-2-5:30s:480p-ref", jobType: "image-to-video", input: draftEdit })).rejects.toEqual(refused("other"))
+  })
+
+  it("a run estimate explains a plan the route will not quote with its reason for the node's request", async () => {
+    const { estimateRoutedNode } = await import("../video-route-admission.js")
+    const { currentRouteView } = await import("../../../lib/alternate-route-prices.js")
+    h.settings = { ...h.settings, video_route_policy: routed({ "seedance-2-5": { route: "alternate" } }) }
+    const estimate = (data: Record<string, unknown>, referenceVideoDurationsSec?: number[]) => () => estimateRoutedNode({
+      nodeType: "generate-video", data, priceId: "seedance-2-5:30s:480p-ref", settings: h.settings as never, view: currentRouteView(),
+      ...(referenceVideoDurationsSec ? { referenceVideoDurationsSec } : {}),
+    })
+    declining("draft-edit")
+    expect(estimate(draftEdit, [6])).toThrow(ROUTE_REFUSAL_MESSAGES.draft_edit)
+    // A clip the estimate has not measured yet is never called unreadable from a missing length.
+    declining("unpriced-missing-reference-lengths")
+    expect(estimate({ ...draftEdit, draft: false })).toThrow(ROUTE_REFUSAL_MESSAGES.other)
+    // Measured, and still refused for its lengths: unreadable.
+    expect(estimate({ ...draftEdit, draft: false }, [6])).toThrow(ROUTE_REFUSAL_MESSAGES.reference_unreadable)
+  })
+
+  it("a plugin's reference-video quote of a clip whose length could not be read is refused as unreadable", async () => {
+    const { routedRefVideoHoldQuote } = await import("../video-route-admission.js")
+    h.settings = { ...h.settings, video_route_policy: routed({ "seedance-2-5": { route: "alternate" } }) }
+    await expect(routedRefVideoHoldQuote({ provider: "seedance-2-5", resolution: "480p", duration: -1, durationsSec: [null], routeService: "cast-swap" })).rejects.toEqual(refused("reference_unreadable"))
   })
 })
 
@@ -417,7 +525,7 @@ describe("admitRoutedVideo — every lane's routable request is actually routed 
   it("refuses and records an unsupported seed before holding credits", async () => {
     h.settings = { ...h.settings, video_route_policy: routed({ "seedance-2-5": { route: "alternate" } }) }
     h.job = { job_type: "image-to-video", parent_job_id: null, input_data: { prompt: "go", duration: 8, seed: 42 } }
-    await expect(admitRoutedVideo({ jobId: JOB, priceId: "seedance-2-5:8s:720p" })).rejects.toBeInstanceOf(PriceNotConfiguredError)
+    await expect(admitRoutedVideo({ jobId: JOB, priceId: "seedance-2-5:8s:720p" })).rejects.toEqual(refused("other"))
     expect((h.job!.input_data as Record<string, { why?: string }>).__videoRouteOutcome!.why).toBe("not-accepted:seed-set")
   })
 
@@ -446,7 +554,7 @@ describe("a run estimate of a routed node equals its admission hold", () => {
     const addon = routedWorkflowVideoAddonBase("image-to-video", loop)
     expect(addon).toBeGreaterThan(0)
     expect(estimateRoutedNode({ nodeType: "generate-video", data: loop, priceId: "seedance-2-5:8s:720p", settings: h.settings as never, view: currentRouteView() })).toEqual({ kind: "route", credits: held + addon })
-    expect(() => estimateRoutedNode({ nodeType: "generate-video", data: { ...data, seed: 1 }, priceId: "seedance-2-5:8s:720p", settings: h.settings as never, view: currentRouteView() })).toThrow(PriceNotConfiguredError)
+    expect(() => estimateRoutedNode({ nodeType: "generate-video", data: { ...data, seed: 1 }, priceId: "seedance-2-5:8s:720p", settings: h.settings as never, view: currentRouteView() })).toThrow(ROUTE_REFUSAL_MESSAGES.other)
     // A known reference length: the quote for exactly that request (never a per-second formula over a -ref row).
     const withRef = estimateRoutedNode({ nodeType: "generate-video", data: { ...data, referenceVideoUrls: ["u"] }, priceId: "seedance-2-5:8s:720p-ref", referenceVideoDurationsSec: [5], settings: h.settings as never, view: currentRouteView() })
     expect(withRef).toEqual({ kind: "route", credits: 100 })
@@ -526,7 +634,7 @@ describe("Generate Video Pro routed pricing (PluginRoutedRunPricing)", () => {
     expect(await routedRunPricing({ service: "generate-video-pro", provider: "seedance-2-5", resolution: "720p", segmentDurations: [10], tailSec: 0, feeBase: 0, feeId: "generate-video-pro" })).toBeUndefined()
     h.settings = { ...h.settings, video_route_policy: routed({ "seedance-2-5": { route: "alternate" } }) }
     quote.mockReturnValueOnce({ billedSeconds: 8, usd: CREDIT_BASE_USD * 100 }).mockReturnValueOnce(null)
-    await expect(routedRunPricing({ service: "generate-video-pro", provider: "seedance-2-5", resolution: "720p", segmentDurations: [10, 8], tailSec: 2, feeBase: 0, feeId: "generate-video-pro" })).rejects.toBeInstanceOf(PriceNotConfiguredError)
+    await expect(routedRunPricing({ service: "generate-video-pro", provider: "seedance-2-5", resolution: "720p", segmentDurations: [10, 8], tailSec: 2, feeBase: 0, feeId: "generate-video-pro" })).rejects.toEqual(refused("other"))
   })
 })
 
@@ -580,7 +688,7 @@ describe("admitRoutedVideo — a draft finalize follows its draft's route", () =
   it("a route draft this process cannot finalize is refused (503), never priced at the default", async () => {
     h.job = { job_type: "video-upscale", parent_job_id: null, input_data: { taskId: "alt:route-task-1", sourceJobId: "draft-src", draftOutputSec: 9 } }
     h.draftSource = { input_data: {} }
-    await expect(admitRoutedVideo({ jobId: JOB, priceId: "seedance-2-5-hd:9s" })).rejects.toBeInstanceOf(PriceNotConfiguredError)
+    await expect(admitRoutedVideo({ jobId: JOB, priceId: "seedance-2-5-hd:9s" })).rejects.toEqual(refused("unavailable"))
   })
 })
 

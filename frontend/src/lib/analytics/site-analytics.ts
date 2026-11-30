@@ -39,7 +39,7 @@ import { gaVisitIdsFromCookies, type GaVisitIds } from "./ga-cookies"
 export const STAFF_BROWSER_KEY = "nodaro.analytics.staff"
 
 /** The events the app sends: GA4's recommended names where one exists. */
-export type AnalyticsEvent = "sign_up" | "login" | "workflow_run" | "begin_checkout"
+export type AnalyticsEvent = "sign_up" | "login" | "sign_in_failed" | "workflow_run" | "begin_checkout"
 
 type ParamValue = string | number | boolean
 export type AnalyticsItem = Readonly<Record<string, ParamValue>>
@@ -93,6 +93,17 @@ export function trackEvent(name: AnalyticsEvent, params: AnalyticsParams = {}): 
       const measurementId = loadedMeasurementId()
       if (measurementId) pushCommand("event", name, { ...params, send_to: measurementId })
       callClarity("event", name)
+    } catch {
+      // Analytics never breaks the app.
+    }
+  })
+}
+
+/** Tag this visit in Clarity (`key` = `value`), so its recordings can be filtered by it. Never throws. */
+export function tagVisit(key: string, value: string): void {
+  whenActivated(() => {
+    try {
+      callClarity("set", key, value)
     } catch {
       // Analytics never breaks the app.
     }

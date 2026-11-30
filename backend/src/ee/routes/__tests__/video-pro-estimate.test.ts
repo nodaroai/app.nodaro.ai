@@ -69,7 +69,10 @@ it("prices the editor run using its audio and each segment's actual planned refe
   const body = { provider: "seedance-2-5", duration: 18, renderMethod: "extend", generateAudio: false }
   const call = (payload: typeof body & { planOnly?: boolean }) => app.inject({ method: "POST", url: "/v1/credits/video-pro-estimate", payload })
   expect((await call(body)).json()).toEqual({ data: { credits: 44, upperBound: false } })
-  expect((await call({ ...body, generateAudio: true })).statusCode).toBe(503)
+  // A plan the route will not quote: refused saying so (never the default price, never "pricing is not configured").
+  const refused = await call({ ...body, generateAudio: true })
+  expect(refused.statusCode).toBe(422)
+  expect(refused.json().error).toMatchObject({ code: "route_cannot_take_request", reason: "other" })
   expect((await call({ ...body, planOnly: true })).json()).toEqual({ data: { credits: 11, upperBound: false } })
   await app.close()
 })

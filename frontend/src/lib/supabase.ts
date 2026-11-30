@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { createSharedSupabaseClient } from '@nodaro/sdk/supabase'
 import type { Database } from '@/types/database.types'
 import { runtimeSupabaseAnonKey, runtimeSupabaseUrl } from '@/lib/runtime-config'
+import { SESSION_COOKIE_DOMAIN } from '@/lib/session-cookie-domain'
 
 let cachedClient: SupabaseClient<Database> | null = null
 
@@ -13,7 +14,7 @@ export function createClient() {
     cachedClient = createSharedSupabaseClient<Database>({
       url: runtimeSupabaseUrl(),
       anonKey: runtimeSupabaseAnonKey(),
-      cookieDomain: '.nodaro.ai',
+      cookieDomain: SESSION_COOKIE_DOMAIN,
       // The project production used before its move; remove after 2027-11, when every such cookie has expired.
       retiredSupabaseUrls: ['https://kvitmiiswsbtxvjgvbkw.supabase.co'],
     })

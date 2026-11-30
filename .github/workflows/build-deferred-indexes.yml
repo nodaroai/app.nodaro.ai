@@ -1,0 +1,216 @@
+# Builds the file-name indexes the migrations defer
+# (supabase/deferred-indexes/file-name-indexes.sql) on the cloud database,
+# without blocking writes. Manual only; see docs/design/deleted-job-files.md
+# for when, and in what order.
+#
+# Why not a migration: `supabase db push` runs a migration file as one batch
+# under its role's statement timeout, where CONCURRENTLY is refused and a plain
+# CREATE INDEX blocks writes to its table for as long as the build reads it
+# (807's build was cancelled on production after two minutes of that).
+#
+# How it reaches the database: the way the CLI's `db push` does, with the same
+# secrets as ci.yml's migrate job (backend/scripts/build-deferred-indexes.mjs,
+# given SUPABASE_PROJECT_REF and SUPABASE_ACCESS_TOKEN). The Management API
+# makes a temporary login role; the session connects directly when the
+# database host answers, else through the project's pooler in session mode
+# (port 5432; a GitHub runner has no IPv6), then steps down to `postgres` (the
+# tables' owner). One session for the whole run, each statement on its own,
+# outside any transaction, with statement_timeout off and the lock_timeouts
+# below. The role's password is masked the moment it exists and never leaves
+# the runner's process.
+#
+# Inputs:
+#   target        production (SUPABASE_PROJECT_ID) or staging
+#                 (SUPABASE_STAGING_PROJECT_ID, refused when it is unset or is
+#                 production's: staging then shares production's database, so
+#                 build there once);
+#   only          index names to build, space or comma separated (empty: all);
+#   dry_run       read the state and print what would be built, build nothing
+#                 (the default; it still mints the role, connects and steps
+#                 down, so a dry run proves the connection path; it warns when
+#                 any index is not valid, refused or differs);
+#   build_lock_timeout  lock_timeout around each CREATE INDEX CONCURRENTLY
+#                 (default 15min, never 0). A CONCURRENTLY build never makes
+#                 reads or writes wait, but it does wait, under this, for every
+#                 transaction already writing its table and, at the end, for
+#                 every older snapshot anywhere in the database. Size it to the
+#                 longest transaction in the database, not to the table: a build
+#                 that times out there is left INVALID, its work lost;
+#   drop_lock_timeout   lock_timeout around each DROP INDEX CONCURRENTLY of an
+#                 INVALID leftover (default 10s, never 0).
+#
+# The run stops, building and dropping nothing, while any other session is
+# building an index on the database: a build an earlier run started keeps
+# running on the server after that run's job is cancelled or times out.
+#
+# Freeze main for the whole run: no release and no migration until it ends.
+# A build holds a lock that a migration's ALTER TABLE on the same table would
+# queue behind, and that table's writes would queue behind the ALTER TABLE.
+#
+# The main-only guard stops accidents, not people: anyone who can dispatch a
+# workflow on main can run this. A follow-up (not built here) puts this job and
+# ci.yml's migrate job behind a GitHub Environment limited to main, with a
+# required reviewer and the database secrets scoped to that environment.
+#
+# Only main's definitions run (a dispatch from any other branch builds
+# nothing). It never leaves a failing check: it runs on main's head, where a
+# red check can make Railway skip a production deploy. Every step that can fail
+# is contained (continue-on-error, its own time limit below the job's), and
+# the report step turns any failure, or a build that did not end valid, into
+# an error annotation and a line in the job summary, never a red job;
+# the docs' gate is a later dry run that shows every index valid.
+name: Build Deferred Indexes
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Database: production, or staging (only when a separate staging project is configured)"
+        required: true
+        type: choice
+        default: production
+        options:
+          - production
+          - staging
+      only:
+        description: "Only these index names (space or comma separated); empty builds every one"
+        required: false
+        type: string
+        default: ""
+      dry_run:
+        description: "Show the current state and what would be built; build nothing"
+        required: true
+        type: boolean
+        default: true
+      build_lock_timeout:
+        description: "lock_timeout around each build: the longest transaction in the database, not the table size (e.g. 15min; never 0)"
+        required: true
+        type: string
+        default: "15min"
+      drop_lock_timeout:
+        description: "lock_timeout around each DROP of an INVALID leftover (e.g. 10s; never 0)"
+        required: true
+        type: string
+        default: "10s"
+
+permissions: { contents: read }
+
+env:
+  # Every workflow that installs dependencies skips onnxruntime-node's CUDA
+  # download (backend/src/services/face-detect/__tests__/onnx-install-skip.test.ts).
+  ONNXRUNTIME_NODE_INSTALL: skip
+
+concurrency:
+  group: build-deferred-indexes
+  cancel-in-progress: false
+
+jobs:
+  wrong-ref:
+    name: Refuse a branch other than main
+    if: github.ref != 'refs/heads/main' || github.repository != 'nodaroai/app.nodaro.ai-internal'
+    runs-on: ubuntu-slim
+    steps:
+      - name: Nothing is built
+        run: |
+          echo "::notice::Build Deferred Indexes runs only from main in the internal repository (the released definitions); nothing was built."
+          echo "Nothing was built: dispatch it from main." >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: Build the deferred file-name indexes
+    # The mirror must never touch a database, and only main's definitions run.
+    if: github.repository == 'nodaroai/app.nodaro.ai-internal' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # Above the build step's own limit, so the report step always runs and the
+    # job never ends red on a timeout.
+    timeout-minutes: 350
+    env:
+      # See ci.yml migrate: the CLI's telemetry flush can time out on a runner.
+      SUPABASE_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v5
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        id: node
+        if: steps.checkout.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 5
+        with:
+          node-version: 22
+      - name: Install the runner's dependency
+        id: install
+        if: steps.node.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 5
+        run: npm install --no-save --ignore-scripts --no-audit --no-fund pg@8
+      - name: Build
+        id: build
+        if: steps.install.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 320
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          PRODUCTION_PROJECT_ID: ${{ secrets.SUPABASE_PROJECT_ID }}
+          STAGING_PROJECT_ID: ${{ secrets.SUPABASE_STAGING_PROJECT_ID }}
+          # Env, never `${{ }}` inside run: — a dispatch input is untrusted text.
+          TARGET: ${{ inputs.target }}
+          ONLY: ${{ inputs.only }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          BUILD_LOCK_TIMEOUT: ${{ inputs.build_lock_timeout }}
+          DROP_LOCK_TIMEOUT: ${{ inputs.drop_lock_timeout }}
+        run: |
+          set -euo pipefail
+          case "$TARGET" in
+            production)
+              REF="$PRODUCTION_PROJECT_ID"
+              ;;
+            staging)
+              # Only a staging project of its own, never production's (as in
+              # staging-migrate.yml); refused with a notice, never a red check.
+              if [ -z "$STAGING_PROJECT_ID" ]; then
+                echo "::notice::No separate staging database is configured (SUPABASE_STAGING_PROJECT_ID is unset): staging shares production's database. Run with target production; nothing was built."
+                exit 0
+              fi
+              if [ -z "$PRODUCTION_PROJECT_ID" ] || [ "$STAGING_PROJECT_ID" = "$PRODUCTION_PROJECT_ID" ]; then
+                echo "::warning::SUPABASE_STAGING_PROJECT_ID must name the staging project, never production's; nothing was built."
+                exit 0
+              fi
+              REF="$STAGING_PROJECT_ID"
+              ;;
+            *)
+              echo "::error::target must be production or staging"
+              exit 1
+              ;;
+          esac
+          # The runner is a dry run unless given --build.
+          build_flag=()
+          if [ "$DRY_RUN" = "false" ]; then build_flag=(--build); fi
+          SUPABASE_PROJECT_REF="$REF" node backend/scripts/build-deferred-indexes.mjs "${build_flag[@]}"
+      - name: Report (never a failing check)
+        if: always()
+        timeout-minutes: 5
+        env:
+          CHECKOUT: ${{ steps.checkout.outcome }}
+          NODE: ${{ steps.node.outcome }}
+          INSTALL: ${{ steps.install.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          failed=""
+          for step in "checkout:$CHECKOUT" "Node setup:$NODE" "dependency install:$INSTALL" "build:$BUILD"; do
+            if [ "${step##*:}" != "success" ]; then failed="${failed:+$failed; }${step%:*} ${step##*:}"; fi
+          done
+          if [ -z "$failed" ]; then
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "Dry run: see the step summary for each index's state."
+            else
+              echo "Every selected index is valid (or the run was refused with a notice above)."
+            fi
+          else
+            echo "::error::Not finished clean (${failed}): see the steps' logs and the summary. Before dispatching again, check that no index build is still running on the database (pg_stat_progress_create_index): a build keeps running on the server after its job is cancelled or times out, and the next run stops while one is. An index left INVALID is dropped and built again by the next run."
+            echo "**Not finished clean** (${failed}). See the steps' logs. Before dispatching again, check that no index build is still running on the database (\`SELECT pid, relid::regclass, phase FROM pg_stat_progress_create_index;\`): a build keeps running on the server after its job is cancelled or times out, and the next run stops while one is. An index left INVALID is dropped and built again by the next run." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit 0

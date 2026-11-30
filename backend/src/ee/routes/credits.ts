@@ -21,6 +21,7 @@ import { handlePriceNotConfigured } from "../lib/credit-guard-impl.js"
 import { chargedCredits, estimateWorkflowCreditsDetailed, getChargedPriceTable, isMeteredLlmQuoteId, meteredLlmQuote, type UserBalance } from "../billing/credits.js"
 import { existingDraftsFor } from "../billing/existing-drafts-option.js"
 import { replyIfLlmUnpriced } from "../../lib/llm-unpriced-refusal.js"
+import { replyIfRouteRefused } from "../../lib/video-route-refusal.js"
 import { llmModelUnpricedMessage, sendLlmModelUnpriced } from "../billing/llm-unpriced-reply.js"
 import { callerKeyHash } from "../../routes/oauth-register.js"
 import { config } from "../../lib/config.js"
@@ -728,6 +729,8 @@ export async function creditsRoutes(app: FastifyInstance) {
     } catch (error) {
       // A metered LLM model with no price (R49): the run would be refused, so is its estimate.
       if (await replyIfLlmUnpriced(reply, error)) return reply
+      // A video node whose model's selected route cannot take its request: refused as its run would be, saying why.
+      if (replyIfRouteRefused(reply, error, "POST /v1/credits/estimate-workflow")) return reply
       console.error("[credits] Failed to estimate workflow:", error)
       return reply.status(500).send({
         error: { code: "internal_error", message: "Failed to estimate workflow" },
