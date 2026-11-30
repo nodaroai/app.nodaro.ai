@@ -22,8 +22,17 @@ import { formatNumber } from "@/lib/i18n/format"
 import { isBlockedSignIn } from "@/lib/sign-in-error"
 import { ssoEntryPath } from "@/lib/sibling-origin"
 import { whenActivated } from "@/lib/prerender"
+import { Check } from "lucide-react"
+import { SiteHeaderSlot } from "@/components/layout/site-header-slot"
+import { useSharedHeaderMode } from "@/lib/shared-header"
+import type { MessageKey } from "@/lib/i18n"
 
 const PENDING_PLAN_KEY = "nodaro_pending_plan"
+
+/** What the page says of Flow under Nodaro's site header, beside the sign-in. */
+const PITCH_POINTS: readonly MessageKey[] = ["auth.pitchPointCanvas", "auth.pitchPointModels", "auth.pitchPointReuse"]
+
+const noop = () => {}
 
 export default function LoginPage() {
   const t = useT()
@@ -248,6 +257,12 @@ export default function LoginPage() {
   const signInIncomplete = searchParams.get("failed") === "1" && !authLoading && !user && !pending
   const notice = error ?? (signInIncomplete ? t("auth.signInIncomplete") : null)
 
+  // Nodaro's own sites: the shared site header above the page, as on every
+  // other Nodaro product's sign-in, and what Flow is in place of the logo it
+  // already carries. Not in a sign-in pop-up (a small window that closes
+  // itself); a white-label or self-hosted deployment keeps the page as it was.
+  const siteHeader = useSharedHeaderMode() === "default" && !window.opener
+
   async function handleGoogleSignIn() {
     // One sign-in at a time: a double click would start two, and the second's
     // verifier would replace the first's. The ref holds before React re-renders
@@ -318,8 +333,16 @@ export default function LoginPage() {
     }
   }
 
-  return (
-    <div className="relative flex min-h-screen flex-col items-center justify-center px-4 bg-gradient-to-b from-background via-background to-zinc-950/40">
+  const page = (
+    // Under the site header the page fills what the header leaves, and its end
+    // clears the header's fixed phone bottom bar; else the whole screen, as before.
+    <div
+      className={
+        siteHeader
+          ? "relative flex flex-1 flex-col items-center justify-center px-4 pb-[var(--ns-bottom-bar-h,0px)] bg-gradient-to-b from-background via-background to-zinc-950/40"
+          : "relative flex min-h-screen flex-col items-center justify-center px-4 bg-gradient-to-b from-background via-background to-zinc-950/40"
+      }
+    >
       {/* Subtle dot grid background */}
       <div
         className="pointer-events-none absolute inset-0 opacity-[0.03]"
@@ -330,7 +353,21 @@ export default function LoginPage() {
       />
 
       <main className="relative z-10 w-full max-w-sm space-y-8 text-center">
-        {/* Logo + tagline */}
+        {/* Under the site header (which carries the logo): what Flow is. Else the logo + tagline. */}
+        {siteHeader ? (
+          <div className="space-y-5">
+            <p className="font-mono text-xs uppercase tracking-[0.28em] text-muted-foreground">{t("auth.pitchEyebrow")}</p>
+            <h1 className="text-3xl font-semibold tracking-tight text-balance">{t("auth.tagline")}</h1>
+            <ul className="mx-auto w-fit space-y-2 text-start text-sm text-muted-foreground">
+              {PITCH_POINTS.map((point) => (
+                <li key={point} className="flex items-start gap-2.5">
+                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary-ink" aria-hidden="true" />
+                  <span>{t(point)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : (
         <div className="space-y-3">
           <h1>
             <NodaroLogo size="xl" />
@@ -347,6 +384,7 @@ export default function LoginPage() {
             </p>
           )}
         </div>
+        )}
 
         {/* Login card */}
         <div className="rounded-xl border border-white/[0.08] bg-card/60 backdrop-blur-sm p-6 shadow-lg space-y-4">
@@ -402,7 +440,7 @@ export default function LoginPage() {
               onClick={handleGoogleSignIn}
               disabled={pending}
             >
-              {pending ? t("auth.redirecting") : t("auth.continueWithGoogle")}
+              {pending ? t("auth.redirecting") : siteHeader && !showEmailAuth ? t("auth.getStartedFree") : t("auth.continueWithGoogle")}
             </Button>
           )}
 
@@ -487,6 +525,14 @@ export default function LoginPage() {
           </>
         )}
       </footer>}
+    </div>
+  )
+
+  if (!siteHeader) return page
+  return (
+    <div className="flex min-h-dvh flex-col bg-background">
+      <SiteHeaderSlot compact={false} onOpenMenu={noop} onHeaderOverlay={noop} drawerOpen={false} publicPage />
+      {page}
     </div>
   )
 }

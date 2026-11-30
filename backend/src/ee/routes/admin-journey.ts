@@ -3,6 +3,7 @@ import { z } from "zod"
 import { supabase } from "../../lib/supabase.js"
 import { sendInternalError } from "../../lib/http-errors.js"
 import { isMissingColumnError, isMissingFunctionError, isMissingTableError } from "../../lib/postgrest-errors.js"
+import { requireAdminInApp } from "../middleware/require-admin-in-app.js"
 import { requireAdmin } from "../middleware/require-admin.js"
 import { estimatedQueries } from "../journey/estimated-queries.js"
 import { buildFunnelView, type ChannelMixRow, type FunnelRpcAnswer } from "../journey/funnel.js"
@@ -185,7 +186,8 @@ async function cachedFunnel(key: string, load: () => Promise<unknown>): Promise<
 }
 
 export async function adminJourneyRoutes(app: FastifyInstance) {
-  app.get("/v1/admin/users/:id/journey", { preHandler: requireAdmin }, async (req, reply) => {
+  // One person's visits: to an admin signed in to the app alone, never a key or a token of theirs.
+  app.get("/v1/admin/users/:id/journey", { preHandler: requireAdminInApp }, async (req, reply) => {
     const parsed = userParams.safeParse(req.params ?? {})
     if (!parsed.success) {
       return reply.status(400).send({ error: { code: "validation_error", message: "Invalid user id" } })

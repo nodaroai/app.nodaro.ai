@@ -109,6 +109,15 @@ The reconcile cron and the worker's stall re-pick dispatch the kind to
   carry the plugin. A row left alone for two hours past its stamp is failed and
   refunded, so none lives forever.
 
+What the job's owner can read of a recovered run names nothing about where it
+ran. A failure's `error_detail` (a provider's words, which a deployment may
+show the owner) is one of a few fixed neutral sentences
+(`NEUTRAL_FAILURE_DETAIL`), never the route, its task reference or its own
+words; failure words that came from the route still pick the content-refusal
+sentence and hint, but go only to the server log. A delivered run leaves
+`jobs.provider` as the job recorded it, as the default upstream's recovery
+does; the analytics lane reads `provider_kind`.
+
 ## Money
 
 For legacy routing, the person's charge is unchanged: it is settled from the delivered clip exactly

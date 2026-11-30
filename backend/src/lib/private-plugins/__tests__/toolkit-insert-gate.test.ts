@@ -33,6 +33,11 @@ const audit = vi.hoisted(() => ({
   hashGateSubject: vi.fn(() => "hash-1"),
 }))
 
+const steps = vi.hoisted(() => ({ kept: [] as unknown[][] }))
+vi.mock("@/lib/step-of-run.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../step-of-run.js")>()),
+  keepStepsOfRun: async (...args: unknown[]) => { steps.kept.push(args) },
+}))
 vi.mock("@/lib/supabase.js", async () => {
   const { makeFakeFrom: make } = await import("../../__tests__/fake-supabase-query.js")
   return {
@@ -48,7 +53,7 @@ vi.mock("@/lib/idempotent-insert.js", () => ({
   insertWithIdempotencyKey: vi.fn(async (_t: string, row: Record<string, unknown>, key: unknown) => {
     idempotent.rows.push(row)
     idempotent.keys.push(key)
-    return { row: { id: "job-1" }, created: true }
+    return { row: { id: "job-1" }, created: key !== "seen-before" }
   }),
 }))
 vi.mock("@/lib/access-blocks.js", async (importOriginal) => ({
@@ -155,6 +160,16 @@ describe("tk.http.insertJobWithIdempotencyKey — the row is the plugin's, as be
     await http().insertJobWithIdempotencyKey(ROW, null)
 
     expect(idempotent.rows).toEqual([ROW])
+  })
+
+  it("keeps a new row as a step of the run its request names, and nothing of one that was there before or of no request", async () => {
+    const req = makeReq({}, { authKind: "internal" })
+    steps.kept.length = 0
+    await http().insertJobWithIdempotencyKey(ROW, "idem-1", undefined, req)
+    expect(steps.kept).toEqual([[req, ["job-1"]]])
+    await http().insertJobWithIdempotencyKey(ROW, "seen-before", undefined, req)
+    await http().insertJobWithIdempotencyKey(ROW, "idem-2")
+    expect(steps.kept).toHaveLength(1)
   })
 })
 

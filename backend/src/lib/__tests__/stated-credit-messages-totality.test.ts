@@ -73,6 +73,8 @@ const NOT_A_SAVED_FAILURE: Readonly<Record<string, { count: number; why: string;
   "ee/billing/billing-documents.ts": { count: 2, why: "the invoice / receipt line of a self-serve purchase" },
   "ee/notifications/credits-digest.ts": { count: 4, why: "the credits digest email, not a run's failure" },
   "ee/notifications/monthly-statement.ts": { count: 1, why: "the monthly statement email, not a run's failure" },
+  "ee/analytics/models/org-health.ts": { count: 1, why: "the organization view's own sentence about what it spent, on an admin screen only, never saved with a run" },
+  "ee/analytics/weekly/words.ts": { count: 1, why: "a task of the admin's weekly summary; the figure is how many people ran out, not credits" },
   "ee/journey/purchases.ts": { count: 1, why: "an admin screen's own description of a past payment (the per-user dashboard), never saved with a run" },
   "ee/lib/admin-message-templates.ts": { count: 1, why: "an admin's message to a user, written by the admin" },
   "ee/lib/credit-guard-impl.ts": {

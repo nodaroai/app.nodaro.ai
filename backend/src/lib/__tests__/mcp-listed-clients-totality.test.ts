@@ -63,8 +63,15 @@ function calls(text: string, name: string): boolean {
 
 describe("every MCP server a caller can reach asks the listed-clients funnel", () => {
   /** Files that build, serve or construct an MCP server, and why each is safe. */
-  const DOORS: Record<string, { kind: "asks" } | { kind: "in-process" | "definition"; why: string }> = {
+  const DOORS: Record<string, { kind: "asks" } | { kind: "in-process" | "definition" | "own-tools"; why: string }> = {
     "src/routes/mcp.ts": { kind: "asks" },
+    "src/ee/routes/admin-assistant.ts": { kind: "asks" },
+    "src/ee/analytics/assistant/tools.ts": {
+      kind: "own-tools",
+      why:
+        "Defines numbersServer, a server of the admin's customer numbers with read-only tools of its own and none of the product's; " +
+        "it serves nothing itself, and the one route that does asks admitMcpCaller first (both held below).",
+    },
     "src/lib/mcp/server.ts": { kind: "definition", why: "Defines buildMcpServer — the one constructor of McpServer — and serves nothing itself." },
     "src/ee/copilot/turn-runner.ts": {
       kind: "in-process",
@@ -90,8 +97,8 @@ describe("every MCP server a caller can reach asks the listed-clients funnel", (
     },
   }
 
-  /** Each way a request's server gets made: one built for it, or one made from the shared build. */
-  const MAKES_A_SERVER = ["buildMcpServer", "mcpServerForRequest"]
+  /** Each way a request's server gets made: one built for it, one made from the shared build, or the admin's own. */
+  const MAKES_A_SERVER = ["buildMcpServer", "mcpServerForRequest", "numbersServer"]
   /** The pieces a server is assembled from; a file that calls one is building a server by hand. */
   const ASSEMBLES_A_SERVER = ["createMcpServer", "registerMcpTools"]
 
@@ -114,6 +121,17 @@ describe("every MCP server a caller can reach asks the listed-clients funnel", (
       expect(makes.length, `${rel} must make its server`).toBeGreaterThan(0)
       expect(asks, `${rel} must ask admitMcpCaller BEFORE it makes a server`).toBeLessThan(Math.min(...makes))
     }
+  })
+
+  it("a server of its own tools has none of the product's, and only a door that asks serves it", () => {
+    const own = Object.entries(DOORS).filter(([, door]) => door.kind === "own-tools").map(([rel]) => rel)
+    for (const rel of own) {
+      const text = SOURCES.find((s) => s.rel === rel)!.text
+      expect(/\bnew\s+McpServer\s*\(/.test(text), `${rel} builds its own server`).toBe(true)
+      for (const piece of [...ASSEMBLES_A_SERVER, "buildMcpServer", "mcpServerForRequest", "handleMcpRequest"]) expect(calls(text, piece), `${rel} must not call ${piece}`).toBe(false)
+    }
+    const servers = SOURCES.filter((s) => calls(s.text, "numbersServer")).map((s) => s.rel)
+    expect(servers.filter((rel) => DOORS[rel]?.kind !== "asks")).toEqual([])
   })
 
   it("only the definitions assemble a server by hand", () => {

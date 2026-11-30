@@ -43,8 +43,8 @@ const SOURCE_NAMES: Readonly<Record<string, string>> = {
 
 /** A source slug as a name: "chatgpt" reads "ChatGPT", a host stays a host. */
 export function sourceName(source: string): string {
-  const known = SOURCE_NAMES[source]
-  if (known) return known
+  // A tag somebody wrote may be the name of something every object has ("constructor").
+  if (Object.hasOwn(SOURCE_NAMES, source)) return SOURCE_NAMES[source] ?? source
   return source.includes(".") ? source : source.charAt(0).toUpperCase() + source.slice(1)
 }
 

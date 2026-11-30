@@ -628,6 +628,11 @@ export const en = {
   "auth.createAccount": "Create an account",
   "auth.installSetup": "Install setup",
   "auth.freeCredits": "Start free with up to {credits} credits. No credit card required.",
+  "auth.pitchEyebrow": "Flow",
+  "auth.getStartedFree": "Get started free",
+  "auth.pitchPointCanvas": "Connect models on a canvas, from prompt to final cut",
+  "auth.pitchPointModels": "The leading image, video and audio models in one place",
+  "auth.pitchPointReuse": "Reuse a workflow, or publish it as an app",
 
   // Welcome credits opt-in (popup + banner on the home tab, Cloud only)
   "welcome.eyebrow": "Welcome to Nodaro",

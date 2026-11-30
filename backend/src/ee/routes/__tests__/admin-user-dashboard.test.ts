@@ -38,7 +38,7 @@ const fake = vi.hoisted(() => {
   return { state, supabase: { from } }
 })
 
-const admin = vi.hoisted(() => ({ allow: true }))
+const admin = vi.hoisted(() => ({ allow: true, auth: "jwt" }))
 const edition = vi.hoisted(() => ({ credits: true }))
 
 vi.mock("@/lib/supabase.js", () => ({ supabase: fake.supabase }))
@@ -57,6 +57,9 @@ const recent = (minutesAgo: number): string => new Date(Date.now() - minutesAgo 
 
 async function build(): Promise<FastifyInstance> {
   const app = Fastify()
+  app.addHook("onRequest", async (req) => {
+    Object.assign(req, { authKind: admin.auth })
+  })
   await app.register(adminUserDashboardRoutes)
   await app.ready()
   return app
@@ -77,6 +80,15 @@ describe("admin user dashboard routes", () => {
   })
   afterEach(async () => {
     await app.close()
+  })
+
+  it.each(["api_token", "app_token", "internal"])("answers nothing of one person to an admin's %s", async (auth) => {
+    admin.auth = auth
+    for (const path of ["overview", "visits"]) {
+      const res = await app.inject({ method: "GET", url: `/v1/admin/users/${USER}/${path}` })
+      expect([path, res.statusCode, res.json().error.code]).toEqual([path, 403, "in_app_only"])
+    }
+    admin.auth = "jwt"
   })
 
   describe("GET /v1/admin/users/:id/visits", () => {

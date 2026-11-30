@@ -20,6 +20,9 @@ const eslintConfig = defineConfig([
     rules: {
       // ESLint 10 promoted this to recommended — disable for now, enable incrementally
       "no-useless-assignment": "off",
+      // `const { marks: _marks, ...rest } = m` is how a key is left out of a
+      // copy here; the name beside the rest is never meant to be used.
+      "@typescript-eslint/no-unused-vars": ["error", { ignoreRestSiblings: true }],
     },
   },
   globalIgnores([

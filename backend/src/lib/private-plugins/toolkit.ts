@@ -195,6 +195,7 @@ import { ENTITY_TABLE, type EntityNodeKind } from "@nodaro/shared/entities"
 import { WORKSPACE_HEADER_LOWER } from "@nodaro/shared/organizations"
 import { LANE_LEASE_HEADER } from "../concurrency-lanes/request-scope.js"
 import { LANE_PARENT_HEADER } from "../concurrency-lanes/lane-parent.js"
+import { keepStepsOfRun, STEP_OF_RUN_HEADER } from "../step-of-run.js"
 import { DEFAULT_SUNO_MODEL, billsReferenceVideoSeconds } from "@nodaro/shared/models"
 import { pluginVideoAudioRequest } from "@nodaro/render-rules"
 import { WORKFLOW_ACCESS_COLS, loadWorkflowFor, loadStudioEditableCopySource } from "../workflow-route-access.js"
@@ -1188,7 +1189,8 @@ async function insertJobWithProvenance(
  * when `req` is given) goes UNDER it, so the plugin's own columns win, as in
  * `insertJob`; the P14 payer pair from `billingContext` goes OVER it, the ONE
  * exception to caller-wins, as in `withJobProvenance`. No session or origin is
- * stamped: that is `insertJobWithProvenance`.
+ * stamped: that is `insertJobWithProvenance`. A new row of a request the engine
+ * made is kept as a step of its run, as in `insertJob`.
  *
  * The row passes the same request gate as every other job
  * (`insertStampedJobIdempotent`) before it exists. A refusal rejects with the
@@ -1204,6 +1206,7 @@ async function insertJobWithIdempotencyKey(
   const row = { ...(req ? jobSourceColumns(req) : {}), ...data, ...billingPairColumns(billingContext) }
   try {
     const result = await insertStampedJobIdempotent<{ id: string }>(row, idempotencyKey)
+    if (req && result.created) await keepStepsOfRun(req, [result.row.id])
     return { id: result.row.id, created: result.created }
   }
   catch (err) {
@@ -1646,9 +1649,10 @@ const NON_JSON_BODY_TAGS: ReadonlySet<string> = new Set(["[object FormData]", "[
 const literalHeader = (name: string): string => name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 
 // The lane headers name a slot a caller holds or a coordinator a child belongs
-// to: only the host's own internal callers set them, never plugin code.
+// to, and the step header the run a call is made for: only the host's own
+// internal callers set them, never plugin code.
 const HOST_OWNED_HEADER = new RegExp(
-  `^(x-internal-.*|x-app-run|x-web-free-mode|${WORKSPACE_HEADER_LOWER}|${literalHeader(LANE_LEASE_HEADER)}|${literalHeader(LANE_PARENT_HEADER)}|authorization|cookie|content-type|content-length|host)$`,
+  `^(x-internal-.*|x-app-run|x-web-free-mode|${WORKSPACE_HEADER_LOWER}|${literalHeader(LANE_LEASE_HEADER)}|${literalHeader(LANE_PARENT_HEADER)}|${literalHeader(STEP_OF_RUN_HEADER)}|authorization|cookie|content-type|content-length|host)$`,
   "i",
 )
 

@@ -115,6 +115,7 @@ import { computeAiWriterInput, computeLlmChatFields, computeNodePrompt, applyPro
 import { pickerFanoutTargets } from "@nodaro/prompts/picker-catalogs"
 import { syncLaneHeaders } from "./sync-lane-headers.js"
 import { PARENT_EXECUTION_HEADER } from "../../lib/concurrency-lanes/parent-execution.js"
+import { STEP_OF_RUN_HEADER } from "../../lib/step-of-run.js"
 import { executionCancelledNow } from "./execution-cancel-check.js"
 import { executeUseCaseNode } from "./use-case-node.js"
 import { isUseCaseNodeType, previewRefusalOfCode } from "@nodaro/render-rules"
@@ -4086,6 +4087,8 @@ async function executeComponentNode(
         "X-Internal-User-Id": ctx.userId,
         // The component's inner run is nested in this one: it takes no run slot (concurrency lanes).
         [PARENT_EXECUTION_HEADER]: ctx.executionId,
+        // And the component's own job is a step of it (`lib/step-of-run.ts`).
+        [STEP_OF_RUN_HEADER]: ctx.executionId,
       },
       body: JSON.stringify({
         appSlug,

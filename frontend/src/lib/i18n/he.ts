@@ -621,6 +621,11 @@ export const he: ChromeDict = {
   "auth.createAccount": "יצירת חשבון",
   "auth.installSetup": "הגדרת ההתקנה",
   "auth.freeCredits": "התחלה חינם עם עד {credits} קרדיטים. ללא צורך בכרטיס אשראי.",
+  "auth.pitchEyebrow": "Flow",
+  "auth.getStartedFree": "התחלה בחינם",
+  "auth.pitchPointCanvas": "חברו מודלים על קנבס, מהפרומפט ועד לגרסה הסופית",
+  "auth.pitchPointModels": "המודלים המובילים לתמונה, לווידאו ולאודיו במקום אחד",
+  "auth.pitchPointReuse": "השתמשו שוב בתהליך עבודה, או פרסמו אותו כאפליקציה",
   "auth.continueWithSso": "כניסה מאוחדת (SSO)",
   "auth.ssoExchanging": "מתבצעת כניסה…",
 

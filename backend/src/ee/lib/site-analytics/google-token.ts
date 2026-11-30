@@ -25,11 +25,11 @@ export class KeyFileError extends Error {
   }
 }
 
-async function signedAssertion(account: ServiceAccount, nowMs: number): Promise<string> {
+async function signedAssertion(account: ServiceAccount, scope: string, nowMs: number): Promise<string> {
   const issuedAt = Math.floor(nowMs / 1000)
   try {
     const key = await importPKCS8(account.privateKey, "RS256")
-    return await new SignJWT({ scope: SITE_ANALYTICS_SCOPES })
+    return await new SignJWT({ scope })
       .setProtectedHeader({ alg: "RS256", typ: "JWT" })
       .setIssuer(account.clientEmail)
       .setAudience(GOOGLE_TOKEN_URL)
@@ -45,14 +45,16 @@ async function signedAssertion(account: ServiceAccount, nowMs: number): Promise<
 /**
  * The service account's access token, signed for and traded with Google
  * (the OAuth "JWT bearer" grant) — reused until it is about to lapse; two
- * callers at once share one trade. A refusal is never remembered.
+ * callers at once share one trade. A refusal is never remembered. `scope` is
+ * what the token may do: Site Analytics' two read-only scopes unless stated.
  */
 export function createTokenSource(
   account: ServiceAccount,
-  deps: { fetch?: FetchLike; now?: () => number } = {},
+  deps: { fetch?: FetchLike; now?: () => number; scope?: string } = {},
 ): () => Promise<string> {
   const fetch = deps.fetch ?? ((url, init) => globalThis.fetch(url, init))
   const now = deps.now ?? Date.now
+  const scope = deps.scope ?? SITE_ANALYTICS_SCOPES
   let current: { token: string; expiresAt: number } | null = null
   let inflight: Promise<string> | null = null
 
@@ -61,7 +63,7 @@ export function createTokenSource(
     const res = await fetch(GOOGLE_TOKEN_URL, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ grant_type: JWT_BEARER, assertion: await signedAssertion(account, startedAt) }).toString(),
+      body: new URLSearchParams({ grant_type: JWT_BEARER, assertion: await signedAssertion(account, scope, startedAt) }).toString(),
       signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS),
     })
     const body = (await res.json().catch(() => null)) as { access_token?: unknown; expires_in?: unknown } | null

@@ -37,7 +37,23 @@
 #                 longest transaction in the database, not to the table: a build
 #                 that times out there is left INVALID, its work lost;
 #   drop_lock_timeout   lock_timeout around each DROP INDEX CONCURRENTLY of an
-#                 INVALID leftover (default 10s, never 0).
+#                 INVALID leftover (default 10s, never 0);
+#   max_build_minutes   the minutes the runner may spend (default 240, below
+#                 the build step's 320 so GIN's own work and the validating
+#                 scan fit after the projected scan). Before building, a
+#                 read-only second session times each index's function on a
+#                 sample of its table and projects the whole scan; an index
+#                 projected past the time left is not started ("not run"),
+#                 and the cheapest are built first, so the small tables still
+#                 get built. A dry run prints every projection: run one first
+#                 to size a build;
+#   maintenance_work_mem  the build session's maintenance_work_mem (e.g. 1GB,
+#                 at most 2GB; empty: the database's own). More memory, fewer
+#                 GIN flushes; it is taken from the database server's memory
+#                 while a build runs, so size it to the server's compute.
+# While a build runs, its progress (phase, blocks done, the transaction it
+# waits on) is printed every minute, and the run stops waiting the moment the
+# build's server session is gone.
 #
 # The run stops, building and dropping nothing, while any other session is
 # building an index on the database: a build an earlier run started keeps
@@ -92,6 +108,16 @@ on:
         required: true
         type: string
         default: "10s"
+      max_build_minutes:
+        description: "Minutes the runner may spend; an index whose sampled scan is projected past what is left is not started"
+        required: true
+        type: string
+        default: "240"
+      maintenance_work_mem:
+        description: "The build session's maintenance_work_mem (e.g. 1GB, at most 2GB; size it to the database server); empty keeps the database's own"
+        required: false
+        type: string
+        default: ""
 
 permissions: { contents: read }
 
@@ -161,6 +187,8 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
           BUILD_LOCK_TIMEOUT: ${{ inputs.build_lock_timeout }}
           DROP_LOCK_TIMEOUT: ${{ inputs.drop_lock_timeout }}
+          MAX_BUILD_MINUTES: ${{ inputs.max_build_minutes }}
+          MAINTENANCE_WORK_MEM: ${{ inputs.maintenance_work_mem }}
         run: |
           set -euo pipefail
           case "$TARGET" in

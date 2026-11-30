@@ -64,6 +64,7 @@ import {
   ALTERNATE_ROUTE_CLAIM_GRACE_MS,
   ALTERNATE_ROUTE_RESEND_LIVE_MS,
   ALTERNATE_ROUTE_UNREAD_LIMIT_MS,
+  NEUTRAL_FAILURE_DETAIL,
   reconcileAlternateRouteJob,
 } from "../alternate-route.js"
 import { ALTERNATE_ROUTE_CLAIM_REF, ALTERNATE_ROUTE_KEY } from "../../alternate-route-request.js"
@@ -110,7 +111,22 @@ beforeEach(() => {
   errorSpy = vi.spyOn(console, "error").mockImplementation(() => {})
 })
 
-afterEach(() => _resetPluginServicesForTests())
+/**
+ * What an owner may read of a failed job (`error_message`, and `error_detail`
+ * where the deployment shows provider words): never the route, its ids or its
+ * own words. Checked after EVERY case below, so a new failure path is covered
+ * by the case that reaches it.
+ */
+const ROUTE_TELL = /alternat|\broute\b|routed|supplier|task-9|route-1|copyright_violation|upstream crashed|quota exceeded/i
+
+afterEach(() => {
+  for (const call of mocks.markJobFailed.mock.calls as unknown as Array<[string, Record<string, unknown>]>) {
+    const { error_message, error_detail } = call[1]
+    expect(String(error_message ?? ""), "error_message").not.toMatch(ROUTE_TELL)
+    expect(String(error_detail ?? ""), "error_detail").not.toMatch(ROUTE_TELL)
+  }
+  _resetPluginServicesForTests()
+})
 
 describe("a Kling 4.0 resend at 4K or in HDR keeps the long kind", () => {
   it.each([
@@ -148,7 +164,7 @@ describe("a process that cannot read the task leaves the row alone", () => {
   it("past the age bound: failed through the failure funnel and refunded", async () => {
     job().provider_call_started_at = ago(ALTERNATE_ROUTE_UNREAD_LIMIT_MS + 60_000)
     await reconcileAlternateRouteJob(rowArg())
-    expect(mocks.markJobFailed).toHaveBeenCalledWith("j-1", expect.objectContaining({ reconcile_last_error: "alternate_route_unread" }))
+    expect(mocks.markJobFailed).toHaveBeenCalledWith("j-1", expect.objectContaining({ reconcile_last_error: "alternate_route_unread", error_detail: NEUTRAL_FAILURE_DETAIL.unread }))
     expect(mocks.refund).toHaveBeenCalledWith("j-1")
     expect(mocks.bump).not.toHaveBeenCalled()
   })
@@ -172,7 +188,8 @@ describe("a task this process can read", () => {
     const [row, jobType, delivered, opts] = mocks.finalizeRecoveredMedia.mock.calls[0] as unknown as [Record<string, unknown>, string, Record<string, unknown>, Record<string, unknown>]
     expect(row.id).toBe("j-1")
     expect(jobType).toBe("text-to-video")
-    expect(delivered).toEqual({ url: "https://out.example/v.mp4", cost: 0.42, providerUsed: "alternate", providerMs: 900 })
+    // `providerUsed: null` leaves `jobs.provider` as the job recorded it: an owner reads that column.
+    expect(delivered).toEqual({ url: "https://out.example/v.mp4", cost: 0.42, providerUsed: null, providerMs: 900 })
     expect(delivered).not.toHaveProperty("kieTaskId")
     expect(opts).toEqual({ claimant: "worker" })
   })
@@ -214,6 +231,15 @@ describe("a task this process can read", () => {
     expect(mocks.markJobFailed).toHaveBeenCalledTimes(1)
     expect(mocks.refund).toHaveBeenCalledWith("j-1")
     expect(errorSpy).toHaveBeenCalled()
+  })
+
+  it("a resend that died keeps the route's saved words off the job: the neutral detail", async () => {
+    service(async () => ({ state: "failed", message: "x" }))
+    job().provider_task_id = "alt:resending:00000000-0000-4000-8000-000000000004"
+    ;(job().input_data as Record<string, unknown>)[ALTERNATE_ROUTE_KEY] = { ...record(), state: "resubmitting", at: Date.now() - ALTERNATE_ROUTE_RESEND_LIVE_MS - 1_000, message: "quota exceeded for account 7731 on route-1" }
+    await reconcileAlternateRouteJob(rowArg())
+    expect(mocks.markJobFailed).toHaveBeenCalledWith("j-1", expect.objectContaining({ error_detail: NEUTRAL_FAILURE_DETAIL.failed, reconcile_last_error: "upstream_failed" }))
+    expect(mocks.refund).toHaveBeenCalledWith("j-1")
   })
 
   it("the resend's claim replaces the held task id with a fresh token, so a write keyed on the old value misses — and no value another writer can restore unlocks it", async () => {
@@ -279,21 +305,34 @@ describe("a task this process can read", () => {
     expect(mocks.createKieTask).not.toHaveBeenCalled()
   })
 
-  it("failed with no saved default request: failed with the upstream's words and refunded", async () => {
-    service(async () => ({ state: "failed", message: "The input video was refused" }))
+  it("failed with no saved default request: classified on the route's words, failed with the neutral detail and refunded", async () => {
+    service(async () => ({ state: "failed", message: "upstream crashed on route-1 (quota exceeded)" }))
     ;(job().input_data as Record<string, unknown>)[ALTERNATE_ROUTE_KEY] = { state: "running", at: 1, routeId: "route-1", taskRef: "task-9" }
     await reconcileAlternateRouteJob(rowArg())
     expect(mocks.createKieTask).not.toHaveBeenCalled()
-    expect(mocks.markJobFailed).toHaveBeenCalledWith("j-1", expect.objectContaining({ reconcile_last_error: "upstream_failed" }))
+    expect(mocks.markJobFailed).toHaveBeenCalledWith("j-1", expect.objectContaining({ error_detail: NEUTRAL_FAILURE_DETAIL.failed, reconcile_last_error: "upstream_failed" }))
     expect(mocks.refund).toHaveBeenCalledWith("j-1")
   })
 
-  it("a ROUTED run that failed: never resent, failed with the fixed routed sentence and refunded", async () => {
-    service(async () => ({ state: "failed", message: "upstream crashed", code: "failed" }))
+  it("failed with no saved default request, refused for its content: the content sentence, class and hint, never the route's words", async () => {
+    service(async () => ({ state: "failed", message: "copyright_violation: the output may infringe copyright restrictions" }))
+    ;(job().input_data as Record<string, unknown>)[ALTERNATE_ROUTE_KEY] = { state: "running", at: 1, routeId: "route-1", taskRef: "task-9" }
+    await reconcileAlternateRouteJob(rowArg())
+    const failed = (mocks.markJobFailed.mock.calls[0] as unknown as [string, Record<string, unknown>])[1]
+    expect(failed.error_detail).toBe("The video model refused this for its content (copyright).")
+    expect(failed.error_hint).toMatchObject({ kind: "safety-block", class: "copyright" })
+    expect(mocks.refund).toHaveBeenCalledWith("j-1")
+  })
+
+  it.each([
+    ["failed", NEUTRAL_FAILURE_DETAIL.failed],
+    ["expired", NEUTRAL_FAILURE_DETAIL.expired],
+  ] as const)("a ROUTED run that %s: never resent, failed with the fixed routed sentence and the neutral detail, and refunded", async (state, detail) => {
+    service(async () => ({ state, message: "upstream crashed", code: "failed" }))
     ;(job().input_data as Record<string, unknown>)[ALTERNATE_ROUTE_KEY] = { state: "running", at: 1, routeId: "route-1", taskRef: "task-9", routed: true }
     await reconcileAlternateRouteJob(rowArg())
     expect(mocks.createKieTask).not.toHaveBeenCalled()
-    expect(mocks.markJobFailed).toHaveBeenCalledWith("j-1", expect.objectContaining({ error_message: ROUTED_FAILURE_MESSAGE, reconcile_last_error: "alternate_route_failed" }))
+    expect(mocks.markJobFailed).toHaveBeenCalledWith("j-1", expect.objectContaining({ error_message: ROUTED_FAILURE_MESSAGE, error_detail: detail, reconcile_last_error: "alternate_route_failed" }))
     expect(mocks.refund).toHaveBeenCalledWith("j-1")
   })
 
@@ -352,6 +391,24 @@ describe("claimed with no reference saved", () => {
     expect(mocks.createKieTask).toHaveBeenCalledTimes(1)
     expect(job()).toMatchObject({ provider_kind: "kie-standard", provider_task_id: "default-1" })
   })
+
+  it("past the grace, a ROUTED run: failed with the neutral detail and refunded, never sent", async () => {
+    service(async () => ({ state: "running" }))
+    ;(job().input_data as Record<string, unknown>)[ALTERNATE_ROUTE_KEY] = { state: "claimed", at: 1, routeId: "route-1", routed: true }
+    await reconcileAlternateRouteJob(rowArg())
+    expect(mocks.createKieTask).not.toHaveBeenCalled()
+    expect(mocks.markJobFailed).toHaveBeenCalledWith("j-1", expect.objectContaining({ error_detail: NEUTRAL_FAILURE_DETAIL.unconfirmed, reconcile_last_error: "alternate_route_failed" }))
+    expect(mocks.refund).toHaveBeenCalledWith("j-1")
+  })
+
+  it("past the grace, with no saved default request: failed with the neutral detail and refunded", async () => {
+    service(async () => ({ state: "running" }))
+    ;(job().input_data as Record<string, unknown>)[ALTERNATE_ROUTE_KEY] = { state: "claimed", at: 1, routeId: "route-1" }
+    await reconcileAlternateRouteJob(rowArg())
+    expect(mocks.createKieTask).not.toHaveBeenCalled()
+    expect(mocks.markJobFailed).toHaveBeenCalledWith("j-1", expect.objectContaining({ error_detail: NEUTRAL_FAILURE_DETAIL.failed, reconcile_last_error: "upstream_failed" }))
+    expect(mocks.refund).toHaveBeenCalledWith("j-1")
+  })
 })
 
 describe("a ROUTED run of a post-processing lane that finished on the route", () => {
@@ -375,7 +432,7 @@ describe("a ROUTED run of a post-processing lane that finished on the route", ()
   it("with no entry left: failed and refunded in full, its billed task on the ledger as a known loss", async () => {
     service(async () => ({ state: "done", resultUrl: "https://out.example/raw.mp4", providerCostUsd: 0.3, estimatedCostUsd: 0.28 }))
     await reconcileAlternateRouteJob(routedRow())
-    expect(mocks.markJobFailed).toHaveBeenCalledWith("j-1", expect.objectContaining({ reconcile_last_error: "alternate_route_unfinished" }))
+    expect(mocks.markJobFailed).toHaveBeenCalledWith("j-1", expect.objectContaining({ error_detail: NEUTRAL_FAILURE_DETAIL.unfinished, reconcile_last_error: "alternate_route_unfinished" }))
     expect(mocks.refund).toHaveBeenCalledWith("j-1")
     expect(queue.tasks).toEqual([["j-1", 1, "task-9", 0.3, "", 0.28, "receipt", {}]])
   })

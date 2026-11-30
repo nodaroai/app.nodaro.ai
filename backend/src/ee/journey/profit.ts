@@ -13,8 +13,9 @@ import { countsAsRevenue, livenessOf, type LiveSet } from "./payment-liveness.js
  *   one; the part not proven live is `revenueUnverified`); refunds are the
  *   money given back (`transactions.type = 'refund'`), counted unless known
  *   to be test, since a refund has no payment step to check it by;
- * - fees: Stripe's fee per payment is not stored anywhere, so `fees` is `null`
- *   and the profit leaves it out (`profitExcludesFees`);
+ * - fees: what Stripe took, as it says itself (read once a night,
+ *   ee/analytics/person-money.ts); `null` until it was read. The profit leaves
+ *   them out either way (`profitExcludesFees`), so the reader takes them off;
  * - cost: what the account's jobs cost the platform (`jobs.provider_cost`),
  *   split by how the job ended: succeeded, failed (failed or cancelled), still
  *   open;
@@ -224,6 +225,17 @@ export interface ProfitInput {
   /** Ledger rows of the period. */
   readonly ledger: readonly LedgerRow[]
   readonly truncated: boolean
+  /** What Stripe took in the period, and when it was read; null until it was. */
+  readonly fees?: { readonly amount: number; readonly until: string } | null
+  /** Whether what the app recorded is what Stripe has. */
+  readonly provider?: ProviderMatchView | null
+}
+
+export interface ProviderMatchView {
+  readonly until: string
+  readonly recorded: number
+  readonly provider: number
+  readonly matches: boolean
 }
 
 export function buildProfitView(input: ProfitInput) {
@@ -241,8 +253,9 @@ export function buildProfitView(input: ProfitInput) {
     to: range.to,
     currency: "USD" as const,
     ...money,
-    fees: null,
-    feesNote: "Payment fees are not stored; Stripe holds them per payment.",
+    fees: input.fees?.amount ?? null,
+    feesNote: input.fees ? `As Stripe had them on ${input.fees.until.slice(0, 10)}; a later payment's fee is added the night after it.` : "Payment fees are read from Stripe once a night; they are not here yet.",
+    provider: input.provider ?? null,
     netRevenue,
     cost,
     freeCreditCost: freeCreditCost(jobs, firstPaid),

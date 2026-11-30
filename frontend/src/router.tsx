@@ -135,6 +135,11 @@ const AdminTutorials = lazy(() => import("@/ee/app/(admin)/admin/tutorials/page"
 const AdminTemplates = lazy(() => import("@/ee/app/(admin)/admin/templates/page"))
 const AdminStuckPipelines = lazy(() => import("@/ee/app/(admin)/admin/stuck-pipelines/page"))
 const AdminOrganizations = lazy(() => import("@/ee/app/(admin)/admin/organizations/page"))
+const AdminOrganization = lazy(() => import("@/ee/app/(admin)/admin/organizations/detail/page"))
+const AdminNumbers = lazy(() => import("@/ee/app/(admin)/admin/numbers/page"))
+const AdminWeekly = lazy(() => import("@/ee/app/(admin)/admin/weekly/page"))
+const AdminWeeklyPeople = lazy(() => import("@/ee/app/(admin)/admin/weekly/people/page"))
+const AdminWeeklyRuns = lazy(() => import("@/ee/app/(admin)/admin/weekly/runs/page"))
 const AdminTutorialCategories = lazy(() => import("@/ee/app/(admin)/admin/tutorial-categories/page"))
 const AdminClientApps = lazy(() => import("@/ee/app/(admin)/admin/client-apps/page"))
 const AdminAppReports = lazy(() => import("@/ee/app/(admin)/admin/app-reports/page"))
@@ -198,6 +203,16 @@ const adminRoutes: RouteObject[] = hasAdmin() ? [
       { path: "hosted-deployments", element: <SuspenseWrapper><AdminHostedDeployments /></SuspenseWrapper> },
       { path: "site-analytics", element: <SuspenseWrapper><AdminSiteAnalytics /></SuspenseWrapper> },
       { path: "journey-funnel", element: <SuspenseWrapper><AdminJourneyFunnel /></SuspenseWrapper> },
+      // The customer numbers are worked out from credits and payments (Cloud).
+      ...(hasCredits()
+        ? [
+            { path: "numbers", element: <SuspenseWrapper><AdminNumbers /></SuspenseWrapper> },
+            { path: "weekly", element: <SuspenseWrapper><AdminWeekly /></SuspenseWrapper> },
+            { path: "weekly/:week", element: <SuspenseWrapper><AdminWeekly /></SuspenseWrapper> },
+            { path: "weekly/:week/people", element: <SuspenseWrapper><AdminWeeklyPeople /></SuspenseWrapper> },
+            { path: "weekly/:week/runs", element: <SuspenseWrapper><AdminWeeklyRuns /></SuspenseWrapper> },
+          ]
+        : []),
       { path: "header-versions", element: <SuspenseWrapper><AdminHeaderVersions /></SuspenseWrapper> },
       { path: "subscriptions", element: <SuspenseWrapper><AdminSubscriptions /></SuspenseWrapper> },
       { path: "llm-models", element: <SuspenseWrapper><AdminLlmModels /></SuspenseWrapper> },
@@ -211,7 +226,10 @@ const adminRoutes: RouteObject[] = hasAdmin() ? [
       // so the route and the link appear and disappear together — a visible
       // link to a 404 is worse than no link.
       ...(hasOrganizations()
-        ? [{ path: "organizations", element: <SuspenseWrapper><AdminOrganizations /></SuspenseWrapper> }]
+        ? [
+            { path: "organizations", element: <SuspenseWrapper><AdminOrganizations /></SuspenseWrapper> },
+            { path: "organizations/:id", element: <SuspenseWrapper><AdminOrganization /></SuspenseWrapper> },
+          ]
         : []),
       { path: "client-apps", element: <SuspenseWrapper><AdminClientApps /></SuspenseWrapper> },
       { path: "app-reports", element: <SuspenseWrapper><AdminAppReports /></SuspenseWrapper> },

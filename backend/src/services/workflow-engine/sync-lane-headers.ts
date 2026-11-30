@@ -7,9 +7,10 @@
 import { WORKSPACE_HEADER_LOWER } from "@nodaro/shared/organizations"
 import { config } from "../../lib/config.js"
 import { IMPORT_VIA_HEADER } from "../../lib/import-via.js"
+import { STEP_OF_RUN_HEADER } from "../../lib/step-of-run.js"
 import type { OrchestratorContext } from "./types.js"
 
-/** The orchestrator's internal-lane headers: the secret, the run's user, X-App-Run, X-Web-Free-Mode, the workspace payer. */
+/** The orchestrator's internal-lane headers: the secret, the run's user, the run, X-App-Run, X-Web-Free-Mode, the workspace payer. */
 export function syncLaneHeaders(ctx: OrchestratorContext): Record<string, string> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -20,6 +21,8 @@ export function syncLaneHeaders(ctx: OrchestratorContext): Record<string, string
     // body is read). The auth hook still takes the user from the body. Without
     // it every run on an instance shared one bucket on a limited route (#1888).
     "X-Internal-User-Id": ctx.userId,
+    // The run a job this call makes is a step of (`lib/step-of-run.ts`).
+    [STEP_OF_RUN_HEADER]: ctx.executionId,
   }
   // Propagate app-run context so the route's credit reservation applies the
   // free-tier app allowance gate (and avoids crediting allowance on app runs).

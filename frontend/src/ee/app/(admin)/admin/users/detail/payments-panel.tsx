@@ -35,7 +35,7 @@ export function PaymentsPanel({ userId }: { readonly userId: string }) {
   const q = useUserPurchases(userId)
   return (
     <Section id="payments" title="Payments">
-      <SectionState isLoading={q.isLoading} error={q.error} unavailable={q.data?.unavailable}>
+      <SectionState isLoading={q.isLoading} error={q.error} ready={q.data !== undefined} unavailable={q.data?.unavailable}>
         {q.data && <PaymentsBody p={q.data} />}
       </SectionState>
     </Section>

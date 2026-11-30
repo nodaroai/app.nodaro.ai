@@ -1,3 +1,4 @@
+import type { Words } from "@/ee/components/admin/numbers/language"
 import type { ActionKind, ConsentView, Milestones, ProfitPeriod, VisitPeriod } from "./types"
 
 /** The dashboard's tabs, in order; "all" first. */
@@ -20,6 +21,14 @@ export function tabOfHash(hash: string): TabId {
 }
 
 export type HealthBand = "good" | "needs attention" | "at risk"
+
+/** The band of the customer numbers' own risk of leaving (Cloud). */
+const BAND_OF_RISK = { high: "at risk", medium: "needs attention", low: "good" } as const
+
+/** An account's band: of its risk where the customer numbers know it, else of its score. */
+export function bandOf(health: { readonly score: number; readonly risk?: "low" | "medium" | "high" | null }): HealthBand {
+  return health.risk ? BAND_OF_RISK[health.risk] : healthBand(health.score)
+}
 
 /** 70 and up is good, 40-69 needs attention, under 40 is at risk. */
 export function healthBand(score: number): HealthBand {
@@ -68,36 +77,47 @@ export function nextStepOf(kind: ActionKind): NextStep {
       return { type: "jobs" }
     case "offer-credits":
       return { type: "tab", tab: "credits" }
+    case "fix-payment":
+      return { type: "tab", tab: "payments" }
     case "help-first-result":
     case "win-back":
     case "nudge-usage":
     case "offer-upgrade":
     case "check-in":
+    case "save-cancel":
+    case "show-aha":
       return { type: "message", templateId: "general_followup" }
     default:
       return { type: "none" }
   }
 }
 
+export interface MilestoneRow {
+  readonly key: string
+  readonly label: Words
+  readonly reached: boolean
+  readonly at: string | null
+  readonly note?: Words
+}
+
 /** The milestones in display order, with their names. */
-export function milestoneRows(m: Milestones): readonly { readonly key: string; readonly label: string; readonly reached: boolean; readonly at: string | null; readonly note?: string }[] {
-  const rows = [
-    { key: "madeSomething", label: "Made something that worked", ...m.madeSomething },
-    { key: "firstVideo", label: "First video", ...m.firstVideo },
-    { key: "sharedResult", label: "Shared a result", ...m.sharedResult },
-    { key: "cameBack", label: "Came back another day", ...m.cameBack },
-    ...(m.usedFreeCredits ? [{ key: "usedFreeCredits", label: "Used up the free credits", ...m.usedFreeCredits }] : []),
+export function milestoneRows(m: Milestones): readonly MilestoneRow[] {
+  return [
+    { key: "madeSomething", label: { en: "Made something that worked", he: "יצירה ראשונה שהצליחה" }, ...m.madeSomething },
+    { key: "firstVideo", label: { en: "First video", he: "סרטון ראשון" }, ...m.firstVideo },
+    { key: "sharedResult", label: { en: "Shared a result", he: "שיתוף של תוצאה" }, ...m.sharedResult },
+    { key: "cameBack", label: { en: "Came back another day", he: "חזרה ביום אחר" }, ...m.cameBack },
+    ...(m.usedFreeCredits ? [{ key: "usedFreeCredits", label: { en: "Used up the free credits", he: "ניצול כל הקרדיטים החינמיים" }, ...m.usedFreeCredits }] : []),
     {
       key: "savedWorkflow",
-      label: "Saved a workflow",
+      label: { en: "Saved a workflow", he: "שמירת תהליך" },
       reached: m.savedWorkflow.reached,
       at: m.savedWorkflow.at,
-      note: m.savedWorkflow.fromTemplate ? "Started from a template" : undefined,
+      note: m.savedWorkflow.fromTemplate ? { en: "Started from a template", he: "התחלה מתבנית" } : undefined,
     },
-    { key: "tenResultsInAWeek", label: "Ten results in a week", ...m.tenResultsInAWeek },
-    { key: "invitedTeammate", label: "Invited a teammate", ...m.invitedTeammate },
+    { key: "tenResultsInAWeek", label: { en: "Ten results in a week", he: "עשר תוצאות בשבוע" }, ...m.tenResultsInAWeek },
+    { key: "invitedTeammate", label: { en: "Invited a teammate", he: "הזמנה של חבר צוות" }, ...m.invitedTeammate },
   ]
-  return rows
 }
 
 export const VISIT_PERIOD_LABELS: Readonly<Record<VisitPeriod, string>> = {
@@ -108,10 +128,10 @@ export const VISIT_PERIOD_LABELS: Readonly<Record<VisitPeriod, string>> = {
   all: "All",
 }
 
-export const PROFIT_PERIOD_LABELS: Readonly<Record<ProfitPeriod, string>> = {
-  "this-month": "This month",
-  "last-month": "Last month",
-  all: "All time",
+export const PROFIT_PERIOD_LABELS: Readonly<Record<ProfitPeriod, Words>> = {
+  "this-month": { en: "This month", he: "החודש" },
+  "last-month": { en: "Last month", he: "החודש שעבר" },
+  all: { en: "All time", he: "כל הזמן" },
 }
 
 /** "45s", "12m", "1h 20m". */
