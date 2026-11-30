@@ -9,8 +9,8 @@ const mockExecuteNode = vi.fn()
 const mockRunWorkflow = vi.fn()
 const mockCollapseExpandedClones = vi.fn()
 const mockGate = vi.fn()
-let mockNodes: any[] = []
-let mockEdges: any[] = []
+let mockNodes: WorkflowNode[] = []
+let mockEdges: WorkflowEdge[] = []
 
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() } }))
 
@@ -51,7 +51,7 @@ vi.mock("../types", () => ({
   MAX_CONSECUTIVE_POLL_FAILURES: 5,
   updateAwaitingReviewIfChanged: vi.fn(),
   NODE_CREDIT_COSTS: {} as Record<string, number>,
-  isExecutableNode: (n: any) => n.type === "video-to-video" || n.type === "generate-image",
+  isExecutableNode: (n: WorkflowNode) => n.type === "video-to-video" || n.type === "generate-image",
   getFanOutMultiplier: () => 1,
 }))
 
@@ -75,31 +75,20 @@ vi.mock("../video-link-run-gate", () => ({
 }))
 
 import { detachActiveWorkflowStream, handleRun, handleRunSingleNode, handleRunFromHere, handleRunSelected } from "../run-handlers"
+import type { SceneNodeType, WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { workflowEdge } from "@/test-utils/typed-mocks"
+import { executionContext, pollIntervals } from "@/test-utils/typed-mocks-workflow-editor"
 
 // A Run started by a test leaves the module's stream slot taken; the next test
 // would meet a run "already followed" and its Run would (rightly) refuse.
 afterEach(() => detachActiveWorkflowStream())
 
-function makeCtx(overrides: Record<string, unknown> = {}) {
-  return {
-    userId: "u1",
-    projectId: "p1",
-    trackInterval: (i: unknown) => i,
-    untrackInterval: vi.fn(),
-    isWorkflowStale: () => false,
-    isStorageError: () => false,
-    setShowStorageExceeded: vi.fn(),
-    setStorageExceededData: vi.fn(),
-    setShowInsufficientCredits: vi.fn(),
-    setInsufficientCreditsData: vi.fn(),
-    ...overrides,
-  } as any
-}
+const makeCtx = executionContext
 
-const node = (id: string, type: string, extras: Record<string, unknown> = {}) => ({
+const node = (id: string, type: SceneNodeType, extras: Partial<WorkflowNode> = {}): WorkflowNode => ({
   id, type, position: { x: 0, y: 0 }, data: { label: type }, ...extras,
 })
-const edge = (source: string, target: string) => ({ id: `${source}->${target}`, source, target })
+const edge = workflowEdge
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -135,7 +124,7 @@ describe("the video-link gate sits in front of every Run path", () => {
 
   it("Single node: gated on that node", async () => {
     const setIsRunning = vi.fn()
-    await handleRunSingleNode("a", makeCtx(), "p1", vi.fn().mockResolvedValue(undefined), setIsRunning, { current: new Set() })
+    await handleRunSingleNode("a", makeCtx(), "p1", vi.fn().mockResolvedValue(undefined), setIsRunning, pollIntervals())
     expect(mockGate).toHaveBeenCalledWith(["a"], setIsRunning)
     expect(mockExecuteNode).toHaveBeenCalledTimes(1)
   })
@@ -147,7 +136,7 @@ describe("the video-link gate sits in front of every Run path", () => {
     await handleRun(makeCtx(), "p1", "wf-1", save, setIsRunning)
     await handleRunFromHere("b", makeCtx(), "p1", save, setIsRunning)
     await handleRunSelected(makeCtx(), "p1", save, setIsRunning)
-    await handleRunSingleNode("a", makeCtx(), "p1", save, setIsRunning, { current: new Set() })
+    await handleRunSingleNode("a", makeCtx(), "p1", save, setIsRunning, pollIntervals())
 
     expect(mockGate).toHaveBeenCalledTimes(4)
     expect(mockRunWorkflow).not.toHaveBeenCalled()

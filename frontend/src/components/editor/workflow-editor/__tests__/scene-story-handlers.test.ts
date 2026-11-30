@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 // Mocks -- must be declared before imports
 // ---------------------------------------------------------------------------
 
-const mockBatchAddNodesAndEdges = vi.fn()
+const mockBatchAddNodesAndEdges = vi.fn<WorkflowState["batchAddNodesAndEdges"]>()
 const mockSelectNode = vi.fn()
 const mockSetAutoOpenEditorNodeId = vi.fn()
 const mockRunSingleNode = vi.fn()
@@ -56,12 +56,22 @@ import {
   handleExpandStoryboard,
   handleCreateSceneNode,
 } from "../scene-story-handlers"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
+import type {
+  GeneratedScript,
+  GenerateScriptData,
+  SceneNodeType,
+  ScriptScene,
+  WorkflowEdge,
+  WorkflowNode,
+} from "@/types/nodes"
+import { workflowNode } from "@/test-utils/typed-mocks"
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-function makeScene(overrides: Record<string, unknown> = {}): any {
+function makeScene(overrides: Partial<ScriptScene> = {}): ScriptScene {
   return {
     sceneNumber: 1,
     sceneName: "Opening",
@@ -75,39 +85,42 @@ function makeScene(overrides: Record<string, unknown> = {}): any {
   }
 }
 
-function makeScriptNode(
-  scenes: any[],
-  overrides: Record<string, unknown> = {},
-): any {
+function makeScript(scenes: readonly ScriptScene[]): GeneratedScript {
   return {
-    id: "script-1",
-    type: "generate-script",
-    position: { x: 0, y: 0 },
-    data: {
-      label: "Script",
-      generatedScript: {
-        title: "Test Script",
-        synopsis: "A test",
-        scenes,
-      },
-      generatedResults: [
-        {
-          script: {
-            title: "Test Script",
-            synopsis: "A test",
-            scenes,
-          },
-          timestamp: "2024-01-01",
-          jobId: "j1",
-        },
-      ],
-      activeResultIndex: 0,
-      ...overrides,
-    },
+    title: "Test Script",
+    // required by GeneratedScript, absent from the test's script (no handler reads it)
+    totalDuration: 0,
+    scenes,
   }
 }
 
-function resetStore(nodes: any[] = [], edges: any[] = []): void {
+function makeScriptNode(
+  scenes: readonly ScriptScene[],
+  overrides: Partial<GenerateScriptData> = {},
+): WorkflowNode {
+  const data: Pick<GenerateScriptData, "label" | "generatedScript" | "generatedResults" | "activeResultIndex"> = {
+    label: "Script",
+    generatedScript: makeScript(scenes),
+    generatedResults: [
+      {
+        script: makeScript(scenes),
+        timestamp: "2024-01-01",
+        jobId: "j1",
+      },
+    ],
+    activeResultIndex: 0,
+  }
+  return workflowNode("script-1", "generate-script", { ...data, ...overrides })
+}
+
+/** The created node of `type`; fails the test when there is none. */
+function nodeOfType(nodes: readonly WorkflowNode[], type: SceneNodeType): WorkflowNode {
+  const node = nodes.find((n) => n.type === type)
+  if (!node) throw new Error(`no ${type} node was created`)
+  return node
+}
+
+function resetStore(nodes: WorkflowNode[] = [], edges: WorkflowEdge[] = []): void {
   mockStoreState = {
     nodes,
     edges,
@@ -138,7 +151,7 @@ describe("handleExpandToSceneNodes", () => {
   const defaultOpts = { layout: "horizontal" as const, autoRun: false }
 
   it("returns early if script node not found", () => {
-    resetStore([{ id: "other", type: "text-prompt", position: { x: 0, y: 0 }, data: {} }])
+    resetStore([workflowNode("other", "text-prompt", {})])
 
     handleExpandToSceneNodes("nonexistent", defaultOpts)
 
@@ -307,7 +320,7 @@ describe("handleExpandStoryboard", () => {
     const [newNodes] = mockBatchAddNodesAndEdges.mock.calls[0]
     expect(newNodes).toHaveLength(5)
 
-    const types = newNodes.map((n: any) => n.type)
+    const types = newNodes.map((n) => n.type)
     expect(types).toContain("text-prompt")
     expect(types).toContain("generate-image")
     expect(types).toContain("image-to-video")
@@ -322,40 +335,40 @@ describe("handleExpandStoryboard", () => {
     handleExpandStoryboard("script-1", defaultOpts)
 
     const [newNodes, newEdges] = mockBatchAddNodesAndEdges.mock.calls[0]
-    const textNode = newNodes.find((n: any) => n.type === "text-prompt")
-    const imgNode = newNodes.find((n: any) => n.type === "generate-image")
-    const vidNode = newNodes.find((n: any) => n.type === "image-to-video")
-    const ttsNode = newNodes.find((n: any) => n.type === "text-to-speech")
-    const mergeNode = newNodes.find((n: any) => n.type === "merge-video-audio")
+    const textNode = nodeOfType(newNodes, "text-prompt")
+    const imgNode = nodeOfType(newNodes, "generate-image")
+    const vidNode = nodeOfType(newNodes, "image-to-video")
+    const ttsNode = nodeOfType(newNodes, "text-to-speech")
+    const mergeNode = nodeOfType(newNodes, "merge-video-audio")
 
     // text -> TTS
     const txtTtsEdge = newEdges.find(
-      (e: any) => e.source === textNode.id && e.target === ttsNode.id,
+      (e) => e.source === textNode.id && e.target === ttsNode.id,
     )
     expect(txtTtsEdge).toBeDefined()
-    expect(txtTtsEdge.sourceHandle).toBe("prompt")
+    expect(txtTtsEdge?.sourceHandle).toBe("prompt")
 
     // image -> video
     const imgVidEdge = newEdges.find(
-      (e: any) => e.source === imgNode.id && e.target === vidNode.id,
+      (e) => e.source === imgNode.id && e.target === vidNode.id,
     )
     expect(imgVidEdge).toBeDefined()
-    expect(imgVidEdge.sourceHandle).toBe("image")
-    expect(imgVidEdge.targetHandle).toBe("startFrame")
+    expect(imgVidEdge?.sourceHandle).toBe("image")
+    expect(imgVidEdge?.targetHandle).toBe("startFrame")
 
     // video -> merge
     const vidMergeEdge = newEdges.find(
-      (e: any) => e.source === vidNode.id && e.target === mergeNode.id,
+      (e) => e.source === vidNode.id && e.target === mergeNode.id,
     )
     expect(vidMergeEdge).toBeDefined()
-    expect(vidMergeEdge.sourceHandle).toBe("video")
+    expect(vidMergeEdge?.sourceHandle).toBe("video")
 
     // TTS -> merge
     const ttsMergeEdge = newEdges.find(
-      (e: any) => e.source === ttsNode.id && e.target === mergeNode.id,
+      (e) => e.source === ttsNode.id && e.target === mergeNode.id,
     )
     expect(ttsMergeEdge).toBeDefined()
-    expect(ttsMergeEdge.sourceHandle).toBe("audio")
+    expect(ttsMergeEdge?.sourceHandle).toBe("audio")
   })
 
   it("adds combine-videos node when includeCombine=true and >1 scene", () => {
@@ -368,7 +381,7 @@ describe("handleExpandStoryboard", () => {
     handleExpandStoryboard("script-1", { ...defaultOpts, includeCombine: true })
 
     const [newNodes] = mockBatchAddNodesAndEdges.mock.calls[0]
-    const combineNode = newNodes.find((n: any) => n.type === "combine-videos")
+    const combineNode = newNodes.find((n) => n.type === "combine-videos")
     expect(combineNode).toBeDefined()
     // 5 per scene + 1 combine = 11
     expect(newNodes).toHaveLength(11)
@@ -381,7 +394,7 @@ describe("handleExpandStoryboard", () => {
     handleExpandStoryboard("script-1", { ...defaultOpts, includeCombine: true })
 
     const [newNodes] = mockBatchAddNodesAndEdges.mock.calls[0]
-    const combineNode = newNodes.find((n: any) => n.type === "combine-videos")
+    const combineNode = newNodes.find((n) => n.type === "combine-videos")
     expect(combineNode).toBeUndefined()
     expect(newNodes).toHaveLength(5)
   })
@@ -397,11 +410,11 @@ describe("handleExpandStoryboard", () => {
     handleExpandStoryboard("script-1", defaultOpts)
 
     const [newNodes, newEdges] = mockBatchAddNodesAndEdges.mock.calls[0]
-    const imageNodes = newNodes.filter((n: any) => n.type === "generate-image")
+    const imageNodes = newNodes.filter((n) => n.type === "generate-image")
 
     // Alice appears in scenes 0 and 1 => chain edge from image[0] -> image[1]
     const refEdge = newEdges.find(
-      (e: any) =>
+      (e) =>
         e.source === imageNodes[0].id &&
         e.target === imageNodes[1].id &&
         e.sourceHandle === "image",
@@ -410,9 +423,9 @@ describe("handleExpandStoryboard", () => {
 
     // No chain for Bob (only in one scene)
     const bobRefEdge = newEdges.find(
-      (e: any) =>
+      (e) =>
         e.source === imageNodes[2].id && e.sourceHandle === "image" &&
-        newEdges.some((e2: any) => e2.target === imageNodes[2].id && e2.sourceHandle === "image"),
+        newEdges.some((e2) => e2.target === imageNodes[2].id && e2.sourceHandle === "image"),
     )
     expect(bobRefEdge).toBeUndefined()
   })
@@ -425,7 +438,7 @@ describe("handleExpandStoryboard", () => {
     handleExpandStoryboard("script-1", defaultOpts)
 
     const [newNodes] = mockBatchAddNodesAndEdges.mock.calls[0]
-    const imgNode = newNodes.find((n: any) => n.type === "generate-image")
+    const imgNode = nodeOfType(newNodes, "generate-image")
     expect(imgNode.data.executionStatus).toBe("completed")
     expect(imgNode.data.generatedImageUrl).toBe("http://scene1.png")
     expect(imgNode.data.generatedResults).toHaveLength(1)
@@ -472,7 +485,7 @@ describe("handleExpandStoryboard", () => {
 
 describe("handleCreateSceneNode", () => {
   it("returns early if script node not found", () => {
-    resetStore([{ id: "other", type: "text-prompt", position: { x: 0, y: 0 }, data: {} }])
+    resetStore([workflowNode("other", "text-prompt", {})])
 
     handleCreateSceneNode("nonexistent", 0)
 

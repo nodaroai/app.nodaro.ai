@@ -17,8 +17,8 @@ const mockExtractNodeOutput = vi.fn()
 const mockToastError = vi.fn()
 const mockToastSuccess = vi.fn()
 const mockToastInfo = vi.fn()
-let mockNodes: any[] = []
-let mockEdges: any[] = []
+let mockNodes: WorkflowNode[] = []
+let mockEdges: WorkflowEdge[] = []
 
 // ---------------------------------------------------------------------------
 // Mocks
@@ -211,23 +211,11 @@ vi.mock("../types", () => ({
 // ---------------------------------------------------------------------------
 
 import { executeNode } from "../execute-node"
+import type { JobStatusLean } from "@/lib/api"
+import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { executionContext } from "@/test-utils/typed-mocks-workflow-editor"
 
-function makeCtx(overrides: any = {}) {
-  return {
-    userId: "u1",
-    projectId: "p1",
-    trackInterval: (i: any) => i,
-    untrackInterval: vi.fn(),
-    save: vi.fn(),
-    setIsRunning: vi.fn(),
-    isWorkflowStale: () => false,
-    isStorageError: () => false,
-    setShowStorageExceeded: vi.fn(),
-    setStorageExceededData: vi.fn(),
-    setShowInsufficientCredits: vi.fn(),
-    ...overrides,
-  } as any
-}
+const makeCtx = executionContext
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -243,12 +231,12 @@ beforeEach(() => {
  * on the node instead of re-applying it and resetting the featured item.
  */
 describe("executeNode: meta-ads-scrape", () => {
-  const adsNode = {
+  const adsNode: WorkflowNode = {
     id: "node_7",
     type: "meta-ads-scrape",
     position: { x: 0, y: 0 },
     data: { label: "Meta Ads", mode: "search", query: "nike" },
-  } as any
+  }
   const patches = () => mockUpdateNodeData.mock.calls.filter((c) => c[0] === "node_7").map((c) => c[1] as Record<string, unknown>)
 
   beforeEach(() => {
@@ -317,12 +305,12 @@ describe("executeNode: meta-ads-scrape", () => {
 describe("executeNode: video-sfx", () => {
   const SENTENCE = "The sound model could not finish this clip."
   const WORDS = "Request blocked: The uploaded image may contain protected or restricted IP content."
-  const sfxNode = {
+  const sfxNode: WorkflowNode = {
     id: "node_sfx",
     type: "video-sfx",
     position: { x: 0, y: 0 },
     data: { label: "Video SFX", prompt: "rain on a tin roof", currentJobId: "sfx-job" },
-  } as any
+  }
   const patches = () => mockUpdateNodeData.mock.calls.filter((c) => c[0] === "node_sfx").map((c) => c[1] as Record<string, unknown>)
 
   it("a failed take's words go onto the node beside its sentence", async () => {
@@ -353,7 +341,8 @@ describe("executeNode: video-sfx", () => {
       mockResolveNodeInputs.mockReturnValue({ videoUrl: "https://cdn.test/clip.mp4" })
       mockVideoSfx.mockResolvedValue({ jobId: "sfx-job" })
       mockGetJobStatusLeanForNode.mockRejectedValue(gone)
-      vi.mocked(getJobStatusLean).mockResolvedValueOnce({ status: "failed", error_message: SENTENCE, error_detail: WORDS } as never)
+      // id: required by JobStatusLean, absent from the test's status
+      vi.mocked(getJobStatusLean).mockResolvedValueOnce({ id: "sfx-job", status: "failed", error_message: SENTENCE, error_detail: WORDS })
 
       const run = executeNode(sfxNode, makeCtx())
       run.catch(() => {})
@@ -370,12 +359,12 @@ describe("executeNode: video-sfx", () => {
 describe("executeNode: generate-mask", () => {
   const SENTENCE = "The mask model could not find that object."
   const WORDS = "segmentation failed: no instance above threshold"
-  const maskNode = {
+  const maskNode: WorkflowNode = {
     id: "node_mask",
     type: "generate-mask",
     position: { x: 0, y: 0 },
     data: { label: "Mask", prompt: "the dog", currentJobId: "mask-job" },
-  } as any
+  }
   const patches = () => mockUpdateNodeData.mock.calls.filter((c) => c[0] === "node_mask").map((c) => c[1] as Record<string, unknown>)
 
   it.each([
@@ -385,13 +374,14 @@ describe("executeNode: generate-mask", () => {
     vi.useFakeTimers()
     try {
       const { getJobStatusLean } = await import("@/lib/api")
-      const failed = { status: "failed", error_message: SENTENCE, error_detail: WORDS }
+      // id: required by JobStatusLean, absent from the test's status
+      const failed: JobStatusLean = { id: "mask-job", status: "failed", error_message: SENTENCE, error_detail: WORDS }
       mockNodes = [maskNode]
       mockResolveNodeInputs.mockReturnValue({ imageUrl: "https://cdn.test/dog.png" })
       mockGenerateMask.mockResolvedValue({ jobId: "mask-job" })
       if (quiet) {
         mockGetJobStatusLeanForNode.mockRejectedValue(Object.assign(new Error("Job not found"), { status: 404 }))
-        vi.mocked(getJobStatusLean).mockResolvedValueOnce(failed as never)
+        vi.mocked(getJobStatusLean).mockResolvedValueOnce(failed)
       } else {
         mockGetJobStatusLeanForNode.mockResolvedValue(failed)
       }
@@ -410,12 +400,12 @@ describe("executeNode: generate-mask", () => {
 })
 
 describe("executeNode: instagram-scrape", () => {
-  const igNode = {
+  const igNode: WorkflowNode = {
     id: "node_8",
     type: "instagram-scrape",
     position: { x: 0, y: 0 },
     data: { label: "Instagram", mode: "profile", targets: "nasa" },
-  } as any
+  }
 
   beforeEach(() => {
     mockResolveNodeInputs.mockReturnValue({})
@@ -449,12 +439,12 @@ describe("executeNode: meta-ads-scrape features its first ad", () => {
     mockResolveNodeInputs.mockReturnValue({})
     mockMetaAdsScrape.mockResolvedValue({ jobId: "job-ads", status: "pending" })
     mockPollScrapeJobOutput.mockResolvedValue({ json: [] })
-    const node = {
+    const node: WorkflowNode = {
       id: "node_9",
       type: "meta-ads-scrape",
       position: { x: 0, y: 0 },
       data: { label: "Meta Ads", mode: "search", query: "nike", featuredIndex: 3 },
-    } as any
+    }
 
     await executeNode(node, makeCtx())
 
@@ -466,15 +456,17 @@ describe("pollScrapeJobOutput: a failed job's classified hint travels with the e
   it("a moderation block names itself; a failure without a hint carries none", async () => {
     const { pollScrapeJobOutput } = await vi.importActual<typeof import("../poll-job")>("../poll-job")
     const { getJobStatusLean } = await import("@/lib/api")
+    // id: required by JobStatusLean, absent from the test's status. class: "content" is no
+    // SafetyBlockHint class; "safety" is a moderation block's, and the poll passes the hint on whole.
     vi.mocked(getJobStatusLean).mockResolvedValueOnce({
-      status: "failed", error_message: "blocked", error_hint: { kind: "safety-block", class: "content", retried: false },
-    } as never)
+      id: "job-1", status: "failed", error_message: "blocked", error_hint: { kind: "safety-block", class: "safety", retried: false },
+    })
     const blocked = await pollScrapeJobOutput("job-1", "node_1").catch((e: unknown) => e)
     expect(blocked).toBeInstanceOf(Error)
     expect((blocked as Error).message).toBe("blocked")
     expect((blocked as { errorHint?: { kind?: string } }).errorHint?.kind).toBe("safety-block")
 
-    vi.mocked(getJobStatusLean).mockResolvedValueOnce({ status: "failed", error_message: "provider down" } as never)
+    vi.mocked(getJobStatusLean).mockResolvedValueOnce({ id: "job-2", status: "failed", error_message: "provider down" })
     const plain = await pollScrapeJobOutput("job-2", "node_1").catch((e: unknown) => e)
     expect((plain as Error).message).toBe("provider down")
     expect(plain).not.toHaveProperty("errorHint")
@@ -483,14 +475,15 @@ describe("pollScrapeJobOutput: a failed job's classified hint travels with the e
   it("the provider's words travel with it too; a failure without them carries none", async () => {
     const { pollScrapeJobOutput } = await vi.importActual<typeof import("../poll-job")>("../poll-job")
     const { getJobStatusLean } = await import("@/lib/api")
+    // id: required by JobStatusLean, absent from the test's status
     vi.mocked(getJobStatusLean).mockResolvedValueOnce({
-      status: "failed", error_message: "blocked", error_detail: "Request blocked: The uploaded image may contain protected or restricted IP content.",
-    } as never)
+      id: "job-1", status: "failed", error_message: "blocked", error_detail: "Request blocked: The uploaded image may contain protected or restricted IP content.",
+    })
     const withWords = await pollScrapeJobOutput("job-1", "node_1").catch((e: unknown) => e)
     expect((withWords as Error).message).toBe("blocked")
     expect((withWords as { errorDetail?: string }).errorDetail).toBe("Request blocked: The uploaded image may contain protected or restricted IP content.")
 
-    vi.mocked(getJobStatusLean).mockResolvedValueOnce({ status: "failed", error_message: "provider down", error_detail: null } as never)
+    vi.mocked(getJobStatusLean).mockResolvedValueOnce({ id: "job-2", status: "failed", error_message: "provider down", error_detail: null })
     const plain = await pollScrapeJobOutput("job-2", "node_1").catch((e: unknown) => e)
     expect(plain).not.toHaveProperty("errorDetail")
   })

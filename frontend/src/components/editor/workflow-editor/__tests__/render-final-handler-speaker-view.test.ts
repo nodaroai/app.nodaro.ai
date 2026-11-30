@@ -9,6 +9,10 @@ vi.mock("@nodaro/render-rules", async (importOriginal) => {
 })
 
 import { translate } from "@/lib/i18n"
+import type { SceneNodeType, WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import type { ExecutionContext } from "../types"
+import { workflowNode } from "@/test-utils/typed-mocks"
+import { executionContext } from "@/test-utils/typed-mocks-workflow-editor"
 
 /**
  * Render final and Update preview on a Speaker View (C3.4): while it has no
@@ -32,9 +36,8 @@ const mockUpdateNodeData = vi.fn()
 const mockGate = vi.fn()
 const mockToastWarning = vi.fn()
 const mockSetRenderCheck = vi.fn()
-type TestNode = { id: string; type: string; position: { x: number; y: number }; data: Record<string, unknown> }
-let mockNodes: TestNode[] = []
-let mockEdges: unknown[] = []
+let mockNodes: WorkflowNode[] = []
+let mockEdges: WorkflowEdge[] = []
 let mockDirty = false
 
 vi.mock("sonner", () => ({
@@ -107,7 +110,7 @@ vi.mock("../render-final-checks", () => ({
 }))
 
 const { handleRenderFinal } = await import("../render-final-handler")
-const { detachActiveWorkflowStream, RUN_CONFIRM_CREDITS } = await import("../run-handlers")
+const { detachActiveWorkflowStream } = await import("../run-handlers")
 
 afterEach(() => {
   vi.useRealTimers()
@@ -115,25 +118,15 @@ afterEach(() => {
   delete window.__NODARO_RUNTIME__
 })
 
-const n = (id: string, type: string, data: Record<string, unknown> = {}): TestNode => ({
-  id, type, position: { x: 0, y: 0 }, data: { label: id, ...data },
-})
+const n = (id: string, type: SceneNodeType, data: Record<string, unknown> = {}): WorkflowNode => workflowNode(id, type, { label: id, ...data })
 const PLAN = n("plan", "edit-plan")
 const VIEW = n("view", "speaker-view", { quality: "proxy" })
 const CUT = n("cut", "apply-edl", { quality: "proxy" })
-const EDGES = [
+const EDGES: WorkflowEdge[] = [
   { id: "a", source: "plan", target: "view", targetHandle: "edl" },
   { id: "b", source: "plan", target: "cut", targetHandle: "edl" },
 ]
-const ctx = () => ({
-  userId: "u1", projectId: "p1",
-  trackInterval: (i: unknown) => i, untrackInterval: vi.fn(),
-  save: vi.fn(), setIsRunning: vi.fn(),
-  isWorkflowStale: () => false, isStorageError: () => false,
-  setShowStorageExceeded: vi.fn(), setStorageExceededData: vi.fn(),
-  setShowInsufficientCredits: vi.fn(), setInsufficientCreditsData: vi.fn(),
-  confirmRun: vi.fn().mockResolvedValue(true),
-})
+const ctx = () => executionContext({ confirmRun: vi.fn<NonNullable<ExecutionContext["confirmRun"]>>().mockResolvedValue(true) })
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -156,7 +149,7 @@ beforeEach(() => {
 describe("Render final on a Speaker View that is not priced yet", () => {
   it.each(["final", "proxy"] as const)("%s: says why and stops before any check, save or run", async (kind) => {
     const save = vi.fn().mockResolvedValue({ success: true })
-    await handleRenderFinal("view", kind, ctx() as never, "p1", save, vi.fn())
+    await handleRenderFinal("view", kind, ctx(), "p1", save, vi.fn())
     expect(mockToastError).toHaveBeenCalledWith(translate("en", "speakerView.notPriced"))
     expect(mockRule).not.toHaveBeenCalled()
     expect(mockListExecutions).not.toHaveBeenCalled()
@@ -167,7 +160,7 @@ describe("Render final on a Speaker View that is not priced yet", () => {
   })
 
   it("Apply EDL beside it still renders its final", async () => {
-    await handleRenderFinal("cut", "final", ctx() as never, "p1", vi.fn().mockResolvedValue({ success: true }), vi.fn())
+    await handleRenderFinal("cut", "final", ctx(), "p1", vi.fn().mockResolvedValue({ success: true }), vi.fn())
     expect(mockToastError).not.toHaveBeenCalled()
     expect(mockRunWorkflow).toHaveBeenCalledTimes(1)
   })
@@ -178,7 +171,7 @@ describe("Render final on a priced Speaker View (C4, decided 2026-10-10)", () =>
   afterEach(() => { pricing.priced = false })
 
   it.each(["final", "proxy"] as const)("%s: runs the render at that quality, like Apply EDL's", async (kind) => {
-    await handleRenderFinal("view", kind, ctx() as never, "p1", vi.fn().mockResolvedValue({ success: true }), vi.fn())
+    await handleRenderFinal("view", kind, ctx(), "p1", vi.fn().mockResolvedValue({ success: true }), vi.fn())
     expect(mockToastError).not.toHaveBeenCalled()
     expect(mockRule).toHaveBeenCalled()
     expect(mockRunWorkflow).toHaveBeenCalledTimes(1)

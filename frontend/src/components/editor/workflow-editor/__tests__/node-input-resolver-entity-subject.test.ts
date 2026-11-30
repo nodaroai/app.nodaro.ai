@@ -13,7 +13,8 @@ vi.mock("@/lib/prompt-builder", () => ({
 }))
 
 import { resolveNodeInputs, ENTITY_SUBJECT_TARGET_TYPES } from "../node-input-resolver"
-import { NODE_DEFINITIONS } from "@/types/nodes"
+import { NODE_DEFINITIONS, type SceneNodeType } from "@/types/nodes"
+import { workflowNode as node } from "@/test-utils/typed-mocks"
 import { UNIT_NODE_DEFINITIONS } from "@/lib/unit-definitions"
 
 /**
@@ -45,19 +46,16 @@ const outcomeOf = (type: string): Outcome =>
     : NOT_REACHED.includes(type) ? "none"
     : "reference"
 
-const ENTITIES = ["character", "face", "object", "creature", "location"]
+const ENTITIES: SceneNodeType[] = ["character", "face", "object", "creature", "location"]
 const URL = "https://e/entity.png"
 const definitionOf = (type: string) => NODE_DEFINITIONS.find((d) => d.type === type)
 /** No handle, and every output the entity node declares (its identity handle `<entity>Ref`, and `image` where it has one). */
 const handlesOf = (entity: string): (string | null)[] => [null, ...(definitionOf(entity)?.outputs ?? [])]
 
-const node = (id: string, type: string, data: Record<string, unknown> = {}) =>
-  ({ id, type, position: { x: 0, y: 0 }, data: { label: type, ...data } }) as any
-
-function landing(target: string, entity: string, sourceHandle: string | null): Outcome | "both" {
+function landing(target: SceneNodeType, entity: SceneNodeType, sourceHandle: string | null): Outcome | "both" {
   const src = node("s", entity, { sourceImageUrl: URL, imageUrl: URL })
   const tgt = node("t", target)
-  const inputs = resolveNodeInputs(tgt, [src, tgt], [{ id: "e", source: "s", target: "t", sourceHandle }] as any)
+  const inputs = resolveNodeInputs(tgt, [src, tgt], [{ id: "e", source: "s", target: "t", sourceHandle }])
   const subject = inputs.imageUrl === URL
   const reference = (inputs.referenceImageUrls ?? []).includes(URL)
   return subject && reference ? "both" : subject ? "subject" : reference ? "reference" : "none"

@@ -1,4 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
+import type { SceneNodeType, WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { workflowEdge, workflowNode } from "@/test-utils/typed-mocks"
+import { executionContext } from "@/test-utils/typed-mocks-workflow-editor"
 
 /**
  * The run gate and the sources of a video-fed Speaker View (decided 2026-10-12,
@@ -21,9 +24,8 @@ const mockRunWorkflow = vi.fn()
 const mockFetchQuery = vi.fn()
 const mockEstimateRunCredits = vi.fn()
 const mockNestedPreflight = vi.fn()
-type TestNode = { id: string; type: string; position: { x: number; y: number }; data: { label: string } }
-let mockNodes: TestNode[] = []
-let mockEdges: unknown[] = []
+const mockNodes: WorkflowNode[] = []
+const mockEdges: WorkflowEdge[] = []
 
 vi.mock("sonner", () => ({ toast: { error: (...a: unknown[]) => mockToastError(...a), success: vi.fn(), info: vi.fn() } }))
 vi.mock("@/hooks/use-workflow-store", () => ({
@@ -87,12 +89,10 @@ afterEach(() => detachActiveWorkflowStream())
 
 
 const URL = "https://cdn.example.test/uploads/a.mp4"
-const n = (id: string, type: string, data: Record<string, unknown> = {}) => ({ id, type, position: { x: 0, y: 0 }, data: { label: id, ...data } })
-const wire = (source: string, target: string, targetHandle: string) => ({ id: `${source}-${target}-${targetHandle}`, source, target, sourceHandle: "out", targetHandle })
+const n = (id: string, type: SceneNodeType, data: Record<string, unknown> = {}) => workflowNode(id, type, { label: id, ...data })
+const wire = (source: string, target: string, targetHandle: string) => workflowEdge(source, target, { id: `${source}-${target}-${targetHandle}`, sourceHandle: "out", targetHandle })
 
-function makeCtx(over: Record<string, unknown> = {}) {
-  return { userId: "u1", projectId: "p1", isWorkflowStale: () => false, ...over }
-}
+const makeCtx = executionContext
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -110,7 +110,7 @@ describe("confirmRunOrAbort: the source of a video-fed Speaker View", () => {
 
   it("refuses a narrow clip before the run is sent, naming the node by its label", async () => {
     mockMeasure.mockResolvedValue({ durationMs: 5000, width: 1080, height: 1920 })
-    const ok = await confirmRunOrAbort(makeCtx() as never, [tx, sv] as never, all as never, edges as never, "from-here", false, true)
+    const ok = await confirmRunOrAbort(makeCtx(), [tx, sv], all, edges, "from-here", false, true)
     expect(ok).toBe(false)
     expect(mockMeasure).toHaveBeenCalledWith(expect.objectContaining({ videoUrl: URL }))
     const shown = String(mockToastError.mock.calls[0]![0])
@@ -121,14 +121,14 @@ describe("confirmRunOrAbort: the source of a video-fed Speaker View", () => {
 
   it("lets a wide clip through", async () => {
     mockMeasure.mockResolvedValue({ durationMs: 5000, width: 3840, height: 2160 })
-    expect(await confirmRunOrAbort(makeCtx() as never, [tx, sv] as never, all as never, edges as never, "from-here", false, true)).toBe(true)
+    expect(await confirmRunOrAbort(makeCtx(), [tx, sv], all, edges, "from-here", false, true)).toBe(true)
     expect(mockToastError).not.toHaveBeenCalled()
   })
 
   it("passes the run's Stop and staleness to the wait", async () => {
     mockMeasure.mockResolvedValue({ durationMs: 5000, width: 3840, height: 2160 })
     const stale = () => false
-    await confirmRunOrAbort(makeCtx({ isWorkflowStale: stale }) as never, [tx, sv] as never, all as never, edges as never, "from-here", false, true)
+    await confirmRunOrAbort(makeCtx({ isWorkflowStale: stale }), [tx, sv], all, edges, "from-here", false, true)
     expect(mockMeasure).toHaveBeenCalledWith(expect.objectContaining({ isStale: stale }))
   })
 
@@ -136,24 +136,24 @@ describe("confirmRunOrAbort: the source of a video-fed Speaker View", () => {
     const gv = n("gv", "generate-video")
     const produced = [gv, tx, sv]
     const wires = [wire("gv", "tx", "audio"), wire("gv", "sv", "video"), wire("tx", "sv", "transcript")]
-    expect(await confirmRunOrAbort(makeCtx() as never, produced as never, produced as never, wires as never, "from-here", false, true)).toBe(true)
+    expect(await confirmRunOrAbort(makeCtx(), produced, produced, wires, "from-here", false, true)).toBe(true)
     expect(mockMeasure).not.toHaveBeenCalled()
   })
 
   it("does not measure for a Speaker View the run leaves out", async () => {
-    expect(await confirmRunOrAbort(makeCtx() as never, [tx] as never, all as never, edges as never, "single", false, true)).toBe(true)
+    expect(await confirmRunOrAbort(makeCtx(), [tx], all, edges, "single", false, true)).toBe(true)
     expect(mockMeasure).not.toHaveBeenCalled()
   })
 
   it("a Stop or a restarted run during the wait ends the gate quietly: no refusal toast, the run is not sent", async () => {
     mockMeasure.mockRejectedValue(new ClipMeasureStopped("aborted"))
-    expect(await confirmRunOrAbort(makeCtx() as never, [tx, sv] as never, all as never, edges as never, "from-here", false, true)).toBe(false)
+    expect(await confirmRunOrAbort(makeCtx(), [tx, sv], all, edges, "from-here", false, true)).toBe(false)
     expect(mockToastError).not.toHaveBeenCalled()
   })
 
   it("reports a clip that cannot be measured in the server's words and does not send the run", async () => {
     mockMeasure.mockRejectedValue(new Error("This file has no picture."))
-    expect(await confirmRunOrAbort(makeCtx() as never, [tx, sv] as never, all as never, edges as never, "from-here", false, true)).toBe(false)
+    expect(await confirmRunOrAbort(makeCtx(), [tx, sv], all, edges, "from-here", false, true)).toBe(false)
     expect(String(mockToastError.mock.calls[0]![0])).toContain("This file has no picture.")
   })
 })

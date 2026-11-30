@@ -30,9 +30,14 @@ vi.mock("@/lib/unit-definitions", async (importOriginal) => {
 })
 
 import { VIDEO_SOURCE_TYPES_FOR_RENDER, collectMediaAssets } from "../execution-graph"
+import type { SceneNodeType } from "@/types/nodes"
+import { workflowNode as node } from "@/test-utils/typed-mocks"
 
-const node = (id: string, type: string, data: Record<string, unknown> = {}) =>
-  ({ id, type, position: { x: 0, y: 0 }, data: { label: type, ...data } }) as any
+/** A fixture unit's type, as a node of this test carries it. */
+function fixtureUnitType(type: "fixture-video" | "fixture-dynamic" | "fixture-none"): SceneNodeType {
+  // Deliberately not a SceneNodeType: the fixture units exist only in this test's mock of the unit definitions.
+  return type as unknown as SceneNodeType
+}
 
 describe("render video sources: units by contract.producer", () => {
   it("a unit producing video joins beside the legacy rows; a dynamic one and one with no producer do not", () => {
@@ -45,9 +50,10 @@ describe("render video sources: units by contract.producer", () => {
   it("collectMediaAssets collects the video-producing unit like a legacy video source, and skips the other two", () => {
     const URL = "https://cdn.example/out"
     const render = node("r", "render-video")
-    const sources = ["fixture-video", "fixture-dynamic", "fixture-none", "trim-video"].map((t) => node(t, t, { generatedVideoUrl: URL }))
+    const types: SceneNodeType[] = [fixtureUnitType("fixture-video"), fixtureUnitType("fixture-dynamic"), fixtureUnitType("fixture-none"), "trim-video"]
+    const sources = types.map((t) => node(t, t, { generatedVideoUrl: URL }))
     const edges = sources.map((s) => ({ id: `e-${s.id}`, source: s.id, target: "r" }))
-    const assets = collectMediaAssets(render, edges as any, [...sources, render])
+    const assets = collectMediaAssets(render, edges, [...sources, render])
     expect(assets.map((a) => [a.id, a.type])).toEqual([["fixture-video", "video"], ["trim-video", "video"]])
   })
 })

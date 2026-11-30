@@ -32,17 +32,26 @@ vi.mock("@/lib/unit-definitions", async (importOriginal) => {
 })
 
 import { resolveNodeInputs, ENTITY_SUBJECT_TARGET_TYPES } from "../node-input-resolver"
+import type { SceneNodeType } from "@/types/nodes"
+import { workflowNode as node } from "@/test-utils/typed-mocks"
 
 const URL = "https://e/entity.png"
 /** No handle, the plain portrait, and the entity's identity handle (`characterRef`, `faceRef`, …). */
 const handlesOf = (entity: string) => [null, "image", `${entity}Ref`]
-const node = (id: string, type: string, data: Record<string, unknown> = {}) =>
-  ({ id, type, position: { x: 0, y: 0 }, data: { label: type, ...data } }) as any
+const ENTITIES: SceneNodeType[] = ["character", "face", "object", "creature", "location"]
 
-function resolveEntityInto(target: string, entity: string, sourceHandle: string | null) {
+/** A fixture unit's type, as a node of this test carries it. */
+function fixtureUnitType(type: "fixture-subject" | "fixture-plain"): SceneNodeType {
+  // Deliberately not a SceneNodeType: the fixture units exist only in this test's mock of the unit definitions.
+  return type as unknown as SceneNodeType
+}
+const FIXTURE_SUBJECT = fixtureUnitType("fixture-subject")
+const FIXTURE_PLAIN = fixtureUnitType("fixture-plain")
+
+function resolveEntityInto(target: SceneNodeType, entity: SceneNodeType, sourceHandle: string | null) {
   const src = node("s", entity, { sourceImageUrl: URL, imageUrl: URL, characterDbId: "db-1" })
   const tgt = node("t", target)
-  return resolveNodeInputs(tgt, [src, tgt], [{ id: "e", source: "s", target: "t", sourceHandle }] as any)
+  return resolveNodeInputs(tgt, [src, tgt], [{ id: "e", source: "s", target: "t", sourceHandle }])
 }
 
 describe("entity-subject seam: a unit declaring the capability", () => {
@@ -52,13 +61,13 @@ describe("entity-subject seam: a unit declaring the capability", () => {
     expect(ENTITY_SUBJECT_TARGET_TYPES.has("lip-sync")).toBe(true)
   })
 
-  for (const entity of ["character", "face", "object", "creature", "location"]) {
+  for (const entity of ENTITIES) {
     it(`a wired ${entity} is the subject (imageUrl) of the declaring unit, a reference of the other`, () => {
       for (const handle of handlesOf(entity)) {
-        const subject = resolveEntityInto("fixture-subject", entity, handle)
+        const subject = resolveEntityInto(FIXTURE_SUBJECT, entity, handle)
         expect(subject.imageUrl, `${entity}@${handle}`).toBe(URL)
         expect(subject.referenceImageUrls ?? []).not.toContain(URL)
-        const plain = resolveEntityInto("fixture-plain", entity, handle)
+        const plain = resolveEntityInto(FIXTURE_PLAIN, entity, handle)
         expect(plain.imageUrl, `${entity}@${handle}`).toBeUndefined()
         expect(plain.referenceImageUrls, `${entity}@${handle}`).toContain(URL)
       }
@@ -66,8 +75,8 @@ describe("entity-subject seam: a unit declaring the capability", () => {
   }
 
   it("routes exactly like a legacy subject target (lip-sync) — identity forwarding included", () => {
-    for (const entity of ["character", "face", "object", "creature", "location"]) for (const handle of handlesOf(entity)) {
-      expect(resolveEntityInto("fixture-subject", entity, handle)).toEqual(resolveEntityInto("lip-sync", entity, handle))
+    for (const entity of ENTITIES) for (const handle of handlesOf(entity)) {
+      expect(resolveEntityInto(FIXTURE_SUBJECT, entity, handle)).toEqual(resolveEntityInto("lip-sync", entity, handle))
     }
   })
 })

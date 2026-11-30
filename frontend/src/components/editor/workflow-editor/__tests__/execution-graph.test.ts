@@ -14,25 +14,16 @@ import {
   extractNodeOutput,
   detectPreviewItemType,
 } from "../execution-graph"
+import type { SceneNodeType, WorkflowNode } from "@/types/nodes"
+import { workflowNode as makeNode, workflowEdge as makeEdge } from "@/test-utils/typed-mocks"
+import { retiredNodeType } from "@/test-utils/typed-mocks-workflow-editor"
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-function makeNode(
-  id: string,
-  type: string,
-  data: Record<string, unknown> = {},
-): any {
-  return { id, type, data: { label: type, ...data }, position: { x: 0, y: 0 } }
-}
-
-function makeEdge(source: string, target: string): any {
-  return { id: `${source}->${target}`, source, target }
-}
-
-function idsOf(level: any[]): string[] {
-  return level.map((n: any) => n.id).sort()
+function idsOf(level: WorkflowNode[]): string[] {
+  return level.map((n) => n.id).sort()
 }
 
 // ---------------------------------------------------------------------------
@@ -264,7 +255,8 @@ describe("extractNodeOutput", () => {
   })
 
   it("returns undefined for an unknown node type", () => {
-    const node = makeNode("1", "totally-unknown-type", { foo: "bar" })
+    // Deliberately not a SceneNodeType: the case is a node of a type the editor does not know.
+    const node = makeNode("1", "totally-unknown-type" as unknown as SceneNodeType, { foo: "bar" })
     expect(extractNodeOutput(node)).toBeUndefined()
   })
 
@@ -413,7 +405,7 @@ describe("extractNodeOutput", () => {
   })
 
   it("returns generatedText from ai-writer node", () => {
-    const node = makeNode("1", "ai-writer", {
+    const node = makeNode("1", retiredNodeType("ai-writer"), {
       generatedText: "Once upon a time...",
     })
     expect(extractNodeOutput(node)).toBe("Once upon a time...")
