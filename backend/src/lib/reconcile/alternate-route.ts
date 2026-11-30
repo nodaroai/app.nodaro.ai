@@ -80,8 +80,28 @@ export const ALTERNATE_ROUTE_CLAIM_GRACE_MS = 5 * 60_000
 /** A resend younger than this is a reconciler still sending; an older one died, and the job is failed rather than sent again. */
 export const ALTERNATE_ROUTE_RESEND_LIVE_MS = 2 * 60_000
 
-/** `jobs.provider` recorded for a run the route delivered. */
-const ALTERNATE_PROVIDER_USED = "alternate"
+/**
+ * What `jobs.error_detail` says of a run this module fails. That column holds
+ * a provider's words, which a deployment may show the job's owner
+ * (lib/provider-words.ts), so a run a route held reads there like any other
+ * video run: never the route, its task reference or its own words. Why it
+ * failed stays in this module's log lines, on `reconcile_last_error` and on
+ * the route's ledger, all admin-only.
+ */
+export const NEUTRAL_FAILURE_DETAIL = {
+  unread: "The video task's status could not be read in time.",
+  unfinished: "The video finished after its worker had stopped, so it was not delivered.",
+  failed: "The video task failed.",
+  expired: "The video task expired.",
+  unconfirmed: "The video task's start could not be confirmed.",
+} as const
+
+/** The neutral detail of a run that ended for `reason`: a task state, or why it never ran. */
+function endedDetail(reason: string): string {
+  if (reason === "expired") return NEUTRAL_FAILURE_DETAIL.expired
+  if (reason === "failed") return NEUTRAL_FAILURE_DETAIL.failed
+  return NEUTRAL_FAILURE_DETAIL.unconfirmed
+}
 
 export interface AlternateRouteJobRow {
   id: string
@@ -140,9 +160,11 @@ function hintOf(err: unknown, input: Record<string, unknown> | null): ErrorHint 
 }
 
 /**
- * Fails and refunds the job for an upstream failure no fallback can follow. A
- * default-upstream error is kept as it was classified (its refusal flags feed
- * the hint); bare words go through the classifier that upstream's own poll uses.
+ * Fails and refunds the job for a DEFAULT-upstream failure no fallback can
+ * follow (its resend could not be sent). Its error is kept as it was
+ * classified (its refusal flags feed the hint); a bare error goes through the
+ * classifier that upstream's own poll uses. Its words are the default
+ * upstream's, written as any of its failures are.
  */
 async function failForUpstream(jobId: string, failure: string | Error, input: Record<string, unknown> | null): Promise<void> {
   const err = failure instanceof KieError
@@ -162,6 +184,26 @@ async function failForUpstream(jobId: string, failure: string | Error, input: Re
 }
 
 /**
+ * Fails and refunds the job for a failure in the ROUTE's words (a task it
+ * ended, with no default request to send instead). The words are classified
+ * as the default upstream's poll classifies its own, so a content refusal
+ * keeps its sentence and hint, but they go only to one log line: the job's
+ * detail is the platform's neutral sentence ({@link NEUTRAL_FAILURE_DETAIL}).
+ */
+async function failForRouteWords(jobId: string, words: string, input: Record<string, unknown> | null): Promise<void> {
+  console.warn(`[reconcile/alternate-route] job ${jobId}: failed in the route's words: ${redactProviderDetail(words) ?? "(no words)"}`)
+  const err = createUpstreamFailureError(words, "Video generation", { inputVideoRefused: isInputVideoRefusal(words) })
+  const hint = hintOf(err, input)
+  const flipped = await markJobFailed(jobId, {
+    error_message: userFacingMessage(err, err.message),
+    error_detail: err.contentPolicyClass ? `The video model refused this for its content (${err.contentPolicyClass}).` : NEUTRAL_FAILURE_DETAIL.failed,
+    reconcile_last_error: "upstream_failed",
+    ...(hint ? { error_hint: hint } : {}),
+  })
+  if (flipped) await refundReservedCreditsForJob(jobId)
+}
+
+/**
  * Leaves the row for a process that can read it — attempts NOT bumped — until
  * it is {@link ALTERNATE_ROUTE_UNREAD_LIMIT_MS} past its stamp; then it is failed and refunded.
  */
@@ -171,7 +213,7 @@ async function leaveAlone(jobId: string, current: CurrentRow, why: string, opts?
   console.warn(`[reconcile/alternate-route] job ${jobId}: ${why} for over ${ALTERNATE_ROUTE_UNREAD_LIMIT_MS / 3_600_000} hours; failing and refunding it`)
   const flipped = await markJobFailed(jobId, {
     error_message: "This video could not be finished, and it will not be retried.",
-    error_detail: `Alternate route task not readable: ${why}.`,
+    error_detail: NEUTRAL_FAILURE_DETAIL.unread,
     reconcile_last_error: "alternate_route_unread",
   })
   if (flipped) await refundReservedCreditsForJob(jobId)
@@ -208,7 +250,7 @@ export async function reconcileAlternateRouteJob(
     // between its claim and its move — never sent again; failed and refunded.
     if (record && Math.abs(Date.now() - record.at) < ALTERNATE_ROUTE_RESEND_LIVE_MS) return
     console.error(`[ALERT] job ${row.id}: a resend of the default request died after its claim; a default task may exist upstream (possible orphan paid task). Failing the job, not sending again.`)
-    return failForUpstream(row.id, record?.message ?? "The alternate route ended and the default request could not be confirmed.", current.input_data)
+    return failForRouteWords(row.id, record?.message ?? "The task ended and the default request could not be confirmed.", current.input_data)
   }
 
   const taskRef = alternateRouteTaskRefOf(current.provider_task_id)
@@ -290,7 +332,7 @@ export async function reconcileAlternateRouteJob(
     console.error(`[ALERT] job ${row.id}: a routed ${row.job_type ?? "video"} run finished on the route with no worker left to finish it; its raw clip is not delivered. Failing and refunding (a recorded loss${billed !== undefined ? ` of ${billed.toFixed(4)} USD` : ""}).`)
     const flipped = await markJobFailed(row.id, {
       error_message: ROUTED_FAILURE_MESSAGE,
-      error_detail: "A routed run finished after its worker was gone.",
+      error_detail: NEUTRAL_FAILURE_DETAIL.unfinished,
       reconcile_last_error: "alternate_route_unfinished",
       ...(billed !== undefined ? await jobCostColumns(billed) : {}),
     })
@@ -318,7 +360,10 @@ export async function reconcileAlternateRouteJob(
       url,
       // The route's own figure; none reported leaves the planned figure saved with the reference.
       cost: record.routed ? verifiedReportedUsd(done) : (usd(done.providerCostUsd) ?? null),
-      providerUsed: ALTERNATE_PROVIDER_USED,
+      // `jobs.provider` keeps what the job recorded (an owner reads it), as the
+      // default upstream's own recovery leaves it; the analytics lane reads
+      // `provider_kind`, which the delivery keeps.
+      providerUsed: null,
       ...(providerMs !== undefined ? { providerMs } : {}),
     },
     { claimant: opts?.claimant ?? "cron" },
@@ -372,13 +417,13 @@ async function resendDefault(
     console.warn(`[reconcile/alternate-route] job ${jobId}: routed run ended (${reason}); failing and refunding it, never resending`)
     const flipped = await markJobFailed(jobId, {
       error_message: ROUTED_FAILURE_MESSAGE,
-      error_detail: `Alternate route run ended: ${reason}.`,
+      error_detail: endedDetail(reason),
       reconcile_last_error: "alternate_route_failed",
     })
     if (flipped) await refundReservedCreditsForJob(jobId)
     return
   }
-  if (!record || !fallback) return failForUpstream(jobId, upstreamMessage, current.input_data)
+  if (!record || !fallback) return failForRouteWords(jobId, upstreamMessage, current.input_data)
 
   const token = `${ALTERNATE_ROUTE_RESENDING_PREFIX}${randomUUID()}`
   const resending: AlternateRouteRecord = { ...record, state: "resubmitting", at: Date.now(), reason, message: upstreamMessage }
