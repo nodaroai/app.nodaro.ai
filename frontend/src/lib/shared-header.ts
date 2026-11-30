@@ -26,9 +26,10 @@ import { siteHeaderMode, type SiteHeaderMode } from "@/lib/site-header-mode"
  *     rather than losing sign-out, credits, language and theme with no header
  *     to hold them.
  *
- * Only `DashboardLayout` and the shared canvas page (`/view/:token`, Nodaro's
- * own header only) mount the header at all, so admin and every other public
- * route (sign-in, shares, embeds, published apps) never get one either way.
+ * Only `DashboardLayout`, the shared canvas page (`/view/:token`) and the
+ * sign-in page (both Nodaro's own header only) mount the header at all, so
+ * admin and every other public route (shares, embeds, published apps) never
+ * get one either way.
  */
 
 let headerFailed = false
