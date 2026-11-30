@@ -167,6 +167,38 @@ Two lock wait limits:
   in the database, not to the table.
 - **around the drop** of an INVALID leftover (default 10 seconds, never 0).
 
+A build on a large table can take hours: the function reads the whole text of
+every row's values, one row at a time (a GIN build has no parallel workers),
+and a hosted CI job cannot outlast 6 hours. So the runner sizes a build before
+starting it, with a second session that is read-only:
+
+- **an estimate per index**: it runs the index's function on a sample of the
+  table (`TABLESAMPLE SYSTEM`, about 2000 rows, timed on the server) and scales
+  that time to the whole table. That is the scan alone; sorting and writing
+  the entries and the second, validating scan come on top. A dry run prints
+  every estimate, and also names any transaction that has been open longer
+  than 5 minutes, since a build waits for it.
+- **a time limit** (`MAX_BUILD_MINUTES`; the workflow's `max_build_minutes`,
+  default 240, below its build step's 320). The runner builds the cheapest
+  indexes first (by estimate; any without one last). An index whose estimate
+  is longer than the time the run has left, or any index once no time is left,
+  is not started and is reported "not run", so one large table cannot use up a
+  run and leave the small ones unbuilt. A dry run counts each estimate against
+  what the cheaper ones before it leave.
+- **progress while it builds**: every minute it prints the build's phase, the
+  blocks read so far with the time left at that rate, and the transaction it
+  waits for, if any. If the build's own database session is gone (its
+  connection was cut on the way), the run stops waiting at once. If a reading
+  fails (the read-only session lost its own connection), that session is
+  opened again with a fresh login at the next reading. An earlier
+  run printed nothing for 5h 20m and could not say whether the build was slow
+  or already dead.
+- **its memory** (`MAINTENANCE_WORK_MEM`; the workflow's `maintenance_work_mem`,
+  empty by default to keep the database's own, at most 2GB). A GIN build
+  flushes its entries less often with more memory, which comes out of the
+  database server's memory while the build runs: size it to the server, since
+  a build past what the server has is killed and every session restarts.
+
 Nothing may change the schema while it runs. A build holds a lock that an
 `ALTER TABLE` of the same table would wait behind, and that table's writes
 would then wait behind the `ALTER TABLE`. So `main` is frozen for the whole
@@ -184,14 +216,19 @@ valid, refused or differs. The order:
    deploy finish.
 2. Run the workflow as a dry run (the default). It connects, reads the state
    and prints, for each index: missing, valid, INVALID, refused, or another
-   definition. This proves the connection before anything is built.
+   definition, with its estimate. This proves the connection before anything
+   is built, and shows which builds fit in one run (an index estimated past
+   `max_build_minutes` is built some other way, never by a run that cannot
+   finish it).
 3. Freeze `main`: no release and no migration until the last build has ended.
 4. Build in three dispatches with `dry_run` off, off-peak:
    1. `only` one small table's index (for example
       `idx_tutorial_categories_named_file_tokens`), to see a real build end
       valid;
-   2. `only` `idx_jobs_named_file_tokens`, one of the largest tables;
-   3. the rest (`only` empty: whatever is built already is left as it is).
+   2. `only` `idx_jobs_named_file_tokens`, one of the largest tables, if its
+      estimate fits;
+   3. the rest (`only` empty: whatever is built already is left as it is,
+      and an index estimated past the time left is not started).
    Before dispatching again after a run that did not finish clean, check that
    no build of it is still running on the database.
 5. Run the dry run again. Every one of the 53 must read valid. Fix any that

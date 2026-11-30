@@ -248,6 +248,7 @@
       "job": "migration-behavior",
       "inputs": [
         "backend/scripts/build-deferred-indexes.mjs",
+        "backend/scripts/lib/deferred-index-progress.mjs",
         "backend/scripts/lib/deferred-indexes.mjs",
         "backend/scripts/orgs-billing-concurrency.mjs",
         "backend/scripts/run-migrations.mjs",
