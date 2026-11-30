@@ -224,14 +224,14 @@ describe("extractYouTubeAudio", () => {
     expect(opts).toEqual({ idleTimeoutMs: 10 * 60 * 1000 })
   })
 
-  it("falls down the client ladder: web fails, tv succeeds", async () => {
-    mocks.spawnYtDlp.mockRejectedValueOnce(new Error("No supported JavaScript runtime could be found"))
+  it("falls down the client ladder: default fails, android succeeds", async () => {
+    mocks.spawnYtDlp.mockRejectedValueOnce(new Error("ERROR: unable to download video data: HTTP Error 403: Forbidden"))
 
     await extractYouTubeAudio("https://www.youtube.com/watch?v=abc", RIGHTS)
 
     expect(mocks.spawnYtDlp).toHaveBeenCalledTimes(2)
     const secondArgs = mocks.spawnYtDlp.mock.calls[1][0] as string[]
-    expect(secondArgs).toContain("youtube:player_client=tv")
+    expect(secondArgs).toContain("youtube:player_client=android")
     expect(mocks.uploadFileToR2).toHaveBeenCalledOnce()
   })
 
@@ -268,8 +268,8 @@ describe("extractYouTubeAudio", () => {
     await expect(extractYouTubeAudio("https://youtube.com/watch?v=bad", RIGHTS)).rejects.toThrow(
       /video unavailable/,
     )
-    // All three YouTube rungs were tried before giving up.
-    expect(mocks.spawnYtDlp).toHaveBeenCalledTimes(3)
+    // Both YouTube rungs (default, android) were tried before giving up.
+    expect(mocks.spawnYtDlp).toHaveBeenCalledTimes(2)
     expect(mocks.fsUnlink).toHaveBeenCalledOnce()
     // Upload should never happen on download failure
     expect(mocks.uploadFileToR2).not.toHaveBeenCalled()
