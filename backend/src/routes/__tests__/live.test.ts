@@ -128,6 +128,7 @@ vi.mock("../../lib/meter-sync-llm.js", async (importOriginal) => ({
 vi.mock("../../lib/cloud-llm-proxy.js", () => ({
   maybeProxyLlmRouteToCloud: vi.fn(async () => false),
   maybeProxyLlmStreamToCloud: vi.fn(async () => false),
+  shouldProxyLlmToCloud: vi.fn(async () => false),
 }))
 vi.mock("../../lib/llm-client.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/llm-client.js")>()),
