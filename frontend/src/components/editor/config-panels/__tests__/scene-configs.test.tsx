@@ -1,10 +1,19 @@
 import { describe, it, expect, vi } from "vitest"
 import { render, screen, fireEvent } from "@testing-library/react"
+import type { ComponentProps } from "react"
 import { SceneConfig } from "../scene-configs"
 import type { SceneNodeFrontendData } from "@/types/nodes"
 import type { SceneInputMode } from "@nodaro/shared/models"
 import type { ShotSpec } from "@nodaro/shared/pipeline"
 import { translate } from "@/lib/i18n"
+import type * as SceneHelperHook from "@/hooks/use-scene-helper"
+import type * as LabelUi from "@/components/ui/label"
+import type * as InputUi from "@/components/ui/input"
+import type * as TextareaUi from "@/components/ui/textarea"
+import type * as ButtonUi from "@/components/ui/button"
+import type * as SelectUi from "@/components/ui/select"
+import { configProps, type OnUpdate } from "@/test-utils/typed-mocks"
+import { listWritten, selectParts } from "@/test-utils/typed-mocks-config-panels"
 
 // Negative assertions keep their old substring breadth: an exact-string
 // matcher would let a renamed or extended string satisfy "must not be present".
@@ -13,11 +22,13 @@ const rx = (key: Parameters<typeof translate>[1]) => new RegExp(escapeRegExp(tra
 
 // ── Minimal mocks for heavy dependencies ────────────────────────────────────
 
+type SceneHelper = ReturnType<typeof SceneHelperHook.useSceneHelper>
+
 vi.mock("@/hooks/use-scene-helper", () => ({
-  useSceneHelper: () => ({
+  useSceneHelper: (): SceneHelper => ({
     state: { status: "idle" },
-    invoke: vi.fn(),
-    reset: vi.fn(),
+    invoke: vi.fn<SceneHelper["invoke"]>(),
+    reset: vi.fn<SceneHelper["reset"]>(),
   }),
 }))
 
@@ -30,7 +41,7 @@ vi.mock("../scene-helper-modal", () => ({
 }))
 
 vi.mock("@/components/ui/label", () => ({
-  Label: ({ children, htmlFor, ...props }: any) => (
+  Label: ({ children, htmlFor, ...props }: ComponentProps<typeof LabelUi.Label>) => (
     <label htmlFor={htmlFor} {...props}>
       {children}
     </label>
@@ -38,71 +49,54 @@ vi.mock("@/components/ui/label", () => ({
 }))
 
 vi.mock("@/components/ui/input", () => ({
-  Input: (props: any) => <input {...props} />,
+  Input: (props: ComponentProps<typeof InputUi.Input>) => <input {...props} />,
 }))
 
 vi.mock("@/components/ui/textarea", () => ({
-  Textarea: ({ ...props }: any) => <textarea {...props} />,
+  Textarea: (props: ComponentProps<typeof TextareaUi.Textarea>) => <textarea {...props} />,
 }))
 
 vi.mock("@/components/ui/button", () => ({
-  Button: ({ children, onClick, ...props }: any) => (
+  Button: ({ children, onClick, ...props }: ComponentProps<typeof ButtonUi.Button>) => (
     <button onClick={onClick} {...props}>
       {children}
     </button>
   ),
 }))
 
-vi.mock("@/components/ui/select", () => {
-  const React = require("react")
-  return {
-    Select: ({ children, value, onValueChange }: any) => {
-      const items: any[] = []
-      React.Children.forEach(children, (child: any) => {
-        if (!child) return
-        if (child.type?.displayName === "SelectContent" || child.props?.__content) {
-          React.Children.forEach(child.props?.children, (item: any) => {
-            if (item) items.push(item)
-          })
-        }
-      })
-      // Extract id from trigger if present
-      let triggerId: string | undefined
-      React.Children.forEach(children, (child: any) => {
-        if (!child) return
-        if (child.type?.displayName === "SelectTrigger") {
-          triggerId = child.props?.id
-        }
-      })
-      return (
-        <select
-          id={triggerId}
-          value={value ?? ""}
-          onChange={(e: any) => onValueChange?.(e.target.value)}
-          data-testid={triggerId ? `select-${triggerId}` : undefined}
-        >
-          {items}
-        </select>
-      )
-    },
-    SelectContent: Object.assign(({ children }: any) => <>{children}</>, {
-      displayName: "SelectContent",
-    }),
-    SelectItem: ({ children, value }: any) => <option value={value}>{children}</option>,
-    SelectTrigger: Object.assign(
-      ({ children, id }: any) => <span data-id={id}>{children}</span>,
-      { displayName: "SelectTrigger" },
-    ),
-    SelectValue: () => null,
-  }
-})
+vi.mock("@/components/ui/select", () => ({
+  Select: ({ children, value, onValueChange }: ComponentProps<typeof SelectUi.Select>) => {
+    // The trigger's id names the native <select> and its test id.
+    const { items, trigger } = selectParts(children)
+    const triggerId = trigger?.id
+    return (
+      <select
+        id={triggerId}
+        value={value ?? ""}
+        onChange={(e) => onValueChange?.(e.target.value)}
+        data-testid={triggerId ? `select-${triggerId}` : undefined}
+      >
+        {items}
+      </select>
+    )
+  },
+  SelectContent: Object.assign(({ children }: ComponentProps<typeof SelectUi.SelectContent>) => <>{children}</>, {
+    displayName: "SelectContent",
+  }),
+  SelectItem: ({ children, value }: ComponentProps<typeof SelectUi.SelectItem>) => <option value={value}>{children}</option>,
+  SelectTrigger: Object.assign(
+    ({ children, id }: ComponentProps<typeof SelectUi.SelectTrigger>) => <span data-id={id}>{children}</span>,
+    { displayName: "SelectTrigger" },
+  ),
+  SelectValue: () => null,
+}))
 
 // ── Test helpers ─────────────────────────────────────────────────────────────
 
-const BASE_SHOT = {
+const BASE_SHOT: ShotSpec = {
   shot_id: "shot_01",
-  camera: { shot_type: "medium" as const, angle: "eye_level" as const, motion: "static" as const },
-  shot_intensity_kind: "action_shot" as const,
+  camera: { shot_type: "medium", angle: "eye_level", motion: "static" },
+  shot_intensity_kind: "action_shot",
   action: "Hero walks toward camera",
   dialogue_line: null,
   duration_seconds: 3,
@@ -143,24 +137,16 @@ function makeData(
     composite_video: null,
     last_frame: null,
     scene_audio_track: null,
-  } as unknown as SceneNodeFrontendData
+  }
 }
 
 function renderPanel(data: SceneNodeFrontendData) {
-  const onUpdate = vi.fn()
-  render(
-    <SceneConfig
-      data={data}
-      onUpdate={onUpdate}
-      sources={[]}
-      fieldMappings={{}}
-      onMapField={vi.fn()}
-      nodes={[]}
-    />,
-  )
+  const onUpdate = vi.fn<OnUpdate>()
+  render(<SceneConfig {...configProps(data, { onUpdate })} />)
   return { onUpdate }
 }
 
+/** `Array.isArray` alone would type the elements `any`. */
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe("SceneConfig per-shot editor", () => {
@@ -203,7 +189,7 @@ describe("SceneConfig per-shot editor", () => {
         { ...BASE_SHOT, shot_id: "shot_01" },
         { ...BASE_SHOT, shot_id: "shot_02", action: "Secondary shot action" },
       ],
-    } as unknown as SceneNodeFrontendData
+    }
     const { onUpdate } = renderPanel(data)
 
     // The select for shot_01's extends_shot_id
@@ -211,10 +197,10 @@ describe("SceneConfig per-shot editor", () => {
     fireEvent.change(select, { target: { value: "shot_02" } })
 
     expect(onUpdate).toHaveBeenCalledTimes(1)
-    const [updateArg] = onUpdate.mock.calls[0]
-    expect(updateArg.shots[0].extends_shot_id).toBe("shot_02")
+    const shots = listWritten(onUpdate, "shots")
+    expect(shots[0].extends_shot_id).toBe("shot_02")
     // The second shot should be unchanged.
-    expect(updateArg.shots[1].shot_id).toBe("shot_02")
+    expect(shots[1].shot_id).toBe("shot_02")
   })
 
   // ── Section 2: frame_interpolation ─────────────────────────────────────────
@@ -234,9 +220,9 @@ describe("SceneConfig per-shot editor", () => {
     fireEvent.click(screen.getByRole("button", { name: translate("en", "cfgext.sceneAddKeyframe") }))
 
     expect(onUpdate).toHaveBeenCalledTimes(1)
-    const [updateArg] = onUpdate.mock.calls[0]
-    expect(updateArg.shots[0].interpolation_keyframes).toHaveLength(1)
-    expect(updateArg.shots[0].interpolation_keyframes[0]).toEqual({
+    const [shot] = listWritten(onUpdate, "shots")
+    expect(shot.interpolation_keyframes).toHaveLength(1)
+    expect(shot.interpolation_keyframes).toHaveProperty("0", {
       timestamp_sec: 0,
       prompt: "",
     })
@@ -277,9 +263,9 @@ describe("SceneConfig per-shot editor", () => {
     fireEvent.click(removeFirst) // remove first keyframe
 
     expect(onUpdate).toHaveBeenCalledTimes(1)
-    const [updateArg] = onUpdate.mock.calls[0]
-    expect(updateArg.shots[0].interpolation_keyframes).toHaveLength(1)
-    expect(updateArg.shots[0].interpolation_keyframes[0].prompt).toBe("Second frame")
+    const [shot] = listWritten(onUpdate, "shots")
+    expect(shot.interpolation_keyframes).toHaveLength(1)
+    expect(shot.interpolation_keyframes).toHaveProperty("0.prompt", "Second frame")
   })
 
   it("shows helper text for frame_interpolation", () => {
@@ -319,8 +305,8 @@ describe("SceneConfig per-shot editor", () => {
     fireEvent.change(select, { target: { value: "dolly" } })
 
     expect(onUpdate).toHaveBeenCalledTimes(1)
-    const [updateArg] = onUpdate.mock.calls[0]
-    expect(updateArg.shots[0].camera_path_directive?.path_kind).toBe("dolly")
+    const [shot] = listWritten(onUpdate, "shots")
+    expect(shot.camera_path_directive).toHaveProperty("path_kind", "dolly")
   })
 
   it("shows orbit hint when path_kind is 'orbit'", () => {
@@ -337,10 +323,10 @@ describe("SceneConfig per-shot editor", () => {
 
 describe("SceneConfig pipeline-managed vs manual gating", () => {
   it("shows the read-only 'pipeline-managed' message when pipeline_owned=true", () => {
-    const data = {
+    const data: SceneNodeFrontendData = {
       ...makeData("first_frame"),
       pipeline_owned: true,
-    } as unknown as SceneNodeFrontendData
+    }
     renderPanel(data)
     expect(screen.getByTestId("pipeline-managed-message")).toBeInTheDocument()
     // Editable label/description inputs MUST NOT be rendered.
@@ -375,10 +361,10 @@ describe("SceneConfig pipeline-managed vs manual gating", () => {
   it("does NOT show the read-only message when pipeline_owned is undefined but pipeline_id is set", () => {
     // A stray `pipeline_id` alone (e.g. a half-initialized node) must NOT
     // silently lock the scene. Only `pipeline_owned === true` does.
-    const data = {
+    const data: SceneNodeFrontendData = {
       ...makeData("first_frame"),
       pipeline_id: "some-pipeline-uuid",
-    } as unknown as SceneNodeFrontendData
+    }
     renderPanel(data)
     expect(screen.queryByTestId("pipeline-managed-message")).not.toBeInTheDocument()
     expect(screen.getByLabelText(translate("en", "configPanel.label"))).toBeInTheDocument()
@@ -390,10 +376,10 @@ describe("SceneConfig pipeline-managed vs manual gating", () => {
   })
 
   it("shows the Helpers block on pipeline-managed scenes", () => {
-    const data = {
+    const data: SceneNodeFrontendData = {
       ...makeData("first_frame"),
       pipeline_owned: true,
-    } as unknown as SceneNodeFrontendData
+    }
     renderPanel(data)
     expect(screen.getByTestId("scene-helper-buttons")).toBeInTheDocument()
   })

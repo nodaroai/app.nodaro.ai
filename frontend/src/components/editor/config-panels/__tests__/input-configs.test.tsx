@@ -1,20 +1,35 @@
 import { describe, it, expect, vi } from "vitest"
 import { render, screen, fireEvent } from "@testing-library/react"
+import type { ComponentProps } from "react"
 import { TextPromptConfig, LoopConfig } from "../input-configs"
+import type * as LabelUi from "@/components/ui/label"
+import type * as TextareaUi from "@/components/ui/textarea"
+import type * as InputUi from "@/components/ui/input"
+import type * as ButtonUi from "@/components/ui/button"
+import type * as SelectUi from "@/components/ui/select"
+import type * as CachedImageUi from "@/components/ui/cached-image"
+import type * as TagTextareaModule from "@/components/editor/config-panels/tag-textarea"
+import type * as DndCore from "@dnd-kit/core"
+import type * as DndSortable from "@dnd-kit/sortable"
+import type { ConfigProps } from "../types"
+import type { LoopNodeData, TextPromptData } from "@/types/nodes"
+import type { OnUpdate } from "@/test-utils/typed-mocks"
+
+const { configProps, dataFactory, workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
 
 vi.mock("@/components/ui/label", () => ({
-  Label: ({ children, ...props }: any) => <label {...props}>{children}</label>,
+  Label: ({ children, ...props }: ComponentProps<typeof LabelUi.Label>) => <label {...props}>{children}</label>,
 }))
 
 vi.mock("@/components/ui/textarea", () => ({
-  Textarea: (props: any) => <textarea {...props} />,
+  Textarea: (props: ComponentProps<typeof TextareaUi.Textarea>) => <textarea {...props} />,
 }))
 
 vi.mock("@/components/editor/config-panels/tag-textarea", () => ({
-  TagTextarea: ({ value, onChange, placeholder, className, rows }: any) => (
+  TagTextarea: ({ value, onChange, placeholder, className, rows }: ComponentProps<typeof TagTextareaModule.TagTextarea>) => (
     <textarea
       value={value}
-      onChange={(e: any) => onChange(e.target.value)}
+      onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
       className={className}
       rows={rows}
@@ -23,23 +38,23 @@ vi.mock("@/components/editor/config-panels/tag-textarea", () => ({
 }))
 
 vi.mock("@/components/ui/input", () => ({
-  Input: (props: any) => <input {...props} />,
+  Input: (props: ComponentProps<typeof InputUi.Input>) => <input {...props} />,
 }))
 
 vi.mock("@/components/ui/button", () => ({
-  Button: ({ children, ...props }: any) => <button {...props}>{children}</button>,
+  Button: ({ children, ...props }: ComponentProps<typeof ButtonUi.Button>) => <button {...props}>{children}</button>,
 }))
 
 vi.mock("@/components/ui/select", () => ({
-  Select: ({ children }: any) => <div>{children}</div>,
-  SelectContent: ({ children }: any) => <div>{children}</div>,
-  SelectItem: ({ children, value }: any) => <option value={value}>{children}</option>,
-  SelectTrigger: ({ children }: any) => <div>{children}</div>,
+  Select: ({ children }: ComponentProps<typeof SelectUi.Select>) => <div>{children}</div>,
+  SelectContent: ({ children }: ComponentProps<typeof SelectUi.SelectContent>) => <div>{children}</div>,
+  SelectItem: ({ children, value }: ComponentProps<typeof SelectUi.SelectItem>) => <option value={value}>{children}</option>,
+  SelectTrigger: ({ children }: ComponentProps<typeof SelectUi.SelectTrigger>) => <div>{children}</div>,
   SelectValue: () => <span />,
 }))
 
 vi.mock("@/components/ui/cached-image", () => ({
-  CachedImage: (props: any) => <img src={props.src} alt={props.alt} />,
+  CachedImage: (props: ComponentProps<typeof CachedImageUi.CachedImage>) => <img src={props.src} alt={props.alt} />,
 }))
 
 vi.mock("@/lib/api", () => ({
@@ -52,11 +67,10 @@ vi.mock("@/lib/api", () => ({
 
 // Zustand store mock — LoopConfig subscribes to `edges` and `nodes` selectors.
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: (selector: any) =>
-    selector({
-      edges: [],
-      nodes: [],
-    }),
+  useWorkflowStore: workflowStore({
+    edges: [],
+    nodes: [],
+  }),
 }))
 
 // Any of these may be imported transitively from input-configs.
@@ -84,7 +98,7 @@ vi.mock("sonner", () => ({
 }))
 
 vi.mock("@dnd-kit/core", () => ({
-  DndContext: ({ children }: any) => <div>{children}</div>,
+  DndContext: ({ children }: ComponentProps<typeof DndCore.DndContext>) => <div>{children}</div>,
   closestCenter: vi.fn(),
   KeyboardSensor: vi.fn(),
   PointerSensor: vi.fn(),
@@ -93,7 +107,7 @@ vi.mock("@dnd-kit/core", () => ({
 }))
 
 vi.mock("@dnd-kit/sortable", () => ({
-  SortableContext: ({ children }: any) => <div>{children}</div>,
+  SortableContext: ({ children }: ComponentProps<typeof DndSortable.SortableContext>) => <div>{children}</div>,
   sortableKeyboardCoordinates: vi.fn(),
   verticalListSortingStrategy: vi.fn(),
   useSortable: () => ({
@@ -104,7 +118,7 @@ vi.mock("@dnd-kit/sortable", () => ({
     transition: "",
     isDragging: false,
   }),
-  arrayMove: (arr: any[]) => arr,
+  arrayMove: <T,>(arr: T[]): T[] => arr,
 }))
 
 vi.mock("@dnd-kit/utilities", () => ({
@@ -141,17 +155,16 @@ vi.mock("lucide-react", () => ({
   Copy: () => <span data-testid="copy-icon" />,
 }))
 
-function createDefaultProps(overrides: Record<string, unknown> = {}) {
-  return {
-    data: { label: "Text Prompt", text: "initial text", variables: {} },
-    onUpdate: vi.fn(),
-    sources: [],
-    fieldMappings: {},
-    onMapField: vi.fn(),
-    nodes: [],
-    ...overrides,
-  } as any
+const textPromptData = dataFactory<TextPromptData>({ label: "Text Prompt", text: "initial text", variables: {} })
+
+function createDefaultProps(overrides: Partial<ConfigProps<TextPromptData>> = {}) {
+  return configProps(textPromptData(), overrides)
 }
+
+/** A List node's data; it renders neither its label nor its field mappings. */
+const loopData = dataFactory<LoopNodeData>({ label: "List", columns: [], rows: [], fieldMappings: {} })
+/** LoopConfig's `onUpdate`. */
+type LoopOnUpdate = ComponentProps<typeof LoopConfig>["onUpdate"]
 
 describe("TextPromptConfig", () => {
   it("renders textarea with current text value", () => {
@@ -166,7 +179,7 @@ describe("TextPromptConfig", () => {
   })
 
   it("calls onUpdate when textarea value changes", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     render(<TextPromptConfig {...createDefaultProps({ onUpdate })} />)
     const textarea = screen.getByPlaceholderText("Enter your story prompt...")
     fireEvent.change(textarea, { target: { value: "new prompt text" } })
@@ -174,7 +187,7 @@ describe("TextPromptConfig", () => {
   })
 
   it("calls onUpdate with empty string when textarea is cleared", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     render(<TextPromptConfig {...createDefaultProps({ onUpdate })} />)
     const textarea = screen.getByPlaceholderText("Enter your story prompt...")
     fireEvent.change(textarea, { target: { value: "" } })
@@ -189,7 +202,7 @@ describe("TextPromptConfig", () => {
 
   it("renders with empty text data", () => {
     const props = createDefaultProps({
-      data: { label: "Text Prompt", text: "", variables: {} },
+      data: textPromptData({ text: "" }),
     })
     render(<TextPromptConfig {...props} />)
     const textarea = screen.getByPlaceholderText("Enter your story prompt...")
@@ -205,10 +218,9 @@ describe("TextPromptConfig", () => {
 
 describe("LoopConfig — Split button", () => {
   it("calls onUpdate with split rows when Split button is clicked", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<LoopOnUpdate>()
     const columnId = "col-1"
-    const data = {
-      label: "List",
+    const data = loopData({
       columns: [
         {
           id: columnId,
@@ -219,11 +231,11 @@ describe("LoopConfig — Split button", () => {
         },
       ],
       rows: [["apple,banana,cherry"]],
-    }
+    })
 
     render(
       <LoopConfig
-        data={data as any}
+        data={data}
         onUpdate={onUpdate}
         nodeId="n1"
       />,
@@ -252,7 +264,7 @@ describe("LoopConfig — List vs Table UI derived from column count", () => {
     // icons that could appear are the per-column remove buttons under test.
     render(
       <LoopConfig
-        data={{ columns: [col("c1", "Items")], rows: [], fieldMappings: {} } as any}
+        data={loopData({ columns: [col("c1", "Items")] })}
         onUpdate={() => {}}
         nodeId="n1"
       />,
@@ -271,7 +283,7 @@ describe("LoopConfig — List vs Table UI derived from column count", () => {
     // so the config panel MUST offer an Add Column affordance here to recover.
     render(
       <LoopConfig
-        data={{ columns: [], rows: [], fieldMappings: {} } as any}
+        data={loopData()}
         onUpdate={() => {}}
         nodeId="n1"
       />,
@@ -282,10 +294,10 @@ describe("LoopConfig — List vs Table UI derived from column count", () => {
   })
 
   it("calls onUpdate with a new column when Add Column is clicked at zero columns", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<LoopOnUpdate>()
     render(
       <LoopConfig
-        data={{ columns: [], rows: [], fieldMappings: {} } as any}
+        data={loopData()}
         onUpdate={onUpdate}
         nodeId="n1"
       />,
@@ -296,7 +308,7 @@ describe("LoopConfig — List vs Table UI derived from column count", () => {
     expect(onUpdate).toHaveBeenCalledTimes(1)
     const patch = onUpdate.mock.calls[0][0]
     expect(patch.columns).toHaveLength(1)
-    expect(patch.columns[0]).toMatchObject({ name: "Column 1", type: "text" })
+    expect(patch.columns?.[0]).toMatchObject({ name: "Column 1", type: "text" })
     expect(patch.rows).toEqual([])
   })
 
@@ -304,11 +316,7 @@ describe("LoopConfig — List vs Table UI derived from column count", () => {
     // rows:[] isolates the per-column remove (X) buttons (no per-row X confound).
     render(
       <LoopConfig
-        data={{
-          columns: [col("c1", "Name"), col("c2", "Age")],
-          rows: [],
-          fieldMappings: {},
-        } as any}
+        data={loopData({ columns: [col("c1", "Name"), col("c2", "Age")] })}
         onUpdate={() => {}}
         nodeId="n1"
       />,

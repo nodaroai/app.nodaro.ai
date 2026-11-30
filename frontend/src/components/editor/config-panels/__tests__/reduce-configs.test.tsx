@@ -1,13 +1,23 @@
 import { describe, it, expect, vi } from "vitest"
 import { render, screen, fireEvent } from "@testing-library/react"
+import type { ComponentProps } from "react"
 import { ReduceConfig } from "../reduce-configs"
 import { translate } from "@/lib/i18n"
 import type { ReduceNodeData } from "@/types/nodes"
+import type * as LabelUi from "@/components/ui/label"
+import type * as InputUi from "@/components/ui/input"
+import type * as TextareaUi from "@/components/ui/textarea"
+import type * as SwitchUi from "@/components/ui/switch"
+import type * as SelectUi from "@/components/ui/select"
+import type * as TabsUi from "@/components/ui/tabs"
+import type * as ModelSelectOptionModule from "../model-select-option"
+import { configProps, dataFactory, type OnUpdate } from "@/test-utils/typed-mocks"
+import { selectParts } from "@/test-utils/typed-mocks-config-panels"
 
 // ── Shadcn mocks ─────────────────────────────────────────────────────────────
 
 vi.mock("@/components/ui/label", () => ({
-  Label: ({ children, htmlFor, ...props }: any) => (
+  Label: ({ children, htmlFor, ...props }: ComponentProps<typeof LabelUi.Label>) => (
     <label htmlFor={htmlFor} {...props}>
       {children}
     </label>
@@ -15,20 +25,20 @@ vi.mock("@/components/ui/label", () => ({
 }))
 
 vi.mock("@/components/ui/input", () => ({
-  Input: (props: any) => <input {...props} />,
+  Input: (props: ComponentProps<typeof InputUi.Input>) => <input {...props} />,
 }))
 
 vi.mock("@/components/ui/textarea", () => ({
-  Textarea: (props: any) => <textarea {...props} />,
+  Textarea: (props: ComponentProps<typeof TextareaUi.Textarea>) => <textarea {...props} />,
 }))
 
 vi.mock("@/components/ui/switch", () => ({
-  Switch: ({ checked, onCheckedChange, ...props }: any) => (
+  // The forms give a Switch only its state; a Radix button's props do not type-check spread onto an <input>.
+  Switch: ({ checked, onCheckedChange }: ComponentProps<typeof SwitchUi.Switch>) => (
     <input
       type="checkbox"
       checked={!!checked}
-      onChange={(e: any) => onCheckedChange?.(e.target.checked)}
-      {...props}
+      onChange={(e) => onCheckedChange?.(e.target.checked)}
     />
   ),
 }))
@@ -36,70 +46,66 @@ vi.mock("@/components/ui/switch", () => ({
 // Select mock: flatten options under a native <select> so we can drive it
 // with fireEvent.change. SelectTrigger's children include SelectValue, which
 // we ignore. role="combobox" mirrors Radix's a11y exposure.
-vi.mock("@/components/ui/select", () => {
-  const React = require("react")
-  return {
-    Select: ({ children, value, onValueChange }: any) => {
-      const items: any[] = []
-      React.Children.forEach(children, (child: any) => {
-        if (!child) return
-        if (child.type?.displayName === "SelectContent" || child.props?.__content) {
-          React.Children.forEach(child.props?.children, (item: any) => {
-            if (item) items.push(item)
-          })
-        }
-      })
-      return (
-        <select
-          role="combobox"
-          value={value ?? ""}
-          onChange={(e: any) => onValueChange?.(e.target.value)}
-        >
-          {items}
-        </select>
-      )
-    },
-    SelectContent: Object.assign(({ children }: any) => <>{children}</>, {
-      displayName: "SelectContent",
-    }),
-    SelectItem: ({ children, value }: any) => <option value={value}>{children}</option>,
-    SelectItemWithMeta: ({ children, value }: any) => <option value={value}>{children}</option>,
-    SelectTrigger: Object.assign(
-      ({ children }: any) => <>{children}</>,
-      { displayName: "SelectTrigger" },
-    ),
-    SelectValue: () => null,
-  }
-})
+vi.mock("@/components/ui/select", () => ({
+  Select: ({ children, value, onValueChange }: ComponentProps<typeof SelectUi.Select>) => {
+    // The trigger's props are not forwarded: the strategy picker carries no name here.
+    const { items } = selectParts(children)
+    return (
+      <select
+        role="combobox"
+        value={value ?? ""}
+        onChange={(e) => onValueChange?.(e.target.value)}
+      >
+        {items}
+      </select>
+    )
+  },
+  SelectContent: Object.assign(({ children }: ComponentProps<typeof SelectUi.SelectContent>) => <>{children}</>, {
+    displayName: "SelectContent",
+  }),
+  SelectItem: ({ children, value }: ComponentProps<typeof SelectUi.SelectItem>) => <option value={value}>{children}</option>,
+  SelectItemWithMeta: ({ children, value }: ComponentProps<typeof SelectUi.SelectItemWithMeta>) => <option value={value}>{children}</option>,
+  SelectTrigger: Object.assign(
+    ({ children }: ComponentProps<typeof SelectUi.SelectTrigger>) => <>{children}</>,
+    { displayName: "SelectTrigger" },
+  ),
+  SelectValue: () => null,
+}))
 
 // ModelSelectOption (priced dropdown row) reads the credit-cost query — stub it
 // to a native <option> so the Select mock above can flatten it. The badge is
 // covered by model-select-option's own tests.
 vi.mock("../model-select-option", () => ({
-  ModelSelectOption: ({ value, label }: any) => <option value={value}>{label}</option>,
+  ModelSelectOption: ({ value, label }: ComponentProps<typeof ModelSelectOptionModule.ModelSelectOption>) => <option value={value}>{label}</option>,
 }))
 
-vi.mock("@/components/ui/tabs", () => {
-  const React = require("react")
+/** The active tab, which the Tabs mock clones into its list, triggers and panels. */
+interface TabsState {
+  readonly __active?: string
+  readonly __setActive?: (value: string) => void
+}
+
+vi.mock("@/components/ui/tabs", async () => {
+  const { Children, cloneElement, isValidElement, useState } = await import("react")
   return {
-    Tabs: ({ children, defaultValue }: any) => {
-      const [active, setActive] = React.useState(defaultValue)
+    Tabs: ({ children, defaultValue }: ComponentProps<typeof TabsUi.Tabs>) => {
+      const [active, setActive] = useState(defaultValue)
       return (
         <div data-active-tab={active}>
-          {React.Children.map(children, (c: any) =>
-            React.isValidElement(c) ? React.cloneElement(c, { __active: active, __setActive: setActive }) : c,
+          {Children.map(children, (c) =>
+            isValidElement<TabsState>(c) ? cloneElement(c, { __active: active, __setActive: setActive }) : c,
           )}
         </div>
       )
     },
-    TabsList: ({ children, __active, __setActive }: any) => (
+    TabsList: ({ children, __active, __setActive }: ComponentProps<typeof TabsUi.TabsList> & TabsState) => (
       <div role="tablist">
-        {React.Children.map(children, (c: any) =>
-          React.isValidElement(c) ? React.cloneElement(c, { __active, __setActive }) : c,
+        {Children.map(children, (c) =>
+          isValidElement<TabsState>(c) ? cloneElement(c, { __active, __setActive }) : c,
         )}
       </div>
     ),
-    TabsTrigger: ({ children, value, disabled, __active, __setActive }: any) => (
+    TabsTrigger: ({ children, value, disabled, __active, __setActive }: ComponentProps<typeof TabsUi.TabsTrigger> & TabsState) => (
       <button
         role="tab"
         aria-selected={__active === value}
@@ -110,34 +116,24 @@ vi.mock("@/components/ui/tabs", () => {
         {children}
       </button>
     ),
-    TabsContent: ({ children, value, __active }: any) =>
+    TabsContent: ({ children, value, __active }: ComponentProps<typeof TabsUi.TabsContent> & TabsState) =>
       __active === value ? <div role="tabpanel">{children}</div> : null,
   }
 })
 
 // ── Test helpers ─────────────────────────────────────────────────────────────
 
-function makeData(overrides: Partial<ReduceNodeData> = {}): ReduceNodeData {
-  return {
-    label: "Reduce",
-    strategyId: "concat",
-    strategyConfig: { separator: "\n\n" },
-    ...overrides,
-  } as ReduceNodeData
-}
-
-const baseProps = {
-  sources: [],
-  fieldMappings: {},
-  onMapField: vi.fn(),
-  nodes: [],
-}
+const makeData = dataFactory<ReduceNodeData>({
+  label: "Reduce",
+  strategyId: "concat",
+  strategyConfig: { separator: "\n\n" },
+})
 
 // ── Tests ────────────────────────────────────────────────────────────────────
 
 describe("ReduceConfig", () => {
   it("renders strategy picker with all 6 strategies", () => {
-    render(<ReduceConfig {...baseProps} data={makeData()} onUpdate={vi.fn()} />)
+    render(<ReduceConfig {...configProps(makeData())} />)
     expect(screen.getByText(/AI picks the best/i)).toBeInTheDocument()
     expect(screen.getByText(/Join into one text/i)).toBeInTheDocument()
     expect(screen.getByText(/First that has content/i)).toBeInTheDocument()
@@ -147,13 +143,13 @@ describe("ReduceConfig", () => {
   })
 
   it("renders Tabs with Config + Inputs", () => {
-    render(<ReduceConfig {...baseProps} data={makeData()} onUpdate={vi.fn()} />)
+    render(<ReduceConfig {...configProps(makeData())} />)
     expect(screen.getByRole("tab", { name: translate("en", "cfgext.reduceTabConfig") })).toBeInTheDocument()
     expect(screen.getByRole("tab", { name: translate("en", "cfgext.reduceTabCandidates") })).toBeInTheDocument()
   })
 
   it("Inputs tab disabled when node hasn't run", () => {
-    render(<ReduceConfig {...baseProps} data={makeData({ executionStatus: "idle" })} onUpdate={vi.fn()} />)
+    render(<ReduceConfig {...configProps(makeData({ executionStatus: "idle" }))} />)
     const tab = screen.getByRole("tab", { name: translate("en", "cfgext.reduceTabCandidates") })
     expect(tab).toHaveAttribute("data-disabled")
   })
@@ -163,9 +159,7 @@ describe("ReduceConfig", () => {
     // per-iteration inspector has nothing to render.
     render(
       <ReduceConfig
-        {...baseProps}
-        data={makeData({ executionStatus: "completed", result: "merged output" })}
-        onUpdate={vi.fn()}
+        {...configProps(makeData({ executionStatus: "completed", result: "merged output" }))}
       />,
     )
     const tab = screen.getByRole("tab", { name: translate("en", "cfgext.reduceTabCandidates") })
@@ -175,14 +169,12 @@ describe("ReduceConfig", () => {
   it("Inputs tab enabled when node has completed with persisted lastInputs", () => {
     render(
       <ReduceConfig
-        {...baseProps}
-        data={makeData({
+        {...configProps(makeData({
           executionStatus: "completed",
           result: "merged output",
           lastInputs: ["a", "b"],
           lastMeta: { summary: "joined 2" },
-        })}
-        onUpdate={vi.fn()}
+        }))}
       />,
     )
     const tab = screen.getByRole("tab", { name: translate("en", "cfgext.reduceTabCandidates") })
@@ -190,8 +182,8 @@ describe("ReduceConfig", () => {
   })
 
   it("calls onUpdate with default config when strategy changes", () => {
-    const onUpdate = vi.fn()
-    render(<ReduceConfig {...baseProps} data={makeData()} onUpdate={onUpdate} />)
+    const onUpdate = vi.fn<OnUpdate>()
+    render(<ReduceConfig {...configProps(makeData(), { onUpdate })} />)
     const select = screen.getByRole("combobox")
     fireEvent.change(select, { target: { value: "vote" } })
     expect(onUpdate).toHaveBeenCalledWith(
@@ -203,7 +195,7 @@ describe("ReduceConfig", () => {
   })
 
   it("renders Separator input for concat strategy", () => {
-    render(<ReduceConfig {...baseProps} data={makeData({ strategyId: "concat", strategyConfig: { separator: "-" } })} onUpdate={vi.fn()} />)
+    render(<ReduceConfig {...configProps(makeData({ strategyId: "concat", strategyConfig: { separator: "-" } }))} />)
     const input = screen.getByDisplayValue("-")
     expect(input).toBeInTheDocument()
   })
@@ -211,12 +203,10 @@ describe("ReduceConfig", () => {
   it("renders Criteria textarea for pick-best-llm strategy", () => {
     render(
       <ReduceConfig
-        {...baseProps}
-        data={makeData({
+        {...configProps(makeData({
           strategyId: "pick-best-llm",
           strategyConfig: { criteria: "best one", inputKind: "text" },
-        })}
-        onUpdate={vi.fn()}
+        }))}
       />,
     )
     expect(screen.getByDisplayValue("best one")).toBeInTheDocument()
@@ -226,15 +216,13 @@ describe("ReduceConfig", () => {
   // chosen model lands on strategyConfig.llmModel (one field for route,
   // estimator and SDK) and the strategy picker prices the judge by its tier.
   it("renders the AI Model selector for pick-best-llm and writes strategyConfig.llmModel", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<OnUpdate>()
     render(
       <ReduceConfig
-        {...baseProps}
-        data={makeData({
+        {...configProps(makeData({
           strategyId: "pick-best-llm",
           strategyConfig: { criteria: "best one", inputKind: "text" },
-        })}
-        onUpdate={onUpdate}
+        }), { onUpdate })}
       />,
     )
     expect(screen.getByText(/AI Model/i)).toBeInTheDocument()
@@ -251,16 +239,14 @@ describe("ReduceConfig", () => {
   })
 
   it("does NOT render the AI Model selector for non-AI strategies", () => {
-    render(<ReduceConfig {...baseProps} data={makeData({ strategyId: "concat", strategyConfig: { separator: "-" } })} onUpdate={vi.fn()} />)
+    render(<ReduceConfig {...configProps(makeData({ strategyId: "concat", strategyConfig: { separator: "-" } }))} />)
     expect(screen.queryByText(/AI Model/i)).not.toBeInTheDocument()
   })
 
   it("renders Case-sensitive switch for vote strategy", () => {
     render(
       <ReduceConfig
-        {...baseProps}
-        data={makeData({ strategyId: "vote", strategyConfig: { caseSensitive: false } })}
-        onUpdate={vi.fn()}
+        {...configProps(makeData({ strategyId: "vote", strategyConfig: { caseSensitive: false } }))}
       />,
     )
     expect(screen.getByText(translate("en", "cfgext.reduceFormCaseSensitive"))).toBeInTheDocument()
@@ -269,9 +255,7 @@ describe("ReduceConfig", () => {
   it("renders deep/shallow select for merge-json strategy", () => {
     render(
       <ReduceConfig
-        {...baseProps}
-        data={makeData({ strategyId: "merge-json", strategyConfig: { strategy: "deep" } })}
-        onUpdate={vi.fn()}
+        {...configProps(makeData({ strategyId: "merge-json", strategyConfig: { strategy: "deep" } }))}
       />,
     )
     // "Deep" appears both in the <option> and in the helper text; use
@@ -283,9 +267,7 @@ describe("ReduceConfig", () => {
   it("renders 'No configuration' for first-non-empty strategy", () => {
     render(
       <ReduceConfig
-        {...baseProps}
-        data={makeData({ strategyId: "first-non-empty", strategyConfig: {} })}
-        onUpdate={vi.fn()}
+        {...configProps(makeData({ strategyId: "first-non-empty", strategyConfig: {} }))}
       />,
     )
     expect(screen.getByText(translate("en", "cfgext.reduceFormNothingToConfigure"))).toBeInTheDocument()
@@ -294,9 +276,7 @@ describe("ReduceConfig", () => {
   it("renders 'No configuration' for count strategy", () => {
     render(
       <ReduceConfig
-        {...baseProps}
-        data={makeData({ strategyId: "count", strategyConfig: {} })}
-        onUpdate={vi.fn()}
+        {...configProps(makeData({ strategyId: "count", strategyConfig: {} }))}
       />,
     )
     expect(screen.getByText(translate("en", "cfgext.reduceFormNothingToConfigure"))).toBeInTheDocument()
@@ -307,9 +287,7 @@ describe("ReduceConfig — Inputs tab content", () => {
   it("shows fallback copy when never run", () => {
     render(
       <ReduceConfig
-        {...baseProps}
-        data={makeData({ executionStatus: "idle" })}
-        onUpdate={vi.fn()}
+        {...configProps(makeData({ executionStatus: "idle" }))}
       />,
     )
     // Switch to inputs tab — but it's disabled, so the fallback content lives
@@ -319,9 +297,7 @@ describe("ReduceConfig — Inputs tab content", () => {
     // Build a completed-but-empty node — falls through to fallback path.
     render(
       <ReduceConfig
-        {...baseProps}
-        data={makeData({ executionStatus: "completed", result: "x" })}
-        onUpdate={vi.fn()}
+        {...configProps(makeData({ executionStatus: "completed", result: "x" }))}
       />,
     )
     const tab = screen.getAllByRole("tab", { name: translate("en", "cfgext.reduceTabCandidates") })
@@ -332,8 +308,7 @@ describe("ReduceConfig — Inputs tab content", () => {
   it("renders all items, selected highlight, and reasoning blockquote", () => {
     render(
       <ReduceConfig
-        {...baseProps}
-        data={makeData({
+        {...configProps(makeData({
           strategyId: "pick-best-llm",
           strategyConfig: { criteria: "best", inputKind: "text" },
           executionStatus: "completed",
@@ -344,8 +319,7 @@ describe("ReduceConfig — Inputs tab content", () => {
             selectedIndex: 1,
             reasoning: "bravo had the clearest light",
           },
-        })}
-        onUpdate={vi.fn()}
+        }))}
       />,
     )
     // Activate the Inputs tab (it should be enabled now).
@@ -369,16 +343,14 @@ describe("ReduceConfig — Inputs tab content", () => {
   it("does NOT render reasoning blockquote when pick-best-llm omits it (other strategies)", () => {
     render(
       <ReduceConfig
-        {...baseProps}
-        data={makeData({
+        {...configProps(makeData({
           strategyId: "concat",
           strategyConfig: { separator: "-" },
           executionStatus: "completed",
           result: "a-b",
           lastInputs: ["a", "b"],
           lastMeta: { summary: "joined 2" }, // no reasoning, no selectedIndex
-        })}
-        onUpdate={vi.fn()}
+        }))}
       />,
     )
     const tab = screen.getByRole("tab", { name: translate("en", "cfgext.reduceTabCandidates") })
@@ -394,16 +366,14 @@ describe("ReduceConfig — Inputs tab content", () => {
     const longString = "x".repeat(200)
     render(
       <ReduceConfig
-        {...baseProps}
-        data={makeData({
+        {...configProps(makeData({
           strategyId: "concat",
           strategyConfig: { separator: "-" },
           executionStatus: "completed",
           result: "long",
           lastInputs: [longString],
           lastMeta: { summary: "1 item" },
-        })}
-        onUpdate={vi.fn()}
+        }))}
       />,
     )
     const tab = screen.getByRole("tab", { name: translate("en", "cfgext.reduceTabCandidates") })

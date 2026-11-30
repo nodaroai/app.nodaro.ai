@@ -1,55 +1,43 @@
 import { describe, it, expect, vi } from "vitest"
 import { render, screen, fireEvent } from "@testing-library/react"
+import type { ComponentProps } from "react"
 import { VcpVoiceSettings } from "../vcp-voice-settings"
+import type * as SelectUi from "@/components/ui/select"
+import type { VoiceChangerProData } from "@/types/nodes"
+import { selectParts } from "@/test-utils/typed-mocks-config-panels"
 
 // Select mock: flatten options under a native <select> so the v3 stability
 // Select can be driven with fireEvent.change in jsdom (Radix's portal-based
 // listbox cannot). Same mock as voice-changer-pro-config.test.tsx.
-vi.mock("@/components/ui/select", () => {
-  const React = require("react")
-  return {
-    Select: ({ children, value, onValueChange }: any) => {
-      const items: any[] = []
-      let triggerLabel: string | undefined
-      let triggerId: string | undefined
-      React.Children.forEach(children, (child: any) => {
-        if (!child) return
-        if (child.type?.displayName === "SelectContent" || child.props?.__content) {
-          React.Children.forEach(child.props?.children, (item: any) => {
-            if (item) items.push(item)
-          })
-        }
-        if (child.type?.displayName === "SelectTrigger") {
-          triggerLabel = child.props?.["aria-label"]
-          triggerId = child.props?.id
-        }
-      })
-      return (
-        <select
-          role="combobox"
-          id={triggerId}
-          aria-label={triggerLabel}
-          value={value ?? ""}
-          onChange={(e: any) => onValueChange?.(e.target.value)}
-        >
-          {items}
-        </select>
-      )
-    },
-    SelectContent: Object.assign(({ children }: any) => <>{children}</>, {
-      displayName: "SelectContent",
-    }),
-    SelectItem: ({ children, value }: any) => <option value={value}>{children}</option>,
-    SelectTrigger: Object.assign(
-      ({ children }: any) => <>{children}</>,
-      { displayName: "SelectTrigger" },
-    ),
-    SelectValue: () => null,
-  }
-})
+vi.mock("@/components/ui/select", () => ({
+  Select: ({ children, value, onValueChange }: ComponentProps<typeof SelectUi.Select>) => {
+    const { items, trigger } = selectParts(children)
+    return (
+      <select
+        role="combobox"
+        id={trigger?.id}
+        aria-label={trigger?.["aria-label"]}
+        value={value ?? ""}
+        onChange={(e) => onValueChange?.(e.target.value)}
+      >
+        {items}
+      </select>
+    )
+  },
+  SelectContent: Object.assign(({ children }: ComponentProps<typeof SelectUi.SelectContent>) => <>{children}</>, {
+    displayName: "SelectContent",
+  }),
+  SelectItem: ({ children, value }: ComponentProps<typeof SelectUi.SelectItem>) => <option value={value}>{children}</option>,
+  SelectTrigger: Object.assign(
+    ({ children }: ComponentProps<typeof SelectUi.SelectTrigger>) => <>{children}</>,
+    { displayName: "SelectTrigger" },
+  ),
+  SelectValue: () => null,
+}))
 
-const base = { voiceId: "v1", voiceLabel: "One", voiceType: "premade" as const }
-const renderIt = (v: Record<string, unknown>, updateVoice = vi.fn()) => {
+type VcpVoice = NonNullable<VoiceChangerProData["orderedVoices"][number]>
+const base: VcpVoice = { voiceId: "v1", voiceLabel: "One", voiceType: "premade" }
+const renderIt = (v: Partial<VcpVoice>, updateVoice = vi.fn<ComponentProps<typeof VcpVoiceSettings>["updateVoice"]>()) => {
   render(<VcpVoiceSettings index={0} voice={{ ...base, ...v }} updateVoice={updateVoice} />)
   return updateVoice
 }

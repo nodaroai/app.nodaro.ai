@@ -1,7 +1,11 @@
 import { describe, it, expect, vi, afterEach } from "vitest"
 import { render, screen, within } from "@testing-library/react"
+import type { ComponentProps } from "react"
 import { AddCaptionsConfig } from "../processing-configs"
 import type { AddCaptionsData } from "@/types/nodes"
+import type * as SelectUi from "@/components/ui/select"
+import { configProps, dataFactory, type OnUpdate } from "@/test-utils/typed-mocks"
+import { selectParts } from "@/test-utils/typed-mocks-config-panels"
 import { __failSurfaceAvailabilityForTests, __resetSurfaceAvailabilityForTests } from "@/lib/surface-availability"
 import { addCaptionsCreditId } from "../helpers"
 import { addCaptionsNemotronQuoteCreditId } from "@nodaro/shared/credits"
@@ -18,48 +22,28 @@ import { addCaptionsNemotronQuoteCreditId } from "@nodaro/shared/credits"
 
 // Radix's portal listbox cannot be driven in jsdom: flatten each Select into a
 // native <select> named by its trigger's aria-label (voice-changer-pro-config.test.tsx).
-vi.mock("@/components/ui/select", () => {
-  const React = require("react")
-  return {
-    Select: ({ children, value, onValueChange }: any) => {
-      const items: any[] = []
-      let triggerLabel: string | undefined
-      React.Children.forEach(children, (child: any) => {
-        if (!child) return
-        if (child.type?.displayName === "SelectContent") {
-          React.Children.forEach(child.props?.children, (item: any) => {
-            if (item) items.push(item)
-          })
-        }
-        if (child.type?.displayName === "SelectTrigger") triggerLabel = child.props?.["aria-label"]
-      })
-      return (
-        <select role="combobox" aria-label={triggerLabel} value={value ?? ""} onChange={(e: any) => onValueChange?.(e.target.value)}>
-          {items}
-        </select>
-      )
-    },
-    SelectContent: Object.assign(({ children }: any) => <>{children}</>, { displayName: "SelectContent" }),
-    SelectItem: ({ children, value }: any) => <option value={value}>{children}</option>,
-    SelectTrigger: Object.assign(({ children }: any) => <>{children}</>, { displayName: "SelectTrigger" }),
-    SelectValue: () => null,
-  }
-})
+vi.mock("@/components/ui/select", () => ({
+  Select: ({ children, value, onValueChange }: ComponentProps<typeof SelectUi.Select>) => {
+    const { items, trigger } = selectParts(children)
+    return (
+      <select role="combobox" aria-label={trigger?.["aria-label"]} value={value ?? ""} onChange={(e) => onValueChange?.(e.target.value)}>
+        {items}
+      </select>
+    )
+  },
+  SelectContent: Object.assign(({ children }: ComponentProps<typeof SelectUi.SelectContent>) => <>{children}</>, { displayName: "SelectContent" }),
+  SelectItem: ({ children, value }: ComponentProps<typeof SelectUi.SelectItem>) => <option value={value}>{children}</option>,
+  SelectTrigger: Object.assign(({ children }: ComponentProps<typeof SelectUi.SelectTrigger>) => <>{children}</>, { displayName: "SelectTrigger" }),
+  SelectValue: () => null,
+}))
 
 afterEach(() => __resetSurfaceAvailabilityForTests(null))
 
+const captionsData = dataFactory<AddCaptionsData>({ label: "Captions", style: "word-highlight", position: "bottom", fontSize: 48, color: "#ffffff", fieldMappings: {} })
+
 function renderConfig(data: Partial<AddCaptionsData>) {
-  const onUpdate = vi.fn()
-  render(
-    <AddCaptionsConfig
-      data={{ label: "Captions", style: "word-highlight", position: "bottom", fontSize: 48, color: "#ffffff", fieldMappings: {}, ...data } as AddCaptionsData}
-      onUpdate={onUpdate}
-      sources={[]}
-      fieldMappings={{}}
-      onMapField={() => {}}
-      nodes={[]}
-    />,
-  )
+  const onUpdate = vi.fn<OnUpdate>()
+  render(<AddCaptionsConfig {...configProps(captionsData(data), { onUpdate })} />)
   return onUpdate
 }
 
@@ -153,7 +137,7 @@ describe.each([
   })
 
   it("the menu offers only the listed engines and shows the first of them", () => {
-    window.__NODARO_RUNTIME__ = { surface: { models: { allow: ["elevenlabs-stt", "whisper"], deny: [] } } } as unknown as typeof window.__NODARO_RUNTIME__
+    window.__NODARO_RUNTIME__ = { surface: { models: { allow: ["elevenlabs-stt", "whisper"], deny: [] } } }
     enter()
     const onUpdate = renderConfig({})
     expect(offered()).toEqual(["whisper", "elevenlabs-stt"])
@@ -162,7 +146,7 @@ describe.each([
   })
 
   it("a deny list withholds its engine", () => {
-    window.__NODARO_RUNTIME__ = { surface: { models: { allow: [], deny: ["incredibly-fast-whisper"] } } } as unknown as typeof window.__NODARO_RUNTIME__
+    window.__NODARO_RUNTIME__ = { surface: { models: { allow: [], deny: ["incredibly-fast-whisper"] } } }
     enter()
     renderConfig({})
     expect(offered()).toEqual(["whisper", "elevenlabs-stt", "nemotron-3-5-transcribe"])

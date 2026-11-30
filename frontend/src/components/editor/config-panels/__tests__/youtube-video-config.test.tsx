@@ -4,50 +4,58 @@
 // renders the same download block.
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { render, screen, fireEvent } from "@testing-library/react"
+import type { ComponentProps } from "react"
+import type * as VideoLinkIngest from "@/lib/video-link-ingest"
+import type * as VideoLinkStatusModule from "@/components/nodes/video-link-status"
+import type * as Api from "@/lib/api"
+import type * as CachedImageUi from "@/components/ui/cached-image"
+import type * as NodeInputResolver from "@/components/editor/workflow-editor/node-input-resolver"
+import type * as PromptSnippetsQueries from "@/hooks/queries/use-prompt-snippets-queries"
+import type { YouTubeVideoData } from "@/types/nodes"
+import type { OnUpdate } from "@/test-utils/typed-mocks"
 
-const setVideoLinkUrl = vi.fn()
+const { configProps, dataFactory, workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
+
+type VideoLinkStatusProps = ComponentProps<typeof VideoLinkStatusModule.VideoLinkStatus>
+
+const setVideoLinkUrl = vi.fn<typeof VideoLinkIngest.setVideoLinkUrl>()
 vi.mock("@/lib/video-link-ingest", () => ({
-  setVideoLinkUrl: (...a: unknown[]) => setVideoLinkUrl(...a),
+  setVideoLinkUrl: (...a: Parameters<typeof VideoLinkIngest.setVideoLinkUrl>) => setVideoLinkUrl(...a),
 }))
 
-const statusProps = vi.fn()
+const statusProps = vi.fn<(props: VideoLinkStatusProps) => void>()
 vi.mock("@/components/nodes/video-link-status", () => ({
-  VideoLinkStatus: (props: Record<string, unknown>) => {
+  VideoLinkStatus: (props: VideoLinkStatusProps) => {
     statusProps(props)
     return <div data-testid="video-link-status" />
   },
 }))
 
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: (selector: (s: unknown) => unknown) => selector({ edges: [], nodes: [] }),
+  useWorkflowStore: workflowStore({ edges: [], nodes: [] }),
 }))
-vi.mock("@/lib/api", () => ({ uploadAudio: vi.fn(), fetchYouTubeOEmbed: vi.fn() }))
+vi.mock("@/lib/api", () => ({ uploadAudio: vi.fn<typeof Api.uploadAudio>(), fetchYouTubeOEmbed: vi.fn<typeof Api.fetchYouTubeOEmbed>() }))
 vi.mock("@/ee/components/credits/StorageExceededModal", () => ({ StorageExceededModal: () => null }))
 vi.mock("@/components/ui/cached-image", () => ({
-  CachedImage: (props: { src: string; alt: string }) => <img data-testid="thumb" src={props.src} alt={props.alt} />,
+  CachedImage: (props: ComponentProps<typeof CachedImageUi.CachedImage>) => <img data-testid="thumb" src={props.src} alt={props.alt} />,
 }))
 vi.mock("@/components/editor/workflow-editor/node-input-resolver", () => ({
-  resolveEdgeValuesForTableColumn: () => null,
+  resolveEdgeValuesForTableColumn: (() => null) satisfies typeof NodeInputResolver.resolveEdgeValuesForTableColumn,
 }))
-vi.mock("@/hooks/queries/use-prompt-snippets-queries", () => ({ useSnippetPool: () => [] }))
+vi.mock("@/hooks/queries/use-prompt-snippets-queries", () => ({
+  useSnippetPool: (() => []) satisfies typeof PromptSnippetsQueries.useSnippetPool,
+}))
 
 import { YouTubeVideoConfig } from "../input-configs"
 import { translate } from "@/lib/i18n"
 
 const YT = "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
 
-function renderPanel(data: Record<string, unknown>, nodeId: string | null = "n1") {
-  const onUpdate = vi.fn()
-  const props = {
-    data: { label: "Video URL", youtubeUrl: "", videoId: "", title: "", thumbnailUrl: "", ...data },
-    onUpdate,
-    sources: [],
-    fieldMappings: {},
-    onMapField: vi.fn(),
-    nodes: [],
-    nodeId,
-  } as any
-  render(<YouTubeVideoConfig {...props} />)
+const videoUrlData = dataFactory<YouTubeVideoData>({ label: "Video URL", youtubeUrl: "", videoId: "", title: "", thumbnailUrl: "" })
+
+function renderPanel(data: Partial<YouTubeVideoData>, nodeId: string | null = "n1") {
+  const onUpdate = vi.fn<OnUpdate>()
+  render(<YouTubeVideoConfig {...configProps(videoUrlData(data), { onUpdate })} nodeId={nodeId} />)
   return { onUpdate }
 }
 
