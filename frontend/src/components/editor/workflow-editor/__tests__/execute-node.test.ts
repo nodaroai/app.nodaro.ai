@@ -14,7 +14,7 @@ const mockToastError = vi.fn()
 const mockToastSuccess = vi.fn()
 const mockToastInfo = vi.fn()
 const mockResolveNodeInputs = vi.fn()
-const mockExtractNodeOutput = vi.fn()
+const mockExtractNodeOutput = vi.fn<typeof Graph.extractNodeOutput>()
 const mockDetectPreviewItemType = vi.fn()
 const mockCollectMediaAssets = vi.fn()
 const mockBuildAutoComposition = vi.fn()
@@ -67,9 +67,9 @@ const mockSunoAddInstrumentalApi = vi.fn()
 const mockSunoAddVocalsApi = vi.fn()
 const mockSunoConvertWavApi = vi.fn()
 const mockSunoUploadExtendApi = vi.fn()
-let mockNodes: any[] = []
-let mockEdges: any[] = []
-let mockCharacterDefinitions: any[] = []
+let mockNodes: WorkflowNode[] = []
+let mockEdges: WorkflowEdge[] = []
+let mockCharacterDefinitions: CharacterDefinition[] = []
 
 // ---------------------------------------------------------------------------
 // Mocks
@@ -211,7 +211,7 @@ vi.mock("../node-input-resolver", () => ({
 }))
 
 vi.mock("../execution-graph", () => ({
-  extractNodeOutput: (...args: unknown[]) => mockExtractNodeOutput(...args),
+  extractNodeOutput: (...args: Parameters<typeof Graph.extractNodeOutput>) => mockExtractNodeOutput(...args),
   detectPreviewItemType: (...args: unknown[]) => mockDetectPreviewItemType(...args),
   collectMediaAssets: (...args: unknown[]) => mockCollectMediaAssets(...args),
   buildAutoComposition: (...args: unknown[]) =>
@@ -299,35 +299,19 @@ import {
 import { generateMusicApi, setCurrentNodeId, setForcePrivate, setUserPromptTemplate, sunoSeparateApi } from "@/lib/api"
 import { clearNodeLinkRights, tickNodeLinkRights } from "@/lib/node-link-rights"
 import sunoSeparateSourceCases from "../../../../../../packages/render-rules/fixtures/suno-separate-source.cases.json"
+import type { CharacterDefinition, SceneNodeType, WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import type * as Graph from "../execution-graph"
+import { workflowEdge, workflowNode } from "@/test-utils/typed-mocks"
+import { executionContext, retiredNodeType } from "@/test-utils/typed-mocks-workflow-editor"
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-function makeCtx(overrides: any = {}) {
-  return {
-    userId: "u1",
-    projectId: "p1",
-    trackInterval: (i: any) => i,
-    untrackInterval: vi.fn(),
-    save: vi.fn(),
-    setIsRunning: vi.fn(),
-    isWorkflowStale: () => false,
-    isStorageError: () => false,
-    setShowStorageExceeded: vi.fn(),
-    setStorageExceededData: vi.fn(),
-    setShowInsufficientCredits: vi.fn(),
-    ...overrides,
-  } as any
-}
+const makeCtx = executionContext
 
-function makeNode(type: string, data: any = {}) {
-  return {
-    id: "n1",
-    type,
-    position: { x: 0, y: 0 },
-    data: { label: type, ...data },
-  } as any
+function makeNode(type: SceneNodeType, data: Record<string, unknown> = {}): WorkflowNode {
+  return workflowNode("n1", type, data)
 }
 
 // ---------------------------------------------------------------------------
@@ -407,12 +391,12 @@ describe("manual-edit bridge", () => {
 
 describe("preview", () => {
   it("collects handle-specific outputs and preserves duplicate source nodes by handle", async () => {
-    const previewNode = {
+    const previewNode: WorkflowNode = {
       id: "preview_1",
       type: "preview",
       position: { x: 0, y: 0 },
       data: { label: "preview", previewItems: [], itemOrder: [] },
-    } as any
+    }
 
     mockNodes = [
       {
@@ -426,9 +410,9 @@ describe("preview", () => {
     mockEdges = [
       { id: "e1", source: "sub_1", target: "preview_1", sourceHandle: "out_img" },
       { id: "e2", source: "sub_1", target: "preview_1", sourceHandle: "out_txt" },
-    ] as any
+    ]
 
-    mockExtractNodeOutput.mockImplementation((node: any, sourceHandle?: string) => {
+    mockExtractNodeOutput.mockImplementation((node, sourceHandle) => {
       if (node.id !== "sub_1") return undefined
       if (sourceHandle === "out_img") return "https://cdn.example.com/image.png"
       if (sourceHandle === "out_txt") return "hello world"
@@ -543,8 +527,8 @@ describe("generate-script", () => {
   })
 
   it("applies a mapped Tone and a mapped Scene Count (both used to be ignored)", async () => {
-    const tone = { id: "tone1", type: "tone", data: { label: "Tone", tone: "wry and warm" } }
-    const count = { id: "count1", type: "scene-count", data: { label: "Scenes", count: 7 } }
+    const tone = workflowNode("tone1", "tone", { label: "Tone", tone: "wry and warm" })
+    const count = workflowNode("count1", "scene-count", { label: "Scenes", count: 7 })
     const script = makeNode("generate-script", {
       tone: "typed tone",
       sceneCount: 3,
@@ -565,8 +549,8 @@ describe("generate-script", () => {
   })
 
   it("applies the Scene Count and Duration nodes wired into the settings inputs", async () => {
-    const count = { id: "count1", type: "scene-count", data: { label: "Scenes", count: 9 } }
-    const duration = { id: "dur1", type: "duration", data: { label: "Length", seconds: 45 } }
+    const count = workflowNode("count1", "scene-count", { label: "Scenes", count: 9 })
+    const duration = workflowNode("dur1", "duration", { label: "Length", seconds: 45 })
     const script = makeNode("generate-script", { sceneCount: 3, targetLength: 60 })
     mockNodes = [script, count, duration]
     mockEdges = [
@@ -590,12 +574,12 @@ describe("generate-script", () => {
     // Older workflows carry a hidden `prompt: "{Story}"` from the connect-time
     // auto-fill. It makes the resolver drop the wired Text (its label is
     // "referenced"), and the single-node run used to fail with "No prompt".
-    const story = { id: "t1", type: "text-prompt", data: { label: "Story", text: "a knight's last quest" } }
+    const story = workflowNode("t1", "text-prompt", { label: "Story", text: "a knight's last quest" })
     const script = makeNode("generate-script", { prompt: "{Story}" })
     mockNodes = [script, story]
     mockEdges = [{ id: "e1", source: "t1", target: "n1", targetHandle: "prompt" }]
     mockResolveNodeInputs.mockReturnValue({})
-    mockExtractNodeOutput.mockImplementation((node: any) => (node.id === "t1" ? "a knight's last quest" : undefined))
+    mockExtractNodeOutput.mockImplementation((node) => (node.id === "t1" ? "a knight's last quest" : undefined))
     mockRunScriptGeneration.mockResolvedValue(undefined)
     await executeNode(script, makeCtx())
     expect(mockRunScriptGeneration).toHaveBeenCalledWith("n1", "a knight's last quest", expect.anything(), {}, {})
@@ -818,7 +802,7 @@ describe("generate-image", () => {
     // Parity test with image-to-image — same user scenario. generate-image
     // already built connectedReferences inline before the fix, so this test
     // documents the parity expectation between the two node-type branches.
-    const shiraNode = {
+    const shiraNode: WorkflowNode = {
       id: "char-shira",
       type: "character",
       position: { x: 0, y: 0 },
@@ -844,14 +828,14 @@ describe("generate-image", () => {
       provider: "nano-banana-pro",
     })
     mockNodes = [shiraNode, genNode]
-    mockEdges = [{ source: "char-shira", target: "n1" }]
+    mockEdges = [workflowEdge("char-shira", "n1")]
     mockResolveNodeInputs.mockReturnValue({
       referenceImageUrls: ["http://shira/portrait.png"],
     })
     mockRunImageGeneration.mockResolvedValue(undefined)
     mockCollectAncestorRefs.mockReturnValue([])
 
-    await executeNode(genNode as any, makeCtx())
+    await executeNode(genNode, makeCtx())
 
     const callArgs = mockRunImageGeneration.mock.calls[0]
     const passedPrompt = callArgs[1] as string
@@ -873,7 +857,7 @@ describe("generate-image", () => {
     // source", but a wired Character contributes a canonical URL + identity
     // directive via Phase 0 in `buildImagePrompt`. The assembled prompt has
     // plenty of content even with empty user input — so the node should run.
-    const kiraNode = {
+    const kiraNode: WorkflowNode = {
       id: "char-kira",
       type: "character",
       position: { x: 0, y: 0 },
@@ -894,7 +878,7 @@ describe("generate-image", () => {
     // No prompt — user typed nothing.
     const genNode = makeNode("generate-image", { provider: "nano-banana-pro" })
     mockNodes = [kiraNode, genNode]
-    mockEdges = [{ source: "char-kira", target: "n1" }]
+    mockEdges = [workflowEdge("char-kira", "n1")]
     mockResolveNodeInputs.mockReturnValue({
       referenceImageUrls: ["http://kira/portrait.png"],
     })
@@ -902,7 +886,7 @@ describe("generate-image", () => {
     mockCollectAncestorRefs.mockReturnValue([])
 
     // Should NOT throw — the assembled prompt has the canonical fallback block.
-    await executeNode(genNode as any, makeCtx())
+    await executeNode(genNode, makeCtx())
 
     expect(mockToastError).not.toHaveBeenCalled()
     expect(mockRunImageGeneration).toHaveBeenCalled()
@@ -918,7 +902,7 @@ describe("generate-image", () => {
     // Variant of the canonical fallback test: user typed only "@kira:1:smile"
     // (no other words). The assembled prompt has identity directives even
     // though the literal user input has no descriptive content.
-    const kiraNode = {
+    const kiraNode: WorkflowNode = {
       id: "char-kira",
       type: "character",
       position: { x: 0, y: 0 },
@@ -941,14 +925,14 @@ describe("generate-image", () => {
       provider: "nano-banana-pro",
     })
     mockNodes = [kiraNode, genNode]
-    mockEdges = [{ source: "char-kira", target: "n1" }]
+    mockEdges = [workflowEdge("char-kira", "n1")]
     mockResolveNodeInputs.mockReturnValue({
       referenceImageUrls: ["http://kira/portrait.png"],
     })
     mockRunImageGeneration.mockResolvedValue(undefined)
     mockCollectAncestorRefs.mockReturnValue([])
 
-    await executeNode(genNode as any, makeCtx())
+    await executeNode(genNode, makeCtx())
 
     expect(mockToastError).not.toHaveBeenCalled()
     expect(mockRunImageGeneration).toHaveBeenCalled()
@@ -1001,7 +985,7 @@ describe("unwired {image:N} reference tokens", () => {
   })
 
   it("generate-image with the photo wired binds the token exactly as before", async () => {
-    const upload = {
+    const upload: WorkflowNode = {
       id: "up-1",
       type: "upload-image",
       position: { x: 0, y: 0 },
@@ -1009,7 +993,7 @@ describe("unwired {image:N} reference tokens", () => {
     }
     const gen = makeNode("generate-image", { prompt: CREATOR_AT_HOME, provider: "nano-banana-pro" })
     mockNodes = [upload, gen]
-    mockEdges = [{ source: "up-1", target: "n1" }]
+    mockEdges = [workflowEdge("up-1", "n1")]
     mockResolveNodeInputs.mockReturnValue({ referenceImageUrls: ["http://photo.png"] })
     mockRunImageGeneration.mockResolvedValue(undefined)
     await executeNode(gen, makeCtx())
@@ -1054,7 +1038,7 @@ describe("unwired {image:N} reference tokens", () => {
 describe("edit-image", () => {
   it("rejects when no input image", async () => {
     mockResolveNodeInputs.mockReturnValue({})
-    const promise = executeNode(makeNode("edit-image", {}), makeCtx())
+    const promise = executeNode(makeNode(retiredNodeType("edit-image"), {}), makeCtx())
     promise.catch(() => {})
     await expect(promise).rejects.toThrow("No input image")
     expect(mockToastError).toHaveBeenCalled()
@@ -1066,7 +1050,7 @@ describe("edit-image", () => {
     })
     mockRunEditImage.mockResolvedValue(undefined)
     await executeNode(
-      makeNode("edit-image", { provider: "recraft-upscale" }),
+      makeNode(retiredNodeType("edit-image"), { provider: "recraft-upscale" }),
       makeCtx(),
     )
     expect(mockRunEditImage).toHaveBeenCalledWith(
@@ -1082,9 +1066,9 @@ describe("edit-image", () => {
   it("never sends an 8 (only the house model takes it) to another model; a model's own 1/2/4 goes as it always did", async () => {
     mockResolveNodeInputs.mockReturnValue({ imageUrl: "http://img.png" })
     mockRunEditImage.mockResolvedValue(undefined)
-    await executeNode(makeNode("edit-image", { provider: "recraft-upscale", upscaleFactor: "8" }), makeCtx())
+    await executeNode(makeNode(retiredNodeType("edit-image"), { provider: "recraft-upscale", upscaleFactor: "8" }), makeCtx())
     expect((mockRunEditImage.mock.calls.at(-1)![5] as Record<string, unknown>).upscaleFactor).toBeUndefined()
-    await executeNode(makeNode("edit-image", { provider: "nano-banana-edit", prompt: "x", upscaleFactor: "2" }), makeCtx())
+    await executeNode(makeNode(retiredNodeType("edit-image"), { provider: "nano-banana-edit", prompt: "x", upscaleFactor: "2" }), makeCtx())
     expect((mockRunEditImage.mock.calls.at(-1)![5] as Record<string, unknown>).upscaleFactor).toBe("2")
   })
 })
@@ -1133,7 +1117,7 @@ describe("image-to-image", () => {
   it("rejects when no input image", async () => {
     mockResolveNodeInputs.mockReturnValue({})
     const promise = executeNode(
-      makeNode("image-to-image", { prompt: "transform" }),
+      makeNode(retiredNodeType("image-to-image"), { prompt: "transform" }),
       makeCtx(),
     )
     promise.catch(() => {})
@@ -1146,7 +1130,7 @@ describe("image-to-image", () => {
       imageUrl: "http://img.png",
     })
     const promise = executeNode(
-      makeNode("image-to-image", {}),
+      makeNode(retiredNodeType("image-to-image"), {}),
       makeCtx(),
     )
     promise.catch(() => {})
@@ -1160,7 +1144,7 @@ describe("image-to-image", () => {
     mockResolveNodeInputs.mockReturnValue({ imageUrl: "http://img.png" })
     mockRunImageToImage.mockResolvedValue(undefined)
     await executeNode(
-      makeNode("image-to-image", { prompt: "make it blue", provider: "gpt-image-2-6-flare-i2i", background: "transparent" }),
+      makeNode(retiredNodeType("image-to-image"), { prompt: "make it blue", provider: "gpt-image-2-6-flare-i2i", background: "transparent" }),
       makeCtx(),
     )
     expect(mockRunImageToImage.mock.calls[0]![6]).toMatchObject({ background: "transparent" })
@@ -1170,7 +1154,7 @@ describe("image-to-image", () => {
     mockResolveNodeInputs.mockReturnValue({ imageUrl: "http://img.png" })
     mockRunImageToImage.mockResolvedValue(undefined)
     await executeNode(
-      makeNode("image-to-image", { prompt: "make it move", provider: "gpt-image-2-6-flare-i2i", outputFormat: "gif", gifFrames: 6, gifFrameDurationMs: 90 }),
+      makeNode(retiredNodeType("image-to-image"), { prompt: "make it move", provider: "gpt-image-2-6-flare-i2i", outputFormat: "gif", gifFrames: 6, gifFrameDurationMs: 90 }),
       makeCtx(),
     )
     expect(mockRunImageToImage.mock.calls[0]![6]).toMatchObject({ outputFormat: "gif", gifFrames: 6, gifFrameDurationMs: 90 })
@@ -1192,7 +1176,7 @@ describe("image-to-image", () => {
     })
     mockRunImageToImage.mockResolvedValue(undefined)
     await executeNode(
-      makeNode("image-to-image", {
+      makeNode(retiredNodeType("image-to-image"), {
         prompt: "make it blue",
         provider: "nano-banana",
       }),
@@ -1221,7 +1205,7 @@ describe("image-to-image", () => {
     // `connectedReferences` array, so Phase 0 mention resolution never fired
     // and the @-mention tokens stayed in the prompt verbatim with NO variant
     // URLs attached.
-    const shiraNode = {
+    const shiraNode: WorkflowNode = {
       id: "char-shira",
       type: "character",
       position: { x: 0, y: 0 },
@@ -1242,19 +1226,19 @@ describe("image-to-image", () => {
         lightingVariations: [],
       },
     }
-    const i2iNode = makeNode("image-to-image", {
+    const i2iNode = makeNode(retiredNodeType("image-to-image"), {
       prompt: "@shira:1:smile with friend, @shira:2:laughing laughs at a joke",
       provider: "nano-banana",
     })
     mockNodes = [shiraNode, i2iNode]
-    mockEdges = [{ source: "char-shira", target: "n1" }]
+    mockEdges = [workflowEdge("char-shira", "n1")]
     // The input resolver pushes shira's URL into inputs.referenceImageUrls.
     mockResolveNodeInputs.mockReturnValue({
       referenceImageUrls: ["http://shira/portrait.png"],
     })
     mockRunImageToImage.mockResolvedValue(undefined)
 
-    await executeNode(i2iNode as any, makeCtx())
+    await executeNode(i2iNode, makeCtx())
 
     // shira's portrait becomes the main `imageUrl` (first wired image is the
     // i2i input). The variant URLs must appear as `referenceImageUrls`.
@@ -1289,7 +1273,7 @@ describe("image-to-image", () => {
     // i2i semantics, the canonical URL is consumed as the main imageUrl, so
     // referenceImageUrls is empty here — but the directive must appear in the
     // prompt.
-    const shiraNode = {
+    const shiraNode: WorkflowNode = {
       id: "char-shira",
       type: "character",
       position: { x: 0, y: 0 },
@@ -1307,18 +1291,18 @@ describe("image-to-image", () => {
         lightingVariations: [],
       },
     }
-    const i2iNode = makeNode("image-to-image", {
+    const i2iNode = makeNode(retiredNodeType("image-to-image"), {
       prompt: "make her dance in the rain",
       provider: "nano-banana",
     })
     mockNodes = [shiraNode, i2iNode]
-    mockEdges = [{ source: "char-shira", target: "n1" }]
+    mockEdges = [workflowEdge("char-shira", "n1")]
     mockResolveNodeInputs.mockReturnValue({
       referenceImageUrls: ["http://shira/portrait.png"],
     })
     mockRunImageToImage.mockResolvedValue(undefined)
 
-    await executeNode(i2iNode as any, makeCtx())
+    await executeNode(i2iNode, makeCtx())
 
     const callArgs = mockRunImageToImage.mock.calls[0]
     const passedPrompt = callArgs[2] as string
@@ -1334,7 +1318,7 @@ describe("image-to-image", () => {
     // assembled prompt. The pre-fix code rejected with "transformation prompt
     // is required" before `buildImagePrompt` ran. Now the check runs AFTER
     // assembly, so a wired Character can supply the prompt entirely.
-    const shiraNode = {
+    const shiraNode: WorkflowNode = {
       id: "char-shira",
       type: "character",
       position: { x: 0, y: 0 },
@@ -1353,16 +1337,16 @@ describe("image-to-image", () => {
       },
     }
     // No prompt — user typed nothing.
-    const i2iNode = makeNode("image-to-image", { provider: "nano-banana" })
+    const i2iNode = makeNode(retiredNodeType("image-to-image"), { provider: "nano-banana" })
     mockNodes = [shiraNode, i2iNode]
-    mockEdges = [{ source: "char-shira", target: "n1" }]
+    mockEdges = [workflowEdge("char-shira", "n1")]
     mockResolveNodeInputs.mockReturnValue({
       imageUrl: "http://input.png",
       referenceImageUrls: ["http://shira/portrait.png"],
     })
     mockRunImageToImage.mockResolvedValue(undefined)
 
-    await executeNode(i2iNode as any, makeCtx())
+    await executeNode(i2iNode, makeCtx())
 
     expect(mockToastError).not.toHaveBeenCalled()
     expect(mockRunImageToImage).toHaveBeenCalled()
@@ -1382,7 +1366,7 @@ describe("image-to-image", () => {
       imageUrl: "http://img.png",
     })
     const promise = executeNode(
-      makeNode("image-to-image", { provider: "nano-banana" }),
+      makeNode(retiredNodeType("image-to-image"), { provider: "nano-banana" }),
       makeCtx(),
     )
     promise.catch(() => {})
@@ -1507,7 +1491,7 @@ describe("image-to-video", () => {
     // URL appears in referenceImageUrls, prompt has the resolved directive block.
     // Mirrors the orchestrator's `resolveVideoPromptMentions` behavior so single-
     // node frontend execution matches workflow-orchestrator output exactly.
-    const shiraNode = {
+    const shiraNode: WorkflowNode = {
       id: "char-shira",
       type: "character",
       position: { x: 0, y: 0 },
@@ -1532,14 +1516,14 @@ describe("image-to-video", () => {
       prompt: "@shira:1:smile @shira:2:laughing dancing",
     })
     mockNodes = [shiraNode, i2vNode]
-    mockEdges = [{ source: "char-shira", target: "n1" }]
+    mockEdges = [workflowEdge("char-shira", "n1")]
     // The input resolver pushes shira's URL into inputs.referenceImageUrls.
     mockResolveNodeInputs.mockReturnValue({
       referenceImageUrls: ["http://shira/portrait.png"],
     })
     mockRunVideoGeneration.mockResolvedValue(undefined)
 
-    await executeNode(i2vNode as any, makeCtx())
+    await executeNode(i2vNode, makeCtx())
 
     const callArgs = mockRunVideoGeneration.mock.calls[0]
     const passedStartFrame = callArgs[1] as string
@@ -1562,7 +1546,7 @@ describe("image-to-video", () => {
     // Canonical fallback parity test: without any @-mention, the wired
     // Character contributes its canonical URL + identity directive (mirrors
     // the pre-mention auto-attach behavior + the backend orchestrator).
-    const shiraNode = {
+    const shiraNode: WorkflowNode = {
       id: "char-shira",
       type: "character",
       position: { x: 0, y: 0 },
@@ -1584,13 +1568,13 @@ describe("image-to-video", () => {
       prompt: "make her dance in the rain",
     })
     mockNodes = [shiraNode, i2vNode]
-    mockEdges = [{ source: "char-shira", target: "n1" }]
+    mockEdges = [workflowEdge("char-shira", "n1")]
     mockResolveNodeInputs.mockReturnValue({
       referenceImageUrls: ["http://shira/portrait.png"],
     })
     mockRunVideoGeneration.mockResolvedValue(undefined)
 
-    await executeNode(i2vNode as any, makeCtx())
+    await executeNode(i2vNode, makeCtx())
 
     const callArgs = mockRunVideoGeneration.mock.calls[0]
     const passedStartFrame = callArgs[1] as string
@@ -1609,7 +1593,7 @@ describe("image-to-video", () => {
     // assembled prompt. `resolveVideoPromptMentions` now handles
     // empty/undefined prompts and applies canonical fallback regardless,
     // so an i2v node with only a wired Character (no typed text) still runs.
-    const kiraNode = {
+    const kiraNode: WorkflowNode = {
       id: "char-kira",
       type: "character",
       position: { x: 0, y: 0 },
@@ -1629,14 +1613,14 @@ describe("image-to-video", () => {
     }
     const i2vNode = makeNode("image-to-video", {}) // No prompt
     mockNodes = [kiraNode, i2vNode]
-    mockEdges = [{ source: "char-kira", target: "n1" }]
+    mockEdges = [workflowEdge("char-kira", "n1")]
     mockResolveNodeInputs.mockReturnValue({
       // Provide a start frame so the i2v node has its required input.
       imageUrl: "http://input-frame.png",
     })
     mockRunVideoGeneration.mockResolvedValue(undefined)
 
-    await executeNode(i2vNode as any, makeCtx())
+    await executeNode(i2vNode, makeCtx())
 
     expect(mockToastError).not.toHaveBeenCalled()
     expect(mockRunVideoGeneration).toHaveBeenCalled()
@@ -1692,7 +1676,7 @@ describe("video-to-video", () => {
     // Frontend = backend parity test. v2v has only a single `referenceImageUrl`
     // slot, so only the first resolved mention URL fills it (extras dropped,
     // matching backend payload-builder.ts v2v handling).
-    const shiraNode = {
+    const shiraNode: WorkflowNode = {
       id: "char-shira",
       type: "character",
       position: { x: 0, y: 0 },
@@ -1717,14 +1701,14 @@ describe("video-to-video", () => {
       prompt: "@shira:1:smile waving",
     })
     mockNodes = [shiraNode, v2vNode]
-    mockEdges = [{ source: "char-shira", target: "n1" }]
+    mockEdges = [workflowEdge("char-shira", "n1")]
     mockResolveNodeInputs.mockReturnValue({
       videoUrl: "http://vid.mp4",
       // No upstream referenceImageUrls so the mention URL fills the slot.
     })
     mockRunVideoToVideoGeneration.mockResolvedValue(undefined)
 
-    await executeNode(v2vNode as any, makeCtx())
+    await executeNode(v2vNode, makeCtx())
 
     const callArgs = mockRunVideoToVideoGeneration.mock.calls[0]
     const passedPrompt = callArgs[3] as string
@@ -1738,7 +1722,7 @@ describe("video-to-video", () => {
   })
 
   it("attaches canonical fallback when a Character is wired upstream WITHOUT any @-mention", async () => {
-    const shiraNode = {
+    const shiraNode: WorkflowNode = {
       id: "char-shira",
       type: "character",
       position: { x: 0, y: 0 },
@@ -1761,13 +1745,13 @@ describe("video-to-video", () => {
       prompt: "make her wave",
     })
     mockNodes = [shiraNode, v2vNode]
-    mockEdges = [{ source: "char-shira", target: "n1" }]
+    mockEdges = [workflowEdge("char-shira", "n1")]
     mockResolveNodeInputs.mockReturnValue({
       videoUrl: "http://vid.mp4",
     })
     mockRunVideoToVideoGeneration.mockResolvedValue(undefined)
 
-    await executeNode(v2vNode as any, makeCtx())
+    await executeNode(v2vNode, makeCtx())
 
     const callArgs = mockRunVideoToVideoGeneration.mock.calls[0]
     const passedPrompt = callArgs[3] as string
@@ -1807,7 +1791,7 @@ describe("video-to-video", () => {
       const v2vNode = makeNode("video-to-video", { prompt: "make it night", ...data })
       mockNodes = [v2vNode]
       mockEdges = []
-      await executeNode(v2vNode as any, makeCtx())
+      await executeNode(v2vNode, makeCtx())
       const [, prompt, , provider, options] = mockRunTextToVideoGeneration.mock.calls[0] as [string, string, unknown, string, Record<string, unknown>]
       return { prompt, provider, options }
     }
@@ -1829,7 +1813,7 @@ describe("video-to-video", () => {
     const v2vNode = makeNode("video-to-video", { provider: "seedance-2-5", promptPrefix: "Restyle as a flowing watercolor animation. Keep the original motion and composition." })
     mockNodes = [v2vNode]
     mockEdges = []
-    await executeNode(v2vNode as any, makeCtx())
+    await executeNode(v2vNode, makeCtx())
     const [, prompt, , provider] = mockRunTextToVideoGeneration.mock.calls[0] as [string, string, unknown, string]
     expect(provider).toBe("seedance-2-5")
     expect(prompt).toBe("edit @video_1 as follows:\nRestyle as a flowing watercolor animation. Keep the original motion and composition.")
@@ -1841,7 +1825,7 @@ describe("video-to-video", () => {
     mockNodes = [v2vNode]
     mockEdges = []
     mockRunTextToVideoGeneration.mockClear()
-    const promise = executeNode(v2vNode as any, makeCtx())
+    const promise = executeNode(v2vNode, makeCtx())
     promise.catch(() => {})
     await expect(promise).rejects.toThrow("No prompt")
     expect(mockToastError).toHaveBeenCalled()
@@ -1864,8 +1848,8 @@ describe("video-to-video", () => {
     })
     mockNodes = [v2vNode]
     mockEdges = [
-      { source: "img-a", target: "n1", targetHandle: "imageReferences" },
-      { source: "img-b", target: "n1", targetHandle: "imageReferences" },
+      workflowEdge("img-a", "n1", { targetHandle: "imageReferences" }),
+      workflowEdge("img-b", "n1", { targetHandle: "imageReferences" }),
     ]
     mockResolveNodeInputs.mockReturnValue({
       videoUrl: "http://vid.mp4",
@@ -1873,7 +1857,7 @@ describe("video-to-video", () => {
     })
     mockRunTextToVideoGeneration.mockResolvedValue(undefined)
 
-    await executeNode(v2vNode as any, makeCtx())
+    await executeNode(v2vNode, makeCtx())
 
     // The v2v ROUTE executor is never touched on this lane.
     expect(mockRunVideoToVideoGeneration).not.toHaveBeenCalled()
@@ -1908,7 +1892,7 @@ describe("video-to-video", () => {
     mockResolveNodeInputs.mockReturnValue({ videoUrl: "http://vid.mp4" })
     mockRunTextToVideoGeneration.mockResolvedValue(undefined)
 
-    await executeNode(v2vNode as any, makeCtx())
+    await executeNode(v2vNode, makeCtx())
 
     const options = mockRunTextToVideoGeneration.mock.calls[0][4]
     expect(options).toStrictEqual({
@@ -1934,7 +1918,7 @@ describe("video-to-video", () => {
     mockResolveNodeInputs.mockReturnValue({ videoUrl: "http://vid.mp4" })
     mockRunTextToVideoGeneration.mockResolvedValue(undefined)
 
-    await executeNode(v2vNode as any, makeCtx())
+    await executeNode(v2vNode, makeCtx())
 
     const prompt = mockRunTextToVideoGeneration.mock.calls[0][1] as string
     expect(prompt).toBe("edit @video_1 as follows:\nmake it black and white")
@@ -1986,7 +1970,7 @@ describe("text-to-video", () => {
     // Frontend = backend parity test. t2v has no `imageUrl` slot — all
     // resolved URLs become entries in referenceImageUrls, merged with whatever
     // upstream already provided. Mirrors backend payload-builder.ts t2v.
-    const shiraNode = {
+    const shiraNode: WorkflowNode = {
       id: "char-shira",
       type: "character",
       position: { x: 0, y: 0 },
@@ -2011,13 +1995,13 @@ describe("text-to-video", () => {
       prompt: "@shira:1:smile @shira:2:laughing dancing",
     })
     mockNodes = [shiraNode, t2vNode]
-    mockEdges = [{ source: "char-shira", target: "n1" }]
+    mockEdges = [workflowEdge("char-shira", "n1")]
     mockResolveNodeInputs.mockReturnValue({
       referenceImageUrls: ["http://shira/portrait.png"],
     })
     mockRunTextToVideoGeneration.mockResolvedValue(undefined)
 
-    await executeNode(t2vNode as any, makeCtx())
+    await executeNode(t2vNode, makeCtx())
 
     const callArgs = mockRunTextToVideoGeneration.mock.calls[0]
     const passedPrompt = callArgs[1] as string
@@ -2034,7 +2018,7 @@ describe("text-to-video", () => {
   })
 
   it("attaches canonical fallback when a Character is wired upstream WITHOUT any @-mention", async () => {
-    const shiraNode = {
+    const shiraNode: WorkflowNode = {
       id: "char-shira",
       type: "character",
       position: { x: 0, y: 0 },
@@ -2056,13 +2040,13 @@ describe("text-to-video", () => {
       prompt: "make her dance in the rain",
     })
     mockNodes = [shiraNode, t2vNode]
-    mockEdges = [{ source: "char-shira", target: "n1" }]
+    mockEdges = [workflowEdge("char-shira", "n1")]
     mockResolveNodeInputs.mockReturnValue({
       referenceImageUrls: ["http://shira/portrait.png"],
     })
     mockRunTextToVideoGeneration.mockResolvedValue(undefined)
 
-    await executeNode(t2vNode as any, makeCtx())
+    await executeNode(t2vNode, makeCtx())
 
     const callArgs = mockRunTextToVideoGeneration.mock.calls[0]
     const passedPrompt = callArgs[1] as string
@@ -2082,7 +2066,7 @@ describe("text-to-video", () => {
     // assembled prompt. Pre-fix code rejected with "no prompt" before mention
     // resolution ran. Now the check runs AFTER mention resolution +
     // canonical-fallback assembly, so an empty typed prompt still runs.
-    const kiraNode = {
+    const kiraNode: WorkflowNode = {
       id: "char-kira",
       type: "character",
       position: { x: 0, y: 0 },
@@ -2103,11 +2087,11 @@ describe("text-to-video", () => {
     // No prompt — user typed nothing.
     const t2vNode = makeNode("text-to-video", {})
     mockNodes = [kiraNode, t2vNode]
-    mockEdges = [{ source: "char-kira", target: "n1" }]
+    mockEdges = [workflowEdge("char-kira", "n1")]
     mockResolveNodeInputs.mockReturnValue({})
     mockRunTextToVideoGeneration.mockResolvedValue(undefined)
 
-    await executeNode(t2vNode as any, makeCtx())
+    await executeNode(t2vNode, makeCtx())
 
     expect(mockToastError).not.toHaveBeenCalled()
     expect(mockRunTextToVideoGeneration).toHaveBeenCalled()
@@ -2193,9 +2177,9 @@ describe("text-to-video", () => {
 
 describe("generate-image — Settings input", () => {
   const settingsNodes = [
-    { id: "ratio", type: "aspect-ratio", data: { label: "Aspect Ratio", ratio: "9:16" } },
-    { id: "nb", type: "provider", data: { label: "Provider", category: "image", provider: "nano-banana" } },
-    { id: "veo", type: "provider", data: { label: "Video model", category: "video", provider: "veo3" } },
+    workflowNode("ratio", "aspect-ratio", { label: "Aspect Ratio", ratio: "9:16" }),
+    workflowNode("nb", "provider", { label: "Provider", category: "image", provider: "nano-banana" }),
+    workflowNode("veo", "provider", { label: "Video model", category: "video", provider: "veo3" }),
   ]
   const wire = (source: string) => ({ id: `e-${source}`, source, target: "n1", targetHandle: "settings" })
 
@@ -2225,10 +2209,10 @@ describe("generate-image — Settings input", () => {
 
 describe("generate-video — Settings input", () => {
   const settingsNodes = [
-    { id: "ratio", type: "aspect-ratio", data: { label: "Aspect Ratio", ratio: "4:5" } },
-    { id: "len", type: "duration", data: { label: "Duration", seconds: 60 } },
-    { id: "veo", type: "provider", data: { label: "Provider", category: "video", provider: "veo3" } },
-    { id: "img", type: "provider", data: { label: "Image model", category: "image", provider: "nano-banana" } },
+    workflowNode("ratio", "aspect-ratio", { label: "Aspect Ratio", ratio: "4:5" }),
+    workflowNode("len", "duration", { label: "Duration", seconds: 60 }),
+    workflowNode("veo", "provider", { label: "Provider", category: "video", provider: "veo3" }),
+    workflowNode("img", "provider", { label: "Image model", category: "image", provider: "nano-banana" }),
   ]
   const wire = (source: string) => ({ id: `e-${source}`, source, target: "n1", targetHandle: "settings" })
 
@@ -2553,7 +2537,7 @@ describe("a one-off clone of a person's voice (decided 2026-11-13)", () => {
   const OWN = { userId: "u1", signature: "sig-u1" }
   const SOMEONE_ELSES = { userId: "someone-else", signature: "sig-other" }
 
-  async function refused(type: string, data: Record<string, unknown>, error: string, words: string) {
+  async function refused(type: SceneNodeType, data: Record<string, unknown>, error: string, words: string) {
     mockResolveNodeInputs.mockReturnValue({})
     mockRunTextToSpeechGeneration.mockResolvedValue(undefined)
     mockPollJobWithNodeUpdate.mockResolvedValue(undefined)
@@ -2565,11 +2549,11 @@ describe("a one-off clone of a person's voice (decided 2026-11-13)", () => {
     expect(mockPollJobWithNodeUpdate).not.toHaveBeenCalled()
     expect(mockTextToDialogueApi).not.toHaveBeenCalled()
   }
-  const refusedForModel = (type: string, data: Record<string, unknown>) =>
+  const refusedForModel = (type: SceneNodeType, data: Record<string, unknown>) =>
     refused(type, data, "This model can't use a cloned voice", "this model can't use a cloned voice; choose Gemini 3.8 Flash TTS")
-  const refusedForRecordings = (type: string, data: Record<string, unknown>) =>
+  const refusedForRecordings = (type: SceneNodeType, data: Record<string, unknown>) =>
     refused(type, data, "The cloned voice needs both recordings", "add both recordings for the cloned voice")
-  const refusedForConsent = (type: string, data: Record<string, unknown>) =>
+  const refusedForConsent = (type: SceneNodeType, data: Record<string, unknown>) =>
     refused(type, data, "The cloned voice needs its consent", "tick the consent box for the cloned voice yourself")
 
   const speech = (data: Record<string, unknown>) => ({ textSource: "direct", directText: "hello", provider: "gemini-3-8-flash-tts", voiceId: "Kore", ...data })
@@ -2946,9 +2930,10 @@ describe("location", () => {
 
 describe("combine-text", () => {
   it("sets combinedText and completed status", async () => {
-    const sourceNode = {
+    const sourceNode: WorkflowNode = {
       id: "src1",
       type: "text-prompt",
+      position: { x: 0, y: 0 },
       data: { text: "hello", label: "T" },
     }
     mockNodes = [makeNode("combine-text", { separator: "newline" }), sourceNode]
@@ -2969,14 +2954,16 @@ describe("combine-text", () => {
   })
 
   it("joins texts with comma separator", async () => {
-    const src1 = {
+    const src1: WorkflowNode = {
       id: "src1",
       type: "text-prompt",
+      position: { x: 0, y: 0 },
       data: { text: "hello", label: "T1" },
     }
-    const src2 = {
+    const src2: WorkflowNode = {
       id: "src2",
       type: "text-prompt",
+      position: { x: 0, y: 0 },
       data: { text: "world", label: "T2" },
     }
     mockNodes = [
@@ -2989,7 +2976,7 @@ describe("combine-text", () => {
       { id: "e2", source: "src2", target: "n1" },
     ]
     mockResolveNodeInputs.mockReturnValue({})
-    mockExtractNodeOutput.mockImplementation((node: any) => {
+    mockExtractNodeOutput.mockImplementation((node) => {
       if (node.id === "src1") return "hello"
       if (node.id === "src2") return "world"
       return undefined
@@ -3014,9 +3001,10 @@ describe("combine-text", () => {
 
 describe("split-text", () => {
   it("sets splitResults and __listResults (legacy ===NEXT=== literal)", async () => {
-    const sourceNode = {
+    const sourceNode: WorkflowNode = {
       id: "src1",
-      type: "ai-writer",
+      type: retiredNodeType("ai-writer"),
+      position: { x: 0, y: 0 },
       data: { label: "W" },
     }
     mockNodes = [makeNode("split-text", { separator: "===NEXT===" }), sourceNode]
@@ -3038,9 +3026,10 @@ describe("split-text", () => {
   })
 
   it("splits by newline preset (default)", async () => {
-    const sourceNode = {
+    const sourceNode: WorkflowNode = {
       id: "src1",
-      type: "ai-writer",
+      type: retiredNodeType("ai-writer"),
+      position: { x: 0, y: 0 },
       data: { label: "W" },
     }
     mockNodes = [makeNode("split-text", { separator: "newline" }), sourceNode]
@@ -3059,7 +3048,7 @@ describe("split-text", () => {
   })
 
   it("splits by stars preset", async () => {
-    const sourceNode = { id: "src1", type: "ai-writer", data: { label: "W" } }
+    const sourceNode = workflowNode("src1", retiredNodeType("ai-writer"), { label: "W" })
     mockNodes = [makeNode("split-text", { separator: "stars" }), sourceNode]
     mockEdges = [{ id: "e1", source: "src1", target: "n1" }]
     mockResolveNodeInputs.mockReturnValue({})
@@ -3075,7 +3064,7 @@ describe("split-text", () => {
   })
 
   it("splits by custom delimiter via customSeparator field", async () => {
-    const sourceNode = { id: "src1", type: "ai-writer", data: { label: "W" } }
+    const sourceNode = workflowNode("src1", retiredNodeType("ai-writer"), { label: "W" })
     mockNodes = [
       makeNode("split-text", { separator: "custom", customSeparator: "###" }),
       sourceNode,
@@ -3110,9 +3099,10 @@ describe("split-text", () => {
   })
 
   it("trims whitespace and removes empty parts by default", async () => {
-    const sourceNode = {
+    const sourceNode: WorkflowNode = {
       id: "src1",
-      type: "ai-writer",
+      type: retiredNodeType("ai-writer"),
+      position: { x: 0, y: 0 },
       data: { label: "W" },
     }
     mockNodes = [makeNode("split-text", { separator: "===NEXT===" }), sourceNode]
@@ -3251,9 +3241,10 @@ describe("combine-videos", () => {
 
 describe("render-video", () => {
   it("uses upstream plan when connected to composer", async () => {
-    const composerNode = {
+    const composerNode: WorkflowNode = {
       id: "vc1",
       type: "video-composer",
+      position: { x: 0, y: 0 },
       data: {
         label: "VC",
         sceneGraph: { tracks: [] },
@@ -3301,9 +3292,10 @@ describe("render-video", () => {
   })
 
   it("passes planType through from the upstream plan itself (lottie-graphic)", async () => {
-    const motionNode = {
+    const motionNode: WorkflowNode = {
       id: "mg1",
       type: "motion-graphics",
+      position: { x: 0, y: 0 },
       data: {
         label: "MG",
         // plan declares its OWN planType — must win over the map's static value
@@ -3326,9 +3318,10 @@ describe("render-video", () => {
   })
 
   it("falls back to the map's planType when the upstream plan declares none", async () => {
-    const motionNode = {
+    const motionNode: WorkflowNode = {
       id: "mg1",
       type: "motion-graphics",
+      position: { x: 0, y: 0 },
       data: {
         label: "MG",
         motionPlan: { lottie: { layers: [] } }, // legacy plan, no planType
@@ -3355,7 +3348,8 @@ describe("render-video", () => {
 describe("unknown node type", () => {
   it("returns resolved promise for unknown type", async () => {
     mockResolveNodeInputs.mockReturnValue({})
-    await executeNode(makeNode("totally-made-up-node", {}), makeCtx())
+    // Deliberately not a SceneNodeType: a type the editor does not know.
+    await executeNode(makeNode("totally-made-up-node" as unknown as SceneNodeType, {}), makeCtx())
     // should resolve without error
   })
 })
@@ -3941,14 +3935,16 @@ describe("motion-transfer", () => {
   })
 
   it("calls pollJobWithNodeUpdate when edges provide inputs", async () => {
-    const imgNode = {
+    const imgNode: WorkflowNode = {
       id: "img1",
       type: "generate-image",
+      position: { x: 0, y: 0 },
       data: { label: "Img" },
     }
-    const vidNode = {
+    const vidNode: WorkflowNode = {
       id: "vid1",
       type: "image-to-video",
+      position: { x: 0, y: 0 },
       data: { label: "Vid" },
     }
     mockNodes = [makeNode("motion-transfer", {}), imgNode, vidNode]
@@ -3957,7 +3953,7 @@ describe("motion-transfer", () => {
       { id: "e2", source: "vid1", target: "n1" },
     ]
     mockResolveNodeInputs.mockReturnValue({ imageUrl: "http://face.png", videoUrl: "http://motion.mp4" })
-    mockExtractNodeOutput.mockImplementation((node: any) => {
+    mockExtractNodeOutput.mockImplementation((node) => {
       if (node.id === "img1") return "http://face.png"
       if (node.id === "vid1") return "http://motion.mp4"
       return undefined
@@ -4311,8 +4307,8 @@ describe("suno-separate", () => {
   // both must send the identical source (@nodaro/render-rules
   // suno-separate-source.ts).
   describe("source parity with the server (shared fixture)", () => {
-    const sourceOf = (sent: Record<string, unknown>) =>
-      Object.fromEntries(["taskId", "audioId", "audioUrl"].filter((k) => Object.hasOwn(sent, k)).map((k) => [k, sent[k]]))
+    const sourceOf = (sent: Parameters<typeof sunoSeparateApi>[0]) =>
+      Object.fromEntries((["taskId", "audioId", "audioUrl"] as const).filter((k) => Object.hasOwn(sent, k)).map((k) => [k, sent[k]]))
 
     it.each(sunoSeparateSourceCases.cases.map((c) => [c.name, c] as const))("%s", async (_name, c) => {
       vi.mocked(sunoSeparateApi).mockClear()
@@ -4328,7 +4324,7 @@ describe("suno-separate", () => {
       await promise
       const apiCall = mockPollJobWithNodeUpdate.mock.calls.at(-1)![1] as () => Promise<unknown>
       await apiCall()
-      const sent = vi.mocked(sunoSeparateApi).mock.calls.at(-1)![0] as unknown as Record<string, unknown>
+      const sent = vi.mocked(sunoSeparateApi).mock.calls.at(-1)![0]
       expect(sourceOf(sent)).toStrictEqual(c.expected)
     })
   })
@@ -4799,9 +4795,10 @@ describe("after-effects", () => {
   })
 
   it("calls generateAfterEffects on valid input", async () => {
-    const vidNode = {
+    const vidNode: WorkflowNode = {
       id: "vid1",
       type: "image-to-video",
+      position: { x: 0, y: 0 },
       data: { label: "V" },
     }
     mockNodes = [
@@ -4839,9 +4836,10 @@ describe("lottie-overlay", () => {
   })
 
   it("calls generateLottieOverlay on valid input", async () => {
-    const vidNode = {
+    const vidNode: WorkflowNode = {
       id: "vid1",
       type: "image-to-video",
+      position: { x: 0, y: 0 },
       data: { label: "V" },
     }
     mockNodes = [
@@ -5539,12 +5537,12 @@ describe("Scene3D layout scoping — canvas Run parity", () => {
     objects: [{ id: "a", name: "Green", role: "person" }],
     shots: [{ id: "s1", startFrame: 0, endFrameExclusive: 240 }],
   }
-  const proNode = {
+  const proNode: WorkflowNode = {
     id: "p1",
     type: "pro-3d-render",
     position: { x: 0, y: 0 },
     data: { label: "3D Render Pro", scenePlan: V2_PLAN, generatedVideoUrl: MP4 },
-  } as any
+  }
 
   it("text-to-video: the clay clip's scoping line rides referenceVideoCaptions", async () => {
     const t2v = makeNode("text-to-video", { provider: "seedance-2", prompt: "Two people talk at dusk." })
@@ -5583,7 +5581,7 @@ describe("Scene3D layout scoping — canvas Run parity", () => {
   })
 
   it("sends no caption and changes no prompt when the reference is not a Scene3D render", async () => {
-    const upload = { id: "u1", type: "upload-video", position: { x: 0, y: 0 }, data: { videoUrl: "https://r2.example/uploads/handheld.mp4" } } as any
+    const upload = workflowNode("u1", "upload-video", { videoUrl: "https://r2.example/uploads/handheld.mp4" })
     const t2v = makeNode("text-to-video", { provider: "seedance-2", prompt: "A handheld walk." })
     mockNodes = [upload, t2v]
     mockEdges = [{ id: "e1", source: "u1", target: "n1", sourceHandle: null, targetHandle: "videoReferences" }]
@@ -5652,12 +5650,12 @@ describe("Scene3D layout scoping — canvas Run parity", () => {
 describe("a node's start refused: the credits check before any toast", () => {
   const refusal = new Error("Insufficient credits. Required: 176, Available: 0")
   const video = () => {
-    mockNodes = [makeNode("x", {}), { id: "vid1", type: "image-to-video", data: { label: "V" } }]
+    mockNodes = [makeNode("text-prompt", {}), workflowNode("vid1", "image-to-video", { label: "V" })]
     mockEdges = [{ id: "e1", source: "vid1", target: "n1", targetHandle: "in" }]
     mockResolveNodeInputs.mockReturnValue({ videoUrl: "http://vid.mp4" })
     mockExtractNodeOutput.mockReturnValue("http://vid.mp4")
   }
-  const cases: ReadonlyArray<{ readonly type: string; readonly data: Record<string, unknown>; readonly arrange: () => void; readonly start: ReturnType<typeof vi.fn>; readonly toasts: boolean }> = [
+  const cases: ReadonlyArray<{ readonly type: SceneNodeType; readonly data: Record<string, unknown>; readonly arrange: () => void; readonly start: ReturnType<typeof vi.fn>; readonly toasts: boolean }> = [
     { type: "llm-chat", data: { userInput: "Write something" }, arrange: () => mockResolveNodeInputs.mockReturnValue({}), start: mockLlmChatStream, toasts: true },
     { type: "image-to-text", data: {}, arrange: () => mockResolveNodeInputs.mockReturnValue({ imageUrl: "http://img.png" }), start: mockImageToTextApi, toasts: true },
     { type: "after-effects", data: { effectPrompt: "cinematic look" }, arrange: video, start: mockGenerateAfterEffects, toasts: false },

@@ -5,12 +5,18 @@
 import { describe, it, expect, vi, afterEach } from "vitest"
 import { render, cleanup } from "@testing-library/react"
 import { ReactFlowProvider, type Edge } from "@xyflow/react"
+import type { ComponentProps } from "react"
+import type * as BaseNodeModule from "../base-node"
+import type * as HandleWithPopoverModule from "../handle-with-popover"
+import { nodeProps } from "@/test-utils/typed-mocks"
+
+const { workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
 
 const m = vi.hoisted(() => ({ popoverHandles: [] as string[] }))
 
-vi.mock("../base-node", () => ({ BaseNode: ({ children }: any) => <div>{children}</div> }))
+vi.mock("../base-node", () => ({ BaseNode: ({ children }: ComponentProps<typeof BaseNodeModule.BaseNode>) => <div>{children}</div> }))
 vi.mock("../handle-with-popover", () => ({
-  HandleWithPopover: ({ handleId, type }: any) => {
+  HandleWithPopover: ({ handleId, type }: ComponentProps<typeof HandleWithPopoverModule.HandleWithPopover>) => {
     if (type === "target") m.popoverHandles.push(handleId)
     return null
   },
@@ -22,7 +28,7 @@ vi.mock("@/components/ui/json-tree", () => ({ JsonTree: () => null }))
 vi.mock("@/hooks/use-model-credit-cost", () => ({ useModelCredits: () => 10 }))
 // The workflow store is empty: no nodes, no edges.
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: (selector: any) => selector({ updateNodeData: () => {}, nodes: [], edges: [] }),
+  useWorkflowStore: workflowStore({ updateNodeData: () => {}, nodes: [], edges: [] }),
 }))
 
 import { CameraSwitchNode } from "../camera-switch-node"
@@ -31,7 +37,7 @@ function renderOnCanvas(edges: Edge[]) {
   m.popoverHandles = []
   render(
     <ReactFlowProvider initialEdges={edges}>
-      <CameraSwitchNode {...({ id: "cs", data: { label: "Camera Switch" }, selected: false } as any)} />
+      <CameraSwitchNode {...nodeProps({ id: "cs", type: "camera-switch", data: { label: "Camera Switch" } })} />
     </ReactFlowProvider>,
   )
 }

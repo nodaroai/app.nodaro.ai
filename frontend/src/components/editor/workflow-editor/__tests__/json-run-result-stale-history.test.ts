@@ -23,11 +23,12 @@ import { ownsItsList } from "@nodaro/shared/nodes"
 import { iterationResultsShown } from "@/lib/iteration-results"
 import serverOutputs from "../../../../../../backend/src/services/workflow-engine/__tests__/fixtures/json-producer-run-outputs.json"
 import staleHistory from "../../../../../../backend/src/services/workflow-engine/__tests__/fixtures/json-producer-stale-history.json"
+import type { WorkflowEdge } from "@/types/nodes"
+import { workflowNode as node } from "@/test-utils/typed-mocks"
 
 type Data = Record<string, unknown>
 const SERVER = serverOutputs as Record<string, Data>
 
-const node = (id: string, type: string, data: Data = {}): any => ({ id, type, position: { x: 0, y: 0 }, data: { label: type, ...data } })
 
 /** What an earlier build's server runs left: two runs' text, and a list of
  *  links. The backend twin (`json-producer-own-list.test.ts`) reads the same. */
@@ -57,14 +58,14 @@ describe("the history a run never writes is never read", () => {
   it("the next node runs once per item of the node's own list", () => {
     const jp = node("jp", "json-process", { processedResult: [{ t: 1 }, { t: 2 }], __listResults: ['{"t":1}', '{"t":2}'], generatedResults: STALE_HISTORY })
     const target = node("t", "llm-chat")
-    const edges = [{ id: "e", source: "jp", target: "t", sourceHandle: "out", targetHandle: "prompt", data: { outputMode: "each" } }] as any
+    const edges: WorkflowEdge[] = [{ id: "e", source: "jp", target: "t", sourceHandle: "out", targetHandle: "prompt", data: { outputMode: "each" } }]
     expect(getListInputForNode(target, [jp, target], edges)).toEqual(['{"t":1}', '{"t":2}'])
   })
 
   it("an item pick on Extract Field (Text) reads the current text, not an old run", () => {
     const ef = node("ef", "extract-field", { outputType: "text", extractedText: "Page A", generatedResults: STALE_HISTORY })
     const target = node("t", "llm-chat")
-    const edges = [{ id: "e", source: "ef", target: "t", sourceHandle: "text", targetHandle: "prompt", data: { outputMode: "item", itemIndex: "1" } }] as any
+    const edges: WorkflowEdge[] = [{ id: "e", source: "ef", target: "t", sourceHandle: "text", targetHandle: "prompt", data: { outputMode: "item", itemIndex: "1" } }]
     expect(resolveNodeInputs(target, [ef, target], edges).prompt).toBe("Page A")
   })
 

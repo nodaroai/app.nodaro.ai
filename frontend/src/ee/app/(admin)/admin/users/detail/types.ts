@@ -1,9 +1,13 @@
 /**
  * Wire types of the per-user dashboard routes, mirrored from
  * backend/src/ee/journey/overview.ts, milestones.ts, health.ts, visits.ts,
- * profit.ts and purchases.ts (served by backend/src/ee/routes/
+ * profit.ts and purchases.ts, and backend/src/ee/analytics/overview.ts for
+ * what the customer numbers add in Cloud (served by backend/src/ee/routes/
  * admin-user-dashboard.ts and admin-user-money.ts).
  */
+
+import type { Called } from "@/ee/components/admin/numbers/kind-names"
+import type { Words } from "@/ee/components/admin/numbers/language"
 
 export type MediaKind = "image" | "video" | "audio" | "other"
 export type MadeByKind = Readonly<Record<MediaKind, number>>
@@ -53,15 +57,52 @@ export type ActionKind =
   | "nudge-usage"
   | "offer-upgrade"
   | "check-in"
+  // The customer numbers' own (Cloud).
+  | "fix-payment"
+  | "save-cancel"
+  | "show-aha"
   | "none"
+
+/** A failed run a reason points at. */
+export interface FailedRunLink {
+  readonly id: string
+  readonly at: string
+  readonly model: string
+  readonly kind: string
+  /** The same, as the code has it and as it reads. */
+  readonly ran: Called
+  readonly what: Words
+}
 
 export interface HealthView {
   readonly score: number
-  readonly reasons: readonly { readonly rule: string; readonly points: number; readonly text: string }[]
-  readonly nextAction: { readonly kind: ActionKind; readonly label: string }
+  readonly reasons: readonly { readonly rule: string; readonly points: number; readonly text: string; /** The customer numbers' (Cloud). */ readonly textHe?: string }[]
+  readonly nextAction: { readonly kind: ActionKind; readonly label: string; readonly labelHe?: string }
   /** Null for an account that did not exist a week ago. */
   readonly weekAgo: { readonly score: number } | null
   readonly change: number | null
+  // From the customer numbers (Cloud); not there elsewhere.
+  readonly stage?: "new" | "active" | "left"
+  readonly risk?: "low" | "medium" | "high" | null
+  /** The score of each day it was kept, over the last eight weeks. */
+  readonly days?: readonly { readonly day: string; readonly score: number }[]
+  readonly failedRuns?: readonly FailedRunLink[]
+}
+
+/** The step that goes with staying (Cloud). */
+export interface AhaView {
+  readonly step: string | null
+  readonly words: Words | null
+  readonly reached: boolean | null
+  readonly proven: boolean
+}
+
+export interface ExperimentView {
+  readonly experiment: string
+  readonly arm: "message" | "control"
+  readonly enteredOn: string
+  readonly action: string
+  readonly running: boolean
 }
 
 export interface OverviewResponse {
@@ -69,6 +110,8 @@ export interface OverviewResponse {
   readonly jobs: { readonly allTime: JobCounts; readonly last30Days: JobCounts; readonly adminJobsPath: string | null }
   readonly milestones: Milestones
   readonly health: HealthView
+  readonly aha?: AhaView
+  readonly experiments?: readonly ExperimentView[]
 }
 
 export const VISIT_PERIODS = ["2", "3", "7", "30", "all"] as const
@@ -118,6 +161,8 @@ export interface ProfitResponse {
   readonly testPaymentsExcluded: number
   readonly fees: number | null
   readonly feesNote: string
+  /** Whether what the app recorded is what the payment provider has; null or absent while it cannot be said. */
+  readonly provider?: { readonly until: string; readonly recorded: number; readonly provider: number; readonly matches: boolean } | null
   readonly netRevenue: number
   readonly cost: { readonly succeeded: number; readonly failed: number; readonly open: number; readonly total: number }
   readonly freeCreditCost: number

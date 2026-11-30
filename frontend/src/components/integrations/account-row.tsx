@@ -32,7 +32,6 @@ interface AccountRowProps {
 
 export function AccountRow({
   connection,
-  networkLabel,
   showsDefault,
   busy,
   onMakeDefault,

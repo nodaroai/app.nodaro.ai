@@ -5,10 +5,19 @@
 // isn't a hook subscription would freeze on the boot locale).
 import { describe, it, expect, vi, afterEach } from "vitest"
 import { render, screen, cleanup, act } from "@testing-library/react"
+import type { ComponentProps, ReactNode } from "react"
+import type * as XyFlow from "@xyflow/react"
+import type * as PopoverUi from "@/components/ui/popover"
+import type * as BaseNodeModule from "../base-node"
+import type * as CachedImageModule from "@/components/ui/cached-image"
+import type { YouTubeVideoData } from "@/types/nodes"
+import { dataFactory, nodeProps } from "@/test-utils/typed-mocks"
+
+const { workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
 
 vi.mock("@xyflow/react", () => ({
   Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" },
-  Handle: ({ type, id }: any) => <div data-testid={`handle-${type}-${id}`} />,
+  Handle: ({ type, id }: ComponentProps<typeof XyFlow.Handle>) => <div data-testid={`handle-${type}-${id}`} />,
   NodeResizer: () => null,
   useStore: vi.fn(() => 1),
   useNodeId: vi.fn(() => "test-node"),
@@ -17,16 +26,16 @@ vi.mock("@xyflow/react", () => ({
 }))
 
 vi.mock("@/components/ui/popover", () => ({
-  Popover: ({ children }: any) => <>{children}</>,
-  PopoverAnchor: ({ children }: any) => <>{children}</>,
+  Popover: ({ children }: ComponentProps<typeof PopoverUi.Popover>) => <>{children}</>,
+  PopoverAnchor: ({ children }: ComponentProps<typeof PopoverUi.PopoverAnchor>) => <>{children}</>,
   PopoverContent: () => null,
-  PopoverTrigger: ({ children }: any) => <>{children}</>,
+  PopoverTrigger: ({ children }: ComponentProps<typeof PopoverUi.PopoverTrigger>) => <>{children}</>,
 }))
 
 vi.mock("@/hooks/use-handle-connections", () => ({ useHandleConnections: () => [] }))
 
 vi.mock("../base-node", () => ({
-  BaseNode: ({ children }: any) => <div data-testid="base-node">{children}</div>,
+  BaseNode: ({ children }: ComponentProps<typeof BaseNodeModule.BaseNode>) => <div data-testid="base-node">{children}</div>,
 }))
 
 vi.mock("lucide-react", () => new Proxy({}, {
@@ -35,11 +44,13 @@ vi.mock("lucide-react", () => new Proxy({}, {
 }))
 
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: (selector: any) => selector({ updateNodeData: () => {} }),
+  useWorkflowStore: workflowStore({ updateNodeData: () => {} }),
 }))
 
 vi.mock("@/components/ui/cached-image", () => ({
-  CachedImage: (props: any) => <img data-testid="cached-image" src={props.src} alt={props.alt} />,
+  CachedImage: ({ src, alt }: ComponentProps<typeof CachedImageModule.CachedImage>) => (
+    <img data-testid="cached-image" src={src} alt={alt} />
+  ),
 }))
 
 vi.mock("@/lib/api", () => ({
@@ -58,24 +69,30 @@ vi.mock("@/lib/content-rights", () => ({
 
 vi.mock("react-dom", async () => {
   const actual = await vi.importActual("react-dom")
-  return { ...actual, createPortal: (node: any) => node }
+  return { ...actual, createPortal: (node: ReactNode) => node }
 })
 
 import { YouTubeVideoNode } from "../youtube-video-node"
 import { useLocaleStore } from "@/lib/locale-store"
 import { translate } from "@/lib/i18n"
 
-function renderNode(data: Record<string, unknown> = {}) {
-  return render(
-    <YouTubeVideoNode
-      {...({ id: "node-1", data: { label: "YouTube Video", youtubeUrl: "", videoId: "", ...data }, selected: false } as any)}
-    />,
-  )
+const youtubeData = dataFactory<YouTubeVideoData>({
+  label: "YouTube Video",
+  youtubeUrl: "",
+  videoId: "",
+  // required by YouTubeVideoData, absent from this test's defaults: "" as in the
+  // youtube-video node's defaultData (the card reads both by truthiness).
+  title: "",
+  thumbnailUrl: "",
+})
+
+function renderNode(data: Partial<YouTubeVideoData> = {}) {
+  return render(<YouTubeVideoNode {...nodeProps({ id: "node-1", type: "youtube-video", data: youtubeData(data), selected: false })} />)
 }
 
 /** A non-YouTube (TikTok) link that has resolved but not been downloaded yet —
  *  the state that renders "Not downloaded" + the Download button + ✕. */
-const NEEDS_DOWNLOAD = {
+const NEEDS_DOWNLOAD: Partial<YouTubeVideoData> = {
   youtubeUrl: "https://www.tiktok.com/@someone/video/123",
   videoId: "123",
   title: "clip",

@@ -1,5 +1,5 @@
-import { useNodeVideoPrice } from "@/hooks/use-seedance-ref-price"
 "use client"
+import { useNodeVideoPrice } from "@/hooks/use-seedance-ref-price"
 
 import { useT } from "@/lib/i18n"
 import { useVideoUnplayable, VideoUnplayableNotice } from "./video-unplayable-notice"
@@ -75,20 +75,6 @@ const AUDIO_OUTPUT_TYPES = [
 // saved workflows can still carry.
 const VIDEO_OUTPUT_TYPES: ReadonlySet<string> = new Set([...VIDEO_PRODUCER_TYPES, "sora-storyboard"])
 
-const PROVIDER_LABELS: Record<string, string> = {
-  "kling-avatar": "Kling Avatar",
-  "kling-avatar-pro": "Kling Avatar Pro",
-  "infinitalk": "Infinitalk",
-  "latentsync": "LatentSync",
-  "wav2lip": "Wav2Lip",
-  "video-retalking": "Video-Retalking",
-  "sadtalker": "SadTalker",
-  "heygen-lipsync-precision": "HeyGen Lipsync Precision",
-  "lipsync-2-pro": "Lipsync 2 Pro",
-  "sync-lipsync-v3": "Sync Lipsync v3",
-  "volcengine-lipsync": "Volcengine Lip Sync",
-}
-
 interface ConnectedNodeInfo {
   id: string
   label: string
@@ -106,7 +92,7 @@ function LipSyncNodeComponent({ id, data, selected }: NodeProps) {
   const playState = nodeData.videoPlayState ?? "loop"
   const shouldPlay = videoAutoplay && playState === "loop"
   const openFreeCut = useWorkflowStore((s) => s.openFreeCut)
-  const runSingleNode = useWorkflowStore((s) => s.runSingleNode)
+  useWorkflowStore((s) => s.runSingleNode)
   const selectNode = useWorkflowStore((s) => s.selectNode)
   const isSettingsOpen = useWorkflowStore((s) => s.selectedNodeId === id)
 
@@ -361,8 +347,6 @@ function LipSyncNodeComponent({ id, data, selected }: NodeProps) {
     if (needsBothInputs) return hasImageConnection || hasVideoConnection
     return hasImageConnection
   })()
-
-  const providerLabel = PROVIDER_LABELS[nodeData.provider] ?? nodeData.provider
 
   return (
     <div className="relative" style={{ width: "100%", height: "100%" }}>

@@ -1,15 +1,27 @@
 import { describe, it, expect, vi } from "vitest"
 import { render, screen } from "@testing-library/react"
+import type { ComponentProps } from "react"
+import type * as XyFlow from "@xyflow/react"
+import type { NodeProps } from "@xyflow/react"
+import type * as PopoverUi from "@/components/ui/popover"
+import type * as EditableNodeLabelModule from "@/components/nodes/editable-node-label"
+import type * as BaseNodeModule from "@/components/nodes/base-node"
+import type * as CachedImageModule from "@/components/ui/cached-image"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
+import type { CollectNodeData, WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { dataFactory, nodeProps, workflowEdge, workflowNode } from "@/test-utils/typed-mocks"
 import { CollectNode } from "../collect-node"
 
-const updateNodeInternalsMock = vi.fn()
+const { workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
+
+const updateNodeInternalsMock = vi.fn<ReturnType<typeof XyFlow.useUpdateNodeInternals>>()
 
 vi.mock("@xyflow/react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@xyflow/react")>()
   return {
     ...actual,
     Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" },
-    Handle: ({ type, position, id, style }: any) => (
+    Handle: ({ type, position, id, style }: ComponentProps<typeof XyFlow.Handle>) => (
       <div
         data-testid={`handle-${type}-${id}`}
         data-type={type}
@@ -25,10 +37,10 @@ vi.mock("@xyflow/react", async (importOriginal) => {
 })
 
 vi.mock("@/components/ui/popover", () => ({
-  Popover: ({ children }: any) => <>{children}</>,
-  PopoverAnchor: ({ children }: any) => <>{children}</>,
+  Popover: ({ children }: ComponentProps<typeof PopoverUi.Popover>) => <>{children}</>,
+  PopoverAnchor: ({ children }: ComponentProps<typeof PopoverUi.PopoverAnchor>) => <>{children}</>,
   PopoverContent: () => null,
-  PopoverTrigger: ({ children }: any) => <>{children}</>,
+  PopoverTrigger: ({ children }: ComponentProps<typeof PopoverUi.PopoverTrigger>) => <>{children}</>,
 }))
 
 vi.mock("@/hooks/use-handle-connections", () => ({
@@ -40,7 +52,7 @@ vi.mock("@/hooks/use-handle-connections", () => ({
 // `ReactFlowProvider`, so stub the component to a no-op render — these
 // tests assert handle structure, not the label.
 vi.mock("@/components/nodes/editable-node-label", () => ({
-  EditableNodeLabel: ({ label }: { label?: string }) => (
+  EditableNodeLabel: ({ label }: ComponentProps<typeof EditableNodeLabelModule.EditableNodeLabel>) => (
     <span data-testid="editable-node-label">{label}</span>
   ),
 }))
@@ -49,13 +61,7 @@ vi.mock("@/components/nodes/editable-node-label", () => ({
 // array; stub BaseNode (like loop-node.test) so the handles surface as
 // `handle-<id>` testids without pulling in BaseNode's heavy dependencies.
 vi.mock("@/components/nodes/base-node", () => ({
-  BaseNode: ({
-    children,
-    handles,
-  }: {
-    children?: import("react").ReactNode
-    handles?: ReadonlyArray<{ id: string; type: string; position: string; external?: boolean }>
-  }) => (
+  BaseNode: ({ children, handles }: ComponentProps<typeof BaseNodeModule.BaseNode>) => (
     <div data-testid="base-node">
       {handles?.filter((h) => !h.external).map((h) => (
         <div
@@ -71,40 +77,38 @@ vi.mock("@/components/nodes/base-node", () => ({
 }))
 
 vi.mock("@/components/ui/cached-image", () => ({
-  CachedImage: ({ src }: { src: string }) => <img data-testid="cached-image" src={src} alt="" />,
+  CachedImage: ({ src }: ComponentProps<typeof CachedImageModule.CachedImage>) => <img data-testid="cached-image" src={src} alt="" />,
 }))
 
-const deleteEdgeMock = vi.fn()
+const deleteEdgeMock = vi.fn<WorkflowState["deleteEdge"]>()
 
 // Mutable per-test state ---
-let mockNodes: any[] = []
-let mockEdges: any[] = []
+let mockNodes: WorkflowNode[] = []
+let mockEdges: WorkflowEdge[] = []
 
-vi.mock("@/hooks/use-workflow-store", () => {
-  const useWorkflowStore: any = (selector: any) =>
-    selector({
-      nodes: mockNodes,
-      edges: mockEdges,
-      deleteEdge: deleteEdgeMock,
-    })
-  useWorkflowStore.getState = () => ({
-    nodes: mockNodes,
-    edges: mockEdges,
-    deleteEdge: deleteEdgeMock,
-  })
-  return { useWorkflowStore }
-})
+// Getters: the factory runs before this file's own declarations, and each
+// test swaps the arrays.
+vi.mock("@/hooks/use-workflow-store", () => ({
+  useWorkflowStore: workflowStore({
+    get nodes() {
+      return mockNodes
+    },
+    get edges() {
+      return mockEdges
+    },
+    get deleteEdge() {
+      return deleteEdgeMock
+    },
+  }),
+}))
 
-function renderNode(overrides: Record<string, unknown> = {}) {
-  const defaultProps = {
-    id: "collect-1",
-    data: { label: "Collect", order: [] },
-    ...overrides,
-  } as any
-  return render(<CollectNode {...defaultProps} />)
+const collectData = dataFactory<CollectNodeData>({ label: "Collect", order: [] })
+
+function renderNode(overrides: Partial<NodeProps> = {}) {
+  return render(<CollectNode {...nodeProps({ id: "collect-1", type: "collect", data: collectData(), ...overrides })} />)
 }
 
-function resetMocks(nodes: any[] = [], edges: any[] = []) {
+function resetMocks(nodes: WorkflowNode[] = [], edges: WorkflowEdge[] = []) {
   updateNodeInternalsMock.mockClear()
   deleteEdgeMock.mockClear()
   mockNodes = nodes
@@ -113,7 +117,7 @@ function resetMocks(nodes: any[] = [], edges: any[] = []) {
 
 describe("CollectNode", () => {
   it("renders the 'in' target handle on the left", () => {
-    resetMocks([{ id: "collect-1", type: "collect", position: { x: 0, y: 0 }, data: { label: "Collect", order: [] } }])
+    resetMocks([workflowNode("collect-1", "collect", { label: "Collect", order: [] })])
     renderNode()
     const handle = screen.getByTestId("handle-target-in")
     expect(handle).toBeInTheDocument()
@@ -122,7 +126,7 @@ describe("CollectNode", () => {
   })
 
   it("renders 'Connect inputs' hint when there are no incoming edges", () => {
-    resetMocks([{ id: "collect-1", type: "collect", position: { x: 0, y: 0 }, data: { label: "Collect", order: [] } }])
+    resetMocks([workflowNode("collect-1", "collect", { label: "Collect", order: [] })])
     renderNode()
     expect(screen.getByText("Connect inputs")).toBeInTheDocument()
   })
@@ -130,11 +134,11 @@ describe("CollectNode", () => {
   it("renders singular connection count when N = 1", () => {
     resetMocks(
       [
-        { id: "collect-1", type: "collect", position: { x: 0, y: 0 }, data: { label: "Collect", order: [] } },
-        { id: "tp-1", type: "text-prompt", position: { x: 0, y: 0 }, data: { text: "hello" } },
+        workflowNode("collect-1", "collect", { label: "Collect", order: [] }),
+        workflowNode("tp-1", "text-prompt", { text: "hello" }),
       ],
       [
-        { id: "e1", source: "tp-1", target: "collect-1", targetHandle: "in" },
+        workflowEdge("tp-1", "collect-1", { id: "e1", targetHandle: "in" }),
       ],
     )
     renderNode()
@@ -144,15 +148,15 @@ describe("CollectNode", () => {
   it("renders pluralized connection count when N > 1", () => {
     resetMocks(
       [
-        { id: "collect-1", type: "collect", position: { x: 0, y: 0 }, data: { label: "Collect", order: [] } },
-        { id: "tp-1", type: "text-prompt", position: { x: 0, y: 0 }, data: { text: "hello" } },
-        { id: "tp-2", type: "text-prompt", position: { x: 0, y: 0 }, data: { text: "world" } },
-        { id: "gi-1", type: "generate-image", position: { x: 0, y: 0 }, data: { generatedImageUrl: "https://x/img.png" } },
+        workflowNode("collect-1", "collect", { label: "Collect", order: [] }),
+        workflowNode("tp-1", "text-prompt", { text: "hello" }),
+        workflowNode("tp-2", "text-prompt", { text: "world" }),
+        workflowNode("gi-1", "generate-image", { generatedImageUrl: "https://x/img.png" }),
       ],
       [
-        { id: "e1", source: "tp-1", target: "collect-1", targetHandle: "in" },
-        { id: "e2", source: "tp-2", target: "collect-1", targetHandle: "in" },
-        { id: "e3", source: "gi-1", target: "collect-1", targetHandle: "in" },
+        workflowEdge("tp-1", "collect-1", { id: "e1", targetHandle: "in" }),
+        workflowEdge("tp-2", "collect-1", { id: "e2", targetHandle: "in" }),
+        workflowEdge("gi-1", "collect-1", { id: "e3", targetHandle: "in" }),
       ],
     )
     renderNode()
@@ -163,7 +167,7 @@ describe("CollectNode", () => {
   // node so a flow can be wired in any order (build first, run later) and an
   // edge can never point at a missing handle.
   it("renders all four lane pips on a bare node with nothing wired", () => {
-    resetMocks([{ id: "collect-1", type: "collect", position: { x: 0, y: 0 }, data: { label: "Collect", order: [] } }])
+    resetMocks([workflowNode("collect-1", "collect", { label: "Collect", order: [] })])
     renderNode()
     expect(screen.getByTestId("handle-source-out-text")).toBeInTheDocument()
     expect(screen.getByTestId("handle-source-out-image")).toBeInTheDocument()
@@ -174,10 +178,10 @@ describe("CollectNode", () => {
   it("places output handles on the right side as source handles", () => {
     resetMocks(
       [
-        { id: "collect-1", type: "collect", position: { x: 0, y: 0 }, data: { label: "Collect", order: [] } },
-        { id: "tp-1", type: "text-prompt", position: { x: 0, y: 0 }, data: { text: "hello" } },
+        workflowNode("collect-1", "collect", { label: "Collect", order: [] }),
+        workflowNode("tp-1", "text-prompt", { text: "hello" }),
       ],
-      [{ id: "e1", source: "tp-1", target: "collect-1", targetHandle: "in" }],
+      [workflowEdge("tp-1", "collect-1", { id: "e1", targetHandle: "in" })],
     )
     renderNode()
     const handle = screen.getByTestId("handle-source-out-text")
@@ -188,11 +192,11 @@ describe("CollectNode", () => {
   it("ignores edges to other target handles when computing connection count", () => {
     resetMocks(
       [
-        { id: "collect-1", type: "collect", position: { x: 0, y: 0 }, data: { label: "Collect", order: [] } },
-        { id: "tp-1", type: "text-prompt", position: { x: 0, y: 0 }, data: { text: "hello" } },
+        workflowNode("collect-1", "collect", { label: "Collect", order: [] }),
+        workflowNode("tp-1", "text-prompt", { text: "hello" }),
       ],
       [
-        { id: "e1", source: "tp-1", target: "collect-1", targetHandle: "other" },
+        workflowEdge("tp-1", "collect-1", { id: "e1", targetHandle: "other" }),
       ],
     )
     renderNode()
@@ -202,10 +206,10 @@ describe("CollectNode", () => {
   it("calls updateNodeInternals when the handle set transitions from empty to populated", () => {
     resetMocks(
       [
-        { id: "collect-1", type: "collect", position: { x: 0, y: 0 }, data: { label: "Collect", order: [] } },
-        { id: "tp-1", type: "text-prompt", position: { x: 0, y: 0 }, data: { text: "hello" } },
+        workflowNode("collect-1", "collect", { label: "Collect", order: [] }),
+        workflowNode("tp-1", "text-prompt", { text: "hello" }),
       ],
-      [{ id: "e1", source: "tp-1", target: "collect-1", targetHandle: "in" }],
+      [workflowEdge("tp-1", "collect-1", { id: "e1", targetHandle: "in" })],
     )
     renderNode()
     expect(updateNodeInternalsMock).toHaveBeenCalledWith("collect-1")
@@ -217,10 +221,10 @@ describe("CollectNode", () => {
   it("keeps the lane pip and shows the waiting state for a wired producer without results", () => {
     resetMocks(
       [
-        { id: "collect-1", type: "collect", position: { x: 0, y: 0 }, data: { label: "Collect", order: [] } },
-        { id: "gi-1", type: "generate-image", position: { x: 0, y: 0 }, data: { label: "Cover", prompt: "x" } },
+        workflowNode("collect-1", "collect", { label: "Collect", order: [] }),
+        workflowNode("gi-1", "generate-image", { label: "Cover", prompt: "x" }),
       ],
-      [{ id: "e1", source: "gi-1", target: "collect-1", targetHandle: "in" }],
+      [workflowEdge("gi-1", "collect-1", { id: "e1", targetHandle: "in" })],
     )
     renderNode()
     expect(screen.getByTestId("handle-source-out-image")).toBeInTheDocument()
@@ -230,10 +234,10 @@ describe("CollectNode", () => {
   it("renders the lane pip a pre-authored outgoing edge references", () => {
     resetMocks(
       [
-        { id: "collect-1", type: "collect", position: { x: 0, y: 0 }, data: { label: "Collect", order: [] } },
-        { id: "downstream", type: "reduce", position: { x: 0, y: 0 }, data: { label: "Reduce" } },
+        workflowNode("collect-1", "collect", { label: "Collect", order: [] }),
+        workflowNode("downstream", "reduce", { label: "Reduce" }),
       ],
-      [{ id: "e1", source: "collect-1", sourceHandle: "out-image", target: "downstream", targetHandle: "in" }],
+      [workflowEdge("collect-1", "downstream", { id: "e1", sourceHandle: "out-image", targetHandle: "in" })],
     )
     renderNode()
     expect(screen.getByTestId("handle-source-out-image")).toBeInTheDocument()
@@ -242,13 +246,13 @@ describe("CollectNode", () => {
   it("shows collected image thumbnails in the body once results exist", () => {
     resetMocks(
       [
-        { id: "collect-1", type: "collect", position: { x: 0, y: 0 }, data: { label: "Collect", order: [] } },
-        { id: "gi-1", type: "generate-image", position: { x: 0, y: 0 }, data: { generatedImageUrl: "https://x/a.png" } },
-        { id: "gi-2", type: "generate-image", position: { x: 0, y: 0 }, data: { generatedImageUrl: "https://x/b.png" } },
+        workflowNode("collect-1", "collect", { label: "Collect", order: [] }),
+        workflowNode("gi-1", "generate-image", { generatedImageUrl: "https://x/a.png" }),
+        workflowNode("gi-2", "generate-image", { generatedImageUrl: "https://x/b.png" }),
       ],
       [
-        { id: "e1", source: "gi-1", target: "collect-1", targetHandle: "in" },
-        { id: "e2", source: "gi-2", target: "collect-1", targetHandle: "in" },
+        workflowEdge("gi-1", "collect-1", { id: "e1", targetHandle: "in" }),
+        workflowEdge("gi-2", "collect-1", { id: "e2", targetHandle: "in" }),
       ],
     )
     renderNode()
@@ -261,14 +265,14 @@ describe("CollectNode", () => {
   it("does NOT delete stale edges on initial mount (no prior handles)", () => {
     resetMocks(
       [
-        { id: "collect-1", type: "collect", position: { x: 0, y: 0 }, data: { label: "Collect", order: [] } },
-        { id: "tp-1", type: "text-prompt", position: { x: 0, y: 0 }, data: { text: "hello" } },
-        { id: "downstream", type: "text-prompt", position: { x: 0, y: 0 }, data: { text: "" } },
+        workflowNode("collect-1", "collect", { label: "Collect", order: [] }),
+        workflowNode("tp-1", "text-prompt", { text: "hello" }),
+        workflowNode("downstream", "text-prompt", { text: "" }),
       ],
       [
-        { id: "e1", source: "tp-1", target: "collect-1", targetHandle: "in" },
+        workflowEdge("tp-1", "collect-1", { id: "e1", targetHandle: "in" }),
         // Outgoing from collect on a handle that won't be in the new set
-        { id: "e2", source: "collect-1", sourceHandle: "out-video", target: "downstream" },
+        workflowEdge("collect-1", "downstream", { id: "e2", sourceHandle: "out-video" }),
       ],
     )
     renderNode()

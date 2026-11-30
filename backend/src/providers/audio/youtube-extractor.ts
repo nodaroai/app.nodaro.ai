@@ -44,14 +44,15 @@ export function buildYtAudioExtractionArgs(url: string, outputPath: string, prox
  * Download a YouTube video's audio track as mp3 and upload it to R2.
  *
  * Rides the SAME hardened composition as the video lane — the proxy attempt
- * chain × the web→tv→android client ladder over the shared pinned-binary
+ * chain × the default → android client ladder over the shared pinned-binary
  * spawn. The naive single web-client `youtube-dl-exec` call this replaced died
  * in production the day YouTube's web client started requiring a JS runtime
- * (deno) the image does not carry; the tv/android rungs need none, which is
+ * (deno) the image does not carry; the android rung needs none, which is
  * why every OTHER audio path (trim-audio, workers/shared — hard android pins)
  * kept working while this one failed. The ladder is preferred over a hard pin:
- * one wasted web rung today is cheap, and it self-heals into best formats if a
- * JS runtime ever lands in the image.
+ * a refused default rung costs one attempt, and the default rung follows
+ * yt-dlp's own default clients (upstream's current answer, through the
+ * Dockerfile's pin) into the best formats.
  */
 export async function extractYouTubeAudio(youtubeUrl: string, rights: ImportRights): Promise<string> {
   return (await extractYouTubeAudioWithMeta(youtubeUrl, rights)).url

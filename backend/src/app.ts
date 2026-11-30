@@ -242,6 +242,11 @@ import { adminJourneyRoutes } from "./ee/routes/admin-journey.js"
 import { adminJourneySourcesRoutes } from "./ee/routes/admin-journey-sources.js"
 import { adminUserDashboardRoutes } from "./ee/routes/admin-user-dashboard.js"
 import { adminUserMoneyRoutes } from "./ee/routes/admin-user-money.js"
+import { adminAnalyticsRoutes } from "./ee/routes/admin-analytics.js"
+import { adminAssistantRoutes } from "./ee/routes/admin-assistant.js"
+import { adminNumbersKeysRoutes } from "./ee/routes/admin-numbers-keys.js"
+import { adminOrganizationViewRoutes } from "./ee/routes/admin-organization-view.js"
+import { adminWeeklyRoutes } from "./ee/routes/admin-weekly.js"
 import { adminAccessRoutes } from "./ee/routes/admin-access.js"
 import { adminRoutes } from "./ee/routes/admin.js"
 import { libraryRoutes } from "./routes/library.js"
@@ -830,6 +835,12 @@ export async function buildApp() {
   if (hasAdmin()) await app.register(adminUserDashboardRoutes)
   // The money parts of the per-user dashboard: Cloud only, like every credit route.
   if (hasAdmin() && hasCredits()) await app.register(adminUserMoneyRoutes)
+  // The customer numbers, an organization's page, and what a person may ask for (ee/analytics).
+  if (hasAdmin() && hasCredits() && !deploymentPayerActive()) await app.register(adminAnalyticsRoutes)
+  if (hasAdmin() && hasCredits() && !deploymentPayerActive()) await app.register(adminOrganizationViewRoutes)
+  if (hasAdmin() && hasCredits() && !deploymentPayerActive()) await app.register(adminWeeklyRoutes)
+  if (hasAdmin() && hasCredits() && !deploymentPayerActive()) await app.register(adminAssistantRoutes)
+  if (hasAdmin() && hasCredits() && !deploymentPayerActive()) await app.register(adminNumbersKeysRoutes)
   if (hasAdmin()) await app.register(adminSettingsRoutes)
   if (hasAdmin()) await app.register(adminImportSourcesRoutes)
   if (hasAdmin()) await app.register(adminImportShareRoutes)

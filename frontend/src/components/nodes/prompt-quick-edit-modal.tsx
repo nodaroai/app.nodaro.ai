@@ -63,7 +63,6 @@ import { NODE_DEF_MAP } from "@/types/nodes"
 import { QuickConfigSelect, getQuickConfigs } from "./node-quick-configs"
 import { RunNodeButton } from "./run-node-button"
 import { buildCreditModelIdentifier } from "@/components/editor/config-panels/helpers"
-import { buildVideoCreditModelIdentifier } from "@nodaro/shared/credits"
 import { useModelCredits } from "@/ee/hooks/use-model-credits"
 import { hdrAddonCreditIdOf } from "@/lib/video-hdr"
 import { useNodeVideoPrice } from "@/hooks/use-seedance-ref-price"
@@ -83,7 +82,9 @@ function readStoredMode(): boolean {
 function writeStoredMode(isEditing: boolean) {
   try {
     localStorage.setItem(EDIT_MODE_STORAGE_KEY, isEditing ? "edit" : "final")
-  } catch {}
+  } catch {
+    // Storage unavailable (private mode, quota): the mode is just not remembered.
+  }
 }
 
 /** Map node type → its Lucide icon (mirrors the add-node-popup registry). */

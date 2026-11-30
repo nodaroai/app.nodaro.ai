@@ -1,10 +1,10 @@
 import { useState, useEffect } from "react"
-import { Loader2, Settings, Server, Percent, Check, AlertCircle, Film, Plus, Trash2, Bot, Mail, Bell, ShieldCheck } from "lucide-react"
+import { Loader2, Settings, Percent, Check, AlertCircle, Film, Plus, Trash2, Bot, Mail, Bell, ShieldCheck } from "lucide-react"
 import { useAdminSettings } from "@/ee/hooks/queries/use-admin-queries"
 import { ImportShareCard } from "./import-share-card"
 import { ImportSourcesCard } from "./import-sources-card"
 import { CostShortfallAutoPauseCard } from "./cost-shortfall-auto-pause-card"
-import { useUpdateSettingMutation, type AppSettings } from "@/hooks/queries/use-app-settings-queries"
+import { useUpdateSettingMutation } from "@/hooks/queries/use-app-settings-queries"
 import { isFeatureEnabled, isCloud } from "@/lib/edition"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -97,6 +97,8 @@ export default function AdminSettingsPage() {
   const [notifyCreditsDigestEnabled, setNotifyCreditsDigestEnabled] = useState(true)
   const [notifyCreditPurchasesEnabled, setNotifyCreditPurchasesEnabled] = useState(true)
   const [notifyAutoRechargeEnabled, setNotifyAutoRechargeEnabled] = useState(true)
+  const [notifyWeeklyEnabled, setNotifyWeeklyEnabled] = useState(true)
+  const [notifyWeeklyLanguage, setNotifyWeeklyLanguage] = useState<"en" | "he">("he")
   const [notifySlackWebhookUrl, setNotifySlackWebhookUrl] = useState("")
   const [adminMessagesDailyLimit, setAdminMessagesDailyLimit] = useState(50)
   // What the input shows while it is being edited. Kept as a string so the
@@ -140,6 +142,8 @@ export default function AdminSettingsPage() {
       setNotifyCreditsDigestEnabled(settings.notify_credits_digest_enabled ?? true)
       setNotifyCreditPurchasesEnabled(settings.notify_credit_purchases_enabled ?? true)
       setNotifyAutoRechargeEnabled(settings.notify_auto_recharge_enabled ?? true)
+      setNotifyWeeklyEnabled(settings.notify_weekly_summary_enabled ?? true)
+      setNotifyWeeklyLanguage(settings.notify_weekly_summary_language ?? "he")
       setNotifySlackWebhookUrl(settings.notify_slack_webhook_url ?? "")
       setAdminMessagesDailyLimit(settings.admin_messages_daily_limit ?? 50)
       setAdminMessagesLimitDraft(String(settings.admin_messages_daily_limit ?? 50))
@@ -225,6 +229,8 @@ export default function AdminSettingsPage() {
     if (notifyCreditsDigestEnabled !== (settings?.notify_credits_digest_enabled ?? true)) updates.push({ key: "notify_credits_digest_enabled", value: notifyCreditsDigestEnabled })
     if (notifyCreditPurchasesEnabled !== (settings?.notify_credit_purchases_enabled ?? true)) updates.push({ key: "notify_credit_purchases_enabled", value: notifyCreditPurchasesEnabled })
     if (notifyAutoRechargeEnabled !== (settings?.notify_auto_recharge_enabled ?? true)) updates.push({ key: "notify_auto_recharge_enabled", value: notifyAutoRechargeEnabled })
+    if (notifyWeeklyEnabled !== (settings?.notify_weekly_summary_enabled ?? true)) updates.push({ key: "notify_weekly_summary_enabled", value: notifyWeeklyEnabled })
+    if (notifyWeeklyLanguage !== (settings?.notify_weekly_summary_language ?? "he")) updates.push({ key: "notify_weekly_summary_language", value: notifyWeeklyLanguage })
     // The webhook may legitimately be cleared to "" (turns notifications off), so
     // unlike consent_text this pushes even an empty value when it changed.
     if (notifySlackWebhookUrl.trim() !== (settings?.notify_slack_webhook_url ?? "")) updates.push({ key: "notify_slack_webhook_url", value: notifySlackWebhookUrl.trim() })
@@ -290,6 +296,8 @@ export default function AdminSettingsPage() {
     notifyCreditsDigestEnabled !== (settings.notify_credits_digest_enabled ?? true) ||
     notifyCreditPurchasesEnabled !== (settings.notify_credit_purchases_enabled ?? true) ||
     notifyAutoRechargeEnabled !== (settings.notify_auto_recharge_enabled ?? true) ||
+    notifyWeeklyEnabled !== (settings.notify_weekly_summary_enabled ?? true) ||
+    notifyWeeklyLanguage !== (settings.notify_weekly_summary_language ?? "he") ||
     notifySlackWebhookUrl.trim() !== (settings.notify_slack_webhook_url ?? "") ||
     adminMessagesDailyLimit !== (settings.admin_messages_daily_limit ?? 50)
   )
@@ -898,6 +906,27 @@ export default function AdminSettingsPage() {
               </p>
             </div>
             <Switch id="notify-auto-recharge" checked={notifyAutoRechargeEnabled} onCheckedChange={setNotifyAutoRechargeEnabled} />
+          </div>
+
+          <div className="mt-4 flex items-center justify-between">
+            <div className="pr-4">
+              <Label htmlFor="notify-weekly">Weekly summary</Label>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Every Monday at 08:00 (Israel): the main thing, what to do and what changed. Counts only, no names.
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              <select
+                aria-label="Weekly summary language"
+                value={notifyWeeklyLanguage}
+                onChange={(e) => setNotifyWeeklyLanguage(e.target.value === "en" ? "en" : "he")}
+                className="h-8 rounded-md border bg-background px-2 text-sm"
+              >
+                <option value="he">עברית</option>
+                <option value="en">English</option>
+              </select>
+              <Switch id="notify-weekly" checked={notifyWeeklyEnabled} onCheckedChange={setNotifyWeeklyEnabled} />
+            </div>
           </div>
 
           <div className="mt-4 max-w-xs space-y-1.5">

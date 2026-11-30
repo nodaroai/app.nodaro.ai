@@ -641,15 +641,16 @@ const MAGI_2_DOCTRINE: ProviderPromptDoctrine = {
   tips: [
     "Picture and sound come in one pass: describe the sound in the prompt (a \"Sound:\" line — voices, effects, ambience), and say it continues to the last frame. The sound switch turns it off at the same price.",
     "Put dialogue in quotes and say who speaks it (\"turns to the camera and says: \\\"These are for you.\\\"\").",
-    "Text only, a first frame (and an optional last frame), or references — up to 10 images, 5 videos and 5 audio clips; a prompt with only reference audio works. Say how each reference is used.",
-    "4-30s (default 5), 1080p only; 21:9 / 16:9 / 4:3 / 1:1 / 3:4 / 9:16 when no frame is wired. No negative prompt: state exclusions in the prompt. Prompt cap 15,000 chars.",
+    "Text only, or references — up to 10 images, 5 videos and 5 audio clips; a prompt with only reference audio works. Say how each reference is used.",
+    "A wired first (and last) frame guides the clip: it is not guaranteed to be the exact first frame. Describe the motion, not the still.",
+    "4-30s (default 5), 1080p only; 21:9 / 16:9 / 4:3 / 1:1 / 3:4 / 9:16. No negative prompt and no seed: state exclusions in the prompt. Prompt cap 15,000 chars.",
   ],
   doctrine: `Prompt structure (KIE contract guidance): describe the subjects, the action, the camera moves and the sound, and — with references — how each reference file should be used; put dialogue in quotes. Prompts take 1-15,000 characters.
 
 **Modes (picked by what is wired)**
 - Nothing wired → text-to-video, at the chosen aspect ratio (16:9 by default; also 21:9, 4:3, 1:1, 3:4, 9:16).
-- A first frame (optionally a last frame) → image-to-video. The clip starts from the first frame and keeps its shape (no aspect setting); with a last frame it ends on it. Describe the motion, the camera and the sound, not the still.
-- Any reference image, video or audio → reference-to-video. Frames are not taken beside references: a wired first or last frame joins the reference images (after the caller's own, ordinals unchanged) and is named in the prompt as the opening or closing frame — it guides the clip rather than pinning it. A lone last frame is handled the same way.
+- A first frame (optionally a last frame) GUIDES the clip; it is not guaranteed to be the exact first frame. It usually joins the reference images, named in the prompt as the opening (or closing) frame, the way frames go beside references. Describe the motion, the camera and the sound, not the still.
+- Any reference image, video or audio → reference-to-video. A wired first or last frame joins the reference images (after the caller's own, ordinals unchanged) and is named in the prompt as the opening or closing frame — it guides the clip rather than pinning it. A lone last frame is handled the same way.
 
 **References**
 - Up to 10 images (JPG / PNG / WEBP), 5 videos (MP4 / MOV) and 5 audio clips (MP3 / WAV). Each video or audio clip is 2-30 seconds, and the videos together, like the audio clips together, last at most 30 seconds — the platform refuses a request outside these limits before it runs. Audio in another format is converted to MP3.
@@ -661,7 +662,7 @@ const MAGI_2_DOCTRINE: ProviderPromptDoctrine = {
 
 **Length and constraints**
 - Whole seconds from 4 to 30 (default 5), always 1080p.
-- There is no negative prompt: state camera moves and anything to avoid in the prompt itself. A seed (0-2147483647) repeats a take.
+- There is no negative prompt: state camera moves and anything to avoid in the prompt itself. There is no seed either: each run is a new take.
 
 Source: KIE MAGI-2 market contracts (magi-2/text-to-video, magi-2/image-to-video,
 magi-2/reference-to-video on docs.kie.ai). Captured 2026-11-26.`,

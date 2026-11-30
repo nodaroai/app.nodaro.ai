@@ -5,8 +5,8 @@ import { YOUTUBE_HOSTS, hostnameMatchesAllowlist } from "../../lib/url-validator
  * Metadata probe via the OFFICIAL YouTube Data API v3.
  *
  * WHY: the yt-dlp `--dump-json` probe hits the same datacenter-IP bot-block as
- * the download (it runs through the residential proxy and grinds the web→tv→
- * android client ladder, making "Checking video…" slow/flaky). The Data API is
+ * the download (it runs through the residential proxy and grinds the
+ * default → android client ladder, making "Checking video…" slow/flaky). The Data API is
  * a keyed Google endpoint — no proxy, no bot-block, no client ladder — so it
  * answers duration/title/live instantly and reliably.
  *

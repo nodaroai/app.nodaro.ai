@@ -124,10 +124,10 @@ export interface ReconcileOpts {
   /** The call has NO job row of its own (a plugin toolkit call inside its
    *  parent's job): stated so a video send never omits its route context by
    *  accident. Such a send takes the default route. Stripped before any
-   *  upstream call. Every Seedance 2.x send states `routeJob` or this
+   *  upstream call. Every routable model's send states `routeJob` or this
    *  (`__tests__/video-route-send-sites.test.ts`). */
   routeRowless?: true
-  /** A rowless call's signed routing decision (`rowlessRouteToken`): a Seedance 2.x send runs on that route. */
+  /** A rowless call's signed routing decision (`rowlessRouteToken`): a routable model's send runs on that route. */
   routeToken?: string
   /** A rowless routed segment's own key (`PluginVideoGenOptions.routeSegmentKey`). */
   routeSegmentKey?: string

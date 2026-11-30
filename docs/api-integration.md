@@ -3622,8 +3622,11 @@ so a value the model doesn't support is ignored, never a 400:
   nothing else runs text-to-video at `aspectRatio` `16:9` (default), `21:9`,
   `4:3`, `1:1`, `3:4` or `9:16` (another ratio is moved to the nearest of
   them); `POST /v1/generate-video` with an `imageUrl` (and an optional
-  `endFrameUrl`) runs image-to-video — the clip starts on the image, keeps its
-  shape (`aspectRatio` is not sent) and ends on the end frame; and any
+  `endFrameUrl`) guides the clip with the image — it is not guaranteed to be
+  the clip's exact first frame: on the alternate route
+  ([Video route](features/video-route.md)), which takes no frame, the image
+  (and the end frame) joins the reference images and is named in the prompt
+  as the opening (and closing) frame; and any
   `referenceImageUrls` (≤ 10), `referenceVideoUrls` (≤ 5) or
   `referenceAudioUrls` (≤ 5) on either route runs reference-to-video at
   `aspectRatio`, with frames joining the reference images after yours and
@@ -3635,12 +3638,15 @@ so a value the model doesn't support is ignored, never a 400:
   (`too_many_references`, `video_format_unsupported`, `video_too_long`,
   `audio_too_short`, `audio_too_long`, `audio_total_too_long`). `duration`
   4–30, any whole second (default 5); `resolution` is always `1080p` (anything
-  else renders and bills 1080p); `seed` a whole number 0–2147483647 (anything
-  else, `-1` included, is left out); `prompt` up to 15,000 characters, quoted
+  else renders and bills 1080p); no seed (a `seed` sent is ignored, never
+  refused); `prompt` up to 15,000 characters, quoted
   text spoken as dialogue. Sound is made with the picture unless
   `sound: false` (or `generateAudio: false`), at the same price either way. A
-  `negativePrompt` is dropped. Priced per second (`magi-2:<N>s:1080p`); runs
-  on free credits as a 4 s clip.
+  `negativePrompt` is dropped. Priced per second (`magi-2:<N>s:1080p`); on
+  the alternate route a reference video's seconds are billed like output
+  seconds (the run is priced as output + reference-video seconds: `POST
+  /v1/quote` returns that figure for the request). Runs on free credits as a
+  4 s clip. Not offered by Generate Video Pro.
 - **`grok-imagine-video-1.5`** (Grok Imagine 1.5) needs an `imageUrl`: it is
   the exact first frame. An `endFrameUrl` is the exact last frame, and the
   **same URL as both** makes a seamless loop. Up to **4** in-between frames go
@@ -5308,20 +5314,24 @@ first touch (its first visit's channel) and last touch (its last visit with a
 channel other than direct before its first payment) are worked out from them.
 A browser whose visits already belong to another account keeps them there.
 
-The admin panel reads the journey back through three administrator-only routes, which are not part of the public API: `GET /v1/admin/users/:id/journey` (one account's arrival, visits and steps), `GET /v1/admin/journey/funnel?from&to&channel&source&campaign&landing` (the funnel, by default the last 30 days) and `GET /v1/admin/journey/touches?ids=…` (first and last touch for the Users table).
+The admin panel reads the journey back through three administrator-only routes, which are not part of the public API: `GET /v1/admin/users/:id/journey` (one account's arrival, visits and steps; to an administrator's signed-in browser session only, `403 in_app_only` to a key or a token), `GET /v1/admin/journey/funnel?from&to&channel&source&campaign&landing` (the funnel, by default the last 30 days, at most 366) and `GET /v1/admin/journey/touches?ids=…` (first and last touch for the Users table).
 
-The admin's page for one account reads four more administrator-only routes, also outside the public API. Each answers empty lists, never an error, while a journey table has not reached the database yet.
+The admin's page for one account reads four more administrator-only routes, also outside the public API. Each answers empty lists, never an error, while a journey table has not reached the database yet. All four answer an administrator's signed-in browser session only (`403 in_app_only` to a key or a token).
 
 - `GET /v1/admin/users/:id/visits?days=2|3|7|30|all` (default `30`): the account's visits, newest first and at most 200. Each has its start, its end (the last time the person used the page), its length in seconds, the channel, source, site and landing page, the number of pages seen, how many images, videos, audio files and other results the person started during it, and the credits those runs used. A run counts in a visit when it started between the visit's start and five minutes after its end. If two visits overlap, the run counts in the one that started later. A summary gives the period's totals: visits, total and average length, results by kind (including runs started outside any visit, for example through the API), and credits used.
 - `GET /v1/admin/users/:id/overview`: the top of the page in one answer.
   - The marketing-email consent: its status, the dates it was given, declined, withdrawn or stopped, how many times the prompt was shown, the consent version, the app that asked, and whether the answer still has to reach the mailing list.
   - The account's jobs: how many there are, how many failed, and when the last one ran, for all time and for the last 30 days. It also gives the path of the admin Jobs page filtered to this account.
   - Milestones, each with `reached` and `at`: made something that succeeded, first video, shared a result (downloads are not recorded, so they do not count), came back on another day, used up the free credits (Cloud only), saved a workflow (`fromTemplate` when it started from a template), ten results within seven days, and invited a teammate.
-  - A health score from 0 to 100. Fixed rules make it: how recently the person was active, visits this week against last week, results in the last seven days, failed runs in a row, no credits left, and the share of the plan's credits used before renewal. Each rule that applies gives a reason sentence with its numbers. The answer also suggests one next step, and gives the score as it was a week ago.
+  - A health score from 0 to 100. Fixed rules make it: how recently the person was active, visits this week against last week, results in the last seven days, failed runs in a row, no credits left, and the share of the plan's credits used before renewal. Each rule that applies gives a reason sentence with its numbers. The answer also suggests one next step, and gives the score as it was a week ago (`null` when there is none: the account is newer, or no score was kept then). In Cloud the score is the [customer numbers](./features/customer-numbers.md)' own: each reason is also in Hebrew (`textHe`, `labelHe`), and the answer adds the stage and the risk of leaving, the score of each day of the last eight weeks, the newest failed runs a reason points at (id, time, model, kind as the code has it and as it reads, and what happened), the step that goes with staying and whether the account reached it (`aha`), and the experiments the account is in.
 - `GET /v1/admin/users/:id/profit?period=this-month|last-month|all` (Cloud only; `404` elsewhere): a per-account money summary for admins over the period: what the account paid and was refunded, the credits it received (from a plan, top-ups, the free grant or other sources) against the credits it used, a row for each kind of result, and the last six months month by month.
 
   A payment is left out only when it is known to be a Stripe test-mode payment. Every other payment counts; `revenueUnverified` says how much of it could not be confirmed as live (from before payments were tracked, or with no record of the live payment). A refund counts unless it is known to be a test one.
+
+  `fees` is what Stripe took from the period's payments, as it says itself: it is read once a night with the [customer numbers](./features/customer-numbers.md), and is `null` until then. `provider` says whether everything the app recorded for the account is what Stripe has, to the cent, up to that read.
 - `GET /v1/admin/users/:id/purchases` (Cloud only; `404` elsewhere): each payment and refund, newest first. Each one has its date, its kind (`plan`, `credits`, `auto-recharge` or `refund`), a description, the amount and currency, the credits it granted, its status, whether it is confirmed live (`liveness`: `live`, `test` or `unverified`, with `unverifiedWhy`), the invoice or receipt link, and a link to that payment, invoice or subscription in the Stripe dashboard (or to the customer when the object has no page there, as for a refund). Only an object known to be in test mode links to the dashboard's test view. Auto-recharge is known only from the journey's record of the payment, so an auto-recharge from before the journey started shows as `credits`. The answer also gives the customer's dashboard link and the current subscription: its link, when it was bought and when it renews. If Stripe cannot be reached, the stored payments are still listed without their invoice links, and `invoicesUnavailable` is `true`.
+
+The [customer numbers](./features/customer-numbers.md) (Cloud only) have administrator-only routes of their own, also outside the public API: `/v1/admin/analytics/*` (the numbers, the sources, the customers at risk, an account's scores and export, ad spend, provider invoices, the experiment and a run), `/v1/admin/analytics/weekly/*` (the weekly summary, everyone behind a finding and its failed runs) and `GET /v1/admin/organizations`, `GET /v1/admin/organizations/:id` (an organization as a customer). Those that name a person, or change something, answer an administrator's signed-in browser session only (`403 in_app_only` to a key or a token); the numbers also answer the administrator's own key (`403 own_credential_only` to an app's token). A run and a week are started only where scheduled work runs (`409 not_here`), a week that has a summary is not made again once it has been over for a day (`409 too_late`), and an experiment is changed only from a state that allows it (`409 not_now`). A week is made only once its payments were read to its end (`409 not_ready`), and a run only while none is under way (`409 already_running`). `POST /v1/admin/mcp` serves the same numbers, without names, to an administrator's own assistant, one request at a time (`400 one_at_a_time` to a list of them), by a numbers key (`ndr_num_…`) and nothing else (`401 numbers_key_only`). An administrator signed in to the app makes, lists and takes away those keys on `/v1/admin/analytics/keys`, five each at most (`409 too_many_keys`); anywhere else such a key is refused as unknown.
 
 On a deployment-payer instance the billing account manages the
 deployment's pool and per-user allowances through
@@ -5787,7 +5797,7 @@ Send `{}` (no draft) for the lowest price any draft can finalize for, returned w
 
 ### Seedance reference-video estimates
 
-`POST /v1/credits/seedance-ref-estimate` returns the credits a Seedance 2 or Kling 4.0 generation with reference video(s) reserves (`seedance-2`, `seedance-2-fast`, `seedance-2-mini`, `seedance-2-5`, `kling-4`, `kling-4-flash`) — Generate Video with reference videos wired, or Video to Video's Seedance 2.5 Edit lane, whose source clip is reference video 1. Such a run is billed for the reference clips' seconds plus the output seconds (on `kling-4` and `kling-4-flash`, the output plus the longer of the output and the clips), so the price depends on the clips' real lengths: the server measures them and prices them exactly as the run's reservation does. It reads prices without creating a job or reserving credits. Cloud only; requires authentication; rate-limited to 60 requests a minute.
+`POST /v1/credits/seedance-ref-estimate` returns the credits a Seedance 2 or Kling 4.0 generation with reference video(s) reserves (`seedance-2`, `seedance-2-fast`, `seedance-2-mini`, `seedance-2-5`, `kling-4`, `kling-4-flash`) — Generate Video with reference videos wired, or Video to Video's Seedance 2.5 Edit lane, whose source clip is reference video 1. It also prices `magi-2` with reference video(s): on the alternate route its clips' seconds are billed beside the output's, and on the default route they add nothing (the answer is then its plain row, exact). Such a run is billed for the reference clips' seconds plus the output seconds (on `kling-4` and `kling-4-flash`, the output plus the longer of the output and the clips), so the price depends on the clips' real lengths: the server measures them and prices them exactly as the run's reservation does. It reads prices without creating a job or reserving credits. Cloud only; requires authentication; rate-limited to 60 requests a minute.
 
 ```json
 {"provider":"seedance-2-5","resolution":"720p","duration":8,"referenceVideoUrls":["https://…/clip.mp4"]}

@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const mockToastError = vi.fn()
 vi.mock("sonner", () => ({
-  toast: { error: (...args: any[]) => mockToastError(...args) },
+  toast: { error: (...args: unknown[]) => mockToastError(...args) },
 }))
 
 const mockUpdateNodeData = vi.fn()
@@ -14,8 +14,8 @@ const mockGetState = vi.fn()
 const mockSetState = vi.fn()
 vi.mock("@/hooks/use-workflow-store", () => ({
   useWorkflowStore: {
-    getState: (...args: any[]) => mockGetState(...args),
-    setState: (...args: any[]) => mockSetState(...args),
+    getState: (...args: unknown[]) => mockGetState(...args),
+    setState: (...args: unknown[]) => mockSetState(...args),
   },
 }))
 
@@ -33,18 +33,18 @@ vi.mock("@/lib/workflow-content", () => ({
 const mockBuildExecutionLevels = vi.fn()
 const mockExtractNodeOutput = vi.fn()
 vi.mock("../execution-graph", () => ({
-  buildExecutionLevels: (...args: any[]) => mockBuildExecutionLevels(...args),
-  extractNodeOutput: (...args: any[]) => mockExtractNodeOutput(...args),
+  buildExecutionLevels: (...args: unknown[]) => mockBuildExecutionLevels(...args),
+  extractNodeOutput: (...args: unknown[]) => mockExtractNodeOutput(...args),
 }))
 
-const mockIsExecutableNode = vi.fn()
+const mockIsExecutableNode = vi.fn<typeof Types.isExecutableNode>()
 vi.mock("../types", () => ({
-  isExecutableNode: (...args: any[]) => mockIsExecutableNode(...args),
+  isExecutableNode: (...args: Parameters<typeof Types.isExecutableNode>) => mockIsExecutableNode(...args),
 }))
 
 const mockExecuteNode = vi.fn()
 vi.mock("../execute-node", () => ({
-  executeNode: (...args: any[]) => mockExecuteNode(...args),
+  executeNode: (...args: unknown[]) => mockExecuteNode(...args),
 }))
 
 vi.mock("../node-input-resolver", () => ({
@@ -65,20 +65,24 @@ vi.mock("@/lib/prompt-builder", () => ({
 // ---------------------------------------------------------------------------
 
 import { executeSubWorkflow } from "../sub-workflow-executor"
+import type * as Types from "../types"
+import type { SceneNodeType, WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { workflowEdge, workflowNode } from "@/test-utils/typed-mocks"
+import { executionContext } from "@/test-utils/typed-mocks-workflow-editor"
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-function makeNode(id: string, type: string, data: Record<string, unknown> = {}): any {
-  return { id, type, data: { label: type, ...data }, position: { x: 0, y: 0 } }
+function makeNode(id: string, type: SceneNodeType, data: Record<string, unknown> = {}): WorkflowNode {
+  return workflowNode(id, type, data)
 }
 
-function makeEdge(source: string, target: string, targetHandle?: string): any {
-  return { id: `${source}->${target}`, source, target, targetHandle }
+function makeEdge(source: string, target: string, targetHandle?: string): WorkflowEdge {
+  return workflowEdge(source, target, { targetHandle })
 }
 
-function setupDefaultStore(nodes: any[] = [], edges: any[] = []) {
+function setupDefaultStore(nodes: WorkflowNode[] = [], edges: WorkflowEdge[] = []) {
   mockGetState.mockReturnValue({
     updateNodeData: mockUpdateNodeData,
     nodes,
@@ -86,9 +90,7 @@ function setupDefaultStore(nodes: any[] = [], edges: any[] = []) {
   })
 }
 
-const mockCtx: any = {
-  abortSignal: new AbortController().signal,
-}
+const mockCtx = executionContext()
 
 // ---------------------------------------------------------------------------
 // Tests
@@ -272,7 +274,7 @@ describe("executeSubWorkflow", () => {
       })
 
       mockExtractNodeOutput.mockReturnValue("hello")
-      mockIsExecutableNode.mockImplementation((n: any) => n.type !== "sub-workflow-input" && n.type !== "sub-workflow-output")
+      mockIsExecutableNode.mockImplementation((n) => n.type !== "sub-workflow-input" && n.type !== "sub-workflow-output")
 
       // Build levels returns the gen node (input already has injected values)
       const namespacedGen = { ...genNode, id: "__sub_sw-1_gen-1", data: { ...genNode.data, hidden: true } }
@@ -446,9 +448,7 @@ describe("executeSubWorkflow", () => {
       ]
 
       // On the final getState call (cleanup), return with namespaced items
-      let callCount = 0
       mockGetState.mockImplementation(() => {
-        callCount++
         // Return namespaced items for cleanup calls
         return {
           updateNodeData: mockUpdateNodeData,

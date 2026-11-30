@@ -48,6 +48,8 @@ describe("getNotifyConfig", () => {
       { key: "notify_every_signup_enabled", value: true },
       { key: "notify_welcome_offer_enabled", value: true },
       { key: "notify_credits_digest_enabled", value: false },
+      { key: "notify_weekly_summary_enabled", value: false },
+      { key: "notify_weekly_summary_language", value: "en" },
       { key: "notify_slack_webhook_url", value: "  https://hooks.slack.com/services/x  " },
     ]
     const cfg = await getNotifyConfig()
@@ -57,6 +59,8 @@ describe("getNotifyConfig", () => {
     expect(cfg.everySignupEnabled).toBe(true)
     expect(cfg.welcomeOfferEnabled).toBe(true)
     expect(cfg.creditsDigestEnabled).toBe(false)
+    expect(cfg.weeklySummaryEnabled).toBe(false)
+    expect(cfg.weeklySummaryLanguage).toBe("en")
     expect(cfg.slackWebhookUrl).toBe("https://hooks.slack.com/services/x")
   })
 
@@ -64,10 +68,12 @@ describe("getNotifyConfig", () => {
     state.rows = [
       { key: "notify_digest_hour", value: 25 }, // outside 0-23
       { key: "notify_digest_enabled", value: "yes" }, // not a boolean
+      { key: "notify_weekly_summary_language", value: "fr" }, // not one it is written in
     ]
     const cfg = await getNotifyConfig()
     expect(cfg.digestHour).toBe(NOTIFY_CONFIG_DEFAULTS.digestHour)
     expect(cfg.digestEnabled).toBe(NOTIFY_CONFIG_DEFAULTS.digestEnabled)
+    expect(cfg.weeklySummaryLanguage).toBe(NOTIFY_CONFIG_DEFAULTS.weeklySummaryLanguage)
   })
 
   it("serves the second call from cache within the TTL (one query)", async () => {

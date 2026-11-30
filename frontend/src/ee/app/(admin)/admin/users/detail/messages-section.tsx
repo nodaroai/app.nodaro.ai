@@ -54,7 +54,7 @@ export function MessagesSection({
         ))}
       </div>
 
-      <SectionState isLoading={overview.isLoading} error={overview.error}>
+      <SectionState isLoading={overview.isLoading} error={overview.error} ready={overview.data !== undefined}>
         {overview.data && <ConsentGrid consent={overview.data.consent} />}
       </SectionState>
       <p className="text-xs text-muted-foreground">

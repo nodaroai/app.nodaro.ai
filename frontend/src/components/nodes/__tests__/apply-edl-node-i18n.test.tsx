@@ -5,10 +5,18 @@
 // hook subscription would freeze on the boot locale).
 import { describe, it, expect, vi, afterEach } from "vitest"
 import { render, screen, cleanup, act } from "@testing-library/react"
+import type { ComponentProps } from "react"
+import type * as XyFlow from "@xyflow/react"
+import type * as BaseNodeModule from "../base-node"
+import type * as HandleWithPopoverModule from "../handle-with-popover"
+import type { ApplyEdlData } from "@/types/nodes"
+import { dataFactory, nodeProps } from "@/test-utils/typed-mocks"
+
+const { workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
 
 vi.mock("@xyflow/react", () => ({
   Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" },
-  Handle: ({ type, id }: any) => <div data-testid={`handle-${type}-${id}`} />,
+  Handle: ({ type, id }: ComponentProps<typeof XyFlow.Handle>) => <div data-testid={`handle-${type}-${id}`} />,
   NodeResizer: () => null,
   useStore: vi.fn(() => 1),
   useNodeId: vi.fn(() => "test-node"),
@@ -17,12 +25,12 @@ vi.mock("@xyflow/react", () => ({
 }))
 
 vi.mock("../base-node", () => ({
-  BaseNode: ({ children }: any) => <div data-testid="base-node">{children}</div>,
+  BaseNode: ({ children }: ComponentProps<typeof BaseNodeModule.BaseNode>) => <div data-testid="base-node">{children}</div>,
 }))
 vi.mock("../handle-with-popover", () => ({
   // The pip's `label` is also the header of its connection popover, which shows
   // it as passed (only the pip itself looks English labels up in a table).
-  HandleWithPopover: ({ handleId, type, label }: any) => <span data-testid={`pip-${type}-${handleId}`}>{label}</span>,
+  HandleWithPopover: ({ handleId, type, label }: ComponentProps<typeof HandleWithPopoverModule.HandleWithPopover>) => <span data-testid={`pip-${type}-${handleId}`}>{label}</span>,
   HANDLE_COLORS: { video: "#000", audio: "#000" },
 }))
 vi.mock("../run-node-button", () => ({ RunNodeButton: () => null }))
@@ -35,7 +43,7 @@ vi.mock("lucide-react", () => new Proxy({}, {
 }))
 
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: (selector: any) => selector({ updateNodeData: () => {}, runSingleNode: () => {} }),
+  useWorkflowStore: workflowStore({ updateNodeData: () => {}, runSingleNode: () => {} }),
 }))
 // The pill is `rate × minutes`: the core cost hook (react-query) and the minutes
 // resolver (workflow store) are irrelevant to the copy under test.
@@ -53,9 +61,15 @@ import { ApplyEdlNode } from "../apply-edl-node"
 import { useLocaleStore } from "@/lib/locale-store"
 import { translate } from "@/lib/i18n"
 
-function renderNode(data: Record<string, unknown> = {}) {
+const applyEdlData = dataFactory<ApplyEdlData>({
+  label: "Apply EDL",
+  // required by ApplyEdlData, absent from this test's defaults (the node's defaultData has `{}`)
+  fieldMappings: {},
+})
+
+function renderNode(data: Partial<ApplyEdlData> = {}) {
   return render(
-    <ApplyEdlNode {...({ id: "node-1", data: { label: "Apply EDL", ...data }, selected: false } as any)} />,
+    <ApplyEdlNode {...nodeProps({ id: "node-1", type: "apply-edl", data: applyEdlData(data) })} />,
   )
 }
 

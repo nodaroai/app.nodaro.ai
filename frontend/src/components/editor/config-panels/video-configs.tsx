@@ -1,13 +1,12 @@
 "use client"
 
 import { useLocalizeNodeLabel, useLocalizeOptionLabel } from "@/lib/i18n/labels"
-import { useMemo, useState, useCallback, useEffect, Suspense, memo } from "react"
+import { useMemo, useState, useEffect, Suspense, memo } from "react"
 import { useSurfaceAvailability } from "@/lib/surface-availability"
 import { useOfferedModels } from "./use-offered-models"
 import { hasCredits } from "@/lib/edition"
 import { creditUnits, creditUnitLabel } from "@/lib/credit-units"
 import { lazyWithRetry } from "@/lib/lazy-with-retry"
-import { ImageIcon } from "lucide-react"
 import { VideoProSegmentPicker } from "./video-pro-segment-picker"
 import { Input } from "@/components/ui/input"
 import { ClampedNumberInput } from "@/components/ui/clamped-number-input"
@@ -20,12 +19,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { CachedImage } from "@/components/ui/cached-image"
 import { ImageLightbox } from "@/components/ui/image-lightbox"
 import { getCachedCredits, prefetchModelCredits, useSeedanceHdMinimumCredits } from "@/ee/hooks/use-model-credits"
-import { Button } from "@/components/ui/button"
-import { X, Plus, Wand2 } from "lucide-react"
-import { toast } from "sonner"
 import { EDIT_VIDEO_PRO_DEFAULT_SPAN_SEC } from "@/types/nodes"
 import type {
   ImageToVideoData,
@@ -41,15 +36,13 @@ import type {
   SpeechToVideoData,
   FaceSwapData,
   VideoRetakeData,
-  GeneratedScript,
-  GeneratedScriptResult,
   CharacterNodeData,
   SwitchXData,
   VideoAnalysisNodeData,
   VideoAuditNodeData,
   WorkflowNode,
 } from "@/types/nodes"
-import { GENERATE_VIDEO_PRO_MAX_DURATION_FALLBACK, VIDEO_I2V_MODELS, VIDEO_T2V_MODELS, VIDEO_V2V_MODELS, VIDEO_GEN_MODELS, GVP_PROVIDERS, EVP_PROVIDERS, MOTION_TRANSFER_MODELS, VIDEO_DEPTH_MODELS, KIE_VIDEO_DURATIONS, KIE_T2V_DURATIONS, VIDEO_DURATION_OPTIONS, VIDEO_FPS_OPTIONS, PROVIDERS_WITH_END_FRAME, KLING3_DURATIONS, VIDEO_RATIOS, SEEDANCE_2_VIDEO_RATIOS, PROVIDERS_WITH_REFERENCES, V2V_DURATION_OPTIONS, V2V_RESOLUTION_OPTIONS, V2V_ALEPH_ASPECT_RATIOS, EXTEND_VIDEO_MODELS, getVideoResolutionOptions, gvpVideoResolutionOptions, gvpShownResolution, getAspectRatiosForVideoModel, getVideoModelCapabilitiesTooltip, withoutDeniedModels } from "./model-options"
+import { GENERATE_VIDEO_PRO_MAX_DURATION_FALLBACK, VIDEO_I2V_MODELS, VIDEO_T2V_MODELS, VIDEO_V2V_MODELS, VIDEO_GEN_MODELS, GVP_PROVIDERS, EVP_PROVIDERS, MOTION_TRANSFER_MODELS, VIDEO_DEPTH_MODELS, KIE_VIDEO_DURATIONS, KIE_T2V_DURATIONS, VIDEO_DURATION_OPTIONS, PROVIDERS_WITH_END_FRAME, VIDEO_RATIOS, SEEDANCE_2_VIDEO_RATIOS, PROVIDERS_WITH_REFERENCES, V2V_DURATION_OPTIONS, V2V_RESOLUTION_OPTIONS, V2V_ALEPH_ASPECT_RATIOS, EXTEND_VIDEO_MODELS, getVideoResolutionOptions, gvpVideoResolutionOptions, gvpShownResolution, getAspectRatiosForVideoModel, getVideoModelCapabilitiesTooltip, withoutDeniedModels } from "./model-options"
 import { isMenuRowWithheld } from "./model-options"
 import {
   SEEDANCE_DRAFT_FINALIZE_PROVIDER,
@@ -68,7 +61,7 @@ import { motionTransferShownSize, motionTransferSizes, motionTransferSnap } from
 import { TOPAZ_VIDEO_RESOLUTION_LABELS, VIDEO_UPSCALE_RESOLUTION_LABELS } from "@/lib/topaz-video-labels"
 import { nodeStartFrameOnlyProblem, startFrameOnlyText } from "@/lib/video-start-frame-only"
 import { nodaroTransparentRunsHere, nodaroVideoUpscaleShownMode, topazVideoQuotedTarget } from "@/lib/video-utility-estimate"
-import { isSeedance2Provider, isSeedanceVideoEditProvider, isMinimaxH3Provider, isGeminiOmniProvider, isWan3Provider, isViduQ4Provider, isMagi2Provider, isKling4Provider, isKling4FlashProvider, kling4KeyframeFrameCap, isGrokVideo15Provider, isPixverseV6MaxProvider, isLtx25Provider, videoTakesHdr, videoKeyframesMiddleCap, VIDEO_REF_LIMITS_BY_PROVIDER, defaultVideoAspectRatio, maxSegmentSecFor, supportsExtendRender, SEEDANCE_2_REF_LIMITS, VIDEO_PROMPT_MAX, getMaxVideoPromptChars, getMaxNegativePromptChars, GVP_ANCHOR_CHOICES, type GvpAnchorChoice } from "@nodaro/shared/models"
+import { isSeedance2Provider, isSeedanceVideoEditProvider, isMinimaxH3Provider, isGeminiOmniProvider, isWan3Provider, isViduQ4Provider, isMagi2Provider, isKling4Provider, isKling4FlashProvider, kling4KeyframeFrameCap, isGrokVideo15Provider, isPixverseV6MaxProvider, isLtx25Provider, videoTakesHdr, videoKeyframesMiddleCap, VIDEO_REF_LIMITS_BY_PROVIDER, defaultVideoAspectRatio, maxSegmentSecFor, supportsExtendRender, SEEDANCE_2_REF_LIMITS, VIDEO_PROMPT_MAX, getMaxVideoPromptChars, getMaxNegativePromptChars, type GvpAnchorChoice } from "@nodaro/shared/models"
 import { gvpAnchorChoicesFor } from "@nodaro/render-rules"
 import { videoToVideoProviderOf, videoSourceTrimMaxSec, extendHasSoundSwitch, isCatalogExtendProvider, isGrokExtendProvider, isPixverseExtendProvider, pricedOutputDurationSec, snapToNearestDuration, GROK_EXTEND_PROVIDER, type CatalogExtendProvider } from "@nodaro/shared/models"
 import { VIDEO_AUDIT_BUCKET_CREDITS, catalogExtendCreditId, geminiOmniExtendQuoteCreditId, grokExtendCreditId, grokExtendSeconds, grokExtendWiredSourceResolution, ltxExtendDurationSec, pixverseExtendQuality, drivingAudioMaxSec, drivingAudioMinSec, drivingAudioOf, isDrivingAudioRun } from "@nodaro/shared/credits"
@@ -78,7 +71,7 @@ import { DEFAULT_LABEL_BY_SOURCE, type ReferenceSource, type ConnectedReference 
 import { FRAME_TARGET_HANDLES, referenceModalityForHandle } from "@nodaro/shared/workflow"
 import { VIDEO_ANALYSIS_TIER_ORDER, VIDEO_ANALYSIS_TIER_LABELS, VIDEO_ANALYSIS_TIERS, VIDEO_ANALYSIS_LEGACY_MODELS, DEFAULT_VIDEO_ANALYSIS_TIER, isVideoAnalysisTier, pickableLlmModels } from "@nodaro/shared/llm-models"
 import { clampSmartCutWindow, SMART_CUT_WINDOW_MIN, SMART_CUT_WINDOW_MAX, SMART_CUT_WINDOW_DEFAULT } from "@nodaro/shared/edl"
-import { uiResolutionFill, uiDurationFill } from "@nodaro/shared/video"
+import { uiResolutionFill } from "@nodaro/shared/video"
 import { VIDEO_DEPTH_PROVIDERS, VIDEO_DEPTH_MODEL_SIZES, VIDEO_DEPTH_RESOLUTIONS, videoDepthLevers, videoDepthColormaps, resolveVideoDepthColormap, resolveVideoDepthProvider } from "@nodaro/shared/media"
 import { DEFAULT_OWN_MOTION } from "@nodaro/prompts/doctrine"
 import { resolveSeedance2Inputs } from "@nodaro/prompts/assembly"
@@ -112,7 +105,6 @@ import { usePromptEditorRefs } from "@/components/nodes/inline-node-prompt/use-p
 // lazy-imports the same module path, so both share a single on-demand chunk.
 const Kling3StudioConfig = lazyWithRetry(() => import("./kling3-studio-config").then(m => ({ default: m.Kling3StudioConfig })))
 import { AspectRatioSelector } from "./aspect-ratio-selector"
-import { CameraMotionPicker } from "@/lib/picker-ui"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Checkbox } from "@/components/ui/checkbox"
 import { ConnectedMediaList, getSourceThumbnail } from "./connected-media-list"
@@ -471,7 +463,7 @@ const MAGI_2_I2V_REFERENCE_HANDLES: ReadonlySet<string> = new Set([
   "imageReferences", "videoReferences", "audioReferences",
 ])
 
-function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapField, nodes, edges, onUpdateNode, nodeRefs, refMap, variableDisplayMode, nodeId }: ConfigProps<ImageToVideoData> & { nodeId?: string }) {
+function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapField, nodes, edges, onUpdateNode, nodeRefs, refMap, nodeId }: ConfigProps<ImageToVideoData> & { nodeId?: string }) {
   // The free-credit video limits: what the server would refuse is shown locked, with why.
   const freeVideoLimits = useFreeVideoLimits()
   const freeResLock = (r: string) => lockedVideoResolution(freeVideoLimits, (data.provider || "seedance-2-fast"), r)
@@ -3199,7 +3191,7 @@ export const TextToVideoConfig = memo(TextToVideoConfigImpl)
 //     `connectedRefImageOrder`).
 //   - Kling 3.0 dispatches to Kling3StudioConfig (same as i2v/t2v).
 // ---------------------------------------------------------------------------
-function GenerateVideoConfigImpl({ data: rawData, onUpdate: rawOnUpdate, sources, fieldMappings, onMapField, nodes, edges, onUpdateNode, variableDisplayMode, nodeId }: ConfigProps<GenerateVideoNodeData> & { nodeId?: string }) {
+function GenerateVideoConfigImpl({ data: rawData, onUpdate: rawOnUpdate, sources, fieldMappings, onMapField, nodes, edges, onUpdateNode, nodeId }: ConfigProps<GenerateVideoNodeData> & { nodeId?: string }) {
   // The free-credit video limits: what the server would refuse is shown locked, with why.
   const freeVideoLimits = useFreeVideoLimits()
   const freeResLock = (r: string) => lockedVideoResolution(freeVideoLimits, currentProvider, r)

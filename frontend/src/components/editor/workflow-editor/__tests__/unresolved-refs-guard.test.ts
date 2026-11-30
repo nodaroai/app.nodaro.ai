@@ -45,7 +45,7 @@ const mockToastError = vi.fn()
 const mockToastSuccess = vi.fn()
 const mockToastInfo = vi.fn()
 const mockResolveNodeInputs = vi.fn()
-const mockExtractNodeOutput = vi.fn()
+const mockExtractNodeOutput = vi.fn<typeof Graph.extractNodeOutput>()
 const mockCollectMediaAssets = vi.fn()
 const mockBuildAutoComposition = vi.fn()
 const mockCollectAncestorRefs = vi.fn()
@@ -80,9 +80,9 @@ const mockTextToAudioApi = vi.fn()
 const mockTranscribeApi = vi.fn()
 const mockGetJobStatus = vi.fn()
 const mockLlmChatStream = vi.fn()
-let mockNodes: any[] = []
-let mockEdges: any[] = []
-let mockCharacterDefinitions: any[] = []
+let mockNodes: WorkflowNode[] = []
+let mockEdges: WorkflowEdge[] = []
+let mockCharacterDefinitions: CharacterDefinition[] = []
 
 // ---------------------------------------------------------------------------
 // Mocks
@@ -197,7 +197,7 @@ vi.mock("../node-input-resolver", () => ({
 }))
 
 vi.mock("../execution-graph", () => ({
-  extractNodeOutput: (...args: unknown[]) => mockExtractNodeOutput(...args),
+  extractNodeOutput: (...args: Parameters<typeof Graph.extractNodeOutput>) => mockExtractNodeOutput(...args),
   detectPreviewItemType: (_nodeType: string, value?: string) => {
     if (!value) return "text"
     if (/\.(png|jpe?g|gif|webp|svg|bmp)$/i.test(value)) return "image"
@@ -279,35 +279,19 @@ vi.mock("../types", () => ({
 // ---------------------------------------------------------------------------
 
 import { executeNode } from "../execute-node"
+import type { CharacterDefinition, SceneNodeType, WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import type * as Graph from "../execution-graph"
+import { workflowNode } from "@/test-utils/typed-mocks"
+import { executionContext } from "@/test-utils/typed-mocks-workflow-editor"
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-function makeCtx(overrides: any = {}) {
-  return {
-    userId: "u1",
-    projectId: "p1",
-    trackInterval: (i: any) => i,
-    untrackInterval: vi.fn(),
-    save: vi.fn(),
-    setIsRunning: vi.fn(),
-    isWorkflowStale: () => false,
-    isStorageError: () => false,
-    setShowStorageExceeded: vi.fn(),
-    setStorageExceededData: vi.fn(),
-    setShowInsufficientCredits: vi.fn(),
-    ...overrides,
-  } as any
-}
+const makeCtx = executionContext
 
-function makeNode(type: string, data: any = {}) {
-  return {
-    id: "n1",
-    type,
-    position: { x: 0, y: 0 },
-    data: { label: type, ...data },
-  } as any
+function makeNode(type: SceneNodeType, data: Record<string, unknown> = {}): WorkflowNode {
+  return workflowNode("n1", type, data)
 }
 
 // ---------------------------------------------------------------------------
@@ -343,16 +327,16 @@ function hero(data: Record<string, unknown> = {}) {
  *  source is in the GRAPH but (by default) produced nothing —
  *  `mockExtractNodeOutput` returns undefined — which is exactly the shape the
  *  orchestrator leaves behind for a blank optional input. */
-function seed(consumer: any, notesData: Record<string, unknown> = EMPTY_NOTES) {
+function seed(consumer: WorkflowNode, notesData: Record<string, unknown> = EMPTY_NOTES) {
   mockNodes = [
     consumer,
-    { id: "t-1", type: "text-prompt", position: { x: 0, y: 0 }, data: notesData },
+    workflowNode("t-1", "text-prompt", notesData),
   ]
   mockEdges = [{ id: "e1", source: "t-1", target: "n1" }]
 }
 
 /** Run the node to completion and return the prompt that reached the API. */
-async function promptSentFor(consumer: any, inputs: Record<string, unknown> = {}, override?: string) {
+async function promptSentFor(consumer: WorkflowNode, inputs: Record<string, unknown> = {}, override?: string) {
   mockResolveNodeInputs.mockReturnValue(inputs)
   mockPollJobWithNodeUpdate.mockResolvedValue(undefined)
   await executeNode(consumer, makeCtx(), override)
@@ -363,7 +347,7 @@ async function promptSentFor(consumer: any, inputs: Record<string, unknown> = {}
 }
 
 /** Start a run that is expected to refuse; the caller asserts on the promise. */
-function runExpectingRefusal(consumer: any, inputs: Record<string, unknown> = {}) {
+function runExpectingRefusal(consumer: WorkflowNode, inputs: Record<string, unknown> = {}) {
   mockResolveNodeInputs.mockReturnValue(inputs)
   const promise = executeNode(consumer, makeCtx())
   promise.catch(() => {})
@@ -419,7 +403,7 @@ describe("unresolved {Label} guard (single-node engine)", () => {
     // `mockImplementationOnce`, not `mockImplementation`: vi.clearAllMocks()
     // clears call history but NOT implementations, and a drift detector must
     // not be order-dependent on a leaked one.
-    mockExtractNodeOutput.mockImplementationOnce((node: any) => node?.data?.text)
+    mockExtractNodeOutput.mockImplementationOnce((node) => (typeof node.data.text === "string" ? node.data.text : undefined))
     expect(await promptSentFor(n)).toBe("a sunset scene")
   })
 
@@ -610,7 +594,8 @@ describe("generate-video re-type recursion: mapping-injected prompt survives as 
     })
     mockNodes = [
       n,
-      { id: "src-1", type: "generate-text", position: { x: 0, y: 0 }, data: { label: "Draft" } },
+      // A Generate Text node, whose type is llm-chat.
+      { id: "src-1", type: "llm-chat", position: { x: 0, y: 0 }, data: { label: "Draft" } },
     ]
     mockEdges = []
     mockResolveNodeInputs.mockReturnValue({})
@@ -632,7 +617,8 @@ describe("generate-video re-type recursion: mapping-injected prompt survives as 
     })
     mockNodes = [
       n,
-      { id: "src-1", type: "generate-text", position: { x: 0, y: 0 }, data: { label: "Draft" } },
+      // A Generate Text node, whose type is llm-chat.
+      { id: "src-1", type: "llm-chat", position: { x: 0, y: 0 }, data: { label: "Draft" } },
     ]
     mockEdges = []
     mockResolveNodeInputs.mockReturnValue({})
@@ -662,7 +648,7 @@ describe("llm-chat: wired data is never refused", () => {
   function chat(data: Record<string, unknown> = {}) {
     return makeNode("llm-chat", { label: "Writer", ...data })
   }
-  async function userInputSentFor(n: any, inputs: Record<string, unknown> = {}) {
+  async function userInputSentFor(n: WorkflowNode, inputs: Record<string, unknown> = {}) {
     mockResolveNodeInputs.mockReturnValue(inputs)
     mockLlmChatStream.mockResolvedValue({ generatedText: "ok", jobId: "j1" })
     await executeNode(n, makeCtx())
@@ -671,7 +657,8 @@ describe("llm-chat: wired data is never refused", () => {
 
   it("wired JSON from an upstream node runs and reaches the model verbatim", async () => {
     const n = chat({})
-    mockNodes = [n, { id: "t-1", type: "generate-text", position: { x: 0, y: 0 }, data: { label: "Draft" } }]
+    // The upstream Draft is a Generate Text node, whose type is llm-chat.
+    mockNodes = [n, { id: "t-1", type: "llm-chat", position: { x: 0, y: 0 }, data: { label: "Draft" } }]
     mockEdges = [{ id: "e1", source: "t-1", target: "n1" }]
     const json = '{"shot": "wide", "beats": ["a", "b"]}'
     expect(await userInputSentFor(n, { prompt: json })).toBe(json)

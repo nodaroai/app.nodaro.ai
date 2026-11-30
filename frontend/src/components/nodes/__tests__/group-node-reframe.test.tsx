@@ -5,9 +5,14 @@
  */
 import { describe, it, expect, vi, afterEach } from "vitest"
 import { render, screen } from "@testing-library/react"
+import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
+import { nodeProps, workflowEdge, workflowNode } from "@/test-utils/typed-mocks"
 import { GroupNode } from "../group-node"
 import { planReframeMacro } from "@/lib/reframe-macro"
 import { priceFingerprint } from "../macro-group-estimate"
+
+const { workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
 
 vi.mock("@xyflow/react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@xyflow/react")>()
@@ -34,14 +39,22 @@ vi.mock("@/hooks/use-model-credit-cost", () => ({
   prefetchModelCreditCosts: async () => {},
 }))
 
-let mockNodes: any[] = []
-let mockEdges: any[] = []
-vi.mock("@/hooks/use-workflow-store", () => {
-  const state = () => ({ nodes: mockNodes, edges: mockEdges, updateNodeData: vi.fn(), deleteEdge: vi.fn() })
-  const useWorkflowStore: any = (selector: any) => selector(state())
-  useWorkflowStore.getState = state
-  return { useWorkflowStore }
-})
+let mockNodes: WorkflowNode[] = []
+let mockEdges: WorkflowEdge[] = []
+vi.mock("@/hooks/use-workflow-store", () => ({
+  // Getters: the factory runs before this file's own declarations, and each
+  // test swaps the arrays.
+  useWorkflowStore: workflowStore({
+    get nodes() {
+      return mockNodes
+    },
+    get edges() {
+      return mockEdges
+    },
+    updateNodeData: vi.fn<WorkflowState["updateNodeData"]>(),
+    deleteEdge: vi.fn<WorkflowState["deleteEdge"]>(),
+  }),
+}))
 
 afterEach(() => {
   credits.on = true
@@ -50,7 +63,7 @@ afterEach(() => {
 
 function reframe(withVideo: boolean) {
   const plan = planReframeMacro(
-    { nodes: [{ id: "up", type: "upload-video", position: { x: 0, y: 0 }, data: { label: "V" } } as any], edges: [] },
+    { nodes: [workflowNode("up", "upload-video", { label: "V" })], edges: [] },
     {
       position: { x: 500, y: 0 },
       ids: { group: "g", transcribe: "t", frames: "f", view: "v" },
@@ -60,10 +73,10 @@ function reframe(withVideo: boolean) {
   )
   mockNodes = plan.nodes
   mockEdges = plan.edges
-  return plan.nodes.find((n: any) => n.type === "group")!
+  return plan.nodes.find((n) => n.type === "group")!
 }
 
-const renderGroup = (node: any) => render(<GroupNode {...({ id: node.id, data: node.data, selected: false } as any)} />)
+const renderGroup = (node: WorkflowNode) => render(<GroupNode {...nodeProps({ id: node.id, type: node.type, data: node.data })} />)
 
 describe("a Reframe group", () => {
   it("says 'Wire a video' while no video is wired into its nodes", () => {
@@ -97,7 +110,7 @@ describe("a Reframe group", () => {
 
 describe("a plain group", () => {
   it("shows neither the badge nor an estimate", () => {
-    mockNodes = [{ id: "pg", type: "group", position: { x: 0, y: 0 }, data: { label: "Mine" } }]
+    mockNodes = [workflowNode("pg", "group", { label: "Mine" })]
     mockEdges = []
     renderGroup(mockNodes[0])
     expect(screen.queryByTestId("reframe-wire-video")).toBeNull()
@@ -109,7 +122,7 @@ describe("the estimate chip re-renders only when the group's price could change"
   it("ignores an unrelated node moving or changing, and sees a child's setting or a new wire", () => {
     reframe(true)
     const base = priceFingerprint("g", mockNodes, mockEdges)
-    const other = { id: "o", type: "text-prompt", position: { x: 0, y: 0 }, data: { label: "x" } }
+    const other = workflowNode("o", "text-prompt", { label: "x" })
     expect(priceFingerprint("g", [...mockNodes, other], mockEdges)).toBe(base)
     expect(priceFingerprint("g", mockNodes.map((n) => (n.id === "up" ? { ...n, position: { x: 9, y: 9 } } : n)), mockEdges)).toBe(base)
     expect(priceFingerprint("g", mockNodes.map((n) => (n.id === "v" ? { ...n, data: { ...n.data, quality: "proxy" } } : n)), mockEdges)).not.toBe(base)
@@ -122,23 +135,23 @@ describe("the estimate chip re-renders only when the group's price could change"
     // deep -> mid -> up -> (the group's three inputs): a Trim's settings, or an Upload's
     // saved length two hops up, move the render's price just as much.
     reframe(true)
-    const deep = { id: "deep", type: "upload-video", position: { x: 0, y: 0 }, data: { label: "Deep" } }
-    const mid = { id: "mid", type: "trim-video", position: { x: 0, y: 0 }, data: { label: "Mid" } }
+    const deep = workflowNode("deep", "upload-video", { label: "Deep" })
+    const mid = workflowNode("mid", "trim-video", { label: "Mid" })
     const nodes = [...mockNodes, deep, mid]
-    const edges = [...mockEdges, { id: "d-m", source: "deep", target: "mid", sourceHandle: "video", targetHandle: "video" }, { id: "m-u", source: "mid", target: "up", sourceHandle: "video", targetHandle: "video" }]
+    const edges = [...mockEdges, workflowEdge("deep", "mid", { id: "d-m", sourceHandle: "video", targetHandle: "video" }), workflowEdge("mid", "up", { id: "m-u", sourceHandle: "video", targetHandle: "video" })]
     const base = priceFingerprint("g", nodes, edges)
     expect(priceFingerprint("g", nodes.map((n) => (n.id === "deep" ? { ...n, data: { ...n.data, durationSec: 90 } } : n)), edges)).not.toBe(base)
     expect(priceFingerprint("g", nodes.map((n) => (n.id === "mid" ? { ...n, data: { ...n.data, endTime: 5 } } : n)), edges)).not.toBe(base)
     expect(priceFingerprint("g", nodes, edges.filter((e) => e.id !== "d-m"))).not.toBe(base)
     // Still blind to what is not upstream, and to a move.
-    const stray = { id: "stray", type: "upload-video", position: { x: 0, y: 0 }, data: { label: "S" } }
-    expect(priceFingerprint("g", [...nodes, stray], [...edges, { id: "s-x", source: "stray", target: "other", sourceHandle: "video", targetHandle: "video" }])).toBe(base)
+    const stray = workflowNode("stray", "upload-video", { label: "S" })
+    expect(priceFingerprint("g", [...nodes, stray], [...edges, workflowEdge("stray", "other", { id: "s-x", sourceHandle: "video", targetHandle: "video" })])).toBe(base)
     expect(priceFingerprint("g", nodes.map((n) => (n.id === "deep" ? { ...n, position: { x: 7, y: 7 } } : n)), edges)).toBe(base)
   })
 
   it("terminates on a cycle upstream", () => {
     reframe(true)
-    const edges = [...mockEdges, { id: "loop", source: "up", target: "up", sourceHandle: "video", targetHandle: "video" }]
+    const edges = [...mockEdges, workflowEdge("up", "up", { id: "loop", sourceHandle: "video", targetHandle: "video" })]
     expect(() => priceFingerprint("g", mockNodes, edges)).not.toThrow()
   })
 

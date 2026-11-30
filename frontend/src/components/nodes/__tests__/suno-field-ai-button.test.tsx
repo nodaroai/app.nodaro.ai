@@ -1,5 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from "vitest"
 import { render, screen, fireEvent } from "@testing-library/react"
+import type { ComponentProps } from "react"
+import type * as PromptHelperButtonModule from "@/components/editor/config-panels/prompt-helper-button"
+import { workflowEdge, workflowNode } from "@/test-utils/typed-mocks"
 import { SunoFieldAiButton } from "../suno-field-ai-button"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 
@@ -9,7 +12,7 @@ import { useWorkflowStore } from "@/hooks/use-workflow-store"
 // real LLM wizard dialog. The real PromptHelperButton (credit gating, dialog) is
 // covered by its own tests; here we only verify the wrapper's per-field wiring.
 vi.mock("@/components/editor/config-panels/prompt-helper-button", () => ({
-  PromptHelperButton: ({ nodeType, currentPrompt, onAccept }: any) => (
+  PromptHelperButton: ({ nodeType, currentPrompt, onAccept }: ComponentProps<typeof PromptHelperButtonModule.PromptHelperButton>) => (
     <button
       type="button"
       aria-label="Generate with AI"
@@ -24,16 +27,9 @@ vi.mock("@/components/editor/config-panels/prompt-helper-button", () => ({
 
 function seed(data: Record<string, unknown>) {
   useWorkflowStore.setState({
-    nodes: [
-      {
-        id: "n1",
-        type: "suno-generate",
-        position: { x: 0, y: 0 },
-        data: { label: "S", model: "V5", ...data },
-      },
-    ] as any,
+    nodes: [workflowNode("n1", "suno-generate", { label: "S", model: "V5", ...data })],
     edges: [],
-  } as any)
+  })
 }
 
 const nodeData = () =>
@@ -58,11 +54,9 @@ describe("SunoFieldAiButton", () => {
     // `field-<field>` edge, not `fieldMappings`. The AI button must hide then too,
     // matching SunoField's read-only — else it wastes credits on an overridden write.
     useWorkflowStore.setState({
-      nodes: [
-        { id: "n1", type: "suno-generate", position: { x: 0, y: 0 }, data: { label: "S", model: "V5" } },
-      ] as any,
-      edges: [{ id: "e1", source: "t1", target: "n1", targetHandle: "field-style" }] as any,
-    } as any)
+      nodes: [workflowNode("n1", "suno-generate", { label: "S", model: "V5" })],
+      edges: [workflowEdge("t1", "n1", { id: "e1", targetHandle: "field-style" })],
+    })
     const { container } = render(<SunoFieldAiButton nodeId="n1" field="style" />)
     expect(container.querySelector("button")).toBeNull()
   })

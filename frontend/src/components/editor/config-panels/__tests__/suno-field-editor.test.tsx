@@ -1,12 +1,17 @@
 import { describe, it, expect, vi } from "vitest"
+import type { ComponentProps } from "react"
 import { render, screen, fireEvent } from "@testing-library/react"
 import { SUNO_FIELD_EDIT_META, SunoFieldEditor } from "../suno-field-editor"
+import type { SunoGenerateData } from "@/types/nodes"
 
+// The editor's data is a Suno Generate node's; `prompt` and `fieldMappings` at
+// that node's defaults (the editor reads neither).
+const data: SunoGenerateData = { model: "V5", label: "S", prompt: "", fieldMappings: {} }
 // variableDisplayMode is "raw" (not the brief's placeholder "chip"): "raw" is the
 // only valid VariableDisplayMode ("raw"|"annotated"|"resolved") AND the only mode
 // under which TagTextarea renders its editable <Textarea> (with placeholder) rather
 // than the read-only formatted view — exactly what the style assertion below needs.
-const baseProps = { data: { model: "V5", label: "S" } as any, nodeRefs: [], refMap: new Map(), variableDisplayMode: "raw" as const }
+const baseProps = { data, nodeRefs: [], refMap: new Map<string, string>(), variableDisplayMode: "raw" as const }
 
 describe("SUNO_FIELD_EDIT_META", () => {
   it("covers the 4 secondary fields with correct caps/kinds", () => {
@@ -22,7 +27,7 @@ describe("SUNO_FIELD_EDIT_META", () => {
 
 describe("SunoFieldEditor", () => {
   it("renders an <input> for title and writes the field", () => {
-    const onUpdate = vi.fn()
+    const onUpdate = vi.fn<ComponentProps<typeof SunoFieldEditor>["onUpdate"]>()
     render(<SunoFieldEditor meta={SUNO_FIELD_EDIT_META().title} onUpdate={onUpdate} {...baseProps} />)
     const input = screen.getByPlaceholderText(SUNO_FIELD_EDIT_META().title.placeholder)
     fireEvent.change(input, { target: { value: "My Song" } })

@@ -154,7 +154,7 @@ function StickyNoteNodeComponent({ id, data, selected }: NodeProps) {
 
       {/* Floating toolbar above node */}
       <NodeToolbar isVisible={selected || isHovered} position={Position.Top} offset={0}>
-        <div
+        <div role="presentation"
           className="flex items-center gap-1 px-2 py-1.5 rounded-xl shadow-xl backdrop-blur-sm flex-wrap border node-menu-surface"
           onClick={(e) => e.stopPropagation()}
           onMouseDown={(e) => e.stopPropagation()}

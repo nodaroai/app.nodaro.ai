@@ -13,10 +13,19 @@ vi.mock("@nodaro/render-rules", async (importOriginal) => {
 })
 
 import { render, screen, cleanup } from "@testing-library/react"
+import type { ComponentProps } from "react"
+import type * as BaseNodeModule from "../base-node"
+import type * as HandleWithPopoverModule from "../handle-with-popover"
+import type * as NodeQuickStripModule from "../node-quick-strip"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
+import type { GeneratedResult, SpeakerViewData, WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { dataFactory, nodeProps, workflowNode } from "@/test-utils/typed-mocks"
+
+const { workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
 
 const { store, strip } = vi.hoisted(() => ({
-  store: { nodes: [] as unknown[], edges: [] as unknown[], updateNodeData: vi.fn() },
-  strip: { props: undefined as undefined | Record<string, unknown> },
+  store: { nodes: [] as WorkflowNode[], edges: [] as WorkflowEdge[], updateNodeData: vi.fn<WorkflowState["updateNodeData"]>() },
+  strip: { props: undefined as undefined | ComponentProps<typeof NodeQuickStripModule.NodeQuickStrip> },
 }))
 
 vi.mock("@xyflow/react", () => ({
@@ -28,13 +37,13 @@ vi.mock("@xyflow/react", () => ({
   useUpdateNodeInternals: vi.fn(() => () => {}),
   useConnection: vi.fn(() => ({ inProgress: false, fromHandle: null, fromNode: null })),
 }))
-vi.mock("../base-node", () => ({ BaseNode: ({ children, topToolbarContent }: any) => <div data-testid="base-node">{topToolbarContent}{children}</div> }))
-vi.mock("../handle-with-popover", () => ({ HandleWithPopover: ({ handleId, type }: any) => <i data-testid={`handle-${type}-${handleId}`} />, HANDLE_COLORS: { video: "#000", audio: "#000" } }))
-vi.mock("../node-quick-strip", () => ({ NodeQuickStrip: (props: Record<string, unknown>) => { strip.props = props; return null } }))
+vi.mock("../base-node", () => ({ BaseNode: ({ children, topToolbarContent }: ComponentProps<typeof BaseNodeModule.BaseNode>) => <div data-testid="base-node">{topToolbarContent}{children}</div> }))
+vi.mock("../handle-with-popover", () => ({ HandleWithPopover: ({ handleId, type }: ComponentProps<typeof HandleWithPopoverModule.HandleWithPopover>) => <i data-testid={`handle-${type}-${handleId}`} />, HANDLE_COLORS: { video: "#000", audio: "#000" } }))
+vi.mock("../node-quick-strip", () => ({ NodeQuickStrip: (props: ComponentProps<typeof NodeQuickStripModule.NodeQuickStrip>) => { strip.props = props; return null } }))
 vi.mock("../editable-node-label", () => ({ EditableNodeLabel: () => null }))
 vi.mock("../node-job-progress", () => ({ NodeJobProgress: () => <span>progress</span> }))
 vi.mock("lucide-react", () => new Proxy({}, { get: (_t, prop) => (typeof prop === "string" && prop !== "then" ? () => null : undefined), has: () => true }))
-vi.mock("@/hooks/use-workflow-store", () => ({ useWorkflowStore: (selector: any) => selector(store) }))
+vi.mock("@/hooks/use-workflow-store", () => ({ useWorkflowStore: workflowStore(store) }))
 vi.mock("@/hooks/use-render-node-credits", () => ({ useRenderNodeCredits: () => 42 }))
 vi.mock("@/hooks/use-result-aspect-ratio", () => ({ useResultAspectRatio: () => ({ aspectRatio: undefined, onLoadDimensions: () => {} }) }))
 
@@ -44,15 +53,21 @@ import { translate } from "@/lib/i18n"
 const src = (id: string) => ({ id, url: `https://x/${id}.mp4`, kind: "video" })
 const seg = (id: string, inS: number, video: string, speaker?: string) => ({ id, inMs: inS * 1000, outMs: (inS + 5) * 1000, video, ...(speaker ? { speaker } : {}) })
 const EDL = { version: 1, clock: "master", sources: [src("a"), src("b")], segments: [seg("s0", 0, "a", "Host"), seg("s1", 5, "b", "Guest")] }
-const take = (url: string, quality?: "proxy" | "final") => ({ url, jobId: url, timestamp: "t", ...(quality ? { quality } : {}) })
+const take = (url: string, quality?: "proxy" | "final"): GeneratedResult => ({ url, jobId: url, timestamp: "t", ...(quality ? { quality } : {}) })
 const t = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate("en", key, vars)
 
 function wire(edl: unknown) {
-  store.nodes = [{ id: "plan", type: "edit-plan", data: { generatedJson: edl } }, { id: "sv", type: "speaker-view", data: {} }]
+  store.nodes = [workflowNode("plan", "edit-plan", { generatedJson: edl }), workflowNode("sv", "speaker-view")]
   store.edges = [{ id: "e", source: "plan", target: "sv", targetHandle: "edl" }]
 }
-function renderNode(data: Record<string, unknown> = {}) {
-  return render(<SpeakerViewNode {...({ id: "sv", data: { label: "Speaker View", ...data }, selected: false } as any)} />)
+const speakerViewData = dataFactory<SpeakerViewData>({
+  label: "Speaker View",
+  // required by SpeakerViewData, absent from this test's defaults (the node's defaultData has `{}`)
+  fieldMappings: {},
+})
+
+function renderNode(data: Partial<SpeakerViewData> = {}) {
+  return render(<SpeakerViewNode {...nodeProps({ id: "sv", type: "speaker-view", data: speakerViewData(data) })} />)
 }
 
 afterEach(() => { cleanup(); store.nodes = []; store.edges = []; strip.props = undefined; store.updateNodeData.mockClear() })
@@ -64,7 +79,7 @@ describe("SpeakerViewNode", () => {
   })
 
   it("a video wired whose producer has not run: says that producer has not run, not 'wire an input' and not a summary of an invented clip", () => {
-    store.nodes = [{ id: "gen", type: "generate-video", data: { label: "Generate Video" } }, { id: "sv", type: "speaker-view", data: {} }]
+    store.nodes = [workflowNode("gen", "generate-video", { label: "Generate Video" }), workflowNode("sv", "speaker-view")]
     store.edges = [{ id: "e", source: "gen", target: "sv", targetHandle: "video" }]
     renderNode()
     expect(screen.getByTestId("speaker-view-waiting").textContent).toBe(t("speakerView.state.notRun", { producer: "Generate Video" }))
@@ -167,7 +182,7 @@ describe("SpeakerViewNode", () => {
 describe("SpeakerViewNode: face tracks", () => {
   const wireTracks = () => {
     wire(EDL)
-    store.nodes = [...store.nodes, { id: "sf", type: "speaker-frames", data: {} }]
+    store.nodes = [...store.nodes, workflowNode("sf", "speaker-frames")]
     store.edges = [...store.edges, { id: "e3", source: "sf", sourceHandle: "tracks", target: "sv", targetHandle: "tracks" }]
   }
 

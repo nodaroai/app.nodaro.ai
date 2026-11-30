@@ -157,6 +157,12 @@ export const ENTRY_BY_LINK: readonly string[] = [
   "site-analytics",
   // The acquisition funnel (admin-only).
   "journey-funnel",
+  // The customer numbers and the weekly summary — admin-only, where credits exist.
+  "numbers",
+  "weekly",
+  "weekly/:week",
+  "weekly/:week/people",
+  "weekly/:week/runs",
   "subscriptions",
   "llm-models",
   "node-defaults",
@@ -165,6 +171,8 @@ export const ENTRY_BY_LINK: readonly string[] = [
   "tutorials",
   "stuck-pipelines",
   "organizations",
+  // One organization as a customer (admin-only, Cloud).
+  "organizations/:id",
   "client-apps",
   "app-reports",
   // Complaints — admin-only: the queue the public complaints form fills, and one case.

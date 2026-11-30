@@ -52,6 +52,7 @@ export function ImageSourceEmpty({ onUploaded, onOpenSettings, onUseCatalog }: I
         </button>
       </div>
 
+      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- not a control: the click only keeps the node from taking it; the file input inside is the control */}
       <label
         className={cn(
           "nodrag nopan flex-1 min-h-0 flex flex-col items-center justify-center gap-1.5 text-center px-6",

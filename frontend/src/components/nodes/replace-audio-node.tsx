@@ -243,7 +243,7 @@ function ReplaceAudioNodeComponent({ id, data, selected }: NodeProps) {
         </button>
       )}
       {hasResult && showTracks && tracks.length > 0 && (
-        <div
+        <div role="presentation"
           className="absolute left-2 right-2 bottom-11 z-20 flex flex-col gap-1.5 rounded-md bg-black/70 backdrop-blur-sm p-2 nodrag nopan nowheel"
           onClick={(e) => e.stopPropagation()}
           data-testid="replace-audio-tracks"

@@ -193,6 +193,8 @@ const PUBLIC_ROUTE_READS: Readonly<Record<string, Read>> = {
   "GET /.well-known/oauth-authorization-server/mcp": DISCOVERY,
   "POST /mcp": none("the MCP transport (bearer checked by the route); its tools' public scopes are classified in MCP_PUBLIC_SCOPES"),
   "GET /mcp": none("the MCP transport (bearer checked by the route); its tools' public scopes are classified in MCP_PUBLIC_SCOPES"),
+  "POST /v1/admin/mcp": none("the customer numbers for an admin's assistant (a numbers key checked by the route): counts and ids, no output of anybody"),
+  "GET /v1/admin/mcp": none("the customer numbers for an admin's assistant (a numbers key checked by the route): answers 405"),
   // MCP by path (`mcp.byPath`, at its default path): public only while a deployment turns the mode on.
   "POST /v1/mcp": none("the MCP transport served by path (bearer checked by the route); its tools' public scopes are classified in MCP_PUBLIC_SCOPES"),
   "GET /v1/mcp": none("the MCP transport served by path (bearer checked by the route); its tools' public scopes are classified in MCP_PUBLIC_SCOPES"),

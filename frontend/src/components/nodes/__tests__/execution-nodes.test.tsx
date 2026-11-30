@@ -1,5 +1,16 @@
 import { describe, it, expect, vi } from "vitest"
 import { render, screen } from "@testing-library/react"
+import type { ComponentProps, ComponentType, ReactNode } from "react"
+import type * as XyFlow from "@xyflow/react"
+import type { NodeProps } from "@xyflow/react"
+import type * as BaseNodeModule from "../base-node"
+import type * as RunNodeButtonModule from "../run-node-button"
+import type * as CachedImageModule from "@/components/ui/cached-image"
+import type * as SelectUi from "@/components/ui/select"
+import type { SceneNodeType } from "@/types/nodes"
+import { nodeProps } from "@/test-utils/typed-mocks"
+
+const { workflowStoreSplit } = await vi.hoisted(() => import("@/test-utils/typed-mocks-nodes"))
 
 // ---------------------------------------------------------------------------
 // Mocks — all declared before component imports
@@ -9,11 +20,11 @@ vi.mock("@xyflow/react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@xyflow/react")>()
   return {
     ...actual,
-    Handle: ({ type, position, id, "aria-label": ariaLabel }: any) => (
+    Handle: ({ type, position, id, "aria-label": ariaLabel }: ComponentProps<typeof XyFlow.Handle>) => (
       <div data-testid={`handle-${id}`} data-type={type} data-position={position} aria-label={ariaLabel} />
     ),
     NodeResizer: () => null,
-    NodeToolbar: ({ children }: any) => <div data-testid="node-toolbar">{children}</div>,
+    NodeToolbar: ({ children }: ComponentProps<typeof XyFlow.NodeToolbar>) => <div data-testid="node-toolbar">{children}</div>,
     useStore: vi.fn(() => 1),
     useNodeId: vi.fn(() => "test-node"),
     useReactFlow: vi.fn(() => ({ getNodes: vi.fn(() => []), getEdges: vi.fn(() => []), setNodes: vi.fn(), setEdges: vi.fn() })),
@@ -23,7 +34,7 @@ vi.mock("@xyflow/react", async (importOriginal) => {
 })
 
 vi.mock("../base-node", () => ({
-  BaseNode: ({ children, label, category, credits, id, isRunning }: any) => (
+  BaseNode: ({ children, label, category, credits, id, isRunning }: ComponentProps<typeof BaseNodeModule.BaseNode>) => (
     <div
       data-testid="base-node"
       data-label={label}
@@ -43,30 +54,29 @@ vi.mock("lucide-react", async (importOriginal) => {
 })
 
 vi.mock("../run-node-button", () => ({
-  RunNodeButton: (props: any) => (
-    <div data-testid="run-node-button" data-credits={props.credits} />
+  RunNodeButton: ({ credits }: ComponentProps<typeof RunNodeButtonModule.RunNodeButton>) => (
+    <div data-testid="run-node-button" data-credits={credits} />
   ),
 }))
 
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: Object.assign(
-    (selector: any) =>
-      selector({
-        updateNodeData: () => {},
-        runSingleNode: () => {},
-        selectNode: () => {},
-        duplicateNode: () => {},
-        newNodeIds: new Set(),
-        clearNewNode: () => {},
-        nodes: [],
-        edges: [],
-        characterDefinitions: [],
-        addCharacterDefinition: () => {},
-        autoOpenEditorNodeId: null,
-        setAutoOpenEditorNodeId: () => {},
-        videoAutoplay: false,
-      }),
-    { getState: () => ({ nodes: [], edges: [] }) },
+  useWorkflowStore: workflowStoreSplit(
+    {
+      updateNodeData: () => {},
+      runSingleNode: () => {},
+      selectNode: () => {},
+      duplicateNode: () => {},
+      newNodeIds: new Set<string>(),
+      clearNewNode: () => {},
+      nodes: [],
+      edges: [],
+      characterDefinitions: [],
+      addCharacterDefinition: () => {},
+      autoOpenEditorNodeId: null,
+      setAutoOpenEditorNodeId: () => {},
+      videoAutoplay: false,
+    },
+    { nodes: [], edges: [] },
   ),
 }))
 
@@ -100,8 +110,8 @@ vi.mock("@/components/ui/delete-confirmation-dialog", () => ({
 }))
 
 vi.mock("@/components/ui/cached-image", () => ({
-  CachedImage: (props: any) => (
-    <img data-testid="cached-image" src={props.src} alt={props.alt} />
+  CachedImage: ({ src, alt }: ComponentProps<typeof CachedImageModule.CachedImage>) => (
+    <img data-testid="cached-image" src={src} alt={alt} />
   ),
 }))
 
@@ -150,15 +160,15 @@ vi.mock("sonner", () => ({
 
 vi.mock("react-dom", async () => {
   const actual = await vi.importActual("react-dom")
-  return { ...actual, createPortal: (node: any) => node }
+  return { ...actual, createPortal: (node: ReactNode) => node }
 })
 
 vi.mock("@/components/ui/select", () => ({
-  Select: ({ children }: any) => <div>{children}</div>,
-  SelectTrigger: ({ children }: any) => <div>{children}</div>,
+  Select: ({ children }: ComponentProps<typeof SelectUi.Select>) => <div>{children}</div>,
+  SelectTrigger: ({ children }: ComponentProps<typeof SelectUi.SelectTrigger>) => <div>{children}</div>,
   SelectValue: () => null,
-  SelectContent: ({ children }: any) => <div>{children}</div>,
-  SelectItem: ({ children }: any) => <div>{children}</div>,
+  SelectContent: ({ children }: ComponentProps<typeof SelectUi.SelectContent>) => <div>{children}</div>,
+  SelectItem: ({ children }: ComponentProps<typeof SelectUi.SelectItem>) => <div>{children}</div>,
 }))
 
 // ---------------------------------------------------------------------------
@@ -207,53 +217,61 @@ import { RenderVideoNode } from "../render-video-node"
 // Test config
 // ---------------------------------------------------------------------------
 
+/**
+ * The node type a component renders. Edit Image and Image to Image are
+ * retired types: SceneNodeType no longer lists them and no node type renders
+ * their components, which this file still covers.
+ */
+type TestedNodeType = SceneNodeType | "edit-image" | "image-to-image"
+
 interface NodeTestConfig {
   name: string
-  Component: React.ComponentType<any>
-  defaultData: Record<string, unknown>
+  Component: ComponentType<NodeProps>
+  nodeType: TestedNodeType
+  defaultData: { label: string } & Record<string, unknown>
   expectedCategory: string
   skipIdlePlaceholder?: boolean
   skipFailedText?: boolean
 }
 
 const NODES: NodeTestConfig[] = [
-  { name: "GenerateImageNode", Component: GenerateImageNode, expectedCategory: "ai", defaultData: { label: "Generate Image", provider: "nano-banana-pro", aspectRatio: "1:1" }, skipIdlePlaceholder: true },
-  { name: "EditImageNode", Component: EditImageNode, expectedCategory: "ai", defaultData: { label: "Edit Image", provider: "recraft-upscale" }, skipIdlePlaceholder: true, skipFailedText: true },
-  { name: "ImageToImageNode", Component: ImageToImageNode, expectedCategory: "ai", defaultData: { label: "Image to Image", provider: "nano-banana" }, skipIdlePlaceholder: true, skipFailedText: true },
-  { name: "VideoToVideoNode", Component: VideoToVideoNode, expectedCategory: "ai", defaultData: { label: "Video to Video", provider: "wan" }, skipIdlePlaceholder: true, skipFailedText: true },
-  { name: "TextToSpeechNode", Component: TextToSpeechNode, expectedCategory: "ai", defaultData: { label: "Text to Speech", provider: "elevenlabs-turbo", voiceId: "test" } },
-  { name: "GenerateMusicNode", Component: GenerateMusicNode, expectedCategory: "ai", defaultData: { label: "Generate Music", provider: "suno" } },
-  { name: "TextToAudioNode", Component: TextToAudioNode, expectedCategory: "ai", defaultData: { label: "Text to Audio", provider: "elevenlabs-sfx" } },
-  { name: "GenerateScriptNode", Component: GenerateScriptNode, expectedCategory: "script", defaultData: { label: "Generate Script" } },
-  { name: "SunoGenerateNode", Component: SunoGenerateNode, expectedCategory: "ai", defaultData: { label: "Suno Create Music" } },
-  { name: "SunoCoverNode", Component: SunoCoverNode, expectedCategory: "ai", defaultData: { label: "Suno Cover" } },
-  { name: "SunoExtendNode", Component: SunoExtendNode, expectedCategory: "ai", defaultData: { label: "Suno Extend" } },
-  { name: "SunoLyricsNode", Component: SunoLyricsNode, expectedCategory: "ai", defaultData: { label: "Suno Lyrics" } },
-  { name: "SunoSeparateNode", Component: SunoSeparateNode, expectedCategory: "ai", defaultData: { label: "Suno Separate" } },
-  { name: "SunoMusicVideoNode", Component: SunoMusicVideoNode, expectedCategory: "ai", defaultData: { label: "Music Video" } },
-  { name: "LipSyncNode", Component: LipSyncNode, expectedCategory: "ai", defaultData: { label: "Lip Sync", provider: "kling-avatar" }, skipIdlePlaceholder: true, skipFailedText: true },
-  { name: "MotionTransferNode", Component: MotionTransferNode, expectedCategory: "ai", defaultData: { label: "Motion Transfer" }, skipIdlePlaceholder: true, skipFailedText: true },
-  { name: "TranscribeNode", Component: TranscribeNode, expectedCategory: "ai", defaultData: { label: "Transcribe", provider: "whisper" }, skipIdlePlaceholder: true },
-  { name: "CombineVideosNode", Component: CombineVideosNode, expectedCategory: "processing", defaultData: { label: "Combine Videos" } },
-  { name: "MergeVideoAudioNode", Component: MergeVideoAudioNode, expectedCategory: "processing", defaultData: { label: "Merge Video Audio" } },
-  { name: "AddCaptionsNode", Component: AddCaptionsNode, expectedCategory: "processing", defaultData: { label: "Add Captions" } },
-  { name: "ResizeVideoNode", Component: ResizeVideoNode, expectedCategory: "processing", defaultData: { label: "Resize Video" } },
-  { name: "TrimAudioNode", Component: TrimAudioNode, expectedCategory: "processing", defaultData: { label: "Trim Audio" } },
-  { name: "MixAudioNode", Component: MixAudioNode, expectedCategory: "processing", defaultData: { label: "Mix Audio" } },
-  { name: "AdjustVolumeNode", Component: AdjustVolumeNode, expectedCategory: "processing", defaultData: { label: "Adjust Volume" } },
-  { name: "TrimVideoNode", Component: TrimVideoNode, expectedCategory: "processing", defaultData: { label: "Trim Video" } },
-  { name: "SpeedRampNode", Component: SpeedRampNode, expectedCategory: "processing", defaultData: { label: "Speed Ramp" } },
-  { name: "LoopVideoNode", Component: LoopVideoNode, expectedCategory: "processing", defaultData: { label: "Loop Video" } },
-  { name: "FadeVideoNode", Component: FadeVideoNode, expectedCategory: "processing", defaultData: { label: "Fade Video" } },
-  { name: "TranscodeVideoNode", Component: TranscodeVideoNode, expectedCategory: "processing", defaultData: { label: "Transcode Video" } },
-  { name: "VideoUpscaleNode", Component: VideoUpscaleNode, expectedCategory: "processing", defaultData: { label: "Upscale Video" } },
-  { name: "VideoComposerNode", Component: VideoComposerNode, expectedCategory: "processing", defaultData: { label: "Video Composer" } },
-  { name: "AfterEffectsNode", Component: AfterEffectsNode, expectedCategory: "processing", defaultData: { label: "After Effects" } },
-  { name: "LottieOverlayNode", Component: LottieOverlayNode, expectedCategory: "processing", defaultData: { label: "Lottie Overlay" } },
-  { name: "ThreeDTitleNode", Component: ThreeDTitleNode, expectedCategory: "ai", defaultData: { label: "3D Title" } },
-  { name: "MotionGraphicsNode", Component: MotionGraphicsNode, expectedCategory: "ai", defaultData: { label: "Motion Graphics" } },
-  { name: "CompositeNode", Component: CompositeNode, expectedCategory: "processing", defaultData: { label: "Composite", layers: [] } },
-  { name: "RenderVideoNode", Component: RenderVideoNode, expectedCategory: "processing", defaultData: { label: "Render Video" } },
+  { name: "GenerateImageNode", Component: GenerateImageNode, nodeType: "generate-image", expectedCategory: "ai", defaultData: { label: "Generate Image", provider: "nano-banana-pro", aspectRatio: "1:1" }, skipIdlePlaceholder: true },
+  { name: "EditImageNode", Component: EditImageNode, nodeType: "edit-image", expectedCategory: "ai", defaultData: { label: "Edit Image", provider: "recraft-upscale" }, skipIdlePlaceholder: true, skipFailedText: true },
+  { name: "ImageToImageNode", Component: ImageToImageNode, nodeType: "image-to-image", expectedCategory: "ai", defaultData: { label: "Image to Image", provider: "nano-banana" }, skipIdlePlaceholder: true, skipFailedText: true },
+  { name: "VideoToVideoNode", Component: VideoToVideoNode, nodeType: "video-to-video", expectedCategory: "ai", defaultData: { label: "Video to Video", provider: "wan" }, skipIdlePlaceholder: true, skipFailedText: true },
+  { name: "TextToSpeechNode", Component: TextToSpeechNode, nodeType: "text-to-speech", expectedCategory: "ai", defaultData: { label: "Text to Speech", provider: "elevenlabs-turbo", voiceId: "test" } },
+  { name: "GenerateMusicNode", Component: GenerateMusicNode, nodeType: "generate-music", expectedCategory: "ai", defaultData: { label: "Generate Music", provider: "suno" } },
+  { name: "TextToAudioNode", Component: TextToAudioNode, nodeType: "text-to-audio", expectedCategory: "ai", defaultData: { label: "Text to Audio", provider: "elevenlabs-sfx" } },
+  { name: "GenerateScriptNode", Component: GenerateScriptNode, nodeType: "generate-script", expectedCategory: "script", defaultData: { label: "Generate Script" } },
+  { name: "SunoGenerateNode", Component: SunoGenerateNode, nodeType: "suno-generate", expectedCategory: "ai", defaultData: { label: "Suno Create Music" } },
+  { name: "SunoCoverNode", Component: SunoCoverNode, nodeType: "suno-cover", expectedCategory: "ai", defaultData: { label: "Suno Cover" } },
+  { name: "SunoExtendNode", Component: SunoExtendNode, nodeType: "suno-extend", expectedCategory: "ai", defaultData: { label: "Suno Extend" } },
+  { name: "SunoLyricsNode", Component: SunoLyricsNode, nodeType: "suno-lyrics", expectedCategory: "ai", defaultData: { label: "Suno Lyrics" } },
+  { name: "SunoSeparateNode", Component: SunoSeparateNode, nodeType: "suno-separate", expectedCategory: "ai", defaultData: { label: "Suno Separate" } },
+  { name: "SunoMusicVideoNode", Component: SunoMusicVideoNode, nodeType: "suno-music-video", expectedCategory: "ai", defaultData: { label: "Music Video" } },
+  { name: "LipSyncNode", Component: LipSyncNode, nodeType: "lip-sync", expectedCategory: "ai", defaultData: { label: "Lip Sync", provider: "kling-avatar" }, skipIdlePlaceholder: true, skipFailedText: true },
+  { name: "MotionTransferNode", Component: MotionTransferNode, nodeType: "motion-transfer", expectedCategory: "ai", defaultData: { label: "Motion Transfer" }, skipIdlePlaceholder: true, skipFailedText: true },
+  { name: "TranscribeNode", Component: TranscribeNode, nodeType: "transcribe", expectedCategory: "ai", defaultData: { label: "Transcribe", provider: "whisper" }, skipIdlePlaceholder: true },
+  { name: "CombineVideosNode", Component: CombineVideosNode, nodeType: "combine-videos", expectedCategory: "processing", defaultData: { label: "Combine Videos" } },
+  { name: "MergeVideoAudioNode", Component: MergeVideoAudioNode, nodeType: "merge-video-audio", expectedCategory: "processing", defaultData: { label: "Merge Video Audio" } },
+  { name: "AddCaptionsNode", Component: AddCaptionsNode, nodeType: "add-captions", expectedCategory: "processing", defaultData: { label: "Add Captions" } },
+  { name: "ResizeVideoNode", Component: ResizeVideoNode, nodeType: "resize-video", expectedCategory: "processing", defaultData: { label: "Resize Video" } },
+  { name: "TrimAudioNode", Component: TrimAudioNode, nodeType: "trim-audio", expectedCategory: "processing", defaultData: { label: "Trim Audio" } },
+  { name: "MixAudioNode", Component: MixAudioNode, nodeType: "mix-audio", expectedCategory: "processing", defaultData: { label: "Mix Audio" } },
+  { name: "AdjustVolumeNode", Component: AdjustVolumeNode, nodeType: "adjust-volume", expectedCategory: "processing", defaultData: { label: "Adjust Volume" } },
+  { name: "TrimVideoNode", Component: TrimVideoNode, nodeType: "trim-video", expectedCategory: "processing", defaultData: { label: "Trim Video" } },
+  { name: "SpeedRampNode", Component: SpeedRampNode, nodeType: "speed-ramp", expectedCategory: "processing", defaultData: { label: "Speed Ramp" } },
+  { name: "LoopVideoNode", Component: LoopVideoNode, nodeType: "loop-video", expectedCategory: "processing", defaultData: { label: "Loop Video" } },
+  { name: "FadeVideoNode", Component: FadeVideoNode, nodeType: "fade-video", expectedCategory: "processing", defaultData: { label: "Fade Video" } },
+  { name: "TranscodeVideoNode", Component: TranscodeVideoNode, nodeType: "transcode-video", expectedCategory: "processing", defaultData: { label: "Transcode Video" } },
+  { name: "VideoUpscaleNode", Component: VideoUpscaleNode, nodeType: "video-upscale", expectedCategory: "processing", defaultData: { label: "Upscale Video" } },
+  { name: "VideoComposerNode", Component: VideoComposerNode, nodeType: "video-composer", expectedCategory: "processing", defaultData: { label: "Video Composer" } },
+  { name: "AfterEffectsNode", Component: AfterEffectsNode, nodeType: "after-effects", expectedCategory: "processing", defaultData: { label: "After Effects" } },
+  { name: "LottieOverlayNode", Component: LottieOverlayNode, nodeType: "lottie-overlay", expectedCategory: "processing", defaultData: { label: "Lottie Overlay" } },
+  { name: "ThreeDTitleNode", Component: ThreeDTitleNode, nodeType: "3d-title", expectedCategory: "ai", defaultData: { label: "3D Title" } },
+  { name: "MotionGraphicsNode", Component: MotionGraphicsNode, nodeType: "motion-graphics", expectedCategory: "ai", defaultData: { label: "Motion Graphics" } },
+  { name: "CompositeNode", Component: CompositeNode, nodeType: "composite", expectedCategory: "processing", defaultData: { label: "Composite", layers: [] } },
+  { name: "RenderVideoNode", Component: RenderVideoNode, nodeType: "render-video", expectedCategory: "processing", defaultData: { label: "Render Video" } },
 ]
 
 // ---------------------------------------------------------------------------
@@ -261,12 +279,13 @@ const NODES: NodeTestConfig[] = [
 // ---------------------------------------------------------------------------
 
 function renderNode(
-  Component: React.ComponentType<any>,
+  Component: ComponentType<NodeProps>,
+  nodeType: TestedNodeType,
   data: Record<string, unknown>,
-  overrides: Record<string, unknown> = {},
+  overrides: Partial<NodeProps> = {},
 ) {
   return render(
-    <Component id="node-1" data={data} selected={false} {...overrides} />,
+    <Component {...nodeProps({ id: "node-1", type: nodeType, data, selected: false, ...overrides })} />,
   )
 }
 
@@ -276,22 +295,22 @@ function renderNode(
 
 describe.each(NODES)(
   "$name",
-  ({ Component, defaultData, expectedCategory, skipIdlePlaceholder, skipFailedText }) => {
+  ({ Component, nodeType, defaultData, expectedCategory, skipIdlePlaceholder, skipFailedText }) => {
     it("renders without crashing", () => {
-      renderNode(Component, { ...defaultData, executionStatus: "idle" })
+      renderNode(Component, nodeType, { ...defaultData, executionStatus: "idle" })
       expect(screen.getByTestId("base-node")).toBeInTheDocument()
     })
 
     it("passes correct label to BaseNode", () => {
-      renderNode(Component, defaultData)
+      renderNode(Component, nodeType, defaultData)
       expect(screen.getByTestId("base-node")).toHaveAttribute(
         "data-label",
-        defaultData.label as string,
+        defaultData.label,
       )
     })
 
     it("passes correct category to BaseNode", () => {
-      renderNode(Component, defaultData)
+      renderNode(Component, nodeType, defaultData)
       expect(screen.getByTestId("base-node")).toHaveAttribute(
         "data-category",
         expectedCategory,
@@ -300,7 +319,7 @@ describe.each(NODES)(
 
     if (!skipIdlePlaceholder) {
     it("shows idle placeholder", () => {
-      renderNode(Component, defaultData)
+      renderNode(Component, nodeType, defaultData)
       const baseNode = screen.getByTestId("base-node")
       const dashed = baseNode.querySelector(".border-dashed")
       expect(dashed).toBeInTheDocument()
@@ -308,7 +327,7 @@ describe.each(NODES)(
     }
 
     it("shows spinner when running", () => {
-      renderNode(Component, { ...defaultData, executionStatus: "running" })
+      renderNode(Component, nodeType, { ...defaultData, executionStatus: "running" })
       const baseNode = screen.getByTestId("base-node")
       const spinner = baseNode.querySelector(".animate-spin")
       expect(spinner).toBeInTheDocument()
@@ -316,13 +335,13 @@ describe.each(NODES)(
 
     if (!skipFailedText) {
     it("shows Failed text when failed", () => {
-      renderNode(Component, { ...defaultData, executionStatus: "failed" })
+      renderNode(Component, nodeType, { ...defaultData, executionStatus: "failed" })
       expect(screen.getByText("Failed")).toBeInTheDocument()
     })
     }
 
     it("shows error message when failed", () => {
-      renderNode(Component, {
+      renderNode(Component, nodeType, {
         ...defaultData,
         executionStatus: "failed",
         errorMessage: "Test error",
@@ -343,7 +362,7 @@ describe("SunoSeparateNode — mode pips, lane hint, Demucs note", () => {
   const base = { label: "Suno Separate", taskId: "", audioId: "" }
 
   it("one-instrument mode mutes vocals/instrumental pips and lights isolated/without", () => {
-    renderNode(SunoSeparateNode, { ...base, type: "split_stem_advanced" })
+    renderNode(SunoSeparateNode, "suno-separate", { ...base, type: "split_stem_advanced" })
     expect(pip("Vocals").getAttribute("aria-label")).toMatch(MUTED)
     expect(pip("Instrumental").getAttribute("aria-label")).toMatch(MUTED)
     expect(pip("Isolated").getAttribute("aria-label")).not.toMatch(MUTED)
@@ -352,7 +371,7 @@ describe("SunoSeparateNode — mode pips, lane hint, Demucs note", () => {
 
   it("vocals + instrumental mode (and an unset mode) mutes isolated/without", () => {
     for (const type of ["separate_vocal", undefined]) {
-      const { unmount } = renderNode(SunoSeparateNode, { ...base, type })
+      const { unmount } = renderNode(SunoSeparateNode, "suno-separate", { ...base, type })
       expect(pip("Vocals").getAttribute("aria-label")).not.toMatch(MUTED)
       expect(pip("Instrumental").getAttribute("aria-label")).not.toMatch(MUTED)
       expect(pip("Isolated").getAttribute("aria-label")).toMatch(MUTED)
@@ -362,53 +381,53 @@ describe("SunoSeparateNode — mode pips, lane hint, Demucs note", () => {
   })
 
   it("full-stems mutes instrumental until an instrumentalUrl exists", () => {
-    const { unmount } = renderNode(SunoSeparateNode, { ...base, type: "split_stem" })
+    const { unmount } = renderNode(SunoSeparateNode, "suno-separate", { ...base, type: "split_stem" })
     expect(pip("Vocals").getAttribute("aria-label")).not.toMatch(MUTED)
     expect(pip("Instrumental").getAttribute("aria-label")).toMatch(MUTED)
     expect(pip("Isolated").getAttribute("aria-label")).toMatch(MUTED)
     unmount()
-    renderNode(SunoSeparateNode, { ...base, type: "split_stem", instrumentalUrl: "https://cdn.test/inst.mp3" })
+    renderNode(SunoSeparateNode, "suno-separate", { ...base, type: "split_stem", instrumentalUrl: "https://cdn.test/inst.mp3" })
     expect(pip("Instrumental").getAttribute("aria-label")).not.toMatch(MUTED)
   })
 
   it("names the Suno lane on a typed task id, and no lane when nothing is wired", () => {
-    const { unmount } = renderNode(SunoSeparateNode, { ...base, type: "separate_vocal", taskId: "task-1" })
+    const { unmount } = renderNode(SunoSeparateNode, "suno-separate", { ...base, type: "separate_vocal", taskId: "task-1" })
     expect(screen.getByText("Suno track")).toBeInTheDocument()
     unmount()
-    renderNode(SunoSeparateNode, { ...base, type: "separate_vocal" })
+    renderNode(SunoSeparateNode, "suno-separate", { ...base, type: "separate_vocal" })
     expect(screen.queryByText("Suno track")).toBeNull()
     expect(screen.queryByText("Uploaded audio")).toBeNull()
   })
 
   it("says a run fell back to Demucs, and why", () => {
-    const { unmount } = renderNode(SunoSeparateNode, { ...base, type: "separate_vocal", engineUsed: "demucs", sunoRefused: true, fallbackReason: "catalog" })
+    const { unmount } = renderNode(SunoSeparateNode, "suno-separate", { ...base, type: "separate_vocal", engineUsed: "demucs", sunoRefused: true, fallbackReason: "catalog" })
     expect(screen.getByText("Suno refused this audio — separated with Demucs")).toBeInTheDocument()
     unmount()
-    const r = renderNode(SunoSeparateNode, { ...base, type: "split_stem", engineUsed: "demucs", fallbackReason: "too_large" })
+    const r = renderNode(SunoSeparateNode, "suno-separate", { ...base, type: "split_stem", engineUsed: "demucs", fallbackReason: "too_large" })
     expect(screen.getByText("Too large for Suno — separated with Demucs")).toBeInTheDocument()
     r.unmount()
-    renderNode(SunoSeparateNode, { ...base, type: "separate_vocal", engineUsed: "suno" })
+    renderNode(SunoSeparateNode, "suno-separate", { ...base, type: "separate_vocal", engineUsed: "suno" })
     expect(screen.queryByText(/separated with Demucs/)).toBeNull()
   })
 
   it("one-instrument mode names its instrument on the card", () => {
-    renderNode(SunoSeparateNode, { ...base, type: "split_stem_advanced", stemName: "Bass" })
+    renderNode(SunoSeparateNode, "suno-separate", { ...base, type: "split_stem_advanced", stemName: "Bass" })
     expect(screen.getByText(/Bass/)).toBeInTheDocument()
   })
 })
 
 describe("LipSyncNode on a model retired from Lip Sync (decided 2026-11-12)", () => {
   it.each(["wav2lip", "video-retalking", "sadtalker"])("a saved node on %s says so and shows no price; a running model shows its price and no notice", (provider) => {
-    const { unmount } = renderNode(LipSyncNode, { label: "Lip Sync", provider, executionStatus: "idle" })
+    const { unmount } = renderNode(LipSyncNode, "lip-sync", { label: "Lip Sync", provider, executionStatus: "idle" })
     expect(screen.getByRole("alert").textContent).toMatch(/is no longer available for Lip Sync\. Pick another Lip Sync model\./)
     expect(screen.getByTestId("base-node").getAttribute("data-credits")).toBeNull()
     unmount()
-    renderNode(LipSyncNode, { label: "Lip Sync", provider: "latentsync", executionStatus: "idle" })
+    renderNode(LipSyncNode, "lip-sync", { label: "Lip Sync", provider: "latentsync", executionStatus: "idle" })
     expect(screen.queryByRole("alert")).toBeNull()
   })
 
   it("keeps the notice over a result the node made before the model was retired", () => {
-    renderNode(LipSyncNode, { label: "Lip Sync", provider: "sadtalker", executionStatus: "completed", generatedVideoUrl: "https://cdn.test/old.mp4" })
+    renderNode(LipSyncNode, "lip-sync", { label: "Lip Sync", provider: "sadtalker", executionStatus: "completed", generatedVideoUrl: "https://cdn.test/old.mp4" })
     expect(screen.getByRole("alert").textContent).toMatch(/SadTalker is no longer available/)
   })
 })

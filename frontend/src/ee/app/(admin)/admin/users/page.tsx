@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react"
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { Loader2, Search } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -26,7 +26,10 @@ import { useDeploymentPayerMode } from "./user-admin-helpers"
 import { UsersTableHead } from "./users-table-head"
 import { useUserFilters } from "./use-user-filters"
 import { MapFallback, ViewToggle, type UsersView } from "./view-toggle"
+import { numbersOn, useAtRisk } from "@/ee/components/admin/numbers/api"
+import { SourceValueTable } from "@/ee/components/admin/numbers/source-value-table"
 import { AtRiskButton } from "./at-risk-button"
+import { AtRiskList } from "./at-risk-list"
 import { SignupRangeFilter } from "./signup-range-filter"
 import { SourceBar } from "./source-bar"
 import { SourceWorthTable } from "./source-worth-table"
@@ -64,7 +67,7 @@ export default function AdminUsersPage() {
   const {
     page, setPage, searchQuery, setSearchQuery, debouncedSearch, sortBy, setSortBy, sortDir, setSortDir,
     firstTouch, setFirstTouch, sourceKey, setSourceKey, signupPreset, signupRange, pickSignupRange,
-    linkParams, linkedRange, linksToFilter,
+    linkParams, linkedRange, linksToFilter, linksToRisk,
   } = useUserFilters()
   // The map opens first (owner's call, 2026-10-13); a switch is remembered on this browser.
   // A link that filters opens the table it filters, and leaves the remembered choice alone.
@@ -78,6 +81,12 @@ export default function AdminUsersPage() {
     }
   }, [])
   const navigate = useNavigate()
+  // "At risk of leaving" (Cloud only): the customers whose health score says so, in place of the table. A link may ask for it (`?risk=leaving`).
+  const riskOffered = numbersOn() && surfaceReady && !payerMode
+  const [atRisk, setAtRisk] = useState(linksToRisk)
+  const riskOn = riskOffered && atRisk
+  // The list's pages are its own: the table behind it, and its slow cluster marks, stay on their first.
+  const tablePage = riskOn ? 0 : page
   // Sources live on the journey, read through the backend (browser-direct only: the payer route has none).
   const touchesOn = surfaceReady && !payerMode
   const sources = useJourneySources(signupRange, touchesOn)
@@ -85,7 +94,7 @@ export default function AdminUsersPage() {
   const serverSource = touchesOn && sourceKey !== null && !isUnknownSource(sourceKey) ? sourceKey : null
   const members = useSourceMembers(
     serverSource
-      ? { key: serverSource, range: signupRange, search: debouncedSearch, sortBy, sortDir, page, pageSize: PAGE_SIZE }
+      ? { key: serverSource, range: signupRange, search: debouncedSearch, sortBy, sortDir, page: tablePage, pageSize: PAGE_SIZE }
       : null,
   )
   const effectiveFirstTouch = touchesOn && sourceKey !== null && isUnknownSource(sourceKey) ? FIRST_TOUCH_UNKNOWN : firstTouch
@@ -100,11 +109,12 @@ export default function AdminUsersPage() {
     isFetching,
     refetch: loadUsers,
   } = useAdminUsers(
-    page,
+    tablePage,
     PAGE_SIZE,
     sortBy,
     sortDir,
-    { viaRoute: payerMode, ready: surfaceReady },
+    // Behind the at-risk list nothing is read of it again.
+    { viaRoute: payerMode, ready: surfaceReady && !riskOn },
     debouncedSearch,
     payerMode ? "" : effectiveFirstTouch,
     payerMode
@@ -114,6 +124,35 @@ export default function AdminUsersPage() {
   const membersPending = serverSource !== null && members.data === undefined
   // A source is chosen, but this database cannot say who came from it yet.
   const sourceUnavailable = serverSource !== null && members.data?.unavailable === true
+  const risky = useAtRisk(
+    riskOn
+      ? { search: debouncedSearch, from: signupRange.from, to: signupRange.to, source: sourceKey, page, pageSize: PAGE_SIZE }
+      : null,
+  )
+  const riskButtonRef = useRef<HTMLButtonElement>(null)
+  const [wasRiskToggled, setWasRiskToggled] = useState(false)
+  /** The button was pressed, and the keyboard and the pointer were nowhere else since. */
+  const followsRiskButton = useRef(false)
+  useEffect(() => {
+    const leave = (e: Event) => {
+      if (!(e.target instanceof Node && riskButtonRef.current?.contains(e.target))) followsRiskButton.current = false
+    }
+    document.addEventListener("focusin", leave)
+    document.addEventListener("pointerdown", leave)
+    return () => {
+      document.removeEventListener("focusin", leave)
+      document.removeEventListener("pointerdown", leave)
+    }
+  }, [])
+  const toggleAtRisk = () => {
+    followsRiskButton.current = true
+    setWasRiskToggled(true)
+    setAtRisk((on) => !on)
+    setPage(0)
+  }
+  // No number while nothing was counted, or while the rows are another filter's.
+  const riskTotal = riskOn && risky.data !== undefined && risky.data.asOf !== null && !risky.isPlaceholderData ? risky.data.total : null
+  const riskButton = riskOffered ? <AtRiskButton on={riskOn} total={riskTotal} onToggle={toggleAtRisk} buttonRef={riskButtonRef} /> : null
 
   // A direct link (`?user=<id>`, e.g. from "Signed in now") opens that person's page.
   const linkedId = linkParams.get("user")
@@ -142,11 +181,19 @@ export default function AdminUsersPage() {
   const [selectedClusterKey, setSelectedClusterKey] = useState<string | null>(null)
   const linkageOn = hasCredits() && surfaceReady && !payerMode
   const markedIds = useMemo(() => users.map((u) => u.id), [users])
-  const { data: linkageData } = useUsersLinkage(markedIds, linkageOn)
+  const { data: linkageData } = useUsersLinkage(markedIds, linkageOn && !riskOn)
   // First touch (channel and source) and last touch of the rows on screen, from the journey (migrations 270, 795, 797).
   const { data: touchesData } = useFirstTouches(markedIds, touchesOn)
   const touches = touchesData?.users ?? {}
   const linkage = linkageOn && linkageData && !linkageData.unavailable ? linkageData : null
+  // "At risk of leaving" sits beside "Flagged only" when the cluster toolbar shows it, else in the filter row.
+  // The at-risk list knows no clusters, so their toolbar steps aside for it.
+  const flaggedSwitchShown = !riskOn && linkage !== null && linkage.clusters.length > 0
+  // Where it moves, the button that was pressed is another one: the keyboard, which is then nowhere, goes with it.
+  useEffect(() => {
+    const lost = document.activeElement === null || document.activeElement === document.body
+    if (followsRiskButton.current && lost) riskButtonRef.current?.focus({ preventScroll: true })
+  }, [riskOn, flaggedSwitchShown])
   // Once the marks have answered, the map stays offered: a search or a page
   // turn refetches them under a new key, and the open map must not unmount
   // while they reload.
@@ -163,7 +210,7 @@ export default function AdminUsersPage() {
   // in the search box, which flies to it and lights its cluster (focusForQuery).
   // A hook, so it lives ABOVE the loading return below — placed after it, the
   // hook count changed once the rows arrived (React #310, staging 2026-10-13).
-  const showOnMap = useMemo(
+  useMemo(
     () =>
       linkageOn && marksSeen
         ? (email: string) => {
@@ -235,8 +282,9 @@ export default function AdminUsersPage() {
 
   // `!surfaceReady` too: with the query disabled until the surface answers,
   // react-query reports isLoading false, and the table would flash "No users
-  // found." at an admin who has users.
-  if ((loading || !surfaceReady) && users.length === 0) {
+  // found." at an admin who has users. Once the at-risk list was on the page is
+  // there, and stays while the table behind it is read.
+  if ((loading || !surfaceReady) && users.length === 0 && !wasRiskToggled) {
     return (
       <div className="flex justify-center py-16">
         <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
@@ -245,13 +293,26 @@ export default function AdminUsersPage() {
   }
 
   // The map is a picture of the clusters, so it is offered only where the marks are.
-  const mapOn = view === "map" && linkageOn && marksSeen
+  const mapOn = view === "map" && !riskOn && linkageOn && marksSeen
   const header = (
     <div className="flex items-center justify-between gap-4 mb-6">
       <h1 className="text-xl font-bold">Users</h1>
       <div className="flex items-center gap-3">
-        {linkageOn && marksSeen && <ViewToggle view={view} onView={setView} />}
-        {touchesOn && !mapOn && <FirstTouchFilter value={firstTouch} onChange={setFirstTouch} unknownValue={FIRST_TOUCH_UNKNOWN} />}
+        {linkageOn && (marksSeen || riskOn) && (
+          <ViewToggle
+            view={riskOn ? "table" : view}
+            onView={(v) => {
+              // The map has no at-risk list of its own.
+              if (v === "map" && riskOn) {
+                setWasRiskToggled(true)
+                setAtRisk(false)
+                setPage(0)
+              }
+              setView(v)
+            }}
+          />
+        )}
+        {touchesOn && !mapOn && !riskOn && <FirstTouchFilter value={firstTouch} onChange={setFirstTouch} unknownValue={FIRST_TOUCH_UNKNOWN} />}
         <div className="relative w-64">
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
@@ -285,8 +346,6 @@ export default function AdminUsersPage() {
     )
   }
 
-  // "At risk of leaving" sits beside "Flagged only" when the cluster toolbar shows it, else in the filter row.
-  const flaggedSwitchShown = linkage !== null && linkage.clusters.length > 0
   const sourceTotal = serverSource ? (members.data?.total ?? null) : null
   const lastPage = sourceTotal !== null ? (page + 1) * PAGE_SIZE >= sourceTotal : users.length < PAGE_SIZE
 
@@ -300,15 +359,20 @@ export default function AdminUsersPage() {
         <>
           <div className="mb-3 flex flex-wrap items-center gap-3">
             <SignupRangeFilter preset={signupPreset} initialFrom={linkedRange?.from ?? null} onChange={pickSignupRange} />
-            {!flaggedSwitchShown && <AtRiskButton />}
+            {!flaggedSwitchShown && riskButton}
           </div>
           <SourceBar data={sources.data} selectedKey={sourceKey} onSelect={setSourceKey} />
           <SourceWorthTable data={sources.data} />
+          {riskOffered && (
+            <div className="mb-4">
+              <SourceValueTable withLanguage={!riskOn} />
+            </div>
+          )}
         </>
       )}
 
-      {!linkage && linkageLoading && <ClusterToolbarSkeleton />}
-      {linkage && (
+      {!riskOn && !linkage && linkageLoading && <ClusterToolbarSkeleton />}
+      {!riskOn && linkage && (
         <>
           <ClusterToolbar
             linkage={linkage}
@@ -321,7 +385,7 @@ export default function AdminUsersPage() {
             onToggleFlagged={() => setOnlyFlagged((v) => !v)}
             pinned={pinned}
             onUnpin={() => setPinned(null)}
-            besideFlagged={<AtRiskButton />}
+            besideFlagged={riskButton}
           />
           {selectedCluster && (
             <ClusterDetailCard
@@ -341,70 +405,89 @@ export default function AdminUsersPage() {
         </>
       )}
 
-      {/* overflow-x-auto, NOT overflow-hidden: the table is wider than the
-          container on smaller viewports — hidden silently clipped the
-          Role/Joined columns with no scrollbar. */}
-      <div className="border rounded-lg overflow-x-auto">
-        <table className="w-full text-sm">
-          <UsersTableHead payerMode={payerMode} markedLayout={markedLayout} sortBy={sortBy} sortDir={sortDir} onSort={handleSort} />
-          <tbody>
-            {filteredUsers.map((user) => (
-              <UserRow
-                key={user.id}
-                user={user}
-                onOpen={() => openUser(user.id)}
-                isBlocked={blockedIds.has(user.id)}
-                isQuietStopped={quietIds.has(user.id)}
-                linkage={rowLinkage(user.id)}
-                touch={payerMode ? undefined : (touches[user.id] ?? null)}
-                signalsPending={linkageLoading && !linkage}
-              />
-            ))}
-            {filteredUsers.length === 0 && (
-              <tr>
-                <td colSpan={columnCount} className="px-3 py-8 text-center text-muted-foreground">
-                  {membersPending
-                    ? "Finding the users from this source…"
-                    : sourceUnavailable
-                    ? "The source counts are not on this database yet, so this source's users cannot be listed."
-                    : debouncedSearch
-                    ? "No users match your search."
-                    : filtering
-                      ? "No users match your filter."
-                      : "No users found."}
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {linkage && linkage.clusters.length > 0 && (
-        <p className="mt-2.5 text-xs text-muted-foreground">
-          Each cluster has a number; the colour is its size tier. Click a cluster to filter the table and see its
-          shared keys. Point at a cluster, a flagged row or a key to see every account sharing that device, browser
-          profile or network; click a key to keep it lit. Open a row for the details.
-        </p>
+      {riskOn && (
+        <AtRiskList
+          data={risky.data}
+          isLoading={risky.isLoading}
+          isWaiting={risky.isPlaceholderData}
+          error={risky.error}
+          page={page}
+          pageSize={PAGE_SIZE}
+          blockedIds={blockedIds}
+          onPage={setPage}
+          onOpen={openUser}
+        />
       )}
+      {!riskOn && (
+        <>
+          {/* overflow-x-auto, NOT overflow-hidden: the table is wider than the
+              container on smaller viewports — hidden silently clipped the
+              Role/Joined columns with no scrollbar. */}
+          <div className="border rounded-lg overflow-x-auto">
+            <table className="w-full text-sm">
+              <UsersTableHead payerMode={payerMode} markedLayout={markedLayout} sortBy={sortBy} sortDir={sortDir} onSort={handleSort} />
+              <tbody>
+                {filteredUsers.map((user) => (
+                  <UserRow
+                    key={user.id}
+                    user={user}
+                    onOpen={() => openUser(user.id)}
+                    isBlocked={blockedIds.has(user.id)}
+                    isQuietStopped={quietIds.has(user.id)}
+                    linkage={rowLinkage(user.id)}
+                    touch={payerMode ? undefined : (touches[user.id] ?? null)}
+                    signalsPending={linkageLoading && !linkage}
+                  />
+                ))}
+                {filteredUsers.length === 0 && (
+                  <tr>
+                    <td colSpan={columnCount} className="px-3 py-8 text-center text-muted-foreground">
+                      {loading
+                        ? "Loading…"
+                        : membersPending
+                        ? "Finding the users from this source…"
+                        : sourceUnavailable
+                        ? "The source counts are not on this database yet, so this source's users cannot be listed."
+                        : debouncedSearch
+                        ? "No users match your search."
+                        : filtering
+                          ? "No users match your filter."
+                          : "No users found."}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
 
-      <div className="flex gap-2 mt-4">
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={page === 0}
-          onClick={() => turnPage(-1)}
-        >
-          Previous
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={lastPage}
-          onClick={() => turnPage(1)}
-        >
-          Next
-        </Button>
-      </div>
+          {linkage && linkage.clusters.length > 0 && (
+            <p className="mt-2.5 text-xs text-muted-foreground">
+              Each cluster has a number; the colour is its size tier. Click a cluster to filter the table and see its
+              shared keys. Point at a cluster, a flagged row or a key to see every account sharing that device, browser
+              profile or network; click a key to keep it lit. Open a row for the details.
+            </p>
+          )}
+
+          <div className="flex gap-2 mt-4">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page === 0}
+              onClick={() => turnPage(-1)}
+            >
+              Previous
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={lastPage}
+              onClick={() => turnPage(1)}
+            >
+              Next
+            </Button>
+          </div>
+        </>
+      )}
     </div>
   )
 }

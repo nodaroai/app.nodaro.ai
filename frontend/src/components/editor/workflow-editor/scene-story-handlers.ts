@@ -740,7 +740,7 @@ export function handleCreateSceneNode(
   const posX = scriptNode.position.x + 400;
   const posY = scriptNode.position.y + sceneIndex * 300;
 
-  let idCounter =
+  const idCounter =
     store.nodes.reduce((max, n) => {
       const num = parseInt(n.id.replace("node_", ""), 10);
       return isNaN(num) ? max : Math.max(max, num);

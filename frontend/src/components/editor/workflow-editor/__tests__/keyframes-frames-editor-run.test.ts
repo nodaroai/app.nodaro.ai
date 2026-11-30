@@ -20,8 +20,8 @@ vi.mock("@/lib/image-reference-format", () => ({
 const mockRunVideoGeneration = vi.fn()
 const mockRunTextToVideoGeneration = vi.fn()
 const mockToastError = vi.fn()
-let mockNodes: any[] = []
-let mockEdges: any[] = []
+let mockNodes: WorkflowNode[] = []
+let mockEdges: WorkflowEdge[] = []
 
 vi.mock("@/hooks/use-workflow-store", () => ({
   useWorkflowStore: {
@@ -47,6 +47,8 @@ vi.mock("../node-executors", async (importOriginal) => ({
 }))
 
 import { executeNode } from "../execute-node"
+import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { executionContext } from "@/test-utils/typed-mocks-workflow-editor"
 
 const START = "https://cdn.example/start.png"
 const END = "https://cdn.example/end.png"
@@ -57,26 +59,12 @@ const START_ARG = 1
 const END_ARG = 3
 const REFS_ARG = 22
 
-function ctx() {
-  return {
-    userId: "u1",
-    projectId: "p1",
-    trackInterval: (i: unknown) => i,
-    untrackInterval: vi.fn(),
-    save: vi.fn(),
-    setIsRunning: vi.fn(),
-    isWorkflowStale: () => false,
-    isStorageError: () => false,
-    setShowStorageExceeded: vi.fn(),
-    setStorageExceededData: vi.fn(),
-    setShowInsufficientCredits: vi.fn(),
-  } as any
-}
+const ctx = executionContext
 
-function wire(w: { provider: string; data?: Record<string, unknown>; start?: boolean; end?: boolean; location?: boolean; refs?: number }) {
-  const node = { id: "v", type: "generate-video", position: { x: 0, y: 0 }, data: { label: "Video", provider: w.provider, prompt: "she walks to the window", ...w.data } }
-  const nodes: any[] = [node]
-  const edges: any[] = []
+function wire(w: { provider: string; data?: Record<string, unknown>; start?: boolean; end?: boolean; location?: boolean; refs?: number }): WorkflowNode {
+  const node: WorkflowNode = { id: "v", type: "generate-video", position: { x: 0, y: 0 }, data: { label: "Video", provider: w.provider, prompt: "she walks to the window", ...w.data } }
+  const nodes: WorkflowNode[] = [node]
+  const edges: WorkflowEdge[] = []
   const upload = (id: string, url: string, targetHandle: string) => {
     nodes.push({ id, type: "upload-image", position: { x: 0, y: 0 }, data: { label: id, url } })
     edges.push({ id: `${id}->v`, source: id, target: "v", sourceHandle: null, targetHandle })
@@ -106,7 +94,7 @@ beforeEach(() => {
 describe("editor Run: a keyframes model takes only the Image References as in-between frames", () => {
   for (const provider of ["grok-imagine-video-1.5", "kling-4-keyframes"]) {
     it(`${provider}: start + Location asset + 1 reference sends only the reference`, async () => {
-      await executeNode(wire({ provider, start: true, location: true, refs: 1 }) as any, ctx())
+      await executeNode(wire({ provider, start: true, location: true, refs: 1 }), ctx())
       expect(mockRunVideoGeneration).toHaveBeenCalledTimes(1)
       expect(sent()[START_ARG]).toBe(START)
       expect(sent()[REFS_ARG]).toEqual([MID(1)])
@@ -114,14 +102,14 @@ describe("editor Run: a keyframes model takes only the Image References as in-be
     })
 
     it(`${provider}: a stored reference order still orders the frames`, async () => {
-      await executeNode(wire({ provider, start: true, location: true, refs: 3, data: { referenceImageOrder: ["m3", "m1", "m2"] } }) as any, ctx())
+      await executeNode(wire({ provider, start: true, location: true, refs: 3, data: { referenceImageOrder: ["m3", "m1", "m2"] } }), ctx())
       expect(sent()[REFS_ARG]).toEqual([MID(3), MID(1), MID(2)])
       expect(carriesLocation(sent())).toBe(false)
     })
   }
 
   it("Grok at 5 s: start + end + asset + 4 references sends the 4 references", async () => {
-    await executeNode(wire({ provider: "grok-imagine-video-1.5", data: { duration: 5 }, start: true, end: true, location: true, refs: 4 }) as any, ctx())
+    await executeNode(wire({ provider: "grok-imagine-video-1.5", data: { duration: 5 }, start: true, end: true, location: true, refs: 4 }), ctx())
     expect(sent()[START_ARG]).toBe(START)
     expect(sent()[END_ARG]).toBe(END)
     expect(sent()[REFS_ARG]).toEqual([MID(1), MID(2), MID(3), MID(4)])
@@ -129,7 +117,7 @@ describe("editor Run: a keyframes model takes only the Image References as in-be
   })
 
   it("Grok: an asset alone is not run as an image-to-video job (no start frame, no in-between frames)", async () => {
-    await executeNode(wire({ provider: "grok-imagine-video-1.5", location: true }) as any, ctx()).catch(() => undefined)
+    await executeNode(wire({ provider: "grok-imagine-video-1.5", location: true }), ctx()).catch(() => undefined)
     // With no start frame and no Image References the run takes the
     // text-to-video lane, whose image gate refuses this model; nothing sends
     // the asset as a frame.
@@ -139,7 +127,7 @@ describe("editor Run: a keyframes model takes only the Image References as in-be
 
   for (const provider of ["grok-i2v", "seedance-2"]) {
     it(`${provider} (not a keyframes model) still receives the asset's image`, async () => {
-      await executeNode(wire({ provider, start: true, location: true, refs: 1 }) as any, ctx())
+      await executeNode(wire({ provider, start: true, location: true, refs: 1 }), ctx())
       expect(carriesLocation(sent())).toBe(true)
     })
   }
@@ -175,7 +163,7 @@ describe("editor Run: a keyframes model gives a wired character no image number"
     for (const format of ["legacy", "hybrid"] as const) {
       it(`${provider} (${format}): start + 2 Image References + a Character → the 2 frames, and the character's name and description`, async () => {
         refFormat.value = format
-        await executeNode(cast({ provider, start: true, refs: 2 }) as any, ctx())
+        await executeNode(cast({ provider, start: true, refs: 2 }), ctx())
         expect(sent()[START_ARG]).toBe(START)
         expect(sent()[REFS_ARG]).toEqual([MID(1), MID(2)])
         const prompt = String(sent()[PROMPT_ARG])
@@ -187,7 +175,7 @@ describe("editor Run: a keyframes model gives a wired character no image number"
 
       it(`${provider} (${format}): a mention of the character reads as its name`, async () => {
         refFormat.value = format
-        await executeNode(cast({ provider, start: true, refs: 2, data: { prompt: "@maya:1 walks to the window" } }) as any, ctx())
+        await executeNode(cast({ provider, start: true, refs: 2, data: { prompt: "@maya:1 walks to the window" } }), ctx())
         const prompt = String(sent()[PROMPT_ARG])
         expect(prompt).toContain("Maya walks to the window")
         expect(prompt).not.toMatch(/@maya|@image/)
@@ -196,7 +184,7 @@ describe("editor Run: a keyframes model gives a wired character no image number"
 
       it(`${provider} (${format}): a Reference Sheet edge feeding two frames plus a Character → the two panels, no image number for the character`, async () => {
         refFormat.value = format
-        await executeNode(cast({ provider, start: true, sheetPanels: 2 }) as any, ctx())
+        await executeNode(cast({ provider, start: true, sheetPanels: 2 }), ctx())
         expect(sent()[REFS_ARG]).toEqual([PANEL(1), PANEL(2)])
         const prompt = String(sent()[PROMPT_ARG])
         expect(prompt).toContain("Maya — Short silver hair, green coat.")
@@ -208,7 +196,7 @@ describe("editor Run: a keyframes model gives a wired character no image number"
 
   it("seedance-2 (not a keyframes model, hybrid) still seats the character after the references", async () => {
     refFormat.value = "hybrid"
-    await executeNode(cast({ provider: "seedance-2", start: true, refs: 2 }) as any, ctx())
+    await executeNode(cast({ provider: "seedance-2", start: true, refs: 2 }), ctx())
     expect(JSON.stringify(sent())).toContain(MAYA)
     expect(String(sent()[PROMPT_ARG])).toMatch(/from @image_3/)
   })
@@ -226,14 +214,14 @@ describe("editor Run: Grok Imagine Video 1.5 takes a start frame only at 1080p",
     ["an end frame and in-between frames", { end: true, refs: 2 }],
   ] as const) {
     it(`refuses ${what} at 1080p before calling the server, with the server's sentence`, async () => {
-      await expect(executeNode(wire({ provider: GROK, data: { resolution: "1080p", duration: 8 }, start: true, ...wiring }) as any, ctx())).rejects.toThrow(SENTENCE)
+      await expect(executeNode(wire({ provider: GROK, data: { resolution: "1080p", duration: 8 }, start: true, ...wiring }), ctx())).rejects.toThrow(SENTENCE)
       expect(mockRunVideoGeneration).not.toHaveBeenCalled()
       expect(mockToastError).toHaveBeenCalledTimes(1)
       expect(String(mockToastError.mock.calls[0]![0])).toContain(SENTENCE)
     })
 
     it(`runs ${what} at 720p`, async () => {
-      await executeNode(wire({ provider: GROK, data: { resolution: "720p", duration: 8 }, start: true, ...wiring }) as any, ctx())
+      await executeNode(wire({ provider: GROK, data: { resolution: "720p", duration: 8 }, start: true, ...wiring }), ctx())
       expect(mockRunVideoGeneration).toHaveBeenCalledTimes(1)
     })
   }
@@ -242,17 +230,17 @@ describe("editor Run: Grok Imagine Video 1.5 takes a start frame only at 1080p",
     const node = wire({ provider: GROK, data: { resolution: "1080p" }, start: true })
     // The start frame's own upload node wired into the end frame too: one picture as both.
     mockEdges = [...mockEdges, { id: "start->v-end", source: "start", target: "v", sourceHandle: null, targetHandle: "endFrame" }]
-    await expect(executeNode(node as any, ctx())).rejects.toThrow(SENTENCE)
+    await expect(executeNode(node, ctx())).rejects.toThrow(SENTENCE)
     expect(mockRunVideoGeneration).not.toHaveBeenCalled()
   })
 
   it("runs a lone start frame at 1080p", async () => {
-    await executeNode(wire({ provider: GROK, data: { resolution: "1080p" }, start: true }) as any, ctx())
+    await executeNode(wire({ provider: GROK, data: { resolution: "1080p" }, start: true }), ctx())
     expect(mockRunVideoGeneration).toHaveBeenCalledTimes(1)
   })
 
   it("runs at 1080p when a 1-second clip leaves every in-between frame out", async () => {
-    await executeNode(wire({ provider: GROK, data: { resolution: "1080p", duration: 1 }, start: true, refs: 2 }) as any, ctx())
+    await executeNode(wire({ provider: GROK, data: { resolution: "1080p", duration: 1 }, start: true, refs: 2 }), ctx())
     expect(mockRunVideoGeneration).toHaveBeenCalledTimes(1)
   })
 })

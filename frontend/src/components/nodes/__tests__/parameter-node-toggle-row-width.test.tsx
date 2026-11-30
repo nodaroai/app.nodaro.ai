@@ -22,11 +22,19 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, render } from "@testing-library/react"
+import type { ComponentProps, ComponentType } from "react"
+import type { NodeProps } from "@xyflow/react"
+import type * as BaseNodeModule from "../base-node"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
+import type { SceneNodeType, WorkflowNode } from "@/types/nodes"
+import { nodeProps, workflowNode } from "@/test-utils/typed-mocks"
 
-let mockNodes: Array<{ id: string; type: string; data: Record<string, unknown>; width?: number; className?: string }> = []
-const updateNodeData = vi.fn()
-const updateNode = vi.fn()
-const baseNodeProps: Array<Record<string, unknown>> = []
+const { workflowStoreSplit } = await vi.hoisted(() => import("@/test-utils/typed-mocks-nodes"))
+
+let mockNodes: WorkflowNode[] = []
+const updateNodeData = vi.fn<WorkflowState["updateNodeData"]>()
+const updateNode = vi.fn<WorkflowState["updateNode"]>()
+const baseNodeProps: Array<ComponentProps<typeof BaseNodeModule.BaseNode>> = []
 
 vi.mock("@xyflow/react", () => ({
   Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" },
@@ -39,12 +47,12 @@ vi.mock("@xyflow/react", () => ({
 }))
 vi.mock("../editable-node-label", () => ({ EditableNodeLabel: () => null }))
 vi.mock("../handle-with-popover", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
+  ...(await importOriginal<typeof import("../handle-with-popover")>()),
   HandleWithPopover: () => null,
 }))
 vi.mock("../handle-icon", () => ({ HandleIcon: () => null }))
 vi.mock("../base-node", () => ({
-  BaseNode: (props: any) => {
+  BaseNode: (props: ComponentProps<typeof BaseNodeModule.BaseNode>) => {
     baseNodeProps.push(props)
     return <div className="card-stub">{props.children}</div>
   },
@@ -52,10 +60,30 @@ vi.mock("../base-node", () => ({
 vi.mock("../run-node-button", () => ({ RunNodeButton: () => null }))
 vi.mock("@/hooks/use-workflow-store", () => ({
   EXECUTION_DATA_KEYS: new Set(["executionStatus"]),
-  useWorkflowStore: Object.assign(
-    (selector: any) =>
-      selector({ updateNodeData, updateNode, runFromHere: () => {}, openFullscreenSettings: () => {}, nodes: mockNodes, edges: [], loadGeneration: 0 }),
-    { getState: () => ({ nodes: mockNodes, edges: [] }) },
+  // Getters: the factory runs before this file's own declarations, and each
+  // render re-seeds `mockNodes`.
+  useWorkflowStore: workflowStoreSplit(
+    {
+      get updateNodeData() {
+        return updateNodeData
+      },
+      get updateNode() {
+        return updateNode
+      },
+      runFromHere: () => {},
+      openFullscreenSettings: () => {},
+      get nodes() {
+        return mockNodes
+      },
+      edges: [],
+      loadGeneration: 0,
+    },
+    {
+      get nodes() {
+        return mockNodes
+      },
+      edges: [],
+    },
   ),
 }))
 
@@ -81,7 +109,7 @@ const controlWidth = (el: Element): number => {
 }
 
 const originalGCS = window.getComputedStyle
-const resizeCallbacks: Array<(entries: unknown[]) => void> = []
+const resizeCallbacks: Array<(entries: ResizeObserverEntry[]) => void> = []
 
 beforeEach(() => {
   updateNodeData.mockClear()
@@ -90,7 +118,7 @@ beforeEach(() => {
   resizeCallbacks.length = 0
   hintW = 44.5
   pillW = 168.25
-  window.getComputedStyle = ((el: Element, pseudo?: string | null) => {
+  window.getComputedStyle = (el: Element, pseudo?: string | null) => {
     const real = originalGCS.call(window, el, pseudo)
     const w = controlWidth(el)
     return new Proxy(real, {
@@ -102,23 +130,23 @@ beforeEach(() => {
         return Reflect.get(target, prop)
       },
     })
-  }) as typeof window.getComputedStyle
-  globalThis.ResizeObserver = class {
-    constructor(cb: (entries: unknown[]) => void) {
-      resizeCallbacks.push(cb)
+  }
+  globalThis.ResizeObserver = class implements ResizeObserver {
+    constructor(cb: ResizeObserverCallback) {
+      resizeCallbacks.push((entries) => cb(entries, this))
     }
     observe() {}
     unobserve() {}
     disconnect() {}
-  } as unknown as typeof ResizeObserver
+  }
 })
 afterEach(() => {
   window.getComputedStyle = originalGCS
 })
 
-function renderNode(Node: any, type: string, data: Record<string, unknown>, width?: number) {
-  mockNodes = [{ id: "n1", type, data, ...(width !== undefined ? { width } : {}) }]
-  return render(<Node id="n1" data={data} selected type={type} {...({} as any)} />)
+function renderNode(Node: ComponentType<NodeProps>, type: SceneNodeType, data: Record<string, unknown>, width?: number) {
+  mockNodes = [workflowNode("n1", type, data, width !== undefined ? { width } : {})]
+  return render(<Node {...nodeProps({ id: "n1", type, data, selected: true })} />)
 }
 
 const lastBaseNode = () => baseNodeProps[baseNodeProps.length - 1]!
@@ -165,8 +193,8 @@ describe("picker node width follows its toggle row", () => {
   })
 
   it("keeps a height the user chose (rf-resized) when raising the width", () => {
-    mockNodes = [{ id: "n1", type: "mood", data: { label: "Mood", mood: "calm" }, width: 230, className: "rf-resized" } as any]
-    render(<MoodNode id="n1" data={{ label: "Mood", mood: "calm" }} selected type="mood" {...({} as any)} />)
+    mockNodes = [workflowNode("n1", "mood", { label: "Mood", mood: "calm" }, { width: 230, className: "rf-resized" })]
+    render(<MoodNode {...nodeProps({ id: "n1", type: "mood", data: { label: "Mood", mood: "calm" }, selected: true })} />)
     expect(updateNode).toHaveBeenCalledWith("n1", { width: floorFor(hintW, pillW) })
   })
 

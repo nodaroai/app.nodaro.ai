@@ -82,7 +82,6 @@ import type {
   DialogueLine,
   VoiceChangerData,
   VoiceChangerProData,
-  DubbingData,
   VoiceRemixData,
   VoiceDesignData,
   ForcedAlignmentData,
@@ -1642,7 +1641,7 @@ export function SunoUploadExtendConfig({ data, onUpdate, sources, fieldMappings,
   )
 }
 
-export function TranscribeConfig({ data, onUpdate, sources, fieldMappings, onMapField, nodeRefs, nodes, edges, nodeId }: ConfigProps<TranscribeData> & { nodeId?: string }) {
+export function TranscribeConfig({ data, onUpdate, sources, fieldMappings, onMapField, nodes, edges, nodeId }: ConfigProps<TranscribeData> & { nodeId?: string }) {
   const t = useT()
   // This node's transcript feeds an Add Captions node on a lane that returns no
   // word timings — the run can only fail, AFTER paying for the transcription.
@@ -2169,7 +2168,7 @@ export function LipSyncConfig({ data, onUpdate, sources, fieldMappings, onMapFie
   )
 }
 
-export function AudioIsolationConfig({ data, onUpdate, nodeRefs }: ConfigProps<AudioIsolationData>) {
+export function AudioIsolationConfig({ data, onUpdate }: ConfigProps<AudioIsolationData>) {
   const t = useT()
   return (
     <div className="flex flex-col gap-3">
@@ -2471,7 +2470,7 @@ export function TextToDialogueConfig({ data, onUpdate, sources, nodeRefs, refMap
   )
 }
 
-export function VoiceChangerConfig({ data, onUpdate, nodeRefs }: ConfigProps<VoiceChangerData>) {
+export function VoiceChangerConfig({ data, onUpdate }: ConfigProps<VoiceChangerData>) {
   const localizeOption = useLocalizeOptionLabel()
   const offeredVoiceChangerModels = useOfferedModels(VOICE_CHANGER_MODELS, { nodeType: "voice-changer", field: "model" }, data.model || DEFAULT_VOICE_CHANGER_MODEL)
   const t = useT()

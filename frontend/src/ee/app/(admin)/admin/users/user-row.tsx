@@ -1,4 +1,3 @@
-import type { MouseEvent } from "react"
 import { Link } from "react-router-dom"
 import { ChevronRight } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
@@ -24,6 +23,7 @@ import type {
 import { SourceBadge } from "@/ee/components/admin/journey/source-badge"
 import { UNKNOWN_SOURCE_KEY } from "@/ee/components/admin/journey/sources"
 import type { FirstTouch } from "@/ee/components/admin/journey/source-api"
+import { keepSelectedText, openFromRow } from "./row-open"
 import { unitsOrDash, useDeploymentPayerMode } from "./user-admin-helpers"
 import { QuietBadge } from "./parts/role-control"
 import { TIER_COLORS } from "./parts/tier-colors"
@@ -46,19 +46,6 @@ export interface RowLinkage {
 // ---------------------------------------------------------------------------
 // User Row Component
 // ---------------------------------------------------------------------------
-
-const selecting = (): boolean => (window.getSelection()?.toString() ?? "") !== ""
-
-/** Text dragged over to copy it: the click that ends the drag follows nothing. The keyboard's Enter (no pointer) does. */
-function keepSelectedText(e: MouseEvent<HTMLTableRowElement>): void {
-  if (e.detail > 0 && selecting()) e.preventDefault()
-}
-
-/** A click anywhere in the row opens the account; its own link and buttons do what they do. */
-function openFromRow(e: MouseEvent<HTMLTableRowElement>, onOpen: () => void): void {
-  if (selecting() || (e.target as Element).closest("a, button")) return
-  onOpen()
-}
 
 export function UserRow({
   user,

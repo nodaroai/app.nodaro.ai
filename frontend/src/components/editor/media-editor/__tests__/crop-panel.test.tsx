@@ -207,3 +207,27 @@ describe("CropPanel — a ratio chosen after the box was drawn", () => {
     expect(onCropChange).toHaveBeenCalledTimes(1)
   })
 })
+
+describe("CropPanel — the natural size known only after mount", () => {
+  // `use-media-editor` starts the natural size at 0 and fills it once the
+  // media loads, so the panel is first drawn without it. Its hooks used to sit
+  // after that check: React threw (#310) the moment the size arrived.
+  it("draws once the size arrives and nothing once it goes, without throwing", () => {
+    const props = {
+      mediaUrl: "u", mediaType: "image" as const, aspectRatio: "custom",
+      crop: rect(100, 50, 200, 150), onCropChange: vi.fn(),
+    }
+    const { container, rerender } = render(<CropPanel {...props} naturalWidth={0} naturalHeight={0} />)
+    expect(container.innerHTML).toBe("")
+
+    expect(() => rerender(<CropPanel {...props} naturalWidth={800} naturalHeight={600} />)).not.toThrow()
+    expect(container.querySelector("img")).not.toBeNull()
+    expect(container.querySelectorAll("div.rounded-full")).toHaveLength(8)
+
+    expect(() => rerender(<CropPanel {...props} naturalWidth={0} naturalHeight={0} />)).not.toThrow()
+    expect(container.innerHTML).toBe("")
+
+    expect(() => rerender(<CropPanel {...props} naturalWidth={800} naturalHeight={600} />)).not.toThrow()
+    expect(container.querySelectorAll("div.rounded-full")).toHaveLength(8)
+  })
+})

@@ -8,8 +8,7 @@ import { pressable } from "@/lib/pressable"
 import { withListedReferenceTaskTypes } from "@nodaro/shared/nodes"
 import { useState, useMemo, useCallback, useRef, useEffect } from "react"
 import { useSearchParams, useNavigate } from "react-router-dom"
-import { Plus, Inbox, Play, PenLine, Loader2, Square } from "lucide-react"
-import { Button } from "@/components/ui/button"
+import { Play, PenLine, Loader2, Square } from "lucide-react"
 import { useAuth, refreshAuth, setAuthFromTokens } from "@/hooks/use-auth"
 import { useAppRunnerStore } from "@/hooks/use-app-runner-store"
 import { useRepairedVideoStates } from "@/hooks/use-repaired-video"
@@ -105,7 +104,7 @@ export function MobileAppShell({
   cancel,
   initialRunId,
 }: MobileAppShellProps) {
-  const { signOut } = useAuth()
+  useAuth()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const t = useT()

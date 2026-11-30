@@ -118,6 +118,7 @@ export function UserDashboard({ user, payerMode, currentUserRole, currentUserId,
         jobsPath={jobsPath}
         recordingsUrl={recordingsUrl}
         stripeUrl={showMoney ? (purchases.data?.customer?.stripeUrl ?? null) : null}
+        exportUserId={showMoney ? user.id : null}
         onMessage={() => openComposer("general_followup")}
       />
 

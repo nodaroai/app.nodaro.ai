@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react"
-import { Position, useUpdateNodeInternals, type NodeProps } from "@xyflow/react"
+import { Position, useUpdateNodeInternals } from "@xyflow/react"
 import { Eye, FileText, Layers as LayersIcon } from "lucide-react"
 import { useShallow } from "zustand/react/shallow"
 import { getParameterPromptHint } from "@nodaro/prompts/picker-catalogs"

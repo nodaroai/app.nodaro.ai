@@ -1,9 +1,20 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { render, screen, fireEvent } from "@testing-library/react"
+import type { ComponentProps } from "react"
+import type * as XyFlow from "@xyflow/react"
+import type * as PopoverUi from "@/components/ui/popover"
+import type * as BaseNodeModule from "../base-node"
+import type * as RunNodeButtonModule from "../run-node-button"
+import type * as CachedImageModule from "@/components/ui/cached-image"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
+import type { CharacterNodeData, FaceNodeData, LocationNodeData, ObjectNodeData, WorkflowEdge } from "@/types/nodes"
+import { dataFactory, nodeProps, workflowEdge } from "@/test-utils/typed-mocks"
+
+const { workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
 
 vi.mock("@xyflow/react", () => ({
   Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" },
-  Handle: ({ type, position, id }: any) => (
+  Handle: ({ type, position, id }: ComponentProps<typeof XyFlow.Handle>) => (
     <div data-testid={`handle-${type}-${id}`} data-type={type} data-position={position} />
   ),
   NodeResizer: () => null,
@@ -14,10 +25,10 @@ vi.mock("@xyflow/react", () => ({
 }))
 
 vi.mock("@/components/ui/popover", () => ({
-  Popover: ({ children }: any) => <>{children}</>,
-  PopoverAnchor: ({ children }: any) => <>{children}</>,
+  Popover: ({ children }: ComponentProps<typeof PopoverUi.Popover>) => <>{children}</>,
+  PopoverAnchor: ({ children }: ComponentProps<typeof PopoverUi.PopoverAnchor>) => <>{children}</>,
   PopoverContent: () => null,
-  PopoverTrigger: ({ children }: any) => <>{children}</>,
+  PopoverTrigger: ({ children }: ComponentProps<typeof PopoverUi.PopoverTrigger>) => <>{children}</>,
 }))
 
 vi.mock("@/hooks/use-handle-connections", () => ({
@@ -25,9 +36,9 @@ vi.mock("@/hooks/use-handle-connections", () => ({
 }))
 
 vi.mock("../base-node", () => ({
-  BaseNode: ({ children, label, category, credits, id, isRunning, handles }: any) => (
+  BaseNode: ({ children, label, category, credits, id, isRunning, handles }: ComponentProps<typeof BaseNodeModule.BaseNode>) => (
     <div data-testid="base-node" data-label={label} data-category={category} data-credits={credits} data-id={id} data-is-running={String(isRunning)}>
-      {handles?.filter((h: any) => !h.external).map((h: any) => (
+      {handles?.filter((h) => !h.external).map((h) => (
         <div key={`${h.type}-${h.id}`} data-testid={`handle-${h.type}-${h.id}`} data-type={h.type} data-position={h.position} />
       ))}
       {children}
@@ -36,39 +47,51 @@ vi.mock("../base-node", () => ({
 }))
 
 vi.mock("lucide-react", async (importOriginal) => {
-  const actual = await importOriginal<Record<string, any>>()
-  const Icon = (props: any) => <span data-testid="mock-icon" {...props} />
+  const actual = await importOriginal<typeof import("lucide-react")>()
+  const Icon = (props: Record<string, unknown>) => <span data-testid="mock-icon" {...props} />
   // Stub every real lucide export by name, so any icon pulled in later by an
   // imported component (e.g. the Asset Picker's Library / Globe / PawPrint)
   // already exists on the mock — no hand-listing, no future drift.
-  const out: Record<string, any> = {}
+  const out: Record<string, unknown> = {}
   for (const k of Object.keys(actual)) out[k] = Icon
   // Keep the dedicated test-ids this file's assertions rely on.
-  out.Loader2 = (props: any) => <span data-testid="icon-Loader2" {...props} />
-  out.AlertCircle = (props: any) => <span data-testid="icon-AlertCircle" {...props} />
+  out.Loader2 = (props: Record<string, unknown>) => <span data-testid="icon-Loader2" {...props} />
+  out.AlertCircle = (props: Record<string, unknown>) => <span data-testid="icon-AlertCircle" {...props} />
   return out
 })
 
 vi.mock("../run-node-button", () => ({
-  RunNodeButton: (props: any) => <div data-testid="run-node-button" data-credits={props.credits} />,
+  RunNodeButton: (props: ComponentProps<typeof RunNodeButtonModule.RunNodeButton>) => <div data-testid="run-node-button" data-credits={props.credits} />,
 }))
 
-const setCharacterStudioNodeIdMock = vi.fn()
-const setObjectStudioNodeIdMock = vi.fn()
-const setLocationStudioNodeIdMock = vi.fn()
-const updateNodeDataMock = vi.fn()
+const setCharacterStudioNodeIdMock = vi.fn<WorkflowState["setCharacterStudioNodeId"]>()
+const setObjectStudioNodeIdMock = vi.fn<WorkflowState["setObjectStudioNodeId"]>()
+const setLocationStudioNodeIdMock = vi.fn<WorkflowState["setLocationStudioNodeId"]>()
+const updateNodeDataMock = vi.fn<WorkflowState["updateNodeData"]>()
 // Mutable edges for tests that flip the type-handle wire on/off so the
 // useConnectionCount selector picks them up.
-let mockEdges: Array<{ source: string; target: string; targetHandle?: string }> = []
+let mockEdges: WorkflowEdge[] = []
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: (selector: any) => selector({
-    updateNodeData: updateNodeDataMock,
+  // Getters: the factory runs before this file's own declarations, and tests
+  // replace `mockEdges` before they render.
+  useWorkflowStore: workflowStore({
+    get updateNodeData() {
+      return updateNodeDataMock
+    },
     runSingleNode: () => {},
-    setCharacterStudioNodeId: setCharacterStudioNodeIdMock,
-    setObjectStudioNodeId: setObjectStudioNodeIdMock,
-    setLocationStudioNodeId: setLocationStudioNodeIdMock,
+    get setCharacterStudioNodeId() {
+      return setCharacterStudioNodeIdMock
+    },
+    get setObjectStudioNodeId() {
+      return setObjectStudioNodeIdMock
+    },
+    get setLocationStudioNodeId() {
+      return setLocationStudioNodeIdMock
+    },
     nodes: [],
-    edges: mockEdges,
+    get edges() {
+      return mockEdges
+    },
   }),
 }))
 
@@ -85,7 +108,7 @@ vi.mock("@/components/ui/image-lightbox", () => ({
 }))
 
 vi.mock("@/components/ui/cached-image", () => ({
-  CachedImage: (props: any) => <img data-testid="cached-image" src={props.src} alt={props.alt} />,
+  CachedImage: (props: ComponentProps<typeof CachedImageModule.CachedImage>) => <img data-testid="cached-image" src={props.src} alt={props.alt} />,
 }))
 
 vi.mock("@/components/editor/save-to-library-button", () => ({
@@ -101,63 +124,148 @@ import { LocationNode } from "../location-node"
 // Helpers
 // ---------------------------------------------------------------------------
 
-function renderCharacterNode(overrides: Record<string, unknown> = {}) {
-  const defaultProps = {
-    id: "node-1",
-    data: {
-      label: "Character",
-      style: "realistic",
-      gender: "male",
-      characterName: "Hero",
-      characters: [],
-      objects: [],
-    },
-    selected: false,
-    ...overrides,
-  } as any
-  return render(<CharacterNode {...defaultProps} />)
+// Each factory's defaults are this test's own, then (marked) each field the
+// data type requires that they leave out: required by the type, absent from
+// this test's defaults, given the node's own defaultData value, which the node
+// reads the same as the field left out (empty, idle, none). One exception,
+// `category` on Object and Location: no category reads as nothing, but every
+// category the type allows is a labelled one, so the metadata row shows
+// "Other" where it showed nothing; no case reads that row.
+
+const characterData = dataFactory<CharacterNodeData>({
+  label: "Character",
+  style: "realistic",
+  gender: "male",
+  characterName: "Hero",
+  characters: [],
+  objects: [],
+  // required by CharacterNodeData, absent from this test's defaults
+  characterDbId: "",
+  description: "",
+  sourceImageUrl: "",
+  baseOutfit: "",
+  characterSheet: null,
+  projectId: "",
+  createdAt: "",
+  executionStatus: "idle",
+  generatedResults: [],
+  activeResultIndex: 0,
+  fieldMappings: {},
+  expressionSheet: "",
+  poseSheet: "",
+  lightingSheet: "",
+  anglesSheet: "",
+  expressions: [],
+  poses: [],
+  lightingVariations: [],
+  angles: [],
+  bodyAngles: [],
+  expressionStatus: "idle",
+  poseStatus: "idle",
+  lightingStatus: "idle",
+  anglesStatus: "idle",
+  bodyAnglesStatus: "idle",
+  customVariations: [],
+  motions: [],
+  motionStatus: "idle",
+  voice: null,
+  personality: null,
+})
+
+const faceData = dataFactory<FaceNodeData>({
+  label: "Face",
+  style: "realistic",
+  faceName: "Face 1",
+  // required by FaceNodeData, absent from this test's defaults
+  faceDbId: "",
+  description: "",
+  sourceImageUrl: "",
+  projectId: "",
+  createdAt: "",
+  executionStatus: "idle",
+  generatedResults: [],
+  activeResultIndex: 0,
+  fieldMappings: {},
+})
+
+const objectData = dataFactory<ObjectNodeData>({
+  label: "Object",
+  style: "realistic",
+  objectName: "Sword",
+  // required by ObjectNodeData, absent from this test's defaults
+  objectDbId: "",
+  description: "",
+  category: "other",
+  sourceImageUrl: "",
+  projectId: "",
+  createdAt: "",
+  executionStatus: "idle",
+  generatedResults: [],
+  activeResultIndex: 0,
+  fieldMappings: {},
+  angles: [],
+  materials: [],
+  variations: [],
+  anglesStatus: "idle",
+  materialsStatus: "idle",
+  variationsStatus: "idle",
+  customVariations: [],
+  motionClips: [],
+  motionStatus: "idle",
+  referencePhotos: [],
+  canonicalDescription: "",
+  styleLock: true,
+})
+
+const locationData = dataFactory<LocationNodeData>({
+  label: "Location",
+  style: "realistic",
+  locationName: "Forest",
+  // required by LocationNodeData, absent from this test's defaults
+  locationDbId: "",
+  description: "",
+  category: "other",
+  sourceImageUrl: "",
+  projectId: "",
+  createdAt: "",
+  executionStatus: "idle",
+  generatedResults: [],
+  activeResultIndex: 0,
+  fieldMappings: {},
+  timeOfDay: [],
+  weather: [],
+  angles: [],
+  lighting: [],
+  lightingStatus: "idle",
+  seasons: [],
+  seasonsStatus: "idle",
+  atmosphereMotions: [],
+  atmosphereStatus: "idle",
+  referencePhotos: [],
+  canonicalDescription: "",
+  styleLock: true,
+  timeOfDayStatus: "idle",
+  weatherStatus: "idle",
+  anglesStatus: "idle",
+  customVariations: [],
+})
+
+// Each renders its node with `data` in place of the defaults (not merged over them).
+
+function renderCharacterNode({ data = characterData() }: { data?: CharacterNodeData } = {}) {
+  return render(<CharacterNode {...nodeProps({ id: "node-1", type: "character", data })} />)
 }
 
-function renderFaceNode(overrides: Record<string, unknown> = {}) {
-  const defaultProps = {
-    id: "node-1",
-    data: {
-      label: "Face",
-      style: "realistic",
-      faceName: "Face 1",
-    },
-    selected: false,
-    ...overrides,
-  } as any
-  return render(<FaceNode {...defaultProps} />)
+function renderFaceNode({ data = faceData() }: { data?: FaceNodeData } = {}) {
+  return render(<FaceNode {...nodeProps({ id: "node-1", type: "face", data })} />)
 }
 
-function renderObjectNode(overrides: Record<string, unknown> = {}) {
-  const defaultProps = {
-    id: "node-1",
-    data: {
-      label: "Object",
-      style: "realistic",
-      objectName: "Sword",
-    },
-    selected: false,
-    ...overrides,
-  } as any
-  return render(<ObjectNode {...defaultProps} />)
+function renderObjectNode({ data = objectData() }: { data?: ObjectNodeData } = {}) {
+  return render(<ObjectNode {...nodeProps({ id: "node-1", type: "object", data })} />)
 }
 
-function renderLocationNode(overrides: Record<string, unknown> = {}) {
-  const defaultProps = {
-    id: "node-1",
-    data: {
-      label: "Location",
-      style: "realistic",
-      locationName: "Forest",
-    },
-    selected: false,
-    ...overrides,
-  } as any
-  return render(<LocationNode {...defaultProps} />)
+function renderLocationNode({ data = locationData() }: { data?: LocationNodeData } = {}) {
+  return render(<LocationNode {...nodeProps({ id: "node-1", type: "location", data })} />)
 }
 
 // ---------------------------------------------------------------------------
@@ -175,7 +283,7 @@ describe("CharacterNode", () => {
   })
 
   it("passes correct label to BaseNode", () => {
-    renderCharacterNode({ data: { label: "My Character", style: "realistic", gender: "male", characterName: "Hero", characters: [], objects: [] } })
+    renderCharacterNode({ data: characterData({ label: "My Character" }) })
     expect(screen.getByTestId("base-node")).toHaveAttribute("data-label", "My Character")
   })
 
@@ -213,12 +321,12 @@ describe("CharacterNode", () => {
   })
 
   it("shows spinner when running", () => {
-    renderCharacterNode({ data: { label: "Character", style: "realistic", gender: "male", characterName: "Hero", executionStatus: "running", characters: [], objects: [] } })
+    renderCharacterNode({ data: characterData({ executionStatus: "running" }) })
     expect(screen.getByTestId("base-node")).toHaveAttribute("data-is-running", "true")
   })
 
   it("shows spinner when an asset (motion) is generating", () => {
-    renderCharacterNode({ data: { label: "Character", style: "realistic", gender: "male", characterName: "Hero", motionStatus: "running", characters: [], objects: [] } })
+    renderCharacterNode({ data: characterData({ motionStatus: "running" }) })
     expect(screen.getByTestId("base-node")).toHaveAttribute("data-is-running", "true")
   })
 
@@ -233,19 +341,18 @@ describe("CharacterNode", () => {
   })
 
   it("falls back to 'Unnamed' when no characterName", () => {
-    renderCharacterNode({ data: { label: "Character", style: "realistic", gender: "male", characters: [], objects: [] } })
+    // Deliberately no name (the type requires one): the fallback must hold for an unnamed character.
+    renderCharacterNode({ data: characterData({ characterName: undefined }) })
     expect(screen.getByText("Unnamed")).toBeInTheDocument()
   })
 
   it("shows asset badge counts (Expr / Poses / Motions)", () => {
     renderCharacterNode({
-      data: {
-        label: "Character", style: "realistic", gender: "male", characterName: "Hero",
+      data: characterData({
         expressions: [{ name: "a", url: "x" }, { name: "b", url: "y" }],
         poses: [{ name: "p", url: "z" }],
         motions: [{ name: "m", url: "v" }, { name: "m2", url: "v2" }, { name: "m3", url: "v3" }],
-        characters: [], objects: [],
-      },
+      }),
     })
     expect(screen.getByText("Expr 2")).toBeInTheDocument()
     expect(screen.getByText("Poses 1")).toBeInTheDocument()
@@ -272,7 +379,7 @@ describe("FaceNode", () => {
   })
 
   it("passes correct label to BaseNode", () => {
-    renderFaceNode({ data: { label: "My Face", style: "realistic", faceName: "Face 1" } })
+    renderFaceNode({ data: faceData({ label: "My Face" }) })
     expect(screen.getByTestId("base-node")).toHaveAttribute("data-label", "My Face")
   })
 
@@ -299,12 +406,12 @@ describe("FaceNode", () => {
   })
 
   it("shows spinner when running", () => {
-    renderFaceNode({ data: { label: "Face", style: "realistic", faceName: "Face 1", executionStatus: "running" } })
+    renderFaceNode({ data: faceData({ executionStatus: "running" }) })
     expect(screen.getByTestId("base-node")).toHaveAttribute("data-is-running", "true")
   })
 
   it("shows Failed text in failed state", () => {
-    renderFaceNode({ data: { label: "Face", style: "realistic", faceName: "Face 1", executionStatus: "failed" } })
+    renderFaceNode({ data: faceData({ executionStatus: "failed" }) })
     expect(screen.getByText("Failed")).toBeInTheDocument()
   })
 
@@ -336,7 +443,7 @@ describe("ObjectNode", () => {
   })
 
   it("passes correct label to BaseNode", () => {
-    renderObjectNode({ data: { label: "My Object", style: "realistic", objectName: "Sword" } })
+    renderObjectNode({ data: objectData({ label: "My Object" }) })
     expect(screen.getByTestId("base-node")).toHaveAttribute("data-label", "My Object")
   })
 
@@ -367,12 +474,12 @@ describe("ObjectNode", () => {
   })
 
   it("shows spinner when running", () => {
-    renderObjectNode({ data: { label: "Object", style: "realistic", objectName: "Sword", executionStatus: "running" } })
+    renderObjectNode({ data: objectData({ executionStatus: "running" }) })
     expect(screen.getByTestId("base-node")).toHaveAttribute("data-is-running", "true")
   })
 
   it("shows Failed text in failed state", () => {
-    renderObjectNode({ data: { label: "Object", style: "realistic", objectName: "Sword", executionStatus: "failed" } })
+    renderObjectNode({ data: objectData({ executionStatus: "failed" }) })
     expect(screen.getByText("Failed")).toBeInTheDocument()
   })
 
@@ -397,16 +504,13 @@ describe("ObjectNode", () => {
 
   it("shows all 5 asset badges with correct counts (Angles/Materials/Variations/Motion/Refs)", () => {
     renderObjectNode({
-      data: {
-        label: "Object",
-        style: "realistic",
-        objectName: "Sword",
+      data: objectData({
         angles: [{ name: "front", url: "a" }, { name: "side", url: "b" }],
         materials: [{ name: "gold", url: "c" }],
         variations: [{ name: "v1", url: "d" }, { name: "v2", url: "e" }, { name: "v3", url: "f" }],
         motionClips: [{ name: "spin", url: "g" }, { name: "swing", url: "h" }, { name: "rotate", url: "i" }, { name: "drop", url: "j" }],
         referencePhotos: [{ url: "x", kind: "front" }],
-      },
+      }),
     })
     expect(screen.getByText("Angles 2")).toBeInTheDocument()
     expect(screen.getByText("Materials 1")).toBeInTheDocument()
@@ -417,12 +521,9 @@ describe("ObjectNode", () => {
 
   it("Motion badge uses amber tint (video variant) when populated", () => {
     renderObjectNode({
-      data: {
-        label: "Object",
-        style: "realistic",
-        objectName: "Sword",
+      data: objectData({
         motionClips: [{ name: "spin", url: "g" }],
-      },
+      }),
     })
     const motionBadge = screen.getByText("Motion 1").parentElement as HTMLElement
     expect(motionBadge).toBeTruthy()
@@ -432,12 +533,9 @@ describe("ObjectNode", () => {
 
   it("image badges use emerald tint (default image variant) when populated", () => {
     renderObjectNode({
-      data: {
-        label: "Object",
-        style: "realistic",
-        objectName: "Sword",
+      data: objectData({
         angles: [{ name: "front", url: "a" }],
-      },
+      }),
     })
     const anglesBadge = screen.getByText("Angles 1").parentElement as HTMLElement
     expect(anglesBadge).toBeTruthy()
@@ -448,24 +546,18 @@ describe("ObjectNode", () => {
   it("caps badge counts at '99+' when count exceeds 99", () => {
     const manyAngles = Array.from({ length: 100 }, (_, i) => ({ name: `a${i}`, url: `u${i}` }))
     renderObjectNode({
-      data: {
-        label: "Object",
-        style: "realistic",
-        objectName: "Sword",
+      data: objectData({
         angles: manyAngles,
-      },
+      }),
     })
     expect(screen.getByText("Angles 99+")).toBeInTheDocument()
   })
 
   it("shows spinner when motionStatus is running (asset-level)", () => {
     renderObjectNode({
-      data: {
-        label: "Object",
-        style: "realistic",
-        objectName: "Sword",
+      data: objectData({
         motionStatus: "running",
-      },
+      }),
     })
     expect(screen.getByTestId("base-node")).toHaveAttribute("data-is-running", "true")
   })
@@ -473,14 +565,11 @@ describe("ObjectNode", () => {
   it("auto-clears legacyPickerSelection when a type-handle edge wires for the first time", () => {
     // Set the edge BEFORE render so the selector picks up typeConnectionCount=1
     // on the initial commit, then the useEffect fires once.
-    mockEdges = [{ source: "picker-1", target: "node-1", targetHandle: "type" }]
+    mockEdges = [workflowEdge("picker-1", "node-1", { targetHandle: "type" })]
     renderObjectNode({
-      data: {
-        label: "Object",
-        style: "realistic",
-        objectName: "Sword",
+      data: objectData({
         legacyPickerSelection: { kind: "animal", id: "wolf" },
-      },
+      }),
     })
     expect(updateNodeDataMock).toHaveBeenCalledWith("node-1", { legacyPickerSelection: null })
   })
@@ -488,38 +577,29 @@ describe("ObjectNode", () => {
   it("does NOT auto-clear when type handle has no connection (typeConnectionCount=0)", () => {
     mockEdges = []
     renderObjectNode({
-      data: {
-        label: "Object",
-        style: "realistic",
-        objectName: "Sword",
+      data: objectData({
         legacyPickerSelection: { kind: "animal", id: "wolf" },
-      },
+      }),
     })
     expect(updateNodeDataMock).not.toHaveBeenCalled()
   })
 
   it("does NOT re-trigger auto-clear when legacyPickerSelection is already null (user dismissed)", () => {
-    mockEdges = [{ source: "picker-1", target: "node-1", targetHandle: "type" }]
+    mockEdges = [workflowEdge("picker-1", "node-1", { targetHandle: "type" })]
     renderObjectNode({
-      data: {
-        label: "Object",
-        style: "realistic",
-        objectName: "Sword",
+      data: objectData({
         legacyPickerSelection: null,
-      },
+      }),
     })
     expect(updateNodeDataMock).not.toHaveBeenCalled()
   })
 
   it("does NOT auto-clear when legacyPickerSelection is undefined (no migration breadcrumb)", () => {
-    mockEdges = [{ source: "picker-1", target: "node-1", targetHandle: "type" }]
+    mockEdges = [workflowEdge("picker-1", "node-1", { targetHandle: "type" })]
     renderObjectNode({
-      data: {
-        label: "Object",
-        style: "realistic",
-        objectName: "Sword",
+      data: objectData({
         // legacyPickerSelection intentionally omitted (undefined)
-      },
+      }),
     })
     expect(updateNodeDataMock).not.toHaveBeenCalled()
   })
@@ -536,7 +616,7 @@ describe("LocationNode", () => {
   })
 
   it("passes correct label to BaseNode", () => {
-    renderLocationNode({ data: { label: "My Location", style: "realistic", locationName: "Forest" } })
+    renderLocationNode({ data: locationData({ label: "My Location" }) })
     expect(screen.getByTestId("base-node")).toHaveAttribute("data-label", "My Location")
   })
 
@@ -563,12 +643,12 @@ describe("LocationNode", () => {
   })
 
   it("shows spinner when running", () => {
-    renderLocationNode({ data: { label: "Location", style: "realistic", locationName: "Forest", executionStatus: "running" } })
+    renderLocationNode({ data: locationData({ executionStatus: "running" }) })
     expect(screen.getByTestId("base-node")).toHaveAttribute("data-is-running", "true")
   })
 
   it("shows Failed text in failed state", () => {
-    renderLocationNode({ data: { label: "Location", style: "realistic", locationName: "Forest", executionStatus: "failed" } })
+    renderLocationNode({ data: locationData({ executionStatus: "failed" }) })
     expect(screen.getByText("Failed")).toBeInTheDocument()
   })
 
@@ -584,17 +664,14 @@ describe("LocationNode", () => {
 
   it("shows all 6 asset badges with correct counts (TOD/Weather/Seasons/Angles/Lighting/Motion)", () => {
     renderLocationNode({
-      data: {
-        label: "Location",
-        style: "realistic",
-        locationName: "Forest",
+      data: locationData({
         timeOfDay: [{ name: "dawn", url: "x" }, { name: "noon", url: "y" }],
         weather: [{ name: "rain", url: "z" }],
         seasons: [{ name: "fall", url: "a" }, { name: "winter", url: "b" }, { name: "spring", url: "c" }],
         angles: [{ name: "wide", url: "d" }],
         lighting: [{ name: "warm", url: "e" }, { name: "cool", url: "f" }],
         atmosphereMotions: [{ name: "rainfall", url: "v1" }, { name: "fog", url: "v2" }, { name: "wind", url: "v3" }, { name: "snow", url: "v4" }],
-      },
+      }),
     })
     expect(screen.getByText("TOD 2")).toBeInTheDocument()
     expect(screen.getByText("Weather 1")).toBeInTheDocument()
@@ -606,12 +683,9 @@ describe("LocationNode", () => {
 
   it("Motion badge uses amber tint (video variant) when populated", () => {
     renderLocationNode({
-      data: {
-        label: "Location",
-        style: "realistic",
-        locationName: "Forest",
+      data: locationData({
         atmosphereMotions: [{ name: "rainfall", url: "v1" }],
-      },
+      }),
     })
     const motionBadge = screen.getByText("Motion 1").parentElement as HTMLElement
     expect(motionBadge).toBeTruthy()
@@ -621,12 +695,9 @@ describe("LocationNode", () => {
 
   it("image badges use cyan tint (default image variant) when populated", () => {
     renderLocationNode({
-      data: {
-        label: "Location",
-        style: "realistic",
-        locationName: "Forest",
+      data: locationData({
         timeOfDay: [{ name: "dawn", url: "x" }],
-      },
+      }),
     })
     const todBadge = screen.getByText("TOD 1").parentElement as HTMLElement
     expect(todBadge).toBeTruthy()
@@ -636,12 +707,9 @@ describe("LocationNode", () => {
 
   it("shows spinner when atmosphereStatus is running (asset-level)", () => {
     renderLocationNode({
-      data: {
-        label: "Location",
-        style: "realistic",
-        locationName: "Forest",
+      data: locationData({
         atmosphereStatus: "running",
-      },
+      }),
     })
     expect(screen.getByTestId("base-node")).toHaveAttribute("data-is-running", "true")
   })

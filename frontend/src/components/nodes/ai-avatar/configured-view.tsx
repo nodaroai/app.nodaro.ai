@@ -142,6 +142,7 @@ export function ConfiguredView({ data, wiring, onUpdate, onChangeAvatar }: Confi
                 <Link2 className="size-2.5" /> {t("node.wiredInputTakesPriority")}
               </span>
             ) : (
+              // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- not a control: the click only keeps the node from taking it; the file input inside is the control
               <label className={cn(GHOST_BUTTON, "w-full", isUploading && "opacity-70 cursor-progress")} onClick={stop}>
                 {isUploading ? <Loader2 className="size-3 animate-spin" /> : null}
                 {isUploading ? t("pipe.uploading") : t("node.replaceImage")}

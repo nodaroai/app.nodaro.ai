@@ -57,6 +57,7 @@ import {
   withoutSessionColumn,
 } from "./generation-session-scope.js"
 import { InvalidClientOriginError, resolveRequestOrigin, withRequestOrigin } from "./client-origin-scope.js"
+import { keepStepsOfRun } from "./step-of-run.js"
 import { ACCESS_BLOCKED_BODY, isUserBlocked } from "./access-blocks.js"
 import { CONTENT_RESTRICTED_MESSAGE, CONTENT_RESTRICTION_POLICY_ID, restrictedInputKey } from "./content-restriction-gate.js"
 import { hasContentGuard, refuseProhibitedContent } from "./content-guard.js"
@@ -295,6 +296,13 @@ function blockedResult<T>(block: InsertJobBlock): InsertJobResult<T> {
   return { data: null, error: { message: block.message, blocked: block } }
 }
 
+/** The ids of what an insert answered. */
+function idsOf(data: unknown): string[] {
+  return (Array.isArray(data) ? data : [data])
+    .map((d) => (d && typeof d === "object" ? (d as { id?: unknown }).id : undefined))
+    .filter((id): id is string => typeof id === "string")
+}
+
 /** The `allow` row is written AFTER the insert, because the gate runs
  *  pre-insert and a decision row with a NULL `job_id` for an ALLOWED job would
  *  be unjoinable. `policy_id: "*"` = "every registered policy allowed" — an
@@ -303,10 +311,7 @@ async function recordAllowedInsert(
   gate: Extract<InsertGate, { allow: unknown }>,
   data: unknown,
 ): Promise<void> {
-  const ids = (Array.isArray(data) ? data : [data])
-    .map((d) => (d && typeof d === "object" ? (d as { id?: unknown }).id : undefined))
-    .filter((id): id is string => typeof id === "string")
-  for (const id of ids) {
+  for (const id of idsOf(data)) {
     await recordJobPolicyDecision({
       jobId: id,
       hookPoint: "request",
@@ -346,6 +351,8 @@ export async function insertJob<T = { id: string }>(
     .select(opts.selectColumns ?? "id")
     .single()
   if (!error && gate) await recordAllowedInsert(gate, data)
+  // A step of a workflow's run is kept as one before anything can count it.
+  if (!error) await keepStepsOfRun(req, idsOf(data))
   return (error ? { data: null, error } : { data: data as T, error: null }) as InsertJobResult<T>
 }
 
@@ -450,6 +457,7 @@ export async function insertJobs<T = { id: string }>(
     .insert(stamped)
     .select(opts.selectColumns ?? "id")
   if (!error && gate) await recordAllowedInsert(gate, data)
+  if (!error) await keepStepsOfRun(req, idsOf(data))
   return (error ? { data: null, error } : { data: data as T[], error: null }) as InsertJobResult<T[]>
 }
 
@@ -478,6 +486,8 @@ export async function insertJobIdempotent<T = { id: string }>(
   if (gate && "block" in gate) throw new JobBlockedError(gate.block)
   const result = await insertWithIdempotencyKey<T>("jobs", stamped, idempotencyKey, selectColumns)
   if (gate) await recordAllowedInsert(gate, result.row)
+  // A row that was there before is another request's.
+  if (result.created) await keepStepsOfRun(req, idsOf(result.row))
   return result
 }
 

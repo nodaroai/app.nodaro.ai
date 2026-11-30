@@ -191,11 +191,13 @@ describe("provider I/O takes its concurrency slot", () => {
 
 /** Detached work in a route that makes no provider or LLM call in the API process, and why. */
 const DETACHED_EXEMPT: ReadonlyMap<string, string> = new Map([
+  ["ee/routes/admin-analytics.ts", "an admin's Run now starts the nightly customer numbers, outside the request's lane scope (ee/analytics/detached.ts): it reads Stripe and the database and writes the results — no model call, and a run a deploy cuts is made again by the next night"],
+  ["ee/routes/admin-weekly.ts", "an admin's Write now makes the week's summary, outside the request's lane scope (ee/analytics/detached.ts): it counts, then one platform-paid model call words it (the same that the Monday cron makes in this process, no user's line); one a deploy cuts is made again by asking"],
   ["routes/component-execute.ts", "its background part enqueues the component's run as an orchestration job (gated at pickup) and polls its row: no provider or LLM call in this process"],
   ["routes/workflow-execution.ts", "a run's cancel finishes in the background: it cancels and refunds the run's jobs (database writes, queue removals) — it starts no provider or LLM work"],
 ])
 
-const DETACHED = /\bvoid\s+run[A-Za-z0-9_]*\(|\bvoid\s+\(\s*async\b|\bsetImmediate\(|\bqueueMicrotask\(/
+const DETACHED = /\bvoid\s+run[A-Za-z0-9_]*\(|\bvoid\s+\(\s*async\b|\bsetImmediate\(|\bqueueMicrotask\(|\bstartDetached\(/
 
 function routeFiles(): string[] {
   const roots = ["routes", "ee/routes", "nodes"].map((r) => join(SRC, r))
@@ -211,7 +213,7 @@ describe("no route leaves work running after its request", () => {
     expect(
       offenders,
       `These routes start work that outlives their request (void run…(), void (async …)(), setImmediate(, ` +
-        `queueMicrotask(). It keeps the request's lane scope after the request's slot is released and does not ` +
+        `queueMicrotask(, startDetached(). It keeps the request's lane scope after the request's slot is released and does not ` +
         `survive a deploy. Enqueue a worker job for it instead, and answer { jobId, status: "pending" }.\n\n` +
         offenders.map((f) => `  • ${f}`).join("\n"),
     ).toEqual([])

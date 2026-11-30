@@ -5,25 +5,39 @@
 // declaration's text is the shared box's own, stubbed here.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import type { ComponentProps } from "react"
+import type * as LabelUi from "@/components/ui/label"
+import type * as InputUi from "@/components/ui/input"
+import type * as ButtonUi from "@/components/ui/button"
+import type * as SelectUi from "@/components/ui/select"
+import type * as CachedImageUi from "@/components/ui/cached-image"
+import type * as DndCore from "@dnd-kit/core"
+import type * as DndSortable from "@dnd-kit/sortable"
+import type * as RightsDeclarationBoxModule from "@/components/content-rights/rights-declaration-box"
+import type * as YoutubeAudioExtraction from "@/lib/youtube-audio-extraction"
+import type { ReferenceAudioData } from "@/types/nodes"
+import type { OnUpdate } from "@/test-utils/typed-mocks"
+
+const { configProps, dataFactory, workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
 
 vi.mock("@/components/ui/label", () => ({
-  Label: ({ children, ...props }: any) => <label {...props}>{children}</label>,
+  Label: ({ children, ...props }: ComponentProps<typeof LabelUi.Label>) => <label {...props}>{children}</label>,
 }))
 vi.mock("@/components/ui/input", () => ({
-  Input: (props: any) => <input {...props} />,
+  Input: (props: ComponentProps<typeof InputUi.Input>) => <input {...props} />,
 }))
 vi.mock("@/components/ui/button", () => ({
-  Button: ({ children, ...props }: any) => <button {...props}>{children}</button>,
+  Button: ({ children, ...props }: ComponentProps<typeof ButtonUi.Button>) => <button {...props}>{children}</button>,
 }))
 vi.mock("@/components/ui/select", () => ({
-  Select: ({ children }: any) => <div>{children}</div>,
-  SelectContent: ({ children }: any) => <div>{children}</div>,
-  SelectItem: ({ children, value }: any) => <option value={value}>{children}</option>,
-  SelectTrigger: ({ children }: any) => <div>{children}</div>,
+  Select: ({ children }: ComponentProps<typeof SelectUi.Select>) => <div>{children}</div>,
+  SelectContent: ({ children }: ComponentProps<typeof SelectUi.SelectContent>) => <div>{children}</div>,
+  SelectItem: ({ children, value }: ComponentProps<typeof SelectUi.SelectItem>) => <option value={value}>{children}</option>,
+  SelectTrigger: ({ children }: ComponentProps<typeof SelectUi.SelectTrigger>) => <div>{children}</div>,
   SelectValue: () => <span />,
 }))
 vi.mock("@/components/ui/cached-image", () => ({
-  CachedImage: (props: any) => <img src={props.src} alt={props.alt} />,
+  CachedImage: (props: ComponentProps<typeof CachedImageUi.CachedImage>) => <img src={props.src} alt={props.alt} />,
 }))
 vi.mock("@/lib/api", () => ({
   uploadAudio: vi.fn(),
@@ -33,7 +47,7 @@ vi.mock("@/lib/api", () => ({
   startVideoDownload: vi.fn(),
 }))
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: (selector: any) => selector({ edges: [], nodes: [] }),
+  useWorkflowStore: workflowStore({ edges: [], nodes: [] }),
 }))
 vi.mock("@/components/editor/workflow-editor/node-input-resolver", () => ({
   resolveEdgeValuesForTableColumn: () => null,
@@ -55,7 +69,7 @@ vi.mock("sonner", () => ({
   toast: { warning: vi.fn(), success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }))
 vi.mock("@dnd-kit/core", () => ({
-  DndContext: ({ children }: any) => <div>{children}</div>,
+  DndContext: ({ children }: ComponentProps<typeof DndCore.DndContext>) => <div>{children}</div>,
   closestCenter: vi.fn(),
   KeyboardSensor: vi.fn(),
   PointerSensor: vi.fn(),
@@ -63,11 +77,11 @@ vi.mock("@dnd-kit/core", () => ({
   useSensors: vi.fn(() => []),
 }))
 vi.mock("@dnd-kit/sortable", () => ({
-  SortableContext: ({ children }: any) => <div>{children}</div>,
+  SortableContext: ({ children }: ComponentProps<typeof DndSortable.SortableContext>) => <div>{children}</div>,
   sortableKeyboardCoordinates: vi.fn(),
   verticalListSortingStrategy: vi.fn(),
   useSortable: () => ({ attributes: {}, listeners: {}, setNodeRef: vi.fn(), transform: null, transition: "", isDragging: false }),
-  arrayMove: (arr: any[]) => arr,
+  arrayMove: <T,>(arr: T[]): T[] => arr,
 }))
 vi.mock("@dnd-kit/utilities", () => ({
   CSS: { Transform: { toString: () => "" } },
@@ -75,14 +89,14 @@ vi.mock("@dnd-kit/utilities", () => ({
 
 // The shared flow (its writes, its one-extraction-per-node) is tested on its
 // own; here: what the panel hands it, and what "extracting here" disables.
-const extraction = vi.hoisted(() => ({ run: vi.fn(), here: new Set<string>() }))
+const extraction = vi.hoisted(() => ({ run: vi.fn<typeof YoutubeAudioExtraction.extractReferenceAudio>(), here: new Set<string>() }))
 vi.mock("@/lib/youtube-audio-extraction", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/youtube-audio-extraction")>()),
   extractReferenceAudio: extraction.run,
   useReferenceAudioExtracting: (nodeId: string) => extraction.here.has(nodeId),
 }))
 vi.mock("@/components/content-rights/rights-declaration-box", () => ({
-  RightsDeclarationBox: ({ checked, onCheckedChange }: { checked: boolean; onCheckedChange: (checked: boolean) => void }) => (
+  RightsDeclarationBox: ({ checked, onCheckedChange }: ComponentProps<typeof RightsDeclarationBoxModule.RightsDeclarationBox>) => (
     <input type="checkbox" aria-label="rights" checked={checked} onChange={(e) => onCheckedChange(e.target.checked)} />
   ),
 }))
@@ -92,19 +106,15 @@ import { clearNodeLinkRights, isNodeLinkRightsTicked, tickNodeLinkRights } from 
 
 const LINK = "https://youtu.be/abc"
 
-function renderPanel(data: Record<string, unknown>, nodeId: string | null = "r1") {
-  const onUpdate = vi.fn()
-  render(
-    <ReferenceAudioConfig
-      data={{ label: "Reference Audio", sourceType: "youtube", extractionStatus: "idle", ...data } as never}
-      onUpdate={onUpdate}
-      sources={[]}
-      fieldMappings={{}}
-      onMapField={vi.fn()}
-      nodes={[]}
-      nodeId={nodeId}
-    />,
-  )
+// The node's own defaultData: a YouTube source, nothing extracted yet.
+const referenceAudioData = dataFactory<ReferenceAudioData>({
+  label: "Reference Audio", sourceType: "youtube", extractionStatus: "idle",
+  youtubeUrl: "", uploadedFileUrl: "", directUrl: "", videoTitle: "", videoThumbnail: "", videoDuration: "", extractedAudioUrl: "",
+})
+
+function renderPanel(data: Partial<ReferenceAudioData>, nodeId: string | null = "r1") {
+  const onUpdate = vi.fn<OnUpdate>()
+  render(<ReferenceAudioConfig {...configProps(referenceAudioData(data), { onUpdate })} nodeId={nodeId} />)
   return { onUpdate }
 }
 

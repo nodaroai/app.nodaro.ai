@@ -1,36 +1,58 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { render, fireEvent } from "@testing-library/react"
+import type { ComponentProps } from "react"
+import type * as SelectUi from "@/components/ui/select"
+import type * as PopoverUi from "@/components/ui/popover"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
 
-const updateNodeData = vi.fn()
+const { workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
+
+const updateNodeData = vi.fn<WorkflowState["updateNodeData"]>()
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: (sel: any) => sel({ updateNodeData }),
+  useWorkflowStore: workflowStore({
+    // A getter: the factory runs before this file's own declarations.
+    get updateNodeData() {
+      return updateNodeData
+    },
+  }),
 }))
 
 // Stub the Radix Select to plain elements so we can assert render-vs-hide and
 // the self-correcting effect without portals/pointer plumbing.
 vi.mock("@/components/ui/select", () => ({
-  Select: ({ children, value }: any) => (
+  Select: ({ children, value }: ComponentProps<typeof SelectUi.Select>) => (
     <div data-testid="select" data-value={value ?? ""}>{children}</div>
   ),
-  SelectTrigger: ({ children }: any) => <div data-testid="select-trigger">{children}</div>,
-  SelectContent: ({ children }: any) => <div>{children}</div>,
-  SelectItem: ({ children, value }: any) => <div data-testid={`item-${value}`}>{children}</div>,
-  SelectValue: ({ children }: any) => <span>{children}</span>,
+  SelectTrigger: ({ children }: ComponentProps<typeof SelectUi.SelectTrigger>) => <div data-testid="select-trigger">{children}</div>,
+  SelectContent: ({ children }: ComponentProps<typeof SelectUi.SelectContent>) => <div>{children}</div>,
+  SelectItem: ({ children, value }: ComponentProps<typeof SelectUi.SelectItem>) => <div data-testid={`item-${value}`}>{children}</div>,
+  SelectValue: ({ children }: ComponentProps<typeof SelectUi.SelectValue>) => <span>{children}</span>,
 }))
 
 // Stub the popover the same way (the custom-range editor lives in it) — the
 // mock renders content unconditionally; Radix's real open-gating is not under
 // test here, the slider/input wiring is.
 vi.mock("@/components/ui/popover", () => ({
-  Popover: ({ children }: any) => <div data-testid="popover">{children}</div>,
-  PopoverAnchor: ({ children }: any) => <>{children}</>,
-  PopoverContent: ({ children }: any) => <div data-testid="popover-content">{children}</div>,
+  Popover: ({ children }: ComponentProps<typeof PopoverUi.Popover>) => <div data-testid="popover">{children}</div>,
+  PopoverAnchor: ({ children }: ComponentProps<typeof PopoverUi.PopoverAnchor>) => <>{children}</>,
+  PopoverContent: ({ children }: ComponentProps<typeof PopoverUi.PopoverContent>) => <div data-testid="popover-content">{children}</div>,
 }))
 
 import { QuickConfigSelect, getQuickConfigs, type NodeQuickConfigControl, type QuickConfigControl } from "../node-quick-configs"
 import { VIDEO_V2V_MODELS } from "@/components/editor/config-panels/model-options"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 import { VIDEO_DEPTH_COLORMAPS, VIDEO_DEPTH_MODEL_SIZES, VIDEO_DEPTH_PROVIDERS, VIDEO_DEPTH_RESOLUTIONS } from "@nodaro/shared/media"
+
+/** A control's fixed option list; options that depend on the data fail the test. */
+const fixedOptions = (c: QuickConfigControl) => {
+  if (typeof c.options === "function") throw new Error(`${c.field}: options depend on the data`)
+  return c.options
+}
+/** A control's options as a function of the data; a fixed list fails the test. */
+const optionsByData = (c: QuickConfigControl) => {
+  if (typeof c.options !== "function") throw new Error(`${c.field}: options are a fixed list`)
+  return c.options
+}
 
 // A provider-aware control mirroring video-to-video's resolution: runway-aleph
 // has no resolution lever (returns []), every other provider gets 720p/1080p.
@@ -421,23 +443,23 @@ describe("QuickConfigSelect provider-aware fail-safe", () => {
 // ===========================================================================
 import { coerceQuickConfigValue } from "../node-quick-configs"
 
-const base = { field: "x", ariaLabel: "X", options: [] as const } satisfies Partial<QuickConfigControl>
+const base: QuickConfigControl = { field: "x", ariaLabel: "X", options: [] }
 describe("coerceQuickConfigValue", () => {
   it("sentinelUndefined match → undefined", () => {
-    expect(coerceQuickConfigValue({ ...base, sentinelUndefined: "auto" } as QuickConfigControl, "auto")).toBeUndefined()
+    expect(coerceQuickConfigValue({ ...base, sentinelUndefined: "auto" }, "auto")).toBeUndefined()
   })
   it("sentinel non-match passes through", () => {
-    expect(coerceQuickConfigValue({ ...base, sentinelUndefined: "auto" } as QuickConfigControl, "male")).toBe("male")
+    expect(coerceQuickConfigValue({ ...base, sentinelUndefined: "auto" }, "male")).toBe("male")
   })
   it("boolean coercion", () => {
-    expect(coerceQuickConfigValue({ ...base, boolean: true } as QuickConfigControl, "true")).toBe(true)
-    expect(coerceQuickConfigValue({ ...base, boolean: true } as QuickConfigControl, "false")).toBe(false)
+    expect(coerceQuickConfigValue({ ...base, boolean: true }, "true")).toBe(true)
+    expect(coerceQuickConfigValue({ ...base, boolean: true }, "false")).toBe(false)
   })
   it("numeric coercion", () => {
-    expect(coerceQuickConfigValue({ ...base, numeric: true } as QuickConfigControl, "5")).toBe(5)
+    expect(coerceQuickConfigValue({ ...base, numeric: true }, "5")).toBe(5)
   })
   it("plain passthrough", () => {
-    expect(coerceQuickConfigValue(base as QuickConfigControl, "V5")).toBe("V5")
+    expect(coerceQuickConfigValue(base, "V5")).toBe("V5")
   })
 })
 
@@ -452,13 +474,13 @@ describe("suno-generate quick configs", () => {
   it("Instrumental is a boolean 2-option dropdown", () => {
     const instr = controls.find((c) => c.field === "instrumental")!
     expect(instr.boolean).toBe(true)
-    expect((instr.options as unknown as { value: string }[]).map((o) => o.value)).toEqual(["false", "true"])
+    expect(fixedOptions(instr).map((o) => o.value)).toEqual(["false", "true"])
   })
   it("Vocal: sentinel auto, preserveOnHide, hidden when instrumental, Auto-first", () => {
     const vocal = controls.find((c) => c.field === "vocalGender")!
     expect(vocal.sentinelUndefined).toBe("auto")
     expect(vocal.preserveOnHide).toBe(true)
-    const optsFn = vocal.options as unknown as (d: Record<string, unknown>) => { value: string }[]
+    const optsFn = optionsByData(vocal)
     expect(optsFn({ instrumental: true })).toEqual([])
     expect(optsFn({ instrumental: false }).map((o) => o.value)).toEqual(["auto", "male", "female"])
   })
@@ -471,7 +493,7 @@ describe("suno-generate quick configs", () => {
   // rewrite a saved node's version.
   it("Model: offers all nine Suno versions, V6 first", () => {
     const model = controls.find((c) => c.field === "model")!
-    const opts = model.options as unknown as { value: string }[]
+    const opts = fixedOptions(model)
     expect(opts).toHaveLength(9)
     expect(opts.map((o) => o.value)).toEqual([...SUNO_MODELS_SHARED])
   })
@@ -648,13 +670,13 @@ describe("generate-video-pro quick configs", () => {
     // a static list here would be a superset of what VEO/Grok render and let
     // the strip write an aspect the model rejects at generate time.
     expect(typeof aspect.options).toBe("function")
-    const optionsFor = aspect.options as (d: Record<string, unknown>) => ReadonlyArray<{ value: string }>
+    const optionsFor = optionsByData(aspect)
     expect(optionsFor({ provider: "seedance-2" }).map((o) => o.value)).toContain("adaptive")
   })
 
   it("aspect options track the selected provider (no cross-model superset)", () => {
     const aspect = gvp.find((c) => c.field === "aspectRatio")!
-    const optionsFor = aspect.options as (d: Record<string, unknown>) => ReadonlyArray<{ value: string }>
+    const optionsFor = optionsByData(aspect)
     const seedance = optionsFor({ provider: "seedance-2" }).map((o) => o.value)
     const veo = optionsFor({ provider: "veo3" }).map((o) => o.value)
     // Seedance's set is a strict superset — the exact reason a static list was
@@ -669,7 +691,7 @@ describe("generate-video-pro quick configs", () => {
     const duration = gvp.find((c) => c.field === "duration")!
     expect(duration.numeric).toBe(true)
     expect(duration.customRange).toEqual({ min: 4, max: 120, unit: "s" })
-    const values = (duration.options as ReadonlyArray<{ value: string }>).map((o) => o.value)
+    const values = fixedOptions(duration).map((o) => o.value)
     expect(values).toEqual(["8", "15", "20", "30", "45", "60", "90", "120"])
   })
 })

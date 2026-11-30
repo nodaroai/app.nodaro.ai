@@ -1,9 +1,11 @@
-import type { FastifyInstance, FastifyReply } from "fastify"
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { z } from "zod"
 import { supabase } from "../../lib/supabase.js"
 import { hasCredits } from "../../lib/config.js"
 import { sendInternalError } from "../../lib/http-errors.js"
-import { requireAdmin } from "../middleware/require-admin.js"
+import { requireAdminInApp } from "../middleware/require-admin-in-app.js"
+import { readCustomerOverview, type CustomerOverview } from "../analytics/overview.js"
+import { numbersOffered } from "../analytics/runs-here.js"
 import { readBounded, readChargesByJob, readJobs, readOptional, readPayments } from "../journey/dashboard-reads.js"
 import { healthAt, type HealthHistory } from "../journey/health.js"
 import { readHealthMoment, readMilestoneJobs, type MilestoneJobs } from "../journey/health-reads.js"
@@ -21,12 +23,17 @@ import { buildVisitsView, periodStart, VISIT_PERIODS, type VisitSessionRow } fro
  *   made during it and what it cost them in credits; plus the period's totals.
  * GET /v1/admin/users/:id/overview   the marketing-email consent, the jobs
  *   summary (with the admin Jobs page link), the milestones, and a rule-based
- *   health score now and a week ago (journey/health.ts holds the rules). Every
- *   read is a count or an ordered, limited query (journey/health-reads.ts), so
- *   a heavy account answers as fast as a new one.
+ *   health score now and a week ago. In Cloud the score is the customer
+ *   analytics' (ee/analytics/models/health.ts, the same the Users table and
+ *   the nightly run use), with the risk of leaving, the step that goes with
+ *   staying and the experiments the account is in; elsewhere, or before the
+ *   analytics reach this database, it is journey/health.ts's. Every read is a
+ *   count or an ordered, limited query (journey/health-reads.ts), so a heavy
+ *   account answers as fast as a new one.
  *
- * Admins only; the routes write nothing. A journey table that has not reached
- * this database yet reads as empty: the answer then has no visits, never a 500.
+ * An admin signed in to the app only, never a key or a token of theirs; the one
+ * thing written is the score itself, kept in place of last night's. A journey table that has not reached this database yet reads as
+ * empty: the answer then has no visits, never a 500.
  */
 
 export const MAX_VISITS = 200
@@ -94,8 +101,19 @@ function healthHistory(parts: Awaited<ReturnType<typeof readHistoryParts>>, prof
   }
 }
 
+/** The customer analytics' answer; null where there are none (runs-here.ts), or while they are not on this database. */
+async function analyticsOverview(req: FastifyRequest, userId: string): Promise<CustomerOverview | null> {
+  if (!numbersOffered()) return null
+  try {
+    return await readCustomerOverview(userId)
+  } catch (err) {
+    req.log.warn({ err }, "the customer analytics could not answer; the dashboard uses its own health rules")
+    return null
+  }
+}
+
 /** The overview of an account; `null` when it does not exist. */
-async function loadOverview(userId: string) {
+async function loadOverview(req: FastifyRequest, userId: string) {
   const columns = hasCredits() ? "id, email, created_at, subscription_credits, topup_credits" : "id, email, created_at"
   const profile = await readOptional<OverviewProfile>(supabase.from("profiles").select(columns).eq("id", userId).maybeSingle())
   if (!profile) return null
@@ -106,7 +124,10 @@ async function loadOverview(userId: string) {
   const parts = readHistoryParts(userId, visitStarts)
   const nowRead = readHealthMoment(userId, now, false, visitStarts)
   const lastJobAt = nowRead.then((m) => m.lastJobAt)
-  const [consent, allTime, last30Days, milestoneJobs, activity, steps, freeCredits, momentNow, momentWeekAgo, historyParts] = await Promise.all([
+  const analytics = analyticsOverview(req, userId)
+  // The dashboard's own rules need a week ago too, only when they are the ones that answer.
+  const weekAgoRead = analytics.then((a) => (a ? null : readHealthMoment(userId, weekAgo, hasCredits(), visitStarts)))
+  const [consent, allTime, last30Days, milestoneJobs, activity, steps, freeCredits, momentNow, momentWeekAgo, historyParts, customer] = await Promise.all([
     readConsent(userId),
     readJobCounts(userId, null, lastJobAt),
     readJobCounts(userId, thirtyDaysAgo, lastJobAt),
@@ -115,11 +136,12 @@ async function loadOverview(userId: string) {
     readFirstSteps(userId),
     hasCredits() ? readFreeCreditFacts(userId) : Promise.resolve(null),
     nowRead,
-    readHealthMoment(userId, weekAgo, hasCredits(), visitStarts),
+    weekAgoRead,
     parts,
+    analytics,
   ])
   const history = healthHistory(historyParts, profile, milestoneJobs)
-  return buildOverview({
+  const overview = buildOverview({
     email: profile.email,
     consent,
     allTime,
@@ -136,12 +158,14 @@ async function loadOverview(userId: string) {
       freeCredits,
     }),
     health: healthAt(history, momentNow),
-    healthWeekAgo: profile.created_at && Date.parse(profile.created_at) > weekAgo ? null : healthAt(history, momentWeekAgo),
+    healthWeekAgo: momentWeekAgo === null || (profile.created_at && Date.parse(profile.created_at) > weekAgo) ? null : healthAt(history, momentWeekAgo),
   })
+  return customer ? { ...overview, ...customer } : overview
 }
 
 export async function adminUserDashboardRoutes(app: FastifyInstance) {
-  app.get("/v1/admin/users/:id/visits", { preHandler: requireAdmin }, async (req, reply) => {
+  // What one person did, and how they are doing: to an admin signed in to the app alone.
+  app.get("/v1/admin/users/:id/visits", { preHandler: requireAdminInApp }, async (req, reply) => {
     const params = userParams.safeParse(req.params ?? {})
     if (!params.success) return badRequest(reply, "Invalid user id")
     const query = visitsQuery.safeParse(req.query ?? {})
@@ -164,12 +188,13 @@ export async function adminUserDashboardRoutes(app: FastifyInstance) {
     }
   })
 
-  app.get("/v1/admin/users/:id/overview", { preHandler: requireAdmin }, async (req, reply) => {
+  // It also keeps the score it works out.
+  app.get("/v1/admin/users/:id/overview", { preHandler: requireAdminInApp }, async (req, reply) => {
     const params = userParams.safeParse(req.params ?? {})
     if (!params.success) return badRequest(reply, "Invalid user id")
     const userId = params.data.id
     try {
-      const overview = await loadOverview(userId)
+      const overview = await loadOverview(req, userId)
       return overview ?? notFound(reply)
     } catch (err) {
       return sendInternalError(reply, req, err, "Failed to load the overview")

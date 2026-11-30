@@ -23,6 +23,7 @@ const PLACEHOLDER = /\{[^{}]*\}/g
  * that gains Japanese must leave this list.
  */
 const LATIN_OK: ReadonlySet<string> = new Set<string>([
+  "auth.pitchEyebrow", // the sign-in page's eyebrow: "Flow", the product's name
   "node.applyEdlEdlIn", // the Apply EDL pip: "EDL" is a format name, as in the handle table
   "ugc.category.saas", // the product category "SaaS": an industry term, kept as written
   "ugc.script.languageEn", // UGC Script's language choice names each language in itself: "English"

@@ -10,7 +10,6 @@ interface AppRunnerLayoutProps {
 
 export function AppRunnerLayout({
   showHistory,
-  collapsed,
   onCloseHistory,
   sidebar,
   children,

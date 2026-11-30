@@ -62,7 +62,7 @@ function SunoGenerateNodeComponent({ id, data, selected }: NodeProps) {
   const t = useT()
   const nodeData = data as SunoGenerateData
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData)
-  const runSingleNode = useWorkflowStore((s) => s.runSingleNode)
+  useWorkflowStore((s) => s.runSingleNode)
   const openPromptEditor = useWorkflowStore((s) => s.openPromptEditor)
   const edges = useWorkflowStore((s) => s.edges)
   const updateNodeInternals = useUpdateNodeInternals()

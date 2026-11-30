@@ -283,7 +283,7 @@ export function LlmChatQuickToolbar({
   // ── Compact mode (low zoom / narrow node) ──────────────────────────────
   if (isCompact) {
     return (
-      <div className={`${containerClass} gap-1.5`} style={toolbarTransform} onClick={(e) => e.stopPropagation()}>
+      <div role="presentation" className={`${containerClass} gap-1.5`} style={toolbarTransform} onClick={(e) => e.stopPropagation()}>
         <PromptEditButton nodeId={nodeId} compact />
         <Popover onOpenChange={handleOpenChange}>
           <PopoverTrigger asChild>
@@ -344,7 +344,7 @@ export function LlmChatQuickToolbar({
 
   // ── Default mode: ghost selects ────────────────────────────────────────
   return (
-    <div className={`${containerClass} gap-0.5`} style={toolbarTransform} onClick={(e) => e.stopPropagation()}>
+    <div role="presentation" className={`${containerClass} gap-0.5`} style={toolbarTransform} onClick={(e) => e.stopPropagation()}>
       <PromptEditButton nodeId={nodeId} />
       {/* AI Model */}
       <Select disabled={isRunning} value={currentModel} onValueChange={handleModelChange} onOpenChange={handleOpenChange}>

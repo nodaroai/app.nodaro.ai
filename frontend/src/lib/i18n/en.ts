@@ -628,6 +628,11 @@ export const en = {
   "auth.createAccount": "Create an account",
   "auth.installSetup": "Install setup",
   "auth.freeCredits": "Start free with up to {credits} credits. No credit card required.",
+  "auth.pitchEyebrow": "Flow",
+  "auth.getStartedFree": "Get started free",
+  "auth.pitchPointCanvas": "Connect models on a canvas, from prompt to final cut",
+  "auth.pitchPointModels": "The leading image, video and audio models in one place",
+  "auth.pitchPointReuse": "Reuse a workflow, or publish it as an app",
 
   // Welcome credits opt-in (popup + banner on the home tab, Cloud only)
   "welcome.eyebrow": "Welcome to Nodaro",
@@ -5830,7 +5835,7 @@ export const en = {
   "vidcfg.ltx25LongClipNote": "At 1440p or 48/50 fps a clip is {max}s at most.",
   "vidcfg.ltx25FrameShapeNote": "The start frame sets the clip's shape.",
   "vidcfg.magi2AspectFollowsFrame": "No ratio chosen: the clip follows the frame's shape. Pick one to change it.",
-  "vidcfg.magi2Note": "Always 1080p, priced by length; sound on or off costs the same. A first frame (and an optional last frame) sets the clip's shape; any reference image, video or audio switches to reference mode, where wired frames join the reference images. Aspect ratio applies to text and reference runs; a reference run with a frame and no ratio chosen follows the frame. Put dialogue in quotes.",
+  "vidcfg.magi2Note": "Always 1080p, priced by length; sound on or off costs the same. A wired first frame (and an optional last frame) guides the clip: it can be sent as a reference image, so it may not be the clip's exact first frame. Any reference image, video or audio switches to reference mode, where wired frames join the reference images. The aspect ratio you choose applies to text and reference runs; with a frame wired and no ratio chosen, the clip takes the supported ratio nearest the frame's shape. Put dialogue in quotes.",
   "vidcfg.magi2RefLimits": "MAGI-2 takes up to 10 images, 5 videos (MP4 or MOV) and 5 audio clips (MP3 or WAV; others are converted). Each video or audio clip is 2–30s, and each kind is 30s at most in total.",
   "vidcfg.kling4KeyframesNote": "Priced per second by length and resolution. Image References are the in-between frames, in order; the clip's length caps the frames in all (3s → 4 … 9s or longer → 10). Aspect ratio applies only when no frame is connected. Sound is always generated.",
   "vidcfg.matchResSeam": "Matching the source video's resolution gives the cleanest seam.",

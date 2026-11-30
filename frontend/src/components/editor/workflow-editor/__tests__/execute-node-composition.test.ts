@@ -48,9 +48,9 @@ const mockSunoExtendApi = vi.fn()
 const mockTextToAudioApi = vi.fn()
 const mockTranscribeApi = vi.fn()
 const mockGetJobStatus = vi.fn()
-let mockNodes: any[] = []
-let mockEdges: any[] = []
-let mockCharacterDefinitions: any[] = []
+let mockNodes: WorkflowNode[] = []
+let mockEdges: WorkflowEdge[] = []
+let mockCharacterDefinitions: CharacterDefinition[] = []
 
 // ---------------------------------------------------------------------------
 // Mocks
@@ -247,35 +247,18 @@ vi.mock("../types", () => ({
 import { executeNode } from "../execute-node"
 import { downloadYouTubeAudio } from "@/lib/api"
 import { DEFAULT_TRANSCRIBE_NODE_PROVIDER } from "@nodaro/shared/models"
+import type { CharacterDefinition, SceneNodeType, WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { workflowNode } from "@/test-utils/typed-mocks"
+import { executionContext } from "@/test-utils/typed-mocks-workflow-editor"
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-function makeCtx(overrides: any = {}) {
-  return {
-    userId: "u1",
-    projectId: "p1",
-    trackInterval: (i: any) => i,
-    untrackInterval: vi.fn(),
-    save: vi.fn(),
-    setIsRunning: vi.fn(),
-    isWorkflowStale: () => false,
-    isStorageError: () => false,
-    setShowStorageExceeded: vi.fn(),
-    setStorageExceededData: vi.fn(),
-    setShowInsufficientCredits: vi.fn(),
-    ...overrides,
-  } as any
-}
+const makeCtx = executionContext
 
-function makeNode(type: string, data: any = {}) {
-  return {
-    id: "n1",
-    type,
-    position: { x: 0, y: 0 },
-    data: { label: type, ...data },
-  } as any
+function makeNode(type: SceneNodeType, data: Record<string, unknown> = {}): WorkflowNode {
+  return workflowNode("n1", type, data)
 }
 
 // ---------------------------------------------------------------------------
@@ -321,9 +304,10 @@ describe("after-effects", () => {
   })
 
   it("calls generateAfterEffects then updates node data on success", async () => {
-    const sourceNode = {
+    const sourceNode: WorkflowNode = {
       id: "vid1",
       type: "image-to-video",
+      position: { x: 0, y: 0 },
       data: { label: "Video" },
     }
     mockNodes = [
@@ -409,9 +393,10 @@ describe("lottie-overlay", () => {
   })
 
   it("calls generateLottieOverlay and updates node on success", async () => {
-    const sourceNode = {
+    const sourceNode: WorkflowNode = {
       id: "vid1",
       type: "image-to-video",
+      position: { x: 0, y: 0 },
       data: { label: "Video" },
     }
     mockNodes = [
@@ -469,8 +454,8 @@ describe("lottie-overlay", () => {
   // factory presets lean on these. Resolution comes from resolveTextRefs over
   // the node's upstream refMap (built from mocked extractNodeOutput).
   it("resolves {variable || default} from a connected node labeled like the variable", async () => {
-    const videoNode = { id: "vid1", type: "image-to-video", data: { label: "Video" } }
-    const timeNode = { id: "t1", type: "text-prompt", data: { label: "start time" } }
+    const videoNode = workflowNode("vid1", "image-to-video", { label: "Video" })
+    const timeNode = workflowNode("t1", "text-prompt", { label: "start time" })
     mockNodes = [
       makeNode("lottie-overlay", {
         overlayPrompt: "start at {start time || 1 second}, play {play mode || once}",
@@ -498,7 +483,7 @@ describe("lottie-overlay", () => {
   })
 
   it("resolves {variable || default} to the default when no node matches the name", async () => {
-    const videoNode = { id: "vid1", type: "image-to-video", data: { label: "Video" } }
+    const videoNode = workflowNode("vid1", "image-to-video", { label: "Video" })
     mockNodes = [
       makeNode("lottie-overlay", {
         overlayPrompt: "start at {start time || 1 second}, play {play mode || once}",
@@ -577,9 +562,10 @@ describe("3d-title", () => {
   })
 
   it("resolves background media from connected node", async () => {
-    const bgNode = {
+    const bgNode: WorkflowNode = {
       id: "bg1",
       type: "generate-image",
+      position: { x: 0, y: 0 },
       data: { label: "BG" },
     }
     mockNodes = [
@@ -901,7 +887,7 @@ describe("suno-cover", () => {
     mockResolveNodeInputs.mockReturnValue({ prompt: "rock cover", audioUrl: "https://www.youtube.com/watch?v=abc" })
     mockPollJobWithNodeUpdate.mockResolvedValue(undefined)
     const cover = makeNode("suno-cover", {})
-    mockNodes = [{ id: "vid1", type: "youtube-video", position: { x: 0, y: 0 }, data: { youtubeUrl: "https://www.youtube.com/watch?v=abc", downloadedAudioUrl: "https://cdn.example.com/track.mp3" } }, cover]
+    mockNodes = [workflowNode("vid1", "youtube-video", { youtubeUrl: "https://www.youtube.com/watch?v=abc", downloadedAudioUrl: "https://cdn.example.com/track.mp3" }), cover]
     mockEdges = [{ id: "e1", source: "vid1", target: "n1", targetHandle: "audio" }]
     await executeNode(cover, makeCtx())
     expect(mockToastError).not.toHaveBeenCalled()
@@ -1304,7 +1290,7 @@ describe("transcribe", () => {
     mockGetJobStatus.mockResolvedValue({ status: "completed", output_data: { text: "Hi", language: "en" } })
     vi.useFakeTimers()
     const transcribeNode = makeNode("transcribe", { provider: "whisper" })
-    const link = { id: "vid1", type: "youtube-video", position: { x: 0, y: 0 }, data: { youtubeUrl: "https://www.youtube.com/watch?v=abc", downloadedAudioUrl: "https://cdn.example.com/track.mp3" } }
+    const link = workflowNode("vid1", "youtube-video", { youtubeUrl: "https://www.youtube.com/watch?v=abc", downloadedAudioUrl: "https://cdn.example.com/track.mp3" })
     mockNodes = [link, transcribeNode]
     mockEdges = [{ id: "e1", source: "vid1", target: "n1", targetHandle: "audio" }]
     const promise = executeNode(transcribeNode, makeCtx())

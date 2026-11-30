@@ -3,6 +3,8 @@ import { describe, it, expect } from "vitest"
 import { AUDIO_PRODUCER_TYPES, VIDEO_PRODUCER_TYPES } from "@nodaro/shared/nodes"
 import { classifyMergeSource } from "../merge-audio-classify"
 import { mergeSourcesOf } from "../merge-audio-classify"
+import type { SceneNodeType, WorkflowNode } from "@/types/nodes"
+import { workflowEdge, workflowNode } from "@/test-utils/typed-mocks"
 
 describe("classifyMergeSource", () => {
   it("classifies voice-changer as an audio track (the reported bug)", () => {
@@ -60,14 +62,14 @@ describe("classifyMergeSource", () => {
 })
 
 describe("mergeSourcesOf", () => {
-  function node(id: string, type: string, data: Record<string, unknown> = {}): any {
-    return { id, type, data: { label: id, ...data }, position: { x: 0, y: 0 } }
+  function node(id: string, type: SceneNodeType, data: Record<string, unknown> = {}) {
+    return workflowNode(id, type, { label: id, ...data })
   }
-  function edge(source: string, sourceHandle: string, target: string, targetHandle: string, data?: Record<string, unknown>): any {
-    return { id: `${source}->${target}`, source, sourceHandle, target, targetHandle, data }
+  function edge(source: string, sourceHandle: string, target: string, targetHandle: string, data?: Record<string, unknown>) {
+    return workflowEdge(source, target, { sourceHandle, targetHandle, data })
   }
   /** `origin` → Send → Receive → `m` (the consumer). */
-  function throughTeleport(origin: any, pip: string) {
+  function throughTeleport(origin: WorkflowNode, pip: string) {
     return {
       nodes: [origin, node("s", "teleport-send"), node("r", "teleport-receive"), node("m", "merge-video-audio")],
       edges: [

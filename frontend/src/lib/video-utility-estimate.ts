@@ -317,7 +317,7 @@ export function videoDepthQuotedSec(
  * @param rerunIds the nodes about to EXECUTE (empty for a single node's own price).
  */
 export function estimateVideoUtilityBaseCredits(
-  node: WorkflowNode,
+  node: Pick<WorkflowNode, "id" | "type" | "data">,
   nodes: ReadonlyArray<WorkflowNode>,
   edges: ReadonlyArray<WorkflowEdge>,
   rerunIds: ReadonlySet<string> = new Set(),

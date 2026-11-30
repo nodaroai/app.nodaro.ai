@@ -14,7 +14,8 @@ import { SUNO_MODELS, applyDefaultVideoSelection, DEFAULT_TRANSCRIBE_NODE_PROVID
 import { mergeNodeInputOverrides } from "@nodaro/shared/apps"
 import type { SourceNodeInfo } from "../types"
 import { getAspectRatiosForModel } from "../model-options"
-import type { WorkflowNode, WorkflowEdge } from "@/types/nodes"
+import type { SceneNodeType, WorkflowNode, WorkflowEdge } from "@/types/nodes"
+import { workflowNode } from "@/test-utils/typed-mocks"
 
 function makeSource(overrides: Partial<SourceNodeInfo> = {}): SourceNodeInfo {
   return {
@@ -26,14 +27,18 @@ function makeSource(overrides: Partial<SourceNodeInfo> = {}): SourceNodeInfo {
   }
 }
 
-function makeNode(overrides: Partial<WorkflowNode> = {}): WorkflowNode {
-  return {
-    id: "n1",
-    type: "text-prompt",
-    position: { x: 0, y: 0 },
-    data: { label: "Test", text: "hello" },
-    ...overrides,
-  } as WorkflowNode
+type NodeOverrides = Partial<Omit<WorkflowNode, "type" | "data">> & {
+  readonly type?: SceneNodeType
+  readonly data?: Record<string, unknown>
+}
+
+/**
+ * A canvas node (`workflowNode`) with this file's defaults: id "n1", a Text
+ * Prompt saying "hello". `data` replaces the whole data; its label defaults
+ * to the node's type.
+ */
+function makeNode({ id = "n1", type = "text-prompt", data = { label: "Test", text: "hello" }, ...extra }: NodeOverrides = {}): WorkflowNode {
+  return workflowNode(id, type, data, extra)
 }
 
 function makeEdge(overrides: Partial<WorkflowEdge> = {}): WorkflowEdge {
@@ -42,7 +47,7 @@ function makeEdge(overrides: Partial<WorkflowEdge> = {}): WorkflowEdge {
     source: "n1",
     target: "n2",
     ...overrides,
-  } as WorkflowEdge
+  }
 }
 
 describe("FIELD_COMPATIBLE_TYPES", () => {
@@ -152,9 +157,9 @@ describe("getConnectedSources", () => {
   // it was DRAWN from (the Receive) — per-wire settings are saved under that id.
   it("lists a wire leaving a Teleport Receive by what its Send carries, keyed by the Receive", () => {
     const nodes = [
-      makeNode({ id: "o", type: "upload-audio", data: { label: "Song", url: "https://cdn.example/a.mp3" } as any }),
-      makeNode({ id: "s", type: "teleport-send", data: { label: "Send" } as any }),
-      makeNode({ id: "r", type: "teleport-receive", data: { label: "Receive" } as any }),
+      makeNode({ id: "o", type: "upload-audio", data: { label: "Song", url: "https://cdn.example/a.mp3" } }),
+      makeNode({ id: "s", type: "teleport-send", data: { label: "Send" } }),
+      makeNode({ id: "r", type: "teleport-receive", data: { label: "Receive" } }),
     ]
     const edges = [
       makeEdge({ id: "e1", source: "o", sourceHandle: "audio", target: "s", targetHandle: "in" }),
@@ -178,16 +183,16 @@ describe("getConnectedProviderModel", () => {
   it("returns model from connected provider node", () => {
     const fieldMappings = { provider: { sourceNodeId: "p1" } }
     const sources: SourceNodeInfo[] = [makeSource({ id: "p1", type: "provider" })]
-    const nodes = [makeNode({ id: "p1", type: "provider", data: { provider: "flux", model: "flux-pro" } as any })]
+    const nodes = [makeNode({ id: "p1", type: "provider", data: { provider: "flux", model: "flux-pro" } })]
     const result = getConnectedProviderModel(fieldMappings, sources, nodes)
     expect(result).toBe("flux-pro")
   })
 
   it("reads the model of a provider sent through a Teleport pair (mapped by the Receive's id)", () => {
     const nodes = [
-      makeNode({ id: "p", type: "provider", data: { label: "P", category: "image", provider: "flux", model: "flux-pro" } as any }),
-      makeNode({ id: "s", type: "teleport-send", data: { label: "Send" } as any }),
-      makeNode({ id: "r", type: "teleport-receive", data: { label: "Receive" } as any }),
+      makeNode({ id: "p", type: "provider", data: { label: "P", category: "image", provider: "flux", model: "flux-pro" } }),
+      makeNode({ id: "s", type: "teleport-send", data: { label: "Send" } }),
+      makeNode({ id: "r", type: "teleport-receive", data: { label: "Receive" } }),
     ]
     const edges = [
       makeEdge({ id: "e1", source: "p", sourceHandle: "out", target: "s", targetHandle: "in" }),
@@ -268,7 +273,7 @@ describe("extractDisplayValue", () => {
 describe("getModelIdentifier", () => {
   it("text-to-audio: the per-second row for the node's length — the row the run reserves", () => {
     const t2a = (data: Record<string, unknown>) =>
-      makeNode({ id: "t1", type: "text-to-audio", data: { label: "SFX", prompt: "rain", ...data } } as Partial<WorkflowNode>)
+      makeNode({ id: "t1", type: "text-to-audio", data: { label: "SFX", prompt: "rain", ...data } })
     expect(getModelIdentifier(t2a({ provider: "elevenlabs-sfx", duration: 10 }))).toBe("elevenlabs-sfx:10s")
     expect(getModelIdentifier(t2a({ provider: "elevenlabs-sfx", duration: 0.5 }))).toBe("elevenlabs-sfx:1s")
     expect(getModelIdentifier(t2a({ provider: "elevenlabs-sfx", duration: 22.3 }))).toBe("elevenlabs-sfx:23s")
@@ -278,20 +283,20 @@ describe("getModelIdentifier", () => {
   })
 
   it("prices Video SFX at the row for the wired clip's length, the 300s row (the most a run is charged) when it is unknown", () => {
-    const sfx = makeNode({ id: "sfx", type: "video-sfx", data: { label: "SFX", provider: "replicate-mmaudio" } as any })
+    const sfx = makeNode({ id: "sfx", type: "video-sfx", data: { label: "SFX", provider: "replicate-mmaudio" } })
     const url = "https://cdn.example/clip.mp4"
-    const clip = makeNode({ id: "clip", type: "upload-video", data: { label: "Clip", url, generatedResults: [{ url, duration: 42 }] } as any })
+    const clip = makeNode({ id: "clip", type: "upload-video", data: { label: "Clip", url, generatedResults: [{ url, duration: 42 }] } })
     const wire = makeEdge({ source: "clip", target: "sfx", targetHandle: "video" })
     expect(getModelIdentifier(sfx, [wire], [clip, sfx])).toBe("replicate-mmaudio:60s")
     expect(getModelIdentifier(sfx)).toBe("replicate-mmaudio:300s")
     // A length the upload only stores beside no file of its own is not read (the server reads none either): unknown.
-    const stored = makeNode({ id: "clip", type: "upload-video", data: { label: "Clip", videoDuration: 42 } as any })
+    const stored = makeNode({ id: "clip", type: "upload-video", data: { label: "Clip", videoDuration: 42 } })
     expect(getModelIdentifier(sfx, [wire], [stored, sfx])).toBe("replicate-mmaudio:300s")
   })
 
   it("prices Pitch & Tempo at the started minutes of its input, the 30-minute id when the length is unknown", () => {
-    const pt = makeNode({ id: "pt", type: "pitch-tempo", data: { label: "Pitch" } as any })
-    const audio = makeNode({ id: "a", type: "upload-audio", data: { label: "Audio", metadata: { durationSeconds: 190 } } as any })
+    const pt = makeNode({ id: "pt", type: "pitch-tempo", data: { label: "Pitch" } })
+    const audio = makeNode({ id: "a", type: "upload-audio", data: { label: "Audio", metadata: { durationSeconds: 190 } } })
     const wire = makeEdge({ source: "a", target: "pt", targetHandle: "in" })
     expect(getModelIdentifier(pt, [wire], [audio, pt])).toBe("pitch-tempo:4m")
     expect(getModelIdentifier(pt)).toBe("pitch-tempo:30m")
@@ -299,9 +304,9 @@ describe("getModelIdentifier", () => {
 
   it("prices Video Depth at the row for the wired clip's length (a whole second on either provider), the ceiling when it is unknown", () => {
     const depth = (data: Record<string, unknown> = {}) =>
-      makeNode({ id: "vd", type: "video-depth", data: { label: "Video Depth", modelSize: "large", ...data } as any })
+      makeNode({ id: "vd", type: "video-depth", data: { label: "Video Depth", modelSize: "large", ...data } })
     const url = "https://cdn.example/clip.mp4"
-    const upload = (sec: number) => makeNode({ id: "clip", type: "upload-video", data: { label: "Clip", url, generatedResults: [{ url, duration: sec }] } as any })
+    const upload = (sec: number) => makeNode({ id: "clip", type: "upload-video", data: { label: "Clip", url, generatedResults: [{ url, duration: sec }] } })
     const clip = upload(40)
     const wire = makeEdge({ source: "clip", target: "vd", targetHandle: "video" })
     const fal = depth({ provider: "video-depth-anything" })
@@ -322,60 +327,60 @@ describe("getModelIdentifier", () => {
 
   it("prices Video Depth from an upload's probed length when its file records none (as the server probes an upload)", () => {
     const url = "https://cdn.example/clip.mp4"
-    const clip = makeNode({ id: "clip", type: "upload-video", data: { label: "Clip", url } as any })
+    const clip = makeNode({ id: "clip", type: "upload-video", data: { label: "Clip", url } })
     const wire = makeEdge({ source: "clip", target: "vd", targetHandle: "video" })
     const probed = makeNode({
       id: "vd",
       type: "video-depth",
-      data: { label: "Video Depth", modelSize: "large", probedVideo: { url, durationSec: 12 } } as any,
+      data: { label: "Video Depth", modelSize: "large", probedVideo: { url, durationSec: 12 } },
     })
     expect(getModelIdentifier(probed, [wire], [clip, probed])).toBe("video-depth-anything:12s")
     // The upload's recorded length wins over the probe.
-    const known = makeNode({ id: "clip", type: "upload-video", data: { label: "Clip", url, generatedResults: [{ url, duration: 40 }] } as any })
+    const known = makeNode({ id: "clip", type: "upload-video", data: { label: "Clip", url, generatedResults: [{ url, duration: 40 }] } })
     expect(getModelIdentifier(probed, [wire], [known, probed])).toBe("video-depth-anything:40s")
     // A probe of another file (the upload was replaced since) is not this clip's length: the ceiling.
-    const replaced = makeNode({ id: "clip", type: "upload-video", data: { label: "Clip", url: "https://cdn.example/other.mp4" } as any })
+    const replaced = makeNode({ id: "clip", type: "upload-video", data: { label: "Clip", url: "https://cdn.example/other.mp4" } })
     expect(getModelIdentifier(probed, [wire], [replaced, probed])).toBe("video-depth-anything:300s")
     // A generation's probed take is never read: a node that runs is read at its planned length (5 s + the slack: 6 s).
-    const gen = makeNode({ id: "clip", type: "generate-video", data: { label: "Gen", provider: "kling-4", duration: 5 } as any })
+    const gen = makeNode({ id: "clip", type: "generate-video", data: { label: "Gen", provider: "kling-4", duration: 5 } })
     expect(getModelIdentifier(probed, [wire], [gen, probed], new Set(["clip", "vd"]))).toBe("video-depth-anything:6s")
     // A failed probe (no length) keeps the ceiling.
     const failed = makeNode({
       id: "vd",
       type: "video-depth",
-      data: { label: "Video Depth", modelSize: "large", probedVideo: { url: "https://cdn.example/clip.mp4", error: true } } as any,
+      data: { label: "Video Depth", modelSize: "large", probedVideo: { url: "https://cdn.example/clip.mp4", error: true } },
     })
     expect(getModelIdentifier(failed, [wire], [clip, failed])).toBe("video-depth-anything:300s")
   })
 
   it("prices Video Retake at its per-second row (the estimate multiplies by the window)", () => {
-    const node = makeNode({ type: "video-retake", data: { label: "Retake", provider: "ltx-2.3-pro", retakeDuration: 4 } as any })
+    const node = makeNode({ type: "video-retake", data: { label: "Retake", provider: "ltx-2.3-pro", retakeDuration: 4 } })
     expect(getModelIdentifier(node)).toBe("ltx-2.3-pro-retake:per-second")
   })
 
   it("prices LTX 2.3 Pro Extend at its per-second row (the estimate multiplies by the seconds)", () => {
-    const node = makeNode({ type: "extend-video", data: { label: "Extend", provider: "ltx-2.3-pro", duration: 12 } as any })
+    const node = makeNode({ type: "extend-video", data: { label: "Extend", provider: "ltx-2.3-pro", duration: 12 } })
     expect(getModelIdentifier(node)).toBe("ltx-2.3-pro-extend:per-second")
   })
 
   it("prices a Seedance extend on its own provider's row — the one builder the route and the run reserve on", () => {
-    const extend = (data: Record<string, unknown>) => makeNode({ type: "extend-video", data: { label: "Extend", ...data } as any })
+    const extend = (data: Record<string, unknown>) => makeNode({ type: "extend-video", data: { label: "Extend", ...data } })
     expect(getModelIdentifier(extend({ provider: "seedance-2-0-extend", duration: 12, resolution: "1080p" }))).toBe(tailExtendCreditId("seedance-2-0-extend", 12, "1080p"))
     expect(getModelIdentifier(extend({ provider: "seedance-2-0-extend" }))).toBe(tailExtendCreditId("seedance-2-0-extend", undefined, undefined))
     // Gemini Omni Flash 1.2 Extend (decided 2026-11-17): the whole-run quote id — the whole 10 s window when the source is not known…
     expect(getModelIdentifier(extend({ provider: "gemini-omni-flash-1-2-extend", duration: 5, resolution: "4k" }))).toBe("gemini-omni-flash-1-2-extend:4k:sent-10s:added-5s")
     expect(getModelIdentifier(extend({ provider: "gemini-omni-flash-1-2-extend", resolution: "480p" }))).toBe("gemini-omni-flash-1-2-extend:720p:sent-10s:added-8s")
     // …and the source's own seconds when the canvas knows them (an upload's length).
-    const gx = { ...extend({ provider: "gemini-omni-flash-1-2-extend", duration: 3, resolution: "720p" }), id: "gx" } as WorkflowNode
-    const up = { id: "up", type: "upload-video", position: { x: 0, y: 0 }, data: { url: "https://m.test/u.mp4", duration: 4.37, videoDurationSec: 4.37 } } as unknown as WorkflowNode
-    const wire = [{ id: "up-gx", source: "up", target: "gx", targetHandle: "video" } as WorkflowEdge]
+    const gx = { ...extend({ provider: "gemini-omni-flash-1-2-extend", duration: 3, resolution: "720p" }), id: "gx" }
+    const up = makeNode({ id: "up", type: "upload-video", data: { url: "https://m.test/u.mp4", duration: 4.37, videoDurationSec: 4.37 } })
+    const wire: WorkflowEdge[] = [{ id: "up-gx", source: "up", target: "gx", targetHandle: "video" }]
     expect(getModelIdentifier(gx, wire, [up, gx])).toBe("gemini-omni-flash-1-2-extend:720p:sent-4.37s:added-3s")
     // A tier above the source's is priced at the source's (a 1280×720 upload asked for 4K: 720p).
-    const gx4k = { ...extend({ provider: "gemini-omni-flash-1-2-extend", duration: 5, resolution: "4k" }), id: "gx" } as WorkflowNode
-    const up720 = { id: "up", type: "upload-video", position: { x: 0, y: 0 }, data: { url: "https://m.test/u.mp4", duration: 12, videoDurationSec: 12, metadata: { width: 1280, height: 720 } } } as unknown as WorkflowNode
+    const gx4k = { ...extend({ provider: "gemini-omni-flash-1-2-extend", duration: 5, resolution: "4k" }), id: "gx" }
+    const up720 = makeNode({ id: "up", type: "upload-video", data: { url: "https://m.test/u.mp4", duration: 12, videoDurationSec: 12, metadata: { width: 1280, height: 720 } } })
     expect(getModelIdentifier(gx4k, wire, [up720, gx4k])).toBe("gemini-omni-flash-1-2-extend:720p:sent-10s:added-5s")
     // A made generation's recorded length is rounded up to the whole second: never below what the hold counts.
-    const made = { id: "up", type: "generate-video", position: { x: 0, y: 0 }, data: { provider: "seedance-2-5", generatedResults: [{ url: "https://cdn.example.com/g.mp4", duration: 5.04 }], activeResultIndex: 0 } } as unknown as WorkflowNode
+    const made = makeNode({ id: "up", type: "generate-video", data: { provider: "seedance-2-5", generatedResults: [{ url: "https://cdn.example.com/g.mp4", duration: 5.04 }], activeResultIndex: 0 } })
     expect(getModelIdentifier(gx, wire, [made, gx])).toBe("gemini-omni-flash-1-2-extend:720p:sent-6s:added-3s")
     expect(getModelIdentifier(extend({ provider: "seedance-2-0-extend", duration: 12, resolution: "1080p" }))).toBe("seedance-2-0-extend:12s:1080p")
     // Seedance 2.5 is charged per second sent and added: its resolution's two-second row
@@ -387,14 +392,14 @@ describe("getModelIdentifier", () => {
   })
 
   it("prices a Kling 4 extend on its own rows, a resolution it does not render at 720p", () => {
-    const extend = (data: Record<string, unknown>) => makeNode({ type: "extend-video", data: { label: "Extend", ...data } as any })
+    const extend = (data: Record<string, unknown>) => makeNode({ type: "extend-video", data: { label: "Extend", ...data } })
     expect(getModelIdentifier(extend({ provider: "kling-4-extend" }))).toBe("kling-4-extend:5s:720p")
     expect(getModelIdentifier(extend({ provider: "kling-4-extend", duration: 22, resolution: "1080p" }))).toBe("kling-4-extend:22s:1080p")
     expect(getModelIdentifier(extend({ provider: "kling-4-extend", duration: 22, resolution: "480p" }))).toBe("kling-4-extend:22s:720p")
   })
 
   it("prices a PixVerse V6 extend on its own rows: :audio with the sound on (unless turned off), 480p at 540p", () => {
-    const extend = (data: Record<string, unknown>) => makeNode({ type: "extend-video", data: { label: "Extend", ...data } as any })
+    const extend = (data: Record<string, unknown>) => makeNode({ type: "extend-video", data: { label: "Extend", ...data } })
     expect(getModelIdentifier(extend({ provider: "pixverse-v6-extend" }))).toBe("pixverse-v6-extend:5s:720p:audio")
     expect(getModelIdentifier(extend({ provider: "pixverse-v6-extend", duration: 12, resolution: "1080p", generateAudio: false }))).toBe("pixverse-v6-extend:12s:1080p")
     expect(getModelIdentifier(extend({ provider: "pixverse-v6-extend", duration: 12, resolution: "360p", generateAudio: true }))).toBe("pixverse-v6-extend:12s:360p:audio")
@@ -402,9 +407,9 @@ describe("getModelIdentifier", () => {
   })
 
   it("prices a Grok extend at its source's resolution: 480p only for a wired Grok Imagine node set to 480p, else the dearer 720p row", () => {
-    const extend = (data: Record<string, unknown>) => makeNode({ id: "ext", type: "extend-video", data: { label: "Extend", provider: "grok-extend", ...data } as any })
-    const grok = (data: Record<string, unknown>) => makeNode({ id: "src", type: "generate-video", data: { label: "Grok", ...data } as any })
-    const wire = { id: "w", source: "src", target: "ext", sourceHandle: "video", targetHandle: "video" } as any
+    const extend = (data: Record<string, unknown>) => makeNode({ id: "ext", type: "extend-video", data: { label: "Extend", provider: "grok-extend", ...data } })
+    const grok = (data: Record<string, unknown>) => makeNode({ id: "src", type: "generate-video", data: { label: "Grok", ...data } })
+    const wire = makeEdge({ id: "w", source: "src", target: "ext", sourceHandle: "video", targetHandle: "video" })
     // Nothing wired: the dearer row, at the seconds it adds (6 or 10; 6 when none).
     expect(getModelIdentifier(extend({}))).toBe("grok-extend:6s:720p")
     expect(getModelIdentifier(extend({ duration: 10 }))).toBe("grok-extend:10s:720p")
@@ -421,8 +426,8 @@ describe("getModelIdentifier", () => {
   })
 
   it("prices a Grok extend at the resolution the Grok node's job recorded for the take its task names — its setting only when it makes a new clip in the run", () => {
-    const extend = makeNode({ id: "ext", type: "extend-video", data: { label: "Extend", provider: "grok-extend" } as any })
-    const wire = { id: "w", source: "src", target: "ext", sourceHandle: "video", targetHandle: "video" } as any
+    const extend = makeNode({ id: "ext", type: "extend-video", data: { label: "Extend", provider: "grok-extend" } })
+    const wire = makeEdge({ id: "w", source: "src", target: "ext", sourceHandle: "video", targetHandle: "video" })
     type Row = { task?: string; recorded?: string; width?: number; height?: number }
     /** The node holds the latest run's task `t-latest`; its results newest first. */
     const ran = (rows: Row[], resolution?: string) =>
@@ -435,7 +440,7 @@ describe("getModelIdentifier", () => {
             url: `https://cdn.example/${i}.mp4`, jobId: `j${i}`, timestamp: "2026-11-13T00:00:00Z",
             ...(r.task ? { kieTaskId: r.task } : {}), ...(r.recorded ? { recordedResolution: r.recorded } : {}), ...(r.width ? { width: r.width, height: r.height } : {}),
           })),
-        } as any,
+        },
       })
     const id = (node: ReturnType<typeof ran>, reruns?: ReadonlySet<string>) => getModelIdentifier(extend, [wire], [node, extend], reruns)
     // The take the task names recorded 480p: 480p, whatever the node is set to.
@@ -455,18 +460,18 @@ describe("getModelIdentifier", () => {
   })
 
   it("prices an Extend node naming no provider as the VEO extend it runs (EXTEND_VIDEO_DEFAULT_PROVIDER), never the node-type row", () => {
-    const extend = (data: Record<string, unknown>) => makeNode({ type: "extend-video", data: { label: "Extend", ...data } as any })
+    const extend = (data: Record<string, unknown>) => makeNode({ type: "extend-video", data: { label: "Extend", ...data } })
     expect(getModelIdentifier(extend({}))).toBe("veo-extend")
     expect(getModelIdentifier(extend({ model: "quality" }))).toBe("veo-extend:quality")
   })
 
   it("returns the llm credit identifier for llm-chat nodes", () => {
-    const node = makeNode({ type: "llm-chat", data: { label: "Generate Text", llmModel: "claude-sonnet-4.6" } as any })
+    const node = makeNode({ type: "llm-chat", data: { label: "Generate Text", llmModel: "claude-sonnet-4.6" } })
     expect(getModelIdentifier(node)).toBe("llm-chat")
   })
 
   it("bumps the displayed tier for xhigh/max effort (matches guard + reservation)", () => {
-    const node = makeNode({ type: "llm-chat", data: { label: "Generate Text", llmModel: "gpt-5.6-terra", reasoningEffort: "max" } as any })
+    const node = makeNode({ type: "llm-chat", data: { label: "Generate Text", llmModel: "gpt-5.6-terra", reasoningEffort: "max" } })
     expect(getModelIdentifier(node)).toBe("llm-chat:premium")
   })
 
@@ -475,37 +480,38 @@ describe("getModelIdentifier", () => {
   // keeps its 2026-10-09 recipe (effort high on Anthropic's own API), so the
   // pre-run estimate quotes the direct rung there.
   it("describe-to-picker: an untouched node quotes its default (Gemini 3.8 Flash at Auto) on the economy rung the run reserves", () => {
-    const node = makeNode({ type: "describe-to-picker", data: { label: "Describe" } } as Partial<WorkflowNode>)
+    const node = makeNode({ type: "describe-to-picker", data: { label: "Describe" } })
     expect(getModelIdentifier(node)).toBe("describe-to-picker:economy")
   })
 
   it("describe-to-picker: Opus 5.5 with no effort quotes its recipe (high) on the direct rung the run reserves", () => {
-    const node = makeNode({ type: "describe-to-picker", data: { label: "Describe", llmModel: "claude-opus-5.5" } } as Partial<WorkflowNode>)
+    const node = makeNode({ type: "describe-to-picker", data: { label: "Describe", llmModel: "claude-opus-5.5" } })
     expect(getModelIdentifier(node)).toBe("describe-to-picker:premium-direct")
   })
 
   it("describe-to-picker: another model with no effort keeps its Auto price — the recipe effort never follows a model switch", () => {
-    const node = makeNode({ type: "describe-to-picker", data: { label: "Describe", llmModel: "claude-opus-5" } } as Partial<WorkflowNode>)
+    const node = makeNode({ type: "describe-to-picker", data: { label: "Describe", llmModel: "claude-opus-5" } })
     expect(getModelIdentifier(node)).toBe("describe-to-picker:premium")
   })
 
   it("bumps the lottie-engine motion-graphics identifier on max effort", () => {
-    const node = makeNode({ type: "motion-graphics", data: { label: "MG", engine: "lottie", llmModel: "gpt-5.6-terra", reasoningEffort: "max" } as any })
+    const node = makeNode({ type: "motion-graphics", data: { label: "MG", engine: "lottie", llmModel: "gpt-5.6-terra", reasoningEffort: "max" } })
     expect(getModelIdentifier(node)).toBe("motion-graphics-lottie:premium")
   })
 
   it("returns provider from node data when available", () => {
-    const node = makeNode({ type: "generate-image", data: { label: "Img", provider: "flux" } as any })
+    const node = makeNode({ type: "generate-image", data: { label: "Img", provider: "flux" } })
     expect(getModelIdentifier(node)).toBe("flux")
   })
 
   it("returns node type when no provider in data", () => {
-    const node = makeNode({ type: "generate-image", data: { label: "Img" } as any })
+    const node = makeNode({ type: "generate-image", data: { label: "Img" } })
     expect(getModelIdentifier(node)).toBe("generate-image")
   })
 
   it("returns 'unknown' when node has no type and no provider", () => {
-    const node = makeNode({ type: undefined as any, data: { label: "X" } as any })
+    // Deliberately outside the type: a node with no type at all, which saved data can hold.
+    const node: WorkflowNode = { id: "n1", type: undefined as unknown as SceneNodeType, position: { x: 0, y: 0 }, data: { label: "X" } }
     expect(getModelIdentifier(node)).toBe("unknown")
   })
 
@@ -515,10 +521,10 @@ describe("getModelIdentifier", () => {
   // asked GET /v1/credits/model-cost for "generate-video" — no pricing row, so
   // 503 price_not_configured and a blank cost on the Run button (production
   // app-report, 2026-09-13).
-  it.each(["generate-video", "image-to-video", "text-to-video"])(
+  it.each<SceneNodeType>(["generate-video", "image-to-video", "text-to-video"])(
     "%s with no provider quotes the default video model, not the bare node type",
     (type) => {
-      const id = getModelIdentifier(makeNode({ type: type as any, data: { label: "Vid" } as any }))
+      const id = getModelIdentifier(makeNode({ type, data: { label: "Vid" } }))
       expect(id).not.toBe(type)
       expect(id.length).toBeGreaterThan(0)
       // Identical to what the route/orchestrator will select for the same data.
@@ -538,7 +544,7 @@ describe("getModelIdentifier", () => {
   )
 
   it("an explicit video provider still wins over the default", () => {
-    const node = makeNode({ type: "generate-video", data: { label: "Vid", provider: "kling", duration: 5 } as any })
+    const node = makeNode({ type: "generate-video", data: { label: "Vid", provider: "kling", duration: 5 } })
     expect(getModelIdentifier(node)).toBe(
       buildVideoCreditModelIdentifier("kling", 5, undefined, "image-to-video", undefined, undefined, false),
     )
@@ -548,12 +554,12 @@ describe("getModelIdentifier", () => {
   // resolution. A node carrying another model's token ("2K") used to build
   // "flux-2-pro:2KMP:0ref" — unpriced, so the badge 503'd (18 app-reports).
   it("a flux-2 node carrying a foreign resolution token still asks for a priced id", () => {
-    const node = makeNode({ type: "generate-image", data: { label: "Img", provider: "flux-2-pro", resolution: "2K" } as any })
+    const node = makeNode({ type: "generate-image", data: { label: "Img", provider: "flux-2-pro", resolution: "2K" } })
     expect(getModelIdentifier(node)).toBe("flux-2-pro:2MP:0ref")
   })
 
   it("motion-graphics defaults to the elements feature", () => {
-    const node = makeNode({ type: "motion-graphics", data: { label: "MG" } as any })
+    const node = makeNode({ type: "motion-graphics", data: { label: "MG" } })
     expect(getModelIdentifier(node)).toBe("motion-graphics")
   })
 
@@ -561,9 +567,9 @@ describe("getModelIdentifier", () => {
   // MASTER source's length — NOT the bare "edit-plan" (the video-analysis
   // under-quote trap). The audio master's length lives on metadata.durationSeconds.
   it("edit-plan buckets on the wired audio master's duration (metadata lane)", () => {
-    const editPlan = makeNode({ id: "ep", type: "edit-plan", data: { label: "EP", mode: "clips", planTier: "premium" } as any })
-    const audio = makeNode({ id: "a1", type: "upload-audio", data: { label: "A", metadata: { durationSeconds: 45 * 60 } } as any })
-    const edges: WorkflowEdge[] = [{ id: "e1", source: "a1", target: "ep", targetHandle: "sources" } as WorkflowEdge]
+    const editPlan = makeNode({ id: "ep", type: "edit-plan", data: { label: "EP", mode: "clips", planTier: "premium" } })
+    const audio = makeNode({ id: "a1", type: "upload-audio", data: { label: "A", metadata: { durationSeconds: 45 * 60 } } })
+    const edges: WorkflowEdge[] = [{ id: "e1", source: "a1", target: "ep", targetHandle: "sources" }]
     // 45 min → the 60m bucket.
     expect(getModelIdentifier(editPlan, edges, [editPlan, audio])).toBe("edit-plan:clips:premium:60m")
   })
@@ -573,9 +579,9 @@ describe("getModelIdentifier", () => {
   // source's started minutes — 45 minutes → `:45m`, not the 60-minute step.
   describe("edit-plan per started minute", () => {
     afterEach(() => __setEditPlanModesForTests(null))
-    const editPlan = makeNode({ id: "ep", type: "edit-plan", data: { label: "EP", mode: "clips", planTier: "premium" } as any })
-    const audio = makeNode({ id: "a1", type: "upload-audio", data: { label: "A", metadata: { durationSeconds: 44 * 60 + 12 } } as any })
-    const edges: WorkflowEdge[] = [{ id: "e1", source: "a1", target: "ep", targetHandle: "sources" } as WorkflowEdge]
+    const editPlan = makeNode({ id: "ep", type: "edit-plan", data: { label: "EP", mode: "clips", planTier: "premium" } })
+    const audio = makeNode({ id: "a1", type: "upload-audio", data: { label: "A", metadata: { durationSeconds: 44 * 60 + 12 } } })
+    const edges: WorkflowEdge[] = [{ id: "e1", source: "a1", target: "ep", targetHandle: "sources" }]
 
     it("quotes the started minutes when the server charges per started minute", () => {
       __setEditPlanModesForTests(["tighten", "clips", "chapters"], "server", true)
@@ -594,14 +600,14 @@ describe("getModelIdentifier", () => {
   })
 
   it("edit-plan trailer mode prices its own composite (Track D1)", () => {
-    const editPlan = makeNode({ id: "ep", type: "edit-plan", data: { label: "EP", mode: "trailer", planTier: "standard" } as any })
-    const audio = makeNode({ id: "a1", type: "upload-audio", data: { label: "A", metadata: { durationSeconds: 45 * 60 } } as any })
-    const edges: WorkflowEdge[] = [{ id: "e1", source: "a1", target: "ep", targetHandle: "sources" } as WorkflowEdge]
+    const editPlan = makeNode({ id: "ep", type: "edit-plan", data: { label: "EP", mode: "trailer", planTier: "standard" } })
+    const audio = makeNode({ id: "a1", type: "upload-audio", data: { label: "A", metadata: { durationSeconds: 45 * 60 } } })
+    const edges: WorkflowEdge[] = [{ id: "e1", source: "a1", target: "ep", targetHandle: "sources" }]
     expect(getModelIdentifier(editPlan, edges, [editPlan, audio])).toBe("edit-plan:trailer:standard:60m")
   })
 
   it("edit-plan with no wired source falls to the tier's ceiling bucket, never the bare id", () => {
-    const editPlan = makeNode({ id: "ep", type: "edit-plan", data: { label: "EP", mode: "tighten", planTier: "standard" } as any })
+    const editPlan = makeNode({ id: "ep", type: "edit-plan", data: { label: "EP", mode: "tighten", planTier: "standard" } })
     expect(getModelIdentifier(editPlan, [], [editPlan])).toBe("edit-plan:tighten:standard:180m")
   })
 
@@ -612,17 +618,17 @@ describe("getModelIdentifier", () => {
   // this id — a stale 12-minute transcript would pass the precheck, charge
   // Transcribe, then fail the Edit Plan reserve mid-run. Ceiling = refuse up front.
   it("edit-plan with a URL master quotes the ceiling even when a transcript is wired (never under-quotes)", () => {
-    const editPlan = makeNode({ id: "ep", type: "edit-plan", data: { label: "EP", mode: "tighten", planTier: "standard" } as any })
-    const urlMaster = makeNode({ id: "ref", type: "reference-audio", data: { label: "Episode", audioUrl: "https://youtu.be/x" } as any })
+    const editPlan = makeNode({ id: "ep", type: "edit-plan", data: { label: "EP", mode: "tighten", planTier: "standard" } })
+    const urlMaster = makeNode({ id: "ref", type: "reference-audio", data: { label: "Episode", audioUrl: "https://youtu.be/x" } })
     const lastWeeks = { language: "en", words: [{ text: "bye", startMs: 0, endMs: 12 * 60_000 }] }
     const transcribe = makeNode({
       id: "tr", type: "transcribe",
-      data: { label: "T", activeResultIndex: 0, generatedJson: lastWeeks, generatedResults: [{ text: "bye", jobId: "j", timestamp: "t", transcript: lastWeeks }] } as any,
+      data: { label: "T", activeResultIndex: 0, generatedJson: lastWeeks, generatedResults: [{ text: "bye", jobId: "j", timestamp: "t", transcript: lastWeeks }] },
     })
-    const edges = [
+    const edges: WorkflowEdge[] = [
       { id: "e1", source: "ref", target: "ep", targetHandle: "sources" },
       { id: "e2", source: "tr", sourceHandle: "json", target: "ep", targetHandle: "transcript" },
-    ] as WorkflowEdge[]
+    ]
     expect(getModelIdentifier(editPlan, edges, [editPlan, urlMaster, transcribe])).toBe("edit-plan:tighten:standard:180m")
   })
 
@@ -630,12 +636,12 @@ describe("getModelIdentifier", () => {
   // worker measures the file and the length is written ON the master node, in the
   // same patch as its media (referenceAudioMediaPatch), so it can never go stale.
   it("edit-plan with a URL master that recorded its extracted length quotes the real bucket", () => {
-    const editPlan = makeNode({ id: "ep", type: "edit-plan", data: { label: "EP", mode: "tighten", planTier: "standard" } as any })
+    const editPlan = makeNode({ id: "ep", type: "edit-plan", data: { label: "EP", mode: "tighten", planTier: "standard" } })
     const urlMaster = makeNode({
       id: "ref", type: "reference-audio",
-      data: { label: "Episode", sourceType: "youtube", youtubeUrl: "https://youtu.be/x", extractedAudioUrl: "https://cdn/a.mp3", extractionStatus: "ready", metadata: { durationSeconds: 59.4 * 60, mediaUrl: "https://cdn/a.mp3" } } as any,
+      data: { label: "Episode", sourceType: "youtube", youtubeUrl: "https://youtu.be/x", extractedAudioUrl: "https://cdn/a.mp3", extractionStatus: "ready", metadata: { durationSeconds: 59.4 * 60, mediaUrl: "https://cdn/a.mp3" } },
     })
-    const edges = [{ id: "e1", source: "ref", target: "ep", targetHandle: "sources" }] as WorkflowEdge[]
+    const edges: WorkflowEdge[] = [{ id: "e1", source: "ref", target: "ep", targetHandle: "sources" }]
     expect(getModelIdentifier(editPlan, edges, [editPlan, urlMaster])).toBe("edit-plan:tighten:standard:60m")
   })
 
@@ -644,12 +650,12 @@ describe("getModelIdentifier", () => {
   // no longer matches the media, so the length reads as unknown — ceiling, never
   // last episode's 12 minutes against a 3-hour file.
   it("edit-plan: a URL master whose audio was swapped under a stale stamped length quotes the ceiling", () => {
-    const editPlan = makeNode({ id: "ep", type: "edit-plan", data: { label: "EP", mode: "tighten", planTier: "standard" } as any })
+    const editPlan = makeNode({ id: "ep", type: "edit-plan", data: { label: "EP", mode: "tighten", planTier: "standard" } })
     const urlMaster = makeNode({
       id: "ref", type: "reference-audio",
-      data: { label: "Episode", extractedAudioUrl: "https://host/ep42-3h.mp3", extractionStatus: "ready", metadata: { durationSeconds: 720, mediaUrl: "https://cdn/ep41.mp3" } } as any,
+      data: { label: "Episode", extractedAudioUrl: "https://host/ep42-3h.mp3", extractionStatus: "ready", metadata: { durationSeconds: 720, mediaUrl: "https://cdn/ep41.mp3" } },
     })
-    const edges = [{ id: "e1", source: "ref", target: "ep", targetHandle: "sources" }] as WorkflowEdge[]
+    const edges: WorkflowEdge[] = [{ id: "e1", source: "ref", target: "ep", targetHandle: "sources" }]
     expect(getModelIdentifier(editPlan, edges, [editPlan, urlMaster])).toBe("edit-plan:tighten:standard:180m")
   })
 
@@ -657,11 +663,11 @@ describe("getModelIdentifier", () => {
   // recorded length: the presentation estimate merges run inputs through
   // mergeNodeInputOverrides, which drops the media-bound metadata with the media.
   it("edit-plan: after a run input swaps the URL master's audio, the estimate is the ceiling again", () => {
-    const editPlan = makeNode({ id: "ep", type: "edit-plan", data: { label: "EP", mode: "tighten", planTier: "standard" } as any })
+    const editPlan = makeNode({ id: "ep", type: "edit-plan", data: { label: "EP", mode: "tighten", planTier: "standard" } })
     const saved = { label: "Episode", sourceType: "youtube", extractedAudioUrl: "https://cdn/publisher-10min.mp3", extractionStatus: "ready", metadata: { durationSeconds: 600 } }
     const swapped = mergeNodeInputOverrides("reference-audio", saved, { extractedAudioUrl: "https://cdn/caller-60min.mp3" })
-    const urlMaster = makeNode({ id: "ref", type: "reference-audio", data: swapped as any })
-    const edges = [{ id: "e1", source: "ref", target: "ep", targetHandle: "sources" }] as WorkflowEdge[]
+    const urlMaster = makeNode({ id: "ref", type: "reference-audio", data: swapped })
+    const edges: WorkflowEdge[] = [{ id: "e1", source: "ref", target: "ep", targetHandle: "sources" }]
     // Publisher's 10 min would have quoted :15m — a 4x under-quote of the caller's hour.
     expect(getModelIdentifier(editPlan, edges, [editPlan, urlMaster])).toBe("edit-plan:tighten:standard:180m")
   })
@@ -670,27 +676,27 @@ describe("getModelIdentifier", () => {
   // WITHOUT the graph nodes, so the master lane was blind there and they quoted
   // the ceiling while the node's own pill quoted the real bucket.
   it("edit-plan without the graph nodes cannot see the master — callers must pass them", () => {
-    const editPlan = makeNode({ id: "ep", type: "edit-plan", data: { label: "EP", mode: "tighten", planTier: "standard" } as any })
-    const audio = makeNode({ id: "a1", type: "upload-audio", data: { label: "A", metadata: { durationSeconds: 45 * 60 } } as any })
-    const edges = [{ id: "e1", source: "a1", target: "ep", targetHandle: "sources" }] as WorkflowEdge[]
+    const editPlan = makeNode({ id: "ep", type: "edit-plan", data: { label: "EP", mode: "tighten", planTier: "standard" } })
+    const audio = makeNode({ id: "a1", type: "upload-audio", data: { label: "A", metadata: { durationSeconds: 45 * 60 } } })
+    const edges: WorkflowEdge[] = [{ id: "e1", source: "a1", target: "ep", targetHandle: "sources" }]
     expect(getModelIdentifier(editPlan, edges)).toBe("edit-plan:tighten:standard:180m")
     expect(getModelIdentifier(editPlan, edges, [editPlan, audio])).toBe("edit-plan:tighten:standard:60m")
   })
 
   it("edit-plan buckets on the master's length, not on the wired transcript's", () => {
-    const editPlan = makeNode({ id: "ep", type: "edit-plan", data: { label: "EP", mode: "tighten", planTier: "standard" } as any })
-    const audio = makeNode({ id: "a1", type: "upload-audio", data: { label: "A", metadata: { durationSeconds: 100 * 60 } } as any })
+    const editPlan = makeNode({ id: "ep", type: "edit-plan", data: { label: "EP", mode: "tighten", planTier: "standard" } })
+    const audio = makeNode({ id: "a1", type: "upload-audio", data: { label: "A", metadata: { durationSeconds: 100 * 60 } } })
     // Speech ends at 20 min; the file runs 100 — the reserve bills the FILE.
-    const transcribe = makeNode({ id: "tr", type: "transcribe", data: { label: "T", generatedJson: { words: [{ endMs: 20 * 60_000 }] } } as any })
-    const edges = [
+    const transcribe = makeNode({ id: "tr", type: "transcribe", data: { label: "T", generatedJson: { words: [{ endMs: 20 * 60_000 }] } } })
+    const edges: WorkflowEdge[] = [
       { id: "e1", source: "a1", target: "ep", targetHandle: "sources" },
       { id: "e2", source: "tr", sourceHandle: "json", target: "ep", targetHandle: "transcript" },
-    ] as WorkflowEdge[]
+    ]
     expect(getModelIdentifier(editPlan, edges, [editPlan, audio, transcribe])).toBe("edit-plan:tighten:standard:120m")
   })
 
   it("motion-graphics with engine 'lottie' uses the lottie feature", () => {
-    const node = makeNode({ type: "motion-graphics", data: { label: "MG", engine: "lottie" } as any })
+    const node = makeNode({ type: "motion-graphics", data: { label: "MG", engine: "lottie" } })
     expect(getModelIdentifier(node)).toBe("motion-graphics-lottie")
   })
 
@@ -700,7 +706,7 @@ describe("getModelIdentifier", () => {
   // type key — the bare key is intentionally unpriced and made the model-costs
   // batch warn "operator must seed: heygen, reference-sheet".
   it("ai-avatar returns a seeded heygen composite, not the bare 'heygen' key", () => {
-    const node = makeNode({ type: "ai-avatar", data: { label: "Avatar", provider: "heygen" } as any })
+    const node = makeNode({ type: "ai-avatar", data: { label: "Avatar", provider: "heygen" } })
     const id = getModelIdentifier(node)
     expect(id).not.toBe("heygen")
     expect(id).toMatch(/^heygen-/)
@@ -709,25 +715,25 @@ describe("getModelIdentifier", () => {
   // The server's estimate never reads a probed length a node's data carries (decided 2026-11-14): nor does the chip.
   it("ai-avatar ignores a __probedDurationSec in the node's data, as the server's estimate does", () => {
     const audio = { label: "Avatar", provider: "heygen", speechMode: "audio", engine: "avatar-iv", resolution: "720p" }
-    const plain = getModelIdentifier(makeNode({ type: "ai-avatar", data: audio as any }))
+    const plain = getModelIdentifier(makeNode({ type: "ai-avatar", data: audio }))
     expect(plain).toBe("heygen-avatar-iv:720p:120s")
-    expect(getModelIdentifier(makeNode({ type: "ai-avatar", data: { ...audio, __probedDurationSec: 5 } as any }))).toBe(plain)
+    expect(getModelIdentifier(makeNode({ type: "ai-avatar", data: { ...audio, __probedDurationSec: 5 } }))).toBe(plain)
   })
 
   it("cinematic-avatar returns a seeded composite, not the bare 'heygen' key", () => {
-    const node = makeNode({ type: "cinematic-avatar", data: { label: "Cinematic", provider: "heygen" } as any })
+    const node = makeNode({ type: "cinematic-avatar", data: { label: "Cinematic", provider: "heygen" } })
     const id = getModelIdentifier(node)
     expect(id).not.toBe("heygen")
     expect(id.length).toBeGreaterThan(0)
   })
 
   it("reference-sheet returns the assembly composite, not the bare type key", () => {
-    const node = makeNode({ type: "reference-sheet", data: { label: "Sheet" } as any })
+    const node = makeNode({ type: "reference-sheet", data: { label: "Sheet" } })
     expect(getModelIdentifier(node)).toBe("reference-sheet:assembly")
   })
 
   it("reference-sheet motion flavour returns the motion-assembly composite", () => {
-    const node = makeNode({ type: "reference-sheet", data: { label: "Sheet", flavour: { outputFormat: "motion" } } as any })
+    const node = makeNode({ type: "reference-sheet", data: { label: "Sheet", flavour: { outputFormat: "motion" } } })
     expect(getModelIdentifier(node)).toBe("reference-sheet:assembly-motion")
   })
 
@@ -738,8 +744,8 @@ describe("getModelIdentifier", () => {
   // the resolution-BLIND 1080p worst-case and must NEVER be used for a 720p node
   // (it caused a 120-warning vs 25-pill vs 40-actual price inconsistency).
   it("switchx returns the resolution-aware 240-frame worst-case, not the bare key", () => {
-    const id720 = getModelIdentifier(makeNode({ type: "switchx", data: { label: "Relight", provider: "beeble-switchx", maxResolution: 720 } as any }))
-    const id1080 = getModelIdentifier(makeNode({ type: "switchx", data: { label: "Relight", provider: "beeble-switchx", maxResolution: 1080 } as any }))
+    const id720 = getModelIdentifier(makeNode({ type: "switchx", data: { label: "Relight", provider: "beeble-switchx", maxResolution: 720 } }))
+    const id1080 = getModelIdentifier(makeNode({ type: "switchx", data: { label: "Relight", provider: "beeble-switchx", maxResolution: 1080 } }))
     expect(id720).toBe("beeble-switchx:240f:720p")
     expect(id1080).toBe("beeble-switchx:240f:1080p")
     expect(id720).not.toBe("beeble-switchx")
@@ -751,42 +757,42 @@ describe("getModelIdentifier", () => {
   // node carries (every Suno node now defaults to DEFAULT_SUNO_MODEL = V6;
   // the older versions below are still offered and still price per version).
   it("suno-generate V6 (the default) returns the V6 version key", () => {
-    const node = makeNode({ type: "suno-generate", data: { label: "Suno", model: "V6" } as any })
+    const node = makeNode({ type: "suno-generate", data: { label: "Suno", model: "V6" } })
     expect(getModelIdentifier(node)).toBe("suno-v6")
   })
 
   it("suno-generate V5_5 returns the version key", () => {
-    const node = makeNode({ type: "suno-generate", data: { label: "Suno", model: "V5_5" } as any })
+    const node = makeNode({ type: "suno-generate", data: { label: "Suno", model: "V5_5" } })
     expect(getModelIdentifier(node)).toBe("suno-v5_5")
   })
 
   it("suno-cover V5 returns the version key", () => {
-    const node = makeNode({ type: "suno-cover", data: { label: "Cover", model: "V5" } as any })
+    const node = makeNode({ type: "suno-cover", data: { label: "Cover", model: "V5" } })
     expect(getModelIdentifier(node)).toBe("suno-v5")
   })
 
   it("suno-extend V4 falls back to the operation key", () => {
-    const node = makeNode({ type: "suno-extend", data: { label: "Extend", model: "V4" } as any })
+    const node = makeNode({ type: "suno-extend", data: { label: "Extend", model: "V4" } })
     expect(getModelIdentifier(node)).toBe("suno-extend")
   })
 
   it("suno-mashup V5_5 returns the FLAT operation key, not the version key", () => {
-    const node = makeNode({ type: "suno-mashup", data: { label: "Mashup", model: "V5_5" } as any })
+    const node = makeNode({ type: "suno-mashup", data: { label: "Mashup", model: "V5_5" } })
     expect(getModelIdentifier(node)).toBe("suno-mashup")
   })
 
   it("suno-add-vocals V5 returns the FLAT operation key, not suno-v5", () => {
-    const node = makeNode({ type: "suno-add-vocals", data: { label: "Vocals", model: "V5" } as any })
+    const node = makeNode({ type: "suno-add-vocals", data: { label: "Vocals", model: "V5" } })
     expect(getModelIdentifier(node)).toBe("suno-add-vocals")
   })
 
   it("suno-separate keeps its own stem/vocal axis", () => {
-    const node = makeNode({ type: "suno-separate", data: { label: "Sep", type: "split_stem", model: "V5" } as any })
+    const node = makeNode({ type: "suno-separate", data: { label: "Sep", type: "split_stem", model: "V5" } })
     expect(getModelIdentifier(node)).toBe("suno-separate-stem")
   })
 
   it("suno-separate one-instrument mode prices as suno-separate-single", () => {
-    const node = makeNode({ type: "suno-separate", data: { label: "Sep", type: "split_stem_advanced", stemName: "Bass" } as any })
+    const node = makeNode({ type: "suno-separate", data: { label: "Sep", type: "split_stem_advanced", stemName: "Bass" } })
     expect(getModelIdentifier(node)).toBe("suno-separate-single")
   })
 
@@ -798,7 +804,7 @@ describe("getModelIdentifier", () => {
   it("matches sunoCreditType for every Suno select operation and model version", () => {
     for (const operation of SUNO_SELECT_OPERATIONS) {
       for (const model of SUNO_MODELS) {
-        const node = makeNode({ type: operation, data: { label: operation, model } as any })
+        const node = makeNode({ type: operation, data: { label: operation, model } })
         expect(getModelIdentifier(node)).toBe(sunoCreditType(model, operation))
       }
     }
@@ -810,7 +816,7 @@ describe("getModelIdentifier", () => {
   // that still renders through Remotion.
   describe("add-captions", () => {
     const captions = (data: Record<string, unknown>) =>
-      makeNode({ id: "ac", type: "add-captions", data: { label: "Captions", style: "subtitle", ...data } as any })
+      makeNode({ id: "ac", type: "add-captions", data: { label: "Captions", style: "subtitle", ...data } })
 
     it("a plain subtitle burning inline text stays on the cheap FFmpeg row", () => {
       expect(getModelIdentifier(captions({ text: "hello" }), [])).toBe("add-captions")
@@ -855,7 +861,7 @@ describe("getModelIdentifier", () => {
     it("a transcribe node wired in on any handle makes even a plain subtitle Remotion", () => {
       const node = captions({ text: "hello" })
       const edges = [makeEdge({ id: "e", source: "t1", target: "ac", sourceHandle: "json", targetHandle: "in" })]
-      const nodes = [node, makeNode({ id: "t1", type: "transcribe", data: { label: "Transcribe" } as any })]
+      const nodes = [node, makeNode({ id: "t1", type: "transcribe", data: { label: "Transcribe" } })]
       expect(getModelIdentifier(node, edges, nodes)).toBe("add-captions:kinetic")
     })
 
@@ -877,14 +883,14 @@ describe("getModelIdentifier", () => {
   // that lane), so a provider-less node must not be quoted on the bare node key.
   describe("transcribe", () => {
     it("a provider-less node quotes the default engine, never the bare node type", () => {
-      const node = makeNode({ id: "t1", type: "transcribe", data: { label: "Transcribe" } as any })
+      const node = makeNode({ id: "t1", type: "transcribe", data: { label: "Transcribe" } })
       expect(getModelIdentifier(node, [])).toBe(DEFAULT_TRANSCRIBE_NODE_PROVIDER)
       expect(getModelIdentifier(node, [])).not.toBe("transcribe")
     })
 
     it("a named engine is quoted as itself", () => {
       for (const provider of ["whisper", "incredibly-fast-whisper", "elevenlabs-stt"]) {
-        const node = makeNode({ id: "t1", type: "transcribe", data: { label: "Transcribe", provider } as any })
+        const node = makeNode({ id: "t1", type: "transcribe", data: { label: "Transcribe", provider } })
         expect(getModelIdentifier(node, [])).toBe(provider)
       }
     })
@@ -893,10 +899,10 @@ describe("getModelIdentifier", () => {
     // id its run reserves from the measured file, at the length the graph or the
     // upstream node tells; unknown → 60 minutes, the most a run is charged.
     it("Nemotron is quoted at the started minutes of its file, 60 when the length is not known", () => {
-      const node = makeNode({ id: "t1", type: "transcribe", data: { label: "Transcribe", provider: "nemotron-3-5-transcribe" } as any })
+      const node = makeNode({ id: "t1", type: "transcribe", data: { label: "Transcribe", provider: "nemotron-3-5-transcribe" } })
       expect(getModelIdentifier(node, [], [node])).toBe("nemotron-3-5-transcribe:60m")
-      const audio = makeNode({ id: "a", type: "upload-audio", data: { label: "Audio", metadata: { durationSeconds: 190 } } as any })
-      const edges = [{ id: "e", source: "a", target: "t1", targetHandle: "audio" }] as any
+      const audio = makeNode({ id: "a", type: "upload-audio", data: { label: "Audio", metadata: { durationSeconds: 190 } } })
+      const edges = [makeEdge({ id: "e", source: "a", target: "t1", targetHandle: "audio" })]
       expect(getModelIdentifier(node, edges, [audio, node])).toBe("nemotron-3-5-transcribe:4m")
     })
   })
@@ -933,14 +939,14 @@ describe("FLUX 3 Klein's estimate", () => {
   })
 
   it("an entity node is quoted at what its run sends: 1K, the edit id with a source image", () => {
-    const entity = (type: string, data: Record<string, unknown>) =>
-      ({ id: "e", type, position: { x: 0, y: 0 }, data: { label: type, provider: "flux-3-klein", ...data } }) as unknown as WorkflowNode
-    for (const type of ["character", "location", "face", "object"]) {
+    const entity = (type: SceneNodeType, data: Record<string, unknown>) =>
+      makeNode({ id: "e", type, data: { label: type, provider: "flux-3-klein", ...data } })
+    for (const type of ["character", "location", "face", "object"] as const) {
       expect(getModelIdentifier(entity(type, { resolution: "4K" })), type).toBe("flux-3-klein:1K")
       expect(getModelIdentifier(entity(type, { sourceImageUrl: "https://a.png" })), type).toBe("flux-3-klein-i2i:1K")
     }
     // Every other model keeps the quote from its own settings.
-    const gpt = { id: "e", type: "character", position: { x: 0, y: 0 }, data: { label: "c", provider: "gpt-image-2", resolution: "4K" } } as unknown as WorkflowNode
+    const gpt = makeNode({ id: "e", type: "character", data: { label: "c", provider: "gpt-image-2", resolution: "4K" } })
     expect(getModelIdentifier(gpt)).toBe("gpt-image-2:4K")
   })
 
@@ -979,11 +985,12 @@ describe("GPT Image 2.6's estimate", () => {
 
   // The node's badge: a mask, painted or wired, costs nothing and is not an input image.
   it("a Modify Image or Image to Image node's mask does not move its price", () => {
-    for (const type of ["modify-image", "image-to-image"] as const) {
+    // Deliberately not a SceneNodeType: "image-to-image" is retired, but saved workflows still carry it.
+    for (const type of ["modify-image", "image-to-image" as unknown as SceneNodeType] as const) {
       for (const provider of ["gpt-image-2-6-flare-i2i", "gpt-image-2-6-sunburst-i2i"]) {
-        const node = (data: Record<string, unknown>) => ({ id: "n", type, position: { x: 0, y: 0 }, data: { label: type, provider, ...data } }) as unknown as WorkflowNode
-        const image = { id: "e1", source: "src", target: "n", targetHandle: "image" } as WorkflowEdge
-        const mask = { id: "e2", source: "gm", target: "n", targetHandle: "mask" } as WorkflowEdge
+        const node = (data: Record<string, unknown>) => makeNode({ id: "n", type, data: { label: type, provider, ...data } })
+        const image: WorkflowEdge = { id: "e1", source: "src", target: "n", targetHandle: "image" }
+        const mask: WorkflowEdge = { id: "e2", source: "gm", target: "n", targetHandle: "mask" }
         const plain = getModelIdentifier(node({}), [image])
         expect(plain).toBe(`${provider}:medium:1K:1ref`)
         expect(getModelIdentifier(node({ maskUrl: "https://a/mask.png" }), [image])).toBe(plain)
@@ -995,10 +1002,10 @@ describe("GPT Image 2.6's estimate", () => {
   // A masked 2.6 edit follows its photo: the badge prices the size nearest the
   // photo its source node records, as the run does.
   it("a masked 2.6 node is priced at the size nearest its photo, when its source records the photo's size", () => {
-    const source = (data: Record<string, unknown>) => ({ id: "src", type: "upload-image", position: { x: 0, y: 0 }, data }) as unknown as WorkflowNode
-    const node = (data: Record<string, unknown>) => ({ id: "n", type: "modify-image", position: { x: 0, y: 0 }, data: { label: "m", provider: "gpt-image-2-6-flare-i2i", ...data } }) as unknown as WorkflowNode
-    const image = { id: "e1", source: "src", target: "n", targetHandle: "image" } as WorkflowEdge
-    const mask = { id: "e2", source: "gm", target: "n", targetHandle: "mask" } as WorkflowEdge
+    const source = (data: Record<string, unknown>) => makeNode({ id: "src", type: "upload-image", data })
+    const node = (data: Record<string, unknown>) => makeNode({ id: "n", type: "modify-image", data: { label: "m", provider: "gpt-image-2-6-flare-i2i", ...data } })
+    const image: WorkflowEdge = { id: "e1", source: "src", target: "n", targetHandle: "image" }
+    const mask: WorkflowEdge = { id: "e2", source: "gm", target: "n", targetHandle: "mask" }
     const small = source({ generatedResults: [{ url: "https://a/s.png", width: 768, height: 1024 }] })
     const big = source({ width: 3000, height: 4000 })
     // 1K photo, 4K asked, masked: 1K.
@@ -1055,9 +1062,9 @@ describe("buildCreditModelIdentifier", () => {
   })
 
   it("an Upscale Image node's estimate reads the size its wired source records", () => {
-    const source = (data: Record<string, unknown>) => ({ id: "src", type: "upload-image", position: { x: 0, y: 0 }, data }) as unknown as WorkflowNode
-    const node = (data: Record<string, unknown>) => ({ id: "n", type: "upscale-image", position: { x: 0, y: 0 }, data: { label: "u", provider: "nodaro-image-upscale", ...data } }) as unknown as WorkflowNode
-    const image = { id: "e1", source: "src", target: "n", targetHandle: "image" } as WorkflowEdge
+    const source = (data: Record<string, unknown>) => makeNode({ id: "src", type: "upload-image", data })
+    const node = (data: Record<string, unknown>) => makeNode({ id: "n", type: "upscale-image", data: { label: "u", provider: "nodaro-image-upscale", ...data } })
+    const image: WorkflowEdge = { id: "e1", source: "src", target: "n", targetHandle: "image" }
     expect(getModelIdentifier(node({ upscaleFactor: "4" }), [image], [source({ width: 1024, height: 1024 })])).toBe("nodaro-image-upscale:4K")
     expect(getModelIdentifier(node({ upscaleFactor: "2" }), [image], [source({ generatedResults: [{ url: "https://a/r.png", width: 1025, height: 1025 }] })])).toBe("nodaro-image-upscale:4K")
     expect(getModelIdentifier(node({ upscaleFactor: "4" }), [image], [source({})])).toBe("nodaro-image-upscale")
@@ -1099,7 +1106,7 @@ describe("buildCreditModelIdentifier", () => {
 })
 
 describe("getModelIdentifier: an image node naming no model", () => {
-  const node = (type: string, data: Record<string, unknown>) => ({ id: "n", type, position: { x: 0, y: 0 }, data }) as unknown as WorkflowNode
+  const node = (type: SceneNodeType, data: Record<string, unknown>) => makeNode({ id: "n", type, data })
 
   it("quotes GPT Image 2.6 when that is the default it runs on", () => {
     expect(getModelIdentifier(node("modify-image", {}))).toBe("gpt-image-2-6-flare-i2i:medium:1K:1ref")

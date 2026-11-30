@@ -48,6 +48,7 @@ import { buildGrokVideo15Request } from "./grok-video-15.js"
 import { buildPixverseV6MaxRequest } from "./pixverse-v6-max.js"
 import { buildLtx25AudioRequest, buildLtx25Request } from "./ltx-2-5.js"
 import { buildMagi2Request, magi2CostUsd, magi2FrameAspect, magi2NamesShape } from "./magi-2.js"
+import { MAGI_2_ROUTED_IMAGE_FORMATS, magi2RoutedSendConverts } from "./magi-2-routed-media.js"
 import { kling4CostUsd } from "./kling4-cost.js"
 import { runRunwayTask, runAlephTask } from "./runway-client.js"
 import { runLumaModifyTask } from "./luma-client.js"
@@ -82,6 +83,7 @@ import { labelInputFailure, urlForLog, type InputStep } from "./input-label.js"
 import { pictureShapeSentence } from "./aspect-ratio-sentence.js"
 import { displayedSize, planImageSize } from "../../lib/image-min-size.js"
 import { takeAlternateRoute } from "../../lib/alternate-route.js"
+import { isRoutableVideoModel } from "../../lib/video-route-policy.js"
 import { join } from "node:path"
 import { longRenderPollAttempts } from "./long-render.js"
 import { readFile } from "node:fs/promises"
@@ -339,15 +341,32 @@ export { isSeedance2EditModeRejection, SEEDANCE_2_EDIT_MODE_PARAMS }
  * asked for.
  */
 /**
- * Every Seedance 2.x send states its route context — the job it runs for
+ * Every send of a routable model (`isRoutableVideoModel`: the Seedance 2.x
+ * family and MAGI-2) states its route context — the job it runs for
  * (`routeJob`), or that it has no row of its own (`routeRowless`) — so a
  * routed job can never reach the default upstream through a lane that forgot
  * to say whose run it is. The send sites are pinned by
  * `__tests__/video-route-send-sites.test.ts`; this is the run-time alarm.
  */
 function warnIfRouteContextMissing(provider: string, reconcileOpts: ReconcileOpts | undefined): void {
-  if (!isSeedance2Provider(provider) || reconcileOpts?.routeJob || reconcileOpts?.routeRowless || reconcileOpts?.routeToken) return
+  if (!isRoutableVideoModel(provider) || reconcileOpts?.routeJob || reconcileOpts?.routeRowless || reconcileOpts?.routeToken) return
   console.error(`[ALERT] a ${provider} send states no route context (routeJob / routeRowless); it takes the default route`)
+}
+
+/**
+ * The upstream options of a send on the DEFAULT route, after its bookkeeping:
+ * the route keys (`routeJob`, … — the alternate route's opt-in, read before
+ * this call) are taken off and never ride on to the upstream call, and a
+ * routable model's send is marked started on its job (the stop rule's
+ * `video_send_started_at`, serialized with a cancel) or, for a rowless segment
+ * of a plugin's run, begins its planned segment on the parent job.
+ */
+async function defaultRouteSendOpts(provider: string, reconcileOpts: ReconcileOpts | undefined): Promise<Omit<ReconcileOpts, "routeJob" | "routeRowless" | "routeToken" | "routeSegmentKey">> {
+  const { routeJob, routeRowless, routeToken: _routeToken, routeSegmentKey: _routeSegmentKey, ...upstreamOpts } = reconcileOpts ?? {}
+  if (routeJob && isRoutableVideoModel(provider)) await markVideoSendStarted(routeJob.jobId)
+  const parentJobId = routeRowless && isRoutableVideoModel(provider) ? getJobId() : undefined
+  if (parentJobId) await beginPlannedVideoSegment(parentJobId)
+  return upstreamOpts
 }
 
 /** The poll budget of a run: the long one for a long render (Seedance 2.5 at 4K, `long-render.ts`). */
@@ -362,12 +381,7 @@ async function runVideoTaskWithSeedanceEditRetry(
   options: ProviderOptions | undefined,
   reconcileOpts: ReconcileOpts | undefined,
 ): Promise<Awaited<ReturnType<typeof runKieTask>> & { sentInput: Record<string, unknown> }> {
-  // `routeJob` is the alternate route's opt-in (lib/alternate-route.ts), read
-  // before this call: it never rides on to the upstream call.
-  const { routeJob: _routeJob, routeRowless: _routeRowless, routeToken: _routeToken, routeSegmentKey: _routeSegmentKey, ...upstreamOpts } = reconcileOpts ?? {}
-  if (_routeJob && isSeedance2Provider(provider)) await markVideoSendStarted(_routeJob.jobId)
-  const parentJobId = _routeRowless && isSeedance2Provider(provider) ? getJobId() : undefined
-  if (parentJobId) await beginPlannedVideoSegment(parentJobId)
+  const upstreamOpts = await defaultRouteSendOpts(provider, reconcileOpts)
   const meta = (payload: Record<string, unknown>) => ({
     ...upstreamOpts,
     modelKey: provider,
@@ -840,6 +854,14 @@ interface ImageConstraints {
    * "image".
    */
   inputLabel?: string
+  /**
+   * Always send a copy of our own, re-encoded in an accepted format, even when
+   * the file needs nothing (a JPEG or PNG keeps its format; anything else is
+   * converted as usual): set when the receiver judges the file by its LINK and
+   * this link names a format it refuses (MAGI-2's routed send,
+   * `magi2RoutedSendConverts`).
+   */
+  reencode?: boolean
 }
 
 /**
@@ -1013,6 +1035,8 @@ async function prepareImageForProvider(
   const needsCompress = buffer.length > maxBytes
   const needsEnlarge = enlargeTo !== undefined
   const needsResize = !needsEnlarge && maxDim !== undefined && (width > maxDim || height > maxDim)
+  // A file that needs nothing still goes as a copy of our own when its link is refused (`reencode`).
+  const needsRelink = constraints?.reencode === true && !needsConversion
 
   // Embedded metadata (Content Credentials, EXIF, XMP, text chunks) never
   // reaches a provider: a model can refuse an input image because of it, and
@@ -1020,7 +1044,7 @@ async function prepareImageForProvider(
   // this only adds a pass for a file that needed nothing else (lib/image-metadata.ts).
   const needsStrip = !needsConversion && imageHasMetadata(buffer, format)
 
-  if (!needsConversion && !needsCompress && !needsResize && !needsStrip && !needsEnlarge) {
+  if (!needsConversion && !needsCompress && !needsResize && !needsStrip && !needsEnlarge && !needsRelink) {
     return imageUrl
   }
 
@@ -1032,7 +1056,8 @@ async function prepareImageForProvider(
     `${needsResize ? ` → downscaling to ≤${maxDim}px` : ""}` +
     `${enlargeTo ? ` → enlarging to ${enlargeTo.width}×${enlargeTo.height} (minimum side ${constraints?.minDimension}px)` : ""}` +
     `${needsCompress ? ` → compressing (>${maxBytes / 1024 / 1024}MB)` : ""}` +
-    `${needsStrip ? " → stripping metadata" : ""}`
+    `${needsStrip ? " → stripping metadata" : ""}` +
+    `${needsRelink ? " → re-encoding (its link names a format the receiver refuses)" : ""}`
   )
 
   // Base pipeline. `.rotate()` FIRST: re-encoding drops EXIF, so an
@@ -1081,7 +1106,7 @@ async function prepareImageForProvider(
   // touch the file: re-encode it in its own format (PNG stays lossless and
   // keeps its alpha), so the pass costs the input nothing a provider would
   // see. Over the size cap it takes the ladder.
-  if ((needsStrip || needsEnlarge) && !needsConversion && !needsResize && !needsCompress && (format === "png" || format === "jpeg" || format === "webp")) {
+  if ((needsStrip || needsEnlarge || needsRelink) && !needsConversion && !needsResize && !needsCompress && (format === "png" || format === "jpeg" || format === "webp")) {
     const stripped = await encode(
       format === "png"
         ? pipeline().png()
@@ -1092,8 +1117,8 @@ async function prepareImageForProvider(
     if (stripped.length <= maxBytes) {
       at("upload")
       const ext = format === "jpeg" ? "jpg" : format
-      const strippedUrl = await uploadJobScratchBuffer(stripped, needsEnlarge ? "provider-enlarged" : "provider-stripped", ext, `image/${format}`)
-      console.log(`[KIE.ai] Image ${needsEnlarge ? "enlarged" : "metadata stripped"} (${format}): ${(stripped.length / 1024 / 1024).toFixed(1)}MB → ${strippedUrl.substring(0, 80)}...`)
+      const strippedUrl = await uploadJobScratchBuffer(stripped, needsEnlarge ? "provider-enlarged" : needsStrip ? "provider-stripped" : "provider-converted", ext, `image/${format}`)
+      console.log(`[KIE.ai] Image ${needsEnlarge ? "enlarged" : needsStrip ? "metadata stripped" : "re-encoded"} (${format}): ${(stripped.length / 1024 / 1024).toFixed(1)}MB → ${strippedUrl.substring(0, 80)}...`)
       return strippedUrl
     }
   }
@@ -2444,6 +2469,48 @@ async function runLtx25(
   return { url: videoUrl, cost: tierCostUsd, ...(taskId && { kieTaskId: taskId }), ...(providerMs !== undefined && { providerMs }) }
 }
 
+/** The image formats a routed MAGI-2 send gives every reference image (`magi-2-routed-media.ts`). */
+const MAGI_2_ROUTED_IMAGES: Set<string> = new Set(MAGI_2_ROUTED_IMAGE_FORMATS)
+
+/**
+ * The body a ROUTED MAGI-2 send is built from: the default builder's request
+ * with frames seated as references (`framesAsReferences`) — the default body
+ * itself when nothing moves (text, or references already wired, whose audio
+ * was converted on it) — with its media in the formats the route takes, by the
+ * decision admission asked the route with (`magi2RoutedSendConverts`): every
+ * reference image (a frame that joined them is one) as JPEG or PNG, and a copy
+ * of our own of any image or audio clip whose link names another format, even
+ * when its bytes needed nothing (a JPEG at a `.webp` link).
+ */
+async function magi2RoutedBody(
+  modelKey: string,
+  requestArgs: Omit<Parameters<typeof buildMagi2Request>[0], "framesAsReferences">,
+  defaultTaskModel: string,
+  defaultBody: Readonly<Record<string, unknown>>,
+): Promise<Record<string, unknown>> {
+  const routed = buildMagi2Request({ ...requestArgs, framesAsReferences: true })
+  const body = routed.model === defaultTaskModel ? { ...defaultBody } : routed.input
+  const images = body.reference_image_urls
+  if (Array.isArray(images) && images.length > 0) {
+    body.reference_image_urls = await Promise.all(
+      images.map((u, i) => ensureImageForProvider(String(u), modelKey, {
+        context: "Video generation",
+        acceptedFormats: MAGI_2_ROUTED_IMAGES,
+        maxDimension: SEEDANCE_2_REF_MAX_DIMENSION,
+        inputLabel: `reference image #${i + 1}`,
+        reencode: magi2RoutedSendConverts(String(u), "image"),
+      })),
+    )
+  }
+  // Audio was converted by its bytes on the default body; a clip kept there whose link names
+  // another format (an MP3 at a `.m4a` link) is converted again here, so its link is one the route takes.
+  const audio = body.reference_audio_urls
+  if (Array.isArray(audio) && audio.some((u) => magi2RoutedSendConverts(String(u), "audio"))) {
+    body.reference_audio_urls = await prepareReferenceAudioUrls(modelKey, audio.map(String), (u) => magi2RoutedSendConverts(u, "audio"))
+  }
+  return body
+}
+
 /**
  * MAGI-2 — ONE Nodaro id over three KIE task models (text / image / reference
  * to video). The body and the task model come from the pure
@@ -2453,6 +2520,13 @@ async function runLtx25(
  * that is not WAV or MP3 converted to MP3 (`reference-audio-convert.ts`,
  * `VIDEO_REF_AUDIO_RULES["magi-2"]`). Reference videos go as they came: their
  * container (MP4 / MOV), length and count were checked before the hold.
+ *
+ * The alternate route may run the prepared request instead (the send site,
+ * as on the Seedance paths: `takeAlternateRoute`). A routed send is built as
+ * the route takes it — no frame: a wired frame joins the reference images
+ * (`framesAsReferences`, the rule admission prices), and every image goes as
+ * JPEG or PNG, frames and references alike — and only for a routed send
+ * (`routedBody`). The default request below is unchanged.
  */
 async function runMagi2(
   modelConfig: KieModelConfig,
@@ -2482,7 +2556,7 @@ async function runMagi2(
     const size = await probeImageSource(frameUrl).then((probe) => probe.size, () => undefined)
     frameAspectRatio = magi2FrameAspect(size?.width, size?.height)
   }
-  const { model, input, droppedRefImages } = buildMagi2Request({
+  const requestArgs = {
     prompt: prompt ?? "",
     durationSec: snapped,
     aspectRatio: aspectRatioValue,
@@ -2492,10 +2566,10 @@ async function runMagi2(
     referenceImageUrls: normalizedOptions?.referenceImageUrls,
     referenceVideoUrls: normalizedOptions?.referenceVideoUrls,
     referenceAudioUrls: normalizedOptions?.referenceAudioUrls,
-    seed: options?.seed,
     sound: options?.sound,
     generateAudio: options?.generateAudio,
-  })
+  }
+  const { model, input, droppedRefImages } = buildMagi2Request(requestArgs)
   if (droppedRefImages > 0) {
     console.log(`[KIE.ai] ${logLabel}: dropped ${droppedRefImages} trailing reference image(s) to fit the 10-image cap`)
   }
@@ -2506,10 +2580,22 @@ async function runMagi2(
 
   const tierCostUsd = magi2CostUsd(snapped)
   console.log(`[KIE.ai] ${logLabel} (${model}) input:`, JSON.stringify(input, null, 2))
+  // A plugin's alternate route may run this request instead (lib/alternate-route.ts),
+  // built as the route takes it (see above); null = send the default request, unchanged.
+  warnIfRouteContextMissing(modelKey, reconcileOpts)
+  const alternate = await takeAlternateRoute({
+    provider: modelKey,
+    taskModel: model,
+    body: input,
+    reconcileOpts,
+    routedBody: () => magi2RoutedBody(modelKey, requestArgs, model, input),
+  })
+  if (alternate) return alternate
+  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts)
   // A long clip renders past the standard poll ceiling: polled for its length (long-render.ts).
   const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
     model, input, longRenderPollAttempts(modelKey, input, MAX_POLL_ATTEMPTS_VIDEO), options?.onProgress,
-    { ...reconcileOpts, modelKey, dimensions: { ...reconcileOpts?.dimensions, ...deriveKieEgressDimensions(input) } },
+    { ...upstreamOpts, modelKey, dimensions: { ...upstreamOpts.dimensions, ...deriveKieEgressDimensions(input) } },
   )
   const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
   if (!videoUrl) {

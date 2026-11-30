@@ -98,7 +98,7 @@ Generate Video covers the union of the legacy image-to-video and text-to-video c
 | Kling 4.0 Flash | `kling-4-flash` | T2V, I2V (start frame), reference (images, videos, characters, each character's voice) | **3–20s, any whole second** (default 5); **720p only** — any other value renders and bills 720p; aspect **auto** (default) / 16:9 / 9:16 / 1:1 / 21:9; native audio always on (no toggle); no seed; no end frame; prompt up to 8,000 characters. One id over two provider endpoints, picked by what is wired: a **start frame alone** is the exact opening frame; anything else runs in reference mode with up to **10 image + 5 video refs and 7 characters — 15 materials in all**, reference videos **2–20s together**, and Audio Refs clip N becomes **character N's voice** (a character needs 2–4 images to carry one). See [Kling 4.0 Flash](#kling-40-flash) |
 | PixVerse V6 Max | `pixverse-v6-max` | T2V, I2V (start frame) | **1–15s, any whole second** (default 5); **360p / 540p / 720p / 1080p** (default **720p**) — any other value renders and bills 720p; a text-to-video run takes one of eight aspect ratios — 16:9, 4:3, 1:1, 3:4, 9:16, 2:3, 3:2 or 21:9 — and an image-to-video run takes its start frame's shape; native audio **on by default**, and the price depends on it — `sound: false` turns it off; a seed; no end frame, no reference images, videos or audio; prompt up to 5,000 characters; also offered by [Generate Video Pro](./generate-video-pro.md). See [PixVerse V6 Max](#pixverse-v6-max). |
 | LTX 2.5 | `ltx-2.5-fast` (LTX 2.5 Fast), `ltx-2.5-pro` (LTX 2.5 Pro) | T2V, I2V (start frame) | Picture and sound in one pass on every run (no audio switch). **Fast: 6–20s in 2s steps at 720p / 1080p (default 1080p), 6 / 8 / 10s at 1440p**; **Pro: 6 / 8 / 10s at 720p / 1080p (default 1080p)**; default length 10s; **frame rate 24 (default) / 25 / 48 / 50** — on Fast, 48 and 50 fps also allow 6 / 8 / 10s only; a text-to-video run takes 16:9, 9:16, 1:1, 3:2 or 2:3 and an image-to-video run takes its start frame's shape; a seed; no end frame, no negative prompt, no camera setting, no references; prompt up to 5,000 characters. A different model from LTX 2.3. See [LTX 2.5](#ltx-25--fast-and-pro). |
-| MAGI-2 | `magi-2` | T2V, I2V (first frame, optional last frame), reference | Sand AI's model: **1080p** picture and sound in one pass. **4–30s, any whole second** (default 5); **21:9 / 16:9 (default) / 4:3 / 1:1 / 3:4 / 9:16** on text and reference runs (an image-to-video run keeps its first frame's shape); up to **10 image + 5 video + 5 audio** references (a prompt with reference audio alone works); sound on by default (the same price off); a seed; no negative prompt; prompt up to 15,000 characters. See [MAGI-2](#magi-2). |
+| MAGI-2 | `magi-2` | T2V, I2V (first frame, optional last frame), reference | Sand AI's model: **1080p** picture and sound in one pass. **4–30s, any whole second** (default 5); **21:9 / 16:9 (default) / 4:3 / 1:1 / 3:4 / 9:16**; up to **10 image + 5 video + 5 audio** references (a prompt with reference audio alone works); a wired first (and last) frame **guides** the clip and is not guaranteed to be its exact first frame; sound on by default (the same price off); no seed; no negative prompt; prompt up to 15,000 characters; not offered in Generate Video Pro. See [MAGI-2](#magi-2). |
 | LTX 2.3 | `ltx-2.3-pro`, `ltx-2.3-fast` | T2V, I2V, audio→V (Pro only) | Pro: 6 / 8 / 10s; Fast: 6–20s; 1080p / 2k / 4k; aspect 16:9 / 9:16; fps 24 / 25 / 48 / 50; supports `last_frame_image` (end-frame interpolation). Fast does not accept audio. |
 
 > **Seedance 1.5 (`seedance`) was retired on 2026-10-25** — the provider stopped serving it. A saved node, an app input or an API call that still names `seedance` runs, and is charged, as **`seedance-2-mini`**: same duration (4 / 8 / 12s are all within Mini's 4–15s), and 1080p runs, and is charged, as 720p, Mini's highest resolution (it renders 480p / 720p). A node that never set a resolution runs at Mini's default, 480p. The run confirmation quotes that Mini price.
@@ -109,7 +109,7 @@ Source of truth: `IMAGE_TO_VIDEO_PROVIDERS` + `TEXT_TO_VIDEO_PROVIDERS` in `pack
 
 ### End-frame support
 
-Providers that accept a paired last frame: `veo3`, `veo3.1`, `veo3_lite` (`imageUrls: [start, end]`), `minimax` (`end_image_url`), `hailuo-standard` (`end_image_url`), `bytedance-lite` (`end_image_url`), `kling-turbo` (`tail_image_url`), `kling-3.0`, `wan-2.7-i2v`, `wan-3` / `wan-3-prime` (`last_frame_url`, which the provider accepts only alongside a start frame), `ltx-2.3-pro` / `ltx-2.3-fast` (`last_frame_image`), `kling-4-keyframes` (`last_frame_url` — with or without a start frame; an end frame alone is allowed), `grok-imagine-video-1.5` (`last_frame_url`, with a start frame; the same image as both frames is sent once, as a seamless loop). `magi-2` (`last_frame_url`, with a first frame; beside references it joins the reference images instead, and an end frame alone is folded into them as the one reference image, named as the closing frame — a workflow run moves a lone end frame to the start, as for every model). `kling-4` takes an end frame as a reference image instead: it joins the reference images after your own and is named in the prompt as the closing frame. Other providers ignore the `endFrame` handle. **Vidu Q4 has no end frame** on either endpoint: its `endFrame` handle is disabled in the editor, and an end frame sent alongside a start frame through the API is not forwarded. Through the API, an `endFrameUrl` with no `imageUrl` is refused as missing its image. In a workflow, an end frame wired with no start frame (possible only in an imported or agent-written graph) is used as the start frame, as it is for every model that does not fold it into references.
+Providers that accept a paired last frame: `veo3`, `veo3.1`, `veo3_lite` (`imageUrls: [start, end]`), `minimax` (`end_image_url`), `hailuo-standard` (`end_image_url`), `bytedance-lite` (`end_image_url`), `kling-turbo` (`tail_image_url`), `kling-3.0`, `wan-2.7-i2v`, `wan-3` / `wan-3-prime` (`last_frame_url`, which the provider accepts only alongside a start frame), `ltx-2.3-pro` / `ltx-2.3-fast` (`last_frame_image`), `kling-4-keyframes` (`last_frame_url` — with or without a start frame; an end frame alone is allowed), `grok-imagine-video-1.5` (`last_frame_url`, with a start frame; the same image as both frames is sent once, as a seamless loop). `magi-2` (`last_frame_url`, with a first frame; on the alternate route, which takes no frame, both frames join the reference images; beside references it joins them too, and an end frame alone is folded into them as the one reference image, named as the closing frame — a workflow run moves a lone end frame to the start, as for every model). `kling-4` takes an end frame as a reference image instead: it joins the reference images after your own and is named in the prompt as the closing frame. Other providers ignore the `endFrame` handle. **Vidu Q4 has no end frame** on either endpoint: its `endFrame` handle is disabled in the editor, and an end frame sent alongside a start frame through the API is not forwarded. Through the API, an `endFrameUrl` with no `imageUrl` is refused as missing its image. In a workflow, an end frame wired with no start frame (possible only in an imported or agent-written graph) is used as the start frame, as it is for every model that does not fold it into references.
 
 ### Multimodal references
 
@@ -315,13 +315,16 @@ MAGI-2 (`magi-2`), made by Sand AI, renders **1080p video with its sound in one 
 
 - **Length** is any whole second from **4 to 30** (default 5). **Resolution** is always 1080p: a request naming another one runs, and is charged, at 1080p.
 - **Sound** is on by default. Turning it off (the node's sound box, the API's `sound: false` or `generateAudio: false`) makes a silent clip at the same price.
-- **A seed** is a whole number from 0 to 2147483647; anything else, `-1` included, is left out.
+- There is **no seed**: the editor shows none, and a `seed` a request still carries is ignored (never refused). Each run is a new take.
 - There is **no negative prompt**: the editor hides it and none is sent. State what to avoid in the prompt itself.
+- It is **not offered in [Generate Video Pro](./generate-video-pro.md)**, which chains its segments on exact frames.
 
-It is one model id over three provider task models, and the platform picks one from what is wired:
+**A wired first frame guides the clip; it is not guaranteed to be the clip's exact first frame.** MAGI-2 can run on the platform's alternate route ([Video route](../../features/video-route.md)), which takes no frame: there a first frame (and a last frame) is sent as a reference image, named in the prompt as the opening (and closing) frame, the same way frames go beside references. Describe the motion, the camera and the sound rather than the still.
+
+The platform picks what is sent from what is wired:
 
 - **Nothing wired** runs text-to-video at 16:9 (the default), 21:9, 4:3, 1:1, 3:4 or 9:16; another ratio moves to the nearest of them.
-- **A first frame** (with an optional **last frame**) runs image-to-video: the clip starts on the first frame, keeps its shape (no aspect ratio is sent), and ends on the last frame when there is one.
+- **A first frame** (with an optional **last frame**) guides the clip as described above. With no aspect ratio chosen, the clip takes the supported ratio nearest the frame's shape.
 - **Any reference image, video or audio clip** runs reference-to-video at the chosen aspect ratio, with up to 10 images, 5 videos and 5 audio clips (see [Multimodal references](#multimodal-references)). Frames are not taken beside references: a wired first or last frame joins the reference images after your own and is named in the prompt as the opening or closing frame, so it guides the clip rather than pinning it. With a frame wired and no aspect ratio chosen, the clip takes the supported ratio nearest the frame's shape (a portrait frame gives a portrait clip); a chosen ratio always wins, and with no frame an unset ratio is 16:9.
 - **A last frame alone** is folded the same way: it becomes the one reference image, named as the closing frame. A workflow run moves a lone end frame into the start slot first, as it does for every model, so there it runs image-to-video from it.
 
@@ -902,21 +905,23 @@ A 7.2 s clip at 720p is charged as 8 s: 242<!-- credits: ltx-2.5-fast:8s:720p --
 
 Every figure above is what a run is charged on Nodaro Cloud; `GET /v1/credits/model-cost?model=<composite>` returns the live price of any composite.
 
-**MAGI-2** (`magi-2`) is priced per second at 1080p via `magi-2:<N>s:1080p` (N = 4–30). **One ladder serves all three task models**, with sound on or off, and reference images, videos and audio add nothing to the price:
+**MAGI-2** (`magi-2`) is priced per second at 1080p via `magi-2:<N>s:1080p` (N = 4–30). **One ladder serves every run**, with sound on or off; reference images and audio add nothing to the price:
 
 | Length | 1080p |
 |---|---|
-| 4s | 198<!-- credits: magi-2:4s:1080p --> |
-| 5s | 242<!-- credits: magi-2:5s:1080p --> |
-| 6s | 297<!-- credits: magi-2:6s:1080p --> |
-| 8s | 396<!-- credits: magi-2:8s:1080p --> |
-| 10s | 484<!-- credits: magi-2:10s:1080p --> |
-| 15s | 726<!-- credits: magi-2:15s:1080p --> |
-| 20s | 968<!-- credits: magi-2:20s:1080p --> |
-| 25s | 1210<!-- credits: magi-2:25s:1080p --> |
-| 30s | 1452<!-- credits: magi-2:30s:1080p --> |
+| 4s | 220<!-- credits: magi-2:4s:1080p --> |
+| 5s | 275<!-- credits: magi-2:5s:1080p --> |
+| 6s | 330<!-- credits: magi-2:6s:1080p --> |
+| 8s | 440<!-- credits: magi-2:8s:1080p --> |
+| 10s | 550<!-- credits: magi-2:10s:1080p --> |
+| 15s | 825<!-- credits: magi-2:15s:1080p --> |
+| 20s | 1100<!-- credits: magi-2:20s:1080p --> |
+| 25s | 1375<!-- credits: magi-2:25s:1080p --> |
+| 30s | 1650<!-- credits: magi-2:30s:1080p --> |
 
-Every whole second between has its own row. An omitted `duration` runs and bills 5 s, so the bare identifier `magi-2` (242<!-- credits: magi-2 -->) is the 5 s default; any `resolution` runs and bills 1080p.
+Every whole second between has its own row. An omitted `duration` runs and bills 5 s, so the bare identifier `magi-2` (275<!-- credits: magi-2 -->) is the 5 s default; any `resolution` runs and bills 1080p.
+
+**Reference videos.** On the alternate route ([Video route](../../features/video-route.md)), each second of a reference video is billed like a second of output, so a run is charged like a clip as long as its output and its reference videos together (**output seconds + reference-video seconds**; in the final charge a fraction of a second counts in proportion, rounded up). The price shown before the run and the credits it holds count each reference video **rounded up to a whole second** (a 2.4-second clip counts as 3), so the hold can be up to one second per reference video above the final charge; the difference is returned when the run settles. A 5-second clip with a 3-second reference video is charged as 8 seconds: 440<!-- credits: magi-2:8s:1080p --> credits. The node's price and the Run button ask the server for the run's own price once every reference video's length is known; while one is not (its source has not run yet), they show the range it can cost. On the default route the reference video adds nothing, and the run is charged its output row. A run on the alternate route is held at that quote and charged the route's verified bill for it.
 
 ### Loop trim add-on
 

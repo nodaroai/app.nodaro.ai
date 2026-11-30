@@ -151,7 +151,6 @@ export function NodeSection({
                   }
                   // Node and field items get the full wrapper with meta editing
                   const nodeId = "nodeId" in item ? (item as { nodeId: string }).nodeId : undefined
-                  const isNodeItem = item.type === "node"
                   const metaKey = item.type === "field" ? item.id : nodeId
                   return (
                     <SortableCardWrapper

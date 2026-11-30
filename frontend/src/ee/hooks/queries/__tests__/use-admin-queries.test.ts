@@ -704,6 +704,30 @@ describe("useAdminUser — one account, for the users page's direct link", () =>
   })
 })
 
+describe("useAdminSettings — the weekly summary's two settings", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockHasAdmin.mockReturnValue(true)
+    mockUseQuery.mockReturnValue({ data: null })
+    mockGetAuthHeaders.mockResolvedValue({ Authorization: "Bearer tok" })
+    globalThis.fetch = mockFetch as unknown as typeof fetch
+  })
+
+  const settingsFrom = async (settings: Record<string, unknown>) => {
+    mockFetch.mockResolvedValue({ ok: true, json: async () => ({ settings }) })
+    useAdminSettings()
+    return mockUseQuery.mock.calls[0][0].queryFn()
+  }
+
+  it("are handed to the page as they were saved", async () => {
+    expect(await settingsFrom({ notify_weekly_summary_enabled: false, notify_weekly_summary_language: "en" })).toMatchObject({ notify_weekly_summary_enabled: false, notify_weekly_summary_language: "en" })
+  })
+
+  it("are on and in Hebrew until they are", async () => {
+    expect(await settingsFrom({})).toMatchObject({ notify_weekly_summary_enabled: true, notify_weekly_summary_language: "he" })
+  })
+})
+
 describe("useAdminStats — the user counts (migration 586)", () => {
   beforeEach(() => {
     vi.clearAllMocks()

@@ -208,6 +208,10 @@ describe("clipBody (Body from the clip)", () => {
     expect(SKIPPABLE_STEPS).toContain("clip-body")
     expect(SKIP_REASONS).toContain("no_frame")
   })
+
+  it("names the step that reads what a person keeping their own face wears", () => {
+    expect(SKIPPABLE_STEPS).toContain("worn-items")
+  })
 })
 
 describe("set or not", () => {

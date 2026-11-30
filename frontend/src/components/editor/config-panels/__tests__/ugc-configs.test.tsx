@@ -4,40 +4,61 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import { ugcScriptOutputs } from "@nodaro/shared/ugc"
+import type { Mock } from "vitest"
+import type { ComponentProps } from "react"
+import type * as CachedImageUi from "@/components/ui/cached-image"
+import type * as SelectUi from "@/components/ui/select"
+import type * as VoiceBrowserModule from "../voice-browser"
+import type { pickUgcCreator, rerollUgcCreator } from "@/lib/ugc-creator-run"
+import type { useUgcCategories } from "@/hooks/use-ugc-categories"
+import type { useUgcPlanLineLimits } from "@/hooks/use-ugc-plan-line-limits"
+import type { UgcCardsData, UgcClipData, UgcClipsData, UgcCreatorData, UgcScriptData } from "@/types/nodes"
+import type { OnUpdate } from "@/test-utils/typed-mocks"
 
-const h = vi.hoisted(() => ({
-  pick: vi.fn(),
-  reroll: vi.fn(),
-  categories: [] as Array<{ id: string; label: string }>,
-  credits: false,
-  voice: { props: undefined as undefined | Record<string, any> },
+const { configProps, dataFactory, workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
+
+/** What the mocks below hand the panels; each case sets its own. */
+interface Hoisted {
+  readonly pick: Mock<typeof pickUgcCreator>
+  readonly reroll: Mock<typeof rerollUgcCreator>
+  categories: ReturnType<typeof useUgcCategories>
+  credits: boolean
+  readonly voice: { props: ComponentProps<typeof VoiceBrowserModule.VoiceBrowser> | undefined }
   /** The plan's line limits as the server hands them (placeholders); undefined: none handed. */
-  limits: undefined as undefined | { hook: number; beatLine: number; closerLine: number },
+  limits: ReturnType<typeof useUgcPlanLineLimits>
+}
+const h = vi.hoisted((): Hoisted => ({
+  pick: vi.fn<typeof pickUgcCreator>(),
+  reroll: vi.fn<typeof rerollUgcCreator>(),
+  categories: [],
+  credits: false,
+  voice: { props: undefined },
+  limits: undefined,
 }))
 
 vi.mock("@/lib/ugc-creator-run", () => ({ pickUgcCreator: h.pick, rerollUgcCreator: h.reroll }))
 vi.mock("@/hooks/use-ugc-categories", () => ({ useUgcCategories: () => h.categories }))
 vi.mock("@/hooks/use-ugc-plan-line-limits", () => ({ useUgcPlanLineLimits: () => h.limits }))
-vi.mock("@/hooks/use-workflow-store", () => ({ useWorkflowStore: (selector: any) => selector({ isReadOnly: false }) }))
+vi.mock("@/hooks/use-workflow-store", () => ({ useWorkflowStore: workflowStore({ isReadOnly: false }) }))
 vi.mock("@/lib/edition", () => ({ hasCredits: () => h.credits }))
-vi.mock("@/components/ui/cached-image", () => ({ CachedImage: (p: { src: string; alt: string }) => <img src={p.src} alt={p.alt} /> }))
+vi.mock("@/components/ui/cached-image", () => ({ CachedImage: (p: ComponentProps<typeof CachedImageUi.CachedImage>) => <img src={p.src} alt={p.alt} /> }))
 vi.mock("../voice-browser", () => ({
-  VoiceBrowser: (props: Record<string, any>) => {
+  VoiceBrowser: (props: ComponentProps<typeof VoiceBrowserModule.VoiceBrowser>) => {
     h.voice.props = props
     return <button type="button" id={props.triggerId} onClick={() => props.onSelect("voice-1", "Rachel", "premade")}>pick-a-voice</button>
   },
 }))
 // The Radix select as a native one: each option is an <option>, a change calls onValueChange.
 vi.mock("@/components/ui/select", () => ({
-  Select: ({ children, value, onValueChange }: any) => (
+  Select: ({ children, value, onValueChange }: ComponentProps<typeof SelectUi.Select>) => (
     <select value={value} onChange={(e) => onValueChange?.(e.target.value)}>
       {children}
     </select>
   ),
   SelectTrigger: () => null,
   SelectValue: () => null,
-  SelectContent: ({ children }: any) => <>{children}</>,
-  SelectItem: ({ value, children }: any) => <option value={value}>{children}</option>,
+  SelectContent: ({ children }: ComponentProps<typeof SelectUi.SelectContent>) => <>{children}</>,
+  SelectItem: ({ value, children }: ComponentProps<typeof SelectUi.SelectItem>) => <option value={value}>{children}</option>,
 }))
 
 import { UgcCardsConfig, UgcClipConfig, UgcClipsConfig, UgcCreatorConfig, UgcScriptConfig } from "../ugc-configs"
@@ -47,9 +68,10 @@ const t = (key: Parameters<typeof translate>[1], vars?: Record<string, string | 
 const rec = (u: string) => ({ v: 1, kind: "sampled", gender: "woman", identityImages: [u], traits: { t: 1 } })
 const PAIR = [{ imageUrl: "https://cdn.example/a.png", record: rec("https://cdn.example/a.png") }, { imageUrl: "https://cdn.example/b.png", record: rec("https://cdn.example/b.png") }]
 
-function props(data: Record<string, unknown>) {
-  const onUpdate = vi.fn()
-  return { onUpdate, p: { data: { label: "n", fieldMappings: {}, ...data }, onUpdate, sources: [], fieldMappings: {}, onMapField: vi.fn(), nodes: [], nodeId: "c" } as any }
+/** A panel's props for `data` (node "c"), and its `onUpdate` spy. */
+function props<T>(data: T) {
+  const onUpdate = vi.fn<OnUpdate>()
+  return { onUpdate, p: { ...configProps(data, { onUpdate }), nodeId: "c" } }
 }
 const selectWithOption = (label: string) => screen.getByRole("option", { name: label }).closest("select") as HTMLSelectElement
 /** A Re-render button's name begins with the action and goes on to name its clip. */
@@ -66,7 +88,8 @@ beforeEach(() => {
 afterEach(() => cleanup())
 
 describe("UGC Creator's panel", () => {
-  const creator = (data: Record<string, unknown> = {}) => props({ source: "sampled", gender: "woman", keepResult: false, ...data })
+  const creatorData = dataFactory<UgcCreatorData>({ label: "n", fieldMappings: {}, source: "sampled", gender: "woman", keepResult: false })
+  const creator = (data: Partial<UgcCreatorData> = {}) => props(creatorData(data))
 
   it("puts the waiting options first, then Show new options; each picks or draws again for this node", () => {
     const { p } = creator({ candidates: PAIR, executionStatus: "completed" })
@@ -97,7 +120,7 @@ describe("UGC Creator's panel", () => {
   })
 
   it("offers Show new options for an AI creator whose options wait or that keeps a creator, and never for a photo", () => {
-    const cases: Array<[Record<string, unknown>, boolean]> = [
+    const cases: Array<[Partial<UgcCreatorData>, boolean]> = [
       [{ candidates: PAIR }, true],
       [{ keepResult: true, result: rec("https://cdn.example/a.png") }, true],
       [{ keepResult: false, result: rec("https://cdn.example/a.png") }, false],
@@ -121,7 +144,8 @@ describe("UGC Creator's panel", () => {
   })
 
   it("while a run is starting (pending), neither an option nor Show new options can be pressed", () => {
-    render(<UgcCreatorConfig {...creator({ candidates: PAIR, executionStatus: "pending" }).p} />)
+    // "pending" is outside UgcCreatorData's executionStatus on purpose: the store writes it while a run starts, and the panel reads it.
+    render(<UgcCreatorConfig {...creator({ candidates: PAIR, executionStatus: "pending" as unknown as UgcCreatorData["executionStatus"] }).p} />)
     const uses = screen.getAllByText(t("ugc.creator.useThis")).map((b) => b.closest("button") as HTMLButtonElement)
     expect(uses).toHaveLength(2)
     expect(uses.every((b) => b.disabled)).toBe(true)
@@ -211,7 +235,8 @@ describe("UGC Creator's panel", () => {
 describe("UGC Script's panel", () => {
   const PLAN = { v: 1, hook: "Open", beats: [{ sectionLabel: "s1", line: "One" }, { line: "Two" }], closer: { line: "Close", action: "a" }, extra: { k: [1] } }
   const RESULT = { plan: PLAN, productCategory: "beauty", warnings: [], notes: [], rounds: 2 }
-  const script = (data: Record<string, unknown> = {}) => props({ targetDurationSec: 15, keepResult: false, result: RESULT, ...data })
+  const scriptData = dataFactory<UgcScriptData>({ label: "n", fieldMappings: {}, targetDurationSec: 15, keepResult: false, result: RESULT })
+  const script = (data: Partial<UgcScriptData> = {}) => props(scriptData(data))
 
   it("shows the opening line, each beat's line and the closing line, and how many rounds wrote them", () => {
     render(<UgcScriptConfig {...script().p} />)
@@ -384,8 +409,11 @@ describe("UGC Script's panel", () => {
 })
 
 describe("UGC Clips' panel", () => {
+  const clipsData = dataFactory<UgcClipsData>({ label: "n", fieldMappings: {} })
+  const clips = (data: Partial<UgcClipsData> = {}) => props(clipsData(data))
+
   it("unset is the default voice; a picked voice is stored with its name", () => {
-    const { p, onUpdate } = props({})
+    const { p, onUpdate } = clips()
     render(<UgcClipsConfig {...p} />)
     expect(h.voice.props?.valueLabel).toBe(t("ugc.clips.defaultVoice"))
     expect(screen.queryByRole("button", { name: t("ugc.clips.useDefaultVoice") })).toBeNull()
@@ -394,14 +422,14 @@ describe("UGC Clips' panel", () => {
   })
 
   it("the voice picker is named by the field's label", () => {
-    render(<UgcClipsConfig {...props({}).p} />)
-    const labelId = h.voice.props?.triggerLabelledBy as string
+    render(<UgcClipsConfig {...clips().p} />)
+    const labelId = h.voice.props?.triggerLabelledBy ?? ""
     expect(document.getElementById(labelId)?.textContent).toBe(t("field.voice"))
   })
 
   it("Use the default voice clears the picked one; the empty field still reads Default voice", () => {
     expect(t("ugc.clips.useDefaultVoice")).toBe("Use the default voice")
-    const { p, onUpdate } = props({ voiceId: "voice-1", voiceDisplayName: "Rachel" })
+    const { p, onUpdate } = clips({ voiceId: "voice-1", voiceDisplayName: "Rachel" })
     render(<UgcClipsConfig {...p} />)
     expect(h.voice.props).toMatchObject({ value: "voice-1", valueLabel: "Rachel" })
     expect(screen.queryByRole("button", { name: t("ugc.clips.defaultVoice") })).toBeNull()
@@ -411,12 +439,12 @@ describe("UGC Clips' panel", () => {
 
   it("hides the last run's quote while the node runs again, as the card does", () => {
     h.credits = true
-    render(<UgcClipsConfig {...props({ executionStatus: "running", quote: { lines: [{ label: "Clip 1", credits: 100 }], expected: 100, ceiling: 200 } }).p} />)
+    render(<UgcClipsConfig {...clips({ executionStatus: "running", quote: { lines: [{ label: "Clip 1", credits: 100 }], expected: 100, ceiling: 200 } }).p} />)
     expect(screen.queryByTestId("ugc-clips-quote")).toBeNull()
   })
 
   it("after Use the default voice clears the pick, focus returns to the voice picker", () => {
-    const { p } = props({ voiceId: "voice-1", voiceDisplayName: "Rachel" })
+    const { p } = clips({ voiceId: "voice-1", voiceDisplayName: "Rachel" })
     const view = render(<UgcClipsConfig {...p} />)
     fireEvent.click(screen.getByRole("button", { name: t("ugc.clips.useDefaultVoice") }))
     view.rerender(<UgcClipsConfig {...p} data={{ ...p.data, voiceId: undefined, voiceDisplayName: undefined }} />)
@@ -425,7 +453,7 @@ describe("UGC Clips' panel", () => {
 
   it("shows the last run's quote where credits are billed", () => {
     h.credits = true
-    render(<UgcClipsConfig {...props({ quote: { lines: [{ label: "Clip 1", credits: 100 }], expected: 100, ceiling: 200 } }).p} />)
+    render(<UgcClipsConfig {...clips({ quote: { lines: [{ label: "Clip 1", credits: 100 }], expected: 100, ceiling: 200 } }).p} />)
     expect(within(screen.getByTestId("ugc-clips-quote")).getByText(t("ugc.clips.expected"))).toBeTruthy()
     expect(within(screen.getByTestId("ugc-clips-quote")).getByText(t("ugc.clips.held"))).toBeTruthy()
   })
@@ -433,9 +461,11 @@ describe("UGC Clips' panel", () => {
 
 describe("UGC Clip's panel", () => {
   const META = [{ warnings: [], durationSec: 12 }, { warnings: ["a", "b"], durationSec: 7.25 }]
+  const clipData = dataFactory<UgcClipData>({ label: "n", fieldMappings: {}, rerender: {} })
+  const clip = (data: Partial<UgcClipData> = {}) => props(clipData(data))
 
   it("lists the last run's clips with their length and warnings; Re-render bumps that clip alone", () => {
-    const { p, onUpdate } = props({ rerender: { "1": 1 }, __listResultMeta: META, generatedVideoUrl: "https://cdn.example/1.mp4" })
+    const { p, onUpdate } = clip({ rerender: { "1": 1 }, __listResultMeta: META, generatedVideoUrl: "https://cdn.example/1.mp4" })
     render(<UgcClipConfig {...p} />)
     expect(screen.getByText(t("ugc.clips.clipLength", { n: 1, seconds: "12" }))).toBeTruthy()
     expect(screen.getByText(t("ugc.clips.clipLength", { n: 2, seconds: "7.3" }))).toBeTruthy()
@@ -449,7 +479,7 @@ describe("UGC Clip's panel", () => {
   })
 
   it("a clip pressed for Re-render says it will render again on the next run, until that run starts", () => {
-    const { p } = props({ rerender: { "2": 1 }, rerenderPending: { "2": true }, __listResultMeta: META, generatedVideoUrl: "https://cdn.example/1.mp4" })
+    const { p } = clip({ rerender: { "2": 1 }, rerenderPending: { "2": true }, __listResultMeta: META, generatedVideoUrl: "https://cdn.example/1.mp4" })
     const { rerender: renderAgain } = render(<UgcClipConfig {...p} />)
     const rows = screen.getAllByRole("listitem")
     expect(within(rows[1]!).getByText(t("ugc.clip.rerenderNext"))).toBeTruthy()
@@ -460,13 +490,15 @@ describe("UGC Clip's panel", () => {
   })
 
   it("each Re-render has a name of its own: the action, then the clip it renders again", () => {
-    render(<UgcClipConfig {...props({ rerender: {}, __listResultMeta: META, generatedVideoUrl: "https://cdn.example/1.mp4" }).p} />)
+    render(<UgcClipConfig {...clip({ rerender: {}, __listResultMeta: META, generatedVideoUrl: "https://cdn.example/1.mp4" }).p} />)
     expect(screen.getByRole("button", { name: `${t("ugc.clip.rerender")} ${t("ugc.clips.clipLength", { n: 1, seconds: "12" })}` })).toBeTruthy()
     expect(screen.getByRole("button", { name: `${t("ugc.clip.rerender")} ${t("ugc.clips.clipLength", { n: 2, seconds: "7.3" })}` })).toBeTruthy()
   })
 
   it("a single run lists clip 1; a count that is not a whole number starts again at 1", () => {
-    const { p, onUpdate } = props({ rerender: { "1": "x" }, generatedVideoUrl: "https://cdn.example/1.mp4", clipWarnings: ["w"], durationSec: 9 })
+    // Not a number on purpose: a count stored wrong starts again at 1.
+    const notACount = { "1": "x" } as unknown as UgcClipData["rerender"]
+    const { p, onUpdate } = clip({ rerender: notACount, generatedVideoUrl: "https://cdn.example/1.mp4", clipWarnings: ["w"], durationSec: 9 })
     render(<UgcClipConfig {...p} />)
     expect(screen.getByText(t("ugc.clips.clipLength", { n: 1, seconds: "9" }))).toBeTruthy()
     expect(screen.getByText(t("ugc.clip.warningsOne", { n: 1 }))).toBeTruthy()
@@ -475,15 +507,18 @@ describe("UGC Clip's panel", () => {
   })
 
   it("before any run there is nothing to re-render, and the note still says how re-runs work", () => {
-    render(<UgcClipConfig {...props({ rerender: {} }).p} />)
+    render(<UgcClipConfig {...clip({ rerender: {} }).p} />)
     expect(screen.queryByRole("button", { name: rerenderName })).toBeNull()
     expect(screen.getByText(t("ugc.clip.reuseNote"))).toBeTruthy()
   })
 })
 
 describe("UGC Cards' panel", () => {
+  const cardsData = dataFactory<UgcCardsData>({ label: "n", fieldMappings: {} })
+  const cards = (data: Partial<UgcCardsData> = {}) => props(cardsData(data))
+
   it("shows the last run's Notes below the line that says what the node does", () => {
-    render(<UgcCardsConfig {...props({ result: { layerPlan: "[]", captionPlan: "{}", report: "No issues." } }).p} />)
+    render(<UgcCardsConfig {...cards({ result: { layerPlan: "[]", captionPlan: "{}", report: "No issues." } }).p} />)
     const note = screen.getByText(t("ugc.cards.panelNote"))
     const report = screen.getByText("No issues.")
     expect(note.compareDocumentPosition(report) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -491,7 +526,7 @@ describe("UGC Cards' panel", () => {
   })
 
   it("before a run, one line says what the node does: never an empty panel", () => {
-    const { container } = render(<UgcCardsConfig {...props({}).p} />)
+    const { container } = render(<UgcCardsConfig {...cards().p} />)
     expect(container.textContent).toBe(t("ugc.cards.panelNote"))
   })
 })

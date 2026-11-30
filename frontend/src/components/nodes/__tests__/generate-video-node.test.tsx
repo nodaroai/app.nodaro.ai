@@ -1,5 +1,18 @@
 import { describe, it, expect, vi } from "vitest"
 import { render, screen } from "@testing-library/react"
+import type { ComponentProps } from "react"
+import type * as XyFlow from "@xyflow/react"
+import type * as BaseNodeModule from "../base-node"
+import type * as HandleWithPopoverModule from "../handle-with-popover"
+import type * as EditableNodeLabelModule from "../editable-node-label"
+import type * as QuickToolbarModule from "../generate-video-quick-toolbar"
+import type * as NodeJobProgressModule from "../node-job-progress"
+import type * as CachedImageModule from "@/components/ui/cached-image"
+import type * as ModelCreditsModule from "@/ee/hooks/use-model-credits"
+import type { GenerateVideoNodeData, WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { dataFactory, nodeProps, workflowEdge, workflowNode } from "@/test-utils/typed-mocks"
+
+const { workflowStoreSplit } = await vi.hoisted(() => import("@/test-utils/typed-mocks-nodes"))
 
 // ---------------------------------------------------------------------------
 // Mocks — all declared before component imports
@@ -7,17 +20,23 @@ import { render, screen } from "@testing-library/react"
 
 // The graph the store holds (a test may wire clips in), and the price ids the
 // node asked for, newest last.
-const graph = vi.hoisted(() => ({ nodes: [] as unknown[], edges: [] as unknown[], creditIds: [] as unknown[] }))
+const graph = vi.hoisted(
+  (): {
+    nodes: WorkflowNode[]
+    edges: WorkflowEdge[]
+    creditIds: Parameters<typeof ModelCreditsModule.useModelCredits>[0][]
+  } => ({ nodes: [], edges: [], creditIds: [] }),
+)
 
 vi.mock("@xyflow/react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@xyflow/react")>()
   return {
     ...actual,
-    Handle: ({ type, position, id }: any) => (
+    Handle: ({ type, position, id }: ComponentProps<typeof XyFlow.Handle>) => (
       <div data-testid={`handle-${id}`} data-type={type} data-position={position} />
     ),
     NodeResizer: () => null,
-    NodeToolbar: ({ children }: any) => <div data-testid="node-toolbar">{children}</div>,
+    NodeToolbar: ({ children }: ComponentProps<typeof XyFlow.NodeToolbar>) => <div data-testid="node-toolbar">{children}</div>,
     useStore: vi.fn(() => 1),
     useNodeId: vi.fn(() => "test-node"),
     useUpdateNodeInternals: vi.fn(() => vi.fn()),
@@ -32,7 +51,7 @@ vi.mock("@xyflow/react", async (importOriginal) => {
 })
 
 vi.mock("../base-node", () => ({
-  BaseNode: ({ children, label, category, credits, id, isRunning, handles, topToolbarContent, rawToolbarContent, bottomToolbarContent }: any) => (
+  BaseNode: ({ children, label, category, credits, id, isRunning, handles, topToolbarContent, rawToolbarContent, bottomToolbarContent }: ComponentProps<typeof BaseNodeModule.BaseNode>) => (
     <div
       data-testid="base-node"
       data-label={label}
@@ -41,7 +60,7 @@ vi.mock("../base-node", () => ({
       data-id={id}
       data-is-running={String(isRunning)}
     >
-      {handles?.map((h: any) => (
+      {handles?.map((h) => (
         <div
           key={h.id}
           data-testid={`handle-config-${h.id}`}
@@ -60,8 +79,8 @@ vi.mock("../base-node", () => ({
 }))
 
 vi.mock("../handle-with-popover", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  HandleWithPopover: (props: any) => (
+  ...(await importOriginal<typeof import("../handle-with-popover")>()),
+  HandleWithPopover: (props: ComponentProps<typeof HandleWithPopoverModule.HandleWithPopover>) => (
     <div
       data-testid={`pip-${props.handleId}`}
       data-type={props.type}
@@ -84,17 +103,17 @@ vi.mock("../handle-with-popover", async (importOriginal) => ({
 vi.mock("../missing-refs-chip", () => ({ MissingRefsChip: () => null }))
 
 vi.mock("../editable-node-label", () => ({
-  EditableNodeLabel: ({ label }: any) => <div data-testid="editable-label">{label}</div>,
+  EditableNodeLabel: ({ label }: ComponentProps<typeof EditableNodeLabelModule.EditableNodeLabel>) => <div data-testid="editable-label">{label}</div>,
 }))
 
 vi.mock("../generate-video-quick-toolbar", () => ({
-  GenerateVideoQuickToolbar: (props: any) => (
+  GenerateVideoQuickToolbar: (props: ComponentProps<typeof QuickToolbarModule.GenerateVideoQuickToolbar>) => (
     <div data-testid="quick-toolbar" data-credits={String(props.credits ?? "")} />
   ),
 }))
 
 vi.mock("../node-job-progress", () => ({
-  NodeJobProgress: ({ progress }: any) => (
+  NodeJobProgress: ({ progress }: ComponentProps<typeof NodeJobProgressModule.NodeJobProgress>) => (
     <div data-testid="node-job-progress" data-progress={String(progress ?? "")} />
   ),
 }))
@@ -118,24 +137,24 @@ vi.mock("lucide-react", async (importOriginal) => {
 })
 
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: Object.assign(
-    (selector: any) =>
-      selector({
-        updateNodeData: () => {},
-        runSingleNode: () => {},
-        selectNode: () => {},
-        openFreeCut: () => {},
-        nodes: graph.nodes,
-        edges: graph.edges,
-        videoAutoplay: false,
-        selectedNodeId: null,
-      }),
-    { getState: () => ({ nodes: graph.nodes, edges: graph.edges }) },
+  // `graph.nodes` / `graph.edges` are filled in place, never replaced.
+  useWorkflowStore: workflowStoreSplit(
+    {
+      updateNodeData: () => {},
+      runSingleNode: () => {},
+      selectNode: () => {},
+      openFreeCut: () => {},
+      nodes: graph.nodes,
+      edges: graph.edges,
+      videoAutoplay: false,
+      selectedNodeId: null,
+    },
+    { nodes: graph.nodes, edges: graph.edges },
   ),
 }))
 
 vi.mock("@/ee/hooks/use-model-credits", () => ({
-  useModelCredits: (id: unknown) => {
+  useModelCredits: (...[id]: Parameters<typeof ModelCreditsModule.useModelCredits>) => {
     graph.creditIds.push(id)
     return 25
   },
@@ -152,7 +171,7 @@ vi.mock("@/hooks/use-result-aspect-ratio", () => ({
 // overridden (the one symbol this test pins). The heavy catalog chain the
 // node doesn't care about is short-circuited at @/lib/handle-limits below.
 vi.mock("@nodaro/shared/credits", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
+  ...(await importOriginal<typeof import("@nodaro/shared/credits")>()),
   buildVideoCreditModelIdentifier: vi.fn(() => "kling"),
 }))
 
@@ -175,7 +194,7 @@ vi.mock("@/components/ui/delete-confirmation-dialog", () => ({
 }))
 
 vi.mock("@/components/ui/cached-image", () => ({
-  CachedImage: (props: any) => (
+  CachedImage: (props: ComponentProps<typeof CachedImageModule.CachedImage>) => (
     <img data-testid="cached-image" src={props.src} alt={props.alt} />
   ),
 }))
@@ -192,15 +211,11 @@ import { VIDEO_DURATION_AUTO } from "@nodaro/shared/model-catalog"
 // Helpers
 // ---------------------------------------------------------------------------
 
-function renderNode(overrides: Record<string, unknown> = {}) {
-  return render(
-    <GenerateVideoNode
-      id="gv-1"
-      data={{ label: "Generate Video", provider: "kling", ...overrides } as never}
-      selected={false}
-      {...({} as any)}
-    />,
-  )
+const generateVideoData = dataFactory<GenerateVideoNodeData>({ label: "Generate Video", provider: "kling" })
+
+/** Renders the node with `overrides` merged over the defaults. */
+function renderNode(overrides: Partial<GenerateVideoNodeData> = {}) {
+  return render(<GenerateVideoNode {...nodeProps({ id: "gv-1", type: "generate-video", data: generateVideoData(overrides) })} />)
 }
 
 // ---------------------------------------------------------------------------
@@ -248,7 +263,7 @@ describe("GenerateVideoNode", () => {
     it("shows video element when result exists", () => {
       renderNode({
         generatedVideoUrl: "https://cdn.example.com/video.mp4",
-        generatedResults: [{ url: "https://cdn.example.com/video.mp4", jobId: "j1" }],
+        generatedResults: [{ url: "https://cdn.example.com/video.mp4", jobId: "j1", timestamp: "2026-08-03T00:00:00.000Z" }],
       })
       const video = document.querySelector("video")
       expect(video).toBeInTheDocument()
@@ -335,14 +350,14 @@ describe("GenerateVideoNode — the cost pill's price id", () => {
   // Seedance 2.5's "Use the reference video as": the pill names the row of the
   // length the run is priced at (the same helper as the run-level estimate).
   const CLIP = "https://cdn.example/clip.mp4"
-  const STORED = { provider: "seedance-2-5", resolution: "720p", aspectRatio: "16:9", duration: 5 }
+  const STORED: Partial<GenerateVideoNodeData> = { provider: "seedance-2-5", resolution: "720p", aspectRatio: "16:9", duration: 5 }
   const idAt = (duration: number) =>
     videoGenerationCreditId({ provider: "seedance-2-5", duration, nodeType: "image-to-video", resolution: "720p", hasVideoRef: true })
-  function pillIdFor(data: Record<string, unknown>, clipSec: number): unknown {
-    const clip = { id: "clip", type: "upload-video", position: { x: 0, y: 0 }, data: { label: "clip", url: CLIP, generatedResults: [{ url: CLIP, duration: clipSec }] } }
-    const node = { id: "gv-1", type: "generate-video", position: { x: 0, y: 0 }, data: { label: "Generate Video", ...data } }
+  function pillIdFor(data: Partial<GenerateVideoNodeData>, clipSec: number): unknown {
+    const clip = workflowNode("clip", "upload-video", { label: "clip", url: CLIP, generatedResults: [{ url: CLIP, duration: clipSec }] })
+    const node = workflowNode("gv-1", "generate-video", { label: "Generate Video", ...data })
     graph.nodes.splice(0, graph.nodes.length, clip, node)
-    graph.edges.splice(0, graph.edges.length, { id: "e1", source: "clip", target: "gv-1", sourceHandle: "video", targetHandle: "videoReferences" })
+    graph.edges.splice(0, graph.edges.length, workflowEdge("clip", "gv-1", { id: "e1", sourceHandle: "video", targetHandle: "videoReferences" }))
     graph.creditIds.length = 0
     try {
       renderNode(data)

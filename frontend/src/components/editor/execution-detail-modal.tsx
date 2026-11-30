@@ -685,7 +685,7 @@ export function ExecutionDetailModal({ job, open, onClose, onDeleted, showDollar
       await deleteJob(job.id)
       onDeleted?.(job.id)
       onClose()
-    } catch (error) {
+    } catch {
       toast.error(tx("exec.deleteJobFailed"))
     } finally {
       setIsDeleting(false)

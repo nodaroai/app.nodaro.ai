@@ -4,7 +4,7 @@ import { z } from "zod"
 import { supabase } from "../../lib/supabase.js"
 import { config, hasCredits } from "../../lib/config.js"
 import { sendInternalError } from "../../lib/http-errors.js"
-import { requireAdmin } from "../middleware/require-admin.js"
+import { requireAdminInApp } from "../middleware/require-admin-in-app.js"
 import { invoiceDocument } from "../billing/billing-documents.js"
 import { getStripe } from "../billing/stripe-client.js"
 import { stripeCustomerIdOf } from "../billing/stripe-customer.js"
@@ -14,6 +14,8 @@ import { liveSetOf, type LiveSet } from "../journey/payment-liveness.js"
 import { readPaymentModes } from "../journey/payment-modes.js"
 import { buildProfitView, earliest, periodRange, PROFIT_PERIODS, trendStart } from "../journey/profit.js"
 import { buildPurchasesView, type InvoiceFacts } from "../journey/purchases.js"
+import { matchWithProvider, readPersonMoney, type ProviderMoney } from "../analytics/person-money.js"
+import type { PeriodRange } from "../journey/profit.js"
 
 /**
  * The money parts of the admin's per-user dashboard. Cloud only: without
@@ -28,8 +30,10 @@ import { buildPurchasesView, type InvoiceFacts } from "../journey/purchases.js"
  *   document and a link to exactly that object in the Stripe dashboard; the
  *   customer and the current plan.
  *
- * Admins only; the routes write nothing. Payment fees are not stored in the
- * database, so the profit reports them as unknown (`fees: null`).
+ * Admins only; the routes write nothing. Payment fees are what Stripe itself
+ * says of the account (read once a night, ee/analytics/person-money.ts), with
+ * whether what the app recorded is what Stripe has; until that was read, fees
+ * are unknown (`fees: null`).
  */
 
 export const MAX_INVOICES = 100
@@ -87,10 +91,20 @@ async function readInvoices(customerId: string | null, log: FastifyBaseLogger): 
   }
 }
 
+/** What Stripe says of the account; null while the nightly read has not reached this database. */
+async function readProvider(userId: string, range: PeriodRange, log: FastifyBaseLogger): Promise<ProviderMoney | null> {
+  try {
+    return await readPersonMoney(userId, range)
+  } catch (err) {
+    log.warn({ err }, "admin profit: what Stripe says of the account could not be read")
+    return null
+  }
+}
+
 export async function adminUserMoneyRoutes(app: FastifyInstance) {
   if (!hasCredits()) return
 
-  app.get("/v1/admin/users/:id/profit", { preHandler: requireAdmin }, async (req, reply) => {
+  app.get("/v1/admin/users/:id/profit", { preHandler: requireAdminInApp }, async (req, reply) => {
     const params = userParams.safeParse(req.params ?? {})
     if (!params.success) return badRequest(reply, "Invalid user id")
     const query = profitQuery.safeParse(req.query ?? {})
@@ -101,13 +115,16 @@ export async function adminUserMoneyRoutes(app: FastifyInstance) {
       const now = Date.now()
       const range = periodRange(query.data.period, now)
       const from = earliest(range.from, trendStart(now))
-      const [{ payments, live }, jobs, charges, ledger] = await Promise.all([
+      const [{ payments, live }, jobs, charges, ledger, provider] = await Promise.all([
         readPaymentsAndModes(userId),
         readJobs(userId, { from }),
         readChargesByJob(userId, { from }),
         readLedger(userId, range, LEDGER_MAX),
+        readProvider(userId, range, req.log),
       ])
       return buildProfitView({
+        fees: provider ? { amount: provider.period.fees, until: provider.until } : null,
+        provider: provider ? matchWithProvider(provider, payments, live) : null,
         period: query.data.period,
         now,
         payments: payments.rows,
@@ -122,7 +139,7 @@ export async function adminUserMoneyRoutes(app: FastifyInstance) {
     }
   })
 
-  app.get("/v1/admin/users/:id/purchases", { preHandler: requireAdmin }, async (req, reply) => {
+  app.get("/v1/admin/users/:id/purchases", { preHandler: requireAdminInApp }, async (req, reply) => {
     const params = userParams.safeParse(req.params ?? {})
     if (!params.success) return badRequest(reply, "Invalid user id")
     const userId = params.data.id

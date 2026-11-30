@@ -34,7 +34,7 @@ function EditImageNodeComponent({ id, data, selected }: NodeProps) {
   const t = useT()
   const nodeData = data as EditImageData
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData)
-  const runSingleNode = useWorkflowStore((s) => s.runSingleNode)
+  useWorkflowStore((s) => s.runSingleNode)
   const selectNode = useWorkflowStore((s) => s.selectNode)
   const openImageEdit = useWorkflowStore((s) => s.openImageEdit)
   const status = nodeData.executionStatus ?? "idle"

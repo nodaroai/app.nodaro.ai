@@ -22,6 +22,8 @@ export function useUserFilters() {
   const [linkParams] = useSearchParams()
   const linkedFrom = linkParams.get("from")
   const linkedSource = linkParams.get("source") || null
+  // "At risk of leaving" (`?risk=leaving`).
+  const linksToRisk = linkParams.get("risk") === "leaving"
   const linkedRange: SignupRange | null =
     linkedFrom && Number.isFinite(Date.parse(linkedFrom)) ? { from: new Date(linkedFrom).toISOString(), to: null } : null
   const [sortBy, setSortBy] = useState<UserSortBy>("created_at")
@@ -53,6 +55,8 @@ export function useUserFilters() {
     firstTouch, setFirstTouch, sourceKey, setSourceKey, signupPreset, signupRange, pickSignupRange,
     linkParams, linkedRange,
     /** The address filters the table. */
-    linksToFilter: linkedSource !== null || linkedRange !== null,
+    linksToFilter: linkedSource !== null || linkedRange !== null || linksToRisk,
+    /** The address asks for the customers who may leave. */
+    linksToRisk,
   }
 }

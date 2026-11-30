@@ -7,7 +7,7 @@ import { generateLocationAsset, removeLocationAsset } from "@/lib/api"
 import { tx, useT, type MessageKey } from "@/lib/i18n"
 import { MultiImageLightbox } from "@/components/ui/multi-image-lightbox"
 import { useLocalizedCatalog } from "@/hooks/use-localized-entry"
-import { useLocationStudioJobs } from "./use-location-studio-jobs"
+import { useLocationStudioJobs, type LocationStudioJobs } from "./use-location-studio-jobs"
 import { presetState, lowerNameSet } from "../studio-shell/preset-state"
 import type { LocationStudioState } from "./use-location-studio"
 import type { LocationAssetItem, LocationNodeData } from "@/types/nodes"
@@ -86,7 +86,6 @@ export function EnvironmentalAssetTab({
   presets,
   iconLabel,
 }: EnvironmentalAssetTabProps) {
-  const t = useT()
   const data = studio.stagedData
   const [customPrompt, setCustomPrompt] = useState("")
   const jobs = useLocationStudioJobs([])
@@ -110,8 +109,46 @@ export function EnvironmentalAssetTab({
     })
   }, [jobs.onFailed])
 
+  // `stagedData` starts null and is filled by an effect, so the gate opens
+  // while mounted: the hooks that need the data live in the body, which mounts
+  // only once it is there. The ones above stay here, so the in-flight jobs,
+  // the typed prompt and the catalog's labels do not wait for it.
   if (!data) return null
+  return (
+    <EnvironmentalAssetBody
+      studio={studio}
+      bucketName={bucketName}
+      presets={presets}
+      iconLabel={iconLabel}
+      data={data}
+      customPrompt={customPrompt}
+      setCustomPrompt={setCustomPrompt}
+      jobs={jobs}
+      resolveLabel={resolveLabel}
+    />
+  )
+}
 
+interface EnvironmentalAssetBodyProps extends EnvironmentalAssetTabProps {
+  readonly data: LocationNodeData
+  readonly customPrompt: string
+  readonly setCustomPrompt: (value: string) => void
+  readonly jobs: LocationStudioJobs
+  readonly resolveLabel: (id: string, englishLabel: string) => string
+}
+
+function EnvironmentalAssetBody({
+  studio,
+  bucketName,
+  presets,
+  iconLabel,
+  data,
+  customPrompt,
+  setCustomPrompt,
+  jobs,
+  resolveLabel,
+}: EnvironmentalAssetBodyProps) {
+  const t = useT()
   const items: ReadonlyArray<LocationAssetItem> =
     ((data as unknown as Record<LocationEnvironmentalBucket, LocationAssetItem[] | undefined>)[
       bucketName

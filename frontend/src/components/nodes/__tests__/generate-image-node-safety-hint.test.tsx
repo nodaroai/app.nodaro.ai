@@ -1,5 +1,17 @@
-import { describe, it, expect, vi, beforeEach } from "vitest"
+import { describe, it, expect, vi, beforeEach, type Mock } from "vitest"
 import { render, screen, fireEvent, cleanup } from "@testing-library/react"
+import type { ComponentProps } from "react"
+import type * as XyFlow from "@xyflow/react"
+import type * as BaseNodeModule from "../base-node"
+import type * as RunNodeButtonModule from "../run-node-button"
+import type * as CachedImageModule from "@/components/ui/cached-image"
+import type * as PopoverUi from "@/components/ui/popover"
+import { IMAGE_MODEL_ROLE_DEFAULTS } from "@nodaro/shared/model-catalog"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
+import type { GenerateImageData } from "@/types/nodes"
+import { dataFactory, nodeProps } from "@/test-utils/typed-mocks"
+
+const { workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
 
 // ---------------------------------------------------------------------------
 // Mocks — all declared before component imports. Mirrors the scaffold in
@@ -11,11 +23,11 @@ vi.mock("@xyflow/react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@xyflow/react")>()
   return {
     ...actual,
-    Handle: ({ type, position, id }: any) => (
+    Handle: ({ type, position, id }: ComponentProps<typeof XyFlow.Handle>) => (
       <div data-testid={`handle-${id}`} data-type={type} data-position={position} />
     ),
     NodeResizer: () => null,
-    NodeToolbar: ({ children }: any) => <div data-testid="node-toolbar">{children}</div>,
+    NodeToolbar: ({ children }: ComponentProps<typeof XyFlow.NodeToolbar>) => <div data-testid="node-toolbar">{children}</div>,
     useStore: vi.fn(() => 1),
     useNodeId: vi.fn(() => "test-node"),
     useReactFlow: vi.fn(() => ({ getNodes: vi.fn(() => []), getEdges: vi.fn(() => []), setNodes: vi.fn(), setEdges: vi.fn() })),
@@ -25,7 +37,7 @@ vi.mock("@xyflow/react", async (importOriginal) => {
 })
 
 vi.mock("../base-node", () => ({
-  BaseNode: ({ children, label, category, credits, id, isRunning, handles }: any) => (
+  BaseNode: ({ children, label, category, credits, id, isRunning, handles }: ComponentProps<typeof BaseNodeModule.BaseNode>) => (
     <div
       data-testid="base-node"
       data-label={label}
@@ -34,7 +46,7 @@ vi.mock("../base-node", () => ({
       data-id={id}
       data-is-running={isRunning}
     >
-      {handles?.filter((h: any) => !h.external).map((h: any) => (
+      {handles?.filter((h) => !h.external).map((h) => (
         <div
           key={h.id}
           data-testid={`handle-${h.id}`}
@@ -48,7 +60,7 @@ vi.mock("../base-node", () => ({
 }))
 
 vi.mock("../run-node-button", () => ({
-  RunNodeButton: (props: any) => (
+  RunNodeButton: (props: ComponentProps<typeof RunNodeButtonModule.RunNodeButton>) => (
     <div data-testid="run-node-button" data-credits={props.credits} data-node-id={props.nodeId} />
   ),
 }))
@@ -60,29 +72,44 @@ vi.mock("lucide-react", async (importOriginal) => {
 
 // One stable, mutable store object (zustand-shaped) so tests can assert on
 // the spies and reset them between cases without re-mocking the module.
-const store = vi.hoisted(() => ({
+type StoreState = Pick<
+  WorkflowState,
+  | "selectNode"
+  | "duplicateNode"
+  | "newNodeIds"
+  | "clearNewNode"
+  | "nodes"
+  | "edges"
+  | "characterDefinitions"
+  | "addCharacterDefinition"
+  | "autoOpenEditorNodeId"
+  | "setAutoOpenEditorNodeId"
+  | "videoAutoplay"
+  | "selectedNodeId"
+> & {
+  readonly updateNodeData: Mock<WorkflowState["updateNodeData"]>
+  readonly runSingleNode: Mock<NonNullable<WorkflowState["runSingleNode"]>>
+}
+const store = vi.hoisted((): { state: StoreState } => ({
   state: {
-    updateNodeData: vi.fn(),
-    runSingleNode: vi.fn(),
+    updateNodeData: vi.fn<WorkflowState["updateNodeData"]>(),
+    runSingleNode: vi.fn<NonNullable<WorkflowState["runSingleNode"]>>(),
     selectNode: () => {},
     duplicateNode: () => {},
-    newNodeIds: new Set(),
+    newNodeIds: new Set<string>(),
     clearNewNode: () => {},
-    nodes: [] as unknown[],
-    edges: [] as unknown[],
-    characterDefinitions: [] as unknown[],
+    nodes: [],
+    edges: [],
+    characterDefinitions: [],
     addCharacterDefinition: () => {},
     autoOpenEditorNodeId: null,
     setAutoOpenEditorNodeId: () => {},
     videoAutoplay: false,
-    selectedNodeId: null as string | null,
+    selectedNodeId: null,
   },
 }))
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: Object.assign(
-    (selector: any) => selector(store.state),
-    { getState: () => store.state },
-  ),
+  useWorkflowStore: workflowStore(store.state),
 }))
 
 vi.mock("@/ee/hooks/use-model-credits", () => ({
@@ -106,7 +133,7 @@ vi.mock("@/components/ui/delete-confirmation-dialog", () => ({
 }))
 
 vi.mock("@/components/ui/cached-image", () => ({
-  CachedImage: (props: any) => (
+  CachedImage: (props: ComponentProps<typeof CachedImageModule.CachedImage>) => (
     <img data-testid="cached-image" src={props.src} alt={props.alt} />
   ),
 }))
@@ -124,10 +151,10 @@ vi.mock("@/components/editor/extract-references-modal", () => ({
 }))
 
 vi.mock("@/components/ui/popover", () => ({
-  Popover: ({ children }: any) => <>{children}</>,
-  PopoverAnchor: ({ children }: any) => <>{children}</>,
+  Popover: ({ children }: ComponentProps<typeof PopoverUi.Popover>) => <>{children}</>,
+  PopoverAnchor: ({ children }: ComponentProps<typeof PopoverUi.PopoverAnchor>) => <>{children}</>,
   PopoverContent: () => null,
-  PopoverTrigger: ({ children }: any) => <>{children}</>,
+  PopoverTrigger: ({ children }: ComponentProps<typeof PopoverUi.PopoverTrigger>) => <>{children}</>,
 }))
 
 vi.mock("@/hooks/use-handle-connections", () => ({
@@ -156,14 +183,26 @@ import { GenerateImageNode } from "../generate-image-node"
 // Helpers
 // ---------------------------------------------------------------------------
 
-function renderNode(overrides: Record<string, unknown> = {}) {
-  const defaultProps = {
-    id: "gen-img-1",
-    data: { label: "Generate Image" },
-    selected: false,
-    ...overrides,
-  } as any
-  return render(<GenerateImageNode {...defaultProps} />)
+// A node with nothing set: each field `GenerateImageData` requires holds the
+// value the node reads the same as the field left out.
+const generateImageData = dataFactory<GenerateImageData>({
+  label: "Generate Image",
+  // required by GenerateImageData, absent from this test's defaults: the empty
+  // values (an empty aspect ratio reads as none) and the provider the node
+  // falls back to without one.
+  prompt: "",
+  provider: IMAGE_MODEL_ROLE_DEFAULTS.general,
+  style: "",
+  aspectRatio: "",
+  negativePrompt: "",
+  fieldMappings: {},
+  // required by GenerateImageData, absent from generate-image's defaultData
+  model: "",
+})
+
+/** Renders the node with `data` in place of the defaults (not merged over them). */
+function renderNode({ data = generateImageData() }: { data?: GenerateImageData } = {}) {
+  return render(<GenerateImageNode {...nodeProps({ id: "gen-img-1", type: "generate-image", data })} />)
 }
 
 // ---------------------------------------------------------------------------
@@ -179,8 +218,7 @@ describe("GenerateImageNode — safety-block hint", () => {
 
   it("failed + hint with suggestedProvider: shows the retried sentence and a fallback button; clicking swaps the provider and runs once", () => {
     renderNode({
-      data: {
-        label: "Generate Image",
+      data: generateImageData({
         provider: "gpt-image-2",
         executionStatus: "failed",
         errorMessage: "Blocked by provider safety filter after retry",
@@ -190,7 +228,7 @@ describe("GenerateImageNode — safety-block hint", () => {
           retried: true,
           suggestedProvider: "nano-banana-pro",
         },
-      },
+      }),
     })
 
     expect(screen.getByText("Prohibited")).toBeInTheDocument()
@@ -218,8 +256,7 @@ describe("GenerateImageNode — safety-block hint", () => {
 
   it("failed + hint without suggestedProvider: shows the sentence but no fallback button", () => {
     renderNode({
-      data: {
-        label: "Generate Image",
+      data: generateImageData({
         executionStatus: "failed",
         errorMessage: "Blocked by provider safety filter after retry",
         errorHint: {
@@ -227,7 +264,7 @@ describe("GenerateImageNode — safety-block hint", () => {
           class: "safety",
           retried: true,
         },
-      },
+      }),
     })
 
     expect(screen.getByText("Prohibited")).toBeInTheDocument()
@@ -248,8 +285,7 @@ describe("GenerateImageNode — safety-block hint", () => {
     // blocked identically. `isPolicyBlock` must be computed FIRST and excluded
     // from `isContentPolicy`. BaseNode's <NodePolicyOverlay> owns this case.
     renderNode({
-      data: {
-        label: "Generate Image",
+      data: generateImageData({
         provider: "gpt-image-2",
         executionStatus: "failed",
         errorMessage: "Blocked by content policy: no public figures",
@@ -259,7 +295,7 @@ describe("GenerateImageNode — safety-block hint", () => {
           reason: "Blocked by content policy: no public figures",
           hookPoint: "result",
         },
-      },
+      }),
     })
 
     expect(screen.queryByText("Prohibited")).not.toBeInTheDocument()
@@ -274,11 +310,10 @@ describe("GenerateImageNode — safety-block hint", () => {
 
   it("failed with only the legacy content-policy message: shows the old amber text, no button", () => {
     renderNode({
-      data: {
-        label: "Generate Image",
+      data: generateImageData({
         executionStatus: "failed",
         errorMessage: "Content policy violation: prohibited content",
-      },
+      }),
     })
 
     expect(screen.getByText("Prohibited")).toBeInTheDocument()

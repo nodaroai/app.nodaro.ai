@@ -40,7 +40,7 @@ export function NodeRunStripShell({
   const scale = Math.max(NODE_VISUAL_SCALE_FLOOR, zoom)
   const transform = { transform: `scale(${scale})`, transformOrigin: "50% 0%" } as const
   const pill = (
-    <div
+    <div role="presentation"
       data-testid="node-run-strip"
       className="flex items-center gap-0.5 px-1.5 py-1 backdrop-blur-sm rounded-xl border node-menu-surface"
       style={footnote ? undefined : transform}

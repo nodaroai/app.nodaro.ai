@@ -466,7 +466,7 @@ function UploadImageNodeComponent({ id, data, selected }: NodeProps) {
 
             {/* Add-new overlay (shows the picker on top of the current image) */}
             {showAddOverlay && (
-              <div
+              <div role="presentation"
                 className="absolute inset-0 bg-black/80 backdrop-blur-sm rounded-xl flex flex-col gap-2 p-3 z-30"
                 onClick={(e) => e.stopPropagation()}
                 onKeyDown={(e) => { if (e.key === "Escape") setShowAddOverlay(false) }}

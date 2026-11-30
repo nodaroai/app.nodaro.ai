@@ -184,6 +184,7 @@ export function isValidFfmpegConnection(
     case "resize-video":
     case "combine-videos":
     // Extract Audio (video → audio) takes a single video input on its `in` handle.
+    // falls through
     case "extract-audio":
       return targetHandle === "in" && ACCEPTS_VIDEO(sourceType)
 
@@ -218,6 +219,7 @@ export function isValidFfmpegConnection(
     case "pitch-tempo":
     // Silence Detect takes EITHER an audio OR a video source on its single
     // `in` handle — the worker reads the shared audio proxy either way.
+    // falls through
     case "silence-detect":
       return targetHandle === "in" && ACCEPTS_MEDIA(sourceType)
 

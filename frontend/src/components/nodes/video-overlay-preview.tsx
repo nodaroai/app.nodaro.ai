@@ -371,6 +371,7 @@ export function VideoOverlayPreview(p: VideoOverlayPreviewProps) {
   const stackedOffStage = !!stackedItem && !videoOverlayLayerLive(stackedItem.layer, time)
 
   return (
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- not a control: the stage takes Delete from its layers and a click on its background clears the selection; the layer cards select and remove layers by keyboard
     <div role="group" aria-label={t("common.preview")}
       ref={containerRef}
       tabIndex={-1}
@@ -431,6 +432,7 @@ export function VideoOverlayPreview(p: VideoOverlayPreviewProps) {
           {baseFrame && (
             // The SELECTED base's handle area (selected from the Base video card; an
             // unselected base renders none): under every layer — they take the pointer first — over its picture.
+            // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- not a control: the click only keeps the stage from clearing the selection; dragging is a pointer shortcut, and the Base video card sets the base by keyboard
             <div
               className="nodrag nopan absolute cursor-move"
               style={{ left: baseFrame.drawn.left * stage.scale, top: baseFrame.drawn.top * stage.scale, width: baseFrame.drawn.width * stage.scale, height: baseFrame.drawn.height * stage.scale, zIndex: 0 }}
@@ -479,6 +481,7 @@ export function VideoOverlayPreview(p: VideoOverlayPreviewProps) {
             const isSel = p.selected === i
             const { layer } = item
             return (
+              // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- not a control: the click only keeps the stage from clearing the selection; dragging is a pointer shortcut, and the layer cards select and set layers by keyboard
               <div
                 key={i}
                 className={`nodrag nopan absolute ${isSel ? "cursor-move" : "cursor-pointer"}`}
@@ -508,7 +511,7 @@ export function VideoOverlayPreview(p: VideoOverlayPreviewProps) {
       )}
 
       {selectedDrawn && (
-        <div
+        <div role="presentation"
           className="nodrag nopan absolute top-2 left-1/2 -translate-x-1/2 z-50 flex items-center gap-1 px-1.5 py-1 rounded-md bg-black/60 backdrop-blur-sm border border-white/10 text-white"
           onClick={(e) => e.stopPropagation()}
           onPointerDown={(e) => e.stopPropagation()}

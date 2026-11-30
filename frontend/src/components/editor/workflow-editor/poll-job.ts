@@ -132,7 +132,7 @@ export async function pollJobOutputWithEnd(
       queued.observe(undefined);
       transientFailures += 1;
       if (shouldStopPolling(err, transientFailures, { nodeId, jobId })) {
-        throw new Error(jobGoneMessage());
+        throw new Error(jobGoneMessage(), { cause: err });
       }
       continue;
     }

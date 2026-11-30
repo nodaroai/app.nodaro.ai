@@ -205,11 +205,15 @@ export function invalidateAuthCache(userId: string): void {
  * public route needs no credential at all — what the OpenAPI document tells
  * callers (`isAnonymousRoute`).
  *
+ * `ownKey: true` marks a route that takes one kind of key alone, which this hook
+ * does not know: nothing that comes in the header is looked up here, so the
+ * request is nobody's and no guess at one costs a lookup.
+ *
  * A route is matched by its exact `path`, by `prefix`, or — for one path
  * parameter among private siblings — by `pattern`, a whole-path expression
  * (`path` then only names it).
  */
-const PUBLIC_ROUTES: { method?: string; path: string; prefix?: boolean; pattern?: RegExp; bearer?: true }[] = [
+const PUBLIC_ROUTES: { method?: string; path: string; prefix?: boolean; pattern?: RegExp; bearer?: true; ownKey?: true }[] = [
   { path: "/health" },
   // Version + update availability — presence data only, same class as /health.
   { path: "/v1/version" },
@@ -441,6 +445,11 @@ const PUBLIC_ROUTES: { method?: string; path: string; prefix?: boolean; pattern?
   // (per existing public-route token-handling logic).
   { method: "POST", path: "/mcp", bearer: true },
   { method: "GET", path: "/mcp", bearer: true },
+  // The customer numbers for an admin's assistant (ee/routes/admin-assistant.ts):
+  // the route takes a numbers key and nothing else, and checks it itself; this
+  // hook knows no such key, so one is refused everywhere else.
+  { method: "POST", path: "/v1/admin/mcp", bearer: true, ownKey: true },
+  { method: "GET", path: "/v1/admin/mcp", bearer: true, ownKey: true },
   // Upload proxy: token in URL path is HMAC-signed and authoritative,
   // route validates internally. No bearer-token needed.
   { method: "PUT", path: "/v1/upload-proxy/", prefix: true },
@@ -516,7 +525,7 @@ export function __isPublicRouteForTest(method: string, url: string): boolean {
 
 /** Test-only copy of every public-route row, for the guard that classifies
  *  what each one serves (`lib/__tests__/public-outputs-reads-totality.test.ts`). */
-export function __publicRoutesForTest(): ReadonlyArray<{ method?: string; path: string; prefix?: boolean; pattern?: string; bearer?: true }> {
+export function __publicRoutesForTest(): ReadonlyArray<{ method?: string; path: string; prefix?: boolean; pattern?: string; bearer?: true; ownKey?: true }> {
   // With the rows MCP by path adds (at its default path), so the guard
   // classifies them too, whether or not this process has the mode on.
   return [...PUBLIC_ROUTES, ...mcpPathRows(MCP_PATH_DEFAULT)].map(({ pattern, ...row }) => ({ ...row, ...(pattern ? { pattern: pattern.source } : {}) }))
@@ -535,7 +544,8 @@ export function registerAuthHook(app: FastifyInstance): void {
     done()
   })
   app.addHook("preHandler", async (req: FastifyRequest, reply: FastifyReply) => {
-    const isPublic = isPublicRoute(req.method, req.url)
+    const publicRoute = matchPublicRoute(req.method, req.url)
+    const isPublic = publicRoute !== undefined
 
     // Internal orchestrator calls: authenticate via shared-secret header, NOT req.ip.
     // (req.ip is unreliable behind the Caddy reverse proxy — every external request
@@ -585,6 +595,8 @@ export function registerAuthHook(app: FastifyInstance): void {
 
     // Public routes: still try to resolve userId if a token is present (for optional auth)
     if (isPublic && !token) return
+    // A route with a key of its own: of what else comes in the header nothing is looked up.
+    if (publicRoute?.ownKey) return
 
     // --- OAuth access token path (developer apps) ---
     if (token?.startsWith("ndr_app_")) {

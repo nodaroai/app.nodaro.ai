@@ -22,6 +22,14 @@ describe("sanitizeLogUrl", () => {
     expect(sanitizeLogUrl("/health")).toBe("/health")
   })
 
+  it("redacts what an admin looks a person up by", () => {
+    const out = sanitizeLogUrl("/v1/admin/analytics/at-risk?search=dana%40example.com&page=1")
+    expect(out).toBe("/v1/admin/analytics/at-risk?search=%5Bredacted%5D&page=1")
+    expect(sanitizeLogUrl("/v1/admin/user-lookup?email=dana%40example.com")).toBe("/v1/admin/user-lookup?email=%5Bredacted%5D")
+    expect(sanitizeLogUrl("/admin/jobs?user=dana%40example.com&page=2")).toBe("/admin/jobs?user=%5Bredacted%5D&page=2")
+    expect(sanitizeLogUrl("/v1/admin/jobs?userEmail=dana%40example.com&limit=20")).toBe("/v1/admin/jobs?userEmail=%5Bredacted%5D&limit=20")
+  })
+
   it("is case-insensitive on the param name", () => {
     expect(sanitizeLogUrl("/cb?Code=SECRET")).not.toContain("SECRET")
   })

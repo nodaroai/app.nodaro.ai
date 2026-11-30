@@ -195,6 +195,7 @@ export function ImageOverlayPreview(p: ImageOverlayPreviewProps) {
   const order = overlayRenderOrder(layers)
 
   return (
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- not a control: the stage takes Delete from its layers and a click on its background clears the selection; the layer list selects and removes layers by keyboard
     <div role="group" aria-label={t("common.preview")}
       ref={containerRef}
       tabIndex={-1}
@@ -285,6 +286,7 @@ export function ImageOverlayPreview(p: ImageOverlayPreviewProps) {
               ? { left: box.left * s, top: box.top * s, width: box.width * s, height: box.height * s, transform: `rotate(${layer.rotation}deg)` }
               : { left: `calc(${ax * 100}% + ${layer.x}%)`, top: `calc(${ay * 100}% + ${layer.y}%)`, transform: `translate(${-ax * 100}%, ${-ay * 100}%) rotate(${layer.rotation}deg)` }
             return (
+              // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- not a control: the click only keeps the stage from clearing the selection; dragging is a pointer shortcut, and the layer list selects layers by keyboard
               <div
                 key={i}
                 className={`nodrag nopan absolute ${isSel ? "cursor-move" : "cursor-pointer"}`}
@@ -385,7 +387,7 @@ export function ImageOverlayPreview(p: ImageOverlayPreviewProps) {
       )}
 
       {p.selected !== null && ((layers[p.selected]?.kind ?? "image") !== "image" || p.layerUrls[p.selected]) && (
-        <div
+        <div role="presentation"
           className="nodrag nopan absolute top-2 left-1/2 -translate-x-1/2 z-50 flex items-center gap-1 px-1.5 py-1 rounded-md bg-black/60 backdrop-blur-sm border border-white/10 text-white"
           onClick={(e) => e.stopPropagation()}
           onPointerDown={(e) => e.stopPropagation()}

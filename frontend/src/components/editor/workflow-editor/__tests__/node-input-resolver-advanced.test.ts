@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const mockBuildScenePrompt = vi.fn()
-const mockCharacterDefinitions: unknown[] = []
+const mockCharacterDefinitions: CharacterDefinition[] = []
 
 vi.mock("@/hooks/use-workflow-store", () => ({
   useWorkflowStore: {
@@ -23,25 +23,20 @@ import {
   getListInputForNode,
 } from "../node-input-resolver"
 import { extractNodeOutput } from "../execution-graph"
+import type { CharacterDefinition, WorkflowEdge } from "@/types/nodes"
+import { workflowNode as makeNode } from "@/test-utils/typed-mocks"
+import { retiredNodeType } from "@/test-utils/typed-mocks-workflow-editor"
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-function makeNode(
-  id: string,
-  type: string,
-  data: Record<string, unknown> = {},
-): any {
-  return { id, type, position: { x: 0, y: 0 }, data: { label: type, ...data } }
-}
 
 function makeEdge(
   source: string,
   target: string,
   sourceHandle?: string,
   targetHandle?: string,
-): any {
+): WorkflowEdge {
   return {
     id: `${source}-${target}`,
     source,
@@ -51,7 +46,7 @@ function makeEdge(
   }
 }
 
-const mockExtractNodeOutput = extractNodeOutput as ReturnType<typeof vi.fn>
+const mockExtractNodeOutput = vi.mocked(extractNodeOutput)
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -562,7 +557,7 @@ describe("resolveNodeInputs — ai-writer/combine-text/split-text as prompt", ()
   it("ai-writer generatedText sets prompt", () => {
     mockExtractNodeOutput.mockReturnValue("AI generated story text")
 
-    const writer = makeNode("w1", "ai-writer", {
+    const writer = makeNode("w1", retiredNodeType("ai-writer"), {
       generatedText: "AI generated story text",
     })
     const target = makeNode("t1", "text-to-speech")
@@ -869,7 +864,7 @@ describe("getListInputForNode", () => {
       columns: [{ handleId: "col-0", name: "Col", type: "text" }],
       rows: [["a"], ["b"], ["c"]],
     })
-    for (const type of ["filter-list", "deduplicate", "merge-lists", "sort-list", "selector"]) {
+    for (const type of ["filter-list", "deduplicate", "merge-lists", "sort-list", "selector"] as const) {
       const target = makeNode("t1", type)
       const edges = [makeEdge("l1", "t1", "col-0", "in")]
       expect(getListInputForNode(target, [listNode, target], edges)).toBeUndefined()
@@ -889,7 +884,7 @@ function makeEdgeWithData(
   target: string,
   data: Record<string, unknown>,
   sourceHandle?: string,
-): any {
+): WorkflowEdge {
   return {
     id: `${source}-${target}`,
     source,
@@ -977,7 +972,7 @@ describe("getListInputForNode — fan-in nodes (reduce)", () => {
 
 describe("resolveNodeInputs — list edge output mode routing", () => {
   it("uses first item for default 'each' mode (fan-out handles rest)", () => {
-    mockExtractNodeOutput.mockImplementation((node: any) => {
+    mockExtractNodeOutput.mockImplementation((node) => {
       if (node.type === "list") return "apple"
       return undefined
     })
@@ -990,7 +985,7 @@ describe("resolveNodeInputs — list edge output mode routing", () => {
   })
 
   it("uses last item when edge mode is 'last'", () => {
-    mockExtractNodeOutput.mockImplementation((node: any) => {
+    mockExtractNodeOutput.mockImplementation((node) => {
       if (node.type === "list") return "apple"
       return undefined
     })
@@ -1003,7 +998,7 @@ describe("resolveNodeInputs — list edge output mode routing", () => {
   })
 
   it("joins all items when edge mode is 'all'", () => {
-    mockExtractNodeOutput.mockImplementation((node: any) => {
+    mockExtractNodeOutput.mockImplementation((node) => {
       if (node.type === "list") return "apple"
       return undefined
     })
@@ -1016,7 +1011,7 @@ describe("resolveNodeInputs — list edge output mode routing", () => {
   })
 
   it("uses specific item when edge mode is 'item:N' (0-indexed)", () => {
-    mockExtractNodeOutput.mockImplementation((node: any) => {
+    mockExtractNodeOutput.mockImplementation((node) => {
       if (node.type === "list") return "apple"
       return undefined
     })
@@ -1029,7 +1024,7 @@ describe("resolveNodeInputs — list edge output mode routing", () => {
   })
 
   it("uses item:0 for first item", () => {
-    mockExtractNodeOutput.mockImplementation((node: any) => {
+    mockExtractNodeOutput.mockImplementation((node) => {
       if (node.type === "list") return "apple"
       return undefined
     })
@@ -1042,7 +1037,7 @@ describe("resolveNodeInputs — list edge output mode routing", () => {
   })
 
   it("uses item:2 for third item", () => {
-    mockExtractNodeOutput.mockImplementation((node: any) => {
+    mockExtractNodeOutput.mockImplementation((node) => {
       if (node.type === "list") return "apple"
       return undefined
     })
@@ -1055,7 +1050,7 @@ describe("resolveNodeInputs — list edge output mode routing", () => {
   })
 
   it("falls back to first item when item index is out of range", () => {
-    mockExtractNodeOutput.mockImplementation((node: any) => {
+    mockExtractNodeOutput.mockImplementation((node) => {
       if (node.type === "list") return "apple"
       return undefined
     })
@@ -1083,7 +1078,7 @@ describe("resolveNodeInputs — list edge output mode routing", () => {
       rows: [],
     })
     const target = makeNode("gen2", "generate-image")
-    const edges = [
+    const edges: WorkflowEdge[] = [
       {
         id: "img1->l1",
         source: "img1",
@@ -1102,7 +1097,7 @@ describe("resolveNodeInputs — list edge output mode routing", () => {
       },
     ]
 
-    const inputs = resolveNodeInputs(target, [imgNode, listNode, target], edges as any)
+    const inputs = resolveNodeInputs(target, [imgNode, listNode, target], edges)
     expect(inputs.referenceImageUrls).toBeDefined()
     expect(inputs.referenceImageUrls?.length).toBeGreaterThan(0)
     expect(inputs.prompt).toBeUndefined()
@@ -1130,7 +1125,7 @@ describe("list per-column connected source", () => {
       makeEdge("list1", "img1", "col_c1", undefined),
     ]
 
-    mockExtractNodeOutput.mockImplementation((node: any, sourceHandle?: string) => {
+    mockExtractNodeOutput.mockImplementation((node, sourceHandle) => {
       if (node.id === "text1") return "upstream value"
       // Loop node returns first row for the matched column (real extractNodeOutput behaviour)
       if (node.id === "list1" && sourceHandle === "col_c1") return "manual data"
@@ -1155,7 +1150,7 @@ describe("list per-column connected source", () => {
       makeEdge("list1", "img1", "col_c1", undefined),
     ]
 
-    mockExtractNodeOutput.mockImplementation((node: any, sourceHandle?: string) => {
+    mockExtractNodeOutput.mockImplementation((node, sourceHandle) => {
       if (node.id === "list1" && sourceHandle === "col_c1") return "manual value"
       return undefined
     })

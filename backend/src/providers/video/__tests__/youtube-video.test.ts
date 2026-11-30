@@ -15,6 +15,7 @@ import {
   probeStreams,
   downloadYouTubeVideo,
   youtubeClientLadder,
+  separateStreamRungs,
   runThroughClientLadder,
   reencodeToH264,
   assertAudioPresent,
@@ -299,22 +300,38 @@ describe("resolveYtDlpBin", () => {
  * downloads at 360p), leaving every YouTube fetch on the default (web) client.
  * YouTube's watch page then 429s the web client from Railway's datacenter IP,
  * taking video imports 100% down ("Couldn't fetch this video"). The ladder
- * retries web → tv → android — best quality first, guaranteed-working android
+ * retries default → android — best quality first, guaranteed-working android
  * last — for YouTube only; every other host keeps its single attempt.
+ *
+ * The `tv` rung that sat between them is gone: YouTube answers the plain TV
+ * client "The page needs to be reloaded" for every video, so it only spent a
+ * player request through the paid proxy on every fallback.
  */
 describe("youtubeClientLadder", () => {
-  it("YouTube URLs get the web → tv → android ladder, in order", () => {
+  it("YouTube URLs get the default → android ladder, in order — no tv rung", () => {
     const rungs = youtubeClientLadder("https://www.youtube.com/watch?v=x")
-    expect(rungs.map((r) => r.label)).toEqual(["default", "tv", "android"])
+    expect(rungs.map((r) => r.label)).toEqual(["default", "android"])
     // Rung 1 is the pin-free base args — no extractor-args, so best quality.
     expect(rungs[0].extractorArgs).toEqual([])
-    expect(rungs[1].extractorArgs).toEqual(["--extractor-args", "youtube:player_client=tv"])
-    expect(rungs[2].extractorArgs).toEqual(["--extractor-args", "youtube:player_client=android"])
+    expect(rungs[1].extractorArgs).toEqual(["--extractor-args", "youtube:player_client=android"])
+    expect(rungs.flatMap((r) => r.extractorArgs).join(" ")).not.toContain("player_client=tv")
   })
 
-  it("treats youtu.be and music.youtube.com as YouTube (3 rungs)", () => {
-    expect(youtubeClientLadder("https://youtu.be/x")).toHaveLength(3)
-    expect(youtubeClientLadder("https://music.youtube.com/watch?v=x")).toHaveLength(3)
+  it("only the android rung is progressive-only (one muxed 360p stream, no separate halves)", () => {
+    const rungs = youtubeClientLadder("https://www.youtube.com/watch?v=x")
+    expect(rungs[0].progressiveOnly).toBeUndefined()
+    expect(rungs[1].progressiveOnly).toBe(true)
+  })
+
+  it("treats youtu.be and music.youtube.com as YouTube (2 rungs)", () => {
+    expect(youtubeClientLadder("https://youtu.be/x")).toHaveLength(2)
+    expect(youtubeClientLadder("https://music.youtube.com/watch?v=x")).toHaveLength(2)
+  })
+
+  it("the HD section path's rungs are the ladder without the progressive-only android rung", () => {
+    expect(separateStreamRungs("https://www.youtube.com/watch?v=x")).toEqual([{ label: "default", extractorArgs: [] }])
+    // Every other host already has the one default attempt — unchanged.
+    expect(separateStreamRungs("https://www.tiktok.com/@a/video/1")).toEqual([{ label: "default", extractorArgs: [] }])
   })
 
   it("non-YouTube hosts get exactly one default-client attempt", () => {
@@ -339,21 +356,29 @@ describe("runThroughClientLadder", () => {
     expect(attempt.mock.calls[0][0].label).toBe("default")
   })
 
-  it("a first-attempt failure advances to rung 2 with the tv extractor-args", async () => {
+  it("a first-attempt failure advances to rung 2 with the android extractor-args", async () => {
     const attempt = vi
       .fn()
-      .mockRejectedValueOnce(new Error("HTTP Error 429: Too Many Requests"))
+      .mockRejectedValueOnce(new Error("HTTP Error 403: Forbidden"))
       .mockResolvedValueOnce("ok")
     await expect(runThroughClientLadder("https://youtu.be/x", attempt)).resolves.toBe("ok")
     expect(attempt).toHaveBeenCalledTimes(2)
-    expect(attempt.mock.calls[1][0].label).toBe("tv")
-    expect(attempt.mock.calls[1][0].extractorArgs).toContain("youtube:player_client=tv")
+    expect(attempt.mock.calls[1][0].label).toBe("android")
+    expect(attempt.mock.calls[1][0].extractorArgs).toContain("youtube:player_client=android")
   })
 
   it("when every rung fails, the LAST rung's error is what propagates", async () => {
     const attempt = vi.fn((rung: YtClientRung) => Promise.reject(new Error(`rung ${rung.label} failed`)))
     await expect(runThroughClientLadder("https://youtu.be/x", attempt)).rejects.toThrow("rung android failed")
-    expect(attempt).toHaveBeenCalledTimes(3)
+    expect(attempt).toHaveBeenCalledTimes(2)
+  })
+
+  it("runs only the rungs it is given — the HD section path's separate-stream rungs never reach android", async () => {
+    const attempt = vi.fn((rung: YtClientRung) => Promise.reject(new Error(`rung ${rung.label} failed`)))
+    await expect(
+      runThroughClientLadder("https://youtu.be/x", attempt, separateStreamRungs("https://youtu.be/x")),
+    ).rejects.toThrow("rung default failed")
+    expect(attempt.mock.calls.map(([rung]) => rung.label)).toEqual(["default"])
   })
 
   it("non-YouTube hosts try once and propagate that single error unchanged", async () => {
@@ -373,31 +398,28 @@ describe("downloadYouTubeVideo — client ladder wiring", () => {
 
   const argsOfCall = (call: number) => vi.mocked(spawn).mock.calls[call][1] as string[]
 
-  it("retries web → tv → android, appending each rung's extractor-args to the spawn", async () => {
+  it("retries default → android, appending each rung's extractor-args to the spawn", async () => {
     // mockImplementationOnce (not mockReturnValueOnce): each fakeProc — and its
     // queued close emit — must be created lazily WHEN that rung spawns, so its
-    // listeners are attached before the microtask fires. Building all three
-    // eagerly would fire rungs 2/3's close before their listeners existed.
+    // listeners are attached before the microtask fires. Building both
+    // eagerly would fire rung 2's close before its listeners existed.
     vi.mocked(spawn)
-      .mockImplementationOnce(() => fakeProc({ stderr: "ERROR: web\nERROR: HTTP Error 429: Too Many Requests", code: 1 }) as never)
-      .mockImplementationOnce(() => fakeProc({ stderr: "ERROR: tv\nERROR: tv rung failed", code: 1 }) as never)
+      .mockImplementationOnce(() => fakeProc({ stderr: "ERROR: default\nERROR: HTTP Error 403: Forbidden", code: 1 }) as never)
       .mockImplementationOnce(() => fakeProc({ stderr: "ERROR: android\nERROR: android rung final line", code: 1 }) as never)
 
     await expect(
       downloadYouTubeVideo({ url: "https://www.youtube.com/watch?v=x", outPath: "/tmp/x.mp4" }),
     ).rejects.toThrow("android rung final line")
 
-    expect(vi.mocked(spawn)).toHaveBeenCalledTimes(3)
-    // Rung 1 (web) carries no client pin; rungs 2/3 add tv then android.
+    expect(vi.mocked(spawn)).toHaveBeenCalledTimes(2)
+    // Rung 1 (default) carries no client pin; rung 2 adds android.
     expect(argsOfCall(0).join(" ")).not.toContain("player_client")
-    expect(argsOfCall(1)).toContain("youtube:player_client=tv")
-    expect(argsOfCall(2)).toContain("youtube:player_client=android")
+    expect(argsOfCall(1)).toContain("youtube:player_client=android")
   })
 
   it("propagates the stderr LAST line of the final failed rung (SSE + mapYtdlpError contract)", async () => {
     vi.mocked(spawn)
       .mockImplementationOnce(() => fakeProc({ stderr: "ERROR: first rung line", code: 1 }) as never)
-      .mockImplementationOnce(() => fakeProc({ stderr: "ERROR: second rung line", code: 1 }) as never)
       .mockImplementationOnce(
         () => fakeProc({ stderr: "WARNING: noise\nERROR: unable to download video data: HTTP Error 403", code: 1 }) as never,
       )
@@ -408,11 +430,8 @@ describe("downloadYouTubeVideo — client ladder wiring", () => {
 
   it("a SECTION download runs the HD two-stream ladder first, then the progressive fallback ladder — section args ride EVERY spawn (2026-08-02 import-quality fix)", async () => {
     vi.mocked(spawn)
-      .mockImplementationOnce(() => fakeProc({ stderr: "ERROR: hd web down", code: 1 }) as never)
-      .mockImplementationOnce(() => fakeProc({ stderr: "ERROR: hd tv down", code: 1 }) as never)
-      .mockImplementationOnce(() => fakeProc({ stderr: "ERROR: hd android down", code: 1 }) as never)
-      .mockImplementationOnce(() => fakeProc({ stderr: "ERROR: web down", code: 1 }) as never)
-      .mockImplementationOnce(() => fakeProc({ stderr: "ERROR: tv down", code: 1 }) as never)
+      .mockImplementationOnce(() => fakeProc({ stderr: "ERROR: hd default down", code: 1 }) as never)
+      .mockImplementationOnce(() => fakeProc({ stderr: "ERROR: default down", code: 1 }) as never)
       .mockImplementationOnce(() => fakeProc({ stderr: "ERROR: android down", code: 1 }) as never)
 
     await expect(
@@ -423,35 +442,64 @@ describe("downloadYouTubeVideo — client ladder wiring", () => {
       }),
     ).rejects.toThrow("android down")
 
-    // 3 HD attempts (the VIDEO half fails per rung) + 3 progressive attempts.
-    expect(vi.mocked(spawn)).toHaveBeenCalledTimes(6)
-    // The HD half: video-only selector, no merge flag, padded section range.
-    for (const call of [0, 1, 2]) {
-      const args = argsOfCall(call)
-      expect(args[args.indexOf("--format") + 1]).toBe("bv*[vcodec^=avc1]/bv*/bv*")
-      expect(args).not.toContain("--merge-output-format")
-      expect(args[args.indexOf("--download-sections") + 1]).toBe("*7-23")
-    }
-    // The progressive fallback: the proven single-stream selector, same range.
-    for (const call of [3, 4, 5]) {
+    // 1 HD attempt (the default rung's VIDEO half fails; the progressive-only
+    // android rung has no separate halves to give, so the HD ladder skips it)
+    // + 2 progressive attempts (the full ladder).
+    expect(vi.mocked(spawn)).toHaveBeenCalledTimes(3)
+    // The HD half: video-only selector, no merge flag, padded section range, never android.
+    const hd = argsOfCall(0)
+    expect(hd[hd.indexOf("--format") + 1]).toBe("bv*[vcodec^=avc1]/bv*/bv*")
+    expect(hd).not.toContain("--merge-output-format")
+    expect(hd[hd.indexOf("--download-sections") + 1]).toBe("*7-23")
+    expect(hd.join(" ")).not.toContain("player_client")
+    // The progressive fallback: the proven single-stream selector, same range,
+    // default first and android last.
+    for (const call of [1, 2]) {
       const args = argsOfCall(call)
       expect(args[args.indexOf("--format") + 1]).toBe("b[ext=mp4]/b/b[ext=mp4]/b")
       expect(args[args.indexOf("--download-sections") + 1]).toBe("*7-23")
+    }
+    expect(argsOfCall(1).join(" ")).not.toContain("player_client")
+    expect(argsOfCall(2)).toContain("youtube:player_client=android")
+  })
+
+  it("the HD section path never runs the progressive-only android rung, through any proxy", async () => {
+    process.env.YTDLP_PROXY_POOL = "http://u:p@main:1 | http://u:p@fallback:2"
+    try {
+      // Per proxy: 1 HD spawn (default) + 2 progressive spawns (default, android).
+      for (let i = 0; i < 6; i++) {
+        vi.mocked(spawn).mockImplementationOnce(() => fakeProc({ stderr: `ERROR: spawn ${i} down`, code: 1 }) as never)
+      }
+      await expect(
+        downloadYouTubeVideo({
+          url: "https://www.youtube.com/watch?v=x",
+          outPath: "/tmp/x.mp4",
+          section: { startSec: 10, endSec: 20 },
+          maxHeight: 1080,
+        }),
+      ).rejects.toThrow("spawn 5 down")
+      expect(vi.mocked(spawn)).toHaveBeenCalledTimes(6)
+      const hdSpawns = vi.mocked(spawn).mock.calls
+        .map((call) => call[1] as string[])
+        .filter((args) => args[args.indexOf("--format") + 1].startsWith("bv*"))
+      expect(hdSpawns).toHaveLength(2)
+      for (const args of hdSpawns) expect(args.join(" ")).not.toContain("player_client=android")
+    } finally {
+      delete process.env.YTDLP_PROXY_POOL
     }
   })
 
   it("every ladder rung shares the capped --format — maxHeight lives in the BASE args", async () => {
     vi.mocked(spawn)
-      .mockImplementationOnce(() => fakeProc({ stderr: "ERROR: web down", code: 1 }) as never)
-      .mockImplementationOnce(() => fakeProc({ stderr: "ERROR: tv down", code: 1 }) as never)
+      .mockImplementationOnce(() => fakeProc({ stderr: "ERROR: default down", code: 1 }) as never)
       .mockImplementationOnce(() => fakeProc({ stderr: "ERROR: android down", code: 1 }) as never)
 
     await expect(
       downloadYouTubeVideo({ url: "https://www.youtube.com/watch?v=x", outPath: "/tmp/x.mp4", maxHeight: 720 }),
     ).rejects.toThrow("android down")
 
-    expect(vi.mocked(spawn)).toHaveBeenCalledTimes(3)
-    for (const call of [0, 1, 2]) {
+    expect(vi.mocked(spawn)).toHaveBeenCalledTimes(2)
+    for (const call of [0, 1]) {
       const args = argsOfCall(call)
       expect(args[args.indexOf("--format") + 1]).toBe(videoFormatSelector(720))
     }
@@ -480,22 +528,22 @@ describe("downloadYouTubeVideo — proxy pool failover", () => {
   })
   const argsOfCall = (call: number) => vi.mocked(spawn).mock.calls[call][1] as string[]
 
-  it("exhausts the main tier then the fallback (2 proxies × 3 rungs), last error propagates", async () => {
+  it("exhausts the main tier then the fallback (2 proxies × 2 rungs), last error propagates", async () => {
     process.env.YTDLP_PROXY_POOL = "http://u:p@main:1 | http://u:p@fallback:2"
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 4; i++) {
       vi.mocked(spawn).mockImplementationOnce(() => fakeProc({ stderr: `ERROR: attempt ${i} down`, code: 1 }) as never)
     }
     await expect(
       downloadYouTubeVideo({ url: "https://www.youtube.com/watch?v=x", outPath: "/tmp/x.mp4" }),
-    ).rejects.toThrow("attempt 5 down") // the LAST proxy's last rung
-    expect(vi.mocked(spawn)).toHaveBeenCalledTimes(6)
-    for (const c of [0, 1, 2]) expect(argsOfCall(c)).toContain("http://u:p@main:1")
-    for (const c of [3, 4, 5]) expect(argsOfCall(c)).toContain("http://u:p@fallback:2")
+    ).rejects.toThrow("attempt 3 down") // the LAST proxy's last rung
+    expect(vi.mocked(spawn)).toHaveBeenCalledTimes(4)
+    for (const c of [0, 1]) expect(argsOfCall(c)).toContain("http://u:p@main:1")
+    for (const c of [2, 3]) expect(argsOfCall(c)).toContain("http://u:p@fallback:2")
   })
 
   it("stops at the first proxy when its download succeeds — the fallback is never spawned", async () => {
     process.env.YTDLP_PROXY_POOL = "http://u:p@main:1 | http://u:p@fallback:2"
-    // Rung 1 (web) on the main proxy succeeds → the ladder returns and the loop
+    // Rung 1 (default) on the main proxy succeeds → the ladder returns and the loop
     // breaks; findDownloadedFile then fails (no real file), but crucially the
     // fallback proxy is never tried.
     vi.mocked(spawn).mockImplementationOnce(() => fakeProc({ code: 0 }) as never)

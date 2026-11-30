@@ -1,5 +1,15 @@
 import { describe, it, expect, vi } from "vitest"
 import { render, screen } from "@testing-library/react"
+import type { ComponentProps, ComponentType } from "react"
+import type * as XyFlow from "@xyflow/react"
+import type { NodeProps } from "@xyflow/react"
+import type * as EditableNodeLabelModule from "../editable-node-label"
+import type * as BaseNodeModule from "../base-node"
+import type * as RunNodeButtonModule from "../run-node-button"
+import type { SceneNodeType } from "@/types/nodes"
+import { nodeProps } from "@/test-utils/typed-mocks"
+
+const { workflowStoreSplit } = await vi.hoisted(() => import("@/test-utils/typed-mocks-nodes"))
 
 // ---------------------------------------------------------------------------
 // Mocks — all declared before component imports
@@ -7,7 +17,7 @@ import { render, screen } from "@testing-library/react"
 
 vi.mock("@xyflow/react", () => ({
   Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" },
-  Handle: ({ type, position, id }: any) => (
+  Handle: ({ type, position, id }: ComponentProps<typeof XyFlow.Handle>) => (
     <div data-testid={`handle-${id}`} data-type={type} data-position={position} />
   ),
   NodeResizer: () => null,
@@ -21,7 +31,7 @@ vi.mock("@xyflow/react", () => ({
 }))
 
 vi.mock("../editable-node-label", () => ({
-  EditableNodeLabel: ({ label }: any) => <div data-testid="editable-node-label">{label}</div>,
+  EditableNodeLabel: ({ label }: ComponentProps<typeof EditableNodeLabelModule.EditableNodeLabel>) => <div data-testid="editable-node-label">{label}</div>,
 }))
 
 vi.mock("../handle-icon", () => ({
@@ -29,7 +39,7 @@ vi.mock("../handle-icon", () => ({
 }))
 
 vi.mock("../base-node", () => ({
-  BaseNode: ({ children, label, category, credits, id }: any) => (
+  BaseNode: ({ children, label, category, credits, id }: ComponentProps<typeof BaseNodeModule.BaseNode>) => (
     <div
       data-testid="base-node"
       data-label={label}
@@ -48,7 +58,7 @@ vi.mock("../base-node", () => ({
 // strip can never crash this test at import.
 vi.mock("lucide-react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("lucide-react")>()
-  const I = (p: any) => <span data-testid="mock-icon" {...p} />
+  const I = (p: Record<string, unknown>) => <span data-testid="mock-icon" {...p} />
   return {
     ...actual,
     List: I, Palette: I, Brush: I, Cpu: I, Hash: I, Clock: I,
@@ -65,21 +75,20 @@ vi.mock("lucide-react", async (importOriginal) => {
 
 vi.mock("@/hooks/use-workflow-store", () => ({
   EXECUTION_DATA_KEYS: new Set(["executionStatus"]),
-  useWorkflowStore: Object.assign(
-    (selector: any) =>
-      selector({
-        updateNodeData: () => {},
-        runSingleNode: () => {},
-        runFromHere: () => {},
-        selectNode: () => {},
-        duplicateNode: () => {},
-        newNodeIds: new Set(),
-        clearNewNode: () => {},
-        nodes: [],
-        edges: [],
-        loadGeneration: 0,
-      }),
-    { getState: () => ({ nodes: [], edges: [] }) },
+  useWorkflowStore: workflowStoreSplit(
+    {
+      updateNodeData: () => {},
+      runSingleNode: () => {},
+      runFromHere: () => {},
+      selectNode: () => {},
+      duplicateNode: () => {},
+      newNodeIds: new Set<string>(),
+      clearNewNode: () => {},
+      nodes: [],
+      edges: [],
+      loadGeneration: 0,
+    },
+    { nodes: [], edges: [] },
   ),
 }))
 
@@ -89,8 +98,8 @@ vi.mock("@/hooks/use-http-credentials", () => ({
   useHttpCredentials: () => ({ credentials: [], loading: false, error: null, refresh: () => {} }),
 }))
 vi.mock("../run-node-button", () => ({
-  RunNodeButton: (props: any) => (
-    <div data-testid="run-node-button" data-credits={props.credits} />
+  RunNodeButton: ({ credits }: ComponentProps<typeof RunNodeButtonModule.RunNodeButton>) => (
+    <div data-testid="run-node-button" data-credits={credits} />
   ),
 }))
 
@@ -138,8 +147,10 @@ import { SplitTextNode } from "../split-text-node"
 
 interface SimpleNodeTestConfig {
   name: string
-  Component: React.ComponentType<any>
-  defaultData: Record<string, unknown>
+  Component: ComponentType<NodeProps>
+  /** The node type the canvas registers `Component` under. */
+  nodeType: SceneNodeType
+  defaultData: { label: string } & Record<string, unknown>
   expectedCategory: string
   expectedCredits: number
   contentAssertion?: { text: string }
@@ -150,6 +161,7 @@ const SIMPLE_NODES: SimpleNodeTestConfig[] = [
   {
     name: "ToneNode",
     Component: ToneNode,
+    nodeType: "tone",
     expectedCategory: "parameter",
     expectedCredits: 0,
     defaultData: { label: "Tone", tone: "cinematic" },
@@ -159,6 +171,7 @@ const SIMPLE_NODES: SimpleNodeTestConfig[] = [
   {
     name: "StyleGuideNode",
     Component: StyleGuideNode,
+    nodeType: "style-guide",
     expectedCategory: "parameter",
     expectedCredits: 0,
     defaultData: { label: "Style Guide", text: "dark moody" },
@@ -168,6 +181,7 @@ const SIMPLE_NODES: SimpleNodeTestConfig[] = [
   {
     name: "ProviderNode",
     Component: ProviderNode,
+    nodeType: "provider",
     expectedCategory: "parameter",
     expectedCredits: 0,
     defaultData: { label: "Provider", provider: "seedance-2", category: "video" },
@@ -178,6 +192,7 @@ const SIMPLE_NODES: SimpleNodeTestConfig[] = [
   {
     name: "SceneCountNode",
     Component: SceneCountNode,
+    nodeType: "scene-count",
     expectedCategory: "parameter",
     expectedCredits: 0,
     defaultData: { label: "Scene Count", count: 5 },
@@ -186,6 +201,7 @@ const SIMPLE_NODES: SimpleNodeTestConfig[] = [
   {
     name: "DurationNode",
     Component: DurationNode,
+    nodeType: "duration",
     expectedCategory: "parameter",
     expectedCredits: 0,
     defaultData: { label: "Duration", seconds: 30 },
@@ -194,6 +210,7 @@ const SIMPLE_NODES: SimpleNodeTestConfig[] = [
   {
     name: "AspectRatioNode",
     Component: AspectRatioNode,
+    nodeType: "aspect-ratio",
     expectedCategory: "parameter",
     expectedCredits: 0,
     defaultData: { label: "Aspect Ratio", ratio: "16:9" },
@@ -202,6 +219,7 @@ const SIMPLE_NODES: SimpleNodeTestConfig[] = [
   {
     name: "MotionNode",
     Component: MotionNode,
+    nodeType: "motion",
     expectedCategory: "parameter",
     expectedCredits: 0,
     defaultData: { label: "Motion", motion: "smooth" },
@@ -210,6 +228,7 @@ const SIMPLE_NODES: SimpleNodeTestConfig[] = [
   {
     name: "CameraMotionNode",
     Component: CameraMotionNode,
+    nodeType: "camera-motion",
     expectedCategory: "parameter",
     expectedCredits: 0,
     defaultData: { label: "Camera Motion", cameraMotion: "pan-left" },
@@ -218,6 +237,7 @@ const SIMPLE_NODES: SimpleNodeTestConfig[] = [
   {
     name: "FramingNode",
     Component: FramingNode,
+    nodeType: "framing",
     expectedCategory: "parameter",
     expectedCredits: 0,
     defaultData: { label: "Framing", shotSize: "medium-shot" },
@@ -226,6 +246,7 @@ const SIMPLE_NODES: SimpleNodeTestConfig[] = [
   {
     name: "LensNode",
     Component: LensNode,
+    nodeType: "lens",
     expectedCategory: "parameter",
     expectedCredits: 0,
     defaultData: { label: "Lens", lens: "normal-50mm" },
@@ -234,6 +255,7 @@ const SIMPLE_NODES: SimpleNodeTestConfig[] = [
   {
     name: "CameraFormatNode",
     Component: CameraFormatNode,
+    nodeType: "camera-format",
     expectedCategory: "parameter",
     expectedCredits: 0,
     defaultData: { label: "Camera / Film Stock", cameraFormat: "35mm-film" },
@@ -242,6 +264,7 @@ const SIMPLE_NODES: SimpleNodeTestConfig[] = [
   {
     name: "LightingNode",
     Component: LightingNode,
+    nodeType: "lighting",
     expectedCategory: "parameter",
     expectedCredits: 0,
     defaultData: { label: "Lighting", timeOfDay: "noon" },
@@ -250,6 +273,7 @@ const SIMPLE_NODES: SimpleNodeTestConfig[] = [
   {
     name: "ColorLookNode",
     Component: ColorLookNode,
+    nodeType: "color-look",
     expectedCategory: "parameter",
     expectedCredits: 0,
     defaultData: { label: "Color / Look", colorLook: "warm" },
@@ -258,6 +282,7 @@ const SIMPLE_NODES: SimpleNodeTestConfig[] = [
   {
     name: "AtmosphereNode",
     Component: AtmosphereNode,
+    nodeType: "atmosphere",
     expectedCategory: "parameter",
     expectedCredits: 0,
     defaultData: { label: "Atmosphere", atmosphere: "clear" },
@@ -266,6 +291,7 @@ const SIMPLE_NODES: SimpleNodeTestConfig[] = [
   {
     name: "TemporalNode",
     Component: TemporalNode,
+    nodeType: "temporal",
     expectedCategory: "parameter",
     expectedCredits: 0,
     defaultData: { label: "Temporal", temporalSpeed: "real-time" },
@@ -274,6 +300,7 @@ const SIMPLE_NODES: SimpleNodeTestConfig[] = [
   {
     name: "QACheckNode",
     Component: QACheckNode,
+    nodeType: "qa-check",
     expectedCategory: "ai",
     expectedCredits: 1,
     defaultData: { label: "QA Check", checkType: "quality", provider: "claude" },
@@ -282,6 +309,7 @@ const SIMPLE_NODES: SimpleNodeTestConfig[] = [
   {
     name: "RSSFeedNode",
     Component: RSSFeedNode,
+    nodeType: "rss-feed",
     expectedCategory: "input",
     expectedCredits: 0,
     defaultData: { label: "RSS Feed", feedUrl: "https://example.com/feed" },
@@ -291,6 +319,7 @@ const SIMPLE_NODES: SimpleNodeTestConfig[] = [
   {
     name: "WebhookOutputNode",
     Component: WebhookOutputNode,
+    nodeType: "webhook-output",
     expectedCategory: "output",
     expectedCredits: 0,
     defaultData: { label: "Webhook Output", url: "https://example.com/hook", params: [] },
@@ -300,6 +329,7 @@ const SIMPLE_NODES: SimpleNodeTestConfig[] = [
   {
     name: "SaveToStorageNode",
     Component: SaveToStorageNode,
+    nodeType: "save-to-storage",
     expectedCategory: "output",
     expectedCredits: 0,
     defaultData: { label: "Save to Storage", format: "mp4", quality: "high" },
@@ -308,6 +338,7 @@ const SIMPLE_NODES: SimpleNodeTestConfig[] = [
   {
     name: "SplitTextNode",
     Component: SplitTextNode,
+    nodeType: "split-text",
     expectedCategory: "processing",
     expectedCredits: 0,
     defaultData: { label: "Split Text" },
@@ -319,12 +350,13 @@ const SIMPLE_NODES: SimpleNodeTestConfig[] = [
 // ---------------------------------------------------------------------------
 
 function renderNode(
-  Component: React.ComponentType<any>,
+  Component: ComponentType<NodeProps>,
+  nodeType: SceneNodeType,
   data: Record<string, unknown>,
-  overrides: Record<string, unknown> = {},
+  overrides: Partial<NodeProps> = {},
 ) {
   return render(
-    <Component id="node-1" data={data} selected={false} {...overrides} />,
+    <Component {...nodeProps({ id: "node-1", type: nodeType, data, selected: false, ...overrides })} />,
   )
 }
 
@@ -334,22 +366,22 @@ function renderNode(
 
 describe.each(SIMPLE_NODES)(
   "$name",
-  ({ Component, defaultData, expectedCategory, expectedCredits, contentAssertion, placeholderAssertion }) => {
+  ({ Component, nodeType, defaultData, expectedCategory, expectedCredits, contentAssertion, placeholderAssertion }) => {
     it("renders without crashing", () => {
-      renderNode(Component, defaultData)
+      renderNode(Component, nodeType, defaultData)
       expect(screen.getByTestId("base-node")).toBeInTheDocument()
     })
 
     it("passes correct label to BaseNode", () => {
-      renderNode(Component, defaultData)
+      renderNode(Component, nodeType, defaultData)
       expect(screen.getByTestId("base-node")).toHaveAttribute(
         "data-label",
-        defaultData.label as string,
+        defaultData.label,
       )
     })
 
     it("passes correct category to BaseNode", () => {
-      renderNode(Component, defaultData)
+      renderNode(Component, nodeType, defaultData)
       expect(screen.getByTestId("base-node")).toHaveAttribute(
         "data-category",
         expectedCategory,
@@ -357,7 +389,7 @@ describe.each(SIMPLE_NODES)(
     })
 
     it("passes correct credits to BaseNode", () => {
-      renderNode(Component, defaultData)
+      renderNode(Component, nodeType, defaultData)
       expect(screen.getByTestId("base-node")).toHaveAttribute(
         "data-credits",
         String(expectedCredits),
@@ -366,7 +398,7 @@ describe.each(SIMPLE_NODES)(
 
     if (contentAssertion) {
       it("shows expected content", () => {
-        renderNode(Component, defaultData)
+        renderNode(Component, nodeType, defaultData)
         expect(screen.getByText(contentAssertion.text)).toBeInTheDocument()
       })
     }
@@ -375,7 +407,7 @@ describe.each(SIMPLE_NODES)(
       it("shows placeholder when value is empty", () => {
         // Create data with empty/missing values to trigger placeholder
         const emptyData: Record<string, unknown> = { label: defaultData.label }
-        renderNode(Component, emptyData)
+        renderNode(Component, nodeType, emptyData)
         expect(screen.getByText(placeholderAssertion.text)).toBeInTheDocument()
       })
     }

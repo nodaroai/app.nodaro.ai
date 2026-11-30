@@ -16,13 +16,17 @@ import { isValidWorkflowConnection } from "@/lib/connection-validation"
 import { isValidLoopColumnConnection } from "@/lib/data-handles"
 import { extractNodeOutput } from "../execution-graph"
 import { initialEdgeData } from "@/lib/initial-edge-data"
+import type { OutputMode } from "@nodaro/shared/workflow"
+import type { SceneNodeType, WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { workflowNode } from "@/test-utils/typed-mocks"
 
 const V = ["https://cdn/v0.mp4", "https://cdn/v1.mp4", "https://cdn/v2.mp4"]
 const A = ["https://cdn/a0.mp3", "https://cdn/a1.mp3", "https://cdn/a2.mp3"]
 
-const node = (id: string, type: string, data: Record<string, unknown> = {}): any =>
-  ({ id, type, position: { x: 0, y: 0 }, data: { label: id, ...data } })
-const edge = (source: string, target: string, sourceHandle: string, targetHandle: string, outputMode?: string): any =>
+/** A node labelled with its id. */
+const node = (id: string, type: SceneNodeType, data: Record<string, unknown> = {}): WorkflowNode =>
+  workflowNode(id, type, { label: id, ...data })
+const edge = (source: string, target: string, sourceHandle: string, targetHandle: string, outputMode?: OutputMode): WorkflowEdge =>
   ({ id: `${source}->${target}:${sourceHandle}`, source, target, sourceHandle, targetHandle, ...(outputMode ? { data: { outputMode } } : {}) })
 
 const split = (data: Record<string, unknown> = {}) =>

@@ -58,9 +58,9 @@ const mockRunLocationGeneration = vi.fn()
 const mockPollJobWithNodeUpdate = vi.fn()
 const mockVoiceRemixApi = vi.fn()
 const mockVoiceDesignApi = vi.fn()
-let mockNodes: any[] = []
-let mockEdges: any[] = []
-let mockCharacterDefinitions: any[] = []
+let mockNodes: WorkflowNode[] = []
+let mockEdges: WorkflowEdge[] = []
+let mockCharacterDefinitions: CharacterDefinition[] = []
 
 // ---------------------------------------------------------------------------
 // Mocks (mirrors execute-node.test.ts — kept minimal but structurally identical)
@@ -212,36 +212,19 @@ import {
   renderStructuredFields,
 } from "@nodaro/prompts/prompt-builder"
 import { buildNodeRefMap } from "@/lib/node-refs"
+import type { CharacterDefinition, SceneNodeType, WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { workflowNode } from "@/test-utils/typed-mocks"
+import { executionContext } from "@/test-utils/typed-mocks-workflow-editor"
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-function makeCtx(overrides: any = {}) {
-  return {
-    userId: "u1",
-    projectId: "p1",
-    trackInterval: (i: any) => i,
-    untrackInterval: vi.fn(),
-    save: vi.fn(),
-    setIsRunning: vi.fn(),
-    isWorkflowStale: () => false,
-    isStorageError: () => false,
-    setShowStorageExceeded: vi.fn(),
-    setStorageExceededData: vi.fn(),
-    setShowInsufficientCredits: vi.fn(),
-    ...overrides,
-  } as any
-}
+const makeCtx = executionContext
 
 /** Consumer node id is fixed to "n1" so edges + refMap line up with the graph. */
-function makeNode(type: string, data: any = {}) {
-  return {
-    id: "n1",
-    type,
-    position: { x: 0, y: 0 },
-    data: { label: type, ...data },
-  } as any
+function makeNode(type: SceneNodeType, data: Record<string, unknown> = {}): WorkflowNode {
+  return workflowNode("n1", type, data)
 }
 
 /**
@@ -250,7 +233,7 @@ function makeNode(type: string, data: any = {}) {
  * (identical to execute-node.ts:845). Building it here from the test graph
  * guarantees both sides see the same ref map.
  */
-function assemblerArgs(node: any) {
+function assemblerArgs(node: WorkflowNode) {
   return {
     node,
     nodes: mockNodes,
@@ -296,7 +279,7 @@ describe("preview↔run parity — video", () => {
     // forces a non-empty hint without depending on catalog ids (drift-proof —
     // both run + assembler read the same node, so the exact hint is irrelevant
     // to the equality; it only needs to EXERCISE the fold).
-    const personNode = {
+    const personNode: WorkflowNode = {
       id: "cine-person",
       type: "person",
       position: { x: 0, y: 0 },
@@ -320,7 +303,7 @@ describe("preview↔run parity — video", () => {
     mockResolveNodeInputs.mockReturnValue({ imageUrl: "http://frame.png" })
     mockRunVideoGeneration.mockResolvedValue(undefined)
 
-    await executeNode(i2vNode as any, makeCtx())
+    await executeNode(i2vNode, makeCtx())
 
     // runVideoGeneration(node.id, startFrame, ctx, endFrame, audio, provider,
     //   generateAudio, duration, prompt@8, …) — prompt is positional arg 8.
@@ -341,7 +324,7 @@ describe("preview↔run parity — video", () => {
     // Consumer: text-to-video with a typed prompt @-mentioning a wired Character.
     // `resolveVideoPromptMentions` (shared by run + assembler) resolves the
     // mention + attaches the variant; the resolved prompt text is what we pin.
-    const kiraNode = {
+    const kiraNode: WorkflowNode = {
       id: "char-kira",
       type: "character",
       position: { x: 0, y: 0 },
@@ -367,7 +350,7 @@ describe("preview↔run parity — video", () => {
     mockResolveNodeInputs.mockReturnValue({}) // no wired prompt
     mockRunTextToVideoGeneration.mockResolvedValue(undefined)
 
-    await executeNode(t2vNode as any, makeCtx())
+    await executeNode(t2vNode, makeCtx())
 
     // runTextToVideoGeneration(node.id, prompt@1, ctx, provider, options, idem).
     expect(mockRunTextToVideoGeneration).toHaveBeenCalledTimes(1)
@@ -385,7 +368,7 @@ describe("preview↔run parity — video", () => {
     // Variant: no @-mention → the wired Character contributes a canonical
     // fallback directive block. Both run + assembler build it via the shared
     // resolveVideoPromptMentions, so they must still match byte-for-byte.
-    const kiraNode = {
+    const kiraNode: WorkflowNode = {
       id: "char-kira",
       type: "character",
       position: { x: 0, y: 0 },
@@ -411,7 +394,7 @@ describe("preview↔run parity — video", () => {
     mockResolveNodeInputs.mockReturnValue({})
     mockRunTextToVideoGeneration.mockResolvedValue(undefined)
 
-    await executeNode(t2vNode as any, makeCtx())
+    await executeNode(t2vNode, makeCtx())
 
     const runPrompt = mockRunTextToVideoGeneration.mock.calls[0][1] as string
     const previewPrompt = assembleVideoPrompt("text-to-video", assemblerArgs(t2vNode))
@@ -424,7 +407,7 @@ describe("preview↔run parity — video", () => {
   // ── Task 3.3: the RUN path resolves {image:N} → @image_N for ref-capable
   // providers, exactly as the PREVIEW (assembleVideoPrompt) does (Task 3.2). ──
   /** A plain upstream image source wired to the consumer's `references` handle. */
-  function refImageNode() {
+  function refImageNode(): WorkflowNode {
     return {
       id: "ref-img",
       type: "upload-image",
@@ -450,7 +433,7 @@ describe("preview↔run parity — video", () => {
     mockResolveNodeInputs.mockReturnValue({ imageUrl: "http://frame.png" })
     mockRunVideoGeneration.mockResolvedValue(undefined)
 
-    await executeNode(i2vNode as any, makeCtx())
+    await executeNode(i2vNode, makeCtx())
 
     expect(mockRunVideoGeneration).toHaveBeenCalledTimes(1)
     const runPrompt = mockRunVideoGeneration.mock.calls[0][8] as string
@@ -475,7 +458,7 @@ describe("preview↔run parity — video", () => {
     mockResolveNodeInputs.mockReturnValue({ imageUrl: "http://frame.png" })
     mockRunVideoGeneration.mockResolvedValue(undefined)
 
-    await executeNode(i2vNode as any, makeCtx())
+    await executeNode(i2vNode, makeCtx())
 
     const runPrompt = mockRunVideoGeneration.mock.calls[0][8] as string
     const previewPrompt = assembleVideoPrompt("image-to-video", assemblerArgs(i2vNode))
@@ -497,7 +480,7 @@ describe("preview↔run parity — video", () => {
     mockResolveNodeInputs.mockReturnValue({})
     mockRunTextToVideoGeneration.mockResolvedValue(undefined)
 
-    await executeNode(t2vNode as any, makeCtx())
+    await executeNode(t2vNode, makeCtx())
 
     expect(mockRunTextToVideoGeneration).toHaveBeenCalledTimes(1)
     const runPrompt = mockRunTextToVideoGeneration.mock.calls[0][1] as string
@@ -529,7 +512,7 @@ describe("preview↔run parity — video", () => {
     mockResolveNodeInputs.mockReturnValue({})
     mockRunTextToVideoGeneration.mockResolvedValue(undefined)
 
-    await executeNode(genVidNode as any, makeCtx())
+    await executeNode(genVidNode, makeCtx())
 
     expect(mockRunTextToVideoGeneration).toHaveBeenCalledTimes(1)
     const runPrompt = mockRunTextToVideoGeneration.mock.calls[0][1] as string
@@ -558,7 +541,7 @@ describe("preview↔run parity — video", () => {
     mockResolveNodeInputs.mockReturnValue({})
     mockRunTextToVideoGeneration.mockResolvedValue(undefined)
 
-    await executeNode(genVidNode as any, makeCtx())
+    await executeNode(genVidNode, makeCtx())
 
     expect(mockRunTextToVideoGeneration).toHaveBeenCalledTimes(1)
     const runPrompt = mockRunTextToVideoGeneration.mock.calls[0][1] as string
@@ -580,7 +563,7 @@ describe("preview↔run parity — video", () => {
     mockResolveNodeInputs.mockReturnValue({})
     mockRunTextToVideoGeneration.mockResolvedValue(undefined)
 
-    await executeNode(t2vNode as any, makeCtx())
+    await executeNode(t2vNode, makeCtx())
 
     const runPrompt = mockRunTextToVideoGeneration.mock.calls[0][1] as string
     expect(runPrompt).not.toContain("motion")
@@ -591,7 +574,7 @@ describe("preview↔run parity — video", () => {
     // A wired START frame flips the unified node to image-to-video — this case
     // guards the mode detection, not just token resolution (the node's own
     // Motion folds in both modes, see (h2)).
-    const frameNode = { id: "frame-img", type: "upload-image", position: { x: 0, y: 0 }, data: { label: "Frame" } }
+    const frameNode: WorkflowNode = { id: "frame-img", type: "upload-image", position: { x: 0, y: 0 }, data: { label: "Frame" } }
     const genVidNode = makeNode("generate-video", {
       prompt: "circle {image:1:object}",
       provider: "seedance-2",
@@ -607,7 +590,7 @@ describe("preview↔run parity — video", () => {
     mockResolveNodeInputs.mockReturnValue({ startFrameUrl: "http://frame.png" })
     mockRunVideoGeneration.mockResolvedValue(undefined)
 
-    await executeNode(genVidNode as any, makeCtx())
+    await executeNode(genVidNode, makeCtx())
 
     expect(mockRunVideoGeneration).toHaveBeenCalledTimes(1)
     const runPrompt = mockRunVideoGeneration.mock.calls[0][8] as string
@@ -626,7 +609,7 @@ describe("preview↔run parity — video", () => {
     // resolveGenerateVideoMode — and this case is what fails if only one of them
     // learns the family: the run would fold the motion hint while the preview
     // composed it as t2v (or vice versa).
-    const srcClip = { id: "src-clip", type: "upload-video", position: { x: 0, y: 0 }, data: { label: "Clip" } }
+    const srcClip: WorkflowNode = { id: "src-clip", type: "upload-video", position: { x: 0, y: 0 }, data: { label: "Clip" } }
     const genVidNode = makeNode("generate-video", {
       prompt: "circle {image:1:object}",
       provider: "gemini-omni-flash",
@@ -646,7 +629,7 @@ describe("preview↔run parity — video", () => {
     })
     mockRunVideoGeneration.mockResolvedValue(undefined)
 
-    await executeNode(genVidNode as any, makeCtx())
+    await executeNode(genVidNode, makeCtx())
 
     expect(mockRunTextToVideoGeneration).not.toHaveBeenCalled()
     expect(mockRunVideoGeneration).toHaveBeenCalledTimes(1)
@@ -661,7 +644,7 @@ describe("preview↔run parity — video", () => {
   // location) auto-attaches and is referenceable via {image:N}, identically in
   // preview and run. ──
   it("(j) text-to-video: an OBJECT on the Assets handle resolves to @image_1 in BOTH preview and run", async () => {
-    const objNode = {
+    const objNode: WorkflowNode = {
       id: "obj-1",
       type: "object",
       position: { x: 0, y: 0 },
@@ -678,7 +661,7 @@ describe("preview↔run parity — video", () => {
     mockResolveNodeInputs.mockReturnValue({})
     mockRunTextToVideoGeneration.mockResolvedValue(undefined)
 
-    await executeNode(t2vNode as any, makeCtx())
+    await executeNode(t2vNode, makeCtx())
 
     expect(mockRunTextToVideoGeneration).toHaveBeenCalledTimes(1)
     const runPrompt = mockRunTextToVideoGeneration.mock.calls[0][1] as string
@@ -694,10 +677,10 @@ describe("preview↔run parity — video", () => {
   // video wording ends a sentence, so the hint list must join the way the run
   // joins it (`appendPromptHints`): no comma after the style's closing period.
   const styleThenPerson = () => {
-    const styleNode = { id: "cine-style", type: "style", position: { x: 0, y: 0 }, data: { label: "Style", style: "low-poly" } }
-    const personNode = { id: "cine-person", type: "person", position: { x: 0, y: 0 }, data: { label: "Person", preText: "a weathered fisherman" } }
+    const styleNode: WorkflowNode = { id: "cine-style", type: "style", position: { x: 0, y: 0 }, data: { label: "Style", style: "low-poly" } }
+    const personNode: WorkflowNode = { id: "cine-person", type: "person", position: { x: 0, y: 0 }, data: { label: "Person", preText: "a weathered fisherman" } }
     // The Style node's edge first, so its wording is followed by another hint.
-    const edges = [
+    const edges: WorkflowEdge[] = [
       { id: "e1", source: "cine-style", target: "n1", targetHandle: "look" },
       { id: "e2", source: "cine-person", target: "n1", targetHandle: "look" },
     ]
@@ -776,7 +759,7 @@ describe("preview↔run parity — video", () => {
       mockRunVideoGeneration.mockResolvedValue(undefined)
       mockRunTextToVideoGeneration.mockResolvedValue(undefined)
 
-      await executeNode(genVidNode as any, makeCtx())
+      await executeNode(genVidNode, makeCtx())
 
       const runPrompt = opts.startFrame
         ? (mockRunVideoGeneration.mock.calls[0][8] as string)
@@ -850,7 +833,7 @@ describe("preview↔run parity — video", () => {
       // The fold must land on the prompt BODY — folding after the resolver would
       // push the look description past the identity directives, a worse version
       // of the bug the stored-ids channel exists to fix.
-      const objNode = {
+      const objNode: WorkflowNode = {
         id: "obj-1",
         type: "object",
         position: { x: 0, y: 0 },
@@ -868,7 +851,7 @@ describe("preview↔run parity — video", () => {
       mockResolveNodeInputs.mockReturnValue({})
       mockRunTextToVideoGeneration.mockResolvedValue(undefined)
 
-      await executeNode(genVidNode as any, makeCtx())
+      await executeNode(genVidNode, makeCtx())
 
       const runPrompt = mockRunTextToVideoGeneration.mock.calls[0][1] as string
       const term = getCameraMotionTerm(CAMERA_MOTION)
@@ -879,7 +862,7 @@ describe("preview↔run parity — video", () => {
     })
 
     it("(o) is ADDITIVE to a wired cinematography source — wired hint first, stored second", async () => {
-      const personNode = {
+      const personNode: WorkflowNode = {
         id: "cine-person",
         type: "person",
         position: { x: 0, y: 0 },
@@ -895,7 +878,7 @@ describe("preview↔run parity — video", () => {
       mockResolveNodeInputs.mockReturnValue({})
       mockRunTextToVideoGeneration.mockResolvedValue(undefined)
 
-      await executeNode(genVidNode as any, makeCtx())
+      await executeNode(genVidNode, makeCtx())
 
       const runPrompt = mockRunTextToVideoGeneration.mock.calls[0][1] as string
       const term = getCameraMotionTerm(CAMERA_MOTION)
@@ -916,7 +899,7 @@ describe("preview↔run parity — audio", () => {
     // node on the `audio-style` handle (a real audio-style source
     // collectAudioStyleHints folds in). `preText` forces a non-empty genre hint
     // without depending on catalog ids.
-    const genreNode = {
+    const genreNode: WorkflowNode = {
       id: "genre-1",
       type: "music-genre",
       position: { x: 0, y: 0 },
@@ -936,11 +919,11 @@ describe("preview↔run parity — audio", () => {
     ]
     mockResolveNodeInputs.mockReturnValue({}) // no wired prompt
 
-    await executeNode(musicNode as any, makeCtx())
+    await executeNode(musicNode, makeCtx())
 
     // generateMusicApi(finalPrompt@0, provider, duration, genre, mood, …).
     expect(generateMusicApi).toHaveBeenCalledTimes(1)
-    const runPrompt = (generateMusicApi as any).mock.calls[0][0] as string
+    const runPrompt = vi.mocked(generateMusicApi).mock.calls[0][0] as string
 
     const previewPrompt = assembleAudioPrompt("generate-music", assemblerArgs(musicNode))
 
@@ -957,7 +940,7 @@ describe("preview↔run parity — audio", () => {
     // voice-design accepts (music sources are rejected). The handler folds the
     // style into `finalVoiceDescription`, which it passes as voiceDesignApi's
     // SECOND positional arg.
-    const voiceCharNode = {
+    const voiceCharNode: WorkflowNode = {
       id: "voice-1",
       type: "voice-character",
       position: { x: 0, y: 0 },
@@ -976,7 +959,7 @@ describe("preview↔run parity — audio", () => {
     ]
     mockResolveNodeInputs.mockReturnValue({}) // designText falls back to data.text
 
-    await executeNode(vdNode as any, makeCtx())
+    await executeNode(vdNode, makeCtx())
 
     // voiceDesignApi(designText@0, finalVoiceDescription@1, options, userId).
     expect(mockVoiceDesignApi).toHaveBeenCalledTimes(1)
@@ -1002,7 +985,7 @@ describe("preview↔run parity — suno", () => {
     // preview call the SAME shared `assembleSunoInput`; this guards that they feed
     // it the same inputs (node + graph + refMap-resolved prompt/lyrics). Typed
     // style/title/lyrics auto-engage custom mode → the picker hint folds into STYLE.
-    const genreNode = {
+    const genreNode: WorkflowNode = {
       id: "genre-1",
       type: "music-genre",
       position: { x: 0, y: 0 },
@@ -1023,18 +1006,18 @@ describe("preview↔run parity — suno", () => {
     ]
     mockResolveNodeInputs.mockReturnValue({}) // no wired prompt / persona
 
-    return executeNode(sunoNode as any, makeCtx()).then(() => {
+    return executeNode(sunoNode, makeCtx()).then(() => {
       // sunoGenerateApi({ ...assembleSunoResult, userId }) — capture arg 0.
       expect(sunoGenerateApi).toHaveBeenCalledTimes(1)
-      const runArg = (sunoGenerateApi as any).mock.calls[0][0] as Record<string, unknown>
+      const runArg = vi.mocked(sunoGenerateApi).mock.calls[0][0] as Record<string, unknown>
       // Strip the caller-only `userId` (the preview has no user context).
       const { userId: _userId, ...runResult } = runArg
 
       const previewResult = assembleSunoPreview({
         node: sunoNode,
-        nodes: mockNodes as any,
-        edges: mockEdges as any,
-        refMap: buildNodeRefMap("n1", mockNodes as any, mockEdges as any),
+        nodes: mockNodes,
+        edges: mockEdges,
+        refMap: buildNodeRefMap("n1", mockNodes, mockEdges),
       })
 
       // Sanity: custom mode engaged, the typed prompt is preserved, and the
@@ -1063,7 +1046,7 @@ describe("preview↔run parity — suno", () => {
     // node type, so BOTH the run's and the preview's resolveFieldMappings source
     // its value via the shared `getParameterValue` (reads `data.text`) — the exact
     // same path, which is the whole point of reusing the run's FE wrapper.
-    const txtNode = {
+    const txtNode: WorkflowNode = {
       id: "txt-1",
       type: "text-prompt",
       position: { x: 0, y: 0 },
@@ -1076,16 +1059,16 @@ describe("preview↔run parity — suno", () => {
     mockEdges = [{ id: "e1", source: "txt-1", target: "n1", targetHandle: "field-style" }]
     mockResolveNodeInputs.mockReturnValue({}) // no wired prompt / persona
 
-    return executeNode(sunoNode as any, makeCtx()).then(() => {
+    return executeNode(sunoNode, makeCtx()).then(() => {
       expect(sunoGenerateApi).toHaveBeenCalledTimes(1)
-      const runArg = (sunoGenerateApi as any).mock.calls[0][0] as Record<string, unknown>
+      const runArg = vi.mocked(sunoGenerateApi).mock.calls[0][0] as Record<string, unknown>
       const { userId: _userId, ...runResult } = runArg
 
       const previewResult = assembleSunoPreview({
-        node: sunoNode as any,
-        nodes: mockNodes as any,
-        edges: mockEdges as any,
-        refMap: buildNodeRefMap("n1", mockNodes as any, mockEdges as any),
+        node: sunoNode,
+        nodes: mockNodes,
+        edges: mockEdges,
+        refMap: buildNodeRefMap("n1", mockNodes, mockEdges),
       })
 
       // The wired style surfaces in the preview (was undefined before the fix) …
@@ -1106,7 +1089,7 @@ describe("preview↔run parity — suno", () => {
 // ===========================================================================
 
 describe("unnamed Character nodes — the editor's Run names them as the workflow run does", () => {
-  function character(id: string, extra: Record<string, unknown> = {}) {
+  function character(id: string, extra: Record<string, unknown> = {}): WorkflowNode {
     return {
       id,
       type: "character",
@@ -1129,7 +1112,7 @@ describe("unnamed Character nodes — the editor's Run names them as the workflo
     mockEdges = chars.map((c) => wire(c.id))
     mockResolveNodeInputs.mockReturnValue({})
     mockRunTextToVideoGeneration.mockResolvedValue(undefined)
-    await executeNode(node as any, makeCtx())
+    await executeNode(node, makeCtx())
     expect(mockRunTextToVideoGeneration).toHaveBeenCalledTimes(1)
     const [, prompt, , , options] = mockRunTextToVideoGeneration.mock.calls[0] as [string, string, unknown, string, { characterReferences?: Array<{ name: string; imageUrl: string }> }]
     return { node, prompt, subjects: options.characterReferences ?? [] }
@@ -1169,7 +1152,7 @@ describe("unnamed Character nodes — the editor's Run names them as the workflo
     // What the editor's resolver hands a Character's wire: its portrait.
     mockResolveNodeInputs.mockReturnValue({ referenceImageUrls: chars.map((c) => c.data.sourceImageUrl) })
     mockRunImageGeneration.mockResolvedValue(undefined)
-    await executeNode(node as any, makeCtx())
+    await executeNode(node, makeCtx())
     expect(mockRunImageGeneration).toHaveBeenCalledTimes(1)
     const [, prompt, , refs] = mockRunImageGeneration.mock.calls[0] as [string, string, unknown, string[]]
     return { prompt, refs }
@@ -1202,7 +1185,7 @@ describe("unnamed Character nodes — the editor's Run names them as the workflo
       mockEdges = [wire("u1")]
       mockResolveNodeInputs.mockReturnValue({ referenceImageUrls: ["http://u1/result.png"] })
       mockRunImageGeneration.mockResolvedValue(undefined)
-      await executeNode(node as any, makeCtx())
+      await executeNode(node, makeCtx())
       const [, prompt, , refs] = mockRunImageGeneration.mock.calls[0] as [string, string, unknown, string[]]
       expect(refs).toEqual(["http://u1/result.png"])
       expect(prompt.match(/^- Image \d/gm)).toHaveLength(1)
@@ -1220,7 +1203,7 @@ describe("unnamed Character nodes — the editor's Run names them as the workflo
     mockEdges = [wire("u1")]
     mockResolveNodeInputs.mockReturnValue({})
     mockRunTextToVideoGeneration.mockResolvedValue(undefined)
-    await executeNode(one as any, makeCtx())
+    await executeNode(one, makeCtx())
     const resolved = mockRunTextToVideoGeneration.mock.calls[0][1] as string
     expect(resolved).not.toContain("@character-asset")
     expect(assembleVideoPrompt("generate-video", assemblerArgs(one))).toBe(resolved)
@@ -1228,7 +1211,7 @@ describe("unnamed Character nodes — the editor's Run names them as the workflo
     mockRunTextToVideoGeneration.mockClear()
     mockNodes = [character("u1"), character("u2"), one]
     mockEdges = [wire("u1"), wire("u2")]
-    await executeNode(one as any, makeCtx())
+    await executeNode(one, makeCtx())
     expect(mockRunTextToVideoGeneration.mock.calls[0][1] as string).toContain("@character-asset:1")
   })
 
@@ -1250,7 +1233,7 @@ describe("unnamed Character nodes — the editor's Run names them as the workflo
     mockResolveNodeInputs.mockReturnValue({})
     mockRunTextToVideoGeneration.mockClear()
     mockRunTextToVideoGeneration.mockResolvedValue(undefined)
-    await executeNode(node as any, makeCtx())
+    await executeNode(node, makeCtx())
     const options = mockRunTextToVideoGeneration.mock.calls[0]?.[4] as { characterReferences?: Array<Record<string, unknown>> } | undefined
     for (const ref of options?.characterReferences ?? []) expect(ref).not.toHaveProperty("videoUrl")
   })

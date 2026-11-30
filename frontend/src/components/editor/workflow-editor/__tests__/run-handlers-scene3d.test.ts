@@ -77,7 +77,7 @@ vi.mock("../types", () => ({
   },
   MAX_CONSECUTIVE_POLL_FAILURES: 20,
   NODE_CREDIT_COSTS: { "generate-image": 1 } as Record<string, number>,
-  isExecutableNode: (n: any) =>
+  isExecutableNode: (n: WorkflowNode) =>
     new Set(["generate-image", "generate-3d-scene", "edit-3d-scene"]).has(n.type ?? ""),
 }))
 
@@ -107,7 +107,8 @@ vi.mock("../list-execution", () => ({
 // ---------------------------------------------------------------------------
 
 import { streamBackendExecution, teardownActiveWorkflowStream } from "../run-handlers"
-import type { ExecutionContext } from "../types"
+import type { WorkflowNode } from "@/types/nodes"
+import { executionContext } from "@/test-utils/typed-mocks-workflow-editor"
 
 function lastSseCallbacks(): {
   onNodeStatesChanged?: (s: Record<string, unknown>, m?: unknown) => void
@@ -117,23 +118,7 @@ function lastSseCallbacks(): {
   return calls[calls.length - 1]?.[1] ?? {}
 }
 
-function makeCtx(overrides: Partial<ExecutionContext> = {}): ExecutionContext {
-  return {
-    userId: "u1",
-    projectId: "p1",
-    trackInterval: (i) => i,
-    untrackInterval: vi.fn(),
-    save: vi.fn(),
-    setIsRunning: vi.fn(),
-    isWorkflowStale: () => false,
-    isStorageError: () => false,
-    setShowStorageExceeded: vi.fn(),
-    setStorageExceededData: vi.fn(),
-    setShowInsufficientCredits: vi.fn(),
-    setInsufficientCreditsData: vi.fn(),
-    ...overrides,
-  } as ExecutionContext
-}
+const makeCtx = executionContext
 
 const REV_A = "11111111-1111-4111-8111-111111111111"
 const REV_B = "22222222-2222-4222-8222-222222222222"

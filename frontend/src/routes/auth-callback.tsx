@@ -47,10 +47,6 @@ export default function AuthCallback() {
 
     const supabase = createClient()
 
-    // Set below. Cleared once the sign-in goes on: a full page load keeps this
-    // page mounted until the next document arrives, and the timeout must not
-    // send it to /login meanwhile.
-    let timeout: ReturnType<typeof setTimeout> | undefined
     let wentOn = false
 
     function onAuthSuccess(session: Session) {
@@ -106,8 +102,12 @@ export default function AuthCallback() {
 
     // Safety timeout: a code that has not become a session in 5 s will not.
     // Back to the sign-in page, which says the sign-in did not complete and
-    // keeps its destination for the next try.
-    timeout = setTimeout(() => {
+    // keeps its destination for the next try. Cleared once the sign-in goes
+    // on: a full page load keeps this page mounted until the next document
+    // arrives, and the timeout must not send it to /login meanwhile. The
+    // listener and getSession above both answer asynchronously, so neither
+    // reaches onAuthSuccess before this line has run.
+    const timeout = setTimeout(() => {
       if (isPopup) {
         window.close()
         return

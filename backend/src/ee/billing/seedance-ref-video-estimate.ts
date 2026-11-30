@@ -18,7 +18,7 @@ import {
   withWiredSettings,
 } from "@nodaro/shared/nodes"
 import { videoCharacterClipsBilledAsReferenceVideo, wiredCharacterSubjectClips } from "@nodaro/shared/video"
-import { seedanceFinalizeDraftQuote, type SeedanceFinalizeDraftOptions } from "@nodaro/render-rules"
+import { routedRunBillsReferenceVideoSeconds, seedanceFinalizeDraftQuote, type SeedanceFinalizeDraftOptions } from "@nodaro/render-rules"
 import type { ChargedPriceTable, EstimateEdge, EstimateNode } from "./credits.js"
 import { plannedSeedanceDraftFinalizePlan, seedance2RefVideoQuote } from "./seedance2-ref-video-quote.js"
 import { PriceNotConfiguredError } from "./credits.js"
@@ -78,11 +78,22 @@ export interface RefVideoEstimateRequest {
   videoTrim: { start: unknown; end: unknown }
 }
 
-/** The request `node` (already read through its Settings input) makes, or undefined when its price does not follow reference clips. */
+/**
+ * Which price a reading of a node's reference clips is for:
+ *  - `default`: the model's own price — read only where it follows reference
+ *    clips (`billsReferenceVideoSeconds`);
+ *  - `routed`: a routed run's price — read too for a model whose ROUTED run
+ *    bills its clips although its default price ignores them (MAGI-2,
+ *    `routedRunBillsReferenceVideoSeconds`, the shared routable list).
+ */
+export type RefVideoPricing = "default" | "routed"
+
+/** The request `node` (already read through its Settings input) makes, or undefined when its price (`pricing`) does not follow reference clips. */
 function refVideoEstimateRequest(
   node: EstimateNode,
   nodes: ReadonlyArray<EstimateNode>,
   edges: ReadonlyArray<EstimateEdge> | undefined,
+  pricing: RefVideoPricing,
 ): RefVideoEstimateRequest | undefined {
   const isGeneration = VIDEO_GENERATION_TYPES.has(node.type)
   if (!isGeneration && node.type !== "video-to-video") return undefined
@@ -134,7 +145,7 @@ function refVideoEstimateRequest(
     duration = VIDEO_DURATION_AUTO
     referenceTaskType = SEEDANCE_VIDEO_EDIT_TASK_TYPE
   }
-  if (!billsReferenceVideoSeconds(provider)) return undefined
+  if (!billsReferenceVideoSeconds(provider) && !(pricing === "routed" && routedRunBillsReferenceVideoSeconds(provider))) return undefined
   const byId = new Map(nodes.map((n) => [n.id, n]))
   return {
     provider, resolution, duration, draft: data.draft === true, referenceTaskType,
@@ -224,18 +235,21 @@ function activeResultUrl(data: Record<string, unknown> | undefined): string | un
  * estimate knows it, else undefined: the request's levers, the clips whose
  * length the estimate knows (`prices.uploadClipSec`, what the pre-pass
  * probed), and how many it does not (each the worst case). The one reading
- * of a node's clips every estimate of its run shares — its own price, and the
+ * of a node's clips every estimate of its run shares — its own price, the
  * price of a Seedance 2.5 HD finalize of the draft it makes
- * ({@link seedanceDraftFinalizeEstimateCredits}).
+ * ({@link seedanceDraftFinalizeEstimateCredits}), and (`pricing: "routed"`)
+ * its price on the alternate route, which bills the clips of every routable
+ * model.
  */
 export function seedanceRefVideoEstimateInput(
   node: EstimateNode,
   nodes: ReadonlyArray<EstimateNode>,
   edges: ReadonlyArray<EstimateEdge> | undefined,
   prices: Pick<ChargedPriceTable, "uploadClipSec">,
+  pricing: RefVideoPricing = "default",
 ): (Omit<RefVideoEstimateRequest, "clipSources" | "soundtrack"> & { durationsSec: number[]; unknownClips: number }) | undefined {
   const priced = withWiredSettings(node, nodes, edges) as EstimateNode
-  const request = refVideoEstimateRequest(priced, nodes, edges)
+  const request = refVideoEstimateRequest(priced, nodes, edges, pricing)
   if (!request) return undefined
   const durationsSec: number[] = []
   let unknownClips = 0
@@ -285,16 +299,19 @@ export function seedanceRefVideoEstimateCredits(
 }
 
 /**
- * The upstream nodes wired as reference clips of every Seedance
- * reference-video node in the graph — what the estimate's pre-pass probes
- * (`withUploadClipLengths` keeps only the uploads among them).
+ * The upstream nodes wired as reference clips of every reference-video node in
+ * the graph — what the estimate's pre-pass probes (`withUploadClipLengths`
+ * keeps only the uploads among them). Read as a routed run reads them, so a
+ * routable model whose default price ignores its clips (MAGI-2) has them
+ * measured too: the pre-pass cannot know which route a node takes, and a run
+ * on the default route simply does not price them.
  */
 export function refVideoClipSources(
   nodes: ReadonlyArray<EstimateNode>,
   edges: ReadonlyArray<EstimateEdge> | undefined,
 ): Array<EstimateNode | undefined> {
   return nodes.flatMap((node) => {
-    const request = refVideoEstimateRequest(withWiredSettings(node, nodes, edges) as EstimateNode, nodes, edges)
+    const request = refVideoEstimateRequest(withWiredSettings(node, nodes, edges) as EstimateNode, nodes, edges, "routed")
     return request ? [...request.clipSources, ...(request.soundtrack ? [request.soundtrack.source] : [])] : []
   })
 }

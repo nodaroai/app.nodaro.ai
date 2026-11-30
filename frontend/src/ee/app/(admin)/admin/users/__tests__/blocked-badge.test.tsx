@@ -50,6 +50,8 @@ vi.mock("@/ee/hooks/queries/use-admin-queries", () => ({
   useAdminChangeTierMutation: () => ({ mutateAsync: async () => undefined }),
   useAdminChangeStorageMutation: () => ({ mutateAsync: async () => undefined }),
 }))
+// The customer numbers are not this test's matter.
+vi.mock("@/ee/components/admin/numbers/api", () => ({ numbersOn: () => false, useAtRisk: () => ({ data: undefined, isLoading: false, error: null }) }))
 vi.mock("@/ee/hooks/queries/use-admin-access", () => ({
   useAdminBlocks: () => ({ data: h.blocks }),
 }))

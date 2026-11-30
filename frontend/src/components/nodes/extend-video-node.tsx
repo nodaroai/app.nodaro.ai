@@ -1,5 +1,5 @@
-import { useNodeVideoPrice } from "@/hooks/use-seedance-ref-price"
 "use client"
+import { useNodeVideoPrice } from "@/hooks/use-seedance-ref-price"
 
 import { useT } from "@/lib/i18n"
 import { memo, useState, useEffect } from "react"
@@ -40,7 +40,7 @@ function ExtendVideoNodeComponent({ id, data, selected }: NodeProps) {
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData)
   const videoAutoplay = useWorkflowStore((s) => s.videoAutoplay)
   const openFreeCut = useWorkflowStore((s) => s.openFreeCut)
-  const runSingleNode = useWorkflowStore((s) => s.runSingleNode)
+  useWorkflowStore((s) => s.runSingleNode)
   const selectNode = useWorkflowStore((s) => s.selectNode)
   const isSettingsOpen = useWorkflowStore((s) => s.selectedNodeId === id)
   const status = nodeData.executionStatus ?? "idle"

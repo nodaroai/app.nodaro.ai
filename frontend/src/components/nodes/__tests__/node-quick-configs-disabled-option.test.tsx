@@ -7,34 +7,44 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { render, screen, fireEvent, cleanup } from "@testing-library/react"
+import { createContext, useContext, type ComponentProps } from "react"
+import type * as SelectUi from "@/components/ui/select"
+import type { WorkflowState } from "@/hooks/use-workflow-store"
 
-const updateNodeData = vi.fn()
+const { workflowStore } = await vi.hoisted(() => import("@/test-utils/typed-mocks"))
+
+const updateNodeData = vi.fn<WorkflowState["updateNodeData"]>()
 vi.mock("@/hooks/use-workflow-store", () => ({
-  useWorkflowStore: (sel: any) => sel({ updateNodeData, nodes: [], edges: [] }),
+  useWorkflowStore: workflowStore({
+    // A getter: the factory runs before this file's own declarations.
+    get updateNodeData() {
+      return updateNodeData
+    },
+    nodes: [],
+    edges: [],
+  }),
 }))
 
 // Radix Select stubbed down to what the strip hands each item: the props it
 // passes (disabled / aria-disabled / title) and the children it draws.
-vi.mock("@/components/ui/select", async () => {
-  const React = await import("react")
-  const Ctx = React.createContext<(v: string) => void>(() => {})
-  return {
-    Select: ({ children, onValueChange }: any) => <Ctx.Provider value={onValueChange}>{children}</Ctx.Provider>,
-    SelectTrigger: ({ children, ...p }: any) => <button type="button" aria-label={p["aria-label"]}>{children}</button>,
-    SelectContent: ({ children }: any) => <div>{children}</div>,
-    SelectItem: ({ children, value, disabled, title, ...p }: any) => {
-      const onChange = React.useContext(Ctx)
-      return (
-        <button type="button" role="option" data-testid={`item-${value}`} data-hard-disabled={disabled ? "true" : undefined} aria-disabled={p["aria-disabled"]} title={title} onClick={() => onChange(value)}>
-          {children}
-        </button>
-      )
-    },
-    SelectValue: ({ children }: any) => <span>{children}</span>,
-  }
-})
+const Ctx = createContext<ComponentProps<typeof SelectUi.Select>["onValueChange"]>(() => {})
+vi.mock("@/components/ui/select", () => ({
+  Select: ({ children, onValueChange }: ComponentProps<typeof SelectUi.Select>) => <Ctx.Provider value={onValueChange}>{children}</Ctx.Provider>,
+  SelectTrigger: ({ children, ...p }: ComponentProps<typeof SelectUi.SelectTrigger>) => <button type="button" aria-label={p["aria-label"]}>{children}</button>,
+  SelectContent: ({ children }: ComponentProps<typeof SelectUi.SelectContent>) => <div>{children}</div>,
+  SelectItem: ({ children, value, disabled, title, ...p }: ComponentProps<typeof SelectUi.SelectItem>) => {
+    const onChange = useContext(Ctx)
+    return (
+      // `onChange!`: the strip always hands its Select an onValueChange.
+      <button type="button" role="option" aria-selected={false} data-testid={`item-${value}`} data-hard-disabled={disabled ? "true" : undefined} aria-disabled={p["aria-disabled"]} title={title} onClick={() => onChange!(value)}>
+        {children}
+      </button>
+    )
+  },
+  SelectValue: ({ children }: ComponentProps<typeof SelectUi.SelectValue>) => <span>{children}</span>,
+}))
 
-import { QuickConfigSelect, type NodeQuickConfigControl, type QuickConfigControl } from "../node-quick-configs"
+import { QuickConfigSelect, type NodeQuickConfigControl } from "../node-quick-configs"
 
 const REASON = "Nothing was cut out between the speakers."
 const control: NodeQuickConfigControl = {

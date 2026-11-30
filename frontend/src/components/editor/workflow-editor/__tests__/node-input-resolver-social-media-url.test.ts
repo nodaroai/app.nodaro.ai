@@ -12,6 +12,8 @@ vi.mock("@/lib/prompt-builder", () => ({
 }))
 
 import { resolveNodeInputs } from "../node-input-resolver"
+import type { SceneNodeType, WorkflowEdge } from "@/types/nodes"
+import { workflowNode as makeNode } from "@/test-utils/typed-mocks"
 
 // A social post's text-shaped wire whose WHOLE value is one media LINK — a
 // path ending in a file name the platforms post — carries the medium, not the
@@ -22,17 +24,13 @@ import { resolveNodeInputs } from "../node-input-resolver"
 // pre-pass the backend input-resolver runs; its cases mirror
 // `backend/src/services/workflow-engine/__tests__/input-resolver.test.ts`.
 
-const SOCIAL_TYPES = ["telegram-post", "x-post", "instagram-post", "facebook-post", "linkedin-post", "tiktok-post", "youtube-upload", "publish-social"]
+const SOCIAL_TYPES: SceneNodeType[] = ["telegram-post", "x-post", "instagram-post", "facebook-post", "linkedin-post", "tiktok-post", "youtube-upload", "publish-social"]
 
-function makeNode(id: string, type: string, data: Record<string, unknown> = {}): any {
-  return { id, type, data: { label: type, ...data }, position: { x: 0, y: 0 } }
-}
-
-function makeEdge(source: string, target: string, sourceHandle?: string): any {
+function makeEdge(source: string, target: string, sourceHandle?: string): WorkflowEdge {
   return { id: `${source}->${target}`, source, target, sourceHandle, targetHandle: "in" }
 }
 
-const resolve = (sourceType: string, text: string, targetType = "telegram-post", data: Record<string, unknown> = {}) => {
+const resolve = (sourceType: SceneNodeType, text: string, targetType: SceneNodeType = "telegram-post", data: Record<string, unknown> = {}) => {
   const src = makeNode("s", sourceType, { text, extractedText: text })
   const target = makeNode("t", targetType, data)
   return resolveNodeInputs(target, [src, target], [makeEdge("s", "t", sourceType === "extract-field" ? "text" : undefined)])

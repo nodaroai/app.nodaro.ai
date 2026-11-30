@@ -18,7 +18,7 @@ let cachedTier = "free"
 let cachedLoading = true
 let cachedRoleLoaded = false
 let initialized = false
-let listeners = new Set<() => void>()
+const listeners = new Set<() => void>()
 
 function notifyListeners() {
   listeners.forEach((l) => l())

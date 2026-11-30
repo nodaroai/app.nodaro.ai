@@ -263,7 +263,7 @@ export function GenerateVideoQuickToolbar({
       resolutionShort,
     ].filter(Boolean).join(" · ")
     return withPriceNote(
-      <div
+      <div role="presentation"
         className={`${containerClass} gap-1.5`}
         style={pillStyle}
         onClick={(e) => e.stopPropagation()}
@@ -399,7 +399,7 @@ export function GenerateVideoQuickToolbar({
   // shared row). The model-row capability tooltip is threaded via
   // `modelGetTooltip`.
   return withPriceNote(
-    <div
+    <div role="presentation"
       className={`${containerClass} gap-0.5`}
       style={pillStyle}
       onClick={(e) => e.stopPropagation()}

@@ -13,10 +13,19 @@ interface RestrictPopoverProps {
 }
 
 export function RestrictPopover({ field, allowedValues, onUpdate }: RestrictPopoverProps) {
-  const t = useT()
+  // A field's options can arrive or go while the popover is mounted: its hooks
+  // live in the body, which mounts only while there are options.
   const options = field.options
   if (!options || options.length === 0) return null
+  return <RestrictPopoverBody options={options} allowedValues={allowedValues} onUpdate={onUpdate} />
+}
 
+interface RestrictPopoverBodyProps extends Omit<RestrictPopoverProps, "field"> {
+  options: NonNullable<ExposableField["options"]>
+}
+
+function RestrictPopoverBody({ options, allowedValues, onUpdate }: RestrictPopoverBodyProps) {
+  const t = useT()
   const allValues = useMemo(() => options.map((o) => o.value), [options])
   const total = options.length
 

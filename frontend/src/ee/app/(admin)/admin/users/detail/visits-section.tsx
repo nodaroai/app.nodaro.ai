@@ -28,7 +28,7 @@ export function VisitsSection({
       tone="teal"
       aside={<Segmented label="Visits period" value={days} options={PERIOD_OPTIONS} onChange={setDays} />}
     >
-      <SectionState isLoading={q.isLoading} error={q.error} unavailable={q.data?.unavailable}>
+      <SectionState isLoading={q.isLoading} error={q.error} ready={q.data !== undefined} isOtherPeriod={q.isPlaceholderData} unavailable={q.data?.unavailable}>
         {q.data && <VisitsBody v={q.data} jobsPath={jobsPath} recordingsUrl={recordingsUrl} />}
       </SectionState>
     </Section>

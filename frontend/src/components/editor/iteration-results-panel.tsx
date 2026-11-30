@@ -89,7 +89,6 @@ function IterationCard({
   input,
   result,
   mediaType,
-  nodeType,
   nodeId,
 }: {
   readonly index: number
@@ -105,7 +104,7 @@ function IterationCard({
   const [lightboxOpen, setLightboxOpen] = useState(false)
   const addNode = useWorkflowStore((s) => s.addNode)
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData)
-  const onConnect = useWorkflowStore((s) => s.onConnect)
+  useWorkflowStore((s) => s.onConnect)
 
   const hasResult = result && result.trim().length > 0
   const resultIsUrl = hasResult && isMediaUrl(result)
