@@ -58,13 +58,13 @@ const YT_DLP_BIN = ytDlpBin()
  * when YouTube lets it through.
  *
  * The android client is NOT gone, though — it is the LAST rung of the client
- * ladder (see `youtubeClientLadder`). YouTube's watch page 429s the web client
- * from datacenter IPs (Railway), so the download and probe retry web → tv →
- * android; the android rung never touches the watch page and always succeeds
- * (worst case: the pre-ladder 360p behaviour — i.e. a working download). Pins
- * therefore belong ONLY in the fallback rungs, never in these base args. If
- * YouTube quality regresses to 360p, suspect a pin leaking into the base args
- * before believing the platform is throttling us.
+ * ladder (see `youtubeClientLadder`): when yt-dlp's own default clients fail,
+ * the download and probe retry with android, which offers a single 360p muxed
+ * stream (worst case: the pre-ladder 360p behaviour — i.e. a working download).
+ * Pins therefore belong ONLY in the fallback rungs, never in these base args. If
+ * YouTube quality regresses to 360p, suspect a pin leaking into the base args,
+ * or a stale yt-dlp pin in the Dockerfile (whose default client YouTube no
+ * longer serves), before believing the platform is throttling us.
  */
 export const YT_SPOOF_ARGS = [
   "--add-header", "referer:youtube.com",
@@ -237,25 +237,36 @@ export function buildYtDlpVideoArgs(opts: {
 export interface YtClientRung {
   label: string
   extractorArgs: string[]
+  /**
+   * The client offers only a muxed progressive stream (no separate video and
+   * audio streams), so it can never feed the HD section path's two halves —
+   * that path skips it (see `separateStreamRungs`).
+   */
+  progressiveOnly?: true
 }
 
 /**
  * The ordered yt-dlp client rungs to try for `url`. Exported for testability.
  *
- * YouTube's watch page returns HTTP 429 to yt-dlp's default (web) client from
- * datacenter IPs (Railway) — intermittent from residential IPs, effectively 100%
- * from production — so a single web attempt is what took video imports down
- * ("Couldn't fetch this video"). The ladder retries with progressively more
- * watch-page-avoidant clients:
- *   1. `default` — the pin-free base args (web client → best quality, 1080p60
- *      avc1 when YouTube lets it through).
- *   2. `tv`      — the TV client.
- *   3. `android` — never fetches the watch page; has succeeded on the audio
- *      paths for months. Worst case equals the pre-#77 behaviour: works, 360p.
+ *   1. `default` — the pin-free base args: yt-dlp's own default clients, the
+ *      set upstream keeps current with what YouTube still serves (best quality,
+ *      1080p and up when YouTube lets it through). Which clients that is
+ *      depends on the yt-dlp version the image pins (see the Dockerfile).
+ *   2. `android` — the last resort: one muxed 360p stream (format 18; its
+ *      separate DASH streams are withheld), but it gets through when the
+ *      default clients are refused. Worst case equals the pre-#77 behaviour:
+ *      works, 360p.
  *
- * This ladder is YouTube-ONLY. TikTok/Instagram/X/Facebook are unaffected by the
- * watch-page 429 and get exactly ONE default-client attempt — byte-for-byte the
- * pre-ladder args, so their behaviour is unchanged.
+ * There used to be a `tv` rung between them. YouTube answers the plain TV
+ * client "The page needs to be reloaded" for every video (0 successes in the
+ * production logs it was measured on; the same from a home connection, with or
+ * without a JavaScript runtime), so it only added a wasted player request
+ * through the paid proxy to every fallback. A TV client that still works joins
+ * yt-dlp's default set upstream, and reaches us through the pin.
+ *
+ * This ladder is YouTube-ONLY. TikTok/Instagram/X/Facebook get exactly ONE
+ * default-client attempt — byte-for-byte the pre-ladder args, so their
+ * behaviour is unchanged.
  */
 export function youtubeClientLadder(url: string): YtClientRung[] {
   // YOUTUBE_HOSTS covers youtube.com / youtu.be and, via exact-suffix match, the
@@ -265,9 +276,18 @@ export function youtubeClientLadder(url: string): YtClientRung[] {
   }
   return [
     { label: "default", extractorArgs: [] },
-    { label: "tv", extractorArgs: ["--extractor-args", "youtube:player_client=tv"] },
-    { label: "android", extractorArgs: ["--extractor-args", "youtube:player_client=android"] },
+    { label: "android", extractorArgs: ["--extractor-args", "youtube:player_client=android"], progressiveOnly: true },
   ]
+}
+
+/**
+ * The rungs that can feed the HD section path: every rung but a
+ * progressive-only one. Asking the android client for a video-only stream only
+ * spends a player request through the proxy before the progressive fallback
+ * (which runs the full ladder, android included) takes over. Exported for tests.
+ */
+export function separateStreamRungs(url: string): YtClientRung[] {
+  return youtubeClientLadder(url).filter((rung) => !rung.progressiveOnly)
 }
 
 /**
@@ -281,19 +301,23 @@ export function youtubeClientLadder(url: string): YtClientRung[] {
  * rung's error, stderr-last-line message intact.
  *
  * The per-rung "succeeded"/"failed" lines are the production telemetry for how
- * often YouTube blocks the web client — grep `[download-video] youtube client`.
- * Only YouTube runs a real (>1 rung) ladder, so only YouTube emits these lines.
+ * often YouTube refuses each client — grep `[download-video] youtube client`.
+ * Only YouTube URLs emit these lines (every other host gets one attempt).
+ *
+ * `rungs` defaults to the full ladder; the HD section path passes
+ * `separateStreamRungs(url)`.
  */
 export async function runThroughClientLadder<T>(
   url: string,
   attempt: (rung: YtClientRung) => Promise<T>,
+  rungs: readonly YtClientRung[] = youtubeClientLadder(url),
 ): Promise<T> {
-  const rungs = youtubeClientLadder(url)
+  const isYouTube = isAllowedSocialVideoUrl(url, YOUTUBE_HOSTS)
   for (let i = 0; i < rungs.length; i++) {
     const rung = rungs[i]
     try {
       const result = await attempt(rung)
-      if (rungs.length > 1) {
+      if (isYouTube) {
         console.log(`[download-video] youtube client "${rung.label}" succeeded`)
       }
       return result
@@ -304,8 +328,8 @@ export async function runThroughClientLadder<T>(
       console.log(`[download-video] youtube client "${rung.label}" failed (${firstLine}), trying next`)
     }
   }
-  // Unreachable: youtubeClientLadder always returns ≥1 rung, and the final rung
-  // either returns or throws above. Present only to satisfy the type checker.
+  // Unreachable for a non-empty ladder: the final rung either returns or throws
+  // above. Reached only when `rungs` is empty.
   throw new Error("youtube client ladder exhausted with no attempt")
 }
 
@@ -352,8 +376,8 @@ export async function ytMetadataProbe(
   // the yt-dlp ladder below, so behaviour is unchanged until the key is set.
   const apiResult = await ytDataApiProbe(url)
   if (apiResult) return apiResult
-  // Same watch-page 429 exposure as the download, so run the probe through the
-  // client ladder too (it's YouTube-only, so all three rungs apply). Metadata
+  // Same refusals as the download, so run the probe through the client ladder
+  // too (it's YouTube-only, so every rung applies). Metadata
   // (duration/title/isLive) is client-independent, so the android fallback is
   // fully sufficient — this only needs the fetch to succeed, not best quality.
   const raw = await runThroughClientLadder(url, (rung) =>
@@ -653,6 +677,8 @@ export async function downloadYouTubeVideo(opts: {
   // buys nothing.
   let lastError: unknown = new Error("download not attempted")
   let result: { actualPath: string; videoCodec: string | null; hasAudio: boolean | null; width?: number | null; height?: number | null } | undefined
+  // Which section path produced the file — the "section landed" telemetry below.
+  let sectionPath: "HD" | "progressive" | undefined
   for (let i = 0; i < attempts.length && !result; i++) {
     const proxy = attempts[i]
     const isLastAttempt = i === attempts.length - 1
@@ -669,11 +695,16 @@ export async function downloadYouTubeVideo(opts: {
       if (section) {
         // HD section first (sequential two-stream — full DASH quality), with
         // the proven progressive single-stream path as the in-attempt
-        // fallback. See downloadSectionHd / sectionFormatSelector.
+        // fallback. See downloadSectionHd / sectionFormatSelector. The HD
+        // ladder skips a progressive-only client (it has no separate streams
+        // to give); the progressive fallback runs the full ladder.
         try {
-          await runThroughClientLadder(url, (rung) =>
-            downloadSectionHd({ url, outPath, maxHeight, section, proxyArgs, extractorArgs: [...rung.extractorArgs], onProgress }),
+          await runThroughClientLadder(
+            url,
+            (rung) => downloadSectionHd({ url, outPath, maxHeight, section, proxyArgs, extractorArgs: [...rung.extractorArgs], onProgress }),
+            separateStreamRungs(url),
           )
+          sectionPath = "HD"
         } catch (hdErr) {
           // A halt (the hold's ceiling, an abort) is the same on the progressive path: never start a second section run.
           if (hdErr instanceof YtDlpHaltError) throw hdErr
@@ -683,6 +714,7 @@ export async function downloadYouTubeVideo(opts: {
           await runThroughClientLadder(url, (rung) =>
             spawnYtDlpDownload([...args, ...rung.extractorArgs], onProgress),
           )
+          sectionPath = "progressive"
         }
       } else {
         const args = buildYtDlpVideoArgs({
@@ -690,8 +722,8 @@ export async function downloadYouTubeVideo(opts: {
           extraArgs: hardening?.extraArgs,
           checkCertificates: hardening !== undefined,
         })
-        // YouTube 429s the default (web) client on the watch page from datacenter
-        // IPs, so within each proxy we still retry web → tv → android.
+        // YouTube refuses clients by IP and by client, so within each proxy we
+        // still retry default → android.
         await runThroughClientLadder(url, (rung) =>
           spawnYtDlpDownload([...args, ...rung.extractorArgs], onProgress, spawnLimits()),
         )
@@ -735,6 +767,11 @@ export async function downloadYouTubeVideo(opts: {
   }
   if (!result) throw lastError
   const { actualPath, videoCodec, hasAudio, width, height } = result
+  // What a part actually landed at — the one line that tells, after a release,
+  // whether parts arrive in HD through the production proxy (grep `section landed`).
+  if (sectionPath) {
+    console.log(`[download-video] section landed ${sectionPath} ${width ?? "?"}x${height ?? "?"}`)
+  }
 
   // Import callers (requireAudio) fail on a silent download — a voice changer
   // can't use it, and it's the signal of a degraded session (bot-block → android

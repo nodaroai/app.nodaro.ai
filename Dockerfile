@@ -525,7 +525,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # So: fetch the real thing, pin it, verify it runs at build time, and point
 # `YOUTUBE_DL_DIR` at it — the env var `youtube-dl-exec` reads — so every caller
 # (library-based and direct-spawn) resolves the SAME binary.
-ARG YT_DLP_VERSION=2026.07.04
+#
+# Keep the pin CURRENT. Which YouTube player client yt-dlp asks by default is
+# upstream's moving answer to what YouTube still serves, and a stale pin degrades
+# quietly instead of failing: the image carries no JavaScript runtime, and
+# 2026.07.04's only default client without one (android_vr) has had every media
+# address refused (HTTP 403) since 2026-08-17, so each YouTube download fell
+# through the client ladder to the android client's single 360p stream. When
+# YouTube imports land at 360p, compare this pin with upstream's latest release
+# first. `backend/src/providers/video/__tests__/ytdlp-pin.test.ts` holds the floor.
+ARG YT_DLP_VERSION=2026.11.23
 RUN set -eux; \
     case "$(dpkg --print-architecture)" in \
       amd64) asset=yt-dlp_linux ;; \
