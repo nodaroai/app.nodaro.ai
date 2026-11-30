@@ -100,7 +100,8 @@ import { discardFailedRunCopies } from "../../lib/discard-job-copies.js"
 import { seedance25OutputFormat } from "../../providers/kie/video.js"
 import { runSeedanceDraftFinalize } from "../../providers/kie/seedance-draft.js"
 import { finalizeRoutedDraft } from "../../lib/alternate-route.js"
-import { ALTERNATE_ROUTE_REF_PREFIX } from "../../lib/alternate-route-request.js"
+import { ALTERNATE_ROUTE_REF_PREFIX, routedProviderUsed } from "../../lib/alternate-route-request.js"
+import { getPluginServices } from "../../lib/private-plugins/services-registry.js"
 import { seedance25CostUsd, seedance25FlashCostUsd } from "../../providers/kie/seedance-cost.js"
 import { kling4CostUsd } from "../../providers/kie/kling4-cost.js"
 import { measureSeedanceDraftRenderSec, draftRenderOutputData, positiveSeconds, seedanceDraftFinalizeQueuedBilledSec } from "../../lib/seedance-draft-finalize.js"
@@ -375,12 +376,12 @@ function withMeasuredRenderCost<R extends { cost: number | null; routedVia?: str
 }
 
 /**
- * The result finalize records: an alternate route's run names a generic
- * provider (`jobs.provider` is read by the job's owner); every other result is
- * passed as it is.
+ * The result finalize records: a run an alternate route made names the
+ * supplier its plugin names (`routedProviderUsed`), like `kie` or `fal` on any
+ * other run; every other result is passed as it is.
  */
 function withRouteProvider<R extends { routedVia?: string; providerUsed: string }>(result: R): R {
-  return result.routedVia ? { ...result, providerUsed: ALTERNATE_ROUTE_PROVIDER_USED } : result
+  return result.routedVia ? { ...result, providerUsed: routedProviderUsed(getPluginServices().alternateRoutes) } : result
 }
 
 /**
@@ -393,9 +394,6 @@ function withRouteProvider<R extends { routedVia?: string; providerUsed: string 
 function laneProviderCost(result: { cost?: number | null; routedVia?: string }, derive: () => number | null): number | null {
   return result.routedVia ? (result.cost ?? null) : derive()
 }
-
-/** `jobs.provider` of a run an alternate route made. */
-const ALTERNATE_ROUTE_PROVIDER_USED = "alternate"
 
 /**
  * The provider cost of a Seedance Lip Sync run (an 8-second clip, no reference
@@ -1267,7 +1265,7 @@ const handleLipSync: HandlerFn = async function handleLipSync(job, ctx) {
     // reference video, at the resolution sent (the adapter reports a nominal
     // figure). The Seedance 2.0 models have no cost helper yet and keep it.
     resultCost = laneProviderCost(result, () => seedanceLipSyncProviderCost(result.cost, resolvedProvider, seedanceLipSyncSentResolution))
-    resultProviderUsed = result.routedVia ? ALTERNATE_ROUTE_PROVIDER_USED : result.providerUsed
+    resultProviderUsed = withRouteProvider(result).providerUsed
     resultMeta = result
   } else if (FAL_LIP_SYNC_PROVIDERS.has(resolvedProvider as never)) {
     // fal.ai path (sync-lipsync-v3) — video+audio → video dubbing via the fal

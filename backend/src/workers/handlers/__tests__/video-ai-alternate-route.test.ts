@@ -85,6 +85,8 @@ vi.mock("../../shared.js", async (importOriginal) => {
 })
 
 import { videoAIHandlers } from "../video-ai.js"
+import { setPluginServices, _resetPluginServicesForTests } from "../../../lib/private-plugins/services-registry.js"
+import type { PluginAlternateRoutesService } from "../../../lib/private-plugins/types.js"
 
 function makeJob(name: string, data: Record<string, unknown> = {}) {
   return { name, data: { jobId: "job-1", ...data }, id: "bull-1", updateProgress: vi.fn() }
@@ -121,18 +123,27 @@ describe.each(lanes)("$name handler", ({ name, router, reconcileArg }) => {
     expect(router().mock.calls[0]![reconcileArg]).toMatchObject({ routeJob: { jobId: "job-1", jobType: name } })
   })
 
-  it("a routed run keeps the route's figure, names a generic provider, and settles the person's charge as usual", async () => {
+  it("a routed run keeps the route's figure, records the supplier its plugin names, and settles the person's charge as usual", async () => {
+    setPluginServices({ alternateRoutes: { providerName: "acme-video" } as unknown as PluginAlternateRoutesService })
     router().mockResolvedValue(ROUTED)
     await handler(makeJob(name, data) as never, ctx as never)
+    _resetPluginServicesForTests()
     const arg = finalizeArg()
     const result = arg.result as Record<string, unknown>
     expect(result.cost).toBe(0.42)
-    expect(result.providerUsed).toBe("alternate")
+    expect(result.providerUsed).toBe("acme-video")
     expect(result).not.toHaveProperty("kieTaskId")
     expect(arg.meteredBaseCredits).toBe(321)
     const extra = arg.extraOutputData as Record<string, unknown>
     expect(extra).not.toHaveProperty("kieTaskId")
     expect(extra).not.toHaveProperty("providerTaskId")
+  })
+
+  it("a routed run whose plugin names no supplier records the neutral fallback", async () => {
+    _resetPluginServicesForTests()
+    router().mockResolvedValue(ROUTED)
+    await handler(makeJob(name, data) as never, ctx as never)
+    expect((finalizeArg().result as Record<string, unknown>).providerUsed).toBe("alternate")
   })
 
   it("an ordinary run still takes the default cost rule and keeps its provider", async () => {

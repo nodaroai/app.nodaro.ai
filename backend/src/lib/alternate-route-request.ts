@@ -5,7 +5,7 @@
  *
  * No I/O here.
  */
-import type { PluginAlternateRouteRequest } from "./private-plugins/types.js"
+import type { PluginAlternateRouteRequest, PluginAlternateRoutesService } from "./private-plugins/types.js"
 
 /**
  * The job types an alternate route may run on: every platform lane that sends
@@ -29,6 +29,24 @@ export type AlternateRouteJobType = (typeof ALTERNATE_ROUTE_JOB_TYPES)[number]
 
 /** `jobs.provider_kind` of a job an alternate route holds. Never `kie-*`: such a kind reads as "ran on the default upstream". */
 export const ALTERNATE_ROUTE_PROVIDER_KIND = "alternate-route"
+
+/** `jobs.provider` of a run a route made whose plugin names no supplier (`providerName`). */
+export const ALTERNATE_ROUTE_PROVIDER_FALLBACK = "alternate"
+
+/** A supplier name the host records as `jobs.provider`: a short lowercase slug, like `kie` or `fal`. */
+const PROVIDER_NAME_RE = /^[a-z0-9][a-z0-9.-]{0,39}$/
+
+/**
+ * `jobs.provider` of a run this route made: the supplier the plugin names
+ * (`PluginAlternateRoutesService.providerName`), recorded like `kie`, `fal` or
+ * `replicate`, so the job names who made it. The name comes from the plugin
+ * at run time and never lives in this code. A plugin that names none, or a
+ * name that is not a plain slug, records {@link ALTERNATE_ROUTE_PROVIDER_FALLBACK}.
+ */
+export function routedProviderUsed(service: Pick<PluginAlternateRoutesService, "providerName"> | undefined): string {
+  const name = service?.providerName
+  return typeof name === "string" && PROVIDER_NAME_RE.test(name) ? name : ALTERNATE_ROUTE_PROVIDER_FALLBACK
+}
 
 /** Why a draft the alternate route made is not finalized on the default upstream (its reference is the route's own). */
 export const ALTERNATE_ROUTE_DRAFT_MESSAGE =
