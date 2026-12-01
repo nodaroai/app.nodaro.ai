@@ -129,10 +129,6 @@ vi.mock("@/components/editor/extract-references-modal", () => ({
   ExtractReferencesModal: () => null,
 }))
 
-vi.mock("@/components/editor/scene-editor-modal", () => ({
-  SceneEditorModal: () => null,
-}))
-
 vi.mock("@/components/editor/kling3-director-modal", () => ({
   Kling3DirectorModal: () => null,
 }))

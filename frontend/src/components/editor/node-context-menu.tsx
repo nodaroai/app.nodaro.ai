@@ -7,7 +7,7 @@ import { useT, tx } from "@/lib/i18n"
 import { useReactFlow } from "@xyflow/react"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { useClickOutside } from "@/hooks/use-click-outside"
-import { NODE_DEFINITIONS, type CharacterNodeData } from "@/types/nodes"
+import { NODE_DEFINITIONS } from "@/types/nodes"
 import { duplicateCharacter } from "@/lib/api"
 import { useQueryClient } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
@@ -75,7 +75,7 @@ export function NodeContextMenu({ nodeId, x, y, onClose }: NodeContextMenuProps)
   const characterDbId = useMemo<string | null>(() => {
     const node = nodes.find((n) => n.id === nodeId)
     if (!node || node.type !== "character") return null
-    const dbId = (node.data as CharacterNodeData).characterDbId
+    const dbId = node.data.characterDbId
     return dbId && dbId.length > 0 ? dbId : null
   }, [nodeId, nodes])
 

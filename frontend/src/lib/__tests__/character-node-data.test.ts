@@ -29,6 +29,7 @@ import {
 } from "../character-node-data"
 import { getCharacter } from "@/lib/api"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
+import { nodeOf } from "@/lib/workflow-node"
 import type { CharacterNodeData } from "@/types/nodes"
 
 type CharacterDetail = Awaited<ReturnType<typeof getCharacter>>
@@ -98,8 +99,9 @@ describe("hydrateCharacterNodeFromDetail (stale-clobber guard)", () => {
     hydrateCharacterNodeFromDetail(nodeId!, "A")
     await Promise.resolve() // flush the getCharacter().then microtask
 
-    const node = useWorkflowStore.getState().nodes.find((n) => n.id === nodeId)
-    const data = node?.data as CharacterNodeData
+    const node = nodeOf(useWorkflowStore.getState().nodes.find((n) => n.id === nodeId), "character")
+    if (!node) throw new Error("no Character node")
+    const data = node.data
     expect(getCharacter).toHaveBeenCalledWith("A")
     expect(data.angles).toHaveLength(1)
     expect(data.angles[0]?.url).toBe("hydrated.png")
@@ -118,8 +120,9 @@ describe("hydrateCharacterNodeFromDetail (stale-clobber guard)", () => {
     useWorkflowStore.getState().updateNodeData(nodeId!, { characterDbId: "B" })
     await Promise.resolve() // flush the getCharacter().then microtask
 
-    const node = useWorkflowStore.getState().nodes.find((n) => n.id === nodeId)
-    const data = node?.data as CharacterNodeData
+    const node = nodeOf(useWorkflowStore.getState().nodes.find((n) => n.id === nodeId), "character")
+    if (!node) throw new Error("no Character node")
+    const data = node.data
     // Guard held: still character B, and A's angles were NOT merged in.
     expect(data.characterDbId).toBe("B")
     expect(data.angles).toHaveLength(0)

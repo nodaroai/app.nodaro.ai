@@ -36,6 +36,7 @@ import {
 } from "@/lib/api"
 import { tx, useT, type TFunction } from "@/lib/i18n"
 import type { CharacterNodeData } from "@/types/nodes"
+import { isNodeOf } from "@/lib/workflow-node"
 import type { StudioPageProps } from "../../studio-shell/types"
 import type { CharacterStudioState } from "../use-character-studio"
 import type { CharacterStudioJobs } from "../use-character-studio-jobs"
@@ -158,7 +159,7 @@ export function LoraPage({ state }: StudioPageProps<CharacterStudioState, Charac
         const currentNode = useWorkflowStore
           .getState()
           .nodes.find((n) => n.id === characterNodeId)
-        const currentData = currentNode?.data as CharacterNodeData | undefined
+        const currentData = isNodeOf(currentNode, "character") ? currentNode.data : undefined
         if (
           currentData?.loraTrainingStatus !== nextStatus ||
           currentData?.loraReplicateVersion !== t.version ||

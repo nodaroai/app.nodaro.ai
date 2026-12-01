@@ -32,6 +32,7 @@
  */
 import { toast } from "sonner"
 import {
+  USE_CASE_NODE_TYPES,
   usecaseDescriptor,
   usecaseKindHasPlan,
   usecaseListsItsResult,
@@ -52,6 +53,7 @@ import { tx } from "@/lib/i18n"
 import { caughtErrorWords } from "@/lib/failed-job-error"
 import { usecaseLabelVars } from "@/lib/use-case-request-body"
 import type { WorkflowNode } from "@/types/nodes"
+import { isNodeOf } from "@/lib/workflow-node"
 import { nodeRunError } from "./node-run-message"
 import { RUN_START_RESET, getJobStatusLeanForNode, guardedToast, pollJobWithNodeUpdate } from "./poll-job"
 import { jobGoneMessage, shouldStopPolling } from "./poll-connection"
@@ -367,20 +369,12 @@ export interface UseCaseRunOptions {
   readonly usecaseContinue?: UseCaseContinueParams
 }
 
-/** The node data a use-case run reads, beside its settings. */
-type UseCaseRunData = Readonly<Record<string, unknown>> & {
-  readonly label?: string
-  readonly editedEdl?: unknown
-  readonly useCaseJobId?: string
-  readonly useCaseExecutionId?: string
-  readonly errorCode?: unknown
-}
-
 /** Runs any use-case node on the canvas: this run's Continue, else a fresh run. */
 export function executeUseCase(node: WorkflowNode, inputs: UseCaseInputs, ctx: ExecutionContext, opts: UseCaseRunOptions = {}): Promise<string> {
-  const type = node.type as UseCaseNodeType
+  if (!isNodeOf(node, ...USE_CASE_NODE_TYPES)) return Promise.reject(new Error("Not a use-case node"))
+  const type = node.type
   const d = usecaseDescriptor(type)
-  const data = node.data as UseCaseRunData
+  const data = node.data
   // A refusal's code is the last run's: a new run starts without it.
   if (data.errorCode !== undefined) useWorkflowStore.getState().updateNodeData(node.id, { errorCode: undefined })
   const cont = opts.usecaseContinue

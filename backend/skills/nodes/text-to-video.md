@@ -1,7 +1,7 @@
 ---
 node_type: text-to-video
-generated_at: 2026-11-30T22:28:24.599Z
-generated_from: 2ebd108060
+generated_at: 2026-12-01T09:20:46.020Z
+generated_from: f8b7d69876
 ---
 
 # Text to Video
@@ -50,6 +50,9 @@ generated_from: 2ebd108060
 - `direction?: DirectionFields`
 - `structured?: StructuredPromptFields`
 - `extraRefs?: readonly ExtraRef[]`
+- `multiShot?: boolean`
+- `shots?: Array<{ prompt: string; duration: number }>`
+- `elements?: Array<{ name: string; description: string; type: "image" | "video"; urls: string[] }>`
 - `videoPlayState?: "loop" | "paused" | "stopped"`
 - `pausedAtTime?: number`
 

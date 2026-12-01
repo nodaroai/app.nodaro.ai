@@ -1,9 +1,9 @@
 import { toast } from "sonner"
 import { longImageMode, longImageProblem, longImageRun, longImageWiredPictures } from "@nodaro/render-rules"
+import { isNodeOf } from "@/lib/workflow-node"
 import type { UnitExecKit, UnitExecutor } from "../exec-kit"
 import { longImageApi } from "./api"
 import { definition } from "./definition.generated"
-import type { LongImageData } from "./types"
 
 // The editor's DAG executor: the mode's own settings and pictures (render-rules
 // longImageRun / longImageWiredPictures, the rules the route and the server
@@ -14,7 +14,9 @@ import type { LongImageData } from "./types"
 // that cannot be sent stops here with the sentence the server would answer.
 export const executor: UnitExecutor = {
   execute(node, kit: UnitExecKit) {
-    const d = node.data as LongImageData
+    // Run only for a long-image node (UNIT_EXECUTORS is keyed by type).
+    if (!isNodeOf(node, "long-image")) return Promise.reject(new Error("Not a long-image node"))
+    const d = node.data
     const wired = typeof kit.inputs.prompt === "string" && kit.inputs.prompt.trim() !== "" ? kit.inputs.prompt : undefined
     const mode = longImageMode(d.mode)
     const { pictures, problem: pictureProblem } = longImageWiredPictures(kit.inputs.unitInputs, mode)

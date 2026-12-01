@@ -12,6 +12,7 @@ import { useInvalidateLocation } from "@/hooks/queries/use-invalidate-location"
 import type { LocationAssetItem, LocationNodeData, LocationReferencePhoto } from "@/types/nodes"
 import { useLocationRealtimeSync, type LocationRealtimeRow } from "./use-location-realtime-sync"
 import { tx } from "@/lib/i18n"
+import { isNodeOf } from "@/lib/workflow-node"
 
 /**
  * Location Studio — staged state hook.
@@ -318,6 +319,9 @@ export function useLocationStudio(nodeId: string): LocationStudioState {
     return saveStaged()
   }, [saveStaged])
 
+  // The live canvas data of this studio's node (a location node).
+  const liveLocationData = isNodeOf(node, "location") ? node.data : undefined
+
   // ---------------------------------------------------------------------
   // Realtime sync (Phase 2 #12)
   // ---------------------------------------------------------------------
@@ -349,7 +353,7 @@ export function useLocationStudio(nodeId: string): LocationStudioState {
     (row: LocationRealtimeRow) => {
       const current = stagedRef.current
       if (!current) return
-      const live = node?.data as LocationNodeData | undefined
+      const live = liveLocationData
       // Re-compute dirty against the current canvas snapshot — not the
       // memoized `isDirty` from render, which may be stale relative to the
       // last setStagedData/updateNodeData round-trip.
@@ -363,7 +367,7 @@ export function useLocationStudio(nodeId: string): LocationStudioState {
         updateNodeData(nodeId, merged as Record<string, unknown>)
       }
     },
-    [node?.data, nodeId, updateNodeData],
+    [liveLocationData, nodeId, updateNodeData],
   )
   useLocationRealtimeSync(stagedData?.locationDbId || null, handleLocationRealtimeUpdate)
 

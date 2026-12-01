@@ -921,26 +921,26 @@ export function RenderVideoConfig({ data, onUpdate, sources }: ConfigProps<Rende
     for (const edge of inEdges) {
       const srcNode = nodes.find((n) => n.id === edge.source)
       if (srcNode?.type === "video-composer") {
-        const composerData = srcNode.data as VideoComposerData
+        const composerData = srcNode.data
         return { label: composerData.label, trackCount: ((composerData.sceneGraph as Record<string, unknown>)?.tracks as unknown[])?.length ?? 0 }
       }
       if (srcNode?.type === "after-effects") {
-        const aeData = srcNode.data as AfterEffectsData
+        const aeData = srcNode.data
         const effectCount = ((aeData.effectPlan as Record<string, unknown>)?.effects as unknown[])?.length ?? 0
         return { label: aeData.label, trackCount: effectCount }
       }
       if (srcNode?.type === "lottie-overlay") {
-        const loData = srcNode.data as LottieOverlayData
+        const loData = srcNode.data
         const overlayCount = ((loData.overlayPlan as Record<string, unknown>)?.overlays as unknown[])?.length ?? 0
         return { label: loData.label, trackCount: overlayCount }
       }
       if (srcNode?.type === "3d-title") {
-        const tdData = srcNode.data as ThreeDTitleData
+        const tdData = srcNode.data
         const objectCount = ((tdData.titlePlan as Record<string, unknown>)?.objects as unknown[])?.length ?? 0
         return { label: tdData.label, trackCount: objectCount }
       }
       if (srcNode?.type === "motion-graphics") {
-        const mgData = srcNode.data as MotionGraphicsData
+        const mgData = srcNode.data
         const elementCount = ((mgData.motionPlan as Record<string, unknown>)?.elements as unknown[])?.length ?? 0
         return { label: mgData.label, trackCount: elementCount }
       }

@@ -1,6 +1,7 @@
 import { wiredCharacterNamesOf, type ExtraRefCharacterContext } from "@nodaro/shared/entities"
 import { characterLockToRefLock } from "@nodaro/prompts/doctrine"
-import type { CharacterNodeData, WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { isNodeOf } from "@/lib/workflow-node"
+import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
 
 /**
  * Build a `slug → ExtraRefCharacterContext` lookup for the consumer node from
@@ -31,8 +32,9 @@ export function buildExtraRefCharacterContextLookup(
   const byId = new Map(nodes.map((n) => [n.id, n] as const))
   for (const [id, named] of wiredCharacterNamesOf(consumerNodeId, nodes, edges)) {
     const upstream = byId.get(id)
-    if (!upstream || !named.slug || bySlug.has(named.slug)) continue
-    const charData = upstream.data as CharacterNodeData
+    // Only a Character node is named here (wiredCharacterNamesOf).
+    if (!isNodeOf(upstream, "character") || !named.slug || bySlug.has(named.slug)) continue
+    const charData = upstream.data
     bySlug.set(named.slug, {
       defaultUsageMode: charData.defaultUsageMode,
       canonicalDescription: charData.canonicalDescription ?? null,

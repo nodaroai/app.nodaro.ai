@@ -25,6 +25,7 @@ import {
   type TrainingStatus,
 } from "@/lib/api"
 import type { CharacterNodeData } from "@/types/nodes"
+import { isNodeOf } from "@/lib/workflow-node"
 import { formatDate, formatNumber } from "@/lib/i18n/format"
 
 interface TrainingSectionProps {
@@ -77,7 +78,7 @@ export function TrainingSection({ characterNodeId, data }: TrainingSectionProps)
         const currentNode = useWorkflowStore
           .getState()
           .nodes.find((n) => n.id === characterNodeId)
-        const currentData = currentNode?.data as CharacterNodeData | undefined
+        const currentData = isNodeOf(currentNode, "character") ? currentNode.data : undefined
         if (
           currentData?.loraTrainingStatus !== nextStatus ||
           currentData?.loraReplicateVersion !== t.version ||

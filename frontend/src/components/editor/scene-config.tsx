@@ -20,8 +20,9 @@ import { TTS_VOICES, ttsVoiceLabel } from "@/lib/tts-voices"
 import { textToSpeech, getJobStatusLean } from "@/lib/api"
 import { useAuth } from "@/hooks/use-auth"
 import { withRunInFlight } from "@/hooks/run-in-flight"
-import type { SceneNodeDataType, SceneCharacterEntry, SceneObjectEntry, SceneDialogueEntry, SceneLocationEntry, GenerateScriptData } from "@/types/nodes"
+import type { SceneNodeDataType, SceneCharacterEntry, SceneObjectEntry, SceneDialogueEntry, SceneLocationEntry } from "@/types/nodes"
 import { mapScriptSceneToNodeData, getSceneCharacterNames } from "@/types/nodes"
+import { isNodeOf } from "@/lib/workflow-node"
 import { VIDEO_I2V_MODELS, VIDEO_T2V_MODELS } from "@/components/editor/config-panels/model-options"
 import { ModelSelectOption } from "@/components/editor/config-panels/model-select-option"
 import { prefetchModelCredits } from "@/ee/hooks/use-model-credits"
@@ -436,15 +437,14 @@ export function SceneConfig({ data, onUpdate, step, nodeId }: SceneConfigProps) 
   const availableObjs = objectAssets.filter((a) => !usedObjIds.has(a.id))
 
   // Script connection
-  const scriptNodes = workflowNodes.filter((n) => {
-    if (n.type !== "generate-script") return false
-    const sd = n.data as GenerateScriptData
+  const scriptNodes = workflowNodes.filter((n) => isNodeOf(n, "generate-script")).filter((n) => {
+    const sd = n.data
     return sd.generatedScript || (sd.generatedResults && sd.generatedResults.length > 0)
   })
   const linkedScript = data.sourceScriptNodeId
     ? scriptNodes.find((n) => n.id === data.sourceScriptNodeId)
     : undefined
-  const linkedScriptData = linkedScript?.data as GenerateScriptData | undefined
+  const linkedScriptData = linkedScript?.data
   const linkedActiveScript = linkedScriptData
     ? (linkedScriptData.generatedResults?.[linkedScriptData.activeResultIndex ?? 0]?.script ?? linkedScriptData.generatedScript)
     : undefined
@@ -518,7 +518,7 @@ export function SceneConfig({ data, onUpdate, step, nodeId }: SceneConfigProps) 
                 <SelectContent position="popper" className="z-[9999]">
                   <SelectItem value="__none__">{t("scenecfg.noScript")}</SelectItem>
                   {scriptNodes.map((n) => {
-                    const sd = n.data as GenerateScriptData
+                    const sd = n.data
                     const activeScript = sd.generatedResults?.[sd.activeResultIndex ?? 0]?.script ?? sd.generatedScript
                     const title = activeScript?.title ?? sd.label ?? n.id
                     return (

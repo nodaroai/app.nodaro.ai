@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest"
-import { patchNodeData } from "@/lib/workflow-node"
+import { nodeOf, patchNodeData } from "@/lib/workflow-node"
 import { toast } from "sonner"
 import { renderHook, act } from "@testing-library/react"
 import {
@@ -60,7 +60,9 @@ describe("pure helpers", () => {
 })
 
 function data(): VideoOverlayData {
-  return useWorkflowStore.getState().nodes.find((n) => n.id === "vo")!.data as VideoOverlayData
+  const vo = nodeOf(useWorkflowStore.getState().nodes.find((n) => n.id === "vo"), "video-overlay")
+  if (!vo) throw new Error("no Video Overlay node \"vo\"")
+  return vo.data
 }
 
 describe("useVideoOverlayLayers", () => {

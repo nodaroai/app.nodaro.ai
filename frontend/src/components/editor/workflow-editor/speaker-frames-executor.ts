@@ -32,7 +32,8 @@ import type { Edl } from "@nodaro/shared/edl"
 import { speakerFrames } from "@/lib/api"
 import { tx } from "@/lib/i18n"
 import { failedJobError } from "@/lib/failed-job-error"
-import type { SpeakerFramesNodeData, WorkflowNode } from "@/types/nodes"
+import type { WorkflowNode } from "@/types/nodes"
+import { isNodeOf } from "@/lib/workflow-node"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { shouldAbandonNode } from "./abandon-guard"
 import { nodeRunError, nodeRunText } from "./node-run-message"
@@ -58,7 +59,8 @@ export interface SpeakerFramesInputs {
 
 /** Runs a Speaker Frames node on the canvas. */
 export function executeSpeakerFrames(node: WorkflowNode, inputs: SpeakerFramesInputs, ctx: ExecutionContext): Promise<string> {
-  const data = node.data as SpeakerFramesNodeData
+  if (!isNodeOf(node, "speaker-frames")) return Promise.reject(new Error("Not a speaker-frames node"))
+  const data = node.data
   const fail = (message: string, error: string): Promise<never> => {
     toast.error(message)
     return Promise.reject(new Error(error))

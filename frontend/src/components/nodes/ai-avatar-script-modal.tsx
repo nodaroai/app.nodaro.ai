@@ -20,7 +20,7 @@ import {
 import { Textarea } from "@/components/ui/textarea"
 import { Button } from "@/components/ui/button"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
-import type { AiAvatarData } from "@/types/nodes"
+import { isNodeOf } from "@/lib/workflow-node"
 
 interface AiAvatarScriptModalProps {
   readonly nodeId: string
@@ -34,9 +34,10 @@ export function AiAvatarScriptModal({
   onClose,
 }: AiAvatarScriptModalProps) {
   const t = useT()
-  const nodeData = useWorkflowStore((s) =>
-    s.nodes.find((n) => n.id === nodeId)?.data as AiAvatarData | undefined,
-  )
+  const nodeData = useWorkflowStore((s) => {
+    const node = s.nodes.find((n) => n.id === nodeId)
+    return isNodeOf(node, "ai-avatar") ? node.data : undefined
+  })
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData)
 
   // Local draft so keystrokes don't mutate the store on every character.

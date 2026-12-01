@@ -124,7 +124,8 @@ import { FreeCutImportPicker } from "../freecut-import-picker";
 import { studioWorkflowUrl } from "@/lib/studio";
 import { hasSavableChanges, isSaveRefused } from "@/hooks/workflow-save-refusal";
 import { RemixProjectDialog } from "@/components/editor/remix-project-dialog";
-import type { ManualEditData, GeneratedResult } from "@/types/nodes";
+import type { GeneratedResult } from "@/types/nodes";
+import { nodeOf } from "@/lib/workflow-node";
 import { runtimeSupabaseAnonKey, runtimeSupabaseUrl } from "@/lib/runtime-config";
 import { ConnectProviderWatcher } from "./connect-provider-watcher"
 import { CopilotPanelSlot, CopilotToolbarButton, type CopilotNodeEstimate } from "./copilot-panel-slot"
@@ -264,11 +265,11 @@ export function WorkflowEditor({ projectId, workflowId }: WorkflowEditorProps) {
   const closeFreeCut = useWorkflowStore((s) => s.closeFreeCut);
 
   const manualEditNode = useMemo(
-    () => storeNodes.find((n) => n.type === "manual-edit" && (n.data as ManualEditData).isEditorOpen),
+    () => storeNodes.find((n) => n.type === "manual-edit" && n.data.isEditorOpen),
     [storeNodes],
   );
 
-  const meData = manualEditNode?.data as ManualEditData | undefined;
+  const meData = nodeOf(manualEditNode, "manual-edit")?.data;
   const freecutNodeId = manualEditNode ? manualEditNode.id : freecutEdit?.nodeId;
   const isFreeCutOpen = !!manualEditNode || !!freecutEdit;
 

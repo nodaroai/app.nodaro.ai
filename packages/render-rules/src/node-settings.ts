@@ -114,6 +114,12 @@ export const HELD_RESULT_KEYS_BY_TYPE: Readonly<Record<string, readonly string[]
     // before this shape was declared, so published apps behave as before (decided 2026-12-01).
     "aspectRatio", "characters", "locations", "objects",
   ],
+  "text-to-video": [
+    // Not results: the Kling 3.0 Director's multi-shot switch, shot prompts and element (image)
+    // references are the author's. A publish stripped all three before they were declared, so published
+    // apps behave as before (decided 2026-12-01).
+    "elements", "multiShot", "shots",
+  ],
 }
 
 /**

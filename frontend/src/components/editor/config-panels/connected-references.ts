@@ -3,6 +3,7 @@ import { characterMentionSlug, entityImageUrl, locationMentionSlug, expandExtraR
 import { FRAME_TARGET_HANDLES } from "@nodaro/shared/workflow"
 import { characterLockToRefLock } from "@nodaro/prompts/doctrine"
 import { entityActiveImageUrl } from "@/lib/entity-output-url"
+import { nodeOf } from "@/lib/workflow-node"
 import type {
   CharacterNodeData,
   CharacterDefinition,
@@ -271,14 +272,10 @@ export function buildImageConnectedReferences(params: {
     const source = charCategorySource[c.category ?? ""] ?? "wired-character"
     const slug = source === "wired-character" ? characterMentionSlug(c.name) : ""
     const matchingCharNode = source === "wired-character" && slug
-      ? nodes.find((n) => {
-          if (n.type !== "character") return false
-          const nd = n.data as CharacterNodeData
-          return nd.characterDbId === c.id
-        })
+      ? nodeOf(nodes.find((n) => n.type === "character" && n.data.characterDbId === c.id), "character")
       : undefined
     if (matchingCharNode && slug) {
-      const charData = matchingCharNode.data as CharacterNodeData
+      const charData = matchingCharNode.data
       const defaultUsageMode = charData.defaultUsageMode
       // Same node-default role + lock stamp as the wired-canvas branch above —
       // an attached-char definition backed by a canvas node must not diverge.

@@ -66,11 +66,13 @@ function activeResult(data: SnapshotNodeData): SnapshotResult | undefined {
 }
 
 const isNode = (v: unknown): v is SnapshotNode => typeof v === "object" && v !== null
+/** Every field of a snapshot node's data is optional and unknown, so any object is one. */
+const isNodeData = (v: unknown): v is SnapshotNodeData => typeof v === "object" && v !== null
 
 function resultOf(node: unknown): TemplateResult | undefined {
-  if (!isNode(node) || typeof node.data !== "object" || node.data === null) return undefined
+  if (!isNode(node) || !isNodeData(node.data)) return undefined
   const id = asString(node.id)
-  const data = node.data as SnapshotNodeData
+  const data = node.data
   if (!id) return undefined
   const active = activeResult(data)
   const url =
@@ -96,7 +98,7 @@ function resultOf(node: unknown): TemplateResult | undefined {
  * an upload carries its file as `url`, not as a generated result.
  */
 export function templateResults(snapshotNodes: readonly unknown[]): TemplateResult[] {
-  const isOutput = (n: unknown) => isNode(n) && (n.data as SnapshotNodeData | undefined)?.presentationOutput === true
+  const isOutput = (n: unknown) => isNode(n) && isNodeData(n.data) && n.data.presentationOutput === true
   const collect = (list: readonly unknown[]) => list.map(resultOf).filter((r): r is TemplateResult => r !== undefined)
   return [...collect(snapshotNodes.filter(isOutput)), ...collect(snapshotNodes.filter((n) => !isOutput(n)))]
 }

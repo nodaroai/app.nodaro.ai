@@ -35,7 +35,6 @@ import { CachedImage } from "@/components/ui/cached-image"
 import { LibraryMediaBrowser } from "./library-media-browser"
 import { assetToUploadNode } from "@/lib/asset-to-node"
 import { useWorkspaceScope } from "@/hooks/use-workspace-scope"
-import type { CharacterNodeData, ObjectNodeData, CreatureNodeData, LocationNodeData, FaceNodeData } from "@/types/nodes"
 
 // Definition-asset tabs + media tabs (images/videos/audio pulled from the
 // user's account library).
@@ -244,19 +243,19 @@ export function UnifiedAssetLibraryModal({ open, onClose }: UnifiedAssetLibraryM
     const map = new Map<string, string>()
     for (const node of nodes) {
       if (node.type === "character") {
-        const d = node.data as CharacterNodeData
+        const d = node.data
         if (d.characterDbId) map.set(`character:${d.characterDbId}`, node.id)
       } else if (node.type === "object") {
-        const d = node.data as ObjectNodeData
+        const d = node.data
         if (d.objectDbId) map.set(`object:${d.objectDbId}`, node.id)
       } else if (node.type === "creature") {
-        const d = node.data as CreatureNodeData
+        const d = node.data
         if (d.creatureDbId) map.set(`creature:${d.creatureDbId}`, node.id)
       } else if (node.type === "location") {
-        const d = node.data as LocationNodeData
+        const d = node.data
         if (d.locationDbId) map.set(`location:${d.locationDbId}`, node.id)
       } else if (node.type === "face") {
-        const d = node.data as FaceNodeData
+        const d = node.data
         if (d.faceDbId) map.set(`face:${d.faceDbId}`, node.id)
       }
     }
@@ -870,19 +869,19 @@ export function UnifiedAssetLibraryButton() {
     const map = new Map<string, string>()
     for (const node of nodes) {
       if (node.type === "character") {
-        const d = node.data as CharacterNodeData
+        const d = node.data
         if (d.characterDbId) map.set(`character:${d.characterDbId}`, node.id)
       } else if (node.type === "object") {
-        const d = node.data as ObjectNodeData
+        const d = node.data
         if (d.objectDbId) map.set(`object:${d.objectDbId}`, node.id)
       } else if (node.type === "creature") {
-        const d = node.data as CreatureNodeData
+        const d = node.data
         if (d.creatureDbId) map.set(`creature:${d.creatureDbId}`, node.id)
       } else if (node.type === "location") {
-        const d = node.data as LocationNodeData
+        const d = node.data
         if (d.locationDbId) map.set(`location:${d.locationDbId}`, node.id)
       } else if (node.type === "face") {
-        const d = node.data as FaceNodeData
+        const d = node.data
         if (d.faceDbId) map.set(`face:${d.faceDbId}`, node.id)
       }
     }

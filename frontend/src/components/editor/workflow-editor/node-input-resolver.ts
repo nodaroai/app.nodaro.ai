@@ -53,16 +53,10 @@ import { editPlanOutputOf, unitSourceJsonOf, unitSourceListOf, usecaseJsonOf } f
 import type {
   WorkflowNode,
   WorkflowEdge,
-  GenerateImageData,
-  AdjustVolumeData,
-  VoiceChangerData,
-  VoiceChangerProData,
-  DubbingData,
-  ApplyEdlData,
   LoopNodeData,
 } from "@/types/nodes";
 import { loopColInputHandle, OVERLAY_HANDLE_IDS } from "@/types/nodes";
-import { savedNodeType } from "@/lib/workflow-node";
+import { isNodeOf, savedNodeType } from "@/lib/workflow-node";
 import { extractNodeOutput, IMAGE_URL_RE, VIDEO_URL_RE, AUDIO_URL_RE, computeGroupBuckets, computeCollectBuckets } from "./execution-graph";
 import { TEXT_PRODUCER_TYPES, IDENTITY_TYPES } from "@/lib/generate-image-handles";
 import { ANALYSIS_PRODUCER_TYPES } from "@/lib/data-handles";
@@ -2598,7 +2592,7 @@ export function resolveNodeInputs(
       }
     } else if (routedType === "list") {
       // output already resolved per-iteration by the list handler above — route by column type
-      const loopCols = ((src.data as LoopNodeData).columns ?? []);
+      const loopCols = (isNodeOf(src, "list") ? src.data.columns : undefined) ?? [];
       let loopCol = loopCols.find((c) => c.handleId === (resolvedSourceHandle ?? ""));
       // Natively-created list nodes use a fixed "list" output handle (not the
       // per-column handles that loop-origin migrated nodes keep), so the handleId
@@ -2804,7 +2798,7 @@ export function resolveNodeInputs(
           output,
         ];
       } else if (consumerType === "text-to-audio") {
-        inputs.prompt = (src.data as GenerateImageData).prompt ?? "";
+        inputs.prompt = (isNodeOf(src, "generate-image", "reference-board") ? src.data.prompt : undefined) ?? "";
       } else if (consumerType === "manual-edit") {
         appendManualEditAsset(inputs, src.id, output, "image");
       } else {
@@ -3078,8 +3072,8 @@ export function resolveNodeInputs(
       }
     } else if (routedType === "adjust-volume" || routedType === "pitch-tempo") {
       // Pitch & Tempo shares adjust-volume's dual-mode contract (lastInputType).
-      const adjustData = src.data as AdjustVolumeData;
-      const lastInputType = adjustData.lastInputType ?? "audio";
+      const adjustData = isNodeOf(src, "adjust-volume", "pitch-tempo") ? src.data : undefined;
+      const lastInputType = adjustData?.lastInputType ?? "audio";
       if (lastInputType === "video") {
         if (!appendVideoAsMixTrack(inputs, node.type, src.id, output)) inputs.videoUrl = output;
       } else if (consumerType === "suno-mashup") {
@@ -3104,8 +3098,8 @@ export function resolveNodeInputs(
       // Dual-mode like adjust-volume: video mode → videoUrl; audio mode → the
       // usual audio routing. `output` was already narrowed by extractNodeOutput
       // via the source handle. Default prefers video when the node produced one.
-      const vcData = src.data as VoiceChangerData;
-      const producedVideo = Boolean(vcData.generatedVideoUrl);
+      const vcData = isNodeOf(src, "voice-changer") ? src.data : undefined;
+      const producedVideo = Boolean(vcData?.generatedVideoUrl);
       if (resolvedSourceHandle === "video" || (resolvedSourceHandle !== "audio" && producedVideo)) {
         // Into Mix Audio the video is a track (its audio); every other target keeps the single video slot.
         if (!appendVideoAsMixTrack(inputs, node.type, src.id, output)) inputs.videoUrl = output;
@@ -3131,8 +3125,8 @@ export function resolveNodeInputs(
       // Same dual-mode as voice-changer: audio-primary output, video output when
       // video was the input. Route by the edge's sourceHandle; default prefers
       // video when the node produced one.
-      const vrData = src.data as VoiceChangerProData;
-      const producedVideo = Boolean(vrData.generatedVideoUrl);
+      const vrData = isNodeOf(src, "voice-changer-pro") ? src.data : undefined;
+      const producedVideo = Boolean(vrData?.generatedVideoUrl);
       if (resolvedSourceHandle === "video" || (resolvedSourceHandle !== "audio" && producedVideo)) {
         // Into Mix Audio the video is a track (its audio); every other target keeps the single video slot.
         if (!appendVideoAsMixTrack(inputs, node.type, src.id, output)) inputs.videoUrl = output;
@@ -3158,8 +3152,8 @@ export function resolveNodeInputs(
       // Dual-mode like voice-changer: video mode → videoUrl (the dubbed clip);
       // audio mode → the usual audio routing. Route by the edge's sourceHandle;
       // default prefers video when the node produced one.
-      const dubData = src.data as DubbingData;
-      const producedVideo = Boolean(dubData.generatedVideoUrl);
+      const dubData = isNodeOf(src, "dubbing") ? src.data : undefined;
+      const producedVideo = Boolean(dubData?.generatedVideoUrl);
       if (resolvedSourceHandle === "video" || (resolvedSourceHandle !== "audio" && producedVideo)) {
         // Into Mix Audio the video is a track (its audio); every other target keeps the single video slot.
         if (!appendVideoAsMixTrack(inputs, node.type, src.id, output)) inputs.videoUrl = output;
@@ -3196,10 +3190,12 @@ export function resolveNodeInputs(
       // per the node's `output` setting; route it like the matching media source
       // so a combine-videos / mix-audio consumer accumulates it. Mirror of the
       // backend input-resolver render branch.
-      const aeData = src.data as ApplyEdlData;
+      // A render node (renderNodeOf, never a type written out here): its
+      // generated video URL is read off its data as the registry reads the rest.
+      const renderData: Readonly<Record<string, unknown>> = src.data;
       const producedVideo = isUseCaseNodeType(src.type)
         ? usecaseHoldsVideo(src.data as Record<string, unknown>)
-        : Boolean(aeData.generatedVideoUrl) || renderNodeOf(src.type)!.mediumOf(src.data as Record<string, unknown>) === "video";
+        : Boolean(renderData.generatedVideoUrl) || renderNodeOf(src.type)!.mediumOf(src.data as Record<string, unknown>) === "video";
       if (producedVideo) {
         if (MULTI_VIDEO_INPUT_TYPES.has(node.type!)) {
           inputs.videoUrls = [...(inputs.videoUrls ?? []), output];

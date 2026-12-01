@@ -6,7 +6,8 @@ import {
   isHandleInputWired,
   type ComponentMetadata
 } from "@nodaro/shared/apps"
-import type { WorkflowNode, ComponentNodeData, GeneratedResult } from "@/types/nodes"
+import type { WorkflowNode, GeneratedResult } from "@/types/nodes"
+import { isNodeOf } from "@/lib/workflow-node"
 import type { ExecutionContext } from "./types"
 import { promptCreditsShortfall } from "./credits-shortfall"
 import { updateQueueInfoIfChanged } from "./node-queue-info"
@@ -32,9 +33,9 @@ export async function executeComponent(
   ctx: ExecutionContext,
 ): Promise<string> {
   const { updateNodeData } = useWorkflowStore.getState()
-  const data = node.data as ComponentNodeData
+  const data = isNodeOf(node, "component") ? node.data : undefined
 
-  if (!data.appSlug) {
+  if (!data?.appSlug) {
     updateNodeData(node.id, { executionStatus: "failed", errorMessage: "Component not configured — no appSlug" })
     throw new Error("Component not configured — no appSlug")
   }
@@ -171,7 +172,7 @@ export async function executeComponent(
 
         // Prepend new result to history (like generate-image)
         const firstOutput = Object.values(outputResults)[0]
-        const existingResults = ((node.data as ComponentNodeData).generatedResults ?? []) as GeneratedResult[]
+        const existingResults = (data.generatedResults ?? []) as GeneratedResult[]
         const newResults = firstOutput
           ? [{ url: firstOutput, timestamp: new Date().toISOString(), jobId }, ...existingResults]
           : existingResults

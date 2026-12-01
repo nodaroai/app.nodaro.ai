@@ -1,6 +1,7 @@
 import { useCallback } from "react"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { overlayRenderOrder } from "@/lib/image-overlay-geometry"
+import { isNodeOf } from "@/lib/workflow-node"
 import { DEFAULT_OVERLAY_LAYER, OVERLAY_HANDLE_IDS, OVERLAY_MAX_LAYERS, type ImageOverlayData, type OverlayLayerConfig } from "@/types/nodes"
 import { DEFAULT_OVERLAY_QR, DEFAULT_OVERLAY_SHAPE, DEFAULT_OVERLAY_TEXT, type OverlayLayerKind } from "@nodaro/shared/media"
 
@@ -116,13 +117,18 @@ export function generatedLayer(kind: Exclude<OverlayLayerKind, "image">): Overla
 
 const DEFAULT_LAYER_JSON = JSON.stringify(DEFAULT_OVERLAY_LAYER)
 
+function readData(nodeId: string): ImageOverlayData | undefined {
+  const node = useWorkflowStore.getState().nodes.find((n) => n.id === nodeId)
+  return isNodeOf(node, "image-overlay") ? node.data : undefined
+}
+
 function readLayers(nodeId: string): ReadonlyArray<OverlayLayerConfig> {
-  const data = useWorkflowStore.getState().nodes.find((n) => n.id === nodeId)?.data as ImageOverlayData | undefined
+  const data = readData(nodeId)
   return Array.isArray(data?.layers) ? data!.layers : []
 }
 
 function readLayerCount(nodeId: string): number {
-  const data = useWorkflowStore.getState().nodes.find((n) => n.id === nodeId)?.data as ImageOverlayData | undefined
+  const data = readData(nodeId)
   return typeof data?.layerCount === "number" && Number.isFinite(data.layerCount) ? data.layerCount : 0
 }
 

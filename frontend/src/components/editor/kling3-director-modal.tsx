@@ -15,7 +15,8 @@ import { useModelCredits } from "@/ee/hooks/use-model-credits"
 import { uploadFile } from "@/lib/api"
 import { formatCreditUnits } from "@/lib/credit-units"
 import { optimizedImageUrl } from "@/lib/image"
-import type { ImageToVideoData, GeneratedResult } from "@/types/nodes"
+import type { GeneratedResult, NodeDataByType, WorkflowNode } from "@/types/nodes"
+import { isNodeOf } from "@/lib/workflow-node"
 import { useT } from "@/lib/i18n"
 
 // ─── MentionTextarea ─────────────────────────────────────────────────────────
@@ -126,6 +127,13 @@ function MentionTextarea({ value, onChange, elements, placeholder, rows, classNa
 
 type DirectorTab = "scene" | "shots" | "elements"
 
+/** The data of a node the Director opens on (config-panel's KLING3_DIRECTOR_TYPES). */
+type DirectorData = NodeDataByType["image-to-video" | "text-to-video" | "generate-video"]
+
+function directorData(node: WorkflowNode | undefined): DirectorData | undefined {
+  return isNodeOf(node, "image-to-video", "text-to-video", "generate-video") ? node.data : undefined
+}
+
 interface Kling3DirectorModalProps {
   readonly isOpen: boolean
   readonly onClose: () => void
@@ -172,7 +180,7 @@ export function Kling3DirectorModal({ isOpen, onClose, nodeId }: Kling3DirectorM
   const elementNameRefs = useRef<Record<number, HTMLInputElement | null>>({})
 
   const node = nodes.find((n) => n.id === nodeId)
-  const data = node?.data as ImageToVideoData | undefined
+  const data = directorData(node)
 
   const credits = useModelCredits(data?.provider ?? "kling-3.0", 10)
 
@@ -311,7 +319,7 @@ export function Kling3DirectorModal({ isOpen, onClose, nodeId }: Kling3DirectorM
     try {
       const result = await uploadFile(file, user?.id)
       const detectedType = file.type.startsWith("video/") ? "video" as const : "image" as const
-      const currentData = useWorkflowStore.getState().nodes.find((n) => n.id === nodeId)?.data as ImageToVideoData | undefined
+      const currentData = directorData(useWorkflowStore.getState().nodes.find((n) => n.id === nodeId))
       const currentElements = currentData?.elements ?? []
       handleUpdate({
         elements: currentElements.map((el, i) =>

@@ -2395,6 +2395,12 @@ export type TextToVideoData = PromptAffixFields & {
   structured?: StructuredPromptFields
   /** Extra reference images with per-ref descriptions. See `ExtraRef`. */
   extraRefs?: readonly ExtraRef[]
+  /** Kling 3.0 Director's multi-shot switch, shots and elements, which it
+   *  writes on this node as on image-to-video (`kling3-director-modal.tsx`).
+   *  Same shape as ImageToVideoData's. */
+  multiShot?: boolean
+  shots?: Array<{ prompt: string; duration: number }>
+  elements?: Array<{ name: string; description: string; type: "image" | "video"; urls: string[] }>
   videoPlayState?: "loop" | "paused" | "stopped"
   pausedAtTime?: number
 }
@@ -7708,8 +7714,7 @@ export interface GenerativePipelineNodeData {
  * under the canonical React Flow node type `"scene"` (its row in
  * NodeDataByType, below). The row also names the legacy `SceneNodeDataType`
  * (above), which the script's scene expansion still makes over this type's
- * defaults (`scene-story-handlers.ts`) and `scene-editor-modal.tsx` edits,
- * until a follow-up cleanup removes them.
+ * defaults (`scene-story-handlers.ts`), until a follow-up cleanup removes it.
  *
  * Imported from `@nodaro/shared` with an alias because the local
  * `SceneNodeData` (below, every node type's data) shadows the same name.
@@ -10670,8 +10675,8 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<TypedNodeTypeDefinition> = [
   },
   // Scene (Phase 1B.2 pipeline — REPLACES legacy SceneNodeDataType shape.
   // Legacy `SceneNodeDataType` is kept in the SceneNodeData union as harmless
-  // dead code until the legacy `scene-node.tsx` + `scene-editor-modal.tsx`
-  // callers are removed in a follow-up cleanup.)
+  // dead code until the legacy `scene-node.tsx` callers are removed in a
+  // follow-up cleanup.)
   {
     type: "scene",
     label: "Scene",

@@ -13,7 +13,8 @@ import { tx } from "@/lib/i18n"
 import { caughtErrorWords } from "@/lib/failed-job-error"
 import { scrapeResultPatch } from "@/components/nodes/scrape-result-recovery"
 import { applySiteCaptureFailure, applySiteCaptureResult, siteCaptureRunStartPatch } from "@/components/nodes/site-capture-run-state"
-import type { SiteCaptureNodeData, WorkflowNode } from "@/types/nodes"
+import type { WorkflowNode } from "@/types/nodes"
+import { isNodeOf } from "@/lib/workflow-node"
 import type { FrontendResolvedInputs } from "./node-input-resolver"
 import { guardedToast, pollScrapeJobOutput, SCRAPE_POLL_BUDGET_MS } from "./poll-job"
 import type { ExecutionContext } from "./types"
@@ -21,7 +22,8 @@ import { promptCreditsShortfall } from "./credits-shortfall"
 
 /** Run Site Capture: returns its first still (the `image` pip's value), or "" when it has none. */
 export async function executeSiteCapture(node: WorkflowNode, inputs: FrontendResolvedInputs, ctx: ExecutionContext): Promise<string> {
-  const d = node.data as SiteCaptureNodeData
+  if (!isNodeOf(node, "site-capture")) return Promise.reject(new Error("Not a site-capture node"))
+  const d = node.data
   const { updateNodeData } = useWorkflowStore.getState()
   const url = siteCapturePageUrl(d.url, inputs.prompt)
   if (url.length === 0) {

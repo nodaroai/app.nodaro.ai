@@ -15,7 +15,7 @@
  * `execute-node.ts`, so there is no circular-import risk.
  */
 
-import type { WorkflowNode, WorkflowEdge, CharacterNodeData, ExtraRef } from "@/types/nodes"
+import type { WorkflowNode, WorkflowEdge, ExtraRef } from "@/types/nodes"
 import { aliasRetiredCharacterMentions, characterMentionSlug, characterMentionableAssetArrays, characterOwnName, entityImageUrl, resolveEffectiveSourceType, wiredCharacterBySlug, wiredCharacterNamesOf, type WiredCharacterName } from "@nodaro/shared/entities"
 import { isGeminiOmniProvider, isSeedanceVideoEditProvider, videoToVideoProviderOf, extractCharacterLoraFields, resolveVideoProviderForMode } from "@nodaro/shared/models"
 import { hasFeature } from "@nodaro/shared/model-catalog"
@@ -35,6 +35,7 @@ import { collectCinematographyHints } from "@/lib/cinematography-hints"
 import { stampElementInjections, collectCharacterElementInjections } from "@/components/editor/workflow-editor/node-input-resolver"
 import { collectWiredPromptContribution } from "@/lib/node-refs"
 import { IMAGE_REFERENCE_FORMAT } from "@/lib/image-reference-format"
+import { isNodeOf } from "@/lib/workflow-node"
 
 /**
  * Strip the editor's reference tokens — `{image:N:label}` AND `{video:N:label}` /
@@ -105,7 +106,9 @@ export function expandCharacterNodeIntoRefs(
   named: Pick<WiredCharacterName, "name" | "slug">,
   portraitUrl?: string,
 ): Array<[string, Omit<ConnectedReference, "id">]> {
-  const charData = characterNode.data as CharacterNodeData
+  // Every caller hands a Character node; anything else expands to nothing.
+  if (!isNodeOf(characterNode, "character")) return []
+  const charData = characterNode.data
   const charName = named.name
   const characterSlug = named.slug
   if (!characterSlug) return []
@@ -353,8 +356,9 @@ export function resolveVideoPromptMentions(
     const upstream = wired
       ? nodes.find((n) => n.id === wired.key)
       : nodes.find((n) => n.type === "character" && characterMentionSlug(characterOwnName(n.data)) === slug)
-    if (!upstream || !slug) return undefined
-    const cd = upstream.data as CharacterNodeData
+    // Both finds give a Character node (a wired name is a character's).
+    if (!isNodeOf(upstream, "character") || !slug) return undefined
+    const cd = upstream.data
     return {
       characterName: wired?.named.name ?? characterOwnName(cd),
       defaultUsageMode: cd.defaultUsageMode,

@@ -10,6 +10,7 @@ import { useSurfaceAvailability } from "@/lib/surface-availability"
 import { useOfferedModels } from "./use-offered-models"
 import { lazyWithRetry as lazy } from "@/lib/lazy-with-retry"
 import { optimizedImageUrl } from "@/lib/image"
+import { nodeOf } from "@/lib/workflow-node"
 import { RefineRegionsSection } from "./refine-regions-section"
 import { X, FileText, Plus, UserPlus, Loader2, Upload, UserCircle, Package, MapPin, Paintbrush } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -1285,14 +1286,10 @@ function ModifyImageConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
       const source = charCategorySource[c.category ?? ""] ?? "wired-character"
       const slug = source === "wired-character" ? characterMentionSlug(c.name) : ""
       const matchingCharNode = source === "wired-character" && slug
-        ? nodes.find((n) => {
-            if (n.type !== "character") return false
-            const nd = n.data as CharacterNodeData
-            return nd.characterDbId === c.id
-          })
+        ? nodeOf(nodes.find((n) => n.type === "character" && n.data.characterDbId === c.id), "character")
         : undefined
       if (matchingCharNode && slug) {
-        const charData = matchingCharNode.data as CharacterNodeData
+        const charData = matchingCharNode.data
         const defaultUsageMode = charData.defaultUsageMode
         const canonicalUrl = charData.defaultAssetUrl || c.referenceImageUrl || charData.sourceImageUrl
         if (canonicalUrl) {

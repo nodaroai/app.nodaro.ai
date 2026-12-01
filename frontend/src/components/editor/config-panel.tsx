@@ -1380,8 +1380,7 @@ export function ConfigPanel() {
       )}
       {/* Phase 1B.2: legacy SceneEditorModal removed — new SceneNode is
           pipeline-managed (see Section L's pipeline panel + Section H's
-          storyboard view). The expandSceneOpen state is retained as dead
-          state until the legacy scene-editor-modal.tsx cleanup pass. */}
+          storyboard view). */}
       {KLING3_DIRECTOR_TYPES.has(nodeType) && expandDirectorOpen && (
         <Suspense fallback={null}>
           <Kling3DirectorModal

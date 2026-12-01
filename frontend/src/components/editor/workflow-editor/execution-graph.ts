@@ -24,18 +24,9 @@ import type {
   GeneratedResult,
   GeneratedScript,
   GeneratedScriptResult,
-  LoopNodeData,
-  SelectorNodeData,
-  WebScrapeNodeData,
-  SilenceDetectNodeData,
-  AudioSyncNodeData,
-  VideoAnalysisNodeData,
-  VideoAuditNodeData,
-  DescribeToPickerData,
-  TranscribeData,
-  TextToDialogueData,
 } from "@/types/nodes";
 import { editPlanOutputOf } from "@/lib/edit-plan-saved-output";
+import { nodeOf } from "@/lib/workflow-node";
 import { usecaseSavedOutput } from "./use-case-io";
 import { entityActiveImageUrl } from "@/lib/entity-output-url";
 import { registerNodeOutputReader } from "@/lib/node-output-reader";
@@ -222,9 +213,10 @@ export function extractNodeOutput(node: WorkflowNode, sourceHandle?: string): st
     }
     return ugcPipValue(data.ugcOutputs, type, sourceHandle);
   }
-  if (type === "list") {
+  const listNode = nodeOf(node, "list");
+  if (listNode) {
     // New format: columns + rows
-    const loopData = data as LoopNodeData;
+    const loopData = listNode.data;
     if (loopData.columns) {
       if (sourceHandle) {
         const colIndex = (loopData.columns ?? []).findIndex(
@@ -508,11 +500,12 @@ export function extractNodeOutput(node: WorkflowNode, sourceHandle?: string): st
       (data.generatedAudioUrl as string | undefined)
     );
   }
-  if (type === "text-to-dialogue" && sourceHandle === "json") {
+  const dialogueNode = nodeOf(node, "text-to-dialogue");
+  if (dialogueNode && sourceHandle === "json") {
     // The Transcript of the ACTIVE result (per-result, falling back to the bare
     // field), stringified for generic consumers — the transcribe rule. The
     // audio handle falls through to the audio group below, unchanged.
-    const d = node.data as TextToDialogueData;
+    const d = dialogueNode.data;
     const results = d.generatedResults ?? [];
     const active = d.activeResultIndex ?? 0;
     const transcript = results[active]?.transcript ?? d.generatedJson;
@@ -587,8 +580,9 @@ export function extractNodeOutput(node: WorkflowNode, sourceHandle?: string): st
     }
     return data.generatedText as string | undefined;
   }
-  if (type === "transcribe") {
-    const d = node.data as TranscribeData;
+  const transcribeNode = nodeOf(node, "transcribe");
+  if (transcribeNode) {
+    const d = transcribeNode.data;
     // `json` handle → the normalized Transcript (per-result, falling back to the
     // bare active-result field). Stringify for generic consumers; Extract Field
     // / JSON Process read d.generatedJson directly. Mirrors web-scrape's json
@@ -869,8 +863,9 @@ export function extractNodeOutput(node: WorkflowNode, sourceHandle?: string): st
     if (sourceHandle === "image" || !sourceHandle) return out.imageUrl;
     return undefined;
   }
-  if (type === "web-scrape") {
-    const d = node.data as WebScrapeNodeData;
+  const scrapeNode = nodeOf(node, "web-scrape");
+  if (scrapeNode) {
+    const d = scrapeNode.data;
     // Single json handle — stringify for text consumers; Extract Field reads
     // d.generatedJson directly (bypasses extractNodeOutput).
     if (sourceHandle === "json" || !sourceHandle) {
@@ -878,8 +873,9 @@ export function extractNodeOutput(node: WorkflowNode, sourceHandle?: string): st
     }
     return undefined;
   }
-  if (type === "audio-sync") {
-    const d = node.data as AudioSyncNodeData;
+  const syncNode = nodeOf(node, "audio-sync");
+  if (syncNode) {
+    const d = syncNode.data;
     // Single json handle carrying { version, reference, offsets, notes } —
     // stringified exactly like silence-detect's ranges below.
     if (sourceHandle === "json" || !sourceHandle) {
@@ -887,8 +883,9 @@ export function extractNodeOutput(node: WorkflowNode, sourceHandle?: string): st
     }
     return undefined;
   }
-  if (type === "silence-detect") {
-    const d = node.data as SilenceDetectNodeData;
+  const silenceNode = nodeOf(node, "silence-detect");
+  if (silenceNode) {
+    const d = silenceNode.data;
     // Single json handle carrying { version, ranges, durationMs } — stringify
     // for text consumers; an EDL/Extract Field consumer reads d.generatedJson
     // directly (bypasses extractNodeOutput). Mirrors web-scrape's json branch.
@@ -901,8 +898,9 @@ export function extractNodeOutput(node: WorkflowNode, sourceHandle?: string): st
   // CORRECTED one), in the same field on the same `json`/`text` handle pair.
   // One branch, so a downstream consumer can never tell an audited analysis
   // from a raw one — the whole point of the audit's output contract.
-  if (type === "video-analysis" || type === "video-audit") {
-    const d = node.data as VideoAnalysisNodeData | VideoAuditNodeData;
+  const analysisNode = nodeOf(node, "video-analysis", "video-audit");
+  if (analysisNode) {
+    const d = analysisNode.data;
     // `json` + `text` handles carry the SAME stringified scene breakdown —
     // text is the prompt-typed alias so the analysis wires into text inputs;
     // Extract Field / JSON Process read d.generatedJson directly
@@ -959,8 +957,9 @@ export function extractNodeOutput(node: WorkflowNode, sourceHandle?: string): st
     if (Array.isArray(plan)) return plan.length > 0 ? JSON.stringify(plan[0]) : undefined;
     return JSON.stringify(plan);
   }
-  if (type === "describe-to-picker") {
-    const d = node.data as DescribeToPickerData;
+  const pickerNode = nodeOf(node, "describe-to-picker");
+  if (pickerNode) {
+    const d = pickerNode.data;
     // Single picker-json handle — stringify for any consumer; the person picker
     // reads d.generatedPickerJson directly (bypasses extractNodeOutput).
     if (sourceHandle === "picker-json" || !sourceHandle) {
@@ -983,12 +982,13 @@ export function extractNodeOutput(node: WorkflowNode, sourceHandle?: string): st
     }
     return typeof result === "string" ? result : JSON.stringify(result);
   }
-  if (type === "selector") {
+  const selectorNode = nodeOf(node, "selector");
+  if (selectorNode) {
     // Dual-output: pick channel by edge sourceHandle. "rest" emits the unselected
     // remainder; any other handle (typically "picked", or omitted) emits the
     // selected items. Falls back to in-store `pickedResults`/`restResults`
     // snapshots if the runtime mirrors (`__*`) aren't populated yet.
-    const selectorData = data as SelectorNodeData;
+    const selectorData = selectorNode.data;
     const results = sourceHandle === "rest"
       ? (selectorData.__restResults ?? selectorData.restResults)
       : (selectorData.__pickedResults ?? selectorData.pickedResults);

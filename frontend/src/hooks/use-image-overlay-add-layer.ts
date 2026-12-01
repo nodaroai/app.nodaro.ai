@@ -3,7 +3,8 @@ import { toast } from "sonner"
 import { uploadFile } from "@/lib/api"
 import { useAuth } from "@/hooks/use-auth"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
-import { OVERLAY_HANDLE_IDS, OVERLAY_MAX_LAYERS, visibleOverlayLayerCount, type ImageOverlayData } from "@/types/nodes"
+import { isNodeOf } from "@/lib/workflow-node"
+import { OVERLAY_HANDLE_IDS, OVERLAY_MAX_LAYERS, visibleOverlayLayerCount } from "@/types/nodes"
 import { tx } from "@/lib/i18n"
 
 /**
@@ -21,7 +22,7 @@ export function useImageOverlayAddLayer(nodeId: string): { addFromFile: (file: F
     async (file: File) => {
       const store = useWorkflowStore.getState()
       const target = store.nodes.find((n) => n.id === nodeId)
-      if (!target) return
+      if (!isNodeOf(target, "image-overlay")) return
       const wired = new Set(store.edges.filter((e) => e.target === nodeId).map((e) => e.targetHandle ?? "image"))
       const free = (OVERLAY_HANDLE_IDS as readonly string[]).findIndex((h) => !wired.has(h))
       if (free < 0) {
@@ -62,7 +63,7 @@ export function useImageOverlayAddLayer(nodeId: string): { addFromFile: (file: F
         if (!sourceId) return
         store.onConnect({ source: sourceId, sourceHandle: "image", target: nodeId, targetHandle: OVERLAY_HANDLE_IDS[free] })
         // Make sure the node shows the handle the new wire landed on.
-        const data = target.data as ImageOverlayData
+        const data = target.data
         const shown = visibleOverlayLayerCount(data.layerCount, Array.isArray(data.layers) ? data.layers.length : 0, 0)
         if (free + 1 > shown) store.updateNodeData(nodeId, { layerCount: free + 1 })
       } catch (err) {

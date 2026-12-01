@@ -16,7 +16,8 @@
 import { replaceAudioNodeBody, REPLACE_AUDIO_MUSIC_PROMPT_MAX, type ReplaceAudioBody, type ReplaceAudioNodeProblem } from "@nodaro/render-rules"
 import { runResultIdentity } from "@/lib/run-result-identity"
 import type { MessageKey } from "@/lib/i18n"
-import type { ReplaceAudioNodeData, WorkflowNode } from "@/types/nodes"
+import type { WorkflowNode } from "@/types/nodes"
+import { isNodeOf } from "@/lib/workflow-node"
 import { nodeRunError } from "./node-run-message"
 import type { pollJobWithNodeUpdate } from "./poll-job"
 import type { ExecutionContext } from "./types"
@@ -62,7 +63,8 @@ export interface ReplaceAudioRunDeps {
 }
 
 export function executeReplaceAudio(node: WorkflowNode, inputs: ReplaceAudioWiredInputs, ctx: ExecutionContext, deps: ReplaceAudioRunDeps): Promise<string> {
-  const d = node.data as ReplaceAudioNodeData
+  if (!isNodeOf(node, "replace-audio")) return Promise.reject(new Error("Not a replace-audio node"))
+  const d = node.data
   const built = replaceAudioNodeBody(d, { videoUrl: inputs.videoUrl, musicUrls: inputs.musicUrls })
   if ("problem" in built) {
     const message = replaceAudioProblemMessage(d.label, built.problem)

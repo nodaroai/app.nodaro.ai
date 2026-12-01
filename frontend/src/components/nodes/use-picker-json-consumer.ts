@@ -9,7 +9,8 @@ import {
   type PickerType,
 } from "@nodaro/prompts/picker-catalogs"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
-import type { PickerConsumerData, DescribeToPickerData } from "@/types/nodes"
+import type { PickerConsumerData } from "@/types/nodes"
+import { nodeOf } from "@/lib/workflow-node"
 
 /** Order-independent canonical change-detection key (was person-injection.ts). */
 export function pickerJsonKey(json: Record<string, unknown> | undefined): string {
@@ -111,7 +112,7 @@ export function usePickerJsonConsumer(
     const { nodes, edges } = useWorkflowStore.getState()
     const edge = edges.find((e) => e.target === id && e.targetHandle === "picker-json")
     if (!edge) return { injected: undefined, runId: undefined }
-    const src = nodes.find((n) => n.id === edge.source)?.data as DescribeToPickerData | undefined
+    const src = nodeOf(nodes.find((n) => n.id === edge.source), "describe-to-picker")?.data
     return { injected: extractSection(src?.generatedPickerJson, pickerType), runId: src?.generatedPickerRunId }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, fingerprint, pickerType])

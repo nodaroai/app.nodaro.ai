@@ -13,7 +13,7 @@ const edit = { expectedRevisionId: base, expectedContentHash: "a".repeat(64), op
 beforeEach(() => {
  vi.resetAllMocks()
  mocks.state = { workflowId: "workflow", loadGeneration: 1, readOnlyReason: null,
-   nodes: [{ id: "node", data: { scenePlan: { revisionId: base }, lockedObjectIds: ["pillar"] } }],
+   nodes: [{ id: "node", type: "generate-3d-scene", data: { scenePlan: { revisionId: base }, lockedObjectIds: ["pillar"] } }],
    updateNodeData: mocks.update,
  }
 })
@@ -34,7 +34,7 @@ describe("saving deterministic scene edits", () => {
  })
  it("parks a late edit in history instead of replacing a newer active revision", async () => {
   const {task,finish} = pending()
-  mocks.state = { ...mocks.state, nodes: [{ id: "node", data: { scenePlan: { revisionId: latest } } }] }
+  mocks.state = { ...mocks.state, nodes: [{ id: "node", type: "generate-3d-scene", data: { scenePlan: { revisionId: latest } } }] }
   finish(); await task
   const patch = mocks.update.mock.calls[0][1]
   expect(patch.scenePlan).toBeUndefined()

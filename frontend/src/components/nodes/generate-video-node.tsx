@@ -135,8 +135,8 @@ function GenerateVideoNodeComponent({ id, data, selected }: NodeProps) {
   // What the node runs with once its Settings input is read (the wired Aspect
   // Ratio / Duration / Provider) — its chips, run strip and price all read it,
   // the same resolution the run engines apply.
-  const settings = useWiredSettings(id, "generate-video", nodeData as Record<string, unknown>)
-  const runData = settings.data as GenerateVideoNodeData
+  const settings = useWiredSettings(id, "generate-video", nodeData)
+  const runData = settings.data
   // A provider-less node is what the routes and the orchestrator will run under
   // `applyDefaultVideoSelection`, NOT "kling" — the hardcoded fallback made this
   // pill quote a different model than both the run total (getModelIdentifier)

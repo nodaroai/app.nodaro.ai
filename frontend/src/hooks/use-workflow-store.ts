@@ -10,7 +10,7 @@ import {
   type EdgeChange,
   type Connection,
 } from "@xyflow/react"
-import type { WorkflowNode, WorkflowEdge, SceneNodeData, SceneNodeType, CharacterDefinition, LoopNodeData, LoopColumn, PreviewItem, PreviewNodeData, TeleportSendData, TeleportReceiveData } from "@/types/nodes"
+import type { WorkflowNode, WorkflowEdge, SceneNodeData, SceneNodeType, CharacterDefinition, LoopColumn, PreviewItem, TeleportSendData, TeleportReceiveData } from "@/types/nodes"
 import type { PresentationDisplay, InputMode } from "@/types/nodes"
 import { NODE_DEFINITIONS, NODE_DEF_MAP, TELEPORTER_CHANNEL_COLORS, LOOP_COL_ADD_HANDLE, loopColInputHandle, loopColBaseHandle } from "@/types/nodes"
 import { HANDLE_OUTPUT_TYPES } from "@/lib/handle-output-types"
@@ -47,7 +47,7 @@ import { usecaseMulticamOffered } from "@/lib/use-case-multicam-viewer"
 import { findNonOverlappingPosition, nodeRect, DEFAULT_PLACEMENT_SIZE } from "@/lib/find-free-position"
 import { autoExecuteNode } from "@/components/editor/workflow-editor/auto-execute"
 import { refreshEntityNodes } from "@/lib/entity-node-data"
-import { createWorkflowNode, patchNodeData, withNodeData, withNodeFields, type WorkflowNodeFields, type WorkflowNodeUpdate } from "@/lib/workflow-node"
+import { createWorkflowNode, isNodeOf, nodeOf, patchNodeData, withNodeData, withNodeFields, type WorkflowNodeFields, type WorkflowNodeUpdate } from "@/lib/workflow-node"
 import { discardUnsavedAccountTriggerIntents } from "@/lib/account-trigger-intent"
 import { orderNodesParentFirst, localToWorld } from "@/components/editor/workflow-editor/group-coords"
 import { MAIN_TEXT_HANDLE, TEXT_PRODUCING_SOURCE_TYPES } from "@/lib/main-text-handle"
@@ -873,20 +873,20 @@ export interface WorkflowState {
 function getNextChannel(nodes: WorkflowNode[], forType?: "teleport-send" | "teleport-receive"): { channel: string; channelColor: string } {
   if (forType === "teleport-receive") {
     const recvChannels = new Set(
-      nodes.filter((n) => n.type === "teleport-receive").map((n) => (n.data as TeleportSendData).channel)
+      nodes.filter((n) => isNodeOf(n, "teleport-receive")).map((n) => n.data.channel)
     )
-    const unmatchedSend = nodes.find(
-      (n) => n.type === "teleport-send" && !recvChannels.has((n.data as TeleportSendData).channel)
-    )
+    const unmatchedSend = nodes
+      .filter((n) => isNodeOf(n, "teleport-send"))
+      .find((n) => !recvChannels.has(n.data.channel))
     if (unmatchedSend) {
-      const d = unmatchedSend.data as TeleportSendData
+      const d = unmatchedSend.data
       return { channel: d.channel, channelColor: d.channelColor }
     }
   }
   const usedChannels = new Set(
     nodes
-      .filter((n) => n.type === "teleport-send")
-      .map((n) => (n.data as TeleportSendData).channel)
+      .filter((n) => isNodeOf(n, "teleport-send"))
+      .map((n) => n.data.channel)
   )
   for (let i = 0; i < 702; i++) {
     const letter = i < 26
@@ -1342,7 +1342,7 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
       let newNodes = state.nodes
       const targetNode = state.nodes.find((n) => n.id === connection.target)
       if (targetNode?.type === "list") {
-        const loopData = targetNode.data as LoopNodeData
+        const loopData = targetNode.data
         const sourceNode = state.nodes.find((n) => n.id === connection.source)
 
         if (connection.targetHandle === LOOP_COL_ADD_HANDLE && sourceNode) {
@@ -1451,7 +1451,7 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
       }
 
       // Auto-populate Preview node when connecting to a source that already has results
-      const previewTarget = newNodes.find((n) => n.id === connection.target && n.type === "preview")
+      const previewTarget = nodeOf(newNodes.find((n) => n.id === connection.target), "preview")
       if (previewTarget) {
         const allIncoming = newEdges.filter((e) => e.target === previewTarget.id)
         const items: PreviewItem[] = []
@@ -1472,7 +1472,7 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
           })
         }
         if (items.length > 0) {
-          const prevData = previewTarget.data as PreviewNodeData
+          const prevData = previewTarget.data
           const prevItems = prevData.previewItems ?? []
           const prevVisibility = new Map(prevItems.map((item) => [getPreviewItemKey(item), item.visible]))
           const normalizedItems = items.map((item) => ({
@@ -1659,9 +1659,9 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
     if (type === "teleport-send" || type === "teleport-receive") {
       const { channel, channelColor } = getNextChannel(get().nodes, type)
       const matchedSend = type === "teleport-receive"
-        ? get().nodes.find((n) => n.type === "teleport-send" && (n.data as TeleportSendData).channel === channel)
+        ? get().nodes.filter((n) => isNodeOf(n, "teleport-send")).find((n) => n.data.channel === channel)
         : null
-      const label = matchedSend ? (matchedSend.data as TeleportSendData).label : channel
+      const label = matchedSend ? matchedSend.data.label : channel
       newNode = patchNodeData(newNode, { channel, channelColor, label })
     }
 
@@ -1680,8 +1680,8 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
     // defaults gave it — a model the caller passed is its own and stays).
     noteNewNodesFromDefaults([{ id, type, data: defaults }])
 
-    if (type === "teleport-send" || type === "teleport-receive") {
-      get().syncTeleporterEdges((newNode.data as TeleportSendData).channel)
+    if (isNodeOf(newNode, "teleport-send", "teleport-receive")) {
+      get().syncTeleporterEdges(newNode.data.channel)
     }
 
     // Let the canvas center the viewport on the new node (current zoom).
@@ -2066,7 +2066,7 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
       // Clear connectedSourceId on list columns that referenced the deleted node
       remainingNodes = remainingNodes.map((n) => {
         if (n.type !== "list") return n
-        const loopData = n.data as LoopNodeData
+        const loopData = n.data
         const hasConnected = (loopData.columns ?? []).some((c) => c.connectedSourceId === nodeId)
         if (!hasConnected) return n
         const updatedColumns = (loopData.columns ?? []).map((col) =>
@@ -2165,7 +2165,7 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
 
         // (1) List column cleanup — unconditional when this is an `_in` edge.
         if (node.type === "list" && isLoopColumnEdge && removedEdge.targetHandle) {
-          const loopData = node.data as LoopNodeData
+          const loopData = node.data
           const baseHandleId = loopColBaseHandle(removedEdge.targetHandle)
           const updatedColumns = (loopData.columns ?? []).map((col) =>
             col.handleId === baseHandleId
@@ -2306,7 +2306,7 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
     // migrated nodes) to per-column handles
     // pre-migration block: runs BEFORE migrateListLoopNodes, so must still recognize the legacy "loop" type
     const loopNodeMap = new Map(
-      cleanedNodes.filter((n) => n.type === "loop" || n.type === "list").map((n) => [n.id, n])
+      cleanedNodes.filter((n) => isNodeOf(n, "loop", "list")).map((n) => [n.id, n])
     )
     let migratedNodes = cleanedNodes
     let migratedEdges = cleanedEdges
@@ -2315,7 +2315,7 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
       const inEdges = migratedEdges.filter((e) => e.target === loopId && e.targetHandle === "in")
       if (inEdges.length === 0) continue
 
-      const loopData = loopNode.data as LoopNodeData
+      const loopData = loopNode.data
       const cols = loopData.columns ?? []
 
       if (cols.length > 0) {
@@ -2346,12 +2346,12 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
       const targetLoop = loopNodeMap.get(e.target)
       if (targetLoop && e.targetHandle?.startsWith("col_") && e.targetHandle !== LOOP_COL_ADD_HANDLE) {
         const baseHandle = loopColBaseHandle(e.targetHandle)
-        const cols = ((targetLoop.data as LoopNodeData).columns ?? [])
+        const cols = (targetLoop.data.columns ?? [])
         return cols.some((c) => c.handleId === baseHandle)
       }
       const sourceLoop = loopNodeMap.get(e.source)
       if (sourceLoop && e.sourceHandle?.startsWith("col_")) {
-        const cols = ((sourceLoop.data as LoopNodeData).columns ?? [])
+        const cols = (sourceLoop.data.columns ?? [])
         return cols.some((c) => c.handleId === e.sourceHandle)
       }
       return true
@@ -3125,7 +3125,7 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
         // `connectedSourceHandle` for any column whose handle was in this
         // batch's removed _in edges.
         if (node.type === "list" && cleanup.loopHandles.size > 0) {
-          const loopData = node.data as LoopNodeData
+          const loopData = node.data
           const updatedColumns = (loopData.columns ?? []).map((col) =>
             cleanup.loopHandles.has(col.handleId)
               ? { ...col, connectedSourceId: undefined, connectedSourceHandle: undefined }

@@ -3,7 +3,7 @@
 import { PromptHelperButton } from "@/components/editor/config-panels/prompt-helper-button"
 import { isSunoFieldWired } from "@/components/editor/config-panels/suno-field"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
-import type { SunoGenerateData } from "@/types/nodes"
+import { isNodeOf } from "@/lib/workflow-node"
 
 /** The three Suno text fields that get the ✨ "Generate with AI" button — the
  *  single source of truth for which fields are AI-capable (title is NOT). Both
@@ -29,23 +29,20 @@ export function SunoFieldAiButton({
   readonly field: SunoAiField
 }) {
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData)
-  const data = useWorkflowStore((s) => s.nodes.find((n) => n.id === nodeId)?.data) as
-    | SunoGenerateData
-    | undefined
+  const data = useWorkflowStore((s) => {
+    const node = s.nodes.find((n) => n.id === nodeId)
+    return isNodeOf(node, "suno-generate") ? node.data : undefined
+  })
   // Hide when the field is wired (read-only) — derived from the SHARED
   // `isSunoFieldWired` predicate (edge into `field-<field>` OR a legacy
   // fieldMappings entry), the SAME one `SunoField` uses for its read-only state.
   // A wired field is overridden at run, so an AI write here would be silently
   // discarded (wasted credits). One predicate ⇒ button hides EXACTLY when the
   // field shows read-only. Selector returns a boolean so re-renders only on flip.
-  const wired = useWorkflowStore((s) =>
-    isSunoFieldWired(
-      field,
-      s.nodes.find((n) => n.id === nodeId)?.data as SunoGenerateData | undefined,
-      s.edges,
-      nodeId,
-    ),
-  )
+  const wired = useWorkflowStore((s) => {
+    const node = s.nodes.find((n) => n.id === nodeId)
+    return isSunoFieldWired(field, isNodeOf(node, "suno-generate") ? node.data : undefined, s.edges, nodeId)
+  })
   if (wired) return null
   return (
     <PromptHelperButton

@@ -133,8 +133,8 @@ function GenerateVideoProNodeComponent({ id, data, selected }: NodeProps) {
   // What the node runs with once its Settings input is read (the wired Aspect
   // Ratio / Duration / Provider) — its chips, strip and price all read it, the
   // same resolution the run engines apply.
-  const settings = useWiredSettings(id, "generate-video-pro", nodeData as Record<string, unknown>)
-  const runData = settings.data as GenerateVideoProNodeData
+  const settings = useWiredSettings(id, "generate-video-pro", nodeData)
+  const runData = settings.data
   const provider = runData.provider ?? "seedance-2"
 
   // PLAN-ONLY result — the engine's full per-segment configuration (no video).

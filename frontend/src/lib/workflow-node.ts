@@ -81,3 +81,37 @@ export function withNodeFields<N extends WorkflowNode>(node: N, fields: Partial<
 export function savedNodeType(node: { readonly type?: string }): string | undefined {
   return node.type
 }
+
+/**
+ * Whether `node` is of one of `types`: a type guard, so a `.find` or `.filter`
+ * through it hands back a node whose data is that type's. Where several types
+ * share a reader, pass them all and the data is the union of theirs.
+ *
+ * Read a node's data through here (or `node.type === "x"`, which narrows the
+ * same way) rather than casting `node.data` to a data type: a cast keeps
+ * compiling after the type and the data drift apart, a guard does not
+ * (`node-data-casts.test.ts`).
+ */
+export function isNodeOf<N extends WorkflowNode, K extends SceneNodeType>(
+  node: N | null | undefined,
+  ...types: readonly K[]
+): node is Extract<N, { readonly type: K }> {
+  if (!node) return false
+  for (const type of types) if (node.type === type) return true
+  return false
+}
+
+
+/**
+ * `node` itself when it is of one of `types`, else undefined: `nodeOf(found,
+ * "loop")?.data` is the loop's data. Unlike `isNodeOf` in an `if`, it narrows
+ * no reference, so a long function that dispatches on a plain-string copy of
+ * the type can take one type's node in a branch without the checker carrying
+ * the narrowing of `node` through the rest of the function.
+ */
+export function nodeOf<K extends SceneNodeType>(
+  node: WorkflowNode | null | undefined,
+  ...types: readonly K[]
+): Extract<WorkflowNode, { readonly type: K }> | undefined {
+  return isNodeOf(node, ...types) ? node : undefined
+}

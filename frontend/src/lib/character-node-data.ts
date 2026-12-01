@@ -73,8 +73,8 @@ export function hydrateCharacterNodeFromDetail(nodeId: string, characterId: stri
   void getCharacter(characterId)
     .then((fresh) => {
       const cur = useWorkflowStore.getState().nodes.find((n) => n.id === nodeId)
-      if (cur?.type === "character" && (cur.data as CharacterNodeData).characterDbId === characterId) {
-        const merged = mergeCharacterDetailIntoNodeData(cur.data as CharacterNodeData, fresh)
+      if (cur?.type === "character" && cur.data.characterDbId === characterId) {
+        const merged = mergeCharacterDetailIntoNodeData(cur.data, fresh)
         // Skip the store write — and the autosave / updated_at churn it triggers —
         // when the live detail already matches the node. This matters now that
         // hydration runs on every workflow load (not just on placement): an

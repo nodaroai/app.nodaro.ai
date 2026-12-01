@@ -117,7 +117,7 @@ import { editPlanBasis, EDITED_EDL_VERSION } from "@nodaro/shared/edl"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { useWorkflowPersistence, TERMINAL_RESTORABLE_STATUSES, executionSettledAt, applyCompletedExecutionResults, applyBackendExecutionState } from "../use-workflow-persistence"
 import { deriveInstagramScrapeCardState } from "@/components/nodes/instagram-scrape-run-state"
-import type { InstagramScrapeNodeData } from "@/types/nodes"
+import { nodeOf } from "@/lib/workflow-node"
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -2616,7 +2616,9 @@ describe("Scrapers — both load-time lanes paint the posts, not the featured im
   it("a fresh server result never reads as \"Inputs changed\" after an earlier single-node run on other targets", () => {
     const earlier = igNode({ targets: "https://www.instagram.com/p/New1/", lastRunFingerprint: "[\"post\",[\"https://www.instagram.com/p/Old1/\"]]" })
     const [out] = applyCompletedExecutionResults(earlier, { ig: state }, "2026-10-04T21:35:46.000Z")
-    expect(deriveInstagramScrapeCardState(out!.data as InstagramScrapeNodeData)).toMatchObject({ kind: "success", stale: false })
+    const ig = nodeOf(out, "instagram-scrape")
+    if (!ig) throw new Error("no Instagram Scrape node")
+    expect(deriveInstagramScrapeCardState(ig.data)).toMatchObject({ kind: "success", stale: false })
   })
 
   it("clears the media fields an older build wrote as the scraper's result", () => {

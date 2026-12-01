@@ -20,6 +20,7 @@ vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), succe
 import { SpeakerViewConfig } from "../speaker-view-config"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { translate } from "@/lib/i18n"
+import { nodeOf } from "@/lib/workflow-node"
 import type { SpeakerViewData, WorkflowEdge, WorkflowNode } from "@/types/nodes"
 
 const t = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate("en", key, vars)
@@ -41,9 +42,16 @@ function seed(opts: { transcript?: boolean; edl?: boolean; meta?: Record<string,
   useWorkflowStore.setState({ nodes, edges, isReadOnly: false } as never)
 }
 
+/** The Speaker View node's data, read through its type. */
+function svData(nodes: readonly WorkflowNode[]): SpeakerViewData {
+  const sv = nodeOf(nodes.find((n) => n.id === "sv"), "speaker-view")
+  if (!sv) throw new Error("no Speaker View node \"sv\"")
+  return sv.data
+}
+
 function panel() {
   const { nodes, edges } = useWorkflowStore.getState()
-  const data = nodes.find((n) => n.id === "sv")!.data as SpeakerViewData
+  const data = svData(nodes)
   return render(<SpeakerViewConfig data={data} onUpdate={() => {}} sources={[]} fieldMappings={{}} onMapField={() => {}} nodes={nodes} edges={edges} nodeId="sv" />)
 }
 

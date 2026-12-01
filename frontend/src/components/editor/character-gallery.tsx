@@ -13,7 +13,6 @@ import { useAuth } from "@/hooks/use-auth"
 import { useCharacters, useArchivedCharacters } from "@/hooks/queries/use-assets-queries"
 import { useQueryClient } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
-import type { CharacterNodeData } from "@/types/nodes"
 
 const CharacterPageModal = lazy(() => import("./character-page-modal").then((m) => ({ default: m.CharacterPageModal })))
 
@@ -48,7 +47,7 @@ export function CharacterGalleryButton() {
     (dbId: string): string | null => {
       for (const node of nodes) {
         if (node.type !== "character") continue
-        const d = node.data as CharacterNodeData
+        const d = node.data
         if (d.characterDbId === dbId) return node.id
       }
       return null

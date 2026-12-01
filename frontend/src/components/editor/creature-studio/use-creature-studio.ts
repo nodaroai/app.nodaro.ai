@@ -19,6 +19,7 @@ import {
   type CreatureRealtimeRow,
 } from "./use-creature-realtime-sync"
 import { tx } from "@/lib/i18n"
+import { isNodeOf } from "@/lib/workflow-node"
 
 /**
  * Creature Studio — staged state hook.
@@ -329,6 +330,9 @@ export function useCreatureStudio(nodeId: string): CreatureStudioState {
     return saveStaged()
   }, [saveStaged])
 
+  // The live canvas data of this studio's node (a creature node).
+  const liveCreatureData = isNodeOf(node, "creature") ? node.data : undefined
+
   // ---------------------------------------------------------------------
   // Realtime sync
   // ---------------------------------------------------------------------
@@ -360,7 +364,7 @@ export function useCreatureStudio(nodeId: string): CreatureStudioState {
     (row: CreatureRealtimeRow) => {
       const current = stagedRef.current
       if (!current) return
-      const live = node?.data as CreatureNodeData | undefined
+      const live = liveCreatureData
       // Re-compute dirty against the current canvas snapshot — not the
       // memoized `isDirty` from render, which may be stale relative to the
       // last setStagedData/updateNodeData round-trip.
@@ -374,7 +378,7 @@ export function useCreatureStudio(nodeId: string): CreatureStudioState {
         updateNodeData(nodeId, merged as Record<string, unknown>)
       }
     },
-    [node?.data, nodeId, updateNodeData],
+    [liveCreatureData, nodeId, updateNodeData],
   )
   useCreatureRealtimeSync(stagedData?.creatureDbId || null, handleCreatureRealtimeUpdate)
 

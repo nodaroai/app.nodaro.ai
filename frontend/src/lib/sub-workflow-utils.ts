@@ -1,3 +1,4 @@
+import { isNodeOf } from "@/lib/workflow-node"
 import type { WorkflowNode, SubWorkflowInputData, SubWorkflowOutputData, WorkflowEdge } from "@/types/nodes"
 
 export interface DiscoveredRoute {
@@ -15,17 +16,17 @@ export interface DiscoveredRoute {
  * so partially-wired workflows still appear in the picker.
  */
 export function discoverRoutes(nodes: ReadonlyArray<WorkflowNode>): DiscoveredRoute[] {
-  const inputNodes = nodes.filter((n) => n.type === "sub-workflow-input")
-  const outputNodes = nodes.filter((n) => n.type === "sub-workflow-output")
+  const inputNodes = nodes.filter((n) => isNodeOf(n, "sub-workflow-input"))
+  const outputNodes = nodes.filter((n) => isNodeOf(n, "sub-workflow-output"))
 
   const routes: DiscoveredRoute[] = []
 
   for (const inputNode of inputNodes) {
-    const inputData = inputNode.data as SubWorkflowInputData
+    const inputData = inputNode.data
     if (!inputData.routeId) continue
 
     const matchingOutput = outputNodes.find((n) => {
-      const od = n.data as SubWorkflowOutputData
+      const od = n.data
       return od.routeId === inputData.routeId
     })
     if (!matchingOutput) continue
@@ -35,7 +36,7 @@ export function discoverRoutes(nodes: ReadonlyArray<WorkflowNode>): DiscoveredRo
       inputNode,
       outputNode: matchingOutput,
       inputData,
-      outputData: matchingOutput.data as SubWorkflowOutputData,
+      outputData: matchingOutput.data,
     })
   }
 
