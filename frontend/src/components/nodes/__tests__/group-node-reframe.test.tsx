@@ -8,6 +8,7 @@ import { render, screen } from "@testing-library/react"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
 import type { WorkflowState } from "@/hooks/use-workflow-store"
 import { nodeProps, workflowEdge, workflowNode } from "@/test-utils/typed-mocks"
+import { patchNodeData, withNodeData, withNodeFields } from "@/lib/workflow-node"
 import { GroupNode } from "../group-node"
 import { planReframeMacro } from "@/lib/reframe-macro"
 import { priceFingerprint } from "../macro-group-estimate"
@@ -124,10 +125,10 @@ describe("the estimate chip re-renders only when the group's price could change"
     const base = priceFingerprint("g", mockNodes, mockEdges)
     const other = workflowNode("o", "text-prompt", { label: "x" })
     expect(priceFingerprint("g", [...mockNodes, other], mockEdges)).toBe(base)
-    expect(priceFingerprint("g", mockNodes.map((n) => (n.id === "up" ? { ...n, position: { x: 9, y: 9 } } : n)), mockEdges)).toBe(base)
-    expect(priceFingerprint("g", mockNodes.map((n) => (n.id === "v" ? { ...n, data: { ...n.data, quality: "proxy" } } : n)), mockEdges)).not.toBe(base)
+    expect(priceFingerprint("g", mockNodes.map((n) => (n.id === "up" ? withNodeFields(n, { position: { x: 9, y: 9 } }) : n)), mockEdges)).toBe(base)
+    expect(priceFingerprint("g", mockNodes.map((n) => (n.id === "v" ? patchNodeData(n, { quality: "proxy" }) : n)), mockEdges)).not.toBe(base)
     // What feeds the group counts too: an upload's saved length prices a render.
-    expect(priceFingerprint("g", mockNodes.map((n) => (n.id === "up" ? { ...n, data: { ...n.data, durationSec: 60 } } : n)), mockEdges)).not.toBe(base)
+    expect(priceFingerprint("g", mockNodes.map((n) => (n.id === "up" ? patchNodeData(n, { durationSec: 60 }) : n)), mockEdges)).not.toBe(base)
     expect(priceFingerprint("g", mockNodes, mockEdges.slice(1))).not.toBe(base)
   })
 
@@ -140,13 +141,13 @@ describe("the estimate chip re-renders only when the group's price could change"
     const nodes = [...mockNodes, deep, mid]
     const edges = [...mockEdges, workflowEdge("deep", "mid", { id: "d-m", sourceHandle: "video", targetHandle: "video" }), workflowEdge("mid", "up", { id: "m-u", sourceHandle: "video", targetHandle: "video" })]
     const base = priceFingerprint("g", nodes, edges)
-    expect(priceFingerprint("g", nodes.map((n) => (n.id === "deep" ? { ...n, data: { ...n.data, durationSec: 90 } } : n)), edges)).not.toBe(base)
-    expect(priceFingerprint("g", nodes.map((n) => (n.id === "mid" ? { ...n, data: { ...n.data, endTime: 5 } } : n)), edges)).not.toBe(base)
+    expect(priceFingerprint("g", nodes.map((n) => (n.id === "deep" ? patchNodeData(n, { durationSec: 90 }) : n)), edges)).not.toBe(base)
+    expect(priceFingerprint("g", nodes.map((n) => (n.id === "mid" ? patchNodeData(n, { endTime: 5 }) : n)), edges)).not.toBe(base)
     expect(priceFingerprint("g", nodes, edges.filter((e) => e.id !== "d-m"))).not.toBe(base)
     // Still blind to what is not upstream, and to a move.
     const stray = workflowNode("stray", "upload-video", { label: "S" })
     expect(priceFingerprint("g", [...nodes, stray], [...edges, workflowEdge("stray", "other", { id: "s-x", sourceHandle: "video", targetHandle: "video" })])).toBe(base)
-    expect(priceFingerprint("g", nodes.map((n) => (n.id === "deep" ? { ...n, position: { x: 7, y: 7 } } : n)), edges)).toBe(base)
+    expect(priceFingerprint("g", nodes.map((n) => (n.id === "deep" ? withNodeFields(n, { position: { x: 7, y: 7 } }) : n)), edges)).toBe(base)
   })
 
   it("terminates on a cycle upstream", () => {
@@ -159,13 +160,13 @@ describe("the estimate chip re-renders only when the group's price could change"
     // The selector runs on EVERY store update (every drag frame), so the cost of
     // the fingerprint is paid per frame for as long as a Reframe group exists.
     reframe(true)
-    const big = { words: Array.from({ length: 50_000 }, (_, i) => ({ text: `w${i}`, start: i, end: i + 1 })) }
-    const nodes = mockNodes.map((n) => (n.type === "transcribe" ? { ...n, data: { ...n.data, generatedJson: big } } : n))
+    const big = { version: 1 as const, words: Array.from({ length: 50_000 }, (_, i) => ({ text: `w${i}`, startMs: i, endMs: i + 1 })) }
+    const nodes = mockNodes.map((n) => (n.type === "transcribe" ? patchNodeData(n, { generatedJson: big }) : n))
     const spy = vi.spyOn(JSON, "stringify")
     try {
       const base = priceFingerprint("g", nodes, mockEdges)
       // A drag: new node objects, the same data objects.
-      const dragged = nodes.map((n) => ({ ...n, position: { x: 1, y: 2 } }))
+      const dragged = nodes.map((n) => withNodeFields(n, { position: { x: 1, y: 2 } }))
       expect(priceFingerprint("g", dragged, mockEdges)).toBe(base)
       expect(spy).not.toHaveBeenCalled()
     } finally {
@@ -176,7 +177,7 @@ describe("the estimate chip re-renders only when the group's price could change"
   it("sees a replaced data object on a child or on what feeds it, even one structurally equal", () => {
     reframe(true)
     const base = priceFingerprint("g", mockNodes, mockEdges)
-    expect(priceFingerprint("g", mockNodes.map((n) => (n.id === "v" ? { ...n, data: { ...n.data } } : n)), mockEdges)).not.toBe(base)
-    expect(priceFingerprint("g", mockNodes.map((n) => (n.id === "up" ? { ...n, data: { ...n.data } } : n)), mockEdges)).not.toBe(base)
+    expect(priceFingerprint("g", mockNodes.map((n) => (n.id === "v" ? withNodeData(n, { ...n.data }) : n)), mockEdges)).not.toBe(base)
+    expect(priceFingerprint("g", mockNodes.map((n) => (n.id === "up" ? withNodeData(n, { ...n.data }) : n)), mockEdges)).not.toBe(base)
   })
 })

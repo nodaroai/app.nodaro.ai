@@ -3,6 +3,8 @@
  * the wired slot's own imageUrl, whether or not the node's panel is open.
  */
 import { describe, it, expect, beforeEach, vi } from "vitest"
+import { patchNodeData } from "@/lib/workflow-node"
+import type { WorkflowNode } from "@/types/nodes"
 
 vi.mock("@/components/editor/workflow-editor/auto-execute", () => ({
   autoExecuteNode: vi.fn(),
@@ -58,7 +60,7 @@ describe("onConnect → a wire that changes a layer's kind", () => {
 
   it("a video wired over a stored image drops the image and the image's fade setting", () => {
     useWorkflowStore.setState((s) => ({
-      nodes: s.nodes.map((n) => (n.id === "vo" ? { ...n, data: { ...n.data, layers: [null, { imageUrl: "https://x/keep.png", start: 2, animate: true }] } } : n)),
+      nodes: s.nodes.map((n): WorkflowNode => (n.id === "vo" ? patchNodeData(n, { layers: [null, { imageUrl: "https://x/keep.png", start: 2, animate: true }] }) : n)),
     }) as never)
     useWorkflowStore.getState().onConnect({ source: "gv", target: "vo", sourceHandle: "video", targetHandle: "overlay2" })
     expect(layersOf()[1]).toEqual({ start: 2 })
@@ -66,7 +68,7 @@ describe("onConnect → a wire that changes a layer's kind", () => {
 
   it("an image wired where a video was wired drops the video's sound and fade", () => {
     useWorkflowStore.setState((s) => ({
-      nodes: s.nodes.map((n) => (n.id === "vo" ? { ...n, data: { ...n.data, layers: [{ start: 1, animate: false, sound: { volume: 0.5 } }] } } : n)),
+      nodes: s.nodes.map((n): WorkflowNode => (n.id === "vo" ? patchNodeData(n, { layers: [{ start: 1, animate: false, sound: { volume: 0.5 } }] }) : n)),
       edges: [{ id: "e-old", source: "gv", target: "vo", sourceHandle: "video", targetHandle: "overlay" }],
     }) as never)
     useWorkflowStore.getState().onConnect({ source: "img", target: "vo", sourceHandle: "image", targetHandle: "overlay" })
@@ -75,7 +77,7 @@ describe("onConnect → a wire that changes a layer's kind", () => {
 
   it("a video wired through a teleport pair where a video was keeps the layer's sound and fade", () => {
     useWorkflowStore.setState((s) => ({
-      nodes: s.nodes.map((n) => (n.id === "vo" ? { ...n, data: { ...n.data, layers: [{ start: 1, animate: true, sound: { volume: 0.5 } }] } } : n)),
+      nodes: s.nodes.map((n): WorkflowNode => (n.id === "vo" ? patchNodeData(n, { layers: [{ start: 1, animate: true, sound: { volume: 0.5 } }] }) : n)),
       edges: [
         { id: "e-old", source: "gv", target: "vo", sourceHandle: "video", targetHandle: "overlay" },
         { id: "e-in", source: "gv", target: "ts", sourceHandle: "video", targetHandle: "in" },

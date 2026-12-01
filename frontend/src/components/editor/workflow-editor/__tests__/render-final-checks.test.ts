@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from "vitest"
+import { patchNodeData } from "@/lib/workflow-node"
 import { buildEffectiveEdl } from "@nodaro/render-rules"
 import { editPlanBasis } from "@nodaro/shared/edl"
 import { finalIsUnchanged, newerRunPatches, renderRuleVerdict } from "../render-final-checks"
@@ -62,7 +63,7 @@ describe("newerRunPatches (TA3 c)", () => {
 
   it("names the EDL-path nodes the newer run would change", () => {
     const restore = (ns: WorkflowNode[]) =>
-      ns.map((n) => (n.id === "p" || n.id === "far" ? ({ ...n, data: { ...n.data, generatedJson: edlOf(seg(0, 9_000)) } } as WorkflowNode) : n))
+      ns.map((n): WorkflowNode => (n.id === "p" || n.id === "far" ? patchNodeData(n, { generatedJson: edlOf(seg(0, 9_000)) }) : n))
     const patches = newerRunPatches(nodes, edges, [run], restore)
     expect(Object.keys(patches)).toEqual(["p"]) // `far` is off the render's path
   })

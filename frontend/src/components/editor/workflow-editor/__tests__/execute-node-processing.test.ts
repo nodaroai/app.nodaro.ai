@@ -271,7 +271,7 @@ import { nodaroVideoUpscaleModeCreditId } from "@nodaro/render-rules"
 import { DEFAULT_VIDEO_OVERLAY_LAYER, VIDEO_OVERLAY_MAX_COMPOSITION_KEY_LENGTH, expandVideoOverlayLayer, videoOverlayCompositionKey, videoOverlaySlotSources, type VideoOverlayBoxInput } from "@nodaro/shared/video"
 import type { CharacterDefinition, SceneNodeType, VideoOverlayData, WorkflowEdge, WorkflowNode } from "@/types/nodes"
 import type * as Graph from "../execution-graph"
-import { dataFactory, workflowNode } from "@/test-utils/typed-mocks"
+import { dataFactory, nodeOf, workflowNode } from "@/test-utils/typed-mocks"
 import { executionContext } from "@/test-utils/typed-mocks-workflow-editor"
 
 // ---------------------------------------------------------------------------
@@ -420,12 +420,7 @@ describe("motion-transfer", () => {
 
   it("rejects when no motion video found", async () => {
     // Provide an image source but no video source
-    const imageNode: WorkflowNode = {
-      id: "img1",
-      type: "generate-image",
-      position: { x: 0, y: 0 },
-      data: { label: "Img" },
-    }
+    const imageNode: WorkflowNode = nodeOf("img1", "generate-image", { label: "Img" })
     mockNodes = [makeNode("motion-transfer", {}), imageNode]
     mockEdges = [{ id: "e1", source: "img1", target: "n1" }]
     mockExtractNodeOutput.mockReturnValue("http://img.png")
@@ -440,18 +435,8 @@ describe("motion-transfer", () => {
   })
 
   it("calls motionTransferApi with correct args when both inputs are present", async () => {
-    const imageNode: WorkflowNode = {
-      id: "img1",
-      type: "generate-image",
-      position: { x: 0, y: 0 },
-      data: { label: "Img" },
-    }
-    const videoNode: WorkflowNode = {
-      id: "vid1",
-      type: "image-to-video",
-      position: { x: 0, y: 0 },
-      data: { label: "Vid" },
-    }
+    const imageNode: WorkflowNode = nodeOf("img1", "generate-image", { label: "Img" })
+    const videoNode: WorkflowNode = nodeOf("vid1", "image-to-video", { label: "Vid" })
     mockNodes = [makeNode("motion-transfer", {}), imageNode, videoNode]
     mockEdges = [
       { id: "e1", source: "img1", target: "n1" },
@@ -2171,18 +2156,8 @@ describe("voice-changer-pro", () => {
 
 describe("motion-transfer with kling-3.0 provider", () => {
   it("passes provider and backgroundSource to motionTransferApi", async () => {
-    const imageNode: WorkflowNode = {
-      id: "img1",
-      type: "generate-image",
-      position: { x: 0, y: 0 },
-      data: { label: "Img" },
-    }
-    const videoNode: WorkflowNode = {
-      id: "vid1",
-      type: "image-to-video",
-      position: { x: 0, y: 0 },
-      data: { label: "Vid" },
-    }
+    const imageNode: WorkflowNode = nodeOf("img1", "generate-image", { label: "Img" })
+    const videoNode: WorkflowNode = nodeOf("vid1", "image-to-video", { label: "Vid" })
     mockNodes = [makeNode("motion-transfer", {}), imageNode, videoNode]
     mockEdges = [
       { id: "e1", source: "img1", target: "n1" },
@@ -2307,7 +2282,7 @@ describe("video-overlay", () => {
   // fieldMappings: required by VideoOverlayData, absent from these tests' nodes (none maps a field).
   const overlayData = dataFactory<VideoOverlayData>({ label: "video-overlay", layers: [], fieldMappings: {} })
   /** makeNode("video-overlay", data), its data kept as VideoOverlayData for the assembly helpers the tests call. */
-  const overlayNode = (data: Partial<VideoOverlayData>) => ({ ...makeNode("video-overlay"), data: overlayData(data) })
+  const overlayNode = (data: Partial<VideoOverlayData>) => nodeOf("n1", "video-overlay", overlayData(data))
 
   it("no base video → a toast, a reject, no API call", async () => {
     mockResolveNodeInputs.mockReturnValue({ overlayImageUrls: ["http://a.png"] })

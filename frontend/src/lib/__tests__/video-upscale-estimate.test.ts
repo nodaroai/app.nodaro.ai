@@ -25,11 +25,12 @@ import { getModelIdentifier } from "@/components/editor/config-panels/helpers"
 import { estimateRunCreditLines, estimateWholeRun } from "@/components/editor/workflow-editor/estimate-run-credits"
 import { getExactPricingUnits, NO_RERUNS } from "@/components/editor/workflow-editor/types"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { nodeOf } from "@/test-utils/typed-mocks"
 
 const upscale = (data: Record<string, unknown>): WorkflowNode =>
   ({ id: "x", type: "video-upscale", position: { x: 0, y: 0 }, data: { label: "x", ...data } }) as WorkflowNode
 const upload = (sec: number): WorkflowNode =>
-  ({ id: "v", type: "upload-video", position: { x: 0, y: 0 }, data: { label: "v", url: "https://m.test/v.mp4", duration: sec, videoDurationSec: sec } }) as WorkflowNode
+  nodeOf("v", "upload-video", { label: "v", url: "https://m.test/v.mp4", duration: sec, videoDurationSec: sec })
 const wire: WorkflowEdge = { id: "v-x", source: "v", target: "x", targetHandle: "video" } as WorkflowEdge
 
 describe("Topaz Video Upscale units", () => {
@@ -53,18 +54,13 @@ describe("Topaz Video Upscale units", () => {
   describe("a saved node with only the old factor, over a wired clip whose size is known", () => {
     // A clip the editor has measured: its result row records the pixel size.
     const sized = (width: number, height: number, sec = 8): WorkflowNode =>
-      ({
-        id: "v",
-        type: "upload-video",
-        position: { x: 0, y: 0 },
-        data: {
-          label: "v",
-          url: "https://m.test/v.mp4",
-          duration: sec,
-          videoDurationSec: sec,
-          generatedResults: [{ url: "https://m.test/v.mp4", jobId: "u", timestamp: "t", width, height, duration: sec }],
-        },
-      }) as WorkflowNode
+      nodeOf("v", "upload-video", {
+        label: "v",
+        url: "https://m.test/v.mp4",
+        duration: sec,
+        videoDurationSec: sec,
+        generatedResults: [{ url: "https://m.test/v.mp4", jobId: "u", timestamp: "t", width, height, duration: sec }],
+      })
     const units = (resolution: "720p" | "1080p" | "4k") => topazVideoEstimateUnits({ resolution, durationSec: 8 })
 
     it("1280×720 at 2× renders at 1080p, and is quoted there", () => {
@@ -89,7 +85,7 @@ describe("Topaz Video Upscale units", () => {
     it("an upload with no result row reads its upload metadata, while that upload is the file it hands on", () => {
       const x = upscale({ provider: "topaz", upscaleFactor: "2" })
       const meta = (extra: Record<string, unknown>): WorkflowNode =>
-        ({ id: "v", type: "upload-video", position: { x: 0, y: 0 }, data: { label: "v", url: "https://m.test/v.mp4", duration: 8, metadata: { width: 1920, height: 1080 }, ...extra } }) as WorkflowNode
+        nodeOf("v", "upload-video", { label: "v", url: "https://m.test/v.mp4", duration: 8, metadata: { width: 1920, height: 1080 }, ...extra })
       expect(topazVideoQuotedResolution(x, [x, meta({})], [wire])).toBe("4k")
       expect(topazVideoQuotedResolution(x, [x, meta({ externalUrl: "https://m.test/other.mp4" })], [wire])).toBe("1080p")
     })

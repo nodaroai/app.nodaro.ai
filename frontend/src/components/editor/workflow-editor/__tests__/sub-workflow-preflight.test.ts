@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from "vitest"
+import { patchNodeData } from "@/lib/workflow-node"
 import type { WorkflowNode, WorkflowEdge, SubWorkflowData } from "@/types/nodes"
 
 // Priced, so the video-fed run-start questions are the ones that speak (F5).
@@ -91,7 +92,7 @@ describe("nestedWordTimingsPreflight", () => {
   it("ignores an unconfigured or skipped sub-workflow node without loading anything", async () => {
     const load = vi.fn(async () => wordlessGraph())
     const unconfigured = node("s1", "sub-workflow", { referencedWorkflowId: "wf-a" }) // no routeSnapshot
-    const skipped = { ...subNode("s2", "wf-a"), data: { ...subNode("s2", "wf-a").data, skipped: true } } as WorkflowNode
+    const skipped = patchNodeData(subNode("s2", "wf-a"), { skipped: true })
     expect(await nestedWordTimingsPreflight([unconfigured, skipped], { load })).toBeNull()
     expect(load).not.toHaveBeenCalled()
   })

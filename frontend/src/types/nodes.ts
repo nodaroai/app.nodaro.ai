@@ -8079,7 +8079,7 @@ export type WorkflowNodeIn<T extends SceneNodeType> = { [K in T]: WorkflowNodeOf
 /** A node of any type the editor knows, its data tied to its type. */
 export type AnyWorkflowNode = WorkflowNodeIn<SceneNodeType>
 
-export type WorkflowNode = Node<SceneNodeData, SceneNodeType>
+export type WorkflowNode = AnyWorkflowNode
 export type WorkflowEdge = Edge
 
 export interface NodeTypeDefinition {

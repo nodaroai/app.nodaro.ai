@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
+import { patchNodeData } from "@/lib/workflow-node"
+import type { WorkflowNode } from "@/types/nodes"
 import { act, fireEvent, screen, within } from "@testing-library/react"
 
 vi.mock("@xyflow/react", () => ({
@@ -23,7 +25,7 @@ describe("the player's state stays with the element on show", () => {
   const setTake = (renderId: string, take: Record<string, unknown>) =>
     act(() => {
       useWorkflowStore.setState({
-        nodes: useWorkflowStore.getState().nodes.map((n) => (n.id === renderId ? { ...n, data: { ...n.data, generatedResults: [take], activeResultIndex: 0 } } : n)) as never,
+        nodes: useWorkflowStore.getState().nodes.map((n): WorkflowNode => (n.id === renderId ? patchNodeData(n, { generatedResults: [take], activeResultIndex: 0 }) : n)),
       })
     })
 

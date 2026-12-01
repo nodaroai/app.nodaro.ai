@@ -3,6 +3,8 @@
 // it stands. The comparison is the inspector's own (staleness.ts), so the face
 // and the stale banner never disagree.
 import { beforeEach, describe, expect, it } from "vitest"
+import { patchNodeData } from "@/lib/workflow-node"
+import type { WorkflowNode } from "@/types/nodes"
 import { buildEffectiveEdl, effectiveRenderBasis } from "@nodaro/render-rules"
 import { EDITED_EDL_VERSION, editPlanBasis, normalizeEdl, resolveEditPlanOutput } from "@nodaro/shared/edl"
 import { renderReadBasis } from "@nodaro/shared/nodes"
@@ -44,7 +46,7 @@ const load = (opts: { editedEdl?: unknown; take?: Record<string, unknown> | null
   loadCanvas({ cut: { ...(opts.take === null ? {} : { generatedResults: [opts.take], activeResultIndex: 0 }), ...opts.cut } })
   if (opts.editedEdl !== undefined) {
     useWorkflowStore.setState({
-      nodes: useWorkflowStore.getState().nodes.map((n) => (n.id === "plan" ? { ...n, data: { ...n.data, editedEdl: opts.editedEdl } } : n)),
+      nodes: useWorkflowStore.getState().nodes.map((n): WorkflowNode => (n.id === "plan" ? patchNodeData(n, { editedEdl: opts.editedEdl }) : n)),
     } as never)
   }
 }

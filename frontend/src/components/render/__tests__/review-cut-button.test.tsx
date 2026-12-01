@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { useReviewOpenStore } from "@/hooks/use-review-open-store"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
+import { patchNodeData } from "@/lib/workflow-node"
 import { loadCanvas } from "@/components/edl-review/__tests__/review-canvas"
 import { ReviewCutButton } from "../review-cut-button"
 
@@ -62,7 +63,7 @@ describe("ReviewCutButton", () => {
   })
 
   it("appears when the plan lands", () => {
-    useWorkflowStore.setState({ nodes: useWorkflowStore.getState().nodes.map((n) => (n.id === "plan" ? { ...n, data: { ...n.data, generatedJson: undefined } } : n)) } as never)
+    useWorkflowStore.setState({ nodes: useWorkflowStore.getState().nodes.map((n) => (n.id === "plan" ? patchNodeData(n, { generatedJson: undefined }) : n)) })
     render(<ReviewCutButton renderId="cut" />)
     expect(screen.queryByRole("button")).toBeNull()
     act(() => loadCanvas())

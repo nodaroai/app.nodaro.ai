@@ -15,6 +15,7 @@ import { RegionEditorDialog } from "../region-editor-dialog"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { translate } from "@/lib/i18n"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { patchNodeData } from "@/lib/workflow-node"
 
 const t = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate("en", key, vars)
 
@@ -216,7 +217,7 @@ describe("RegionEditorDialog — Which face is …? (tap-first)", () => {
     await seed()
     const region = { x: 0.05, y: 0, w: 0.3, h: 1 }
     const nodes = useWorkflowStore.getState().nodes.map((n) =>
-      n.id === "sv" ? { ...n, data: { ...n.data, speakerRegions: [{ source: "video", speaker: "speaker_0", region }], defaultRegionKeys: [] } } : n,
+      n.id === "sv" ? patchNodeData(n, { speakerRegions: [{ source: "video", speaker: "speaker_0", region }], defaultRegionKeys: [] }) : n,
     )
     useWorkflowStore.setState({ nodes } as never)
     open()
@@ -228,7 +229,7 @@ describe("RegionEditorDialog — Which face is …? (tap-first)", () => {
   it("in a Which face step, a click on a face already named for someone else does not take it over", async () => {
     await seed()
     const nodes = useWorkflowStore.getState().nodes.map((n) =>
-      n.id === "sf" ? { ...n, data: { ...n.data, trackAssignments: [{ trackId: "video/t1", speaker: "speaker_1", rawSpeaker: "speaker_1" }] } } : n,
+      n.id === "sf" ? patchNodeData(n, { trackAssignments: [{ trackId: "video/t1", speaker: "speaker_1", rawSpeaker: "speaker_1" }] }) : n,
     )
     useWorkflowStore.setState({ nodes } as never)
     open()
@@ -243,7 +244,7 @@ describe("RegionEditorDialog — Which face is …? (tap-first)", () => {
   it("a speaker the matcher already named is not asked about", async () => {
     await seed()
     const nodes = useWorkflowStore.getState().nodes.map((n) =>
-      n.id === "sf" ? { ...n, data: { ...n.data, trackAssignments: [{ trackId: "video/t1", speaker: "speaker_0", rawSpeaker: "speaker_0" }] } } : n,
+      n.id === "sf" ? patchNodeData(n, { trackAssignments: [{ trackId: "video/t1", speaker: "speaker_0", rawSpeaker: "speaker_0" }] }) : n,
     )
     useWorkflowStore.setState({ nodes } as never)
     open()

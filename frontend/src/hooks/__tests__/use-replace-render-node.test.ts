@@ -9,6 +9,7 @@ vi.mock("sonner", () => ({ toast: toastMock }))
 
 import { RENDER_NODE_TYPE_IDS } from "@nodaro/shared/nodes"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { patchNodeData } from "@/lib/workflow-node"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { useUndoRedoStore } from "@/hooks/use-undo-redo-store"
 import { flushPendingUndoSnapshot, useUndoRedoActions, useUndoRedoSubscription } from "@/hooks/use-undo-redo"
@@ -124,7 +125,7 @@ describe("replaceRenderNodeOnCanvas", () => {
 
   it("refused up front, nothing changed: an audio-only render", () => {
     act(() => {
-      useWorkflowStore.setState({ nodes: GRAPH.map((n) => (n.id === "node_2" ? { ...n, data: { ...n.data, output: "audio" } } : n)) })
+      useWorkflowStore.setState({ nodes: GRAPH.map((n) => (n.id === "node_2" ? patchNodeData(n, { output: "audio" }) : n)) })
     })
     const before = state().nodes
     let outcome = ""
@@ -138,7 +139,7 @@ describe("replaceRenderNodeOnCanvas", () => {
 
   it("refused while a run is in progress, and on a read-only canvas", () => {
     act(() => {
-      useWorkflowStore.setState({ nodes: GRAPH.map((n) => (n.id === "node_3" ? { ...n, data: { ...n.data, executionStatus: "running" } } : n)) })
+      useWorkflowStore.setState({ nodes: GRAPH.map((n) => (n.id === "node_3" ? patchNodeData(n, { executionStatus: "running" }) : n)) })
     })
     expect(replaceRenderNodeOnCanvas("node_2", SV, undo)).toBe("busy")
     act(() => {

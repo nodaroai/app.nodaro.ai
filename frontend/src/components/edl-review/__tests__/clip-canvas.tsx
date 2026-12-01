@@ -8,6 +8,7 @@ import { render } from "@testing-library/react"
 import { vi } from "vitest"
 import { planClipKeyAt, renderPlanPath, renderReadBasis, type RenderGraphEdge } from "@nodaro/shared/nodes"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
+import { patchNodeData } from "@/lib/workflow-node"
 import { applyEdlRenderSettings, resolveApplyEdlRenders } from "@/lib/apply-edl-render-input"
 import { clipRenderBases } from "@/lib/edl-review/build-clip-cards"
 import { ClipInspector } from "../clip-pack/clip-inspector"
@@ -59,7 +60,7 @@ export const planNodeData = () => useWorkflowStore.getState().nodes.find((n) => 
 export const renderNodeData = () => useWorkflowStore.getState().nodes.find((n) => n.id === "cut")!.data as Record<string, unknown>
 
 export function patchNode(id: string, data: Record<string, unknown>): void {
-  useWorkflowStore.setState({ nodes: useWorkflowStore.getState().nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, ...data } } : n)) as never })
+  useWorkflowStore.setState({ nodes: useWorkflowStore.getState().nodes.map((n) => (n.id === id ? patchNodeData(n, data) : n)) })
 }
 
 /** The settings basis each clip's render would stamp now, as the inspector reads it. */

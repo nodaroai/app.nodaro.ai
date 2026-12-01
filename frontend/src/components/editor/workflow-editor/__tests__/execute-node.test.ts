@@ -301,7 +301,7 @@ import { clearNodeLinkRights, tickNodeLinkRights } from "@/lib/node-link-rights"
 import sunoSeparateSourceCases from "../../../../../../packages/render-rules/fixtures/suno-separate-source.cases.json"
 import type { CharacterDefinition, SceneNodeType, WorkflowEdge, WorkflowNode } from "@/types/nodes"
 import type * as Graph from "../execution-graph"
-import { workflowEdge, workflowNode } from "@/test-utils/typed-mocks"
+import { nodeOf, workflowEdge, workflowNode } from "@/test-utils/typed-mocks"
 import { executionContext, retiredNodeType } from "@/test-utils/typed-mocks-workflow-editor"
 
 // ---------------------------------------------------------------------------
@@ -399,12 +399,7 @@ describe("preview", () => {
     }
 
     mockNodes = [
-      {
-        id: "sub_1",
-        type: "sub-workflow",
-        position: { x: 0, y: 0 },
-        data: { label: "Sub Workflow" },
-      },
+      nodeOf("sub_1", "sub-workflow", { label: "Sub Workflow" }),
       previewNode,
     ]
     mockEdges = [
@@ -802,11 +797,7 @@ describe("generate-image", () => {
     // Parity test with image-to-image — same user scenario. generate-image
     // already built connectedReferences inline before the fix, so this test
     // documents the parity expectation between the two node-type branches.
-    const shiraNode: WorkflowNode = {
-      id: "char-shira",
-      type: "character",
-      position: { x: 0, y: 0 },
-      data: {
+    const shiraNode: WorkflowNode = nodeOf("char-shira", "character", {
         label: "shira",
         characterName: "shira",
         sourceImageUrl: "http://shira/portrait.png",
@@ -821,8 +812,7 @@ describe("generate-image", () => {
         angles: [],
         bodyAngles: [],
         lightingVariations: [],
-      },
-    }
+      })
     const genNode = makeNode("generate-image", {
       prompt: "@shira:1:smile with friend, @shira:2:laughing laughs at a joke",
       provider: "nano-banana-pro",
@@ -857,11 +847,7 @@ describe("generate-image", () => {
     // source", but a wired Character contributes a canonical URL + identity
     // directive via Phase 0 in `buildImagePrompt`. The assembled prompt has
     // plenty of content even with empty user input — so the node should run.
-    const kiraNode: WorkflowNode = {
-      id: "char-kira",
-      type: "character",
-      position: { x: 0, y: 0 },
-      data: {
+    const kiraNode: WorkflowNode = nodeOf("char-kira", "character", {
         label: "kira",
         characterName: "kira",
         sourceImageUrl: "http://kira/portrait.png",
@@ -873,8 +859,7 @@ describe("generate-image", () => {
         angles: [],
         bodyAngles: [],
         lightingVariations: [],
-      },
-    }
+      })
     // No prompt — user typed nothing.
     const genNode = makeNode("generate-image", { provider: "nano-banana-pro" })
     mockNodes = [kiraNode, genNode]
@@ -902,11 +887,7 @@ describe("generate-image", () => {
     // Variant of the canonical fallback test: user typed only "@kira:1:smile"
     // (no other words). The assembled prompt has identity directives even
     // though the literal user input has no descriptive content.
-    const kiraNode: WorkflowNode = {
-      id: "char-kira",
-      type: "character",
-      position: { x: 0, y: 0 },
-      data: {
+    const kiraNode: WorkflowNode = nodeOf("char-kira", "character", {
         label: "kira",
         characterName: "kira",
         sourceImageUrl: "http://kira/portrait.png",
@@ -918,8 +899,7 @@ describe("generate-image", () => {
         angles: [],
         bodyAngles: [],
         lightingVariations: [],
-      },
-    }
+      })
     const genNode = makeNode("generate-image", {
       prompt: "@kira:1:smile",
       provider: "nano-banana-pro",
@@ -985,12 +965,7 @@ describe("unwired {image:N} reference tokens", () => {
   })
 
   it("generate-image with the photo wired binds the token exactly as before", async () => {
-    const upload: WorkflowNode = {
-      id: "up-1",
-      type: "upload-image",
-      position: { x: 0, y: 0 },
-      data: { label: "Photo", imageUrl: "http://photo.png" },
-    }
+    const upload: WorkflowNode = nodeOf("up-1", "upload-image", { label: "Photo", imageUrl: "http://photo.png" })
     const gen = makeNode("generate-image", { prompt: CREATOR_AT_HOME, provider: "nano-banana-pro" })
     mockNodes = [upload, gen]
     mockEdges = [workflowEdge("up-1", "n1")]
@@ -1205,11 +1180,7 @@ describe("image-to-image", () => {
     // `connectedReferences` array, so Phase 0 mention resolution never fired
     // and the @-mention tokens stayed in the prompt verbatim with NO variant
     // URLs attached.
-    const shiraNode: WorkflowNode = {
-      id: "char-shira",
-      type: "character",
-      position: { x: 0, y: 0 },
-      data: {
+    const shiraNode: WorkflowNode = nodeOf("char-shira", "character", {
         label: "shira",
         characterName: "shira",
         sourceImageUrl: "http://shira/portrait.png",
@@ -1224,8 +1195,7 @@ describe("image-to-image", () => {
         angles: [],
         bodyAngles: [],
         lightingVariations: [],
-      },
-    }
+      })
     const i2iNode = makeNode(retiredNodeType("image-to-image"), {
       prompt: "@shira:1:smile with friend, @shira:2:laughing laughs at a joke",
       provider: "nano-banana",
@@ -1273,11 +1243,7 @@ describe("image-to-image", () => {
     // i2i semantics, the canonical URL is consumed as the main imageUrl, so
     // referenceImageUrls is empty here — but the directive must appear in the
     // prompt.
-    const shiraNode: WorkflowNode = {
-      id: "char-shira",
-      type: "character",
-      position: { x: 0, y: 0 },
-      data: {
+    const shiraNode: WorkflowNode = nodeOf("char-shira", "character", {
         label: "shira",
         characterName: "shira",
         sourceImageUrl: "http://shira/portrait.png",
@@ -1289,8 +1255,7 @@ describe("image-to-image", () => {
         angles: [],
         bodyAngles: [],
         lightingVariations: [],
-      },
-    }
+      })
     const i2iNode = makeNode(retiredNodeType("image-to-image"), {
       prompt: "make her dance in the rain",
       provider: "nano-banana",
@@ -1318,11 +1283,7 @@ describe("image-to-image", () => {
     // assembled prompt. The pre-fix code rejected with "transformation prompt
     // is required" before `buildImagePrompt` ran. Now the check runs AFTER
     // assembly, so a wired Character can supply the prompt entirely.
-    const shiraNode: WorkflowNode = {
-      id: "char-shira",
-      type: "character",
-      position: { x: 0, y: 0 },
-      data: {
+    const shiraNode: WorkflowNode = nodeOf("char-shira", "character", {
         label: "shira",
         characterName: "shira",
         sourceImageUrl: "http://shira/portrait.png",
@@ -1334,8 +1295,7 @@ describe("image-to-image", () => {
         angles: [],
         bodyAngles: [],
         lightingVariations: [],
-      },
-    }
+      })
     // No prompt — user typed nothing.
     const i2iNode = makeNode(retiredNodeType("image-to-image"), { provider: "nano-banana" })
     mockNodes = [shiraNode, i2iNode]
@@ -1491,11 +1451,7 @@ describe("image-to-video", () => {
     // URL appears in referenceImageUrls, prompt has the resolved directive block.
     // Mirrors the orchestrator's `resolveVideoPromptMentions` behavior so single-
     // node frontend execution matches workflow-orchestrator output exactly.
-    const shiraNode: WorkflowNode = {
-      id: "char-shira",
-      type: "character",
-      position: { x: 0, y: 0 },
-      data: {
+    const shiraNode: WorkflowNode = nodeOf("char-shira", "character", {
         label: "shira",
         characterName: "shira",
         sourceImageUrl: "http://shira/portrait.png",
@@ -1510,8 +1466,7 @@ describe("image-to-video", () => {
         angles: [],
         bodyAngles: [],
         lightingVariations: [],
-      },
-    }
+      })
     const i2vNode = makeNode("image-to-video", {
       prompt: "@shira:1:smile @shira:2:laughing dancing",
     })
@@ -1546,11 +1501,7 @@ describe("image-to-video", () => {
     // Canonical fallback parity test: without any @-mention, the wired
     // Character contributes its canonical URL + identity directive (mirrors
     // the pre-mention auto-attach behavior + the backend orchestrator).
-    const shiraNode: WorkflowNode = {
-      id: "char-shira",
-      type: "character",
-      position: { x: 0, y: 0 },
-      data: {
+    const shiraNode: WorkflowNode = nodeOf("char-shira", "character", {
         label: "shira",
         characterName: "shira",
         sourceImageUrl: "http://shira/portrait.png",
@@ -1562,8 +1513,7 @@ describe("image-to-video", () => {
         angles: [],
         bodyAngles: [],
         lightingVariations: [],
-      },
-    }
+      })
     const i2vNode = makeNode("image-to-video", {
       prompt: "make her dance in the rain",
     })
@@ -1593,11 +1543,7 @@ describe("image-to-video", () => {
     // assembled prompt. `resolveVideoPromptMentions` now handles
     // empty/undefined prompts and applies canonical fallback regardless,
     // so an i2v node with only a wired Character (no typed text) still runs.
-    const kiraNode: WorkflowNode = {
-      id: "char-kira",
-      type: "character",
-      position: { x: 0, y: 0 },
-      data: {
+    const kiraNode: WorkflowNode = nodeOf("char-kira", "character", {
         label: "kira",
         characterName: "kira",
         sourceImageUrl: "http://kira/portrait.png",
@@ -1609,8 +1555,7 @@ describe("image-to-video", () => {
         angles: [],
         bodyAngles: [],
         lightingVariations: [],
-      },
-    }
+      })
     const i2vNode = makeNode("image-to-video", {}) // No prompt
     mockNodes = [kiraNode, i2vNode]
     mockEdges = [workflowEdge("char-kira", "n1")]
@@ -1676,11 +1621,7 @@ describe("video-to-video", () => {
     // Frontend = backend parity test. v2v has only a single `referenceImageUrl`
     // slot, so only the first resolved mention URL fills it (extras dropped,
     // matching backend payload-builder.ts v2v handling).
-    const shiraNode: WorkflowNode = {
-      id: "char-shira",
-      type: "character",
-      position: { x: 0, y: 0 },
-      data: {
+    const shiraNode: WorkflowNode = nodeOf("char-shira", "character", {
         label: "shira",
         characterName: "shira",
         sourceImageUrl: "http://shira/portrait.png",
@@ -1694,8 +1635,7 @@ describe("video-to-video", () => {
         angles: [],
         bodyAngles: [],
         lightingVariations: [],
-      },
-    }
+      })
     const v2vNode = makeNode("video-to-video", {
       provider: "wan",
       prompt: "@shira:1:smile waving",
@@ -1722,11 +1662,7 @@ describe("video-to-video", () => {
   })
 
   it("attaches canonical fallback when a Character is wired upstream WITHOUT any @-mention", async () => {
-    const shiraNode: WorkflowNode = {
-      id: "char-shira",
-      type: "character",
-      position: { x: 0, y: 0 },
-      data: {
+    const shiraNode: WorkflowNode = nodeOf("char-shira", "character", {
         label: "shira",
         characterName: "shira",
         sourceImageUrl: "http://shira/portrait.png",
@@ -1738,8 +1674,7 @@ describe("video-to-video", () => {
         angles: [],
         bodyAngles: [],
         lightingVariations: [],
-      },
-    }
+      })
     const v2vNode = makeNode("video-to-video", {
       provider: "wan",
       prompt: "make her wave",
@@ -1970,11 +1905,7 @@ describe("text-to-video", () => {
     // Frontend = backend parity test. t2v has no `imageUrl` slot — all
     // resolved URLs become entries in referenceImageUrls, merged with whatever
     // upstream already provided. Mirrors backend payload-builder.ts t2v.
-    const shiraNode: WorkflowNode = {
-      id: "char-shira",
-      type: "character",
-      position: { x: 0, y: 0 },
-      data: {
+    const shiraNode: WorkflowNode = nodeOf("char-shira", "character", {
         label: "shira",
         characterName: "shira",
         sourceImageUrl: "http://shira/portrait.png",
@@ -1989,8 +1920,7 @@ describe("text-to-video", () => {
         angles: [],
         bodyAngles: [],
         lightingVariations: [],
-      },
-    }
+      })
     const t2vNode = makeNode("text-to-video", {
       prompt: "@shira:1:smile @shira:2:laughing dancing",
     })
@@ -2018,11 +1948,7 @@ describe("text-to-video", () => {
   })
 
   it("attaches canonical fallback when a Character is wired upstream WITHOUT any @-mention", async () => {
-    const shiraNode: WorkflowNode = {
-      id: "char-shira",
-      type: "character",
-      position: { x: 0, y: 0 },
-      data: {
+    const shiraNode: WorkflowNode = nodeOf("char-shira", "character", {
         label: "shira",
         characterName: "shira",
         sourceImageUrl: "http://shira/portrait.png",
@@ -2034,8 +1960,7 @@ describe("text-to-video", () => {
         angles: [],
         bodyAngles: [],
         lightingVariations: [],
-      },
-    }
+      })
     const t2vNode = makeNode("text-to-video", {
       prompt: "make her dance in the rain",
     })
@@ -2066,11 +1991,7 @@ describe("text-to-video", () => {
     // assembled prompt. Pre-fix code rejected with "no prompt" before mention
     // resolution ran. Now the check runs AFTER mention resolution +
     // canonical-fallback assembly, so an empty typed prompt still runs.
-    const kiraNode: WorkflowNode = {
-      id: "char-kira",
-      type: "character",
-      position: { x: 0, y: 0 },
-      data: {
+    const kiraNode: WorkflowNode = nodeOf("char-kira", "character", {
         label: "kira",
         characterName: "kira",
         sourceImageUrl: "http://kira/portrait.png",
@@ -2082,8 +2003,7 @@ describe("text-to-video", () => {
         angles: [],
         bodyAngles: [],
         lightingVariations: [],
-      },
-    }
+      })
     // No prompt — user typed nothing.
     const t2vNode = makeNode("text-to-video", {})
     mockNodes = [kiraNode, t2vNode]
@@ -2930,12 +2850,7 @@ describe("location", () => {
 
 describe("combine-text", () => {
   it("sets combinedText and completed status", async () => {
-    const sourceNode: WorkflowNode = {
-      id: "src1",
-      type: "text-prompt",
-      position: { x: 0, y: 0 },
-      data: { text: "hello", label: "T" },
-    }
+    const sourceNode: WorkflowNode = nodeOf("src1", "text-prompt", { text: "hello", label: "T" })
     mockNodes = [makeNode("combine-text", { separator: "newline" }), sourceNode]
     mockEdges = [{ id: "e1", source: "src1", target: "n1" }]
     mockResolveNodeInputs.mockReturnValue({})
@@ -2954,18 +2869,8 @@ describe("combine-text", () => {
   })
 
   it("joins texts with comma separator", async () => {
-    const src1: WorkflowNode = {
-      id: "src1",
-      type: "text-prompt",
-      position: { x: 0, y: 0 },
-      data: { text: "hello", label: "T1" },
-    }
-    const src2: WorkflowNode = {
-      id: "src2",
-      type: "text-prompt",
-      position: { x: 0, y: 0 },
-      data: { text: "world", label: "T2" },
-    }
+    const src1: WorkflowNode = nodeOf("src1", "text-prompt", { text: "hello", label: "T1" })
+    const src2: WorkflowNode = nodeOf("src2", "text-prompt", { text: "world", label: "T2" })
     mockNodes = [
       makeNode("combine-text", { separator: "comma" }),
       src1,
@@ -3001,12 +2906,7 @@ describe("combine-text", () => {
 
 describe("split-text", () => {
   it("sets splitResults and __listResults (legacy ===NEXT=== literal)", async () => {
-    const sourceNode: WorkflowNode = {
-      id: "src1",
-      type: retiredNodeType("ai-writer"),
-      position: { x: 0, y: 0 },
-      data: { label: "W" },
-    }
+    const sourceNode: WorkflowNode = nodeOf("src1", retiredNodeType("ai-writer"), { label: "W" })
     mockNodes = [makeNode("split-text", { separator: "===NEXT===" }), sourceNode]
     mockEdges = [{ id: "e1", source: "src1", target: "n1" }]
     mockResolveNodeInputs.mockReturnValue({})
@@ -3026,12 +2926,7 @@ describe("split-text", () => {
   })
 
   it("splits by newline preset (default)", async () => {
-    const sourceNode: WorkflowNode = {
-      id: "src1",
-      type: retiredNodeType("ai-writer"),
-      position: { x: 0, y: 0 },
-      data: { label: "W" },
-    }
+    const sourceNode: WorkflowNode = nodeOf("src1", retiredNodeType("ai-writer"), { label: "W" })
     mockNodes = [makeNode("split-text", { separator: "newline" }), sourceNode]
     mockEdges = [{ id: "e1", source: "src1", target: "n1" }]
     mockResolveNodeInputs.mockReturnValue({})
@@ -3099,12 +2994,7 @@ describe("split-text", () => {
   })
 
   it("trims whitespace and removes empty parts by default", async () => {
-    const sourceNode: WorkflowNode = {
-      id: "src1",
-      type: retiredNodeType("ai-writer"),
-      position: { x: 0, y: 0 },
-      data: { label: "W" },
-    }
+    const sourceNode: WorkflowNode = nodeOf("src1", retiredNodeType("ai-writer"), { label: "W" })
     mockNodes = [makeNode("split-text", { separator: "===NEXT===" }), sourceNode]
     mockEdges = [{ id: "e1", source: "src1", target: "n1" }]
     mockResolveNodeInputs.mockReturnValue({})
@@ -3241,15 +3131,10 @@ describe("combine-videos", () => {
 
 describe("render-video", () => {
   it("uses upstream plan when connected to composer", async () => {
-    const composerNode: WorkflowNode = {
-      id: "vc1",
-      type: "video-composer",
-      position: { x: 0, y: 0 },
-      data: {
+    const composerNode: WorkflowNode = nodeOf("vc1", "video-composer", {
         label: "VC",
         sceneGraph: { tracks: [] },
-      },
-    }
+      })
     mockNodes = [
       makeNode("render-video", {}),
       composerNode,
@@ -3292,16 +3177,11 @@ describe("render-video", () => {
   })
 
   it("passes planType through from the upstream plan itself (lottie-graphic)", async () => {
-    const motionNode: WorkflowNode = {
-      id: "mg1",
-      type: "motion-graphics",
-      position: { x: 0, y: 0 },
-      data: {
+    const motionNode: WorkflowNode = nodeOf("mg1", "motion-graphics", {
         label: "MG",
         // plan declares its OWN planType — must win over the map's static value
         motionPlan: { planType: "lottie-graphic", lottie: { layers: [] }, slots: {} },
-      },
-    }
+      })
     mockNodes = [makeNode("render-video", {}), motionNode]
     mockEdges = [{ id: "e1", source: "mg1", target: "n1" }]
     mockResolveNodeInputs.mockReturnValue({})
@@ -3318,15 +3198,10 @@ describe("render-video", () => {
   })
 
   it("falls back to the map's planType when the upstream plan declares none", async () => {
-    const motionNode: WorkflowNode = {
-      id: "mg1",
-      type: "motion-graphics",
-      position: { x: 0, y: 0 },
-      data: {
+    const motionNode: WorkflowNode = nodeOf("mg1", "motion-graphics", {
         label: "MG",
         motionPlan: { lottie: { layers: [] } }, // legacy plan, no planType
-      },
-    }
+      })
     mockNodes = [makeNode("render-video", {}), motionNode]
     mockEdges = [{ id: "e1", source: "mg1", target: "n1" }]
     mockResolveNodeInputs.mockReturnValue({})
@@ -3935,18 +3810,8 @@ describe("motion-transfer", () => {
   })
 
   it("calls pollJobWithNodeUpdate when edges provide inputs", async () => {
-    const imgNode: WorkflowNode = {
-      id: "img1",
-      type: "generate-image",
-      position: { x: 0, y: 0 },
-      data: { label: "Img" },
-    }
-    const vidNode: WorkflowNode = {
-      id: "vid1",
-      type: "image-to-video",
-      position: { x: 0, y: 0 },
-      data: { label: "Vid" },
-    }
+    const imgNode: WorkflowNode = nodeOf("img1", "generate-image", { label: "Img" })
+    const vidNode: WorkflowNode = nodeOf("vid1", "image-to-video", { label: "Vid" })
     mockNodes = [makeNode("motion-transfer", {}), imgNode, vidNode]
     mockEdges = [
       { id: "e1", source: "img1", target: "n1" },
@@ -4795,12 +4660,7 @@ describe("after-effects", () => {
   })
 
   it("calls generateAfterEffects on valid input", async () => {
-    const vidNode: WorkflowNode = {
-      id: "vid1",
-      type: "image-to-video",
-      position: { x: 0, y: 0 },
-      data: { label: "V" },
-    }
+    const vidNode: WorkflowNode = nodeOf("vid1", "image-to-video", { label: "V" })
     mockNodes = [
       makeNode("after-effects", { effectPrompt: "cinematic look" }),
       vidNode,
@@ -4836,12 +4696,7 @@ describe("lottie-overlay", () => {
   })
 
   it("calls generateLottieOverlay on valid input", async () => {
-    const vidNode: WorkflowNode = {
-      id: "vid1",
-      type: "image-to-video",
-      position: { x: 0, y: 0 },
-      data: { label: "V" },
-    }
+    const vidNode: WorkflowNode = nodeOf("vid1", "image-to-video", { label: "V" })
     mockNodes = [
       makeNode("lottie-overlay", { overlayPrompt: "add sparkles" }),
       vidNode,
@@ -5537,12 +5392,7 @@ describe("Scene3D layout scoping — canvas Run parity", () => {
     objects: [{ id: "a", name: "Green", role: "person" }],
     shots: [{ id: "s1", startFrame: 0, endFrameExclusive: 240 }],
   }
-  const proNode: WorkflowNode = {
-    id: "p1",
-    type: "pro-3d-render",
-    position: { x: 0, y: 0 },
-    data: { label: "3D Render Pro", scenePlan: V2_PLAN, generatedVideoUrl: MP4 },
-  }
+  const proNode: WorkflowNode = nodeOf("p1", "pro-3d-render", { label: "3D Render Pro", scenePlan: V2_PLAN, generatedVideoUrl: MP4 })
 
   it("text-to-video: the clay clip's scoping line rides referenceVideoCaptions", async () => {
     const t2v = makeNode("text-to-video", { provider: "seedance-2", prompt: "Two people talk at dusk." })

@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { patchNodeData } from "@/lib/workflow-node"
+import type { WorkflowNode } from "@/types/nodes"
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react"
 
 vi.mock("@xyflow/react", () => ({
@@ -55,7 +57,7 @@ const previewOn = () => {
   ;(window as { __NODARO_RUNTIME__?: unknown }).__NODARO_RUNTIME__ = { previewStopRule: true }
 }
 const setRenderData = (data: Record<string, unknown>) =>
-  useWorkflowStore.setState({ nodes: useWorkflowStore.getState().nodes.map((n) => (n.id === "cut" ? { ...n, data: { ...n.data, ...data } } : n)) as never })
+  useWorkflowStore.setState({ nodes: useWorkflowStore.getState().nodes.map((n): WorkflowNode => (n.id === "cut" ? patchNodeData(n, data) : n)) })
 
 describe("the lengths", () => {
   it("shows the cut's length, the source's and the time removed", () => {

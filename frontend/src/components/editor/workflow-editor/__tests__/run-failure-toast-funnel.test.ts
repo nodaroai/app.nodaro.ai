@@ -206,11 +206,11 @@ function catchBodies(source: ts.SourceFile): ts.Node[] {
   return bodies
 }
 
-/** The node type (`if (node.type === "…")`) or the function a catch sits in — a key that survives line moves. */
+/** The node type (`if (node.type === "…")`, or `runType` in executeNodeCore) or the function a catch sits in — a key that survives line moves. */
 function scopeOf(node: ts.Node): string {
   for (let n: ts.Node | undefined = node.parent; n; n = n.parent) {
     if (ts.isIfStatement(n)) {
-      const m = /\.type === "([^"]+)"/.exec(n.expression.getText())
+      const m = /(?:\.type|\brunType) === "([^"]+)"/.exec(n.expression.getText())
       if (m) return m[1]!
     }
     if ((ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n)) && n.name) return n.name.getText()

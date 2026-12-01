@@ -12,6 +12,7 @@ vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), err
 vi.mock("@/lib/supabase", () => ({ createClient: () => ({}) }))
 
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { patchNodeData } from "@/lib/workflow-node"
 import { restoreEndedEditorRun } from "@/hooks/use-workflow-persistence"
 import { PREVIEW_RENDER_NODE_TYPES, RENDER_NODE_TYPES } from "@nodaro/shared/nodes"
 import { REVIEW_RENDER_NODE_TYPES, edlPathIds, heldBackIds, laterSingleNodeRunIds, pairedHoldIds, reviewRegionIds } from "../newer-run-review"
@@ -112,13 +113,13 @@ describe("a run that ended while the editor was closed", () => {
     // take again, and picks the older preview — dropping the run's own take
     // from the render, so only the stamp says the render already shows the run.
     const EDITED_PLAN = { ...(PLAN as Data), segments: [] }
-    const edited = once.map((n) => {
+    const edited = once.map((n): WorkflowNode => {
       const data = n.data as Data
-      if (n.id === "a50-plan") return { ...n, data: { ...data, generatedJson: EDITED_PLAN } }
-      if (n.id === "a50-transcribe") return { ...n, data: { ...data, activeResultIndex: 1, generatedJson: OLD_TRANSCRIPT, generatedText: "Hello" } }
+      if (n.id === "a50-plan") return patchNodeData(n, { generatedJson: EDITED_PLAN })
+      if (n.id === "a50-transcribe") return patchNodeData(n, { activeResultIndex: 1, generatedJson: OLD_TRANSCRIPT, generatedText: "Hello" })
       if (n.id === "a50-apply") {
         const takes = (data.generatedResults as Data[]).filter((t) => t.url !== RENDER_1)
-        return { ...n, data: { ...data, generatedResults: takes, activeResultIndex: 0, generatedAudioUrl: OLD_RENDER } }
+        return patchNodeData(n, { generatedResults: takes, activeResultIndex: 0, generatedAudioUrl: OLD_RENDER })
       }
       return n
     }) as WorkflowNode[]

@@ -18,6 +18,7 @@ import { speakerViewBatchValidity } from "../speaker-view-validity"
 import { speakerViewInputState } from "../speaker-view-input-state"
 import { speakerViewVideoExtras, speakerViewWiring, withSpeakerViewVideoExtras } from "../speaker-view-video"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { patchNodeData } from "@/lib/workflow-node"
 
 const node = (id: string, type: string, data: Record<string, unknown> = {}): WorkflowNode => ({ id, type, position: { x: 0, y: 0 }, data: { label: id, ...data } }) as unknown as WorkflowNode
 const edge = (source: string, target: string, targetHandle: string, sourceHandle?: string): WorkflowEdge =>
@@ -214,7 +215,7 @@ describe("tap-first: the speakers no face track names (decided 2026-10-13)", () 
     const AUTO = { layout: "single", targetAspect: "9:16", autoRegions: true }
     const autoGraph = (framesData: Record<string, unknown> = { generatedJson: ABSTAINED }) => {
       const g = graph(framesData)
-      return { ...g, nodes: g.nodes.map((n) => (n.id === "sv" ? { ...n, data: { ...n.data, ...AUTO } } : n)) }
+      return { ...g, nodes: g.nodes.map((n) => (n.id === "sv" ? patchNodeData(n, AUTO) : n)) }
     }
     const autoRows = (g: { nodes: WorkflowNode[]; edges: WorkflowEdge[] }) =>
       speakerViewAutoRegions(AUTO, speakerViewContextOf("sv", g.nodes, g.edges)).map((r) => r.speaker)

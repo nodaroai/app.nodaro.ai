@@ -6,6 +6,7 @@
  * prompt provided") — the Steal the Format template's last step.
  */
 import { describe, it, expect } from "vitest"
+import { patchNodeData } from "@/lib/workflow-node"
 import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -68,9 +69,9 @@ describe("Content Recipe → the prompt of the node after it", () => {
 describe("the Steal the Format template", () => {
   it("its Script node gets the idea its wire picks once Content Ideas has run", () => {
     const doc = JSON.parse(readFileSync(TEMPLATE, "utf8")) as { nodes: WorkflowNode[]; edges: WorkflowEdge[] }
-    const ran = doc.nodes.map((n) =>
-      n.type === "content-ideas" ? { ...n, data: { ...n.data, ideaBriefs: BRIEFS, generatedText: DIGEST } } : n,
-    ) as WorkflowNode[]
+    const ran = doc.nodes.map((n): WorkflowNode =>
+      n.type === "content-ideas" ? patchNodeData(n, { ideaBriefs: BRIEFS, generatedText: DIGEST }) : n,
+    )
     const script = ran.find((n) => (n.data as { label?: string }).label === "Script")!
     expect(resolveNodeInputs(script, ran, doc.edges).prompt).toBe(BRIEFS[0])
   })

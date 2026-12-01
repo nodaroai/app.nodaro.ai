@@ -50,6 +50,7 @@ import { isExecutableNode } from "@/components/editor/workflow-editor/types"
 import { renderFinalRunSet, renderRunOverrides } from "@/components/editor/workflow-editor/render-final-set"
 import { liveExecutable } from "@/components/editor/workflow-editor/run-from-here-set"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { nodeOf } from "@/test-utils/typed-mocks"
 
 const stopRule = vi.hoisted(() => ({ on: false }))
 vi.mock("@/lib/runtime-config", async (importOriginal) => ({
@@ -249,10 +250,7 @@ describe("a Seedance 2.5 node's reference task type is quoted at the length it r
 })
 
 describe("every provider's price is asked for", () => {
-  const img: WorkflowNode = {
-    id: "img", type: "generate-image", position: { x: 0, y: 0 },
-    data: { label: "Image", provider: "gpt-image-2", providers: ["gpt-image-2", "nano-banana-pro"] },
-  } as WorkflowNode
+  const img: WorkflowNode = nodeOf("img", "generate-image", { label: "Image", provider: "gpt-image-2", providers: ["gpt-image-2", "nano-banana-pro"] })
   const cold = () => undefined
 
   it("the run's ids name each of several providers", () => {

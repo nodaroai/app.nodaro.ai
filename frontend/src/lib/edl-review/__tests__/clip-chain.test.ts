@@ -3,6 +3,7 @@ import { editPlanBasis } from "@nodaro/shared/edl"
 import { clipRenderChain } from "../clip-chain"
 import { __resetSurfaceAvailabilityForTests } from "@/lib/surface-availability"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { patchNodeData } from "@/lib/workflow-node"
 
 // "Render final: Render Clip ×6 → Caption Clip ×6" (§4.2, A4-2): the nodes of
 // Render final's run, in run order, with the times each runs.
@@ -36,8 +37,8 @@ describe("clipRenderChain", () => {
   })
 
   it("counts the kept clips only: a clip the review drops is not rendered", () => {
-    const dropped = nodes.map((n) =>
-      n.id === "plan" ? ({ ...n, data: { ...n.data, editedEdl: { v: 1, kind: "clips", basis: editPlanBasis(PLAN), clips: PLAN.map((_, i) => ({ keep: i !== 2 })) } } } as WorkflowNode) : n,
+    const dropped = nodes.map((n): WorkflowNode =>
+      n.id === "plan" ? patchNodeData(n, { editedEdl: { v: 1, kind: "clips", basis: editPlanBasis(PLAN), clips: PLAN.map((_, i) => ({ keep: i !== 2 })) } }) : n,
     )
     expect(clipRenderChain("render", dropped, edges).map((s) => s.times)).toEqual([5, 5])
   })

@@ -9,6 +9,7 @@ import {
   mergeNodePreservingResults,
 } from "../workflow-delta"
 import type { WorkflowNode, WorkflowEdge, GeneratedResult } from "@/types/nodes"
+import { patchNodeData } from "@/lib/workflow-node"
 
 function node(id: string, data: Record<string, unknown> = {}): WorkflowNode {
   return { id, type: "text-prompt", position: { x: 0, y: 0 }, data: { label: id, ...data } } as WorkflowNode
@@ -30,7 +31,7 @@ describe("buildWorkflowDelta — reference diffing", () => {
     const a = node("a")
     const b = node("b")
     const snapshot = { nodes: [a, b], edges: [] as WorkflowEdge[] }
-    const aEdited = { ...a, data: { ...a.data, prompt: "new" } }
+    const aEdited = patchNodeData(a, { prompt: "new" })
     const delta = buildWorkflowDelta({ nodes: [aEdited], edges: [] }, snapshot)
     expect(delta.upsertNodes).toEqual([aEdited])
     expect(delta.deleteNodeIds).toEqual(["b"])
@@ -74,10 +75,10 @@ describe("findContestedNodes — local-wins detection", () => {
     const a = node("a")
     const b = node("b")
     const snapshot = { nodes: [a, b], edges: [] as WorkflowEdge[] }
-    const localA = { ...a, data: { ...a.data, prompt: "local" } }
+    const localA = patchNodeData(a, { prompt: "local" })
     const localNew = node("z")
     // remote: a ALSO changed; b untouched (content-identical fresh copy)
-    const remoteA = { ...a, data: { ...a.data, prompt: "remote" } }
+    const remoteA = patchNodeData(a, { prompt: "remote" })
     const freshB = JSON.parse(JSON.stringify(b)) as WorkflowNode
     const fresh = { nodes: [remoteA, freshB], edges: [] as WorkflowEdge[] }
 
@@ -92,9 +93,9 @@ describe("findContestedNodes — local-wins detection", () => {
   it("ignores result-only divergence (Layer C — results merge, not conflict)", () => {
     const a = node("a", { prompt: "p" })
     const snapshot = { nodes: [a], edges: [] as WorkflowEdge[] }
-    const localA = { ...a, data: { ...a.data, prompt: "p" } } // config unchanged
+    const localA = patchNodeData(a, { prompt: "p" }) // config unchanged
     // remote a changed ONLY in results
-    const remoteA = { ...a, data: { ...a.data, generatedResults: [{ url: "r", jobId: "j", timestamp: "t" }] } }
+    const remoteA = patchNodeData(a, { generatedResults: [{ url: "r", jobId: "j", timestamp: "t" }] })
     const contested = findContestedNodes({ upsertNodes: [localA] }, snapshot, { nodes: [remoteA], edges: [] })
     expect(contested.map((n) => n.id)).toEqual([]) // result-only → not contested
   })
@@ -110,11 +111,11 @@ describe("delta merge helpers", () => {
 
   it("equalIgnoringTransient: ignores transient run-state, not results", () => {
     const base = node("n1", { prompt: "p", generatedResults: [{ url: "u", jobId: "j", timestamp: "t" }] })
-    const transientOnly = { ...base, data: { ...base.data, executionStatus: "running", currentJobId: "abc" } }
+    const transientOnly = patchNodeData(base, { executionStatus: "running", currentJobId: "abc" })
     expect(equalIgnoringTransient(transientOnly, base)).toBe(true)
-    const resultChanged = { ...base, data: { ...base.data, generatedResults: [] } }
+    const resultChanged = patchNodeData(base, { generatedResults: [] })
     expect(equalIgnoringTransient(resultChanged, base)).toBe(false)
-    const promptChanged = { ...base, data: { ...base.data, prompt: "q" } }
+    const promptChanged = patchNodeData(base, { prompt: "q" })
     expect(equalIgnoringTransient(promptChanged, base)).toBe(false)
   })
 
@@ -149,9 +150,9 @@ describe("buildWorkflowDelta — content-diff ignores transient-only", () => {
     const b = node("b", { prompt: "p" })
     const snapshot = { nodes: [a, b], edges: [] as WorkflowEdge[] }
     // a: transient-only change (executionStatus) → must NOT upsert
-    const aTransient = { ...a, data: { ...a.data, executionStatus: "running" } }
+    const aTransient = patchNodeData(a, { executionStatus: "running" })
     // b: real result addition → must upsert
-    const bResult = { ...b, data: { ...b.data, generatedResults: [{ url: "v", jobId: "k", timestamp: "t" }] } }
+    const bResult = patchNodeData(b, { generatedResults: [{ url: "v", jobId: "k", timestamp: "t" }] })
     const delta = buildWorkflowDelta({ nodes: [aTransient, bResult], edges: [] }, snapshot)
     expect(delta.upsertNodes.map((n) => n.id)).toEqual(["b"])
   })

@@ -31,6 +31,7 @@ import {
   MAX_CONSECUTIVE_POLL_FAILURES,
 } from "../types"
 import type { SceneNodeType, WorkflowNode } from "@/types/nodes"
+import { nodeOf } from "@/test-utils/typed-mocks"
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -38,12 +39,7 @@ import type { SceneNodeType, WorkflowNode } from "@/types/nodes"
 
 /** A node of `type`, labelled with its type unless told otherwise. */
 function makeNode(type: SceneNodeType, label: string = type): WorkflowNode {
-  return {
-    id: "test-node",
-    type,
-    data: { label },
-    position: { x: 0, y: 0 },
-  }
+  return nodeOf("test-node", type, { label })
 }
 
 // ---------------------------------------------------------------------------
