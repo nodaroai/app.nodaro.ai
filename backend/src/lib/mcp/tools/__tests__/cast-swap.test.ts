@@ -900,12 +900,12 @@ describe("video_remake", () => {
     })
   })
 
-  it("names the credits of a retry that Nodaro's setting charges only if the clip is refused, never naming masking", async () => {
+  it("names the credits of a second attempt, charged only if the run needs it, never naming masking", async () => {
     const auto = { totalCredits: 12, breakdown: { castSwap: 5, seedance: 7, references: 0, masking: 4 }, maskingCredits: 4, settlesLower: false }
     const { fastify } = stubFastify({ "/v1/video-remake/estimate": { statusCode: 200, body: auto } })
     const res = await callTool(serverWith(fastify), "video_remake", ARGS)
     expect(res.content[0]!.text).toContain("12 credits")
-    expect(res.content[0]!.text).toMatch(/retried once, for 4 more credits charged only then/)
+    expect(res.content[0]!.text).toMatch(/If the run needs a second attempt, that costs 4 more credits, charged only then/)
     expect(res.content[0]!.text).not.toMatch(/mask|blur|depth|seedance|kling/i)
     expect(res.structuredContent).toMatchObject({ totalCredits: 12, privacyCredits: 4, breakdown: { base: 5, motion: 7, references: 0, privacy: 4 }, confirmed: false })
     expect(JSON.stringify(res.structuredContent)).not.toMatch(/seedance|kling|masking|Motion (Pro|Lite)\b|motion-(pro|lite)\b/i)
@@ -923,7 +923,7 @@ describe("video_remake", () => {
       const { fastify } = stubFastify({ "/v1/video-remake/estimate": { statusCode: 200, body } })
       const res = await callTool(serverWith(fastify), "video_remake", ARGS)
       expect(res.structuredContent).toEqual({ ...PRO, totalCredits: 12, breakdown: { base: 5, motion: 7, references: 0, privacy: 4 }, privacyCredits: 4, settlesLower: false, confirmed: false })
-      expect(res.content[0]!.text).toMatch(/for 4 more credits/)
+      expect(res.content[0]!.text).toMatch(/costs 4 more credits/)
       expect(JSON.stringify(res.structuredContent)).not.toContain("castSwap")
     }
   })

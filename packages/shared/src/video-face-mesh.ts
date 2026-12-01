@@ -2,10 +2,8 @@
  * Video Face Mesh (`POST /v1/video-face-mesh`, job type `video-face-mesh`):
  * thin GRAY face lines — a wireframe, and darker eye and lip outlines, each a
  * tone of the picture under it — drawn on the faces of a clip, frame for
- * frame. An internal step of Video Remake's face masking: the lines go on
- * the masked (or depth) clip so the video model still sees where the mouth
- * and the eyes are. A request may draw only the eye and lip outlines, only
- * the lip outline, or the face's contours (`parts`).
+ * frame. Internal-only route. A request may draw only the eye and lip
+ * outlines, only the lip outline, or the face's contours (`parts`).
  *
  * Priced by the clip's length at the 30 fps basis Video Mask uses
  * (`videoMaskBilledSeconds`), one row per length bucket.
@@ -14,7 +12,7 @@ import { pricedClipSeconds } from "./priced-clip-seconds.js"
 import { VIDEO_MASK_LIMITS, type VideoMaskZone } from "./video-mask.js"
 import type { VideoDepthColormap } from "./video-depth.js"
 
-/** The route, as the Cast Swap engine calls it. */
+/** The route. */
 export const VIDEO_FACE_MESH_PATH = "/v1/video-face-mesh"
 
 export const VIDEO_FACE_MESH_LIMITS = {
@@ -33,8 +31,7 @@ export const VIDEO_FACE_MESH_LIMITS = {
  * `"full"` (the default) the thin wireframe and the darker eye and lip
  * outlines; `"features"` the eye outlines and the lip outline only, no
  * wireframe; `"mouth"` the lip outline only; `"contours"` the face oval,
- * both eyebrows, the nose and the eye and lip outlines, no wireframe (a host
- * that draws them says so to its engine: `videoFaceMeshContours`).
+ * both eyebrows, the nose and the eye and lip outlines, no wireframe.
  */
 export const VIDEO_FACE_MESH_PARTS = ["full", "features", "mouth", "contours"] as const
 export type VideoFaceMeshParts = (typeof VIDEO_FACE_MESH_PARTS)[number]
@@ -100,15 +97,13 @@ export function videoFaceMeshPartsOfLayers(
 /**
  * The version of what a face mesh run draws for a given clip and settings:
  * every finished `video-face-mesh` job reports it as `output_data.recipe`,
- * for the caller to record beside a clip it stores with the lines on it (a
- * trend's approved face mask). Nothing on the platform compares it yet: a
- * stored mask is held to Video Mask's recipe and the engine's own.
+ * for the caller to record beside a clip it stores with the lines on it.
+ * Nothing on the platform compares it yet.
  *
  * BUMP IT (to the date of the change) whenever the drawing changes for the
  * same input: the model, the crop, the smoothing, the filters, the colours or
- * the widths. Never for pricing, limits or messages. 2026-11-02: MediaPipe's
- * refined landmark model (478 points, a 256 × 256 crop) in place of the basic
- * one; the lines' colours and widths are 2026-11-01's. 2026-11-03: a face gets
+ * the widths. Never for pricing, limits or messages. 2026-11-02: a finer
+ * landmark model in place of the basic one; the lines' colours and widths are 2026-11-01's. 2026-11-03: a face gets
  * lines only when it is found in at least 3 frames of its track (found faces
  * at the same place in frames at most 2 apart): one found in a frame or two
  * is never drawn.
@@ -141,7 +136,7 @@ export function videoFaceMeshCreditId(billedSec: number | null | undefined): str
 export interface VideoFaceMeshRequest {
   /** The clip the faces are FOUND in (the original). */
   readonly videoUrl: string
-  /** The clip the lines are DRAWN on (default `videoUrl`): the masked or depth clip. Same frame count. */
+  /** The clip the lines are DRAWN on (default `videoUrl`). Same frame count. */
   readonly drawOnUrl?: string
   /** A mask video (white = covered, same frame count): only faces whose box centre lies inside it are drawn. */
   readonly maskUrl?: string
@@ -162,8 +157,8 @@ export interface VideoFaceMeshRequest {
   /**
    * The GRAYSCALE depth render of the clip (Video Depth with `colormap:
    * "grayscale"`, same frame count as `videoUrl`, any size): the depth each
-   * line's colour is read from. Left out (a blurred mask, a gray depth clip
-   * drawn on directly): each line is a gray tone of the pixel under it.
+   * line's colour is read from. Left out: each line is a gray tone of the
+   * pixel under it.
    */
   readonly depthUrl?: string
   /**

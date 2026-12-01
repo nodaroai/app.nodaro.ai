@@ -162,16 +162,16 @@ export interface TrendCard {
   /**
    * The original's display copy, the same address as {@link TrendDetail.original}
    * (without its length and preview start). Absent on a version without a
-   * display copy (and from an older server). On a trend that hides its
-   * original, its first example instead (then the same as {@link cover}).
+   * display copy (and from an older server). On some trends, the trend's
+   * first example instead (then the same as {@link cover}).
    */
   original?: TrendVideo
   /**
    * Every example's video, in the page's order, so a list can show each clip
    * without reading the trend's page. Empty on a trend with only its original;
    * absent from an older server. The pictures each slot used are on the page
-   * ({@link TrendDetail.examples}). On a trend that hides its original, from
-   * its second example (the first is {@link original}).
+   * ({@link TrendDetail.examples}). On a trend whose {@link original} is its
+   * first example, from its second example.
    */
   examples?: TrendVideo[]
   /** How many slots of each kind the trend has. */
@@ -195,8 +195,8 @@ export interface TrendDetailSlot {
    * whatever its kind; without one, a person takes the chosen example's (none
    * on a trend with no example, or when that example has none for it), and a
    * place, product or pet none: a slot with no pictures stays as in the
-   * original. A Full depth trend never uses an example; on a trend that hides
-   * its original, the original look is the shown original's (see
+   * original. Some trends never use an example; on a trend whose {@link TrendDetail.original} is its first example,
+   * the original look is that example's (see
    * {@link TrendDetailSlot.defaultImages}) and no example is used.
    */
   required: boolean
@@ -210,17 +210,16 @@ export interface TrendDetailSlot {
   /**
    * An optional slot's original look: 1–3 pictures (https) of this role as it
    * is in the original, exactly the ones a run sends for it when you leave it
-   * empty (`emptyFill` `"default"`); you may show them on the empty slot. On a
-   * trend that hides its original they are the shown original's
-   * ({@link TrendDetail.original}, the trend's first example) pictures for
-   * this slot. Absent on a required slot, and when there are none.
+   * empty (`emptyFill` `"default"`); you may show them on the empty slot. On
+   * a trend whose {@link TrendDetail.original} is its first example, they are that example's
+   * pictures for this slot. Absent on a required slot, and when there are none.
    */
   defaultImages?: string[]
   /**
    * An optional slot's: what a run takes for it when you leave it empty, as
    * the trend's own rule decides (absent on a required slot):
    * - `"default"`: its original look ({@link TrendDetailSlot.defaultImages}; on
-   *   a trend that hides its original, the shown original's pictures);
+   *   a trend whose {@link TrendDetail.original} is its first example, that example's pictures);
    * - `"example"`: the chosen example's pictures for this slot
    *   (`examples[n].slots[key]`); when that example has none for it, the run
    *   sends none and the role stays as in the original;
@@ -249,12 +248,12 @@ export interface TrendExample extends TrendVideo {
 
 /**
  * The clip a trend recasts, as you may show it: a browser-safe copy (H.264
- * MP4) of the clip every run starts from. On a trend that hides its original,
- * its first example instead (the original clip is then never sent). Its fields
+ * MP4) of the clip every run starts from. On some trends, the trend's first
+ * example instead (the original clip is then never sent). Its fields
  * parallel {@link TrendExample}'s.
  */
 export interface TrendOriginal extends TrendVideo {
-  /** The copy's length (on a trend that hides its original, the first example's), in seconds. */
+  /** The copy's length (when it is the trend's first example, that example's), in seconds. */
   durationSec: number
   /**
    * Where the 4-second preview starts in the clip, in seconds (`0` included),
@@ -273,7 +272,7 @@ export interface TrendDetail extends TrendCard {
   /**
    * The original clip every run starts from, to show beside the examples.
    * Absent only on a version without a display copy (and from an older server).
-   * On a trend that hides its original, its first example (see {@link TrendOriginal}).
+   * On some trends, its first example (see {@link TrendOriginal}).
    */
   original?: TrendOriginal
   /** The engine every run of this trend uses. Absent (an older server) = `"nodaro-prism"`. */
@@ -301,8 +300,8 @@ export interface TrendDetail extends TrendCard {
   slots: TrendDetailSlot[]
   /**
    * Finished runs to show beside the original; may be empty (a trend with only
-   * its original). On a trend that hides its original, from its second example
-   * (the first is {@link original}).
+   * its original). On a trend whose {@link original} is its first example,
+   * from its second example.
    */
   examples: TrendExample[]
 }
@@ -322,12 +321,11 @@ export interface TrendRunRequest {
   slots: Record<string, TrendRunSlot>
   /**
    * 1-based example whose pictures fill the optional slots you leave empty
-   * that {@link TrendDetailSlot.required} says it fills (never in a Full depth
-   * trend, which records `example: 0`), numbering the
+   * that {@link TrendDetailSlot.required} says it fills (on some trends never,
+   * and the run then records `example: 0`), numbering the
    * examples as {@link TrendDetail.examples} lists them. Default 1. Leave it out on a trend with no examples: sending one there
-   * answers 400 `example_out_of_range` (and `0` is a `validation_error`). On a
-   * trend that hides its original ({@link TrendDetail.original} is its first
-   * example), `1` is still the first entry of `examples`, and leaving it out
+   * answers 400 `example_out_of_range` (and `0` is a `validation_error`). On
+   * a trend whose {@link TrendDetail.original} is its first example, `1` is still the first entry of `examples`, and leaving it out
    * fills the slots from the example shown as the original.
    */
   example?: number
@@ -359,9 +357,8 @@ export interface TrendRunRequest {
   projectId?: string
   /**
    * A full run's own preview: the `jobId` of a completed preview run of this
-   * trend that you started. When that preview needed the trend's retry (the
-   * clip refused at first), the full run is made that way from the start (the
-   * quote includes it). Any other job is ignored, without an error. Must be a uuid
+   * trend that you started. The full run is then quoted and made with the
+   * settings that preview ended up with. Any other job is ignored, without an error. Must be a uuid
    * (else 400 `validation_error`).
    */
   previewJobId?: string
@@ -388,15 +385,14 @@ export interface TrendEstimate {
   engineName?: string
   /**
    * The parts of the quote, by name, for display only: some are alternatives
-   * or sit outside the totals (`privacy`, the retry's, beside
-   * `privacyCredits`), so read `expectedCredits` and `holdCredits`, never
+   * or sit outside the totals (`privacy`, beside `privacyCredits`), so read `expectedCredits` and `holdCredits`, never
    * their sum.
    */
   breakdown: Record<string, number>
   /**
-   * Only on a trend that retries a clip the video model refuses: the extra
-   * credits charged if that retry runs. Not included in `expectedCredits` or
-   * `holdCredits`. 0 (or absent) when there is nothing extra to charge.
+   * On some trends: credits charged only if the run needs a second attempt.
+   * In neither `expectedCredits` nor `holdCredits`. 0 (or absent) when none
+   * can apply.
    */
   privacyCredits?: number
   /** @deprecated read {@link privacyCredits} (an older server answered this name). */
@@ -430,7 +426,7 @@ export interface TrendRunDisplaySlot extends TrendChips {
   /**
    * `true` when the slot was left empty and its original look
    * ({@link TrendDetailSlot.defaultImages}) filled it (`fromExample` is then
-   * `false`); on a trend that hides its original, the shown original's
+   * `false`); on a trend whose {@link TrendDetail.original} is its first example, that example's
    * pictures. Absent otherwise.
    */
   fromDefault?: true
@@ -452,8 +448,8 @@ export interface TrendRun {
    * Why a failed or cancelled run did not finish; `null` otherwise. `code` is
    * `safety-block` or `policy-block` when the job was blocked, `credits` when
    * it ran out of credits partway (it was refunded: ask the person to top up,
-   * then run it again), `input-refused` when the video provider refused the
-   * trend's own clip, `request-refused` when it refused the run as it was sent
+   * then run it again), `input-refused` when the trend's own clip could not
+   * be run, `request-refused` when the run was refused as it was sent
    * (the same run is refused again: change the images or the settings), else
    * `cancelled` or `failed`. `message` is the same
    * fixed sentence for every code — branch on `code`, not on the text.
@@ -468,9 +464,9 @@ export interface TrendRun {
   /**
    * The 1-based example used for empty optional slots, numbered as the trend's
    * page listed its examples for the version the run ran on ({@link trend}'s
-   * `version`); `0` = none was used (the trend had no example, or is a Full
-   * depth trend): never show it as "Example 0". Absent when the run used the
-   * example a trend that hides its original shows as its original.
+   * `version`); `0` = none was used (the trend had no example, or is one that
+   * never uses one): never show it as "Example 0". Absent when the run used
+   * the example shown as the trend's original ({@link TrendDetail.original}).
    */
   example?: number
   slots: TrendRunDisplaySlot[]
@@ -492,9 +488,8 @@ export interface TrendRun {
   videoUrl: string | null
   posterUrl: string | null
   /**
-   * What the run was charged once settled, every step it ran included (its
-   * reference preparation, mask and video); `null` until the run's own hold
-   * settles. A step adds its charge once it settles.
+   * What the run was charged once settled, every step it ran included; `null`
+   * until the run's own hold settles. A step adds its charge once it settles.
    */
   creditsCharged: number | null
   /** The run's hold: its own plus its steps'. Absent from an older server. */
@@ -514,9 +509,9 @@ export interface TrendRun {
    * that run, listed on its own (its `fullQualityOf` is this run's `jobId`) —
    * read it there (`getRun(fullQuality.jobId)`). Older tries of the draft (a
    * failed or cancelled one tried again) are not listed by `runs()`;
-   * `getRun()` still reads one by its id. `refused`: the provider refused that
-   * try as it was sent, or its clip, or blocked it for a copyright or a likeness,
-   * so another try fails the same way.
+   * `getRun()` still reads one by its id. `refused`: that try was refused as
+   * it was sent, or its clip was, or it was blocked for a copyright or a
+   * likeness, so another try fails the same way.
    */
   fullQuality: { jobId: string; status: string; refused?: true } | null
   /**

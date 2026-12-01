@@ -1276,8 +1276,8 @@ optional; each array empty = "keep the default"):
   sequence generation as `generate-video`.
   Three gateable ids have no canvas node, and are listed in `nodes.allow` /
   `nodes.deny` and Admin → Availability exactly like a node:
-  - `cast-swap` is Video Remake — `POST /v1/video-remake` and its routes (a
-    trend's face mask included), and every trend run (`POST /v1/trends/:slug/estimate`
+  - `cast-swap` is Video Remake — `POST /v1/video-remake` and its routes,
+    and every trend run (`POST /v1/trends/:slug/estimate`
     and `/runs` answer `node_not_available` where it is not offered, and the MCP
     tools `video_remake`, the Full Quality pair and the trend tools are not listed).
   - `film-pipeline` is the film pipeline (Story → Video, Cloud) — `POST /v1/pipelines`
@@ -1307,11 +1307,10 @@ optional; each array empty = "keep the default"):
   With `nodes.allow` set, a credit-spending route that is linked to no node is
   refused with `node_not_available` (the whitelist never allowed it) and logged
   once; the one route that runs no node (Copilot, which `features.hide`
-  governs) is not node-gated. Also with `nodes.allow` set, a step a Cloud plugin engine's job
+  governs) is not node-gated. Also with `nodes.allow` set, a step a Nodaro Cloud engine's job
   sends to another route is gated as the node the user ran, the engine's own:
-  Video Remake's depth, mask, composite and audio-separation steps, and the
-  image, video and text generations its job asks for, follow `cast-swap`, so
-  allowing Motion is enough. Each step's models are still judged as the
+  every step of a Video Remake run follows `cast-swap`, so allowing Video
+  Remake is enough. Each step's models are still judged as the
   step's own, and a direct call to one of those routes is gated by its own
   node. An admin can further adjust availability at
   runtime from **Admin → Availability** (full list with per-item toggles); a
@@ -3326,9 +3325,7 @@ user's due brands, so a staging tick would run production users' paid
 scans on pre-release code.
 
 **The Trend Radar never runs (Cloud).** The daily run that finds candidate
-trends (reading template sites' public sitemaps and public posts through
-Social Search, then keeping one reading per candidate and day) is started
-by a one-minute tick at the hour set in the admin page. It is **off by
+trends is started by a one-minute tick at the hour set in the admin page. It is **off by
 default**: it reads other sites and spends the runner admin's searches.
 Enable it with `TREND_RADAR_ENABLED=true` on the API service and confirm
 `[trend-radar] started` in the boot log; "Run now" on the admin page does

@@ -796,7 +796,7 @@ Needs `workflows:execute` · Nodaro Cloud only.
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `slug` | string | yes | The trend's slug (from list_trends). |
-| `slots` | object (map of object) | yes | By the trend's slot keys (get_trend): 1–3 image URLs of ONE subject each. Every required slot needs images; an optional slot left out takes its defaultImages if set, else a person the chosen example's (not on Full depth or hidden-original trends); otherwise it stays as in the original. Chips, each "new" (from the images) or "original" (as in the clip): only those get_trend lists in the slot's chips. |
+| `slots` | object (map of object) | yes | By the trend's slot keys (get_trend): 1–3 image URLs of ONE subject each. Every required slot needs images; an optional slot left out takes its defaultImages if set, else a person the chosen example's (not on some trends); otherwise it stays as in the original. Chips, each "new" (from the images) or "original" (as in the clip): only those get_trend lists in the slot's chips. |
 | `example` | integer |  | The example (1-based, as get_trend lists its examples; default 1) whose pictures fill optional slots left out, as slots says. Leave out if the trend has none. At least 1. |
 | `details` | string |  | The user's own words; mention a slot as {slot:&lt;key>}. At most 1000 characters. |
 | `preview` | boolean |  | true = a 4 s preview (when the trend's previewSec is 4). |
@@ -2840,7 +2840,7 @@ Needs `workflows:execute` · Nodaro Cloud only.
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `slug` | string | yes | The trend's slug (from list_trends). |
-| `slots` | object (map of object) | yes | By the trend's slot keys (get_trend): 1–3 image URLs of ONE subject each. Every required slot needs images; an optional slot left out takes its defaultImages if set, else a person the chosen example's (not on Full depth or hidden-original trends); otherwise it stays as in the original. Chips, each "new" (from the images) or "original" (as in the clip): only those get_trend lists in the slot's chips. |
+| `slots` | object (map of object) | yes | By the trend's slot keys (get_trend): 1–3 image URLs of ONE subject each. Every required slot needs images; an optional slot left out takes its defaultImages if set, else a person the chosen example's (not on some trends); otherwise it stays as in the original. Chips, each "new" (from the images) or "original" (as in the clip): only those get_trend lists in the slot's chips. |
 | `example` | integer |  | The example (1-based, as get_trend lists its examples; default 1) whose pictures fill optional slots left out, as slots says. Leave out if the trend has none. At least 1. |
 | `details` | string |  | The user's own words; mention a slot as {slot:&lt;key>}. At most 1000 characters. |
 | `preview` | boolean |  | true = a 4 s preview (when the trend's previewSec is 4). |
@@ -3779,7 +3779,7 @@ Needs `workflows:execute` · Nodaro Cloud only.
 | `references[].images` | string (URL)[] | yes | From 1 to 3 items. |
 | `references[].line` | string | yes | From 1 to 500 characters. |
 | `reference_image_urls` | string (URL)[] |  | Loose reference images (public https) for Nodaro to turn into roles. post_prompt may say who or what in the video each replaces; an image it does not mention is placed by best fit and marked a guess. Quote only (never with confirm: true): the quote returns the planned roles and the arguments to confirm with. Roles you give are kept; the planned ones are added after them. From 1 to 30 items. |
-| `pre_prompt` | string |  | Instructions placed before the role instructions. Mention roles as in post_prompt. At most 4000 characters. |
+| `pre_prompt` | string |  | Your own instructions for the run, read before the rest. Mention roles as in post_prompt. At most 4000 characters. |
 | `post_prompt` | string |  | Extra instructions. Mention a role as {role:N}, N 1-based over roles (empty roles count). At most 4000 characters. |
 | `preview` | boolean |  | true = render 4 s from preview_start. |
 | `preview_start` | number |  | Seconds, default 0; preview_start + 4 must fit the clip. At least 0. |
@@ -3787,7 +3787,7 @@ Needs `workflows:execute` · Nodaro Cloud only.
 | `portion_sec` | number |  | The part's length in seconds; priced by it. Above 0. |
 | `engine` | string |  | Default "nodaro-prism" (Nodaro Prism). "nodaro-pulse" (Nodaro Pulse): no draft, no Full Quality. Where offered, at a lower price (else flash_not_offered): "nodaro-prism-flash" (at most 10 images) and "nodaro-pulse-flash" (at most 20 s); neither has a draft or Full Quality. Their sizes: see resolution. One of `nodaro-prism`, `nodaro-pulse`, `nodaro-prism-flash`, `nodaro-pulse-flash`. |
 | `style` | string |  | "precise" (default) follows the clip exactly; "motion" follows the clip's movement and takes the looks from the photos, more freely than precise. Its price may differ: the quote shows it. An admin may force "motion" for the engine, which overrides this. One of `precise`, `motion`. |
-| `art_style` | string |  | An art style on Nodaro Prism (Flex; a Precise call may run as Flex): a "style" picker catalog id (get_picker_catalog "style"), e.g. "pop-art". The prompt takes its video wording. With no role images and no references it restyles the whole clip, where the engine takes style-only runs (Flex). Pulse takes none. From 1 to 100 characters. |
+| `art_style` | string |  | An art style on Nodaro Prism (Flex, or Precise where the engine takes one): a "style" picker catalog id (get_picker_catalog "style"), e.g. "pop-art". With no role images and no references it restyles the whole clip, where the engine takes style-only runs. Pulse takes none. From 1 to 100 characters. |
 | `custom_style` | string |  | The style in your own words, instead of art_style (never both). Write it yourself: describe the visual style only — the medium (drawn, 3D-rendered or filmed), line, colour, lighting and texture — never who or what is in the video, and no names of people. At most 600 characters. Nodaro Prism only. At most 600 characters. |
 | `custom_style_image_url` | string (URL) |  | A public https image whose visual style the video should take. Nodaro reads the image's style (never its content) and restyles the clip in it. With custom_style too, your text is a note on the image's style (for example 'like this, but darker'). Not with art_style. At most 4096 characters. |
 | `clip_kind` | string |  | "previz": a 3D previz / clay-model clip is rendered into your look, not edited; name each role by its model's colour or position, its subject by what it becomes; with no art_style or custom_style the result is real-world, live-action footage. Default "footage". One of `footage`, `previz`. |

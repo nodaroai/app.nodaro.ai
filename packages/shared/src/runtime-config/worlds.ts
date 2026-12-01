@@ -33,7 +33,7 @@ export function isWorldId(value: unknown): value is WorldId {
  *   (`/v1/generate-video` from a start frame, `/v1/text-to-video` from a
  *   prompt). The canvas's Image to Video node is not one of them.
  * - `music`: Suno Create Music (`/v1/suno/generate`).
- * - `trends`, `motion`: Cast Swap (`/v1/cast-swap`), the run both worlds start.
+ * - `trends`, `motion`: Video Remake (node type `cast-swap`), the run both worlds start.
  * - `voice`: Voice Changer Pro (`/v1/voice-changer-pro`).
  */
 export const WORLD_REQUIRED_NODE_TYPES: Readonly<Record<WorldId, readonly string[]>> = Object.freeze({

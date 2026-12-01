@@ -1628,10 +1628,10 @@ from the usage log), `credits_charged`, `credits_held` and `credits_released`.
 `credits` is the amount the job itself **held** when it was accepted and never
 changes; `credits_charged` is what the job actually cost once that hold
 settled, **including the steps it ran** (a job that runs other jobs for you —
-a Video Remake run's reference preparation, mask and video — is charged for
-each; a step adds its charge once it settles) — it can be lower than the hold
+a Video Remake or trend run — is charged for
+each of its steps; a step adds its charge once it settles) — it can be lower than the hold
 (the rest goes back to the balance); `0` when the run's own hold was refunded,
-plus any settled steps (a refunded Video Remake run whose reference and mask steps committed reads `credit_status: "refunded"` with `credits_charged: 165`); `null` while the job's own hold is open (even when
+plus any settled steps (a refunded Video Remake run some of whose steps settled reads `credit_status: "refunded"` with `credits_charged: 165`); `null` while the job's own hold is open (even when
 some steps have settled), when nothing in the run was reserved, or when its
 steps could not be read for a moment (unknown, never a lower figure). `credits_held` is the run's hold
 (`credits` plus the steps' holds) and `credits_released` what went back from
@@ -2462,7 +2462,7 @@ interface VideoRemakeParams {
                                    // ≤ 15 roles in all, any mix of kinds (several locations: name each);
                                    // 0–3 images of ONE subject / place each, ≤ 30 images sent in all
   references?: Array<{ images: string[]; line: string }> // ≤ 5 fixed references (see below)
-  prePrompt?: string               // your own words at the start, before the role instructions; {role:N} as in postPrompt
+  prePrompt?: string               // your own instructions for the run, read before the rest; {role:N} as in postPrompt
   postPrompt?: string              // your own words; mention a role as {role:N}, N 1-based over roles
   preview?: boolean                // true = run on 4 s of the clip
   previewStart?: number            // seconds, default 0
@@ -2481,7 +2481,7 @@ interface VideoRemakeParams {
                                    // finish at 1080p (leave resolution out); true above 480p is a 400;
                                    // nodaro-pulse has no draft (true = 400 draft_unsupported)
   prepareReferences?: boolean      // default true: prepare the reference pictures first (see below)
-  faceMasking?: VideoRemakeFaceMasking // @deprecated: accepted and ignored (Nodaro sets it per engine)
+  faceMasking?: VideoRemakeFaceMasking // @deprecated: accepted and ignored
   quality?: "draft"                // @deprecated: "draft" = 480p draft; use resolution + draft
   sessionId?: string
   origin?: string
@@ -2502,12 +2502,12 @@ interface VideoRemakeEstimate {
   breakdown: { base?: number; references: number; motion?: number; motionExpected?: number; privacy?: number; prompt?: number; referenceAudio?: number } & Record<string, number>
                           // the parts, for display only: base (the run itself), references (preparing
                           // the reference pictures; 0 when off), motion (what the video holds), motionExpected
-                          // (what it is expected to be charged; Prism), privacy (preparing the clip), prompt
-                          // (a prompt written by a language model, when the engine's setting asks for one),
-                          // referenceAudio (preparing the clip's sound, when the engine's setting runs that step) —
+                          // (what it is expected to be charged; Prism), privacy (in both totals when it is
+                          // part of every run, in neither when it is the conditional second attempt), prompt and
+                          // referenceAudio (further parts, each named only when it applies; others may appear) —
                           // motion and motionExpected are alternatives, so read the totals, never the sum
-  privacyCredits?: number // charged only if the clip is refused and the run is retried; not in the totals
-  settlesLower: boolean   // Auto length (Prism): the final charge is expected to be lower
+  privacyCredits?: number // charged only if the run needs a second attempt; in neither total
+  settlesLower: boolean   // Prism: the final charge is expected to be lower than totalCredits
   firstRemakeOffer?: { allowed: boolean; coverCredits: number }
                           // FirstRemakeOfferQuote: only while the account may still take its first
                           // Remake on us — allowed: these options are a covered run; coverCredits: what
@@ -2529,7 +2529,7 @@ interface VideoRemakeFullQualityEstimate {
                                   // = "same-take"); "new-take" was Nodaro Pulse's, which has none now
   totalCredits: number // base + the render
   breakdown: { base?: number; motionHd?: number; motion?: number } & Record<string, number>
-                       // base: the Full Quality job's own steps; motionHd: the draft's 1080p
+                       // base: the Full Quality run itself; motionHd: the draft's 1080p
                        // render; motion: a new take (Pulse's, before)
   availableUntil: string // ISO time: 7 days after the run completed
   renderReused?: boolean // an earlier try's 1080p render is reused (absent from an older server: motionHd 0)
@@ -2559,7 +2559,7 @@ build. `face: "original"` is taken only where `styleChoice()` answers
 the video should show that no role replaces, each 1–3 images of ONE thing and
 the `line` that says what it is (1–500 characters, e.g.
 `"the glass she drinks from"`). `{image}` in a line stands for that
-reference's first image; a line without it gets it appended. They are sent as
+reference's first image; a line without it gets it appended. They are used as
 given (never prepared) and their images count toward the 30. A `{role:N}` or
 a raw `{image:` / `{video:` / `{audio:` token in a line answers `400`.
 
@@ -2575,12 +2575,11 @@ it has a reference, a prompt or, where `styleOnly` is answered `true`, an art
 style (an engine from before style-only runs refuses that last one, with a
 message that does not name an art style).
 
-**Reference preparation** (`prepareReferences`, on by default): before the
-video, each person, pet and product role's images are turned into one clean
-reference picture by an image model. It costs extra credits
-(`breakdown.references` in the estimate), charged when it runs, even if the
-video then fails; it adds about a minute, and falls back to your own images
-for a role whose picture could not be made. Locations are not prepared.
+**Reference preparation** (`prepareReferences`, on by default): Nodaro first
+prepares each person, pet and product role's pictures. It costs extra credits
+(`breakdown.references` in the estimate), charged when it runs even if the
+video then fails. It adds about a minute, and falls back to your own pictures
+for a role it could not prepare. Locations are not prepared.
 Pass `prepareReferences: false` to use your images as they are.
 
 **Style** (`style`, `VideoRemakeStyle`): `"precise"`, the default, follows the
@@ -2588,14 +2587,14 @@ clip exactly; `"motion"` follows the clip's movement and takes the looks from
 your images, more freely than Precise. Motion may cost a different amount than
 Precise: `estimate()` with the same `style` shows the exact price. The job
 records the `style` sent in `input_data.style` (absent when it was left out).
-While the way Nodaro prepares Motion runs for the engine limits the clip, a
-full Motion run of a clip over 27.9 s is refused as `400
+On an engine whose Motion runs are limited in length at the moment, a full
+Motion run of a clip over 27.9 s is refused as `400
 clip_too_long_for_style` ("Use a shorter clip or choose Precise").
 
 **Flash choices** (`VideoRemakeFlashEngine`). Where Nodaro offers it, each
 engine has a Flash choice beside it: `"nodaro-prism-flash"` (Nodaro Prism Flash) and
-`"nodaro-pulse-flash"` (Nodaro Pulse Flash). Each is its engine's run on the faster,
-lower-cost model of the same family, at that model's own price: `estimate()`
+`"nodaro-pulse-flash"` (Nodaro Pulse Flash). Each is a faster,
+lower-cost run of its engine, at its own price: `estimate()`
 with the same body shows it. `styleChoice()` answers `flash` per engine (absent from an older
 server: `false`). Offer a Flash choice only where it is `true`; a `run()` or
 `estimate()` naming one anywhere else is refused `409 flash_not_offered`.
@@ -2731,8 +2730,8 @@ Show a style control only for an engine answered
 `"user"`. `styleOnly` says, per engine, whether the engine takes style-only
 runs (below), `preciseArtStyle` whether a Precise run takes an art style there
 (below), and `preciseArtStyleAlone` whether an art style alone is a Precise
-run's change there, with no role, reference or prompt (Nodaro may run such a
-request as a Motion run, which this does not say: see An art style on a Precise
+run's change there, with no role, reference or prompt (such a request may be
+quoted and charged as a Motion run, which this does not say: see An art style on a Precise
 run below); it answers `false` until the engine takes such runs. All three follow the engine alone, so read them
 with `engines`: on an engine answered `"flex"` every run is a Motion run. Nodaro Pulse is always
 `false` in all three, and an older server leaves them out (read them as `false`
@@ -2769,29 +2768,23 @@ the `style` picker catalog. With an art style and nothing to swap (no role
 with images and no fixed reference) the run is still accepted: the art style
 is its change, and a `prePrompt` or `postPrompt` is still added. It restyles
 the whole clip, keeping the people, the places, the motion and the sound. It
-is charged for what it runs: the base fee and the video, with no
-clip-preparation (`privacy`) part; a `referenceAudio` part appears only when
-Nodaro's setting for the engine runs that step, and a `prompt` part only when
-its setting has a language model write the prompt; `estimate()` with the same
-params shows the price. By default a black-and-white art style comes out
-monochrome. Nodaro may instead run these the way it runs other art-style runs,
-priced as those are and not made monochrome.
+is charged for what it runs; `estimate()` with the same params shows the
+price and its parts. A black-and-white art style usually comes out monochrome.
 A preview takes the same path as its full run: whether a run is style only is
 judged on all its roles, so a preview that leaves out every role with images
 takes its full run's path, with the art style counting as the preview's
 change. Offer it only where `styleChoice()` answers `styleOnly` `true` for the
 engine; while Nodaro Prism is answered `false`, an art style with
 nothing else to change answers `400 validation_error`, and one with a
-`prePrompt` or `postPrompt` is accepted but runs as any other art-style run,
+`prePrompt` or `postPrompt` is accepted as an ordinary art-style run,
 not as described here. `styleOnly` `true` says the engine takes such runs, and a
 run must still be Motion; an engine answered `"precise"` changes no request, so
 a Motion run there restyles the clip as on an engine answered `"user"` (see A
 forced style). Nodaro Pulse takes no art style
 (`400 art_style_needs_prism`). `400 art_style_needs_flex` answers an art style
-on a trend run, on a Motion run whose prompt is made Precise by Nodaro's
-setting for how Motion runs are prepared, and on a Precise run where the engine
-takes none there (below). That setting is not the forced style, and
-`styleChoice()` does not show it.
+on a trend run, on a Motion run where the engine takes none at the moment, and
+on a Precise run where the engine takes none there (below); `styleChoice()`
+does not show the Motion case.
 
 ```ts
 await client.videoRemake.run({
@@ -2806,24 +2799,21 @@ await client.videoRemake.run({
 answers `preciseArtStyle` `true` for the engine (Nodaro Prism only), a
 Precise run (no `style`, or `style: "precise"`) also takes an art style,
 `direction: { style: "<id>" }`, from the same catalog and refused the same way
-(`400 unknown_art_style`, `400 art_style_not_supported`). Nodaro may make it the way a
-Motion run is made, where an art style holds across the whole picture far more
-reliably (its engine does by default, unless Nodaro turns that off). The job
-still records the style you sent (`input_data.style` absent, or `"precise"`), so
+(`400 unknown_art_style`, `400 art_style_not_supported`). It may be quoted and
+charged as a Motion run: read `estimate()` (sent with the same params). The job
+records the style you sent (`input_data.style` absent, or `"precise"`), so
 reading it back, or sending the same params again, asks for the same run. Its
 `estimate()`, its price, its Full Quality and Style only above are then a Motion
 run's, and with nothing else to change it is accepted, as a style-only run.
 `styleChoice()` does not show which applies: read the estimate for what a run
-costs. (Jobs made this way before the style was kept record
-`input_data.style: "motion"`.) Otherwise the run is made as
-Precise: the clip is edited as a Precise run edits it, the people swapped as
-Precise swaps them, and the whole video is drawn in the art style. There it is not a
+costs. (Such jobs from before the style was kept record
+`input_data.style: "motion"`.) Otherwise it is a Precise run, drawn in the art
+style. There it is not a
 change on its own: a Precise run with nothing else to change (no role with
 images, no fixed reference, no `prePrompt` or `postPrompt`) is still refused as
 `400 validation_error`; restyling a whole clip alone is a Motion run's (Style
-only, above). The price changes only where Nodaro's setting for these runs
-first redraws the role pictures in the art style (its own setting, not the one
-Motion runs use); `estimate()` with the same params shows it. The job records it in `input_data.direction`. Where
+only, above). The art style may change the price; `estimate()` with the same
+params shows it. The job records it in `input_data.direction`. Where
 `preciseArtStyle` is `false` (or a server from before it leaves it out), a
 Precise run with an art style answers `400 art_style_needs_flex`. Nodaro
 Pulse takes none (`400 art_style_needs_prism`, on a Precise run as on a Motion
@@ -3126,7 +3116,7 @@ without `clipKind: "previz"`) and, from `fullQuality()`,
 `VideoRemakeAdvanced`, `GET /v1/video-remake/advanced`, public):
 `{ show: boolean }`, whether the Video Remake page shows `prepareReferences`
 and `prePrompt` under its Advanced options; `false` until Nodaro turns them
-on, one setting for the whole page. It describes the page only: `run()` and
+on. It describes the page only: `run()` and
 `estimate()` take both fields whatever it says. The answer may be up to a
 minute old.
 
@@ -3170,10 +3160,7 @@ Video Remake. The answer may be up to five minutes old.
 const previews = await client.videoRemake.previews({ locale: "he" })
 ```
 
-**Preparing the clip.** How the source clip is prepared for the video model
-(for one, whether faces are hidden first, and whether a clip the model
-refuses is retried once) is set by Nodaro for each engine; a run cannot
-change it. `faceMasking` (`VideoRemakeFaceMasking`) is deprecated: it is still
+`faceMasking` (`VideoRemakeFaceMasking`) is deprecated: it is still
 typed and sent, so older code keeps working, and the server ignores it.
 
 A run takes at most 15 roles in all, in any mix of person, pet, product and
@@ -3196,9 +3183,8 @@ or more than 30 images sent in all (`validation_error`), `draft: true` with
 `resolution` `"720p"`, `"1080p"` or `"4k"` (`validation_error`, "Draft is 480p only."),
 a `prePrompt` or `postPrompt` over 4,000 characters (`validation_error`), a `{role:N}` with N outside
 1..`roles.length` (empty roles count), a raw `{image:` / `{video:` / `{audio:` token in a role's `name`, the
-`prePrompt` or the `postPrompt`, a prompt that would build too long
-(`prompt_too_long`: a `{role:N}` reads as the role's name when it sends no
-images), a clip outside 4–30 s (2–30 s where `styleChoice()` answers
+`prePrompt` or the `postPrompt`, prompts too long for the run once their
+`{role:N}` mentions are read as role names (`prompt_too_long`), a clip outside 4–30 s (2–30 s where `styleChoice()` answers
 `shortClips: true`), or a preview past the clip's end
 (`previewStart + 4` > its length), a part of the clip's own refusals (see
 A part of the clip, and short clips) and `long_clip_too_long` (see Long
@@ -3274,10 +3260,10 @@ output's `unchanged`),
 `503 host_too_old` — the full table is in the
 [route reference](./api-integration.md#full-quality).
 `full_quality_pending` (`err.details.retryable === true`) is not final: while
-an earlier try's 1080p render of the draft is being reviewed, or has not
+an earlier try of this run's Full Quality is still in progress, or has not
 started yet, both calls refuse with it; try again later.
-`full_quality_unavailable` is final (nothing kept to re-render, the finalize
-refuses the draft, every try failed). Tell them apart by `err.code`.
+`full_quality_unavailable` is final (nothing kept to re-render, this run cannot
+be finished at Full Quality, every try failed). Tell them apart by `err.code`.
 
 ```ts
 const quote = await client.videoRemake.fullQualityEstimate(draftJobId) // free
@@ -3381,7 +3367,7 @@ interface TrendDetailSlot {
 
 interface TrendRunRequest {
   slots: Record<string, { images?: string[] } & TrendChips> // slot key → 1–3 images + the slot's `chips`
-  example?: number      // 1-based, as TrendDetail.examples lists them; its pictures fill the optional slots you leave out (not in Full depth trends). Default 1; leave it out on a trend with no examples. On a trend that hides its original, leaving it out uses the example shown as the original
+  example?: number      // 1-based, as TrendDetail.examples lists them; its pictures fill the optional slots you leave out (on some trends they never do: see below). Default 1; leave it out on a trend with no examples. On a trend that hides its original, leaving it out uses the example shown as the original
   details?: string      // ≤ 1,000 characters; mention a slot as {slot:<key>}
   preview?: boolean     // 4 s run, when previewSec is 4
   resolution?: "480p" | "720p" | "1080p" | "4k" // one of the trend's resolutions, default its first; else 400 resolution_unsupported ("4k" without deliveredResolution: 400 validation_error)
@@ -3398,8 +3384,8 @@ interface TrendEstimate {
   engine?: "nodaro-prism" | "nodaro-pulse" // the engine it was priced on, the trend's own; absent from an older server
   engineName?: string                // its name: "Nodaro Prism" or "Nodaro Pulse"; absent from an older server
   breakdown: Record<string, number>  // the parts of the quote, for display (some sit outside the totals: read the totals)
-  privacyCredits?: number            // charged only if the clip is refused and the trend's retry runs; not in the totals
-                                     // (0 on a trend whose clip was prepared ahead of time)
+  privacyCredits?: number            // on some trends: charged only if the run needs a second attempt; in neither total
+                                     // (0 when none can apply)
 }
 
 interface TrendRun {
@@ -3415,11 +3401,11 @@ interface TrendRun {
   engine?: "nodaro-prism" | "nodaro-pulse" // the engine it was made on; absent = nodaro-prism
   engineName?: string                   // "Nodaro Prism" | "Nodaro Pulse"
   videoUrl: string | null; posterUrl: string | null  // once completed
-  creditsCharged: number | null      // once settled, every step of the run included (reference preparation, mask, video)
+  creditsCharged: number | null      // once settled, every step of the run included
   creditsHeld?: number | null        // the run's hold, its steps' included
   creditsReleased?: number | null    // what went back from creditsHeld once every hold in the run settled; null until then
   fullQualityOf: string | null       // a Full Quality version: the draft run it was made from; else null
-  fullQuality: { jobId: string; status: string; refused?: true } | null // a draft's newest Full Quality try: a pointer only; refused: the provider refused it, or blocked it for a copyright or a likeness, so another try fails the same way
+  fullQuality: { jobId: string; status: string; refused?: true } | null // a draft's newest Full Quality try: a pointer only; refused: it was refused, or blocked for a copyright or a likeness, so another try fails the same way
   fullQualityUntil: string | null    // until when a completed draft can be finished in Full Quality; null for a plain run, every nodaro-pulse run and an unchanged draft
   unchanged?: { message: string }    // a completed run whose video came back unchanged: the person could not be put in it, and its video was not charged (creditsCharged says what the run was); show message with the result. Absent otherwise (and from an older server)
 }
@@ -3455,9 +3441,9 @@ the chosen example's pictures (`fromExample: true` on the run), or stays as in
 the original when that example has none for it (no pictures,
 `fromExample: false`; an example's `slots` then has no key for that slot)
 (`example_out_of_range` when the trend has no such example), and a place,
-product or pet stays as in the original. A Full depth trend never uses an
-example (its original look, else the original's look; such a run records
-`example: 0`), and a trend that hides its original fills every optional slot
+product or pet stays as in the original. On some trends an optional slot left out
+never takes an example's pictures (its original look, else it stays as in the
+original; such a run records `example: 0`), and a trend that hides its original fills every optional slot
 left out, whatever its kind, with the pictures of the example shown as its
 original for that slot (served as its `defaultImages`, `fromDefault: true` on
 the run), whatever `example` names, or none. On a trend with no
@@ -3471,7 +3457,7 @@ the trend fixes it; `err.details` is `{ slot, chip }`), `example_out_of_range`, 
 `{slot:<key>}` naming no slot), `prompt_too_long` and `validation_error`; the
 slot errors carry the key as `slot`. `run()` may also answer `400
 role_face_with_stored_mask` (one person keeps their face while another takes a
-new one, and the trend cannot remake its stored face mask for that: set Face
+new one, which the trend cannot make: set Face
 to `"new"` for everyone, or keep every face), and `estimate()` and `run()`
 `400 roles_keep_everything` (every role keeps everything from the original:
 set at least one chip to `"new"`). Other refusals: `401`, `404 not_found`
@@ -3480,7 +3466,7 @@ set at least one chip to `"new"`). Other refusals: `401`, `404 not_found`
 it is updated), `409 resolution_unavailable` (a trend with
 `deliveredResolution`: the size is offered but cannot be made for this run right
 now; choose a smaller one, or try again later), `502 engine_error`, `503 engine_unsupported` /
-`trend_unavailable` / `not_available`. When the video engine refuses, `estimate()` / `run()` get the
+`trend_unavailable` / `not_available`. When the engine refuses the run, `estimate()` / `run()` get the
 trend routes' OWN codes with fixed messages, never the engine's text or
 `issues`: `400 trend_run_rejected` (or `clip_out_of_range`,
 `preview_out_of_range`, `video_unreadable`, `unsafe_url`,

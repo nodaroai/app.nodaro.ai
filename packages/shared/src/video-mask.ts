@@ -145,7 +145,7 @@ export const VIDEO_MASK_LIMITS = {
 /**
  * The version of what a Video Mask run's mask looks like for a given clip and
  * settings: every finished `video-mask` job reports it as `output_data.recipe`.
- * A mask stored ahead of time and reused (a trend's approved face mask) is
+ * A mask stored ahead of time and reused is
  * held to it, and reads as out of date once it changes.
  *
  * BUMP IT (to the date of the change) whenever the algorithm changes the mask

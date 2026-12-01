@@ -1,5 +1,5 @@
 /**
- * MCP `video_remake` — the agent's face of Video Remake (internally Cast Swap):
+ * MCP `video_remake` — the agent's face of Video Remake (routes `/v1/video-remake`):
  * replace the people, pets, products and/or the location in a short video
  * with the user's reference images, keeping its motion, framing, timing and
  * sound.
@@ -11,17 +11,14 @@
  * followed with `get_job` / `wait_for_job` like any other.
  *
  * Engines: the tool takes Video Remake's public ids (`"nodaro-prism"`,
- * `"nodaro-pulse"`) and, unlisted, the ids an older client may still send (the
- * earlier public ids `"motion-pro"` / `"motion-lite"`, and the internal ones);
- * every form is sent to the route as the INTERNAL id (`castSwapEngineFrom`),
- * which every Cast Swap engine takes, and the quote — whichever id the engine
- * answers it under — names the current public one.
+ * `"nodaro-pulse"`) and, unlisted, the ids an older client may still send;
+ * every form is mapped by `castSwapEngineFrom` before it is sent, and the
+ * quote names the current public id.
  *
- * Face masking is not the user's: Nodaro sets it per engine (the admin's
- * `nodaro_motion_masking`, read by the engine itself). The tool lists no
- * `face_masking` and no `kling_length`; its schema is a loose object, so an
- * older client's arguments still validate: `kling_length` is read as
- * `motion_length`, and `face_masking` is accepted, ignored and never sent.
+ * The tool lists no `face_masking` and no older length argument; its schema
+ * is a loose object, so an older client's arguments still validate: the older
+ * length argument is read as `motion_length`, and `face_masking` is accepted,
+ * ignored and never sent.
  *
  * The route is the authority on every rule (role counts, the 30-image total,
  * draft only at 480p and only with `draft: true` (480p is plain by default),
@@ -32,7 +29,7 @@
  * `mcpInject`'s header, never the body.
  *
  * Cloud-only: registered behind `hasCredits()` in server.ts — the routes are
- * the cloud plugin's, and a cloud boot without it answers `not_available`.
+ * part of Nodaro Cloud, and a cloud boot without them answers `not_available`.
  *
  * STANDING RULE: the body below is built field by field from the tool's own
  * arguments and never carries `trendRun`. Any internal relay of a
@@ -548,7 +545,7 @@ export function registerCastSwapTools({ server, session, fastify, quoteFor, vide
         "Or pass loose reference images (`reference_image_urls`, with `roles: []`); `post_prompt` may say who or what each one replaces: Nodaro works out the roles, guesses the ones you left unsaid, and shows them with the price. " +
         "Also the way to do motion transfer / motion control: it keeps a clip's motion and puts your own cast into it (give each role images of who or what takes its place). " +
         "Each role names a subject (or the setting) in the video and takes 0–3 images of ONE subject or place; a role with none stays as in the video. " +
-        "By default each person, pet and product's images are first made into one clean reference picture (extra credits, about a minute; prepare_references: false skips it). " +
+        "By default each person, pet and product's pictures are prepared first (extra credits, about a minute; prepare_references: false skips it). " +
         "Without `confirm` it returns the PRICE QUOTE only (nothing is charged): show the credits to the user, and call again with `confirm: true` only once they accept. " +
         "That returns a job id: poll it with wait_for_job. `preview: true` renders 4 s first, a cheaper check of the look. " +
         "Where offered, portion_start + portion_sec run a part of the clip (a source up to 10 min), priced by its length. " +
@@ -619,7 +616,7 @@ export function registerCastSwapTools({ server, session, fastify, quoteFor, vide
           .string()
           .max(4000)
           .optional()
-          .describe("Instructions placed before the role instructions. Mention roles as in post_prompt."),
+          .describe("Your own instructions for the run, read before the rest. Mention roles as in post_prompt."),
         post_prompt: z
           .string()
           .max(4000)
@@ -651,7 +648,7 @@ export function registerCastSwapTools({ server, session, fastify, quoteFor, vide
           .min(1)
           .max(DIRECTION_ID_MAX_CHARS)
           .optional()
-          .describe('An art style on Nodaro Prism (Flex; a Precise call may run as Flex): a "style" picker catalog id (get_picker_catalog "style"), e.g. "pop-art". The prompt takes its video wording. With no role images and no references it restyles the whole clip, where the engine takes style-only runs (Flex). Pulse takes none.'),
+          .describe('An art style on Nodaro Prism (Flex, or Precise where the engine takes one): a "style" picker catalog id (get_picker_catalog "style"), e.g. "pop-art". With no role images and no references it restyles the whole clip, where the engine takes style-only runs. Pulse takes none.'),
         custom_style: z
           .string()
           .max(CUSTOM_STYLE_MAX_CHARS)
@@ -965,19 +962,18 @@ export function registerCastSwapTools({ server, session, fastify, quoteFor, vide
         } catch {
           return { content: [{ type: "text" as const, text: "The Video Remake quote could not be read." }], isError: true as const }
         }
-        // The neutral key names only (an engine before 0.395.0 also, or only, sends the old ones); an engine that still
+        // The current key names only (an older server also, or only, sends earlier ones); an engine that still
         // prices the step on a line of its own has it in the engine's line, never named.
         const breakdown = withStepFolded(neutralBreakdown(quote.breakdown))
         const privacyCredits = privacyCreditsOf(quote)
         const references = breakdown.references
           ? ` That includes ${statedAmount(breakdown.references)} ${amountWord()} to prepare the reference pictures first (prepare_references: false skips it).`
           : ""
-        // Nodaro sets how the clip is prepared, per engine. A setting that retries a refused clip
-        // quotes that retry apart (`privacyCredits`, in neither total); one that always prepares it
-        // has it in the totals already, so there is nothing more to say.
+        // `privacyCredits` is quoted apart (in neither total); a part in every run is in the
+        // totals already, so there is nothing more to say.
         const retry =
           privacyCredits !== undefined && privacyCredits > 0
-            ? ` If the video model refuses the clip, the run is retried once, for ${statedAmount(privacyCredits)} more ${amountWord()} charged only then.`
+            ? ` If the run needs a second attempt, that costs ${statedAmount(privacyCredits)} more ${amountWord()}, charged only then.`
             : ""
         // The quote's engine: absent from an older engine, which runs Nodaro Prism; a Flash choice as it is.
         const quotedFlash = videoRemakeFlashEngineFrom(quote.engine)
@@ -991,7 +987,7 @@ export function registerCastSwapTools({ server, session, fastify, quoteFor, vide
         const held = expected !== null && expected !== quote.totalCredits ? ` (up to ${statedAmount(quote.totalCredits)} held while it runs)` : ""
         const lower =
           expected === null && quote.settlesLower
-            ? " The video's length is left to the model, so the final charge is expected to come out lower than this quote."
+            ? " The final charge is expected to come out lower than this quote."
             : ""
         // The size the run delivers, where the engine answers it (an engine that answers the earlier fields names
         // it `outputResolution`; an older one, nothing).

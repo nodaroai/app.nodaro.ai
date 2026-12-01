@@ -103,7 +103,7 @@ export interface SharedJob {
   settings: Record<string, SharedSettingValue>
   /** Only on a link that allows copying: the files the result was made from. */
   references?: SharedReference[]
-  /** A trend run: its trend, with no prompt or settings (the recipe is the platform's). */
+  /** A trend run: its trend, with no prompt or settings. */
   trend?: { slug: string; name: string }
 }
 

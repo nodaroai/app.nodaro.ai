@@ -342,8 +342,8 @@ nodaro trends run <slug> [the estimate flags] [--session <id>] [--idempotency-ke
 #   SPENDS CREDITS — run `estimate` first; prints the job id (follow it with `nodaro jobs get <id>`).
 #   --session is accepted but not yet applied: trend runs are not filed into sessions yet
 nodaro trends runs [--trend <slug>] [--limit <n>] [--cursor <c>] [--json]   # your trend runs, newest first (--limit 1-60, here and on list)
-#   the credits column is what each run was charged once settled, every step it ran included (its reference
-#   preparation, mask and video); empty until the run's own hold settles
+#   the credits column is what each run was charged once settled, every step it ran included; empty until the
+#   run's own hold settles
 nodaro trends favorite <slug>                            # and: nodaro trends unfavorite <slug>
 
 # Video Remake — Full Quality: finish a Nodaro Prism draft (a Video Remake or trend run made
@@ -356,7 +356,7 @@ nodaro video-remake full-quality estimate <jobId> [--json]
 nodaro video-remake full-quality run <jobId> [--session <id>] [--json]
 #   SPENDS CREDITS — run `estimate` first; prints the new job id (follow it with `nodaro jobs get <id>`).
 #   One Full Quality per draft: when it already exists, that job is printed and nothing new is charged.
-#   full_quality_pending (an earlier try's 1080p render is being reviewed or has not started yet) is not final: run it again later
+#   full_quality_pending (an earlier try of this run's Full Quality is still in progress, or has not started yet) is not final: run it again later
 
 # Prompt — AI wizard that turns a rough idea into an optimized prompt
 nodaro prompt wizard [--node-type <type>] [--prompt "…"] [--provider <name>] [--style <name>] [--aspect-ratio <ratio>] [--duration <seconds>] [--llm-model <id>] [--reasoning-effort <level>]   # interactive Q&A; node picker if --node-type omitted

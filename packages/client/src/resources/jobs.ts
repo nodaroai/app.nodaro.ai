@@ -70,7 +70,7 @@ export type PolicyBlockHint = {
 
 /**
  * The job ran out of credits partway: a step that reserves its own credits
- * (for example, the video a Video Remake or trend run dispatches) was refused —
+ * (for example, a step of a Video Remake or trend run) was refused —
  * the balance could not cover it, or a plan or workspace cap was reached. The
  * job failed and its credits were refunded; ask the person to top up (or raise
  * the cap), then run it again.
@@ -275,12 +275,11 @@ export interface Job {
   credits: number | null
   /**
    * What the job actually cost once its hold settled, INCLUDING the steps it
-   * ran: a job that runs other jobs for you (a Video Remake run's reference
-   * preparation, mask and video) is charged for each, and they are not listed
-   * on their own. A step adds its charge once it settles. Can be lower than
+   * ran: a job that runs other jobs for you (a Video Remake or trend run) is
+   * charged for each of its steps, and they are not listed on their own. A step adds its charge once it settles. Can be lower than
    * {@link Job.credits_held} (the unused part goes back to the balance). `0`
    * when the run's own hold was refunded, plus any settled steps (a refunded
-   * Video Remake run whose reference and mask steps committed reads
+   * Video Remake run some of whose steps settled reads
    * `credit_status: "refunded"` with `credits_charged: 165`). `null` while the
    * job's own hold is still open (even when some steps have settled), when
    * nothing in the run was reserved, or when its steps could not be read for a

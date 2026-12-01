@@ -151,14 +151,14 @@ Until an account buys anything, its video runs within these limits:
 - **Video Remake is not limited.** A Video Remake run (either engine, a
   preview or the whole clip), a draft's Full Quality and a trend run work on
   free credits like on any account: the limits above are not applied to the
-  video a Video Remake run makes for itself. The run still needs enough
-  credits to cover its quote. Calling the same video models yourself (Generate
+  steps of a Video Remake run. The run still needs enough
+  credits to cover its quote. Calling a video model yourself (Generate
   Video, Video Upscale, the API's `/v1/generate-video` and
   `/v1/video-upscale`) stays within the limits.
   The video a Video Remake run delivers is watermarked like any other free
-  tier result. The clips and pictures the run prepares for itself along the
-  way (a depth map, a mask, a reference picture) are never results and carry
-  no watermark; the same tools run on their own are watermarked as usual.
+  tier result. The pictures and clips the run makes for itself along the
+  way are never results and carry no watermark; a tool you run yourself is
+  watermarked as usual.
 
 A run outside these limits is refused before anything is charged, with a
 message naming the limit (HTTP 402, error code `free_video_limit`). A real
