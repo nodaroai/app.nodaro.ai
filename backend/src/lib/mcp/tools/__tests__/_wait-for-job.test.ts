@@ -55,6 +55,22 @@ describe("waitForJob", () => {
     expect(outputData.pro.unscoredUrl).toContain("private.example")
   })
 
+  it("hands back a Read Collection job's text, derived from the records its route stores (an older row keeps its own)", async () => {
+    const records = [{ id: "r1", title: "First", text: "Body", url: "https://a.test/1", createdAt: "2026-10-06T09:00:00.000Z" }]
+    mocks.maybeSingle.mockResolvedValue({
+      data: { status: "completed", output_data: { json: records, count: 1, collectionName: "News", textFormat: "headlines" }, job_type: "collection-read", error_message: null },
+      error: null,
+    })
+    const result = await waitForJob({ jobId: "job-c", timeoutMs: 100 })
+    expect(result.outputData).toMatchObject({ text: "- First · 2026-10-06 · https://a.test/1", generatedText: "- First · 2026-10-06 · https://a.test/1" })
+
+    mocks.maybeSingle.mockResolvedValue({
+      data: { status: "completed", output_data: { json: records, text: "as stored", generatedText: "as stored" }, job_type: "collection-read", error_message: null },
+      error: null,
+    })
+    expect((await waitForJob({ jobId: "job-d", timeoutMs: 100 })).outputData).toMatchObject({ text: "as stored", generatedText: "as stored" })
+  })
+
   it("returns a terminal job's error_hint as errorHint", async () => {
     const hint = { kind: "safety-block", class: "safety", retried: false }
     mocks.maybeSingle.mockResolvedValue({

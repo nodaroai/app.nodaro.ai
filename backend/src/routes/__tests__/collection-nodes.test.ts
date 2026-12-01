@@ -24,6 +24,9 @@ vi.mock("@/lib/insert-job.js", () => {
 import { collectionNodeRoutes } from "../collection-nodes.js"
 import { supabase } from "../../lib/supabase.js"
 import { insertJob } from "../../lib/insert-job.js"
+import { buildNodeOutputFromJobData } from "../../services/workflow-engine/output-extractor.js"
+import { fillJobRenderQuality } from "../../lib/render-label-fill.js"
+import { sanitizeJobForPublic, type JobRecord } from "../jobs.js"
 
 const USER = "00000000-0000-4000-8000-000000000001"
 const COLL = "00000000-0000-4000-8000-0000000000c1"
@@ -356,9 +359,11 @@ describe("POST /v1/collection-read (Read Collection)", () => {
     expect(records.eq).toHaveBeenCalledWith("user_id", USER)
     const update = jobUpdate(used)
     expect(update.status).toBe("completed")
-    expect(update.output_data).toMatchObject({ count: 2, generatedText: body.text, collectionName: "News" })
-    // The per-item list is derived from `json` by the job-row reader, never stored a third time.
+    expect(update.output_data).toMatchObject({ count: 2, collectionName: "News", textFormat: "headlines" })
+    // The per-item list and the digest are derived from `json` by every reader, never stored again.
     expect(update.output_data).not.toHaveProperty("listResults")
+    expect(update.output_data).not.toHaveProperty("text")
+    expect(update.output_data).not.toHaveProperty("generatedText")
   })
 
   it("an empty window completes with empty text (the nothing-new path), oldest first and the full format on request", async () => {
@@ -369,7 +374,37 @@ describe("POST /v1/collection-read (Read Collection)", () => {
     expect(res.statusCode).toBe(200)
     expect(res.json()).toMatchObject({ count: 0, text: "", records: [] })
     expect(records.order).toHaveBeenCalledWith("created_at", { ascending: true })
-    expect(jobUpdate(used).output_data).toMatchObject({ text: "", generatedText: "", count: 0, json: [] })
+    expect(jobUpdate(used).output_data).toEqual({ json: [], count: 0, since: res.json().since, usage: "all", collectionName: "News", textFormat: "full" })
+  })
+
+  // The route answers the digest; the job row stores only the records and the
+  // format. Every reader of the row must give back exactly the text answered.
+  it.each([
+    ["headlines", 2],
+    ["full", 2],
+    ["headlines", 0],
+    ["full", 0],
+  ] as const)("collection_read_text_round_trips: %s, %i records — the text read back from the stored row is the text answered", async (textFormat, n) => {
+    const rows = [recordRow(), recordRow({ id: "00000000-0000-4000-8000-0000000000e2", title: "", text: "A first line\nand more", url: null })].slice(0, n)
+    const used = tables({ collections: [owned()], collection_records: [makeQB({ data: rows })], jobs: [makeQB()] })
+    const app = await buildApp()
+    const res = await app.inject({ method: "POST", url: "/v1/collection-read", payload: { collectionId: COLL, textFormat } })
+    expect(res.statusCode).toBe(200)
+    const answered = res.json().text as string
+    // Read back as the database hands it: through jsonb, not the object in memory.
+    const stored = JSON.parse(JSON.stringify(jobUpdate(used).output_data)) as Record<string, unknown>
+    expect(stored).not.toHaveProperty("text")
+    expect(stored).not.toHaveProperty("generatedText")
+    // The orchestrator's read (node output).
+    expect(buildNodeOutputFromJobData(stored, "collection-read").text).toBe(answered)
+    // The job API and MCP job tools' fill, and the public job shape.
+    const row = { id: JOB, status: "completed", job_type: "collection-read", output_data: stored }
+    const filled = fillJobRenderQuality(row).output_data as Record<string, unknown>
+    expect(filled.text).toBe(answered)
+    expect(filled.generatedText).toBe(answered)
+    const pub = sanitizeJobForPublic(row as unknown as JobRecord, false) as unknown as { output_data: Record<string, unknown> }
+    expect(pub.output_data.text).toBe(answered)
+    expect(pub.output_data.generatedText).toBe(answered)
   })
 
   it("reads only the records not used yet (or only the used ones) when asked, and says so in its result", async () => {

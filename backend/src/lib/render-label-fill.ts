@@ -21,8 +21,15 @@
  *
  * Both return copies. Neither writes, and a failed lookup never fails the read:
  * the rows go out as stored.
+ *
+ * The job read funnel also restores a Read Collection job's digest (decided
+ * 2026-11-30): its route stores the records and the format, never the text,
+ * so `fillJobRenderQuality` hands back `text` / `generatedText` derived from
+ * them (`withCollectionReadJobText`, @nodaro/render-rules), as an older row
+ * stored them. It runs before a lean route's `job_type` is dropped.
  */
 import { isRenderNodeType, RENDER_NODE_TYPE_IDS } from "@nodaro/shared/nodes"
+import { withCollectionReadJobText } from "@nodaro/render-rules"
 import { supabase } from "./supabase.js"
 import { jobFactsFromRow, jobFactsFromSelect, jobRowStamp } from "./canvas-result-ids.js"
 
@@ -45,10 +52,13 @@ export interface FillJobOptions {
  * A job row, as a read route hands it on: for a COMPLETED render job whose
  * `output_data` holds no `quality`, a copy with the label `jobRowStamp` gives it
  * from the order. The row is read from `job_type` + `input_data.quality` (full
- * rows) or the lean projection's `input_quality`; any other job is returned as
- * it came, bar the helper columns.
+ * rows) or the lean projection's `input_quality`; a Read Collection job's text
+ * is derived from its records (see above); any other job is returned as it
+ * came, bar the helper columns.
  */
-export function fillJobRenderQuality<T extends object>(row: T, opts: FillJobOptions = {}): T {
+export function fillJobRenderQuality<T extends object>(stored: T, opts: FillJobOptions = {}): T {
+  // Derived first: a lean route's `job_type` is dropped below.
+  const row = withCollectionReadJobText(stored)
   const r = row as Record<string, unknown>
   const { input_quality: inputQuality, ...rest } = r
   const base = opts.dropJobType ? (({ job_type: _jobType, ...kept }) => kept)(rest) : rest

@@ -33,6 +33,7 @@ import {
   ListTasksRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js"
 import { TREND_RUN_MARKER_SELECT, redactPrivateJobOutput, trendRunErrorText, TRASHED_JOB_COLUMN } from "../public-job-data.js"
+import { withCollectionReadJobText } from "@nodaro/render-rules"
 import { withOwnerOnlyOutputFields, type JobReader } from "../job-owner-output.js"
 
 export interface Task {
@@ -420,7 +421,8 @@ async function waitForTerminal(jobId: string, signal: AbortSignal, reader: JobRe
     const { data } = await supabase
       .from("jobs")
       // `user_id` is read to tell the job's owner (lib/job-owner-output.ts); never answered.
-      .select(`status, output_data, error_message, user_id, ${TREND_RUN_MARKER_SELECT}`)
+      // `job_type` is read to derive a Read Collection job's text (its route stores none); never answered.
+      .select(`status, output_data, error_message, user_id, job_type, ${TREND_RUN_MARKER_SELECT}`)
       .is(TRASHED_JOB_COLUMN, null)
       .eq("id", jobId)
       .maybeSingle()
@@ -457,7 +459,7 @@ async function waitForTerminal(jobId: string, signal: AbortSignal, reader: JobRe
       return {
         taskId: jobId,
         status: data.status,
-        output: withOwnerOnlyOutputFields(redactPrivateJobOutput(data.output_data ?? null), data.output_data, data.user_id, reader),
+        output: withOwnerOnlyOutputFields(redactPrivateJobOutput(withCollectionReadJobText({ job_type: data.job_type, output_data: data.output_data ?? null }).output_data), data.output_data, data.user_id, reader),
         error: trendRunErrorText(data.error_message, { trend: data.trend_run_marker }, false),
       }
     }

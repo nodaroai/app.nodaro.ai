@@ -78,6 +78,7 @@ const SAVED: Record<string, unknown> = {
   summary: MARK,
   sunoStemIds: { vocalUrl: MARK },
   sunoTaskId: MARK,
+  textFormat: "full",
   url: url("bin"),
   vocalUrl: url("mp3"),
 }

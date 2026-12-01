@@ -41,7 +41,7 @@ import { usecaseFailedRunFields, usecaseRefusedBeforeWorkPatch, usecaseRestoredR
 import { carriesRowStamps, runMediaRows, runResultIdentity, runResultRowIdentity } from "@/lib/run-result-identity"
 import { holdsJsonRunResult, isJsonRunResultType, jobRunOutput, jsonRunResultPatch, unitBatchClearFields, unitSideJobFields, unitSideListRowFields, unitSideRunFields } from "@/lib/json-run-result"
 import { UGC_JOB_RESULT_TYPES, UGC_NEWER_RUN_WINS_TYPES, UGC_NEWER_TAKE_WINS_TYPE, UGC_PATCH_REPLACES_GENERIC, holdsUgcRunResult, ugcCreatorShowsRun, ugcEndedRunMayLand, ugcFinishEndedRunMayLand, ugcFinishShowsThisOrNewer, ugcRunIsNewer, ugcRunPatch, ugcRunShowsThisOrNewer, ugcStopPatch } from "@/lib/ugc-run-patch"
-import { ugcFinishNodeIds } from "@nodaro/render-rules"
+import { collectionReadOutputText, ugcFinishNodeIds } from "@nodaro/render-rules"
 import { isSeededState } from "@/lib/seeded-node-state"
 import { reviewStatesToLoad, type ListedRun } from "@/components/editor/workflow-editor/newer-run-review"
 import { resultsRunMark } from "@/components/editor/workflow-editor/triggered-run-follow"
@@ -382,11 +382,14 @@ export async function syncNodeResultsFromDB(nodes: WorkflowNode[]): Promise<{ no
             // Backend stores `url`, frontend uses `savedUrl`
             newData.savedUrl = outputData.url
             break
-          case "collection-read":
-            // The route writes the records on json and their digest on text / generatedText.
+          case "collection-read": {
+            // The route writes the records on json and the digest format; the
+            // digest is derived from them (an older row keeps its stored text).
             if (Array.isArray(outputData.json)) newData.generatedJson = outputData.json
-            if (typeof outputData.generatedText === "string") newData.generatedText = outputData.generatedText
+            const text = collectionReadOutputText(outputData)
+            if (text !== undefined) newData.generatedText = text
             break
+          }
           case "inspiration-read":
           case "competitor-read":
             // The route writes the posts on json and their digest on text / generatedText.

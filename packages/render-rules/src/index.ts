@@ -1183,3 +1183,5 @@ export { REPLACE_AUDIO_CREDIT_IDS, REPLACE_AUDIO_LEVERS, REPLACE_AUDIO_MODES, RE
 export { SCENE3D_BRIEF_MAX_CHARS, SCENE3D_PARTS_DETACHED_CODE, SCENE3D_SHOT_WITHOUT_SUBJECT_CODE } from "./scene3d-authoring"
 // The video models an alternate route may be chosen for, and the price ids their routed runs are priced on (the one list the server and the editor read).
 export { ROUTABLE_VIDEO_MODELS, ROUTED_PRICE_HEADS, isRoutablePriceId, isRoutableVideoModel, routeIgnoresSeed, routedOnlyByPolicy, routedPriceHeadOf, routedRunBillsReferenceVideoSeconds, type RoutedPriceKind } from "./video-routes"
+// Read Collection's text, derived from its stored records by every reader of its job (the route stores no digest).
+export { COLLECTION_READ_TYPE, collectionReadOutputText, withCollectionReadJobText, withCollectionReadText } from "./collection-read-output"

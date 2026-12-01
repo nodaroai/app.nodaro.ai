@@ -12,5 +12,10 @@
   {"label": "a text field that is an address stays whole", "output": {"result": "https://cdn.test/out/render-final.mp4"}, "expected": {"result": "https://cdn.test/out/render-final.mp4"}},
   {"label": "a text field that is an object keeps only its addresses", "output": {"result": {"url": "https://cdn.test/r.png", "note": "kept the second take"}}, "expected": {"result": {"url": "https://cdn.test/r.png"}}},
   {"label": "a list of results", "output": ["https://cdn.test/a.png", 3, "not an address", {"u": "https://cdn.test/b.mp4"}], "expected": ["https://cdn.test/a.png", {"u": "https://cdn.test/b.mp4"}]},
-  {"label": "a list with no address", "output": [1, "two", {"three": 3}], "expected": null}
+  {"label": "a list with no address", "output": [1, "two", {"three": 3}], "expected": null},
+  {"label": "a Read Collection job that stores no text: its first record's title (trimmed), beside the records' addresses", "output": {"json": [{"id": "r1", "title": "  Telegram turns ten ", "text": "The body.", "url": "https://t.me/telegram/441", "media": []}, {"id": "r2", "title": "Second", "url": null}], "count": 2, "since": "2026-10-04T09:00:00.000Z", "usage": "all", "collectionName": "News", "textFormat": "headlines"}, "expected": {"json": [{"url": "https://t.me/telegram/441"}], "text": "Telegram turns ten"}},
+  {"label": "a Read Collection job whose first record has no title: the record count", "output": {"json": [{"id": "r1", "title": "", "text": "Only a body"}, {"id": "r2", "title": "Second"}], "count": 2, "collectionName": "News", "textFormat": "full"}, "expected": {"text": "2 records"}},
+  {"label": "a Read Collection job with one untitled record: one record", "output": {"json": [{"id": "r1", "text": "Only a body"}], "count": 1, "collectionName": "News", "textFormat": "headlines"}, "expected": {"text": "1 record"}},
+  {"label": "a Read Collection job over an empty window: no records", "output": {"json": [], "count": 0, "collectionName": "News", "textFormat": "headlines"}, "expected": {"text": "0 records"}},
+  {"label": "a Read Collection job stored before the change keeps the text it stored, even an empty one", "output": {"json": [{"id": "r1", "title": "First"}], "text": "", "generatedText": "", "count": 1, "collectionName": "News", "textFormat": "headlines"}, "expected": {"text": "", "generatedText": ""}}
 ]

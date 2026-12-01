@@ -149,6 +149,18 @@ describe("task lifecycle", () => {
     expect(JSON.stringify(result)).not.toContain("__checkpoint")
   })
 
+  it("tasks/result hands back a Read Collection job's text, derived from the records its route stores", async () => {
+    taskDb.row = {
+      status: "completed",
+      job_type: "collection-read",
+      output_data: { json: [{ id: "r1", title: "First", url: "https://a.test/1", createdAt: "2026-10-06T09:00:00.000Z" }], count: 1, collectionName: "News", textFormat: "headlines" },
+      error_message: null,
+    }
+    registerTask({ taskId: "j-collection", userId: "u1", kind: "workflow" })
+    const result = await handlersFor("u1").get(GetTaskPayloadRequestSchema)!({ params: { taskId: "j-collection" } }) as { output?: Record<string, unknown> }
+    expect(result.output).toMatchObject({ text: "- First · 2026-10-06 · https://a.test/1", generatedText: "- First · 2026-10-06 · https://a.test/1" })
+  })
+
   /** Wire the four tasks/* handlers and hand back the map, keyed by schema. */
   function handlersFor(userId: string) {
     const handlers = new Map<unknown, (req: { params: { taskId: string } }) => Promise<unknown>>()
