@@ -68,10 +68,11 @@ describe("the phone layout's rule", () => {
     expect(MOBILE_QUERY).toBe(TOUCH_PHONE_QUERY)
   })
 
-  it("holds each header's box to the header's own switch: the npm header follows the pages, the hosted one its release", () => {
-    expect(HEADER_SIDEWAYS).toEqual({ hosted: false, whiteLabel: true })
+  it("holds each header's box to the header's own switch: both headers follow the pages (the hosted one since shell 0.42.0, the pin)", () => {
+    expect(HEADER_SIDEWAYS).toEqual({ hosted: true, whiteLabel: true })
+    expect(readFileSync(join(SRC, "ee/shell/install-package.sh"), "utf8")).toMatch(/^PIN="0\.(4[2-9]|[5-9]\d)\.\d+"$/m)
     expect(headerPhoneQuery("white-label")).toBe(PHONE_QUERY)
-    expect(headerPhoneQuery("default")).toBe(PHONE_WIDTH_QUERY)
+    expect(headerPhoneQuery("default")).toBe(PHONE_QUERY)
     const header = readFileSync(join(SRC, "ee/shell/white-label-header.tsx"), "utf8")
     expect(header).toContain("sidewaysPhone={HEADER_SIDEWAYS.whiteLabel}")
     expect(header).toContain("phoneBreakpoint={PHONE_BREAKPOINT}")

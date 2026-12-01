@@ -59,10 +59,10 @@ export const TOUCH_PHONE_QUERY = `(((max-width: 899px) and (pointer: coarse)) or
 /**
  * Whether each shared header draws its phone row on a phone held sideways. The npm header (a white-label
  * deployment's) is told so here (`sidewaysPhone`, `ee/shell/white-label-header.tsx`), together with the pages. The
- * hosted header decides it itself, from its page table: it follows once its release lists this app's pages; until
- * then it switches on the width alone. Flip `hosted` in the same change that bumps the header's pin to that release.
+ * hosted header decides it itself, from its page table: it lists this app's pages (`flow`, `flow-canvas`,
+ * `flow-editor`) since the header package 0.42.0, the pin's floor, whose `reserve.css` reserves the same box.
  */
-export const HEADER_SIDEWAYS = { hosted: false, whiteLabel: true } as const
+export const HEADER_SIDEWAYS = { hosted: true, whiteLabel: true } as const
 
 /** The phone switch of the header that draws on this page: its box while its chunk loads must match what it draws. */
 export function headerPhoneQuery(mode: "default" | "white-label"): string {
