@@ -51,7 +51,9 @@ const answerBody = z.object({
 // none we ship, records no language and the opt-out still goes through.
 const optOutBody = z.object({ locale: consentLocaleField })
 
-const measurementBody = answerBody.extend({ granted: z.boolean() })
+// `version`: the privacy popup's wording the choice was made in, sent only for
+// a choice made while the popup was asking; absent for one made elsewhere.
+const measurementBody = answerBody.extend({ granted: z.boolean(), version: z.number().int().min(1).max(99).optional() })
 
 function requireBrowserUser(req: FastifyRequest, reply: FastifyReply): string | null {
   const userId = req.userId
@@ -169,8 +171,8 @@ export async function consentRoutes(app: FastifyInstance): Promise<void> {
           error: { code: "validation_error", message: parsed.error.issues[0]?.message ?? "Invalid body" },
         })
       }
-      const { granted, sourceApp, locale } = parsed.data
-      const { error } = await recordMeasurementConsent(userId, granted, sourceApp ?? null, locale ?? null, req.log)
+      const { granted, sourceApp, locale, version } = parsed.data
+      const { error } = await recordMeasurementConsent(userId, granted, sourceApp ?? null, locale ?? null, req.log, version ?? null)
       if (error) return sendInternalError(reply, req, new Error(error), "Failed to record consent")
       return { status: granted ? "granted" : "withdrawn" }
     },

@@ -15,7 +15,9 @@ import { AT, answer, onlineData, realtimeData, report, sourcesData, surfacesData
 vi.mock("@/lib/api", () => ({ getAuthHeaders: async () => ({ Authorization: "Bearer t" }) }))
 // The sign-ups-by-source card has its own tests; these specs are about the Google report and presence.
 vi.mock("../signup-sources-section", () => ({ SignupSourcesSection: () => null }))
-vi.mock("@/lib/edition", () => ({ hasAdmin: () => true }))
+// So has the privacy popup's card (privacy-popup.test.tsx).
+vi.mock("../privacy-popup-section", () => ({ PrivacyPopupSection: () => null }))
+vi.mock("@/lib/edition", () => ({ hasAdmin: () => true, hasCredits: () => true }))
 
 import AdminSiteAnalyticsPage from "../page"
 import { hasUtmTags } from "../sources-section"

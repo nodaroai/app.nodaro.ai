@@ -244,6 +244,8 @@ const PUBLIC_ROUTES: { method?: string; path: string; prefix?: boolean; pattern?
   { method: "POST", path: "/v1/journey/collect" },
   // Which privacy choices this visitor is asked for (ee/routes/consent-region.ts): before any account.
   { method: "GET", path: "/v1/consent/region" },
+  // A show or an answer of the privacy popup, counted with no identifier (ee/routes/consent-count.ts): before any account.
+  { method: "POST", path: "/v1/consent/count" },
   { method: "GET", path: "/v1/content-complaints/verify" },
   // The built-in ("factory") preset catalog: the deployment's own list, the
   // same for every caller and holding no user data, so a client app can show

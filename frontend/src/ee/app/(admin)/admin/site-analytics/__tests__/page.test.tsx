@@ -14,7 +14,10 @@ import { AT, EMAIL, NOT_SET_UP, REALTIME_OK, answer, onlineData, report, searchD
 vi.mock("@/lib/api", () => ({ getAuthHeaders: async () => ({ Authorization: "Bearer t" }) }))
 // The sign-ups-by-source card has its own tests; these specs are about the Google report and presence.
 vi.mock("../signup-sources-section", () => ({ SignupSourcesSection: () => null }))
-vi.mock("@/lib/edition", () => ({ hasAdmin: () => true }))
+// So has the privacy popup's card (privacy-popup.test.tsx): here only whether it is drawn.
+vi.mock("../privacy-popup-section", () => ({ PrivacyPopupSection: () => <div data-testid="privacy-popup-section" /> }))
+const edition = vi.hoisted(() => ({ credits: true }))
+vi.mock("@/lib/edition", () => ({ hasAdmin: () => true, hasCredits: () => edition.credits }))
 
 import AdminSiteAnalyticsPage from "../page"
 
@@ -44,6 +47,26 @@ function renderPage() {
     </QueryClientProvider>,
   )
 }
+
+describe("the privacy popup's card", () => {
+  afterEach(() => {
+    edition.credits = true
+  })
+
+  it("is drawn where credits exist (Cloud), where the popup's counts are kept", async () => {
+    serve(NOT_SET_UP)
+    renderPage()
+    expect(await screen.findByTestId("privacy-popup-section")).toBeInTheDocument()
+  })
+
+  it("is not drawn without credits: the count route is Cloud's alone", async () => {
+    edition.credits = false
+    serve(NOT_SET_UP)
+    renderPage()
+    expect(await screen.findByText("Finish the setup")).toBeInTheDocument()
+    expect(screen.queryByTestId("privacy-popup-section")).toBeNull()
+  })
+})
 
 describe("setup and refusals", () => {
   it("a setup that is not finished names every missing variable, every section waits for it, and nothing real-time is asked", async () => {
