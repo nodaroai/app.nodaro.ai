@@ -1,7 +1,7 @@
 // @reads supabase/migrations/**
 // Disposable migration-test databases only; no remote or cloud URL is allowed.
 //
-// Stored file names (migrations 884 and 890): what the backend filler's functions do
+// Stored file names (migrations 884, 890 and 893): what the backend filler's functions do
 // when several sessions call them at once, which one psql session cannot show.
 // So this proof opens three connections:
 //   1. `file_names_record` never waits on a writer: while another session
@@ -52,12 +52,15 @@
 //      try is the one aborted (it waited first); the block catches it, lets go
 //      of the try's locks (the other session goes on), tries again, drops all
 //      three and commits;
-//  10. a stopping process hands its claims back (890's `file_names_release`):
-//      while a writer holds the entry, the release answers at once and changes
-//      nothing; released, the large claim is unclaimed with its attempts as
-//      they were, and another session's page of another place takes a large
-//      row at once; a late release, after another session has claimed the row
-//      again, changes nothing; releases racing one claim let it go once.
+//  10. a stopping process hands its claims back (890's `file_names_release`,
+//      893's release-once): while a writer holds the entry, the release
+//      answers at once and changes nothing; released, the large claim is
+//      unclaimed with its attempts as they were, a second release of it, from
+//      another session after the first committed, lets go of nothing, and
+//      another session's page of another place takes a large row at once; a
+//      late release, after another session has claimed the row again, changes
+//      nothing; releases racing one claim let it go once, and one after the
+//      other let it go once too.
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { readFileSync } from "node:fs"
@@ -469,6 +472,9 @@ try {
     // Released, it is unclaimed with its attempts as they were, and another session's page takes a large row at once.
     assert.equal(await released(a, "jobs", mine), 1)
     assert.deepEqual(await entry(l1), { claimed_large: false, large_text: false, unclaimed: true, attempts: mine.attempts }, "released: unclaimed, its attempts as they were")
+    // Released already, the same claim released again (another session, the first release committed) lets go of nothing (893).
+    assert.equal(await released(b, "jobs", mine), 0, "a claim handed back is not counted again")
+    assert.deepEqual(await entry(l1), { claimed_large: false, large_text: false, unclaimed: true, attempts: mine.attempts }, "and the row stays as the first release left it")
     const next = (await b.query(CLAIMED, ["workflow_executions", 600])).rows
     assert.deepEqual(next.map((r) => [r.row_id, r.large]), [[r1, true]], "the slot free, another session's page of another place hands out its large row at once")
     // That one released too, session c is handed the job again, one attempt more; a's late release changes nothing of it.
@@ -478,9 +484,16 @@ try {
     assert.equal(await released(a, "jobs", mine), 0, "a late release, the row claimed again since, releases nothing")
     assert.deepEqual(await entry(l1), { claimed_large: true, large_text: false, unclaimed: false, attempts: again.attempts }, "the new claim stands")
     assert.equal(await liveLargeClaims(), 1)
-    // Releases racing one claim: it is let go once.
+    // Releases racing one claim: it is let go once, whether they overlap (SKIP LOCKED) or not (893: only a row still
+    // claimed is released), and a release after both lets go of nothing.
     const raced = await Promise.all([a, b].map((client) => released(client, "jobs", again)))
     assert.equal(raced.reduce((sum, n) => sum + n, 0), 1, "racing releases of one claim let it go once")
+    assert.equal(await liveLargeClaims(), 0)
+    assert.equal(await released(c, "jobs", again), 0, "released already, a third release of the claim lets go of nothing")
+    // One after the other, deterministically: a new claim, released by a and then by b.
+    const [third] = (await c.query(CLAIMED, ["jobs", 600])).rows
+    assert.deepEqual([third.row_id, third.large, third.attempts], [l1, true, again.attempts + 1], "handed out again, one attempt more")
+    assert.deepEqual([await released(a, "jobs", third), await released(b, "jobs", third)], [1, 0], "releases of one claim one after the other let it go once")
     assert.equal(await liveLargeClaims(), 0)
     await b.query("SET statement_timeout = '10s'")
     await forget([l1, r1])

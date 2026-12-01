@@ -2200,7 +2200,7 @@ EXCEPTION WHEN invalid_parameter_value THEN
 END $$;
 
 -- ---------------------------------------------------------------------------
--- 6b. A stopping process hands its claims back (890).
+-- 6b. A stopping process hands its claims back (890; once, 893).
 -- ---------------------------------------------------------------------------
 -- release_own_claims: a process that stops mid-read lets go of the claims it
 -- still holds, by the queue time and the attempts each page returned, so that
@@ -2249,6 +2249,13 @@ SELECT pg_temp.assert_eq('release_own_claims: the large claim and a small one le
   || ' | ' || pg_temp.state('jobs', '00000000-0000-4000-8000-000000088354') || ' | ' || pg_temp.live_large(),
   '2 unclaimed large=false large_text=false attempts=1 | unclaimed large=false large_text=false attempts=1'
   || ' | claimed large=false large_text=false attempts=1 | no stored, unread | none');
+-- 893: only a row still claimed is released, so the same claims released
+-- again (one after the other, the first release done) let go of nothing.
+SELECT pg_temp.assert_eq('release_once: the same claims released again release nothing; the rows stay as the first release left them',
+  pg_temp.release_lane('r1', ARRAY['00000000-0000-4000-8000-000000088354', '00000000-0000-4000-8000-000000088355']::uuid[])
+  || ' ' || pg_temp.entry('jobs', '00000000-0000-4000-8000-000000088354')
+  || ' | ' || pg_temp.entry('jobs', '00000000-0000-4000-8000-000000088355') || ' | ' || pg_temp.live_large(),
+  '0 unclaimed large=false large_text=false attempts=1 | unclaimed large=false large_text=false attempts=1 | none');
 SELECT pg_temp.assert_eq('release_frees_the_slot: the next page of another place hands out its large row at once',
   pg_temp.page_as('r2', 'workflow_executions') || ' ' || pg_temp.live_large(),
   '59 large 59');
