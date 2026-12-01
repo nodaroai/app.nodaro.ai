@@ -9,6 +9,8 @@ import type {
   NodeDataByType,
   NodeTypeDefinitionOf,
   SceneNodeData,
+  SceneNodeDataType,
+  SceneNodeFrontendData,
   SceneNodeType,
   TextToVideoData,
   UnitNodeDataByType,
@@ -33,6 +35,10 @@ describe("node data by type", () => {
   it("gives a list node either shape it may carry", () => {
     expectTypeOf<NodeDataByType["list"]>().toEqualTypeOf<ListNodeData | LoopNodeData>()
     expectTypeOf<NodeDataByType["loop"]>().toEqualTypeOf<ListNodeData | LoopNodeData>()
+  })
+
+  it("gives a scene node either shape it may carry: the Scene Director's, or Expand Storyboard's legacy one", () => {
+    expectTypeOf<NodeDataByType["scene"]>().toEqualTypeOf<SceneNodeFrontendData | SceneNodeDataType>()
   })
 
   it("checks a definition's default against its own type's data", () => {

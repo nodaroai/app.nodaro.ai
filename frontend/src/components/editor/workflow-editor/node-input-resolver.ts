@@ -62,6 +62,7 @@ import type {
   LoopNodeData,
 } from "@/types/nodes";
 import { loopColInputHandle, OVERLAY_HANDLE_IDS } from "@/types/nodes";
+import { savedNodeType } from "@/lib/workflow-node";
 import { extractNodeOutput, IMAGE_URL_RE, VIDEO_URL_RE, AUDIO_URL_RE, computeGroupBuckets, computeCollectBuckets } from "./execution-graph";
 import { TEXT_PRODUCER_TYPES, IDENTITY_TYPES } from "@/lib/generate-image-handles";
 import { ANALYSIS_PRODUCER_TYPES } from "@/lib/data-handles";
@@ -1376,7 +1377,7 @@ export function getListFanOutForNode(
       const refMap = buildNodeRefMap(sourceNode.id, nodes, edges);
       const listData = listNode.data as Record<string, unknown>;
       const listLabel =
-        (listData.label as string) || listNode.type || listNode.id;
+        (listData.label as string) || savedNodeType(listNode) || listNode.id;
       const sourceText =
         ((sourceNode.data as Record<string, unknown>).text as string) || "";
 
@@ -1526,14 +1527,14 @@ export function resolveNodeInputs(
     // Prompt-handle suppression (see referencedLabels above): drop a source the
     // author placed via {label}, or all of them when Inject Prompt is off.
     if (srcEdge.targetHandle === "prompt") {
-      const lbl = canonicalVarName(((src.data as Record<string, unknown>).label as string) || src.type || src.id);
+      const lbl = canonicalVarName(((src.data as Record<string, unknown>).label as string) || savedNodeType(src) || src.id);
       if (promptInjectOff || referencedLabels.has(lbl)) continue;
     }
     // Negative-handle suppression (generate-image / generate-video): drop a
     // source placed via {label} in the negative, or all when Inject Negative is
     // off, so it isn't ALSO appended by composeNegative (no double).
     if (isGenImageOrVideo && srcEdge.targetHandle === "negative") {
-      const lbl = canonicalVarName(((src.data as Record<string, unknown>).label as string) || src.type || src.id);
+      const lbl = canonicalVarName(((src.data as Record<string, unknown>).label as string) || savedNodeType(src) || src.id);
       if (negativeInjectOff || referencedLabels.has(lbl)) continue;
     }
 

@@ -75,6 +75,7 @@ import type {
   ExtractAudioData,
 } from "@/types/nodes"
 import type { WorkflowNode } from "@/types/nodes"
+import { savedNodeType } from "@/lib/workflow-node"
 import { ConnectedMediaList, applyMediaOrder, getSourceThumbnail } from "./connected-media-list"
 import { isVideoUrl } from "@/lib/media-type"
 import { PLATFORM_SPECS, CONTENT_TYPES_BY_PLATFORM, PLATFORM_LABELS, type SocialMediaPlatform } from "@/lib/social-media-specs"
@@ -1476,7 +1477,7 @@ export function MixAudioConfig({ data, onUpdate, nodes, sources }: ConfigProps<M
       <div className="flex flex-col gap-3">
         {orderedNodes.map((node) => {
           const volume = trackVolumes[node.id] ?? 100
-          const label = (node.data as Record<string, unknown>)?.label as string ?? node.type ?? node.id
+          const label = (node.data as Record<string, unknown>)?.label as string ?? savedNodeType(node) ?? node.id
           return (
             <div key={node.id}>
               <div className="flex items-center justify-between mb-1">
@@ -1517,7 +1518,7 @@ export function MixAudioConfig({ data, onUpdate, nodes, sources }: ConfigProps<M
                 <SelectItem value="off">{t("proccfg.mixDuckOff")}</SelectItem>
                 {orderedNodes.map((node) => (
                   <SelectItem key={node.id} value={node.id}>
-                    {((node.data as Record<string, unknown>)?.label as string) ?? node.type ?? node.id}
+                    {((node.data as Record<string, unknown>)?.label as string) ?? savedNodeType(node) ?? node.id}
                   </SelectItem>
                 ))}
               </SelectContent>

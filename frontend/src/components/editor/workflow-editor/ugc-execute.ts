@@ -84,6 +84,7 @@ import { ugcNodeMessageText } from "@/lib/ugc-copy"
 import { serverNowIso } from "@/lib/server-clock"
 import { ugcCanvasRunMark, ugcJobNoOutputMessage, ugcJobResultPatch, ugcRunPatch, ugcStopPatch } from "@/lib/ugc-run-patch"
 import type { WorkflowNode } from "@/types/nodes"
+import { savedNodeType } from "@/lib/workflow-node"
 import { shouldAbandonNode } from "./abandon-guard"
 import { writeListResultMeta } from "./list-execution"
 import type { FrontendResolvedInputs } from "./node-input-resolver"
@@ -105,7 +106,7 @@ const UGC_JOB_POLL_BUDGET_MS = 90 * 60_000
 
 const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined)
 const obj = (v: unknown): Record<string, unknown> | undefined => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined)
-const labelOf = (node: WorkflowNode): string => str((node.data as Data).label) || node.type || node.id
+const labelOf = (node: WorkflowNode): string => str((node.data as Data).label) || savedNodeType(node) || node.id
 const write = (nodeId: string, patch: Record<string, unknown>) => useWorkflowStore.getState().updateNodeData(nodeId, patch)
 
 /** Stop pressed: never a failure on the node, never an option that failed. */

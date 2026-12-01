@@ -252,7 +252,6 @@ const ALLOWED: ReadonlyMap<string, Allowed> = new Map<string, Allowed>([
   ["ee/lib/freecut-ai/run/pack.ts", { refs: 1, why: `${EDIT_WITH_AI} (the podcast pack that plans the clips, the trailer and the chapters)` }],
   ["routes/video-director-page.tsx", { refs: 1, why: "the Video Director: a page of its own, with no canvas" }],
   ["components/editor/scene-editor-modal.tsx", { refs: 2, why: UNMOUNTED, check: importedOnlyBy(SCENE_EDITOR, []) }],
-  ["components/editor/scene-config.tsx", { refs: 1, why: UNMOUNTED, check: importedOnlyBy("components/editor/scene-config", [`${SCENE_EDITOR}.tsx`]) }],
 ])
 
 // ── the scan ────────────────────────────────────────────────────────────────

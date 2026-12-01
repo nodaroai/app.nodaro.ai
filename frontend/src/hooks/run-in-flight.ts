@@ -2,6 +2,7 @@ import { toast } from "sonner"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { setSkipUndoCapture } from "@/hooks/undo-flags"
 import { RUNS_IN_FLIGHT_KEY, runsInFlightOn } from "@/lib/run-in-flight-mark"
+import { patchNodeData } from "@/lib/workflow-node"
 
 /** What a run inside {@link withRunInFlight} may do with its own mark. */
 export interface RunInFlight {
@@ -100,7 +101,7 @@ function writeMarks(nodeId: string, next: (marks: readonly string[]) => readonly
         const after = next(before)
         if (after.length === before.length) return node
         changed = true
-        return { ...node, data: { ...node.data, [RUNS_IN_FLIGHT_KEY]: after.length > 0 ? after : undefined } }
+        return patchNodeData(node, { [RUNS_IN_FLIGHT_KEY]: after.length > 0 ? after : undefined })
       })
       return changed ? { nodes } : state
     })

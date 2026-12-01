@@ -1,4 +1,5 @@
 import type { SceneNodeType, WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { createWorkflowNode } from "@/lib/workflow-node"
 import { resolveVideoProviderForMode } from "@nodaro/shared/models"
 import { classifyUpstreamForGenerateImage } from "./generate-image-handles"
 
@@ -61,7 +62,9 @@ export function migrateGenerateVideoNodes(
       const baseProvider = resolveVideoProviderForMode(data.provider, "image-to-video")
       if (baseProvider !== data.provider) data.provider = baseProvider
     }
-    return { ...n, type: "generate-video" as SceneNodeType, data }
+    // An image-to-video or text-to-video node's data, its fields renamed: a
+    // node of any type (SceneNodeType) until it is read as Generate Video's.
+    return createWorkflowNode<SceneNodeType>("generate-video", data, n)
   })
 
   if (targetIds.size === 0) return { nodes: migratedNodes, edges: [...edges] }

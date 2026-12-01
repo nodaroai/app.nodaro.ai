@@ -1,7 +1,7 @@
 ---
 node_type: suno-lyrics
-generated_at: 2026-11-30T19:42:25.237Z
-generated_from: 9dca9b9df6
+generated_at: 2026-11-30T23:29:24.757Z
+generated_from: e864f33976
 ---
 
 # Suno Lyrics
@@ -24,7 +24,7 @@ generated_from: 9dca9b9df6
 - `errorMessage?: string`
 - `generatedText?: string`
 - `generatedTitle?: string`
-- `generatedResults?: Array<{ text: string; title: string; jobId?: string }>`
+- `generatedResults?: Array<{ text: string; title: string; jobId?: string } | GeneratedTextResult>`
 - `activeResultIndex?: number`
 - `currentJobId?: string`
 - `currentJobProgress?: number`

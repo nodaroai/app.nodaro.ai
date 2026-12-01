@@ -1,7 +1,7 @@
 ---
 node_type: suno-style-boost
-generated_at: 2026-11-30T19:42:26.438Z
-generated_from: 9dca9b9df6
+generated_at: 2026-11-30T22:51:59.010Z
+generated_from: 2ebd108060
 ---
 
 # Suno Style Boost
@@ -25,7 +25,7 @@ generated_from: 9dca9b9df6
 - `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedText?: string`
-- `generatedResults?: GeneratedResult[]`
+- `generatedResults?: Array<GeneratedResult | GeneratedTextResult>`
 - `activeResultIndex?: number`
 
 **Default data:**

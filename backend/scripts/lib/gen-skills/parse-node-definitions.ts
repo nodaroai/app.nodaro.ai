@@ -78,9 +78,10 @@ export interface NodeDef {
   sliders: ExposableSliderDef[]
   /**
    * Set for a node unit (frontend/src/nodes/<type>/unit.json, tools/units/README.md):
-   * where its `<Pascal>Data` interface lives, when it has one.
+   * where its `<Pascal>Data` interface lives, when it has one, and the data fields its output
+   * handles read (`handles.outputs[].from`): what its run writes.
    */
-  unit?: { typesFile?: string }
+  unit?: { typesFile?: string; outputFields?: string[] }
 }
 
 export interface ExposableSliderDef {
@@ -127,7 +128,10 @@ export function parseNodeDefinitions(filePath: string, opts: { unitsRoot?: strin
       defaultData,
       defaultDataKeys: Object.keys(defaultData),
       sliders: [],
-      unit: u.typesSource !== null ? { typesFile: path.join(unitsRoot, u.dirs.frontend, "types.ts") } : {},
+      unit: {
+        ...(u.typesSource !== null ? { typesFile: path.join(unitsRoot, u.dirs.frontend, "types.ts") } : {}),
+        outputFields: unitOutputFields(m),
+      },
     })
   }
   const order = insertAtPositions(legacy.map((d) => d.type), units.map((u) => ({ type: u.type, after: u.manifest.position?.after ?? null })))
@@ -775,4 +779,9 @@ function collectInterfaceMembers(
   // so parseDataInterface knows the alias EXISTS and can try the type-checker
   // fallback (resolveIntersectionFields) for intersections / Omit / Pick.
   return []
+}
+
+/** The data fields a unit's output handles read (`handles.outputs[].from`), sorted: what its run writes. */
+function unitOutputFields(manifest: { readonly handles?: { readonly outputs?: ReadonlyArray<{ readonly from?: string }> } }): string[] {
+  return [...new Set((manifest.handles?.outputs ?? []).flatMap((h) => (h.from ? [h.from] : [])))].sort()
 }

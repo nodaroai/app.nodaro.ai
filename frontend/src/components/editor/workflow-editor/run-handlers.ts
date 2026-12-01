@@ -12,7 +12,7 @@ import {
 import { withWiredSettings, type RenderQuality, type RunResultRowStamp } from "@nodaro/shared/nodes";
 import { ugcRunWaitsForPick } from "@nodaro/shared/ugc";
 import { useWorkflowStore } from "@/hooks/use-workflow-store";
-import { mergeNodeData } from "@/lib/node-data-merge";
+import { patchNodeData } from "@/lib/workflow-node";
 import { getJobStatusLean, getUserCredits, getWorkflowExecution, runWorkflow, streamWorkflowExecution, WorkflowAlreadyRunningError, withDedupRaceRetry , NodaroConnectionRequiredError } from "@/lib/api";
 import { generateIdempotencyKey } from "@/lib/idempotency-key";
 import { contentRunResultPatch, isContentNodeType } from "@/lib/content-run-output";
@@ -27,7 +27,7 @@ import { queryKeys } from "@/lib/query-keys";
 import { getCachedCredits } from "@/ee/hooks/use-model-credits";
 import { spendableCredits, type CreditAllowance } from "@/lib/spendable-credits";
 import { BILLING_SURFACE_QUERY_KEY, type BillingSurface } from "@/lib/billing-surface";
-import type { GeneratedResult, WorkflowNode, WorkflowEdge, JobErrorHint, Scene3DRevisionEntry } from "@/types/nodes";
+import type { GeneratedResult, GeneratedTextResult, WorkflowNode, WorkflowEdge, JobErrorHint, Scene3DRevisionEntry } from "@/types/nodes";
 import {
   isExecutableNode,
   type ExecutionContext,
@@ -2494,11 +2494,9 @@ function syncNodeStatesToStore(
           const prevTextResults = (data.generatedResults ?? []) as Array<{ text?: string; jobId?: string }>;
           const alreadyHas = prevTextResults.some((r) => r.text === state.output!.text);
           if (!alreadyHas) {
-            updates.generatedResults = [
-              // The node's own end time when the run gives one: two open tabs then paint identical data.
-              { text: state.output.text, jobId: state.jobId ?? `exec-${node.id}`, timestamp: state.completedAt ?? new Date().toISOString() },
-              ...prevTextResults,
-            ];
+            // The node's own end time when the run gives one: two open tabs then paint identical data.
+            const textTake: GeneratedTextResult = { text: state.output.text, jobId: state.jobId ?? `exec-${node.id}`, timestamp: state.completedAt ?? new Date().toISOString() };
+            updates.generatedResults = [textTake, ...prevTextResults];
             updates.activeResultIndex = 0;
           }
         }
@@ -2790,7 +2788,7 @@ function syncNodeStatesToStore(
     nodes: prev.nodes.map((n) => {
       const patch = patchMap.get(n.id);
       if (!patch) return n;
-      return { ...n, data: mergeNodeData(n.data, patch) };
+      return patchNodeData(n, patch);
     }),
     ...(hasPersistentChange ? { isDirty: true } : {}),
   }));

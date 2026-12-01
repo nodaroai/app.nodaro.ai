@@ -65,6 +65,7 @@ import {
   type ExportedWorkflow,
 } from "@/lib/workflow-import"
 import type { CharacterNodeData, ObjectNodeData, CreatureNodeData, LocationNodeData } from "@/types/nodes"
+import { patchNodeData, withNodeFields } from "@/lib/workflow-node"
 import { useT } from "@/lib/i18n"
 
 type EditorTab = "editor" | "present" | "executions" | "cost"
@@ -313,7 +314,7 @@ export function EditorToolbar({ projectId, onSave, saving, onNavigate }: EditorT
       nodesToImport = nodesToImport.map(node => {
         const newId = `${node.type}-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`
         nodeIdMap[node.id] = newId
-        return { ...node, id: newId }
+        return withNodeFields(node, { id: newId })
       })
 
       // Remap fieldMappings sourceNodeIds to new IDs
@@ -331,7 +332,7 @@ export function EditorToolbar({ projectId, onSave, saving, onNavigate }: EditorT
           }
         }
         if (!changed) return node
-        return { ...node, data: { ...node.data, fieldMappings: newFm } }
+        return patchNodeData(node, { fieldMappings: newFm })
       })
 
       // Update edge references

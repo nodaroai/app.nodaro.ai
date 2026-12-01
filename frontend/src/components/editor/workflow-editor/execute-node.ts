@@ -23,6 +23,7 @@ import { toast } from "sonner";
 import { namesUserDirectionRef } from "@/lib/user-direction-refs";
 import { trainedCharacterModelWithheld } from "@/lib/trained-character-model";
 import { DEFAULT_OVERLAY_LAYER, OVERLAY_MAX_LAYERS } from "@/types/nodes";
+import { savedNodeType } from "@/lib/workflow-node";
 import {
   styleCaptionPlan,
   normalizeCaptionNumericLevers
@@ -1202,7 +1203,7 @@ function hasUploadAncestor(nodeId: string, nodes: readonly { id: string; type: s
 function knownGraphLabels(nodes: ReadonlyArray<WorkflowNode>): ReadonlySet<string> {
   const known = new Set<string>();
   for (const n of nodes) {
-    known.add(canonicalVarName(((n.data as { label?: string } | undefined)?.label as string) || n.type || n.id));
+    known.add(canonicalVarName(((n.data as { label?: string } | undefined)?.label as string) || savedNodeType(n) || n.id));
   }
   return known;
 }
@@ -1454,7 +1455,7 @@ function executeNodeCore(
 
   // Build label→output map for resolving {Node Label} references in text fields
   const refMap = buildNodeRefMap(node.id, nodes, edges);
-  const nodeLabel = ((node.data as { label?: string } | undefined)?.label as string) || node.type || node.id;
+  const nodeLabel = ((node.data as { label?: string } | undefined)?.label as string) || savedNodeType(node) || node.id;
   // Resolve refs in upstream-provided prompt so downstream code sees clean text
   if (inputs.prompt && refMap.size > 0) {
     inputs.prompt = resolveTextRefs(inputs.prompt, refMap) ?? inputs.prompt;

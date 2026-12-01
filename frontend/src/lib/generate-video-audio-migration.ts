@@ -1,6 +1,7 @@
 // @registry-lookup reads the default data of the one node type it adds (Merge Video & Audio)
 import type { SceneNodeType, WorkflowEdge, WorkflowNode } from "@/types/nodes"
 import { NODE_DEF_MAP } from "@/types/nodes"
+import { createWorkflowNode } from "@/lib/workflow-node"
 
 /**
  * Generate Video no longer has an "Audio" input (decided 2026-10-28). It laid a
@@ -60,20 +61,21 @@ export function migrateGenerateVideoAudioInput(
     if (byId.has(mergeId)) continue
     const width = (video as { width?: number; measured?: { width?: number } }).measured?.width ?? (video as { width?: number }).width ?? DEFAULT_NODE_WIDTH
     const defaults = (NODE_DEF_MAP.get(MERGE_TYPE)?.defaultData ?? {}) as Record<string, unknown>
-    addedNodes.push({
+    // Its data is the definition's defaults (read untyped, `defaults`) with the
+    // mix laid over them: a node of any type (SceneNodeType), not yet checked
+    // as Merge Video & Audio's.
+    addedNodes.push(createWorkflowNode<SceneNodeType>(MERGE_TYPE, {
+      ...defaults,
+      audioType: "voiceover",
+      voiceoverVolume: 100,
+      keepOriginalAudio: data.generateAudio === true,
+      originalAudioVolume: 30,
+      originalAudioRole: "background",
+    }, {
       id: mergeId,
-      type: MERGE_TYPE as SceneNodeType,
       position: { x: video.position.x + width + MERGE_GAP_X, y: video.position.y },
       ...(video.parentId ? { parentId: video.parentId } : {}),
-      data: {
-        ...defaults,
-        audioType: "voiceover",
-        voiceoverVolume: 100,
-        keepOriginalAudio: data.generateAudio === true,
-        originalAudioVolume: 30,
-        originalAudioRole: "background",
-      },
-    } as unknown as WorkflowNode)
+    }))
 
     // What the video node fed now comes from the merge.
     nextEdges = nextEdges.map((e) =>

@@ -249,6 +249,19 @@ export interface GeneratedResult {
 }
 
 /**
+ * A text take in a node's run history: the row the run handlers write into
+ * `generatedResults` when a server run of the node returns text
+ * (`run-handlers.ts`, `syncNodeStatesToStore`). It has no `url`. A node whose
+ * run returns text keeps its text on `generatedText`; a data type that also
+ * declares media takes there lists both (`GeneratedResult | GeneratedTextResult`).
+ */
+export interface GeneratedTextResult {
+  readonly text: string
+  readonly jobId: string
+  readonly timestamp: string
+}
+
+/**
  * Every status the run handlers write to a node's `executionStatus`, whatever
  * its type: a run marks each node it will run "pending" (run-handlers.ts, and
  * triggered-run-paint.ts for a run a Telegram message started), then
@@ -3539,7 +3552,8 @@ export type SunoLyricsData = PromptAffixFields & {
   errorMessage?: string
   generatedText?: string
   generatedTitle?: string
-  generatedResults?: Array<{ text: string; title: string; jobId?: string }>
+  /** Its editor run's lyrics, each with a title; a server run's text take (run-handlers.ts) has none. */
+  generatedResults?: Array<{ text: string; title: string; jobId?: string } | GeneratedTextResult>
   activeResultIndex?: number
   currentJobId?: string
   currentJobProgress?: number
@@ -3666,7 +3680,8 @@ export type SunoStyleBoostData = PromptAffixFields & {
   executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedText?: string
-  generatedResults?: GeneratedResult[]
+  /** A server run's text takes (run-handlers.ts) beside the editor run's empty media take (execute-node.ts). */
+  generatedResults?: Array<GeneratedResult | GeneratedTextResult>
   activeResultIndex?: number
 }
 
@@ -7764,9 +7779,9 @@ export interface GenerativePipelineNodeData {
  *
  * This is the data shape for the pipeline-managed scene node, registered
  * under the canonical React Flow node type `"scene"` (its row in
- * NodeDataByType, below). It REPLACES the legacy `SceneNodeDataType`
- * (above), which no row names: it stays only for its legacy callers
- * (`scene-node.tsx`, `scene-editor-modal.tsx`, the script's scene expansion)
+ * NodeDataByType, below). The row also names the legacy `SceneNodeDataType`
+ * (above), which the script's scene expansion still makes over this type's
+ * defaults (`scene-story-handlers.ts`) and `scene-editor-modal.tsx` edits,
  * until a follow-up cleanup removes them.
  *
  * Imported from `@nodaro/shared` with an alias because the local
@@ -7976,7 +7991,8 @@ export interface LegacyNodeDataByType {
   "paint-mask": PaintMaskData
   "save-to-storage": SaveToStorageData
   "webhook-output": WebhookOutputData
-  "scene": SceneNodeFrontendData
+  /** Either shape (decided 2026-11-30): a scene the Scene Director plans, or the legacy scene Expand Storyboard and the script's "create scene node" still make (SceneNodeDataType, laid over this type's defaults). A scene saved before those defaults may carry the legacy fields alone. */
+  "scene": SceneNodeFrontendData | SceneNodeDataType
   "character": CharacterNodeData
   "face": FaceNodeData
   "object": ObjectNodeData

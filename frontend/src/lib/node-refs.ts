@@ -5,6 +5,7 @@
  */
 
 import type { WorkflowNode, WorkflowEdge } from "@/types/nodes"
+import { savedNodeType } from "@/lib/workflow-node"
 import { extractNodeOutput } from "@/components/editor/workflow-editor/execution-graph"
 import { extractNodeOutputAsList } from "@/components/editor/workflow-editor/node-input-resolver"
 import { resolveIndex, resolveNodeRefs, parseNodeRef, canonicalVarName, extractReferencedLabels, NODE_REF_PATTERN, RESERVED_TEMPLATE_VARS, combineSameLabelRefs, refHandleCategory } from "@nodaro/shared/workflow"
@@ -292,7 +293,7 @@ export function collectWiredPromptContribution(
     // Parameter pickers on the prompt handle are additive via cinematography
     // hints (execution skips them from inputs.prompt) — skip here too.
     if (handle === "prompt" && src.type && PARAMETER_NODE_TYPES.has(src.type)) continue
-    const lbl = canonicalVarName(((src.data as Record<string, unknown>).label as string) || src.type || src.id)
+    const lbl = canonicalVarName(((src.data as Record<string, unknown>).label as string) || savedNodeType(src) || src.id)
     if (referenced.has(lbl)) continue
     let output: string | undefined
     if (LIST_LIKE_TYPES.has(src.type as string)) {

@@ -32,6 +32,7 @@ import {
 } from "@nodaro/render-rules"
 import { usecaseCarriedWiresOver } from "@/lib/use-case-wired-recordings"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { withNodeData } from "@/lib/workflow-node"
 
 /** The node field the remembered values live in. */
 export const SETTINGS_BEFORE_AUDIO = "settingsBeforeAudio"
@@ -198,7 +199,7 @@ export function usecaseAudioLockGraph(
   const write = (id: string, data: Data) => {
     if (!copied) { current = [...current]; copied = true }
     const i = index.get(id)!
-    current[i] = { ...current[i]!, data: data as WorkflowNode["data"] }
+    current[i] = withNodeData(current[i]!, data)
   }
   // The wires as they carry (through any Teleport pair): the node types and wires decide it, never a data write.
   const carried = bypassTeleports(nodes, edges)

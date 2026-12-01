@@ -9,12 +9,13 @@ import { useCarriedEdges } from "@/hooks/use-carried-edges"
 import { useT } from "@/lib/i18n"
 import { useLocalizeNodeLabel } from "@/lib/i18n/labels"
 import type { CombineAudioData } from "@/types/nodes"
+import { savedNodeType } from "@/lib/workflow-node"
 import type { WorkflowNode } from "@/types/nodes"
 import type { ConfigProps } from "./types"
 import { wiredInputNodes } from "./helpers"
 
 function getNodeLabel(node: WorkflowNode): string {
-  return (node.data as Record<string, unknown>)?.label as string ?? node.type ?? node.id
+  return (node.data as Record<string, unknown>)?.label as string ?? savedNodeType(node) ?? node.id
 }
 
 export function CombineAudioConfig({ data, onUpdate, nodes }: ConfigProps<CombineAudioData>) {

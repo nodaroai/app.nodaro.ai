@@ -2,8 +2,8 @@ import { useWorkflowStore } from "@/hooks/use-workflow-store";
 import type {
   GeneratedResult,
   WorkflowNode,
-  SceneNodeDataType,
 } from "@/types/nodes";
+import { patchNodeData, withNodeData, withNodeFields } from "@/lib/workflow-node";
 import { executeNode } from "./execute-node";
 import type { ExecutionContext } from "./types";
 import { REPEAT_PLACEHOLDER, decodeProviderItem, settledWithLimit, fanOutTextFeedsPrompt, fanOutUrlItemIsText, isFanOutUrlItem, type FanOutPlan } from "@nodaro/shared/workflow"
@@ -137,7 +137,7 @@ export async function executeNodeForList(
     // For provider-fanout iterations, swap data.provider for this run only.
     // The clone is shallow on data; the original store node is untouched.
     const iterationNode: WorkflowNode = providerOverride
-      ? { ...freshNode, data: { ...freshNode.data, provider: providerOverride } }
+      ? patchNodeData(freshNode, { provider: providerOverride })
       : freshNode;
 
     // executeNode now returns the output string directly. `i` stays the
@@ -414,12 +414,12 @@ export function expandLoopResults(): void {
         delete cloneData.__listTotal;
         delete cloneData.__listCompleted;
 
-        newNodes.push({
-          ...node,
-          id: `${node.id}_iter_${i}`,
-          position: { x: node.position.x, y: node.position.y + i * 220 },
-          data: cloneData as SceneNodeDataType,
-        });
+        newNodes.push(
+          withNodeFields(withNodeData(node, cloneData), {
+            id: `${node.id}_iter_${i}`,
+            position: { x: node.position.x, y: node.position.y + i * 220 },
+          }),
+        );
       }
     }
   }

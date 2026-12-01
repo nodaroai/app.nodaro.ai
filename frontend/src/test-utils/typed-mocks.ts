@@ -37,25 +37,53 @@ import { vi, type MockInstance } from "vitest"
 import type { NodeProps } from "@xyflow/react"
 import type { ConfigProps, SourceNodeInfo } from "@/components/editor/config-panels/types"
 import type { WorkflowState } from "@/hooks/use-workflow-store"
-import type { SceneNodeType, WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import type {
+  NodeDataByType,
+  SceneNodeType,
+  WorkflowEdge,
+  WorkflowNode,
+  WorkflowNodeBase,
+  WorkflowNodeIn,
+  WorkflowNodeOf,
+} from "@/types/nodes"
 
 // ---------------------------------------------------------------------------
 // Graph: nodes and edges
 // ---------------------------------------------------------------------------
 
 /**
+ * A canvas node of the type `type` at position 0,0, its data checked against
+ * that type's (NodeDataByType) field by field: `nodeOf("n1", "list", { rows:
+ * [] })` is a `WorkflowNodeOf<"list">`. The data is the fields a test sets, and
+ * no others: a field the type requires and the test leaves out is absent, as
+ * on a node saved before that field existed. With a type known only at run
+ * time (`SceneNodeType`), it is a node of any type.
+ */
+export function nodeOf<K extends SceneNodeType>(
+  id: string,
+  type: K,
+  data: Partial<NodeDataByType[K]> = {},
+  extra: Partial<WorkflowNodeBase> = {},
+): WorkflowNodeIn<K> {
+  // The one place a test's partial data stands for the type's whole data (see above).
+  const node: WorkflowNodeOf<K> = { position: { x: 0, y: 0 }, ...extra, id, type, data: data as NodeDataByType[K] }
+  return node
+}
+
+/**
  * A canvas node: `WorkflowNode` at position 0,0, its label defaulting to its
  * type. `type` must be a real node type. `data` stays loose, because node data
  * types accept any extra key. To check a node's data against its own data
- * type, build the data with `dataFactory` and pass it in.
+ * type, build it with `nodeOf`, or build the data with `dataFactory` and pass
+ * it in.
  */
 export function workflowNode(
   id: string,
   type: SceneNodeType,
   data: Record<string, unknown> = {},
-  extra: Partial<Omit<WorkflowNode, "id" | "type" | "data">> = {},
+  extra: Partial<WorkflowNodeBase> = {},
 ): WorkflowNode {
-  return { position: { x: 0, y: 0 }, ...extra, id, type, data: { label: type, ...data } }
+  return nodeOf(id, type, { label: type, ...data }, extra)
 }
 
 /** A canvas edge with the id `source->target`. `extra` adds handles or data. */

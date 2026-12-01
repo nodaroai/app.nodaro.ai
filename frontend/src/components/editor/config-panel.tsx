@@ -49,8 +49,8 @@ import { PresetDropdown } from "./config-panels/node-preset-dropdown"
 import { PromptInjectionSection } from "./config-panels/prompt-injection-section"
 import { PromptAffixSection } from "./config-panels/prompt-affix-section"
 import { ParameterPreviewContext } from "./config-panels/parameter-preview-context"
-// Phase 1B.2: SceneConfig now ships from `./config-panels/scene-configs`.
-// Legacy `./scene-config` + `./scene-editor-modal` are dead code pending cleanup.
+// A scene node's panel is SceneNodeConfig (`./config-panels/scene-node-config`):
+// the Scene Director's panel, or the legacy `./scene-config` for a legacy scene.
 import { IterationResultsPanel } from "./iteration-results-panel"
 import { iterationResultsShown } from "@/lib/iteration-results"
 import { getUpstreamNodes, buildNodeRefMap } from "@/lib/node-refs"
@@ -278,7 +278,7 @@ import {
   VoiceCharacterConfig,
   VoiceDeliveryConfig,
   GenerativePipelineConfig,
-  SceneConfig,
+  SceneNodeConfig,
   CollectConfig,
   ReduceConfig,
   SelectorConfig,
@@ -624,9 +624,10 @@ function NodeTypeConfig({ node, nodeData, configProps: base, updateNodeData, onE
     case "object": return <ObjectConfig {...base} data={node.data} nodeId={selectedNodeId!} />
     case "creature": return <CreatureConfig {...base} data={node.data} nodeId={selectedNodeId!} />
     case "location": return <LocationConfig {...base} data={node.data} nodeId={selectedNodeId!} />
+    // Either shape (NodeDataByType["scene"]): SceneNodeConfig picks the panel that reads it.
     case "scene": return (
-      <SceneConfig
-        {...base} data={node.data}
+      <SceneNodeConfig
+        {...base} data={node.data} nodeId={selectedNodeId}
         stageOutput={sceneImagesStage?.output as { match_cut_verdicts?: Record<string, import("@nodaro/shared/pipeline").MatchCutVerdict>; match_cut_break_pending?: string[] } | undefined}
       />
     )

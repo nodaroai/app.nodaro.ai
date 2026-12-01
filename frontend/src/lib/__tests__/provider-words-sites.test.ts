@@ -32,7 +32,7 @@ import { describe, expect, it } from "vitest"
  *
  * What escapes the patterns: a sentence read by destructuring (`const { error_message } = job`),
  * a rejection whose sentence sits in a variable not named `errMsg`, a hand merge that is not
- * written into a `data:` literal (`const merged = { ...d, ...patch }`, or `Object.assign` onto a
+ * written into a `data:` literal or handed to `withNodeData` (`const merged = { ...d, ...patch }`, or `Object.assign` onto a
  * copy, as the reopen of a run does) or one that names its keys after the spread
  * (`{ ...n.data, errorMessage }`). The behavioural tests of each lane cover those writes.
  */
@@ -177,9 +177,11 @@ const HAND_MERGES: Record<string, { readonly count: number; readonly reason: str
 const HAND_MERGE = /\.\.\.\(?\s*[A-Za-z_$][\w$]*(?:\??\.[\w$]+)*\??\.data\b(?:\s+as\s+[^,)}]+)?\s*\)?\s*,\s*\.\.\./g
 /** The same merge from a local copy, written into a node's `data:` (`{ ...node, data: { ...d, ...patch } }`). */
 const HAND_MERGE_FROM_COPY = /\bdata:\s*\{\s*\.\.\.\(?\s*[A-Za-z_$][\w$]*(?:\s+as\s+[^,)}]+)?\s*\)?\s*,\s*\.\.\./g
+/** …or handed to the whole-data setter (`withNodeData(node, { ...d, ...patch })`, lib/workflow-node.ts), which merges nothing itself. */
+const HAND_MERGE_INTO_SETTER = /\bwithNodeData(?:<[^>]*>)?\(\s*[^,()]+,\s*\{\s*\.\.\.\(?\s*[A-Za-z_$][\w$]*(?:\s+as\s+[^,)}]+)?\s*\)?\s*,\s*\.\.\./g
 
 function handMerges(text: string): readonly number[] {
-  return [...text.matchAll(HAND_MERGE), ...text.matchAll(HAND_MERGE_FROM_COPY)].map((m) => text.slice(0, m.index).split(/\r?\n/).length)
+  return [...text.matchAll(HAND_MERGE), ...text.matchAll(HAND_MERGE_FROM_COPY), ...text.matchAll(HAND_MERGE_INTO_SETTER)].map((m) => text.slice(0, m.index).split(/\r?\n/).length)
 }
 
 const SHOWS_STATE_SENTENCE = /\{\s*(?:node)?[sS]tate\.error\s*\}/

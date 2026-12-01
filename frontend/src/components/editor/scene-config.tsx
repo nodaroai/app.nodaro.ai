@@ -19,6 +19,7 @@ import { buildScenePrompt, PROMPT_MAX_LENGTH } from "@/lib/prompt-builder"
 import { TTS_VOICES, ttsVoiceLabel } from "@/lib/tts-voices"
 import { textToSpeech, getJobStatusLean } from "@/lib/api"
 import { useAuth } from "@/hooks/use-auth"
+import { withRunInFlight } from "@/hooks/run-in-flight"
 import type { SceneNodeDataType, SceneCharacterEntry, SceneObjectEntry, SceneDialogueEntry, SceneLocationEntry, GenerateScriptData } from "@/types/nodes"
 import { mapScriptSceneToNodeData, getSceneCharacterNames } from "@/types/nodes"
 import { VIDEO_I2V_MODELS, VIDEO_T2V_MODELS } from "@/components/editor/config-panels/model-options"
@@ -332,38 +333,50 @@ export function SceneConfig({ data, onUpdate, step, nodeId }: SceneConfigProps) 
     const entry = (data.dialogue ?? [])[dialogueIndex]
     if (!entry?.text.trim()) return
 
+    // A paid run whose take lands on this node: marked in flight until the poll ends (withRunInFlight).
+    if (!nodeId) return
     const voiceId = entry.voiceId ?? "Rachel"
+    const settle = () => setGeneratingAudio((prev) => { const next = new Set(prev); next.delete(dialogueIndex); return next })
     setGeneratingAudio((prev) => new Set([...prev, dialogueIndex]))
     try {
-      const { jobId } = await textToSpeech(entry.text, voiceId, undefined, user?.id)
+      const started = await withRunInFlight(nodeId, async (mark) => {
+        const { jobId } = await textToSpeech(entry.text, voiceId, undefined, user?.id)
+        const releaseMark = mark.keep()
 
-      const poll = setInterval(async () => {
-        try {
-          const job = await getJobStatusLean(jobId)
-          if (job.status === "completed") {
+        const poll = setInterval(async () => {
+          try {
+            const job = await getJobStatusLean(jobId)
+            if (job.status === "completed") {
+              clearInterval(poll)
+              const audioUrl = job.output_data?.audioUrl ?? ""
+              const newResult = { url: audioUrl, jobId, voiceId, createdAt: new Date().toISOString() }
+              const currentDialogue = data.dialogue ?? []
+              const currentEntry = currentDialogue[dialogueIndex]
+              const existingResults = currentEntry?.generatedAudioResults ?? []
+              const updatedResults = [...existingResults, newResult]
+              const updated = currentDialogue.map((d, di) =>
+                di === dialogueIndex ? { ...d, generatedAudioResults: updatedResults, activeAudioIndex: updatedResults.length - 1 } : d
+              )
+              onUpdate({ dialogue: updated })
+              releaseMark()
+              settle()
+            } else if (job.status === "failed") {
+              clearInterval(poll)
+              releaseMark()
+              settle()
+            }
+          } catch {
             clearInterval(poll)
-            const audioUrl = job.output_data?.audioUrl ?? ""
-            const newResult = { url: audioUrl, jobId, voiceId, createdAt: new Date().toISOString() }
-            const currentDialogue = data.dialogue ?? []
-            const currentEntry = currentDialogue[dialogueIndex]
-            const existingResults = currentEntry?.generatedAudioResults ?? []
-            const updatedResults = [...existingResults, newResult]
-            const updated = currentDialogue.map((d, di) =>
-              di === dialogueIndex ? { ...d, generatedAudioResults: updatedResults, activeAudioIndex: updatedResults.length - 1 } : d
-            )
-            onUpdate({ dialogue: updated })
-            setGeneratingAudio((prev) => { const next = new Set(prev); next.delete(dialogueIndex); return next })
-          } else if (job.status === "failed") {
-            clearInterval(poll)
-            setGeneratingAudio((prev) => { const next = new Set(prev); next.delete(dialogueIndex); return next })
+            releaseMark()
+            settle()
           }
-        } catch {
-          clearInterval(poll)
-          setGeneratingAudio((prev) => { const next = new Set(prev); next.delete(dialogueIndex); return next })
-        }
-      }, 2000)
+        }, 2000)
+        return true
+      })
+      // Refused (a read-only canvas, or the node is gone): nothing was sent.
+      if (started === undefined) settle()
     } catch {
-      setGeneratingAudio((prev) => { const next = new Set(prev); next.delete(dialogueIndex); return next })
+      settle()
     }
   }
 

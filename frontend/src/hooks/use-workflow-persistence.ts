@@ -6,6 +6,7 @@ import { useWorkflowStore, type PresentationSettings } from "@/hooks/use-workflo
 import { getBatchJobStatus, listWorkflowExecutions, type BatchJobStatus } from "@/lib/api"
 import { readWorkflowContent, savedBaselineNodes } from "@/lib/workflow-content"
 import { mergeNodeData } from "@/lib/node-data-merge"
+import { withNodeData } from "@/lib/workflow-node"
 import { withoutRunsInFlight } from "@/lib/run-in-flight-mark"
 import { applyWorkflowAccess, requestAccessRecheck } from "@/hooks/workflow-access-mode"
 import { classifyZeroRowSave, isSaveRefused } from "@/hooks/workflow-save-refusal"
@@ -15,7 +16,7 @@ import { reconcileWorkflowNodeResults } from "@/lib/reconcile-node-results"
 import { reconcileCompletedSingleNodeJobs, buildScene3DRecoveryPatch, isScene3DNodeType } from "@/lib/reconcile-completed-jobs"
 import { prefetchModelCredits } from "@/ee/hooks/queries/use-credits-queries"
 import { toast } from "sonner"
-import type { WorkflowNode, WorkflowEdge, CharacterDefinition, GeneratedResult, SceneNodeData, JobErrorHint } from "@/types/nodes"
+import type { WorkflowNode, WorkflowEdge, CharacterDefinition, GeneratedResult, JobErrorHint } from "@/types/nodes"
 import type { Json } from "@/types/database.types"
 import { filterCloneNodes, stripTransientRuntimeData } from "@nodaro/shared/workflow"
 import { type RenderQuality, type RunResultRowStamp, withListedReferenceTaskTypes } from "@nodaro/shared/nodes"
@@ -241,10 +242,7 @@ export async function syncNodeResultsFromDB(nodes: WorkflowNode[]): Promise<{ no
       const data = node.data as Record<string, unknown>
       const status = data.executionStatus as string | undefined
       if (status === "running" || status === "pending") {
-        return {
-          ...node,
-          data: { ...data, executionStatus: "idle" } as SceneNodeData
-        }
+        return withNodeData(node, { ...data, executionStatus: "idle" })
       }
       return node
     })
@@ -292,19 +290,13 @@ export async function syncNodeResultsFromDB(nodes: WorkflowNode[]): Promise<{ no
 
     if (!jobIdToCheck) {
       // No job to check - reset to idle
-      return {
-        ...node,
-        data: { ...data, executionStatus: "idle", currentJobId: undefined }
-      }
+      return withNodeData(node, { ...data, executionStatus: "idle", currentJobId: undefined })
     }
 
     const job = jobMap.get(jobIdToCheck)
     if (!job) {
       // Job not found - reset to idle
-      return {
-        ...node,
-        data: { ...data, executionStatus: "idle", currentJobId: undefined }
-      }
+      return withNodeData(node, { ...data, executionStatus: "idle", currentJobId: undefined })
     }
 
     if (job.status === "completed") {
@@ -444,28 +436,22 @@ export async function syncNodeResultsFromDB(nodes: WorkflowNode[]): Promise<{ no
         if (Array.isArray(rewrites) && rewrites.length > 0) newData.contentPolicyRewrites = rewrites
       }
 
-      return { ...node, data: newData }
+      return withNodeData(node, newData)
     } else if (job.status === "failed") {
       // Job failed - update node with error
-      return {
-        ...node,
-        data: {
-          ...data,
-          executionStatus: "failed",
-          errorMessage: job.error_message ?? "Job failed",
-          errorHint: job.error_hint ?? undefined,
-          errorDetail: job.error_detail ?? undefined,
-          currentJobId: undefined,
-          currentJobProgress: undefined,
-          jobAwaitingReview: undefined,
-        }
-      }
+      return withNodeData(node, {
+        ...data,
+        executionStatus: "failed",
+        errorMessage: job.error_message ?? "Job failed",
+        errorHint: job.error_hint ?? undefined,
+        errorDetail: job.error_detail ?? undefined,
+        currentJobId: undefined,
+        currentJobProgress: undefined,
+        jobAwaitingReview: undefined,
+      })
     } else if (job.status === "cancelled") {
       // Job was cancelled - reset to idle
-      return {
-        ...node,
-        data: { ...data, executionStatus: "idle", currentJobId: undefined, currentJobProgress: undefined, jobAwaitingReview: undefined }
-      }
+      return withNodeData(node, { ...data, executionStatus: "idle", currentJobId: undefined, currentJobProgress: undefined, jobAwaitingReview: undefined })
     }
 
     // Job is still pending/processing/pending_review - collect for polling restoration
@@ -480,12 +466,12 @@ export async function syncNodeResultsFromDB(nodes: WorkflowNode[]): Promise<{ no
     // next poll tick, and a held job can sit for hours. Restore it here so the
     // card explains itself the moment the canvas paints.
     if (job.status === "pending_review") {
-      return { ...node, data: { ...data, jobAwaitingReview: true } }
+      return withNodeData(node, { ...data, jobAwaitingReview: true })
     }
     return node
   })
 
-  return { nodes: updatedNodes as WorkflowNode[], stillRunningJobs }
+  return { nodes: updatedNodes, stillRunningJobs }
 }
 
 /**
@@ -531,7 +517,7 @@ export function applyBackendExecutionState(
     // reason as a chip (`__runSkipReason`, transient — never saved); a
     // router-gated skip carries no reason and is left as it was.
     if (state.status === "skipped" && state.skipReason) {
-      return { ...node, data: { ...data, executionStatus: "idle", __runSkipReason: state.skipReason } as SceneNodeData }
+      return withNodeData(node, { ...data, executionStatus: "idle", __runSkipReason: state.skipReason })
     }
 
     // Map backend status → frontend executionStatus
@@ -539,7 +525,7 @@ export function applyBackendExecutionState(
       data.executionStatus = "completed"
       // The run passed this node's SAVED output through: the status settles,
       // and no result is written back (lib/seeded-node-state.ts).
-      if (isSeededState(state)) return { ...node, data: data as SceneNodeData }
+      if (isSeededState(state)) return withNodeData(node, data)
       if (opts.runId) Object.assign(data, resultsRunMark(opts.runId, state.completedAt ?? opts.runEndedAt ?? undefined))
       // A scraper: the single-node Run's own patch (scrape-result-recovery.ts),
       // never the generic media writes below — its featured image is not its result.
@@ -672,7 +658,7 @@ export function applyBackendExecutionState(
       if (showsRun) return node
       // A use-case continuation refused before any work is no failed run: the node as it was, with its Preview.
       const refused = usecaseRefusedBeforeWorkPatch(node.type, state.errorCode, data)
-      if (refused) return { ...node, data: mergeNodeData(data, refused) as SceneNodeData }
+      if (refused) return withNodeData(node, mergeNodeData(data, refused))
       data.executionStatus = "failed"
       // A use-case node keeps what its run finished and its wrapper, for Continue.
       Object.assign(data, usecaseFailedRunFields(node.type, state.output as Record<string, unknown> | undefined, data, state.jobId, state.errorCode))
@@ -688,7 +674,7 @@ export function applyBackendExecutionState(
     }
     // "skipped" → leave as-is (idle)
 
-    return { ...node, data: data as SceneNodeData }
+    return withNodeData(node, data)
   })
 }
 
@@ -728,10 +714,8 @@ export function applyCompletedExecutionResults(
     // older run's outputs, and stamped with the run, so a pick made from them is
     // never painted over again (a node already showing the run never is).
     if (run && node.type === "ugc-creator" && ugcAwaitsPick(state.output) && ugcRunIsNewer(data, run)) {
-      return {
-        ...node,
-        data: { ...data, executionStatus: "completed", ...ugcRunPatch("ugc-creator", state.output as Record<string, unknown>), ...resultsRunMark(run.id, state.completedAt ?? run.completedAt) } as SceneNodeData,
-      }
+      // The saved record with the run's patch over it, as every write below: not checked as UGC Creator's data.
+      return withNodeData<WorkflowNode>(node, { ...data, executionStatus: "completed", ...ugcRunPatch("ugc-creator", state.output as Record<string, unknown>), ...resultsRunMark(run.id, state.completedAt ?? run.completedAt) })
     }
 
     // UGC Script, Clips, Cards: the newer run wins. A run that ended while the editor was closed
@@ -741,10 +725,7 @@ export function applyCompletedExecutionResults(
     if (run && UGC_NEWER_RUN_WINS_TYPES.has(node.type ?? "")) {
       const ended = { id: run.id, completedAt: state.completedAt ?? run.completedAt }
       if (!ugcEndedRunMayLand(data, ended)) return node
-      return {
-        ...node,
-        data: { ...data, executionStatus: "completed", ...ugcRunPatch(node.type, state.output as Record<string, unknown>), ...resultsRunMark(run.id, ended.completedAt) } as SceneNodeData,
-      }
+      return withNodeData(node, { ...data, executionStatus: "completed", ...ugcRunPatch(node.type, state.output as Record<string, unknown>), ...resultsRunMark(run.id, ended.completedAt) })
     }
 
     // Scene results are revisions, not URLs. Recover even if an older load
@@ -754,7 +735,7 @@ export function applyCompletedExecutionResults(
       const patch = buildScene3DRecoveryPatch(data, {
         scenePlan: state.output.plan, changeSummary: state.output.changeSummary,
       }, node.type === "edit-3d-scene" ? "edit" : "generate", state.jobId)
-      return patch ? { ...node, data: mergeNodeData(data, patch) as SceneNodeData } : node
+      return patch ? withNodeData(node, mergeNodeData(data, patch)) : node
     }
 
     // A scraper: its posts / ads / pages, once per job (the patch stamps
@@ -770,7 +751,7 @@ export function applyCompletedExecutionResults(
       const apply = settledAt
         ? scrapeJobNeedsApplying(data, { id: state.jobId ?? "", createdAt: settledAt })
         : data.generatedJson === undefined
-      return apply ? { ...node, data: mergeNodeData(data, scrapePatch) as SceneNodeData } : node
+      return apply ? withNodeData(node, mergeNodeData(data, scrapePatch)) : node
     }
 
     // UGC Clip, a video node, follows the newer run too, and so do the UGC video's join, overlay
@@ -796,7 +777,7 @@ export function applyCompletedExecutionResults(
     if (isContentNodeType(node.type)) {
       if (data.generatedJson || data.generatedText) return node
       const patch = contentRunResultPatch(node.type, state.output as Record<string, unknown>)
-      return patch ? { ...node, data: mergeNodeData(data, patch) as SceneNodeData } : node
+      return patch ? withNodeData(node, mergeNodeData(data, patch)) : node
     }
 
     // Edit Plan, Transcribe, Extract Field, …: exactly what the node's canvas
@@ -811,7 +792,7 @@ export function applyCompletedExecutionResults(
         jobId: state.jobId ?? `exec-${node.id}`,
         timestamp: state.completedAt ?? new Date().toISOString(),
       })
-      return patch ? { ...node, data: { ...data, executionStatus: "completed", ...patch } as SceneNodeData } : node
+      return patch ? withNodeData(node, { ...data, executionStatus: "completed", ...patch }) : node
     }
 
     // UGC Creator, Script, Clips, Cards: exactly what the node's canvas run
@@ -821,7 +802,7 @@ export function applyCompletedExecutionResults(
     // never brings the options back.
     if (UGC_PATCH_REPLACES_GENERIC.has(node.type ?? "")) {
       if (holdsUgcRunResult(data)) return node
-      return { ...node, data: { ...data, executionStatus: "completed", ...ugcRunPatch(node.type, state.output as Record<string, unknown>), ...ugcJobStamp(node.type, state, run) } as SceneNodeData }
+      return withNodeData(node, { ...data, executionStatus: "completed", ...ugcRunPatch(node.type, state.output as Record<string, unknown>), ...ugcJobStamp(node.type, state, run) })
     }
 
     const outputUrl = state.output.imageUrl ?? state.output.videoUrl ?? state.output.audioUrl
@@ -929,7 +910,7 @@ export function applyCompletedExecutionResults(
     // A UGC video's finish node is stamped with the run, as its take is.
     if (ugcFinish && run) Object.assign(newData, resultsRunMark(run.id, state.completedAt ?? run.completedAt))
 
-    return { ...node, data: newData as SceneNodeData }
+    return withNodeData(node, newData)
   })
 }
 
@@ -1653,7 +1634,7 @@ export function useWorkflowPersistence(projectId?: string) {
         nodes = nodes.map((n) => {
           const d = n.data as Record<string, unknown> | undefined
           if (d?.__listRunning) {
-            return withoutRunsInFlight({ ...n, data: { ...d, __listRunning: false } as typeof n.data })
+            return withoutRunsInFlight(withNodeData(n, { ...d, __listRunning: false }))
           }
           return withoutRunsInFlight(n)
         })

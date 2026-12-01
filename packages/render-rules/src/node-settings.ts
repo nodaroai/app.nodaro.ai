@@ -4,12 +4,12 @@
  * included, and its default data's keys — `NODE_DATA_FIELDS`, generated from the editor's
  * declarations), the keys any node may carry (`UNIVERSAL_NODE_SETTINGS`), and a type's own extras —
  * minus what a node HOLDS rather than how it is set up, even when its type declares it:
- * - what a run left (`isRunResultKey`);
+ * - what a run left (`isRunResultKey`, and a type's declared outputs, `HELD_RESULT_KEYS_BY_TYPE`);
  * - its own value (`ugcPhotoValueKey`): a file's address, a library asset, an upload's file and its
  *   facts, the value an input writes when it is text or a file, a List's rows;
  * - the copies of its inputs a run wrote (`RUN_INPUT_COPY_KEYS`) and the plans rebuilt from them;
  * - a pointer that puts a library entity, a trained LoRA or a workflow-level character back on a run
- *   (`LIBRARY_POINTER_KEYS`).
+ *   (`LIBRARY_POINTER_KEYS`), or a pipeline's on a node it manages (`PIPELINE_ENTITY_KEYS`).
  * A key no rule names is not configuration: it goes.
  */
 import { getInputFieldSchema } from "@nodaro/shared/apps"
@@ -94,6 +94,30 @@ export const RUN_INPUT_COPY_KEYS_BY_TYPE: Readonly<Record<string, readonly strin
   "generate-image": ["baseImageUrl"],
 }
 
+/**
+ * What a run left on a node of one type, under a key its data type declares and that the run-result
+ * registry (`isRunResultKey`, run-result-keys.ts) does not name: held, never configuration, so a
+ * publish strips it. Kept here, not in that registry, because the registry also drives the editor's
+ * Clear results, which these do not change. A node unit names its own in its manifest instead (the
+ * fields its output handles read, generated into `NODE_DATA_FIELDS[type].runOutputs`), so no unit id
+ * is written here. `held-result-keys-census.test.ts` fails a declared field
+ * named like a result, an address or an asset id that no held rule covers.
+ */
+export const HELD_RESULT_KEYS_BY_TYPE: Readonly<Record<string, readonly string[]>> = {
+  // The Scene Director's pipeline writes a scene's renders (Stage 6/7): its clips, keyframes, composite and audio.
+  scene: ["composite_video", "generated_clips", "generated_keyframes", "last_frame", "scene_anchor_keyframe", "scene_audio_track"],
+}
+
+/**
+ * Is `key` a run's output that a `type` node's data type declares: a legacy type's in
+ * `HELD_RESULT_KEYS_BY_TYPE`, a node unit's from its own manifest (the fields its output handles
+ * read, `NODE_DATA_FIELDS[type].runOutputs`)?
+ */
+export function isHeldResultKey(key: string, type: string): boolean {
+  if (Object.hasOwn(HELD_RESULT_KEYS_BY_TYPE, type) && HELD_RESULT_KEYS_BY_TYPE[type]!.includes(key)) return true
+  return Object.hasOwn(NODE_DATA_FIELDS, type) && (NODE_DATA_FIELDS[type]!.runOutputs?.includes(key) ?? false)
+}
+
 /** Is `key` a copy of an input on a `type` node (`RUN_INPUT_COPY_KEYS`, `RUN_INPUT_COPY_KEYS_BY_TYPE`)? */
 export function isRunInputCopyKey(key: string, type: string): boolean {
   return RUN_INPUT_COPY_KEYS.includes(key) || (Object.hasOwn(RUN_INPUT_COPY_KEYS_BY_TYPE, type) && RUN_INPUT_COPY_KEYS_BY_TYPE[type]!.includes(key))
@@ -161,11 +185,26 @@ export function ugcPhotoValueKey(key: string, type: string): boolean {
   return addressNamedKey(key) || ugcOwnValueKey(key, type)
 }
 
+/**
+ * A pipeline's pointers and state on the nodes it manages (decided 2026-12-01): the pipeline and
+ * its entity row the node is bound to, whether the pipeline owns it, its stage state and whether an
+ * upstream change made it stale. They are the author's pipeline, never configuration: a publish
+ * strips them on the types that carry them. Nothing a published app runs or shows reads them.
+ */
+export const PIPELINE_ENTITY_KEYS: readonly string[] = ["pipeline_id", "pipeline_entity_id", "pipeline_owned", "pipeline_state", "is_stale"]
+/** The node types a pipeline manages and stamps with `PIPELINE_ENTITY_KEYS`. */
+export const PIPELINE_ENTITY_NODE_TYPES: ReadonlySet<string> = new Set(["scene", "character", "location", "object", "creature"])
+
+/** Is `key` a pipeline's pointer or state on a `type` node it manages? */
+export function isPipelineEntityKey(key: string, type: string): boolean {
+  return PIPELINE_ENTITY_NODE_TYPES.has(type) && PIPELINE_ENTITY_KEYS.includes(key)
+}
+
 const NOT_SETTINGS: ReadonlySet<string> = new Set([...RUN_INPUT_COPY_KEYS, ...LIBRARY_POINTER_KEYS])
 
 /** Is this key held, not configured: a run's result, the node's value, an input copy, a library pointer? */
 export function isHeldKey(key: string, type: string): boolean {
-  return isRunResultKey(key, type) || ugcPhotoValueKey(key, type) || NOT_SETTINGS.has(key) || isRunInputCopyKey(key, type)
+  return isRunResultKey(key, type) || isHeldResultKey(key, type) || isPipelineEntityKey(key, type) || ugcPhotoValueKey(key, type) || NOT_SETTINGS.has(key) || isRunInputCopyKey(key, type)
 }
 
 const settingsCache = new Map<string, ReadonlySet<string>>()
@@ -185,7 +224,7 @@ export function nodeSettingKeys(type: string, opts: { readonly addressSettings?:
   const declared = Object.hasOwn(NODE_DATA_FIELDS, type) ? NODE_DATA_FIELDS[type]!.fields : []
   const extra = Object.hasOwn(EXTRA_NODE_SETTINGS, type) ? EXTRA_NODE_SETTINGS[type]! : []
   const held = opts.addressSettings
-    ? (key: string) => isRunResultKey(key, type) || ugcOwnValueKey(key, type) || NOT_SETTINGS.has(key) || isRunInputCopyKey(key, type)
+    ? (key: string) => isRunResultKey(key, type) || isHeldResultKey(key, type) || isPipelineEntityKey(key, type) || ugcOwnValueKey(key, type) || NOT_SETTINGS.has(key) || isRunInputCopyKey(key, type)
     : (key: string) => isHeldKey(key, type)
   const keys = new Set([...declared, ...UNIVERSAL_NODE_SETTINGS, ...extra].filter((key) => !held(key)))
   cache.set(type, keys)

@@ -51,7 +51,8 @@ export {
   VoiceDeliveryConfig,
 } from "./sound-configs"
 export { GenerativePipelineConfig } from "./generative-configs"
-export { SceneConfig } from "./scene-configs"
+export { SceneConfig, isDirectorSceneData } from "./scene-configs"
+export { SceneNodeConfig } from "./scene-node-config"
 export { ReduceConfig } from "./reduce-configs"
 export { SelectorConfig } from "./selector-config"
 export { ReferenceSheetConfig } from "./reference-sheet-config"

@@ -24,6 +24,7 @@ import {
 import { shouldStopPolling } from "./poll-connection";
 import { tx } from "@/lib/i18n";
 import { noteNewNodesFromDefaults, withOfferedNewNodeModels } from "@/components/editor/config-panels/new-node-models";
+import { createWorkflowNode } from "@/lib/workflow-node";
 import { IMAGE_MODEL_ROLE_DEFAULTS } from "@nodaro/shared/model-catalog"
 
 // ---------------------------------------------------------------------------
@@ -324,12 +325,7 @@ export function handleExpandToSceneNodes(
       nodeData.activeResultIndex = scene.activeImageIndex ?? 0;
     }
 
-    newNodes.push({
-      id: nodeId,
-      type: "scene",
-      position: { x: posX, y: posY },
-      data: nodeData,
-    } as WorkflowNode);
+    newNodes.push(createWorkflowNode("scene", nodeData, { id: nodeId, position: { x: posX, y: posY } }));
 
     newEdges.push({
       id: `edge_${Date.now()}_script_scene_${i}`,
@@ -746,12 +742,7 @@ export function handleCreateSceneNode(
     }, 0) + 1;
   const newNodeId = `node_${idCounter}`;
 
-  const newNode: WorkflowNode = {
-    id: newNodeId,
-    type: "scene",
-    position: { x: posX, y: posY },
-    data: nodeData,
-  } as WorkflowNode;
+  const newNode: WorkflowNode = createWorkflowNode("scene", nodeData, { id: newNodeId, position: { x: posX, y: posY } });
 
   const newEdge: WorkflowEdge = {
     id: `edge_${Date.now()}_script_scene_${sceneIndex}`,

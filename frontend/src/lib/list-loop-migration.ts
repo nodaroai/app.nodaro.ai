@@ -1,4 +1,5 @@
 import type { LoopColumn, SceneNodeType, WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { createWorkflowNode } from "@/lib/workflow-node"
 
 export interface ListLoopMigrationResult {
   readonly nodes: WorkflowNode[]
@@ -43,11 +44,9 @@ export function migrateListLoopNodes(
     }
 
     if (!wasLoop && !dataChanged) return n
-    return {
-      ...n,
-      type: "list" as SceneNodeType,
-      data: dataChanged ? d : n.data,
-    }
+    // Its data is the saved record with columns and rows filled in (`d`), not
+    // yet read as either list shape: a node of any type (SceneNodeType).
+    return createWorkflowNode<SceneNodeType>("list", dataChanged ? d : n.data, n)
   })
 
   // `.map` already returns each unchanged node by reference, so this is a no-op

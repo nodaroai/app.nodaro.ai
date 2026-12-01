@@ -10,6 +10,7 @@
  */
 
 import type { WorkflowNode, WorkflowEdge, GeneratedResult } from "@/types/nodes"
+import { withNodeData } from "@/lib/workflow-node"
 import { TRANSIENT_RUNTIME_KEYS, executionDataKeysOf } from "@nodaro/shared/workflow"
 import { settledBeforeClear } from "@/lib/results-cleared"
 
@@ -148,9 +149,10 @@ export function deepEqual(a: unknown, b: unknown): boolean {
 }
 
 function omitKeys(node: WorkflowNode, keys: ReadonlySet<string>): unknown {
-  const { data, ...rest } = node as Record<string, unknown> & { data?: Record<string, unknown> }
+  const { data, ...rest } = node
   const cleaned: Record<string, unknown> = {}
-  for (const [k, v] of Object.entries(data ?? {})) if (!keys.has(k)) cleaned[k] = v
+  // A node read from saved JSON may carry no data, whatever its type says.
+  for (const [k, v] of Object.entries((data as Record<string, unknown> | undefined) ?? {})) if (!keys.has(k)) cleaned[k] = v
   return { ...rest, data: cleaned }
 }
 
@@ -204,8 +206,5 @@ export function mergeNodePreservingResults(remote: WorkflowNode, local: Workflow
   const merged = mergeResultsByUrl(rRes, lRes)
   const activeUrl = lRes[(ld.activeResultIndex as number) ?? 0]?.url
   const idx = activeUrl ? merged.findIndex((r) => r.url === activeUrl) : -1
-  return {
-    ...local,
-    data: { ...ld, generatedResults: merged, activeResultIndex: idx >= 0 ? idx : 0 } as typeof local.data,
-  }
+  return withNodeData(local, { ...ld, generatedResults: merged, activeResultIndex: idx >= 0 ? idx : 0 })
 }
