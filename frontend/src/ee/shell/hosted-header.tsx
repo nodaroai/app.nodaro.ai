@@ -2,8 +2,11 @@ import { useEffect, useLayoutEffect, type ComponentType, type ReactNode } from "
 import { useNavigate } from "react-router-dom"
 import { HEADER_EVENTS, HEADER_TAG, HeaderFallback, LOADER_URL, closeHeaderOverlays, onHeaderFailure, useHeaderNavigation } from "virtual:hosted-header"
 import type { SiteHeaderSlotProps } from "@/components/layout/site-header-slot"
+import { getCachedUserId } from "@/hooks/use-auth"
 import { useUiLanguage } from "@/hooks/use-ui-language"
+import { adoptHeaderSignIn, listenForHeaderSignedIn } from "@/lib/header-sign-in"
 import { markSharedHeaderFailed, markSharedHeaderMounted } from "@/lib/shared-header"
+import { createClient } from "@/lib/supabase"
 
 /**
  * The app's mount of the hosted Nodaro header on Nodaro's own deployments
@@ -20,6 +23,8 @@ import { markSharedHeaderFailed, markSharedHeaderMounted } from "@/lib/shared-he
  *   - a language picked in the header switches the app in place;
  *   - signing out lands on this app's sign-in page, as it always has (a
  *     reload would send the next sign-in back to this account's page);
+ *   - a sign-in completed in the header's own window switches the app in
+ *     place (`lib/header-sign-in.ts`), where the header would reload the page;
  *   - a header overlay and the app's sidebar drawer never stack;
  *   - if the header cannot draw (its loader did not load, the header says it
  *     failed, or nothing defined it after 4 s), the gate closes
@@ -100,6 +105,23 @@ export default function HostedHeader({ compact, onHeaderOverlay, drawerOpen, pub
     window.addEventListener(HEADER_EVENTS.signedOut, onSignedOut)
     return () => window.removeEventListener(HEADER_EVENTS.signedOut, onSignedOut)
   }, [navigate, publicPage])
+
+  // A sign-in completed in the header's window (on a shared canvas or the
+  // sign-in page, the two pages a signed-out visitor sees the header on): the
+  // header's reload is cancelled and the auth client is handed the session, so
+  // the account state and everything that reads it follow in place. The page
+  // reloads only if there is no session to hand over.
+  useEffect(
+    () =>
+      listenForHeaderSignedIn(() => {
+        void adoptHeaderSignIn(
+          createClient().auth,
+          getCachedUserId,
+          () => window.location.reload(),
+        )
+      }),
+    [],
+  )
 
   // Mounted (the app's accessibility menu steps aside) only once the header
   // has drawn: a layout effect, so it runs before the header can say so.

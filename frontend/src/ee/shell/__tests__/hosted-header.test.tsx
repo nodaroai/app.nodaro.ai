@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { act, cleanup, render } from "@testing-library/react"
+import { act, cleanup, render, waitFor } from "@testing-library/react"
 import { MemoryRouter, useLocation } from "react-router-dom"
 import { useSharedHeaderMounted } from "@/lib/shared-header"
 
@@ -61,6 +61,18 @@ vi.mock("@/hooks/use-ui-language", () => ({
   }),
 }))
 
+const session = vi.hoisted(() => ({
+  userId: undefined as string | undefined,
+  stored: null as null | { access_token: string; refresh_token: string; user: { id: string } },
+  setSession: vi.fn(async () => ({ error: null as unknown })),
+}))
+vi.mock("@/hooks/use-auth", () => ({ getCachedUserId: () => session.userId }))
+vi.mock("@/lib/supabase", () => ({
+  createClient: () => ({
+    auth: { getSession: async () => ({ data: { session: session.stored } }), setSession: session.setSession },
+  }),
+}))
+
 const { default: HostedHeader } = await import("../hosted-header")
 
 let path = ""
@@ -95,6 +107,9 @@ beforeEach(() => {
   hosted.closeOverlays.mockClear()
   failed.mockClear()
   pick.mockClear()
+  session.userId = undefined
+  session.stored = null
+  session.setSession.mockClear()
 })
 
 afterEach(() => {
@@ -204,6 +219,38 @@ describe("the app's hosted header", () => {
     })
     expect(event.defaultPrevented).toBe(true)
     expect(path).toBe("/login")
+  })
+
+  it("a sign-in completed in the header's window switches the app in place: the header's reload is cancelled", async () => {
+    session.stored = { access_token: "access-1", refresh_token: "refresh-1", user: { id: "user-1" } }
+    mount()
+    const event = cancelable("nodaro:signed-in")
+    act(() => {
+      window.dispatchEvent(event)
+    })
+    expect(event.defaultPrevented).toBe(true)
+    await waitFor(() => expect(session.setSession).toHaveBeenCalledWith({ access_token: "access-1", refresh_token: "refresh-1" }))
+  })
+
+  it("an app that already shows the person who signed in takes the header's sign-in and sets nothing", async () => {
+    session.userId = "user-1"
+    session.stored = { access_token: "access-1", refresh_token: "refresh-1", user: { id: "user-1" } }
+    mount()
+    const event = cancelable("nodaro:signed-in")
+    act(() => {
+      window.dispatchEvent(event)
+    })
+    expect(event.defaultPrevented).toBe(true)
+    await Promise.resolve()
+    expect(session.setSession).not.toHaveBeenCalled()
+  })
+
+  it("once the header is gone, its sign-in is left to the header again", () => {
+    const view = mount()
+    view.unmount()
+    const event = cancelable("nodaro:signed-in")
+    window.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(false)
   })
 
   it("says it is on the page only once it has drawn (the app's accessibility menu steps aside then)", () => {
