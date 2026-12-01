@@ -7,7 +7,7 @@
  * an SVG made safe before anything is stored, and for a GIF or an SVG a PNG
  * still beside it (`thumbnailUrl`) for whatever needs a raster.
  *
- * WHY A PATH OF ITS OWN. Every other image is streamed to `images/<id>.png` as
+ * WHY A PATH OF ITS OWN. Every other provider image is streamed to `images/<id>.png` as
  * `image/png` whatever its bytes are (`uploadImageMaybeWatermark`), and that
  * stays exactly so: a run that asked for no format is stored as it always was.
  * Here the file is read whole (an SVG must be, to be checked), so its format is
@@ -28,6 +28,7 @@ import { safeFetch } from "./safe-fetch.js"
 import { randomUUID } from "node:crypto"
 import { isPreconditionFailed, mediaObjectKey, r2KeyFromOurUrl, r2Url, uploadBufferToR2 } from "./storage.js"
 import { noteStoredImage } from "./image-dimensions.js"
+import { sniffRasterImageFormat } from "./image-format-sniff.js"
 import { chargeSetStorage, discardSetKeys, isStorageStateUnknown, knownObjectState, StorageStateUnknownError } from "./image-set-storage.js"
 import { runPostProcessing } from "./post-processing-error.js"
 import { appendSvgWatermark, isSvgRefusedError, looksLikeSvg, sanitizeSvg, SVG_REFUSED_MESSAGE } from "./svg-sanitize.js"
@@ -67,12 +68,7 @@ export function imageStoredAsItsBytes(inputData: Record<string, unknown> | null 
 
 /** The format a file is, by its own signature; `undefined` for one this path does not know. */
 export function sniffImageFormat(buffer: Buffer): ImageOutputFormat | undefined {
-  if (buffer.length >= 8 && buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "png"
-  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return "jpeg"
-  if (buffer.length >= 12 && buffer.toString("latin1", 0, 4) === "RIFF" && buffer.toString("latin1", 8, 12) === "WEBP") return "webp"
-  if (buffer.length >= 6 && /^GIF8[79]a$/.test(buffer.toString("latin1", 0, 6))) return "gif"
-  if (looksLikeSvg(buffer)) return "svg"
-  return undefined
+  return sniffRasterImageFormat(buffer) ?? (looksLikeSvg(buffer) ? "svg" : undefined)
 }
 
 export interface StoredFormattedImages {
