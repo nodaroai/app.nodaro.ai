@@ -409,12 +409,18 @@ async function main() {
       stopTrendRadarCron()
       stopWorkflowExecutionsReconcileCron()
       stopPipelinesReconcileCron()
+      // The stored-file-names filler hands back the rows it has claimed (the one large slot among them), so another
+      // replica reads them at once instead of waiting out their lease. Started now, beside the closes below: a worker
+      // still running a job holds its close open, and app.close() (whose hook awaits this same stop) may never come
+      // before the drain cap. Bounded to a few seconds; never throws.
+      const storedFileNamesStopped = stopStoredFileNamesFiller?.()
       // The routed-video sweeps' "running" leases, so the next process's pass is not held off for their TTL.
       await releaseVideoRouteLeases()
       await orchestratorWorker.close()
       if (videoDirectorWorker) await videoDirectorWorker.close()
       if (pipelineWorker) await pipelineWorker.close()
       await socialPublishWorker.close()
+      await storedFileNamesStopped
       await app.close()
     } catch (err) {
       console.error("[server] Error during shutdown:", err)

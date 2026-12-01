@@ -1,12 +1,12 @@
 /**
- * MCP Full Quality verbs — a finished Video Remake (Cast Swap) or trend
+ * MCP Full Quality verbs — a finished Video Remake or trend
  * DRAFT (a 480p Nodaro Prism run made with `draft: true`) made again at
  * 1080p, with the clip's audio, as a new job linked to it: the draft's own take
  * re-rendered (`kind: "same-take"`). A plain run and every Nodaro Pulse
  * run have none. An engine from before Pulse's Full Quality was withdrawn may
  * still quote a Pulse 720p run as a new take (`kind: "new-take"`), which the
  * quote then words as one; an older engine answers no kind (a same take). The
- * MCP face of the Cloud plugin's routes:
+ * MCP face of Nodaro Cloud's routes:
  *
  *   estimate_full_quality  POST /v1/video-remake/:jobId/full-quality/estimate  workflows:execute
  *   full_quality           POST /v1/video-remake/:jobId/full-quality           workflows:execute
@@ -21,7 +21,7 @@
  * Results are rebuilt field by field from the route's answer (never spread).
  * The route is the authority on every rule (a draft, finished, within 7 days).
  * Its one refusal that ends on its own, 409 `full_quality_pending` (an earlier
- * try's 1080p render is being reviewed or has not started), says to try again
+ * try of this run's Full Quality is still in progress or has not started), says to try again
  * later; every other refusal is passed back as the route words it.
  *
  * `session_id` travels as `mcpInject`'s `sessionId` option, in the server-side
@@ -31,7 +31,7 @@
  * grant, else the route's 404 `not_found`.
  *
  * Cloud-only: registered behind `hasCredits()` in server.ts — the routes are
- * the cloud plugin's, and a cloud boot without it answers `not_available`.
+ * part of Nodaro Cloud, and a cloud boot without them answers `not_available`.
  */
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import type { FastifyInstance } from "fastify"

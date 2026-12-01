@@ -78,6 +78,14 @@ import {
  * without the functions yet (staging runs ahead of the migration) is a pass
  * that does nothing, logged once per process. A pass never throws. Logs carry
  * counts only, never a name or a row's content.
+ *
+ * The claims the process still holds (`HeldClaims`: claimed by a page, and not
+ * yet recorded, backed off or let go by the database) are what a stop hands
+ * back (migration 890's `file_names_release`, by the same claim): a deploy
+ * that stops a process mid-read would otherwise leave its rows, and the one
+ * large slot, to wait out the lease. A row being backed off is never among
+ * them (it leaves the set before the back-off is asked for): its claim keeps
+ * the same queue time and attempts, so its release would end its back-off.
  */
 
 export interface FillResult {
@@ -112,6 +120,18 @@ interface Counts {
   left: number
 }
 
+/** A claim the process still holds: its place and row, its claim as its page answered it, and when it was handed out. */
+export interface HeldClaim {
+  readonly place: StoredFileNamePlace
+  readonly rowId: string
+  readonly claim: NamesClaim
+  /** `Date.now()` when its page answered it. */
+  readonly since: number
+}
+
+/** The claims the process still holds, by place and id: what a stop hands back. */
+export type HeldClaims = Map<string, HeldClaim>
+
 export interface FillDeps {
   rpc?: typeof supabase.rpc
   read?: typeof readNamesInThread
@@ -120,6 +140,8 @@ export interface FillDeps {
   stopped?: () => boolean
   /** The index in `STORED_FILE_NAME_PLACES` of the place the pass starts at (the cron turns it each pass). */
   firstPlace?: number
+  /** The process's claims (the cron's, kept across passes), kept up to date by the pass. */
+  held?: HeldClaims
 }
 
 /** The database has no filler functions yet. */
@@ -173,9 +195,15 @@ export async function fillStoredFileNamesOnce(log: FastifyBaseLogger, settings: 
   const read = deps.read ?? readNamesInThread
   const sleep = deps.sleep ?? pause
   const stopped = deps.stopped ?? (() => false)
+  const held: HeldClaims = deps.held ?? new Map()
   const total: Counts = { filled: 0, tooLarge: 0, left: 0 }
   let calls = 0
   let spent = 0
+
+  // A claim left by an earlier pass (a row answered stale, one whose back-off failed) is renewed only by the read of
+  // the pass that holds it, and passes never overlap: once its lease has run out, it is held no more.
+  const startedAt = Date.now()
+  for (const [key, h] of held) if (startedAt - h.since >= LEASE_SECONDS * 1000) held.delete(key)
 
   /** Before every call: the pause (none before the pass's first), and the stop. */
   const beforeCall = async (): Promise<void> => {
@@ -189,6 +217,10 @@ export async function fillStoredFileNamesOnce(log: FastifyBaseLogger, settings: 
   const claimKey = (place: StoredFileNamePlace, rowId: string) => `${place}/${rowId}`
   /** A row's claim; every row read or backed off came from a page, so it is always there. */
   const claimOf = (place: StoredFileNamePlace, rowId: string): NamesClaim => claims.get(claimKey(place, rowId)) ?? { queuedAt: "", attempts: 0 }
+  /** Rows the database has answered for (recorded, backed off, let go): no longer the process's to hand back. */
+  const handedBack = (place: StoredFileNamePlace, rowIds: Iterable<string>) => {
+    for (const rowId of rowIds) held.delete(claimKey(place, rowId))
+  }
   /**
    * Per place, the rows a whole read did not read that are waiting for the large slot (asking for it, or refused it).
    * Each is counted left once, when the place ends, unless the pass reads it after all (handed out again as large).
@@ -204,6 +236,9 @@ export async function fillStoredFileNamesOnce(log: FastifyBaseLogger, settings: 
   const defer = async (place: StoredFileNamePlace, rowIds: string[], counts: Counts, counted = false): Promise<void> => {
     if (!counted) counts.left += rowIds.length
     await beforeCall()
+    // No longer handed back from here, before the call: a stop's release that landed after a back-off (one slow to
+    // answer, or one whose answer was lost) would end it. A back-off that fails leaves its rows to their lease.
+    handedBack(place, rowIds)
     // Only this pass's claims: a row queued again or claimed again since is left to that claim.
     const own = rowIds.map((id) => claimOf(place, id))
     const { data, error } = await rpc("file_names_defer", {
@@ -243,15 +278,18 @@ export async function fillStoredFileNamesOnce(log: FastifyBaseLogger, settings: 
       switch (outcomes.get(entry.row_id)) {
         case "stored":
           counts.filled++
+          handedBack(place, [entry.row_id])
           break
         case "too_large":
           counts.tooLarge++
+          handedBack(place, [entry.row_id])
           break
         // Its entry is dropped: a row deleted, or back in flight (searched as such).
         case "gone":
         case "in_flight":
+          handedBack(place, [entry.row_id])
           break
-        // `stale` (written since it was read: still queued), or no answer.
+        // `stale` (written since it was read: still queued, its claim kept until its lease ends), or no answer.
         default:
           counts.left++
       }
@@ -270,7 +308,11 @@ export async function fillStoredFileNamesOnce(log: FastifyBaseLogger, settings: 
     const { data, error } = await rpc("file_names_claim_large", {
       p_place: place, p_row_id: row.row_id, p_queued_at: claim.queuedAt, p_attempts: claim.attempts, p_lease_seconds: LEASE_SECONDS,
     })
-    if (!error) return data === true
+    if (!error) {
+      // Refused, the database has let the row go (or the claim was no longer this pass's): nothing to hand back.
+      if (data !== true) handedBack(place, [row.row_id])
+      return data === true
+    }
     if (isMissing(error)) throw new Missing()
     log.warn({ place, error: codeOf(error) }, "[stored-file-names] asking for the large-row slot failed; the row's claim runs out instead")
     return false
@@ -287,7 +329,7 @@ export async function fillStoredFileNamesOnce(log: FastifyBaseLogger, settings: 
         ? { sliced: true, claims: ids.map((id) => claimOf(place, id)), sliceBytes: SLICE_BYTES, pauseMs: settings.pauseMs }
         : { sliced: false })
     } catch (err) {
-      // A read the stop ended: the rows stay claimed until their lease ends.
+      // A read the stop ended: nothing recorded, nothing backed off; the rows stay held, and the stop hands them back.
       if (stopped()) {
         counts.left += unit.length
         throw new EndPass()
@@ -405,7 +447,12 @@ export async function fillStoredFileNamesOnce(log: FastifyBaseLogger, settings: 
         if (rows.length === 0) break
         // Every row of the page is claimed by this pass now, by its queued_at as the page spelled it and its attempts
         // (a row handed out again by its new claim's).
-        for (const row of rows) claims.set(claimKey(place, row.row_id), { queuedAt: row.queued_at, attempts: Number(row.attempts) })
+        // Held by the process too, until the database answers for it (a stop hands back what is still held).
+        for (const row of rows) {
+          const claim = { queuedAt: row.queued_at, attempts: Number(row.attempts) }
+          claims.set(claimKey(place, row.row_id), claim)
+          held.set(claimKey(place, row.row_id), { place, rowId: row.row_id, claim, since: Date.now() })
+        }
         // A row a whole read did not read, refused the large slot, and now handed out as the large row: never read
         // in this pass, so read now, under this page's claim (its stored bytes already counted against the pass).
         const back = (row: UnreadRow) => row.large === true && waiting(place).has(row.row_id)
@@ -448,26 +495,119 @@ export async function fillStoredFileNamesOnce(log: FastifyBaseLogger, settings: 
   return total
 }
 
+/** How long a stop waits for the running pass to end (its read stopped, its call in flight answered) before it hands back. */
+export const STOP_PASS_WAIT_MS = 2_000
+/** How long a stop waits for the database to take its claims back. */
+export const STOP_RELEASE_WAIT_MS = 3_000
+
+/** `promise` settled, or `ms` passed: whichever comes first (true when it settled). Never rejects. */
+function within(promise: Promise<unknown>, ms: number): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined
+  return Promise.race([
+    promise.then(() => true, () => true),
+    new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(false), ms)
+      timer.unref()
+    }),
+  ]).finally(() => clearTimeout(timer))
+}
+
+/**
+ * Hands every claim in `held` back (`file_names_release`, migration 890), one
+ * call per place, by each claim's queue time as its page answered it and its
+ * attempts: the rows are unclaimed at once, the large slot with them, their
+ * attempts as they were, nothing recorded, nothing backed off. A claim no
+ * longer the process's is left alone by the database (fewer released than
+ * named: counted only). Waits `ms` at most; never throws; logs counts only.
+ */
+export async function releaseHeldClaims(log: FastifyBaseLogger, held: HeldClaims, rpc: typeof supabase.rpc, ms = STOP_RELEASE_WAIT_MS): Promise<void> {
+  const byPlace = new Map<StoredFileNamePlace, HeldClaim[]>()
+  for (const h of held.values()) {
+    const rows = byPlace.get(h.place)
+    if (rows) rows.push(h)
+    else byPlace.set(h.place, [h])
+  }
+  held.clear()
+  if (byPlace.size === 0) return
+  const tally = { rows: 0, released: 0, failed: 0, missing: 0 }
+  const errors = new Set<string>()
+  const calls = [...byPlace].map(async ([place, rows]) => {
+    tally.rows += rows.length
+    try {
+      const { data, error } = await rpc("file_names_release", {
+        p_place: place,
+        p_row_ids: rows.map((h) => h.rowId),
+        // Exactly as the page answered it (a string: a Date would drop its microseconds, and match nothing).
+        p_queued_ats: rows.map((h) => h.claim.queuedAt),
+        p_attempts: rows.map((h) => h.claim.attempts),
+      })
+      if (error) {
+        if (isMissing(error)) tally.missing += rows.length
+        else {
+          tally.failed += rows.length
+          errors.add(codeOf(error))
+        }
+        return
+      }
+      const released = typeof data === "number" ? data : typeof data === "string" && /^\d{1,9}$/.test(data) ? Number(data) : 0
+      tally.released += Math.min(released, rows.length)
+    } catch (err) {
+      tally.failed += rows.length
+      errors.add(err instanceof Error ? err.name : "error")
+    }
+  })
+  const answered = await within(Promise.all(calls), ms)
+  if (!answered) {
+    log.warn({ rows: tally.rows, released: tally.released, waitedMs: ms }, "[stored-file-names] handing claims back did not finish in time; the rest run out instead")
+  } else if (tally.missing > 0 && tally.failed === 0 && tally.released === 0) {
+    log.info({ rows: tally.rows }, "[stored-file-names] the database has no file_names_release yet; the claims run out instead")
+  } else if (tally.failed > 0) {
+    log.warn({ rows: tally.rows, released: tally.released, failed: tally.failed, error: [...errors].join(",") }, "[stored-file-names] handing some claims back failed; those run out instead")
+  } else {
+    // Fewer released than named: a claim no longer the process's (claimed again, queued again by a write, or held by a writer).
+    log.info({ rows: tally.rows, released: tally.released, missed: tally.rows - tally.released - tally.missing }, "[stored-file-names] handed claims back on stop")
+  }
+}
+
+/** What the cron calls; the defaults are the process's (tests pass their own). */
+export interface FillerDeps {
+  rpc?: typeof supabase.rpc
+  read?: typeof readNamesInThread
+  /** Ends the read in progress (with its worker): `stopNamesThread`. */
+  stopReads?: () => Promise<void>
+  /** `STOP_PASS_WAIT_MS` and `STOP_RELEASE_WAIT_MS`. */
+  passWaitMs?: number
+  releaseWaitMs?: number
+}
+
 /**
  * Runs a pass at once, then every `intervalMs` (a pass still running skips its
  * turn), each pass starting at the next place in turn.
- * `STORED_FILE_NAMES_FILLER=off`: nothing runs. Returns the stop the server's
- * `onClose` awaits: it ends the running pass at its next call (and a read in
- * progress with its worker), and waits for it.
+ * `STORED_FILE_NAMES_FILLER=off`: nothing runs. Returns the stop (the server
+ * starts it on SIGTERM, before its workers close, and its `onClose` awaits it
+ * again; every call answers the one stop): it ends the running pass at its next call and a
+ * read in progress with its worker, waits for the pass up to
+ * `STOP_PASS_WAIT_MS`, then hands back every claim the process still holds
+ * (`releaseHeldClaims`, up to `STOP_RELEASE_WAIT_MS`), so another process
+ * takes those rows, and the one large slot, at once. Never throws.
  */
-export function startStoredFileNamesFiller(log: FastifyBaseLogger): () => Promise<void> {
+export function startStoredFileNamesFiller(log: FastifyBaseLogger, deps: FillerDeps = {}): () => Promise<void> {
   const settings = storedFileNamesSettings()
   if (!settings.enabled) {
     log.info("[stored-file-names] the filler is off (STORED_FILE_NAMES_FILLER=off)")
     return async () => {}
   }
+  const rpc = deps.rpc ?? supabase.rpc.bind(supabase)
+  const stopReads = deps.stopReads ?? stopNamesThread
+  const held: HeldClaims = new Map()
   let stopped = false
   let pending: Promise<void> | undefined
+  let stopping: Promise<void> | undefined
   let passes = 0
   const tick = (): void => {
     if (stopped || pending) return
     // Each pass starts at the next place, so a backlog in one cannot starve the others.
-    pending = fillStoredFileNamesOnce(log, settings, { stopped: () => stopped, firstPlace: passes++ })
+    pending = fillStoredFileNamesOnce(log, settings, { rpc, read: deps.read, stopped: () => stopped, firstPlace: passes++, held })
       .then(() => undefined, () => undefined)
       .finally(() => {
         pending = undefined
@@ -476,12 +616,20 @@ export function startStoredFileNamesFiller(log: FastifyBaseLogger): () => Promis
   const timer = setInterval(tick, settings.intervalMs)
   timer.unref()
   tick()
-  return async () => {
+  const stop = async (): Promise<void> => {
     stopped = true
     clearInterval(timer)
-    if (pending) {
-      await stopNamesThread()
-      await pending
+    const running = pending
+    if (running) {
+      // The read in progress ends with its worker; the pass ends at its next call. A pass that does not end in time
+      // (a call still in flight) is not waited for: what it held so far is handed back beside it.
+      await within(stopReads().catch(() => undefined).then(() => running), deps.passWaitMs ?? STOP_PASS_WAIT_MS)
+    }
+    try {
+      await releaseHeldClaims(log, held, rpc, deps.releaseWaitMs ?? STOP_RELEASE_WAIT_MS)
+    } catch {
+      // Never: the release answers every failure itself.
     }
   }
+  return () => (stopping ??= stop())
 }

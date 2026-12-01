@@ -4212,7 +4212,7 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
   // Topaz Rhea (decided 2026-11-24): Topaz's Rhea model, scaled so the output's
   // short side reaches the target, at the source's own frame rate and length.
   // Priced per second of the clip by the target's size; the hold is the
-  // charge. Run by the platform (Video Remake's upscale step) and reachable by
+  // charge. Run by the platform as a step of other runs and reachable by
   // the API, never offered by the editor (`pickerHidden`).
   "topaz-rhea": {
     id: "topaz-rhea",

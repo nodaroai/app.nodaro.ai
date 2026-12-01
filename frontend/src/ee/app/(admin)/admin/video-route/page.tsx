@@ -602,7 +602,7 @@ export default function AdminVideoRoutePage() {
       {Object.keys(data.prices).length > 0 && (
         <section className="flex flex-col gap-2">
           <h2 className="font-medium">The route's listed prices (as charged), beside the default provider's</h2>
-          <p className="text-sm text-muted-foreground">A route price above the default one is highlighted. A reference-video row is the price of a reference as long as the output; a run with a shorter reference settles lower.</p>
+          <p className="text-sm text-muted-foreground">A route price above the default one is highlighted. In both columns, a reference-video row (-ref) is the price of a whole run whose reference video is as long as its output; a run with a shorter reference costs less on either.</p>
           {Object.entries(data.prices).map(([model, rows]) => (
             <details key={model}>
               <summary className="cursor-pointer text-sm">{model} — {rows.length} prices</summary>

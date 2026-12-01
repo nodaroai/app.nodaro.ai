@@ -90,7 +90,7 @@ export const trendRunShape = {
   slots: z
     .record(z.string().regex(/^[a-z0-9_]{1,32}$/), slotInput)
     .describe(
-      "By the trend's slot keys (get_trend): 1–3 image URLs of ONE subject each. Every required slot needs images; an optional slot left out takes its defaultImages if set, else a person the chosen example's (not on Full depth or hidden-original trends); otherwise it stays as in the original. " +
+      "By the trend's slot keys (get_trend): 1–3 image URLs of ONE subject each. Every required slot needs images; an optional slot left out takes its defaultImages if set, else a person the chosen example's (not on some trends); otherwise it stays as in the original. " +
         'Chips, each "new" (from the images) or "original" (as in the clip): only those get_trend lists in the slot\'s chips.',
     ),
   example: z.number().int().min(1).optional().describe("The example (1-based, as get_trend lists its examples; default 1) whose pictures fill optional slots left out, as slots says. Leave out if the trend has none."),
@@ -241,7 +241,7 @@ interface TrendQuote {
   expectedCredits: number
   holdCredits: number
   breakdown: Rec
-  /** Only if the clip is refused and the run is retried; not in the two above. */
+  /** Only if the run needs a second attempt; not in the two above. */
   privacyCredits?: number
 }
 
@@ -261,7 +261,7 @@ function quoteOf(body: string): TrendQuote | null {
 function quoteSentence(q: TrendQuote, preview: boolean | undefined): string {
   const held = q.holdCredits !== q.expectedCredits ? ` (up to ${statedAmount(q.holdCredits)} held while it runs)` : ""
   const masking =
-    q.privacyCredits !== undefined && q.privacyCredits > 0 ? ` Plus ${statedAmount(q.privacyCredits)} only if the clip is refused and the run is retried.` : ""
+    q.privacyCredits !== undefined && q.privacyCredits > 0 ? ` Plus ${statedAmount(q.privacyCredits)} only if the run needs a second attempt.` : ""
   return `This trend ${preview ? "preview " : ""}run costs about ${statedAmount(q.expectedCredits)} ${amountWord()}${held}.${masking}`
 }
 

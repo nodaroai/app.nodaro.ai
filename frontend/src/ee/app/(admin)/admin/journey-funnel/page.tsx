@@ -1,6 +1,7 @@
-import { useState } from "react"
+import { useId, useState } from "react"
 import { Loader2 } from "lucide-react"
 import { useJourneyFunnel } from "@/ee/components/admin/journey/api"
+import { israelDay } from "@/ee/components/admin/journey/format"
 import { numbersOn } from "@/ee/components/admin/numbers/api"
 import { LanguageToggle, useNumbersLanguage } from "@/ee/components/admin/numbers/language"
 import { RetentionPanel } from "@/ee/components/admin/numbers/retention-table"
@@ -10,7 +11,8 @@ import type { FunnelFilters as Filters, FunnelView } from "@/ee/components/admin
 import { FunnelChart } from "./funnel-chart"
 import { DROP_AFTER, DROP_TEXT, growthText, inputDay, rangeOfDays } from "./funnel-copy"
 import { useDeploymentPayerMode } from "../users/user-admin-helpers"
-import { FunnelFilters, type FunnelFilterState } from "./funnel-filters"
+import { FunnelFilters, RangeInputs, type FunnelFilterState } from "./funnel-filters"
+import { AccountFunnelSection } from "./account-funnel"
 
 const DEFAULT_DAYS = 30
 
@@ -65,9 +67,17 @@ function BiggestDrop({ view }: { readonly view: FunnelView }) {
   )
 }
 
+/** From when visits are recorded, and for whom: an earlier range cannot show more. */
+function visitsNote(visitsSince: string | null): string {
+  const who = "only for visitors who said yes. A range that starts earlier shows the same numbers."
+  return visitsSince ? `Visits are recorded from ${israelDay(visitsSince)} and ${who}` : `Visits are recorded ${who}`
+}
+
 /**
- * Where people stop: visitors → signed up → free credits → first generation
- * → checkout → paid, by channel, source, campaign and landing page.
+ * Where people stop. First every account, from sign-up to payment, from the
+ * account records; then the visitors who allowed tracking: visitors → signed
+ * up → free credits → first generation → checkout → paid, by channel, source,
+ * campaign and landing page.
  */
 export default function AdminJourneyFunnelPage() {
   const [state, setState] = useState<FunnelFilterState>(() => initialState(new Date()))
@@ -76,43 +86,55 @@ export default function AdminJourneyFunnelPage() {
   const filters: Filters | null = range
     ? { ...range, channels: chip?.channels ?? [], source: state.source, campaign: state.campaign, landing: state.landing }
     : null
-  const { data, isLoading, isFetching, error } = useJourneyFunnel(filters)
+  const { data, isLoading, isFetching, isPlaceholderData, error } = useJourneyFunnel(filters)
   const view = data && !data.unavailable ? data : null
   const payer = useDeploymentPayerMode()
+  const consentedId = useId()
 
   return (
     <div className="p-6 space-y-6 max-w-6xl">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold">Where do people stop?</h1>
-          <p className="text-sm text-muted-foreground">
-            Everyone whose first visit in the range matches the filters, and how many of them reached each step in it.
-          </p>
-        </div>
-        {isFetching && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Loading" />}
-      </div>
+      <h1 className="text-xl font-bold">Where do people stop?</h1>
 
-      <FunnelFilters state={state} options={view?.options ?? { sources: [], campaigns: [], landings: [] }} onChange={setState} />
+      <AccountFunnelSection
+        range={range}
+        rangeInputs={<RangeInputs fromDay={state.fromDay} toDay={state.toDay} onChange={(days) => setState({ ...state, ...days })} />}
+      />
       {!range && <p className="text-sm text-destructive">The range must end on or after the day it starts.</p>}
 
-      {isLoading && !data ? (
-        <div className="flex justify-center py-16">
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" aria-label="Loading" />
+      <section aria-labelledby={consentedId} className="space-y-4 border-t pt-6">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 id={consentedId} className="text-lg font-semibold">Visitors who allowed tracking</h2>
+            <p className="text-sm text-muted-foreground">
+              Everyone whose first visit in the range above matches the filters, and how many of them reached each step in it.
+            </p>
+            {view && <p className="text-sm text-muted-foreground">{visitsNote(view.visitsSince)}</p>}
+          </div>
+          {isFetching && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Loading" />}
         </div>
-      ) : error && !data ? (
-        <p className="text-sm text-destructive">{error.message}</p>
-      ) : data?.unavailable ? (
-        <p className="text-sm text-muted-foreground">Journey tracking is not on this database yet.</p>
-      ) : view ? (
-        <>
-          <FunnelChart view={view} />
-          <BiggestDrop view={view} />
-          <ChannelCards cards={view.cards} />
-          <p className="text-xs text-muted-foreground">
-            A visitor counts under the channel of their first visit in the range. Each step is counted on its own, so a person who paid without taking the free credits still counts as paid. The cards compare every channel over the whole range, whatever the filters; growth is on the same number of days before it.
-          </p>
-        </>
-      ) : null}
+
+        <FunnelFilters state={state} options={view?.options ?? { sources: [], campaigns: [], landings: [] }} onChange={setState} />
+
+        {isLoading && !data ? (
+          <div className="flex justify-center py-16">
+            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" aria-label="Loading" />
+          </div>
+        ) : error && !data ? (
+          <p className="text-sm text-destructive">{error.message}</p>
+        ) : data?.unavailable ? (
+          <p className="text-sm text-muted-foreground">Journey tracking is not on this database yet.</p>
+        ) : view ? (
+          // An earlier answer shown while the new one loads is dimmed, so it is never read as the new range's.
+          <div aria-busy={isPlaceholderData} className={`space-y-6 transition-opacity ${isPlaceholderData ? "opacity-60" : ""}`}>
+            <FunnelChart view={view} />
+            <BiggestDrop view={view} />
+            <ChannelCards cards={view.cards} />
+            <p className="text-xs text-muted-foreground">
+              A visitor counts under the channel of their first visit in the range. Each step is counted on its own, so a person who paid without taking the free credits still counts as paid. The cards compare every channel over the whole range, whatever the filters; growth is on the same number of days before it.
+            </p>
+          </div>
+        ) : null}
+      </section>
 
       {numbersOn() && payer.ready && !payer.payerMode && (
         <div className="space-y-6 border-t pt-6">

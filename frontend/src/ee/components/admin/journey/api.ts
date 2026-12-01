@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { getAuthHeaders } from "@/lib/api"
 import { hasAdmin } from "@/lib/edition"
-import type { FunnelFilters, FunnelResponse, TouchesResponse, UserJourneyResponse } from "./types"
+import type { AccountFunnelFilters, AccountFunnelResponse, FunnelFilters, FunnelResponse, TouchesResponse, UserJourneyResponse } from "./types"
 
 /** The server's own sentence when it has one. */
 async function errorFrom(res: Response, fallback: string): Promise<Error> {
@@ -58,6 +58,25 @@ export function useJourneyFunnel(filters: FunnelFilters | null) {
   return useQuery<FunnelResponse>({
     queryKey: ["admin", "journey", "funnel", search] as const,
     queryFn: ({ signal }) => getJson<FunnelResponse>(`/v1/admin/journey/funnel?${search}`, "Failed to load the funnel", signal),
+    enabled: hasAdmin() && filters !== null,
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
+  })
+}
+
+/** The query string of the account funnel's filters; no product is every product. */
+export function accountFunnelSearch(filters: AccountFunnelFilters): string {
+  const params = new URLSearchParams({ from: filters.from, to: filters.to, window: String(filters.window) })
+  if (filters.product) params.set("product", filters.product)
+  return params.toString()
+}
+
+/** Every account that signed up in the range; null filters ask nothing and the last answer stays on screen. */
+export function useAccountFunnel(filters: AccountFunnelFilters | null) {
+  const search = filters ? accountFunnelSearch(filters) : ""
+  return useQuery<AccountFunnelResponse>({
+    queryKey: ["admin", "journey", "accounts", search] as const,
+    queryFn: ({ signal }) => getJson<AccountFunnelResponse>(`/v1/admin/journey/accounts?${search}`, "Failed to load the account funnel", signal),
     enabled: hasAdmin() && filters !== null,
     staleTime: 60_000,
     placeholderData: keepPreviousData,

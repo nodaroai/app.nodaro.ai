@@ -350,7 +350,7 @@ describe("estimate_trend", () => {
     const res = await callTool(serverWith(fastify), "estimate_trend", { slug: "dance-off", slots: {}, preview_job_id: PREVIEW })
     expect(res.isError).toBeFalsy()
     expect(calls[0]!.payload).toEqual({ slots: {}, previewJobId: PREVIEW })
-    expect(res.content[0]!.text).toContain("Plus 6 only if the clip is refused")
+    expect(res.content[0]!.text).toContain("Plus 6 only if the run needs a second attempt")
     expect(res.structuredContent).toMatchObject({ privacyCredits: 6, breakdown: { privacy: 6 } })
     expect(JSON.stringify(res.structuredContent)).not.toMatch(/masking/i)
 
@@ -503,7 +503,7 @@ describe("trend verbs — what the descriptions promise", () => {
       const text = await schemaText(tool)
       expect(text, tool).toContain("an optional slot left out takes its defaultImages if set, else a person the chosen example's")
       // Neither Full depth nor a trend that hides its original fills a slot from the chosen example.
-      expect(text, tool).toContain("(not on Full depth or hidden-original trends); otherwise it stays as in the original")
+      expect(text, tool).toContain("(not on some trends); otherwise it stays as in the original")
       expect(text, tool).not.toContain("one left out takes the example's")
     }
   })

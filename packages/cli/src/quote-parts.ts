@@ -1,18 +1,8 @@
 /**
- * Video Remake quotes, as the CLI shows them. The engine's vendor-named keys
- * are being renamed to neutral ones: Cast Swap 0.394.0
- * answers both, 0.395.0 the new ones only, 0.393.0 and older the old ones
- * only. The CLI reads the new key first, falls back to the old one, and never
- * prints an old name — in its text or its `--json`:
- *
- *   base            was castSwap (Cast Swap 0.396.0 answers both, 0.397.0 base only)
- *   motion          was seedance / kling
- *   motionExpected  was seedanceExpected
- *   motionHd        was seedanceHd
- *   privacy         was masking
- *   privacyCredits  was maskingCredits
- *
- * (The same renames as the platform's `backend/src/lib/nodaro-motion-quote.ts`.)
+ * Video Remake quotes, as the CLI shows them. An older server answers some
+ * parts under earlier key names (`RENAMES`). The CLI reads the current key
+ * first, falls back to the earlier one, and never prints an earlier name — in
+ * its text or its `--json`.
  *
  * The step that makes a size larger is never named: a server that still
  * answers it as its own part (`upscale`) has its credits folded into the

@@ -470,7 +470,7 @@ export async function billingRoutes(app: FastifyInstance) {
         ...(uiMode === "embedded" ? embeddedSessionParams() : hostedReturn()),
       })
 
-      trackJourneyStep(userId, "checkout_started", { kind: checkoutMode === "subscription" ? "plan" : "pack", priceId }, { log: req.log })
+      trackJourneyStep(userId, "checkout_started", { kind: checkoutMode === "subscription" ? "plan" : "pack", priceId, livemode: session.livemode }, { log: req.log })
       if (uiMode === "embedded") return reply.send({ data: embeddedSessionAnswer(session) })
       return reply.send({ data: { url: session.url } })
     } catch (err) {
@@ -599,7 +599,7 @@ export async function billingRoutes(app: FastifyInstance) {
         ...(uiMode === "embedded" ? embeddedSessionParams() : hostedReturn()),
       })
 
-      trackJourneyStep(userId, "checkout_started", { kind: "load", amountUsd }, { log: req.log })
+      trackJourneyStep(userId, "checkout_started", { kind: "load", amountUsd, livemode: session.livemode }, { log: req.log })
       if (uiMode === "embedded") return reply.send({ data: { ...embeddedSessionAnswer(session), credits } })
       return reply.send({ data: { url: session.url, credits } })
     } catch (err) {

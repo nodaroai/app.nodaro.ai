@@ -1927,7 +1927,7 @@ export const LLM_MODALITY_CAPS: Record<string, LlmModalityCaps> = {
  * MCP `generate_text` tool and their API routes) and never enrol them in
  * another product that derives "the models that read video" from
  * {@link LLM_MODALITY_CAPS}: Video Analysis ({@link VIDEO_ANALYSIS_LLM_MODELS})
- * and a trend's clip-reading LLM step. Gemini 4 Hydrogen (decided 2026-11-16)
+ * and any other product that reads a clip. Gemini 4 Hydrogen (decided 2026-11-16)
  * and Gemini 4 Neon (decided 2026-11-22).
  */
 export const LLM_NODE_ONLY_MEDIA_MODELS: readonly string[] = ["gemini-4-hydrogen", "gemini-4-neon"]
@@ -1939,7 +1939,7 @@ export function readsMediaOnLlmNodesOnly(modelId: string | undefined): boolean {
 
 /**
  * Whether `modelId` reads VIDEO for a product other than the LLM nodes (Video
- * Analysis, a trend's clip step, anything new): its `video` cap, less
+ * Analysis, anything new): its `video` cap, less
  * {@link LLM_NODE_ONLY_MEDIA_MODELS}. Every such product reads the cap through
  * this, never `.video` directly (`tools/__tests__/llm-media-caps-guard.test.mjs`).
  */

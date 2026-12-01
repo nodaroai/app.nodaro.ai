@@ -7,12 +7,11 @@ import type { NodaroClientCore } from "../core.js"
  * own references, keeping its motion, framing, timing and sound (the clip's
  * audio is kept, and the result is the clip's length).
  *
- * Before the video, each person, pet and product role's photos are turned
- * into one clean reference picture by an image model. This costs extra
- * credits (`breakdown.references` in the estimate), charged when it runs, even
- * if the video then fails; it adds about a minute, falls back to your own
- * photos if it fails, and is turned off with `prepareReferences: false`.
- * Locations are not prepared.
+ * Unless `prepareReferences` is `false`, Nodaro first prepares each person,
+ * pet and product role's pictures. This costs extra credits
+ * (`breakdown.references` in the estimate), charged when it runs even if the
+ * video then fails. It adds about a minute, and falls back to your own
+ * pictures for a role it could not prepare. Locations are not prepared.
  *
  * Engines: a run is made on Nodaro Prism (`engine` left out, or
  * `"nodaro-prism"`) or Nodaro Pulse (`"nodaro-pulse"`). Prism renders
@@ -20,12 +19,9 @@ import type { NodaroClientCore } from "../core.js"
  * 720p (its default) or 1080p and makes a new take guided by the clip and
  * pictures; it has no draft, so no Full Quality: run it again at 1080p instead.
  *
- * How the clip is prepared for the video model (for one, whether faces are
- * hidden first, and whether a refused clip is retried) is set by Nodaro for
- * each engine; a run cannot change it. `faceMasking` is no longer read
- * (deprecated: accepted and ignored).
+ * `faceMasking` is no longer read (deprecated: accepted and ignored).
  *
- * Cloud edition only: `/v1/video-remake` is served by the cloud plugin and 404s
+ * Cloud edition only: `/v1/video-remake` is part of Nodaro Cloud and 404s
  * on self-hosted installs. `run()` answers 202 with a job id; follow it with
  * `client.jobs.get(jobId)` / `client.jobs.getStatus(jobId)` like any other job.
  *
@@ -47,7 +43,7 @@ import type { NodaroClientCore } from "../core.js"
  * {@link VideoRemakeResolution}); on Nodaro Pulse,
  * `draft_unsupported` (`draft: true`), `resolution_unsupported` (480p, where
  * the engine does not deliver resolutions yet),
- * `output_format_unsupported` (a MOV edit output) and `too_many_images` (more
+ * `output_format_unsupported` (a MOV output) and `too_many_images` (more
  * than 10 images in the run, across every role and fixed reference);
  * `raw_reference_token` (also in a reference's `line`),
  * `invalid_role_mention` (also any `{role:N}` in a reference's `line`),
@@ -62,8 +58,8 @@ import type { NodaroClientCore } from "../core.js"
  * and no image), `no_roles_in_preview` (a preview that would change nothing,
  * judged on what it sends: no role kept in it with images, no fixed
  * reference, no `prePrompt` or `postPrompt` and no art style), `prompt_too_long`
- * (the prompt would build too long: a `{role:N}` reads as the role's name when
- * it sends no images; Nodaro Pulse's cap is 8,000 characters); 401; 402 `insufficient_credits` (`run()` only); 404
+ * (the prompts are too long for the run once their `{role:N}` mentions are
+ * read as role names; Nodaro Pulse: 8,000 characters in all); 401; 402 `insufficient_credits` (`run()` only); 404
  * (a `sessionId` you may not use, `run()` only); 422 `job_blocked` (`run()`
  * only); 503 `host_too_old` (both); 503 `estimate_unavailable` (`estimate()`
  * only); 409 `resolution_unavailable` (a size the engine choice offers that
@@ -88,8 +84,8 @@ import type { NodaroClientCore } from "../core.js"
 export type VideoRemakeEngine = "nodaro-prism" | "nodaro-pulse"
 
 /**
- * A Flash choice: an engine's run on the faster, lower-cost model of the same
- * family, at that model's own price (the estimate shows it). Offered only
+ * A Flash choice: a faster, lower-cost run of an engine, at its own price
+ * (the estimate shows it). Offered only
  * where {@link VideoRemakeResource.styleChoice} answers `flash` true for the
  * engine; anywhere else a run or estimate naming one is refused 409
  * `flash_not_offered`. A trend may be made on one too.
@@ -113,9 +109,8 @@ export type VideoRemakeEngineChoice = VideoRemakeEngine | VideoRemakeFlashEngine
 /**
  * The engine ids an older client sent: the earlier public ids
  * (`"motion-prism"` and `"motion-pro"` = `"nodaro-prism"`, `"motion-pulse"`
- * and `"motion-lite"` = `"nodaro-pulse"`) and the internal ones
- * (`"seedance-2-5"`, `"kling-4"`). Still accepted in a request; never
- * returned.
+ * and `"motion-lite"` = `"nodaro-pulse"`) and other ids older clients
+ * sent. Still accepted in a request; never returned.
  * @deprecated use {@link VideoRemakeEngine}.
  */
 export type VideoRemakeEngineLegacyId = "motion-prism" | "motion-pulse" | "motion-pro" | "motion-lite" | "seedance-2-5" | "kling-4"
@@ -132,7 +127,7 @@ export type VideoRemakeStyle = "precise" | "motion"
 
 /**
  * Where a Nodaro Pulse run cuts the clip to whole seconds (Pulse renders
- * whole seconds; asked for more than the clip, it would stretch the motion):
+ * whole seconds):
  * - `"cut-end"` (the default): drop the fraction of a second at its end;
  * - `"cut-start"`: drop it at its start.
  */
@@ -273,7 +268,7 @@ export interface VideoRemakeReference {
 }
 
 /**
- * @deprecated Nodaro sets this per engine; a run's `faceMasking` is ignored.
+ * @deprecated part of {@link VideoRemakeFaceMasking}, which is accepted and ignored.
  */
 export interface VideoRemakeFaceMaskingZone {
   leftPct?: number
@@ -283,9 +278,8 @@ export interface VideoRemakeFaceMaskingZone {
 }
 
 /**
- * @deprecated Nodaro sets how the clip is prepared for the video model, per
- * engine; a run cannot change it. A `faceMasking` sent is accepted and
- * ignored (no error), so older code keeps working unchanged.
+ * @deprecated accepted and ignored (no error), so older code keeps working
+ * unchanged.
  */
 export interface VideoRemakeFaceMasking {
   mode: "off" | "always" | "auto"
@@ -338,8 +332,8 @@ export interface VideoRemakeParams {
    */
   references?: VideoRemakeReference[]
   /**
-   * Your own words placed at the start of the prompt, before the role
-   * instructions; at most 4,000 characters. Mention a role as `{role:N}`, as in
+   * Your own instructions for the run, read before the rest; at most 4,000
+   * characters. Mention a role as `{role:N}`, as in
    * `postPrompt`; the same 400 refusals apply (an N outside 1..`roles.length`,
    * a raw `{image:` / `{video:` / `{audio:` token).
    */
@@ -393,38 +387,35 @@ export interface VideoRemakeParams {
   /**
    * A direct run on Nodaro Prism: an art style that restyles the whole
    * video, as a `direction.style` id of the platform's `style` picker catalog
-   * (the same ids an image's `direction.style` takes); the platform words it.
+   * (the same ids an image's `direction.style` takes).
    * A Flex run (`style: "motion"`) takes one, and so does a Precise run where
    * {@link VideoRemakeResource.styleChoice} answers `preciseArtStyle` true for the
-   * engine. Nodaro may make such a Precise request the way a Flex run is made
-   * (its engine does by default, unless Nodaro turns that off): its estimate,
-   * price and Full Quality are then a Flex run's, while the job still records
-   * the style sent (`input_data.style` absent, or `"precise"`; jobs made so
-   * before the style was kept record `"motion"`). Otherwise it is Precise's edit
-   * of the clip, drawn in the art style. Refused with
-   * 400 `unknown_art_style` (not in the catalog), `art_style_not_supported` (a
-   * saved moodboard, `moodboard:…`) or `art_style_needs_flex` (a trend run, a
-   * Flex run whose prompt is made Precise by Nodaro's setting for how Flex
-   * runs are prepared, or a Precise request on an engine from before Precise
+   * engine. Such a Precise run may be quoted and charged as a Flex run (read
+   * the estimate, sent with the same body): its estimate, price and Full
+   * Quality are then a Flex run's, while the job records the style sent
+   * (`input_data.style` absent, or `"precise"`; such jobs from before the
+   * style was kept record `"motion"`), so sending the same body again asks for
+   * the same run. Otherwise it is a Precise run, drawn in the art style.
+   * Refused with 400 `unknown_art_style` (not in the catalog),
+   * `art_style_not_supported` (a saved moodboard, `moodboard:…`) or
+   * `art_style_needs_flex` (a trend run, a Flex run where the engine takes
+   * none at the moment, or a Precise request on an engine from before Precise
    * runs took one), and on Nodaro Pulse with `art_style_needs_prism`.
-   * The estimate (sent with the same `direction`) shows the price: it changes
-   * only where Nodaro's setting for such runs first redraws the role pictures
-   * in the art style.
+   * The art style may change the price; the estimate (sent with the same
+   * `direction`) shows it.
    *
    * Style only: with no role with images and no fixed reference, the art style
    * alone is the run's change (a pre or post prompt is still added). It
    * restyles the whole clip, keeping the people, places, motion and sound, and
-   * is charged for what it runs (the estimate shows it; no clip-preparation
-   * `privacy` part). By default a black-and-white art style comes out
-   * monochrome. Nodaro may run it the way other art-style runs run instead,
-   * priced as those are and not made monochrome.
+   * is charged for what it runs (the estimate shows the price and its parts).
+   * A black-and-white art style usually comes out monochrome.
    * A preview takes its full run's path. Runs this way only on a Flex run, and
    * only where {@link VideoRemakeResource.styleChoice} answers `styleOnly` true
    * for the engine; elsewhere on Nodaro Prism an art style alone is
    * refused (on a Precise run that stays Precise too, unless
    * {@link VideoRemakeResource.styleChoice} answers `preciseArtStyleAlone` true for
    * the engine, where it is that run's change), and one with a pre or post prompt
-   * runs as any other art-style run. The job records it in
+   * is accepted as an ordinary art-style run. The job records it in
    * `input_data.direction`.
    *
    * A custom style: `{ customStyle: "<text>" }` in place of `{ style }` gives
@@ -468,15 +459,13 @@ export interface VideoRemakeParams {
    */
   draft?: boolean
   /**
-   * Turn each person, pet and product role's photos into one clean reference
-   * picture before the video (extra credits, shown in `breakdown.references`;
-   * about a minute longer; falls back to your own photos if it fails).
-   * Default `true`.
+   * Prepare each person, pet and product role's pictures first (extra credits,
+   * shown in `breakdown.references`; about a minute longer; falls back to your
+   * own pictures for a role it could not prepare). Default `true`.
    */
   prepareReferences?: boolean
   /**
-   * Ignored: Nodaro sets how the clip is prepared, per engine. Accepted (no
-   * error) so older code keeps working.
+   * Ignored. Accepted (no error) so older code keeps working.
    * @deprecated leave it out.
    */
   faceMasking?: VideoRemakeFaceMasking
@@ -1027,13 +1016,11 @@ export interface VideoRemakeEstimate {
    * - `motion`: what the video holds (on Nodaro Pulse, what it costs);
    * - `motionExpected`: what the video is expected to be charged, never above
    *   `motion` (Nodaro Prism);
-   * - `privacy`: preparing the clip, when the engine's setting does. In both
-   *   totals when it always runs; outside both when it is the retry
+   * - `privacy`: a part of the run, for display. In both totals when it is
+   *   part of every run; in neither when it is the conditional second attempt
    *   (`privacyCredits`).
-   * - `prompt`: the prompt written for the run by a language model, when
-   *   Nodaro's setting for the engine does so (absent otherwise).
-   * - `referenceAudio`: preparing the clip's sound for the video model, when
-   *   Nodaro's setting for the engine runs that step (absent otherwise).
+   * - `prompt`, `referenceAudio`: further parts of the run, each named only
+   *   when it applies to the run (absent otherwise).
    *
    * `motion` and `motionExpected` are alternatives, so the parts sum to more
    * than either total: read `totalCredits` and `expectedCredits`, never the
@@ -1051,18 +1038,17 @@ export interface VideoRemakeEstimate {
     referenceAudio?: number
   } & Record<string, number>
   /**
-   * The extra credits charged only if the video model refuses the clip and
-   * the run is retried (Nodaro's setting for the engine decides whether it
-   * does). Not in `totalCredits` or `expectedCredits`; `run()` needs credits
-   * for both the hold and this (else 402).
+   * Credits charged only if the run needs a second attempt. In neither
+   * `totalCredits` nor `expectedCredits`; `run()` needs credits for both the
+   * hold and this (else 402 `insufficient_credits`).
    */
   privacyCredits?: number
   /** @deprecated read {@link privacyCredits} (an older server answered this name). */
   maskingCredits?: number
   /**
-   * `true` when the video is made at Auto length (every Nodaro Prism
-   * run): the final charge is expected to come out lower than `totalCredits`,
-   * at about `expectedCredits`. `false` on Nodaro Pulse.
+   * `true` when the final charge is expected to come out lower than
+   * `totalCredits`, at about `expectedCredits` (Nodaro Prism): the hold covers
+   * the longest video the run can make. `false` on Nodaro Pulse.
    */
   settlesLower: boolean
   /**
@@ -1157,7 +1143,7 @@ export interface VideoRemakeFullQualityEstimate {
   totalCredits: number
   /**
    * The parts of the quote, by name, for display only: `base` (the Full
-   * Quality job's own steps; an older server names it
+   * Quality run itself; an older server names it
    * `castSwap` instead: read `base`, else `castSwap`), and `motionHd` (a same
    * take: the 1080p render; an older server answers 0 when an earlier try of
    * this draft already finished that render, see {@link renderReused}) or
@@ -1203,11 +1189,10 @@ export interface VideoRemakeFullQualityResult {
  * - `draft_expired` (410): more than 7 days after the draft completed, or
  *   the draft can no longer be finished at Full Quality;
  * - `full_quality_pending` (409, `details.retryable: true`): not final — an
- *   earlier try's 1080p render of this draft is being reviewed, or has not
- *   started yet; try again later (once the review ends). The only refusal
- *   that ends on its own;
+ *   earlier try of this run's Full Quality is still in progress, or has not
+ *   started yet; try again later. The only refusal that ends on its own;
  * - `full_quality_unavailable` (409): final — nothing kept to re-render, no
- *   readable completion time, or the 1080p finalize refuses this draft; on
+ *   readable completion time, or this run cannot be finished at Full Quality; on
  *   the start only, also "failed too many times" (every try failed) or no
  *   try can be started for this run;
  * - `insufficient_credits` (402), or in a workspace `budget_exceeded`,
@@ -1250,8 +1235,7 @@ export type VideoRemakeFullQualityRefusalCode =
  * - `"precise"`: Nodaro's own apps run Precise on that engine and show no
  *   Style control; it changes no request: a direct run and quote take the
  *   request's `style`, as on `"user"`;
- * - `"flex"`: an admin forced it — every direct run and quote of that engine
- *   runs Flex (`style: "motion"`) whatever the request's `style` says; show
+ * - `"flex"`: every direct run and quote of that engine runs Flex (`style: "motion"`) whatever the request's `style` says; show
  *   no Style control.
  *
  * A trend run keeps its own trend's style.
@@ -1274,9 +1258,8 @@ export interface VideoRemakeStyleChoice {
   styleOnly?: Partial<Record<VideoRemakeEngine, boolean>>
   /**
    * Per engine, whether a Precise run (no `style`, or `"precise"`) takes an
-   * art style (`direction`), as a Flex run does. Nodaro may run such a request as
-   * a Flex run (see {@link VideoRemakeParams}'s `direction`), which this does not
-   * say; otherwise it is Precise's edit of the clip, drawn in the art style, and,
+   * art style (`direction`), as a Flex run does (see {@link VideoRemakeParams}'s
+   * `direction`); it is drawn in the art style, and,
    * where {@link VideoRemakeStyleChoice.preciseArtStyleAlone} is not true for the
    * engine, not on its own: a Precise run with nothing else to change is then refused.
    * Nodaro Pulse is always `false` (it takes no art style). Absent from
@@ -1286,9 +1269,8 @@ export interface VideoRemakeStyleChoice {
   preciseArtStyle?: Partial<Record<VideoRemakeEngine, boolean>>
   /**
    * Per engine, whether an art style (`direction`) alone is a Precise run's
-   * change there, so the run needs no role, reference or prompt. Nodaro may run
-   * such a request as a Flex run (see {@link VideoRemakeParams}'s `direction`), which
-   * this does not say. It answers
+   * change there, so the run needs no role, reference or prompt (see
+   * {@link VideoRemakeParams}'s `direction`). It answers
    * `false` until the engine takes such runs. Nodaro Pulse is always
    * `false` (it takes no art style). Absent from an older server, and an engine
    * missing from it: `false`.
@@ -1386,8 +1368,8 @@ export interface VideoRemakeStyleChoice {
   portion?: boolean
   /**
    * Whether a clip of 2 seconds or more is accepted here (a clip shorter
-   * than the engine's shortest output is lengthened, run and cut back, and
-   * priced at the lengthened length), instead of 4 seconds or more. One
+   * than the engine's shortest output is priced at that shortest length),
+   * instead of 4 seconds or more. One
    * answer for the deployment, `true` only where the deployment's engine has
    * it switched on and says so. Absent, or `false`: the clip must be 4–30 s;
    * the estimate stays the authority (a clip outside the range answers
@@ -1476,8 +1458,8 @@ export interface VideoRemakePartial {
 export interface VideoRemakeAdvanced {
   /**
    * Whether the Video Remake page shows `prepareReferences` and `prePrompt`
-   * under its Advanced options: `false` until Nodaro turns them on, one
-   * setting for the whole page, the same for every engine.
+   * under its Advanced options, and `false` where it does not: one answer for
+   * the whole page, the same for every engine.
    */
   show: boolean
 }
@@ -1656,14 +1638,14 @@ export class VideoRemakeResource {
    * Whether people choose a direct run's style, per engine
    * (`GET /v1/video-remake/style-choice`): `"user"` = show a Style control;
    * `"precise"` = Nodaro's own apps run Precise on that engine and hide the
-   * control, while a run's `style` is still taken as sent; `"flex"` = an admin
-   * forced Flex for the engine, so a run's `style` is overridden and the
+   * control, while a run's `style` is still taken as sent; `"flex"` = every
+   * direct run on the engine is Flex, so a run's `style` is overridden and the
    * control is best hidden. Its
    * `styleOnly` says, per engine, whether a Flex run with an art style and
    * nothing to swap restyles the whole clip there. Where it is not `true`
    * (absent, or an engine missing from it, included) on Nodaro Prism, an
-   * art style alone is refused, and one with a pre or post prompt runs as any
-   * other art-style run. Its `preciseArtStyle` says, per engine, whether a
+   * art style alone is refused, and one with a pre or post prompt is accepted
+   * as an ordinary art-style run. Its `preciseArtStyle` says, per engine, whether a
    * Precise run takes an art style there too, and its `preciseArtStyleAlone`
    * whether that art style alone is the run's change. Its `customStyle` says,
    * per engine, whether a run takes the style in your own words there
@@ -1685,8 +1667,7 @@ export class VideoRemakeResource {
   /**
    * Whether the Video Remake page shows its Advanced options
    * (`GET /v1/video-remake/advanced`): `show` is `true` where the page offers
-   * `prepareReferences` and `prePrompt`, and `false` until Nodaro turns them
-   * on. One answer for the whole page, whatever the engine, so an app built
+   * `prepareReferences` and `prePrompt`, and `false` where it does not. One answer for the whole page, whatever the engine, so an app built
    * on the SDK can show or hide the same options. It describes the page only:
    * {@link run} and {@link estimate} take both fields as sent, whatever it
    * answers.
