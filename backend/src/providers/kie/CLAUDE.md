@@ -597,19 +597,29 @@ registered in BOTH model maps under that id. The pure `buildMagi2Request`
   paths do. The route takes no frame, so a routed send is built with
   `framesAsReferences` (`seatMagi2Inputs`: a wired first / last frame joins the
   reference images, named in the prompt, by the rule frames follow beside
-  references), with every reference image converted to JPEG or PNG
-  (`magi2RoutedBody`, `AlternateRouteRun.routedBody` — asked only for a routed
-  send). Admission builds the request with the same builder
-  (`ee/billing/video-route-request.ts`), always at 1080p. The route judges an
-  input by its link's format, so the send and admission read ONE decision
-  (`magi-2-routed-media.ts`, `magi2RoutedSendConverts`): an image or audio clip
-  whose link names a format the send converts (WebP, HEIC, M4A, …) goes as a
-  copy of our own whatever its bytes (`ensureImageForProvider`'s `reencode`,
-  `prepareReferenceAudioUrls`' `convert`), and admission asks with a stand-in
-  link naming that copy's format; a format nothing converts (BMP, a WebM
-  reference video) is still refused at admission. The default request is
-  unchanged. MAGI-2 is not offered in Generate Video Pro (catalog
-  `gvpExcluded`).
+  references) (`magi2RoutedBody`, `AlternateRouteRun.routedBody` — asked only
+  for a routed send). Admission builds the request with the same builder
+  (`ee/billing/video-route-request.ts`), always at 1080p. Its media then follow
+  the route's format rule, as on every routed model (below). MAGI-2 is not
+  offered in Generate Video Pro (catalog `gvpExcluded`).
+- **Routed media formats, every model on the alternate route (MAGI-2, the
+  Seedance family):** the route judges an input by the format its LINK names —
+  images JPEG / PNG, audio WAV / MP3, videos MP4 / MOV — so the routed send and
+  admission read ONE decision (`routed-media.ts`, `routedSendConverts`). Every
+  lane here hands its request to the route through `takeRoute` in `video.ts`
+  (never `takeAlternateRoute` directly; `__tests__/routed-media-send.test.ts`),
+  which builds the routed body with `routedMediaBody`: every frame and
+  reference image as JPEG or PNG within the 2048 px cap, and an image or audio
+  clip whose link names a format the send converts (WebP, HEIC, M4A, AAC, OGG,
+  FLAC, …) as a copy of our own whatever its bytes (`ensureImageForProvider`'s
+  `reencode`, `prepareReferenceAudioUrls`' `convert`, which converts on any
+  model). Admission (`seatedLikeTheProvider`, which estimates read too) asks
+  with a stand-in link naming that copy's format (`routedAdmissionLink`); a
+  format nothing converts (BMP, a WebM reference video) is still refused at
+  admission. Reference videos and `output_format` go to the route exactly as
+  the default send prepares them (a Video Remake MOV is never re-encoded or
+  re-linked here). The default request is unchanged: Seedance 2.5 still takes
+  AAC and OGG there as they are.
 - **No content-filter parameter** in any of the three schemas, so no
   `safetyLevers`.
 - **References:** 10 images (JPG / PNG / WEBP, the shared size normalization),

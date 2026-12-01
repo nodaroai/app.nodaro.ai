@@ -3,7 +3,7 @@ import { SEEDANCE_LIP_SYNC_SECONDS, seedanceLipSyncResolution, tailExtendResolut
 import { isSeedanceExtendProvider } from "@nodaro/shared/models"
 import { SEEDANCE_DRAFT_RESOLUTION, getModel, isSeedanceDraftCapable } from "@nodaro/shared/model-catalog"
 import { buildMagi2Request } from "../../providers/kie/magi-2.js"
-import { magi2RoutedAdmissionLink } from "../../providers/kie/magi-2-routed-media.js"
+import { routedAdmissionLink, routedFrameAdmissionLink } from "../../providers/kie/routed-media.js"
 import { alternateRouteRequestOf } from "../../lib/alternate-route-request.js"
 import { KIE_VIDEO_MODELS, KIE_TEXT_TO_VIDEO_MODELS } from "../../providers/kie/models.js"
 import { tailRecipeSeconds, TAIL_RECIPES } from "../../lib/extend-recipe.js"
@@ -103,7 +103,12 @@ function soleResolutionOf(model: string): string | undefined {
  * seats them (`resolveSeedance2Inputs`, the one resolver it uses): with any
  * reference present the frames ride as reference images, so a lip-sync
  * (portrait + voice) or a voiced run is judged as the reference run it
- * really is, never as frames combined with references.
+ * really is, never as frames combined with references. Every frame, image and
+ * reference audio clip is then asked in the format the routed send gives it
+ * (`routedAdmissionLink`, the decision the send reads too: an M4A voice or a
+ * WebP frame as a stand-in naming its copy's format), so the route never
+ * refuses a format the send would have converted; reference videos (a Video
+ * Remake MOV included) are asked exactly as they are.
  *
  * MAGI-2 is asked as its ROUTED send is built ({@link seatedLikeMagi2Route}).
  */
@@ -131,11 +136,11 @@ export function seatedLikeTheProvider(req: PluginAlternateRouteRequest): PluginA
     ...rest,
     prompt: r.promptSuffix ? [req.prompt, r.promptSuffix].filter(Boolean).join("\n\n") : req.prompt,
     ...(aspectRatio !== undefined ? { aspectRatio } : {}),
-    referenceImageUrls: r.referenceImageUrls,
+    referenceImageUrls: r.referenceImageUrls.map((u, i) => routedAdmissionLink(u, "image", i)),
     referenceVideoUrls: r.referenceVideoUrls,
-    referenceAudioUrls: r.referenceAudioUrls,
-    ...(r.firstFrameUrl ? { firstFrameUrl: r.firstFrameUrl } : {}),
-    ...(r.lastFrameUrl ? { lastFrameUrl: r.lastFrameUrl } : {}),
+    referenceAudioUrls: r.referenceAudioUrls.map((u, i) => routedAdmissionLink(u, "audio", i)),
+    ...(r.firstFrameUrl ? { firstFrameUrl: routedFrameAdmissionLink(r.firstFrameUrl, "first") } : {}),
+    ...(r.lastFrameUrl ? { lastFrameUrl: routedFrameAdmissionLink(r.lastFrameUrl, "last") } : {}),
     // Measured lengths stay index-aligned only while the clip list is unchanged.
     ...(req.referenceVideoDurationsSec && r.referenceVideoUrls.length === req.referenceVideoUrls.length ? { referenceVideoDurationsSec: req.referenceVideoDurationsSec } : {}),
   }
@@ -151,7 +156,7 @@ export function seatedLikeTheProvider(req: PluginAlternateRouteRequest): PluginA
  * and priced here is what is sent: 1080p always, the snapped whole-second
  * length, the aspect ratio on the six the model takes, no frame. Every image
  * and reference audio clip is asked in the format the send gives it
- * (`magi2RoutedAdmissionLink`, the decision the send reads too): one the send
+ * (`routedAdmissionLink`, the decision the send reads too): one the send
  * converts (a WebP frame, an M4A clip) as a stand-in naming its copy's format,
  * so the route never refuses a format the send would have converted; reference
  * videos as they are. (One thing only the send knows: a reference run that
@@ -178,8 +183,8 @@ function seatedLikeMagi2Route(req: PluginAlternateRouteRequest): PluginAlternate
   return {
     ...rest,
     ...sent,
-    referenceImageUrls: sent.referenceImageUrls.map((u, i) => magi2RoutedAdmissionLink(u, "image", i)),
-    referenceAudioUrls: sent.referenceAudioUrls.map((u, i) => magi2RoutedAdmissionLink(u, "audio", i)),
+    referenceImageUrls: sent.referenceImageUrls.map((u, i) => routedAdmissionLink(u, "image", i)),
+    referenceAudioUrls: sent.referenceAudioUrls.map((u, i) => routedAdmissionLink(u, "audio", i)),
     service: req.service,
     kind: req.kind,
     ...(sent.durationSec !== undefined ? { outputSec: sent.durationSec } : {}),

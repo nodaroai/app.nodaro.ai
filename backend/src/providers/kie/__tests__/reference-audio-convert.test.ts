@@ -72,6 +72,27 @@ describe("reference audio conversion", () => {
     expect(m.probe).not.toHaveBeenCalled()
   })
 
+  it("a routed send converts on a model with no rule of its own (Seedance 2.5, 2.0): an M4A voice goes as an MP3 copy, an MP3 as it is, no length rule beyond the decode cap", async () => {
+    m.decode.mockResolvedValue({ overCap: false, samples: 2_205_000, seconds: 50 })
+    for (const model of ["seedance-2-5", "seedance-2", "seedance-2-mini"]) {
+      vi.clearAllMocks()
+      m.upload.mockResolvedValue("https://scratch.example.com/converted.mp3")
+      const sent = await prepareReferenceAudioUrls(model, [M4A, MP3], (u) => u === M4A)
+      expect(sent, model).toEqual(["https://scratch.example.com/converted.mp3", MP3])
+      expect(m.download, model).toHaveBeenCalledTimes(1)
+      expect(m.download.mock.calls[0]![0], model).toBe(M4A)
+      expect(m.upload, model).toHaveBeenCalledWith(expect.stringMatching(/converted\.mp3$/), "provider-audio-converted", "mp3", "audio/mpeg")
+      // The clip the caller keeps is neither probed nor fetched.
+      expect(m.probe, model).not.toHaveBeenCalled()
+    }
+  })
+
+  it("a routed clip on a model with no rule that cannot be decoded still fails the run, never sent as it came", async () => {
+    m.decode.mockResolvedValue(undefined)
+    await expect(prepareReferenceAudioUrls("seedance-2-5", [M4A], () => true)).rejects.toThrow(/Video generation failed/)
+    expect(m.upload).not.toHaveBeenCalled()
+  })
+
   it("a clip that cannot be decoded fails the run (sanitized), never sent as it came", async () => {
     m.probe.mockResolvedValue({ formatNames: ["ogg"] })
     m.decode.mockResolvedValue(undefined)

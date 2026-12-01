@@ -48,7 +48,7 @@ import { buildGrokVideo15Request } from "./grok-video-15.js"
 import { buildPixverseV6MaxRequest } from "./pixverse-v6-max.js"
 import { buildLtx25AudioRequest, buildLtx25Request } from "./ltx-2-5.js"
 import { buildMagi2Request, magi2CostUsd, magi2FrameAspect, magi2NamesShape } from "./magi-2.js"
-import { MAGI_2_ROUTED_IMAGE_FORMATS, magi2RoutedSendConverts } from "./magi-2-routed-media.js"
+import { ROUTED_IMAGE_FORMATS, routedMediaBody } from "./routed-media.js"
 import { kling4CostUsd } from "./kling4-cost.js"
 import { runRunwayTask, runAlephTask } from "./runway-client.js"
 import { runLumaModifyTask } from "./luma-client.js"
@@ -82,7 +82,7 @@ import { imageHasMetadata } from "../../lib/image-metadata.js"
 import { labelInputFailure, urlForLog, type InputStep } from "./input-label.js"
 import { pictureShapeSentence } from "./aspect-ratio-sentence.js"
 import { displayedSize, planImageSize } from "../../lib/image-min-size.js"
-import { takeAlternateRoute } from "../../lib/alternate-route.js"
+import { takeAlternateRoute, type AlternateRouteRun } from "../../lib/alternate-route.js"
 import { isRoutableVideoModel } from "../../lib/video-route-policy.js"
 import { join } from "node:path"
 import { longRenderPollAttempts } from "./long-render.js"
@@ -858,8 +858,8 @@ interface ImageConstraints {
    * Always send a copy of our own, re-encoded in an accepted format, even when
    * the file needs nothing (a JPEG or PNG keeps its format; anything else is
    * converted as usual): set when the receiver judges the file by its LINK and
-   * this link names a format it refuses (MAGI-2's routed send,
-   * `magi2RoutedSendConverts`).
+   * this link names a format it refuses (an alternate-route send, for every
+   * model it carries: `routedSendConverts` in `routed-media.ts`).
    */
   reencode?: boolean
 }
@@ -2469,46 +2469,56 @@ async function runLtx25(
   return { url: videoUrl, cost: tierCostUsd, ...(taskId && { kieTaskId: taskId }), ...(providerMs !== undefined && { providerMs }) }
 }
 
-/** The image formats a routed MAGI-2 send gives every reference image (`magi-2-routed-media.ts`). */
-const MAGI_2_ROUTED_IMAGES: Set<string> = new Set(MAGI_2_ROUTED_IMAGE_FORMATS)
+/** The image formats a routed send gives every image (`routed-media.ts`). */
+const ROUTED_IMAGES: Set<string> = new Set(ROUTED_IMAGE_FORMATS)
+
+/**
+ * Hand a prepared video request to the alternate route (lib/alternate-route.ts):
+ * the ONLY way a lane here calls `takeAlternateRoute` (held by
+ * `__tests__/routed-media-send.test.ts`). A ROUTED send is built from the
+ * lane's own routed body (`run.routedBody`, else its prepared body) with its
+ * media in the formats the route takes, for every model it carries, by the
+ * same decision admission asked the route with (`routed-media.ts`): every
+ * frame and reference image as JPEG or PNG within the default send's 2048 px
+ * cap, a copy of our own of any image or audio clip whose link names another
+ * format (an M4A voice, a WebP frame), and every reference video and
+ * `output_format` exactly as the default send has them (a Video Remake MOV is
+ * the clip it prepared, never re-encoded here). The default request — the
+ * legacy consult and a fallback — is never changed.
+ */
+function takeRoute(run: AlternateRouteRun): Promise<ProviderResult | null> {
+  const { routedBody } = run
+  return takeAlternateRoute({
+    ...run,
+    routedBody: async () => routedMediaBody(routedBody ? await routedBody() : run.body, {
+      image: (url, { label, reencode }) => ensureImageForProvider(url, run.provider, {
+        context: "Video generation",
+        acceptedFormats: ROUTED_IMAGES,
+        maxDimension: SEEDANCE_2_REF_MAX_DIMENSION,
+        inputLabel: label,
+        reencode,
+      }),
+      // Audio was converted by its bytes on the default body where the model has a rule; a clip
+      // whose link names another format (an M4A voice, an MP3 at a `.m4a` link) goes as an MP3 copy.
+      audio: (urls, converts) => prepareReferenceAudioUrls(run.provider, urls, converts),
+    }),
+  })
+}
 
 /**
  * The body a ROUTED MAGI-2 send is built from: the default builder's request
  * with frames seated as references (`framesAsReferences`) — the default body
  * itself when nothing moves (text, or references already wired, whose audio
- * was converted on it) — with its media in the formats the route takes, by the
- * decision admission asked the route with (`magi2RoutedSendConverts`): every
- * reference image (a frame that joined them is one) as JPEG or PNG, and a copy
- * of our own of any image or audio clip whose link names another format, even
- * when its bytes needed nothing (a JPEG at a `.webp` link).
+ * was converted on it). Its media are put in the route's formats by
+ * {@link takeRoute}, as on every routed send.
  */
 async function magi2RoutedBody(
-  modelKey: string,
   requestArgs: Omit<Parameters<typeof buildMagi2Request>[0], "framesAsReferences">,
   defaultTaskModel: string,
   defaultBody: Readonly<Record<string, unknown>>,
 ): Promise<Record<string, unknown>> {
   const routed = buildMagi2Request({ ...requestArgs, framesAsReferences: true })
-  const body = routed.model === defaultTaskModel ? { ...defaultBody } : routed.input
-  const images = body.reference_image_urls
-  if (Array.isArray(images) && images.length > 0) {
-    body.reference_image_urls = await Promise.all(
-      images.map((u, i) => ensureImageForProvider(String(u), modelKey, {
-        context: "Video generation",
-        acceptedFormats: MAGI_2_ROUTED_IMAGES,
-        maxDimension: SEEDANCE_2_REF_MAX_DIMENSION,
-        inputLabel: `reference image #${i + 1}`,
-        reencode: magi2RoutedSendConverts(String(u), "image"),
-      })),
-    )
-  }
-  // Audio was converted by its bytes on the default body; a clip kept there whose link names
-  // another format (an MP3 at a `.m4a` link) is converted again here, so its link is one the route takes.
-  const audio = body.reference_audio_urls
-  if (Array.isArray(audio) && audio.some((u) => magi2RoutedSendConverts(String(u), "audio"))) {
-    body.reference_audio_urls = await prepareReferenceAudioUrls(modelKey, audio.map(String), (u) => magi2RoutedSendConverts(u, "audio"))
-  }
-  return body
+  return routed.model === defaultTaskModel ? { ...defaultBody } : routed.input
 }
 
 /**
@@ -2522,7 +2532,7 @@ async function magi2RoutedBody(
  * container (MP4 / MOV), length and count were checked before the hold.
  *
  * The alternate route may run the prepared request instead (the send site,
- * as on the Seedance paths: `takeAlternateRoute`). A routed send is built as
+ * as on the Seedance paths: `takeRoute`). A routed send is built as
  * the route takes it — no frame: a wired frame joins the reference images
  * (`framesAsReferences`, the rule admission prices), and every image goes as
  * JPEG or PNG, frames and references alike — and only for a routed send
@@ -2583,12 +2593,12 @@ async function runMagi2(
   // A plugin's alternate route may run this request instead (lib/alternate-route.ts),
   // built as the route takes it (see above); null = send the default request, unchanged.
   warnIfRouteContextMissing(modelKey, reconcileOpts)
-  const alternate = await takeAlternateRoute({
+  const alternate = await takeRoute({
     provider: modelKey,
     taskModel: model,
     body: input,
     reconcileOpts,
-    routedBody: () => magi2RoutedBody(modelKey, requestArgs, model, input),
+    routedBody: () => magi2RoutedBody(requestArgs, model, input),
   })
   if (alternate) return alternate
   const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts)
@@ -3298,7 +3308,7 @@ export class KieVideoProvider
     // A plugin's alternate route may run this prepared request instead
     // (lib/alternate-route.ts); null = send it here, unchanged.
     warnIfRouteContextMissing(provider, reconcileOpts)
-    const alternate = await takeAlternateRoute({ provider, taskModel, body: input, reconcileOpts })
+    const alternate = await takeRoute({ provider, taskModel, body: input, reconcileOpts })
     if (alternate) return alternate
     const { resultJson, rawRecordInfo, taskId: kieTaskId, providerMs, sentInput } =
       await runVideoTaskWithSeedanceEditRetry(provider, taskModel, input, options, reconcileOpts)
@@ -3665,7 +3675,7 @@ export class KieVideoProvider
       : modelConfig.model
     // See the image-to-video path: an alternate route may run it instead.
     warnIfRouteContextMissing(provider, reconcileOpts)
-    const alternate = await takeAlternateRoute({ provider, taskModel: t2vTaskModel, body: input, reconcileOpts })
+    const alternate = await takeRoute({ provider, taskModel: t2vTaskModel, body: input, reconcileOpts })
     if (alternate) return alternate
     const { resultJson, taskId: kieTaskId, providerMs, rawRecordInfo } =
       await runVideoTaskWithSeedanceEditRetry(provider, t2vTaskModel, input, options, reconcileOpts)
