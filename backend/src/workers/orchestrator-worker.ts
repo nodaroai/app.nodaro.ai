@@ -24,6 +24,7 @@ import { Worker, DelayedError, type Job } from "bullmq"
 import IORedis from "ioredis"
 import { exposedVideoLinkNodeIds } from "../lib/exposed-text-caps.js"
 import { ugcPublishedGraph } from "../lib/ugc-composed-graph.js"
+import { leftOutChoiceRefusal } from "../lib/app-left-out-choice-refusal.js"
 import { prepareVideoLinksForRun } from "./orchestrator-video-links.js"
 import { loadExecutionVideoLinkFiles, mergeVideoLinkFiles, saveExecutionVideoLinkFiles } from "../lib/execution-video-link-files.js"
 import { config, hasCredits } from "../lib/config.js"
@@ -720,6 +721,8 @@ export async function processWorkflowExecution(job: Job<WorkflowExecutionJob>): 
       }
     }
 
+    // The app version's own settings, as published (its left-out choices), before anything strips them.
+    let appSnapshotSettings: unknown = null
     if (appVersionId) {
       const { data: appVersion, error: appError } = await supabase
         .from("published_apps")
@@ -742,6 +745,7 @@ export async function processWorkflowExecution(job: Job<WorkflowExecutionJob>): 
         edges: appVersion.snapshot_edges,
         settings: appVersion.snapshot_settings,
       }
+      appSnapshotSettings = appVersion.snapshot_settings
       ctx.workflowOwnerId = (appVersion.creator_id as string | null) ?? undefined
       isComponentRun = isComponentRun || appVersion.publish_type === "component"
     }
@@ -1038,6 +1042,18 @@ export async function processWorkflowExecution(job: Job<WorkflowExecutionJob>): 
         ? exposedVideoLinkNodeIds(workflowData.settings as Record<string, unknown> | null, nodes as unknown as Array<{ id?: string; type?: string }>)
         : "all",
     )
+
+    // A choice the app version left out at publish (its route refused it; the listed "up to" does not
+    // count it), made by this run's values — whichever lane started it: refused before any node runs,
+    // with the route's refusal (lib/app-left-out-choice-refusal.ts). The lanes refuse it up front too.
+    if (appVersionId) {
+      const leftOut = leftOutChoiceRefusal(nodes, appSnapshotSettings)
+      if (leftOut) {
+        console.warn(`[video-route] execution ${executionId} REFUSED — a choice the app left out at publish ("${leftOut.priceId}", ${leftOut.reason})`)
+        await failExecution(executionId, leftOut.message)
+        return
+      }
+    }
 
     // THE WALL for catalog curation (packages/prompts catalog-id-guard). This
     // is the one place every run passes with its graph in hand — eight

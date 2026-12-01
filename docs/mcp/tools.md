@@ -2192,7 +2192,10 @@ settings); `max_estimated_credits`, `max_per_minute_credits` and
 the app's user has (every exposed field, at the creator's restricted values
 where set). They appear only when they differ from "from", and are absent on an
 app published before the range existed until its next publish. `list_components`
-rows carry the same fields.
+rows carry the same fields. A choice a video model's route refused when the app was
+published (Auto length on a model whose route takes only set lengths) is not in the
+range: `run_app` and `retry_app_run` refuse a run that makes it with
+`route_cannot_take_request` and the route's `reason`, even if the route takes it later.
 
 `estimated_credits_is_estimate: true` marks a listed price that holds a metered
 LLM call's estimate (its model's typical call, charged its actual usage per

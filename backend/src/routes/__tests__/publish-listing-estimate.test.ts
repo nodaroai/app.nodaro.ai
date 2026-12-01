@@ -163,7 +163,7 @@ describe.each([true, false])("PREVIEW_STOP_RULE_ENABLED=%s: the price stored at 
     expect(row.estimated_credits).toBe(PREVIEW + FINAL)
     // The listing carries the app's exposed text inputs (speechTextCaps); this
     // fixture exposes none, so the map is empty.
-    expect(estimates.listing).toHaveBeenCalledWith(NODES, EDGES, { publishType: "app", speechTextCaps: {}, replaceableMediaNodeIds: new Set(), exposedListNodeIds: new Set(), snapshotSettings: expect.anything() })
+    expect(estimates.listing).toHaveBeenCalledWith(NODES, EDGES, { publishType: "app", speechTextCaps: {}, replaceableMediaNodeIds: new Set(), exposedListNodeIds: new Set(), snapshotSettings: expect.anything(), leaveOutRefusedChoices: true })
     expect(estimates.run).not.toHaveBeenCalled()
   })
 
@@ -189,7 +189,7 @@ describe.each([true, false])("PREVIEW_STOP_RULE_ENABLED=%s: the price stored at 
     })
     expect(res.statusCode).not.toBe(400)
     const row = insertInto("published_apps")
-    expect(estimates.listing).toHaveBeenCalledWith(NODES, EDGES, { publishType: "component", speechTextCaps: {}, replaceableMediaNodeIds: new Set(), exposedListNodeIds: new Set(), snapshotSettings: expect.anything() })
+    expect(estimates.listing).toHaveBeenCalledWith(NODES, EDGES, { publishType: "component", speechTextCaps: {}, replaceableMediaNodeIds: new Set(), exposedListNodeIds: new Set(), snapshotSettings: expect.anything(), leaveOutRefusedChoices: false })
     expect(row.base_estimated_credits).toBe(PREVIEW)
     expect(row.estimated_credits).toBe(PREVIEW)
   })
@@ -359,6 +359,33 @@ describe("a publish whose graph holds a video node its route cannot take", () =>
       error: { code: "route_cannot_take_request", reason, message: ROUTE_REFUSAL_MESSAGES[reason], identifier: "seedance-2-5:auto:720p" },
     })
     expect(writes.find((w) => w.table === table && w.op === "insert")).toBeUndefined()
+  })
+})
+
+// An app whose exposed choice the route refuses (Auto length on a routed model) publishes: the listing leaves
+// the choice out of its "up to" and the version stores it, for every run of it to refuse
+// (lib/app-left-out-choice-refusal.ts). A choice left out is the app's alone: a component's or a template's
+// publish asks for none, and a refusal of the saved settings still refuses (the block above).
+describe("an app publish with a choice its route refuses", () => {
+  const LEFT_OUT = {
+    fields: [{ nodeId: "tail", field: "duration", values: [-1, 8], model: false }],
+    choices: [{ values: [-1], reason: "size_or_length", identifier: "seedance-2-5:auto:720p" }],
+  }
+
+  it("stores the left-out choices with the version's settings, and lists the range without them", async () => {
+    serve({ workflows: { ...WORKFLOW, settings: { presentationSettings: { inputItems: [] } } } })
+    estimates.listing.mockResolvedValue({ preview: PREVIEW, final: FINAL, ceiling: { preview: PREVIEW + 10, final: FINAL }, leftOutChoices: LEFT_OUT })
+    await app.inject({ method: "POST", url: "/v1/apps/publish", headers: { "x-user-id": OWNER }, payload: { workflowId: WORKFLOW_ID, name: "Cut" } })
+    const row = insertInto("published_apps")
+    expect(row.snapshot_settings).toEqual({ presentationSettings: { inputItems: [] }, leftOutChoices: LEFT_OUT })
+    expect(row.max_estimated_credits).toBe(PREVIEW + 10 + FINAL)
+  })
+
+  it("a set a remix carried over is dropped when the listing leaves nothing out", async () => {
+    serve({ workflows: { ...WORKFLOW, settings: { presentationSettings: { inputItems: [] }, leftOutChoices: LEFT_OUT } } })
+    estimates.listing.mockResolvedValue({ preview: PREVIEW, final: FINAL, leftOutChoices: null })
+    await app.inject({ method: "POST", url: "/v1/apps/publish", headers: { "x-user-id": OWNER }, payload: { workflowId: WORKFLOW_ID, name: "Cut" } })
+    expect(insertInto("published_apps").snapshot_settings).toEqual({ presentationSettings: { inputItems: [] } })
   })
 })
 

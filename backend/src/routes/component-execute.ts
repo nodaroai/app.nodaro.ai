@@ -36,6 +36,7 @@ import { requireAppScope } from "../lib/scope-prehandler.js"
 import { completedJobColumns } from "../lib/job-status.js"
 import { TRASHED_JOB_COLUMN } from "../lib/public-job-data.js"
 import { componentWithheld } from "../lib/published-app-access.js"
+import { refuseIfLeftOutChoice } from "../lib/app-left-out-choice-refusal.js"
 
 
 const bodySchema = z.object({
@@ -324,6 +325,9 @@ export async function componentExecuteRoutes(app: FastifyInstance) {
     // request sets, exposed or not (lib/exposed-unit-field-check.ts); the orchestrator's merge refuses too.
     const unitRefusals = findUnitFieldOverrideRefusals((appRow.snapshot_nodes as ReadonlyArray<{ id: string; type?: string }> | null) ?? [], inputOverrides)
     if (unitRefusals.length > 0) return reply.status(400).send({ error: unitFieldOverrideErrorBody(unitRefusals) })
+    // A choice the version left out at publish (lib/app-left-out-choice-refusal.ts; a component's publish
+    // leaves none out today, so this answers only a version that holds some).
+    if (refuseIfLeftOutChoice(reply, appRow, inputOverrides as Record<string, Record<string, unknown>> | undefined, "POST /v1/component/execute")) return reply
 
     // A UGC Creator set to "My photo" that the run gives no photo: publishing stripped the author's
     // own, so the creator would stop the run after the script before it was paid for. Refused before

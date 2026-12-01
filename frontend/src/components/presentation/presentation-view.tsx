@@ -43,6 +43,7 @@ import { useAuth, refreshAuth, setAuthFromTokens } from "@/hooks/use-auth"
 import { useWorkflowStore, type PresentationViewMode, type PresentationSettings } from "@/hooks/use-workflow-store"
 import { useRepairedVideoStates } from "@/hooks/use-repaired-video"
 import { usePresentationStore } from "@/hooks/use-presentation-store"
+import { appFieldValueOf, appOfferedValues } from "@/lib/app-left-out-choices"
 import type { WorkflowNode, PresentationDisplay, GeneratedResult } from "@/types/nodes"
 import {
   getInputNodes,
@@ -259,6 +260,7 @@ export function PresentationView({ mode, isOwner, onRun, onCancel, onNewRun, new
   const presUpdateInput = usePresentationStore((s) => s.updateInputValue)
   const presEstimatedCost = usePresentationStore((s) => s.estimatedCost)
   const presPresentationSettings = usePresentationStore((s) => s.presentationSettings)
+  const leftOutChoices = usePresentationStore((s) => s.leftOutChoices)
 
   // Allow fullscreen mode to update run target locally (e.g. sub-workflow selector in app runner)
   const updatePresPresentationSettings = useCallback(
@@ -1403,7 +1405,8 @@ export function PresentationView({ mode, isOwner, onRun, onCancel, onNewRun, new
                   updateNodeData(item.nodeId, patch)
                 }
               }}
-              allowedValues={item.allowedValues}
+              // An app's choices left out at publish are not offered (lib/app-left-out-choices.ts).
+              allowedValues={isFullscreen ? appOfferedValues(leftOutChoices, item.nodeId, dataKey, item.allowedValues, appFieldValueOf(nodes, presInputValues)) : item.allowedValues}
               maxLength={item.maxLength}
               readOnly={inputsReadOnly ?? (isShareReadOnly || isRunning || isTerminal)}
               customLabel={customTitle}
@@ -1466,7 +1469,7 @@ export function PresentationView({ mode, isOwner, onRun, onCancel, onNewRun, new
           return null
       }
     },
-    [nodeMap, appClones.cloneNodeMap, renderInputCard, findFieldDef, isFullscreen, presInputValues, presUpdateInput, updateNodeData, inputsReadOnly, isShareReadOnly, isRunning, isTerminal, isEditing, inputItems, settings, updatePresentationSettings, t],
+    [nodeMap, appClones.cloneNodeMap, renderInputCard, findFieldDef, isFullscreen, presInputValues, presUpdateInput, updateNodeData, inputsReadOnly, isShareReadOnly, isRunning, isTerminal, isEditing, inputItems, settings, updatePresentationSettings, t, leftOutChoices, nodes],
   )
 
   // Render a single PresentationItem — dispatches by type for output side

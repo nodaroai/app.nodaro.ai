@@ -402,6 +402,19 @@ export { usecaseSentSettings, usecaseSettingTakesEmpty, usecaseSettingTakesNull,
 export { ugcGraphFeeds, type UgcGraphFeeds } from "./ugc-graph-feeds"
 export { APP_IMPLICIT_INPUT_TYPES, appInputItems, appInputNodeIds, presentationItemNodeIds } from "./app-inputs"
 export {
+  LEFT_OUT_CHOICES_SETTINGS_KEY,
+  leftOutChoiceInGraph,
+  leftOutChoiceOf,
+  leftOutFieldValues,
+  leftOutValueKey,
+  readLeftOutChoices,
+  withLeftOutChoices,
+  type LeftOutChoice,
+  type LeftOutChoiceField,
+  type LeftOutChoices,
+  type LeftOutValueOf,
+} from "./app-left-out-choices"
+export {
   SPEAKER_FRAMES_BARE_VIDEO_SOURCE_ID,
   SPEAKER_FRAMES_CREDIT_ID,
   SPEAKER_FRAMES_MAX_SOURCE_MS,

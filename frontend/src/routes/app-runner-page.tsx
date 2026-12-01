@@ -33,6 +33,7 @@ import { AppRenderReviewProvider } from "@/components/render/app-render-review"
 import { resolveViewMode } from "@/components/presentation/resolve-view-mode"
 import { useT } from "@/lib/i18n"
 import { useDocumentTitle } from "@/components/layout/page-title"
+import { readLeftOutChoices } from "@nodaro/render-rules"
 
 export default function AppRunnerPage() {
   const t = useT()
@@ -69,6 +70,7 @@ export default function AppRunnerPage() {
       edges: [],
       inputValues: {},
       listedPrice: null,
+      leftOutChoices: null,
       nodeStates: {},
       executionId: null,
       executionStatus: "idle",
@@ -101,6 +103,8 @@ export default function AppRunnerPage() {
       estimatedCostIsEstimate: app.estimatedCreditsIsEstimate === true,
       // The Run button lists the app run alone, its Render final part left out (review round F4).
       listedPrice: appRunListedPrice(app),
+      // The choices the app left out at publish: its cards do not offer them.
+      leftOutChoices: readLeftOutChoices(snapshotSettings),
       presentationSettings,
     })
   }, [app])

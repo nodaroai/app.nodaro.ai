@@ -39,6 +39,7 @@ import { CreditsService, DEPLOYMENT_OUT_OF_CREDITS } from "../ee/billing/credits
 import { findRestrictedPickerValue, flattenItems, type PickerCardRestrictions } from "@nodaro/shared/apps"
 import type { PresentationItem } from "@nodaro/shared/types"
 import { executeAppRun } from "../services/app-execution.js"
+import { refuseIfLeftOutChoice } from "../lib/app-left-out-choice-refusal.js"
 import { appRunStamp } from "../lib/app-run-stamp.js"
 import { appRunCreditsUsed } from "../lib/app-run-credits.js"
 import { shouldRefuseDegradedRunFor, personalPayer } from "../lib/billing-context.js"
@@ -515,6 +516,9 @@ export async function appRunnerRoutes(app: FastifyInstance) {
     if (inputRefusal) {
       return reply.status(400).send({ error: inputRefusal })
     }
+    // A choice this version left out at publish (its route refused it; the listed "up to" does not count
+    // it): refused with the route's refusal, before anything is written (lib/app-left-out-choice-refusal.ts).
+    if (refuseIfLeftOutChoice(reply, appRow, inputOverrides, "POST /v1/app/:slug/run")) return reply
 
     // Compute nodeIds if baked presentation settings target a specific route
     let nodeIds: string[] | undefined

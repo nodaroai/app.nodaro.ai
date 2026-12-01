@@ -13,6 +13,7 @@ import { useAuth, refreshAuth, setAuthFromTokens } from "@/hooks/use-auth"
 import { useAppRunnerStore } from "@/hooks/use-app-runner-store"
 import { useRepairedVideoStates } from "@/hooks/use-repaired-video"
 import { usePresentationStore } from "@/hooks/use-presentation-store"
+import { appFieldValueOf, appOfferedValues } from "@/lib/app-left-out-choices"
 import { useUserCredits, getCachedCredits, prefetchModelCredits, isModelUnpriced } from "@/ee/hooks/queries/use-credits-queries"
 import { useLiveRunFigure } from "@/hooks/use-live-run-estimate"
 import { useChosenRecordingLengths } from "@/hooks/use-chosen-recording-lengths"
@@ -114,6 +115,7 @@ export function MobileAppShell({
   const presEdges = usePresentationStore((s) => s.edges)
   const presNodeStates = useRepairedVideoStates(usePresentationStore((s) => s.nodeStates))
   const presInputValues = usePresentationStore((s) => s.inputValues)
+  const leftOutChoices = usePresentationStore((s) => s.leftOutChoices)
   const presUpdateInput = usePresentationStore((s) => s.updateInputValue)
   const presRun = usePresentationStore((s) => s.run)
   const presEstimatedCost = usePresentationStore((s) => s.estimatedCost)
@@ -531,7 +533,8 @@ export function MobileAppShell({
               onPatch={(patch) => {
                 for (const [k, v] of Object.entries(patchAsRunValues(patch))) presUpdateInput(item.nodeId, k, v)
               }}
-              allowedValues={item.allowedValues}
+              // The choices the app left out at publish are not offered (lib/app-left-out-choices.ts).
+              allowedValues={appOfferedValues(leftOutChoices, item.nodeId, dataKey, item.allowedValues, appFieldValueOf(presNodes, presInputValues))}
               maxLength={item.maxLength}
               readOnly={inputsReadOnly || isRunning}
               customLabel={customTitle}
@@ -558,7 +561,7 @@ export function MobileAppShell({
           return null
       }
     },
-    [nodeMap, appClones.cloneNodeMap, presNodes, presEdges, presInputValues, presUpdateInput, inputsReadOnly, isRunning, handleOpenMedia, setConfigNode, findFieldDef, settings.cardMeta, getInputSliceMap, getMergedDisplay],
+    [nodeMap, appClones.cloneNodeMap, presNodes, presEdges, presInputValues, presUpdateInput, inputsReadOnly, isRunning, handleOpenMedia, setConfigNode, findFieldDef, settings.cardMeta, getInputSliceMap, getMergedDisplay, leftOutChoices],
   )
 
   // ---- Media lightbox ----

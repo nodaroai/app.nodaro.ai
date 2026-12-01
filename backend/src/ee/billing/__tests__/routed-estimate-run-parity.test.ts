@@ -244,4 +244,27 @@ describe("a published listing's range on a routed model (publish and template pu
   it("the saved setting refused: refused as before", async () => {
     await expect(range([gv(-1)], [field("gv", "duration", [-1, 8])])).rejects.toEqual(refusal("size_or_length"))
   })
+
+  // An app's publish leaves such a choice out (decided: store + refuse): the range is over the choices the
+  // route takes, and the refused one comes back for the version to store and its runs to refuse.
+  const appRange = (nodes: SimpleNode[], items: unknown[]) =>
+    estimateWorkflowListingRange(nodes, [], { publishType: "app", replaceableMediaNodeIds: new Set(), snapshotSettings: { presentationSettings: { inputItems: items } }, leaveOutRefusedChoices: true })
+
+  it("an app's publish leaves Auto out: the range is over 8 and 12, and Auto is returned with the route's reason", async () => {
+    const r = await appRange([gv(8)], [field("gv", "duration", [-1, 8, 12])])
+    expect(r.floor).toEqual(await listing([gv(8)]))
+    expect(r.ceiling.preview).toBe((await listing([gv(12)])).preview)
+    expect(r.leftOut).toEqual({
+      fields: [{ nodeId: "gv", field: "duration", values: [-1, 8, 12], model: false }],
+      choices: [{ values: [-1], reason: "size_or_length", identifier: expect.any(String) }],
+    })
+  })
+
+  it("an app's publish whose saved setting is refused is still refused", async () => {
+    await expect(appRange([gv(-1)], [field("gv", "duration", [-1, 8])])).rejects.toEqual(refusal("size_or_length"))
+  })
+
+  it("every choice taken: nothing left out", async () => {
+    expect((await appRange([gv(8)], [field("gv", "duration", [8, 12])])).leftOut).toBeNull()
+  })
 })

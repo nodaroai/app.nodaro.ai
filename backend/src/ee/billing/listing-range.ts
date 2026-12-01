@@ -1,6 +1,8 @@
 import { canonicalExposedFieldKey } from "@nodaro/shared/apps"
 import { normalizeNodeModelParams } from "@nodaro/shared/nodes"
+import type { LeftOutChoice, LeftOutChoices } from "@nodaro/render-rules"
 import { extractAppInputSchema } from "../../lib/mcp/extract-app-inputs.js"
+import { isRouteCannotTakeRequestError } from "../../lib/video-route-refusal.js"
 import type { AppListingEstimate, EstimateNode } from "./credits.js"
 
 /**
@@ -27,6 +29,16 @@ import type { AppListingEstimate, EstimateNode } from "./credits.js"
  * Every part of the listing is maximized on its own (fixed, per minute, per
  * item), over every combination priced, and never below the saved settings:
  * the "up to" is an upper bound on what a run can be charged.
+ *
+ * A combination a model's video route refuses (`route_cannot_take_request`:
+ * Auto length on a model whose route takes only set lengths) refuses the
+ * listing, unless the caller leaves such choices out (`leaveOutRefused`, an
+ * app's publish): then it is not priced, and is returned in `leftOut` — a
+ * value for every field (a field the combination did not set at its saved
+ * value) and the route's refusal — for the app to store and refuse on every
+ * run (`@nodaro/render-rules` `app-left-out-choices.ts`). Only a combination
+ * that was priced can be left out: past the exhaustive bound, one the search
+ * never reached is neither priced nor stored, as before.
  */
 export const LISTING_RANGE_MAX_COMBINATIONS = 256
 
@@ -175,18 +187,38 @@ export async function listingCeiling(
   floor: AppListingEstimate,
   /** Prices a choice's graph — its UGC part included, asked through the seam for that graph. */
   price: (nodes: ReadonlyArray<EstimateNode>) => Promise<AppListingEstimate>,
-): Promise<AppListingEstimate> {
-  if (domains.length === 0) return floor
+  options: { readonly leaveOutRefused?: boolean } = {},
+): Promise<{ readonly ceiling: AppListingEstimate; readonly leftOut: LeftOutChoices | null }> {
+  if (domains.length === 0) return { ceiling: floor, leftOut: null }
   const priced: AppListingEstimate[] = [floor]
-  const evaluate = async (choice: Choice): Promise<AppListingEstimate> => {
-    const e = await price(applyChoice(nodes, domains, choice))
-    priced.push(e)
-    return e
+  const refused = new Map<string, LeftOutChoice>()
+  const savedValue = (d: ListingFieldDomain): unknown => {
+    const data = nodes.find((n) => n.id === d.nodeId)?.data as Record<string, unknown> | undefined
+    return data?.[d.field]
   }
+  /** The choice's price, or null when the route refuses it and the caller leaves such choices out. */
+  const evaluate = async (choice: Choice): Promise<AppListingEstimate | null> => {
+    try {
+      const e = await price(applyChoice(nodes, domains, choice))
+      priced.push(e)
+      return e
+    } catch (err) {
+      if (!options.leaveOutRefused || !isRouteCannotTakeRequestError(err)) throw err
+      const values = domains.map((d, i) => (choice.has(i) ? choice.get(i) : savedValue(d)))
+      refused.set(JSON.stringify(values), { values, reason: err.reason, identifier: err.priceId })
+      return null
+    }
+  }
+  const result = () => ({
+    ceiling: partwiseMax(priced),
+    leftOut: refused.size > 0
+      ? { fields: domains.map((d) => ({ nodeId: d.nodeId, field: d.field, values: d.values, model: d.model })), choices: [...refused.values()] }
+      : null,
+  })
   const all = domains.map((_, i) => i)
   if (product(domains.map((d) => d.values.length)) <= LISTING_RANGE_MAX_COMBINATIONS) {
     for (const choice of combinations(domains, all)) await evaluate(choice)
-    return partwiseMax(priced)
+    return result()
   }
   // Per model combination (all of them while they fit, else the model fields
   // greedily too), every other field at its priciest value given the picks so far.
@@ -201,12 +233,15 @@ export async function listingCeiling(
     for (const i of greedyIdx) {
       let best: { value: unknown; w: number } | undefined
       for (const value of domains[i]!.values) {
-        const w = weight(await evaluate(new Map(picks).set(i, value)))
+        const e = await evaluate(new Map(picks).set(i, value))
+        // A refused value is left out: never the pick the next fields are priced beside.
+        if (!e) continue
+        const w = weight(e)
         if (!best || w > best.w) best = { value, w }
       }
-      picks.set(i, best!.value)
+      if (best) picks.set(i, best.value)
     }
     await evaluate(picks)
   }
-  return partwiseMax(priced)
+  return result()
 }

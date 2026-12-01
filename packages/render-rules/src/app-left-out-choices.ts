@@ -1,0 +1,132 @@
+/**
+ * The choices a published app leaves out: combinations of its exposed fields that the video route of a
+ * model in it refused when the app was published. The publish goes ahead without them: they are left out
+ * of the listed "up to", stored with the version (in its `snapshot_settings`, under
+ * {@link LEFT_OUT_CHOICES_SETTINGS_KEY}), and every run of that version that makes one of them is refused
+ * with the refusal the route gave, whatever the route takes by then, so no run is charged above the range
+ * the app lists. The app's own screens do not offer them.
+ *
+ * ONE reading, shared by the server (every app run lane, and the orchestrator for every app run) and the
+ * app screens (which values a field offers): a run makes a left-out choice when each field of one stored
+ * combination holds that combination's value, compared as the listing enumerated it (a value's text; an
+ * unset field reads as empty).
+ */
+
+/** Where a published version's left-out choices are kept, in its `snapshot_settings`. */
+export const LEFT_OUT_CHOICES_SETTINGS_KEY = "leftOutChoices"
+
+/** An exposed field the listing enumerated: the node and the node-data key a choice writes, and every value it takes. */
+export interface LeftOutChoiceField {
+  readonly nodeId: string
+  readonly field: string
+  readonly values: ReadonlyArray<unknown>
+  /** A field that names the node's model (it decides what the others take). */
+  readonly model: boolean
+}
+
+/** One refused combination: a value for every field, in the order of `fields`, and the route's refusal. */
+export interface LeftOutChoice {
+  readonly values: ReadonlyArray<unknown>
+  /** The route refusal's reason (`route_cannot_take_request`'s `reason`). */
+  readonly reason: string
+  /** The price id the refused request was priced under. */
+  readonly identifier: string
+}
+
+export interface LeftOutChoices {
+  readonly fields: ReadonlyArray<LeftOutChoiceField>
+  readonly choices: ReadonlyArray<LeftOutChoice>
+}
+
+/** A value as the comparison reads it: its text; unset (undefined, null, "") reads as empty. */
+export function leftOutValueKey(value: unknown): string {
+  if (value === undefined || value === null) return ""
+  if (typeof value === "object") return JSON.stringify(value)
+  return String(value)
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v)
+
+/** A version's left-out choices, read from its `snapshot_settings`; null when it has none (or holds none that reads). */
+export function readLeftOutChoices(settings: unknown): LeftOutChoices | null {
+  if (!isRecord(settings)) return null
+  const raw = settings[LEFT_OUT_CHOICES_SETTINGS_KEY]
+  if (!isRecord(raw) || !Array.isArray(raw.fields) || !Array.isArray(raw.choices)) return null
+  const fields: LeftOutChoiceField[] = []
+  for (const f of raw.fields) {
+    if (!isRecord(f) || typeof f.nodeId !== "string" || typeof f.field !== "string") return null
+    fields.push({ nodeId: f.nodeId, field: f.field, values: Array.isArray(f.values) ? f.values : [], model: f.model === true })
+  }
+  const choices: LeftOutChoice[] = []
+  for (const c of raw.choices) {
+    if (!isRecord(c) || !Array.isArray(c.values) || c.values.length !== fields.length) return null
+    choices.push({ values: c.values, reason: typeof c.reason === "string" ? c.reason : "other", identifier: typeof c.identifier === "string" ? c.identifier : "" })
+  }
+  return choices.length > 0 ? { fields, choices } : null
+}
+
+/** `settings` with `leftOut` stored (or the key removed when there is none). Never mutates. */
+export function withLeftOutChoices(settings: Record<string, unknown> | null | undefined, leftOut: LeftOutChoices | null | undefined): Record<string, unknown> {
+  const rest: Record<string, unknown> = { ...(settings ?? {}) }
+  delete rest[LEFT_OUT_CHOICES_SETTINGS_KEY]
+  return leftOut && leftOut.choices.length > 0 ? { ...rest, [LEFT_OUT_CHOICES_SETTINGS_KEY]: leftOut } : rest
+}
+
+/** Reads a field's current value: the node's data with the run's values on it. */
+export type LeftOutValueOf = (nodeId: string, field: string) => unknown
+
+/** The stored combination the current values make, or null when they make none. */
+export function leftOutChoiceOf(leftOut: LeftOutChoices | null | undefined, valueOf: LeftOutValueOf): LeftOutChoice | null {
+  if (!leftOut) return null
+  const current = leftOut.fields.map((f) => leftOutValueKey(valueOf(f.nodeId, f.field)))
+  return leftOut.choices.find((c) => c.values.every((v, i) => leftOutValueKey(v) === current[i])) ?? null
+}
+
+/** {@link leftOutChoiceOf} over a graph whose nodes carry the run's values. */
+export function leftOutChoiceInGraph(
+  leftOut: LeftOutChoices | null | undefined,
+  nodes: ReadonlyArray<{ readonly id?: string; readonly data?: unknown }>,
+): LeftOutChoice | null {
+  if (!leftOut) return null
+  const byId = new Map(nodes.map((n) => [n.id, isRecord(n.data) ? n.data : {}]))
+  return leftOutChoiceOf(leftOut, (nodeId, field) => byId.get(nodeId)?.[field])
+}
+
+/**
+ * The values (as {@link leftOutValueKey} reads them) one field of an app's screen does not offer, given the
+ * other fields' current values: each value that, with the others where they are, makes a left-out choice.
+ * A field that names a model leaves out only a model no combination of the other fields can run (the user
+ * picks the model first; the other fields then leave out what that model refuses), so a model is never
+ * hidden by a length or a size the user has yet to change.
+ */
+export function leftOutFieldValues(
+  leftOut: LeftOutChoices | null | undefined,
+  nodeId: string,
+  field: string,
+  valueOf: LeftOutValueOf,
+): ReadonlySet<string> {
+  const out = new Set<string>()
+  if (!leftOut) return out
+  const at = leftOut.fields.findIndex((f) => f.nodeId === nodeId && f.field === field)
+  if (at < 0) return out
+  const target = leftOut.fields[at]!
+  if (target.model) {
+    // Every combination of the other fields' values, refused with this one.
+    const others = leftOut.fields.filter((_, i) => i !== at)
+    const needed = others.reduce((n, f) => n * Math.max(1, new Set(f.values.map(leftOutValueKey)).size), 1)
+    for (const value of new Set(target.values.map(leftOutValueKey))) {
+      const refused = new Set(
+        leftOut.choices
+          .filter((c) => leftOutValueKey(c.values[at]) === value)
+          .map((c) => JSON.stringify(c.values.filter((_, i) => i !== at).map(leftOutValueKey))),
+      )
+      if (refused.size >= needed) out.add(value)
+    }
+    return out
+  }
+  const current = leftOut.fields.map((f) => leftOutValueKey(valueOf(f.nodeId, f.field)))
+  for (const c of leftOut.choices) {
+    if (c.values.every((v, i) => i === at || leftOutValueKey(v) === current[i])) out.add(leftOutValueKey(c.values[at]))
+  }
+  return out
+}
