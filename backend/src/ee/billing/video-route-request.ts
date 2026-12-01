@@ -110,10 +110,12 @@ function soleResolutionOf(model: string): string | undefined {
  * refuses a format the send would have converted; reference videos (a Video
  * Remake MOV included) are asked exactly as they are.
  *
- * MAGI-2 is asked as its ROUTED send is built ({@link seatedLikeMagi2Route}).
+ * MAGI-2 is asked as its ROUTED send is built ({@link seatedLikeMagi2Route}),
+ * at the shape its frame was measured at when the caller measured it
+ * (`frameAspectRatio`, `probeMagi2FrameAspect`).
  */
-export function seatedLikeTheProvider(req: PluginAlternateRouteRequest): PluginAlternateRouteRequest {
-  if (isMagi2Provider(req.model)) return seatedLikeMagi2Route(req)
+export function seatedLikeTheProvider(req: PluginAlternateRouteRequest, opts: { readonly frameAspectRatio?: string } = {}): PluginAlternateRouteRequest {
+  if (isMagi2Provider(req.model)) return seatedLikeMagi2Route(req, opts.frameAspectRatio)
   const limits = { ...SEEDANCE_2_REF_LIMITS, ...(VIDEO_REF_LIMITS_BY_PROVIDER[req.model] ?? {}) }
   const r = resolveSeedance2Inputs({
     prompt: req.prompt,
@@ -159,15 +161,17 @@ export function seatedLikeTheProvider(req: PluginAlternateRouteRequest): PluginA
  * (`routedAdmissionLink`, the decision the send reads too): one the send
  * converts (a WebP frame, an M4A clip) as a stand-in naming its copy's format,
  * so the route never refuses a format the send would have converted; reference
- * videos as they are. (One thing only the send knows: a reference run that
- * names no shape follows its frame's measured shape there; here it is the 16:9
- * default. The price does not depend on it.)
+ * videos as they are. A run that names no shape follows its frame's measured
+ * shape (`frameAspectRatio`, measured by admission with the send's own call,
+ * `probeMagi2FrameAspect`); a run estimate measures nothing and asks the 16:9
+ * default — the price does not depend on it.
  */
-function seatedLikeMagi2Route(req: PluginAlternateRouteRequest): PluginAlternateRouteRequest {
+function seatedLikeMagi2Route(req: PluginAlternateRouteRequest, frameAspectRatio: string | undefined): PluginAlternateRouteRequest {
   const { input } = buildMagi2Request({
     prompt: req.prompt,
     durationSec: pricedOutputDurationSec(req.model, req.durationSec),
     aspectRatio: req.aspectRatio,
+    frameAspectRatio,
     startFrameUrl: req.firstFrameUrl,
     endFrameUrl: req.lastFrameUrl,
     referenceImageUrls: req.referenceImageUrls,

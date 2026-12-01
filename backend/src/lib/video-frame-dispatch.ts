@@ -114,7 +114,12 @@ export async function applyFrameFitAndDelivery(input: FrameDispatchInput): Promi
     imageUrl: undefined,
     endFrameUrl: undefined,
     prompt,
-    options: { ...options, referenceImageUrls: [...plan.referenceImageUrls] },
+    options: {
+      ...options,
+      referenceImageUrls: [...plan.referenceImageUrls],
+      // Which references were the frames: a model whose clip follows its frame's shape (MAGI-2) still reads it.
+      deliveredFrameUrls: { ...(imageUrl ? { start: imageUrl } : {}), ...(endFrameUrl ? { end: endFrameUrl } : {}) },
+    },
     applied: fitted.applied,
     delivery: plan.delivery,
   }

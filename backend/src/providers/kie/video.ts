@@ -47,7 +47,8 @@ import { buildKling4Request, kling4PollAttempts } from "./kling4.js"
 import { buildGrokVideo15Request } from "./grok-video-15.js"
 import { buildPixverseV6MaxRequest } from "./pixverse-v6-max.js"
 import { buildLtx25AudioRequest, buildLtx25Request } from "./ltx-2-5.js"
-import { buildMagi2Request, magi2CostUsd, magi2FrameAspect, magi2NamesShape } from "./magi-2.js"
+import { buildMagi2Request, magi2CostUsd } from "./magi-2.js"
+import { probeMagi2FrameAspect } from "./magi-2-frame-aspect.js"
 import { ROUTED_IMAGE_FORMATS, routedMediaBody } from "./routed-media.js"
 import { kling4CostUsd } from "./kling4-cost.js"
 import { runRunwayTask, runAlephTask } from "./runway-client.js"
@@ -2573,14 +2574,12 @@ async function runMagi2(
   }
   const normalizedOptions = await normalizeReferenceImages(modelKey, options)
   // A reference run needs an aspect ratio. When the request names none and a
-  // frame is wired, the clip follows the frame's shape (decided 2026-11-27).
-  // A frame that cannot be measured leaves the 16:9 default; it never fails the run.
-  const frameUrl = startFrameUrl ?? endFrameUrl
-  let frameAspectRatio: string | undefined
-  if (frameUrl && !magi2NamesShape(aspectRatioValue)) {
-    const size = await probeImageSource(frameUrl).then((probe) => probe.size, () => undefined)
-    frameAspectRatio = magi2FrameAspect(size?.width, size?.height)
-  }
+  // frame is wired, the clip follows the frame's shape (decided 2026-11-27) —
+  // also a frame the dispatch step moved into the references (a "reference"
+  // delivery, `deliveredFrameUrls`). A frame that cannot be measured leaves the
+  // 16:9 default; it never fails the run.
+  const delivered = options?.deliveredFrameUrls
+  const frameAspectRatio = await probeMagi2FrameAspect(startFrameUrl ?? endFrameUrl ?? delivered?.start ?? delivered?.end, aspectRatioValue)
   const requestArgs = {
     prompt: prompt ?? "",
     durationSec: snapped,

@@ -192,6 +192,10 @@ export interface ProviderOptions {
   // Absent = the platform defaults (`resolution`, `auto`).
   frameFit?: FrameFit
   frameDelivery?: FrameDelivery
+  // Set by that dispatch step only, never by a caller: the start/end frames it
+  // moved into `referenceImageUrls` (a "reference" delivery), so a model whose
+  // clip follows its frame's shape can still read it. Only MAGI-2 reads it.
+  deliveredFrameUrls?: { start?: string; end?: string }
   videoTrimStart?: number  // Gemini Omni V2V: source-clip trim start (seconds)
   videoTrimEnd?: number    // Gemini Omni V2V: source-clip trim end (seconds, ends-start ≤ 10; ≤ 15 on Flash 1.2)
   // Seedance 2.5 ONLY: request the `mov` container (H.264 yuv444p + PCM)
