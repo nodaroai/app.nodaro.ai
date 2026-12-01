@@ -12154,6 +12154,8 @@ export const ko: ChromeDict = {
   "apiErr.unexpectedResponse": "{context}: 서버에서 예상치 못한 응답을 반환했습니다. 다시 시도하세요.",
   "apiErr.reason.signIn": "로그인이 만료되었습니다. 다시 로그인하세요.",
   "apiErr.reason.accessBlocked": "접근이 차단되었습니다.",
+  "apiErr.reason.purchaseLocked": "현재 이 계정에서는 구매가 일시 중지되어 있습니다. 나중에 다시 시도하거나 고객 지원에 문의하세요.",
+  "apiErr.reason.spendingPaused": "현재 이 계정은 일시 중지되어 있습니다. 나중에 다시 시도하거나 고객 지원에 문의하세요.",
   "apiErr.reason.forbidden": "이 작업을 수행할 권한이 없습니다.",
   "apiErr.reason.relightTooManyFrames": "동영상의 프레임이 너무 많습니다. 최대 240프레임까지 지원합니다. 먼저 잘라 주세요.",
   "apiErr.reason.relightSourceTooLarge": "동영상 화면이 너무 큽니다. 더 낮은 해상도를 사용하세요.",

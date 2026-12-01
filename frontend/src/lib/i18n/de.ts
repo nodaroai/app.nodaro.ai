@@ -12154,6 +12154,8 @@ export const de: ChromeDict = {
   "apiErr.unexpectedResponse": "{context} – der Server hat eine unerwartete Antwort zurückgegeben. Bitte versuche es erneut.",
   "apiErr.reason.signIn": "Deine Anmeldung ist abgelaufen. Melde dich erneut an.",
   "apiErr.reason.accessBlocked": "Der Zugriff wurde gesperrt.",
+  "apiErr.reason.purchaseLocked": "Käufe sind für dieses Konto derzeit pausiert. Versuche es später erneut oder wende dich an den Support.",
+  "apiErr.reason.spendingPaused": "Dein Konto ist derzeit pausiert. Versuche es später erneut oder wende dich an den Support.",
   "apiErr.reason.forbidden": "Du hast keine Berechtigung dafür.",
   "apiErr.reason.relightTooManyFrames": "Das Video hat zu viele Frames: Unterstützt werden bis zu 240. Kürze es zuerst.",
   "apiErr.reason.relightSourceTooLarge": "Das Bild des Videos ist zu groß. Verwende eine niedrigere Auflösung.",

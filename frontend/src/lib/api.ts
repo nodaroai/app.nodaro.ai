@@ -58,6 +58,7 @@ import { runtimeApiUrl } from "@/lib/runtime-config"
 import { tx, type MessageKey } from "@/lib/i18n"
 import { usecaseBody, usecaseLabelVars, type UseCaseApiParams } from "@/lib/use-case-request-body"
 import { SAVED_VOICE_REASON_KEY_BY_CODE, TOPIC_REASON_KEY_BY_CODE, apiErrorMessage, refusalMessage, rewordApiError } from "@/lib/api-error-copy"
+import { PURCHASE_LOCKED_ERROR } from "@/lib/purchase-refusal"
 import { continuationRefusalOf } from "@/lib/run-workflow-errors"
 import { dispatchConsentRequired } from "@/lib/consent-required-event"
 import { dispatchAccessBlocked } from "@/lib/access-blocked-event"
@@ -255,6 +256,32 @@ export class AccessBlockedError extends Error {
     super(message)
     this.name = "AccessBlockedError"
   }
+}
+
+/**
+ * Purchases are paused on this account for now (`403 purchase_locked`): a
+ * checkout, a credit load, a plan upgrade or the billing portal was refused.
+ * It ends by itself, so the message is shown and nothing is retried.
+ */
+export class PurchaseLockedError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = PURCHASE_LOCKED_ERROR
+  }
+}
+
+/**
+ * The error for a refused billing call. These routes answer either a bare
+ * sentence (`{ error: "…" }`) or a coded refusal (`{ error: { code, message } }`);
+ * both become the message on screen, and a paused account its own error type.
+ */
+function billingRefusalError(body: unknown, fallbackKey: MessageKey): Error {
+  const raw = body && typeof body === "object" ? (body as { error?: unknown }).error : undefined
+  const envelope = raw && typeof raw === "object" ? (raw as { code?: unknown; message?: unknown }) : null
+  const serverMessage = typeof raw === "string" ? raw : typeof envelope?.message === "string" ? envelope.message : undefined
+  const code = typeof envelope?.code === "string" ? envelope.code : undefined
+  const message = apiErrorMessage({ code, serverMessage, fallbackKey })
+  return code === "purchase_locked" ? new PurchaseLockedError(message) : new Error(message)
 }
 
 /** One Webhook Output that cannot send in front of strangers — the 409 `credential_unbound` detail row. */
@@ -8160,7 +8187,12 @@ export async function getManageSubscriptionUrl(userId: string): Promise<string |
     headers: { "Content-Type": "application/json", ...await getAuthHeaders() },
     body: JSON.stringify({ userId }),
   })
-  if (!res.ok) return null
+  if (!res.ok) {
+    // A paused account is told so in its own words; any other refusal stays "no portal".
+    const refusal = billingRefusalError(await res.json().catch(() => null), "billing.portalFailed")
+    if (refusal instanceof PurchaseLockedError) throw refusal
+    return null
+  }
   const json = await res.json()
   return json.data?.url ?? json.url ?? null
 }
@@ -8195,6 +8227,7 @@ export async function changePlan(
     if (code === "plan_change_payment_required") {
       throw new PlanChangePaymentRequiredError(message, typeof envelope?.invoiceUrl === "string" ? envelope.invoiceUrl : null)
     }
+    if (code === "purchase_locked") throw new PurchaseLockedError(message)
     throw new Error(message)
   }
   const json = await res.json()
@@ -8215,10 +8248,7 @@ export async function createCheckoutSession(params: {
     headers: { "Content-Type": "application/json", ...await getAuthHeaders() },
     body: JSON.stringify(params),
   })
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}))
-    throw new Error(apiErrorMessage({ serverMessage: (err as Record<string, string>).error, fallbackKey: "apiErr.createCheckoutSession" }))
-  }
+  if (!res.ok) throw billingRefusalError(await res.json().catch(() => null), "apiErr.createCheckoutSession")
   const json = await res.json()
   return (json as Record<string, unknown>).data
     ? ((json as Record<string, unknown>).data as { url: string }).url
@@ -8238,10 +8268,7 @@ export async function createLoadSession(params: {
     headers: { "Content-Type": "application/json", ...await getAuthHeaders() },
     body: JSON.stringify(params),
   })
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}))
-    throw new Error(apiErrorMessage({ serverMessage: (err as Record<string, string>).error, fallbackKey: "apiErr.createLoadSession" }))
-  }
+  if (!res.ok) throw billingRefusalError(await res.json().catch(() => null), "apiErr.createLoadSession")
   const json = await res.json()
   return (json as { data: { url: string; credits: number } }).data
 }

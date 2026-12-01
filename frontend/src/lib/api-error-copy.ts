@@ -26,6 +26,8 @@ import { creditUnits, creditUnitLabel } from "@/lib/credit-units"
 const REASON_KEY_BY_CODE: Readonly<Record<string, MessageKey>> = {
   unauthorized: "apiErr.reason.signIn",
   access_blocked: "apiErr.reason.accessBlocked",
+  purchase_locked: "apiErr.reason.purchaseLocked",
+  spending_paused: "apiErr.reason.spendingPaused",
   forbidden: "apiErr.reason.forbidden",
   // Relight & Switch's own refusals (POST /v1/switchx and its quote): a clip it cannot take, a missing input.
   VIDEO_TOO_MANY_FRAMES: "apiErr.reason.relightTooManyFrames",

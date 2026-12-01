@@ -97,6 +97,7 @@ export default function AdminSettingsPage() {
   const [notifyCreditsDigestEnabled, setNotifyCreditsDigestEnabled] = useState(true)
   const [notifyCreditPurchasesEnabled, setNotifyCreditPurchasesEnabled] = useState(true)
   const [notifyAutoRechargeEnabled, setNotifyAutoRechargeEnabled] = useState(true)
+  const [notifyPurchaseLockEnabled, setNotifyPurchaseLockEnabled] = useState(true)
   const [notifyWeeklyEnabled, setNotifyWeeklyEnabled] = useState(true)
   const [notifyWeeklyLanguage, setNotifyWeeklyLanguage] = useState<"en" | "he">("he")
   const [notifySlackWebhookUrl, setNotifySlackWebhookUrl] = useState("")
@@ -141,6 +142,7 @@ export default function AdminSettingsPage() {
       setNotifyCreditsDigestEnabled(settings.notify_credits_digest_enabled ?? true)
       setNotifyCreditPurchasesEnabled(settings.notify_credit_purchases_enabled ?? true)
       setNotifyAutoRechargeEnabled(settings.notify_auto_recharge_enabled ?? true)
+      setNotifyPurchaseLockEnabled(settings.notify_purchase_lock_enabled ?? true)
       setNotifyWeeklyEnabled(settings.notify_weekly_summary_enabled ?? true)
       setNotifyWeeklyLanguage(settings.notify_weekly_summary_language ?? "he")
       setNotifySlackWebhookUrl(settings.notify_slack_webhook_url ?? "")
@@ -227,6 +229,7 @@ export default function AdminSettingsPage() {
     if (notifyCreditsDigestEnabled !== (settings?.notify_credits_digest_enabled ?? true)) updates.push({ key: "notify_credits_digest_enabled", value: notifyCreditsDigestEnabled })
     if (notifyCreditPurchasesEnabled !== (settings?.notify_credit_purchases_enabled ?? true)) updates.push({ key: "notify_credit_purchases_enabled", value: notifyCreditPurchasesEnabled })
     if (notifyAutoRechargeEnabled !== (settings?.notify_auto_recharge_enabled ?? true)) updates.push({ key: "notify_auto_recharge_enabled", value: notifyAutoRechargeEnabled })
+    if (notifyPurchaseLockEnabled !== (settings?.notify_purchase_lock_enabled ?? true)) updates.push({ key: "notify_purchase_lock_enabled", value: notifyPurchaseLockEnabled })
     if (notifyWeeklyEnabled !== (settings?.notify_weekly_summary_enabled ?? true)) updates.push({ key: "notify_weekly_summary_enabled", value: notifyWeeklyEnabled })
     if (notifyWeeklyLanguage !== (settings?.notify_weekly_summary_language ?? "he")) updates.push({ key: "notify_weekly_summary_language", value: notifyWeeklyLanguage })
     // The webhook may legitimately be cleared to "" (turns notifications off), so
@@ -293,6 +296,7 @@ export default function AdminSettingsPage() {
     notifyCreditsDigestEnabled !== (settings.notify_credits_digest_enabled ?? true) ||
     notifyCreditPurchasesEnabled !== (settings.notify_credit_purchases_enabled ?? true) ||
     notifyAutoRechargeEnabled !== (settings.notify_auto_recharge_enabled ?? true) ||
+    notifyPurchaseLockEnabled !== (settings.notify_purchase_lock_enabled ?? true) ||
     notifyWeeklyEnabled !== (settings.notify_weekly_summary_enabled ?? true) ||
     notifyWeeklyLanguage !== (settings.notify_weekly_summary_language ?? "he") ||
     notifySlackWebhookUrl.trim() !== (settings.notify_slack_webhook_url ?? "") ||
@@ -894,6 +898,16 @@ export default function AdminSettingsPage() {
               </p>
             </div>
             <Switch id="notify-auto-recharge" checked={notifyAutoRechargeEnabled} onCheckedChange={setNotifyAutoRechargeEnabled} />
+          </div>
+
+          <div className="mt-4 flex items-center justify-between">
+            <div className="pr-4">
+              <Label htmlFor="notify-purchase-lock">Purchase locks</Label>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                A locked account, and a linked account refused while it is locked
+              </p>
+            </div>
+            <Switch id="notify-purchase-lock" checked={notifyPurchaseLockEnabled} onCheckedChange={setNotifyPurchaseLockEnabled} />
           </div>
 
           <div className="mt-4 flex items-center justify-between">

@@ -9,6 +9,7 @@ import { warmLlmMeteredSchemaGate } from "./lib/llm-metered-schema-gate.js"
 import { registerNodaroCloudBillingProvider } from "./lib/billing-provider.js"
 import { loadOverlay } from "./lib/overlay/load.js"
 import { loadContentGuard } from "./lib/content-guard-load.js"
+import { loadPurchasePolicyIfCloud } from "./lib/purchase-policy-boot.js"
 import { registerRequestUserScope } from "./lib/request-user-scope.js"
 import { registerMainlinePromptPolicies } from "./lib/prompt-policies/index.js"
 import { useProviderSafetySettings } from "./lib/provider-safety.js"
@@ -252,6 +253,7 @@ import { adminNumbersKeysRoutes } from "./ee/routes/admin-numbers-keys.js"
 import { adminOrganizationViewRoutes } from "./ee/routes/admin-organization-view.js"
 import { adminWeeklyRoutes } from "./ee/routes/admin-weekly.js"
 import { adminAccessRoutes } from "./ee/routes/admin-access.js"
+import { adminPaymentChecksRoutes } from "./ee/routes/admin-payment-checks.js"
 import { adminRoutes } from "./ee/routes/admin.js"
 import { libraryRoutes } from "./routes/library.js"
 import { libraryFavoriteRoutes } from "./routes/library-favorite.js"
@@ -474,6 +476,7 @@ export async function buildApp() {
   // overlay fails to load.
   await loadOverlay()
   await loadContentGuard()
+  await loadPurchasePolicyIfCloud()
 
   // Mainline prompt policies run AFTER the overlay's (registration order):
   // the minor-age floor is a platform safety invariant, not deployment content.
@@ -846,6 +849,8 @@ export async function buildApp() {
   if (hasAdmin()) await app.register(adminUserDashboardRoutes)
   // The money parts of the per-user dashboard: Cloud only, like every credit route.
   if (hasAdmin() && hasCredits()) await app.register(adminUserMoneyRoutes)
+  // Admin → Payment checks: each purchase's path through the purchase-lock rules, and releasing a lock. Cloud only.
+  if (hasAdmin() && hasCredits()) await app.register(adminPaymentChecksRoutes)
   // The customer numbers, an organization's page, and what a person may ask for (ee/analytics).
   if (hasAdmin() && hasCredits() && !deploymentPayerActive()) await app.register(adminAnalyticsRoutes)
   if (hasAdmin() && hasCredits() && !deploymentPayerActive()) await app.register(adminOrganizationViewRoutes)

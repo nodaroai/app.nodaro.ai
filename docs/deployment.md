@@ -2985,6 +2985,36 @@ says which are connected:
 - **An administrator's assistant**: `POST /v1/admin/mcp`, with a numbers key made on
   Admin → Numbers, which opens nothing else. It does not need `MCP_ENABLED`.
 
+### Purchase locks (Cloud)
+
+An account whose payment attempts the deployment's purchase policy judges to
+be misuse is locked for buying for a while: new checkouts, credit loads, plan
+changes that are not a step down, the billing portal and automatic top-ups are
+refused (`403 purchase_locked`), the payment pages it had open are closed, and
+a plan change still waiting on its payment is cancelled. A member buying a pack
+for an organization is held the same way. The lock ends by itself. When the
+policy says so, runs that spend credits are refused too until the lock ends
+(`403 spending_paused`); the account still signs in and reads its work.
+
+- **The policy**: what locks an account, for how long, and which related
+  accounts a lock also holds are not part of this repository. They are loaded
+  at boot from the private plugin package's `purchase-policy` module. Without
+  it nothing is judged and nothing is locked, and the boot log says so.
+- **What it needs**: the Stripe webhook endpoint must send
+  `payment_intent.succeeded` and `payment_intent.payment_failed`. Renewals and
+  automatic top-ups are never counted as attempts. When an attempt cannot be
+  read or written (Stripe or the database is busy), the webhook answers 500
+  for that event so that Stripe sends it again; only an event less than six
+  hours old is asked for again.
+- **Where to read it**: Admin → Payment checks lists every purchase with the
+  path each attempt took through the policy, releases a lock and blocks an
+  account. A refund is made in Stripe: each purchase links to its payment
+  there.
+- **The team channel**: each lock is posted to the Slack webhook of Admin →
+  Settings → Notifications ("Purchase locks", on unless switched off).
+- **Staging**: a lock placed on one install never refuses a purchase on another
+  that shares its database.
+
 ### Plugin daemon host (Cloud)
 
 Some Cloud features hold a long-lived connection open on a user's behalf,

@@ -132,6 +132,8 @@ export const ENTRY_BY_LINK: readonly string[] = [
   // One user's dashboard, opened from the Users table (admin-only).
   "users/:id",
   "blocks",
+  // Payment checks — admin-only, Cloud: each purchase's path through the purchase-lock rules.
+  "payment-checks",
   "jobs",
   // One job on a page of its own, opened from the Jobs page (admin-only).
   "job/:id",

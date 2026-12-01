@@ -16,6 +16,7 @@
 import { hasCredits } from "./lib/config.js"
 import { loadOverlay } from "./lib/overlay/load.js"
 import { loadContentGuard } from "./lib/content-guard-load.js"
+import { loadPurchasePolicyIfCloud } from "./lib/purchase-policy-boot.js"
 import { initializeExternalWallet } from "./lib/external-wallet.js"
 import { registerMainlinePromptPolicies } from "./lib/prompt-policies/index.js"
 import { useProviderSafetySettings } from "./lib/provider-safety.js"
@@ -37,6 +38,7 @@ async function main() {
   // No-op + byte-identical when NODARO_OVERLAY_PACKAGE is unset.
   await loadOverlay()
   await loadContentGuard()
+  await loadPurchasePolicyIfCloud()
   await initializeExternalWallet(true)
 
   // Mainline prompt policies run AFTER the overlay's (registration order):

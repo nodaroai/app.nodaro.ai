@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useAuth } from "@/hooks/use-auth"
 import { hasCredits } from "@/lib/edition"
 import { getUserEarnings } from "@/lib/api"
+import { purchaseFailureMessage } from "@/lib/purchase-refusal"
 import { queryKeys } from "@/lib/query-keys"
 import { invalidateBalance } from "@/ee/lib/invalidate-balance"
 import { useUserCredits } from "@/ee/hooks/queries/use-credits-queries"
@@ -153,8 +154,8 @@ export default function BillingPage() {
       } else {
         toast.error(t("billing.portalUnavailable"))
       }
-    } catch {
-      toast.error(t("billing.portalFailed"))
+    } catch (err) {
+      toast.error(purchaseFailureMessage(err, t("billing.portalFailed")))
     }
   }
 

@@ -12154,6 +12154,8 @@ export const ja: ChromeDict = {
   "apiErr.unexpectedResponse": "{context}：サーバーから予期しない応答が返されました。もう一度お試しください。",
   "apiErr.reason.signIn": "ログインの有効期限が切れました。もう一度ログインしてください。",
   "apiErr.reason.accessBlocked": "アクセスはブロックされています。",
+  "apiErr.reason.purchaseLocked": "現在、このアカウントでの購入は一時停止されています。しばらくしてからもう一度お試しいただくか、サポートにお問い合わせください。",
+  "apiErr.reason.spendingPaused": "現在、このアカウントは一時停止されています。しばらくしてからもう一度お試しいただくか、サポートにお問い合わせください。",
   "apiErr.reason.forbidden": "この操作を行う権限がありません。",
   "apiErr.reason.relightTooManyFrames": "動画のフレーム数が多すぎます。対応しているのは 240 フレームまでです。先にトリミングしてください。",
   "apiErr.reason.relightSourceTooLarge": "動画の画面サイズが大きすぎます。解像度を下げてください。",

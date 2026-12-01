@@ -206,7 +206,9 @@ export async function processScheduledPost(job: Job<SocialPublishJobData>, token
       // So is a blocked account (lib/access-blocks.ts) — refused up front or
       // at the reservation, identically, until an admin lifts it.
       err instanceof AccountBlockedError ||
-      mapReserveError(err)?.code === "access_blocked"
+      mapReserveError(err)?.code === "access_blocked" ||
+      // And spending a purchase lock froze: refused identically until the lock ends.
+      mapReserveError(err)?.code === "spending_paused"
 
     if (definitive || isFinalJobAttempt(job)) {
       await updateRow(row.id, { status: "error", last_error: message })

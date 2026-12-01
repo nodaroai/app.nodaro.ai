@@ -2924,9 +2924,9 @@ export function buildToolkit(opts: BuildToolkitOptions = {}): PluginToolkit {
               const { createOrgPackCheckout } = await import("../../ee/billing/org-customer.js")
               return createOrgPackCheckout(orgId, actorUserId, packId)
             },
-            getOrgCustomerPortalUrl: async (orgId: string) => {
+            getOrgCustomerPortalUrl: async (orgId: string, actorUserId?: string) => {
               const { getOrgCustomerPortalUrl } = await import("../../ee/billing/org-customer.js")
-              return getOrgCustomerPortalUrl(orgId)
+              return getOrgCustomerPortalUrl(orgId, actorUserId)
             },
           },
         }

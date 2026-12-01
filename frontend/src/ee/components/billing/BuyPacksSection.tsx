@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { toast } from "sonner"
 import { startLoadCheckout } from "@/lib/checkout"
+import { purchaseFailureMessage } from "@/lib/purchase-refusal"
 import { creditsForLoadUsd, MIN_LOAD_USD, MAX_LOAD_USD } from "@/lib/pricing-data"
 import { creditUnits, creditUnitLabel } from "@/lib/credit-units"
 import { tx, useT } from "@/lib/i18n"
@@ -48,8 +49,8 @@ export function BuyPacksSection() {
     setLoadingId(id)
     try {
       await startLoadCheckout(usd)
-    } catch {
-      toast.error(tx("pricing.failedOpenCheckout"))
+    } catch (err) {
+      toast.error(purchaseFailureMessage(err, tx("pricing.failedOpenCheckout")))
     } finally {
       setLoadingId(null)
     }

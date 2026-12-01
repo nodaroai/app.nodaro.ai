@@ -48,6 +48,11 @@ describe("the admin menu", () => {
     expect(hrefs()).toEqual(expect.arrayContaining(["/admin/users", "/admin/numbers", "/admin/weekly"]))
   })
 
+  it("has the payment checks, where there are payments", async () => {
+    renderLayout()
+    expect(await screen.findByRole("link", { name: /Payment checks/ })).toHaveAttribute("href", "/admin/payment-checks")
+  })
+
   it("has neither where a deployment pays for everybody", async () => {
     h.payer = true
     renderLayout()

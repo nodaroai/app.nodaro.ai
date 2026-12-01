@@ -12154,6 +12154,8 @@ export const ptBR: ChromeDict = {
   "apiErr.unexpectedResponse": "{context} — o servidor retornou uma resposta inesperada. Tente novamente.",
   "apiErr.reason.signIn": "Seu login expirou. Entre novamente.",
   "apiErr.reason.accessBlocked": "O acesso foi bloqueado.",
+  "apiErr.reason.purchaseLocked": "As compras estão pausadas nesta conta por enquanto. Tente novamente mais tarde ou fale com o suporte.",
+  "apiErr.reason.spendingPaused": "Sua conta está pausada por enquanto. Tente novamente mais tarde ou fale com o suporte.",
   "apiErr.reason.forbidden": "Você não tem permissão para fazer isso.",
   "apiErr.reason.relightTooManyFrames": "O vídeo tem quadros demais: o limite é 240. Corte o vídeo primeiro.",
   "apiErr.reason.relightSourceTooLarge": "A imagem do vídeo é grande demais. Use uma resolução menor.",

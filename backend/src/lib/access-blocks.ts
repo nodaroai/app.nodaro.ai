@@ -9,6 +9,12 @@
  * so a suspension ends on time in every process, between reads too; a lift
  * reaches the other processes at their next read, as an unblock does.
  *
+ * A PURCHASE LOCK MAY FREEZE SPENDING (migration 897). An account whose lock
+ * freezes spending keeps signing in and reading, and reserves nothing until
+ * the lock ends or an admin releases it: the reserve sites' refusal below
+ * answers for it with its own code, `spending_paused`. Sign-in is never
+ * refused for it (`isUserBlocked` does not know of it).
+ *
  * WHY A SNAPSHOT AND NOT A PER-USER READ. A block is rare and the list is
  * short; the check is not. Loading the whole list every 30 s costs two queries
  * per process regardless of traffic, where a per-user read would cost one per
@@ -36,6 +42,7 @@ import { isMissingTableError } from "./postgrest-errors.js"
 import { compileCidrList, networkKey, type CidrMatcher } from "./ip-address.js"
 import { networkHash } from "./client-address.js"
 import { ReserveRpcError, mapReserveError, type MappedReserveError } from "./reserve-errors.js"
+import { getRuntimeEnv } from "./runtime-env.js"
 
 /** The one answer a blocked caller gets — account or network, deliberately the
  *  same: separate codes would tell a farmer which signal to change. */
@@ -65,6 +72,8 @@ interface Snapshot {
   suspendedUntil: ReadonlyMap<string, number>
   /** Quietly stopped accounts (migration 505): their jobs are accepted and never run. */
   quietUsers: ReadonlySet<string>
+  /** Accounts whose spending a purchase lock froze (migration 897), each with when the lock ends (ms). */
+  frozenUntil: ReadonlyMap<string, number>
   networkHashes: ReadonlySet<string>
   ranges: CidrMatcher
   /** False until the tables have been read once (missing schema, or no read yet). */
@@ -73,6 +82,17 @@ interface Snapshot {
 }
 
 const EMPTY_RANGES = compileCidrList([])
+
+/** The lists before any read has answered: nobody is blocked, stopped or frozen. */
+const NOTHING_BLOCKED = {
+  users: new Set<string>(),
+  suspendedUntil: new Map<string, number>(),
+  quietUsers: new Set<string>(),
+  frozenUntil: new Map<string, number>(),
+  networkHashes: new Set<string>(),
+  ranges: EMPTY_RANGES,
+  ready: false,
+} as const
 
 let snapshot: Snapshot | null = null
 let inflight: Promise<void> | null = null
@@ -195,6 +215,38 @@ async function readSuspensions(): Promise<Map<string, number>> {
   }
 }
 
+/**
+ * The spending freezes in force (migration 897): a purchase lock placed on an
+ * account that freezes spending refuses it until the lock ends or an admin
+ * releases it. Only this install's locks count, since staging and
+ * production share the accounts. Read on its own, like the suspensions: a
+ * database without the table yet has none, and must not fail the load.
+ */
+async function readSpendingFreezes(): Promise<Map<string, number>> {
+  try {
+    const rows = await readAll<{ user_id: string; expires_at: string }>((from, to) =>
+      supabase
+        .from("purchase_locks")
+        .select("user_id, expires_at")
+        .eq("runtime_env", getRuntimeEnv())
+        .eq("freeze_spending", true)
+        .is("released_at", null)
+        .gt("expires_at", new Date().toISOString())
+        .order("id")
+        .range(from, to),
+    )
+    const ends = new Map<string, number>()
+    for (const row of rows) {
+      const end = Date.parse(row.expires_at)
+      if (Number.isFinite(end) && end > (ends.get(row.user_id) ?? 0)) ends.set(row.user_id, end)
+    }
+    return ends
+  } catch (err) {
+    if (isMissingTableError(err as { code?: string | null })) return new Map()
+    throw err
+  }
+}
+
 /** The read, or a failure once LOAD_TIMEOUT_MS has passed without an answer. */
 function withinLoadTimeout<T>(work: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -210,11 +262,14 @@ function withinLoadTimeout<T>(work: Promise<T>): Promise<T> {
 
 async function load(): Promise<void> {
   try {
-    const [{ users, nets }, quiet, suspended] = await withinLoadTimeout(Promise.all([readLists(), readQuietStops(), readSuspensions()]))
+    const [{ users, nets }, quiet, suspended, frozen] = await withinLoadTimeout(
+      Promise.all([readLists(), readQuietStops(), readSuspensions(), readSpendingFreezes()]),
+    )
     snapshot = {
       users: new Set(users.map((u) => u.user_id)),
       suspendedUntil: suspended,
       quietUsers: new Set(quiet),
+      frozenUntil: frozen,
       networkHashes: new Set(nets.map((n) => n.network_hash).filter((h): h is string => typeof h === "string")),
       ranges: compileCidrList(nets.map((n) => n.cidr).filter((c): c is string => typeof c === "string")),
       ready: true,
@@ -224,7 +279,7 @@ async function load(): Promise<void> {
   } catch (err) {
     const missing = isMissingTableError(err as { code?: string | null })
     if (missing && !everLoaded) {
-      snapshot = { users: new Set(), suspendedUntil: new Map(), networkHashes: new Set(), quietUsers: new Set(), ranges: EMPTY_RANGES, ready: false, loadedAt: Date.now() }
+      snapshot = { ...NOTHING_BLOCKED, loadedAt: Date.now() }
       return
     }
     // Keep the last good list; try again soon. With none at all, nothing is
@@ -232,7 +287,7 @@ async function load(): Promise<void> {
     // anyway, and refusing every request on top of it would not help anyone.
     snapshot = snapshot
       ? { ...snapshot, loadedAt: Date.now() - REFRESH_MS + 5_000 }
-      : { users: new Set(), suspendedUntil: new Map(), networkHashes: new Set(), quietUsers: new Set(), ranges: EMPTY_RANGES, ready: false, loadedAt: Date.now() - NOT_READY_RETRY_MS + 5_000 }
+      : { ...NOTHING_BLOCKED, loadedAt: Date.now() - NOT_READY_RETRY_MS + 5_000 }
     if (Date.now() - lastWarnAt > 60_000) {
       lastWarnAt = Date.now()
       console.warn("[access-blocks] could not read the block lists:", (err as { message?: string })?.message ?? err)
@@ -342,12 +397,29 @@ export async function refuseBlockedReservation(userId: string | null | undefined
   if (await isUserBlocked(userId)) {
     throw new ReserveRpcError("ACCOUNT_BLOCKED", "ACCOUNT_BLOCKED: reservation refused for a blocked account")
   }
+  if (await isSpendingFrozen(userId)) {
+    throw new ReserveRpcError("SPENDING_PAUSED", "SPENDING_PAUSED: reservation refused while a purchase lock freezes spending")
+  }
 }
 
 /** The same refusal for the lanes that answer `{ ok: false }` instead of throwing. */
 export async function blockedReservationRefusal(userId: string | null | undefined): Promise<MappedReserveError | null> {
-  if (!(await isUserBlocked(userId))) return null
-  return mapReserveError(new ReserveRpcError("ACCOUNT_BLOCKED", "ACCOUNT_BLOCKED"))
+  if (await isUserBlocked(userId)) return mapReserveError(new ReserveRpcError("ACCOUNT_BLOCKED", "ACCOUNT_BLOCKED"))
+  if (await isSpendingFrozen(userId)) return mapReserveError(new ReserveRpcError("SPENDING_PAUSED", "SPENDING_PAUSED"))
+  return null
+}
+
+/**
+ * Is this account's spending frozen by a purchase lock still in force? Such an
+ * account signs in and reads as before; it reserves nothing, with the answer a
+ * blocked account gets, until the lock ends or an admin releases it. The end
+ * is checked now, not when it was read. Never true on an edition without an
+ * admin panel.
+ */
+export async function isSpendingFrozen(userId: string | null | undefined): Promise<boolean> {
+  if (!userId) return false
+  const s = await current()
+  return (s?.frozenUntil.get(userId) ?? 0) > Date.now()
 }
 
 /**

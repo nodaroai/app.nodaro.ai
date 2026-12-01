@@ -1,6 +1,7 @@
 import { createRenderWorker } from "./workers/render-worker.js"
 import { loadOverlay } from "./lib/overlay/load.js"
 import { loadContentGuard } from "./lib/content-guard-load.js"
+import { loadPurchasePolicyIfCloud } from "./lib/purchase-policy-boot.js"
 import { initializeExternalWallet } from "./lib/external-wallet.js"
 import { registerMainlinePromptPolicies } from "./lib/prompt-policies/index.js"
 import { useProviderSafetySettings } from "./lib/provider-safety.js"
@@ -27,6 +28,7 @@ process.on("uncaughtException", (err) => {
 // render worker starts consuming jobs. No-op when NODARO_OVERLAY_PACKAGE unset.
 await loadOverlay()
 await loadContentGuard()
+await loadPurchasePolicyIfCloud()
 await initializeExternalWallet(true)
 
 // Mainline prompt policies run AFTER the overlay's (registration order):

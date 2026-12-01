@@ -23,6 +23,8 @@ export interface NotifyConfig {
   creditPurchasesEnabled: boolean
   /** Every auto-recharge charge, marked as such. Off keeps the purchases of people without the ones the card on file made. */
   autoRechargeAlertsEnabled: boolean
+  /** Every purchase lock, and the first refused purchase of an account linked to a locked one (ee/billing/payment-guard). */
+  purchaseLockAlertsEnabled: boolean
   /** The weekly summary of what users did, on Monday morning (ee/analytics/weekly/). */
   weeklySummaryEnabled: boolean
   weeklySummaryLanguage: "en" | "he"
@@ -39,6 +41,7 @@ export const NOTIFY_CONFIG_DEFAULTS: NotifyConfig = {
   creditsDigestEnabled: true,
   creditPurchasesEnabled: true,
   autoRechargeAlertsEnabled: true,
+  purchaseLockAlertsEnabled: true,
   weeklySummaryEnabled: true,
   weeklySummaryLanguage: "he",
   slackWebhookUrl: "",
@@ -60,6 +63,7 @@ const CONFIG_KEYS = [
   "notify_credits_digest_enabled",
   "notify_credit_purchases_enabled",
   "notify_auto_recharge_enabled",
+  "notify_purchase_lock_enabled",
   "notify_weekly_summary_enabled",
   "notify_weekly_summary_language",
   "notify_slack_webhook_url",
@@ -119,6 +123,9 @@ async function refresh(): Promise<NotifyConfig> {
         break
       case "notify_auto_recharge_enabled":
         if (typeof v === "boolean") cfg.autoRechargeAlertsEnabled = v
+        break
+      case "notify_purchase_lock_enabled":
+        if (typeof v === "boolean") cfg.purchaseLockAlertsEnabled = v
         break
       case "notify_weekly_summary_enabled":
         if (typeof v === "boolean") cfg.weeklySummaryEnabled = v

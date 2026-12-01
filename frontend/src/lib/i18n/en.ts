@@ -12458,6 +12458,8 @@ export const en = {
   "apiErr.unexpectedResponse": "{context} — the server returned an unexpected response. Please try again.",
   "apiErr.reason.signIn": "Your sign-in has expired. Sign in again.",
   "apiErr.reason.accessBlocked": "Access has been blocked.",
+  "apiErr.reason.purchaseLocked": "Purchases are paused on this account for now. Please try again later, or contact support.",
+  "apiErr.reason.spendingPaused": "Your account is paused for now. Please try again later, or contact support.",
   "apiErr.reason.forbidden": "You don't have permission to do this.",
   "apiErr.reason.relightTooManyFrames": "The video has too many frames: up to 240 are supported. Trim it first.",
   "apiErr.reason.relightSourceTooLarge": "The video's picture is too large. Use a lower resolution.",

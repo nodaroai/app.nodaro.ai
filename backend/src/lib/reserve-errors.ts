@@ -47,6 +47,7 @@ export interface MappedReserveError {
     | "external_wallet_denied"
     | "external_wallet_unavailable"
     | "access_blocked"
+    | "spending_paused"
     | "first_remake_in_progress"
   message: string
 }
@@ -61,6 +62,15 @@ const RESERVE_PREFIX_MAP: Readonly<Record<string, MappedReserveError>> = {
     status: 403,
     code: "access_blocked",
     message: "Access has been blocked. If you think this is a mistake, contact support.",
+  },
+  // Spending frozen by a purchase lock (lib/access-blocks.ts), raised ahead of
+  // the RPC like ACCOUNT_BLOCKED. Its own code on purpose: the account is not
+  // blocked (it signs in and reads as before), so a client must not show the
+  // blocked-account screen for it. It ends by itself.
+  SPENDING_PAUSED: {
+    status: 403,
+    code: "spending_paused",
+    message: "Your account is paused for now. Please try again later, or contact support.",
   },
   EXTERNAL_WALLET_DENIED: { status: 402, code: "external_wallet_denied", message: "The shared wallet could not authorize this generation." },
   EXTERNAL_WALLET_UNAVAILABLE: { status: 503, code: "external_wallet_unavailable", message: "The shared wallet is unavailable. Please try again." },
