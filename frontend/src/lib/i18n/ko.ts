@@ -12261,6 +12261,7 @@ export const ko: ChromeDict = {
   "nodeRun.paletteMoodboardNeedsWorkflowRun": "내 팔레트 또는 무드보드를 사용하지만 단일 노드 실행에서는 아직 적용되지 않습니다. 사용하려면 워크플로를 실행하세요. 크레딧은 차감되지 않았습니다.",
   "nodeRun.noPromptAndNoBoard": "프롬프트가 없고 보드 템플릿도 선택되지 않았습니다.",
   "nodeRun.noInputImageFound": "입력 이미지를 찾을 수 없습니다.",
+  "nodeRun.taskChainedEditNotUpscale": "{provider}은(는) 업스케일이 아닙니다. 이전 Grok Imagine 2 이미지를 작업 ID로 편집하며, 이 노드는 그 ID를 보낼 수 없습니다.",
   "nodeRun.connectAVideoToEdit": "편집할 동영상을 연결하세요.",
   "nodeRun.startFrameOnlyResolution": "{model}은(는) {resolution}에서 시작 프레임만 받습니다. 종료 프레임, 루프, 중간 프레임은 사용할 수 없습니다. {fallback}을(를) 선택하거나 종료 프레임과 중간 프레임을 제거하세요. 크레딧은 차감되지 않았습니다.",
   "nodeRun.hdrResolution": "{model}은(는) {sizes}에서만 HDR을 렌더링하며 {resolution}에서는 지원하지 않습니다. {sizes}을(를) 선택하거나 HDR을 끄세요. 크레딧은 차감되지 않았습니다.",

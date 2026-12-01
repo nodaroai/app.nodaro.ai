@@ -28,7 +28,7 @@ describe("the photo's size is read for a masked node", () => {
 })
 
 describe("a masked 2.6 node's run follows its photo", () => {
-  for (const type of ["modify-image", "image-to-image"] as const) {
+  for (const type of ["modify-image"] as const) {
     for (const provider of ["gpt-image-2-6-flare-i2i", "gpt-image-2-6-sunburst-i2i"] as const) {
       it(`${type} on ${provider}: a 1K photo asked at 4K runs, and is reserved, at 1K`, () => {
         const r = buildPayload(node(type, { prompt: "green sky", provider, resolution: "4K", maskUrl: MASK }), "j", { imageUrl: SRC }, "u", { sourceImage: PHOTO_1K })

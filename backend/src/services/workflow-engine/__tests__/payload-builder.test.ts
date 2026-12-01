@@ -92,22 +92,6 @@ describe("buildPayload", () => {
   })
 
   // --- Edit image ---
-  describe("edit-image", () => {
-    it("builds payload with default provider", () => {
-      const n = node("n1", "edit-image", { prompt: "remove bg", imageUrl: "https://img.png" })
-      const result = buildPayload(n, jobId, {})
-      expect(result.jobName).toBe("edit-image")
-      expect(result.payload.provider).toBe("recraft-upscale")
-      expect(result.payload.imageUrl).toBe("https://img.png")
-    })
-
-    it("uses resolvedInputs.imageUrl over node data", () => {
-      const n = node("n1", "edit-image", { imageUrl: "old.png" })
-      const result = buildPayload(n, jobId, { imageUrl: "new.png" })
-      expect(result.payload.imageUrl).toBe("new.png")
-    })
-  })
-
   // --- Video generation ---
   describe("image-to-video", () => {
     it("builds payload", () => {

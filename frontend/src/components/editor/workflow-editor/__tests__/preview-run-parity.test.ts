@@ -43,8 +43,6 @@ const mockCollectMediaAssets = vi.fn()
 const mockBuildAutoComposition = vi.fn()
 const mockCollectAncestorRefs = vi.fn()
 const mockRunImageGeneration = vi.fn()
-const mockRunEditImage = vi.fn()
-const mockRunImageToImage = vi.fn()
 const mockRunVideoGeneration = vi.fn()
 const mockRunVideoToVideoGeneration = vi.fn()
 const mockRunTextToVideoGeneration = vi.fn()
@@ -167,8 +165,6 @@ vi.mock("../poll-job", () => ({
 
 vi.mock("../node-executors", () => ({
   runImageGeneration: (...args: unknown[]) => mockRunImageGeneration(...args),
-  runEditImage: (...args: unknown[]) => mockRunEditImage(...args),
-  runImageToImage: (...args: unknown[]) => mockRunImageToImage(...args),
   runVideoGeneration: (...args: unknown[]) => mockRunVideoGeneration(...args),
   runVideoToVideoGeneration: (...args: unknown[]) => mockRunVideoToVideoGeneration(...args),
   runTextToVideoGeneration: (...args: unknown[]) => mockRunTextToVideoGeneration(...args),

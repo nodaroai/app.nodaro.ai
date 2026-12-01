@@ -213,7 +213,7 @@ describe("payload-builder-prompt-policy.test.ts", () => {
    *
    * buildPayload folds any registered PromptPolicy over the server-authoritative
    * image prompt at BOTH assembly funnels: `assembleImageInput` (generate-image)
-   * and `buildImagePrompt` (image-to-image / modify). With no policy registered
+   * and `buildImagePrompt` (modify-image, both arms). With no policy registered
    * the transform is the identity, so mainline is byte-identical.
    */
   afterEach(() => clearPromptPolicies())
@@ -232,11 +232,11 @@ describe("payload-builder-prompt-policy.test.ts", () => {
       expect(result.payload.prompt).toBe("a red bird SUFFIX")
     })
 
-    it("applies a registered policy to the image-to-image prompt (buildImagePrompt funnel)", () => {
+    it("applies a registered policy to the modify-image prompt (buildImagePrompt funnel)", () => {
       imageSuffix()
       const n: SimpleNode = {
         id: "i2i-1",
-        type: "image-to-image",
+        type: "modify-image",
         data: { provider: "flux-i2i", prompt: "make it night", imageUrl: "https://r2/main.png" },
       }
       const result = buildPayload(n, "job-2", { imageUrl: "https://r2/main.png" }, undefined, {
@@ -248,11 +248,11 @@ describe("payload-builder-prompt-policy.test.ts", () => {
       expect(result.payload.prompt as string).toContain("make it night SUFFIX")
     })
 
-    it("applies a registered policy to the edit-image prompt", () => {
+    it("applies a registered policy to the modify-image nano-banana-edit arm's prompt", () => {
       imageSuffix()
       const n: SimpleNode = {
         id: "ei-1",
-        type: "edit-image",
+        type: "modify-image",
         data: { provider: "nano-banana-edit", prompt: "add a hat", imageUrl: "https://r2/main.png" },
       }
       const result = buildPayload(n, "job-ei", { imageUrl: "https://r2/main.png" }, undefined, {
@@ -264,10 +264,10 @@ describe("payload-builder-prompt-policy.test.ts", () => {
       expect(result.payload.prompt as string).toBe("add a hat SUFFIX")
     })
 
-    it("is byte-identical for edit-image when no policy is registered (inert default)", () => {
+    it("is byte-identical for the modify-image nano-banana-edit arm when no policy is registered (inert default)", () => {
       const n: SimpleNode = {
         id: "ei-2",
-        type: "edit-image",
+        type: "modify-image",
         data: { provider: "nano-banana-edit", prompt: "add a hat", imageUrl: "https://r2/main.png" },
       }
       const result = buildPayload(n, "job-ei2", { imageUrl: "https://r2/main.png" }, undefined, {
@@ -654,28 +654,6 @@ describe("payload-builder-character-element-injection.test.ts", () => {
       // generate-image case excludes the cinematography char-element fold). Guards
       // against the double-injection the opt-out flag prevents.
       expect((prompt.match(/smartphone/gi) || []).length).toBe(1)
-    })
-
-    it("edit-image (non-bullet) appends the held-prop to its edit prompt (no bullet, so tail is correct)", () => {
-      const character = node("char-1", "character", {
-        characterName: "Kira",
-        sourceImageUrl: "https://r2/kira-source.png",
-        canonicalDescription: "young woman, brown eyes",
-        defaultAssetUrl: "https://r2/kira-portrait.png",
-      })
-      const heldProp = node("hp-1", "held-prop", { heldProp: "smartphone" })
-      const editImage = node("ei-1", "edit-image", { prompt: "make it sunset", provider: "nano-banana-edit" })
-      const nodes = [character, heldProp, editImage]
-      const edges = [edge("hp-1", "char-1", null, "assets"), edge("char-1", "ei-1")]
-      const inputs: ResolvedInputs = { imageUrl: "https://r2/base.png", prompt: "make it sunset" }
-
-      const result = buildPayload(editImage, "job-2", inputs, undefined, { nodes, edges, nodeStates: {} })
-      const prompt = result.payload.prompt as string
-      // No "Use these characters:" bullet on edit-image — the element is appended
-      // to the edit instruction (the only sensible placement). Preserves the
-      // behavior the prior flat fold provided; not a silent regression.
-      expect(prompt).toMatch(/smartphone/i)
-      expect(prompt).toContain("make it sunset")
     })
   })
 })

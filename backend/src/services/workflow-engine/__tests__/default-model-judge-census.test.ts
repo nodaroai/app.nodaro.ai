@@ -176,8 +176,7 @@ const WIRED = {
 
 /**
  * The editor's hand-written executable set: the node types a graph can carry
- * that the node registry no longer lists (Image to Image, the older video
- * nodes) still run. Read as payload-builder-cross-tree-registry.test.ts reads it.
+ * that the node registry no longer lists (the older video nodes) still run. Read as payload-builder-cross-tree-registry.test.ts reads it.
  */
 function editorExecutableTypes(): string[] {
   const source = readFileSync(join(__dirname, "..", "..", "..", "..", "..", "frontend/src/components/editor/workflow-editor/types.ts"), "utf8")
@@ -225,7 +224,7 @@ describe("every dispatchable node type that names no model resolves a default a 
     const judged = built.filter((b) => runsModels(b.type, b.lane) && judgesJobRunModel(b.jobName))
     expect(judged.length).toBeGreaterThanOrEqual(30)
     expect(judged.map((b) => b.type)).toEqual(
-      expect.arrayContaining(["generate-image", "image-to-image", "modify-image", "generate-video", "image-to-video", "text-to-video", "add-captions"]),
+      expect.arrayContaining(["generate-image", "modify-image", "generate-video", "image-to-video", "text-to-video", "add-captions"]),
     )
   })
 
@@ -342,10 +341,8 @@ describe("every option a workflow node accepts runs a model a restriction can na
     // Every transcription engine on Add Captions, a model it runs beside its render (decided 2026-11-15).
     expect([...byType("add-captions")!.gateable].sort()).toEqual(["elevenlabs-stt", "incredibly-fast-whisper", "nemotron-3-5-transcribe", "whisper"])
     expect(byType("add-captions")!.outside.size).toBe(0)
-    for (const type of ["modify-image", "image-to-image"]) {
-      expect(byType(type)!.gateable, type).toContain("flux-fill")
-      expect(byType(type)!.outside.size, type).toBe(0)
-    }
+    expect(byType("modify-image")!.gateable).toContain("flux-fill")
+    expect(byType("modify-image")!.outside.size).toBe(0)
     // Wan Animate on Motion Transfer, beside the Kling motion models (decided 2026-11-12).
     expect([...byType("motion-transfer")!.gateable]).toEqual(expect.arrayContaining(["wan-animate-move", "wan-animate-replace", "motion-transfer", "kling-3.0-motion"]))
     expect(byType("motion-transfer")!.outside.size).toBe(0)

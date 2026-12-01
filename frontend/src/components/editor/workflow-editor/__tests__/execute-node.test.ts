@@ -20,9 +20,7 @@ const mockCollectMediaAssets = vi.fn()
 const mockBuildAutoComposition = vi.fn()
 const mockCollectAncestorRefs = vi.fn()
 const mockRunImageGeneration = vi.fn()
-const mockRunEditImage = vi.fn()
 const mockRunUpscaleImage = vi.fn()
-const mockRunImageToImage = vi.fn()
 const mockRunModifyImage = vi.fn()
 const mockRunVideoGeneration = vi.fn()
 const mockRunVideoToVideoGeneration = vi.fn()
@@ -244,9 +242,7 @@ vi.mock("../poll-job", () => ({
 vi.mock("../node-executors", () => ({
   runImageGeneration: (...args: unknown[]) =>
     mockRunImageGeneration(...args),
-  runEditImage: (...args: unknown[]) => mockRunEditImage(...args),
   runUpscaleImage: (...args: unknown[]) => mockRunUpscaleImage(...args),
-  runImageToImage: (...args: unknown[]) => mockRunImageToImage(...args),
   runModifyImage: (...args: unknown[]) => mockRunModifyImage(...args),
   runVideoGeneration: (...args: unknown[]) =>
     mockRunVideoGeneration(...args),
@@ -1007,48 +1003,6 @@ describe("unwired {image:N} reference tokens", () => {
 })
 
 // ---------------------------------------------------------------------------
-// edit-image
-// ---------------------------------------------------------------------------
-
-describe("edit-image", () => {
-  it("rejects when no input image", async () => {
-    mockResolveNodeInputs.mockReturnValue({})
-    const promise = executeNode(makeNode(retiredNodeType("edit-image"), {}), makeCtx())
-    promise.catch(() => {})
-    await expect(promise).rejects.toThrow("No input image")
-    expect(mockToastError).toHaveBeenCalled()
-  })
-
-  it("calls runEditImage with imageUrl and provider", async () => {
-    mockResolveNodeInputs.mockReturnValue({
-      imageUrl: "http://img.png",
-    })
-    mockRunEditImage.mockResolvedValue(undefined)
-    await executeNode(
-      makeNode(retiredNodeType("edit-image"), { provider: "recraft-upscale" }),
-      makeCtx(),
-    )
-    expect(mockRunEditImage).toHaveBeenCalledWith(
-      "n1",
-      "http://img.png",
-      expect.anything(),
-      undefined,
-      "recraft-upscale",
-      expect.anything(),
-    )
-  })
-
-  it("never sends an 8 (only the house model takes it) to another model; a model's own 1/2/4 goes as it always did", async () => {
-    mockResolveNodeInputs.mockReturnValue({ imageUrl: "http://img.png" })
-    mockRunEditImage.mockResolvedValue(undefined)
-    await executeNode(makeNode(retiredNodeType("edit-image"), { provider: "recraft-upscale", upscaleFactor: "8" }), makeCtx())
-    expect((mockRunEditImage.mock.calls.at(-1)![5] as Record<string, unknown>).upscaleFactor).toBeUndefined()
-    await executeNode(makeNode(retiredNodeType("edit-image"), { provider: "nano-banana-edit", prompt: "x", upscaleFactor: "2" }), makeCtx())
-    expect((mockRunEditImage.mock.calls.at(-1)![5] as Record<string, unknown>).upscaleFactor).toBe("2")
-  })
-})
-
-// ---------------------------------------------------------------------------
 // upscale-image
 // ---------------------------------------------------------------------------
 
@@ -1059,6 +1013,15 @@ describe("upscale-image", () => {
   })
 
   const sentFactor = (): unknown => (mockRunUpscaleImage.mock.calls.at(-1)![4] as Record<string, unknown>).upscaleFactor
+
+  it("a Grok task-chained edit op (a retired Edit Image node's) is refused, never sent as an upscale", async () => {
+    mockRunUpscaleImage.mockClear()
+    mockToastError.mockClear()
+    const promise = executeNode(makeNode("upscale-image", { provider: "grok-2-edit" }), makeCtx())
+    await expect(promise).rejects.toThrow("grok-2-edit is not an upscale")
+    expect(mockRunUpscaleImage).not.toHaveBeenCalled()
+    expect(mockToastError).toHaveBeenCalledWith(expect.stringContaining("grok-2-edit"))
+  })
 
   it("a Recraft node's own 4 is sent as it always was", async () => {
     await executeNode(makeNode("upscale-image", { provider: "recraft-upscale", upscaleFactor: "4" }), makeCtx())
@@ -1085,14 +1048,15 @@ describe("upscale-image", () => {
 })
 
 // ---------------------------------------------------------------------------
-// image-to-image
+// modify-image
 // ---------------------------------------------------------------------------
 
-describe("image-to-image", () => {
+// The cases Image to Image (retired, loaded as Modify Image) covered, on the node that runs them.
+describe("modify-image", () => {
   it("rejects when no input image", async () => {
     mockResolveNodeInputs.mockReturnValue({})
     const promise = executeNode(
-      makeNode(retiredNodeType("image-to-image"), { prompt: "transform" }),
+      makeNode("modify-image", { prompt: "transform" }),
       makeCtx(),
     )
     promise.catch(() => {})
@@ -1105,7 +1069,7 @@ describe("image-to-image", () => {
       imageUrl: "http://img.png",
     })
     const promise = executeNode(
-      makeNode(retiredNodeType("image-to-image"), {}),
+      makeNode("modify-image", {}),
       makeCtx(),
     )
     promise.catch(() => {})
@@ -1115,24 +1079,24 @@ describe("image-to-image", () => {
     expect(mockToastError).toHaveBeenCalled()
   })
 
-  it("passes the background setting to runImageToImage", async () => {
+  it("passes the background setting to runModifyImage", async () => {
     mockResolveNodeInputs.mockReturnValue({ imageUrl: "http://img.png" })
-    mockRunImageToImage.mockResolvedValue(undefined)
+    mockRunModifyImage.mockResolvedValue(undefined)
     await executeNode(
-      makeNode(retiredNodeType("image-to-image"), { prompt: "make it blue", provider: "gpt-image-2-6-flare-i2i", background: "transparent" }),
+      makeNode("modify-image", { prompt: "make it blue", provider: "gpt-image-2-6-flare-i2i", background: "transparent" }),
       makeCtx(),
     )
-    expect(mockRunImageToImage.mock.calls[0]![6]).toMatchObject({ background: "transparent" })
+    expect(mockRunModifyImage.mock.calls[0]![6]).toMatchObject({ background: "transparent" })
   })
 
-  it("passes the output format and its levers to runImageToImage", async () => {
+  it("passes the output format and its levers to runModifyImage", async () => {
     mockResolveNodeInputs.mockReturnValue({ imageUrl: "http://img.png" })
-    mockRunImageToImage.mockResolvedValue(undefined)
+    mockRunModifyImage.mockResolvedValue(undefined)
     await executeNode(
-      makeNode(retiredNodeType("image-to-image"), { prompt: "make it move", provider: "gpt-image-2-6-flare-i2i", outputFormat: "gif", gifFrames: 6, gifFrameDurationMs: 90 }),
+      makeNode("modify-image", { prompt: "make it move", provider: "gpt-image-2-6-flare-i2i", outputFormat: "gif", gifFrames: 6, gifFrameDurationMs: 90 }),
       makeCtx(),
     )
-    expect(mockRunImageToImage.mock.calls[0]![6]).toMatchObject({ outputFormat: "gif", gifFrames: 6, gifFrameDurationMs: 90 })
+    expect(mockRunModifyImage.mock.calls[0]![6]).toMatchObject({ outputFormat: "gif", gifFrames: 6, gifFrameDurationMs: 90 })
   })
 
   it("passes the output format and its levers to runModifyImage", async () => {
@@ -1145,19 +1109,19 @@ describe("image-to-image", () => {
     expect(mockRunModifyImage.mock.calls[0]![6]).toMatchObject({ outputFormat: "svg", svgLevel: "detailed" })
   })
 
-  it("calls runImageToImage with correct args", async () => {
+  it("calls runModifyImage with correct args", async () => {
     mockResolveNodeInputs.mockReturnValue({
       imageUrl: "http://img.png",
     })
-    mockRunImageToImage.mockResolvedValue(undefined)
+    mockRunModifyImage.mockResolvedValue(undefined)
     await executeNode(
-      makeNode(retiredNodeType("image-to-image"), {
+      makeNode("modify-image", {
         prompt: "make it blue",
         provider: "nano-banana",
       }),
       makeCtx(),
     )
-    expect(mockRunImageToImage).toHaveBeenCalledWith(
+    expect(mockRunModifyImage).toHaveBeenCalledWith(
       "n1",
       "http://img.png",
       "make it blue",
@@ -1196,7 +1160,7 @@ describe("image-to-image", () => {
         bodyAngles: [],
         lightingVariations: [],
       })
-    const i2iNode = makeNode(retiredNodeType("image-to-image"), {
+    const i2iNode = makeNode("modify-image", {
       prompt: "@shira:1:smile with friend, @shira:2:laughing laughs at a joke",
       provider: "nano-banana",
     })
@@ -1206,13 +1170,13 @@ describe("image-to-image", () => {
     mockResolveNodeInputs.mockReturnValue({
       referenceImageUrls: ["http://shira/portrait.png"],
     })
-    mockRunImageToImage.mockResolvedValue(undefined)
+    mockRunModifyImage.mockResolvedValue(undefined)
 
     await executeNode(i2iNode, makeCtx())
 
     // shira's portrait becomes the main `imageUrl` (first wired image is the
     // i2i input). The variant URLs must appear as `referenceImageUrls`.
-    const callArgs = mockRunImageToImage.mock.calls[0]
+    const callArgs = mockRunModifyImage.mock.calls[0]
     const passedImageUrl = callArgs[1] as string
     const passedPrompt = callArgs[2] as string
     const passedRefs = callArgs[5] as string[] | undefined
@@ -1256,7 +1220,7 @@ describe("image-to-image", () => {
         bodyAngles: [],
         lightingVariations: [],
       })
-    const i2iNode = makeNode(retiredNodeType("image-to-image"), {
+    const i2iNode = makeNode("modify-image", {
       prompt: "make her dance in the rain",
       provider: "nano-banana",
     })
@@ -1265,11 +1229,11 @@ describe("image-to-image", () => {
     mockResolveNodeInputs.mockReturnValue({
       referenceImageUrls: ["http://shira/portrait.png"],
     })
-    mockRunImageToImage.mockResolvedValue(undefined)
+    mockRunModifyImage.mockResolvedValue(undefined)
 
     await executeNode(i2iNode, makeCtx())
 
-    const callArgs = mockRunImageToImage.mock.calls[0]
+    const callArgs = mockRunModifyImage.mock.calls[0]
     const passedPrompt = callArgs[2] as string
 
     // Canonical fallback directive must appear in the prompt.
@@ -1297,20 +1261,20 @@ describe("image-to-image", () => {
         lightingVariations: [],
       })
     // No prompt — user typed nothing.
-    const i2iNode = makeNode(retiredNodeType("image-to-image"), { provider: "nano-banana" })
+    const i2iNode = makeNode("modify-image", { provider: "nano-banana" })
     mockNodes = [shiraNode, i2iNode]
     mockEdges = [workflowEdge("char-shira", "n1")]
     mockResolveNodeInputs.mockReturnValue({
       imageUrl: "http://input.png",
       referenceImageUrls: ["http://shira/portrait.png"],
     })
-    mockRunImageToImage.mockResolvedValue(undefined)
+    mockRunModifyImage.mockResolvedValue(undefined)
 
     await executeNode(i2iNode, makeCtx())
 
     expect(mockToastError).not.toHaveBeenCalled()
-    expect(mockRunImageToImage).toHaveBeenCalled()
-    const callArgs = mockRunImageToImage.mock.calls[0]
+    expect(mockRunModifyImage).toHaveBeenCalled()
+    const callArgs = mockRunModifyImage.mock.calls[0]
     const passedPrompt = callArgs[2] as string
     expect(passedPrompt).toContain("shira")
     expect(passedPrompt).toContain("The subject must remain exactly the same person")
@@ -1326,7 +1290,7 @@ describe("image-to-image", () => {
       imageUrl: "http://img.png",
     })
     const promise = executeNode(
-      makeNode(retiredNodeType("image-to-image"), { provider: "nano-banana" }),
+      makeNode("modify-image", { provider: "nano-banana" }),
       makeCtx(),
     )
     promise.catch(() => {})

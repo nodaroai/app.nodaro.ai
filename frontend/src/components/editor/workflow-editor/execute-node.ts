@@ -87,6 +87,7 @@ import {
   dialogueVoicesForModel,
   dialogueOutputFormatFor,
   getDialogueCapabilities,
+  TASK_CHAINED_EDIT_PROVIDERS,
 } from "@nodaro/shared/models";
 import { dialogueFillerWordsFor, dialogueHoldsReplica, dialogueLineStyleFor, dialogueSpeakersFor, dialogueTakesReplica } from "@/lib/dialogue-direction";
 import { dialogueCloneRunProblem, ttsCloneRunProblem } from "@/lib/voice-clone";
@@ -352,8 +353,6 @@ import type {
   WorkflowEdge,
   GenerateScriptData,
   GenerateImageData,
-  EditImageData,
-  ImageToImageData,
   ModifyImageData,
   UpscaleImageData,
   RemoveBackgroundData,
@@ -521,8 +520,6 @@ import { ensureNodeSheetPanels, SHEET_STAGE_A_CANCELLED } from "../reference-she
 import { shouldAbandonNode } from "./abandon-guard";
 import {
   runImageGeneration,
-  runEditImage,
-  runImageToImage,
   runModifyImage,
   runUpscaleImage,
   runRemoveBackground,
@@ -974,7 +971,7 @@ const WIRED_SOURCE_TYPE_MAP: Record<string, ReferenceSource> = {
 };
 
 /**
- * Build `connectedReferences` for the image-to-image / modify-image variants.
+ * Build `connectedReferences` for Modify Image.
  *
  * Critical distinction vs. the generate-image inline expansion (which keys off
  * `chainRefs[i] → wiredSourceNodes[i]`): i2i/modify consume the FIRST wired
@@ -2106,263 +2103,6 @@ function executeNodeCore(
     );
   }
 
-  if (runType === "edit-image") {
-    const editData = node.data as EditImageData;
-
-    // Apply connectedMediaOrder to determine main image vs references
-    let orderedImageUrls: string[] = inputs.referenceImageUrls ?? [];
-    if (editData.connectedMediaOrder?.length && orderedImageUrls.length > 1) {
-      const imageSourceNodes = edges
-        .filter((e) => e.target === node.id)
-        .map((e) => nodes.find((n) => n.id === e.source))
-        .filter(Boolean) as WorkflowNode[];
-      const idToUrl = new Map<string, string>();
-      for (const src of imageSourceNodes) {
-        const url = extractNodeOutput(src);
-        if (url) idToUrl.set(src.id, url);
-      }
-      const reordered = applyMediaOrder(
-        imageSourceNodes.map((n) => ({ id: n.id })),
-        editData.connectedMediaOrder,
-      );
-      orderedImageUrls = reordered
-        .map((e) => idToUrl.get(e.id))
-        .filter((u): u is string => !!u);
-    }
-
-    const imageUrl =
-      overrideMediaUrl ?? orderedImageUrls[0] ?? inputs.imageUrl;
-    if (!imageUrl) {
-      toast.error(
-        nodeRunError((node.data as EditImageData).label, "nodeRun.noInputImageFound"),
-      );
-      return Promise.reject(new Error("No input image"));
-    }
-    const provider = editData.provider || "recraft-upscale";
-
-    // Manual wins — user's instruction wins over an upstream text source.
-    const manualEditPrompt = resolveTextRefs(editData.prompt?.trim(), refMap);
-    let prompt = manualEditPrompt || inputs.prompt || undefined;
-    if (provider === "nano-banana-edit" && prompt) {
-      const charIds = editData.characterDefinitionIds ?? [];
-      const allCharDefs = useWorkflowStore.getState().characterDefinitions;
-      const charDefs = allCharDefs.filter((c) => charIds.includes(c.id));
-      if (charDefs.length > 0) {
-        const descriptions = charDefs
-          .map((c) => c.description ? `${c.name}: ${c.description}` : c.name)
-          .join("; ");
-        prompt = `${prompt}\n\nContext: ${descriptions}`;
-      }
-    }
-    {
-      const cinematographyHints = collectCinematographyHints(node.id, nodes, edges, { excludeTypes: STILL_IMAGE_EXCLUDE_TYPES });
-      if (cinematographyHints.length > 0) {
-        prompt = appendPromptHints(prompt, cinematographyHints);
-      }
-    }
-    {
-      const identityClause = collectIdentityLockClause(node.id, nodes, edges);
-      if (identityClause) prompt = prompt ? `${prompt} ${identityClause}` : identityClause;
-    }
-
-    // Collect reference images for nano-banana-edit
-    const editRefUrls = orderedImageUrls.filter((url) => url !== imageUrl);
-
-    // Resolve mask from handle or painted mask (edge-connected wins)
-    let maskUrl: string | undefined;
-    const maskEdge = edges.find(
-      (e) => e.target === node.id && e.targetHandle === "mask",
-    );
-    if (maskEdge) {
-      const maskNode = nodes.find((n) => n.id === maskEdge.source);
-      // Pass the edge's sourceHandle: generate-mask exposes both an "image"
-      // (passthrough) and a "mask" handle, and the mask wire leaves the "mask"
-      // handle. Without it, extractNodeOutput returns the passthrough source
-      // image, so inpaint/edit masked the whole frame.
-      if (maskNode) maskUrl = extractNodeOutput(maskNode, maskEdge.sourceHandle ?? undefined);
-    }
-    if (!maskUrl) maskUrl = editData.maskUrl;
-
-    setUserPromptTemplate(editData.prompt?.trim() || undefined);
-    return runEditImage(node.id, imageUrl, ctx, prompt, provider, {
-      // Single-node Run must send the SAME factor the badge priced and the
-      // route will reserve — forwarding the raw legacy targetResolution here
-      // was a live CHECK != SENT gap. resolveUpscaleFactor is the one authority
-      // (Topaz through resolveTopazUpscale; Nodaro Image Upscale always sends one).
-      upscaleFactor: resolveUpscaleFactor(editData.provider, editData),
-      targetResolution: editData.targetResolution,
-      aspectRatio: editData.aspectRatio,
-      negativePrompt: editData.negativePrompt,
-      style: hasConnectedStyleNode(node.id, nodes, edges) ? undefined : editData.style,
-      seed: editData.seed,
-      referenceImageUrls: editRefUrls.length > 0 ? editRefUrls : undefined,
-      maskUrl,
-    });
-  }
-
-  if (runType === "image-to-image") {
-    const i2iData = node.data as ImageToImageData;
-
-    // Apply connectedMediaOrder to determine main image vs references
-    let orderedImageUrls: string[] = inputs.referenceImageUrls ?? [];
-    if (i2iData.connectedMediaOrder?.length && orderedImageUrls.length > 1) {
-      // Build node-id-to-url mapping from connected image sources
-      const imageSourceNodes = edges
-        .filter((e) => e.target === node.id)
-        .map((e) => nodes.find((n) => n.id === e.source))
-        .filter(Boolean) as WorkflowNode[];
-      const idToUrl = new Map<string, string>();
-      for (const src of imageSourceNodes) {
-        const url = extractNodeOutput(src);
-        if (url) idToUrl.set(src.id, url);
-      }
-      const reordered = applyMediaOrder(
-        imageSourceNodes.map((n) => ({ id: n.id })),
-        i2iData.connectedMediaOrder,
-      );
-      orderedImageUrls = reordered
-        .map((e) => idToUrl.get(e.id))
-        .filter((u): u is string => !!u);
-    }
-
-    const imageUrl =
-      overrideMediaUrl ?? orderedImageUrls[0] ?? inputs.imageUrl;
-    if (!imageUrl) {
-      toast.error(
-        nodeRunError((node.data as ImageToImageData).label, "nodeRun.noInputImageFound"),
-      );
-      return Promise.reject(new Error("No input image"));
-    }
-    // Manual user prompt is OPTIONAL here — a wired Character (canonical
-    // fallback), @-mention, cinematography hint, or style node can fill the
-    // assembled prompt entirely. We defer the empty-prompt check until AFTER
-    // `buildImagePrompt` so empty user input + wired identity still runs.
-    let rawPrompt: string | undefined = i2iData.prompt;
-    const provider = i2iData.provider || IMAGE_MODEL_ROLE_DEFAULTS.edit;
-
-    {
-      // Bullet consumer (stamps character elements onto the ref) → exclude here.
-      const cinematographyHints = collectCinematographyHints(node.id, nodes, edges, { excludeTypes: STILL_IMAGE_EXCLUDE_TYPES, excludeCharacterElements: true });
-      if (cinematographyHints.length > 0) {
-        rawPrompt = appendPromptHints(rawPrompt, cinematographyHints);
-      }
-    }
-    {
-      const identityClause = collectIdentityLockClause(node.id, nodes, edges);
-      if (identityClause) rawPrompt = rawPrompt ? `${rawPrompt} ${identityClause}` : identityClause;
-    }
-    // A mention saved before unnamed characters were numbered reads as the one
-    // unnamed character wired here (the workflow run's rule too).
-    rawPrompt = aliasRetiredCharacterMentions(rawPrompt, wiredCharacterNamesOf(node.id, nodes, edges));
-
-    // Collect reference images from connected nodes + character assets.
-    // chainRefs = upstream image URLs MINUS the main `imageUrl` (which the i2i
-    // route consumes as its primary input).
-    const chainRefs = orderedImageUrls.filter((url) => url !== imageUrl);
-    const charIds = i2iData.characterDefinitionIds ?? [];
-    const allCharDefs = useWorkflowStore.getState().characterDefinitions;
-    const charDefs = allCharDefs.filter((c) => charIds.includes(c.id));
-
-    // Build `connectedReferences` so wired-Character upstreams expand into
-    // canonical + variant entries (powering @kira:N:variant mention resolution
-    // in `buildImagePrompt`'s Phase 0). Without this, @-mentions in the i2i
-    // prompt were never resolved at single-node-run time, leaving the literal
-    // `@shira:1:smile` text in the prompt and attaching only the character's
-    // canonical sourceImageUrl as the main image. Mirrors the generate-image
-    // expansion and the backend `expandWiredCharacterRefs` for parity.
-    const connectedReferences = buildConnectedRefsForI2I(
-      node.id,
-      chainRefs,
-      charIds,
-      i2iData.referenceImageUrl,
-      nodes,
-      edges,
-      allCharDefs as readonly CharacterDef[],
-    );
-    // User-attached extras — append after regular wired/character refs.
-    const i2iExtras = expandExtraRefsToConnectedReferences(
-      i2iData.extraRefs,
-      buildExtraRefCharacterContextLookup(node.id, nodes, edges),
-    );
-    for (const entry of i2iExtras) connectedReferences.push(entry);
-
-    // Build prompt with style + character descriptions (same as generate-image)
-    const result = buildImagePrompt({
-      prompt: rawPrompt ?? "",
-      provider,
-      style: hasConnectedStyleNode(node.id, nodes, edges) ? undefined : i2iData.style,
-      negativePrompt: i2iData.negativePrompt,
-      characterDefs: charDefs as CharacterDef[],
-      userTemplates: useWorkflowStore.getState().userPromptTemplates,
-      flowTemplates: useWorkflowStore.getState().flowPromptTemplates,
-      connectedReferences,
-      ancestorRefs: [],
-      referenceOrder: i2iData.referenceOrder ?? undefined,
-      referenceFormat: IMAGE_REFERENCE_FORMAT,
-      suppressedCanonicalCharacterIds: i2iData.suppressedCanonicalCharacterIds ?? undefined,
-      suppressedCanonicalLocationIds: i2iData.suppressedCanonicalLocationIds ?? undefined,
-      // A request to /v1/image-to-image: nothing trimmed on a request-limited model.
-      runKind: "request",
-    });
-
-    // Post-assembly empty-prompt check: only reject when the FINAL prompt
-    // (after mention resolution, identity directives, style, etc.) is empty.
-    if (!result.prompt.trim()) {
-      toast.error(
-        nodeRunError(i2iData.label, "nodeRun.noPromptTypeOneMention"),
-      );
-      return Promise.reject(new Error("Transformation prompt is required"));
-    }
-
-    // Resolve mask from handle or painted mask
-    let maskUrl: string | undefined;
-    const maskEdge = edges.find(
-      (e) => e.target === node.id && e.targetHandle === "mask",
-    );
-    if (maskEdge) {
-      const maskNode = nodes.find((n) => n.id === maskEdge.source);
-      // Pass the edge's sourceHandle: generate-mask exposes both an "image"
-      // (passthrough) and a "mask" handle, and the mask wire leaves the "mask"
-      // handle. Without it, extractNodeOutput returns the passthrough source
-      // image, so inpaint/edit masked the whole frame.
-      if (maskNode) maskUrl = extractNodeOutput(maskNode, maskEdge.sourceHandle ?? undefined);
-    }
-    if (!maskUrl) maskUrl = i2iData.maskUrl;
-
-    setUserPromptTemplate(i2iData.prompt?.trim() || undefined);
-    return runImageToImage(
-      node.id,
-      imageUrl,
-      result.prompt,
-      ctx,
-      provider,
-      result.referenceImageUrls?.length ? result.referenceImageUrls : undefined,
-      {
-        strength: i2iData.strength,
-        aspectRatio: i2iData.aspectRatio,
-        resolution: i2iData.resolution,
-        quality: i2iData.quality,
-        background: i2iData.background,
-        outputFormat: i2iData.outputFormat,
-        gifFrames: i2iData.gifFrames,
-        gifFrameDurationMs: i2iData.gifFrameDurationMs,
-        svgLevel: i2iData.svgLevel,
-        negativePrompt: result.nativeNegativePrompt,
-        seed: i2iData.seed,
-        renderingSpeed: i2iData.renderingSpeed,
-        guidanceScale: i2iData.guidanceScale,
-        maskUrl,
-        // Identity injection — backend treats injectCharacterContext as the
-        // discriminator that bypasses the studio path, so a workflow caller
-        // wiring a Character node downstream gets the simpler prompt-
-        // mutation behavior instead of the studio's LLM-draft flow.
-        ...(inputs.injectCharacterContext && inputs.attachToCharacterId
-          ? { injectCharacterContext: true, attachToCharacterId: inputs.attachToCharacterId }
-          : {}),
-      },
-    );
-  }
-
   if (runType === "modify-image") {
     const modData = node.data as ModifyImageData;
 
@@ -2427,7 +2167,7 @@ function executeNodeCore(
 
     // Build `connectedReferences` so wired-Character upstreams expand into
     // canonical + variant entries (powering @kira:N:variant mention resolution
-    // in `buildImagePrompt`'s Phase 0). See image-to-image branch above for
+    // in `buildImagePrompt`'s Phase 0). See `buildConnectedRefsForI2I` for
     // the bug history — same root cause.
     const connectedReferences = buildConnectedRefsForI2I(
       node.id,
@@ -2520,6 +2260,13 @@ function executeNodeCore(
 
   if (runType === "upscale-image") {
     const upData = node.data as UpscaleImageData;
+    // A Grok task-chained edit op on a retired Edit Image node loads here (no
+    // node of its own takes a prior task id): refused, never sent as an upscale.
+    const savedProvider: unknown = upData.provider;
+    if (typeof savedProvider === "string" && TASK_CHAINED_EDIT_PROVIDERS.has(savedProvider)) {
+      toast.error(nodeRunError(upData.label, "nodeRun.taskChainedEditNotUpscale", { provider: savedProvider }));
+      return Promise.reject(new Error(`${savedProvider} is not an upscale`));
+    }
     const imageUrl = overrideMediaUrl ?? inputs.imageUrl;
     if (!imageUrl) {
       toast.error(

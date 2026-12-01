@@ -12267,6 +12267,7 @@ export const ja: ChromeDict = {
   "nodeRun.paletteMoodboardNeedsWorkflowRun": "パレットまたはムードボードを使っていますが、単一ノードの実行ではまだ適用されません。使うにはワークフローを実行してください。クレジットは消費されていません。",
   "nodeRun.noPromptAndNoBoard": "プロンプトがなく、ボードのテンプレートも選択されていません。",
   "nodeRun.noInputImageFound": "入力画像がありません。",
+  "nodeRun.taskChainedEditNotUpscale": "{provider} はアップスケールではありません。以前の Grok Imagine 2 の画像をタスク ID で編集するもので、このノードはその ID を送信できません。",
   "nodeRun.connectAVideoToEdit": "編集する動画を接続してください。",
   "nodeRun.startFrameOnlyResolution": "{model} は {resolution} では開始フレームのみに対応しています（終了フレーム、ループ、中間フレームは使えません）。{fallback} を選ぶか、終了フレームと中間フレームを外してください。クレジットは消費されていません。",
   "nodeRun.hdrResolution": "{model} の HDR は {sizes} のみで、{resolution} には対応していません。{sizes} を選ぶか、HDR をオフにしてください。クレジットは消費されていません。",

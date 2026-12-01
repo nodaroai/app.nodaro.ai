@@ -88,7 +88,8 @@ import { CanvasCopilotPlanning } from "./canvas-copilot-planning"
 import { emptyCanvasSurface } from "./empty-canvas-surface"
 import { Loader2 } from "lucide-react"
 import { assetToUploadNode } from "@/lib/asset-to-node"
-import { useWorkflowStore, migrateImageNodes, buildDuplicatedNodeData } from "@/hooks/use-workflow-store"
+import { useWorkflowStore, buildDuplicatedNodeData } from "@/hooks/use-workflow-store"
+import { migrateRetiredImageNodes } from "@/lib/retired-image-node-migration"
 import { useProjectsStore } from "@/hooks/use-projects-store"
 import { useUndoRedoActions } from "@/hooks/use-undo-redo"
 import { useIsMobile } from "@/hooks/use-is-mobile"
@@ -2471,7 +2472,7 @@ export function WorkflowCanvas({ sidebarVisible, onToggleSidebar }: WorkflowCanv
           try { parsed = JSON.parse(text) } catch { return }
           if (!parsed.__nodaro_clipboard || !Array.isArray(parsed.nodes) || parsed.nodes.length === 0) return
 
-          const nodesToPaste = migrateImageNodes(parsed.nodes)
+          const nodesToPaste = migrateRetiredImageNodes(parsed.nodes)
           const edgesToPaste = parsed.edges ?? []
           const clipboardName = parsed.name || tx("canvas.clipboardDefaultName")
 

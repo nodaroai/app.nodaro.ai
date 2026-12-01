@@ -7,6 +7,7 @@ import { create } from "zustand"
 import type { WorkflowNode, WorkflowEdge } from "@/types/nodes"
 import { DEFAULT_PRESENTATION_SETTINGS, type PresentationSettings } from "./use-workflow-store"
 import { migrateListLoopNodes } from "@/lib/list-loop-migration"
+import { migrateRetiredImageNodes } from "@/lib/retired-image-node-migration"
 import { migrateRetiredVideoProviders } from "@/lib/retired-video-provider-migration"
 import type { ListedPrice } from "@/lib/run-price"
 import {
@@ -123,7 +124,7 @@ export const usePresentationStore = create<PresentationState>((set, get) => ({
       // normalization), so without this the presentation render path still
       // sees `loop`. Mirrors useWorkflowStore.loadWorkflow.
       const { nodes, edges } = migrateListLoopNodes(
-        migrateRetiredVideoProviders(data.nodes as WorkflowNode[]),
+        migrateRetiredVideoProviders(migrateRetiredImageNodes(data.nodes as WorkflowNode[])),
         data.edges as WorkflowEdge[],
       )
       set({

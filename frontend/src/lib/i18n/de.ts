@@ -12261,6 +12261,7 @@ export const de: ChromeDict = {
   "nodeRun.paletteMoodboardNeedsWorkflowRun": "verwendet eine deiner Paletten oder Moodboards, die beim Ausführen eines einzelnen Nodes noch nicht angewendet werden. Führe den Workflow aus, um sie zu nutzen – es wurde nichts berechnet.",
   "nodeRun.noPromptAndNoBoard": "kein Prompt und keine Board-Vorlage ausgewählt",
   "nodeRun.noInputImageFound": "kein Eingabebild gefunden",
+  "nodeRun.taskChainedEditNotUpscale": "{provider} ist keine Hochskalierung: Es bearbeitet ein früheres Grok-Imagine-2-Bild über seine Task-ID, die dieser Node nicht senden kann",
   "nodeRun.connectAVideoToEdit": "Verbinde ein Video zum Bearbeiten",
   "nodeRun.startFrameOnlyResolution": "{model} nimmt bei {resolution} nur einen Start-Frame an: keinen End-Frame, keinen Loop und keine Zwischen-Frames. Wähle {fallback} oder entferne den End-Frame und die Zwischen-Frames. Es wurde nichts berechnet.",
   "nodeRun.hdrResolution": "{model} rendert HDR nur in {sizes}, nicht in {resolution}. Wähle {sizes} oder schalte HDR aus. Es wurde nichts berechnet.",

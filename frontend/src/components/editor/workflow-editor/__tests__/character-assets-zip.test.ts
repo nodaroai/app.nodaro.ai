@@ -75,8 +75,6 @@ vi.mock("../poll-job", () => ({
 
 vi.mock("../node-executors", () => ({
   runImageGeneration: mocks.runImageGeneration,
-  runEditImage: vi.fn(),
-  runImageToImage: vi.fn(),
   runVideoGeneration: vi.fn(),
   runVideoToVideoGeneration: vi.fn(),
   runTextToVideoGeneration: vi.fn(),

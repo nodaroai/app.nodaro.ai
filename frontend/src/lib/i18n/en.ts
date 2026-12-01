@@ -12566,6 +12566,7 @@ export const en = {
   "nodeRun.paletteMoodboardNeedsWorkflowRun": "uses one of your palettes or moodboards, which running a single node does not apply yet. Run the workflow to use it — nothing was charged.",
   "nodeRun.noPromptAndNoBoard": "no prompt and no board template selected",
   "nodeRun.noInputImageFound": "no input image found",
+  "nodeRun.taskChainedEditNotUpscale": "{provider} is not an upscale: it edits an earlier Grok Imagine 2 image by its task id, which this node cannot send",
   "nodeRun.connectAVideoToEdit": "Connect a video to edit",
   "nodeRun.startFrameOnlyResolution": "{model} takes a start frame only at {resolution}: no end frame, loop or in-between frames. Choose {fallback}, or remove the end frame and the in-between frames. Nothing was charged.",
   "nodeRun.hdrResolution": "{model} renders HDR at {sizes} only, not {resolution}. Choose {sizes}, or turn HDR off. Nothing was charged.",

@@ -67,40 +67,11 @@ import { migrateRetiredVideoProviders } from "@/lib/retired-video-provider-migra
 import { migrateGenerateVideoAudioInput } from "@/lib/generate-video-audio-migration"
 import { migratePersonNodes } from "@/lib/person-value-migration"
 import { migrateDescribeToPickerNodes } from "@/lib/describe-to-picker-migration"
+import { migrateRetiredImageNodes } from "@/lib/retired-image-node-migration"
 import { migratePickerSourceHandle, isTileGridPickerType } from "@/lib/picker-handles"
 import { videoEditorOffered } from "@/lib/runtime-config"
 import { tx } from "@/lib/i18n"
 import { planReframeVideoFanOut } from "@/lib/reframe-macro"
-
-/**
- * Migrate legacy image node types to the new split types.
- * - `edit-image` → `modify-image`, `upscale-image`, or `remove-background` based on provider
- * - `image-to-image` → `modify-image`
- */
-export function migrateImageNodes(nodes: WorkflowNode[]): WorkflowNode[] {
-  return nodes.map(node => {
-    // Cast to string for comparison — these legacy types are no longer in SceneNodeType
-    const nodeType = node.type as string
-    // The retired node's data moves over as it was saved, not yet as the new
-    // type's: a node of any type (SceneNodeType), its data any type's.
-    const retyped = (type: SceneNodeType): WorkflowNode => createWorkflowNode(type, node.data, node)
-    if (nodeType === "edit-image") {
-      const provider = (node.data as Record<string, unknown>).provider as string | undefined
-      if (provider === "nano-banana-edit") {
-        return retyped("modify-image")
-      } else if (provider === "recraft-remove-bg") {
-        return retyped("remove-background")
-      } else {
-        // recraft-upscale, topaz-image-upscale, or unknown → upscale
-        return retyped("upscale-image")
-      }
-    }
-    if (nodeType === "image-to-image") {
-      return retyped("modify-image")
-    }
-    return node
-  })
-}
 
 /**
  * Fields that are purely execution-related (job status, progress, results).
@@ -2321,8 +2292,8 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
         return isNaN(num) ? max : Math.max(max, num)
       }, 0) + 1
 
-    // Migrate legacy image node types (edit-image, image-to-image → new split types)
-    const migratedImageNodes = migrateImageNodes(nodes)
+    // Retired image node types (edit-image, image-to-image) load as the node that runs them.
+    const migratedImageNodes = migrateRetiredImageNodes(nodes)
 
     // Clean up stale loop expansion artifacts.
     const cleaned = filterCloneNodes(migratedImageNodes, edges)
@@ -2864,7 +2835,7 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
     // normalize legacy `items` strings, exactly as `loadWorkflow` does — a raw
     // `loop` node arriving via realtime would otherwise be mishandled by the
     // now-`list`-only type-sets until a full reload. Idempotent; null/empty-safe.
-    const migrated = migrateListLoopNodes(migrateRetiredVideoProviders(nodes), edges)
+    const migrated = migrateListLoopNodes(migrateRetiredVideoProviders(migrateRetiredImageNodes(nodes)), edges)
     // Defense-in-depth: a realtime snapshot (e.g. a Studio write) can carry
     // positionless nodes just like a fresh load. Guarantee finite positions
     // so React Flow doesn't crash reading node.position.x on adoption.

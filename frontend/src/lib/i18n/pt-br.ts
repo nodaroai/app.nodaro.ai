@@ -12261,6 +12261,7 @@ export const ptBR: ChromeDict = {
   "nodeRun.paletteMoodboardNeedsWorkflowRun": "usa uma das suas paletas ou moodboards, que a execução de um único nó ainda não aplica. Execute o workflow para usá-la — nenhum crédito foi cobrado.",
   "nodeRun.noPromptAndNoBoard": "nenhum prompt e nenhum template de painel selecionado",
   "nodeRun.noInputImageFound": "imagem de entrada não encontrada",
+  "nodeRun.taskChainedEditNotUpscale": "{provider} não é um upscale: ele edita uma imagem anterior do Grok Imagine 2 pelo ID da tarefa, que este nó não consegue enviar",
   "nodeRun.connectAVideoToEdit": "conecte um vídeo para editar",
   "nodeRun.startFrameOnlyResolution": "{model} aceita só o quadro inicial em {resolution}: sem quadro final, loop ou quadros intermediários. Escolha {fallback} ou remova o quadro final e os quadros intermediários. Nada foi cobrado.",
   "nodeRun.hdrResolution": "{model} só gera HDR em {sizes}, não em {resolution}. Escolha {sizes} ou desligue o HDR. Nada foi cobrado.",

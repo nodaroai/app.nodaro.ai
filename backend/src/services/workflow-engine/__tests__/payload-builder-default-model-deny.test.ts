@@ -76,7 +76,6 @@ const CASES: readonly Case[] = [
   { name: "Generate Image", node: () => node("generate-image", { prompt: "a quiet harbour" }), runsOn: () => defaultImageModel("general") },
   { name: "Generate Image at 4:5", node: () => node("generate-image", { prompt: "a quiet harbour", aspectRatio: "4:5" }), runsOn: () => defaultImageModel("general", "4:5") },
   { name: "Generate Image at 5:4", node: () => node("generate-image", { prompt: "a quiet harbour", aspectRatio: "5:4" }), runsOn: () => defaultImageModel("general", "5:4") },
-  { name: "Image to Image", node: () => node("image-to-image"), inputs: WIRED, runsOn: () => defaultImageModel("edit") },
   { name: "Modify Image", node: () => node("modify-image"), inputs: WIRED, runsOn: () => defaultImageModel("edit") },
   { name: "Generate Video", node: () => node("generate-video"), inputs: WIRED, runsOn: () => applyDefaultVideoSelection({}).provider },
   // The older video nodes fill their own default; it is judged as built.
@@ -116,18 +115,18 @@ describe("a node that names no model is judged on the model its build runs", () 
 
   it("a models.deny naming the default refuses it too", () => {
     setProfile({ models: { deny: [defaultImageModel("edit")] } })
-    expect(refusalOf(() => build(node("image-to-image"), WIRED))).toEqual(refused(defaultImageModel("edit")))
+    expect(refusalOf(() => build(node("modify-image"), WIRED))).toEqual(refused(defaultImageModel("edit")))
   })
 
   it("an admin's stored models override that leaves the default off refuses it", () => {
     __resetAvailabilityOverridesForTests({ models: new Set([OTHER]) })
-    expect(refusalOf(() => build(node("image-to-image"), WIRED))).toEqual(refused(defaultImageModel("edit")))
+    expect(refusalOf(() => build(node("modify-image"), WIRED))).toEqual(refused(defaultImageModel("edit")))
   })
 
   it("the refusal is the one a node naming the same model gets at the top of the build", () => {
     allow(OTHER)
-    const named = refusalOf(() => build(node("image-to-image", { provider: defaultImageModel("edit") }), WIRED))
-    const defaulted = refusalOf(() => build(node("image-to-image"), WIRED))
+    const named = refusalOf(() => build(node("modify-image", { provider: defaultImageModel("edit") }), WIRED))
+    const defaulted = refusalOf(() => build(node("modify-image"), WIRED))
     expect(defaulted).toEqual(named)
   })
 })
@@ -172,9 +171,9 @@ describe("inert without a model restriction — Nodaro builds exactly as before"
   }
 
   it("the build is the same object shape with and without a restriction that holds its model", () => {
-    const before = build(node("image-to-image"), WIRED)
+    const before = build(node("modify-image"), WIRED)
     allow(defaultImageModel("edit"))
-    const after = build(node("image-to-image"), WIRED)
+    const after = build(node("modify-image"), WIRED)
     expect(Object.keys(after).sort()).toEqual(Object.keys(before).sort())
     expect({ ...after.payload, jobId: undefined }).toEqual({ ...before.payload, jobId: undefined })
   })

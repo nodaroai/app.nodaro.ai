@@ -797,8 +797,6 @@ export const SERVER_RUN_ONLY_TYPES: ReadonlySet<string> = new Set(["telegram-acc
 export const EXECUTABLE_TYPES = composeSet("EXECUTABLE_TYPES", new Set([
   "generate-script",
   "generate-image",
-  "edit-image",
-  "image-to-image",
   "modify-image",
   "upscale-image",
   "remove-background",

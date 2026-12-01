@@ -6,8 +6,6 @@ import { useWorkflowStore } from "@/hooks/use-workflow-store";
 import { llmAdvancedParams } from "@/lib/llm-advanced-params"
 import {
   generateImage,
-  editImage,
-  imageToImage,
   modifyImage,
   upscaleImage,
   removeBackground,
@@ -25,8 +23,6 @@ import {
 import type {
   GeneratedScript,
   GeneratedScriptResult,
-  EditImageData,
-  ImageToImageData,
   GenerateScriptData,
 } from "@/types/nodes";
 import {
@@ -147,74 +143,6 @@ export function runImageGeneration(
     // KIE generations surface their task id — grok-2's task-chained
     // edit/segment ops consume it downstream.
     extractKieTaskId,
-  );
-}
-
-// --- Edit image ---
-
-export function runEditImage(
-  nodeId: string,
-  imageUrl: string,
-  ctx: ExecutionContext,
-  prompt?: string,
-  provider?: EditImageData["provider"],
-  options?: {
-    upscaleFactor?: string
-    targetResolution?: string
-    aspectRatio?: string
-    negativePrompt?: string
-    style?: string
-    seed?: number
-    referenceImageUrls?: string[]
-    maskUrl?: string
-  },
-): Promise<string> {
-  return pollJobWithNodeUpdate(
-    nodeId,
-    () => editImage(imageUrl, prompt, provider, ctx.userId, options),
-    "generatedImageUrl",
-    "Image editing",
-    ctx,
-  );
-}
-
-// --- Image to image ---
-
-export function runImageToImage(
-  nodeId: string,
-  imageUrl: string,
-  prompt: string,
-  ctx: ExecutionContext,
-  provider?: ImageToImageData["provider"],
-  referenceImageUrls?: string[],
-  options?: {
-    strength?: number
-    aspectRatio?: string
-    resolution?: string
-    quality?: string
-    background?: string
-    outputFormat?: string
-    gifFrames?: number
-    gifFrameDurationMs?: number
-    svgLevel?: string
-    negativePrompt?: string
-    seed?: number
-    renderingSpeed?: string
-    guidanceScale?: number
-    maskUrl?: string
-    /** Forward injectCharacterContext + attachToCharacterId to the
-     *  /v1/image-to-image route — backend (non-studio path) appends the
-     *  character's canonical_description to the prompt. */
-    injectCharacterContext?: boolean
-    attachToCharacterId?: string
-  },
-): Promise<string> {
-  return pollJobWithNodeUpdate(
-    nodeId,
-    () => imageToImage(imageUrl, prompt, provider, ctx.userId, referenceImageUrls, options),
-    "generatedImageUrl",
-    "Image transformation",
-    ctx,
   );
 }
 

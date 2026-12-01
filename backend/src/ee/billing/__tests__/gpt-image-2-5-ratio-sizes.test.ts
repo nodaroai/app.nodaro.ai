@@ -2,6 +2,9 @@
 import { describe, expect, it } from "vitest"
 import { getNodeModelIdentifier } from "../credits.js"
 import { buildPayload } from "../../../services/workflow-engine/payload-builder.js"
+import { migrateLegacyNodeType } from "../../../services/workflow-engine/normalize-node-types.js"
+// A saved retired node type (image-to-image) is quoted as saved, and run as the node it loads as:
+// every engine entry runs `migrateLegacyNodeType` first (orchestrator, sub-workflow), so the build reads the migrated node.
 import type { SimpleNode } from "../../../services/workflow-engine/types.js"
 
 /**
@@ -32,7 +35,7 @@ describe("GPT Image 2.5 at a 1K-only ratio, in a workflow", () => {
     (type, provider, aspectRatio, inputs) => {
       for (const resolution of ["2K", "4K"]) {
         const n = node(type, { provider, aspectRatio, resolution })
-        const built = buildPayload(n, "job-1", { ...inputs })
+        const built = buildPayload(migrateLegacyNodeType(n), "job-1", { ...inputs })
         expect(built.modelIdentifier).toBe(provider)
         expect(built.payload.resolution).toBe("1K")
         expect(getNodeModelIdentifier(n as never, { imageRefsWired: 0 })).toBe(built.modelIdentifier)
@@ -44,7 +47,7 @@ describe("GPT Image 2.5 at a 1K-only ratio, in a workflow", () => {
     "%s on %s at another ratio keeps its 2K price",
     (type, provider, inputs) => {
       const n = node(type, { provider, aspectRatio: "16:9", resolution: "2K" })
-      const built = buildPayload(n, "job-1", { ...inputs })
+      const built = buildPayload(migrateLegacyNodeType(n), "job-1", { ...inputs })
       expect(built.modelIdentifier).toBe(`${provider}:2K`)
       expect(built.payload.resolution).toBe("2K")
       expect(getNodeModelIdentifier(n as never, { imageRefsWired: 0 })).toBe(built.modelIdentifier)

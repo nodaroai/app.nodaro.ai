@@ -227,12 +227,9 @@ describe("EXECUTABLE_TYPES — new nodes", () => {
     expect(EXECUTABLE_TYPES.has("speech-to-video")).toBe(true)
   })
 
-  it("contains edit-image", () => {
-    expect(EXECUTABLE_TYPES.has("edit-image")).toBe(true)
-  })
-
-  it("contains image-to-image", () => {
-    expect(EXECUTABLE_TYPES.has("image-to-image")).toBe(true)
+  it("leaves out the retired edit-image and image-to-image (they load as Modify / Upscale Image / Remove Background)", () => {
+    expect(EXECUTABLE_TYPES.has("edit-image")).toBe(false)
+    expect(EXECUTABLE_TYPES.has("image-to-image")).toBe(false)
   })
 
   it("contains generate-mask", () => {

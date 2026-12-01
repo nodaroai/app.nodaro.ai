@@ -28,7 +28,6 @@ import { composeNodeDefinitions } from "@/lib/unit-compose"
 import {
   type ImageI2IProvider,
   type ImageGenProvider,
-  type ImageEditProvider,
   type ModifyImageProvider,
   type UpscaleImageProvider,
   type ImageToVideoProvider,
@@ -2044,78 +2043,6 @@ export type ReferenceBoardData = {
   currentJobProgress?: number
   executionStatus?: GenerateImageData["executionStatus"]
   errorMessage?: string
-}
-
-// Edit Image providers (KIE.ai only)
-export type EditImageProvider = ImageEditProvider
-
-export type EditImageData = {
-  [key: string]: unknown
-  label: string
-  prompt: string  // Used for nano-banana-edit (edit instructions)
-  provider: EditImageProvider
-  upscaleFactor?: string
-  targetResolution?: "2K" | "4K" | "8K"
-  aspectRatio?: string
-  negativePrompt?: string
-  style?: string
-  seed?: number
-  maskUrl?: string
-  characterDefinitionIds?: readonly string[]
-  connectedMediaOrder?: readonly string[]
-  fieldMappings: FieldMappings
-  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
-  errorMessage?: string
-  generatedImageUrl?: string
-  generatedResults?: GeneratedResult[]
-  activeResultIndex?: number
-  currentJobId?: string
-  currentJobProgress?: number
-}
-
-// Image-to-Image providers (transform source image with prompt)
-export type ImageToImageProvider = ImageI2IProvider
-
-export type ImageToImageData = {
-  [key: string]: unknown
-  label: string
-  prompt: string  // Transformation prompt
-  provider: ImageToImageProvider
-  style?: string
-  strength?: number
-  aspectRatio?: string
-  resolution?: string
-  quality?: string
-  background?: string
-  /** See GenerateImageData.outputFormat / gifFrames / gifFrameDurationMs / svgLevel. */
-  outputFormat?: string
-  gifFrames?: number
-  gifFrameDurationMs?: number
-  svgLevel?: string
-  negativePrompt?: string
-  seed?: number
-  renderingSpeed?: string
-  guidanceScale?: number
-  referenceImageUrl?: string
-  maskUrl?: string
-  characterDefinitionIds?: readonly string[]
-  connectedMediaOrder?: readonly string[]
-  /** See GenerateImageData.referenceOrder. Additive over connectedMediaOrder. */
-  referenceOrder?: readonly string[]
-  /** See GenerateImageData.suppressedCanonicalCharacterIds. */
-  suppressedCanonicalCharacterIds?: readonly string[]
-  /** See GenerateImageData.suppressedCanonicalCharacterIds — location equivalent. */
-  suppressedCanonicalLocationIds?: readonly string[]
-  /** Extra reference images with per-ref descriptions. See `ExtraRef`. */
-  extraRefs?: readonly ExtraRef[]
-  fieldMappings: FieldMappings
-  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
-  errorMessage?: string
-  generatedImageUrl?: string
-  generatedResults?: GeneratedResult[]
-  activeResultIndex?: number
-  currentJobId?: string
-  currentJobProgress?: number
 }
 
 // Modify Image providers (I2I + nano-banana-edit)

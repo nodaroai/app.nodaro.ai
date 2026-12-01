@@ -12477,6 +12477,7 @@ export const he: ChromeDict = {
   "nodeRun.paletteMoodboardNeedsWorkflowRun": "משתמש בפלטה או במודבורד שלכם, והרצה של רכיב בודד עדיין לא מחילה אותם. הריצו את תהליך העבודה כדי להשתמש בהם — לא חויבו קרדיטים.",
   "nodeRun.noPromptAndNoBoard": "אין פרומפט ולא נבחרה תבנית לוח",
   "nodeRun.noInputImageFound": "לא נמצאה תמונת קלט",
+  "nodeRun.taskChainedEditNotUpscale": "{provider} אינו הגדלה: הוא עורך תמונה קודמת של Grok Imagine 2 לפי מזהה המשימה שלה, ורכיב זה לא יכול לשלוח אותו",
   "nodeRun.connectAVideoToEdit": "חברו וידאו לעריכה",
   "nodeRun.startFrameOnlyResolution": "{model} מקבל רק פריים התחלה ב־{resolution}: בלי פריים סיום, לולאה או פריימים באמצע. בחרו {fallback}, או הסירו את פריים הסיום ואת הפריימים באמצע. לא בוצע חיוב.",
   "nodeRun.hdrResolution": "{model} מרנדר HDR רק ב־{sizes}, ולא ב־{resolution}. בחרו {sizes} או כבו את ה־HDR. לא חויבו קרדיטים.",
