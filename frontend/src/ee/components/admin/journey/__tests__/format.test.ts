@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { clarityRecordingsUrl, duration, israelTime, itemText, journeySummary, ratioSentence } from "../format"
+import { clarityRecordingsUrl, clarityVisitRecordingUrl, duration, israelTime, itemText, journeySummary, ratioSentence } from "../format"
 import { arrivalPhrase, channelLabel } from "../channels"
 import type { UserJourney } from "../types"
 
@@ -76,5 +76,20 @@ describe("journey format", () => {
   it("links to the account's Clarity recordings when the project is known", () => {
     expect(clarityRecordingsUrl("abc123", "u1")).toBe("https://clarity.microsoft.com/projects/view/abc123/impressions?date=Last%2030%20days&CustomUserId=is%3Bu1")
     expect(clarityRecordingsUrl(undefined, "u1")).toBe("https://clarity.microsoft.com/")
+  })
+
+  it("links a visit to its own recording: the account's recordings in that visit's time", () => {
+    const visit = { startedAt: "2026-11-29T22:20:00.000Z", endedAt: "2026-11-29T22:41:30.000Z" }
+    const start = Date.parse(visit.startedAt) - 10 * 60_000
+    const end = Date.parse(visit.endedAt) + 10 * 60_000
+    expect(clarityVisitRecordingUrl("abc123", "u1", visit)).toBe(
+      `https://clarity.microsoft.com/projects/view/abc123/impressions?CustomUserId=is%3Bu1&date=Custom&start=${start}&end=${end}`,
+    )
+  })
+
+  it("falls back to all the account's recordings when a visit's times cannot be read", () => {
+    expect(clarityVisitRecordingUrl("abc123", "u1", { startedAt: "", endedAt: "" })).toBe(clarityRecordingsUrl("abc123", "u1"))
+    expect(clarityVisitRecordingUrl("abc123", "u1", { startedAt: "2026-11-29T22:41:00Z", endedAt: "2026-11-29T22:20:00Z" })).toBe(clarityRecordingsUrl("abc123", "u1"))
+    expect(clarityVisitRecordingUrl(undefined, "u1", { startedAt: "2026-11-29T22:20:00Z", endedAt: "2026-11-29T22:41:00Z" })).toBe("https://clarity.microsoft.com/")
   })
 })
