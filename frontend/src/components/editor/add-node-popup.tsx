@@ -936,12 +936,14 @@ export function AddNodePopup({
   // invocation `position` — the canvas keeps that in its own state; the
   // `position` prop here is forwarded to the component marketplace modal.
   // Fixed 60% page height: every tab renders the same stable modal — long
-  // lists scroll inside, short ones don't shrink it.
+  // lists scroll inside, short ones don't shrink it. In a window under 500 px
+  // tall (a phone held sideways, decided 2026-11-30) 60% left the list no room
+  // under the header, tabs, search and hints, so it takes the window's height
+  // there (the class below).
   const popupStyle = {
     left: "50%",
     top: "50%",
     transform: "translate(-50%, -50%)",
-    height: "60vh",
   };
 
   return (
@@ -954,6 +956,7 @@ export function AddNodePopup({
         // 790px is the design width — the nine intent tabs need it to fit on
         // one line without the strip having to scroll.
         "fixed z-[100] w-[790px] max-w-[calc(100vw-16px)] flex flex-col",
+        "h-[60vh] [@media(max-height:499.98px)]:h-[calc(100dvh-16px)]",
         "bg-[var(--npk-surface)]",
         "border border-[var(--npk-border)]",
         "rounded-xl shadow-xl",

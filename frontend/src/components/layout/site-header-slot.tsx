@@ -33,6 +33,8 @@
 import { Component, Suspense, lazy, type ComponentType, type ReactNode } from "react"
 import { linkSharedAccessibilityStylesheet } from "@/lib/accessibility-preferences"
 import { markSharedHeaderFailed, useSharedHeaderMode } from "@/lib/shared-header"
+import { useMediaQuery } from "@/hooks/use-media-query"
+import { headerPhoneQuery } from "@/lib/phone-layout"
 import { cn } from "@/lib/utils"
 
 export interface SiteHeaderSlotProps {
@@ -80,6 +82,9 @@ class HeaderFailureBoundary extends Component<{ readonly children: ReactNode }, 
 
 export function SiteHeaderSlot(props: SiteHeaderSlotProps) {
   const mode = useSharedHeaderMode()
+  // The header's own phone switch, not the page's: the box must be what that
+  // header will draw (lib/phone-layout.ts, `headerPhoneQuery`).
+  const phone = useMediaQuery(headerPhoneQuery(mode === "white-label" ? "white-label" : "default"), false)
   const Header = mode === "default" ? HostedHeader : mode === "white-label" ? WhiteLabelHeader : null
   if (!Header) return null
   // While the chunk loads, hold the header's height so the page does not jump
@@ -89,9 +94,10 @@ export function SiteHeaderSlot(props: SiteHeaderSlotProps) {
   const placeholder = (
     <div
       aria-hidden="true"
+      data-header-box={phone ? "phone" : "wide"}
       className={cn(
-        "shrink-0 h-[60px]",
-        mode === "white-label" && props.compact ? "max-md:h-[calc(57px+env(safe-area-inset-top))]" : "max-md:h-[calc(56px+env(safe-area-inset-top))]",
+        "shrink-0",
+        !phone ? "h-[60px]" : mode === "white-label" && props.compact ? "h-[calc(57px+env(safe-area-inset-top))]" : "h-[calc(56px+env(safe-area-inset-top))]",
       )}
     />
   )

@@ -4,6 +4,7 @@ import { ComplaintsLink } from "@/components/legal/complaints-link"
 import { buttonHiddenOn } from "@/components/accessibility/accessibility-menu"
 import type { SiteHeaderSlotProps } from "@/components/layout/site-header-slot"
 import { markSharedHeaderMounted } from "@/lib/shared-header"
+import { HEADER_SIDEWAYS } from "@/lib/phone-layout"
 import { useLocation, useNavigate } from "react-router-dom"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useTheme } from "next-themes"
@@ -78,9 +79,11 @@ import type { SiteHeaderHandle, SiteHeaderLanguage, SiteHeaderTheme } from "./ty
  *     (`claimSignupGrant={false}`), and its welcome offer and consent ask are
  *     the header's dialog (the layout leaves the app's own popup out, so one
  *     refused create never opens two dialogs);
- *   - the phone header switches at the app's own layout switch (Tailwind
- *     `md`, 768 px); on editor pages it is one compact row, so the canvas keeps
- *     its height. Its leading button opens the sidebar drawer;
+ *   - the phone header switches with the app's own pages (`lib/phone-layout.ts`):
+ *     below Tailwind's `md` (768 px), or on a phone held sideways
+ *     (`sidewaysPhone`, decided 2026-11-30), so its leading button is there
+ *     whenever the sidebar is a drawer; on editor pages it is one compact row,
+ *     so the canvas keeps its height. Its leading button opens the sidebar drawer;
  *   - accessibility is the header's: its menu (corner button + Alt+A) renders
  *     here, and the app's own menu steps aside while this mount is on the page
  *     (`markSharedHeaderMounted`, read by `AccessibilityMenuRoot`). On a canvas
@@ -226,6 +229,7 @@ export default function WhiteLabelHeader({ compact, onOpenMenu, onHeaderOverlay 
       language={language}
       theme={theme}
       phoneBreakpoint={PHONE_BREAKPOINT}
+      sidewaysPhone={HEADER_SIDEWAYS.whiteLabel}
       phoneLayout={compact ? "compact" : "full"}
       leadingSlot={
         <button
