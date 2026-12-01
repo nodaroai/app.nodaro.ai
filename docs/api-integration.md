@@ -5298,8 +5298,9 @@ answers `204` with no body, whatever happens to the write, and `identify` answer
 `{ "linked": true }`, or `{ "linked": false }` when nothing of the browser is
 stored yet or the write failed (the sites' header then asks again on its next page).
 
-`POST /v1/journey/collect` (no sign-in needed; rate limited) takes the pages a
-browser saw on a Nodaro site:
+`POST /v1/journey/collect` (no sign-in needed; 60 a minute, counted per account
+for a signed-in session and per network otherwise, whatever `Authorization`
+header comes with it) takes the pages a browser saw on a Nodaro site:
 
 ```json
 {
@@ -5316,8 +5317,11 @@ are kept, and of each page only its host and path (never the query string, and n
 From the landing page the server keeps the UTM tags and the kind of ad click id
 (and Google's click id itself), and works out the visit's channel the way GA4's
 default channel grouping does, plus `ai-assistant` for ChatGPT, Perplexity,
-Gemini, Claude and Copilot. Sent with a signed-in session, the visit is filed
-under the account.
+Gemini, Claude and Copilot. A visitor who came from one of the Nodaro sites
+(the site, the app, the tools) is no new arrival; any other address under
+nodaro.ai counts as a referral. Sent with a signed-in browser session, the visit
+is filed under the account; sent with any other credential (an app's token, a
+personal API token), it is kept as a guest's.
 
 A batch with no pages and an `activeAt` (the time of the last real interaction, in milliseconds) is a heartbeat: the visit lasts until that time, so a visit spent on one page (the editor) is measured by use, not by page changes. The shared header sends one at most every 5 minutes, only while its tab is visible and was used since the last one, and one more when the tab is hidden or closed. A heartbeat never starts a visit and counts no page; a batch with neither pages nor `activeAt` is dropped.
 

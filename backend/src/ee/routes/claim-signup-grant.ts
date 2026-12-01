@@ -7,7 +7,6 @@ import { SIGNUP_GRANTS_NOT_APPLICABLE, signupGrantsApply } from "../billing/free
 import { welcomeClaimOptions } from "../billing/welcome-offer-claim-options.js"
 import { supabase } from "../../lib/supabase.js"
 import { clientAddress } from "../../lib/client-address.js"
-import { trackJourneyStep } from "../journey/track.js"
 import { signupCookieKey } from "../lib/signup-cookie.js"
 
 /**
@@ -160,10 +159,8 @@ export async function claimSignupGrantRoutes(app: FastifyInstance) {
           )
           // `granted` is "this call moved the credits" (the fresh path's
           // `did_claim`), not the state — a sibling that won the race is false.
-          if (retry.retried) {
-            if (retry.activated) trackJourneyStep(userId, "credits_claimed", { state: retry.state }, { log: req.log })
-            return { state: retry.state, granted: retry.activated }
-          }
+          // The funnel step is recorded where the credits land (signup-grant.ts).
+          if (retry.retried) return { state: retry.state, granted: retry.activated }
         }
         // Already decided: idempotent no-op. No second signal row, no RPC —
         // only, inside the grace window, a blank-filling write of the keys the
@@ -189,7 +186,6 @@ export async function claimSignupGrantRoutes(app: FastifyInstance) {
           await welcomeClaimOptions(req),
         )
 
-        if (outcome.granted) trackJourneyStep(userId, "credits_claimed", { state: outcome.state }, { log: req.log })
         return { state: outcome.state === "unclaimed" ? current : outcome.state, granted: outcome.granted }
       } catch (err) {
         return sendInternalError(reply, req, err, CLAIM_FAILED)

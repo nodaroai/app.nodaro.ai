@@ -1,4 +1,5 @@
 import { channelOf, isOwnHost, referrerHostOf, type Channel, type ClickIdKind } from "./channel.js"
+import { isOwnSite } from "./own-sites.js"
 
 /**
  * What a visit's first page says about how it arrived, read from its URL and
@@ -89,8 +90,8 @@ export function arrivalOf(landingUrl: string, referrer: string | null | undefine
   return {
     site: page.site,
     landingPath: page.path,
-    // A Nodaro site linking to another is no referrer of the visit.
-    referrerHost: isOwnHost(referrerHost) ? null : referrerHost,
+    // One of our sites linking to another is no referrer of the visit (own-sites.ts).
+    referrerHost: isOwnSite(referrerHost) ? null : referrerHost,
     ...utm,
     // Only Google's click id is kept: it is what joins the visit to the ad's keyword.
     gclid: clickIdKind === "gclid" ? bounded(q.get("gclid"), CLICK_ID_MAX) : null,

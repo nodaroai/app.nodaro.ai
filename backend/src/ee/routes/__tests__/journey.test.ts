@@ -19,7 +19,9 @@ vi.mock("@/lib/supabase.js", () => {
   return { supabase: chain }
 })
 
-import { journeyRoutes, signInKind } from "../journey.js"
+import rateLimit from "@fastify/rate-limit"
+import { journeyRoutes, signInKind, visitUserOf } from "../journey.js"
+import { rateLimitKeyGenerator } from "../../../lib/rate-limit-key.js"
 
 const VISITOR = "11111111-1111-4111-8111-111111111111"
 const SESSION = "22222222-2222-4222-8222-222222222222"
@@ -119,6 +121,62 @@ describe("POST /v1/journey/collect", () => {
     app = await build(USER)
     await app.inject({ method: "POST", url: "/v1/journey/collect", payload: { visitorId: VISITOR, sessionId: SESSION, consent: true, pages: [{ url: "https://nodaro.ai/" }] } })
     expect(store.upsertSession).toHaveBeenCalledWith(expect.objectContaining({ userId: USER }))
+  })
+
+  it("files a tool's batch under nobody: an app's token or a personal API token is not the person browsing", async () => {
+    for (const authKind of ["app_token", "api_token"] as const) {
+      vi.clearAllMocks()
+      await app.close()
+      app = Fastify()
+      app.addHook("preHandler", async (req) => {
+        req.userId = USER
+        req.authKind = authKind
+      })
+      await app.register(journeyRoutes)
+      await app.ready()
+      const res = await app.inject({ method: "POST", url: "/v1/journey/collect", payload: { visitorId: VISITOR, sessionId: SESSION, consent: true, pages: [{ url: "https://nodaro.ai/" }] } })
+      expect(res.statusCode, authKind).toBe(204)
+      expect(store.upsertSession, authKind).toHaveBeenCalledWith(expect.objectContaining({ userId: null }))
+      expect(store.insertPageviews.mock.calls[0]?.[2], authKind).toBeNull()
+    }
+  })
+})
+
+describe("POST /v1/journey/collect: its limit", () => {
+  const batch = { visitorId: VISITOR, sessionId: SESSION, consent: true, pages: [{ url: "https://nodaro.ai/" }] }
+
+  it("counts after the auth hook: a signed-in visitor on their own, guests and made-up bearers by their network", async () => {
+    const app = Fastify()
+    await app.register(rateLimit, { global: false, keyGenerator: rateLimitKeyGenerator })
+    // Stands in for the auth hook: a session it resolved, anything else a guest.
+    app.addHook("preHandler", async (req) => {
+      if (req.headers.authorization === "Bearer session") {
+        req.userId = USER
+        req.authKind = "jwt"
+      }
+    })
+    await app.register(journeyRoutes)
+    await app.ready()
+    const post = (authorization?: string) =>
+      app.inject({ method: "POST", url: "/v1/journey/collect", headers: authorization ? { authorization } : {}, payload: batch })
+    for (let i = 0; i < 60; i++) expect((await post("Bearer session")).statusCode).toBe(204)
+    expect((await post("Bearer session")).statusCode).toBe(429)
+    // The guests of the same network have a bucket of their own, which a made-up bearer shares.
+    for (let i = 0; i < 59; i++) expect((await post()).statusCode).toBe(204)
+    expect((await post("Bearer made-up")).statusCode).toBe(204)
+    expect((await post("Bearer made-up-again")).statusCode).toBe(429)
+    await app.close()
+  })
+})
+
+describe("visitUserOf", () => {
+  it("is the account of a signed-in browser session only", () => {
+    expect(visitUserOf({ authKind: "jwt", userId: USER })).toBe(USER)
+    expect(visitUserOf({ authKind: "app_token", userId: USER })).toBeNull()
+    expect(visitUserOf({ authKind: "api_token", userId: USER })).toBeNull()
+    expect(visitUserOf({ authKind: "billing_key", userId: USER })).toBeNull()
+    expect(visitUserOf({ authKind: "internal", userId: USER })).toBeNull()
+    expect(visitUserOf({ authKind: undefined, userId: undefined })).toBeNull()
   })
 })
 

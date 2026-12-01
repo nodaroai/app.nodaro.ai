@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
   namesFail: false,
   unitFails: false,
   read: [] as string[],
+  repair: { written: 0 } as { written: number } | Error,
 }))
 
 const note = vi.hoisted(() => (name: string, answer: (...args: never[]) => unknown) => async (...args: unknown[]) => {
@@ -25,6 +26,12 @@ const note = vi.hoisted(() => (name: string, answer: (...args: never[]) => unkno
 
 vi.mock("../../../lib/supabase.js", () => ({ supabase: {} }))
 vi.mock("../../billing/stripe-client.js", () => ({ getStripe: () => ({}) }))
+vi.mock("../../billing/first-payment-repair.js", () => ({
+  recordMissedFirstPayments: note("recordMissedFirstPayments", () => {
+    if (h.repair instanceof Error) throw h.repair
+    return { written: h.repair.written, left: { notGranted: 0, noPlan: 0 } }
+  }),
+}))
 vi.mock("../../lib/loops-client.js", () => ({ isLoopsConfigured: () => true }))
 vi.mock("../checks/run.js", () => ({
   runChecks: note("runChecks", () => ({ checks: [{ name: "revenue", period: "2026-11", ok: true }, { name: "risk", period: "now", ok: null }, { name: "model-cost", period: "2026-10", ok: false }], problems: ["payments: no answer"] })),
@@ -85,6 +92,7 @@ const NOW = Date.parse("2026-11-28T02:30:00Z")
 beforeEach(() => {
   Object.assign(h, {
     calls: [], off: null, moneyAt: NOW - 1_000, plansAt: NOW - 500, invoicesAt: NOW - 400, counted: { full: true, countedTo: null, countedOn: "2026-11-27" }, pulls: [], copies: [], forgotten: [], namesFail: false, unitFails: false, read: [],
+    repair: { written: 0 },
   })
 })
 
@@ -98,9 +106,34 @@ const called = (name: string): boolean => h.calls.some(([n]) => n === name)
 describe("the money of a night", () => {
   it("is every kind, and says which could not be read", async () => {
     h.pulls = [{ kind: "charges", status: "ok", rows: 5 }, { kind: "events", status: "failed", rows: 0, problem: "rate limited" }]
-    expect(await steps()("money")).toEqual({ problem: "1 of 2 kinds failed: events: rate limited", detail: { rows: 5, kinds: 1 } })
+    expect(await steps()("money")).toEqual({ problem: "1 of 2 kinds failed: events: rate limited", detail: { rows: 5, kinds: 1, firstPayments: 0 } })
     h.pulls = [{ kind: "charges", status: "ok", rows: 5 }]
-    expect(await steps()("money")).toEqual({ detail: { rows: 5, kinds: 1 } })
+    expect(await steps()("money")).toEqual({ detail: { rows: 5, kinds: 1, firstPayments: 0 } })
+  })
+
+  it("writes a plan's first payment the webhook could not record, from what it just read", async () => {
+    h.pulls = [{ kind: "invoices", status: "ok", rows: 3 }, { kind: "charges", status: "ok", rows: 5 }]
+    h.repair = { written: 2 }
+    expect(await steps()("money")).toEqual({ detail: { rows: 8, kinds: 2, firstPayments: 2 } })
+    expect(called("recordMissedFirstPayments")).toBe(true)
+  })
+
+  it("writes none from a read of the invoices or the charges that failed", async () => {
+    for (const kind of ["invoices", "charges"]) {
+      h.calls = []
+      h.pulls = [{ kind, status: "failed", rows: 0, problem: "rate limited" }]
+      expect(await steps()("money")).toEqual({ problem: `1 of 1 kinds failed: ${kind}: rate limited`, detail: { rows: 0, kinds: 0 } })
+      expect(called("recordMissedFirstPayments")).toBe(false)
+    }
+  })
+
+  it("says so when the first payments could not be written, and still counts what it read", async () => {
+    h.pulls = [{ kind: "invoices", status: "ok", rows: 3 }]
+    h.repair = new Error("[first payments] the payment rows could not be written: timeout")
+    expect(await steps()("money")).toEqual({
+      problem: "first payments: [first payments] the payment rows could not be written: timeout",
+      detail: { rows: 3, kinds: 1 },
+    })
   })
 })
 

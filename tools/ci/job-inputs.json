@@ -359,6 +359,8 @@
         "backend/src/ee/concurrency-lanes/__tests__/history-scripts.redis.test.ts",
         "backend/src/ee/concurrency-lanes/history-scripts.ts",
         "backend/src/ee/concurrency-lanes/plan-sizes.ts",
+        "backend/src/ee/journey/store.ts",
+        "backend/src/ee/journey/track.ts",
         "backend/src/ee/lib/__tests__/presence-redis.redis.test.ts",
         "backend/src/ee/lib/account-blocking.ts",
         "backend/src/ee/lib/consent-config.ts",

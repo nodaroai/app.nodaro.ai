@@ -19,7 +19,7 @@ are skipped, not guessed.
 
 | Step | What it does |
 |------|--------------|
-| `money` | reads Stripe's own objects into the app database: balance entries with their fees, charges (the failed ones too), refunds, disputes, subscriptions, their invoices (after them, so a plan that is read has its invoice) and the events of a change |
+| `money` | reads Stripe's own objects into the app database: balance entries with their fees, charges (the failed ones too), refunds, disputes, subscriptions, their invoices (after them, so a plan that is read has its invoice) and the events of a change. Then a plan's first payment the webhook could not record gets the payment row `invoice.paid` would have written, with the plan its invoice line paid for, dated when it was paid (`ee/billing/first-payment-repair.ts`) |
 | `days` | counts a row per customer and day, and a row per model and day, from the runs, the ledger, the visits and the journey: the last four weeks again every night, everything the first time |
 | `numbers` | works out every model from those rows and saves the results; not before every kind of Stripe object was once read whole, and of plans and money as they were when the provider was last read |
 | `checks` | holds the results to outside totals |
@@ -249,7 +249,9 @@ warehouse) it is told by the words of a closed list:
   else at most six in all).
 - **A page** (`own-pages.ts`): the words our own addresses are made of (a test fails for a route
   that has another), its ids as ids, and never the name somebody gave an organization or an app.
-  A visit says itself which site it was on, so a site is told only where it is one of ours.
+  A visit says itself which site it was on, so a site is told only where it is one of ours
+  (`journey/own-sites.ts`, the list the visit intake also reads to tell an arrival from inside
+  our sites from a referral).
 - **A kind of run and a model**: as they are counted, a name of the app's lists or `other`.
 
 Anything else is `other`, with a few letters that tell two of them apart, which nobody can work

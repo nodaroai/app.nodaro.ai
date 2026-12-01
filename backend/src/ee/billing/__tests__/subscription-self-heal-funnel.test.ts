@@ -4,7 +4,10 @@
  * repair our records is subscription-self-heal.ts, and nothing upserts a
  * subscriptions row. (The nightly customer numbers list every subscription to
  * count them, ee/analytics/stripe/source.ts: they write their own tables,
- * migration 869, and repair nothing.) A row is created, claimed and granted only by the Stripe
+ * migration 869, and no file of theirs writes billing's. The one billing repair
+ * their night starts, a plan's first payment the webhook could not record, is
+ * billing's own code, ee/billing/first-payment-repair.ts, and writes that
+ * payment's row only.) A row is created, claimed and granted only by the Stripe
  * webhook (subscription-grant.ts); an upsert elsewhere would create one that
  * defaults to granted with no credits behind it, or mark an ungranted one
  * active.
@@ -37,7 +40,7 @@ describe("subscription self-heal funnel", () => {
     expect(listers).toEqual(["ee/analytics/stripe/source.ts", "ee/billing/subscription-self-heal.ts"])
   })
 
-  it("the numbers that list them repair nothing of billing's", () => {
+  it("no file of the numbers that list them writes billing's tables", () => {
     const analytics = files.filter((f) => f.path.startsWith("ee/analytics/"))
     expect(analytics.length).toBeGreaterThan(0)
     expect(analytics.filter((f) => /from\(\s*["'](?:subscriptions|stripe_customers|profiles|transactions|credit_transactions)["']\s*\)\s*\.(?:insert|update|upsert|delete)\(/.test(f.text)).map((f) => f.path)).toEqual([])

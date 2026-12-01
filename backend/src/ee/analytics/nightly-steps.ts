@@ -1,4 +1,5 @@
 import { config } from "../../lib/config.js"
+import { recordMissedFirstPayments } from "../billing/first-payment-repair.js"
 import { getStripe } from "../billing/stripe-client.js"
 import { isLoopsConfigured } from "../lib/loops-client.js"
 import { runChecks, saveChecks } from "./checks/run.js"
@@ -49,10 +50,29 @@ function outcome(problem: string | undefined, detail: StepOutcome["detail"]): St
   return { ...(problem ? { problem } : {}), ...(detail ? { detail } : {}) }
 }
 
+/** What a plan's first payment is found in: without a fresh read of both, nothing is written from them. */
+const FIRST_PAYMENT_KINDS: ReadonlySet<string> = new Set(["invoices", "charges"])
+
+/** A plan's first payment the webhook could not record, written from what was just read (ee/billing/first-payment-repair.ts). */
+async function firstPayments(failed: readonly { readonly name: string }[]): Promise<{ readonly written?: number; readonly problem?: string }> {
+  if (failed.some((f) => FIRST_PAYMENT_KINDS.has(f.name))) return {}
+  try {
+    return { written: (await recordMissedFirstPayments()).written }
+  } catch (err) {
+    return { problem: `first payments: ${err instanceof Error ? err.message : String(err)}` }
+  }
+}
+
 async function money(): Promise<StepOutcome> {
   const pulls = await pullPayments()
   const failed = pulls.filter((p) => p.status === "failed").map((p) => ({ name: p.kind, problem: p.problem }))
-  return outcome(problemOf("kinds", failed, pulls.length), { rows: pulls.reduce((sum, p) => sum + p.rows, 0), kinds: pulls.length - failed.length })
+  const repair = await firstPayments(failed)
+  const problem = [problemOf("kinds", failed, pulls.length), repair.problem].filter((p): p is string => p !== undefined).join("; ") || undefined
+  return outcome(problem, {
+    rows: pulls.reduce((sum, p) => sum + p.rows, 0),
+    kinds: pulls.length - failed.length,
+    ...(repair.written !== undefined ? { firstPayments: repair.written } : {}),
+  })
 }
 
 const resumeFrom = (countedTo: string | null): string => {

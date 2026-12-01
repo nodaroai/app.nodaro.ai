@@ -97,6 +97,24 @@ async function invalidateBalance(userId: string): Promise<void> {
   invalidateBalanceCache(userId)
 }
 
+/**
+ * The funnel's "got the free credits" step, recorded where the credits land,
+ * whichever path gave them. Lazy, like the balance cache; never throws, and
+ * keyed once per account by the journey store.
+ */
+/** Where a step that could not be written is told: the funnel's own failures used to go unseen. */
+const STEP_LOG = { warn: (fields: object, message: string): void => console.warn(message, fields) }
+
+async function recordCreditsStep(userId: string): Promise<void> {
+  try {
+    const { trackJourneyStep } = await import("../journey/track.js")
+    trackJourneyStep(userId, "credits_claimed", {}, { log: STEP_LOG })
+  } catch (err) {
+    // A step the funnel misses is never a reason to fail a grant.
+    STEP_LOG.warn({ step: "credits_claimed", err: (err as Error).message }, "[journey] step not recorded")
+  }
+}
+
 async function ledgerTopUp(
   userId: string,
   before: number,
@@ -113,6 +131,7 @@ async function ledgerTopUp(
     balanceAfter: after,
   })
   await invalidateBalance(userId)
+  await recordCreditsStep(userId)
 }
 
 /**
