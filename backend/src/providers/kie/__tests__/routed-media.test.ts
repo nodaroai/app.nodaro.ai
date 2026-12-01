@@ -4,10 +4,12 @@ import {
   AUDIO_DEMUXER_EXTENSIONS,
   ROUTED_AUDIO_FORMATS,
   ROUTED_IMAGE_FORMATS,
+  ROUTED_VIDEO_MAX_BYTES,
   routedAdmissionLink,
   routedFrameAdmissionLink,
   routedMediaBody,
   routedSendConverts,
+  routedVideoNeedsFit,
   type RoutedMediaConverters,
 } from "../routed-media.js"
 
@@ -64,11 +66,17 @@ describe("an alternate-route send's media formats", () => {
   })
 })
 
-/** Converters that record what they were asked and name each copy after its source. */
-function recording() {
+/** Converters that record what they were asked and name each copy after its source; `sizes` gives a video's bytes (unknown otherwise). */
+function recording(sizes: Readonly<Record<string, number>> = {}) {
   const images: Array<{ url: string; label: string; reencode: boolean }> = []
   const audio: Array<{ urls: readonly string[]; converted: string[] }> = []
+  const videos: Array<{ url: string; label: string; maxBytes: number }> = []
   const convert: RoutedMediaConverters = {
+    videoSize: async (url) => sizes[url],
+    video: async (url, { label, maxBytes }) => {
+      videos.push({ url, label, maxBytes })
+      return `https://scratch.example/${label.replace(/\W+/g, "-")}.mp4`
+    },
     image: async (url, { label, reencode }) => {
       images.push({ url, label, reencode })
       return reencode ? `https://scratch.example/${label.replace(/\W+/g, "-")}.jpg` : url
@@ -78,7 +86,7 @@ function recording() {
       return urls.map((u, i) => (converts(u) ? `https://scratch.example/audio-${i + 1}.mp3` : u))
     },
   }
-  return { images, audio, convert }
+  return { images, audio, videos, convert }
 }
 
 const REMAKE_MOV = "https://cdn.example/tmp/provider-input/job/muxed-1.mov"
@@ -133,9 +141,32 @@ describe("routedMediaBody: the routed body in the route's formats", () => {
     expect(audio).toEqual([])
   })
 
+  it("a reference video larger than the route takes is encoded again within its limit; every other clip goes as it is", async () => {
+    const MiB = 1024 * 1024
+    const big = "https://cdn.example/tmp/provider-input/job/remake-1.mov"
+    const fits = "https://cdn.example/tmp/provider-input/job/remake-2.mp4"
+    const atLimit = "https://cdn.example/tmp/provider-input/job/remake-3.mp4"
+    const unknown = "https://cdn.example/clip"
+    const { videos, convert } = recording({ [big]: 160 * MiB, [fits]: 28 * MiB, [atLimit]: ROUTED_VIDEO_MAX_BYTES })
+    const body = { prompt: "remake", reference_video_urls: [big, fits, atLimit, unknown] }
+    const sent = await routedMediaBody(body, convert)
+    expect(sent.reference_video_urls).toEqual(["https://scratch.example/reference-video-1.mp4", fits, atLimit, unknown])
+    expect(videos).toEqual([{ url: big, label: "reference video #1", maxBytes: ROUTED_VIDEO_MAX_BYTES }])
+    expect(body.reference_video_urls[0]).toBe(big)
+  })
+
+  it("the route's video limit is 100 MiB, and a size that cannot be told is left to the route", () => {
+    expect(ROUTED_VIDEO_MAX_BYTES).toBe(100 * 1024 * 1024)
+    expect(routedVideoNeedsFit(ROUTED_VIDEO_MAX_BYTES + 1)).toBe(true)
+    expect(routedVideoNeedsFit(ROUTED_VIDEO_MAX_BYTES)).toBe(false)
+    expect(routedVideoNeedsFit(undefined)).toBe(false)
+  })
+
   it("a conversion that fails fails the send, after every other conversion has settled", async () => {
     let audioSettled = false
     const convert: RoutedMediaConverters = {
+      videoSize: async () => undefined,
+      video: async (url) => url,
       image: async () => { throw new Error("could not prepare the frame") },
       audio: async (urls) => { await new Promise((r) => setTimeout(r, 5)); audioSettled = true; return [...urls] },
     }

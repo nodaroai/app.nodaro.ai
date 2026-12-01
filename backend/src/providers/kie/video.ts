@@ -74,7 +74,7 @@ import { probeImageSource } from "../../lib/image-source-probe.js"
 import { LIP_SYNC_TRIM_MARGIN_SEC, prepareRateLipSyncAudio } from "./lip-sync-audio.js"
 import { ensureVideoFitsSize, KLING_4_REF_VIDEO_LIMIT } from "./reference-video-size.js"
 import { prepareReferenceAudioUrls } from "./reference-audio-convert.js"
-import { reencodeReferenceVideos } from "./reference-video-reencode.js"
+import { reencodeReferenceVideo, reencodeReferenceVideos } from "./reference-video-reencode.js"
 import { fetchOwnMedia } from "../../lib/fetch-own-media.js"
 import { withHeifDecodeFallback } from "../../utils/heif-decode.js"
 import { originalCdnImageUrl } from "../../lib/cdn-original-url.js"
@@ -1300,12 +1300,16 @@ async function normalizeReferenceImages(
  * exactly the clips that go on the wire are encoded (none the resolver
  * dropped past a cap), and BEFORE the task is created, so the edit-mode
  * resubmit sends the same copies without a second encode. A body with no
- * reference video is left as it is.
+ * reference video is left as it is. Returns each copy's source, so a routed
+ * send that must fit a copy to the route's smaller limit encodes it from the
+ * source rather than from the copy ({@link takeRoute}).
  */
-async function reencodeSeedanceReferenceVideos(input: Record<string, unknown>, provider: string): Promise<void> {
+async function reencodeSeedanceReferenceVideos(input: Record<string, unknown>, provider: string): Promise<ReadonlyMap<string, string>> {
   const urls = input.reference_video_urls
-  if (!Array.isArray(urls) || urls.length === 0) return
-  input.reference_video_urls = await reencodeReferenceVideos(urls as string[], provider)
+  if (!Array.isArray(urls) || urls.length === 0) return new Map()
+  const copies = await reencodeReferenceVideos(urls as string[], provider)
+  input.reference_video_urls = copies
+  return new Map(copies.map((copy, i) => [copy, String(urls[i])]))
 }
 
 /**
@@ -2469,6 +2473,11 @@ async function runLtx25(
   return { url: videoUrl, cost: tierCostUsd, ...(taskId && { kieTaskId: taskId }), ...(providerMs !== undefined && { providerMs }) }
 }
 
+/** A lane's run handed to {@link takeRoute}: the route's run, and each re-encoded reference video's source. */
+interface RoutedVideoRun extends AlternateRouteRun {
+  readonly referenceVideoSources?: ReadonlyMap<string, string>
+}
+
 /** The image formats a routed send gives every image (`routed-media.ts`). */
 const ROUTED_IMAGES: Set<string> = new Set(ROUTED_IMAGE_FORMATS)
 
@@ -2483,13 +2492,14 @@ const ROUTED_IMAGES: Set<string> = new Set(ROUTED_IMAGE_FORMATS)
  * cap, a copy of our own of any image or audio clip whose link names another
  * format (an M4A voice, a WebP frame), and every reference video and
  * `output_format` exactly as the default send has them (a Video Remake MOV is
- * the clip it prepared, never re-encoded here). The default request — the
+ * the clip it prepared) — except a reference video larger than the route
+ * takes, encoded again within its limit. The default request — the
  * legacy consult and a fallback — is never changed.
  */
-function takeRoute(run: AlternateRouteRun): Promise<ProviderResult | null> {
-  const { routedBody } = run
+function takeRoute(run: RoutedVideoRun): Promise<ProviderResult | null> {
+  const { routedBody, referenceVideoSources, ...rest } = run
   return takeAlternateRoute({
-    ...run,
+    ...rest,
     routedBody: async () => routedMediaBody(routedBody ? await routedBody() : run.body, {
       image: (url, { label, reencode }) => ensureImageForProvider(url, run.provider, {
         context: "Video generation",
@@ -2501,6 +2511,11 @@ function takeRoute(run: AlternateRouteRun): Promise<ProviderResult | null> {
       // Audio was converted by its bytes on the default body where the model has a rule; a clip
       // whose link names another format (an M4A voice, an MP3 at a `.m4a` link) goes as an MP3 copy.
       audio: (urls, converts) => prepareReferenceAudioUrls(run.provider, urls, converts),
+      // A reference video larger than the route takes: encoded again within its limit, from the
+      // clip's source when the default send already made a copy of it (one generation, not two).
+      // Loaded on a routed send only: the size probe reaches the store and the media client.
+      videoSize: async (url) => (await import("../../lib/media-byte-size.js")).mediaByteSize(url),
+      video: (url, { label, maxBytes }) => reencodeReferenceVideo(referenceVideoSources?.get(url) ?? url, run.provider, label, maxBytes),
     }),
   })
 }
@@ -3259,6 +3274,8 @@ export class KieVideoProvider
       input.aspect_ratio = options.aspectRatio
     }
 
+    // Each re-encoded reference video's source, for a routed send that must fit one to the route.
+    let referenceVideoSources: ReadonlyMap<string, string> | undefined
     if (isSeedance2Provider(provider)) {
       // Size-normalize the user's reference images (2048px cap + Hailuo JPEG
       // re-encode) BEFORE the resolver assembles reference_image_urls — the
@@ -3269,7 +3286,7 @@ export class KieVideoProvider
       const seedance2Options = await normalizeReferenceImages(provider, options)
       applySeedance2Params(input, seedance2Options, provider)
       // Reference videos go re-encoded, never as the file they came in.
-      await reencodeSeedanceReferenceVideos(input, provider)
+      referenceVideoSources = await reencodeSeedanceReferenceVideos(input, provider)
       await convertSeedanceReferenceAudio(input, provider)
     }
 
@@ -3308,7 +3325,7 @@ export class KieVideoProvider
     // A plugin's alternate route may run this prepared request instead
     // (lib/alternate-route.ts); null = send it here, unchanged.
     warnIfRouteContextMissing(provider, reconcileOpts)
-    const alternate = await takeRoute({ provider, taskModel, body: input, reconcileOpts })
+    const alternate = await takeRoute({ provider, taskModel, body: input, reconcileOpts, referenceVideoSources })
     if (alternate) return alternate
     const { resultJson, rawRecordInfo, taskId: kieTaskId, providerMs, sentInput } =
       await runVideoTaskWithSeedanceEditRetry(provider, taskModel, input, options, reconcileOpts)
@@ -3646,13 +3663,15 @@ export class KieVideoProvider
       input.resolution = options.resolution
     }
 
+    // Each re-encoded reference video's source, for a routed send that must fit one to the route.
+    let referenceVideoSources: ReadonlyMap<string, string> | undefined
     if (isSeedance2Provider(provider)) {
       // Size-normalize the user's reference images before the resolver runs —
       // same rationale as the i2v path (applySeedance2Params is synchronous).
       const seedance2Options = await normalizeReferenceImages(provider, options)
       applySeedance2Params(input, seedance2Options, provider)
       // Reference videos go re-encoded, never as the file they came in.
-      await reencodeSeedanceReferenceVideos(input, provider)
+      referenceVideoSources = await reencodeSeedanceReferenceVideos(input, provider)
       await convertSeedanceReferenceAudio(input, provider)
     }
 
@@ -3675,7 +3694,7 @@ export class KieVideoProvider
       : modelConfig.model
     // See the image-to-video path: an alternate route may run it instead.
     warnIfRouteContextMissing(provider, reconcileOpts)
-    const alternate = await takeRoute({ provider, taskModel: t2vTaskModel, body: input, reconcileOpts })
+    const alternate = await takeRoute({ provider, taskModel: t2vTaskModel, body: input, reconcileOpts, referenceVideoSources })
     if (alternate) return alternate
     const { resultJson, taskId: kieTaskId, providerMs, rawRecordInfo } =
       await runVideoTaskWithSeedanceEditRetry(provider, t2vTaskModel, input, options, reconcileOpts)

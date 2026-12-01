@@ -44,8 +44,8 @@ import { DeterministicJobError } from "../../lib/deterministic-job-error.js"
 import { runPostProcessing } from "../../lib/post-processing-error.js"
 import { makeOnTaskCreated } from "../../lib/reconcile/persistence.js"
 import { providerKindForSuno } from "../../lib/reconcile/provider-kind.js"
-import { safeFetch } from "../../lib/safe-fetch.js"
-import { getR2ObjectSize, r2KeyFromOurUrl, uploadToR2 } from "../../lib/storage.js"
+import { mediaByteSize } from "../../lib/media-byte-size.js"
+import { uploadToR2 } from "../../lib/storage.js"
 import { sunoSeparate, type SunoSeparateResult } from "../../providers/kie/suno-client.js"
 import {
   SUNO_CATALOG_REFUSAL_SINGLE_MESSAGE,
@@ -58,7 +58,6 @@ import {
   SunoInputTooLargeError,
   sunoSeparateMarket,
 } from "../../providers/kie/suno-separate-market.js"
-import { isOurMediaUrl } from "../../providers/nodaro/client.js"
 import type { AudioSeparationResult, ReconcileOpts } from "../../providers/provider.interface.js"
 import { toSeparableAudio } from "../../providers/audio/separable-audio.js"
 import { ReplicateAudioSeparationProvider } from "../../providers/replicate/audio-separation.js"
@@ -92,9 +91,6 @@ const NO_SOURCE_MESSAGE = "Connect a Suno track or any audio to separate."
 
 /** Input cap of the market endpoint, in bytes. */
 export const SUNO_SEPARATE_MAX_INPUT_BYTES = 20 * 1024 * 1024
-
-/** How long the size probe's HEAD may take before the size counts as unknown. */
-const SIZE_PROBE_TIMEOUT_MS = 10_000
 
 /**
  * Credit id of the Demucs run a refused separation falls back to, or `null`
@@ -160,19 +156,7 @@ export function demucsToSunoFields(r: AudioSeparationResult): Partial<SunoSepara
  * other URL by a safe HEAD's `content-length`.
  */
 export async function sunoInputByteSize(url: string): Promise<number | undefined> {
-  try {
-    if (isOurMediaUrl(url)) {
-      const key = r2KeyFromOurUrl(url)
-      const stored = key ? await getR2ObjectSize(key) : 0
-      if (stored > 0) return stored
-    }
-    const head = await safeFetch(url, { method: "HEAD", timeoutMs: SIZE_PROBE_TIMEOUT_MS })
-    if (!head.ok) return undefined
-    const declared = Number(head.headers.get("content-length") ?? "")
-    return Number.isFinite(declared) && declared > 0 ? declared : undefined
-  } catch {
-    return undefined
-  }
+  return mediaByteSize(url)
 }
 
 /** The Suno call for a source. */

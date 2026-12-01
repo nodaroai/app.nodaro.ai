@@ -735,6 +735,7 @@
         "backend/src/lib/mcp/widgets/upload.ts",
         "backend/src/lib/mcp/widgets/workflow.ts",
         "backend/src/lib/measured-cap-grace.ts",
+        "backend/src/lib/media-byte-size.ts",
         "backend/src/lib/media-import.ts",
         "backend/src/lib/media-portability.ts",
         "backend/src/lib/media-stream-errors.ts",

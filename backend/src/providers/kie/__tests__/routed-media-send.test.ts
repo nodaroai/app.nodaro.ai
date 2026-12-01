@@ -46,4 +46,12 @@ describe("routed sends go through takeRoute", () => {
     const wrapper = text.slice(text.indexOf("function takeRoute("), text.indexOf("\n}\n", text.indexOf("function takeRoute(")))
     expect(wrapper).toMatch(/routedBody:\s*async\s*\(\)\s*=>\s*routedMediaBody\(/)
   })
+
+  it("a reference video fitted to the route is encoded from its source when the default send made a copy of it", () => {
+    const text = readFileSync(join(BACKEND_SRC, WRAPPER_FILE), "utf8")
+    const wrapper = text.slice(text.indexOf("function takeRoute("), text.indexOf("\n}\n", text.indexOf("function takeRoute(")))
+    expect(wrapper).toMatch(/video:\s*\(url, \{ label, maxBytes \}\)\s*=>\s*reencodeReferenceVideo\(referenceVideoSources\?\.get\(url\) \?\? url,/)
+    // Both Seedance lanes hand the copies' sources over.
+    expect(text.match(/takeRoute\(\{[^}]*referenceVideoSources \}\)/g)).toHaveLength(2)
+  })
 })

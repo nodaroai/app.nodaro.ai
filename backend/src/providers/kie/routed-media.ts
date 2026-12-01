@@ -18,9 +18,17 @@
  * the send cannot convert (a BMP picture, a text file) is left as it is, so the
  * route still refuses it at admission, with its reason.
  *
- * Reference videos are never converted or re-linked here: their container is
+ * Reference videos are never converted for their format: their container is
  * checked before the hold, and the clip a run prepares (a Video Remake MOV
- * included) goes to the route exactly as it goes to the default upstream.
+ * included) goes to the route as it goes to the default upstream — unless it
+ * is larger than the route takes a video ({@link ROUTED_VIDEO_MAX_BYTES}, a
+ * smaller limit than the default upstream's 200 MB on Seedance 2.5). Only such
+ * a clip is encoded again for the routed send, from the run's own source, at
+ * the bitrate that fits that limit (`reencodeReferenceVideo` with its size
+ * limit); its container stays MP4 or MOV, so its link still names a format the
+ * route takes and admission, which never sees sizes, asks about it as before.
+ * Images need no such step: the routed image pass already holds every image
+ * to the default send's 10 MB cap, under the route's 20 MiB.
  * Only a routed send converts: the default upstream's request is unchanged
  * (Seedance 2.5 takes AAC and OGG there as they are).
  */
@@ -34,6 +42,18 @@ export const ROUTED_IMAGE_FORMATS: readonly string[] = ["jpeg", "png"]
 
 /** The formats the route takes reference audio in, as the audio probe names them (ffprobe `format_name`). */
 export const ROUTED_AUDIO_FORMATS: readonly string[] = ["wav", "mp3"]
+
+/** The largest reference video the route takes, in bytes (100 MiB). */
+export const ROUTED_VIDEO_MAX_BYTES = 100 * 1024 * 1024
+
+/**
+ * Whether a routed send encodes the reference video of `bytes` again to fit
+ * the route ({@link ROUTED_VIDEO_MAX_BYTES}). A size that cannot be told is
+ * sent as it is: the route judges it, as before.
+ */
+export function routedVideoNeedsFit(bytes: number | undefined): boolean {
+  return bytes !== undefined && bytes > ROUTED_VIDEO_MAX_BYTES
+}
 
 /** The format a routed send converts reference audio to (`reference-audio-convert.ts`). */
 export const ROUTED_AUDIO_CONVERTS_TO = "mp3"
@@ -153,6 +173,18 @@ export interface RoutedMediaConverters {
   readonly image: (url: string, args: { readonly label: string; readonly reencode: boolean }) => Promise<string>
   /** `urls` in order, each one `converts` names given as an MP3 copy, the rest as they are. */
   readonly audio: (urls: readonly string[], converts: (url: string) => boolean) => Promise<string[]>
+  /** The size in bytes of the reference video at `url`, or undefined when it cannot be told. */
+  readonly videoSize: (url: string) => Promise<number | undefined>
+  /** The reference video at `url` encoded again within `maxBytes` (`label` names it in a failure). */
+  readonly video: (url: string, args: { readonly label: string; readonly maxBytes: number }) => Promise<string>
+}
+
+/** Every one of `work` in order, once all have settled; the first failure (in order) is thrown. */
+async function settledAll<T>(work: readonly Promise<T>[]): Promise<T[]> {
+  const settled = await Promise.allSettled(work)
+  const failed = settled.find((s): s is PromiseRejectedResult => s.status === "rejected")
+  if (failed) throw failed.reason
+  return settled.map((s) => (s as PromiseFulfilledResult<T>).value)
 }
 
 /**
@@ -160,8 +192,10 @@ export interface RoutedMediaConverters {
  * (see above), as a new object: every frame and reference image through
  * `convert.image` (JPEG or PNG; a copy whenever its link names another
  * format), and the reference audio through `convert.audio` when a clip's link
- * names a format the route refuses. Every other key — reference videos,
- * `output_format`, the prompt — is carried over exactly as it is.
+ * names a format the route refuses, and every reference video larger than
+ * the route takes ({@link routedVideoNeedsFit}) through `convert.video`. Every
+ * other key — the other reference videos, `output_format`, the prompt — is
+ * carried over exactly as it is.
  */
 export async function routedMediaBody(
   body: Readonly<Record<string, unknown>>,
@@ -182,8 +216,16 @@ export async function routedMediaBody(
   const audioDone = Array.isArray(audio) && audio.some((u) => routedSendConverts(String(u), "audio"))
     ? convert.audio(audio.map(String), (u) => routedSendConverts(u, "audio")).then((sent) => { out.reference_audio_urls = sent })
     : undefined
+  const videos = out.reference_video_urls
+  const videosDone = Array.isArray(videos) && videos.length > 0
+    ? settledAll(videos.map(async (u, i) => {
+      const url = String(u)
+      if (!routedVideoNeedsFit(await convert.videoSize(url))) return url
+      return convert.video(url, { label: `reference video #${i + 1}`, maxBytes: ROUTED_VIDEO_MAX_BYTES })
+    })).then((sent) => { out.reference_video_urls = sent })
+    : undefined
   // Every conversion settles before a failure is raised, so none outlives the job's scratch folder.
-  const settled = await Promise.allSettled([frame("first_frame_url", "first frame"), frame("last_frame_url", "last frame"), refsDone, audioDone])
+  const settled = await Promise.allSettled([frame("first_frame_url", "first frame"), frame("last_frame_url", "last frame"), refsDone, audioDone, videosDone])
   const failed = settled.find((s): s is PromiseRejectedResult => s.status === "rejected")
   if (failed) throw failed.reason
   return out

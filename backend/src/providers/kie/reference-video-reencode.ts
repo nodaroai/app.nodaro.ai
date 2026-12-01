@@ -37,6 +37,9 @@
  *   family): a source that fits keeps its own bitrate; only one over the limit is encoded at
  *   the bitrate that fits (`SIZE_HEADROOM` below it), and a copy that two
  *   passes land just over the limit is encoded once more at that bitrate.
+ *   A send on the alternate route, which takes smaller reference videos,
+ *   encodes a clip over its limit once more from the same source, within that
+ *   limit (`routed-media.ts`, `maxBytes` below); every other clip is untouched.
  *
  * A clip that cannot be fetched, encoded or stored fails the run with a
  * sanitized error (the worker's failure path, which refunds the run). It is
@@ -221,7 +224,8 @@ function isAudioCopyRefused(e: unknown): boolean {
 /**
  * The URL to send `provider` (the model id, which also names the run in the
  * log) for `videoUrl`: a re-encoded copy of it in the running job's scratch
- * folder, within that model's size limit (`referenceVideoMaxBytes`). Throws a
+ * folder, within that model's size limit (`referenceVideoMaxBytes`), or within
+ * `maxBytes` when the send has a limit of its own (the alternate route's). Throws a
  * sanitized error (the run fails and is refunded) when the clip cannot be
  * fetched, encoded or stored; never returns `videoUrl` itself.
  */
@@ -230,11 +234,12 @@ export async function reencodeReferenceVideo(
   provider: string,
   /** Which input this is ("reference video #1"), for the log lines and the error. */
   inputLabel = "reference video",
+  /** The size limit the copy is held to; the model's own (`referenceVideoMaxBytes`) by default. */
+  maxBytes: number = referenceVideoMaxBytes(provider),
 ): Promise<string> {
   let workDir: string | undefined
   // Each step under the input's name: a failure logs which input and step (input-label.ts).
   const label = `${provider} ${inputLabel}`
-  const maxBytes = referenceVideoMaxBytes(provider)
   try {
     workDir = await createWorkDir("ref-video-reencode")
     const inputPath = join(workDir, "input")
