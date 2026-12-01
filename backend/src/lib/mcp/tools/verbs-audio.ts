@@ -465,8 +465,8 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
           .optional()
           .describe(
             "Voice — pass a premade voice NAME (recommended) or an " +
-            "ElevenLabs UUID (only for custom voices the user has " +
-            "explicitly cloned). DO NOT invent UUIDs — passing an " +
+            "ElevenLabs UUID (only for the user's own saved voices: " +
+            "list_saved_voices). DO NOT invent UUIDs — passing an " +
             "unknown UUID fails with 'voice_not_found'.\n\n" +
             "Premade names: Rachel, Aria, Roger, Sarah, Laura, Charlie, " +
             "George, Callum, River, Liam, Charlotte, Alice, Matilda, " +
@@ -946,14 +946,14 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
         "remove_background_noise off keeps the music/SFX bed under the new " +
         "voice; on yields a clean voice-only result.\n\n" +
         "Voice naming as `generate_speech`: a premade voice NAME (Rachel, " +
-        "Aria, Roger, ...) or an ElevenLabs UUID for a custom clone. Don't " +
-        "invent UUIDs — an unknown one fails.",
+        "Aria, Roger, ...) or the id of one of the user's saved voices " +
+        "(list_saved_voices). Don't invent ids — an unknown one fails.",
       inputSchema: {
         audio_url: z.string().url().optional(),
         audio_asset_id: z.string().optional(),
         video_url: z.string().url().optional().describe("Revoice a talking video — demux audio, run speech-to-speech, remux. Returns video + new audio."),
         video_asset_id: z.string().optional().describe("A Nodaro video job id to revoice (alternative to video_url)."),
-        voice_id: z.string().min(1).describe("Target voice — premade name (Rachel, Aria, Roger, ...) or ElevenLabs UUID for a custom clone."),
+        voice_id: z.string().min(1).describe("Target voice — premade name (Rachel, Aria, Roger, ...) or the id of a saved voice (list_saved_voices)."),
         stability: z.number().min(0).max(1).optional(),
         similarity_boost: z.number().min(0).max(1).optional(),
         style: z.number().min(0).max(1).optional().describe("Style exaggeration 0..1 — amplifies the source's stylistic delivery. Default 0; values >0 add latency and can reduce stability."),
@@ -1046,6 +1046,7 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
         "voice_changer, or voice_changer_pro — all of which require a voice id. " +
         "Pass `model` (a `gemini-*-tts` id) for that model's own voices instead " +
         "(use_case = what each is meant for). " +
+        "The user's own saved voices are list_saved_voices. " +
         "Returns the catalog as JSON; this is a read, not a job.",
       inputSchema: {
         model: z.enum(TTS_PROVIDERS).optional(),
@@ -1629,7 +1630,8 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
       description:
         "Design a custom voice from a free-text description and a sample " +
         "script (ElevenLabs Voice Design). Returns an audio sample of the " +
-        "designed voice — use it to preview before cloning.\n\n" +
+        "designed voice. The id in the job's output is a preview, not a voice: " +
+        "to use the voice again, save the job with save_designed_voice.\n\n" +
         "**`text`** must be 100–1000 characters of script for the voice to " +
         "speak. **`voice_description`** is the design prompt — gender, age, " +
         "accent, tone, character (e.g. \"warm female narrator with a soft " +

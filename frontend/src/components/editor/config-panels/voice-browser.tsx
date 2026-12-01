@@ -369,10 +369,11 @@ export function VoiceBrowser({ value, valueLabel, onSelect, compact, showCustomV
     ? valueLabel || value || t("cfgext.voiceSelectVoice")
     : [...allPremade, ...libraryVoices].find((v) => (v.voice_id === value || v.name === value) && surfaceVoiceGenderAllowed(v.gender))?.name || t("cfgext.voiceSelectVoice")
 
-  // "My Voices" lists the clones a user made BEFORE voice cloning was retired
-  // (2026-09-15) — there is no way to add one any more, so the tab exists only
-  // while the user still has at least one. Hidden until the list is known to be
-  // non-empty (an appearing tab is calmer than one that vanishes mid-load).
+  // "My Voices" lists the user's own voices: the designed voices they saved
+  // (Save voice on the Voice Design node) and the clones they made BEFORE voice
+  // cloning was retired (2026-09-15). The tab exists only while the user has at
+  // least one. Hidden until the list is known to be non-empty (an appearing tab
+  // is calmer than one that vanishes mid-load).
   const { data: existingClones } = useVoiceClones(showCustomVoices)
   const hasCustomVoices = surfaceVoiceGenderAllowed(undefined) && showCustomVoices && (existingClones?.length ?? 0) > 0
   useEffect(() => {
@@ -703,9 +704,11 @@ export function VoiceBrowser({ value, valueLabel, onSelect, compact, showCustomV
   )
 }
 
-/** The user's pre-retirement voice clones — list / pick / delete only. Voice
- *  cloning itself was retired platform-wide (2026-09-15): there is no record or
- *  upload form here any more, and the backend's create routes answer 410. */
+/** The user's own voices — list / pick / delete: the designed voices they saved
+ *  and their pre-retirement voice clones. A voice is added by saving a Voice
+ *  Design result on its node; voice cloning itself was retired platform-wide
+ *  (2026-09-15), so there is no record or upload form here, and the backend's
+ *  cloning routes answer 410. */
 function MyVoicesTab({
   selectedValue,
   playingId,

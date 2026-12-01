@@ -1,9 +1,11 @@
 # Voice Design
-> Create a custom voice with full parameter controls and receive both an audio preview and a reusable voice ID.
+> Design a custom voice from a description, hear it speak a preview line, and save the result as a voice you can use again.
 
 ## Overview
 
-The Voice Design node provides comprehensive control over voice synthesis via the ElevenLabs Text-to-Voice Design API. Unlike Voice Remix (which uses only a text description), Voice Design exposes model selection, loudness, guidance scale, seed, and quality parameters for precise voice creation. The output includes both an audio preview and a `generatedVoiceId` that can be fed into Text to Speech nodes for ongoing use.
+The Voice Design node creates a new synthetic voice from a written description via the ElevenLabs Text-to-Voice Design API. Unlike Voice Remix (which uses only a text description), Voice Design exposes model selection, loudness, guidance scale, seed, and quality parameters for precise voice creation. A run produces an **audio preview**: the designed voice speaking your preview text.
+
+A run on its own does not make a reusable voice. To keep the voice, **save** the result (see [Saving a designed voice](#saving-a-designed-voice)). A saved voice has a voice ID and can be used in Text to Speech, Voice Changer and Voice Changer Pro.
 
 ## Configuration
 
@@ -21,10 +23,32 @@ The Voice Design node provides comprehensive control over voice synthesis via th
 
 ## Inputs & Outputs
 
-- **Input**: `in` -- optional upstream connection for dynamic text via field mapping
+- **Inputs**:
+ - `prompt` -- optional upstream text, used as the preview text in place of the Preview Text field
+ - `audio-style` -- optional Voice Character / Voice Delivery pickers, folded into the voice description
 - **Outputs**:
  - `audio` -- audio preview of the designed voice speaking the preview text (URL)
- - `voiceId` -- the generated voice ID string, reusable in Text to Speech and other voice nodes
+ - `voiceId` -- the voice ID of the **saved** voice of the result the node shows. It is empty until that result is saved: until then the id a run returns is a preview handle, not a voice, and no speech node accepts it
+
+## Saving a designed voice
+
+Saving turns a result into a voice your account keeps, with a voice ID.
+
+- **In the editor:** when the node shows a result, **Save voice** appears under the audio player. Give the voice a name. The node then shows **Saved: _name_** (click it to copy the voice ID), and the voice appears in the **My Voices** tab of the Voice Browser in Text to Speech, Voice Changer and Voice Changer Pro.
+- **REST:** `POST /v1/voice-clones/from-design` with `{ "jobId": "<the Voice Design job>", "name": "<name>" }`. The answer's `elevenlabsVoiceId` is the saved voice's ID. See the [API reference](../../api-integration.md).
+- **SDK:** `client.voices.saveDesign({ jobId, name })`. **CLI:** `nodaro voice save <jobId> --name <name>`. **MCP:** `save_designed_voice`.
+
+What to know:
+
+- **Saving costs no credits.** The Voice Design run was charged; keeping its result is free.
+- **On Nodaro Cloud, saving is for accounts on a paid plan** (a subscription, or an account that has bought credits). On a free account the node still shows **Save voice**, and it says what the account needs; the API answers `403 paid_plan_required`. A self-hosted deployment that bills nobody has no such rule.
+- **Each account keeps a limited number of saved designed voices** (2 unless your deployment sets another number). At the limit, saving answers `409 limit_reached`: delete a saved voice you no longer use (My Voices → the trash icon, or `DELETE /v1/voice-clones/:id`) and save again.
+- **Saving the same result again** returns the voice it was already saved as. Nothing is created twice.
+- **An account can save a limited number of times in any 30 days** (6 unless your deployment sets another number), and deleting a saved voice does not give a save back. Past it, saving answers `409 monthly_limit_reached` and says from when you can save again.
+- **Save a voice you like soon after designing it.** A preview does not stay available at the provider forever. If saving answers that the preview is no longer available (`410 preview_expired`), run the node again and save the new result.
+- **Availability:** saving is switched on per deployment (`SAVED_VOICES_ENABLED`, see [Deployment](../../deployment.md)). Where it is off, the node shows no Save action, the API answers `503 feature_disabled`, and Voice Design is audition-only.
+- **A voice ID that does not exist** fails the Text to Speech, Voice Changer or Voice Changer Pro run with a plain sentence saying so, and the run is refunded. The usual cause is a preview id used as a voice ID: save the designed voice first and use the saved voice's ID.
+
 ## Best Practices
 
 - Use the `eleven_ttv_v3` model for best quality and widest language support. Fall back to `eleven_multilingual_ttv_v2` only if v3 produces unexpected results for a specific use case.
@@ -32,19 +56,20 @@ The Voice Design node provides comprehensive control over voice synthesis via th
 - Set a seed value when you find a voice you like so you can reproduce it later. Without a seed, each run generates a slightly different voice.
 - The Preview Text must be 100-1000 characters. Write enough text to hear the voice across different sounds and sentence structures.
 - Enable Enhance Audio for final production runs, but leave it off during rapid iteration to save processing time.
+- Run the node a few times and save only the result you want to keep: every run is a different voice, and saved voices are limited.
 
 ## Common Use Cases
 
-- Creating a custom brand voice with reproducible parameters for consistent use across a project
+- Creating a custom brand voice and saving it for consistent use across a project
 - Designing character voices with specific acoustic properties (loudness, tone, delivery)
-- Generating a reusable voice ID to use across multiple Text to Speech nodes
+- Auditioning several voices from one description before saving the one that fits
 - Fine-tuning voice characteristics through iterative parameter adjustment
-- Building a library of custom voices by saving the generated voice IDs
 
 ## Tips
 
-- The dual output handles (`audio` and `voiceId`) are what distinguish this node from Voice Remix. The `voiceId` output can be connected to downstream Text to Speech nodes, enabling a design-once-use-many workflow.
+- Pick a saved voice in Text to Speech, Voice Changer or Voice Changer Pro from the Voice Browser's **My Voices** tab. This is the usual way to use it: a workflow then does not need the Voice Design node at all.
+- The `voiceId` output carries the saved voice of the result the node shows, for a wire or a field mapping on the same canvas. A run of the node makes a new, unsaved preview, so after a re-run the output is empty until the new result is saved.
 - Loudness is relative to the model's default output level. Use it to normalize volume across different generated voices.
 - The Guidance Scale behaves similarly to classifier-free guidance in image generation -- very high values can reduce quality while increasing adherence to the description.
 - When providing a seed, the same seed + description + model combination should produce the same voice. Changing any parameter may produce a different voice even with the same seed.
-- This node uses the ElevenLabs `POST /v1/text-to-voice/design` endpoint directly, not.
+- This node calls the ElevenLabs `POST /v1/text-to-voice/design` endpoint directly.

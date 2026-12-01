@@ -18,6 +18,7 @@
  * discourage re-running a genuinely transient failure.
  */
 import { balanceManagedByDeployment, balanceNextStep } from "../amounts.js"
+import { VOICE_NOT_FOUND_FRAGMENT } from "../../../providers/elevenlabs/voice-not-found.js"
 
 // Content-policy / moderation (permanent for the given prompt/image). Split
 // out so the app-report rejection sweep can classify EXACTLY this subset —
@@ -94,10 +95,19 @@ const NO_MATCH_PATTERNS = [
   "no region matched",
 ]
 
+// The request named a voice the speech provider does not have (most often a
+// Voice Design preview id, which is not a voice). The same request fails the
+// same way until it names another voice. Not a content rejection. The words
+// are the sentence's own (providers/elevenlabs/voice-not-found.ts).
+const UNKNOWN_VOICE_PATTERNS = [
+  VOICE_NOT_FOUND_FRAGMENT,
+]
+
 const NON_RETRYABLE_PATTERNS = [
   ...CONTENT_REJECTION_PATTERNS,
   ...INPUT_LIMIT_PATTERNS,
   ...NO_MATCH_PATTERNS,
+  ...UNKNOWN_VOICE_PATTERNS,
 ]
 
 /**

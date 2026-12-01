@@ -219,6 +219,11 @@ const TOOLS_WITHOUT_INPUTS: ReadonlySet<string> = new Set<string>([
   // list returns all of them, newest first — no pagination or filter to offer.
   // See voice-favorites.ts.
   "list_voice_favorites",
+  // A person keeps a handful of voices of their own (the per-account limit of
+  // saved designed voices, plus any cloned before cloning was retired), so the
+  // list returns all of them — no pagination or filter to offer. See
+  // saved-voices.ts.
+  "list_saved_voices",
   // Pure content-delivery tool — returns the generated recast authoring guide
   // verbatim. No knobs, no per-call variation. See recast.ts.
   "get_recast_authoring_skill",

@@ -1,7 +1,7 @@
 ---
 node_type: voice-design
-generated_at: 2026-11-30T19:42:29.324Z
-generated_from: 9dca9b9df6
+generated_at: 2026-12-01T18:47:20.764Z
+generated_from: a669a495d4
 ---
 
 # Voice Design
@@ -32,6 +32,7 @@ generated_from: 9dca9b9df6
 - `errorMessage?: string`
 - `generatedAudioUrl?: string`
 - `generatedVoiceId?: string`
+- `savedVoices?: Record<string, { voiceId: string; name: string }>`
 - `generatedResults?: GeneratedResult[]`
 - `activeResultIndex?: number`
 - `currentJobId?: string`

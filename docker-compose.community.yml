@@ -317,6 +317,13 @@ services:
       ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
       # Same egress-proxy idea for ElevenLabs. Empty = api.elevenlabs.io.
       ELEVENLABS_BASE_URL: ${ELEVENLABS_BASE_URL:-}
+      # Let an account save a Voice Design result as a voice it can use again.
+      # Off by default: every saved voice takes a custom-voice slot of the
+      # ElevenLabs account above. See docs/deployment.md.
+      SAVED_VOICES_ENABLED: ${SAVED_VOICES_ENABLED:-}
+      SAVED_VOICES_PER_USER: ${SAVED_VOICES_PER_USER:-}
+      SAVED_VOICES_SAVES_PER_30_DAYS: ${SAVED_VOICES_SAVES_PER_30_DAYS:-}
+      SAVED_VOICES_TOTAL_MAX: ${SAVED_VOICES_TOTAL_MAX:-}
       FAL_KEY: ${FAL_KEY:-}
       # Keys for the vendor-direct nodes — AI Avatar / Cinematic Avatar
       # (HeyGen), Relight & Switch (Beeble), Web Scrape (Apify). Optional even

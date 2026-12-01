@@ -1,10 +1,13 @@
-import type { Voice, VoiceClone, VoiceFavorite, VoiceFavoriteInput, VoiceLibraryFacets, VoiceLibraryFacetsParams, VoiceLibraryParams, VoiceLibraryResponse } from "@nodaro/shared/pipeline"
+import type { SaveDesignedVoiceInput, SavedVoicesStatus, Voice, VoiceClone, VoiceFavorite, VoiceFavoriteInput, VoiceLibraryFacets, VoiceLibraryFacetsParams, VoiceLibraryParams, VoiceLibraryResponse } from "@nodaro/shared/pipeline"
 import type { AudioFxPreset } from "@nodaro/shared/media"
 import type { DialogueProvider, TtsOutputFormat, TtsReplicaRequest } from "@nodaro/shared/models"
 export type {
+  SaveDesignedVoiceInput,
+  SavedVoicesStatus,
   Voice,
   SharedVoice,
   VoiceClone,
+  VoiceCloneSource,
   VoiceFavorite,
   VoiceFavoriteInput,
   VoiceFavoriteType,
@@ -39,7 +42,8 @@ function libraryQuery(params: VoiceLibraryParams | VoiceLibraryFacetsParams): Re
 /**
  * Read access to ElevenLabs voices: the premade catalog plus the shared
  * community Voice Library (both public GETs, no body), and the signed-in
- * user's own pre-retirement voice clones (list / delete).
+ * user's own voices: designed voices they saved (list / save / delete) and
+ * the voices they cloned before cloning was retired (list / delete).
  */
 export class VoicesResource {
   constructor(private client: NodaroClientCore) {}
@@ -90,12 +94,55 @@ export class VoicesResource {
   }
 
   /**
-   * List the signed-in user's voice clones (`GET /v1/voice-clones`). The route
-   * wraps the rows in `{ voiceClones }`; we unwrap to the bare array.
+   * List the signed-in user's own voices (`GET /v1/voice-clones`), newest
+   * first: the designed voices they saved (`source: "design"`) and the voices
+   * they cloned before cloning was retired (`source: "clone"`). Each one's
+   * `elevenlabsVoiceId` is the voice text to speech, the voice changer and
+   * Voice Changer Pro take (with `voiceType: "custom"` on text to speech). The
+   * route wraps the rows in `{ voiceClones }`; we unwrap to the bare array.
    */
   async listClones(): Promise<VoiceClone[]> {
     const res = await this.client.request<{ voiceClones: VoiceClone[] }>("GET", "/v1/voice-clones")
     return res.voiceClones
+  }
+
+  /**
+   * Whether a designed voice can be saved on this deployment, and how much of
+   * the account's room is taken (the `savedVoices` of `GET /v1/voice-clones`):
+   * what an app reads before it offers a Save action. A server older than the
+   * field answers as one with saving switched off.
+   */
+  async savedVoicesStatus(): Promise<SavedVoicesStatus> {
+    const res = await this.client.request<{ savedVoices?: SavedVoicesStatus }>("GET", "/v1/voice-clones")
+    return res.savedVoices ?? { enabled: false, limit: 0, used: 0 }
+  }
+
+  /**
+   * Save the result of a Voice Design run as a voice the account can use again
+   * (`POST /v1/voice-clones/from-design`). `jobId` is the caller's own
+   * completed {@link VoicesResource.design} job; `name` is what the voice is
+   * kept under (one line, at most 100 characters). The answer's
+   * `elevenlabsVoiceId` is the saved voice's id: pass it as the voice to text
+   * to speech (`voiceType: "custom"`), the voice changer or Voice Changer Pro.
+   * Until the job is saved, the id on the job itself
+   * (`output_data.generatedVoiceId`) is a preview and is not a voice.
+   *
+   * Costs no credits: the run was charged. Saving the same job again answers
+   * the voice already saved. Rejects with `403 paid_plan_required` on a free
+   * account where the deployment keeps saving for paying ones, `409
+   * limit_reached` when the account keeps as many saved voices as the
+   * deployment allows (delete one with {@link VoicesResource.deleteClone}),
+   * `409 monthly_limit_reached` when the account used its saves of the last 30
+   * days (a delete gives none back), `410 preview_expired` when the provider
+   * no longer has the preview (run the design again), `404 job_not_found` for
+   * a job that is not the caller's, `503 feature_disabled` where the
+   * deployment has not switched saved voices on
+   * ({@link VoicesResource.savedVoicesStatus}), and `503 saved_voices_full`
+   * when the deployment has no room for another voice. OAuth apps need
+   * `assets:write`.
+   */
+  saveDesign(input: SaveDesignedVoiceInput): Promise<VoiceClone> {
+    return this.client.request<VoiceClone>("POST", "/v1/voice-clones/from-design", { body: input })
   }
 
   /**
@@ -104,13 +151,20 @@ export class VoicesResource {
    * is `replica` on `nodes.textToSpeech`. The route answers `410 voice_cloning_retired` and this call
    * rejects with that error. Clones created before the retirement are still
    * listed by {@link VoicesResource.listClones} and still work as voice ids.
-   * For a new custom voice use {@link VoicesResource.design}.
+   * For a new custom voice, design one with {@link VoicesResource.design} and
+   * save it with {@link VoicesResource.saveDesign}.
    */
   createClone(input: { name: string; audioUrl: string }): Promise<VoiceClone> {
     return this.client.request<VoiceClone>("POST", "/v1/voice-clones/from-url", { body: input })
   }
 
-  /** Delete one of the user's voice clones (`DELETE /v1/voice-clones/:id`). */
+  /**
+   * Delete one of the user's own voices, a saved designed voice or a clone
+   * (`DELETE /v1/voice-clones/:id`, by the voice's row `id`, not its
+   * `elevenlabsVoiceId`). The voice is removed at the speech provider too,
+   * which frees its place in the account's limit. Rejects with `502
+   * provider_error`, removing nothing, when the provider could not remove it.
+   */
   async deleteClone(id: string): Promise<void> {
     await this.client.request<void>("DELETE", `/v1/voice-clones/${encodeURIComponent(id)}`)
   }
@@ -251,7 +305,10 @@ export class VoicesResource {
    * (`POST /v1/voice-design`) — ElevenLabs text-to-voice. `text` (100–1000 chars)
    * is a preview line spoken in the designed voice; `voiceDescription` describes
    * the voice to create. Costs credits and runs async — poll `jobs.get(jobId)`
-   * for the preview + the reusable voice id.
+   * for the audio sample (`output_data.audioUrl`). The run alone makes no
+   * reusable voice: `output_data.generatedVoiceId` is a preview that no speech
+   * call accepts. To keep the voice, save the job with
+   * {@link VoicesResource.saveDesign}.
    */
   design(input: VoiceDesignInput): Promise<{ jobId: string }> {
     return this.client.request<{ jobId: string }>("POST", "/v1/voice-design", { body: input })

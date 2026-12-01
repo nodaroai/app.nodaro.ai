@@ -1299,7 +1299,7 @@ Needs `workflows:execute`.
 |---|---|---|---|
 | `text` | string | yes | From 1 to 10000 characters. |
 | `presetId` | string |  | Apply a built-in/custom preset by id from list_node_presets; the preset tunes delivery (speed/stability/style). Explicit fields below override it. A preset's promptPrefix/promptSuffix wrap your text. From 1 to 200 characters. |
-| `voice_id` | string |  | Voice — pass a premade voice NAME (recommended) or an ElevenLabs UUID (only for custom voices the user has explicitly cloned). DO NOT invent UUIDs — passing an unknown UUID fails with 'voice_not_found'. Premade names: Rachel, Aria, Roger, Sarah, Laura, Charlie, George, Callum, River, Liam, Charlotte, Alice, Matilda, Will, Jessica, Eric, Chris, Brian, Daniel, Lily, Bill. If unsure pick by character: female warm = Rachel; female young = Aria / Lily; male deep = Roger / Brian; male neutral = George / Daniel; British = Charlie / Charlotte. Defaults to Rachel. A gemini-*-tts model takes only its own voices. |
+| `voice_id` | string |  | Voice — pass a premade voice NAME (recommended) or an ElevenLabs UUID (only for the user's own saved voices: list_saved_voices). DO NOT invent UUIDs — passing an unknown UUID fails with 'voice_not_found'. Premade names: Rachel, Aria, Roger, Sarah, Laura, Charlie, George, Callum, River, Liam, Charlotte, Alice, Matilda, Will, Jessica, Eric, Chris, Brian, Daniel, Lily, Bill. If unsure pick by character: female warm = Rachel; female young = Aria / Lily; male deep = Roger / Brian; male neutral = George / Daniel; British = Charlie / Charlotte. Defaults to Rachel. A gemini-*-tts model takes only its own voices. |
 | `model` | string |  | TTS model. `elevenlabs-v4` (default) supports `[audio tags]` like `[laughs]`, `[whispers]`, `[sighs]` for emotion, and is fully multilingual — use it for ALL languages including Hebrew/Arabic/CJK (stability + similarity only, no speed/style). `elevenlabs-v3` is the previous model (same tags; stability only). `elevenlabs-v4-turbo` is the fast v4 (same tags and levers; Turbo's price). `elevenlabs-turbo` is cheaper for plain narration. `elevenlabs-multilingual` is a legacy v2 model via a third-party wrapper known to garble some languages (Hebrew observed) — only use it for a v2-only-verified voice (`text` is capped per model: 10,000 chars on v4, 5,000 on v3 — split longer scripts). `elevenlabs` is the legacy id of `elevenlabs-turbo`. Call list_models { kind: "audio", mode: "tts" } for the full sheet. One of `elevenlabs-v3`, `elevenlabs-v4`, `elevenlabs-v4-turbo`, `elevenlabs-turbo`, `elevenlabs-multilingual`, `gemini-3-8-flash-lite-tts`, `gemini-3-8-flash-tts`, `gemini-3-1-flash-tts`, `gemini-2-5-pro-tts`, `elevenlabs`. |
 | `voice_type` | string |  | One of `premade`, `custom`, `library`. |
 | `stability` | number |  | From 0 to 1. |
@@ -2057,6 +2057,12 @@ Needs `assets:read` · Nodaro Cloud only.
 | `q` | string |  | Words to find in the note or the post. At most 200 characters. |
 | `limit` | integer |  | Default 20. From 1 to 100. |
 | `cursor` | string |  | next_cursor from the previous call. At most 100 characters. |
+
+## `list_saved_voices`
+
+Needs `assets:read`.
+
+No parameters.
 
 ## `list_sessions`
 
@@ -2863,6 +2869,15 @@ Needs `workflows:execute`.
 | `continue_from_execution_id` | string |  | Your own run of this workflow to continue (its execution id): a FAILED one with from_failed: true, or a completed one with node_ids. |
 | `from_failed` | boolean |  | With continue_from_execution_id: run only the nodes that run did not complete, plus any node_ids no run of its chain ever ran. |
 | `node_ids` | string[] |  | Run only these nodes. With from_failed, the nodes to consider; a named node of work that no run of its chain ever ran then runs too, and is charged (never a source, trigger or skipped node). With continue_from_execution_id alone, the nodes the continuation runs (required then). |
+
+## `save_designed_voice`
+
+Needs `assets:write`.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `job_id` | string | yes | The voice_design job to save (its job id). |
+| `name` | string | yes | The name to keep the voice under. From 1 to 100 characters. |
 
 ## `save_image_defaults`
 
@@ -3835,7 +3850,7 @@ Needs `workflows:execute`.
 | `audio_asset_id` | string |  |  |
 | `video_url` | string (URL) |  | Revoice a talking video — demux audio, run speech-to-speech, remux. Returns video + new audio. |
 | `video_asset_id` | string |  | A Nodaro video job id to revoice (alternative to video_url). |
-| `voice_id` | string | yes | Target voice — premade name (Rachel, Aria, Roger, ...) or ElevenLabs UUID for a custom clone. At least 1 character. |
+| `voice_id` | string | yes | Target voice — premade name (Rachel, Aria, Roger, ...) or the id of a saved voice (list_saved_voices). At least 1 character. |
 | `stability` | number |  | From 0 to 1. |
 | `similarity_boost` | number |  | From 0 to 1. |
 | `style` | number |  | Style exaggeration 0..1 — amplifies the source's stylistic delivery. Default 0; values >0 add latency and can reduce stability. From 0 to 1. |

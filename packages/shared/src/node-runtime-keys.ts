@@ -196,8 +196,14 @@ export const EXECUTION_DATA_KEYS: ReadonlySet<string> = new Set([
  * Suno Separate: every stem / take URL a run writes and the run's facts (its
  * engine, a Demucs fallback's refusal and reason, its mode) — not `stemName`,
  * the node's instrument setting that the run only echoes back.
+ *
+ * Voice Design: `savedVoices`, the voice each of the node's results was saved
+ * as, keyed by the result's job. It describes results, so it goes where they
+ * go: never into a preset, a template or an undo step, and gone when the
+ * results are cleared. The saved voices themselves stay in the account.
  */
 export const NODE_TYPE_EXECUTION_DATA_KEYS: Readonly<Record<string, readonly string[]>> = {
+  "voice-design": ["savedVoices"],
   "ugc-creator": ["ugcOutputs", "candidates", "optionFailed"],
   "ugc-script": ["ugcOutputs"],
   "ugc-clips": ["ugcOutputs", "quote"],

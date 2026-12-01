@@ -18,6 +18,12 @@ interface WatchOpts extends GlobalOpts {
 
 const FX_PRESETS = "room|bathroom|car|hall|concert-hall|church|cave|arena|outdoor|telephone|megaphone|echo|custom"
 
+/** The columns of a list of the account's own voices. */
+const OWN_VOICE_COLUMNS = ["name", "kind", "voice_id", "clone_id", "created"]
+
+/** What one of the account's own voices is, in a word: a designed voice that was saved, or a clone. */
+const ownVoiceKind = (voice: { source?: string }): string => (voice.source === "design" ? "designed" : "cloned")
+
 interface VoiceFxFlags {
   voiceFx?: string
   voiceFxMix?: number
@@ -561,6 +567,38 @@ Example:
     )
 
   cmd
+    .command("save <jobId>")
+    .description(
+      "save the result of a completed `voice design` job as a voice you can use again — prints its voice_id for --voice / --voices (free; where the deployment has saved voices switched on)",
+    )
+    .requiredOption("--name <name>", "the name to keep the voice under (one line, at most 100 characters)")
+    .option("--profile <name>")
+    .option("--json")
+    .addHelpText("after", `
+Until a design job is saved, the id on it is a preview and is not a voice: saving
+the job is what makes one. Saving the same job again prints the voice already
+saved. On Nodaro Cloud saving is for accounts on a paid plan; an account keeps a
+few saved voices and can save a few times in any 30 days.
+
+Example:
+  $ nodaro voice design --description "a warm, gravelly narrator in his 60s" --text "..." --watch
+  $ nodaro voice save 11111111-2222-4333-8444-555555555555 --name "Narrator"
+  $ nodaro voice changer --audio https://.../speech.mp3 --voice <voice_id> --watch`)
+    .action(async (jobId: string, opts: { name: string } & GlobalOpts) => {
+      try {
+        const voice = await buildClient(opts.profile).voices.saveDesign({ jobId, name: opts.name })
+        if (opts.json) {
+          emit(voice, opts)
+          return
+        }
+        success(`saved "${voice.name}" — voice_id ${voice.elevenlabsVoiceId}`)
+        dim("pass voice_id to --voice / --voices; `nodaro voice clones list` shows your saved voices")
+      } catch (err) {
+        handleError(err)
+      }
+    })
+
+  cmd
     .command("remix")
     .description("speak a text in a voice described in natural language, without cloning (ElevenLabs voice remix)")
     .requiredOption("--text <text>", "the text (1-5000 chars) to speak")
@@ -766,8 +804,8 @@ Examples:
 
   cmd
     .command("list")
-    .description("list the premade voices you can pass to --voice / --voices (or your voice clones with --clones)")
-    .option("--clones", "list your voice clones instead of the premade catalog")
+    .description("list the premade voices you can pass to --voice / --voices (or your own voices with --clones)")
+    .option("--clones", "list your own voices instead of the premade catalog: the designed voices you saved and your voice clones")
     .option("--profile <name>")
     .option("--json")
     .action(async (opts: { clones?: boolean } & GlobalOpts) => {
@@ -780,10 +818,10 @@ Examples:
             return
           }
           table(
-            clones.map((c) => ({ name: c.name, voice_id: c.elevenlabsVoiceId, clone_id: c.id, created: c.createdAt })),
-            ["name", "voice_id", "clone_id", "created"],
+            clones.map((c) => ({ name: c.name, kind: ownVoiceKind(c), voice_id: c.elevenlabsVoiceId, clone_id: c.id, created: c.createdAt })),
+            OWN_VOICE_COLUMNS,
           )
-          dim(`${clones.length} clone${clones.length === 1 ? "" : "s"} — pass voice_id to --voice / --voices`)
+          dim(`${clones.length} voice${clones.length === 1 ? "" : "s"} of your own — pass voice_id to --voice / --voices`)
           return
         }
         const voices = await client.voices.list()
@@ -870,11 +908,13 @@ Examples:
       }
     })
 
-  const clones = new Command("clones").description("manage the voice clones you already have (list / delete) — cloning new voices is no longer offered")
+  const clones = new Command("clones").description(
+    "manage your own voices (list / delete): the designed voices you saved (`voice save`) and the voice clones you already have — cloning new voices is no longer offered",
+  )
 
   clones
     .command("list")
-    .description("list your voice clones")
+    .description("list your own voices: saved designed voices and voice clones")
     .option("--profile <name>")
     .option("--json")
     .action(async (opts: GlobalOpts) => {
@@ -886,10 +926,10 @@ Examples:
           return
         }
         table(
-          rows.map((c) => ({ name: c.name, voice_id: c.elevenlabsVoiceId, clone_id: c.id, created: c.createdAt })),
-          ["name", "voice_id", "clone_id", "created"],
+          rows.map((c) => ({ name: c.name, kind: ownVoiceKind(c), voice_id: c.elevenlabsVoiceId, clone_id: c.id, created: c.createdAt })),
+          OWN_VOICE_COLUMNS,
         )
-        dim(`${rows.length} clone${rows.length === 1 ? "" : "s"} — pass voice_id to --voice / --voices`)
+        dim(`${rows.length} voice${rows.length === 1 ? "" : "s"} of your own — pass voice_id to --voice / --voices`)
       } catch (err) {
         handleError(err)
       }
@@ -897,7 +937,7 @@ Examples:
 
   clones
     .command("delete <id>")
-    .description("delete one of your voice clones (the clone row id, not the voice_id)")
+    .description("delete one of your own voices, saved or cloned (the clone_id column, not the voice_id) — frees its place in your saved voices")
     .option("--profile <name>")
     .option("--json")
     .action(async (id: string, opts: GlobalOpts) => {
@@ -905,7 +945,7 @@ Examples:
         const client = buildClient(opts.profile)
         await client.voices.deleteClone(id)
         if (opts.json) emit({ id, deleted: true }, opts)
-        else success(`deleted voice clone ${id}`)
+        else success(`deleted voice ${id}`)
       } catch (err) {
         handleError(err)
       }

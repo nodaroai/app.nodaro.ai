@@ -586,12 +586,13 @@ describe("executePreview", () => {
     const states: Record<string, NodeExecutionState> = {
       vd: {
         status: "completed",
-        output: { generatedVoiceId: "voice-abc123", audioUrl: "https://aud.mp3" },
+        output: { generatedVoiceId: "preview-abc123", savedVoiceId: "voice-abc123", audioUrl: "https://aud.mp3" },
       },
     }
 
     const result = executePreview(target, edges, allNodes, states)
     expect(result.previewItems![0].type).toBe("text")
+    // The saved voice's id, never the run's preview id.
     expect(result.previewItems![0].value).toBe("voice-abc123")
   })
 

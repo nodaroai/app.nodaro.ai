@@ -9,6 +9,7 @@ import { dialogueProviderOf, getDialogueCapabilities, dialogueSupportsTimestamps
 import type { Transcript } from "@nodaro/shared/edl"
 import { dialogueWireModel, dialogueModelKey } from "./dialogue-models.js"
 import { transcriptFromDialogueTimestamps } from "./alignment-transcript.js"
+import { isVoiceNotFoundResponse, VoiceNotFoundError } from "./voice-not-found.js"
 
 /** One script line: what to say, and which voice says it. */
 export interface DialogueInputLine {
@@ -156,6 +157,9 @@ export async function directElevenLabsDialogue(
         status: 429,
       })
     }
+    // A line's voice the provider does not have. The answer does not reliably
+    // say which line, so the sentence names none (voice-not-found.ts).
+    if (isVoiceNotFoundResponse(response.status, errorText)) throw new VoiceNotFoundError()
     throw new Error(`ElevenLabs dialogue failed (${response.status}): ${errorText}`)
   }
 

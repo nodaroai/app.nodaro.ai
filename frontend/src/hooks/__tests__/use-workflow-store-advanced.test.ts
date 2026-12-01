@@ -251,8 +251,11 @@ describe("useWorkflowStore advanced", () => {
         nodes: [
           workflowNode("voice_1", "voice-design", {
             label: "Voice Design",
-            generatedVoiceId: "voice_123",
-            generatedResults: [{ url: "https://cdn.example.com/voice-preview.mp3" }],
+            // The run's preview id is not a voice: the voiceId pip shows the
+            // voice the shown result was SAVED as.
+            generatedVoiceId: "preview_999",
+            generatedResults: [{ url: "https://cdn.example.com/voice-preview.mp3", jobId: "job_1" }],
+            savedVoices: { job_1: { voiceId: "voice_123", name: "Narrator" } },
             activeResultIndex: 0,
           }),
           workflowNode("preview_1", "preview", { label: "Preview", previewItems: [], itemOrder: [] }, { position: { x: 200, y: 0 } }),

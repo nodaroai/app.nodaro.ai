@@ -131,13 +131,24 @@ describe("EXECUTION_DATA_KEYS", () => {
     expect(isExecutionDataKey("candidates", "ugc-clip")).toBe(false)
   })
 
-  it("files only UGC types' and Suno Separate's own names: Video Overlay's results stay as every other surface reads them", () => {
+  it("files only UGC types', Suno Separate's and Voice Design's own names: Video Overlay's results stay as every other surface reads them", () => {
     // Presets capture them, Reset clears them, exports and the Copilot keep them — as on any node.
     for (const key of ["durationSec", "width", "height", "warnings", "resultCompositionKey"]) {
       expect(isExecutionDataKey(key, "video-overlay"), key).toBe(false)
     }
     expect(executionDataKeysOf("video-overlay")).toBe(EXECUTION_DATA_KEYS)
-    for (const type of Object.keys(NODE_TYPE_EXECUTION_DATA_KEYS)) expect(type, type).toMatch(/^(ugc-|suno-separate$)/)
+    for (const type of Object.keys(NODE_TYPE_EXECUTION_DATA_KEYS)) expect(type, type).toMatch(/^(ugc-|suno-separate$|voice-design$)/)
+  })
+
+  it("files the voices a Voice Design node's results were saved as with those results: never undo, preset or template state", () => {
+    expect(isExecutionDataKey("savedVoices", "voice-design")).toBe(true)
+    expect(executionDataKeysOf("voice-design").has("savedVoices")).toBe(true)
+    // A result the user expects after a reload, like the results it describes.
+    expect(TRANSIENT_RUNTIME_KEYS.has("savedVoices"), "savedVoices must stay persisted").toBe(false)
+    // That name on any other node is a setting like any other.
+    expect(EXECUTION_DATA_KEYS.has("savedVoices"), "savedVoices must not be global").toBe(false)
+    expect(isExecutionDataKey("savedVoices", "text-to-speech")).toBe(false)
+    expect(isExecutionDataKey("savedVoices", undefined)).toBe(false)
   })
 
   it("files every Suno Separate result field and run fact as that type's run result: never undo, preset or template state", () => {

@@ -17,6 +17,7 @@ import { SUNO_SEPARATE_ID_FIELDS, SUNO_SEPARATE_META_FIELDS, SUNO_SEPARATE_RESUL
 import { USE_CASE_NODE_TYPES } from "./use-case-graph"
 import { usecaseDescriptor } from "./use-case-registry"
 import { USE_CASE_RESULT_KEYS } from "./use-case-result-keys"
+import { SAVED_DESIGNED_VOICES_KEY } from "./saved-designed-voice"
 
 /**
  * Members of `EXECUTION_DATA_KEYS` that are NOT a run result, and why each one
@@ -163,6 +164,10 @@ export const RUN_RESULT_TYPE_KEYS: Readonly<Record<string, readonly string[]>> =
   // behind keeps feeding last run's audio) and how the run ran. Not `stemName`:
   // the run echoes the instrument it was sent, which is the node's own setting.
   "suno-separate": [...SUNO_SEPARATE_RESULT_FIELDS, ...SUNO_SEPARATE_META_FIELDS.filter((key) => key !== "stemName"), ...SUNO_SEPARATE_ID_FIELDS],
+  // Voice Design: the voice each result was saved as, keyed by the result's
+  // job (saved-designed-voice.ts). A mark on results, gone with them; the
+  // saved voices themselves stay in the account.
+  "voice-design": [SAVED_DESIGNED_VOICES_KEY],
   // A use-case node's failure code (a refused Render final), its cameras report
   // (a type that takes several recordings), and what a list kind could not
   // deliver (its result kind's keys): its last run's, gone with it.

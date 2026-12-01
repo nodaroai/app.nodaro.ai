@@ -4030,7 +4030,14 @@ export type VoiceDesignData = PromptAffixFields & {
   executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedAudioUrl?: string
+  /** The last run's PREVIEW id at the speech provider. Not a voice: no speech or voice changer node accepts it. */
   generatedVoiceId?: string
+  /**
+   * The voice each result was saved as, by the result's job id (written by
+   * Save voice). The `voiceId` output hands on the saved voice of the result
+   * the node shows, and nothing for a result that was not saved.
+   */
+  savedVoices?: Record<string, { voiceId: string; name: string }>
   generatedResults?: GeneratedResult[]
   activeResultIndex?: number
   currentJobId?: string

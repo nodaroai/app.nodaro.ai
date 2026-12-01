@@ -185,6 +185,8 @@ export const TOOL_NEEDS: Readonly<Record<string, ToolNeed>> = Object.freeze({
   update_session: none(OWN_WRITE),
   list_voice_favorites: none(READ),
   favorite_voice: none(OWN_WRITE),
+  list_saved_voices: none(READ),
+  save_designed_voice: needs(["voice-design"], "saves the result of a Voice Design run, and is withheld where that run is"),
   favorite_catalog_option: none(OWN_WRITE),
   save_image_defaults: none(OWN_WRITE),
   save_post: none(OWN_WRITE),

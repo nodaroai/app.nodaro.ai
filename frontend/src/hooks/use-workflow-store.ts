@@ -30,7 +30,7 @@ import { migrateToItems, validateNoNestedGroups, cleanOrphanedItems } from "@nod
 import { overlayVariantIdFromHandle } from "@nodaro/shared/media"
 import { isTelegramAccountTriggerNamedHandle, telegramAccountTriggerOutputs } from "@nodaro/shared/social"
 import { outputPipSourceType } from "@nodaro/shared/entities"
-import { splitMediaPickedPart } from "@nodaro/render-rules"
+import { savedDesignedVoiceId, splitMediaPickedPart } from "@nodaro/render-rules"
 import type { PresentationItem } from "@nodaro/shared/types"
 import type { PipelineStatus } from "@nodaro/shared/pipeline"
 import type { VariableDisplayMode } from "@/components/editor/config-panels/types"
@@ -242,8 +242,9 @@ function getNodeOutputForPreview(
     return value ? { type: classifyPreviewValue(t, value, sourceHandle), value } : null
   }
 
+  // The saved voice of the result the node shows; a preview id is never shown as a voice.
   if (t === "voice-design" && sourceHandle === "voiceId") {
-    const value = (d.generatedVoiceId as string | undefined)?.trim()
+    const value = savedDesignedVoiceId(d)
     return value ? { type: "text", value } : null
   }
 

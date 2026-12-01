@@ -73,7 +73,10 @@ export interface NodeOutput {
   sunoTaskId?: string
   /** Every Suno track's id + media, in variant order (#819) — `sunoTrackId` alone is always track #1. */
   sunoTracks?: Array<{ id?: string; title?: string; duration?: number; imageUrl?: string; audioUrl?: string }>
+  /** Voice Design's PREVIEW id at the speech provider: not a voice, and never handed on by a wire. */
   generatedVoiceId?: string
+  /** Voice Design: the voice the result the node shows was saved as — what its `voiceId` handle hands on. */
+  savedVoiceId?: string
   alignment?: unknown
   script?: unknown
   vocalUrl?: string

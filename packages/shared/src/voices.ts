@@ -223,11 +223,20 @@ export interface VoiceLibraryFacets {
 }
 
 /**
- * A user voice clone. `GET /v1/voice-clones` returns the full shape; the create
- * response (`POST /v1/voice-clones/from-url`) returns only `id, name,
- * elevenlabsVoiceId, sampleAudioUrl, createdAt` (+ a credit-tracking `jobId`),
- * so the list-only fields are optional here. `elevenlabsVoiceId` is the id that
- * resolves the clone at text-to-speech time (use it as the selected voiceId).
+ * What a custom voice is: `clone`, cloned from a recording before cloning was
+ * retired, or `design`, the result of a Voice Design run that was saved.
+ */
+export const VOICE_CLONE_SOURCES = ["clone", "design"] as const
+export type VoiceCloneSource = (typeof VOICE_CLONE_SOURCES)[number]
+
+/**
+ * One of the account's own voices: a voice cloned before cloning was retired,
+ * or a designed voice that was saved (`POST /v1/voice-clones/from-design`).
+ * `GET /v1/voice-clones` and the save answer the full shape; the retired
+ * cloning routes answered only `id, name, elevenlabsVoiceId, sampleAudioUrl,
+ * createdAt` (+ a credit-tracking `jobId`), so the other fields are optional
+ * here. `elevenlabsVoiceId` is the id text to speech and the voice changer take
+ * (use it as the voice, with `voiceType: "custom"`).
  */
 export interface VoiceClone {
   id: string
@@ -235,14 +244,48 @@ export interface VoiceClone {
   elevenlabsVoiceId: string
   sampleAudioUrl: string
   createdAt: string
-  /** Present on the list response; absent on the create response. */
+  /** What the voice is. Absent only on a server older than the field (where every voice is a clone). */
+  source?: VoiceCloneSource
+  /** A designed voice's description is the one it was designed from. */
   description?: string | null
   previewUrl?: string | null
   gender?: string | null
   accent?: string | null
   updatedAt?: string
-  /** Only on the create response (credit-tracking); never on the list. */
+  /** Only on the retired cloning routes' response (credit-tracking); never on the list. */
   jobId?: string
+}
+
+/**
+ * Whether a designed voice can be saved on this deployment, and how much of
+ * the account's room is taken (`GET /v1/voice-clones` → `savedVoices`).
+ */
+export interface SavedVoicesStatus {
+  /**
+   * A designed voice can be saved on this deployment: saving is switched on and
+   * nothing the deployment decides for everyone closes it. Off: no Save action
+   * is worth offering (the save answers `503 feature_disabled`, or the
+   * deployment's own refusal).
+   */
+  enabled: boolean
+  /**
+   * The account is on the free plan of a deployment that keeps saving for
+   * paying accounts: the save answers `403 paid_plan_required` until the
+   * account upgrades. Absent on a server older than the field.
+   */
+  upgradeRequired?: boolean
+  /** How many designed voices one account may keep saved. */
+  limit: number
+  /** How many the account keeps now. At `limit`, a save answers `409 limit_reached`. */
+  used: number
+}
+
+/** Body of `POST /v1/voice-clones/from-design`. */
+export interface SaveDesignedVoiceInput {
+  /** The completed Voice Design job to save: the caller's own. */
+  jobId: string
+  /** The name to keep the voice under: one line, at most 100 characters. */
+  name: string
 }
 
 /**

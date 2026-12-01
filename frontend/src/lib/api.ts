@@ -57,7 +57,7 @@ import { noteServerDate } from "@/lib/server-clock"
 import { runtimeApiUrl } from "@/lib/runtime-config"
 import { tx, type MessageKey } from "@/lib/i18n"
 import { usecaseBody, usecaseLabelVars, type UseCaseApiParams } from "@/lib/use-case-request-body"
-import { TOPIC_REASON_KEY_BY_CODE, apiErrorMessage, refusalMessage, rewordApiError } from "@/lib/api-error-copy"
+import { SAVED_VOICE_REASON_KEY_BY_CODE, TOPIC_REASON_KEY_BY_CODE, apiErrorMessage, refusalMessage, rewordApiError } from "@/lib/api-error-copy"
 import { continuationRefusalOf } from "@/lib/run-workflow-errors"
 import { dispatchConsentRequired } from "@/lib/consent-required-event"
 import { dispatchAccessBlocked } from "@/lib/access-blocked-event"
@@ -8543,7 +8543,7 @@ export async function searchVoiceLibrary(params: VoiceLibraryParams): Promise<Vo
   return res.json()
 }
 
-// ─── Voice Clones (custom cloned voices) ───────────────────────────────
+// ─── The account's own voices (saved designed voices, and earlier clones) ───
 
 export interface VoiceClone {
   id: string
@@ -8554,19 +8554,55 @@ export interface VoiceClone {
   previewUrl?: string
   gender?: string
   accent?: string
+  /** What the voice is: a saved Voice Design result, or a voice cloned before cloning was retired. */
+  source?: "clone" | "design"
   createdAt: string
   updatedAt?: string
 }
 
-export async function getVoiceClones(): Promise<VoiceClone[]> {
+/** Whether a designed voice can be saved on this deployment, and how much of the account's room is taken. */
+export interface SavedVoicesStatus {
+  enabled: boolean
+  /** The account is on the free plan where saving is kept for paying accounts: offer an upgrade, not a name. */
+  upgradeRequired?: boolean
+  limit: number
+  used: number
+}
+
+/** `GET /v1/voice-clones`: the account's own voices, and whether a designed voice can be saved here. */
+export interface VoiceCloneList {
+  voiceClones: VoiceClone[]
+  savedVoices: SavedVoicesStatus
+}
+
+/** What a server that predates saved voices, or a read that failed, answers as: nothing can be saved. */
+const SAVED_VOICES_OFF: SavedVoicesStatus = { enabled: false, limit: 0, used: 0 }
+
+export async function getVoiceCloneList(): Promise<VoiceCloneList> {
   const res = await fetch(`${API_BASE_URL}/v1/voice-clones`, {
     headers: await getAuthHeaders(),
   })
   if (!res.ok) {
-    return []
+    return { voiceClones: [], savedVoices: SAVED_VOICES_OFF }
   }
-  const body = await res.json()
-  return body.voiceClones
+  const body = (await res.json()) as { voiceClones?: VoiceClone[]; savedVoices?: SavedVoicesStatus }
+  return { voiceClones: body.voiceClones ?? [], savedVoices: body.savedVoices ?? SAVED_VOICES_OFF }
+}
+
+/**
+ * Save the result of a Voice Design run (`jobId`, the caller's own) as a voice
+ * the account can use again, under `name` (`POST /v1/voice-clones/from-design`).
+ * The answer's `elevenlabsVoiceId` is the saved voice's id. No credits.
+ */
+export async function saveDesignedVoice(jobId: string, name: string): Promise<VoiceClone> {
+  try {
+    return await apiJson<VoiceClone>("/v1/voice-clones/from-design", {
+      body: { jobId, name },
+      label: "apiErr.saveDesignedVoice",
+    })
+  } catch (err) {
+    throw rewordApiError(err, "apiErr.saveDesignedVoice", SAVED_VOICE_REASON_KEY_BY_CODE)
+  }
 }
 
 export async function deleteVoiceClone(id: string): Promise<void> {

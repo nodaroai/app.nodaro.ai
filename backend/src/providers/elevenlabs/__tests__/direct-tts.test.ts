@@ -97,7 +97,7 @@ describe("directElevenLabsTTS", () => {
     })
   })
 
-  it("falls back to Rachel on voice_not_found ONLY when allowDefaultVoiceFallback is set", async () => {
+  it("falls back to Rachel on voice_not_found ONLY when allowDefaultVoiceFallback is set (an internal pipeline)", async () => {
     const urls: string[] = []
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       const u = String(url)
@@ -112,7 +112,7 @@ describe("directElevenLabsTTS", () => {
     expect(urls.some((u) => u.includes("21m00Tcm4TlvDq8ikWAM"))).toBe(true)
   })
 
-  it("never falls back for a library or custom voice, even on an MCP request; a premade-typed guess still does", async () => {
+  it("never falls back for a library or custom voice, even where the fallback is on; a premade-typed guess still does", async () => {
     const urls: string[] = []
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       const u = String(url)
@@ -125,7 +125,7 @@ describe("directElevenLabsTTS", () => {
     for (const voiceType of ["library", "custom"] as const) {
       await expect(
         directElevenLabsTTS("hi", "Ttt333Uuu444Vvv555Ww", undefined, { allowDefaultVoiceFallback: true, voiceType }),
-      ).rejects.toThrow(/was not found on ElevenLabs/)
+      ).rejects.toThrow(/was not found. It may have been removed/)
     }
     expect(urls.some((u) => u.includes("21m00Tcm4TlvDq8ikWAM"))).toBe(false)
     await directElevenLabsTTS("hi", "Ttt333Uuu444Vvv555Ww", undefined, { allowDefaultVoiceFallback: true, voiceType: "premade" })
@@ -139,7 +139,7 @@ describe("directElevenLabsTTS", () => {
 
     await expect(
       directElevenLabsTTS("hi", "Kkk000Lll111Mmm222Nn", undefined, undefined),
-    ).rejects.toThrow(/was not found on ElevenLabs/)
+    ).rejects.toThrow(/was not found. It may have been removed/)
   })
 
   it("aborts and throws a named timeout error when the TTS generation call hangs", async () => {

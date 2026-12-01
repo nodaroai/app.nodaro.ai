@@ -207,6 +207,27 @@ describe("extractNodeOutput", () => {
     expect(extractNodeOutput(node)).toBe("hello")
   })
 
+  it("voice-design: the voiceId pip hands on the voice the shown result was saved as, never the preview id", () => {
+    const data = {
+      generatedAudioUrl: "https://cdn.example.com/b.mp3",
+      generatedVoiceId: "preview-b",
+      generatedResults: [
+        { url: "https://cdn.example.com/a.mp3", jobId: "job-a", timestamp: "t" },
+        { url: "https://cdn.example.com/b.mp3", jobId: "job-b", timestamp: "t" },
+      ],
+      savedVoices: { "job-a": { voiceId: "voice-a", name: "Narrator" } },
+    }
+    // The first result is shown by default, and it was saved.
+    expect(extractNodeOutput(makeNode("1", "voice-design", data), "voiceId")).toBe("voice-a")
+    // The second was not: nothing is handed on, and the audio pip is unaffected.
+    const second = makeNode("1", "voice-design", { ...data, activeResultIndex: 1 })
+    expect(extractNodeOutput(second, "voiceId")).toBeUndefined()
+    expect(extractNodeOutput(second, "audio")).toBe("https://cdn.example.com/b.mp3")
+    // A node that only ran hands on no voice at all.
+    const ranOnly = makeNode("1", "voice-design", { generatedVoiceId: "preview-b", generatedResults: [{ url: "https://cdn.example.com/b.mp3", jobId: "job-b", timestamp: "t" }] })
+    expect(extractNodeOutput(ranOnly, "voiceId")).toBeUndefined()
+  })
+
   it("returns undefined for text-prompt with empty string", () => {
     const node = makeNode("1", "text-prompt", { text: "   " })
     // .trim() produces "" which is falsy, but the function returns the trimmed value

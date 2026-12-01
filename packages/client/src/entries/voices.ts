@@ -8,9 +8,12 @@
 export { VoicesResource } from "../resources/voices.js"
 
 export type {
+  SaveDesignedVoiceInput,
+  SavedVoicesStatus,
   Voice,
   SharedVoice,
   VoiceClone,
+  VoiceCloneSource,
   VoiceFavorite,
   VoiceFavoriteInput,
   VoiceFavoriteType,
