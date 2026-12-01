@@ -290,6 +290,70 @@ export interface KieModelConfig {
    * seconds × `KIE_CREDIT_USD`, not the flat `cost`.
    */
   kieCreditsPerAudioSecond?: number
+  /**
+   * RENDER-SPEED FACT: how slowly this video model renders, where a run may take
+   * longer than the standard poll ceiling (`MAX_POLL_ATTEMPTS_VIDEO`, about
+   * 19 minutes). Read by `longRenderPollAttempts` / `isLongKieVideoRender`
+   * (long-render.ts) for every image-to-video and text-to-video run of a model
+   * in KIE_VIDEO_MODELS or KIE_TEXT_TO_VIDEO_MODELS. Absent ⇒ the standard
+   * ceiling and the `kie-standard` reconcile kind. Declare it only from a
+   * measured render, named in `measured`; a model in both maps declares the
+   * same budget in each (`__tests__/render-budgets.test.ts`).
+   */
+  renderBudget?: KieRenderBudget
+}
+
+/**
+ * A video model's poll budget, from a measured render: a run is polled for
+ * `margin` × `secPerOutputSec` over the seconds it renders, never less than
+ * the standard ceiling.
+ */
+export interface KieRenderBudget {
+  /** Seconds the measured render took per second of output. */
+  readonly secPerOutputSec: number
+  /** How many times that measure a run is polled for. */
+  readonly margin: number
+  /**
+   * The runs that render this slowly. Absent ⇒ every run. Otherwise a run at
+   * 4K (`fourK`; for an explicit-4K-only model any of its 4K spellings) and/or
+   * a run in HDR (`hdr`); every other run keeps the standard budget.
+   */
+  readonly slowAt?: { readonly fourK?: true; readonly hdr?: true }
+  /**
+   * Which covered runs are recorded under the reconcile kind `kie-long-video`
+   * (75 min) instead of `kie-standard`, so the reconcile cron never polls a
+   * live render: `every-covered-run`, or only a run whose budget passes the
+   * standard ceiling (`past-standard-ceiling`).
+   */
+  readonly longKind: "every-covered-run" | "past-standard-ceiling"
+  /** The render the rate was measured on, and when. */
+  readonly measured: string
+}
+
+/** Seedance 2.5 at 4K (decided 2026-11-25). A 30 s render is not measured. */
+export const SEEDANCE_2_5_RENDER_BUDGET: KieRenderBudget = {
+  secPerOutputSec: 56,
+  margin: 2,
+  slowAt: { fourK: true },
+  longKind: "every-covered-run",
+  measured: "a 4 s text-to-video probe at 4K rendered in 222 s (2026-11-22)",
+}
+
+/** Kling 4.0 at 4K or in HDR. A 30 s render is not measured. */
+export const KLING_4_RENDER_BUDGET: KieRenderBudget = {
+  secPerOutputSec: 45,
+  margin: 2,
+  slowAt: { fourK: true, hdr: true },
+  longKind: "every-covered-run",
+  measured: "the provider's own measure (read 2026-11-22): a 5 s clip took about 164 s at 4K, 156 s at 1080p HDR and 226 s at 4K HDR",
+}
+
+/** MAGI-2 at its one size, 1080p (decided 2026-11-27). One long run measured. */
+export const MAGI_2_RENDER_BUDGET: KieRenderBudget = {
+  secPerOutputSec: 46,
+  margin: 2,
+  longKind: "past-standard-ceiling",
+  measured: "a 30 s clip rendered in 22 min 42 s on staging (2026-11-27)",
 }
 
 /**
@@ -1444,6 +1508,7 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
   //    omitSeed — a seeded run otherwise fails before it generates.
   "seedance-2-5": {
     model: "bytedance/seedance-2-5",
+    renderBudget: SEEDANCE_2_5_RENDER_BUDGET,
     safetyLevers: [NSFW_CHECKER_SENT_FALSE_LEVER],
     credits: 126,
     cost: 0.63,  // a FLOOR, not 8 s: 2 s @720p with no reference video (63 KIE cr/s × 2). See the Seedance note above KIE_VIDEO_MODELS
@@ -1767,6 +1832,7 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
   // No content-filter parameter in any of the three schemas (no safetyLevers).
   "magi-2": {
     model: MAGI_2_IMAGE_TO_VIDEO_MODEL,
+    renderBudget: MAGI_2_RENDER_BUDGET,
     credits: 88,              // KIE: 17.6 cr/s × 5 (5s @1080p)
     cost: 0.44,
     imageParam: "first_frame_url",
@@ -1789,6 +1855,7 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
   // See: docs.kie.ai/market/kling/v4-reference-to-video.md + v4-keyframe-to-video.md
   "kling-4": {
     model: KLING_4_REFERENCE_MODEL,
+    renderBudget: KLING_4_RENDER_BUDGET,
     credits: 142.5,
     cost: 0.7125,
     omitSeed: true,
@@ -1797,6 +1864,7 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
   },
   "kling-4-keyframes": {
     model: KLING_4_KEYFRAME_MODEL,
+    renderBudget: KLING_4_RENDER_BUDGET,
     credits: 142.5,
     cost: 0.7125,
     omitSeed: true,
@@ -2060,6 +2128,7 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
   // `seed` either (see the i2v entry), hence omitSeed.
   "seedance-2-5": {
     model: "bytedance/seedance-2-5",
+    renderBudget: SEEDANCE_2_5_RENDER_BUDGET,
     safetyLevers: [NSFW_CHECKER_SENT_FALSE_LEVER],
     credits: 126,
     cost: 0.63,  // a FLOOR, not 8 s: 2 s @720p with no reference video (63 KIE cr/s × 2). See the Seedance note above KIE_VIDEO_MODELS
@@ -2219,6 +2288,7 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
   // See: docs.kie.ai/market/kling/v4-reference-to-video.md + v4-keyframe-to-video.md
   "kling-4": {
     model: KLING_4_REFERENCE_MODEL,
+    renderBudget: KLING_4_RENDER_BUDGET,
     credits: 142.5,
     cost: 0.7125,
     omitSeed: true,
@@ -2227,6 +2297,7 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
   },
   "kling-4-keyframes": {
     model: KLING_4_KEYFRAME_MODEL,
+    renderBudget: KLING_4_RENDER_BUDGET,
     credits: 142.5,
     cost: 0.7125,
     omitSeed: true,
@@ -2281,6 +2352,7 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
   // when references are wired. Same rate on every task model.
   "magi-2": {
     model: MAGI_2_TEXT_TO_VIDEO_MODEL,
+    renderBudget: MAGI_2_RENDER_BUDGET,
     credits: 88,              // KIE: 17.6 cr/s × 5 (5s @1080p)
     cost: 0.44,
     acceptsResolution: true,

@@ -117,6 +117,21 @@ describe("applyFrameFitAndDelivery — delivery", () => {
     expect(out.options?.referenceImageUrls).toEqual([start])
   })
 
+  it("names the references that were the frames (MAGI-2 follows their shape); a frame run names none", async () => {
+    const end = "https://cdn.example/end.png"
+    const out = await applyFrameFitAndDelivery({
+      model: "magi-2", imageUrl: start, endFrameUrl: end, options: { frameDelivery: "reference", referenceImageUrls: ["https://cdn.example/ref-a.png"] },
+    })
+    expect(out.delivery).toBe("reference")
+    expect(out.options?.referenceImageUrls).toEqual(["https://cdn.example/ref-a.png", start, end])
+    expect(out.options?.deliveredFrameUrls).toEqual({ start, end })
+    const lone = await applyFrameFitAndDelivery({ model: "magi-2", endFrameUrl: end, options: { frameDelivery: "reference" } })
+    expect(lone.options?.deliveredFrameUrls).toEqual({ end })
+    const kept = await applyFrameFitAndDelivery({ model: "magi-2", imageUrl: start })
+    expect(kept.delivery).toBe("frame")
+    expect(kept.options?.deliveredFrameUrls).toBeUndefined()
+  })
+
   it("honours an explicit frame request on a model that would otherwise switch", async () => {
     const out = await applyFrameFitAndDelivery({
       model: "seedance-2-fast", imageUrl: start, options: { frameDelivery: "frame" },

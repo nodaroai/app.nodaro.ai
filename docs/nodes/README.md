@@ -369,7 +369,7 @@ Text-to-speech, voice processing, and audio generation using ElevenLabs and othe
 | [Voice Changer Pro](./ai-audio/voice-changer-pro.md) | Replace each speaker's voice independently in multi-speaker audio or video | Re-voice multi-speaker recordings with per-speaker voice mapping (self-host: via your nodaro.ai connection) |
 | [Dubbing](./ai-audio/dubbing.md) | Translate audio preserving speaker identity | Translate spoken audio to another language |
 | [Voice Remix](./ai-audio/voice-remix.md) | Generate voice from natural language description | Create custom voice from text description |
-| [Voice Design](./ai-audio/voice-design.md) | Design custom voices with full controls | Create reusable voices with loudness, guidance, and quality controls |
+| [Voice Design](./ai-audio/voice-design.md) | Design custom voices with full controls | Design voices with loudness, guidance, and quality controls, and save the one you want to use again |
 | [Forced Alignment](./ai-audio/forced-alignment.md) | Word-level timestamp alignment | Get precise word timing for captions or animation sync |
 | [Generate Music](./ai-audio/generate-music.md) | AI music generation (MiniMax) — for Suno use the dedicated Suno nodes | Create background music or full songs from prompts |
 

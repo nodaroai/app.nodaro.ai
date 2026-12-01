@@ -2,6 +2,7 @@ import { DEFAULT_VOICE_CHANGER_MODEL } from "@nodaro/shared/models"
 import { ELEVENLABS_BASE_URL, getElevenLabsHeaders, fetchAudioFromUrl } from "./client.js"
 import { resolveDirectVoiceId } from "./direct-tts.js"
 import { providerFetch, type EgressMeta } from "../egress.js"
+import { isVoiceNotFoundResponse, VoiceNotFoundError } from "./voice-not-found.js"
 
 export interface VoiceChangerOptions {
   modelId?: string
@@ -86,6 +87,11 @@ export async function directVoiceChanger(
 
   if (!response.ok) {
     const errorText = await response.text().catch(() => "Unknown error")
+    // A target voice the provider does not have (most often a Voice Design
+    // preview id, or a voice's display name): the one sentence every voice lane
+    // answers with, final on this attempt. This is the single choke point, so
+    // it covers the worker's audio and video modes and Voice Changer Pro.
+    if (isVoiceNotFoundResponse(response.status, errorText)) throw new VoiceNotFoundError(voiceId)
     throw new Error(`ElevenLabs Voice Changer failed (${response.status}): ${errorText}`)
   }
 

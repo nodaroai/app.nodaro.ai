@@ -111,11 +111,12 @@ describe("deriveVerifiedTtsProviders", () => {
 })
 
 // ═══════════════════════════════════════════════════════════════════════════
-// POST /v1/text-to-speech — the Rachel voice_not_found fallback is scoped to
-// MCP (LLM-originated) requests only
+// POST /v1/text-to-speech — a request never asks for the default-voice
+// fallback: a voice the provider does not have fails the job with a clear
+// sentence, for a person's request and an agent's alike (decided 2026-12-01)
 // ═══════════════════════════════════════════════════════════════════════════
 
-describe("POST /v1/text-to-speech allowDefaultVoiceFallback", () => {
+describe("POST /v1/text-to-speech and the default-voice fallback", () => {
   let app: FastifyInstance
 
   beforeEach(async () => {
@@ -125,23 +126,28 @@ describe("POST /v1/text-to-speech allowDefaultVoiceFallback", () => {
     await app.ready()
   })
 
-  it("sets the fallback flag for MCP-originated requests (mcp_client present)", async () => {
+  /** The payload the route queued for the worker. */
+  const queuedPayload = (): Record<string, unknown> => queueAdd.mock.calls.at(-1)![1] as Record<string, unknown>
+
+  it("never asks for it on an agent's request (mcp_client present): no silent voice substitution", async () => {
     const res = await app.inject({
       method: "POST",
       url: "/v1/text-to-speech",
-      payload: { text: "hi", voice: "Aaa111Bbb222Ccc333Dd", voiceType: "library", userId: USER_ID, mcp_client: "Claude" },
+      payload: { text: "hi", voice: "Aaa111Bbb222Ccc333Dd", userId: USER_ID, mcp_client: "Claude" },
     })
     expect(res.statusCode).toBe(200)
-    expect(queueAdd).toHaveBeenCalledWith("text-to-speech", expect.objectContaining({ allowDefaultVoiceFallback: true }))
+    expect(queueAdd).toHaveBeenCalledWith("text-to-speech", expect.anything())
+    expect(queuedPayload().allowDefaultVoiceFallback).toBeFalsy()
   })
 
-  it("does NOT set the fallback flag for user requests (no silent voice substitution)", async () => {
+  it("never asks for it on a person's request", async () => {
     const res = await app.inject({
       method: "POST",
       url: "/v1/text-to-speech",
       payload: { text: "hi", voice: "Aaa111Bbb222Ccc333Dd", voiceType: "library", userId: USER_ID },
     })
     expect(res.statusCode).toBe(200)
-    expect(queueAdd).toHaveBeenCalledWith("text-to-speech", expect.objectContaining({ allowDefaultVoiceFallback: false }))
+    expect(queueAdd).toHaveBeenCalledWith("text-to-speech", expect.anything())
+    expect(queuedPayload().allowDefaultVoiceFallback).toBeFalsy()
   })
 })

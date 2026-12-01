@@ -52,7 +52,7 @@ export const FEATURE_ALIASES: readonly FeatureAlias[] = [
   { id: "pipelines", cli: [], routePrefixes: ["/v1/pipelines"], mcpFiles: ["pipelines.ts"] },
   { id: "reduce", cli: [], routePrefixes: ["/v1/reduce"], mcpFiles: ["reduce.ts"] },
   { id: "promptHelper", cli: ["prompt"], routePrefixes: ["/v1/prompt-helper"], mcpFiles: ["prompt-helper.ts"] },
-  { id: "voices", cli: ["voice"], routePrefixes: ["/v1/voices", "/v1/voice-clones", "/v1/voice-clone", "/v1/voice-changer-pro"], mcpFiles: ["voice-changer-pro-engines.ts", "voice-favorites.ts"] },
+  { id: "voices", cli: ["voice"], routePrefixes: ["/v1/voices", "/v1/voice-clones", "/v1/voice-clone", "/v1/voice-changer-pro"], mcpFiles: ["voice-changer-pro-engines.ts", "voice-favorites.ts", "saved-voices.ts"] },
   // Dubbing: a dub after it is made (its structure, its captions, a language added to it). Making one is also `voices.dub` and the CLI's `voice dub`.
   { id: "dubbing", cli: [], routePrefixes: ["/v1/dubbing"], mcpFiles: ["dubbing.ts"] },
   { id: "llm", cli: [], routePrefixes: ["/v1/llm"], mcpFiles: [] },
@@ -182,6 +182,7 @@ export const ROUTE_ONLY_FAMILIES: Readonly<Record<string, string>> = {
   profile: "the user's public profile",
   "prompt-snippets": "saved prompt snippets",
   "shot-sequence": "the Shot Sequence route",
+  site: "the visitor-step counter of the Nodaro sites, counted without cookies (first-party pages only; no SDK or MCP surface on purpose)",
   "site-assets": "assets of captured sites",
   "site-capture": "capturing a website",
   social: "social accounts, publishing and scheduled posts",

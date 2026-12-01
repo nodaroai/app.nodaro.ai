@@ -1,0 +1,207 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
+import Fastify, { type FastifyInstance } from "fastify"
+
+/** GET /v1/admin/journey/site-steps: every visitor's steps, counted without knowing who. */
+vi.mock("@/lib/supabase.js", async () => ({ supabase: (await import("./admin-funnel-fakes.js")).fakeSupabase }))
+vi.mock("@/ee/middleware/require-admin.js", async () => ({ requireAdmin: (await import("./admin-funnel-fakes.js")).fakeRequireAdmin }))
+vi.mock("@/ee/analytics/facts/refresh.js", async () => ({ readInternalAccounts: (await import("./admin-funnel-fakes.js")).fakeReadInternalAccounts }))
+
+import { adminFunnelRoutes, dayRangeOf } from "../admin-funnel.js"
+import { __clearFunnelCache } from "../../journey/funnel-reads.js"
+import { admin, apply, internal, resetFakes, state } from "./admin-funnel-fakes.js"
+
+const fake = { state, apply }
+
+describe("admin funnel routes", () => {
+  let app: FastifyInstance
+  beforeEach(async () => {
+    resetFakes()
+    __clearFunnelCache()
+    app = Fastify()
+    await app.register(adminFunnelRoutes)
+    await app.ready()
+  })
+  afterEach(async () => {
+    await app.close()
+  })
+
+  describe("GET /v1/admin/journey/site-steps", () => {
+    const URL = "/v1/admin/journey/site-steps?from=2026-11-01&to=2026-11-30"
+    const row = (over: Record<string, unknown>) => ({
+      day: "2026-11-20", env: "production", site: "*", audience: "out", mark: "visit", service: "", reason: "*", country: "IL", device: "desktop", count: 1, ...over,
+    })
+    const ROWS = [
+      row({ count: 70 }),
+      row({ country: "US", count: 30 }),
+      row({ day: "2026-11-21", count: 20 }),
+      // Outside the range, staging's and a site's own rows: never in the totals.
+      row({ day: "2026-10-31", count: 500 }),
+      row({ env: "staging", count: 900 }),
+      row({ site: "nodaro.ai", reason: "", count: 80 }),
+      row({ mark: "signin_shown", count: 12 }),
+      row({ mark: "pricing_open", count: 9 }),
+      row({ mark: "held_back", count: 2 }),
+      row({ mark: "signin_shown", site: "nodaro.ai", reason: "gift", count: 8 }),
+      row({ mark: "signin_shown", site: "tools.nodaro.ai", reason: "product-action", count: 5 }),
+      row({ mark: "signin_shown", env: "staging", site: "nodaro.ai", reason: "gift", count: 40 }),
+      row({ mark: "service_open", service: "create-video", count: 33 }),
+      row({ mark: "generate_blocked", service: "create-video", count: 7 }),
+      row({ mark: "signup", audience: "in", count: 6 }),
+      row({ mark: "signup", audience: "in", reason: "counted-visitor", count: 4 }),
+      row({ mark: "signup", audience: "in", reason: "after-blocked", service: "create-video", count: 2 }),
+    ]
+    type Row = ReturnType<typeof row>
+    /** site_step_sums() over the rows, as migration 892 does it in SQL (the behaviour proof holds the SQL to this). */
+    const sumsOf = (rows: readonly Row[], args: Record<string, unknown>) => {
+      const inRange = rows.filter((r) => r.env === args.p_env && r.day >= String(args.p_from) && r.day <= String(args.p_to) && r.count > 0)
+      const group = (keep: (r: Row) => boolean, key: (r: Row) => string) =>
+        [...inRange.filter(keep).reduce((acc, r) => {
+          const k = key(r)
+          const at = acc.get(k)
+          return acc.set(k, { r, count: (at?.count ?? 0) + r.count, first: at && at.first < r.day ? at.first : r.day })
+        }, new Map<string, { r: Row; count: number; first: string }>()).values()]
+      return {
+        totals: group((r) => r.site === "*", (r) => `${r.audience}|${r.mark}|${r.service}|${r.reason}`).map(({ r, count, first }) => ({
+          audience: r.audience, mark: r.mark, service: r.service, reason: r.reason, count, first_day: first,
+        })),
+        signin_reasons: group((r) => r.site !== "*" && r.audience === "out" && r.mark === "signin_shown" && r.reason !== "" && r.reason !== "*", (r) => r.reason)
+          .map(({ r, count }) => ({ reason: r.reason, count })),
+      }
+    }
+    const firstDaysOf = (rows: readonly Row[], env: unknown) =>
+      Object.fromEntries(
+        [...new Set(rows.filter((r) => r.env === env).map((r) => r.mark))].map((mark) => [
+          mark,
+          rows.filter((r) => r.env === env && r.mark === mark).map((r) => r.day).sort()[0],
+        ]),
+      )
+    const withRows = (rows: readonly Row[]) => {
+      fake.state.rpcs.set("site_step_sums", (args) => ({ data: sumsOf(rows, args), error: null }))
+      fake.state.rpcs.set("site_step_first_days", (args) => ({ data: firstDaysOf(rows, args.p_env), error: null }))
+    }
+
+    beforeEach(() => {
+      withRows(ROWS)
+      fake.state.rpcs.set("funnel_consented_visitor_days", () => ({ data: 60, error: null }))
+      fake.state.rpcs.set("funnel_service_runs", () => ({ data: [{ service: "create-video", accounts: 3 }], error: null }))
+    })
+
+    it("refuses a non-admin", async () => {
+      admin.allow = false
+      const res = await app.inject({ method: "GET", url: URL })
+      expect(res.statusCode).toBe(403)
+      expect(fake.state.calls).toEqual([])
+      expect(fake.state.rpcCalls).toEqual([])
+    })
+
+    it("refuses a day that is not one, a reversed range or more than a year", async () => {
+      for (const url of [
+        "/v1/admin/journey/site-steps?from=2026-11-01T00:00:00.000Z",
+        "/v1/admin/journey/site-steps?from=2026-02-30",
+        "/v1/admin/journey/site-steps?from=2026-11-30&to=2026-11-01",
+        "/v1/admin/journey/site-steps?from=2025-01-01&to=2026-11-30",
+      ]) {
+        const res = await app.inject({ method: "GET", url })
+        expect(res.statusCode).toBe(400)
+      }
+      expect(fake.state.calls).toEqual([])
+    })
+
+    it("counts production's rows of the range only, the totals from the every-site rows", async () => {
+      const res = await app.inject({ method: "GET", url: URL })
+      expect(res.statusCode).toBe(200)
+      const body = res.json()
+      expect(body).toMatchObject({
+        unavailable: false,
+        visitors: 120,
+        reachedSignIn: 12,
+        pricingOpened: 9,
+        heldBack: 2,
+        signInReasons: [{ reason: "gift", count: 8 }, { reason: "product-action", count: 5 }],
+        signups: { total: 6, countedVisitor: 4, afterBlocked: [{ service: "create-video", count: 2 }] },
+        returning: { visitors: 0 },
+        consentRate: 0.5,
+        consentRateMissing: null,
+      })
+      // Each mark from its own first production day: the visits from before the range, the sign-ins inside it.
+      expect(body.markCoverage.visit).toEqual({ coverage: "whole", countedFrom: "2026-10-31" })
+      expect(body.markCoverage.signin_shown).toEqual({ coverage: "since", countedFrom: "2026-11-20" })
+      expect(body.markCoverage.resumed_run).toEqual({ coverage: "none", countedFrom: null })
+      expect(body.services).toEqual([
+        expect.objectContaining({ service: "create-video", opened: 33, blocked: 7, signedUpAfterBlocked: 2, newAccountsRan: 3 }),
+      ])
+      // Summed in the database: no table is paged through.
+      expect(fake.state.calls).toEqual([])
+      expect(fake.state.rpcCalls.find((c) => c.fn === "site_step_sums")?.args).toEqual({ p_env: "production", p_from: "2026-11-01", p_to: "2026-11-30" })
+      expect(fake.state.rpcCalls.find((c) => c.fn === "site_step_first_days")?.args).toEqual({ p_env: "production" })
+    })
+
+    it("says a mark first counted after the range is not counted in it", async () => {
+      withRows([...ROWS, row({ day: "2026-12-05", mark: "resumed_run", audience: "in", service: "create-video", count: 1 })])
+      const res = await app.inject({ method: "GET", url: "/v1/admin/journey/site-steps?from=2026-11-01&to=2026-11-30" })
+      expect(res.json().markCoverage.resumed_run).toEqual({ coverage: "later", countedFrom: "2026-12-05" })
+    })
+
+    it("asks for the runs of the range's new accounts within 7 days, the company's own left out", async () => {
+      await app.inject({ method: "GET", url: URL })
+      expect(fake.state.rpcCalls.find((c) => c.fn === "funnel_service_runs")?.args).toEqual({
+        p_from: "2026-11-01T00:00:00.000Z", p_to: "2026-12-01T00:00:00.000Z", p_window_days: 7, p_internal: internal.ids,
+      })
+      expect(fake.state.rpcCalls.find((c) => c.fn === "funnel_consented_visitor_days")?.args).toEqual({
+        p_from: "2026-11-01T00:00:00.000Z", p_to: "2026-12-01T00:00:00.000Z",
+      })
+    })
+
+    it("reads from when the steps are counted once, not on every range", async () => {
+      await app.inject({ method: "GET", url: URL })
+      await app.inject({ method: "GET", url: "/v1/admin/journey/site-steps?from=2026-11-02&to=2026-11-30" })
+      // One read, once.
+      expect(fake.state.rpcCalls.filter((c) => c.fn === "site_step_first_days")).toHaveLength(1)
+    })
+
+    it("keeps the steps when the consented visits cannot be counted", async () => {
+      fake.state.rpcs.set("funnel_consented_visitor_days", () => ({ data: null, error: { code: "57014", message: "statement timeout" } }))
+      const res = await app.inject({ method: "GET", url: URL })
+      expect(res.statusCode).toBe(200)
+      expect(res.json()).toMatchObject({ visitors: 120, consentRate: null, consentRateMissing: "not-read" })
+    })
+
+    it("says since when is not known when the first days cannot be read, and keeps the steps", async () => {
+      fake.state.rpcs.set("site_step_first_days", () => ({ data: null, error: { code: "57014", message: "statement timeout" } }))
+      const res = await app.inject({ method: "GET", url: URL })
+      expect(res.statusCode).toBe(200)
+      expect(res.json()).toMatchObject({ visitors: 120, markCoverage: { visit: { coverage: "unknown" }, signup: { coverage: "unknown" } } })
+    })
+
+    it("answers unavailable before the sums function exists", async () => {
+      fake.state.rpcs.set("site_step_sums", () => ({ data: null, error: { code: "PGRST202", message: "Could not find the function" } }))
+      fake.state.rpcs.set("site_step_first_days", () => ({ data: null, error: { code: "PGRST202", message: "Could not find the function" } }))
+      fake.state.rpcs.set("funnel_consented_visitor_days", () => ({ data: null, error: { code: "PGRST202", message: "Could not find the function" } }))
+      const res = await app.inject({ method: "GET", url: URL })
+      expect(res.statusCode).toBe(200)
+      expect(res.json()).toEqual({ unavailable: true })
+    })
+
+    it("answers unavailable before funnel_service_runs exists", async () => {
+      fake.state.rpcs.set("funnel_service_runs", () => ({ data: null, error: { code: "PGRST202", message: "Could not find the function" } }))
+      const res = await app.inject({ method: "GET", url: URL })
+      expect(res.json()).toEqual({ unavailable: true })
+    })
+  })
+})
+
+describe("dayRangeOf", () => {
+  const now = Date.parse("2026-11-26T12:00:00.000Z")
+  it("defaults to the last 30 UTC days, today included", () => {
+    expect(dayRangeOf(undefined, undefined, now)).toEqual({
+      fromDay: "2026-10-28", toDay: "2026-11-26", from: "2026-10-28T00:00:00.000Z", to: "2026-11-27T00:00:00.000Z",
+    })
+  })
+  it("takes one day", () => {
+    expect(dayRangeOf("2026-11-26", "2026-11-26", now)?.to).toBe("2026-11-27T00:00:00.000Z")
+  })
+  it("refuses more than 366 days", () => {
+    expect(dayRangeOf("2025-11-25", "2026-11-26", now)).toBeNull()
+    expect(dayRangeOf("2025-11-26", "2026-11-26", now)).not.toBeNull()
+  })
+})

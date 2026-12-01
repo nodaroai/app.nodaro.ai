@@ -371,9 +371,13 @@ describe("getPrimaryOutput", () => {
     expect(getPrimaryOutput(output, "suno-separate", "isolated")).toBeUndefined()
   })
 
-  it("routes voice-design voiceId handle", () => {
-    const output: NodeOutput = { audioUrl: "a.mp3", generatedVoiceId: "voice-123" }
-    expect(getPrimaryOutput(output, "voice-design", "voiceId")).toBe("voice-123")
+  it("routes voice-design voiceId handle to the saved voice, never the run's preview id", () => {
+    const saved: NodeOutput = { audioUrl: "a.mp3", generatedVoiceId: "preview-123", savedVoiceId: "voice-saved-1" }
+    expect(getPrimaryOutput(saved, "voice-design", "voiceId")).toBe("voice-saved-1")
+    // A result that was not saved hands nothing on: a preview id is not a voice.
+    const unsaved: NodeOutput = { audioUrl: "a.mp3", generatedVoiceId: "preview-123" }
+    expect(getPrimaryOutput(unsaved, "voice-design", "voiceId")).toBeUndefined()
+    expect(getPrimaryOutput(unsaved, "voice-design", "audio")).toBe("a.mp3")
   })
 
   it("routes web-scrape json handle to stringified json output", () => {
@@ -610,6 +614,27 @@ describe("extractSavedNodeOutput", () => {
     const result = extractSavedNodeOutput(n)
     expect(result?.audioUrl).toBe("a.mp3")
     expect(result?.generatedVoiceId).toBe("v1")
+    expect(result?.savedVoiceId).toBeUndefined()
+    expect(getPrimaryOutput(result!, "voice-design", "voiceId")).toBeUndefined()
+  })
+
+  it("voice-design hands on the voice the shown result was saved as", () => {
+    const data = {
+      generatedAudioUrl: "b.mp3",
+      generatedVoiceId: "preview-b",
+      generatedResults: [
+        { url: "a.mp3", jobId: "job-a", timestamp: "t" },
+        { url: "b.mp3", jobId: "job-b", timestamp: "t" },
+      ],
+      savedVoices: { "job-a": { voiceId: "voice-a", name: "Narrator" } },
+    }
+    // The first result is shown by default, and it was saved.
+    const first = extractSavedNodeOutput(node("1", "voice-design", data))
+    expect(getPrimaryOutput(first!, "voice-design", "voiceId")).toBe("voice-a")
+    // The second result was not saved: nothing is handed on, however many others were.
+    const second = extractSavedNodeOutput(node("1", "voice-design", { ...data, activeResultIndex: 1 }))
+    expect(second?.savedVoiceId).toBeUndefined()
+    expect(getPrimaryOutput(second!, "voice-design", "voiceId")).toBeUndefined()
   })
 
   it("extracts ai-writer text", () => {

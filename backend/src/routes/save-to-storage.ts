@@ -109,6 +109,8 @@ export async function saveToStorageRoutes(app: FastifyInstance) {
       const r2Url = await uploadToR2(mediaUrl, job.id, detectedType, userId, {
         remainingQuotaBytes,
         reserveQuota: true,
+        // A saved WebP or JPEG keeps its own extension and content type.
+        imageFormatFromBytes: true,
       })
 
       await supabase

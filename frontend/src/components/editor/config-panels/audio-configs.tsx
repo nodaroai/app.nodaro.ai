@@ -51,6 +51,8 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { VoiceBrowser } from "./voice-browser"
+import { savedDesignedVoice } from "@nodaro/render-rules"
+import { useSavedVoicesStatus } from "@/hooks/use-voice-clones"
 import { wordlessTranscriptWarning } from "./transcribe-word-timings"
 import { TRANSCRIBE_TARGET_LANGUAGE_LABEL_KEYS, TRANSCRIBE_TARGET_LANGUAGE_OPTIONS, transcribeTranslationSnap } from "./transcribe-translation"
 import { DEFAULT_DIALOGUE_VOICE } from "@/lib/tts-voices"
@@ -2674,6 +2676,11 @@ export function VoiceDesignConfig({ data, onUpdate, sources, fieldMappings, onMa
     edges: edges ?? EMPTY_EDGES,
     snippets: promptSnippets,
   })
+  // The voice the shown result was saved as (the node's Save voice), and whether
+  // this deployment offers saving at all: the panel never points at an action
+  // the node does not draw.
+  const savedVoice = savedDesignedVoice(data)
+  const { data: savedVoices } = useSavedVoicesStatus()
   return (
     <div className="flex flex-col gap-3">
       <ConnectedAudioSources consumerNodeId={nodeId} nodes={nodes} edges={edges ?? EMPTY_EDGES} />
@@ -2800,15 +2807,21 @@ export function VoiceDesignConfig({ data, onUpdate, sources, fieldMappings, onMa
         />
         <Label htmlFor="should-enhance" className="cursor-pointer">{t("audiocfg.enhanceAudioQuality")}</Label>
       </div>
-      {data.generatedVoiceId && (
+      {savedVoice && (
         <div className="rounded-md bg-muted/50 p-2">
-          <Label className="text-[11px] text-muted-foreground">{t("audiocfg.generatedVoiceId")}</Label>
-          <p className="text-xs font-mono break-all select-all">{data.generatedVoiceId}</p>
+          <Label className="text-[11px] text-muted-foreground">{t("audiocfg.savedVoice")}</Label>
+          <p className="text-xs break-words" dir="auto">{savedVoice.name}</p>
+          <p className="text-xs font-mono break-all select-all" dir="ltr">{savedVoice.voiceId}</p>
         </div>
       )}
       <p className="text-xs text-muted-foreground">
         {t("audiocfg.descVoiceDesignFull")}
       </p>
+      {savedVoices?.enabled && (
+        <p className="text-xs text-muted-foreground">
+          {t("audiocfg.descVoiceDesignSave")}
+        </p>
+      )}
     </div>
   )
 }

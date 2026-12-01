@@ -70,6 +70,7 @@ describe("journey format", () => {
 
   it("words timeline steps", () => {
     expect(itemText({ kind: "event", at: "", name: "paid", props: { amount: 12, currency: "usd" } })).toBe("Paid $12")
+    expect(itemText({ kind: "event", at: "", name: "pricing_opened", props: { site: "nodaro.ai" } })).toBe("Opened the pricing")
     expect(itemText({ kind: "page", at: "", site: "nodaro.ai", path: "/pricing", title: "Pricing" })).toBe("Pricing (/pricing)")
   })
 

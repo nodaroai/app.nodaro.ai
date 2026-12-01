@@ -334,6 +334,15 @@ export {
 } from "./ugc-estimate-input"
 export { ugcClipTicketQuote, ugcReusedClips, type UgcClipTicketQuote, type UgcReuseClaim } from "./ugc-clip-reuse"
 export { RUN_RESULT_EXTRA_KEYS, RUN_RESULT_KEEP_KEYS, RUN_RESULT_TYPE_KEYS, isRunResultKey } from "./run-result-keys"
+export {
+  SAVED_DESIGNED_VOICES_KEY,
+  savedDesignedVoice,
+  savedDesignedVoiceId,
+  shownResultJobId,
+  withSavedDesignedVoice,
+  type SavedDesignedVoice,
+  type SavedDesignedVoices,
+} from "./saved-designed-voice"
 export { USE_CASE_RESULT_KEYS } from "./use-case-result-keys"
 export { ugcFinishNodeIds } from "./ugc-finish-nodes"
 export {
@@ -401,6 +410,19 @@ export { NODE_DATA_FIELDS, type NodeDataFieldSpec } from "./generated/node-data-
 export { usecaseSentSettings, usecaseSettingTakesEmpty, usecaseSettingTakesNull, type UseCaseBodyTakes } from "./use-case-sent-settings"
 export { ugcGraphFeeds, type UgcGraphFeeds } from "./ugc-graph-feeds"
 export { APP_IMPLICIT_INPUT_TYPES, appInputItems, appInputNodeIds, presentationItemNodeIds } from "./app-inputs"
+export {
+  LEFT_OUT_CHOICES_SETTINGS_KEY,
+  leftOutChoiceInGraph,
+  leftOutChoiceOf,
+  leftOutFieldValues,
+  leftOutValueKey,
+  readLeftOutChoices,
+  withLeftOutChoices,
+  type LeftOutChoice,
+  type LeftOutChoiceField,
+  type LeftOutChoices,
+  type LeftOutValueOf,
+} from "./app-left-out-choices"
 export {
   SPEAKER_FRAMES_BARE_VIDEO_SOURCE_ID,
   SPEAKER_FRAMES_CREDIT_ID,

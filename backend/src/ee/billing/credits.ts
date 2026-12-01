@@ -210,6 +210,7 @@ import { seedanceDraftFinalizeEstimateCredits, seedanceFinalizeDraftQuoteOf, see
 import { refVideoClipSources, unpricedWiredClip } from "./seedance-ref-video-estimate-input.js"
 import { uploadClipSec, withUploadClipLengths } from "./upload-clip-lengths.js"
 import { listingCeiling, listingFieldDomains, listingOpenValueNodeIds } from "./listing-range.js"
+import type { LeftOutChoices } from "@nodaro/render-rules"
 import { dubbingModelIdentifier } from "../../lib/dubbing-model.js"
 import { quoteBaseCredits } from "../../lib/credit-base-cost.js"
 import { uiResolutionFill } from "@nodaro/shared/video"
@@ -9247,14 +9248,18 @@ export async function estimateWorkflowListingCredits(
     /** The published snapshot's settings: given, the listing also carries its
      *  `ceiling` — the "up to" over the exposed fields (`estimateWorkflowListingRange`). */
     readonly snapshotSettings?: Record<string, unknown> | null
+    /** An app's publish: a choice its model's video route refuses is left out of the "up to" and returned
+     *  in `leftOutChoices`, for the version to store and every run to refuse (`listingCeiling`). Absent:
+     *  such a choice refuses the listing. The saved settings refused refuse it either way. */
+    readonly leaveOutRefusedChoices?: boolean
   },
-): Promise<AppListingEstimate & { readonly ceiling?: AppListingEstimate }> {
+): Promise<AppListingEstimate & { readonly ceiling?: AppListingEstimate; readonly leftOutChoices?: LeftOutChoices | null }> {
   // A saved graph (a stale use-case continuation dropped), priced on the graph
   // the run executes (teleport pairs bypassed, in `listingPricer`).
   const nodes = asSavedGraph(savedNodes)
   if (options.snapshotSettings !== undefined) {
-    const { floor, ceiling } = await estimateWorkflowListingRange(nodes, rawEdges, options)
-    return { ...floor, ceiling }
+    const { floor, ceiling, leftOut } = await estimateWorkflowListingRange(nodes, rawEdges, options)
+    return { ...floor, ceiling, leftOutChoices: leftOut }
   }
   return (await listingPricer(nodes, rawEdges, options)).saved(nodes)
 }
@@ -9377,11 +9382,15 @@ export async function estimateWorkflowListingRange(
   options: ListingEstimateOptions & {
     /** The published snapshot's settings: its presentation's exposed fields are the choices. */
     readonly snapshotSettings?: Record<string, unknown> | null
+    /** Leave a choice the route refuses out of the ceiling, returned in `leftOut` (see `estimateWorkflowListingCredits`). */
+    readonly leaveOutRefusedChoices?: boolean
   },
-): Promise<{ floor: AppListingEstimate; ceiling: AppListingEstimate }> {
+): Promise<{ floor: AppListingEstimate; ceiling: AppListingEstimate; leftOut: LeftOutChoices | null }> {
   const nodes = asSavedGraph(savedNodes)
   const price = await listingPricer(nodes, rawEdges, options)
   const floor = price.saved(nodes)
-  const ceiling = await listingCeiling(nodes, listingFieldDomains(options.snapshotSettings, nodes), floor, price.choice)
-  return { floor, ceiling }
+  const { ceiling, leftOut } = await listingCeiling(nodes, listingFieldDomains(options.snapshotSettings, nodes), floor, price.choice, {
+    leaveOutRefused: options.leaveOutRefusedChoices === true,
+  })
+  return { floor, ceiling, leftOut }
 }

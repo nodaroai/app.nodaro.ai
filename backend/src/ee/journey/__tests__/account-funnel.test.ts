@@ -179,6 +179,29 @@ describe("buildAccountFunnelView", () => {
       expect(view.weeks[0]!.finished).toBe(false)
     })
 
+    it("measures each column from the first week's Monday (Israel time), not from the range", () => {
+      // The range starts on Sunday 1 Nov; its first week on Monday 26 Oct, 00:00 in Israel (25 Oct, 22:00 UTC: winter time).
+      const first = { ...week, week: "2026-10-26" }
+      const checkoutBetween = { ...OLD, checkout_started: "2026-10-28T09:00:00.000Z", paid: "2026-10-25T22:00:00.000Z" }
+      const view = buildAccountFunnelView({ answer, weeks: [first, week], stepsSince: checkoutBetween, range, window: 7, now })
+      // Over the range the step is whole; over the weeks it is not.
+      expect(view.steps.find((s) => s.key === "checkout_started")?.coverage).toBe("whole")
+      expect(view.weeksMeasured.checkout_started).toEqual({ coverage: "since", measuredFrom: "2026-10-28T09:00:00.000Z" })
+      expect(view.weeksMeasured.paid).toEqual({ coverage: "whole", measuredFrom: "2026-10-25T22:00:00.000Z" })
+      expect(view.weeksMeasured.signed_up).toEqual({ coverage: "whole", measuredFrom: null })
+    })
+
+    it("measures the columns from the range when there is no week, and says unknown when the since-dates were not read", () => {
+      expect(buildAccountFunnelView({ answer, weeks: [], stepsSince: NOW_SINCE, range, window: 7, now }).weeksMeasured).toMatchObject(
+        buildAccountFunnelView({ answer, weeks: [], stepsSince: NOW_SINCE, range, window: 7, now }).steps.reduce(
+          (acc, s) => ({ ...acc, [s.key]: { coverage: s.coverage, measuredFrom: s.measuredFrom } }),
+          {},
+        ),
+      )
+      const unread = buildAccountFunnelView({ answer, weeks: [week], stepsSince: null, range, window: 7, now })
+      expect(unread.weeksMeasured.paid).toEqual({ coverage: "unknown", measuredFrom: null })
+    })
+
     it("drops a row without a week", () => {
       const view = buildAccountFunnelView({ answer, weeks: [{ signed_up: 3 }, week], stepsSince: OLD, range, window: 7, now })
       expect(view.weeks.map((w) => w.week)).toEqual(["2026-11-16"])

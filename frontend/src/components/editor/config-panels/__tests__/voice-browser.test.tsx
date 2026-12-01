@@ -81,7 +81,7 @@ vi.mock("@/lib/api", () => ({
   searchVoiceLibrary: (...a: unknown[]) => mockSearchVoiceLibrary(...(a as [never])),
   // Referenced by transitively-imported hooks that never run in these tests
   // (MyVoicesTab is not mounted — showCustomVoices defaults off).
-  getVoiceClones: vi.fn(),
+  getVoiceCloneList: vi.fn(),
   deleteVoiceClone: vi.fn(),
 }))
 

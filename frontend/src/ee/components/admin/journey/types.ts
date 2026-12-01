@@ -163,6 +163,8 @@ export interface AccountFunnelView {
   readonly products: readonly string[]
   /** Every product's weeks, whatever product is asked for: whole weeks (Monday to Monday, Israel time) covering the range. */
   readonly weeks: readonly AccountWeek[]
+  /** Each column of `weeks`, measured from the first week's Monday rather than from the range. */
+  readonly weeksMeasured: Readonly<Record<AccountStepKey, Measured>>
   /** Between the steps counted over the whole range only. */
   readonly biggestDrop: { readonly from: AccountStepKey; readonly to: AccountStepKey; readonly lost: number; readonly rate: number } | null
 }
@@ -177,4 +179,84 @@ export interface AccountFunnelFilters {
   readonly window: AccountWindow
   /** A product slug; empty for every product. */
   readonly product: string
+}
+
+/** Every mark a visitor-step count can carry. */
+export type SiteMark =
+  | "visit"
+  | "signin_shown"
+  | "pricing_open"
+  | "service_open"
+  | "service_touch"
+  | "generate_blocked"
+  | "resumed_run"
+  | "signup"
+  | "held_back"
+
+/**
+ * How much of the range a mark covers (`later`: first counted after the
+ * range's last day); `countedFrom` is its first production UTC day (YYYY-MM-DD).
+ */
+export interface MarkCoverage {
+  readonly coverage: "whole" | "since" | "later" | "none" | "unknown"
+  readonly countedFrom: string | null
+}
+
+/** A service's visitor steps, in the order a visitor takes them. */
+export type ServiceStep = "opened" | "touched" | "blocked" | "signedUpAfterBlocked" | "ranAfterSignIn"
+
+export interface ServiceRow {
+  /** The job origin (`create-video`), or the Tools page's id where its runs carry none. */
+  readonly service: string
+  readonly opened: number
+  readonly touched: number
+  /** Asked to sign in by it, for any gated action. */
+  readonly blocked: number
+  readonly signedUpAfterBlocked: number
+  readonly ranAfterSignIn: number
+  /** New accounts of the range that ran it within 7 days; null with `newAccountsRanMissing` saying why. */
+  readonly newAccountsRan: number | null
+  /** `counted-under`: its runs are counted under `ranCountedUnder`; `not-a-run-origin`: its runs carry no origin of its own. */
+  readonly newAccountsRanMissing: "counted-under" | "not-a-run-origin" | null
+  readonly ranCountedUnder: string | null
+  /** The services whose runs `newAccountsRan` includes (Create Video holds Remake's). */
+  readonly ranIncludes: readonly string[]
+  /** Blocked visitors and no sign-up after. */
+  readonly flagged: boolean
+  readonly biggestDrop: { readonly from: ServiceStep; readonly to: ServiceStep; readonly lost: number } | null
+}
+
+/** Every visitor's steps, counted once a day without knowing who: every number is of visitor-days. */
+export interface SiteStepsView {
+  readonly unavailable: false
+  /** From when each mark is counted, against the range. */
+  readonly markCoverage: Readonly<Record<SiteMark, MarkCoverage>>
+  readonly visitors: number
+  readonly reachedSignIn: number
+  /** Signed-out visitor-days that opened the pricing. */
+  readonly pricingOpened: number
+  /** Visitor-days the per-network cap held back (more than 50 new visitors from one network in a day). */
+  readonly heldBack: number
+  /** …of which the page claimed its visitor was signed in. */
+  readonly heldBackClaimedSignedIn: number
+  /** Summed over the sites: they overlap and never add up to `reachedSignIn`. */
+  readonly signInReasons: ReadonlyArray<{ readonly reason: string; readonly count: number }>
+  readonly signups: {
+    readonly total: number
+    readonly countedVisitor: number
+    readonly afterBlocked: ReadonlyArray<{ readonly service: string; readonly count: number }>
+  }
+  readonly services: readonly ServiceRow[]
+  readonly returning: { readonly visitors: number }
+  /** Consented visitor-days against every visitor-day: an estimate that can pass 1; null with `consentRateMissing` saying why. */
+  readonly consentRate: number | null
+  readonly consentRateMissing: "too-few" | "not-read" | null
+}
+
+export type SiteStepsResponse = SiteStepsView | { readonly unavailable: true }
+
+/** UTC days, both included (YYYY-MM-DD). */
+export interface SiteStepsDays {
+  readonly fromDay: string
+  readonly toDay: string
 }

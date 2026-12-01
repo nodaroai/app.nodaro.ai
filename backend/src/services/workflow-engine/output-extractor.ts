@@ -33,7 +33,7 @@ import { drawnSourceId, isUseCaseNodeType, RECORDED_OUTPUT_LENGTH_NODE_TYPES, sp
  * 2. Node `data` fields (for source nodes like text-prompt, upload-*)
  */
 
-import { collectionReadOutputText, deliveredVideoClips } from "@nodaro/render-rules"
+import { collectionReadOutputText, deliveredVideoClips, savedDesignedVoiceId } from "@nodaro/render-rules"
 import type { SimpleNode, SimpleEdge, NodeOutput, NodeExecutionState } from "./types.js"
 import { savedDataAllowed } from "./saved-data.js"
 import {
@@ -994,9 +994,12 @@ export function getPrimaryOutput(
     }
   }
 
-  // Voice-design: support voiceId routing via sourceHandle
+  // Voice-design: the voiceId handle hands on the SAVED voice of the result the
+  // node shows, and nothing for a result that was not saved. Never the run's
+  // `generatedVoiceId`: that is a preview id no speech or voice changer call
+  // accepts (@nodaro/render-rules saved-designed-voice.ts, the editor's rule too).
   if (sourceType === "voice-design" && sourceHandle === "voiceId") {
-    return output.generatedVoiceId
+    return output.savedVoiceId
   }
 
   // Suno-voice: primary output is the voice persona id. Without this case the
@@ -1871,15 +1874,18 @@ export function extractSavedNodeOutput(node: SimpleNode): NodeOutput | undefined
     return Object.keys(output).length > 0 ? output : undefined
   }
 
-  // Voice-design → audioUrl + generatedVoiceId (dual output)
+  // Voice-design → audioUrl, the run's preview id, and the voice the shown
+  // result was saved as (what the voiceId handle hands on — getPrimaryOutput).
   if (type === "voice-design") {
     const url =
       getActiveResultUrl(data) ??
       (data.generatedAudioUrl as string | undefined)
     const voiceId = data.generatedVoiceId as string | undefined
+    const savedVoiceId = savedDesignedVoiceId(data)
     const output: NodeOutput = {}
     if (url) output.audioUrl = url
     if (voiceId) output.generatedVoiceId = voiceId
+    if (savedVoiceId) output.savedVoiceId = savedVoiceId
     return Object.keys(output).length > 0 ? output : undefined
   }
 

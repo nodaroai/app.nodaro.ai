@@ -28,7 +28,7 @@ describe("split-into-layers app fields", () => {
   it("the listing's \"up to\" is the 20-layer 2K hold (the split-into-layers:2k:21 row)", async () => {
     const domains = listingFieldDomains(settings as never, NODES as never)
     const seen: string[] = []
-    const ceiling = await listingCeiling(NODES as never, domains, zero, async (nodes) => {
+    const { ceiling } = await listingCeiling(NODES as never, domains, zero, async (nodes) => {
       const id = price.creditId!((nodes[0] as { data: Record<string, unknown> }).data)
       seen.push(id)
       return { ...zero, final: (staticCosts as Record<string, number>)[id] ?? 0 }

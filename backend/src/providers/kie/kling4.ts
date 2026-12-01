@@ -34,7 +34,6 @@
 import type { VideoCharacterReference } from "@nodaro/shared/video"
 import { kling4KeyframeFrameCap, KLING_4_MAX_MIDDLE_FRAMES, normalizeKling4Resolution, KLING_4_FLASH_RESOLUTION, videoHdrResolutionProblem, videoRunsHdr } from "@nodaro/shared/models"
 import { placeFramesAfterReferences } from "@nodaro/prompts/assembly"
-import { pollDelay } from "./poll-delay.js"
 
 import {
   KLING_4_REFERENCE_MODEL,
@@ -198,39 +197,6 @@ function hdrField(args: Kling4RequestArgs): { dynamic_range?: "hdr" } {
   const problem = videoHdrResolutionProblem(args.provider, { resolution: normalizeKling4Resolution(args.resolution), dynamicRange: args.dynamicRange })
   if (problem) throw new Error(problem.message)
   return { dynamic_range: "hdr" }
-}
-
-/**
- * The provider's own measure of a slow Kling 4.0 render (read 2026-11-22): a
- * 5 s clip took about 164 s at 4K, 156 s at 1080p HDR and 226 s at 4K HDR —
- * about 45 s of waiting per output second at the slowest.
- */
-export const KLING_4_SLOW_RENDER_SEC_PER_OUTPUT_SEC = 45
-/** The margin over that measure a 4K or HDR run is polled for (a 30 s one was not measured). */
-export const KLING_4_SLOW_RENDER_MARGIN = 2
-
-/**
- * How many times a Kling 4.0 task is polled (`runKieTask`'s attempt count, on
- * `pollDelay`'s schedule). A 720p or 1080p SDR run keeps the video default
- * (`defaultAttempts`, about 19 minutes). A 4K or HDR run, which the provider
- * renders much slower, is polled for {@link KLING_4_SLOW_RENDER_MARGIN} times
- * its measured rate over the clip's seconds, never less than the default: a
- * 30 s 4K HDR clip about 45 minutes, inside the 90-minute node ceiling with
- * room for the stored preview's encode. A task still running past it fails
- * and refunds like any provider failure.
- */
-export function kling4PollAttempts(
-  input: Readonly<Record<string, unknown>>,
-  defaultAttempts: number,
-  pollDelayMs: (attempt: number) => number = pollDelay,
-): number {
-  const slow = input.resolution === "4k" || input.dynamic_range === "hdr"
-  if (!slow) return defaultAttempts
-  const seconds = typeof input.duration === "number" && input.duration > 0 ? input.duration : 5
-  const budgetMs = seconds * KLING_4_SLOW_RENDER_SEC_PER_OUTPUT_SEC * KLING_4_SLOW_RENDER_MARGIN * 1000
-  let attempts = 0
-  for (let waited = 0; waited < budgetMs; ) waited += pollDelayMs(++attempts)
-  return Math.max(defaultAttempts, attempts)
 }
 
 export function buildKling4Request(args: Kling4RequestArgs): Kling4Request {

@@ -15,6 +15,7 @@ export type JourneyEventName =
   | "checkout_started"
   | "paid"
   | "onboarding_answer"
+  | "pricing_opened"
 
 /** The steps that happen once per account: a second one is ignored. */
 const ONCE: ReadonlySet<JourneyEventName> = new Set(["signup", "credits_claimed", "first_generation"])

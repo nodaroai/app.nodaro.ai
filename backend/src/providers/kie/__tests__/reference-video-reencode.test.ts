@@ -342,6 +342,23 @@ describe("reencodeReferenceVideo", () => {
     expect(valueOf(mocks.runFfmpeg.mock.calls[1]![0] as string[], "-b:v")).toBe("40000000")
   })
 
+  it("holds a clip to a send's own limit when one is given (the alternate route's 100 MiB): a 40 Mb/s Remake clip of 30 s is brought under it", async () => {
+    mocks.runFfprobe.mockResolvedValue(JSON.stringify({
+      streams: [
+        { codec_type: "video", width: 1920, height: 1080, pix_fmt: "yuv420p", bit_rate: "40000000" },
+        { codec_type: "audio", codec_name: "aac", bit_rate: "192000" },
+      ],
+      format: { duration: "30", tags: { major_brand: "qt  " } },
+    }))
+    const routeMax = 100 * 1024 * 1024
+    await reencodeReferenceVideo(URL_IN, "seedance-2-5", "reference video #1", routeMax)
+    const rate = Number(valueOf(mocks.runFfmpeg.mock.calls[1]![0] as string[], "-b:v"))
+    expect(rate).toBe(referenceVideoMaxBitRate({ durationSec: 30, audioBitRate: 192_000 }, routeMax))
+    expect(((rate + 192_000) * 30) / 8).toBeLessThan(routeMax * 0.95)
+    // Still the source's container: the route takes a MOV.
+    expect(mocks.uploadJobScratchFile).toHaveBeenCalledWith(expect.any(String), "provider-reencoded", "mov", "video/quicktime")
+  })
+
   it("re-runs a Seedance 2.5 copy only past its own 200 MB, not past 50 MB", async () => {
     mocks.runFfprobe.mockResolvedValue(JSON.stringify({
       streams: [

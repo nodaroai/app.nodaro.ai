@@ -68,24 +68,29 @@ async function alreadyListed(url: string, formats: readonly string[]): Promise<b
 /** How a clip is prepared beyond its model's rule. */
 export interface ReferenceAudioPrepareOptions {
   /**
-   * Converted whatever its format: a clip in a format the model takes is still
-   * sent as an MP3 of our own when its LINK names another format and the
-   * receiver judges the clip by its link (MAGI-2's routed send,
-   * `magi2RoutedSendConverts`).
+   * Converted to MP3 whatever its format and whatever the model's own rule: a
+   * clip in a format the model takes is still sent as an MP3 of our own when
+   * its LINK names another format and the receiver judges the clip by its link
+   * (an alternate-route send, for every model it carries: `routedSendConverts`
+   * in `routed-media.ts`). The model's length limits, when it has a rule, still
+   * hold.
    */
   readonly convert?: boolean
 }
 
 /**
  * The URL to send `provider` for the reference audio at `url`: `url` itself
- * when the model takes its format (or the model converts nothing), else an MP3
- * of it in the running job's scratch folder. Throws a sanitized error when the
- * clip cannot be fetched, decoded or stored.
+ * when the model takes its format (or the model converts nothing and
+ * `options.convert` is not set), else an MP3 of it in the running job's
+ * scratch folder. Throws a sanitized error when the clip cannot be fetched,
+ * decoded or stored.
  */
 export async function prepareReferenceAudio(url: string, provider: string, inputLabel = "reference audio", options: ReferenceAudioPrepareOptions = {}): Promise<string> {
   const rule = VIDEO_REF_AUDIO_RULES[provider]
-  if (rule?.convertsTo !== "mp3" || !rule.formats) return url
-  if (!options.convert && await alreadyListed(url, rule.formats)) return url
+  if (!options.convert) {
+    if (rule?.convertsTo !== "mp3" || !rule.formats) return url
+    if (await alreadyListed(url, rule.formats)) return url
+  }
   const label = `${provider} ${inputLabel}`
   let workDir: string | undefined
   try {
@@ -99,8 +104,8 @@ export async function prepareReferenceAudio(url: string, provider: string, input
       if (!decoded) throw new Error("no audio could be decoded")
       // A clip the route could not measure is held to the rule here: never sent too long or too short.
       if (decoded.overCap) throw new Error(`the audio plays past ${REFERENCE_AUDIO_DECODE_CAP_SEC} s`)
-      if (rule.maxSec !== undefined && decoded.seconds > rule.maxSec) throw new Error(`the audio plays ${decoded.seconds.toFixed(1)} s, over the ${rule.maxSec} s limit`)
-      if (rule.minSec !== undefined && decoded.seconds < rule.minSec) throw new Error(`the audio plays ${decoded.seconds.toFixed(1)} s, under the ${rule.minSec} s minimum`)
+      if (rule?.maxSec !== undefined && decoded.seconds > rule.maxSec) throw new Error(`the audio plays ${decoded.seconds.toFixed(1)} s, over the ${rule.maxSec} s limit`)
+      if (rule?.minSec !== undefined && decoded.seconds < rule.minSec) throw new Error(`the audio plays ${decoded.seconds.toFixed(1)} s, under the ${rule.minSec} s minimum`)
       await runFfmpeg(referenceAudioMp3Args(pcmPath, outputPath), ENCODE_TIMEOUT_MS, { peakMemoryMiB: audioPeakMemoryMiB() })
     })
     const sent = await atInputStep(label, url, "upload", () => uploadJobScratchFile(outputPath, "provider-audio-converted", "mp3", "audio/mpeg"))
@@ -118,10 +123,12 @@ export async function prepareReferenceAudio(url: string, provider: string, input
  * Every clip of `urls` prepared for `provider` (`prepareReferenceAudio`), each
  * under its own number, in order. A failure fails the run only once every clip
  * has finished, so no conversion outlives the job's scratch folder.
- * `convert(url)` true: that clip is converted whatever its format.
+ * `convert(url)` true: that clip is converted whatever its format, on any
+ * model (an alternate-route send); without `convert`, a model with no
+ * conversion rule gets its clips back as they are.
  */
 export async function prepareReferenceAudioUrls(provider: string, urls: readonly string[], convert?: (url: string) => boolean): Promise<string[]> {
-  if (!convertsReferenceAudio(provider) || urls.length === 0) return [...urls]
+  if (urls.length === 0 || (!convertsReferenceAudio(provider) && !convert)) return [...urls]
   const settled = await Promise.allSettled(urls.map((u, i) => prepareReferenceAudio(u, provider, `reference audio #${i + 1}`, { convert: convert?.(u) === true })))
   const failed = settled.find((s): s is PromiseRejectedResult => s.status === "rejected")
   if (failed) throw failed.reason

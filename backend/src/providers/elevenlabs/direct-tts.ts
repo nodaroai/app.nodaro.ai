@@ -12,6 +12,7 @@ import { getTtsCapabilities, ttsSupportsTimestamps } from "@nodaro/shared/model-
 import { TTS_OUTPUT_FORMAT_FILES, type TtsOutputFormat } from "@nodaro/shared/models"
 import type { Transcript } from "@nodaro/shared/edl"
 import { transcriptFromSpeechTimestamps } from "./alignment-transcript.js"
+import { isVoiceNotFoundResponse, VoiceNotFoundError } from "./voice-not-found.js"
 
 // The premade name → voice_id map lives with the premade catalog
 // (lib/premade-voices.ts `PREMADE_VOICE_IDS`).
@@ -83,17 +84,19 @@ export interface DirectTTSOptions {
   outputFormat?: TtsOutputFormat
   /**
    * Retry with the default premade voice (Rachel) when ElevenLabs reports
-   * voice_not_found. ONLY for LLM-originated requests (MCP), where the voice
-   * id may be hallucinated and any audio beats a hard error. User-picked
-   * voices must fail loudly — silently substituting a different voice is how
-   * "the voice sounds wrong" bugs hide.
+   * voice_not_found for an id-shaped voice. ONLY for an internal pipeline
+   * whose voice an LLM picked (the film pipeline's speech, a voiced video),
+   * where the id may be hallucinated and one bad line would fail the whole
+   * run. A REQUEST never sets it, a person's or an agent's (decided
+   * 2026-12-01): there the voice was named on purpose and must fail loudly —
+   * silently substituting a different voice is how "the voice sounds wrong"
+   * bugs hide.
    */
   allowDefaultVoiceFallback?: boolean
   /**
    * What the caller said the voice is. A `library` or `custom` voice is a
    * deliberate pick, never a guess, so it is never replaced by the default
-   * voice: a voice removed from the Voice Library fails loudly even on an
-   * MCP request. Absent or `premade` keeps the fallback above.
+   * voice even where the fallback above is on. Absent or `premade` keeps it.
    */
   voiceType?: "premade" | "custom" | "library"
 }
@@ -292,39 +295,33 @@ async function renderElevenLabsTTS(
 
   let response = await attempt(resolvedVoiceId)
 
-  // voice_not_found on an unrecognized UUID-shape id: for LLM-originated
-  // requests (MCP — the only callers that opt in) the id may be hallucinated,
-  // so retry with Rachel rather than hard-error. Everywhere else the voice
-  // was explicitly picked by a user — fail loudly with an actionable message;
-  // silently substituting a different voice is how "the voice sounds wrong"
-  // bugs hide.
-  if (
-    response.status === 404 &&
-    looksLikeUuid(resolvedVoiceId) &&
-    !KNOWN_PREMADE_UUIDS.has(resolvedVoiceId)
-  ) {
+  // A voice the provider does not have. An internal pipeline whose voice an LLM
+  // picked (the only callers that opt in) retries once with the policy's
+  // default voice when the id is merely id-shaped: there the id may be
+  // hallucinated and a whole film would otherwise fail on one line. Everywhere
+  // else, a person's own request and an agent's alike, the voice was named on
+  // purpose, so it fails with the sentence every voice lane answers with
+  // (voice-not-found.ts): silently speaking in a different voice is how "the
+  // voice sounds wrong" bugs hide.
+  if (!response.ok) {
     const errPreview = await response.clone().text().catch(() => "")
-    if (errPreview.includes("voice_not_found")) {
+    if (isVoiceNotFoundResponse(response.status, errPreview)) {
       const pickedOnPurpose = options?.voiceType === "library" || options?.voiceType === "custom"
-      if (options?.allowDefaultVoiceFallback && !pickedOnPurpose) {
-        // B4c: the default fallback is policy-owned — the first allowed-gender
-        // premade voice (Rachel when unrestricted). Resolve its name → id for
-        // the direct API. Byte-identical to the old Rachel fallback when
-        // voice.allowedGenders is [].
-        const fallbackId = resolveDirectVoiceId(defaultAllowedVoiceId(FALLBACK_VOICES, "Rachel"))
-        // eslint-disable-next-line no-console
-        console.warn(
-          `[elevenlabs] voice_not_found for "${resolvedVoiceId}" (likely ` +
-            `LLM hallucination); falling back to the policy default voice`,
-        )
-        response = await attempt(fallbackId)
-      } else {
-        throw new Error(
-          `Voice "${voiceId}" was not found on ElevenLabs — it may have been ` +
-            `removed from the Voice Library or deleted from your clones. ` +
-            `Pick a different voice and try again.`,
-        )
+      const mayBeInvented = response.status === 404 && looksLikeUuid(resolvedVoiceId) && !KNOWN_PREMADE_UUIDS.has(resolvedVoiceId)
+      if (!options?.allowDefaultVoiceFallback || pickedOnPurpose || !mayBeInvented) {
+        throw new VoiceNotFoundError(voiceId)
       }
+      // B4c: the default fallback is policy-owned — the first allowed-gender
+      // premade voice (Rachel when unrestricted). Resolve its name → id for
+      // the direct API. Byte-identical to the old Rachel fallback when
+      // voice.allowedGenders is [].
+      const fallbackId = resolveDirectVoiceId(defaultAllowedVoiceId(FALLBACK_VOICES, "Rachel"))
+      // eslint-disable-next-line no-console
+      console.warn(
+        `[elevenlabs] voice_not_found for "${resolvedVoiceId}" (likely ` +
+          `LLM hallucination); falling back to the policy default voice`,
+      )
+      response = await attempt(fallbackId)
     }
   }
 

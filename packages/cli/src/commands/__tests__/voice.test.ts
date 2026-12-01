@@ -25,6 +25,7 @@ const mocks = {
   createClone: vi.fn(),
   createCloneFromFile: vi.fn(),
   deleteClone: vi.fn(),
+  saveDesign: vi.fn(),
   listFavorites: vi.fn(),
   favorite: vi.fn(),
   unfavorite: vi.fn(),
@@ -47,6 +48,7 @@ vi.mock("../../client.js", () => ({
       createClone: mocks.createClone,
       createCloneFromFile: mocks.createCloneFromFile,
       deleteClone: mocks.deleteClone,
+      saveDesign: mocks.saveDesign,
       listFavorites: mocks.listFavorites,
       favorite: mocks.favorite,
       unfavorite: mocks.unfavorite,
@@ -559,17 +561,43 @@ describe("voice list + clones commands", () => {
     )
   })
 
-  it("list --clones renders the clone list instead", async () => {
+  it("list --clones renders the account's own voices instead, saying what kind each is", async () => {
     mocks.listClones.mockResolvedValueOnce([
       { id: "row1", name: "Me", elevenlabsVoiceId: "el1", sampleAudioUrl: "https://r2/s.mp3", createdAt: "2026-07-17" },
+      { id: "row2", name: "Narrator", elevenlabsVoiceId: "el2", sampleAudioUrl: "https://r2/d.mp3", createdAt: "2026-12-01", source: "design" },
     ])
     await runCmd("voice", "list", "--clones")
     expect(mocks.listClones).toHaveBeenCalled()
     expect(mocks.list).not.toHaveBeenCalled()
     expect(vi.mocked(table)).toHaveBeenCalledWith(
-      [expect.objectContaining({ name: "Me", voice_id: "el1", clone_id: "row1" })],
-      ["name", "voice_id", "clone_id", "created"],
+      [
+        expect.objectContaining({ name: "Me", kind: "cloned", voice_id: "el1", clone_id: "row1" }),
+        expect.objectContaining({ name: "Narrator", kind: "designed", voice_id: "el2", clone_id: "row2" }),
+      ],
+      ["name", "kind", "voice_id", "clone_id", "created"],
     )
+  })
+
+  it("clones list renders the same table", async () => {
+    mocks.listClones.mockResolvedValueOnce([
+      { id: "row2", name: "Narrator", elevenlabsVoiceId: "el2", sampleAudioUrl: "https://r2/d.mp3", createdAt: "2026-12-01", source: "design" },
+    ])
+    await runCmd("voice", "clones", "list")
+    expect(vi.mocked(table)).toHaveBeenCalledWith(
+      [expect.objectContaining({ name: "Narrator", kind: "designed", voice_id: "el2", clone_id: "row2" })],
+      ["name", "kind", "voice_id", "clone_id", "created"],
+    )
+  })
+
+  it("save sends the design job and the name, and nothing else", async () => {
+    mocks.saveDesign.mockResolvedValueOnce({ id: "row2", name: "Narrator", elevenlabsVoiceId: "el2", sampleAudioUrl: "https://r2/d.mp3", createdAt: "2026-12-01", source: "design" })
+    await runCmd("voice", "save", "11111111-2222-4333-8444-555555555555", "--name", "Narrator")
+    expect(mocks.saveDesign).toHaveBeenCalledWith({ jobId: "11111111-2222-4333-8444-555555555555", name: "Narrator" })
+  })
+
+  it("save needs a name", async () => {
+    await expect(runCmd("voice", "save", "11111111-2222-4333-8444-555555555555")).rejects.toThrow()
+    expect(mocks.saveDesign).not.toHaveBeenCalled()
   })
 
   it("clones delete deletes by id", async () => {

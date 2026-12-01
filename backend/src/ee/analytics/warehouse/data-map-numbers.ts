@@ -241,7 +241,26 @@ const consentCounts = ofNobody({
   ],
 })
 
+const siteStepCounts = ofNobody({
+  name: "site_step_counts",
+  source: "site_step_counts",
+  description: "How many browsers reached each visitor step of the sites, counted once a day without knowing who, per day, environment, site, signed out or in, step, service, reason, country and kind of device. Counts only: no account, no address, nothing that tells one visitor from another.",
+  key: ["day", "env", "site", "audience", "mark", "service", "reason", "country", "device"],
+  fields: [
+    day("Which day, by UTC."),
+    field("env", "STRING", "Which backend counted it: production or staging, kept apart."),
+    { ...field("site", "STRING", "Which site, one of ours; * for the total over every site."), site: true },
+    field("audience", "STRING", "Signed out (out) or signed in (in)."),
+    field("mark", "STRING", "Which step: a visit, a sign-in offered, the pricing opened, a service opened or touched, a run blocked or resumed, a sign-up met, or a visitor-day held back by the per-network cap."),
+    field("service", "STRING", "Which service the step is about, other for one not on the list; empty for none, * for every one."),
+    field("reason", "STRING", "Why, where the step has a reason; empty for none, * for every one."),
+    field("country", "STRING", "The country the network edge named, ?? when it named none."),
+    field("device", "STRING", "Which kind of device: desktop, mobile or tablet; empty when unknown."),
+    count("count", "How many visitor-days, on that day; a total, never a visitor."),
+  ],
+})
+
 export const NUMBERS_TABLES: readonly WarehouseTable[] = [
   customerDays, customerOldDays, modelDays, customerHealth, customerHealthDays, experimentMembers, segments, weeklyPeople, checks, adSpend, providerInvoices, clarityDays,
-  consentCounts,
+  consentCounts, siteStepCounts,
 ]

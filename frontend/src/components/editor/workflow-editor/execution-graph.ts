@@ -15,7 +15,7 @@ import { resolveVideoLinkOutput } from "@nodaro/shared/video";
 import type { Transcript } from "@nodaro/shared/edl";
 import { savedRenderOutput, isRenderNodeType, isRenderDataHandle, renderTranscriptOutputOf, RENDER_JSON_HANDLE, siteCaptureNodeOutputs } from "@nodaro/shared/nodes";
 import { UGC_NODE_TYPES, ugcPipValue } from "@nodaro/shared/ugc";
-import { drawnSourceId, splitMediaPickedPart } from "@nodaro/render-rules";
+import { drawnSourceId, savedDesignedVoiceId, splitMediaPickedPart } from "@nodaro/render-rules";
 import { getParameterPromptHint } from "@nodaro/prompts/picker-catalogs"
 import { isUseCaseNodeType } from "@nodaro/render-rules"
 import type {
@@ -487,10 +487,13 @@ export function extractNodeOutput(node: WorkflowNode, sourceHandle?: string): st
       (data.generatedAudioUrl as string | undefined)
     );
   }
-  // Voice-design: support voiceId routing via sourceHandle (matches backend)
+  // Voice-design: the voiceId handle hands on the SAVED voice of the result the
+  // node shows, and nothing for a result that was not saved. Never the run's
+  // `generatedVoiceId`, a preview id no speech or voice changer node accepts
+  // (@nodaro/render-rules saved-designed-voice.ts, the server engine's rule too).
   if (type === "voice-design") {
     if (sourceHandle === "voiceId") {
-      return data.generatedVoiceId as string | undefined;
+      return savedDesignedVoiceId(data);
     }
     const results =
       (data.generatedResults as GeneratedResult[] | undefined) ?? [];

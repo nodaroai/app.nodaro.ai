@@ -273,10 +273,11 @@ export async function textToSpeechRoutes(app: FastifyInstance) {
       // The direction the model takes, and only that (an ElevenLabs model takes none, so its
       // payload is byte-identical to before the fields existed).
       ...ttsDirectionFor(resolvedProvider, parsed.data),
-      // LLM-originated (MCP) requests may carry a hallucinated voice id —
-      // only they get the Rachel voice_not_found fallback. User-picked
-      // voices fail loudly (see directElevenLabsTTS).
-      allowDefaultVoiceFallback: Boolean(mcpClient),
+      // No default-voice fallback on a request, a person's or an agent's
+      // (decided 2026-12-01): a voice the provider does not have fails the job
+      // with one clear sentence (providers/elevenlabs/voice-not-found.ts). An
+      // agent that passed a Voice Design preview id used to get audio in the
+      // default voice and no error.
       // A coordinator's child (the video director's speech job) goes ahead in its lane; nothing else changes.
       ...laneParentPayload(req),
     }))

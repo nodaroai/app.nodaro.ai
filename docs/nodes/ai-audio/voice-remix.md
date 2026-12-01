@@ -34,7 +34,7 @@ The Voice Remix node uses ElevenLabs Text-to-Voice to create a new voice based o
 
 ## Tips
 
-- The output is an audio preview only -- it does not produce a reusable voice ID. For a persistent voice you can reuse across TTS nodes, use the Voice Design node instead (which outputs both audio and a `generatedVoiceId`).
+- The output is an audio preview only -- it does not produce a reusable voice. For a voice you can use again across speech nodes, design it with the [Voice Design](./voice-design.md) node and save the result there.
 - Voice descriptions work best when they reference concrete qualities rather than abstract ones. "Gravelly baritone, speaks slowly, sounds like a late-night radio host" is more effective than "cool and interesting voice."
 - The node calls ElevenLabs `POST /v1/text-to-voice/create-previews` under the hood, which may return slightly different results on each run even with the same description.
 - Combine with Voice Changer to apply the previewed voice style to existing recordings once you find a voice you like.

@@ -43,12 +43,13 @@ import { SEEDANCE_2_DEFAULT_ASPECT, resolveCatalogAspect } from "../../lib/seeda
 import { deriveKieEgressDimensions } from "./egress-dimensions.js"
 import { resolveOmniCharacterIds, forgetOmniCharacters, isInvalidOmniCharacterError, isInvalidOmniAudioError } from "./omni-character.js"
 import { kling3Generate } from "./kling3-client.js"
-import { buildKling4Request, kling4PollAttempts } from "./kling4.js"
+import { buildKling4Request } from "./kling4.js"
 import { buildGrokVideo15Request } from "./grok-video-15.js"
 import { buildPixverseV6MaxRequest } from "./pixverse-v6-max.js"
 import { buildLtx25AudioRequest, buildLtx25Request } from "./ltx-2-5.js"
-import { buildMagi2Request, magi2CostUsd, magi2FrameAspect, magi2NamesShape } from "./magi-2.js"
-import { MAGI_2_ROUTED_IMAGE_FORMATS, magi2RoutedSendConverts } from "./magi-2-routed-media.js"
+import { buildMagi2Request, magi2CostUsd } from "./magi-2.js"
+import { probeMagi2FrameAspect } from "./magi-2-frame-aspect.js"
+import { ROUTED_IMAGE_FORMATS, routedMediaBody } from "./routed-media.js"
 import { kling4CostUsd } from "./kling4-cost.js"
 import { runRunwayTask, runAlephTask } from "./runway-client.js"
 import { runLumaModifyTask } from "./luma-client.js"
@@ -74,7 +75,7 @@ import { probeImageSource } from "../../lib/image-source-probe.js"
 import { LIP_SYNC_TRIM_MARGIN_SEC, prepareRateLipSyncAudio } from "./lip-sync-audio.js"
 import { ensureVideoFitsSize, KLING_4_REF_VIDEO_LIMIT } from "./reference-video-size.js"
 import { prepareReferenceAudioUrls } from "./reference-audio-convert.js"
-import { reencodeReferenceVideos } from "./reference-video-reencode.js"
+import { reencodeReferenceVideo, reencodeReferenceVideos } from "./reference-video-reencode.js"
 import { fetchOwnMedia } from "../../lib/fetch-own-media.js"
 import { withHeifDecodeFallback } from "../../utils/heif-decode.js"
 import { originalCdnImageUrl } from "../../lib/cdn-original-url.js"
@@ -82,7 +83,7 @@ import { imageHasMetadata } from "../../lib/image-metadata.js"
 import { labelInputFailure, urlForLog, type InputStep } from "./input-label.js"
 import { pictureShapeSentence } from "./aspect-ratio-sentence.js"
 import { displayedSize, planImageSize } from "../../lib/image-min-size.js"
-import { takeAlternateRoute } from "../../lib/alternate-route.js"
+import { takeAlternateRoute, type AlternateRouteRun } from "../../lib/alternate-route.js"
 import { isRoutableVideoModel } from "../../lib/video-route-policy.js"
 import { join } from "node:path"
 import { longRenderPollAttempts } from "./long-render.js"
@@ -369,9 +370,14 @@ async function defaultRouteSendOpts(provider: string, reconcileOpts: ReconcileOp
   return upstreamOpts
 }
 
-/** The poll budget of a run: the long one for a long render (Seedance 2.5 at 4K, `long-render.ts`). */
+/** The poll budget of a run: its model's render budget when it declares one and covers the run (`long-render.ts`), else the standard ceiling. */
 function videoTaskAttemptBudget(provider: string, input: Record<string, unknown>, options: ProviderOptions | undefined, edit = false): number {
   return longRenderPollAttempts(provider, input, MAX_POLL_ATTEMPTS_VIDEO, { referenceVideoSec: options?.referenceVideoDurationsSec, edit })
+}
+
+/** The poll budget of a bespoke runner's send (the same rule, with no edit context). */
+function kieVideoPollAttempts(modelKey: string, input: Record<string, unknown>): number {
+  return longRenderPollAttempts(modelKey, input, MAX_POLL_ATTEMPTS_VIDEO)
 }
 
 async function runVideoTaskWithSeedanceEditRetry(
@@ -858,8 +864,8 @@ interface ImageConstraints {
    * Always send a copy of our own, re-encoded in an accepted format, even when
    * the file needs nothing (a JPEG or PNG keeps its format; anything else is
    * converted as usual): set when the receiver judges the file by its LINK and
-   * this link names a format it refuses (MAGI-2's routed send,
-   * `magi2RoutedSendConverts`).
+   * this link names a format it refuses (an alternate-route send, for every
+   * model it carries: `routedSendConverts` in `routed-media.ts`).
    */
   reencode?: boolean
 }
@@ -1300,12 +1306,16 @@ async function normalizeReferenceImages(
  * exactly the clips that go on the wire are encoded (none the resolver
  * dropped past a cap), and BEFORE the task is created, so the edit-mode
  * resubmit sends the same copies without a second encode. A body with no
- * reference video is left as it is.
+ * reference video is left as it is. Returns each copy's source, so a routed
+ * send that must fit a copy to the route's smaller limit encodes it from the
+ * source rather than from the copy ({@link takeRoute}).
  */
-async function reencodeSeedanceReferenceVideos(input: Record<string, unknown>, provider: string): Promise<void> {
+async function reencodeSeedanceReferenceVideos(input: Record<string, unknown>, provider: string): Promise<ReadonlyMap<string, string>> {
   const urls = input.reference_video_urls
-  if (!Array.isArray(urls) || urls.length === 0) return
-  input.reference_video_urls = await reencodeReferenceVideos(urls as string[], provider)
+  if (!Array.isArray(urls) || urls.length === 0) return new Map()
+  const copies = await reencodeReferenceVideos(urls as string[], provider)
+  input.reference_video_urls = copies
+  return new Map(copies.map((copy, i) => [copy, String(urls[i])]))
 }
 
 /**
@@ -1591,7 +1601,7 @@ async function runGeminiOmni(
   const submitGemini = (geminiInput: Record<string, unknown>) => {
     console.log(`[KIE.ai] ${logLabel} input:`, JSON.stringify(geminiInput, null, 2))
     return runKieTask(
-      modelConfig.model, geminiInput, MAX_POLL_ATTEMPTS_VIDEO, options?.onProgress,
+      modelConfig.model, geminiInput, kieVideoPollAttempts(modelKey, geminiInput), options?.onProgress,
       { ...reconcileOpts, modelKey, dimensions: { ...reconcileOpts?.dimensions, ...deriveKieEgressDimensions(geminiInput) } },
     )
   }
@@ -1698,7 +1708,7 @@ async function runGeminiOmni12(
   const submit = (body: Record<string, unknown>) => {
     console.log(`[KIE.ai] ${logLabel} (${mode}) input:`, JSON.stringify(body, null, 2))
     return runKieTask(
-      modelConfig.model, body, MAX_POLL_ATTEMPTS_VIDEO, options?.onProgress,
+      modelConfig.model, body, kieVideoPollAttempts(modelKey, body), options?.onProgress,
       { ...reconcileOpts, modelKey, dimensions: { ...reconcileOpts?.dimensions, ...deriveKieEgressDimensions(body) } },
     )
   }
@@ -1873,7 +1883,7 @@ async function runWan3(
 
   console.log(`[KIE.ai] ${logLabel} input:`, JSON.stringify(input, null, 2))
   const { resultJson, taskId, providerMs } = await runKieTask(
-    modelConfig.model, input, MAX_POLL_ATTEMPTS_VIDEO, options?.onProgress,
+    modelConfig.model, input, kieVideoPollAttempts(modelKey, input), options?.onProgress,
     { ...reconcileOpts, modelKey, dimensions: { ...reconcileOpts?.dimensions, ...deriveKieEgressDimensions(input) } },
   )
   const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
@@ -2002,7 +2012,7 @@ async function runViduQ4(
 
   console.log(`[KIE.ai] ${logLabel} (${taskModel}) input:`, JSON.stringify(input, null, 2))
   const { resultJson, taskId, providerMs } = await runKieTask(
-    taskModel, input, MAX_POLL_ATTEMPTS_VIDEO, options?.onProgress,
+    taskModel, input, kieVideoPollAttempts(modelKey, input), options?.onProgress,
     { ...reconcileOpts, modelKey, dimensions: { ...reconcileOpts?.dimensions, ...deriveKieEgressDimensions(input) } },
   )
   const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
@@ -2133,8 +2143,8 @@ async function runKling4(
 
   console.log(`[KIE.ai] ${logLabel} (${model}) input:`, JSON.stringify(input, null, 2))
   const { resultJson, taskId, providerMs } = await runKieTask(
-    // 4K and HDR render slower: polled longer (kling4PollAttempts).
-    model, input, kling4PollAttempts(input, MAX_POLL_ATTEMPTS_VIDEO), options?.onProgress,
+    // 4K and HDR render slower: polled for the model's render budget (long-render.ts).
+    model, input, kieVideoPollAttempts(modelKey, input), options?.onProgress,
     { ...reconcileOpts, modelKey, dimensions: { ...reconcileOpts?.dimensions, ...deriveKieEgressDimensions(input), ...videoInputOverride } },
   )
   const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
@@ -2249,7 +2259,7 @@ async function runGrokVideo15(
 
   console.log(`[KIE.ai] ${logLabel} (${modelConfig.model}) input:`, JSON.stringify(input, null, 2))
   const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
-    modelConfig.model, input, MAX_POLL_ATTEMPTS_VIDEO, options?.onProgress,
+    modelConfig.model, input, kieVideoPollAttempts(modelKey, input), options?.onProgress,
     { ...reconcileOpts, modelKey, dimensions: { ...reconcileOpts?.dimensions, ...deriveKieEgressDimensions(input) } },
   )
   const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
@@ -2336,7 +2346,7 @@ async function runPixverseV6Max(
   // the shared reader leaves alone (on an image lane `quality` is not a size).
   const dimensions = { ...deriveKieEgressDimensions(input), resolution: quality }
   const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
-    model, input, MAX_POLL_ATTEMPTS_VIDEO, options?.onProgress,
+    model, input, kieVideoPollAttempts(modelKey, input), options?.onProgress,
     { ...reconcileOpts, modelKey, dimensions: { ...reconcileOpts?.dimensions, ...dimensions } },
   )
   const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
@@ -2448,7 +2458,7 @@ async function runLtx25(
   console.log(`[KIE.ai] ${logLabel} (${model}) input:`, JSON.stringify(input, null, 2))
   const dimensions = { ...deriveKieEgressDimensions(input), resolution }
   const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
-    model, input, MAX_POLL_ATTEMPTS_VIDEO, options?.onProgress,
+    model, input, kieVideoPollAttempts(modelKey, input), options?.onProgress,
     { ...reconcileOpts, modelKey, dimensions: { ...reconcileOpts?.dimensions, ...dimensions } },
   )
   const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
@@ -2469,46 +2479,67 @@ async function runLtx25(
   return { url: videoUrl, cost: tierCostUsd, ...(taskId && { kieTaskId: taskId }), ...(providerMs !== undefined && { providerMs }) }
 }
 
-/** The image formats a routed MAGI-2 send gives every reference image (`magi-2-routed-media.ts`). */
-const MAGI_2_ROUTED_IMAGES: Set<string> = new Set(MAGI_2_ROUTED_IMAGE_FORMATS)
+/** A lane's run handed to {@link takeRoute}: the route's run, and each re-encoded reference video's source. */
+interface RoutedVideoRun extends AlternateRouteRun {
+  readonly referenceVideoSources?: ReadonlyMap<string, string>
+}
+
+/** The image formats a routed send gives every image (`routed-media.ts`). */
+const ROUTED_IMAGES: Set<string> = new Set(ROUTED_IMAGE_FORMATS)
+
+/**
+ * Hand a prepared video request to the alternate route (lib/alternate-route.ts):
+ * the ONLY way a lane here calls `takeAlternateRoute` (held by
+ * `__tests__/routed-media-send.test.ts`). A ROUTED send is built from the
+ * lane's own routed body (`run.routedBody`, else its prepared body) with its
+ * media in the formats the route takes, for every model it carries, by the
+ * same decision admission asked the route with (`routed-media.ts`): every
+ * frame and reference image as JPEG or PNG within the default send's 2048 px
+ * cap, a copy of our own of any image or audio clip whose link names another
+ * format (an M4A voice, a WebP frame), and every reference video and
+ * `output_format` exactly as the default send has them (a Video Remake MOV is
+ * the clip it prepared) — except a reference video larger than the route
+ * takes, encoded again within its limit. The default request — the
+ * legacy consult and a fallback — is never changed.
+ */
+function takeRoute(run: RoutedVideoRun): Promise<ProviderResult | null> {
+  const { routedBody, referenceVideoSources, ...rest } = run
+  return takeAlternateRoute({
+    ...rest,
+    routedBody: async () => routedMediaBody(routedBody ? await routedBody() : run.body, {
+      image: (url, { label, reencode }) => ensureImageForProvider(url, run.provider, {
+        context: "Video generation",
+        acceptedFormats: ROUTED_IMAGES,
+        maxDimension: SEEDANCE_2_REF_MAX_DIMENSION,
+        inputLabel: label,
+        reencode,
+      }),
+      // Audio was converted by its bytes on the default body where the model has a rule; a clip
+      // whose link names another format (an M4A voice, an MP3 at a `.m4a` link) goes as an MP3 copy.
+      audio: (urls, converts) => prepareReferenceAudioUrls(run.provider, urls, converts),
+      // A reference video larger than the route takes: encoded again within its limit, from the
+      // clip's source when the default send already made a copy of it (one generation, not two).
+      // Loaded on a routed send only: the size probe reaches the store and the media client.
+      videoSize: async (url) => (await import("../../lib/media-byte-size.js")).mediaByteSize(url),
+      video: (url, { label, maxBytes }) => reencodeReferenceVideo(referenceVideoSources?.get(url) ?? url, run.provider, label, maxBytes),
+    }),
+  })
+}
 
 /**
  * The body a ROUTED MAGI-2 send is built from: the default builder's request
  * with frames seated as references (`framesAsReferences`) — the default body
  * itself when nothing moves (text, or references already wired, whose audio
- * was converted on it) — with its media in the formats the route takes, by the
- * decision admission asked the route with (`magi2RoutedSendConverts`): every
- * reference image (a frame that joined them is one) as JPEG or PNG, and a copy
- * of our own of any image or audio clip whose link names another format, even
- * when its bytes needed nothing (a JPEG at a `.webp` link).
+ * was converted on it). Its media are put in the route's formats by
+ * {@link takeRoute}, as on every routed send.
  */
 async function magi2RoutedBody(
-  modelKey: string,
   requestArgs: Omit<Parameters<typeof buildMagi2Request>[0], "framesAsReferences">,
   defaultTaskModel: string,
   defaultBody: Readonly<Record<string, unknown>>,
 ): Promise<Record<string, unknown>> {
   const routed = buildMagi2Request({ ...requestArgs, framesAsReferences: true })
-  const body = routed.model === defaultTaskModel ? { ...defaultBody } : routed.input
-  const images = body.reference_image_urls
-  if (Array.isArray(images) && images.length > 0) {
-    body.reference_image_urls = await Promise.all(
-      images.map((u, i) => ensureImageForProvider(String(u), modelKey, {
-        context: "Video generation",
-        acceptedFormats: MAGI_2_ROUTED_IMAGES,
-        maxDimension: SEEDANCE_2_REF_MAX_DIMENSION,
-        inputLabel: `reference image #${i + 1}`,
-        reencode: magi2RoutedSendConverts(String(u), "image"),
-      })),
-    )
-  }
-  // Audio was converted by its bytes on the default body; a clip kept there whose link names
-  // another format (an MP3 at a `.m4a` link) is converted again here, so its link is one the route takes.
-  const audio = body.reference_audio_urls
-  if (Array.isArray(audio) && audio.some((u) => magi2RoutedSendConverts(String(u), "audio"))) {
-    body.reference_audio_urls = await prepareReferenceAudioUrls(modelKey, audio.map(String), (u) => magi2RoutedSendConverts(u, "audio"))
-  }
-  return body
+  return routed.model === defaultTaskModel ? { ...defaultBody } : routed.input
 }
 
 /**
@@ -2522,7 +2553,7 @@ async function magi2RoutedBody(
  * container (MP4 / MOV), length and count were checked before the hold.
  *
  * The alternate route may run the prepared request instead (the send site,
- * as on the Seedance paths: `takeAlternateRoute`). A routed send is built as
+ * as on the Seedance paths: `takeRoute`). A routed send is built as
  * the route takes it — no frame: a wired frame joins the reference images
  * (`framesAsReferences`, the rule admission prices), and every image goes as
  * JPEG or PNG, frames and references alike — and only for a routed send
@@ -2548,14 +2579,12 @@ async function runMagi2(
   }
   const normalizedOptions = await normalizeReferenceImages(modelKey, options)
   // A reference run needs an aspect ratio. When the request names none and a
-  // frame is wired, the clip follows the frame's shape (decided 2026-11-27).
-  // A frame that cannot be measured leaves the 16:9 default; it never fails the run.
-  const frameUrl = startFrameUrl ?? endFrameUrl
-  let frameAspectRatio: string | undefined
-  if (frameUrl && !magi2NamesShape(aspectRatioValue)) {
-    const size = await probeImageSource(frameUrl).then((probe) => probe.size, () => undefined)
-    frameAspectRatio = magi2FrameAspect(size?.width, size?.height)
-  }
+  // frame is wired, the clip follows the frame's shape (decided 2026-11-27) —
+  // also a frame the dispatch step moved into the references (a "reference"
+  // delivery, `deliveredFrameUrls`). A frame that cannot be measured leaves the
+  // 16:9 default; it never fails the run.
+  const delivered = options?.deliveredFrameUrls
+  const frameAspectRatio = await probeMagi2FrameAspect(startFrameUrl ?? endFrameUrl ?? delivered?.start ?? delivered?.end, aspectRatioValue)
   const requestArgs = {
     prompt: prompt ?? "",
     durationSec: snapped,
@@ -2583,18 +2612,18 @@ async function runMagi2(
   // A plugin's alternate route may run this request instead (lib/alternate-route.ts),
   // built as the route takes it (see above); null = send the default request, unchanged.
   warnIfRouteContextMissing(modelKey, reconcileOpts)
-  const alternate = await takeAlternateRoute({
+  const alternate = await takeRoute({
     provider: modelKey,
     taskModel: model,
     body: input,
     reconcileOpts,
-    routedBody: () => magi2RoutedBody(modelKey, requestArgs, model, input),
+    routedBody: () => magi2RoutedBody(requestArgs, model, input),
   })
   if (alternate) return alternate
   const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts)
   // A long clip renders past the standard poll ceiling: polled for its length (long-render.ts).
   const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
-    model, input, longRenderPollAttempts(modelKey, input, MAX_POLL_ATTEMPTS_VIDEO), options?.onProgress,
+    model, input, kieVideoPollAttempts(modelKey, input), options?.onProgress,
     { ...upstreamOpts, modelKey, dimensions: { ...upstreamOpts.dimensions, ...deriveKieEgressDimensions(input) } },
   )
   const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
@@ -3249,6 +3278,8 @@ export class KieVideoProvider
       input.aspect_ratio = options.aspectRatio
     }
 
+    // Each re-encoded reference video's source, for a routed send that must fit one to the route.
+    let referenceVideoSources: ReadonlyMap<string, string> | undefined
     if (isSeedance2Provider(provider)) {
       // Size-normalize the user's reference images (2048px cap + Hailuo JPEG
       // re-encode) BEFORE the resolver assembles reference_image_urls — the
@@ -3259,7 +3290,7 @@ export class KieVideoProvider
       const seedance2Options = await normalizeReferenceImages(provider, options)
       applySeedance2Params(input, seedance2Options, provider)
       // Reference videos go re-encoded, never as the file they came in.
-      await reencodeSeedanceReferenceVideos(input, provider)
+      referenceVideoSources = await reencodeSeedanceReferenceVideos(input, provider)
       await convertSeedanceReferenceAudio(input, provider)
     }
 
@@ -3298,7 +3329,7 @@ export class KieVideoProvider
     // A plugin's alternate route may run this prepared request instead
     // (lib/alternate-route.ts); null = send it here, unchanged.
     warnIfRouteContextMissing(provider, reconcileOpts)
-    const alternate = await takeAlternateRoute({ provider, taskModel, body: input, reconcileOpts })
+    const alternate = await takeRoute({ provider, taskModel, body: input, reconcileOpts, referenceVideoSources })
     if (alternate) return alternate
     const { resultJson, rawRecordInfo, taskId: kieTaskId, providerMs, sentInput } =
       await runVideoTaskWithSeedanceEditRetry(provider, taskModel, input, options, reconcileOpts)
@@ -3636,13 +3667,15 @@ export class KieVideoProvider
       input.resolution = options.resolution
     }
 
+    // Each re-encoded reference video's source, for a routed send that must fit one to the route.
+    let referenceVideoSources: ReadonlyMap<string, string> | undefined
     if (isSeedance2Provider(provider)) {
       // Size-normalize the user's reference images before the resolver runs —
       // same rationale as the i2v path (applySeedance2Params is synchronous).
       const seedance2Options = await normalizeReferenceImages(provider, options)
       applySeedance2Params(input, seedance2Options, provider)
       // Reference videos go re-encoded, never as the file they came in.
-      await reencodeSeedanceReferenceVideos(input, provider)
+      referenceVideoSources = await reencodeSeedanceReferenceVideos(input, provider)
       await convertSeedanceReferenceAudio(input, provider)
     }
 
@@ -3665,7 +3698,7 @@ export class KieVideoProvider
       : modelConfig.model
     // See the image-to-video path: an alternate route may run it instead.
     warnIfRouteContextMissing(provider, reconcileOpts)
-    const alternate = await takeAlternateRoute({ provider, taskModel: t2vTaskModel, body: input, reconcileOpts })
+    const alternate = await takeRoute({ provider, taskModel: t2vTaskModel, body: input, reconcileOpts, referenceVideoSources })
     if (alternate) return alternate
     const { resultJson, taskId: kieTaskId, providerMs, rawRecordInfo } =
       await runVideoTaskWithSeedanceEditRetry(provider, t2vTaskModel, input, options, reconcileOpts)

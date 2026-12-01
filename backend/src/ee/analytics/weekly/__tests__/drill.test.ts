@@ -251,6 +251,8 @@ describe("what one person did", () => {
     }
     // One that was stopped did end.
     expect(thingWords({ ...row, what: "run", kind: "generate-image", status: "cancelled" }).en).toBe("Ran Generate image, and it was stopped")
+    // A signed-in account opening the pricing reads as words, not its raw name.
+    expect(thingWords({ ...row, what: "step", name: "pricing_opened" }).en).toBe("Opened the pricing")
     // An address in Hebrew is held left to right, so a slash at its end stays there.
     expect(thingWords({ ...row, what: "page", name: "app.nodaro.ai/" }).he).toBe("פתיחת הדף \u2066app.nodaro.ai/\u2069")
   })

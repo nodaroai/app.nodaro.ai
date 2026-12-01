@@ -81,6 +81,7 @@ import { usecaseViewerEstimateFor } from "../lib/use-case/inner-availability.js"
 import { requireAppScope } from "../lib/scope-prehandler.js"
 import type { WorkflowExecutionJob } from "../services/workflow-engine/types.js"
 import { replyIfEstimateRefused } from "../lib/estimate-refusal.js"
+import { refuseIfLeftOutChoice } from "../lib/app-left-out-choice-refusal.js"
 import { APP_NOT_FOUND, publishedAppWithheld } from "../lib/published-app-access.js"
 
 /** The app version the run ran is gone: it cannot be continued; starting over runs the current one. */
@@ -257,6 +258,9 @@ export async function appRunResumeRoutes(app: FastifyInstance) {
       // request sets, exposed or not (lib/exposed-unit-field-check.ts); the orchestrator's merge refuses too.
       const unitRefusals = findUnitFieldOverrideRefusals(nodes, effective)
       if (unitRefusals.length > 0) return reply.status(400).send({ error: unitFieldOverrideErrorBody(unitRefusals) })
+      // A choice the version left out at publish (lib/app-left-out-choice-refusal.ts), as the run applied
+      // it: the Retry, and its quote, are refused with the route's refusal.
+      if (refuseIfLeftOutChoice(reply, version, effective, "POST /v1/app/:slug/runs/:runId/resume")) return reply
       const reviewerPresent = appReviewerPresent(req, { mark: reviewer })
       if (!reviewerPresent) {
         const runIds = new Set(runSet)

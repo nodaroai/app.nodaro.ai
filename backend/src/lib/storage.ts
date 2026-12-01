@@ -4,7 +4,7 @@ import { type S3ClientConfig, S3Client, PutObjectCommand, GetObjectCommand, Dele
 import { Upload } from "@aws-sdk/lib-storage"
 import { randomUUID } from "node:crypto"
 import { createReadStream } from "node:fs"
-import { stat } from "node:fs/promises"
+import { open, stat } from "node:fs/promises"
 import { extname } from "node:path"
 import { Readable, Transform } from "node:stream"
 import { config } from "./config.js"
@@ -17,6 +17,8 @@ import { evidenceKeyOf, isEvidenceKey, EVIDENCE_STORAGE_PREFIX } from "./evidenc
 import { r2KeyFromPublicUrl } from "./r2-public-key.js"
 import { templateKeptKey, templatePreviewKey } from "./template-preview-key.js"
 import { IMAGE_HEADER_MAX_READ_BYTES, forgetStoredImage, noteStoredImage } from "./image-dimensions.js"
+import { RASTER_SIGNATURE_BYTES, sniffRasterImageFormat, type RasterImageFormat } from "./image-format-sniff.js"
+import { IMAGE_OUTPUT_FORMAT_EXT, IMAGE_OUTPUT_FORMAT_MIME } from "@nodaro/shared/models"
 import type { TransferRateLimits } from "./transfer-watchdog.js"
 import { writeDownloadToFile } from "./download-incomplete.js"
 import {
@@ -247,12 +249,13 @@ function audioExtOf(filePath: string): AudioContainerExt | undefined {
 
 /**
  * Resolve `{ key, contentType }` for one produced-media upload. Without
- * `ext` this is exactly `r2Key(jobId, type)` + `MEDIA_MIME[type]`.
+ * `ext` (or `imageFormat`) this is exactly `r2Key(jobId, type)` + `MEDIA_MIME[type]`.
  */
 function mediaTarget(
   jobId: string,
   type: MediaType,
   ext?: VideoContainerExt | AudioContainerExt,
+  imageFormat?: RasterImageFormat,
 ): { key: string; contentType: string } {
   if (type === "video" && ext && ext !== "mp4" && Object.hasOwn(VIDEO_EXT_MIME, ext)) {
     return { key: mediaObjectKey(jobId, type, ext), contentType: VIDEO_EXT_MIME[ext as VideoContainerExt] }
@@ -260,7 +263,76 @@ function mediaTarget(
   if (type === "audio" && isAudioContainerExt(ext) && ext !== "wav") {
     return { key: mediaObjectKey(jobId, type, ext), contentType: AUDIO_EXT_MIME[ext] }
   }
+  if (type === "image" && imageFormat && imageFormat !== "png") {
+    return { key: mediaObjectKey(jobId, type, IMAGE_OUTPUT_FORMAT_EXT[imageFormat]), contentType: IMAGE_OUTPUT_FORMAT_MIME[imageFormat] }
+  }
   return { key: r2Key(jobId, type), contentType: MEDIA_MIME[type] }
+}
+
+/**
+ * IMAGES ARE STORED AS WHAT THEIR BYTES ARE. A local image file (a render of
+ * our own: an overlay asked for as WebP or JPEG, a frame, a collage) and a
+ * link copied into storage are keyed and typed by their own signature —
+ * `images/<id>.webp` served as `image/webp` — never stamped `.png` over WebP
+ * bytes. A file whose signature is not a PNG, JPEG, WebP or GIF (an SVG
+ * included: it is not made safe on these paths) keeps the `.png` stamp.
+ */
+async function imageFormatOfFile(filePath: string): Promise<RasterImageFormat | undefined> {
+  const handle = await open(filePath, "r")
+  try {
+    const head = Buffer.alloc(RASTER_SIGNATURE_BYTES)
+    const { bytesRead } = await handle.read(head, 0, head.length, 0)
+    return sniffRasterImageFormat(head.subarray(0, bytesRead))
+  } finally {
+    await handle.close()
+  }
+}
+
+/**
+ * A response body's first `bytes` bytes (fewer when it is shorter), and the
+ * WHOLE body as a stream: the chunks read for the head first, then the rest.
+ * Destroying the stream cancels the body.
+ */
+async function peekBodyHead(
+  body: import("stream/web").ReadableStream<Uint8Array>,
+  bytes: number,
+): Promise<{ head: Buffer; source: Readable }> {
+  const reader = body.getReader()
+  const chunks: Buffer[] = []
+  let length = 0
+  let ended = false
+  try {
+    while (length < bytes) {
+      const next = await reader.read()
+      if (next.done) {
+        ended = true
+        break
+      }
+      chunks.push(Buffer.from(next.value))
+      length += next.value.byteLength
+    }
+  } catch (err) {
+    await reader.cancel().catch(() => undefined)
+    throw err
+  }
+  async function* whole(): AsyncGenerator<Buffer> {
+    yield* chunks
+    if (ended) return
+    let finished = false
+    try {
+      for (;;) {
+        const next = await reader.read()
+        if (next.done) {
+          finished = true
+          return
+        }
+        yield Buffer.from(next.value)
+      }
+    } finally {
+      if (!finished) await reader.cancel().catch(() => undefined)
+    }
+  }
+  return { head: Buffer.concat(chunks, length), source: Readable.from(whole(), { objectMode: false }) }
 }
 
 // Immutable assets keyed by job ID — cache for 1 year
@@ -474,7 +546,18 @@ export async function uploadToR2(
   jobId: string,
   type: MediaType = "image",
   trackUserId?: string,
-  opts: { remainingQuotaBytes?: number; reserveQuota?: boolean; ext?: VideoContainerExt } = {},
+  opts: {
+    remainingQuotaBytes?: number
+    reserveQuota?: boolean
+    ext?: VideoContainerExt
+    /**
+     * An image keyed and typed by its own leading bytes (IMAGES ARE STORED AS
+     * WHAT THEIR BYTES ARE), for a link copied into storage as it is. Opt-in:
+     * a provider's image keeps the `images/<id>.png` stamp every finalizer of
+     * its job writes over (image-output-store.ts).
+     */
+    imageFormatFromBytes?: boolean
+  } = {},
 ): Promise<string> {
   // SHARED-BUCKET PASSTHROUGH (spec 2026-09-04-sai-local-development §9, D16).
   // When this instance's R2_PUBLIC_URL names the SAME bucket its relay target
@@ -534,8 +617,24 @@ export async function uploadToR2(
     }
   }
 
-  const { key, contentType } = mediaTarget(jobId, type, opts.ext)
-  const source = Readable.fromWeb(response.body as import("stream/web").ReadableStream)
+  const body = response.body as import("stream/web").ReadableStream<Uint8Array>
+  let source: Readable
+  let imageFormat: RasterImageFormat | undefined
+  if (type === "image" && opts.imageFormatFromBytes === true) {
+    try {
+      const peeked = await peekBodyHead(body, RASTER_SIGNATURE_BYTES)
+      source = peeked.source
+      imageFormat = sniffRasterImageFormat(peeked.head)
+    } catch (err) {
+      if (reserved) await refundStorage(trackUserId!, effectiveCap).catch((refundErr) => {
+        console.error("[uploadToR2] reservation refund failed:", refundErr)
+      })
+      throw err
+    }
+  } else {
+    source = Readable.fromWeb(body)
+  }
+  const { key, contentType } = mediaTarget(jobId, type, opts.ext, imageFormat)
   // An image keeps its header as it streams past, so its size can be noted
   // below from the bytes that were stored (lib/image-dimensions.ts).
   const counter = new SizeLimitedStream(effectiveCap, type === "image" ? IMAGE_HEADER_MAX_READ_BYTES : 0)
@@ -698,6 +797,8 @@ export async function storageChargeOf(key: string): Promise<StorageCharge> {
 
 /**
  * Stream a local file directly to R2 without buffering the entire file in memory.
+ * An image is keyed and typed by its own bytes (see IMAGES ARE STORED AS WHAT
+ * THEIR BYTES ARE above).
  *
  * `opts.uncounted`: the file is kept for the platform's use and is never
  * charged to anyone's storage (`trackUserId` is ignored), and the object is
@@ -711,7 +812,8 @@ export async function uploadFileToR2(
   opts: { ext?: VideoContainerExt; signal?: AbortSignal; uncounted?: boolean } = {},
 ): Promise<string> {
   const fileStat = await stat(filePath)
-  const { key, contentType } = mediaTarget(jobId, type, opts.ext ?? (type === "audio" ? audioExtOf(filePath) : undefined))
+  const imageFormat = type === "image" ? await imageFormatOfFile(filePath) : undefined
+  const { key, contentType } = mediaTarget(jobId, type, opts.ext ?? (type === "audio" ? audioExtOf(filePath) : undefined), imageFormat)
   const metadata = opts.uncounted === true ? uncountedObjectMetadata(key) : undefined
 
   if (opts.signal) {

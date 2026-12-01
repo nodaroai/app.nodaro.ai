@@ -41,7 +41,7 @@ Each entry in **Ordered Voices** may be an object that pins per-speaker ElevenLa
 
 | Field | Type | Range | Default | Description |
 |-------|------|-------|---------|-------------|
-| `voiceId` | `string` | — | *(required)* | Target voice — premade name (`Rachel`, `Aria`, …) or an ElevenLabs UUID for a custom clone. |
+| `voiceId` | `string` | — | *(required)* | Target voice — premade name (`Rachel`, `Aria`, …) or the ID of one of your own voices (a saved designed voice, or an earlier clone). |
 | `engine` | `"sts" \| "v3" \| "v4"` | — | `"sts"` | Which lane converts this speaker. `"sts"` is the classic speech-to-speech recast. `"v3"` is **Re-speak**: the performance is regenerated from the transcript with eleven_v3 (`[audio tags]` supported) — the original delivery is replaced, and lips won't match on video. For `"v3"`, stability accepts exactly 0 / 0.5 / 1, and `similarityBoost`/`style`/`useSpeakerBoost` are ignored. `"v4"` is **Re-speak** with eleven_v4: the same transcript-driven regeneration, with any stability from 0 to 1 and `similarityBoost` honoured (`style`/`useSpeakerBoost` ignored); each line is generated with its neighbouring lines as context for smoother joins. A Re-speak speaker (either engine) needs transcript text (the analysis carries per-segment `text`, editable before conversion); without an analysis the engine re-speaks from its own transcription. A Re-speak voice is priced by the characters of the re-spoken text, on its engine's Text to Speech rate where length pricing is on (see Credit Pricing). | A `"v4"` voice may also carry `languageCode` — the **target** language it should speak (ISO 639-1); sent instead of the clip's detected language. Accepted on `"v4"` only (v3 keeps the source accent; Recast speaks the original audio) and only for a language the model offers — a `languageCode` on any other engine, or one the model does not offer, is a `400`. Pair it with `POST /v1/voice-changer-pro/translate` to re-speak a video in another language (see the interactive flow below). |
 | `stability` | `number` | 0–1 | model default | Higher = steadier and more consistent; lower = more expressive and variable. |
 | `similarityBoost` | `number` | 0–1 | model default | How closely the output hugs the target voice's timbre. |
@@ -251,7 +251,8 @@ for the full REST walkthrough, and the [SDK](../../sdk-reference.md#clientvoices
 - Use a per-voice **volumeMode** (`match` / `normalize` / `manual`) to balance loudness across recast speakers — `match` mirrors the original speaker, `manual` lets you dial in an exact percentage.
 - You can map fewer voices than speakers: only the listed speakers are revoiced; the rest pass through in the original voice.
 - Use keep-slots (**Keep original**) to recast only some speakers — e.g. voices `[Rachel, (keep), Aria]` recast speakers 1 and 3 while speaker 2 keeps their original voice. Keep-slots don't cost credits.
-- Your existing custom voices (the "My Voices" tab) work as target voices for personalized per-speaker recast.
+- Your own voices (the "My Voices" tab: designed voices you saved, and earlier clones) work as target voices for personalized per-speaker recast. To add one, design a voice with [Voice Design](./voice-design.md) and save the result.
+- A target voice that does not exist fails the conversion with a plain sentence saying so. An id that came from a Voice Design run is a preview, not a voice: save the designed voice first and use the saved voice's ID.
 
 ## Common Use Cases
 

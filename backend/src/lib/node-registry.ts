@@ -1430,7 +1430,7 @@ const RAW_NODE_REGISTRY: NodeDescriptor[] = [
     },
   },
   { type: "voice-remix", label: "Voice Remix", category: "ai-audio", description: "Generate a voice from a natural language description and hear it speak preview text.", outputType: "audio" },
-  { type: "voice-design", label: "Voice Design", category: "ai-audio", description: "Create a custom voice with full parameter controls and receive both an audio preview and a reusable voice ID.", outputType: "audio" },
+  { type: "voice-design", label: "Voice Design", category: "ai-audio", description: "Design a custom voice from a description with full parameter controls; a run returns an audio preview, and saving the result keeps it as a voice you can use again.", outputType: "audio" },
   // Suno audio-track nodes (output audio) — suno-music-video is ai-video (above), suno-lyrics / suno-style-boost are ai-text (below).
   { type: "suno-generate", label: "Suno Create Music", category: "ai-audio", description: "Full song generation using Suno AI with extensive creative controls.", outputType: "audio" },
   { type: "suno-cover", label: "Suno Cover", category: "ai-audio", description: "Create a cover version of an existing audio track using Suno AI.", outputType: "audio" },

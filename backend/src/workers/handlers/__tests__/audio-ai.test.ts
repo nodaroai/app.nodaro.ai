@@ -646,9 +646,9 @@ describe("text-to-speech handler", () => {
   })
 
   it("an MCP job with a library voice the provider no longer has fails with the provider's not-found error", async () => {
-    mocks.mockDirectElevenLabsTTS.mockRejectedValueOnce(new Error('Voice "Lib000Voice111Id2223" was not found on ElevenLabs — it may have been removed from the Voice Library or deleted from your clones. Pick a different voice and try again.'))
+    mocks.mockDirectElevenLabsTTS.mockRejectedValueOnce(new Error('Voice "Lib000Voice111Id2223" was not found. It may have been removed from the Voice Library or deleted from your saved voices. Pick a different voice and try again.'))
     const job = makeJob("text-to-speech", { text: "Hi", provider: "elevenlabs-v3", voice: "Lib000Voice111Id2223", voiceType: "library", allowDefaultVoiceFallback: true })
-    await expect(handler(job as never, makeCtx())).rejects.toThrow(/was not found on ElevenLabs/)
+    await expect(handler(job as never, makeCtx())).rejects.toThrow(/was not found. It may have been removed/)
     expect(mocks.mockFinalizeJobWithMedia).not.toHaveBeenCalled()
   })
 

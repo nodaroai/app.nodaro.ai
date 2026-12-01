@@ -3,7 +3,7 @@
 import { useT } from "@/lib/i18n"
 import { memo, useState } from "react"
 import { Position, type NodeProps } from "@xyflow/react"
-import { Wand2, Loader2, AlertCircle, Volume2, Type, LayoutGrid, Copy, Check, Sparkles, User } from "lucide-react"
+import { Wand2, Loader2, AlertCircle, Volume2, Type, LayoutGrid, Sparkles, User } from "lucide-react"
 import { BaseNode } from "./base-node"
 import { NodeJobProgress } from "./node-job-progress"
 import { NodeQuickStrip } from "./node-quick-strip"
@@ -17,6 +17,7 @@ import { DeleteConfirmationDialog } from "@/components/ui/delete-confirmation-di
 import { useModelCredits } from "@/ee/hooks/use-model-credits"
 import { AudioResultOverlay } from "./audio-result-overlay"
 import { MediaPreviewModal } from "@/components/editor/media-preview-modal"
+import { VoiceDesignSave } from "./voice-design-save"
 import type { VoiceDesignData } from "@/types/nodes"
 
 const isVisualPicker = (s: string) => VISUAL_PARAMETER_PICKER_NODE_TYPES.has(s)
@@ -36,19 +37,10 @@ function VoiceDesignNodeComponent({ id, data, selected }: NodeProps) {
   const [deleteConfirm, setDeleteConfirm] = useState<number | null>(null)
   const [showThumbnails, setShowThumbnails] = useState(false)
   const [previewOpen, setPreviewOpen] = useState(false)
-  const [copied, setCopied] = useState(false)
   const credits = useModelCredits("elevenlabs-voice-design", 5)
 
   function handleDeleteResult(indexToDelete: number) {
     updateNodeData(id, computeDeleteResultUpdates(results, activeIndex, indexToDelete, "generatedAudioUrl"))
-  }
-
-  function handleCopyVoiceId() {
-    if (nodeData.generatedVoiceId) {
-      navigator.clipboard.writeText(nodeData.generatedVoiceId)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    }
   }
 
   return (
@@ -153,17 +145,10 @@ function VoiceDesignNodeComponent({ id, data, selected }: NodeProps) {
           </div>
         )}
 
-        {nodeData.generatedVoiceId && (
-          <button
-            type="button"
-            onClick={(e) => { e.stopPropagation(); handleCopyVoiceId() }}
-            className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-muted/50 text-[11px] text-muted-foreground hover:bg-muted transition-colors truncate"
-            title={t("node.voiceIdValue", { id: nodeData.generatedVoiceId ?? "" })}
-          >
-            {copied ? <Check className="w-2.5 h-2.5 shrink-0" /> : <Copy className="w-2.5 h-2.5 shrink-0" />}
-            <span className="truncate">{nodeData.generatedVoiceId}</span>
-          </button>
-        )}
+        {/* The run's own id is a preview no speech node accepts, so it is not
+            shown as a voice: the shown result is saved as one, or names the
+            voice it was saved as (voice-design-save.tsx). */}
+        <VoiceDesignSave nodeId={id} data={nodeData} />
 
         <div className="flex justify-between text-muted-foreground">
           <span>{t("node.voiceDesign")}</span>

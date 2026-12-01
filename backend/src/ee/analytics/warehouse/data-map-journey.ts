@@ -87,7 +87,7 @@ const paymentKind: DerivedField = {
 const journeyEvents: WarehouseTable = {
   name: "journey_events",
   source: "journey_events",
-  description: "Each product step of the funnel: signing up, the free credits, the first run, a checkout, a payment.",
+  description: "Each product step of the funnel: signing up, the free credits, the first run, opening the pricing, a checkout, a payment.",
   retention: "behavior",
   copy: { kind: "history", by: "at", windowDays: 7 },
   personColumn: "user_id",

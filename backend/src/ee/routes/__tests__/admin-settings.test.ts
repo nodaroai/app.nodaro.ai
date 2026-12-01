@@ -495,6 +495,28 @@ describe("PUT /v1/admin/settings/welcome_email_optin_off_countries — where the
   })
 })
 
+describe("PUT /v1/admin/settings/site_steps_off_countries — where the visitor steps are not counted", () => {
+  const URL = "/v1/admin/settings/site_steps_off_countries"
+
+  it("refuses anything the reader would not take as written", async () => {
+    for (const value of ["DE", ["Germany"], ["DE", ""], [1], { DE: true }]) {
+      const res = await app.inject({ method: "PUT", url: URL, payload: { value, userId: "admin-1" } })
+      expect(res.statusCode, JSON.stringify(value)).toBe(400)
+      expect(res.json().error.message).toContain("site_steps_off_countries")
+    }
+    expect(supabase.from).not.toHaveBeenCalled()
+  })
+
+  it("writes a list of codes, every place, or none", async () => {
+    for (const value of [["DE", "gb"], ["*"], []]) {
+      const single = vi.fn().mockResolvedValue({ data: { key: "site_steps_off_countries", value, updated_at: "2026-12-01" }, error: null })
+      vi.mocked(supabase.from).mockReturnValue({ upsert: vi.fn().mockReturnValue({ select: vi.fn().mockReturnValue({ single }) }) } as never)
+      const res = await app.inject({ method: "PUT", url: URL, payload: { value, userId: "admin-1" } })
+      expect(res.statusCode, JSON.stringify(value)).toBe(200)
+    }
+  })
+})
+
 describe("GET /v1/admin/settings — the built-in values a setting starts from", () => {
   it("names the built-in country list, so the admin field starts from the real list", async () => {
     vi.mocked(supabase.from).mockReturnValue({ select: () => ({ order: () => Promise.resolve({ data: [], error: null }) }) } as never)

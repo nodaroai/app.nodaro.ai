@@ -16,6 +16,10 @@
  *   - done with no result file (charged) → never resent: left alone with one
  *               alert, until the age bound fails and refunds it;
  *   - running → bump `reconcile_attempts` (the inline re-pick reads on to its budget first);
+ *               a ROUTED plain-generation run instead waits, attempts not
+ *               bumped, up to 24 h from its task's start (`stillRunning`,
+ *               lib/routed-wait.ts): the route has no cancel, so a task given
+ *               up on may still finish and be billed;
  *   - claimed with no reference saved (the worker died around `start`) →
  *               past a grace, the same resend, with an alert: a task may exist;
  *   - no service in this process (every row of the kind, a bare claim
@@ -73,6 +77,7 @@ import { STALE_THRESHOLD_MS } from "./types.js"
 import { jobCostColumns } from "../job-cost-columns.js"
 import { recordRouteTask, recordRouteTaskOutcome, routeCompletedAtOf, routeCostBasisOf, verifiedReportedUsd } from "../video-route-ledger.js"
 import { readBullEntry } from "../concurrency-lanes/columns.js"
+import { ROUTED_WAIT_JOB_TYPES, ROUTED_WAIT_MS, routedWaitEnded } from "../routed-wait.js"
 
 /** A row left alone (no service here, unreadable here) this long past its stamp is failed and refunded. */
 export const ALTERNATE_ROUTE_UNREAD_LIMIT_MS = 2 * 60 * 60_000
@@ -95,7 +100,11 @@ export const NEUTRAL_FAILURE_DETAIL = {
   failed: "The video task failed.",
   expired: "The video task expired.",
   unconfirmed: "The video task's start could not be confirmed.",
+  timedOut: "The video task did not finish in time.",
 } as const
+
+/** `reconcile_last_error` of a routed run waiting on its task (lib/routed-wait.ts). */
+export const ROUTED_WAITING_TAG = "alternate_route_waiting"
 
 /** The neutral detail of a run that ended for `reason`: a task state, or why it never ran. */
 function endedDetail(reason: string): string {
@@ -221,6 +230,42 @@ async function leaveAlone(jobId: string, current: CurrentRow, why: string, opts?
 }
 
 /**
+ * The task still runs (or its status read failed) at the end of this look. A
+ * routed run of a waiting lane (lib/routed-wait.ts) is never given up on while
+ * its task may still finish: it stays in flight with its hold, NO attempt
+ * counted (attempts stay for read and delivery failures after it finishes),
+ * until {@link ROUTED_WAIT_MS} from its task's start; then it is failed and
+ * refunded. Every other run counts an attempt toward exhaustion, as before.
+ */
+async function stillRunning(jobId: string, current: CurrentRow, record: AlternateRouteRecord, why: string): Promise<void> {
+  if (record.routed !== true || !ROUTED_WAIT_JOB_TYPES.has(current.job_type ?? "")) {
+    await bumpAttemptsOrExhaust(jobId, new Error(why))
+    return
+  }
+  if (!routedWaitEnded(current.provider_call_started_at)) {
+    if (current.reconcile_last_error !== ROUTED_WAITING_TAG) {
+      const { error } = await supabase
+        .from("jobs")
+        .update({ reconcile_last_error: ROUTED_WAITING_TAG })
+        .eq("id", jobId)
+        .eq("provider_task_id", current.provider_task_id as string)
+        .in("status", [...FAILABLE_STATUSES])
+        .select("id")
+      if (error) console.warn(`[reconcile/alternate-route] job ${jobId}: noting the routed wait failed: ${error.message}`)
+      console.warn(`[reconcile/alternate-route] job ${jobId}: routed task still running (${why}); waiting up to ${ROUTED_WAIT_MS / 3_600_000} h from its start`)
+    }
+    return
+  }
+  console.warn(`[reconcile/alternate-route] job ${jobId}: routed task did not finish within ${ROUTED_WAIT_MS / 3_600_000} h of its start (${why}); failing and refunding it`)
+  const flipped = await markJobFailed(jobId, {
+    error_message: ROUTED_FAILURE_MESSAGE,
+    error_detail: NEUTRAL_FAILURE_DETAIL.timedOut,
+    reconcile_last_error: "alternate_route_timed_out",
+  })
+  if (flipped) await refundReservedCreditsForJob(jobId)
+}
+
+/**
  * Valid in any process. Never starts a task on the route; at most once per job
  * sends the saved default request (see the module doc).
  */
@@ -276,8 +321,7 @@ export async function reconcileAlternateRouteJob(
       readFailures++
       console.warn(`[reconcile/alternate-route] job ${row.id}: status read failed: ${redactProviderDetail(err instanceof Error ? err.message : String(err)) ?? "(no words)"}`)
       if (!opts?.pollToEnd || readFailures >= ALTERNATE_ROUTE_MAX_READ_FAILURES || Date.now() >= deadline) {
-        await bumpAttemptsOrExhaust(row.id, new Error("alternate route status read failed"))
-        return
+        return stillRunning(row.id, current, record, "alternate route status read failed")
       }
       await sleep(ALTERNATE_ROUTE_POLL_MS)
       continue
@@ -285,8 +329,7 @@ export async function reconcileAlternateRouteJob(
     if (polled?.state === "unreadable") return leaveAlone(row.id, current, "the task cannot be read in this process")
     if (polled?.state === "done" || polled?.state === "failed" || polled?.state === "expired") break
     if (!opts?.pollToEnd || Date.now() >= deadline) {
-      await bumpAttemptsOrExhaust(row.id, new Error("alternate route task still in progress"))
-      return
+      return stillRunning(row.id, current, record, "alternate route task still in progress")
     }
     await sleep(ALTERNATE_ROUTE_POLL_MS)
   }

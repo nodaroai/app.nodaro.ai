@@ -174,6 +174,7 @@ import type {
 } from "./types.js"
 import { JOB_POLL_INTERVAL_MS, NODE_TIMEOUT_MS, POLL_ABSOLUTE_TIMEOUT_MS } from "./types.js"
 import { addBudgetExcess, declaredJobBudgetMs, nodeCeilings, type NodeCeilings } from "../../lib/job-budget.js"
+import { ROUTED_WAIT_BUDGET_MS, ROUTED_WAIT_COLUMNS, waitsOnRoute, type RoutedWaitRow } from "../../lib/routed-wait.js"
 import { BudgetedDeadline, executionBudgetExcessMs } from "../../lib/execution-budget.js"
 import { addRunLaneWait, executionQueuedMs } from "../../lib/concurrency-lanes/execution-wait.js"
 import { isParkedJobStatus } from "../../lib/job-status.js"
@@ -3743,7 +3744,7 @@ async function readStopRuleRow(jobId: string): Promise<(StopRuleRow & { live: bo
 const DEFAULT_NODE_CEILINGS: NodeCeilings = nodeCeilings()
 
 /** The row `pollJobToCompletion` reads each tick. */
-interface JobPollRow {
+interface JobPollRow extends RoutedWaitRow {
   status: string
   output_data: unknown
   error_message: string | null
@@ -3762,13 +3763,19 @@ async function pollJobToCompletion(
   ctx: OrchestratorContext,
   usageLogId?: string,
   creditsUsed?: number,
-  ceilings: NodeCeilings = DEFAULT_NODE_CEILINGS,
+  initialCeilings: NodeCeilings = DEFAULT_NODE_CEILINGS,
   /** An ADOPTED live render's original start (see `AdoptedJobClocks`): both
    *  clocks count from the row, not from this call. Omitted → today's clocks
    *  (dispatch = now, processing = first poll that sees `processing`). */
   clocks?: AdoptedJobClocks,
 ): Promise<ExecuteNodeResult> {
   let processingStartTime: number | null = clocks?.processingStartedAtMs ?? null
+  /** Raised once, the first tick the row reads as a routed run waiting on its
+   *  route (lib/routed-wait.ts): both node clocks grow to the routed wait, and
+   *  the run's cap by the same excess, so the node is never cancelled (and
+   *  refunded) while the route may still finish and bill its task. */
+  let ceilings = initialCeilings
+  let routedWaitCounted = false
   let pollCycle = 0
   const pollStartTime = clocks?.dispatchedAtMs ?? Date.now()
   // A `pending_review` row is parked on a HUMAN, not on a worker (spec
@@ -3857,12 +3864,21 @@ async function pollJobToCompletion(
     // `slot_wait_ms` (migration 451) and `lane_wait_ms` (migration 568) only
     // once each has reached this shared database: naming a missing column
     // fails the whole select (poll-job-row.ts drops exactly the missing one).
-    const POLL_COLUMNS = "status, output_data, error_message, progress, credits_actual, credits, error_hint, error_detail"
+    const POLL_COLUMNS = `status, output_data, error_message, progress, credits_actual, credits, error_hint, error_detail, ${ROUTED_WAIT_COLUMNS}`
     const { data: jobRecord } = await readPollJobRow<JobPollRow>(jobId, POLL_COLUMNS)
 
     if (!jobRecord) {
       throw new Error(`Job ${jobId} not found`)
     }
+    if (!routedWaitCounted && waitsOnRoute(jobRecord)) {
+      routedWaitCounted = true
+      const routed = nodeCeilings(ROUTED_WAIT_BUDGET_MS)
+      if (routed.excessMs > ceilings.excessMs) {
+        addBudgetExcess(ctx, routed.excessMs - ceilings.excessMs)
+        ceilings = routed
+      }
+    }
+
     const reportedSlotWait = Number(jobRecord.slot_wait_ms ?? 0)
     if (Number.isFinite(reportedSlotWait)) {
       slotWaitAtStart ??= reportedSlotWait

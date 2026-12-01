@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from "react"
+import { useId, useState } from "react"
 import { Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useAccountFunnel } from "@/ee/components/admin/journey/api"
@@ -37,7 +37,11 @@ function RevenueLine({ view }: { readonly view: AccountFunnelView }) {
 
 function AccountSteps({ view }: { readonly view: AccountFunnelView }) {
   const rows = accountStepRows(view.steps)
-  const widths = barWidths(rows.map((r) => r.barCount))
+  const widths = barWidths(
+    rows.map((r) => r.barCount),
+    undefined,
+    rows.map((r) => r.coverage === "whole"),
+  )
   return (
     <div className="rounded-lg border bg-card p-6 flex flex-col items-center gap-3" role="list" aria-label="Account steps">
       {rows.map(({ step, coverage, rate }, i) => {
@@ -141,7 +145,7 @@ function AccountControls({
  * step within N days of signing up: from the account records themselves, so
  * nobody is missing for having declined tracking.
  */
-export function AccountFunnelSection({ range, rangeInputs }: { readonly range: { from: string; to: string } | null; readonly rangeInputs: ReactNode }) {
+export function AccountFunnelSection({ range }: { readonly range: { from: string; to: string } | null }) {
   const [days, setDays] = useState<AccountWindow>(7)
   const [product, setProduct] = useState("")
   const { data, isLoading, isFetching, isPlaceholderData, error } = useAccountFunnel(range ? { ...range, window: days, product } : null)
@@ -160,7 +164,6 @@ export function AccountFunnelSection({ range, rangeInputs }: { readonly range: {
         {isFetching && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Loading" />}
       </div>
       <div className="flex flex-wrap items-end gap-4">
-        {rangeInputs}
         <AccountControls days={days} product={product} products={view?.products ?? []} onWindow={setDays} onProduct={setProduct} />
       </div>
 
@@ -181,7 +184,7 @@ export function AccountFunnelSection({ range, rangeInputs }: { readonly range: {
             The two numbers under the free credits can overlap, so they are never added up. A step recorded only from some day on says so, &ldquo;counted since&rdquo; that day or &ldquo;not measured yet&rdquo;; it gets no rate, and the step after it is compared with the last step counted over the whole range.
           </p>
           <AccountDrop view={view} />
-          <AccountWeeks weeks={view.weeks} days={view.window} steps={view.steps} />
+          <AccountWeeks weeks={view.weeks} days={view.window} measured={view.weeksMeasured} />
         </div>
       ) : null}
     </section>

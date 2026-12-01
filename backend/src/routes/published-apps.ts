@@ -1,7 +1,7 @@
 import { PREVIEW_RENDER_NESTED, withListedReferenceTaskTypes } from "@nodaro/shared/nodes"
 import { previewRendersIn } from "../services/workflow-engine/nested-preview-renders.js"
 import { previewRefusalMessage } from "../lib/preview-refusal-copy.js"
-import { previewHoldKindOf } from "@nodaro/render-rules"
+import { previewHoldKindOf, withLeftOutChoices } from "@nodaro/render-rules"
 import type { SimpleEdge, SimpleNode } from "../services/workflow-engine/types.js"
 import type { FastifyInstance } from "fastify"
 import { z } from "zod"
@@ -708,6 +708,10 @@ export async function publishedAppsRoutes(app: FastifyInstance) {
         replaceableMediaNodeIds,
         exposedListNodeIds: exposedLists,
         snapshotSettings: published.settings as Record<string, unknown> | null,
+        // An app's choice its model's video route refuses is left out of the "up to", stored with the
+        // version and refused on every run of it (lib/app-left-out-choice-refusal.ts). A component's and
+        // the saved settings' refusal still refuses the publish.
+        leaveOutRefusedChoices: publishType === "app",
         // Shown to everyone: a general user's run — several recordings only while Speaker Map is every
         // user's, an `auto` framing source as the even split while Speaker Frames is not (decided 2026-10-20).
         ...usecaseViewerForEveryone(snapshotNodes as EstimateNode[]),
@@ -864,8 +868,9 @@ export async function publishedAppsRoutes(app: FastifyInstance) {
           version,
           snapshot_nodes: snapshotNodes,
           snapshot_edges: edges,
-          // A character definition whose picture is tainted ships without it (the funnel).
-          snapshot_settings: published.settings || {},
+          // A character definition whose picture is tainted ships without it (the funnel). The choices the
+          // listing left out are stored with it (or a stale set a remix carried is dropped).
+          snapshot_settings: withLeftOutChoices(published.settings as Record<string, unknown> | null, listingSplit.leftOutChoices),
           base_estimated_credits: baseEstimatedCredits,
           estimated_credits: estimatedCredits,
           // The listed price holds a metered LLM estimate (shown `≈N`, Task 12 / R47).

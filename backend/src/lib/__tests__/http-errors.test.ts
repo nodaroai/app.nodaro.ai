@@ -668,6 +668,20 @@ describe("image-proxy 400s are not validation-reject reports (W0)", () => {
   })
 })
 
+describe("site-step 400s are not validation-reject reports", () => {
+  it("skips POST /v1/site/step: outside pages can post anything to it", async () => {
+    const app = Fastify()
+    registerInternalErrorSanitizer(app)
+    app.post("/v1/site/step", (async (_req: unknown, reply: { status: (c: number) => { send: (b: unknown) => unknown } }) =>
+      reply.status(400).send({ error: { code: "validation_error", message: "Not a site step" } })) as never)
+    await app.ready()
+    await app.inject({ method: "POST", url: "/v1/site/step", payload: "junk", headers: { "content-type": "text/plain" } })
+    await __flushHttpErrorTelemetry()
+    expect(insertAppReport).not.toHaveBeenCalled()
+    await app.close()
+  })
+})
+
 it("returns the retained video deletion refusal without turning it into a 500", () => {
   const reply = makeReply()
   const req = { log: { error: vi.fn() } } as unknown as FastifyRequest

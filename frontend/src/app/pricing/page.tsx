@@ -24,6 +24,7 @@ import { creditUnits } from "@/lib/credit-units"
 import { formatNumber } from "@/lib/i18n/format"
 import { whenActivated } from "@/lib/prerender"
 import { surfaceBillingSelfServe } from "@/lib/surface-selectors"
+import { createClient } from "@/lib/supabase"
 
 /**
  * Theme-aware pricing page, ported 1:1 from the designer's Pricing mocks
@@ -136,6 +137,16 @@ export default function PricingPage() {
   )
 }
 
+/** The session's access token, or none when there is no session or it cannot be read. */
+async function sessionToken(): Promise<string | undefined> {
+  try {
+    const { data } = await createClient().auth.getSession()
+    return data.session?.access_token ?? undefined
+  } catch {
+    return undefined
+  }
+}
+
 interface PricingPlansProps {
   readonly user: ReturnType<typeof useAuth>["user"]
   readonly authLoading: boolean
@@ -175,6 +186,23 @@ function PricingPlans({
   const changePlanMutation = useChangePlanMutation()
   const { data: creditBalance } = useUserCredits(user?.id)
   const [loadingTopup, setLoadingTopup] = useState(false)
+
+  // The funnel's "pricing opened" step, once per mount and once the page is
+  // shown (a prerendered page that is never shown opened nothing). It carries
+  // the session, so the server also notes the account's own pricing step.
+  // Loaded on demand, like every Cloud-only piece a core page reaches.
+  const pricingOpenSent = useRef(false)
+  const signedIn = Boolean(user)
+  useEffect(() => {
+    if (!hasCredits() || authLoading) return
+    return whenActivated(() => {
+      if (pricingOpenSent.current) return
+      pricingOpenSent.current = true
+      Promise.all([import("@/ee/lib/site-step"), sessionToken()])
+        .then(([{ sendSiteStep }, token]) => sendSiteStep({ mark: "pricing_open", signedIn }, token))
+        .catch(() => {})
+    })
+  }, [authLoading, signedIn])
 
   async function handleLoadCredits(amountUsd: number) {
     if (!user) {

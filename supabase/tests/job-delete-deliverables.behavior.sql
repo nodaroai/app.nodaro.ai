@@ -838,6 +838,7 @@ INSERT INTO not_a_place (tbl, cols, reason) VALUES
   ('journey_events', '{once_key,props}', 'a visit''s analytics event: a step name and its counters'),
   ('pageviews', '{path,title}', 'a visit''s analytics: which page of a Nodaro site was seen'),
   ('visitor_sessions', '{landing_path,utm_content}', 'a visit''s analytics: the landing page and campaign tag'),
+  ('site_step_counts', '{reason}', 'a count of visitor steps: the reason is a slug from a closed vocabulary (or * or empty), never a file address'),
   -- Every other text column whose values are not fixed and whose name is not a
   -- machine value's: what it holds, and why no file of ours is named there.
   ('admin_alerts', '{severity}', 'a setting word'),

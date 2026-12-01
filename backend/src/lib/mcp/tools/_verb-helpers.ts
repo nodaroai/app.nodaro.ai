@@ -197,13 +197,24 @@ export function errorResult(statusCode: number, body: string) {
 const BARE_ERROR_CODE = /^[a-z][a-z0-9_]*$/
 
 /**
- * Our own retryable 503 codes whose message is written by us and carries no
- * internal detail (Trim, Loop and Combine Videos measuring a clip before the
- * charge): the agent gets the message itself — "run it again" — instead of
- * "this model is not available", which would send it to another model or make
- * it give up on a call that only needs repeating.
+ * Our own 503 codes whose message is written by us and carries no internal
+ * detail: the agent gets the message itself instead of "this model is not
+ * available", which would send it to another model or make it give up.
+ *  - Trim, Loop and Combine Videos measuring a clip before the charge
+ *    (retryable: "run it again").
+ *  - A feature the deployment has not switched on (`feature_disabled`),
+ *    saved voices with no room left (`saved_voices_full`) and a plan that
+ *    could not be read just now (`plan_unavailable`): no model is at fault,
+ *    and the sentence says what is.
  */
-const FORWARDED_503_CODES: ReadonlySet<string> = new Set(["probe_timeout", "source_unreachable", "probe_unavailable"])
+const FORWARDED_503_CODES: ReadonlySet<string> = new Set([
+  "probe_timeout",
+  "source_unreachable",
+  "probe_unavailable",
+  "feature_disabled",
+  "saved_voices_full",
+  "plan_unavailable",
+])
 
 function formatRouteError(statusCode: number, body: string): string {
   let code: string | undefined

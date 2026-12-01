@@ -6998,7 +6998,8 @@ export async function POST(request: Request) {
 ### `client.voices`
 
 ElevenLabs voices: the premade catalog, the community Voice Library, the
-signed-in user's existing voice clones (list / delete), their **favorite voices**
+signed-in user's own voices (the designed voices they saved, and their earlier
+voice clones: list / save / delete), their **favorite voices**
 (list / star / unstar), and the **voice changer** —
 one-shot single-voice / multi-speaker recasts plus the interactive Voice
 Changer Pro flow (`analyze` → `recast({ output: "stems" })` → `exportMix`),
@@ -7165,12 +7166,73 @@ const hebrew = facets.languages.find((l) => l.value === "he")?.count ?? 0
 listClones(): Promise<VoiceClone[]>
 ```
 
-List the signed-in user's voice clones (`GET /v1/voice-clones`). Unwraps the
-`{ voiceClones }` envelope to the bare array.
+List the signed-in user's own voices, newest first (`GET /v1/voice-clones`):
+the designed voices they saved (`source: "design"`) and the voices they cloned
+before cloning was retired (`source: "clone"`). Each one's `elevenlabsVoiceId`
+is the voice's ID, for text to speech (with `voiceType: "custom"`), the voice
+changer and Voice Changer Pro. Unwraps the `{ voiceClones }` envelope to the
+bare array. OAuth apps need `assets:read`.
 
 ```ts
-const clones = await client.voices.listClones()
+const voices = await client.voices.listClones()
+const narrator = voices.find((v) => v.name === "Narrator")
+await client.nodes.run("text-to-speech", { text: "Hello", voice: narrator!.elevenlabsVoiceId, voiceType: "custom" })
 ```
+
+#### `saveDesign(input)`
+
+```ts
+saveDesign(input: {
+  jobId: string   // your own completed voices.design() job
+  name: string    // one line, at most 100 characters
+}): Promise<VoiceClone>
+```
+
+Save the result of a Voice Design run as a voice the account can use again
+(`POST /v1/voice-clones/from-design`). The answer's `elevenlabsVoiceId` is the
+saved voice's ID. Until the job is saved, the id on the job itself
+(`output_data.generatedVoiceId`) is a preview handle and is not a voice.
+
+Costs no credits: the run was charged. Saving the same job again answers the
+voice already saved. It rejects with, among others (the
+[API reference](./api-integration.md) lists every answer):
+
+- `403 paid_plan_required` on a free account, where the deployment keeps
+  saving for paying ones (Nodaro Cloud: a subscription, or an account that has
+  bought credits). `savedVoicesStatus()` says so beforehand (`upgradeRequired`).
+- `409 limit_reached` when the account keeps as many saved designed voices as
+  the deployment allows (2 by default). Delete one with `deleteClone(id)`.
+- `409 monthly_limit_reached` when the account has saved as many times as it
+  may in any 30 days (6 by default). Deleting a voice gives no save back; the
+  message says from when the account can save again.
+- `410 preview_expired` when the provider no longer has the preview. Run
+  `design()` again and save the new job.
+- `404 job_not_found` for a job that is not the caller's, and
+  `409 job_not_completed` for a run that has not finished.
+- `503 feature_disabled` where the deployment has not switched saved voices on
+  (ask `savedVoicesStatus()` first), and `503 saved_voices_full` when the
+  deployment has no room for another voice.
+
+OAuth apps need `assets:write`.
+
+```ts
+const { jobId } = await client.voices.design({ text: previewLine, voiceDescription: "a warm, low narrator" })
+// ...poll client.jobs.get(jobId) until it has completed, listen to output_data.audioUrl...
+const voice = await client.voices.saveDesign({ jobId, name: "Narrator" })
+await client.voices.change({ audioUrl, voiceId: voice.elevenlabsVoiceId })
+```
+
+#### `savedVoicesStatus()`
+
+```ts
+savedVoicesStatus(): Promise<{ enabled: boolean; upgradeRequired?: boolean; limit: number; used: number }>
+```
+
+Whether a designed voice can be saved on this deployment (`enabled`), whether
+the account has to leave the free plan first (`upgradeRequired`), how many one
+account may keep (`limit`) and how many this one keeps (`used`): what an app
+reads before it offers a Save action. Read off `GET /v1/voice-clones`; a server
+older than the field answers as one with saving switched off.
 
 #### `createClone(input)` / `createCloneFromFile(input)` — retired
 
@@ -7179,7 +7241,8 @@ client for source compatibility but are `@deprecated`: the routes answer
 `410` with `error.code = "voice_cloning_retired"` and the call rejects with
 that error. Clones created before the retirement still appear in `listClones()`
 and still work as voice ids everywhere a voice is accepted. For a new custom
-voice, use `design(input)` below. The one exception is a one-off clone for a
+voice, design one with `design(input)` below and save it with
+`saveDesign(input)`. The one exception is a one-off clone for a
 single request on Gemini 3.8 Flash (`replica` on `nodes.textToSpeech` and on a
 `voices.textToDialogue` speaker), which is never saved as a voice.
 
@@ -7189,7 +7252,12 @@ single request on Gemini 3.8 Flash (`replica` on `nodes.textToSpeech` and on a
 deleteClone(id: string): Promise<void>
 ```
 
-Delete one of the user's voice clones (`DELETE /v1/voice-clones/:id`).
+Delete one of the user's own voices, a saved designed voice or a clone
+(`DELETE /v1/voice-clones/:id`), by the voice's `id` (not its
+`elevenlabsVoiceId`). The voice is removed at the speech provider too, which
+frees its place in the account's limit (it gives no save back: see
+`saveDesign`). Rejects with `502 provider_error`, removing nothing, when the
+provider could not remove it. OAuth apps need `assets:write`.
 
 ```ts
 await client.voices.deleteClone(cloneId)
@@ -7492,7 +7560,10 @@ design(input: {
 
 Design a brand-new synthetic voice from a text description
 (`POST /v1/voice-design`, ElevenLabs text-to-voice). The completed job carries
-an audio preview and the reusable generated voice id.
+an audio preview (`output_data.audioUrl`). The run alone makes no reusable
+voice: until the job is saved, `output_data.generatedVoiceId` is a preview
+handle that no speech call accepts. To keep the voice, save the job with
+`saveDesign(input)` above.
 
 #### `remix(input)`
 
@@ -11948,6 +12019,7 @@ not two.
 - `VcpAnalysis` / `VcpAnalysisSpeaker` — an analyze result, reshaped for `recast({ analysis })`
 - `VcpExportInput` / `VcpExportTrack` — `exportMix()` input / one mix lane
 - `VoiceDesignInput`, `VoiceRemixInput`, `DubbingInput` — inputs for `design()` / `remix()` / `dub()`
+- `VoiceClone` — one of the account's own voices (`source`: `"design"` for a saved designed voice, `"clone"` for an earlier clone); `VoiceCloneSource`, `SaveDesignedVoiceInput` and `SavedVoicesStatus` — its kinds, `saveDesign()`'s input and `savedVoicesStatus()`'s answer, re-exported from `@nodaro/shared`
 - `DubbingCreateInput` — `dubbing.create()` input (the same type as `DubbingInput`)
 - `DubbingStructure`, `DubbingLanguage`, `DubbingLanguageStatus`, `DubbingSegment`, `DubbingSourceSegment`, `DubbingSpeaker`, `DubbingSpeakerVoice`, `DubbingCapabilities`, `DubbingAddLanguagePrice` — what `dubbing.get()` answers, re-exported from `@nodaro/shared`
 - `DubbingCaptionsOptions`, `DubbingCaptionFormat` — `dubbing.captions()` options

@@ -61,6 +61,7 @@ const JUDGES_NODES_ITSELF: Readonly<Record<string, string>> = {
   "routes/workflows.ts": "the workflow write guards: a saved graph's node types, not a step",
   "routes/voice-design.ts": "Voice Design's own route, which no plugin engine's job calls",
   "routes/voice-remix.ts": "Voice Remix's own route, which no plugin engine's job calls",
+  "lib/saved-voices.ts": "saving a Voice Design result (POST /v1/voice-clones/from-design, GET /v1/voice-clones): withheld where Voice Design is; runs no node, and no plugin engine's job calls it",
   "routes/use-case-run.ts": "a use-case node's run (its graph's nodes are judged at dispatch)",
   "routes/use-case-continue.ts": "a use-case node's continue",
   "lib/use-case/inner-availability.ts": "which inner nodes a use-case run may use",

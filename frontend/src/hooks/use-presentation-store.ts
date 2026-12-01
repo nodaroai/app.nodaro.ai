@@ -10,6 +10,7 @@ import { migrateListLoopNodes } from "@/lib/list-loop-migration"
 import { migrateRetiredImageNodes } from "@/lib/retired-image-node-migration"
 import { migrateRetiredVideoProviders } from "@/lib/retired-video-provider-migration"
 import type { ListedPrice } from "@/lib/run-price"
+import type { LeftOutChoices } from "@nodaro/render-rules"
 import {
   getSharedWorkflow,
   runSharedWorkflow,
@@ -55,6 +56,12 @@ interface PresentationState {
    * length are known (decided 2026-10-07). Null outside an app.
    */
   listedPrice: ListedPrice | null
+  /**
+   * The choices a published app left out at publish (its route refused them): its screens do not offer
+   * them, and its runs are refused when they make one (`@nodaro/render-rules` `app-left-out-choices.ts`).
+   * Null outside an app, and for an app that left none out.
+   */
+  leftOutChoices: LeftOutChoices | null
   presentationSettings: PresentationSettings
 
   // Viewer input overrides (ephemeral, never saved)
@@ -104,6 +111,7 @@ export const usePresentationStore = create<PresentationState>((set, get) => ({
   estimatedCostIsEstimate: false,
   estimatedCostUnpriced: null,
   listedPrice: null,
+  leftOutChoices: null,
   presentationSettings: DEFAULT_PRESENTATION_SETTINGS,
   inputValues: {},
   executionId: null,
@@ -137,6 +145,7 @@ export const usePresentationStore = create<PresentationState>((set, get) => ({
         estimatedCostIsEstimate: data.estimatedCostIsEstimate === true,
         estimatedCostUnpriced: data.estimatedCostUnpriced ? unpricedOf(data.estimatedCostUnpriced) : null,
         listedPrice: null,
+        leftOutChoices: null,
         presentationSettings: data.presentationSettings ?? DEFAULT_PRESENTATION_SETTINGS,
         executionStatus: "idle",
       })

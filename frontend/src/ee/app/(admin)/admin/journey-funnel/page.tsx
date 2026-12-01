@@ -13,6 +13,7 @@ import { DROP_AFTER, DROP_TEXT, growthText, inputDay, rangeOfDays } from "./funn
 import { useDeploymentPayerMode } from "../users/user-admin-helpers"
 import { FunnelFilters, RangeInputs, type FunnelFilterState } from "./funnel-filters"
 import { AccountFunnelSection } from "./account-funnel"
+import { VisitorStepsSection } from "./visitor-funnel"
 
 const DEFAULT_DAYS = 30
 
@@ -95,11 +96,14 @@ export default function AdminJourneyFunnelPage() {
     <div className="p-6 space-y-6 max-w-6xl">
       <h1 className="text-xl font-bold">Where do people stop?</h1>
 
-      <AccountFunnelSection
-        range={range}
-        rangeInputs={<RangeInputs fromDay={state.fromDay} toDay={state.toDay} onChange={(days) => setState({ ...state, ...days })} />}
-      />
+      <RangeInputs fromDay={state.fromDay} toDay={state.toDay} onChange={(days) => setState({ ...state, ...days })} />
       {!range && <p className="text-sm text-destructive">The range must end on or after the day it starts.</p>}
+
+      <VisitorStepsSection days={range ? { fromDay: state.fromDay, toDay: state.toDay } : null} />
+
+      <div className="border-t pt-6">
+        <AccountFunnelSection range={range} />
+      </div>
 
       <section aria-labelledby={consentedId} className="space-y-4 border-t pt-6">
         <div className="flex flex-wrap items-start justify-between gap-3">

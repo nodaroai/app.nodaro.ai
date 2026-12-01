@@ -38,6 +38,7 @@ import { DEFAULT_PRESENTATION_SETTINGS, type PresentationSettings } from "@/hook
 import type { WorkflowNode, WorkflowEdge } from "@/types/nodes"
 import { useRunSlots, AppRunnerLayout, RunsSidebar, ResumeRunDialog, ORIGINAL_SLOT_ID } from "@/components/app-runner"
 import { useT } from "@/lib/i18n"
+import { readLeftOutChoices } from "@nodaro/render-rules"
 
 export default function EmbedPage() {
   const t = useT()
@@ -156,6 +157,8 @@ export default function EmbedPage() {
       estimatedCostIsEstimate: app.estimatedCreditsIsEstimate === true,
       // The Run button lists the app run alone, its Render final part left out (review round F4).
       listedPrice: appRunListedPrice(app),
+      // The choices the app left out at publish: its cards do not offer them.
+      leftOutChoices: readLeftOutChoices(snapshotSettings),
       presentationSettings,
     })
   }, [app])

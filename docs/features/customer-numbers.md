@@ -125,7 +125,7 @@ same calculation, is on the Users page, the Funnel page and Admin → Numbers.
 
 ## The funnel
 
-Admin → Funnel shows where people stop, in two parts, over one range of days.
+Admin → Funnel shows where people stop, in three parts, over one range of days.
 
 **Every account, from sign-up to payment.** The accounts that signed up in the range,
 read from the account records, so nobody is missing for having declined tracking.
@@ -173,7 +173,82 @@ matches the filters (channel, source, campaign, landing page), and how many of t
 signed up, took the free credits, made something, opened checkout and paid. Only
 visitors who allowed tracking are in it, and only since visits started being
 recorded: the page gives that date, and a range that starts earlier shows the same
-numbers. A count of every visitor, without cookies and by visitor-days, is coming.
+numbers.
+
+**Every visitor, without cookies.** The visitors of Nodaro's own sites (the app,
+Tools, the products and the marketing site), whether or not they allowed tracking,
+from production only. Each site's pages send their steps (a visit, a sign-in
+offered, the pricing opened, a service opened or used, a run stopped to ask for a
+sign-in, the run kept through the sign-in started), and each browser is counted
+once a day per step without anything that could name it: no cookie, no account,
+no address is kept (see [counting visits without cookies](../design/cookieless-site-steps.md)).
+So the numbers are of **visitor-days**: one person on one day. A person who comes on
+three days counts three times, and one who switches network or browser in a day
+counts twice.
+
+- **Signed-out visitor-days**: the first bar, every visitor-day that was not signed
+  in. Signed-in visitor-days are on a line of their own, beside the bars.
+- **Reached sign-in**: the signed-out visitor-days offered a sign-in, and why: the
+  log-in or sign-up button, the gift, the site header, an action in a product, the
+  app's own login page. A visitor offered a sign-in on two sites, or for two
+  reasons, counts under each, so the reasons do not add up to the bar.
+  Beside it, **Opened pricing**: the signed-out visitor-days that opened the pricing,
+  with its own "counted since".
+- **Signed up**: the new accounts met at their first signed-in request, and how many
+  of them had been counted as a signed-out visitor that same day. This bar is in
+  accounts, not visitor-days, so it has no rate on the bar before it.
+
+Like the account funnel, only two bars that are both counted over the whole range
+get a rate between them, and a bar counted over part of the range narrows none
+after it.
+
+Each step says from when it is counted: the answer carries the first production day
+of each of its marks, and a step, or a column of the table below, whose mark started
+being counted after the range began says "counted since" that day. One whose mark
+started being counted only after the range's last day says "not counted in this
+range". One whose mark is not counted on production yet says "not counted yet", and
+one whose start could not be read this time says that it is not known.
+
+**Held back by the per-network cap.** One network may bring at most 50 new
+visitor-days a UTC day; a new one past that is not counted. When any were held back,
+the page says how many: "N visitor-days held back by the per-network cap (more than
+50 new visitors from one network in a day)", and, apart, how many of them came from
+pages that said their visitor was signed in without a session. This bounds what a
+script that makes up steps can add; mobile carriers that put many phones behind one
+address, offices and schools can reach it too.
+
+**Each service.** A table of the Tools services visitors used (Create Image, Create
+Video, Create Music, Create Speech, the remake, the dub, Trends): how many signed-out
+visitor-days opened each one, touched it (picked, typed or uploaded something), were
+asked to sign in by it, signed up after being asked, and ran the work kept for them
+through the sign-in. Its last column is how many of the range's new accounts ran it
+within 7 days of signing up, from the account records. Only a service with visitor
+steps has a row: the runs fill in the rows that are there and add none. A Remake's runs
+are counted under Create Video, whose runs they are, and both rows say so. A service
+whose visitors were asked to sign in and none signed up after is flagged, and each
+row names the step that loses the most. A page whose runs carry no origin of its own
+(Apps, Explore) says so in that column instead of a number, and a service id the
+server does not know is counted under "Other". The last column takes sign-ups by UTC
+day, and an account younger than 7 days can still add to it.
+
+**How many allow tracking.** Under the bars, an estimate of the share of visitors who
+allow tracking: the distinct visitor-days that allowed it (from the visits recorded
+with tracking) divided by every visitor-day, signed out and signed in. The two are
+counted apart, so it is only an estimate and can pass 100%. Under 50 visitor-days it
+is not given.
+
+**Where nothing is counted.** A crawler, a request whose address cannot be known, a
+page that is not one of Nodaro's sites, a staging copy's page (`next.`) on
+production, and the places an administrator turned the
+counting off for: `site_steps_off_countries`, an admin setting holding a list of
+two-letter country codes (`"*"` stands for every place). An empty list, or none,
+counts everywhere.
+
+**What the sign-up count can and cannot tell.** A new account is matched to its
+visitor's steps only on the same UTC day, and only from the same network and the
+same browser: an account made on a phone after a visit from a laptop, from another
+network, or after midnight UTC, counts as signed up but not as a counted visitor.
+Each account is matched once, at its first signed-in request in its first day.
 
 While a new range loads, the numbers of the last one stay on the page, dimmed.
 

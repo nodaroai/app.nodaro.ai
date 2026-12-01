@@ -1,40 +1,95 @@
-import type { FastifyInstance, FastifyReply } from "fastify"
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { sendInternalError } from "../lib/http-errors.js"
 import multipart from "@fastify/multipart"
 import { z } from "zod"
-import { config } from "../lib/config.js"
+import { config, savedVoicesPerUser } from "../lib/config.js"
 import { supabase } from "../lib/supabase.js"
-import { ELEVENLABS_BASE_URL } from "../providers/elevenlabs/client.js"
 import { filterVoicesByAllowedGender } from "../lib/voice-policy.js"
+import { requireAppScope } from "../lib/scope-prehandler.js"
+import { rateLimitAddressKey } from "../lib/client-address.js"
+import { formatZodError } from "../lib/zod-error.js"
+import { deleteProviderVoice } from "../providers/elevenlabs/voice-from-preview.js"
+import {
+  SAVED_VOICE_NAME_MAX,
+  providerVoiceIsRecorded,
+  saveDesignedVoice,
+  savedVoicesDeploymentRefusal,
+  savedVoicesPlanRefusal,
+  toVoiceClone,
+  voiceCloneColumns,
+  type VoiceCloneRow,
+} from "../lib/saved-voices.js"
 
 /**
- * Voice clones — LIST / RENAME / DELETE only.
+ * The account's custom voices — LIST / RENAME / DELETE, and SAVE A DESIGNED VOICE.
  *
- * Voice CLONING (creating a new clone from a sample) is retired platform-wide:
- * the two create routes below answer 410 Gone with a stable error code and
- * reserve nothing. They are kept as explicit handlers (rather than deleted)
- * so an old SDK / CLI / MCP client gets an honest, machine-readable answer
- * instead of a bare 404 — and so a multipart POST to `/v1/voice-clones`
- * still reaches the handler (the multipart parser stays registered for that).
+ * Two kinds of voice live in the list (`voice_clones`, `source`):
+ *  - a voice cloned from a recording. Voice CLONING is retired platform-wide:
+ *    the two create routes below answer 410 Gone with a stable error code and
+ *    reserve nothing. They are kept as explicit handlers (rather than deleted)
+ *    so an old SDK / CLI / MCP client gets an honest, machine-readable answer
+ *    instead of a bare 404 — and so a multipart POST to `/v1/voice-clones`
+ *    still reaches the handler (the multipart parser stays registered for
+ *    that). Clones made BEFORE the retirement stay listable, renamable and
+ *    deletable here.
+ *  - a designed voice that was saved (`POST /v1/voice-clones/from-design`,
+ *    lib/saved-voices.ts): a Voice Design run's preview, turned into a voice.
+ *    Offered where the deployment switched it on.
  *
- * Clones users created BEFORE the retirement stay listable, renamable and
- * deletable here, and their `elevenlabs_voice_id` keeps resolving at
- * text-to-speech / voice-changer time. Nothing in the `voice_clones` table
- * is touched by the retirement.
+ * Either kind's `elevenlabs_voice_id` is a voice of the speech provider
+ * account, and is what text to speech and the voice changer take.
+ *
+ * The table is written through these routes only (migration 896: the client
+ * roles hold no write privilege), because a row names a provider voice and
+ * deleting the row deletes that voice. An OAuth app reads the list with
+ * `assets:read` and changes it with `assets:write`, as it does the favorite
+ * voices (routes/voice-favorites.ts).
  */
 
 export const VOICE_CLONING_RETIRED_CODE = "voice_cloning_retired"
 export const VOICE_CLONING_RETIRED_MESSAGE =
   "Voice cloning is no longer offered on Nodaro. Existing clones keep working; " +
-  "to add a new custom voice, use Voice Design (POST /v1/voice-design) or pick a library voice."
+  "for a new custom voice, design one (POST /v1/voice-design) and save it " +
+  "(POST /v1/voice-clones/from-design, where the deployment offers it), or pick a library voice."
 
 const idParams = z.object({
   id: z.string().uuid(),
 })
 
-const renameBody = z.object({
-  name: z.string().min(1).max(200),
+/**
+ * The name a voice is kept under: one line of text. No control character, and
+ * no character that reorders the text around it (the bidirectional overrides
+ * and isolates), which could make a name read as another one in a list.
+ */
+const voiceName = z
+  .string()
+  .trim()
+  .min(1, "name is required")
+  .max(SAVED_VOICE_NAME_MAX, `name must be at most ${SAVED_VOICE_NAME_MAX} characters`)
+  .regex(/^[^\p{Cc}‪-‮⁦-⁩]+$/u, "name must be a single line of text")
+
+const renameBody = z.object({ name: voiceName })
+
+const fromDesignBody = z.object({
+  jobId: z.string().uuid(),
+  name: voiceName,
 })
+
+/**
+ * A first brake on one account saving in a burst, counted per account whatever
+ * credential the request carries (`hook: "preHandler"`: the account is known
+ * by then). The limit that holds is the account's allowance of saves in any 30
+ * days, kept in the database (lib/saved-voices.ts): this one only keeps a loop
+ * from reaching it at full speed.
+ */
+const SAVE_LIMIT = {
+  rateLimit: {
+    max: 6,
+    timeWindow: "1 hour",
+    hook: "preHandler" as const,
+    keyGenerator: (req: FastifyRequest) => (req.userId ? `saved-voice:user:${req.userId}` : `saved-voice:ip:${rateLimitAddressKey(req)}`),
+  },
+}
 
 export async function voiceCloneRoutes(app: FastifyInstance) {
   // Kept so a legacy multipart POST is answered by the 410 handler below
@@ -43,7 +98,7 @@ export async function voiceCloneRoutes(app: FastifyInstance) {
     limits: { fileSize: 1024 },
   })
 
-  app.get("/v1/voice-clones", async (req, reply) => {
+  app.get("/v1/voice-clones", { preHandler: requireAppScope("assets:read") }, async (req, reply) => {
     const userId = req.userId
     if (!userId) {
       return reply.status(401).send({
@@ -53,7 +108,7 @@ export async function voiceCloneRoutes(app: FastifyInstance) {
 
     const { data, error } = await supabase
       .from("voice_clones")
-      .select("id, user_id, name, description, elevenlabs_voice_id, sample_audio_url, preview_url, gender, accent, created_at, updated_at")
+      .select(voiceCloneColumns())
       .eq("user_id", userId)
       .order("created_at", { ascending: false })
 
@@ -61,23 +116,30 @@ export async function voiceCloneRoutes(app: FastifyInstance) {
       return sendInternalError(reply, req, error, "Failed to fetch voice clones")
     }
 
-    // B4c: under a voice lock, list only the clones whose recorded gender is
+    const rows = (data ?? []) as unknown as VoiceCloneRow[]
+    // B4c: under a voice lock, list only the voices whose recorded gender is
     // allowed — the lock refuses any other at use time (lib/voice-gender.ts),
-    // a clone with no recorded gender included. Inert when unrestricted.
-    const voiceClones = filterVoicesByAllowedGender(data ?? []).map((v) => ({
-      id: v.id,
-      name: v.name,
-      description: v.description,
-      elevenlabsVoiceId: v.elevenlabs_voice_id,
-      sampleAudioUrl: v.sample_audio_url,
-      previewUrl: v.preview_url,
-      gender: v.gender,
-      accent: v.accent,
-      createdAt: v.created_at,
-      updatedAt: v.updated_at,
-    }))
+    // one with no recorded gender included. Inert when unrestricted.
+    const voiceClones = filterVoicesByAllowedGender(rows).map(toVoiceClone)
 
-    return { voiceClones }
+    // Whether a designed voice can be saved here, and how much of the account's
+    // room is taken: what an editor needs to offer the action. `enabled` is
+    // every door the deployment closes for everyone (lib/saved-voices.ts), so a
+    // caller is never offered a save that can only be refused; `upgradeRequired`
+    // is the one door the caller can open, by leaving the free plan. `used`
+    // counts every designed voice the account keeps, listed or not.
+    const enabled = (await savedVoicesDeploymentRefusal(userId)) === undefined
+    const upgradeRequired = enabled && (await savedVoicesPlanRefusal(userId))?.code === "paid_plan_required"
+
+    return {
+      voiceClones,
+      savedVoices: {
+        enabled,
+        upgradeRequired,
+        limit: savedVoicesPerUser(),
+        used: rows.filter((row) => row.source === "design").length,
+      },
+    }
   })
 
   // Retired create routes — see the file header. No credit guard, no job row,
@@ -89,7 +151,39 @@ export async function voiceCloneRoutes(app: FastifyInstance) {
   app.post("/v1/voice-clones", retired)
   app.post("/v1/voice-clones/from-url", retired)
 
-  app.patch("/v1/voice-clones/:id", async (req, reply) => {
+  // SAVE A DESIGNED VOICE: the result of the caller's own Voice Design run,
+  // kept under a name as a voice the account can use again. No credits: the run
+  // was charged. Every door (the deployment's switch, its deny of Voice Design,
+  // its voice lock, the account's plan, the job's owner, the account's limits)
+  // is lib/saved-voices.ts.
+  app.post("/v1/voice-clones/from-design", { preHandler: requireAppScope("assets:write"), config: SAVE_LIMIT }, async (req, reply) => {
+    const userId = req.userId
+    if (!userId) {
+      return reply.status(401).send({
+        error: { code: "unauthorized", message: "Authentication required" },
+      })
+    }
+
+    const parsed = fromDesignBody.safeParse(req.body)
+    if (!parsed.success) {
+      return reply.status(400).send({
+        error: { code: "validation_error", ...formatZodError(parsed.error) },
+      })
+    }
+
+    try {
+      const outcome = await saveDesignedVoice({ userId, jobId: parsed.data.jobId, name: parsed.data.name })
+      if (!outcome.ok) {
+        return reply.status(outcome.status).send({ error: { code: outcome.code, message: outcome.message } })
+      }
+      // 201 for a voice saved now, 200 for the one this job was already saved as.
+      return reply.status(outcome.created ? 201 : 200).send(toVoiceClone(outcome.voice))
+    } catch (err) {
+      return sendInternalError(reply, req, err, "Failed to save the voice")
+    }
+  })
+
+  app.patch("/v1/voice-clones/:id", { preHandler: requireAppScope("assets:write") }, async (req, reply) => {
     const userId = req.userId
     if (!userId) {
       return reply.status(401).send({
@@ -124,7 +218,7 @@ export async function voiceCloneRoutes(app: FastifyInstance) {
     return { success: true }
   })
 
-  app.delete("/v1/voice-clones/:id", async (req, reply) => {
+  app.delete("/v1/voice-clones/:id", { preHandler: requireAppScope("assets:write") }, async (req, reply) => {
     const userId = req.userId
     if (!userId) {
       return reply.status(401).send({
@@ -155,14 +249,27 @@ export async function voiceCloneRoutes(app: FastifyInstance) {
       return sendInternalError(reply, req, fetchError, "Failed to delete voice clone")
     }
 
+    // The provider voice first, the row after. A voice left at the provider
+    // with no row keeps one of the account's few voice slots for good, with
+    // nothing left to remove it by: so when the provider cannot remove it now,
+    // the row stays and the caller is told to try again. A voice the provider
+    // no longer has counts as removed. With no provider key there is no
+    // provider voice to remove. A voice another row also names is not this
+    // row's alone to remove: it stays at the provider, and only the row goes.
     if (config.ELEVENLABS_API_KEY && voiceClone.elevenlabs_voice_id) {
+      let namedElsewhere: boolean
       try {
-        await fetch(`${ELEVENLABS_BASE_URL}/v1/voices/${voiceClone.elevenlabs_voice_id}`, {
-          method: "DELETE",
-          headers: { "xi-api-key": config.ELEVENLABS_API_KEY },
+        namedElsewhere = await providerVoiceIsRecorded(voiceClone.elevenlabs_voice_id, paramsParsed.data.id)
+      } catch (err) {
+        return sendInternalError(reply, req, err, "Failed to delete voice clone")
+      }
+      if (namedElsewhere) {
+        req.log.warn({ voiceCloneId: paramsParsed.data.id }, "voice-clones: another row names this provider voice; it is left at the provider")
+      } else if (!(await deleteProviderVoice(voiceClone.elevenlabs_voice_id))) {
+        req.log.warn({ voiceCloneId: paramsParsed.data.id }, "voice-clones: the provider did not remove the voice; the row is kept")
+        return reply.status(502).send({
+          error: { code: "provider_error", message: "The voice could not be deleted right now. Nothing was removed. Try again in a moment." },
         })
-      } catch {
-        // Best-effort: don't block DB delete
       }
     }
 

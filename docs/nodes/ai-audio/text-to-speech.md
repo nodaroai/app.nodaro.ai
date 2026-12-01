@@ -38,7 +38,7 @@ Voice Library voices are verified per model by their creators. The Voice Browser
 
 ### Voice errors
 
-If the selected voice no longer exists on ElevenLabs (e.g. it was removed from the Voice Library or the clone was deleted), the job **fails with a clear error** instead of silently substituting a different voice. The only exception is LLM-originated requests through the MCP `generate_speech` tool, where a hallucinated voice id falls back to the default voice (Rachel) so the agent still gets audio back — unless the request marks the voice as a `library` or `custom` voice (`voice_type`), which fails like any other missing voice.
+If the selected voice no longer exists on ElevenLabs (e.g. it was removed from the Voice Library or the clone was deleted), the job **fails with a clear error** and is refunded, instead of silently substituting a different voice. This holds for a request from the editor, the API and MCP alike: an id that is not a voice (a Voice Design preview id that was never saved, or a made-up one) fails the same way.
 
 ### Settings from apps, agents and imports
 
@@ -181,7 +181,8 @@ Over the REST API and the SDK, `POST /v1/text-to-speech` also takes `outputForma
 - For long narration on a tight budget, try a Gemini model: 3.8 Flash-Lite is the cheapest, 3.8 Flash is the larger 3.8 model, and 3.1 Flash and 2.5 Pro trade a higher price for a speaking style, pace, accent and audio profile. Pick a voice from the model's own list (3.8 groups them by use), and describe the delivery in the style direction rather than with tags it does not take.
 - Keep Stability around 0.5 for a balance between expressiveness and consistency. Push toward 1.0 for narration that needs to sound uniform.
 - When using audio tags with v3, v4 or v4 Turbo, place them inline in the text at the point where the effect should occur (e.g., `"I can't believe it [laughs] that's amazing"`).
-- Custom voices you already own appear under the "My Voices" tab in the Voice Browser; for a new custom voice use [Voice Design](./voice-design.md).
+- Your own voices appear under the "My Voices" tab in the Voice Browser: the designed voices you saved, and voices cloned before cloning was retired. For a new custom voice, design one with [Voice Design](./voice-design.md) and save the result. Over the API, pass a saved voice's ID as `voice` with `voiceType: "custom"`.
+- A voice that does not exist fails the run with a plain sentence saying so, and the run is refunded. An id that came from a Voice Design run is a preview, not a voice: save the designed voice first and use the saved voice's ID.
 - Avoid mixing audio tags into text that will be sent to v2 models -- the tags are stripped automatically, but the resulting text may read awkwardly.
 
 ## Common Use Cases

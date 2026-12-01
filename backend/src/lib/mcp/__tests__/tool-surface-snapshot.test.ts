@@ -2057,6 +2057,16 @@ const REMAKE_LONG_CLIPS_BYTES = 162
 // headroom before it. No tool reaches the per-tool budget.
 const TREND_DELIVERED_SIZES_BYTES = 233
 
+// RAISED by the saved voices tools (decided 2026-12-01): `list_saved_voices` and `save_designed_voice`, two NEW core
+// tools gated by assets:read / assets:write and registered on every edition, so cloud/all and community/all name them
+// and the scope-less sets do not; and by the wording that points the voice tools at them: `voice_design` says the id
+// in its job output is a preview and names the save, and `list_voices`, `generate_speech` and `voice_changer` name
+// the list of the user own voices where they said "cloned". measured by this suite on the same tree before and after:
+// the list 572_307 B, then 574_217 B, 1_910 B more (list_saved_voices 545 and save_designed_voice 1_200; voice_design
+// 82, list_voices 51, voice_changer 30, generate_speech 2), which keeps the headroom the list had. No tool reaches the
+// per-tool budget (generate_speech is 8_026 B).
+const SAVED_VOICES_TOOLS_BYTES = 1_910
+
 export const TOOL_WIRE_BUDGET = {
   perToolBytes: 8_192 + CHARACTER_REFERENCES_BYTES + SEEDANCE_DRAFT_PER_TOOL_BYTES + GENERATE_IMAGE_SUBJECT_PER_TOOL_BYTES + USER_REQUEST_ARG_PER_TOOL_BYTES + GPT_IMAGE_2_6_PER_TOOL_BYTES + GPT_IMAGE_2_6_FORMAT_PER_TOOL_BYTES + MINIMAX_H3_IMAGE_PER_TOOL_BYTES + SEEDREAM_5_5_PER_TOOL_BYTES + FLUX_3_KLEIN_PER_TOOL_BYTES + SEEDANCE_2_5_FLASH_PER_TOOL_BYTES + SEEDANCE_2_5_FLASH_REFERENCE_LIMIT_PER_TOOL_BYTES + OMNI_FLASH_1_2_CHARACTERS_BYTES + VIDEO_REMAKE_PREVIZ_PER_TOOL_BYTES + ROLE_FACE_PER_TOOL_BYTES + FLASH_CHOICES_PER_TOOL_BYTES + REMAKE_INTENT_CHECK_PER_TOOL_BYTES + REMAKE_UPSCALE_CHOICE_PER_TOOL_BYTES + REMAKE_UPSCALE_4K_PER_TOOL_BYTES + REMAKE_PORTION_PER_TOOL_BYTES + REMAKE_SIZES_HERE_PER_TOOL_BYTES + REMAKE_QUALITY_PER_TOOL_BYTES + REMAKE_LONG_CLIPS_PER_TOOL_BYTES,
   totalBytes:
@@ -2316,7 +2326,8 @@ export const TOOL_WIRE_BUDGET = {
     REMAKE_QUALITY_BYTES +
     MAGI_2_BYTES +
     REMAKE_LONG_CLIPS_BYTES +
-    TREND_DELIVERED_SIZES_BYTES,
+    TREND_DELIVERED_SIZES_BYTES +
+    SAVED_VOICES_TOOLS_BYTES,
 }
 
 type ToolDef = { name: string; description?: string }

@@ -250,6 +250,22 @@ export default function LoginPage() {
     }
   }, [authLoading, signedInUserId, billingLane, searchParams, navigate])
 
+  // The funnel's "a sign-in was offered" step (Cloud only), once per mount,
+  // for a visitor known to be signed out, once the page is shown: a
+  // prerendered page that is never shown offered nothing. Loaded on demand,
+  // so no other edition ships the sender.
+  const signInShownSent = useRef(false)
+  useEffect(() => {
+    if (!hasCredits() || authLoading || signedInUserId) return
+    return whenActivated(() => {
+      if (signInShownSent.current) return
+      signInShownSent.current = true
+      import("@/ee/lib/site-step")
+        .then(({ sendSiteStep }) => sendSiteStep({ mark: "signin_shown", reason: "app-login-page", signedIn: false }))
+        .catch(() => {})
+    })
+  }, [authLoading, signedInUserId])
+
   // ?failed=1: the last sign-in did not complete (a cancel at the provider, an
   // expired or replayed sign-in, a return with no session). Said only to a
   // visitor known to be signed out, and not over a new try that is under way:

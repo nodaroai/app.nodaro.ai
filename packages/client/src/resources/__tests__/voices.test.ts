@@ -84,6 +84,41 @@ describe("voices resource", () => {
     expect((fetchMock.mock.calls[0][1] as { method: string }).method).toBe("DELETE")
   })
 
+  it("saveDesign() POSTs the job and the name to /v1/voice-clones/from-design and answers the saved voice", async () => {
+    const saved = {
+      id: "vc3",
+      name: "Narrator",
+      description: "A warm, low narrator",
+      elevenlabsVoiceId: "pNInz6obpgDQGcFmaJgB",
+      sampleAudioUrl: "https://r2/design.mp3",
+      source: "design",
+      createdAt: "2026-12-01T10:00:00Z",
+    }
+    const fetchMock = vi.fn().mockReturnValueOnce(mockOk(saved))
+    const c = make(fetchMock)
+    const out = await c.voices.saveDesign({ jobId: "11111111-2222-4333-8444-555555555555", name: "Narrator" })
+    expect(fetchMock.mock.calls[0][0]).toBe("https://api.example.com/v1/voice-clones/from-design")
+    const init = fetchMock.mock.calls[0][1] as { method: string; body: string }
+    expect(init.method).toBe("POST")
+    expect(JSON.parse(init.body)).toEqual({ jobId: "11111111-2222-4333-8444-555555555555", name: "Narrator" })
+    expect(out).toEqual(saved)
+    expect(out.source).toBe("design")
+  })
+
+  it("savedVoicesStatus() reads savedVoices off GET /v1/voice-clones", async () => {
+    const fetchMock = vi.fn().mockReturnValueOnce(mockOk({ voiceClones: [], savedVoices: { enabled: true, limit: 2, used: 1 } }))
+    const c = make(fetchMock)
+    expect(await c.voices.savedVoicesStatus()).toEqual({ enabled: true, limit: 2, used: 1 })
+    expect(fetchMock.mock.calls[0][0]).toBe("https://api.example.com/v1/voice-clones")
+    expect((fetchMock.mock.calls[0][1] as { method: string }).method).toBe("GET")
+  })
+
+  it("savedVoicesStatus() answers switched off for a server older than the field", async () => {
+    const fetchMock = vi.fn().mockReturnValueOnce(mockOk({ voiceClones: [] }))
+    const c = make(fetchMock)
+    expect(await c.voices.savedVoicesStatus()).toEqual({ enabled: false, limit: 0, used: 0 })
+  })
+
   it("recast() POSTs /v1/voice-changer-pro, forwarding output + analysis (the interactive fast-path)", async () => {
     const fetchMock = vi.fn().mockReturnValueOnce(mockOk({ jobId: "j-recast" }))
     const c = make(fetchMock)

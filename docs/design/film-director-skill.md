@@ -131,7 +131,7 @@ For each character in the script:
 3. Generate angle variants needed by the shot list, drawn from this set of 5: 3/4 left, profile left, profile right, 3/4 right, back. Use `image_to_image` with the main as reference. Only generate the angles that actually appear in the shot list (typically 3–5 per character — don't pre-generate all 5 if the shot list only references 3).
 4. Generate emotion variants needed by the script: neutral, smiling, angry, sad, shocked, determined. Use `image_to_image` with the main as reference. Only generate emotions that appear in the script.
 5. Show all variants. User approves or asks for regenerations.
-6. For characters with dialogue: pick a voice. Either match an ElevenLabs premade voice (Rachel, Roger, Charlie, etc.) or call `voice_design` to create a custom one. Generate a short sample line; play it for the user.
+6. For characters with dialogue: pick a voice. Either match an ElevenLabs premade voice (Rachel, Roger, Charlie, etc.) or call `voice_design` to design a custom one: it returns a sample to play for the user, and `save_designed_voice` then keeps the approved design as a voice with an id of its own (a `voice_design` job's own id is a preview, not a voice).
 
 **Optional — external identity training (provider integration TBD).** *Trigger point: after step 2 (main image approved), before step 3.* If an identity-training integration is enabled for this Nodaro instance (check the user's connected providers), train an identity via the provider's MCP tools (exact endpoints TBD in integration design — see §10 #8) and persist the returned `reference_id` on the character node. Use that `reference_id` as the primary character reference for steps 3–4 and for all downstream scene-image generation (Stage 5). Identity training typically yields 80–90% facial fidelity versus 70–80% for reference-image conditioning alone — worth the extra step for any character that appears in 5+ shots. The fallback when identity training is unavailable or disabled is Nodaro's existing **identity-lock** mechanism (`packages/shared/src/identity-lock.ts`) — natural-language prompt clauses that Nano Banana Pro and GPT Image respect for facial preservation at inference time.
 
@@ -279,7 +279,7 @@ The skill relies on these MCP tools that already exist in Nodaro:
 | 0. Initialize workspace | `create_workflow` |
 | 1. Script | `update_workflow_json` (attach Script display node on approval) |
 | 2. Shot list | `update_workflow_json` (attach shot-list metadata) |
-| 3. Characters | `generate_character`, `image_to_image`, `voice_design` (or premade ElevenLabs voices); `update_workflow_json` for any nodes the generation tools don't auto-attach. **Optional:** external identity-training MCP tools when integration is enabled (specific endpoints TBD — see Stage 3 escape hatch + §10 #8) |
+| 3. Characters | `generate_character`, `image_to_image`, `voice_design` + `save_designed_voice` (or premade ElevenLabs voices); `update_workflow_json` for any nodes the generation tools don't auto-attach. **Optional:** external identity-training MCP tools when integration is enabled (specific endpoints TBD — see Stage 3 escape hatch + §10 #8) |
 | 4. Locations | `generate_location`, `image_to_image`; `update_workflow_json` |
 | 5. Storyboard | `image_to_image` (with character + location refs); `update_workflow_json` |
 | 6. Shot animation | `extract_frame`, `animate_image`; `update_workflow_json` |

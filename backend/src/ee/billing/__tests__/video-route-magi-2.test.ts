@@ -38,6 +38,16 @@ vi.mock("@/lib/supabase.js", () => ({
   },
 }))
 vi.mock("@/lib/ref-video-probe.js", () => ({ probeRefVideoDurations: async (a: { referenceVideoUrls: readonly unknown[] }) => a.referenceVideoUrls.map(() => 3) }))
+/** A frame's measured size, as admission and the send both read it (`probeMagi2FrameAspect`): only PORTRAIT is readable here. */
+const PORTRAIT = "https://cdn.example/portrait.png"
+const probed = vi.hoisted(() => ({ urls: [] as string[] }))
+vi.mock("@/lib/image-source-probe.js", async (orig) => ({
+  ...(await orig<typeof import("../../../lib/image-source-probe.js")>()),
+  probeImageSource: async (url: string) => {
+    probed.urls.push(url)
+    return url === "https://cdn.example/portrait.png" ? { size: { width: 720, height: 1280 } } : {}
+  },
+}))
 
 const { admitRoutedVideo } = await import("../video-route-admission.js")
 const { admissionRouteRequest, seatedLikeTheProvider } = await import("../video-route-request.js")
@@ -81,6 +91,7 @@ beforeEach(() => {
   h.settings = { cost_markup_percent: 10, service_margin_percent: {}, video_route_policy: { ...defaultVideoRoutePolicy(), models: { "magi-2": { route: "alternate" } } } }
   h.job = null
   quoted.length = 0
+  probed.urls.length = 0
   _resetPluginServicesForTests()
   _resetAlternateRoutePricesForTests()
   setPluginServices({
@@ -109,9 +120,9 @@ const admit = (input: Record<string, unknown>, jobType = "image-to-video", price
 }
 
 /** The request the routed send is built from, exactly as `runMagi2` builds it (`framesAsReferences`). */
-function sentRequest(input: { prompt: string; duration: number; aspectRatio?: string; imageUrl?: string; endFrameUrl?: string; referenceImageUrls?: string[]; referenceVideoUrls?: string[]; generateAudio?: boolean }): AltRequest {
+function sentRequest(input: { prompt: string; duration: number; aspectRatio?: string; imageUrl?: string; endFrameUrl?: string; referenceImageUrls?: string[]; referenceVideoUrls?: string[]; generateAudio?: boolean }, frameAspectRatio?: string): AltRequest {
   const { input: body } = buildMagi2Request({
-    prompt: input.prompt, durationSec: input.duration, aspectRatio: input.aspectRatio,
+    prompt: input.prompt, durationSec: input.duration, aspectRatio: input.aspectRatio, frameAspectRatio,
     startFrameUrl: input.imageUrl, endFrameUrl: input.endFrameUrl,
     referenceImageUrls: input.referenceImageUrls, referenceVideoUrls: input.referenceVideoUrls,
     generateAudio: input.generateAudio, framesAsReferences: true,
@@ -201,6 +212,39 @@ describe("MAGI-2 admission is the routed send", () => {
     // No reference video: the listed 5 s row, the same as its hold.
     const plain = { provider: "magi-2", prompt: "p", duration: 5, seed: 7 }
     expect(estimateRoutedNode({ ...magiRun(plain), priceId: "magi-2:5s:1080p", settings: h.settings as never, view: currentRouteView() })).toEqual({ kind: "route", credits: (await admit(plain, "text-to-video"))!.holdCredits })
+  })
+})
+
+describe("MAGI-2 admission asks the shape its send follows", () => {
+  it.each([
+    ["a lone first frame", { imageUrl: PORTRAIT }],
+    ["a first frame delivered as a reference", { imageUrl: PORTRAIT, frameDelivery: "reference" }],
+    ["a frame beside a reference image", { imageUrl: PORTRAIT, referenceImageUrls: [REF] }],
+    ["a lone last frame", { endFrameUrl: PORTRAIT }],
+  ])("%s, no ratio named: asked at the frame's measured shape (9:16), the request the send builds", async (_name, wired) => {
+    const input = { prompt: "she turns and smiles", duration: 5, ...wired }
+    await admit(input)
+    const req = quoted.at(-1)!
+    expect(req.aspectRatio).toBe("9:16")
+    expect(wire(req)).toEqual(wire(sentRequest(input, "9:16")))
+    expect(probed.urls).toEqual([PORTRAIT])
+  })
+
+  it("a named ratio wins, and the frame is not measured", async () => {
+    await admit({ prompt: "p", duration: 5, imageUrl: PORTRAIT, aspectRatio: "1:1", frameDelivery: "reference" })
+    expect(quoted.at(-1)!.aspectRatio).toBe("1:1")
+    expect(probed.urls).toEqual([])
+  })
+
+  it("no frame (references only): the 16:9 default, nothing measured", async () => {
+    await admit({ prompt: "p", duration: 5, referenceImageUrls: [PORTRAIT] }, "text-to-video")
+    expect(quoted.at(-1)!.aspectRatio).toBe("16:9")
+    expect(probed.urls).toEqual([])
+  })
+
+  it("a frame that cannot be measured: the 16:9 default, as the send", async () => {
+    await admit({ prompt: "p", duration: 5, imageUrl: FRAME })
+    expect(quoted.at(-1)!.aspectRatio).toBe("16:9")
   })
 })
 

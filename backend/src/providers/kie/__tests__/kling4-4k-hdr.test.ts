@@ -1,7 +1,8 @@
 // @test-always pure request builder and poll sizing — reads no files
 import { describe, it, expect } from "vitest"
-import { buildKling4Request, kling4PollAttempts, KLING_4_SLOW_RENDER_MARGIN, KLING_4_SLOW_RENDER_SEC_PER_OUTPUT_SEC, type Kling4RequestArgs } from "../kling4.js"
-import { KIE_CREDIT_USD, KLING_4_KEYFRAME_MODEL, KLING_4_REFERENCE_MODEL } from "../models.js"
+import { buildKling4Request, type Kling4RequestArgs } from "../kling4.js"
+import { KIE_CREDIT_USD, KLING_4_KEYFRAME_MODEL, KLING_4_REFERENCE_MODEL, KLING_4_RENDER_BUDGET } from "../models.js"
+import { longRenderPollAttempts } from "../long-render.js"
 import { MAX_POLL_ATTEMPTS_VIDEO, pollDelay } from "../client.js"
 import { kling4CostUsd } from "../kling4-cost.js"
 
@@ -64,7 +65,9 @@ describe("the request body per endpoint", () => {
   })
 })
 
-describe("the poll budget (kling4PollAttempts)", () => {
+describe("the poll budget (its renderBudget, longRenderPollAttempts)", () => {
+  const kling4PollAttempts = (input: Record<string, unknown>, defaultAttempts: number, delay: (a: number) => number) =>
+    longRenderPollAttempts("kling-4", input, defaultAttempts, {}, delay)
   const waitedSec = (attempts: number): number => {
     let ms = 0
     for (let a = 1; a <= attempts; a++) ms += pollDelay(a)
@@ -77,7 +80,7 @@ describe("the poll budget (kling4PollAttempts)", () => {
   })
 
   it("4K or HDR is polled for the slow measure × the margin over the clip's seconds, never below the default", () => {
-    const want = 30 * KLING_4_SLOW_RENDER_SEC_PER_OUTPUT_SEC * KLING_4_SLOW_RENDER_MARGIN
+    const want = 30 * KLING_4_RENDER_BUDGET.secPerOutputSec * KLING_4_RENDER_BUDGET.margin
     for (const input of [{ resolution: "4k", duration: 30 }, { resolution: "1080p", dynamic_range: "hdr", duration: 30 }, { resolution: "4k", dynamic_range: "hdr", duration: 30 }]) {
       const attempts = kling4PollAttempts(input, MAX_POLL_ATTEMPTS_VIDEO, pollDelay)
       expect(attempts).toBeGreaterThan(MAX_POLL_ATTEMPTS_VIDEO)

@@ -71,7 +71,7 @@ describe("the warehouse data map", () => {
     for (const need of ["customer_days", "customer_health", "customer_health_days", "experiment_members", "customer_segments", "weekly_people"]) {
       expect(mapTable(need).personColumn, need).toBe("user_id")
     }
-    for (const need of ["model_days", "checks", "ad_spend", "provider_invoices", "clarity_days", "consent_counts"]) expect(mapTable(need).personColumn, need).toBeNull()
+    for (const need of ["model_days", "checks", "ad_spend", "provider_invoices", "clarity_days", "consent_counts", "site_step_counts"]) expect(mapTable(need).personColumn, need).toBeNull()
   })
 
   it("finds a browser's visits from before there was an account by its random id", () => {
@@ -245,6 +245,9 @@ describe("a row as it is sent", () => {
     // To the person themself, as it was.
     expect(toWarehouseRow(visits, { id: "v", site: "write-to-me.nodaro.ai" }, { creditUnit: { changedAt: null }, names: null, toThemself: true }).site).toBe("write-to-me.nodaro.ai")
     expect(toWarehouseRow(visits, { id: "v", referrer_host: "news.ycombinator.com" }, context).referrer_host).toBe("news.ycombinator.com")
+    // A counts table's every-site total stays one; its sites are told like a visit's.
+    const counted = (site: string) => toWarehouseRow(mapTable("site_step_counts"), { day: "2026-11-01", site }, context).site
+    expect([counted("*"), counted("tools.nodaro.ai"), counted("write-to-me.example.com")]).toEqual(["*", "tools.nodaro.ai", "other"])
     const recorded = (dimension: string, counted_of: string) => toWarehouseRow(mapTable("clarity_days"), { day: "2026-11-01", dimension, counted_of }, context).counted_of
     expect([recorded("page", "app.nodaro.ai/pricing"), recorded("device", "mobile")]).toEqual(["app.nodaro.ai/pricing", "mobile"])
     expect(recorded("page", "app.nodaro.ai/write-to-me")).toMatch(/^app\.nodaro\.ai\/other-[0-9a-f]{8}$/)

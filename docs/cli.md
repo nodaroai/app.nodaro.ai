@@ -446,7 +446,7 @@ nodaro objects approve-main-image <id> --candidate-job-id <jobId> [--expected-up
 nodaro objects recaption <id> [--json]
 
 # Voice — revoice an audio track or a talking video
-nodaro voice list [--clones] [--json]                    # the premade voice catalog (or your clones) — names/ids for --voice / --voices
+nodaro voice list [--clones] [--json]                    # the premade voice catalog (or, with --clones, your own voices: saved designed voices and clones) — names/ids for --voice / --voices
 nodaro voice favorites [--json]                          # your favorite voices, newest first (premade, library or clone) — voice_id for --voice / --voices
 nodaro voice favorite <voiceId> --name <name> --type premade|library|custom [--preview <url>] [--json]
                                                          # star a voice with the name (and https preview) your favorites list shows it by — idempotent
@@ -466,13 +466,16 @@ nodaro voice export --source <videoUrl> --tracks-json <json>|--tracks-file <path
                                                          # render the final video from a mixed track set (Cloud only) — tracks are { url, gain 0-200, muted, kind? } lanes
                                                          # from a `voice recast --output stems` job; the video stream is copied, never re-encoded.
 nodaro voice design --text <line> --description <desc> [--model <id>] [--loudness <-1..1>] [--guidance-scale <0-100>] [--seed <n>] [--quality <n>] [--enhance] [--user-prompt <text>] [--watch] [--poll-interval <ms>] [--json]
-                                                         # design a brand-new synthetic voice from a text description
+                                                         # design a brand-new synthetic voice from a text description — the job is an audio preview, not a voice yet
+nodaro voice save <jobId> --name <name> [--json]         # save a completed `voice design` job as a voice you can use again; prints its voice_id for --voice / --voices.
+                                                         # Free. Where the deployment has saved voices switched on; on Nodaro Cloud, for accounts on a paid plan.
+                                                         # An account keeps a few (2 by default) and can save a few times in any 30 days (6 by default).
 nodaro voice remix --text <text> --description <desc> [--user-prompt <text>] [--watch] [--poll-interval <ms>] [--json]
                                                          # speak a text in a described voice, without cloning
 nodaro voice dub --audio <url> --target-language <code> [--source-language <code>] [--num-speakers <1-20>] [--disable-voice-cloning] [--drop-background-audio] [--watch] [--poll-interval <ms>] [--json]
                                                          # dub into another language while preserving each speaker's voice
-nodaro voice clones list [--json]                        # clones made before cloning was retired
-nodaro voice clones delete <id> [--json]
+nodaro voice clones list [--json]                        # your own voices: the designed voices you saved, and clones made before cloning was retired
+nodaro voice clones delete <id> [--json]                 # delete one (the clone_id column) — frees its place in your saved voices
 
 # Media — ingestion + compositing: social-video import, trim, split into parts, caption burn-in, still-to-video, slideshow, image collage, image overlay, image mask, split into layers, video overlay, save-to-storage, metadata probe
 nodaro media download <url> [--max-height <px>] [--section <a-b>] [--watch] [--json]

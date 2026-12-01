@@ -157,6 +157,29 @@ export const TOPIC_REASON_KEY_BY_CODE: Readonly<Record<string, MessageKey>> = {
   scan_running: "apiErr.reason.topicScanRunning",
 }
 
+/**
+ * Saving a designed voice (`POST /v1/voice-clones/from-design`): its refusals,
+ * several of which carry a code other routes use for something else
+ * (`limit_reached` is also the favorite voices' cap).
+ */
+export const SAVED_VOICE_REASON_KEY_BY_CODE: Readonly<Record<string, MessageKey>> = {
+  limit_reached: "apiErr.reason.savedVoicesLimit",
+  preview_expired: "apiErr.reason.voicePreviewExpired",
+  preview_not_ready: "apiErr.reason.voicePreviewNotReady",
+  saved_voices_full: "apiErr.reason.savedVoicesFull",
+  // Kept for paying accounts where the deployment bills; and the account's saves of the last 30 days.
+  paid_plan_required: "apiErr.reason.savedVoicesPaidPlan",
+  monthly_limit_reached: "apiErr.reason.savedVoicesMonthlyLimit",
+  plan_unavailable: "apiErr.reason.planUnavailable",
+  job_not_found: "apiErr.reason.voiceResultNotSavable",
+  job_not_completed: "apiErr.reason.voiceResultNotSavable",
+  preview_missing: "apiErr.reason.voiceResultNotSavable",
+  not_a_voice_design_job: "apiErr.reason.voiceResultNotSavable",
+  // Withheld by the deployment: Voice Design itself, or any voice it cannot vouch for.
+  node_not_available: "apiErr.reason.unavailableHere",
+  voice_not_available: "apiErr.reason.unavailableHere",
+}
+
 /** The translated reason for a server error code, if the code has a fixed meaning. */
 export function apiErrorReasonKey(code: string | undefined): MessageKey | undefined {
   return code !== undefined && Object.hasOwn(REASON_KEY_BY_CODE, code) ? REASON_KEY_BY_CODE[code] : undefined

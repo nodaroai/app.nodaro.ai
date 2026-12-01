@@ -49,6 +49,28 @@ export function parseUploadFaststartEnabled(value: string | undefined): boolean 
  */
 export const UPLOAD_FASTSTART_MAX_FILE_REMUXES_DEFAULT = 2
 
+/**
+ * How many designed voices one account may keep saved, unless the deployment
+ * sets SAVED_VOICES_PER_USER. Small on purpose: every saved voice takes one
+ * voice slot of the speech-provider account that all of a deployment's users
+ * share.
+ */
+export const SAVED_VOICES_PER_USER_DEFAULT = 2
+
+/**
+ * How many times one account may save a designed voice in any
+ * SAVED_VOICES_PERIOD_DAYS days, unless the deployment sets
+ * SAVED_VOICES_SAVES_PER_30_DAYS. A save adds a voice at the speech provider,
+ * whose account allows only so many additions per billing period, for every
+ * user together; deleting a saved voice frees its place but gives no addition
+ * back. Three times the default of kept voices: room to replace each voice
+ * twice, and far below what a loop of saving and deleting would spend.
+ */
+export const SAVED_VOICES_SAVES_PER_PERIOD_DEFAULT = 6
+
+/** The rolling period the allowance of saves is counted over. */
+export const SAVED_VOICES_PERIOD_DAYS = 30
+
 /** An http(s) URL that is ONLY an origin: no credentials, and no path, query or fragment beyond `/`. */
 function isBareHttpOrigin(value: string): boolean {
   try {
@@ -601,6 +623,41 @@ export const envSchema = z.object({
     .string()
     .optional()
     .transform((v) => v === "true" || v === "1"),
+  /** Saving a Voice Design result as a voice the account can use again
+   *  (POST /v1/voice-clones/from-design, the save_designed_voice MCP tool, the
+   *  editor's Save voice). Default OFF: the route answers 503 feature_disabled
+   *  and the editor offers no Save action. Every saved voice takes one of the
+   *  voice slots of the deployment's speech-provider account, which all users
+   *  share, so it is switched on only where that account has room. Strict
+   *  parsing like MCP_ENABLED. Read through `savedVoicesEnabled()`. */
+  SAVED_VOICES_ENABLED: z
+    .string()
+    .optional()
+    .transform((v) => v === "true" || v === "1"),
+  /** How many designed voices one account may keep saved (decided 2026-12-01:
+   *  2). Voices cloned before cloning was retired do not count. Read through
+   *  `savedVoicesPerUser()`. */
+  SAVED_VOICES_PER_USER: z.preprocess(
+    (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
+    z.coerce.number().int().min(0).max(1000).default(SAVED_VOICES_PER_USER_DEFAULT),
+  ),
+  /** How many times one account may save a designed voice in any 30 days
+   *  (a delete gives no save back): the brake on saving and deleting in a
+   *  loop, which would spend the provider account's voice additions for every
+   *  user. Read through `savedVoiceSavesPerPeriod()`. */
+  SAVED_VOICES_SAVES_PER_30_DAYS: z.preprocess(
+    (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
+    z.coerce.number().int().min(0).max(1000).default(SAVED_VOICES_SAVES_PER_PERIOD_DEFAULT),
+  ),
+  /** The most designed voices the whole deployment keeps saved, across every
+   *  account. Unset = no ceiling of the deployment's own (the provider
+   *  account's is the only one). Set it below the provider account's voice
+   *  slots to keep some free for what else uses them. Read through
+   *  `savedVoicesTotalMax()`. */
+  SAVED_VOICES_TOTAL_MAX: z.preprocess(
+    (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
+    z.coerce.number().int().min(0).max(100000).optional(),
+  ),
   /** Multi-tenant organizations rollout gate (cloud only — see hasOrganizations()).
    *  Default OFF so the feature ships dark and is flipped on deliberately at
    *  launch; the migrations run everywhere regardless. Strict parsing like
@@ -851,6 +908,26 @@ export function uploadFaststartMaxFileRemuxes(): number {
 /** Length-based speech pricing is on for this process (SPEECH_LENGTH_PRICING_ENABLED; default off). */
 export function speechLengthPricingEnabled(): boolean {
   return config.SPEECH_LENGTH_PRICING_ENABLED
+}
+
+/** A designed voice can be saved on this deployment (SAVED_VOICES_ENABLED; default off). */
+export function savedVoicesEnabled(): boolean {
+  return config.SAVED_VOICES_ENABLED
+}
+
+/** How many designed voices one account may keep saved (SAVED_VOICES_PER_USER; default 2). */
+export function savedVoicesPerUser(): number {
+  return config.SAVED_VOICES_PER_USER
+}
+
+/** How many times one account may save a designed voice in any 30 days (SAVED_VOICES_SAVES_PER_30_DAYS; default 6). */
+export function savedVoiceSavesPerPeriod(): number {
+  return config.SAVED_VOICES_SAVES_PER_30_DAYS
+}
+
+/** The deployment's own ceiling of saved designed voices across every account (SAVED_VOICES_TOTAL_MAX), or null for none. */
+export function savedVoicesTotalMax(): number | null {
+  return config.SAVED_VOICES_TOTAL_MAX ?? null
 }
 
 function loadConfig() {

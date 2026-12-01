@@ -7,6 +7,7 @@ import { WELCOME_OFFER_ENABLED_KEY, invalidateWelcomeOfferConfigCache } from "..
 import { invalidateSignupGrantConfigCache } from "../lib/signup-grant-config.js"
 import { emailOffCountriesError, invalidateEmailOptInConfigCache, WELCOME_EMAIL_OFF_COUNTRIES_KEY } from "../lib/email-optin-config.js"
 import { EMAIL_OFF_DEFAULT_COUNTRIES } from "../lib/consent-region.js"
+import { invalidateSiteStepConfigCache, SITE_STEPS_OFF_COUNTRIES_KEY, siteStepOffCountriesError } from "../lib/site-step-config.js"
 import { invalidateNotifyConfigCache } from "../notifications/notify-config.js"
 import {
   ADMIN_MESSAGES_DAILY_LIMIT_KEY,
@@ -270,6 +271,15 @@ export async function adminSettingsRoutes(app: FastifyInstance) {
       }
     }
 
+    // Where the visitor steps of the sites are not counted. A value the reader
+    // cannot take would count everywhere, so a typo is refused here.
+    if (key === SITE_STEPS_OFF_COUNTRIES_KEY) {
+      const problem = siteStepOffCountriesError(value)
+      if (problem) {
+        return reply.status(400).send({ error: { code: "validation_error", message: problem } })
+      }
+    }
+
     if (key === "consent_login_definition") {
       if (value !== "session" && value !== "app_open") {
         return reply.status(400).send({
@@ -446,6 +456,7 @@ export async function adminSettingsRoutes(app: FastifyInstance) {
     invalidateWelcomeOfferConfigCache()
     invalidateSignupGrantConfigCache()
     invalidateEmailOptInConfigCache()
+    invalidateSiteStepConfigCache()
     invalidateNotifyConfigCache()
     invalidateAdminMessageConfigCache()
 

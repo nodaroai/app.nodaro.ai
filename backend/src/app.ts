@@ -238,8 +238,10 @@ import { adminFreeGrantRoutes } from "./ee/routes/admin-free-grants.js"
 import { adminUsersLinkageRoutes } from "./ee/routes/admin-users-linkage.js"
 import { consentRegionRoutes } from "./ee/routes/consent-region.js"
 import { consentCountRoutes } from "./ee/routes/consent-count.js"
+import { siteStepRoutes } from "./ee/routes/site-step.js"
 import { journeyRoutes } from "./ee/routes/journey.js"
 import { adminJourneyRoutes } from "./ee/routes/admin-journey.js"
+import { adminFunnelRoutes } from "./ee/routes/admin-funnel.js"
 import { adminJourneySourcesRoutes } from "./ee/routes/admin-journey-sources.js"
 import { adminConsentCountsRoutes } from "./ee/routes/admin-consent-counts.js"
 import { adminUserDashboardRoutes } from "./ee/routes/admin-user-dashboard.js"
@@ -664,6 +666,10 @@ export async function buildApp() {
   if (hasAdmin()) app.addHook("onResponse", async (req, reply) => recordPresence(req, reply.statusCode))
   // The same note, kept for good: which surfaces each account has used (migration 607).
   if (hasAdmin()) app.addHook("onResponse", async (req, reply) => recordUserSurface(req, reply.statusCode))
+  // A brand-new account's first signed-in request joins its browser's signed-out
+  // steps of that day, as counts only (ee/funnel/join.ts): after the response,
+  // never awaited by it. Cloud only, loaded only there.
+  if (hasCredits()) (await import("./ee/funnel/join.js")).registerNewAccountJoin(app)
   // App-token scopes for routes a private plugin serves (it cannot see the grant).
   registerPluginRouteScopeHook(app)
   // An account's daily allowance of Video Remake's role planning (a free route the engine serves).
@@ -833,6 +839,7 @@ export async function buildApp() {
   await app.register(generateLocationMotionRoutes)
   if (hasAdmin()) await app.register(journeyRoutes)
   if (hasAdmin()) await app.register(adminJourneyRoutes)
+  if (hasAdmin()) await app.register(adminFunnelRoutes)
   if (hasAdmin()) await app.register(adminJourneySourcesRoutes)
   // How the privacy popup was shown and answered, per version (Admin → Site analytics). Cloud only, like the count route it reads.
   if (hasAdmin() && hasCredits()) await app.register(adminConsentCountsRoutes)
@@ -886,6 +893,8 @@ export async function buildApp() {
   if (hasCredits()) await app.register(consentRegionRoutes)
   // How the privacy popup is shown and answered, counted anonymously (public; the shared header sends it).
   if (hasCredits()) await app.register(consentCountRoutes)
+  // The visitor steps of the Nodaro sites, counted once a day without knowing who (public; the sites send them).
+  if (hasCredits()) await app.register(siteStepRoutes)
   // Trends: the public catalog and trend runs (Cast Swap recipes; ee/lib/trends).
   if (hasCredits()) await app.register(trendRoutes)
   // Video Remake: whether people choose a direct run's style per engine (public; the admin's setting).
