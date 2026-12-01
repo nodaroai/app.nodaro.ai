@@ -1,62 +1,67 @@
 /**
- * Seedance 2.5 at 4K: a render far slower than the standard poll ceiling
- * (`MAX_POLL_ATTEMPTS_VIDEO`, about 19 minutes) allows, and the budget it gets
- * instead (decided 2026-11-25), sized the way Kling 4.0's 4K and HDR runs are
- * (`kling4PollAttempts`): a measured rate per output second, times a margin.
+ * The poll budget of a slow KIE video render: a run that may take longer than
+ * the standard poll ceiling (`MAX_POLL_ATTEMPTS_VIDEO`, about 19 minutes) is
+ * polled for its model's measured render rate, times a margin, over the
+ * seconds it renders, never less than the default.
  *
- * A 4 s text-to-video probe at 4K took 222 s to render (2026-11-22), about 56 s
- * per output second; a 30 s render is not measured. A run is polled for
- * {@link SEEDANCE_25_4K_MARGIN} times that over the clip's seconds, never less
- * than the default: a 30 s clip about 56 minutes. It is recorded under the
- * reconcile kind `kie-long-video` (75 minutes), above that and the stored
- * preview's encode, so the reconcile cron never races a live render.
+ * Each model declares its own rate as data, `renderBudget` on its
+ * `KieModelConfig` (models.ts), from a measured render: Seedance 2.5 at 4K,
+ * Kling 4.0 at 4K or in HDR, and MAGI-2 at every size. A model with none keeps
+ * the standard ceiling and the `kie-standard` reconcile kind.
  *
- * MAGI-2 is slow at its one size, 1080p (decided 2026-11-27): a 30 s clip took
- * 22 min 42 s to render on staging, about 46 s per output second, past the
- * standard ceiling. Its budget is sized the same way at every length, and a run
- * whose budget passes the standard ceiling (longer than 12 s) is a long render.
+ * A covered run is recorded under the reconcile kind `kie-long-video` (75
+ * minutes, above the longest budget and the stored preview's encode) as its
+ * budget's `longKind` says, so the reconcile cron never races a live render.
  */
-import { isFourKResolution, maxVideoDurationSec, videoDefaultDurationSec } from "@nodaro/shared/models"
+import {
+  EXPLICIT_4K_ONLY_VIDEO_MODELS,
+  isFourKResolution,
+  maxVideoDurationSec,
+  videoDefaultDurationSec,
+  videoRunsHdr,
+} from "@nodaro/shared/models"
 import { MAX_POLL_ATTEMPTS_VIDEO, pollDelay } from "./poll-delay.js"
+import { KIE_TEXT_TO_VIDEO_MODELS, KIE_VIDEO_MODELS, type KieRenderBudget } from "./models.js"
 
-/** The models whose render at 4K is long. */
-const LONG_AT_4K: ReadonlySet<string> = new Set(["seedance-2-5"])
-
-/** Seconds a Seedance 2.5 4K render took per output second (222 s for 4 s, 2026-11-22). */
-export const SEEDANCE_25_4K_RENDER_SEC_PER_OUTPUT_SEC = 56
-/** The margin over that measure a 4K run is polled for (a 30 s one was not measured). */
-export const SEEDANCE_25_4K_MARGIN = 2
-
-/** Seconds a MAGI-2 render took per output second (30 s in 22 min 42 s on staging, 2026-11-27). */
-export const MAGI_2_RENDER_SEC_PER_OUTPUT_SEC = 46
-/** The margin over that measure a MAGI-2 run is polled for (one long run measured). */
-export const MAGI_2_MARGIN = 2
-
-/** The models slow at every size, by their measured render rate. */
-const SLOW_AT_EVERY_SIZE: Readonly<Record<string, { readonly secPerOutputSec: number; readonly margin: number }>> = {
-  "magi-2": { secPerOutputSec: MAGI_2_RENDER_SEC_PER_OUTPUT_SEC, margin: MAGI_2_MARGIN },
-}
-
-/** The measured render rate a run of `model` at `resolution` is sized on, or undefined for a standard run. */
-function renderRate(model: string | undefined, resolution: unknown): { readonly secPerOutputSec: number; readonly margin: number } | undefined {
+/** The render budget `model` declares (both video maps carry the same one), or undefined. */
+export function kieRenderBudget(model: string | undefined): KieRenderBudget | undefined {
   if (model === undefined) return undefined
-  if (LONG_AT_4K.has(model) && isFourKResolution(resolution)) {
-    return { secPerOutputSec: SEEDANCE_25_4K_RENDER_SEC_PER_OUTPUT_SEC, margin: SEEDANCE_25_4K_MARGIN }
-  }
-  return SLOW_AT_EVERY_SIZE[model]
+  return (Object.hasOwn(KIE_VIDEO_MODELS, model) ? KIE_VIDEO_MODELS[model]?.renderBudget : undefined)
+    ?? (Object.hasOwn(KIE_TEXT_TO_VIDEO_MODELS, model) ? KIE_TEXT_TO_VIDEO_MODELS[model]?.renderBudget : undefined)
 }
 
 /**
- * Whether a KIE video run of `model` at `resolution` (of `duration` seconds) is
- * a long render, recorded under the reconcile kind `kie-long-video`: every
- * Seedance 2.5 run at 4K, and a run of a model slow at every size (MAGI-2)
- * whose budget passes the standard ceiling.
+ * Whether `resolution` is a 4K run of `model`: any 4K spelling for an
+ * explicit-4K-only model (`isFourKResolution`), else `4k` itself.
  */
-export function isLongKieVideoRender(model: string | undefined, resolution: unknown, duration?: unknown): boolean {
-  if (model === undefined) return false
-  if (LONG_AT_4K.has(model) && isFourKResolution(resolution)) return true
-  if (!SLOW_AT_EVERY_SIZE[model]) return false
-  return longRenderPollAttempts(model, { resolution, duration }, MAX_POLL_ATTEMPTS_VIDEO) > MAX_POLL_ATTEMPTS_VIDEO
+function rendersAtFourK(model: string, resolution: unknown): boolean {
+  if (EXPLICIT_4K_ONLY_VIDEO_MODELS.has(model)) return isFourKResolution(resolution)
+  return typeof resolution === "string" && resolution.trim().toLowerCase() === "4k"
+}
+
+/** The budget a run of `model` is sized on: its declared one when the run is one it covers. */
+function coveringBudget(model: string | undefined, resolution: unknown, dynamicRange: unknown): KieRenderBudget | undefined {
+  const budget = kieRenderBudget(model)
+  if (!budget || model === undefined) return undefined
+  const slowAt = budget.slowAt
+  if (!slowAt) return budget
+  if (slowAt.fourK && rendersAtFourK(model, resolution)) return budget
+  if (slowAt.hdr && videoRunsHdr(model, dynamicRange)) return budget
+  return undefined
+}
+
+/**
+ * Whether a KIE video run of `model` at `resolution` (of `duration` seconds,
+ * in `dynamicRange`) is a long render, recorded under the reconcile kind
+ * `kie-long-video`: a run its budget covers, and — for a budget whose
+ * `longKind` is `past-standard-ceiling` — only when that budget passes the
+ * standard ceiling.
+ */
+export function isLongKieVideoRender(model: string | undefined, resolution: unknown, duration?: unknown, dynamicRange?: unknown): boolean {
+  const budget = coveringBudget(model, resolution, dynamicRange)
+  if (!budget || model === undefined) return false
+  if (budget.longKind === "every-covered-run") return true
+  return attemptsFor(model, budget, duration, false, undefined, MAX_POLL_ATTEMPTS_VIDEO, pollDelay) > MAX_POLL_ATTEMPTS_VIDEO
 }
 
 /**
@@ -78,10 +83,28 @@ function budgetSeconds(model: string, duration: unknown, edit: boolean, referenc
   return allKnown ? Math.min(longest, Math.ceil(Math.max(...(known as number[])))) : longest
 }
 
+function attemptsFor(
+  model: string,
+  budget: KieRenderBudget,
+  duration: unknown,
+  edit: boolean,
+  referenceVideoSec: ReadonlyArray<number | null> | undefined,
+  defaultAttempts: number,
+  pollDelayMs: (attempt: number) => number,
+): number {
+  const seconds = budgetSeconds(model, duration, edit, referenceVideoSec)
+  const budgetMs = seconds * budget.secPerOutputSec * budget.margin * 1000
+  let attempts = 0
+  for (let waited = 0; waited < budgetMs; ) waited += pollDelayMs(++attempts)
+  return Math.max(defaultAttempts, attempts)
+}
+
 /**
- * How many times a long-rendering task is polled: the default for a standard
- * run; for Seedance 2.5 at 4K and for MAGI-2 the measured rate × the margin
- * over the seconds it renders (`budgetSeconds`), never less than the default.
+ * How many times a KIE video task of `model` is polled, from its request body
+ * (`input`: its `resolution`, `dynamic_range` and `duration`): the default for
+ * a run its model's budget does not cover; for a covered run the measured rate
+ * × the margin over the seconds it renders (`budgetSeconds`), never less than
+ * the default.
  */
 export function longRenderPollAttempts(
   model: string,
@@ -90,13 +113,9 @@ export function longRenderPollAttempts(
   context: { readonly referenceVideoSec?: ReadonlyArray<number | null>; readonly edit?: boolean } = {},
   pollDelayMs: (attempt: number) => number = pollDelay,
 ): number {
-  const rate = renderRate(model, input.resolution)
-  if (!rate) return defaultAttempts
+  const budget = coveringBudget(model, input.resolution, input.dynamic_range)
+  if (!budget) return defaultAttempts
   // The declared edit task type is the edit lane's (`omni_reference_task_type`, the wire key `seedance-edit-mode.ts` names).
   const edit = context.edit === true || input.omni_reference_task_type === "edit"
-  const seconds = budgetSeconds(model, input.duration, edit, context.referenceVideoSec)
-  const budgetMs = seconds * rate.secPerOutputSec * rate.margin * 1000
-  let attempts = 0
-  for (let waited = 0; waited < budgetMs; ) waited += pollDelayMs(++attempts)
-  return Math.max(defaultAttempts, attempts)
+  return attemptsFor(model, budget, input.duration, edit, context.referenceVideoSec, defaultAttempts, pollDelayMs)
 }

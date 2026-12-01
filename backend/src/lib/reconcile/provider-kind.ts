@@ -4,7 +4,7 @@
  * router) to the corresponding `ProviderKind` so `makeOnTaskCreated`
  * persists the right kind on the job row.
  */
-import { isKling4Provider, isVeoProvider, normalizeKling4Resolution, videoRunsHdr } from "@nodaro/shared/models"
+import { isVeoProvider } from "@nodaro/shared/models"
 import { REPLICATE_IMAGE_EDIT_MODEL_IDS, REPLICATE_IMAGE_MODEL_IDS } from "../../providers/replicate/image.js"
 import { isLongKieVideoRender } from "../../providers/kie/long-render.js"
 import type { ProviderKind } from "./types.js"
@@ -48,20 +48,16 @@ const VIDEO_REPLICATE_MODELS: ReadonlySet<string> = new Set([
 ])
 
 /**
- * `run`: the run's resolution and dynamic range, where the kind depends on
- * them — a Kling 4.0 run at 4K or in HDR renders far slower (polled up to ~45
- * min, `kling4PollAttempts`), so it is `kie-long-video`, whose threshold is past
- * that; at 720p / 1080p SDR it stays `kie-standard`. A Seedance 2.5 run at 4K
- * (decided 2026-11-25) is a long render too (`longRenderPollAttempts`, about
- * 56 min for a 30 s clip), and so `kie-long-video` as well. So is a MAGI-2 run
- * longer than 12 s (`duration`: its budget passes the standard ceiling).
+ * `run`: the run's resolution, dynamic range and length, where the kind
+ * depends on them — a run its model's measured render budget covers
+ * (`renderBudget` on the KIE model config, long-render.ts) is polled past the
+ * standard ceiling, so it is `kie-long-video`, whose threshold is past that
+ * budget: Kling 4.0 at 4K or in HDR (up to ~45 min), Seedance 2.5 at 4K (about
+ * 56 min for a 30 s clip), and a MAGI-2 run longer than 12 s. Every other run
+ * keeps its model's own kind.
  */
 export function providerKindForVideoModel(model: string, run?: { resolution?: unknown; dynamicRange?: unknown; duration?: unknown }): ProviderKind {
-  if (run && isLongKieVideoRender(model, run.resolution, run.duration)) return "kie-long-video"
-  if (isKling4Provider(model) && run) {
-    const res = typeof run.resolution === "string" ? run.resolution : undefined
-    if (normalizeKling4Resolution(res) === "4k" || videoRunsHdr(model, run.dynamicRange)) return "kie-long-video"
-  }
+  if (run && isLongKieVideoRender(model, run.resolution, run.duration, run.dynamicRange)) return "kie-long-video"
   if (isVeoProvider(model)) return "kie-veo"
   if (model === "kling-3.0") return "kie-kling3"
   if (model === "runway-kie") return "kie-runway"

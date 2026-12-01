@@ -30,7 +30,8 @@ export const PROVIDER_KIND_VALUES = [
   "kie-lip-sync",
   // A Kling 4.0 run at 4K or in HDR (decided 2026-11-22): the standard
   // `/api/v1/jobs/recordInfo` task, polled up to ~45 min by its worker
-  // (`kling4PollAttempts`), so its own kind with a threshold past that budget.
+  // (its `renderBudget`, long-render.ts), so its own kind with a threshold past
+  // that budget. Every run a model's render budget records as long shares it.
   "kie-long-video",
   "kie-llm",
   "replicate-prediction",
@@ -123,7 +124,7 @@ export const STALE_THRESHOLD_MS: Record<ProviderKind, number> = {
   "kie-seedance-draft":       20 * MIN,
   "kie-lip-sync":             75 * MIN,
   // 75 min, as `kie-lip-sync`: past everything a live worker does for a 30 s
-  // 4K HDR Kling 4.0 run — the poll (~45 min, `kling4PollAttempts`), a precise
+  // 4K HDR Kling 4.0 run — the poll (~45 min, `longRenderPollAttempts`), a precise
   // loop cut's 10-bit encode (≤ 15 min, `loopCutTimeoutMs`), the audio-track
   // merge (a stream copy, about a minute), the stored preview's encode (≤ 10
   // min for 30 s of 4K, `previewTimeoutMs`) and the uploads — so the cron never

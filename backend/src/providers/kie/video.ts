@@ -43,7 +43,7 @@ import { SEEDANCE_2_DEFAULT_ASPECT, resolveCatalogAspect } from "../../lib/seeda
 import { deriveKieEgressDimensions } from "./egress-dimensions.js"
 import { resolveOmniCharacterIds, forgetOmniCharacters, isInvalidOmniCharacterError, isInvalidOmniAudioError } from "./omni-character.js"
 import { kling3Generate } from "./kling3-client.js"
-import { buildKling4Request, kling4PollAttempts } from "./kling4.js"
+import { buildKling4Request } from "./kling4.js"
 import { buildGrokVideo15Request } from "./grok-video-15.js"
 import { buildPixverseV6MaxRequest } from "./pixverse-v6-max.js"
 import { buildLtx25AudioRequest, buildLtx25Request } from "./ltx-2-5.js"
@@ -370,9 +370,14 @@ async function defaultRouteSendOpts(provider: string, reconcileOpts: ReconcileOp
   return upstreamOpts
 }
 
-/** The poll budget of a run: the long one for a long render (Seedance 2.5 at 4K, `long-render.ts`). */
+/** The poll budget of a run: its model's render budget when it declares one and covers the run (`long-render.ts`), else the standard ceiling. */
 function videoTaskAttemptBudget(provider: string, input: Record<string, unknown>, options: ProviderOptions | undefined, edit = false): number {
   return longRenderPollAttempts(provider, input, MAX_POLL_ATTEMPTS_VIDEO, { referenceVideoSec: options?.referenceVideoDurationsSec, edit })
+}
+
+/** The poll budget of a bespoke runner's send (the same rule, with no edit context). */
+function kieVideoPollAttempts(modelKey: string, input: Record<string, unknown>): number {
+  return longRenderPollAttempts(modelKey, input, MAX_POLL_ATTEMPTS_VIDEO)
 }
 
 async function runVideoTaskWithSeedanceEditRetry(
@@ -1596,7 +1601,7 @@ async function runGeminiOmni(
   const submitGemini = (geminiInput: Record<string, unknown>) => {
     console.log(`[KIE.ai] ${logLabel} input:`, JSON.stringify(geminiInput, null, 2))
     return runKieTask(
-      modelConfig.model, geminiInput, MAX_POLL_ATTEMPTS_VIDEO, options?.onProgress,
+      modelConfig.model, geminiInput, kieVideoPollAttempts(modelKey, geminiInput), options?.onProgress,
       { ...reconcileOpts, modelKey, dimensions: { ...reconcileOpts?.dimensions, ...deriveKieEgressDimensions(geminiInput) } },
     )
   }
@@ -1703,7 +1708,7 @@ async function runGeminiOmni12(
   const submit = (body: Record<string, unknown>) => {
     console.log(`[KIE.ai] ${logLabel} (${mode}) input:`, JSON.stringify(body, null, 2))
     return runKieTask(
-      modelConfig.model, body, MAX_POLL_ATTEMPTS_VIDEO, options?.onProgress,
+      modelConfig.model, body, kieVideoPollAttempts(modelKey, body), options?.onProgress,
       { ...reconcileOpts, modelKey, dimensions: { ...reconcileOpts?.dimensions, ...deriveKieEgressDimensions(body) } },
     )
   }
@@ -1878,7 +1883,7 @@ async function runWan3(
 
   console.log(`[KIE.ai] ${logLabel} input:`, JSON.stringify(input, null, 2))
   const { resultJson, taskId, providerMs } = await runKieTask(
-    modelConfig.model, input, MAX_POLL_ATTEMPTS_VIDEO, options?.onProgress,
+    modelConfig.model, input, kieVideoPollAttempts(modelKey, input), options?.onProgress,
     { ...reconcileOpts, modelKey, dimensions: { ...reconcileOpts?.dimensions, ...deriveKieEgressDimensions(input) } },
   )
   const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
@@ -2007,7 +2012,7 @@ async function runViduQ4(
 
   console.log(`[KIE.ai] ${logLabel} (${taskModel}) input:`, JSON.stringify(input, null, 2))
   const { resultJson, taskId, providerMs } = await runKieTask(
-    taskModel, input, MAX_POLL_ATTEMPTS_VIDEO, options?.onProgress,
+    taskModel, input, kieVideoPollAttempts(modelKey, input), options?.onProgress,
     { ...reconcileOpts, modelKey, dimensions: { ...reconcileOpts?.dimensions, ...deriveKieEgressDimensions(input) } },
   )
   const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
@@ -2138,8 +2143,8 @@ async function runKling4(
 
   console.log(`[KIE.ai] ${logLabel} (${model}) input:`, JSON.stringify(input, null, 2))
   const { resultJson, taskId, providerMs } = await runKieTask(
-    // 4K and HDR render slower: polled longer (kling4PollAttempts).
-    model, input, kling4PollAttempts(input, MAX_POLL_ATTEMPTS_VIDEO), options?.onProgress,
+    // 4K and HDR render slower: polled for the model's render budget (long-render.ts).
+    model, input, kieVideoPollAttempts(modelKey, input), options?.onProgress,
     { ...reconcileOpts, modelKey, dimensions: { ...reconcileOpts?.dimensions, ...deriveKieEgressDimensions(input), ...videoInputOverride } },
   )
   const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
@@ -2254,7 +2259,7 @@ async function runGrokVideo15(
 
   console.log(`[KIE.ai] ${logLabel} (${modelConfig.model}) input:`, JSON.stringify(input, null, 2))
   const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
-    modelConfig.model, input, MAX_POLL_ATTEMPTS_VIDEO, options?.onProgress,
+    modelConfig.model, input, kieVideoPollAttempts(modelKey, input), options?.onProgress,
     { ...reconcileOpts, modelKey, dimensions: { ...reconcileOpts?.dimensions, ...deriveKieEgressDimensions(input) } },
   )
   const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
@@ -2341,7 +2346,7 @@ async function runPixverseV6Max(
   // the shared reader leaves alone (on an image lane `quality` is not a size).
   const dimensions = { ...deriveKieEgressDimensions(input), resolution: quality }
   const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
-    model, input, MAX_POLL_ATTEMPTS_VIDEO, options?.onProgress,
+    model, input, kieVideoPollAttempts(modelKey, input), options?.onProgress,
     { ...reconcileOpts, modelKey, dimensions: { ...reconcileOpts?.dimensions, ...dimensions } },
   )
   const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
@@ -2453,7 +2458,7 @@ async function runLtx25(
   console.log(`[KIE.ai] ${logLabel} (${model}) input:`, JSON.stringify(input, null, 2))
   const dimensions = { ...deriveKieEgressDimensions(input), resolution }
   const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
-    model, input, MAX_POLL_ATTEMPTS_VIDEO, options?.onProgress,
+    model, input, kieVideoPollAttempts(modelKey, input), options?.onProgress,
     { ...reconcileOpts, modelKey, dimensions: { ...reconcileOpts?.dimensions, ...dimensions } },
   )
   const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
@@ -2618,7 +2623,7 @@ async function runMagi2(
   const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts)
   // A long clip renders past the standard poll ceiling: polled for its length (long-render.ts).
   const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
-    model, input, longRenderPollAttempts(modelKey, input, MAX_POLL_ATTEMPTS_VIDEO), options?.onProgress,
+    model, input, kieVideoPollAttempts(modelKey, input), options?.onProgress,
     { ...upstreamOpts, modelKey, dimensions: { ...upstreamOpts.dimensions, ...deriveKieEgressDimensions(input) } },
   )
   const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl

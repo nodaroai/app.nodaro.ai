@@ -23,7 +23,14 @@ Base URL: `https://api.kie.ai`, Auth: `Bearer KIE_API_KEY`
 
 ### Polling
 - Exponential backoff via `pollDelay()`: 2s for first 5 attempts, ramps to 10s cap
-- Standard models: 60 attempts (~5 min). Video: 90 attempts (~10 min)
+- Standard models: 120 attempts (`MAX_POLL_ATTEMPTS`, ~15 min). Video: 120 attempts (`MAX_POLL_ATTEMPTS_VIDEO`, ~19 min)
+- **A slow video model declares its own poll budget as data** (`renderBudget` on its
+  `KieModelConfig`, the same one in both video maps): a measured render rate per output
+  second, a margin, the runs it covers (`slowAt`: every run, or 4K and/or HDR) and which
+  covered runs are recorded as `kie-long-video` (`longKind`). `longRenderPollAttempts` /
+  `isLongKieVideoRender` (long-render.ts) read it for every image- and text-to-video send
+  and the reconcile kind. Declare it only from a measured render (`measured`). Today:
+  Seedance 2.5 at 4K, Kling 4.0 at 4K / HDR, MAGI-2; every other model keeps the default.
 - 10s timeout per poll request; 30s timeout for task creation
 
 ### A task KIE times out is sent once more
@@ -570,8 +577,8 @@ registered in BOTH model maps under that id. The pure `buildMagi2Request`
   request names no aspect ratio follows its wired frame (the runner measures
   the frame, `magi2FrameAspect`; unmeasurable → 16:9; decided 2026-11-27).
 - **Slow at 1080p:** a 30 s clip took 22 min 42 s to render on staging (about
-  46 s per output second), past the standard ~19-min poll ceiling. The runner
-  polls for 2 × that rate over the clip's seconds (`longRenderPollAttempts`,
+  46 s per output second), past the standard ~19-min poll ceiling. Its
+  `renderBudget` polls for 2 × that rate over the clip's seconds (`longRenderPollAttempts`,
   long-render.ts), and a run longer than 12 s is recorded as `kie-long-video`
   (75 min) so the reconcile cron does not poll a live render (decided 2026-11-27). A prompt with only
   reference audio is a valid request. A first frame and no references →
@@ -672,7 +679,7 @@ afterwards (300-65536 px per side, aspect 0.4-2.5, our 2048 px cap).
   the quotes and estimates) and kept by the reference-video settle
   (`measureSeedance2Settle`'s required `dynamicRange`). Flash has no HDR.
 - **4K / HDR render slowly** (KIE: 5 s ≈ 164 s at 4K, 156 s at 1080p HDR, 226 s
-  at 4K HDR): `kling4PollAttempts` polls 2 × 45 s per output second (≈45 min
+  at 4K HDR): its `renderBudget` polls 2 × 45 s per output second (≈45 min
   for 30 s) instead of the ~19 min default. A task KIE cannot deliver at that
   spec fails (no fallback) and refunds like any KIE failure.
 - **Names are the whole risk.** KIE refuses a prompt that mentions a material
@@ -993,7 +1000,7 @@ builds an allow-listed body:
   `resolveSeedanceTaskType` forces it for a declared `extend`. A 4K HEVC 10-bit
   source is taken as it is. Extend Video offers 4K only for a source whose short
   side is 2160 or more (`seedanceExtend4kSourceProblem`, @nodaro/render-rules).
-- **Slow**: 4 s took 222 s. `longRenderPollAttempts` (long-render.ts) polls 2 ×
+- **Slow**: 4 s took 222 s. Its `renderBudget` (read by long-render.ts) polls 2 ×
   56 s per output second (≈56 min for 30 s), and the run is kind `kie-long-video`
   (75 min), shared with Kling 4.0's 4K / HDR runs.
 - **Only an explicit 4K is 4K** on this model (`4k`, `2160p` or `UHD`, any case, read as `4k` by `explicitFourKOf`; `EXPLICIT_4K_ONLY_VIDEO_MODELS`,

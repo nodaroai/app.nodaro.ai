@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { isLongKieVideoRender, longRenderPollAttempts, MAGI_2_MARGIN, MAGI_2_RENDER_SEC_PER_OUTPUT_SEC } from "../long-render.js"
+import { isLongKieVideoRender, longRenderPollAttempts } from "../long-render.js"
 import { MAX_POLL_ATTEMPTS_VIDEO, pollDelay } from "../poll-delay.js"
 import { providerKindForVideoModel } from "../../../lib/reconcile/provider-kind.js"
 import { STALE_THRESHOLD_MS } from "../../../lib/reconcile/types.js"
@@ -23,6 +23,7 @@ import {
   KIE_VIDEO_MODELS,
   MAGI_2_IMAGE_TO_VIDEO_MODEL,
   MAGI_2_REFERENCE_TO_VIDEO_MODEL,
+  MAGI_2_RENDER_BUDGET,
   MAGI_2_TEXT_TO_VIDEO_MODEL,
 } from "../models.js"
 
@@ -173,7 +174,7 @@ describe("MAGI-2 request bodies (magi-2.ts)", () => {
 
 describe("MAGI-2 render budget", () => {
   const waitedMs = (attempts: number) => Array.from({ length: attempts }, (_, i) => pollDelay(i + 1)).reduce((a, b) => a + b, 0)
-  const neededMs = (seconds: number) => seconds * MAGI_2_RENDER_SEC_PER_OUTPUT_SEC * MAGI_2_MARGIN * 1000
+  const neededMs = (seconds: number) => seconds * MAGI_2_RENDER_BUDGET.secPerOutputSec * MAGI_2_RENDER_BUDGET.margin * 1000
 
   it("a short clip keeps the standard budget and kind", () => {
     for (const duration of [4, 5, 12]) {

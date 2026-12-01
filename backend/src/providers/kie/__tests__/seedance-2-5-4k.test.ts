@@ -2,9 +2,9 @@ import { describe, it, expect } from "vitest"
 import { resolveSeedanceTaskType } from "@nodaro/shared/models"
 import { seedanceExtend4kSourceProblem, seedanceExtendOfferedResolutions, SEEDANCE_EXTEND_4K_MIN_SHORT_SIDE } from "@nodaro/render-rules"
 import { applySeedance2Params } from "../video.js"
-import { KIE_VIDEO_MODELS, KIE_TEXT_TO_VIDEO_MODELS, KIE_CREDIT_USD } from "../models.js"
+import { KIE_VIDEO_MODELS, KIE_TEXT_TO_VIDEO_MODELS, KIE_CREDIT_USD, SEEDANCE_2_5_RENDER_BUDGET } from "../models.js"
 import { SEEDANCE_25_KIE_CREDITS_PER_SEC, seedance25CostUsd } from "../seedance-cost.js"
-import { isLongKieVideoRender, longRenderPollAttempts, SEEDANCE_25_4K_MARGIN, SEEDANCE_25_4K_RENDER_SEC_PER_OUTPUT_SEC } from "../long-render.js"
+import { isLongKieVideoRender, longRenderPollAttempts } from "../long-render.js"
 import { MAX_POLL_ATTEMPTS_VIDEO } from "../client.js"
 import { pollDelay } from "../poll-delay.js"
 import { providerKindForVideoModel } from "../../../lib/reconcile/provider-kind.js"
@@ -125,8 +125,8 @@ describe("Seedance 2.5 4K render budget", () => {
   it("polls a 4K run for twice its measured render rate over its seconds, never less than the default", () => {
     const waitedMs = (attempts: number) => Array.from({ length: attempts }, (_, i) => pollDelay(i + 1)).reduce((a, b) => a + b, 0)
     const thirty = longRenderPollAttempts(ID, { resolution: "4k", duration: 30 }, MAX_POLL_ATTEMPTS_VIDEO)
-    expect(waitedMs(thirty)).toBeGreaterThanOrEqual(30 * SEEDANCE_25_4K_RENDER_SEC_PER_OUTPUT_SEC * SEEDANCE_25_4K_MARGIN * 1000)
-    expect(waitedMs(thirty - 1)).toBeLessThan(30 * SEEDANCE_25_4K_RENDER_SEC_PER_OUTPUT_SEC * SEEDANCE_25_4K_MARGIN * 1000)
+    expect(waitedMs(thirty)).toBeGreaterThanOrEqual(30 * SEEDANCE_2_5_RENDER_BUDGET.secPerOutputSec * SEEDANCE_2_5_RENDER_BUDGET.margin * 1000)
+    expect(waitedMs(thirty - 1)).toBeLessThan(30 * SEEDANCE_2_5_RENDER_BUDGET.secPerOutputSec * SEEDANCE_2_5_RENDER_BUDGET.margin * 1000)
     // The 4 s probe (222 s) fits inside a 4 s run's budget, which is the default's floor.
     expect(waitedMs(longRenderPollAttempts(ID, { resolution: "4k", duration: 4 }, MAX_POLL_ATTEMPTS_VIDEO))).toBeGreaterThan(222_000)
     expect(longRenderPollAttempts(ID, { resolution: "4k", duration: 4 }, MAX_POLL_ATTEMPTS_VIDEO)).toBe(MAX_POLL_ATTEMPTS_VIDEO)
@@ -158,7 +158,7 @@ describe("Seedance 2.5 4K render budget", () => {
     expect(providerKindForVideoModel("seedance-2", { resolution: "4k" })).toBe("kie-standard")
     expect(KIE_RECOVER_KINDS.has("kie-long-video")).toBe(true)
     expect(isAsyncKind("kie-long-video")).toBe(true)
-    const thirtySecondPollMs = 30 * SEEDANCE_25_4K_RENDER_SEC_PER_OUTPUT_SEC * SEEDANCE_25_4K_MARGIN * 1000
+    const thirtySecondPollMs = 30 * SEEDANCE_2_5_RENDER_BUDGET.secPerOutputSec * SEEDANCE_2_5_RENDER_BUDGET.margin * 1000
     expect(STALE_THRESHOLD_MS["kie-long-video"]).toBeGreaterThan(thirtySecondPollMs)
   })
 })
