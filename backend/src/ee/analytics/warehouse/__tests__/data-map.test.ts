@@ -71,7 +71,7 @@ describe("the warehouse data map", () => {
     for (const need of ["customer_days", "customer_health", "customer_health_days", "experiment_members", "customer_segments", "weekly_people"]) {
       expect(mapTable(need).personColumn, need).toBe("user_id")
     }
-    for (const need of ["model_days", "checks", "ad_spend", "provider_invoices", "clarity_days"]) expect(mapTable(need).personColumn, need).toBeNull()
+    for (const need of ["model_days", "checks", "ad_spend", "provider_invoices", "clarity_days", "consent_counts"]) expect(mapTable(need).personColumn, need).toBeNull()
   })
 
   it("finds a browser's visits from before there was an account by its random id", () => {

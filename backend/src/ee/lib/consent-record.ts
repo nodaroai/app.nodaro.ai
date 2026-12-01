@@ -236,13 +236,21 @@ export async function recordConsentOptOut(
   )
 }
 
-/** Record a signed-in person's choice on measurement cookies. */
+/**
+ * Record a signed-in person's choice on measurement cookies.
+ *
+ * For this kind `consent_version` is the privacy popup's version (its
+ * wording) the choice was made in, and null when it was made anywhere else
+ * (the privacy choices opened from a menu): every choice writes it, so an
+ * earlier popup's version never stands for a later choice.
+ */
 export async function recordMeasurementConsent(
   userId: string,
   granted: boolean,
   sourceApp: string | null,
   locale: LocaleId | null,
   log: FastifyBaseLogger,
+  version: number | null = null,
 ): Promise<{ error: string | null }> {
   const nowIso = new Date().toISOString()
   return upsertConsentRow(
@@ -253,6 +261,7 @@ export async function recordMeasurementConsent(
       updated_at: nowIso,
       source_app: sourceApp,
       locale,
+      consent_version: version,
       loops_dirty: false,
       ...(granted ? { granted_at: nowIso, withdrawn_at: null } : { withdrawn_at: nowIso }),
     },

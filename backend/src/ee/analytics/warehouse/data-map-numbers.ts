@@ -225,6 +225,23 @@ const clarityDays = ofNobody({
   ],
 })
 
+const consentCounts = ofNobody({
+  name: "consent_counts",
+  source: "consent_counts",
+  description: "How often each wording of the privacy popup was shown and answered, per day, environment, popup, country and event. Counts only: no account, no address, nothing that tells one visitor from another.",
+  key: ["day", "env", "version", "mode", "country", "event"],
+  fields: [
+    day("Which day, by UTC."),
+    field("env", "STRING", "Which backend counted it: production or staging, kept apart."),
+    count("version", "Which wording of the popup was shown."),
+    field("mode", "STRING", "Which popup: the banner that asks first, or the notice."),
+    field("country", "STRING", "The country the network edge named, ?? when it named none."),
+    field("event", "STRING", "What happened: shown, or which answer was given."),
+    count("count", "How many times, on that day; a total, never a visitor."),
+  ],
+})
+
 export const NUMBERS_TABLES: readonly WarehouseTable[] = [
   customerDays, customerOldDays, modelDays, customerHealth, customerHealthDays, experimentMembers, segments, weeklyPeople, checks, adSpend, providerInvoices, clarityDays,
+  consentCounts,
 ]

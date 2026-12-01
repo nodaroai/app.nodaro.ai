@@ -1,9 +1,11 @@
 import { useState } from "react"
 import { ExternalLink, Loader2, RefreshCw } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { hasCredits } from "@/lib/edition"
 import { siteDomainOf } from "./format"
 import { analyticsLink, searchConsoleLink } from "./google-links"
 import { OnlineUsersSection } from "./online-users-section"
+import { PrivacyPopupSection } from "./privacy-popup-section"
 import { RealtimeCard } from "./realtime-card"
 import { SearchSection } from "./search-section"
 import { SetupPanel } from "./setup-panel"
@@ -76,6 +78,8 @@ export default function AdminSiteAnalyticsPage() {
 
       {/* Our own records, not Google's: shown whatever the Google report did. */}
       <SignupSourcesSection days={days} />
+      {/* The popup's counts are kept where credits exist (Cloud): its count route is registered there alone. */}
+      {hasCredits() && <PrivacyPopupSection days={days} />}
       <OnlineUsersSection />
       <UserSurfacesSection />
 

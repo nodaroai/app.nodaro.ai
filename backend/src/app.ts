@@ -237,9 +237,11 @@ import { editorProjectsStore } from "./ee/lib/editor-projects/bucket.js"
 import { adminFreeGrantRoutes } from "./ee/routes/admin-free-grants.js"
 import { adminUsersLinkageRoutes } from "./ee/routes/admin-users-linkage.js"
 import { consentRegionRoutes } from "./ee/routes/consent-region.js"
+import { consentCountRoutes } from "./ee/routes/consent-count.js"
 import { journeyRoutes } from "./ee/routes/journey.js"
 import { adminJourneyRoutes } from "./ee/routes/admin-journey.js"
 import { adminJourneySourcesRoutes } from "./ee/routes/admin-journey-sources.js"
+import { adminConsentCountsRoutes } from "./ee/routes/admin-consent-counts.js"
 import { adminUserDashboardRoutes } from "./ee/routes/admin-user-dashboard.js"
 import { adminUserMoneyRoutes } from "./ee/routes/admin-user-money.js"
 import { adminAnalyticsRoutes } from "./ee/routes/admin-analytics.js"
@@ -832,6 +834,8 @@ export async function buildApp() {
   if (hasAdmin()) await app.register(journeyRoutes)
   if (hasAdmin()) await app.register(adminJourneyRoutes)
   if (hasAdmin()) await app.register(adminJourneySourcesRoutes)
+  // How the privacy popup was shown and answered, per version (Admin → Site analytics). Cloud only, like the count route it reads.
+  if (hasAdmin() && hasCredits()) await app.register(adminConsentCountsRoutes)
   if (hasAdmin()) await app.register(adminUserDashboardRoutes)
   // The money parts of the per-user dashboard: Cloud only, like every credit route.
   if (hasAdmin() && hasCredits()) await app.register(adminUserMoneyRoutes)
@@ -880,6 +884,8 @@ export async function buildApp() {
   if (hasCredits()) await app.register(consentRoutes)
   // Which privacy choices a visitor is asked for (public; the shared header reads it).
   if (hasCredits()) await app.register(consentRegionRoutes)
+  // How the privacy popup is shown and answered, counted anonymously (public; the shared header sends it).
+  if (hasCredits()) await app.register(consentCountRoutes)
   // Trends: the public catalog and trend runs (Cast Swap recipes; ee/lib/trends).
   if (hasCredits()) await app.register(trendRoutes)
   // Video Remake: whether people choose a direct run's style per engine (public; the admin's setting).

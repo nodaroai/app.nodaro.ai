@@ -6,7 +6,7 @@ vi.mock("@/ee/lib/consent-config.js", () => ({ getConsentConfig: vi.fn() }))
 // recordConsentGrant invalidates the balance cache through a lazy import.
 vi.mock("@/ee/billing/balance-cache.js", () => ({ invalidateBalanceCache: vi.fn() }))
 
-import { readEmailConsentAnswer, recordCheckboxConsentGrant, recordConsentGrant, recordConsentOptOut } from "../consent-record.js"
+import { readEmailConsentAnswer, recordCheckboxConsentGrant, recordConsentGrant, recordConsentOptOut, recordMeasurementConsent } from "../consent-record.js"
 import { supabase } from "../../../lib/supabase.js"
 import { getConsentConfig } from "../consent-config.js"
 
@@ -173,6 +173,27 @@ describe("recordConsentOptOut", () => {
 
     expect(result.error).toBe(NO_COLUMN.message)
     expect(upsert).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("recordMeasurementConsent: the privacy popup's version", () => {
+  it("keeps the version of the popup the choice was made in", async () => {
+    const upsert = vi.fn().mockResolvedValue({ error: null })
+    mockTables(upsert)
+
+    const result = await recordMeasurementConsent(USER, true, "tools", "de", log, 2)
+
+    expect(result).toEqual({ error: null })
+    expect(upsert.mock.calls[0][0]).toMatchObject({ user_id: USER, kind: "measurement_cookies", status: "granted", consent_version: 2, locale: "de" })
+  })
+
+  it("writes null for a choice made anywhere else, so an earlier popup's version never stands for it", async () => {
+    const upsert = vi.fn().mockResolvedValue({ error: null })
+    mockTables(upsert)
+
+    await recordMeasurementConsent(USER, false, "tools", null, log)
+
+    expect(upsert.mock.calls[0][0]).toMatchObject({ kind: "measurement_cookies", status: "withdrawn", consent_version: null })
   })
 })
 

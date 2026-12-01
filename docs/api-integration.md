@@ -5060,9 +5060,12 @@ written before `popupDue`.
 
 The welcome credits are one figure, for a yes to product emails; nothing is
 ever given for a yes to cookies or measurement. `POST /v1/consent/measurement`
-with `{ granted, sourceApp?, locale? }` records a change of the
+with `{ granted, sourceApp?, locale?, version? }` records a change of the
 measurement-cookie choice on the account, from a signed-in browser session, and
-moves no credits.
+moves no credits. `version` (an integer from 1 to 99; anything else is a `400`)
+is the privacy popup's wording the choice was made in, sent only for a choice
+made while the popup was asking; it is kept with the record. A choice made
+anywhere else sends none, and the record then keeps none.
 
 `GET /v1/consent/region` (no credential) answers which privacy choices the
 visitor is asked for: `{ mode, recording, emailDefault }`, where `mode` is
@@ -5077,6 +5080,31 @@ Australia; an administrator may set another list of two-letter country codes,
 empty) and wherever the place is not known,
 `"on"` elsewhere. A server released before it leaves `emailDefault` out: read
 that as `"off"`.
+
+`POST /v1/consent/count` (no credential, and no cookie needed) counts one show
+or one answer of the privacy popup, so that its wordings can be compared. The
+body is `{ version, mode, event }`, sent as JSON with `Content-Type:
+application/json` or `text/plain`:
+
+- `version`: the popup's wording, an integer from 1 to 99;
+- `mode`: the popup, `"in"` (the banner that asks first) or `"no"` (the
+  notice); nothing is counted where `mode` is `"out"`;
+- `event`: `"shown"` (drawn for a visitor with no earlier answer), `"accept"`
+  or `"reject"` (its buttons), `"custom-measure"` or `"custom-none"` (the
+  choices saved with measurement on or off), `"browsed"` (the notice: browsing
+  on turned measurement on) or `"welcome"` (measurement allowed by the welcome
+  credits' claim).
+
+A body it cannot count (not JSON, another key, a value outside these) is a
+`400` with `error.code = "validation_error"`. Any other request answers `204`,
+whatever happens to the write, so a page never waits on it. What is stored is
+only a count per day (UTC), environment (production or staging; another
+install stores nothing), version, popup, country (the one the network edge
+names, `??` where it names none) and event: no account, no identifier of the
+browser and no address. Rate limited to 30 a minute per network. An
+administrator reads the counts on Admin → Site analytics, through
+`GET /v1/admin/consent/counts?from&to&env` (UTC days, by default production's
+last 30, today included), which is not part of the public API.
 
 Two writes answer the offer:
 

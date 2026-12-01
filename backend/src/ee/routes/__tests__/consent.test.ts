@@ -312,4 +312,30 @@ describe("POST /v1/consent/measurement", () => {
     expect(vi.mocked(supabase.from).mock.calls.map((call) => call[0])).toEqual(["user_consents"])
     expect(syncConsentRow).not.toHaveBeenCalled()
   })
+
+  // The privacy popup comes in more than one wording: an answer given in it
+  // says which, so the account's record keeps it.
+  it("records the popup version it was answered in", async () => {
+    const upsert = mockUpsertOk()
+    const res = await app.inject({ method: "POST", url: "/v1/consent/measurement", payload: { userId: "u1", granted: true, sourceApp: "tools", version: 2 } })
+    expect(res.statusCode).toBe(200)
+    expect(upsert.mock.calls[0][0]).toMatchObject({ kind: "measurement_cookies", status: "granted", consent_version: 2 })
+  })
+
+  it("a choice made elsewhere clears it", async () => {
+    const upsert = mockUpsertOk()
+    const res = await app.inject({ method: "POST", url: "/v1/consent/measurement", payload: { userId: "u1", granted: false } })
+    expect(res.statusCode).toBe(200)
+    expect(upsert.mock.calls[0][0]).toMatchObject({ status: "withdrawn", consent_version: null })
+  })
+
+  it("refuses a version out of range", async () => {
+    const upsert = mockUpsertOk()
+    for (const version of [0, 100, 1.5, "2"]) {
+      const res = await app.inject({ method: "POST", url: "/v1/consent/measurement", payload: { userId: "u1", granted: true, version } })
+      expect(res.statusCode, String(version)).toBe(400)
+      expect(res.json().error.code).toBe("validation_error")
+    }
+    expect(upsert).not.toHaveBeenCalled()
+  })
 })
