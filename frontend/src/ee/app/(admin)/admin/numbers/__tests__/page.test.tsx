@@ -3,7 +3,7 @@
  * the experiment and the runs, in English and Hebrew, for a period; and what the
  * page says before anything was counted.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, vi, onTestFinished } from "vitest"
 import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -120,6 +120,9 @@ describe("the Numbers page", () => {
   })
 
   it("shows the money of the period asked for", async () => {
+    // The page's periods count back from today; the fixtures are November 2026.
+    vi.useFakeTimers({ now: new Date("2026-11-29T12:00:00Z"), toFake: ["Date"] })
+    onTestFinished(() => { vi.useRealTimers() })
     renderPage()
     await screen.findByText("Net revenue")
     expect(screen.getByText("after $21.30 fees and $16.00 returned")).toBeInTheDocument()
