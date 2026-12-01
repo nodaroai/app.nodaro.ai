@@ -2,13 +2,15 @@
 -- The file-name indexes the migrations defer (decided 2026-11-29), built
 -- without blocking writes.
 --
--- A job deleted for good asks `public.file_tokens_named_anywhere` (861, then
--- 866) which of its files a place still names. The lookup asks 60 places, each
--- with one `public.named_file_tokens(...)` expression. Seven places get their
--- GIN index from a migration (800 to 806). The other 53 do not: on
+-- A job deleted for good asks `public.file_tokens_named_anywhere` (861, 866,
+-- then 886) which of its files a place still names. The lookup asks 57 places,
+-- each with one `public.named_file_tokens(...)` expression. Seven places get
+-- their GIN index from a migration (800 to 806). The other 50 do not: on
 -- production-sized tables their builds exceeded the migration statement
 -- limit, so 807 to 857, the GIN halves of 859 and 860, and 865 build nothing.
--- This file is those 53 indexes, one statement each, built later by
+-- Jobs, runs and app runs are not places of it any more: their file names
+-- are kept beside them (884 to 886), and 886 drops their indexes.
+-- This file is those 50 indexes, one statement each, built later by
 -- `backend/scripts/build-deferred-indexes.mjs` (the "Build Deferred Indexes"
 -- workflow on the cloud database). Removing a deleted job's files
 -- (DELETED_JOB_FILE_REMOVAL) stays off until every one of them is built and
@@ -26,8 +28,8 @@
 --     index no migration builds, and no other;
 --   - each one exactly its place's probe in the newest definition of the
 --     lookup: the same `named_file_tokens(...)` arguments without the place's
---     alias, and for jobs and runs the same status condition (settled rows
---     only), so the planner can match the probe to the index;
+--     alias (and the same condition, should a probe carry one), so the
+--     planner can match the probe to the index;
 --   - named `idx_<table>_named_file_tokens` (assets: the name 866 gives the
 --     index with its companions column);
 --   - `CREATE INDEX CONCURRENTLY IF NOT EXISTS` and nothing else: no
@@ -40,20 +42,6 @@
 -- the same PR; the index built from the old one must then be dropped and built
 -- again (the runner reports it as one whose definition differs).
 -- ============================================================================
-
--- workflow_executions (807) — settled rows only, as the lookup asks
-CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_workflow_executions_named_file_tokens
-  ON public.workflow_executions USING gin (public.named_file_tokens(ARRAY[node_states, inline_graph, input_overrides, trigger_data, video_link_files], ARRAY[]::text[]))
-  WHERE status NOT IN ('pending', 'running', 'stopping');
-
--- app_runs (808)
-CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_app_runs_named_file_tokens
-  ON public.app_runs USING gin (public.named_file_tokens(ARRAY[node_states, input_values], ARRAY[]::text[]));
-
--- jobs (809) — settled rows only, as the lookup asks
-CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_jobs_named_file_tokens
-  ON public.jobs USING gin (public.named_file_tokens(ARRAY[input_data, output_data, held_output_data, held_completion_fields, held_objects, restricted_output_data, metadata, server_output, video_assembly_recovery, submission_context], ARRAY[cover_url, title]))
-  WHERE status NOT IN ('pending', 'queued', 'processing', 'pending_review');
 
 -- assets (810) — with the companions column, as 866 asks (865 deferred too; this is the name 866 gives it)
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_assets_named_file_tokens

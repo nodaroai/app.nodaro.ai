@@ -102,6 +102,8 @@ function whenStatuses(t: JobsTrigger): string[] | null {
 const SENDS_NOTHING: Readonly<Record<string, string>> = {
   trg_clamp_workspace_job_privacy:
     "a BEFORE trigger that clamps `is_public` on a workspace job's row as it is written; it records and notifies nothing",
+  trg_jobs_stored_file_names_mark:
+    "marks the row's stored file names unread in a side table (migration 884), read later by the file-name pass; it sends and notifies nothing",
 }
 
 /** The trigger statuses a status-update trigger that may send something is allowed to fire on. */

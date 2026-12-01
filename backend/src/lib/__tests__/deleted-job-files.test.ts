@@ -16,10 +16,14 @@ const h = vi.hoisted(() => ({
   linked: new Set<string>(),
   /** Strings an in-flight job's input carries (a job id, a key). */
   inFlight: new Set<string>(),
-  /** Job ids an unfinished job or a running run names (`in_flight_rows_naming`). */
+  /** Job ids an unfinished job or a running run names (`file_names_kept`'s in-flight step). */
   inFlightRows: new Set<string>(),
-  /** File names a settled row of some place names (`file_tokens_named_anywhere`). */
+  /** File names a settled row of some place names (`file_names_kept`'s last step). */
   namedTokens: new Set<string>(),
+  /** Every name not in flight is answered `names-unread` (a row whose file names are not read yet that the lookup cannot read). */
+  namesUnread: false,
+  /** Rows whose file names are not read yet (`file_names_unread_load`). */
+  unread: 0,
   /** What each key was charged when stored (`storageChargeOf`). */
   charges: new Map<string, number>(),
   /** Keys held as evidence. */
@@ -29,7 +33,7 @@ const h = vi.hoisted(() => ({
   /** Keys the bucket fails to delete. */
   bucketFails: new Set<string>(),
   /** Which lookup fails. */
-  failing: null as null | "library" | "linked" | "in-flight" | "hold" | "relay" | "named-anywhere",
+  failing: null as null | "library" | "linked" | "in-flight" | "hold" | "relay" | "kept",
   skip: false,
   bucket: [] as string[][],
   retries: [] as Array<Record<string, unknown>>,
@@ -59,12 +63,21 @@ vi.mock("../supabase.js", () => ({
         if (h.failing === "in-flight") return { data: null, error: { message: "down" } }
         return { data: (args.p_needles as string[]).filter((n) => h.inFlight.has(n)), error: null }
       }
-      if (fn === "in_flight_rows_naming") {
-        return { data: (args.p_needles as string[]).filter((n) => h.inFlightRows.has(n)), error: null }
+      if (fn === "file_names_unread_load") {
+        return { data: [{ unread: h.unread, unread_stored_bytes: 0, too_large: 0 }], error: null }
       }
-      if (fn === "file_tokens_named_anywhere") {
-        if (h.failing === "named-anywhere") return { data: null, error: { message: "down" } }
-        return { data: (args.p_tokens as string[]).filter((t) => h.namedTokens.has(t)), error: null }
+      if (fn === "file_names_kept") {
+        // As migration 886 asks: in flight by the name's job id (its first 36 characters), then any place naming it.
+        if (h.failing === "kept") return { data: null, error: { message: "down" } }
+        const tokens = args.p_tokens as string[]
+        return {
+          data: tokens.flatMap((token) =>
+            h.inFlightRows.has(token.slice(0, 36)) ? [{ token, kept_because: "in-flight" }]
+            : h.namesUnread ? [{ token, kept_because: "names-unread" }]
+            : h.namedTokens.has(token) ? [{ token, kept_because: "named-elsewhere" }]
+            : []),
+          error: null,
+        }
       }
       if (fn === "increment_storage") {
         h.usage.push([String(args.p_user_id), Number(args.p_bytes)])
@@ -192,6 +205,8 @@ beforeEach(() => {
   h.inFlight = new Set()
   h.inFlightRows = new Set()
   h.namedTokens = new Set()
+  h.namesUnread = false
+  h.unread = 0
   h.charges = new Map()
   h.held = new Set()
   h.relay = new Set()
@@ -469,7 +484,7 @@ describe("a deleted job's deliverables (migration 799)", () => {
   })
 
   it("a deliverable lookup that fails keeps every file, the recorded ones too, and never throws", async () => {
-    h.failing = "named-anywhere"
+    h.failing = "kept"
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     try {
       const outcome = await remove(answerWithDeliverables([`${CDN}/${PREVIEW}`], [RAW], [`${CDN}/${PREVIEW}`]))
@@ -526,7 +541,7 @@ describe("a deleted job's deliverables (migration 799)", () => {
       await remove(answerFor([ORIGINAL]))
       await remove(answerFor([ORIGINAL]))
       expect(warn.mock.calls.filter((c) => String(c[0]).includes("migration 799 not applied"))).toHaveLength(1)
-      expect(h.rpcCalls.some(([fn]) => fn === "file_tokens_named_anywhere")).toBe(false)
+      expect(h.rpcCalls.some(([fn]) => fn === "file_names_kept" || fn === "file_names_unread_load")).toBe(false)
     } finally {
       warn.mockRestore()
     }
@@ -556,7 +571,7 @@ describe("with the removal of result files switched off (DELETED_JOB_FILE_REMOVA
       expect([...outcome.givenBack]).toEqual([])
       expect(h.usage).toEqual([])
       // The deliverable check's lookups are never made.
-      expect(h.rpcCalls.some(([fn]) => fn === "file_tokens_named_anywhere" || fn === "in_flight_rows_naming")).toBe(false)
+      expect(h.rpcCalls.some(([fn]) => fn === "file_names_kept" || fn === "file_names_unread_load")).toBe(false)
       // Nor is the database reported as one that lacks the answer.
       expect(warn.mock.calls.filter((c) => String(c[0]).includes("migration 799"))).toEqual([])
     } finally {
@@ -681,14 +696,54 @@ describe("a delete's files on the retry list first (durable), then removed", () 
     }
   })
 
-  it("a removal that cannot check leaves every record for the retry pass, and gives nothing back", async () => {
-    h.failing = "named-anywhere"
+  it.each([
+    ["its lookup fails", () => { h.failing = "kept" }],
+    // A deletion while the file names of many rows are still being read: it waits, never keeps for good.
+    ["the file names of 501 rows are still being read", () => { h.unread = 501 }],
+  ])("a removal that cannot check (%s) leaves every record for the retry pass, and gives nothing back", async (_label, arrange) => {
+    arrange()
     const deferral = await deferDeletedJobFiles(answer())
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     try {
       await removeDeletedJobsFiles(answer(), { deferral })
       expect(h.deferred).toHaveLength(3)
       expect(h.usage).toEqual([])
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it("a file the lookup cannot clear while rows' file names are not read yet stays on the retry list (never kept for good); its count is logged", async () => {
+    h.namesUnread = true
+    const deferral = await deferDeletedJobFiles(answer())
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      const outcome = await removeDeletedJobsFiles(answer(), { deferral })
+      expect(outcome.kept.get(PREVIEW)).toBe("names-unread")
+      expect(outcome.kept.get(THUMB2)).toBe("names-unread")
+      // The raw clip (asked by the recorded files' rules) goes; the two waiting stay on the list for the retry pass.
+      expect(outcome.removed).toEqual([RAW])
+      expect(h.deferred.map((d) => d.r2_key).sort()).toEqual([PREVIEW, THUMB2].sort())
+      expect(h.usage).toEqual([])
+      const line = warn.mock.calls.find((c) => JSON.stringify(c).includes("not read yet"))
+      expect(JSON.stringify(line)).toContain('"waiting":2')
+      expect(JSON.stringify(line)).not.toContain(THUMB2)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it.each([
+    ["this database keeps no retry list for them (no migration 863)", { status: "unsupported" } as const, /no retry list/],
+    ["their records could not be written", { status: "none" } as const, /could not be put on the retry list/],
+  ])("files waiting with no record on the retry list say why they stay in storage: %s", async (_label, deferral, said) => {
+    h.namesUnread = true
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      await removeDeletedJobsFiles(answer(), { deferral })
+      const line = JSON.stringify(warn.mock.calls.find((c) => JSON.stringify(c).includes("not read yet")))
+      expect(line).toMatch(/stay in storage/)
+      expect(line).toMatch(said)
     } finally {
       warn.mockRestore()
     }

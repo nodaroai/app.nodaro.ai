@@ -97,7 +97,7 @@ import { storageDeletesSkipped } from "./storage-deletes-setting.js"
 import { deletedJobFileRemovalOn } from "./deleted-job-file-removal-setting.js"
 import { isKeptOriginalKey, previewKeyOfKeptOriginal } from "./video-original-keys.js"
 import { restrictedKeyOfAddress } from "./content-restriction-address.js"
-import { deliverablesStillInUse, type DeliverableKeptBecause } from "./deleted-job-deliverables.js"
+import { deliverablesStillInUse, WAITING_ON_UNREAD_NAMES, type DeliverableKeptBecause } from "./deleted-job-deliverables.js"
 import { libraryChargedUrls } from "./library-filing.js"
 import { storageChargeOf } from "./storage.js"
 import { updateStorageUsage } from "../utils/file-validation.js"
@@ -448,7 +448,8 @@ export async function deferDeletedJobFiles(answer: unknown, logger?: Logger): Pr
  * that happened (`deleted` true). With a `written` deferral
  * (lib/deleted-job-file-deferral.ts, written before this runs), each file is
  * also on the storage-delete retry list: a file this removes or keeps comes off
- * it, and one it could not check, or whose delete storage did not confirm,
+ * it, and one it could not check, one kept only while rows' file names are not
+ * read yet (no final answer), or one whose delete storage did not confirm,
  * stays on it for the retry pass. A removed deliverable's charge is given back
  * here only when this removal deleted it (the retry pass gives back the ones it
  * deletes) — except after an `unsupported` deferral (no migration 863), where
@@ -472,10 +473,22 @@ export async function removeDeletedJobsFiles(
   /** No retry pass gives a charge back on this database (no migration 863): this removal gives back what it leaves to one. */
   const givesBackWhatItLeaves = opts.deferral?.status === "unsupported"
   // The deferral's records of what this settled (removed, or kept on purpose)
-  // come off the retry list; what it could not settle stays there.
+  // come off the retry list; what it could not settle stays there: a file it
+  // could not check, and one kept only while rows' file names are not read
+  // yet (`WAITING_ON_UNREAD_NAMES`: no final answer, asked again by the retry
+  // pass).
   const settle = async (): Promise<RemovalOutcome> => {
+    const waiting = [...kept].filter(([, why]) => why === WAITING_ON_UNREAD_NAMES).length
+    if (waiting > 0) {
+      const where = deferral
+        ? "they stay on the retry list, checked again later"
+        : opts.deferral?.status === "unsupported"
+          ? "they stay in storage (this database keeps no retry list for them)"
+          : "they stay in storage (they could not be put on the retry list)"
+      warn(opts.logger, { ...scope, waiting }, `some of a deleted job's files wait for rows whose file names are not read yet: ${where}`)
+    }
     if (deferral) {
-      const settled = [...removed, ...[...kept].filter(([, why]) => why !== "unchecked").map(([key]) => key)]
+      const settled = [...removed, ...[...kept].filter(([, why]) => why !== "unchecked" && why !== WAITING_ON_UNREAD_NAMES).map(([key]) => key)]
       await clearDeferral(deferral, settled, opts.logger)
     }
     return outcome()

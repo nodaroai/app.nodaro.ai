@@ -258,6 +258,7 @@
         "backend/scripts/verify-first-remake-offer-concurrency.mjs",
         "backend/scripts/verify-retained-image-copies-concurrency.mjs",
         "backend/scripts/verify-retained-images-concurrency.mjs",
+        "backend/scripts/verify-stored-file-names-concurrency.mjs",
         "backend/scripts/verify-subscription-claim-concurrency.mjs",
         "backend/scripts/verify-video-route-credit-concurrency.mjs",
         "backend/scripts/verify-yearly-monthly-credits-concurrency.mjs",

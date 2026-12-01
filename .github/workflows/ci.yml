@@ -1553,6 +1553,10 @@ jobs:
         env:
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
         run: node backend/scripts/verify-catalog-favorites-cap-concurrency.mjs
+      - name: Verify stored file names concurrency
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+        run: node backend/scripts/verify-stored-file-names-concurrency.mjs
       - name: Allow the disposable database to exercise Auth deletion
         # Supabase's postgres login is not a superuser and cannot SET ROLE to
         # the Auth service by default. This grant is confined to the CI service
@@ -1630,25 +1634,25 @@ jobs:
           # dry run, the deliberate failure and the re-run stay quiet.
           quiet() { GITHUB_ACTIONS='' GITHUB_STEP_SUMMARY='' "$@"; }
           q() { psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -Atq -c "$1"; }
-          # Waits (up to 30 s) until a session named $1 holds lock $2 on the runs table.
+          # Waits (up to 30 s) until a session named $1 holds lock $2 on the assets table.
           holds() {
             for _ in $(seq 1 150); do
               [ "$(q "SELECT count(*) FROM pg_locks AS l JOIN pg_stat_activity AS a USING (pid)
-                     WHERE l.relation = 'public.workflow_executions'::regclass AND l.granted
+                     WHERE l.relation = 'public.assets'::regclass AND l.granted
                        AND l.mode = '$2' AND a.application_name = '$1'")" != "0" ] && return 0
               sleep 0.2
             done
-            echo "no session named $1 came to hold $2 on workflow_executions"
+            echo "no session named $1 came to hold $2 on assets"
             return 1
           }
           quiet node backend/scripts/build-deferred-indexes.mjs
-          # An interrupted build: a writer holds the runs table past the build's
+          # An interrupted build: a writer holds the assets table past the build's
           # lock_timeout, so the build stops waiting for it and is left INVALID...
           PGAPPNAME=deferred-index-holder psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -q \
-            -c "BEGIN; UPDATE public.workflow_executions SET status = status WHERE false; SELECT pg_sleep(60); COMMIT;" >/dev/null 2>&1 &
+            -c "BEGIN; UPDATE public.assets SET filename = filename WHERE false; SELECT pg_sleep(60); COMMIT;" >/dev/null 2>&1 &
           holder=$!
           holds deferred-index-holder RowExclusiveLock
-          BUILD_LOCK_TIMEOUT=5s ONLY=idx_workflow_executions_named_file_tokens \
+          BUILD_LOCK_TIMEOUT=5s ONLY=idx_assets_named_file_tokens \
             quiet node backend/scripts/build-deferred-indexes.mjs --build > "$logs/interrupted.log" 2>&1 &
           build=$!
           holds build-deferred-indexes ShareUpdateExclusiveLock
@@ -1659,7 +1663,7 @@ jobs:
             echo "expected the build behind an open writer to exit 1, it exited $code"
             exit 1
           fi
-          valid=$(q "SELECT indisvalid FROM pg_index WHERE indexrelid = 'public.idx_workflow_executions_named_file_tokens'::regclass")
+          valid=$(q "SELECT indisvalid FROM pg_index WHERE indexrelid = 'public.idx_assets_named_file_tokens'::regclass")
           if [ "$valid" != "f" ]; then
             echo "expected the interrupted index to be left INVALID, indisvalid is '$valid'"
             exit 1
@@ -1668,15 +1672,15 @@ jobs:
           wait "$holder" || true
           # ...which the next run drops and builds again, with every other one;
           node backend/scripts/build-deferred-indexes.mjs --build | tee "$logs/full.log"
-          if ! grep -q "idx_workflow_executions_named_file_tokens on workflow_executions: dropping the INVALID index" "$logs/full.log"; then
+          if ! grep -q "idx_assets_named_file_tokens on assets: dropping the INVALID index" "$logs/full.log"; then
             echo "expected the full run to drop the INVALID index first"
             exit 1
           fi
-          # ...and a run after that finds all 53 valid and builds nothing.
+          # ...and a run after that finds all 50 valid and builds nothing.
           quiet node backend/scripts/build-deferred-indexes.mjs --build | tee "$logs/again.log"
           built=$(grep -c ": valid, already built$" "$logs/again.log" || true)
-          if [ "$built" -ne 53 ] || grep -q "building\.\.\." "$logs/again.log"; then
-            echo "expected the re-run to find 53 valid and build nothing; it found $built"
+          if [ "$built" -ne 50 ] || grep -q "building\.\.\." "$logs/again.log"; then
+            echo "expected the re-run to find 50 valid and build nothing; it found $built"
             exit 1
           fi
       - name: Prove the lookup reads every deferred index
