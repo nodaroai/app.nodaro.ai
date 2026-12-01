@@ -1,10 +1,19 @@
-import type { FastifyInstance } from "fastify"
+import type { FastifyBaseLogger, FastifyInstance } from "fastify"
 import { z } from "zod"
 import { supabase } from "../../lib/supabase.js"
 import { sendInternalError } from "../../lib/http-errors.js"
 import { isMissingColumnError, isMissingFunctionError, isMissingTableError } from "../../lib/postgrest-errors.js"
 import { requireAdminInApp } from "../middleware/require-admin-in-app.js"
 import { requireAdmin } from "../middleware/require-admin.js"
+import { readInternalAccounts } from "../analytics/facts/refresh.js"
+import {
+  buildAccountFunnelView,
+  isProductSlug,
+  MAX_PRODUCT_LENGTH,
+  stepsSinceOf,
+  type FunnelRange,
+  type StepsSince,
+} from "../journey/account-funnel.js"
 import { estimatedQueries } from "../journey/estimated-queries.js"
 import { buildFunnelView, type ChannelMixRow, type FunnelRpcAnswer } from "../journey/funnel.js"
 import {
@@ -25,7 +34,13 @@ import {
  *   took, and every visit with its pages and product steps.
  * GET /v1/admin/journey/funnel      visitors → signed up → free credits →
  *   first generation → checkout → paid over a range, filtered by channel,
- *   source, campaign and landing page; the biggest drop; three channel cards.
+ *   source, campaign and landing page; the biggest drop; three channel cards;
+ *   and from when visits are recorded (`visitsSince`).
+ * GET /v1/admin/journey/accounts    every account that signed up in a range
+ *   (migration 891), the company's own left out: how many reached each step
+ *   within 7, 14 or 30 days and ever, per sign-up week too, optionally of one
+ *   product; from when each step read from the journey is counted
+ *   (`stepsSince`), and how many accounts have not had the whole window yet.
  * GET /v1/admin/journey/touches     the first- and last-touch channel of up to
  *   200 accounts, for the Users table.
  *
@@ -41,6 +56,10 @@ export const MAX_TOUCH_IDS = 200
 const DEFAULT_RANGE_MS = 30 * 86_400_000
 const MAX_RANGE_MS = 366 * 86_400_000
 const FUNNEL_CACHE_MS = 60_000
+const VISITS_SINCE_CACHE_MS = 10 * 60_000
+/** After a failed read of the first visit, try again sooner. */
+const VISITS_SINCE_RETRY_MS = 60_000
+const INTERNAL_CACHE_MS = 5 * 60_000
 
 const SESSION_COLUMNS =
   "id, started_at, last_seen_at, site, landing_path, referrer_host, utm_source, utm_medium, utm_campaign, utm_term, gclid, click_id_kind, channel, source, country, device, pageview_count"
@@ -69,6 +88,20 @@ const funnelQuery = z.object({
   source: z.string().trim().min(1).max(120).optional(),
   campaign: z.string().trim().min(1).max(120).optional(),
   landing: z.string().trim().min(1).max(300).optional(),
+})
+
+const accountsQuery = z.object({
+  from: isoTime.optional(),
+  to: isoTime.optional(),
+  window: z.enum(["7", "14", "30"]).default("7").transform(Number),
+  // Empty is every product: what the page sends with none picked.
+  product: z
+    .string()
+    .trim()
+    .max(MAX_PRODUCT_LENGTH)
+    .refine((s) => s.length === 0 || isProductSlug(s), "Invalid product")
+    .transform((s) => (s.length > 0 ? s : null))
+    .optional(),
 })
 
 const touchesQuery = z.object({
@@ -138,12 +171,6 @@ async function readJourneyRows(userId: string) {
   }
 }
 
-interface FunnelRange {
-  readonly from: string
-  readonly to: string
-  readonly previousFrom: string
-}
-
 /** The range asked for, else the last 30 days; `null` when it is reversed or longer than a year. */
 export function rangeOf(from: string | undefined, to: string | undefined, now: number): FunnelRange | null {
   const toMs = to ? Date.parse(to) : now
@@ -168,9 +195,71 @@ async function rpcOrUnavailable<T>(fn: string, args: Record<string, unknown>): P
 
 const funnelCache = new Map<string, { readonly at: number; readonly value: unknown }>()
 
+let visitsSinceCache: { readonly until: number; readonly value: string | null } | null = null
+let stepsSinceCache: { readonly until: number; readonly value: StepsSince | null } | null = null
+let internalCache: { readonly at: number; readonly value: readonly string[] } | null = null
+
 /** For tests. */
 export function __clearFunnelCache(): void {
   funnelCache.clear()
+  visitsSinceCache = null
+  stepsSinceCache = null
+  internalCache = null
+}
+
+/** The company's own account ids, read once every five minutes for every funnel key. */
+async function internalAccounts(): Promise<string[]> {
+  if (internalCache && Date.now() - internalCache.at < INTERNAL_CACHE_MS) return [...internalCache.value]
+  const value = await readInternalAccounts()
+  internalCache = { at: Date.now(), value }
+  return [...value]
+}
+
+/**
+ * When visits started to be recorded: the first visit of a production site
+ * (staging's are on `next.` hosts). Null before any visit or before the table
+ * exists. It barely moves, so it is read once every ten minutes. A side field:
+ * a failed read answers null (logged, tried again after a minute), never fails
+ * the funnel.
+ */
+async function visitsSince(log: FastifyBaseLogger): Promise<string | null> {
+  if (visitsSinceCache && Date.now() < visitsSinceCache.until) return visitsSinceCache.value
+  const { data, error } = await supabase
+    .from("visitor_sessions")
+    .select("started_at")
+    .not("site", "like", "next.%")
+    .order("started_at", { ascending: true })
+    .limit(1)
+  if (error && !isMissingTableError(error)) {
+    log.warn({ err: error.message }, "reading the first visit failed; the funnel answers visitsSince null")
+    visitsSinceCache = { until: Date.now() + VISITS_SINCE_RETRY_MS, value: null }
+    return null
+  }
+  const first = (data ?? [])[0] as { started_at?: string | null } | undefined
+  const value = error ? null : (first?.started_at ?? null)
+  visitsSinceCache = { until: Date.now() + VISITS_SINCE_CACHE_MS, value }
+  return value
+}
+
+/**
+ * From when each account-funnel step read from the journey is written at all
+ * (funnel_steps_since(), migration 891): checkout, pricing and payments are
+ * recorded only from some release on, so a range from before then would read
+ * their absence as nobody. It barely moves, so it is read once every ten
+ * minutes. A failed read answers null, which the page shows as "since when not
+ * known" (logged, tried again after a minute); it never fails the funnel.
+ */
+async function stepsSince(log: FastifyBaseLogger): Promise<StepsSince | null> {
+  if (stepsSinceCache && Date.now() < stepsSinceCache.until) return stepsSinceCache.value
+  const { data, error } = await supabase.rpc("funnel_steps_since", {})
+  if (error) {
+    log.warn({ err: error.message }, "reading from when the funnel steps are written failed; the account funnel answers stepsSince null")
+    stepsSinceCache = { until: Date.now() + VISITS_SINCE_RETRY_MS, value: null }
+    return null
+  }
+  const value = stepsSinceOf(data)
+  stepsSinceCache = { until: Date.now() + VISITS_SINCE_CACHE_MS, value }
+  return value
 }
 
 async function cachedFunnel(key: string, load: () => Promise<unknown>): Promise<unknown> {
@@ -223,7 +312,7 @@ export async function adminJourneyRoutes(app: FastifyInstance) {
     const key = JSON.stringify([range.from, range.to, channels, q.source ?? null, q.campaign ?? null, q.landing ?? null])
     try {
       return await cachedFunnel(key, async () => {
-        const [answer, current, previous] = await Promise.all([
+        const [answer, current, previous, since] = await Promise.all([
           rpcOrUnavailable<FunnelRpcAnswer | null>("journey_funnel", {
             p_from: range.from,
             p_to: range.to,
@@ -234,12 +323,43 @@ export async function adminJourneyRoutes(app: FastifyInstance) {
           }),
           rpcOrUnavailable<ChannelMixRow[] | null>("journey_channel_mix", { p_from: range.from, p_to: range.to }),
           rpcOrUnavailable<ChannelMixRow[] | null>("journey_channel_mix", { p_from: range.previousFrom, p_to: range.from }),
+          visitsSince(req.log),
         ])
-        return buildFunnelView({ answer: answer ?? {}, current: current ?? [], previous: previous ?? [], range })
+        return { ...buildFunnelView({ answer: answer ?? {}, current: current ?? [], previous: previous ?? [], range }), visitsSince: since }
       })
     } catch (err) {
       if (err instanceof Unavailable) return UNAVAILABLE
       return sendInternalError(reply, req, err, "Failed to load the funnel")
+    }
+  })
+
+  app.get("/v1/admin/journey/accounts", { preHandler: requireAdmin }, async (req, reply) => {
+    const parsed = accountsQuery.safeParse(req.query ?? {})
+    if (!parsed.success) {
+      return reply.status(400).send({ error: { code: "validation_error", message: "Invalid account funnel filters" } })
+    }
+    const q = parsed.data
+    const range = rangeOf(q.from, q.to, Date.now())
+    if (!range) {
+      return reply.status(400).send({ error: { code: "validation_error", message: "The range must run forwards and span at most a year" } })
+    }
+    const product = q.product ?? null
+    const key = JSON.stringify(["accounts", range.from, range.to, q.window, product])
+    try {
+      return await cachedFunnel(key, async () => {
+        const internal = await internalAccounts()
+        const args = { p_from: range.from, p_to: range.to, p_window_days: q.window, p_internal: internal }
+        const [answer, weeks, since] = await Promise.all([
+          rpcOrUnavailable<unknown>("funnel_accounts", { ...args, p_product: product }),
+          // Every product's weeks, whole weeks around the range: funnel_account_weeks() takes no product.
+          rpcOrUnavailable<unknown>("funnel_account_weeks", args),
+          stepsSince(req.log),
+        ])
+        return buildAccountFunnelView({ answer, weeks, stepsSince: since, range, window: q.window, now: Date.now() })
+      })
+    } catch (err) {
+      if (err instanceof Unavailable) return UNAVAILABLE
+      return sendInternalError(reply, req, err, "Failed to load the account funnel")
     }
   })
 

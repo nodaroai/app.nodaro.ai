@@ -5360,7 +5360,26 @@ first touch (its first visit's channel) and last touch (its last visit with a
 channel other than direct before its first payment) are worked out from them.
 A browser whose visits already belong to another account keeps them there.
 
-The admin panel reads the journey back through three administrator-only routes, which are not part of the public API: `GET /v1/admin/users/:id/journey` (one account's arrival, visits and steps; to an administrator's signed-in browser session only, `403 in_app_only` to a key or a token), `GET /v1/admin/journey/funnel?from&to&channel&source&campaign&landing` (the funnel, by default the last 30 days, at most 366) and `GET /v1/admin/journey/touches?ids=…` (first and last touch for the Users table).
+The admin panel reads the journey back through four administrator-only routes, which are not part of the public API: `GET /v1/admin/users/:id/journey` (one account's arrival, visits and steps; to an administrator's signed-in browser session only, `403 in_app_only` to a key or a token), `GET /v1/admin/journey/funnel?from&to&channel&source&campaign&landing` (the funnel of visitors who allowed tracking, by default the last 30 days, at most 366; `visitsSince` is when the first visit of a production site was recorded, `null` before any), `GET /v1/admin/journey/accounts?from&to&window&product` (the account funnel, below) and `GET /v1/admin/journey/touches?ids=…` (first and last touch for the Users table). Before the journey tables reach the database, each answers `{ "unavailable": true }`.
+
+`GET /v1/admin/journey/accounts` counts every account that signed up in the range, read from the account records whether or not its visitor allowed tracking, the company's own accounts left out.
+
+- `from`, `to`: the range of sign-ups, as for the funnel (by default the last 30 days, at most 366; a reversed or longer range is `400 validation_error`).
+- `window`: `7`, `14` or `30` (default `7`), the days after sign-up a step is counted within.
+- `product`: the product the accounts signed up on (lowercase letters, digits and hyphens); empty or left out is every product.
+
+The answer:
+
+- `range`: `from`, `to` and `previousFrom` as ISO times; `window`: the days used.
+- `steps`: `signed_up`, `credits_granted`, `first_generation`, `pricing_opened`, `checkout_started` and `paid`, in that order, each `{ key, count, coverage, measuredFrom }` within `window` days of signing up. `credits_granted` adds `withheld` (grants the abuse check held back) and `offerNotTaken` (shown the welcome offer and not taken by the window's end); the two can overlap. `first_generation` is the first thing the account asked for itself: a run of its own, a workflow run it started by hand, through an assistant, through the API or as an app's run, or a film no workflow started, deleted since or not; a step inside a workflow or a film, a component's run and a scheduled or webhook run are not. `checkout_started` leaves out test-mode checkouts.
+- `coverage` says how much of the range a step covers: `whole` (counted from before the range began), `since` (counted only from `measuredFrom`, a time after the range began), `none` (not recorded at all yet) or `unknown` (from when could not be read this time). Steps read from the account records (`signed_up`, `credits_granted`, `first_generation`) are always `whole` with `measuredFrom` `null`; `pricing_opened`, `checkout_started` and `paid` carry the time their first row was recorded.
+- `ever`: the same steps at any time since sign-up (`offerNotTaken`: never taken), with the same `coverage`.
+- `revenue`: `[{ currency, amount }]`, what the payments within the window came to, per currency. `revenueMeasured`: `{ coverage, measuredFrom }` of the first payment with an amount of its own.
+- `stepsSince`: `{ pricing_opened, checkout_started, paid, revenue }`, the time each was first recorded (ISO, `null` for not yet), or `null` when that could not be read.
+- `unfinished`: how many of the accounts signed up less than `window` days ago; their steps can still grow.
+- `products`: every product the range's accounts signed up on that `product` accepts, for the filter.
+- `weeks`: one row per sign-up week (`week`, its Monday in Israel time as `YYYY-MM-DD`), with `signedUp`, `creditsGranted`, `firstGeneration`, `checkoutStarted` and `paid` within the window, and `finished` once every account of the week has had the whole window. The rows are whole weeks, from the Monday at or before `from` to the Monday at or after `to`, so the first and last can include sign-ups just outside the range. Weeks cover every product, whatever `product` is.
+- `biggestDrop`: `{ from, to, lost, rate }`, the step to the next that loses the most accounts (`rate` is the share of `from` that reached `to`, 0 to 1), or `null`. Only steps whose `coverage` is `whole` are compared: one that is not is skipped, and the step after it is compared with the last one counted over the whole range.
 
 The admin's page for one account reads four more administrator-only routes, also outside the public API. Each answers empty lists, never an error, while a journey table has not reached the database yet. All four answer an administrator's signed-in browser session only (`403 in_app_only` to a key or a token).
 

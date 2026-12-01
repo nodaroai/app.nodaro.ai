@@ -19,7 +19,7 @@ and in Hebrew; the switch at its top is remembered on that browser.
 | **Admin → Users**, "At risk of leaving" | the customers who may leave, the ones worth most first, with the main reason of each |
 | **A user's page**, Health | the score, the risk, the reasons, eight weeks of it, the failed runs it points at and the next best action |
 | **A user's page**, Profitability | what the payment provider took of their payments, and whether what the app recorded is what the provider has, to the cent |
-| **Admin → Funnel** | what each source of customers is worth, and who of it is still here |
+| **Admin → Funnel** | where accounts stop between sign-up and payment, where visitors stop, what each source of customers is worth, and who of it is still here |
 | **Admin → Organizations**, one organization | its members, who is active, seats in use, spend, budgets and health |
 
 ## Who and what is counted
@@ -122,6 +122,60 @@ What was spent is entered by hand: **Enter ad spend** on the same screen, a sour
 a month at a time. Without it there is no cost per customer and no payback time, and
 the screen says so. What an organization pays is its owner's. The same table, from the
 same calculation, is on the Users page, the Funnel page and Admin → Numbers.
+
+## The funnel
+
+Admin → Funnel shows where people stop, in two parts, over one range of days.
+
+**Every account, from sign-up to payment.** The accounts that signed up in the range,
+read from the account records, so nobody is missing for having declined tracking.
+The company's own accounts are left out. Each step counts the accounts that reached
+it within 7, 14 or 30 days of signing up (7 unless another is picked), so an older
+week is not flattered by the time it had. Under each step, "ever" counts the same at
+any time since sign-up. Each step is counted on its own: an account that paid without
+taking the free credits still counts as paid.
+
+- **Signed up**: the accounts of the range.
+- **Got the free credits**: the sign-up grant was given. Two numbers sit beside it:
+  the grants the abuse check held back, and the accounts that saw the welcome offer
+  and had not taken the credits by the window's last day. They can overlap, so they
+  are never added up.
+- **Made a first video or image**: the first thing the account asked for itself, as
+  the customer numbers count it: a run of its own, a workflow it ran (by hand, through
+  an assistant, through the API, or as an app's run), or a film it started. A step
+  inside a workflow or a film, a component's run, a scheduled or webhook run and a run
+  the server made on its own are not one. What it asked for and deleted since still
+  counts.
+- **Opened pricing**: opening the pricing page.
+- **Opened checkout**: a checkout opened in live mode; a test one is not counted.
+- **Paid**: a payment.
+
+Opened pricing, opened checkout and paid come from the journey, which records each
+of them only from some day on. Each of those steps says from when it is counted: a
+step first recorded after the range began says "counted since" that day, and one not
+recorded at all yet says "not measured yet". Such a step gets no rate of its own, the
+step after it is compared with the last step counted over the whole range, and the
+biggest drop skips it. The revenue line says the same of the first payment with an
+amount of its own.
+
+The page names the biggest drop, the step to the next that loses the most accounts,
+and what the payments within the window came to, per currency. Under the steps, it
+says how many of the accounts signed up less than the window ago: their steps can
+still grow. A product filter keeps the accounts that signed up on one product. Below,
+a table gives the same steps per sign-up week (from Monday, Israel time), for every
+product whichever one is picked. Each row is a whole week, so the first and last rows
+can include sign-ups just outside the range. A week is grayed until every account in
+it has had the whole window, since its numbers can still grow, and a column recorded
+only from some day on says so under the table.
+
+**Visitors who allowed tracking.** The visitors whose first visit in the range
+matches the filters (channel, source, campaign, landing page), and how many of them
+signed up, took the free credits, made something, opened checkout and paid. Only
+visitors who allowed tracking are in it, and only since visits started being
+recorded: the page gives that date, and a range that starts earlier shows the same
+numbers. A count of every visitor, without cookies and by visitor-days, is coming.
+
+While a new range loads, the numbers of the last one stay on the page, dimmed.
 
 ## Retention, and revenue kept
 
@@ -234,7 +288,7 @@ bad, or what may be.
 - **What changed** since the week before, where people came from, how far they got,
   and the recording tool's own counts, beside ours and never mixed in. A finding is
   compared with last week only where the same was known then.
-- **Checks**: sign-ups against the Funnel page; visits against the recording tool, which
+- **Checks**: sign-ups against the Funnel page's visitors who allowed tracking; visits against the recording tool, which
   may see fewer (who does not allow recording is not in it) and never more; and that every
   example opens an account that is there.
 

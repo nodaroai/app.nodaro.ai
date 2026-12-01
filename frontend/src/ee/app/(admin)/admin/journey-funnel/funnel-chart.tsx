@@ -3,7 +3,7 @@ import type { FunnelView } from "@/ee/components/admin/journey/types"
 import { barWidths, STEP_LABELS, STEP_VERBS } from "./funnel-copy"
 
 /** Blue that lightens step by step, and green for the payment. */
-const BAR_TONES = ["bg-blue-700", "bg-blue-600", "bg-blue-500", "bg-blue-400", "bg-blue-300 text-blue-950", "bg-green-600"]
+export const BAR_TONES = ["bg-blue-700", "bg-blue-600", "bg-blue-500", "bg-blue-400", "bg-blue-300 text-blue-950", "bg-green-600"]
 
 export function FunnelChart({ view }: { readonly view: FunnelView }) {
   const counts = view.steps.map((s) => s.count)

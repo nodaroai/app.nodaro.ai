@@ -1,4 +1,4 @@
-import type { FunnelStepKey } from "@/ee/components/admin/journey/types"
+import type { AccountStep, AccountStepKey, Coverage, FunnelStepKey, Measured } from "@/ee/components/admin/journey/types"
 
 export const STEP_LABELS: Readonly<Record<FunnelStepKey, string>> = {
   visitors: "Visited the site",
@@ -73,4 +73,85 @@ export function rangeOfDays(fromDay: string, toDay: string): { from: string; to:
   const end = new Date(to.getFullYear(), to.getMonth(), to.getDate() + 1)
   if (end.getTime() <= from.getTime()) return null
   return { from: from.toISOString(), to: end.toISOString() }
+}
+
+export const ACCOUNT_STEP_LABELS: Readonly<Record<AccountStepKey, string>> = {
+  signed_up: "Signed up",
+  credits_granted: "Got the free credits",
+  first_generation: "Made a first video or image",
+  pricing_opened: "Opened pricing",
+  checkout_started: "Opened checkout",
+  paid: "Paid",
+}
+
+export const ACCOUNT_DROP_AFTER: Readonly<Record<AccountStepKey, string>> = {
+  signed_up: "after signing up",
+  credits_granted: "after the free credits",
+  first_generation: "after the first video or image",
+  pricing_opened: "after opening pricing",
+  checkout_started: "at checkout",
+  paid: "after paying",
+}
+
+export interface AccountStepRow {
+  readonly step: AccountStep
+  /** As the server decided it: only a step counted over the whole range is compared with another. */
+  readonly coverage: Coverage
+  /** 0–1: the share of the last step counted in full before it; null for the first step, one not counted in full, or after nobody. */
+  readonly rate: number | null
+  /** The count the bar is drawn from: a step not counted in full keeps the width of the step before it. */
+  readonly barCount: number
+}
+
+/**
+ * The bars, by the server's coverage of each step, so they and the biggest drop
+ * (accountDropOf in backend/src/ee/journey/account-funnel.ts) never disagree: a
+ * step not counted over the whole range gets no rate, and the step after it is
+ * rated on the last step counted in full.
+ */
+export function accountStepRows(steps: readonly AccountStep[]): AccountStepRow[] {
+  return steps.reduce<{ rows: AccountStepRow[]; before: AccountStep | null }>(
+    ({ rows, before }, step) => {
+      const whole = step.coverage === "whole"
+      const rate = !whole || !before || before.count <= 0 ? null : Math.min(1, step.count / before.count)
+      const barCount = whole ? step.count : (before?.count ?? 0)
+      return { rows: [...rows, { step, coverage: step.coverage, rate, barCount }], before: whole ? step : before }
+    },
+    { rows: [], before: null },
+  ).rows
+}
+
+const day = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" })
+
+/** An instant as "29 Nov 2026" (UTC). */
+export const dayLabel = (iso: string): string => {
+  const at = Date.parse(iso)
+  return Number.isFinite(at) ? day.format(new Date(at)) : iso
+}
+
+/** What a number does not cover, in words; null when it covers the whole range. */
+export function coverageText(m: Measured): string | null {
+  switch (m.coverage) {
+    case "whole":
+      return null
+    case "since":
+      return m.measuredFrom ? `counted since ${dayLabel(m.measuredFrom)}` : "counted only from some day in the range"
+    case "none":
+      return "not measured yet"
+    case "unknown":
+      return "since when is not known right now"
+  }
+}
+
+/** "79% of the step before"; under 1% keeps one decimal so a few never read as none. */
+export function rateText(rate: number): string {
+  const percent = rate * 100
+  const shown = percent > 0 && percent < 1 ? percent.toFixed(1) : String(Math.round(percent))
+  return `${shown}% of the step before`
+}
+
+/** A sign-up week's Monday (YYYY-MM-DD) as "23 Nov 2026". */
+export const weekLabel = (week: string): string => {
+  const at = Date.parse(`${week}T00:00:00Z`)
+  return Number.isFinite(at) ? day.format(new Date(at)) : week
 }

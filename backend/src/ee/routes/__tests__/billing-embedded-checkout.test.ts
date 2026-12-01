@@ -75,6 +75,8 @@ vi.mock("@/lib/config.js", () => ({
   hasAdmin: () => true,
 }))
 
+vi.mock("@/ee/journey/track.js", () => ({ trackJourneyStep: vi.fn() }))
+
 vi.mock("@/ee/routes/credits.js", () => ({
   invalidateBalanceCache: vi.fn(),
   creditsRoutes: vi.fn(),
@@ -89,6 +91,7 @@ import { billingRoutes } from "../billing.js"
 import { supabase } from "../../../lib/supabase.js"
 import { config } from "../../../lib/config.js"
 import { EMBEDDED_CHECKOUT_BRANDING } from "../../billing/embedded-checkout.js"
+import { trackJourneyStep } from "../../journey/track.js"
 
 // ---------------------------------------------------------------------------
 // Harness
@@ -427,5 +430,42 @@ describe("the checkout session status read", () => {
     const res = await app.inject({ method: "GET", url: "/v1/billing/checkout-session/cs_test_1" })
     expect(res.statusCode).toBe(401)
     expect(res.json()).toEqual({ error: "Authentication required" })
+  })
+})
+
+describe("checkout_started says whether the Stripe session is live", () => {
+  it.each([
+    ["the pack route", () => checkout({ priceId: "pri_pack" }), "pack"],
+    ["the plan route", () => checkout({ priceId: "pri_basic" }), "plan"],
+  ])("%s records livemode from the session", async (_name, send, kind) => {
+    for (const livemode of [false, true]) {
+      vi.mocked(trackJourneyStep).mockClear()
+      mockStripe.checkout.sessions.create.mockResolvedValueOnce({ id: "cs_test_2", url: "https://checkout.stripe.test/cs_test_2", livemode })
+      const res = await send()
+      expect(res.statusCode).toBe(200)
+      expect(trackJourneyStep).toHaveBeenCalledTimes(1)
+      expect(trackJourneyStep).toHaveBeenCalledWith(
+        "user-1",
+        "checkout_started",
+        expect.objectContaining({ kind, livemode }),
+        expect.anything(),
+      )
+    }
+  })
+
+  it("the load route records livemode from the session", async () => {
+    for (const livemode of [false, true]) {
+      vi.mocked(trackJourneyStep).mockClear()
+      mockStripe.checkout.sessions.create.mockResolvedValueOnce({ id: "cs_test_3", url: "https://checkout.stripe.test/cs_test_3", livemode })
+      const res = await load({ amountUsd: 20 })
+      expect(res.statusCode).toBe(200)
+      expect(trackJourneyStep).toHaveBeenCalledTimes(1)
+      expect(trackJourneyStep).toHaveBeenCalledWith(
+        "user-1",
+        "checkout_started",
+        { kind: "load", amountUsd: 20, livemode },
+        expect.anything(),
+      )
+    }
   })
 })
