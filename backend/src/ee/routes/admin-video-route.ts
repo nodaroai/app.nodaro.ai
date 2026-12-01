@@ -51,6 +51,7 @@ import {
 import { modelOfPriceId, routeUsdToBaseCredits, routedChargedCredits, routedPriceIdOf } from "../billing/video-route-pricing.js"
 import { requireAdmin } from "../middleware/require-admin.js"
 import { getChargedPriceTable } from "../billing/credits.js"
+import { defaultChargedForListedId } from "../billing/video-route-default-price.js"
 import { getRuntimeEnv } from "../../lib/runtime-env.js"
 import { readVideoRouteAlerts, type VideoRouteAlert } from "../billing/video-route-alerts.js"
 import { readBalances, spendDaysOf, type SpendDay } from "../billing/video-route-watch.js"
@@ -109,7 +110,11 @@ export interface VideoRouteAdminView {
   /** Whether this build runs routed jobs at all; a model can be put on the alternate route only when it does. */
   routesPerModel: boolean
   /** The route's listed prices, by model: base and as charged (the markup of the same platform id). */
-  /** The route's listed prices as charged, beside the default provider's charged price of the same id (null: not priced there). */
+  /**
+   * The route's listed prices as charged, beside the default provider's charged price of the same run
+   * (`defaultChargedForListedId`: a `-ref` id is a whole run with a reference video as long as the output
+   * on both sides; null: not priced there).
+   */
   prices: Record<string, Array<{ id: string; base: number; charged: number; defaultCharged: number | null }>>
   factors: Record<string, { factor: number; updatedAt: string; by: "auto" | "admin"; reason?: string }>
   factorsUpdatedAt: string | null
@@ -228,8 +233,7 @@ async function view(): Promise<VideoRouteAdminView> {
     const parsed = routedPriceIdOf(id)
     if (!parsed) continue
     const base = routeUsdToBaseCredits(usd)
-    const defaultBase = defaults.base(id)
-    ;(prices[parsed.model] ??= []).push({ id, base, charged: routedChargedCredits(base, id, settings), defaultCharged: defaultBase === undefined ? null : defaults.charge(id, defaultBase) })
+    ;(prices[parsed.model] ??= []).push({ id, base, charged: routedChargedCredits(base, id, settings), defaultCharged: defaultChargedForListedId(id, parsed, defaults) })
   }
   return {
     policy: policy ?? defaultVideoRoutePolicy(),
