@@ -781,6 +781,69 @@ describe("portion and shortClips: a part of the clip and 2-second clips, as the 
   })
 })
 
+describe("motionRoute: whether a typed motion change is priced its own way, as the engine says", () => {
+  const get = () => app.inject({ method: "GET", url: URL })
+
+  it("is passed on as the engine declares it, live or not, without reading the settings", async () => {
+    for (const live of [true, false]) {
+      setPluginSupports({ castSwap: { ...CS, motionRoute: { live } } } as never)
+      h.reads = 0
+      const res = await get()
+      expect(res.json()).toEqual({ ...USER, motionRoute: { live } })
+      expect(res.headers["cache-control"]).toBe(`public, max-age=${STYLE_CHOICE_MAX_AGE_SECONDS}`)
+      expect(h.reads).toBe(0)
+    }
+  })
+
+  it("is left out, never answered false, when the engine declares nothing readable", async () => {
+    // An engine from before the declaration may price that way without saying so: no key is "not said".
+    for (const castSwap of [CS, { ...CS, motionRoute: null }, { ...CS, motionRoute: true }, { ...CS, motionRoute: {} }, { ...CS, motionRoute: { live: "yes" } }, { ...CS, motionRoute: { live: 1 } }]) {
+      setPluginSupports({ castSwap } as never)
+      const answer = (await get()).json()
+      expect("motionRoute" in answer, JSON.stringify(castSwap)).toBe(false)
+      expect(answer).toEqual(USER)
+    }
+    _resetPluginSupportsForTests()
+    expect("motionRoute" in (await get()).json()).toBe(false)
+  })
+
+  it("is in the answer of a failed or throwing settings read too, and of one that read the settings", async () => {
+    for (const live of [true, false]) {
+      setPluginSupports({ castSwap: { ...CS, motionRoute: { live }, previz: true } } as never)
+      for (const fail of [{ failed: true, throws: false }, { failed: false, throws: true }]) {
+        Object.assign(h, fail)
+        const res = await get()
+        expect(res.json().motionRoute, JSON.stringify({ live, fail })).toEqual({ live })
+        expect(res.headers["cache-control"]).toBe("no-store")
+      }
+      Object.assign(h, { failed: false, throws: false })
+      expect((await get()).json()).toEqual({ ...USER, previz: true, motionRoute: { live } })
+    }
+  })
+
+  it("is left out of a failed or throwing settings read too when the engine declares nothing: never a default of false", async () => {
+    // An engine that reads the settings (it takes a 3D previz clip) and says nothing of the motion route.
+    setPluginSupports({ castSwap: { ...CS, previz: true } } as never)
+    for (const fail of [{ failed: true, throws: false }, { failed: false, throws: true }]) {
+      Object.assign(h, fail)
+      const res = await get()
+      expect(res.headers["cache-control"]).toBe("no-store")
+      expect("motionRoute" in res.json(), JSON.stringify(fail)).toBe(false)
+    }
+    Object.assign(h, { failed: false, throws: false })
+    expect("motionRoute" in (await get()).json()).toBe(false)
+  })
+
+  it("is read from the engine at each request, never kept from an earlier answer", async () => {
+    setPluginSupports({ castSwap: { ...CS, motionRoute: { live: true } } } as never)
+    expect((await get()).json().motionRoute).toEqual({ live: true })
+    setPluginSupports({ castSwap: { ...CS, motionRoute: { live: false } } } as never)
+    expect((await get()).json().motionRoute).toEqual({ live: false })
+    setPluginSupports({ castSwap: CS } as never)
+    expect("motionRoute" in (await get()).json()).toBe(false)
+  })
+})
+
 describe("quality: the delivered sizes where a run has a Quality choice here", () => {
   const get = () => app.inject({ method: "GET", url: URL })
   const DELIVERED = {

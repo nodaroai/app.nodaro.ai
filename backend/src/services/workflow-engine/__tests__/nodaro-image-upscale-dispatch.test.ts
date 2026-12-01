@@ -1,5 +1,5 @@
 /**
- * Nodaro Image Upscale in the DAG lanes (`case "edit-image"` and
+ * Nodaro Image Upscale in the DAG lane (a retired Edit Image node loads as
  * `case "upscale-image"`): the factor is always on the payload — the one the
  * worker renders, 2 for a missing or unknown one — and the payload's id is the
  * hold. The run's reservation then stores and measures the image and reserves
@@ -29,7 +29,7 @@ function build(type: string, data: Record<string, unknown>) {
   return buildPayload(n, "job-1", INPUTS, undefined, { nodes: [n], edges: [], nodeStates: {} })
 }
 
-describe.each(["edit-image", "upscale-image"])("%s — Nodaro Image Upscale", (nodeType) => {
+describe.each(["upscale-image"])("%s — Nodaro Image Upscale", (nodeType) => {
   it.each([
     [undefined, "2"],
     ["1", "1"],

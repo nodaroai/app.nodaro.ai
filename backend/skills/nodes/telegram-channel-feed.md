@@ -1,7 +1,7 @@
 ---
 node_type: telegram-channel-feed
-generated_at: 2026-10-14T00:02:40.526Z
-generated_from: b83a9467d
+generated_at: 2026-11-30T19:43:04.142Z
+generated_from: 9dca9b9df6
 ---
 
 # Telegram Channel Feed
@@ -20,7 +20,7 @@ generated_from: b83a9467d
 **Optional data fields:**
 - `limit?: number`
 - `lastSeenId?: number`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedText?: string`
 - `generatedJson?: TelegramChannelPost[]`

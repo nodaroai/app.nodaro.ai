@@ -12,6 +12,7 @@
  * (execute-node.ts / the scrapers' run-state modules).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { patchNodeData } from "@/lib/workflow-node"
 import { act } from "@testing-library/react"
 
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }) }))
@@ -142,8 +143,8 @@ describe("on reopen", () => {
   it("a Social Search already showing the run keeps the person's picks (a reopen while it runs)", () => {
     const out = SERVER["social-search"]!
     const first = applyBackendExecutionState([nodeOf("social-search", { pickTop: 2 })], { n: ran(out) } as never)[0]!
-    const picked = { ...(first.data as Data), pickedIds: ["p3"], generatedJson: [(out.searchResults as Data[])[2]] }
-    const again = applyBackendExecutionState([{ ...first, data: picked } as WorkflowNode], { n: ran(out) } as never)[0]!.data as Data
+    const picked = patchNodeData(first, { pickedIds: ["p3"], generatedJson: [(out.searchResults as Data[])[2]] })
+    const again = applyBackendExecutionState([picked], { n: ran(out) } as never)[0]!.data as Data
     expect(again.pickedIds).toEqual(["p3"])
     expect(again.generatedJson).toEqual([(out.searchResults as Data[])[2]])
   })

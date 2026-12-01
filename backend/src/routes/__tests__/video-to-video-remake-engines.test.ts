@@ -252,6 +252,20 @@ describe("POST /v1/video-to-video — Video Remake's engines are quoted, never r
     expectNothingStarted()
   })
 
+  it("an instruction the engine routes (each person kept by their own face): the quote carries its motionRoute as the engine answers it", async () => {
+    const motionRoute = { routed: true, people: 2 }
+    state.estimate = { status: 200, body: { ...PRISM_ESTIMATE, motionRoute } }
+    const res = await run({ provider: "nodaro-prism", prompt: "they both turn to the camera and laugh" })
+    expect(res.statusCode).toBe(200)
+    expect(res.json().videoRemake.quote).toMatchObject({ totalCredits: 480, motionRoute })
+    // Under `data` too; and a quote the engine did not route carries none.
+    state.estimate = { status: 200, body: { data: { ...PRISM_ESTIMATE, motionRoute } } }
+    expect((await run({ provider: "nodaro-prism" })).json().videoRemake.quote.motionRoute).toEqual(motionRoute)
+    state.estimate = { status: 200, body: PRISM_ESTIMATE }
+    expect((await run({ provider: "nodaro-prism" })).json().videoRemake.quote).not.toHaveProperty("motionRoute")
+    expectNothingStarted()
+  })
+
   it("an older engine's key names are answered as the neutral ones", async () => {
     state.estimate = { status: 200, body: { data: { totalCredits: 500, breakdown: { castSwap: 40, references: 0, seedance: 460 }, maskingCredits: 30, settlesLower: true } } }
     const { videoRemake } = (await run({ provider: "nodaro-prism" })).json()
@@ -360,6 +374,20 @@ describe("POST /v1/video-to-video — Video Remake's engines are quoted, never r
         adjustments: [],
         warnings: [expect.objectContaining({ code: "quote_only_provider" })],
       })
+    })
+
+    it("a routed quote says why its price is higher: a motion_route warning, worded for one person or several", async () => {
+      state.estimate = { status: 200, body: { ...PRISM_ESTIMATE, motionRoute: { routed: true, people: 2 } } }
+      const two = (await quote({ provider: "nodaro-prism" })).json().data
+      expect(two.warnings.map((w: { code: string }) => w.code)).toEqual(["quote_only_provider", "settles_to_actual", "refused_clip_retry", "motion_route"])
+      expect(two.warnings.at(-1)).toEqual({ code: "motion_route", message: "Priced for a motion change: each of the 2 people in the clip is kept by their own face." })
+      state.estimate = { status: 200, body: { ...PULSE_ESTIMATE, motionRoute: { routed: true, people: 1 } } }
+      const one = (await quote({ provider: "nodaro-pulse" })).json().data
+      expect(one.warnings.at(-1)).toEqual({ code: "motion_route", message: "Priced for a motion change: the person in the clip is kept by their own face." })
+      // A quote the engine did not route carries none.
+      state.estimate = { status: 200, body: PRISM_ESTIMATE }
+      expect((await quote({ provider: "nodaro-prism" })).json().data.warnings.map((w: { code: string }) => w.code)).not.toContain("motion_route")
+      expectNothingStarted()
     })
 
     it("refuses what the route refuses: a reference list, a withheld node", async () => {

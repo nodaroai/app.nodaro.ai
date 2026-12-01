@@ -72,7 +72,6 @@ const LABELLED: Record<string, readonly RegExp[]> = {
  *  label it. Every `components/nodes/*-node.tsx` and node unit canvas component
  *  (`nodes/<type>/node.tsx`) not named here falls under NODE_OWN_RESULTS below. */
 const EXEMPT: Record<string, string> = {
-  "components/editor/scene-editor-modal.tsx": "previews a scene's own stills and takes; never an Apply EDL render",
   "components/editor/workflow-canvas.tsx": "Alt+F shows the focused node's media; Apply EDL declares no exposable output, so it is never offered (asserted below)",
   "components/presentation/input-cards/loop-input-card.tsx": "an app INPUT the user supplied, not a node's result",
   "components/presentation/input-cards/video-upload-card.tsx": "an app INPUT the user uploaded, not a node's result",

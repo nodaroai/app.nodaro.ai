@@ -1,7 +1,7 @@
 ---
 node_type: content-recipe
-generated_at: 2026-10-14T00:02:34.235Z
-generated_from: b83a9467d
+generated_at: 2026-11-30T19:42:32.564Z
+generated_from: 9dca9b9df6
 ---
 
 # Content Recipe
@@ -22,7 +22,7 @@ generated_from: b83a9467d
 - `reasoningEffort?: LlmReasoningEffort`
 - `focus?: string`
 - `sourceUrl?: string`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `currentJobId?: string`
 - `currentJobProgress?: number`

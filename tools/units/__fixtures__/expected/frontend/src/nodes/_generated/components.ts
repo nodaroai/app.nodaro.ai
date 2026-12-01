@@ -8,4 +8,4 @@ import { NodeComponent as unit_fixture_echo } from "../fixture-echo/node" // uni
 export const UNIT_COMPONENTS: Readonly<Record<string, UnitNodeComponent>> = Object.assign(Object.create(null), {
   "fixture-case": unit_fixture_case, // unit:fixture-case
   "fixture-echo": unit_fixture_echo, // unit:fixture-echo
-})
+} satisfies Readonly<Record<string, UnitNodeComponent>>)

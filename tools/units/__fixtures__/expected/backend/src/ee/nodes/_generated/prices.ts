@@ -8,4 +8,4 @@ import { price as unit_fixture_echo } from "../../../nodes/fixture-echo/price.ee
 export const UNIT_PRICES: Readonly<Record<string, UnitPrice>> = Object.assign(Object.create(null), {
   "fixture-case": unit_fixture_case, // unit:fixture-case
   "fixture-echo": unit_fixture_echo, // unit:fixture-echo
-})
+} satisfies Readonly<Record<string, UnitPrice>>)

@@ -1,7 +1,7 @@
 ---
 node_type: voice-design
-generated_at: 2026-10-24T23:37:38.600Z
-generated_from: db68a9ee4
+generated_at: 2026-11-30T19:42:29.324Z
+generated_from: 9dca9b9df6
 ---
 
 # Voice Design
@@ -28,7 +28,7 @@ generated_from: db68a9ee4
 - `seed?: number`
 - `quality?: number`
 - `shouldEnhance?: boolean`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedAudioUrl?: string`
 - `generatedVoiceId?: string`

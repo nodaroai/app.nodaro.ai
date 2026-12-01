@@ -50,8 +50,6 @@ const mockCollectMediaAssets = vi.fn()
 const mockBuildAutoComposition = vi.fn()
 const mockCollectAncestorRefs = vi.fn()
 const mockRunImageGeneration = vi.fn()
-const mockRunEditImage = vi.fn()
-const mockRunImageToImage = vi.fn()
 const mockRunVideoGeneration = vi.fn()
 const mockRunVideoToVideoGeneration = vi.fn()
 const mockRunTextToVideoGeneration = vi.fn()
@@ -236,8 +234,6 @@ vi.mock("../poll-job", () => ({
 vi.mock("../node-executors", () => ({
   runImageGeneration: (...args: unknown[]) =>
     mockRunImageGeneration(...args),
-  runEditImage: (...args: unknown[]) => mockRunEditImage(...args),
-  runImageToImage: (...args: unknown[]) => mockRunImageToImage(...args),
   runVideoGeneration: (...args: unknown[]) =>
     mockRunVideoGeneration(...args),
   runVideoToVideoGeneration: (...args: unknown[]) =>
@@ -281,7 +277,7 @@ vi.mock("../types", () => ({
 import { executeNode } from "../execute-node"
 import type { CharacterDefinition, SceneNodeType, WorkflowEdge, WorkflowNode } from "@/types/nodes"
 import type * as Graph from "../execution-graph"
-import { workflowNode } from "@/test-utils/typed-mocks"
+import { nodeOf, workflowNode } from "@/test-utils/typed-mocks"
 import { executionContext } from "@/test-utils/typed-mocks-workflow-editor"
 
 // ---------------------------------------------------------------------------
@@ -595,7 +591,7 @@ describe("generate-video re-type recursion: mapping-injected prompt survives as 
     mockNodes = [
       n,
       // A Generate Text node, whose type is llm-chat.
-      { id: "src-1", type: "llm-chat", position: { x: 0, y: 0 }, data: { label: "Draft" } },
+      nodeOf("src-1", "llm-chat", { label: "Draft" }),
     ]
     mockEdges = []
     mockResolveNodeInputs.mockReturnValue({})
@@ -618,7 +614,7 @@ describe("generate-video re-type recursion: mapping-injected prompt survives as 
     mockNodes = [
       n,
       // A Generate Text node, whose type is llm-chat.
-      { id: "src-1", type: "llm-chat", position: { x: 0, y: 0 }, data: { label: "Draft" } },
+      nodeOf("src-1", "llm-chat", { label: "Draft" }),
     ]
     mockEdges = []
     mockResolveNodeInputs.mockReturnValue({})
@@ -658,7 +654,7 @@ describe("llm-chat: wired data is never refused", () => {
   it("wired JSON from an upstream node runs and reaches the model verbatim", async () => {
     const n = chat({})
     // The upstream Draft is a Generate Text node, whose type is llm-chat.
-    mockNodes = [n, { id: "t-1", type: "llm-chat", position: { x: 0, y: 0 }, data: { label: "Draft" } }]
+    mockNodes = [n, nodeOf("t-1", "llm-chat", { label: "Draft" })]
     mockEdges = [{ id: "e1", source: "t-1", target: "n1" }]
     const json = '{"shot": "wide", "beats": ["a", "b"]}'
     expect(await userInputSentFor(n, { prompt: json })).toBe(json)

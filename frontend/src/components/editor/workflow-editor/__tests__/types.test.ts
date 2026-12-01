@@ -31,6 +31,7 @@ import {
   MAX_CONSECUTIVE_POLL_FAILURES,
 } from "../types"
 import type { SceneNodeType, WorkflowNode } from "@/types/nodes"
+import { nodeOf } from "@/test-utils/typed-mocks"
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -38,12 +39,7 @@ import type { SceneNodeType, WorkflowNode } from "@/types/nodes"
 
 /** A node of `type`, labelled with its type unless told otherwise. */
 function makeNode(type: SceneNodeType, label: string = type): WorkflowNode {
-  return {
-    id: "test-node",
-    type,
-    data: { label },
-    position: { x: 0, y: 0 },
-  }
+  return nodeOf("test-node", type, { label })
 }
 
 // ---------------------------------------------------------------------------
@@ -231,12 +227,9 @@ describe("EXECUTABLE_TYPES — new nodes", () => {
     expect(EXECUTABLE_TYPES.has("speech-to-video")).toBe(true)
   })
 
-  it("contains edit-image", () => {
-    expect(EXECUTABLE_TYPES.has("edit-image")).toBe(true)
-  })
-
-  it("contains image-to-image", () => {
-    expect(EXECUTABLE_TYPES.has("image-to-image")).toBe(true)
+  it("leaves out the retired edit-image and image-to-image (they load as Modify / Upscale Image / Remove Background)", () => {
+    expect(EXECUTABLE_TYPES.has("edit-image")).toBe(false)
+    expect(EXECUTABLE_TYPES.has("image-to-image")).toBe(false)
   })
 
   it("contains generate-mask", () => {

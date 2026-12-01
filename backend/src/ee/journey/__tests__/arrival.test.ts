@@ -73,4 +73,20 @@ describe("ownPageOf", () => {
     expect(ownPageOf("https://next.app.nodaro.ai/editor")?.site).toBe("next.app.nodaro.ai")
     expect(ownPageOf("https://nodaro.ai.evil.example/")).toBeNull()
   })
+
+  it("keeps the pages of an address under nodaro.ai that is not on the list yet: a new site is recorded from its first day", () => {
+    expect(ownPageOf("https://music.nodaro.ai/")?.site).toBe("music.nodaro.ai")
+  })
+})
+
+describe("arrivalOf: a referrer under nodaro.ai", () => {
+  it("one of our sites is no referrer", () => {
+    expect(arrivalOf("https://app.nodaro.ai/", "https://nodaro.ai/pricing")).toMatchObject({ referrerHost: null, channel: "direct" })
+    expect(arrivalOf("https://app.nodaro.ai/", "https://flow.nodaro.ai/")).toMatchObject({ referrerHost: null, channel: "direct" })
+    expect(arrivalOf("https://next.app.nodaro.ai/", "https://next.nodaro.ai/")).toMatchObject({ referrerHost: null, channel: "direct" })
+  })
+
+  it("any other address under nodaro.ai is a referral, named", () => {
+    expect(arrivalOf("https://nodaro.ai/", "https://partner.nodaro.ai/page")).toMatchObject({ referrerHost: "partner.nodaro.ai", channel: "referral", source: "partner.nodaro.ai" })
+  })
 })

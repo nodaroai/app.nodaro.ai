@@ -29,7 +29,7 @@ describe("payload-builder-media-required.test.ts", () => {
   /** Measured on frontend/src/components/editor/workflow-editor/execute-node.ts
    *  @ origin/dev d7815542 with the window+regex in the last test below. Bump it
    *  ONLY together with a new table row or a justified PARITY_EXEMPT entry. */
-  const FRONTEND_MEDIA_REFUSAL_COUNT = 98 // +1 split-into-layers: no source image (its unit's execution.requires row); +1 shot-cuts: no video input (its unit's execution.requires row); +1 video-upscale seedance-2-5-hd: no Seedance draft task upstream ("Connect a Seedance 2.5 node with Draft on" — the server refuses the same build-time, table row video-upscale already covers it via kieTaskId); +1 video-depth: no video input found (table row video-depth); +1 pitch-tempo (no audio or video input; table row pitch-tempo); +4 video-mask (no video) and mask-composite (no foreground / background / mask video) — table rows video-mask + mask-composite; +1 video-analysis: a Social Search post with no video ("this post has no video to analyze" — the server refuses it too, before any reserve: video-analysis-post-probe post_has_no_video; table row video-analysis); +2 camera-switch ("connect an edit" / "connect a transcript" — JSON-input guards over-matching "connect a", exempt below); recounted, same guards: the refusals moved into the i18n dictionary and are now read from there, not from a 3-line source window (which over-matched 2 neighbouring lines); +1 video-overlay: base video (table row); +2 image-overlay: base image (table row) + overlay layers (the case throws its own); +1 silence-detect (audio/video source, table row); +1 apply-edl (the "connect an EDL" guard over-matches "connect a"; JSON-input guard, exempt below); +1 edit-plan (the "connect a transcript" guard over-matches "connect a"; JSON-input guard, exempt below); +1 audio-sync ("connect at least 2 recordings" — a source-COUNT guard, exempt below); +2 content-recipe / content-ideas ("connect a Video Analysis, a post or some text" / "connect at least one Content Recipe" — text-input guards over-matching "connect a", exempt below)
+  const FRONTEND_MEDIA_REFUSAL_COUNT = 95 // -3 edit-image / image-to-image: their executor branches deleted (retired types, loaded as Modify / Upscale Image / Remove Background): two "no input image" and Image to Image's "no prompt" (its words name an image); +1 split-into-layers: no source image (its unit's execution.requires row); +1 shot-cuts: no video input (its unit's execution.requires row); +1 video-upscale seedance-2-5-hd: no Seedance draft task upstream ("Connect a Seedance 2.5 node with Draft on" — the server refuses the same build-time, table row video-upscale already covers it via kieTaskId); +1 video-depth: no video input found (table row video-depth); +1 pitch-tempo (no audio or video input; table row pitch-tempo); +4 video-mask (no video) and mask-composite (no foreground / background / mask video) — table rows video-mask + mask-composite; +1 video-analysis: a Social Search post with no video ("this post has no video to analyze" — the server refuses it too, before any reserve: video-analysis-post-probe post_has_no_video; table row video-analysis); +2 camera-switch ("connect an edit" / "connect a transcript" — JSON-input guards over-matching "connect a", exempt below); recounted, same guards: the refusals moved into the i18n dictionary and are now read from there, not from a 3-line source window (which over-matched 2 neighbouring lines); +1 video-overlay: base video (table row); +2 image-overlay: base image (table row) + overlay layers (the case throws its own); +1 silence-detect (audio/video source, table row); +1 apply-edl (the "connect an EDL" guard over-matches "connect a"; JSON-input guard, exempt below); +1 edit-plan (the "connect a transcript" guard over-matches "connect a"; JSON-input guard, exempt below); +1 audio-sync ("connect at least 2 recordings" — a source-COUNT guard, exempt below); +2 content-recipe / content-ideas ("connect a Video Analysis, a post or some text" / "connect at least one Content Recipe" — text-input guards over-matching "connect a", exempt below)
   /** +1 video-upscale on Nodaro Video Upscale: no video input found (table row video-upscale). */
   const NODARO_VIDEO_UPSCALE_MEDIA_REFUSALS = 1
   /** +1 suno-convert-wav: a wired stem with no Suno ids (its sentence names the stem's audio; PARITY_EXEMPT entry suno-convert-wav). */
@@ -330,8 +330,6 @@ describe("payload-builder-media-required.test.ts", () => {
       // every node whose single-node run is REFUSED when a required image / video /
       // audio input is missing. Line numbers are that file's.
       const FE_GUARDED = [
-        "edit-image",              // :1450 no input image found
-        "image-to-image",          // :1542 no input image found
         "modify-image",            // :1695 no input image found
         "upscale-image",           // :1817 no input image found
         "remove-background",       // :1839 no input image found
@@ -415,12 +413,8 @@ describe("payload-builder-media-required.test.ts", () => {
       // exists elsewhere on the DAG path. A bare row for any of these would turn a
       // regression-guard into a regression.
       const PARITY_EXEMPT: Record<string, string> = {
-        "edit-image":
-          "the main image is assembled inside the case from ordered upstream images, @-mention refs and uploads — no single resolvedInputs key stands for it",
-        "image-to-image":
-          "same multi-lane main-image assembly as edit-image; a bare imageUrl row would refuse mention-sourced runs",
         "modify-image":
-          "same multi-lane main-image assembly as edit-image (and the nano-banana-edit arm resolves its own image)",
+          "the main image is assembled inside the case from ordered upstream images, @-mention refs and uploads — no single resolvedInputs key stands for it (and the nano-banana-edit arm resolves its own image)",
         "image-to-video":
           "the start frame comes from startFrameUrl / imageUrl / mention refs, and the i2v-only requirement already throws its own coded error (payload-builder-image-required.test.ts)",
         "video-audit":

@@ -24,6 +24,7 @@ import { bypassTeleports, isUseCaseNodeType, usecaseDescriptor, type UseCaseNode
 import { usecaseCarriedWiresOver } from "@/lib/use-case-wired-recordings"
 import { usecaseAudioLockGraph } from "@/lib/use-case-audio-lock"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { withNodeData } from "@/lib/workflow-node"
 
 type Data = Readonly<Record<string, unknown>>
 
@@ -93,7 +94,7 @@ export function usecaseCamerasGraph(
     const data = fixedData(node, nodes, carry)
     if (!data) return
     out ??= [...nodes]
-    out[i] = { ...node, data: data as WorkflowNode["data"] }
+    out[i] = withNodeData(node, data)
   })
   return out ? { nodes: out, changed: true } : { nodes, changed: false }
 }

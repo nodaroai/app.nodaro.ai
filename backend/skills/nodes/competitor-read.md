@@ -1,7 +1,7 @@
 ---
 node_type: competitor-read
-generated_at: 2026-10-14T00:02:40.671Z
-generated_from: b83a9467d
+generated_at: 2026-11-30T19:43:04.651Z
+generated_from: 9dca9b9df6
 ---
 
 # Read Competitor
@@ -28,7 +28,7 @@ generated_from: b83a9467d
 - `competitorName?: string`
 - `day?: string`
 - `timezone?: string`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `currentJobId?: string`
 - `currentJobProgress?: number`

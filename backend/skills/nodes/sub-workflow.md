@@ -1,7 +1,7 @@
 ---
 node_type: sub-workflow
-generated_at: 2026-10-14T00:02:39.285Z
-generated_from: b83a9467d
+generated_at: 2026-11-30T19:42:58.785Z
+generated_from: 9dca9b9df6
 ---
 
 # Sub-Workflow
@@ -20,7 +20,7 @@ generated_from: b83a9467d
 - `selectedRouteId: string`
 - `routeSnapshot: SubWorkflowRouteSnapshot | null`
 - `fieldMappings: Record<string, FieldMapping>`
-- `executionStatus: "idle" | "running" | "completed" | "failed"`
+- `executionStatus: "idle" | "pending" | "running" | "completed" | "failed"`
 
 **Optional data fields:**
 - `currentJobProgress?: number`

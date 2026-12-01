@@ -8,4 +8,4 @@ import { budget as unit_speaker_map } from "../speaker-map/budget.js" // unit:sp
 export const UNIT_BUDGETS: Readonly<Record<string, UnitBudget>> = Object.assign(Object.create(null), {
   "shot-cuts": unit_shot_cuts, // unit:shot-cuts
   "speaker-map": unit_speaker_map, // unit:speaker-map
-})
+} satisfies Readonly<Record<string, UnitBudget>>)

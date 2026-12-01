@@ -754,12 +754,26 @@ interface InvoicePaidData {
   readonly lines?: readonly InvoicePriceLine[]
   /** The invoice's subscription-item lines; read for a renewal only. */
   readonly renewalLines?: readonly RenewalInvoiceLine[]
+  /** When it was paid, in ms; a plan's first invoice that finds no subscription yet waits by it. */
+  readonly paidAt?: number | null
 }
+
+/**
+ * How long a plan's first invoice waits for its subscription. Stripe sends the
+ * invoice and `customer.subscription.created` in no set order; until the
+ * subscription is recorded, the first payment has no row to be written for.
+ * Two days, inside the three Stripe keeps sending an event for, so an outage
+ * of a day still ends with both events; past it, a subscription that was never
+ * recorded is no longer waited for, and the night writes what is left
+ * (first-payment-repair.ts).
+ */
+const FIRST_INVOICE_WAIT_MS = 48 * 3_600_000
 
 export async function handleInvoicePaid(
   data: InvoicePaidData
 ): Promise<void> {
   const isRenewal = data.billingReason === "subscription_cycle"
+  const isFirst = data.billingReason === "subscription_create"
 
   // Look up subscription to get tier info
   const { data: sub, error: subError } = await supabase
@@ -769,10 +783,16 @@ export async function handleInvoicePaid(
     .single()
 
   if (!sub) {
-    // A renewal is not lost to a read that failed (anything but "no such
-    // row"): nothing is written yet, so Stripe is asked for the event again.
-    if (isRenewal && subError && subError.code !== "PGRST116") {
-      throw new StripeEventRetryError(`reading the subscription of renewal invoice ${data.invoiceId} failed: ${subError.message}`)
+    // A renewal or a plan's first payment is not lost to a read that failed
+    // (anything but "no such row"): nothing is written yet, so Stripe is asked
+    // for the event again.
+    if ((isRenewal || isFirst) && subError && subError.code !== "PGRST116") {
+      throw new StripeEventRetryError(`reading the subscription of ${isRenewal ? "renewal" : "first"} invoice ${data.invoiceId} failed: ${subError.message}`)
+    }
+    // A plan's first invoice that came before its subscription was recorded:
+    // its payment is written only here, so the event is asked for again.
+    if (isFirst && data.paidAt != null && Date.now() - data.paidAt < FIRST_INVOICE_WAIT_MS) {
+      throw new StripeEventRetryError(`the subscription of first invoice ${data.invoiceId} is not recorded yet`)
     }
     console.log("[stripe] invoice.paid: subscription not found, skipping", data.subscriptionId)
     return

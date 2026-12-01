@@ -6,7 +6,6 @@ import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { type DbCreature } from "@/lib/api"
 import { useAuth } from "@/hooks/use-auth"
 import { useCreatures } from "@/hooks/queries/use-assets-queries"
-import type { CreatureNodeData } from "@/types/nodes"
 import { useT } from "@/lib/i18n"
 
 // Animal/Creature gallery. Mirrors ObjectGalleryButton (object-gallery.tsx)
@@ -36,7 +35,7 @@ export function CreatureGalleryButton() {
     (dbId: string): string | null => {
       for (const node of nodes) {
         if (node.type !== "creature") continue
-        const d = node.data as CreatureNodeData
+        const d = node.data
         if (d.creatureDbId === dbId) {
           return node.id
         }

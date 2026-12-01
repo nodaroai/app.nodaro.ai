@@ -75,8 +75,8 @@ vi.mock("../video-link-run-gate", () => ({
 }))
 
 import { detachActiveWorkflowStream, handleRun, handleRunSingleNode, handleRunFromHere, handleRunSelected } from "../run-handlers"
-import type { SceneNodeType, WorkflowEdge, WorkflowNode } from "@/types/nodes"
-import { workflowEdge } from "@/test-utils/typed-mocks"
+import type { SceneNodeType, WorkflowEdge, WorkflowNode, WorkflowNodeBase } from "@/types/nodes"
+import { workflowEdge, workflowNode } from "@/test-utils/typed-mocks"
 import { executionContext, pollIntervals } from "@/test-utils/typed-mocks-workflow-editor"
 
 // A Run started by a test leaves the module's stream slot taken; the next test
@@ -85,9 +85,8 @@ afterEach(() => detachActiveWorkflowStream())
 
 const makeCtx = executionContext
 
-const node = (id: string, type: SceneNodeType, extras: Partial<WorkflowNode> = {}): WorkflowNode => ({
-  id, type, position: { x: 0, y: 0 }, data: { label: type }, ...extras,
-})
+const node = (id: string, type: SceneNodeType, extras: Partial<WorkflowNodeBase> = {}): WorkflowNode =>
+  workflowNode(id, type, {}, extras)
 const edge = workflowEdge
 
 beforeEach(() => {

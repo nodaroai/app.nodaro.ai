@@ -6,7 +6,7 @@ export type RemoveAudioData = {
   [key: string]: unknown
   label: string
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedVideoUrl?: string
   generatedResults?: readonly GeneratedResult[]

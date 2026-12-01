@@ -1,7 +1,7 @@
 ---
 node_type: text-to-audio
-generated_at: 2026-10-24T23:37:38.193Z
-generated_from: db68a9ee4
+generated_at: 2026-11-30T19:42:24.266Z
+generated_from: 9dca9b9df6
 ---
 
 # Text to Audio
@@ -26,7 +26,7 @@ generated_from: db68a9ee4
 - `currentJobProgress?: number`
 - `loop?: boolean`
 - `promptInfluence?: number`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedAudioUrl?: string`
 - `generatedResults?: GeneratedResult[]`

@@ -144,8 +144,7 @@ describe("UGC Creator's panel", () => {
   })
 
   it("while a run is starting (pending), neither an option nor Show new options can be pressed", () => {
-    // "pending" is outside UgcCreatorData's executionStatus on purpose: the store writes it while a run starts, and the panel reads it.
-    render(<UgcCreatorConfig {...creator({ candidates: PAIR, executionStatus: "pending" as unknown as UgcCreatorData["executionStatus"] }).p} />)
+    render(<UgcCreatorConfig {...creator({ candidates: PAIR, executionStatus: "pending" }).p} />)
     const uses = screen.getAllByText(t("ugc.creator.useThis")).map((b) => b.closest("button") as HTMLButtonElement)
     expect(uses).toHaveLength(2)
     expect(uses.every((b) => b.disabled)).toBe(true)

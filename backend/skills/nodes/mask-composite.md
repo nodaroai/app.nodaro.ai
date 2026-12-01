@@ -1,7 +1,7 @@
 ---
 node_type: mask-composite
-generated_at: 2026-10-21T00:47:32.978Z
-generated_from: d5b7c2cee
+generated_at: 2026-11-30T19:42:44.065Z
+generated_from: 9dca9b9df6
 ---
 
 # Mask Composite
@@ -28,7 +28,7 @@ generated_from: d5b7c2cee
 - `fill?: MaskCompositeFill`
 - `pixelSizePct?: number`
 - `blurStrengthPct?: number`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `currentJobId?: string`
 - `generatedVideoUrl?: string`

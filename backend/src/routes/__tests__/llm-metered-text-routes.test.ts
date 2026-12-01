@@ -129,6 +129,7 @@ vi.mock("../../lib/reconcile/persistence.js", () => ({
 vi.mock("../../lib/cloud-llm-proxy.js", () => ({
   maybeProxyLlmRouteToCloud: vi.fn(async () => false),
   maybeProxyLlmStreamToCloud: vi.fn(async () => false),
+  shouldProxyLlmToCloud: vi.fn(async () => false),
 }))
 
 // Documents: read for real elsewhere (llm-files.test.ts); here a 3-page PDF.

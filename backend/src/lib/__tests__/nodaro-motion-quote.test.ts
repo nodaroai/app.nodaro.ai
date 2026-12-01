@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { neutralBreakdown, privacyCreditsOf, privacyOutcomeOf, withStepFolded } from "../nodaro-motion-quote.js"
+import { motionRouteOf, motionRoutePeople, neutralBreakdown, privacyCreditsOf, privacyOutcomeOf, withStepFolded } from "../nodaro-motion-quote.js"
 
 /**
  * The quote's neutral key names: read the new key first,
@@ -89,5 +89,33 @@ describe("withStepFolded", () => {
     expect(withStepFolded(plain)).toEqual(plain)
     expect(withStepFolded(plain)).not.toBe(plain)
     expect(withStepFolded({ references: 3, upscale: 2 })).toEqual({ references: 3, upscale: 2 })
+  })
+})
+
+describe("motionRouteOf", () => {
+  it("answers the engine's motionRoute when the quote says it was routed, built from its two fields only", () => {
+    expect(motionRouteOf({ totalCredits: 300, motionRoute: { routed: true, people: 2 } })).toEqual({ routed: true, people: 2 })
+    // Anything else beside them is not passed on.
+    expect(motionRouteOf({ totalCredits: 300, motionRoute: { routed: true, people: 1, extra: "x" } })).toEqual({ routed: true, people: 1 })
+  })
+
+  it("answers nothing for a routed note without a whole number of people (at least 1)", () => {
+    for (const people of [undefined, 0, -1, 1.5, "2", Number.NaN]) {
+      expect(motionRouteOf({ totalCredits: 300, motionRoute: { routed: true, people } }), String(people)).toBeUndefined()
+    }
+  })
+
+  it("answers nothing for a quote without one, or one that does not say routed", () => {
+    expect(motionRouteOf({ totalCredits: 300 })).toBeUndefined()
+    expect(motionRouteOf({ totalCredits: 300, motionRoute: { routed: false, people: 2 } })).toBeUndefined()
+    expect(motionRouteOf({ totalCredits: 300, motionRoute: "yes" })).toBeUndefined()
+    expect(motionRouteOf(null)).toBeUndefined()
+  })
+})
+
+describe("motionRoutePeople", () => {
+  it("names one person, or each of several", () => {
+    expect(motionRoutePeople({ routed: true, people: 1 })).toBe("the person in the clip")
+    expect(motionRoutePeople({ routed: true, people: 3 })).toBe("each of the 3 people in the clip")
   })
 })

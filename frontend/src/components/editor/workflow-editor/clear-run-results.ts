@@ -37,7 +37,7 @@
 import { COMPOSER_PLAN_FIELDS } from "@nodaro/shared/models"
 import { TRANSIENT_RUNTIME_KEYS, isExpandedClone } from "@nodaro/shared/workflow"
 import { RUN_RESULT_EXTRA_KEYS, RUN_RESULT_KEEP_KEYS, RUN_RESULT_TYPE_KEYS, isRunResultKey } from "@nodaro/render-rules"
-import { NODE_DEF_MAP, type PreviewItem, type PreviewNodeData, type WorkflowEdge, type WorkflowNode } from "@/types/nodes"
+import { NODE_DEF_MAP, type PreviewItem, type WorkflowEdge, type WorkflowNode } from "@/types/nodes"
 import { getPreviewItemKey } from "@/lib/preview-items"
 import { RESULTS_CLEARED_AT_KEY } from "@/lib/results-cleared"
 import { collectPreviewItems } from "./preview-items"
@@ -353,7 +353,7 @@ export function clearRunResults(
     let changed = false
     withPreviews = current.map((node) => {
       if (node.type !== "preview") return node
-      const previous = node.data as PreviewNodeData
+      const previous = node.data
       const { ordered, itemOrder } = collectPreviewItems(node.id, current, nextEdges, previous)
       if (samePreviewItems(previous.previewItems ?? [], ordered)) return node
       changed = true

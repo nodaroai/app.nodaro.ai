@@ -57,6 +57,7 @@ import {
 import { followVideoDownload } from "@/lib/video-download-stream"
 import { VIDEO_LINK_INGEST_DEBOUNCE_MS } from "@/lib/video-link-ingest-timing"
 import { tx } from "@/lib/i18n"
+import { nodeOf } from "@/lib/workflow-node"
 import {
   AUTO_DOWNLOAD_MAX_SEC,
   VIDEO_PLATFORM_LABELS,
@@ -148,7 +149,7 @@ type NodeData = Record<string, unknown>
 function readData(nodeId: string): NodeData | undefined {
   const node = useWorkflowStore.getState().nodes.find((n) => n.id === nodeId)
   if (!node || node.type !== "youtube-video") return undefined
-  return node.data as NodeData
+  return node.data
 }
 
 function linkOf(data: NodeData | undefined): string {
@@ -242,7 +243,7 @@ export function setVideoLinkConfirmed(nodeId: string, confirmed: boolean): void 
 
 /** The box's state for a node, re-rendered when it changes. */
 export function useVideoLinkConfirmed(nodeId: string): boolean {
-  const link = useWorkflowStore((s) => linkOf(s.nodes?.find((n) => n.id === nodeId)?.data as NodeData | undefined))
+  const link = useWorkflowStore((s) => linkOf(nodeOf(s.nodes?.find((n) => n.id === nodeId), "youtube-video")?.data))
   return useVideoLinkRightsTicked(nodeId, link)
 }
 

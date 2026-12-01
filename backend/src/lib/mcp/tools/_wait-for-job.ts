@@ -33,6 +33,7 @@
  */
 import { supabase } from "../../supabase.js"
 import { redactPrivateJobOutput } from "../../public-job-data.js"
+import { withCollectionReadJobText } from "@nodaro/render-rules"
 import { isParkedJobStatus, TERMINAL_JOB_STATUSES } from "../../job-status.js"
 import { resolveOutputUrl } from "./_job-view.js"
 import type { ErrorHint } from "../../safety-block.js"
@@ -203,7 +204,8 @@ export async function waitForJob(opts: WaitForJobOpts): Promise<WaitForJobResult
       }
 
       if (TERMINAL_STATUSES.has(status)) {
-        const out = redactPrivateJobOutput((data.output_data ?? {}) as Record<string, unknown>)
+        // A Read Collection job's text is derived from its records (its route stores none).
+        const out = redactPrivateJobOutput(withCollectionReadJobText({ job_type: jobType, output_data: (data.output_data ?? {}) as Record<string, unknown> }).output_data)
         return {
           status: status as "completed" | "failed" | "cancelled",
           outputUrl: resolveOutputUrl(out),

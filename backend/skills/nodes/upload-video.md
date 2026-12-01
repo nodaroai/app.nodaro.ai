@@ -1,7 +1,7 @@
 ---
 node_type: upload-video
-generated_at: 2026-09-27T12:51:22.197Z
-generated_from: c607aa02c
+generated_at: 2026-11-30T22:28:07.583Z
+generated_from: 2ebd108060
 ---
 
 # Upload Video
@@ -17,22 +17,22 @@ generated_from: c607aa02c
 - `label: string`
 - `assetId: string`
 - `url: string`
-- `r2Url: string`
-- `thumbnailUrl: string`
-- `filename: string`
-- `fileSize: number`
-- `mimeType: string`
-- `externalUrl: string`
-- `isUploading: boolean`
-- `uploadError: string`
-- `metadata: {
+
+**Optional data fields:**
+- `r2Url?: string`
+- `thumbnailUrl?: string`
+- `filename?: string`
+- `fileSize?: number`
+- `mimeType?: string`
+- `externalUrl?: string`
+- `isUploading?: boolean`
+- `uploadError?: string`
+- `metadata?: {
     width?: number
     height?: number
     durationSeconds?: number
     codec?: string
   }`
-
-**Optional data fields:**
 - `generatedResults?: readonly GeneratedResult[]`
 - `activeResultIndex?: number`
 - `videoPlayState?: "loop" | "paused" | "stopped"`

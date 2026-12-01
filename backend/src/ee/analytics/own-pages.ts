@@ -1,3 +1,4 @@
+import { isOwnSite } from "../journey/own-sites.js"
 import { hidden, OTHER, withoutNames } from "./plain-words.js"
 
 /**
@@ -11,11 +12,6 @@ import { hidden, OTHER, withoutNames } from "./plain-words.js"
  */
 
 const words = (text: string): readonly string[] => text.trim().split(/\s+/)
-
-const SITES: ReadonlySet<string> = new Set(
-  words("nodaro.ai www.nodaro.ai app.nodaro.ai studio.nodaro.ai voice.nodaro.ai person.nodaro.ai recast.nodaro.ai ext.nodaro.ai docs.nodaro.ai"),
-)
-const STAGING = /^next\./
 
 /** The app's own (frontend/src/router.tsx): the test fails for one that is missing. */
 const OF_THE_APP = `
@@ -41,8 +37,8 @@ const LETTERS = 8
 /** A longer address is told as far as that. */
 const MAX_PARTS = 6
 
-/** A site as it may be told: one of ours, and its staging. */
-export const toldSite = (site: string): string => (SITES.has(site.replace(STAGING, "")) ? site : OTHER)
+/** A site as it may be told: one of ours, and its staging (journey/own-sites.ts). */
+export const toldSite = (site: string): string => (isOwnSite(site) ? site : OTHER)
 
 function toldPart(part: string): string {
   if (part === ":name") return part

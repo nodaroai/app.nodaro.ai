@@ -39,19 +39,16 @@ vi.mock("../list-fan-out-width", () => ({
 import { executeNodeForList, expandLoopResults, writeListResultMeta } from "../list-execution"
 import type { ExecutionContext } from "../types"
 import type { WorkflowState } from "@/hooks/use-workflow-store"
-import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import type { SceneNodeType, WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { nodeOf } from "@/test-utils/typed-mocks"
+import { patchNodeData } from "@/lib/workflow-node"
 import { executionContext } from "@/test-utils/typed-mocks-workflow-editor"
 
 const makeCtx = executionContext
 
-function makeNode(overrides: Partial<WorkflowNode> = {}): WorkflowNode {
-  return {
-    id: "n1",
-    type: "generate-image",
-    position: { x: 0, y: 0 },
-    data: { label: "Gen Image" },
-    ...overrides,
-  }
+/** A node `n1` of `type` (generate-image by default), labelled "Gen Image". */
+function makeNode(type: SceneNodeType = "generate-image"): WorkflowNode {
+  return nodeOf("n1", type, { label: "Gen Image" })
 }
 
 /** The state `expandLoopResults` wrote with its one `setState` call. */
@@ -250,7 +247,7 @@ describe("executeNodeForList", () => {
 
   // All-or-nothing fan-out (spec §6.4.2, R17): one failed UGC Clip fails the node.
   it("an all-or-nothing node type fails on ONE failed item and still writes the list in index order", async () => {
-    mockNodes = [makeNode({ type: "ugc-clip" })]
+    mockNodes = [makeNode("ugc-clip")]
     mockExecuteNode.mockImplementation(async (_n: unknown, _c: unknown, _p: unknown, _m: unknown, i: number) => {
       if (i === 1) throw new Error("provider 503")
       return `https://cdn.example/${i}.mp4`
@@ -267,7 +264,7 @@ describe("executeNodeForList", () => {
   })
 
   it("a normal node type keeps today's partial result as completed", async () => {
-    mockNodes = [makeNode({ type: "generate-image" })]
+    mockNodes = [makeNode("generate-image")]
     mockExecuteNode.mockImplementation(async (_n: unknown, _c: unknown, _p: unknown, _m: unknown, i: number) => {
       if (i === 1) throw new Error("provider 503")
       return `https://cdn.example/${i}.png`
@@ -283,7 +280,7 @@ describe("executeNodeForList", () => {
   })
 
   it("an all-or-nothing node with every item succeeding completes", async () => {
-    mockNodes = [makeNode({ type: "ugc-clip" })]
+    mockNodes = [makeNode("ugc-clip")]
     mockExecuteNode.mockImplementation(async (_n: unknown, _c: unknown, _p: unknown, _m: unknown, i: number) => `v${i}`)
 
     await executeNodeForList(mockNodes[0], ["a", "b"], makeCtx(), undefined)
@@ -348,7 +345,7 @@ describe("executeNodeForList", () => {
       mockExtractNodeOutput.mockReturnValue("result.png")
     }],
   ])("%s names the words empty, so an earlier run's words never stay under the summary", async (_name, arrange) => {
-    mockNodes = [makeNode({ data: { label: "Gen Image", executionStatus: "failed", errorMessage: "An earlier sentence.", errorDetail: "an earlier run's words" } })]
+    mockNodes = [nodeOf("n1", "generate-image", { label: "Gen Image", executionStatus: "failed", errorMessage: "An earlier sentence.", errorDetail: "an earlier run's words" })]
     arrange()
 
     await executeNodeForList(mockNodes[0], ["a"], makeCtx())
@@ -385,15 +382,11 @@ describe("executeNodeForList", () => {
       return `https://cdn/img${iterIndex}.png`
     })
     mockNodes = [
-      makeNode({
-        id: "n1",
-        type: "generate-image",
-        data: {
-          label: "Gen Image",
-          generatedResults: [
-            { url: "https://cdn/old.png", timestamp: "t", jobId: "old" },
-          ],
-        },
+      nodeOf("n1", "generate-image", {
+        label: "Gen Image",
+        generatedResults: [
+          { url: "https://cdn/old.png", timestamp: "t", jobId: "old" },
+        ],
       }),
     ]
     // Emulate store-backed updateNodeData so pre-batch snapshot reads the pre-existing history.
@@ -428,27 +421,23 @@ describe("expandLoopResults", () => {
   })
 
   it("does nothing when no nodes have __listResults", () => {
-    mockNodes = [makeNode({ data: { label: "Img" } })]
+    mockNodes = [nodeOf("n1", "generate-image", { label: "Img" })]
     expandLoopResults()
     expect(mockSetState).not.toHaveBeenCalled()
   })
 
   it("does nothing when __listResults has only 1 item", () => {
-    mockNodes = [makeNode({ data: { label: "Img", __listResults: ["a"] } })]
+    mockNodes = [nodeOf("n1", "generate-image", { label: "Img", __listResults: ["a"] })]
     expandLoopResults()
     expect(mockSetState).not.toHaveBeenCalled()
   })
 
   it("creates clones for multi-result nodes", () => {
     mockNodes = [
-      makeNode({
-        id: "n1",
-        type: "generate-image",
-        data: {
-          label: "Gen",
-          __listResults: ["url1", "url2"],
-          __listInputs: ["prompt1", "prompt2"],
-        },
+      nodeOf("n1", "generate-image", {
+        label: "Gen",
+        __listResults: ["url1", "url2"],
+        __listInputs: ["prompt1", "prompt2"],
       }),
     ]
     mockEdges = []
@@ -465,14 +454,10 @@ describe("expandLoopResults", () => {
 
   it("clone data has correct labels and status", () => {
     mockNodes = [
-      makeNode({
-        id: "n1",
-        type: "generate-image",
-        data: {
-          label: "Gen",
-          __listResults: ["url1", ""],
-          __listInputs: ["a", "b"],
-        },
+      nodeOf("n1", "generate-image", {
+        label: "Gen",
+        __listResults: ["url1", ""],
+        __listInputs: ["a", "b"],
       }),
     ]
     expandLoopResults()
@@ -487,14 +472,10 @@ describe("expandLoopResults", () => {
 
   it("sets __expandedClone flag on clones", () => {
     mockNodes = [
-      makeNode({
-        id: "n1",
-        type: "generate-image",
-        data: {
-          label: "Gen",
-          __listResults: ["url1", "url2"],
-          __listInputs: ["a", "b"],
-        },
+      nodeOf("n1", "generate-image", {
+        label: "Gen",
+        __listResults: ["url1", "url2"],
+        __listInputs: ["a", "b"],
       }),
     ]
     expandLoopResults()
@@ -506,14 +487,10 @@ describe("expandLoopResults", () => {
 
   it("does not clone list source types (list, split-text)", () => {
     mockNodes = [
-      makeNode({
-        id: "list1",
-        type: "list",
-        data: {
-          label: "Table",
-          __listResults: ["a", "b"],
-          __listInputs: ["x", "y"],
-        },
+      nodeOf("list1", "list", {
+        label: "Table",
+        __listResults: ["a", "b"],
+        __listInputs: ["x", "y"],
       }),
     ]
     expandLoopResults()
@@ -529,16 +506,11 @@ describe("expandLoopResults", () => {
 
   it("positions clones with 220px vertical spacing", () => {
     mockNodes = [
-      makeNode({
-        id: "n1",
-        type: "generate-image",
-        position: { x: 100, y: 200 },
-        data: {
-          label: "Gen",
-          __listResults: ["a", "b", "c"],
-          __listInputs: ["x", "y", "z"],
-        },
-      }),
+      nodeOf("n1", "generate-image", {
+        label: "Gen",
+        __listResults: ["a", "b", "c"],
+        __listInputs: ["x", "y", "z"],
+      }, { position: { x: 100, y: 200 } }),
     ]
     expandLoopResults()
 
@@ -552,16 +524,8 @@ describe("expandLoopResults", () => {
 
   it("creates clone edges between cloned pipeline nodes", () => {
     mockNodes = [
-      makeNode({
-        id: "n1",
-        type: "generate-image",
-        data: { label: "Gen", __listResults: ["a", "b"], __listInputs: ["x", "y"] },
-      }),
-      makeNode({
-        id: "n2",
-        type: "image-to-video",
-        data: { label: "I2V", __listResults: ["v1", "v2"], __listInputs: ["", ""] },
-      }),
+      nodeOf("n1", "generate-image", { label: "Gen", __listResults: ["a", "b"], __listInputs: ["x", "y"] }),
+      nodeOf("n2", "image-to-video", { label: "I2V", __listResults: ["v1", "v2"], __listInputs: ["", ""] }),
     ]
     mockEdges = [{ id: "e1", source: "n1", target: "n2" }]
     expandLoopResults()
@@ -652,7 +616,7 @@ describe("executeNodeForList — each iteration keeps its own result (A1b)", () 
   })
 
   it.each(["generate-video-pro", "edit-video-pro"] as const)("%s keeps clip downloads and the job for each row sharing a URL", async type => {
-    mockNodes = [makeNode({ type })]
+    mockNodes = [makeNode(type)]
     const url = "https://clips/first"
     mockExecuteNode.mockReset().mockImplementation(async (node: WorkflowNode, ctx: ExecutionContext, _prompt, _url, i: number) => {
       if (i === 1) return ""
@@ -674,9 +638,9 @@ describe("executeNodeForList — each iteration keeps its own result (A1b)", () 
 
   it("the batch keeps the job id, thumbnail and render stamps each iteration landed, in list order", async () => {
     // The store applies every patch (the batch start empties the history).
-    mockNodes = [makeNode({ type: "apply-edl", data: { label: "Render Clip", generatedResults: [{ url: "old.mp4", jobId: "job-old", timestamp: "t" }] } })]
-    mockUpdateNodeData.mockReset().mockImplementation((id: string, patch: Record<string, unknown>) => {
-      mockNodes = mockNodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, ...patch } } : n))
+    mockNodes = [nodeOf("n1", "apply-edl", { label: "Render Clip", generatedResults: [{ url: "old.mp4", jobId: "job-old", timestamp: "t" }] })]
+    mockUpdateNodeData.mockReset().mockImplementation((id: string, patch: Partial<WorkflowNode["data"]>) => {
+      mockNodes = mockNodes.map((n) => (n.id === id ? patchNodeData(n, patch) : n))
     })
     // Each iteration lands its take the way poll-job does: prepended, in
     // COMPLETION order — row 2 before row 0; row 1 renders nothing.
@@ -689,7 +653,7 @@ describe("executeNodeForList — each iteration keeps its own result (A1b)", () 
       const take = takes[args[4] as number]
       if (!take) return ""
       const prev = (mockNodes[0].data.generatedResults as unknown[] | undefined) ?? []
-      mockNodes = [{ ...mockNodes[0], data: { ...mockNodes[0].data, generatedResults: [take, ...prev] } }]
+      mockNodes = [patchNodeData(mockNodes[0], { generatedResults: [take, ...prev] })]
       return take.url
     })
 
@@ -708,7 +672,7 @@ describe("executeNodeForList — each iteration keeps its own result (A1b)", () 
 describe("writeListResultMeta", () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockNodes = [makeNode({ type: "ugc-clip", data: { label: "Clip", __listResultMeta: [] } })]
+    mockNodes = [nodeOf("n1", "ugc-clip", { label: "Clip", __listResultMeta: [] })]
   })
 
   it("writes row i and leaves the others, whatever order the iterations finish in", () => {

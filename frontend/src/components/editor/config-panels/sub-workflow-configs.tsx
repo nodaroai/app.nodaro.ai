@@ -21,6 +21,7 @@ import { useCallableWorkflows, useWorkflowInterface } from "@/hooks/queries/use-
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { useNavigateWithGuard } from "@/hooks/use-navigate-with-guard"
 import { discoverRoutes } from "@/lib/sub-workflow-utils"
+import { isNodeOf } from "@/lib/workflow-node"
 import { openSubWorkflow } from "@/lib/sub-workflow-navigation"
 import { createChildSubWorkflow } from "@/lib/api"
 import { DEFAULT_VIEW_MODE_ID, listSubWorkflowViewModes } from "@/components/nodes/sub-workflow-views/view-mode-registry"
@@ -177,12 +178,7 @@ export function SubWorkflowOutputConfig({ data, onUpdate, nodes }: ConfigProps<S
   // Find all sub-workflow-input nodes in the current workflow that have a routeId
   const inputNodes = useMemo(() => {
     return nodes
-      .filter((n) => n.type === "sub-workflow-input")
-      .map((n) => ({
-        id: n.id,
-        routeId: (n.data as SubWorkflowInputData).routeId,
-        label: (n.data as SubWorkflowInputData).label,
-      }))
+      .flatMap((n) => (isNodeOf(n, "sub-workflow-input") ? [{ id: n.id, routeId: n.data.routeId, label: n.data.label }] : []))
       .filter((n) => !!n.routeId)
   }, [nodes])
 

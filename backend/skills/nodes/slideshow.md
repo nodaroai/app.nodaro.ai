@@ -1,7 +1,7 @@
 ---
 node_type: slideshow
-generated_at: 2026-10-14T00:02:34.872Z
-generated_from: b83a9467d
+generated_at: 2026-11-30T19:42:36.106Z
+generated_from: 9dca9b9df6
 ---
 
 # Slideshow
@@ -32,7 +32,7 @@ generated_from: b83a9467d
 - `lastAppliedTransition?: string`
 - `lastSlideCount?: number`
 - `lastSilent?: boolean`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedVideoUrl?: string`
 - `generatedResults?: readonly GeneratedResult[]`

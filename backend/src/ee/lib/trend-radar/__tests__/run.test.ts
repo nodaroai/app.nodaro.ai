@@ -25,6 +25,7 @@ const mem = vi.hoisted(() => ({
   candidates: new Map<string, Record<string, unknown>>(),
   readings: new Map<string, Array<{ date: string; creators: number; plays: number; posts: number; growthPct: number | null }>>(),
   pruned: 0,
+  closeRefused: false,
   apply(id: string, update: Record<string, unknown>) {
     const row = [...mem.candidates.values()].find((c) => c.id === id)!
     const { event, ...rest } = update
@@ -42,8 +43,8 @@ vi.mock("../store.js", () => ({
     Object.assign(mem.settings, patch)
     return { ...mem.settings }
   }),
-  countSearch: vi.fn(async (today: string) => {
-    mem.settings.searchesToday = mem.settings.searchesDate === today ? mem.settings.searchesToday + 1 : 1
+  countSearches: vi.fn(async (today: string, searches: number) => {
+    mem.settings.searchesToday = (mem.settings.searchesDate === today ? mem.settings.searchesToday : 0) + searches
     mem.settings.searchesDate = today
     return mem.settings.searchesToday
   }),
@@ -77,6 +78,16 @@ vi.mock("../store.js", () => ({
   }),
   pruneReadings: vi.fn(async () => {
     mem.pruned += 1
+  }),
+}))
+
+// The open run is recorded by open-run.ts (its own tests); here closing writes the report.
+vi.mock("../open-run.js", () => ({
+  closeRun: vi.fn(async (run: { day: string }, lastRun: unknown) => {
+    if (mem.closeRefused) return false
+    mem.settings.lastRun = lastRun
+    mem.settings.lastRunDate = run.day
+    return true
   }),
 }))
 
@@ -123,6 +134,7 @@ beforeEach(() => {
   mem.candidates = new Map()
   mem.readings = new Map()
   mem.pruned = 0
+  mem.closeRefused = false
 })
 
 describe("runTrendRadar", () => {
@@ -263,9 +275,11 @@ describe("runTrendRadar", () => {
     expect(search).toHaveBeenCalledTimes(3)
     expect(report.searchesUsed).toBe(3)
     expect(mem.settings.searchesToday).toBe(3)
-    expect(report.skipped.map((s) => s.what)).toEqual(["candidate c", "candidate b", "candidate a"])
-    expect(report.skipped[0]!.why).toContain("provider down")
-    expect(report.skipped[1]!.why).toBe("daily search budget spent")
+    // Two candidates are read at once, so b and a may be skipped before c's searches fail.
+    const why = Object.fromEntries(report.skipped.map((s) => [s.what, s.why]))
+    expect(Object.keys(why).sort()).toEqual(["candidate a", "candidate b", "candidate c"])
+    expect(why["candidate c"]).toContain("provider down")
+    expect(why["candidate b"]).toBe("daily search budget spent")
     expect((mem.candidates.get("c")!.history as Array<{ event: string }>)[0]!.event).toBe("read_failed")
     expect(mem.readings.get("id-b")).toBeUndefined()
   })
@@ -527,5 +541,43 @@ describe("out of credits", () => {
     const other = makeSearch(answer(500))("q", "runner", "tiktok", 60, "popular")
     await expect(other).rejects.toThrow("social search refused: 500")
     await expect(makeSearch(answer(500))("q", "runner", "tiktok", 60, "popular")).rejects.not.toBeInstanceOf(RunnerOutOfCreditsError)
+  })
+})
+
+describe("a run continued after a restart", () => {
+  const started = "2026-11-02T04:00:00.000Z" // the run's first start, 06:00 Israel time
+  const claim = (over: Record<string, unknown> = {}) => ({
+    run: { id: "run-2", day: "2026-11-02", startedAt: started, beatAt: started, resumes: 1, searchesBefore: 4 },
+    resumed: true,
+    ...over,
+  })
+
+  it("leaves out the sources and candidates read since the run first started, and counts the earlier searches", async () => {
+    mem.sources[0]!.lastReadAt = "2026-11-02T04:01:00.000Z"
+    mem.sources[0]!.pages = 7
+    mem.candidates.set("done", openRow("done", { last_read_at: "2026-11-02T04:05:00.000Z" }))
+    mem.candidates.set("left", openRow("left", { last_read_at: "2026-11-01T04:05:00.000Z" }))
+    // The earlier process spent 6 searches after the 4 the day had before it.
+    mem.settings.searchesDate = "2026-11-02"
+    mem.settings.searchesToday = 10
+    const fetchText = vi.fn(async () => SITEMAP)
+    const search = onTiktok(() => posts(2))
+    const report = await runTrendRadar({ fetchText, search, suggests: async () => null, notify: async () => undefined, now, claim: claim() })
+    expect(fetchText).not.toHaveBeenCalled()
+    expect(report.sourcesRead).toBe(1)
+    expect(report.namesSeen).toBe(7)
+    expect(search.mock.calls.map((c) => c[0])).toEqual(["left ai", "left ai", "left ai"])
+    expect(report.candidatesRead).toBe(2)
+    expect(report.at).toBe(started)
+    expect((mem.settings.lastRun as { searchesUsed: number }).searchesUsed).toBe(3 + 6)
+    expect(mem.settings.lastRunDate).toBe("2026-11-02")
+  })
+
+  it("a run another process took over stops without writing the report", async () => {
+    mem.candidates.set("a", openRow("a"))
+    const search = onTiktok(() => posts(2))
+    await runTrendRadar({ fetchText: async () => SITEMAP, search, suggests: async () => null, notify: async () => undefined, now, claim: claim({ held: () => false }) })
+    expect(search).not.toHaveBeenCalled()
+    expect(mem.settings.lastRunDate).toBeNull()
   })
 })

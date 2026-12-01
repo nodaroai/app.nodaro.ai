@@ -1,7 +1,7 @@
 ---
 node_type: video-mask
-generated_at: 2026-10-25T16:39:13.640Z
-generated_from: 906b8ede4
+generated_at: 2026-11-30T19:42:22.709Z
+generated_from: 9dca9b9df6
 ---
 
 # Video Mask
@@ -31,7 +31,7 @@ generated_from: 906b8ede4
 - `activeResultIndex?: number`
 - `generatedResults?: GeneratedResult[]`
 - `generatedVideoUrl?: string`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `currentJobId?: string`
 - `currentJobProgress?: number`

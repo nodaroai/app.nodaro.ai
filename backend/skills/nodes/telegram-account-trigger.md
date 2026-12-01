@@ -1,7 +1,7 @@
 ---
 node_type: telegram-account-trigger
-generated_at: 2026-10-02T00:36:40.522Z
-generated_from: 5f14bf98e
+generated_at: 2026-11-30T19:43:03.918Z
+generated_from: 9dca9b9df6
 ---
 
 # Telegram Account Trigger
@@ -25,7 +25,7 @@ generated_from: 5f14bf98e
 - `includeOutgoing?: boolean`
 - `inboxMode?: boolean`
 - `isActive?: boolean`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 
 **Default data:**
 ```json

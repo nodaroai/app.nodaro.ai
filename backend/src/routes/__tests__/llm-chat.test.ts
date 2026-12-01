@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach, vi } from "vitest"
-import Fastify from "fastify"
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest"
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify"
 import { llmChatRoutes } from "../llm-chat.js"
 import { markProviderCallStart } from "../../lib/reconcile/persistence.js"
 import { llmComplete } from "../../lib/llm-client.js"
@@ -8,14 +8,20 @@ import { reserveCreditsForJob } from "../../middleware/credit-guard.js"
 import { LLM_FEATURE_DEFAULTS } from "@nodaro/shared/llm-models"
 import { withJobSubmissionContext } from "../../lib/job-submission-context.js"
 
-const { jobUpdates, jobInserts, credits } = vi.hoisted(() => ({
+const { jobUpdates, jobInserts, credits, guard } = vi.hoisted(() => ({
   jobUpdates: [] as Array<Record<string, unknown>>,
   jobInserts: [] as Array<Record<string, unknown>>,
   credits: { commitCredits: vi.fn(async () => undefined), refundCredits: vi.fn(async () => undefined) },
+  guard: { refuse: false },
 }))
 
 vi.mock("../../middleware/credit-guard.js", () => ({
-  creditGuard: () => async () => undefined,
+  // The guard checks nothing here. Asked to refuse, it answers as the real one
+  // does: it sets its status and sends, and does not end the preHandler chain.
+  creditGuard: () =>
+    async function creditGuardStub(_req: FastifyRequest, reply: FastifyReply) {
+      if (guard.refuse) reply.status(402).send({ error: { code: "insufficient_credits", message: "Not enough credits" } })
+    },
   reserveCreditsForJob: vi.fn(async () => ({ usageLogId: "ul-1" })),
 }))
 
@@ -69,16 +75,51 @@ vi.mock("../../lib/reconcile/persistence.js", () => ({
 }))
 
 // The stream route takes the user's llm slot before it reads documents; the
-// take is recorded here (the lanes have their own suites).
-const lanes = vi.hoisted(() => ({ order: [] as string[], refuse: null as null | Error }))
+// take is recorded here (the lanes have their own suites). The generate
+// route's own take (`laneGuard`, its last preHandler) is counted too, with
+// what the request had done by then, and answers as a full lane when asked.
+const lanes = vi.hoisted(() => ({
+  order: [] as string[],
+  refuse: null as null | Error,
+  guard: { takes: [] as Array<{ url: string; jobInserts: number }>, full: false },
+}))
 vi.mock("../../lib/concurrency-lanes/request-scope.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../lib/concurrency-lanes/request-scope.js")>()
+  const { LaneBusyError } = await import("../../lib/concurrency-lanes/errors.js")
   return {
     ...actual,
+    laneGuard: (...args: Parameters<typeof actual.laneGuard>) => {
+      const real = actual.laneGuard(...args)
+      const counted: typeof real = async function (req, reply) {
+        lanes.guard.takes.push({ url: req.url, jobInserts: jobInserts.length })
+        // A live wait past its limit: the answer the real guard sends.
+        if (lanes.guard.full && actual.sendLaneAnswer(reply, new LaneBusyError())) return reply
+        return real.call(this, req, reply)
+      }
+      return Object.assign(counted, real)
+    },
     acquireLiveLane: vi.fn(async () => {
       lanes.order.push("lane")
       if (lanes.refuse) throw lanes.refuse
       return { release: async () => undefined }
+    }),
+  }
+})
+
+// A keyless install that relays its LLM calls to the cloud (its own suite:
+// cloud-llm-proxy.test.ts): off unless a test turns it on, and then the
+// forward is counted and answered here.
+const relay = vi.hoisted(() => ({ on: false, answersAtOnce: false, forwarded: 0 }))
+vi.mock("../../lib/cloud-llm-proxy.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../lib/cloud-llm-proxy.js")>()
+  return {
+    ...actual,
+    shouldProxyLlmToCloud: vi.fn(async () => (relay.on ? true : relay.answersAtOnce ? false : actual.shouldProxyLlmToCloud())),
+    maybeProxyLlmRouteToCloud: vi.fn(async (...args: Parameters<typeof actual.maybeProxyLlmRouteToCloud>) => {
+      if (!relay.on) return actual.maybeProxyLlmRouteToCloud(...args)
+      relay.forwarded++
+      void args[1].status(200).send({ jobId: "cloud-job", generatedText: "from the cloud" })
+      return true
     }),
   }
 })
@@ -136,8 +177,9 @@ vi.mock("../../lib/llm-file-link.js", async () => {
   }
 })
 
-async function buildApp() {
+async function buildApp(setup?: (app: FastifyInstance) => void) {
   const app = Fastify()
+  setup?.(app)
   // Stub raw.setTimeout / once on inject's fake req+reply BEFORE preHandler runs.
   // light-my-request's Request/Response don't expose .socket, so the real
   // IncomingMessage.setTimeout (which reaches into socket.setTimeout) blows up
@@ -911,5 +953,201 @@ describe("POST /v1/llm-chat/generate — a video or audio the model never read (
     expect(credits.refundCredits).toHaveBeenCalledWith("ul-1")
     expect(credits.commitCredits).not.toHaveBeenCalled()
     expect(jobUpdates.some((u) => u.status === "completed")).toBe(false)
+  })
+})
+
+describe("POST /v1/llm-chat/generate — an Advanced mode it cannot honour is refused before the lane", () => {
+  // The two refusals, byte for byte: a caller matches on the code and asks again without Advanced mode.
+  const UNSUPPORTED = JSON.stringify({
+    error: { code: "advanced_mode_unsupported", message: "Advanced mode is available on Gemini and Claude models — switch the model to enable it." },
+  })
+  const NO_KEY = JSON.stringify({
+    error: {
+      code: "advanced_mode_unavailable",
+      message: "Advanced mode needs this provider's own API key, which this installation does not have — turn Advanced mode off to run the model.",
+    },
+  })
+  const LATCHED = JSON.stringify({
+    error: {
+      code: "advanced_mode_unavailable",
+      message: "Advanced mode can't run right now: this model's own provider isn't taking requests. Turn Advanced mode off to run the model, or try again later.",
+    },
+  })
+  const payload = (llmModel: string, extra: Record<string, unknown> = {}) => ({ systemPrompt: "", userInput: "what is she wearing?", llmModel, ...extra })
+  const generate = async (body: Record<string, unknown>) => {
+    const app = await buildApp()
+    return app.inject({ method: "POST", url: "/v1/llm-chat/generate", payload: body })
+  }
+  const withGeminiKey = async () => {
+    const { config } = (await import("../../lib/config.js")) as unknown as { config: Record<string, unknown> }
+    config.GEMINI_API_KEY = "gem"
+    return () => {
+      delete config.GEMINI_API_KEY
+    }
+  }
+
+  const reset = () => {
+    jobInserts.length = 0
+    lanes.guard.takes.length = 0
+    lanes.guard.full = false
+    relay.on = false
+    relay.answersAtOnce = false
+    relay.forwarded = 0
+    guard.refuse = false
+  }
+  beforeEach(() => {
+    vi.clearAllMocks()
+    reset()
+  })
+  // The lane, the relay and the guard are the whole file's: no other suite sees them changed.
+  afterEach(reset)
+
+  it.each([
+    ["a model with no lane of its own", "gpt-6.1-terra", UNSUPPORTED],
+    // The suite's config holds no Gemini key.
+    ["a model whose own provider this install holds no key for", "gemini-3.8-flash", NO_KEY],
+  ])("%s: the same 400, and the lane is never asked, even when it is full", async (_name, llmModel, body) => {
+    lanes.guard.full = true
+    const res = await generate(payload(llmModel, { advancedMode: true }))
+    expect(res.statusCode).toBe(400)
+    expect(res.body).toBe(body)
+    expect(res.headers["retry-after"]).toBeUndefined()
+    expect(lanes.guard.takes).toEqual([])
+    expect(jobInserts).toEqual([])
+    expect(reserveCreditsForJob).not.toHaveBeenCalled()
+    expect(llmComplete).not.toHaveBeenCalled()
+  })
+
+  it("a provider that stopped taking requests: the same 400, and the lane is never asked", async () => {
+    const { latchDirectLaneExhausted, __resetPlatformExhaustionAlerts } = await import("../../lib/llm-platform-exhaustion.js")
+    latchDirectLaneExhausted({ provider: "anthropic", kind: "billing", detail: "credit balance is too low" })
+    try {
+      lanes.guard.full = true
+      const res = await generate(payload("claude-sonnet-4.6", { advancedMode: true }))
+      expect(res.statusCode).toBe(400)
+      expect(res.body).toBe(LATCHED)
+      expect(lanes.guard.takes).toEqual([])
+    } finally {
+      __resetPlatformExhaustionAlerts()
+    }
+  })
+
+  it("an Advanced call it can honour takes the lane as before: once, ahead of the job row", async () => {
+    const restore = await withGeminiKey()
+    try {
+      const res = await generate(payload("gemini-3.8-flash", { advancedMode: true }))
+      expect(res.statusCode).toBe(200)
+      expect(lanes.guard.takes).toEqual([{ url: "/v1/llm-chat/generate", jobInserts: 0 }])
+      expect(jobInserts).toHaveLength(1)
+      expect(vi.mocked(llmComplete).mock.calls[0]![0]).toMatchObject({ modelId: "gemini-3.8-flash", requireLane: "direct", advancedMode: true })
+    } finally {
+      restore()
+    }
+  })
+
+  it("a call without Advanced mode takes the lane as before, on a model that could not run it too", async () => {
+    const res = await generate(payload("gpt-6.1-terra"))
+    expect(res.statusCode).toBe(200)
+    expect(lanes.guard.takes).toEqual([{ url: "/v1/llm-chat/generate", jobInserts: 0 }])
+    expect(jobInserts).toHaveLength(1)
+  })
+
+  it("a call it can honour still waits for a full lane, and is answered busy with nothing held", async () => {
+    const restore = await withGeminiKey()
+    try {
+      lanes.guard.full = true
+      for (const body of [payload("gemini-3.8-flash", { advancedMode: true }), payload("gpt-6.1-terra")]) {
+        const res = await generate(body)
+        expect(res.statusCode).toBe(503)
+        expect(JSON.parse(res.body).error.code).toBe("lane_busy")
+      }
+      expect(lanes.guard.takes).toHaveLength(2)
+      expect(jobInserts).toEqual([])
+    } finally {
+      restore()
+    }
+  })
+
+  it("only that refusal moves: a request refused for something checked before it is answered as before, after the lane", async () => {
+    // A body that fails validation, and a model that cannot read the video: each wins over Advanced mode, as it did.
+    const invalid = await generate({ ...payload("gpt-6.1-terra", { advancedMode: true }), userInput: "" })
+    expect(invalid.statusCode).toBe(400)
+    expect(JSON.parse(invalid.body).error.code).toBe("validation_error")
+    const unread = await generate(payload("claude-sonnet-4.6", { advancedMode: true, referenceVideoUrls: ["https://media.example/cut.mp4"] }))
+    expect(unread.statusCode).toBe(400)
+    expect(JSON.parse(unread.body).error.code).toBe("modality_not_supported")
+    expect(lanes.guard.takes).toHaveLength(2)
+  })
+
+  it("an install that relays its LLM calls refuses nothing here: the request takes the lane and is forwarded", async () => {
+    // Keys of its own, and every LLM call sent through its connection all the same.
+    relay.on = true
+    const res = await generate(payload("gemini-3.8-flash", { advancedMode: true }))
+    expect(res.statusCode).toBe(200)
+    expect(JSON.parse(res.body)).toEqual({ jobId: "cloud-job", generatedText: "from the cloud" })
+    expect(relay.forwarded).toBe(1)
+    expect(lanes.guard.takes).toHaveLength(1)
+  })
+
+  it("a relaying install with no key of its own is forwarded too", async () => {
+    const { config } = (await import("../../lib/config.js")) as unknown as { config: Record<string, unknown> }
+    const { KIE_API_KEY, ANTHROPIC_API_KEY } = config
+    delete config.KIE_API_KEY
+    delete config.ANTHROPIC_API_KEY
+    try {
+      relay.on = true
+      const res = await generate(payload("gemini-3.8-flash", { advancedMode: true }))
+      expect(res.statusCode).toBe(200)
+      expect(relay.forwarded).toBe(1)
+      expect(lanes.guard.takes).toHaveLength(1)
+    } finally {
+      Object.assign(config, { KIE_API_KEY, ANTHROPIC_API_KEY })
+    }
+  })
+
+  it("sits after the keyed-call claim and the credit guard, just ahead of the lane", async () => {
+    const order: string[] = []
+    await buildApp((app) =>
+      app.addHook("onRoute", (route) => {
+        if (route.url === "/v1/llm-chat/generate") order.push(...[route.preHandler ?? []].flat().map((fn) => fn.name))
+      }),
+    )
+    // "counted" is this suite's wrapper of the lane guard.
+    expect(order).toEqual(["claimKeyedChatCall", "creditGuardStub", "refuseAdvancedModeBeforeLane", "counted"])
+  })
+
+  it("an answer the credit guard already sent stands: it wins as before, and nothing is sent over it", async () => {
+    guard.refuse = true
+    relay.answersAtOnce = true
+    const sends: number[] = []
+    const app = await buildApp((a) => {
+      // As a deployed app has them: async hooks between a send and its
+      // response, so the guard's answer is still on its way out when the next
+      // preHandler runs.
+      for (let i = 0; i < 6; i++) a.addHook("preSerialization", async (_req, _reply, body) => body)
+      a.addHook("onSend", async (_req, reply, body) => {
+        sends.push(reply.statusCode)
+        return body
+      })
+    })
+    const res = await app.inject({ method: "POST", url: "/v1/llm-chat/generate", payload: payload("gpt-6.1-terra", { advancedMode: true }) })
+    expect(res.statusCode).toBe(402)
+    expect(JSON.parse(res.body).error.code).toBe("insufficient_credits")
+    expect(sends).toEqual([402])
+    expect(jobInserts).toEqual([])
+  })
+
+  it("the stream route refuses it before either of its lane takes, as it did", async () => {
+    lanes.order.length = 0
+    const app = await buildApp()
+    const res = await app.inject({
+      method: "POST",
+      url: "/v1/llm-chat/generate-stream",
+      // A model that reads files: with a document the stream takes the user's slot before it reads one.
+      payload: payload("gemini-4-hydrogen", { advancedMode: true, referenceFileUrls: ["https://media.example/a.pdf"] }),
+    })
+    expect(res.statusCode).toBe(400)
+    expect(res.body).toBe(NO_KEY)
+    expect(lanes.order).toEqual([])
   })
 })

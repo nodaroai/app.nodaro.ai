@@ -61,8 +61,7 @@ const TIGHTNESS_LABEL_KEYS: Record<TightenTightness, "proccfg.tightenTightnessLi
  * (`usecaseRecordingsProblem`) — only to a viewer who may use Speaker Map;
  * any other viewer is told their run reads the first recording only.
  */
-export function ConfigPanel({ data: raw, onUpdate, nodeId, nodes, edges, sources = [] }: ConfigProps<never> & { readonly kit: UnitConfigKit; readonly nodeId: string }) {
-  const data = raw as unknown as TightenEpisodeData
+export function ConfigPanel({ data, onUpdate, nodeId, nodes, edges, sources = [] }: ConfigProps<TightenEpisodeData> & { readonly kit: UnitConfigKit; readonly nodeId: string }) {
   const t = useT()
   const viewer = useUseCaseMulticamViewer()
   const wireInto = (handle: string) => (edges ?? []).find((e) => e.target === nodeId && e.targetHandle === handle && !!e.source)

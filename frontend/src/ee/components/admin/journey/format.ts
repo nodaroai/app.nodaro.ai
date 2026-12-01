@@ -127,3 +127,27 @@ export function clarityRecordingsUrl(projectId: string | undefined, userId: stri
   if (!id || id.startsWith("%")) return "https://clarity.microsoft.com/"
   return `https://clarity.microsoft.com/projects/view/${encodeURIComponent(id)}/impressions?date=Last%2030%20days&CustomUserId=${encodeURIComponent(`is;${userId}`)}`
 }
+
+/** How far around a visit its recording is looked for: Clarity's session can start a little before ours and end a little after. */
+const VISIT_RECORDING_MARGIN_MS = 10 * 60_000
+
+/**
+ * The recording of one visit: the account's Clarity recordings in that visit's
+ * time, with a margin on each side. Clarity reads a custom range as
+ * `date=Custom&start=<ms>&end=<ms>`, the form its own date picker writes.
+ * A visit whose times cannot be read gets all the account's recordings.
+ */
+export function clarityVisitRecordingUrl(
+  projectId: string | undefined,
+  userId: string,
+  visit: { readonly startedAt: string; readonly endedAt: string },
+): string {
+  const all = clarityRecordingsUrl(projectId, userId)
+  const startedMs = Date.parse(visit.startedAt)
+  const endedMs = Date.parse(visit.endedAt)
+  if (!all.includes("/impressions?") || !Number.isFinite(startedMs) || !Number.isFinite(endedMs) || endedMs < startedMs) return all
+  const id = (projectId ?? "").trim()
+  const start = startedMs - VISIT_RECORDING_MARGIN_MS
+  const end = endedMs + VISIT_RECORDING_MARGIN_MS
+  return `https://clarity.microsoft.com/projects/view/${encodeURIComponent(id)}/impressions?CustomUserId=${encodeURIComponent(`is;${userId}`)}&date=Custom&start=${start}&end=${end}`
+}

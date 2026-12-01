@@ -1,7 +1,7 @@
 # Edit Image
 > Apply AI-powered image operations including upscaling, background removal, and context-aware editing to an existing image.
 
-> **Note:** This page documents the `edit-image` API endpoint / legacy node. In the editor, this functionality has been split into dedicated nodes: **Upscale Image** (see [upscale-image.md](./upscale-image.md)), **Remove Background** (see [remove-background.md](./remove-background.md)), and **Modify Image** (see [modify-image.md](./modify-image.md)).
+> **Note:** This page documents the `edit-image` API endpoint / legacy node. In the editor, this functionality has been split into dedicated nodes: **Upscale Image** (see [upscale-image.md](./upscale-image.md)), **Remove Background** (see [remove-background.md](./remove-background.md)), and **Modify Image** (see [modify-image.md](./modify-image.md)). A saved workflow's Edit Image node loads as one of them by its provider (Nano Banana Edit as Modify Image, Recraft Remove Background as Remove Background, any other as Upscale Image). A Grok Imagine 2 task-chained operation has no node: a workflow run refuses it, so call this endpoint with its `taskId`.
 
 ## Overview
 

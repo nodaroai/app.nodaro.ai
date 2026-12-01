@@ -32,8 +32,7 @@ const FORMAT_LABEL_KEYS: Readonly<Record<TrailerFormat, MessageKey>> = {
  * nothing shows until their availability has landed. There is no audio lock:
  * every format is a video, and a run with no picture is refused.
  */
-export function ConfigPanel({ data: raw, onUpdate, nodeId, nodes, edges, sources = [] }: ConfigProps<never> & { readonly kit: UnitConfigKit; readonly nodeId: string }) {
-  const data = raw as unknown as EpisodeTrailerData
+export function ConfigPanel({ data, onUpdate, nodeId, nodes, edges, sources = [] }: ConfigProps<EpisodeTrailerData> & { readonly kit: UnitConfigKit; readonly nodeId: string }) {
   const t = useT()
   const viewer = useUseCaseMulticamViewer()
   const chosen = data.formats && data.formats.length > 0 ? data.formats : EPISODE_TRAILER_DEFAULTS.formats

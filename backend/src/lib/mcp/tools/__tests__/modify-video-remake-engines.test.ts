@@ -143,6 +143,16 @@ describe("modify_video with a Video Remake engine", () => {
     expect(remade.structuredContent).toEqual(quote)
   })
 
+  it("an instruction the engine routes (each person kept by their own face): the quote carries its motionRoute", async () => {
+    const motionRoute = { routed: true, people: 1 }
+    const { fastify } = stubFastify({ [ESTIMATE]: { statusCode: 200, body: { ...QUOTE, motionRoute } } })
+    const res = await callTool(await serverWith(fastify), "modify_video", { prompt: "she walks to the door, smiling", video_url: CLIP, model: "nodaro-prism" })
+    const { quote, summary } = (res.structuredContent as { videoRemake: { quote: Record<string, unknown>; summary: string } }).videoRemake
+    expect(quote).toMatchObject({ totalCredits: 12, motionRoute })
+    // The card's price sentence says why it costs more.
+    expect(summary).toBe("This Nodaro Prism run costs about 9 credits (up to 12 held while it runs). It costs more because the person in the clip is kept by their own face.")
+  })
+
   it("starts nothing even when the caller sends confirm: the run is video_remake's", async () => {
     const { fastify, calls } = stubFastify({ [ESTIMATE]: { statusCode: 200, body: QUOTE }, "/v1/video-remake": { statusCode: 202, body: { jobId: "j-1" } } })
     const res = await callTool(await serverWith(fastify), "modify_video", { prompt: "night", video_url: CLIP, model: "nodaro-prism", confirm: true })

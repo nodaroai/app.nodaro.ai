@@ -1,8 +1,10 @@
 import { defineConfig, type Plugin } from "vite"
 import react from "@vitejs/plugin-react"
 import path from "path"
+import tailwindcss from "@tailwindcss/postcss"
 import { siteHeaderModule } from "./src/ee/shell/header-module-plugin"
 import { uiStringsManifest } from "./src/lib/i18n/ui-strings-manifest-plugin"
+import { phoneLayoutPostcss } from "./src/lib/phone-layout"
 
 /**
  * Injects `import React from 'react'` into react-filerobot-image-editor files
@@ -42,6 +44,12 @@ export default defineConfig({
     // The key list the server checks a deployment's `strings` overrides against.
     uiStringsManifest({ root: __dirname }),
   ],
+  css: {
+    // Tailwind, then the phone layout's one rule: every media query at the
+    // app's width (`md:` / `max-md:`, globals.css's 768 px) becomes the rule,
+    // in place (src/lib/phone-layout.ts). Replaces postcss.config.mjs.
+    postcss: { plugins: [tailwindcss(), phoneLayoutPostcss(path.resolve(__dirname, "src"))] },
+  },
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

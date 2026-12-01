@@ -1097,6 +1097,19 @@ export interface VideoRemakeEstimate {
    * Only when {@link quality} is `"economy"`.
    */
   engineResolution?: Exclude<VideoRemakeResolution, "4k">
+  /**
+   * Why this quote is higher than a plain edit of the same clip. Present only
+   * when the run was routed: where the deployment routes such requests, a
+   * request with no role whose typed text asks a person in the clip to move,
+   * look or feel differently may be made with each person in the clip kept by
+   * their own face, which costs more. `people` is how many people that is
+   * (1–4). Absent from every other quote, and from a server that does not
+   * route runs. Show it beside the price, so the higher figure is explained.
+   * The first estimate of a request with no role and typed text usually takes
+   * 10–30 seconds while it is read, and stays under a minute, whether or not
+   * it ends up routed; asking again for the same request is quicker.
+   */
+  motionRoute?: { routed: true; people: number }
 }
 
 /** `VideoRemakeEstimate.firstRemakeOffer` / `TrendEstimate.firstRemakeOffer`. */
@@ -1389,6 +1402,28 @@ export interface VideoRemakeStyleChoice {
    * from an older server: no clip over 30 s runs whole.
    */
   longClips?: VideoRemakeLongClips | null
+  /**
+   * Whether a typed motion change is priced its own way here (see
+   * {@link VideoRemakeEstimate.motionRoute}): `{ live: true }` where the
+   * deployment routes such requests, `{ live: false }` where it does not.
+   * Where it is `live`, the price of a request with no role can turn on its
+   * typed text (`prePrompt` / `postPrompt`), so ask for a new estimate when
+   * the text changes; where it is not, the text never changes a price and
+   * the estimate in hand still holds.
+   *
+   * Absent means "not said", never `false`: an older server or engine may
+   * route such requests without saying so. Treat absent as `live: true`.
+   */
+  motionRoute?: VideoRemakeMotionRouteLive
+}
+
+/**
+ * {@link VideoRemakeStyleChoice.motionRoute}: whether the deployment prices a
+ * typed motion change its own way.
+ */
+export interface VideoRemakeMotionRouteLive {
+  /** `true` where such requests are routed and priced by their typed text. */
+  live: boolean
 }
 
 /**
@@ -1789,7 +1824,13 @@ export class VideoRemakeResource {
     })
   }
 
-  /** Quote a run before starting it (`POST /v1/video-remake/estimate`); spends nothing. */
+  /**
+   * Quote a run before starting it (`POST /v1/video-remake/estimate`); spends
+   * nothing. The first estimate of a request with no role and typed text
+   * usually takes 10–30 seconds and stays under a minute (see
+   * {@link VideoRemakeEstimate.motionRoute}): a client with its own timeout
+   * below 60 seconds should allow about a minute for it.
+   */
   async estimate(params: VideoRemakeParams): Promise<VideoRemakeEstimate> {
     const quote = await this.client.request<VideoRemakeEstimate>("POST", "/v1/video-remake/estimate", { body: params })
     // A Flash choice is answered as it is (never read as its engine).

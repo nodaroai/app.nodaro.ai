@@ -1,7 +1,8 @@
 import { toast } from "sonner"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { runGraph } from "./run-graph"
-import type { WorkflowNode, WorkflowEdge, SubWorkflowData, SubWorkflowOutputData } from "@/types/nodes"
+import type { WorkflowNode, WorkflowEdge } from "@/types/nodes"
+import { isNodeOf, nodeOf } from "@/lib/workflow-node"
 import { buildExecutionLevels, extractNodeOutput } from "./execution-graph"
 import { isExecutableNode, type ExecutionContext } from "./types"
 import { executeNode } from "./execute-node"
@@ -43,7 +44,8 @@ export async function executeSubWorkflow(
 ): Promise<void> {
   const { updateNodeData } = useWorkflowStore.getState()
   const { nodes: parentNodes, edges: parentEdges } = runGraph()
-  const data = node.data as SubWorkflowData
+  if (!isNodeOf(node, "sub-workflow")) return Promise.reject(new Error("Not a sub-workflow node"))
+  const data = node.data
 
   // Validate configuration
   if (!data.referencedWorkflowId) {
@@ -257,7 +259,9 @@ export async function executeSubWorkflow(
 
     const finalState = useWorkflowStore.getState()
     const finalOutputNode = finalState.nodes.find((n) => n.id === namespacedOutputId)
-    const finalOutputData = (finalOutputNode?.data ?? outputNode.data) as SubWorkflowOutputData
+    // The route graph found `outputNode` as a sub-workflow-output, and its namespaced copy keeps that type.
+    const finalOutputData = (nodeOf(finalOutputNode, "sub-workflow-output") ?? nodeOf(outputNode, "sub-workflow-output"))?.data
+    if (!finalOutputData) throw new Error("Route input/output nodes not found in referenced workflow")
 
     for (const port of finalOutputData.ports) {
       // Find the edge that connects to this output port in the namespaced graph

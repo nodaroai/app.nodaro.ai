@@ -6,7 +6,7 @@ export type SpeakerMapData = {
   [key: string]: unknown
   label: string
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   currentJobProgress?: number
   /** The recordings wired into Cameras, by upstream node id: these first, the rest after them in wire order. */

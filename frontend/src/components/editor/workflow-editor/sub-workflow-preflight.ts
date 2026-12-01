@@ -31,7 +31,7 @@ async function nestedGraphPreflight(
 
   for (const node of executing) {
     if (node.type !== "sub-workflow") continue
-    const data = node.data as SubWorkflowData
+    const data = node.data
     if ((data as { skipped?: boolean }).skipped === true) continue
     if (!data.referencedWorkflowId || !data.routeSnapshot) continue
     const routeKey = subWorkflowRouteKey(data)

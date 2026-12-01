@@ -2,6 +2,7 @@
 // (unitSideRunFields / unitSideJobFields / unitSideBatchFields / unitBatchClearFields land the side outputs of the one node unit a lane writes — unitDefinitionOf(nodeType))
 import { editPlanResultPatch, unwrapEditPlanOutput } from "@nodaro/shared/edl"
 import { telegramPostsFrom } from "@nodaro/shared/social"
+import { COLLECTION_READ_TYPE, collectionReadOutputText } from "@nodaro/render-rules"
 import { UNIT_NODE_DEFINITIONS, unitDefinitionOf } from "./unit-definitions"
 import { composeSet, unitBatchClearPatch, unitJsonRunPatch, unitJsonWorkers, unitSideBatchPatch, unitSideJobPatch, unitSideRunPatch } from "./unit-compose"
 
@@ -159,6 +160,9 @@ export function jobRunOutput(nodeType: string | null | undefined, outputData: un
   // Text to Dialogue: the worker writes the timings as `transcript` (the public
   // job-output key) — the backend's buildNodeOutputFromJobData reads it as json.
   if (nodeType === "text-to-dialogue") return { json: o.transcript, audioUrl: o.audioUrl }
+  // Read Collection stores its records and the digest format, not the digest:
+  // derived here as every server reader derives it (an older row keeps its text).
+  if (nodeType === COLLECTION_READ_TYPE) return { json: o.json, text: collectionReadOutputText(o) }
   return { json: o.json, text: o.text, language: o.language, report: o.report }
 }
 

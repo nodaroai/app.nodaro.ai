@@ -1,7 +1,7 @@
 ---
 node_type: qa-check
-generated_at: 2026-10-20T21:12:33.832Z
-generated_from: 9ae3392be
+generated_at: 2026-11-30T19:42:23.534Z
+generated_from: 9dca9b9df6
 ---
 
 # QA Check
@@ -27,7 +27,7 @@ generated_from: 9ae3392be
 - `temperature?: number`
 - `maxTokens?: number`
 - `currentJobId?: string`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `score?: number`
 - `approved?: boolean`

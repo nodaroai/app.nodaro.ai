@@ -1,7 +1,7 @@
 ---
 node_type: composite
-generated_at: 2026-10-14T00:02:36.216Z
-generated_from: b83a9467d
+generated_at: 2026-11-30T19:42:42.949Z
+generated_from: 9dca9b9df6
 ---
 
 # Composite
@@ -23,7 +23,7 @@ generated_from: b83a9467d
 
 **Optional data fields:**
 - `compositePlan?: Record<string, unknown>`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `currentJobProgress?: number`
 - `errorMessage?: string`
 

@@ -10,41 +10,60 @@
  * a duplicated or copied workflow's nodes and settings (Studio's
  * `settings.studio` among them), a published app's snapshot, a run's node
  * states, a view link's snapshot, a character's, location's or creature's
- * pictures, another job's input, a Library item's metadata and companion files, and the other
- * places the lookup migration lists (`*_file_tokens_named_anywhere.sql`). Each
- * of them is read by the names of the files it holds (798's
- * `named_file_tokens`), and the check asks all of them at once. Seven places
- * have their index on those names (migrations 800 to 806); the other places'
- * index builds are deferred (decided 2026-11-29: they exceeded the migration
- * statement limit on production-sized tables), so until they are built the
- * lookup reads those tables whole, and the removal stays off
- * (DELETED_JOB_FILE_REMOVAL). A file is KEPT when:
+ * pictures, another job's input, a Library item's metadata and companion
+ * files, and the other places the lookup migrations list. Every one of them is
+ * read by the names of the files it holds; jobs, runs and app runs keep those
+ * names beside each row (migration 884), read by the backend's filler
+ * (lib/stored-file-names/) for every settled row (queued by 885). A file is
+ * KEPT when:
  *   - the deployment deletes nothing (STORAGE_DELETES=skip);
  *   - storage would refuse its key outright (a retained image or video);
  *   - its key does not read as exactly one file name (`fileTokenOfKey`): no
- *     index could tell it is unused;
+ *     lookup could tell it is unused;
  *   - a Library row of any user names it, or, for a kept original, the preview
  *     it was kept beside (the original goes with that item, lib/asset-delete.ts);
  *   - it is held as evidence of a complaint;
  *   - our relay target made it;
- *   - an unfinished job (its input, output, record or cover) or a running run
- *     (its node states, graph and inputs) names its job, by id: every name of
- *     the job's files carries it (`in_flight_rows_naming`). Asked FIRST: a job
- *     or run settles by writing its status, so one that settles between the
- *     two questions is seen by the second;
- *   - any settled row of any place names it (`file_tokens_named_anywhere`),
- *     whoever owns the row: another job's input or output, a copy of a
- *     workflow, a snapshot, an entity's picture, a Library item's thumbnail,
- *     any user's video-editor project or version (by the names the backend
- *     recorded with its content, migration 858; while any project's names are
- *     not read yet, every file is kept).
- * Any lookup that fails throws, and the caller keeps every file it asked
- * about; a lookup the database does not have yet (staging ahead of `main`)
- * throws `DeliverableLookupUnavailableError`, so a caller can tell it apart.
+ *   - then ONE database call per batch of names (`file_names_kept`, migration
+ *     886) answers the rest, each name with why, in one snapshot (the calling
+ *     statement's), asked in this order:
+ *       `in-flight`: an unfinished job (its input, output, record, cover or
+ *         title) or a running run (its node states, graph and inputs) names
+ *         the job the file is of, by id (the name's first 36 characters);
+ *       `names-unread`: a job, run or app run whose names will never be read
+ *         (too large) exists, or one not read yet that the lookup does not
+ *         read: stored past the size it reads, marked to be read in slices,
+ *         or too long for the one whole read it makes of a row (it never
+ *         reads a row in slices). Every name left is kept, FOR NOW: unlike
+ *         the other reasons this is no final answer (`WAITING_ON_UNREAD_NAMES`).
+ *         The callers leave such a file on the storage-delete retry list,
+ *         and the retry pass asks again a day later, up to its cap of tries
+ *         (lib/storage-delete-retries.ts), by when the row is usually read;
+ *         a file still waiting then is given up and stays in storage. Never
+ *         removed while it waits;
+ *       `named-elsewhere`: any settled row of any place names it, whoever owns
+ *         the row: another job's input or output, a copy of a workflow, a
+ *         snapshot, an entity's picture, a Library item's thumbnail, any user's
+ *         video-editor project or version. A job, run or app run is asked by
+ *         its stored names, or, while its names are not read yet, by the file
+ *         names themselves in its text (never by a bare job id: a run that
+ *         only mentions a job keeps none of that job's files).
+ *
+ * WHILE MANY NAMES ARE UNREAD THE CHECK WAITS. The lookup reads every row not
+ * read yet, so it is asked only while those are few: first one
+ * `file_names_unread_load` call, and over `UNREAD_LOOKUP_MAX_ROWS` rows or
+ * `UNREAD_LOOKUP_MAX_STORED_BYTES` of their stored bytes the check throws
+ * `DeliverableLookupDeferredError` (the backfill after the release). That is a
+ * `DeliverableLookupUnavailableError`, so both callers wait on it as on a
+ * lookup the database does not have yet (staging ahead of `main`): the delete
+ * leaves the files on the retry list, and the retry pass leaves those records
+ * for its next pass. Any other lookup that fails throws, and the caller keeps
+ * every file it asked about.
  *
  * WHAT THIS CANNOT SEE. A row written after the check and before the storage
  * delete, naming the file for the first time (a copy made in that moment). A
- * name with one of its own characters percent-escaped.
+ * name with one of its own characters percent-escaped. The load and each
+ * batch's lookup are separate statements: the snapshot is one per call.
  */
 import { supabase } from "./supabase.js"
 import { keysHeldByOtherLibraryRows } from "./key-ownership.js"
@@ -56,26 +75,52 @@ import { fileTokenOfKey } from "./named-file-tokens.js"
 import { isKeptOriginalKey, previewKeyOfKeptOriginal } from "./video-original-keys.js"
 import { isMissingFunctionError } from "./postgrest-errors.js"
 
-/** The lookup migration: which file names any settled row of any place names. */
-export const NAMED_ANYWHERE_FN = "file_tokens_named_anywhere"
-/** The lookup migration: which job ids an unfinished job or a running run names. */
-export const IN_FLIGHT_ROWS_FN = "in_flight_rows_naming"
-/**
- * Names per lookup call: the lookup asks each place once for all of them, so
- * fewer, larger calls cost less (a few hundred names is a small request).
- */
-const NAMES_PER_CALL = 500
-/** Job ids per in-flight call: each is read against the unfinished rows' text. */
-const IDS_PER_CALL = 100
+/** Migration 886: which of the names something still names, each with why. */
+export const KEPT_FN = "file_names_kept"
+/** Migration 886: how many rows' file names are not read yet, and their bytes as stored. */
+export const UNREAD_LOAD_FN = "file_names_unread_load"
+/** Rows not read yet past which the check waits (the lookup reads each of them). */
+export const UNREAD_LOOKUP_MAX_ROWS = 500
+/** Their bytes as stored past which the check waits. */
+export const UNREAD_LOOKUP_MAX_STORED_BYTES = 16 * 1024 ** 2
+/** Names per lookup call: each place is asked once for all of them. */
+export const NAMES_PER_CALL = 200
 
 /** A lookup the database does not have yet (staging runs this code before `main` applies its migration). */
 export class DeliverableLookupUnavailableError extends Error {
   readonly code = "deliverable_lookup_unavailable" as const
-  constructor(fn: string) {
-    super(`${fn} is not on this database yet`)
+  constructor(fn: string, message = `${fn} is not on this database yet`) {
+    super(message)
     this.name = "DeliverableLookupUnavailableError"
   }
 }
+
+/**
+ * The file names of too many rows are still being read: the check waits for a
+ * later pass, as for a lookup the database does not have yet (it is one).
+ */
+export class DeliverableLookupDeferredError extends DeliverableLookupUnavailableError {
+  readonly unread: number
+  readonly unreadStoredBytes: number
+  constructor(load: UnreadLoad) {
+    super(UNREAD_LOAD_FN, `the file names of ${load.unread} rows (${load.unreadStoredBytes} bytes stored) are not read yet`)
+    this.name = "DeliverableLookupDeferredError"
+    this.unread = load.unread
+    this.unreadStoredBytes = load.unreadStoredBytes
+  }
+}
+
+/** Why the database lookup keeps a name (`file_names_kept`'s `kept_because`). */
+const LOOKUP_REASONS = ["in-flight", "names-unread", "named-elsewhere"] as const
+type LookupKeptBecause = (typeof LOOKUP_REASONS)[number]
+
+/**
+ * The one reason that is no final answer: a row whose file names are not read
+ * yet (and that the lookup cannot read) might name the file. Its callers leave
+ * the file on the storage-delete retry list to be asked again, never keeping
+ * it for good on this answer alone.
+ */
+export const WAITING_ON_UNREAD_NAMES: DeliverableKeptBecause = "names-unread"
 
 /** Why a deliverable stayed. */
 export type DeliverableKeptBecause =
@@ -85,8 +130,7 @@ export type DeliverableKeptBecause =
   | "library"
   | "held"
   | "relay"
-  | "in-flight"
-  | "named-elsewhere"
+  | LookupKeptBecause
 
 /** One file of a deleted job. */
 export interface DeliverableFile {
@@ -95,20 +139,53 @@ export interface DeliverableFile {
   readonly jobId: string
 }
 
+interface UnreadLoad {
+  readonly unread: number
+  readonly unreadStoredBytes: number
+  readonly tooLarge: number
+}
+
+let tooLargeReported = false
+
 function chunks<T>(items: readonly T[], size: number): T[][] {
   const out: T[][] = []
   for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size))
   return out
 }
 
-/** The values among `values` the function answers, `perCall` at a time. Throws on a failed call. */
-async function answered(fn: string, arg: string, values: readonly string[], perCall: number): Promise<Set<string>> {
-  const out = new Set<string>()
-  for (const chunk of chunks([...new Set(values)], perCall)) {
-    const { data, error } = await supabase.rpc(fn, { [arg]: chunk })
-    if (error && isMissingFunctionError(error)) throw new DeliverableLookupUnavailableError(fn)
-    if (error) throw new Error(`${fn} failed: ${error.message ?? "unknown error"}`)
-    for (const v of (data ?? []) as unknown[]) if (typeof v === "string") out.add(v.toLowerCase())
+/** A count the database answered, or null when it is not one. */
+function countOf(value: unknown): number | null {
+  const n = typeof value === "string" && value.trim() !== "" ? Number(value) : value
+  return typeof n === "number" && Number.isFinite(n) && n >= 0 ? n : null
+}
+
+/** How much is not read yet. Throws on a failed call or an answer it cannot read (never reads one as none). */
+async function unreadLoad(): Promise<UnreadLoad> {
+  const { data, error } = await supabase.rpc(UNREAD_LOAD_FN)
+  if (error && isMissingFunctionError(error)) throw new DeliverableLookupUnavailableError(UNREAD_LOAD_FN)
+  if (error) throw new Error(`${UNREAD_LOAD_FN} failed: ${error.message ?? "unknown error"}`)
+  const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null | undefined
+  const unread = countOf(row?.unread)
+  const unreadStoredBytes = countOf(row?.unread_stored_bytes)
+  const tooLarge = countOf(row?.too_large)
+  if (unread === null || unreadStoredBytes === null || tooLarge === null) throw new Error(`${UNREAD_LOAD_FN} answered no counts`)
+  return { unread, unreadStoredBytes, tooLarge }
+}
+
+/** The names among `tokens` something still names, each with why. Throws on a failed call or a reason it does not know. */
+async function keptNames(tokens: readonly string[]): Promise<Map<string, LookupKeptBecause>> {
+  const out = new Map<string, LookupKeptBecause>()
+  for (const chunk of chunks([...new Set(tokens)], NAMES_PER_CALL)) {
+    const { data, error } = await supabase.rpc(KEPT_FN, { p_tokens: chunk })
+    if (error && isMissingFunctionError(error)) throw new DeliverableLookupUnavailableError(KEPT_FN)
+    if (error) throw new Error(`${KEPT_FN} failed: ${error.message ?? "unknown error"}`)
+    for (const row of (data ?? []) as Array<Record<string, unknown>>) {
+      const why = row?.kept_because
+      if (!LOOKUP_REASONS.includes(why as LookupKeptBecause)) throw new Error(`${KEPT_FN} answered a reason this backend does not know`)
+      if (typeof row.token !== "string") throw new Error(`${KEPT_FN} answered a row without its name`)
+      const token = row.token.toLowerCase()
+      if (!out.has(token)) out.set(token, why as LookupKeptBecause)
+    }
   }
   return out
 }
@@ -116,7 +193,8 @@ async function answered(fn: string, arg: string, values: readonly string[], perC
 /**
  * The files among `files` that something may still use, each with why (see
  * the note at the top); every other file may be removed. Throws when a lookup
- * fails: the caller keeps every file then.
+ * fails (the caller keeps every file then), and `DeliverableLookupDeferredError`
+ * while too many rows' file names are not read yet (the caller waits).
  */
 export async function deliverablesStillInUse(files: readonly DeliverableFile[]): Promise<Map<string, DeliverableKeptBecause>> {
   const kept = new Map<string, DeliverableKeptBecause>()
@@ -129,7 +207,6 @@ export async function deliverablesStillInUse(files: readonly DeliverableFile[]):
     for (const key of gone) if (!kept.has(key)) kept.set(key, why)
     pending = pending.filter((key) => !gone.has(key))
   }
-  const jobOf = (key: string): string => byKey.get(key)!.jobId.toLowerCase()
 
   if (storageDeletesSkipped()) {
     keep(pending, "storage-deletes-off")
@@ -145,15 +222,21 @@ export async function deliverablesStillInUse(files: readonly DeliverableFile[]):
   keep(pending.filter((key) => inLibrary.has(key) || inLibrary.has(previewOf(key) ?? "")), "library")
   if (pending.length > 0) keep(await heldAmong(pending), "held")
   if (pending.length > 0) keep(await relayOwnedKeysStrict(pending), "relay")
+  if (pending.length === 0) return kept
 
-  // Unfinished rows first, then the settled indexes (see the note at the top).
-  if (pending.length > 0) {
-    const named = await answered(IN_FLIGHT_ROWS_FN, "p_needles", pending.map(jobOf), IDS_PER_CALL)
-    keep(pending.filter((key) => named.has(jobOf(key))), "in-flight")
+  // The lookup reads every row not read yet: asked only while they are few.
+  const load = await unreadLoad()
+  if (load.unread > UNREAD_LOOKUP_MAX_ROWS || load.unreadStoredBytes > UNREAD_LOOKUP_MAX_STORED_BYTES) {
+    throw new DeliverableLookupDeferredError(load)
   }
-  if (pending.length > 0) {
-    const named = await answered(NAMED_ANYWHERE_FN, "p_tokens", pending.map((key) => fileTokenOfKey(key)!), NAMES_PER_CALL)
-    keep(pending.filter((key) => named.has(fileTokenOfKey(key)!)), "named-elsewhere")
+  if (load.tooLarge > 0 && !tooLargeReported) {
+    tooLargeReported = true
+    console.warn(`[deleted-job-files] ${load.tooLarge} rows' file names are too large to read: while they exist, no deleted job's file is removed (each waits on the storage-delete retry list, checked again daily up to its cap of tries, then left in storage)`)
+  }
+  const named = await keptNames(pending.map((key) => fileTokenOfKey(key)!))
+  for (const key of pending) {
+    const why = named.get(fileTokenOfKey(key)!)
+    if (why) kept.set(key, why)
   }
 
   return kept

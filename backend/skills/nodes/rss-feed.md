@@ -1,7 +1,7 @@
 ---
 node_type: rss-feed
-generated_at: 2026-09-27T12:51:22.243Z
-generated_from: c607aa02c
+generated_at: 2026-11-30T23:25:00.291Z
+generated_from: a81d2099e5
 ---
 
 # RSS Feed
@@ -12,6 +12,12 @@ generated_from: c607aa02c
 **Credit cost:** none declared — an input / parameter / trigger node runs no job; otherwise the price a run is charged is `GET /v1/credits/model-cost?model=<model id>` (MCP: `list_models`).
 **Inputs (target handles):** `in`
 **Outputs (source handles):** `content`
+
+**Required data fields:**
+- `label: string`
+- `feedUrl: string`
+- `itemIndex: number`
+- `extractFields: string[]`
 
 **Default data:**
 ```json

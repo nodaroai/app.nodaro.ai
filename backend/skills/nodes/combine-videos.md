@@ -1,7 +1,7 @@
 ---
 node_type: combine-videos
-generated_at: 2026-10-24T23:37:38.684Z
-generated_from: db68a9ee4
+generated_at: 2026-11-30T19:42:30.421Z
+generated_from: 9dca9b9df6
 ---
 
 # Combine Videos
@@ -32,7 +32,7 @@ generated_from: db68a9ee4
 - `trimStartFrames?: number`
 - `trimEndFrames?: number`
 - `clipOrder?: string[]`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedVideoUrl?: string`
 - `generatedResults?: readonly GeneratedResult[]`

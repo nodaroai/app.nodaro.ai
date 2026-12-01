@@ -7,8 +7,7 @@ import type { GifToVideoData } from "./types"
 
 // Gif to Video's settings: loop a short GIF to a target length, the motion
 // smoothing, and the colour a transparent GIF is flattened onto.
-export function ConfigPanel({ data: raw, onUpdate }: ConfigProps<never> & { readonly kit: UnitConfigKit; readonly nodeId: string }) {
-  const data = raw as unknown as GifToVideoData
+export function ConfigPanel({ data, onUpdate }: ConfigProps<GifToVideoData> & { readonly kit: UnitConfigKit; readonly nodeId: string }) {
   const t = useT()
   const loopToMinimum = data.loopToMinimum ?? true
   return (

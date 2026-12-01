@@ -1,12 +1,14 @@
 import { toast } from "sonner"
+import { isNodeOf } from "@/lib/workflow-node"
 import type { UnitExecKit, UnitExecutor } from "../exec-kit"
 import { gifToVideoApi } from "./api"
-import type { GifToVideoData } from "./types"
 
 // The editor's DAG executor: one GIF in → a video-queue job → MP4 out.
 export const executor: UnitExecutor = {
   execute(node, kit: UnitExecKit) {
-    const d = node.data as GifToVideoData
+    // Run only for a gif-to-video node (UNIT_EXECUTORS is keyed by type).
+    if (!isNodeOf(node, "gif-to-video")) return Promise.reject(new Error("Not a gif-to-video node"))
+    const d = node.data
     // The GIF arrives as an image input (an uploaded .gif) or via the node's
     // own upload dropzone (data.gifUrl).
     const gifUrl = kit.overrideMediaUrl ?? kit.inputs.imageUrl ?? d.gifUrl

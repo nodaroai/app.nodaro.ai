@@ -6850,7 +6850,8 @@ export async function deleteJob(jobId: string): Promise<{ success: boolean }> {
 export interface BatchJobStatus {
   id: string
   status: string
-  output_data: { imageUrl?: string; videoUrl?: string; audioUrl?: string; script?: unknown } | null
+  /** `contentPolicyRewrites`: a Generate Video Pro job's disclosed prompt rewrites (`ContentPolicyRewriteEntry[]`), as the job stored them. */
+  output_data: { imageUrl?: string; videoUrl?: string; audioUrl?: string; script?: unknown; contentPolicyRewrites?: unknown } | null
   error_message: string | null
   /** See `Job.error_detail`. */
   error_detail?: string | null

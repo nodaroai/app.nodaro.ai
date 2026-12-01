@@ -138,7 +138,7 @@ describe("payload-builder-mentions.test.ts", () => {
 
     it("works for image-to-image too", () => {
       const character = charNode("char-1")
-      const i2i = node("i2i-1", "image-to-image", {
+      const i2i = node("i2i-1", "modify-image", {
         prompt: "transform into @kira:1:smile",
         provider: "flux-i2i",
         imageUrl: "https://r2/main.png",

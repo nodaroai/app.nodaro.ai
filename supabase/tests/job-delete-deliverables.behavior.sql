@@ -216,7 +216,26 @@ SELECT pg_temp.assert_eq('a workflow delete answers its jobs'' files',
 -- ---------------------------------------------------------------------------
 -- 3. The places. Each deleted file is a name (its job id 74 1a?), and each
 -- place below names one of them. The names' jobs need no row: they are gone.
+-- Jobs, runs and app runs are asked through their stored names (884 to 886):
+-- `pg_temp.fill_queued()` does what the backend's filler does for every row
+-- queued, reading each row's texts and recording the names the backend's
+-- reading of 798 takes from them.
 -- ---------------------------------------------------------------------------
+CREATE FUNCTION pg_temp.fill_queued() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE u record;
+DECLARE t record;
+DECLARE outcomes text := '';
+DECLARE outcome text;
+BEGIN
+  FOR u IN SELECT q.place, q.row_id, q.queued_at FROM public.file_names_unread AS q ORDER BY q.place, q.row_id LOOP
+    SELECT * INTO t FROM public.file_names_texts(u.place, ARRAY[u.row_id], 1048576);
+    SELECT r.outcome INTO outcome FROM public.file_names_record(u.place, jsonb_build_array(jsonb_build_object(
+      'row_id', u.row_id, 'version', t.version, 'queued_at', u.queued_at,
+      'names', to_jsonb(public.named_file_tokens('{}'::jsonb[], t.texts)), 'too_large', false))) AS r;
+    outcomes := outcomes || outcome || ' ';
+  END LOOP;
+  RETURN outcomes;
+END $$;
 INSERT INTO workflows (id, project_id, user_id, name, nodes, settings) VALUES
   -- The original workflow, which the cascade below deletes with its rows.
   ('00000000-0000-4000-8000-0000000741e1', '00000000-0000-4000-8000-0000000741f1', '00000000-0000-4000-8000-000000074101', 'original',
@@ -292,7 +311,25 @@ INSERT INTO asked (token) VALUES
   ('00000000-0000-4000-8000-0000000741b2.png'),       -- the copy's Studio settings
   ('00000000-0000-4000-8000-0000000741a3.mp4');       -- a sibling of a named file, named nowhere
 
-SELECT pg_temp.assert_eq('the names something still holds, and only those',
+SELECT pg_temp.assert_eq('the settled job, run and app run fixtures are read and their names stored',
+  pg_temp.fill_queued(), 'stored stored stored stored ');
+SELECT pg_temp.assert_eq('none is left to read; the unfinished ones were never queued',
+  (SELECT count(*)::text FROM public.file_names_unread)
+  || ' ' || (SELECT string_agg(right(n.row_id::text, 2), ',' ORDER BY n.row_id) FROM public.stored_file_names AS n
+              WHERE n.row_id IN ('00000000-0000-4000-8000-0000000741c2', '00000000-0000-4000-8000-0000000741c3', '00000000-0000-4000-8000-0000000741c4',
+                                 '00000000-0000-4000-8000-0000000741c7', '00000000-0000-4000-8000-0000000741c8', '00000000-0000-4000-8000-0000000741c9')),
+  '0 c2,c3,c7,c9');
+SELECT pg_temp.assert_eq('the one call a deletion makes: each name kept, and why; a name nothing holds is not',
+  (SELECT string_agg(k.token || '=' || k.kept_because, ',' ORDER BY k.token) FROM public.file_names_kept((SELECT array_agg(token) FROM asked)) AS k),
+  '00000000-0000-4000-8000-0000000741a1.mp4=named-elsewhere,00000000-0000-4000-8000-0000000741a2-v1.png=named-elsewhere,'
+  '00000000-0000-4000-8000-0000000741a3.png=named-elsewhere,00000000-0000-4000-8000-0000000741a4.png=in-flight,'
+  '00000000-0000-4000-8000-0000000741a5.png=named-elsewhere,00000000-0000-4000-8000-0000000741a6.png=named-elsewhere,'
+  '00000000-0000-4000-8000-0000000741a7.png=named-elsewhere,00000000-0000-4000-8000-0000000741a8.png=in-flight,'
+  '00000000-0000-4000-8000-0000000741a9.png=named-elsewhere,00000000-0000-4000-8000-0000000741aa.mp4=named-elsewhere,'
+  '00000000-0000-4000-8000-0000000741ab.png=named-elsewhere,00000000-0000-4000-8000-0000000741ac.mp3=named-elsewhere,'
+  '00000000-0000-4000-8000-0000000741ad.mp4=named-elsewhere,00000000-0000-4000-8000-0000000741ae.png=named-elsewhere,'
+  '00000000-0000-4000-8000-0000000741b1.mp4=named-elsewhere,00000000-0000-4000-8000-0000000741b2.png=named-elsewhere');
+SELECT pg_temp.assert_eq('the names something still holds, and only those (the older lookup, settled rows and places)',
   (SELECT string_agg(x, ',' ORDER BY x) FROM public.file_tokens_named_anywhere((SELECT array_agg(token) FROM asked)) AS x),
   '00000000-0000-4000-8000-0000000741a1.mp4,00000000-0000-4000-8000-0000000741a2-v1.png,'
   '00000000-0000-4000-8000-0000000741a3.png,00000000-0000-4000-8000-0000000741a5.png,'
@@ -375,13 +412,22 @@ SELECT pg_temp.assert_eq('the in-flight lookup: the running run and the unfinish
     '00000000-0000-4000-8000-0000000741A8', '00000000-0000-4000-8000-0000000741a7']) AS x),
   '00000000-0000-4000-8000-0000000741a4,00000000-0000-4000-8000-0000000741a8');
 
--- A run and a job that settle are read by the settled indexes from then on.
+-- A run and a job that settle are queued: answered by their file names until
+-- they are read, then by their stored names.
 UPDATE workflow_executions SET status = 'completed' WHERE id = '00000000-0000-4000-8000-0000000741c4';
 UPDATE jobs SET status = 'completed' WHERE id = '00000000-0000-4000-8000-0000000741c8';
-SELECT pg_temp.assert_eq('once settled, the run and the job are answered by the settled probes',
+SELECT pg_temp.assert_eq('once settled, the run and the job are answered as rows not read yet, by their file names',
+  (SELECT string_agg(k.token || '=' || k.kept_because, ',' ORDER BY k.token) FROM public.file_names_kept(ARRAY[
+    '00000000-0000-4000-8000-0000000741a4.png', '00000000-0000-4000-8000-0000000741a8.png']) AS k)
+  || ' ' || (SELECT count(*)::text FROM public.file_names_unread),
+  '00000000-0000-4000-8000-0000000741a4.png=named-elsewhere,00000000-0000-4000-8000-0000000741a8.png=named-elsewhere 2');
+SELECT pg_temp.assert_eq('(read)', pg_temp.fill_queued(), 'stored stored ');
+SELECT pg_temp.assert_eq('and once read, by their stored names',
   (SELECT string_agg(x, ',' ORDER BY x) FROM public.file_tokens_named_anywhere(ARRAY[
-    '00000000-0000-4000-8000-0000000741a4.png', '00000000-0000-4000-8000-0000000741a8.png']) AS x),
-  '00000000-0000-4000-8000-0000000741a4.png,00000000-0000-4000-8000-0000000741a8.png');
+    '00000000-0000-4000-8000-0000000741a4.png', '00000000-0000-4000-8000-0000000741a8.png']) AS x)
+  || ' ' || (SELECT count(*)::text FROM public.file_names_unread)
+  || ' ' || (SELECT count(*)::text FROM public.stored_file_names WHERE row_id IN ('00000000-0000-4000-8000-0000000741c4', '00000000-0000-4000-8000-0000000741c8')),
+  '00000000-0000-4000-8000-0000000741a4.png,00000000-0000-4000-8000-0000000741a8.png 0 2');
 SELECT pg_temp.assert_eq('and no longer in the in-flight lookup',
   (SELECT count(*)::text FROM public.in_flight_rows_naming(ARRAY[
     '00000000-0000-4000-8000-0000000741a4', '00000000-0000-4000-8000-0000000741a8']) AS x),
@@ -402,7 +448,8 @@ SELECT pg_temp.assert_eq('the names only the deleted workflow held are no longer
 -- ---------------------------------------------------------------------------
 -- 4. The indexes and the plan. Only the places of 800 to 806 have their index;
 -- the others are deferred (their migrations build nothing), and every answer
--- above was given without them. Each built index's probe, in its generic plan
+-- above was given without them. Jobs, runs and app runs are no longer places:
+-- their names are stored beside them (886 dropped their indexes). Each built index's probe, in its generic plan
 -- (the plan a cached call uses), with sequential scans allowed. The largest
 -- places are filled first, so an index is chosen over a scan the way it is on
 -- a real database; and every built index's expression is the lookup's probe
@@ -429,6 +476,16 @@ SELECT gen_random_uuid(), '00000000-0000-4000-8000-000000074102', 'image', 'i.pn
 INSERT INTO characters (id, project_id, name, reference_image_url)
 SELECT gen_random_uuid(), '00000000-0000-4000-8000-0000000741f2', 'bulk', 'https://cdn.test/images/' || gen_random_uuid() || '.png'
   FROM generate_series(1, 3000);
+-- The bulk jobs and runs are read at once, as the filler would: their names
+-- stored, their queue entries gone (the lookups below would otherwise read
+-- every one of them, one row and one column at a time).
+INSERT INTO public.stored_file_names (place, row_id, names)
+SELECT 'jobs', j.id, public.named_file_tokens(ARRAY[j.input_data, j.output_data], ARRAY[]::text[])
+  FROM public.file_names_unread AS u JOIN jobs AS j ON j.id = u.row_id WHERE u.place = 'jobs'
+UNION ALL
+SELECT 'workflow_executions', we.id, public.named_file_tokens(ARRAY[we.node_states], ARRAY[]::text[])
+  FROM public.file_names_unread AS u JOIN workflow_executions AS we ON we.id = u.row_id WHERE u.place = 'workflow_executions';
+DELETE FROM public.file_names_unread WHERE place IN ('jobs', 'workflow_executions');
 ANALYZE public.workflows;
 ANALYZE public.workflow_history;
 ANALYZE public.jobs;
@@ -503,9 +560,9 @@ SELECT pg_temp.assert_eq('each built one is a GIN index on named_file_tokens, no
 
 -- The places the lookup asks, each read off its first probe: its heading, its
 -- table, its alias and the arguments of its named_file_tokens call. The
--- deferred indexes are built from these probes (the expression, and for jobs
--- and runs the status condition beside it), so they are what section 5 holds
--- the schema to.
+-- deferred indexes are built from these probes, so they are what section 5
+-- holds the schema to (with the columns jobs, runs and app runs keep their
+-- names from, 884's registry).
 CREATE TEMP TABLE lookup_places AS
 SELECT m[1] AS heading, m[2] AS tbl, m[3] AS alias, m[4] AS args
   FROM pg_proc AS p,
@@ -516,21 +573,30 @@ SELECT m[1] AS heading, m[2] AS tbl, m[3] AS alias, m[4] AS args
 CREATE TEMP TABLE lookup_columns AS
 SELECT DISTINCT p.tbl, c[1] AS col
   FROM lookup_places AS p, regexp_matches(p.args, '\m' || p.alias || '\.([a-z0-9_]+)', 'g') AS c;
-SELECT pg_temp.assert_eq('the lookup asks 60 places, each once, under its own heading',
-  (SELECT count(*)::text || ' ' || count(DISTINCT tbl)::text || ' ' || count(*) FILTER (WHERE heading <> tbl)::text FROM lookup_places),
-  '60 60 0');
+SELECT pg_temp.assert_eq('the lookup asks 57 places, each once, under its own heading; jobs, runs and app runs are none of them',
+  (SELECT count(*)::text || ' ' || count(DISTINCT tbl)::text || ' ' || count(*) FILTER (WHERE heading <> tbl)::text
+          || ' ' || count(*) FILTER (WHERE tbl IN ('jobs', 'workflow_executions', 'app_runs'))::text FROM lookup_places),
+  '57 57 0 0');
 SELECT pg_temp.assert_eq('every built index is on a place the lookup asks',
   (SELECT string_agg(t.table_name, ',') FROM token_indexes AS t WHERE NOT EXISTS (SELECT 1 FROM lookup_places AS p WHERE p.tbl = t.table_name)),
   NULL);
-SELECT pg_temp.assert_eq('the settled conditions beside the jobs and runs probes leave out exactly the in-flight lookup''s statuses',
-  (SELECT (position($q$&& v_left AND j.status NOT IN ('pending', 'queued', 'processing', 'pending_review'))$q$ IN prosrc) > 0)::text
-       || ' ' || (position($q$&& v_left AND we.status NOT IN ('pending', 'running', 'stopping'))$q$ IN prosrc) > 0)::text
-     FROM pg_proc WHERE oid = 'public.file_tokens_named_anywhere(text[])'::regprocedure)
-  || ' ' ||
+SELECT pg_temp.assert_eq('the in-flight lookup reads the in-flight statuses (as the status indexes do)',
   (SELECT (position($q$j.status IN ('pending', 'queued', 'processing', 'pending_review')$q$ IN prosrc) > 0)::text
        || ' ' || (position($q$we.status IN ('pending', 'running')$q$ IN prosrc) > 0 AND position($q$we.status = 'stopping'$q$ IN prosrc) > 0)::text
      FROM pg_proc WHERE oid = 'public.in_flight_rows_naming(text[])'::regprocedure),
-  'true true true true');
+  'true true');
+-- Every status the jobs and runs tables allow: a row is in flight for the
+-- stored names (884's `file_names_row_in_flight`, which decides what is
+-- queued and what the lookup reads as not read yet) exactly when the in-flight
+-- lookup reads it.
+SELECT pg_temp.assert_eq('the stored names and the in-flight lookup agree on every status',
+  (SELECT string_agg(x.place || ':' || x.status, ',') FROM (
+     SELECT c.conrelid::regclass::text AS place, (regexp_matches(pg_get_constraintdef(c.oid), '''([a-z_]+)''', 'g'))[1] AS status
+       FROM pg_constraint AS c WHERE c.conname IN ('jobs_status_check', 'workflow_executions_status_check')) AS x
+    WHERE public.file_names_row_in_flight(x.place, x.status) <> (
+      SELECT position('''' || x.status || '''' IN substring(p.prosrc FROM CASE x.place WHEN 'jobs' THEN 'j\.status IN \([^)]*\)' ELSE 'we\.status IN \([^)]*\)[\s\S]*we\.status = ''[a-z_]+''' END)) > 0
+        FROM pg_proc AS p WHERE p.oid = 'public.in_flight_rows_naming(text[])'::regprocedure)),
+  NULL);
 
 DO $$
 DECLARE plan text;
@@ -547,7 +613,7 @@ BEGIN
   -- place holds rows. A place whose index is deferred is scanned until it is
   -- built.)
   FOR r IN SELECT index_name, table_name FROM token_indexes
-            WHERE table_name IN ('workflows', 'workflow_history', 'jobs', 'workflow_executions', 'assets', 'characters', 'editor_projects', 'editor_project_versions')
+            WHERE table_name IN ('workflows', 'workflow_history', 'assets', 'characters', 'editor_projects', 'editor_project_versions')
             ORDER BY table_name LOOP
     FOR kind IN SELECT unnest(ARRAY['batch', 'name']) LOOP
       plan := pg_temp.probe_plan(r.table_name, kind);
@@ -608,17 +674,16 @@ BEGIN
 END $$;
 RESET plan_cache_mode;
 
--- The jobs and runs indexes are deferred; the settled conditions they will
--- carry are the lookup's (held above to the exact complements of the in-flight
--- lookup's statuses; the backend's test holds both to IN_FLIGHT_JOB_STATUSES
--- and ACTIVE_EXECUTION_STATUSES).
+-- (The backend's test holds the in-flight lookup's statuses to
+-- IN_FLIGHT_JOB_STATUSES and ACTIVE_EXECUTION_STATUSES.)
 
 -- ---------------------------------------------------------------------------
 -- 5. Every column that can hold an address. A json/jsonb or array column, or
 -- a text column whose name says it holds an address, a file or a body of
 -- text, is either read by the lookup's probe for its place (the expression its
--- index is built on, or will be once a deferred one is) or listed here with
--- why it is not. A new one fails here until it is one or the other; an entry
+-- index is built on, or will be once a deferred one is), or for jobs, runs and
+-- app runs one of the columns their stored names are read from (884's
+-- registry), or listed here with why it is not. A new one fails here until it is one or the other; an entry
 -- for a column that is gone, or that the lookup now reads, fails too.
 -- ---------------------------------------------------------------------------
 CREATE TEMP TABLE not_a_place (tbl text, cols text[], reason text);
@@ -702,6 +767,7 @@ INSERT INTO not_a_place (tbl, cols, reason) VALUES
   ('signup_signals', '{browser_key,cookie_key,device_key,domain_key,net_key_hash,reasons}', 'sign-up signals'),
   ('social_connections', '{metadata,platform_avatar_url,scopes}', 'an outside account''s details and picture on its own site'),
   ('storage_delete_retries', '{r2_key,url}', 'files already being deleted'),
+  ('stored_file_names', '{names}', 'the file names read off jobs, runs and app runs and kept beside them (884): those rows are the places, and the lookup asks these names in their stead (886)'),
   ('stripe_disputes', '{reason}', 'the payment provider''s word of why'),
   ('stripe_events', '{reason,subscription_id}', 'the payment provider''s word and its id'),
   ('stripe_invoice_lines', '{subscription_id}', 'the payment provider''s id'),
@@ -900,6 +966,8 @@ SELECT DISTINCT tc.relname::text AS tbl, a.attname::text AS col
  WHERE ic.relname LIKE 'idx\_%\_named\_file\_tokens' AND ic.relnamespace = 'public'::regnamespace;
 CREATE TEMP TABLE listed_columns AS
 SELECT n.tbl, unnest(n.cols) AS col FROM not_a_place AS n;
+INSERT INTO lookup_columns (tbl, col)
+SELECT s.place, unnest(s.json_columns || s.text_columns) FROM public.stored_file_name_sources() AS s;
 
 -- Where a place's index is built, the columns read off its probe are exactly
 -- the ones its index reads, so the reading below is the index's for the
@@ -929,7 +997,8 @@ SELECT pg_temp.assert_eq('the lookups are service-role only',
   (SELECT string_agg(format('%s anon=%s authenticated=%s service_role=%s', f,
           has_function_privilege('anon', f, 'EXECUTE')::text, has_function_privilege('authenticated', f, 'EXECUTE')::text,
           has_function_privilege('service_role', f, 'EXECUTE')::text), '; ' ORDER BY f)
-     FROM unnest(ARRAY['public.file_tokens_named_anywhere(text[])', 'public.in_flight_rows_naming(text[])']) AS f),
+     FROM unnest(ARRAY['public.file_names_kept(text[])', 'public.file_tokens_named_anywhere(text[])', 'public.in_flight_rows_naming(text[])']) AS f),
+  'public.file_names_kept(text[]) anon=false authenticated=false service_role=true; '
   'public.file_tokens_named_anywhere(text[]) anon=false authenticated=false service_role=true; '
   'public.in_flight_rows_naming(text[]) anon=false authenticated=false service_role=true');
 SELECT pg_temp.assert_eq('the names function runs for every writer',
@@ -943,11 +1012,30 @@ DO $$ BEGIN
 EXCEPTION WHEN insufficient_privilege THEN
   RAISE NOTICE 'ok  a browser role cannot call the lookup';
 END $$;
+DO $$ BEGIN
+  PERFORM public.file_names_kept(ARRAY['x.png']);
+  RAISE EXCEPTION 'ASSERT FAIL [authenticated called file_names_kept]';
+EXCEPTION WHEN insufficient_privilege THEN
+  RAISE NOTICE 'ok  a browser role cannot call file_names_kept';
+END $$;
 RESET ROLE;
+-- One settled job not read yet, so the service role's lookups below walk a
+-- row of the queue too.
+INSERT INTO jobs (id, user_id, status, output_data) VALUES
+  ('00000000-0000-4000-8000-0000000741cf', '00000000-0000-4000-8000-000000074102', 'completed',
+   '{"imageUrl": "https://cdn.test/images/00000000-0000-4000-8000-0000000741b7.png"}');
+SELECT pg_temp.assert_eq('(it is the one row not read yet)',
+  (SELECT string_agg(right(row_id::text, 4), ',') FROM public.file_names_unread), '41cf');
 SET LOCAL ROLE service_role;
+SELECT pg_temp.assert_eq('service_role: the lookup finds a name in a row not read yet',
+  (SELECT string_agg(x, ',') FROM public.file_tokens_named_anywhere(ARRAY['00000000-0000-4000-8000-0000000741b7.png']) AS x),
+  '00000000-0000-4000-8000-0000000741b7.png');
 SELECT pg_temp.assert_eq('service_role: the lookup answers',
   (SELECT string_agg(x, ',') FROM public.file_tokens_named_anywhere(ARRAY['00000000-0000-4000-8000-0000000741a1.mp4']) AS x),
   '00000000-0000-4000-8000-0000000741a1.mp4');
+SELECT pg_temp.assert_eq('service_role: file_names_kept answers',
+  (SELECT string_agg(k.token || '=' || k.kept_because, ',') FROM public.file_names_kept(ARRAY['00000000-0000-4000-8000-0000000741a1.mp4', '00000000-0000-4000-8000-0000000741a0.png']) AS k),
+  '00000000-0000-4000-8000-0000000741a1.mp4=named-elsewhere');
 SELECT pg_temp.assert_eq('service_role: the in-flight lookup answers',
   (SELECT count(*)::text FROM public.in_flight_rows_naming(ARRAY['00000000-0000-4000-8000-0000000741a0'])),
   '0');

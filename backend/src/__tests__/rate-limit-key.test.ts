@@ -120,3 +120,44 @@ describe("rateLimitKeyGenerator — internal requests (#1888)", () => {
     await app.close()
   })
 })
+
+// A route that takes no credential serves a made-up bearer as a guest, so the
+// header must not pick the bucket there, or every made-up bearer escapes the limit.
+describe("rateLimitKeyGenerator — routes that take no credential", () => {
+  const COLLECT = { method: "POST", url: "/v1/journey/collect" }
+  const U1 = "00000000-0000-4000-8000-000000000001"
+
+  it("keys a bearer on such a route by the network, whatever the bearer", () => {
+    const a = rateLimitKeyGenerator({ ...COLLECT, headers: { authorization: "Bearer made-up-1", "x-forwarded-for": "203.0.113.7" }, ip: "127.0.0.1" })
+    const b = rateLimitKeyGenerator({ ...COLLECT, headers: { authorization: "Bearer made-up-2", "x-forwarded-for": "203.0.113.7" }, ip: "127.0.0.1" })
+    expect(a).toBe("203.0.113.7")
+    expect(b).toBe(a)
+  })
+
+  it("keys a request the auth hook resolved by its account (a limit run after the hook)", () => {
+    expect(rateLimitKeyGenerator({ ...COLLECT, userId: U1, headers: { authorization: "Bearer real" }, ip: "10.0.0.1" })).toBe(`user:${U1}`)
+  })
+
+  it("the query string does not change what the route is", () => {
+    expect(rateLimitKeyGenerator({ method: "POST", url: "/v1/journey/collect?x=1", headers: { authorization: "Bearer made-up" }, ip: "10.0.0.3" })).toBe("10.0.0.3")
+  })
+
+  it("a route that checks the bearer itself keeps the credential key", () => {
+    expect(rateLimitKeyGenerator({ method: "POST", url: "/mcp", headers: { authorization: "Bearer a" }, ip: "10.0.0.1" })).toBe(sha("Bearer a"))
+  })
+
+  it("a route behind a credential keeps the credential key", () => {
+    expect(rateLimitKeyGenerator({ method: "POST", url: "/v1/journey/identify", headers: { authorization: "Bearer a" }, ip: "10.0.0.1" })).toBe(sha("Bearer a"))
+  })
+
+  it("on a real limited public route, rotating made-up bearers no longer escapes the limit", async () => {
+    const app = Fastify()
+    await app.register(rateLimit, { global: false, keyGenerator: rateLimitKeyGenerator })
+    app.post("/v1/journey/collect", { config: { rateLimit: { max: 2, timeWindow: "1 minute" } } }, async () => ({ ok: true }))
+    const post = (n: number) => app.inject({ method: "POST", url: "/v1/journey/collect", headers: { authorization: `Bearer made-up-${n}` } })
+    expect((await post(1)).statusCode).toBe(200)
+    expect((await post(2)).statusCode).toBe(200)
+    expect((await post(3)).statusCode).toBe(429)
+    await app.close()
+  })
+})

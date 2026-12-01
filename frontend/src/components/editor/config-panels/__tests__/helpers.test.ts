@@ -511,7 +511,7 @@ describe("getModelIdentifier", () => {
 
   it("returns 'unknown' when node has no type and no provider", () => {
     // Deliberately outside the type: a node with no type at all, which saved data can hold.
-    const node: WorkflowNode = { id: "n1", type: undefined as unknown as SceneNodeType, position: { x: 0, y: 0 }, data: { label: "X" } }
+    const node: WorkflowNode = workflowNode("n1", undefined as unknown as SceneNodeType, { label: "X" })
     expect(getModelIdentifier(node)).toBe("unknown")
   })
 

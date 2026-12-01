@@ -9,6 +9,7 @@ import type { NewRunAction, RunSlot, RunSlotNodeState } from "./types"
 import { ORIGINAL_SLOT_ID, makeEmptyInputs, makeSnapshotInputs, makeSnapshotNodeStates, toSlotStatus, dbStatusToSlotStatus } from "./types"
 import { isMediaUrl } from "./types"
 import { executionOutcome } from "@nodaro/shared/workflow"
+import { WIDE_QUERY } from "@/lib/phone-layout"
 
 /** Reset presentation store to idle state with given inputs */
 function resetPresentationToIdle(inputValues: Record<string, Record<string, unknown>>) {
@@ -209,7 +210,7 @@ export function useRunSlots({ slug, user, persistRuns, initialRunId, initialSide
     // Sidebar: on desktop always visible (collapsed/expanded), on mobile overlay
     // ?sidebar=closed → collapse on desktop, hide on mobile
     // ?sidebar=open → expand on desktop, show on mobile
-    const isDesktop = window.matchMedia("(min-width: 768px)").matches
+    const isDesktop = window.matchMedia(WIDE_QUERY).matches
     if (initialSidebar === "closed") {
       if (isDesktop) {
         setSidebarCollapsed(true)
@@ -639,7 +640,7 @@ export function useRunSlots({ slug, user, persistRuns, initialRunId, initialSide
 
   // Smart close: desktop=collapse, mobile=hide
   const handleCloseSidebar = useCallback(() => {
-    const isDesktop = window.matchMedia("(min-width: 768px)").matches
+    const isDesktop = window.matchMedia(WIDE_QUERY).matches
     if (isDesktop) {
       setSidebarCollapsed((prev) => {
         const next = !prev

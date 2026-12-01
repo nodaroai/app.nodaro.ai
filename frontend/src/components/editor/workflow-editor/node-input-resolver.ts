@@ -53,15 +53,10 @@ import { editPlanOutputOf, unitSourceJsonOf, unitSourceListOf, usecaseJsonOf } f
 import type {
   WorkflowNode,
   WorkflowEdge,
-  GenerateImageData,
-  AdjustVolumeData,
-  VoiceChangerData,
-  VoiceChangerProData,
-  DubbingData,
-  ApplyEdlData,
   LoopNodeData,
 } from "@/types/nodes";
 import { loopColInputHandle, OVERLAY_HANDLE_IDS } from "@/types/nodes";
+import { isNodeOf, savedNodeType } from "@/lib/workflow-node";
 import { extractNodeOutput, IMAGE_URL_RE, VIDEO_URL_RE, AUDIO_URL_RE, computeGroupBuckets, computeCollectBuckets } from "./execution-graph";
 import { TEXT_PRODUCER_TYPES, IDENTITY_TYPES } from "@/lib/generate-image-handles";
 import { ANALYSIS_PRODUCER_TYPES } from "@/lib/data-handles";
@@ -1376,7 +1371,7 @@ export function getListFanOutForNode(
       const refMap = buildNodeRefMap(sourceNode.id, nodes, edges);
       const listData = listNode.data as Record<string, unknown>;
       const listLabel =
-        (listData.label as string) || listNode.type || listNode.id;
+        (listData.label as string) || savedNodeType(listNode) || listNode.id;
       const sourceText =
         ((sourceNode.data as Record<string, unknown>).text as string) || "";
 
@@ -1474,6 +1469,8 @@ export function resolveNodeInputs(
   // A Bundle from a node unit's list pip: one wire per item (expandUnitListBundles).
   const incomingEdges = expandUnitListBundles(edges.filter((e) => e.target === node.id), nodes, node);
   const inputs: FrontendResolvedInputs = {};
+  // Compared as a plain string, for the same reason as `routedType` below.
+  const consumerType: string = node.type;
 
   // Prompt-handle injection control (generate-image / generate-video): a source
   // placed explicitly via {label} in the consumer's prompt/negative — or when
@@ -1489,7 +1486,7 @@ export function resolveNodeInputs(
   const negativeInjectOff = consumerData.injectNegative === false;
   // Negative auto-append (and thus its suppression) is generate-image /
   // generate-video only — standalone i2v/t2v keep legacy negative handling.
-  const isGenImageOrVideo = node.type === "generate-image" || node.type === "generate-video";
+  const isGenImageOrVideo = consumerType === "generate-image" || consumerType === "generate-video";
 
   // What each Image References edge added to `referenceImageUrls` — recorded
   // apart (`imageReferenceHandleUrls`) because a wired asset's images land in
@@ -1526,14 +1523,14 @@ export function resolveNodeInputs(
     // Prompt-handle suppression (see referencedLabels above): drop a source the
     // author placed via {label}, or all of them when Inject Prompt is off.
     if (srcEdge.targetHandle === "prompt") {
-      const lbl = canonicalVarName(((src.data as Record<string, unknown>).label as string) || src.type || src.id);
+      const lbl = canonicalVarName(((src.data as Record<string, unknown>).label as string) || savedNodeType(src) || src.id);
       if (promptInjectOff || referencedLabels.has(lbl)) continue;
     }
     // Negative-handle suppression (generate-image / generate-video): drop a
     // source placed via {label} in the negative, or all when Inject Negative is
     // off, so it isn't ALSO appended by composeNegative (no double).
     if (isGenImageOrVideo && srcEdge.targetHandle === "negative") {
-      const lbl = canonicalVarName(((src.data as Record<string, unknown>).label as string) || src.type || src.id);
+      const lbl = canonicalVarName(((src.data as Record<string, unknown>).label as string) || savedNodeType(src) || src.id);
       if (negativeInjectOff || referencedLabels.has(lbl)) continue;
     }
 
@@ -1542,7 +1539,7 @@ export function resolveNodeInputs(
     const srcData = src.data as Record<string, unknown>;
     // UGC Cards' notes: each clip's warnings and real length (spec §6.4.3) — never URLs.
     // (`ugc-cards` joins SceneNodeType when the UGC nodes register, Task C1; compared as a string until then.)
-    if ((node.type as string) === "ugc-cards" && srcEdge.targetHandle === "notes") {
+    if (consumerType === "ugc-cards" && srcEdge.targetHandle === "notes") {
       const hasRun = srcData.generatedVideoUrl !== undefined || srcData.clipWarnings !== undefined || srcData.durationSec !== undefined;
       inputs.clipNotes = clipNotesFrom(
         srcData.__listResultMeta as ReadonlyArray<FanOutItemMeta | null | undefined> | undefined,
@@ -1685,7 +1682,7 @@ export function resolveNodeInputs(
           }
           continue;
         }
-        if (node.type === "image-collage" || node.type === "slideshow") {
+        if (consumerType === "image-collage" || consumerType === "slideshow") {
           // A List of image URLs (edgeMode "all") spreads into imageUrls[].
           // Every spread item carries the LIST node's id, so they all share
           // the list's size hint (imageSizeBySource is keyed by source id).
@@ -1700,7 +1697,7 @@ export function resolveNodeInputs(
           }
           continue;
         }
-        if (node.type === "manual-edit") {
+        if (consumerType === "manual-edit") {
           for (const item of filteredSrc) {
             if (item) {
               appendManualEditAsset(inputs, src.id, item, "video");
@@ -1842,7 +1839,7 @@ export function resolveNodeInputs(
     // field-mapping time), so this must run BEFORE the empty-output skip. The
     // suno-voice → personaId trap: the routing branch below existed, but this
     // guard swallowed the edge and the pick silently degraded to cut.
-    if (node.type === "slideshow" && src.type === "transition") {
+    if (consumerType === "slideshow" && src.type === "transition") {
       const pick = getParameterValue(src.data as Record<string, unknown>, "transition");
       if (pick) inputs.transition = pick;
       continue;
@@ -1853,7 +1850,7 @@ export function resolveNodeInputs(
     if (routeUnitInput(inputs, node.type, srcEdge.targetHandle, src, resolvedSourceHandle, output, TEXT_PRODUCER_TYPES)) continue;
     // camera-switch's `speakerMap`: before the empty-output skip, so a wired
     // Speaker Map that produced nothing is recorded ("") and refused. Mirror of the backend resolver.
-    if (node.type === "camera-switch" && srcEdge.targetHandle === CAMERA_SWITCH_SPEAKER_MAP_HANDLE) {
+    if (consumerType === "camera-switch" && srcEdge.targetHandle === CAMERA_SWITCH_SPEAKER_MAP_HANDLE) {
       const landed = cameraSwitchSpeakerMapLanding(inputs.speakerMapResult, output, { type: src.type, textSources: TEXT_PRODUCER_TYPES });
       if (landed !== undefined) inputs.speakerMapResult = landed;
       continue;
@@ -1861,14 +1858,14 @@ export function resolveNodeInputs(
     // edit-plan's `offsets` wired but carrying no audio-sync result: record the
     // wire ("") so the run fails rather than plan without the sync the user
     // wired (B4). Mirror of the backend resolver.
-    if (!output && node.type === "edit-plan" && srcEdge.targetHandle === "offsets") {
+    if (!output && consumerType === "edit-plan" && srcEdge.targetHandle === "offsets") {
       inputs.editPlanOffsets = "";
       continue;
     }
     // speaker-view's `tracks` wired but its Speaker Frames has no output (it
     // failed, or never ran): record the wire ("") so the run is refused rather
     // than rendered as v1 (§5). Mirror of the backend resolver (null there).
-    if (!output && node.type === "speaker-view" && srcEdge.targetHandle === "tracks") {
+    if (!output && consumerType === "speaker-view" && srcEdge.targetHandle === "tracks") {
       if (inputs.tracks === undefined) inputs.tracks = "";
       continue;
     }
@@ -1878,6 +1875,10 @@ export function resolveNodeInputs(
     if (isUseCaseNodeType(node.type) && routeUseCaseInput(inputs, srcEdge.targetHandle, src.id, output)) continue;
     // Routed from here on as the producer its pip behaves as (routedAs); the value was read above.
     src = routedAs(src, resolvedSourceHandle);
+    // Compared as a plain string: a chain of `src.type ===` narrows the node union
+    // (every node type) at each test, which made this function the frontend
+    // typecheck's costliest. No branch below relies on that narrowing.
+    const routedType: string = src.type;
 
     // Image Collage accumulates EVERY connected image into imageUrls[] — the
     // single choke point (like combine-videos → videoUrls). Every valid input
@@ -1888,7 +1889,7 @@ export function resolveNodeInputs(
     // base, "overlay".."overlay12" are the layers (index-aligned with
     // data.layers[]). An edge without a known handle fills the base slot only
     // while it is empty. Mirrors backend input-resolver.ts.
-    if (node.type === "image-overlay") {
+    if (consumerType === "image-overlay") {
       const handle = srcEdge?.targetHandle ?? "";
       // The QR link handle carries text — never an image slot.
       if (handle === "qrText") {
@@ -1912,7 +1913,7 @@ export function resolveNodeInputs(
     // overlayVideoSlots, the assembly's wiredVideoSlots); the JSON id
     // "layerPlan" is read by the assembly (plan layers first). An edge with no known handle
     // fills the base only while it is empty. Mirrors backend input-resolver.ts.
-    if (node.type === "video-overlay") {
+    if (consumerType === "video-overlay") {
       const handle = srcEdge?.targetHandle ?? "";
       if (handle === VIDEO_OVERLAY_LAYER_PLAN_HANDLE) {
         inputs.layerPlan = output;
@@ -1938,13 +1939,13 @@ export function resolveNodeInputs(
     // every wire into `music` adds a music source (an audio, or a video whose
     // sound is used), and `in` is the video whose sound is replaced. Mirrors
     // backend input-resolver.ts (an edge on neither handle routes as any other).
-    if (node.type === "replace-audio" && (srcEdge.targetHandle === REPLACE_AUDIO_VIDEO_HANDLE || srcEdge.targetHandle === REPLACE_AUDIO_MUSIC_HANDLE)) {
+    if (consumerType === "replace-audio" && (srcEdge.targetHandle === REPLACE_AUDIO_VIDEO_HANDLE || srcEdge.targetHandle === REPLACE_AUDIO_MUSIC_HANDLE)) {
       if (srcEdge.targetHandle === REPLACE_AUDIO_MUSIC_HANDLE) inputs.musicUrls = [...(inputs.musicUrls ?? []), output];
       else inputs.videoUrl = output;
       continue;
     }
 
-    if (node.type === "image-collage") {
+    if (consumerType === "image-collage") {
       inputs.imageUrls = [...(inputs.imageUrls ?? []), output];
       inputs.imageUrlsWithSourceIds = [
         ...(inputs.imageUrlsWithSourceIds ?? []),
@@ -1957,12 +1958,12 @@ export function resolveNodeInputs(
     // and `transition` handles route by handle id first, and a transition
     // PARAMETER node's pick lands as inputs.transition (value routing — the
     // suno-voice → personaId precedent, not a prompt hint).
-    if (node.type === "slideshow") {
+    if (consumerType === "slideshow") {
       if (srcEdge?.targetHandle === "audio") {
         inputs.audioUrl = output;
         continue;
       }
-      if (srcEdge?.targetHandle === "transition" || src.type === "transition") {
+      if (srcEdge?.targetHandle === "transition" || routedType === "transition") {
         inputs.transition = output;
         continue;
       }
@@ -1981,12 +1982,12 @@ export function resolveNodeInputs(
     // and its value was silently dropped for every consumer except the
     // image-collage choke point above. Mirrors the sub-workflow mediaType
     // routing at the end of the chain and the backend input-resolver.ts.
-    if (src.type === "group" || src.type === "collect") {
+    if (routedType === "group" || routedType === "collect") {
       const lane = parseGroupHandle(resolvedSourceHandle);
       if (lane === "image") {
         if (IMAGE_REFERENCE_TARGET_TYPES.has(node.type ?? "")) {
           inputs.referenceImageUrls = [...(inputs.referenceImageUrls ?? []), output];
-        } else if (node.type === "manual-edit") {
+        } else if (consumerType === "manual-edit") {
           appendManualEditAsset(inputs, src.id, output, "image");
         } else {
           inputs.imageUrl = output;
@@ -1998,9 +1999,9 @@ export function resolveNodeInputs(
             ...(inputs.videoUrlsWithSourceIds ?? []),
             { nodeId: src.id, url: output },
           ];
-        } else if (node.type === "manual-edit") {
+        } else if (consumerType === "manual-edit") {
           appendManualEditAsset(inputs, src.id, output, "video");
-        } else if (node.type === "merge-video-audio") {
+        } else if (consumerType === "merge-video-audio") {
           if (!inputs.videoUrl) {
             inputs.videoUrl = output;
           } else {
@@ -2015,7 +2016,7 @@ export function resolveNodeInputs(
           inputs.videoUrl = output;
         }
       } else if (lane === "audio") {
-        if (node.type === "merge-video-audio") {
+        if (consumerType === "merge-video-audio") {
           inputs.audioSources = [
             ...(inputs.audioSources ?? []),
             { url: output, sourceNodeId: src.id },
@@ -2026,7 +2027,7 @@ export function resolveNodeInputs(
             ...(inputs.audioUrlsWithSourceIds ?? []),
             { nodeId: src.id, url: output },
           ];
-        } else if (node.type === "manual-edit") {
+        } else if (consumerType === "manual-edit") {
           appendManualEditAsset(inputs, src.id, output, "audio");
         } else {
           inputs.audioUrl = output;
@@ -2051,7 +2052,7 @@ export function resolveNodeInputs(
     // downstream model only the first would silently drop the rest of the
     // composition. Mirrors the backend input-resolver.ts branch of the same
     // name, and the reference-sheet `panels` block below.
-    if (src.type === "pro-3d-render" && resolvedSourceHandle === "stills") {
+    if (routedType === "pro-3d-render" && resolvedSourceHandle === "stills") {
       // The live store node, so a just-settled run's stills are visible before
       // its snapshot persists (same reason as reference-sheet `panels`).
       const liveProNode = useWorkflowStore.getState().nodes.find((n) => n.id === src!.id);
@@ -2062,7 +2063,7 @@ export function resolveNodeInputs(
       continue;
     }
 
-    if (src.type === "reference-sheet") {
+    if (routedType === "reference-sheet") {
       if (resolvedSourceHandle === "panels") {
         const liveNode = useWorkflowStore.getState().nodes.find((n) => n.id === src!.id);
         const srcData = (liveNode?.data ?? src.data) as Record<string, unknown>;
@@ -2075,12 +2076,12 @@ export function resolveNodeInputs(
       }
       // `sheet` (or any non-panels handle) — the composited sheet image.
       if (
-        node.type === "generate-image" ||
-        node.type === "reference-board" ||
-        (node.type as string) === "edit-image" ||
-        (node.type as string) === "image-to-image" ||
-        node.type === "modify-image" ||
-        node.type === "video-to-video"
+        consumerType === "generate-image" ||
+        consumerType === "reference-board" ||
+        consumerType === "edit-image" ||
+        consumerType === "image-to-image" ||
+        consumerType === "modify-image" ||
+        consumerType === "video-to-video"
       ) {
         inputs.referenceImageUrls = [...(inputs.referenceImageUrls ?? []), output];
       } else {
@@ -2092,7 +2093,7 @@ export function resolveNodeInputs(
     // Component-specific target routing — route by handle ID, not media type.
     // This MUST come before generic handle routing so each component input
     // gets its own distinct value even when multiple inputs share the same type.
-    if (node.type === "component" && srcEdge.targetHandle?.startsWith("in_")) {
+    if (consumerType === "component" && srcEdge.targetHandle?.startsWith("in_")) {
       const handleId = srcEdge.targetHandle.replace(/^in_/, "")
       if (!inputs.componentInputMap) inputs.componentInputMap = {}
       inputs.componentInputMap[handleId] = output
@@ -2106,7 +2107,7 @@ export function resolveNodeInputs(
     // would otherwise land a video producer in inputs.videoUrl, etc. Matches
     // backend input-resolver.ts (refVideoUrl/refAudioUrl/refImageUrl).
     //
-    // GATED on node.type === "cinematic-avatar": the `ref-*` handle names are
+    // GATED on consumerType === "cinematic-avatar": the `ref-*` handle names are
     // NOT exclusive to cinematic-avatar. generate-music ships a live "ref-audio"
     // handle whose value MUST land in inputs.audioUrl (execute-node reads
     // `inputs.audioUrl || d.referenceAudioUrl`, never refAudioUrl). Without this
@@ -2114,7 +2115,7 @@ export function resolveNodeInputs(
     // URL into the cinematic-only refAudioUrl slot and silently breaks the Suno
     // cover/reference feature. Only cinematic-avatar renders ref-video/ref-image,
     // but we gate all three for symmetry + future-safety.
-    if (node.type === "cinematic-avatar") {
+    if (consumerType === "cinematic-avatar") {
       if (srcEdge.targetHandle === "ref-video") {
         inputs.refVideoUrl = output;
         continue;
@@ -2141,7 +2142,7 @@ export function resolveNodeInputs(
     // interceptor hijacks same-named handles on other nodes) AND on the source
     // being an analysis producer, so a stale/hand-edited edge from some other
     // json producer can't buy a guaranteed schema failure at full price.
-    if (node.type === "video-audit" && srcEdge.targetHandle === "analysis") {
+    if (consumerType === "video-audit" && srcEdge.targetHandle === "analysis") {
       if (ANALYSIS_PRODUCER_TYPES.has(src.type ?? "")) {
         const analysisJson = (src.data as { generatedJson?: unknown }).generatedJson;
         if (analysisJson !== undefined && analysisJson !== null) inputs.analysis = analysisJson;
@@ -2154,8 +2155,8 @@ export function resolveNodeInputs(
     // its `video` output is the downloaded FILE, which identifies nothing.
     // Any other source contributes its text. Gated on node.type. Mirror of
     // the backend input-resolver branch.
-    if (node.type === "content-recipe" && srcEdge.targetHandle === "link") {
-      const link = src.type === "youtube-video" ? videoLinkPageUrl(src.data as Record<string, unknown>) : output;
+    if (consumerType === "content-recipe" && srcEdge.targetHandle === "link") {
+      const link = routedType === "youtube-video" ? videoLinkPageUrl(src.data as Record<string, unknown>) : output;
       if (typeof link === "string" && link.trim() !== "") inputs.sourceLink = link.trim();
       continue;
     }
@@ -2174,8 +2175,8 @@ export function resolveNodeInputs(
     // one without a file by its page, and one whose file link has expired is
     // refused by name. Gated on node.type. Mirror of the backend
     // input-resolver branch.
-    if (node.type === "video-analysis" && srcEdge.targetHandle === "video" && !VIDEO_PRODUCER_TYPES.has(src.type ?? "") && !DYNAMIC_PRODUCER_TYPES.has(src.type ?? "")) {
-      if (src.type === "social-search") {
+    if (consumerType === "video-analysis" && srcEdge.targetHandle === "video" && !VIDEO_PRODUCER_TYPES.has(src.type ?? "") && !DYNAMIC_PRODUCER_TYPES.has(src.type ?? "")) {
+      if (routedType === "social-search") {
         const video = socialSearchPostVideo(output);
         if (video?.kind === "file") inputs.videoUrl = video.url;
         else if (video?.kind === "page") inputs.videoPageUrl = video.url;
@@ -2198,7 +2199,7 @@ export function resolveNodeInputs(
     // camera-switch inputs: the edit (`edl`) and the diarized `transcript`,
     // routed by targetHandle before the source-type chain (like apply-edl's).
     // Mirror of the backend input-resolver camera-switch branch.
-    if (node.type === "camera-switch") {
+    if (consumerType === "camera-switch") {
       if (srcEdge.targetHandle === "edl") {
         inputs.edl = output;
         continue;
@@ -2213,14 +2214,14 @@ export function resolveNodeInputs(
     // (FAN_IN_TARGETS: a clip pack is ONE run); the diarized `transcript` is a
     // json lane, carried as given. A bare video takes the generic video lane.
     // Mirror of the backend resolver.
-    if (node.type === "speaker-frames" && srcEdge.targetHandle === "transcript") {
+    if (consumerType === "speaker-frames" && srcEdge.targetHandle === "transcript") {
       inputs.transcript = output;
       continue;
     }
 
     // speaker-view inputs (C3.2): the same two json lanes as camera-switch's,
     // `edl` and the diarized `transcript`. Mirror of the backend resolver.
-    if (node.type === "speaker-view") {
+    if (consumerType === "speaker-view") {
       if (srcEdge.targetHandle === "edl") {
         inputs.edl = output;
         continue;
@@ -2239,7 +2240,7 @@ export function resolveNodeInputs(
       }
     }
 
-    if (node.type === "apply-edl") {
+    if (consumerType === "apply-edl") {
       if (srcEdge.targetHandle === "edl") {
         inputs.edl = output;
         continue;
@@ -2259,7 +2260,7 @@ export function resolveNodeInputs(
     // media `sources` edges into inputs.videoUrl). Each `sources` row keeps its
     // source NODE id (the minted EdlSource id) + a kind derived from the producer
     // type. Mirror of the backend input-resolver edit-plan branch.
-    if (node.type === "edit-plan") {
+    if (consumerType === "edit-plan") {
       if (srcEdge.targetHandle === "transcript") {
         inputs.transcript = output;
         // The recording the transcript was made from (B4) — checked against
@@ -2303,7 +2304,7 @@ export function resolveNodeInputs(
     // inputs.videoUrl, and the node loses which recording is which). Each row
     // keeps its source NODE id — the result's `sourceId`. Mirror of the backend
     // input-resolver audio-sync branch.
-    if (node.type === "audio-sync" && srcEdge.targetHandle === "sources") {
+    if (consumerType === "audio-sync" && srcEdge.targetHandle === "sources") {
       if (typeof output === "string" && output) {
         inputs.audioSyncSources = [...(inputs.audioSyncSources ?? []), { nodeId: src.id, url: output }];
       }
@@ -2315,19 +2316,19 @@ export function resolveNodeInputs(
     // stringified Transcript would otherwise land in inputs.videoUrl). The `in`
     // (video) handle keeps its normal video routing below. Mirror of the backend
     // input-resolver add-captions branch.
-    if (node.type === "add-captions" && srcEdge.targetHandle === "transcript") {
+    if (consumerType === "add-captions" && srcEdge.targetHandle === "transcript") {
       inputs.transcript = output;
       continue;
     }
     // add-captions `captionPlan` (json) input — a CaptionPlan from a creator node,
     // routed by handle like `transcript`. Mirror of the backend input-resolver.
-    if (node.type === "add-captions" && srcEdge.targetHandle === "captionPlan") {
+    if (consumerType === "add-captions" && srcEdge.targetHandle === "captionPlan") {
       inputs.captionPlan = output;
       continue;
     }
 
     // --- Handle-specific routing takes priority (matches backend) ---
-    if (node.type === "face-swap") {
+    if (consumerType === "face-swap") {
       if (srcEdge.targetHandle === "face") {
         inputs.faceImageUrl = output;
         continue;
@@ -2355,21 +2356,21 @@ export function resolveNodeInputs(
     // Mask Composite: the `background` handle is the video the foreground goes
     // over (the foreground rides the ordinary `video` handle). Mirrors the
     // backend input-resolver.
-    if (node.type === "mask-composite" && srcEdge.targetHandle === "background-video") {
+    if (consumerType === "mask-composite" && srcEdge.targetHandle === "background-video") {
       inputs.backgroundVideoUrl = output;
       continue;
     }
     // SwitchX reference image (the "new look") → referenceImageUrls (the execute
     // block + backend resolver both read [0]).
-    if (srcEdge.targetHandle === "image" && node.type === "switchx") {
+    if (srcEdge.targetHandle === "image" && consumerType === "switchx") {
       inputs.referenceImageUrls = [...(inputs.referenceImageUrls ?? []), output];
       continue;
     }
-    if (srcEdge.targetHandle === "image" && node.type === "image-critic") {
+    if (srcEdge.targetHandle === "image" && consumerType === "image-critic") {
       inputs.imageUrl = output;
       continue;
     }
-    if (srcEdge.targetHandle === "reference" && node.type === "image-critic") {
+    if (srcEdge.targetHandle === "reference" && consumerType === "image-critic") {
       inputs.referenceImageUrl = output;
       continue;
     }
@@ -2395,7 +2396,7 @@ export function resolveNodeInputs(
     // ai-avatar `script` handle: verbatim spoken text — route to inputs.script,
     // NOT inputs.prompt, so cinematography/identity hints in the generic prompt
     // chain never contaminate the TTS field.
-    if (srcEdge.targetHandle === "script" && node.type === "ai-avatar") {
+    if (srcEdge.targetHandle === "script" && consumerType === "ai-avatar") {
       inputs.script = output;
       continue;
     }
@@ -2406,12 +2407,12 @@ export function resolveNodeInputs(
           ...(inputs.audioUrlsWithSourceIds ?? []),
           { nodeId: src.id, url: output },
         ];
-      } else if (node.type === "merge-video-audio") {
+      } else if (consumerType === "merge-video-audio") {
         inputs.audioSources = [
           ...(inputs.audioSources ?? []),
           { url: output, sourceNodeId: src.id },
         ];
-      } else if (node.type === "suno-mashup") {
+      } else if (consumerType === "suno-mashup") {
         routeSunoMashupAudio(inputs, output);
       } else {
         inputs.audioUrl = output;
@@ -2423,7 +2424,7 @@ export function resolveNodeInputs(
     // Each wire, a picked item, or the part "Output Chunk" names
     // (extractNodeOutput). It goes in as the medium it is: an audio part as
     // audio, a video part as video. Mirrors the backend resolver.
-    if (src.type === "split-media") {
+    if (routedType === "split-media") {
       const audioParts = splitMediaParts({ audioUrls: srcData.generatedAudioUrls }, "audio");
       // Into Mix Audio a part of either medium is a track (the mix reads its
       // audio). Mirrors the backend resolver's split-media → mix-audio branch.
@@ -2441,7 +2442,7 @@ export function resolveNodeInputs(
     // fall through to the existing prompt-routing branches and land on
     // `inputs.prompt`, so the LLM can receive both refs and text via sibling
     // edges.
-    if (node.type === "llm-chat" && typeof output === "string" && output) {
+    if (consumerType === "llm-chat" && typeof output === "string" && output) {
       const kind = nodeOutputKind(src.type);
       if (kind === "image") {
         inputs.referenceImageUrls = [...(inputs.referenceImageUrls ?? []), output];
@@ -2485,7 +2486,7 @@ export function resolveNodeInputs(
       }
     }
 
-    if (src.type === "component") {
+    if (routedType === "component") {
       // Component output routing — determine media type from the output handle metadata.
       const compMeta = (src.data as Record<string, unknown>).componentMetadata as
         { outputs?: Array<{ id: string; type: string }> } | undefined
@@ -2493,9 +2494,9 @@ export function resolveNodeInputs(
       const handleType = compMeta?.outputs?.find((o) => o.id === handleId)?.type
 
       if (handleType === "image") {
-        if (node.type === "generate-image" || node.type === "reference-board" || (node.type as string) === "edit-image" || (node.type as string) === "image-to-image" || node.type === "modify-image") {
+        if (consumerType === "generate-image" || consumerType === "reference-board" || consumerType === "edit-image" || consumerType === "image-to-image" || consumerType === "modify-image") {
           inputs.referenceImageUrls = [...(inputs.referenceImageUrls ?? []), output]
-        } else if (node.type === "manual-edit") {
+        } else if (consumerType === "manual-edit") {
           appendManualEditAsset(inputs, src.id, output, "image")
         } else {
           inputs.imageUrl = output
@@ -2507,7 +2508,7 @@ export function resolveNodeInputs(
             ...((inputs.videoUrlsWithSourceIds as Array<{ nodeId: string; url: string }>) ?? []),
             { nodeId: src.id, url: output },
           ]
-        } else if (node.type === "manual-edit") {
+        } else if (consumerType === "manual-edit") {
           appendManualEditAsset(inputs, src.id, output, "video")
         } else if (appendVideoAsMixTrack(inputs, node.type, src.id, output)) {
           // a Mix Audio track (its audio)
@@ -2521,9 +2522,9 @@ export function resolveNodeInputs(
             ...(inputs.audioUrlsWithSourceIds ?? []),
             { nodeId: src.id, url: output },
           ]
-        } else if (node.type === "merge-video-audio") {
+        } else if (consumerType === "merge-video-audio") {
           inputs.audioSources = [...(inputs.audioSources ?? []), { url: output, sourceNodeId: src.id }]
-        } else if (node.type === "manual-edit") {
+        } else if (consumerType === "manual-edit") {
           appendManualEditAsset(inputs, src.id, output, "audio")
         } else {
           inputs.audioUrl = output
@@ -2531,7 +2532,7 @@ export function resolveNodeInputs(
       } else {
         inputs.prompt = output
       }
-    } else if (src.type === "router") {
+    } else if (routedType === "router") {
       // Router passthrough — detect media type from URL
       if (IMAGE_URL_RE.test(output)) {
         inputs.imageUrl = output
@@ -2545,7 +2546,7 @@ export function resolveNodeInputs(
       } else {
         inputs.prompt = output
       }
-    } else if (src.type === "text-prompt" || (isUseCaseNodeType(src.type) && !usecaseHandsOnEpisode(src.type, resolvedSourceHandle))) {
+    } else if (routedType === "text-prompt" || (isUseCaseNodeType(src.type) && !usecaseHandsOnEpisode(src.type, resolvedSourceHandle))) {
       // A use-case node's data pip (its plan on `json`, its text) is text,
       // whatever its episode is: ahead of the media branches below, which read
       // the node's type (Trailer is a video producer, and its plan would land
@@ -2558,7 +2559,7 @@ export function resolveNodeInputs(
       // don't overwrite `inputs.prompt` here. Without this guard, wiring a
       // parameter into a node's prompt handle silently erased the user's
       // manual text.
-    } else if (src.type === "list" && !(src.data as Record<string, unknown>).columns) {
+    } else if (routedType === "list" && !(src.data as Record<string, unknown>).columns) {
       // Legacy list format — newline-separated items string, text-only routing.
       // Modern list nodes with columns fall through to the column-typed branch
       // below so image/video/audio columns route to the right input (e.g.
@@ -2589,9 +2590,9 @@ export function resolveNodeInputs(
         // "each" mode — output first item; fan-out handled separately
         inputs.prompt = output;
       }
-    } else if (src.type === "list") {
+    } else if (routedType === "list") {
       // output already resolved per-iteration by the list handler above — route by column type
-      const loopCols = ((src.data as LoopNodeData).columns ?? []);
+      const loopCols = (isNodeOf(src, "list") ? src.data.columns : undefined) ?? [];
       let loopCol = loopCols.find((c) => c.handleId === (resolvedSourceHandle ?? ""));
       // Natively-created list nodes use a fixed "list" output handle (not the
       // per-column handles that loop-origin migrated nodes keep), so the handleId
@@ -2605,9 +2606,9 @@ export function resolveNodeInputs(
       if (colType === "image-url") {
         if (isCarouselTarget) {
           inputs.mediaItems = [...(inputs.mediaItems ?? []), { type: "photo", url: output }];
-        } else if (node.type === "generate-image" || node.type === "reference-board" || (node.type as string) === "edit-image" || (node.type as string) === "image-to-image" || node.type === "modify-image") {
+        } else if (consumerType === "generate-image" || consumerType === "reference-board" || consumerType === "edit-image" || consumerType === "image-to-image" || consumerType === "modify-image") {
           inputs.referenceImageUrls = [...(inputs.referenceImageUrls ?? []), output];
-        } else if (node.type === "manual-edit") {
+        } else if (consumerType === "manual-edit") {
           appendManualEditAsset(inputs, src.id, output, "image");
         } else {
           inputs.imageUrl = output;
@@ -2618,7 +2619,7 @@ export function resolveNodeInputs(
         } else if (MULTI_VIDEO_INPUT_TYPES.has(node.type!)) {
           inputs.videoUrls = [...(inputs.videoUrls ?? []), output];
           inputs.videoUrlsWithSourceIds = [...((inputs.videoUrlsWithSourceIds as Array<{ nodeId: string; url: string }>) ?? []), { nodeId: src.id, url: output }];
-        } else if (node.type === "manual-edit") {
+        } else if (consumerType === "manual-edit") {
           appendManualEditAsset(inputs, src.id, output, "video");
         } else if (appendVideoAsMixTrack(inputs, node.type, src.id, output)) {
           // a Mix Audio track (its audio)
@@ -2629,7 +2630,7 @@ export function resolveNodeInputs(
         if (MULTI_AUDIO_INPUT_TYPES.has(node.type!)) {
           inputs.audioUrls = [...(inputs.audioUrls ?? []), output];
           inputs.audioUrlsWithSourceIds = [...(inputs.audioUrlsWithSourceIds ?? []), { nodeId: src.id, url: output }];
-        } else if (node.type === "manual-edit") {
+        } else if (consumerType === "manual-edit") {
           appendManualEditAsset(inputs, src.id, output, "audio");
         } else {
           inputs.audioUrl = output;
@@ -2637,14 +2638,14 @@ export function resolveNodeInputs(
       } else {
         inputs.prompt = output;
       }
-    } else if (src.type === "upload-image") {
+    } else if (routedType === "upload-image") {
       if (
-        node.type === "generate-image" ||
-        node.type === "reference-board" ||
-        (node.type as string) === "edit-image" ||
-        (node.type as string) === "image-to-image" ||
-        node.type === "modify-image" ||
-        node.type === "video-to-video"
+        consumerType === "generate-image" ||
+        consumerType === "reference-board" ||
+        consumerType === "edit-image" ||
+        consumerType === "image-to-image" ||
+        consumerType === "modify-image" ||
+        consumerType === "video-to-video"
       ) {
         // Multi-upload aware: every wired Upload Image piles into
         // `referenceImageUrls`. For modify-image / image-to-image the
@@ -2656,16 +2657,16 @@ export function resolveNodeInputs(
           ...(inputs.referenceImageUrls ?? []),
           output,
         ];
-      } else if (node.type === "manual-edit") {
+      } else if (consumerType === "manual-edit") {
         appendManualEditAsset(inputs, src.id, output, "image");
       } else {
         inputs.imageUrl = output;
       }
     } else if (
-      src.type === "character" ||
-      src.type === "face" ||
-      src.type === "object" ||
-      src.type === "creature"
+      routedType === "character" ||
+      routedType === "face" ||
+      routedType === "object" ||
+      routedType === "creature"
     ) {
       // The character node's "image" handle emits a PLAIN portrait — no entity
       // id and no identity injection. Both guards below skip it.
@@ -2682,11 +2683,11 @@ export function resolveNodeInputs(
       // composes from the entity's stored panels, so the executor needs the id,
       // not (only) the wired image URL. `face` has no panel buckets and is
       // excluded by the input-handle predicate, so guard it here too.
-      if (!isPlainImageHandle && node.type === "reference-sheet" && (src.type === "character" || src.type === "object")) {
+      if (!isPlainImageHandle && consumerType === "reference-sheet" && (routedType === "character" || routedType === "object")) {
         const d = src.data as Record<string, unknown>;
         const dbId = (d.characterDbId ?? d.objectDbId) as string | undefined;
         if (typeof dbId === "string" && dbId.length > 0) {
-          inputs.entityKind = src.type;
+          inputs.entityKind = routedType === "character" ? "character" : "object";
           inputs.entityDbId = dbId;
         }
       }
@@ -2697,7 +2698,7 @@ export function resolveNodeInputs(
       // generate-image, image-to-image, modify-image, image-to-video, and
       // text-to-video targets — the executor reads these fields and
       // forwards them only on those API calls.
-      if (!isPlainImageHandle && src.type === "character") {
+      if (!isPlainImageHandle && routedType === "character") {
         const charData = src.data as Record<string, unknown>;
         const dbId = typeof charData.characterDbId === "string" ? charData.characterDbId : "";
         if (dbId.length > 0) {
@@ -2713,7 +2714,7 @@ export function resolveNodeInputs(
           }
         }
       }
-    } else if (src.type === "location") {
+    } else if (routedType === "location") {
       // The location node's "image" handle emits a PLAIN portrait — no entity
       // id, no variant field-mapping, no identity injection. It routes as a
       // plain reference image, mirroring the character/object/creature branch
@@ -2737,7 +2738,7 @@ export function resolveNodeInputs(
       // Reference Sheet — carry the connected location's (kind, DB id), parallel
       // to the character/object branch above. The sheet composes from the
       // location's stored panel buckets. Skipped for the plain `image` handle.
-      if (!isPlainImageHandle && node.type === "reference-sheet") {
+      if (!isPlainImageHandle && consumerType === "reference-sheet") {
         const d = src.data as Record<string, unknown>;
         const dbId = d.locationDbId as string | undefined;
         if (typeof dbId === "string" && dbId.length > 0) {
@@ -2745,8 +2746,8 @@ export function resolveNodeInputs(
           inputs.entityDbId = dbId;
         }
       }
-    } else if (src.type === "upload-video" || src.type === "youtube-video") {
-      if (node.type === "suno-cover" && src.type === "youtube-video") {
+    } else if (routedType === "upload-video" || routedType === "youtube-video") {
+      if (consumerType === "suno-cover" && routedType === "youtube-video") {
         const srcData = src.data as Record<string, unknown>;
         const audioUrl = (
           srcData.downloadedAudioUrl as string | undefined
@@ -2761,9 +2762,9 @@ export function resolveNodeInputs(
           }>) ?? []),
           { nodeId: src.id, url: output },
         ];
-      } else if (node.type === "manual-edit") {
+      } else if (consumerType === "manual-edit") {
         appendManualEditAsset(inputs, src.id, output, "video");
-      } else if (node.type === "merge-video-audio") {
+      } else if (consumerType === "merge-video-audio") {
         if (!inputs.videoUrl) {
           inputs.videoUrl = output;
         } else {
@@ -2781,14 +2782,14 @@ export function resolveNodeInputs(
       } else {
         inputs.videoUrl = output;
       }
-    } else if (src.type === "generate-image" || src.type === "reference-board") {
+    } else if (routedType === "generate-image" || routedType === "reference-board") {
       if (
-        node.type === "generate-image" ||
-        node.type === "reference-board" ||
-        (node.type as string) === "edit-image" ||
-        (node.type as string) === "image-to-image" ||
-        node.type === "modify-image" ||
-        node.type === "video-to-video"
+        consumerType === "generate-image" ||
+        consumerType === "reference-board" ||
+        consumerType === "edit-image" ||
+        consumerType === "image-to-image" ||
+        consumerType === "modify-image" ||
+        consumerType === "video-to-video"
       ) {
         // Same multi-source split as the upload-image branch above —
         // execute-node promotes index 0 to the primary `imageUrl`.
@@ -2796,126 +2797,126 @@ export function resolveNodeInputs(
           ...(inputs.referenceImageUrls ?? []),
           output,
         ];
-      } else if (node.type === "text-to-audio") {
-        inputs.prompt = (src.data as GenerateImageData).prompt ?? "";
-      } else if (node.type === "manual-edit") {
+      } else if (consumerType === "text-to-audio") {
+        inputs.prompt = (isNodeOf(src, "generate-image", "reference-board") ? src.data.prompt : undefined) ?? "";
+      } else if (consumerType === "manual-edit") {
         appendManualEditAsset(inputs, src.id, output, "image");
       } else {
         inputs.imageUrl = output;
       }
-    } else if (src.type === "generate-mask") {
+    } else if (routedType === "generate-mask") {
       // generate-mask emits a dual-handle image output: "image" = passthrough
       // source image, "mask" = generated PNG. The "mask" handle is wired to a
       // downstream "mask" target handle (routed earlier via
       // srcEdge.targetHandle === "mask" → inputs.maskUrl). The "image" handle
       // is a regular image source — route same as generate-image.
       if (
-        node.type === "generate-image" ||
-        node.type === "reference-board" ||
-        (node.type as string) === "edit-image" ||
-        (node.type as string) === "image-to-image" ||
-        node.type === "modify-image" ||
-        node.type === "video-to-video"
+        consumerType === "generate-image" ||
+        consumerType === "reference-board" ||
+        consumerType === "edit-image" ||
+        consumerType === "image-to-image" ||
+        consumerType === "modify-image" ||
+        consumerType === "video-to-video"
       ) {
         inputs.referenceImageUrls = [
           ...(inputs.referenceImageUrls ?? []),
           output,
         ];
-      } else if (node.type === "manual-edit") {
+      } else if (consumerType === "manual-edit") {
         appendManualEditAsset(inputs, src.id, output, "image");
       } else {
         inputs.imageUrl = output;
       }
-    } else if (src.type === "paint-mask") {
+    } else if (routedType === "paint-mask") {
       // paint-mask emits the hand-painted mask PNG. A "mask" target handle was
       // already routed earlier (srcEdge.targetHandle === "mask" → inputs.maskUrl);
       // reaching here means the mask is wired into a generic image input, where
       // it is just an image URL — route same as generate-mask's image handle.
       if (
-        node.type === "generate-image" ||
-        node.type === "reference-board" ||
-        (node.type as string) === "edit-image" ||
-        (node.type as string) === "image-to-image" ||
-        node.type === "modify-image" ||
-        node.type === "video-to-video"
+        consumerType === "generate-image" ||
+        consumerType === "reference-board" ||
+        consumerType === "edit-image" ||
+        consumerType === "image-to-image" ||
+        consumerType === "modify-image" ||
+        consumerType === "video-to-video"
       ) {
         inputs.referenceImageUrls = [
           ...(inputs.referenceImageUrls ?? []),
           output,
         ];
-      } else if (node.type === "manual-edit") {
+      } else if (consumerType === "manual-edit") {
         appendManualEditAsset(inputs, src.id, output, "image");
       } else {
         inputs.imageUrl = output;
       }
-    } else if ((src.type as string) === "edit-image" || src.type === "modify-image" || src.type === "upscale-image" || src.type === "remove-background") {
+    } else if (routedType === "edit-image" || routedType === "modify-image" || routedType === "upscale-image" || routedType === "remove-background") {
       if (
-        node.type === "generate-image" ||
-        node.type === "reference-board" ||
-        (node.type as string) === "edit-image" ||
-        (node.type as string) === "image-to-image" ||
-        node.type === "modify-image" ||
-        node.type === "video-to-video"
+        consumerType === "generate-image" ||
+        consumerType === "reference-board" ||
+        consumerType === "edit-image" ||
+        consumerType === "image-to-image" ||
+        consumerType === "modify-image" ||
+        consumerType === "video-to-video"
       ) {
         inputs.referenceImageUrls = [
           ...(inputs.referenceImageUrls ?? []),
           output,
         ];
-      } else if (node.type === "manual-edit") {
+      } else if (consumerType === "manual-edit") {
         appendManualEditAsset(inputs, src.id, output, "image");
       } else {
         inputs.imageUrl = output;
       }
-    } else if ((src.type as string) === "image-to-image") {
+    } else if (routedType === "image-to-image") {
       if (
-        node.type === "generate-image" ||
-        node.type === "reference-board" ||
-        (node.type as string) === "edit-image" ||
-        (node.type as string) === "image-to-image" ||
-        node.type === "modify-image" ||
-        node.type === "video-to-video"
+        consumerType === "generate-image" ||
+        consumerType === "reference-board" ||
+        consumerType === "edit-image" ||
+        consumerType === "image-to-image" ||
+        consumerType === "modify-image" ||
+        consumerType === "video-to-video"
       ) {
         inputs.referenceImageUrls = [
           ...(inputs.referenceImageUrls ?? []),
           output,
         ];
-      } else if (node.type === "manual-edit") {
+      } else if (consumerType === "manual-edit") {
         appendManualEditAsset(inputs, src.id, output, "image");
       } else {
         inputs.imageUrl = output;
       }
-    } else if (src.type === "image-overlay" || src.type === "image-collage") {
+    } else if (routedType === "image-overlay" || routedType === "image-collage") {
       // Compositors route like generate-image. `output` already carries the
       // handle's file — composite, mask, or a platform render
       // (variant:<platformId>) — via extractNodeOutput. Mirrors the backend.
       if (
-        node.type === "generate-image" ||
-        node.type === "reference-board" ||
-        (node.type as string) === "edit-image" ||
-        (node.type as string) === "image-to-image" ||
-        node.type === "modify-image" ||
-        node.type === "video-to-video"
+        consumerType === "generate-image" ||
+        consumerType === "reference-board" ||
+        consumerType === "edit-image" ||
+        consumerType === "image-to-image" ||
+        consumerType === "modify-image" ||
+        consumerType === "video-to-video"
       ) {
         inputs.referenceImageUrls = [...(inputs.referenceImageUrls ?? []), output];
-      } else if (node.type === "manual-edit") {
+      } else if (consumerType === "manual-edit") {
         appendManualEditAsset(inputs, src.id, output, "image");
       } else {
         inputs.imageUrl = output;
       }
-    } else if (src.type === "extract-frame") {
+    } else if (routedType === "extract-frame") {
       if (
-        node.type === "generate-image" ||
-        node.type === "reference-board" ||
-        (node.type as string) === "edit-image" ||
-        (node.type as string) === "image-to-image" ||
-        node.type === "modify-image" ||
-        node.type === "video-to-video"
+        consumerType === "generate-image" ||
+        consumerType === "reference-board" ||
+        consumerType === "edit-image" ||
+        consumerType === "image-to-image" ||
+        consumerType === "modify-image" ||
+        consumerType === "video-to-video"
       ) {
         inputs.referenceImageUrls = [
           ...(inputs.referenceImageUrls ?? []),
           output,
         ];
-      } else if (node.type === "manual-edit") {
+      } else if (consumerType === "manual-edit") {
         appendManualEditAsset(inputs, src.id, output, "image");
       } else {
         inputs.imageUrl = output;
@@ -2930,9 +2931,9 @@ export function resolveNodeInputs(
           }>) ?? []),
           { nodeId: src.id, url: output },
         ];
-      } else if (node.type === "manual-edit") {
+      } else if (consumerType === "manual-edit") {
         appendManualEditAsset(inputs, src.id, output, "video");
-      } else if (node.type === "merge-video-audio") {
+      } else if (consumerType === "merge-video-audio") {
         if (!inputs.videoUrl) {
           inputs.videoUrl = output;
         } else {
@@ -2955,10 +2956,10 @@ export function resolveNodeInputs(
       // an Extend or Upscale Video node works ON, never across models.
       const handedTask = handedOnTaskOf(node, src, { nodes, edges });
       if (handedTask) inputs.kieTaskId = handedTask;
-    } else if (src.type === "reference-audio") {
-      if (node.type === "generate-music") {
+    } else if (routedType === "reference-audio") {
+      if (consumerType === "generate-music") {
         inputs.audioUrl = output;
-      } else if (node.type === "suno-mashup") {
+      } else if (consumerType === "suno-mashup") {
         routeSunoMashupAudio(inputs, output);
       } else if (MULTI_AUDIO_INPUT_TYPES.has(node.type!)) {
         inputs.audioUrls = [...(inputs.audioUrls ?? []), output];
@@ -2966,18 +2967,18 @@ export function resolveNodeInputs(
           ...(inputs.audioUrlsWithSourceIds ?? []),
           { nodeId: src.id, url: output },
         ];
-      } else if (node.type === "merge-video-audio") {
+      } else if (consumerType === "merge-video-audio") {
         // Route to audioSources for multi-track handling (matches backend)
         inputs.audioSources = [
           ...(inputs.audioSources ?? []),
           { url: output, sourceNodeId: src.id },
         ];
-      } else if (node.type === "manual-edit") {
+      } else if (consumerType === "manual-edit") {
         appendManualEditAsset(inputs, src.id, output, "audio");
       } else {
         inputs.audioUrl = output;
       }
-    } else if (src.type === "scene") {
+    } else if (routedType === "scene") {
       // Phase 1B.2 pipeline-managed SceneNode — outputs are populated by the
       // pipeline orchestrator in Phase 1C. Three source handles:
       //   `video`       → composite_video.url  (default when no handle)
@@ -2989,25 +2990,25 @@ export function resolveNodeInputs(
       if (sceneSourceHandle === "last_frame") {
         // Treat as an image source — mirror upload-image routing below.
         if (
-          node.type === "generate-image" ||
-          node.type === "reference-board" ||
-          (node.type as string) === "edit-image" ||
-          (node.type as string) === "image-to-image" ||
-          node.type === "modify-image" ||
-          node.type === "video-to-video"
+          consumerType === "generate-image" ||
+          consumerType === "reference-board" ||
+          consumerType === "edit-image" ||
+          consumerType === "image-to-image" ||
+          consumerType === "modify-image" ||
+          consumerType === "video-to-video"
         ) {
           inputs.referenceImageUrls = [
             ...(inputs.referenceImageUrls ?? []),
             output,
           ];
-        } else if (node.type === "manual-edit") {
+        } else if (consumerType === "manual-edit") {
           appendManualEditAsset(inputs, src.id, output, "image");
         } else {
           inputs.imageUrl = output;
         }
       } else if (sceneSourceHandle === "audio_track") {
         // Treat as an audio source — mirror upload-audio routing.
-        if (node.type === "suno-mashup") {
+        if (consumerType === "suno-mashup") {
           routeSunoMashupAudio(inputs, output);
         } else if (MULTI_AUDIO_INPUT_TYPES.has(node.type!)) {
           inputs.audioUrls = [...(inputs.audioUrls ?? []), output];
@@ -3015,12 +3016,12 @@ export function resolveNodeInputs(
             ...(inputs.audioUrlsWithSourceIds ?? []),
             { nodeId: src.id, url: output },
           ];
-        } else if (node.type === "merge-video-audio") {
+        } else if (consumerType === "merge-video-audio") {
           inputs.audioSources = [
             ...(inputs.audioSources ?? []),
             { url: output, sourceNodeId: src.id },
           ];
-        } else if (node.type === "manual-edit") {
+        } else if (consumerType === "manual-edit") {
           appendManualEditAsset(inputs, src.id, output, "audio");
         } else {
           inputs.audioUrl = output;
@@ -3033,9 +3034,9 @@ export function resolveNodeInputs(
             ...((inputs.videoUrlsWithSourceIds as Array<{ nodeId: string; url: string }>) ?? []),
             { nodeId: src.id, url: output },
           ];
-        } else if (node.type === "manual-edit") {
+        } else if (consumerType === "manual-edit") {
           appendManualEditAsset(inputs, src.id, output, "video");
-        } else if (node.type === "merge-video-audio") {
+        } else if (consumerType === "merge-video-audio") {
           if (!inputs.videoUrl) {
             inputs.videoUrl = output;
           } else {
@@ -3050,8 +3051,8 @@ export function resolveNodeInputs(
           inputs.videoUrl = output;
         }
       }
-    } else if (src.type === "upload-audio") {
-      if (node.type === "suno-mashup") {
+    } else if (routedType === "upload-audio") {
+      if (consumerType === "suno-mashup") {
         routeSunoMashupAudio(inputs, output);
       } else if (MULTI_AUDIO_INPUT_TYPES.has(node.type!)) {
         inputs.audioUrls = [...(inputs.audioUrls ?? []), output];
@@ -3059,23 +3060,23 @@ export function resolveNodeInputs(
           ...(inputs.audioUrlsWithSourceIds ?? []),
           { nodeId: src.id, url: output },
         ];
-      } else if (node.type === "merge-video-audio") {
+      } else if (consumerType === "merge-video-audio") {
         inputs.audioSources = [
           ...(inputs.audioSources ?? []),
           { url: output, sourceNodeId: src.id },
         ];
-      } else if (node.type === "manual-edit") {
+      } else if (consumerType === "manual-edit") {
         appendManualEditAsset(inputs, src.id, output, "audio");
       } else {
         inputs.audioUrl = output;
       }
-    } else if (src.type === "adjust-volume" || src.type === "pitch-tempo") {
+    } else if (routedType === "adjust-volume" || routedType === "pitch-tempo") {
       // Pitch & Tempo shares adjust-volume's dual-mode contract (lastInputType).
-      const adjustData = src.data as AdjustVolumeData;
-      const lastInputType = adjustData.lastInputType ?? "audio";
+      const adjustData = isNodeOf(src, "adjust-volume", "pitch-tempo") ? src.data : undefined;
+      const lastInputType = adjustData?.lastInputType ?? "audio";
       if (lastInputType === "video") {
         if (!appendVideoAsMixTrack(inputs, node.type, src.id, output)) inputs.videoUrl = output;
-      } else if (node.type === "suno-mashup") {
+      } else if (consumerType === "suno-mashup") {
         routeSunoMashupAudio(inputs, output);
       } else if (MULTI_AUDIO_INPUT_TYPES.has(node.type!)) {
         inputs.audioUrls = [...(inputs.audioUrls ?? []), output];
@@ -3083,26 +3084,26 @@ export function resolveNodeInputs(
           ...(inputs.audioUrlsWithSourceIds ?? []),
           { nodeId: src.id, url: output },
         ];
-      } else if (node.type === "merge-video-audio") {
+      } else if (consumerType === "merge-video-audio") {
         inputs.audioSources = [
           ...(inputs.audioSources ?? []),
           { url: output, sourceNodeId: src.id },
         ];
-      } else if (node.type === "manual-edit") {
+      } else if (consumerType === "manual-edit") {
         appendManualEditAsset(inputs, src.id, output, "audio");
       } else {
         inputs.audioUrl = output;
       }
-    } else if (src.type === "voice-changer") {
+    } else if (routedType === "voice-changer") {
       // Dual-mode like adjust-volume: video mode → videoUrl; audio mode → the
       // usual audio routing. `output` was already narrowed by extractNodeOutput
       // via the source handle. Default prefers video when the node produced one.
-      const vcData = src.data as VoiceChangerData;
-      const producedVideo = Boolean(vcData.generatedVideoUrl);
+      const vcData = isNodeOf(src, "voice-changer") ? src.data : undefined;
+      const producedVideo = Boolean(vcData?.generatedVideoUrl);
       if (resolvedSourceHandle === "video" || (resolvedSourceHandle !== "audio" && producedVideo)) {
         // Into Mix Audio the video is a track (its audio); every other target keeps the single video slot.
         if (!appendVideoAsMixTrack(inputs, node.type, src.id, output)) inputs.videoUrl = output;
-      } else if (node.type === "suno-mashup") {
+      } else if (consumerType === "suno-mashup") {
         routeSunoMashupAudio(inputs, output);
       } else if (MULTI_AUDIO_INPUT_TYPES.has(node.type!)) {
         inputs.audioUrls = [...(inputs.audioUrls ?? []), output];
@@ -3110,26 +3111,26 @@ export function resolveNodeInputs(
           ...(inputs.audioUrlsWithSourceIds ?? []),
           { nodeId: src.id, url: output },
         ];
-      } else if (node.type === "merge-video-audio") {
+      } else if (consumerType === "merge-video-audio") {
         inputs.audioSources = [
           ...(inputs.audioSources ?? []),
           { url: output, sourceNodeId: src.id },
         ];
-      } else if (node.type === "manual-edit") {
+      } else if (consumerType === "manual-edit") {
         appendManualEditAsset(inputs, src.id, output, "audio");
       } else {
         inputs.audioUrl = output;
       }
-    } else if (src.type === "voice-changer-pro") {
+    } else if (routedType === "voice-changer-pro") {
       // Same dual-mode as voice-changer: audio-primary output, video output when
       // video was the input. Route by the edge's sourceHandle; default prefers
       // video when the node produced one.
-      const vrData = src.data as VoiceChangerProData;
-      const producedVideo = Boolean(vrData.generatedVideoUrl);
+      const vrData = isNodeOf(src, "voice-changer-pro") ? src.data : undefined;
+      const producedVideo = Boolean(vrData?.generatedVideoUrl);
       if (resolvedSourceHandle === "video" || (resolvedSourceHandle !== "audio" && producedVideo)) {
         // Into Mix Audio the video is a track (its audio); every other target keeps the single video slot.
         if (!appendVideoAsMixTrack(inputs, node.type, src.id, output)) inputs.videoUrl = output;
-      } else if (node.type === "suno-mashup") {
+      } else if (consumerType === "suno-mashup") {
         routeSunoMashupAudio(inputs, output);
       } else if (MULTI_AUDIO_INPUT_TYPES.has(node.type!)) {
         inputs.audioUrls = [...(inputs.audioUrls ?? []), output];
@@ -3137,26 +3138,26 @@ export function resolveNodeInputs(
           ...(inputs.audioUrlsWithSourceIds ?? []),
           { nodeId: src.id, url: output },
         ];
-      } else if (node.type === "merge-video-audio") {
+      } else if (consumerType === "merge-video-audio") {
         inputs.audioSources = [
           ...(inputs.audioSources ?? []),
           { url: output, sourceNodeId: src.id },
         ];
-      } else if (node.type === "manual-edit") {
+      } else if (consumerType === "manual-edit") {
         appendManualEditAsset(inputs, src.id, output, "audio");
       } else {
         inputs.audioUrl = output;
       }
-    } else if (src.type === "dubbing") {
+    } else if (routedType === "dubbing") {
       // Dual-mode like voice-changer: video mode → videoUrl (the dubbed clip);
       // audio mode → the usual audio routing. Route by the edge's sourceHandle;
       // default prefers video when the node produced one.
-      const dubData = src.data as DubbingData;
-      const producedVideo = Boolean(dubData.generatedVideoUrl);
+      const dubData = isNodeOf(src, "dubbing") ? src.data : undefined;
+      const producedVideo = Boolean(dubData?.generatedVideoUrl);
       if (resolvedSourceHandle === "video" || (resolvedSourceHandle !== "audio" && producedVideo)) {
         // Into Mix Audio the video is a track (its audio); every other target keeps the single video slot.
         if (!appendVideoAsMixTrack(inputs, node.type, src.id, output)) inputs.videoUrl = output;
-      } else if (node.type === "suno-mashup") {
+      } else if (consumerType === "suno-mashup") {
         routeSunoMashupAudio(inputs, output);
       } else if (MULTI_AUDIO_INPUT_TYPES.has(node.type!)) {
         inputs.audioUrls = [...(inputs.audioUrls ?? []), output];
@@ -3164,12 +3165,12 @@ export function resolveNodeInputs(
           ...(inputs.audioUrlsWithSourceIds ?? []),
           { nodeId: src.id, url: output },
         ];
-      } else if (node.type === "merge-video-audio") {
+      } else if (consumerType === "merge-video-audio") {
         inputs.audioSources = [
           ...(inputs.audioSources ?? []),
           { url: output, sourceNodeId: src.id },
         ];
-      } else if (node.type === "manual-edit") {
+      } else if (consumerType === "manual-edit") {
         appendManualEditAsset(inputs, src.id, output, "audio");
       } else {
         inputs.audioUrl = output;
@@ -3189,10 +3190,12 @@ export function resolveNodeInputs(
       // per the node's `output` setting; route it like the matching media source
       // so a combine-videos / mix-audio consumer accumulates it. Mirror of the
       // backend input-resolver render branch.
-      const aeData = src.data as ApplyEdlData;
+      // A render node (renderNodeOf, never a type written out here): its
+      // generated video URL is read off its data as the registry reads the rest.
+      const renderData: Readonly<Record<string, unknown>> = src.data;
       const producedVideo = isUseCaseNodeType(src.type)
         ? usecaseHoldsVideo(src.data as Record<string, unknown>)
-        : Boolean(aeData.generatedVideoUrl) || renderNodeOf(src.type)!.mediumOf(src.data as Record<string, unknown>) === "video";
+        : Boolean(renderData.generatedVideoUrl) || renderNodeOf(src.type)!.mediumOf(src.data as Record<string, unknown>) === "video";
       if (producedVideo) {
         if (MULTI_VIDEO_INPUT_TYPES.has(node.type!)) {
           inputs.videoUrls = [...(inputs.videoUrls ?? []), output];
@@ -3200,17 +3203,17 @@ export function resolveNodeInputs(
             ...(inputs.videoUrlsWithSourceIds ?? []),
             { nodeId: src.id, url: output },
           ];
-        } else if (node.type === "merge-video-audio") {
+        } else if (consumerType === "merge-video-audio") {
           if (!inputs.videoUrl) inputs.videoUrl = output;
           else inputs.audioSources = [...(inputs.audioSources ?? []), { url: output, sourceNodeId: src.id, sourceType: "video" as const }];
-        } else if (node.type === "manual-edit") {
+        } else if (consumerType === "manual-edit") {
           appendManualEditAsset(inputs, src.id, output, "video");
         } else if (appendVideoAsMixTrack(inputs, node.type, src.id, output)) {
           // a Mix Audio track (its audio)
         } else {
           inputs.videoUrl = output;
         }
-      } else if (node.type === "suno-mashup") {
+      } else if (consumerType === "suno-mashup") {
         routeSunoMashupAudio(inputs, output);
       } else if (MULTI_AUDIO_INPUT_TYPES.has(node.type!)) {
         inputs.audioUrls = [...(inputs.audioUrls ?? []), output];
@@ -3218,21 +3221,21 @@ export function resolveNodeInputs(
           ...(inputs.audioUrlsWithSourceIds ?? []),
           { nodeId: src.id, url: output },
         ];
-      } else if (node.type === "merge-video-audio") {
+      } else if (consumerType === "merge-video-audio") {
         inputs.audioSources = [...(inputs.audioSources ?? []), { url: output, sourceNodeId: src.id }];
-      } else if (node.type === "manual-edit") {
+      } else if (consumerType === "manual-edit") {
         appendManualEditAsset(inputs, src.id, output, "audio");
       } else {
         inputs.audioUrl = output;
       }
-    } else if (src.type === "suno-voice") {
+    } else if (routedType === "suno-voice") {
       // Suno Voice persona: route voiceId → personaId on downstream music nodes.
       // No-op for non-music targets so the edge stays valid but doesn't poison
       // an unrelated string input.
       if (
-        node.type === "suno-generate" ||
-        node.type === "suno-cover" ||
-        node.type === "suno-extend"
+        consumerType === "suno-generate" ||
+        consumerType === "suno-cover" ||
+        consumerType === "suno-extend"
       ) {
         const srcData = src.data as Record<string, unknown>
         inputs.personaId = output
@@ -3240,7 +3243,7 @@ export function resolveNodeInputs(
           (srcData.personaModel as string | undefined) ?? "voice_persona"
       }
     } else if (
-      src.type === "suno-separate" &&
+      routedType === "suno-separate" &&
       resolvedSourceHandle != null &&
       SUNO_SEPARATE_FIELD_BY_HANDLE.has(resolvedSourceHandle)
     ) {
@@ -3253,7 +3256,7 @@ export function resolveNodeInputs(
       const srcData = src.data as Record<string, unknown>;
       const stemUrl = srcData[SUNO_SEPARATE_FIELD_BY_HANDLE.get(resolvedSourceHandle)!] as string | undefined;
       if (stemUrl) {
-        if (node.type === "merge-video-audio") {
+        if (consumerType === "merge-video-audio") {
           inputs.audioSources = [...(inputs.audioSources ?? []), { url: stemUrl, sourceNodeId: src.id }];
         } else {
           inputs.audioUrl = stemUrl;
@@ -3262,7 +3265,7 @@ export function resolveNodeInputs(
       // A stem into Suno Convert to WAV only: the separation's task and the
       // stem's own id (the server's resolver applies the same rule). Separate
       // is no track source, so no other Suno node chains off a stem.
-      if (node.type === "suno-convert-wav") {
+      if (consumerType === "suno-convert-wav") {
         const stem = sunoSeparateHandleIds(srcData, resolvedSourceHandle);
         if (stem) {
           inputs.sunoTaskId = stem.taskId;
@@ -3271,7 +3274,7 @@ export function resolveNodeInputs(
           inputs.sunoStemUnavailable = srcData.engineUsed === "demucs" ? "demucs" : "no-ids";
         }
       }
-    } else if (src.type === "suno-separate" && node.type === "suno-convert-wav") {
+    } else if (routedType === "suno-separate" && consumerType === "suno-convert-wav") {
       // A wire with no handle, or one the node does not name: the separation's
       // main stem, as the server's resolver reads it (`sunoSeparateHandleIds`).
       const stem = sunoSeparateHandleIds(src.data as Record<string, unknown>, resolvedSourceHandle);
@@ -3282,7 +3285,7 @@ export function resolveNodeInputs(
         inputs.sunoStemUnavailable = (src.data as Record<string, unknown>).engineUsed === "demucs" ? "demucs" : "no-ids";
       }
     } else if (
-      src.type === "audio-separation" &&
+      routedType === "audio-separation" &&
       resolvedSourceHandle != null &&
       ["vocals", "instrumental", "drums", "bass", "other", "guitar", "piano"].includes(resolvedSourceHandle)
     ) {
@@ -3295,38 +3298,38 @@ export function resolveNodeInputs(
       };
       const stemUrl = srcData[fieldByHandle[resolvedSourceHandle]] as string | undefined;
       if (stemUrl) {
-        if (node.type === "merge-video-audio") {
+        if (consumerType === "merge-video-audio") {
           inputs.audioSources = [...(inputs.audioSources ?? []), { url: stemUrl, sourceNodeId: src.id }];
         } else {
           inputs.audioUrl = stemUrl;
         }
       }
     } else if (
-      src.type === "text-to-speech" ||
-      src.type === "generate-music" ||
-      src.type === "text-to-audio" ||
-      src.type === "audio-isolation" ||
-      src.type === "text-to-dialogue" ||
-      src.type === "suno-generate" ||
-      src.type === "suno-cover" ||
-      src.type === "suno-extend" ||
-      src.type === "suno-separate" ||
-      src.type === "audio-separation" ||
-      src.type === "suno-mashup" ||
-      src.type === "suno-replace-section" ||
-      src.type === "suno-add-instrumental" ||
-      src.type === "suno-add-vocals" ||
-      src.type === "suno-convert-wav" ||
-      src.type === "suno-upload-extend" ||
-      src.type === "trim-audio" ||
-      src.type === "mix-audio" ||
-      src.type === "combine-audio" ||
-      src.type === "extract-audio" ||
-      src.type === "audio-fx" ||
-      src.type === "voice-remix" ||
-      src.type === "voice-design"
+      routedType === "text-to-speech" ||
+      routedType === "generate-music" ||
+      routedType === "text-to-audio" ||
+      routedType === "audio-isolation" ||
+      routedType === "text-to-dialogue" ||
+      routedType === "suno-generate" ||
+      routedType === "suno-cover" ||
+      routedType === "suno-extend" ||
+      routedType === "suno-separate" ||
+      routedType === "audio-separation" ||
+      routedType === "suno-mashup" ||
+      routedType === "suno-replace-section" ||
+      routedType === "suno-add-instrumental" ||
+      routedType === "suno-add-vocals" ||
+      routedType === "suno-convert-wav" ||
+      routedType === "suno-upload-extend" ||
+      routedType === "trim-audio" ||
+      routedType === "mix-audio" ||
+      routedType === "combine-audio" ||
+      routedType === "extract-audio" ||
+      routedType === "audio-fx" ||
+      routedType === "voice-remix" ||
+      routedType === "voice-design"
     ) {
-      if (node.type === "suno-mashup") {
+      if (consumerType === "suno-mashup") {
         routeSunoMashupAudio(inputs, output);
       } else if (MULTI_AUDIO_INPUT_TYPES.has(node.type!)) {
         inputs.audioUrls = [...(inputs.audioUrls ?? []), output];
@@ -3334,12 +3337,12 @@ export function resolveNodeInputs(
           ...(inputs.audioUrlsWithSourceIds ?? []),
           { nodeId: src.id, url: output },
         ];
-      } else if (node.type === "merge-video-audio") {
+      } else if (consumerType === "merge-video-audio") {
         inputs.audioSources = [
           ...(inputs.audioSources ?? []),
           { url: output, sourceNodeId: src.id },
         ];
-      } else if (node.type === "manual-edit") {
+      } else if (consumerType === "manual-edit") {
         appendManualEditAsset(inputs, src.id, output, "audio");
       } else {
         inputs.audioUrl = output;
@@ -3354,26 +3357,26 @@ export function resolveNodeInputs(
         if (ids.trackId) inputs.sunoTrackId = ids.trackId;
         if (ids.taskId) inputs.sunoTaskId = ids.taskId;
       }
-    } else if (src.type === "transcribe" || src.type === "suno-lyrics" || src.type === "suno-style-boost" || src.type === "image-to-text" || src.type === "forced-alignment" || src.type === "qa-check" || src.type === "image-critic") {
+    } else if (routedType === "transcribe" || routedType === "suno-lyrics" || routedType === "suno-style-boost" || routedType === "image-to-text" || routedType === "forced-alignment" || routedType === "qa-check" || routedType === "image-critic") {
       inputs.prompt = output;
-    } else if ((src.type as string) === "ai-writer" || src.type === "llm-chat") {
+    } else if (routedType === "ai-writer" || routedType === "llm-chat") {
       inputs.prompt = output;
-    } else if (src.type === "combine-text") {
+    } else if (routedType === "combine-text") {
       inputs.prompt = output;
-    } else if (src.type === "preview") {
+    } else if (routedType === "preview") {
       inputs.prompt = output;
-    } else if (src.type === "split-text") {
+    } else if (routedType === "split-text") {
       inputs.prompt = output;
-    } else if (src.type === "extract-field") {
+    } else if (routedType === "extract-field") {
       inputs.prompt = output;
-    } else if (src.type === "selector") {
+    } else if (routedType === "selector") {
       // Picked/rest channel was already resolved into `output` upstream via the
       // srcListResults ternary (sourceHandle-aware). Mirror filter-list family:
       // route the scalar result into `inputs.prompt` for text-shaped consumers.
       inputs.prompt = output;
-    } else if (src.type === "filter-list" || src.type === "deduplicate" || src.type === "merge-lists" || src.type === "sort-list") {
+    } else if (routedType === "filter-list" || routedType === "deduplicate" || routedType === "merge-lists" || routedType === "sort-list") {
       inputs.prompt = output;
-    } else if (src.type === "generate-script") {
+    } else if (routedType === "generate-script") {
       const handle = resolvedSourceHandle;
       const scriptNodeData = src.data as Record<string, unknown>;
       const script = getActiveScriptFromData(scriptNodeData);
@@ -3433,7 +3436,7 @@ export function resolveNodeInputs(
         inputs.prompt = output;
       }
 
-    } else if (src.type === "webhook-trigger") {
+    } else if (routedType === "webhook-trigger") {
       // Route by param type using sourceHandle (matches backend)
       const srcData = src.data as Record<string, unknown>;
       const params = srcData.params as Array<{ id: string; name: string; type: string }> | undefined;
@@ -3449,7 +3452,7 @@ export function resolveNodeInputs(
                 ...(inputs.videoUrlsWithSourceIds ?? []),
                 { nodeId: src.id, url: output },
               ];
-            } else if (node.type === "manual-edit") {
+            } else if (consumerType === "manual-edit") {
               appendManualEditAsset(inputs, src.id, output, "video");
             } else if (appendVideoAsMixTrack(inputs, node.type, src.id, output)) {
               // a Mix Audio track (its audio)
@@ -3463,7 +3466,7 @@ export function resolveNodeInputs(
                 ...(inputs.audioUrlsWithSourceIds ?? []),
                 { nodeId: src.id, url: output },
               ];
-            } else if (node.type === "manual-edit") {
+            } else if (consumerType === "manual-edit") {
               appendManualEditAsset(inputs, src.id, output, "audio");
             } else {
               inputs.audioUrl = output;
@@ -3477,22 +3480,22 @@ export function resolveNodeInputs(
       } else {
         inputs.prompt = output;
       }
-    } else if (src.type === "schedule-trigger") {
+    } else if (routedType === "schedule-trigger") {
       inputs.prompt = output;
-    } else if (src.type === "social-search") {
+    } else if (routedType === "social-search") {
       // Both handles are text for the target: `json` the chosen posts
       // stringified, `text` their digest (extractNodeOutput narrowed it by
       // handle). Mirrors the backend input-resolver.
       inputs.prompt = output;
-    } else if (src.type === "meta-ads-scrape" || src.type === "instagram-scrape" || src.type === "site-capture") {
+    } else if (routedType === "meta-ads-scrape" || routedType === "instagram-scrape" || routedType === "site-capture") {
       // Route by the HANDLE the wire leaves (Site Capture: a still on `image`, the capture on `json`): `output` is already the featured
       // item's copy / creative url (or the stringified json) — extractNodeOutput
       // narrowed it. Mirrors the group / collect lane branch and the backend
       // input-resolver's scraper branch.
-      if (resolvedSourceHandle === "image" || (src.type === "site-capture" && !resolvedSourceHandle)) {
+      if (resolvedSourceHandle === "image" || (routedType === "site-capture" && !resolvedSourceHandle)) {
         if (IMAGE_REFERENCE_TARGET_TYPES.has(node.type ?? "")) {
           inputs.referenceImageUrls = [...(inputs.referenceImageUrls ?? []), output];
-        } else if (node.type === "manual-edit") {
+        } else if (consumerType === "manual-edit") {
           appendManualEditAsset(inputs, src.id, output, "image");
         } else {
           inputs.imageUrl = output;
@@ -3501,7 +3504,7 @@ export function resolveNodeInputs(
         if (MULTI_VIDEO_INPUT_TYPES.has(node.type!)) {
           inputs.videoUrls = [...(inputs.videoUrls ?? []), output];
           inputs.videoUrlsWithSourceIds = [...(inputs.videoUrlsWithSourceIds ?? []), { nodeId: src.id, url: output }];
-        } else if (node.type === "manual-edit") {
+        } else if (consumerType === "manual-edit") {
           appendManualEditAsset(inputs, src.id, output, "video");
         } else if (appendVideoAsMixTrack(inputs, node.type, src.id, output)) {
           // a Mix Audio track (its audio)
@@ -3511,10 +3514,10 @@ export function resolveNodeInputs(
       } else {
         inputs.prompt = output;
       }
-    } else if (src.type === "web-scrape") {
+    } else if (routedType === "web-scrape") {
       // json handle output arrives pre-stringified from extractNodeOutput
       inputs.prompt = output;
-    } else if (src.type === "video-analysis" || src.type === "video-audit") {
+    } else if (routedType === "video-analysis" || routedType === "video-audit") {
       // Scene-breakdown JSON arrives pre-stringified from extractNodeOutput.
       // Route to prompt for generic text consumers; Extract Field / JSON Process
       // read src.data.generatedJson directly. Mirrors web-scrape's json branch —
@@ -3527,7 +3530,7 @@ export function resolveNodeInputs(
       // `analysis` INPUT is intercepted by the handle-specific block above,
       // before this source-type chain.)
       inputs.prompt = output;
-    } else if (src.type === "sub-workflow" || src.type === "sub-workflow-input") {
+    } else if (routedType === "sub-workflow" || routedType === "sub-workflow-input") {
       // Route sub-workflow output by the sourceHandle to the correct media type
       const srcData = src!.data as Record<string, unknown>;
       const routeSnapshot = srcData.routeSnapshot as { outputPorts?: Array<{ id: string; mediaType: string }> } | undefined;
@@ -3543,7 +3546,7 @@ export function resolveNodeInputs(
       }
 
       // For sub-workflow-input, determine type from __injectedPortValues mapping
-      if (src.type === "sub-workflow-input") {
+      if (routedType === "sub-workflow-input") {
         const ports = srcData.ports as Array<{ id: string; mediaType: string }> | undefined;
         if (sourceHandle && ports) {
           const port = ports.find((p) => p.id === sourceHandle);
@@ -3553,9 +3556,9 @@ export function resolveNodeInputs(
 
       // Route by media type, respecting target node expectations
       if (mediaType === "image") {
-        if (node.type === "generate-image" || node.type === "reference-board" || (node.type as string) === "edit-image" || (node.type as string) === "image-to-image" || node.type === "modify-image") {
+        if (consumerType === "generate-image" || consumerType === "reference-board" || consumerType === "edit-image" || consumerType === "image-to-image" || consumerType === "modify-image") {
           inputs.referenceImageUrls = [...(inputs.referenceImageUrls ?? []), output];
-        } else if (node.type === "manual-edit") {
+        } else if (consumerType === "manual-edit") {
           appendManualEditAsset(inputs, src.id, output, "image");
         } else {
           inputs.imageUrl = output;
@@ -3567,9 +3570,9 @@ export function resolveNodeInputs(
             ...(inputs.videoUrlsWithSourceIds ?? []),
             { nodeId: src.id, url: output },
           ];
-        } else if (node.type === "manual-edit") {
+        } else if (consumerType === "manual-edit") {
           appendManualEditAsset(inputs, src.id, output, "video");
-        } else if (node.type === "merge-video-audio") {
+        } else if (consumerType === "merge-video-audio") {
           if (!inputs.videoUrl) {
             inputs.videoUrl = output;
           } else {
@@ -3584,7 +3587,7 @@ export function resolveNodeInputs(
           inputs.videoUrl = output;
         }
       } else if (mediaType === "audio") {
-        if (node.type === "merge-video-audio") {
+        if (consumerType === "merge-video-audio") {
           inputs.audioSources = [
             ...(inputs.audioSources ?? []),
             { url: output, sourceNodeId: src.id },
@@ -3595,7 +3598,7 @@ export function resolveNodeInputs(
             ...(inputs.audioUrlsWithSourceIds ?? []),
             { nodeId: src.id, url: output },
           ];
-        } else if (node.type === "manual-edit") {
+        } else if (consumerType === "manual-edit") {
           appendManualEditAsset(inputs, src.id, output, "audio");
         } else {
           inputs.audioUrl = output;

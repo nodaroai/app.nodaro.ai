@@ -1,5 +1,6 @@
 // @test-watches backend/src/lib/__tests__/fixtures/seedance-reference-auto-quote.json backend/src/lib/__tests__/fixtures/seedance-draft-edit-quote.json
 import { describe, it, expect } from "vitest"
+import { patchNodeData } from "@/lib/workflow-node"
 import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -278,7 +279,7 @@ describe("the prompt in the other run quotes", () => {
     for (const n of [lip, ext]) {
       const key = seedanceRefQuoteKeyFor(n, [upload, n], [edge("clip", n.id, "video")])!
       expect(parseSeedanceRefQuoteKey(key)?.runQuote?.params, n.type).toMatchObject({ prompt: QUOTE_PROMPT_STAND_IN })
-      const other = { ...n, data: { ...n.data, prompt: "" } } as WorkflowNode
+      const other = patchNodeData(n, { prompt: "" })
       expect(seedanceRefQuoteKeyFor(other, [upload, other], [edge("clip", n.id, "video")]), n.type).toBe(key)
     }
   })

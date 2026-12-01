@@ -1,7 +1,7 @@
 ---
 node_type: split-media
-generated_at: 2026-11-04T12:55:54.221Z
-generated_from: 2cad74fa7
+generated_at: 2026-11-30T19:42:37.080Z
+generated_from: 9dca9b9df6
 ---
 
 # Split Media
@@ -23,7 +23,7 @@ generated_from: 2cad74fa7
 - `mode?: "duration" | "shots"`
 - `minPartDuration?: number`
 - `audioFormat?: "mp3" | "wav" | "aac"`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedVideoUrls?: string[]`
 - `generatedAudioUrls?: string[]`

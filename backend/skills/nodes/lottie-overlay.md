@@ -1,7 +1,7 @@
 ---
 node_type: lottie-overlay
-generated_at: 2026-10-20T21:12:34.657Z
-generated_from: 9ae3392be
+generated_at: 2026-11-30T19:42:40.447Z
+generated_from: 9dca9b9df6
 ---
 
 # Lottie Overlay
@@ -30,7 +30,7 @@ generated_from: 9ae3392be
 - `advancedMode?: boolean`
 - `temperature?: number`
 - `maxTokens?: number`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `currentJobProgress?: number`
 - `errorMessage?: string`
 

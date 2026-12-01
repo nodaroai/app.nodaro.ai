@@ -10,7 +10,7 @@ import {
   type EdgeChange,
   type Connection,
 } from "@xyflow/react"
-import type { WorkflowNode, WorkflowEdge, SceneNodeData, SceneNodeType, CharacterDefinition, LoopNodeData, LoopColumn, PreviewItem, PreviewNodeData, TeleportSendData, TeleportReceiveData } from "@/types/nodes"
+import type { WorkflowNode, WorkflowEdge, SceneNodeData, SceneNodeType, CharacterDefinition, LoopColumn, PreviewItem, TeleportSendData, TeleportReceiveData } from "@/types/nodes"
 import type { PresentationDisplay, InputMode } from "@/types/nodes"
 import { NODE_DEFINITIONS, NODE_DEF_MAP, TELEPORTER_CHANNEL_COLORS, LOOP_COL_ADD_HANDLE, loopColInputHandle, loopColBaseHandle } from "@/types/nodes"
 import { HANDLE_OUTPUT_TYPES } from "@/lib/handle-output-types"
@@ -47,7 +47,7 @@ import { usecaseMulticamOffered } from "@/lib/use-case-multicam-viewer"
 import { findNonOverlappingPosition, nodeRect, DEFAULT_PLACEMENT_SIZE } from "@/lib/find-free-position"
 import { autoExecuteNode } from "@/components/editor/workflow-editor/auto-execute"
 import { refreshEntityNodes } from "@/lib/entity-node-data"
-import { mergeNodeData } from "@/lib/node-data-merge"
+import { createWorkflowNode, isNodeOf, nodeOf, patchNodeData, withNodeData, withNodeFields, type WorkflowNodeFields, type WorkflowNodeUpdate } from "@/lib/workflow-node"
 import { discardUnsavedAccountTriggerIntents } from "@/lib/account-trigger-intent"
 import { orderNodesParentFirst, localToWorld } from "@/components/editor/workflow-editor/group-coords"
 import { MAIN_TEXT_HANDLE, TEXT_PRODUCING_SOURCE_TYPES } from "@/lib/main-text-handle"
@@ -67,37 +67,11 @@ import { migrateRetiredVideoProviders } from "@/lib/retired-video-provider-migra
 import { migrateGenerateVideoAudioInput } from "@/lib/generate-video-audio-migration"
 import { migratePersonNodes } from "@/lib/person-value-migration"
 import { migrateDescribeToPickerNodes } from "@/lib/describe-to-picker-migration"
+import { migrateRetiredImageNodes } from "@/lib/retired-image-node-migration"
 import { migratePickerSourceHandle, isTileGridPickerType } from "@/lib/picker-handles"
 import { videoEditorOffered } from "@/lib/runtime-config"
 import { tx } from "@/lib/i18n"
 import { planReframeVideoFanOut } from "@/lib/reframe-macro"
-
-/**
- * Migrate legacy image node types to the new split types.
- * - `edit-image` → `modify-image`, `upscale-image`, or `remove-background` based on provider
- * - `image-to-image` → `modify-image`
- */
-export function migrateImageNodes(nodes: WorkflowNode[]): WorkflowNode[] {
-  return nodes.map(node => {
-    // Cast to string for comparison — these legacy types are no longer in SceneNodeType
-    const nodeType = node.type as string
-    if (nodeType === "edit-image") {
-      const provider = (node.data as Record<string, unknown>).provider as string | undefined
-      if (provider === "nano-banana-edit") {
-        return { ...node, type: "modify-image" as SceneNodeType }
-      } else if (provider === "recraft-remove-bg") {
-        return { ...node, type: "remove-background" as SceneNodeType }
-      } else {
-        // recraft-upscale, topaz-image-upscale, or unknown → upscale
-        return { ...node, type: "upscale-image" as SceneNodeType }
-      }
-    }
-    if (nodeType === "image-to-image") {
-      return { ...node, type: "modify-image" as SceneNodeType }
-    }
-    return node
-  })
-}
 
 /**
  * Fields that are purely execution-related (job status, progress, results).
@@ -566,7 +540,13 @@ export interface WorkflowState {
    *  the canvas zoom-to-fit animation. Used by the node icon click so the
    *  viewport stays where it is. */
   readonly openFullscreenSettings: (nodeId: string) => void
-  readonly updateNode: (nodeId: string, updates: Partial<WorkflowNode>) => void
+  /**
+   * Writes over a node's own fields (position, size, parent) and, given
+   * `data`, its data whole: never its type. No undo skip and nothing dirty,
+   * unlike `updateNodeData`; a zoom drag writes its data through here for its
+   * one undo step.
+   */
+  readonly updateNode: (nodeId: string, updates: WorkflowNodeUpdate) => void
   readonly updateNodeData: (
     nodeId: string,
     data: Record<string, unknown>,
@@ -610,7 +590,7 @@ export interface WorkflowState {
   ) => void
   readonly updateNodeWithData: (
     nodeId: string,
-    nodeUpdates: Partial<WorkflowNode>,
+    nodeUpdates: Partial<WorkflowNodeFields>,
     dataUpdates: Record<string, unknown>,
   ) => void
   readonly deleteNode: (nodeId: string) => void
@@ -893,20 +873,20 @@ export interface WorkflowState {
 function getNextChannel(nodes: WorkflowNode[], forType?: "teleport-send" | "teleport-receive"): { channel: string; channelColor: string } {
   if (forType === "teleport-receive") {
     const recvChannels = new Set(
-      nodes.filter((n) => n.type === "teleport-receive").map((n) => (n.data as TeleportSendData).channel)
+      nodes.filter((n) => isNodeOf(n, "teleport-receive")).map((n) => n.data.channel)
     )
-    const unmatchedSend = nodes.find(
-      (n) => n.type === "teleport-send" && !recvChannels.has((n.data as TeleportSendData).channel)
-    )
+    const unmatchedSend = nodes
+      .filter((n) => isNodeOf(n, "teleport-send"))
+      .find((n) => !recvChannels.has(n.data.channel))
     if (unmatchedSend) {
-      const d = unmatchedSend.data as TeleportSendData
+      const d = unmatchedSend.data
       return { channel: d.channel, channelColor: d.channelColor }
     }
   }
   const usedChannels = new Set(
     nodes
-      .filter((n) => n.type === "teleport-send")
-      .map((n) => (n.data as TeleportSendData).channel)
+      .filter((n) => isNodeOf(n, "teleport-send"))
+      .map((n) => n.data.channel)
   )
   for (let i = 0; i < 702; i++) {
     const letter = i < 26
@@ -1030,12 +1010,12 @@ function getParallelOrderField(
  * Shared by `duplicateNode` (single), `duplicateNodes`, and the Ctrl+V paste
  * handler so all three clone node data identically.
  */
-export function buildDuplicatedNodeData(
-  source: WorkflowNode,
+export function buildDuplicatedNodeData<N extends WorkflowNode>(
+  source: N,
   handleMap?: Record<string, string>,
   idMap?: Record<string, string>,
-): SceneNodeData {
-  const clonedData = { ...source.data } as SceneNodeData
+): N["data"] {
+  const clonedData: N["data"] = { ...source.data }
   const d = clonedData as Record<string, unknown>
   // A copy has run nothing, so no key of a run in flight comes with it: the
   // whole of TRANSIENT_RUNTIME_KEYS, by the set itself rather than a list kept
@@ -1338,7 +1318,7 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
           Object.entries(fieldMappings).filter(([, v]) => !trulyRemovedSet.has(v.sourceNodeId))
         )
 
-        return { ...node, data: { ...nodeData, fieldMappings: cleanedMappings } as SceneNodeData }
+        return patchNodeData(node, { fieldMappings: cleanedMappings })
       })
 
       return { nodes, edges: newEdges, isDirty: true }
@@ -1362,7 +1342,7 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
       let newNodes = state.nodes
       const targetNode = state.nodes.find((n) => n.id === connection.target)
       if (targetNode?.type === "list") {
-        const loopData = targetNode.data as LoopNodeData
+        const loopData = targetNode.data
         const sourceNode = state.nodes.find((n) => n.id === connection.source)
 
         if (connection.targetHandle === LOOP_COL_ADD_HANDLE && sourceNode) {
@@ -1382,8 +1362,8 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
                 : col
             )
             newNodes = newNodes.map((n) =>
-              n.id === connection.target
-                ? { ...n, data: { ...n.data, columns: updatedColumns } }
+              n.id === connection.target && n.type === "list"
+                ? patchNodeData(n, { columns: updatedColumns })
                 : n
             )
             newEdges = newEdges.map((e) =>
@@ -1430,8 +1410,8 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
           if (updatedRows.length === 0) updatedRows = [updatedColumns.map(() => "")]
 
           newNodes = newNodes.map((n) =>
-            n.id === connection.target
-              ? { ...n, data: { ...n.data, columns: updatedColumns, rows: updatedRows } }
+            n.id === connection.target && n.type === "list"
+              ? patchNodeData(n, { columns: updatedColumns, rows: updatedRows })
               : n,
           )
 
@@ -1463,15 +1443,15 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
               : col,
           )
           newNodes = newNodes.map((n) =>
-            n.id === connection.target
-              ? { ...n, data: { ...n.data, columns: updatedColumns } }
+            n.id === connection.target && n.type === "list"
+              ? patchNodeData(n, { columns: updatedColumns })
               : n,
           )
         }
       }
 
       // Auto-populate Preview node when connecting to a source that already has results
-      const previewTarget = newNodes.find((n) => n.id === connection.target && n.type === "preview")
+      const previewTarget = nodeOf(newNodes.find((n) => n.id === connection.target), "preview")
       if (previewTarget) {
         const allIncoming = newEdges.filter((e) => e.target === previewTarget.id)
         const items: PreviewItem[] = []
@@ -1492,7 +1472,7 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
           })
         }
         if (items.length > 0) {
-          const prevData = previewTarget.data as PreviewNodeData
+          const prevData = previewTarget.data
           const prevItems = prevData.previewItems ?? []
           const prevVisibility = new Map(prevItems.map((item) => [getPreviewItemKey(item), item.visible]))
           const normalizedItems = items.map((item) => ({
@@ -1504,16 +1484,12 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
           for (const item of normalizedItems) merged.set(getPreviewItemKey(item), item)
           const mergedItems = [...merged.values()]
           newNodes = newNodes.map((n) =>
-            n.id === previewTarget.id
-              ? {
-                  ...n,
-                  data: {
-                    ...n.data,
-                    previewItems: mergedItems,
-                    itemOrder: mergedItems.map((item) => getPreviewItemKey(item)),
-                    executionStatus: "completed",
-                  },
-                }
+            n.id === previewTarget.id && n.type === "preview"
+              ? patchNodeData(n, {
+                  previewItems: mergedItems,
+                  itemOrder: mergedItems.map((item) => getPreviewItemKey(item)),
+                  executionStatus: "completed",
+                })
               : n,
           )
         }
@@ -1546,7 +1522,7 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
               "Source"
             newNodes = newNodes.map((n) =>
               n.id === targetMain.id
-                ? { ...n, data: { ...n.data, [matched.field]: `{${srcLabel}}` } }
+                ? patchNodeData(n, { [matched.field]: `{${srcLabel}}` })
                 : n,
             )
           }
@@ -1569,7 +1545,7 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
           next: videoOverlayEdgeMedium(state.nodes, state.edges, wire),
         })
         if (patch) {
-          newNodes = newNodes.map((n) => (n.id === videoOverlayTarget.id ? { ...n, data: mergeNodeData(n.data, patch) } : n))
+          newNodes = newNodes.map((n) => (n.id === videoOverlayTarget.id ? patchNodeData(n, patch) : n))
         }
       }
 
@@ -1583,8 +1559,8 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
         if (!currentOrder.includes(connection.source)) {
           const nextOrder = [...currentOrder, connection.source]
           newNodes = newNodes.map((n) =>
-            n.id === collectTarget.id
-              ? { ...n, data: { ...n.data, order: nextOrder } }
+            n.id === collectTarget.id && n.type === "collect"
+              ? patchNodeData(n, { order: nextOrder })
               : n,
           )
         }
@@ -1668,11 +1644,9 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
           get().nodes.filter((n) => n.type !== "sticky-note" && !n.hidden).map(nodeRect),
         )
 
-    const newNode: WorkflowNode = {
+    let newNode: WorkflowNode = createWorkflowNode(type, nodeData as SceneNodeData, {
       id,
-      type,
       position: resolvedPosition,
-      data: nodeData as SceneNodeData,
       ...(definition.width ? { width: definition.width } : {}),
       ...(definition.height ? { height: definition.height } : {}),
       // Sticky notes should appear behind other nodes
@@ -1680,21 +1654,21 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
       // New nodes take React Flow focus (blue glow, keyboard target) without
       // opening the config sidebar (selectedNodeId stays untouched).
       ...(type !== "sticky-note" ? { selected: true } : {}),
-    }
+    })
 
     if (type === "teleport-send" || type === "teleport-receive") {
       const { channel, channelColor } = getNextChannel(get().nodes, type)
       const matchedSend = type === "teleport-receive"
-        ? get().nodes.find((n) => n.type === "teleport-send" && (n.data as TeleportSendData).channel === channel)
+        ? get().nodes.filter((n) => isNodeOf(n, "teleport-send")).find((n) => n.data.channel === channel)
         : null
-      const label = matchedSend ? (matchedSend.data as TeleportSendData).label : channel
-      newNode.data = { ...newNode.data, channel, channelColor, label }
+      const label = matchedSend ? matchedSend.data.label : channel
+      newNode = patchNodeData(newNode, { channel, channelColor, label })
     }
 
     set((state) => ({
       nodes: [
         ...(newNode.selected
-          ? state.nodes.map((n) => (n.selected ? { ...n, selected: false } : n))
+          ? state.nodes.map((n) => (n.selected ? withNodeFields(n, { selected: false }) : n))
           : state.nodes),
         newNode,
       ],
@@ -1706,8 +1680,8 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
     // defaults gave it — a model the caller passed is its own and stays).
     noteNewNodesFromDefaults([{ id, type, data: defaults }])
 
-    if (type === "teleport-send" || type === "teleport-receive") {
-      get().syncTeleporterEdges((newNode.data as TeleportSendData).channel)
+    if (isNodeOf(newNode, "teleport-send", "teleport-receive")) {
+      get().syncTeleporterEdges(newNode.data.channel)
     }
 
     // Let the canvas center the viewport on the new node (current zoom).
@@ -1780,9 +1754,10 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
 
   updateNode: (nodeId, updates) => {
     if (get().isReadOnly) return
+    const { data, ...fields } = updates
     set((state) => ({
       nodes: state.nodes.map((node) =>
-        node.id === nodeId ? { ...node, ...updates } : node,
+        node.id === nodeId ? withNodeFields(data === undefined ? node : withNodeData(node, data), fields) : node,
       ),
     }))
   },
@@ -1794,10 +1769,9 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
   markNodesStatus: (ids, status) => {
     if (ids.length === 0) return
     const idSet = new Set(ids)
-    // Build the patch as Record<string, unknown> so the literal status
-    // (which includes the runtime-only "pending" value, not present in the
-    // narrower SceneNodeData type) erases to unknown — same erasure
-    // updateNodeData/syncNodeStatesToStore rely on for "pending".
+    // One patch for every matched node, written untyped as updateNodeData and
+    // syncNodeStatesToStore write theirs. Every status here is one each node
+    // data type declares (RunWrittenExecutionStatus, types/nodes.ts).
     const patch: Record<string, unknown> = { executionStatus: status }
     setSkipUndoCapture(true)
     try {
@@ -1806,7 +1780,7 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
       set((state) => ({
         nodes: state.nodes.map((node) =>
           idSet.has(node.id)
-            ? { ...node, data: mergeNodeData(node.data, patch) }
+            ? patchNodeData(node, patch)
             : node,
         ),
       }))
@@ -1832,7 +1806,7 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
           const noChange = patchKeys.every((k) => d[k] === dataRec[k])
           if (noChange) return node
           touched = true
-          return { ...node, data: mergeNodeData(node.data, data) }
+          return patchNodeData(node, data)
         })
         if (!touched) return state
         return { nodes }
@@ -1876,7 +1850,7 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
       const REF_TEXT_FIELDS = ["text", "prompt", "directText", "motionPrompt", "lyrics", "description", "transcript"] as const
       const nodes = state.nodes.map((node) => {
         if (node.id === nodeId) {
-          return { ...node, data: mergeNodeData(node.data, data) }
+          return patchNodeData(node, data)
         }
         if (!oldRef || !newRef) return node
         const d = node.data as Record<string, unknown>
@@ -1890,7 +1864,7 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
           }
         }
         if (!changed) return node
-        return { ...node, data: mergeNodeData(node.data, patch) }
+        return patchNodeData(node, patch)
       })
 
       return isTransientOnly || opts?.fromDatabase ? { nodes } : { nodes, isDirty: true }
@@ -1933,14 +1907,7 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
       set((state) => ({
         nodes: state.nodes.map((n) =>
           n.id === nodeId
-            ? {
-                ...n,
-                ...nodeUpdates,
-                data:
-                  dataKeys.length > 0
-                    ? mergeNodeData(n.data, dataUpdates)
-                    : n.data,
-              }
+            ? withNodeFields(dataKeys.length > 0 ? patchNodeData(n, dataUpdates) : n, nodeUpdates)
             : n,
         ),
         isDirty: true,
@@ -1977,17 +1944,15 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
         parentId = undefined
       }
 
-      const newNode: WorkflowNode = {
-        ...source,
+      const newNode = withNodeFields(withNodeData(source, buildDuplicatedNodeData(source)), {
         id: newId,
         parentId,
         position: position ?? {
           x: sourcePosition.x + 50,
           y: sourcePosition.y + 50,
         },
-        data: buildDuplicatedNodeData(source),
         selected: false,
-      }
+      })
 
       return {
         nodes: [...state.nodes, newNode],
@@ -2017,13 +1982,13 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
       const liveIds = state.nodes.map((n) => n.id)
       for (const source of sources) idMap[source.id] = generateNodeId(liveIds)
       const handleMap: Record<string, string> = {}
-      const clones: WorkflowNode[] = sources.map((source) => ({
-        ...source,
-        id: idMap[source.id],
-        position: { x: source.position.x + 50, y: source.position.y + 50 },
-        data: buildDuplicatedNodeData(source, handleMap, idMap),
-        selected: true,
-      }))
+      const clones: WorkflowNode[] = sources.map((source) =>
+        withNodeFields(withNodeData(source, buildDuplicatedNodeData(source, handleMap, idMap)), {
+          id: idMap[source.id],
+          position: { x: source.position.x + 50, y: source.position.y + 50 },
+          selected: true,
+        }),
+      )
 
       // Only recreate edges whose BOTH endpoints are in the duplicated set.
       // Node ids remap via idMap; loop/list column handles via handleMap (other
@@ -2067,7 +2032,7 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
         // drag the copies immediately. selectedNodeId is cleared since a
         // multi-selection has no single config-panel target.
         nodes: [
-          ...state.nodes.map((n) => (n.selected ? { ...n, selected: false } : n)),
+          ...state.nodes.map((n) => (n.selected ? withNodeFields(n, { selected: false }) : n)),
           ...clones,
         ],
         edges: [...state.edges, ...newEdges],
@@ -2101,7 +2066,7 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
       // Clear connectedSourceId on list columns that referenced the deleted node
       remainingNodes = remainingNodes.map((n) => {
         if (n.type !== "list") return n
-        const loopData = n.data as LoopNodeData
+        const loopData = n.data
         const hasConnected = (loopData.columns ?? []).some((c) => c.connectedSourceId === nodeId)
         if (!hasConnected) return n
         const updatedColumns = (loopData.columns ?? []).map((col) =>
@@ -2109,7 +2074,7 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
             ? { ...col, connectedSourceId: undefined, connectedSourceHandle: undefined }
             : col,
         )
-        return { ...n, data: { ...n.data, columns: updatedColumns } }
+        return patchNodeData(n, { columns: updatedColumns })
       })
 
       const remainingNodeIds = new Set(remainingNodes.map((n) => n.id))
@@ -2200,7 +2165,7 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
 
         // (1) List column cleanup — unconditional when this is an `_in` edge.
         if (node.type === "list" && isLoopColumnEdge && removedEdge.targetHandle) {
-          const loopData = node.data as LoopNodeData
+          const loopData = node.data
           const baseHandleId = loopColBaseHandle(removedEdge.targetHandle)
           const updatedColumns = (loopData.columns ?? []).map((col) =>
             col.handleId === baseHandleId
@@ -2239,7 +2204,7 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
           }
         }
 
-        return mutated ? { ...node, data: mutated } : node
+        return mutated ? withNodeData(node, mutated) : node
       })
 
       return { nodes, edges: newEdges, isDirty: true }
@@ -2327,8 +2292,8 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
         return isNaN(num) ? max : Math.max(max, num)
       }, 0) + 1
 
-    // Migrate legacy image node types (edit-image, image-to-image → new split types)
-    const migratedImageNodes = migrateImageNodes(nodes)
+    // Retired image node types (edit-image, image-to-image) load as the node that runs them.
+    const migratedImageNodes = migrateRetiredImageNodes(nodes)
 
     // Clean up stale loop expansion artifacts.
     const cleaned = filterCloneNodes(migratedImageNodes, edges)
@@ -2341,7 +2306,7 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
     // migrated nodes) to per-column handles
     // pre-migration block: runs BEFORE migrateListLoopNodes, so must still recognize the legacy "loop" type
     const loopNodeMap = new Map(
-      cleanedNodes.filter((n) => n.type === "loop" || n.type === "list").map((n) => [n.id, n])
+      cleanedNodes.filter((n) => isNodeOf(n, "loop", "list")).map((n) => [n.id, n])
     )
     let migratedNodes = cleanedNodes
     let migratedEdges = cleanedEdges
@@ -2350,7 +2315,7 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
       const inEdges = migratedEdges.filter((e) => e.target === loopId && e.targetHandle === "in")
       if (inEdges.length === 0) continue
 
-      const loopData = loopNode.data as LoopNodeData
+      const loopData = loopNode.data
       const cols = loopData.columns ?? []
 
       if (cols.length > 0) {
@@ -2368,7 +2333,7 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
           i === 0 ? { ...c, connectedSourceId: sourceId, connectedSourceHandle: sourceHandle ?? undefined } : c,
         )
         migratedNodes = migratedNodes.map((n) =>
-          n.id === loopId ? { ...n, data: { ...n.data, columns: updatedCols } } : n,
+          n.id === loopId && (n.type === "list" || n.type === "loop") ? patchNodeData(n, { columns: updatedCols }) : n,
         )
       } else {
         // No columns — just drop the "in" edges
@@ -2381,12 +2346,12 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
       const targetLoop = loopNodeMap.get(e.target)
       if (targetLoop && e.targetHandle?.startsWith("col_") && e.targetHandle !== LOOP_COL_ADD_HANDLE) {
         const baseHandle = loopColBaseHandle(e.targetHandle)
-        const cols = ((targetLoop.data as LoopNodeData).columns ?? [])
+        const cols = (targetLoop.data.columns ?? [])
         return cols.some((c) => c.handleId === baseHandle)
       }
       const sourceLoop = loopNodeMap.get(e.source)
       if (sourceLoop && e.sourceHandle?.startsWith("col_")) {
-        const cols = ((sourceLoop.data as LoopNodeData).columns ?? [])
+        const cols = (sourceLoop.data.columns ?? [])
         return cols.some((c) => c.handleId === e.sourceHandle)
       }
       return true
@@ -2405,8 +2370,8 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
     })
     if (trimVideoIdsWithSilentEdge.size > 0) {
       migratedNodes = migratedNodes.map((n) =>
-        trimVideoIdsWithSilentEdge.has(n.id)
-          ? { ...n, data: { ...n.data, outputSilentVideo: true } }
+        trimVideoIdsWithSilentEdge.has(n.id) && n.type === "trim-video"
+          ? patchNodeData(n, { outputSilentVideo: true })
           : n,
       )
     }
@@ -2453,7 +2418,9 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
         newData.llmModel = (data.llmModel as string | undefined) ?? "claude-sonnet-4.6"
         delete newData.provider
         delete newData.model
-        return { ...n, type: "llm-chat" as SceneNodeType, data: newData as typeof n.data }
+        // ai-writer's data, carried over as saved: a node of any type until it
+        // is read as llm-chat's (SceneNodeType, not "llm-chat").
+        return createWorkflowNode<SceneNodeType>("llm-chat", newData, n)
       })
       migratedEdges = migratedEdges.map((e) =>
         aiWriterIds.has(e.target) && e.targetHandle === "in" ? { ...e, targetHandle: "prompt" } : e,
@@ -2868,7 +2835,7 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
     // normalize legacy `items` strings, exactly as `loadWorkflow` does — a raw
     // `loop` node arriving via realtime would otherwise be mishandled by the
     // now-`list`-only type-sets until a full reload. Idempotent; null/empty-safe.
-    const migrated = migrateListLoopNodes(migrateRetiredVideoProviders(nodes), edges)
+    const migrated = migrateListLoopNodes(migrateRetiredVideoProviders(migrateRetiredImageNodes(nodes)), edges)
     // Defense-in-depth: a realtime snapshot (e.g. a Studio write) can carry
     // positionless nodes just like a fresh load. Guarantee finite positions
     // so React Flow doesn't crash reading node.position.x on adoption.
@@ -3037,7 +3004,7 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
           const next = { ...data }
           delete next[parallelOrderField]
           newNodes = state.nodes.map((n) =>
-            n.id === nodeId ? { ...n, data: next as typeof n.data } : n,
+            n.id === nodeId ? withNodeData(n, next) : n,
           )
         }
       }
@@ -3158,7 +3125,7 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
         // `connectedSourceHandle` for any column whose handle was in this
         // batch's removed _in edges.
         if (node.type === "list" && cleanup.loopHandles.size > 0) {
-          const loopData = node.data as LoopNodeData
+          const loopData = node.data
           const updatedColumns = (loopData.columns ?? []).map((col) =>
             cleanup.loopHandles.has(col.handleId)
               ? { ...col, connectedSourceId: undefined, connectedSourceHandle: undefined }
@@ -3202,7 +3169,7 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
           }
         }
 
-        return mutated ? { ...node, data: mutated } : node
+        return mutated ? withNodeData(node, mutated) : node
       })
 
       return { nodes: newNodes, edges: newEdges, isDirty: true }
@@ -3241,7 +3208,7 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
     set((state) => ({
       nodes: state.nodes.map((node) =>
         node.id === nodeId
-          ? { ...node, data: { ...node.data, skipped: !(node.data as Record<string, unknown>).skipped } as SceneNodeData }
+          ? patchNodeData(node, { skipped: !(node.data as Record<string, unknown>).skipped })
           : node,
       ),
       isDirty: true,
@@ -3253,7 +3220,7 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
       return {
         nodes: state.nodes.map((node) =>
           idSet.has(node.id)
-            ? { ...node, data: { ...node.data, skipped: true } as SceneNodeData }
+            ? patchNodeData(node, { skipped: true })
             : node,
         ),
         isDirty: true,
@@ -3266,7 +3233,7 @@ export const useWorkflowStore = create<WorkflowState>((rawSet, get) => {
       return {
         nodes: state.nodes.map((node) =>
           idSet.has(node.id)
-            ? { ...node, data: { ...node.data, skipped: false } as SceneNodeData }
+            ? patchNodeData(node, { skipped: false })
             : node,
         ),
         isDirty: true,
@@ -3544,7 +3511,7 @@ onNewNodesAvailabilityLanded((waiting) => {
     const next = withOfferedNewNodeModels(made.type, data)
     if (next === data) return node
     moved = true
-    return { ...node, data: next as SceneNodeData }
+    return withNodeData(node, next)
   })
   if (!moved) return
   setSkipUndoCapture(true)

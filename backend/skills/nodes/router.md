@@ -1,7 +1,7 @@
 ---
 node_type: router
-generated_at: 2026-10-14T00:02:38.771Z
-generated_from: b83a9467d
+generated_at: 2026-11-30T19:42:55.872Z
+generated_from: 9dca9b9df6
 ---
 
 # Router
@@ -22,7 +22,7 @@ generated_from: b83a9467d
 - `conditionGroups?: RouterConditionGroup[]`
 - `activeRoutes?: string[]`
 - `routeOutputs?: Record<string, string | undefined>`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 
 **Default data:**
 ```json

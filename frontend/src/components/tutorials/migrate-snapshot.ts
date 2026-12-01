@@ -10,6 +10,7 @@
 // Same functions, same order as `use-workflow-store.ts:loadWorkflow`.
 
 import { migrateListLoopNodes } from "@/lib/list-loop-migration"
+import { migrateRetiredImageNodes } from "@/lib/retired-image-node-migration"
 import { migrateRetiredVideoProviders } from "@/lib/retired-video-provider-migration"
 import { migratePersonNodes } from "@/lib/person-value-migration"
 import { migrateGenerateImageHandles } from "@/lib/generate-image-handle-migration"
@@ -20,7 +21,7 @@ export function migrateSnapshot(
   nodes: ReadonlyArray<WorkflowNode>,
   edges: ReadonlyArray<WorkflowEdge>,
 ): { nodes: WorkflowNode[]; edges: WorkflowEdge[] } {
-  const list = migrateListLoopNodes(migrateRetiredVideoProviders(nodes), edges)
+  const list = migrateListLoopNodes(migrateRetiredVideoProviders(migrateRetiredImageNodes(nodes)), edges)
   let migratedNodes = migratePersonNodes(list.nodes)
   let migratedEdges = list.edges
 

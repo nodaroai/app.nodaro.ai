@@ -29,6 +29,7 @@ import { useVideoOverlayAspectStore } from "@/hooks/use-video-overlay-aspects"
 import { resolveVideoOverlayView, videoOverlayViewMedia } from "@/lib/video-overlay-view"
 import { videoOverlayLayoutAsCustom, type VideoOverlayLayoutCustom } from "@/lib/video-overlay-layout-custom"
 import { videoOverlayBaseBoxAfter, videoOverlayEffectiveBaseBox } from "@/lib/video-overlay-base-box"
+import { isNodeOf } from "@/lib/workflow-node"
 import { DEFAULT_OVERLAY_LAYER_COUNT, type VideoOverlayData } from "@/types/nodes"
 
 /** The output aspect a layout that needs one gets when the node has none (a stack or an edge layout is a portrait use). */
@@ -106,7 +107,8 @@ export function reorderVideoOverlayLayers(
 }
 
 function readData(nodeId: string): VideoOverlayData | undefined {
-  return useWorkflowStore.getState().nodes.find((n) => n.id === nodeId)?.data as VideoOverlayData | undefined
+  const node = useWorkflowStore.getState().nodes.find((n) => n.id === nodeId)
+  return isNodeOf(node, "video-overlay") ? node.data : undefined
 }
 
 function readLayers(nodeId: string): StoredLayers {

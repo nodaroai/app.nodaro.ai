@@ -1,7 +1,7 @@
 ---
 node_type: text-to-video
-generated_at: 2026-11-30T10:42:14.778Z
-generated_from: d466077f08
+generated_at: 2026-12-01T09:20:46.020Z
+generated_from: f8b7d69876
 ---
 
 # Text to Video
@@ -18,15 +18,15 @@ generated_from: d466077f08
 - `prompt: string`
 - `provider: TextToVideoProvider`
 - `duration: number`
-- `aspectRatio: "16:9" | "9:16" | "1:1" | "4:3" | "3:4" | "4:5" | "5:4" | "2:3" | "3:2" | "21:9" | "9:21" | "adaptive"`
 - `negativePrompt: string`
 - `fieldMappings: FieldMappings`
 
 **Optional data fields:**
 - `promptPrefix?: string`
 - `promptSuffix?: string`
+- `aspectRatio?: "16:9" | "9:16" | "1:1" | "4:3" | "3:4" | "4:5" | "5:4" | "2:3" | "3:2" | "21:9" | "9:21" | "adaptive"`
 - `fps?: number`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedVideoUrl?: string`
 - `generatedResults?: GeneratedResult[]`
@@ -50,6 +50,9 @@ generated_from: d466077f08
 - `direction?: DirectionFields`
 - `structured?: StructuredPromptFields`
 - `extraRefs?: readonly ExtraRef[]`
+- `multiShot?: boolean`
+- `shots?: Array<{ prompt: string; duration: number }>`
+- `elements?: Array<{ name: string; description: string; type: "image" | "video"; urls: string[] }>`
 - `videoPlayState?: "loop" | "paused" | "stopped"`
 - `pausedAtTime?: number`
 

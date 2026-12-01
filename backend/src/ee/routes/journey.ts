@@ -1,4 +1,4 @@
-import type { FastifyInstance } from "fastify"
+import type { FastifyInstance, FastifyRequest } from "fastify"
 import { z } from "zod"
 import { clientCountry } from "../../lib/client-address.js"
 import { rejectProgrammaticAuth } from "../../lib/api-auth-mode.js"
@@ -12,7 +12,10 @@ import { hasVisits, insertPageviews, linkVisitor, recordJourneyEvent, refreshTou
  *
  * POST /v1/journey/collect — the pages a visitor saw, sent by the shared header
  * of every Nodaro site in small batches. Public (a visitor has no account yet);
- * when a signed-in session sends it, the visit is filed under the account.
+ * when a signed-in browser session sends it, the visit is filed under the
+ * account. Any other credential (an app's token, a personal API token) files
+ * nothing under anyone: a tool that holds a token is not the person browsing,
+ * so its batches are kept as a guest's.
  * Sent where the sites' own analytics run (never in a frame, never when the
  * browser asks not to be tracked); the sender says so with `consent: true`,
  * and a batch without it is answered and dropped.
@@ -79,13 +82,25 @@ export function titleOf(site: string, title: string | undefined): string | null 
   return title?.trim().slice(0, 300) || null
 }
 
+/** The account a batch is filed under: a signed-in browser session's, and nobody's for any other credential. */
+export function visitUserOf(req: Pick<FastifyRequest, "authKind" | "userId">): string | null {
+  return req.authKind === "jwt" ? (req.userId ?? null) : null
+}
+
+/**
+ * The collector's limit, counted after the auth hook: per account for a
+ * signed-in session, per network for a guest, never per Authorization header
+ * (lib/rate-limit-key.ts), so a made-up bearer is just a guest.
+ */
+const COLLECT_LIMIT = { rateLimit: { max: 60, timeWindow: "1 minute", hook: "preHandler" as const } }
+
 export async function journeyRoutes(app: FastifyInstance) {
-  app.post("/v1/journey/collect", { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } }, async (req, reply) => {
+  app.post("/v1/journey/collect", { config: COLLECT_LIMIT }, async (req, reply) => {
     const parsed = collectSchema.safeParse(req.body)
     if (!parsed.success) return reply.status(204).send()
     const body = parsed.data
     const now = Date.now()
-    const userId = req.userId ?? null
+    const userId = visitUserOf(req)
     if (body.pages.length === 0) {
       if (body.activeAt === undefined) return reply.status(204).send()
       try {

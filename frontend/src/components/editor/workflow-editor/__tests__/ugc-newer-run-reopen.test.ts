@@ -15,6 +15,7 @@
  * the newer take.
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { patchNodeData } from "@/lib/workflow-node"
 
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }) }))
 vi.mock("@/lib/supabase", () => ({ createClient: () => ({}) }))
@@ -119,13 +120,13 @@ describe("the newer run wins on reopen", () => {
     }
     expect(restoreEndedEditorRun(newer, EDGES as never, listed(RUN_1, older), [])).toEqual(newer)
     // A canvas run of UGC Clips after the run, stamped on the server's clock, outranks it too.
-    const canvas = newer.map((n) => (n.id === "clips" ? { ...n, data: { ...n.data, __listResults: ["{\"v\":1,\"canvas\":1}"], ...resultsRunMark("canvas:clips:2026-10-05T11:00:00.000Z", "2026-10-05T11:00:00.000Z") } } : n)) as WorkflowNode[]
+    const canvas = newer.map((n): WorkflowNode => (n.id === "clips" ? patchNodeData(n, { __listResults: ["{\"v\":1,\"canvas\":1}"], ...resultsRunMark("canvas:clips:2026-10-05T11:00:00.000Z", "2026-10-05T11:00:00.000Z") }) : n))
     expect(dataOf(restoreEndedEditorRun(canvas, EDGES as never, listed(RUN_2, RERUN_STATES), []), "clips").__listResults).toEqual(["{\"v\":1,\"canvas\":1}"])
   })
 
   it("a run the node already shows never repaints it: an edit of the script made since stays", () => {
     const newer = restoreEndedEditorRun(before(), EDGES as never, listed(RUN_2, RERUN_STATES), [])
-    const edited = newer.map((n) => (n.id === "script" ? { ...n, data: { ...n.data, ugcOutputs: { plan: "{\"v\":1,\"hook\":\"edited\"}", category: "saas" }, keepResult: true } } : n)) as WorkflowNode[]
+    const edited = newer.map((n): WorkflowNode => (n.id === "script" ? patchNodeData(n, { ugcOutputs: { plan: "{\"v\":1,\"hook\":\"edited\"}", category: "saas" }, keepResult: true }) : n))
     expect(dataOf(restoreEndedEditorRun(edited, EDGES as never, listed(RUN_2, RERUN_STATES), []), "script").ugcOutputs).toEqual({ plan: "{\"v\":1,\"hook\":\"edited\"}", category: "saas" })
   })
 

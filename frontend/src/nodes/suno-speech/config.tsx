@@ -39,8 +39,7 @@ function Count({ text, max, testId }: { readonly text: string; readonly max: num
  * snaps (root CLAUDE.md Provider Enum Sync 12b does not apply). Wired text
  * (the Prompt input) replaces the mode's text at run time.
  */
-export function ConfigPanel({ data: raw, onUpdate }: ConfigProps<never> & { readonly kit: UnitConfigKit; readonly nodeId: string }) {
-  const data = raw as unknown as SunoSpeechData
+export function ConfigPanel({ data, onUpdate }: ConfigProps<SunoSpeechData> & { readonly kit: UnitConfigKit; readonly nodeId: string }) {
   const t = useT()
   const mode = sunoSpeechMode(data.mode)
   const prompt = typeof data.prompt === "string" ? data.prompt : ""

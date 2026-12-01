@@ -90,9 +90,10 @@ const ALLOWLIST: readonly Entry[] = [
   ["frontend/src/components/editor/config-panel-label.ts", `"apply-edl"`, "display name"],
   ["frontend/src/components/editor/config-panel-node-sets.ts", `"merge-video-audio", "still-to-video", "slideshow", "combine-videos", "apply-edl"`, "config-panel node set"],
   ["frontend/src/components/editor/config-panel.tsx", `case "apply-edl"`, "config panel case"],
-  ["frontend/src/components/editor/workflow-editor/execute-node.ts", `if (node.type === "apply-edl"`, "DAG execution block"],
+  ["frontend/src/components/editor/workflow-editor/execute-node.ts", `if (runType === "apply-edl"`, "DAG execution block"],
+  ["frontend/src/components/editor/workflow-editor/execute-node.ts", `const aeData = expectNodeOf(node, "apply-edl"`, "the same block's own node, its data read typed"],
   ["frontend/src/components/editor/workflow-editor/node-executors.ts", `{ resultFields: (od) => runResultIdentity("apply-edl"`, "inside the Apply EDL executor, naming itself"],
-  ["frontend/src/components/editor/workflow-editor/node-input-resolver.ts", `if (node.type === "apply-edl"`, "input-handle mapping"],
+  ["frontend/src/components/editor/workflow-editor/node-input-resolver.ts", `if (consumerType === "apply-edl"`, "input-handle mapping"],
   ["frontend/src/components/editor/workflow-editor/types.ts", `"apply-edl"`, "EXECUTABLE_TYPES"],
   ["frontend/src/components/nodes/apply-edl-node.tsx", `<HandleWithPopover nodeId={id} nodeType="apply-edl"`, "the node component's handles (edl)"],
   ["frontend/src/components/nodes/apply-edl-node.tsx", `<HandleWithPopover nodeId={id} nodeType="apply-edl"`, "the node component's handles (transcript)"],
@@ -116,7 +117,7 @@ const ALLOWLIST: readonly Entry[] = [
   ["frontend/src/lib/node-options.tsx", `type: "apply-edl"`, "NODE_OPTIONS"],
   ["frontend/src/lib/render-review-adapter.ts", `"apply-edl"`, "review adapter table, keyed by RENDER_NODE_TYPES (its totality test fails a missing id)"],
   ["frontend/src/lib/target-handle-registry.ts", `"apply-edl"`, "target-handle registry"],
-  ["frontend/src/types/nodes.ts", `| "apply-edl"`, "SceneNodeType union"],
+  ["frontend/src/types/nodes.ts", `"apply-edl"`, "NodeDataByType row (SceneNodeType is read from it)"],
   ["frontend/src/types/nodes.ts", `type: "apply-edl"`, "NODE_DEFINITIONS"],
 
   // Node units placed after Apply EDL are not listed: see isUnitAnchor.

@@ -1,7 +1,7 @@
 ---
 node_type: instrumentation
-generated_at: 2026-09-27T12:51:22.767Z
-generated_from: c607aa02c
+generated_at: 2026-11-30T22:28:16.446Z
+generated_from: 2ebd108060
 ---
 
 # Instrumentation
@@ -19,7 +19,7 @@ generated_from: c607aa02c
 **Optional data fields:**
 - `preText?: string`
 - `postText?: string`
-- `instruments?: string[]`
+- `instruments?: readonly string[]`
 - `production?: string`
 - `vocalPresence?: string | ReadonlyArray<string>`
 - `singingStyle?: string | ReadonlyArray<string>`

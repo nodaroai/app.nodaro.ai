@@ -39,6 +39,7 @@ import { shouldAbandonNode } from "./abandon-guard";
 import { resolveCharacterAssets } from "./node-input-resolver";
 import { tx, type MessageKey } from "@/lib/i18n";
 import { failedJobError } from "@/lib/failed-job-error";
+import { isNodeOf } from "@/lib/workflow-node";
 
 type EntityAssetType = "expressions" | "poses" | "lighting" | "angles" | "materials" | "variations" | "timeOfDay" | "weather";
 
@@ -133,9 +134,7 @@ export function runCharacterGeneration(
                 const currentNode = useWorkflowStore
                   .getState()
                   .nodes.find((n) => n.id === nodeId);
-                const currentData = currentNode?.data as
-                  | CharacterNodeData
-                  | undefined;
+                const currentData = isNodeOf(currentNode, "character") ? currentNode.data : undefined;
                 const existingResults = currentData?.generatedResults ?? [];
                 const newResult: GeneratedResult = {
                   url: imageUrl ?? "",
@@ -311,9 +310,7 @@ export function runFaceGeneration(
                 const currentNode = useWorkflowStore
                   .getState()
                   .nodes.find((n) => n.id === nodeId);
-                const currentData = currentNode?.data as
-                  | FaceNodeData
-                  | undefined;
+                const currentData = isNodeOf(currentNode, "face") ? currentNode.data : undefined;
                 const existingResults = currentData?.generatedResults ?? [];
                 const newResult: GeneratedResult = {
                   url: imageUrl ?? "",
@@ -500,9 +497,7 @@ export function runObjectGeneration(
                 const currentNode = useWorkflowStore
                   .getState()
                   .nodes.find((n) => n.id === nodeId);
-                const currentData = currentNode?.data as
-                  | ObjectNodeData
-                  | undefined;
+                const currentData = isNodeOf(currentNode, "object") ? currentNode.data : undefined;
                 const existingResults = currentData?.generatedResults ?? [];
                 const newResult: GeneratedResult = {
                   url: imageUrl ?? "",
@@ -693,9 +688,7 @@ export function runCreatureGeneration(
                 const currentNode = useWorkflowStore
                   .getState()
                   .nodes.find((n) => n.id === nodeId);
-                const currentData = currentNode?.data as
-                  | CreatureNodeData
-                  | undefined;
+                const currentData = isNodeOf(currentNode, "creature") ? currentNode.data : undefined;
                 const existingResults = currentData?.generatedResults ?? [];
                 const newResult: GeneratedResult = {
                   url: imageUrl ?? "",
@@ -861,9 +854,7 @@ export function runLocationGeneration(
                 const currentNode = useWorkflowStore
                   .getState()
                   .nodes.find((n) => n.id === nodeId);
-                const currentData = currentNode?.data as
-                  | LocationNodeData
-                  | undefined;
+                const currentData = isNodeOf(currentNode, "location") ? currentNode.data : undefined;
                 const existingResults = currentData?.generatedResults ?? [];
                 const newResult: GeneratedResult = {
                   url: imageUrl ?? "",
@@ -1021,8 +1012,8 @@ export async function handleGenerateCharacterAsset(
 ): Promise<void> {
   const { updateNodeData } = useWorkflowStore.getState();
   const node = useWorkflowStore.getState().nodes.find((n) => n.id === nodeId);
-  if (!node) return;
-  const data = node.data as CharacterNodeData;
+  if (!isNodeOf(node, "character")) return;
+  const data = node.data;
   if (!data.characterName) {
     toast.error(tx("nodeRun.setACharacterNameFirst"));
     return;
@@ -1092,7 +1083,7 @@ export async function handleGenerateCharacterAsset(
     const latestNode = useWorkflowStore
       .getState()
       .nodes.find((n) => n.id === nodeId);
-    const latestData = latestNode?.data as CharacterNodeData | undefined;
+    const latestData = isNodeOf(latestNode, "character") ? latestNode.data : undefined;
     if (latestData?.characterDbId) {
       const supabaseSync = createClient();
       supabaseSync.auth
@@ -1147,8 +1138,8 @@ export async function handleGenerateObjectAsset(
 ): Promise<void> {
   const { updateNodeData } = useWorkflowStore.getState();
   const node = useWorkflowStore.getState().nodes.find((n) => n.id === nodeId);
-  if (!node) return;
-  const data = node.data as ObjectNodeData;
+  if (!isNodeOf(node, "object")) return;
+  const data = node.data;
   if (!data.objectName) {
     toast.error(tx("nodeRun.setAnObjectNameFirst"));
     return;
@@ -1214,7 +1205,7 @@ export async function handleGenerateObjectAsset(
     const latestNode = useWorkflowStore
       .getState()
       .nodes.find((n) => n.id === nodeId);
-    const latestData = latestNode?.data as ObjectNodeData | undefined;
+    const latestData = isNodeOf(latestNode, "object") ? latestNode.data : undefined;
     if (latestData?.objectDbId) {
       const supabaseObjSync = createClient();
       supabaseObjSync.auth
@@ -1265,8 +1256,8 @@ export async function handleGenerateLocationAsset(
 ): Promise<void> {
   const { updateNodeData } = useWorkflowStore.getState();
   const node = useWorkflowStore.getState().nodes.find((n) => n.id === nodeId);
-  if (!node) return;
-  const data = node.data as LocationNodeData;
+  if (!isNodeOf(node, "location")) return;
+  const data = node.data;
   if (!data.locationName) {
     toast.error(tx("nodeRun.setALocationNameFirst"));
     return;
@@ -1332,7 +1323,7 @@ export async function handleGenerateLocationAsset(
     const latestNode = useWorkflowStore
       .getState()
       .nodes.find((n) => n.id === nodeId);
-    const latestData = latestNode?.data as LocationNodeData | undefined;
+    const latestData = isNodeOf(latestNode, "location") ? latestNode.data : undefined;
     if (latestData?.locationDbId) {
       const supabaseLocSync = createClient();
       supabaseLocSync.auth

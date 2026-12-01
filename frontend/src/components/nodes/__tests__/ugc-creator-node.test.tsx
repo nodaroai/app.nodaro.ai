@@ -109,8 +109,7 @@ describe("UGC Creator's card while its options wait", () => {
   })
 
   it("while a run is starting (pending), the options stay in view but cannot be picked", () => {
-    // "pending" is the store's runtime-only status before a run starts; the data type's union leaves it out.
-    renderNode({ candidates: PAIR, executionStatus: "pending" as unknown as UgcCreatorData["executionStatus"] })
+    renderNode({ candidates: PAIR, executionStatus: "pending" })
     const uses = screen.getAllByText(t("ugc.creator.useThis")).map((b) => b.closest("button") as HTMLButtonElement)
     expect(uses).toHaveLength(2)
     expect(uses.every((b) => b.disabled)).toBe(true)

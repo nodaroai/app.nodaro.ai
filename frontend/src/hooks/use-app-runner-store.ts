@@ -25,6 +25,7 @@ import {
 import { buildProgressSegments, calculateCombinedProgress, executionOutcome, type ExecutionOutcome, type ProgressSegment, CATEGORY_DURATION_DEFAULTS } from "@nodaro/shared/workflow"
 import { getOutputNodes } from "@nodaro/shared/apps"
 import { migrateListLoopNodes } from "@/lib/list-loop-migration"
+import { migrateRetiredImageNodes } from "@/lib/retired-image-node-migration"
 import { migrateRetiredVideoProviders } from "@/lib/retired-video-provider-migration"
 import { composeLottieSlotOverrides, collectSlotExposedNodeIds } from "@/lib/lottie-slot-overrides"
 import { withVideoLinkRightsConfirmations } from "@/lib/video-link-rights"
@@ -568,7 +569,7 @@ export const useAppRunnerStore = create<AppRunnerState>((set, get) => ({
 }))
 
 /**
- * Migrate a published app's snapshot node array (loop→list, items→columns/rows)
+ * Migrate a published app's snapshot node array (retired image types, loop→list, items→columns/rows)
  * once, at the loadApp ingest boundary. Only snapshotNodes/snapshotEdges are
  * replaced; every other PublishedApp field is passed through verbatim. Runs once
  * per load (loadApp is guarded against concurrent/duplicate loads), so the fresh
@@ -582,7 +583,7 @@ export const useAppRunnerStore = create<AppRunnerState>((set, get) => ({
 function migrateAppSnapshot(app: PublishedApp): PublishedApp {
   if (!Array.isArray(app.snapshotNodes)) return app
   const { nodes, edges } = migrateListLoopNodes(
-    migrateRetiredVideoProviders(app.snapshotNodes as WorkflowNode[]),
+    migrateRetiredVideoProviders(migrateRetiredImageNodes(app.snapshotNodes as WorkflowNode[])),
     (Array.isArray(app.snapshotEdges) ? app.snapshotEdges : []) as WorkflowEdge[],
   )
   return { ...app, snapshotNodes: nodes, snapshotEdges: edges }

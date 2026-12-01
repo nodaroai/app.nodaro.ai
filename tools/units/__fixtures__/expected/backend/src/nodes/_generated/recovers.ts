@@ -4,4 +4,4 @@
 import type { UnitRecover } from "../kit.js"
 
 export const UNIT_RECOVERS: Readonly<Record<string, UnitRecover>> = Object.assign(Object.create(null), {
-})
+} satisfies Readonly<Record<string, UnitRecover>>)

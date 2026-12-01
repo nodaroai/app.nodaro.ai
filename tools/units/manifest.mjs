@@ -357,6 +357,9 @@ function checkFiles(unit, m, ctx, errors) {
   const has = (tree, f) => unit.files[tree].includes(f)
   // Every node renders on the canvas: nodeTypes composes each unit's node.tsx.
   if (!has("frontend", "node.tsx")) errors.push(`every unit needs ${unit.dirs.frontend}/node.tsx (its canvas component)`)
+  // The editor's node types are read from NodeDataByType (types/nodes.ts), whose units' half has a
+  // row only for a unit with a data type: without one the type would drop out of SceneNodeType.
+  if (!has("frontend", "types.ts")) errors.push(`every unit needs ${unit.dirs.frontend}/types.ts exporting ${dataInterfaceName(unit.type)} (its node data type: the unit's row in NodeDataByType, from which the editor's node types are read)`)
   const need = requiredFiles(kind)
   for (const tree of ["frontend", "backend"]) for (const f of need[tree]) if (!has(tree, f)) errors.push(`execution.kind "${kind}" needs ${unit.dirs[tree]}/${f}`)
   const routes = ["route.ts", "route.ee.ts"].filter((f) => has("backend", f))

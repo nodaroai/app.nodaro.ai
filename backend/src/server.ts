@@ -18,6 +18,7 @@ import { startCastSwapDepthClipsSweep } from "./lib/cast-swap-depth-clips-sweep.
 import { startJobTrashPurge } from "./lib/job-trash-purge.js"
 import { startJobScratchSweep } from "./lib/job-scratch-sweep.js"
 import { startStorageDeleteRetry } from "./lib/storage-delete-retries.js"
+import { startStoredFileNamesFiller } from "./lib/stored-file-names/filler.js"
 import { startEditorProjectNamesBackfill } from "./ee/lib/editor-projects/named-files-backfill.js"
 import { drainDeletedJobFileRemovals } from "./lib/workflow-delete.js"
 import { startWebhookDispatcher } from "./lib/webhooks/dispatcher.js"
@@ -80,6 +81,7 @@ async function main() {
   let stopCastSwapDepthClipsSweep: (() => Promise<void>) | undefined
   let stopJobScratchSweep: (() => Promise<void>) | undefined
   let stopStorageDeleteRetry: (() => Promise<void>) | undefined
+  let stopStoredFileNamesFiller: (() => Promise<void>) | undefined
   let stopEditorProjectNamesBackfill: (() => Promise<void>) | undefined
   let stopWebhookDispatcher: (() => Promise<void>) | undefined
   let stopJobTrashPurge: (() => Promise<void>) | undefined
@@ -93,6 +95,7 @@ async function main() {
   app.addHook("onClose", async () => { await stopCastSwapDepthClipsSweep?.() })
   app.addHook("onClose", async () => { await stopJobScratchSweep?.() })
   app.addHook("onClose", async () => { await stopStorageDeleteRetry?.() })
+  app.addHook("onClose", async () => { await stopStoredFileNamesFiller?.() })
   app.addHook("onClose", async () => { await stopEditorProjectNamesBackfill?.() })
   // The file removal a delete for good started after answering (lib/workflow-delete.ts).
   app.addHook("onClose", async () => { await drainDeletedJobFileRemovals() })
@@ -178,6 +181,12 @@ async function main() {
   // Storage deletes that failed, retried — ALL editions: every delete path
   // records into storage_delete_retries (lib/storage-delete.ts).
   stopStorageDeleteRetry = startStorageDeleteRetry((message) => app.log.warn(message))
+  // The file names settled jobs, runs and app runs hold, recorded from the
+  // rows a write queued as unread (migration 884; lib/stored-file-names/):
+  // what a deletion asks before it removes a file — ALL editions, every
+  // replica (rows are claimed and leased, so no two passes read one row).
+  // Idles while the database does not have the functions yet.
+  stopStoredFileNamesFiller = startStoredFileNamesFiller(app.log)
   // The file names existing video-editor projects hold, read once from their
   // files (migration 858; ee/lib/editor-projects/named-files-backfill.ts):
   // until then a job deleted for good keeps every file. Cloud only, where

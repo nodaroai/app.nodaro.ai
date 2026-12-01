@@ -1,7 +1,7 @@
 ---
 node_type: edit-plan
-generated_at: 2026-10-14T00:02:34.010Z
-generated_from: b83a9467d
+generated_at: 2026-11-30T19:42:31.383Z
+generated_from: 9dca9b9df6
 ---
 
 # Edit Plan
@@ -32,7 +32,7 @@ generated_from: b83a9467d
 - `platform?: string`
 - `transcript?: unknown`
 - `silence?: unknown`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `currentJobId?: string`
 - `currentJobProgress?: number`

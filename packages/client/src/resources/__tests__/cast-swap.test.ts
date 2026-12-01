@@ -337,6 +337,23 @@ describe("videoRemake resource", () => {
     expect(out.totalCredits - out.breakdown.motion! + out.breakdown.motionExpected!).toBe(out.expectedCredits)
   })
 
+  it("estimate passes motionRoute (why the price is higher) through, whether or not the engine id is rewritten", async () => {
+    const motionRoute = { routed: true, people: 2 } as const
+    // The server names the engine by its public id: answered as it is.
+    const current: VideoRemakeEstimate = { engine: "nodaro-prism", totalCredits: 90, breakdown: { base: 5, references: 0, motion: 85 }, settlesLower: true, motionRoute }
+    expect(await make(vi.fn().mockReturnValueOnce(mockOk(current))).videoRemake.estimate(params)).toEqual(current)
+    // An older id is rewritten to the public one; motionRoute stays.
+    const older = await make(vi.fn().mockReturnValueOnce(mockOk({ ...current, engine: "seedance-2-5" }))).videoRemake.estimate(params)
+    expect(older).toEqual({ ...current, engine: "nodaro-prism" })
+    expect(older.motionRoute?.people).toBe(2)
+    // A quote that was not routed has none.
+    const plain = await make(vi.fn().mockReturnValueOnce(mockOk({ totalCredits: 20, breakdown: { references: 0 }, settlesLower: false }))).videoRemake.estimate(params)
+    expect(plain.motionRoute).toBeUndefined()
+    // @ts-expect-error — present only when routed
+    const notRouted: VideoRemakeEstimate["motionRoute"] = { routed: false, people: 0 }
+    expect(notRouted).toBeDefined()
+  })
+
   it("estimate posts to /v1/video-remake/estimate", async () => {
     const estimate = { totalCredits: 15, breakdown: { castSwap: 5, motion: 7, references: 3 }, settlesLower: true }
     const fetchMock = vi.fn().mockReturnValueOnce(mockOk(estimate))
@@ -1250,6 +1267,17 @@ describe("a part of the clip and short clips", () => {
     expect([portion, shortClips]).toEqual([true, false])
     const older = await make(vi.fn().mockReturnValueOnce(mockOk({ engines: answer.engines }))).videoRemake.styleChoice()
     expect(older.portion === true || older.shortClips === true).toBe(false)
+  })
+
+  it("styleChoice passes motionRoute through, typed, as said: live, not live, or not said at all", async () => {
+    const engines: VideoRemakeStyleChoice["engines"] = { "nodaro-prism": "user", "nodaro-pulse": "user" }
+    const read = async (answer: VideoRemakeStyleChoice) => (await make(vi.fn().mockReturnValueOnce(mockOk(answer))).videoRemake.styleChoice()).motionRoute
+    const live: { live: boolean } | undefined = await read({ engines, motionRoute: { live: true } })
+    expect(live).toEqual({ live: true })
+    expect(await read({ engines, motionRoute: { live: false } })).toEqual({ live: false })
+    // An older server or engine says nothing: no key, which a client must not read as "not live".
+    const older = await make(vi.fn().mockReturnValueOnce(mockOk({ engines }))).videoRemake.styleChoice()
+    expect("motionRoute" in older).toBe(false)
   })
 
   it("types the refusals of a part and a completed part's length", () => {

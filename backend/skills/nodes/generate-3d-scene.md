@@ -1,7 +1,7 @@
 ---
 node_type: generate-3d-scene
-generated_at: 2026-11-25T18:01:29.677Z
-generated_from: 1d6aa96028
+generated_at: 2026-11-30T19:42:40.824Z
+generated_from: 9dca9b9df6
 ---
 
 # Generate 3D Scene
@@ -39,7 +39,7 @@ generated_from: 1d6aa96028
 - `reasoningEffort?: LlmReasoningEffort`
 - `currentJobId?: string`
 - `currentJobProgress?: number`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 
 **Default data:**

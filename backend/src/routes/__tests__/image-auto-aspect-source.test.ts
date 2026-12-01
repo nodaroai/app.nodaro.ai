@@ -56,6 +56,7 @@ import { reserveCreditsForJob } from "../../middleware/credit-guard.js"
 import { fetchOwnMedia } from "../../lib/fetch-own-media.js"
 import { forgetProbedImageSizes } from "../../lib/image-source-size.js"
 import { buildPayloadWithSourceSize } from "../../services/workflow-engine/source-size-build.js"
+import { migrateLegacyNodeType } from "../../services/workflow-engine/normalize-node-types.js"
 import type { SimpleNode, ResolvedInputs } from "../../services/workflow-engine/types.js"
 
 const USER = "00000000-0000-4000-8000-000000000001"
@@ -278,7 +279,9 @@ describe("/v1/edit-image — 'auto' keeps the source photo's shape", () => {
  * exactly what node-executor runs (`buildPayloadWithSourceSize`).
  */
 describe("route and workflow run agree", () => {
-  const workflowPayload = (node: SimpleNode, inputs: ResolvedInputs) => buildPayloadWithSourceSize(node, "job-1", inputs, undefined, {})
+  // The node a workflow run builds: every engine entry runs migrateLegacyNodeType first, so a
+  // saved edit-image / image-to-image node is built as the node it loads as.
+  const workflowPayload = (node: SimpleNode, inputs: ResolvedInputs) => buildPayloadWithSourceSize(migrateLegacyNodeType(node), "job-1", inputs, undefined, {})
 
   const LEVERS = ["provider", "imageUrl", "aspectRatio", "resolution", "quality"] as const
   const pick = (p: Record<string, unknown>) => Object.fromEntries(LEVERS.map((k) => [k, p[k]]))

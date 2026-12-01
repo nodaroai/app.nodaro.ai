@@ -1,7 +1,7 @@
 ---
 node_type: suno-upload-extend
-generated_at: 2026-10-14T00:02:33.022Z
-generated_from: b83a9467d
+generated_at: 2026-11-30T19:42:27.396Z
+generated_from: 9dca9b9df6
 ---
 
 # Suno Upload Extend
@@ -28,7 +28,7 @@ generated_from: b83a9467d
 **Optional data fields:**
 - `promptPrefix?: string`
 - `promptSuffix?: string`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedAudioUrl?: string`
 - `generatedResults?: GeneratedResult[]`

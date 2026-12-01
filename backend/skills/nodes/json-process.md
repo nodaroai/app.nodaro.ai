@@ -1,7 +1,7 @@
 ---
 node_type: json-process
-generated_at: 2026-10-14T00:02:38.139Z
-generated_from: b83a9467d
+generated_at: 2026-11-30T19:42:52.628Z
+generated_from: 9dca9b9df6
 ---
 
 # JSON Process
@@ -28,7 +28,7 @@ generated_from: b83a9467d
 
 **Optional data fields:**
 - `processedResult?: unknown`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 
 **Default data:**

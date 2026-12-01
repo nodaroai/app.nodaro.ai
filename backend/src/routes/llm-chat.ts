@@ -1,6 +1,6 @@
 import { LLM_ROUTE_REQUEST_TIMEOUT_MS, extendSocketTimeout } from "../lib/llm-route-timeout.js"
-import type { FastifyInstance, FastifyReply } from "fastify"
-import { maybeProxyLlmRouteToCloud, maybeProxyLlmStreamToCloud } from "../lib/cloud-llm-proxy.js"
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
+import { maybeProxyLlmRouteToCloud, maybeProxyLlmStreamToCloud, shouldProxyLlmToCloud } from "../lib/cloud-llm-proxy.js"
 import { z } from "zod"
 import { supabase } from "../lib/supabase.js"
 import { insertSyncJob, insertSyncJobIdempotent } from "../lib/insert-job.js"
@@ -242,6 +242,71 @@ function checkModalityOrError(
   return null
 }
 
+/** A request refused for what it asks alone: the status and the `error` its answer carries. `advancedMode` marks Advanced mode's own refusal. */
+interface ChatRefusal {
+  readonly status: number
+  readonly error: object
+  readonly advancedMode?: true
+}
+
+/**
+ * What both chat routes ask of the request alone (nothing read, held or
+ * waited for), in the order they answer: its body, its caller, a provider
+ * key, what the model reads, Advanced mode, the video frame rate. The first
+ * that fails is the refusal; with none, the parsed body, the caller and the
+ * model the call runs on.
+ *
+ * One list for the handlers and for `refuseAdvancedModeBeforeLane`, so the
+ * answer sent ahead of the lane is always the one the handler would send.
+ */
+function checkChatRequest(
+  req: FastifyRequest,
+): { refusal: ChatRefusal } | { parsed: { readonly data: z.infer<typeof llmChatBody> }; userId: string; llmModel: string } {
+  const parsed = llmChatBody.safeParse(req.body)
+  if (!parsed.success) return { refusal: { status: 400, error: { code: "validation_error", ...formatZodError(parsed.error) } } }
+  const userId = req.userId
+  if (!userId) return { refusal: { status: 401, error: { code: "unauthorized", message: "Authentication required" } } }
+  if (!config.KIE_API_KEY && !config.ANTHROPIC_API_KEY) {
+    return { refusal: { status: 503, error: { code: "provider_unavailable", message: "LLM API key not configured" } } }
+  }
+  const { referenceImageUrls, referenceVideoUrls, referenceAudioUrls, referenceFileUrls } = parsed.data
+  const llmModel = parsed.data.llmModel ?? LLM_FEATURE_DEFAULTS["llm-chat"]
+  const modalityError = checkModalityOrError(llmModel, { images: referenceImageUrls, videos: referenceVideoUrls, audios: referenceAudioUrls, files: referenceFileUrls })
+  if (modalityError) return { refusal: { status: 400, error: modalityError } }
+  const advancedError = advancedModeError(parsed.data, llmModel)
+  if (advancedError) return { refusal: { status: 400, error: advancedError, advancedMode: true } }
+  const fpsError = videoFpsError(parsed.data)
+  if (fpsError) return { refusal: { status: 400, error: fpsError } }
+  return { parsed, userId, llmModel }
+}
+
+/**
+ * The generate route's preHandler just ahead of its lane (decided 2026-11-30):
+ * a request whose Advanced mode cannot be honoured here is answered at once,
+ * with the 400 its handler would send, instead of after it waited for a slot
+ * it would never use. A caller that asks again without Advanced mode on that
+ * answer then pays one quick round trip, not a full slot wait.
+ *
+ * Only that refusal moves. A request refused for anything checked before it
+ * (`checkChatRequest`) is left to the handler, so which answer wins never
+ * changes; and an install that relays its LLM calls to the cloud refuses
+ * nothing here, since its handler forwards the body unchecked.
+ *
+ * A preHandler ahead of this one may already have answered without ending
+ * the chain: the credit guard sets its status and sends, and its response is
+ * still on its way out when this runs. That answer stands, and nothing is
+ * sent over it.
+ */
+async function refuseAdvancedModeBeforeLane(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply | undefined> {
+  // Only a body that asks for Advanced mode is ever refused for it: every other request is not parsed twice.
+  if ((req.body as { advancedMode?: unknown } | null | undefined)?.advancedMode !== true) return undefined
+  const checked = checkChatRequest(req)
+  if (!("refusal" in checked) || !checked.refusal.advancedMode) return undefined
+  if (await shouldProxyLlmToCloud()) return undefined
+  if (reply.sent || reply.statusCode !== 200) return undefined
+  return reply.status(checked.refusal.status).send({ error: checked.refusal.error })
+}
+
 /** The guard's metered pre-check: the text the route sends (system + user input). */
 const llmChatPrecheck = meteredTextPrecheck("llm-chat", {
   schema: llmChatBody,
@@ -330,12 +395,15 @@ export async function llmChatRoutes(app: FastifyInstance) {
     "/v1/llm-chat/generate",
     {
       // A plugin's keyed child call is answered from its key's row before the
-      // guard checks or holds anything (`lib/llm-chat-keyed.ts`). The lane
-      // last: the request waits for its slot before the handler reserves.
+      // guard checks or holds anything (`lib/llm-chat-keyed.ts`). An Advanced
+      // mode this install cannot honour is refused after the guard, before the
+      // lane. The lane last: the request waits for its slot before the handler
+      // reserves.
       preHandler: [
         claimKeyedChatCall,
         // A plugin child call's hold cap (`lib/llm-hold-cap.ts`) holds the pre-check to it as the reserve below is.
         creditGuard((req) => resolveLlmCreditId("llm-chat", req.body), { computeCredits: llmChatPrecheck, capCredits: honouredHoldCapOfBody, runModel: llmRunModel("llm-chat") }),
+        refuseAdvancedModeBeforeLane,
         laneGuard(...syncRouteLane("/v1/llm-chat/generate")),
       ],
       config: { requestTimeout: LLM_ROUTE_REQUEST_TIMEOUT_MS } as Record<string, unknown>,
@@ -352,40 +420,10 @@ export async function llmChatRoutes(app: FastifyInstance) {
       // answer — `config.requestTimeout` above is read by nothing.
       extendSocketTimeout(req, reply, LLM_ROUTE_REQUEST_TIMEOUT_MS)
 
-      const parsed = llmChatBody.safeParse(req.body)
-      if (!parsed.success) {
-        return reply.status(400).send({
-          error: { code: "validation_error", ...formatZodError(parsed.error) },
-        })
-      }
-
+      const checked = checkChatRequest(req)
+      if ("refusal" in checked) return reply.status(checked.refusal.status).send({ error: checked.refusal.error })
+      const { parsed, userId, llmModel } = checked
       const { systemPrompt, userInput, referenceImageUrls, referenceVideoUrls, referenceVideoFps, referenceAudioUrls, referenceFileUrls, temperature, maxTokens } = parsed.data
-      const userId = req.userId
-
-      if (!userId) {
-        return reply.status(401).send({
-          error: { code: "unauthorized", message: "Authentication required" },
-        })
-      }
-
-      if (!config.KIE_API_KEY && !config.ANTHROPIC_API_KEY) {
-        return reply.status(503).send({
-          error: {
-            code: "provider_unavailable",
-            message: "LLM API key not configured",
-          },
-        })
-      }
-
-      const llmModel = parsed.data.llmModel ?? LLM_FEATURE_DEFAULTS["llm-chat"]
-      const modalityError = checkModalityOrError(llmModel, { images: referenceImageUrls, videos: referenceVideoUrls, audios: referenceAudioUrls, files: referenceFileUrls })
-      if (modalityError) {
-        return reply.status(400).send({ error: modalityError })
-      }
-      const advancedError = advancedModeError(parsed.data, llmModel)
-      if (advancedError) return reply.status(400).send({ error: advancedError })
-      const fpsError = videoFpsError(parsed.data)
-      if (fpsError) return reply.status(400).send({ error: fpsError })
       // No job row here, so the insert funnel's gate never sees the request:
       // a restricted file (migration 581) is not sent to the model either.
       if (await restrictedInputKey({ referenceImageUrls, referenceVideoUrls, referenceAudioUrls, referenceFileUrls }, { userId })) {
@@ -572,40 +610,10 @@ export async function llmChatRoutes(app: FastifyInstance) {
       // answer — `config.requestTimeout` above is read by nothing.
       extendSocketTimeout(req, reply, LLM_ROUTE_REQUEST_TIMEOUT_MS)
 
-      const parsed = llmChatBody.safeParse(req.body)
-      if (!parsed.success) {
-        return reply.status(400).send({
-          error: { code: "validation_error", ...formatZodError(parsed.error) },
-        })
-      }
-
+      const checked = checkChatRequest(req)
+      if ("refusal" in checked) return reply.status(checked.refusal.status).send({ error: checked.refusal.error })
+      const { parsed, userId, llmModel } = checked
       const { systemPrompt, userInput, referenceImageUrls, referenceVideoUrls, referenceVideoFps, referenceAudioUrls, referenceFileUrls, temperature, maxTokens } = parsed.data
-      const userId = req.userId
-
-      if (!userId) {
-        return reply.status(401).send({
-          error: { code: "unauthorized", message: "Authentication required" },
-        })
-      }
-
-      if (!config.KIE_API_KEY && !config.ANTHROPIC_API_KEY) {
-        return reply.status(503).send({
-          error: {
-            code: "provider_unavailable",
-            message: "LLM API key not configured",
-          },
-        })
-      }
-
-      const llmModel = parsed.data.llmModel ?? LLM_FEATURE_DEFAULTS["llm-chat"]
-      const modalityError = checkModalityOrError(llmModel, { images: referenceImageUrls, videos: referenceVideoUrls, audios: referenceAudioUrls, files: referenceFileUrls })
-      if (modalityError) {
-        return reply.status(400).send({ error: modalityError })
-      }
-      const advancedError = advancedModeError(parsed.data, llmModel)
-      if (advancedError) return reply.status(400).send({ error: advancedError })
-      const fpsError = videoFpsError(parsed.data)
-      if (fpsError) return reply.status(400).send({ error: fpsError })
       // No job row here, so the insert funnel's gate never sees the request:
       // a restricted file (migration 581) is not sent to the model either.
       if (await restrictedInputKey({ referenceImageUrls, referenceVideoUrls, referenceAudioUrls, referenceFileUrls }, { userId })) {

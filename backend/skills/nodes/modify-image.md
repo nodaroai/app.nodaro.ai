@@ -1,7 +1,7 @@
 ---
 node_type: modify-image
-generated_at: 2026-11-22T18:08:33.967Z
-generated_from: d1f3451e1d
+generated_at: 2026-11-30T19:42:19.528Z
+generated_from: 9dca9b9df6
 ---
 
 # Modify Image
@@ -44,7 +44,7 @@ generated_from: d1f3451e1d
 - `suppressedCanonicalCharacterIds?: readonly string[]`
 - `suppressedCanonicalLocationIds?: readonly string[]`
 - `extraRefs?: readonly ExtraRef[]`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedImageUrl?: string`
 - `generatedResults?: GeneratedResult[]`

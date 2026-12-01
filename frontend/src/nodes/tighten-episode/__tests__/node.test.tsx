@@ -164,8 +164,7 @@ describe("TightenEpisodeNode", () => {
   })
 
   it("a click that queued the run keeps the bar, busy — it does not vanish", () => {
-    // "pending" is outside TightenEpisodeData's executionStatus on purpose: the store writes it while a run starts, and the node reads it.
-    renderNode({ ...preview, executionStatus: "pending" as unknown as TightenEpisodeData["executionStatus"] })
+    renderNode({ ...preview, executionStatus: "pending" })
     expect(screen.getByTestId("render-review-bar").getAttribute("data-busy")).toBe("true")
   })
 

@@ -28,6 +28,7 @@ vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), err
 vi.mock("@/lib/supabase", () => ({ createClient: () => ({}) }))
 
 import type { WorkflowNode } from "@/types/nodes"
+import { patchNodeData, withNodeData } from "@/lib/workflow-node"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { ugcFinishNodeIds } from "@nodaro/render-rules"
 import { applyBackendExecutionState, applyCompletedExecutionResults, restoreEndedEditorRun } from "@/hooks/use-workflow-persistence"
@@ -124,15 +125,15 @@ describe("a closed-tab re-run of the whole video, reopened", () => {
     }
     expect(restoreEndedEditorRun(newer, EDGES as never, listed(RUN_1, older), [])).toEqual(newer)
     // A ▶ on the join after the run, stamped with its job on the server's clock.
-    const canvas = newer.map((n) => (n.id === "join" ? { ...n, data: { ...n.data, ...video("https://cdn.example/rejoined.mp4", { id: "job-9", completedAt: "2026-10-05T11:00:00.000Z" }) } } : n)) as WorkflowNode[]
+    const canvas = newer.map((n): WorkflowNode => (n.id === "join" ? patchNodeData(n, video("https://cdn.example/rejoined.mp4", { id: "job-9", completedAt: "2026-10-05T11:00:00.000Z" })) : n))
     expect(dataOf(restoreEndedEditorRun(canvas, EDGES as never, listed(RUN_2, RERUN), []), "join").generatedVideoUrl).toBe("https://cdn.example/rejoined.mp4")
   })
 
   it("a video no lane stamped gives way to the stamped run's; a stamped one whose end cannot be read is kept", () => {
     const { resultsRunId: _id, resultsRunEndedAt: _end, ...unstampedJoin } = dataOf(before(), "join")
-    const unstamped = before().map((n) => (n.id === "join" ? { ...n, data: unstampedJoin } : n)) as WorkflowNode[]
+    const unstamped = before().map((n): WorkflowNode => (n.id === "join" ? withNodeData(n, unstampedJoin as WorkflowNode["data"]) : n))
     expect(dataOf(restoreEndedEditorRun(unstamped, EDGES as never, listed(RUN_2, RERUN), []), "join").generatedVideoUrl).toBe(NEWER.joined)
-    const noEnd = before().map((n) => (n.id === "join" ? { ...n, data: { ...unstampedJoin, resultsRunId: "exec-9" } } : n)) as WorkflowNode[]
+    const noEnd = before().map((n): WorkflowNode => (n.id === "join" ? withNodeData(n, { ...unstampedJoin, resultsRunId: "exec-9" } as WorkflowNode["data"]) : n))
     expect(dataOf(restoreEndedEditorRun(noEnd, EDGES as never, listed(RUN_2, RERUN), []), "join").generatedVideoUrl).toBe(OLDER.joined)
   })
 
@@ -205,7 +206,7 @@ describe("the lanes that land one job of a finish node", () => {
   })
 
   it("the reload recovery leaves a join showing a newer run, and a plain Combine Videos holding a video", async () => {
-    const newer = before().map((n) => (n.id === "join" ? { ...n, data: { ...n.data, ...video("https://cdn.example/newest.mp4", { id: "exec-3", completedAt: "2026-10-05T11:00:00.000Z" }) } } : n)) as WorkflowNode[]
+    const newer = before().map((n): WorkflowNode => (n.id === "join" ? patchNodeData(n, video("https://cdn.example/newest.mp4", { id: "exec-3", completedAt: "2026-10-05T11:00:00.000Z" })) : n))
     setGraph(newer)
     expect((await recover("join", { videoUrl: NEWER.joined })).generatedVideoUrl).toBe("https://cdn.example/newest.mp4")
     setGraph([nodeOf("outro", "combine-videos", { transition: "cut", ...video(OLDER.joined, RUN_1) })], [])
@@ -213,11 +214,11 @@ describe("the lanes that land one job of a finish node", () => {
   })
 
   it("the poll restored after a reload lands a finish node's job stamped with its end, and keeps a newer video", () => {
-    const running = before().map((n) => (n.id === "overlay" ? { ...n, data: { ...n.data, executionStatus: "running", currentJobId: "job-1" } } : n)) as WorkflowNode[]
+    const running = before().map((n): WorkflowNode => (n.id === "overlay" ? patchNodeData(n, { executionStatus: "running", currentJobId: "job-1" }) : n))
     setGraph(running)
     act(() => applyRestoredJobCompletion("overlay", "video-overlay", { output_data: { videoUrl: NEWER.carded, durationSec: 12 }, completed_at: J.completedAt }, "job-1"))
     expect(dataNow("overlay")).toMatchObject({ generatedVideoUrl: NEWER.carded, resultsRunId: "job-1", resultsRunEndedAt: J.completedAt, durationSec: 12 })
-    const newer = before().map((n) => (n.id === "overlay" ? { ...n, data: { ...n.data, ...video("https://cdn.example/newest.mp4", { id: "exec-3", completedAt: "2026-10-05T11:00:00.000Z" }), executionStatus: "running", currentJobId: "job-1" } } : n)) as WorkflowNode[]
+    const newer = before().map((n): WorkflowNode => (n.id === "overlay" ? patchNodeData(n, { ...video("https://cdn.example/newest.mp4", { id: "exec-3", completedAt: "2026-10-05T11:00:00.000Z" }), executionStatus: "running", currentJobId: "job-1" }) : n))
     setGraph(newer)
     act(() => applyRestoredJobCompletion("overlay", "video-overlay", { output_data: { videoUrl: NEWER.carded }, completed_at: J.completedAt }, "job-1"))
     expect(dataNow("overlay")).toMatchObject({ executionStatus: "completed", generatedVideoUrl: "https://cdn.example/newest.mp4" })
@@ -237,8 +238,8 @@ describe("a join taking an intro and an overlay with a logo of its own are still
   const INTRO = "https://cdn.example/intro.mp4"
   /** The overlay holds a layer of its own (a stored logo); the join also takes an intro. Neither is in the price, both are the video's. */
   const custom = (): WorkflowNode[] => [
-    ...before().map((n) =>
-      n.id === "overlay" ? { ...n, data: { ...n.data, layers: [{ imageUrl: LOGO }], layerCount: 1 } } : n,
+    ...before().map((n): WorkflowNode =>
+      n.id === "overlay" ? patchNodeData(n, { layers: [{ imageUrl: LOGO }], layerCount: 1 }) : n,
     ),
     nodeOf("intro", "upload-video", { url: INTRO }),
   ] as WorkflowNode[]
@@ -270,7 +271,7 @@ describe("a join taking an intro and an overlay with a logo of its own are still
     const painted = applyBackendExecutionState(graph, { join: RERUN.join, overlay: RERUN.overlay } as never, { runId: RUN_2.id, ugcFinishIds: ids })
     expect(dataOf(painted, "join")).toMatchObject({ generatedVideoUrl: NEWER.joined, resultsRunId: "exec-2" })
     expect(dataOf(painted, "overlay")).toMatchObject({ generatedVideoUrl: NEWER.carded, resultsRunId: "exec-2" })
-    const newest = graph.map((n) => (n.id === "join" || n.id === "overlay" ? { ...n, data: { ...n.data, ...video("https://cdn.example/newest.mp4", { id: "exec-3", completedAt: "2026-10-05T12:00:00.000Z" }) } } : n)) as WorkflowNode[]
+    const newest = graph.map((n): WorkflowNode => (n.id === "join" || n.id === "overlay" ? patchNodeData(n, video("https://cdn.example/newest.mp4", { id: "exec-3", completedAt: "2026-10-05T12:00:00.000Z" })) : n))
     const kept = applyBackendExecutionState(newest, { join: RERUN.join, overlay: RERUN.overlay } as never, { runId: RUN_2.id, ugcFinishIds: ids })
     expect(dataOf(kept, "join").generatedVideoUrl).toBe("https://cdn.example/newest.mp4")
     expect(dataOf(kept, "overlay").generatedVideoUrl).toBe("https://cdn.example/newest.mp4")
@@ -278,7 +279,7 @@ describe("a join taking an intro and an overlay with a logo of its own are still
 
   it("the poll restored after a reload stamps both with the job", () => {
     for (const [id, type, url] of [["join", "combine-videos", NEWER.joined], ["overlay", "video-overlay", NEWER.carded]] as const) {
-      setGraph(custom().map((n) => (n.id === id ? { ...n, data: { ...n.data, executionStatus: "running", currentJobId: "job-1" } } : n)) as WorkflowNode[])
+      setGraph(custom().map((n): WorkflowNode => (n.id === id ? patchNodeData(n, { executionStatus: "running", currentJobId: "job-1" }) : n)))
       act(() => applyRestoredJobCompletion(id, type, { output_data: { videoUrl: url }, completed_at: J.completedAt }, "job-1"))
       expect(dataNow(id), id).toMatchObject({ generatedVideoUrl: url, resultsRunId: "job-1", resultsRunEndedAt: J.completedAt })
     }

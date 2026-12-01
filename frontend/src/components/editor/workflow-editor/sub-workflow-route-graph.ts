@@ -1,5 +1,5 @@
 import { readWorkflowContent } from "@/lib/workflow-content"
-import type { WorkflowNode, WorkflowEdge, SubWorkflowData, SubWorkflowInputData, SubWorkflowOutputData } from "@/types/nodes"
+import type { WorkflowNode, WorkflowEdge, SubWorkflowData } from "@/types/nodes"
 
 /** Nesting limit for sub-workflow execution (and for any walk that mirrors it). */
 export const SUB_WORKFLOW_MAX_DEPTH = 5
@@ -71,10 +71,10 @@ export async function loadSubWorkflowRouteGraph(data: SubWorkflowData): Promise<
 
   // The route's input and output nodes
   const inputNode = allSubNodes.find(
-    (n) => n.type === "sub-workflow-input" && (n.data as SubWorkflowInputData).routeId === data.selectedRouteId,
+    (n) => n.type === "sub-workflow-input" && n.data.routeId === data.selectedRouteId,
   )
   const outputNode = allSubNodes.find(
-    (n) => n.type === "sub-workflow-output" && (n.data as SubWorkflowOutputData).routeId === data.selectedRouteId,
+    (n) => n.type === "sub-workflow-output" && n.data.routeId === data.selectedRouteId,
   )
 
   if (!inputNode || !outputNode) {

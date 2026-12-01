@@ -129,7 +129,6 @@ function EpisodeTrailerNodeComponent({ id, data, selected }: NodeProps) {
               {cameraNote.map((line) => <p key={line} className="text-[11px] leading-snug text-muted-foreground">{line}</p>)}
             </div>
           )}
-          {/* "pending" is the runtime-only queued state, not in the narrower data type. */}
           {hasResult && showsPreview && canRenderFinal && <RenderReviewBar renderId={id} busy={status === "pending" || status === "stopping"} />}
         </>
       }

@@ -1,7 +1,7 @@
 ---
 node_type: ugc-cards
-generated_at: 2026-10-14T00:02:34.560Z
-generated_from: b83a9467d
+generated_at: 2026-11-30T19:42:33.976Z
+generated_from: 9dca9b9df6
 ---
 
 # UGC Cards
@@ -20,7 +20,7 @@ generated_from: b83a9467d
 **Optional data fields:**
 - `result?: { layerPlan: string; captionPlan: string; report: string }`
 - `ugcOutputs?: Record<string, string>`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `currentJobId?: string`
 - `currentJobProgress?: number`

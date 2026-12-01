@@ -32,7 +32,7 @@ describe("getThreadMessages", () => {
 describe("buildStepChips", () => {
   it("returns a deduped, topologically-ordered union of executable ancestors of outputs", () => {
     // a -> b -> d ; a -> c -> d  (diamond). all executable. output = d.
-    const nodes = [node("a", "generate-image"), node("b", "edit-image"), node("c", "edit-image"), node("d", "generate-video")]
+    const nodes = [node("a", "generate-image"), node("b", "modify-image"), node("c", "modify-image"), node("d", "generate-video")]
     const edges: WorkflowEdge[] = [
       { id: "1", source: "a", target: "b" }, { id: "2", source: "a", target: "c" },
       { id: "3", source: "b", target: "d" }, { id: "4", source: "c", target: "d" },

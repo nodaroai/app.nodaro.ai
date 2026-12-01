@@ -1,8 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 
 const mockGenerateImage = vi.fn()
-const mockEditImage = vi.fn()
-const mockImageToImage = vi.fn()
 const mockGenerateVideo = vi.fn()
 const mockVideoToVideo = vi.fn()
 const mockTextToVideo = vi.fn()
@@ -41,8 +39,6 @@ vi.mock("@/hooks/use-workflow-store", () => ({
 
 vi.mock("@/lib/api", () => ({
   generateImage: (...args: unknown[]) => mockGenerateImage(...args),
-  editImage: (...args: unknown[]) => mockEditImage(...args),
-  imageToImage: (...args: unknown[]) => mockImageToImage(...args),
   generateVideo: (...args: unknown[]) => mockGenerateVideo(...args),
   videoToVideo: (...args: unknown[]) => mockVideoToVideo(...args),
   textToVideo: (...args: unknown[]) => mockTextToVideo(...args),
@@ -66,8 +62,6 @@ vi.mock("../types", () => ({
 
 import {
   runImageGeneration,
-  runEditImage,
-  runImageToImage,
   runVideoGeneration,
   runVideoToVideoGeneration,
   runTextToVideoGeneration,
@@ -78,7 +72,7 @@ import {
 } from "../node-executors"
 import type { WorkflowNode } from "@/types/nodes"
 import { workflowNode } from "@/test-utils/typed-mocks"
-import { executionContext, retiredNodeType } from "@/test-utils/typed-mocks-workflow-editor"
+import { executionContext } from "@/test-utils/typed-mocks-workflow-editor"
 
 const makeCtx = executionContext
 
@@ -132,106 +126,6 @@ describe("runImageGeneration", () => {
   it("rejects when API call fails", async () => {
     mockGenerateImage.mockRejectedValue(new Error("API down"))
     const promise = runImageGeneration("n1", "prompt", makeCtx())
-    promise.catch(() => {})
-    await expect(promise).rejects.toThrow("API down")
-    expect(mockUpdateNodeData).toHaveBeenCalledWith(
-      "n1",
-      expect.objectContaining({ executionStatus: "failed" }),
-    )
-  })
-})
-
-// ---------------------------------------------------------------------------
-// runEditImage
-// ---------------------------------------------------------------------------
-
-describe("runEditImage", () => {
-  it("sets running status initially", () => {
-    mockEditImage.mockReturnValue(new Promise(() => {}))
-    runEditImage("n1", "http://src.png", makeCtx(), "fix sky", "recraft-upscale")
-    expect(mockUpdateNodeData).toHaveBeenCalledWith(
-      "n1",
-      expect.objectContaining({ executionStatus: "running" }),
-    )
-  })
-
-  it("completes on successful job", async () => {
-    vi.useFakeTimers()
-    mockEditImage.mockResolvedValue({ jobId: "j2" })
-    mockGetJobStatusLean.mockResolvedValue({
-      status: "completed",
-      output_data: { imageUrl: "http://edited.png" },
-    })
-    mockNodes = [workflowNode("n1", retiredNodeType("edit-image"), { generatedResults: [] })]
-
-    const promise = runEditImage("n1", "http://src.png", makeCtx(), "fix sky")
-    await vi.advanceTimersByTimeAsync(100)
-    await vi.advanceTimersByTimeAsync(2000)
-    await promise
-
-    expect(mockUpdateNodeData).toHaveBeenCalledWith(
-      "n1",
-      expect.objectContaining({
-        executionStatus: "completed",
-        generatedImageUrl: "http://edited.png",
-      }),
-    )
-    expect(mockToastSuccess).toHaveBeenCalledWith("Image editing complete")
-  })
-
-  it("rejects when API call fails", async () => {
-    mockEditImage.mockRejectedValue(new Error("API down"))
-    const promise = runEditImage("n1", "http://src.png", makeCtx())
-    promise.catch(() => {})
-    await expect(promise).rejects.toThrow("API down")
-    expect(mockUpdateNodeData).toHaveBeenCalledWith(
-      "n1",
-      expect.objectContaining({ executionStatus: "failed" }),
-    )
-  })
-})
-
-// ---------------------------------------------------------------------------
-// runImageToImage
-// ---------------------------------------------------------------------------
-
-describe("runImageToImage", () => {
-  it("sets running status initially", () => {
-    mockImageToImage.mockReturnValue(new Promise(() => {}))
-    runImageToImage("n1", "http://src.png", "transform it", makeCtx())
-    expect(mockUpdateNodeData).toHaveBeenCalledWith(
-      "n1",
-      expect.objectContaining({ executionStatus: "running" }),
-    )
-  })
-
-  it("completes on successful job", async () => {
-    vi.useFakeTimers()
-    mockImageToImage.mockResolvedValue({ jobId: "j3" })
-    mockGetJobStatusLean.mockResolvedValue({
-      status: "completed",
-      output_data: { imageUrl: "http://transformed.png" },
-    })
-    mockNodes = [workflowNode("n1", retiredNodeType("image-to-image"), { generatedResults: [] })]
-
-    const promise = runImageToImage("n1", "http://src.png", "transform it", makeCtx())
-    await vi.advanceTimersByTimeAsync(100)
-    await vi.advanceTimersByTimeAsync(2000)
-    await promise
-
-    expect(mockUpdateNodeData).toHaveBeenCalledWith(
-      "n1",
-      expect.objectContaining({
-        executionStatus: "completed",
-        generatedImageUrl: "http://transformed.png",
-      }),
-    )
-    expect(mockToastSuccess).toHaveBeenCalledWith("Image transformation complete")
-  })
-
-  it("rejects when API call fails", async () => {
-    mockImageToImage.mockRejectedValue(new Error("API down"))
-    const promise = runImageToImage("n1", "http://src.png", "transform it", makeCtx())
     promise.catch(() => {})
     await expect(promise).rejects.toThrow("API down")
     expect(mockUpdateNodeData).toHaveBeenCalledWith(

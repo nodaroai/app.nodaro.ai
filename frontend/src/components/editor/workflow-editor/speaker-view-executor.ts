@@ -51,7 +51,8 @@ import { measureClipLength, speakerView } from "@/lib/api"
 import { ClipMeasureStopped } from "@/lib/clip-measure-poll"
 import { runResultIdentity } from "@/lib/run-result-identity"
 import { renderJsonOutputFields } from "@/lib/apply-edl-cut"
-import type { SpeakerViewData, WorkflowNode } from "@/types/nodes"
+import type { WorkflowNode } from "@/types/nodes"
+import { isNodeOf } from "@/lib/workflow-node"
 import { runGraph } from "./run-graph"
 import { browserRenderLoneRow, browserRenderPlanBasis } from "./apply-edl-stamps"
 import { extractNodeOutputAsList } from "./node-input-resolver"
@@ -99,7 +100,8 @@ export async function executeSpeakerView(
   ctx: ExecutionContext,
   listRowIndex: number | undefined,
 ): Promise<string> {
-  const data = node.data as SpeakerViewData
+  if (!isNodeOf(node, "speaker-view")) return Promise.reject(new Error("Not a speaker-view node"))
+  const data = node.data
   const fail = (message: string, error: string): Promise<never> => {
     toast.error(message)
     return Promise.reject(new Error(error))

@@ -1,7 +1,7 @@
 # Image to Image
 > Transform an existing image using AI with a text prompt, preserving structure while applying new styles, subjects, or modifications.
 
-> **Note:** This page documents the `image-to-image` API endpoint / legacy node. In the editor, image-to-image is now part of the **Modify Image** node (see [modify-image.md](./modify-image.md)).
+> **Note:** This page documents the `image-to-image` API endpoint / legacy node. In the editor, image-to-image is now part of the **Modify Image** node (see [modify-image.md](./modify-image.md)); a saved workflow's Image to Image node loads as one, with its settings and results.
 
 ## Overview
 

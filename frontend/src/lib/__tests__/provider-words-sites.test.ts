@@ -32,7 +32,7 @@ import { describe, expect, it } from "vitest"
  *
  * What escapes the patterns: a sentence read by destructuring (`const { error_message } = job`),
  * a rejection whose sentence sits in a variable not named `errMsg`, a hand merge that is not
- * written into a `data:` literal (`const merged = { ...d, ...patch }`, or `Object.assign` onto a
+ * written into a `data:` literal or handed to `withNodeData` (`const merged = { ...d, ...patch }`, or `Object.assign` onto a
  * copy, as the reopen of a run does) or one that names its keys after the spread
  * (`{ ...n.data, errorMessage }`). The behavioural tests of each lane cover those writes.
  */
@@ -86,7 +86,6 @@ const WORDS_NOT_SHOWN_YET: Record<string, { readonly reads: number; readonly rej
   "components/editor/character-studio/use-character-studio-jobs.ts": { reads: 1, rejections: 1 },
   "components/editor/reference-sheet/poll-sheet-job.ts": { reads: 1, rejections: 1 },
   "components/editor/reference-sheet/sheet-tab-adapter.ts": { reads: 1, rejections: 1 },
-  "components/editor/scene-editor-modal.tsx": { reads: 1, rejections: 1 },
   "components/editor/workflow-editor/scene-story-handlers.ts": { reads: 1, rejections: 1 },
   "routes/video-director-page.tsx": { reads: 1, rejections: 0 },
 }
@@ -168,6 +167,7 @@ const HAND_MERGES: Record<string, { readonly count: number; readonly reason: str
   "components/editor/workflow-editor/execute-node.ts": { count: 1, reason: "builds a run's stand-in node for the inner execution; nothing is written" },
   "components/templates/read-only-canvas.tsx": { count: 1, reason: "a template preview's derived parts; read-only, never a run's failure" },
   "hooks/use-workflow-store.ts": { count: 1, reason: "an edge's data, not a node's" },
+  "hooks/use-wired-settings.ts": { count: 1, reason: "lays the wired settings it resolved over the node's own data, to read; nothing is written" },
   "lib/add-face-tracking.ts": { count: 1, reason: "builds the inserted node from the frames node's own data; no failure is written" },
   "lib/entity-node-data.ts": { count: 1, reason: "builds the patch it hands to updateNodeData, which merges through the one merge" },
   "lib/replace-render-node.ts": { count: 1, reason: "a new node's own data; no failure is carried over" },
@@ -177,9 +177,11 @@ const HAND_MERGES: Record<string, { readonly count: number; readonly reason: str
 const HAND_MERGE = /\.\.\.\(?\s*[A-Za-z_$][\w$]*(?:\??\.[\w$]+)*\??\.data\b(?:\s+as\s+[^,)}]+)?\s*\)?\s*,\s*\.\.\./g
 /** The same merge from a local copy, written into a node's `data:` (`{ ...node, data: { ...d, ...patch } }`). */
 const HAND_MERGE_FROM_COPY = /\bdata:\s*\{\s*\.\.\.\(?\s*[A-Za-z_$][\w$]*(?:\s+as\s+[^,)}]+)?\s*\)?\s*,\s*\.\.\./g
+/** …or handed to the whole-data setter (`withNodeData(node, { ...d, ...patch })`, lib/workflow-node.ts), which merges nothing itself. */
+const HAND_MERGE_INTO_SETTER = /\bwithNodeData(?:<[^>]*>)?\(\s*[^,()]+,\s*\{\s*\.\.\.\(?\s*[A-Za-z_$][\w$]*(?:\s+as\s+[^,)}]+)?\s*\)?\s*,\s*\.\.\./g
 
 function handMerges(text: string): readonly number[] {
-  return [...text.matchAll(HAND_MERGE), ...text.matchAll(HAND_MERGE_FROM_COPY)].map((m) => text.slice(0, m.index).split(/\r?\n/).length)
+  return [...text.matchAll(HAND_MERGE), ...text.matchAll(HAND_MERGE_FROM_COPY), ...text.matchAll(HAND_MERGE_INTO_SETTER)].map((m) => text.slice(0, m.index).split(/\r?\n/).length)
 }
 
 const SHOWS_STATE_SENTENCE = /\{\s*(?:node)?[sS]tate\.error\s*\}/

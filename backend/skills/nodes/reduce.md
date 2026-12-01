@@ -1,7 +1,7 @@
 ---
 node_type: reduce
-generated_at: 2026-10-20T21:12:35.377Z
-generated_from: 9ae3392be
+generated_at: 2026-11-30T19:42:56.307Z
+generated_from: 9dca9b9df6
 ---
 
 # Reduce
@@ -22,7 +22,7 @@ generated_from: 9ae3392be
 - `result?: string`
 - `lastInputs?: string[]`
 - `lastMeta?: ReduceMeta`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `currentJobId?: string`
 - `currentJobProgress?: number`

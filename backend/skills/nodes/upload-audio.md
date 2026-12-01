@@ -1,7 +1,7 @@
 ---
 node_type: upload-audio
-generated_at: 2026-09-27T12:51:22.210Z
-generated_from: c607aa02c
+generated_at: 2026-11-30T22:28:07.609Z
+generated_from: 2ebd108060
 ---
 
 # Upload Audio
@@ -17,14 +17,16 @@ generated_from: c607aa02c
 - `label: string`
 - `assetId: string`
 - `url: string`
-- `r2Url: string`
-- `filename: string`
-- `fileSize: number`
-- `mimeType: string`
-- `externalUrl: string`
-- `isUploading: boolean`
-- `uploadError: string`
-- `metadata: {
+
+**Optional data fields:**
+- `r2Url?: string`
+- `filename?: string`
+- `fileSize?: number`
+- `mimeType?: string`
+- `externalUrl?: string`
+- `isUploading?: boolean`
+- `uploadError?: string`
+- `metadata?: {
     durationSeconds?: number
     codec?: string
     sampleRate?: number

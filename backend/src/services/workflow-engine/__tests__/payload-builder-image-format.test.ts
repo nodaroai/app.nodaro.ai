@@ -32,8 +32,8 @@ describe("a GIF or an SVG from a workflow node", () => {
     expect(r.modelIdentifier).toBe("gpt-image-2-6-sunburst-i2i:medium:2K:svg-detailed:1ref")
   })
 
-  it("Image to Image: a GIF edit, priced on its band and its source", () => {
-    const r = buildPayload(node("image-to-image", { prompt: "wave", provider: "gpt-image-2-6-flare-i2i", outputFormat: "gif" }), "j", { imageUrl: SRC }, "u")
+  it("Modify Image: a GIF edit, priced on its band and its source", () => {
+    const r = buildPayload(node("modify-image", { prompt: "wave", provider: "gpt-image-2-6-flare-i2i", outputFormat: "gif" }), "j", { imageUrl: SRC }, "u")
     expect(r.payload).toMatchObject({ outputFormat: "gif", gifFrames: 9, gifFrameDurationMs: 200 })
     expect(r.modelIdentifier).toBe("gpt-image-2-6-flare-i2i:medium:gif-9-12:1ref")
   })
@@ -55,7 +55,6 @@ describe("a GIF or an SVG from a workflow node", () => {
 
   it.each([
     ["generate-image", { baseImageUrl: SRC, maskUrl: MASK }, {}],
-    ["image-to-image", { maskUrl: MASK }, { imageUrl: SRC }],
     ["modify-image", {}, { imageUrl: SRC, maskUrl: MASK }],
   ] as const)("%s with a mask and a GIF or an SVG fails before anything is reserved", (type, data, inputs) => {
     const provider = type === "generate-image" ? "gpt-image-2-6-flare" : "gpt-image-2-6-flare-i2i"

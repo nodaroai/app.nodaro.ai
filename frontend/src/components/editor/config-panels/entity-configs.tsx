@@ -274,7 +274,7 @@ export function FaceConfig({ data, onUpdate, sources, fieldMappings, onMapField 
     const names: string[] = []
     for (const n of nodes) {
       if (n.type === "face" && n.id !== selectedNodeId) {
-        const nd = n.data as FaceNodeData
+        const nd = n.data
         if (nd.faceName) names.push(nd.faceName)
       }
     }

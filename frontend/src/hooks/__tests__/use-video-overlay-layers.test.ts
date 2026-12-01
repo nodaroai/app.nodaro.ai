@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest"
+import { nodeOf, patchNodeData } from "@/lib/workflow-node"
 import { toast } from "sonner"
 import { renderHook, act } from "@testing-library/react"
 import {
@@ -15,7 +16,7 @@ import { useVideoOverlayAspectStore } from "@/hooks/use-video-overlay-aspects"
 import { readVideoOverlayUpstream } from "@/hooks/use-video-overlay-upstream"
 import { resolveVideoOverlayView, videoOverlayViewMedia } from "@/lib/video-overlay-view"
 import { validateVideoOverlayRequest } from "@nodaro/shared/video"
-import type { VideoOverlayData } from "@/types/nodes"
+import type { VideoOverlayData, WorkflowNode } from "@/types/nodes"
 import { patchVideoOverlayLayer, reorderVideoOverlayLayers, useVideoOverlayLayers, writeVideoOverlaySlot } from "../use-video-overlay-layers"
 
 describe("pure helpers", () => {
@@ -59,7 +60,9 @@ describe("pure helpers", () => {
 })
 
 function data(): VideoOverlayData {
-  return useWorkflowStore.getState().nodes.find((n) => n.id === "vo")!.data as VideoOverlayData
+  const vo = nodeOf(useWorkflowStore.getState().nodes.find((n) => n.id === "vo"), "video-overlay")
+  if (!vo) throw new Error("no Video Overlay node \"vo\"")
+  return vo.data
 }
 
 describe("useVideoOverlayLayers", () => {
@@ -112,7 +115,7 @@ describe("useVideoOverlayLayers", () => {
   })
 
   it("a wired layer the canvas wrote is what the save normaliser stores: one composition key", () => {
-    useWorkflowStore.setState((st) => ({ nodes: st.nodes.map((n) => (n.id === "vo" ? { ...n, data: { ...n.data, layers: [] } } : n)) }) as never)
+    useWorkflowStore.setState((st) => ({ nodes: st.nodes.map((n): WorkflowNode => (n.id === "vo" ? patchNodeData(n, { layers: [] }) : n)) }) as never)
     const { result } = renderHook(() => useVideoOverlayLayers("vo"))
     act(() => result.current.setLayer(0, { start: 1.5 }))
     act(() => result.current.applyPreset(0, "card"))

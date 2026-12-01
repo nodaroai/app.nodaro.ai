@@ -6,7 +6,6 @@ import { resolveTemplate, applyTemplate } from "@/lib/prompt-templates";
 import type {
   WorkflowNode,
   WorkflowEdge,
-  GenerateScriptData,
   GeneratedScript,
   SceneImageVersion,
   SceneNodeDataType,
@@ -24,6 +23,7 @@ import {
 import { shouldStopPolling } from "./poll-connection";
 import { tx } from "@/lib/i18n";
 import { noteNewNodesFromDefaults, withOfferedNewNodeModels } from "@/components/editor/config-panels/new-node-models";
+import { createWorkflowNode, isNodeOf, nodeOf } from "@/lib/workflow-node";
 import { IMAGE_MODEL_ROLE_DEFAULTS } from "@nodaro/shared/model-catalog"
 
 // ---------------------------------------------------------------------------
@@ -41,8 +41,8 @@ function updateSceneInScript(
 ): void {
   const { nodes, updateNodeData } = useWorkflowStore.getState();
   const node = nodes.find((n) => n.id === scriptNodeId);
-  if (!node) return;
-  const data = node.data as GenerateScriptData;
+  if (!isNodeOf(node, "generate-script")) return;
+  const data = node.data;
   const script = data.generatedScript;
   if (!script) return;
 
@@ -72,9 +72,9 @@ export async function handleGenerateSceneImage(
 ): Promise<void> {
   const { nodes } = useWorkflowStore.getState();
   const node = nodes.find((n) => n.id === scriptNodeId);
-  if (!node) return;
+  if (!isNodeOf(node, "generate-script")) return;
 
-  const scriptData = node.data as GenerateScriptData;
+  const scriptData = node.data;
   const script = scriptData.generatedScript;
   if (!script || !script.scenes[sceneIndex]) return;
 
@@ -197,9 +197,8 @@ export async function handleGenerateSceneImage(
               const latestNode = useWorkflowStore
                 .getState()
                 .nodes.find((n) => n.id === scriptNodeId);
-              const latestScene = (
-                latestNode?.data as GenerateScriptData | undefined
-              )?.generatedScript?.scenes[sceneIndex];
+              const latestScene = nodeOf(latestNode, "generate-script")
+                ?.data.generatedScript?.scenes[sceneIndex];
               const existing = latestScene?.generatedImages ?? [];
               const newVersion: SceneImageVersion = {
                 url: imageUrl,
@@ -242,8 +241,8 @@ export async function handleGenerateSceneImage(
     const latestNode = useWorkflowStore
       .getState()
       .nodes.find((n) => n.id === scriptNodeId);
-    const latestScene = (latestNode?.data as GenerateScriptData | undefined)
-      ?.generatedScript?.scenes[sceneIndex];
+    const latestScene = nodeOf(latestNode, "generate-script")
+      ?.data.generatedScript?.scenes[sceneIndex];
     if (latestScene?.imageStatus === "running") {
       updateSceneInScript(scriptNodeId, sceneIndex, {
         imageStatus: "failed",
@@ -263,9 +262,9 @@ export function handleExpandToSceneNodes(
 ): void {
   const store = useWorkflowStore.getState();
   const scriptNode = store.nodes.find((n) => n.id === scriptNodeId);
-  if (!scriptNode) return;
+  if (!isNodeOf(scriptNode, "generate-script")) return;
 
-  const scriptData = scriptNode.data as GenerateScriptData;
+  const scriptData = scriptNode.data;
   const activeIdx = scriptData.activeResultIndex ?? 0;
   const results = scriptData.generatedResults ?? [];
   const script = results[activeIdx]?.script ?? scriptData.generatedScript;
@@ -324,12 +323,7 @@ export function handleExpandToSceneNodes(
       nodeData.activeResultIndex = scene.activeImageIndex ?? 0;
     }
 
-    newNodes.push({
-      id: nodeId,
-      type: "scene",
-      position: { x: posX, y: posY },
-      data: nodeData,
-    } as WorkflowNode);
+    newNodes.push(createWorkflowNode("scene", nodeData, { id: nodeId, position: { x: posX, y: posY } }));
 
     newEdges.push({
       id: `edge_${Date.now()}_script_scene_${i}`,
@@ -374,9 +368,9 @@ export function handleExpandStoryboard(
   }
   const store = useWorkflowStore.getState();
   const scriptNode = store.nodes.find((n) => n.id === scriptNodeId);
-  if (!scriptNode) return;
+  if (!isNodeOf(scriptNode, "generate-script")) return;
 
-  const scriptData = scriptNode.data as GenerateScriptData;
+  const scriptData = scriptNode.data;
   const activeIdx = scriptData.activeResultIndex ?? 0;
   const results = scriptData.generatedResults ?? [];
   const script = results[activeIdx]?.script ?? scriptData.generatedScript;
@@ -472,7 +466,6 @@ export function handleExpandStoryboard(
         label: `Scene ${scene.sceneNumber} Image`,
         prompt: scene.imagePrompt,
         provider: IMAGE_MODEL_ROLE_DEFAULTS.general,
-        model: "gemini-2.5-flash-image",
         style: "",
         aspectRatio: "16:9",
         negativePrompt: "",
@@ -698,9 +691,9 @@ export function handleCreateSceneNode(
 ): void {
   const store = useWorkflowStore.getState();
   const scriptNode = store.nodes.find((n) => n.id === scriptNodeId);
-  if (!scriptNode) return;
+  if (!isNodeOf(scriptNode, "generate-script")) return;
 
-  const scriptData = scriptNode.data as GenerateScriptData;
+  const scriptData = scriptNode.data;
   const activeIdx = scriptData.activeResultIndex ?? 0;
   const results = scriptData.generatedResults ?? [];
   const script = results[activeIdx]?.script ?? scriptData.generatedScript;
@@ -747,12 +740,7 @@ export function handleCreateSceneNode(
     }, 0) + 1;
   const newNodeId = `node_${idCounter}`;
 
-  const newNode: WorkflowNode = {
-    id: newNodeId,
-    type: "scene",
-    position: { x: posX, y: posY },
-    data: nodeData,
-  } as WorkflowNode;
+  const newNode: WorkflowNode = createWorkflowNode("scene", nodeData, { id: newNodeId, position: { x: posX, y: posY } });
 
   const newEdge: WorkflowEdge = {
     id: `edge_${Date.now()}_script_scene_${sceneIndex}`,

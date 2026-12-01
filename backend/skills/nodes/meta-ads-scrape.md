@@ -1,7 +1,7 @@
 ---
 node_type: meta-ads-scrape
-generated_at: 2026-10-14T09:27:17.243Z
-generated_from: ff6948d60
+generated_at: 2026-11-30T19:42:08.687Z
+generated_from: 9dca9b9df6
 ---
 
 # Meta Ads
@@ -33,7 +33,7 @@ generated_from: ff6948d60
 - `analyze?: boolean`
 - `analysisModel?: string`
 - `analysisFocus?: string`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedJson?: unknown`
 - `lastRunOutcome?: "success" | "empty" | "failed"`

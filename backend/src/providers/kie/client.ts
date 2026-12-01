@@ -663,8 +663,12 @@ export type ContentPolicyClass = "copyright" | "likeness" | "safety"
  *  protected or restricted IP content." (an image-to-video run, prod
  *  2026-11-09): none of the first three words appear in it, so the 400 fell to
  *  the status branch and read as "rejected these settings". The adjective must
- *  precede `IP` as a whole word, so "clip", "ship" and "zip" never match. */
-const COPYRIGHT_RE = /copyright|intellectual.?property|trademark|\b(?:protected|restricted)(?: or (?:protected|restricted))? ip\b/i
+ *  precede `IP` as a whole word, so "clip", "ship" and "zip" never match.
+ *  "matches an existing recording" is the music model's wording for an audio
+ *  file it recognised as a released track ("This audio matches an existing
+ *  recording in our catalog.", a mashup run, prod 2026-11-29): no copyright
+ *  word in it, so it read as "failed, please try again". */
+const COPYRIGHT_RE = /copyright|intellectual.?property|trademark|\b(?:protected|restricted)(?: or (?:protected|restricted))? ip\b|matches an existing recording/i
 const LIKENESS_RE = /public.?figure|celebrit|real.?person|likeness/i
 /**
  * Unambiguous safety/moderation vocabulary. Widened 2026-09-02 by the
@@ -737,16 +741,22 @@ export function isInputVideoRefusal(failMsg: string): boolean {
  *  prompt is not the problem. Plural and "picture"/"photo" spellings are
  *  accepted; "copyright", "protected" or "restricted" must follow within the
  *  same sentence, so an unrelated mention of an input image never matches. */
-export type CopyrightSubject = "input_image" | "input_video"
+export type CopyrightSubject = "input_image" | "input_video" | "input_audio"
 
 const INPUT_IMAGE_COPYRIGHT_RE = /\b(?:input|uploaded) (?:image|picture|photo)s?\b[^.]{0,80}\b(?:copyright|protected|restricted)/i
 const INPUT_VIDEO_COPYRIGHT_RE = /\binput (?:video|clip)s?\b[^.]{0,80}\bcopyright/i
+/** An audio file the job was sent: "This audio matches an existing recording
+ *  in our catalog." or "Uploaded audio contains copyrighted lyrics." (both the
+ *  music model's). The audio the model MADE is never this: its refusals say
+ *  "generated audio" / "output audio" (`blamesGeneratedAudio`). */
+const INPUT_AUDIO_COPYRIGHT_RE = /\b(?:this|input|uploaded) audio\b[^.]{0,80}\b(?:copyright|existing recording)/i
 
 /** The input a copyright refusal names, or null when it names none (the
  *  output-resemblance case keeps `CONTENT_POLICY_MESSAGES.copyright`). */
 export function copyrightSubjectOf(failMsg: string): CopyrightSubject | null {
   if (INPUT_IMAGE_COPYRIGHT_RE.test(failMsg)) return "input_image"
   if (INPUT_VIDEO_COPYRIGHT_RE.test(failMsg)) return "input_video"
+  if (INPUT_AUDIO_COPYRIGHT_RE.test(failMsg)) return "input_audio"
   return null
 }
 
@@ -759,6 +769,8 @@ export const INPUT_COPYRIGHT_MESSAGES: Readonly<Record<CopyrightSubject, string>
     "The video model declined one of your pictures as possibly copyrighted. Try a different picture.",
   input_video:
     "The video model declined one of your videos as possibly copyrighted. Try a different video.",
+  input_audio:
+    "The model declined one of your audio files as possibly copyrighted: it matches a released recording. Try a different audio file.",
 }
 
 /** Boolean twin, kept for the existing call sites and the plugin contract. */

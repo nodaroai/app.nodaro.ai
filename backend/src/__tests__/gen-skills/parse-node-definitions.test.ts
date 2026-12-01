@@ -3,10 +3,8 @@ import { describe, it, expect, afterAll } from "vitest"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
-import {
-  parseNodeDefinitions,
-  parseDataInterface,
-} from "../../../scripts/lib/gen-skills/parse-node-definitions.js"
+import { parseNodeDefinitions } from "../../../scripts/lib/gen-skills/parse-node-definitions.js"
+import { parseDataInterface } from "../../../scripts/lib/gen-skills/node-data-shapes.js"
 
 const NODES_TS = resolve(__dirname, "../../../../frontend/src/types/nodes.ts")
 
@@ -158,15 +156,10 @@ describe("parseDataInterface edge cases", () => {
     expect(iface!.fields.map((f) => f.name)).toContain("hintMode")
   })
 
-  it("returns { name, fields: [] } for union-type aliases (e.g., SceneNodeData)", () => {
-    // SceneNodeData is a union of many *Data types — not a TypeLiteral.
-    // collectInterfaceMembers' final `return []` branch handles this:
-    // alias exists, but no readable member list. Documented contract is
-    // "alias exists with empty fields", which is what the parser returns.
-    const iface = parseDataInterface(NODES_TS, "SceneNodeData")
-    expect(iface).toBeDefined()
-    expect(iface!.name).toBe("SceneNodeData")
-    expect(iface!.fields).toEqual([])
+  it("throws for a declaration with no single field list, never an empty one (SceneNodeData)", () => {
+    // SceneNodeData is `NodeDataByType[SceneNodeType]`, an indexed access: no shape the walk reads.
+    // It used to come back as `{ fields: [] }`, which rendered a skill doc with no fields at all.
+    expect(() => parseDataInterface(NODES_TS, "SceneNodeData")).toThrow(/SceneNodeData|IndexedAccessType/)
   })
 })
 

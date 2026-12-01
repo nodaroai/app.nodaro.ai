@@ -1,7 +1,7 @@
 ---
 node_type: audio-separation
-generated_at: 2026-10-14T00:02:33.208Z
-generated_from: b83a9467d
+generated_at: 2026-11-30T19:42:28.122Z
+generated_from: 9dca9b9df6
 ---
 
 # Audio Separation
@@ -19,7 +19,7 @@ generated_from: b83a9467d
 - `quality: "auto" | "fast" | "best"`
 
 **Optional data fields:**
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedAudioUrl?: string`
 - `generatedResults?: GeneratedResult[]`

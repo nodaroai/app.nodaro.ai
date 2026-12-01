@@ -266,6 +266,7 @@ const fileCases = [
   ["a route without price.ee.ts", (root) => rmSync(path.join(root, BACKEND, "price.ee.ts")), /needs backend\/src\/nodes\/fixture-echo\/price\.ee\.ts/],
   ["route.ts and route.ee.ts together", (root) => writeFileSync(path.join(root, BACKEND, "route.ee.ts"), "export const route = 1\n"), /exclusive/],
   ["a unit without node.tsx", (root) => rmSync(path.join(root, UNIT, "node.tsx")), /every unit needs frontend\/src\/nodes\/fixture-echo\/node\.tsx/],
+  ["a unit without types.ts", (root) => rmSync(path.join(root, UNIT, "types.ts")), /every unit needs frontend\/src\/nodes\/fixture-echo\/types\.ts exporting FixtureEchoData \(its node data type/],
   ["a picker unit without option.tsx", (root) => rmSync(path.join(root, UNIT, "option.tsx")), /needs frontend\/src\/nodes\/fixture-echo\/option\.tsx \(its icon\)/],
   // The fixture is a worker with no "ffmpeg-media" capability: the harness characterizes ffmpeg workers only.
   ["characterize.char.ts on a unit that is not an ffmpeg worker", (root) => writeFileSync(path.join(root, BACKEND, "characterize.char.ts"), "export const characterization = 1\n"), /characterize\.char\.ts characterizes an ffmpeg worker/],

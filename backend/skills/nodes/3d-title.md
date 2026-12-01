@@ -1,7 +1,7 @@
 ---
 node_type: 3d-title
-generated_at: 2026-10-20T21:12:34.667Z
-generated_from: 9ae3392be
+generated_at: 2026-11-30T19:42:40.703Z
+generated_from: 9dca9b9df6
 ---
 
 # 3D Title
@@ -31,7 +31,7 @@ generated_from: 9ae3392be
 - `advancedMode?: boolean`
 - `temperature?: number`
 - `maxTokens?: number`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `currentJobProgress?: number`
 - `errorMessage?: string`
 

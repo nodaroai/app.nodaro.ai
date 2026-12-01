@@ -1,6 +1,6 @@
 import { useState } from "react"
 import type { ConfigProps } from "./types"
-import type { SceneNodeFrontendData } from "@/types/nodes"
+import type { NodeDataByType, SceneNodeFrontendData } from "@/types/nodes"
 import { CachedImage } from "@/components/ui/cached-image"
 import { clearVideoCriticMetadata, VIDEO_CRITIC_MIN_ADHERENCE_SCORE, type MatchCutVerdict, type ShotSpec, type VideoCriticShotFields } from "@nodaro/shared/pipeline"
 import { videoModelCanSpeakDialogue } from "@nodaro/shared/models"
@@ -61,6 +61,16 @@ type ShotWithVideoCritic = ShotSpec & VideoCriticShotFields
  * (`scene_images`). When absent the match-cut block shows "Pending critic
  * verdict…" (e.g. before the pipeline has reached Stage 6).
  */
+/**
+ * Whether a scene node's data is in the Scene Director's shape, shot list and
+ * all (NodeDataByType["scene"] is either shape). A legacy scene that Expand
+ * Storyboard makes is laid over this shape's defaults, so it is one too; only
+ * a legacy scene saved before those defaults carries no shot list.
+ */
+export function isDirectorSceneData(data: NodeDataByType["scene"]): data is SceneNodeFrontendData {
+  return Array.isArray(data.shots)
+}
+
 interface SceneConfigProps extends ConfigProps<SceneNodeFrontendData> {
   /**
    * Stage 6 (`scene_images`) output from `pipeline_stages.output`.

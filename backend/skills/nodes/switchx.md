@@ -1,7 +1,7 @@
 ---
 node_type: switchx
-generated_at: 2026-09-27T12:51:23.336Z
-generated_from: c607aa02c
+generated_at: 2026-11-30T19:42:23.110Z
+generated_from: 9dca9b9df6
 ---
 
 # Relight & Switch
@@ -29,7 +29,7 @@ generated_from: c607aa02c
 - `alphaKeyframeIndex?: number`
 - `seed?: number`
 - `repeatCount?: number`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedVideoUrl?: string`
 - `generatedResults?: GeneratedResult[]`

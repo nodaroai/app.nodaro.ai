@@ -1,8 +1,10 @@
+import type { MouseEvent } from "react"
 import { Copy, Loader2, LogIn } from "lucide-react"
 import { Link } from "react-router-dom"
 import { useCachedUserId } from "@/hooks/use-auth"
 import { useImportWorkflowJson } from "@/hooks/use-import-workflow-json"
 import { workflowViewExportPath } from "@/lib/api"
+import { askHeaderSignIn } from "@/lib/header-sign-in"
 import { useT } from "@/lib/i18n"
 
 const BUTTON =
@@ -16,11 +18,22 @@ async function readSavedCopy(token: string): Promise<string> {
 }
 
 /**
+ * Under the site header, a plain click asks for the header's sign-in window:
+ * the visitor signs in over the canvas and the button turns into the copy
+ * button in place. A click meant for a new tab or window, a header that does
+ * not open its window, and every page without that header keep the link.
+ */
+function signInOverThePage(event: MouseEvent<HTMLAnchorElement>): void {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+  if (askHeaderSignIn("action")) event.preventDefault()
+}
+
+/**
  * A view page's "make it mine" button, shown where the owner saved a
  * downloadable copy. Signed in: that saved copy (never the live canvas) is
  * imported into the visitor's own account, exactly as the downloaded file
  * would be, and opens in the editor. Signed out: a link to sign in that comes
- * back to this page.
+ * back to this page, or the site header's sign-in window where there is one.
  */
 export function CopyToAccountButton({ token }: { readonly token: string }) {
   const t = useT()
@@ -29,7 +42,7 @@ export function CopyToAccountButton({ token }: { readonly token: string }) {
 
   if (!userId) {
     return (
-      <Link to={`/login?redirect=${encodeURIComponent(`/view/${token}`)}`} className={BUTTON} title={t("workflowView.signInToCopy")}>
+      <Link to={`/login?redirect=${encodeURIComponent(`/view/${token}`)}`} className={BUTTON} title={t("workflowView.signInToCopy")} onClick={signInOverThePage}>
         <LogIn className="h-3.5 w-3.5" />
         <span className="max-sm:sr-only">{t("workflowView.signInToCopy")}</span>
       </Link>

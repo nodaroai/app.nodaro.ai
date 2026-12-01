@@ -1,7 +1,7 @@
 ---
 node_type: ai-avatar
-generated_at: 2026-10-14T00:02:36.736Z
-generated_from: b83a9467d
+generated_at: 2026-11-30T19:42:45.385Z
+generated_from: 9dca9b9df6
 ---
 
 # AI Avatar
@@ -65,7 +65,7 @@ generated_from: b83a9467d
 - `outputFormat?: "mp4" | "webm"`
 - `caption?: boolean`
 - `captionStyle?: "default"`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `warningMessage?: string`
 - `generatedVideoUrl?: string`

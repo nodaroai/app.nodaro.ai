@@ -13,11 +13,12 @@ const PERIOD_OPTIONS = VISIT_PERIODS.map((value) => ({ value, label: VISIT_PERIO
 export function VisitsSection({
   userId,
   jobsPath,
-  recordingsUrl,
+  recordingUrlFor,
 }: {
   readonly userId: string
   readonly jobsPath: string | null
-  readonly recordingsUrl: string
+  /** The recording of one visit (its own time in Clarity). */
+  readonly recordingUrlFor: (visit: { readonly startedAt: string; readonly endedAt: string }) => string
 }) {
   const [days, setDays] = useState<VisitPeriod>("30")
   const q = useUserVisits(userId, days)
@@ -29,13 +30,21 @@ export function VisitsSection({
       aside={<Segmented label="Visits period" value={days} options={PERIOD_OPTIONS} onChange={setDays} />}
     >
       <SectionState isLoading={q.isLoading} error={q.error} ready={q.data !== undefined} isOtherPeriod={q.isPlaceholderData} unavailable={q.data?.unavailable}>
-        {q.data && <VisitsBody v={q.data} jobsPath={jobsPath} recordingsUrl={recordingsUrl} />}
+        {q.data && <VisitsBody v={q.data} jobsPath={jobsPath} recordingUrlFor={recordingUrlFor} />}
       </SectionState>
     </Section>
   )
 }
 
-function VisitsBody({ v, jobsPath, recordingsUrl }: { readonly v: VisitsResponse; readonly jobsPath: string | null; readonly recordingsUrl: string }) {
+function VisitsBody({
+  v,
+  jobsPath,
+  recordingUrlFor,
+}: {
+  readonly v: VisitsResponse
+  readonly jobsPath: string | null
+  readonly recordingUrlFor: (visit: { readonly startedAt: string; readonly endedAt: string }) => string
+}) {
   const s = v.summary
   const longest = Math.max(1, ...v.visits.map((x) => x.durationSeconds))
   return (
@@ -99,7 +108,7 @@ function VisitsBody({ v, jobsPath, recordingsUrl }: { readonly v: VisitsResponse
                         Jobs
                       </Link>
                     )}
-                    <a href={recordingsUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 underline underline-offset-2">
+                    <a href={recordingUrlFor(x)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 underline underline-offset-2">
                       Recording
                       <ExternalLink className="h-3 w-3" />
                     </a>

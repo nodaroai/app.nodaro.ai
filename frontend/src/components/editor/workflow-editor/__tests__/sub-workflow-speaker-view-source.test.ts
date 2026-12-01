@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import type { WorkflowNode, WorkflowEdge } from "@/types/nodes"
+import { patchNodeData } from "@/lib/workflow-node"
 
 /**
  * A Sub-workflow node run on the canvas is the one place the editor itself runs
@@ -99,7 +100,7 @@ describe("executeSubWorkflow: a source the run produces (Generate Video)", () =>
       [nodes.find((n) => n.id === `${P}sv`)!],
     ])
     mockExecuteNode.mockImplementation(async (n: WorkflowNode) => {
-      if (n.id === `${P}gv`) store.nodes = store.nodes.map((x) => (x.id === n.id ? ({ ...x, data: { ...x.data, generatedVideoUrl: URL, executionStatus: "completed" } } as WorkflowNode) : x))
+      if (n.id === `${P}gv`) store.nodes = store.nodes.map((x): WorkflowNode => (x.id === n.id ? patchNodeData(x, { generatedVideoUrl: URL, executionStatus: "completed" }) : x))
     })
     mockMeasure.mockResolvedValue(NARROW)
 
@@ -119,7 +120,7 @@ describe("executeSubWorkflow: a source the run produces (Generate Video)", () =>
       [nodes.find((n) => n.id === `${P}sv`)!],
     ])
     mockExecuteNode.mockImplementation(async (n: WorkflowNode) => {
-      if (n.id === `${P}gv`) store.nodes = store.nodes.map((x) => (x.id === n.id ? ({ ...x, data: { ...x.data, generatedVideoUrl: URL, executionStatus: "completed" } } as WorkflowNode) : x))
+      if (n.id === `${P}gv`) store.nodes = store.nodes.map((x): WorkflowNode => (x.id === n.id ? patchNodeData(x, { generatedVideoUrl: URL, executionStatus: "completed" }) : x))
     })
     mockMeasure.mockResolvedValue(WIDE)
 

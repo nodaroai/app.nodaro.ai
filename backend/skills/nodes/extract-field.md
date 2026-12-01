@@ -1,7 +1,7 @@
 ---
 node_type: extract-field
-generated_at: 2026-10-14T00:02:38.042Z
-generated_from: b83a9467d
+generated_at: 2026-11-30T19:42:52.232Z
+generated_from: 9dca9b9df6
 ---
 
 # Extract Field
@@ -22,7 +22,7 @@ generated_from: b83a9467d
 - `outputType?: "text" | "list" | "json"`
 - `extractedText?: string`
 - `generatedJson?: unknown`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 
 **Default data:**

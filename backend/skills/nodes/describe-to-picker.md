@@ -1,7 +1,7 @@
 ---
 node_type: describe-to-picker
-generated_at: 2026-10-20T21:12:34.046Z
-generated_from: 9ae3392be
+generated_at: 2026-11-30T19:42:27.652Z
+generated_from: 9dca9b9df6
 ---
 
 # Describe to Picker
@@ -23,7 +23,7 @@ generated_from: 9ae3392be
 - `temperature?: number`
 - `maxTokens?: number`
 - `instructions?: string`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `currentJobProgress?: number`
 - `errorMessage?: string`
 - `generatedPickerJson?: Record<string, unknown>`

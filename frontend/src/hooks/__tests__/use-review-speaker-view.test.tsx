@@ -17,6 +17,7 @@ import { useReviewChecks } from "../use-review-checks"
 import { resetUndoStacks } from "@/lib/edl-review/undo-stack"
 import { editedSincePreview } from "@/lib/edl-review/face-staleness"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { patchNodeData } from "@/lib/workflow-node"
 
 /**
  * The Tighten inspector anchored at a Speaker View (C3.4): it judges the cut by
@@ -123,7 +124,7 @@ describe("the review anchored at a Speaker View", () => {
     const { nodes, edges } = useWorkflowStore.getState()
     expect(editedSincePreview("view", nodes as WorkflowNode[], edges as WorkflowEdge[])).toBe(false)
     // A different setting since the take: it is no longer what the render would make.
-    useWorkflowStore.setState({ nodes: nodes.map((n) => (n.id === "view" ? { ...n, data: { ...n.data, layout: "grid" } } : n)) as never })
+    useWorkflowStore.setState({ nodes: nodes.map((n) => (n.id === "view" ? patchNodeData(n, { layout: "grid" }) : n)) })
     const next = useWorkflowStore.getState()
     expect(editedSincePreview("view", next.nodes as WorkflowNode[], next.edges as WorkflowEdge[])).toBe(true)
   })

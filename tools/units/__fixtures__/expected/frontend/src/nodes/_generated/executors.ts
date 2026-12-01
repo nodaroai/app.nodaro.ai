@@ -6,4 +6,4 @@ import { executor as unit_fixture_echo } from "../fixture-echo/exec" // unit:fix
 
 export const UNIT_EXECUTORS: Readonly<Record<string, UnitExecutor>> = Object.assign(Object.create(null), {
   "fixture-echo": unit_fixture_echo, // unit:fixture-echo
-})
+} satisfies Readonly<Record<string, UnitExecutor>>)

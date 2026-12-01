@@ -1101,3 +1101,20 @@ describe("extractSavedNodeOutput — video-sfx + reduce resume hydration", () =>
     expect(saved).toEqual({ result: "aggregated text" })
   })
 })
+
+// Read Collection's saved node data (a skipped / "Run from here" node): its
+// digest when it holds none comes from its records in the node's own format.
+describe("extractSavedNodeOutput — Read Collection", () => {
+  const records = [
+    { id: "r1", title: "First", text: "The body", url: "https://a.test/1", createdAt: "2026-10-06T09:00:00.000Z" },
+  ]
+  it("derives the digest in the node's textFormat when no text is saved", () => {
+    const out = extractSavedNodeOutput(node("1", "collection-read", { generatedJson: records, textFormat: "full" }))
+    expect(out?.text).toBe("### First\nThe body\nhttps://a.test/1")
+    const headlines = extractSavedNodeOutput(node("1", "collection-read", { generatedJson: records }))
+    expect(headlines?.text).toBe("- First · 2026-10-06 · https://a.test/1")
+  })
+  it("keeps the saved text", () => {
+    expect(extractSavedNodeOutput(node("1", "collection-read", { generatedJson: records, generatedText: "saved", textFormat: "full" }))?.text).toBe("saved")
+  })
+})

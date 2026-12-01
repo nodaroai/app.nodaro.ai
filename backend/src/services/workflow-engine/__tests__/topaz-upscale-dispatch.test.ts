@@ -6,7 +6,7 @@
  * provider parameter behind it, so a workflow node could reserve the 4K/8K
  * tier and render a 2x image (or reserve the base tier and render 4x).
  * `resolveTopazUpscale` is the single authority; these pins assert both
- * payload-builder branches — `case "edit-image"` and `case "upscale-image"` —
+ * payload-builder branch — `case "upscale-image"` (a retired Edit Image node loads as one) —
  * emit an identifier and an `upscaleFactor` that agree with it, and that a
  * non-Topaz provider is untouched.
  */
@@ -32,7 +32,7 @@ const CASES: Array<{ label: string; data: Record<string, unknown>; identifier: s
   { label: "neither lever set (provider default)", data: {}, identifier: "topaz-image-upscale", factor: "2" },
 ]
 
-describe.each(["edit-image", "upscale-image"])("%s — topaz reserves the tier it renders", (nodeType) => {
+describe.each(["upscale-image"])("%s — topaz reserves the tier it renders", (nodeType) => {
   it.each(CASES)("$label", ({ data, identifier, factor }) => {
     const result = build(nodeType, { provider: "topaz-image-upscale", ...data })
     expect(result.modelIdentifier).toBe(identifier)

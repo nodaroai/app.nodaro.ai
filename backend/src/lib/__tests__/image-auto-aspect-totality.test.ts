@@ -155,8 +155,9 @@ describe("'auto' on a source-image request is resolved with the source's size", 
     // generate-image plans each job (one per model of a fan-out) in its planner
     // module; the route file keeps only the credit CHECK, listed below.
     expect(normalizers["routes/generate-image-plan.ts"]?.withSource).toBe(1)
-    // generate-image, edit-image, image-to-image, modify-image (one call shared by both arms).
-    expect(normalizers["services/workflow-engine/payload-builder.ts"]?.withSource).toBe(4)
+    // generate-image, modify-image (one call shared by both arms). The retired edit-image /
+    // image-to-image node types load as modify-image (normalize-node-types.ts), so their cases are gone.
+    expect(normalizers["services/workflow-engine/payload-builder.ts"]?.withSource).toBe(2)
   })
 
   it("every normalizer call passes a size that was read, or is listed with a reason", () => {

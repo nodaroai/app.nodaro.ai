@@ -76,6 +76,22 @@ describe("a Video Remake quote's answer", () => {
     for (const url of QUOTE_URLS) expect((await app.inject({ method: "POST", url, payload: {} })).json(), url).toEqual(NEW_QUOTE)
   })
 
+  it("passes on motionRoute (why the price is higher) unchanged, bare or under data, whichever answer the engine gives", async () => {
+    const motionRoute = { routed: true, people: 2 }
+    app = await boot({ ...NEW_QUOTE, motionRoute })
+    for (const url of QUOTE_URLS) expect((await app.inject({ method: "POST", url, payload: {} })).json(), url).toEqual({ ...NEW_QUOTE, motionRoute })
+    await app.close()
+    app = await boot({ data: { ...NEW_QUOTE, motionRoute } })
+    expect((await app.inject({ method: "POST", url: "/v1/video-remake/estimate", payload: {} })).json()).toEqual({ data: { ...NEW_QUOTE, motionRoute } })
+    await app.close()
+    // An engine that still answers the earlier fields: they are reshaped, motionRoute is kept as it is.
+    app = await boot({ ...OLD_QUOTE, motionRoute })
+    expect((await app.inject({ method: "POST", url: "/v1/video-remake/estimate", payload: {} })).json()).toEqual({ ...NEW_QUOTE, motionRoute })
+    await app.close()
+    app = await boot({ data: { ...OLD_QUOTE, motionRoute } })
+    expect((await app.inject({ method: "POST", url: "/v1/cast-swap/estimate", payload: {} })).json()).toEqual({ data: { ...NEW_QUOTE, motionRoute } })
+  })
+
   it("never touches a refusal, a run, another route's quote or a job read", async () => {
     app = await boot(OLD_QUOTE, 409)
     expect((await app.inject({ method: "POST", url: "/v1/video-remake/estimate", payload: {} })).json()).toEqual(OLD_QUOTE)

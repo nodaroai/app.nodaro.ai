@@ -95,7 +95,26 @@ export function tileMedia(job: AdminJob): TileMedia {
     const text = nonEmptyString(o[field])
     if (text) return { kind: "text", text: text.trim().slice(0, TILE_TEXT_MAX) }
   }
+  const records = collectionReadTileText(o)
+  if (records) return { kind: "text", text: records.slice(0, TILE_TEXT_MAX) }
   return { kind: "none" }
+}
+
+/**
+ * A Read Collection job that stores no text (its route stores the records and
+ * the digest format): its first record's title, else how many records it read.
+ * The same rule as the list's SQL preview (`admin_job_output_preview`,
+ * migration 887), so the tile a preview makes is the tile the full output makes.
+ */
+function collectionReadTileText(o: Record<string, unknown>): string | null {
+  const records = o.json
+  if (!Array.isArray(records) || typeof o.textFormat !== "string" || !("collectionName" in o)) return null
+  if (typeof o.text === "string" || typeof o.generatedText === "string") return null
+  const first: unknown = records[0]
+  const title = first && typeof first === "object" && typeof (first as { title?: unknown }).title === "string"
+    ? (first as { title: string }).title.trim().slice(0, 1000)
+    : ""
+  return title || `${records.length} ${records.length === 1 ? "record" : "records"}`
 }
 
 // Items arrive created_at-desc (API order, deduped), so first-seen day/platform

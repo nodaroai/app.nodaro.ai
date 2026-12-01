@@ -4,4 +4,4 @@
 import type { UnitQuote } from "../kit.js"
 
 export const UNIT_QUOTES: Readonly<Record<string, UnitQuote>> = Object.assign(Object.create(null), {
-})
+} satisfies Readonly<Record<string, UnitQuote>>)

@@ -152,8 +152,18 @@ vi.mock("@/lib/job-output-references.js", () => ({
   urlsLinkedByJobsSince: h.urlsLinkedByJobsSince,
 }))
 vi.mock("@/lib/config.js", () => ({ config: h.config }))
-const lookups = vi.hoisted(() => ({ Unavailable: class DeliverableLookupUnavailableError extends Error {} }))
-vi.mock("@/lib/deleted-job-deliverables.js", () => ({ deliverablesStillInUse: h.deliverablesStillInUse, DeliverableLookupUnavailableError: lookups.Unavailable }))
+const lookups = vi.hoisted(() => {
+  class Unavailable extends Error {}
+  /** As lib/deleted-job-deliverables.ts declares it: a deferral IS an unavailable lookup. */
+  class Deferred extends Unavailable {}
+  return { Unavailable, Deferred }
+})
+vi.mock("@/lib/deleted-job-deliverables.js", () => ({
+  deliverablesStillInUse: h.deliverablesStillInUse,
+  DeliverableLookupUnavailableError: lookups.Unavailable,
+  DeliverableLookupDeferredError: lookups.Deferred,
+  WAITING_ON_UNREAD_NAMES: "names-unread",
+}))
 
 import { CLOCK_SKEW_MS, MAX_DELETE_RETRIES, retryFailedStorageDeletes, startStorageDeleteRetry } from "../storage-delete-retries.js"
 import {
@@ -844,7 +854,9 @@ describe("retryFailedStorageDeletes", () => {
     })
 
     it.each([
-      ["its lookup is not on this database yet", () => new lookups.Unavailable("file_tokens_named_anywhere is not on this database yet"), 0],
+      ["its lookup is not on this database yet", () => new lookups.Unavailable("file_names_kept is not on this database yet"), 0],
+      // retry_pass_waits_on_deferred: the file names of many rows are still being read.
+      ["it waits for the file names still being read", () => new lookups.Deferred("the file names of 501 rows are not read yet"), 0],
       ["it fails", () => new Error("lookup down"), 1],
     ] as const)("when the check cannot run (%s), those records wait as they are and the other records go on", async (_label, error, errorCount) => {
       const other = row(0, `images/${JOB}-other.png`, null, JOB, RECORDED_AT, "retention")
@@ -863,6 +875,70 @@ describe("retryFailedStorageDeletes", () => {
         warn.mockRestore()
         err.mockRestore()
       }
+    })
+
+    describe("a file the check cannot clear while rows' file names are not read yet (names-unread)", () => {
+      it("waits: not deleted, its record kept, one check counted, and the count logged; never kept for good", async () => {
+        h.state.selectAnswers = [{ data: [recordOf()], error: null }]
+        h.deliverablesStillInUse.mockResolvedValue(new Map([[DELIVERABLE, "names-unread"]]))
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+        try {
+          const result = await retryFailedStorageDeletes()
+
+          expect(h.headR2Object).not.toHaveBeenCalled()
+          expect(h.batchDeleteFromR2).not.toHaveBeenCalled()
+          // Neither dropped (kept for good) nor deleted: its record stays, one check counted on this pass's claim.
+          expect(h.state.deletes).toEqual([])
+          expect(h.state.updates).toHaveLength(1)
+          expect(h.state.updates[0]!).toMatchObject({ key: DELIVERABLE, matchCol: "last_attempt_at" })
+          expect(h.state.updates[0]!.values).toMatchObject({ attempts: 1, last_error: expect.stringMatching(/not read/) })
+          expect(h.state.updates[0]!.values.gave_up_at).toBeUndefined()
+          expect(result).toMatchObject({ retried: 0, released: 0, gaveUp: 0, errors: 0 })
+          // Counts only: how many wait, never which.
+          const lines = warn.mock.calls.map((c) => String(c[0])).filter((m) => /not read yet/.test(m))
+          expect(lines).toHaveLength(1)
+          expect(lines[0]).toMatch(/\b1 deleted job/)
+          expect(lines[0]).not.toContain(DELIVERABLE)
+        } finally {
+          warn.mockRestore()
+        }
+      })
+
+      it("a file still waiting at the cap of checks is given up (it stays in storage), so a row never read cannot grow the work without end", async () => {
+        h.state.selectAnswers = [{ data: [{ ...recordOf(), attempts: MAX_DELETE_RETRIES - 1 }], error: null }]
+        h.deliverablesStillInUse.mockResolvedValue(new Map([[DELIVERABLE, "names-unread"]]))
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+        try {
+          const result = await retryFailedStorageDeletes()
+
+          expect(h.batchDeleteFromR2).not.toHaveBeenCalled()
+          expect(h.state.deletes).toEqual([])
+          expect(h.state.updates[0]!.values).toMatchObject({ attempts: MAX_DELETE_RETRIES, gave_up_at: expect.any(String) })
+          expect(result).toMatchObject({ gaveUp: 1 })
+          expect(warn.mock.calls.some((c) => /given up/.test(String(c[0])))).toBe(true)
+        } finally {
+          warn.mockRestore()
+        }
+      })
+
+      it("only the files the check answers so wait: one named elsewhere is released, one unused is deleted", async () => {
+        const named = `thumbnails/${JOB}-named.png`
+        const unused = `thumbnails/${JOB}-unused.png`
+        h.state.selectAnswers = [{ data: [recordOf(), recordOf(JOB, named), recordOf(JOB, unused)], error: null }]
+        h.deliverablesStillInUse.mockResolvedValue(new Map([[DELIVERABLE, "names-unread"], [named, "named-elsewhere"]]))
+        h.headR2Object.mockResolvedValue({ exists: true, lastModified: new Date("2026-10-01T00:00:00Z") })
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+        try {
+          const result = await retryFailedStorageDeletes()
+
+          expect(h.batchDeleteFromR2).toHaveBeenCalledWith([unused])
+          expect(h.state.deleteFilters.map((d) => d.key).sort()).toEqual([named, unused].sort())
+          expect(h.state.updates.map((u) => u.key)).toEqual([DELIVERABLE])
+          expect(result).toMatchObject({ released: 1, deleted: 1 })
+        } finally {
+          warn.mockRestore()
+        }
+      })
     })
 
     describe("a file its delete left on the list, with whose storage gets its charge back", () => {

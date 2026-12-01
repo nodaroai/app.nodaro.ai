@@ -36,6 +36,7 @@ vi.mock("../../../workers/shared.js", () => ({ refundJobCredits: vi.fn() }))
 import { executeNode } from "../node-executor.js"
 import { buildNodeOutputFromJobData, getPrimaryOutput } from "../output-extractor.js"
 import { collectionReadBody, collectionWriteBody } from "../../../routes/collection-nodes.js"
+import { collectionRecordsDigest } from "@nodaro/shared/nodes"
 
 const COLLECTION_ID = "0f2c3a10-5d0e-4b6a-9c1d-2e3f4a5b6c7d"
 const record = (id: string) => ({
@@ -273,5 +274,38 @@ describe("Read Collection through the orchestrator", () => {
     expect(output.json).toEqual(records)
     expect(output.text).toBe(digest)
     expect(getPrimaryOutput(output, "collection-read", "json")).toBe(JSON.stringify(records))
+  })
+
+  // The route stores the records and the format, never the digest: the run derives it.
+  it("a row that stores no text hands on the digest of its records, in the format it stored", async () => {
+    mocks.row = {
+      status: "completed", credits: 0, input_data: {},
+      output_data: { json: records, count: 2, since: "2026-10-05T08:00:00.000Z", usage: "all", collectionName: "articles", textFormat: "headlines" },
+    }
+    const node: SimpleNode = { id: "read-node", type: "collection-read", data: { collectionId: COLLECTION_ID } }
+    const result = await executeNode(node, {}, [], [node], {}, context())
+    expect(result.output.text).toBe(digest)
+    expect(getPrimaryOutput(result.output, "collection-read", "text")).toBe(digest)
+    expect(getPrimaryOutput(result.output, "collection-read", undefined)).toBe(digest)
+    expect(result.output.listResults).toEqual(records.map((r) => JSON.stringify(r)))
+    const full = buildNodeOutputFromJobData({ ...(mocks.row.output_data as Record<string, unknown>), textFormat: "full" }, "collection-read")
+    expect(full.text).toBe(collectionRecordsDigest(records, "full"))
+  })
+
+  it("a trimmed empty window still settles with empty text (a string), so the text consumers behind it are skipped", async () => {
+    mocks.row = {
+      status: "completed", credits: 0, input_data: {},
+      output_data: { json: [], count: 0, since: "2026-10-05T08:00:00.000Z", usage: "all", collectionName: "articles", textFormat: "full" },
+    }
+    const node: SimpleNode = { id: "read-node", type: "collection-read", data: { collectionId: COLLECTION_ID } }
+    const result = await executeNode(node, {}, [], [node], {}, context())
+    expect(result.output.text).toBe("")
+    expect(getPrimaryOutput(result.output, "collection-read", "text")).toBe("")
+    expect(getPrimaryOutput(result.output, "collection-read", "json")).toBeUndefined()
+  })
+
+  it("an older row keeps the text it stored, even where the digest would now read otherwise", () => {
+    const output = buildNodeOutputFromJobData({ json: records, text: "stored digest", generatedText: "stored digest", count: 2 }, "collection-read")
+    expect(output.text).toBe("stored digest")
   })
 })

@@ -1,7 +1,7 @@
 ---
 node_type: suno-extend
-generated_at: 2026-10-14T00:02:32.532Z
-generated_from: b83a9467d
+generated_at: 2026-11-30T19:42:24.927Z
+generated_from: 9dca9b9df6
 ---
 
 # Suno Extend
@@ -34,7 +34,7 @@ generated_from: b83a9467d
 - `instrumental?: boolean`
 - `personaId?: string`
 - `personaModel?: SunoPersonaModel`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedAudioUrl?: string`
 - `generatedResults?: GeneratedResult[]`

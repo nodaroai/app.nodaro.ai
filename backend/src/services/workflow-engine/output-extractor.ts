@@ -1,7 +1,6 @@
 import { usecaseJobOutput, usecaseSavedNodeOutput } from "./use-case-output.js"
 import {
   collectionRecordHeadline,
-  collectionRecordsDigest,
   siteCaptureNodeOutputs,
   FAN_OUT_EACH_HANDLES,
   isRenderNodeType,
@@ -34,7 +33,7 @@ import { drawnSourceId, isUseCaseNodeType, RECORDED_OUTPUT_LENGTH_NODE_TYPES, sp
  * 2. Node `data` fields (for source nodes like text-prompt, upload-*)
  */
 
-import { deliveredVideoClips } from "@nodaro/render-rules"
+import { collectionReadOutputText, deliveredVideoClips } from "@nodaro/render-rules"
 import type { SimpleNode, SimpleEdge, NodeOutput, NodeExecutionState } from "./types.js"
 import { savedDataAllowed } from "./saved-data.js"
 import {
@@ -1963,7 +1962,8 @@ export function extractSavedNodeOutput(node: SimpleNode): NodeOutput | undefined
   if (type === "collection-read") {
     const records = Array.isArray(data.generatedJson) ? (data.generatedJson as unknown[]) : []
     if (records.length > 0) {
-      const text = typeof data.generatedText === "string" ? data.generatedText : collectionRecordsDigest(records as never)
+      // The saved digest, else the records' in the node's own format — the job row's rule.
+      const text = collectionReadOutputText({ json: records, generatedText: data.generatedText, textFormat: data.textFormat })
       return { json: records, text, listResults: records.map((r) => JSON.stringify(r)) }
     }
     const text = data.generatedText
@@ -2426,12 +2426,16 @@ export function buildNodeOutputFromJobData(
     }
   }
 
-  // Collections: the routes write the records on `json` (one per `listResults`
-  // item for Read Collection; the one record for Save to Collection) and the
-  // digest / headline on text / generatedText (through the generic branch below).
+  // Collections: Read Collection's route writes the records on `json` (one per
+  // `listResults` item) and the digest format; its text is derived from them
+  // (an older row keeps the text it stored — `collectionReadOutputText`).
+  // Save to Collection's writes the one record on `json` and its headline on
+  // text / generatedText (through the generic branch below).
   if (nodeType === "collection-read" && Array.isArray(outputData.json)) {
     output.json = outputData.json
     output.listResults = (outputData.json as unknown[]).map((r) => JSON.stringify(r))
+    const text = collectionReadOutputText(outputData)
+    if (text !== undefined) output.text = text
   }
   // Read Inspiration / Read Competitor: the routes write the posts on `json`
   // (one `listResults` item each, derived here as for Read Collection) and the

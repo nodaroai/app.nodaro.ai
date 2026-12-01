@@ -6,4 +6,4 @@ import { useCase as unit_fixture_case } from "../fixture-case/use-case.js" // un
 
 export const UNIT_USE_CASES: Readonly<Record<string, UnitUseCase>> = Object.assign(Object.create(null), {
   "fixture-case": unit_fixture_case, // unit:fixture-case
-})
+} satisfies Readonly<Record<string, UnitUseCase>>)

@@ -17,6 +17,7 @@ import type {
 } from "@/types/nodes"
 import { useObjectRealtimeSync } from "./use-object-realtime-sync"
 import { tx } from "@/lib/i18n"
+import { isNodeOf } from "@/lib/workflow-node"
 
 /**
  * Object Studio — staged state hook.
@@ -319,6 +320,9 @@ export function useObjectStudio(nodeId: string): ObjectStudioState {
     return saveStaged()
   }, [saveStaged])
 
+  // The live canvas data of this studio's node (a object node).
+  const liveObjectData = isNodeOf(node, "object") ? node.data : undefined
+
   // ---------------------------------------------------------------------
   // Realtime sync (Phase 2 #12 analog)
   // ---------------------------------------------------------------------
@@ -350,7 +354,7 @@ export function useObjectStudio(nodeId: string): ObjectStudioState {
     (row: ObjectRealtimeRow) => {
       const current = stagedRef.current
       if (!current) return
-      const live = node?.data as ObjectNodeData | undefined
+      const live = liveObjectData
       // Re-compute dirty against the current canvas snapshot — not the
       // memoized `isDirty` from render, which may be stale relative to the
       // last setStagedData/updateNodeData round-trip.
@@ -364,7 +368,7 @@ export function useObjectStudio(nodeId: string): ObjectStudioState {
         updateNodeData(nodeId, merged as Record<string, unknown>)
       }
     },
-    [node?.data, nodeId, updateNodeData],
+    [liveObjectData, nodeId, updateNodeData],
   )
   useObjectRealtimeSync(stagedData?.objectDbId || null, handleObjectRealtimeUpdate)
 

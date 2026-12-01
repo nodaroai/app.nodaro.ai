@@ -6,11 +6,14 @@
 import { describe, it, expect, beforeEach } from "vitest"
 import { renderHook, act } from "@testing-library/react"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
+import { nodeOf } from "@/lib/workflow-node"
 import { DEFAULT_OVERLAY_LAYER, type ImageOverlayData } from "@/types/nodes"
 import { useImageOverlayLayers, generatedLayer } from "../use-image-overlay-layers"
 
 function overlayData(): ImageOverlayData {
-  return useWorkflowStore.getState().nodes.find((n) => n.id === "ov")!.data as ImageOverlayData
+  const ov = nodeOf(useWorkflowStore.getState().nodes.find((n) => n.id === "ov"), "image-overlay")
+  if (!ov) throw new Error("no Image Overlay node \"ov\"")
+  return ov.data
 }
 
 describe("useImageOverlayLayers.removeLayer", () => {

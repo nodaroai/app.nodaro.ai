@@ -94,7 +94,6 @@ _Generated from \`IMAGE_REFERENCE_PROMPT_DOCTRINE\` in \`@nodaro/prompts\` — e
 - \`label: string\`
 - \`prompt: string\`
 - \`provider: ImageProvider\`
-- \`model: string\`
 - \`style: string\`
 - \`aspectRatio: string\`
 - \`negativePrompt: string\`
@@ -104,6 +103,7 @@ _Generated from \`IMAGE_REFERENCE_PROMPT_DOCTRINE\` in \`@nodaro/prompts\` — e
 - \`promptPrefix?: string\`
 - \`promptSuffix?: string\`
 - \`providers?: readonly ImageProvider[]\`
+- \`model?: string\`
 - \`resolution?: string\`
 - \`quality?: string\`
 - \`background?: string\`
@@ -136,7 +136,7 @@ _Generated from \`IMAGE_REFERENCE_PROMPT_DOCTRINE\` in \`@nodaro/prompts\` — e
 - \`direction?: DirectionFields\`
 - \`structured?: StructuredPromptFields\`
 - \`extraRefs?: readonly ExtraRef[]\`
-- \`executionStatus?: "idle" | "running" | "completed" | "failed"\`
+- \`executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"\`
 - \`errorMessage?: string\`
 - \`errorHint?: JobErrorHint\`
 - \`errorDetail?: string\`
@@ -233,7 +233,7 @@ exports[`per-node skill file snapshots > generate-music.md auto-gen blocks match
 - \`promptPrefix?: string\`
 - \`promptSuffix?: string\`
 - \`currentJobProgress?: number\`
-- \`executionStatus?: "idle" | "running" | "completed" | "failed"\`
+- \`executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"\`
 - \`errorMessage?: string\`
 - \`generatedAudioUrl?: string\`
 - \`generatedResults?: GeneratedResult[]\`
@@ -319,7 +319,6 @@ exports[`per-node skill file snapshots > generate-video.md auto-gen blocks match
 
 **Required data fields:**
 - \`label: string\`
-- \`model: string\`
 - \`duration: number\`
 - \`fieldMappings: FieldMappings\`
 - \`provider: VideoGenProvider\`
@@ -327,12 +326,13 @@ exports[`per-node skill file snapshots > generate-video.md auto-gen blocks match
 **Optional data fields:**
 - \`promptPrefix?: string\`
 - \`promptSuffix?: string\`
+- \`model?: string\`
 - \`motion?: "subtle" | "moderate" | "dynamic"\`
 - \`motionEnabled?: boolean\`
 - \`prompt?: string\`
 - \`negativePrompt?: string\`
 - \`generateAudio?: boolean\`
-- \`executionStatus?: "idle" | "running" | "completed" | "failed"\`
+- \`executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"\`
 - \`errorMessage?: string\`
 - \`generatedVideoUrl?: string\`
 - \`generatedResults?: GeneratedResult[]\`
@@ -913,19 +913,19 @@ exports[`per-node skill file snapshots > image-to-video.md auto-gen blocks match
 **Required data fields:**
 - \`label: string\`
 - \`provider: ImageToVideoProvider\`
-- \`model: string\`
 - \`duration: number\`
 - \`fieldMappings: FieldMappings\`
 
 **Optional data fields:**
 - \`promptPrefix?: string\`
 - \`promptSuffix?: string\`
+- \`model?: string\`
 - \`motion?: "subtle" | "moderate" | "dynamic"\`
 - \`motionEnabled?: boolean\`
 - \`prompt?: string\`
 - \`negativePrompt?: string\`
 - \`generateAudio?: boolean\`
-- \`executionStatus?: "idle" | "running" | "completed" | "failed"\`
+- \`executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"\`
 - \`errorMessage?: string\`
 - \`generatedVideoUrl?: string\`
 - \`generatedResults?: GeneratedResult[]\`
@@ -1506,7 +1506,7 @@ exports[`per-node skill file snapshots > trim-video.md auto-gen blocks match sna
 - \`keepLastSeconds?: number\`
 - \`smartLoopCutLookback?: number\`
 - \`outputSilentVideo?: boolean\`
-- \`executionStatus?: "idle" | "running" | "completed" | "failed"\`
+- \`executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"\`
 - \`errorMessage?: string\`
 - \`generatedVideoUrl?: string\`
 - \`generatedResults?: readonly GeneratedResult[]\`

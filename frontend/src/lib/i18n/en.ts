@@ -606,7 +606,7 @@ export const en = {
   "header.units.meter": "{unit} left: {left} of {total}",
 
   // ── Auth / login ────────────────────────────────────────────────────────
-  "auth.tagline": "Visual workflows for AI video generation",
+  "auth.tagline": "Visual workflows for AI content creation",
   "auth.signIn": "Sign in",
   "auth.signInToServer": "Sign in to this server",
   "auth.selfHostedBadge": "SELF-HOSTED · {host}",
@@ -632,7 +632,7 @@ export const en = {
   "auth.getStartedFree": "Get started free",
   "auth.pitchPointCanvas": "Connect models on a canvas, from prompt to final cut",
   "auth.pitchPointModels": "The leading image, video and audio models in one place",
-  "auth.pitchPointReuse": "Reuse a workflow, or publish it as an app",
+  "auth.pitchPointAutomate": "Automate workflows and publish straight to your social accounts",
 
   // Welcome credits opt-in (popup + banner on the home tab, Cloud only)
   "welcome.eyebrow": "Welcome to Nodaro",
@@ -8173,27 +8173,8 @@ export const en = {
   "kling3.useMentionHint": "Use @name in the Scene prompt to reference elements:",
   "kling3.mentionExample": "\"Close-up of @hero walking through rain, @hero says 'I never thought I'd see this place again'\"",
   "kling3.runThisNode": "Run This Node ({credits})",
-  // scene-editor-modal.tsx
-  "scene.stepStory": "Story",
-  "scene.titleWithName": "Scene: {name}",
-  "scene.editorTitle": "Scene Editor",
-  "scene.linkedTo": "Linked: {script} / {scene}",
-  "scene.scriptFallback": "Script",
-  "scene.sync": "Sync",
-  "scene.fullPreview": "Full preview",
-  "scene.noImageYet": "No image generated yet",
-  "scene.configurePromptHint": "Configure scene settings to generate a prompt...",
-  "scene.regenerateImage": "Regenerate Image",
-  "scene.generateSceneImage": "Generate Scene Image",
+  // script-preview-modal.tsx
   "scene.generatingProgress": "Generating {current}/{total}...",
-  "scene.generateAllAudio": "Generate All Audio",
-  "scene.generateVideoFromImage": "Generate video from scene image",
-  "scene.generateImageFirst": "Generate an image first (Step 2)",
-  "scene.generatingVideoCap": "Generating Video...",
-  "scene.regenerateVideo": "Regenerate Video",
-  "scene.generateVideo": "Generate Video",
-  "scene.stepOf": "Step {current} of {total}",
-  "scene.videoGenerationFailed": "Video generation failed",
   // scene-graph-preview.tsx
   "scene.transitionFade": "Fade",
   "scene.transitionSlideLeft": "Slide Left",
@@ -12566,6 +12547,7 @@ export const en = {
   "nodeRun.paletteMoodboardNeedsWorkflowRun": "uses one of your palettes or moodboards, which running a single node does not apply yet. Run the workflow to use it — nothing was charged.",
   "nodeRun.noPromptAndNoBoard": "no prompt and no board template selected",
   "nodeRun.noInputImageFound": "no input image found",
+  "nodeRun.taskChainedEditNotUpscale": "{provider} is not an upscale: it edits an earlier Grok Imagine 2 image by its task id, which this node cannot send",
   "nodeRun.connectAVideoToEdit": "Connect a video to edit",
   "nodeRun.startFrameOnlyResolution": "{model} takes a start frame only at {resolution}: no end frame, loop or in-between frames. Choose {fallback}, or remove the end frame and the in-between frames. Nothing was charged.",
   "nodeRun.hdrResolution": "{model} renders HDR at {sizes} only, not {resolution}. Choose {sizes}, or turn HDR off. Nothing was charged.",

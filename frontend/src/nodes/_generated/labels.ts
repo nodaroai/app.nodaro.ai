@@ -28,4 +28,4 @@ export const UNIT_LABELS: Readonly<Record<string, UnitLabels>> = Object.assign(O
   "split-into-layers": unit_split_into_layers, // unit:split-into-layers
   "suno-speech": unit_suno_speech, // unit:suno-speech
   "tighten-episode": unit_tighten_episode, // unit:tighten-episode
-})
+} satisfies Readonly<Record<string, UnitLabels>>)

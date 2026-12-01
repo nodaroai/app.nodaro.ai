@@ -1,7 +1,7 @@
 ---
 node_type: audio-sync
-generated_at: 2026-10-14T00:02:35.294Z
-generated_from: b83a9467d
+generated_at: 2026-11-30T19:42:38.486Z
+generated_from: 9dca9b9df6
 ---
 
 # Audio Sync
@@ -20,7 +20,7 @@ generated_from: b83a9467d
 - `reference?: string`
 - `sourceOrder?: string[]`
 - `fieldMappings?: Record<string, unknown>`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `currentJobId?: string`
 - `currentJobProgress?: number`

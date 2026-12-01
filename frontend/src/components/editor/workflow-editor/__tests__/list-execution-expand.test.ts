@@ -58,7 +58,8 @@ vi.mock("../execution-graph", () => ({
 
 import { executeNodeForList, expandLoopResults } from "../list-execution"
 import type { WorkflowState } from "@/hooks/use-workflow-store"
-import type { GeneratedResult, WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import type { GeneratedResult, SceneNodeType, WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { nodeOf } from "@/test-utils/typed-mocks"
 import { executionContext, retiredNodeType } from "@/test-utils/typed-mocks-workflow-editor"
 
 // ---------------------------------------------------------------------------
@@ -67,14 +68,9 @@ import { executionContext, retiredNodeType } from "@/test-utils/typed-mocks-work
 
 const makeCtx = executionContext
 
-function makeNode(overrides: Partial<WorkflowNode> = {}): WorkflowNode {
-  return {
-    id: "n1",
-    type: "generate-image",
-    position: { x: 0, y: 0 },
-    data: { label: "Gen Image" },
-    ...overrides,
-  }
+/** A node `n1` of `type` (generate-image by default), labelled "Gen Image". */
+function makeNode(type: SceneNodeType = "generate-image"): WorkflowNode {
+  return nodeOf("n1", type, { label: "Gen Image" })
 }
 
 /** The state `expandLoopResults` wrote with its one `setState` call. */
@@ -119,14 +115,10 @@ describe("expandLoopResults — output URL field mapping", () => {
 
   it("sets generatedImageUrl for image node clones", () => {
     mockNodes = [
-      makeNode({
-        id: "n1",
-        type: "generate-image",
-        data: {
-          label: "Img",
-          __listResults: ["img1.png", "img2.png"],
-          __listInputs: ["a", "b"],
-        },
+      nodeOf("n1", "generate-image", {
+        label: "Img",
+        __listResults: ["img1.png", "img2.png"],
+        __listInputs: ["a", "b"],
       }),
     ]
     expandLoopResults()
@@ -140,14 +132,10 @@ describe("expandLoopResults — output URL field mapping", () => {
 
   it("sets generatedVideoUrl for video node clones", () => {
     mockNodes = [
-      makeNode({
-        id: "n1",
-        type: "image-to-video",
-        data: {
-          label: "I2V",
-          __listResults: ["vid1.mp4", "vid2.mp4"],
-          __listInputs: ["", ""],
-        },
+      nodeOf("n1", "image-to-video", {
+        label: "I2V",
+        __listResults: ["vid1.mp4", "vid2.mp4"],
+        __listInputs: ["", ""],
       }),
     ]
     expandLoopResults()
@@ -159,14 +147,10 @@ describe("expandLoopResults — output URL field mapping", () => {
 
   it("sets generatedAudioUrl for audio node clones", () => {
     mockNodes = [
-      makeNode({
-        id: "n1",
-        type: "text-to-speech",
-        data: {
-          label: "TTS",
-          __listResults: ["audio1.mp3", "audio2.mp3"],
-          __listInputs: ["hello", "world"],
-        },
+      nodeOf("n1", "text-to-speech", {
+        label: "TTS",
+        __listResults: ["audio1.mp3", "audio2.mp3"],
+        __listInputs: ["hello", "world"],
       }),
     ]
     expandLoopResults()
@@ -194,14 +178,10 @@ describe("expandLoopResults — output URL field mapping", () => {
     for (const vType of videoTypes) {
       mockSetState.mockReset()
       mockNodes = [
-        makeNode({
-          id: "n1",
-          type: vType,
-          data: {
-            label: vType,
-            __listResults: ["v1.mp4", "v2.mp4"],
-            __listInputs: ["", ""],
-          },
+        nodeOf("n1", vType, {
+          label: vType,
+          __listResults: ["v1.mp4", "v2.mp4"],
+          __listInputs: ["", ""],
         }),
       ]
       mockEdges = []
@@ -228,14 +208,10 @@ describe("expandLoopResults — output URL field mapping", () => {
     for (const aType of audioTypes) {
       mockSetState.mockReset()
       mockNodes = [
-        makeNode({
-          id: "n1",
-          type: aType,
-          data: {
-            label: aType,
-            __listResults: ["a1.mp3", "a2.mp3"],
-            __listInputs: ["", ""],
-          },
+        nodeOf("n1", aType, {
+          label: aType,
+          __listResults: ["a1.mp3", "a2.mp3"],
+          __listInputs: ["", ""],
         }),
       ]
       mockEdges = []
@@ -262,14 +238,10 @@ describe("expandLoopResults — clone data integrity", () => {
 
   it("populates generatedResults array with url, timestamp, and jobId", () => {
     mockNodes = [
-      makeNode({
-        id: "n1",
-        type: "generate-image",
-        data: {
-          label: "Gen",
-          __listResults: ["url1.png", "url2.png"],
-          __listInputs: ["a", "b"],
-        },
+      nodeOf("n1", "generate-image", {
+        label: "Gen",
+        __listResults: ["url1.png", "url2.png"],
+        __listInputs: ["a", "b"],
       }),
     ]
     expandLoopResults()
@@ -284,16 +256,12 @@ describe("expandLoopResults — clone data integrity", () => {
 
   it("removes list metadata from clone data", () => {
     mockNodes = [
-      makeNode({
-        id: "n1",
-        type: "generate-image",
-        data: {
-          label: "Gen",
-          __listResults: ["url1.png", "url2.png"],
-          __listInputs: ["a", "b"],
-          __listTotal: 2,
-          __listCompleted: 2,
-        },
+      nodeOf("n1", "generate-image", {
+        label: "Gen",
+        __listResults: ["url1.png", "url2.png"],
+        __listInputs: ["a", "b"],
+        __listTotal: 2,
+        __listCompleted: 2,
       }),
     ]
     expandLoopResults()
@@ -307,14 +275,10 @@ describe("expandLoopResults — clone data integrity", () => {
 
   it("sets prompt from non-URL input text", () => {
     mockNodes = [
-      makeNode({
-        id: "n1",
-        type: "generate-image",
-        data: {
-          label: "Gen",
-          __listResults: ["url1.png", "url2.png"],
-          __listInputs: ["a cat in space", "a dog on mars"],
-        },
+      nodeOf("n1", "generate-image", {
+        label: "Gen",
+        __listResults: ["url1.png", "url2.png"],
+        __listInputs: ["a cat in space", "a dog on mars"],
       }),
     ]
     expandLoopResults()
@@ -327,17 +291,13 @@ describe("expandLoopResults — clone data integrity", () => {
 
   it("does not set prompt for URL-like inputs", () => {
     mockNodes = [
-      makeNode({
-        id: "n1",
-        type: "image-to-video",
-        data: {
-          label: "I2V",
-          __listResults: ["vid1.mp4", "vid2.mp4"],
-          __listInputs: [
-            "https://example.com/img1.png",
-            "https://example.com/img2.png",
-          ],
-        },
+      nodeOf("n1", "image-to-video", {
+        label: "I2V",
+        __listResults: ["vid1.mp4", "vid2.mp4"],
+        __listInputs: [
+          "https://example.com/img1.png",
+          "https://example.com/img2.png",
+        ],
       }),
     ]
     expandLoopResults()
@@ -348,14 +308,10 @@ describe("expandLoopResults — clone data integrity", () => {
 
   it("marks isDirty true on setState", () => {
     mockNodes = [
-      makeNode({
-        id: "n1",
-        type: "generate-image",
-        data: {
-          label: "Gen",
-          __listResults: ["a", "b"],
-          __listInputs: ["x", "y"],
-        },
+      nodeOf("n1", "generate-image", {
+        label: "Gen",
+        __listResults: ["a", "b"],
+        __listInputs: ["x", "y"],
       }),
     ]
     expandLoopResults()
@@ -379,23 +335,15 @@ describe("expandLoopResults — fan-out edges from list source", () => {
 
   it("creates fan-out edges from non-cloneable source to each clone", () => {
     mockNodes = [
-      makeNode({
-        id: "list1",
-        type: "list",
-        data: {
-          label: "Table",
-          __listResults: ["a", "b", "c"],
-          __listInputs: ["x", "y", "z"],
-        },
+      nodeOf("list1", "list", {
+        label: "Table",
+        __listResults: ["a", "b", "c"],
+        __listInputs: ["x", "y", "z"],
       }),
-      makeNode({
-        id: "n2",
-        type: "generate-image",
-        data: {
-          label: "Gen",
-          __listResults: ["img1", "img2", "img3"],
-          __listInputs: ["p1", "p2", "p3"],
-        },
+      nodeOf("n2", "generate-image", {
+        label: "Gen",
+        __listResults: ["img1", "img2", "img3"],
+        __listInputs: ["p1", "p2", "p3"],
       }),
     ]
     mockEdges = [{ id: "e1", source: "list1", target: "n2" }]
@@ -415,20 +363,12 @@ describe("expandLoopResults — fan-out edges from list source", () => {
   it("does not create clone edges when source is cloneable but target is not", () => {
     // Edge from cloneable -> non-cloneable: no clone edges created
     mockNodes = [
-      makeNode({
-        id: "n1",
-        type: "generate-image",
-        data: {
-          label: "Gen",
-          __listResults: ["img1", "img2"],
-          __listInputs: ["a", "b"],
-        },
+      nodeOf("n1", "generate-image", {
+        label: "Gen",
+        __listResults: ["img1", "img2"],
+        __listInputs: ["a", "b"],
       }),
-      makeNode({
-        id: "out1",
-        type: "preview",
-        data: { label: "Output" },
-      }),
+      nodeOf("out1", "preview", { label: "Output" }),
     ]
     mockEdges = [{ id: "e1", source: "n1", target: "out1" }]
 
@@ -456,32 +396,20 @@ describe("expandLoopResults — multi-node pipeline chains", () => {
   it("walks downstream chain and clones all pipeline nodes", () => {
     // Chain: n1 (generate-image) -> n2 (image-to-video) -> n3 (video-upscale)
     mockNodes = [
-      makeNode({
-        id: "n1",
-        type: "generate-image",
-        data: {
-          label: "Gen",
-          __listResults: ["img1", "img2"],
-          __listInputs: ["a", "b"],
-        },
+      nodeOf("n1", "generate-image", {
+        label: "Gen",
+        __listResults: ["img1", "img2"],
+        __listInputs: ["a", "b"],
       }),
-      makeNode({
-        id: "n2",
-        type: "image-to-video",
-        data: {
-          label: "I2V",
-          __listResults: ["vid1", "vid2"],
-          __listInputs: ["", ""],
-        },
+      nodeOf("n2", "image-to-video", {
+        label: "I2V",
+        __listResults: ["vid1", "vid2"],
+        __listInputs: ["", ""],
       }),
-      makeNode({
-        id: "n3",
-        type: "video-upscale",
-        data: {
-          label: "Upscale",
-          __listResults: ["up1", "up2"],
-          __listInputs: ["", ""],
-        },
+      nodeOf("n3", "video-upscale", {
+        label: "Upscale",
+        __listResults: ["up1", "up2"],
+        __listInputs: ["", ""],
       }),
     ]
     mockEdges = [
@@ -522,23 +450,15 @@ describe("expandLoopResults — multi-node pipeline chains", () => {
 
   it("preserves original edges in addition to cloned edges", () => {
     mockNodes = [
-      makeNode({
-        id: "n1",
-        type: "generate-image",
-        data: {
-          label: "Gen",
-          __listResults: ["a", "b"],
-          __listInputs: ["x", "y"],
-        },
+      nodeOf("n1", "generate-image", {
+        label: "Gen",
+        __listResults: ["a", "b"],
+        __listInputs: ["x", "y"],
       }),
-      makeNode({
-        id: "n2",
-        type: "image-to-video",
-        data: {
-          label: "I2V",
-          __listResults: ["v1", "v2"],
-          __listInputs: ["", ""],
-        },
+      nodeOf("n2", "image-to-video", {
+        label: "I2V",
+        __listResults: ["v1", "v2"],
+        __listInputs: ["", ""],
       }),
     ]
     mockEdges = [{ id: "e1", source: "n1", target: "n2" }]
@@ -562,18 +482,14 @@ describe("expandLoopResults — multi-node pipeline chains", () => {
 describe("executeNodeForList — ai-writer output handling", () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockNodes = [makeNode({ id: "n1", type: retiredNodeType("ai-writer") })]
+    mockNodes = [makeNode(retiredNodeType("ai-writer"))]
     mockEdges = []
   })
 
   it("captures result from executeNode return value for ai-writer nodes", () => {
     // executeNode now returns the output string directly
     mockExecuteNode.mockResolvedValue("Written output")
-    const nodeWithText = makeNode({
-      id: "n1",
-      type: retiredNodeType("ai-writer"),
-      data: { label: "Writer" },
-    })
+    const nodeWithText = nodeOf("n1", retiredNodeType("ai-writer"), { label: "Writer" })
     mockNodes = [nodeWithText]
 
     return executeNodeForList(
@@ -601,7 +517,7 @@ describe("executeNodeForList — node not found", () => {
 
   it("cancels remaining when freshNode is not found", async () => {
     // Start with node present, then remove it
-    const node = makeNode({ id: "n1" })
+    const node = makeNode()
     mockNodes = [node]
 
     let callCount = 0
@@ -623,7 +539,7 @@ describe("executeNodeForList — node not found", () => {
   })
 
   it("records empty string for failed iterations", async () => {
-    const node = makeNode({ id: "n1" })
+    const node = makeNode()
     mockNodes = [node]
 
     // Return value on success, then remove node to cause failure
@@ -659,23 +575,15 @@ describe("expandLoopResults — list source type exclusions", () => {
 
   it("does not clone split-text nodes but clones their downstream targets", () => {
     mockNodes = [
-      makeNode({
-        id: "split1",
-        type: "split-text",
-        data: {
-          label: "Split",
-          __listResults: ["a", "b"],
-          __listInputs: ["x", "y"],
-        },
+      nodeOf("split1", "split-text", {
+        label: "Split",
+        __listResults: ["a", "b"],
+        __listInputs: ["x", "y"],
       }),
-      makeNode({
-        id: "n2",
-        type: "generate-image",
-        data: {
-          label: "Gen",
-          __listResults: ["img1", "img2"],
-          __listInputs: ["a", "b"],
-        },
+      nodeOf("n2", "generate-image", {
+        label: "Gen",
+        __listResults: ["img1", "img2"],
+        __listInputs: ["a", "b"],
       }),
     ]
     mockEdges = [{ id: "e1", source: "split1", target: "n2" }]

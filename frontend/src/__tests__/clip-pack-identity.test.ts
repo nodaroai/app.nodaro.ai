@@ -21,6 +21,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { describe, it, expect } from "vitest"
+import { patchNodeData } from "@/lib/workflow-node"
 import type { ReactElement } from "react"
 import type { LocaleId } from "@nodaro/shared/i18n"
 import { NODE_DEFINITIONS, type WorkflowEdge, type WorkflowNode } from "@/types/nodes"
@@ -200,7 +201,7 @@ function lockGraphScenarios() {
   // An edit of a remembered setting while audio is wired: the memory takes it, the setting stays forced.
   const edited = usecaseAudioLockGraph(
     drawn, [edge("au", "audio", "cp", "media")],
-    drawn.map((n) => (n.id === "cp" ? { ...n, data: { ...n.data, framing: { aspect: "1:1", layout: "grid" } } } as WorkflowNode : n)),
+    drawn.map((n): WorkflowNode => (n.id === "cp" ? patchNodeData(n, { framing: { aspect: "1:1", layout: "grid" } }) : n)),
     [edge("au", "audio", "cp", "media")],
   )
   return {

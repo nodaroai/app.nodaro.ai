@@ -1,7 +1,7 @@
 ---
 node_type: character
-generated_at: 2026-11-13T15:30:36.002Z
-generated_from: 68f8354cd8
+generated_at: 2026-11-30T19:42:48.634Z
+generated_from: 9dca9b9df6
 ---
 
 # Character
@@ -25,7 +25,7 @@ generated_from: 68f8354cd8
 - `characterSheet: CharacterSheet | null`
 - `projectId: string`
 - `createdAt: string`
-- `executionStatus: "idle" | "running" | "completed" | "failed"`
+- `executionStatus: "idle" | "pending" | "running" | "completed" | "failed"`
 - `generatedResults: GeneratedResult[]`
 - `activeResultIndex: number`
 - `fieldMappings: FieldMappings`

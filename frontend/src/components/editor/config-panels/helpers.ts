@@ -1,5 +1,6 @@
 // @registry-lookup getModelIdentifier asks the one node type it prices for its unit price id (unitCreditIdOf(node.type, data))
 import type { WorkflowNode, WorkflowEdge, FieldMappings, ProbedVideoInfo } from "@/types/nodes"
+import { savedNodeType } from "@/lib/workflow-node"
 import type { SourceNodeInfo } from "./types"
 import { unitCreditIdOf, wiredInputsOf } from "@/lib/unit-price-ids"
 import { DEFAULT_TRANSCRIBE_NODE_PROVIDER, isSeedanceVideoEditProvider, videoToVideoProviderOf, isCatalogExtendProvider, isGrokExtendProvider, canonicalVideoProvider, applyDefaultVideoSelection, MUSIC_CREDIT_ID, dialogueProviderOf, sunoSeparateCreditId, NODARO_VIDEO_UPSCALE_PROVIDER } from "@nodaro/shared/models"
@@ -224,7 +225,7 @@ export function getConnectedSources(
       id: drawnSourceId(edge),
       ...(source.id !== drawnSourceId(edge) ? { originId: source.id } : {}),
       type: source.type as string,
-      label: (d.label as string) ?? source.type ?? source.id,
+      label: (d.label as string) ?? savedNodeType(source) ?? source.id,
       value: extractDisplayValue(d, source.type as string),
       providerCategory: source.type === "provider" ? (d.category as string) : undefined,
       sourceHandle: edge.sourceHandle ?? undefined,

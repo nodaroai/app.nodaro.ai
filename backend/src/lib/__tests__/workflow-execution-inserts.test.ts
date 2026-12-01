@@ -119,6 +119,8 @@ const TABLE_NAME_ELSEWHERE: Record<string, readonly string[]> = {
   // The table whose lane columns are known missing in this process (the tolerant-column flag, a label); the
   // queries beside it are written in place (an update of `lane_wait_ms` only, and a select).
   "lib/concurrency-lanes/execution-wait.ts": ["persistRunLaneWait", "readRunRow"],
+  // The places whose file names the filler records, handed to the database's filler functions as a value (no query of the table).
+  "lib/stored-file-names/settings.ts": ["<top>"],
 }
 
 /** The lane literals a `trigger_type` value can be, or `null` when it is not spelled out. */

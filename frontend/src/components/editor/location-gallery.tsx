@@ -8,7 +8,6 @@ const LocationStudioModal = lazy(() => import("./location-studio/location-studio
 import { type DbLocation } from "@/lib/api"
 import { useAuth } from "@/hooks/use-auth"
 import { useLocations } from "@/hooks/queries/use-assets-queries"
-import type { LocationNodeData } from "@/types/nodes"
 import { useT } from "@/lib/i18n"
 
 export function LocationGalleryButton() {
@@ -30,7 +29,7 @@ export function LocationGalleryButton() {
     (dbId: string): string | null => {
       for (const node of nodes) {
         if (node.type !== "location") continue
-        const d = node.data as LocationNodeData
+        const d = node.data
         if (d.locationDbId === dbId) {
           return node.id
         }

@@ -1,7 +1,7 @@
 ---
 node_type: edit-video-pro
-generated_at: 2026-10-14T00:02:31.654Z
-generated_from: b83a9467d
+generated_at: 2026-11-30T19:42:21.236Z
+generated_from: 9dca9b9df6
 ---
 
 # Edit Video Pro
@@ -26,7 +26,7 @@ generated_from: b83a9467d
 - `sourceDurationSec?: number`
 - `referenceImageUrls?: string[]`
 - `fieldMappings?: FieldMappings`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedVideoUrl?: string`
 - `generatedResults?: GeneratedResult[]`

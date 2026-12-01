@@ -1,7 +1,7 @@
 ---
 node_type: gif-to-video
-generated_at: 2026-10-24T23:37:39.524Z
-generated_from: db68a9ee4
+generated_at: 2026-11-30T19:42:43.560Z
+generated_from: 9dca9b9df6
 ---
 
 # Gif to Video
@@ -25,7 +25,7 @@ generated_from: db68a9ee4
 - `currentJobProgress?: number`
 - `gifUrl?: string`
 - `assetId?: string`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedVideoUrl?: string`
 - `generatedResults?: readonly GeneratedResult[]`

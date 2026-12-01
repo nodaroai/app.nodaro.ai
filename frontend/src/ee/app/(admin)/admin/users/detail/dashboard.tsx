@@ -5,7 +5,7 @@ import { useAdminBlocks } from "@/ee/hooks/queries/use-admin-access"
 import { JourneyPanel, sameDeviceCount } from "@/ee/components/admin/journey/journey-panel"
 import { useUserJourney } from "@/ee/components/admin/journey/api"
 import { useFirstTouches } from "@/ee/components/admin/journey/source-api"
-import { clarityRecordingsUrl } from "@/ee/components/admin/journey/format"
+import { clarityRecordingsUrl, clarityVisitRecordingUrl } from "@/ee/components/admin/journey/format"
 import { useUsersLinkage } from "@/ee/components/admin/users-linkage/use-users-linkage"
 import "@/ee/components/admin/users-linkage/users-linkage.css"
 import { hasCredits } from "@/lib/edition"
@@ -145,7 +145,7 @@ export function UserDashboard({ user, payerMode, currentUserRole, currentUserId,
         onClose={() => setComposerTemplate(null)}
       />
       {showMoney && <ProfitSection userId={user.id} />}
-      <VisitsSection userId={user.id} jobsPath={jobsPath} recordingsUrl={recordingsUrl} />
+      <VisitsSection userId={user.id} jobsPath={jobsPath} recordingUrlFor={(visit) => clarityVisitRecordingUrl(CLARITY_PROJECT_ID, user.id, visit)} />
       <SignalsBlock linkage={linkage} onShowOnMap={showOnMap} />
       <div className="rounded-xl border-2 border-purple-500/60">
         <JourneyPanel userId={user.id} email={user.email} linkage={linkage?.mark ?? null} onShowOnMap={showOnMap ? () => showOnMap() : undefined} />

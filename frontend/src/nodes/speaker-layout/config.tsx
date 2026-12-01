@@ -55,8 +55,7 @@ const resolved = (data: SpeakerLayoutData) => resolveSpeakerLayoutSettings(data 
  * (`usecaseRecordingsProblem`) — only to a viewer who may use Speaker Map;
  * any other viewer is told their run reads the first recording only.
  */
-export function ConfigPanel({ data: raw, onUpdate, nodeId, nodes, edges, sources = [] }: ConfigProps<never> & { readonly kit: UnitConfigKit; readonly nodeId: string }) {
-  const data = raw as unknown as SpeakerLayoutData
+export function ConfigPanel({ data, onUpdate, nodeId, nodes, edges, sources = [] }: ConfigProps<SpeakerLayoutData> & { readonly kit: UnitConfigKit; readonly nodeId: string }) {
   const t = useT()
   const viewer = useUseCaseMulticamViewer()
   // The recordings the type reads (in the node's order), and a Master audio that is not one of them.

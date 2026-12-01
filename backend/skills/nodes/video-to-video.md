@@ -1,7 +1,7 @@
 ---
 node_type: video-to-video
-generated_at: 2026-11-25T14:26:59.424Z
-generated_from: 9b2406d57f
+generated_at: 2026-11-30T22:28:23.967Z
+generated_from: 2ebd108060
 ---
 
 # Video to Video
@@ -16,13 +16,13 @@ generated_from: 9b2406d57f
 **Required data fields:**
 - `label: string`
 - `prompt: string`
-- `provider: VideoToVideoNodeProvider`
 - `duration: number`
 - `fieldMappings: FieldMappings`
 
 **Optional data fields:**
 - `promptPrefix?: string`
 - `promptSuffix?: string`
+- `provider?: VideoToVideoNodeProvider`
 - `negativePrompt?: string`
 - `v2vDuration?: "5" | "10"`
 - `v2vResolution?: "480p" | "720p" | "1080p" | "4k"`
@@ -35,7 +35,7 @@ generated_from: 9b2406d57f
 - `promptExtend?: boolean`
 - `aspectRatio?: string`
 - `seed?: number`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedVideoUrl?: string`
 - `generatedResults?: GeneratedResult[]`

@@ -1,7 +1,7 @@
 ---
 node_type: episode-trailer
-generated_at: 2026-10-20T01:07:55.000Z
-generated_from: 4aeff0392
+generated_at: 2026-11-30T19:42:30.737Z
+generated_from: 9dca9b9df6
 ---
 
 # Trailer
@@ -36,7 +36,7 @@ generated_from: 4aeff0392
 - `activeResultIndex?: number`
 - `failedFormats?: readonly string[]`
 - `useCaseCameras?: UseCaseCamerasReport`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `currentJobProgress?: number`
 

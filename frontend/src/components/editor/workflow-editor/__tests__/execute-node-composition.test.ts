@@ -19,8 +19,6 @@ const mockCollectMediaAssets = vi.fn()
 const mockBuildAutoComposition = vi.fn()
 const mockCollectAncestorRefs = vi.fn()
 const mockRunImageGeneration = vi.fn()
-const mockRunEditImage = vi.fn()
-const mockRunImageToImage = vi.fn()
 const mockRunVideoGeneration = vi.fn()
 const mockRunVideoToVideoGeneration = vi.fn()
 const mockRunTextToVideoGeneration = vi.fn()
@@ -199,8 +197,6 @@ vi.mock("../poll-job", () => ({
 vi.mock("../node-executors", () => ({
   runImageGeneration: (...args: unknown[]) =>
     mockRunImageGeneration(...args),
-  runEditImage: (...args: unknown[]) => mockRunEditImage(...args),
-  runImageToImage: (...args: unknown[]) => mockRunImageToImage(...args),
   runVideoGeneration: (...args: unknown[]) =>
     mockRunVideoGeneration(...args),
   runVideoToVideoGeneration: (...args: unknown[]) =>
@@ -248,7 +244,7 @@ import { executeNode } from "../execute-node"
 import { downloadYouTubeAudio } from "@/lib/api"
 import { DEFAULT_TRANSCRIBE_NODE_PROVIDER } from "@nodaro/shared/models"
 import type { CharacterDefinition, SceneNodeType, WorkflowEdge, WorkflowNode } from "@/types/nodes"
-import { workflowNode } from "@/test-utils/typed-mocks"
+import { nodeOf, workflowNode } from "@/test-utils/typed-mocks"
 import { executionContext } from "@/test-utils/typed-mocks-workflow-editor"
 
 // ---------------------------------------------------------------------------
@@ -304,12 +300,7 @@ describe("after-effects", () => {
   })
 
   it("calls generateAfterEffects then updates node data on success", async () => {
-    const sourceNode: WorkflowNode = {
-      id: "vid1",
-      type: "image-to-video",
-      position: { x: 0, y: 0 },
-      data: { label: "Video" },
-    }
+    const sourceNode: WorkflowNode = nodeOf("vid1", "image-to-video", { label: "Video" })
     mockNodes = [
       makeNode("after-effects", {
         effectPrompt: "add film grain",
@@ -393,12 +384,7 @@ describe("lottie-overlay", () => {
   })
 
   it("calls generateLottieOverlay and updates node on success", async () => {
-    const sourceNode: WorkflowNode = {
-      id: "vid1",
-      type: "image-to-video",
-      position: { x: 0, y: 0 },
-      data: { label: "Video" },
-    }
+    const sourceNode: WorkflowNode = nodeOf("vid1", "image-to-video", { label: "Video" })
     mockNodes = [
       makeNode("lottie-overlay", {
         overlayPrompt: "add sparkles",
@@ -562,12 +548,7 @@ describe("3d-title", () => {
   })
 
   it("resolves background media from connected node", async () => {
-    const bgNode: WorkflowNode = {
-      id: "bg1",
-      type: "generate-image",
-      position: { x: 0, y: 0 },
-      data: { label: "BG" },
-    }
+    const bgNode: WorkflowNode = nodeOf("bg1", "generate-image", { label: "BG" })
     mockNodes = [
       makeNode("3d-title", {
         titlePrompt: "Title",

@@ -1,7 +1,7 @@
 ---
 node_type: remove-background
-generated_at: 2026-10-14T06:31:29.729Z
-generated_from: 0c2e65dcc
+generated_at: 2026-11-30T19:42:19.928Z
+generated_from: 9dca9b9df6
 ---
 
 # Remove Background
@@ -18,7 +18,7 @@ generated_from: 0c2e65dcc
 - `fieldMappings: FieldMappings`
 
 **Optional data fields:**
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedImageUrl?: string`
 - `generatedResults?: GeneratedResult[]`

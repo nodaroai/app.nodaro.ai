@@ -1,7 +1,7 @@
 ---
 node_type: llm-chat
-generated_at: 2026-11-13T15:03:27.382Z
-generated_from: dbc1e0419f
+generated_at: 2026-11-30T19:42:51.034Z
+generated_from: 9dca9b9df6
 ---
 
 # LLM Chat
@@ -31,7 +31,7 @@ generated_from: dbc1e0419f
 - `templateId?: string`
 - `generatedItems?: string[]`
 - `createdNodeIds?: string[]`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedText?: string`
 - `generatedResults?: Array<{ text: string; jobId?: string; timestamp?: string; systemPrompt?: string; userPrompt?: string; listValue?: string; runId?: string; model?: string; templateId?: string }>`

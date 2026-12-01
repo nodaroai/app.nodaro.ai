@@ -132,7 +132,7 @@ export function typesTs(o) {
     "  [key: string]: unknown",
     "  label: string",
     "  fieldMappings: FieldMappings",
-    '  executionStatus?: "idle" | "running" | "completed" | "failed"',
+    '  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"',
     "  errorMessage?: string",
     ...(o.kind === "worker" || useCase ? ["  currentJobProgress?: number"] : []),
     ...fields,
@@ -315,39 +315,40 @@ export function configTsx(o) {
       'import type { UnitConfigPanel } from "../exec-kit"',
       `import type { ${dataInterfaceName(o.type)} } from "./types"`,
       "",
-      `function ${pascalCase(o.type)}Config({ data, onUpdate }: ConfigProps<never>) {`,
-      `  const nodeData: ${dataInterfaceName(o.type)} = data`,
+      `function ${pascalCase(o.type)}Config({ data, onUpdate }: ConfigProps<${dataInterfaceName(o.type)}>) {`,
       "  return (",
       "    <textarea",
       '      className="w-full min-h-24 rounded-md border bg-background p-2 text-sm"',
-      "      value={nodeData.text}",
+      "      value={data.text}",
       "      onChange={(e) => onUpdate({ text: e.target.value })}",
       "    />",
       "  )",
       "}",
       "",
-      `export const ConfigPanel: UnitConfigPanel = ${pascalCase(o.type)}Config`,
+      `export const ConfigPanel: UnitConfigPanel<${dataInterfaceName(o.type)}> = ${pascalCase(o.type)}Config`,
       "",
     ].join("\n")
   }
   if (o.kind === "use-case") {
     return [
       'import type { UnitConfigPanel } from "../exec-kit"',
+      `import type { ${dataInterfaceName(o.type)} } from "./types"`,
       "",
       "// No settings yet: add the node's own here (planTier, instructions … — what",
       "// use-case.ts's body accepts), written with onUpdate. `nodeId` is the node the",
       "// panel shows: a use-case panel reads its run (review, Continue) by it.",
-      "export const ConfigPanel: UnitConfigPanel = ({ nodeId }) => <div data-node-id={nodeId} />",
+      `export const ConfigPanel: UnitConfigPanel<${dataInterfaceName(o.type)}> = ({ nodeId }) => <div data-node-id={nodeId} />`,
       "",
     ].join("\n")
   }
   return [
     'import type { UnitConfigPanel } from "../exec-kit"',
+    `import type { ${dataInterfaceName(o.type)} } from "./types"`,
     "",
     "// No settings yet. A provider-aware dropdown added here needs the fail-safe",
     "// useEffect([currentProvider]) that snaps a stale value to a valid option",
     "// (root CLAUDE.md, Provider Enum Sync step 12b).",
-    "export const ConfigPanel: UnitConfigPanel = () => null",
+    `export const ConfigPanel: UnitConfigPanel<${dataInterfaceName(o.type)}> = () => null`,
     "",
   ].join("\n")
 }

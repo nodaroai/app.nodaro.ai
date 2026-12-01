@@ -93,6 +93,9 @@ import { videoQueue } from "../lib/queue.js"
 import { supabase } from "../lib/supabase.js"
 import { reserveCreditsForJob } from "../middleware/credit-guard.js"
 import { buildPayload } from "../services/workflow-engine/payload-builder.js"
+import { migrateLegacyNodeType } from "../services/workflow-engine/normalize-node-types.js"
+// A saved retired node type (image-to-image) is quoted as saved, and run as the node it loads as:
+// every engine entry runs `migrateLegacyNodeType` first (orchestrator, sub-workflow), so the build reads the migrated node.
 import type { ResolvedInputs, SimpleNode } from "../services/workflow-engine/types.js"
 import { imageAIHandlers } from "../workers/handlers/image-ai.js"
 import { useProviderSafetySettings } from "../lib/provider-safety.js"
@@ -190,7 +193,7 @@ async function routeCase(c: (typeof ROUTE_CASES)[number]) {
 
 async function workflowCase(c: (typeof WORKFLOW_CASES)[number]) {
   const node = { id: `${c.type}-1`, type: c.type, data: { label: "Edit", provider: "flux-fill", ...c.data } } as SimpleNode
-  const built = buildPayload(node, "job-1", { ...c.inputs } as ResolvedInputs, "usage-1", {
+  const built = buildPayload(migrateLegacyNodeType(node), "job-1", { ...c.inputs } as ResolvedInputs, "usage-1", {
     nodes: [node],
     edges: [],
     nodeStates: {},

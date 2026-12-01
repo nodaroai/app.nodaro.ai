@@ -1,7 +1,7 @@
 ---
 node_type: generate-image
-generated_at: 2026-11-22T18:08:33.950Z
-generated_from: d1f3451e1d
+generated_at: 2026-11-30T22:28:21.336Z
+generated_from: 2ebd108060
 ---
 
 # generate-image
@@ -17,7 +17,6 @@ generated_from: d1f3451e1d
 - `label: string`
 - `prompt: string`
 - `provider: ImageProvider`
-- `model: string`
 - `style: string`
 - `aspectRatio: string`
 - `negativePrompt: string`
@@ -27,6 +26,7 @@ generated_from: d1f3451e1d
 - `promptPrefix?: string`
 - `promptSuffix?: string`
 - `providers?: readonly ImageProvider[]`
+- `model?: string`
 - `resolution?: string`
 - `quality?: string`
 - `background?: string`
@@ -59,7 +59,7 @@ generated_from: d1f3451e1d
 - `direction?: DirectionFields`
 - `structured?: StructuredPromptFields`
 - `extraRefs?: readonly ExtraRef[]`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `errorHint?: JobErrorHint`
 - `errorDetail?: string`

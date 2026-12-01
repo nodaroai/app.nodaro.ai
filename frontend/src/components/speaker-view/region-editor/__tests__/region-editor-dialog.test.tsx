@@ -3,6 +3,7 @@
  * a two-speaker wide shot plus a close-up, opened from a Speaker View node.
  */
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest"
+import { patchNodeData } from "@/lib/workflow-node"
 import { render, screen, cleanup, fireEvent, act, within } from "@testing-library/react"
 import { RegionEditorDialog } from "../region-editor-dialog"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
@@ -384,7 +385,7 @@ describe("RegionEditorDialog — the frame (SV9 a + d)", () => {
   it("names no container when the camera's URL has no extension", () => {
     seed({}, { edl: { ...EDL, sources: EDL.sources.map((x) => (x.id === "wide" ? { ...x, url: "https://cdn/wide?sig=a.b" } : x)) } })
     useWorkflowStore.setState({
-      nodes: useWorkflowStore.getState().nodes.map((n) => (n.id === "upW" ? { ...n, data: { ...n.data, url: "https://cdn/wide?sig=a.b" } } : n)),
+      nodes: useWorkflowStore.getState().nodes.map((n): WorkflowNode => (n.id === "upW" ? patchNodeData(n, { url: "https://cdn/wide?sig=a.b" }) : n)),
     } as never)
     open()
     act(() => { fireEvent.error(document.querySelector("video")!) })
@@ -495,7 +496,7 @@ describe("RegionEditorDialog — face tracks", () => {
     seed()
     const state = useWorkflowStore.getState()
     // Camera Switch's renamed transcript carries its raw → display map.
-    const renamed = state.nodes.map((n) => (n.id === "cs" ? { ...n, data: { ...n.data, generatedJson: { edl: EDL, transcript: { ...TRANSCRIPT, speakerNames: { speaker_0: "Host", speaker_1: "Guest" } } } } } : n))
+    const renamed = state.nodes.map((n): WorkflowNode => (n.id === "cs" ? patchNodeData(n, { generatedJson: { edl: EDL, transcript: { ...TRANSCRIPT, speakerNames: { speaker_0: "Host", speaker_1: "Guest" } } } }) : n))
     useWorkflowStore.setState({
       nodes: [...renamed, { id: "sf", type: "speaker-frames", position: { x: 0, y: 0 }, data: { label: "Speaker Frames", fieldMappings: {}, generatedJson: descriptor, ...(assignments ? { trackAssignments: assignments } : {}) } }],
       edges: [...state.edges, { id: "e3", source: "sf", sourceHandle: "tracks", target: "sv", targetHandle: "tracks" }],
@@ -527,8 +528,8 @@ describe("RegionEditorDialog — face tracks", () => {
 
   it("shows a stored correction under today's name after a rename in Camera Switch", async () => {
     await seedTracks([{ trackId: "wide/t1", speaker: "Host", rawSpeaker: "speaker_0" }])
-    const nodes = useWorkflowStore.getState().nodes.map((n) =>
-      n.id === "cs" ? { ...n, data: { ...n.data, generatedJson: { edl: { ...EDL, segments: EDL.segments.map((sg) => (sg.speaker === "Host" ? { ...sg, speaker: "Alice" } : sg)), sources: EDL.sources.map((so) => ("speakers" in so && Array.isArray(so.speakers) ? { ...so, speakers: so.speakers.map((sp: string) => (sp === "Host" ? "Alice" : sp)) } : so)) }, transcript: { ...TRANSCRIPT, speakerNames: { speaker_0: "Alice", speaker_1: "Guest" } } } } } : n,
+    const nodes = useWorkflowStore.getState().nodes.map((n): WorkflowNode =>
+      n.id === "cs" ? patchNodeData(n, { generatedJson: { edl: { ...EDL, segments: EDL.segments.map((sg) => (sg.speaker === "Host" ? { ...sg, speaker: "Alice" } : sg)), sources: EDL.sources.map((so) => ("speakers" in so && Array.isArray(so.speakers) ? { ...so, speakers: so.speakers.map((sp: string) => (sp === "Host" ? "Alice" : sp)) } : so)) }, transcript: { ...TRANSCRIPT, speakerNames: { speaker_0: "Alice", speaker_1: "Guest" } } } }) : n,
     )
     useWorkflowStore.setState({ nodes } as never)
     open()
@@ -576,7 +577,7 @@ describe("RegionEditorDialog — face tracks", () => {
     await seedTracks()
     vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })))
     // A fresh hash, so no earlier read of this file is reused.
-    const nodes = useWorkflowStore.getState().nodes.map((n) => (n.id === "sf" ? { ...n, data: { ...n.data, generatedJson: { ...(n.data as { generatedJson: Record<string, unknown> }).generatedJson, sha256: "0".repeat(64) } } } : n))
+    const nodes = useWorkflowStore.getState().nodes.map((n): WorkflowNode => (n.id === "sf" ? patchNodeData(n, { generatedJson: { ...(n.data as { generatedJson: Record<string, unknown> }).generatedJson, sha256: "0".repeat(64) } }) : n))
     useWorkflowStore.setState({ nodes } as never)
     open()
     // In the interface language, never the internal error behind it.

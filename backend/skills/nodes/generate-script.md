@@ -1,7 +1,7 @@
 ---
 node_type: generate-script
-generated_at: 2026-10-20T21:12:33.585Z
-generated_from: 9ae3392be
+generated_at: 2026-11-30T19:42:19.022Z
+generated_from: 9dca9b9df6
 ---
 
 # Generate Script
@@ -32,7 +32,7 @@ generated_from: 9ae3392be
 - `advancedMode?: boolean`
 - `temperature?: number`
 - `maxTokens?: number`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `currentJobProgress?: number`
 - `errorMessage?: string`
 - `generatedScript?: GeneratedScript`

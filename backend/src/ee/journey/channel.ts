@@ -12,6 +12,8 @@
  * Slugs use the grammar of profiles.first_touch_channel (migration 270).
  */
 
+import { isOwnSite } from "./own-sites.js"
+
 export type Channel =
   | "direct"
   | "organic-search"
@@ -130,7 +132,11 @@ export function referrerHostOf(referrer: string | null | undefined): string | nu
   }
 }
 
-/** A Nodaro site referring to another (a link from the blog to the app) is no arrival. */
+/**
+ * An address under nodaro.ai: the pages a visit saw are kept for these
+ * (`ownPageOf`), so a new site is recorded from its first day. Whether a visitor
+ * who comes from one is already here is the narrower `isOwnSite` (own-sites.ts).
+ */
 export function isOwnHost(host: string | null): boolean {
   return host !== null && (host === "nodaro.ai" || host.endsWith(".nodaro.ai"))
 }
@@ -139,7 +145,8 @@ export function channelOf(facts: ArrivalFacts): ChannelResult {
   const utmSource = clean(facts.utmSource)
   const medium = clean(facts.utmMedium)
   const campaign = clean(facts.utmCampaign)
-  const referrer = isOwnHost(clean(facts.referrerHost)) ? null : clean(facts.referrerHost)
+  // One of our sites linking to another (the site to the app) is no arrival.
+  const referrer = isOwnSite(clean(facts.referrerHost)) ? null : clean(facts.referrerHost)
   const source = utmSource ?? referrer
   const kind = facts.clickIdKind ?? null
 

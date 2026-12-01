@@ -12,6 +12,7 @@ import { HandleWithPopover, HANDLE_COLORS } from "./handle-with-popover"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { isMediaUrl } from "@/lib/media-type"
 import { getPreviewItemKey } from "@/lib/preview-items"
+import { isNodeOf } from "@/lib/workflow-node"
 import {
   buildPreviewFingerprint,
   collectPreviewItems,
@@ -86,8 +87,8 @@ function PreviewNodeComponent({ id, data, selected }: NodeProps) {
   useEffect(() => {
     const { nodes: currentNodes, edges: currentEdges } = useWorkflowStore.getState()
     const thisNode = currentNodes.find((n) => n.id === id)
-    if (!thisNode) return
-    const prevData = thisNode.data as PreviewNodeData
+    if (!isNodeOf(thisNode, "preview")) return
+    const prevData = thisNode.data
 
     const { ordered, itemOrder } = collectPreviewItems(id, currentNodes, currentEdges, prevData)
 

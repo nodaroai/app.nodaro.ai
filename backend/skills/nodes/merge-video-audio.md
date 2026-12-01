@@ -1,7 +1,7 @@
 ---
 node_type: merge-video-audio
-generated_at: 2026-10-24T23:37:39.024Z
-generated_from: db68a9ee4
+generated_at: 2026-11-30T19:42:35.276Z
+generated_from: 9dca9b9df6
 ---
 
 # merge-video-audio
@@ -27,7 +27,7 @@ generated_from: db68a9ee4
 - `originalAudioRole?: "background" | "effect" | "narration"`
 - `trackSettings?: Record<string, { role: string; volume?: number; startTime?: number }>`
 - `audioOffsets?: Record<string, number>`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedVideoUrl?: string`
 - `generatedResults?: readonly GeneratedResult[]`

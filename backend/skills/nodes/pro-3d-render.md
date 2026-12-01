@@ -1,7 +1,7 @@
 ---
 node_type: pro-3d-render
-generated_at: 2026-09-27T12:51:24.431Z
-generated_from: c607aa02c
+generated_at: 2026-11-30T23:25:00.315Z
+generated_from: a81d2099e5
 ---
 
 # 3D Render Pro
@@ -12,6 +12,43 @@ generated_from: c607aa02c
 **Credit cost:** none declared — an input / parameter / trigger node runs no job; otherwise the price a run is charged is `GET /v1/credits/model-cost?model=<model id>` (MCP: `list_models`).
 **Inputs (target handles):** `scene`, `references`
 **Outputs (source handles):** `composition`, `stills`, `video`
+
+**Required data fields:**
+- `label: string`
+- `scenePrompt: string`
+- `aspectRatio: "16:9" | "9:16" | "1:1" | "4:5" | "21:9"`
+- `fps: number`
+- `durationSeconds: number`
+
+**Optional data fields:**
+- `promptPrefix?: string`
+- `promptSuffix?: string`
+- `scenePlan?: Record<string, unknown>`
+- `sceneHistory?: Scene3DRevisionEntry[]`
+- `sceneJobBaseRevisionId?: string`
+- `scenePendingPlan?: Record<string, unknown>`
+- `changeSummary?: string`
+- `selectedObjectIds?: string[]`
+- `lockedObjectIds?: string[]`
+- `references?: Scene3DNodeReference[]`
+- `referenceRoles?: Record<string, string>`
+- `referenceObjectIds?: Record<string, string>`
+- `inputAssets?: import("@nodaro/shared/scene3d").Scene3DInputAsset[]`
+- `sourceMode?: "prompt" | "scene"`
+- `editPrompt?: string`
+- `overrideSourceTiming?: boolean`
+- `engine?: "blender-cloud" | "blender-local"`
+- `quality?: "standard"`
+- `style?: "clay"`
+- `maxRepairPasses?: number`
+- `lastQuoteMaxCredits?: number`
+- `currentJobId?: string`
+- `currentJobProgress?: number`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
+- `errorMessage?: string`
+- `generatedVideoUrl?: string`
+- `generatedResults?: readonly GeneratedResult[]`
+- `activeResultIndex?: number`
 
 **Default data:**
 ```json

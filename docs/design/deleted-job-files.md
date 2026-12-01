@@ -30,9 +30,13 @@ delete for good behaves as it did before this removal existed:
   deployment's own pass for a day.
 
 Everything the check reads is kept up to date in either mode (the indexes
-below, the names video-editor projects hold). Most of those indexes are not
-built yet (below: "Indexes built later"), and the removal stays off until they
-are. The rest of this note describes a deployment that has it on.
+below, the names video-editor projects hold, the stored file names of jobs,
+runs and app runs). Most of those indexes are built after the migrations
+(below: "Indexes built later"), and the file names of the jobs, runs and app
+runs written before a release are read in the background after it (below:
+"Stored file names for jobs, runs and app runs"). The removal stays off until
+both are done (below: "Turning it on"). The rest of this note describes a
+deployment that has it on.
 
 ## Where a file's address goes
 
@@ -64,7 +68,10 @@ are copied as they are, into places that keep no other record of them:
 - a video-editor project and its versions, by the names the backend recorded
   with their content (below).
 
-That is 60 tables. Every other column that can hold text is either one whose
+That is 60 tables. Jobs, runs and app runs are asked by the file names stored
+beside their rows (below: "Stored file names for jobs, runs and app runs"); the
+other 57 by an index on their own columns. Every other column that can hold
+text is either one whose
 values a CHECK fixes, one whose name says it holds a machine value (an id, a
 status, a hash, a time, a provider), or listed in the proof with why no file
 of ours is named there; a new one fails the proof until it is one of those.
@@ -91,12 +98,15 @@ strings and object keys at any depth). It does not read hosts — an immutable
 function cannot know the deployment's hosts — so a name another host also
 serves only keeps a file that could have gone, never the other way round.
 
-Each place above gets one GIN index on that function over its columns, in a
-migration of its own (an index build holds a lock on its table while it reads
-it, and a migration file is one transaction). A test on a real database holds
-the schema to the list: every JSON, array or address-like text column is
-either read by the lookup's question for its place (the expression its index
-is built on) or listed with the reason it cannot hold one of our files
+Each of the 57 places asked by an index gets one GIN index on that function
+over its columns, in a migration of its own (an index build holds a lock on
+its table while it reads it, and a migration file is one transaction). Jobs,
+runs and app runs get none: their names are read by the backend and stored
+(below). A test on a real database holds the schema to the list: every JSON,
+array or address-like text column is either read by the lookup's question for
+its place (the expression its index is built on; for jobs, runs and app runs,
+the columns their names are read from) or listed with the reason it cannot
+hold one of our files
 (another site's addresses, ids and labels, billing and audit records, evidence
 the legal hold already keeps). A new column fails that proof until it is one
 or the other.
@@ -113,14 +123,15 @@ it stands now. For Library rows that question reads the row's private
 `companions` column beside its `metadata`, so their index is not the
 metadata-only one 810 first described: migration 865 states the exact
 statement to build. Until they are built the lookup gives the same answers, reading those tables
-whole, so the removal stays off: on a large database each check would scan the
-largest tables, and a check that cannot finish keeps every file.
+whole, so the removal stays off: on a large database each check would scan
+them, and a check that cannot finish keeps every file. Jobs, runs and app runs
+were deferred the same way at first; their indexes are gone (migration 886
+drops them), since their names are now stored beside them (below).
 
-The 53 deferred indexes are defined in one file outside the migrations,
+The 50 deferred indexes are defined in one file outside the migrations,
 `supabase/deferred-indexes/file-name-indexes.sql`: one
 `CREATE INDEX CONCURRENTLY IF NOT EXISTS` per place, each exactly its place's
-two questions in the newest lookup (for jobs and runs, the same "settled rows
-only" condition). The Library's index reads its companions column, under the
+two questions in the newest lookup. The Library's index reads its companions column, under the
 name the swap in migration 866 would have given it. A test fails when a place
 the lookup asks has neither a migration-built index nor a definition there,
 when a definition names a place that is not deferred, or when a definition
@@ -225,16 +236,17 @@ valid, refused or differs. The order:
    1. `only` one small table's index (for example
       `idx_tutorial_categories_named_file_tokens`), to see a real build end
       valid;
-   2. `only` `idx_jobs_named_file_tokens`, one of the largest tables, if its
-      estimate fits;
+   2. `only` the index of one of the largest tables (the dry run's longest
+      estimates), if its estimate fits;
    3. the rest (`only` empty: whatever is built already is left as it is,
       and an index estimated past the time left is not started).
    Before dispatching again after a run that did not finish clean, check that
    no build of it is still running on the database.
-5. Run the dry run again. Every one of the 53 must read valid. Fix any that
+5. Run the dry run again. Every one of the 50 must read valid. Fix any that
    does not (an INVALID one: run again; another definition: drop it, run
    again) and repeat. Then lift the freeze.
-6. Only then consider `DELETED_JOB_FILE_REMOVAL=on`, on staging first, then
+6. Only then, and once the stored file names are read (below: "Turning it
+   on"), consider `DELETED_JOB_FILE_REMOVAL=on`, on staging first, then
    production. Staging and production share one database, so the indexes are
    built once for both; a staging project with its own database
    (`SUPABASE_STAGING_PROJECT_ID`) is built with the workflow's `staging`
@@ -253,6 +265,85 @@ The backend reads a key's name the same way, and the two readings are held to
 one golden table. A key that does not read as exactly one name (no extension,
 an unexpected character) is never removed: no index could tell it is unused.
 
+## Stored file names for jobs, runs and app runs
+
+Jobs, workflow runs and app runs hold the most rows and the largest values of
+all the places, and are written the most. An index on `named_file_tokens` over
+them cannot be built on a large database without exhausting the database
+server's memory; once
+built, it would run that function over a whole row on every write that settles
+one; and without it, every check would read those tables whole. So their file
+names are kept outside the rows, picked out by the backend rather than by the
+database (migrations 884 to 886).
+
+Two tables hold them. `stored_file_names` keeps a row's names, lower-cased and
+GIN-indexed, by place and row id. `file_names_unread` lists the rows whose
+names are not stored. No client role may write either: only the functions and
+triggers below do.
+
+**A trigger marks a row unread, in the writer's own transaction.** Every write
+of a column the names are read from (and, for jobs and runs, of `status`)
+deletes the row's stored names and queues it as unread. A job or run still in
+flight is taken off the queue instead: in-flight rows are searched by job id
+(below: "The check"), and the trigger queues each one when it settles. An app
+run has no such split: every write queues it. So stored names are never
+trusted past a write of anything they were read from, and the write itself
+reads no value: two primary-key writes (a delete, then an upsert or a delete).
+A deleted row's
+entries go with it. Migration 885 queued every settled job and run, and every
+app run, written before the trigger existed (the backfill).
+
+**A background pass reads the unread rows and stores their names.** It runs
+in the API, in every edition and on every replica, every 30 seconds by
+default. It claims a page of unread rows at a time (a claim is leased, so no
+two replicas read the same row), reads their text on a worker thread of its
+own, picks out the names with the backend's reading of `named_file_tokens`
+(held to the database's by the golden table above), and records them. A
+record writes nothing for a row written since it was read: the row stays
+queued and its new version is read later. Small rows are read together; a
+large one (64 KiB stored or more) alone, and at most one large row is claimed
+at a time across every process. A large row is read in slices of 8 MiB over
+several calls, its names taken slice by slice, so no answer holds more than
+about one slice, or one value larger than a slice. A small row whose text
+turns out too long for a call that reads several rows (under 8 MiB of text in
+all) is read next on its own, still whole: a row merely crowded out of the
+batch fits a call of its own. One that does not fit that either costs as much
+to read in slices as a large row, so it is read as one: its claim takes the
+one large-row slot first, and if another row holds it, the row is let go,
+marked, and handed out later as a large row in its turn (no back-off, no
+failure counted). Every call must answer the
+same version of the row; a row written between two slices is backed off and
+read again later, never marked too large. The database never renders a whole large value as text: it walks each
+JSON column one key and string at a time, within a budget. Logs carry counts
+only, never a name.
+
+**Too large.** A row stored over 2 MiB is never read. A row whose text is
+longer than the pass reads, or whose names take too long or too much memory
+to pick out when it is read on its own, is not read either (a lone row whose
+names take too long or too much memory to pick out counts as size). Each is
+marked too large and stays unread. While any too-large row exists, no file of
+a deletion is removed, since that row's names are unknown, and the check logs
+it once per process. Those files are not kept for good: they stay on the
+storage-delete retry list and are checked again a day later, up to five
+times (see step 5 below). A row stops being too large when it is written again (the
+trigger queues it afresh) or deleted. Only size marks a row too large. A row
+that fails for any other reason (a failed read or record, a crashed worker,
+a batch of small rows killed together, whose rows are then read one by one) is
+backed off and read again later: after 2 minutes, then twice as long each
+time, up to 6 hours. It is never marked too large.
+
+**A bulk write re-queues every row it touches.** A later migration or backfill
+that updates a column the names are read from, on many jobs, runs or app runs,
+fires the trigger on each row: each row's stored names are dropped and the row
+is queued again, so deletions wait (the check above) until the pass has read
+them all again. Write only the rows that need it, or plan for the re-read.
+
+**Settings.** `STORED_FILE_NAMES_FILLER` (`off` pauses the pass),
+`STORED_FILE_NAMES_INTERVAL_MS`, `STORED_FILE_NAMES_PAUSE_MS`,
+`STORED_FILE_NAMES_PASS_STORED_BYTES` and `STORED_FILE_NAMES_MAX_TEXT_BYTES`;
+see [deployment](../deployment.md#every-backend-variable--reference). A longer
+pause or a smaller per-pass size slows the backfill.
+
 ## The check
 
 Before a file of a deleted job is removed, one check asks, in this order:
@@ -263,17 +354,50 @@ Before a file of a deleted job is removed, one check asks, in this order:
 3. it is held as evidence of a complaint, or the relay target made it: keep;
 4. an unfinished job or a running run names the deleted job's id anywhere: keep
    every file of that job;
-5. any settled row of any place names the file's name: keep — a video-editor
-   project or version of any user among them (below).
+5. a job, run or app run is too large to read, or one not read yet is stored
+   over 2 MiB, is marked to be read in slices, or does not fit the check's one
+   whole read of it (below): no file asked about is removed now. This answer
+   is not final: the files stay on the storage-delete retry list and the
+   daily retry pass checks them again, by when such a row is usually read. Each
+   check counts as one of the five tries a record gets; a file still waiting
+   after the fifth stays in storage. Counts of the files waiting are logged;
+6. any settled row of any place names the file's name: keep — a video-editor
+   project or version of any user among them (below), and a job, run or app
+   run by its stored names or, while they are not read yet, by its text.
 
-Jobs and runs are rewritten many times while they run, so their indexes hold
-only settled rows, and step 4 reads the unfinished ones whole through their
-status indexes. The two are exact complements, and step 4 is asked first: a
-job or run settles by writing its status, so one that settles between the two
-questions is seen by the second.
+Steps 4 to 6 are one database call per batch of up to 200 names
+(`file_names_kept`), and every statement in it reads the calling query's
+snapshot. A job or run settles by writing its status, and the trigger queues
+it as unread in that same transaction; the pass later moves its names from
+the queue to the stored names in one transaction too. So the call sees each
+row in exactly one state (in flight, unread or stored), and a name moving
+between them is never missed.
 
-The lookup is a single service-role function that asks each place twice at
-most, each time with exactly its index's expression: once for all the names
+Unfinished jobs and running runs are read whole through their status indexes
+and searched for the job id (a file name's first 36 characters). So a run
+still running that names a job keeps every file of that job.
+
+A row not read yet is searched for the file names themselves, never for a
+bare job id, so a settled run that only mentions a job keeps none of its
+files. Each such row is read in one whole read of the row alone, as the
+pass first reads a row: under 8 MiB of text, each JSON column walked, never
+cast whole. The check never reads a row in slices (one string can take
+hundreds of megabytes there; only the pass reads slices, one row at a time
+across every process). A row that does not fit that one read, or that the pass
+has marked to be read in slices, keeps every name, as a too-large row does.
+Then the stored names: one GIN probe per name, stopping at the first
+row. (A single probe of that table for all the names at once, `&&`, is planned
+as a scan of the whole table.)
+
+**While many rows are unread the check waits.** It reads every unread row, so
+before the call the backend asks how many there are and their size as stored
+(`file_names_unread_load`). Over 500 rows, or over 16 MiB stored, it does not
+ask: the check is put off as if the database did not have the lookup yet (the
+delete leaves the files on the retry list, and the retry pass leaves those
+records for a later pass). That covers the backfill after a release.
+
+The other 57 places are asked by a single service-role function that asks each
+twice at most, each time with exactly its index's expression: once for all the names
 still unanswered (`&&`), and only when some row names any of them, once per
 name (`@>`) to tell which. A deleted job's files are usually named nowhere, so
 the usual cost is one index probe per place however many files are asked
@@ -288,8 +412,8 @@ table scan.
 Any lookup that fails keeps every file it was asked about. A delete storage
 does not confirm goes to the daily retry pass, which asks the same check again
 before it retries; a check that cannot run there (its lookup not on the
-database yet, or failing) leaves those records for the next pass and never
-stops the pass for the others.
+database yet, failing, or waiting while many rows are unread) leaves those
+records for the next pass and never stops the pass for the others.
 
 The removal runs after the delete has answered, one removal at a time per
 process, so a user's delete never waits for the lookups; the Trash purge, with
@@ -412,6 +536,28 @@ removes the count itself.
 Every write of an indexed column computes the names again. Measured on one
 machine under load, a workflow save of 300 nodes (about 350 KB of nodes) took
 about 13 ms more, one of 30 nodes about 1.3 ms more, and a saved version of 300
-nodes about 12 ms more. A running run's node-state writes and an unfinished
-job's status writes cost nothing extra (their rows are not indexed); a settled
-job's output write about 0.1 ms more.
+nodes about 12 ms more.
+
+A write of a job, run or app run computes no names: its trigger deletes the
+row's stored names, then queues it (or, for a job or run in flight, takes it
+off the queue): two primary-key writes, whatever the size of the values
+written. The names are picked out later by the
+background pass, on a worker thread of the API; the database reads a settled
+row's text only for that pass and, while few rows are unread, for the lookup.
+
+## Turning it on
+
+`DELETED_JOB_FILE_REMOVAL=on` waits for all of these:
+
+1. All 50 deferred indexes read valid in a dry run of the runner (above:
+   "Indexes built later").
+2. The stored-names backfill has finished: `file_names_unread_load()` shows no
+   rows left unread, beyond the few written since the pass last ran.
+3. No row is too large (the same call's `too_large` count is 0), or each one
+   is understood: while one exists, no deletion removes any file (each is
+   checked again daily, five times, then left in storage).
+4. A dry run of the lookup: `file_names_kept`, called as the service role on
+   the file names of a few deleted jobs, answers in time and keeps exactly
+   what something still names.
+5. Staging first, then production. Where the two share one database, the
+   indexes and the stored names serve both.

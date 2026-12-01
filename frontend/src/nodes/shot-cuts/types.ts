@@ -26,7 +26,7 @@ export type ShotCutsData = {
   [key: string]: unknown
   label: string
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   currentJobProgress?: number
   /** Wired into the "in" input. */

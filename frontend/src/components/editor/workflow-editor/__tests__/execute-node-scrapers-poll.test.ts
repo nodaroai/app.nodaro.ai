@@ -174,8 +174,6 @@ vi.mock("../poll-job", () => ({
 
 vi.mock("../node-executors", () => ({
   runImageGeneration: vi.fn(),
-  runEditImage: vi.fn(),
-  runImageToImage: vi.fn(),
   runModifyImage: vi.fn(),
   runUpscaleImage: vi.fn(),
   runRemoveBackground: vi.fn(),
@@ -213,6 +211,8 @@ vi.mock("../types", () => ({
 import { executeNode } from "../execute-node"
 import type { JobStatusLean } from "@/lib/api"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { patchNodeData } from "@/lib/workflow-node"
+import { nodeOf } from "@/test-utils/typed-mocks"
 import { executionContext } from "@/test-utils/typed-mocks-workflow-editor"
 
 const makeCtx = executionContext
@@ -305,12 +305,7 @@ describe("executeNode: meta-ads-scrape", () => {
 describe("executeNode: video-sfx", () => {
   const SENTENCE = "The sound model could not finish this clip."
   const WORDS = "Request blocked: The uploaded image may contain protected or restricted IP content."
-  const sfxNode: WorkflowNode = {
-    id: "node_sfx",
-    type: "video-sfx",
-    position: { x: 0, y: 0 },
-    data: { label: "Video SFX", prompt: "rain on a tin roof", currentJobId: "sfx-job" },
-  }
+  const sfxNode: WorkflowNode = nodeOf("node_sfx", "video-sfx", { label: "Video SFX", prompt: "rain on a tin roof", currentJobId: "sfx-job" })
   const patches = () => mockUpdateNodeData.mock.calls.filter((c) => c[0] === "node_sfx").map((c) => c[1] as Record<string, unknown>)
 
   it("a failed take's words go onto the node beside its sentence", async () => {
@@ -359,12 +354,7 @@ describe("executeNode: video-sfx", () => {
 describe("executeNode: generate-mask", () => {
   const SENTENCE = "The mask model could not find that object."
   const WORDS = "segmentation failed: no instance above threshold"
-  const maskNode: WorkflowNode = {
-    id: "node_mask",
-    type: "generate-mask",
-    position: { x: 0, y: 0 },
-    data: { label: "Mask", prompt: "the dog", currentJobId: "mask-job" },
-  }
+  const maskNode: WorkflowNode = nodeOf("node_mask", "generate-mask", { label: "Mask", prompt: "the dog", currentJobId: "mask-job" })
   const patches = () => mockUpdateNodeData.mock.calls.filter((c) => c[0] === "node_mask").map((c) => c[1] as Record<string, unknown>)
 
   it.each([
@@ -428,7 +418,7 @@ describe("executeNode: instagram-scrape", () => {
     mockInstagramScrape.mockResolvedValue({ jobId: "job-ig", status: "pending" })
     mockPollScrapeJobOutput.mockResolvedValue({ json: [] })
 
-    await executeNode({ ...igNode, data: { ...igNode.data, featuredIndex: 3 } }, makeCtx())
+    await executeNode(patchNodeData(igNode, { featuredIndex: 3 }), makeCtx())
 
     expect(mockInstagramScrape.mock.calls.at(-1)?.[0]).not.toHaveProperty("featuredIndex")
   })

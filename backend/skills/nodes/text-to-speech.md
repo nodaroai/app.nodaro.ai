@@ -1,7 +1,7 @@
 ---
 node_type: text-to-speech
-generated_at: 2026-11-13T13:42:54.714Z
-generated_from: c48e6514de
+generated_at: 2026-11-30T19:42:23.514Z
+generated_from: 9dca9b9df6
 ---
 
 # Text to Speech
@@ -43,7 +43,7 @@ generated_from: c48e6514de
 - `replica?: TtsReplica`
 - `replicaConsent?: ReplicaConsentRecord`
 - `outputFormat?: TtsOutputFormat`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedAudioUrl?: string`
 - `generatedResults?: GeneratedResult[]`

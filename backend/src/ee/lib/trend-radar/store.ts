@@ -276,10 +276,10 @@ export async function claimRunDay(today: string): Promise<boolean> {
   return true
 }
 
-/** Counts one more search today; answers the day's total after it. */
-export async function countSearch(today: string): Promise<number> {
+/** Counts searches today; answers the day's total after them. A read-then-write: the run counts one at a time. */
+export async function countSearches(today: string, searches: number): Promise<number> {
   const s = await readSettings()
-  const total = s.searchesDate === today ? s.searchesToday + 1 : 1
+  const total = (s.searchesDate === today ? s.searchesToday : 0) + searches
   await writeSettings({ searchesDate: today, searchesToday: total })
   return total
 }

@@ -15,8 +15,8 @@ import type { SceneNodeType } from "@/types/nodes"
 
 /**
  * Node types `SceneNodeType` no longer lists, which saved workflows still
- * carry and the editor still runs or reads (`execute-node.ts` compares
- * `node.type as string` against them).
+ * carry: the load migrations read them (`retired-image-node-migration.ts`,
+ * the store's ai-writer pass) and `execute-node.ts` still runs ai-writer.
  */
 export type RetiredNodeType = "edit-image" | "image-to-image" | "ai-writer"
 

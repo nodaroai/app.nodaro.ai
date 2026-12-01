@@ -48,7 +48,6 @@ import type {
   ExtraRef,
   WorkflowNode,
   WorkflowEdge,
-  CharacterNodeData,
   CharacterAssetItem,
 } from "@/types/nodes"
 
@@ -92,7 +91,7 @@ function buildCharacterOptions(
   for (const e of incoming) {
     const upstream = nodes.find((n) => n.id === e.source)
     if (!upstream || upstream.type !== "character") continue
-    const charData = upstream.data as CharacterNodeData
+    const charData = upstream.data
     // Latin identity seed, NOT display copy: `characterMentionSlug` keeps only
     // [a-z0-9], so a localized fallback slugifies to "" and the character is
     // skipped. The picker localizes the name at render (node-label table).

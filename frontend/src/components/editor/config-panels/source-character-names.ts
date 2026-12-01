@@ -7,7 +7,8 @@ import {
   type WiredCharacterName,
 } from "@nodaro/shared/entities"
 import { characterLockToRefLock } from "@nodaro/prompts/doctrine"
-import type { CharacterNodeData, WorkflowNode } from "@/types/nodes"
+import type { WorkflowNode } from "@/types/nodes"
+import { nodeOf } from "@/lib/workflow-node"
 import type { SourceNodeInfo } from "./types"
 
 /** The node a source's wire carries (a Teleport Receive's origin), else the node it was drawn from. */
@@ -41,11 +42,15 @@ export function characterContextLookup(
   return (slug) => {
     if (!slug) return undefined
     const wired = wiredCharacterBySlug(names, slug)
-    const node = wired
-      ? nodes.find((n) => n.id === wired.key)
-      : nodes.find((n) => n.type === "character" && characterMentionSlug(characterOwnName(n.data)) === slug)
+    // A wired name's key is always a Character node's id (wiredCharacterNames keeps only characters).
+    const node = nodeOf(
+      wired
+        ? nodes.find((n) => n.id === wired.key)
+        : nodes.find((n) => n.type === "character" && characterMentionSlug(characterOwnName(n.data)) === slug),
+      "character",
+    )
     if (!node) return undefined
-    const cd = node.data as CharacterNodeData
+    const cd = node.data
     return {
       defaultUsageMode: cd.defaultUsageMode,
       canonicalDescription: cd.canonicalDescription ?? null,

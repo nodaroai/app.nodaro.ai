@@ -774,8 +774,8 @@ export function TeleporterConfig({ data, onUpdate, nodeType }: { data: TeleportS
   const isSend = nodeType === "teleport-send"
 
   const partners = nodes.filter((n) => {
-    if (isSend) return n.type === "teleport-receive" && (n.data as TeleportReceiveData).channel === data.channel
-    return n.type === "teleport-send" && (n.data as TeleportSendData).channel === data.channel
+    if (isSend) return n.type === "teleport-receive" && n.data.channel === data.channel
+    return n.type === "teleport-send" && n.data.channel === data.channel
   })
 
   const availableChannels = nodes

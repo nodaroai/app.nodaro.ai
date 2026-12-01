@@ -1,7 +1,7 @@
 ---
 node_type: list
-generated_at: 2026-09-27T12:51:22.165Z
-generated_from: c607aa02c
+generated_at: 2026-11-30T19:40:12.206Z
+generated_from: 9dca9b9df6
 ---
 
 # List
@@ -22,6 +22,8 @@ generated_from: c607aa02c
 - `columns?: LoopColumn[]`
 - `rows?: string[][]`
 - `maxItems?: number`
+- `minRows?: number`
+- `defaultRows?: number`
 - `showData?: boolean`
 - `thumbnailSize?: "sm" | "md" | "lg"`
 - `galleryCols?: number`

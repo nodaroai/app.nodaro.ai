@@ -16,6 +16,7 @@ import { CHARACTER_ASPECT_OPTIONS } from "@nodaro/shared/entities"
 import { MODEL_CATALOG, autoAspectNeedsSourceImage, normalizeModelInput } from "@nodaro/shared/model-catalog"
 import { SOURCE_IMAGE_NODE_TYPES, PHOTO_AUTO_ASPECT_NODE_TYPES } from "@nodaro/shared/nodes"
 import { autoAspectSourceImageUrl, generateImageMayUsePhotoSize } from "../source-image.js"
+import { migrateLegacyNodeType } from "../normalize-node-types.js"
 import { kieImageModelSent } from "../../../providers/kie/image-edit-sibling.js"
 import { serveEveryHouseModel, serveNoHouseModel } from "../../../test/house-models.js"
 
@@ -167,9 +168,9 @@ describe("payload-builder-image-lever-snap.test.ts", () => {
    * lives inside the credit primitive — see credit-identifiers.ts). So a branch
    * that hands it RAW `data.resolution` / `data.quality` and then ALSO puts those
    * raw values in the queue payload reserves one tier and renders another, with
-   * no upward true-up to correct it. `generate-image` and `image-to-image`
-   * already normalize first and send the snapped pair; these tests pin the same
-   * invariant for `modify-image` and `edit-image`:
+   * no upward true-up to correct it. `generate-image` already normalizes first
+   * and sends the snapped pair; these tests pin the same invariant for
+   * `modify-image` (both arms):
    *
    *   the lever in the payload === the lever the identifier was priced on.
    *
@@ -243,28 +244,10 @@ describe("payload-builder-image-lever-snap.test.ts", () => {
       expect(result.payload.aspectRatio).toBe("1:1")
       expect(result.jobName).toBe("edit-image")
     })
-  })
-
-  describe("buildPayload — edit-image lever snap", () => {
-    it("drops a ratio the upscalers do not have, leaving the price untouched", () => {
-      const result = buildPayload(
-        node("e1", "edit-image", { provider: "recraft-upscale", aspectRatio: "16:9", targetResolution: "4K" }),
-        jobId,
-        { imageUrl: "https://r2.nodaro.ai/in.png" },
-      )
-      expect(result.payload.aspectRatio).toBeUndefined()
-      // `targetResolution` is the pricing lever here and is NOT a catalog
-      // `resolutions` value — the snap must not touch it.
-      expect(result.payload.targetResolution).toBe("4K")
-      expect(result.modelIdentifier).toBe(
-        buildCreditModelIdentifier("recraft-upscale", undefined, undefined, undefined, "4K"),
-      )
-      expect(result.modelIdentifier).toBe("recraft-upscale")
-    })
 
     it("keeps a ratio nano-banana-edit declares", () => {
       const result = buildPayload(
-        node("e2", "edit-image", { provider: "nano-banana-edit", prompt: "make it night", aspectRatio: "21:9" }),
+        node("m6", "modify-image", { provider: "nano-banana-edit", prompt: "make it night", aspectRatio: "21:9" }),
         jobId,
         { imageUrl: "https://r2.nodaro.ai/in.png" },
       )
@@ -276,15 +259,15 @@ describe("payload-builder-image-lever-snap.test.ts", () => {
   describe("buildPayload — the upscale factor a workflow run sends", () => {
     const input = { imageUrl: "https://r2.nodaro.ai/in.png" }
 
-    it.each(["upscale-image", "edit-image"])("%s: a Nodaro Image Upscale 8x left on Recraft sends no factor", (type) => {
-      const result = buildPayload(node("u1", type, { provider: "recraft-upscale", upscaleFactor: "8" }), jobId, input)
+    it("a Nodaro Image Upscale 8x left on Recraft sends no factor", () => {
+      const result = buildPayload(node("u1", "upscale-image", { provider: "recraft-upscale", upscaleFactor: "8" }), jobId, input)
       expect(result.payload.provider).toBe("recraft-upscale")
       expect(result.payload.upscaleFactor).toBeUndefined()
     })
 
-    it.each(["upscale-image", "edit-image"])("%s: a Recraft node's own 1/2/4 is sent as it always was", (type) => {
+    it("a Recraft node's own 1/2/4 is sent as it always was", () => {
       for (const f of ["1", "2", "4"]) {
-        expect(buildPayload(node("u5", type, { provider: "recraft-upscale", upscaleFactor: f }), jobId, input).payload.upscaleFactor, f).toBe(f)
+        expect(buildPayload(node("u5", "upscale-image", { provider: "recraft-upscale", upscaleFactor: f }), jobId, input).payload.upscaleFactor, f).toBe(f)
       }
     })
 
@@ -381,17 +364,20 @@ describe("payload-builder-auto-aspect-source.test.ts", () => {
     return { id, type, data }
   }
 
-  /** Every source-image node type, and both arms of modify-image. */
+  /**
+   * Every source-image node type a workflow still runs (the retired Image to
+   * Image and Edit Image load as Modify Image), and both arms of modify-image.
+   */
   const BRANCHES: ReadonlyArray<{ type: string; provider: string; jobName: string }> = [
-    { type: "image-to-image", provider: "seedream-5-pro-i2i", jobName: "image-to-image" },
     { type: "modify-image", provider: "seedream-5-pro-i2i", jobName: "image-to-image" },
     { type: "modify-image", provider: "nano-banana-edit", jobName: "edit-image" },
-    { type: "edit-image", provider: "nano-banana-edit", jobName: "edit-image" },
   ]
+  /** A source-image type the load migration leaves as it is. */
+  const runsAsItself = (type: string) => migrateLegacyNodeType({ type, data: {} }).type === type
 
   describe("buildPayload — 'auto' with a source image", () => {
-    it("covers every source-image node type", () => {
-      expect(new Set(BRANCHES.map((b) => b.type))).toEqual(new Set(SOURCE_IMAGE_NODE_TYPES))
+    it("covers every source-image node type a workflow still runs", () => {
+      expect(new Set(BRANCHES.map((b) => b.type))).toEqual(new Set([...SOURCE_IMAGE_NODE_TYPES].filter(runsAsItself)))
     })
 
     for (const b of BRANCHES) {
@@ -423,15 +409,15 @@ describe("payload-builder-auto-aspect-source.test.ts", () => {
     it("never moves the price", () => {
       vi.spyOn(console, "warn").mockImplementation(() => {})
       const data = { provider: "seedream-5-pro-i2i", prompt: "x", aspectRatio: "auto", quality: "high" }
-      const withSize = buildPayload(node("image-to-image", data), "job-1", { imageUrl: SOURCE }, undefined, { sourceImage: landscape })
-      const without = buildPayload(node("image-to-image", data), "job-1", { imageUrl: SOURCE })
+      const withSize = buildPayload(node("modify-image", data), "job-1", { imageUrl: SOURCE }, undefined, { sourceImage: landscape })
+      const without = buildPayload(node("modify-image", data), "job-1", { imageUrl: SOURCE })
       expect(withSize.modelIdentifier).toBe(without.modelIdentifier)
       expect(withSize.modelIdentifier).toBe("seedream-5-pro-i2i:high")
     })
 
     it("passes a native 'auto' through untouched", () => {
       const result = buildPayload(
-        node("image-to-image", { provider: "gpt-image-2-i2i", prompt: "x", aspectRatio: "auto" }),
+        node("modify-image", { provider: "gpt-image-2-i2i", prompt: "x", aspectRatio: "auto" }),
         "job-1",
         { imageUrl: SOURCE },
         undefined,
@@ -528,28 +514,28 @@ describe("payload-builder-auto-aspect-source.test.ts", () => {
   describe("autoAspectSourceImageUrl", () => {
     it("names the wired source image when the size will be used", () => {
       expect(
-        autoAspectSourceImageUrl(node("image-to-image", { provider: "seedream-5-pro-i2i", aspectRatio: "auto" }), { imageUrl: SOURCE }),
+        autoAspectSourceImageUrl(node("modify-image", { provider: "seedream-5-pro-i2i", aspectRatio: "auto" }), { imageUrl: SOURCE }),
       ).toBe(SOURCE)
       expect(
         autoAspectSourceImageUrl(node("modify-image", { provider: "nano-banana-edit", aspectRatio: "auto" }), { imageUrl: SOURCE }),
       ).toBe(SOURCE)
       // A stored image counts when nothing is wired.
       expect(
-        autoAspectSourceImageUrl(node("edit-image", { provider: "nano-banana-edit", aspectRatio: "auto", imageUrl: SOURCE }), {}),
+        autoAspectSourceImageUrl(node("modify-image", { provider: "nano-banana-edit", aspectRatio: "auto", imageUrl: SOURCE }), {}),
       ).toBe(SOURCE)
     })
 
     it("names nothing when the size would not be used", () => {
       const inputs = { imageUrl: SOURCE }
       // A native auto, a concrete ratio, a type with no source photo, no image at all.
-      expect(autoAspectSourceImageUrl(node("image-to-image", { provider: "gpt-image-2-i2i", aspectRatio: "auto" }), inputs)).toBeUndefined()
-      expect(autoAspectSourceImageUrl(node("image-to-image", { provider: "seedream-5-pro-i2i", aspectRatio: "16:9" }), inputs)).toBeUndefined()
+      expect(autoAspectSourceImageUrl(node("modify-image", { provider: "gpt-image-2-i2i", aspectRatio: "auto" }), inputs)).toBeUndefined()
+      expect(autoAspectSourceImageUrl(node("modify-image", { provider: "seedream-5-pro-i2i", aspectRatio: "16:9" }), inputs)).toBeUndefined()
       expect(autoAspectSourceImageUrl(node("generate-image", { provider: "seedream-5-pro", aspectRatio: "auto" }), inputs)).toBeUndefined()
-      expect(autoAspectSourceImageUrl(node("image-to-image", { provider: "seedream-5-pro-i2i", aspectRatio: "auto" }), {})).toBeUndefined()
-      // A native auto that keeps the shape (GPT Image 2.5's edit), and
-      // edit-image's default, which has no ratio lever.
+      expect(autoAspectSourceImageUrl(node("modify-image", { provider: "seedream-5-pro-i2i", aspectRatio: "auto" }), {})).toBeUndefined()
+      // A native auto that keeps the shape (GPT Image 2.5's edit), and an
+      // upscaler, which has no ratio lever.
       expect(autoAspectSourceImageUrl(node("modify-image", { provider: "gpt-image-2-5-flare-i2i", aspectRatio: "auto" }), inputs)).toBeUndefined()
-      expect(autoAspectSourceImageUrl(node("edit-image", { aspectRatio: "auto" }), inputs)).toBeUndefined()
+      expect(autoAspectSourceImageUrl(node("upscale-image", { aspectRatio: "auto" }), inputs)).toBeUndefined()
     })
 
     it("names the photo for the edit default, GPT Image 2.6, whose own auto renders square", () => {
@@ -557,7 +543,7 @@ describe("payload-builder-auto-aspect-source.test.ts", () => {
       // The node names no model: the edit default runs it. Unset ratio is Auto.
       expect(autoAspectSourceImageUrl(node("modify-image", { aspectRatio: "auto" }), inputs)).toBe(SOURCE)
       expect(autoAspectSourceImageUrl(node("modify-image", {}), inputs)).toBe(SOURCE)
-      expect(autoAspectSourceImageUrl(node("image-to-image", { provider: "gpt-image-2-6-sunburst-i2i", aspectRatio: "auto" }), inputs)).toBe(SOURCE)
+      expect(autoAspectSourceImageUrl(node("modify-image", { provider: "gpt-image-2-6-sunburst-i2i", aspectRatio: "auto" }), inputs)).toBe(SOURCE)
     })
 
     /**
@@ -588,7 +574,7 @@ describe("payload-builder-auto-aspect-source.test.ts", () => {
       }
     })
 
-    it("keeps each branch's reference list when the media is reordered", () => {
+    it("keeps the nano-banana-edit arm's reference list when the media is reordered", () => {
       const a = node("upload-image", {}, "a")
       const b = node("upload-image", {}, "b")
       const states: Record<string, NodeExecutionState> = {
@@ -600,16 +586,11 @@ describe("payload-builder-auto-aspect-source.test.ts", () => {
         { id: "e2", source: "b", target: "t", targetHandle: "image" },
       ]
       const inputs = { imageUrl: "https://cdn.example.com/a.png", referenceImageUrls: ["https://cdn.example.com/b.png"] }
-      const edit = node("edit-image", { provider: "nano-banana-edit", prompt: "x", connectedMediaOrder: ["b", "a"] }, "t")
+      const edit = node("modify-image", { provider: "nano-banana-edit", prompt: "x", connectedMediaOrder: ["b", "a"] }, "t")
       const editResult = buildPayload(edit, "job-1", inputs, undefined, { nodes: [a, b, edit], edges, nodeStates: states })
+      expect(editResult.jobName).toBe("edit-image")
       expect(editResult.payload.imageUrl).toBe("https://cdn.example.com/b.png")
       expect(editResult.payload.referenceImageUrls).toEqual(["https://cdn.example.com/a.png"])
-
-      // No reorder: the edit branch sends no references of its own.
-      const plain = node("edit-image", { provider: "nano-banana-edit", prompt: "x" }, "t")
-      const plainResult = buildPayload(plain, "job-1", inputs, undefined, { nodes: [a, b, plain], edges, nodeStates: states })
-      expect(plainResult.payload.imageUrl).toBe("https://cdn.example.com/a.png")
-      expect(plainResult.payload.referenceImageUrls).toBeUndefined()
     })
   })
 })
@@ -680,11 +661,6 @@ describe("payload-builder-unset-aspect-is-auto.test.ts", () => {
       const r = buildPayload(node("modify-image", { provider: "nano-banana-2-1", aspectRatio: "9:16" }), "job-1", { imageUrl: PHOTO })
       expect(r.payload.aspectRatio).toBe("9:16")
     })
-
-    it("other image nodes keep an unset ratio unset", () => {
-      const r = buildPayload(node("image-to-image", { provider: "nano-banana-2-1" }), "job-1", { imageUrl: PHOTO })
-      expect(r.payload.aspectRatio).toBeUndefined()
-    })
   })
 })
 
@@ -697,9 +673,9 @@ describe("GPT Image 2.6 in a workflow run", () => {
     expect(r.modelIdentifier).toBe("gpt-image-2-6-flare-i2i:medium:1K:1ref")
   })
 
-  it("Image to Image takes the background and prices the size it renders", () => {
+  it("Modify Image takes the background and prices the size it renders", () => {
     const r = buildPayload(
-      node("image-to-image", { prompt: "a", provider: "gpt-image-2-6-flare-i2i", resolution: "2K", background: "transparent" }),
+      node("modify-image", { prompt: "a", provider: "gpt-image-2-6-flare-i2i", resolution: "2K", background: "transparent" }),
       "j",
       { imageUrl: SRC },
       "u",
@@ -791,8 +767,8 @@ describe("MiniMax H3 Image in a workflow run", () => {
     expect(r.modelIdentifier).toBe("minimax-h3-image-i2i:4K:2ref")
   })
 
-  it("Image to Image counts its source", () => {
-    const r = buildPayload(node("image-to-image", { prompt: "a", provider: "minimax-h3-image-i2i", resolution: "1K" }), "j", { imageUrl: SRC }, "u")
+  it("Modify Image counts its source", () => {
+    const r = buildPayload(node("modify-image", { prompt: "a", provider: "minimax-h3-image-i2i", resolution: "1K" }), "j", { imageUrl: SRC }, "u")
     expect(r.modelIdentifier).toBe("minimax-h3-image-i2i:1K:1ref")
   })
 
@@ -831,9 +807,9 @@ describe("Seedream 5.5 in a workflow run", () => {
     expect(r.modelIdentifier).toBe("seedream-5-5-i2i:1K:2ref")
   })
 
-  it("Image to Image counts its source and moves transparent to auto in JPEG", () => {
+  it("Modify Image counts its source and moves transparent to auto in JPEG", () => {
     const r = buildPayload(
-      node("image-to-image", { prompt: "make it night", provider: "seedream-5-5-i2i", resolution: "2K", background: "transparent", outputFormat: "jpeg" }),
+      node("modify-image", { prompt: "make it night", provider: "seedream-5-5-i2i", resolution: "2K", background: "transparent", outputFormat: "jpeg" }),
       "j",
       { imageUrl: SRC },
       "u",
@@ -850,7 +826,6 @@ describe("Seedream 5.5 in a workflow run", () => {
 
   it("a prompt shorter than the model takes is refused before any job row", () => {
     expect(() => buildPayload(node("generate-image", { prompt: "cat", provider: "seedream-5-5" }), "j", {}, "u")).toThrow(/at least 5 characters/)
-    expect(() => buildPayload(node("image-to-image", { prompt: "red", provider: "seedream-5-5-i2i" }), "j", { imageUrl: SRC }, "u")).toThrow(/at least 5 characters/)
     expect(() => buildPayload(node("modify-image", { prompt: "red", provider: "seedream-5-5-i2i" }), "j", { imageUrl: SRC }, "u")).toThrow(/at least 5 characters/)
     // Another model is not held to it.
     expect(() => buildPayload(node("generate-image", { prompt: "cat", provider: "seedream-5-flash" }), "j", {}, "u")).not.toThrow()
@@ -983,8 +958,8 @@ describe("FLUX 3 Klein in a workflow run", () => {
     expect(many.modelIdentifier).toBe("flux-3-klein-i2i:4K")
   })
 
-  it("Image to Image is priced by its size", () => {
-    const r = buildPayload(node("image-to-image", { prompt: "a", provider: "flux-3-klein-i2i", resolution: "2K" }), "j", { imageUrl: SRC }, "u")
+  it("Modify Image is priced by its size", () => {
+    const r = buildPayload(node("modify-image", { prompt: "a", provider: "flux-3-klein-i2i", resolution: "2K" }), "j", { imageUrl: SRC }, "u")
     expect(r.modelIdentifier).toBe("flux-3-klein-i2i:2K")
   })
 
@@ -1021,13 +996,11 @@ describe("FLUX 3 Klein in a workflow run", () => {
     expect(() => gen(10, true)).toThrow(/FLUX 3 Klein takes at most 10 input images, the source or base image included, and this run would send 11/)
   })
 
-  it("Image to Image and Modify Image refuse a source with 10 more images, before any job row", () => {
-    for (const type of ["image-to-image", "modify-image"]) {
-      const run = (references: number) =>
-        buildPayload(node(type, { prompt: "a", provider: "flux-3-klein-i2i" }), "j", { imageUrl: SRC, referenceImageUrls: refsOf(references) }, "u")
-      expect(run(9).modelIdentifier, type).toBe("flux-3-klein-i2i:1K")
-      expect(() => run(10), type).toThrow(/takes at most 10 input images/)
-    }
+  it("Modify Image refuses a source with 10 more images, before any job row", () => {
+    const run = (references: number) =>
+      buildPayload(node("modify-image", { prompt: "a", provider: "flux-3-klein-i2i" }), "j", { imageUrl: SRC, referenceImageUrls: refsOf(references) }, "u")
+    expect(run(9).modelIdentifier).toBe("flux-3-klein-i2i:1K")
+    expect(() => run(10)).toThrow(/takes at most 10 input images/)
   })
 
   it("a Scene refuses more than 10 references, before any job row", () => {
@@ -1043,7 +1016,7 @@ describe("FLUX 3 Klein in a workflow run", () => {
   })
 
   it("every other model's workflow run is left as it was", () => {
-    const r = buildPayload(node("image-to-image", { prompt: "make it winter", provider: "seedream-5-5-i2i" }), "j", { imageUrl: SRC, referenceImageUrls: refsOf(10) }, "u")
+    const r = buildPayload(node("modify-image", { prompt: "make it winter", provider: "seedream-5-5-i2i" }), "j", { imageUrl: SRC, referenceImageUrls: refsOf(10) }, "u")
     expect(r.modelIdentifier).toMatch(/^seedream-5-5-i2i:/)
   })
 
@@ -1108,8 +1081,8 @@ describe("FLUX 3 Klein in a workflow run", () => {
       expect(r.modelIdentifier).toBe("seedream-5-5-i2i:2K:10ref")
     })
 
-    it("Image to Image on GPT Image 2.6 Flare runs a source with 16 more images, as before", () => {
-      const r = buildPayload(node("image-to-image", { prompt: "make it winter", provider: "gpt-image-2-6-flare-i2i" }), "j", { imageUrl: SRC, referenceImageUrls: refsOf(16) }, "u")
+    it("Modify Image on GPT Image 2.6 Flare runs a source with 16 more images, as before", () => {
+      const r = buildPayload(node("modify-image", { prompt: "make it winter", provider: "gpt-image-2-6-flare-i2i" }), "j", { imageUrl: SRC, referenceImageUrls: refsOf(16) }, "u")
       expect(r.modelIdentifier).toMatch(/^gpt-image-2-6-flare-i2i:/)
     })
   })
@@ -1158,8 +1131,8 @@ describe("Kling Image 4.0 in a workflow run", () => {
     expect(r.modelIdentifier).toBe("kling-image-4-i2i:4K:2ref")
   })
 
-  it("Image to Image counts its source", () => {
-    const r = buildPayload(node("image-to-image", { prompt: "a", provider: "kling-image-4-i2i", resolution: "8K" }), "j", { imageUrl: SRC }, "u")
+  it("Modify Image counts its source", () => {
+    const r = buildPayload(node("modify-image", { prompt: "a", provider: "kling-image-4-i2i", resolution: "8K" }), "j", { imageUrl: SRC }, "u")
     expect(r.modelIdentifier).toBe("kling-image-4-i2i:8K:1ref")
   })
 

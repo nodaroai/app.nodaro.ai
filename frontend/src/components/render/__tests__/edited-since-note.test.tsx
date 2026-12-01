@@ -1,6 +1,8 @@
 // The note under a Preview on a render's node face (A3-5, U1): the Edit Plan's
 // review was changed after this Preview was cut.
 import { afterEach, describe, expect, it } from "vitest"
+import { patchNodeData } from "@/lib/workflow-node"
+import type { WorkflowNode } from "@/types/nodes"
 import { act, cleanup, render, screen } from "@testing-library/react"
 import { EDITED_EDL_VERSION, editPlanBasis } from "@nodaro/shared/edl"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
@@ -21,7 +23,7 @@ const EDIT = {
 }
 const withEdit = (editedEdl: unknown) =>
   useWorkflowStore.setState({
-    nodes: useWorkflowStore.getState().nodes.map((n) => (n.id === "plan" ? { ...n, data: { ...n.data, editedEdl } } : n)),
+    nodes: useWorkflowStore.getState().nodes.map((n): WorkflowNode => (n.id === "plan" ? patchNodeData(n, { editedEdl }) : n)),
   } as never)
 
 afterEach(() => cleanup())

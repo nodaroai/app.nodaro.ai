@@ -6,4 +6,4 @@ import { characterization as unit_remove_audio } from "../remove-audio/character
 
 export const UNIT_CHARACTERIZATIONS: Readonly<Record<string, UnitCharacterization>> = Object.assign(Object.create(null), {
   "remove-audio": unit_remove_audio, // unit:remove-audio
-})
+} satisfies Readonly<Record<string, UnitCharacterization>>)

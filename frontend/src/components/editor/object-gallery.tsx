@@ -8,7 +8,6 @@ const ObjectPageModal = lazy(() => import("./object-page-modal").then(m => ({ de
 import { type DbObject } from "@/lib/api"
 import { useAuth } from "@/hooks/use-auth"
 import { useObjects } from "@/hooks/queries/use-assets-queries"
-import type { ObjectNodeData } from "@/types/nodes"
 import { useT } from "@/lib/i18n"
 
 export function ObjectGalleryButton() {
@@ -30,7 +29,7 @@ export function ObjectGalleryButton() {
     (dbId: string): string | null => {
       for (const node of nodes) {
         if (node.type !== "object") continue
-        const d = node.data as ObjectNodeData
+        const d = node.data
         if (d.objectDbId === dbId) {
           return node.id
         }

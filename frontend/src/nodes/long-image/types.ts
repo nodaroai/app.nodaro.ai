@@ -22,7 +22,7 @@ export type LongImageData = {
    */
   prompt?: string
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   currentJobId?: string
   currentJobProgress?: number

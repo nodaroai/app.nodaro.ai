@@ -17,6 +17,7 @@
 import type { WorkflowNode, WorkflowEdge } from "@/types/nodes"
 import { deriveReferences, nodeMedia } from "../derive-tutorial-data"
 import { tx, type TFunction } from "@/lib/i18n"
+import { isNodeOf } from "@/lib/workflow-node"
 
 type NodeData = Record<string, unknown>
 
@@ -134,11 +135,11 @@ export function deriveOneCharacterGraph(
   t: TFunction = tx,
 ): OneCharacterGraph {
   const byId = new Map(nodes.map((n) => [n.id, n]))
-  const candidates = nodes.filter((n) => isRecipe(n, edges))
+  const candidates = nodes.flatMap((n) => (isNodeOf(n, "generate-image") && isRecipe(n, edges) ? [n] : []))
   const rank = new Map(order.map((k, i) => [k, i]))
   const sorted = [...candidates].sort((a, b) => {
-    const ra = rank.get(recipeKey(str((a.data as NodeData).prompt) ?? "")) ?? Number.MAX_SAFE_INTEGER
-    const rb = rank.get(recipeKey(str((b.data as NodeData).prompt) ?? "")) ?? Number.MAX_SAFE_INTEGER
+    const ra = rank.get(recipeKey(str(a.data.prompt) ?? "")) ?? Number.MAX_SAFE_INTEGER
+    const rb = rank.get(recipeKey(str(b.data.prompt) ?? "")) ?? Number.MAX_SAFE_INTEGER
     if (ra !== rb) return ra - rb
     return (a.position?.y ?? 0) - (b.position?.y ?? 0) || (a.position?.x ?? 0) - (b.position?.x ?? 0)
   })

@@ -174,27 +174,6 @@ function insideOf(wrapper: string): (outside: readonly Reference[]) => string | 
   }
 }
 
-/** Checks: nothing but `allowedImporters` imports `module` (a component nothing renders). */
-function importedOnlyBy(module: string, allowedImporters: readonly string[]): () => string | null {
-  return () => {
-    const importers = FILES.filter((file) => {
-      const name = rel(file)
-      if (allowedImporters.includes(name)) return false
-      const text = fs.readFileSync(file, "utf8")
-      if (!text.includes(path.posix.basename(module))) return false
-      let found = false
-      walk(parse(file, text), (node) => {
-        const spec = ts.isImportDeclaration(node) || ts.isExportDeclaration(node)
-          ? node.moduleSpecifier
-          : ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword ? node.arguments[0] : undefined
-        if (spec && ts.isStringLiteralLike(spec) && moduleOf(name, spec.text) === module) found = true
-      })
-      return found
-    }).map(rel)
-    return importers.length > 0 ? `${module} is imported by ${importers.join(", ")}` : null
-  }
-}
-
 const STUDIO_ROW =
   "a Studio run: the job attaches its result to the entity's row server-side, where it stays whatever the canvas does"
 const STUDIO_CANDIDATES =
@@ -202,8 +181,6 @@ const STUDIO_CANDIDATES =
 const LORA = "LoRA training: the trained model lands on the character's row server-side; the node only mirrors it"
 const REFINE_POLL =
   "inside `pollImageRefineToNode`, which marks the node `running` (the run-start reset) before its create request"
-const UNMOUNTED = "the legacy scene editor: nothing renders `SceneEditorModal`"
-const SCENE_EDITOR = "components/editor/scene-editor-modal"
 const EDIT_WITH_AI =
   "Edit with AI in the video editor: what it pays for lands in the editor's own timeline (the FreeCut modal, or a host's framed editor), never on a canvas node, and the run cancels its jobs when the editor closes"
 
@@ -251,8 +228,6 @@ const ALLOWED: ReadonlyMap<string, Allowed> = new Map<string, Allowed>([
   ["ee/lib/freecut-ai/run/cameras.ts", { refs: 1, why: `${EDIT_WITH_AI} (the camera switching)` }],
   ["ee/lib/freecut-ai/run/pack.ts", { refs: 1, why: `${EDIT_WITH_AI} (the podcast pack that plans the clips, the trailer and the chapters)` }],
   ["routes/video-director-page.tsx", { refs: 1, why: "the Video Director: a page of its own, with no canvas" }],
-  ["components/editor/scene-editor-modal.tsx", { refs: 2, why: UNMOUNTED, check: importedOnlyBy(SCENE_EDITOR, []) }],
-  ["components/editor/scene-config.tsx", { refs: 1, why: UNMOUNTED, check: importedOnlyBy("components/editor/scene-config", [`${SCENE_EDITOR}.tsx`]) }],
 ])
 
 // ── the scan ────────────────────────────────────────────────────────────────

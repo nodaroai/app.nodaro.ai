@@ -1,7 +1,7 @@
 ---
 node_type: suno-add-vocals
-generated_at: 2026-11-23T07:39:00.744Z
-generated_from: bf29b46fc4
+generated_at: 2026-11-30T19:42:26.811Z
+generated_from: 9dca9b9df6
 ---
 
 # Suno Add Vocals
@@ -30,7 +30,7 @@ generated_from: bf29b46fc4
 - `audioWeight?: number`
 - `taskId?: string`
 - `audioId?: string`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedAudioUrl?: string`
 - `generatedResults?: GeneratedResult[]`

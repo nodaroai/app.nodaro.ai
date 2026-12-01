@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { channelOf, isOwnHost, referrerHostOf } from "../channel.js"
+import { isOwnSite } from "../own-sites.js"
 
 describe("channelOf", () => {
   it("an ad click is paid search, whatever the tags", () => {
@@ -46,6 +47,14 @@ describe("channelOf", () => {
     expect(channelOf({})).toEqual({ channel: "direct", source: null })
     expect(channelOf({ referrerHost: "nodaro.ai" })).toEqual({ channel: "direct", source: null })
     expect(channelOf({ referrerHost: "app.nodaro.ai" })).toEqual({ channel: "direct", source: null })
+    expect(channelOf({ referrerHost: "flow.nodaro.ai" })).toEqual({ channel: "direct", source: null })
+    expect(channelOf({ referrerHost: "tools.nodaro.ai" })).toEqual({ channel: "direct", source: null })
+    expect(channelOf({ referrerHost: "next.app.nodaro.ai" })).toEqual({ channel: "direct", source: null })
+  })
+
+  it("any other address under nodaro.ai is a referral: it may serve pages that are not one of our sites", () => {
+    expect(channelOf({ referrerHost: "partner.nodaro.ai" })).toEqual({ channel: "referral", source: "partner.nodaro.ai" })
+    expect(channelOf({ referrerHost: "next.partner.nodaro.ai" })).toEqual({ channel: "referral", source: "next.partner.nodaro.ai" })
   })
 
   it("any other site is a referral; an unknown tag is unassigned", () => {
@@ -69,10 +78,32 @@ describe("referrerHostOf and isOwnHost", () => {
     expect(channelOf({ referrerHost: gmail })).toEqual({ channel: "referral", source: "app:com.google.android.gm" })
   })
 
-  it("know the Nodaro sites", () => {
+  it("know the addresses under nodaro.ai", () => {
     expect(isOwnHost("localhost")).toBe(false)
     expect(isOwnHost("nodaro.ai")).toBe(true)
     expect(isOwnHost("tools.nodaro.ai")).toBe(true)
     expect(isOwnHost("notnodaro.ai")).toBe(false)
+  })
+})
+
+describe("isOwnSite", () => {
+  it("is one of our sites, or its staging copy", () => {
+    for (const site of ["nodaro.ai", "www.nodaro.ai", "app.nodaro.ai", "flow.nodaro.ai", "tools.nodaro.ai", "recast.nodaro.ai", "person.nodaro.ai"]) {
+      expect(isOwnSite(site), site).toBe(true)
+      expect(isOwnSite(`next.${site}`), `next.${site}`).toBe(true)
+    }
+  })
+
+  it("is no other address, under nodaro.ai or not", () => {
+    for (const host of ["partner.nodaro.ai", "next.partner.nodaro.ai", "nodaro.ai.evil.example", "notnodaro.ai", "next.", "", null, undefined]) {
+      expect(isOwnSite(host), String(host)).toBe(false)
+    }
+  })
+
+  it("every site that sends visits today is one of ours", () => {
+    // The sites production had recorded visits for on 2026-12-01.
+    for (const site of ["nodaro.ai", "next.nodaro.ai", "app.nodaro.ai", "next.app.nodaro.ai", "flow.nodaro.ai", "next.flow.nodaro.ai", "tools.nodaro.ai", "next.tools.nodaro.ai", "recast.nodaro.ai", "person.nodaro.ai", "next.voice.nodaro.ai"]) {
+      expect(isOwnSite(site), site).toBe(true)
+    }
   })
 })

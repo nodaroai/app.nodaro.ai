@@ -6,7 +6,7 @@ import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { useT } from "@/lib/i18n"
 import { getPromptFields, nodeHasPromptField } from "@/lib/prompt-fields"
 import { AiAvatarScriptModal } from "@/components/nodes/ai-avatar-script-modal"
-import type { AiAvatarData } from "@/types/nodes"
+import { isNodeOf } from "@/lib/workflow-node"
 import { SHORTCUTS, formatBinding, isMacPlatform } from "@/lib/shortcuts"
 
 /**
@@ -40,7 +40,7 @@ export function PromptEditButton({ nodeId, compact }: PromptEditButtonProps) {
   const nodeType = useWorkflowStore((s) => s.nodes.find((n) => n.id === nodeId)?.type)
   const speechMode = useWorkflowStore((s) => {
     const node = s.nodes.find((n) => n.id === nodeId)
-    return (node?.data as AiAvatarData | undefined)?.speechMode
+    return isNodeOf(node, "ai-avatar") ? node.data.speechMode : undefined
   })
   const openPromptEditor = useWorkflowStore((s) => s.openPromptEditor)
   const hasPrompt = nodeHasPromptField(nodeType)

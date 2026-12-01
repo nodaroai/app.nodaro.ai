@@ -1,7 +1,7 @@
 ---
 node_type: trim-audio
-generated_at: 2026-10-24T23:37:39.115Z
-generated_from: db68a9ee4
+generated_at: 2026-11-30T19:42:36.810Z
+generated_from: 9dca9b9df6
 ---
 
 # Trim Audio
@@ -20,7 +20,7 @@ generated_from: db68a9ee4
 
 **Optional data fields:**
 - `currentJobProgress?: number`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedAudioUrl?: string`
 - `generatedVideoUrl?: string`

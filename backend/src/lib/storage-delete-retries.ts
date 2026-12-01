@@ -42,7 +42,13 @@
  * or a raw clip too, which the first try checked by fewer rules: a retry
  * keeps more than the first try would have, never less. A check that cannot
  * run (its lookup not on this database yet, or failing) leaves those records
- * for the next pass and never stops the pass for the others. A "job-delete"
+ * for the next pass and never stops the pass for the others. A file the check
+ * keeps only while rows' file names are not read yet (`names-unread`,
+ * `WAITING_ON_UNREAD_NAMES`) is no final answer either: its record stays,
+ * one check is counted on it each pass (a day apart), and at the cap it is
+ * given up like any record (the file stays in storage), so a row that is
+ * never read cannot keep records waiting, or the pass busy, without end.
+ * Logged as counts only. A "job-delete"
  * record whose delete wrote whose storage gets the file's charge back
  * (`give_back_to`, lib/deleted-job-file-deferral.ts) has that charge given back
  * here when this pass deletes the file, at most once — read off storage before
@@ -120,7 +126,7 @@ import { blankUrlsInEveryJobOutput, urlsLinkedByJobsSince } from "./job-output-r
 import { isMissingColumnError, isMissingTableError } from "./postgrest-errors.js"
 import { isRetryableDeleteKey, recordMomentOf, STORAGE_DELETE_RETRIES_TABLE as TABLE, type DeleteSource } from "./storage-delete.js"
 import { STORAGE_DELETES_OFF, storageDeletesSkipped } from "./storage-deletes-setting.js"
-import { DeliverableLookupUnavailableError, deliverablesStillInUse } from "./deleted-job-deliverables.js"
+import { DeliverableLookupDeferredError, DeliverableLookupUnavailableError, deliverablesStillInUse, WAITING_ON_UNREAD_NAMES } from "./deleted-job-deliverables.js"
 import { deletedJobFileRemovalOn } from "./deleted-job-file-removal-setting.js"
 import { keyStem } from "./job-key-family.js"
 
@@ -174,6 +180,8 @@ export function isNewerObject(lastModified: Date | undefined, failedAt: string):
 
 /** Whether a missing deleted-job lookup was already reported (once per process). */
 let lookupUnavailableReported = false
+/** Whether a deleted-job check put off while many rows' file names are not read yet was already reported (once per process). */
+let lookupDeferredReported = false
 
 /** The job id a key of a job's own family starts its file name with, or null. */
 function jobIdOfFamilyKey(key: string): string | null {
@@ -277,6 +285,11 @@ export async function retryFailedStorageDeletes(): Promise<RetryResult> {
     const keys = rows.map((r) => r.r2_key)
     /** Records whose check could not run: left as they are, neither retried nor dropped. */
     const deferred = new Set<string>()
+    /**
+     * Records the check kept only while rows' file names are not read yet (no final answer): neither retried nor
+     * dropped, one check counted on each, so a row never read gives each record up at the cap instead of holding it.
+     */
+    const waiting = new Set<string>()
     let ours: Set<string>
     try {
       // Any library row naming the key holds it: none counts as the file's own.
@@ -313,13 +326,21 @@ export async function retryFailedStorageDeletes(): Promise<RetryResult> {
           return [{ key: r.r2_key, jobId }]
         })
         try {
-          for (const key of (await deliverablesStillInUse(files)).keys()) ours.delete(key)
+          for (const [key, why] of await deliverablesStillInUse(files)) {
+            ours.delete(key)
+            if (why === WAITING_ON_UNREAD_NAMES) waiting.add(key)
+          }
         } catch (err) {
           for (const f of files) {
             ours.delete(f.key)
             deferred.add(f.key)
           }
-          if (err instanceof DeliverableLookupUnavailableError) {
+          if (err instanceof DeliverableLookupDeferredError) {
+            if (!lookupDeferredReported) {
+              lookupDeferredReported = true
+              console.warn(`[storage-delete] ${err.message}: deleted jobs' files wait for them, the other records are retried`)
+            }
+          } else if (err instanceof DeliverableLookupUnavailableError) {
             if (!lookupUnavailableReported) {
               lookupUnavailableReported = true
               console.warn(`[storage-delete] ${err.message}: deleted jobs' files wait for it, the other records are retried`)
@@ -359,7 +380,7 @@ export async function retryFailedStorageDeletes(): Promise<RetryResult> {
     })
 
     const now = new Date().toISOString()
-    const released = [...rows.filter((r) => !ours.has(r.r2_key) && !deferred.has(r.r2_key)), ...rewritten]
+    const released = [...rows.filter((r) => !ours.has(r.r2_key) && !deferred.has(r.r2_key) && !waiting.has(r.r2_key)), ...rewritten]
 
     const stillThere = new Set<string>()
     if (toDelete.length > 0) {
@@ -402,6 +423,43 @@ export async function retryFailedStorageDeletes(): Promise<RetryResult> {
         gaveUp++
         console.error(`[storage-delete] Giving up on deleting ${r.r2_key} after ${attempts} retries; the file stays in storage and its links stay in place`)
       }
+    }
+    if (countFailed) break
+
+    // A file kept only while rows' file names are not read yet: one check counted, its record kept for the next
+    // pass, given up (left in storage, as any record at the cap) once the cap is reached. Counts only in the log.
+    let waited = 0
+    let gaveUpWaiting = 0
+    for (const r of rows.filter((x) => waiting.has(x.r2_key))) {
+      const attempts = (r.attempts ?? 0) + 1
+      const giveUp = attempts >= MAX_DELETE_RETRIES
+      const { error: updateErr } = await supabase
+        .from(TABLE)
+        .update({
+          attempts,
+          last_attempt_at: now,
+          last_error: "a row whose file names are not read yet may name it",
+          ...(giveUp ? { gave_up_at: now } : {}),
+        })
+        .eq("r2_key", r.r2_key)
+        .eq("last_attempt_at", claimedAt)
+      if (updateErr) {
+        console.error(`[storage-delete] Counting a check for ${r.r2_key} failed:`, updateErr.message)
+        errors++
+        countFailed = true
+        break
+      }
+      waited++
+      if (giveUp) {
+        gaveUp++
+        gaveUpWaiting++
+      }
+    }
+    if (waited > 0) {
+      console.warn(
+        `[storage-delete] ${waited} deleted job file(s) wait for rows whose file names are not read yet: checked again on a later pass` +
+          (gaveUpWaiting > 0 ? `; ${gaveUpWaiting} given up after ${MAX_DELETE_RETRIES} checks (they stay in storage)` : ""),
+      )
     }
     if (countFailed) break
 

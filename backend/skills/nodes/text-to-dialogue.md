@@ -1,7 +1,7 @@
 ---
 node_type: text-to-dialogue
-generated_at: 2026-11-13T09:51:39.388Z
-generated_from: 1fc72a06b3
+generated_at: 2026-11-30T19:42:28.275Z
+generated_from: 9dca9b9df6
 ---
 
 # Text to Dialogue
@@ -28,7 +28,7 @@ generated_from: 1fc72a06b3
 - `speakers?: DialogueSpeakerDirection[]`
 - `fillerWords?: boolean`
 - `outputFormat?: TtsOutputFormat`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedAudioUrl?: string`
 - `generatedResults?: Array<GeneratedResult & { readonly transcript?: Transcript }>`

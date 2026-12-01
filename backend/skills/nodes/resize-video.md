@@ -1,7 +1,7 @@
 ---
 node_type: resize-video
-generated_at: 2026-10-14T00:02:35.015Z
-generated_from: b83a9467d
+generated_at: 2026-11-30T19:42:36.690Z
+generated_from: 9dca9b9df6
 ---
 
 # Resize Video
@@ -22,7 +22,7 @@ generated_from: b83a9467d
 
 **Optional data fields:**
 - `currentJobProgress?: number`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedVideoUrl?: string`
 - `generatedResults?: readonly GeneratedResult[]`

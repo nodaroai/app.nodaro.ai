@@ -5,7 +5,8 @@ import { memo } from "react"
 import { Handle, Position, type NodeProps } from "@xyflow/react"
 import { Send, Download, ArrowRight, ArrowLeft } from "lucide-react"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
-import { isTeleportDefaultLabel, TELEPORTER_PAN_EVENT, type TeleportSendData, type TeleportReceiveData } from "@/types/nodes"
+import { isTeleportDefaultLabel, TELEPORTER_PAN_EVENT, type TeleportSendData, type TeleportReceiveData, type WorkflowNode } from "@/types/nodes"
+import { isNodeOf } from "@/lib/workflow-node"
 import { isImageUrl, isVideoUrl } from "@/lib/media-type"
 import { optimizedImageUrl } from "@/lib/image"
 
@@ -24,21 +25,22 @@ function TeleportNodeShell({ id, data, selected, variant }: NodeProps & { varian
   const isHighlighted = useWorkflowStore((s) => {
     if (!s.selectedNodeId || s.selectedNodeId === id) return false
     const sel = s.nodes.find((n) => n.id === s.selectedNodeId)
-    return sel?.type === partnerType &&
-      (sel.data as TeleporterNodeData).channel === nodeData.channel
+    return isNodeOf(sel, partnerType) && sel.data.channel === nodeData.channel
   })
 
-  const findPartner = (s: { nodes: readonly { id: string; type?: string; data: Record<string, unknown> }[] }) =>
-    s.nodes.find((n) => n.type === partnerType && (n.data as TeleporterNodeData).channel === nodeData.channel)
+  const findPartner = (s: { readonly nodes: readonly WorkflowNode[] }) => {
+    for (const n of s.nodes) if (isNodeOf(n, partnerType) && n.data.channel === nodeData.channel) return n
+    return undefined
+  }
 
   const firstPartnerId = useWorkflowStore((s) => findPartner(s)?.id ?? null)
   const partnerLabel = useWorkflowStore((s) => {
     const p = findPartner(s)
-    return p ? (p.data as TeleporterNodeData).label : undefined
+    return p ? p.data.label : undefined
   })
   const partnerResult = useWorkflowStore((s) => {
     const p = findPartner(s)
-    return p ? (p.data as TeleporterNodeData).result : undefined
+    return p ? p.data.result : undefined
   })
 
   const displayLabel = variant === "receive" && partnerLabel ? partnerLabel : nodeData.label

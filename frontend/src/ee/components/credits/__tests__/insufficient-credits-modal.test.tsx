@@ -632,16 +632,16 @@ describe("InsufficientCreditsModal — the welcome offer fits the dialog in ever
 })
 
 /**
- * The scene editor and the Kling 3 director close on any Escape the document
- * hears (scene-editor-modal.tsx, kling3-director-modal.tsx: a `keydown`
- * listener on `document`). This dialog opens above them, so one Escape must
- * close only the dialog, never the editor underneath too.
+ * The Kling 3 director closes on any Escape the document hears
+ * (kling3-director-modal.tsx: a `keydown` listener on `document`). This
+ * dialog opens above it, so one Escape must close only the dialog, never the
+ * editor underneath too.
  */
 describe("InsufficientCreditsModal — Escape over an editor that closes on Escape", () => {
   it("one Escape closes the dialog and reaches no document listener underneath", async () => {
     const user = userEvent.setup()
     const editorEscape = vi.fn((e: KeyboardEvent) => e.key === "Escape")
-    // Attached exactly as those editors attach theirs.
+    // Attached exactly as the director attaches its own.
     document.addEventListener("keydown", editorEscape)
     try {
       const onClose = vi.fn()

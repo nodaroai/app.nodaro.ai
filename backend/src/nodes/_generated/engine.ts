@@ -18,4 +18,4 @@ export const UNIT_PAYLOADS: Readonly<Record<string, UnitPayload>> = Object.assig
   "speaker-map": unit_speaker_map, // unit:speaker-map
   "split-into-layers": unit_split_into_layers, // unit:split-into-layers
   "suno-speech": unit_suno_speech, // unit:suno-speech
-})
+} satisfies Readonly<Record<string, UnitPayload>>)

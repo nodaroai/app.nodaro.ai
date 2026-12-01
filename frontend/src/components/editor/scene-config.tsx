@@ -19,8 +19,10 @@ import { buildScenePrompt, PROMPT_MAX_LENGTH } from "@/lib/prompt-builder"
 import { TTS_VOICES, ttsVoiceLabel } from "@/lib/tts-voices"
 import { textToSpeech, getJobStatusLean } from "@/lib/api"
 import { useAuth } from "@/hooks/use-auth"
-import type { SceneNodeDataType, SceneCharacterEntry, SceneObjectEntry, SceneDialogueEntry, SceneLocationEntry, GenerateScriptData } from "@/types/nodes"
+import { withRunInFlight } from "@/hooks/run-in-flight"
+import type { SceneNodeDataType, SceneCharacterEntry, SceneObjectEntry, SceneDialogueEntry, SceneLocationEntry } from "@/types/nodes"
 import { mapScriptSceneToNodeData, getSceneCharacterNames } from "@/types/nodes"
+import { isNodeOf } from "@/lib/workflow-node"
 import { VIDEO_I2V_MODELS, VIDEO_T2V_MODELS } from "@/components/editor/config-panels/model-options"
 import { ModelSelectOption } from "@/components/editor/config-panels/model-select-option"
 import { prefetchModelCredits } from "@/ee/hooks/use-model-credits"
@@ -332,38 +334,50 @@ export function SceneConfig({ data, onUpdate, step, nodeId }: SceneConfigProps) 
     const entry = (data.dialogue ?? [])[dialogueIndex]
     if (!entry?.text.trim()) return
 
+    // A paid run whose take lands on this node: marked in flight until the poll ends (withRunInFlight).
+    if (!nodeId) return
     const voiceId = entry.voiceId ?? "Rachel"
+    const settle = () => setGeneratingAudio((prev) => { const next = new Set(prev); next.delete(dialogueIndex); return next })
     setGeneratingAudio((prev) => new Set([...prev, dialogueIndex]))
     try {
-      const { jobId } = await textToSpeech(entry.text, voiceId, undefined, user?.id)
+      const started = await withRunInFlight(nodeId, async (mark) => {
+        const { jobId } = await textToSpeech(entry.text, voiceId, undefined, user?.id)
+        const releaseMark = mark.keep()
 
-      const poll = setInterval(async () => {
-        try {
-          const job = await getJobStatusLean(jobId)
-          if (job.status === "completed") {
+        const poll = setInterval(async () => {
+          try {
+            const job = await getJobStatusLean(jobId)
+            if (job.status === "completed") {
+              clearInterval(poll)
+              const audioUrl = job.output_data?.audioUrl ?? ""
+              const newResult = { url: audioUrl, jobId, voiceId, createdAt: new Date().toISOString() }
+              const currentDialogue = data.dialogue ?? []
+              const currentEntry = currentDialogue[dialogueIndex]
+              const existingResults = currentEntry?.generatedAudioResults ?? []
+              const updatedResults = [...existingResults, newResult]
+              const updated = currentDialogue.map((d, di) =>
+                di === dialogueIndex ? { ...d, generatedAudioResults: updatedResults, activeAudioIndex: updatedResults.length - 1 } : d
+              )
+              onUpdate({ dialogue: updated })
+              releaseMark()
+              settle()
+            } else if (job.status === "failed") {
+              clearInterval(poll)
+              releaseMark()
+              settle()
+            }
+          } catch {
             clearInterval(poll)
-            const audioUrl = job.output_data?.audioUrl ?? ""
-            const newResult = { url: audioUrl, jobId, voiceId, createdAt: new Date().toISOString() }
-            const currentDialogue = data.dialogue ?? []
-            const currentEntry = currentDialogue[dialogueIndex]
-            const existingResults = currentEntry?.generatedAudioResults ?? []
-            const updatedResults = [...existingResults, newResult]
-            const updated = currentDialogue.map((d, di) =>
-              di === dialogueIndex ? { ...d, generatedAudioResults: updatedResults, activeAudioIndex: updatedResults.length - 1 } : d
-            )
-            onUpdate({ dialogue: updated })
-            setGeneratingAudio((prev) => { const next = new Set(prev); next.delete(dialogueIndex); return next })
-          } else if (job.status === "failed") {
-            clearInterval(poll)
-            setGeneratingAudio((prev) => { const next = new Set(prev); next.delete(dialogueIndex); return next })
+            releaseMark()
+            settle()
           }
-        } catch {
-          clearInterval(poll)
-          setGeneratingAudio((prev) => { const next = new Set(prev); next.delete(dialogueIndex); return next })
-        }
-      }, 2000)
+        }, 2000)
+        return true
+      })
+      // Refused (a read-only canvas, or the node is gone): nothing was sent.
+      if (started === undefined) settle()
     } catch {
-      setGeneratingAudio((prev) => { const next = new Set(prev); next.delete(dialogueIndex); return next })
+      settle()
     }
   }
 
@@ -423,15 +437,14 @@ export function SceneConfig({ data, onUpdate, step, nodeId }: SceneConfigProps) 
   const availableObjs = objectAssets.filter((a) => !usedObjIds.has(a.id))
 
   // Script connection
-  const scriptNodes = workflowNodes.filter((n) => {
-    if (n.type !== "generate-script") return false
-    const sd = n.data as GenerateScriptData
+  const scriptNodes = workflowNodes.filter((n) => isNodeOf(n, "generate-script")).filter((n) => {
+    const sd = n.data
     return sd.generatedScript || (sd.generatedResults && sd.generatedResults.length > 0)
   })
   const linkedScript = data.sourceScriptNodeId
     ? scriptNodes.find((n) => n.id === data.sourceScriptNodeId)
     : undefined
-  const linkedScriptData = linkedScript?.data as GenerateScriptData | undefined
+  const linkedScriptData = linkedScript?.data
   const linkedActiveScript = linkedScriptData
     ? (linkedScriptData.generatedResults?.[linkedScriptData.activeResultIndex ?? 0]?.script ?? linkedScriptData.generatedScript)
     : undefined
@@ -505,7 +518,7 @@ export function SceneConfig({ data, onUpdate, step, nodeId }: SceneConfigProps) 
                 <SelectContent position="popper" className="z-[9999]">
                   <SelectItem value="__none__">{t("scenecfg.noScript")}</SelectItem>
                   {scriptNodes.map((n) => {
-                    const sd = n.data as GenerateScriptData
+                    const sd = n.data
                     const activeScript = sd.generatedResults?.[sd.activeResultIndex ?? 0]?.script ?? sd.generatedScript
                     const title = activeScript?.title ?? sd.label ?? n.id
                     return (

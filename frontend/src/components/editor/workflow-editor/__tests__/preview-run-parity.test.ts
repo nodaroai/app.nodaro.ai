@@ -43,8 +43,6 @@ const mockCollectMediaAssets = vi.fn()
 const mockBuildAutoComposition = vi.fn()
 const mockCollectAncestorRefs = vi.fn()
 const mockRunImageGeneration = vi.fn()
-const mockRunEditImage = vi.fn()
-const mockRunImageToImage = vi.fn()
 const mockRunVideoGeneration = vi.fn()
 const mockRunVideoToVideoGeneration = vi.fn()
 const mockRunTextToVideoGeneration = vi.fn()
@@ -167,8 +165,6 @@ vi.mock("../poll-job", () => ({
 
 vi.mock("../node-executors", () => ({
   runImageGeneration: (...args: unknown[]) => mockRunImageGeneration(...args),
-  runEditImage: (...args: unknown[]) => mockRunEditImage(...args),
-  runImageToImage: (...args: unknown[]) => mockRunImageToImage(...args),
   runVideoGeneration: (...args: unknown[]) => mockRunVideoGeneration(...args),
   runVideoToVideoGeneration: (...args: unknown[]) => mockRunVideoToVideoGeneration(...args),
   runTextToVideoGeneration: (...args: unknown[]) => mockRunTextToVideoGeneration(...args),
@@ -213,7 +209,7 @@ import {
 } from "@nodaro/prompts/prompt-builder"
 import { buildNodeRefMap } from "@/lib/node-refs"
 import type { CharacterDefinition, SceneNodeType, WorkflowEdge, WorkflowNode } from "@/types/nodes"
-import { workflowNode } from "@/test-utils/typed-mocks"
+import { nodeOf, workflowNode } from "@/test-utils/typed-mocks"
 import { executionContext } from "@/test-utils/typed-mocks-workflow-editor"
 
 // ---------------------------------------------------------------------------
@@ -324,24 +320,19 @@ describe("preview↔run parity — video", () => {
     // Consumer: text-to-video with a typed prompt @-mentioning a wired Character.
     // `resolveVideoPromptMentions` (shared by run + assembler) resolves the
     // mention + attaches the variant; the resolved prompt text is what we pin.
-    const kiraNode: WorkflowNode = {
-      id: "char-kira",
-      type: "character",
-      position: { x: 0, y: 0 },
-      data: {
-        label: "kira",
-        characterName: "kira",
-        sourceImageUrl: "http://kira/portrait.png",
-        defaultAssetUrl: "http://kira/portrait.png",
-        canonicalDescription: "young woman, brown eyes",
-        expressions: [{ name: "smile", url: "http://kira/smile.png" }],
-        poses: [],
-        motions: [],
-        angles: [],
-        bodyAngles: [],
-        lightingVariations: [],
-      },
-    }
+    const kiraNode: WorkflowNode = nodeOf("char-kira", "character", {
+      label: "kira",
+      characterName: "kira",
+      sourceImageUrl: "http://kira/portrait.png",
+      defaultAssetUrl: "http://kira/portrait.png",
+      canonicalDescription: "young woman, brown eyes",
+      expressions: [{ name: "smile", url: "http://kira/smile.png" }],
+      poses: [],
+      motions: [],
+      angles: [],
+      bodyAngles: [],
+      lightingVariations: [],
+    })
     const t2vNode = makeNode("text-to-video", {
       prompt: "@kira:1:smile dancing in a neon alley",
     })
@@ -368,24 +359,19 @@ describe("preview↔run parity — video", () => {
     // Variant: no @-mention → the wired Character contributes a canonical
     // fallback directive block. Both run + assembler build it via the shared
     // resolveVideoPromptMentions, so they must still match byte-for-byte.
-    const kiraNode: WorkflowNode = {
-      id: "char-kira",
-      type: "character",
-      position: { x: 0, y: 0 },
-      data: {
-        label: "kira",
-        characterName: "kira",
-        sourceImageUrl: "http://kira/portrait.png",
-        defaultAssetUrl: "http://kira/portrait.png",
-        canonicalDescription: "young woman, brown eyes",
-        expressions: [],
-        poses: [],
-        motions: [],
-        angles: [],
-        bodyAngles: [],
-        lightingVariations: [],
-      },
-    }
+    const kiraNode: WorkflowNode = nodeOf("char-kira", "character", {
+      label: "kira",
+      characterName: "kira",
+      sourceImageUrl: "http://kira/portrait.png",
+      defaultAssetUrl: "http://kira/portrait.png",
+      canonicalDescription: "young woman, brown eyes",
+      expressions: [],
+      poses: [],
+      motions: [],
+      angles: [],
+      bodyAngles: [],
+      lightingVariations: [],
+    })
     const t2vNode = makeNode("text-to-video", {
       prompt: "running through a rainstorm",
     })
@@ -408,12 +394,7 @@ describe("preview↔run parity — video", () => {
   // providers, exactly as the PREVIEW (assembleVideoPrompt) does (Task 3.2). ──
   /** A plain upstream image source wired to the consumer's `references` handle. */
   function refImageNode(): WorkflowNode {
-    return {
-      id: "ref-img",
-      type: "upload-image",
-      position: { x: 0, y: 0 },
-      data: { label: "Upload" },
-    }
+    return nodeOf("ref-img", "upload-image", { label: "Upload" })
   }
 
   it("(e) image-to-video ref-capable: run resolves {image:1} into an @image_1 binding (parity)", async () => {
@@ -574,7 +555,7 @@ describe("preview↔run parity — video", () => {
     // A wired START frame flips the unified node to image-to-video — this case
     // guards the mode detection, not just token resolution (the node's own
     // Motion folds in both modes, see (h2)).
-    const frameNode: WorkflowNode = { id: "frame-img", type: "upload-image", position: { x: 0, y: 0 }, data: { label: "Frame" } }
+    const frameNode: WorkflowNode = nodeOf("frame-img", "upload-image", { label: "Frame" })
     const genVidNode = makeNode("generate-video", {
       prompt: "circle {image:1:object}",
       provider: "seedance-2",
@@ -609,7 +590,7 @@ describe("preview↔run parity — video", () => {
     // resolveGenerateVideoMode — and this case is what fails if only one of them
     // learns the family: the run would fold the motion hint while the preview
     // composed it as t2v (or vice versa).
-    const srcClip: WorkflowNode = { id: "src-clip", type: "upload-video", position: { x: 0, y: 0 }, data: { label: "Clip" } }
+    const srcClip: WorkflowNode = nodeOf("src-clip", "upload-video", { label: "Clip" })
     const genVidNode = makeNode("generate-video", {
       prompt: "circle {image:1:object}",
       provider: "gemini-omni-flash",
@@ -644,12 +625,7 @@ describe("preview↔run parity — video", () => {
   // location) auto-attaches and is referenceable via {image:N}, identically in
   // preview and run. ──
   it("(j) text-to-video: an OBJECT on the Assets handle resolves to @image_1 in BOTH preview and run", async () => {
-    const objNode: WorkflowNode = {
-      id: "obj-1",
-      type: "object",
-      position: { x: 0, y: 0 },
-      data: { label: "Gadget", objectName: "Gadget", sourceImageUrl: "http://r2/gadget.png" },
-    }
+    const objNode: WorkflowNode = nodeOf("obj-1", "object", { label: "Gadget", objectName: "Gadget", sourceImageUrl: "http://r2/gadget.png" })
     const t2vNode = makeNode("text-to-video", {
       prompt: "spinning {image:1:gadget}",
       provider: "seedance-2", // ref-capable
@@ -833,12 +809,7 @@ describe("preview↔run parity — video", () => {
       // The fold must land on the prompt BODY — folding after the resolver would
       // push the look description past the identity directives, a worse version
       // of the bug the stored-ids channel exists to fix.
-      const objNode: WorkflowNode = {
-        id: "obj-1",
-        type: "object",
-        position: { x: 0, y: 0 },
-        data: { label: "Gadget", objectName: "Gadget", sourceImageUrl: "http://r2/gadget.png" },
-      }
+      const objNode: WorkflowNode = nodeOf("obj-1", "object", { label: "Gadget", objectName: "Gadget", sourceImageUrl: "http://r2/gadget.png" })
       const genVidNode = makeNode("generate-video", {
         prompt: "spinning {image:1:gadget}",
         provider: "seedance-2",
@@ -1046,12 +1017,7 @@ describe("preview↔run parity — suno", () => {
     // node type, so BOTH the run's and the preview's resolveFieldMappings source
     // its value via the shared `getParameterValue` (reads `data.text`) — the exact
     // same path, which is the whole point of reusing the run's FE wrapper.
-    const txtNode: WorkflowNode = {
-      id: "txt-1",
-      type: "text-prompt",
-      position: { x: 0, y: 0 },
-      data: { label: "Style Text", text: "neon synthwave, retro bass" },
-    }
+    const txtNode: WorkflowNode = nodeOf("txt-1", "text-prompt", { label: "Style Text", text: "neon synthwave, retro bass" })
     // NO typed style — the ONLY way `style` is populated is via the field-style edge,
     // so the preview MUST resolve the edge or it shows nothing (the bug).
     const sunoNode = makeNode("suno-generate", { prompt: "an epic anthem" })
@@ -1090,19 +1056,14 @@ describe("preview↔run parity — suno", () => {
 
 describe("unnamed Character nodes — the editor's Run names them as the workflow run does", () => {
   function character(id: string, extra: Record<string, unknown> = {}): WorkflowNode {
-    return {
-      id,
-      type: "character",
-      position: { x: 0, y: 0 },
-      data: {
-        label: "Character Asset",
-        characterName: "",
-        sourceImageUrl: `http://${id}/portrait.png`,
-        canonicalDescription: `the ${id} look`,
-        expressions: [{ name: "smile", url: `http://${id}/smile.png` }],
-        ...extra,
-      },
-    }
+    return nodeOf(id, "character", {
+      label: "Character Asset",
+      characterName: "",
+      sourceImageUrl: `http://${id}/portrait.png`,
+      canonicalDescription: `the ${id} look`,
+      expressions: [{ name: "smile", url: `http://${id}/smile.png` }],
+      ...extra,
+    })
   }
   const wire = (source: string) => ({ id: `${source}->n1`, source, target: "n1", sourceHandle: "characterRef", targetHandle: "assets" })
 

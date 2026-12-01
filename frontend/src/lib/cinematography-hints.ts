@@ -4,6 +4,7 @@ import { extractReferencedLabels, canonicalVarName } from "@nodaro/shared/workfl
 import { VIDEO_ONLY_PARAMETER_NODE_TYPES, EXECUTION_GRAPH_COMPOSED_PARAMETER_TYPES } from "@nodaro/shared/catalogs"
 import { isSettingsHintEdge } from "@nodaro/shared/nodes"
 import type { WorkflowNode, WorkflowEdge, TransitionData, CharacterFxData, CharacterMotionData } from "@/types/nodes"
+import { savedNodeType } from "@/lib/workflow-node"
 import { collectCharacterElementInjections } from "@/components/editor/workflow-editor/node-input-resolver"
 
 /**
@@ -181,7 +182,7 @@ export function collectCinematographyHints(
     if (!srcNode) continue
     if (exclude?.has(srcNode.type ?? "")) continue
     // Placed explicitly via `{label}` → skip auto-inject (no double).
-    const srcLabel = canonicalVarName(((srcNode.data as { label?: string } | undefined)?.label) || srcNode.type || srcNode.id)
+    const srcLabel = canonicalVarName(((srcNode.data as { label?: string } | undefined)?.label) || savedNodeType(srcNode) || srcNode.id)
     if (referenced.has(srcLabel)) continue
 
     if (EXECUTION_GRAPH_COMPOSED_PARAMETER_TYPES.has(srcNode.type ?? "")) {

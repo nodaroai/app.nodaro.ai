@@ -12,6 +12,7 @@ import type * as NodeQuickStripModule from "@/components/nodes/node-quick-strip"
 import type * as VideoResultOverlayModule from "@/components/nodes/video-result-overlay"
 import type { GeneratedResult, VideoOverlayData, WorkflowEdge } from "@/types/nodes"
 import { dataFactory, nodeProps, workflowNode } from "@/test-utils/typed-mocks"
+import { patchNodeData } from "@/lib/workflow-node"
 import { sizedResizeObserver } from "@/test-utils/typed-mocks-nodes"
 
 vi.mock("@xyflow/react", async (importOriginal) => {
@@ -65,13 +66,8 @@ function seedStore(edges: TestEdge[], layers: Layers = [], extra: Partial<VideoO
   return data
 }
 
-/**
- * The run's result as the node reads it: a run stamps `resultCompositionKey` on
- * the result, a key `GeneratedResult` does not declare (the node reads it
- * through a cast of its own).
- */
-type StampedResult = GeneratedResult & { readonly resultCompositionKey?: string }
-const stampedResult = (key?: string): StampedResult => ({
+/** The run's result as the node reads it: a run stamps `resultCompositionKey` on the result. */
+const stampedResult = (key?: string): GeneratedResult => ({
   url: "https://x/out.mp4",
   // required by GeneratedResult; no case reads it
   timestamp: "2026-01-01T00:00:00.000Z",
@@ -98,7 +94,7 @@ beforeEach(() => {
 describe("VideoOverlayNode — the price its Run button and pill show", () => {
   const baseEdge = { id: "e1", source: "vid", target: "vo", targetHandle: "video" }
   const withBaseLength = (sec: number) =>
-    useWorkflowStore.setState((s) => ({ nodes: s.nodes.map((n) => (n.id === "vid" ? { ...n, data: { ...n.data, duration: sec } } : n)) }))
+    useWorkflowStore.setState((s) => ({ nodes: s.nodes.map((n) => (n.id === "vid" ? patchNodeData(n, { duration: sec }) : n)) }))
   const renderSeeded = (edges: TestEdge[], layers: Layers, baseSec?: number) => {
     seedStore(edges, layers)
     if (baseSec !== undefined) withBaseLength(baseSec)
@@ -361,7 +357,7 @@ describe("VideoOverlayNode", () => {
     // The base's length cap is shown in the panel only: the server measures the real file and decides.
     it("on a base past 60 s, Run stays enabled (the panel warns; the server decides)", () => {
       const data = seedWithClip({ probedVideo: { url: "https://x/base.mp4", durationSec: 61 } })
-      useWorkflowStore.setState((s) => ({ nodes: s.nodes.map((n) => (n.id === "vid" ? { ...n, data: { ...n.data, duration: 61 } } : n)) }))
+      useWorkflowStore.setState((s) => ({ nodes: s.nodes.map((n) => (n.id === "vid" ? patchNodeData(n, { duration: 61 }) : n)) }))
       render(<VideoOverlayNode {...voProps(data)} />)
       expect(screen.getByTestId("run")).not.toBeDisabled()
     })

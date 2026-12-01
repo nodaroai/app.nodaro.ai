@@ -118,8 +118,7 @@ describe("SpeakerLayoutNode", () => {
   })
 
   it("a click that queued the run keeps the bar, busy", () => {
-    // "pending" is outside SpeakerLayoutData's executionStatus on purpose: the store writes it while a run starts, and the node reads it.
-    renderNode({ ...preview, executionStatus: "pending" as unknown as SpeakerLayoutData["executionStatus"] })
+    renderNode({ ...preview, executionStatus: "pending" })
     expect(screen.getByTestId("render-review-bar").getAttribute("data-busy")).toBe("true")
   })
 

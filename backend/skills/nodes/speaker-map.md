@@ -1,7 +1,7 @@
 ---
 node_type: speaker-map
-generated_at: 2026-10-19T09:07:22.565Z
-generated_from: e90457960
+generated_at: 2026-11-30T19:42:38.488Z
+generated_from: 9dca9b9df6
 ---
 
 # Speaker Map
@@ -18,7 +18,7 @@ generated_from: e90457960
 - `fieldMappings: FieldMappings`
 
 **Optional data fields:**
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `currentJobProgress?: number`
 - `sourceOrder?: string[]`

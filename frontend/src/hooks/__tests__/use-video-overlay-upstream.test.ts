@@ -10,6 +10,7 @@ import { renderHook } from "@testing-library/react"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { resolveNodeInputs } from "@/components/editor/workflow-editor/node-input-resolver"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { patchNodeData } from "@/lib/workflow-node"
 import { readVideoOverlayUpstream, useVideoOverlayUpstream } from "../use-video-overlay-upstream"
 
 const CLIP = "https://x/signed/clip?sig=1"
@@ -84,7 +85,7 @@ describe("useVideoOverlayUpstream — a wired layer's kind", () => {
     const { result, rerender } = renderHook(() => useVideoOverlayUpstream("vo"))
     expect(result.current.wiredVideoSlots.has(2)).toBe(true)
     useWorkflowStore.setState((s) => ({
-      nodes: s.nodes.map((n) => (n.id === "list" ? { ...n, data: { ...n.data, columns: [{ id: "c", handleId: "c", name: "Clips", type: "image-url" }] } } : n)),
+      nodes: s.nodes.map((n) => (n.id === "list" ? patchNodeData(n, { columns: [{ id: "c", handleId: "c", name: "Clips", type: "image-url" }] }) : n)),
     }))
     rerender()
     expect(result.current.wiredVideoSlots.has(2)).toBe(false)

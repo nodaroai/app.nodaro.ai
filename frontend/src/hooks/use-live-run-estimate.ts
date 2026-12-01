@@ -41,6 +41,7 @@ import { withoutMediaLength } from "@nodaro/render-rules"
 import { useEditPlanModes } from "@/lib/edit-plan-modes"
 import { useSurfaceAvailability } from "@/lib/surface-availability"
 import type { WorkflowNode, WorkflowEdge } from "@/types/nodes"
+import { withNodeData } from "@/lib/workflow-node"
 
 export interface LiveRunEstimateDeps {
   /** The cached live price for a model identifier, or undefined when not yet fetched. */
@@ -94,7 +95,7 @@ export function applyRunInputValues(
     // the length the creator measured.
     const nodeData = n.data as Record<string, unknown>
     const sample = n.type === "youtube-video" ? resolveVideoLinkOutput(nodeData) : nodeData.url
-    if (chosen === undefined || chosen === sample) return { ...n, data: merged as typeof n.data }
+    if (chosen === undefined || chosen === sample) return withNodeData(n, merged)
     // A length not known (the browser cannot read the file, or the read is
     // still pending) is the longest recording (decision #3) for EVERY length
     // reader — not only Edit Plan and Apply EDL, which take that ceiling on
@@ -109,7 +110,7 @@ export function applyRunInputValues(
     // (Edit Plan and Apply EDL, `mediaLengthSecOf`).
     data.duration = length
     data.metadata = { ...((data.metadata as Record<string, unknown> | undefined) ?? {}), durationSeconds: length, mediaUrl: chosen }
-    return { ...n, data: data as typeof n.data }
+    return withNodeData(n, data)
   })
 }
 

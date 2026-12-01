@@ -1,7 +1,7 @@
 ---
 node_type: suno-style-boost
-generated_at: 2026-10-14T00:02:32.829Z
-generated_from: b83a9467d
+generated_at: 2026-11-30T22:51:59.010Z
+generated_from: 2ebd108060
 ---
 
 # Suno Style Boost
@@ -22,10 +22,10 @@ generated_from: b83a9467d
 - `promptPrefix?: string`
 - `promptSuffix?: string`
 - `currentJobProgress?: number`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedText?: string`
-- `generatedResults?: GeneratedResult[]`
+- `generatedResults?: Array<GeneratedResult | GeneratedTextResult>`
 - `activeResultIndex?: number`
 
 **Default data:**

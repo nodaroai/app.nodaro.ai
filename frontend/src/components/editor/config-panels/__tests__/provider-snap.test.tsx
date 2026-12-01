@@ -909,7 +909,7 @@ describe("GenerateVideoConfig — Seedance 2.5 reference task type", () => {
   /** A wired reference video whose recorded length is `sec` (undefined = not known). */
   function wireClip(sec: number | undefined) {
     storeGraph.nodes = [
-      { id: "clip", type: "upload-video", position: { x: 0, y: 0 }, data: { label: "Clip", url: CLIP_URL, ...(sec !== undefined ? { generatedResults: [{ url: CLIP_URL, duration: sec }] } : {}) } },
+      workflowNode("clip", "upload-video", { label: "Clip", url: CLIP_URL, ...(sec !== undefined ? { generatedResults: [{ url: CLIP_URL, duration: sec }] } : {}) }),
     ]
     storeGraph.edges = [{ id: "e-clip", source: "clip", target: "n1", sourceHandle: "video", targetHandle: "videoReferences" }]
     return [sourceInfo({ id: "clip", type: "upload-video", label: "Clip", targetHandle: "videoReferences" })]

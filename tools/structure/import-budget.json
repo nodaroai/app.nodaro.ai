@@ -272,7 +272,6 @@
       "frontend/src/components/nodes/__tests__/generate-video-node.test.tsx": 355,
       "frontend/src/components/nodes/__tests__/generate-video-pro-node-inline.test.tsx": 340,
       "frontend/src/components/nodes/__tests__/gvp-content-policy-notice.test.tsx": 340,
-      "frontend/src/components/nodes/__tests__/image-to-image-node.test.tsx": 338,
       "frontend/src/components/nodes/__tests__/llm-chat-node-i18n.test.tsx": 316,
       "frontend/src/components/nodes/__tests__/llm-chat-node.test.tsx": 316,
       "frontend/src/components/nodes/__tests__/llm-chat-output-cap.test.tsx": 316,

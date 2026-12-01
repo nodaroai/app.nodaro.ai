@@ -64,7 +64,7 @@ import {
   toWorkflowExportPayload,
   type ExportedWorkflow,
 } from "@/lib/workflow-import"
-import type { CharacterNodeData, ObjectNodeData, CreatureNodeData, LocationNodeData } from "@/types/nodes"
+import { patchNodeData, withNodeFields } from "@/lib/workflow-node"
 import { useT } from "@/lib/i18n"
 
 type EditorTab = "editor" | "present" | "executions" | "cost"
@@ -288,19 +288,19 @@ export function EditorToolbar({ projectId, onSave, saving, onNavigate }: EditorT
         // Point node references at the freshly-created asset rows.
         nodesToImport = nodesToImport.map(node => {
           if (node.type === "character") {
-            const nd = node.data as CharacterNodeData
+            const nd = node.data
             if (nd.characterDbId && assetIdMap[nd.characterDbId])
               return { ...node, data: { ...nd, characterDbId: assetIdMap[nd.characterDbId] } }
           } else if (node.type === "object") {
-            const nd = node.data as ObjectNodeData
+            const nd = node.data
             if (nd.objectDbId && assetIdMap[nd.objectDbId])
               return { ...node, data: { ...nd, objectDbId: assetIdMap[nd.objectDbId] } }
           } else if (node.type === "creature") {
-            const nd = node.data as CreatureNodeData
+            const nd = node.data
             if (nd.creatureDbId && assetIdMap[nd.creatureDbId])
               return { ...node, data: { ...nd, creatureDbId: assetIdMap[nd.creatureDbId] } }
           } else if (node.type === "location") {
-            const nd = node.data as LocationNodeData
+            const nd = node.data
             if (nd.locationDbId && assetIdMap[nd.locationDbId])
               return { ...node, data: { ...nd, locationDbId: assetIdMap[nd.locationDbId] } }
           }
@@ -313,7 +313,7 @@ export function EditorToolbar({ projectId, onSave, saving, onNavigate }: EditorT
       nodesToImport = nodesToImport.map(node => {
         const newId = `${node.type}-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`
         nodeIdMap[node.id] = newId
-        return { ...node, id: newId }
+        return withNodeFields(node, { id: newId })
       })
 
       // Remap fieldMappings sourceNodeIds to new IDs
@@ -331,7 +331,7 @@ export function EditorToolbar({ projectId, onSave, saving, onNavigate }: EditorT
           }
         }
         if (!changed) return node
-        return { ...node, data: { ...node.data, fieldMappings: newFm } }
+        return patchNodeData(node, { fieldMappings: newFm })
       })
 
       // Update edge references

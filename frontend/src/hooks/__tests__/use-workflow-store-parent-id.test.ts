@@ -5,7 +5,7 @@
  * This is a prerequisite verification gate for the group/collect node feature.
  *
  * Verifies React Flow's `parentId` field is preserved through `loadWorkflow`'s
- * migration helpers (`migrateImageNodes`, `filterCloneNodes`). Save-path
+ * migration helpers (`migrateRetiredImageNodes`, `filterCloneNodes`). Save-path
  * serialization is covered manually in spec §10 verification gates.
  */
 import { describe, it, expect, beforeEach, vi } from "vitest"

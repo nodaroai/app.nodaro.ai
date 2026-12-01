@@ -1,7 +1,7 @@
 ---
 node_type: add-captions
-generated_at: 2026-11-13T09:16:15.463Z
-generated_from: 182c94d1a2
+generated_at: 2026-11-30T19:42:36.524Z
+generated_from: 9dca9b9df6
 ---
 
 # Add Captions
@@ -24,7 +24,7 @@ generated_from: 182c94d1a2
 **Optional data fields:**
 - `currentJobProgress?: number`
 - `passThroughWarning?: PassThroughWarning`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedVideoUrl?: string`
 - `generatedResults?: readonly GeneratedResult[]`

@@ -3,9 +3,13 @@ import { connectedSettingsSources, resolveWiredSettings, type SettingsInputProbl
 import { getParameterValue } from "@nodaro/shared/catalogs"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 
-export interface WiredSettingsView {
-  /** The node's data as it runs: each wired setting written in and fitted to the model. */
-  readonly data: Record<string, unknown>
+export interface WiredSettingsView<D extends Readonly<Record<string, unknown>> = Record<string, unknown>> {
+  /**
+   * The node's data as it runs: each wired setting written in and fitted to
+   * the model. Typed as the node's own data: a wired value lands in one of the
+   * node's own fields, and nothing is removed.
+   */
+  readonly data: D
   readonly wired: readonly WiredSetting[]
   readonly problem?: SettingsInputProblem
   /** Each wired node's label, by id. */
@@ -37,7 +41,11 @@ export function wiredFieldSources(
  * wired and the values it holds, so an unrelated node or edge change does not
  * re-render the node.
  */
-export function useWiredSettings(nodeId: string, nodeType: string, data: Record<string, unknown>): WiredSettingsView {
+export function useWiredSettings<D extends Readonly<Record<string, unknown>>>(
+  nodeId: string,
+  nodeType: string,
+  data: D,
+): WiredSettingsView<D> {
   const key = useWorkflowStore((s) => {
     const typeOf = (id: string) => s.nodes.find((n) => n.id === id)?.type
     const connected = connectedSettingsSources(nodeId, nodeType, s.edges, typeOf)
@@ -61,7 +69,10 @@ export function useWiredSettings(nodeId: string, nodeType: string, data: Record<
         return [w.sourceId, typeof label === "string" && label ? label : w.sourceType]
       }),
     )
-    return { ...resolved, labels }
+    // resolveWiredSettings starts from a copy of `data` and only adds or
+    // overwrites fields (applySettingsInput never removes one), so laying its
+    // data over the node's own is the same object, typed as the node's data.
+    return { ...resolved, data: { ...data, ...resolved.data }, labels }
     // `key` carries every wired value and label this reads from the store.
   }, [key, data, nodeId, nodeType])
 }

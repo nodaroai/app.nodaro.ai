@@ -129,10 +129,6 @@ vi.mock("@/components/editor/extract-references-modal", () => ({
   ExtractReferencesModal: () => null,
 }))
 
-vi.mock("@/components/editor/scene-editor-modal", () => ({
-  SceneEditorModal: () => null,
-}))
-
 vi.mock("@/components/editor/kling3-director-modal", () => ({
   Kling3DirectorModal: () => null,
 }))
@@ -178,8 +174,6 @@ vi.mock("@/components/ui/select", () => ({
 // ---------------------------------------------------------------------------
 
 import { GenerateImageNode } from "../generate-image-node"
-import { EditImageNode } from "../edit-image-node"
-import { ImageToImageNode } from "../image-to-image-node"
 import { VideoToVideoNode } from "../video-to-video-node"
 import { TextToSpeechNode } from "../text-to-speech-node"
 import { GenerateMusicNode } from "../generate-music-node"
@@ -219,17 +213,10 @@ import { RenderVideoNode } from "../render-video-node"
 // Test config
 // ---------------------------------------------------------------------------
 
-/**
- * The node type a component renders. Edit Image and Image to Image are
- * retired types: SceneNodeType no longer lists them and no node type renders
- * their components, which this file still covers.
- */
-type TestedNodeType = SceneNodeType | "edit-image" | "image-to-image"
-
 interface NodeTestConfig {
   name: string
   Component: ComponentType<NodeProps>
-  nodeType: TestedNodeType
+  nodeType: SceneNodeType
   defaultData: { label: string } & Record<string, unknown>
   expectedCategory: string
   skipIdlePlaceholder?: boolean
@@ -238,8 +225,6 @@ interface NodeTestConfig {
 
 const NODES: NodeTestConfig[] = [
   { name: "GenerateImageNode", Component: GenerateImageNode, nodeType: "generate-image", expectedCategory: "ai", defaultData: { label: "Generate Image", provider: "nano-banana-pro", aspectRatio: "1:1" }, skipIdlePlaceholder: true },
-  { name: "EditImageNode", Component: EditImageNode, nodeType: "edit-image", expectedCategory: "ai", defaultData: { label: "Edit Image", provider: "recraft-upscale" }, skipIdlePlaceholder: true, skipFailedText: true },
-  { name: "ImageToImageNode", Component: ImageToImageNode, nodeType: "image-to-image", expectedCategory: "ai", defaultData: { label: "Image to Image", provider: "nano-banana" }, skipIdlePlaceholder: true, skipFailedText: true },
   { name: "VideoToVideoNode", Component: VideoToVideoNode, nodeType: "video-to-video", expectedCategory: "ai", defaultData: { label: "Video to Video", provider: "wan" }, skipIdlePlaceholder: true, skipFailedText: true },
   { name: "TextToSpeechNode", Component: TextToSpeechNode, nodeType: "text-to-speech", expectedCategory: "ai", defaultData: { label: "Text to Speech", provider: "elevenlabs-turbo", voiceId: "test" } },
   { name: "GenerateMusicNode", Component: GenerateMusicNode, nodeType: "generate-music", expectedCategory: "ai", defaultData: { label: "Generate Music", provider: "suno" } },
@@ -282,7 +267,7 @@ const NODES: NodeTestConfig[] = [
 
 function renderNode(
   Component: ComponentType<NodeProps>,
-  nodeType: TestedNodeType,
+  nodeType: SceneNodeType,
   data: Record<string, unknown>,
   overrides: Partial<NodeProps> = {},
 ) {

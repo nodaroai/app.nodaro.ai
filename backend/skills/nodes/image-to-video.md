@@ -1,7 +1,7 @@
 ---
 node_type: image-to-video
-generated_at: 2026-11-30T10:42:14.173Z
-generated_from: d466077f08
+generated_at: 2026-11-30T21:18:53.931Z
+generated_from: 0b8130f761
 ---
 
 # image-to-video
@@ -16,19 +16,19 @@ generated_from: d466077f08
 **Required data fields:**
 - `label: string`
 - `provider: ImageToVideoProvider`
-- `model: string`
 - `duration: number`
 - `fieldMappings: FieldMappings`
 
 **Optional data fields:**
 - `promptPrefix?: string`
 - `promptSuffix?: string`
+- `model?: string`
 - `motion?: "subtle" | "moderate" | "dynamic"`
 - `motionEnabled?: boolean`
 - `prompt?: string`
 - `negativePrompt?: string`
 - `generateAudio?: boolean`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedVideoUrl?: string`
 - `generatedResults?: GeneratedResult[]`

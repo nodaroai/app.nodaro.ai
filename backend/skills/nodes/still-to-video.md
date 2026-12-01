@@ -1,7 +1,7 @@
 ---
 node_type: still-to-video
-generated_at: 2026-10-14T00:02:34.841Z
-generated_from: b83a9467d
+generated_at: 2026-11-30T19:42:35.762Z
+generated_from: 9dca9b9df6
 ---
 
 # Still to Video
@@ -26,7 +26,7 @@ generated_from: b83a9467d
 
 **Optional data fields:**
 - `currentJobProgress?: number`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedVideoUrl?: string`
 - `generatedResults?: readonly GeneratedResult[]`

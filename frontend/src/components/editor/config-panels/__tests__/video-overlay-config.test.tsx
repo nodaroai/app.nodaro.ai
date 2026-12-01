@@ -12,6 +12,7 @@ import { cleanup, render, screen, fireEvent, within } from "@testing-library/rea
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { useVideoOverlaySelectionStore } from "@/hooks/use-video-overlay-selection"
 import { useVideoOverlayAspectStore } from "@/hooks/use-video-overlay-aspects"
+import { nodeOf } from "@/lib/workflow-node"
 import type { VideoOverlayData, WorkflowEdge, WorkflowNode } from "@/types/nodes"
 import { assembleVideoOverlayRequest, validateVideoOverlayRequest } from "@nodaro/shared/video"
 import { VideoOverlayConfig } from "../video-overlay-config"
@@ -41,7 +42,13 @@ function renderPanel(data: Partial<VideoOverlayData>, wires?: { nodes: WorkflowN
 /** A generate-video wired to `handle`: the run reads it as a video layer. */
 const videoWire = (handle = "overlay") => ({ nodes: [graphNode("gv", "generate-video", { generatedVideoUrl: CLIP })], edges: [wire("gv", "video", handle)] })
 
-const stored = () => useWorkflowStore.getState().nodes.find((n) => n.id === "vo")!.data as VideoOverlayData
+/** A Video Overlay node's data, read through its type. */
+const overlayData = (node: WorkflowNode | undefined): VideoOverlayData => {
+  const vo = nodeOf(node, "video-overlay")
+  if (!vo) throw new Error("not a Video Overlay node")
+  return vo.data
+}
+const stored = () => overlayData(useWorkflowStore.getState().nodes.find((n) => n.id === "vo"))
 
 /** Opens a Radix select by its accessible name and picks an option. */
 function choose(select: string, option: string) {
@@ -144,13 +151,13 @@ describe("VideoOverlayConfig", () => {
     const removes = removeButtons()
     expect(removes).toHaveLength(24)
     const verdict = () => {
-      const data = useWorkflowStore.getState().nodes[0]!.data as VideoOverlayData
+      const data = overlayData(useWorkflowStore.getState().nodes[0])
       return validateVideoOverlayRequest(assembleVideoOverlayRequest({ videoUrl: BASE, data, wiredImageUrls: [CARD] }))
     }
     expect(verdict()).toMatchObject({ ok: false, code: "too_many_layers", params: { count: 24 } })
     // The panel's `data` prop is static here: remove layers 21–24 by their own cards.
     for (const i of [23, 22, 21, 20]) fireEvent.click(removes[i]!)
-    expect((useWorkflowStore.getState().nodes[0]!.data as VideoOverlayData).layers).toHaveLength(20)
+    expect(overlayData(useWorkflowStore.getState().nodes[0]).layers).toHaveLength(20)
     expect(verdict()).toEqual({ ok: true })
   })
 
@@ -162,7 +169,7 @@ describe("VideoOverlayConfig", () => {
     const removes = removeButtons()
     expect(removes).toHaveLength(24)
     for (const i of [0, 1, 2, 3]) fireEvent.click(removes[i]!)
-    const data = useWorkflowStore.getState().nodes[0]!.data as VideoOverlayData
+    const data = overlayData(useWorkflowStore.getState().nodes[0])
     expect(data.layers).toHaveLength(24)
     expect(data.layers!.slice(0, 4)).toEqual([null, null, null, null])
     // Layer 24 is past the 20-slot mark but still has its image: the card's

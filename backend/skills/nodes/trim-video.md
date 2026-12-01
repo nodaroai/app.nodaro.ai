@@ -1,7 +1,7 @@
 ---
 node_type: trim-video
-generated_at: 2026-10-24T23:37:39.296Z
-generated_from: db68a9ee4
+generated_at: 2026-11-30T19:42:39.735Z
+generated_from: 9dca9b9df6
 ---
 
 # trim-video
@@ -31,7 +31,7 @@ generated_from: db68a9ee4
 - `keepLastSeconds?: number`
 - `smartLoopCutLookback?: number`
 - `outputSilentVideo?: boolean`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedVideoUrl?: string`
 - `generatedResults?: readonly GeneratedResult[]`

@@ -1,7 +1,7 @@
 ---
 node_type: site-capture
-generated_at: 2026-10-14T09:07:44.166Z
-generated_from: 7b7338d2d
+generated_at: 2026-11-30T19:42:08.339Z
+generated_from: 9dca9b9df6
 ---
 
 # Site Capture
@@ -19,7 +19,7 @@ generated_from: 7b7338d2d
 **Optional data fields:**
 - `url?: string`
 - `maxStills?: number`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedJson?: unknown`
 - `__listResults?: string[]`

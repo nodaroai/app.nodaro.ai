@@ -57,7 +57,7 @@ function refusalOf(fn: () => unknown): { code?: unknown; message: string } | und
 }
 
 describe("a workflow's FLUX Fill Pro node under models.allow", () => {
-  for (const type of ["modify-image", "image-to-image"]) {
+  for (const type of ["modify-image"]) {
     it(`${type}: an allow list that does not name it refuses the node with model_not_available`, () => {
       setProfile({ models: { allow: [OTHER] } })
       expect(refusalOf(() => build(node(type)))).toEqual({ code: "model_not_available", message: deniedModelRejectionMessage(["flux-fill"]) })

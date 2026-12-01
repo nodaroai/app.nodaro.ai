@@ -170,7 +170,7 @@ Every existing node is still hand-registered across the central files below unti
 | 2 | `backend/src/app.ts` | `app.register()` the route |
 | 3 | `backend/src/ee/billing/credits.ts` | `STATIC_CREDIT_COSTS` entry |
 | 4 | `backend/src/ee/billing/credits.ts` | `CREDIT_COSTS` entry (same file — `credit-manager.ts` was merged into `credits.ts`) |
-| 5 | `frontend/src/types/nodes.ts` | Data type + `SceneNodeData` union + `SceneNodeType` union + `NODE_DEFINITIONS` |
+| 5 | `frontend/src/types/nodes.ts` | Data type + its row in `LegacyNodeDataByType` (`SceneNodeType` and `SceneNodeData` are read from that map) + `NODE_DEFINITIONS` |
 | 6 | `frontend/src/components/nodes/<node>-node.tsx` | Node component |
 | 7 | `frontend/src/components/nodes/index.ts` | `nodeTypes` map |
 | 8 | `frontend/src/lib/node-options.tsx` | `NODE_OPTIONS` — the catalogue BOTH the popup and the sidebar render. One entry adds the node to both surfaces; neither keeps a copy any more (they used to, and drifted — #635). |

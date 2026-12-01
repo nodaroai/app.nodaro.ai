@@ -19,9 +19,11 @@ describe("payload-builder — a retired edit provider", () => {
     expect(RETIRED_EDIT_PROVIDERS["grok-upscale"]).toMatch(/recraft-upscale or topaz-image-upscale/)
   })
 
-  it("a legacy edit-image node carrying the provider is refused the same way", () => {
-    const node: SimpleNode = { id: "n2", type: "edit-image", data: { provider: "grok-upscale" } }
-    expect(() => buildPayload(node, "job2", { imageUrl: IMG }, "usage2")).toThrow(RETIRED_EDIT_PROVIDERS["grok-upscale"])
+  it("a Grok task-chained edit op (a retired Edit Image node loads as Upscale Image) is refused, never sent as an upscale", () => {
+    for (const provider of ["grok-2-edit", "grok-2-segment"]) {
+      const node: SimpleNode = { id: "n2", type: "upscale-image", data: { provider } }
+      expect(() => buildPayload(node, "job2", { imageUrl: IMG }, "usage2")).toThrow(`${provider} is not an upscale`)
+    }
   })
 
   it("an inherited object name as the provider is not a retirement (own keys only)", async () => {

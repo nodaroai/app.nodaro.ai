@@ -1,7 +1,7 @@
 ---
 node_type: face
-generated_at: 2026-09-27T12:51:24.836Z
-generated_from: c607aa02c
+generated_at: 2026-11-30T19:42:49.219Z
+generated_from: 9dca9b9df6
 ---
 
 # Face
@@ -22,7 +22,7 @@ generated_from: c607aa02c
 - `style: EntityArtStyle`
 - `projectId: string`
 - `createdAt: string`
-- `executionStatus: "idle" | "running" | "completed" | "failed"`
+- `executionStatus: "idle" | "pending" | "running" | "completed" | "failed"`
 - `generatedResults: GeneratedResult[]`
 - `activeResultIndex: number`
 - `fieldMappings: FieldMappings`

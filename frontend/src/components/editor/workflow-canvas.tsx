@@ -88,10 +88,12 @@ import { CanvasCopilotPlanning } from "./canvas-copilot-planning"
 import { emptyCanvasSurface } from "./empty-canvas-surface"
 import { Loader2 } from "lucide-react"
 import { assetToUploadNode } from "@/lib/asset-to-node"
-import { useWorkflowStore, migrateImageNodes, buildDuplicatedNodeData } from "@/hooks/use-workflow-store"
+import { useWorkflowStore, buildDuplicatedNodeData } from "@/hooks/use-workflow-store"
+import { migrateRetiredImageNodes } from "@/lib/retired-image-node-migration"
 import { useProjectsStore } from "@/hooks/use-projects-store"
 import { useUndoRedoActions } from "@/hooks/use-undo-redo"
 import { useIsMobile } from "@/hooks/use-is-mobile"
+import { canvasPane, focusFrame } from "./focus-frame"
 import { useAppDir, useLocaleStore } from "@/lib/locale-store"
 import { canvasAriaLabelConfig } from "./canvas-aria-labels"
 import { minimapPosition } from "./canvas-corner-layout"
@@ -774,24 +776,15 @@ export function WorkflowCanvas({ sidebarVisible, onToggleSidebar }: WorkflowCanv
 
     // Account for config panel (384px on desktop) eating into visible area
     const panelW = isMobile ? 0 : 384
-    const visibleW = window.innerWidth - panelW
-    const visibleH = window.innerHeight
-    // On mobile, shift up to keep node visible above the bottom sheet
-    const sheetOffset = isMobile ? visibleH * 0.15 : 0
-    // Zoom so node fills 60% of the visible area
-    const targetFraction = 0.6
-    const zoomToFit = Math.min(
-      (visibleW * targetFraction) / nodeW,
-      (visibleH * targetFraction) / nodeH,
-    )
-    const zoomClamped = Math.max(0.5, Math.min(2.5, zoomToFit))
+    // Zoom so node fills 60% of the visible area (on a phone held sideways: the band between the toolbar row and the sheet)
+    const { zoom: zoomClamped, centerYOffset } = focusFrame({ nodeW, nodeH, isMobile, panelW, viewportW: window.innerWidth, viewportH: window.innerHeight, pane: canvasPane() })
     // Offset center-x so node appears in the middle of the visible area (not behind panel)
     const panelOffsetX = panelW / (2 * zoomClamped)
 
     focusAnimatingRef.current = true
     setCenter(
       nodeCenterX + panelOffsetX,
-      nodeCenterY - sheetOffset,
+      nodeCenterY + centerYOffset,
       { zoom: zoomClamped, duration: 300 },
     )
     if (isMobile) setFocusMode(true)
@@ -1407,14 +1400,10 @@ export function WorkflowCanvas({ sidebarVisible, onToggleSidebar }: WorkflowCanv
       const nodeCenterX = n.position.x + nodeW / 2
       const nodeCenterY = n.position.y + nodeH / 2
       const panelW = isMobile ? 0 : (useWorkflowStore.getState().selectedNodeId ? 384 : 0)
-      const visibleW = window.innerWidth - panelW
-      const visibleH = window.innerHeight
-      const sheetOffset = isMobile ? visibleH * 0.15 : 0
-      const zoomToFit = Math.min((visibleW * 0.6) / nodeW, (visibleH * 0.6) / nodeH)
-      const zoomClamped = Math.max(0.5, Math.min(2.5, zoomToFit))
+      const { zoom: zoomClamped, centerYOffset } = focusFrame({ nodeW, nodeH, isMobile, panelW, viewportW: window.innerWidth, viewportH: window.innerHeight, pane: canvasPane() })
       const panelOffsetX = panelW / (2 * zoomClamped)
       beginFocusAnimation()
-      setCenter(nodeCenterX + panelOffsetX, nodeCenterY - sheetOffset, { zoom: zoomClamped, duration: 300 })
+      setCenter(nodeCenterX + panelOffsetX, nodeCenterY + centerYOffset, { zoom: zoomClamped, duration: 300 })
       if (isMobile) setFocusMode(true)
       zoomedNodeIdRef.current = nodeId
     }
@@ -1434,14 +1423,10 @@ export function WorkflowCanvas({ sidebarVisible, onToggleSidebar }: WorkflowCanv
     const nodeCenterX = n.position.x + nodeW / 2
     const nodeCenterY = n.position.y + nodeH / 2
     const panelW = isMobile ? 0 : (useWorkflowStore.getState().selectedNodeId ? 384 : 0)
-    const visibleW = window.innerWidth - panelW
-    const visibleH = window.innerHeight
-    const sheetOffset = isMobile ? visibleH * 0.15 : 0
-    const zoomToFit = Math.min((visibleW * 0.6) / nodeW, (visibleH * 0.6) / nodeH)
-    const zoomClamped = Math.max(0.5, Math.min(2.5, zoomToFit))
+    const { zoom: zoomClamped, centerYOffset } = focusFrame({ nodeW, nodeH, isMobile, panelW, viewportW: window.innerWidth, viewportH: window.innerHeight, pane: canvasPane() })
     const panelOffsetX = panelW / (2 * zoomClamped)
     beginFocusAnimation()
-    setCenter(nodeCenterX + panelOffsetX, nodeCenterY - sheetOffset, { zoom: zoomClamped, duration: 300 })
+    setCenter(nodeCenterX + panelOffsetX, nodeCenterY + centerYOffset, { zoom: zoomClamped, duration: 300 })
     if (isMobile) setFocusMode(true)
     zoomedNodeIdRef.current = nodeId
   }, [getNode, setCenter, isMobile, beginFocusAnimation])
@@ -2487,7 +2472,7 @@ export function WorkflowCanvas({ sidebarVisible, onToggleSidebar }: WorkflowCanv
           try { parsed = JSON.parse(text) } catch { return }
           if (!parsed.__nodaro_clipboard || !Array.isArray(parsed.nodes) || parsed.nodes.length === 0) return
 
-          const nodesToPaste = migrateImageNodes(parsed.nodes)
+          const nodesToPaste = migrateRetiredImageNodes(parsed.nodes)
           const edgesToPaste = parsed.edges ?? []
           const clipboardName = parsed.name || tx("canvas.clipboardDefaultName")
 

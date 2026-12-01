@@ -283,6 +283,7 @@ export async function stripeWebhookRoutes(app: FastifyInstance) {
               billingReason: invoice.billing_reason ?? null,
               lines: isPlanChange ? await invoicePriceLines(invoice) : [],
               ...(isRenewal ? { renewalLines: await renewalLinesOf(invoice) } : {}),
+              paidAt: (invoice.status_transitions?.paid_at ?? invoice.created) * 1000,
             })
           }
           break

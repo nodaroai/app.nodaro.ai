@@ -1,9 +1,9 @@
 import { toast } from "sonner"
 import { sunoSpeechProblem, sunoSpeechRun } from "@nodaro/render-rules"
+import { isNodeOf } from "@/lib/workflow-node"
 import type { UnitExecKit, UnitExecutor } from "../exec-kit"
 import { sunoSpeechApi } from "./api"
 import { definition } from "./definition.generated"
-import type { SunoSpeechData } from "./types"
 
 // The editor's DAG executor: the mode's own fields (render-rules sunoSpeechRun,
 // the rule the route and the server payload apply) → one job → two takes.
@@ -12,7 +12,9 @@ import type { SunoSpeechData } from "./types"
 // server would answer.
 export const executor: UnitExecutor = {
   execute(node, kit: UnitExecKit) {
-    const d = node.data as SunoSpeechData
+    // Run only for a suno-speech node (UNIT_EXECUTORS is keyed by type).
+    if (!isNodeOf(node, "suno-speech")) return Promise.reject(new Error("Not a suno-speech node"))
+    const d = node.data
     const wired = typeof kit.inputs.prompt === "string" && kit.inputs.prompt.trim() !== "" ? kit.inputs.prompt : undefined
     const run = sunoSpeechRun({
       ...d,

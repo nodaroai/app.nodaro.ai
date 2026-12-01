@@ -26,9 +26,9 @@ import {
   OVERLAY_HANDLE_IDS,
   OVERLAY_MAX_LAYERS,
   visibleOverlayLayerCount,
-  type ImageOverlayData,
   type OverlayLayerConfig,
 } from "@/types/nodes"
+import { nodeOf } from "@/lib/workflow-node"
 
 /** The platforms most people reach for, as one-click chips beside the full picker. */
 const QUICK_PLATFORMS: ReadonlyArray<{ id: string; key: "story" | "post" | "youtube" | "linkedin" }> = [
@@ -71,7 +71,7 @@ export function ImageOverlayEditor({ nodeId, open, onOpenChange, initialSelected
 }) {
   const t = useT()
   const localizeOption = useLocalizeOptionLabel()
-  const nodeData = useWorkflowStore((s) => s.nodes.find((n) => n.id === nodeId)?.data as ImageOverlayData | undefined)
+  const nodeData = useWorkflowStore((s) => nodeOf(s.nodes.find((n) => n.id === nodeId), "image-overlay")?.data)
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData)
   const upstream = useImageOverlayUpstream(nodeId)
   const [selected, setSelected] = useState<number | null>(initialSelected === undefined ? 0 : initialSelected)

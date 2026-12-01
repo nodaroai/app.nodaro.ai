@@ -1,7 +1,7 @@
 ---
 node_type: split-into-layers
-generated_at: 2026-11-11T19:47:32.496Z
-generated_from: 223a60d37
+generated_at: 2026-11-30T19:42:19.929Z
+generated_from: 9dca9b9df6
 ---
 
 # Split into Layers
@@ -21,7 +21,7 @@ generated_from: 223a60d37
 - `maxLayers?: number`
 - `size?: "1K" | "1.5K" | "2K" | "auto"`
 - `prompt?: string`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `currentJobProgress?: number`
 - `currentJobId?: string`

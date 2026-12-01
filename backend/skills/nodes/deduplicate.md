@@ -1,7 +1,7 @@
 ---
 node_type: deduplicate
-generated_at: 2026-10-14T00:02:38.282Z
-generated_from: b83a9467d
+generated_at: 2026-11-30T19:42:53.553Z
+generated_from: 9dca9b9df6
 ---
 
 # Remove Duplicates
@@ -21,7 +21,7 @@ generated_from: b83a9467d
 - `mode?: "dropdown" | "custom"`
 - `listResults?: string[]`
 - `__listResults?: string[]`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 
 **Default data:**

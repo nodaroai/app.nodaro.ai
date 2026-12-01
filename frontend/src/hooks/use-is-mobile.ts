@@ -1,9 +1,10 @@
 import { useState, useEffect } from "react"
+import { TOUCH_PHONE_QUERY } from "@/lib/phone-layout"
 
-// Detects mobile phones in normal browsing mode.
-// "Request Desktop Site" widens the viewport to ~980px, flipping this off.
-// pointer:coarse ensures desktop browsers resized narrow don't false-positive.
-const MOBILE_QUERY = "(max-width: 899px) and (pointer: coarse)"
+// The editor's phone layout: a touch screen under 900 px wide, or a phone held
+// sideways at any width (lib/phone-layout.ts, decided 2026-11-30). A coarse
+// pointer either way, so a desktop window resized narrow keeps the desktop editor.
+export const MOBILE_QUERY = TOUCH_PHONE_QUERY
 
 export function useIsMobile(): boolean {
   const [isMobile, setIsMobile] = useState(

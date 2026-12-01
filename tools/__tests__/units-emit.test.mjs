@@ -282,12 +282,33 @@ test("an unknown argument is a usage error", async () => {
 test("every keyed aggregate is a null-prototype object: a lookup by \"constructor\" / \"__proto__\" / \"toString\" finds nothing", () => {
   for (const agg of AGGREGATES.filter((a) => a.id !== "definitions")) {
     const src = aggregateSource(agg, [])
-    assert.match(src, /= Object\.assign\(Object\.create\(null\), \{\n\}\)\n$/, agg.id)
-    // The object the module evaluates to, with its import lines and types stripped.
-    const body = src.slice(src.indexOf("Object.assign(")).replace(/\n/g, " ")
+    assert.match(src, /= Object\.assign\(Object\.create\(null\), \{\n\} satisfies [^\n]+\)\n$/, agg.id)
+    // The object the module evaluates to, with its import lines and types stripped
+    // (its `satisfies`, which holds each member to the collection's type, included).
+    const body = src.slice(src.indexOf("Object.assign(")).replace(/ satisfies [^\n]+\)\n$/, ")").replace(/\n/g, " ")
     const value = new Function(`return ${body}`)()
     for (const key of ["constructor", "__proto__", "toString", "hasOwnProperty", "valueOf"]) assert.equal(value[key], undefined, `${agg.id}[${key}]`)
   }
+})
+
+test("UnitNodeDataByType has a row for every unit (types.ts is required), and UNIT_CONFIGS is typed by it", async () => {
+  const root = tree()
+  try {
+    const r = await run(root)
+    assert.deepEqual(r.errors, [])
+    const definitions = r.outputs.get("frontend/src/nodes/_generated/definitions.ts")
+    assert.match(definitions, /^\/\/ @registry-exports definitions: UNIT_DEFINITIONS UnitNodeType UnitNodeDataByType$/m)
+    assert.match(definitions, /^export type UnitNodeDataByType = \{\n {2}"fixture-case": unit_fixture_case_data \/\/ unit:fixture-case\n {2}"fixture-echo": unit_fixture_echo_data \/\/ unit:fixture-echo\n\}$/m)
+    const configs = r.outputs.get("frontend/src/nodes/_generated/configs.ts")
+    assert.match(configs, /^import type \{ UnitNodeDataByType \} from "\.\/definitions"$/m)
+    const configsType = "{ readonly [K in keyof UnitNodeDataByType]?: UnitConfigPanel<UnitNodeDataByType[K]> }"
+    assert.ok(configs.includes(`export const UNIT_CONFIGS: ${configsType} = Object.assign(Object.create(null), {\n`), configs)
+    assert.ok(configs.endsWith(`\n} satisfies ${configsType})\n`), configs)
+    // A unit with no data type would have no row, and so no place in the editor's node types: refused.
+    rmSync(path.join(root, "frontend/src/nodes/fixture-case/types.ts"))
+    const refused = await run(root)
+    assert.ok(refused.errors.some((e) => /every unit needs frontend\/src\/nodes\/fixture-case\/types\.ts exporting FixtureCaseData/.test(e)), refused.errors.join("\n"))
+  } finally { rmSync(root, { recursive: true, force: true }) }
 })
 
 test("adding a member to an aggregate changes only `// unit:` lines (what the engine narrows)", async () => {

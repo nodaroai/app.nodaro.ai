@@ -1,7 +1,7 @@
 ---
 node_type: loop-video
-generated_at: 2026-10-24T23:37:39.521Z
-generated_from: db68a9ee4
+generated_at: 2026-11-30T19:42:43.558Z
+generated_from: 9dca9b9df6
 ---
 
 # Loop Video
@@ -24,7 +24,7 @@ generated_from: db68a9ee4
 - `currentJobProgress?: number`
 - `smartLoopCutBeforeRepeat?: boolean`
 - `smartLoopCutLookback?: number`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedVideoUrl?: string`
 - `generatedResults?: readonly GeneratedResult[]`

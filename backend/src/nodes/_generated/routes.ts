@@ -18,4 +18,4 @@ export const UNIT_ROUTES: Readonly<Record<string, UnitRoute>> = Object.assign(Ob
   "speaker-map": unit_speaker_map, // unit:speaker-map
   "split-into-layers": unit_split_into_layers, // unit:split-into-layers
   "suno-speech": unit_suno_speech, // unit:suno-speech
-})
+} satisfies Readonly<Record<string, UnitRoute>>)

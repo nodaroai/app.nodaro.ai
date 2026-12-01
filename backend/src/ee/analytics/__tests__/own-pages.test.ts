@@ -31,6 +31,8 @@ describe("a page as it may be told", () => {
 
   it("is of one of our sites: a visit may say any", () => {
     expect(["app.nodaro.ai", "nodaro.ai", "next.app.nodaro.ai"].map(toldSite)).toEqual(["app.nodaro.ai", "nodaro.ai", "next.app.nodaro.ai"])
+    // Two sites that send visits and were missing from this list until it became journey/own-sites.ts.
+    expect(["flow.nodaro.ai", "tools.nodaro.ai", "next.tools.nodaro.ai"].map(toldSite)).toEqual(["flow.nodaro.ai", "tools.nodaro.ai", "next.tools.nodaro.ai"])
     expect(["dana-levi-0541234567.call-me.nodaro.ai", "call-0541234567.nodaro.ai", "pp.nodaro.ai", "next.x.nodaro.ai", "", "nodaro.ai.evil.example"].map(toldSite)).toEqual(Array(6).fill("other"))
     expect(toldPage("app.nodaro.ai/org/:name/members")).toBe("app.nodaro.ai/org/:name/members")
     expect(toldPage("call-me.nodaro.ai/write-to-me")).toMatch(new RegExp(`^other/${LETTERS}$`))

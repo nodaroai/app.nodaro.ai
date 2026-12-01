@@ -216,6 +216,23 @@ describe("get_job tool", () => {
     expect(result.content[0]?.text).toContain("11111111-1111-4111-8111-111111111111")
   })
 
+  it("a Read Collection job answers the text derived from the records its route stores", async () => {
+    mockGetJob({
+      id: "33333333-3333-4333-8333-333333333333",
+      user_id: "u1",
+      status: "completed",
+      job_type: "collection-read",
+      output_data: { json: [{ id: "r1", title: "First", url: "https://a.test/1", createdAt: "2026-10-06T09:00:00.000Z" }], count: 1, collectionName: "News", textFormat: "headlines" },
+    })
+    const server = buildServer()
+    registerJobs({ server, session: newSession({ userId: "u1", scopes: ["jobs:read"] as Scope[], clientName: "Claude" }), fastify: Fastify() })
+    const result = await callTool(server, "get_job", { job_id: "33333333-3333-4333-8333-333333333333" })
+    expect(result.isError).toBeUndefined()
+    const body = JSON.parse(result.content[0]?.text ?? "{}") as { output_data?: Record<string, unknown>; data?: { output_data?: Record<string, unknown> } }
+    const out = body.output_data ?? body.data?.output_data
+    expect(out).toMatchObject({ text: "- First · 2026-10-06 · https://a.test/1", generatedText: "- First · 2026-10-06 · https://a.test/1" })
+  })
+
   it("adds retryable=false for a content-policy failure", async () => {
     mockGetJob({
       id: "22222222-2222-4222-8222-222222222222",

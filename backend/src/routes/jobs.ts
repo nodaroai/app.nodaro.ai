@@ -15,6 +15,7 @@ import { effectiveJobCover } from "../lib/job-cover/effective-cover.js"
 import "./jobs-docs.js"
 import { liveSessionsOfJobs } from "../lib/job-sessions.js"
 import { ORDER_QUALITY_COLUMNS, fillJobRenderQuality, fillJobsRenderQuality } from "../lib/render-label-fill.js"
+import { withCollectionReadJobText } from "@nodaro/render-rules"
 import type { ErrorHint } from "../lib/safety-block.js"
 import { creditStatusMapFor, creditStatusOf, publicCreditFieldsOf, runCreditsFor } from "../lib/job-credit-status.js"
 import { jobOwnerStateFor, ownerStateFields, type JobOwnerStateMap } from "../lib/job-owner-state.js"
@@ -131,6 +132,8 @@ export function sanitizeJobForPublic(
    */
   reader?: JobReader,
 ): JobRecord | PublicJob {
+  // A Read Collection job's text is derived from its records (its route stores none).
+  job = withCollectionReadJobText(job)
   // A trend run's failure text is replaced for a non-admin (maskTrendRunError).
   const redacted = maskTrendRunError(redactPrivateJobData(job), isAdmin) as unknown as Record<string, unknown>
   const picked = pickKeys(redacted, isAdmin ? [...PUBLIC_JOB_KEYS, ...ADMIN_ONLY_JOB_KEYS] : PUBLIC_JOB_KEYS)

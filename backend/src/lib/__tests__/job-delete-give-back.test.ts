@@ -50,7 +50,7 @@ const db = vi.hoisted(() => ({
   bucket: "ok" as "ok" | "fails" | "throws",
   /** Keys handed to the storage-delete retry pass, with their source. */
   retried: [] as Array<[string, string]>,
-  /** File names some other place still names (`file_tokens_named_anywhere`). */
+  /** File names some other place still names (`file_names_kept`). */
   named: new Set<string>(),
   /** What each key was charged when it was stored (`storageChargeOf`); 0 when unlisted. */
   charges: new Map<string, number>(),
@@ -176,8 +176,13 @@ vi.mock("../supabase.js", () => ({
         return { data: { owner: row?.user_id ?? null, claimed }, error: null }
       }
       // No other job's output and no in-flight job's input names anything here.
-      if (fn === "urls_linked_by_jobs_since" || fn === "in_flight_job_inputs_naming" || fn === "in_flight_rows_naming") return { data: [], error: null }
-      if (fn === "file_tokens_named_anywhere") return { data: (args.p_tokens as string[]).filter((t) => db.named.has(t)), error: null }
+      if (fn === "urls_linked_by_jobs_since" || fn === "in_flight_job_inputs_naming") return { data: [], error: null }
+      // Every row's file names are read; no unfinished job or running run names these jobs.
+      if (fn === "file_names_unread_load") return { data: [{ unread: 0, unread_stored_bytes: 0, too_large: 0 }], error: null }
+      if (fn === "file_names_kept") {
+        const tokens = (args.p_tokens as string[]).filter((t) => db.named.has(t))
+        return { data: tokens.map((token) => ({ token, kept_because: "named-elsewhere" })), error: null }
+      }
       let ids: string[]
       if (fn === "delete_job_with_recast_cleanup" || fn === "delete_trashed_job_with_recast_cleanup") {
         const row = db.jobs.get(String(args.p_job_id))

@@ -61,10 +61,13 @@ function runBlocks(yaml) {
 // Code only: comment lines (SQL, JS, YAML) say what the code never does.
 const code = (text) => text.split("\n").filter((l) => !/^\s*(--|\/\/|\*|\/\*|#)/.test(l)).join("\n")
 
-test("the lookup's places are read off its newest definition: 60, seven of them indexed by a migration (800 to 806)", () => {
+test("the lookup's places are read off its newest definition: 57, seven of them indexed by a migration (800 to 806)", () => {
   assert.ok(lookup, "no migration defines file_tokens_named_anywhere")
-  assert.equal(places.length, 60)
-  assert.equal(new Set(places.map((p) => p.table)).size, 60)
+  assert.equal(places.length, 57)
+  assert.equal(new Set(places.map((p) => p.table)).size, 57)
+  // Jobs, runs and app runs keep their file names beside them (884 to 886):
+  // no place of the lookup, so no index here either.
+  assert.deepEqual(places.filter((p) => ["jobs", "workflow_executions", "app_runs"].includes(p.table)), [])
   assert.deepEqual(places.filter((p) => p.heading !== p.table), [])
   assert.deepEqual([...built].sort(), [
     "community_listing_snapshots", "community_listings", "published_apps", "workflow_history",
@@ -76,16 +79,12 @@ test("the lookup's places are read off its newest definition: 60, seven of them 
 test("one definition per deferred place, none for any other, each exactly its place's two probes", () => {
   assert.deepEqual(definitionProblems(definitions, places, built), [])
   assert.equal(definitions.length, places.length - built.size)
-  assert.equal(definitions.length, 53)
+  assert.equal(definitions.length, 50)
 })
 
-test("jobs and runs index only settled rows, the exact condition the lookup asks; no other place has one", () => {
-  const partial = definitions.filter((d) => d.predicate !== null).map((d) => [d.table, d.predicate])
-  assert.deepEqual(partial, [
-    ["workflow_executions", "status NOT IN ('pending', 'running', 'stopping')"],
-    ["jobs", "status NOT IN ('pending', 'queued', 'processing', 'pending_review')"],
-  ])
-  assert.equal(canonicalPredicate(partial[1][1]), "(status <> ALL (ARRAY['pending'::text, 'queued'::text, 'processing'::text, 'pending_review'::text]))")
+test("no place's index has a condition now (only jobs and runs had one, and they are no longer places); a condition still reads as Postgres prints it", () => {
+  assert.deepEqual(definitions.filter((d) => d.predicate !== null), [])
+  assert.equal(canonicalPredicate("status NOT IN ('pending', 'queued')"), "(status <> ALL (ARRAY['pending'::text, 'queued'::text]))")
 })
 
 test("assets is defined as 866 asks it, with the companions column, under the name 866 gives it", () => {
@@ -94,13 +93,15 @@ test("assets is defined as 866 asks it, with the companions column, under the na
   assert.equal(assets.args, "ARRAY[metadata, companions], ARRAY[r2_key, r2_url]")
 })
 
-test("the comparison catches drift: a changed argument, a lost condition, a missing or an extra definition", () => {
-  const jobs = definitions.find((d) => d.table === "jobs")
-  const changed = definitions.map((d) => (d === jobs ? { ...d, args: d.args.replace("cover_url, ", "") } : d))
-  assert.match(definitionProblems(changed, places, built).join("\n"), /^jobs: the lookup asks named_file_tokens/m)
-  const lost = definitions.map((d) => (d === jobs ? { ...d, predicate: null } : d))
-  assert.match(definitionProblems(lost, places, built).join("\n"), /jobs: the lookup's condition is status NOT IN/)
-  assert.deepEqual(definitionProblems(definitions.filter((d) => d !== jobs), places, built), ["jobs: a deferred place with no definition"])
+test("the comparison catches drift: a changed argument, an added condition, a missing or an extra definition", () => {
+  const assets = definitions.find((d) => d.table === "assets")
+  const changed = definitions.map((d) => (d === assets ? { ...d, args: d.args.replace("r2_key, ", "") } : d))
+  assert.match(definitionProblems(changed, places, built).join("\n"), /^assets: the lookup asks named_file_tokens/m)
+  const added = definitions.map((d) => (d === assets ? { ...d, predicate: "status NOT IN ('a')" } : d))
+  assert.match(definitionProblems(added, places, built).join("\n"), /assets: the lookup's condition is none, the definition's is status NOT IN/)
+  assert.deepEqual(definitionProblems(definitions.filter((d) => d !== assets), places, built), ["assets: a deferred place with no definition"])
+  const dropped = [...definitions, { name: "idx_jobs_named_file_tokens", table: "jobs", args: "ARRAY[input_data], ARRAY[]::text[]", predicate: null }]
+  assert.deepEqual(definitionProblems(dropped, places, built), ["the lookup does not ask jobs"])
   const extra = [...definitions, { name: "idx_workflows_named_file_tokens", table: "workflows", args: places.find((p) => p.table === "workflows").args, predicate: null }]
   assert.deepEqual(definitionProblems(extra, places, built), ["workflows: a migration builds idx_workflows_named_file_tokens; it is not deferred"])
   const stray = [...definitions, { name: "idx_nowhere_named_file_tokens", table: "nowhere", args: "ARRAY[x]", predicate: null }]
@@ -149,9 +150,26 @@ test("the runner runs no transaction and no CREATE or DROP INDEX but CONCURRENTL
   assert.match(read(RUNNER), /^\/\/ @reads supabase\/deferred-indexes\/\*\*$/m)
 })
 
+test("an old index the lookup migration leaves in place (its table busy) is outside the runner: the file names none of the three, and the runner reads, drops and builds only the file's names", () => {
+  const names = definitions.map((d) => d.name)
+  for (const old of ["idx_jobs_named_file_tokens", "idx_workflow_executions_named_file_tokens", "idx_app_runs_named_file_tokens"]) {
+    assert.ok(!names.includes(old), `${old} is not one of the file's indexes`)
+    // The migration that switched the lookup off it drops it, and leaves it, never failing, when its table stays busy.
+    assert.match(lookup.text, new RegExp(`'${old}'`), `the lookup migration drops ${old}`)
+  }
+  // A busy table and a deadlock (a try holding one table while it waits for another) each leave the index, never fail
+  // the migration; the block sets its own lock timeout.
+  assert.equal(code(lookup.text).match(/EXCEPTION WHEN lock_not_available OR deadlock_detected THEN/g)?.length, 2)
+  assert.match(code(lookup.text), /BEGIN\n  [^\n]*\n?[^\n]*\n?[^\n]*\n?\s*PERFORM set_config\('lock_timeout', '2s', true\);/)
+  // The runner's one read of index states asks only the file's names: an index of any other name is never read,
+  // so never dropped or built (its only DROP is of an INVALID index of one of those names).
+  assert.match(code(read(RUNNER)), /WHERE n\.nspname = 'public' AND c\.relname = ANY\(\$1::text\[\]\)`,\n\s+\[definitions\.map\(\(d\) => d\.name\)\]/)
+})
+
 test("ONLY selects by name and refuses a name the file does not define", () => {
-  assert.equal(selectDefinitions(definitions, "").length, 53)
-  assert.deepEqual(selectDefinitions(definitions, "idx_jobs_named_file_tokens, idx_assets_named_file_tokens").map((d) => d.table), ["jobs", "assets"])
+  assert.equal(selectDefinitions(definitions, "").length, 50)
+  assert.deepEqual(selectDefinitions(definitions, "idx_assets_named_file_tokens, idx_characters_named_file_tokens").map((d) => d.table), ["assets", "characters"])
+  assert.throws(() => selectDefinitions(definitions, "idx_jobs_named_file_tokens"), /not an index this file defines/)
   assert.throws(() => selectDefinitions(definitions, "idx_workflows_named_file_tokens"), /not an index this file defines/)
   assert.throws(() => selectDefinitions(definitions, "idx_jobs_status"), /not an index this file defines/)
 })
@@ -396,7 +414,8 @@ test("watchBuild reopens the read-only session after a failed reading and goes o
 })
 
 test("estimateScan samples with the file's expression and condition and projects from the server's time; a timed-out sample is a lower bound", async () => {
-  const d = definitions.find((x) => x.name === "idx_jobs_named_file_tokens")
+  // A definition with a condition (none in the file today), so the sample keeps it.
+  const d = { name: "idx_jobs_named_file_tokens", table: "jobs", args: "ARRAY[input_data, output_data], ARRAY[title]", predicate: "status NOT IN ('pending', 'queued')" }
   const sent = []
   const plan = { "QUERY PLAN": [{ "Execution Time": 3000, Plan: { Plans: [{ "Actual Rows": 1900 }] } }] }
   const watch = {
@@ -416,6 +435,11 @@ test("estimateScan samples with the file's expression and condition and projects
     },
   }
   assert.deepEqual(await estimateScan(slow, d, 120), { percent: 0.1, rows: 2_000_000, sampled: null, sampleSeconds: 120, seconds: 120_000, lowerBound: true })
+  // One of the file's own, with no condition: the sample has no WHERE.
+  const assets = definitions.find((x) => x.name === "idx_assets_named_file_tokens")
+  const plain = []
+  await estimateScan({ query: async (sql) => { plain.push(sql); return sql.startsWith("SELECT reltuples") ? { rows: [{ reltuples: 10, relpages: 1 }] } : { rows: [plan] } } }, assets, 120)
+  assert.match(plain[1], /FROM public\.assets TABLESAMPLE SYSTEM \([0-9.]+\)$/)
   const broken = { query: async (sql) => { if (sql.startsWith("SELECT reltuples")) return { rows: [] }; throw new Error("permission denied") } }
   await assert.rejects(estimateScan(broken, d, 120), /permission denied/)
 })

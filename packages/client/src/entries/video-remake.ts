@@ -29,6 +29,7 @@ export {
   type VideoRemakeQuality,
   type VideoRemakeJobOutput,
   type VideoRemakeLongClips,
+  type VideoRemakeMotionRouteLive,
   type VideoRemakePartial,
   type VideoRemakeUnchanged,
   type VideoRemakePartialReason,

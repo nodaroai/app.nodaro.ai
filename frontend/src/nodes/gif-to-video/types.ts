@@ -20,7 +20,7 @@ export type GifToVideoData = {
   /** Colour transparent GIFs are flattened onto. */
   alphaBackground: "white" | "black"
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   generatedVideoUrl?: string
   generatedResults?: readonly GeneratedResult[]

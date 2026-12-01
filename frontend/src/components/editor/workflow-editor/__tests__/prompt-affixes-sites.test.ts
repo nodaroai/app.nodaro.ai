@@ -3,7 +3,7 @@
  * Source-level guard for the frontend executor's Category-B prompt-read sites
  * (spec §5.2). `executeNode` is a 8k-line dispatcher that calls live APIs, so the
  * per-type marker test lives on the backend (`prompt-affixes-totality.test.ts`);
- * here we assert each bespoke `if (node.type === "<type>")` block wraps its
+ * here we assert each bespoke `if (runType === "<type>")` block wraps its
  * prompt with `applyPromptAffixes(` so a new/edited site can't silently drop it.
  */
 import { describe, it, expect } from "vitest"
@@ -26,9 +26,9 @@ const SHARED_COMPOSER: Readonly<Record<string, string>> = {
 }
 
 function blockFor(type: string): string {
-  const start = SRC.indexOf(`if (node.type === "${type}")`)
+  const start = SRC.indexOf(`if (runType === "${type}")`)
   expect(start, `no dispatch block for ${type}`).toBeGreaterThan(-1)
-  const next = SRC.indexOf("\n  if (node.type === \"", start + 1)
+  const next = SRC.indexOf("\n  if (runType === \"", start + 1)
   return SRC.slice(start, next === -1 ? undefined : next)
 }
 

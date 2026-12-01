@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
-import { RENDER_NODE_TYPE_IDS } from "@nodaro/shared/nodes"
+import { RENDER_NODE_TYPE_IDS, collectionRecordsDigest } from "@nodaro/shared/nodes"
 
 /**
  * The Preview label for renders recorded BEFORE it was stored (decided
@@ -113,6 +113,36 @@ describe("fillJobRenderQuality — a job read names its render's label", () => {
     const rows = [render({ id: "a" }), render({ id: "b", input_data: { quality: "final" } }), render({ id: "c", job_type: "generate-video" })]
     const out = fillJobsRenderQuality(rows)
     expect(out.map((r) => (r.output_data as Record<string, unknown>)?.quality)).toEqual(["proxy", "final", undefined])
+  })
+})
+
+// The same read funnel restores a Read Collection job's digest: its route
+// stores the records and the format only (every job read route, MCP job tool,
+// get_asset and the webhook body pass through here).
+describe("fillJobRenderQuality — a Read Collection job's text, derived on read", () => {
+  const records = [
+    { id: "r1", title: "First", text: "Body", url: "https://a.test/1", createdAt: "2026-10-06T09:00:00.000Z" },
+    { id: "r2", title: "", text: "Only a line\nmore", url: null, createdAt: "2026-10-06T08:00:00.000Z" },
+  ]
+  const read = (output: Record<string, unknown>) => ({ id: "c1", status: "completed", job_type: "collection-read", input_quality: null, output_data: output })
+
+  it("fills text and generatedText from the records in the stored format", () => {
+    const out = fillJobRenderQuality(read({ json: records, count: 2, textFormat: "full" })) as Record<string, unknown>
+    const digest = collectionRecordsDigest(records, "full")
+    expect(out.output_data).toMatchObject({ text: digest, generatedText: digest })
+  })
+
+  it("a lean route that drops job_type still gets the text (derived before the drop)", () => {
+    const out = fillJobRenderQuality(read({ json: records, count: 2, textFormat: "headlines" }), { dropJobType: true }) as Record<string, unknown>
+    expect("job_type" in out).toBe(false)
+    expect((out.output_data as Record<string, unknown>).text).toBe(collectionRecordsDigest(records, "headlines"))
+  })
+
+  it("keeps an older row's stored text, and an empty window's empty text", () => {
+    const stored = fillJobRenderQuality(read({ json: records, text: "as stored", generatedText: "as stored" })) as Record<string, unknown>
+    expect(stored.output_data).toMatchObject({ text: "as stored", generatedText: "as stored" })
+    const empty = fillJobRenderQuality(read({ json: [], count: 0, textFormat: "headlines" })) as Record<string, unknown>
+    expect(empty.output_data).toMatchObject({ text: "", generatedText: "" })
   })
 })
 

@@ -1,3 +1,5 @@
+import { TASK_CHAINED_EDIT_PROVIDERS } from "@nodaro/shared/models"
+
 /**
  * Edit-image providers the platform no longer serves, with the sentence a run
  * of one gets — the ONE place both lanes read, so a direct `/v1/edit-image`
@@ -25,5 +27,20 @@ export const RETIRED_EDIT_PROVIDERS: Readonly<Record<string, string>> = {
 export function retiredEditProviderReason(provider: unknown): string | undefined {
   return typeof provider === "string" && Object.hasOwn(RETIRED_EDIT_PROVIDERS, provider)
     ? RETIRED_EDIT_PROVIDERS[provider]
+    : undefined
+}
+
+/**
+ * The refusal for a Grok task-chained edit op (`grok-2-edit`, `grok-2-segment`)
+ * run as an upscale, or undefined for any other provider. Such an op takes a
+ * prior Grok generation's task id, never an image; on a workflow node it can
+ * only come from a retired Edit Image node, which loads as Upscale Image
+ * (normalize-node-types.ts). It runs through the edit-image route with its
+ * `taskId` instead.
+ */
+export function taskChainedEditNotUpscaleReason(provider: unknown): string | undefined {
+  return typeof provider === "string" && TASK_CHAINED_EDIT_PROVIDERS.has(provider)
+    ? `${provider} is not an upscale: it edits an earlier Grok Imagine 2 image by its task id, which a workflow node cannot send. ` +
+      "Run it through the edit-image route with that taskId."
     : undefined
 }

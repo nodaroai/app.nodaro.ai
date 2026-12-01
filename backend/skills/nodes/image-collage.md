@@ -1,7 +1,7 @@
 ---
 node_type: image-collage
-generated_at: 2026-10-14T00:02:34.651Z
-generated_from: b83a9467d
+generated_at: 2026-11-30T19:42:34.359Z
+generated_from: 9dca9b9df6
 ---
 
 # Image Collage
@@ -29,7 +29,7 @@ generated_from: b83a9467d
 - `imageLabelBySource?: Record<string, string>`
 - `badgePosition?: "top-left" | "top-right"`
 - `imageOrder?: string[]`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedImageUrl?: string`
 - `generatedResults?: readonly GeneratedResult[]`

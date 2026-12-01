@@ -195,7 +195,8 @@ import {
 afterEach(() => detachActiveWorkflowStream())
 import { getCachedCredits } from "@/ee/hooks/use-model-credits"
 import { clearNodeLinkRights, tickNodeLinkRights } from "@/lib/node-link-rights"
-import type { SceneNodeType, WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import type { SceneNodeType, WorkflowEdge, WorkflowNode, WorkflowNodeBase } from "@/types/nodes"
+import { nodeOf, workflowNode } from "@/test-utils/typed-mocks"
 import type { WorkflowState } from "@/hooks/use-workflow-store"
 import { executionContext, pollIntervals } from "@/test-utils/typed-mocks-workflow-editor"
 
@@ -205,14 +206,9 @@ import { executionContext, pollIntervals } from "@/test-utils/typed-mocks-workfl
 
 const makeCtx = executionContext
 
-function makeNode(id: string, type: SceneNodeType = "generate-image", extras: Partial<WorkflowNode> = {}): WorkflowNode {
-  return {
-    id,
-    type,
-    position: { x: 0, y: 0 },
-    data: { label: type },
-    ...extras,
-  }
+/** A node of `type` labelled with its type; `extras` sets its own fields (selection, position). */
+function makeNode(id: string, type: SceneNodeType = "generate-image", extras: Partial<WorkflowNodeBase> = {}): WorkflowNode {
+  return workflowNode(id, type, {}, extras)
 }
 
 function makeEdge(source: string, target: string) {
@@ -341,7 +337,7 @@ describe("handleRun", () => {
 
   describe("a Dubbing node's Source link (node-link-rights.ts)", () => {
     const LINK = "https://example.com/talks/keynote"
-    const dub = () => makeNode("d1", "dubbing", { data: { label: "French dub", targetLanguage: "fr", sourceUrl: LINK } })
+    const dub = () => nodeOf("d1", "dubbing", { label: "French dub", targetLanguage: "fr", sourceUrl: LINK })
     afterEach(() => clearNodeLinkRights())
 
     it("its box ticked: the run carries this run's confirmation for it as the node's override", async () => {
@@ -634,8 +630,8 @@ describe("handleRunFromHere", () => {
 describe("handleRunSelected", () => {
   it("a selected Dubbing node's ticked Source link rides the run as its confirmation; one not selected is not confirmed", async () => {
     const LINK = "https://example.com/talks/keynote"
-    const picked = makeNode("d1", "dubbing", { selected: true, data: { label: "Dub", targetLanguage: "fr", sourceUrl: LINK } })
-    const other = makeNode("d2", "dubbing", { selected: false, data: { label: "Other", targetLanguage: "de", sourceUrl: LINK } })
+    const picked = nodeOf("d1", "dubbing", { label: "Dub", targetLanguage: "fr", sourceUrl: LINK }, { selected: true })
+    const other = nodeOf("d2", "dubbing", { label: "Other", targetLanguage: "de", sourceUrl: LINK }, { selected: false })
     mockNodes.push(picked, other)
     mockCollapseExpandedClones.mockReturnValue({ nodes: [picked, other], edges: [] })
     mockConfirmLink.mockResolvedValue({ id: "conf-1", declarationVersion: 1, expiresAt: "2026-11-04T12:00:00Z" })
@@ -767,17 +763,12 @@ describe("handleRunSelected", () => {
 
 describe("clearConnectedListRows", () => {
   it("clears rows on a list node whose only column is connected to upstream", () => {
-    const listNode: WorkflowNode = {
-      id: "list-1",
-      type: "list",
-      position: { x: 0, y: 0 },
-      data: {
-        label: "List",
-        columns: [{ id: "c1", handleId: "col_c1", connectedSourceId: "upstream-1" }],
-        // Stale rows persisted from previous run's upstream output.
-        rows: [["stale-1"], ["stale-2"], ["stale-3"]],
-      },
-    }
+    const listNode: WorkflowNode = nodeOf("list-1", "list", {
+      label: "List",
+      columns: [{ id: "c1", name: "c1", type: "text", handleId: "col_c1", connectedSourceId: "upstream-1" }],
+      // Stale rows persisted from previous run's upstream output.
+      rows: [["stale-1"], ["stale-2"], ["stale-3"]],
+    })
 
     clearConnectedListRows([listNode])
 
@@ -787,22 +778,17 @@ describe("clearConnectedListRows", () => {
   })
 
   it("only clears cells in connected columns, preserves manual columns", () => {
-    const listNode: WorkflowNode = {
-      id: "loop-1",
-      type: "list",
-      position: { x: 0, y: 0 },
-      data: {
-        label: "Table",
-        columns: [
-          { id: "c1", handleId: "col_c1", connectedSourceId: "up-1" },
-          { id: "c2", handleId: "col_c2" }, // manual
-        ],
-        rows: [
-          ["from-upstream-1", "manual-a"],
-          ["from-upstream-2", "manual-b"],
-        ],
-      },
-    }
+    const listNode: WorkflowNode = nodeOf("loop-1", "list", {
+      label: "Table",
+      columns: [
+        { id: "c1", name: "c1", type: "text", handleId: "col_c1", connectedSourceId: "up-1" },
+        { id: "c2", name: "c2", type: "text", handleId: "col_c2" }, // manual
+      ],
+      rows: [
+        ["from-upstream-1", "manual-a"],
+        ["from-upstream-2", "manual-b"],
+      ],
+    })
 
     clearConnectedListRows([listNode])
 
@@ -816,16 +802,11 @@ describe("clearConnectedListRows", () => {
   })
 
   it("skips list/loop nodes with no connected columns (fully manual table)", () => {
-    const manualList: WorkflowNode = {
-      id: "list-manual",
-      type: "list",
-      position: { x: 0, y: 0 },
-      data: {
-        label: "Manual List",
-        columns: [{ id: "c1", handleId: "col_c1" }], // no connectedSourceId
-        rows: [["user-typed-1"], ["user-typed-2"]],
-      },
-    }
+    const manualList: WorkflowNode = nodeOf("list-manual", "list", {
+      label: "Manual List",
+      columns: [{ id: "c1", name: "c1", type: "text", handleId: "col_c1" }], // no connectedSourceId
+      rows: [["user-typed-1"], ["user-typed-2"]],
+    })
 
     clearConnectedListRows([manualList])
 
@@ -834,12 +815,7 @@ describe("clearConnectedListRows", () => {
   })
 
   it("skips non-list/loop node types", () => {
-    const imgNode: WorkflowNode = {
-      id: "img-1",
-      type: "generate-image",
-      position: { x: 0, y: 0 },
-      data: { label: "Image", rows: [["whatever"]] },
-    }
+    const imgNode: WorkflowNode = nodeOf("img-1", "generate-image", { label: "Image", rows: [["whatever"]] })
 
     clearConnectedListRows([imgNode])
 
@@ -847,12 +823,7 @@ describe("clearConnectedListRows", () => {
   })
 
   it("handles list node with no columns defined (legacy/uninitialized)", () => {
-    const legacyList: WorkflowNode = {
-      id: "list-legacy",
-      type: "list",
-      position: { x: 0, y: 0 },
-      data: { label: "Legacy", items: "line1\nline2" },
-    }
+    const legacyList: WorkflowNode = nodeOf("list-legacy", "list", { label: "Legacy", items: "line1\nline2" })
 
     clearConnectedListRows([legacyList])
 
@@ -863,24 +834,14 @@ describe("clearConnectedListRows", () => {
 
   it("runs across multiple list/loop nodes in a single pass", () => {
     const nodes: WorkflowNode[] = [
-      {
-        id: "list-a",
-        type: "list",
-        position: { x: 0, y: 0 },
-        data: {
-          columns: [{ id: "c1", handleId: "col_c1", connectedSourceId: "up" }],
-          rows: [["x"]],
-        },
-      },
-      {
-        id: "list-b",
-        type: "list",
-        position: { x: 0, y: 0 },
-        data: {
-          columns: [{ id: "c1", handleId: "col_c1", connectedSourceId: "up" }],
-          rows: [["y"], ["z"]],
-        },
-      },
+      nodeOf("list-a", "list", {
+        columns: [{ id: "c1", name: "c1", type: "text", handleId: "col_c1", connectedSourceId: "up" }],
+        rows: [["x"]],
+      }),
+      nodeOf("list-b", "list", {
+        columns: [{ id: "c1", name: "c1", type: "text", handleId: "col_c1", connectedSourceId: "up" }],
+        rows: [["y"], ["z"]],
+      }),
     ]
 
     clearConnectedListRows(nodes)
@@ -897,16 +858,11 @@ describe("clearConnectedListRows", () => {
 
 describe("run handlers clear connected list rows at execution start", () => {
   function makeConnectedListNode() {
-    return {
-      id: "list-x",
-      type: "list",
-      position: { x: 0, y: 0 },
-      data: {
-        label: "List",
-        columns: [{ id: "c1", handleId: "col_c1", connectedSourceId: "up-1" }],
-        rows: [["stale-1"], ["stale-2"]],
-      },
-    }
+    return nodeOf("list-x", "list", {
+      label: "List",
+      columns: [{ id: "c1", name: "c1", type: "text", handleId: "col_c1", connectedSourceId: "up-1" }],
+      rows: [["stale-1"], ["stale-2"]],
+    })
   }
 
   it("handleRun clears rows before starting the workflow", async () => {
@@ -964,28 +920,23 @@ describe("resetNodeAccumulation", () => {
     // set of node types for isExecutableNode. The accumulation logic is
     // type-agnostic: the same clearing applies to every executable node
     // (extract-field, filter-list, etc. in production).
-    return {
-      id: "ef",
-      type: "generate-image",
-      position: { x: 0, y: 0 },
-      data: {
-        label: "Generator",
-        // Accumulated history from two prior runs — the root cause of the
-        // downstream list display growing across runs.
-        generatedResults: [
-          { url: "run2-a", jobId: "j2", timestamp: "t2" },
-          { url: "run2-b", jobId: "j2", timestamp: "t2" },
-          { url: "run1-a", jobId: "j1", timestamp: "t1" },
-          { url: "run1-b", jobId: "j1", timestamp: "t1" },
-        ],
-        activeResultIndex: 0,
-        __listResults: ["run2-a", "run2-b"],
-        __listTotal: 2,
-        __listCompleted: 2,
-        __listInputs: ["in-a", "in-b"],
-        listResults: ["run2-a", "run2-b"],
-      },
-    }
+    return nodeOf("ef", "generate-image", {
+      label: "Generator",
+      // Accumulated history from two prior runs — the root cause of the
+      // downstream list display growing across runs.
+      generatedResults: [
+        { url: "run2-a", jobId: "j2", timestamp: "t2" },
+        { url: "run2-b", jobId: "j2", timestamp: "t2" },
+        { url: "run1-a", jobId: "j1", timestamp: "t1" },
+        { url: "run1-b", jobId: "j1", timestamp: "t1" },
+      ],
+      activeResultIndex: 0,
+      __listResults: ["run2-a", "run2-b"],
+      __listTotal: 2,
+      __listCompleted: 2,
+      __listInputs: ["in-a", "in-b"],
+      listResults: ["run2-a", "run2-b"],
+    })
   }
 
   it("empties generatedResults and resets activeResultIndex on an executable node", () => {
@@ -1002,15 +953,10 @@ describe("resetNodeAccumulation", () => {
   })
 
   it("resets non-zero activeResultIndex", () => {
-    const node: WorkflowNode = {
-      id: "n",
-      type: "generate-image",
-      position: { x: 0, y: 0 },
-      data: {
-        generatedResults: [{ url: "a" }, { url: "b" }],
-        activeResultIndex: 1,
-      },
-    }
+    const node: WorkflowNode = nodeOf("n", "generate-image", {
+      generatedResults: [{ url: "a", jobId: "j1", timestamp: "t" }, { url: "b", jobId: "j2", timestamp: "t" }],
+      activeResultIndex: 1,
+    })
 
     resetNodeAccumulation([node])
 
@@ -1020,7 +966,7 @@ describe("resetNodeAccumulation", () => {
   })
 
   it("leaves UGC Clip's Re-render marks at a run's start: a mark goes when a run renders its clip", () => {
-    const node: WorkflowNode = { id: "n", type: "ugc-clip", position: { x: 0, y: 0 }, data: { rerender: { "2": 1 }, rerenderPending: { "2": true } } }
+    const node: WorkflowNode = nodeOf("n", "ugc-clip", { rerender: { "2": 1 }, rerenderPending: { "2": true } })
 
     resetNodeAccumulation([node], { preserveHistory: true })
 
@@ -1042,18 +988,8 @@ describe("resetNodeAccumulation", () => {
   })
 
   it("skips source nodes entirely (text-prompt, upload-*, triggers, list, loop)", () => {
-    const textPrompt: WorkflowNode = {
-      id: "tp",
-      type: "text-prompt",
-      position: { x: 0, y: 0 },
-      data: { text: "hello", generatedResults: [{ text: "stale" }] },
-    }
-    const listNode: WorkflowNode = {
-      id: "ln",
-      type: "list",
-      position: { x: 0, y: 0 },
-      data: { rows: [["a"]], generatedResults: [{ text: "stale" }] },
-    }
+    const textPrompt: WorkflowNode = nodeOf("tp", "text-prompt", { text: "hello", generatedResults: [{ text: "stale" }] })
+    const listNode: WorkflowNode = nodeOf("ln", "list", { rows: [["a"]], generatedResults: [{ text: "stale" }] })
 
     resetNodeAccumulation([textPrompt, listNode])
 
@@ -1062,12 +998,7 @@ describe("resetNodeAccumulation", () => {
   })
 
   it("skips nodes with no accumulation fields set (no pointless store write)", () => {
-    const freshNode: WorkflowNode = {
-      id: "fresh",
-      type: "generate-image",
-      position: { x: 0, y: 0 },
-      data: { label: "Fresh" },
-    }
+    const freshNode: WorkflowNode = nodeOf("fresh", "generate-image", { label: "Fresh" })
 
     resetNodeAccumulation([freshNode])
 
@@ -1075,16 +1006,11 @@ describe("resetNodeAccumulation", () => {
   })
 
   it("only patches fields that are currently set, leaves others untouched", () => {
-    const partial: WorkflowNode = {
-      id: "p",
-      type: "generate-image",
-      position: { x: 0, y: 0 },
-      data: {
-        label: "Partial",
-        generatedResults: [{ url: "img-a", jobId: "j1" }],
-        // __listResults, listResults, activeResultIndex not set
-      },
-    }
+    const partial: WorkflowNode = nodeOf("p", "generate-image", {
+      label: "Partial",
+      generatedResults: [{ url: "img-a", jobId: "j1", timestamp: "t" }],
+      // __listResults, listResults, activeResultIndex not set
+    })
 
     resetNodeAccumulation([partial])
 
@@ -1096,12 +1022,7 @@ describe("resetNodeAccumulation", () => {
   })
 
   it("skips already-empty generatedResults to avoid no-op writes", () => {
-    const emptyGen: WorkflowNode = {
-      id: "eg",
-      type: "generate-image",
-      position: { x: 0, y: 0 },
-      data: { generatedResults: [] },
-    }
+    const emptyGen: WorkflowNode = nodeOf("eg", "generate-image", { generatedResults: [] })
 
     resetNodeAccumulation([emptyGen])
 
@@ -1110,18 +1031,8 @@ describe("resetNodeAccumulation", () => {
 
   it("runs across a mixed batch of nodes", () => {
     const execA = makeNodeWithAccumulation()
-    const textPrompt: WorkflowNode = {
-      id: "tp",
-      type: "text-prompt",
-      position: { x: 0, y: 0 },
-      data: { text: "x" },
-    }
-    const execB: WorkflowNode = {
-      id: "img",
-      type: "image-to-video",
-      position: { x: 0, y: 0 },
-      data: { generatedResults: [{ url: "old" }] },
-    }
+    const textPrompt: WorkflowNode = nodeOf("tp", "text-prompt", { text: "x" })
+    const execB: WorkflowNode = nodeOf("img", "image-to-video", { generatedResults: [{ url: "old", jobId: "j-old", timestamp: "t" }] })
 
     resetNodeAccumulation([execA, textPrompt, execB])
 
@@ -1138,17 +1049,12 @@ describe("resetNodeAccumulation", () => {
 
 describe("run handlers reset accumulation at execution start", () => {
   function makeAccumulatedExecNode(id: string, type: SceneNodeType = "generate-image", extras: Record<string, unknown> = {}): WorkflowNode {
-    return {
-      id,
-      type,
-      position: { x: 0, y: 0 },
-      data: {
-        label: type,
-        generatedResults: [{ url: "prior-run-1", jobId: "j1" }, { url: "prior-run-2", jobId: "j2" }],
-        activeResultIndex: 1,
-        ...extras,
-      },
-    }
+    return workflowNode(id, type, {
+      label: type,
+      generatedResults: [{ url: "prior-run-1", jobId: "j1" }, { url: "prior-run-2", jobId: "j2" }],
+      activeResultIndex: 1,
+      ...extras,
+    })
   }
 
   it("handleRun preserves generatedResults on every executable node (Execute-All must not wipe history)", async () => {
@@ -1254,7 +1160,7 @@ describe("run handlers reset accumulation at execution start", () => {
 
 describe("run confirmation gate", () => {
   it("refuses linked nodes before confirmation, saves or optimistic run state, including skipConfirm", async () => {
-    mockNodes = [{ ...makeNode("linked"), data: { keyframeId: "A" } }]
+    mockNodes = [nodeOf("linked", "generate-image", { keyframeId: "A" })]
     const confirmRun = vi.fn().mockResolvedValue(true)
     const save = vi.fn()
     await handleRun(makeCtx({ confirmRun }), "p1", "wf-1", save, vi.fn(), undefined, undefined, { skipConfirm: true })
@@ -1347,7 +1253,7 @@ describe("restorePollingForRunningJobs — a held job", () => {
   }
 
   it("paints the overlay flag for a job parked in pending_review and keeps polling", async () => {
-    mockNodes = [makeNode("n1", "generate-image", { data: { label: "generate-image", currentJobId: "j1" } })]
+    mockNodes = [nodeOf("n1", "generate-image", { label: "generate-image", currentJobId: "j1" })]
     mockGetJobStatusLean.mockResolvedValue({ status: "pending_review" })
 
     restoreOne()
@@ -1362,7 +1268,7 @@ describe("restorePollingForRunningJobs — a held job", () => {
   })
 
   it("clears the flag on the terminal patch when the review REJECTS the job", async () => {
-    mockNodes = [makeNode("n1", "generate-image", { data: { label: "generate-image", currentJobId: "j1" } })]
+    mockNodes = [nodeOf("n1", "generate-image", { label: "generate-image", currentJobId: "j1" })]
     mockGetJobStatusLean.mockResolvedValue({ status: "failed", error_message: "Blocked by content policy" })
 
     restoreOne()
@@ -1376,7 +1282,7 @@ describe("restorePollingForRunningJobs — a held job", () => {
   it("clears the flag on the terminal patch when the review APPROVES the job", async () => {
     // pending_review -> completed with NO intervening tick is the whole reason
     // the terminal patches must clear the flag rather than relying on a branch.
-    mockNodes = [makeNode("n1", "generate-image", { data: { label: "generate-image", currentJobId: "j1", generatedResults: [] } })]
+    mockNodes = [nodeOf("n1", "generate-image", { label: "generate-image", currentJobId: "j1", generatedResults: [] })]
     mockGetJobStatusLean.mockResolvedValue({
       status: "completed",
       output_data: { imageUrl: "https://cdn.example.com/img.png" },

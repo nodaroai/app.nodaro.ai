@@ -275,7 +275,7 @@ describe("generate-image — reference-aware credit identifier", () => {
 
 describe("image-to-image / modify-image — primary image counts as a ref (Flux 2)", () => {
   it("image-to-image with only the primary image is :1ref", () => {
-    const n = node("i1", "image-to-image", { provider: "flux-2-pro", resolution: "1" })
+    const n = node("i1", "modify-image", { provider: "flux-2-pro", resolution: "1" })
     const r = buildPayload(n, JOB_ID, { imageUrl: "https://main.png" })
     expect(r.modelIdentifier).toBe("flux-2-pro:1MP:1ref")
   })

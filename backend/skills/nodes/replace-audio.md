@@ -1,7 +1,7 @@
 ---
 node_type: replace-audio
-generated_at: 2026-11-18T21:36:26.777Z
-generated_from: 01ee8c1eb5
+generated_at: 2026-11-30T19:42:35.744Z
+generated_from: 9dca9b9df6
 ---
 
 # Replace Audio
@@ -27,7 +27,7 @@ generated_from: 01ee8c1eb5
 - `currentJobProgress?: number`
 - `videoUrl?: string`
 - `musicUrl?: string`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedVideoUrl?: string`
 - `generatedResults?: readonly GeneratedResult[]`

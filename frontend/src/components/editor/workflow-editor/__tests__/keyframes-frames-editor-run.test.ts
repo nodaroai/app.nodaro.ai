@@ -48,6 +48,7 @@ vi.mock("../node-executors", async (importOriginal) => ({
 
 import { executeNode } from "../execute-node"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { nodeOf, workflowNode } from "@/test-utils/typed-mocks"
 import { executionContext } from "@/test-utils/typed-mocks-workflow-editor"
 
 const START = "https://cdn.example/start.png"
@@ -62,17 +63,17 @@ const REFS_ARG = 22
 const ctx = executionContext
 
 function wire(w: { provider: string; data?: Record<string, unknown>; start?: boolean; end?: boolean; location?: boolean; refs?: number }): WorkflowNode {
-  const node: WorkflowNode = { id: "v", type: "generate-video", position: { x: 0, y: 0 }, data: { label: "Video", provider: w.provider, prompt: "she walks to the window", ...w.data } }
+  const node: WorkflowNode = workflowNode("v", "generate-video", { label: "Video", provider: w.provider, prompt: "she walks to the window", ...w.data })
   const nodes: WorkflowNode[] = [node]
   const edges: WorkflowEdge[] = []
   const upload = (id: string, url: string, targetHandle: string) => {
-    nodes.push({ id, type: "upload-image", position: { x: 0, y: 0 }, data: { label: id, url } })
+    nodes.push(nodeOf(id, "upload-image", { label: id, url }))
     edges.push({ id: `${id}->v`, source: id, target: "v", sourceHandle: null, targetHandle })
   }
   if (w.start) upload("start", START, "startFrame")
   if (w.end) upload("end", END, "endFrame")
   if (w.location) {
-    nodes.push({ id: "loc", type: "location", position: { x: 0, y: 0 }, data: { label: "Old Library", locationName: "Old Library", sourceImageUrl: LOCATION } })
+    nodes.push(nodeOf("loc", "location", { label: "Old Library", locationName: "Old Library", sourceImageUrl: LOCATION }))
     edges.push({ id: "loc->v", source: "loc", target: "v", sourceHandle: "locationRef", targetHandle: "assets" })
   }
   for (let i = 1; i <= (w.refs ?? 0); i++) upload(`m${i}`, MID(i), "imageReferences")
@@ -144,16 +145,11 @@ describe("editor Run: a keyframes model gives a wired character no image number"
 
   function cast(w: Parameters<typeof wire>[0] & { sheetPanels?: number }) {
     const node = wire(w)
-    mockNodes.push({
-      id: "maya",
-      type: "character",
-      position: { x: 0, y: 0 },
-      data: { label: "Maya", characterName: "Maya", sourceImageUrl: MAYA, defaultAssetUrl: MAYA, canonicalDescription: "Short silver hair, green coat" },
-    })
+    mockNodes.push(nodeOf("maya", "character", { label: "Maya", characterName: "Maya", sourceImageUrl: MAYA, defaultAssetUrl: MAYA, canonicalDescription: "Short silver hair, green coat" }))
     mockEdges.push({ id: "maya->v", source: "maya", target: "v", sourceHandle: "characterRef", targetHandle: "assets" })
     if (w.sheetPanels) {
       const panelUrls = Array.from({ length: w.sheetPanels }, (_, i) => PANEL(i + 1))
-      mockNodes.push({ id: "sheet", type: "reference-sheet", position: { x: 0, y: 0 }, data: { label: "Sheet", panelUrls, imageUrl: "https://cdn.example/sheet.png" } })
+      mockNodes.push(nodeOf("sheet", "reference-sheet", { label: "Sheet", panelUrls, imageUrl: "https://cdn.example/sheet.png" }))
       mockEdges.push({ id: "sheet->v", source: "sheet", target: "v", sourceHandle: "panels", targetHandle: "imageReferences" })
     }
     return node

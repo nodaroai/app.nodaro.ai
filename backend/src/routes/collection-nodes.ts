@@ -288,17 +288,18 @@ export async function collectionNodeRoutes(app: FastifyInstance): Promise<void> 
     }
     const records = page.rows.map(toRecord)
     const text = collectionRecordsDigest(records, textFormat as CollectionDigestFormat)
-    // `listResults` is NOT stored: the job-row reader derives it from `json`
-    // (`buildNodeOutputFromJobData`), and a third copy of 200 full records
-    // would sit in every run's node_states.
+    // The records are stored once. Neither `listResults` nor the digest
+    // (`text` / `generatedText`) is stored: every reader of the row derives
+    // them from `json` — the list in `buildNodeOutputFromJobData`, the digest
+    // through `collectionReadOutputText` (@nodaro/render-rules) in the format
+    // stored here — so a 200-record read is not kept three times.
     const output = {
       json: records,
-      text,
-      generatedText: text,
       count: records.length,
       since,
       usage,
       collectionName: found.row.name,
+      textFormat,
     }
     await markJobCompleted(job.id, { output_data: output })
     return { jobId: job.id, records, text, count: records.length, since, usage, collection: found.row }

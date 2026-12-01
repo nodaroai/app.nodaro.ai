@@ -2,7 +2,7 @@ import { useCallback } from "react"
 import { toast } from "sonner"
 import { useT } from "@/lib/i18n"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
-import type { ImageOverlayData } from "@/types/nodes"
+import { isNodeOf } from "@/lib/workflow-node"
 
 /**
  * "Make it look part of the picture": one click adds a Modify Image node
@@ -25,8 +25,8 @@ export function useImageOverlayAiFinish(nodeId: string): { addAiFinish: () => st
   const addAiFinish = useCallback((): string | null => {
     const store = useWorkflowStore.getState()
     const source = store.nodes.find((n) => n.id === nodeId)
-    if (!source) return null
-    const data = source.data as ImageOverlayData
+    if (!isNodeOf(source, "image-overlay")) return null
+    const data = source.data
     // The ring around the layers is the only region the model may repaint.
     if (data.maskMode !== "around") store.updateNodeData(nodeId, { maskMode: "around" })
 

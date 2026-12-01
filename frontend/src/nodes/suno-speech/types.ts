@@ -20,7 +20,7 @@ export type SunoSpeechData = {
   /** Script mode: add background music (default off). */
   backgroundMusic?: boolean
   fieldMappings: FieldMappings
-  executionStatus?: "idle" | "running" | "completed" | "failed"
+  executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   errorMessage?: string
   currentJobId?: string
   currentJobProgress?: number

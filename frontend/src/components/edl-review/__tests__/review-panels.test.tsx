@@ -13,6 +13,7 @@ vi.mock("sonner", async (importOriginal) => {
 })
 
 import { resetUndoStacks } from "@/lib/edl-review/undo-stack"
+import { patchNodeData } from "@/lib/workflow-node"
 import { PLAN, dialog, key, layOut, loadCanvas, mountInspector, planData, wordEl, wordGestures } from "./review-test-canvas"
 import { BEFORE_SOURCE, LOCKED_NO_PICTURE, OVERLAPPING, TWO_FILLERS, narrowWindow } from "./review-panel-fixtures"
 
@@ -142,7 +143,7 @@ describe("the banners", () => {
     loadCanvas()
     const stale = { v: 1, kind: "edl", basis: "0000000000000000", edl: { segments: PLAN.segments, dropped: [] } }
     const { useWorkflowStore } = await import("@/hooks/use-workflow-store")
-    useWorkflowStore.setState({ nodes: useWorkflowStore.getState().nodes.map((n) => (n.id === "plan" ? { ...n, data: { ...n.data, editedEdl: stale } } : n)) as never })
+    useWorkflowStore.setState({ nodes: useWorkflowStore.getState().nodes.map((n) => (n.id === "plan" ? patchNodeData(n, { editedEdl: stale }) : n)) })
     mountInspector()
     const banner = screen.getByTestId("banner-stale-edit")
     expect(banner.textContent).toContain("Your edits were made on an earlier plan and no longer apply.")

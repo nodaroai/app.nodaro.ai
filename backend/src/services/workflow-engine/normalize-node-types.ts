@@ -31,7 +31,8 @@ export function withRunningVideoProvider<T extends RawNode>(node: T): T {
  * load-time migration — shared by the orchestrator, sub-workflow handler,
  * app-input extraction, and the api-token routes (and re-exported from
  * execution-graph.ts under the same name). Mirrors the frontend load migrations.
- *  - edit-image → modify-image / remove-background / upscale-image (by provider)
+ *  - edit-image → modify-image / remove-background / upscale-image (by provider;
+ *    a Grok task-chained op lands on upscale-image, whose payload refuses it)
  *  - image-to-image → modify-image
  *  - collect (no `order[]`) → reduce   (old fan-in reducer; see migration 151)
  *  - loop → list                       (Table → canonical List; see DB sweep)

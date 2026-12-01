@@ -2431,7 +2431,7 @@ recreates a whole video from zero instead.
 
 ```ts
 run(params: VideoRemakeParams, options?: { idempotencyKey?: string }): Promise<{ jobId: string; deduped?: boolean }> // POST /v1/video-remake → 202 (200 + deduped on a keyed repeat)
-estimate(params: VideoRemakeParams): Promise<VideoRemakeEstimate> // POST /v1/video-remake/estimate, free
+estimate(params: VideoRemakeParams): Promise<VideoRemakeEstimate> // POST /v1/video-remake/estimate, free; the first estimate of a request with no role and typed text usually takes 10–30 s and stays under a minute: with a timeout of your own below 60 s, allow about a minute
 intent(params: VideoRemakeParams, options?: { timeoutMs?: number; signal?: AbortSignal }): Promise<VideoRemakeIntentCheck> // POST /v1/video-remake/intent, free; never refuses a run; waits 10 s by default
 fullQualityEstimate(jobId: string): Promise<VideoRemakeFullQualityEstimate> // POST /v1/video-remake/:jobId/full-quality/estimate, free
 fullQuality(jobId: string, params?: { sessionId?: string }): Promise<VideoRemakeFullQualityResult> // POST /v1/video-remake/:jobId/full-quality → 202 (200 + existing)
@@ -2513,6 +2513,15 @@ interface VideoRemakeEstimate {
                           // Remake on us — allowed: these options are a covered run; coverCredits: what
                           // the offer would cover of this quote (0 when the balance covers it)
   resolution?: VideoRemakeResolution // the size the run would deliver (absent from a server whose engine does not answer it)
+  motionRoute?: { routed: true; people: number }
+                          // why this quote is higher: present only when the run was routed. Where the
+                          // deployment routes such requests, a request with no role whose typed text asks a
+                          // person in the clip to move, look or feel differently may be made with each person
+                          // in the clip kept by their own face, which costs more; people: how many (1–4).
+                          // Absent from every other quote, and from a server that does not route runs. Show it
+                          // beside the price. The first estimate of a request with no role and typed text
+                          // usually takes 10–30 s and stays under a minute, routed or not; asking again is quicker.
+                          // styleChoice().motionRoute says whether the deployment routes such requests at all
 }
 
 interface VideoRemakeFullQualityEstimate {
@@ -2677,6 +2686,21 @@ long_clip_too_long` (a whole clip over `maxSourceSec`, from `run()`,
 `fullQuality()` / `fullQualityEstimate()` (such a run has no Full Quality yet).
 Any other engine, style or run keeps the 30 s limit (`clip_out_of_range`).
 
+**Whether the typed text can change a price** (`styleChoice().motionRoute`,
+`VideoRemakeMotionRouteLive`): `{ live: true }` where the deployment prices a
+typed motion change its own way (see `VideoRemakeEstimate.motionRoute`),
+`{ live: false }` where it does not. Where it is live, the price of a request
+with no role can turn on its `prePrompt` / `postPrompt`, so call `estimate()`
+again when they change and never `run()` on the estimate of other text. Where
+it is not live, the text never changes a price. An older server or engine
+leaves the field out: read that as "not said", never as `false` (it may still
+price that way), and keep estimating again as the text changes.
+
+```ts
+const { motionRoute } = await client.videoRemake.styleChoice()
+const textCanChangeThePrice = motionRoute?.live !== false
+```
+
 **A clip delivered in part** (`VideoRemakeJobOutput.partial`,
 `VideoRemakePartial`): when a later part of a long clip fails after its
 retries (or its take cannot be joined whole), the job still completes, with
@@ -2698,7 +2722,7 @@ if (out.partial) console.warn(out.partial.message) // the video covers only the 
 **A forced style** (`styleChoice()`, `VideoRemakeStyleChoice`): Nodaro may fix
 an engine's style for everyone as Motion, and every `run()` and `estimate()` on it then
 uses that style whatever `style` says. `styleChoice()` answers
-`{ engines: { "nodaro-prism": VideoRemakeStyleChoiceOption, "nodaro-pulse": VideoRemakeStyleChoiceOption }, styleOnly?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, preciseArtStyle?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, preciseArtStyleAlone?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, customStyle?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, planRoles?: boolean, planRolesPreviz?: boolean, previz?: boolean, roleFace?: boolean, flash?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, resolutions?: { [engineChoice]?: VideoRemakeResolution[] }, portion?: boolean, shortClips?: boolean, longClips?: { maxSourceSec: number } | null }`,
+`{ engines: { "nodaro-prism": VideoRemakeStyleChoiceOption, "nodaro-pulse": VideoRemakeStyleChoiceOption }, styleOnly?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, preciseArtStyle?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, preciseArtStyleAlone?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, customStyle?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, planRoles?: boolean, planRolesPreviz?: boolean, previz?: boolean, roleFace?: boolean, flash?: { "nodaro-prism"?: boolean, "nodaro-pulse"?: boolean }, resolutions?: { [engineChoice]?: VideoRemakeResolution[] }, portion?: boolean, shortClips?: boolean, longClips?: { maxSourceSec: number } | null, motionRoute?: { live: boolean } }`,
 each engine `"user"` (the caller chooses), `"precise"` or `"flex"`
 (`style: "motion"`, fixed as above). `"precise"` changes no request: Nodaro's
 own apps run Precise on that engine and hide their style control, and every
@@ -4630,7 +4654,8 @@ provider: "nodaro-prism" | "nodaro-pulse", resolution?, draft? })`
 `VideoToVideoRemakeQuote`: `{ quoteOnly: true, message, videoRemake: { quote,
 run } }`, where `quote` is Video Remake's estimate (`totalCredits`,
 `expectedCredits`, `breakdown`, `privacyCredits?`, `settlesLower`, `engine`,
-`engineName`) and `run.body` is the body for `client.videoRemake.run`. Nothing
+`engineName`, `resolution?`, and `motionRoute?` when the instruction was routed: see
+`VideoRemakeEstimate`) and `run.body` is the body for `client.videoRemake.run`. Nothing
 is held.
 
 ```ts
@@ -4645,7 +4670,8 @@ The other Video to Video fields are ignored for these two providers and a
 reference list is refused (400). `isVideoToVideoRemakeQuote(result)` tells the
 quote from a started job when the provider is not known at compile time.
 `nodes.quote("video-to-video", …)` answers the same figures as a `NodeQuote`
-with a `quote_only_provider` warning. `nodes.runAndWait` rejects with a
+with a `quote_only_provider` warning (and a `motion_route` warning when the
+quote carries `motionRoute`). `nodes.runAndWait` rejects with a
 `NodaroError` of code `quote_only_provider` before anything is sent, since
 there is no job to wait for. Details and refusals:
 [Video to Video → Video Remake's engines as providers](nodes/ai-video/video-to-video.md#video-remakes-engines-as-providers-api).

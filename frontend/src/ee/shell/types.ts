@@ -85,6 +85,8 @@ export interface SiteHeaderProps {
   readonly homeUrl?: string
   readonly locale?: string
   readonly phoneBreakpoint?: number
+  /** A phone held sideways (a touch screen whose short side is under 500 px) is a phone at any width, as the app's pages are. */
+  readonly sidewaysPhone?: boolean
   readonly leadingSlot?: ReactNode
   readonly theme?: SiteHeaderTheme
   readonly language?: SiteHeaderLanguage

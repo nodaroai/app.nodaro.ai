@@ -5298,8 +5298,9 @@ answers `204` with no body, whatever happens to the write, and `identify` answer
 `{ "linked": true }`, or `{ "linked": false }` when nothing of the browser is
 stored yet or the write failed (the sites' header then asks again on its next page).
 
-`POST /v1/journey/collect` (no sign-in needed; rate limited) takes the pages a
-browser saw on a Nodaro site:
+`POST /v1/journey/collect` (no sign-in needed; 60 a minute, counted per account
+for a signed-in session and per network otherwise, whatever `Authorization`
+header comes with it) takes the pages a browser saw on a Nodaro site:
 
 ```json
 {
@@ -5316,8 +5317,11 @@ are kept, and of each page only its host and path (never the query string, and n
 From the landing page the server keeps the UTM tags and the kind of ad click id
 (and Google's click id itself), and works out the visit's channel the way GA4's
 default channel grouping does, plus `ai-assistant` for ChatGPT, Perplexity,
-Gemini, Claude and Copilot. Sent with a signed-in session, the visit is filed
-under the account.
+Gemini, Claude and Copilot. A visitor who came from one of the Nodaro sites
+(the site, the app, the tools) is no new arrival; any other address under
+nodaro.ai counts as a referral. Sent with a signed-in browser session, the visit
+is filed under the account; sent with any other credential (an app's token, a
+personal API token), it is kept as a guest's.
 
 A batch with no pages and an `activeAt` (the time of the last real interaction, in milliseconds) is a heartbeat: the visit lasts until that time, so a visit spent on one page (the editor) is measured by use, not by page changes. The shared header sends one at most every 5 minutes, only while its tab is visible and was used since the last one, and one more when the tab is hidden or closed. A heartbeat never starts a visit and counts no page; a batch with neither pages nor `activeAt` is dropped.
 
@@ -5847,7 +5851,7 @@ The response is `{ "data": { "credits": …, "min": …, "exact": true } }`. Wit
 
 `POST /v1/quote` returns what a node run will reserve, before you start it. Send the node type and **exactly the body you would send to its run route**: the server prices it with the run route's own code — the same body validation, the same reference-clip measurement, the same credit id and the same arithmetic — so the quote is what the run reserves. Nothing is started and nothing is charged. Cloud only; requires authentication; rate-limited to 30 requests a minute. SDK: `client.nodes.quote(type, params)`.
 
-Quotable today: `text-to-video`, `generate-video`, `video-to-video`, `extend-video` (including its source clip and the requested extension), `video-upscale` (including a Seedance 2.5 draft's 1080p finalize, priced from the draft and the clips it was made with), `edit-image` (every edit model), `ai-avatar` (the duration bucket of the audio it measures, as the run measures it, or of the script's estimated length in text mode; audio it cannot read is the run's own `400`), `cinematic-avatar` (its exact resolution and duration; Auto at the 15-second ceiling), `switchx` (the frame-block tier of the clip's frames, measured as the run measures them; the 240-frame tier when they cannot be read), `lip-sync` (a model priced by its audio's length is quoted on the audio it measures, as the run measures it — `ltx-2.5-fast` on its voice's length rounded up to a whole second; LatentSync's `reserve` is the most the run can cost, marked `settles_to_actual`: it is charged what its run used, never more), `split-into-layers`, `long-image` (the price of its mode, page length, size and the pictures it sends; a run is charged what it holds) and, on Nodaro Cloud, `edit-video-pro` (the most the span can cost, marked `settles_to_actual`; a span the run refuses, under 4 seconds, over the maximum or past the end of the video, is refused by the quote too). Any other type is a `400 quote_unsupported` that lists the types this server can quote. A refusal a route gives under a code of its own (Relight & Switch's `MISSING_STYLE_INPUT` and `MISSING_ALPHA`) is the quote's too, under that code. On `video-to-video`, a Video Remake engine as the `provider` (`nodaro-prism`, `nodaro-pulse`) is quoted as Video Remake quotes it (`reserve` its hold, `expected` its expected charge, a `quote_only_provider` warning: the run route answers that quote too and starts nothing; see [Video Remake's engines as providers](nodes/ai-video/video-to-video.md#video-remakes-engines-as-providers-api)). A Seedance edit on `video-to-video` is priced with every reference clip it is sent (`videoUrl` plus `referenceVideoUrls`); see [Video to Video → Seedance 2.5 Edit](nodes/ai-video/video-to-video.md#seedance-25-edit) for the reference lists and their numbering.
+Quotable today: `text-to-video`, `generate-video`, `video-to-video`, `extend-video` (including its source clip and the requested extension), `video-upscale` (including a Seedance 2.5 draft's 1080p finalize, priced from the draft and the clips it was made with), `edit-image` (every edit model), `ai-avatar` (the duration bucket of the audio it measures, as the run measures it, or of the script's estimated length in text mode; audio it cannot read is the run's own `400`), `cinematic-avatar` (its exact resolution and duration; Auto at the 15-second ceiling), `switchx` (the frame-block tier of the clip's frames, measured as the run measures them; the 240-frame tier when they cannot be read), `lip-sync` (a model priced by its audio's length is quoted on the audio it measures, as the run measures it — `ltx-2.5-fast` on its voice's length rounded up to a whole second; LatentSync's `reserve` is the most the run can cost, marked `settles_to_actual`: it is charged what its run used, never more), `split-into-layers`, `long-image` (the price of its mode, page length, size and the pictures it sends; a run is charged what it holds) and, on Nodaro Cloud, `edit-video-pro` (the most the span can cost, marked `settles_to_actual`; a span the run refuses, under 4 seconds, over the maximum or past the end of the video, is refused by the quote too). Any other type is a `400 quote_unsupported` that lists the types this server can quote. A refusal a route gives under a code of its own (Relight & Switch's `MISSING_STYLE_INPUT` and `MISSING_ALPHA`) is the quote's too, under that code. On `video-to-video`, a Video Remake engine as the `provider` (`nodaro-prism`, `nodaro-pulse`) is quoted as Video Remake quotes it (`reserve` its hold, `expected` its expected charge, a `quote_only_provider` warning: the run route answers that quote too and starts nothing; and, when the quote carries `motionRoute`, a `motion_route` warning saying why the price is higher; see [Video Remake's engines as providers](nodes/ai-video/video-to-video.md#video-remakes-engines-as-providers-api)). A Seedance edit on `video-to-video` is priced with every reference clip it is sent (`videoUrl` plus `referenceVideoUrls`); see [Video to Video → Seedance 2.5 Edit](nodes/ai-video/video-to-video.md#seedance-25-edit) for the reference lists and their numbering.
 
 ```json
 {"type":"text-to-video","params":{"prompt":"edit {video:1} as follows:
@@ -6347,9 +6351,9 @@ length, with its own cast and new music, and can change the motion itself.
 
 | Method | Path | Purpose |
 |---|---|---|
-| `POST` | `/v1/video-remake/estimate` | Quote a run in credits before starting it. Free: nothing is created or reserved. Returns `{ engine, totalCredits, expectedCredits, breakdown, privacyCredits?, settlesLower, firstRemakeOffer?, resolution? }`: `totalCredits` is held when the run starts, `expectedCredits` is what it is expected to be charged (`firstRemakeOffer`: see [First Remake on us](#first-remake-on-us); `resolution`, the size the run delivers: see The size delivered below; a request that names `quality` is also answered `quality`, `qualityOffered` and `engineResolution?`: see Quality below). |
+| `POST` | `/v1/video-remake/estimate` | Quote a run in credits before starting it. Free: nothing is created or reserved. Returns `{ engine, totalCredits, expectedCredits, breakdown, privacyCredits?, settlesLower, firstRemakeOffer?, resolution?, motionRoute? }`: `totalCredits` is held when the run starts, `expectedCredits` is what it is expected to be charged (`firstRemakeOffer`: see [First Remake on us](#first-remake-on-us); `resolution`, the size the run delivers: see The size delivered below; a request that names `quality` is also answered `quality`, `qualityOffered` and `engineResolution?`: see Quality below; `motionRoute`, only on a quote for a routed run: see Why a quote is higher below). |
 | `POST` | `/v1/video-remake` | Start the run. Returns `202 { jobId }`; follow the job like any other (`GET /v1/jobs/:id`). Takes an `Idempotency-Key` (see below). |
-| `GET` | `/v1/video-remake/style-choice` | Whether you choose a run's `style`, per engine, or it is fixed as Motion (`"precise"` sets only what Nodaro's own apps run), whether the engine takes a style-only run, whether a Precise run takes an art style (see Style below), whether a run may state a 3D previz clip (`previz`, see A 3D previz clip below), whether such a clip's roles can be planned (`planRolesPreviz`, see Roles planned from the prompt below), whether a person role may keep its own face (`roleFace`, see The Face chip below), whether each engine's Flash choice is offered (`flash`, see Flash choices below), and the sizes each engine choice delivers here (`resolutions`, see The size delivered below), the sizes where a run has a Quality choice (`quality`, see Quality below), whether a run takes a part of the clip (`portion`), whether a clip of 2 s or more is accepted (`shortClips`) and whether a whole clip longer than 30 s runs in parts (`longClips`; all three under A part of the clip, short clips and long clips below). Public: no sign-in needed. |
+| `GET` | `/v1/video-remake/style-choice` | Whether you choose a run's `style`, per engine, or it is fixed as Motion (`"precise"` sets only what Nodaro's own apps run), whether the engine takes a style-only run, whether a Precise run takes an art style (see Style below), whether a run may state a 3D previz clip (`previz`, see A 3D previz clip below), whether such a clip's roles can be planned (`planRolesPreviz`, see Roles planned from the prompt below), whether a person role may keep its own face (`roleFace`, see The Face chip below), whether each engine's Flash choice is offered (`flash`, see Flash choices below), and the sizes each engine choice delivers here (`resolutions`, see The size delivered below), the sizes where a run has a Quality choice (`quality`, see Quality below), whether a run takes a part of the clip (`portion`), whether a clip of 2 s or more is accepted (`shortClips`) and whether a whole clip longer than 30 s runs in parts (`longClips`; all three under A part of the clip, short clips and long clips below), and whether a typed motion change is priced its own way here (`motionRoute`, see Why a quote is higher below). Public: no sign-in needed. |
 | `GET` | `/v1/video-remake/advanced` | Whether the Video Remake page shows its Advanced options (see below). Public: no sign-in needed. |
 | `POST` | `/v1/video-remake/describe-style` | Put an image's visual style into words, for a run's custom style (see A custom style below). Body `{ imageUrl, note? }`; returns `{ text, medium?, tones? }`. Free: no job, nothing charged. Signed in; 10 calls a minute per account. |
 | `POST` | `/v1/video-remake/plan-roles` | Plan a run's roles from a request in the person's own words and loose reference images (see Roles planned from the prompt below). Body `{ videoUrl, prompt, images, engine?, roles?, references?, preview?, previewStart?, portionStart?, portionSec?, clipKind?, previz? }`; returns `{ prompt, roles, references, postPrompt, removed, unresolved }`. Free: no job, nothing charged. Signed in; 6 calls a minute and 60 a day per account. |
@@ -6508,6 +6512,33 @@ else reads them, not even on a public job. The version before upscaling is
 kept with the result and counts toward your storage; permanently deleting
 the result from your Library deletes it too and gives that storage back. A request that names no `quality`
 is run, quoted and answered exactly as before, with none of these fields.
+
+**Why a quote is higher (`motionRoute`).** Where the deployment routes such
+requests, a request with no role whose typed text (`prePrompt` / `postPrompt`)
+asks a person in the clip to move, look or feel differently, for example "she
+turns and walks to the door", may be made with each person in the clip kept by
+their own face, which costs more. Its estimate then carries one more field,
+`motionRoute: { routed: true, people }`, where `people` is how many people in
+the clip are kept by their own faces (1–4). Every other estimate has no
+`motionRoute`, and neither does an estimate from a server that does not route
+runs. Show it beside the price, so the person knows why the figure is higher
+than a plain edit of the same clip. The first estimate of a request with no
+role and typed text usually takes 10–30 seconds while the request is read, and
+stays under a minute, whether or not it ends up routed; asking again for the
+same request is quicker. A client with its own timeout below 60 seconds should
+allow about a minute for it. `POST /v1/video-to-video` with a Video Remake
+engine (below) passes the estimate's `motionRoute` on in `videoRemake.quote`,
+and `POST /v1/quote` for such a request as a `motion_route` warning.
+
+Whether a deployment routes such requests at all is another `motionRoute`, the
+one on `GET /v1/video-remake/style-choice`: `{ "live": true }` where it does,
+`{ "live": false }` where it does not. Where it is live, the price of a
+request with no role can turn on its typed text, so ask for a new estimate
+when the text changes, and never start a run on the estimate of other text.
+Where it is not live, the text never changes a price and the estimate in hand
+still holds. A server or engine from before the field leaves it out: read that
+as "not said", never as `false` (it may still route such requests), and keep
+asking again as the text changes.
 
 **A part of the clip, short clips and long clips.** Three choices a deployment
 may turn on for its engine. Each is off unless `GET /v1/video-remake/style-choice`
@@ -6723,7 +6754,7 @@ the motion of a clip.** Its two engines are also named providers of
 `POST /v1/video-to-video`: a request there with `provider: "nodaro-prism"` or
 `"nodaro-pulse"` starts nothing and answers `200` with this section's quote
 and the request to send here:
-`{ "quoteOnly": true, "message": "…", "videoRemake": { "quote": { engine, engineName, totalCredits, expectedCredits, breakdown, privacyCredits?, settlesLower, resolution? }, "run": { "method": "POST", "path": "/v1/video-remake", "body": { videoUrl, roles: [], postPrompt, engine, resolution?, draft? } } } }`.
+`{ "quoteOnly": true, "message": "…", "videoRemake": { "quote": { engine, engineName, totalCredits, expectedCredits, breakdown, privacyCredits?, settlesLower, resolution?, motionRoute? }, "run": { "method": "POST", "path": "/v1/video-remake", "body": { videoUrl, roles: [], postPrompt, engine, resolution?, draft? } } } }`.
 There is no `jobId` and nothing is held. The run is `POST /v1/video-remake`
 with `videoRemake.run.body`. The request's `prompt` becomes `postPrompt`; the
 other Video to Video fields are ignored, and a reference list is a
@@ -7663,7 +7694,7 @@ whose storage does not have the radar yet answers `503 not_available`.
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/v1/trend-radar/summary` | `{ data: { lastRun, counts: { candidates, watching, slowing }, searchesToday, dailySearchBudget, reading } }`. `reading` is `{ searchesPerRead, creditsPerRead, runnerCredits, maxSearchesPerDay, deepSearchesMax, creditsPerDeepSearch }`: the searches one candidate's reading takes (one per platform), the credits that reading is charged at the search's current charged price (`null` when a price cannot be read), what the account the run searches as holds now (`null` before a runner is set), the highest daily search budget the settings take, and the deeper count: a platform whose search came back full is searched again in other orders so a big trend's people are counted past one search's ceiling, at most `deepSearchesMax` extra searches per candidate, each charged `creditsPerDeepSearch`, out of the same daily budget — enough to set the budget in candidates per day and see what a day costs. `lastRun.stoppedEarly` says why the last run stopped before reading every candidate it could afford (the account it searches as ran out of credits; it stops at the first refused search and leaves the rest for the next run), `null` or absent when it did not. |
+| `GET` | `/v1/trend-radar/summary` | `{ data: { lastRun, counts: { candidates, watching, slowing }, searchesToday, dailySearchBudget, reading } }`. `reading` is `{ searchesPerRead, creditsPerRead, runnerCredits, maxSearchesPerDay, deepSearchesMax, creditsPerDeepSearch }`: the searches one candidate's reading takes (one per platform), the credits that reading is charged at the search's current charged price (`null` when a price cannot be read), what the account the run searches as holds now (`null` before a runner is set), the highest daily search budget the settings take, and the deeper count: a platform whose search came back full is searched again in other orders so a big trend's people are counted past one search's ceiling, at most `deepSearchesMax` extra searches per candidate, each charged `creditsPerDeepSearch`, out of the same daily budget — enough to set the budget in candidates per day and see what a day costs. `lastRun.stoppedEarly` says why the last run stopped before reading every candidate it could afford (the account it searches as ran out of credits; it stops at the first refused search and leaves the rest for the next run; or the server restarted during the run more often than it is continued), `null` or absent when it did not. |
 | `GET` | `/v1/trend-radar/candidates` | `{ data: TrendCandidateCard[], next }`. Query: `status` (`watching`, `candidate`, `slowing`, `approved`, `rejected`, `archived`; left out = everything but the last two), `sort` (`creators` default, `dayChange`, `firstSeen`, `plays`), `cursor`, `limit` 1–200. |
 | `GET` | `/v1/trend-radar/candidates/:id` | `{ data: TrendCandidate }`: the card plus `posts` (up to 8: each platform's most-played post, then the most-played overall), `readings` (one per day, oldest first: `{ date, creators, plays, posts, growthPct }`), `templatesElsewhere`, `search`, `history`, `checklist` and `rejectReason`. `404 not_found`. |
 | `POST` | `/v1/trend-radar/candidates/:id/approve` | Creates a draft trend named after the candidate and marks it `approved`: `{ data: { trendId, clip } }`. `clip` is `"attaching"` when the top post is being downloaded (as the approving admin) and stored as the draft's source clip in the background — the candidate's `history` then gains `source_attached`, or `source_failed` with why — else `"none"`. Approving again answers the same trend. `409 slug_taken` when no free slug was found. |
@@ -7671,7 +7702,7 @@ whose storage does not have the radar yet answers `503 not_available`.
 | `POST` | `/v1/trend-radar/candidates/:id/reject` | Body `{ reason? }` (1–500 characters, optional: without one the candidate is marked not interesting). `rejected`: `{ data: TrendCandidateCard }`. |
 | `GET` | `/v1/trend-radar/settings` | `{ data: { sources, thresholds, alerts, retentionDays, runAt } }`. |
 | `PUT` | `/v1/trend-radar/settings` | Any subset of the same keys; `sources` replaces the list whole. Whoever saves becomes the account the daily searches run as. Answers the settings after the change. |
-| `POST` | `/v1/trend-radar/run` | Starts today's run now: `202 { data: { runId, startedAt } }`. One run at a time. |
+| `POST` | `/v1/trend-radar/run` | Starts today's run now: `202 { data: { runId, startedAt } }`. One run at a time. A run of today that a server restart cut short is continued: the sources and candidates it had already read are not read again. |
 
 A card: `{ id, name, slug, status, label, soundName, durationSec, creators,
 creatorsCapped, plays, dayChangePct, firstSeen: { kind, name, url, firstSeenAt },

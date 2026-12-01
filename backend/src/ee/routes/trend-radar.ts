@@ -26,7 +26,6 @@ import { trendVersionDataSchema } from "../lib/trends/schemas.js"
 import { israelParts } from "../notifications/israel-time.js"
 import {
   TrendRadarUnavailableError,
-  claimRunDay,
   listCandidates,
   readCandidate,
   readCandidateRow,
@@ -39,7 +38,9 @@ import {
   updateOpenCandidate,
   writeSettings,
 } from "../lib/trend-radar/store.js"
-import { makeSearch, runDue, runTrendRadar } from "../lib/trend-radar/run.js"
+import { claimAskedRun, claimDueRun, type NextRun } from "../lib/trend-radar/claim-run.js"
+import { keepRun } from "../lib/trend-radar/open-run.js"
+import { makeSearch, runTrendRadar } from "../lib/trend-radar/run.js"
 import { attachTopPostClip } from "../lib/trend-radar/attach-clip.js"
 import { readingCost } from "../lib/trend-radar/reading-cost.js"
 import { isImportRefusal, requireImportAllowed } from "../../lib/import-gate.js"
@@ -113,13 +114,16 @@ async function adminSession(req: FastifyRequest, reply: FastifyReply): Promise<F
 /** One run at a time per process; a second ask while one runs answers the running one. */
 let running: Promise<unknown> | null = null
 
-function startRun(app: FastifyInstance): Promise<unknown> {
+function startRun(app: FastifyInstance, next: NextRun): Promise<unknown> {
   if (!running) {
-    running = runTrendRadar({ search: makeSearch(app) })
+    const kept = keepRun(next.run)
+    running = runTrendRadar({ search: makeSearch(app), claim: { ...next, held: kept.held } })
+      // A run that fails stays open without a heartbeat: the tick continues it.
       .catch((e: unknown) => {
         app.log.error({ err: e }, "[trend-radar] run failed")
       })
       .finally(() => {
+        kept.stop()
         running = null
       })
   }
@@ -300,7 +304,10 @@ export async function trendRadarRoutes(app: FastifyInstance): Promise<void> {
     try {
       if (req.userId) await writeSettings({ runnerUserId: req.userId })
       const startedAt = new Date().toISOString()
-      void startRun(app)
+      if (!running) {
+        const next = await claimAskedRun(new Date())
+        if (next) void startRun(app, next)
+      }
       await audit(req, "run_trend_radar", "trend_radar_settings", "1", {})
       return reply.status(202).send({ data: { runId: startedAt, startedAt } })
     } catch (e) {
@@ -314,13 +321,10 @@ export async function trendRadarRoutes(app: FastifyInstance): Promise<void> {
       return reply.status(403).send({ error: { code: "forbidden", message: "Internal only" } })
     }
     try {
-      const now = new Date()
-      const settings = await readSettings()
-      if (!runDue(settings, now)) return { data: { ran: false } }
-      // The day is claimed before the run, once across processes: a run that
-      // fails is not asked again every minute until midnight.
-      if (!(await claimRunDay(israelParts(now).date))) return { data: { ran: false } }
-      void startRun(app)
+      if (running) return { data: { ran: false } }
+      const next = await claimDueRun(new Date())
+      if (!next) return { data: { ran: false } }
+      void startRun(app, next)
       return { data: { ran: true } }
     } catch (e) {
       if (e instanceof TrendRadarUnavailableError) return { data: { ran: false } }

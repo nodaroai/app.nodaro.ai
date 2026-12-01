@@ -1,5 +1,5 @@
 -- ============================================================================
--- Proof AFTER the deferred file-name indexes are built: the 53 indexes of
+-- Proof AFTER the deferred file-name indexes are built: the 50 indexes of
 -- supabase/deferred-indexes/file-name-indexes.sql, built by
 -- backend/scripts/build-deferred-indexes.mjs (the runner the "Build Deferred
 -- Indexes" workflow runs on the cloud database), make every place the lookup
@@ -50,9 +50,10 @@ SELECT ic.relname::text AS index_name, tc.relname::text AS table_name,
   JOIN pg_am AS am ON am.oid = ic.relam
  WHERE ic.relname LIKE 'idx\_%\_named\_file\_tokens' AND ic.relnamespace = 'public'::regnamespace;
 
-SELECT pg_temp.assert_eq('the lookup asks 60 places', (SELECT count(DISTINCT tbl)::text FROM lookup_places), '60');
-SELECT pg_temp.assert_eq('one index per place, 60, each named after its table',
-  (SELECT count(*)::text FROM token_indexes AS t WHERE t.index_name = 'idx_' || t.table_name || '_named_file_tokens'), '60');
+SELECT pg_temp.assert_eq('the lookup asks 57 places (jobs, runs and app runs keep their names beside them, 884 to 886)',
+  (SELECT count(DISTINCT tbl)::text FROM lookup_places), '57');
+SELECT pg_temp.assert_eq('one index per place, 57, each named after its table',
+  (SELECT count(*)::text FROM token_indexes AS t WHERE t.index_name = 'idx_' || t.table_name || '_named_file_tokens'), '57');
 SELECT pg_temp.assert_eq('every place the lookup asks has its index',
   (SELECT string_agg(p.tbl, ',') FROM lookup_places AS p WHERE NOT EXISTS (SELECT 1 FROM token_indexes AS t WHERE t.table_name = p.tbl)),
   NULL);
@@ -63,15 +64,9 @@ SELECT pg_temp.assert_eq('every one is a GIN index on named_file_tokens',
 SELECT pg_temp.assert_eq('no other index reads named_file_tokens',
   (SELECT count(*)::text FROM pg_index AS i JOIN pg_class AS ic ON ic.oid = i.indexrelid
     WHERE ic.relnamespace = 'public'::regnamespace AND pg_get_indexdef(i.indexrelid) LIKE '%named_file_tokens(%'),
-  '60');
-SELECT pg_temp.assert_eq('only jobs and runs are partial',
-  (SELECT string_agg(table_name, ',' ORDER BY table_name) FROM token_indexes WHERE pred IS NOT NULL), 'jobs,workflow_executions');
-SELECT pg_temp.assert_eq('the jobs index leaves out exactly the in-flight statuses',
-  (SELECT pred FROM token_indexes WHERE table_name = 'jobs'),
-  '(status <> ALL (ARRAY[''pending''::text, ''queued''::text, ''processing''::text, ''pending_review''::text]))');
-SELECT pg_temp.assert_eq('the runs index leaves out exactly the active statuses',
-  (SELECT pred FROM token_indexes WHERE table_name = 'workflow_executions'),
-  '(status <> ALL (ARRAY[''pending''::text, ''running''::text, ''stopping''::text]))');
+  '57');
+SELECT pg_temp.assert_eq('none is partial (only the jobs and runs ones were, and they are gone)',
+  (SELECT string_agg(table_name, ',' ORDER BY table_name) FROM token_indexes WHERE pred IS NOT NULL), NULL);
 SELECT pg_temp.assert_eq('the assets index reads the companions column, as 866 asks',
   (SELECT expr FROM token_indexes WHERE table_name = 'assets'),
   'named_file_tokens(ARRAY[metadata, companions], ARRAY[r2_key, r2_url])');
@@ -94,14 +89,6 @@ SELECT gen_random_uuid(), '00000000-0000-4000-8000-0000000751f1', '00000000-0000
 INSERT INTO workflow_history (workflow_id, version, nodes, edges)
 SELECT '00000000-0000-4000-8000-0000000751e1', g, jsonb_build_array(jsonb_build_object('url', 'https://cdn.test/images/' || gen_random_uuid() || '.png')), '[]'
   FROM generate_series(2, 3001) AS g;
-INSERT INTO jobs (id, user_id, status, input_data, output_data)
-SELECT gen_random_uuid(), '00000000-0000-4000-8000-000000075101', 'completed', '{}',
-       jsonb_build_object('imageUrl', 'https://cdn.test/images/' || gen_random_uuid() || '.png')
-  FROM generate_series(1, 3000);
-INSERT INTO workflow_executions (id, workflow_id, user_id, status, node_states)
-SELECT gen_random_uuid(), '00000000-0000-4000-8000-0000000751e1', '00000000-0000-4000-8000-000000075101', 'completed',
-       jsonb_build_object('n', jsonb_build_object('url', 'https://cdn.test/images/' || gen_random_uuid() || '.png'))
-  FROM generate_series(1, 3000);
 INSERT INTO assets (id, user_id, type, filename, mime_type, size_bytes, r2_key)
 SELECT gen_random_uuid(), '00000000-0000-4000-8000-000000075101', 'image', 'i.png', 'image/png', 0, 'images/' || gen_random_uuid() || '.png'
   FROM generate_series(1, 3000);
@@ -118,8 +105,6 @@ SELECT '00000000-0000-4000-8000-0000000751cd', g, 'v', 'me', 'full', repeat('a',
   FROM generate_series(1, 3000) AS g;
 ANALYZE public.workflows;
 ANALYZE public.workflow_history;
-ANALYZE public.jobs;
-ANALYZE public.workflow_executions;
 ANALYZE public.assets;
 ANALYZE public.characters;
 ANALYZE public.editor_projects;
@@ -161,7 +146,7 @@ DECLARE probed text := '';
 BEGIN
   IF current_setting('enable_seqscan') <> 'on' THEN RAISE EXCEPTION 'ASSERT FAIL [sequential scans must be allowed]'; END IF;
   FOR r IN SELECT index_name, table_name FROM token_indexes
-            WHERE table_name IN ('workflows', 'workflow_history', 'jobs', 'workflow_executions', 'assets', 'characters', 'editor_projects', 'editor_project_versions')
+            WHERE table_name IN ('workflows', 'workflow_history', 'assets', 'characters', 'editor_projects', 'editor_project_versions')
             ORDER BY table_name LOOP
     FOR kind IN SELECT unnest(ARRAY['batch', 'name']) LOOP
       plan := pg_temp.probe_plan(r.table_name, kind);
@@ -171,10 +156,10 @@ BEGIN
     END LOOP;
     probed := probed || r.table_name || ' ';
   END LOOP;
-  IF probed <> 'assets characters editor_project_versions editor_projects jobs workflow_executions workflow_history workflows ' THEN
-    RAISE EXCEPTION 'ASSERT FAIL [the filled places are the eight above, each with its index]: %', probed;
+  IF probed <> 'assets characters editor_project_versions editor_projects workflow_history workflows ' THEN
+    RAISE EXCEPTION 'ASSERT FAIL [the filled places are the six above, each with its index]: %', probed;
   END IF;
-  RAISE NOTICE 'ok  the lookup probes the filled places through their indexes, jobs and runs included, both probes, in generic plans (scans allowed)';
+  RAISE NOTICE 'ok  the lookup probes the filled places through their indexes, both probes, in generic plans (scans allowed)';
   -- Word for word: the lookup's body, without its schema and aliases, holds
   -- each index's expression followed by the overlap and the containment it
   -- asks, for its place.

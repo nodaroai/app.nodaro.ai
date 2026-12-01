@@ -1,7 +1,7 @@
 ---
 node_type: video-sfx
-generated_at: 2026-10-14T00:02:31.742Z
-generated_from: b83a9467d
+generated_at: 2026-11-30T19:42:22.236Z
+generated_from: 9dca9b9df6
 ---
 
 # Video SFX
@@ -29,7 +29,7 @@ generated_from: b83a9467d
 - `activeResultIndex?: number`
 - `generatedResults?: GeneratedResult[]`
 - `generatedVideoUrl?: string`
-- `executionStatus?: "idle" | "running" | "completed" | "failed"`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `currentJobId?: string`
 - `currentJobProgress?: number`

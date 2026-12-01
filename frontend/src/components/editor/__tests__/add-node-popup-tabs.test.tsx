@@ -229,10 +229,12 @@ describe("AddNodePopup tabs", () => {
     expect(popup.querySelector("[data-radix-scroll-area-viewport]")).not.toBeNull()
   })
 
-  it("has a fixed height of 60% of the page, on every tab", () => {
+  it("has a fixed height of 60% of the page, on every tab (the window's height under 500 px, a phone held sideways)", () => {
     renderPopup()
     const popup = screen.getByRole("tablist").closest("div.fixed") as HTMLElement
-    expect(popup.style.height).toBe("60vh")
+    expect(popup.className).toContain("h-[60vh]")
+    expect(popup.className).toContain("[@media(max-height:499.98px)]:h-[calc(100dvh-16px)]")
+    expect(popup.style.height).toBe("")
     expect(popup.style.maxHeight).toBe("")
     expect(popup.style.minHeight).toBe("")
   })

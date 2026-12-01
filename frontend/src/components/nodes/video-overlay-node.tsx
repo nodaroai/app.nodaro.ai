@@ -135,7 +135,7 @@ function VideoOverlayNodeComponent({ id, data, selected }: NodeProps) {
     setView(null)
   }, [compositionKey, seenComposition])
   const hasResult = status !== "running" && !!activeUrl
-  const resultFresh = videoOverlayResultFresh(compositionKey, activeResult as { resultCompositionKey?: unknown } | undefined)
+  const resultFresh = videoOverlayResultFresh(compositionKey, activeResult)
   const canPreview = !!upstream.base
   const effectiveView = view ?? (hasResult && resultFresh ? "result" : "preview")
   const showPreview = status !== "running" && canPreview && (effectiveView === "preview" || !hasResult)

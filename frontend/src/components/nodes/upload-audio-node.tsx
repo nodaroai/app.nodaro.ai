@@ -165,7 +165,7 @@ function UploadAudioNodeComponent({ id, data, selected }: NodeProps) {
                     <div className="flex-1 min-w-0">
                       <p className="text-xs text-foreground truncate">{nodeData.filename || t("node.audioFile")}</p>
                       <div className="flex gap-2 text-[11px] text-muted-foreground mt-0.5">
-                        {nodeData.fileSize > 0 && <span>{formatBytes(nodeData.fileSize)}</span>}
+                        {nodeData.fileSize !== undefined && nodeData.fileSize > 0 && <span>{formatBytes(nodeData.fileSize)}</span>}
                         {nodeData.metadata?.durationSeconds && nodeData.metadata.durationSeconds > 0 && (
                           <span>{formatDuration(nodeData.metadata.durationSeconds)}</span>
                         )}

@@ -84,6 +84,7 @@ vi.mock("../video-link-run-gate", () => ({
 
 import { handleRunSingleNode } from "../run-handlers"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { nodeOf } from "@/test-utils/typed-mocks"
 import { executionContext, pollIntervals } from "@/test-utils/typed-mocks-workflow-editor"
 
 const makeCtx = executionContext
@@ -97,7 +98,7 @@ const wroteContinuation = () =>
 beforeEach(() => {
   vi.clearAllMocks()
   pricing.credits = false
-  mockNodes = [{ id: "t1", type: "tighten-episode", position: { x: 0, y: 0 }, data: { label: "Tighten Episode", useCaseJobId: "job-0", executionStatus: "failed" } }]
+  mockNodes = [nodeOf("t1", "tighten-episode", { label: "Tighten Episode", useCaseJobId: "job-0", executionStatus: "failed" })]
   mockEdges = []
   mockExecuteNode.mockResolvedValue(undefined)
   mockGate.mockResolvedValue(true)

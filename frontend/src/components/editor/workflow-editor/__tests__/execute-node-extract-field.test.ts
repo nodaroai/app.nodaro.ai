@@ -169,8 +169,6 @@ vi.mock("../poll-job", () => ({
 
 vi.mock("../node-executors", () => ({
   runImageGeneration: vi.fn(),
-  runEditImage: vi.fn(),
-  runImageToImage: vi.fn(),
   runModifyImage: vi.fn(),
   runUpscaleImage: vi.fn(),
   runRemoveBackground: vi.fn(),
