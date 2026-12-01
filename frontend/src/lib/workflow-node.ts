@@ -115,3 +115,18 @@ export function nodeOf<K extends SceneNodeType>(
 ): Extract<WorkflowNode, { readonly type: K }> | undefined {
   return isNodeOf(node, ...types) ? node : undefined
 }
+
+/**
+ * `node`, known to be of one of `types`, as that type's node: for a branch
+ * that already dispatched on the node's type through a plain-string copy of it
+ * (execute-node.ts's `runType`), so the data is read typed without narrowing
+ * `node` itself. A node of any other type is a bug in that dispatch, and
+ * throws.
+ */
+export function expectNodeOf<K extends SceneNodeType>(
+  node: WorkflowNode,
+  ...types: readonly K[]
+): Extract<WorkflowNode, { readonly type: K }> {
+  if (isNodeOf(node, ...types)) return node
+  throw new Error(`Expected a ${types.join(" or ")} node, got ${String(node.type)}`)
+}

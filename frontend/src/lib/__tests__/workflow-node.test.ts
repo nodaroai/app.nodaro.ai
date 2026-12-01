@@ -9,7 +9,16 @@ import type {
   WorkflowNode,
   WorkflowNodeOf,
 } from "@/types/nodes"
-import { createWorkflowNode, patchNodeData, savedNodeType, withNodeData, withNodeFields } from "../workflow-node"
+import {
+  createWorkflowNode,
+  expectNodeOf,
+  isNodeOf,
+  nodeOf as nodeOfType,
+  patchNodeData,
+  savedNodeType,
+  withNodeData,
+  withNodeFields,
+} from "../workflow-node"
 import { nodeOf } from "@/test-utils/typed-mocks"
 
 const listData: ListNodeData = { label: "List", columns: [], rows: [], fieldMappings: {} }
@@ -90,5 +99,32 @@ describe("nodeOf (test helper)", () => {
     const node = nodeOf("n1", "list", { label: "List" }, { width: 100 })
     expect(node).toEqual({ position: { x: 0, y: 0 }, width: 100, id: "n1", type: "list", data: { label: "List" } })
     expectTypeOf(node).toEqualTypeOf<WorkflowNodeOf<"list">>()
+  })
+})
+
+describe("isNodeOf, nodeOf, expectNodeOf", () => {
+  const loop: WorkflowNode = nodeOf("l1", "loop", { label: "Loop", columns: [], rows: [], fieldMappings: {} })
+  const text: WorkflowNode = nodeOf("t1", "text-prompt", { label: "Text", text: "a fox" })
+
+  it("isNodeOf is true for a node of one of the types, and narrows its data", () => {
+    expect(isNodeOf(loop, "loop")).toBe(true)
+    expect(isNodeOf(loop, "list", "loop")).toBe(true)
+    expect(isNodeOf(text, "loop")).toBe(false)
+    expect(isNodeOf(undefined, "loop")).toBe(false)
+    const found = [text, loop].find((n) => isNodeOf(n, "loop"))
+    expectTypeOf(found).toEqualTypeOf<WorkflowNodeOf<"loop"> | undefined>()
+  })
+
+  it("nodeOf is the node of one of the types, else undefined", () => {
+    expect(nodeOfType(loop, "loop")).toBe(loop)
+    expect(nodeOfType(text, "loop")).toBeUndefined()
+    expect(nodeOfType(null, "loop")).toBeUndefined()
+    expectTypeOf(nodeOfType(loop, "loop")).toEqualTypeOf<WorkflowNodeOf<"loop"> | undefined>()
+  })
+
+  it("expectNodeOf is the node of one of the types, and throws for any other", () => {
+    expect(expectNodeOf(loop, "loop")).toBe(loop)
+    expect(() => expectNodeOf(text, "loop", "list")).toThrow("Expected a loop or list node, got text-prompt")
+    expectTypeOf(expectNodeOf(loop, "loop").data).toEqualTypeOf<ListNodeData | LoopNodeData>()
   })
 })

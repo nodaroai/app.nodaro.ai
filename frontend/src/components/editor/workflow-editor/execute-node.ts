@@ -23,7 +23,7 @@ import { toast } from "sonner";
 import { namesUserDirectionRef } from "@/lib/user-direction-refs";
 import { trainedCharacterModelWithheld } from "@/lib/trained-character-model";
 import { DEFAULT_OVERLAY_LAYER, OVERLAY_MAX_LAYERS } from "@/types/nodes";
-import { savedNodeType } from "@/lib/workflow-node";
+import { expectNodeOf, isNodeOf, nodeOf, savedNodeType } from "@/lib/workflow-node";
 import {
   styleCaptionPlan,
   normalizeCaptionNumericLevers
@@ -351,40 +351,8 @@ import type {
   SceneNodeType,
   WorkflowNode,
   WorkflowEdge,
-  GenerateScriptData,
-  GenerateImageData,
-  ModifyImageData,
-  UpscaleImageData,
-  RemoveBackgroundData,
-  ImageToVideoData,
-  VideoToVideoData,
-  SwitchXData,
-  TextToVideoData,
-  TextToSpeechData,
-  GenerateMusicData,
-  TextToAudioData,
-  AudioIsolationData,
-  AudioSeparationData,
-  TextToDialogueData,
-  SunoGenerateData,
-  SunoCoverData,
-  SunoExtendData,
-  SunoLyricsData,
-  SunoSeparateData,
-  SunoMusicVideoData,
-  SunoMashupData,
-  SunoReplaceSectionData,
-  SunoStyleBoostData,
   SunoAddInstrumentalData,
   SunoAddVocalsData,
-  SunoConvertWavData,
-  SunoUploadExtendData,
-  TranscribeData,
-  ImageToTextData,
-  DescribeToPickerData,
-  LLMChatData,
-  LipSyncData,
-  SpeechToVideoData,
   MotionTransferData,
   VideoUpscaleData,
   VideoDepthData,
@@ -392,97 +360,16 @@ import type {
   VideoRetakeData,
   FaceSwapData,
   VideoSfxNodeData,
-  VideoMaskNodeData,
-  GenerateMaskData,
-  ReferenceBoardData,
   ReferenceSheetData,
-  VideoComposerData,
-  AfterEffectsData,
-  LottieOverlayData,
-  ThreeDTitleData,
-  Generate3DSceneData,
-  Pro3DRenderData,
-  Edit3DSceneData,
-  MotionGraphicsData,
-  CompositeData,
-  RenderVideoData,
-  CombineVideosData,
-  ApplyEdlData,
-  EditPlanNodeData,
-  CameraSwitchNodeData,
-  AssembleNarratedVideoData,
-  ImageCollageData,
-  ImageOverlayData,
-  VideoOverlayData,
-  MergeVideoAudioData,
-  TrimAudioData,
   SplitMediaData,
-  ExtractAudioData,
-  SilenceDetectNodeData,
-  AudioSyncNodeData,
   TrimVideoData,
-  ExtractFrameData,
-  TranscodeVideoData,
-  ManualEditData,
-  SpeedRampData,
   LoopVideoData,
-  FadeVideoData,
-  MaskCompositeData,
-  StillToVideoData,
-  SlideshowData,
-  ResizeVideoData,
-  AdjustVolumeData,
-  PitchTempoData,
-  AudioFxData,
-  AddCaptionsData,
-  MixAudioData,
-  CombineAudioData,
-  CharacterNodeData,
-  FaceNodeData,
-  ObjectNodeData,
-  CreatureNodeData,
-  LocationNodeData,
-  CombineTextNodeData,
-  SplitTextData,
-  PreviewNodeData,
-  VoiceChangerData,
-  VoiceChangerProData,
-  DubbingData,
-  VoiceRemixData,
-  VoiceDesignData,
-  ForcedAlignmentData,
-  VideoAnalysisNodeData,
-  ContentRecipeNodeData,
-  ContentIdeasNodeData,
-  VideoAuditNodeData,
-  SocialMediaFormatData,
-  SocialPostData,
-  SaveToStorageData,
-  QACheckData,
   ImageCriticData,
   GeneratedResult,
   WebScrapeNodeData,
   MetaAdsScrapeNodeData,
-  InstagramScrapeNodeData,
-  SocialSearchNodeData,
-  TelegramChannelFeedData,
-  CollectionReadData,
   InspirationReadData,
   CompetitorReadData,
-  CollectionWriteData,
-  ExtractFieldNodeData,
-  JsonProcessNodeData,
-  FilterListNodeData,
-  RouterNodeData,
-  DeduplicateNodeData,
-  MergeListsNodeData,
-  SortListNodeData,
-  SelectorNodeData,
-  ReduceNodeData,
-  AiAvatarData,
-  CinematicAvatarData,
-  GenerateVideoProNodeData,
-  EditVideoProNodeData,
   ContentPolicyRewriteEntry,
 } from "@/types/nodes";
 import {
@@ -875,7 +762,8 @@ const LOCATION_VARIANT_BUCKETS = [
 function expandLocationNodeIntoRefs(
   locationNode: WorkflowNode,
 ): Array<[string, Omit<ConnectedReference, "id">]> {
-  const locData = locationNode.data as LocationNodeData
+  // Called only for a node whose effective type is "location", which is a location node's own type.
+  const locData = expectNodeOf(locationNode, "location").data
   const sourceUrl = locData.sourceImageUrl
   if (!sourceUrl) return []
   const locName = locData.locationName || (locData.label as string | undefined) || "Location"
@@ -1093,14 +981,14 @@ export function buildConnectedRefsForI2I(
     const matchingCharNode = source === "wired-character"
       ? nodes.find((n) => {
           if (n.type !== "character") return false;
-          const nd = n.data as CharacterNodeData;
+          const nd = n.data;
           return nd.characterDbId === c.id;
         })
       : undefined;
     if (source === "wired-character" && characterSlug && matchingCharNode) {
       // A library character: the node's own name, else the library's.
       const libraryName = characterOwnName(matchingCharNode.data) || c.name;
-      const libraryData = matchingCharNode.data as CharacterNodeData;
+      const libraryData = expectNodeOf(matchingCharNode, "character").data;
       const expansion = expandCharacterNodeIntoRefs(
         matchingCharNode,
         { name: libraryName, slug: characterMentionSlug(libraryName) },
@@ -1394,6 +1282,18 @@ export function executeNode(
   }
 }
 
+/** The Social Media Post node types: one run branch publishes every one of them. */
+const SOCIAL_POST_TYPES = [
+  "instagram-post",
+  "tiktok-post",
+  "youtube-upload",
+  "linkedin-post",
+  "x-post",
+  "facebook-post",
+  "telegram-post",
+  "publish-social",
+] as const;
+
 function executeNodeCore(
   rawNode: WorkflowNode,
   ctx: ExecutionContext,
@@ -1567,7 +1467,7 @@ function executeNodeCore(
     // The topic and the settings go through the server's own readers, so a
     // wired Text node and a mapped Tone or Scene Count read the same on a
     // single-node run as on a workflow run.
-    const scriptData = node.data as GenerateScriptData;
+    const scriptData = expectNodeOf(node, "generate-script").data;
     const prompt = computeScriptTopic(scriptData, { override: overridePrompt, wired: inputs.prompt, refMap });
     if (!prompt.trim()) {
       toast.error(nodeRunError(scriptData.label, "nodeRun.noPromptFound"));
@@ -1582,7 +1482,7 @@ function executeNodeCore(
   }
 
   if (runType === "generate-image") {
-    const imgData = node.data as GenerateImageData;
+    const imgData = expectNodeOf(node, "generate-image").data;
     // A palette or moodboard is resolved by the server when a workflow run
     // starts; this in-browser Run assembles the prompt itself and cannot read
     // them, so it refuses before anything is sent or charged rather than run
@@ -1652,7 +1552,8 @@ function executeNodeCore(
           // This is what powers `@kira` / `@kira-smile` autocomplete + buildImagePrompt
           // mention resolution.
           if (effectiveType === "character") {
-            const charData = upstream.data as CharacterNodeData;
+            // An effective "character" is only ever a character node's own type (resolveEffectiveSourceType).
+            const charData = expectNodeOf(upstream, "character").data;
             const named = wiredNames.get(upstream.id);
             const charName = named?.name ?? "";
             const characterSlug = named?.slug ?? "";
@@ -1713,7 +1614,7 @@ function executeNodeCore(
           // Location upstream — enrich with canonical-description so the
           // directive bullet picks it up via the prompt-builder (Phase 2 #1).
           if (effectiveType === "location") {
-            const locData = upstream.data as LocationNodeData;
+            const locData = expectNodeOf(upstream, "location").data;
             const locName = locData.locationName || (upstreamData.label as string) || "Location";
             const locationSlug = characterMentionSlug(locName); // reused slugify
             refMetaMap.set(upstream.id, {
@@ -1778,12 +1679,12 @@ function executeNodeCore(
       const matchingCharNode = source === "wired-character"
         ? nodes.find((n) => {
             if (n.type !== "character") return false;
-            const nd = n.data as CharacterNodeData;
+            const nd = n.data;
             return nd.characterDbId === c.id;
           })
         : undefined;
       if (source === "wired-character" && characterSlug && matchingCharNode) {
-        const charData = matchingCharNode.data as CharacterNodeData;
+        const charData = expectNodeOf(matchingCharNode, "character").data;
         const defaultUsageMode = charData.defaultUsageMode;
         // Same node-default role + lock stamp as the wired-canvas branch —
         // an attached-char definition backed by a canvas node must not diverge.
@@ -1928,11 +1829,11 @@ function executeNodeCore(
       const wiredWithSlug = new Set(
         [...wiredCharacterNamesOf(node.id, nodes, edges)].filter(([, n]) => n.slug === loraSlug).map(([id]) => id),
       );
-      const withDbId = (n: WorkflowNode) => n.type === "character" && !!(n.data as CharacterNodeData).characterDbId;
+      const withDbId = (n: WorkflowNode) => isNodeOf(n, "character") && !!n.data.characterDbId;
       const matchingCharNode =
         nodes.find((n) => withDbId(n) && wiredWithSlug.has(n.id)) ??
         nodes.find((n) => withDbId(n) && characterMentionSlug(characterOwnName(n.data)) === loraSlug);
-      const characterId = (matchingCharNode?.data as CharacterNodeData | undefined)?.characterDbId;
+      const characterId = nodeOf(matchingCharNode, "character")?.data.characterDbId;
       if (characterId) internalLora = { characterId };
     }
 
@@ -2064,7 +1965,7 @@ function executeNodeCore(
   }
 
   if (runType === "reference-board") {
-    const boardData = node.data as ReferenceBoardData;
+    const boardData = expectNodeOf(node, "reference-board").data;
     const providerKey = boardData.provider || defaultImageModel("character", boardData.aspectRatio as string | undefined);
 
     // Collect wired reference image URLs (entity images or uploaded references).
@@ -2104,7 +2005,7 @@ function executeNodeCore(
   }
 
   if (runType === "modify-image") {
-    const modData = node.data as ModifyImageData;
+    const modData = expectNodeOf(node, "modify-image").data;
 
     // Apply connectedMediaOrder to determine main image vs references
     let orderedImageUrls: string[] = inputs.referenceImageUrls ?? [];
@@ -2259,7 +2160,7 @@ function executeNodeCore(
   }
 
   if (runType === "upscale-image") {
-    const upData = node.data as UpscaleImageData;
+    const upData = expectNodeOf(node, "upscale-image").data;
     // A Grok task-chained edit op on a retired Edit Image node loads here (no
     // node of its own takes a prior task id): refused, never sent as an upscale.
     const savedProvider: unknown = upData.provider;
@@ -2290,7 +2191,7 @@ function executeNodeCore(
   }
 
   if (runType === "remove-background") {
-    const rbData = node.data as RemoveBackgroundData;
+    const rbData = expectNodeOf(node, "remove-background").data;
     const imageUrl = overrideMediaUrl ?? inputs.imageUrl;
     if (!imageUrl) {
       toast.error(
@@ -2373,7 +2274,7 @@ function executeNodeCore(
   // duration exceeds a single segment). Dispatches straight to
   // pollJobWithNodeUpdate, mirroring the reference-board case's minimal shape.
   if (runType === "generate-video-pro") {
-    const gvpData = node.data as GenerateVideoProNodeData;
+    const gvpData = expectNodeOf(node, "generate-video-pro").data;
     // PARTIAL-RESULT extractor: copy the completed job's segment accounting off
     // output_data.pro onto node data so the "Continue from segment" affordance
     // knows a run was STOPPED (or failure-rescued) and from where. A full run
@@ -2675,7 +2576,7 @@ function executeNodeCore(
   // generate-video-pro's minimal shape — no cinematography-hint / identity-lock
   // collection (trimmed handle set: no pickers cluster, per EditVideoProNodeData).
   if (runType === "edit-video-pro") {
-    const evpData = node.data as EditVideoProNodeData;
+    const evpData = expectNodeOf(node, "edit-video-pro").data;
     const videoUrl = inputs.videoUrl as string | undefined;
     if (!videoUrl) {
       toast.error(nodeRunError(evpData.label, "nodeRun.connectAVideoToEdit"));
@@ -2716,7 +2617,7 @@ function executeNodeCore(
   }
 
   if (runType === "image-to-video") {
-    const i2vData = node.data as ImageToVideoData;
+    const i2vData = expectNodeOf(node, "image-to-video").data;
     const nodeProvider = i2vData.provider;
 
     let startFrameUrl: string | undefined = overrideMediaUrl ?? inputs.startFrameUrl;
@@ -3134,11 +3035,11 @@ function executeNodeCore(
     const sourceVideoUrl = overrideMediaUrl ?? inputs.videoUrl;
     if (!sourceVideoUrl) {
       toast.error(
-        nodeRunError((node.data as VideoToVideoData).label, "nodeRun.noSourceVideoFound"),
+        nodeRunError(expectNodeOf(node, "video-to-video").data.label, "nodeRun.noSourceVideoFound"),
       );
       return Promise.reject(new Error("No source video"));
     }
-    const v2vData = node.data as VideoToVideoData;
+    const v2vData = expectNodeOf(node, "video-to-video").data;
     // Manual wins — see gen-image note above. `provider` hoisted from below so
     // the {image:N} strip can gate on its `reference-image` capability (mirror of
     // assembleVideoPrompt / the i2v branch): ref-capable providers keep the
@@ -3279,10 +3180,10 @@ function executeNodeCore(
   if (runType === "switchx") {
     const sourceVideoUrl = overrideMediaUrl ?? inputs.videoUrl;
     if (!sourceVideoUrl) {
-      toast.error(nodeRunError((node.data as SwitchXData).label, "nodeRun.noSourceVideoFound"));
+      toast.error(nodeRunError(expectNodeOf(node, "switchx").data.label, "nodeRun.noSourceVideoFound"));
       return Promise.reject(new Error("No source video"));
     }
-    const sxData = node.data as SwitchXData;
+    const sxData = expectNodeOf(node, "switchx").data;
     const prompt = stripVideoImageTokens(promptOf("switchx"));
     const upstreamRef = typeof inputs.referenceImageUrls === "string"
       ? inputs.referenceImageUrls
@@ -3302,7 +3203,7 @@ function executeNodeCore(
   }
 
   if (runType === "text-to-video") {
-    const t2vData = node.data as TextToVideoData;
+    const t2vData = expectNodeOf(node, "text-to-video").data;
     // Manual wins — see gen-image note above. We defer the empty-prompt check
     // until AFTER mention resolution + identity-lock so an empty user prompt
     // with a wired Character / @-mention / style still runs (canonical
@@ -3550,7 +3451,7 @@ function executeNodeCore(
   }
 
   if (runType === "text-to-speech") {
-    const ttsData = node.data as TextToSpeechData;
+    const ttsData = expectNodeOf(node, "text-to-speech").data;
     const text = promptOf("text-to-speech");
     if (!text) {
       toast.error(nodeRunError(ttsData.label, "nodeRun.noTextFound"));
@@ -3605,7 +3506,7 @@ function executeNodeCore(
   if (runType === "generate-music") {
     // Manual wins — see gen-image note above.
     const typedPrompt = promptOf("generate-music");
-    const d = node.data as GenerateMusicData;
+    const d = expectNodeOf(node, "generate-music").data;
     const refUrl = inputs.audioUrl || d.referenceAudioUrl || undefined;
     // Fold connected Sound nodes (music-genre / music-mood / instrumentation
     // / voice-character / voice-delivery) into the prompt and — for minimax —
@@ -3665,7 +3566,7 @@ function executeNodeCore(
   if (runType === "text-to-audio") {
     // Manual wins — see gen-image note above.
     const typedPrompt = promptOf("text-to-audio");
-    const d = node.data as TextToAudioData;
+    const d = expectNodeOf(node, "text-to-audio").data;
     // A node saved without a provider runs the default engine — resolve it
     // here so its SFX levers (loop / prompt influence) are not silently dropped.
     const t2aProvider = d.provider || DEFAULT_TEXT_TO_AUDIO_PROVIDER;
@@ -3709,7 +3610,7 @@ function executeNodeCore(
     const audioUrl = inputs.audioUrl;
     if (!audioUrl) {
       toast.error(
-        nodeRunError((node.data as AudioIsolationData).label, "nodeRun.noAudioInputFound"),
+        nodeRunError(expectNodeOf(node, "audio-isolation").data.label, "nodeRun.noAudioInputFound"),
       );
       return Promise.reject(new Error("No audio input"));
     }
@@ -3724,7 +3625,7 @@ function executeNodeCore(
   }
 
   if (runType === "audio-separation") {
-    const d = node.data as AudioSeparationData;
+    const d = expectNodeOf(node, "audio-separation").data;
     // Input resolution mirrors audio-isolation (plain audio URL); multi-stem
     // output is written via the extraOutputFields callback like suno-separate.
     const audioUrl = inputs.audioUrl;
@@ -3758,7 +3659,7 @@ function executeNodeCore(
   }
 
   if (runType === "text-to-dialogue") {
-    const d = node.data as TextToDialogueData;
+    const d = expectNodeOf(node, "text-to-dialogue").data;
     let dialogue = d.dialogue?.filter((l) => l.text.trim());
 
     // Auto-fill from connected generate-script if dialogue is empty
@@ -3851,7 +3752,7 @@ function executeNodeCore(
   }
 
   if (runType === "voice-changer") {
-    const d = node.data as VoiceChangerData;
+    const d = expectNodeOf(node, "voice-changer").data;
     // Video wins when both are wired (matches the backend + node UI).
     const videoUrl = inputs.videoUrl;
     const audioUrl = inputs.audioUrl;
@@ -3926,7 +3827,7 @@ function executeNodeCore(
   }
 
   if (runType === "voice-changer-pro") {
-    const d = node.data as VoiceChangerProData;
+    const d = expectNodeOf(node, "voice-changer-pro").data;
     // Video wins when both are wired (matches voice-changer + backend behaviour).
     const videoUrl = inputs.videoUrl;
     const audioUrl = inputs.audioUrl;
@@ -4031,7 +3932,7 @@ function executeNodeCore(
   }
 
   if (runType === "dubbing") {
-    const d = node.data as DubbingData;
+    const d = expectNodeOf(node, "dubbing").data;
     // Source precedence: a panel sourceUrl (ElevenLabs fetches the link) wins
     // over wired inputs; among wired inputs video wins over audio (matches
     // the backend + node UI, mirroring voice-changer).
@@ -4127,7 +4028,7 @@ function executeNodeCore(
   }
 
   if (runType === "voice-remix") {
-    const d = node.data as VoiceRemixData;
+    const d = expectNodeOf(node, "voice-remix").data;
     const remixText = inputs.prompt || d.text;
     if (!remixText?.trim()) {
       toast.error(nodeRunError(d.label, "nodeRun.noPreviewTextProvided"));
@@ -4165,7 +4066,7 @@ function executeNodeCore(
   }
 
   if (runType === "voice-design") {
-    const d = node.data as VoiceDesignData;
+    const d = expectNodeOf(node, "voice-design").data;
     const designText = inputs.prompt || d.text;
     if (!designText?.trim()) {
       toast.error(nodeRunError(d.label, "nodeRun.noPreviewTextProvided"));
@@ -4214,7 +4115,7 @@ function executeNodeCore(
   }
 
   if (runType === "forced-alignment") {
-    const d = node.data as ForcedAlignmentData;
+    const d = expectNodeOf(node, "forced-alignment").data;
     const audioUrl = inputs.audioUrl;
     if (!audioUrl) {
       toast.error(nodeRunError(d.label, "nodeRun.noAudioInputFound"));
@@ -4327,7 +4228,7 @@ function executeNodeCore(
   }
 
   if (runType === "video-analysis") {
-    const d = node.data as VideoAnalysisNodeData;
+    const d = expectNodeOf(node, "video-analysis").data;
     // Source precedence mirrors the backend: a wired video wins; else a post's
     // link wired into the `video` handle; else the link in node data. At
     // least one must be present.
@@ -4467,7 +4368,7 @@ function executeNodeCore(
   }
 
   if (runType === "content-recipe") {
-    const d = node.data as ContentRecipeNodeData;
+    const d = expectNodeOf(node, "content-recipe").data;
     const { updateNodeData } = useWorkflowStore.getState();
     // The material is the text on the `in` wire — or, under a fan-out, this
     // iteration's item (one scraped post). Mirror of payload-builder.
@@ -4530,7 +4431,7 @@ function executeNodeCore(
   }
 
   if (runType === "content-ideas") {
-    const d = node.data as ContentIdeasNodeData;
+    const d = expectNodeOf(node, "content-ideas").data;
     const { updateNodeData } = useWorkflowStore.getState();
     // Every recipe wired into `recipes` arrives folded on inputs.inputs (the
     // fan-in branch of the resolver); brand / language were resolved into data.
@@ -4621,7 +4522,7 @@ function executeNodeCore(
   }
 
   if (runType === "video-audit") {
-    const d = node.data as VideoAuditNodeData;
+    const d = expectNodeOf(node, "video-audit").data;
     // The clip is mandatory — the audit re-WATCHES the footage; there is no
     // YouTube alternative on this node (unlike video-analysis).
     const videoUrl = inputs.videoUrl ?? (d.videoUrl?.trim() || undefined);
@@ -4760,7 +4661,7 @@ function executeNodeCore(
   }
 
   if (runType === "suno-generate") {
-    const d = node.data as SunoGenerateData;
+    const d = expectNodeOf(node, "suno-generate").data;
     // Resolve the user prompt + lyrics up front (lyrics is NOW ref-resolved,
     // matching the BE — the FE previously sent `data.lyrics` raw), then hand
     // the custom-mode / connected-picker fold to the shared assembler so the
@@ -4795,7 +4696,7 @@ function executeNodeCore(
   }
 
   if (runType === "suno-cover") {
-    const d = node.data as SunoCoverData;
+    const d = expectNodeOf(node, "suno-cover").data;
     const prompt = applyPromptAffixes(inputs.prompt ?? resolveTextRefs(d.prompt?.trim(), refMap), readPromptAffixes(d), refMap);
     if (!prompt) {
       toast.error(nodeRunError(d.label, "nodeRun.noPromptFound"));
@@ -4854,7 +4755,7 @@ function executeNodeCore(
   }
 
   if (runType === "suno-extend") {
-    const d = node.data as SunoExtendData;
+    const d = expectNodeOf(node, "suno-extend").data;
     const audioId = inputs.sunoTrackId ?? d.audioId?.trim();
     if (!audioId) {
       toast.error(
@@ -4890,7 +4791,7 @@ function executeNodeCore(
   }
 
   if (runType === "suno-lyrics") {
-    const d = node.data as SunoLyricsData;
+    const d = expectNodeOf(node, "suno-lyrics").data;
     const prompt = applyPromptAffixes(inputs.prompt ?? resolveTextRefs(d.prompt?.trim(), refMap), readPromptAffixes(d), refMap);
     if (!prompt) {
       toast.error(nodeRunError(d.label, "nodeRun.noPromptFound"));
@@ -5016,7 +4917,7 @@ function executeNodeCore(
   }
 
   if (runType === "suno-separate") {
-    const d = node.data as SunoSeparateData;
+    const d = expectNodeOf(node, "suno-separate").data;
     // The ids come from the wired Suno source, then the node's typed fields,
     // then the same gated, last-wins upstream walk the resolver and the
     // config panels use (#819) — whatever the panel showed as inherited. The
@@ -5056,7 +4957,7 @@ function executeNodeCore(
   }
 
   if (runType === "suno-music-video") {
-    const d = node.data as SunoMusicVideoData;
+    const d = expectNodeOf(node, "suno-music-video").data;
     const taskId = inputs.sunoTaskId ?? d.taskId?.trim();
     const audioId = inputs.sunoTrackId ?? d.audioId?.trim();
     if (!taskId || !audioId) {
@@ -5081,7 +4982,7 @@ function executeNodeCore(
   }
 
   if (runType === "suno-mashup") {
-    const d = node.data as SunoMashupData;
+    const d = expectNodeOf(node, "suno-mashup").data;
     // Mashup needs 2 audio inputs — backend expects uploadUrlList tuple
     const audioUrl1 = inputs.audioUrl ?? (inputs.audioUrls ?? [])[0];
     const audioUrl2 = inputs.audioUrl2 ?? (inputs.audioUrls ?? [])[1];
@@ -5111,7 +5012,7 @@ function executeNodeCore(
   }
 
   if (runType === "suno-replace-section") {
-    const d = node.data as SunoReplaceSectionData;
+    const d = expectNodeOf(node, "suno-replace-section").data;
     const ids = resolveSunoIds(inputs, d as Record<string, unknown>);
     if (!ids) {
       toast.error(
@@ -5149,7 +5050,7 @@ function executeNodeCore(
   }
 
   if (runType === "suno-style-boost") {
-    const d = node.data as SunoStyleBoostData;
+    const d = expectNodeOf(node, "suno-style-boost").data;
     // Resolve {Label} refs in the typed content (parity with the Final view + every other prompt node).
     const content = applyPromptAffixes(inputs.prompt ?? resolveTextRefs(d.content?.trim(), refMap), readPromptAffixes(d), refMap);
     if (!content) {
@@ -5185,7 +5086,7 @@ function executeNodeCore(
 
   if (runType === "suno-add-instrumental" || runType === "suno-add-vocals") {
     const isVocals = runType === "suno-add-vocals";
-    const d = node.data as SunoAddInstrumentalData | SunoAddVocalsData;
+    const d = expectNodeOf(node, "suno-add-instrumental", "suno-add-vocals").data;
     const nodeName = isVocals ? "Suno Add Vocals" : "Suno Add Instrumental";
     // The song, as the server's payload reads it (payload-suno-add-track.ts):
     // a wired audio's file first, then a typed link; a wired Suno track's ids
@@ -5238,7 +5139,7 @@ function executeNodeCore(
   }
 
   if (runType === "suno-convert-wav") {
-    const d = node.data as SunoConvertWavData;
+    const d = expectNodeOf(node, "suno-convert-wav").data;
     // A wired Suno Separate stem with no Suno ids cannot be converted: refused
     // here, as the server's payload refuses it — never the ids typed into the node.
     if (inputs.sunoStemUnavailable) {
@@ -5270,7 +5171,7 @@ function executeNodeCore(
   }
 
   if (runType === "suno-upload-extend") {
-    const d = node.data as SunoUploadExtendData;
+    const d = expectNodeOf(node, "suno-upload-extend").data;
     const audioUrl = inputs.audioUrl;
     if (!audioUrl) {
       toast.error(nodeRunError(d.label, "nodeRun.noAudioInputFound"));
@@ -5305,11 +5206,11 @@ function executeNodeCore(
     let audioUrl = inputs.audioUrl ?? inputs.videoUrl;
     if (!audioUrl) {
       toast.error(
-        nodeRunError((node.data as TranscribeData).label, "nodeRun.noAudioVideoInputFound"),
+        nodeRunError(expectNodeOf(node, "transcribe").data.label, "nodeRun.noAudioVideoInputFound"),
       );
       return Promise.reject(new Error("No audio input"));
     }
-    const d = node.data as TranscribeData;
+    const d = expectNodeOf(node, "transcribe").data;
     // The sound of a Video URL node wired in is the track it fetched under its
     // own content rights box, as the server reads it: the link is never
     // fetched again here.
@@ -5544,11 +5445,11 @@ function executeNodeCore(
     const imageUrl = inputs.imageUrl;
     if (!imageUrl) {
       toast.error(
-        nodeRunError((node.data as ImageToTextData).label, "nodeRun.noImageInputFound"),
+        nodeRunError(expectNodeOf(node, "image-to-text").data.label, "nodeRun.noImageInputFound"),
       );
       return Promise.reject(new Error("No image input"));
     }
-    const itData = node.data as ImageToTextData;
+    const itData = expectNodeOf(node, "image-to-text").data;
     const { updateNodeData } = useWorkflowStore.getState();
     updateNodeData(node.id, {
       ...RUN_START_RESET,
@@ -5566,10 +5467,10 @@ function executeNodeCore(
     )
       .then((result) => {
         const existingResults =
-          (
-            useWorkflowStore.getState().nodes.find((n) => n.id === node.id)
-              ?.data as ImageToTextData | undefined
-          )?.generatedResults ?? [];
+          nodeOf(
+            useWorkflowStore.getState().nodes.find((n) => n.id === node.id),
+            "image-to-text",
+          )?.data.generatedResults ?? [];
         const newResult = {
           text: result.generatedText,
           jobId: result.jobId,
@@ -5600,17 +5501,17 @@ function executeNodeCore(
   if (runType === "describe-to-picker") {
     const imageUrl = inputs.imageUrl;
     if (!imageUrl) {
-      toast.error(nodeRunError((node.data as DescribeToPickerData).label, "nodeRun.noImageInputFound"));
+      toast.error(nodeRunError(expectNodeOf(node, "describe-to-picker").data.label, "nodeRun.noImageInputFound"));
       return Promise.reject(new Error("No image input"));
     }
     const targetPickers = pickerFanoutTargets(node.id, edges, nodes);
     if (targetPickers.length === 0) {
       toast.error(
-        nodeRunError((node.data as DescribeToPickerData).label, "nodeRun.connectAPickerNodeTo", { pickers: analyzablePickerHint(useLocaleStore.getState().locale) }),
+        nodeRunError(expectNodeOf(node, "describe-to-picker").data.label, "nodeRun.connectAPickerNodeTo", { pickers: analyzablePickerHint(useLocaleStore.getState().locale) }),
       );
       return Promise.reject(new Error("No picker connected"));
     }
-    const dpData = node.data as DescribeToPickerData;
+    const dpData = expectNodeOf(node, "describe-to-picker").data;
     const { updateNodeData } = useWorkflowStore.getState();
     updateNodeData(node.id, { ...RUN_START_RESET });
     return describeToPickerApi(imageUrl, targetPickers, ctx.userId, dpData.llmModel, dpData.instructions, dpData.reasoningEffort)
@@ -5634,7 +5535,7 @@ function executeNodeCore(
   }
 
   if (runType === "llm-chat") {
-    const chatData = node.data as LLMChatData;
+    const chatData = expectNodeOf(node, "llm-chat").data;
     const { updateNodeData } = useWorkflowStore.getState();
 
     // Template-scoped reference-image guard (folded in from the former
@@ -5727,16 +5628,16 @@ function executeNodeCore(
           .getState()
           .nodes.find((n) => n.id === node.id);
         const prev =
-          (fresh?.data as LLMChatData | undefined)?.generatedText ?? "";
+          nodeOf(fresh, "llm-chat")?.data.generatedText ?? "";
         updateNodeData(node.id, { generatedText: prev + token });
       },
     })
       .then((result) => {
         const existingResults =
-          (
-            useWorkflowStore.getState().nodes.find((n) => n.id === node.id)
-              ?.data as LLMChatData | undefined
-          )?.generatedResults ?? [];
+          nodeOf(
+            useWorkflowStore.getState().nodes.find((n) => n.id === node.id),
+            "llm-chat",
+          )?.data.generatedResults ?? [];
         const newResult = {
           text: result.generatedText,
           jobId: result.jobId,
@@ -5775,10 +5676,10 @@ function executeNodeCore(
         // cut-off answer (#1588) or any other mid-stream failure would still
         // reach a downstream "Run from here". Put back the last good result,
         // or nothing.
-        const lastGood = (
-          useWorkflowStore.getState().nodes.find((n) => n.id === node.id)
-            ?.data as LLMChatData | undefined
-        )?.generatedResults?.[0];
+        const lastGood = nodeOf(
+          useWorkflowStore.getState().nodes.find((n) => n.id === node.id),
+          "llm-chat",
+        )?.data.generatedResults?.[0];
         updateNodeData(node.id, {
           executionStatus: "failed",
           errorMessage: err.message || "Generate Text failed",
@@ -5791,7 +5692,7 @@ function executeNodeCore(
   }
 
   if (runType === "telegram-channel-feed") {
-    const d = node.data as TelegramChannelFeedData;
+    const d = expectNodeOf(node, "telegram-channel-feed").data;
     const { updateNodeData } = useWorkflowStore.getState();
     const channel = (d.channel || inputs.prompt || "").trim();
     if (!channel) {
@@ -5831,7 +5732,7 @@ function executeNodeCore(
   }
 
   if (runType === "collection-read") {
-    const d = node.data as CollectionReadData;
+    const d = expectNodeOf(node, "collection-read").data;
     const { updateNodeData } = useWorkflowStore.getState();
     if (!d.collectionId) {
       const msg = nodeRunError(d.label, "nodeRun.collectionPickOne");
@@ -5872,7 +5773,7 @@ function executeNodeCore(
 
   if (runType === "inspiration-read" || runType === "competitor-read") {
     const isCompetitor = runType === "competitor-read";
-    const d = node.data as InspirationReadData | CompetitorReadData;
+    const d = expectNodeOf(node, "inspiration-read", "competitor-read").data;
     const { updateNodeData } = useWorkflowStore.getState();
     const competitorId = isCompetitor ? (d as CompetitorReadData).competitorId : "";
     if (isCompetitor && !competitorId) {
@@ -5920,7 +5821,7 @@ function executeNodeCore(
   }
 
   if (runType === "collection-write") {
-    const d = node.data as CollectionWriteData;
+    const d = expectNodeOf(node, "collection-write").data;
     const { updateNodeData } = useWorkflowStore.getState();
     if (!d.collectionId) {
       const msg = nodeRunError(d.label, "nodeRun.collectionPickOne");
@@ -5995,7 +5896,7 @@ function executeNodeCore(
   }
 
   if (runType === "instagram-scrape") {
-    const d = node.data as InstagramScrapeNodeData;
+    const d = expectNodeOf(node, "instagram-scrape").data;
     const { updateNodeData } = useWorkflowStore.getState();
     const { edges: liveEdges } = runGraph();
     const mode = instagramScrapeMode(d.mode);
@@ -6053,7 +5954,7 @@ function executeNodeCore(
   }
 
   if (runType === "social-search") {
-    const d = node.data as SocialSearchNodeData;
+    const d = expectNodeOf(node, "social-search").data;
     const { updateNodeData } = useWorkflowStore.getState();
     // ONE request builder with the workflow orchestrator: the wired text (a
     // Text node, a List item) is the query when there is one.
@@ -6098,7 +5999,7 @@ function executeNodeCore(
   }
 
   if (runType === "meta-ads-scrape") {
-    const d = node.data as MetaAdsScrapeNodeData;
+    const d = expectNodeOf(node, "meta-ads-scrape").data;
     const { updateNodeData } = useWorkflowStore.getState();
     const { edges: liveEdges } = runGraph();
     // Advertiser mode with no picks AND no upstream name would reach the route
@@ -6158,7 +6059,7 @@ function executeNodeCore(
   }
 
   if (runType === "web-scrape") {
-    const d = node.data as WebScrapeNodeData;
+    const d = expectNodeOf(node, "web-scrape").data;
     const { updateNodeData } = useWorkflowStore.getState();
     const upstream = inputs.prompt;
     const params = buildWebScrapeParams(d, upstream);
@@ -6202,7 +6103,7 @@ function executeNodeCore(
   }
 
   if (runType === "lip-sync") {
-    const lsData = node.data as LipSyncData;
+    const lsData = expectNodeOf(node, "lip-sync").data;
     const lsProvider = lsData.provider || "kling-avatar";
 
     // Resolve image URL (for image-input providers)
@@ -6332,7 +6233,7 @@ function executeNodeCore(
   }
 
   if (runType === "speech-to-video") {
-    const s2vData = node.data as SpeechToVideoData;
+    const s2vData = expectNodeOf(node, "speech-to-video").data;
 
     let imageUrl: string | undefined = overrideMediaUrl;
     if (!imageUrl && s2vData.selectedImageNodeId) {
@@ -6411,7 +6312,7 @@ function executeNodeCore(
   }
 
   if (runType === "ai-avatar") {
-    const aaData = node.data as AiAvatarData;
+    const aaData = expectNodeOf(node, "ai-avatar").data;
 
     // Resolve script: wired upstream text takes priority, then node data.
     // Do NOT fold any cinematography/identity hints here — the script is
@@ -6516,7 +6417,7 @@ function executeNodeCore(
   }
 
   if (runType === "cinematic-avatar") {
-    const caData = node.data as CinematicAvatarData;
+    const caData = expectNodeOf(node, "cinematic-avatar").data;
 
     // Generative prompt (unlike ai-avatar's verbatim script): manual wins, then
     // {Label} ref resolution, then wired upstream prompt — mirrors speech-to-video.
@@ -7304,7 +7205,7 @@ function executeNodeCore(
   }
 
   if (runType === "video-mask") {
-    const vmData = node.data as VideoMaskNodeData;
+    const vmData = expectNodeOf(node, "video-mask").data;
     const videoUrl = overrideMediaUrl ?? inputs.videoUrl;
     if (!videoUrl) {
       toast.error(nodeRunError(vmData.label, "nodeRun.noVideoConnectedUseThe"));
@@ -7349,7 +7250,7 @@ function executeNodeCore(
   }
 
   if (runType === "generate-mask") {
-    const maskData = node.data as GenerateMaskData;
+    const maskData = expectNodeOf(node, "generate-mask").data;
     const imageUrl = inputs.imageUrl as string | undefined;
     const prompt = (applyPromptAffixes(maskData.prompt, readPromptAffixes(maskData), refMap) ?? "").trim();
     if (!imageUrl) {
@@ -7529,7 +7430,7 @@ function executeNodeCore(
   }
 
   if (runType === "image-overlay") {
-    const overlayData = node.data as ImageOverlayData;
+    const overlayData = expectNodeOf(node, "image-overlay").data;
     const baseUrl = inputs.imageUrl;
     if (!baseUrl) {
       toast.error(nodeRunError(overlayData.label, "nodeRun.noBaseImageConnectedImage"));
@@ -7600,7 +7501,7 @@ function executeNodeCore(
   }
 
   if (runType === "video-overlay") {
-    const d = node.data as VideoOverlayData;
+    const d = expectNodeOf(node, "video-overlay").data;
     // The base is ONLY the resolved `video` handle — never overrideMediaUrl.
     // list-execution passes every row's URL as the override whichever handle
     // the list is wired to, so a List of images fanned into a layer handle
@@ -7660,7 +7561,7 @@ function executeNodeCore(
   }
 
   if (runType === "image-collage") {
-    const collageData = node.data as ImageCollageData;
+    const collageData = expectNodeOf(node, "image-collage").data;
     let imageUrls = inputs.imageUrls ?? [];
     if (imageUrls.length < 2) {
       toast.error(nodeRunError(collageData.label, "nodeRun.needAtLeast2Image"));
@@ -7739,7 +7640,7 @@ function executeNodeCore(
   }
 
   if (runType === "combine-videos") {
-    const combineData = node.data as CombineVideosData;
+    const combineData = expectNodeOf(node, "combine-videos").data;
     let videoUrls = inputs.videoUrls ?? [];
 
     if (combineData.clipOrder?.length) {
@@ -7818,7 +7719,7 @@ function executeNodeCore(
   }
 
   if (runType === "apply-edl") {
-    const aeData = node.data as ApplyEdlData;
+    const aeData = expectNodeOf(node, "apply-edl").data;
     // EDL from the wired `edl` handle (a json string) or an inline node config.
     const edlRaw = inputs.edl ?? aeData.edl;
     if (edlRaw === undefined || edlRaw === null || edlRaw === "") {
@@ -7873,7 +7774,7 @@ function executeNodeCore(
   }
 
   if (runType === "edit-plan") {
-    const epData = node.data as EditPlanNodeData;
+    const epData = expectNodeOf(node, "edit-plan").data;
     const parseMaybe = (v: unknown): unknown => {
       if (typeof v !== "string") return v;
       try { return JSON.parse(v); } catch { return undefined; }
@@ -8043,7 +7944,7 @@ function executeNodeCore(
   }
 
   if (runType === "camera-switch") {
-    const csData = node.data as CameraSwitchNodeData;
+    const csData = expectNodeOf(node, "camera-switch").data;
     const parseMaybe = (v: unknown): unknown => {
       if (typeof v !== "string") return v;
       try { return JSON.parse(v); } catch { return undefined; }
@@ -8180,7 +8081,7 @@ function executeNodeCore(
   }
 
   if (runType === "assemble-narrated-video") {
-    const assembleData = node.data as AssembleNarratedVideoData;
+    const assembleData = expectNodeOf(node, "assemble-narrated-video").data;
     const videoUrls = inputs.videoUrls ?? [];
     const audioUrls = inputs.audioUrls ?? [];
 
@@ -8229,17 +8130,17 @@ function executeNodeCore(
     const audioSources = inputs.audioSources ?? [];
     if (!videoUrl) {
       toast.error(
-        nodeRunError((node.data as MergeVideoAudioData).label, "nodeRun.noVideoInput"),
+        nodeRunError(expectNodeOf(node, "merge-video-audio").data.label, "nodeRun.noVideoInput"),
       );
       return Promise.reject(new Error("No video"));
     }
     if (audioSources.length === 0) {
       toast.error(
-        nodeRunError((node.data as MergeVideoAudioData).label, "nodeRun.noAudioInput"),
+        nodeRunError(expectNodeOf(node, "merge-video-audio").data.label, "nodeRun.noAudioInput"),
       );
       return Promise.reject(new Error("No audio"));
     }
-    const d = node.data as MergeVideoAudioData;
+    const d = expectNodeOf(node, "merge-video-audio").data;
     const ts = d.trackSettings ?? {};
     const audioTracks = audioSources.map(
       (s: { url: string; sourceNodeId: string; sourceType?: string }) => {
@@ -8288,11 +8189,11 @@ function executeNodeCore(
     const videoUrl = overrideMediaUrl ?? inputs.videoUrl ?? inputs.audioUrl;
     if (!videoUrl) {
       toast.error(
-        nodeRunError((node.data as TrimAudioData).label, "nodeRun.noVideoInput"),
+        nodeRunError(expectNodeOf(node, "trim-audio").data.label, "nodeRun.noVideoInput"),
       );
       return Promise.reject(new Error("No video"));
     }
-    const d = node.data as TrimAudioData;
+    const d = expectNodeOf(node, "trim-audio").data;
     setUserPromptTemplate(undefined);
     return runProcessingNode(
       node.id,
@@ -8313,7 +8214,7 @@ function executeNodeCore(
   if (runType === "extract-audio") {
     const videoUrl = overrideMediaUrl ?? inputs.videoUrl;
     if (!videoUrl) {
-      toast.error(nodeRunError((node.data as ExtractAudioData).label, "nodeRun.noVideoInput"));
+      toast.error(nodeRunError(expectNodeOf(node, "extract-audio").data.label, "nodeRun.noVideoInput"));
       return Promise.reject(new Error("No video"));
     }
     setUserPromptTemplate(undefined);
@@ -8327,7 +8228,7 @@ function executeNodeCore(
   }
 
   if (runType === "silence-detect") {
-    const d = node.data as SilenceDetectNodeData;
+    const d = expectNodeOf(node, "silence-detect").data;
     // Accepts an audio OR a video source (the worker reads the shared audio
     // proxy either way).
     const sourceUrl = overrideMediaUrl ?? inputs.audioUrl ?? inputs.videoUrl;
@@ -8437,7 +8338,7 @@ function executeNodeCore(
   }
 
   if (runType === "audio-sync") {
-    const d = node.data as AudioSyncNodeData;
+    const d = expectNodeOf(node, "audio-sync").data;
     // One row per upstream recording, ordered by the config-panel sourceOrder
     // (listed first, then wire order) — the SAME order the backend payload
     // builder applies. The source NODE id is each recording's id.
@@ -8547,7 +8448,7 @@ function executeNodeCore(
   }
 
   if (runType === "split-media") {
-    const d = node.data as SplitMediaData;
+    const d = expectNodeOf(node, "split-media").data;
     const videoUrl = inputs.videoUrl;
     const audioUrl = inputs.audioUrl;
     const shotsMode = d.mode === "shots";
@@ -8641,11 +8542,11 @@ function executeNodeCore(
     const videoUrl = overrideMediaUrl ?? inputs.videoUrl;
     if (!videoUrl) {
       toast.error(
-        nodeRunError((node.data as TrimVideoData).label, "nodeRun.noVideoInput"),
+        nodeRunError(expectNodeOf(node, "trim-video").data.label, "nodeRun.noVideoInput"),
       );
       return Promise.reject(new Error("No video"));
     }
-    const d = node.data as TrimVideoData;
+    const d = expectNodeOf(node, "trim-video").data;
     setUserPromptTemplate(undefined);
     // The fields of the node's mode only, as the workflow run sends them and the pill prices them
     // (`trimVideoRunFields`): a setting left from another mode never reaches the worker, and an end of 0 is no end.
@@ -8703,11 +8604,11 @@ function executeNodeCore(
     const videoUrl = overrideMediaUrl ?? inputs.videoUrl;
     if (!videoUrl) {
       toast.error(
-        nodeRunError((node.data as ExtractFrameData).label, "nodeRun.noVideoInput"),
+        nodeRunError(expectNodeOf(node, "extract-frame").data.label, "nodeRun.noVideoInput"),
       );
       return Promise.reject(new Error("No video"));
     }
-    const d = node.data as ExtractFrameData;
+    const d = expectNodeOf(node, "extract-frame").data;
     return runProcessingNode(
       node.id,
       () =>
@@ -8725,11 +8626,11 @@ function executeNodeCore(
     const videoUrl = overrideMediaUrl ?? inputs.videoUrl;
     if (!videoUrl) {
       toast.error(
-        nodeRunError((node.data as TranscodeVideoData).label, "nodeRun.noVideoInput"),
+        nodeRunError(expectNodeOf(node, "transcode-video").data.label, "nodeRun.noVideoInput"),
       );
       return Promise.reject(new Error("No video"));
     }
-    const d = node.data as TranscodeVideoData;
+    const d = expectNodeOf(node, "transcode-video").data;
     return runProcessingNode(
       node.id,
       () =>
@@ -8748,7 +8649,7 @@ function executeNodeCore(
   }
 
   if (runType === "manual-edit") {
-    const meData = node.data as ManualEditData;
+    const meData = expectNodeOf(node, "manual-edit").data;
     const mode = meData.mode ?? "bypass";
 
     // Collect all input assets
@@ -8793,11 +8694,11 @@ function executeNodeCore(
     const videoUrl = overrideMediaUrl ?? inputs.videoUrl;
     if (!videoUrl) {
       toast.error(
-        nodeRunError((node.data as SpeedRampData).label, "nodeRun.noVideoInput"),
+        nodeRunError(expectNodeOf(node, "speed-ramp").data.label, "nodeRun.noVideoInput"),
       );
       return Promise.reject(new Error("No video"));
     }
-    const d = node.data as SpeedRampData;
+    const d = expectNodeOf(node, "speed-ramp").data;
     return runProcessingNode(
       node.id,
       () => speedRampApi(videoUrl, d.speed, d.adjustAudio, ctx.userId, {
@@ -8816,7 +8717,7 @@ function executeNodeCore(
     const videoUrl = overrideMediaUrl ?? inputs.videoUrl;
     if (!videoUrl) {
       toast.error(
-        nodeRunError((node.data as LoopVideoData).label, "nodeRun.noVideoInput"),
+        nodeRunError(expectNodeOf(node, "loop-video").data.label, "nodeRun.noVideoInput"),
       );
       return Promise.reject(new Error("No video"));
     }
@@ -8849,11 +8750,11 @@ function executeNodeCore(
     const videoUrl = overrideMediaUrl ?? inputs.videoUrl;
     if (!videoUrl) {
       toast.error(
-        nodeRunError((node.data as FadeVideoData).label, "nodeRun.noVideoInput"),
+        nodeRunError(expectNodeOf(node, "fade-video").data.label, "nodeRun.noVideoInput"),
       );
       return Promise.reject(new Error("No video"));
     }
-    const d = node.data as FadeVideoData;
+    const d = expectNodeOf(node, "fade-video").data;
     return runProcessingNode(
       node.id,
       () =>
@@ -8873,7 +8774,7 @@ function executeNodeCore(
   }
 
   if (runType === "mask-composite") {
-    const d = node.data as MaskCompositeData;
+    const d = expectNodeOf(node, "mask-composite").data;
     // The foreground rides the ordinary `video` handle; `background` and
     // `mask-video` are routed by handle in node-input-resolver (mirrors the
     // backend input-resolver + payload-builder `case "mask-composite"`).
@@ -8914,7 +8815,7 @@ function executeNodeCore(
   }
 
   if (runType === "still-to-video") {
-    const d = node.data as StillToVideoData;
+    const d = expectNodeOf(node, "still-to-video").data;
     const imageUrl = overrideMediaUrl ?? inputs.imageUrl;
     const audioUrl = inputs.audioUrl;
     if (!imageUrl) {
@@ -8947,7 +8848,7 @@ function executeNodeCore(
   }
 
   if (runType === "slideshow") {
-    const d = node.data as SlideshowData;
+    const d = expectNodeOf(node, "slideshow").data;
     const imageUrls = (inputs.imageUrls as string[] | undefined) ?? [];
     if (imageUrls.length < 2) {
       toast.error(
@@ -8996,11 +8897,11 @@ function executeNodeCore(
     const videoUrl = overrideMediaUrl ?? inputs.videoUrl;
     if (!videoUrl) {
       toast.error(
-        nodeRunError((node.data as ResizeVideoData).label, "nodeRun.noVideoInput"),
+        nodeRunError(expectNodeOf(node, "resize-video").data.label, "nodeRun.noVideoInput"),
       );
       return Promise.reject(new Error("No video"));
     }
-    const d = node.data as ResizeVideoData;
+    const d = expectNodeOf(node, "resize-video").data;
     return runProcessingNode(
       node.id,
       () =>
@@ -9021,11 +8922,11 @@ function executeNodeCore(
     const mediaUrl = overrideMediaUrl ?? inputs.videoUrl ?? inputs.imageUrl;
     if (!mediaUrl) {
       toast.error(
-        nodeRunError((node.data as SocialMediaFormatData).label, "nodeRun.noMediaInput"),
+        nodeRunError(expectNodeOf(node, "social-media-format").data.label, "nodeRun.noMediaInput"),
       );
       return Promise.reject(new Error("No media"));
     }
-    const d = node.data as SocialMediaFormatData;
+    const d = expectNodeOf(node, "social-media-format").data;
     const spec = PLATFORM_SPECS[d.specKey];
     if (!spec) {
       toast.error(nodeRunError(d.label, "nodeRun.invalidSpecKey", { key: d.specKey }));
@@ -9052,7 +8953,7 @@ function executeNodeCore(
   }
 
   if (runType === "audio-fx") {
-    const d = node.data as AudioFxData;
+    const d = expectNodeOf(node, "audio-fx").data;
     const audioUrl = overrideMediaUrl ?? inputs.audioUrl;
     if (!audioUrl) {
       toast.error(nodeRunError(d.label, "nodeRun.noAudioInput"));
@@ -9083,14 +8984,14 @@ function executeNodeCore(
     const inputUrl = overrideMediaUrl ?? videoUrl ?? audioUrl;
     if (!inputUrl) {
       toast.error(
-        nodeRunError((node.data as AdjustVolumeData).label, "nodeRun.noAudioOrVideoInput2"),
+        nodeRunError(expectNodeOf(node, "adjust-volume").data.label, "nodeRun.noAudioOrVideoInput2"),
       );
       return Promise.reject(new Error("No input"));
     }
     const inputType: "video" | "audio" = videoUrl ? "video" : "audio";
     const outputKey: "generatedVideoUrl" | "generatedAudioUrl" =
       inputType === "video" ? "generatedVideoUrl" : "generatedAudioUrl";
-    const d = node.data as AdjustVolumeData;
+    const d = expectNodeOf(node, "adjust-volume").data;
     const { updateNodeData } = useWorkflowStore.getState();
     updateNodeData(node.id, { lastInputType: inputType });
     return runProcessingNode(
@@ -9115,7 +9016,7 @@ function executeNodeCore(
     const videoUrl = inputs.videoUrl;
     const audioUrl = inputs.audioUrl;
     const inputUrl = overrideMediaUrl ?? videoUrl ?? audioUrl;
-    const d = node.data as PitchTempoData;
+    const d = expectNodeOf(node, "pitch-tempo").data;
     if (!inputUrl) {
       toast.error(nodeRunError(d.label, "nodeRun.noAudioOrVideoInput2"));
       return Promise.reject(new Error("No input"));
@@ -9153,11 +9054,11 @@ function executeNodeCore(
     const videoUrl = overrideMediaUrl ?? inputs.videoUrl;
     if (!videoUrl) {
       toast.error(
-        nodeRunError((node.data as AddCaptionsData).label, "nodeRun.noVideoInput"),
+        nodeRunError(expectNodeOf(node, "add-captions").data.label, "nodeRun.noVideoInput"),
       );
       return Promise.reject(new Error("No video"));
     }
-    const d = node.data as AddCaptionsData;
+    const d = expectNodeOf(node, "add-captions").data;
     // A wired caption plan (spec §6.2): the opening line is Hook Plate, the rest
     // this node's style — the ONE shared composition the DAG engine runs, checked
     // against the route's segment schema before the request. The request carries
@@ -9249,7 +9150,7 @@ function executeNodeCore(
   }
 
   if (runType === "mix-audio") {
-    const mixData = node.data as MixAudioData;
+    const mixData = expectNodeOf(node, "mix-audio").data;
     let sourceEntries = inputs.audioUrlsWithSourceIds ?? [];
 
     // Apply trackOrder to reorder audio inputs
@@ -9296,7 +9197,7 @@ function executeNodeCore(
   }
 
   if (runType === "combine-audio") {
-    const combineData = node.data as CombineAudioData;
+    const combineData = expectNodeOf(node, "combine-audio").data;
     let sourceEntries = inputs.audioUrlsWithSourceIds ?? [];
 
     // Apply segmentOrder to reorder audio inputs
@@ -9331,7 +9232,7 @@ function executeNodeCore(
   }
 
   if (runType === "video-composer") {
-    const d = node.data as VideoComposerData;
+    const d = expectNodeOf(node, "video-composer").data;
     const composerPrompt = inputs.prompt || d.compositionPrompt;
     if (!composerPrompt?.trim()) {
       toast.error(nodeRunError(d.label, "nodeRun.noCompositionPromptSet"));
@@ -9381,7 +9282,7 @@ function executeNodeCore(
   }
 
   if (runType === "after-effects") {
-    const d = node.data as AfterEffectsData;
+    const d = expectNodeOf(node, "after-effects").data;
     const aePrompt = inputs.prompt || d.effectPrompt;
     if (!aePrompt?.trim()) {
       toast.error(nodeRunError(d.label, "nodeRun.noEffectPromptSet"));
@@ -9436,7 +9337,7 @@ function executeNodeCore(
   }
 
   if (runType === "lottie-overlay") {
-    const d = node.data as LottieOverlayData;
+    const d = expectNodeOf(node, "lottie-overlay").data;
     // Typed prompt resolves {Node Label} / {variable || default} refs (factory
     // presets lean on the default-value tokens); wired inputs.prompt was
     // already resolved by the generic pass above.
@@ -9512,7 +9413,7 @@ function executeNodeCore(
   }
 
   if (runType === "3d-title") {
-    const d = node.data as ThreeDTitleData;
+    const d = expectNodeOf(node, "3d-title").data;
     const tdPrompt = applyPromptAffixes(inputs.prompt || d.titlePrompt, readPromptAffixes(d), refMap);
     if (!tdPrompt?.trim()) {
       toast.error(nodeRunError(d.label, "nodeRun.noTitlePromptSet"));
@@ -9581,7 +9482,7 @@ function executeNodeCore(
   // COMPOSER_PLAN_MAP. Both routes answer `{ jobId }` and finish with
   // `output_data.scenePlan`, so both go through `runScene3DJob`.
   if (runType === "generate-3d-scene") {
-    const g3d = node.data as Generate3DSceneData;
+    const g3d = expectNodeOf(node, "generate-3d-scene").data;
     // The typed brief with a wired prompt APPENDED (a Video Analysis's
     // breakdown under the author's directions), or placed by `{Label}` — the
     // backend's promptFor("generate-3d-scene", true).
@@ -9664,7 +9565,7 @@ function executeNodeCore(
   // half through `extraCompletionPatch` so the node also behaves like every
   // other video producer downstream.
   if (runType === "pro-3d-render") {
-    const pro = node.data as Pro3DRenderData;
+    const pro = expectNodeOf(node, "pro-3d-render").data;
     const proPrompt = applyPromptAffixes(inputs.prompt || pro.scenePrompt, readPromptAffixes(pro), refMap);
     const proRefs = resolveScene3DReferences({
       nodeId: node.id,
@@ -9744,7 +9645,7 @@ function executeNodeCore(
   }
 
   if (runType === "edit-3d-scene") {
-    const e3d = node.data as Edit3DSceneData;
+    const e3d = expectNodeOf(node, "edit-3d-scene").data;
     // The scene under edit is the one wired into `scene`, falling back to the
     // revision already held on the node (a node re-run after a manual edit).
     const e3dPlan = scene3DEditInput(node.id, e3d.scenePlan as Record<string, unknown> | undefined, nodes, edges);
@@ -9846,7 +9747,7 @@ function executeNodeCore(
   }
 
   if (runType === "motion-graphics") {
-    const d = node.data as MotionGraphicsData;
+    const d = expectNodeOf(node, "motion-graphics").data;
     const dims = ASPECT_RATIO_DIMENSIONS[d.aspectRatio] ?? { width: 1920, height: 1080 };
     // Lottie engine runs async (LLM authors a full Lottie doc on the video
     // worker — generate-script precedent). Elements stays synchronous below.
@@ -9909,7 +9810,7 @@ function executeNodeCore(
   }
 
   if (runType === "composite") {
-    const d = node.data as CompositeData;
+    const d = expectNodeOf(node, "composite").data;
     const { updateNodeData } = useWorkflowStore.getState();
     updateNodeData(node.id, {
       ...RUN_START_RESET,
@@ -10013,7 +9914,7 @@ function executeNodeCore(
   }
 
   if (runType === "render-video") {
-    const d = node.data as RenderVideoData;
+    const d = expectNodeOf(node, "render-video").data;
     const incomingEdges = edges.filter((e) => e.target === node.id);
     let upstreamPlanType: string | undefined;
     let upstreamPlan: Record<string, unknown> | undefined;
@@ -10086,7 +9987,7 @@ function executeNodeCore(
   }
 
   if (runType === "character") {
-    const charData = node.data as CharacterNodeData;
+    const charData = expectNodeOf(node, "character").data;
     if (!charData.characterName) {
       toast.error(nodeRunError(charData.label, "nodeRun.noCharacterNameSet"));
       return Promise.reject(new Error("No character name"));
@@ -10095,7 +9996,7 @@ function executeNodeCore(
   }
 
   if (runType === "face") {
-    const faceData = node.data as FaceNodeData;
+    const faceData = expectNodeOf(node, "face").data;
     if (!faceData.faceName) {
       toast.error(nodeRunError(faceData.label, "nodeRun.noFaceNameSet"));
       return Promise.reject(new Error("No face name"));
@@ -10109,7 +10010,7 @@ function executeNodeCore(
   }
 
   if (runType === "object") {
-    const objData = node.data as ObjectNodeData;
+    const objData = expectNodeOf(node, "object").data;
     if (!objData.objectName) {
       toast.error(nodeRunError(objData.label, "nodeRun.noObjectNameSet"));
       return Promise.reject(new Error("No object name"));
@@ -10149,7 +10050,7 @@ function executeNodeCore(
   // so `resolveSeedPromptHint(..., "creature")` reads the same picker set.
   // Reference-sheet asset generation is DEFERRED this phase.
   if (runType === "creature") {
-    const creatureData = node.data as CreatureNodeData;
+    const creatureData = expectNodeOf(node, "creature").data;
     if (!creatureData.creatureName) {
       toast.error(nodeRunError(creatureData.label, "nodeRun.noCreatureNameSet"));
       return Promise.reject(new Error("No creature name"));
@@ -10165,7 +10066,7 @@ function executeNodeCore(
   }
 
   if (runType === "location") {
-    const locData = node.data as LocationNodeData;
+    const locData = expectNodeOf(node, "location").data;
     if (!locData.locationName) {
       toast.error(nodeRunError(locData.label, "nodeRun.noLocationNameSet"));
       return Promise.reject(new Error("No location name"));
@@ -10212,7 +10113,7 @@ function executeNodeCore(
   if (runType === "router") {
     const { updateNodeData } = useWorkflowStore.getState()
     const { nodes: currentNodes, edges: currentEdges } = runGraph()
-    const routerData = node.data as RouterNodeData
+    const routerData = expectNodeOf(node, "router").data
     const mode = routerData.mode ?? "radio"
     const routes = routerData.routes ?? []
 
@@ -10267,7 +10168,7 @@ function executeNodeCore(
   if (runType === "combine-text") {
     const { updateNodeData } = useWorkflowStore.getState();
     const { nodes: currentNodes, edges: currentEdges } = runGraph();
-    const combineData = node.data as CombineTextNodeData;
+    const combineData = expectNodeOf(node, "combine-text").data;
     const sep = resolveSeparator(combineData.separator, combineData.customSeparator, {
       combineSpacing: true,
     });
@@ -10316,7 +10217,7 @@ function executeNodeCore(
   if (runType === "split-text") {
     const { updateNodeData } = useWorkflowStore.getState();
     const { nodes: currentNodes, edges: currentEdges } = runGraph();
-    const splitData = node.data as SplitTextData;
+    const splitData = expectNodeOf(node, "split-text").data;
     const separator = resolveSeparator(splitData.separator, splitData.customSeparator);
 
     const incomingEdges = currentEdges.filter((e) => e.target === node.id);
@@ -10364,7 +10265,7 @@ function executeNodeCore(
   if (runType === "extract-field") {
     const { updateNodeData } = useWorkflowStore.getState();
     const { nodes: currentNodes, edges: currentEdges } = runGraph();
-    const extractData = node.data as ExtractFieldNodeData;
+    const extractData = expectNodeOf(node, "extract-field").data;
     const path = (extractData.field ?? "").trim();
 
     // Find the single upstream edge on `in`.
@@ -10450,7 +10351,7 @@ function executeNodeCore(
   if (runType === "json-process") {
     const { updateNodeData } = useWorkflowStore.getState();
     const { nodes: currentNodes, edges: currentEdges } = runGraph();
-    const jpData = node.data as JsonProcessNodeData;
+    const jpData = expectNodeOf(node, "json-process").data;
 
     const rawInEdge = currentEdges.find((e) => e.target === node.id && e.targetHandle === "in")
       ?? currentEdges.find((e) => e.target === node.id);
@@ -10511,7 +10412,7 @@ function executeNodeCore(
   if (runType === "filter-list") {
     const { updateNodeData } = useWorkflowStore.getState();
     const { nodes: currentNodes, edges: currentEdges } = runGraph();
-    const filterData = node.data as FilterListNodeData;
+    const filterData = expectNodeOf(node, "filter-list").data;
     const items = collectUpstreamListItemsFrontend(node.id, currentEdges, currentNodes);
     const effectiveConditions = (filterData.conditions ?? []).filter((c) => c && c.operator);
     const logic = filterData.conditionLogic === "OR" ? "OR" : "AND";
@@ -10542,7 +10443,7 @@ function executeNodeCore(
   if (runType === "deduplicate") {
     const { updateNodeData } = useWorkflowStore.getState();
     const { nodes: currentNodes, edges: currentEdges } = runGraph();
-    const dedupData = node.data as DeduplicateNodeData;
+    const dedupData = expectNodeOf(node, "deduplicate").data;
     const path = (dedupData.field ?? "").trim();
     const items = collectUpstreamListItemsFrontend(node.id, currentEdges, currentNodes);
 
@@ -10578,7 +10479,7 @@ function executeNodeCore(
   if (runType === "merge-lists") {
     const { updateNodeData } = useWorkflowStore.getState();
     const { nodes: currentNodes, edges: currentEdges } = runGraph();
-    const mergeData = node.data as MergeListsNodeData;
+    const mergeData = expectNodeOf(node, "merge-lists").data;
     const mode = mergeData.mode === "zip" ? "zip" : "concat";
 
     const items = mode === "zip"
@@ -10609,7 +10510,7 @@ function executeNodeCore(
   if (runType === "sort-list") {
     const { updateNodeData } = useWorkflowStore.getState();
     const { nodes: currentNodes, edges: currentEdges } = runGraph();
-    const sortData = node.data as SortListNodeData;
+    const sortData = expectNodeOf(node, "sort-list").data;
     const items = collectUpstreamListItemsFrontend(node.id, currentEdges, currentNodes);
     const sorted = sortListItems(items, {
       field: sortData.field ?? "",
@@ -10629,7 +10530,7 @@ function executeNodeCore(
   if (runType === "selector") {
     const { updateNodeData } = useWorkflowStore.getState();
     const { nodes: currentNodes, edges: currentEdges } = runGraph();
-    const selectorData = node.data as SelectorNodeData;
+    const selectorData = expectNodeOf(node, "selector").data;
     // Default to item-mode when config is missing — mirrors backend
     // inline-executor.ts:executeSelector. Without this, imported / migrated
     // workflow JSON that pre-dates the config field would spread undefined
@@ -10659,7 +10560,7 @@ function executeNodeCore(
   // count, merge-json, …). The resolver routes upstream listResults into
   // `inputs.inputs` via the FAN_IN_NODE_TYPES branch in node-input-resolver.ts.
   if (runType === "reduce") {
-    const reduceData = node.data as ReduceNodeData;
+    const reduceData = expectNodeOf(node, "reduce").data;
     const { updateNodeData } = useWorkflowStore.getState();
     const reduceInputs = inputs.inputs ?? [];
 
@@ -10712,7 +10613,7 @@ function executeNodeCore(
     const { updateNodeData } = useWorkflowStore.getState();
     const { nodes: currentNodes, edges: currentEdges } = runGraph();
 
-    const prevData = node.data as PreviewNodeData;
+    const prevData = expectNodeOf(node, "preview").data;
     updateNodeData(node.id, { ...RUN_START_RESET });
 
     const { ordered, itemOrder } = collectPreviewItems(node.id, currentNodes, currentEdges, prevData);
@@ -10814,7 +10715,7 @@ function executeNodeCore(
     runType === "publish-social"
   ) {
     const { updateNodeData } = useWorkflowStore.getState();
-    const d = node.data as SocialPostData;
+    const d = expectNodeOf(node, ...SOCIAL_POST_TYPES).data;
 
     // Telegram needs an explicit target chat — fail BEFORE credits/API with a
     // human message (the backend's mid-publish error is jargon by comparison).
@@ -10884,7 +10785,7 @@ function executeNodeCore(
         chatId: d.chatId,
       }).then(
         (result) => {
-          const prev = ((node.data as SocialPostData).generatedResults ?? []) as readonly GeneratedResult[];
+          const prev = (d.generatedResults ?? []) as readonly GeneratedResult[];
           updateNodeData(node.id, {
             executionStatus: "completed",
             currentJobId: result.jobId,
@@ -10912,7 +10813,7 @@ function executeNodeCore(
   // Save to Storage — upload upstream media to R2
   if (runType === "save-to-storage") {
     const { updateNodeData } = useWorkflowStore.getState();
-    const d = node.data as SaveToStorageData;
+    const d = expectNodeOf(node, "save-to-storage").data;
     const mediaUrl = overrideMediaUrl ?? inputs.videoUrl ?? inputs.imageUrl ?? inputs.audioUrl;
     const mediaType =
       mediaUrl === inputs.videoUrl ? "video"
@@ -10936,7 +10837,7 @@ function executeNodeCore(
       mediaType,
     }).then(
       (result) => {
-        const prev = ((node.data as SaveToStorageData).generatedResults ?? []) as readonly GeneratedResult[];
+        const prev = (expectNodeOf(node, "save-to-storage").data.generatedResults ?? []) as readonly GeneratedResult[];
         updateNodeData(node.id, {
           executionStatus: "completed",
           currentJobId: result.jobId,
@@ -10962,7 +10863,7 @@ function executeNodeCore(
   // QA Check — evaluate content quality via AI
   if (runType === "qa-check") {
     const { updateNodeData } = useWorkflowStore.getState();
-    const d = node.data as QACheckData;
+    const d = expectNodeOf(node, "qa-check").data;
     const content = overridePrompt ?? inputs.prompt ?? "";
 
     if (!content) {
@@ -11003,7 +10904,7 @@ function executeNodeCore(
 
   if (runType === "image-critic") {
     const { updateNodeData } = useWorkflowStore.getState();
-    const d = node.data as ImageCriticData;
+    const d = expectNodeOf(node, "image-critic").data;
 
     const imageUrl = inputs.imageUrl;
     if (!imageUrl) {

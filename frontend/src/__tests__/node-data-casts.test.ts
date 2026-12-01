@@ -33,10 +33,6 @@ const KNOWN: Readonly<Record<string, { readonly count: number; readonly why: str
     count: 2,
     why: "estimateNodeCredits takes a loose `{ type?, data?: Record }` (saved and agent graphs), not a typed node",
   },
-  "src/components/editor/workflow-editor/execute-node.ts": {
-    count: 154,
-    why: "the in-browser run's dispatch, narrowed in a PR of its own (node data types PR 6b)",
-  },
   "src/components/nodes/scene-node.tsx": {
     count: 1,
     why: "React Flow's NodeProps data, and the scene row is two shapes: Expand Storyboard still makes the legacy one, which this node draws as the new one; no field tells them apart, so a guard would change what a legacy scene shows",

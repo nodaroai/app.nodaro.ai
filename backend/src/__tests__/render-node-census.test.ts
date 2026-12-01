@@ -91,6 +91,7 @@ const ALLOWLIST: readonly Entry[] = [
   ["frontend/src/components/editor/config-panel-node-sets.ts", `"merge-video-audio", "still-to-video", "slideshow", "combine-videos", "apply-edl"`, "config-panel node set"],
   ["frontend/src/components/editor/config-panel.tsx", `case "apply-edl"`, "config panel case"],
   ["frontend/src/components/editor/workflow-editor/execute-node.ts", `if (runType === "apply-edl"`, "DAG execution block"],
+  ["frontend/src/components/editor/workflow-editor/execute-node.ts", `const aeData = expectNodeOf(node, "apply-edl"`, "the same block's own node, its data read typed"],
   ["frontend/src/components/editor/workflow-editor/node-executors.ts", `{ resultFields: (od) => runResultIdentity("apply-edl"`, "inside the Apply EDL executor, naming itself"],
   ["frontend/src/components/editor/workflow-editor/node-input-resolver.ts", `if (consumerType === "apply-edl"`, "input-handle mapping"],
   ["frontend/src/components/editor/workflow-editor/types.ts", `"apply-edl"`, "EXECUTABLE_TYPES"],
