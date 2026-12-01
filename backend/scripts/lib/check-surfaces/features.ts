@@ -182,6 +182,7 @@ export const ROUTE_ONLY_FAMILIES: Readonly<Record<string, string>> = {
   profile: "the user's public profile",
   "prompt-snippets": "saved prompt snippets",
   "shot-sequence": "the Shot Sequence route",
+  site: "the visitor-step counter of the Nodaro sites, counted without cookies (first-party pages only; no SDK or MCP surface on purpose)",
   "site-assets": "assets of captured sites",
   "site-capture": "capturing a website",
   social: "social accounts, publishing and scheduled posts",

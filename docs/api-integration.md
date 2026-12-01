@@ -5103,6 +5103,67 @@ administrator reads the counts on Admin → Site analytics, through
 `GET /v1/admin/consent/counts?from&to&env` (UTC days, by default production's
 last 30, today included), which is not part of the public API.
 
+`POST /v1/site/step` (no credential needed, and no cookie) counts one visitor
+step of a Nodaro site (Cloud only), once a day per browser and without knowing
+who it is. The body is `{ mark, service?, reason?, signedIn? }`, sent as JSON
+with `Content-Type: application/json` or `text/plain;charset=UTF-8` (a page
+that is not signed in sends plain text with `credentials: "omit"` and
+`keepalive: true`, so the browser sends it without asking the server first):
+
+- `mark`: `"visit"`, `"signin_shown"` (a sign-in was offered),
+  `"pricing_open"`, `"service_open"`, `"service_touch"` (something was picked,
+  typed or uploaded in a service), `"generate_blocked"` (a run was stopped to
+  ask for a sign-in) or `"resumed_run"` (the run kept through the sign-in was
+  started);
+- `service`: the service the step is about, such as `"create-video"`: lower-case
+  letters, digits and dashes, at most 40, starting with a letter or digit. A
+  `"visit"`, a `"signin_shown"` and a `"pricing_open"` are counted without one,
+  whatever is sent. The server keeps a closed list (the Tools job origins
+  `create-image`, `create-video`, `create-music`, `create-speech`, `video-remake`,
+  `video-dub`, `trends`, and the Tools page ids `explore`, `image`, `video`,
+  `music`, `speech`, `speech-studio`, `speech-dialogue`, `ads`, `apps`, `share`,
+  `account`); any other is counted as `"other"`, not refused;
+- `reason`: the same shape; for a `"signin_shown"` it says why the sign-in was
+  offered, one of `"gift"`, `"login-button"`, `"signup-button"`,
+  `"product-action"`, `"header"` or `"app-login-page"`. For a
+  `"generate_blocked"` it is one of `"generate"`, `"keep"`, `"keeper"`,
+  `"cast-swap"`, `"sign-in"` or `"unknown"`, and any other is counted as
+  `"other"`;
+- `signedIn`: `true` when the page knows its visitor is signed in.
+
+The site is never in the body: it is the request's `Origin`, with a staging
+copy's `next.` dropped and `www.nodaro.ai` read as `nodaro.ai`, and a page
+that is not one of Nodaro's own sites counts nothing. A staging copy's page
+counts only on the staging install, never on production. A page that is signed in
+may send its session as `Authorization: Bearer <token>` (then without
+`keepalive`, which some browsers refuse on a request that has to ask first);
+the step is then counted as signed in, and a `"pricing_open"` also records
+that the account opened the pricing, once a day. A session that does not
+verify is simply ignored.
+
+A body that is not this shape (not JSON, another key, a value outside these, a
+reason a sign-in is not offered for) is a `400` with
+`error.code = "validation_error"`; it is over 1 KB a `413`. Any other request
+answers `204 No Content` at once, and the counting runs after the answer, so a
+page never waits on it or sees it fail. Nothing is counted for a crawler, for a
+request whose address cannot be known, on an install other than production or
+staging, for a staging page on production, or in a place the administrator turned
+the counting off for. If the counter's store cannot be reached nothing is counted,
+except that a signed-in `"pricing_open"` still records the account's own step. One
+network may bring at most 50 new visitor-days a UTC day: a new browser past that
+is not counted, only added to a held-back total the administrator sees (a request
+with a valid session is not capped; one that only says `signedIn: true` is). Anything that is not a browser can send any
+`Origin`, so the counts can be made up; this cap bounds how much. What is
+stored is only a count per day (UTC), environment, site, signed out or in,
+mark, service, reason, country (the one the network edge names, `??` where it
+names none) and kind of device: no account, no address and no identifier of
+the browser (see [counting visits without cookies](design/cookieless-site-steps.md)).
+Rate limited to 60 a minute per network signed out, per account signed in.
+
+An administrator reads the steps on Admin → Funnel, through
+`GET /v1/admin/journey/site-steps?from&to` (production's sites only), which is
+not part of the public API ([described below](#the-acquisition-journey-business-and-cloud)).
+
 Two writes answer the offer:
 
 | Method | Path | Body | Purpose |
@@ -5360,7 +5421,7 @@ first touch (its first visit's channel) and last touch (its last visit with a
 channel other than direct before its first payment) are worked out from them.
 A browser whose visits already belong to another account keeps them there.
 
-The admin panel reads the journey back through four administrator-only routes, which are not part of the public API: `GET /v1/admin/users/:id/journey` (one account's arrival, visits and steps; to an administrator's signed-in browser session only, `403 in_app_only` to a key or a token), `GET /v1/admin/journey/funnel?from&to&channel&source&campaign&landing` (the funnel of visitors who allowed tracking, by default the last 30 days, at most 366; `visitsSince` is when the first visit of a production site was recorded, `null` before any), `GET /v1/admin/journey/accounts?from&to&window&product` (the account funnel, below) and `GET /v1/admin/journey/touches?ids=…` (first and last touch for the Users table). Before the journey tables reach the database, each answers `{ "unavailable": true }`.
+The admin panel reads the journey back through five administrator-only routes, which are not part of the public API: `GET /v1/admin/users/:id/journey` (one account's arrival, visits and steps; to an administrator's signed-in browser session only, `403 in_app_only` to a key or a token), `GET /v1/admin/journey/funnel?from&to&channel&source&campaign&landing` (the funnel of visitors who allowed tracking, by default the last 30 days, at most 366; `visitsSince` is when the first visit of a production site was recorded, `null` before any), `GET /v1/admin/journey/accounts?from&to&window&product` (the account funnel, below), `GET /v1/admin/journey/site-steps?from&to` (the visitor steps, below) and `GET /v1/admin/journey/touches?ids=…` (first and last touch for the Users table). Before the journey tables reach the database, each answers `{ "unavailable": true }`.
 
 `GET /v1/admin/journey/accounts` counts every account that signed up in the range, read from the account records whether or not its visitor allowed tracking, the company's own accounts left out.
 
@@ -5379,7 +5440,25 @@ The answer:
 - `unfinished`: how many of the accounts signed up less than `window` days ago; their steps can still grow.
 - `products`: every product the range's accounts signed up on that `product` accepts, for the filter.
 - `weeks`: one row per sign-up week (`week`, its Monday in Israel time as `YYYY-MM-DD`), with `signedUp`, `creditsGranted`, `firstGeneration`, `checkoutStarted` and `paid` within the window, and `finished` once every account of the week has had the whole window. The rows are whole weeks, from the Monday at or before `from` to the Monday at or after `to`, so the first and last can include sign-ups just outside the range. Weeks cover every product, whatever `product` is.
+- `weeksMeasured`: `{ coverage, measuredFrom }` for each step, as in `steps`, but measured from the first week's Monday (00:00 in Israel) instead of `from`: the weeks start before the range, so a step first recorded between that Monday and `from` is `whole` in `steps` and `since` here.
 - `biggestDrop`: `{ from, to, lost, rate }`, the step to the next that loses the most accounts (`rate` is the share of `from` that reached `to`, 0 to 1), or `null`. Only steps whose `coverage` is `whole` are compared: one that is not is skipped, and the step after it is compared with the last one counted over the whole range.
+
+`GET /v1/admin/journey/site-steps` counts the steps of every visitor of the production sites, whether or not they allowed tracking. It holds counts only: each browser is counted once a day per step without anything that says who it is, so every number is of visitor-days (one person on one day; a person who comes on three days counts three times).
+
+- `from`, `to`: UTC days as `YYYY-MM-DD`, both included (by default the last 30 days, today included, at most 366; anything else is `400 validation_error`).
+
+The answer:
+
+- `markCoverage`: one entry per mark (`visit`, `signin_shown`, `pricing_open`, `service_open`, `service_touch`, `generate_blocked`, `resumed_run`, `signup`, `held_back`), each `{ coverage, countedFrom }`. `coverage` is `"whole"` (counted from the range's first day or before), `"since"` (counted only from `countedFrom`, a later day in the range: the page says "counted since" that day beside the step or column), `"later"` (first counted after the range's last day: "not counted in this range"), `"none"` (not counted on production yet) or `"unknown"` (from when could not be read this time). `countedFrom` is the mark's first production day (`YYYY-MM-DD`), `null` for `none` and `unknown`.
+- `visitors`: signed-out visitor-days; `returning.visitors`: signed-in ones.
+- `pricingOpened`: signed-out visitor-days that opened the pricing.
+- `heldBack`: visitor-days held back by the per-network cap: not counted because their network had already brought 50 new ones that day. Every request without a valid session is capped. `heldBackClaimedSignedIn`: how many of them came from a page that said its visitor was signed in, with no session.
+- `reachedSignIn`: signed-out visitor-days that were offered a sign-in. `signInReasons`: `[{ reason, count }]`, why (`gift`, `login-button`, `signup-button`, `product-action`, `header`, `app-login-page`), summed over the sites: a visitor offered a sign-in on two sites or for two reasons counts on each, so the reasons do not add up to `reachedSignIn`.
+- `signups`: `total`, every new account met at its first signed-in request; `countedVisitor`, those whose browser was counted signed out the same day; `afterBlocked`: `[{ service, count }]`, those blocked on a service that day.
+- `services`: one row per Tools service a visitor step names (a job origin such as `create-video`, or the page's id where its runs carry none), most opened first; the runs only fill in these rows and never add one: `opened`, `touched` and `blocked` (asked to sign in for any gated action) in signed-out visitor-days; `signedUpAfterBlocked`; `ranAfterSignIn`, signed-in visitor-days that ran the draft kept while they signed in; `newAccountsRan`, accounts that signed up in the range (by UTC day) and ran the service within 7 days, the company's own left out; an account younger than 7 days can still add to it. It is `null` with `newAccountsRanMissing` saying why: `"counted-under"` with `ranCountedUnder` naming the service their runs are counted under (Remake's runs are Create Video's; `ranIncludes` lists, on the other row, the services whose runs it holds too), or `"not-a-run-origin"` for a service that is not a job origin (such as `apps`, `explore` or `other`), whose runs carry no origin of its own; `flagged` when visitors were blocked and none signed up after; and `biggestDrop`, `{ from, to, lost }` between those steps, or `null`.
+- `consentRate`: the distinct visitor-days recorded for visitors who allowed tracking in the range (one visitor on one UTC day, production's sites), divided by every visitor-day, `visitors` plus `returning.visitors`. An estimate (the two are counted apart), not capped, so it can pass 1. `null` with `consentRateMissing` saying why: `"too-few"` under 50 visitor-days, `"not-read"` when the consented visitor-days could not be counted; `consentRateMissing` is `null` when there is a rate.
+
+Before the counts table reaches the database the route answers `{ "unavailable": true }`.
 
 The admin's page for one account reads four more administrator-only routes, also outside the public API. Each answers empty lists, never an error, while a journey table has not reached the database yet. All four answer an administrator's signed-in browser session only (`403 in_app_only` to a key or a token).
 

@@ -169,6 +169,7 @@ const PUBLIC_ROUTE_READS: Readonly<Record<string, Read>> = {
   "GET /v1/nodes": CATALOG,
   "GET /v1/consent/region": none("which privacy choices the visitor's place asks for; serves no work"),
   "POST /v1/consent/count": none("a count of how the privacy popup was answered; it stores no one and serves no work"),
+  "POST /v1/site/step": none("a count of a visitor step of the sites; it stores no one and serves no work"),
   "GET /v1/picker-catalogs": CATALOG,
   "GET /v1/picker-catalogs/*": CATALOG,
   "GET /v1/catalogs": CATALOG,

@@ -4,9 +4,9 @@
  * chip that asks the server for the channels it stands for.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import type { AccountFunnelView, FunnelView } from "@/ee/components/admin/journey/types"
+import type { AccountFunnelView, FunnelView, SiteStepsView } from "@/ee/components/admin/journey/types"
 import { accountFunnelSearch } from "@/ee/components/admin/journey/api"
 import { accountStepRows, barWidths, coverageText, rangeOfDays } from "../funnel-copy"
 
@@ -73,11 +73,49 @@ const ACCOUNTS: AccountFunnelView = {
     { week: "2026-11-02", signedUp: 201, creditsGranted: 150, firstGeneration: 71, checkoutStarted: 9, paid: 4, finished: true },
     { week: "2026-11-23", signedUp: 188, creditsGranted: 133, firstGeneration: 60, checkoutStarted: 7, paid: 3, finished: false },
   ],
+  weeksMeasured: {
+    signed_up: WHOLE, credits_granted: WHOLE, first_generation: WHOLE, pricing_opened: NONE, checkout_started: WHOLE_SINCE, paid: WHOLE_SINCE,
+  },
   biggestDrop: { from: "first_generation", to: "checkout_started", lost: 257, rate: 0.15 },
 }
 
-/** The account funnel's answer for its route, the consented funnel's for every other. */
-const answerFor = (url: unknown): unknown => (String(url).includes("/journey/accounts") ? ACCOUNTS : VIEW)
+const service = (over: Partial<SiteStepsView["services"][number]> & { service: string }): SiteStepsView["services"][number] => ({
+  opened: 0, touched: 0, blocked: 0, signedUpAfterBlocked: 0, ranAfterSignIn: 0, newAccountsRan: 0, newAccountsRanMissing: null, ranCountedUnder: null, ranIncludes: [], flagged: false, biggestDrop: null, ...over,
+})
+
+const SITE_STEPS: SiteStepsView = {
+  unavailable: false,
+  markCoverage: {
+    visit: { coverage: "whole", countedFrom: "2026-10-01" },
+    signin_shown: { coverage: "whole", countedFrom: "2026-10-01" },
+    pricing_open: { coverage: "whole", countedFrom: "2026-10-01" },
+    service_open: { coverage: "whole", countedFrom: "2026-10-01" },
+    service_touch: { coverage: "since", countedFrom: "2026-11-12" },
+    generate_blocked: { coverage: "whole", countedFrom: "2026-10-01" },
+    resumed_run: { coverage: "none", countedFrom: null },
+    signup: { coverage: "since", countedFrom: "2026-11-30" },
+    held_back: { coverage: "whole", countedFrom: "2026-10-01" },
+  },
+  visitors: 4321,
+  reachedSignIn: 617,
+  pricingOpened: 205,
+  heldBack: 0,
+  heldBackClaimedSignedIn: 0,
+  signInReasons: [{ reason: "gift", count: 402 }, { reason: "product-action", count: 251 }],
+  signups: { total: 93, countedVisitor: 71, afterBlocked: [{ service: "create-video", count: 29 }] },
+  services: [
+    service({ service: "create-video", opened: 1234, touched: 987, blocked: 345, signedUpAfterBlocked: 29, ranAfterSignIn: 13, newAccountsRan: 57, ranIncludes: ["video-remake"], biggestDrop: { from: "touched", to: "blocked", lost: 642 } }),
+    service({ service: "create-image", opened: 456, touched: 321, blocked: 88, newAccountsRan: 21, flagged: true, biggestDrop: { from: "touched", to: "blocked", lost: 233 } }),
+    service({ service: "video-remake", opened: 77, touched: 66, blocked: 5, newAccountsRan: null, newAccountsRanMissing: "counted-under", ranCountedUnder: "create-video", flagged: true, biggestDrop: { from: "blocked", to: "signedUpAfterBlocked", lost: 5 } }),
+  ],
+  returning: { visitors: 1111 },
+  consentRate: 0.37,
+  consentRateMissing: null,
+}
+
+/** Each route's answer: the account funnel, the visitor steps, and the consented funnel for every other. */
+const answerFor = (url: unknown): unknown =>
+  String(url).includes("/journey/accounts") ? ACCOUNTS : String(url).includes("/journey/site-steps") ? SITE_STEPS : VIEW
 
 const fetchMock = vi.fn()
 beforeEach(() => {
@@ -158,7 +196,8 @@ describe("every account, from sign-up to payment", () => {
   it("says from when a step is counted, gives it no rate, and rates the next on the last step counted in full", async () => {
     const steps = ACCOUNTS.steps.map((s) => (s.key === "checkout_started" ? { ...s, ...SINCE } : s))
     const ever = ACCOUNTS.ever.map((s) => (s.key === "checkout_started" ? { ...s, ...SINCE } : s))
-    answerAccounts(() => new Response(JSON.stringify({ ...ACCOUNTS, steps, ever, revenueMeasured: { coverage: "since", measuredFrom: "2026-11-29T11:00:00.000Z" } }), { status: 200 }))
+    const weeksMeasured = { ...ACCOUNTS.weeksMeasured, checkout_started: SINCE }
+    answerAccounts(() => new Response(JSON.stringify({ ...ACCOUNTS, steps, ever, weeksMeasured, revenueMeasured: { coverage: "since", measuredFrom: "2026-11-29T11:00:00.000Z" } }), { status: 200 }))
     renderPage()
     const s = await section()
     expect(await within(s).findByText("counted since 29 Nov 2026")).toBeInTheDocument()
@@ -168,6 +207,17 @@ describe("every account, from sign-up to payment", () => {
     ])
     expect(within(s).getByText("Revenue is counted since 29 Nov 2026.")).toBeInTheDocument()
     expect(within(s).getByText("Opened checkout is counted since 29 Nov 2026: earlier weeks miss it.")).toBeInTheDocument()
+  })
+
+  it("notes a weekly column by the first week's Monday, not by the range: whole over the range, partial over the weeks", async () => {
+    const weeksMeasured = { ...ACCOUNTS.weeksMeasured, paid: { coverage: "since", measuredFrom: "2026-11-03T08:00:00.000Z" } }
+    answerAccounts(() => new Response(JSON.stringify({ ...ACCOUNTS, weeksMeasured }), { status: 200 }))
+    renderPage()
+    const s = await section()
+    await within(s).findByText("812")
+    // Over the range paid is counted in full: no note beside its bar.
+    expect(within(s).queryByText("counted since 3 Nov 2026")).toBeNull()
+    expect(within(s).getByText("Paid is counted since 3 Nov 2026: earlier weeks miss it.")).toBeInTheDocument()
   })
 
   it("follows the server: a measured step at 0 is drawn and rated like any other", async () => {
@@ -288,6 +338,166 @@ describe("every account, from sign-up to payment", () => {
   })
 })
 
+describe("every visitor, counted without cookies", () => {
+  const region = () => screen.findByRole("region", { name: "Visitors (every visitor, no cookies)" })
+  const answerSteps = (body: unknown) =>
+    fetchMock.mockImplementation(async (url: unknown) => {
+      const u = new URL(String(url), "http://x")
+      if (u.pathname === "/v1/admin/journey/site-steps") return new Response(JSON.stringify(body), { status: 200 })
+      return new Response(JSON.stringify(answerFor(url)), { status: 200 })
+    })
+
+  it("comes above the account funnel and asks for the range's days", async () => {
+    renderPage()
+    const visitors = await region()
+    const accounts = await screen.findByRole("region", { name: "From sign-up to payment: every account" })
+    expect(visitors.compareDocumentPosition(accounts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const url = fetchMock.mock.calls.map(([u]) => new URL(String(u), "http://x")).find((u) => u.pathname === "/v1/admin/journey/site-steps")!
+    expect(url.searchParams.get("from")).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(url.searchParams.get("to")).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+  })
+
+  it("shows visitor-days, then sign-in, then sign-up, with what a visitor-day is and from when it is counted", async () => {
+    renderPage()
+    const s = await region()
+    const steps = await within(s).findByRole("list", { name: "Visitor steps" })
+    expect(within(steps).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      expect.stringContaining("4,321"),
+      expect.stringContaining("617"),
+      expect.stringContaining("71"),
+    ])
+    expect(within(s).getByText("A visitor-day is one person on one day; a person who comes on three days counts three times.")).toBeInTheDocument()
+    // Each bar says from when its own step is counted: only the sign-ups start inside the range.
+    expect(within(steps).getAllByText(/^counted since/).map((n) => n.textContent)).toEqual(["counted since 30 Nov 2026"])
+    expect(within(steps).getAllByRole("listitem")[0]).toHaveTextContent("Signed-out visitor-days")
+    expect(within(s).getByText(/signed-in visitors are on their own line/)).toBeInTheDocument()
+    expect(within(s).queryByText("Nothing is counted yet.")).toBeNull()
+    expect(within(s).getByText(/93 new accounts in all/)).toBeInTheDocument()
+    expect(within(s).getByText(/1,111 signed-in visitor-days/)).toBeInTheDocument()
+    expect(within(s).getByText(/Gift 402/)).toBeInTheDocument()
+  })
+
+  it("lists each service with its steps, its biggest drop marked, a gate nobody passes flagged, and Remake's runs under Create Video", async () => {
+    renderPage()
+    const s = await region()
+    const table = await within(s).findByRole("table", { name: "Each service" })
+    const video = within(table).getByRole("rowheader", { name: "Create Video" }).closest("tr")!
+    expect([...video.querySelectorAll("td")].map((td) => td.textContent)).toEqual(["1,234", "987", "345", "29", "13", "57includes Remake’s runs"])
+    expect(video.querySelector('[data-biggest-drop="true"]')).toHaveTextContent("345")
+    const image = within(table).getByRole("rowheader", { name: /Create Image/ }).closest("tr")!
+    expect(image).toHaveAttribute("data-flagged", "true")
+    expect(within(image).getByText("nobody signed up after")).toBeInTheDocument()
+    const remake = within(table).getByRole("rowheader", { name: /Remake/ }).closest("tr")!
+    expect(remake).toHaveTextContent("counted under Create Video")
+    expect(video).toHaveTextContent("includes Remake’s runs")
+    // Each column says from when its own step is counted.
+    expect(within(table).getByRole("columnheader", { name: /Touched/ })).toHaveTextContent("counted since 12 Nov 2026")
+    expect(within(table).getByRole("columnheader", { name: /Ran after sign-in/ })).toHaveTextContent("not counted yet")
+    expect(within(table).getByRole("columnheader", { name: /^Opened$/ })).toBeInTheDocument()
+  })
+
+  it("says the consent rate as an estimate, and nothing of it from too few visitors", async () => {
+    renderPage()
+    const s = await region()
+    expect(await within(s).findByText(/37% as many visitor-days allowed tracking as there were visitor-days, signed out and signed in/)).toBeInTheDocument()
+    expect(within(s).getByText(/an estimate; can pass 100%/)).toBeInTheDocument()
+  })
+
+  it("says when there are too few visitor-days for the consent rate", async () => {
+    answerSteps({ ...SITE_STEPS, consentRate: null, consentRateMissing: "too-few" })
+    renderPage()
+    const s = await region()
+    expect(await within(s).findByText(/Too few visitor-days to estimate/)).toBeInTheDocument()
+  })
+
+  it("says the consented visits could not be counted, not that there are too few", async () => {
+    answerSteps({ ...SITE_STEPS, consentRate: null, consentRateMissing: "not-read" })
+    renderPage()
+    const s = await region()
+    expect(await within(s).findByText(/the consented visits could not be counted/)).toBeInTheDocument()
+    expect(within(s).queryByText(/Too few visitor-days/)).toBeNull()
+  })
+
+  it("tells nothing counted yet from since when not known", async () => {
+    const none = Object.fromEntries(Object.keys(SITE_STEPS.markCoverage).map((m) => [m, { coverage: "none", countedFrom: null }]))
+    answerSteps({ ...SITE_STEPS, visitors: 0, reachedSignIn: 0, markCoverage: none })
+    renderPage()
+    expect(await within(await region()).findByText("Nothing is counted yet.")).toBeInTheDocument()
+    cleanup()
+    const unknown = Object.fromEntries(Object.keys(SITE_STEPS.markCoverage).map((m) => [m, { coverage: "unknown", countedFrom: null }]))
+    answerSteps({ ...SITE_STEPS, markCoverage: unknown })
+    renderPage()
+    const s = await region()
+    expect((await within(s).findAllByText("since when is not known right now")).length).toBeGreaterThan(0)
+    expect(within(s).queryByText("Nothing is counted yet.")).toBeNull()
+  })
+
+  it("shows signed-out pricing opens beside the sign-in, with from when they are counted", async () => {
+    renderPage()
+    const s = await region()
+    expect(await within(s).findByText("Opened pricing: 205 signed-out visitor-days.")).toBeInTheDocument()
+    cleanup()
+    answerSteps({ ...SITE_STEPS, markCoverage: { ...SITE_STEPS.markCoverage, pricing_open: { coverage: "since", countedFrom: "2026-11-20" } } })
+    renderPage()
+    expect(await within(await region()).findByText("Opened pricing: 205 signed-out visitor-days (counted since 20 Nov 2026).")).toBeInTheDocument()
+  })
+
+  it("rates the sign-in only on whole counts, and never rates accounts on visitor-days", async () => {
+    renderPage()
+    const steps = await within(await region()).findByRole("list", { name: "Visitor steps" })
+    const items = within(steps).getAllByRole("listitem")
+    expect(items[1]).toHaveTextContent("1 of 10 reached sign-in")
+    expect(items[2]).toHaveTextContent("Signed up (accounts)")
+    expect(items[2]).toHaveTextContent("In accounts, not visitor-days: no rate on the step before.")
+    cleanup()
+    answerSteps({ ...SITE_STEPS, markCoverage: { ...SITE_STEPS.markCoverage, signin_shown: { coverage: "since", countedFrom: "2026-11-20" } } })
+    renderPage()
+    const partial = within(await within(await region()).findByRole("list", { name: "Visitor steps" })).getAllByRole("listitem")
+    expect(partial[1]).toHaveTextContent("No rate: one of the two is not counted over the whole range.")
+    expect(partial[1]).not.toHaveTextContent("reached sign-in")
+  })
+
+  it("says how many visitor-days the per-network cap held back, only when it held any", async () => {
+    renderPage()
+    const s = await region()
+    await within(s).findByRole("list", { name: "Visitor steps" })
+    expect(within(s).queryByText(/held back by the per-network cap/)).toBeNull()
+    cleanup()
+    answerSteps({ ...SITE_STEPS, heldBack: 37 })
+    renderPage()
+    const line = await within(await region()).findByText(/^37 visitor-days held back by the per-network cap/)
+    expect(line).toHaveTextContent(/^37 visitor-days held back by the per-network cap \(more than 50 new visitors from one network in a day\)\.$/)
+    cleanup()
+    answerSteps({ ...SITE_STEPS, heldBack: 37, heldBackClaimedSignedIn: 5 })
+    renderPage()
+    expect(await within(await region()).findByText(/5 of them from pages that said their visitor was signed in, with no session/)).toBeInTheDocument()
+  })
+
+  it("says a step first counted after the range is not counted in it", async () => {
+    answerSteps({ ...SITE_STEPS, markCoverage: { ...SITE_STEPS.markCoverage, resumed_run: { coverage: "later", countedFrom: "2026-12-05" } } })
+    renderPage()
+    const table = await within(await region()).findByRole("table", { name: "Each service" })
+    expect(within(table).getByRole("columnheader", { name: /Ran after sign-in/ })).toHaveTextContent("not counted in this range (counted since 5 Dec 2026)")
+  })
+
+  it("says a service with no run origin of its own has no runs to count, and notes the UTC days", async () => {
+    answerSteps({ ...SITE_STEPS, services: [...SITE_STEPS.services, service({ service: "apps", opened: 9, newAccountsRan: null, newAccountsRanMissing: "not-a-run-origin" })] })
+    renderPage()
+    const s = await region()
+    const table = await within(s).findByRole("table", { name: "Each service" })
+    const apps = within(table).getByRole("rowheader", { name: "Apps" }).closest("tr")!
+    expect(apps).toHaveTextContent("no runs of its own")
+    expect(apps).not.toHaveTextContent("counted under")
+    expect(within(s).getByText(/sign-ups are taken by UTC day, and an account younger than 7 days can still add to it/)).toBeInTheDocument()
+  })
+
+  it("says when the counts are not on this database yet", async () => {
+    answerSteps({ unavailable: true })
+    renderPage()
+    expect(await within(await region()).findByText("Visitor counting is not on this database yet.")).toBeInTheDocument()
+  })
+})
+
 describe("value by channel and who is still here (Cloud)", () => {
   const share = (count: number, of: number) => ({ count, of, share: of > 0 ? count / of : null, sure: of > 0 ? { low: 0.1, high: 0.9 } : null })
   const value = (over: object) => ({
@@ -401,12 +611,20 @@ describe("funnel copy", () => {
       counts.map((count, i) => ({ key: ACCOUNTS.steps[i]!.key, count, coverage: coverage[i]!, measuredFrom: null }))
     const rows = accountStepRows(at([10, 8, 5, 0, 2, 1], ["whole", "whole", "whole", "none", "since", "whole"]))
     expect(rows.map((r) => r.rate)).toEqual([null, 0.8, 0.625, null, null, 0.2])
-    // A step not counted in full keeps the width of the step before it.
-    expect(rows.map((r) => r.barCount)).toEqual([10, 8, 5, 5, 5, 1])
+    // Each bar is drawn from its own count; one not counted at all has none.
+    expect(rows.map((r) => r.barCount)).toEqual([10, 8, 5, 0, 2, 1])
     // The count alone decides nothing: 0 counted in full is a step.
     expect(accountStepRows(at([10, 8, 5, 0, 2, 1], ["whole", "whole", "whole", "whole", "whole", "whole"])).map((r) => r.rate)).toEqual([
       null, 0.8, 0.625, 0, null, 0.5,
     ])
+  })
+
+  it("draws a partial bar from its own count, and never lets it narrow the bars after it", () => {
+    // 100 → 64 (partial: 9) → 49: the partial bar is its own width, the next is capped by the last whole bar only.
+    const widths = barWidths([100, 64, 9, 49], 22, [true, true, false, true])
+    expect(widths).toEqual([100, 80, 30, 70])
+    // Never wider than the last whole bar above it.
+    expect(barWidths([100, 25, 64], 22, [true, true, false])).toEqual([100, 50, 50])
   })
 
   it("says what a number does not cover", () => {

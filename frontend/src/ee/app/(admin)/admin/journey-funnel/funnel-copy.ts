@@ -1,4 +1,4 @@
-import type { AccountStep, AccountStepKey, Coverage, FunnelStepKey, Measured } from "@/ee/components/admin/journey/types"
+import type { AccountStep, AccountStepKey, Coverage, FunnelStepKey, MarkCoverage, Measured } from "@/ee/components/admin/journey/types"
 
 export const STEP_LABELS: Readonly<Record<FunnelStepKey, string>> = {
   visitors: "Visited the site",
@@ -39,18 +39,24 @@ export const DROP_AFTER: Readonly<Record<FunnelStepKey, string>> = {
 }
 
 /**
- * Each bar's width in percent: narrowing with the step's share of visitors
- * (on a square-root scale, so small steps stay readable), never wider than
- * the bar above it, never narrower than a label needs.
+ * Each bar's width in percent: narrowing with the step's share of the first
+ * (on a square-root scale, so small steps stay readable), never narrower than a
+ * label needs, and never wider than the last whole bar above it. `whole` says
+ * which bars are counted over the whole range (all, by default): a partial bar
+ * is drawn from its own count but narrows nothing after it, since its count
+ * covers fewer days than theirs.
  */
-export function barWidths(counts: readonly number[], minPercent = 22): number[] {
+export function barWidths(counts: readonly number[], minPercent = 22, whole?: readonly boolean[]): number[] {
   const top = counts[0] ?? 0
-  return counts.reduce<number[]>((widths, count, i) => {
-    const share = top > 0 ? Math.sqrt(Math.min(1, count / top)) : i === 0 ? 1 : 0
-    const width = Math.max(minPercent, Math.round(share * 100))
-    const capped = i === 0 ? 100 : Math.min(widths[i - 1]!, width)
-    return [...widths, capped]
-  }, [])
+  return counts.reduce<{ widths: number[]; cap: number }>(
+    ({ widths, cap }, count, i) => {
+      const share = top > 0 ? Math.sqrt(Math.min(1, count / top)) : i === 0 ? 1 : 0
+      const width = i === 0 ? 100 : Math.min(cap, Math.max(minPercent, Math.round(share * 100)))
+      const isWhole = whole?.[i] ?? true
+      return { widths: [...widths, width], cap: isWhole ? width : cap }
+    },
+    { widths: [], cap: 100 },
+  ).widths
 }
 
 /** "x2 on the period before", "+40% on the period before". */
@@ -99,7 +105,7 @@ export interface AccountStepRow {
   readonly coverage: Coverage
   /** 0–1: the share of the last step counted in full before it; null for the first step, one not counted in full, or after nobody. */
   readonly rate: number | null
-  /** The count the bar is drawn from: a step not counted in full keeps the width of the step before it. */
+  /** The count the bar is drawn from: its own, on the same scale as the others (0 for a step not measured yet). */
   readonly barCount: number
 }
 
@@ -114,7 +120,7 @@ export function accountStepRows(steps: readonly AccountStep[]): AccountStepRow[]
     ({ rows, before }, step) => {
       const whole = step.coverage === "whole"
       const rate = !whole || !before || before.count <= 0 ? null : Math.min(1, step.count / before.count)
-      const barCount = whole ? step.count : (before?.count ?? 0)
+      const barCount = step.coverage === "none" ? 0 : step.count
       return { rows: [...rows, { step, coverage: step.coverage, rate, barCount }], before: whole ? step : before }
     },
     { rows: [], before: null },
@@ -154,4 +160,20 @@ export function rateText(rate: number): string {
 export const weekLabel = (week: string): string => {
   const at = Date.parse(`${week}T00:00:00Z`)
   return Number.isFinite(at) ? day.format(new Date(at)) : week
+}
+
+/** From when a visitor step is counted, in words; null when it covers the whole range. */
+export function markNote(m: MarkCoverage): string | null {
+  switch (m.coverage) {
+    case "whole":
+      return null
+    case "since":
+      return m.countedFrom ? `counted since ${dayLabel(m.countedFrom)}` : "counted only from some day in the range"
+    case "later":
+      return m.countedFrom ? `not counted in this range (counted since ${dayLabel(m.countedFrom)})` : "not counted in this range"
+    case "none":
+      return "not counted yet"
+    case "unknown":
+      return "since when is not known right now"
+  }
 }

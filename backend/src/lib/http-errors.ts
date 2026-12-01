@@ -105,8 +105,10 @@ export function isClientAbort(req: FastifyRequest, err: unknown): boolean {
 
 /** Unauthenticated, bot-shaped 400s that carry no product signal. The skip is
  *  ROUTE-WIDE, so it also drops image-proxy's SSRF "URL resolves to a blocked
- *  address" 400 — which `routes/image-proxy.ts` still `req.log.warn`s. */
-const STRUCTURED_FAILURE_ROUTE_SKIP = new Set(["/v1/image-proxy"])
+ *  address" 400 — which `routes/image-proxy.ts` still `req.log.warn`s.
+ *  `/v1/site/step` is a public, fire-and-forget counter any page on the web can
+ *  post junk to: its 400 says only that a body was not a step. */
+const STRUCTURED_FAILURE_ROUTE_SKIP = new Set(["/v1/image-proxy", "/v1/site/step"])
 
 /** Throttle-checked, fail-safe report of one HTTP incident into `app_reports`. */
 function fileHttpReport(

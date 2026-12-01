@@ -327,6 +327,7 @@ const STEPS: Readonly<Record<string, Words>> = {
   checkout_started: { en: "Opened the payment page", he: "פתיחת דף התשלום" },
   paid: { en: "Paid", he: "תשלום" },
   onboarding_answer: { en: "Answered the welcome question", he: "תשובה לשאלת הפתיחה" },
+  pricing_opened: { en: "Opened the pricing", he: "פתיחת המחירון" },
 }
 
 /** A message to the assistant is a run like any other, and reads as what it is. */

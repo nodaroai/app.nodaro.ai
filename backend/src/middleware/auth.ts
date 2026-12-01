@@ -246,6 +246,9 @@ const PUBLIC_ROUTES: { method?: string; path: string; prefix?: boolean; pattern?
   { method: "GET", path: "/v1/consent/region" },
   // A show or an answer of the privacy popup, counted with no identifier (ee/routes/consent-count.ts): before any account.
   { method: "POST", path: "/v1/consent/count" },
+  // A visitor step of a Nodaro site, counted once a day without an identifier (ee/routes/site-step.ts):
+  // before any account, and a signed-in page may add its session.
+  { method: "POST", path: "/v1/site/step" },
   { method: "GET", path: "/v1/content-complaints/verify" },
   // The built-in ("factory") preset catalog: the deployment's own list, the
   // same for every caller and holding no user data, so a client app can show

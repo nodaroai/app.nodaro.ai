@@ -220,7 +220,7 @@ test("each Vitest job checks its declaration before its tests, and every test fi
   assert.deepEqual(vitestJobs.sort(), ["characterize", "ffmpeg_ledger", "media_e2e", "remotion"])
   assert.deepEqual(vitestInvocation(jobs["remotion-tests"], scriptOf), { project: "packages/remotion", config: null, files: null })
   assert.deepEqual(vitestInvocation(jobs.characterize, scriptOf), { project: "backend", config: "vitest.characterize.config.ts", files: null })
-  assert.equal(vitestInvocation(jobs["ffmpeg-ledger-redis"], scriptOf).files.length, 6)
+  assert.equal(vitestInvocation(jobs["ffmpeg-ledger-redis"], scriptOf).files.length, 7)
   assert.deepEqual(vitestInvocation(jobs["media-e2e"], scriptOf), { project: "backend", config: "vitest.media-e2e.config.ts", files: null })
 })
 

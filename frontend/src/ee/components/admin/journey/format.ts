@@ -93,6 +93,7 @@ const EVENT_TEXT: Readonly<Record<string, string>> = {
   first_generation: "Made a first generation",
   checkout_started: "Opened checkout",
   onboarding_answer: "Answered the welcome question",
+  pricing_opened: "Opened the pricing",
 }
 
 /** A timeline line, in words. */

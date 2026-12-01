@@ -8,6 +8,7 @@
  * range says from when it is counted, or that it is not measured yet.
  * Pure.
  */
+import { startOfIsraelDayUtc } from "../notifications/israel-time.js"
 
 export const ACCOUNT_STEPS = [
   "signed_up",
@@ -116,6 +117,12 @@ export interface AccountFunnelView {
   readonly products: readonly string[]
   /** Whole sign-up weeks (Monday to Monday, Israel time) covering the range. */
   readonly weeks: readonly AccountWeek[]
+  /**
+   * Each column of `weeks`, measured from the first week's Monday (00:00 in
+   * Israel) rather than from the range: the weeks start before it, so a step
+   * written between that Monday and the range's start misses the first rows.
+   */
+  readonly weeksMeasured: Readonly<Record<AccountStepKey, Measured>>
   /** Between the steps counted over the whole range only. */
   readonly biggestDrop: AccountDrop | null
 }
@@ -203,6 +210,15 @@ function weeksOf(value: unknown, window: number, now: number): AccountWeek[] {
     })
 }
 
+/**
+ * A week's Monday (YYYY-MM-DD) at 00:00 in Israel, as an ISO time: noon UTC is
+ * always that date there. Null for a week that is not a date.
+ */
+function firstMondayOf(week: string): string | null {
+  const noon = Date.parse(`${week.slice(0, 10)}T12:00:00.000Z`)
+  return Number.isFinite(noon) ? startOfIsraelDayUtc(new Date(noon)).toISOString() : null
+}
+
 function revenueOf(value: unknown): AccountFunnelView["revenue"] {
   if (!Array.isArray(value)) return []
   return value
@@ -247,6 +263,12 @@ export function buildAccountFunnelView(input: {
   const measured = (key: AccountStepKey): Measured =>
     isJourneyStep(key) ? measuredOf(since ? since[key] : undefined, input.range.from) : WHOLE
   const steps = stepsFrom(answer, signedUp, measured)
+  const weeks = weeksOf(input.weeks, input.window, input.now)
+  const firstWeek = weeks.map((w) => w.week).sort()[0]
+  const weeksFrom = (firstWeek ? firstMondayOf(firstWeek) : null) ?? input.range.from
+  const weeksMeasured = Object.fromEntries(
+    ACCOUNT_STEPS.map((key) => [key, isJourneyStep(key) ? measuredOf(since ? since[key] : undefined, weeksFrom) : WHOLE]),
+  ) as Record<AccountStepKey, Measured>
   return {
     unavailable: false,
     range: input.range,
@@ -258,7 +280,8 @@ export function buildAccountFunnelView(input: {
     stepsSince: since,
     unfinished: count(answer.unfinished),
     products: products(answer.products),
-    weeks: weeksOf(input.weeks, input.window, input.now),
+    weeks,
+    weeksMeasured,
     biggestDrop: accountDropOf(steps),
   }
 }

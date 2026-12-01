@@ -1,0 +1,167 @@
+import { useId } from "react"
+import { Loader2 } from "lucide-react"
+import { useSiteSteps } from "@/ee/components/admin/journey/api"
+import { ratioSentence } from "@/ee/components/admin/journey/format"
+import type { MarkCoverage, SiteStepsDays, SiteStepsView } from "@/ee/components/admin/journey/types"
+import { BAR_TONES } from "./funnel-chart"
+import { barWidths, markNote } from "./funnel-copy"
+import { ServiceTable } from "./service-table"
+
+const fmt = (n: number) => n.toLocaleString("en-US")
+
+/** Why a sign-in was offered, in words. */
+const SIGNIN_REASONS: Readonly<Record<string, string>> = {
+  gift: "Gift",
+  "login-button": "Log in button",
+  "signup-button": "Sign up button",
+  "product-action": "An action in a product",
+  header: "Header",
+  "app-login-page": "The app's login page",
+}
+
+interface VisitorBar {
+  readonly label: string
+  readonly count: number
+  /** The unit, said in the bar: visitor-days, or accounts. */
+  readonly unit: string
+  /** The verb of the sentence under it; null when it has no rate on the bar before. */
+  readonly verb: string | null
+  readonly coverage: MarkCoverage
+}
+
+/**
+ * signed-out visitor-days → offered a sign-in → signed up (the new accounts
+ * whose browser was counted that day). Like the account funnel, a bar not
+ * counted over the whole range narrows nothing after it and gets no rate; the
+ * last bar is in accounts, so it gets no rate on the visitor-days before it.
+ */
+function VisitorSteps({ view }: { readonly view: SiteStepsView }) {
+  const c = view.markCoverage
+  const steps: readonly VisitorBar[] = [
+    { label: "Signed-out visitor-days", count: view.visitors, unit: "visitor-days", verb: null, coverage: c.visit },
+    { label: "Reached sign-in", count: view.reachedSignIn, unit: "visitor-days", verb: "reached sign-in", coverage: c.signin_shown },
+    { label: "Signed up", count: view.signups.countedVisitor, unit: "accounts", verb: null, coverage: c.signup },
+  ]
+  const whole = steps.map((s) => s.coverage.coverage === "whole")
+  const widths = barWidths(
+    steps.map((s) => s.count),
+    22,
+    whole,
+  )
+  const pricingNote = markNote(c.pricing_open)
+  return (
+    <div className="rounded-lg border bg-card p-6 flex flex-col items-center" role="list" aria-label="Visitor steps">
+      {steps.map((step, i) => {
+        const before = steps[i - 1]
+        const note = markNote(step.coverage)
+        const rated = before && step.verb && whole[i] && whole[i - 1]
+        return (
+          <div key={step.label} role="listitem" className="w-full flex flex-col items-center" style={{ width: `${widths[i]}%`, minWidth: "14rem" }}>
+            {before && (
+              <p className="py-2 text-sm text-muted-foreground">
+                {rated ? ratioSentence(step.count, before.count, step.verb ?? "") : step.unit === before.unit ? "No rate: one of the two is not counted over the whole range." : "In accounts, not visitor-days: no rate on the step before."}
+              </p>
+            )}
+            <div className={`w-full h-14 rounded-md flex items-center justify-between px-4 text-white ${BAR_TONES[i] ?? "bg-blue-400"}`}>
+              <span className="text-sm font-semibold truncate">
+                {step.label} <span className="font-normal opacity-90">({step.unit})</span>
+              </span>
+              <span className="text-xl font-bold tabular-nums">{fmt(step.count)}</span>
+            </div>
+            {note && <p className="pt-1 text-xs italic text-muted-foreground">{note}</p>}
+            {step.label === "Reached sign-in" && (
+              <p className="pt-1 text-sm text-muted-foreground" data-testid="pricing-opened">
+                Opened pricing: {fmt(view.pricingOpened)} signed-out visitor-days{pricingNote ? ` (${pricingNote})` : ""}.
+              </p>
+            )}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+/** Said once above everything, only when no mark has been counted at all (never above a count). */
+const nothingCounted = (view: SiteStepsView): boolean => Object.values(view.markCoverage).every((m) => m.coverage === "none")
+
+/** One plain line: consented visitor-days against every visitor-day, or why there is no such line. */
+function consentLine(view: SiteStepsView): string {
+  if (view.consentRateMissing === "not-read") return "How many visitors allow tracking cannot be estimated right now: the consented visits could not be counted."
+  if (view.consentRate === null) return "Too few visitor-days to estimate how many visitors allow tracking."
+  return `About ${Math.round(view.consentRate * 100)}% as many visitor-days allowed tracking as there were visitor-days, signed out and signed in (an estimate; can pass 100%: a visitor who allows tracking is one per browser, while the count without cookies is one per network address and browser).`
+}
+
+function Body({ view }: { readonly view: SiteStepsView }) {
+  const signedInNote = markNote(view.markCoverage.visit)
+  return (
+    <>
+      {nothingCounted(view) && <p className="text-sm italic text-muted-foreground">Nothing is counted yet.</p>}
+      <VisitorSteps view={view} />
+      <div className="space-y-1 text-sm text-muted-foreground">
+        <p>
+          {fmt(view.signups.total)} new accounts in all; {fmt(view.signups.countedVisitor)} of them were counted as visitors the same day.
+        </p>
+        <p>
+          {fmt(view.returning.visitors)} signed-in visitor-days{signedInNote ? ` (${signedInNote})` : ""}.
+        </p>
+        {view.heldBack > 0 && (
+          <p>
+            {fmt(view.heldBack)} visitor-days held back by the per-network cap (more than 50 new visitors from one network in a day)
+            {markNote(view.markCoverage.held_back) ? ` (${markNote(view.markCoverage.held_back)})` : ""}.
+            {view.heldBackClaimedSignedIn > 0 && ` ${fmt(view.heldBackClaimedSignedIn)} of them from pages that said their visitor was signed in, with no session.`}
+          </p>
+        )}
+        {view.signInReasons.length > 0 && (
+          <p>
+            Why a sign-in was offered (summed over the sites, so one visitor can count under more than one):{" "}
+            {view.signInReasons.map((r) => `${SIGNIN_REASONS[r.reason] ?? r.reason} ${fmt(r.count)}`).join(" · ")}
+          </p>
+        )}
+      </div>
+      <ServiceTable services={view.services} coverage={view.markCoverage} />
+      <p className="text-sm">{consentLine(view)}</p>
+    </>
+  )
+}
+
+/**
+ * Every visitor of the production sites, whether or not they allowed tracking:
+ * counted once a day per step without knowing who they are (UTC days), so
+ * every number is of visitor-days. Then each Tools service, step by step.
+ */
+export function VisitorStepsSection({ days }: { readonly days: SiteStepsDays | null }) {
+  const { data, isLoading, isFetching, isPlaceholderData, error } = useSiteSteps(days)
+  const view = data && !data.unavailable ? data : null
+  const headingId = useId()
+
+  return (
+    <section aria-labelledby={headingId} className="space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 id={headingId} className="text-lg font-semibold">Visitors (every visitor, no cookies)</h2>
+          <p className="text-sm text-muted-foreground">
+            Every visitor of the sites in the range above, counted without cookies and without knowing who they are, by UTC day.
+          </p>
+          <p className="text-sm text-muted-foreground">A visitor-day is one person on one day; a person who comes on three days counts three times.</p>
+          <p className="text-sm text-muted-foreground">The steps below are of signed-out visitors; signed-in visitors are on their own line.</p>
+        </div>
+        {isFetching && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Loading" />}
+      </div>
+
+      {isLoading && !data ? (
+        <div className="flex justify-center py-16">
+          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" aria-label="Loading" />
+        </div>
+      ) : error && !data ? (
+        <p className="text-sm text-destructive">{error.message}</p>
+      ) : data?.unavailable ? (
+        <p className="text-sm text-muted-foreground">Visitor counting is not on this database yet.</p>
+      ) : view ? (
+        // An earlier answer shown while the new one loads is dimmed, so it is never read as the new range's.
+        <div aria-busy={isPlaceholderData} className={`space-y-4 transition-opacity ${isPlaceholderData ? "opacity-60" : ""}`}>
+          <Body view={view} />
+        </div>
+      ) : null}
+    </section>
+  )
+}

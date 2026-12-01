@@ -1,7 +1,16 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { getAuthHeaders } from "@/lib/api"
 import { hasAdmin } from "@/lib/edition"
-import type { AccountFunnelFilters, AccountFunnelResponse, FunnelFilters, FunnelResponse, TouchesResponse, UserJourneyResponse } from "./types"
+import type {
+  AccountFunnelFilters,
+  AccountFunnelResponse,
+  FunnelFilters,
+  FunnelResponse,
+  SiteStepsDays,
+  SiteStepsResponse,
+  TouchesResponse,
+  UserJourneyResponse,
+} from "./types"
 
 /** The server's own sentence when it has one. */
 async function errorFrom(res: Response, fallback: string): Promise<Error> {
@@ -78,6 +87,18 @@ export function useAccountFunnel(filters: AccountFunnelFilters | null) {
     queryKey: ["admin", "journey", "accounts", search] as const,
     queryFn: ({ signal }) => getJson<AccountFunnelResponse>(`/v1/admin/journey/accounts?${search}`, "Failed to load the account funnel", signal),
     enabled: hasAdmin() && filters !== null,
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
+  })
+}
+
+/** Every visitor's steps over UTC days; null days ask nothing and the last answer stays on screen. */
+export function useSiteSteps(days: SiteStepsDays | null) {
+  const search = days ? new URLSearchParams({ from: days.fromDay, to: days.toDay }).toString() : ""
+  return useQuery<SiteStepsResponse>({
+    queryKey: ["admin", "journey", "site-steps", search] as const,
+    queryFn: ({ signal }) => getJson<SiteStepsResponse>(`/v1/admin/journey/site-steps?${search}`, "Failed to load the visitor steps", signal),
+    enabled: hasAdmin() && days !== null,
     staleTime: 60_000,
     placeholderData: keepPreviousData,
   })

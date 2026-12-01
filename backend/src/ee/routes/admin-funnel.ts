@@ -1,0 +1,211 @@
+import type { FastifyBaseLogger, FastifyInstance } from "fastify"
+import { z } from "zod"
+import { supabase } from "../../lib/supabase.js"
+import { sendInternalError } from "../../lib/http-errors.js"
+import { isMissingFunctionError, isMissingTableError } from "../../lib/postgrest-errors.js"
+import { requireAdmin } from "../middleware/require-admin.js"
+import { buildAccountFunnelView, isProductSlug, MAX_PRODUCT_LENGTH, stepsSinceOf, type StepsSince } from "../journey/account-funnel.js"
+import {
+  cachedFunnel,
+  internalAccounts,
+  isoTime,
+  rangeOf,
+  rpcOrUnavailable,
+  sinceOnce,
+  Unavailable,
+  UNAVAILABLE,
+} from "../journey/funnel-reads.js"
+import { buildSiteStepsView, SITE_MARKS, siteStepSumsOf, type SiteMark } from "../journey/site-steps-view.js"
+
+/**
+ * The admin Funnel page's reads of the accounts and of every visitor.
+ *
+ * GET /v1/admin/journey/accounts    every account that signed up in a range
+ *   (migration 891), the company's own left out: how many reached each step
+ *   within 7, 14 or 30 days and ever, per sign-up week too, optionally of one
+ *   product; from when each step read from the journey is counted
+ *   (`stepsSince`), and how many accounts have not had the whole window yet.
+ * GET /v1/admin/journey/site-steps  the visitor steps of production's sites
+ *   over a range of UTC days (migration 892, counts only): visitor-days, the
+ *   sign-in offered and why, the sign-ups met, each Tools service's steps and
+ *   how many of the range's new accounts ran it within 7 days, from when each
+ *   step is counted, and how many visitor-days allowed tracking against them.
+ *
+ * Admins only; the routes write nothing. Before the tables reach the database
+ * each answers `{ unavailable: true }`.
+ */
+
+const DAY_MS = 86_400_000
+const DEFAULT_DAYS = 30
+const MAX_DAYS = 366
+/** The days after sign-up a run of a service is counted within. */
+const SERVICE_RUN_WINDOW_DAYS = 7
+
+const accountsQuery = z.object({
+  from: isoTime.optional(),
+  to: isoTime.optional(),
+  window: z.enum(["7", "14", "30"]).default("7").transform(Number),
+  // Empty is every product: what the page sends with none picked.
+  product: z
+    .string()
+    .trim()
+    .max(MAX_PRODUCT_LENGTH)
+    .refine((s) => s.length === 0 || isProductSlug(s), "Invalid product")
+    .transform((s) => (s.length > 0 ? s : null))
+    .optional(),
+})
+
+/** A UTC day that is a real date: 2026-02-30 is refused, not rolled over. */
+const utcDay = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((s) => {
+    const at = Date.parse(`${s}T00:00:00.000Z`)
+    return Number.isFinite(at) && new Date(at).toISOString().slice(0, 10) === s
+  }, "Invalid day")
+
+const siteStepsQuery = z.object({ from: utcDay.optional(), to: utcDay.optional() })
+
+export interface DayRange {
+  /** First and last UTC day, both included (YYYY-MM-DD). */
+  readonly fromDay: string
+  readonly toDay: string
+  /** The same days as instants: `to` is the midnight after the last day. */
+  readonly from: string
+  readonly to: string
+}
+
+/** The days asked for, else the last 30 (today included); null when reversed or longer than a year. */
+export function dayRangeOf(from: string | undefined, to: string | undefined, now: number): DayRange | null {
+  const toDay = to ?? new Date(now).toISOString().slice(0, 10)
+  const toMs = Date.parse(`${toDay}T00:00:00.000Z`)
+  const fromMs = from ? Date.parse(`${from}T00:00:00.000Z`) : toMs - (DEFAULT_DAYS - 1) * DAY_MS
+  const days = (toMs - fromMs) / DAY_MS + 1
+  if (!(days >= 1) || days > MAX_DAYS) return null
+  return {
+    fromDay: new Date(fromMs).toISOString().slice(0, 10),
+    toDay,
+    from: new Date(fromMs).toISOString(),
+    to: new Date(toMs + DAY_MS).toISOString(),
+  }
+}
+
+/**
+ * From when each account-funnel step read from the journey is written at all
+ * (funnel_steps_since(), migration 891): checkout, pricing and payments are
+ * recorded only from some release on, so a range from before then would read
+ * their absence as nobody. A failed read answers null, which the page shows
+ * as "since when not known"; it never fails the funnel.
+ */
+function stepsSince(log: FastifyBaseLogger): Promise<StepsSince | null> {
+  return sinceOnce("account-steps", log, "reading from when the funnel steps are written failed; the account funnel answers stepsSince null", async () => {
+    const { data, error } = await supabase.rpc("funnel_steps_since", {})
+    if (error) throw new Error(error.message)
+    return stepsSinceOf(data)
+  })
+}
+
+/**
+ * The first production day of each mark (null for one never counted), so each
+ * number can say from when it is counted: site_step_first_days(), one cached
+ * side read through the (env, mark, day) index. Null when it fails.
+ */
+function markFirstDays(log: FastifyBaseLogger): Promise<Record<SiteMark, string | null> | null> {
+  return sinceOnce("site-step-marks", log, "reading from when each visitor step is counted failed; the funnel says since when is not known", async () => {
+    const { data, error } = await supabase.rpc("site_step_first_days", { p_env: "production" })
+    if (error) throw new Error(error.message)
+    const firsts = data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>) : {}
+    return Object.fromEntries(SITE_MARKS.map((mark) => [mark, typeof firsts[mark] === "string" ? (firsts[mark] as string) : null])) as Record<SiteMark, string | null>
+  })
+}
+
+/**
+ * Distinct (visitor, UTC day) of the range's visits on production's sites
+ * recorded for visitors who said yes, signed in or not, counted in the database
+ * (funnel_consented_visitor_days()). Null when they cannot be read: the consent
+ * rate is a side line, never a reason to fail the page.
+ */
+async function consentedVisitorDays(range: DayRange, log: FastifyBaseLogger): Promise<number | null> {
+  const { data, error } = await supabase.rpc("funnel_consented_visitor_days", { p_from: range.from, p_to: range.to })
+  if (error) {
+    const missing = error as { code?: string }
+    if (!isMissingFunctionError(missing) && !isMissingTableError(missing)) {
+      log.warn({ err: error.message }, "counting the consented visitor-days failed; the funnel answers consentRate null")
+    }
+    return null
+  }
+  const n = Number(data)
+  return Number.isFinite(n) && n >= 0 ? n : null
+}
+
+export async function adminFunnelRoutes(app: FastifyInstance) {
+  app.get("/v1/admin/journey/accounts", { preHandler: requireAdmin }, async (req, reply) => {
+    const parsed = accountsQuery.safeParse(req.query ?? {})
+    if (!parsed.success) {
+      return reply.status(400).send({ error: { code: "validation_error", message: "Invalid account funnel filters" } })
+    }
+    const q = parsed.data
+    const range = rangeOf(q.from, q.to, Date.now())
+    if (!range) {
+      return reply.status(400).send({ error: { code: "validation_error", message: "The range must run forwards and span at most a year" } })
+    }
+    const product = q.product ?? null
+    const key = JSON.stringify(["accounts", range.from, range.to, q.window, product])
+    try {
+      return await cachedFunnel(key, async () => {
+        const internal = await internalAccounts()
+        const args = { p_from: range.from, p_to: range.to, p_window_days: q.window, p_internal: internal }
+        const [answer, weeks, since] = await Promise.all([
+          rpcOrUnavailable<unknown>("funnel_accounts", { ...args, p_product: product }),
+          // Every product's weeks, whole weeks around the range: funnel_account_weeks() takes no product.
+          rpcOrUnavailable<unknown>("funnel_account_weeks", args),
+          stepsSince(req.log),
+        ])
+        return buildAccountFunnelView({ answer, weeks, stepsSince: since, range, window: q.window, now: Date.now() })
+      })
+    } catch (err) {
+      if (err instanceof Unavailable) return UNAVAILABLE
+      return sendInternalError(reply, req, err, "Failed to load the account funnel")
+    }
+  })
+
+  app.get("/v1/admin/journey/site-steps", { preHandler: requireAdmin }, async (req, reply) => {
+    const parsed = siteStepsQuery.safeParse(req.query ?? {})
+    if (!parsed.success) {
+      return reply.status(400).send({ error: { code: "validation_error", message: "Invalid days: from and to are YYYY-MM-DD" } })
+    }
+    const range = dayRangeOf(parsed.data.from, parsed.data.to, Date.now())
+    if (!range) {
+      return reply.status(400).send({ error: { code: "validation_error", message: "The range must run forwards and span at most a year" } })
+    }
+    const key = JSON.stringify(["site-steps", range.fromDay, range.toDay])
+    try {
+      return await cachedFunnel(key, async () => {
+        const internal = await internalAccounts()
+        const [sums, runs, firstDays, consented] = await Promise.all([
+          // Summed in the database: the range's every-site totals and the sign-in reasons per site, production only.
+          rpcOrUnavailable<unknown>("site_step_sums", { p_env: "production", p_from: range.fromDay, p_to: range.toDay }),
+          rpcOrUnavailable<unknown>("funnel_service_runs", {
+            p_from: range.from,
+            p_to: range.to,
+            p_window_days: SERVICE_RUN_WINDOW_DAYS,
+            p_internal: internal,
+          }),
+          markFirstDays(req.log),
+          consentedVisitorDays(range, req.log),
+        ])
+        return buildSiteStepsView({
+          sums: siteStepSumsOf(sums),
+          runs,
+          fromDay: range.fromDay,
+          toDay: range.toDay,
+          firstDays,
+          consentedVisitorDays: consented,
+        })
+      })
+    } catch (err) {
+      if (err instanceof Unavailable) return UNAVAILABLE
+      return sendInternalError(reply, req, err, "Failed to load the visitor steps")
+    }
+  })
+}

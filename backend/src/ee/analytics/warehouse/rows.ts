@@ -109,7 +109,8 @@ function toldText(field: CopiedField, value: string, source: Readonly<Record<str
   if (toThemself) return field.path ? withoutNames(value) : value
   if (field.path) return toldPath(value)
   if (field.page) return source.dimension === "page" ? toldPage(value) : value
-  if (field.site) return toldSite(value)
+  // "*" is a counts table's total over every site, never a site anybody named.
+  if (field.site) return value === "*" ? value : toldSite(value)
   if (field.known && names) return named(field.known === "kind" ? names.kinds : names.models, value)
   return value
 }

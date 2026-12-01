@@ -1,4 +1,4 @@
-import type { AccountStep, AccountStepKey, AccountWeek } from "@/ee/components/admin/journey/types"
+import type { AccountStepKey, AccountWeek, Measured } from "@/ee/components/admin/journey/types"
 import { ACCOUNT_STEP_LABELS, coverageText, weekLabel } from "./funnel-copy"
 
 const COLUMNS: ReadonlyArray<{ readonly key: AccountStepKey; readonly of: (w: AccountWeek) => number }> = [
@@ -12,21 +12,22 @@ const COLUMNS: ReadonlyArray<{ readonly key: AccountStepKey; readonly of: (w: Ac
 /**
  * One row per sign-up week, each step within the window of signing up. A week
  * whose accounts have not all had the whole window yet is grayed: its numbers
- * can still grow. A column recorded only from some day on says so under the table.
+ * can still grow. A column recorded only from some day after the first week's
+ * Monday says so under the table: `measured` is the server's, from that Monday,
+ * not from the range, whose first week starts before it.
  */
 export function AccountWeeks({
   weeks,
   days,
-  steps,
+  measured,
 }: {
   readonly weeks: readonly AccountWeek[]
   readonly days: number
-  readonly steps: readonly AccountStep[]
+  readonly measured: Readonly<Record<AccountStepKey, Measured>>
 }) {
   if (weeks.length === 0) return <p className="text-sm text-muted-foreground">No account signed up in this range.</p>
   const partial = COLUMNS.flatMap(({ key }) => {
-    const step = steps.find((s) => s.key === key)
-    const note = step ? coverageText(step) : null
+    const note = coverageText(measured[key])
     return note ? [`${ACCOUNT_STEP_LABELS[key]} is ${note}: earlier weeks miss it.`] : []
   })
   return (
