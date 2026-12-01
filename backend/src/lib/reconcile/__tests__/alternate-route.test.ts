@@ -65,8 +65,10 @@ import {
   ALTERNATE_ROUTE_RESEND_LIVE_MS,
   ALTERNATE_ROUTE_UNREAD_LIMIT_MS,
   NEUTRAL_FAILURE_DETAIL,
+  ROUTED_WAITING_TAG,
   reconcileAlternateRouteJob,
 } from "../alternate-route.js"
+import { ROUTED_WAIT_MS } from "../../routed-wait.js"
 import { ALTERNATE_ROUTE_CLAIM_REF, ALTERNATE_ROUTE_KEY } from "../../alternate-route-request.js"
 import { CONTENT_POLICY_MESSAGES, createUpstreamFailureError } from "../../../providers/kie/client.js"
 import { ROUTED_FAILURE_MESSAGE } from "../../alternate-route.js"
@@ -443,6 +445,71 @@ describe("a ROUTED run of a post-processing lane that finished on the route", ()
     expect(mocks.markJobFailed).toHaveBeenCalledWith("j-1", expect.objectContaining({ error_detail: NEUTRAL_FAILURE_DETAIL.unfinished, reconcile_last_error: "alternate_route_unfinished" }))
     expect(mocks.refund).toHaveBeenCalledWith("j-1")
     expect(queue.tasks).toEqual([["j-1", 1, "task-9", 0.3, "", 0.28, "receipt", {}]])
+  })
+})
+
+describe("a ROUTED plain-generation run whose task still runs waits on its route (lib/routed-wait.ts)", () => {
+  const routed = (jobType = "image-to-video", startedAgoMs = 3 * 3_600_000) => {
+    job().job_type = jobType
+    job().provider_call_started_at = ago(startedAgoMs)
+    ;(job().input_data as Record<string, Record<string, unknown>>)[ALTERNATE_ROUTE_KEY]!.routed = true
+    return { ...rowArg(), job_type: jobType }
+  }
+
+  it("inside the window: still processing, hold kept, no attempt counted, the wait noted once", async () => {
+    const row = routed()
+    service(async () => ({ state: "running" }))
+    await reconcileAlternateRouteJob(row)
+    expect(mocks.bump).not.toHaveBeenCalled()
+    expect(mocks.markJobFailed).not.toHaveBeenCalled()
+    expect(mocks.refund).not.toHaveBeenCalled()
+    expect(mocks.createKieTask).not.toHaveBeenCalled()
+    expect(job()).toMatchObject({ status: "processing", reconcile_last_error: ROUTED_WAITING_TAG, reconcile_attempts: 2 })
+  })
+
+  it("well past the usual recovery (20 h): still waiting", async () => {
+    const row = routed("text-to-video", 20 * 3_600_000)
+    service(async () => ({ state: "running" }))
+    await reconcileAlternateRouteJob(row)
+    expect(mocks.bump).not.toHaveBeenCalled()
+    expect(mocks.markJobFailed).not.toHaveBeenCalled()
+  })
+
+  it("a status read that fails inside the window counts no attempt either", async () => {
+    const row = routed()
+    service(async () => { throw new Error("socket hang up") })
+    await reconcileAlternateRouteJob(row)
+    expect(mocks.bump).not.toHaveBeenCalled()
+    expect(mocks.markJobFailed).not.toHaveBeenCalled()
+  })
+
+  it("past the window: failed with the neutral sentence and refunded", async () => {
+    const row = routed("image-to-video", ROUTED_WAIT_MS + 60_000)
+    service(async () => ({ state: "running" }))
+    await reconcileAlternateRouteJob(row)
+    expect(mocks.bump).not.toHaveBeenCalled()
+    expect(mocks.markJobFailed).toHaveBeenCalledWith("j-1", expect.objectContaining({
+      error_message: ROUTED_FAILURE_MESSAGE,
+      error_detail: NEUTRAL_FAILURE_DETAIL.timedOut,
+      reconcile_last_error: "alternate_route_timed_out",
+    }))
+    expect(mocks.refund).toHaveBeenCalledWith("j-1")
+  })
+
+  it("a task that finishes late inside the window is delivered through the shared recovery (settled like every routed run)", async () => {
+    const row = routed("image-to-video", 20 * 3_600_000)
+    service(async () => ({ state: "done", resultUrl: "https://out.example/late.mp4", providerCostUsd: 0.4 }))
+    await reconcileAlternateRouteJob(row)
+    expect(mocks.finalizeRecoveredMedia).toHaveBeenCalledTimes(1)
+    expect((mocks.finalizeRecoveredMedia.mock.calls[0] as unknown as [unknown, unknown, Record<string, unknown>])[2]).toMatchObject({ url: "https://out.example/late.mp4" })
+    expect(mocks.markJobFailed).not.toHaveBeenCalled()
+  })
+
+  it("a routed post-processing lane keeps counting attempts (it cannot be delivered once its worker is gone)", async () => {
+    const row = routed("lip-sync")
+    service(async () => ({ state: "running" }))
+    await reconcileAlternateRouteJob(row)
+    expect(mocks.bump).toHaveBeenCalledTimes(1)
   })
 })
 

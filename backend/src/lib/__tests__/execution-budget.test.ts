@@ -73,6 +73,7 @@ vi.mock("../supabase.js", () => {
 
 import { BudgetedDeadline, executionBudgetExcessMs, executionMayDispatchBudgetedJob } from "../execution-budget.js"
 import { budgetExcessMs, declaredJobBudgetMs } from "../job-budget.js"
+import { ROUTED_WAIT_BUDGET_MS } from "../routed-wait.js"
 
 const MIN = 60_000
 
@@ -105,6 +106,21 @@ describe("executionBudgetExcessMs", () => {
     expect(excessOf(alsoLong)).toBeGreaterThan(0)
     expect(excessOf(short)).toBe(0)
     expect(total).toBe(excessOf(long) + excessOf(alsoLong))
+  })
+
+  it("adds the routed wait of each routed plain-generation run (lib/routed-wait.ts), and of no other run", async () => {
+    const routed = (job_type: string, routed_wait: unknown, provider_kind = "alternate-route") => ({ job_type, provider_kind, routed_wait, input_data: {} })
+    db.childJobs.set("exec-1", [
+      routed("image-to-video", true),
+      routed("text-to-video", true),
+      routed("image-to-video", null), // on the route, not routed by the policy
+      routed("text-to-video", true, "kie-standard"), // not held by a route
+    ])
+    db.nodeStates.set("exec-1", {})
+    expect(await executionBudgetExcessMs("exec-1", "owner")).toBe(2 * budgetExcessMs(ROUTED_WAIT_BUDGET_MS))
+    // Another user's rows never stretch the clock.
+    db.childJobs.set("exec-1", [{ ...routed("image-to-video", true), user_id: "attacker" }])
+    expect(await executionBudgetExcessMs("exec-1", "owner")).toBe(0)
   })
 
   it("is 0 for an execution that dispatched nothing budgeted", async () => {

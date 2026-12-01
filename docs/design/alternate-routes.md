@@ -97,7 +97,23 @@ The reconcile cron and the worker's stall re-pick dispatch the kind to
   row is stamped past its kind's threshold). A resend that dies after its claim
   is never sent again: the job is failed and refunded with the default
   upstream's own refusal classification;
-- **running**: attempts are bumped, toward the usual exhaustion refund;
+- **running**: attempts are bumped, toward the usual exhaustion refund —
+  except a ROUTED image-to-video or text-to-video run (`lib/routed-wait.ts`).
+  The route has no cancel, so a task given up on may still finish and be
+  billed: such a run is never given up on while its task runs. It stays in
+  flight with its hold, no attempt counted (a status read that fails counts
+  none either), for up to `ROUTED_WAIT_MS` (24 h) from its task's start
+  (`provider_call_started_at`, stamped with the reference), and is failed and
+  refunded only when the route says failed or expired, or the window ends
+  (`alternate_route_timed_out`). A task done inside the window is delivered
+  by the recovery below and settled like every routed run. The clocks that
+  wait on such a run from a workflow grow with it: the node's poll raises both
+  its ceilings to `ROUTED_WAIT_BUDGET_MS` (the window plus an hour) and the
+  run's cap by the same excess the first tick it reads the row as waiting,
+  and `executionBudgetExcessMs` adds that excess for each such run, so the
+  stale-execution sweeps, component and use-case waits see it too. Lanes that
+  post-process the clip keep the exhaustion path: their raw clip cannot be
+  delivered once the worker is gone;
 - **claimed with no reference** (the worker died around `start`): after a
   grace, the same resend, with an alert. A worker whose reference save then
   misses treats its task as an orphan (alert) and stops;

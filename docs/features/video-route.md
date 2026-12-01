@@ -30,6 +30,19 @@ the default provider unless the alternate route is chosen for it.
   more; after that, or after any other failure, the job fails and its
   credits are returned in full. It never switches to the default provider
   mid-run.
+- **A slow run is waited for, up to 24 hours.** The alternate route cannot
+  cancel a run it has started, so a Generate Video run (image-to-video or
+  text-to-video) on it is never given up on while the route still reports it
+  as in progress. The job stays *processing*, with its credits held, for up
+  to 24 hours from the start of the route's task. A clip that arrives in that
+  time is delivered to the job (and to its node, when a workflow runs it) and
+  charged like any run on the route. The job fails, and its credits are
+  returned in full, only when the route reports the run failed or expired, or
+  when 24 hours pass. A workflow waiting on such a node waits with it: the
+  node's own time limits and the run's grow by the same 24 hours. Other video
+  services on the route (extend, lip sync, voiced video, entity motion,
+  upscale) finish their clip after the route delivers it, so they keep the
+  usual limits.
 - **A request the route does not take is refused.** When the selected route
   is unavailable or does not take a request, the request is refused before
   anything is held. It is not sent to the default provider. The page lists,

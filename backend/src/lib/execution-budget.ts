@@ -19,6 +19,8 @@
  * dispatched payload, spread), so the two cannot disagree about a job:
  *   Σ excess over the execution's budgeted child jobs (`workflow_execution_id`
  *     — inline sub-workflow nodes and fan-out iterations carry it too), plus
+ *   Σ the routed wait's excess over its routed video runs (lib/routed-wait.ts:
+ *     a run whose task outlives the usual recovery is waited on, not ended), plus
  *   Σ excess of each component node's INNER execution (its wrapper job is
  *     named in `node_states`; the inner execution id rides the wrapper's
  *     `input_data._executionId`), recursively to the component depth limit.
@@ -38,6 +40,8 @@ import { supabase } from "./supabase.js"
 import { BUDGETED_JOB_NAMES, budgetExcessMs, declaredJobBudgetMs } from "./job-budget.js"
 import { WRAPPER_JOB_PROVIDERS } from "./wrapper-providers.js"
 import { jobIdsOf, type NodeStateJobRefs } from "./node-state-job-ids.js"
+import { ALTERNATE_ROUTE_PROVIDER_KIND } from "./alternate-route-request.js"
+import { ROUTED_WAIT_BUDGET_MS, ROUTED_WAIT_COLUMNS, ROUTED_WAIT_JOB_TYPES, waitsOnRoute, type RoutedWaitRow } from "./routed-wait.js"
 
 /** Same limit as component nesting (`executeComponentNode`: depth ≥ 5 refused). */
 const MAX_COMPONENT_DEPTH = 5
@@ -75,6 +79,23 @@ export async function executionBudgetExcessMs(
     for (const row of (jobs ?? []) as Array<{ job_type?: unknown; input_data?: unknown }>) {
       if (typeof row.job_type !== "string") continue
       total += budgetExcessMs(declaredJobBudgetMs(row.job_type, row.input_data))
+    }
+  } catch {
+    /* best-effort — see the doc */
+  }
+
+  // Routed video runs of the execution (lib/routed-wait.ts): each may be waited
+  // on up to its routed wait, which the node's poll grows its clocks to.
+  try {
+    const { data: routed } = await supabase
+      .from("jobs")
+      .select(ROUTED_WAIT_COLUMNS)
+      .eq("workflow_execution_id", executionId)
+      .eq("user_id", ownerId)
+      .eq("provider_kind", ALTERNATE_ROUTE_PROVIDER_KIND)
+      .in("job_type", [...ROUTED_WAIT_JOB_TYPES])
+    for (const row of (routed ?? []) as RoutedWaitRow[]) {
+      if (waitsOnRoute(row)) total += budgetExcessMs(ROUTED_WAIT_BUDGET_MS)
     }
   } catch {
     /* best-effort — see the doc */
