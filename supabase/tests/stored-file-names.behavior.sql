@@ -34,6 +34,10 @@
 --      whole read did not read takes that one large slot before it is read in
 --      slices (or, refused, is let go to be handed out only as large), and
 --      each acts on the caller's own claim alone;
+--   6b. a stopping process hands its claims back at once (890): its own
+--      claims, a large one included, unclaimed with their attempts as they
+--      were, the large slot free for the next page; another's claim, a stale
+--      one, one queued again by a write and one too large left as they are;
 --   7. a delete forgets both entries, a workflow's cascade included;
 --   8. the queueing of every settled row (885) and the lookup (886): one call,
 --      one snapshot; stored names, rows not read yet searched by file name
@@ -187,6 +191,7 @@ SELECT pg_temp.assert_eq('each function: volatility, security definer, an empty 
   'file_names_json_texts i invoker search_path="",plan_cache_mode=force_generic_plan; '
   'file_names_kept s invoker search_path=""; '
   'file_names_record v definer search_path=""; '
+  'file_names_release v definer search_path=""; '
   'file_names_renew_claim v definer search_path=""; '
   'file_names_row_in_flight i invoker search_path=""; '
   'file_names_texts s definer search_path=""; '
@@ -2193,6 +2198,120 @@ DO $$ BEGIN
 EXCEPTION WHEN invalid_parameter_value THEN
   RAISE NOTICE 'ok  file_names_renew_claim refuses a lease under a second';
 END $$;
+
+-- ---------------------------------------------------------------------------
+-- 6b. A stopping process hands its claims back (890).
+-- ---------------------------------------------------------------------------
+-- release_own_claims: a process that stops mid-read lets go of the claims it
+-- still holds, by the queue time and the attempts each page returned, so that
+-- another process takes them at once instead of waiting out the lease. A
+-- released row is unclaimed and no longer the large claim; its attempts stay
+-- as they were (the next claim counts one more), its mark to be read as large
+-- stays, nothing is recorded and nothing is backed off.
+-- Releases the claims `p_who` was handed for `p_ids`: how many it let go.
+CREATE FUNCTION pg_temp.release_lane(p_who text, p_ids uuid[]) RETURNS text LANGUAGE sql AS $$
+  SELECT public.file_names_release(min(l.place), array_agg(l.row_id ORDER BY l.row_id), array_agg(l.queued_at ORDER BY l.row_id),
+                                   array_agg(l.attempts ORDER BY l.row_id))::text
+    FROM lane AS l WHERE l.who = p_who AND l.row_id = ANY (p_ids)
+$$;
+UPDATE public.file_names_unread SET claimed_large = false WHERE claimed_large;
+INSERT INTO jobs (id, user_id, status, metadata) VALUES
+  ('00000000-0000-4000-8000-000000088354', '00000000-0000-4000-8000-000000088301', 'completed', jsonb_build_object('blob', pg_temp.noise(4000, 'rel1')));
+INSERT INTO jobs (id, user_id, status, output_data) VALUES
+  ('00000000-0000-4000-8000-000000088355', '00000000-0000-4000-8000-000000088301', 'completed', '{"n": 55}'),
+  ('00000000-0000-4000-8000-000000088356', '00000000-0000-4000-8000-000000088301', 'completed', '{"n": 56}');
+INSERT INTO jobs (id, user_id, status, metadata) VALUES
+  ('00000000-0000-4000-8000-000000088357', '00000000-0000-4000-8000-000000088301', 'completed', jsonb_build_object('blob', pg_temp.noise(4000, 'rel2')));
+INSERT INTO jobs (id, user_id, status, output_data) VALUES
+  ('00000000-0000-4000-8000-000000088358', '00000000-0000-4000-8000-000000088301', 'completed', '{"n": 58}');
+INSERT INTO workflow_executions (id, workflow_id, user_id, status, node_states) VALUES
+  ('00000000-0000-4000-8000-000000088359', '00000000-0000-4000-8000-0000000883e1', '00000000-0000-4000-8000-000000088302', 'completed',
+   jsonb_build_object('blob', pg_temp.noise(4000, 'rel3')));
+SELECT pg_temp.only_unread(ARRAY['00000000-0000-4000-8000-000000088354', '00000000-0000-4000-8000-000000088355',
+                                 '00000000-0000-4000-8000-000000088356', '00000000-0000-4000-8000-000000088357',
+                                 '00000000-0000-4000-8000-000000088358', '00000000-0000-4000-8000-000000088359']::uuid[]);
+SELECT pg_temp.assert_eq('(process r1 is handed the oldest large job and the three small ones; the slot is its own: no large run is handed out)',
+  pg_temp.page_as('r1', 'jobs') || ' | ' || pg_temp.page_as('r0', 'workflow_executions') || ' | ' || pg_temp.live_large(),
+  '54 large, 55, 56, 58 | none | 54');
+SELECT pg_temp.assert_eq('release_by_another_token: another queue time, or other attempts, releases nothing; the claim stays as it was',
+  (SELECT public.file_names_release('jobs', ARRAY[l.row_id], ARRAY[l.queued_at + interval '1 microsecond'], ARRAY[l.attempts])::text
+          || ' ' || public.file_names_release('jobs', ARRAY[l.row_id], ARRAY[l.queued_at], ARRAY[l.attempts + 1])::text
+          || ' ' || public.file_names_release('jobs', ARRAY[l.row_id], ARRAY[l.queued_at], ARRAY[l.attempts - 1])::text
+          || ' ' || public.file_names_release('workflow_executions', ARRAY[l.row_id], ARRAY[l.queued_at], ARRAY[l.attempts])::text
+     FROM lane AS l WHERE l.who = 'r1' AND l.row_id = '00000000-0000-4000-8000-000000088354')
+  || ' ' || pg_temp.entry('jobs', '00000000-0000-4000-8000-000000088354') || ' ' || pg_temp.live_large(),
+  '0 0 0 0 claimed large=true large_text=false attempts=1 54');
+SELECT pg_temp.assert_eq('release_own_claims: the large claim and a small one let go (two released), unclaimed, their attempts as they were; a claim not named stays; nothing recorded',
+  pg_temp.release_lane('r1', ARRAY['00000000-0000-4000-8000-000000088354', '00000000-0000-4000-8000-000000088355']::uuid[])
+  || ' ' || pg_temp.entry('jobs', '00000000-0000-4000-8000-000000088354')
+  || ' | ' || pg_temp.entry('jobs', '00000000-0000-4000-8000-000000088355')
+  || ' | ' || pg_temp.entry('jobs', '00000000-0000-4000-8000-000000088356')
+  || ' | ' || pg_temp.state('jobs', '00000000-0000-4000-8000-000000088354') || ' | ' || pg_temp.live_large(),
+  '2 unclaimed large=false large_text=false attempts=1 | unclaimed large=false large_text=false attempts=1'
+  || ' | claimed large=false large_text=false attempts=1 | no stored, unread | none');
+SELECT pg_temp.assert_eq('release_frees_the_slot: the next page of another place hands out its large row at once',
+  pg_temp.page_as('r2', 'workflow_executions') || ' ' || pg_temp.live_large(),
+  '59 large 59');
+SELECT pg_temp.assert_eq('that one released too, the next page hands the released rows out again at once (the large one in its lane), each claimed one attempt more',
+  pg_temp.release_lane('r2', ARRAY['00000000-0000-4000-8000-000000088359']::uuid[]) || ' ' || pg_temp.page_as('r3', 'jobs')
+  || ' ' || pg_temp.entry('jobs', '00000000-0000-4000-8000-000000088354') || ' | ' || pg_temp.entry('jobs', '00000000-0000-4000-8000-000000088355'),
+  '1 54 large, 55 claimed large=true large_text=false attempts=2 | claimed large=false large_text=false attempts=2');
+SELECT pg_temp.assert_eq('a stale release (the claim r1 held before the rows were handed out again) changes nothing of the new claims',
+  pg_temp.release_lane('r1', ARRAY['00000000-0000-4000-8000-000000088354', '00000000-0000-4000-8000-000000088355']::uuid[])
+  || ' ' || pg_temp.entry('jobs', '00000000-0000-4000-8000-000000088354') || ' | ' || pg_temp.entry('jobs', '00000000-0000-4000-8000-000000088355')
+  || ' | ' || pg_temp.live_large(),
+  '0 claimed large=true large_text=false attempts=2 | claimed large=false large_text=false attempts=2 | 54');
+-- An upgraded claim (a row a whole read did not read, holding the slot) is
+-- released the same way, and keeps its mark to be read as large.
+SELECT pg_temp.assert_eq('release_upgraded_claim: the slot freed, the upgrade takes it; released, it is let go, still marked to be read as large, the slot free',
+  pg_temp.release_lane('r3', ARRAY['00000000-0000-4000-8000-000000088354', '00000000-0000-4000-8000-000000088355']::uuid[])
+  || ' ' || pg_temp.upgrade('r1', '00000000-0000-4000-8000-000000088358') || ' ' || pg_temp.live_large()
+  || ' ' || pg_temp.release_lane('r1', ARRAY['00000000-0000-4000-8000-000000088358']::uuid[])
+  || ' ' || pg_temp.entry('jobs', '00000000-0000-4000-8000-000000088358') || ' ' || pg_temp.live_large(),
+  '2 true 58 1 unclaimed large=false large_text=true attempts=1 none');
+-- What a release leaves alone: a claim from before a write queued the row
+-- again (another process has claimed it since, at the same attempt), and a
+-- row too large.
+UPDATE jobs SET output_data = '{"n": 56, "w": 1}' WHERE id = '00000000-0000-4000-8000-000000088356';
+SELECT pg_temp.assert_eq('(a write queued 56 again; process r4 is handed it under its new queue time, at the same attempt, beside the released 54 and 55)',
+  pg_temp.page_as('r4', 'jobs') || ' ' || pg_temp.entry('jobs', '00000000-0000-4000-8000-000000088356'),
+  '54 large, 55, 56 claimed large=false large_text=false attempts=1');
+SELECT pg_temp.assert_eq('release_after_requeue: r1''s claim from before the write releases nothing; r4''s claim stands',
+  pg_temp.release_lane('r1', ARRAY['00000000-0000-4000-8000-000000088356']::uuid[])
+  || ' ' || pg_temp.entry('jobs', '00000000-0000-4000-8000-000000088356'),
+  '0 claimed large=false large_text=false attempts=1');
+UPDATE public.file_names_unread SET too_large = true WHERE place = 'jobs' AND row_id = '00000000-0000-4000-8000-000000088355';
+SELECT pg_temp.assert_eq('a row too large is left alone, even by its own claim',
+  pg_temp.release_lane('r4', ARRAY['00000000-0000-4000-8000-000000088355']::uuid[])
+  || ' ' || pg_temp.entry('jobs', '00000000-0000-4000-8000-000000088355'),
+  '0 claimed large=false large_text=false attempts=3 too_large');
+SELECT pg_temp.assert_eq('nothing named, nothing released',
+  public.file_names_release('jobs', '{}', '{}', '{}')::text, '0');
+DO $$ BEGIN
+  PERFORM public.file_names_release('assets', ARRAY[gen_random_uuid()], ARRAY[now()], ARRAY[1]);
+  RAISE EXCEPTION 'ASSERT FAIL [an unknown place was released]';
+EXCEPTION WHEN invalid_parameter_value THEN
+  RAISE NOTICE 'ok  file_names_release refuses an unknown place';
+END $$;
+DO $$ BEGIN
+  PERFORM public.file_names_release('jobs', ARRAY[gen_random_uuid(), gen_random_uuid()], ARRAY[now(), now()], ARRAY[1]);
+  RAISE EXCEPTION 'ASSERT FAIL [rows were released without their attempts]';
+EXCEPTION WHEN invalid_parameter_value THEN
+  RAISE NOTICE 'ok  file_names_release refuses rows and attempts of different lengths';
+END $$;
+DO $$ BEGIN
+  PERFORM public.file_names_release('jobs', ARRAY[gen_random_uuid(), gen_random_uuid()], ARRAY[now()], ARRAY[1, 1]);
+  RAISE EXCEPTION 'ASSERT FAIL [rows were released without their queue times]';
+EXCEPTION WHEN invalid_parameter_value THEN
+  RAISE NOTICE 'ok  file_names_release refuses rows and queue times of different lengths';
+END $$;
+SELECT pg_temp.assert_eq('the release takes no large-row lock (clearing the claim frees the slot) and never waits on a writer (SKIP LOCKED)',
+  (SELECT (prosrc !~ 'advisory')::text || ' ' || (prosrc ~ 'FOR UPDATE OF l SKIP LOCKED')::text
+     FROM pg_proc WHERE oid = 'public.file_names_release(text, uuid[], timestamptz[], integer[])'::regprocedure),
+  'true true');
+DELETE FROM jobs WHERE id IN ('00000000-0000-4000-8000-000000088354', '00000000-0000-4000-8000-000000088355', '00000000-0000-4000-8000-000000088356',
+                              '00000000-0000-4000-8000-000000088357', '00000000-0000-4000-8000-000000088358');
+DELETE FROM workflow_executions WHERE id = '00000000-0000-4000-8000-000000088359';
 
 -- ---------------------------------------------------------------------------
 -- 7. A delete forgets both entries.

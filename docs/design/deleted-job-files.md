@@ -311,7 +311,10 @@ batch fits a call of its own. One that does not fit that either costs as much
 to read in slices as a large row, so it is read as one: its claim takes the
 one large-row slot first, and if another row holds it, the row is let go,
 marked, and handed out later as a large row in its turn (no back-off, no
-failure counted). Every call must answer the
+failure counted). A process that stops (a deploy) hands back every row it
+still has claimed, the large one included, at once: unclaimed, its tries as
+they were, nothing recorded and nothing backed off, so another process reads
+it without waiting out the 10-minute claim. Every call must answer the
 same version of the row; a row written between two slices is backed off and
 read again later, never marked too large. The database never renders a whole large value as text: it walks each
 JSON column one key and string at a time, within a budget. Logs carry counts

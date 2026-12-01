@@ -1,7 +1,7 @@
 // @reads supabase/migrations/**
 // Disposable migration-test databases only; no remote or cloud URL is allowed.
 //
-// Stored file names (migration 884): what the backend filler's functions do
+// Stored file names (migrations 884 and 890): what the backend filler's functions do
 // when several sessions call them at once, which one psql session cannot show.
 // So this proof opens three connections:
 //   1. `file_names_record` never waits on a writer: while another session
@@ -51,7 +51,13 @@
 //      for jobs, another session that already read jobs asks for app_runs. The
 //      try is the one aborted (it waited first); the block catches it, lets go
 //      of the try's locks (the other session goes on), tries again, drops all
-//      three and commits.
+//      three and commits;
+//  10. a stopping process hands its claims back (890's `file_names_release`):
+//      while a writer holds the entry, the release answers at once and changes
+//      nothing; released, the large claim is unclaimed with its attempts as
+//      they were, and another session's page of another place takes a large
+//      row at once; a late release, after another session has claimed the row
+//      again, changes nothing; releases racing one claim let it go once.
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { readFileSync } from "node:fs"
@@ -440,7 +446,49 @@ try {
     }
   }
 
-  process.stdout.write("Stored file names concurrency proof passed: a record, a renewal and a back-off never wait on a writer, one large row is claimed at a time across sessions (by a page or by the upgrade of a row a whole read did not read, never waiting; a claim past its lease, even judged late in an old transaction, is neither renewed nor upgraded; a back-off acts on its caller's claim only), two pagers never get the same row, and the old indexes' drops leave one whose table stays busy, and come through a deadlock, instead of failing\n")
+  // 10. A stopping process hands its claims back (890).
+  {
+    await admin.query("DELETE FROM public.file_names_unread")
+    const release = (client, place, claim) =>
+      client.query("SELECT public.file_names_release($1, $2::uuid[], $3::timestamptz[], $4::integer[]) AS n", [place, [claim.row_id], [claim.queued_at], [claim.attempts]])
+    const released = async (client, place, claim) => Number((await release(client, place, claim)).rows[0].n)
+    const [l1, r1] = [await job(true), await largeRun()]
+    // Session a is handed the large job: the slot is its own, so b's page of runs hands out nothing.
+    const [mine] = (await a.query(CLAIMED, ["jobs", 600])).rows
+    assert.deepEqual([mine.row_id, mine.large], [l1, true])
+    assert.deepEqual((await b.query(CLAIMED, ["workflow_executions", 600])).rows, [], "while it is claimed, no large run is handed out")
+    // A writer holds the entry (its transaction open): the release answers at once and changes nothing.
+    await b.query("SET statement_timeout = '3s'")
+    await c.query("BEGIN")
+    await c.query("UPDATE public.jobs SET metadata = metadata WHERE id = $1", [l1])
+    const held = await timed(released(b, "jobs", mine))
+    assert.equal(held.value, 0, "an entry a writer holds is not released")
+    assert.ok(held.ms < 2000, `the release did not wait on the writer (${held.ms} ms)`)
+    await c.query("ROLLBACK")
+    assert.equal(await liveLargeClaims(), 1, "the writer gone, the claim stands as it was")
+    // Released, it is unclaimed with its attempts as they were, and another session's page takes a large row at once.
+    assert.equal(await released(a, "jobs", mine), 1)
+    assert.deepEqual(await entry(l1), { claimed_large: false, large_text: false, unclaimed: true, attempts: mine.attempts }, "released: unclaimed, its attempts as they were")
+    const next = (await b.query(CLAIMED, ["workflow_executions", 600])).rows
+    assert.deepEqual(next.map((r) => [r.row_id, r.large]), [[r1, true]], "the slot free, another session's page of another place hands out its large row at once")
+    // That one released too, session c is handed the job again, one attempt more; a's late release changes nothing of it.
+    assert.equal(await released(b, "workflow_executions", next[0]), 1)
+    const [again] = (await c.query(CLAIMED, ["jobs", 600])).rows
+    assert.deepEqual([again.row_id, again.large, again.attempts], [l1, true, mine.attempts + 1], "handed out again at once, its next claim one attempt more")
+    assert.equal(await released(a, "jobs", mine), 0, "a late release, the row claimed again since, releases nothing")
+    assert.deepEqual(await entry(l1), { claimed_large: true, large_text: false, unclaimed: false, attempts: again.attempts }, "the new claim stands")
+    assert.equal(await liveLargeClaims(), 1)
+    // Releases racing one claim: it is let go once.
+    const raced = await Promise.all([a, b].map((client) => released(client, "jobs", again)))
+    assert.equal(raced.reduce((sum, n) => sum + n, 0), 1, "racing releases of one claim let it go once")
+    assert.equal(await liveLargeClaims(), 0)
+    await b.query("SET statement_timeout = '10s'")
+    await forget([l1, r1])
+    await admin.query("DELETE FROM public.jobs WHERE id = $1", [l1])
+    await admin.query("DELETE FROM public.workflow_executions WHERE id = $1", [r1])
+  }
+
+  process.stdout.write("Stored file names concurrency proof passed: a record, a renewal, a back-off and a release never wait on a writer, one large row is claimed at a time across sessions (by a page or by the upgrade of a row a whole read did not read, never waiting; a claim past its lease, even judged late in an old transaction, is neither renewed nor upgraded; a back-off and a release act on their caller's claim only, and a release frees the slot for another session at once), two pagers never get the same row, and the old indexes' drops leave one whose table stays busy, and come through a deadlock, instead of failing\n")
 } finally {
   for (const client of clients) await client.query("ROLLBACK").catch(() => {})
   await admin.query("DELETE FROM public.jobs WHERE user_id = $1", [user])
