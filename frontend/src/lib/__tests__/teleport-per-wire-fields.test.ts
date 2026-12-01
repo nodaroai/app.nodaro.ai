@@ -36,6 +36,7 @@ const NOT_PER_WIRE: Record<string, string> = {
   strategyConfig: "Reduce's strategy options, keyed by option",
   speakerMap: "speaker label → the EDL's camera id, minted by Edit Plan's run (already the run's id)",
   speakerMapByOrder: "speaker ordinal (1st, 2nd heard) → the EDL's camera id, minted by the run, never a node id",
+  sourceScriptNodeId: "the older Scene shape's link to the script it was expanded from, picked from every script node on the canvas: no wire",
 }
 
 describe("every per-wire node-data field is translated through a Teleport pair", () => {

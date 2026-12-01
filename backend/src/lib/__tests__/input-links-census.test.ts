@@ -414,6 +414,11 @@ const NODE_DATA_INPUTS = [
   "reference-board referenceImageUrls",
   "replace-audio musicUrl",
   "replace-audio videoUrl",
+  // Declared since gen:skills reads the scene row's whole type (both shapes, 2026-11-30); the workflow
+  // import already read both as media. composite_video_url is held on publish (HELD_RESULT_KEYS_BY_TYPE);
+  // whether the import should skip it as the scene's result (NODE_DATA_NOT_INPUT) is open.
+  "scene composite_video_url",
+  "scene referenceUrls",
   "shot-cuts videoUrl",
   "site-capture url",
   "split-into-layers imageUrl",

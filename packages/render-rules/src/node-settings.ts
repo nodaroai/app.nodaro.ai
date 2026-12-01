@@ -104,8 +104,16 @@ export const RUN_INPUT_COPY_KEYS_BY_TYPE: Readonly<Record<string, readonly strin
  * named like a result, an address or an asset id that no held rule covers.
  */
 export const HELD_RESULT_KEYS_BY_TYPE: Readonly<Record<string, readonly string[]>> = {
-  // The Scene Director's pipeline writes a scene's renders (Stage 6/7): its clips, keyframes, composite and audio.
-  scene: ["composite_video", "generated_clips", "generated_keyframes", "last_frame", "scene_anchor_keyframe", "scene_audio_track"],
+  scene: [
+    // The Scene Director's pipeline writes a scene's renders (Stage 6/7): its clips, keyframes, composite
+    // (and its address and asset id) and audio; the older Scene shape's prompt and video takes.
+    "composite_video", "composite_video_asset_id", "composite_video_url", "generatedPrompt", "generatedVideoResults",
+    "generated_clips", "generated_keyframes", "last_frame", "scene_anchor_keyframe", "scene_audio_track",
+    // Not results: the older Scene shape's (Expand Storyboard's) characters, locations and objects are the
+    // author's private entity references, and its aspect ratio goes with them. A publish stripped all four
+    // before this shape was declared, so published apps behave as before (decided 2026-12-01).
+    "aspectRatio", "characters", "locations", "objects",
+  ],
 }
 
 /**

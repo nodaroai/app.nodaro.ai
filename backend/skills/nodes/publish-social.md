@@ -1,7 +1,7 @@
 ---
 node_type: publish-social
-generated_at: 2026-10-14T00:02:40.362Z
-generated_from: b83a9467d
+generated_at: 2026-11-30T23:25:00.323Z
+generated_from: a81d2099e5
 ---
 
 # Publish to Social
@@ -12,6 +12,29 @@ generated_from: b83a9467d
 **Credit cost:** `11` charged on Nodaro Cloud — the price a run is charged is `GET /v1/credits/model-cost?model=<model id>` (MCP: `list_models`); `GET /v1/nodes` gives this node's figure live.
 **Inputs (target handles):** `in`
 **Outputs (source handles):** (none)
+
+**Required data fields:**
+- `label: string`
+- `platform: SocialPlatformType`
+- `action: string`
+- `caption: string`
+- `fieldMappings: FieldMappings`
+
+**Optional data fields:**
+- `connectionId?: string`
+- `title?: string`
+- `description?: string`
+- `tags?: string[]`
+- `privacy?: string`
+- `chatId?: string`
+- `parseMode?: string`
+- `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
+- `currentJobProgress?: number`
+- `errorMessage?: string`
+- `platformPostId?: string`
+- `platformPostUrl?: string`
+- `currentJobId?: string`
+- `generatedResults?: readonly GeneratedResult[]`
 
 **Default data:**
 ```json

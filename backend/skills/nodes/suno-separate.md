@@ -1,7 +1,7 @@
 ---
 node_type: suno-separate
-generated_at: 2026-11-30T19:42:25.353Z
-generated_from: 9dca9b9df6
+generated_at: 2026-11-30T23:25:00.306Z
+generated_from: a81d2099e5
 ---
 
 # Suno Separate
@@ -36,6 +36,25 @@ generated_from: 9dca9b9df6
 - `currentJobId?: string`
 - `currentJobProgress?: number`
 - `fieldMappings?: FieldMappings`
+- `vocalUrl?: string`
+- `instrumentalUrl?: string`
+- `backingVocalsUrl?: string`
+- `drumsUrl?: string`
+- `bassUrl?: string`
+- `guitarUrl?: string`
+- `pianoUrl?: string`
+- `keyboardUrl?: string`
+- `percussionUrl?: string`
+- `stringsUrl?: string`
+- `synthUrl?: string`
+- `fxUrl?: string`
+- `brassUrl?: string`
+- `woodwindsUrl?: string`
+- `otherUrl?: string`
+- `isolatedUrl?: string`
+- `withoutUrl?: string`
+- `isolated2Url?: string`
+- `without2Url?: string`
 
 **Default data:**
 ```json

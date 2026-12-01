@@ -1,7 +1,7 @@
 ---
 node_type: youtube-video
-generated_at: 2026-09-27T12:51:22.269Z
-generated_from: c607aa02c
+generated_at: 2026-11-30T23:25:00.291Z
+generated_from: a81d2099e5
 ---
 
 # Video URL
@@ -12,6 +12,36 @@ generated_from: c607aa02c
 **Credit cost:** none declared — an input / parameter / trigger node runs no job; otherwise the price a run is charged is `GET /v1/credits/model-cost?model=<model id>` (MCP: `list_models`).
 **Inputs (target handles):** `in`
 **Outputs (source handles):** `video`
+
+**Required data fields:**
+- `label: string`
+- `youtubeUrl: string`
+- `videoId: string`
+- `title: string`
+- `thumbnailUrl: string`
+
+**Optional data fields:**
+- `downloadedVideoUrl?: string`
+- `downloadedThumbnailUrl?: string`
+- `downloadedFromUrl?: string`
+- `downloadedSection?: { startSec: number; endSec: number } | null`
+- `downloadStatus?: "idle" | "checking" | "downloading" | "completed" | "failed"`
+- `downloadError?: string`
+- `downloadErrorCode?: string`
+- `downloadId?: string`
+- `downloadIdUrl?: string`
+- `downloadPercent?: number`
+- `downloadPhase?: "downloading" | "processing" | "uploading"`
+- `downloadMode?: "auto" | "whole" | "section"`
+- `downloadAllowSilent?: boolean`
+- `sectionStartSec?: number`
+- `sectionEndSec?: number`
+- `needsRangeChoice?: boolean`
+- `videoDurationSec?: number | null`
+- `downloadedAudioUrl?: string`
+- `audioDownloadStatus?: "idle" | "downloading" | "completed" | "failed"`
+- `audioDownloadError?: string`
+- `rightsConfirmationId?: string`
 
 **Default data:**
 ```json

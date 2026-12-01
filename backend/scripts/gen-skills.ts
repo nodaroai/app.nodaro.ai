@@ -9,8 +9,10 @@
  * Wire-up:
  *   1. parseNodeDefinitions() walks frontend/src/types/nodes.ts via ts-morph
  *      and returns one NodeDef per NODE_DEFINITIONS entry.
- *   2. parseDataInterface() looks up each entry's *Data interface/type for
- *      the field list rendered into the node-data-shape block.
+ *   2. readNodeDataByType() resolves each node type's row of the editor's
+ *      NodeDataByType map (its legacy rows and the units' generated rows) to
+ *      the field list rendered into the node-data-shape block. A row it cannot
+ *      resolve, or a definition with no row, fails the run, naming the type.
  *   3. captureMcpToolSchemas() spins up an in-memory MCP server and
  *      intercepts registerTool() so we know every tool's input schema.
  *   4. render-skill.ts produces the body of each auto-gen block.
@@ -50,12 +52,8 @@ import {
   renderToolParametersDoc,
   toolsDocProblems,
 } from "./lib/gen-skills/render-mcp-tools.js"
-import {
-  parseDataInterface,
-  parseNodeDefinitions,
-  type InterfaceShape,
-  type NodeDef,
-} from "./lib/gen-skills/parse-node-definitions.js"
+import { parseNodeDefinitions, type NodeDef } from "./lib/gen-skills/parse-node-definitions.js"
+import { readNodeDataByType } from "./lib/gen-skills/node-data-shapes.js"
 import {
   IMAGE_PROMPTING_NODE_TYPES,
   PROVIDER_PROMPTING_NODE_TYPES,
@@ -103,65 +101,6 @@ const NODE_DATA_FIELDS_FILE = join(REPO_ROOT, "packages", "render-rules", "src",
 const USE_CASE_SENT_SETTINGS_FILE = join(REPO_ROOT, "packages", "render-rules", "src", "generated", "use-case-sent-settings.ts")
 
 const CHECK_MODE = process.argv.includes("--check")
-
-/**
- * Explicit overrides for node types whose real `*Data` interface name
- * diverges from the kebab-case → PascalCase heuristic below — acronyms
- * (LLM, QA) stay upper-case and "3d" is spelled out ("ThreeD") in the actual
- * declarations, instead of the heuristic's literal "Llm"/"Qa"/"3d". A miss
- * here fails SILENTLY (parseDataInterface just returns undefined and the
- * node's skill doc renders with no field list at all — Type/Category/
- * Inputs/Outputs/Default-data only, no "Required/Optional data fields"
- * section), so a new node type with an acronym in its name needs an entry
- * here or its data-shape block will quietly go missing. Verify with:
- * `grep "^export type.*Data" frontend/src/types/nodes.ts` against the
- * heuristic's guess.
- */
-const INTERFACE_NAME_OVERRIDES: Record<string, string> = {
-  "llm-chat": "LLMChatData",
-  "3d-title": "ThreeDTitleData",
-  "generate-3d-scene": "Generate3DSceneData",
-  "edit-3d-scene": "Edit3DSceneData",
-  "qa-check": "QACheckData",
-  "switchx": "SwitchXData",
-}
-
-/**
- * Data types the node-data-fields table reads for node types whose data type the name heuristic
- * does not find (the table must see every declared field, or publishing would take a setting off
- * such a node). Read for that table only, so the skill docs render as before.
- */
-const FIELD_TABLE_INTERFACE_OVERRIDES: Record<string, string> = {
-  "facebook-post": "SocialPostData",
-  "instagram-post": "SocialPostData",
-  "linkedin-post": "SocialPostData", // gitleaks:allow — a node type name, not a credential
-  "publish-social": "SocialPostData",
-  "telegram-post": "SocialPostData",
-  "tiktok-post": "SocialPostData",
-  "x-post": "SocialPostData",
-  "youtube-upload": "SocialPostData",
-  "pro-3d-render": "Pro3DRenderData",
-  "rss-feed": "RSSFeedData",
-  "youtube-video": "YouTubeVideoData",
-  scene: "SceneNodeFrontendData",
-}
-
-/**
- * Heuristic mapper from kebab-case node type to PascalCase *Data interface
- * name. text-prompt → TextPromptData, image-to-video → ImageToVideoData.
- * Checks {@link INTERFACE_NAME_OVERRIDES} first for known heuristic misses.
- * parseDataInterface returns undefined when no matching interface/type alias
- * exists; render-skill.ts handles that gracefully (see the override doc
- * comment for what "gracefully" actually looks like).
- */
-function nodeTypeToInterfaceName(type: string, suffix = "Data"): string {
-  if (suffix === "Data" && INTERFACE_NAME_OVERRIDES[type]) return INTERFACE_NAME_OVERRIDES[type]
-  const pascal = type
-    .split("-")
-    .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
-    .join("")
-  return `${pascal}${suffix}`
-}
 
 function gitShortSha(): string {
   try {
@@ -340,8 +279,11 @@ async function main(): Promise<void> {
 
   if (!existsSync(NODES_DIR)) mkdirSync(NODES_DIR, { recursive: true })
 
-  // Per-node files. Each type's data shape is kept for the node-data-fields table below.
-  const shapes = new Map<string, InterfaceShape | undefined>()
+  // Per-node files. Each type's data shape is its NodeDataByType row (read once, every row resolved,
+  // the rows with no definition too: `loop`, the alias load renames), kept for the node-data-fields table below.
+  const shapes = readNodeDataByType(FRONTEND_NODES)
+  const missingRows = defs.filter((d) => !shapes.has(d.type)).map((d) => d.type)
+  if (missingRows.length) throw new Error(`no NodeDataByType row for the node type(s): ${missingRows.join(", ")}`)
   for (const def of defs) {
     const filePath = join(NODES_DIR, `${def.type}.md`)
     let source: string
@@ -355,18 +297,7 @@ async function main(): Promise<void> {
       created = true
     }
 
-    // Node data interfaces use either `<Pascal>Data` or `<Pascal>NodeData`
-    // (e.g. WebScrapeNodeData, GenerateVideoNodeData, ListNodeData). Try the
-    // bare suffix first, then fall back to `NodeData` so the data-shape block
-    // isn't silently empty for the `*NodeData` variants.
-    // A unit's data interface lives in its own folder (frontend/src/nodes/<type>/types.ts).
-    const dataFile = def.unit?.typesFile ?? FRONTEND_NODES
-    const shape =
-      parseDataInterface(dataFile, nodeTypeToInterfaceName(def.type)) ??
-      parseDataInterface(dataFile, nodeTypeToInterfaceName(def.type, "NodeData"))
-
-    const tableOverride = FIELD_TABLE_INTERFACE_OVERRIDES[def.type]
-    shapes.set(def.type, shape && shape.fields.length > 0 ? shape : tableOverride ? parseDataInterface(FRONTEND_NODES, tableOverride) : shape)
+    const shape = shapes.get(def.type)
     const shapeBody = renderNodeDataShapeBlock(def, shape)
     source = rewriteBlock(source, "node-data-shape", shapeBody)
 
