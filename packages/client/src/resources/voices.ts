@@ -128,8 +128,10 @@ export class VoicesResource {
    * (`output_data.generatedVoiceId`) is a preview and is not a voice.
    *
    * Costs no credits: the run was charged. Saving the same job again answers
-   * the voice already saved. Rejects with `403 paid_plan_required` on a free
-   * account where the deployment keeps saving for paying ones, `409
+   * the voice already saved. Rejects with `403 paid_plan_required` on an
+   * account with no subscription where the deployment keeps saving for
+   * accounts with one (Nodaro Cloud: a free account, or one that only bought
+   * credits), `409
    * limit_reached` when the account keeps as many saved voices as the
    * deployment allows (delete one with {@link VoicesResource.deleteClone}),
    * `409 monthly_limit_reached` when the account used its saves of the last 30

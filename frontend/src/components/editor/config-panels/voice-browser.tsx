@@ -18,6 +18,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Button } from "@/components/ui/button"
+import { DeleteConfirmationDialog } from "@/components/ui/delete-confirmation-dialog"
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip"
 import { FitText } from "@/components/ui/fit-text"
 import { ALL_LANGUAGES } from "@/lib/audio-tags"
@@ -723,6 +724,12 @@ function MyVoicesTab({
   const t = useT()
   const { data: voiceClones = [], isLoading } = useVoiceClones()
   const deleteMutation = useDeleteVoiceClone()
+  // A delete cannot be undone, and a voice cloned before cloning was retired
+  // cannot be made again: the trash icon asks first, naming the voice. The
+  // voice stays named while the question closes, so its words do not change
+  // as it fades out.
+  const [deleteTarget, setDeleteTarget] = useState<{ readonly id: string; readonly name: string } | null>(null)
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
 
   const handleDeleteClone = useCallback(async (id: string) => {
     try {
@@ -795,7 +802,8 @@ function MyVoicesTab({
                     disabled={deleteMutation.isPending}
                     onClick={(e) => {
                       e.stopPropagation()
-                      handleDeleteClone(clone.id)
+                      setDeleteTarget({ id: clone.id, name: clone.name })
+                      setConfirmingDelete(true)
                     }}
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -806,6 +814,20 @@ function MyVoicesTab({
           </div>
         </div>
       )}
+      {/* Asked from inside the Browse Voices dialog, so it takes the dialog's
+          tier (BROWSE_DIALOG_Z): at the stock z-50 it would open behind it.
+          Same tier, opened later, so it sits on top. */}
+      <DeleteConfirmationDialog
+        isOpen={confirmingDelete}
+        onClose={() => setConfirmingDelete(false)}
+        onConfirm={() => {
+          if (deleteTarget) void handleDeleteClone(deleteTarget.id)
+        }}
+        title={t("cfgext.voiceDeleteTitle")}
+        description={t("cfgext.voiceDeleteDesc", { name: deleteTarget?.name ?? "" })}
+        className={BROWSE_DIALOG_Z}
+        overlayClassName={BROWSE_DIALOG_Z}
+      />
     </div>
   )
 }

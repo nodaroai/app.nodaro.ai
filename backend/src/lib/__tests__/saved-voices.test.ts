@@ -250,18 +250,21 @@ describe("saveDesignedVoice — what the deployment decides for everyone", () =>
 })
 
 describe("saveDesignedVoice — the account's plan", () => {
-  it("is refused on a free account, which is told to upgrade, before the job is read", async () => {
-    state.account = { plan: "free" }
+  it.each([
+    ["a free account", "free"],
+    ["an account that only bought credits", "payg"],
+  ])("is refused on %s, which is told to subscribe, before the job is read", async (_label, plan) => {
+    state.account = { plan }
     const outcome = refusal(await save())
     expect(outcome).toMatchObject({ status: 403, code: "paid_plan_required" })
-    expect(outcome.message).toMatch(/free account/)
-    expect(outcome.message).toMatch(/[Uu]pgrade/)
+    expect(outcome.message).toMatch(/needs a subscription/)
+    expect(outcome.message).toMatch(/Subscribe to a plan/)
     expect(state.jobFilters).toEqual([])
     expect(mocks.rpc).not.toHaveBeenCalled()
     expect(mocks.createVoiceFromPreview).not.toHaveBeenCalled()
   })
 
-  it.each([["a subscription", "pro"], ["an account that bought credits", "payg"]])("lets %s through", async (_label, plan) => {
+  it.each(["basic", "standard", "pro", "business", "enterprise"])("lets a subscription through (%s)", async (plan) => {
     state.account = { plan }
     expect(await save()).toMatchObject({ ok: true, created: true })
     expect(mocks.account).toHaveBeenCalledWith(USER)

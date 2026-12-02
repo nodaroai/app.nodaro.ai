@@ -2741,8 +2741,8 @@ Each carries the `voice_id` to pass to `generate_speech` (with `voice_type:
 (`designed` or `cloned`), its `description`, a `sample_url`, `created_at` and
 the `saved_voice_id` the REST API deletes it by. The answer is
 `{ voices, saving }`. `saving` says whether a designed
-voice can be saved on this deployment (`enabled`), whether the account has to
-leave the free plan first (`upgrade_required`), how many one account may keep
+voice can be saved on this deployment (`enabled`), whether the account needs a
+subscription first (`upgrade_required`), how many one account may keep
 (`limit`) and how many this one keeps (`used`). Read-only; returns JSON.
 
 **Input:** none.
@@ -2758,9 +2758,9 @@ saved, the id in its output is a preview handle, not a voice. The answer's
 `voice_type: "custom"`), `voice_changer` or `voice_changer_pro`.
 
 - No credits: the `voice_design` run was charged.
-- On Nodaro Cloud, for accounts on a paid plan (a subscription, or an account
-  that has bought credits). On a free account the tool answers
-  `paid_plan_required`; tell the user the account needs a paid plan.
+- On Nodaro Cloud, for accounts with a subscription. Credits bought without one
+  do not count: on a free account, or one that only bought credits, the tool
+  answers `paid_plan_required`; tell the user the account needs a subscription.
 - Saving the same job again answers the voice it was already saved as.
 - An account keeps a limited number of saved designed voices (2 unless the
   deployment sets another number). At the limit the tool answers

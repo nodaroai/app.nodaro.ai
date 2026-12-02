@@ -8590,7 +8590,7 @@ export interface VoiceClone {
 /** Whether a designed voice can be saved on this deployment, and how much of the account's room is taken. */
 export interface SavedVoicesStatus {
   enabled: boolean
-  /** The account is on the free plan where saving is kept for paying accounts: offer an upgrade, not a name. */
+  /** The account has no subscription where saving is kept for subscriptions: offer an upgrade, not a name. */
   upgradeRequired?: boolean
   limit: number
   used: number

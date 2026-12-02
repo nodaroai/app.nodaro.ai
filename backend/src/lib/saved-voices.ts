@@ -14,7 +14,8 @@
  *   3. the voice lock: nobody can vouch for a designed voice's gender, so under
  *      a lock a saved voice could never be used and is not created;
  *   4. the account's plan: where the deployment bills, saving is kept for
- *      paying accounts (decided 2026-12-01), and a free account is told so;
+ *      accounts with a subscription (decided 2026-12-01, narrowed to
+ *      subscriptions on 2026-12-02), and any other account is told so;
  *   5. the job: the caller's own, a completed Voice Design run with a preview.
  *      The save is addressed by JOB, never by a preview id or a description the
  *      caller sends: the description that reaches the provider is the one the
@@ -69,8 +70,12 @@ import {
 /** The node a designed voice comes from: where the deployment withholds it, a save is withheld too. */
 const VOICE_DESIGN_NODE = "voice-design"
 
-/** The plan a billing authority reports for an account that has never paid (`resolveEffectiveTier`). */
-const FREE_PLAN = "free"
+/**
+ * The plans a billing authority reports for an account with no subscription
+ * (`resolveEffectiveTier`): "free" for one that never paid, "payg" for one that
+ * only bought credits. Saving is kept for subscriptions, so both are refused.
+ */
+const NO_SUBSCRIPTION_PLANS: ReadonlySet<string> = new Set(["free", "payg"])
 
 /** The name a voice is kept under: one line, at most this many characters. */
 export const SAVED_VOICE_NAME_MAX = 100
@@ -168,10 +173,10 @@ export async function savedVoicesDeploymentRefusal(userId: string): Promise<Save
 
 /**
  * The account's plan. Where a billing authority tells accounts apart, saving
- * is kept for paying ones: a free account is told to upgrade. A plan that
- * cannot be read is never taken for the free one, nor for a paid one. Where
- * nothing bills, or one account pays for the whole deployment, no account is
- * "free" and nothing is refused.
+ * is kept for accounts with a subscription: a free account, and one that only
+ * bought credits, are told to subscribe. A plan that cannot be read is taken
+ * for neither. Where nothing bills, or one account pays for the whole
+ * deployment, no account lacks one and nothing is refused.
  */
 export async function savedVoicesPlanRefusal(userId: string): Promise<SaveRefusal | undefined> {
   const surface = billingSurface()
@@ -183,8 +188,8 @@ export async function savedVoicesPlanRefusal(userId: string): Promise<SaveRefusa
   if (!plan) {
     return refuse(503, "plan_unavailable", "Your plan could not be checked just now, so the voice was not saved. Try again in a minute.")
   }
-  if (plan === FREE_PLAN) {
-    return refuse(403, "paid_plan_required", "Saving a designed voice is not available on a free account. Upgrade to a paid plan, then save the voice.")
+  if (NO_SUBSCRIPTION_PLANS.has(plan)) {
+    return refuse(403, "paid_plan_required", "Saving a designed voice needs a subscription. Subscribe to a plan, then save the voice.")
   }
   return undefined
 }
