@@ -12364,6 +12364,8 @@ export const he: ChromeDict = {
   "apiErr.unexpectedResponse": "{context} — השרת החזיר תשובה לא צפויה. נסו שוב.",
   "apiErr.reason.signIn": "פג תוקף ההתחברות שלכם. התחברו מחדש.",
   "apiErr.reason.accessBlocked": "הגישה נחסמה.",
+  "apiErr.reason.purchaseLocked": "הרכישות בחשבון הזה מושהות כרגע. נסו שוב מאוחר יותר, או פנו לתמיכה.",
+  "apiErr.reason.spendingPaused": "החשבון שלכם מושהה כרגע. נסו שוב מאוחר יותר, או פנו לתמיכה.",
   "apiErr.reason.forbidden": "אין לכם הרשאה לבצע את הפעולה הזו.",
   "apiErr.reason.relightTooManyFrames": "בסרטון יש יותר מדי פריימים: נתמכים עד 240. קצרו אותו קודם.",
   "apiErr.reason.relightSourceTooLarge": "גודל הפריים בסרטון גדול מדי. השתמשו ברזולוציה נמוכה יותר.",

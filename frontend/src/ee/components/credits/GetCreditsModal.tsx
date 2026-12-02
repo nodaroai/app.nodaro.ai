@@ -7,6 +7,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { startCheckout } from "@/lib/checkout"
+import { purchaseFailureMessage } from "@/lib/purchase-refusal"
 import { useBillingPlans } from "@/ee/hooks/queries/use-billing-queries"
 import { packCheckoutPriceId, planCheckoutPriceId } from "@/ee/lib/plan-price-ids"
 import {
@@ -64,8 +65,8 @@ export function GetCreditsModal({
     setLoadingId(itemId)
     try {
       await startCheckout({ priceId, mode })
-    } catch {
-      toast.error(t("pricing.failedOpenCheckout"))
+    } catch (err) {
+      toast.error(purchaseFailureMessage(err, t("pricing.failedOpenCheckout")))
     } finally {
       setLoadingId(null)
     }

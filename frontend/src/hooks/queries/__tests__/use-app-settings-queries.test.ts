@@ -132,6 +132,7 @@ describe("useAppSettings", () => {
       notify_credits_digest_enabled: true,
       notify_credit_purchases_enabled: true,
       notify_auto_recharge_enabled: true,
+      notify_purchase_lock_enabled: true,
       notify_weekly_summary_enabled: true,
       notify_weekly_summary_language: "he",
       notify_slack_webhook_url: "",

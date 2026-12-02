@@ -3,6 +3,7 @@ import { Coins, Plus } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { toast } from "sonner"
 import { startCheckout, startLoadCheckout } from "@/lib/checkout"
+import { purchaseFailureMessage } from "@/lib/purchase-refusal"
 import { useBillingPlans } from "@/ee/hooks/queries/use-billing-queries"
 import { packCheckoutPriceId } from "@/ee/lib/plan-price-ids"
 import { TOPUP_PACKAGES, type TopupPackage, creditsForLoadUsd, MIN_LOAD_USD, MAX_LOAD_USD } from "@/lib/pricing-data"
@@ -25,8 +26,8 @@ export function CreditTopup() {
     setLoadingId("custom")
     try {
       await startLoadCheckout(parsedUsd)
-    } catch {
-      toast.error(tx("pricing.failedOpenCheckout"))
+    } catch (err) {
+      toast.error(purchaseFailureMessage(err, tx("pricing.failedOpenCheckout")))
     } finally {
       setLoadingId(null)
     }
@@ -41,8 +42,8 @@ export function CreditTopup() {
     setLoadingId(pkg.id)
     try {
       await startCheckout({ priceId, mode: "payment" })
-    } catch {
-      toast.error(tx("pricing.failedOpenCheckout"))
+    } catch (err) {
+      toast.error(purchaseFailureMessage(err, tx("pricing.failedOpenCheckout")))
     } finally {
       setLoadingId(null)
     }

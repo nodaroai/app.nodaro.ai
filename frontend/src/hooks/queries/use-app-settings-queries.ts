@@ -47,6 +47,7 @@ export interface AppSettings {
   readonly notify_credits_digest_enabled?: boolean
   readonly notify_credit_purchases_enabled?: boolean
   readonly notify_auto_recharge_enabled?: boolean
+  readonly notify_purchase_lock_enabled?: boolean
   readonly notify_weekly_summary_enabled?: boolean
   readonly notify_weekly_summary_language?: "en" | "he"
   readonly notify_slack_webhook_url?: string
@@ -114,6 +115,7 @@ async function fetchAppSettings(): Promise<AppSettings> {
     notify_credits_digest_enabled: (settings.notify_credits_digest_enabled as boolean | undefined) ?? true,
     notify_credit_purchases_enabled: (settings.notify_credit_purchases_enabled as boolean | undefined) ?? true,
     notify_auto_recharge_enabled: (settings.notify_auto_recharge_enabled as boolean | undefined) ?? true,
+    notify_purchase_lock_enabled: (settings.notify_purchase_lock_enabled as boolean | undefined) ?? true,
     notify_weekly_summary_enabled: (settings.notify_weekly_summary_enabled as boolean | undefined) ?? true,
     notify_weekly_summary_language: settings.notify_weekly_summary_language === "en" ? "en" : "he",
     notify_slack_webhook_url: (settings.notify_slack_webhook_url as string | undefined) ?? "",

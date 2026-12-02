@@ -15,7 +15,10 @@ const h = vi.hoisted(() => ({
   customersCreate: vi.fn(async () => ({ id: "cus_org_1" })),
   checkoutCreate: vi.fn(async () => ({ id: "cs_1", url: "https://stripe.test/cs_1" })),
   portalCreate: vi.fn(async () => ({ url: "https://stripe.test/portal_1" })),
+  purchaseLockOf: vi.fn(async (_userId: string): Promise<unknown> => null),
 }))
+
+vi.mock("../payment-guard/linked-lock.js", () => ({ purchaseLockOf: h.purchaseLockOf }))
 
 vi.mock("../../../lib/supabase.js", () => ({ supabase: { from: h.from, rpc: h.rpc } }))
 vi.mock("../../../lib/deployment-urls.js", () => ({
@@ -212,6 +215,20 @@ describe("createOrgPackCheckout", () => {
         metadata: { payerKind: "org", orgId: "org-1", packId: "org-50", actorUserId: "u-1" },
       }),
     )
+    expect(h.purchaseLockOf).toHaveBeenCalledWith("u-1")
+  })
+
+  it("refuses a member whose purchases are paused, before any Stripe call", async () => {
+    h.purchaseLockOf.mockResolvedValueOnce({ via: "own", lock: { id: "lock-1" } })
+    // The refusal a plugin route's error answer sends as it is: the same 403 body every purchase route answers.
+    await expect(createOrgPackCheckout("org-1", "u-1", "org-50")).rejects.toMatchObject({
+      name: "PluginHttpError",
+      statusCode: 403,
+      body: { error: { code: "purchase_locked", message: expect.stringContaining("Purchases are paused") } },
+    })
+    expect(h.from).not.toHaveBeenCalled()
+    expect(h.customersCreate).not.toHaveBeenCalled()
+    expect(h.checkoutCreate).not.toHaveBeenCalled()
   })
 })
 
@@ -222,8 +239,17 @@ describe("org customer portal", () => {
         ? chain({ data: { stripe_customer_id: "cus_org_1" } })
         : chain({ data: { slug: "acme" } }),
     )
-    await getOrgCustomerPortalUrl("org-1")
+    await getOrgCustomerPortalUrl("org-1", "u-1")
     expect(h.portalCreate).toHaveBeenCalledWith(expect.objectContaining({ customer: "cus_org_1", return_url: "https://flow.test/org/acme" }))
+    expect(h.purchaseLockOf).toHaveBeenCalledWith("u-1")
+  })
+
+  it("is refused, before any read, to a member whose purchases are paused and to a caller that names no member", async () => {
+    h.purchaseLockOf.mockResolvedValueOnce({ via: "own", lock: { id: "lock-1" } })
+    await expect(getOrgCustomerPortalUrl("org-1", "u-1")).rejects.toMatchObject({ name: "PluginHttpError", statusCode: 403, body: { error: { code: "purchase_locked" } } })
+    await expect(getOrgCustomerPortalUrl("org-1")).rejects.toMatchObject({ statusCode: 403 })
+    expect(h.from).not.toHaveBeenCalled()
+    expect(h.portalCreate).not.toHaveBeenCalled()
   })
 
   it("a pack checkout still returns to the kept host's /checkout-complete", async () => {

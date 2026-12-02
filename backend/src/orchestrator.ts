@@ -8,6 +8,7 @@
 import { createOrchestratorWorker } from "./workers/orchestrator-worker.js"
 import { loadOverlay } from "./lib/overlay/load.js"
 import { loadContentGuard } from "./lib/content-guard-load.js"
+import { loadPurchasePolicyIfCloud } from "./lib/purchase-policy-boot.js"
 import { initializeExternalWallet } from "./lib/external-wallet.js"
 import { loadAvailabilityOverrides } from "./lib/availability-override.js"
 import { loadSwitchedOffModels } from "./lib/model-switch.js"
@@ -39,6 +40,7 @@ process.on("uncaughtException", (err) => {
 // No-op + byte-identical when NODARO_OVERLAY_PACKAGE is unset.
 await loadOverlay()
 await loadContentGuard()
+await loadPurchasePolicyIfCloud()
 await initializeExternalWallet(true)
 
 // Mainline prompt policies run AFTER the overlay's (registration order):

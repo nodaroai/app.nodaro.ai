@@ -57,7 +57,7 @@ const INVOICE_LOOKBACK_S = 60 * 86_400
 export interface StatementRecipient {
   readonly id: string
   readonly email: string
-  readonly display_name: string | null
+  readonly full_name: string | null
   readonly subscription_credits: number | null
   readonly topup_credits: number | null
 }
@@ -173,7 +173,7 @@ export function statementVariables(recipient: StatementRecipient, monthKey: stri
   const primary = docs.find((d) => d.url !== null) ?? docs[0]
   const linked = primary?.url ? primary : null
   return {
-    name: recipient.display_name?.trim() || recipient.email.split("@")[0] || "there",
+    name: recipient.full_name?.trim() || recipient.email.split("@")[0] || "there",
     month: monthLabel(monthKey),
     // What was paid, less what Stripe gave back, in the month.
     paidUsd: usd(paidUsd - refundsUsd),
@@ -191,7 +191,7 @@ async function recipients(): Promise<StatementRecipient[]> {
   for (let offset = 0; ; offset += PAGE) {
     const { data, error } = await supabase
       .from("profiles")
-      .select("id, email, display_name, subscription_credits, topup_credits")
+      .select("id, email, full_name, subscription_credits, topup_credits")
       .eq("monthly_statement_email", true)
       .not("email", "is", null)
       .order("id", { ascending: true })

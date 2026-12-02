@@ -138,6 +138,8 @@ export interface AccountWeek {
   readonly signedUp: number
   readonly creditsGranted: number
   readonly firstGeneration: number
+  /** Null when the server's database does not count it per week yet. */
+  readonly pricingOpened: number | null
   readonly checkoutStarted: number
   readonly paid: number
   /** Every account of the week has had the whole window: its numbers no longer grow. */
@@ -251,6 +253,17 @@ export interface SiteStepsView {
   /** Consented visitor-days against every visitor-day: an estimate that can pass 1; null with `consentRateMissing` saying why. */
   readonly consentRate: number | null
   readonly consentRateMissing: "too-few" | "not-read" | null
+  /** The same estimate per country, the most visited first; null when it could not be read. */
+  readonly consentByCountry: readonly CountryConsent[] | null
+}
+
+export interface CountryConsent {
+  /** Two letters (ISO 3166), or `??` for an unknown country. */
+  readonly country: string
+  readonly visitorDays: number
+  readonly consentedDays: number
+  /** Null under 50 visitor-days. */
+  readonly rate: number | null
 }
 
 export type SiteStepsResponse = SiteStepsView | { readonly unavailable: true }

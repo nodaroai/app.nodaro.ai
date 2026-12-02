@@ -152,6 +152,29 @@ describe("admin funnel routes", () => {
       })
     })
 
+    it("gives the consent estimate per country for the range's UTC days", async () => {
+      fake.state.rpcs.set("funnel_consent_by_country", () => ({
+        data: [{ country: "DE", visitor_days: 100, consented_days: 40 }, { country: "IL", visitor_days: 10, consented_days: 2 }],
+        error: null,
+      }))
+      const res = await app.inject({ method: "GET", url: URL })
+      expect(fake.state.rpcCalls.find((c) => c.fn === "funnel_consent_by_country")?.args).toEqual({ p_from_day: "2026-11-01", p_to_day: "2026-11-30" })
+      expect(res.json().consentByCountry).toEqual([
+        { country: "DE", visitorDays: 100, consentedDays: 40, rate: 0.4 },
+        { country: "IL", visitorDays: 10, consentedDays: 2, rate: null },
+      ])
+    })
+
+    it("keeps the steps when the consent per country cannot be read, or before its function exists", async () => {
+      for (const error of [{ code: "57014", message: "statement timeout" }, { code: "PGRST202", message: "Could not find the function" }]) {
+        __clearFunnelCache()
+        fake.state.rpcs.set("funnel_consent_by_country", () => ({ data: null, error }))
+        const res = await app.inject({ method: "GET", url: URL })
+        expect(res.statusCode).toBe(200)
+        expect(res.json()).toMatchObject({ visitors: 120, consentByCountry: null })
+      }
+    })
+
     it("reads from when the steps are counted once, not on every range", async () => {
       await app.inject({ method: "GET", url: URL })
       await app.inject({ method: "GET", url: "/v1/admin/journey/site-steps?from=2026-11-02&to=2026-11-30" })

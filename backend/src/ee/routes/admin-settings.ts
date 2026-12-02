@@ -329,6 +329,7 @@ export async function adminSettingsRoutes(app: FastifyInstance) {
       key === "notify_credits_digest_enabled" ||
       key === "notify_credit_purchases_enabled" ||
       key === "notify_auto_recharge_enabled" ||
+      key === "notify_purchase_lock_enabled" ||
       key === "notify_weekly_summary_enabled"
     ) {
       if (typeof value !== "boolean") {

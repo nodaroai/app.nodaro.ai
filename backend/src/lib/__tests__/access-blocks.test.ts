@@ -53,6 +53,8 @@ const db = vi.hoisted(() => {
     /** Quietly stopped accounts (`quiet_stops`, migration 505): an id, or a row with the embedded `profiles` standing. */
     quiet: [] as Array<string | { user_id: string; profiles?: { tier?: string | null; topup_credits?: number | null } | null }>,
     networks: [] as NetworkRow[],
+    /** Purchase locks (`purchase_locks`, migration 897): this install's, freezing spending, not released, unless the row says otherwise. */
+    locks: [] as Array<{ user_id: string; expires_at: string; runtime_env?: string; freeze_spending?: boolean; released_at?: string | null }>,
     errors: new Map<string, { code?: string; message?: string }>(),
     /** When set, a read resolves only once this settles (its rows are still taken at call time). */
     hold: null as Promise<void> | null,
@@ -64,6 +66,7 @@ const db = vi.hoisted(() => {
     if (table === "account_blocks") return state.users.map((user_id) => ({ user_id }))
     if (table === "quiet_stops") return state.quiet.map((q) => (typeof q === "string" ? { user_id: q } : { ...q }))
     if (table === "account_sanctions") return state.suspensions.map((s) => ({ kind: "suspended", lifted_at: null, ...s }))
+    if (table === "purchase_locks") return state.locks.map((l) => ({ runtime_env: "production", freeze_spending: true, released_at: null, ...l }))
     return state.networks.map((n) => ({ ...n }))
   }
   function from(table: string) {
@@ -138,6 +141,7 @@ import {
   isAddressBlocked,
   isUserBlocked,
   isUserQuietStopped,
+  isSpendingFrozen,
   refuseBlockedReservation,
 } from "../access-blocks.js"
 import { clientNetworkHash, networkHash } from "../client-address.js"
@@ -193,6 +197,8 @@ beforeEach(() => {
   db.state.suspensions = []
   db.state.quiet = []
   db.state.networks = []
+  db.state.locks = []
+  vi.stubEnv("RUNTIME_ENV", "production")
   db.state.errors.clear()
   db.state.hold = null
   db.state.maxRows = null
@@ -361,6 +367,74 @@ describe("suspended accounts", () => {
     await settle()
     expect(reads("account_sanctions").length).toBeGreaterThan(1)
     expect(await isUserBlocked(BLOCKED)).toBe(true)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Spending frozen by a purchase lock (migration 897)
+// ---------------------------------------------------------------------------
+
+describe("accounts whose spending a purchase lock froze", () => {
+  const HOUR = 3_600_000
+
+  it("reserve nothing, with an answer of their own (they are paused, not blocked), and still count as not blocked", async () => {
+    db.state.locks = [{ user_id: BLOCKED, expires_at: new Date(NOW + HOUR).toISOString() }]
+    expect(await isSpendingFrozen(BLOCKED)).toBe(true)
+    expect(await isSpendingFrozen(OTHER)).toBe(false)
+    expect(await isUserBlocked(BLOCKED)).toBe(false)
+    const refusal = await blockedReservationRefusal(BLOCKED)
+    expect(refusal).toEqual({ status: 403, code: "spending_paused", message: "Your account is paused for now. Please try again later, or contact support." })
+    // Never the blocked account's code: a client shows that one as a full-screen block with a sign-out.
+    expect(refusal?.code).not.toBe(ACCESS_BLOCKED_BODY.error.code)
+    await expect(refuseBlockedReservation(BLOCKED)).rejects.toMatchObject({ name: "ReserveRpcError", prefix: "SPENDING_PAUSED" })
+    expect(await blockedReservationRefusal(OTHER)).toBeNull()
+    await expect(refuseBlockedReservation(OTHER)).resolves.toBeUndefined()
+  })
+
+  it("are free again when the lock's time is up, checked at each question", async () => {
+    db.state.locks = [{ user_id: BLOCKED, expires_at: new Date(NOW + 10_000).toISOString() }]
+    expect(await isSpendingFrozen(BLOCKED)).toBe(true)
+    vi.setSystemTime(NOW + 10_000)
+    expect(await isSpendingFrozen(BLOCKED)).toBe(false)
+    expect(await blockedReservationRefusal(BLOCKED)).toBeNull()
+  })
+
+  it("are only those a lock of THIS install freezes, still open", async () => {
+    const later = new Date(NOW + HOUR).toISOString()
+    db.state.locks = [
+      { user_id: BLOCKED, expires_at: later, runtime_env: "staging" },
+      { user_id: BLOCKED, expires_at: later, freeze_spending: false },
+      { user_id: BLOCKED, expires_at: later, released_at: new Date(NOW - 1_000).toISOString() },
+      { user_id: BLOCKED, expires_at: new Date(NOW - 1).toISOString() },
+    ]
+    expect(await isSpendingFrozen(BLOCKED)).toBe(false)
+    const [read] = reads("purchase_locks")
+    expect(read).toMatchObject({
+      columns: "user_id, expires_at",
+      eq: [
+        ["runtime_env", "production"],
+        ["freeze_spending", true],
+      ],
+      is: [["released_at", null]],
+      gt: ["expires_at", new Date(NOW).toISOString()],
+      order: "id",
+    })
+  })
+
+  it("a database without the table yet freezes nobody and still blocks the blocked", async () => {
+    db.state.users = [BLOCKED]
+    db.state.errors.set("purchase_locks", { code: "42P01", message: 'relation "public.purchase_locks" does not exist' })
+    expect(await isSpendingFrozen(OTHER)).toBe(false)
+    expect(await isUserBlocked(BLOCKED)).toBe(true)
+    expect(await accessBlocksStatus()).toMatchObject({ ready: true, users: 1 })
+  })
+
+  it("an admin's release reaches this process at once", async () => {
+    db.state.locks = [{ user_id: BLOCKED, expires_at: new Date(NOW + HOUR).toISOString() }]
+    expect(await isSpendingFrozen(BLOCKED)).toBe(true)
+    db.state.locks = []
+    invalidateAccessBlocks()
+    expect(await isSpendingFrozen(BLOCKED)).toBe(false)
   })
 })
 

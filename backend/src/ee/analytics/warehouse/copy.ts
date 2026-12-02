@@ -60,7 +60,7 @@ export interface CopyDeps {
 
 /** The columns, how each is read and where they go: a change of any means the history must be read again. */
 export function shapeOf(table: WarehouseTable, place: string): string {
-  const parts = table.fields.map((f) => `${f.name}:${f.type}:${"derive" in f ? `derived(${f.from.join("+")})` : `${f.select}${f.oldCreditUnit ? ":unit" : ""}${f.plain ? ":plain" : ""}${f.tag ? ":tag" : ""}${f.host ? ":host" : ""}${f.path ? ":path" : ""}${f.page ? ":page" : ""}${f.site ? ":site" : ""}${f.known ? `:known-${f.known}` : ""}`}`)
+  const parts = table.fields.map((f) => `${f.name}:${f.type}:${"derive" in f ? `derived(${f.from.join("+")})` : `${f.select}${f.oldCreditUnit ? ":unit" : ""}${f.plain ? ":plain" : ""}${f.tag ? ":tag" : ""}${f.host ? ":host" : ""}${f.path ? ":path" : ""}${f.page ? ":page" : ""}${f.site ? ":site" : ""}${f.everySite ? ":every-site" : ""}${f.known ? `:known-${f.known}` : ""}`}`)
   const by = table.copy.kind === "history" && table.copy.changed !== undefined ? [`by ${table.copy.changed}`] : []
   return createHash("sha256").update([place, table.source, ...by, ...table.key, ...parts].join("|")).digest("hex").slice(0, 16)
 }

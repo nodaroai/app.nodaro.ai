@@ -166,7 +166,8 @@ a table gives the same steps per sign-up week (from Monday, Israel time), for ev
 product whichever one is picked. Each row is a whole week, so the first and last rows
 can include sign-ups just outside the range. A week is grayed until every account in
 it has had the whole window, since its numbers can still grow, and a column recorded
-only from some day on says so under the table.
+only from some day on says so under the table. Opened pricing is one of its columns;
+a dash there means the server does not count it per week yet.
 
 **Visitors who allowed tracking.** The visitors whose first visit in the range
 matches the filters (channel, source, campaign, landing page), and how many of them
@@ -236,6 +237,15 @@ allow tracking: the distinct visitor-days that allowed it (from the visits recor
 with tracking) divided by every visitor-day, signed out and signed in. The two are
 counted apart, so it is only an estimate and can pass 100%. Under 50 visitor-days it
 is not given.
+
+Below it, a table gives the same estimate per country, the most visited first: each
+country's visitor-days counted without cookies, the visitor-days that allowed
+tracking there, and the estimate. A visitor-day that allowed tracking is placed in
+the country of its first visit that day, as the count without cookies places one in
+the country of its first step that day; "Unknown" is a visitor-day whose country the
+network edge did not name. A country with under 50 visitor-days gets no estimate,
+and the countries past the first twelve are summed into one row. Where people
+decline tracking most, the funnel of visitors who allowed tracking misses the most.
 
 **Where nothing is counted.** A crawler, a request whose address cannot be known, a
 page that is not one of Nodaro's sites, a staging copy's page (`next.`) on

@@ -2,7 +2,7 @@ import { useId } from "react"
 import { Loader2 } from "lucide-react"
 import { useSiteSteps } from "@/ee/components/admin/journey/api"
 import { ratioSentence } from "@/ee/components/admin/journey/format"
-import type { MarkCoverage, SiteStepsDays, SiteStepsView } from "@/ee/components/admin/journey/types"
+import type { CountryConsent, MarkCoverage, SiteStepsDays, SiteStepsView } from "@/ee/components/admin/journey/types"
 import { BAR_TONES } from "./funnel-chart"
 import { barWidths, markNote } from "./funnel-copy"
 import { ServiceTable } from "./service-table"
@@ -91,6 +91,74 @@ function consentLine(view: SiteStepsView): string {
   return `About ${Math.round(view.consentRate * 100)}% as many visitor-days allowed tracking as there were visitor-days, signed out and signed in (an estimate; can pass 100%: a visitor who allows tracking is one per browser, while the count without cookies is one per network address and browser).`
 }
 
+/** The countries listed by name; the rest are summed into one row. */
+const COUNTRY_ROWS = 12
+
+const regionNames = typeof Intl.DisplayNames === "function" ? new Intl.DisplayNames(["en"], { type: "region" }) : null
+
+function countryName(code: string): string {
+  if (code === "??") return "Unknown"
+  try {
+    return regionNames?.of(code) ?? code
+  } catch {
+    return code
+  }
+}
+
+const pct = (rate: number | null) => (rate === null ? "—" : `${Math.round(rate * 100)}%`)
+
+/**
+ * The consent estimate per country: where people decline tracking most, the
+ * consented numbers below miss the most. A country with under 50 visitor-days
+ * gets no rate.
+ */
+function ConsentByCountry({ rows }: { readonly rows: readonly CountryConsent[] | null }) {
+  if (rows === null) return <p className="text-sm text-muted-foreground">The estimate per country cannot be read right now.</p>
+  if (rows.length === 0) return null
+  const named = rows.slice(0, COUNTRY_ROWS)
+  const rest = rows.slice(COUNTRY_ROWS)
+  const restVisitors = rest.reduce((n, r) => n + r.visitorDays, 0)
+  const restConsented = rest.reduce((n, r) => n + r.consentedDays, 0)
+  return (
+    <div className="space-y-2">
+      <div className="overflow-x-auto rounded-lg border bg-card">
+        <table className="w-full text-sm">
+          <caption className="sr-only">Visitors who allowed tracking, per country</caption>
+          <thead>
+            <tr className="border-b text-muted-foreground">
+              <th scope="col" className="px-3 py-2 text-start font-medium">Country</th>
+              <th scope="col" className="px-3 py-2 text-end font-medium">Visitor-days</th>
+              <th scope="col" className="px-3 py-2 text-end font-medium">Allowed tracking</th>
+              <th scope="col" className="px-3 py-2 text-end font-medium">Estimate</th>
+            </tr>
+          </thead>
+          <tbody>
+            {named.map((r) => (
+              <tr key={r.country} className="border-b last:border-b-0">
+                <th scope="row" className="px-3 py-2 text-start font-medium">{countryName(r.country)}</th>
+                <td className="px-3 py-2 text-end tabular-nums">{fmt(r.visitorDays)}</td>
+                <td className="px-3 py-2 text-end tabular-nums">{fmt(r.consentedDays)}</td>
+                <td className="px-3 py-2 text-end tabular-nums">{pct(r.rate)}</td>
+              </tr>
+            ))}
+            {rest.length > 0 && (
+              <tr className="text-muted-foreground">
+                <th scope="row" className="px-3 py-2 text-start font-medium">{rest.length} more countries</th>
+                <td className="px-3 py-2 text-end tabular-nums">{fmt(restVisitors)}</td>
+                <td className="px-3 py-2 text-end tabular-nums">{fmt(restConsented)}</td>
+                <td className="px-3 py-2 text-end tabular-nums">—</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Per country: visitor-days counted without cookies, signed out and signed in, beside the visitor-days that allowed tracking (each in the country of its first visit that day). No estimate under 50 visitor-days.
+      </p>
+    </div>
+  )
+}
+
 function Body({ view }: { readonly view: SiteStepsView }) {
   const signedInNote = markNote(view.markCoverage.visit)
   return (
@@ -120,6 +188,7 @@ function Body({ view }: { readonly view: SiteStepsView }) {
       </div>
       <ServiceTable services={view.services} coverage={view.markCoverage} />
       <p className="text-sm">{consentLine(view)}</p>
+      <ConsentByCountry rows={view.consentByCountry ?? null} />
     </>
   )
 }

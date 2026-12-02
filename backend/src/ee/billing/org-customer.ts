@@ -19,6 +19,9 @@ import { appBaseUrl, flowBaseUrl } from "../../lib/deployment-urls.js"
 import { createStripeCustomer, createCheckoutSession, createPortalSession } from "./stripe-english.js"
 import { getOrgPack } from "./stripe-config.js"
 import { captureReceiptUrl, handleTopupClawback, type TopupClawbackData } from "./provision-credits.js"
+import { purchaseLockOf } from "./payment-guard/linked-lock.js"
+import { PURCHASE_LOCKED_BODY } from "./payment-guard/rules.js"
+import { PluginHttpError } from "../../lib/private-plugins/types.js"
 
 export type Payer = { kind: "user"; id: string } | { kind: "org"; id: string }
 
@@ -230,6 +233,14 @@ export async function createOrgPackCheckout(
 ): Promise<{ url: string } | null> {
   const pack = getOrgPack(packId)
   if (!pack) return null
+  // A member locked for buying, or linked to a locked account, buys nothing
+  // for the organization either (payment-guard): the cards tried here are
+  // still that person's. Thrown as the refusal a plugin route's error answer
+  // sends as it is (`sendInternalError`): the same 403 `purchase_locked` body
+  // every other purchase route answers.
+  if (await purchaseLockOf(actorUserId)) {
+    throw new PluginHttpError(403, PURCHASE_LOCKED_BODY, null)
+  }
   const customerId = await ensureOrgStripeCustomer(orgId, actorUserId)
   const base = appBaseUrl()
   const session = await createCheckoutSession({
@@ -245,7 +256,17 @@ export async function createOrgPackCheckout(
 }
 
 /** The Stripe customer portal for the org's customer (receipts, invoices). */
-export async function getOrgCustomerPortalUrl(orgId: string): Promise<{ url: string } | null> {
+/**
+ * The portal lets a card be added without buying anything, so a member whose
+ * purchases are paused (or who is linked to such an account) does not reach it
+ * either: the same 403 `purchase_locked` as the personal portal. `actorUserId`
+ * is the member asking; a caller that names none is refused, since the lock
+ * cannot be asked about nobody.
+ */
+export async function getOrgCustomerPortalUrl(orgId: string, actorUserId?: string): Promise<{ url: string } | null> {
+  if (!actorUserId || (await purchaseLockOf(actorUserId))) {
+    throw new PluginHttpError(403, PURCHASE_LOCKED_BODY, null)
+  }
   const { data: customer } = await supabase
     .from("stripe_customers")
     .select("stripe_customer_id")

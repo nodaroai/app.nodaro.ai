@@ -46,34 +46,20 @@ const adjustCreditsBody = z.object({
 // `deploymentPayerId()` is null with no `billing.payerAccount`, so the query,
 // the column string and the response body are byte-for-byte today's.
 
-/** Today's column string, unchanged — mainline must ask for exactly this. */
-const USER_COLUMNS =
-  "id, display_name, avatar_url, tier, subscription_tier, lifetime_topup_credits, subscription_credits, topup_credits, daily_spent_credits, storage_used_bytes, storage_limit_bytes, created_at"
-
 /**
- * Under a payer the admin page can no longer read `profiles` from the browser
- * (381 narrows the policy, and the credit columns are withheld anyway), so this
- * route becomes its data source and must carry the three identity columns the
- * page renders. Added ONLY on the payer branch: mainline still uses the
- * browser-direct read and must receive the same body it does today.
+ * The `profiles` columns this route reads, on both branches.
  *
- * `display_name` IS REMOVED HERE, and that is not tidying: `profiles` HAS NO
- * SUCH COLUMN (see frontend/src/types/database.types.ts, and routes/me.ts:33 —
- * "the human-readable name lives in `full_name`"). PostgREST refuses the whole
- * request with `column "display_name" does not exist`, this route maps any
- * query error to a 500, and under a payer that is the ONLY source the admin
- * users page has — so the list would be dead on exactly the deployments this
- * branch exists for. Nothing downstream loses anything: the route passes rows
- * through and neither the page nor `AdminUser` reads `display_name`.
+ * The name column is `full_name`: `profiles` has no `display_name` (see
+ * frontend/src/types/database.types.ts, and routes/me.ts — "the human-readable
+ * name lives in `full_name`"). Naming it made PostgREST refuse the whole
+ * request with `column "display_name" does not exist`, which this route
+ * answered as a 500 to every caller, session and API token alike.
  *
- * MAINLINE'S `USER_COLUMNS` STILL NAMES IT, deliberately untouched: that string
- * is pinned byte-for-byte by admin-users-payer-redaction.test.ts, mainline
- * reaches this route through no shipped caller (the admin page reads `profiles`
- * browser-direct, use-admin-queries.ts:248), and widening the blast radius of
- * a payer fix to Nodaro Cloud's own route is not this change's business. It is
- * a latent defect on that lane and wants its own triage.
+ * Under a payer the credit columns are dropped from the response below (not
+ * from the read: `lifetime_topup_credits` feeds the derived tier first).
  */
-const USER_COLUMNS_PAYER = `${USER_COLUMNS.replace("display_name, ", "")}, email, full_name, role`
+const USER_COLUMNS =
+  "id, avatar_url, tier, subscription_tier, lifetime_topup_credits, subscription_credits, topup_credits, daily_spent_credits, storage_used_bytes, storage_limit_bytes, created_at, email, full_name, role"
 
 /**
  * Raw Nodaro credits → the deployment's display unit (`unitLabel`), the ONE
@@ -151,7 +137,7 @@ export async function adminCreditsRoutes(app: FastifyInstance) {
       // `tier` as well as `subscription_tier`: the Stripe paths historically
       // wrote only `tier`, so a paying customer could show here as "free".
       // resolveTierFrom() picks the same column credit enforcement does.
-      .select(payerActive ? USER_COLUMNS_PAYER : USER_COLUMNS, { count: "exact" })
+      .select(USER_COLUMNS, { count: "exact" })
       .order("created_at", { ascending: false })
       .range(offset, offset + limit - 1)
 
@@ -170,15 +156,7 @@ export async function adminCreditsRoutes(app: FastifyInstance) {
       // cannot get through. The admin Users page applies the same allowlist.
       const sanitized = search.replace(/[^\p{L}\p{N}\p{M}\s@.\-_+]/gu, "").trim()
       if (sanitized.length > 0) {
-        // Same split as the projection, for the same reason: on the payer
-        // branch the searchable name column is `full_name` (the one that
-        // exists, and the one the page renders); mainline's filter is left
-        // byte-identical.
-        dbQuery = dbQuery.or(
-          payerActive
-            ? `full_name.ilike.%${sanitized}%,email.ilike.%${sanitized}%`
-            : `display_name.ilike.%${sanitized}%,email.ilike.%${sanitized}%`,
-        )
+        dbQuery = dbQuery.or(`full_name.ilike.%${sanitized}%,email.ilike.%${sanitized}%`)
       }
     }
 
@@ -186,9 +164,8 @@ export async function adminCreditsRoutes(app: FastifyInstance) {
 
     if (error) return reply.code(500).send({ error: error.message })
 
-    // The select string is a ternary, so PostgREST's literal-type inference
-    // cannot name the row shape; the fields read below are exactly the ones
-    // both column strings contain.
+    // PostgREST's literal-type inference cannot name the row shape of a
+    // column string held in a const; the fields read below are all in it.
     const rows = (data ?? []) as unknown as Array<Record<string, unknown> & { id: string }>
 
     // One batch read for the page — never a per-row query, and never a direct

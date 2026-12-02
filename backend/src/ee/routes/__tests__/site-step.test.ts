@@ -401,6 +401,17 @@ describe("POST /v1/site/step", () => {
     expect([...fake.redis!.hashes.values()].some((note) => note.blocked === "other")).toBe(true)
   })
 
+  it("drops a reason on a mark that carries none: it is counted on the no-reason rows", async () => {
+    await step({ mark: "service_touch", service: "create-video", reason: "anything-at-all" })
+    await step({ mark: "visit", reason: "made-up" })
+    expect(bumps().map((b) => [b.p_mark, b.p_site, b.p_reason])).toEqual([
+      ["service_touch", "tools.nodaro.ai", ""],
+      ["service_touch", "*", "*"],
+      ["visit", "tools.nodaro.ai", ""],
+      ["visit", "*", "*"],
+    ])
+  })
+
   it("counts a pricing open with no service, whatever the page names", async () => {
     await step({ mark: "pricing_open", service: "create-video" })
     expect(bumps().map((b) => b.p_service)).toEqual(["", ""])

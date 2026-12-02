@@ -47,6 +47,8 @@ export interface CopiedField {
   readonly page?: true
   /** The site a visit was on, as the visit said: sent only when it is one of ours, else as "other". */
   readonly site?: true
+  /** With `site`: a counts table's `*`, its total over every site, is sent as it is. Any other table's `*` is told like a site nobody listed. */
+  readonly everySite?: true
   /** What a request said a run was: sent only by a name the app knows (known-names.ts), else as "other". */
   readonly known?: "kind" | "model"
 }

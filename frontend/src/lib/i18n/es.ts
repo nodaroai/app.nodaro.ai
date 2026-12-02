@@ -12154,6 +12154,8 @@ export const es: ChromeDict = {
   "apiErr.unexpectedResponse": "{context} — el servidor devolvió una respuesta inesperada. Inténtalo de nuevo.",
   "apiErr.reason.signIn": "Tu sesión ha caducado. Inicia sesión de nuevo.",
   "apiErr.reason.accessBlocked": "Se ha bloqueado el acceso.",
+  "apiErr.reason.purchaseLocked": "Las compras están en pausa en esta cuenta por ahora. Inténtalo de nuevo más tarde o contacta con soporte.",
+  "apiErr.reason.spendingPaused": "Tu cuenta está en pausa por ahora. Inténtalo de nuevo más tarde o contacta con soporte.",
   "apiErr.reason.forbidden": "No tienes permiso para hacer esto.",
   "apiErr.reason.relightTooManyFrames": "El video tiene demasiados fotogramas: se admiten hasta 240. Recórtalo primero.",
   "apiErr.reason.relightSourceTooLarge": "La imagen del video es demasiado grande. Usa una resolución más baja.",

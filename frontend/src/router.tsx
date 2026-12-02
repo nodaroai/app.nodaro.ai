@@ -120,6 +120,7 @@ const AdminCreditAudit = lazy(() => import("@/ee/app/(admin)/admin/credit-audit/
 const AdminCreditAnomalies = lazy(() => import("@/ee/app/(admin)/admin/credit-anomalies/page"))
 const AdminFreeGrants = lazy(() => import("@/ee/app/(admin)/admin/free-grants/page"))
 const AdminBlocks = lazy(() => import("@/ee/app/(admin)/admin/blocks/page"))
+const AdminPaymentChecks = lazy(() => import("@/ee/app/(admin)/admin/payment-checks/page"))
 const AdminPickerGaps = lazy(() => import("@/ee/app/(admin)/admin/picker-gaps/page"))
 const AdminCopilotGaps = lazy(() => import("@/ee/app/(admin)/admin/copilot-gaps/page"))
 const AdminKieCredits = lazy(() => import("@/ee/app/(admin)/admin/kie-credits/page"))
@@ -180,6 +181,8 @@ const adminRoutes: RouteObject[] = hasAdmin() ? [
       { path: "users", element: <SuspenseWrapper><AdminUsers /></SuspenseWrapper> },
       { path: "users/:id", element: <SuspenseWrapper><AdminUserDashboard /></SuspenseWrapper> },
       { path: "blocks", element: <SuspenseWrapper><AdminBlocks /></SuspenseWrapper> },
+      // Payment checks exist only where payments do (Cloud), as does the nav entry.
+      ...(hasCredits() ? [{ path: "payment-checks", element: <SuspenseWrapper><AdminPaymentChecks /></SuspenseWrapper> }] : []),
       { path: "jobs", element: <SuspenseWrapper><AdminJobs /></SuspenseWrapper> },
       { path: "job/:id", element: <SuspenseWrapper><AdminJob /></SuspenseWrapper> },
       { path: "usage", element: <SuspenseWrapper><AdminUsage /></SuspenseWrapper> },

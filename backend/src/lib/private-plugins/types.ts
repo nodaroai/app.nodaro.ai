@@ -3976,7 +3976,12 @@ export interface PluginBillingToolkit {
    */
   createOrgPackCheckout(orgId: string, actorUserId: string, packId: string): Promise<{ url: string } | null>
   /** The org customer's Stripe portal (receipts). Null when the org has never bought. */
-  getOrgCustomerPortalUrl(orgId: string): Promise<{ url: string } | null>
+  /**
+   * `actorUserId`: the member asking. The portal can add a card, so it is
+   * refused (403 `purchase_locked`) while that member's purchases are paused,
+   * and when no member is named.
+   */
+  getOrgCustomerPortalUrl(orgId: string, actorUserId?: string): Promise<{ url: string } | null>
 }
 
 /** One member per gated feature. `organizations` = `hasOrganizations()`. */

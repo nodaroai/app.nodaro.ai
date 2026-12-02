@@ -28,6 +28,7 @@ import { StripeEventRetryError } from "../billing/stripe-event-retry.js"
 import { reportStripePurchase } from "../billing/analytics/report-purchase.js"
 import { trackStripePayment } from "../journey/track-payment.js"
 import { notifyCreditPurchase } from "../notifications/credit-purchase-notify.js"
+import { recordPaymentAttempt } from "../billing/payment-guard/record-attempt.js"
 import { config } from "../../lib/config.js"
 import type Stripe from "stripe"
 
@@ -321,6 +322,17 @@ export async function stripeWebhookRoutes(app: FastifyInstance) {
       notifyCreditPurchase(event)
     } catch {
       // Analytics never reaches the acknowledgement.
+    }
+
+    // The purchase-lock rules, when this event is a customer's payment attempt
+    // (ee/billing/payment-guard). Awaited so that a lock is in force before
+    // Stripe hears the event was received; it never throws. `retry` asks for
+    // the event again: an attempt that could not be read, decided, written
+    // or locked (only while the event is young, so it cannot go on failing).
+    // The handlers above are idempotent.
+    const guard = await recordPaymentAttempt(event)
+    if (guard.retry) {
+      return reply.status(500).send({ error: "Event not processed, send it again" })
     }
 
     // Always return 200 to acknowledge receipt (Stripe retries on non-2xx)

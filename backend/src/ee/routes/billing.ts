@@ -43,6 +43,7 @@ import { gaClientIdField, gaSessionIdField } from "../billing/analytics/visit-id
 import { checkoutVisitMetadata } from "../billing/analytics/checkout-visit.js"
 import { trackJourneyStep } from "../journey/track.js"
 import { beginReplacement, finishReplacement, REPLACEMENT_HANDLED, type ReplacingPurchase } from "../billing/replace-checkout-session.js"
+import { refuseLockedPurchase } from "../billing/payment-guard/gate.js"
 
 /** Extract origin from request headers for redirect URLs. */
 function getOrigin(req: { headers: Record<string, string | string[] | undefined> }): string {
@@ -365,6 +366,8 @@ export async function billingRoutes(app: FastifyInstance) {
     if (uiMode === "embedded" && stripePublishableKey() === null) {
       return reply.status(503).send(EMBEDDED_CHECKOUT_UNAVAILABLE)
     }
+    // A locked account, or one linked to it, buys nothing for now (payment-guard/gate.ts).
+    if (await refuseLockedPurchase(userId, checkoutMode === "subscription" ? "plan" : "credits", reply)) return reply
 
     // The session this one replaces: refused when it is paid or being paid,
     // else expired just before the create. Read before the one-subscription
@@ -514,6 +517,8 @@ export async function billingRoutes(app: FastifyInstance) {
     if (uiMode === "embedded" && stripePublishableKey() === null) {
       return reply.status(503).send(EMBEDDED_CHECKOUT_UNAVAILABLE)
     }
+    // A locked account, or one linked to it, buys nothing for now (payment-guard/gate.ts).
+    if (await refuseLockedPurchase(userId, "credits", reply)) return reply
     // The session this one replaces, as on checkout: a load of this amount.
     const replacing = replacesSessionId === undefined ? null : await beginReplacement(userId, replacesSessionId, { kind: "load", amountUsd }, reply, "Failed to create load session")
     if (replacing === REPLACEMENT_HANDLED) return reply
@@ -702,6 +707,10 @@ export async function billingRoutes(app: FastifyInstance) {
     }
     if (rejectProgrammaticAuth(req, reply, BILLING_JWT_ONLY_MSG)) return
 
+    // The portal lets a card be added without buying anything: a locked
+    // account, or one linked to it, does not reach it for now (payment-guard/gate.ts).
+    if (await refuseLockedPurchase(userId, null, reply)) return reply
+
     // Look up Stripe customer ID
     const { data: customer } = await supabase
       .from("stripe_customers")
@@ -813,6 +822,9 @@ export async function billingRoutes(app: FastifyInstance) {
         return reply.status(409).send({ error: PLAN_CHANGE_NOT_ACTIVE })
       }
       if (stripeSub.pending_update) {
+        // The answer below hands out the page where the waiting invoice is
+        // paid: a locked account is refused here like any other purchase.
+        if (await refuseLockedPurchase(userId, "upgrade", reply)) return reply
         return reply.status(409).send(
           paymentRequired(
             "A plan change is waiting for its payment. Pay its invoice, or wait for it to expire, before changing plans again.",
@@ -835,6 +847,13 @@ export async function billingRoutes(app: FastifyInstance) {
       // Leaving a plan: record it as held this period, before the change, so
       // moving back up inside the period grants only above it.
       if (!isUpgrade) await notePlanCreditPeak(userId, oldCredits)
+
+      // A change that is not a step down is a purchase: a locked account, or
+      // one linked to it, makes none for now (payment-guard/gate.ts). That
+      // includes a move between two prices of one plan (monthly to yearly),
+      // which Stripe invoices at once. A step down charges nothing and goes on.
+      const isStepDown = newCredits < oldCredits
+      if (!isStepDown && (await refuseLockedPurchase(userId, "upgrade", reply))) return reply
 
       // Upgrade: invoice the difference now, and let Stripe apply the new
       // price only once that invoice is paid. Downgrade: today's request,

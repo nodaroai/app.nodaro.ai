@@ -54,12 +54,14 @@ export async function rpcOrUnavailable<T>(fn: string, args: Record<string, unkno
 
 const funnelCache = new Map<string, { readonly at: number; readonly value: unknown }>()
 const sinceCache = new Map<string, { readonly until: number; readonly value: unknown }>()
+const sinceInFlight = new Map<string, Promise<unknown>>()
 let internalCache: { readonly at: number; readonly value: readonly string[] } | null = null
 
 /** For tests. */
 export function __clearFunnelCache(): void {
   funnelCache.clear()
   sinceCache.clear()
+  sinceInFlight.clear()
   internalCache = null
 }
 
@@ -89,16 +91,25 @@ export async function internalAccounts(): Promise<string[]> {
  * minutes. A side field: a read that throws answers null (logged as `what`,
  * tried again after a minute), never fails the funnel it sits beside.
  */
-export async function sinceOnce<T>(name: string, log: FastifyBaseLogger, what: string, read: () => Promise<T | null>): Promise<T | null> {
+export function sinceOnce<T>(name: string, log: FastifyBaseLogger, what: string, read: () => Promise<T | null>): Promise<T | null> {
   const hit = sinceCache.get(name)
-  if (hit && Date.now() < hit.until) return hit.value as T | null
-  try {
-    const value = await read()
-    sinceCache.set(name, { until: Date.now() + SINCE_CACHE_MS, value })
-    return value
-  } catch (err) {
-    log.warn({ err: err instanceof Error ? err.message : String(err) }, what)
-    sinceCache.set(name, { until: Date.now() + SINCE_RETRY_MS, value: null })
-    return null
-  }
+  if (hit && Date.now() < hit.until) return Promise.resolve(hit.value as T | null)
+  // Requests that arrive while the read is out share it: one read, and one warning if it fails.
+  const pending = sinceInFlight.get(name)
+  if (pending) return pending as Promise<T | null>
+  const reading = (async () => {
+    try {
+      const value = await read()
+      sinceCache.set(name, { until: Date.now() + SINCE_CACHE_MS, value })
+      return value
+    } catch (err) {
+      log.warn({ err: err instanceof Error ? err.message : String(err) }, what)
+      sinceCache.set(name, { until: Date.now() + SINCE_RETRY_MS, value: null })
+      return null
+    } finally {
+      sinceInFlight.delete(name)
+    }
+  })()
+  sinceInFlight.set(name, reading)
+  return reading
 }

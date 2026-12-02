@@ -50,8 +50,8 @@ function chain(result: Result) {
   return { self, calls }
 }
 
-const FIRST = { id: "u1", email: "first@example.com", display_name: "Pat", subscription_credits: 100, topup_credits: 2850 }
-const SECOND = { id: "u2", email: "second@example.com", display_name: null, subscription_credits: 0, topup_credits: 10 }
+const FIRST = { id: "u1", email: "first@example.com", full_name: "Pat", subscription_credits: 100, topup_credits: 2850 }
+const SECOND = { id: "u2", email: "second@example.com", full_name: null, subscription_credits: 0, topup_credits: 10 }
 
 const FROM = "2026-10-01T00:00:00.000Z"
 const TO = "2026-10-31T23:59:59.999Z"
@@ -262,6 +262,8 @@ describe("sendMonthlyStatements", () => {
     expect(stripeCustomerIdOf).toHaveBeenCalledWith("u1")
     expect(invoicesList).toHaveBeenCalledWith({ customer: "cus_1", status: "paid", created: { gte: Math.floor(Date.parse(FROM) / 1000) - 60 * 86_400 }, limit: 100 })
     // The opted-in people only, with an email; the month's completed payers, paged in a stable order; the person's own, personal payments.
+    // `full_name`: `profiles` has no `display_name`, and PostgREST refuses a read naming it.
+    expect(made.profiles![0]!.calls).toContainEqual(["select", ["id, email, full_name, subscription_credits, topup_credits"]])
     expect(made.profiles![0]!.calls).toContainEqual(["eq", ["monthly_statement_email", true]])
     expect(made.profiles![0]!.calls).toContainEqual(["not", ["email", "is", null]])
     const payers = made.transactions![0]!

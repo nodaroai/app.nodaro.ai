@@ -34,6 +34,7 @@ import type { BillingContext } from "../../lib/billing-context.js"
 import { config } from "../../lib/config.js"
 import { getStripe } from "./stripe-client.js"
 import { creditsForLoadUsd, LOAD_CURRENCY, MIN_LOAD_USD, MAX_LOAD_USD } from "./load-rate.js"
+import { purchaseLockOf } from "./payment-guard/linked-lock.js"
 
 /**
  * The account a successful reservation may auto-recharge, or null for none.
@@ -126,6 +127,8 @@ export async function attemptAutoRecharge(userId: string): Promise<void> {
     const balance = (p.subscription_credits ?? 0) + (p.topup_credits ?? 0)
     if (balance >= threshold) return
     if (amountUsd < MIN_LOAD_USD || amountUsd > MAX_LOAD_USD) return
+    // An account locked for buying charges nothing on its own either (payment-guard).
+    if (await purchaseLockOf(userId)) return
 
     // Atomic claim — loses cleanly on cooldown / daily cap / concurrent race.
     const { data: claim, error: claimError } = await supabase.rpc("claim_auto_recharge", {
