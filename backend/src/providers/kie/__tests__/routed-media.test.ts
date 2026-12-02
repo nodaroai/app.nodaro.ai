@@ -3,9 +3,11 @@ import { SINGLE_FILE_DEMUXERS } from "../../video/single-file-demuxers.js"
 import {
   AUDIO_DEMUXER_EXTENSIONS,
   ROUTED_AUDIO_FORMATS,
+  ROUTED_AUDIO_MAX_BYTES,
   ROUTED_IMAGE_FORMATS,
   ROUTED_VIDEO_MAX_BYTES,
   routedAdmissionLink,
+  routedAudioNeedsFit,
   routedFrameAdmissionLink,
   routedMediaBody,
   routedSendConverts,
@@ -66,13 +68,17 @@ describe("an alternate-route send's media formats", () => {
   })
 })
 
-/** Converters that record what they were asked and name each copy after its source; `sizes` gives a video's bytes (unknown otherwise). */
+/** Converters that record what they were asked and name each copy after its source; `sizes` gives a clip's bytes (unknown otherwise). */
 function recording(sizes: Readonly<Record<string, number>> = {}) {
   const images: Array<{ url: string; label: string; reencode: boolean }> = []
   const audio: Array<{ urls: readonly string[]; converted: string[] }> = []
   const videos: Array<{ url: string; label: string; maxBytes: number }> = []
+  const sized: string[] = []
   const convert: RoutedMediaConverters = {
-    videoSize: async (url) => sizes[url],
+    size: async (url) => {
+      sized.push(url)
+      return sizes[url]
+    },
     video: async (url, { label, maxBytes }) => {
       videos.push({ url, label, maxBytes })
       return `https://scratch.example/${label.replace(/\W+/g, "-")}.mp4`
@@ -86,7 +92,7 @@ function recording(sizes: Readonly<Record<string, number>> = {}) {
       return urls.map((u, i) => (converts(u) ? `https://scratch.example/audio-${i + 1}.mp3` : u))
     },
   }
-  return { images, audio, videos, convert }
+  return { images, audio, videos, sized, convert }
 }
 
 const REMAKE_MOV = "https://cdn.example/tmp/provider-input/job/muxed-1.mov"
@@ -162,10 +168,39 @@ describe("routedMediaBody: the routed body in the route's formats", () => {
     expect(routedVideoNeedsFit(undefined)).toBe(false)
   })
 
+  it("a reference audio clip larger than the route takes goes as an MP3 copy; every other clip goes as it is, and a clip at a refused link is converted without being sized", async () => {
+    const big = "https://cdn.example/voice-long.wav"
+    const fits = "https://cdn.example/line.mp3"
+    const atLimit = "https://cdn.example/at-limit.wav"
+    const unknown = "https://cdn.example/x/voice"
+    const m4a = "https://cdn.example/phone.m4a"
+    const { audio, sized, convert } = recording({ [big]: 26_000_000, [fits]: 900_000, [atLimit]: ROUTED_AUDIO_MAX_BYTES, [m4a]: 40_000_000 })
+    const body = { prompt: "speak", reference_audio_urls: [big, fits, atLimit, unknown, m4a] }
+    const sent = await routedMediaBody(body, convert)
+    expect(sent.reference_audio_urls).toEqual(["https://scratch.example/audio-1.mp3", fits, atLimit, unknown, "https://scratch.example/audio-5.mp3"])
+    expect(audio).toEqual([{ urls: body.reference_audio_urls, converted: [big, m4a] }])
+    expect([...sized].sort()).toEqual([atLimit, big, fits, unknown].sort())
+    expect(body.reference_audio_urls[0]).toBe(big)
+  })
+
+  it("reference audio within the route's limit asks for no conversion", async () => {
+    const { audio, convert } = recording({ "https://cdn.example/a.wav": 14_000_000 })
+    const body = { prompt: "speak", reference_audio_urls: ["https://cdn.example/a.wav"] }
+    expect(await routedMediaBody(body, convert)).toEqual(body)
+    expect(audio).toEqual([])
+  })
+
+  it("the route's audio limit is 15 MB (decimal, the smaller reading), and a size that cannot be told is left to the route", () => {
+    expect(ROUTED_AUDIO_MAX_BYTES).toBe(15_000_000)
+    expect(routedAudioNeedsFit(ROUTED_AUDIO_MAX_BYTES + 1)).toBe(true)
+    expect(routedAudioNeedsFit(ROUTED_AUDIO_MAX_BYTES)).toBe(false)
+    expect(routedAudioNeedsFit(undefined)).toBe(false)
+  })
+
   it("a conversion that fails fails the send, after every other conversion has settled", async () => {
     let audioSettled = false
     const convert: RoutedMediaConverters = {
-      videoSize: async () => undefined,
+      size: async () => undefined,
       video: async (url) => url,
       image: async () => { throw new Error("could not prepare the frame") },
       audio: async (urls) => { await new Promise((r) => setTimeout(r, 5)); audioSettled = true; return [...urls] },

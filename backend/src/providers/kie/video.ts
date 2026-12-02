@@ -2505,7 +2505,8 @@ const ROUTED_IMAGES: Set<string> = new Set(ROUTED_IMAGE_FORMATS)
  * format (an M4A voice, a WebP frame), and every reference video and
  * `output_format` exactly as the default send has them (a Video Remake MOV is
  * the clip it prepared) — except a reference video larger than the route
- * takes, encoded again within its limit. The default request — the
+ * takes, encoded again within its limit, and a reference audio clip larger
+ * than the route takes, sent as an MP3 copy of its whole length. The default request — the
  * legacy consult and a fallback — is never changed.
  */
 function takeRoute(run: RoutedVideoRun): Promise<ProviderResult | null> {
@@ -2521,12 +2522,14 @@ function takeRoute(run: RoutedVideoRun): Promise<ProviderResult | null> {
         reencode,
       }),
       // Audio was converted by its bytes on the default body where the model has a rule; a clip
-      // whose link names another format (an M4A voice, an MP3 at a `.m4a` link) goes as an MP3 copy.
+      // whose link names another format (an M4A voice, an MP3 at a `.m4a` link), or one larger than
+      // the route takes (a long WAV), goes as an MP3 copy of its whole length.
       audio: (urls, converts) => prepareReferenceAudioUrls(run.provider, urls, converts),
+      // The size of a reference video or audio clip, read to fit it to the route's limits.
+      // Loaded on a routed send only: the size probe reaches the store and the media client.
+      size: async (url) => (await import("../../lib/media-byte-size.js")).mediaByteSize(url),
       // A reference video larger than the route takes: encoded again within its limit, from the
       // clip's source when the default send already made a copy of it (one generation, not two).
-      // Loaded on a routed send only: the size probe reaches the store and the media client.
-      videoSize: async (url) => (await import("../../lib/media-byte-size.js")).mediaByteSize(url),
       video: (url, { label, maxBytes }) => reencodeReferenceVideo(referenceVideoSources?.get(url) ?? url, run.provider, label, maxBytes),
     }),
   })

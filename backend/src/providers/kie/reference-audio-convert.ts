@@ -38,8 +38,17 @@ const REFERENCE_AUDIO_DECODE_CAP_SEC = 60
 /** One conversion's encode limit. */
 const ENCODE_TIMEOUT_MS = 120_000
 
-/** The bitrate a converted clip is encoded at (the Lip Sync audio's own). */
-const MP3_BITRATE = "192k"
+/** The bitrate a converted clip is encoded at (the Lip Sync audio's own), in kbit/s. */
+const MP3_KBPS = 192
+const MP3_BITRATE = `${MP3_KBPS}k`
+
+/**
+ * The most bytes a converted clip can take: the longest the conversion decodes
+ * at its bitrate (container overhead aside). An alternate-route send converts
+ * a clip over the route's size limit to fit it, which holds only while this is
+ * well under that limit (`__tests__/routed-media.test.ts`).
+ */
+export const REFERENCE_AUDIO_CONVERTED_MAX_BYTES = (REFERENCE_AUDIO_DECODE_CAP_SEC * MP3_KBPS * 1000) / 8
 
 /** The ffmpeg arguments that encode the decoded PCM `pcmPath` into the MP3 `output`. */
 export function referenceAudioMp3Args(pcmPath: string, output: string): string[] {
@@ -72,8 +81,9 @@ export interface ReferenceAudioPrepareOptions {
    * clip in a format the model takes is still sent as an MP3 of our own when
    * its LINK names another format and the receiver judges the clip by its link
    * (an alternate-route send, for every model it carries: `routedSendConverts`
-   * in `routed-media.ts`). The model's length limits, when it has a rule, still
-   * hold.
+   * in `routed-media.ts`), or when the clip is larger than that receiver takes
+   * (`routedAudioNeedsFit`): the copy keeps the clip's whole length. The
+   * model's length limits, when it has a rule, still hold.
    */
   readonly convert?: boolean
 }
