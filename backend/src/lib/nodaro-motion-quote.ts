@@ -88,23 +88,32 @@ export function privacyCreditsOf(quote: unknown): number | undefined {
 /**
  * Why a quote is higher (`motionRoute`): the engine answers it only for a plain edit whose words ask a person in the
  * clip to move, look or feel differently, made the dearer way, each person in the clip kept by their own face.
- * `people` is how many are. Every other quote has none.
+ * `people` is how many are. Every other quote has none. `token` is the decision itself, sealed by the engine: a run
+ * is made this way only when it sends it back (`motionRoute: { token }` in its body); an engine from before it answers
+ * none.
  */
 export interface VideoRemakeMotionRoute {
   readonly routed: true
   readonly people: number
+  readonly token?: string
 }
+
+/** The longest `token` passed on: the engine's own bound. */
+export const MOTION_ROUTE_TOKEN_MAX_CHARS = 16_384
 
 /**
  * A quote's `motionRoute` when the engine says the run was routed (`routed: true`) and names how many people
- * (a whole number, at least 1); undefined otherwise. Built from those two fields only, so the answers the platform
- * rebuilds itself (MCP, `POST /v1/video-to-video`, `POST /v1/quote`) pass on nothing else the engine might put
- * beside them. The REST estimate itself is the engine's answer, sent on as it is.
+ * (a whole number, at least 1); undefined otherwise. Built from those fields only (and its `token`, when a string
+ * within its bound), so the answers the platform rebuilds itself (MCP, `POST /v1/video-to-video`, `POST /v1/quote`)
+ * pass on nothing else the engine might put beside them. The REST estimate itself is the engine's answer, sent on as
+ * it is.
  */
 export function motionRouteOf(quote: unknown): VideoRemakeMotionRoute | undefined {
   if (!isRec(quote) || !isRec(quote.motionRoute) || quote.motionRoute.routed !== true) return undefined
-  const people = quote.motionRoute.people
-  return Number.isInteger(people) && (people as number) >= 1 ? { routed: true, people: people as number } : undefined
+  const { people, token } = quote.motionRoute
+  if (!Number.isInteger(people) || (people as number) < 1) return undefined
+  const sealed = typeof token === "string" && token !== "" && token.length <= MOTION_ROUTE_TOKEN_MAX_CHARS ? { token } : {}
+  return { routed: true, people: people as number, ...sealed }
 }
 
 /** Who a routed run keeps by their own face, in words: "the person in the clip" or "each of the N people in the clip". */

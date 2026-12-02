@@ -224,6 +224,8 @@ export interface VideoRemakeInstructionRun {
   engine: NodaroMotionEngine
   resolution?: VideoRemakeDeliveredSize
   draft?: boolean
+  /** Added by `videoRemakeQuote` to the arguments it answers, when the quote is a motion change's. */
+  motion_route_token?: string
 }
 
 /**
@@ -267,7 +269,10 @@ export async function videoRemakeQuote(opts: Pick<RegisterCastSwapToolsOpts, "se
   if (answer.isError || !answer.structuredContent) return answer
   // The price sentence: the quote's text up to where it says what to do next.
   const summary = (answer.content[0]?.text ?? "").split(QUOTE_NEXT)[0]!.trim()
-  return { ...answer, structuredContent: { videoRemake: { quote: answer.structuredContent, arguments: run, summary } } }
+  // A quote made the motion-change way: the arguments that run it carry its decision.
+  const token = (answer.structuredContent.motionRoute as { token?: unknown } | undefined)?.token
+  const args = typeof token === "string" ? { ...run, motion_route_token: token } : run
+  return { ...answer, structuredContent: { videoRemake: { quote: answer.structuredContent, arguments: args, summary } } }
 }
 
 /** The engine's quote as it arrives (old or new key names, `nodaro-motion-quote.ts`). */
@@ -642,7 +647,7 @@ export function registerCastSwapTools({ server, session, fastify, quoteFor, vide
         style: z
           .enum(CAST_SWAP_STYLES)
           .optional()
-          .describe('"precise" (default) follows the clip exactly; "motion" follows the clip\'s movement and takes the looks from the photos, more freely than precise. Its price may differ: the quote shows it. An admin may force "motion" for the engine, which overrides this.'),
+          .describe('"precise" (default) follows the clip exactly; "motion" follows the clip\'s movement and takes the looks from the photos, more freely. The quote shows its price. An admin may force "motion".'),
         art_style: z
           .string()
           .min(1)
@@ -680,9 +685,11 @@ export function registerCastSwapTools({ server, session, fastify, quoteFor, vide
         quality: z
           .enum([...VIDEO_REMAKE_QUALITIES, "draft"])
           .optional()
-          .describe('How resolution is made: "economy" (default) one size below, then enlarged to it; "full" at the size itself, sharper, costs more. Quote each; where there is one way only, that way runs. "draft" (deprecated): a 480p draft.'),
+          .describe('How resolution is made: "economy" (default) one size below, then enlarged to it; "full" at the size itself, sharper, costs more. Quote each; with one way only, that way runs. "draft" (deprecated): a 480p draft.'),
         session_id: z.string().min(1).optional().describe("A generation session to file the result in."),
         confirm: z.boolean().optional().describe("true ONLY after the user accepted the quoted credits in this conversation."),
+        // Bounded by the engine (it opens nothing longer than its own limit); unlisted bounds keep the tool's size.
+        motion_route_token: z.string().optional().describe("Quote's motionRoute.token"),
         check_intent: checkIntentArg,
         intent: runIntentArg,
         client_request_id: clientRequestIdSchema.optional(),
@@ -999,6 +1006,10 @@ export function registerCastSwapTools({ server, session, fastify, quoteFor, vide
         // Why the price is higher, where the engine says the run was routed (each person kept by their own face).
         const motionRoute = motionRouteOf(quote)
         const routeSentence = motionRoute ? ` It costs more because ${motionRoutePeople(motionRoute)} is kept by their own face.` : ""
+        // The decision the run must carry to be made this way (an engine from before it answers none).
+        const routeRun = motionRoute?.token
+          ? ` When running it, also pass motion_route_token: ${JSON.stringify(motionRoute.token)} (this quote's motionRoute.token); without it the run is made the plain way, without the motion change, at a lower price.`
+          : ""
         const qualitySentence =
           made.quality === "economy"
             ? // A "full" asked for where only Economy can be had (4K on an engine choice that does not render 4K itself): said, never passed off as Full.
@@ -1023,7 +1034,7 @@ export function registerCastSwapTools({ server, session, fastify, quoteFor, vide
                   (plannedAnswer
                     ? "show them which image replaces whom, and once they accept call video_remake again with the returned `arguments` (the planned roles and post_prompt, no reference_image_urls, confirm: true)."
                     : "call video_remake again with the same arguments and confirm: true once they accept.")
-                }`,
+                }${routeRun}`,
             },
           ],
           // Built field by field: the engine's old key names never reach the agent.
@@ -1053,8 +1064,17 @@ export function registerCastSwapTools({ server, session, fastify, quoteFor, vide
       // The confirmed run with an image: its style is put into words first (no job, no charge), and a refusal
       // there is the tool's answer — nothing is held or started.
       // What the user did about a check_intent mismatch: on the run alone (the quote never sends it).
-      let payload: typeof body & { direction?: { style: string } | { customStyle: string }; intent?: NonNullable<typeof args.intent> } =
-        args.intent !== undefined ? { ...body, intent: args.intent } : body
+      // The quote's motion-route decision, sent back as the estimate answered it: a run is made the motion-change way
+      // only when it carries the decision of its own quote (the engine checks it is this request's).
+      let payload: typeof body & {
+        direction?: { style: string } | { customStyle: string }
+        intent?: NonNullable<typeof args.intent>
+        motionRoute?: { token: string }
+      } = {
+        ...body,
+        ...(args.intent !== undefined ? { intent: args.intent } : {}),
+        ...(args.motion_route_token ? { motionRoute: { token: args.motion_route_token } } : {}),
+      }
       let describedText: string | undefined
       if (customImage !== undefined) {
         const described = await mcpInject(fastify, session, {

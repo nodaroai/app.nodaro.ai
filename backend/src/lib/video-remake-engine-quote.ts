@@ -97,6 +97,8 @@ export interface VideoRemakeInstructionRun {
   engine: NodaroMotionEngine | VideoRemakeFlashEngine
   resolution?: VideoRemakeDeliveredSize
   draft?: boolean
+  /** The quote's motion-route decision (`motionRoute.token`), when it has one: the run is made as it was quoted. */
+  motionRoute?: { token: string }
 }
 
 /**
@@ -178,7 +180,10 @@ export interface VideoRemakeQuoteAnswer {
   }
 }
 
-export function videoRemakeQuoteAnswer(quote: VideoRemakeEngineQuote, run: VideoRemakeInstructionRun): VideoRemakeQuoteAnswer {
+export function videoRemakeQuoteAnswer(quote: VideoRemakeEngineQuote, asked: VideoRemakeInstructionRun): VideoRemakeQuoteAnswer {
+  // A quote made the motion-change way: the run carries its decision, so it is made as quoted.
+  const token = quote.motionRoute?.token
+  const run: VideoRemakeInstructionRun = token !== undefined ? { ...asked, motionRoute: { token } } : asked
   return {
     quoteOnly: true,
     message: `${quote.engineName} is a Video Remake engine: this is its price quote, and nothing was started. To run it, send videoRemake.run.body to POST ${VIDEO_REMAKE_RUN_ROUTE}.`,

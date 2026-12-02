@@ -492,6 +492,30 @@ export interface VideoRemakeParams {
    * `run()` only; one that is not this shape is dropped, never refused.
    */
   intent?: VideoRemakeRunIntent
+  /**
+   * On `run()`: the {@link VideoRemakeEstimate.motionRoute} of this
+   * request's own estimate, sent back as it was answered. A run whose quote
+   * was routed is made that way (and charged that price) only when it carries
+   * it: the server checks it was answered for this account, clip, preview
+   * window and typed text, within 24 hours. A run without it is never routed
+   * and is made the plain way, at the plain price. Never needed on
+   * `estimate()`.
+   *
+   * `false`, on `estimate()` and `run()` alike: never priced or made as a
+   * motion change, whatever the typed text asks.
+   */
+  motionRoute?: false | VideoRemakeMotionRouteDecision
+}
+
+/**
+ * A routed estimate's motion-route decision ({@link VideoRemakeEstimate.motionRoute}),
+ * sent back on the run: `token` is what is read; the rest is as answered.
+ */
+export interface VideoRemakeMotionRouteDecision {
+  routed?: true
+  people?: number
+  /** Opaque, sealed by the server; send it back unchanged. Absent from a server before it (nothing to send back). */
+  token?: string
 }
 
 /**
@@ -1096,8 +1120,13 @@ export interface VideoRemakeEstimate {
    * The first estimate of a request with no role and typed text usually takes
    * 10–30 seconds while it is read, and stays under a minute, whether or not
    * it ends up routed; asking again for the same request is quicker.
+   *
+   * `token` is the routing decision itself, sealed: send this `motionRoute`
+   * back on `run()` (see {@link VideoRemakeParams.motionRoute}), or the run is
+   * made the plain way. A server from before the token answers none, and
+   * routes its runs on its own.
    */
-  motionRoute?: { routed: true; people: number }
+  motionRoute?: { routed: true; people: number; token?: string }
 }
 
 /** `VideoRemakeEstimate.firstRemakeOffer` / `TrendEstimate.firstRemakeOffer`. */
