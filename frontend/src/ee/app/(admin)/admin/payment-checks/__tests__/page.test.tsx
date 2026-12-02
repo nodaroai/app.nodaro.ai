@@ -22,6 +22,7 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: v
 
 import { toast } from "sonner"
 import { __forgetLanguage } from "@/ee/components/admin/numbers/language"
+import type { UserJourney, UserJourneyResponse } from "@/ee/components/admin/journey/types"
 import type { AttemptView, GuardStep, LockView, PaymentChecks, PurchaseView } from "@/ee/lib/payment-checks-types"
 import AdminPaymentChecksPage from "../page"
 import { VOCABULARY } from "./fixtures"
@@ -40,7 +41,7 @@ const attempt = (over: Partial<AttemptView>): AttemptView => ({
 })
 const purchase = (over: Partial<PurchaseView>): PurchaseView => ({
   ref: "pi_1", userId: "u-1", email: "someone@example.com", accountCreatedAt: null, product: "plan", amountMinor: 1200, currency: "usd",
-  occurredAt: at(1, 14, 31), outcome: "paid", attempts: [], requestSteps: [], lock: null, stripeUrl: null, ...over,
+  occurredAt: at(1, 14, 31), outcome: "paid", attempts: [], requestSteps: [], lock: null, stripeUrl: null, arrival: null, ...over,
 })
 
 const LOCK_ID = "00000000-0000-4000-8000-00000000a001"
@@ -88,12 +89,22 @@ interface Reply {
 /** What GET …/payment-checks answers; a write changes it, as the server would. */
 let checks: PaymentChecks = body()
 let writes: Record<string, () => Reply> = {}
+/** What GET /v1/admin/users/:id/journey answers, by account; an account not here has no tracking yet. */
+let journeys: Record<string, UserJourneyResponse> = {}
+
+const JOURNEY = /^\/v1\/admin\/users\/([^/]+)\/journey$/
 
 const fetchMock = vi.fn(async (...call: [url: string, init?: RequestInit]) => {
   const [url, init] = call
   const path = new URL(url, "http://x").pathname
   const method = init?.method ?? "GET"
-  const reply: Reply | undefined = method === "GET" && path === CHECKS ? { body: { data: checks } } : writes[`${method} ${path}`]?.()
+  const journeyOf = method === "GET" ? JOURNEY.exec(path)?.[1] : undefined
+  const reply: Reply | undefined =
+    method === "GET" && path === CHECKS
+      ? { body: { data: checks } }
+      : journeyOf !== undefined
+        ? { body: journeys[decodeURIComponent(journeyOf)] ?? { unavailable: true } }
+        : writes[`${method} ${path}`]?.()
   if (!reply) throw new Error(`unexpected fetch: ${method} ${url}`)
   const status = reply.status ?? 200
   return { ok: status < 400, status, json: async () => reply.body } as unknown as Response
@@ -124,7 +135,11 @@ const list = () => screen.findByRole("region", { name: "Purchases" })
 const detail = () => screen.getByRole("region", { name: "Purchase details" })
 const row = async (email: string) => within(await list()).getByRole("button", { name: new RegExp(email.replace(".", "\\.")) })
 const part = (key: string) => detail().querySelector(`[data-k="${key}"]`)
-const answers = () => within(detail()).getAllByRole("listitem").map((li) => li.textContent)
+/** The answers to the rules' questions, as their list says them (the buyer's story has a list of its own). */
+const answers = () =>
+  within(within(detail()).getByRole("list", { name: "How this attempt fared against the rules" }))
+    .getAllByRole("listitem")
+    .map((li) => li.textContent)
 /** The answer said beside a question. */
 const answerOf = (question: string) => within(detail()).getByText(question).nextElementSibling
 const whyLocked = () => within(detail()).queryByText("Why it locked:")?.closest("p") ?? null
@@ -138,6 +153,7 @@ beforeEach(() => {
   __forgetLanguage("en")
   h.admin = true
   checks = body()
+  journeys = {}
   writes = {
     [`POST ${RELEASE}`]: () => {
       checks = body({ purchases: [{ ...LOCKED, lock: lock({ active: false, releasedAt: at(1, 15, 0) }) }, PAID, PAID_SECOND, REFUSED] })
@@ -629,6 +645,95 @@ describe("what an admin can do", () => {
   })
 })
 
+describe("who bought", () => {
+  const KZ = { country: "KZ", device: "desktop", channel: "organic-search", source: "google" } as const
+
+  /** Came from a Google search to the Spanish page, signed up, opened a payment page for Basic; came back the next day to the MCP page. */
+  const BUYER_JOURNEY: UserJourney = {
+    unavailable: false,
+    user: { id: BUYER, email: "newbuyer77@example.com", createdAt: at(1, 14, 29), firstTouch: null, lastTouch: null },
+    arrival: { channel: "organic-search", source: "google", medium: null, campaign: null, site: "nodaro.ai", landingPath: "/es", referrerHost: "google.com", clickIdKind: null, at: at(1, 14, 20) },
+    search: null,
+    estimatedQueries: null,
+    where: { country: "KZ", device: "desktop" },
+    timing: { visits: 2, firstVisitAt: at(1, 14, 20), signedUpAt: at(1, 14, 29), paidAt: null, signupAfterMs: null, paidAfterMs: null },
+    paid: null,
+    visits: [
+      {
+        id: "v1", startedAt: at(1, 14, 20), channel: "organic-search", source: "google", campaign: null, site: "nodaro.ai", landingPath: "/es", referrerHost: "google.com",
+        items: [
+          { kind: "page", at: at(1, 14, 20), site: "nodaro.ai", path: "/es", title: null },
+          { kind: "event", at: at(1, 14, 29), name: "signup", props: {} },
+          { kind: "event", at: at(1, 14, 30), name: "checkout_started", props: { variant: "Basic" } },
+        ],
+      },
+      { id: "v2", startedAt: at(2, 9, 0), channel: "direct", source: null, campaign: null, site: "nodaro.ai", landingPath: "/mcp", referrerHost: null, items: [] },
+    ],
+    truncated: false,
+  }
+
+  const story = () => within(detail()).findByRole("region", { name: "Who bought, and how they got here" })
+  const fact = (region: HTMLElement, label: string) => within(region).getByText(label).nextElementSibling?.textContent
+
+  it("each purchase in the list says where its buyer came from: the country, the way in, the device", async () => {
+    checks = body({ purchases: [{ ...LOCKED, arrival: KZ }, PAID, PAID_SECOND, REFUSED] })
+    renderPage()
+    expect((await row("newbuyer77@example.com")).textContent).toContain("Kazakhstan · Google search · Computer")
+    // A buyer with no tracked visit has no such line.
+    expect((await row("maya@example.com")).textContent).toBe("maya@example.comPaidCredits · $10.00 · 1 Dec 2026, 13:05")
+  })
+
+  it("the purchase picked tells where they came from and what they did before paying, in order", async () => {
+    journeys = { [BUYER]: BUYER_JOURNEY }
+    renderPage()
+    await list()
+    const region = await story()
+    await within(region).findByText("Kazakhstan")
+    expect(fact(region, "Country")).toBe("Kazakhstan")
+    expect(fact(region, "Device")).toBe("Computer")
+    expect(fact(region, "Came through")).toBe("Google search")
+    expect(fact(region, "First page")).toBe("nodaro.ai/es (Spanish)")
+    expect(fact(region, "Before buying")).toBe("1 visit, 1 page · first visit 11 minutes before buying")
+    expect(fact(region, "After buying")).toBe("Came back once: 2 Dec 2026, 09:00 (/mcp)")
+    const steps = within(within(region).getByRole("list", { name: "What they did, in order" })).getAllByRole("listitem")
+    expect(steps.map((li) => li.textContent)).toEqual([
+      "14:20First visit · Google search · nodaro.ai/es · 1 page",
+      "14:29Signed up",
+      "14:30Opened a payment page for Basic",
+    ])
+    expect(within(region).getByRole("link", { name: "The full journey on the account's page" })).toHaveAttribute("href", `/admin/users/${BUYER}`)
+    expect(within(region).getByRole("link", { name: "Watch the recordings of the visits (Clarity)" })).toHaveAttribute("target", "_blank")
+    // The rules' own answers are still their own list.
+    expect(answers()).toEqual(["Is the account held?No", "Does rule one match?No", "Did it settle?No", "Does rule two match?Yes"])
+  })
+
+  it("says it in Hebrew too", async () => {
+    __forgetLanguage("he")
+    journeys = { [BUYER]: BUYER_JOURNEY }
+    renderPage()
+    const hebrew = await screen.findByRole("region", { name: "פרטי הרכישה" })
+    const region = await within(hebrew).findByRole("region", { name: "מי קנה, ואיך הגיע" })
+    await within(region).findByText("קזחסטן")
+    expect(fact(region, "מכשיר")).toBe("מחשב")
+    expect(fact(region, "הגיע דרך")).toBe("חיפוש בגוגל")
+    expect(fact(region, "דף הכניסה")).toBe("nodaro.ai/es (ספרדית)")
+    expect(fact(region, "לפני הקנייה")).toBe("ביקור אחד, דף אחד · ביקור ראשון 11 דקות לפני הקנייה")
+    const steps = within(within(region).getByRole("list", { name: "מה עשה, לפי הסדר" })).getAllByRole("listitem")
+    expect(steps.map((li) => li.textContent)).toEqual(["14:20ביקור ראשון · חיפוש בגוגל · nodaro.ai/es · דף אחד", "14:29נרשם", "14:30פתח דף תשלום ל־Basic"])
+  })
+
+  it("says so when no visit of the buyer was tracked, and when visits are not tracked at all", async () => {
+    journeys = { [BUYER]: { ...BUYER_JOURNEY, arrival: null, where: null, visits: [] } }
+    renderPage()
+    await list()
+    expect(await within(await story()).findByText(/No visit of this buyer was tracked/)).toBeInTheDocument()
+
+    const user = userEvent.setup()
+    await user.click(await row("maya@example.com"))
+    expect(await within(await story()).findByText("Visits are not tracked on this database yet.")).toBeInTheDocument()
+  })
+})
+
 describe("Hebrew and English", () => {
   it("opens in the language chosen, and the toggle turns the whole page, the policy's words included", async () => {
     const user = userEvent.setup()
@@ -640,7 +745,8 @@ describe("Hebrew and English", () => {
     expect(page).toHaveAttribute("lang", "he")
     const hebrew = await screen.findByRole("region", { name: "פרטי הרכישה" })
     expect(within(hebrew).getByText("החשבון ננעל.")).toBeInTheDocument()
-    expect(within(hebrew).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["החשבון מוחזק?לא", "כלל אחד מתאים?לא", "זה הוסדר?לא", "כלל שתיים מתאים?כן"])
+    const hebrewAnswers = within(within(hebrew).getByRole("list", { name: "איך הניסיון עמד בכללים" })).getAllByRole("listitem")
+    expect(hebrewAnswers.map((li) => li.textContent)).toEqual(["החשבון מוחזק?לא", "כלל אחד מתאים?לא", "זה הוסדר?לא", "כלל שתיים מתאים?כן"])
     expect(within(hebrew).getByRole("button", { name: /כלל שתיים התאים/ })).toHaveAttribute("aria-pressed", "true")
     expect(within(within(hebrew).getByRole("img")).getByText("כלל אחד?")).toBeInTheDocument()
     // The email stays left to right inside the right-to-left page.

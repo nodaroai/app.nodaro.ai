@@ -65,6 +65,15 @@ export interface LockView {
   readonly active: boolean
 }
 
+/** Where a buyer first came from: their first tracked visit (backend/src/ee/journey/first-visits.ts). */
+export interface BuyerArrival {
+  /** Two letters (ISO 3166); null when unknown. */
+  readonly country: string | null
+  readonly device: string | null
+  readonly channel: string
+  readonly source: string | null
+}
+
 export interface PurchaseView {
   readonly ref: string
   readonly userId: string
@@ -82,6 +91,8 @@ export interface PurchaseView {
   readonly lock: LockView | null
   /** The payment's page in the Stripe dashboard; null for a request that never reached a payment. */
   readonly stripeUrl: string | null
+  /** Where the buyer first came from; null when no visit of theirs was tracked, or it could not be read. */
+  readonly arrival: BuyerArrival | null
 }
 
 export type PurchaseCounts = Readonly<Record<OutcomeFilter, number>>

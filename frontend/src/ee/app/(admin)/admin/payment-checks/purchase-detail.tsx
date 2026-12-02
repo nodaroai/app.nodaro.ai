@@ -7,6 +7,7 @@ import { AskFirst } from "@/ee/components/admin/numbers/parts"
 import { useBlockUser } from "@/ee/hooks/queries/use-admin-access"
 import { PaymentChecksError, useRefreshPaymentChecks, useReleasePurchaseLock } from "@/ee/hooks/queries/use-admin-payment-checks"
 import type { AttemptView, ChartNodeKind, GuardOutcome, GuardStep, LockView, PolicyVocabulary, PurchaseView } from "@/ee/lib/payment-checks-types"
+import { BuyerStory } from "./buyer-story"
 import { BLOCK_REASON, DETAIL, LOCK, NO_POLICY, SAID, answerWords, chartWords, verdictWords } from "./copy"
 import { TEXT_TONES, accountAgeWords, attemptVerdict, cardWords, decidingAttempt, whenWords, type Tone } from "./format"
 import { GuardFlowchart } from "./guard-flowchart"
@@ -103,7 +104,7 @@ function StepAnswers({
           </span>
         )}
       </div>
-      <ol>
+      <ol aria-label={say(DETAIL.how)}>
         {steps.map((step) => (
           <li key={step.question} className="flex items-baseline justify-between gap-4 border-b py-2 text-sm">
             <span>{say(questionWords(step.question, vocabulary))}</span>
@@ -262,6 +263,8 @@ export function PurchaseDetail({ purchase, vocabulary }: { readonly purchase: Pu
         </div>
         <StatusChip purchase={purchase} large />
       </div>
+
+      <BuyerStory purchase={purchase} />
 
       {purchase.attempts.length > 0 ? (
         <AttemptPills attempts={purchase.attempts} picked={picked} onPick={setChosen} vocabulary={vocabulary} />

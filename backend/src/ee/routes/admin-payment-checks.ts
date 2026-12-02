@@ -1,4 +1,4 @@
-import type { FastifyInstance } from "fastify"
+import type { FastifyBaseLogger, FastifyInstance } from "fastify"
 import { z } from "zod"
 import { supabase } from "../../lib/supabase.js"
 import { getRuntimeEnv } from "../../lib/runtime-env.js"
@@ -10,11 +10,14 @@ import { recordAdminAction } from "../lib/admin-actions.js"
 import {
   PURCHASE_OUTCOMES,
   buildPurchases,
+  buyersOf,
   filterPurchases,
+  withArrivals,
   type AccountRecord,
   type CheckRecord,
   type LockRecord,
 } from "../billing/payment-guard/admin-view.js"
+import { firstVisitsOf, type FirstVisit } from "../journey/first-visits.js"
 import { releaseLock } from "../billing/payment-guard/store.js"
 import { purchasePolicy, type PolicyVocabulary } from "../billing/payment-guard/policy.js"
 
@@ -123,12 +126,24 @@ async function locksOf(lockIds: readonly string[]): Promise<Map<string, LockReco
   return locks
 }
 
+/** Where the buyers first came from; none when the visits cannot be read, which never fails the list. */
+async function arrivalsOf(userIds: readonly string[], log: FastifyBaseLogger): Promise<ReadonlyMap<string, FirstVisit>> {
+  try {
+    return await firstVisitsOf(userIds)
+  } catch (err) {
+    log.warn({ err }, "[payment-checks] where the buyers came from could not be read; the list goes without it")
+    return new Map()
+  }
+}
+
 export async function adminPaymentChecksRoutes(app: FastifyInstance) {
   /**
    * GET /v1/admin/payment-checks — the purchases of a period, newest first.
    * `from` / `to` bound when the checks happened; `q` is part of an email or
    * the start of an amount; `outcome` narrows to one. `counts` are the
-   * search's matches by outcome, before `outcome` narrows them.
+   * search's matches by outcome, before `outcome` narrows them. Each purchase
+   * carries `arrival`: its buyer's first tracked visit (country, device,
+   * channel, source), or null.
    */
   app.get("/v1/admin/payment-checks", { preHandler: requireAdmin }, async (req, reply) => {
     const parsed = listQuery.safeParse(req.query ?? {})
@@ -147,7 +162,10 @@ export async function adminPaymentChecksRoutes(app: FastifyInstance) {
         locksOf([...new Set(checks.map((c) => c.lock_id).filter((id): id is string => id !== null))]),
       ])
       const found = filterPurchases(buildPurchases(checks, accounts, locks), { q, outcome })
-      return { data: { ready: true, purchases: found.purchases, counts: found.counts, truncated: all.length > LIST_LIMIT, vocabulary: vocabularyNow() } }
+      const arrivals = await arrivalsOf(buyersOf(found.purchases), req.log)
+      return {
+        data: { ready: true, purchases: withArrivals(found.purchases, arrivals), counts: found.counts, truncated: all.length > LIST_LIMIT, vocabulary: vocabularyNow() },
+      }
     } catch (err) {
       return sendInternalError(reply, req, err, "Failed to list the payment checks")
     }
