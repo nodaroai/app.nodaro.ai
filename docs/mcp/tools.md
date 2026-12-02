@@ -2225,8 +2225,18 @@ another person's app answers `App "<slug>" not found.`, as an unknown slug does.
 
 **Input:** `{ slug: string }`
 
-**Output:** `{ slug, name, description, inputs }`, where each entry of `inputs`
+**Output:** `{ slug, name, description, inputs, left_out_choices? }`, where each entry of `inputs`
 is `{ key, label, type, required, options?, min?, max?, step?, description? }`.
+`left_out_choices` is present only when the app was published without some of
+its choices because a video model's route refused them (for example Auto length
+on a model whose route takes only set lengths). Each entry is
+`{ inputs, reason }`: `inputs` names input keys and the values that, set
+together, make a refused choice (an input it does not name can hold any value),
+and `reason` is the route's refusal reason, e.g.
+`{ "inputs": { "video_model": "…", "video_length": -1 }, "reason": "size_or_length" }`.
+`run_app` and `retry_app_run` refuse a run that sets all of them with
+`route_cannot_take_request`; pick other values. The app's own screens do not
+offer them.
 `type` is one of `image`, `video`, `audio`, `text`, `select`, `number`,
 `boolean`, `list`, `color`. An exposed slider (a Text to Speech **Stability**,
 an LLM **Temperature**, a **Duration**, a Lottie number slot, …) is

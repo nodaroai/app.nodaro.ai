@@ -33,10 +33,21 @@ vi.mock("@/lib/private-plugins/load.js", () => ({
 }))
 vi.mock("@/lib/canvas-result-ids.js", () => ({ resolveCanvasResultIds: async (nodes: unknown) => nodes }))
 // The listing the publish path stores: here a fixed figure per graph, so the columns are the arithmetic under test.
-const listing = vi.hoisted(() => ({ value: { preview: 120, final: 0, previewPerMinute: 0, finalPerMinute: 0 } as Record<string, number>, unpricedSlugs: new Set<string>(), ugcFailSlugs: new Set<string>() }))
+const listing = vi.hoisted(() => ({ value: { preview: 120, final: 0, previewPerMinute: 0, finalPerMinute: 0 } as Record<string, number>, unpricedSlugs: new Set<string>(), ugcFailSlugs: new Set<string>(), routeRefusesSlugs: new Set<string>() }))
+// A choice the route refuses (Auto length on one model): an app's listing leaves it out and returns it.
+const LEFT_OUT = vi.hoisted(() => ({
+  fields: [{ nodeId: "gv", field: "duration", values: [-1, 5], model: false }],
+  choices: [{ values: [-1], reason: "size_or_length", identifier: "m:auto" }],
+}))
 vi.mock("@/ee/billing/credits.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/ee/billing/credits.js")>()),
-  estimateWorkflowListingCredits: vi.fn(async (nodes: Array<{ data?: { slug?: string } }>) => {
+  estimateWorkflowListingCredits: vi.fn(async (nodes: Array<{ data?: { slug?: string } }>, _edges: unknown, options?: { leaveOutRefusedChoices?: boolean }) => {
+    if (nodes.some((n) => n.data?.slug && listing.routeRefusesSlugs.has(n.data.slug))) {
+      if (!options?.leaveOutRefusedChoices) {
+        throw Object.assign(new Error("refused"), { name: "RouteCannotTakeRequestError", code: "route_cannot_take_request", reason: "size_or_length", priceId: "m:auto" })
+      }
+      return { ...listing.value, ceiling: { ...listing.value, preview: listing.value.preview + 10 }, leftOutChoices: LEFT_OUT }
+    }
     if (nodes.some((n) => n.data?.slug && listing.unpricedSlugs.has(n.data.slug))) {
       throw Object.assign(new Error("unpriced"), { name: "LlmUnpricedModelError", code: "llm_model_unpriced", modelId: "claude-opus-5.5" })
     }
@@ -118,6 +129,7 @@ beforeEach(() => {
   plugins.calls = 0
   listing.value = { preview: 120, final: 0, previewPerMinute: 0, finalPerMinute: 0 }
   listing.unpricedSlugs.clear()
+  listing.routeRefusesSlugs.clear()
 })
 
 describe("backfill-llm-listing-prices — pure parts", () => {
@@ -278,6 +290,26 @@ describe("backfill-llm-listing-prices — the run", () => {
     expect(warn.mock.calls.flat().join(" ")).toContain("ugc-bad · published_apps · SKIPPED: ugc_listing_unpriced")
     warn.mockRestore()
     listing.ugcFailSlugs.clear()
+  })
+
+  it("an app's choice the route refuses is stored in its settings as left out, as its publish would; a component is skipped", async () => {
+    listing.routeRefusesSlugs.add("auto")
+    const nodes = [{ id: "c", type: "llm-chat", data: { llmModel: "claude-opus-5.5", slug: "auto" } }]
+    const APP = { ...LLM_APP, id: "app-auto", slug: "auto-app", snapshot_nodes: nodes, snapshot_settings: { presentationSettings: {} } }
+    const COMPONENT = { ...APP, id: "comp-auto", slug: "auto-comp", publish_type: "component" }
+    tableReads({ published_apps: [APP, COMPONENT] })
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    const r = await runLlmListingBackfill({ apply: true, includeTemplates: false, allowRollback: false, report })
+    expect(r).toMatchObject({ ok: true, skipped: 1 })
+    expect(db.updates).toEqual([
+      { table: "published_apps", id: "app-auto", values: expect.objectContaining({ snapshot_settings: { presentationSettings: {}, leftOutChoices: LEFT_OUT } }) },
+    ])
+    // Stored already: a second run writes the settings no more.
+    db.updates = []
+    tableReads({ published_apps: [{ ...APP, snapshot_settings: { presentationSettings: {}, leftOutChoices: LEFT_OUT }, base_estimated_credits: 120, estimated_credits: 120 }] })
+    await runLlmListingBackfill({ apply: true, includeTemplates: false, allowRollback: false, report })
+    expect(db.updates.every((u) => !("snapshot_settings" in u.values))).toBe(true)
+    warn.mockRestore()
   })
 
   it("refuses when no private plugin loads — the UGC estimate and the plugin-priced ids would price as 0", async () => {

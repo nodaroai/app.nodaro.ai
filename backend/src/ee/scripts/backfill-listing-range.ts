@@ -20,6 +20,14 @@
  * `max_estimated_per_minute_credits`, unmarked. Only rows whose values differ —
  * a second run prints every row as `=` and writes nothing.
  *
+ * LEFT-OUT CHOICES. An app's choice its model's video route refuses is left out
+ * of the "up to" and stored in the version's `snapshot_settings`
+ * (`leftOutChoices`), exactly as a publish does (`@nodaro/render-rules`
+ * `app-left-out-choices.ts`), so every run of the version that makes it is
+ * refused; the set is written only when it differs from the stored one. A
+ * component's or template's refused choice, and refused saved settings, still
+ * skip the row (a publish refuses those).
+ *
  * NEVER run against the shared database by hand: it runs after migration 517
  * has applied (it refuses otherwise), from an admin shell or CI with the
  * production configuration.
@@ -48,6 +56,7 @@ import { estimateWorkflowListingCredits, type EstimateEdge, type EstimateNode, t
 import { usecaseViewerForEveryone } from "../../lib/use-case/inner-availability.js"
 import { loadAvailabilityOverridesForScript } from "../../lib/availability-override.js"
 import { listingRefusalSkip } from "../../lib/listing-refusal.js"
+import { leftOutChoicesWrite, type LeftOutChoices } from "@nodaro/render-rules"
 
 // ---------------------------------------------------------------------------
 // Pure parts (tested in __tests__/backfill-listing-range.test.ts)
@@ -89,6 +98,21 @@ export async function unpricedSkip<T>(price: () => Promise<T>): Promise<{ value:
 /** The columns to write, or null when the row already holds them (idempotence). */
 export function planRangeWrite(stored: Readonly<Record<string, unknown>>, next: Columns): Columns | null {
   return Object.entries(next).every(([k, v]) => stored[k] === v) ? null : next
+}
+
+/**
+ * An app row's whole write: its "up to" columns where they differ, and its `snapshot_settings` with the
+ * choices the listing left out stored as a publish stores them, where the set differs. Null when neither does.
+ */
+export function planAppRangeWrite(
+  stored: Readonly<Record<string, unknown>>,
+  next: Columns,
+  leftOut: LeftOutChoices | null,
+): Record<string, unknown> | null {
+  const columns = planRangeWrite(stored, next)
+  const settings = leftOutChoicesWrite(stored.snapshot_settings as Record<string, unknown> | null | undefined, leftOut)
+  if (!columns && !settings) return null
+  return { ...(columns ?? {}), ...(settings ? { snapshot_settings: settings } : {}) }
 }
 
 export interface RangeBackfillOptions {
@@ -139,7 +163,7 @@ async function readAll(table: "published_apps" | "workflow_templates", columns: 
   }
 }
 
-async function ceilingOf(row: ListingRow, publishType: ListingPublishType): Promise<AppListingSplit> {
+async function ceilingOf(row: ListingRow, publishType: ListingPublishType): Promise<{ ceiling: AppListingSplit; leftOut: LeftOutChoices | null }> {
   const settings = (row.snapshot_settings ?? {}) as Record<string, unknown>
   const raw = Array.isArray(row.snapshot_nodes) ? (row.snapshot_nodes as EstimateNode[]) : []
   // The publish path, exactly: the snapshot's saved result ids resolved first.
@@ -153,8 +177,10 @@ async function ceilingOf(row: ListingRow, publishType: ListingPublishType): Prom
     snapshotSettings: settings,
     // As a republish prices it: a general user's run (decided 2026-10-20).
     ...usecaseViewerForEveryone(nodes),
+    // As an app's publish: a choice the route refuses is left out and stored, not a refusal of the row.
+    leaveOutRefusedChoices: publishType === "app",
   })
-  return listing.ceiling ?? listing
+  return { ceiling: listing.ceiling ?? listing, leftOut: listing.leftOutChoices ?? null }
 }
 
 export async function runRangeBackfill(opts: RangeBackfillOptions): Promise<{ ok: boolean; written: number; rows: number }> {
@@ -169,7 +195,7 @@ export async function runRangeBackfill(opts: RangeBackfillOptions): Promise<{ ok
     return { ok: false, written: 0, rows: 0 }
   }
   console.log(`[range-backfill] mode=${opts.apply ? "APPLY" : "dry run"} templates=${opts.includeTemplates ? "yes" : "no"}`)
-  const report: Array<{ table: string; slug: string; before: Record<string, unknown>; after: Columns | null; changed: boolean; skipped?: string }> = []
+  const report: Array<{ table: string; slug: string; before: Record<string, unknown>; after: Columns | null; changed: boolean; skipped?: string; leftOutChoices?: number }> = []
   let written = 0
 
   const apps = await readAll(
@@ -186,10 +212,11 @@ export async function runRangeBackfill(opts: RangeBackfillOptions): Promise<{ ok
       console.warn(`${row.slug} · ${publishType} · SKIPPED (${priced.skipped}) — left as stored`)
       continue
     }
-    const after = appMaxColumns(row as never, priced.value)
-    const write = planRangeWrite(row, after)
-    report.push({ table: "published_apps", slug: row.slug, before, after, changed: write !== null })
-    console.log(`${row.slug} · ${publishType} · up to ${String(before.max_estimated_credits)} ${write ? "→" : "="} ${after.max_estimated_credits}`)
+    const after = appMaxColumns(row as never, priced.value.ceiling)
+    const write = planAppRangeWrite(row, after, priced.value.leftOut)
+    const leftOutCount = priced.value.leftOut?.choices.length ?? 0
+    report.push({ table: "published_apps", slug: row.slug, before, after, changed: write !== null, ...(leftOutCount > 0 ? { leftOutChoices: leftOutCount } : {}) })
+    console.log(`${row.slug} · ${publishType} · up to ${String(before.max_estimated_credits)} ${write ? "→" : "="} ${after.max_estimated_credits}${leftOutCount > 0 ? ` · ${leftOutCount} choice(s) left out` : ""}${write?.snapshot_settings ? " · settings written" : ""}`)
     if (write && opts.apply) {
       const { error } = await supabase.from("published_apps").update(write).eq("id", row.id)
       if (error) throw new Error(`published_apps ${row.slug}: ${error.message}`)
@@ -211,7 +238,7 @@ export async function runRangeBackfill(opts: RangeBackfillOptions): Promise<{ ok
         console.warn(`${row.slug} · template · SKIPPED (${priced.skipped}) — left as stored`)
         continue
       }
-      const after = templateMaxColumns(priced.value)
+      const after = templateMaxColumns(priced.value.ceiling)
       const write = planRangeWrite(row, after)
       report.push({ table: "workflow_templates", slug: row.slug, before, after, changed: write !== null })
       console.log(`${row.slug} · template · up to ${String(before.max_estimated_credits)} ${write ? "→" : "="} ${after.max_estimated_credits}`)
@@ -225,7 +252,7 @@ export async function runRangeBackfill(opts: RangeBackfillOptions): Promise<{ ok
 
   const changed = report.filter((r) => r.changed).length
   const skipped = report.filter((r) => r.skipped !== undefined).length
-  if (skipped > 0) console.warn(`[range-backfill] ${skipped} row(s) skipped: a metered LLM model with no price (llm_model_unpriced), or a UGC video whose estimate failed (ugc_listing_unpriced)`)
+  if (skipped > 0) console.warn(`[range-backfill] ${skipped} row(s) skipped: a metered LLM model with no price (llm_model_unpriced), a UGC video whose estimate failed (ugc_listing_unpriced), or a route refusal a publish would refuse too (route_cannot_take_request: the saved settings, or a component's or template's choice)`)
   console.log(`[range-backfill] ${report.length} row(s), ${changed} differ${opts.apply ? `, ${written} written` : " (dry run — nothing written)"}`)
   writeFileSync(opts.report, JSON.stringify({ generatedAt: new Date().toISOString(), apply: opts.apply, rows: report }, null, 2))
   console.log(`[range-backfill] report: ${opts.report}`)
