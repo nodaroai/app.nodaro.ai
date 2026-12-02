@@ -85,7 +85,7 @@ describe("making a week", () => {
     facts: vi.fn(async (_now: number, _deps: { moneyAt: number | null }) => facts({ customers: [customer("a")] })),
     week: vi.fn(async (range: { week: string }) => (range.week === "2026-11-16" ? week() : weekEarlier())),
     aha: async () => "second-day" as const,
-    freeCredits: async () => new Map<string, number>(),
+    freeCredits: async () => ({ amounts: new Map<string, number>(), firstAt: new Map<string, string>() }),
     write: vi.fn(async () => ({ words, writtenBy: "a-model", refused: ["en mainTitle: no"] })),
     save: vi.fn(async (_s: { data: { week: string; refused: readonly string[]; findings: readonly { kind: string }[]; checks: readonly { name: string }[] } }) => 0),
     there: vi.fn(async (_ids: readonly string[]) => new Set<string>()),

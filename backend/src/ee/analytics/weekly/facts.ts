@@ -1,5 +1,7 @@
 import { supabase } from "../../../lib/supabase.js"
+import { stepsSinceOf } from "../../journey/account-funnel.js"
 import type { FunnelRpcAnswer } from "../../journey/funnel.js"
+import { buildSiteStepsView, siteStepSumsOf } from "../../journey/site-steps-view.js"
 import type { ClarityRow } from "../clarity.js"
 import { dayNumber, dayOf } from "../facts/types.js"
 import type { Risk } from "../models/health.js"
@@ -35,8 +37,18 @@ export interface Checkout {
   readonly at: string
 }
 
+/** A number counted only from some day on: `from` is that day (YYYY-MM-DD) when it fell inside the week, else null. */
+export interface CountedFrom<T> {
+  readonly value: T
+  readonly from: string | null
+}
+
 export interface WeekFacts {
   readonly range: WeekRange
+  /** Signed-out visitor-days on production's sites, counted without cookies; null where the week was not counted at all. */
+  readonly siteVisits: CountedFrom<number> | null
+  /** The accounts that opened the pricing page in the week; null where that was not recorded yet. */
+  readonly pricingOpened: CountedFrom<readonly string[]> | null
   readonly visits: ReadonlyMap<string, WeekVisits>
   readonly streaks: readonly Streak[]
   /** Who opened a checkout and had not paid by `paidUntil`. */
@@ -147,10 +159,64 @@ async function readRisks(day: string): Promise<ReadonlyMap<string, Risk | null> 
   return rows.length === 0 ? null : new Map(rows.map((r) => [String(r.user_id), (r.risk as Risk | null) ?? null]))
 }
 
+/**
+ * The admin Funnel page's visitor count for the week's UTC days, production
+ * only: one visitor on three days is three. Null where the counter had not
+ * started by the week's last day, or it could not be read.
+ */
+async function readSiteVisits(range: WeekRange): Promise<CountedFrom<number> | null> {
+  const lastDay = dayOf(dayNumber(range.to.slice(0, 10)) - 1)
+  const [sums, firsts] = await Promise.all([
+    supabase.rpc("site_step_sums", { p_env: "production", p_from: range.week, p_to: lastDay }),
+    supabase.rpc("site_step_first_days", { p_env: "production" }),
+  ])
+  if (sums.error) {
+    console.warn(`[weekly] the visitor counts could not be read: ${sums.error.message}`)
+    return null
+  }
+  const first = firsts.error ? undefined : (firsts.data as Record<string, unknown> | null)?.visit
+  const view = buildSiteStepsView({
+    sums: siteStepSumsOf(sums.data),
+    runs: [],
+    fromDay: range.week,
+    toDay: lastDay,
+    firstDays: first === undefined ? null : { visit: typeof first === "string" ? first : null },
+    consentedVisitorDays: null,
+  })
+  const { coverage, countedFrom } = view.markCoverage.visit
+  if (coverage === "whole") return { value: view.visitors, from: null }
+  if (coverage === "since") return { value: view.visitors, from: countedFrom }
+  return null
+}
+
+/** Who opened the pricing page in the week, from the journey; null where that step was not recorded yet by the week's end, or could not be read. */
+async function readPricingOpened(range: WeekRange): Promise<CountedFrom<readonly string[]> | null> {
+  try {
+    const { data, error } = await supabase.rpc("funnel_steps_since", {})
+    if (error) throw new Error(error.message)
+    const since = stepsSinceOf(data).pricing_opened
+    if (since === null || since >= range.to) return null
+    const rows = await readAll({
+      source: "journey_events",
+      select: "at,id,user_id",
+      order: ["at", "id"],
+      since: range.from,
+      until: range.to,
+      only: { column: "name", values: ["pricing_opened"] },
+    })
+    const users = [...new Set(rows.map((r) => r.user_id).filter((id): id is string => typeof id === "string"))]
+    return { value: users, from: since > range.from ? since.slice(0, 10) : null }
+  } catch (err) {
+    console.warn(`[weekly] who opened the pricing could not be read: ${err instanceof Error ? err.message : String(err)}`)
+    return null
+  }
+}
+
 /** `paidUntil`: somebody who paid by then did not leave a checkout unpaid. */
 export async function readWeek(range: WeekRange, paidUntil: string): Promise<WeekFacts> {
-  const [visits, streaks, checkouts, funnel, sessions, clarity, risksBefore] = await Promise.all([
+  const [visits, streaks, checkouts, funnel, sessions, clarity, risksBefore, siteVisits, pricingOpened] = await Promise.all([
     readVisits(range), readStreaks(range), readCheckouts(range, paidUntil), readFunnel(range), countSessions(range), readClarity(range), readRisks(range.week),
+    readSiteVisits(range), readPricingOpened(range),
   ])
-  return { range, visits, streaks, checkouts, funnel, sessions, clarity, risksBefore }
+  return { range, siteVisits, pricingOpened, visits, streaks, checkouts, funnel, sessions, clarity, risksBefore }
 }

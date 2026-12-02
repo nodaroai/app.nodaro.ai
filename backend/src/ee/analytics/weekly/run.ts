@@ -40,19 +40,29 @@ export const isLate = (week: string, now: number): boolean => now - Date.parse(w
 
 const makingKey = (): string => `analytics:${getRuntimeEnv()}:weekly`
 
-/** What each account was given when it signed up, in today's credits. */
-async function readFreeCredits(): Promise<ReadonlyMap<string, number>> {
+export interface FreeCredits {
+  /** What each account was given when it signed up, in today's credits. */
+  readonly amounts: ReadonlyMap<string, number>
+  /** When each account's first free credits landed. */
+  readonly firstAt: ReadonlyMap<string, string>
+}
+
+async function readFreeCredits(): Promise<FreeCredits> {
   const [rows, changedAt] = await Promise.all([
     readAll({ source: "credit_transactions", select: "user_id,amount,created_at", order: ["id"], only: { column: "source", values: ["signup_grant"] } }),
     readCreditUnitChange(),
   ])
-  const out = new Map<string, number>()
+  const amounts = new Map<string, number>()
+  const firstAt = new Map<string, string>()
   for (const r of rows) {
-    const factor = changedAt !== null && String(r.created_at) < changedAt ? 10 : 1
+    const at = String(r.created_at)
+    const factor = changedAt !== null && at < changedAt ? 10 : 1
     const id = String(r.user_id)
-    out.set(id, (out.get(id) ?? 0) + Number(r.amount ?? 0) * factor)
+    amounts.set(id, (amounts.get(id) ?? 0) + Number(r.amount ?? 0) * factor)
+    const first = firstAt.get(id)
+    if (first === undefined || Date.parse(at) < Date.parse(first)) firstAt.set(id, at)
   }
-  return out
+  return { amounts, firstAt }
 }
 
 async function knownAha(): Promise<AhaAction | null> {
@@ -93,7 +103,7 @@ export interface MakeDeps {
   readonly facts?: typeof loadFacts
   readonly week?: typeof readWeek
   readonly aha?: () => Promise<AhaAction | null>
-  readonly freeCredits?: () => Promise<ReadonlyMap<string, number>>
+  readonly freeCredits?: () => Promise<FreeCredits>
   readonly write?: typeof writeWeek
   readonly save?: typeof saveWeek
   /** Which of some accounts are there now. */
@@ -132,7 +142,7 @@ export async function makeWeek(week: string, now: number = Date.now(), deps: Mak
     (deps.aha ?? knownAha)(),
     (deps.freeCredits ?? readFreeCredits)(),
   ])
-  const built = buildWeek({ facts, now: inWeek, before: inBefore, aha, freeCredits, late: isLate(week, now) })
+  const built = buildWeek({ facts, now: inWeek, before: inBefore, aha, freeCredits: freeCredits.amounts, creditsAt: freeCredits.firstAt, late: isLate(week, now) })
   const { numbers, findings } = built.data
   const written = await (deps.write ?? writeWeek)({ week, now: numbers.now, before: numbers.before, findings })
   const there = await (deps.there ?? accountsThere)(built.examples)

@@ -44,6 +44,26 @@ describe("the week in numbers", () => {
     expect(weekNumbers(people, BEFORE, "second-day")).toMatchObject({ signedUp: 1, firstResult: 1, aha: 0, paid: 0, netUsd: 0 })
   })
 
+  it("counts the visitors, who took the free credits and who opened the pricing, of the accounts only", () => {
+    const steps = {
+      siteVisits: { value: 4_000, from: "2026-11-17" },
+      // "nobody" is no customer here (the company's own, or gone): not counted.
+      pricingOpened: { value: ["new-made", "old", "nobody"], from: null },
+      creditsAt: new Map([
+        ["new-made", "2026-11-17T10:01:00Z"],
+        ["last-week", "2026-11-10T00:01:00Z"],
+        ["later", "2026-11-23T01:01:00Z"],
+        ["nobody", "2026-11-18T00:00:00Z"],
+      ]),
+    }
+    expect(weekNumbers(people, RANGE, "second-day", true, steps)).toMatchObject({
+      visited: 4_000, visitedFrom: "2026-11-17", tookCredits: 1, openedPricing: 2, openedPricingFrom: null,
+    })
+    expect(weekNumbers(people, BEFORE, "second-day", true, { siteVisits: null, pricingOpened: null, creditsAt: steps.creditsAt })).toMatchObject({
+      visited: null, tookCredits: 1, openedPricing: null,
+    })
+  })
+
   it("says of nobody that it is their first when older days of theirs are no longer kept", () => {
     // The same week two years later, when what was before June 2026 is no longer kept.
     const later = { ...people, today: "2028-07-20", customers: [...people.customers, customer("ancient", { createdAt: "2025-03-01T00:00:00Z" })] }

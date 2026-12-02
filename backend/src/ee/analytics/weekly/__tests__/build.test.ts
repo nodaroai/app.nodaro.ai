@@ -12,7 +12,7 @@ const wholeWeek = ["16", "17", "18", "19", "20", "21", "22"].map((d) => clarity(
 const streak = (userId: string) => ({ userId, failures: 4, from: "2026-11-18T10:00:00Z", to: "2026-11-18T10:05:00Z", ranAgain: false, cameBack: false })
 const people = ["a", "b", "c"]
 const f = facts({ customers: people.map((id) => customer(id)), days: daysMap(...people.map((id) => on(id, "2026-11-18", { runs: 4, failed: 4, creditsUsed: 300, visits: 1 }))) })
-const input = { facts: f, now: week({ streaks: people.map(streak), visits: visitsMap(visits("a", { seconds: 500, editorSeconds: 400 })) }), before: weekEarlier(), aha: "second-day" as const, freeCredits: new Map([["a", 300]]), late: false }
+const input = { facts: f, now: week({ streaks: people.map(streak), visits: visitsMap(visits("a", { seconds: 500, editorSeconds: 400 })) }), before: weekEarlier(), aha: "second-day" as const, freeCredits: new Map([["a", 300]]), creditsAt: new Map<string, string>(), late: false }
 
 describe("a week", () => {
   it("is its numbers, its findings and everyone in them, in order", () => {

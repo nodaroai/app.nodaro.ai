@@ -1,10 +1,11 @@
 import { Link, useParams } from "react-router-dom"
 import { ApiError, errorWords } from "@/ee/components/admin/numbers/errors"
-import { changeWords, count, momentWords, NONE } from "@/ee/components/admin/numbers/format"
+import { count, momentWords, NONE } from "@/ee/components/admin/numbers/format"
 import { useNumbersLanguage, type Words } from "@/ee/components/admin/numbers/language"
 import { AskFirst, Loaded, NumbersPage, Panel, Table } from "@/ee/components/admin/numbers/parts"
 import { lastWholeWeek, mayWriteWeek, useMakeWeek, useWeek, useWeeks, type WeekLine, type WeekMaking, type WeekSummary } from "@/ee/components/admin/numbers/weekly-api"
 import { WhereOffered } from "../numbers/where-offered"
+import { Changes } from "./changes"
 import { Details } from "./details"
 import { Tasks } from "./tasks"
 
@@ -13,8 +14,6 @@ import { Tasks } from "./tasks"
  * what changed since the week before, and the details. One screen, in English
  * and Hebrew; every task opens everyone it is about.
  */
-
-const CHANGE_TONES = { up: "text-green-700 dark:text-green-400", down: "text-red-700 dark:text-red-400", same: "text-muted-foreground" } as const
 
 function MainPoint({ summary }: { readonly summary: WeekSummary }) {
   const { say, lang } = useNumbersLanguage()
@@ -26,40 +25,6 @@ function MainPoint({ summary }: { readonly summary: WeekSummary }) {
         {words?.mainTitle ?? NONE}
       </h2>
       {words && <p className="text-base">{words.mainText}</p>}
-    </section>
-  )
-}
-
-function Change({ label, now, before }: { readonly label: string; readonly now: number; readonly before: number }) {
-  const { say } = useNumbersLanguage()
-  const change = changeWords(now, before)
-  return (
-    <div className="min-w-0 space-y-1 rounded-lg border bg-card p-4">
-      <dt className="text-sm text-muted-foreground">{label}</dt>
-      <dd className="text-3xl font-semibold tabular-nums">{count(now)}</dd>
-      <dd className={`text-sm font-medium ${CHANGE_TONES[change.way]}`}>{say(change.words)}</dd>
-      <dd className="text-sm text-muted-foreground">{say({ en: `last week: ${count(before)}`, he: `בשבוע שעבר: ${count(before)}` })}</dd>
-    </div>
-  )
-}
-
-function Changes({ summary }: { readonly summary: WeekSummary }) {
-  const { say } = useNumbersLanguage()
-  const { now, before } = summary.data.numbers
-  const aha = summary.data.aha
-  return (
-    <section aria-labelledby="change-head" className="space-y-3">
-      <h2 id="change-head" className="text-lg font-semibold">
-        {say({ en: "What changed since last week", he: "מה השתנה מהשבוע שעבר" })}
-      </h2>
-      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Change label={say({ en: "Signed up", he: "נרשמו" })} now={now.signedUp} before={before.signedUp} />
-        <Change label={say({ en: "Got a first result", he: "יצרו תוצאה ראשונה" })} now={now.firstResult} before={before.firstResult} />
-        {now.aha !== null && before.aha !== null && (
-          <Change label={aha ? say({ en: `Reached the aha step: ${aha.words.en.toLowerCase()}`, he: `הגיעו לרגע ה"וואו": ${aha.words.he}` }) : say({ en: "Reached the aha step", he: "הגיעו לרגע ה\"וואו\"" })} now={now.aha} before={before.aha} />
-        )}
-        <Change label={say({ en: "Paid for the first time", he: "שילמו בפעם הראשונה" })} now={now.paid} before={before.paid} />
-      </dl>
     </section>
   )
 }

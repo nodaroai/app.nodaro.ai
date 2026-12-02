@@ -31,7 +31,7 @@ export const visits = (userId: string, over: Partial<WeekVisits> = {}): WeekVisi
 })
 
 export const week = (over: Partial<WeekFacts> = {}): WeekFacts => ({
-  range: weekRange(WEEK), visits: new Map(), streaks: [], checkouts: [], funnel: null, sessions: null, clarity: [], risksBefore: new Map(), ...over,
+  range: weekRange(WEEK), siteVisits: null, pricingOpened: null, visits: new Map(), streaks: [], checkouts: [], funnel: null, sessions: null, clarity: [], risksBefore: new Map(), ...over,
 })
 
 export const weekEarlier = (over: Partial<WeekFacts> = {}): WeekFacts => week({ range: weekRange(weekBefore(WEEK)), ...over })

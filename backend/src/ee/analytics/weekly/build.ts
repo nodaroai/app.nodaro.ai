@@ -73,6 +73,8 @@ export interface BuildInput {
   readonly aha: AhaAction | null
   /** The credits each account was given when it signed up. */
   readonly freeCredits: ReadonlyMap<string, number>
+  /** When each account's free credits first landed. */
+  readonly creditsAt: ReadonlyMap<string, string>
   /** It is summed up long after it ended. */
   readonly late: boolean
 }
@@ -166,7 +168,11 @@ export function buildWeek(input: BuildInput): Built {
   const { facts, now, before, aha } = input
   // Both weeks are counted alike: without visits in the first of them, without them in both.
   const withVisits = visitsKnownIn(facts, before.range)
-  const numbers = { now: weekNumbers(facts, now.range, aha, withVisits), before: weekNumbers(facts, before.range, aha, withVisits) }
+  const weekSteps = (week: WeekFacts) => ({ siteVisits: week.siteVisits, pricingOpened: week.pricingOpened, creditsAt: input.creditsAt })
+  const numbers = {
+    now: weekNumbers(facts, now.range, aha, withVisits, weekSteps(now)),
+    before: weekNumbers(facts, before.range, aha, withVisits, weekSteps(before)),
+  }
   const found = findingsOf({ facts, now, before, aha, late: input.late })
   const people = personRows(found, input)
   const clarity = clarityWeek(now.clarity)
