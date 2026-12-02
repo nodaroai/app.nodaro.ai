@@ -72,6 +72,78 @@ export function withLeftOutChoices(settings: Record<string, unknown> | null | un
   return leftOut && leftOut.choices.length > 0 ? { ...rest, [LEFT_OUT_CHOICES_SETTINGS_KEY]: leftOut } : rest
 }
 
+/**
+ * The stored settings with `leftOut` in place of the set they hold, or null when they already hold it (compared
+ * as {@link readLeftOutChoices} reads both, so a stored key order never reads as a change). A backfill writes
+ * the version's settings only when this is not null. Never mutates.
+ */
+export function leftOutChoicesWrite(
+  settings: Record<string, unknown> | null | undefined,
+  leftOut: LeftOutChoices | null | undefined,
+): Record<string, unknown> | null {
+  const next = withLeftOutChoices(settings, leftOut)
+  const same = JSON.stringify(readLeftOutChoices(settings)) === JSON.stringify(readLeftOutChoices(next))
+  // A malformed stored set reads as none: replaced (or removed) all the same.
+  const strayKey = settings != null && LEFT_OUT_CHOICES_SETTINGS_KEY in settings && readLeftOutChoices(settings) === null
+  return same && !strayKey ? null : next
+}
+
+/** One field of a {@link LeftOutPattern} and the value it holds. */
+export interface LeftOutPatternEntry {
+  readonly field: LeftOutChoiceField
+  readonly value: unknown
+}
+
+/**
+ * Left-out choices said as briefly as they read: the fields a combination needs, each at its value; a field
+ * left out of `entries` makes no difference (every value it takes is left out beside the others).
+ */
+export interface LeftOutPattern {
+  readonly entries: ReadonlyArray<LeftOutPatternEntry>
+  readonly reason: string
+  readonly identifier: string
+}
+
+/**
+ * The left-out choices merged where a field makes no difference: combinations that differ only in one field,
+ * with the same refusal, and together hold every value that field takes, read as one without the field (each
+ * field in turn, so Auto refused at every size on one model reads "that model, Auto"). The patterns cover
+ * exactly the stored combinations; a field whose stored value is not one of its listed values never merges.
+ */
+export function leftOutChoicePatterns(leftOut: LeftOutChoices | null | undefined): LeftOutPattern[] {
+  if (!leftOut) return []
+  const ANY = Symbol("any")
+  type Row = { values: Array<unknown>; reason: string; identifier: string }
+  let rows: Row[] = leftOut.choices.map((c) => ({ values: [...c.values], reason: c.reason, identifier: c.identifier }))
+  const keyOf = (v: unknown) => (v === ANY ? "\u0000any" : leftOutValueKey(v))
+  leftOut.fields.forEach((f, at) => {
+    const domain = new Set(f.values.map(leftOutValueKey))
+    if (domain.size < 2) return
+    const groups = new Map<string, Row[]>()
+    for (const r of rows) {
+      const key = JSON.stringify([r.reason, r.identifier, ...r.values.map((v, i) => (i === at ? "" : keyOf(v)))])
+      groups.set(key, [...(groups.get(key) ?? []), r])
+    }
+    const next: Row[] = []
+    for (const group of groups.values()) {
+      const held = new Set(group.map((r) => keyOf(r.values[at])))
+      if ([...domain].every((v) => held.has(v))) {
+        next.push({ ...group[0]!, values: group[0]!.values.map((v, i) => (i === at ? ANY : v)) })
+        // A value outside the listed ones stays a combination of its own.
+        next.push(...group.filter((r) => !domain.has(keyOf(r.values[at]))))
+      } else {
+        next.push(...group)
+      }
+    }
+    rows = next
+  })
+  return rows.map((r) => ({
+    entries: r.values.flatMap((value, i) => (value === ANY ? [] : [{ field: leftOut.fields[i]!, value }])),
+    reason: r.reason,
+    identifier: r.identifier,
+  }))
+}
+
 /** Reads a field's current value: the node's data with the run's values on it. */
 export type LeftOutValueOf = (nodeId: string, field: string) => unknown
 

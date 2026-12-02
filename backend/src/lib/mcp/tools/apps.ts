@@ -13,6 +13,7 @@ import {
   flatInputsToOverrides,
   mergeInputOverrides,
 } from "../extract-app-inputs.js"
+import { appLeftOutInputs } from "../app-left-out-inputs.js"
 import { cardResultText, clientRequestIdSchema, errorResult, idempotencyHeaders } from "./_verb-helpers.js"
 import { isPreviewRefusalCode } from "@nodaro/shared/nodes"
 import { isUuid } from "./_id-guard.js"
@@ -183,7 +184,7 @@ export function registerApps({ server, session, fastify }: RegisterAppsOpts): vo
       {
         title: "Get App Inputs",
         description:
-          "Return the typed input schema for an app. Each entry has a `key`, `label`, `type` (image / video / audio / text / select / number / boolean / list), `required`, optional `options` for selects, and optional `maxLength` for a text input the publisher capped (a longer value is refused). Pass these `key`s to `run_app({ slug, inputs })`.",
+          "Return the typed input schema for an app. Each entry has a `key`, `label`, `type` (image / video / audio / text / select / number / boolean / list), `required`, optional `options` for selects, and optional `maxLength` for a text input the publisher capped (a longer value is refused). Pass these `key`s to `run_app({ slug, inputs })`. `left_out_choices`: input combinations a run is refused for (unnamed input: any value).",
         inputSchema: {
           slug: z.string().min(1).describe("App slug, e.g. 'photo-restoration'"),
         },
@@ -219,12 +220,15 @@ export function registerApps({ server, session, fastify }: RegisterAppsOpts): vo
             isError: true,
           }
         }
+        const snapshotNodes = data.snapshot_nodes as
+          | Array<{ id: string; type?: string; data?: Record<string, unknown> }>
+          | null
         const schema = extractAppInputSchema({
           snapshotSettings: data.snapshot_settings as Record<string, unknown> | null,
-          snapshotNodes: data.snapshot_nodes as
-            | Array<{ id: string; type?: string; data?: Record<string, unknown> }>
-            | null,
+          snapshotNodes,
         })
+        // The choices the app left out at publish: a run that makes one is refused.
+        const leftOut = appLeftOutInputs(data.snapshot_settings, snapshotNodes, schema.keyMap)
         return {
           content: [
             {
@@ -236,6 +240,7 @@ export function registerApps({ server, session, fastify }: RegisterAppsOpts): vo
                   description: data.description,
                   // Don't leak the keyMap (internal node-id mapping).
                   inputs: schema.fields,
+                  ...(leftOut.length > 0 ? { left_out_choices: leftOut } : {}),
                 },
                 null,
                 2,

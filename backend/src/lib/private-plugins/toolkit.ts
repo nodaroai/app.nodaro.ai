@@ -128,6 +128,7 @@ import { sendTelegramBotTextFor } from "./social-toolkit.js"
 import { jobSourceColumns } from "../job-source.js"
 import { assemblyIntermediateId, getJobId, getJobUserId, throwIfJobCancelled } from "../job-cancellation.js"
 import { assertOwnDeferredChild, resolveDeferredChild } from "../deferred-child-settlement.js"
+import { releaseOwnRun } from "../run-release.js"
 import { isOurCdnUrl } from "../cdn-host.js"
 import { jobFileObjectId } from "../job-output-keys.js"
 import { hasCredits, hasOrganizations, llmMeteredPricing } from "../config.js"
@@ -2261,6 +2262,8 @@ export function buildToolkit(opts: BuildToolkitOptions = {}): PluginToolkit {
         await assertOwnDeferredChild(getJobId(), childJobId, getJobUserId())
         return resolveDeferredChild(childJobId, "released", { reason: typeof reason === "string" ? reason : "", by: "plugin" })
       },
+      // The running job (`getJobId()`) may release only its own run (lib/run-release.ts).
+      releaseRun: (reason) => releaseOwnRun(getJobId(), getJobUserId(), reason),
     },
     http: {
       // Dynamic import keeps the core/ee boundary (see computeGenerateVideoProPricing below).

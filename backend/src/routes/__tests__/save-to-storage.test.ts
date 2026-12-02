@@ -159,7 +159,6 @@ describe("POST /v1/save-to-storage", () => {
       {
         remainingQuotaBytes: 2048,
         reserveQuota: true,
-        imageFormatFromBytes: true,
       },
     )
     expect(mockInsert).toHaveBeenCalledWith(

@@ -1,5 +1,6 @@
 "use client"
 
+import { imageDownloadExtension } from "@/lib/image"
 import { useT } from "@/lib/i18n"
 import { memo, useEffect, useRef, useState } from "react"
 import { Position, type NodeProps } from "@xyflow/react"
@@ -427,7 +428,7 @@ function UploadImageNodeComponent({ id, data, selected }: NodeProps) {
                       const a = document.createElement('a')
                       // download-site: an image result
                       a.href = `/v1/image-proxy?url=${encodeURIComponent(imageUrl ?? '')}&download=1`
-                      a.download = `${nodeData.label || 'image'}.png`
+                      a.download = `${nodeData.label || 'image'}.${imageDownloadExtension(imageUrl)}`
                       a.click()
                     }} title={t("common.download")}>
                     <Download className="w-3.5 h-3.5" />

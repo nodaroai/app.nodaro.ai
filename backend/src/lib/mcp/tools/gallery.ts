@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { z } from "zod"
-import { resolveOutputUrl, assetKindOf, outputSizeOf, partialDeliveryGuidance } from "./_job-view.js"
+import { resolveOutputUrl, assetKindOf, outputSizeOf, completedJobGuidance } from "./_job-view.js"
 import type { FastifyInstance } from "fastify"
 import type { McpSession } from "../session.js"
 import { passesGate, type ToolGate } from "../tool-schemas.js"
@@ -899,8 +899,9 @@ export function registerGallery({ server, session, fastify }: RegisterGalleryOpt
           }
         }
 
-        // A clip delivered in part (a Video Remake made in parts): said in words, so it is never shown as the whole clip.
-        const partial = data.status === "completed" ? partialDeliveryGuidance(out) : undefined
+        // A clip delivered in part (a Video Remake made in parts), or a result that came back unchanged: said in
+        // words, so it is never shown as the whole clip or as the asked edit.
+        const partial = data.status === "completed" ? completedJobGuidance(out) : undefined
         return {
           content: [{ type: "text", text: JSON.stringify({ data: shownJob, ...(partial ? { guidance: partial } : {}), ...unitFields() }, null, 2) }],
           structuredContent: {

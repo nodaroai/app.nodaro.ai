@@ -1,8 +1,9 @@
 /**
  * A tiny in-memory stand-in for the supabase query builder, enough for the
  * deferred child settlement and its sweep: `select` / `update` with `eq`,
- * `in`, `not(col, "is", null)`, `gte`, `order`, `range`, `maybeSingle`,
- * `single`. A column may be a JSON path (`a->b->>c`).
+ * `in`, `is`, `not(col, "is", null)`, `gte`, `order`, `range`, `limit`,
+ * `maybeSingle`, `single`, and `upsert` (with `ignoreDuplicates`). A column
+ * may be a JSON path (`a->b->>c`).
  */
 type Row = Record<string, unknown>
 type Filter = (row: Row) => boolean
@@ -29,12 +30,20 @@ export class FakeDb {
   from(table: string) {
     const rows = (this.tables[table] ??= [])
     const filters: Filter[] = []
-    let mode: "select" | "update" = "select"
+    let mode: "select" | "update" | "upsert" = "select"
     let patch: Row = {}
+    let upsertOpts: { onConflict?: string; ignoreDuplicates?: boolean } = {}
     let range: [number, number] | undefined
     let selectAfterUpdate = false
     const matched = () => rows.filter((r) => filters.every((f) => f(r)))
     const run = () => {
+      if (mode === "upsert") {
+        const key = upsertOpts.onConflict ?? "id"
+        const existing = rows.find((r) => r[key] === patch[key])
+        if (existing && !upsertOpts.ignoreDuplicates) Object.assign(existing, structuredClone(patch))
+        if (!existing) rows.push(structuredClone(patch))
+        return { data: null, error: null }
+      }
       if (mode === "update") {
         const hit = matched()
         for (const r of hit) Object.assign(r, structuredClone(patch))
@@ -48,6 +57,12 @@ export class FakeDb {
         if (mode === "update") selectAfterUpdate = true
         return builder
       },
+      upsert: (fields: Row, opts?: { onConflict?: string; ignoreDuplicates?: boolean }) => {
+        mode = "upsert"
+        patch = fields
+        upsertOpts = opts ?? {}
+        return builder
+      },
       update: (fields: Row) => {
         mode = "update"
         patch = fields
@@ -59,6 +74,14 @@ export class FakeDb {
       },
       in: (col: string, vals: readonly unknown[]) => {
         filters.push((r) => vals.includes(valueAt(r, col)))
+        return builder
+      },
+      is: (col: string, val: unknown) => {
+        filters.push((r) => (valueAt(r, col) ?? null) === val)
+        return builder
+      },
+      limit: (n: number) => {
+        range = [0, n - 1]
         return builder
       },
       not: (col: string, op: string, val: unknown) => {

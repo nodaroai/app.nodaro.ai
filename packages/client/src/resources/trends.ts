@@ -522,8 +522,10 @@ export interface TrendRun {
   fullQualityUntil: string | null
   /**
    * Present on a completed run whose video came back unchanged: the person
-   * could not be put in the video, and its video was not charged (what the
-   * run was charged is {@link creditsCharged}). Show `message` with the result. Such a draft has no Full Quality
+   * could not be put in the video, and the run is given back whole, its fee
+   * and every step it ran included ({@link creditsCharged} reads 0 once every
+   * charge is back, normally moments after the run completes; a server from
+   * before this gave back only the video). Show `message` with the result. Such a draft has no Full Quality
    * (`fullQualityUntil: null`; asking for it anyway is refused
    * `409 unchanged_no_full_quality`). Absent on every other run, and from an
    * older server.

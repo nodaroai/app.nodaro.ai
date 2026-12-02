@@ -24,6 +24,7 @@ import {
 import { toast } from "sonner"
 import { publishApp, getAppByWorkflow, CredentialUnboundError, type UnboundCredentialUse } from "@/lib/api"
 import { CredentialLockDialog } from "./credential-lock-dialog"
+import { LeftOutChoicesNotice } from "./left-out-choices-notice"
 import { getNodeResult, getOutputType } from "@/lib/presentation-utils"
 import type { PresentationSettings, PresentationViewMode } from "@/hooks/use-workflow-store"
 import { VIEW_MODES, ALL_VIEW_MODES } from "./view-mode-selector"
@@ -65,6 +66,8 @@ export function PublishDialog({ workflowId, presentationSettings, updatePresenta
   const [publishing, setPublishing] = useState(false)
   const [unboundUses, setUnboundUses] = useState<ReadonlyArray<UnboundCredentialUse> | null>(null)
   const [publishedSlug, setPublishedSlug] = useState<string | null>(null)
+  // The published version's settings: they carry the choices the publish left out (said once published).
+  const [publishedSettings, setPublishedSettings] = useState<unknown>(null)
   const [publishCopied, setPublishCopied] = useState(false)
   const [thumbnailNodeId, setThumbnailNodeId] = useState<string>("__none__")
   const [loadingExisting, setLoadingExisting] = useState(false)
@@ -116,6 +119,7 @@ export function PublishDialog({ workflowId, presentationSettings, updatePresenta
   const handleOpenChange = useCallback((nextOpen: boolean) => {
     if (nextOpen) {
       setPublishedSlug(null)
+      setPublishedSettings(null)
       setPublishCopied(false)
       setPublishing(false)
     }
@@ -417,6 +421,7 @@ export function PublishDialog({ workflowId, presentationSettings, updatePresenta
         } : undefined,
       })
       setPublishedSlug(result.slug)
+      setPublishedSettings(result.snapshotSettings)
       toast.success(publishType === "component" ? t("pubDialog.componentPublished") : t("pubDialog.appPublished"))
     } catch (err) {
       // The publish / share gate (409 credential_unbound): a Webhook Output
@@ -558,6 +563,7 @@ export function PublishDialog({ workflowId, presentationSettings, updatePresenta
                 <ExternalLink className="h-4 w-4 me-1" />
                 {publishType === "component" ? t("pubDialog.openComponent") : t("pubDialog.openMiniApp")}
               </Button>
+              <LeftOutChoicesNotice snapshotSettings={publishedSettings} nodes={nodes} />
             </>
           ) : (
             <>

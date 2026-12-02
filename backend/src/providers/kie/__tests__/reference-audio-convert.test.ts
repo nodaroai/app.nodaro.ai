@@ -22,7 +22,8 @@ vi.mock("../../video/decoded-audio-length.js", async (importOriginal) => ({
 }))
 vi.mock("../../../lib/job-scratch.js", () => ({ uploadJobScratchFile: m.upload }))
 
-import { convertsReferenceAudio, prepareReferenceAudioUrls } from "../reference-audio-convert.js"
+import { REFERENCE_AUDIO_CONVERTED_MAX_BYTES, convertsReferenceAudio, prepareReferenceAudioUrls, referenceAudioMp3Args } from "../reference-audio-convert.js"
+import { ROUTED_AUDIO_MAX_BYTES } from "../routed-media.js"
 
 const MP3 = "https://cdn.example.com/a.mp3"
 const M4A = "https://cdn.example.com/b.m4a"
@@ -114,5 +115,21 @@ describe("reference audio conversion", () => {
       await expect(prepareReferenceAudioUrls("seedance-2-5-flash", [M4A])).rejects.toThrow(/Video generation failed/)
       expect(m.upload).not.toHaveBeenCalled()
     }
+  })
+
+  it("a converted clip always fits the alternate route's audio limit with room to spare: the longest clip the conversion decodes, at its bitrate, is under a tenth of it", () => {
+    expect(REFERENCE_AUDIO_CONVERTED_MAX_BYTES).toBe((60 * 192_000) / 8)
+    expect(REFERENCE_AUDIO_CONVERTED_MAX_BYTES).toBeLessThan(ROUTED_AUDIO_MAX_BYTES / 10)
+    const args = referenceAudioMp3Args("in.pcm", "out.mp3")
+    expect(args[args.indexOf("-b:a") + 1]).toBe("192k")
+  })
+
+  it("a routed WAV over the route's size limit goes as an MP3 copy of its whole length (no trim)", async () => {
+    const WAV = "https://cdn.example.com/voice.wav"
+    m.decode.mockResolvedValue({ overCap: false, samples: 44_100 * 28, seconds: 28 })
+    const sent = await prepareReferenceAudioUrls("seedance-2-5", [WAV], () => true)
+    expect(sent).toEqual(["https://scratch.example.com/converted.mp3"])
+    const args = m.runFfmpeg.mock.calls[0]![0] as string[]
+    for (const trim of ["-t", "-to", "-ss"]) expect(args, trim).not.toContain(trim)
   })
 })

@@ -559,9 +559,11 @@ export interface VideoRemakeJobOutput {
   partial?: VideoRemakePartial
   /**
    * Present only when the video came back in effect a copy of its clip,
-   * although the request asked for a change: its remake was not charged, and
-   * `message` is one English sentence to show the person (a direct run gets
-   * its own clip back; a trend run keeps its result). Such a draft has no Full
+   * although the request asked for a change. Its video (the engine's take,
+   * and any upscale) was not charged; a trend run is given back whole, its
+   * fee and every step it ran included. `message` is one English sentence to
+   * show the person (a direct run gets its own clip back; a trend run keeps
+   * its result). Such a draft has no Full
    * Quality (`unchanged_no_full_quality`). Absent: the video changed.
    */
   unchanged?: VideoRemakeUnchanged

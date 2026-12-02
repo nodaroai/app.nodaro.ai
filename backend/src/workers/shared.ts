@@ -14,6 +14,7 @@ import { getAppSettings } from "../lib/app-settings.js"
 import { settingsReadFailed } from "../lib/app-settings-read-status.js"
 import type { ProviderResult } from "../providers/provider.interface.js"
 import { uploadToR2, uploadFileToR2, uploadBufferToR2, uploadFileWithKeyToR2, storageChargeOf } from "../lib/storage.js"
+import { storedImageType } from "../lib/image-format-sniff.js"
 import { uploadJobScratchFile } from "../lib/job-scratch.js"
 import { safeFetch } from "../lib/safe-fetch.js"
 import { isAllowedSocialVideoUrl } from "../lib/url-validator.js"
@@ -1634,10 +1635,10 @@ function isUploadSizeExceeded(err: unknown): boolean {
  * the image size cap (e.g. nano-banana-pro 4K at 33-38MB vs the 25MB cap -
  * prod jobs 85359bd4 / 900e6402), which used to throw upload-size-exceeded
  * and zombie the job through reconcile bumps. Recompress to WebP (quality
- * 92, alpha preserved, dimensions unchanged) and upload under the SAME
- * deterministic key - the Content-Type wins over the .png suffix, matching
- * the watermark path's key convention. If even the WebP exceeds the cap
- * (pathological), rethrow upload-size-exceeded so reconcile fails it fast.
+ * 92, alpha preserved, dimensions unchanged) and store it as the WebP it is
+ * (`images/<jobId>.webp`, `image/webp`: IMAGES ARE STORED AS WHAT THEIR BYTES
+ * ARE, lib/storage.ts). If even the WebP exceeds the cap (pathological),
+ * rethrow upload-size-exceeded so reconcile fails it fast.
  */
 async function recompressOversizedImage(
   sourceUrl: string,
@@ -1655,7 +1656,7 @@ async function recompressOversizedImage(
   console.log(
     `[worker] recompressed oversized image for job ${jobId}: ${buffer.length} -> ${webp.length} bytes (webp q92)`,
   )
-  return uploadBufferToR2(webp, `images/${jobId}.png`, "image/webp", jobUserId)
+  return uploadBufferToR2(webp, `images/${jobId}.webp`, "image/webp", jobUserId)
 }
 
 /**
@@ -1689,7 +1690,9 @@ export async function uploadImageMaybeWatermark(
     if (!response.ok) throw new Error(`Failed to download image: ${response.status}`)
     const buffer = Buffer.from(await response.arrayBuffer())
     const watermarked = await applyImageWatermark(buffer)
-    return uploadBufferToR2(watermarked, `images/${jobId}.png`, "image/png", jobUserId)
+    // sharp writes the format it read: stored as what those bytes are (lib/storage.ts).
+    const { ext, contentType } = storedImageType(watermarked)
+    return uploadBufferToR2(watermarked, `images/${jobId}.${ext}`, contentType, jobUserId)
   })
 }
 
@@ -1917,10 +1920,14 @@ export async function createAssetFromJob(
       const filename = url.split("/").pop() ?? `${jobId}.${type === "image" ? "png" : type === "video" ? "mp4" : "mp3"}`
       // A job that knows which file it stored says so: `output_data.audioMimeType` (a speech job asked
       // for a WAV over the API), `output_data.imageMimeType` (an image written as JPEG, WebP, a GIF or an
-      // SVG, lib/image-output-store.ts). Every other producer keeps the type its rows always had.
+      // SVG, lib/image-output-store.ts). An image that says nothing is typed by its stored name's
+      // extension (images are stored as what their bytes are, lib/storage.ts). Every other producer
+      // keeps the type its rows always had.
       const declaredMime = type === "audio" ? output.audioMimeType : type === "image" ? output.imageMimeType : undefined
       const mimeType =
-        typeof declaredMime === "string" && declaredMime.startsWith(`${type}/`) ? declaredMime : mime
+        typeof declaredMime === "string" && declaredMime.startsWith(`${type}/`)
+          ? declaredMime
+          : type === "image" ? LIBRARY_IMAGE_MIME[filename.slice(filename.lastIndexOf(".") + 1).toLowerCase()] ?? mime : mime
 
       // Record the real byte size so the cleanup reaper decrements the user's
       // quota by what `trackStorage` added at upload (size_bytes:0 made free-user
@@ -2020,7 +2027,7 @@ export async function createAssetFromJob(
 export { libraryMediaOf }
 
 /** The image types an extra Library image is stored as, by extension. */
-const LIBRARY_IMAGE_MIME: Readonly<Record<string, string>> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp" }
+const LIBRARY_IMAGE_MIME: Readonly<Record<string, string>> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif" }
 
 /** A Library filename from an image's name: its words kept, path and control characters dropped, 100 characters at most. */
 export function libraryFileStem(name: string): string {

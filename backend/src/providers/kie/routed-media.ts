@@ -29,6 +29,14 @@
  * route takes and admission, which never sees sizes, asks about it as before.
  * Images need no such step: the routed image pass already holds every image
  * to the default send's 10 MB cap, under the route's 20 MiB.
+ *
+ * Reference audio has a limit of its own on the route
+ * ({@link ROUTED_AUDIO_MAX_BYTES}): a WAV voice over it (a long or
+ * high-resolution recording) is sent as an MP3 copy of its whole length, the
+ * same conversion a clip at a refused link gets, which fits the limit with
+ * room to spare ({@link routedAudioNeedsFit}). The copy is MP3, a format the
+ * route takes as it takes the WAV or MP3 it replaces, so admission, which never
+ * sees sizes, asks about the clip's own link and gets the same answer.
  * Only a routed send converts: the default upstream's request is unchanged
  * (Seedance 2.5 takes AAC and OGG there as they are).
  */
@@ -53,6 +61,22 @@ export const ROUTED_VIDEO_MAX_BYTES = 100 * 1024 * 1024
  */
 export function routedVideoNeedsFit(bytes: number | undefined): boolean {
   return bytes !== undefined && bytes > ROUTED_VIDEO_MAX_BYTES
+}
+
+/**
+ * The largest reference audio clip the route takes, in bytes. The route
+ * documents 15 MB; read as decimal megabytes, the smaller of the two readings,
+ * so a clip within it is within either.
+ */
+export const ROUTED_AUDIO_MAX_BYTES = 15_000_000
+
+/**
+ * Whether a routed send gives the reference audio clip of `bytes` as an MP3
+ * copy to fit the route ({@link ROUTED_AUDIO_MAX_BYTES}). A size that cannot
+ * be told is sent as it is: the route judges it, as before.
+ */
+export function routedAudioNeedsFit(bytes: number | undefined): boolean {
+  return bytes !== undefined && bytes > ROUTED_AUDIO_MAX_BYTES
 }
 
 /** The format a routed send converts reference audio to (`reference-audio-convert.ts`). */
@@ -173,8 +197,8 @@ export interface RoutedMediaConverters {
   readonly image: (url: string, args: { readonly label: string; readonly reencode: boolean }) => Promise<string>
   /** `urls` in order, each one `converts` names given as an MP3 copy, the rest as they are. */
   readonly audio: (urls: readonly string[], converts: (url: string) => boolean) => Promise<string[]>
-  /** The size in bytes of the reference video at `url`, or undefined when it cannot be told. */
-  readonly videoSize: (url: string) => Promise<number | undefined>
+  /** The size in bytes of the reference video or audio clip at `url`, or undefined when it cannot be told. */
+  readonly size: (url: string) => Promise<number | undefined>
   /** The reference video at `url` encoded again within `maxBytes` (`label` names it in a failure). */
   readonly video: (url: string, args: { readonly label: string; readonly maxBytes: number }) => Promise<string>
 }
@@ -192,7 +216,9 @@ async function settledAll<T>(work: readonly Promise<T>[]): Promise<T[]> {
  * (see above), as a new object: every frame and reference image through
  * `convert.image` (JPEG or PNG; a copy whenever its link names another
  * format), and the reference audio through `convert.audio` when a clip's link
- * names a format the route refuses, and every reference video larger than
+ * names a format the route refuses or a clip is larger than the route takes
+ * ({@link routedAudioNeedsFit}; only those clips are converted), and every
+ * reference video larger than
  * the route takes ({@link routedVideoNeedsFit}) through `convert.video`. Every
  * other key — the other reference videos, `output_format`, the prompt — is
  * carried over exactly as it is.
@@ -213,14 +239,21 @@ export async function routedMediaBody(
     ? Promise.all(refs.map((u, i) => image(String(u), `reference image #${i + 1}`))).then((sent) => { out.reference_image_urls = sent })
     : undefined
   const audio = out.reference_audio_urls
-  const audioDone = Array.isArray(audio) && audio.some((u) => routedSendConverts(String(u), "audio"))
-    ? convert.audio(audio.map(String), (u) => routedSendConverts(u, "audio")).then((sent) => { out.reference_audio_urls = sent })
+  const audioDone = Array.isArray(audio) && audio.length > 0
+    ? (async () => {
+      const urls = audio.map(String)
+      // A clip at a refused link is converted whatever its size; only the others are sized.
+      const converts = await settledAll(urls.map(async (u) => routedSendConverts(u, "audio") || routedAudioNeedsFit(await convert.size(u))))
+      const converted = new Set(urls.filter((_, i) => converts[i]))
+      if (converted.size === 0) return
+      out.reference_audio_urls = await convert.audio(urls, (u) => converted.has(u))
+    })()
     : undefined
   const videos = out.reference_video_urls
   const videosDone = Array.isArray(videos) && videos.length > 0
     ? settledAll(videos.map(async (u, i) => {
       const url = String(u)
-      if (!routedVideoNeedsFit(await convert.videoSize(url))) return url
+      if (!routedVideoNeedsFit(await convert.size(url))) return url
       return convert.video(url, { label: `reference video #${i + 1}`, maxBytes: ROUTED_VIDEO_MAX_BYTES })
     })).then((sent) => { out.reference_video_urls = sent })
     : undefined

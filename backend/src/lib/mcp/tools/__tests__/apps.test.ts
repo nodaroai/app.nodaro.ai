@@ -147,6 +147,62 @@ describe("get_app_inputs tool", () => {
     expect(payload.inputs[1]?.type).toBe("select")
     expect(payload.inputs[1]?.options).toEqual(["a", "b"])
   })
+  it("names the combinations the app left out at publish, in its input keys", async () => {
+    chainResolvesSingle({
+      slug: "clip-maker",
+      name: "Clip Maker",
+      description: null,
+      is_listed: true,
+      creator_id: "owner",
+      is_active: true,
+      publish_type: "app",
+      snapshot_settings: {
+        presentationSettings: {
+          inputItems: [{ type: "field", id: "f1", nodeId: "n2", field: "tone", allowedValues: ["a", "b"] }],
+        },
+        leftOutChoices: {
+          fields: [{ nodeId: "n2", field: "tone", values: ["a", "b"], model: false }],
+          choices: [{ values: ["a"], reason: "size_or_length", identifier: "x:auto" }],
+        },
+      },
+      snapshot_nodes: [{ id: "n2", type: "text-prompt", data: { label: "Style" } }],
+    })
+    const server = buildServer()
+    registerApps({
+      server,
+      session: newSession({ userId: "u1", scopes: ["apps:read"] as Scope[], clientName: "Claude" }),
+      fastify: Fastify(),
+    })
+    const result = await callTool(server, "get_app_inputs", { slug: "clip-maker" })
+    const payload = JSON.parse(result.content[0]?.text ?? "{}") as {
+      inputs: Array<{ key: string }>
+      left_out_choices?: unknown
+    }
+    const key = payload.inputs[0]!.key
+    expect(payload.left_out_choices).toEqual([{ inputs: { [key]: "a" }, reason: "size_or_length" }])
+  })
+
+  it("carries no left_out_choices for an app that left nothing out", async () => {
+    chainResolvesSingle({
+      slug: "plain",
+      name: "Plain",
+      description: null,
+      is_listed: true,
+      creator_id: "owner",
+      is_active: true,
+      publish_type: "app",
+      snapshot_settings: { presentationSettings: { inputItems: [{ type: "node", nodeId: "n1" }] } },
+      snapshot_nodes: [{ id: "n1", type: "upload-image", data: { label: "Photo" } }],
+    })
+    const server = buildServer()
+    registerApps({
+      server,
+      session: newSession({ userId: "u1", scopes: ["apps:read"] as Scope[], clientName: "Claude" }),
+      fastify: Fastify(),
+    })
+    const result = await callTool(server, "get_app_inputs", { slug: "plain" })
+    expect(JSON.parse(result.content[0]?.text ?? "{}")).not.toHaveProperty("left_out_choices")
+  })
 })
 
 describe("run_app tool", () => {

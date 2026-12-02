@@ -48,6 +48,13 @@
  * graph names a metered model with no price (R49) is reported as skipped and
  * left as it is. Rows are read and priced a page at a time.
  *
+ * LEFT-OUT CHOICES. An app's choice its model's video route refuses is left out
+ * of the "up to" and stored in the version's `snapshot_settings`
+ * (`leftOutChoices`), exactly as a publish does (`@nodaro/render-rules`
+ * `app-left-out-choices.ts`), written only when the set differs from the stored
+ * one. A component's or template's refused choice, and refused saved settings,
+ * still skip the row (a publish refuses those).
+ *
  * CACHE. The app runner holds an app's row in an in-process cache for up to 30
  * minutes (`routes/app-runner.ts`); the gallery reads the table directly.
  *
@@ -67,7 +74,7 @@ import { supabase } from "../../lib/supabase.js"
 import { config, hasCredits, llmMeteredPricing } from "../../lib/config.js"
 import { listingRefusalSkip } from "../../lib/listing-refusal.js"
 import { SYSTEM_ACCOUNT_EMAIL_PATTERN } from "../../lib/system-account.js"
-import { ugcChains } from "@nodaro/render-rules"
+import { leftOutChoicesWrite, ugcChains, type LeftOutChoices } from "@nodaro/render-rules"
 import { probeLlmMeteredSchemaNow } from "../../lib/llm-metered-schema-gate.js"
 import { loadPrivatePlugins } from "../../lib/private-plugins/load.js"
 import { resolveCanvasResultIds } from "../../lib/canvas-result-ids.js"
@@ -87,8 +94,8 @@ import { loadAvailabilityOverridesForScript } from "../../lib/availability-overr
 type Columns = Record<string, number | boolean>
 type GraphNode = { id?: string; type?: string; data?: Record<string, unknown> }
 
-/** A listing as the publish path stores it: its two parts and, when computed, its "up to". */
-export type StoredListing = AppListingSplit & { readonly ceiling?: AppListingSplit; readonly estimate?: boolean }
+/** A listing as the publish path stores it: its two parts and, when computed, its "up to" and the app's left-out choices. */
+export type StoredListing = AppListingSplit & { readonly ceiling?: AppListingSplit; readonly estimate?: boolean; readonly leftOutChoices?: LeftOutChoices | null }
 
 function graphNodes(snapshotNodes: unknown): GraphNode[] {
   return Array.isArray(snapshotNodes) ? (snapshotNodes.filter((n) => n && typeof n === "object") as GraphNode[]) : []
@@ -147,6 +154,22 @@ export function templateListingColumns(listing: StoredListing): Columns {
 export function planListingWrite(stored: Readonly<Record<string, unknown>>, next: Readonly<Record<string, number | boolean>>): Record<string, number | boolean> | null {
   const changed = Object.fromEntries(Object.entries(next).filter(([k, v]) => stored[k] !== v))
   return Object.keys(changed).length > 0 ? changed : null
+}
+
+/**
+ * A row's whole write: {@link planListingWrite}'s columns, and — for an app, whose listing returns the choices it
+ * left out (`leftOut` given) — its `snapshot_settings` with them stored as a publish stores them, where the set
+ * differs. Null when nothing does.
+ */
+export function planRowWrite(
+  stored: Readonly<Record<string, unknown>>,
+  next: Readonly<Record<string, number | boolean>>,
+  leftOut?: LeftOutChoices | null,
+): Record<string, unknown> | null {
+  const columns = planListingWrite(stored, next)
+  const settings = leftOut === undefined ? null : leftOutChoicesWrite(stored.snapshot_settings as Record<string, unknown> | null | undefined, leftOut)
+  if (!columns && !settings) return null
+  return { ...(columns ?? {}), ...(settings ? { snapshot_settings: settings } : {}) }
 }
 
 export interface LlmListingBackfillOptions {
@@ -246,6 +269,8 @@ async function listingOf(row: ListingRow, publishType: ListingPublishType): Prom
     snapshotSettings: settings,
     // As a republish prices it: a general user's run (decided 2026-10-20).
     ...usecaseViewerForEveryone(nodes),
+    // As an app's publish: a choice the route refuses is left out and stored, not a refusal of the row.
+    leaveOutRefusedChoices: publishType === "app",
   })
 }
 
@@ -280,13 +305,15 @@ export async function runLlmListingBackfill(
     return refused
   }
   console.log(`[llm-listing-backfill] mode=${opts.apply ? "APPLY" : "dry run"} pricing=${metered ? "metered" : "tier (rollback)"} templates=${opts.includeTemplates ? "yes" : "no"}`)
-  const report: Array<{ table: string; slug: string; before: Record<string, unknown>; after?: Columns; changed: boolean; skipped?: string }> = []
+  const report: Array<{ table: string; slug: string; before: Record<string, unknown>; after?: Columns; changed: boolean; skipped?: string; leftOutChoices?: number }> = []
   let written = 0
 
-  const visit = async (table: "published_apps" | "workflow_templates", row: ListingRow, columns: readonly string[], price: () => Promise<Columns>) => {
+  /** `price` gives the row's columns and, for an app, the choices its listing left out (stored in its settings). */
+  const visit = async (table: "published_apps" | "workflow_templates", row: ListingRow, columns: readonly string[], price: () => Promise<{ after: Columns; leftOut?: LeftOutChoices | null }>) => {
     let after: Columns
+    let leftOut: LeftOutChoices | null | undefined
     try {
-      after = await price()
+      ;({ after, leftOut } = await price())
     } catch (err) {
       // A listing refused rather than priced — a metered model with no price (R49), or a UGC video whose
       // estimate failed for a choice (ugc_listing_unpriced): reported and left as it is.
@@ -296,10 +323,11 @@ export async function runLlmListingBackfill(
       console.warn(`${row.slug} · ${table} · SKIPPED: ${skipped}`)
       return
     }
-    const write = planListingWrite(row, after)
+    const write = planRowWrite(row, after, leftOut)
     const before = Object.fromEntries(columns.map((c) => [c, row[c]]))
-    report.push({ table, slug: row.slug, before, after, changed: write !== null })
-    console.log(`${row.slug} · ${table} · listed ${String(before.estimated_credits)} ${write ? "→" : "="} ${after.estimated_credits}`)
+    const leftOutCount = leftOut?.choices.length ?? 0
+    report.push({ table, slug: row.slug, before, after, changed: write !== null, ...(leftOutCount > 0 ? { leftOutChoices: leftOutCount } : {}) })
+    console.log(`${row.slug} · ${table} · listed ${String(before.estimated_credits)} ${write ? "→" : "="} ${after.estimated_credits}${leftOutCount > 0 ? ` · ${leftOutCount} choice(s) left out` : ""}${write?.snapshot_settings ? " · settings written" : ""}`)
     if (write && opts.apply) {
       const { error } = await supabase.from(table).update(write).eq("id", row.id)
       if (error) throw new Error(`${table} ${row.slug}: ${error.message}`)
@@ -314,7 +342,10 @@ export async function runLlmListingBackfill(
     async (page) => {
       for (const row of page.filter((r) => hasMeteredLlmNode(r.snapshot_nodes, r.snapshot_edges))) {
         const publishType: ListingPublishType = row.publish_type === "component" ? "component" : "app"
-        await visit("published_apps", row, APP_LISTING_COLUMNS, async () => appListingColumns(row as never, await listingOf(row, publishType)))
+        await visit("published_apps", row, APP_LISTING_COLUMNS, async () => {
+          const listing = await listingOf(row, publishType)
+          return { after: appListingColumns(row as never, listing), ...(publishType === "app" ? { leftOut: listing.leftOutChoices ?? null } : {}) }
+        })
       }
     },
   )
@@ -331,7 +362,7 @@ export async function runLlmListingBackfill(
       false,
       async (page) => {
         for (const row of page.filter((r) => !system.has(r.creator_id) && hasMeteredLlmNode(r.snapshot_nodes, r.snapshot_edges))) {
-          await visit("workflow_templates", row, TEMPLATE_LISTING_COLUMNS, async () => templateListingColumns(await listingOf(row, "template")))
+          await visit("workflow_templates", row, TEMPLATE_LISTING_COLUMNS, async () => ({ after: templateListingColumns(await listingOf(row, "template")) }))
         }
       },
     )

@@ -7,10 +7,10 @@ import type { Readable } from "node:stream"
 // ---------------------------------------------------------------------------
 // An image is stored as what its bytes are. Image Overlay asked for WebP wrote
 // WebP bytes to `images/<id>.png` served as `image/png`; a WebP link saved to
-// storage did the same. A local image file, and a link saved with
-// `imageFormatFromBytes`, are now keyed and typed by their own signature; any
-// other file keeps the `.png` stamp, and a provider image (no opt-in) is
-// stored exactly as before.
+// storage did the same, and so did a provider's WebP or JPEG result. Every
+// image a writer stores — a local file, a saved link, a provider's result — is
+// now keyed and typed by its own signature; any other file keeps the `.png`
+// stamp.
 // ---------------------------------------------------------------------------
 
 const mocks = vi.hoisted(() => {
@@ -166,12 +166,18 @@ describe("uploadFileToR2 — an image is keyed and typed by its own bytes", () =
   })
 })
 
-describe("uploadToR2 — imageFormatFromBytes", () => {
-  it("without the opt-in a provider image keeps today's .png key and type", async () => {
+describe("uploadToR2 — an image is keyed and typed by its own bytes", () => {
+  it("a provider's WebP result is stored as the WebP it is, whatever its address says", async () => {
     mocks.safeFetchMock.mockResolvedValue(makeResponse([WEBP]))
-    const url = await uploadToR2("https://x.example.com/a.webp", "job-10", "image", "user-1")
-    expect(url).toBe("https://r2.test.com/images/job-10.png")
-    expect(mocks.uploadParams).toEqual([{ Key: "images/job-10.png", ContentType: "image/png", bytes: WEBP.length }])
+    const url = await uploadToR2("https://x.example.com/a.png", "job-10", "image", "user-1")
+    expect(url).toBe("https://r2.test.com/images/job-10.webp")
+    expect(mocks.uploadParams).toEqual([{ Key: "images/job-10.webp", ContentType: "image/webp", bytes: WEBP.length }])
+  })
+
+  it("a variant id keeps its suffix", async () => {
+    mocks.safeFetchMock.mockResolvedValue(makeResponse([JPEG]))
+    const url = await uploadToR2("https://x.example.com/a", "job-10-v1", "image", "user-1")
+    expect(url).toBe("https://r2.test.com/images/job-10-v1.jpg")
   })
 
   it.each([
@@ -181,28 +187,28 @@ describe("uploadToR2 — imageFormatFromBytes", () => {
     ["svg", SVG, "images/job-11.png", "image/png"],
   ])("a saved %s ⇒ %s, every byte stored", async (_name, bytes, key, contentType) => {
     mocks.safeFetchMock.mockResolvedValue(makeResponse([bytes]))
-    const url = await uploadToR2("https://x.example.com/download", "job-11", "image", "user-1", { imageFormatFromBytes: true, reserveQuota: true })
+    const url = await uploadToR2("https://x.example.com/download", "job-11", "image", "user-1", { reserveQuota: true })
     expect(url).toBe(`https://r2.test.com/${key}`)
     expect(mocks.uploadParams).toEqual([{ Key: key, ContentType: contentType, bytes: bytes.length }])
   })
 
   it("a signature split across chunks is still read, and nothing is lost", async () => {
     mocks.safeFetchMock.mockResolvedValue(makeResponse([WEBP.subarray(0, 3), WEBP.subarray(3, 9), WEBP.subarray(9)]))
-    const url = await uploadToR2("https://x.example.com/download", "job-12", "image", "user-1", { imageFormatFromBytes: true })
+    const url = await uploadToR2("https://x.example.com/download", "job-12", "image", "user-1")
     expect(url).toBe("https://r2.test.com/images/job-12.webp")
     expect(mocks.uploadParams[0]!.bytes).toBe(WEBP.length)
   })
 
   it("a body shorter than a signature is stored under the .png stamp", async () => {
     mocks.safeFetchMock.mockResolvedValue(makeResponse([Buffer.from([1, 2, 3])]))
-    const url = await uploadToR2("https://x.example.com/download", "job-13", "image", "user-1", { imageFormatFromBytes: true })
+    const url = await uploadToR2("https://x.example.com/download", "job-13", "image", "user-1")
     expect(url).toBe("https://r2.test.com/images/job-13.png")
     expect(mocks.uploadParams[0]!.bytes).toBe(3)
   })
 
-  it("is ignored for video", async () => {
+  it("a video is not sniffed", async () => {
     mocks.safeFetchMock.mockResolvedValue(makeResponse([WEBP]))
-    const url = await uploadToR2("https://x.example.com/v", "job-14", "video", "user-1", { imageFormatFromBytes: true })
+    const url = await uploadToR2("https://x.example.com/v", "job-14", "video", "user-1")
     expect(url).toBe("https://r2.test.com/videos/job-14.mp4")
   })
 })

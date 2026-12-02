@@ -414,6 +414,8 @@ export {
   LEFT_OUT_CHOICES_SETTINGS_KEY,
   leftOutChoiceInGraph,
   leftOutChoiceOf,
+  leftOutChoicePatterns,
+  leftOutChoicesWrite,
   leftOutFieldValues,
   leftOutValueKey,
   readLeftOutChoices,
@@ -421,6 +423,8 @@ export {
   type LeftOutChoice,
   type LeftOutChoiceField,
   type LeftOutChoices,
+  type LeftOutPattern,
+  type LeftOutPatternEntry,
   type LeftOutValueOf,
 } from "./app-left-out-choices"
 export {

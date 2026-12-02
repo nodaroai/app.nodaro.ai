@@ -270,12 +270,14 @@ function mediaTarget(
 }
 
 /**
- * IMAGES ARE STORED AS WHAT THEIR BYTES ARE. A local image file (a render of
- * our own: an overlay asked for as WebP or JPEG, a frame, a collage) and a
- * link copied into storage are keyed and typed by their own signature —
- * `images/<id>.webp` served as `image/webp` — never stamped `.png` over WebP
- * bytes. A file whose signature is not a PNG, JPEG, WebP or GIF (an SVG
- * included: it is not made safe on these paths) keeps the `.png` stamp.
+ * IMAGES ARE STORED AS WHAT THEIR BYTES ARE. Every image these writers store
+ * — a render of our own (an overlay asked for as WebP or JPEG, a frame, a
+ * collage), a provider's result, a link copied into storage — is keyed and
+ * typed by its own signature: `images/<id>.webp` served as `image/webp`,
+ * never stamped `.png` over WebP bytes. A file whose signature is not a PNG,
+ * JPEG, WebP or GIF (an SVG included: it is not made safe on these paths)
+ * keeps the `.png` stamp. Two finalizers of one job store the same bytes, so
+ * they pick the same key. Objects stored before this rule keep their names.
  */
 async function imageFormatOfFile(filePath: string): Promise<RasterImageFormat | undefined> {
   const handle = await open(filePath, "r")
@@ -550,13 +552,6 @@ export async function uploadToR2(
     remainingQuotaBytes?: number
     reserveQuota?: boolean
     ext?: VideoContainerExt
-    /**
-     * An image keyed and typed by its own leading bytes (IMAGES ARE STORED AS
-     * WHAT THEIR BYTES ARE), for a link copied into storage as it is. Opt-in:
-     * a provider's image keeps the `images/<id>.png` stamp every finalizer of
-     * its job writes over (image-output-store.ts).
-     */
-    imageFormatFromBytes?: boolean
   } = {},
 ): Promise<string> {
   // SHARED-BUCKET PASSTHROUGH (spec 2026-09-04-sai-local-development §9, D16).
@@ -620,7 +615,8 @@ export async function uploadToR2(
   const body = response.body as import("stream/web").ReadableStream<Uint8Array>
   let source: Readable
   let imageFormat: RasterImageFormat | undefined
-  if (type === "image" && opts.imageFormatFromBytes === true) {
+  // An image is keyed and typed by its own leading bytes (IMAGES ARE STORED AS WHAT THEIR BYTES ARE).
+  if (type === "image") {
     try {
       const peeked = await peekBodyHead(body, RASTER_SIGNATURE_BYTES)
       source = peeked.source
@@ -656,7 +652,7 @@ export async function uploadToR2(
     // failed upload permanently holds the user's quota.
     //
     // Deliberately NO deleteFromR2(key) here. Keys are deterministic
-    // (`images/<jobId>.png`) and two finalizers can race on the same job (the
+    // (`images/<jobId>.<ext>`, the ext from the bytes) and two finalizers can race on the same job (the
     // worker and the reconcile cron) — a failure-path delete destroys the
     // OTHER writer's successfully-uploaded object while the job row stays
     // `completed`, leaving a charged job with a permanent 404 (incident

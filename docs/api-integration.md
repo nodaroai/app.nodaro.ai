@@ -491,7 +491,12 @@ a Retry and its `dryRun` quote (`POST /v1/app/:slug/runs/:runId/resume`, MCP
 `retry_app_run`) and a Render final — is refused before anything is created, held or
 charged, with the refusal the route gave at publish (its status, `reason` and
 `identifier`), even if the route would take it later, so no run is charged above
-the listed range. Republish to list the choice once the route takes it. A
+the listed range. Republish to list the choice once the route takes it. The
+publish response carries them in `snapshotSettings.leftOutChoices` (`fields`: the
+node and field of each exposed choice; `choices`: each refused combination's
+`values`, in the order of `fields`, with the route's `reason` and the
+`identifier`), and the editor's publish dialog lists them; MCP `get_app_inputs`
+names them in the app's input keys (`left_out_choices`). A
 component or a template whose user can make such a choice is still refused at
 publish, as above. Only combinations the range priced are left out: past the 256
 combinations priced one by one, a combination the search did not reach is neither
@@ -5872,6 +5877,14 @@ load, or show and sort by size:
   ]
 }
 ```
+
+The file's extension and content type are its real format: a PNG, JPEG, WebP
+or GIF result is stored as `…/<jobId>.png`, `.jpg`, `.webp` or `.gif` and
+served as `image/png`, `image/jpeg`, `image/webp` or `image/gif` (an image over
+the size limit is re-encoded to WebP and stored as `.webp`). Read the
+extension off `imageUrl` rather than assuming `.png`. Results stored before
+this rule keep their old names and content types, so an older `….png` may hold
+WebP or JPEG bytes; read the file's own signature when the format matters.
 
 Treat all three as optional: jobs completed before the size was recorded carry
 none of them, and a size the server could not read (a file it cannot decode, a

@@ -72,6 +72,27 @@ export function partialDeliveryGuidance(out: Record<string, unknown> | null | un
   )
 }
 
+/**
+ * The words for a completed job whose result came back unchanged (decided 2026-11-30): Video Remake's copy guard
+ * found the engine's take was the clip it was sent, so the asked change is not in it. The engine marks it
+ * `output_data.unchanged` (`{ message }`, or `true`), read as the trend pages read it. Fixed words, never the stored
+ * sentence; the sentence for the person stays in `outputData.unchanged.message`. Undefined for every other job.
+ */
+export function unchangedResultGuidance(out: Record<string, unknown> | null | undefined): string | undefined {
+  const mark = out?.unchanged
+  if (mark !== true && (!mark || typeof mark !== "object" || Array.isArray(mark))) return undefined
+  return (
+    "Unchanged result: the asked change could not be made in this video, so it is not the edit that was asked for. " +
+    "Tell the user so (outputData.unchanged.message is the sentence for them) and do not present it as the edit; a new run with another photo or prompt may work."
+  )
+}
+
+/** Everything a completed job's output says that an agent must pass on in words (a partial clip, an unchanged result). */
+export function completedJobGuidance(out: Record<string, unknown> | null | undefined): string | undefined {
+  const words = [partialDeliveryGuidance(out), unchangedResultGuidance(out)].filter((w): w is string => w !== undefined)
+  return words.length > 0 ? words.join(" ") : undefined
+}
+
 export const HELD_JOB_GUIDANCE =
   "This job finished generating but its output is held for human review and is " +
   "deliberately withheld. Do NOT re-run it — a duplicate would be held too, and " +
@@ -257,8 +278,8 @@ export function jobView(row: JobRowLike, reader?: JobReader): JobView {
     view.retryable = false
     view.guidance = HELD_JOB_GUIDANCE
   } else if (status === "completed") {
-    const partial = partialDeliveryGuidance(out)
-    if (partial) view.guidance = partial
+    const words = completedJobGuidance(out)
+    if (words) view.guidance = words
   }
   return view
 }

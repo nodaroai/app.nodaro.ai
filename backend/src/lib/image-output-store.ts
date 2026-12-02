@@ -7,12 +7,13 @@
  * an SVG made safe before anything is stored, and for a GIF or an SVG a PNG
  * still beside it (`thumbnailUrl`) for whatever needs a raster.
  *
- * WHY A PATH OF ITS OWN. Every other provider image is streamed to `images/<id>.png` as
- * `image/png` whatever its bytes are (`uploadImageMaybeWatermark`), and that
- * stays exactly so: a run that asked for no format is stored as it always was.
- * Here the file is read whole (an SVG must be, to be checked), so its format is
- * taken from its own bytes, never from what was asked or what the provider's
- * address says: what is stored is labelled as what it is.
+ * WHY A PATH OF ITS OWN. Every other provider image is streamed into storage
+ * (`uploadImageMaybeWatermark`), keyed and typed by its leading bytes (a PNG,
+ * JPEG, WebP or GIF under its own extension, anything else as `.png`), with no
+ * SVG made safe, no still and no format-kept watermark of a GIF. Here the file
+ * is read whole (an SVG must be, to be checked), so its format is taken from
+ * its own bytes, never from what was asked or what the provider's address
+ * says: what is stored is labelled as what it is.
  *
  * REFUND RULE. Fetching the provider's file and storing it are work on a result
  * the provider already delivered, so their failures are `PostProcessingError`s

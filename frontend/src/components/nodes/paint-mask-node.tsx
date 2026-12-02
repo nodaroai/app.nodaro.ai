@@ -12,7 +12,7 @@ import { useUpstreamImageAspect } from "@/hooks/use-upstream-image-aspect"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { extractNodeOutput } from "@/components/editor/workflow-editor/execution-graph"
 import { getImageProxyUrl } from "@/lib/api"
-import { optimizedImageUrl } from "@/lib/image"
+import { imageDownloadExtension, optimizedImageUrl } from "@/lib/image"
 import { EditableNodeLabel } from "./editable-node-label"
 import type { PaintMaskData } from "@/types/nodes"
 
@@ -149,7 +149,7 @@ function PaintMaskNodeComponent({ id, data, selected }: NodeProps) {
     const a = document.createElement("a")
     // download-site: a mask image
     a.href = `/v1/image-proxy?url=${encodeURIComponent(maskUrl)}&download=1`
-    a.download = `${nodeData.label || "mask"}.png`
+    a.download = `${nodeData.label || "mask"}.${imageDownloadExtension(maskUrl)}`
     a.click()
   }
 

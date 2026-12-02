@@ -29,6 +29,7 @@ import { runCostShortfallSweep } from "./cost-shortfall-store.js"
 import { COST_SHORTFALL_SWEEP } from "./cost-shortfall.js"
 import { sweepFirstRemakeOffers } from "../lib/first-remake-offer.js"
 import { DEFERRED_CHILD_SWEEP, sweepDeferredChildSettlements } from "../../lib/deferred-child-settlement-sweep.js"
+import { RUN_RELEASE_SWEEP, sweepRunReleases } from "../../lib/run-release.js"
 
 /**
  * Start all billing cleanup cron jobs.
@@ -74,6 +75,19 @@ export function startCleanupCron(): void {
       }
     } catch (err) {
       console.error("[cron] deferred child settlement sweep failed:", err)
+    }
+  })
+  // Runs given back whole (lib/run-release.ts) -- every 5 minutes: a release a
+  // restart, a step still running or a failed call left open is carried out
+  // again (each charge is given back once). Never throws.
+  cron.schedule(`*/${RUN_RELEASE_SWEEP.everyMinutes} * * * *`, async () => {
+    try {
+      const result = await sweepRunReleases()
+      if (result.scanned > 0) {
+        console.log(`[cron] run releases: scanned=${result.scanned} released=${result.released} closed=${result.closed} open=${result.open}`)
+      }
+    } catch (err) {
+      console.error("[cron] run release sweep failed:", err)
     }
   })
   // Expire subscriptions -- every hour

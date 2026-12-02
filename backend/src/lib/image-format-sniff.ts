@@ -1,4 +1,4 @@
-import type { ImageOutputFormat } from "@nodaro/shared/models"
+import { IMAGE_OUTPUT_FORMAT_EXT, IMAGE_OUTPUT_FORMAT_MIME, type ImageOutputFormat } from "@nodaro/shared/models"
 
 /** A raster format an image's leading bytes name: every stored format but SVG. */
 export type RasterImageFormat = Exclude<ImageOutputFormat, "svg">
@@ -17,4 +17,15 @@ export function sniffRasterImageFormat(buffer: Buffer): RasterImageFormat | unde
   if (buffer.length >= 12 && buffer.toString("latin1", 0, 4) === "RIFF" && buffer.toString("latin1", 8, 12) === "WEBP") return "webp"
   if (buffer.length >= 6 && /^GIF8[79]a$/.test(buffer.toString("latin1", 0, 6))) return "gif"
   return undefined
+}
+
+/**
+ * The extension and content type an image is stored under, by its own bytes
+ * (IMAGES ARE STORED AS WHAT THEIR BYTES ARE, lib/storage.ts): a PNG, JPEG,
+ * WebP or GIF under its own; anything else (an SVG included) under `png` /
+ * `image/png`, as every image used to be.
+ */
+export function storedImageType(buffer: Buffer): { readonly ext: string; readonly contentType: string } {
+  const format = sniffRasterImageFormat(buffer) ?? "png"
+  return { ext: IMAGE_OUTPUT_FORMAT_EXT[format], contentType: IMAGE_OUTPUT_FORMAT_MIME[format] }
 }

@@ -112,7 +112,8 @@ describe("a completed image job reports the size of the file it STORED", () => {
   it("free tier: the watermarked file's size — the re-encode dropped the EXIF turn, so it reads unrotated", async () => {
     mocks.safeFetch.mockResolvedValueOnce(new Response(new Uint8Array(await rotatedPhoto())))
     const imageUrl = await uploadImageMaybeWatermark("https://provider.example/out.jpg", "job-1", "user-1", true)
-    expect(imageUrl).toBe("https://r2.test.com/images/job-1.png")
+    // The watermark keeps the JPEG a JPEG, and it is stored as one.
+    expect(imageUrl).toBe("https://r2.test.com/images/job-1.jpg")
 
     expect(await markJobCompleted("job-1", { output_data: { imageUrl } })).toBe(true)
     expect(completedOutput()).toEqual({ imageUrl, width: 1104, height: 1472 })

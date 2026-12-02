@@ -1,5 +1,6 @@
 "use client"
 
+import { imageDownloadExtension } from "@/lib/image"
 import { useT, tx } from "@/lib/i18n"
 import { memo, useState, lazy, Suspense } from "react"
 import { Position, type NodeProps } from "@xyflow/react"
@@ -275,7 +276,7 @@ function ReferenceBoardNodeComponent({ id, data, selected }: NodeProps) {
                       const a = document.createElement('a')
                       // download-site: an image result
                       a.href = `/v1/image-proxy?url=${encodeURIComponent(activeUrl)}&download=1`
-                      a.download = `${nodeData.label || 'reference-board'}.png`
+                      a.download = `${nodeData.label || 'reference-board'}.${imageDownloadExtension(activeUrl)}`
                       a.click()
                     }}
                     title={t("cfgshared.download")}
