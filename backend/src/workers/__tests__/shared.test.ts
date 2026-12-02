@@ -1187,6 +1187,22 @@ describe("uploadImageMaybeWatermark", () => {
     expect(url).toBe("https://r2.example.com/images/test-wm.png")
   })
 
+  it("stores a watermarked WebP or JPEG as what its bytes are", async () => {
+    const { safeFetch } = await import("../../lib/safe-fetch.js")
+    vi.mocked(safeFetch).mockResolvedValue({
+      ok: true,
+      arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)),
+    } as unknown as Response)
+    const webp = Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("WEBP"), Buffer.alloc(8)])
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(8)])
+    mocks.mockApplyImageWatermark.mockResolvedValueOnce(webp).mockResolvedValueOnce(jpeg)
+
+    await uploadImageMaybeWatermark("https://source.com/img.png", "job-1", "user-1", true)
+    await uploadImageMaybeWatermark("https://source.com/img.png", "job-2-v1", "user-1", true)
+    expect(mocks.mockUploadBufferToR2).toHaveBeenCalledWith(webp, "images/job-1.webp", "image/webp", "user-1")
+    expect(mocks.mockUploadBufferToR2).toHaveBeenCalledWith(jpeg, "images/job-2-v1.jpg", "image/jpeg", "user-1")
+  })
+
   // ── oversized-output recompress (4K PNGs > image cap; prod jobs
   //    85359bd4 / 900e6402 died here via reconcile_exhausted) ──
 
@@ -1205,7 +1221,7 @@ describe("uploadImageMaybeWatermark", () => {
 
     expect(mocks.mockUploadBufferToR2).toHaveBeenCalledWith(
       sharpState.output,
-      "images/job-1.png",
+      "images/job-1.webp",
       "image/webp",
       "user-1",
     )
@@ -1268,6 +1284,23 @@ describe("createAssetFromJob", () => {
 
     await createAssetFromJob("job-1", "user-1")
     expect(mocks.mockInsert).toHaveBeenCalled()
+  })
+
+  // Images are stored as what their bytes are: a row with no declared type takes its name's.
+  it.each([
+    ["job-1.webp", "image/webp"],
+    ["job-1.jpg", "image/jpeg"],
+    ["job-1.gif", "image/gif"],
+    ["job-1.png", "image/png"],
+    ["job-1.svg", "image/png"],
+  ])("an image stored as %s that declares no type is filed as %s", async (name, mime) => {
+    mocks.mockSingle.mockResolvedValueOnce({
+      data: { status: "completed", output_data: { imageUrl: `https://r2.example.com/images/${name}` } },
+      error: null,
+    })
+    mocks.mockMaybeSingle.mockResolvedValueOnce({ data: null, error: null })
+    await createAssetFromJob("job-1", "user-1")
+    expect(mocks.mockInsert).toHaveBeenLastCalledWith(expect.objectContaining({ type: "image", filename: name, mime_type: mime }))
   })
 
   it("skips duplicate assets", async () => {

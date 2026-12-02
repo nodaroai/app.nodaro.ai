@@ -22,7 +22,9 @@ import "dotenv/config"
 import { createClient } from "@supabase/supabase-js"
 import { HeadObjectCommand } from "@aws-sdk/client-s3"
 import { variantJobId } from "@nodaro/shared/workflow"
-import { s3, uploadToR2, r2KeyFromOurUrl } from "../src/lib/storage.js"
+import { s3, uploadToR2, uploadBufferToR2, r2KeyFromOurUrl } from "../src/lib/storage.js"
+import { storedImageType } from "../src/lib/image-format-sniff.js"
+import { safeFetch } from "../src/lib/safe-fetch.js"
 import { config } from "../src/lib/config.js"
 import { pollKieTask } from "../src/providers/kie/client.js"
 
@@ -76,6 +78,14 @@ async function keyExists(key: string): Promise<boolean> {
   } catch {
     return false
   }
+}
+
+/** The provider's image stored at `key`, typed by its own bytes. */
+async function restoreImageAtKey(sourceUrl: string, key: string, userId: string | undefined): Promise<string> {
+  const response = await safeFetch(sourceUrl, { timeoutMs: 120_000 })
+  if (!response.ok) throw new Error(`Failed to download image: ${response.status}`)
+  const bytes = Buffer.from(await response.arrayBuffer())
+  return uploadBufferToR2(bytes, key, storedImageType(bytes).contentType, userId)
 }
 
 async function recoverJob(jobId: string): Promise<boolean> {
@@ -158,9 +168,13 @@ async function recoverJob(jobId: string): Promise<boolean> {
       console.error(`  ✗ [${index}] no matching provider URL (KIE returned ${resultUrls.length})`)
       continue
     }
-    // uploadToR2 derives the same deterministic key from (variantJobId, type)
-    // that the worker used for the original upload.
-    const uploadedUrl = await uploadToR2(sourceUrl, variantJobId(job.id, index), type, job.user_id ?? undefined)
+    // An image goes back to the exact key recorded: a job stored before images
+    // were keyed by their bytes may hold a WebP or JPEG at `images/<id>.png`,
+    // which uploadToR2 would now store under its own extension. Video and
+    // audio keys are derived the same way the worker derived them.
+    const uploadedUrl = type === "image"
+      ? await restoreImageAtKey(sourceUrl, key, job.user_id ?? undefined)
+      : await uploadToR2(sourceUrl, variantJobId(job.id, index), type, job.user_id ?? undefined)
     const verified = await keyExists(key)
     console.log(`  ${verified ? "✓ repaired" : "✗ upload reported ok but HEAD fails"}: ${uploadedUrl}`)
     if (verified) repaired++

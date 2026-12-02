@@ -1,5 +1,6 @@
 "use client"
 
+import { imageDownloadExtension } from "@/lib/image"
 import { useT } from "@/lib/i18n"
 import { memo, useState, useCallback } from "react"
 import { Position, type NodeProps } from "@xyflow/react"
@@ -257,7 +258,7 @@ function GenerateMaskNodeComponent({ id, data, selected }: NodeProps) {
                       const a = document.createElement("a")
                       // download-site: a mask image
                       a.href = `/v1/image-proxy?url=${encodeURIComponent(activeMaskUrl)}&download=1`
-                      a.download = `${nodeData.label || "mask"}.png`
+                      a.download = `${nodeData.label || "mask"}.${imageDownloadExtension(activeMaskUrl)}`
                       a.click()
                     }}
                     title={t("node.downloadMask")}

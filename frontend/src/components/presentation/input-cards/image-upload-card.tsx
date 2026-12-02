@@ -1,3 +1,4 @@
+import { imageDownloadExtension } from "@/lib/image"
 import { CoverButton } from "@/components/ui/cover-button"
 import { X, Download, Copy } from "lucide-react"
 import { CachedImage } from "@/components/ui/cached-image"
@@ -98,7 +99,7 @@ export function ImageUploadCard({ label, url, nodeId, isFullscreen, inputValues,
               />
               {/* Desktop toolbar — top-right, visible on hover */}
               <div role="presentation" className="media-overlay-controls absolute top-2 end-2 hidden md:flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity duration-200" onClick={(e) => e.stopPropagation()}>
-                <GlassButton /* download-site: an image result */ onClick={() => downloadFile(media.effectiveUrl!, `${label.replace(/\s+/g, "-").toLowerCase()}.png`)} title={t("common.download")}>
+                <GlassButton /* download-site: an image result */ onClick={() => downloadFile(media.effectiveUrl!, `${label.replace(/\s+/g, "-").toLowerCase()}.${imageDownloadExtension(media.effectiveUrl)}`)} title={t("common.download")}>
                   <Download className="w-3.5 h-3.5" />
                 </GlassButton>
                 <GlassButton onClick={() => copyUrl(media.effectiveUrl!)} title={t("cfgshared.copyUrl")}>

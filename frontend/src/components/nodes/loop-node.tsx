@@ -1,5 +1,6 @@
 "use client"
 
+import { imageDownloadExtension } from "@/lib/image"
 import { pressable } from "@/lib/pressable"
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { WaveformAudioPlayer } from "@/components/audio-player"
@@ -615,7 +616,7 @@ function LoopNodeComponent({ id, data, selected, type }: NodeProps) {
             <Expand className="w-3 h-3" />
           </button>
           <div className={actionRowClass}>
-            <button type="button" className={actionBtnClass} onClick={(e) => { /* download-site: an image cell */ e.stopPropagation(); const a = document.createElement("a"); a.href = `/v1/image-proxy?url=${encodeURIComponent(cell)}&download=1`; a.download = "image.png"; a.click() }} title={t("cfgshared.download")}><Download className={actionIconClass} /></button>
+            <button type="button" className={actionBtnClass} onClick={(e) => { /* download-site: an image cell */ e.stopPropagation(); const a = document.createElement("a"); a.href = `/v1/image-proxy?url=${encodeURIComponent(cell)}&download=1`; a.download = `image.${imageDownloadExtension(cell)}`; a.click() }} title={t("cfgshared.download")}><Download className={actionIconClass} /></button>
             <button type="button" className={actionBtnClass} onClick={(e) => { e.stopPropagation(); copyToClipboard(cell, t("node.urlCopied")) }} title={t("cfgshared.copyUrl")}><Link className={actionIconClass} /></button>
           </div>
         </div>

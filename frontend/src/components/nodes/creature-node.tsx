@@ -1,5 +1,6 @@
 "use client"
 
+import { imageDownloadExtension } from "@/lib/image"
 import { useT, type MessageKey } from "@/lib/i18n"
 import { memo, useState } from "react"
 import { Position, type NodeProps } from "@xyflow/react"
@@ -168,7 +169,7 @@ function CreatureNodeComponent({ id, data, selected }: NodeProps) {
                 const a = document.createElement('a')
                 // download-site: an image result
                 a.href = `/v1/image-proxy?url=${encodeURIComponent(activeUrl ?? '')}&download=1`
-                a.download = `${nodeData.label || 'image'}.png`
+                a.download = `${nodeData.label || 'image'}.${imageDownloadExtension(activeUrl)}`
                 a.click()
               }}
               title={t("common.download")}

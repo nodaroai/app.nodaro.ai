@@ -5878,6 +5878,14 @@ load, or show and sort by size:
 }
 ```
 
+The file's extension and content type are its real format: a PNG, JPEG, WebP
+or GIF result is stored as `…/<jobId>.png`, `.jpg`, `.webp` or `.gif` and
+served as `image/png`, `image/jpeg`, `image/webp` or `image/gif` (an image over
+the size limit is re-encoded to WebP and stored as `.webp`). Read the
+extension off `imageUrl` rather than assuming `.png`. Results stored before
+this rule keep their old names and content types, so an older `….png` may hold
+WebP or JPEG bytes; read the file's own signature when the format matters.
+
 Treat all three as optional: jobs completed before the size was recorded carry
 none of them, and a size the server could not read (a file it cannot decode, a
 storage read that did not answer in time) is left out, never guessed. A node that
