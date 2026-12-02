@@ -1054,14 +1054,36 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   // Kling Turbo duration-tiered pricing
   "kling-turbo:5s": 110,
   "kling-turbo:10s": 210,
-  "kling-3.0": 500,               // (5s, audio, 1080P — 40 cr/sec) — fallback only
-  // Kling 3.0 duration-tiered pricing (1080P, per-second: 27 no audio, 40 with audio)
-  "kling-3.0:5s": 270,            // (1080P, no audio, 5s)
-  "kling-3.0:10s": 680,           // (1080P, no audio, 10s)
-  "kling-3.0:15s": 1020,          // (1080P, no audio, 15s)
-  "kling-3.0:5s:audio": 338,      // (1080P, audio, 5s)
-  "kling-3.0:10s:audio": 1000,    // (1080P, audio, 10s)
-  "kling-3.0:15s:audio": 1500,    // (1080P, audio, 15s)
+  // ── Kling 3.0 (KIE kling-3.0/video) ──
+  //    ONE ROW PER SECOND across 3-15s at each mode — std (720p), pro (1080p),
+  //    4K — each with an `:audio` twin (the native-audio switch is
+  //    cost-affecting, AUDIO_ADDON_PROVIDERS): credits = KIE cr/s × seconds ×
+  //    2.5, rounded UP to the next 10 (the per-second ladder rule). KIE cr/s
+  //    (kie.ai/kling-3-0, read 2026-12-02; a 5s 1080p run without audio billed
+  //    101): 15.1 / 20.2 / 75.5 without audio, 22.7 / 30.2 / 75.5 with it. The
+  //    mode is kling3PricedResolution's (the run's `mode`, else its
+  //    resolution). The bare id is the DEFAULT render (5s 1080p with audio).
+  //    Machine-generated with its seed migration (`*_kling_3_reprice.sql`) —
+  //    never edit one value by hand.
+  "kling-3.0": 380,               // (5s 1080p with audio, the default render)
+  "kling-3.0:3s:720p": 120, "kling-3.0:4s:720p": 160, "kling-3.0:5s:720p": 190, "kling-3.0:6s:720p": 230, "kling-3.0:7s:720p": 270,
+  "kling-3.0:8s:720p": 310, "kling-3.0:9s:720p": 340, "kling-3.0:10s:720p": 380, "kling-3.0:11s:720p": 420, "kling-3.0:12s:720p": 460,
+  "kling-3.0:13s:720p": 500, "kling-3.0:14s:720p": 530, "kling-3.0:15s:720p": 570,
+  "kling-3.0:3s:720p:audio": 180, "kling-3.0:4s:720p:audio": 230, "kling-3.0:5s:720p:audio": 290, "kling-3.0:6s:720p:audio": 350, "kling-3.0:7s:720p:audio": 400,
+  "kling-3.0:8s:720p:audio": 460, "kling-3.0:9s:720p:audio": 520, "kling-3.0:10s:720p:audio": 570, "kling-3.0:11s:720p:audio": 630, "kling-3.0:12s:720p:audio": 690,
+  "kling-3.0:13s:720p:audio": 740, "kling-3.0:14s:720p:audio": 800, "kling-3.0:15s:720p:audio": 860,
+  "kling-3.0:3s:1080p": 160, "kling-3.0:4s:1080p": 210, "kling-3.0:5s:1080p": 260, "kling-3.0:6s:1080p": 310, "kling-3.0:7s:1080p": 360,
+  "kling-3.0:8s:1080p": 410, "kling-3.0:9s:1080p": 460, "kling-3.0:10s:1080p": 510, "kling-3.0:11s:1080p": 560, "kling-3.0:12s:1080p": 610,
+  "kling-3.0:13s:1080p": 660, "kling-3.0:14s:1080p": 710, "kling-3.0:15s:1080p": 760,
+  "kling-3.0:3s:1080p:audio": 230, "kling-3.0:4s:1080p:audio": 310, "kling-3.0:5s:1080p:audio": 380, "kling-3.0:6s:1080p:audio": 460, "kling-3.0:7s:1080p:audio": 530,
+  "kling-3.0:8s:1080p:audio": 610, "kling-3.0:9s:1080p:audio": 680, "kling-3.0:10s:1080p:audio": 760, "kling-3.0:11s:1080p:audio": 840, "kling-3.0:12s:1080p:audio": 910,
+  "kling-3.0:13s:1080p:audio": 990, "kling-3.0:14s:1080p:audio": 1060, "kling-3.0:15s:1080p:audio": 1140,
+  "kling-3.0:3s:4k": 570, "kling-3.0:4s:4k": 760, "kling-3.0:5s:4k": 950, "kling-3.0:6s:4k": 1140, "kling-3.0:7s:4k": 1330,
+  "kling-3.0:8s:4k": 1510, "kling-3.0:9s:4k": 1700, "kling-3.0:10s:4k": 1890, "kling-3.0:11s:4k": 2080, "kling-3.0:12s:4k": 2270,
+  "kling-3.0:13s:4k": 2460, "kling-3.0:14s:4k": 2650, "kling-3.0:15s:4k": 2840,
+  "kling-3.0:3s:4k:audio": 570, "kling-3.0:4s:4k:audio": 760, "kling-3.0:5s:4k:audio": 950, "kling-3.0:6s:4k:audio": 1140, "kling-3.0:7s:4k:audio": 1330,
+  "kling-3.0:8s:4k:audio": 1510, "kling-3.0:9s:4k:audio": 1700, "kling-3.0:10s:4k:audio": 1890, "kling-3.0:11s:4k:audio": 2080, "kling-3.0:12s:4k:audio": 2270,
+  "kling-3.0:13s:4k:audio": 2460, "kling-3.0:14s:4k:audio": 2650, "kling-3.0:15s:4k:audio": 2840,
   "grok-i2v": 150,                 // (6s fallback)
   // Grok I2V duration-tiered pricing (shared with grok T2V)
   "grok-i2v:6s": 50,
@@ -8975,7 +8997,7 @@ export function getNodeModelIdentifier(
       sound: (data.sound ?? data.kling3Sound) as boolean | undefined,
       generateAudio: data.generateAudio as boolean | undefined,
       nodeType: nodeType as "image-to-video" | "text-to-video",
-      mode: (data.videoSize ?? data.mode) as string | undefined,
+      mode: (data.mode ?? data.kling3Mode ?? data.videoSize) as string | undefined,
       resolution: data.resolution as string | undefined,
       draft: data.draft === true,
       hasVideoRef: graph.videoRefWired === true,
@@ -8995,7 +9017,7 @@ export function getNodeModelIdentifier(
       sound: (data.sound ?? data.kling3Sound) as boolean | undefined,
       generateAudio: data.generateAudio as boolean | undefined,
       nodeType: "image-to-video",
-      mode: (data.videoSize ?? data.mode ?? data.kling3Mode) as string | undefined,
+      mode: (data.mode ?? data.kling3Mode ?? data.videoSize) as string | undefined,
       resolution: data.resolution as string | undefined,
       draft: data.draft === true,
       hasVideoRef: graph.videoRefWired === true,

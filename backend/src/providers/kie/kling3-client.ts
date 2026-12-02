@@ -40,6 +40,18 @@ export interface Kling3Params {
 export interface Kling3Result {
   taskId: string
   videoUrl: string
+  /** The final poll's whole answer, where KIE states the task's bill (`kieBilledCostUsd`). */
+  rawRecordInfo: Record<string, unknown>
+  /** The seconds the task was sent: the shots' sum on a multi-shot run. */
+  durationSec: number
+  /** Whether the task was sent with sound (a multi-shot run always is). */
+  sound: boolean
+}
+
+/** A finished Kling 3.0 task: its video and the poll answer it came in. */
+export interface Kling3TaskRecord {
+  videoUrl: string
+  rawRecordInfo: Record<string, unknown>
 }
 
 type KlingElementParam = NonNullable<Kling3Params["klingElements"]>[number]
@@ -265,9 +277,9 @@ export async function kling3Generate(
 
     await fireOnTaskCreated(reconcileOpts, taskId, "[Kling3]")
 
-    const videoUrl = await pollKling3Task(taskId, apiKey, params.onProgress)
+    const { videoUrl, rawRecordInfo } = await pollKling3TaskRecord(taskId, apiKey, params.onProgress)
 
-    return { taskId, videoUrl }
+    return { taskId, videoUrl, rawRecordInfo, durationSec: durationNum, sound: soundOn }
   })
 }
 
@@ -281,6 +293,18 @@ export async function pollKling3Task(
   apiKey?: string,
   onProgress?: (progress: number) => Promise<void> | void
 ): Promise<string> {
+  return (await pollKling3TaskRecord(taskId, apiKey, onProgress)).videoUrl
+}
+
+/**
+ * {@link pollKling3Task}, returning the final poll's answer beside the video,
+ * so a caller can read what KIE billed for the task (`kieTaskCreditsConsumed`).
+ */
+export async function pollKling3TaskRecord(
+  taskId: string,
+  apiKey?: string,
+  onProgress?: (progress: number) => Promise<void> | void
+): Promise<Kling3TaskRecord> {
   const resolvedKey = apiKey ?? config.KIE_API_KEY
   if (!resolvedKey) throw createSanitizedError("KIE_API_KEY is not configured", "Video generation")
   const maxAttempts = MAX_POLL_ATTEMPTS_VIDEO
@@ -367,7 +391,7 @@ export async function pollKling3Task(
             (parsed.video_url as string)
           if (fromResult) {
             console.log(`[Kling3] taskId=${taskId} completed via resultJson: ${fromResult}`)
-            return fromResult
+            return { videoUrl: fromResult, rawRecordInfo: detailData }
           }
         } catch (e) {
           console.warn(`[Kling3] Failed to parse resultJson for taskId=${taskId}:`, e)
@@ -376,7 +400,7 @@ export async function pollKling3Task(
 
       if (videoUrl) {
         console.log(`[Kling3] taskId=${taskId} completed: ${videoUrl}`)
-        return videoUrl
+        return { videoUrl, rawRecordInfo: detailData }
       }
 
       throw createSanitizedError(

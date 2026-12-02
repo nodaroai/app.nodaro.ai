@@ -31,6 +31,8 @@ import {
   normalizeKling4Resolution,
   isKling4FlashProvider,
   KLING_4_FLASH_RESOLUTION,
+  isKling3Provider,
+  kling3PricedResolution,
   isMagi2Provider,
   MAGI_2_RESOLUTION,
   isGrokVideo15Provider,
@@ -760,7 +762,11 @@ export function buildVideoCreditModelIdentifier(
     // Q4, Kling 4.0, Grok Imagine Video 1.5, PixVerse V6 Max): the other RESOLUTION_DURATION_PRICING members pass `resolution` to
     // their wire verbatim, so case-folding their billing without probing their
     // wire would reprice live models.
-    const requested = wireNormalizedResolution(effectiveProvider, resolution)
+    // Kling 3.0 renders at its `mode` (std / pro / 4K), else at the resolution
+    // asked: priced through the same function its runner sends from.
+    const requested = isKling3Provider(effectiveProvider)
+      ? kling3PricedResolution(mode, resolution)
+      : wireNormalizedResolution(effectiveProvider, resolution)
     const res = requested && resTiers.includes(requested) ? requested : fallback
     identifier += `:${res}`
     // A reference VIDEO bills at its own per-second rate (Kling 4.0).

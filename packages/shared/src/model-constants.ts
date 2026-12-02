@@ -2676,6 +2676,43 @@ export function normalizeKling4Resolution(resolution: string | undefined): "720p
   }
 }
 
+/** Kling 3.0 (KIE `kling-3.0/video`). */
+export const KLING_3_PROVIDER = "kling-3.0"
+
+/** Whether a provider id is {@link KLING_3_PROVIDER}. */
+export function isKling3Provider(provider: string | undefined): provider is "kling-3.0" {
+  return provider === KLING_3_PROVIDER
+}
+
+/** KIE's `mode` for Kling 3.0: std = 720p, pro = 1080p, 4K. */
+export type Kling3Mode = "std" | "pro" | "4K"
+
+/**
+ * The mode a Kling 3.0 run renders at: the run's own `mode` when it names one
+ * (std / pro / 4K, any case), else the resolution it asks for (720p → std,
+ * 1080p → pro, 4K), else pro (1080p, the model's default). The runner sends
+ * what this returns and the credit identifier bills it
+ * ({@link kling3PricedResolution}), so render == billed. A Generate Video
+ * node or a request that sets only `resolution: "720P"` renders 720p (it
+ * rendered 1080p until 2026-12-02 whatever it asked).
+ */
+export function kling3RenderMode(mode: unknown, resolution: unknown): Kling3Mode {
+  const fromMode = typeof mode === "string" ? mode.trim().toLowerCase() : ""
+  if (fromMode === "std") return "std"
+  if (fromMode === "pro") return "pro"
+  if (fromMode === "4k") return "4K"
+  const fromRes = typeof resolution === "string" ? resolution.trim().toLowerCase() : ""
+  if (fromRes === "720p") return "std"
+  if (fromRes === "4k" || fromRes === "2160p" || fromRes === "uhd") return "4K"
+  return "pro"
+}
+
+/** The resolution a Kling 3.0 run is priced at: its {@link kling3RenderMode}, as a price tier. */
+export function kling3PricedResolution(mode: unknown, resolution: unknown): "720p" | "1080p" | "4k" {
+  const m = kling3RenderMode(mode, resolution)
+  return m === "std" ? "720p" : m === "4K" ? "4k" : "1080p"
+}
+
 /** Most in-between frames Kling 4.0 Keyframes takes (`keyframe_urls`). */
 export const KLING_4_MAX_MIDDLE_FRAMES = 8
 
@@ -3973,6 +4010,11 @@ export const RESOLUTION_DURATION_PRICING: Record<string, readonly string[]> = {
   // 720p at the wire. The audio state is its own `:audio` suffix
   // (AUDIO_ADDON_PROVIDERS), after the resolution.
   "pixverse-v6-max": ["360p", "540p", "720p", "1080p"],
+  // Kling 3.0 — per-second billing at three mode rates (std = 720p, pro =
+  // 1080p, 4K), read through kling3PricedResolution (the run's `mode`, else its
+  // resolution), which always names one of the three, so no default tier is
+  // read (with neither, it is pro). The audio state is its own `:audio` suffix.
+  "kling-3.0": ["720p", "1080p", "4k"],
   // LTX 2.5 — per-second billing at each resolution on both endpoints.
   // Ascending; the billed default (1080p, the schemas' own) is declared in
   // PRICING_DEFAULT_RESOLUTION, and normalizeLtx25Resolution pins the same
@@ -4683,7 +4725,7 @@ export const VEO_RESOLUTION_TIERED_PROVIDERS = new Set<string>([
  * "duration+resolution+audio" = cost varies by length, resolution AND audio on/off
  */
 export const VIDEO_VARIABLE_PRICING: Record<string, "duration" | "duration+audio" | "duration+mode" | "duration+resolution+ref" | "duration+resolution" | "duration+resolution+audio"> = {
-  "kling-3.0": "duration+audio",
+  "kling-3.0": "duration+resolution+audio",
   "kling-3-omni": "duration",
   "kling": "duration+audio",
   "kling-turbo": "duration",
@@ -5125,6 +5167,12 @@ const KLING_4_FLASH_DURATION_TIERS: Array<{ maxSeconds: number; suffix: string }
   (_, i) => ({ maxSeconds: i + 3, suffix: `${i + 3}s` }),
 )
 
+/** Kling 3.0 per-second tiers — one per allowed duration (3-15s). */
+const KLING_3_DURATION_TIERS: Array<{ maxSeconds: number; suffix: string }> = Array.from(
+  { length: 13 },
+  (_, i) => ({ maxSeconds: i + 3, suffix: `${i + 3}s` }),
+)
+
 /** PixVerse V6 Max per-second tiers — one per allowed duration (1-15s). */
 const PIXVERSE_V6_MAX_DURATION_TIERS: Array<{ maxSeconds: number; suffix: string }> = Array.from(
   { length: 15 },
@@ -5143,11 +5191,7 @@ const LTX_2_5_PRO_DURATION_TIERS: Array<{ maxSeconds: number; suffix: string }> 
  * The first tier whose maxSeconds >= requested duration is used.
  */
 export const VIDEO_DURATION_TIERS: Record<string, Array<{ maxSeconds: number; suffix: string }>> = {
-  "kling-3.0": [
-    { maxSeconds: 5, suffix: "5s" },
-    { maxSeconds: 10, suffix: "10s" },
-    { maxSeconds: 15, suffix: "15s" },
-  ],
+  "kling-3.0": KLING_3_DURATION_TIERS,
   "kling-3-omni": [
     { maxSeconds: 5, suffix: "5s" },
     { maxSeconds: 10, suffix: "10s" },

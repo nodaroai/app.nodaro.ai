@@ -134,11 +134,11 @@ describe("the Text to Video and Image to Video node types", () => {
 })
 
 describe("each lane's price arguments are the ones its id was built from", () => {
-  // Image to Video and Generate Video read `videoSize` before `mode`, Text to
-  // Video reads `mode` first: the arguments keep each lane's own precedence.
+  // Every lane reads `mode` (the quality mode its runner renders at, Kling
+  // 3.0's std / pro / 4K) before `videoSize`, and prices with what it read.
   it.each<[Lane["type"], string]>([
-    ["generate-video", "high"],
-    ["image-to-video", "high"],
+    ["generate-video", "pro"],
+    ["image-to-video", "pro"],
     ["text-to-video", "pro"],
   ])("%s with both mode and videoSize set: the fifth argument is %s", (type, expected) => {
     const lane = LANES.find((l) => l.type === type)!

@@ -28,7 +28,7 @@ import { VIDEO_DURATION_AUTO, isAutoVideoDuration, getModel, isSeedanceDraftCapa
 import { getLipSyncMaxAudioSeconds, motionTransferResolution } from "@nodaro/shared/credits"
 import { videoCharacterClipsBilledAsReferenceVideo, videoCharacterRefProblem, videoCharacterRefUnits, videoCharacterVoiceCap } from "@nodaro/shared/video"
 import { resolveSeedance2Inputs, resolveGeminiOmniI2vInputs, resolveVeoI2vInputs, placeFramesAfterReferences } from "@nodaro/prompts/assembly"
-import { isGeminiOmniPerSecondProvider, isPixverseV6MaxProvider, isLtx25Provider, isMagi2Provider, pricedOutputDurationSec, type Ltx25Provider, QUEUED_VIDEO_TO_VIDEO_JOB_PROVIDER } from "@nodaro/shared/models"
+import { kling3RenderMode, isGeminiOmniPerSecondProvider, isPixverseV6MaxProvider, isLtx25Provider, isMagi2Provider, pricedOutputDurationSec, type Ltx25Provider, QUEUED_VIDEO_TO_VIDEO_JOB_PROVIDER } from "@nodaro/shared/models"
 import { GEMINI_OMNI_12_RATE_USD_PER_SEC, buildGeminiOmni12Request, geminiOmni12FrameAspect, geminiOmni12SendsRealFrames, prepareGeminiOmni12Source } from "./gemini-omni-12.js"
 import {
   createSanitizedError,
@@ -66,6 +66,7 @@ import {
   type KieModelConfig,
 } from "./models.js"
 import { kieBilledCostUsd } from "./billed-cost.js"
+import { kling3CostUsd } from "./kling3-cost.js"
 import { logCreditAudit, extractCreditFields } from "../../lib/credit-audit.js"
 import { downloadFile, runFfmpeg, getVideoDuration, createWorkDir, cleanupWorkDir } from "../video/ffmpeg-utils.js"
 import { uploadJobScratchBuffer } from "../../lib/job-scratch.js"
@@ -1359,7 +1360,7 @@ async function prepareKlingElementImages(
 
 /** Shared helper for Kling 3.0 calls from both imageToVideo and textToVideo. */
 async function runKling3(
-  modelConfig: { allowedDurations?: number[]; cost: number },
+  modelConfig: { allowedDurations?: number[] },
   prompt: string,
   duration: number | undefined,
   aspectRatio: string,
@@ -1375,7 +1376,9 @@ async function runKling3(
   // and the credit charge can never diverge. Default on. (Mirrors the affectsCost
   // gate in applyVideoAudioToggle for the generic path.)
   const sound = options?.sound ?? true
-  const mode = (options?.mode as "std" | "pro" | "4K") ?? "pro"
+  // The run's mode, else the resolution it asks for (720p → std, 4K) — the
+  // same function its credit identifier is priced through.
+  const mode = kling3RenderMode(options?.mode, options?.resolution)
   const result = await kling3Generate({
     prompt,
     imageUrls,
@@ -1390,15 +1393,18 @@ async function runKling3(
     onProgress: options?.onProgress,
   }, { ...reconcileOpts, modelKey: "kling-3.0", dimensions: { ...reconcileOpts?.dimensions, ...deriveKieEgressDimensions({ audio: sound, resolution: mode, duration: Number(snappedDuration) }) } })
 
-  // Audit log for Kling 3.0 (known to have variable duration/audio pricing)
+  // What KIE lists for the task as it was sent (the shots' sum and sound on
+  // for a multi-shot run): the figure recorded when the task's own record
+  // states no bill, and the audit's expectation.
+  const listedUsd = kling3CostUsd(mode, result.sound, result.durationSec)
   logCreditAudit({
     modelKey: "kling-3.0",
-    expectedKieCredits: modelConfig.cost / KIE_CREDIT_USD, // Convert USD to KIE credits
-    modelConfig: { duration: snappedDuration, sound, mode },
-    notes: `kling-3.0 ${snappedDuration}s ${sound ? "audio" : "no-audio"} ${mode}`,
+    expectedKieCredits: listedUsd / KIE_CREDIT_USD,
+    modelConfig: { duration: result.durationSec, sound: result.sound, mode },
+    notes: `kling-3.0 ${result.durationSec}s ${result.sound ? "audio" : "no-audio"} ${mode}`,
   })
 
-  return { url: result.videoUrl, cost: modelConfig.cost }
+  return { url: result.videoUrl, cost: kieBilledCostUsd(result.rawRecordInfo, listedUsd) }
 }
 
 /** KIE Gemini Omni accepted resolution values (lowercase, per the API) for THIS

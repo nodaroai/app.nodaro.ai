@@ -112,7 +112,7 @@ describe("routed price ids", () => {
     expect(routedPriceIdOf("seedance-2-5-flash-extend:720p:per-1s")).toMatchObject({ model: "seedance-2-5-flash", kind: "extend", resolution: "720p" })
     expect(routedPriceIdOf("magi-2:5s:1080p")).toEqual({ model: "magi-2", kind: "generate", resolution: "1080p", hasRefVideo: false, seconds: 5 })
     expect(routedPriceIdOf("magi-2")).toEqual({ model: "magi-2", kind: "generate", resolution: undefined, hasRefVideo: false })
-    expect(routedPriceIdOf("kling-3.0:5s")).toBeUndefined()
+    expect(routedPriceIdOf("kling-3.0:5s:1080p")).toBeUndefined()
     // A routable head with a segment of no known shape is no routed id.
     for (const odd of ["seedance-2-5:8s:720p:extra", "seedance-2-5:fast", "seedance-2-5:8s:720p-hdr", "seedance-2-5:999s", "magi-2:5s:1080p:audio"]) {
       expect(routedPriceIdOf(odd), odd).toBeUndefined()
@@ -126,7 +126,7 @@ describe("routed price ids", () => {
     }
     // A retired model's id is read as the one it runs as, as every price read does.
     expect(isRoutablePriceId("seedance-2-extend:8s:720p")).toBe(true)
-    expect(isRoutablePriceId("kling-3.0:5s")).toBe(false)
+    expect(isRoutablePriceId("kling-3.0:5s:1080p")).toBe(false)
     expect(isRoutablePriceId("generate-video-pro")).toBe(false)
   })
 

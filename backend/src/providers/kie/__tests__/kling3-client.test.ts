@@ -95,7 +95,8 @@ describe("kling3Generate — create-task request shape", () => {
   it("returns { taskId, videoUrl } on success", async () => {
     queueSuccess("task-1", "https://r2/clip.mp4")
     const result = await withTimers(() => kling3Generate({ prompt: "a dog" }))
-    expect(result).toEqual({ taskId: "task-1", videoUrl: "https://r2/clip.mp4" })
+    expect(result).toEqual(expect.objectContaining({ taskId: "task-1", videoUrl: "https://r2/clip.mp4", durationSec: 5, sound: true }))
+    expect(result.rawRecordInfo).toEqual(expect.objectContaining({ data: expect.objectContaining({ state: "success" }) }))
   })
 
   it("POSTs to /api/v1/jobs/createTask with model 'kling-3.0/video'", async () => {
@@ -695,7 +696,7 @@ describe("kling3Generate — polling failure paths", () => {
       .mockResolvedValueOnce(jsonResponse({ code: 0, data: { taskId: "t-2" } }))
       .mockResolvedValueOnce(jsonResponse({ data: { state: "success", videoUrl: "https://r2/second.mp4" } }))
     const result = await withTimers(() => kling3Generate({ prompt: "p" }, { onTaskCreated }))
-    expect(result).toEqual({ taskId: "t-2", videoUrl: "https://r2/second.mp4" })
+    expect(result).toEqual(expect.objectContaining({ taskId: "t-2", videoUrl: "https://r2/second.mp4" }))
     const creates = fetchMock.mock.calls.filter(([url]) => String(url) === `${KIE_API_BASE}/api/v1/jobs/createTask`)
     expect(creates).toHaveLength(2)
     expect((creates[1]![1] as { body: string }).body).toBe((creates[0]![1] as { body: string }).body)

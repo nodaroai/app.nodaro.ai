@@ -121,7 +121,7 @@ vi.mock("../seedance-edit-resubmit.js", () => ({
 }))
 
 vi.mock("../../../providers/kie/kling3-client.js", () => ({
-  pollKling3Task: mocks.pollKling3TaskMock,
+  pollKling3TaskRecord: mocks.pollKling3TaskMock,
 }))
 
 vi.mock("../../../providers/kie/kontext-client.js", () => ({
@@ -654,8 +654,8 @@ describe("reconcileKieJob", () => {
     )
   })
 
-  it("kie-kling3 success → uses pollKling3Task and finalizes", async () => {
-    mocks.pollKling3TaskMock.mockResolvedValueOnce("https://kling.example/v.mp4")
+  it("kie-kling3 success → uses pollKling3TaskRecord and finalizes", async () => {
+    mocks.pollKling3TaskMock.mockResolvedValueOnce({ videoUrl: "https://kling.example/v.mp4", rawRecordInfo: { data: { creditsConsumed: 101 } } })
     const row: KieJobRow = {
       id: "j-kling3",
       provider_kind: "kie-kling3",
@@ -665,7 +665,10 @@ describe("reconcileKieJob", () => {
     }
     await reconcileKieJob(row)
     expect(mocks.pollKling3TaskMock).toHaveBeenCalledWith("t-kling")
-    expect(mocks.finalizeMock).toHaveBeenCalled()
+    // The saved task's own bill: 101 KIE credits at $0.005.
+    expect(mocks.finalizeMock).toHaveBeenCalledWith(expect.objectContaining({
+      result: expect.objectContaining({ cost: 0.505 }),
+    }))
   })
 
   it("upstream failure (KieError with upstreamFailure flag) → markFailed + refund, no finalize", async () => {

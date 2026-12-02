@@ -261,6 +261,15 @@ const KNOWN_GHOST_IDENTIFIERS: ReadonlySet<string> = new Set([
   //    upstream. Migration 567 deletes the row; 059's INSERT stays on disk,
   //    hence documented here. ──
   "grok-upscale",
+  // ── Kling 3.0's 5 / 10 / 15 s tiers — replaced 2026-12-02 by one row per
+  //    second at each mode (kling-3.0:<N>s:<res>[:audio]). Migration 899
+  //    deletes the rows; 288's INSERT stays on disk. ──
+  "kling-3.0:5s",
+  "kling-3.0:10s",
+  "kling-3.0:15s",
+  "kling-3.0:5s:audio",
+  "kling-3.0:10s:audio",
+  "kling-3.0:15s:audio",
   // ── voice-recast renamed → voice-changer-pro. Migration 233 historically
   //    seeded 'voice-recast'; migration 234 renames that row to
   //    'voice-changer-pro' (the live id, now in STATIC_CREDIT_COSTS). 233's

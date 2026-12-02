@@ -27,7 +27,6 @@ const NODES_DIR = join(__dirname, "..", "..", "..", "nodes")
 /** Kinds whose poll gives the recovery no task record to read a bill from. */
 const NO_RECORD_KINDS: Readonly<Record<string, string>> = {
   "kie-veo-1080p": "runVeo1080pTask returns only the upgraded clip's URL",
-  "kie-kling3": "pollKling3Task returns only the video URL",
   "kie-kontext": "pollKontextTask returns only resultJson",
   "kie-runway": "pollRunwayTask returns only the video URL",
   "kie-aleph": "pollAlephTask returns only the video URL",

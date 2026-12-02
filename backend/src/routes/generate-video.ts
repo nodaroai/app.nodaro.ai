@@ -1000,7 +1000,8 @@ export const generateVideoPricing: RoutePricing = {
       // The request's both audio fields, read as the provider runner reads them (videoAudioIntent).
       { sound: body?.sound as boolean | undefined, generateAudio: body?.generateAudio as boolean | undefined },
       "image-to-video",
-      body?.videoSize as string | undefined,
+      // The quality mode the runner renders at (Kling 3.0: std / pro / 4K).
+      (body?.mode ?? body?.videoSize) as string | undefined,
       norm.resolution,
       hasVideoRef,
     )
@@ -1170,7 +1171,7 @@ export const generateVideoPricing: RoutePricing = {
         req.videoNorm?.duration ?? bSel.duration,
         { sound: b?.sound as boolean | undefined, generateAudio: b?.generateAudio as boolean | undefined },
         "image-to-video",
-        b?.videoSize as string | undefined,
+        (b?.mode ?? b?.videoSize) as string | undefined,
         normResolution,
         hasVideoRef,
       )
@@ -1619,7 +1620,7 @@ export async function generateVideoRoutes(app: FastifyInstance) {
       normDuration,
       { sound, generateAudio },
       "image-to-video",
-      videoSize,
+      mode ?? videoSize,
       normResolution,
       pricedReferenceVideoCount(provider, parsed.data) > 0,
     )

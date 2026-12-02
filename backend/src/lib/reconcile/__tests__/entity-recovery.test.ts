@@ -114,7 +114,7 @@ vi.mock("../../../providers/kie/client.js", () => ({
   runVeo1080pTask: vi.fn(),
   isUpstreamKieFailure: (e: unknown) => (e as { isUpstreamFailure?: boolean })?.isUpstreamFailure === true,
 }))
-vi.mock("../../../providers/kie/kling3-client.js", () => ({ pollKling3Task: vi.fn() }))
+vi.mock("../../../providers/kie/kling3-client.js", () => ({ pollKling3TaskRecord: vi.fn() }))
 vi.mock("../../../providers/kie/kontext-client.js", () => ({ pollKontextTask: vi.fn() }))
 vi.mock("../../../providers/kie/luma-client.js", () => ({ pollLumaTask: vi.fn() }))
 vi.mock("../../../providers/kie/runway-client.js", () => ({ pollRunwayTask: vi.fn(), pollAlephTask: vi.fn() }))
