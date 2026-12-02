@@ -27,7 +27,7 @@ import {
   isUpstreamKieFailure,
   type KieResultJson,
 } from "../../providers/kie/client.js"
-import { pollKling3Task } from "../../providers/kie/kling3-client.js"
+import { pollKling3TaskRecord } from "../../providers/kie/kling3-client.js"
 import { pollKontextTask } from "../../providers/kie/kontext-client.js"
 import { pollLumaTask } from "../../providers/kie/luma-client.js"
 import { pollRunwayTask, pollAlephTask } from "../../providers/kie/runway-client.js"
@@ -262,8 +262,8 @@ async function singlePoll(row: KieJobRow, pollAttempts = 1): Promise<{
       return { url: r.url, extraUrls: [] }
     }
     case "kie-kling3": {
-      const videoUrl = await pollKling3Task(id)
-      return { url: videoUrl, extraUrls: [] }
+      const r = await pollKling3TaskRecord(id)
+      return { url: r.videoUrl, extraUrls: [], kieCredits: kieTaskCreditsConsumed(r.rawRecordInfo) }
     }
     case "kie-kontext": {
       const r = await pollKontextTask(id, pollAttempts)

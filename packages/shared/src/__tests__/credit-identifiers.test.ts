@@ -384,41 +384,39 @@ describe("buildVideoCreditModelIdentifier", () => {
     })
   })
 
-  // --- Duration tiers for kling-3.0 ---
-  describe("kling-3.0 duration tiers", () => {
-    it("5s duration returns :5s tier", () => {
-      expect(buildVideoCreditModelIdentifier("kling-3.0", 5, false)).toBe("kling-3.0:5s")
+  // --- Kling 3.0: one row per second, at its mode ---
+  describe("kling-3.0 per-second rows at its mode", () => {
+    it.each([3, 5, 7, 10, 15])("%ss returns its own second at 1080p (pro, the default)", (s) => {
+      expect(buildVideoCreditModelIdentifier("kling-3.0", s, false)).toBe(`kling-3.0:${s}s:1080p`)
     })
 
-    it("3s duration falls into 5s tier", () => {
-      expect(buildVideoCreditModelIdentifier("kling-3.0", 3, false)).toBe("kling-3.0:5s")
+    it("a length past 15s is charged as the 15s clip it renders", () => {
+      expect(buildVideoCreditModelIdentifier("kling-3.0", 20, false)).toBe("kling-3.0:15s:1080p")
+      expect(buildVideoCreditModelIdentifier("kling-3.0", 100, false)).toBe("kling-3.0:15s:1080p")
     })
 
-    it("10s duration returns :10s tier", () => {
-      expect(buildVideoCreditModelIdentifier("kling-3.0", 10, false)).toBe("kling-3.0:10s")
+    it("the mode picks the row: std 720p, pro 1080p, 4K", () => {
+      expect(buildVideoCreditModelIdentifier("kling-3.0", 5, false, undefined, "std")).toBe("kling-3.0:5s:720p")
+      expect(buildVideoCreditModelIdentifier("kling-3.0", 5, false, undefined, "pro")).toBe("kling-3.0:5s:1080p")
+      expect(buildVideoCreditModelIdentifier("kling-3.0", 5, false, undefined, "4K")).toBe("kling-3.0:5s:4k")
+      expect(buildVideoCreditModelIdentifier("kling-3.0", 5, true, undefined, "4K")).toBe("kling-3.0:5s:4k:audio")
     })
 
-    it("7s duration falls into 10s tier", () => {
-      expect(buildVideoCreditModelIdentifier("kling-3.0", 7, false)).toBe("kling-3.0:10s")
+    it("without a mode, the resolution asked picks it; a mode wins over it", () => {
+      expect(buildVideoCreditModelIdentifier("kling-3.0", 6, false, "text-to-video", undefined, "720P")).toBe("kling-3.0:6s:720p")
+      expect(buildVideoCreditModelIdentifier("kling-3.0", 6, false, "text-to-video", undefined, "1080P")).toBe("kling-3.0:6s:1080p")
+      expect(buildVideoCreditModelIdentifier("kling-3.0", 6, false, "text-to-video", "pro", "720P")).toBe("kling-3.0:6s:1080p")
     })
 
-    it("15s duration returns :15s tier", () => {
-      expect(buildVideoCreditModelIdentifier("kling-3.0", 15, false)).toBe("kling-3.0:15s")
-    })
-
-    it("duration exceeding max tier clamps to last tier (20s -> 15s)", () => {
-      expect(buildVideoCreditModelIdentifier("kling-3.0", 20, false)).toBe("kling-3.0:15s")
-    })
-
-    it("duration exceeding max tier clamps to last tier (100s -> 15s)", () => {
-      expect(buildVideoCreditModelIdentifier("kling-3.0", 100, false)).toBe("kling-3.0:15s")
+    it("a mode that is not Kling's (a videoSize) is ignored", () => {
+      expect(buildVideoCreditModelIdentifier("kling-3.0", 5, false, undefined, "high")).toBe("kling-3.0:5s:1080p")
     })
   })
 
   // --- Audio addon ---
   describe("audio addon", () => {
     it("kling-3.0 + sound=true appends :audio", () => {
-      expect(buildVideoCreditModelIdentifier("kling-3.0", 5, true)).toBe("kling-3.0:5s:audio")
+      expect(buildVideoCreditModelIdentifier("kling-3.0", 5, true)).toBe("kling-3.0:5s:1080p:audio")
     })
 
     it("kling + sound=true appends :audio", () => {
@@ -430,7 +428,7 @@ describe("buildVideoCreditModelIdentifier", () => {
       // (models.ts extraParams.sound: true + kling3-client `?? true`). Billing
       // must mirror that via capability defaultOn — reserving the no-audio
       // tier against an audio-on generation was a silent under-bill.
-      expect(buildVideoCreditModelIdentifier("kling-3.0", 5, undefined)).toBe("kling-3.0:5s:audio")
+      expect(buildVideoCreditModelIdentifier("kling-3.0", 5, undefined)).toBe("kling-3.0:5s:1080p:audio")
     })
 
     it("kling (2.6) + sound UNDEFINED does not append :audio (model default is OFF)", () => {
@@ -438,7 +436,7 @@ describe("buildVideoCreditModelIdentifier", () => {
     })
 
     it("kling-3.0 + sound=false does not append :audio", () => {
-      expect(buildVideoCreditModelIdentifier("kling-3.0", 5, false)).toBe("kling-3.0:5s")
+      expect(buildVideoCreditModelIdentifier("kling-3.0", 5, false)).toBe("kling-3.0:5s:1080p")
     })
 
     it("non-audio provider + sound=true does not append :audio", () => {
@@ -449,9 +447,7 @@ describe("buildVideoCreditModelIdentifier", () => {
   // --- Mode addon ---
   describe("mode addon", () => {
     it("non-mode provider ignores mode param", () => {
-      expect(buildVideoCreditModelIdentifier("kling-3.0", 5, false, undefined, "high")).toBe(
-        "kling-3.0:5s",
-      )
+      expect(buildVideoCreditModelIdentifier("kling", 5, false, undefined, "high")).toBe("kling:5s")
     })
   })
 
@@ -485,7 +481,7 @@ describe("buildVideoCreditModelIdentifier", () => {
 
     it("provider without T2V override + text-to-video behaves normally", () => {
       expect(buildVideoCreditModelIdentifier("kling-3.0", 5, false, "text-to-video")).toBe(
-        "kling-3.0:5s",
+        "kling-3.0:5s:1080p",
       )
     })
   })
@@ -493,27 +489,23 @@ describe("buildVideoCreditModelIdentifier", () => {
   // --- String duration parsing ---
   describe("duration parsing", () => {
     it('string duration "10" is parsed as number 10', () => {
-      expect(buildVideoCreditModelIdentifier("kling-3.0", "10", false)).toBe("kling-3.0:10s")
+      expect(buildVideoCreditModelIdentifier("kling-3.0", "10", false)).toBe("kling-3.0:10s:1080p")
     })
 
     it('string duration "5" works', () => {
       expect(buildVideoCreditModelIdentifier("kling", "5")).toBe("kling:5s")
     })
 
-    it("NaN duration defaults to 5", () => {
-      expect(buildVideoCreditModelIdentifier("kling-3.0", "abc", false)).toBe("kling-3.0:5s")
+    it("NaN duration defaults to the model's default (5s)", () => {
+      expect(buildVideoCreditModelIdentifier("kling-3.0", "abc", false)).toBe("kling-3.0:5s:1080p")
     })
 
-    it("undefined duration defaults to 5", () => {
-      expect(buildVideoCreditModelIdentifier("kling-3.0", undefined, false)).toBe("kling-3.0:5s")
+    it("undefined duration defaults to the model's default (5s)", () => {
+      expect(buildVideoCreditModelIdentifier("kling-3.0", undefined, false)).toBe("kling-3.0:5s:1080p")
     })
 
-    it("0 duration falls into first tier", () => {
-      expect(buildVideoCreditModelIdentifier("kling-3.0", 0, false)).toBe("kling-3.0:5s")
-    })
-
-    it("1 duration falls into first tier", () => {
-      expect(buildVideoCreditModelIdentifier("kling-3.0", 1, false)).toBe("kling-3.0:5s")
+    it("a duration under the shortest clip is charged as the shortest (3s)", () => {
+      expect(buildVideoCreditModelIdentifier("kling-3.0", 1, false)).toBe("kling-3.0:3s:1080p")
     })
   })
 
@@ -575,7 +567,7 @@ describe("buildVideoCreditModelIdentifier", () => {
   // --- Combined audio + duration edge case ---
   describe("combined suffixes", () => {
     it("kling-3.0 10s with audio", () => {
-      expect(buildVideoCreditModelIdentifier("kling-3.0", 10, true)).toBe("kling-3.0:10s:audio")
+      expect(buildVideoCreditModelIdentifier("kling-3.0", 10, true)).toBe("kling-3.0:10s:1080p:audio")
     })
 
     it("kling 10s with audio", () => {

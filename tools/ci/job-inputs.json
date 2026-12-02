@@ -1078,6 +1078,7 @@
         "backend/src/providers/kie/image-mentions.ts",
         "backend/src/providers/kie/input-label.ts",
         "backend/src/providers/kie/kling3-client.ts",
+        "backend/src/providers/kie/kling3-cost.ts",
         "backend/src/providers/kie/kling4-cost.ts",
         "backend/src/providers/kie/kling4.ts",
         "backend/src/providers/kie/lip-sync-audio.ts",

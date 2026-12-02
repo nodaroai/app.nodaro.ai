@@ -129,14 +129,14 @@ describe("checkCredits — the free-credit video limits", () => {
   it("free credits may not run Kling, a long clip or a high resolution; payg and basic may", async () => {
     mockPricing({ credit_cost: 100, is_enabled: true, tier_restriction: null })
     const kling = { video: { provider: "kling-3.0", duration: 7, resolution: "1080P" } }
-    expect((await CreditsService.checkCreditsWithProfile("u1", FREE, "kling-3.0:10s", false, undefined, kling)).allowed).toBe(false)
-    expect((await CreditsService.checkCreditsWithProfile("u2", PAYG, "kling-3.0:10s", false, undefined, kling)).allowed).toBe(true)
-    expect((await CreditsService.checkCreditsWithProfile("u3", BASIC, "kling-3.0:10s", false, undefined, kling)).allowed).toBe(true)
+    expect((await CreditsService.checkCreditsWithProfile("u1", FREE, "kling-3.0:10s:1080p", false, undefined, kling)).allowed).toBe(false)
+    expect((await CreditsService.checkCreditsWithProfile("u2", PAYG, "kling-3.0:10s:1080p", false, undefined, kling)).allowed).toBe(true)
+    expect((await CreditsService.checkCreditsWithProfile("u3", BASIC, "kling-3.0:10s:1080p", false, undefined, kling)).allowed).toBe(true)
   })
 
   it("anyone who ever bought credits is not limited, even spending its free pool on the web app", async () => {
     mockPricing({ credit_cost: 100, is_enabled: true, tier_restriction: null })
-    const r = await CreditsService.checkCreditsWithProfile("u2", { ...PAYG, subscription_credits: 1500 }, "kling-3.0:10s:web", false, undefined, { webFreeMode: true, video: { provider: "kling-3.0", duration: 5 } })
+    const r = await CreditsService.checkCreditsWithProfile("u2", { ...PAYG, subscription_credits: 1500 }, "kling-3.0:10s:1080p:web", false, undefined, { webFreeMode: true, video: { provider: "kling-3.0", duration: 5 } })
     expect(r.allowed).toBe(true)
   })
 

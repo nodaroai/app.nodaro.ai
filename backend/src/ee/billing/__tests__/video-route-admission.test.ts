@@ -197,7 +197,7 @@ describe("admitRoutedVideo", () => {
 
   it("is null for a model that is not routable, whatever is routed", async () => {
     h.settings = { ...h.settings, video_route_policy: routed({ "seedance-2-5": { route: "alternate" } }) }
-    expect(await admitRoutedVideo({ jobId: JOB, priceId: "kling-3.0:5s" })).toBeNull()
+    expect(await admitRoutedVideo({ jobId: JOB, priceId: "kling-3.0:5s:1080p" })).toBeNull()
   })
 
   it("decides, signs and stores the route, and holds the quote (asked with service and kind)", async () => {

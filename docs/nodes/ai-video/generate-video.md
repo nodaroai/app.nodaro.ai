@@ -634,6 +634,20 @@ If neither has the identifier, the route returns HTTP 503 `price_not_configured`
 
 **Audio default (`sound` omitted).** When the request doesn't set `sound`, the `:audio` composite follows the model's own default: `kling-3.0` generates audio by default, so an intent-less request is billed at the `:audio` rate (pass `sound: false` for the cheaper silent tier); `kling` (2.6) defaults to silent; `pixverse-v6-max` generates audio by default too, and is billed at its `:audio` rate unless the request sends `sound: false` (or, with no `sound`, `generateAudio: false`). Explicit `sound: true` / `false` always wins.
 
+### Kling 3.0
+
+Kling 3.0 is charged per second of the clip (3–15 s), by its mode and its
+sound: `kling-3.0:<N>s:<720p|1080p|4k>[:audio]`. The mode is the request's
+`mode` (`std` = 720p, `pro` = 1080p, `4K`); a request without one renders and
+is charged at the `resolution` it asks for (`720P` → std, `1080P` → pro), else
+at pro. 4K costs the same with or without sound.
+
+| Mode | 5 s, no sound | 5 s, sound | 10 s, sound | 15 s, sound |
+|---|---|---|---|---|
+| std (720p) | 209<!-- credits: kling-3.0:5s:720p --> | 319<!-- credits: kling-3.0:5s:720p:audio --> | 627<!-- credits: kling-3.0:10s:720p:audio --> | 946<!-- credits: kling-3.0:15s:720p:audio --> |
+| pro (1080p) | 286<!-- credits: kling-3.0:5s:1080p --> | 418<!-- credits: kling-3.0:5s:1080p:audio --> | 836<!-- credits: kling-3.0:10s:1080p:audio --> | 1254<!-- credits: kling-3.0:15s:1080p:audio --> |
+| 4K | 1045<!-- credits: kling-3.0:5s:4k --> | 1045<!-- credits: kling-3.0:5s:4k:audio --> | 2079<!-- credits: kling-3.0:10s:4k:audio --> | 3124<!-- credits: kling-3.0:15s:4k:audio --> |
+
 ### When no duration is set
 
 A request with no `duration` renders the model's own default length and is
@@ -678,7 +692,9 @@ nearest length it does:
 | `veo3.1` (Fast) | 8s | 1080p | i2v | — | 187<!-- credits: veo3.1:1080p --> |
 | `veo3_lite` | 8s | 720p | t2v | — | 83<!-- credits: veo3_lite --> |
 | `kling-turbo` | 5s | — | i2v | — | 121<!-- credits: kling-turbo:5s --> |
-| `kling-3.0` | 10s | — | i2v | sound on | 1100<!-- credits: kling-3.0:10s:audio --> |
+| `kling-3.0` | 10s | 1080p (pro) | i2v | sound on | 836<!-- credits: kling-3.0:10s:1080p:audio --> |
+| `kling-3.0` | 5s | 720p (std) | t2v | sound off | 209<!-- credits: kling-3.0:5s:720p --> |
+| `kling-3.0` | 5s | 4K | i2v | sound on or off | 1045<!-- credits: kling-3.0:5s:4k --> |
 | `minimax` | 5s | — | i2v | — | 158<!-- credits: minimax --> |
 | `minimax-h3` | 6s | 2K (default) | any | ≤ 5 input images | 605<!-- credits: minimax-h3:6s --> |
 | `minimax-h3` | 8s | 2K (default) | any | ≤ 5 input images | 803<!-- credits: minimax-h3:8s --> |

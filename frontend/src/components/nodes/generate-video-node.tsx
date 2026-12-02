@@ -185,7 +185,7 @@ function GenerateVideoNodeComponent({ id, data, selected }: NodeProps) {
     sound: (runData.sound ?? runData.kling3Sound) as boolean | undefined,
     generateAudio: runData.generateAudio as boolean | undefined,
     nodeType: "image-to-video",
-    mode: (runData.videoSize as string | undefined) ?? (runData.mode as string | undefined),
+    mode: (runData.mode ?? runData.kling3Mode ?? runData.videoSize) as string | undefined,
     resolution: runData.resolution as string | undefined,
     draft: runData.draft === true,
     hasVideoRef,

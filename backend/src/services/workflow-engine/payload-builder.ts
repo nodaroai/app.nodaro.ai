@@ -4069,7 +4069,7 @@ function buildPayloadOf(
           // the provider runner reads them (videoAudioIntent).
           generateAudio: data.generateAudio as boolean | undefined,
           mode: "image-to-video",
-          sizeOrMode: (data.videoSize as string | undefined) ?? (data.mode ?? data.kling3Mode) as string | undefined,
+          sizeOrMode: (data.mode ?? data.kling3Mode ?? data.videoSize) as string | undefined,
           resolution: i2vNorm.resolution,
           hasVideoRef: hasVideoRef || playsAudioSoundtrack(provider, data, resolvedInputs.referenceAudioUrls),
         },
@@ -4614,7 +4614,7 @@ function buildPayloadOf(
           // the provider runner reads them (videoAudioIntent).
           generateAudio: data.generateAudio as boolean | undefined,
           mode: effectiveMode,
-          sizeOrMode: (data.videoSize as string | undefined) ?? (data.mode ?? data.kling3Mode) as string | undefined,
+          sizeOrMode: (data.mode ?? data.kling3Mode ?? data.videoSize) as string | undefined,
           resolution: gvNorm.resolution,
           // A soundtrack clip is a reference video by the time the run is
           // dispatched (node-executor applies lib/audio-soundtrack.ts); so is

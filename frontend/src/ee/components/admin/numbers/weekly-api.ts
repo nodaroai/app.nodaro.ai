@@ -21,6 +21,14 @@ export interface WeekNumbers {
   readonly runs: number
   readonly failedRuns: number
   readonly netUsd: number
+  /** Signed-out visitor-days, counted without cookies; null where the week was not counted. Weeks written before these were added have none of the five. */
+  readonly visited?: number | null
+  /** The day visits are counted from, when it fell inside the week. */
+  readonly visitedFrom?: string | null
+  readonly tookCredits?: number
+  /** Null where opening the pricing was not recorded yet. */
+  readonly openedPricing?: number | null
+  readonly openedPricingFrom?: string | null
 }
 
 export interface Finding {

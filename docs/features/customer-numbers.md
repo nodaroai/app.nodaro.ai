@@ -370,9 +370,20 @@ bad, or what may be.
   out), by model, by kind of run, and
   one by one. A run's id opens its page in the admin, where the prompt, the files and
   the full error are; the id can be copied.
-- **What changed** since the week before, where people came from, how far they got,
-  and the recording tool's own counts, beside ours and never mixed in. A finding is
-  compared with last week only where the same was known then.
+- **What changed** since the week before, step by step: visited, signed up, took the
+  free credits, got a first result, reached the step that goes with staying, opened the
+  payment page (the pricing page) and paid for the first time. Visited is the Funnel page's
+  signed-out visitor-days, counted without cookies (one person on three days is three); each
+  other step counts the accounts that took it that week. A week the visits or the pricing
+  were not counted for says so, and one counted only from a day inside it says from when;
+  a week written before these steps were added shows a dash.
+- **Out of the week's visitors**: the same steps, each as a share of the visitors, against
+  last week's share in percentage points, so the steps after a visit can be compared
+  whatever brought more or fewer visitors. A share needs visits counted all week, this week
+  and the one before.
+- Where people came from, how far they got, and the recording tool's own counts, beside
+  ours and never mixed in. A finding is compared with last week only where the same was
+  known then.
 - **Checks**: sign-ups against the Funnel page's visitors who allowed tracking; visits against the recording tool, which
   may see fewer (who does not allow recording is not in it) and never more; and that every
   example opens an account that is there.

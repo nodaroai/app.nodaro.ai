@@ -51,7 +51,7 @@ export interface VideoClipCost {
 export const VIDEO_CLIP_CREDITS: Record<string, VideoClipCost> = {
   "kling-turbo": { credits: 11, clipSeconds: 5 }, // kling-turbo:5s
   "kling": { credits: 14, clipSeconds: 5 }, // kling:5s
-  "kling-3.0": { credits: 31, clipSeconds: 5 },
+  "kling-3.0": { credits: 29, clipSeconds: 5 }, // kling-3.0:5s:720p:audio
   "seedance-2": { credits: 50, clipSeconds: 8 }, // seedance-2:8s:720p-ref
   "seedance-2-fast": { credits: 40, clipSeconds: 8 }, // seedance-2-fast:8s:720p-ref
   "seedance-2-mini": { credits: 25, clipSeconds: 8 }, // seedance-2-mini:8s:720p-ref

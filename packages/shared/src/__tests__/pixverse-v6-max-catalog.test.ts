@@ -189,9 +189,9 @@ describe("the credit identifier", () => {
 
   it("Kling keeps reading `sound` alone: `generateAudio` moves none of its rows", () => {
     for (const generateAudio of [true, false, undefined]) {
-      expect(buildVideoCreditModelIdentifier("kling-3.0", 10, { generateAudio }, "image-to-video")).toBe("kling-3.0:10s:audio")
+      expect(buildVideoCreditModelIdentifier("kling-3.0", 10, { generateAudio }, "image-to-video")).toBe("kling-3.0:10s:1080p:audio")
       expect(buildVideoCreditModelIdentifier("kling", 5, { generateAudio }, "image-to-video")).toBe("kling:5s")
-      expect(buildVideoCreditModelIdentifier("kling-3.0", 10, { sound: false, generateAudio }, "image-to-video")).toBe("kling-3.0:10s")
+      expect(buildVideoCreditModelIdentifier("kling-3.0", 10, { sound: false, generateAudio }, "image-to-video")).toBe("kling-3.0:10s:1080p")
     }
   })
 
@@ -203,7 +203,7 @@ describe("the credit identifier", () => {
     expect(buildVideoCreditModelIdentifier(ID, 6, { generateAudio: undefined }, "image-to-video", undefined, "720p")).toBe(`${ID}:6s:720p:audio`)
     for (const generateAudio of [true, false, undefined]) {
       // Kling 3.0 reads only `sound`: its default, on. Kling 2.6: off.
-      expect(buildVideoCreditModelIdentifier("kling-3.0", 10, { generateAudio }, "image-to-video")).toBe("kling-3.0:10s:audio")
+      expect(buildVideoCreditModelIdentifier("kling-3.0", 10, { generateAudio }, "image-to-video")).toBe("kling-3.0:10s:1080p:audio")
       expect(buildVideoCreditModelIdentifier("kling", 5, { generateAudio }, "image-to-video")).toBe("kling:5s")
     }
   })
@@ -217,10 +217,10 @@ describe("the credit identifier", () => {
     }
   })
 
-  it("moving `:audio` after the other dimensions leaves Kling's rows where they were", () => {
-    expect(buildVideoCreditModelIdentifier("kling-3.0", 10, true, "image-to-video")).toBe("kling-3.0:10s:audio")
-    expect(buildVideoCreditModelIdentifier("kling-3.0", 5, undefined, "image-to-video")).toBe("kling-3.0:5s:audio")
-    expect(buildVideoCreditModelIdentifier("kling-3.0", 15, false, "image-to-video")).toBe("kling-3.0:15s")
+  it("`:audio` comes after every other dimension, on Kling's rows too", () => {
+    expect(buildVideoCreditModelIdentifier("kling-3.0", 10, true, "image-to-video")).toBe("kling-3.0:10s:1080p:audio")
+    expect(buildVideoCreditModelIdentifier("kling-3.0", 5, undefined, "image-to-video")).toBe("kling-3.0:5s:1080p:audio")
+    expect(buildVideoCreditModelIdentifier("kling-3.0", 15, false, "image-to-video")).toBe("kling-3.0:15s:1080p")
     expect(buildVideoCreditModelIdentifier("kling", 5, true, "image-to-video")).toBe("kling:5s:audio")
     expect(buildVideoCreditModelIdentifier("kling", 10, undefined, "image-to-video")).toBe("kling:10s")
   })

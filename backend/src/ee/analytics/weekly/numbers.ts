@@ -3,6 +3,7 @@ import { dayNumber, isActive, keptSince, ranSomething, visitsKnownFrom, type Cus
 import { didAction, type AhaAction } from "../models/aha.js"
 import { customerValues, type CustomerValue } from "../models/value.js"
 import { round } from "../models/stats.js"
+import type { CountedFrom } from "./facts.js"
 import type { WeekRange } from "./week.js"
 
 /**
@@ -26,6 +27,28 @@ export interface WeekNumbers {
   readonly failedRuns: number
   /** What payments of the week left after the payment provider's fees and what was returned, in dollars. */
   readonly netUsd: number
+  /**
+   * Signed-out visitor-days on our sites, counted without cookies (one person
+   * on three days is three); null where the week was not counted. Weeks
+   * written before it was added have none of the fields below.
+   */
+  readonly visited?: number | null
+  /** The day the visits are counted from, when it fell inside the week. */
+  readonly visitedFrom?: string | null
+  /** Accounts whose free credits landed in the week. */
+  readonly tookCredits?: number
+  /** Accounts that opened the pricing page in the week; null where that was not recorded yet. */
+  readonly openedPricing?: number | null
+  /** The day opening the pricing is recorded from, when it fell inside the week. */
+  readonly openedPricingFrom?: string | null
+}
+
+/** What the funnel cards of a week count that the customer days do not hold. */
+export interface WeekSteps {
+  readonly siteVisits: CountedFrom<number> | null
+  readonly pricingOpened: CountedFrom<readonly string[]> | null
+  /** When each account's free credits first landed. */
+  readonly creditsAt: ReadonlyMap<string, string>
 }
 
 export interface SourceWeek {
@@ -91,7 +114,23 @@ function netOf(facts: Facts, range: WeekRange): number {
   return round(inWeek.reduce((sum, e) => sum + e.netMinor, 0) / 100, 2)
 }
 
-export function weekNumbers(facts: Facts, range: WeekRange, aha: AhaAction | null, withVisits = true): WeekNumbers {
+/** The funnel cards' own numbers: who left the company's accounts out is `facts.customers`. */
+function stepNumbers(facts: Facts, range: WeekRange, steps: WeekSteps) {
+  const ids = new Set(facts.customers.map((c) => c.id))
+  const at = (id: string) => steps.creditsAt.get(id)
+  return {
+    visited: steps.siteVisits?.value ?? null,
+    visitedFrom: steps.siteVisits?.from ?? null,
+    tookCredits: facts.customers.filter((c) => {
+      const when = at(c.id)
+      return when !== undefined && isInWeek(when, range)
+    }).length,
+    openedPricing: steps.pricingOpened === null ? null : steps.pricingOpened.value.filter((id) => ids.has(id)).length,
+    openedPricingFrom: steps.pricingOpened?.from ?? null,
+  }
+}
+
+export function weekNumbers(facts: Facts, range: WeekRange, aha: AhaAction | null, withVisits = true, steps?: WeekSteps): WeekNumbers {
   const everyone = facts.customers.map((c) => daysOf(facts, c.id))
   const whole = facts.customers.filter((c) => isWhole(facts, c)).map((c) => daysOf(facts, c.id))
   const inWeek = everyone.map((days) => daysIn(days, range))
@@ -105,6 +144,7 @@ export function weekNumbers(facts: Facts, range: WeekRange, aha: AhaAction | nul
     runs: inWeek.reduce((sum, days) => sum + add(days, (d) => d.runs), 0),
     failedRuns: inWeek.reduce((sum, days) => sum + add(days, (d) => d.failed), 0),
     netUsd: netOf(facts, range),
+    ...(steps ? stepNumbers(facts, range, steps) : {}),
   }
 }
 

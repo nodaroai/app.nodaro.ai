@@ -130,9 +130,13 @@ beforeEach(() => {
   mocks.mockRunVeoTask.mockResolvedValue({
     resultJson: { resultUrls: ["https://cdn.kie.ai/veo-video.mp4"] },
   })
-  mocks.mockKling3Generate.mockResolvedValue({
+  mocks.mockKling3Generate.mockImplementation(async (params: { duration?: string; sound?: boolean }) => ({
+    taskId: "k3",
     videoUrl: "https://cdn.kie.ai/kling3-video.mp4",
-  })
+    rawRecordInfo: { data: { state: "success" } },
+    durationSec: Number(params.duration ?? 5),
+    sound: params.sound ?? true,
+  }))
   provider = new KieVideoProvider()
 })
 
@@ -263,7 +267,30 @@ describe("KieVideoProvider.imageToVideo", () => {
     )
     expect(mocks.mockRunKieTask).not.toHaveBeenCalled()
     expect(result.url).toBe("https://cdn.kie.ai/kling3-video.mp4")
-    expect(result.cost).toBe(1.00)
+    // No bill on the record: KIE's listed rate, 5 s 1080p with sound (30.2 cr/s).
+    expect(result.cost).toBeCloseTo(30.2 * 5 * 0.005, 10)
+  })
+
+  it("kling-3.0 records the task's own bill when its record states one", async () => {
+    mocks.mockKling3Generate.mockResolvedValueOnce({
+      taskId: "k3", videoUrl: "https://cdn.kie.ai/kling3-video.mp4",
+      rawRecordInfo: { data: { state: "success", creditsConsumed: 101 } }, durationSec: 5, sound: false,
+    })
+    const result = await provider.imageToVideo("https://img.png", "cinematic", "kling-3.0", 5, undefined, { sound: false })
+    expect(result.cost).toBeCloseTo(0.505, 10)
+  })
+
+  it.each([
+    [{ mode: "std" }, "std", 15.1],
+    [{ mode: "4K" }, "4K", 75.5],
+    [{ resolution: "720P" }, "std", 15.1],
+    [{ resolution: "1080P" }, "pro", 20.2],
+    [{ mode: "pro", resolution: "720P" }, "pro", 20.2],
+    [{}, "pro", 20.2],
+  ])("kling-3.0 renders %o at mode %s, and lists its rate", async (levers, mode, rate) => {
+    const result = await provider.imageToVideo("https://img.png", "cinematic", "kling-3.0", 5, undefined, { sound: false, ...levers })
+    expect(mocks.mockKling3Generate.mock.calls.at(-1)![0].mode).toBe(mode)
+    expect(result.cost).toBeCloseTo(rate * 5 * 0.005, 10)
   })
 
   it("handles end frame for seedance-2-mini via last_frame_url", async () => {
@@ -512,7 +539,7 @@ describe("KieVideoProvider.textToVideo", () => {
     const callArgs = mocks.mockKling3Generate.mock.calls[0][0]
     expect(callArgs.imageUrls).toBeUndefined()
     expect(mocks.mockRunKieTask).not.toHaveBeenCalled()
-    expect(result.cost).toBe(1.00)
+    expect(result.cost).toBeCloseTo(30.2 * 5 * 0.005, 10)
   })
 })
 

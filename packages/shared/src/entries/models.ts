@@ -238,6 +238,10 @@ export {
   isKling4Provider,
   KLING_4_DEFAULT_RESOLUTION,
   normalizeKling4Resolution,
+  KLING_3_PROVIDER,
+  isKling3Provider,
+  kling3RenderMode,
+  kling3PricedResolution,
   KLING_4_MAX_MIDDLE_FRAMES,
   kling4KeyframeFrameCap,
   KLING_4_FLASH_PROVIDER,
@@ -319,6 +323,7 @@ export type { VideoDynamicRange, VideoHdrResolutionProblem } from "../model-cons
 export type { ImageRunKind } from "../model-constants.js"
 export type { VideoReferenceCounts } from "../model-constants.js"
 export type { Ltx25Provider } from "../model-constants.js"
+export type { Kling3Mode } from "../model-constants.js"
 export {
   CAST_SWAP_POST_PROMPT_MAX,
   TREND_PROMPT_LIMITS,

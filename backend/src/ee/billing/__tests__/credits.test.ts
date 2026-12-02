@@ -967,22 +967,34 @@ describe("CreditsService", () => {
       ])).toBe(Math.ceil(STATIC_CREDIT_COSTS["seedance-2-5-extend:1080p:per-2s"]! * (10 + 12) / 2))
     })
 
-    it("resolves I2V kling-3.0:5s — no sound field estimates the :audio tier (model default is audio ON)", () => {
+    it("resolves I2V kling-3.0:5s:1080p — no sound field estimates the :audio tier (model default is audio ON)", () => {
       expect(CreditsService.estimateWorkflowBaseCredits([
         { type: "image-to-video", data: { provider: "kling-3.0", duration: 5 } },
-      ])).toBe(338) // base — capability defaultOn mirrors the provider's sound default
+      ])).toBe(380) // base — capability defaultOn mirrors the provider's sound default
     })
 
-    it("resolves I2V kling-3.0:5s with sound explicitly off", () => {
+    it("resolves I2V kling-3.0:5s:1080p with sound explicitly off", () => {
       expect(CreditsService.estimateWorkflowBaseCredits([
         { type: "image-to-video", data: { provider: "kling-3.0", duration: 5, sound: false } },
-      ])).toBe(270) // base
+      ])).toBe(260) // base
     })
 
-    it("resolves I2V kling-3.0:5s:audio", () => {
+    it("resolves I2V kling-3.0:5s:1080p:audio", () => {
       expect(CreditsService.estimateWorkflowBaseCredits([
         { type: "image-to-video", data: { provider: "kling-3.0", duration: 5, sound: true } },
-      ])).toBe(338) // base
+      ])).toBe(380) // base
+    })
+
+    it("prices Kling 3.0 at the node's mode, else its resolution", () => {
+      expect(CreditsService.estimateWorkflowBaseCredits([
+        { type: "image-to-video", data: { provider: "kling-3.0", duration: 5, sound: false, kling3Mode: "4K" } },
+      ])).toBe(950)
+      expect(CreditsService.estimateWorkflowBaseCredits([
+        { type: "generate-video", data: { provider: "kling-3.0", duration: 5, sound: false, kling3Mode: "std" } },
+      ])).toBe(190)
+      expect(CreditsService.estimateWorkflowBaseCredits([
+        { type: "text-to-video", data: { provider: "kling-3.0", duration: 5, sound: false, resolution: "720P" } },
+      ])).toBe(190)
     })
 
     it("resolves T2V grok (override to grok-i2v)", () => {
@@ -1112,10 +1124,10 @@ describe("CreditsService", () => {
       const nodes = [
         { type: "generate-image", data: { provider: "gpt-image", quality: "high" } }, // 6 (base)
         { type: "text-to-speech" },                                                     // 3 (base)
-        { type: "image-to-video", data: { provider: "kling-3.0", duration: 10, sound: true } }, // 100 (base)
+        { type: "image-to-video", data: { provider: "kling-3.0", duration: 10, sound: true } }, // 760 (base)
         { type: "suno-separate", data: { type: "split_stem" } },                        // 13 (base)
       ]
-      expect(CreditsService.estimateWorkflowBaseCredits(nodes)).toBe(1220)
+      expect(CreditsService.estimateWorkflowBaseCredits(nodes)).toBe(980)
     })
   })
 

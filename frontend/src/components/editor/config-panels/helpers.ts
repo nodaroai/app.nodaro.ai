@@ -750,7 +750,7 @@ export function getModelIdentifier(
       sound,
       generateAudio: data.generateAudio as boolean | undefined,
       nodeType: videoNodeType,
-      mode: (data.videoSize ?? data.mode) as string | undefined,
+      mode: (data.mode ?? data.kling3Mode ?? data.videoSize) as string | undefined,
       resolution: data.resolution as string | undefined,
       draft: data.draft === true,
       fps: data.fps,

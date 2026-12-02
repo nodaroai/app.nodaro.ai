@@ -128,7 +128,9 @@ describe("Generate Video Pro: the row a segment is priced at is the audio its pr
       expect(await renderedAudio("kling", generateAudio)).toBe(false)
     }
     const k3 = await computeGenerateVideoProPricing({ provider: "kling-3.0", resolution: "720p", durationSec: 20, segmentDurations: [11, 10], renderMethod: "keyframes", aspectRatio: "16:9", generateAudio: false })
-    expect(k3.segmentCosts).toEqual([STATIC_CREDIT_COSTS["kling-3.0:15s:audio"], STATIC_CREDIT_COSTS["kling-3.0:10s:audio"]])
+    // Generate Video Pro renders Kling 3.0 at "1080P" whatever it is asked
+    // (gvpRenderResolution: its catalog lists 720P / 1080P in capitals), so pro.
+    expect(k3.segmentCosts).toEqual([STATIC_CREDIT_COSTS["kling-3.0:11s:1080p:audio"], STATIC_CREDIT_COSTS["kling-3.0:10s:1080p:audio"]])
   })
 
   it("a continuation re-prices its segments at the same rendered audio", async () => {
@@ -138,7 +140,7 @@ describe("Generate Video Pro: the row a segment is priced at is the audio its pr
         ...(generateAudio === undefined ? {} : { generateAudio }),
       })
       expect(k3.segmentCosts, String(generateAudio)).toEqual([
-        STATIC_CREDIT_COSTS["kling-3.0:10s:audio"], STATIC_CREDIT_COSTS["kling-3.0:10s:audio"], STATIC_CREDIT_COSTS["kling-3.0:5s:audio"],
+        STATIC_CREDIT_COSTS["kling-3.0:10s:1080p:audio"], STATIC_CREDIT_COSTS["kling-3.0:8s:1080p:audio"], STATIC_CREDIT_COSTS["kling-3.0:5s:1080p:audio"],
       ])
     }
   })

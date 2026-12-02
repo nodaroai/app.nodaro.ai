@@ -168,6 +168,45 @@ describe("the weekly summary", () => {
     expect(screen.getByRole("region", { name: "From the recording tool" })).toHaveTextContent("Most angry clicks: app.nodaro.ai/pricing (18)")
   })
 
+  it("runs from a visit to a first payment, as numbers and as shares of the visitors", async () => {
+    const now = { ...numbers, visited: 10_000, visitedFrom: null, tookCredits: 280, openedPricing: 150, openedPricingFrom: null }
+    const before = { ...numbers, signedUp: 289, aha: 100, paid: 5, visited: 8_000, visitedFrom: null, tookCredits: 250, openedPricing: 120, openedPricingFrom: null }
+    h.summary = { ...SUMMARY, data: { ...SUMMARY.data, numbers: { now, before } } }
+    renderAt("/admin/weekly")
+    const changed = (await screen.findByRole("heading", { level: 2, name: "What changed since last week" })).closest("section")!
+    const labels = within(changed).getAllByRole("term").map((t) => t.textContent)
+    expect(labels).toEqual(["Visited", "Signed up", "Took the free credits", "Got a first result", "Reached the aha step: ran something on a second day", "Opened the payment page", "Paid for the first time"])
+    expect(changed).toHaveTextContent("Visited10,000▲ up 25%last week: 8,000")
+    expect(changed).toHaveTextContent("Took the free credits280▲ up 12%last week: 250")
+    expect(changed).toHaveTextContent("Opened the payment page150▲ up 25%last week: 120")
+    const shares = screen.getByRole("heading", { level: 2, name: "Out of the week's visitors" }).closest("section")!
+    expect(shares).toHaveTextContent("Visited10,000▲ up 25%last week: 8,000")
+    // 312 of 10,000 against 289 of 8,000: fewer of the visitors signed up, though more did.
+    expect(shares).toHaveTextContent("Signed up3.1%▼ down 0.5 points312 of 10,000last week: 3.6%")
+    expect(shares).toHaveTextContent("Paid for the first time\u200e<0.1%same as last week7 of 10,000last week: \u200e<0.1%")
+  })
+
+  it("says what a week did not count, instead of a nothing", async () => {
+    // Visits counted from the Tuesday; the week before not at all, and opening the pricing not recorded then.
+    const now = { ...numbers, visited: 900, visitedFrom: "2026-11-17", tookCredits: 280, openedPricing: 150, openedPricingFrom: null }
+    const before = { ...numbers, signedUp: 289, aha: 100, paid: 5, visited: null, visitedFrom: null, tookCredits: 250, openedPricing: null, openedPricingFrom: null }
+    h.summary = { ...SUMMARY, data: { ...SUMMARY.data, numbers: { now, before } } }
+    renderAt("/admin/weekly")
+    const changed = (await screen.findByRole("heading", { level: 2, name: "What changed since last week" })).closest("section")!
+    expect(changed).toHaveTextContent("Visited900counted from 17 Novlast week: not counted")
+    expect(changed).toHaveTextContent("Opened the payment page150last week: not counted")
+    const shares = screen.getByRole("heading", { level: 2, name: "Out of the week's visitors" }).closest("section")!
+    expect(shares).toHaveTextContent("Signed up—no whole week of visitors to compare with")
+  })
+
+  it("shows a dash on a week written before the new steps were counted", async () => {
+    renderAt("/admin/weekly")
+    const changed = (await screen.findByRole("heading", { level: 2, name: "What changed since last week" })).closest("section")!
+    expect(changed).toHaveTextContent("Visited—not in this week's summary")
+    expect(changed).toHaveTextContent("Took the free credits—not in this week's summary")
+    expect(changed).toHaveTextContent("Opened the payment page—not in this week's summary")
+  })
+
   it("links only to weeks there are", async () => {
     renderAt("/admin/weekly/2026-11-16")
     expect(await screen.findByRole("link", { name: "Previous week" })).toHaveAttribute("href", "/admin/weekly/2026-11-09")

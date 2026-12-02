@@ -79,8 +79,9 @@ describe("Generate Video Pro's anchor choices on PixVerse V6 Max", () => {
 
 describe("the editor's Generate Video Pro estimate on Kling 3.0 (an API-named model)", () => {
   it("quotes its sound rows whatever generateAudio says — the audio it renders", () => {
-    cache.set("kling-3.0:10s:audio", 1000)
-    cache.set("kling-3.0:10s", 680)
+    // The pro engine renders Kling 3.0 at "1080P" (gvpRenderResolution), so pro.
+    cache.set("kling-3.0:8s:1080p:audio", 1000)
+    cache.set("kling-3.0:8s:1080p", 680)
     for (const generateAudio of [true, false, undefined]) {
       expect(estimateGenerateVideoProCredits(gvp({ provider: "kling-3.0", duration: 8, ...(generateAudio === undefined ? {} : { generateAudio }) })), String(generateAudio)).toBe(1000)
     }
