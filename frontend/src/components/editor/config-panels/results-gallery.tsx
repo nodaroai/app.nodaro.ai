@@ -14,6 +14,7 @@ import { restorePickedTakeTranscript } from "@/lib/apply-edl-take-transcript"
 import { isRenderNodeType } from "@nodaro/shared/nodes"
 import { cn } from "@/lib/utils"
 import { JobConfigDisplay } from "./job-config-display"
+import { ResultsGalleryNodeActions } from "./results-gallery-actions"
 import { resultsGalleryPickPatch, resultsGalleryPickRefusal, resultsGalleryTakeMedium } from "./results-gallery-media"
 
 const EXTENSION_MAP = { video: "mp4", audio: "mp3", image: "png" } as const
@@ -197,6 +198,9 @@ export function ResultsGallery({
 
         {/* Save to Library */}
         <SaveToLibraryButton url={activeUrl} type={mediaType} compact={false} className="w-full" />
+
+        {/* What this node type adds for the result on show (a Voice Design node's Save voice) */}
+        <ResultsGalleryNodeActions nodeId={nodeId} nodeType={nodeType} />
 
         {/* Set as Thumbnail */}
         {canSetThumbnail && (

@@ -66,6 +66,7 @@ vi.mock("@/hooks/use-voice-clones", () => ({
 }))
 
 import { VoiceDesignSave } from "../voice-design-save"
+import { RESULT_ACTION_IDLE, RESULT_ACTION_SHAPE } from "@/components/editor/result-action-look"
 import type { VoiceDesignData } from "@/types/nodes"
 
 const JOB = "11111111-2222-4333-8444-555555555555"
@@ -117,6 +118,29 @@ describe("VoiceDesignSave", () => {
     const { container } = render(<VoiceDesignSave nodeId="n1" data={data} />)
     expect(container.firstChild).toBeNull()
     expect(hooks.statusEnabled.every((enabled) => enabled === false)).toBe(true)
+  })
+
+  it("is drawn as a button: the look every action on a result wears, the card's full width", () => {
+    render(<VoiceDesignSave nodeId="n1" data={node()} />)
+    const classes = screen.getByRole("button", { name: "Save voice" }).className.split(/\s+/)
+    for (const cls of [...RESULT_ACTION_SHAPE.split(" "), ...RESULT_ACTION_IDLE.split(" "), "w-full"]) expect(classes).toContain(cls)
+    // On the card the label is centred under the player, and a press never drags the node.
+    for (const cls of ["justify-center", "nodrag", "nopan"]) expect(classes).toContain(cls)
+  })
+
+  it("in the settings panel it lines up with the actions above it instead of being centred", () => {
+    render(<VoiceDesignSave nodeId="n1" data={node()} placement="panel" />)
+    const classes = screen.getByRole("button", { name: "Save voice" }).className.split(/\s+/)
+    for (const cls of [...RESULT_ACTION_SHAPE.split(" "), ...RESULT_ACTION_IDLE.split(" "), "w-full"]) expect(classes).toContain(cls)
+    expect(classes).not.toContain("justify-center")
+  })
+
+  it("draws the voice a result was saved as in the same shape, never as a muted label", () => {
+    hooks.voices = [{ elevenlabsVoiceId: VOICE }]
+    render(<VoiceDesignSave nodeId="n1" data={node({ savedVoices: { [JOB]: { voiceId: VOICE, name: "Narrator" } } })} />)
+    const classes = screen.getByRole("button", { name: /Saved: Narrator/ }).className.split(/\s+/)
+    for (const cls of [...RESULT_ACTION_SHAPE.split(" "), "w-full"]) expect(classes).toContain(cls)
+    expect(classes).not.toContain("text-muted-foreground")
   })
 
   it("on a free account the action says what the account needs, and takes no name", () => {

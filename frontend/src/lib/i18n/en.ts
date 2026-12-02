@@ -1898,7 +1898,7 @@ export const en = {
   "audiocfg.minChars100": "{n}/100 characters (minimum 100 required)",
   "audiocfg.optElevenV3Recommended": "ElevenLabs v3 (recommended)",
   "audiocfg.descVoiceDesignFull": "Designs a new voice using full controls (model, loudness, guidance, quality). Outputs an audio preview.",
-  "audiocfg.descVoiceDesignSave": "To use the voice again, save a result on the node.",
+  "audiocfg.descVoiceDesignSave": "To use the voice again, save a result with Save voice.",
   "audiocfg.keepOriginalSlotBtn": "Keep original — don't recast this speaker",
   "audiocfg.chooseVoice": "Choose voice…",
   "audiocfg.chooseVoiceForSpeaker": "Choose voice for speaker {n}",

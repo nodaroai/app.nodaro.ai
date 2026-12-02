@@ -11,6 +11,8 @@ import { useSavedVoicesStatus, useSaveDesignedVoice, useVoiceClones } from "@/ho
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
+import { RESULT_ACTION_IDLE, RESULT_ACTION_SHAPE } from "@/components/editor/result-action-look"
+import { cn } from "@/lib/utils"
 import type { VoiceDesignData } from "@/types/nodes"
 
 /** The longest name a voice is kept under (the server's own limit). */
@@ -19,24 +21,49 @@ const NAME_MAX = 100
 /** A job the server knows: a result that never had one carries a made-up id, which the save would refuse. */
 const JOB_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-const CHIP = "nodrag nopan flex items-center gap-1 px-1.5 py-0.5 rounded bg-muted/50 text-[11px] text-muted-foreground hover:bg-muted transition-colors truncate"
+/** Where the action is drawn: on the node's card, or among a result's actions in the settings panel. */
+type VoiceDesignSavePlacement = "node" | "panel"
 
 /**
- * Save voice, on the Voice Design node.
+ * The action as a button: the shape every action on a result wears, across
+ * the width it is given. On the card its label is centred under the player; in
+ * the panel it lines up with Save to Library above it.
+ */
+const ACTION: Readonly<Record<VoiceDesignSavePlacement, string>> = {
+  node: cn("nodrag nopan w-full justify-center", RESULT_ACTION_SHAPE),
+  panel: cn("w-full", RESULT_ACTION_SHAPE),
+}
+
+/** The result is saved: the same button, in the colour of a thing that is done. */
+const SAVED = "bg-green-500/10 text-green-700 dark:text-green-400 hover:bg-green-500/20"
+
+/**
+ * Save voice, for the result a Voice Design node shows: drawn on the node,
+ * under the player, and in the settings panel's Latest results, under Save to
+ * Library (results-gallery-actions.tsx).
  *
  * A run leaves an audio sample and a preview id that is not a voice yet. Saving
  * the result the node shows makes a voice the account can use again, and the
  * node records, under that result's job, the voice it was saved as: what the
  * `voiceId` output then hands on (@nodaro/render-rules saved-designed-voice.ts).
  *
- * Drawn only where there is something to act on: a saved result shows the name
- * it was saved under (a click copies the voice id); any other shown result
- * offers Save, where the deployment has saved voices switched on. Before that
- * is known nothing is drawn, so the action never appears and is then taken
- * away. An account on the free plan is offered the action too, and it says
- * what the account needs instead of taking a name.
+ * It is a button, in the look of an action on a result (result-action-look.ts),
+ * in both places. Drawn only where there is something to act on: a saved
+ * result shows the name it was saved under (a click copies the voice id); any
+ * other shown result offers Save, where the deployment has saved voices
+ * switched on. Before that is known nothing is drawn, so the action never
+ * appears and is then taken away. An account on the free plan is offered the
+ * action too, and it says what the account needs instead of taking a name.
  */
-export function VoiceDesignSave({ nodeId, data }: { readonly nodeId: string; readonly data: VoiceDesignData }) {
+export function VoiceDesignSave({
+  nodeId,
+  data,
+  placement = "node",
+}: {
+  readonly nodeId: string
+  readonly data: VoiceDesignData
+  readonly placement?: VoiceDesignSavePlacement
+}) {
   const t = useT()
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData)
   const shownJobId = shownResultJobId(data)
@@ -61,7 +88,7 @@ export function VoiceDesignSave({ nodeId, data }: { readonly nodeId: string; rea
     return (
       <button
         type="button"
-        className={CHIP}
+        className={cn(ACTION[placement], SAVED)}
         title={t("node.voiceIdValue", { id: saved.voiceId })}
         onClick={(e) => {
           e.stopPropagation()
@@ -75,8 +102,8 @@ export function VoiceDesignSave({ nodeId, data }: { readonly nodeId: string; rea
           )
         }}
       >
-        {copied ? <Check className="w-2.5 h-2.5 shrink-0" /> : <Copy className="w-2.5 h-2.5 shrink-0" />}
-        <span className="truncate">{t("node.savedVoiceAs", { name: saved.name })}</span>
+        {copied ? <Check className="w-3 h-3 shrink-0" /> : <Copy className="w-3 h-3 shrink-0" />}
+        <span className="min-w-0 truncate">{t("node.savedVoiceAs", { name: saved.name })}</span>
         {/* The tick is visual only: this says it to a screen reader. */}
         <span className="sr-only" role="status">
           {copied ? t("common.copied") : ""}
@@ -110,9 +137,9 @@ export function VoiceDesignSave({ nodeId, data }: { readonly nodeId: string; rea
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button type="button" className={CHIP} onClick={(e) => e.stopPropagation()}>
-          <Save className="w-2.5 h-2.5 shrink-0" />
-          <span className="truncate">{t("node.saveVoice")}</span>
+        <button type="button" className={cn(ACTION[placement], RESULT_ACTION_IDLE)} onClick={(e) => e.stopPropagation()}>
+          <Save className="w-3 h-3 shrink-0" />
+          <span className="min-w-0 truncate">{t("node.saveVoice")}</span>
         </button>
       </PopoverTrigger>
       <PopoverContent className="w-64 p-3" align="start">

@@ -1930,7 +1930,7 @@ export const ja: ChromeDict = {
   "audiocfg.minChars100": "{n}/100 文字（100 文字以上が必要）",
   "audiocfg.optElevenV3Recommended": "ElevenLabs v3（推奨）",
   "audiocfg.descVoiceDesignFull": "すべての設定項目（モデル、ラウドネス、ガイダンス、品質）を使って新しいボイスをデザインします。オーディオのプレビューを出力します。",
-  "audiocfg.descVoiceDesignSave": "ボイスを繰り返し使うには、ノードで結果を保存してください。",
+  "audiocfg.descVoiceDesignSave": "ボイスを繰り返し使うには、「ボイスを保存」で結果を保存してください。",
   "audiocfg.keepOriginalSlotBtn": "元の声を維持：この話者の声は差し替えない",
   "audiocfg.chooseVoice": "ボイスを選択…",
   "audiocfg.chooseVoiceForSpeaker": "話者 {n} のボイスを選択",

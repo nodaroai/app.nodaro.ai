@@ -1881,7 +1881,7 @@ export const he: ChromeDict = {
   "audiocfg.minChars100": "{n}/100 תווים (נדרשים לפחות 100)",
   "audiocfg.optElevenV3Recommended": "‏ElevenLabs v3 (מומלץ)",
   "audiocfg.descVoiceDesignFull": "מעצב קול חדש עם מלוא הבקרות (מודל, עוצמה, הכוונה, איכות). מפיק תצוגה מקדימה של השמע.",
-  "audiocfg.descVoiceDesignSave": "כדי להשתמש בקול שוב, שמרו תוצאה על הרכיב.",
+  "audiocfg.descVoiceDesignSave": "כדי להשתמש בקול שוב, שמרו תוצאה בכפתור \"שמירת הקול\".",
   "audiocfg.keepOriginalSlotBtn": "שמירת המקור — בלי להחליף את קולו של הדובר הזה",
   "audiocfg.chooseVoice": "בחירת קול…",
   "audiocfg.chooseVoiceForSpeaker": "בחירת קול לדובר {n}",
