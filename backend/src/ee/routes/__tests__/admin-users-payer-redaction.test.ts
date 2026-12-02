@@ -12,10 +12,10 @@ import Fastify, { type FastifyInstance } from "fastify"
  *     from the browser, and this route is the OTHER way in — it runs as the
  *     service role, which no RLS policy constrains.
  *
- *  2. **On mainline** — no `billing.payerAccount` — every byte of the response
- *     and the exact `select()` column string stay as they are today. Nodaro
- *     Cloud's own admin users page reads this route's browser-direct twin, and
- *     a stray column here is a behaviour change nobody asked for.
+ *  2. **On mainline** — no `billing.payerAccount` — the response keeps every
+ *     credit column, and the `select()` column string is pinned exactly: it
+ *     may name only columns `profiles` has, since PostgREST refuses the whole
+ *     request for one that does not exist.
  *
  * The predicates are driven for real (`__setDeploymentPayerForTests` plus a
  * NODARO_SURFACE_PROFILE), never mocked: a mocked `deploymentPayerActive` would
@@ -94,11 +94,10 @@ import {
 // Fixtures
 // ---------------------------------------------------------------------------
 
-/** Exactly the columns today's `select()` names — no more, so the key-set
+/** Exactly the columns the route's `select()` names — no more, so the key-set
  *  assertion below measures the ROUTE's shape and not the fixture's. */
 const MAINLINE_ROW = {
   id: U1,
-  display_name: "Test User",
   avatar_url: null,
   tier: "pro",
   subscription_tier: "pro",
@@ -109,28 +108,40 @@ const MAINLINE_ROW = {
   storage_used_bytes: 1024,
   storage_limit_bytes: 50_000_000_000,
   created_at: "2025-01-01T00:00:00Z",
+  email: "u1@example.com",
+  full_name: "Test User",
+  role: "user",
 }
 
-/** The payer branch also selects the three identity columns the page needs —
- *  and does NOT select `display_name`, which `profiles` does not have, so the
- *  fixture must not carry it either (a stub that answers a non-column is how
- *  this defect stayed invisible in the first place). */
-const { display_name: _mainlineOnlyName, ...PAYER_ROW_BASE } = MAINLINE_ROW
-const PAYER_ROW = { ...PAYER_ROW_BASE, email: "u1@example.com", full_name: "Test User", role: "user" }
-
-const TODAYS_COLUMNS =
-  "id, display_name, avatar_url, tier, subscription_tier, lifetime_topup_credits, subscription_credits, topup_credits, daily_spent_credits, storage_used_bytes, storage_limit_bytes, created_at"
+/** Both branches read the same row; the payer branch drops columns on the way out. */
+const PAYER_ROW = MAINLINE_ROW
 
 /**
- * The payer branch's projection, written out rather than derived: it is a claim
- * about the SCHEMA, and a derivation would just restate the route's own
- * expression. Today's columns MINUS `display_name` — `profiles` has no such
- * column (routes/me.ts:33; the name lives in `full_name`) and PostgREST refuses
- * the whole request naming it — PLUS the three identity columns the page needs.
+ * The route's projection, written out rather than derived: it is a claim about
+ * the SCHEMA, and a derivation would just restate the route's own expression.
+ * No `display_name` — `profiles` has no such column (the name lives in
+ * `full_name`) and PostgREST refuses the whole request naming it.
  */
-const PAYER_COLUMNS =
+const USER_COLUMNS =
   "id, avatar_url, tier, subscription_tier, lifetime_topup_credits, subscription_credits, topup_credits, " +
   "daily_spent_credits, storage_used_bytes, storage_limit_bytes, created_at, email, full_name, role"
+const PAYER_COLUMNS = USER_COLUMNS
+
+/**
+ * Every column `profiles` has (frontend/src/types/database.types.ts). The stub
+ * refuses a projection naming anything else the way PostgREST does (42703), so
+ * a non-column fails here as it fails in production — a stub that answered
+ * whatever it was asked is how a `display_name` projection 500'd every caller
+ * of this route unnoticed.
+ */
+const PROFILES_COLUMNS = new Set([
+  "avatar_url", "created_at", "credits_balance", "credits_reset_at", "current_period_end",
+  "daily_credits_reset_at", "daily_credits_used", "daily_spent_credits", "email", "free_grant_state",
+  "full_name", "id", "last_daily_reset", "last_topup_at", "last_workspace_id", "lifetime_topup_credits",
+  "llm_requests_reset_at", "llm_requests_used", "prompt_templates", "public_outputs", "role",
+  "storage_limit_bytes", "storage_used_bytes", "subscription_credits", "subscription_ended_at",
+  "subscription_tier", "tier", "topup_credits", "updated_at",
+])
 
 const REAL_ENV = process.env.NODARO_SURFACE_PROFILE
 
@@ -138,11 +149,15 @@ let selectedColumns: string | null
 let neqCalls: Array<[string, unknown]>
 
 /** A fluent Supabase chain that records what the route asked for. */
-function chainReturning(result: { data: unknown; error: unknown; count?: number }) {
+function chainReturning(result: { data: unknown; error: unknown; count?: number }, table?: string) {
   const chain: Record<string, unknown> = {}
   const self = () => chain
   chain.select = vi.fn((cols?: string) => {
     selectedColumns = cols ?? null
+    const unknown = table === "profiles" && cols ? cols.split(",").map((c) => c.trim()).find((c) => !PROFILES_COLUMNS.has(c)) : undefined
+    if (unknown) {
+      result = { data: null, error: { code: "42703", message: `column profiles.${unknown} does not exist` } }
+    }
     return self()
   })
   chain.eq = vi.fn(self)
@@ -186,6 +201,8 @@ beforeEach(async () => {
   app.addHook("preHandler", async (req) => {
     const userId = req.headers["x-user-id"]
     if (typeof userId === "string") req.userId = userId
+    const authKind = req.headers["x-auth-kind"]
+    if (authKind === "api_token" || authKind === "jwt") req.authKind = authKind
   })
   await app.register(async (instance) => {
     await adminCreditsRoutes(instance)
@@ -206,7 +223,21 @@ afterEach(async () => {
 // ---------------------------------------------------------------------------
 
 describe("GET /v1/admin/users — mainline (no deployment payer)", () => {
-  it("returns today's exact key set: the credit columns, no `sai_*` figures, no identity columns", async () => {
+  it.each(["jwt", "api_token"])("answers an admin's %s with 200 — the projection names only real columns", async (kind) => {
+    mockFrom.mockImplementation((table: string) => chainReturning({ data: [MAINLINE_ROW], error: null, count: 1 }, table))
+
+    const res = await app.inject({
+      method: "GET",
+      url: "/v1/admin/users?limit=50",
+      headers: { "x-user-id": ADMIN, "x-auth-kind": kind },
+    })
+
+    expect(res.statusCode).toBe(200)
+    expect(selectedColumns).not.toContain("display_name")
+    expect(res.json().data[0].full_name).toBe("Test User")
+  })
+
+  it("returns the exact key set: the credit columns and the identity columns, no `sai_*` figures", async () => {
     mockFrom.mockReturnValue(chainReturning({ data: [MAINLINE_ROW], error: null, count: 1 }))
 
     const res = await app.inject({ method: "GET", url: "/v1/admin/users", headers: { "x-user-id": ADMIN } })
@@ -217,10 +248,12 @@ describe("GET /v1/admin/users — mainline (no deployment payer)", () => {
       "avatar_url",
       "created_at",
       "daily_spent_credits",
-      "display_name",
       "effective_tier",
+      "email",
+      "full_name",
       "id",
       "lifetime_topup_credits",
+      "role",
       "storage_limit_bytes",
       "storage_used_bytes",
       "subscription_credits",
@@ -262,7 +295,7 @@ describe("GET /v1/admin/users — mainline (no deployment payer)", () => {
 
     const or = chain.or as ReturnType<typeof vi.fn>
     const filter = String(or.mock.calls[0]?.[0])
-    // The filter itself is `display_name.ilike.%TERM%,email.ilike.%TERM%`, so
+    // The filter itself is `full_name.ilike.%TERM%,email.ilike.%TERM%`, so
     // assert on the TERM between the first pair of percent signs, not on the
     // whole string (which legitimately carries commas and dots).
     const term = filter.slice(filter.indexOf("%") + 1, filter.indexOf("%", filter.indexOf("%") + 1))
@@ -270,12 +303,12 @@ describe("GET /v1/admin/users — mainline (no deployment payer)", () => {
     expect(term).not.toMatch(/[(),:]/)
   })
 
-  it("asks Postgres for today's exact column string and never filters the payer out", async () => {
+  it("asks Postgres for the exact column string and never filters the payer out", async () => {
     mockFrom.mockReturnValue(chainReturning({ data: [MAINLINE_ROW], error: null, count: 1 }))
 
     await app.inject({ method: "GET", url: "/v1/admin/users", headers: { "x-user-id": ADMIN } })
 
-    expect(selectedColumns).toBe(TODAYS_COLUMNS)
+    expect(selectedColumns).toBe(USER_COLUMNS)
     expect(neqCalls).toEqual([])
   })
 

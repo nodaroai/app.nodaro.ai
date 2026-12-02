@@ -93,7 +93,7 @@ const TIER_READS: Readonly<Record<string, Entry>> = {
   "ee/billing/downgrade-floor.ts#reapplyStorageFloorAfterClawback": exempt(1, "writes the user's own storage floor after a clawback; storage ceilings are not enforced under a payer"),
   "ee/billing/provision-credits.ts#handleSubscriptionCanceled": exempt(1, "the Stripe webhook writing the subscriber's own row on cancellation"),
   "ee/billing/subscription-grant.ts#readPreSubscribeProfile": exempt(1, "the Stripe webhook reading the subscriber's own row before it grants a subscription's plan"),
-  "ee/routes/admin-credits.ts#adminCreditsRoutes": exempt(4, "admin views and the admin tier edit: each user's own row (under a payer the admin balance view shows allowances)"),
+  "ee/routes/admin-credits.ts#adminCreditsRoutes": exempt(5, "admin views and the admin tier edit: each user's own row (under a payer the admin balance view shows allowances)"),
   "ee/routes/admin-subscription-health.ts#adminSubscriptionHealthRoutes": exempt(1, "the admin Stripe sync check of each subscriber's own row"),
   "ee/notifications/outputs-public-notice.ts#sendOutputsPublicNotices": exempt(2, "the plan-drop email checks the recipient's own row is still on a plan without private outputs before sending, through planAllowsPrivateOutputs (which asks the payer rule itself); not a plan gate"),
   "ee/billing/downgrade-floor.ts#readStoredTier": exempt(2, "a tier writer reading the subscriber's own row as the plan its write leaves, for tierColumns' private-outputs reset, which asks the payer rule itself (planAllowsPrivateOutputs)"),
