@@ -159,14 +159,19 @@ describe("buildAccountFunnelView", () => {
   })
 
   describe("weeks", () => {
-    const week = { week: "2026-11-16", signed_up: 90, credits_granted: 70, first_generation: 40, checkout_started: 5, paid: 2 }
+    const week = { week: "2026-11-16", signed_up: 90, credits_granted: 70, first_generation: 40, pricing_opened: "11", checkout_started: 5, paid: 2 }
     const end = Date.parse("2026-11-16T00:00:00.000Z") + 7 * DAY + 7 * DAY
 
     it("renames the fields and says a week is finished once its last account had the whole window", () => {
       const view = buildAccountFunnelView({ answer, weeks: [week], stepsSince: OLD, range, window: 7, now: end })
       expect(view.weeks).toEqual([
-        { week: "2026-11-16", signedUp: 90, creditsGranted: 70, firstGeneration: 40, checkoutStarted: 5, paid: 2, finished: true },
+        { week: "2026-11-16", signedUp: 90, creditsGranted: 70, firstGeneration: 40, pricingOpened: 11, checkoutStarted: 5, paid: 2, finished: true },
       ])
+    })
+
+    it("has no opened pricing, rather than 0, from a database that does not answer it yet", () => {
+      const { pricing_opened: _, ...older } = week
+      expect(buildAccountFunnelView({ answer, weeks: [older, { ...week, pricing_opened: null }], stepsSince: OLD, range, window: 7, now: end }).weeks.map((w) => w.pricingOpened)).toEqual([null, null])
     })
 
     it("is not finished a moment before", () => {

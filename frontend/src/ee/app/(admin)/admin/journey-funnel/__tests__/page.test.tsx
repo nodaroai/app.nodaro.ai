@@ -70,8 +70,8 @@ const ACCOUNTS: AccountFunnelView = {
   unfinished: 0,
   products: ["studio", "voice"],
   weeks: [
-    { week: "2026-11-02", signedUp: 201, creditsGranted: 150, firstGeneration: 71, checkoutStarted: 9, paid: 4, finished: true },
-    { week: "2026-11-23", signedUp: 188, creditsGranted: 133, firstGeneration: 60, checkoutStarted: 7, paid: 3, finished: false },
+    { week: "2026-11-02", signedUp: 201, creditsGranted: 150, firstGeneration: 71, pricingOpened: null, checkoutStarted: 9, paid: 4, finished: true },
+    { week: "2026-11-23", signedUp: 188, creditsGranted: 133, firstGeneration: 60, pricingOpened: 23, checkoutStarted: 7, paid: 3, finished: false },
   ],
   weeksMeasured: {
     signed_up: WHOLE, credits_granted: WHOLE, first_generation: WHOLE, pricing_opened: NONE, checkout_started: WHOLE_SINCE, paid: WHOLE_SINCE,
@@ -111,6 +111,11 @@ const SITE_STEPS: SiteStepsView = {
   returning: { visitors: 1111 },
   consentRate: 0.37,
   consentRateMissing: null,
+  consentByCountry: [
+    { country: "DE", visitorDays: 1200, consentedDays: 300, rate: 0.25 },
+    { country: "??", visitorDays: 80, consentedDays: 10, rate: 0.125 },
+    { country: "FR", visitorDays: 30, consentedDays: 20, rate: null },
+  ],
 }
 
 /** Each route's answer: the account funnel, the visitor steps, and the consented funnel for every other. */
@@ -255,6 +260,17 @@ describe("every account, from sign-up to payment", () => {
     expect(screen.getByText(/This table covers every product/)).toBeInTheDocument()
   })
 
+  it("has an opened-pricing column, with a dash for a week the server does not count it in", async () => {
+    renderPage()
+    const s = await section()
+    const table = await within(s).findByRole("table")
+    const headers = within(table).getAllByRole("columnheader").map((h) => h.textContent)
+    expect(headers.indexOf("Opened pricing")).toBe(headers.indexOf("Made a first video or image") + 1)
+    const cells = (name: RegExp) => within(within(table).getByRole("rowheader", { name }).closest("tr")!).getAllByRole("cell").map((c) => c.textContent)
+    expect(cells(/23 Nov 2026/)).toEqual(["188", "133", "60", "23", "7", "3"])
+    expect(cells(/2 Nov 2026/)).toEqual(["201", "150", "71", "—", "9", "4"])
+  })
+
   it("asks for 7 days after sign-up first, and for 14 when 14 is picked", async () => {
     renderPage()
     await screen.findByText("812")
@@ -329,6 +345,23 @@ describe("every account, from sign-up to payment", () => {
     expect(busy).toContainElement(within(s).getByRole("table"))
   })
 
+  it("dims the consented visitors' earlier numbers while a new filter loads", async () => {
+    fetchMock.mockImplementation(async (url: unknown) => {
+      const u = new URL(String(url), "http://x")
+      if (u.pathname === "/v1/admin/journey/funnel" && u.searchParams.get("channel")) return new Promise<Response>(() => {})
+      return new Response(JSON.stringify(answerFor(url)), { status: 200, headers: { "content-type": "application/json" } })
+    })
+    renderPage()
+    const consented = (await screen.findByRole("heading", { name: "Visitors who allowed tracking" })).closest("section")!
+    await within(consented).findByText("10,000")
+    expect(consented.querySelector('[aria-busy="true"]')).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Social" }))
+    await waitFor(() => expect(consented.querySelector('[aria-busy="true"]')).not.toBeNull())
+    const busy = consented.querySelector('[aria-busy="true"]')!
+    expect(busy).toHaveClass("opacity-60")
+    expect(busy).toContainElement(within(consented).getByText("10,000"))
+  })
+
   it("says from when visits are recorded, under the renamed section of visitors who allowed tracking", async () => {
     renderPage()
     expect(await screen.findByRole("heading", { name: "Visitors who allowed tracking" })).toBeInTheDocument()
@@ -401,6 +434,31 @@ describe("every visitor, counted without cookies", () => {
     const s = await region()
     expect(await within(s).findByText(/37% as many visitor-days allowed tracking as there were visitor-days, signed out and signed in/)).toBeInTheDocument()
     expect(within(s).getByText(/an estimate; can pass 100%/)).toBeInTheDocument()
+  })
+
+  it("gives the estimate per country, with no rate under 50 visitor-days", async () => {
+    renderPage()
+    const s = await region()
+    const table = await within(s).findByRole("table", { name: "Visitors who allowed tracking, per country" })
+    const rows = within(table).getAllByRole("row").slice(1).map((r) => within(r).getAllByRole("rowheader").concat(within(r).getAllByRole("cell")).map((c) => c.textContent))
+    expect(rows).toEqual([
+      ["Germany", "1,200", "300", "25%"],
+      ["Unknown", "80", "10", "13%"],
+      ["France", "30", "20", "—"],
+    ])
+  })
+
+  it("sums the countries past the first twelve into one row, and says when the countries cannot be read", async () => {
+    const many = Array.from({ length: 14 }, (_, i) => ({ country: `A${String.fromCharCode(65 + i)}`, visitorDays: 1000 - i, consentedDays: 1, rate: 0.001 }))
+    answerSteps({ ...SITE_STEPS, consentByCountry: many })
+    renderPage()
+    const s = await region()
+    const table = await within(s).findByRole("table", { name: "Visitors who allowed tracking, per country" })
+    expect(within(table).getByRole("rowheader", { name: "2 more countries" }).closest("tr")).toHaveTextContent("2 more countries1,9752—")
+    cleanup()
+    answerSteps({ ...SITE_STEPS, consentByCountry: null })
+    renderPage()
+    expect(await within(await region()).findByText("The estimate per country cannot be read right now.")).toBeInTheDocument()
   })
 
   it("says when there are too few visitor-days for the consent rate", async () => {

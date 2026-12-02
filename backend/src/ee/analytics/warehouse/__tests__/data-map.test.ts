@@ -248,6 +248,10 @@ describe("a row as it is sent", () => {
     // A counts table's every-site total stays one; its sites are told like a visit's.
     const counted = (site: string) => toWarehouseRow(mapTable("site_step_counts"), { day: "2026-11-01", site }, context).site
     expect([counted("*"), counted("tools.nodaro.ai"), counted("write-to-me.example.com")]).toEqual(["*", "tools.nodaro.ai", "other"])
+    // Only a counts table has an every-site total: a visit that says "*" is told like any site off the list.
+    expect(toWarehouseRow(visits, { id: "v", site: "*", landing_path: "/" }, context).site).toBe("other")
+    expect(toWarehouseRow(mapTable("pageviews"), { id: 1, site: "*", path: "/" }, context).site).toBe("other")
+    for (const t of WAREHOUSE_TABLES) for (const f of t.fields) if ("everySite" in f && f.everySite) expect([t.name, f.site]).toEqual(["site_step_counts", true])
     const recorded = (dimension: string, counted_of: string) => toWarehouseRow(mapTable("clarity_days"), { day: "2026-11-01", dimension, counted_of }, context).counted_of
     expect([recorded("page", "app.nodaro.ai/pricing"), recorded("device", "mobile")]).toEqual(["app.nodaro.ai/pricing", "mobile"])
     expect(recorded("page", "app.nodaro.ai/write-to-me")).toMatch(/^app\.nodaro\.ai\/other-[0-9a-f]{8}$/)

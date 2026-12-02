@@ -29,7 +29,8 @@ import { buildSiteStepsView, SITE_MARKS, siteStepSumsOf, type SiteMark } from ".
  *   over a range of UTC days (migration 892, counts only): visitor-days, the
  *   sign-in offered and why, the sign-ups met, each Tools service's steps and
  *   how many of the range's new accounts ran it within 7 days, from when each
- *   step is counted, and how many visitor-days allowed tracking against them.
+ *   step is counted, and how many visitor-days allowed tracking against them,
+ *   in all and per country.
  *
  * Admins only; the routes write nothing. Before the tables reach the database
  * each answers `{ unavailable: true }`.
@@ -138,6 +139,24 @@ async function consentedVisitorDays(range: DayRange, log: FastifyBaseLogger): Pr
   return Number.isFinite(n) && n >= 0 ? n : null
 }
 
+/**
+ * Per country, the visitor-days counted without cookies beside the consented
+ * ones (funnel_consent_by_country(), migration 898). A side table like the
+ * overall rate: null when it cannot be read (or before the function reaches
+ * the database), never a reason to fail the page.
+ */
+async function consentByCountry(range: DayRange, log: FastifyBaseLogger): Promise<unknown> {
+  const { data, error } = await supabase.rpc("funnel_consent_by_country", { p_from_day: range.fromDay, p_to_day: range.toDay })
+  if (error) {
+    const missing = error as { code?: string }
+    if (!isMissingFunctionError(missing) && !isMissingTableError(missing)) {
+      log.warn({ err: error.message }, "counting the consent per country failed; the funnel answers consentByCountry null")
+    }
+    return null
+  }
+  return data ?? []
+}
+
 export async function adminFunnelRoutes(app: FastifyInstance) {
   app.get("/v1/admin/journey/accounts", { preHandler: requireAdmin }, async (req, reply) => {
     const parsed = accountsQuery.safeParse(req.query ?? {})
@@ -182,7 +201,7 @@ export async function adminFunnelRoutes(app: FastifyInstance) {
     try {
       return await cachedFunnel(key, async () => {
         const internal = await internalAccounts()
-        const [sums, runs, firstDays, consented] = await Promise.all([
+        const [sums, runs, firstDays, consented, byCountry] = await Promise.all([
           // Summed in the database: the range's every-site totals and the sign-in reasons per site, production only.
           rpcOrUnavailable<unknown>("site_step_sums", { p_env: "production", p_from: range.fromDay, p_to: range.toDay }),
           rpcOrUnavailable<unknown>("funnel_service_runs", {
@@ -193,6 +212,7 @@ export async function adminFunnelRoutes(app: FastifyInstance) {
           }),
           markFirstDays(req.log),
           consentedVisitorDays(range, req.log),
+          consentByCountry(range, req.log),
         ])
         return buildSiteStepsView({
           sums: siteStepSumsOf(sums),
@@ -201,6 +221,7 @@ export async function adminFunnelRoutes(app: FastifyInstance) {
           toDay: range.toDay,
           firstDays,
           consentedVisitorDays: consented,
+          consentByCountry: byCountry,
         })
       })
     } catch (err) {

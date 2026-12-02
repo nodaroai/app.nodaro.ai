@@ -142,10 +142,48 @@ export interface SiteStepsView {
    */
   readonly consentRate: number | null
   readonly consentRateMissing: ConsentRateMissing | null
+  /**
+   * The same estimate per country, the most visited first: null when the
+   * consented visits per country could not be read. A country's rate is null
+   * under MIN_VISITORS_FOR_CONSENT_RATE visitor-days.
+   */
+  readonly consentByCountry: readonly CountryConsent[] | null
+}
+
+export interface CountryConsent {
+  /** Two letters (ISO 3166), or `??` when the network edge named none. */
+  readonly country: string
+  /** Visitor-days counted without cookies, signed out and signed in. */
+  readonly visitorDays: number
+  /** Visitor-days recorded for visitors who allowed tracking, in the country of their first visit that day. */
+  readonly consentedDays: number
+  readonly rate: number | null
 }
 
 /** Under this many visitor-days the consent rate says nothing. */
 export const MIN_VISITORS_FOR_CONSENT_RATE = 50
+
+const COUNTRY = /^([A-Z]{2}|\?\?)$/
+
+/** The answer of funnel_consent_by_country() (migration 898), read defensively; null stays null (not read). */
+export function consentByCountryOf(value: unknown): CountryConsent[] | null {
+  if (value === null || value === undefined) return null
+  if (!Array.isArray(value)) return []
+  return value
+    .map(recordOf)
+    .filter((r) => typeof r.country === "string" && COUNTRY.test(r.country))
+    .map((r) => {
+      const visitorDays = countOf(r.visitor_days)
+      const consentedDays = countOf(r.consented_days)
+      return {
+        country: r.country as string,
+        visitorDays,
+        consentedDays,
+        rate: visitorDays >= MIN_VISITORS_FOR_CONSENT_RATE ? consentedDays / visitorDays : null,
+      }
+    })
+    .sort((a, b) => b.visitorDays - a.visitorDays || b.consentedDays - a.consentedDays || a.country.localeCompare(b.country))
+}
 
 /** A service whose runs carry another service's origin: Remake's runs are Create Video's. */
 export const RUNS_COUNTED_UNDER: Readonly<Record<string, string>> = { "video-remake": "create-video" }
@@ -249,6 +287,8 @@ export function buildSiteStepsView(input: {
   readonly firstDays: Readonly<Partial<Record<SiteMark, string | null>>> | null
   /** Distinct (visitor, UTC day) of the range's consented visits; null when they could not be read. */
   readonly consentedVisitorDays: number | null
+  /** funnel_consent_by_country()'s answer; null when it could not be read. */
+  readonly consentByCountry?: unknown
 }): SiteStepsView {
   const { totals } = input.sums
   // Every sum keyed "audience|mark|service|reason": the every-site totals.
@@ -332,5 +372,6 @@ export function buildSiteStepsView(input: {
     returning: { visitors: returning },
     consentRate: consentRateMissing === null && consented !== null ? consented / everyVisitorDay : null,
     consentRateMissing,
+    consentByCountry: consentByCountryOf(input.consentByCountry ?? null),
   }
 }

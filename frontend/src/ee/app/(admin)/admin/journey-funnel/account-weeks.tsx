@@ -1,10 +1,11 @@
 import type { AccountStepKey, AccountWeek, Measured } from "@/ee/components/admin/journey/types"
 import { ACCOUNT_STEP_LABELS, coverageText, weekLabel } from "./funnel-copy"
 
-const COLUMNS: ReadonlyArray<{ readonly key: AccountStepKey; readonly of: (w: AccountWeek) => number }> = [
+const COLUMNS: ReadonlyArray<{ readonly key: AccountStepKey; readonly of: (w: AccountWeek) => number | null }> = [
   { key: "signed_up", of: (w) => w.signedUp },
   { key: "credits_granted", of: (w) => w.creditsGranted },
   { key: "first_generation", of: (w) => w.firstGeneration },
+  { key: "pricing_opened", of: (w) => w.pricingOpened },
   { key: "checkout_started", of: (w) => w.checkoutStarted },
   { key: "paid", of: (w) => w.paid },
 ]
@@ -54,9 +55,14 @@ export function AccountWeeks({
                   {weekLabel(w.week)}
                   {!w.finished && <span className="ms-2 text-xs font-normal">(not finished)</span>}
                 </th>
-                {COLUMNS.map((c) => (
-                  <td key={c.key} className="px-3 py-2 text-end tabular-nums">{c.of(w).toLocaleString("en-US")}</td>
-                ))}
+                {COLUMNS.map((c) => {
+                  const n = c.of(w)
+                  return (
+                    <td key={c.key} className="px-3 py-2 text-end tabular-nums">
+                      {n === null ? <span title="Not counted per week yet">—</span> : n.toLocaleString("en-US")}
+                    </td>
+                  )
+                })}
               </tr>
             ))}
           </tbody>

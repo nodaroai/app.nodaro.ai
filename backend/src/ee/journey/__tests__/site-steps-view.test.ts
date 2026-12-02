@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { buildSiteStepsView, markCoverageOf, MIN_VISITORS_FOR_CONSENT_RATE, SITE_MARKS, siteStepSumsOf, type SiteStepSum } from "../site-steps-view.js"
+import { buildSiteStepsView, consentByCountryOf, markCoverageOf, MIN_VISITORS_FOR_CONSENT_RATE, SITE_MARKS, siteStepSumsOf, type SiteStepSum } from "../site-steps-view.js"
 
 /** One every-site total of the range, as site_step_sums() gives it. */
 const row = (over: Partial<SiteStepSum>): SiteStepSum => ({
@@ -181,7 +181,30 @@ describe("buildSiteStepsView", () => {
       returning: { visitors: 0 },
       consentRate: null,
       consentRateMissing: "too-few",
+      consentByCountry: null,
     })
+  })
+
+  it("gives the consent estimate per country, the most visited first, with no rate under 50 visitor-days", () => {
+    const view = build({
+      consentByCountry: [
+        { country: "FR", visitor_days: 49, consented_days: 20 },
+        { country: "DE", visitor_days: "200", consented_days: 50 },
+        { country: "IT", visitor_days: 0, consented_days: 3 },
+        { country: "??", visitor_days: 60, consented_days: 0 },
+        { country: "<b>", visitor_days: 900, consented_days: 1 },
+        "junk",
+      ],
+    })
+    expect(view.consentByCountry).toEqual([
+      { country: "DE", visitorDays: 200, consentedDays: 50, rate: 0.25 },
+      { country: "??", visitorDays: 60, consentedDays: 0, rate: 0 },
+      { country: "FR", visitorDays: 49, consentedDays: 20, rate: null },
+      { country: "IT", visitorDays: 0, consentedDays: 3, rate: null },
+    ])
+    expect(build({ consentByCountry: null }).consentByCountry).toBeNull()
+    expect(build({ consentByCountry: "nope" }).consentByCountry).toEqual([])
+    expect(consentByCountryOf([])).toEqual([])
   })
 
   it("reads site_step_sums()' answer, and anything else as nothing", () => {

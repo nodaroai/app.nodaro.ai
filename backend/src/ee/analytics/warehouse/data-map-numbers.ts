@@ -249,7 +249,7 @@ const siteStepCounts = ofNobody({
   fields: [
     day("Which day, by UTC."),
     field("env", "STRING", "Which backend counted it: production or staging, kept apart."),
-    { ...field("site", "STRING", "Which site, one of ours; * for the total over every site."), site: true },
+    { ...field("site", "STRING", "Which site, one of ours; * for the total over every site."), site: true, everySite: true },
     field("audience", "STRING", "Signed out (out) or signed in (in)."),
     field("mark", "STRING", "Which step: a visit, a sign-in offered, the pricing opened, a service opened or touched, a run blocked or resumed, a sign-up met, or a visitor-day held back by the per-network cap."),
     field("service", "STRING", "Which service the step is about, other for one not on the list; empty for none, * for every one."),

@@ -63,9 +63,12 @@ export function countedService(service: string): string {
 /**
  * The reason a step is counted under. A `generate_blocked` reason outside its
  * list is `other`; a `signin_shown` reason is already one of its list (the
- * route refuses any other); every other mark's reason is kept as sent.
+ * route refuses any other); every other mark carries none, so whatever a page
+ * sends there is dropped: no mark keeps a word nobody chose from a list.
  */
 export function countedReason(mark: string, reason: string): string {
-  if (reason === "" || mark !== "generate_blocked") return reason
-  return GENERATE_BLOCKED_REASONS.has(reason) ? reason : OTHER
+  if (reason === "") return ""
+  if (mark === "signin_shown") return reason
+  if (mark === "generate_blocked") return GENERATE_BLOCKED_REASONS.has(reason) ? reason : OTHER
+  return ""
 }

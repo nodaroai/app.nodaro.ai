@@ -92,6 +92,8 @@ export interface AccountWeek {
   readonly signedUp: number
   readonly creditsGranted: number
   readonly firstGeneration: number
+  /** Null when the database does not answer it yet (before migration 898). */
+  readonly pricingOpened: number | null
   readonly checkoutStarted: number
   readonly paid: number
   /** Every account of the week has had the whole window: its numbers no longer grow. */
@@ -203,6 +205,7 @@ function weeksOf(value: unknown, window: number, now: number): AccountWeek[] {
         signedUp: count(r.signed_up),
         creditsGranted: count(r.credits_granted),
         firstGeneration: count(r.first_generation),
+        pricingOpened: r.pricing_opened === undefined || r.pricing_opened === null ? null : count(r.pricing_opened),
         checkoutStarted: count(r.checkout_started),
         paid: count(r.paid),
         finished: Date.parse(week) + (7 + window) * DAY_MS <= now,

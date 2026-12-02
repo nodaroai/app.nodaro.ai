@@ -95,9 +95,18 @@ describe("admin funnel routes", () => {
       expect(body.ever.map((s: { count: number }) => s.count)).toEqual([400, 320, 210, 0, 26, 14])
       expect(body.products).toEqual(["app", "voice"])
       expect(body.weeks).toEqual([
-        { week: "2026-10-05", signedUp: 90, creditsGranted: 70, firstGeneration: 40, checkoutStarted: 5, paid: 2, finished: true },
+        // A database before migration 898 answers no pricing column: not counted, never 0.
+        { week: "2026-10-05", signedUp: 90, creditsGranted: 70, firstGeneration: 40, pricingOpened: null, checkoutStarted: 5, paid: 2, finished: true },
       ])
       expect(body.biggestDrop).toMatchObject({ from: "first_generation", to: "pricing_opened" })
+    })
+
+    it("gives each week's opened pricing once the database answers it", async () => {
+      fake.state.rpcs.set("funnel_steps_since", () => ({ data: longAgo, error: null }))
+      fake.state.rpcs.set("funnel_accounts", () => ({ data: accounts, error: null }))
+      fake.state.rpcs.set("funnel_account_weeks", () => ({ data: [{ ...weeks[0], pricing_opened: 12 }, { ...weeks[0], week: "2026-10-12", pricing_opened: 0 }], error: null }))
+      const res = await app.inject({ method: "GET", url: URL })
+      expect(res.json().weeks.map((w: { pricingOpened: number | null }) => w.pricingOpened)).toEqual([12, 0])
     })
 
     it("says from when each journey step is counted, and how many accounts have not had the whole window", async () => {

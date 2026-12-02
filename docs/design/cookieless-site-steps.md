@@ -116,9 +116,10 @@ can do:
   not capped.
 - **Closed lists.** A made-up service, or a made-up reason for a stopped run, is
   counted as `other`, so a script cannot add rows at will. The marks that carry no
-  reason of their own (a service opened or touched, a resumed run, the pricing
-  opened) still take any reason of the bounded form (a slug of at most 40
-  characters), and the warehouse copy holds those rows as they are.
+  reason of their own (a visit, a service opened or touched, a resumed run, the
+  pricing opened) accept a reason of the bounded form (a slug of at most 40
+  characters) but drop it: they are counted with no reason, so no stored row keeps
+  a word a sender chose.
 - **A rate limit**: 60 requests a minute per network signed out, per account
   signed in.
 
@@ -182,4 +183,6 @@ The page compares these counts with the visits recorded from people who allowed
 tracking. It divides the distinct visitor-days that allowed tracking by every
 visitor-day, signed out and signed in. The two sides are counted by different means,
 so the result is an estimate and can pass 100%. Under 50 visitor-days the page does
-not give it.
+not give it. The same estimate is given per country: a visitor-day on either side is
+placed in the country of its first visit or step that day, and a country with under
+50 visitor-days gets none.
