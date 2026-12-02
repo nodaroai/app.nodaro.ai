@@ -221,6 +221,20 @@ corrected on its output seconds alone, and an estimate reads none of its clips.
   (`lib/routed-content-refusal.ts`). It is not counted toward the route's
   failure alert. The route's words go only to the server log and to the
   ledger's task row (`detail.refusal`), never to the job's answers.
+- **A model at capacity is tried again, then fails with "try again later".**
+  When the route's task fails because its model is at capacity (its poll
+  fails with `code: "busy"`), the route did not bill it, so the same send is
+  started again on the route (still never on the default upstream) after
+  20 s, then after 40 s more: at most three tries (`lib/routed-busy.ts`). Each
+  try withdraws the busy task's ledger start first, so the next try records
+  its own, and the job's route record counts the tries (`busyResends`) so a
+  re-pick never adds more. A cancel during the wait ends the job; a drain
+  hands it back holding no task. If the model is still busy on the last try,
+  the job fails, refunded, with its own sentence telling the person to try
+  again in a few minutes. That failure is counted toward the route's failure
+  alert, and the last task's ledger row records `detail.busy`. A worker that
+  dies while reading a busy task leaves it to the recovery, which fails it
+  like any other failed task.
 - **A "service"** is the parent job's type for a plugin's child job, else the
   job's own type.
 - **Settings are per environment.** Staging and production keep separate

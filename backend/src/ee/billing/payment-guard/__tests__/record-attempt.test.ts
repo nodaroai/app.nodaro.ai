@@ -924,3 +924,47 @@ describe("the plan and the upgrade", () => {
     expect(checks().map((c) => c.product)).toEqual(["plan", "upgrade", "credits"])
   })
 })
+
+describe("a plan payment whose invoice Stripe has not joined to it yet", () => {
+  // Stripe sends the payment's event before the invoice it paid says so (production, 2026-12-02: a $12 plan asked at 1.4 s was read as credits).
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout"] })
+    vi.setSystemTime(NOW)
+    stripeState.invoiceReason = "subscription_create"
+  })
+
+  /** Recorded with the waits between asks run through. */
+  async function recordWaiting(event: Stripe.Event) {
+    const pending = record(event)
+    await vi.advanceTimersByTimeAsync(60_000)
+    return pending
+  }
+
+  it("is read as the plan once the invoice is there, never as a credit purchase", async () => {
+    stripeState.invoiceJoinedAfterAsks = 2
+    const result = await recordWaiting(paid("fp_a"))
+    expect(result.retry).toBe(false)
+    expect(checks()).toHaveLength(1)
+    expect(checks()[0]).toMatchObject({ product: "plan" })
+    expect(stripeState.calls.filter((c) => c === "invoicePayments.list")).toHaveLength(3)
+  })
+
+  it("is not written while it is in no invoice and on no Checkout page, and the event is asked for again", async () => {
+    stripeState.invoiceJoinedAfterAsks = 1_000
+    const event = paid("fp_a")
+    expect((await recordWaiting(event)).retry).toBe(true)
+    expect(checks()).toHaveLength(0)
+    expect(fake.judged).toEqual([])
+
+    stripeState.invoiceJoinedAfterAsks = 0
+    expect((await recordWaiting(event)).retry).toBe(false)
+    expect(checks()[0]).toMatchObject({ product: "plan" })
+  })
+
+  it("does not wait for a credit purchase: its own Checkout page says what it is at once", async () => {
+    stripeState.invoiceReason = undefined
+    await record(paid("fp_a"))
+    expect(checks()[0]).toMatchObject({ product: "credits" })
+    expect(stripeState.calls.filter((c) => c === "invoicePayments.list")).toHaveLength(1)
+  })
+})

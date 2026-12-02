@@ -616,6 +616,29 @@ describe("video_remake", () => {
     expect(plain.content[0]!.text).not.toContain("costs more because")
   })
 
+  it("a routed quote's decision (motionRoute.token): answered, named in the text, and sent back on the run only when passed as motion_route_token", async () => {
+    const motionRoute = { routed: true, people: 2, token: "mr1.sealed-decision" }
+    const { fastify, calls } = stubFastify({
+      "/v1/video-remake/estimate": { statusCode: 200, body: { ...QUOTE, motionRoute } },
+      "/v1/video-remake": { statusCode: 202, body: { jobId: "job-1" } },
+    })
+    const quote = await callTool(serverWith(fastify), "video_remake", ARGS)
+    expect((quote.structuredContent as { motionRoute: unknown }).motionRoute).toEqual(motionRoute)
+    expect(quote.content[0]!.text).toContain('also pass motion_route_token: "mr1.sealed-decision"')
+    // The estimate itself never carries one.
+    expect(calls[0]!.payload).not.toHaveProperty("motionRoute")
+
+    await callTool(serverWith(fastify), "video_remake", { ...ARGS, confirm: true, motion_route_token: motionRoute.token })
+    expect(calls[1]!.url).toBe("/v1/video-remake")
+    expect(calls[1]!.payload).toMatchObject({ motionRoute: { token: "mr1.sealed-decision" } })
+    // Without it, the run's body is the one of before: no motionRoute key at all.
+    await callTool(serverWith(fastify), "video_remake", { ...ARGS, confirm: true })
+    expect(calls[2]!.payload).not.toHaveProperty("motionRoute")
+    // An engine from before the token: the quote says nothing about passing one.
+    const old = stubFastify({ "/v1/video-remake/estimate": { statusCode: 200, body: { ...QUOTE, motionRoute: { routed: true, people: 2 } } } })
+    expect((await callTool(serverWith(old.fastify), "video_remake", ARGS)).content[0]!.text).not.toContain("motion_route_token")
+  })
+
   it("sends pet and product roles, their preview settings, resolution, draft and prepare_references to the route in camelCase", async () => {
     const { fastify, calls } = stubFastify({ "/v1/video-remake/estimate": { statusCode: 200, body: QUOTE } })
     const res = await callTool(serverWith(fastify), "video_remake", {

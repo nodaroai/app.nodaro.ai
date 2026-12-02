@@ -38,7 +38,7 @@ import { supabase } from "./supabase.js"
 import { IN_FLIGHT_JOB_STATUSES, isParkedJobStatus } from "./job-status.js"
 import { beginPlannedVideoSegment } from "./video-send-start.js"
 import { getJobId, throwIfJobCancelled } from "./job-cancellation.js"
-import { readRouteLedger, recordRouteStart, recordRouteStartRef, recordRouteTask, recordRouteTaskOutcome, routeCompletedAtOf, routeCostBasisOf, verifiedReportedUsd, type RouteCostBasis } from "./video-route-ledger.js"
+import { readRouteLedger, recordRouteStart, recordRouteStartRef, recordRouteTask, recordRouteTaskOutcome, routeCompletedAtOf, routeCostBasisOf, verifiedReportedUsd, withdrawRouteStart, type RouteCostBasis } from "./video-route-ledger.js"
 import { DrainAbortError, isWorkerDraining } from "./worker-drain.js"
 import { redactProviderDetail } from "./provider-error-detail.js"
 import { jobCostColumns } from "./job-cost-columns.js"
@@ -64,6 +64,7 @@ import { getAppSettings, settingsReadFailed } from "./app-settings.js"
 import { noteRouteFailure } from "./video-route-failures.js"
 import { probeRefVideoDurations } from "./ref-video-probe.js"
 import { isRouteContentRefusal, ROUTE_CONTENT_REFUSED_CODE, RoutedContentRefusalError } from "./routed-content-refusal.js"
+import { isRouteBusy, ROUTE_BUSY_BACKOFF_MS, ROUTE_BUSY_CODE, ROUTE_BUSY_RESENDS, ROUTED_BUSY_MESSAGE, RouteBusyError } from "./routed-busy.js"
 
 /** How long the worker reads a running task before leaving it to the recovery. */
 export const ALTERNATE_ROUTE_BUDGET_MS = 20 * 60_000
@@ -472,6 +473,7 @@ async function resumeHeld(
   jobId: string,
   row: JobRead,
   record: AlternateRouteRecord | undefined,
+  opts: { busyResendable?: true } = {},
 ): Promise<ProviderResult | null> {
   if (row.provider_kind !== ALTERNATE_ROUTE_PROVIDER_KIND) return null
   const taskRef = alternateRouteTaskRefOf(row.provider_task_id)
@@ -480,7 +482,7 @@ async function resumeHeld(
   if (!taskRef || !record?.routeId || (!record.routed && !record.fallback)) throw new AlternateRoutePendingError(PENDING_MESSAGE)
   console.warn(`[alternate-route] job ${jobId}: already started; reading task ${taskRef} instead of starting another`)
   return pollToResult(service, {
-    ...(record.routed ? { routed: routedOf(row, jobId), send: record.send ?? 1 } : {}),
+    ...(record.routed ? { routed: routedOf(row, jobId), send: record.send ?? 1, ...(opts.busyResendable ? { busyResendable: true as const } : {}) } : {}),
     jobId,
     routeId: record.routeId,
     taskRef,
@@ -525,6 +527,8 @@ interface Polling {
   routed?: VideoRouteStamp
   /** Which send of the job the task belongs to (its route ledger row). */
   send?: number
+  /** A routed run that starts its send again when the model is at capacity: a busy task raises `RouteBusyError`. */
+  busyResendable?: true
 }
 
 function nextPollMs(polled: PluginAlternateRoutePoll | undefined): number {
@@ -601,6 +605,8 @@ async function pollToResult(service: PluginAlternateRoutesService, polling: Poll
       console.warn(`[alternate-route] job ${p.jobId}: task ${p.taskRef} ${polled.state}: ${redactProviderDetail(polled.message) ?? "(no words)"}`)
       // A task existed: a routed run is never started again, nor sent to the default route.
       // How it ended goes on the ledger (not billed), so its settlement never waits on it.
+      // A model at capacity: the task was not billed, and the routed run starts the send again (its own ledger start).
+      if (p.routed && p.busyResendable && polled.state === "failed" && isRouteBusy(polled)) throw new RouteBusyError(p.taskRef, p.send ?? 1, p.held)
       const refused = polled.state === "failed" && isRouteContentRefusal(polled)
       if (p.routed && (polled.state === "failed" || polled.state === "expired")) await recordRouteTaskOutcome(p.jobId, p.send ?? 1, "", p.taskRef, polled.state, refused ? contentRefusalDetail(polled.message) : undefined)
       if (p.routed && refused) throw routedContentRefusal(p.jobId, p.routed.model, polled.message)
@@ -771,7 +777,8 @@ async function runRoutedSend(service: PluginAlternateRoutesService, run: Alterna
     if ((err as { routedFailure?: unknown } | null)?.routedFailure === true) {
       const reason = (err as { startUnanswered?: unknown }).startUnanswered === true
         ? "start-unanswered"
-        : err instanceof RoutedContentRefusalError ? ROUTE_CONTENT_REFUSED_CODE : undefined
+        : err instanceof RoutedContentRefusalError ? ROUTE_CONTENT_REFUSED_CODE
+        : (err as { routeBusy?: unknown }).routeBusy === true ? ROUTE_BUSY_CODE : undefined
       await noteSendFailed(jobId, send, reason)
     }
     throw err
@@ -813,7 +820,103 @@ async function noteSendFailed(jobId: string, send: number, reason?: string): Pro
   }
 }
 
+/**
+ * One routed send, started again while its model is at capacity: a task the
+ * route ended busy (`RouteBusyError`, never billed) has its ledger start
+ * withdrawn and the job freed, and after a wait the same send starts again —
+ * at most `ROUTE_BUSY_RESENDS` times, counted on the job's route record so a
+ * re-pick never adds tries. Still busy after the last: the job fails with
+ * `ROUTED_BUSY_MESSAGE`, refunded.
+ */
 async function runRouted(
+  service: PluginAlternateRoutesService,
+  run: AlternateRouteRun,
+  row: JobRead,
+  stamp: VideoRouteStamp,
+  /** A request built by its lane instead of from a prepared body (a draft finalize). */
+  prepared?: PluginAlternateRouteRequest,
+  /** Which send of the job this is, and whether it is quoted afresh (a later send). */
+  sendOf: { send: number; requote: boolean } = { send: 1, requote: false },
+): Promise<ProviderResult> {
+  const { jobId } = run.reconcileOpts!.routeJob!
+  let current = row
+  for (;;) {
+    try {
+      return await runRoutedOnce(service, run, current, stamp, prepared, sendOf)
+    } catch (err) {
+      if (!(err instanceof RouteBusyError)) throw err
+      current = await afterBusyTask(jobId, stamp, err)
+    }
+  }
+}
+
+/** The job freed for its next try after a busy task, once the wait is over; throws the busy failure when no try is left. */
+async function afterBusyTask(jobId: string, stamp: VideoRouteStamp, busy: RouteBusyError): Promise<JobRead> {
+  const now = await readJob(jobId)
+  const record = now ? alternateRouteRecordOf(now.input_data) : undefined
+  const done = record?.send === busy.send ? (record.busyResends ?? 0) : 0
+  const final = async (why: string): Promise<never> => {
+    await recordRouteTaskOutcome(jobId, busy.send, "", busy.taskRef, "failed", { busy: true, tries: done + 1 })
+    throw routedBusyFailure(jobId, stamp, why)
+  }
+  if (!now || done >= ROUTE_BUSY_RESENDS) return final(`the model was at capacity on ${done + 1} tries`)
+  // The busy task was never billed: its start is withdrawn so the next try records its own.
+  if (!(await withdrawRouteStart(jobId, busy.send))) return final("its start could not be withdrawn for another try")
+  const freedInput = withAlternateRouteRecord(now.input_data, { state: "failed", at: Date.now(), routeId: stamp.routeId, taskRef: busy.taskRef, routed: true, send: busy.send, reason: ROUTE_BUSY_CODE, busyResends: done + 1 })
+  if (!(await freeBusyTask(jobId, busy.held, freedInput))) throw new AlternateRoutePendingError(PENDING_MESSAGE)
+  const waitMs = routeBusyBackoffMs[done] ?? routeBusyBackoffMs[routeBusyBackoffMs.length - 1] ?? 0
+  console.warn(`[alternate-route] job ${jobId}: routed ${stamp.model} task ${busy.taskRef} found the model at capacity; starting send ${busy.send} again in ${Math.round(waitMs / 1000)} s (try ${done + 2} of ${ROUTE_BUSY_RESENDS + 1})`)
+  await waitForBusyResend(waitMs)
+  const next = await readJobStrict(jobId)
+  if (!next) throw new AlternateRoutePendingError(PENDING_MESSAGE)
+  return next
+}
+
+/** The waits before each busy resend (a test shortens them). */
+let routeBusyBackoffMs: readonly number[] = ROUTE_BUSY_BACKOFF_MS
+
+/** Test-only: the waits before each busy resend. */
+export function _setRouteBusyBackoffForTests(ms: readonly number[] | null): void {
+  routeBusyBackoffMs = ms ?? ROUTE_BUSY_BACKOFF_MS
+}
+
+/** Waits for a busy resend in short steps: a cancel ends the job, a drain hands it back (it holds no task now). */
+async function waitForBusyResend(ms: number): Promise<void> {
+  const until = Date.now() + ms
+  for (;;) {
+    await throwIfJobCancelled()
+    if (isWorkerDraining()) throw new DrainAbortError()
+    const left = until - Date.now()
+    if (left <= 0) return
+    await sleep(Math.min(left, 5_000))
+  }
+}
+
+/** Clears the job's busy task (a compare-and-set on the task it held) so the send can start again. */
+async function freeBusyTask(jobId: string, held: string, inputData: Record<string, unknown>): Promise<boolean> {
+  try {
+    const { data } = await supabase
+      .from("jobs")
+      .update({ provider_kind: "pre-task", provider_task_id: null, input_data: inputData })
+      .eq("id", jobId)
+      .eq("provider_kind", ALTERNATE_ROUTE_PROVIDER_KIND)
+      .eq("provider_task_id", held)
+      .in("status", [...LIVE_STATUSES])
+      .select("id")
+    return Array.isArray(data) && data.length > 0
+  } catch {
+    return false
+  }
+}
+
+/** The final error of a routed run whose model stayed at capacity: refunded, and it says to try again later. Counted toward the model's failure alert. */
+function routedBusyFailure(jobId: string, stamp: VideoRouteStamp, why: string): Error {
+  console.warn(`[alternate-route] job ${jobId}: routed ${stamp.model} run failed: ${why}`)
+  void noteRouteFailure(stamp.model)
+  return Object.assign(new Error(ROUTED_BUSY_MESSAGE), { deterministic: true as const, routedFailure: true as const, routeBusy: true as const })
+}
+
+async function runRoutedOnce(
   service: PluginAlternateRoutesService,
   run: AlternateRouteRun,
   row: JobRead,
@@ -829,7 +932,7 @@ async function runRouted(
   if (videoRouteRequestKey(row.input_data) !== stamp.requestKey) throw routedFailure(jobId, stamp, "its priced inputs changed after admission")
   if (row.provider_task_id) {
     if (row.provider_kind !== ALTERNATE_ROUTE_PROVIDER_KIND) throw routedFailure(jobId, stamp, `the job holds another kind's task (${row.provider_kind ?? "none"})`)
-    const held = await resumeHeld(service, jobId, row, alternateRouteRecordOf(row.input_data))
+    const held = await resumeHeld(service, jobId, row, alternateRouteRecordOf(row.input_data), { busyResendable: true })
     if (!held) throw routedFailure(jobId, stamp, "the held task could not be read")
     return held
   }
@@ -884,13 +987,16 @@ async function runRouted(
   // A routed record carries NO default request: a routed run never falls back, and a host that
   // does not know routed runs (an older build reading the same database) finds nothing to resend
   // to the default upstream — it can only fail and refund the job.
-  let claimedInput = withAlternateRouteRecord(row.input_data, { state: "claimed", at: Date.now(), routeId: stamp.routeId, routed: true, attempt: 1, send: sendOf.send })
+  // The busy resends this send already had (lib/routed-busy.ts) stay on its record, so a re-pick never adds tries.
+  const priorRecord = alternateRouteRecordOf(row.input_data)
+  const busyResends = priorRecord?.send === sendOf.send && priorRecord.busyResends ? { busyResends: priorRecord.busyResends } : {}
+  let claimedInput = withAlternateRouteRecord(row.input_data, { state: "claimed", at: Date.now(), routeId: stamp.routeId, routed: true, attempt: 1, send: sendOf.send, ...busyResends })
   const claimed = await claim(jobId, claimedInput)
   if (claimed === "error") throw new AlternateRoutePendingError(PENDING_MESSAGE)
   if (claimed === "lost") {
     const now = await readJob(jobId)
     if (!now?.provider_task_id) throw new AlternateRoutePendingError(PENDING_MESSAGE)
-    return runRouted(service, run, now, stamp, prepared, sendOf)
+    return runRoutedOnce(service, run, now, stamp, prepared, sendOf)
   }
 
   // The start is recorded on the route ledger BEFORE it goes out: a send whose
@@ -922,7 +1028,7 @@ async function runRouted(
         throw routedFailure(jobId, stamp, `the start was refused twice (${code ?? "refused"})`)
       }
       console.warn(`[alternate-route] job ${jobId}: route ${stamp.routeId} refused the run before creating a task; trying once more: ${errText(err)}`)
-      claimedInput = withAlternateRouteRecord(row.input_data, { state: "claimed", at: Date.now(), routeId: stamp.routeId, routed: true, attempt: 2, send: sendOf.send })
+      claimedInput = withAlternateRouteRecord(row.input_data, { state: "claimed", at: Date.now(), routeId: stamp.routeId, routed: true, attempt: 2, send: sendOf.send, ...busyResends })
       if (!(await recordAttempt(jobId, claimedInput))) throw new AlternateRoutePendingError(PENDING_MESSAGE)
       await throwIfJobCancelled()
     }
@@ -933,7 +1039,7 @@ async function runRouted(
     throw routedFailure(jobId, stamp, "the start gave no task reference")
   }
   const plannedCostUsd = usd(started?.plannedCostUsd)
-  const runningInput = withAlternateRouteRecord(row.input_data, { state: "running", at: Date.now(), routeId: stamp.routeId, taskRef, routed: true, send: sendOf.send })
+  const runningInput = withAlternateRouteRecord(row.input_data, { state: "running", at: Date.now(), routeId: stamp.routeId, taskRef, routed: true, send: sendOf.send, ...busyResends })
   let save = await saveReference(jobId, taskRef, plannedCostUsd, runningInput)
   if (save === "error") save = await saveReference(jobId, taskRef, plannedCostUsd, runningInput)
   if (save === "not-live") return refuseNotLive(jobId, stamp.routeId, taskRef)
@@ -948,6 +1054,7 @@ async function runRouted(
     plannedCostUsd,
     routed: stamp,
     send: sendOf.send,
+    busyResendable: true,
     ...(saved ? {} : { unsaved: { runningInput } }),
   })
   // A routed run never falls back, so a null here cannot happen; never send the default request.

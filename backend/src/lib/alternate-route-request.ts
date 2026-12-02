@@ -95,6 +95,8 @@ export interface AlternateRouteRecord {
   readonly attempt?: number
   /** Which send of the job the record belongs to (1 when absent). */
   readonly send?: number
+  /** Times this send was started again because the route's model was at capacity (lib/routed-busy.ts). */
+  readonly busyResends?: number
 }
 
 /**
@@ -151,6 +153,7 @@ export function alternateRouteRecordOf(inputData: unknown): AlternateRouteRecord
     ...(r.routed === true ? { routed: true as const } : {}),
     ...(typeof r.attempt === "number" && Number.isInteger(r.attempt) && r.attempt > 0 ? { attempt: r.attempt } : {}),
     ...(typeof r.send === "number" && Number.isInteger(r.send) && r.send > 0 ? { send: r.send } : {}),
+    ...(typeof r.busyResends === "number" && Number.isInteger(r.busyResends) && r.busyResends > 0 ? { busyResends: r.busyResends } : {}),
   }
 }
 

@@ -116,7 +116,8 @@ const MINUTE_MS = 60_000
 const HOUR_MS = 60 * MINUTE_MS
 const DAY_MS = 24 * HOUR_MS
 
-function span(ms: number): Words {
+/** "4 minutes", "2 hours", "3 days". */
+export function spanWords(ms: number): Words {
   if (ms < HOUR_MS) {
     const n = Math.max(1, Math.round(ms / MINUTE_MS))
     return n === 1 ? { en: "1 minute", he: "דקה אחת" } : { en: `${n} minutes`, he: `${n} דקות` }
@@ -138,6 +139,6 @@ export function accountAgeWords(purchase: PurchaseView): Words | null {
   const first = purchase.attempts[0]?.occurredAt ?? purchase.occurredAt
   const age = Date.parse(first) - Date.parse(purchase.accountCreatedAt)
   if (!Number.isFinite(age) || age < 0) return null
-  const of = span(age)
+  const of = spanWords(age)
   return { en: `Signed up ${of.en} before buying`, he: `נרשם ${of.he} לפני הרכישה` }
 }

@@ -3801,7 +3801,7 @@ Needs `workflows:execute` · Nodaro Cloud only.
 | `portion_start` | number |  | Seconds: run only the part starting here; with portion_sec, not preview. Where offered (else portion_unavailable). At least 0. |
 | `portion_sec` | number |  | The part's length in seconds; priced by it. Above 0. |
 | `engine` | string |  | Default "nodaro-prism" (Nodaro Prism). "nodaro-pulse" (Nodaro Pulse): no draft, no Full Quality. Where offered, at a lower price (else flash_not_offered): "nodaro-prism-flash" (at most 10 images) and "nodaro-pulse-flash" (at most 20 s); neither has a draft or Full Quality. Their sizes: see resolution. One of `nodaro-prism`, `nodaro-pulse`, `nodaro-prism-flash`, `nodaro-pulse-flash`. |
-| `style` | string |  | "precise" (default) follows the clip exactly; "motion" follows the clip's movement and takes the looks from the photos, more freely than precise. Its price may differ: the quote shows it. An admin may force "motion" for the engine, which overrides this. One of `precise`, `motion`. |
+| `style` | string |  | "precise" (default) follows the clip exactly; "motion" follows the clip's movement and takes the looks from the photos, more freely. The quote shows its price. An admin may force "motion". One of `precise`, `motion`. |
 | `art_style` | string |  | An art style on Nodaro Prism (Flex, or Precise where the engine takes one): a "style" picker catalog id (get_picker_catalog "style"), e.g. "pop-art". With no role images and no references it restyles the whole clip, where the engine takes style-only runs. Pulse takes none. From 1 to 100 characters. |
 | `custom_style` | string |  | The style in your own words, instead of art_style (never both). Write it yourself: describe the visual style only — the medium (drawn, 3D-rendered or filmed), line, colour, lighting and texture — never who or what is in the video, and no names of people. At most 600 characters. Nodaro Prism only. At most 600 characters. |
 | `custom_style_image_url` | string (URL) |  | A public https image whose visual style the video should take. Nodaro reads the image's style (never its content) and restyles the clip in it. With custom_style too, your text is a note on the image's style (for example 'like this, but darker'). Not with art_style. At most 4096 characters. |
@@ -3812,9 +3812,10 @@ Needs `workflows:execute` · Nodaro Cloud only.
 | `resolution` | string |  | The size delivered: nodaro-prism and nodaro-pulse: "720p" (default), "1080p" or "4k"; nodaro-prism-flash and nodaro-pulse-flash: "720p" (default) or "1080p". A size not offered is refused (resolution_not_offered, its offered naming the sizes offered). One of `480p`, `720p`, `1080p`, `4k`. |
 | `draft` | boolean |  | true = a 480p draft (nodaro-prism only) that full_quality can finish at 1080p. Default false: plain. |
 | `prepare_references` | boolean |  | Default true: prepare the reference pictures first. |
-| `quality` | string |  | How resolution is made: "economy" (default) one size below, then enlarged to it; "full" at the size itself, sharper, costs more. Quote each; where there is one way only, that way runs. "draft" (deprecated): a 480p draft. One of `full`, `economy`, `draft`. |
+| `quality` | string |  | How resolution is made: "economy" (default) one size below, then enlarged to it; "full" at the size itself, sharper, costs more. Quote each; with one way only, that way runs. "draft" (deprecated): a 480p draft. One of `full`, `economy`, `draft`. |
 | `session_id` | string |  | A generation session to file the result in. At least 1 character. |
 | `confirm` | boolean |  | true ONLY after the user accepted the quoted credits in this conversation. |
+| `motion_route_token` | string |  | Quote's motionRoute.token |
 | `check_intent` | boolean |  | Quote only: also check (free) if the prompt asks for something Video Remake does not do; a mismatch comes back as intent { code, meaning }. |
 | `intent` | object |  | Confirm only, after an intent mismatch the user went on with: { code, action: "continued" }. |
 | `intent.code` | string | yes | At most 40 characters. |

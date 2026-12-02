@@ -74,6 +74,12 @@ export const stripeState = {
   charges: new Map<string, unknown>(),
   /** The billing reason of the payment's invoice; undefined = the payment belongs to no invoice. */
   invoiceReason: undefined as string | null | undefined,
+  /** How many asks for the invoice find nothing before Stripe has joined it to the payment. */
+  invoiceJoinedAfterAsks: 0,
+  /** Asks for the invoice so far. */
+  invoiceAsks: 0,
+  /** A payment in no invoice was made on a Checkout page of its own (a one-time purchase). */
+  ownCheckoutPage: true,
   failInvoiceLookup: false,
   openSessions: [] as string[],
   expired: [] as string[],
@@ -93,6 +99,9 @@ export const stripeState = {
 export function resetStripe(): void {
   stripeState.charges = new Map()
   stripeState.invoiceReason = undefined
+  stripeState.invoiceJoinedAfterAsks = 0
+  stripeState.invoiceAsks = 0
+  stripeState.ownCheckoutPage = true
   stripeState.failInvoiceLookup = false
   stripeState.openSessions = []
   stripeState.expired = []
@@ -111,8 +120,10 @@ export const stripeModule = () => ({
       list: async () => {
         stripeState.calls.push("invoicePayments.list")
         if (stripeState.failInvoiceLookup) throw new Error("stripe is down")
+        stripeState.invoiceAsks += 1
         const reason = stripeState.invoiceReason
-        return { data: reason === undefined ? [] : [{ invoice: { id: "in_1", billing_reason: reason } }] }
+        const joined = stripeState.invoiceAsks > stripeState.invoiceJoinedAfterAsks
+        return { data: reason === undefined || !joined ? [] : [{ invoice: { id: "in_1", billing_reason: reason } }] }
       },
     },
     charges: {
@@ -132,7 +143,10 @@ export const stripeModule = () => ({
         list: async (params: { payment_intent?: string } = {}) => {
           stripeState.calls.push("checkout.sessions.list")
           if (params.payment_intent) {
-            return { data: stripeState.checkoutActor ? [{ id: "cs_org", metadata: { actorUserId: stripeState.checkoutActor } }] : [], has_more: false }
+            if (stripeState.checkoutActor) return { data: [{ id: "cs_org", metadata: { actorUserId: stripeState.checkoutActor } }], has_more: false }
+            // A plan's Checkout pays through its invoice and holds no payment of its own.
+            const own = stripeState.ownCheckoutPage && stripeState.invoiceReason === undefined
+            return { data: own ? [{ id: "cs_own", metadata: {} }] : [], has_more: false }
           }
           const open = stripeState.openSessions.filter((id) => !stripeState.expired.includes(id))
           return { data: open.map((id) => ({ id, metadata: stripeState.sessionOpeners[id] ? { actorUserId: stripeState.sessionOpeners[id] } : {} })), has_more: false }

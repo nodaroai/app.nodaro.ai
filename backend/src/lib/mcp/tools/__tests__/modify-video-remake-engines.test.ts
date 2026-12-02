@@ -153,6 +153,20 @@ describe("modify_video with a Video Remake engine", () => {
     expect(summary).toBe("This Nodaro Prism run costs about 9 credits (up to 12 held while it runs). It costs more because the person in the clip is kept by their own face.")
   })
 
+  it("a routed quote's decision (token) is in the arguments that run it, as motion_route_token", async () => {
+    const motionRoute = { routed: true, people: 1, token: "mr1.sealed-decision" }
+    const { fastify } = stubFastify({ [ESTIMATE]: { statusCode: 200, body: { ...QUOTE, motionRoute } } })
+    const res = await callTool(await serverWith(fastify), "modify_video", { prompt: "she walks to the door, smiling", video_url: CLIP, model: "nodaro-prism" })
+    const { arguments: args, summary } = (res.structuredContent as { videoRemake: { arguments: Record<string, unknown>; summary: string } }).videoRemake
+    expect(args).toMatchObject({ video_url: CLIP, motion_route_token: "mr1.sealed-decision" })
+    expect(summary).not.toContain("mr1.")
+    expect(res.content[0]!.text).toContain('motion_route_token: "mr1.sealed-decision"')
+    // A quote with no decision: arguments without it.
+    const plain = stubFastify({ [ESTIMATE]: { statusCode: 200, body: QUOTE } })
+    const none = await callTool(await serverWith(plain.fastify), "modify_video", { prompt: "night", video_url: CLIP, model: "nodaro-prism" })
+    expect((none.structuredContent as { videoRemake: { arguments: Record<string, unknown> } }).videoRemake.arguments).not.toHaveProperty("motion_route_token")
+  })
+
   it("starts nothing even when the caller sends confirm: the run is video_remake's", async () => {
     const { fastify, calls } = stubFastify({ [ESTIMATE]: { statusCode: 200, body: QUOTE }, "/v1/video-remake": { statusCode: 202, body: { jobId: "j-1" } } })
     const res = await callTool(await serverWith(fastify), "modify_video", { prompt: "night", video_url: CLIP, model: "nodaro-prism", confirm: true })

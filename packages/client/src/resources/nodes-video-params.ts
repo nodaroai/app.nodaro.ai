@@ -109,6 +109,8 @@ export type VideoToVideoRemakeRun = Pick<VideoRemakeParams, "videoUrl" | "roles"
   roles: []
   postPrompt: string
   engine: VideoRemakeEngine
+  /** The quote's motion-route decision, when it was routed: the run is made as it was quoted. */
+  motionRoute?: { token: string }
 }
 
 /**

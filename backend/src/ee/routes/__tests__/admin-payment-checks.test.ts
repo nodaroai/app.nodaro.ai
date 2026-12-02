@@ -132,6 +132,39 @@ describe("GET /v1/admin/payment-checks", () => {
     expect(body.data.vocabulary).toEqual(FAKE_VOCABULARY)
   })
 
+  describe("where each buyer came from", () => {
+    const visit = (over: Record<string, unknown>) => ({
+      id: `vs-${Math.random()}`, user_id: BUYER, started_at: hoursAgo(5), channel: "organic-search", source: "google", country: "KZ", device: "desktop", site: "nodaro.ai", landing_path: "/", ...over,
+    })
+
+    it("is the buyer's first tracked visit: its country, device, channel and source", async () => {
+      db.tables.visitor_sessions = [
+        visit({ started_at: hoursAgo(2), channel: "direct", source: null, country: "US", device: "mobile" }),
+        visit({}),
+        visit({ user_id: "someone-else", started_at: hoursAgo(50), country: "FR" }),
+      ]
+      const { body } = await list()
+      const byRef = Object.fromEntries(body.data.purchases.map((p) => [p.ref, p.arrival]))
+      expect(byRef.pi_locked).toEqual({ country: "KZ", device: "desktop", channel: "organic-search", source: "google" })
+      // No tracked visit of that account.
+      expect(byRef.pi_paid).toBeNull()
+    })
+
+    it("is left out, and the list still answers, when the visits cannot be read or are not there", async () => {
+      db.tables.visitor_sessions = [visit({})]
+      db.failReads = new Set(["visitor_sessions"])
+      const failed = await list()
+      expect(failed.status).toBe(200)
+      expect(failed.body.data.purchases.map((p) => p.arrival)).toEqual([null, null, null])
+
+      db.failReads = new Set()
+      db.missingTables = new Set(["visitor_sessions"])
+      const missing = await list()
+      expect(missing.status).toBe(200)
+      expect(missing.body.data.purchases.map((p) => p.arrival)).toEqual([null, null, null])
+    })
+  })
+
   it("carries no words while no policy is registered, and still lists what is on record", async () => {
     dropFakePolicy()
     const { status, body } = await list()

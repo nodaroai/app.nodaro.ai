@@ -6664,11 +6664,23 @@ requests, a request with no role whose typed text (`prePrompt` / `postPrompt`)
 asks a person in the clip to move, look or feel differently, for example "she
 turns and walks to the door", may be made with each person in the clip kept by
 their own face, which costs more. Its estimate then carries one more field,
-`motionRoute: { routed: true, people }`, where `people` is how many people in
-the clip are kept by their own faces (1–4). Every other estimate has no
-`motionRoute`, and neither does an estimate from a server that does not route
-runs. Show it beside the price, so the person knows why the figure is higher
-than a plain edit of the same clip. The first estimate of a request with no
+`motionRoute: { routed: true, people, token }`, where `people` is how many
+people in the clip are kept by their own faces (1–4). Every other estimate has
+no `motionRoute`, and neither does an estimate from a server that does not
+route runs. Show it beside the price, so the person knows why the figure is
+higher than a plain edit of the same clip.
+
+`token` is the routing decision itself, sealed by the server. To run the
+request the way it was quoted, send that `motionRoute` back in the run's body,
+as it was answered (`"motionRoute": { "routed": true, "people": 2, "token":
+"…" }`; only `token` is read). The decision holds for the same account, clip,
+preview window and typed text, for 24 hours. A run that does not carry it, or
+whose request differs from the quoted one in any of those, is never routed: it
+is made the plain way and charged the plain price. A run with no estimate (an
+API call that never asked for the price) is never routed either. An estimate
+from a server before the token has no `token`. Never send `motionRoute` on an
+estimate, except `false`: `"motionRoute": false`, on the estimate and the run
+alike, says never to price or make the request as a motion change. The first estimate of a request with no
 role and typed text usually takes 10–30 seconds while the request is read, and
 stays under a minute, whether or not it ends up routed; asking again for the
 same request is quicker. A client with its own timeout below 60 seconds should
@@ -6888,7 +6900,7 @@ the motion of a clip.** Its two engines are also named providers of
 `POST /v1/video-to-video`: a request there with `provider: "nodaro-prism"` or
 `"nodaro-pulse"` starts nothing and answers `200` with this section's quote
 and the request to send here:
-`{ "quoteOnly": true, "message": "…", "videoRemake": { "quote": { engine, engineName, totalCredits, expectedCredits, breakdown, privacyCredits?, settlesLower, resolution?, motionRoute? }, "run": { "method": "POST", "path": "/v1/video-remake", "body": { videoUrl, roles: [], postPrompt, engine, resolution?, draft? } } } }`.
+`{ "quoteOnly": true, "message": "…", "videoRemake": { "quote": { engine, engineName, totalCredits, expectedCredits, breakdown, privacyCredits?, settlesLower, resolution?, motionRoute? }, "run": { "method": "POST", "path": "/v1/video-remake", "body": { videoUrl, roles: [], postPrompt, engine, resolution?, draft?, motionRoute? } } } }` (`run.body.motionRoute` is `{ token }`, the quote's motion-route decision, when the quote carries `motionRoute.token`: send the body as it is and the run is made as quoted).
 There is no `jobId` and nothing is held. The run is `POST /v1/video-remake`
 with `videoRemake.run.body`. The request's `prompt` becomes `postPrompt`; the
 other Video to Video fields are ignored, and a reference list is a

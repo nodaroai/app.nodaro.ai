@@ -1,5 +1,6 @@
 import { useNumbersLanguage } from "@/ee/components/admin/numbers/language"
 import type { PurchaseView } from "@/ee/lib/payment-checks-types"
+import { arrivalLine } from "./buyer-words"
 import { DETAIL, LIST, purchaseCount } from "./copy"
 import { CHIP_TONES, moneyWords, productWords, purchaseTone, statusWords, whenWords } from "./format"
 
@@ -45,7 +46,7 @@ export function PurchaseList({
   readonly pickedRef: string | null
   readonly onPick: (ref: string) => void
 }) {
-  const { say } = useNumbersLanguage()
+  const { say, lang } = useNumbersLanguage()
   return (
     <section aria-label={say(LIST.title)} className="min-w-0 flex-[1_1_320px] space-y-3">
       <div className="flex items-baseline justify-between gap-3">
@@ -79,6 +80,8 @@ export function PurchaseList({
                   <span className="text-muted-foreground">
                     <PurchaseFacts purchase={purchase} />
                   </span>
+                  {/* Where the buyer first came from: the country, the way in, the device. */}
+                  {purchase.arrival && <span className="text-muted-foreground">{arrivalLine(purchase.arrival, lang)}</span>}
                 </button>
               </li>
             )

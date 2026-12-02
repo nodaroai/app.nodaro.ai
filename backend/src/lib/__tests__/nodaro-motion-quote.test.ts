@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { motionRouteOf, motionRoutePeople, neutralBreakdown, privacyCreditsOf, privacyOutcomeOf, withStepFolded } from "../nodaro-motion-quote.js"
+import { MOTION_ROUTE_TOKEN_MAX_CHARS, motionRouteOf, motionRoutePeople, neutralBreakdown, privacyCreditsOf, privacyOutcomeOf, withStepFolded } from "../nodaro-motion-quote.js"
 
 /**
  * The quote's neutral key names: read the new key first,
@@ -97,6 +97,13 @@ describe("motionRouteOf", () => {
     expect(motionRouteOf({ totalCredits: 300, motionRoute: { routed: true, people: 2 } })).toEqual({ routed: true, people: 2 })
     // Anything else beside them is not passed on.
     expect(motionRouteOf({ totalCredits: 300, motionRoute: { routed: true, people: 1, extra: "x" } })).toEqual({ routed: true, people: 1 })
+  })
+
+  it("passes on the sealed decision (token) when it is a non-empty string within its bound, never anything else in its place", () => {
+    expect(motionRouteOf({ totalCredits: 300, motionRoute: { routed: true, people: 2, token: "mr1.x" } })).toEqual({ routed: true, people: 2, token: "mr1.x" })
+    for (const token of ["", 7, null, { a: 1 }, "x".repeat(MOTION_ROUTE_TOKEN_MAX_CHARS + 1)]) {
+      expect(motionRouteOf({ totalCredits: 300, motionRoute: { routed: true, people: 2, token } }), String(token).slice(0, 10)).toEqual({ routed: true, people: 2 })
+    }
   })
 
   it("answers nothing for a routed note without a whole number of people (at least 1)", () => {

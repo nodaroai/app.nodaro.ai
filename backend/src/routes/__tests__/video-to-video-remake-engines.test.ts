@@ -266,6 +266,17 @@ describe("POST /v1/video-to-video — Video Remake's engines are quoted, never r
     expectNothingStarted()
   })
 
+  it("a routed quote's decision (token): its run body carries it, so the run is made as quoted; a quote without one, none", async () => {
+    const motionRoute = { routed: true, people: 2, token: "mr1.sealed-decision" }
+    state.estimate = { status: 200, body: { ...PRISM_ESTIMATE, motionRoute } }
+    const res = (await run({ provider: "nodaro-prism", prompt: "they both turn to the camera and laugh" })).json()
+    expect(res.videoRemake.quote.motionRoute).toEqual(motionRoute)
+    expect(res.videoRemake.run.body.motionRoute).toEqual({ token: "mr1.sealed-decision" })
+    state.estimate = { status: 200, body: { ...PRISM_ESTIMATE, motionRoute: { routed: true, people: 2 } } }
+    expect((await run({ provider: "nodaro-prism" })).json().videoRemake.run.body).not.toHaveProperty("motionRoute")
+    expectNothingStarted()
+  })
+
   it("an older engine's key names are answered as the neutral ones", async () => {
     state.estimate = { status: 200, body: { data: { totalCredits: 500, breakdown: { castSwap: 40, references: 0, seedance: 460 }, maskingCredits: 30, settlesLower: true } } }
     const { videoRemake } = (await run({ provider: "nodaro-prism" })).json()

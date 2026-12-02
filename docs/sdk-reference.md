@@ -2513,7 +2513,10 @@ interface VideoRemakeEstimate {
                           // Remake on us — allowed: these options are a covered run; coverCredits: what
                           // the offer would cover of this quote (0 when the balance covers it)
   resolution?: VideoRemakeResolution // the size the run would deliver (absent from a server whose engine does not answer it)
-  motionRoute?: { routed: true; people: number }
+  motionRoute?: { routed: true; people: number; token?: string }
+                          // token: the routing decision, sealed. Send this motionRoute back on run()
+                          // (params.motionRoute) or the run is made the plain way, at the plain price; it
+                          // holds for the same account, clip, preview window and text, for 24 hours
                           // why this quote is higher: present only when the run was routed. Where the
                           // deployment routes such requests, a request with no role whose typed text asks a
                           // person in the clip to move, look or feel differently may be made with each person
@@ -2698,6 +2701,21 @@ price that way), and keep estimating again as the text changes.
 ```ts
 const { motionRoute } = await client.videoRemake.styleChoice()
 const textCanChangeThePrice = motionRoute?.live !== false
+```
+
+**Running a routed quote** (`VideoRemakeParams.motionRoute`,
+`VideoRemakeMotionRouteDecision`): a routed estimate's `motionRoute` carries
+`token`, the routing decision sealed by the server. Send that `motionRoute`
+back on `run()`, as it was answered: the run is then made the motion-change
+way, at the quoted price. It holds for the same account, clip, preview window
+and typed text, for 24 hours. A run without it, or whose request differs in
+any of those, is made the plain way, at the plain price; so is a run that was
+never estimated. `motionRoute: false`, on `estimate()` and `run()` alike, says
+never to price or make the request as a motion change.
+
+```ts
+const quote = await client.videoRemake.estimate(params)
+const { jobId } = await client.videoRemake.run({ ...params, ...(quote.motionRoute ? { motionRoute: quote.motionRoute } : {}) })
 ```
 
 **A clip delivered in part** (`VideoRemakeJobOutput.partial`,
@@ -4641,8 +4659,9 @@ provider: "nodaro-prism" | "nodaro-pulse", resolution?, draft? })`
 run } }`, where `quote` is Video Remake's estimate (`totalCredits`,
 `expectedCredits`, `breakdown`, `privacyCredits?`, `settlesLower`, `engine`,
 `engineName`, `resolution?`, and `motionRoute?` when the instruction was routed: see
-`VideoRemakeEstimate`) and `run.body` is the body for `client.videoRemake.run`. Nothing
-is held.
+`VideoRemakeEstimate`) and `run.body` is the body for `client.videoRemake.run` (with
+the quote's routing decision, `motionRoute: { token }`, when it was routed, so the run
+is made as quoted: send it as it is). Nothing is held.
 
 ```ts
 const quoted = await client.nodes.run("video-to-video", {
