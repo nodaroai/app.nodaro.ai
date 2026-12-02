@@ -1826,7 +1826,7 @@ export const ptBR: ChromeDict = {
   "audiocfg.minChars100": "{n}/100 caracteres (mínimo de 100)",
   "audiocfg.optElevenV3Recommended": "ElevenLabs v3 (recomendado)",
   "audiocfg.descVoiceDesignFull": "Cria uma nova voz com todos os controles (modelo, volume, orientação, qualidade). Gera uma prévia em áudio.",
-  "audiocfg.descVoiceDesignSave": "Para usar a voz de novo, salve um resultado no nó.",
+  "audiocfg.descVoiceDesignSave": "Para usar a voz de novo, salve um resultado com “Salvar voz”.",
   "audiocfg.keepOriginalSlotBtn": "Manter original — não trocar a voz deste falante",
   "audiocfg.chooseVoice": "Escolher voz…",
   "audiocfg.chooseVoiceForSpeaker": "Escolher voz para o falante {n}",

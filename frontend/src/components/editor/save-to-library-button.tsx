@@ -8,6 +8,7 @@ import { useAuth } from "@/hooks/use-auth"
 import { saveGeneratedToLibrary } from "@/lib/api"
 import { isCloud } from "@/lib/edition"
 import { cn } from "@/lib/utils"
+import { RESULT_ACTION_IDLE, RESULT_ACTION_SHAPE } from "./result-action-look"
 
 // ============================================================
 // Types
@@ -248,12 +249,12 @@ export function SaveToLibraryButton({
       <button
         type="button"
         className={cn(
-          "px-3 py-1.5 text-xs font-medium rounded-lg flex items-center gap-1.5 transition-colors",
+          RESULT_ACTION_SHAPE,
           saveState === "saved"
             ? "bg-green-500/20 text-green-400"
             : saveState === "error"
               ? "bg-red-500/20 text-red-400"
-              : "bg-[#ff0073]/10 text-primary-ink hover:bg-[#ff0073]/20",
+              : RESULT_ACTION_IDLE,
           className,
         )}
         onClick={handleClick}

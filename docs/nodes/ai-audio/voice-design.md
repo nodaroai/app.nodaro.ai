@@ -34,7 +34,7 @@ A run on its own does not make a reusable voice. To keep the voice, **save** the
 
 Saving turns a result into a voice your account keeps, with a voice ID.
 
-- **In the editor:** when the node shows a result, **Save voice** appears under the audio player. Give the voice a name. The node then shows **Saved: _name_** (click it to copy the voice ID), and the voice appears in the **My Voices** tab of the Voice Browser in Text to Speech, Voice Changer and Voice Changer Pro.
+- **In the editor:** when the node shows a result, the **Save voice** button appears in two places: on the node, under the audio player, and in the node's settings panel, under **Latest results**, below **Save to Library**. Press it and give the voice a name. Both places then show **Saved: _name_** (click it to copy the voice ID), and the voice appears in the **My Voices** tab of the Voice Browser in Text to Speech, Voice Changer and Voice Changer Pro.
 - **REST:** `POST /v1/voice-clones/from-design` with `{ "jobId": "<the Voice Design job>", "name": "<name>" }`. The answer's `elevenlabsVoiceId` is the saved voice's ID. See the [API reference](../../api-integration.md).
 - **SDK:** `client.voices.saveDesign({ jobId, name })`. **CLI:** `nodaro voice save <jobId> --name <name>`. **MCP:** `save_designed_voice`.
 

@@ -1826,7 +1826,7 @@ export const ko: ChromeDict = {
   "audiocfg.minChars100": "{n}/100자(최소 100자 필요)",
   "audiocfg.optElevenV3Recommended": "ElevenLabs v3(권장)",
   "audiocfg.descVoiceDesignFull": "모든 설정 항목(모델, 음량, 가이던스, 품질)을 사용해 새 보이스를 디자인합니다. 오디오 미리 듣기를 출력합니다.",
-  "audiocfg.descVoiceDesignSave": "보이스를 다시 사용하려면 노드에서 결과를 저장하세요.",
+  "audiocfg.descVoiceDesignSave": "보이스를 다시 사용하려면 “보이스 저장”으로 결과를 저장하세요.",
   "audiocfg.keepOriginalSlotBtn": "원래 목소리 유지 — 이 화자는 바꾸지 않음",
   "audiocfg.chooseVoice": "보이스 선택…",
   "audiocfg.chooseVoiceForSpeaker": "화자 {n}의 보이스 선택",

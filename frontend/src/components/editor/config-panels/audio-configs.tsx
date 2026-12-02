@@ -2676,9 +2676,9 @@ export function VoiceDesignConfig({ data, onUpdate, sources, fieldMappings, onMa
     edges: edges ?? EMPTY_EDGES,
     snippets: promptSnippets,
   })
-  // The voice the shown result was saved as (the node's Save voice), and whether
-  // this deployment offers saving at all: the panel never points at an action
-  // the node does not draw.
+  // The voice the shown result was saved as (Save voice, drawn on the node and
+  // under this panel's Latest results), and whether this deployment offers
+  // saving at all: the panel never points at an action that is not drawn.
   const savedVoice = savedDesignedVoice(data)
   const { data: savedVoices } = useSavedVoicesStatus()
   return (
