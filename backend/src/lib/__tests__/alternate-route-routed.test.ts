@@ -84,6 +84,12 @@ vi.mock("../video-route-ledger.js", async (orig) => ({
     return "recorded"
   }),
   recordRouteStartRef: vi.fn(async () => {}),
+  withdrawRouteStart: vi.fn(async (jobId: string, send: number, key = "") => {
+    const i = ledger.rows.findIndex((r) => r.job_id === jobId && r.kind === "start" && r.send === send && r.key === key)
+    if (i >= 0) ledger.rows.splice(i, 1)
+    return true
+  }),
+  recordRouteTaskOutcome: vi.fn(async () => true),
   recordRouteTask: vi.fn(async (jobId: string, send: number, ref: string | null, billedUsd: number | null, key = "") => {
     ledger.rows.push({ job_id: jobId, kind: "task", send, key, ref, billedUsd })
     return true
@@ -102,7 +108,9 @@ vi.mock("../video-route-ledger.js", async (orig) => ({
 
 import { setPluginServices, _resetPluginServicesForTests } from "../private-plugins/services-registry.js"
 import type { PluginAlternateRoutesService } from "../private-plugins/types.js"
-import { ROUTED_FAILURE_MESSAGE, finalizeRoutedDraft, takeAlternateRoute } from "../alternate-route.js"
+import { ROUTED_FAILURE_MESSAGE, _setRouteBusyBackoffForTests, finalizeRoutedDraft, takeAlternateRoute } from "../alternate-route.js"
+import { ROUTED_BUSY_MESSAGE } from "../routed-busy.js"
+import { recordRouteTaskOutcome, withdrawRouteStart } from "../video-route-ledger.js"
 import { ALTERNATE_ROUTE_KEY } from "../alternate-route-request.js"
 import { RoutedContentRefusalError } from "../routed-content-refusal.js"
 import { CONTENT_POLICY_MESSAGES } from "../../providers/kie/client.js"
@@ -240,6 +248,70 @@ describe("an admin-routed run", () => {
     expect(err.message).toBe(ROUTED_FAILURE_MESSAGE)
     expect(s.start).toHaveBeenCalledTimes(1)
     expect(noteRouteFailure).toHaveBeenCalledWith("seedance-2-5")
+  })
+
+  describe("a task that found the model at capacity (code busy)", () => {
+    const busy = { state: "failed" as const, message: "capacity_unavailable: This model is at capacity right now.", code: "busy" }
+    const done = { state: "done" as const, resultUrl: "https://out.example/v.mp4", providerCostUsd: 0.42 }
+    beforeEach(() => _setRouteBusyBackoffForTests([0, 0]))
+    afterEach(() => _setRouteBusyBackoffForTests(null))
+
+    it("starts the same send again after the wait, with its start withdrawn first, and returns the next task's result", async () => {
+      const s = service({
+        start: vi.fn().mockResolvedValueOnce({ taskRef: "task-1" }).mockResolvedValueOnce({ taskRef: "task-2" }),
+        poll: vi.fn().mockResolvedValueOnce(busy).mockResolvedValueOnce(done),
+      })
+      expect(await takeAlternateRoute(run())).toMatchObject({ url: "https://out.example/v.mp4", cost: 0.42 })
+      expect(s.start).toHaveBeenCalledTimes(2)
+      expect(withdrawRouteStart).toHaveBeenCalledWith("j-1", 1)
+      // The busy task leaves no task row: the delivered one is the send's only task.
+      expect(ledger.rows.filter((r) => r.kind === "task")).toEqual([expect.objectContaining({ send: 1, ref: "task-2", billedUsd: 0.42 })])
+      expect(ledger.rows.filter((r) => r.kind === "start")).toHaveLength(1)
+      expect(record()).toMatchObject({ state: "running", taskRef: "task-2", send: 1, busyResends: 1 })
+      expect(noteRouteFailure).not.toHaveBeenCalled()
+    })
+
+    it("stops after the last try: fails with the busy sentence, refunded, its task recorded failed and counted", async () => {
+      const s = service({
+        start: vi.fn().mockResolvedValueOnce({ taskRef: "task-1" }).mockResolvedValueOnce({ taskRef: "task-2" }).mockResolvedValueOnce({ taskRef: "task-3" }),
+        poll: vi.fn(async () => busy),
+      })
+      const err = await failure(takeAlternateRoute(run()))
+      expect(err.message).toBe(ROUTED_BUSY_MESSAGE)
+      expect(err.message).not.toMatch(/route|supplier|capacity_unavailable/i)
+      expect(isDeterministicJobError(err)).toBe(true)
+      expect(err).toMatchObject({ routedFailure: true })
+      expect(s.start).toHaveBeenCalledTimes(3)
+      expect(recordRouteTaskOutcome).toHaveBeenCalledWith("j-1", 1, "", "task-3", "failed", { busy: true, tries: 3 })
+      expect(noteRouteFailure).toHaveBeenCalledWith("seedance-2-5")
+      expect(record()).toMatchObject({ state: "failed", send: 1, reason: "busy" })
+    })
+
+    it("a re-pick keeps the tries already used: a job that had both resends fails on its next busy task", async () => {
+      mocks.rows["j-1"]!.provider_kind = "alternate-route"
+      mocks.rows["j-1"]!.provider_task_id = "alt:task-3"
+      ;(mocks.rows["j-1"]!.input_data as Record<string, unknown>)[ALTERNATE_ROUTE_KEY] = { state: "running", at: 1, routeId: "route-1", taskRef: "task-3", routed: true, send: 1, busyResends: 2 }
+      const s = service({ poll: vi.fn(async () => busy) })
+      const err = await failure(takeAlternateRoute(run()))
+      expect(err.message).toBe(ROUTED_BUSY_MESSAGE)
+      expect(s.start).not.toHaveBeenCalled()
+    })
+
+    it("never resends when the start cannot be withdrawn: fails with the busy sentence", async () => {
+      vi.mocked(withdrawRouteStart).mockResolvedValueOnce(false)
+      const s = service({ poll: vi.fn(async () => busy) })
+      const err = await failure(takeAlternateRoute(run()))
+      expect(err.message).toBe(ROUTED_BUSY_MESSAGE)
+      expect(s.start).toHaveBeenCalledTimes(1)
+    })
+
+    it("any other failed task still fails at once (no resend)", async () => {
+      const s = service({ poll: vi.fn(async () => ({ state: "failed" as const, message: "upstream error", code: "failed" })) })
+      const err = await failure(takeAlternateRoute(run()))
+      expect(err.message).toBe(ROUTED_FAILURE_MESSAGE)
+      expect(s.start).toHaveBeenCalledTimes(1)
+      expect(withdrawRouteStart).not.toHaveBeenCalled()
+    })
   })
 
   it("a task the route refused for its CONTENT fails with the content-refusal sentence and flags, uncounted", async () => {
