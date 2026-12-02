@@ -71,8 +71,9 @@ export function cardholderKeyOf(name: string | null | undefined): string | null 
 }
 
 /**
- * What was being bought, from the invoice the payment belongs to. Null when
- * the customer did not start it (a renewal, or an invoice that is not ours).
+ * What was being bought, from the invoice the payment belongs to: none is a
+ * purchase made on a Checkout page of its own (`purchaseOf` says which). Null
+ * when the customer did not start it (a renewal, or an invoice that is not ours).
  */
 export function productOf(invoice: { readonly billingReason: string | null } | null): GuardProduct | null {
   if (!invoice) return "credits"
@@ -147,7 +148,7 @@ export function attemptFromEvent(
   }
 }
 
-/** The invoice a payment belongs to, or null when it belongs to none. Throws when Stripe cannot say. */
+/** The invoice a payment belongs to, or null when none says so yet. Throws when Stripe cannot say. */
 async function invoiceOf(paymentIntentId: string): Promise<{ billingReason: string | null } | null> {
   const payments = await getStripe().invoicePayments.list({
     payment: { type: "payment_intent", payment_intent: paymentIntentId },
@@ -172,22 +173,57 @@ export async function checkoutActorOf(paymentIntentId: string): Promise<string |
 
 const RETRY_AFTER_MS = 400
 
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
 /** One more try after a short wait: Stripe refuses a burst of reads, which is when attempts matter most. */
 async function twice<T>(read: () => Promise<T>): Promise<T> {
   try {
     return await read()
   } catch {
-    await new Promise((resolve) => setTimeout(resolve, RETRY_AFTER_MS))
+    await pause(RETRY_AFTER_MS)
     return read()
   }
+}
+
+/** Was the payment made on a Checkout page of its own? A plan's Checkout pays through its invoice and holds no payment. */
+async function onItsOwnCheckoutPage(paymentIntentId: string): Promise<boolean> {
+  const sessions = await getStripe().checkout.sessions.list({ payment_intent: paymentIntentId, limit: 1 })
+  return sessions.data.length > 0
+}
+
+/**
+ * The waits before asking again about a payment that is in no invoice and on
+ * no Checkout page of its own. Stripe sends a plan payment's event before the
+ * invoice it paid is joined to it: in production a plan payment asked about
+ * 1.4 s after it was made had no invoice yet, and was read as a credit
+ * purchase (2026-12-02).
+ */
+export const INVOICE_JOIN_WAITS_MS: readonly number[] = [1_000, 2_000, 3_000]
+
+/**
+ * What a payment paid: its invoice, or null for a one-time purchase made on a
+ * Checkout page of its own. A payment in neither is asked about again after
+ * each wait. Still in neither, it THROWS, so it is never taken for a credit
+ * purchase: the caller asks for the event again, when the invoice is there.
+ */
+async function purchaseOf(paymentIntentId: string): Promise<{ billingReason: string | null } | null> {
+  for (const wait of [0, ...INVOICE_JOIN_WAITS_MS]) {
+    if (wait > 0) await pause(wait)
+    const invoice = await twice(() => invoiceOf(paymentIntentId))
+    if (invoice) return invoice
+    if (await twice(() => onItsOwnCheckoutPage(paymentIntentId))) return null
+  }
+  throw new Error(`payment ${paymentIntentId} is in no invoice and on no Checkout page of its own yet`)
 }
 
 /**
  * The attempt behind an event, read with what Stripe knows of it. Null when
  * the event is not a customer's attempt. THROWS when Stripe cannot say (each
- * read is tried twice): without the invoice a renewal would count as someone
- * trying a card, and without the charge Stripe's own refusal reads as an ordinary
- * one and a card that passed has no card. The caller asks for the event again.
+ * read is tried twice, and a payment its invoice is not joined to yet is asked
+ * about again a few times): without the invoice a renewal would count as someone
+ * trying a card and a plan as a credit purchase, and without the charge Stripe's
+ * own refusal reads as an ordinary one and a card that passed has no card. The
+ * caller asks for the event again.
  *
  * `withoutCharge` is for an event too old to ask for again: the attempt is
  * read with what the event itself carries, which is better than not at all.
@@ -196,7 +232,7 @@ export async function loadAttempt(event: Stripe.Event, options: { readonly witho
   if (!isAttemptEvent(event)) return null
   const pi = event.data.object as Stripe.PaymentIntent
   if (pi.metadata?.kind === "auto_recharge" || !pi.customer) return null
-  const invoice = await twice(() => invoiceOf(pi.id))
+  const invoice = await purchaseOf(pi.id)
   if (!productOf(invoice)) return null
   const chargeId = chargeIdOf(event)
   let charge: Stripe.Charge | null = null
