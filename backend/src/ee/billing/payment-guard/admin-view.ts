@@ -9,6 +9,7 @@
  */
 import type { GuardOutcome, GuardStep, LockRule, RefusedBy } from "./rules.js"
 import type { GuardProduct } from "./attempt.js"
+import type { FirstVisit } from "../../journey/first-visits.js"
 
 /** How a purchase ended: paid, locked the account, refused by a lock, or left declined. */
 export type PurchaseOutcome = "paid" | "locked" | "refused" | "declined"
@@ -95,6 +96,11 @@ export interface PurchaseView {
   readonly stripeUrl: string | null
 }
 
+/** A purchase as the list sends it: with where its buyer first came from, when that is known. */
+export interface PurchaseListEntry extends PurchaseView {
+  readonly arrival: FirstVisit | null
+}
+
 export type PurchaseCounts = Record<PurchaseOutcome | "all", number>
 
 function lockView(lock: LockRecord, now: Date): LockView {
@@ -171,6 +177,14 @@ export function buildPurchases(
     }
   })
   return purchases.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
+}
+
+/** The buyers of these purchases, each once, in the list's order. */
+export const buyersOf = (purchases: readonly PurchaseView[]): string[] => [...new Set(purchases.map((p) => p.userId))]
+
+/** Each purchase with where its buyer first came from; null for a buyer with no tracked visit, or not read. */
+export function withArrivals(purchases: readonly PurchaseView[], arrivals: ReadonlyMap<string, FirstVisit>): PurchaseListEntry[] {
+  return purchases.map((purchase) => ({ ...purchase, arrival: arrivals.get(purchase.userId) ?? null }))
 }
 
 /** Does the purchase match what was typed: part of the email, or the start of the amount? */
