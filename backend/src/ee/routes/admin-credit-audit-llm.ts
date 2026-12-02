@@ -358,15 +358,16 @@ interface UsageRow { id: string; job_id: string | null; action: string; status: 
  * A DELIBERATE platform refund — never the D10 bug class "refunded but billed": a side log the
  * platform refunded (R57, `metadata.side_refund`, written by `refund_settled_side_hold`), a job's
  * own settled metered charge a result-policy block, a reviewer's reject or a withdraw reversed
- * (R61, `metadata.policy_refund`, written by `refund_settled_metered_charge`), or the log of a job
- * withdrawn with `billing_force_refund`.
+ * (R61, `metadata.policy_refund`, written by `refund_settled_metered_charge`), a charge of a run
+ * that came back unchanged (`metadata.run_release`, written by `release_unchanged_run`), or the
+ * log of a job withdrawn with `billing_force_refund`.
  */
 function deliberateRefund(log: UsageRow, jobForceRefund: boolean): boolean {
   const meta = log.metadata
   if (jobForceRefund) return true
   if (!meta || typeof meta !== "object") return false
   const m = meta as Record<string, unknown>
-  return m.side_refund != null || m.policy_refund != null
+  return m.side_refund != null || m.policy_refund != null || m.run_release != null
 }
 interface MeteredLogRow extends Cursor { job_id: string | null; action: string }
 interface AnomalyRow extends Cursor { usage_log_id: string | null; model_identifier: string; anomaly_type: string; diff: number | null }

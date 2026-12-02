@@ -2176,6 +2176,22 @@ export interface PluginJobsToolkit {
    */
   releaseDeferredChild?(childJobId: string, reason: string): Promise<PluginDeferredSettleOutcome>
   /**
+   * Give back EVERY charge of the running job's run — its own fee and every
+   * step it made as a child job, settled or still held — because the run came
+   * back unchanged (migration 900). Ask it while the run still runs, before its
+   * completion: nothing moves until the run is `completed` with an object at
+   * `output_data.unchanged`; the host then gives the run back once its handler
+   * returns (and a sweep finishes it after a restart). A run that completes
+   * without that mark, fails or is cancelled is never given back by it. Only
+   * the running job itself (`getJobId()`), and only a job with no parent;
+   * anything else throws. A repeat is harmless. Answers
+   * {@link PluginRunReleaseOutcome}; `reason` is a short fixed word, server-only.
+   *
+   * OPTIONAL (additive-contract convention): absent on an older host, which
+   * gives back only what the plugin releases itself.
+   */
+  releaseRun?(reason: string): Promise<PluginRunReleaseOutcome>
+  /**
    * The recast direction gate's re-take waiver predicate, as ONE dedicated
    * query (six filters + an OR — the generic select mirror cannot express
    * it, and `maybeSingle()` errors on ≥2 rows). True iff a completed recast
@@ -3032,6 +3048,16 @@ export interface PluginInjectedResponse {
 
 /** Narrow mirror of `lib/llm-client.ts` llmCompleteStructured, shaped to the
  * pro planner's single call site (minimal structural interface rule). */
+/**
+ * What `tk.jobs.releaseRun` did:
+ *  - `"asked"`: recorded; the run is given back once it is completed unchanged;
+ *  - `"released"`: the run was already completed unchanged and is given back;
+ *  - `"refused"`: the run ended some other way and is not given back;
+ *  - `"unavailable"`: this host cannot release runs (credits off, or its
+ *    database is not ready yet); nothing was recorded.
+ */
+export type PluginRunReleaseOutcome = "asked" | "released" | "refused" | "unavailable"
+
 /**
  * What `tk.jobs.settleDeferredChild` / `releaseDeferredChild` did:
  *  - `"settled"` / `"released"`: the child ends so — now, or it already had

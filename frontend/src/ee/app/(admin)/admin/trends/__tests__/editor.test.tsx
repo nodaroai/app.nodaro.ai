@@ -744,6 +744,15 @@ describe("the trend editor", { timeout: scaledTimeout(20_000) }, () => {
     await waitFor(() => expect(sentTo(`POST ${BASE}/examples`)).toEqual([{ jobId: RUN_ID }]))
   })
 
+  it("shows a run whose video came back unchanged as such, and never offers it as an example", async () => {
+    routes[`GET ${BASE}/test-runs`] = () => ({ body: { data: [run({ unchanged: { message: "We couldn't put you in this video." } })] } })
+    renderEditor()
+    expect(await screen.findByText("Unchanged")).toBeInTheDocument()
+    expect(screen.getByText("We couldn't put you in this video.")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /use as example/i })).toBeDisabled()
+    expect(screen.getByText(/came back unchanged, so it can't be an example/i)).toBeInTheDocument()
+  })
+
   it("plays a run in a tall frame, with Fullscreen and Copy link", async () => {
     const user = userEvent.setup()
     const writeText = vi.fn().mockResolvedValue(undefined)

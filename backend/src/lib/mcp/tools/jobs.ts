@@ -12,7 +12,7 @@ import { CHILD_JOB_COLUMN, TREND_RUN_MARKER_SELECT, maskTrendRunError, maskTrend
 import { jobRowProviderWordsFor } from "../../provider-words.js"
 import { runJobsProviderWords } from "../../provider-words-readers.js"
 import { JOB_STATUSES } from "../../job-status.js"
-import { jobView, JOB_VIEW_SCHEMA, outputSizeOf, partialDeliveryGuidance } from "./_job-view.js"
+import { completedJobGuidance, jobView, JOB_VIEW_SCHEMA, outputSizeOf } from "./_job-view.js"
 import { waitForJob, waitForJobCallSeconds, WAIT_FOR_JOB_CALL_CEILING_S } from "./_wait-for-job.js"
 import { publicCreditFieldsOf, runCreditsFor } from "../../job-credit-status.js"
 import { fillJobRenderQuality, fillJobsRenderQuality } from "../../render-label-fill.js"
@@ -520,9 +520,10 @@ export function registerJobs({ server, session, fastify }: RegisterJobsOpts): vo
                 data: { ...publicData, queue },
                 guidance,
               }
-            : publicData.status === "completed" && partialDeliveryGuidance(publicData.output_data as Record<string, unknown> | null)
-              ? // A clip delivered in part: said in words beside the row, so it is never reported as the whole clip.
-                { data: publicData, guidance: partialDeliveryGuidance(publicData.output_data as Record<string, unknown> | null) }
+            : publicData.status === "completed" && completedJobGuidance(publicData.output_data as Record<string, unknown> | null)
+              ? // A clip delivered in part, or a result that came back unchanged: said in words beside the row, so it
+                // is never reported as the whole clip or as the asked edit.
+                { data: publicData, guidance: completedJobGuidance(publicData.output_data as Record<string, unknown> | null) }
               : { data: publicData }
       const view = jobView(filled as Parameters<typeof jobView>[0], { userId: session.userId })
       return {

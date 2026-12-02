@@ -70,6 +70,7 @@ import { getWorkerApp } from "../lib/private-plugins/worker-app.js"
 import { withEditPlanModeGate } from "../lib/private-plugins/edit-plan-mode-gate.js"
 import { plannableEditPlanModes } from "../lib/private-plugins/plannable-edit-plan-modes.js"
 import { withPreTaskHeartbeat } from "./pre-task-heartbeat.js"
+import { settleAskedRunRelease } from "../lib/run-release.js"
 import { isUserQuietStopped, QUIET_STOP_RECHECK_MS } from "../lib/access-blocks.js"
 import { signScene3DDeliveryUrlsForProvider } from "../services/scene3d-artifacts/delivery-provider-access.js"
 import { noteSlotWaitColumnError, withSlotWaitColumn } from "../lib/jobs-slot-wait-column.js"
@@ -534,6 +535,10 @@ export function createVideoWorker() {
         await runHolding(admission.hold, () => runWithJobCancellation(jobId, jobUserId, () => runWithVideoSourceContext(jobUserId, () => handler(job, ctx), { readsOriginals: VIDEO_SOURCE_JOB_NAMES.has(job.name) }), { finalAttempt: () => isFinalJobAttempt(job) }))
       }
 
+      // A run its plugin asked to give back (`tk.jobs.releaseRun`, lib/run-release.ts)
+      // is given back now its handler returned, after the run's own fee commit. Never throws.
+      await settleAskedRunRelease(jobId)
+
       // Record execution duration for progress bar estimation
       // (started_at was set on the job record at the start of processing above)
       try {
@@ -557,6 +562,8 @@ export function createVideoWorker() {
       if (!outputIsData) await createAssetFromJob(jobId, jobUserId)
       laneOutcome = "completed"
     } catch (err) {
+      // A run its plugin asked to give back and that then threw: decided by how it ended (never throws).
+      await settleAskedRunRelease(jobId)
       // User cancelled mid-flight (queue-pickup race or poll abort). The row
       // is already at status='cancelled' (+ refunded) by the cancel route, so
       // discard quietly — do NOT mark "failed" or re-refund, and don't rethrow

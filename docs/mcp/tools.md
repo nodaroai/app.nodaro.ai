@@ -2088,6 +2088,15 @@ as stored; its `durationSec` is the delivered length). `get_job`,
 `deliveredSec` seconds of the clip: report it that way, never as the whole
 clip. A whole result has no `partial` and no such sentence.
 
+A completed [`video_remake`](#video_remake) (or a trend run) whose video came
+back unchanged (the asked change could not be made: the person could not be
+put in it) carries `outputData.unchanged` (`{ message }`, the sentence to show
+the person). `get_job`, `wait_for_job` and `get_asset` then also say in words,
+in the envelope's `guidance`, that it is not the edit that was asked for:
+report it that way, with its `message`. Its video was not charged, and a trend
+run is given back whole (its fee and every step), so its `creditsCharged`
+reads 0 once every charge is back.
+
 `input` is a safe subset of what the job was submitted with, or null — enough
 to check what the model was actually sent: `prompt` (the prompt as rendered,
 after any server-side fold of direction / subject / references), `userPrompt`

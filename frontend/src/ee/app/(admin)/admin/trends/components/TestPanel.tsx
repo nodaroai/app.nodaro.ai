@@ -485,11 +485,13 @@ function RunCard({
   const inFlight = isTrendRunInFlight(run)
   const why = run.status !== "completed"
     ? "Only a finished run can be an example."
-    : run.preview
-      ? "A 4 s preview can't be an example."
-      : !run.ownerIsAdmin
-        ? "Only a run by an admin account can be an example."
-        : null
+    : run.unchanged
+      ? "This run's video came back unchanged, so it can't be an example."
+      : run.preview
+        ? "A 4 s preview can't be an example."
+        : !run.ownerIsAdmin
+          ? "Only a run by an admin account can be an example."
+          : null
   return (
     <li className="flex flex-col gap-3 rounded-md border p-3 sm:flex-row">
       <div className="w-full shrink-0 sm:w-48">
@@ -514,6 +516,11 @@ function RunCard({
             {run.draft ? " draft" : ""}
           </span>
           {castSwapEngineFrom(run.engine) === "kling-4" && <span>{run.engineName ?? "Nodaro Pulse"} (Kling 4)</span>}
+          {run.unchanged && (
+            <Badge variant="secondary" title={run.unchanged.message}>
+              Unchanged
+            </Badge>
+          )}
           {run.fullQualityOf && (
             <Badge variant="secondary" title={`Full Quality version of run ${run.fullQualityOf}`}>
               Full Quality
@@ -524,6 +531,7 @@ function RunCard({
           <span className="text-muted-foreground">{new Date(run.createdAt).toLocaleString()}</span>
         </div>
         {run.error && <p className="text-destructive">{run.error.message}</p>}
+        {run.unchanged && <p className="text-muted-foreground">{run.unchanged.message}</p>}
         <div className="flex flex-wrap gap-3">
           {run.slots.map((s) => (
             <div key={s.key} className="flex flex-col gap-1">

@@ -170,6 +170,7 @@ import {
   relay,
   unavailableOrInternal,
   toTrendRuns,
+  unchangedOf,
   type RunJobRow,
   type RunKeyset,
   type TrendRun,
@@ -912,6 +913,10 @@ export async function adminTrendsRoutes(app: FastifyInstance) {
       const run = await findTrendRun(body.data.jobId, trend.id)
       if (!run) return notFound(reply, "Run")
       if (run.status !== "completed") return err(reply, 409, "not_completed", "Only a finished run can be an example.")
+      // A run whose video came back unchanged has not got the trend in it.
+      if (unchangedOf(run.status, run.output_data)) {
+        return err(reply, 409, "unchanged_run", "This run's video came back unchanged, so it can't be an example.")
+      }
       const input = isRec(run.input_data) ? run.input_data : {}
       if (input.preview === true) {
         return err(reply, 409, "preview_run", "A 4-second preview can't be an example; use a full-length run.")

@@ -1349,6 +1349,17 @@ describe("draft revisions (concurrent writes are never silently undone)", () => 
   })
 })
 
+describe("POST /:id/examples — a run whose video came back unchanged", () => {
+  it("is 409 unchanged_run, and nothing is copied", async () => {
+    seed()
+    world.jobs.set(RUN, jobRow(RUN, ADMIN, { output_data: { videoUrl: "https://out.example/run.mp4", unchanged: { message: "We couldn't put you in this video." } } }))
+    const res = await call("POST", `/v1/admin/trends/${T1}/examples`, { jobId: RUN })
+    expect(res.statusCode).toBe(409)
+    expect(res.json().error).toMatchObject({ code: "unchanged_run" })
+    expect(mem.uploads).toEqual([])
+  })
+})
+
 describe("POST /:id/examples — a preview run", () => {
   it("is 409 preview_run, and nothing is copied", async () => {
     seed()
