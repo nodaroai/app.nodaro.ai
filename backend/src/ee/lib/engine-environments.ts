@@ -69,6 +69,14 @@ export interface PlatformSupports {
    */
   readonly faceMeshLayers?: boolean
   /**
+   * The Precise setting's face mesh layers (`faceMasking.faceMeshLayers` in
+   * `nodaro_motion_masking`, decided 2026-12-03): its Precise schema takes the
+   * key, and it is sent to an engine that declares `castSwap.faceMeshLayers`.
+   * A build from before refuses the key, and with it the engine's whole
+   * Precise entry (that engine's direct runs then mask nothing).
+   */
+  readonly preciseFaceMeshLayers?: boolean
+  /**
    * The Precise art-style route's photographic path (`photographicStyles` of
    * `nodaro_motion_precise_style_route`, lib/nodaro-motion-precise-style-route.ts):
    * its schemas take the key, and it is answered to its engine. A build from
@@ -140,6 +148,7 @@ export const PLATFORM_SUPPORTS: PlatformSupports = Object.freeze({
   prismReferenceAudioPitch: true,
   pulseReferenceAudio: true,
   faceMeshLayers: true,
+  preciseFaceMeshLayers: true,
   preciseStyleRoutePhotographic: true,
   preciseStyleRoutePerStyle: true,
   preciseStyleRouteFilmedFallback: true,

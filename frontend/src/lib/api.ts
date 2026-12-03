@@ -12927,6 +12927,8 @@ export interface TrendEngineEnvironment {
       pulseReferenceAudio?: boolean
       /** The Motion setting's face mesh layers (`faceMasking.faceMeshLayers`). */
       faceMeshLayers?: boolean
+      /** The Precise setting's face mesh layers (`faceMasking.faceMeshLayers`): its Precise schema takes the key. */
+      preciseFaceMeshLayers?: boolean
       /** The Precise art-style route's photographic path (`photographicStyles`): it keeps the key and answers it to its engine. */
       preciseStyleRoutePhotographic?: boolean
       /** The Precise art-style route's per-style map (`styleRoutes`): it keeps the map and answers it to its engine. */

@@ -81,6 +81,10 @@ describe("the rules", () => {
       platform: ["production"],
     })
     expect(environmentsThatCannotDrawFaceMeshLayers([at("staging", {}, { faceMeshLayers: true })])).toEqual({ engine: ["staging", "production"], platform: ["production"] })
+    // The Precise setting asks its own platform claim: a platform taking layers in Motion only cannot take them there.
+    const both = [at("staging", { faceMeshLayers: true }, { faceMeshLayers: true, preciseFaceMeshLayers: true }), at("production", { faceMeshLayers: true }, { faceMeshLayers: true })]
+    expect(environmentsThatCannotDrawFaceMeshLayers(both)).toEqual({ engine: [], platform: [] })
+    expect(environmentsThatCannotDrawFaceMeshLayers(both, "precise")).toEqual({ engine: [], platform: ["production"] })
   })
 })
 

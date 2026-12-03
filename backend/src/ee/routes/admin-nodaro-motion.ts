@@ -112,6 +112,14 @@ import { cannotBlurDepthFillMessage, depthFillBlurOfSetting, environmentsThatCan
 import { cannotFillNoneMessage, environmentsThatCannotFillNone, fillsNone } from "../lib/nodaro-motion-fill-none.js"
 import { cannotDrawModelSizesMessage, depthModelSizeOfSetting, environmentsThatCannotDrawModelSizes } from "../lib/nodaro-motion-depth-model-size.js"
 import { NODARO_MOTION_FACE_GROW_SECTION, registerNodaroMotionFaceGrowRoutes } from "./admin-nodaro-motion-face-grow.js"
+import { withCanonicalFaceMeshLayers } from "../../lib/cast-swap-face-mesh-layers.js"
+import {
+  cannotDrawFaceMeshLayersMessage,
+  environmentsThatCannotDrawFaceMeshLayers,
+  faceMeshLayersCarried,
+  faceMeshLayersOfSetting,
+  platformHoldOfFaceMeshLayers,
+} from "../lib/nodaro-motion-face-mesh-layers.js"
 import { audit } from "./admin-trends-lifecycle.js"
 import { defineNodaroMotionSettingsSection, sendRefusal, type AnyNodaroMotionSettingsSection } from "../lib/nodaro-motion-settings-section.js"
 import { NODARO_MOTION_PROMPT_PARTS_SECTION, registerNodaroMotionPromptPartRoutes } from "./admin-nodaro-motion-prompt-parts.js"
@@ -145,13 +153,19 @@ export const NODARO_MOTION_MASKING_AUDIT_TARGET = "00000000-0000-4000-8000-00000
 
 const putBody = z.strictObject({ masking: nodaroMotionMaskingSchema })
 
+/** The setting with each engine's face mesh layers saved canonically (`withCanonicalFaceMeshLayers`). A new object. */
+function canonicalLayersOf(masking: NodaroMotionMasking): NodaroMotionMasking {
+  return Object.fromEntries(Object.entries(masking).map(([engine, m]) => [engine, m ? withCanonicalFaceMeshLayers(m) : m])) as NodaroMotionMasking
+}
+
 /** The setting as a stored settings set holds it (admin-nodaro-motion-settings-sets.ts): saved as sent. */
 export const NODARO_MOTION_MASKING_SECTION = defineNodaroMotionSettingsSection({
   key: "masking",
   path: "/v1/admin/video-remake/masking",
   label: "Precise masking",
   body: putBody,
-  prepare: (body) => ({ value: { masking: body.masking } }),
+  // A set of face mesh layers a parts value names is saved as that value (the full mesh: neither key).
+  prepare: (body) => ({ value: { masking: canonicalLayersOf(body.masking) } }),
   engineRefusal: async ({ masking }) => {
     // A whole-person entry, or one that draws the face mesh, is saved only once every environment's
     // engine can do it (the row is shared by every environment).
@@ -165,8 +179,15 @@ export const NODARO_MOTION_MASKING_SECTION = defineNodaroMotionSettingsSection({
     // A blurred depth fill, and the fill "none" (the faces as filmed, the face mesh alone), likewise.
     const fillBlurs = NODARO_MOTION_ENGINES.some((engine) => depthFillBlurOfSetting(masking[engine]) !== undefined)
     const nones = NODARO_MOTION_ENGINES.some((engine) => fillsNone(masking[engine]))
-    if (hides || meshes || colormaps.length > 0 || sizes.length > 0 || parts.length > 0 || fillBlurs || nones) {
+    // Face mesh layers no parts value names: the engine must draw them, and (carried at all) the platform take them.
+    const layers = NODARO_MOTION_ENGINES.some((engine) => faceMeshLayersOfSetting(masking[engine]) !== undefined)
+    const maskings = NODARO_MOTION_ENGINES.map((engine) => masking[engine])
+    const carried = maskings.some(faceMeshLayersCarried)
+    if (hides || meshes || colormaps.length > 0 || sizes.length > 0 || parts.length > 0 || fillBlurs || nones || layers || carried) {
       const environments = await listEngineEnvironments()
+      // The platform hold: this row is shared, and an older platform drops an entry that carries the key.
+      const held = platformHoldOfFaceMeshLayers(maskings, environments, Date.now(), "precise")
+      if (held) return { status: 422, error: held }
       const bodies = hides ? environmentsThatCannotHideBodies(environments) : []
       if (bodies.length > 0) {
         return { status: 409, error: { code: "engine_unsupported", message: cannotHideBodiesMessage(bodies), envs: bodies } }
@@ -194,6 +215,10 @@ export const NODARO_MOTION_MASKING_SECTION = defineNodaroMotionSettingsSection({
       const none = nones ? environmentsThatCannotFillNone(environments) : []
       if (none.length > 0) {
         return { status: 409, error: { code: "engine_unsupported", message: cannotFillNoneMessage(none), envs: none } }
+      }
+      const layersLacking = layers ? environmentsThatCannotDrawFaceMeshLayers(environments) : []
+      if (layersLacking.length > 0) {
+        return { status: 409, error: { code: "engine_unsupported", message: cannotDrawFaceMeshLayersMessage(layersLacking), envs: layersLacking } }
       }
     }
     return null
@@ -304,13 +329,14 @@ export async function adminNodaroMotionRoutes(app: FastifyInstance) {
       if ("refusal" in prepared) return sendRefusal(reply, prepared.refusal)
       const refusal = await NODARO_MOTION_MASKING_SECTION.engineRefusal!(prepared.value, null)
       if (refusal) return sendRefusal(reply, refusal)
+      const { masking } = prepared.value
       const before = (await readNodaroMotionMasking()).masking
       // An engine whose masking may lengthen its direct runs' prompt — the masking or the face mesh turning
       // on, or its fill (a fill's guard, the fill none's mesh line), colormap or mesh parts changing
       // (`directRunPromptMayGrow`) — has the saved prompt overrides of those runs (Precise, and Motion where it
       // falls back to this masking) checked again on a large run, and the save is refused when they no longer fit.
-      const changed = NODARO_MOTION_ENGINES.filter((engine) => directRunPromptMayGrow(before?.[engine], parsed.data.masking[engine]))
-      const meshTurnsOn = changed.some((engine) => drawsFaceMesh(parsed.data.masking[engine]) && !drawsFaceMesh(before?.[engine]))
+      const changed = NODARO_MOTION_ENGINES.filter((engine) => directRunPromptMayGrow(before?.[engine], masking[engine]))
+      const meshTurnsOn = changed.some((engine) => drawsFaceMesh(masking[engine]) && !drawsFaceMesh(before?.[engine]))
       if (changed.length > 0 && loadedEngineHasPromptParts()) {
         const saved = (await readNodaroMotionPromptParts()).promptParts
         const motion = (await readNodaroMotionMotion()).motion
@@ -331,7 +357,7 @@ export async function adminNodaroMotionRoutes(app: FastifyInstance) {
               style,
               texts,
               motion?.[engine],
-              parsed.data.masking[engine],
+              masking[engine],
               steps?.[engine],
               promptWordingOf(wording, engine),
             )
@@ -347,11 +373,11 @@ export async function adminNodaroMotionRoutes(app: FastifyInstance) {
           )
         }
       }
-      await saveNodaroMotionMasking(parsed.data.masking, req.userId!)
+      await saveNodaroMotionMasking(masking, req.userId!)
       await audit(req, "update_nodaro_motion_masking", "app_setting", NODARO_MOTION_MASKING_AUDIT_TARGET, {
         key: "nodaro_motion_masking",
         before,
-        after: parsed.data.masking,
+        after: masking,
       })
       return { data: await view() }
     } catch (e) {

@@ -524,18 +524,22 @@ export function environmentsThatCannotDrawFaceMeshParts(
 
 /**
  * The environments (of `SHARED_SETTING_ENVIRONMENTS`) that cannot take a set
- * of layers no parts value names: by their engine (`castSwap.faceMeshLayers`)
- * and by their platform (the app itself, which refuses the key otherwise).
- * Unknown while the environments are (undefined).
+ * of layers no parts value names in a setting: by their engine
+ * (`castSwap.faceMeshLayers`) and by their platform (the app itself, which
+ * refuses the key otherwise: `platform.faceMeshLayers` for the Motion
+ * setting, `platform.preciseFaceMeshLayers` for the Precise one). Unknown
+ * while the environments are (undefined).
  */
 export function environmentsThatCannotDrawFaceMeshLayers(
   envs: readonly TrendEngineEnvironment[] | undefined,
+  setting: "motion" | "precise" = "motion",
 ): { engine: string[]; platform: string[] } | undefined {
   if (!envs) return undefined
   const of = (name: string) => envs.find((e) => e.env === name)
+  const claim = setting === "precise" ? "preciseFaceMeshLayers" : "faceMeshLayers"
   return {
     engine: SHARED_SETTING_ENVIRONMENTS.filter((name) => of(name)?.supports.castSwap?.faceMeshLayers !== true),
-    platform: SHARED_SETTING_ENVIRONMENTS.filter((name) => of(name)?.supports.platform?.faceMeshLayers !== true),
+    platform: SHARED_SETTING_ENVIRONMENTS.filter((name) => of(name)?.supports.platform?.[claim] !== true),
   }
 }
 

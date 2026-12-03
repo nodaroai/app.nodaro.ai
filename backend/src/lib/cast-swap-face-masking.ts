@@ -220,8 +220,9 @@ export interface FaceMasking {
    */
   faceMeshParts?: FaceMaskingFaceMeshParts
   /**
-   * What the face mesh draws, layer by layer (decided 2026-11-06; the Motion
-   * setting's alone — the Flex runs): any set of `VIDEO_FACE_MESH_LAYERS`
+   * What the face mesh draws, layer by layer (decided 2026-11-06 for the
+   * Motion setting — the Flex runs; the Precise setting too since 2026-12-03,
+   * never a trend's): any set of `VIDEO_FACE_MESH_LAYERS`
    * (the wireframe, the eye outlines, the lip outline, the contours, the
    * irises, bold lines), in place of `faceMeshParts` (never both). Absent =
    * `faceMeshParts` decides, exactly as before the key existed. Read through
@@ -472,16 +473,17 @@ function faceMeshLayersRules(m: FaceMasking, ctx: z.RefinementCtx): void {
  * defaults (`nodaro_motion_masking`). A direct run's setting masks faces only:
  * a depth mode is a trend's (a direct run picks `style` instead), so any
  * `source` but `"faces"` is refused here. Beside the shared keys it takes the
- * face mesh's `faceMeshParts`, the fill `"none"` (with the face mesh on) and
- * the depth fill's `depthBlur` (only with the fill `"depth"`: the one depth
- * it draws).
+ * face mesh's `faceMeshParts`, or (2026-12-03) its `faceMeshLayers` in their
+ * place, the fill `"none"` (with the face mesh on) and the depth fill's
+ * `depthBlur` (only with the fill `"depth"`: the one depth it draws).
  */
 export const faceMaskingSchema: z.ZodType<FaceMasking> = z
   // Never `growPct`: the face grow is its own row (nodaro-motion-face-grow-setting.ts), merged in only where an engine is answered.
-  .strictObject({ ...faceMaskingShape, ...nodaroMotionShape })
+  .strictObject({ ...faceMaskingShape, ...nodaroMotionShape, faceMeshLayers: faceMeshLayersSchema.optional() })
   .refine(faceHeightsInOrder, faceHeightsMessage)
   .superRefine(sourceModeRules)
   .superRefine(fillNoneRules)
+  .superRefine(faceMeshLayersRules)
   .refine((m) => m.depthBlur === undefined || m.fill === "depth", {
     path: ["depthBlur"],
     message: 'The depth blur blurs the depth fill: it needs the fill "depth".',
@@ -494,7 +496,7 @@ export const faceMaskingSchema: z.ZodType<FaceMasking> = z
  * people (a trend's alone) and never marks. Its own keys beside the shared
  * ones (decided 2026-11-02): full depth's `depthBlur` (whole steps within
  * `CAST_SWAP_DEPTH_BLUR_BOUNDS`) and the face mesh's `faceMeshParts`, or
- * (2026-11-06) its `faceMeshLayers` in their place (this setting's alone). The
+ * (2026-11-06) its `faceMeshLayers` in their place (the Precise setting's too since 2026-12-03). The
  * shape also reads the fill `"none"` and a depth fill's blur (the Precise
  * setting's keys), but its save refuses both on Faces hidden (400,
  * `motionMaskingPreciseOnlyProblem` in ee/lib/nodaro-motion-fill-none.ts): a

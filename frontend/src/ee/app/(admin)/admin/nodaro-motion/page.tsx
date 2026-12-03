@@ -217,8 +217,10 @@ export default function AdminNodaroMotionPage() {
   // The Motion column's depth blur and face mesh parts likewise (a Cast Swap engine from 0.430.0 declares them).
   const depthBlurMissingIn = environmentsThatCannotBlurDepth(envs.data)
   const faceMeshPartsMissingIn = environmentsThatCannotDrawFaceMeshParts(envs.data)
-  // The Motion column's face mesh layers: a set no parts value names needs every environment's engine and platform.
+  // The face mesh layers: a set no parts value names needs every environment's engine and platform (the Precise
+  // column's own platform claim: an app that takes them in the Motion setting may still refuse them in Precise).
   const faceMeshLayersMissing = environmentsThatCannotDrawFaceMeshLayers(envs.data)
+  const preciseFaceMeshLayersMissing = environmentsThatCannotDrawFaceMeshLayers(envs.data, "precise")
   // Full depth's smallest face with mesh lines likewise (a Cast Swap engine from 0.436.1), and every environment's
   // PLATFORM too (one shared database: an older app drops an entry that carries it); the Motion column's alone, as the
   // Precise column is never Full depth.
@@ -589,6 +591,7 @@ export default function AdminNodaroMotionPage() {
                       depthColormapsMissingIn={depthColormapsMissingIn}
                       depthModelSizesMissingIn={depthModelSizesMissingIn}
                       faceMeshPartsMissingIn={faceMeshPartsMissingIn}
+                      faceMeshLayersMissing={preciseFaceMeshLayersMissing}
                       fillNoneMissingIn={fillNoneMissingIn}
                       depthFillBlurMissingIn={depthFillBlurMissingIn}
                       onChange={(m) =>
