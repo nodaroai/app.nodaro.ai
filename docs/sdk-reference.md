@@ -7216,9 +7216,10 @@ Costs no credits: the run was charged. Saving the same job again answers the
 voice already saved. It rejects with, among others (the
 [API reference](./api-integration.md) lists every answer):
 
-- `403 paid_plan_required` on a free account, where the deployment keeps
-  saving for paying ones (Nodaro Cloud: a subscription, or an account that has
-  bought credits). `savedVoicesStatus()` says so beforehand (`upgradeRequired`).
+- `403 paid_plan_required` on an account with no subscription, where the
+  deployment keeps saving for accounts with one (Nodaro Cloud: a free account,
+  or one that only bought credits, is refused). `savedVoicesStatus()` says so
+  beforehand (`upgradeRequired`).
 - `409 limit_reached` when the account keeps as many saved designed voices as
   the deployment allows (2 by default). Delete one with `deleteClone(id)`.
 - `409 monthly_limit_reached` when the account has saved as many times as it
@@ -7248,7 +7249,7 @@ savedVoicesStatus(): Promise<{ enabled: boolean; upgradeRequired?: boolean; limi
 ```
 
 Whether a designed voice can be saved on this deployment (`enabled`), whether
-the account has to leave the free plan first (`upgradeRequired`), how many one
+the account needs a subscription first (`upgradeRequired`), how many one
 account may keep (`limit`) and how many this one keeps (`used`): what an app
 reads before it offers a Save action. Read off `GET /v1/voice-clones`; a server
 older than the field answers as one with saving switched off.

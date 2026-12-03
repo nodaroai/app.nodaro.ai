@@ -306,7 +306,7 @@ describe("GET /v1/voice-clones", () => {
     await app.close()
   })
 
-  it("tells a free account that the save needs an upgrade, and still offers it", async () => {
+  it("tells an account with no subscription that the save needs one, and still offers it", async () => {
     mocks.savedVoicesPlanRefusal.mockResolvedValueOnce({ ok: false, status: 403, code: "paid_plan_required", message: "upgrade" })
     const app = await buildApp()
     expect((await list(app)).json().savedVoices).toEqual({ enabled: true, upgradeRequired: true, limit: 2, used: 0 })
