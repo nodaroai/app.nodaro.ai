@@ -1601,8 +1601,27 @@ export type VideoRemakeIntentReportedCode =
   | "wants-speed"
   | "wants-watermark-removal"
 
+/**
+ * What a request's words ask for that its own setup cannot give (Video Remake
+ * does it; the request is short of it). Answered only where the deployment has
+ * the cover check switched on, and only when the check found no other code:
+ * - `"needs-pictures"`: the words ask to replace more subjects than the request
+ *   has pictures for (pictured roles, plus the `loosePictures` the app will have
+ *   placed); {@link VideoRemakeIntentCheck.missing} says how many of each kind,
+ *   and {@link VideoRemakeIntentCheck.flex} whether the words also ask for the
+ *   clip's motion alone on a Precise run. A subject without a picture stays as
+ *   the clip shows it, unless the words describe its new look themselves.
+ * - `"suggest-flex"`: every subject has a picture, the words ask to use the clip
+ *   only for its motion, and the run is Precise: a Flex run (`style: "motion"`)
+ *   does that better.
+ */
+export type VideoRemakeIntentCoverCode = "needs-pictures" | "suggest-flex"
+
 /** Every code {@link VideoRemakeResource.intent} names today. */
-export type VideoRemakeIntentCode = VideoRemakeIntentPopupCode | VideoRemakeIntentReportedCode
+export type VideoRemakeIntentCode = VideoRemakeIntentPopupCode | VideoRemakeIntentReportedCode | VideoRemakeIntentCoverCode
+
+/** With `"needs-pictures"`: how many subjects of each kind still need a picture (only the kinds that do). */
+export type VideoRemakeIntentMissing = Partial<Record<"person" | "pet" | "product" | "location", number>>
 
 /**
  * The answer of {@link VideoRemakeResource.intent}:
@@ -1617,6 +1636,10 @@ export interface VideoRemakeIntentCheck {
   checked: boolean
   fits: boolean
   code?: VideoRemakeIntentCode | (string & {})
+  /** With `code: "needs-pictures"`: how many subjects of each kind still need a picture. */
+  missing?: VideoRemakeIntentMissing
+  /** With `code: "needs-pictures"`: the words also ask for the clip's motion alone on a Precise run (Flex fits better). */
+  flex?: boolean
 }
 
 /**
@@ -1826,9 +1849,11 @@ export class VideoRemakeResource {
    * answers `checked: false` elsewhere). Signed in; 12 calls a minute per
    * account (429 `rate_limit_exceeded`, with `Retry-After`). Waits 10 s by
    * default; pass `options.timeoutMs` for another wait and `options.signal`
-   * to cancel.
+   * to cancel. `loosePictures`: how many loose pictures the app will have
+   * planned into roles before the run (the cover check counts them as covering
+   * subjects; `"needs-pictures"`).
    */
-  intent(params: VideoRemakeParams, options: { timeoutMs?: number; signal?: AbortSignal } = {}): Promise<VideoRemakeIntentCheck> {
+  intent(params: VideoRemakeParams & { loosePictures?: number }, options: { timeoutMs?: number; signal?: AbortSignal } = {}): Promise<VideoRemakeIntentCheck> {
     return this.client.request("POST", "/v1/video-remake/intent", {
       body: params,
       timeoutMs: options.timeoutMs ?? INTENT_TIMEOUT_MS,

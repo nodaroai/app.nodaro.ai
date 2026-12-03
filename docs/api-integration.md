@@ -6508,7 +6508,7 @@ length, with its own cast and new music, and can change the motion itself.
 | `GET` | `/v1/video-remake/advanced` | Whether the Video Remake page shows its Advanced options (see below). Public: no sign-in needed. |
 | `POST` | `/v1/video-remake/describe-style` | Put an image's visual style into words, for a run's custom style (see A custom style below). Body `{ imageUrl, note? }`; returns `{ text, medium?, tones? }`. Free: no job, nothing charged. Signed in; 10 calls a minute per account. |
 | `POST` | `/v1/video-remake/plan-roles` | Plan a run's roles from a request in the person's own words and loose reference images (see Roles planned from the prompt below). Body `{ videoUrl, prompt, images, engine?, roles?, references?, preview?, previewStart?, portionStart?, portionSec?, clipKind?, previz? }`; returns `{ prompt, roles, references, postPrompt, removed, unresolved }`. Free: no job, nothing charged. Signed in; 6 calls a minute and 60 a day per account. |
-| `POST` | `/v1/video-remake/intent` | Check, before a run, whether the request's typed words ask for something Video Remake does (see Checking the request first below). Same body as the estimate and the run; returns `{ checked, fits, code? }`. Free: no job, nothing charged; never refuses a run. Signed in; 12 calls a minute per account. Only where the deployment has it switched on (elsewhere `checked: false`). |
+| `POST` | `/v1/video-remake/intent` | Check, before a run, whether the request's typed words ask for something Video Remake does (see Checking the request first below). Same body as the estimate and the run (plus an optional `loosePictures`); returns `{ checked, fits, code?, missing?, flex? }`. Free: no job, nothing charged; never refuses a run. Signed in; 12 calls a minute per account. Only where the deployment has it switched on (elsewhere `checked: false`). |
 | `GET` | `/v1/video-remake/art-styles` | The art styles the Video Remake page offers, each with its name and preview clip (see below). Public: no sign-in needed. |
 | `GET` | `/v1/video-remake/previews` | Before-and-after previews of what Video Remake does, each with its clips, stills, title and caption (see below). Public: no sign-in needed. |
 | `POST` | `/v1/video-remake/:jobId/side-by-side` | A finished run's original clip and its result in one video, to download (see [Side by side](#side-by-side) below). Free. Signed in; your own runs. A developer app needs `jobs:read` and a `:write` or `:execute` scope. |
@@ -7141,6 +7141,22 @@ run go ahead):
 | `wants-sound` | Other music, sound effects or sound. |
 | `wants-speed` | Faster, slower, reversed or looped. |
 | `wants-watermark-removal` | A watermark or logo taken off. |
+
+The codes that say the request is set up short of its own words (Video Remake
+does what they ask; Nodaro's own apps offer to fix the request before the run).
+Only where the deployment has this part of the check switched on, and only when
+the check found no other code:
+
+| `code` | The words ask for |
+|---|---|
+| `needs-pictures` | More new subjects than the request has pictures for. `missing` (`{ person?, pet?, product?, location? }`) says how many of each kind still need one, and `flex: true` that the words also ask to use the clip only for its motion (see `suggest-flex`). A subject without a picture stays as the clip shows it, unless the words describe its new look themselves. |
+| `suggest-flex` | The clip used only for its motion, with everything seen made new, on a Precise run: a Flex run (`style: "motion"`) does that better. |
+
+For `needs-pictures`, the check counts the pictured roles and the fixed
+references with pictures; send `loosePictures` (a whole number, 0–30) in the
+check's body for pictures your app will place into roles before the run (as
+`POST /v1/video-remake/plan-roles` does), so they count too. The run's own
+body takes no such field.
 
 A run that went ahead after a `fits: false` answer may say so: the run's body
 (`POST /v1/video-remake`) takes the optional

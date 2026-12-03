@@ -1055,7 +1055,7 @@ export function registerCastSwapTools({ server, session, fastify, quoteFor, vide
             ...(motionRoute !== undefined ? { motionRoute } : {}),
             confirmed: false,
             ...(plannedAnswer ? { planned: plannedAnswer.planned, arguments: plannedAnswer.arguments } : {}),
-            ...(intentMismatch ? { intent: intentMismatch } : {}),
+            ...(intentMismatch ? { intent: { code: intentMismatch.code, meaning: intentMismatch.meaning } } : {}),
             ...unitFields(),
           },
         }

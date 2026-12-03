@@ -1151,6 +1151,27 @@ describe("video_remake: the intent check (check_intent) and the run's intent", (
     expect(calls[0]!.payload).toEqual({ ...BODY, intent })
   })
 
+  it("a cover code (needs-pictures, suggest-flex) is said as a setup short of the words, never as something Video Remake does not do", async () => {
+    const cases: Array<[Record<string, unknown>, string[]]> = [
+      [{ checked: true, fits: false, code: "needs-pictures", missing: { person: 4, location: 1 }, flex: true }, ["4 more people", "1 more place", 'style: "motion"']],
+      [{ checked: true, fits: false, code: "needs-pictures", missing: { person: 1 }, flex: false }, ["1 more person"]],
+      [{ checked: true, fits: false, code: "suggest-flex" }, ['style: "motion"']],
+    ]
+    for (const [answer, words] of cases) {
+      const { fastify } = stubFastify({ "/v1/video-remake/estimate": { statusCode: 200, body: QUOTE }, "/v1/video-remake/intent": { statusCode: 200, body: answer } })
+      const res = await callTool(serverWith(fastify), "video_remake", { ...ARGS, check_intent: true })
+      const text = res.content[0]!.text
+      for (const w of words) expect(text, w).toContain(w)
+      expect(text).not.toContain("does not do")
+      expect(text).toContain(`intent: { code: "${answer.code}", action: "continued" }`)
+      expect(res.structuredContent).toMatchObject({ intent: { code: answer.code, meaning: expect.any(String) } })
+      expect(Object.keys((res.structuredContent as { intent: object }).intent).sort()).toEqual(["code", "meaning"])
+    }
+    // A needs-pictures answer whose counts cannot be read is no answer.
+    const { fastify } = stubFastify({ "/v1/video-remake/estimate": { statusCode: 200, body: QUOTE }, "/v1/video-remake/intent": { statusCode: 200, body: { checked: true, fits: false, code: "needs-pictures", missing: { person: "4" } } } })
+    expect((await callTool(serverWith(fastify), "video_remake", { ...ARGS, check_intent: true })).structuredContent).not.toHaveProperty("intent")
+  })
+
   it("refuses an intent that is not the route's shape", async () => {
     const { fastify, calls } = stubFastify({ "/v1/video-remake": { statusCode: 202, body: JOB } })
     for (const intent of [{ code: "x".repeat(41), action: "continued" }, { code: "wants-extend", action: "ignored" }]) {

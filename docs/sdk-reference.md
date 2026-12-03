@@ -2432,7 +2432,7 @@ recreates a whole video from zero instead.
 ```ts
 run(params: VideoRemakeParams, options?: { idempotencyKey?: string }): Promise<{ jobId: string; deduped?: boolean }> // POST /v1/video-remake → 202 (200 + deduped on a keyed repeat)
 estimate(params: VideoRemakeParams): Promise<VideoRemakeEstimate> // POST /v1/video-remake/estimate, free; the first estimate of a request with no role and typed text usually takes 10–30 s and stays under a minute: with a timeout of your own below 60 s, allow about a minute
-intent(params: VideoRemakeParams, options?: { timeoutMs?: number; signal?: AbortSignal }): Promise<VideoRemakeIntentCheck> // POST /v1/video-remake/intent, free; never refuses a run; waits 10 s by default
+intent(params: VideoRemakeParams & { loosePictures?: number }, options?: { timeoutMs?: number; signal?: AbortSignal }): Promise<VideoRemakeIntentCheck> // POST /v1/video-remake/intent, free; never refuses a run; waits 10 s by default
 fullQualityEstimate(jobId: string): Promise<VideoRemakeFullQualityEstimate> // POST /v1/video-remake/:jobId/full-quality/estimate, free
 fullQuality(jobId: string, params?: { sessionId?: string }): Promise<VideoRemakeFullQualityResult> // POST /v1/video-remake/:jobId/full-quality → 202 (200 + existing)
 styleChoice(): Promise<VideoRemakeStyleChoice> // GET /v1/video-remake/style-choice, public
@@ -3030,12 +3030,13 @@ if (check?.checked && !check.fits && check.code === "wants-extend") {
 }
 ```
 
-It answers `{ checked, fits, code? }`:
+It answers `{ checked, fits, code?, missing?, flex? }`:
 
 - `{ checked: false, fits: true }`: not checked (switched off on this
   deployment, took too long, or there were no words to read). Go ahead.
 - `{ checked: true, fits: true }`: the words fit what Video Remake does.
-- `{ checked: true, fits: false, code }`: the words ask for something else.
+- `{ checked: true, fits: false, code }`: the words ask for something else
+  (`missing` and `flex` come only with `needs-pictures`, below).
 
 Treat `checked: false`, a thrown error (a refusal, a `429`, a timeout) and a
 `code` this SDK does not know as "go ahead". The check exists only where the
@@ -3070,6 +3071,20 @@ ahead (`VideoRemakeIntentReportedCode`):
 | `wants-sound` | Other music, sound effects or sound. |
 | `wants-speed` | Faster, slower, reversed or looped. |
 | `wants-watermark-removal` | A watermark or logo taken off. |
+
+These say the request is set up short of its own words: Video Remake does
+what they ask, and Nodaro's own apps offer to fix the request before the run
+(`VideoRemakeIntentCoverCode`; only where the deployment has this part of the
+check switched on, and only when no other code was found):
+
+| `code` | The words ask for |
+|---|---|
+| `needs-pictures` | More new subjects than the request has pictures for. `missing` (`VideoRemakeIntentMissing`: `{ person?, pet?, product?, location? }`) says how many of each kind still need one, and `flex: true` that the words also ask to use the clip only for its motion. A subject without a picture stays as the clip shows it, unless the words describe its new look themselves. |
+| `suggest-flex` | The clip used only for its motion, with everything seen made new, on a Precise run: a Flex run (`style: "motion"`) does that better. |
+
+The pictured roles and fixed references count; pass `loosePictures` to
+`intent()` (`{ ...params, loosePictures: 3 }`) for pictures your app will place
+into roles before the run (as `planRoles()` does), so they count too.
 
 A run that went ahead after a `fits: false` answer may say so with `intent`
 (`VideoRemakeRunIntent`, optional, read by `run()` only):
