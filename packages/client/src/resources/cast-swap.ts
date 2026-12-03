@@ -380,8 +380,9 @@ export interface VideoRemakeParams {
    */
   engine?: VideoRemakeEngineChoice | VideoRemakeEngineLegacyId
   /**
-   * How the run follows the clip (see {@link VideoRemakeStyle}). Default
-   * `"precise"`; the job records it in `input_data.style`.
+   * How the run follows the clip (see {@link VideoRemakeStyle}). If omitted,
+   * the engine's deployment default applies (Flex for Prism, Precise for
+   * Pulse unless configured otherwise). The job records it in `input_data.style`.
    */
   style?: VideoRemakeStyle
   /**
@@ -446,7 +447,7 @@ export interface VideoRemakeParams {
   klingLength?: VideoRemakeMotionLength
   /**
    * The size the video is delivered at (see {@link VideoRemakeResolution}).
-   * Left out: the engine choice's default, its smallest size offered (720p).
+   * Left out: the configured default, or the engine choice's smallest offered size.
    * The estimate answers the size the run delivers as its `resolution`.
    */
   resolution?: VideoRemakeResolution
@@ -471,12 +472,13 @@ export interface VideoRemakeParams {
   faceMasking?: VideoRemakeFaceMasking
   /**
    * How the delivered size is made (see {@link VideoRemakeQuality}):
-   * `"economy"` (the default) renders one size below and upscales the result
+   * `"economy"` renders one size below and upscales the result
    * to `resolution`; `"full"` renders at `resolution` itself, with no upscale
    * step, and costs more. Where {@link VideoRemakeStyleChoice.quality} lists
    * the size for the engine choice; anywhere else there is one way to make the
    * size and the request is made that way (never refused for it). Not read on
-   * a draft. Call `estimate()` once per value to price each.
+   * a draft. Omission uses the configured default where the choice exists.
+   * Call `estimate()` once per value to price each.
    *
    * `"draft"` is the older value, a 480p draft: use `resolution` + `draft`
    * instead of it.
@@ -1375,6 +1377,12 @@ export interface VideoRemakeStyleChoice {
    * server: treat it as `{}`.
    */
   resolutions?: Partial<Record<VideoRemakeEngineChoice, VideoRemakeResolution[]>>
+  /** Defaults used by direct runs and estimates when the caller leaves a field out. */
+  defaults?: Partial<Record<VideoRemakeEngine, {
+    style?: VideoRemakeStyle
+    quality?: VideoRemakeQuality
+    resolution?: VideoRemakeResolution
+  }>>
   /**
    * Per engine choice, the delivered sizes where a run has a Quality choice
    * here ({@link VideoRemakeParams.quality}), smallest first: e.g.
@@ -1601,8 +1609,27 @@ export type VideoRemakeIntentReportedCode =
   | "wants-speed"
   | "wants-watermark-removal"
 
+/**
+ * What a request's words ask for that its own setup cannot give (Video Remake
+ * does it; the request is short of it). Answered only where the deployment has
+ * the cover check switched on, and only when the check found no other code:
+ * - `"needs-pictures"`: the words ask to replace more subjects than the request
+ *   has pictures for (pictured roles, plus the `loosePictures` the app will have
+ *   placed); {@link VideoRemakeIntentCheck.missing} says how many of each kind,
+ *   and {@link VideoRemakeIntentCheck.flex} whether the words also ask for the
+ *   clip's motion alone on a Precise run. A subject without a picture stays as
+ *   the clip shows it, unless the words describe its new look themselves.
+ * - `"suggest-flex"`: every subject has a picture, the words ask to use the clip
+ *   only for its motion, and the run is Precise: a Flex run (`style: "motion"`)
+ *   does that better.
+ */
+export type VideoRemakeIntentCoverCode = "needs-pictures" | "suggest-flex"
+
 /** Every code {@link VideoRemakeResource.intent} names today. */
-export type VideoRemakeIntentCode = VideoRemakeIntentPopupCode | VideoRemakeIntentReportedCode
+export type VideoRemakeIntentCode = VideoRemakeIntentPopupCode | VideoRemakeIntentReportedCode | VideoRemakeIntentCoverCode
+
+/** With `"needs-pictures"`: how many subjects of each kind still need a picture (only the kinds that do). */
+export type VideoRemakeIntentMissing = Partial<Record<"person" | "pet" | "product" | "location", number>>
 
 /**
  * The answer of {@link VideoRemakeResource.intent}:
@@ -1617,6 +1644,10 @@ export interface VideoRemakeIntentCheck {
   checked: boolean
   fits: boolean
   code?: VideoRemakeIntentCode | (string & {})
+  /** With `code: "needs-pictures"`: how many subjects of each kind still need a picture. */
+  missing?: VideoRemakeIntentMissing
+  /** With `code: "needs-pictures"`: the words also ask for the clip's motion alone on a Precise run (Flex fits better). */
+  flex?: boolean
 }
 
 /**
@@ -1826,9 +1857,11 @@ export class VideoRemakeResource {
    * answers `checked: false` elsewhere). Signed in; 12 calls a minute per
    * account (429 `rate_limit_exceeded`, with `Retry-After`). Waits 10 s by
    * default; pass `options.timeoutMs` for another wait and `options.signal`
-   * to cancel.
+   * to cancel. `loosePictures`: how many loose pictures the app will have
+   * planned into roles before the run (the cover check counts them as covering
+   * subjects; `"needs-pictures"`).
    */
-  intent(params: VideoRemakeParams, options: { timeoutMs?: number; signal?: AbortSignal } = {}): Promise<VideoRemakeIntentCheck> {
+  intent(params: VideoRemakeParams & { loosePictures?: number }, options: { timeoutMs?: number; signal?: AbortSignal } = {}): Promise<VideoRemakeIntentCheck> {
     return this.client.request("POST", "/v1/video-remake/intent", {
       body: params,
       timeoutMs: options.timeoutMs ?? INTENT_TIMEOUT_MS,

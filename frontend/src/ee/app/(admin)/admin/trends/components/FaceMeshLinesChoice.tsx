@@ -1,7 +1,7 @@
 // The face mesh's lines in a Video Remake masking (FaceMaskingEditor, while
 // the mesh is on): the full mesh, the eye and lip outlines, the lip outline —
-// each offered once every environment's engine draws it — and, in the Motion
-// column, "Choose the layers": one switch per layer (`faceMeshLayers`), a set no
+// each offered once every environment's engine draws it — and, in the Precise
+// and Motion columns, "Choose the layers": one switch per layer (`faceMeshLayers`), a set no
 // parts value names saved only once every environment takes layers. Each
 // choice shows its lines drawn on a depth face ("Choose the layers": the set
 // chosen); the picture stays in the list, not in the closed box.

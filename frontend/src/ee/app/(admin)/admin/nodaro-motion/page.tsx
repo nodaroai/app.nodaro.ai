@@ -155,6 +155,7 @@ import { useShotListFpsSection } from "./use-shot-list-fps-section"
 import { useFlashOfferSection } from "./use-flash-offer-section"
 import { useFaceGrowSection } from "./use-face-grow-section"
 import { usePreciseUpscaleSection } from "./use-precise-upscale-section"
+import { useDefaultsSection } from "./use-defaults-section"
 import {
   ADVANCED_SPEC,
   MASKING_SPEC,
@@ -217,8 +218,10 @@ export default function AdminNodaroMotionPage() {
   // The Motion column's depth blur and face mesh parts likewise (a Cast Swap engine from 0.430.0 declares them).
   const depthBlurMissingIn = environmentsThatCannotBlurDepth(envs.data)
   const faceMeshPartsMissingIn = environmentsThatCannotDrawFaceMeshParts(envs.data)
-  // The Motion column's face mesh layers: a set no parts value names needs every environment's engine and platform.
+  // The face mesh layers: a set no parts value names needs every environment's engine and platform (the Precise
+  // column's own platform claim: an app that takes them in the Motion setting may still refuse them in Precise).
   const faceMeshLayersMissing = environmentsThatCannotDrawFaceMeshLayers(envs.data)
+  const preciseFaceMeshLayersMissing = environmentsThatCannotDrawFaceMeshLayers(envs.data, "precise")
   // Full depth's smallest face with mesh lines likewise (a Cast Swap engine from 0.436.1), and every environment's
   // PLATFORM too (one shared database: an older app drops an entry that carries it); the Motion column's alone, as the
   // Precise column is never Full depth.
@@ -283,6 +286,7 @@ export default function AdminNodaroMotionPage() {
   const flashOffer = useFlashOfferSection(held)
   const faceGrow = useFaceGrowSection(held)
   const preciseUpscale = usePreciseUpscaleSection(held)
+  const defaults = useDefaultsSection(held)
   const preciseStyleRoute = useSectionDraft(PRECISE_STYLE_ROUTE_SPEC, preciseStyleRouteQuery.data, (v) => v.preciseStyleRoute, savePreciseStyleRoute.mutateAsync, held)
   const promptParts = useSectionDraft(PROMPT_PARTS_SPEC, promptPartsQuery.data, (v) => v.promptParts, savePromptParts.mutateAsync, held)
   const wording = useSectionDraft(PROMPT_WORDING_SPEC, wordingQuery.data, (v) => v.promptWording, saveWording.mutateAsync, held)
@@ -310,6 +314,7 @@ export default function AdminNodaroMotionPage() {
     motion: motion.binding,
     steps: steps.binding,
     style: style.binding,
+    defaults: defaults.binding,
     "pulse-audio": pulse.binding,
     "pulse-reference-audio": pulseRefBinding,
     "prism-reference-audio": prismAudio.binding,
@@ -408,6 +413,7 @@ export default function AdminNodaroMotionPage() {
     !prismAudioChanged &&
     !stepsChanged &&
     !styleChanged &&
+    !defaults.changed &&
     !styleOnlyChanged &&
     !preciseArtStyleChanged &&
     !noPersonChanged &&
@@ -428,6 +434,7 @@ export default function AdminNodaroMotionPage() {
     savePrismAudio.isPending ||
     saveSteps.isPending ||
     saveStyle.isPending ||
+    defaults.pending ||
     saveStyleOnly.isPending ||
     savePreciseArtStyle.isPending ||
     saveNoPerson.isPending ||
@@ -455,6 +462,7 @@ export default function AdminNodaroMotionPage() {
       if (prismAudioChanged) await savePrismAudio.mutateAsync(prismReferenceAudioSaved(prismAudioDraft))
       if (stepsChanged) await saveSteps.mutateAsync(nextSteps)
       if (styleChanged) await saveStyle.mutateAsync(nextStyle)
+      if (defaults.changed) await defaults.save()
       // Its refusal is also said under Prism's style-only runs (saveStyleOnly.error).
       if (styleOnlyChanged) await saveStyleOnly.mutateAsync(nextStyleOnly)
       // Its refusal is also said under Prism's Precise column (savePreciseArtStyle.error).
@@ -513,7 +521,8 @@ export default function AdminNodaroMotionPage() {
               !shotListFps.changed &&
               !flashOffer.changed &&
               !faceGrow.changed &&
-              !preciseUpscale.changed) ||
+              !preciseUpscale.changed &&
+              !defaults.changed) ||
             issues.length > 0 ||
             preciseStyleRouteHeld ||
             pending ||
@@ -542,6 +551,7 @@ export default function AdminNodaroMotionPage() {
       {shotLock.node}
       {shotListFps.node}
       {flashOffer.node}
+      {defaults.node}
 
       {isLoading && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -589,6 +599,7 @@ export default function AdminNodaroMotionPage() {
                       depthColormapsMissingIn={depthColormapsMissingIn}
                       depthModelSizesMissingIn={depthModelSizesMissingIn}
                       faceMeshPartsMissingIn={faceMeshPartsMissingIn}
+                      faceMeshLayersMissing={preciseFaceMeshLayersMissing}
                       fillNoneMissingIn={fillNoneMissingIn}
                       depthFillBlurMissingIn={depthFillBlurMissingIn}
                       onChange={(m) =>

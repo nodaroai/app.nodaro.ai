@@ -25,6 +25,7 @@ import {
   type NodaroMotionMotionEntry,
 } from "../../lib/nodaro-motion-motion.js"
 import { depthColormapSent, faceMeshOn, faceMeshPartsSent, type FaceMasking } from "../../lib/cast-swap-face-masking.js"
+import { faceMeshLayersSent } from "../../lib/cast-swap-face-mesh-layers.js"
 import { getPluginSupports } from "../../lib/private-plugins/supports-registry.js"
 import { loadedEngineTakesShotList, type CastSwapSteps } from "../../lib/cast-swap-steps.js"
 import { overridesShotLockPart, overridesWordingPart, type CastSwapPromptWording } from "@nodaro/render-rules"
@@ -251,6 +252,9 @@ export function directRunPromptPartsInvalid(reply: FastifyReply, problems: reado
   })
 }
 
+/** A set of face mesh layers as one comparable text (`faceMeshLayersSent` answers each layer on, in order); null for none. */
+const layersText = (layers: object | undefined): string | null => (layers ? JSON.stringify(layers) : null)
+
 /** What of an engine's Precise masking setting shapes its direct runs' prompt; null while it masks nothing (off). */
 function promptShapeOf(m: FaceMasking | undefined) {
   if (!m || m.mode === "off") return null
@@ -260,6 +264,8 @@ function promptShapeOf(m: FaceMasking | undefined) {
     fill: m.fill ?? CAST_SWAP_FACE_MASKING_DEFAULTS.fill,
     colormap: depthColormapSent(m) ?? null,
     parts: mesh ? (faceMeshPartsSent(m) ?? null) : null,
+    // The layers no parts value names (`faceMeshLayersSent`), as one comparable text: the mesh line names each layer.
+    layers: layersText(mesh ? faceMeshLayersSent(m) : undefined),
   }
 }
 
@@ -268,7 +274,7 @@ function promptShapeOf(m: FaceMasking | undefined) {
  * may make its direct runs' prompt longer, so the saved prompt overrides are
  * checked again: the masking turned on, the face mesh turned on, or the fill
  * (a fill's guard; the fill none's mesh line in place of the masked heads'),
- * the depth colormap or the face mesh's parts changed. Turning the mesh off,
+ * the depth colormap or the face mesh's parts or layers changed. Turning the mesh off,
  * or the masking off, only shortens it: not checked.
  */
 export function directRunPromptMayGrow(before: FaceMasking | undefined, after: FaceMasking | undefined): boolean {
@@ -276,5 +282,5 @@ export function directRunPromptMayGrow(before: FaceMasking | undefined, after: F
   if (!a) return false
   const b = promptShapeOf(before)
   if (!b) return true
-  return (a.mesh && !b.mesh) || a.fill !== b.fill || a.colormap !== b.colormap || a.parts !== b.parts
+  return (a.mesh && !b.mesh) || a.fill !== b.fill || a.colormap !== b.colormap || a.parts !== b.parts || a.layers !== b.layers
 }

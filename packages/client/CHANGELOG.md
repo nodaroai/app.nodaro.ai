@@ -1,5 +1,37 @@
 # @nodaro/sdk
 
+## 2.88.0
+
+### Minor Changes
+
+- 295fe1d: Voices: a designed voice can be saved and used again.
+
+  - `client.voices.saveDesign({ jobId, name })` saves the result of a completed `voices.design()` job as a voice of the account (`POST /v1/voice-clones/from-design`) and answers it as a `VoiceClone`: its `elevenlabsVoiceId` is the voice to pass to text to speech (`voiceType: "custom"`), the voice changer and Voice Changer Pro. No credits. Saving the same job again answers the voice already saved. It rejects with `403 paid_plan_required` on an account with no subscription where the deployment keeps saving for accounts with one (Nodaro Cloud: a free account, or one that only bought credits), `409 limit_reached` at the account's limit of saved designed voices, `409 monthly_limit_reached` when the account has saved as many times as it may in any 30 days, `410 preview_expired` when the design has to be run again, and `503 feature_disabled` where the deployment has not switched saved voices on.
+  - `client.voices.savedVoicesStatus()` answers `{ enabled, upgradeRequired, limit, used }`: whether a designed voice can be saved on the deployment, whether the account needs a subscription first, and how much of the account's room is taken.
+  - `client.voices.listClones()` now lists the saved designed voices beside the voices cloned before cloning was retired; each carries `source` (`"design"` or `"clone"`).
+  - A `voices.design()` job does not carry a reusable voice id: until the job is saved, `output_data.generatedVoiceId` is a preview handle, and `saveDesign` is what makes a voice. The method comments said otherwise.
+  - `GET /v1/voice-clones` (`listClones`, `savedVoicesStatus`) now asks an OAuth app for `assets:read`, and renaming or deleting a voice (`deleteClone`) for `assets:write`, as the favorite voices do. First-party sessions and personal API tokens are not affected.
+  - Types `SaveDesignedVoiceInput`, `SavedVoicesStatus` and `VoiceCloneSource` (its values as `VOICE_CLONE_SOURCES`) in `@nodaro/shared/pipeline` and `@nodaro/sdk/voices`; `VoiceClone` gains the optional `source`.
+  - `NODE_TYPE_EXECUTION_DATA_KEYS` (`@nodaro/shared/workflow`) gains a `voice-design` row, `savedVoices`: the voice each of the node's results was saved as is kept out of presets, templates and undo, like the results it describes.
+  - CLI: `nodaro voice save <jobId> --name <name>` saves a design job and prints its `voice_id`; `nodaro voice list --clones` and `nodaro voice clones list` show a `kind` column (`designed` or `cloned`).
+
+- 1b03579: `TrendRun.unchanged` (new type `TrendRunUnchanged`, `{ message: string }`): set on a completed trend run whose video came back unchanged. The person could not be put in the video, and its video was not charged (`creditsCharged` says what the run was). Show `message` with the result. Such a draft has `fullQualityUntil: null`; asking for its Full Quality anyway is refused with `409 unchanged_no_full_quality`. The field is absent on every other run, and from a server from before this change. `VideoRemakeJobOutput.unchanged` (new type `VideoRemakeUnchanged`) types the same mark on a Video Remake job's output, and `VideoRemakeFullQualityRefusalCode` names `unchanged_no_full_quality`.
+- 7c57d7e: Video Remake: a routed estimate's `motionRoute` gains `token`, the routing decision sealed by the server. Send that `motionRoute` back on `run()` (`VideoRemakeParams.motionRoute`, typed `false | VideoRemakeMotionRouteDecision`): a run is made the motion-change way, at its quoted price, only when it carries the decision of its own estimate (the same account, clip, preview window and typed text, within 24 hours). A run without it is made the plain way, at the plain price. `motionRoute: false` still says never to price or make a request as a motion change. `VideoToVideoRemakeQuote.videoRemake.run.body` carries the decision when its quote has one.
+- f1b7404: Video Remake: `VideoRemakeStyleChoice` gains `motionRoute?: { live: boolean }` (`VideoRemakeMotionRouteLive`), which says whether the deployment prices a typed motion change its own way (the estimate's `motionRoute`). Where it is `live`, the price of a request with no role can turn on its typed text, so ask for a new estimate when the text changes; where it is not, the text never changes a price. An older server or engine leaves the field out: read that as "not said", never as `false`, and keep asking again as the text changes.
+- 9dca9b9: Video Remake: `VideoRemakeEstimate` gains `motionRoute?: { routed: true; people: number }`, which says why a quote is higher. It is present only when the run was routed: where the deployment routes such requests, a request with no role whose typed text asks a person in the clip to move, look or feel differently may be made with each person in the clip kept by their own face, which costs more, and `people` is how many people that is (1–4). Every other quote has no `motionRoute`, and neither does a quote from a server that does not route runs. Show it beside the price. The first estimate of a request with no role and typed text usually takes 10–30 seconds while it is read, and stays under a minute, whether or not it ends up routed; asking again for the same request is quicker. A client with its own timeout below 60 seconds should allow about a minute for `estimate()`. `nodes.quote("video-to-video", …)` with a Video Remake engine carries the same note as a `motion_route` warning. The same field reaches `VideoToVideoRemakeQuote.videoRemake.quote` (`nodes.run("video-to-video", …)` with a Video Remake engine).
+- 681c54b: `credits.claimWelcomeOffer()` takes `source: "sign-in-checkbox"` with `preTicked: boolean`: a yes given in the sign-in window's "email me" box, and whether the box was ticked as the window opened. Both are recorded with the consent. Such a claim never opts in a person who already answered about email (the welcome popup's "Maybe later", or product emails declined or withdrawn): the server records nothing and answers `consent: "unchanged"`, so `WelcomeOfferClaimResult.consent` is now `"granted" | "unchanged"`. `preTicked: true` is taken only where the box may start ticked for the request's place; elsewhere the answer is `"unchanged"`. A `source` it cannot read, one without a boolean `preTicked`, or `preTicked` without `source`, is refused with `400`.
+- 681c54b: The welcome credits are one figure again, given for a yes to product emails; nothing is given for a yes to measurement cookies. The two-parts fields are removed from the types: `WelcomeOfferState.parts`, `WelcomeOfferClaimInput.parts`, `WelcomeOfferClaimResult.parts`, and the types `WelcomePart` and `WelcomeParts`. The server never sends `parts`, and refuses a claim with `400` when its `parts` list does not name `"email"`.
+
+### Patch Changes
+
+- dc0c80b: `TrendRun.unchanged` and `VideoRemakeJobOutput.unchanged` now say what is given back: a trend run whose video came back unchanged is given back whole, its fee and every step it ran included; a direct run's video (and any upscale) is not charged.
+- 730aa81: Video Remake, Full Quality and trends: doc comments and the `nodaro trends run --example` help now state only the contract — the fields, values, refusals, prices and outcomes a caller sees. No type, export or value changed.
+- Updated dependencies [062f986]
+- Updated dependencies [295fe1d]
+- Updated dependencies [730aa81]
+  - @nodaro/shared@3.80.0
+  - @nodaro/prompts@1.63.2
+
 ## 2.87.0
 
 ### Minor Changes

@@ -214,7 +214,7 @@ describe("modify_video with a Video Remake engine", () => {
       return { ...resolution, description: (resolution.description ?? "").split("happyhorse-edit (720p/1080p); ")[1] ?? "" }
     }
     const all = await resolutionWith({ kind: "delivered", resolutions: { "nodaro-prism": ["720p", "1080p", "4k"], "nodaro-pulse": ["720p", "1080p", "4k"], "nodaro-prism-flash": ["720p", "1080p"], "nodaro-pulse-flash": ["720p", "1080p"] } })
-    expect(all.description).toContain("delivered: nodaro-prism and nodaro-pulse 720p (default)/1080p/4k")
+    expect(all.description).toContain("delivered: nodaro-prism and nodaro-pulse 720p/1080p/4k (deployment default if omitted)")
     expect(all.description).not.toContain("flash:")
     const noFourK = await resolutionWith({ kind: "delivered", resolutions: { "nodaro-prism": ["720p", "1080p"], "nodaro-pulse": ["720p", "1080p"], "nodaro-prism-flash": ["720p"], "nodaro-pulse-flash": ["720p"] } })
     expect(noFourK.description).not.toMatch(/4k/i)

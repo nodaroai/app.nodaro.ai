@@ -126,7 +126,7 @@ export async function voiceCloneRoutes(app: FastifyInstance) {
     // room is taken: what an editor needs to offer the action. `enabled` is
     // every door the deployment closes for everyone (lib/saved-voices.ts), so a
     // caller is never offered a save that can only be refused; `upgradeRequired`
-    // is the one door the caller can open, by leaving the free plan. `used`
+    // is the one door the caller can open, by subscribing to a plan. `used`
     // counts every designed voice the account keeps, listed or not.
     const enabled = (await savedVoicesDeploymentRefusal(userId)) === undefined
     const upgradeRequired = enabled && (await savedVoicesPlanRefusal(userId))?.code === "paid_plan_required"

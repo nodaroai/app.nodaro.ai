@@ -34,9 +34,10 @@ import {
   type VideoRemakeEngineChoice,
   type VideoRemakeEngineSize,
 } from "./video-remake-delivered-resolution.js"
+import { VIDEO_REMAKE_QUALITIES } from "./video-remake-values.js"
 
 /** The request's choice, and the estimate's and the completed job's answer. */
-export const VIDEO_REMAKE_QUALITIES = ["full", "economy"] as const
+export { VIDEO_REMAKE_QUALITIES }
 export type VideoRemakeQuality = (typeof VIDEO_REMAKE_QUALITIES)[number]
 
 /** `style-choice`'s `quality`: per engine choice, the delivered sizes where the choice exists here, smallest first. */

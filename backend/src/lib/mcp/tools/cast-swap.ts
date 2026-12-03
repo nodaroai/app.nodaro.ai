@@ -647,7 +647,7 @@ export function registerCastSwapTools({ server, session, fastify, quoteFor, vide
         style: z
           .enum(CAST_SWAP_STYLES)
           .optional()
-          .describe('"precise" (default) follows the clip exactly; "motion" follows the clip\'s movement and takes the looks from the photos, more freely. The quote shows its price. An admin may force "motion".'),
+          .describe('"precise" follows the clip; "motion" (Flex) follows its movement more freely. Omit for the deployment default. An admin may force Flex.'),
         art_style: z
           .string()
           .min(1)
@@ -685,7 +685,7 @@ export function registerCastSwapTools({ server, session, fastify, quoteFor, vide
         quality: z
           .enum([...VIDEO_REMAKE_QUALITIES, "draft"])
           .optional()
-          .describe('How resolution is made: "economy" (default) one size below, then enlarged to it; "full" at the size itself, sharper, costs more. Quote each; with one way only, that way runs. "draft" (deprecated): a 480p draft.'),
+          .describe('"economy" renders a size below and enlarges it; "full" renders at size and costs more. If omitted, the deployment default applies where offered. "draft" (deprecated): 480p.'),
         session_id: z.string().min(1).optional().describe("A generation session to file the result in."),
         confirm: z.boolean().optional().describe("true ONLY after the user accepted the quoted credits in this conversation."),
         // Bounded by the engine (it opens nothing longer than its own limit); unlisted bounds keep the tool's size.
@@ -1055,7 +1055,7 @@ export function registerCastSwapTools({ server, session, fastify, quoteFor, vide
             ...(motionRoute !== undefined ? { motionRoute } : {}),
             confirmed: false,
             ...(plannedAnswer ? { planned: plannedAnswer.planned, arguments: plannedAnswer.arguments } : {}),
-            ...(intentMismatch ? { intent: intentMismatch } : {}),
+            ...(intentMismatch ? { intent: { code: intentMismatch.code, meaning: intentMismatch.meaning } } : {}),
             ...unitFields(),
           },
         }

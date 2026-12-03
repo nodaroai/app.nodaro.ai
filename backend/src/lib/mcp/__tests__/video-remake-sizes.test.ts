@@ -92,17 +92,17 @@ describe("the words", () => {
   const all = { kind: "delivered" as const, resolutions: { "nodaro-prism": ["720p", "1080p", "4k"], "nodaro-pulse": ["720p", "1080p", "4k"], "nodaro-prism-flash": ["720p", "1080p"], "nodaro-pulse-flash": ["720p", "1080p"] } } as Parameters<typeof videoRemakeResolutionArg>[0]
   const noFourK = { kind: "delivered" as const, resolutions: { "nodaro-prism": ["720p", "1080p"], "nodaro-pulse": ["720p", "1080p"], "nodaro-prism-flash": ["720p"], "nodaro-pulse-flash": ["720p"] } } as Parameters<typeof videoRemakeResolutionArg>[0]
 
-  it("name each engine choice's sizes, the first the default, and how a size not offered is refused", () => {
+  it("names the choices, explains configurable defaults and describes a refused size", () => {
     expect(videoRemakeResolutionArg(all)).toBe(
-      'The size delivered: nodaro-prism and nodaro-pulse: "720p" (default), "1080p" or "4k"; nodaro-prism-flash and nodaro-pulse-flash: "720p" (default) or "1080p". A size not offered is refused (resolution_not_offered, its offered naming the sizes offered).',
+      'The size delivered: nodaro-prism and nodaro-pulse: "720p", "1080p" or "4k"; nodaro-prism-flash and nodaro-pulse-flash: "720p" or "1080p". If omitted, a configured deployment default applies; otherwise the smallest size applies. A size not offered is refused (resolution_not_offered, its offered naming the sizes offered).',
     )
-    expect(videoRemakeResolutionSentence(all)).toBe("resolution is the size delivered, 720p by default, up to 4k")
+    expect(videoRemakeResolutionSentence(all)).toBe("resolution is the size delivered, up to 4k (see resolution for defaults)")
   })
 
   it("never name a size this deployment does not offer", () => {
     expect(videoRemakeResolutionArg(noFourK)).not.toMatch(/4k/i)
-    expect(videoRemakeResolutionArg(noFourK)).toContain('nodaro-prism-flash and nodaro-pulse-flash: "720p" (default) only')
-    expect(videoRemakeResolutionSentence(noFourK)).toBe("resolution is the size delivered, 720p by default, up to 1080p")
+    expect(videoRemakeResolutionArg(noFourK)).toContain('nodaro-prism-flash and nodaro-pulse-flash: "720p" only')
+    expect(videoRemakeResolutionSentence(noFourK)).toBe("resolution is the size delivered, up to 1080p (see resolution for defaults)")
   })
 
   it("name the engine's own sizes where it does not deliver resolutions, as before, and no refusal it may not give", () => {

@@ -143,11 +143,11 @@ describe("VoiceDesignSave", () => {
     expect(classes).not.toContain("text-muted-foreground")
   })
 
-  it("on a free account the action says what the account needs, and takes no name", () => {
+  it("on an account with no subscription the action says what the account needs, and takes no name", () => {
     hooks.status = { enabled: true, upgradeRequired: true, limit: 2, used: 0 }
     render(<VoiceDesignSave nodeId="n1" data={node()} />)
     fireEvent.click(screen.getByRole("button", { name: "Save voice" }))
-    expect(screen.getByText(/not available on a free account/)).toBeInTheDocument()
+    expect(screen.getByText(/needs a subscription/)).toBeInTheDocument()
     const upgrade = screen.getByRole("link", { name: "Upgrade Plan" })
     expect(upgrade.getAttribute("href")).toBe("/pricing")
     expect(upgrade.getAttribute("target")).toBe("_blank")

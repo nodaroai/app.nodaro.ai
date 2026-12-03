@@ -1,6 +1,7 @@
 /**
  * The face mesh's layers in a Video Remake masking setting
- * (`FaceMasking.faceMeshLayers`, the Motion setting's alone: the Flex runs) —
+ * (`FaceMasking.faceMeshLayers`: the Motion setting's, for the Flex runs, and
+ * since 2026-12-03 the Precise setting's) —
  * how a setting is sent to an engine and saved. Pure.
  *
  * A set of layers (`VIDEO_FACE_MESH_LAYERS`) says what the mesh draws in place

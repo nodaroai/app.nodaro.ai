@@ -50,7 +50,7 @@ beforeEach(() => {
 })
 
 describe("falTopazRheaUpscale", () => {
-  it("sends exactly the clip, Rhea, the factor and H.264, on the Topaz endpoint, and persists the request for the reconcile", async () => {
+  it("sends exactly the clip, Rhea, the factor, H.264 and the enhancement settings, on the Topaz endpoint, and persists the request for the reconcile", async () => {
     const result = await run()
     expect(seen.calls).toHaveLength(1)
     const call = seen.calls[0]!
@@ -60,6 +60,10 @@ describe("falTopazRheaUpscale", () => {
       model: "Rhea",
       upscale_factor: 1.5,
       H264_output: true,
+      compression: 0.5,
+      recover_detail: 0.5,
+      halo: 0.2,
+      grain: 0.02,
     })
     expect(call.reconcileOpts).toEqual({ onTaskCreated })
     expect(call.keyCoverage).toEqual({ coveredByConnection: false })

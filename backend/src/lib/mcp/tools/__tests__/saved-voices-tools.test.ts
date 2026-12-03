@@ -110,7 +110,7 @@ describe("save_designed_voice", () => {
   it.each([
     [409, "limit_reached", "You can keep at most 2 saved designed voices. Delete one you no longer use, then save this one."],
     [409, "monthly_limit_reached", "An account can save a designed voice 6 times in any 30 days, and this one has. Deleting a saved voice does not give a save back."],
-    [403, "paid_plan_required", "Saving a designed voice is not available on a free account. Upgrade to a paid plan, then save the voice."],
+    [403, "paid_plan_required", "Saving a designed voice needs a subscription. Subscribe to a plan, then save the voice."],
     [410, "preview_expired", "This voice preview is no longer available. Run Voice Design again and save the new result."],
     [503, "plan_unavailable", "Your plan could not be checked just now, so the voice was not saved. Try again in a minute."],
     [503, "feature_disabled", "Saving a designed voice is not switched on for this deployment."],

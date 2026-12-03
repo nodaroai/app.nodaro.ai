@@ -227,7 +227,7 @@ interface Props {
    */
   readonly faceMeshPartsMissingIn?: Readonly<Record<"features" | "mouth", readonly string[]>>
   /**
-   * Admin → Video Remake's Motion column: also offer "Choose the layers"
+   * Admin → Video Remake's Precise and Motion columns: also offer "Choose the layers"
    * (one switch per face mesh layer, `faceMeshLayers`) in the face mesh lines'
    * choice, with the environments that cannot take a set no parts value names
    * yet — by their engine and by their platform

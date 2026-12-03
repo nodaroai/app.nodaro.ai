@@ -14,7 +14,13 @@ const h = vi.hoisted(() => ({
   admin: true,
   invalidated: 0,
   /** The recorded engine environments (`listEngineEnvironments`); every one hides whole people unless a test says otherwise. */
-  envs: [] as { env: string; pluginBuildId: string | null; supports: Record<string, unknown>; updatedAt: string }[],
+  envs: [] as {
+    env: string
+    pluginBuildId: string | null
+    supports: Record<string, unknown>
+    updatedAt: string
+    platformClaim?: { supports: Record<string, unknown>; at: string }
+  }[],
   envReads: 0,
 }))
 
@@ -48,7 +54,13 @@ vi.mock("../../lib/engine-environments.js", async (importOriginal) => ({
 }))
 
 const HIDES = { castSwap: { faceMaskTargets: ["face", "head", "body"], faceMaskHideTargets: ["face", "head", "body"] } }
-const envRow = (env: string, supports: Record<string, unknown>) => ({ env, pluginBuildId: null, supports, updatedAt: "2026-10-29T00:00:00.000Z" })
+const envRow = (env: string, supports: Record<string, unknown>, platform?: Record<string, unknown>) => ({
+  env,
+  pluginBuildId: null,
+  supports,
+  updatedAt: "2026-10-29T00:00:00.000Z",
+  ...(platform ? { platformClaim: { supports: platform, at: new Date().toISOString() } } : {}),
+})
 
 const { adminNodaroMotionRoutes, NODARO_MOTION_MASKING_AUDIT_TARGET } = await import("../admin-nodaro-motion.js")
 
@@ -212,6 +224,48 @@ describe("PUT /v1/admin/video-remake/masking", () => {
     const res = await app.inject({ method: "PUT", url: "/v1/admin/video-remake/masking", headers: as, payload: { masking } })
     expect(res.statusCode).toBe(200)
     expect(res.json().data.masking).toEqual(masking)
+  })
+
+  it("face mesh layers: a set a parts value names is saved as that value; any other only while every engine and platform take layers in Precise", async () => {
+    const MESH = { castSwap: { ...HIDES.castSwap, faceMesh: true } }
+    const LAYERS = { castSwap: { ...MESH.castSwap, faceMeshParts: ["full", "features", "mouth"], faceMeshLayers: true } }
+    const TAKES = { faceMeshLayers: true, preciseFaceMeshLayers: true }
+    const put = (masking: unknown) => app.inject({ method: "PUT", url: "/v1/admin/video-remake/masking", headers: as, payload: { masking } })
+    const mesh = (faceMeshLayers: Record<string, boolean>) => ({ "nodaro-prism": { mode: "always", target: "face", fill: "depth", faceMesh: true, faceMeshLayers } })
+    const lastPrism = () => (h.upserts.at(-1) as { value: Record<string, unknown> }).value["nodaro-prism"]
+    // The full mesh's set: saved as no key at all, asking only for the mesh (no platform claim needed).
+    h.envs = [envRow("production", MESH), envRow("staging", MESH)]
+    expect((await put(mesh({ wireframe: true, eyes: true, lips: true, irises: false }))).statusCode).toBe(200)
+    expect(lastPrism()).toEqual({ mode: "always", target: "face", fill: "depth", faceMesh: true })
+    // The eyes and lips: saved as the parts value.
+    h.envs = [envRow("production", LAYERS, TAKES), envRow("staging", LAYERS, TAKES)]
+    expect((await put(mesh({ eyes: true, lips: true }))).statusCode).toBe(200)
+    expect(lastPrism()).toEqual({ mode: "always", target: "face", fill: "depth", faceMesh: true, faceMeshParts: "features" })
+    // Any other set: saved as layers, only those on, and answered so.
+    const saved = await put(mesh({ eyes: true, irises: true, lips: true, bold: false }))
+    expect(saved.statusCode).toBe(200)
+    expect(lastPrism()).toEqual({ mode: "always", target: "face", fill: "depth", faceMesh: true, faceMeshLayers: { eyes: true, lips: true, irises: true } })
+    expect(saved.json().data.masking["nodaro-prism"].faceMeshLayers).toEqual({ eyes: true, lips: true, irises: true })
+    const count = h.upserts.length
+    // An engine without layers: refused, naming it.
+    h.envs = [envRow("production", MESH, TAKES), envRow("staging", LAYERS, TAKES)]
+    const engine = await put(mesh({ contours: true, eyes: true, lips: true }))
+    expect(engine.statusCode).toBe(409)
+    expect(engine.json().error).toMatchObject({ code: "engine_unsupported", envs: ["production"], message: expect.stringMatching(/cannot draw these face mesh layers/) })
+    // A platform that takes layers in the Motion setting only: held (its Precise schema would drop the whole entry).
+    h.envs = [envRow("production", LAYERS, { faceMeshLayers: true }), envRow("staging", LAYERS, TAKES)]
+    const held = await put(mesh({ irises: true }))
+    expect(held.statusCode).toBe(422)
+    expect(held.json().error).toMatchObject({ code: "platform_unsupported", envs: ["production"], message: expect.stringMatching(/does not take face mesh layers/) })
+    // Carried while the mesh is off draws nothing, but an older platform would still refuse the key: held too.
+    const off = await put({ "nodaro-prism": { mode: "always", target: "face", fill: "depth", faceMeshLayers: { irises: true } } })
+    expect(off.statusCode).toBe(422)
+    expect(h.upserts).toHaveLength(count)
+    // Refused outright: beside parts, or a set that draws nothing.
+    h.envs = [envRow("production", LAYERS, TAKES), envRow("staging", LAYERS, TAKES)]
+    expect((await put({ "nodaro-prism": { mode: "always", faceMesh: true, faceMeshParts: "mouth", faceMeshLayers: { eyes: true } } })).statusCode).toBe(400)
+    expect((await put(mesh({ bold: true }))).statusCode).toBe(400)
+    expect(h.upserts).toHaveLength(count)
   })
 
   it("saves the fill none only once every environment's engine draws it (the row is shared), naming those that cannot", async () => {

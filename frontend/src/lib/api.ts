@@ -8590,7 +8590,7 @@ export interface VoiceClone {
 /** Whether a designed voice can be saved on this deployment, and how much of the account's room is taken. */
 export interface SavedVoicesStatus {
   enabled: boolean
-  /** The account is on the free plan where saving is kept for paying accounts: offer an upgrade, not a name. */
+  /** The account has no subscription where saving is kept for subscriptions: offer an upgrade, not a name. */
   upgradeRequired?: boolean
   limit: number
   used: number
@@ -12927,6 +12927,8 @@ export interface TrendEngineEnvironment {
       pulseReferenceAudio?: boolean
       /** The Motion setting's face mesh layers (`faceMasking.faceMeshLayers`). */
       faceMeshLayers?: boolean
+      /** The Precise setting's face mesh layers (`faceMasking.faceMeshLayers`): its Precise schema takes the key. */
+      preciseFaceMeshLayers?: boolean
       /** The Precise art-style route's photographic path (`photographicStyles`): it keeps the key and answers it to its engine. */
       preciseStyleRoutePhotographic?: boolean
       /** The Precise art-style route's per-style map (`styleRoutes`): it keeps the map and answers it to its engine. */
@@ -13960,6 +13962,32 @@ export async function saveNodaroMotionMotion(motion: NodaroMotionMotion): Promis
 
 /** Who decides a direct run's style on an engine: people (the default), or Precise in Video Remake (`"precise"`) / always Flex (`"flex"`). */
 export type NodaroMotionStyleChoice = "user" | "precise" | "flex"
+
+type VideoRemakeDefaultResolution = "480p" | "720p" | "1080p" | "4k"
+
+export type VideoRemakeDefaults = Partial<Record<NodaroMotionEngine, {
+  style?: "precise" | "motion"
+  quality?: "economy" | "full"
+  resolution?: VideoRemakeDefaultResolution
+}>>
+
+export interface VideoRemakeDefaultsView {
+  defaults: VideoRemakeDefaults
+  engines: { id: NodaroMotionEngine; name: string }[]
+  resolutions: Partial<Record<NodaroMotionEngine, VideoRemakeDefaultResolution[]>>
+  quality: Partial<Record<NodaroMotionEngine, VideoRemakeDefaultResolution[]>>
+}
+
+export async function fetchVideoRemakeDefaults(): Promise<VideoRemakeDefaultsView> {
+  return (await apiRequest<{ data: VideoRemakeDefaultsView }>("/v1/admin/video-remake/defaults", "apiErr.loadNodaroMotion")).data
+}
+
+export async function saveVideoRemakeDefaults(defaults: VideoRemakeDefaults): Promise<VideoRemakeDefaultsView> {
+  return (await apiRequest<{ data: VideoRemakeDefaultsView }>("/v1/admin/video-remake/defaults", "apiErr.saveNodaroMotion", {
+    method: "PUT",
+    body: JSON.stringify({ defaults }),
+  })).data
+}
 
 /** The Style choice per engine, keyed by public id; an engine left out (or "user") lets people choose. */
 export type NodaroMotionStyle = Partial<Record<NodaroMotionEngine, NodaroMotionStyleChoice>>

@@ -72,16 +72,22 @@ describe("withFaceMeshLayersFor", () => {
 })
 
 describe("the schemas", () => {
-  it("the Motion masking takes layers; the Precise masking (faces hidden) does not", () => {
+  it("the Motion masking and the Precise masking (faces hidden) both take layers", () => {
     expect(faceMaskingMotionSchema.safeParse({ ...ON, faceMeshLayers: { irises: true } }).success).toBe(true)
-    expect(faceMaskingSchema.safeParse({ mode: "always", faceMesh: true, faceMeshLayers: { irises: true } }).success).toBe(false)
+    expect(faceMaskingSchema.safeParse({ mode: "always", fill: "depth", faceMesh: true, faceMeshLayers: { eyes: true, irises: true, contours: true } }).success).toBe(true)
   })
 
-  it("never beside parts, never a set that draws nothing, never an unknown layer", () => {
-    for (const bad of [
-      { ...ON, faceMeshParts: "mouth", faceMeshLayers: { eyes: true } },
-      { ...ON, faceMeshLayers: { bold: true } },
-      { ...ON, faceMeshLayers: { nose: true } },
-    ]) expect(faceMaskingMotionSchema.safeParse(bad).success, JSON.stringify(bad)).toBe(false)
+  it("never beside parts, never a set that draws nothing, never an unknown layer: in either setting", () => {
+    const PRECISE_ON = { mode: "always", fill: "depth", faceMesh: true }
+    for (const [schema, on] of [
+      [faceMaskingMotionSchema, ON],
+      [faceMaskingSchema, PRECISE_ON],
+    ] as const) {
+      for (const bad of [
+        { ...on, faceMeshParts: "mouth", faceMeshLayers: { eyes: true } },
+        { ...on, faceMeshLayers: { bold: true } },
+        { ...on, faceMeshLayers: { nose: true } },
+      ]) expect(schema.safeParse(bad).success, JSON.stringify(bad)).toBe(false)
+    }
   })
 })

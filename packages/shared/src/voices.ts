@@ -269,9 +269,10 @@ export interface SavedVoicesStatus {
    */
   enabled: boolean
   /**
-   * The account is on the free plan of a deployment that keeps saving for
-   * paying accounts: the save answers `403 paid_plan_required` until the
-   * account upgrades. Absent on a server older than the field.
+   * The account has no subscription, on a deployment that keeps saving for
+   * accounts with one (Nodaro Cloud: a free account, or one that only bought
+   * credits): the save answers `403 paid_plan_required` until the account
+   * subscribes to a plan. Absent on a server older than the field.
    */
   upgradeRequired?: boolean
   /** How many designed voices one account may keep saved. */

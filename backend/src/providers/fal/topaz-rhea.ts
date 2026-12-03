@@ -7,8 +7,8 @@
  * the clip, Rhea, the factor that brings the short side to the target
  * (`@nodaro/render-rules` topazRheaUpscaleFactor), and H.264 output (a codec
  * every browser plays, so the delivery uploads it as delivered). `target_fps`
- * is never sent (the source's own rate is kept), nor the enhancement knobs
- * (compression, noise, halo, grain, recover_detail: the model's defaults).
+ * is never sent (the source's own rate is kept). The enhancement settings are
+ * `TOPAZ_RHEA_ENHANCEMENT` (`noise` is left at the model's default).
  * `enable_safety_checker` is a declared lever, applied by the one chokepoint
  * (`applyProviderSafety`): not sent today (the provider's default, on), and
  * never loosened — the model always takes a video, which a text check cannot see.
@@ -54,6 +54,18 @@ export const TOPAZ_RHEA_KEY_COVERAGE: ProviderKeyCoverage = { coveredByConnectio
  */
 export const TOPAZ_RHEA_MAX_POLLS = 1200
 
+/**
+ * The enhancement settings every run sends (decided 2026-12-03): chosen by eye
+ * over Rhea's own defaults on AI-generated 480p takes, where the defaults leave
+ * the engine's compression artifacts in and the result looks over-smooth.
+ */
+export const TOPAZ_RHEA_ENHANCEMENT = Object.freeze({
+  compression: 0.5,
+  recover_detail: 0.5,
+  halo: 0.2,
+  grain: 0.02,
+})
+
 /** The exact input a run sends, before the safety chokepoint. */
 export function topazRheaRequestInput(videoUrl: string, upscaleFactor: number): Record<string, unknown> {
   return {
@@ -61,6 +73,7 @@ export function topazRheaRequestInput(videoUrl: string, upscaleFactor: number): 
     model: FAL_TOPAZ_RHEA_MODEL,
     upscale_factor: upscaleFactor,
     H264_output: true,
+    ...TOPAZ_RHEA_ENHANCEMENT,
   }
 }
 

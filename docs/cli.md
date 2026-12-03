@@ -468,7 +468,7 @@ nodaro voice export --source <videoUrl> --tracks-json <json>|--tracks-file <path
 nodaro voice design --text <line> --description <desc> [--model <id>] [--loudness <-1..1>] [--guidance-scale <0-100>] [--seed <n>] [--quality <n>] [--enhance] [--user-prompt <text>] [--watch] [--poll-interval <ms>] [--json]
                                                          # design a brand-new synthetic voice from a text description — the job is an audio preview, not a voice yet
 nodaro voice save <jobId> --name <name> [--json]         # save a completed `voice design` job as a voice you can use again; prints its voice_id for --voice / --voices.
-                                                         # Free. Where the deployment has saved voices switched on; on Nodaro Cloud, for accounts on a paid plan.
+                                                         # Free. Where the deployment has saved voices switched on; on Nodaro Cloud, for accounts with a subscription.
                                                          # An account keeps a few (2 by default) and can save a few times in any 30 days (6 by default).
 nodaro voice remix --text <text> --description <desc> [--user-prompt <text>] [--watch] [--poll-interval <ms>] [--json]
                                                          # speak a text in a described voice, without cloning

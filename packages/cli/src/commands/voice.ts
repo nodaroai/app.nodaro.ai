@@ -577,8 +577,9 @@ Example:
     .addHelpText("after", `
 Until a design job is saved, the id on it is a preview and is not a voice: saving
 the job is what makes one. Saving the same job again prints the voice already
-saved. On Nodaro Cloud saving is for accounts on a paid plan; an account keeps a
-few saved voices and can save a few times in any 30 days.
+saved. On Nodaro Cloud saving is for accounts with a subscription (credits bought
+without one do not count); an account keeps a few saved voices and can save a few
+times in any 30 days.
 
 Example:
   $ nodaro voice design --description "a warm, gravelly narrator in his 60s" --text "..." --watch

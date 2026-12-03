@@ -1,5 +1,0 @@
----
-"@nodaro/sdk": minor
----
-
-Video Remake: `VideoRemakeEstimate` gains `motionRoute?: { routed: true; people: number }`, which says why a quote is higher. It is present only when the run was routed: where the deployment routes such requests, a request with no role whose typed text asks a person in the clip to move, look or feel differently may be made with each person in the clip kept by their own face, which costs more, and `people` is how many people that is (1–4). Every other quote has no `motionRoute`, and neither does a quote from a server that does not route runs. Show it beside the price. The first estimate of a request with no role and typed text usually takes 10–30 seconds while it is read, and stays under a minute, whether or not it ends up routed; asking again for the same request is quicker. A client with its own timeout below 60 seconds should allow about a minute for `estimate()`. `nodes.quote("video-to-video", …)` with a Video Remake engine carries the same note as a `motion_route` warning. The same field reaches `VideoToVideoRemakeQuote.videoRemake.quote` (`nodes.run("video-to-video", …)` with a Video Remake engine).

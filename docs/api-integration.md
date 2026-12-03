@@ -6508,7 +6508,7 @@ length, with its own cast and new music, and can change the motion itself.
 | `GET` | `/v1/video-remake/advanced` | Whether the Video Remake page shows its Advanced options (see below). Public: no sign-in needed. |
 | `POST` | `/v1/video-remake/describe-style` | Put an image's visual style into words, for a run's custom style (see A custom style below). Body `{ imageUrl, note? }`; returns `{ text, medium?, tones? }`. Free: no job, nothing charged. Signed in; 10 calls a minute per account. |
 | `POST` | `/v1/video-remake/plan-roles` | Plan a run's roles from a request in the person's own words and loose reference images (see Roles planned from the prompt below). Body `{ videoUrl, prompt, images, engine?, roles?, references?, preview?, previewStart?, portionStart?, portionSec?, clipKind?, previz? }`; returns `{ prompt, roles, references, postPrompt, removed, unresolved }`. Free: no job, nothing charged. Signed in; 6 calls a minute and 60 a day per account. |
-| `POST` | `/v1/video-remake/intent` | Check, before a run, whether the request's typed words ask for something Video Remake does (see Checking the request first below). Same body as the estimate and the run; returns `{ checked, fits, code? }`. Free: no job, nothing charged; never refuses a run. Signed in; 12 calls a minute per account. Only where the deployment has it switched on (elsewhere `checked: false`). |
+| `POST` | `/v1/video-remake/intent` | Check, before a run, whether the request's typed words ask for something Video Remake does (see Checking the request first below). Same body as the estimate and the run (plus an optional `loosePictures`); returns `{ checked, fits, code?, missing?, flex? }`. Free: no job, nothing charged; never refuses a run. Signed in; 12 calls a minute per account. Only where the deployment has it switched on (elsewhere `checked: false`). |
 | `GET` | `/v1/video-remake/art-styles` | The art styles the Video Remake page offers, each with its name and preview clip (see below). Public: no sign-in needed. |
 | `GET` | `/v1/video-remake/previews` | Before-and-after previews of what Video Remake does, each with its clips, stills, title and caption (see below). Public: no sign-in needed. |
 | `POST` | `/v1/video-remake/:jobId/side-by-side` | A finished run's original clip and its result in one video, to download (see [Side by side](#side-by-side) below). Free. Signed in; your own runs. A developer app needs `jobs:read` and a `:write` or `:execute` scope. |
@@ -6572,12 +6572,19 @@ SDK's `estimate()` answers the current id). Each
 engine's own limits apply (Pulse takes fewer images per run than the 30 Prism
 allows), and the route refuses what it cannot run.
 
+**Run defaults.** Admin → Video Remake → Run defaults sets the starting style,
+quality, and resolution for Prism and Pulse. `GET /v1/video-remake/style-choice`
+returns them in `defaults` by engine ID. Direct runs and estimates, including
+SDK and MCP calls, use these defaults for omitted fields. Prism starts in Flex
+(`"motion"`); Pulse starts in Precise. Quality defaults apply only at sizes
+where both Quality modes are offered. Pass a field explicitly to choose a
+different value, subject to the existing forced-style rules.
+
 **The size delivered.** `resolution` is the size you receive. Nodaro Prism
-and Nodaro Pulse deliver `"720p"` (the default), `"1080p"` or `"4k"`
+and Nodaro Pulse deliver `"720p"` (the usual fallback), `"1080p"` or `"4k"`
 (lower-case); their Flash choices `"720p"` (the default) or `"1080p"`. A
 deployment may offer fewer: `GET /v1/video-remake/style-choice` answers
-`resolutions`, per engine choice the sizes it offers there, smallest (the
-default) first:
+`resolutions`, per engine choice the sizes it offers there, smallest first:
 
 ```json
 {
@@ -6812,13 +6819,13 @@ same way as the engines (see the Video to Video node page). The job
 records the choice in `input_data.engine`, and a completed job's output in its
 `engine`.
 
-**Style.** `style` says how the run follows the clip: `"precise"` (the
-default when `style` is left out) follows the clip exactly; `"motion"` follows
+**Style.** `style` says how the run follows the clip: `"precise"` follows the
+clip exactly; `"motion"` follows
 the clip's movement and takes the looks of the people, pets and products from
 your images, more freely than Precise. Both keep the clip's sound and length.
 Motion may cost a different amount than Precise: the estimate (sent with the
 same `style`) shows the exact price. The job records the `style` sent in
-`input_data.style` (absent when it was left out, which is Precise). A trend
+`input_data.style` (older runs may omit it for Precise). A trend
 run ignores it: the trend decides.
 
 **A forced style.** Nodaro may fix the style of an engine for everyone as
@@ -7141,6 +7148,22 @@ run go ahead):
 | `wants-sound` | Other music, sound effects or sound. |
 | `wants-speed` | Faster, slower, reversed or looped. |
 | `wants-watermark-removal` | A watermark or logo taken off. |
+
+The codes that say the request is set up short of its own words (Video Remake
+does what they ask; Nodaro's own apps offer to fix the request before the run).
+Only where the deployment has this part of the check switched on, and only when
+the check found no other code:
+
+| `code` | The words ask for |
+|---|---|
+| `needs-pictures` | More new subjects than the request has pictures for. `missing` (`{ person?, pet?, product?, location? }`) says how many of each kind still need one, and `flex: true` that the words also ask to use the clip only for its motion (see `suggest-flex`). A subject without a picture stays as the clip shows it, unless the words describe its new look themselves. |
+| `suggest-flex` | The clip used only for its motion, with everything seen made new, on a Precise run: a Flex run (`style: "motion"`) does that better. |
+
+For `needs-pictures`, the check counts the pictured roles and the fixed
+references with pictures; send `loosePictures` (a whole number, 0–30) in the
+check's body for pictures your app will place into roles before the run (as
+`POST /v1/video-remake/plan-roles` does), so they count too. The run's own
+body takes no such field.
 
 A run that went ahead after a `fits: false` answer may say so: the run's body
 (`POST /v1/video-remake`) takes the optional
@@ -9707,8 +9730,8 @@ until `status` is `completed`, read the result from `output_data`.
 | `GET` | `/v1/voices/favorites` | Your favorite voices, newest first: `{ favorites: [{ voiceId, voiceType, name, previewUrl, createdAt }] }`. `voiceId` + `voiceType` are what `POST /v1/text-to-speech` takes as `voice` + `voiceType`; `name` / `previewUrl` are the snapshot you starred the voice with. OAuth apps need `assets:read`. |
 | `PUT` | `/v1/voices/favorites/:voiceId` | Star a voice — body `{ voiceType: "premade" \| "library" \| "custom", name, previewUrl? }` → `{ favorite }`. Idempotent (starring again refreshes the snapshot); `409 limit_reached` past 500 favorites. OAuth apps need `assets:write`. |
 | `DELETE` | `/v1/voices/favorites/:voiceId` | Unstar a voice → `{ success: true }`. Idempotent. OAuth apps need `assets:write`. |
-| `GET` | `/v1/voice-clones` | List your own voices, newest first: the designed voices you saved and the voices you cloned before cloning was retired. `{ voiceClones: [{ id, name, description, elevenlabsVoiceId, sampleAudioUrl, previewUrl, gender, accent, source, createdAt, updatedAt }], savedVoices: { enabled, upgradeRequired, limit, used } }`. `source` is `design` or `clone`. `elevenlabsVoiceId` is the voice's ID: pass it as `voice` with `voiceType: "custom"` on `/v1/text-to-speech`, as `voiceId` on `/v1/voice-changer`, or in `orderedVoices` on `/v1/voice-changer-pro`. `savedVoices` says whether a designed voice can be saved on this deployment (`enabled`), whether your account has to leave the free plan first (`upgradeRequired`), how many one account may keep (`limit`) and how many yours keeps (`used`). OAuth apps need `assets:read`. |
-| `POST` | `/v1/voice-clones/from-design` | Save the result of a Voice Design run as a voice you can use again. Body `{ jobId, name }`: `jobId` is your own completed `/v1/voice-design` job, `name` what the voice is kept under (one line, at most 100 characters). Answers the saved voice in the shape of the list above (`201`), or the voice that job was already saved as (`200`); its `elevenlabsVoiceId` is the voice's ID. Until the job is saved, the id on the job itself (`output_data.generatedVoiceId`) is a preview handle, not a voice. No credits: the run was charged. `403 paid_plan_required` on a free account where the deployment keeps saving for paying ones (Nodaro Cloud: a subscription, or an account that has bought credits), `503 plan_unavailable` when the plan could not be read just now, `409 limit_reached` when your account keeps as many saved designed voices as the deployment allows (2 by default; delete one), `409 monthly_limit_reached` when your account has saved as many times as it may in any 30 days (6 by default; deleting a voice gives no save back, and the message says from when you can save again), `410 preview_expired` when the provider no longer has the preview (run the design again), `409 preview_not_ready` while the provider is still preparing it, `404 job_not_found` / `400 not_a_voice_design_job` / `409 job_not_completed` / `409 preview_missing` for a job that cannot be saved, `403 node_not_available` where the deployment withholds Voice Design, `400 voice_not_available` under a voice lock, `503 feature_disabled` where the deployment has not switched saved voices on (`SAVED_VOICES_ENABLED`), `503 saved_voices_full` when the deployment has no room for another voice, `502 provider_error` when the speech provider could not save it. A refusal saves no voice, and gives the save back to the account's 30 days, except a `502 provider_error` after which the provider may still have made the voice. OAuth apps need `assets:write`. At most 6 requests an hour per account (`429 rate_limit_exceeded`). |
+| `GET` | `/v1/voice-clones` | List your own voices, newest first: the designed voices you saved and the voices you cloned before cloning was retired. `{ voiceClones: [{ id, name, description, elevenlabsVoiceId, sampleAudioUrl, previewUrl, gender, accent, source, createdAt, updatedAt }], savedVoices: { enabled, upgradeRequired, limit, used } }`. `source` is `design` or `clone`. `elevenlabsVoiceId` is the voice's ID: pass it as `voice` with `voiceType: "custom"` on `/v1/text-to-speech`, as `voiceId` on `/v1/voice-changer`, or in `orderedVoices` on `/v1/voice-changer-pro`. `savedVoices` says whether a designed voice can be saved on this deployment (`enabled`), whether your account needs a subscription first (`upgradeRequired`), how many one account may keep (`limit`) and how many yours keeps (`used`). OAuth apps need `assets:read`. |
+| `POST` | `/v1/voice-clones/from-design` | Save the result of a Voice Design run as a voice you can use again. Body `{ jobId, name }`: `jobId` is your own completed `/v1/voice-design` job, `name` what the voice is kept under (one line, at most 100 characters). Answers the saved voice in the shape of the list above (`201`), or the voice that job was already saved as (`200`); its `elevenlabsVoiceId` is the voice's ID. Until the job is saved, the id on the job itself (`output_data.generatedVoiceId`) is a preview handle, not a voice. No credits: the run was charged. `403 paid_plan_required` on an account with no subscription where the deployment keeps saving for accounts with one (Nodaro Cloud: a free account, or one that only bought credits, is refused), `503 plan_unavailable` when the plan could not be read just now, `409 limit_reached` when your account keeps as many saved designed voices as the deployment allows (2 by default; delete one), `409 monthly_limit_reached` when your account has saved as many times as it may in any 30 days (6 by default; deleting a voice gives no save back, and the message says from when you can save again), `410 preview_expired` when the provider no longer has the preview (run the design again), `409 preview_not_ready` while the provider is still preparing it, `404 job_not_found` / `400 not_a_voice_design_job` / `409 job_not_completed` / `409 preview_missing` for a job that cannot be saved, `403 node_not_available` where the deployment withholds Voice Design, `400 voice_not_available` under a voice lock, `503 feature_disabled` where the deployment has not switched saved voices on (`SAVED_VOICES_ENABLED`), `503 saved_voices_full` when the deployment has no room for another voice, `502 provider_error` when the speech provider could not save it. A refusal saves no voice, and gives the save back to the account's 30 days, except a `502 provider_error` after which the provider may still have made the voice. OAuth apps need `assets:write`. At most 6 requests an hour per account (`429 rate_limit_exceeded`). |
 | `POST` | `/v1/voice-clones`, `/v1/voice-clones/from-url` | **Retired** — voice cloning is no longer offered. Both answer `410` with `error.code = "voice_cloning_retired"`. (A one-off clone for a single request, never saved, is `replica` on `/v1/text-to-speech` and a `/v1/text-to-dialogue` speaker with `gemini-3-8-flash-tts`, with `consent: true`.) For a new custom voice, design one with `/v1/voice-design` and save it with `/v1/voice-clones/from-design`. |
 | `POST` | `/v1/voice-clone/consent` | The editor's consent box for a one-off voice clone: `{ sourceAudioUrl, consentAudioUrl }` → `{ userId, signature }`, a record of the signed-in user's consent for exactly those two recordings, which a workflow run accepts only from that user. Nothing is fetched, stored or charged; `403 node_not_available` where one-off clones are withheld. |
 | `PATCH` | `/v1/voice-clones/:id` | Rename one of your own voices (`{ name }`: one line, at most 100 characters). OAuth apps need `assets:write`. |

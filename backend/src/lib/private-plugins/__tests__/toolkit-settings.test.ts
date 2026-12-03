@@ -774,6 +774,26 @@ describe("tk.settings: the face mesh's layers", () => {
     }
   })
 
+  it("the Precise masking's layers only to an engine that declares them; a set a parts value names as that value", async () => {
+    h.masking = {
+      "nodaro-prism": { mode: "always", target: "face", fill: "depth", faceMesh: true, faceMeshLayers: { eyes: true, irises: true } },
+      "nodaro-pulse": { mode: "always", target: "face", fill: "depth", faceMesh: true, faceMeshLayers: { eyes: true, lips: true } },
+    }
+    try {
+      setPluginSupports({ castSwap: { ...CS, faceMesh: true, faceMeshParts: ["full", "features", "mouth"], faceMeshLayers: true } } as never)
+      const masking = await buildToolkit().settings!.nodaroMotionMasking!()
+      expect(masking!["nodaro-prism"]).toEqual({ mode: "always", target: "face", fill: "depth", faceMesh: true, faceMeshLayers: { eyes: true, irises: true } })
+      expect(masking!["nodaro-pulse"]).toEqual({ mode: "always", target: "face", fill: "depth", faceMesh: true, faceMeshParts: "features" })
+      // An engine without layers: no key (it draws the full mesh).
+      setPluginSupports({ castSwap: { ...CS, faceMesh: true, faceMeshParts: ["full", "features", "mouth"] } } as never)
+      const older = await buildToolkit().settings!.nodaroMotionMasking!()
+      expect(older!["nodaro-prism"]).toEqual({ mode: "always", target: "face", fill: "depth", faceMesh: true })
+    } finally {
+      h.masking = null
+      _resetPluginSupportsForTests()
+    }
+  })
+
   it("the routed setting's layers only to an engine that draws them", async () => {
     try {
       h.preciseStyleRoute = { faceMesh: true, faceMeshLayers: { irises: true } }

@@ -223,6 +223,37 @@ describe("Admin → Video Remake", PAGE, () => {
     await waitFor(() => expect(sentTo(`PUT ${URL}`)).toEqual([{ masking: { "nodaro-prism": { mode: "always", faceMesh: true, faceMeshParts: "mouth" } } }]))
   })
 
+  it("the Precise column offers \"Choose the layers\" and saves a set of layers; it says so while a platform cannot take them in Precise", async () => {
+    const user = userEvent.setup()
+    const layers = (env: string, platform: Record<string, boolean>): TrendEngineEnvironment => {
+      const base = meshes(env)
+      return {
+        ...base,
+        supports: { ...base.supports, castSwap: { ...base.supports.castSwap, faceMeshParts: ["full", "features", "mouth"], faceMeshLayers: true }, platform },
+      }
+    }
+    // Production's platform takes layers in the Motion setting only.
+    routes[`GET ${ENVS_URL}`] = () => ({
+      body: { data: [layers("production", { faceMeshLayers: true }), layers("staging", { faceMeshLayers: true, preciseFaceMeshLayers: true })] },
+    })
+    routes[`PUT ${URL}`] = (init) => ({
+      body: { data: { masking: JSON.parse(String(init?.body)).masking, updatedAt: "2026-12-03T12:00:00.000Z", engines: ENGINES } },
+    })
+    renderWith(<AdminNodaroMotionPage />)
+    const precise = within(await section(/Prism/)).getByRole("group", { name: /Prism Precise$/ })
+    await user.click(within(precise).getByRole("combobox", { name: "Mode" }))
+    await user.click(screen.getByRole("option", { name: "Always" }))
+    await user.click(await within(precise).findByRole("checkbox", { name: "Face mesh" }))
+    await user.click(within(precise).getByRole("combobox", { name: "Face mesh lines" }))
+    await user.click(screen.getByRole("option", { name: "Choose the layers" }))
+    await user.click(within(precise).getByRole("switch", { name: /Irises/ }))
+    expect(within(precise).getByText(/production cannot draw these layers yet/)).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() =>
+      expect(sentTo(`PUT ${URL}`)).toEqual([{ masking: { "nodaro-prism": { mode: "always", faceMesh: true, faceMeshLayers: { wireframe: true, eyes: true, lips: true, irises: true } } } }]),
+    )
+  })
+
   it("the Precise column offers the fill None and a depth fill's blur once every environment's engine draws them, and saves them", async () => {
     const user = userEvent.setup()
     const draws = (env: string): TrendEngineEnvironment => {
