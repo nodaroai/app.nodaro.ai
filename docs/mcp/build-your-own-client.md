@@ -28,13 +28,34 @@ restarts), and simply reopen it. A `GET` without `text/event-stream` in its
 
 ## Allowlist gate
 
-By default, dynamic registration only accepts known client names. The default
-allowlist is: Claude, Claude Code, Cursor, Cline, Continue, Goose, ChatGPT,
-OpenAI, Lovable, Gemini, Gemini CLI, Codex, MCP Inspector, mcp-inspector. The
-operator controls this via two env vars: `MCP_DCR_ALLOWLIST` (comma-separated
-client names) and `MCP_DYNAMIC_REGISTRATION` (`allowlist` — the default — / `open`
-to accept any client / `off` to disable DCR entirely). To let any client register
-on a hosted instance, set `MCP_DYNAMIC_REGISTRATION=open` in the backend env.
+By default any client may register (`MCP_DYNAMIC_REGISTRATION=open`): the
+consent screen is the gate, and at most 5 registrations per (`client_name` +
+`redirect_uris`) may sit unused within 24 hours. An operator can accept only
+known client names instead (`MCP_DYNAMIC_REGISTRATION=allowlist`, the names in
+`MCP_DCR_ALLOWLIST`; unset, the MCP clients the app names plus OpenAI, Gemini,
+Gemini CLI and MCP Inspector), or turn dynamic registration off (`off`).
+
+The name your client registers with (`client_name`) is the name its
+conversations are listed under in MCP Conversations, so register under your
+product's name.
+
+## Connecting with a personal API token {#personal-api-token}
+
+A client that cannot run the OAuth flow connects with a personal API token
+instead: create one in **Settings → API Tokens**, named after the client, and
+send it on every request to the MCP endpoint as `Authorization: Bearer ndr_…`.
+
+- The session gets every tool an OAuth client can be granted, except the
+  workspace tools (`list_workspaces`, `select_workspace`).
+- A token limited to specific workflows cannot be used for MCP: the endpoint
+  answers `403 forbidden`. A token bound to a workspace (organizations) gets
+  only the tools that need no scope, as before.
+- Its conversations are listed under the token's name in MCP Conversations.
+- The token is the account's own key: keep it secret, and delete it in
+  **Settings → API Tokens** when the client no longer needs it.
+
+Prefer OAuth where the client supports it: the user approves each client on
+the consent screen and can disconnect it from Connected Apps.
 
 A deployment that lists its MCP clients (`MCP_ALLOWED_CLIENT_IDS`) accepts
 no self-registered client at all: registration answers `403 dcr_disabled`, and

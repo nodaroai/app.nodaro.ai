@@ -8364,13 +8364,17 @@ export interface HeygenAvatar {
   status?: "processing" | "failed"
 }
 
-/** A single voice from /v2/voices. */
+/** A single voice from HeyGen's public voice library (the server reads
+ *  GET /v3/models/audio/voices; /v2/voices was retired). */
 export interface HeygenVoice {
   voiceId: string
   name: string
+  /** English display name of the language ("English"); "" when unknown. */
   language: string
   gender: string
   previewAudio: string
+  /** HeyGen's v3 voice list no longer reports these three; a current server
+   *  sends them as false. */
   supportPause: boolean
   emotionSupport: boolean
   supportLocale: boolean

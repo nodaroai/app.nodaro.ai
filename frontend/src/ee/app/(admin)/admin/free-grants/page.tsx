@@ -7,9 +7,12 @@ import { GRANT_LIST_TABS, type GrantListState } from "@/ee/components/admin/free
 
 /**
  * Free-grant review. Two surfaces, each owning its own query:
- *  - the accounts in one grant state — withheld (who was refused, why,
- *    restore), given (take back), taken back (restore exactly), and
+ *  - the accounts in one grant state — withheld (who was refused, why, give),
+ *    given (take back), taken back (restore exactly), and
  *  - the signup-signal clusters (who shares a machine, browser or network).
+ *
+ * Wide on purpose: the table carries the account, the rules that fired and
+ * up to two action buttons per row, and a narrow page clipped the buttons.
  */
 export default function AdminFreeGrantsPage() {
   const [state, setState] = useState<GrantListState>("withheld")
@@ -17,8 +20,8 @@ export default function AdminFreeGrantsPage() {
   if (!hasAdmin()) return null
 
   return (
-    <div className="p-6 max-w-6xl mx-auto">
-      <div className="flex items-center justify-between mb-6">
+    <div className="mx-auto w-full max-w-screen-2xl p-6">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-bold">Free Grants</h1>
         <p className="text-sm text-muted-foreground">
           Free signup credits: withheld by the abuse check, given, or taken back by an admin.

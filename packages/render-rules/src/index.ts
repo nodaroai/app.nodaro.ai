@@ -1211,3 +1211,5 @@ export { SCENE3D_BRIEF_MAX_CHARS, SCENE3D_PARTS_DETACHED_CODE, SCENE3D_SHOT_WITH
 export { ROUTABLE_VIDEO_MODELS, ROUTED_PRICE_HEADS, isRoutablePriceId, isRoutableVideoModel, routeIgnoresSeed, routedOnlyByPolicy, routedPriceHeadOf, routedRunBillsReferenceVideoSeconds, type RoutedPriceKind } from "./video-routes"
 // Read Collection's text, derived from its stored records by every reader of its job (the route stores no digest).
 export { COLLECTION_READ_TYPE, collectionReadOutputText, withCollectionReadJobText, withCollectionReadText } from "./collection-read-output"
+// The MCP clients Nodaro names and how each is recognised (the one table the MCP Conversations list, its source filter and the editor's labels read).
+export { MCP_ANONYMOUS_CONNECTION_NAMES, MCP_API_KEY_CONNECTION_NAME, MCP_CLIENT_PRODUCTS, MCP_UNKNOWN_APP_CONNECTION_NAME, mcpClientProductById, mcpClientSource, type McpClientProduct, type McpClientSignals, type McpClientSource } from "./mcp-client-products"

@@ -182,8 +182,15 @@ export async function adminFreeGrantRoutes(app: FastifyInstance) {
           error: { code: "not_withheld", message: `Account is '${result.state}', nothing to restore` },
         })
       }
-      req.log.info({ userId: parsed.data.userId, adminId: req.userId }, "free grant restored by admin")
-      return { data: { userId: parsed.data.userId, state: result.state } }
+      // Giving a withheld grant moves money exactly like restoring a taken-back
+      // one, so it leaves the same audit row (`from` tells the two apart).
+      await recordAdminAction(req, "free_grant_restore", parsed.data.userId, {
+        credits: result.credits,
+        state: result.state,
+        from: "withheld",
+      })
+      req.log.info({ userId: parsed.data.userId, adminId: req.userId, credits: result.credits }, "free grant restored by admin")
+      return { data: { userId: parsed.data.userId, state: result.state, credits: result.credits } }
     } catch (err) {
       return sendInternalError(reply, req, err, "Failed to restore the free grant")
     }

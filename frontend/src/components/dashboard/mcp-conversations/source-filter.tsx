@@ -1,4 +1,5 @@
 import { ChevronDown } from "lucide-react"
+import { MCP_CLIENT_PRODUCTS } from "@nodaro/render-rules"
 import type { McpConversationList } from "@nodaro/sdk/workflows"
 import { Button } from "@/components/ui/button"
 import {
@@ -14,14 +15,15 @@ import { formatNumber } from "@/lib/i18n/format"
 
 type Source = McpConversationList["sources"][number]
 
-/** The MCP clients always offered, greyed out when the month has none of theirs. */
-const KNOWN_SOURCES: ReadonlyArray<{ readonly client: string; readonly label: string }> = [
-  { client: "claude", label: "Claude" },
-  { client: "claude-code", label: "Claude Code" },
-  { client: "chatgpt", label: "ChatGPT" },
-  { client: "codex", label: "Codex" },
-  { client: "cursor", label: "Cursor" },
-]
+/**
+ * The MCP clients always offered, greyed out when the month has none of
+ * theirs: every client the MCP client table names (the one the server labels
+ * conversations with), in its order.
+ */
+const KNOWN_SOURCES: ReadonlyArray<{ readonly client: string; readonly label: string }> = MCP_CLIENT_PRODUCTS.map((product) => ({
+  client: product.id,
+  label: product.label,
+}))
 
 interface SourceFilterProps {
   readonly sources: readonly Source[]

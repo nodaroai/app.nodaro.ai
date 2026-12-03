@@ -24,23 +24,33 @@ const nodeFor = (route: string, body: unknown) => flowNodeFor(route, body, TOOL[
 describe("conversationIdentityFromHeaders (what the 2026-10-24 measurement found)", () => {
   it("ChatGPT: x-openai-session is the chat", () => {
     expect(conversationIdentityFromHeaders({ "user-agent": "openai-mcp/1.0.0", "x-openai-session": "v1/abc" }, "ChatGPT"))
-      .toEqual({ client: "chatgpt", key: "v1/abc" })
+      .toEqual({ client: "chatgpt", key: "v1/abc", userAgent: "openai-mcp/1.0.0" })
   })
 
   it("Claude Code: the echoed mcp-session-id is the chat", () => {
     expect(conversationIdentityFromHeaders({ "user-agent": "Claude-User", "x-anthropic-client": "ClaudeCode", "mcp-session-id": "s-1" }, "Claude Code"))
-      .toEqual({ client: "claude-code", key: "s-1" })
+      .toEqual({ client: "claude-code", key: "s-1", userAgent: "Claude-User" })
     expect(conversationIdentityFromHeaders({ "user-agent": "claude-code/2.1.309 (cli)", "mcp-session-id": "s-2" }, "x"))
-      .toEqual({ client: "claude-code", key: "s-2" })
+      .toEqual({ client: "claude-code", key: "s-2", userAgent: "claude-code/2.1.309 (cli)" })
   })
 
   it("Claude.ai: its mcp-session-id spans chats, so there is no key (time gap)", () => {
     expect(conversationIdentityFromHeaders({ "user-agent": "Claude-User", "x-anthropic-client": "ClaudeAI", "mcp-session-id": "same-for-all" }, "Claude"))
-      .toEqual({ client: "claude", key: null })
+      .toEqual({ client: "claude", key: null, userAgent: "Claude-User" })
   })
 
   it("anything else has no key", () => {
-    expect(conversationIdentityFromHeaders({ "user-agent": "Cursor/1.0", "mcp-session-id": "c" }, "Cursor")).toEqual({ client: "other", key: null })
+    expect(conversationIdentityFromHeaders({ "user-agent": "Cursor/1.0", "mcp-session-id": "c" }, "Cursor")).toEqual({ client: "other", key: null, userAgent: "Cursor/1.0" })
+  })
+
+  it("carries what names the client, and never lets it pick the conversation", () => {
+    const agent = { name: "cursor-vscode", version: "1.0.0" }
+    expect(conversationIdentityFromHeaders({ "user-agent": "Cursor/1.0.0", "mcp-session-id": "c" }, "Cursor", agent))
+      .toEqual({ client: "other", key: null, agent, userAgent: "Cursor/1.0.0" })
+    expect(conversationIdentityFromHeaders({ "user-agent": "claude-code/2.1.335 (cli)", "mcp-session-id": "s-3" }, "x", { name: "claude-code" }))
+      .toEqual({ client: "claude-code", key: "s-3", agent: { name: "claude-code" }, userAgent: "claude-code/2.1.335 (cli)" })
+    expect(conversationIdentityFromHeaders({}, "x")).toEqual({ client: "other", key: null })
+    expect(conversationIdentityFromHeaders({ "user-agent": "u".repeat(500) }, "x").userAgent).toHaveLength(200)
   })
 })
 

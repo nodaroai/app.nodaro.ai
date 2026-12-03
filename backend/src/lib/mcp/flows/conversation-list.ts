@@ -4,6 +4,7 @@ import { creditsChargedOf, runCreditsFor } from "../../job-credit-status.js"
 import { resolveCanvasResultIds } from "../../canvas-result-ids.js"
 import { KIND_OF_OUTPUT, outputKeyOfStep } from "./mappers/kit.js"
 import { CONVERSATION_IDLE_GAP_MS, monthKey, type McpConversationSettings } from "./conversation-store.js"
+import { mcpClientSource } from "@nodaro/render-rules"
 
 /**
  * The MCP Conversations screen's read: one month's conversations of the
@@ -58,20 +59,31 @@ export interface ConversationListing {
   readonly data: readonly ConversationSummary[]
 }
 
-const PRODUCT_LABEL: Record<string, string> = {
-  claude: "Claude",
-  "claude-code": "Claude Code",
-  chatgpt: "ChatGPT",
+/** What a conversation kept of its client besides `client` and `clientName` (conversation-store.ts). */
+export interface ClientSignals {
+  readonly agentName?: string | null
+  readonly agentTitle?: string | null
+  readonly userAgent?: string | null
 }
 
-/** The source a conversation is listed under: the product, never the connection's own name. */
-export function sourceOf(client: string | null | undefined, clientName: string | null | undefined): { client: string; label: string } {
-  if (client && PRODUCT_LABEL[client]) return { client, label: PRODUCT_LABEL[client] }
-  const base = (clientName ?? "").replace(/\s*\([^)]*\)\s*$/, "").trim()
-  if (!base) return { client: "other", label: "MCP" }
-  const known = Object.entries(PRODUCT_LABEL).find(([, label]) => label.toLowerCase() === base.toLowerCase())
-  if (known) return { client: known[0], label: known[1] }
-  return { client: base.toLowerCase(), label: base }
+/**
+ * The source a conversation is listed under: its product when the MCP client
+ * table knows the client (`mcpClientSource`, @nodaro/render-rules), else the
+ * client's own name, never another product's.
+ */
+export function sourceOf(
+  client: string | null | undefined,
+  clientName: string | null | undefined,
+  signals: ClientSignals = {},
+): { client: string; label: string } {
+  const source = mcpClientSource({
+    client,
+    clientName,
+    agentName: signals.agentName,
+    agentTitle: signals.agentTitle,
+    userAgent: signals.userAgent,
+  })
+  return { client: source.id, label: source.label }
 }
 
 /** The media kind of a step's result. */
@@ -122,7 +134,11 @@ export function summarize(row: ConversationRow, now: Date, credits: number | nul
     const kind = kindOf(step)
     if (kind) counts[kind] += 1
   }
-  const source = sourceOf(conv?.client, conv?.clientName)
+  const source = sourceOf(conv?.client, conv?.clientName, {
+    agentName: conv?.agent?.name,
+    agentTitle: conv?.agent?.title,
+    userAgent: conv?.userAgent,
+  })
   const lastActivityAt = conv?.lastActivityAt ?? row.updated_at
   const latest = latestResult(steps)
   return {
@@ -215,12 +231,23 @@ export function isMonth(value: unknown): value is string {
   return typeof value === "string" && MONTH.test(value)
 }
 
-interface ChildRow {
+interface ChildRow extends ClientSignals {
   readonly id: string
   readonly parent_workflow_id: string
   readonly client: string | null
   readonly clientName: string | null
 }
+
+/** The columns a conversation is listed by: who it is from, and nothing heavier. */
+const CHILD_COLUMNS = [
+  "id",
+  "parent_workflow_id",
+  "client:settings->mcpConversation->>client",
+  "clientName:settings->mcpConversation->>clientName",
+  "agentName:settings->mcpConversation->agent->>name",
+  "agentTitle:settings->mcpConversation->agent->>title",
+  "userAgent:settings->mcpConversation->>userAgent",
+].join(", ")
 
 /** Every conversation of these hubs (a page at a time: a busy account has thousands). */
 async function childrenOf(userId: string, hubIds: readonly string[]): Promise<ChildRow[]> {
@@ -229,13 +256,14 @@ async function childrenOf(userId: string, hubIds: readonly string[]): Promise<Ch
     for (let from = 0; ; from += PAGE) {
       const { data, error } = await supabase
         .from("workflows")
-        .select("id, parent_workflow_id, client:settings->mcpConversation->>client, clientName:settings->mcpConversation->>clientName")
+        .select(CHILD_COLUMNS)
         .eq("user_id", userId)
         .in("parent_workflow_id", ids)
         .order("id", { ascending: true })
         .range(from, from + PAGE - 1)
       if (error) fail("the conversations read", error)
-      const page = (data ?? []) as ChildRow[]
+      // The JSON-path columns are beyond what the client's select-string types read.
+      const page = (data ?? []) as unknown as ChildRow[]
       all.push(...page)
       if (page.length < PAGE) break
     }
@@ -277,7 +305,7 @@ export async function listMcpConversations(
   const inMonth = children.filter((c) => hubMonth.get(c.parent_workflow_id) === month)
   const sources = new Map<string, { label: string; conversations: number; connections: Map<string, number> }>()
   for (const child of inMonth) {
-    const source = sourceOf(child.client, child.clientName)
+    const source = sourceOf(child.client, child.clientName, child)
     const entry = sources.get(source.client) ?? { label: source.label, conversations: 0, connections: new Map<string, number>() }
     entry.conversations += 1
     const connection = child.clientName ?? source.label
@@ -286,7 +314,7 @@ export async function listMcpConversations(
   }
 
   const wanted = opts.sources && opts.sources.length > 0 ? new Set(opts.sources) : null
-  const ids = inMonth.filter((c) => !wanted || wanted.has(sourceOf(c.client, c.clientName).client)).map((c) => c.id)
+  const ids = inMonth.filter((c) => !wanted || wanted.has(sourceOf(c.client, c.clientName, c).client)).map((c) => c.id)
   const rows: ConversationRow[] = []
   for (const batch of batches(ids)) {
     const { data, error } = await supabase

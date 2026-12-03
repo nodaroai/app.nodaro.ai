@@ -27,13 +27,20 @@ export interface HeygenAvatar {
   status?: "processing" | "failed"
 }
 
-/** A single voice from /v2/voices. */
+/**
+ * A single voice from HeyGen's public voice library
+ * (GET /v3/models/audio/voices?type=public — /v2/voices was retired).
+ */
 export interface HeygenVoice {
   voiceId: string
   name: string
+  /** English display name of the voice's language ("English", "Spanish"); "" when unknown. */
   language: string
   gender: string
+  /** Preview clip URL (MP3 or WAV); "" when the voice has none. */
   previewAudio: string
+  /** The v3 voice list no longer reports the three flags below; they stay
+   *  `false` so the shape the editor reads (badges) does not change. */
   supportPause: boolean
   emotionSupport: boolean
   supportLocale: boolean
@@ -75,33 +82,35 @@ export interface RawAvatarsLooksResponse {
   has_more?: boolean
 }
 
-/** Single voice from /v2/voices response `voices` array. */
+/** Single voice from the GET /v3/models/audio/voices response `data` array. */
 export interface RawHeygenVoice {
   voice_id: string
   name: string
-  language: string
-  gender: string
-  /** Preview audio URL. Note: field is `preview_audio`, NOT `preview_audio_url`. */
-  preview_audio: string
-  support_pause: boolean
-  emotion_support: boolean
-  support_interactive_avatar?: boolean
-  support_locale?: boolean
+  /** Primary language as a CODE ("en", "es") — not a display name; null when unknown. */
+  language?: string | null
+  /** "male" | "female"; null or absent when unknown. */
+  gender?: string | null
+  /** Preview clip URL (WAV or MP3). Note: v3 calls it `preview_audio_url`
+   *  (v2 called it `preview_audio`); null until the voice is ACTIVE. */
+  preview_audio_url?: string | null
+  /** "ACTIVE" | "PENDING" | "FAILED" — only an ACTIVE voice can speak. */
+  status?: string
+  /** "instant" | "professional" — how the voice was made. */
+  mode?: string
+  /** Native locale as BCP 47 ("en-GB"); describes the voice, not a synthesis setting. */
+  locale?: string | null
+  tags?: string[] | null
+  /** Unix seconds. */
+  created_at?: number
 }
 
-/** GET /v2/voices response shape. */
+/** GET /v3/models/audio/voices response shape. */
 export interface RawVoicesResponse {
-  code: number
-  message: string
-  data: {
-    voices: RawHeygenVoice[]
-  }
-  /** Cursor for the next page (present when there are more results). */
-  token?: string
-  /** Alternative cursor field name used by some HeyGen endpoints. */
-  next_token?: string
-  /** Explicit pagination flag. When false or absent, no more pages. */
+  data: RawHeygenVoice[]
+  /** Whether more pages exist. */
   has_more?: boolean
+  /** Cursor for the next page — sent back as `token` with the same `type` and `limit`. */
+  next_token?: string | null
 }
 
 /** POST /v3/videos response data when successful. */

@@ -132,7 +132,7 @@ describe("on a deployment with a single payer, no transition moves a free credit
 
     const out = await activateSignupGrant(USER, "Free signup grant (restored by admin)")
 
-    expect(out).toEqual({ activated: false, state: "withheld" })
+    expect(out).toEqual({ activated: false, state: "withheld", credits: 0 })
     expect(tablesTouched()).toEqual(["profiles"])
     expect(mockRpc).not.toHaveBeenCalled()
     expect(mockLogTransaction).not.toHaveBeenCalled()
@@ -178,7 +178,7 @@ describe("with no payer, the same calls take their previous path", () => {
 
     const out = await activateSignupGrant(USER, "Free signup grant")
 
-    expect(out).toEqual({ activated: true, state: "granted" })
+    expect(out).toEqual({ activated: true, state: "granted", credits: TIER_CREDITS.free })
     expect(mockRpc).toHaveBeenCalledWith("activate_signup_grant", { p_user_id: USER, p_grant_amount: TIER_CREDITS.free })
   })
 

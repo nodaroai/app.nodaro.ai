@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 
 const h = vi.hoisted(() => ({ getAuthHeaders: vi.fn(async () => ({ Authorization: "Bearer t" })) }))
 vi.mock("@/lib/api", () => ({ getAuthHeaders: h.getAuthHeaders }))
@@ -57,14 +58,27 @@ const fetchMock = vi.fn((...call: [url: string, init?: RequestInit]) => {
   if (kind === "clusters") return ok(clustersBody)
   if (kind === "related") return ok(relatedBody)
   if (kind === "withheld") return ok(withheldBody)
-  if (!holdActivate) return ok({})
+  if (!holdActivate) return ok(GIVEN)
   return new Promise<Response>((resolve) => {
     releaseActivate = () =>
-      resolve({ ok: true, status: 200, json: async () => ({}) } as unknown as Response)
+      resolve({ ok: true, status: 200, json: async () => GIVEN } as unknown as Response)
   })
 })
 
+/** What `/activate` answers for a withheld account: the credits it added. */
+const GIVEN = { data: { userId: U1, state: "granted", credits: 300 } }
+
 const urls = () => fetchMock.mock.calls.map((c) => c[0] as string)
+
+/** Every row's actions are the shared FreeGrantActions, which use react-query. */
+function renderPage() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  return render(
+    <QueryClientProvider client={qc}>
+      <AdminFreeGrantsPage />
+    </QueryClientProvider>,
+  )
+}
 
 /** A device-axis page whose one cluster is CAPPED: 30 accounts, 2 ids back. */
 function deviceClusters() {
@@ -179,14 +193,14 @@ describe("AdminFreeGrantsPage", () => {
   })
 
   it("still renders the withheld table with humanised reasons", async () => {
-    render(<AdminFreeGrantsPage />)
+    renderPage()
     expect(await screen.findByText("withheld@x.test")).toBeInTheDocument()
     expect(screen.getByText("Same device + network as another account")).toBeInTheDocument()
   })
 
   it("loads related accounts lazily, inline, and only once", async () => {
     const user = userEvent.setup()
-    render(<AdminFreeGrantsPage />)
+    renderPage()
     await screen.findByText("withheld@x.test")
 
     await user.click(screen.getByRole("button", { name: "Related" }))
@@ -206,7 +220,7 @@ describe("AdminFreeGrantsPage", () => {
   })
 
   it("loads the device axis on mount", async () => {
-    render(<AdminFreeGrantsPage />)
+    renderPage()
     await waitFor(() => {
       expect(urls()).toContain("/v1/admin/free-grants/clusters?axis=device&limit=50&offset=0")
     })
@@ -215,7 +229,7 @@ describe("AdminFreeGrantsPage", () => {
 
   it("refetches when the axis changes", async () => {
     const user = userEvent.setup()
-    render(<AdminFreeGrantsPage />)
+    renderPage()
     await screen.findByText("cluster-device@x.test")
 
     clustersBody = ipClusters()
@@ -230,25 +244,25 @@ describe("AdminFreeGrantsPage", () => {
 
   it("says so when the RPC is not in the database yet", async () => {
     clustersBody = { data: [], total: 0, axis: "device", unavailable: true }
-    render(<AdminFreeGrantsPage />)
+    renderPage()
     expect(
       await screen.findByText("Not available until the next production release."),
     ).toBeInTheDocument()
   })
 
   it("always shows the coverage caveat", async () => {
-    render(<AdminFreeGrantsPage />)
+    renderPage()
     expect(screen.getByText(/only captured on app\.nodaro\.ai/)).toBeInTheDocument()
   })
 
   it("admits when a cluster is capped", async () => {
-    render(<AdminFreeGrantsPage />)
+    renderPage()
     expect(await screen.findByText("+28 more")).toBeInTheDocument()
   })
 
   it("paints the empty state, not a forever spinner, when the clusters fetch fails", async () => {
     failures.add("clusters")
-    render(<AdminFreeGrantsPage />)
+    renderPage()
     expect(await screen.findByText("No shared signals on this axis.")).toBeInTheDocument()
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("boom"))
     await screen.findByText("withheld@x.test")
@@ -257,7 +271,7 @@ describe("AdminFreeGrantsPage", () => {
 
   it("paints the empty state, not a forever spinner, when the withheld fetch fails", async () => {
     failures.add("withheld")
-    render(<AdminFreeGrantsPage />)
+    renderPage()
     expect(await screen.findByText("Nothing withheld.")).toBeInTheDocument()
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("boom"))
     await screen.findByText("cluster-device@x.test")
@@ -267,7 +281,7 @@ describe("AdminFreeGrantsPage", () => {
   it("collapses a stranded row when the related fetch fails, and retries on the next toggle", async () => {
     const user = userEvent.setup()
     failures.add("related")
-    render(<AdminFreeGrantsPage />)
+    renderPage()
     await screen.findByText("withheld@x.test")
     await screen.findByText("cluster-device@x.test")
 
@@ -282,14 +296,20 @@ describe("AdminFreeGrantsPage", () => {
     expect(urls().filter((u) => u.endsWith("/related")).length).toBe(2)
   })
 
-  it("restores a grant, blocks a double submit, and reloads the list", async () => {
+  it("gives a withheld grant after a confirm, blocks a double submit, and reloads the list", async () => {
     const user = userEvent.setup()
     holdActivate = true
-    render(<AdminFreeGrantsPage />)
+    renderPage()
     await screen.findByText("withheld@x.test")
 
-    const button = screen.getByRole("button", { name: "Restore grant" })
+    // The same actions as the user page: Give, and Take back.
+    const button = screen.getByRole("button", { name: "Give free credits" })
+    expect(screen.getByRole("button", { name: "Take back free credits" })).toBeEnabled()
     await user.click(button)
+    // Nothing moves until the admin confirms.
+    expect(urls().some((u) => u.endsWith("/activate"))).toBe(false)
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Give" }))
+
     await waitFor(() => expect(urls().some((u) => u.endsWith("/activate"))).toBe(true))
     expect(button).toBeDisabled()
 
@@ -298,10 +318,8 @@ describe("AdminFreeGrantsPage", () => {
     expect((call[1] as RequestInit).method).toBe("POST")
 
     releaseActivate!()
-    await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith("Grant restored for withheld@x.test"),
-    )
-    // Restore mints credits, so the balance on screen has to be re-read.
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(`Gave ${(300).toLocaleString()} free credits`))
+    // Giving mints credits, so the balance on screen has to be re-read.
     await waitFor(() =>
       expect(urls().filter((u) => u.startsWith("/v1/admin/free-grants?")).length).toBe(2),
     )
@@ -310,7 +328,7 @@ describe("AdminFreeGrantsPage", () => {
   it("pages the withheld list", async () => {
     const user = userEvent.setup()
     withheldBody = { ...(withheldBody as object), total: 120 }
-    render(<AdminFreeGrantsPage />)
+    renderPage()
     await screen.findByText("withheld@x.test")
 
     await user.click(screen.getByRole("button", { name: "Next" }))

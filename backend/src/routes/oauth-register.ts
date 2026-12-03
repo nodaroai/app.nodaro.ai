@@ -8,6 +8,40 @@ import { ALL_SCOPES } from "../lib/scopes.js"
 import { hashSecret } from "./developer-apps.js"
 import { sendInternalError } from "../lib/http-errors.js"
 import { registrationClosedByClientList } from "../lib/mcp-listed-clients.js"
+import { MCP_CLIENT_PRODUCTS } from "@nodaro/render-rules"
+
+/**
+ * What `MCP_DYNAMIC_REGISTRATION=allowlist` admits when the operator lists no
+ * names (`MCP_DCR_ALLOWLIST` unset): every client the MCP client table names,
+ * and the names the list held before the table, so no client it admitted then
+ * is refused now. The default mode is `open`, which admits any name.
+ */
+export const DEFAULT_DCR_ALLOWLIST: readonly string[] = [
+  ...new Set([
+    ...MCP_CLIENT_PRODUCTS.flatMap((product) => product.clientNames),
+    "OpenAI",
+    "Gemini",
+    "Gemini CLI",
+    "MCP Inspector",
+    "mcp-inspector",
+  ]),
+]
+
+/** A name as the allowlist compares it: whole, case-insensitive, a trailing "(…)" dropped. */
+function allowlistKey(name: string): string {
+  return name.replace(/\s*\([^)]*\)\s*$/, "").trim().toLowerCase()
+}
+
+/**
+ * Whether allowlist mode admits this `client_name`. Claude Code registers as
+ * "Claude Code (<the server's name>)", so the name is compared without its
+ * trailing "(…)": an exact compare refused it whenever the mode was on.
+ */
+export function onDcrAllowlist(clientName: string, listed: readonly string[]): boolean {
+  const allowed = listed.length > 0 ? listed : DEFAULT_DCR_ALLOWLIST
+  const key = allowlistKey(clientName)
+  return key.length > 0 && allowed.some((name) => allowlistKey(name) === key)
+}
 
 const SECRET_TTL_DAYS = 90
 const CLIENT_ID_PREFIX = "ndr_dcr_"
@@ -188,10 +222,10 @@ export async function registerOauthRegister(app: FastifyInstance): Promise<void>
           },
         })
       }
-      // Allowlist gate (operator-controlled set of acceptable client_names).
+      // Allowlist gate (operator-controlled set of acceptable client_names),
+      // when the operator chose it: the default mode, `open`, has none.
       if (!isCommunityInstance && config.MCP_DYNAMIC_REGISTRATION === "allowlist") {
-        const allowed = config.MCP_DCR_ALLOWLIST_PARSED
-        if (!allowed.includes(meta.client_name)) {
+        if (!onDcrAllowlist(meta.client_name, config.MCP_DCR_ALLOWLIST_PARSED)) {
           return reply.status(403).send({
             error: {
               code: "client_not_allowed",

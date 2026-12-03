@@ -205,12 +205,13 @@ register itself and receive a `client_id` (format `ndr_dcr_<32hex>`) plus
 a `client_secret`. The endpoint is **rate-limited to 10 requests/minute
 per IP**.
 
-DCR is governed by the `MCP_DYNAMIC_REGISTRATION` operator setting:
+DCR is governed by the `MCP_DYNAMIC_REGISTRATION` operator setting (its
+default was `allowlist` until 2026-12-03):
 
 | Mode | Behaviour |
 |------|-----------|
-| `allowlist` (default) | Only `client_name`s on `MCP_DCR_ALLOWLIST` may register; others get 403 `client_not_allowed`. |
-| `open` | Any client may register, but there's a cap of **5 unconsumed registrations per (`client_name` + `redirect_uris`)** within a 24h window (429 `too_many_open_registrations` once exceeded). |
+| `open` (default) | Any client may register, but there's a cap of **5 unconsumed registrations per (`client_name` + `redirect_uris`)** within a 24h window (429 `too_many_open_registrations` once exceeded). Registering grants nothing: the user's consent does. |
+| `allowlist` | Only `client_name`s on `MCP_DCR_ALLOWLIST` may register; others get 403 `client_not_allowed`. A name is compared whole and case-insensitively, without a trailing "(…)": `Claude Code (nodaro)` is `Claude Code`. With the list unset, the names are those of the MCP clients the app names, plus OpenAI, Gemini, Gemini CLI and MCP Inspector. |
 | `off` | DCR is disabled entirely (403 `dcr_disabled`); operators hand out a static `client_id`/`client_secret` instead. |
 
 A deployment that lists its MCP clients (`MCP_ALLOWED_CLIENT_IDS`, see

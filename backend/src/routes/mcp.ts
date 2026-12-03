@@ -4,11 +4,13 @@ import { mcpServerForRequest } from "../lib/mcp/tools-built-once.js"
 import { handleMcpRequest } from "../lib/mcp/fastify-adapter.js"
 import { answerMcpGet, registerMcpGetStreams } from "../lib/mcp/get-stream.js"
 import { conversationIdentityFromHeaders } from "../lib/mcp/flows/conversation-key.js"
+import { agentOfRequest, apiKeyConnectionName } from "../lib/mcp/client-agent.js"
+import { mcpSessionScopes } from "../lib/mcp/session-scopes.js"
+import { MCP_UNKNOWN_APP_CONNECTION_NAME } from "@nodaro/render-rules"
 import { config, mcpToolsBuiltOnce } from "../lib/config.js"
 import { mcpLaneAddresses, mcpServedPath, type McpLane, type McpLaneAddresses } from "../lib/mcp-lane-addresses.js"
 import { surfaceMcpPath } from "../lib/surface-profile.js"
 import { admitMcpCaller } from "../lib/mcp-listed-clients.js"
-import type { Scope } from "../lib/scopes.js"
 
 /**
  * Mount the MCP server at `POST/GET /mcp` behind the `MCP_ENABLED` flag — or,
@@ -133,10 +135,19 @@ function mcpHandler(app: FastifyInstance, lane: McpLane) {
     // Nothing is ever sent on a GET stream here: answered without a server.
     if (req.method === "GET") return answerMcpGet(app, req, reply)
 
-    const scopes = (req.appAuthorization?.scopes ?? []) as Scope[]
+    // Which tools the client sees: an app token's grant, or a personal key's
+    // full set (lib/mcp/session-scopes.ts).
+    const scopes = mcpSessionScopes(req)
+    // What the client calls itself (its `initialize`, carried on the session
+    // id it echoes): kept with the conversation, for its label.
+    const agent = agentOfRequest(req.headers, req.body)
+    // The connection's name: the one its app registered with over OAuth, or
+    // the one the account gave the personal key it connects with.
     const clientName = req.appAuthorization
       ? await resolveClientName(req.appAuthorization.appId)
-      : "Nodaro Web"
+      : req.authKind === "api_token"
+        ? apiKeyConnectionName(req.apiToken?.name)
+        : "Nodaro Web"
 
     // NO `firstParty` HERE, and never one. That flag marks a session the
     // server built for a browser (JWT) user in-process, and this is the public
@@ -151,7 +162,10 @@ function mcpHandler(app: FastifyInstance, lane: McpLane) {
       clientName,
       fastify: app,
       // Which chat this call belongs to, so it lands in that conversation's flow.
-      conversation: conversationIdentityFromHeaders(req.headers, clientName),
+      // Only an OAuth app's name says which client this is: a personal key's
+      // name is the account's own words ("Claude + n8n" used from another
+      // client), so it never decides the conversation's client family.
+      conversation: conversationIdentityFromHeaders(req.headers, req.appAuthorization ? clientName : "", agent),
       // Every address the session's tools hand out (upload links, the upload
       // widget's connect-src, editor / gallery links), for the host this
       // request came in on.
@@ -186,7 +200,7 @@ async function resolveClientName(appId: string): Promise<string> {
     .select("name")
     .eq("id", appId)
     .maybeSingle()
-  const name = (data?.name as string) || "Unknown MCP client"
+  const name = (data?.name as string) || MCP_UNKNOWN_APP_CONNECTION_NAME
   clientNameCache.set(appId, { name, expires: Date.now() + CLIENT_NAME_TTL_MS })
   return name
 }

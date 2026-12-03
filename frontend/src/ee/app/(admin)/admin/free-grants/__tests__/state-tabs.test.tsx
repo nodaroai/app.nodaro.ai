@@ -2,11 +2,10 @@
  * The Free Grants page's state tabs: Withheld / Given / Taken back.
  *
  * Each tab lists one grant state from its first page, and each row offers the
- * action that state allows: a withheld row keeps its one-click "Restore grant",
- * a given row can have its credits taken back, a taken-back row restored —
- * the last two through the same FreeGrantActions the user panel uses, which
- * needs a QueryClientProvider (the bare render in page.test.tsx only ever shows
- * withheld rows).
+ * actions that state allows: a withheld row can be given its credits (or have
+ * them taken back), a given row taken back, a taken-back row restored — all
+ * through the same FreeGrantActions the user page uses, which needs a
+ * QueryClientProvider.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { render, screen, waitFor, within } from "@testing-library/react"
@@ -121,7 +120,7 @@ beforeEach(() => {
 })
 
 describe("state tabs", () => {
-  it("opens on Withheld, where a row keeps its one-click Restore grant", async () => {
+  it("opens on Withheld, where a row offers Give and Take back — the user page's actions", async () => {
     renderPage()
 
     expect(await screen.findByText("withheld@x.test")).toBeInTheDocument()
@@ -129,8 +128,9 @@ describe("state tabs", () => {
     expect(screen.getByRole("tab", { name: "Withheld" })).toHaveAttribute("aria-selected", "true")
 
     const row = rowOf("withheld@x.test")
-    expect(within(row).getByRole("button", { name: "Restore grant" })).toBeInTheDocument()
-    expect(within(row).queryByRole("button", { name: "Take back free credits" })).toBeNull()
+    expect(within(row).getByRole("button", { name: "Give free credits" })).toBeInTheDocument()
+    expect(within(row).getByRole("button", { name: "Take back free credits" })).toBeInTheDocument()
+    expect(within(row).queryByRole("button", { name: "Restore grant" })).toBeNull()
   })
 
   it("Given lists the granted accounts, each offering Take back", async () => {

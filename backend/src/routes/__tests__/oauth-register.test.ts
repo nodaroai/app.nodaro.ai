@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest"
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import Fastify from "fastify"
 import rateLimit from "@fastify/rate-limit"
 import { registerOauthRegister } from "../oauth-register.js"
@@ -359,5 +359,86 @@ describe("community cloud-connect DCR branch", () => {
     })
     expect(res.statusCode).toBe(201)
     expect(mockState.lastInsert?.kind).toBe("dynamic_mcp")
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Who may register (decided 2026-12-03): any MCP client by default; the
+// allowlist is the operator's choice, and compares names whole.
+// ---------------------------------------------------------------------------
+
+describe("who may register", () => {
+  const config = communityConfig as Record<string, unknown>
+  let address = 0
+  const register = async (client_name: string) => {
+    const app = await makeApp()
+    address += 1
+    return app.inject({
+      method: "POST",
+      url: "/v1/oauth/register",
+      payload: { client_name, redirect_uris: ["http://127.0.0.1:33418/callback"] },
+      headers: { "x-forwarded-for": `10.0.2.${address}` },
+    })
+  }
+
+  beforeEach(() => {
+    mockState.lastInsert = null
+  })
+
+  afterEach(() => {
+    config.MCP_DYNAMIC_REGISTRATION = "allowlist"
+    config.MCP_DCR_ALLOWLIST_PARSED = ["Claude", "Cursor"]
+  })
+
+  it("open mode registers any client under its own name, as kind=dynamic_mcp", async () => {
+    config.MCP_DYNAMIC_REGISTRATION = "open"
+    for (const name of ["Visual Studio Code", "Grok", "OpenClaw", "Hermes Agent", "Bolt", "Base44", "v0", "Letta", "Someone New"]) {
+      const res = await register(name)
+      expect(res.statusCode, name).toBe(201)
+      expect(mockState.lastInsert).toMatchObject({ name, kind: "dynamic_mcp", owner_user_id: null })
+    }
+  })
+
+  it("open mode keeps the cap on unfinished registrations", async () => {
+    config.MCP_DYNAMIC_REGISTRATION = "open"
+    mockState.openCount = 5
+    const res = await register("Someone New")
+    mockState.openCount = 0
+    expect(res.statusCode).toBe(429)
+    expect(JSON.parse(res.body).error.code).toBe("too_many_open_registrations")
+  })
+
+  it("allowlist mode compares a name whole and case-insensitively, without its trailing (…)", async () => {
+    config.MCP_DYNAMIC_REGISTRATION = "allowlist"
+    config.MCP_DCR_ALLOWLIST_PARSED = ["Claude", "Cursor"]
+    expect((await register("cursor")).statusCode).toBe(201)
+    expect((await register("Claude (work)")).statusCode).toBe(201)
+    expect((await register("Cursorish")).statusCode).toBe(403)
+    expect((await register("Claude Code (nodaro)")).statusCode).toBe(403)
+  })
+
+  it("allowlist mode with no list admits every client the MCP client table names, and no other", async () => {
+    config.MCP_DYNAMIC_REGISTRATION = "allowlist"
+    config.MCP_DCR_ALLOWLIST_PARSED = []
+    for (const name of ["Claude", "Claude Code (nodaro)", "ChatGPT", "Visual Studio Code", "Cursor", "Lovable", "Bolt.new", "Base44 MCP Client", "v0", "Cline", "Continue Dev, Inc", "goose", "Grok", "OpenClaw MCP", "Hermes Agent", "Instinct", "Codex", "MCP Inspector"]) {
+      expect((await register(name)).statusCode, name).toBe(201)
+    }
+    const refused = await register("Someone New")
+    expect(refused.statusCode).toBe(403)
+    expect(JSON.parse(refused.body).error.code).toBe("client_not_allowed")
+  })
+})
+
+describe("onDcrAllowlist", () => {
+  it("falls back to the default list only when the operator lists nothing", async () => {
+    const { onDcrAllowlist, DEFAULT_DCR_ALLOWLIST } = await import("../oauth-register.js")
+    expect(onDcrAllowlist("Grok", [])).toBe(true)
+    expect(onDcrAllowlist("Grok", ["Claude"])).toBe(false)
+    expect(onDcrAllowlist("", [])).toBe(false)
+    expect(new Set(DEFAULT_DCR_ALLOWLIST).size).toBe(DEFAULT_DCR_ALLOWLIST.length)
+    // Every name the list held before the table is still on it.
+    for (const name of "Claude,Claude Code,Cursor,Cline,Continue,Goose,ChatGPT,OpenAI,Lovable,Gemini,Gemini CLI,Codex,MCP Inspector,mcp-inspector".split(",")) {
+      expect(onDcrAllowlist(name, []), name).toBe(true)
+    }
   })
 })

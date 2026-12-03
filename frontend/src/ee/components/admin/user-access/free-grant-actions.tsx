@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Loader2, RotateCcw, Undo2 } from "lucide-react"
+import { Gift, Loader2, RotateCcw, Undo2, type LucideIcon } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import {
@@ -12,15 +12,64 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { useRestoreFreeGrant, useRevokeFreeGrant } from "@/ee/hooks/queries/use-admin-access"
+import { useGiveFreeGrant, useRestoreFreeGrant, useRevokeFreeGrant } from "@/ee/hooks/queries/use-admin-access"
+
+/** What an admin can do to an account's free signup credits. */
+export type FreeGrantAction = "give" | "revoke" | "restore"
 
 /**
- * Take back / restore an account's free signup credits — ONE component for
- * the user panel and the free-grants table, so the two never disagree.
+ * The actions each grant state offers, in button order:
+ *  - withheld (the abuse check held the credits back) → Give, or Take back so
+ *    a first purchase no longer releases them;
+ *  - granted → Take back;
+ *  - revoked (an admin, or the shared-machine rule, took them back) → Restore.
+ * Any other state (not claimed yet, unknown) offers nothing.
+ */
+export function freeGrantActionsFor(state: string | null | undefined): readonly FreeGrantAction[] {
+  if (state === "withheld") return ["give", "revoke"]
+  if (state === "granted") return ["revoke"]
+  if (state === "revoked") return ["restore"]
+  return []
+}
+
+interface ActionCopy {
+  readonly button: string
+  readonly icon: LucideIcon
+  readonly title: string
+  readonly confirm: string
+}
+
+const ACTION_COPY: Record<FreeGrantAction, ActionCopy> = {
+  give: { button: "Give free credits", icon: Gift, title: "Give the free credits?", confirm: "Give" },
+  revoke: { button: "Take back free credits", icon: Undo2, title: "Take back the free credits?", confirm: "Take back" },
+  restore: { button: "Restore free credits", icon: RotateCcw, title: "Restore the free credits?", confirm: "Restore" },
+}
+
+function describe(action: FreeGrantAction, state: string | null | undefined): string {
+  if (action === "give") {
+    return "The abuse check held this account's free signup credits back (another account was opened on the same device or network). They will be added to its balance now."
+  }
+  if (action === "restore") return "Exactly the credits that were taken back will be returned to this account."
+  return state === "withheld"
+    ? "This account's free signup credits were held back and never given. Taking them back means it will not get them later, not even with a first purchase."
+    : "What is left of this account's free signup credits will be removed. Credits it bought are not touched, and it cannot get the free credits back by itself."
+}
+
+function successMessage(action: FreeGrantAction, credits: number | undefined): string {
+  const n = credits ? credits.toLocaleString() : null
+  if (action === "give") return n ? `Gave ${n} free credits` : "Free credits given"
+  if (action === "restore") return n ? `Restored ${n} free credits` : "Free credits restored"
+  return n ? `Took back ${n} free credits` : "Free credits taken back"
+}
+
+/**
+ * Give / take back / restore an account's free signup credits — ONE component
+ * for the user page, the user panel and the free-grants table, so they never
+ * disagree.
  *
- * Shown for the states where it can act: granted or withheld → Take back;
- * revoked → Restore. The server is the judge (a paid account, or one with work
- * still running, is refused with a sentence that is shown as is).
+ * Money moves only after the admin confirms. The server is the judge (a paid
+ * account, or one with work still running, is refused with a sentence that is
+ * shown as is).
  */
 export function FreeGrantActions({
   userId,
@@ -33,26 +82,29 @@ export function FreeGrantActions({
   readonly size?: "sm" | "xs"
   readonly onChanged?: () => void
 }) {
-  const [confirming, setConfirming] = useState<"revoke" | "restore" | null>(null)
+  // The action stays set while the dialog closes, so its text does not blank
+  // out during the exit animation; `open` alone says whether it is showing.
+  const [dialog, setDialog] = useState<{ readonly open: boolean; readonly action: FreeGrantAction }>({
+    open: false,
+    action: "revoke",
+  })
+  const give = useGiveFreeGrant()
   const revoke = useRevokeFreeGrant()
   const restore = useRestoreFreeGrant()
-  const busy = revoke.isPending || restore.isPending
+  const mutations = { give, revoke, restore } as const
+  const busy = give.isPending || revoke.isPending || restore.isPending
 
-  const canRevoke = state === "granted" || state === "withheld"
-  const canRestore = state === "revoked"
-  if (!canRevoke && !canRestore) return null
+  const actions = freeGrantActionsFor(state)
+  if (actions.length === 0) return null
+
+  const close = () => setDialog((d) => ({ ...d, open: false }))
 
   const run = async () => {
-    const action = confirming
-    setConfirming(null)
+    const action = dialog.action
+    close()
     try {
-      if (action === "revoke") {
-        const out = await revoke.mutateAsync({ userId })
-        toast.success(out.credits ? `Took back ${out.credits.toLocaleString()} free credits` : "Free credits taken back")
-      } else if (action === "restore") {
-        const out = await restore.mutateAsync({ userId })
-        toast.success(out.credits ? `Restored ${out.credits.toLocaleString()} free credits` : "Free credits restored")
-      }
+      const out = await mutations[action].mutateAsync({ userId })
+      toast.success(successMessage(action, out.credits))
       onChanged?.()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed")
@@ -63,49 +115,42 @@ export function FreeGrantActions({
 
   return (
     <>
-      {canRevoke ? (
-        <Button
-          variant="outline"
-          size="sm"
-          className={buttonClass}
-          disabled={busy}
-          onClick={(e) => {
-            e.stopPropagation()
-            setConfirming("revoke")
-          }}
-        >
-          {revoke.isPending ? <Loader2 className="me-1 h-3 w-3 animate-spin" /> : <Undo2 className="me-1 h-3 w-3" />}
-          Take back free credits
-        </Button>
-      ) : (
-        <Button
-          variant="outline"
-          size="sm"
-          className={buttonClass}
-          disabled={busy}
-          onClick={(e) => {
-            e.stopPropagation()
-            setConfirming("restore")
-          }}
-        >
-          {restore.isPending ? <Loader2 className="me-1 h-3 w-3 animate-spin" /> : <RotateCcw className="me-1 h-3 w-3" />}
-          Restore free credits
-        </Button>
-      )}
+      <div className="inline-flex flex-wrap items-center justify-end gap-2">
+        {actions.map((action) => {
+          const copy = ACTION_COPY[action]
+          const Icon = copy.icon
+          return (
+            <Button
+              key={action}
+              variant="outline"
+              size="sm"
+              className={buttonClass}
+              disabled={busy}
+              onClick={(e) => {
+                e.stopPropagation()
+                setDialog({ open: true, action })
+              }}
+            >
+              {mutations[action].isPending ? (
+                <Loader2 className="me-1 h-3 w-3 animate-spin" />
+              ) : (
+                <Icon className="me-1 h-3 w-3" />
+              )}
+              {copy.button}
+            </Button>
+          )
+        })}
+      </div>
 
-      <AlertDialog open={confirming !== null} onOpenChange={(open) => !open && setConfirming(null)}>
+      <AlertDialog open={dialog.open} onOpenChange={(open) => !open && close()}>
         <AlertDialogContent onClick={(e) => e.stopPropagation()}>
           <AlertDialogHeader>
-            <AlertDialogTitle>{confirming === "revoke" ? "Take back the free credits?" : "Restore the free credits?"}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {confirming === "revoke"
-                ? "What is left of this account's free signup credits will be removed. Credits it bought are not touched, and it cannot get the free credits back by itself."
-                : "Exactly the credits that were taken back will be returned to this account."}
-            </AlertDialogDescription>
+            <AlertDialogTitle>{ACTION_COPY[dialog.action].title}</AlertDialogTitle>
+            <AlertDialogDescription>{describe(dialog.action, state)}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={run}>{confirming === "revoke" ? "Take back" : "Restore"}</AlertDialogAction>
+            <AlertDialogAction onClick={run}>{ACTION_COPY[dialog.action].confirm}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

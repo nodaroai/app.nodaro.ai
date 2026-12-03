@@ -753,10 +753,23 @@ export const envSchema = z.object({
       "SCHEDULE_TRIGGERS_ENABLED must be true, 1, false or 0 (or unset for the deployment default)",
     )
     .transform((v) => (v === undefined ? undefined : v === "true" || v === "1")),
-  /** Dynamic Client Registration mode. "allowlist" = only allow known MCP clients (Claude/Cursor/etc); "open" = allow any client_name; "off" = DCR disabled entirely (returns 403). */
-  MCP_DYNAMIC_REGISTRATION: z.enum(["allowlist", "open", "off"]).default("allowlist"),
-  /** Comma-separated allowlist of MCP client_name values that may register dynamically. Only used when MCP_DYNAMIC_REGISTRATION="allowlist". */
-  MCP_DCR_ALLOWLIST: z.string().default("Claude,Claude Code,Cursor,Cline,Continue,Goose,ChatGPT,OpenAI,Lovable,Gemini,Gemini CLI,Codex,MCP Inspector,mcp-inspector"),
+  /**
+   * Dynamic Client Registration mode. "open" (the default, decided 2026-12-03)
+   * = any MCP client may register, whatever its name: the consent screen names
+   * it and where it will redirect, and the open-registration cap bounds what an
+   * abandoned attempt leaves behind (routes/oauth-register.ts). "allowlist" =
+   * only the client_names on MCP_DCR_ALLOWLIST; "off" = DCR disabled entirely
+   * (returns 403).
+   */
+  MCP_DYNAMIC_REGISTRATION: z.enum(["allowlist", "open", "off"]).default("open"),
+  /**
+   * Comma-separated client_name values that may register dynamically. Only
+   * used when MCP_DYNAMIC_REGISTRATION="allowlist". Unset or blank = every
+   * client the MCP client table names (`MCP_CLIENT_PRODUCTS`,
+   * @nodaro/render-rules) and the names this list held before it
+   * (routes/oauth-register.ts `DEFAULT_DCR_ALLOWLIST`).
+   */
+  MCP_DCR_ALLOWLIST: z.string().default(""),
   /**
    * The clients that may use the MCP endpoint, by `client_id` (decided
    * 2026-11-11): comma-separated ids of developer apps the deployment created
@@ -959,7 +972,11 @@ const baseConfig = loadConfig()
 
 export const config = {
   ...baseConfig,
-  /** Parsed `string[]` form of `MCP_DCR_ALLOWLIST` (split on commas, trimmed, empties dropped). */
+  /**
+   * Parsed `string[]` form of `MCP_DCR_ALLOWLIST` (split on commas, trimmed,
+   * empties dropped). Empty when unset: the registration route then admits
+   * its default list (routes/oauth-register.ts `DEFAULT_DCR_ALLOWLIST`).
+   */
   MCP_DCR_ALLOWLIST_PARSED: baseConfig.MCP_DCR_ALLOWLIST.split(",")
     .map((s) => s.trim())
     .filter((s) => s.length > 0),

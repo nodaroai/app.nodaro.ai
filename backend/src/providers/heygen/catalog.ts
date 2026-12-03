@@ -15,7 +15,9 @@
  *     (`ownership=private`). A small personal list that people expect to see
  *     right after they create one, so it is memory-only and refetched every
  *     couple of minutes (stale-while-revalidate), never through the daily cycle.
- *   • VOICES — ≈2,500 in one slow call; shared through Redis like the public looks.
+ *   • VOICES — HeyGen's public voice library, 50 per page from
+ *     GET /v3/models/audio/voices (the old one-call /v2/voices was retired);
+ *     shared through Redis like the public looks.
  *
  * Serving (`snapshot(since, limit)`): what is known RIGHT NOW — the complete
  * list when warm (fresh OR stale: a stale list is served at once and refreshed
@@ -29,19 +31,25 @@
  *
  * GOTCHA: avatar looks come from /v3/avatars/looks (photo_avatar only) —
  * NOT from /v2/avatars (Studio avatars; incompatible with Avatar IV/V).
- * GOTCHA: voice preview field is `preview_audio`, NOT `preview_audio_url`.
- * GOTCHA: `gender` from the voices API uses mixed casing ("Male", "FEMALE",
- * "unknown") — normalise to lowercase with `normalizeGender()`.
+ * GOTCHA: /v3/models/audio/voices lists the workspace's OWN voices unless
+ * asked for `type=public`, and its `next_token` only works with the same
+ * `type` and `limit` — every page repeats them.
+ * GOTCHA: v3 voices give `language` as a CODE ("en") and the preview as
+ * `preview_audio_url` — `voiceLanguageLabel()` turns the code back into the
+ * name the pickers have always shown ("English").
+ * GOTCHA: `gender` comes in mixed casing ("Male", "FEMALE", "unknown") or as
+ * null — normalise to lowercase with `normalizeGender()`.
  */
 
 import { config } from "../../lib/config.js"
 import { ProgressiveCatalog, type CatalogPage, type CatalogRefreshOutcome, type CatalogSince, type CatalogSnapshot } from "../../lib/progressive-catalog/catalog.js"
-import { heygenFetch, isHeygenConfigured } from "./client.js"
+import { HeygenError, heygenFetch, isHeygenConfigured } from "./client.js"
 import { heygenCatalogStore } from "./catalog-store.js"
 import type {
   HeygenAvatar,
   HeygenVoice,
   RawAvatarsLooksResponse,
+  RawHeygenVoice,
   RawVoicesResponse,
 } from "./types.js"
 
@@ -62,6 +70,10 @@ const PRIVATE_TTL_MS = 2 * 60 * 1000
 
 /** Page size for /v3/avatars/looks — HeyGen's documented maximum (default 20). */
 const LOOKS_PAGE_SIZE = 50
+
+/** The voice list endpoint, and its page size — a public page holds at most 50 (default 10). */
+const VOICES_PATH = "/v3/models/audio/voices"
+const VOICES_PAGE_SIZE = 50
 
 /** Every log line of these three catalogs. */
 const LOG_TAG = "heygen/catalog"
@@ -85,10 +97,32 @@ export function normalizeLookStatus(raw: string | undefined): "processing" | "fa
 
 /**
  * Normalises HeyGen gender strings to lowercase.
- * "Male" → "male", "FEMALE" → "female", "unknown" → "unknown".
+ * "Male" → "male", "FEMALE" → "female", null/absent → "unknown".
  */
-function normalizeGender(g: string | undefined): string {
+function normalizeGender(g: string | null | undefined): string {
   return (g ?? "unknown").toLowerCase()
+}
+
+const LANGUAGE_NAMES = new Intl.DisplayNames(["en"], { type: "language", fallback: "none" })
+
+/** A language code such as "en", "pt" or "zh-Hant" — anything else is already a name. */
+const LANGUAGE_CODE = /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i
+
+/**
+ * The voice's language as the pickers show and filter it: the v3 list sends
+ * a code ("en"), which becomes its English name ("English") — the form
+ * /v2/voices sent. A value that is not a code, or a code with no known name,
+ * is kept as sent; null/blank → "".
+ */
+export function voiceLanguageLabel(raw: string | null | undefined): string {
+  const value = raw?.trim() ?? ""
+  if (!LANGUAGE_CODE.test(value)) return value
+  try {
+    return LANGUAGE_NAMES.of(value) ?? value
+  } catch {
+    // Not a well-formed language tag after all — show what HeyGen sent.
+    return value
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -179,20 +213,39 @@ export async function snapshotPrivateAvatars(): Promise<HeygenAvatar[]> {
 // Voice catalog
 // ---------------------------------------------------------------------------
 
+/** A voice HeyGen has not finished building, or could not build, cannot speak. */
+const UNUSABLE_VOICE_STATUSES = new Set(["pending", "failed"])
+
+function isUsableVoice(voice: RawHeygenVoice): boolean {
+  return !UNUSABLE_VOICE_STATUSES.has(voice.status?.trim().toLowerCase() ?? "")
+}
+
+/** A v3 voice in the shape the pickers have always read. v3 no longer reports
+ *  pause / emotion / locale support, so those flags stay false. */
+function toHeygenVoice(voice: RawHeygenVoice): HeygenVoice {
+  return {
+    voiceId: voice.voice_id,
+    name: voice.name,
+    language: voiceLanguageLabel(voice.language),
+    gender: normalizeGender(voice.gender),
+    previewAudio: voice.preview_audio_url ?? "",
+    supportPause: false,
+    emotionSupport: false,
+    supportLocale: false,
+  }
+}
+
 async function fetchVoicePage(cursor: string | undefined): Promise<CatalogPage<HeygenVoice>> {
-  const url = cursor ? `/v2/voices?token=${encodeURIComponent(cursor)}` : "/v2/voices"
-  const raw = await heygenFetch<RawVoicesResponse>(url)
-  const items = raw.data.voices.map((v) => ({
-    voiceId: v.voice_id,
-    name: v.name,
-    language: v.language,
-    gender: normalizeGender(v.gender),
-    previewAudio: v.preview_audio,
-    supportPause: v.support_pause ?? false,
-    emotionSupport: v.emotion_support ?? false,
-    supportLocale: v.support_locale ?? false,
-  }))
-  const nextCursor = raw.next_token ?? raw.token
+  // `type=public` on EVERY page: the endpoint defaults to the workspace's own
+  // voices, and a token only works with the type + limit that returned it.
+  const params = new URLSearchParams({ type: "public", limit: String(VOICES_PAGE_SIZE) })
+  if (cursor) params.set("token", cursor)
+  const raw = await heygenFetch<RawVoicesResponse>(`${VOICES_PATH}?${params.toString()}`)
+  // Fail the page rather than finish the fill: an answer without a list
+  // must not be published as an empty catalog.
+  if (!Array.isArray(raw.data)) throw new HeygenError("HeyGen voice list answered without a data array")
+  const items = raw.data.filter(isUsableVoice).map(toHeygenVoice)
+  const nextCursor = raw.next_token ?? undefined
   return { items, nextCursor: nextCursor && raw.has_more !== false ? nextCursor : undefined }
 }
 

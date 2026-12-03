@@ -421,13 +421,16 @@ export async function takeBackFromSiblings(
   return taken
 }
 
-/** 'withheld' → 'granted'. Returns false when the account was not withheld. */
+/**
+ * 'withheld' → 'granted'. Returns false when the account was not withheld.
+ * `credits` is what the activation added to the balance (0 when nothing was).
+ */
 export async function activateSignupGrant(
   userId: string,
   description: string,
-): Promise<{ activated: boolean; state: FreeGrantState }> {
+): Promise<{ activated: boolean; state: FreeGrantState; credits: number }> {
   // Nothing activated; the state reported is the one the account was left in.
-  if (!signupGrantsApply()) return { activated: false, state: (await readFreeGrantState(userId)) ?? "withheld" }
+  if (!signupGrantsApply()) return { activated: false, state: (await readFreeGrantState(userId)) ?? "withheld", credits: 0 }
   const { data, error } = await supabase.rpc("activate_signup_grant", {
     p_user_id: userId,
     p_grant_amount: TIER_CREDITS.free,
@@ -435,9 +438,16 @@ export async function activateSignupGrant(
   if (error) throw error
 
   const row = firstRow(data)
-  await ledgerTopUp(userId, Number(row?.old_credits ?? 0), Number(row?.new_credits ?? 0), description)
+  const oldCredits = Number(row?.old_credits ?? 0)
+  const newCredits = Number(row?.new_credits ?? 0)
+  await ledgerTopUp(userId, oldCredits, newCredits, description)
 
-  return { activated: row?.did_activate === true, state: asState(row?.state, "withheld") }
+  const activated = row?.did_activate === true
+  return {
+    activated,
+    state: asState(row?.state, "withheld"),
+    credits: activated ? Math.max(0, newCredits - oldCredits) : 0,
+  }
 }
 
 /**

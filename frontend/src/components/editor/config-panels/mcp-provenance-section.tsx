@@ -1,10 +1,10 @@
 import { MessageSquare } from "lucide-react"
 import { useT } from "@/lib/i18n"
 import { formatDateTime } from "@/lib/i18n/format"
-import { mcpClientLabel } from "@/lib/mcp-client-label"
+import { mcpClientLabel, type McpClientSignals } from "@/lib/mcp-client-label"
 
 /** What the server writes on a node an assistant made (`backend/src/lib/mcp/flows/record.ts`). */
-interface McpProvenance {
+interface McpProvenance extends McpClientSignals {
   readonly tool?: string
   readonly client?: string
   readonly clientName?: string
@@ -27,7 +27,7 @@ export function McpProvenanceSection({ data }: { readonly data: unknown }) {
   const t = useT()
   const provenance = provenanceOf(data)
   if (!provenance) return null
-  const client = mcpClientLabel(provenance.client, provenance.clientName)
+  const client = mcpClientLabel(provenance.client, provenance.clientName, provenance)
   return (
     <section className="mb-4 rounded-lg border border-[#ff0073]/30 bg-[#ff0073]/5 p-3" aria-label={t("mcpconv.provenanceTitle")}>
       <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold">

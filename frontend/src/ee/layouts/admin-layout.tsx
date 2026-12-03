@@ -31,6 +31,7 @@ import {
   HeartPulse,
   AlertTriangle,
   ShieldCheck,
+  Gift,
   Wallet,
   Server,
   PlayCircle,
@@ -77,6 +78,9 @@ const ADMIN_NAV = [
   { href: "/admin", label: "Dashboard", icon: BarChart3 },
   { href: "/admin/users", label: "Users", icon: Users },
   { href: "/admin/blocks", label: "Blocks", icon: Ban },
+  // Beside Users and Blocks, where an admin deciding about one account looks
+  // (low in this long list it was out of sight without scrolling).
+  ...(hasCredits() ? [{ href: "/admin/free-grants", label: "Free Grants", icon: Gift }] : []),
   ...(hasCredits() ? [{ href: "/admin/payment-checks", label: "Payment checks", icon: CreditCard }] : []),
   ...(hasOrganizations() ? [{ href: "/admin/organizations", label: "Organizations", icon: Building2 }] : []),
   { href: "/admin/jobs", label: "Jobs", icon: Briefcase },
@@ -106,7 +110,6 @@ const ADMIN_NAV = [
   { href: "/admin/pricing", label: "Pricing", icon: DollarSign },
   { href: "/admin/credit-audit", label: "Credit Audit", icon: Scale },
   { href: "/admin/credit-anomalies", label: "Credit Anomalies", icon: AlertTriangle },
-  ...(hasCredits() ? [{ href: "/admin/free-grants", label: "Free Grants", icon: ShieldCheck }] : []),
   { href: "/admin/picker-gaps", label: "Picker Gaps", icon: Puzzle },
   ...(hasCredits() ? [{ href: "/admin/copilot-gaps", label: "Copilot Gaps", icon: GraduationCap }] : []),
   { href: "/admin/app-reports", label: "App Reports", icon: Inbox },

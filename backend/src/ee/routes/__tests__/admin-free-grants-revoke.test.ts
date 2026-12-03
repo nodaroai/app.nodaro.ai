@@ -359,27 +359,37 @@ describe("POST /v1/admin/free-grants/:userId/activate", () => {
     expect(adminActions()).toEqual([])
   })
 
-  it("a WITHHELD account is still activated as before (not reinstated)", async () => {
+  it("a WITHHELD account is still activated as before (not reinstated), says how much, and is audited", async () => {
     grant.readFreeGrantState.mockResolvedValue("withheld")
-    grant.activateSignupGrant.mockResolvedValue({ activated: true, state: "granted" })
+    grant.activateSignupGrant.mockResolvedValue({ activated: true, state: "granted", credits: 300 })
 
     const res = await post(url)
 
     expect(res.statusCode).toBe(200)
-    expect(res.json()).toEqual({ data: { userId: USER, state: "granted" } })
+    expect(res.json()).toEqual({ data: { userId: USER, state: "granted", credits: 300 } })
     expect(grant.activateSignupGrant).toHaveBeenCalledWith(USER, "Free signup grant (restored by admin)")
     expect(grant.reinstateSignupGrant).not.toHaveBeenCalled()
+    expect(adminActions()).toEqual([
+      expect.objectContaining({
+        action: "free_grant_restore",
+        target_type: "user",
+        target_id: USER,
+        payload: { credits: 300, state: "granted", from: "withheld" },
+      }),
+    ])
   })
 
   it("an account that is neither withheld nor revoked answers 409 not_withheld", async () => {
     grant.readFreeGrantState.mockResolvedValue("granted")
-    grant.activateSignupGrant.mockResolvedValue({ activated: false, state: "granted" })
+    grant.activateSignupGrant.mockResolvedValue({ activated: false, state: "granted", credits: 0 })
 
     const res = await post(url)
 
     expect(res.statusCode).toBe(409)
     expect(res.json().error.code).toBe("not_withheld")
     expect(grant.reinstateSignupGrant).not.toHaveBeenCalled()
+    // Nothing moved, so nothing is audited.
+    expect(adminActions()).toEqual([])
   })
 
   describe("on a deployment-payer instance", () => {

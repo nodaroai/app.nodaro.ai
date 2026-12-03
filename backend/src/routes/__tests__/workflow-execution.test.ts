@@ -213,7 +213,7 @@ beforeEach(async () => {
     const keyWorkflows = req.headers["x-key-workflows"]
     if (typeof keyWorkflows === "string" && req.userId) {
       req.authKind = "api_token"
-      req.apiToken = { id: "t1", userId: req.userId, workflowIds: keyWorkflows.split(","), rateLimit: 30, tokenHash: "h", workspaceId: null }
+      req.apiToken = { id: "t1", userId: req.userId, name: "Key", workflowIds: keyWorkflows.split(","), rateLimit: 30, tokenHash: "h", workspaceId: null }
     }
   })
 

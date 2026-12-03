@@ -30,6 +30,37 @@ export type Scope = OAuthScope
 
 const ALL_SCOPES_SET = new Set<string>(ALL_SCOPES)
 
+/**
+ * What the account's personal API key (one with no workflow limit) is granted
+ * on MCP (decided 2026-12-03): the same tools an OAuth-connected client gets,
+ * since the key already reaches every REST route as the account.
+ *
+ * Listed, not derived from ALL_SCOPES: a key has no grant row, so a scope
+ * added to that list would reach every key already issued, the grandfathering
+ * the comment above exists to avoid. A new scope is decided here, given or
+ * withheld (`__tests__/scopes-personal-key.test.ts` fails until it is).
+ */
+export const PERSONAL_KEY_MCP_SCOPES: readonly Scope[] = [
+  "workflows:read",
+  "workflows:write",
+  "workflows:execute",
+  "jobs:read",
+  "assets:read",
+  "assets:write",
+  "credits:read",
+  "apps:read",
+  "pipelines:read",
+  "pipelines:execute",
+  "pipelines:approve",
+  "presets:read",
+]
+
+/** The scopes a personal key is not given on MCP, and why. */
+export const PERSONAL_KEY_MCP_WITHHELD: Readonly<Partial<Record<Scope, string>>> = {
+  "workspaces:read": "Not grandfathered onto existing grants (above); withheld from personal keys the same way.",
+  "workspaces:write": "Not grandfathered onto existing grants (above); withheld from personal keys the same way.",
+}
+
 export function isValidScope(s: string): s is Scope {
   return ALL_SCOPES_SET.has(s)
 }

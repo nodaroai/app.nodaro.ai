@@ -231,7 +231,7 @@ here for each one anyway.
 | `DOWNLOAD_SLOT_LEDGER` | `redis` | Where the per-account cap on running video downloads (4 at once) is counted. `redis`: ONE count shared by every backend process and replica through the Redis the queues already use (keys `download:slots:{<account id>}`), so a download started from the editor or an app's page and one a run starts on the server count against each other. Each running download holds a lease that its process renews while it runs and that expires within 30 s if the process dies. If Redis is unreachable the cap is counted per process until it answers. `local`: this process counts its own downloads only — for a deployment that runs one backend process |
 | `SHARE_SITE_ORIGIN` | `https://nodaro.ai` | The site share links live on (see [API integration § 4h](./api-integration.md#4h-share-links)). The address people share is `<origin>/s/<token>`: that site forwards it, for every client, to this server's `/s/<token>`, the link's preview card, whose `og:url` and canonical name it; the card sends people on to `<origin>/shared/<token>`, the page that shows the link. An http(s) origin with no path (a trailing slash is allowed); anything else reads as the default. That site has to forward `/s/<token>` here and serve the page at `/shared/<token>`. A staging environment names its own site (e.g. `https://next.nodaro.ai`). Restart to apply |
 | `MCP_PUBLIC_URL` | `""` = the Nodaro Cloud host | Public base of the MCP host when it differs from `PUBLIC_URL`; self-hosters serving MCP on their main host set it equal to `PUBLIC_URL`. A Business/Cloud deployment with no host to spare for MCP can serve it by path instead: see [MCP by path](#mcp-by-path-no-dedicated-mcp-host) |
-| `MCP_DYNAMIC_REGISTRATION` · `MCP_DCR_ALLOWLIST` | `allowlist` · 14 known clients (Claude, Claude Code, Cursor, Cline, Continue, Goose, ChatGPT, OpenAI, Lovable, Gemini, Gemini CLI, Codex, MCP Inspector, mcp-inspector) | RFC 7591 dynamic client registration for MCP clients (`allowlist` · `open` · `off`), and the `client_name` allowlist consulted in `allowlist` mode — see §10 |
+| `MCP_DYNAMIC_REGISTRATION` · `MCP_DCR_ALLOWLIST` | `open` · unset (in `allowlist` mode: the MCP clients the app names, plus OpenAI, Gemini, Gemini CLI and MCP Inspector) | RFC 7591 dynamic client registration for MCP clients (`open` · `allowlist` · `off`), and the `client_name` allowlist consulted in `allowlist` mode — see §10. The default was `allowlist` until 2026-12-03: an install that wants that kept sets it |
 | `MCP_ALLOWED_CLIENT_IDS` | `""` = no list | Comma-separated `client_id`s of developer apps (`app_…`) that may use the MCP endpoint. Set: MCP takes only tokens issued to a listed client, the sign-in refuses any other client that asks for MCP before the consent screen, and dynamic registration answers as `off`. A malformed entry (anything but `app_` + 32 hex, including a self-registered `ndr_dcr_…` id) stops every backend process at boot. See [MCP only through your own client](#mcp-only-through-your-own-client) |
 | `MCP_ASSERTION_EXCHANGE_CLIENT_IDS` | `""` = off | The listed client(s) — each also in `MCP_ALLOWED_CLIENT_IDS`, or the boot stops — that may exchange a signed assertion from the deployment's own identity provider for an MCP token for any person it names, **with no consent click** (`POST /v1/oauth/token`, the RFC 7523 jwt-bearer grant). Also needs one `EXTERNAL_SSO_PROVIDERS` entry with an `exchangeAudience` (the boot stops without one). Read the security note first: [MCP without a consent click](#mcp-without-a-consent-click-the-assertion-exchange) |
 | `MCP_ASSERTION_EXCHANGE_TOKEN_TTL_SECONDS` | `3600` | How long a token from that exchange lives, in seconds: 300 to 86400 (anything else stops the boot; blank = the default). Never the 90 days of a consent token — the application exchanges again whenever it needs one |
@@ -3406,11 +3406,14 @@ a user's behalf via OAuth. It is gated behind `MCP_ENABLED` (default
 
    Optional overrides (safe defaults you typically don't need to change):
    ```
-   MCP_DYNAMIC_REGISTRATION=open                 # default: "allowlist" (recommended)
-   MCP_DCR_ALLOWLIST=Claude,Cursor,Cline,Continue,Goose,YourCustomClient
-                                                 # default already includes 14 clients: Claude, Claude Code, Cursor,
-                                                 # Cline, Continue, Goose, ChatGPT, OpenAI, Lovable, Gemini,
-                                                 # Gemini CLI, Codex, MCP Inspector, mcp-inspector
+   MCP_DYNAMIC_REGISTRATION=allowlist            # default: "open" — any MCP client may register, and the
+                                                 # consent screen is the gate (it was "allowlist" until
+                                                 # 2026-12-03)
+   MCP_DCR_ALLOWLIST=Claude,Cursor,YourCustomClient
+                                                 # read in "allowlist" mode only. Unset, it admits every
+                                                 # MCP client the app names (the table in
+                                                 # packages/render-rules/src/mcp-client-products.ts)
+                                                 # plus OpenAI, Gemini, Gemini CLI and MCP Inspector
    ```
 
 3. **Verify discovery endpoints** are reachable:
