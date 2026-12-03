@@ -100,7 +100,26 @@ export async function requirePlatformOperator(
     })
   }
 
-  const route = req.url.split("?")[0]
+  const route = req.url.split("?")[0] ?? ""
+  if (!(await operatorAccountAllowed(userId, route))) return reply.status(403).send(OPERATOR_REQUIRED)
+}
+
+/**
+ * The same gate for an act that comes with no request: a private plugin's
+ * route acting for an admin it names (`tk.adminPricing`). True exactly when
+ * `requirePlatformOperator` would let that account through: an admin, and on
+ * a deployment-payer instance also a configured, unfederated operator.
+ * `where` names the act in the refusal's log line. May throw when adminship
+ * cannot be read (as the middleware's own admin check does).
+ */
+export async function isPlatformOperator(userId: string, where: string): Promise<boolean> {
+  if (!userId) return false
+  if (!(await checkIsAdmin(userId))) return false
+  return !deploymentPayerActive() || operatorAccountAllowed(userId, where)
+}
+
+/** On a payer instance: whether an admin's account is a configured operator's, unfederated. Fails closed; logs why not. */
+async function operatorAccountAllowed(userId: string, route: string): Promise<boolean> {
   const allowed = platformOperatorEmails()
   if (allowed.size === 0) {
     console.error(
@@ -108,7 +127,7 @@ export async function requirePlatformOperator(
         "PLATFORM_OPERATOR_EMAILS nor PLATFORM_OWNER_EMAIL is set. Money routes are closed to everyone " +
         "until an operator is configured on the host.",
     )
-    return reply.status(403).send(OPERATOR_REQUIRED)
+    return false
   }
 
   // One service-role call gives both facts. Deliberately uncached: these
@@ -121,7 +140,7 @@ export async function requirePlatformOperator(
         error?.message ?? "no user"
       }). Failing closed.`,
     )
-    return reply.status(403).send(OPERATOR_REQUIRED)
+    return false
   }
 
   const email = data.user.email?.trim().toLowerCase()
@@ -135,6 +154,7 @@ export async function requirePlatformOperator(
         federated ? "account is SSO-federated (the customer's IdP controls it)" : "email not in the operator allowlist"
       }`,
     )
-    return reply.status(403).send(OPERATOR_REQUIRED)
+    return false
   }
+  return true
 }

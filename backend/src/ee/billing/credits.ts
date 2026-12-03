@@ -205,6 +205,8 @@ import { modelOfPriceId, routedListedPrice, routedListingRefusal, type RoutedLis
 import { RouteCannotTakeRequestError } from "../../lib/video-route-refusal.js"
 import { anyModelRouted } from "../../lib/video-route-policy.js"
 import { routeListingSource } from "../../lib/alternate-route-prices.js"
+import { routeChoicesNow, type RouteChoicesNow } from "../../lib/route-choices.js"
+import { hiddenRouteChoiceGraphRefusal } from "../../lib/route-choice-refusal.js"
 import { HOST_ROUTES_PER_MODEL } from "../../lib/video-route-host.js"
 import { seedanceDraftFinalizeEstimateCredits, seedanceFinalizeDraftQuoteOf, seedanceRefVideoEstimateCredits } from "./seedance-ref-video-estimate.js"
 import { refVideoClipSources, unpricedWiredClip } from "./seedance-ref-video-estimate-input.js"
@@ -4037,9 +4039,21 @@ export interface ChargedPriceTable {
   /** True for an id whose model the admin routed (its listed price is the route's, as it is: a `-ref` row is a whole-run price, never a per-second rate). */
   routes?(identifier: string): boolean
   /** A routed node's price for this request (`estimateRoutedNode`), where this process can quote it. */
-  routedNode?(args: RoutedNodeEstimateArgs): { kind: "route"; credits: number } | { kind: "default" } | { kind: "listed" } | null
+  routedNode?(args: RoutedNodeEstimateArgs): { kind: "route"; credits: number; alsoDefault?: true } | { kind: "default" } | { kind: "listed" } | null
   /** The same table with no routing (the default prices), for a node admission keeps on the default route. */
   readonly unrouted?: ChargedPriceTable
+  /**
+   * The choices each model is not offered right now (lib/route-choices.ts): a node whose run
+   * makes one is refused wherever it is estimated (`route_cannot_take_request`,
+   * `choice_not_offered`), as its run's admission refuses it. Absent: nothing hidden.
+   */
+  readonly routeChoices?: RouteChoicesNow
+  /**
+   * A listing's table (`listingPricer`) carries the hidden choices here instead of in
+   * `routeChoices`: a node whose run makes one is priced with the route set aside (the
+   * default price, or the route's listed price for its id when higher), never refused.
+   */
+  readonly listedHiddenChoices?: RouteChoicesNow
   readonly seedanceDrafts?: {
     readonly stateTaskIdOf?: (nodeId: string) => string | undefined
     readonly credits: ReadonlyMap<string, number>
@@ -4119,9 +4133,10 @@ async function modelPricingRows(): Promise<ReadonlyMap<string, number>> {
 
 
 export async function getChargedPriceTable(): Promise<ChargedPriceTable> {
-  const [rows, settings, editPlanPerMinute] = await Promise.all([modelPricingRows(), getAppSettings(), editPlanPerMinuteActive()])
-  const routed = routedListingOf(settings)
-  const table = chargedPriceTableFrom(rows, settings, editPlanPerMinute, routed)
+  const [rows, settings, editPlanPerMinute, choices] = await Promise.all([modelPricingRows(), getAppSettings(), editPlanPerMinuteActive(), routeChoicesNow()])
+  const routed = routedListingOf(settings, choices)
+  // The choices a model is not offered right now ride on the table, so every estimate refuses a node that makes one.
+  const table = { ...chargedPriceTableFrom(rows, settings, editPlanPerMinute, routed), routeChoices: choices }
   if (!routed) return table
   // A node's own request is priced as its admission would hold it, where this
   // process can quote (it loaded the route); elsewhere the listing stands.
@@ -4138,7 +4153,7 @@ export async function getChargedPriceTable(): Promise<ChargedPriceTable> {
     // admission keeps it on the default route, the published listing (the safe figure)
     // where it routes — never the default per-second rate of a routed model.
     routedNode: pluginServicesLoaded()
-      ? (args: Parameters<NonNullable<ChargedPriceTable["routedNode"]>>[0]) => estimateRoutedNode({ ...args, settings, view })
+      ? (args: Parameters<NonNullable<ChargedPriceTable["routedNode"]>>[0]) => estimateRoutedNode({ ...args, settings, view, fallsBackToDefault: choices.fallsBackToDefault })
       : (args: Parameters<NonNullable<ChargedPriceTable["routedNode"]>>[0]) => listedRoutedNode({ ...args, settings }),
   }
 }
@@ -4148,12 +4163,16 @@ export async function getChargedPriceTable(): Promise<ChargedPriceTable> {
  * (video-route-pricing.ts): undefined — no routed listing at all — unless the
  * admin routed some model (the shipped state lists every price as before).
  */
-function routedListingOf(settings: Awaited<ReturnType<typeof getAppSettings>>): RoutedListing | undefined {
+function routedListingOf(settings: Awaited<ReturnType<typeof getAppSettings>>, choices?: RouteChoicesNow): RoutedListing | undefined {
   // Only a build that also admits, runs and settles a routed job lists its price.
   if (!HOST_ROUTES_PER_MODEL || !anyModelRouted(settings.video_route_policy)) return undefined
   // One source per environment: this process's route, or the copy the API published (lib/alternate-route-prices.ts).
   const { view, pricesUsd } = routeListingSource(settings.video_route_listing, modelOfPriceId)
-  return { policy: settings.video_route_policy, view, pricesUsd, factors: settings.video_route_price_factors }
+  return {
+    policy: settings.video_route_policy, view, pricesUsd, factors: settings.video_route_price_factors,
+    // An id the route lists no price for, on a model it does not take exclusively, lists the default price (lib/route-choices.ts).
+    ...(choices ? { fallsBackToDefault: choices.fallsBackToDefault } : {}),
+  }
 }
 
 /**
@@ -6785,6 +6804,24 @@ function estimateNodeCredits(
   // while the flag is off: the flat row below, byte for byte.
   const speech = speechEstimate(priced.type, priced.data ?? {}, upstreamSpeechText(priced, nodes, edges ?? [], speechTextCaps ?? {}))
   if (speech) return (chargedCredits(prices, speech.quoteId) ?? chargedCredits(prices, node.type) ?? 0)
+  // A choice the node's model is not offered right now (lib/route-choices.ts), made by the request
+  // its run sends (its settings, unset ones as its admission fills them, and what is wired into it):
+  // refused here as its run's admission refuses it, never priced as if it ran.
+  if (prices.routeChoices) {
+    const hidden = hiddenRouteChoiceGraphRefusal({ nodes, edges, judge: [node] }, prices.routeChoices)
+    if (hidden) throw hidden
+  }
+  // A listing (an app's or a template's published price): a node that makes a choice hidden right
+  // now is priced with the route set aside — the default provider's price, or the route's listed
+  // price for its id when the route lists one and it is higher — so a publish is never refused for
+  // it, its "up to" never leaves it out, and it lists no less than either way it can run once offered.
+  if (prices.listedHiddenChoices && prices.unrouted && hiddenRouteChoiceGraphRefusal({ nodes, edges, judge: [node] }, prices.listedHiddenChoices)) {
+    const aside = estimateNodeCredits(node, nodes, edges, prices.unrouted, speechTextCaps, unitsOf, wires, rerunIds)
+    const run = routedEstimateRun(node, nodes, edges, prices, rerunIds)
+    const id = run ? getNodeModelIdentifier({ ...priced, data: { ...priced.data, provider: run.run.provider } }, {}) : undefined
+    const listed = id !== undefined && prices.routes?.(id) === true ? chargedCredits(prices, id) : undefined
+    return Math.max(aside, listed ?? 0)
+  }
   // A model the admin routed: the request its run sends — built from the
   // node's settings by the very builder the workflow run sends
   // (lib/video-run-levers.ts: a Video to Video edit in the edit's shape, an
@@ -6800,6 +6837,11 @@ function estimateNodeCredits(
     const routedId = getNodeModelIdentifier({ ...priced, data: { ...priced.data, provider: routedRun.run.provider } }, {})
     routedListed = prices.routes?.(routedId) === true
     const routedPrice = prices.routedNode({ ...routedRun, priceId: routedId })
+    // Some of the requests the run may send are declined by a route that falls back (lib/route-choices.ts):
+    // the most of the route's quote and the default price, each as admission would hold it.
+    if (routedPrice?.kind === "route" && routedPrice.alsoDefault && prices.unrouted) {
+      return Math.max(routedPrice.credits, estimateNodeCredits(node, nodes, edges, prices.unrouted, speechTextCaps, unitsOf, wires, rerunIds))
+    }
     if (routedPrice?.kind === "route") return routedPrice.credits
     if (routedPrice?.kind === "default" && prices.unrouted) return estimateNodeCredits(node, nodes, edges, prices.unrouted, speechTextCaps, unitsOf, wires, rerunIds)
     // Listed (no route loaded here to quote): the listed row, with the run's own
@@ -9343,7 +9385,16 @@ async function listingPricer(
   const replaced = options.publishType === "template" || !options.replaceableMediaNodeIds
     ? new Set(nodes.flatMap((n) => (n.id && n.type === "upload-video" ? [n.id] : [])))
     : options.replaceableMediaNodeIds
-  const prices = hasCredits() ? await withLengthPricedUploads(await getChargedPriceTable(), nodes, edges, replaced) : STATIC_BASE_PRICES
+  // A listing prices every choice as if it were offered: a choice hidden right now (lib/route-choices.ts)
+  // follows the live state — refused at run while hidden, offered again without a republish — so the
+  // listed price (and its "up to") never leaves it out, and a publish is never refused for it nor stores
+  // it. Such a node is priced with the route set aside (`listedHiddenChoices`, estimateNodeCredits).
+  const prices = hasCredits()
+    ? await (async () => {
+        const table = await getChargedPriceTable()
+        return withLengthPricedUploads({ ...table, routeChoices: undefined, listedHiddenChoices: table.routeChoices }, nodes, edges, replaced)
+      })()
+    : STATIC_BASE_PRICES
   const memo: UgcAnswerMemo = new Map()
   // The app inputs its user types with no enumerable domain: a length mapped from one is open.
   const openValues = listingOpenValues(options, nodes)
@@ -9411,8 +9462,12 @@ export async function estimateWorkflowListingRange(
   const nodes = asSavedGraph(savedNodes)
   const price = await listingPricer(nodes, rawEdges, options)
   const floor = price.saved(nodes)
+  // A combination a route refuses because it makes a choice hidden right now is never stored as left out:
+  // it follows the live state (lib/route-choices.ts), refused while hidden and offered again once served.
+  const choices = hasCredits() ? await routeChoicesNow() : undefined
   const { ceiling, leftOut } = await listingCeiling(nodes, listingFieldDomains(options.snapshotSettings, nodes), floor, price.choice, {
     leaveOutRefused: options.leaveOutRefusedChoices === true,
+    ...(choices ? { liveHidden: (graph: ReadonlyArray<EstimateNode>) => hiddenRouteChoiceGraphRefusal({ nodes: graph, edges: rawEdges }, choices) !== null } : {}),
   })
   return { floor, ceiling, leftOut }
 }

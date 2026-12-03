@@ -57,8 +57,13 @@ import {
   Filter,
   CalendarDays,
   ChartNoAxesCombined,
+  PanelsTopLeft,
+  type LucideIcon,
 } from "lucide-react"
 import { useAdminComplaintCount } from "@/ee/hooks/queries/use-admin-complaints-queries"
+import { useAdminPanels } from "@/ee/hooks/queries/use-admin-panels"
+import { usePanelLanguage } from "@/ee/lib/admin-panel-language"
+import { panelTitleOf } from "@/ee/lib/admin-panels-api"
 import { Button } from "@/components/ui/button"
 import { ThemeToggle } from "@/components/theme-toggle"
 import {
@@ -155,13 +160,33 @@ function useHeldJobCount(enabled: boolean): number {
 /** The company's money and customers: not shown where a deployment pays for everybody, as on the Users page. */
 const COMPANY_NUMBERS: ReadonlySet<string> = new Set(["/admin/numbers", "/admin/weekly"])
 
+interface AdminNavItem {
+  readonly href: string
+  readonly label: string
+  readonly labelKey?: MessageKey
+  readonly icon: LucideIcon
+}
+
+/**
+ * The panels the server's plugins declare (GET /v1/admin/panels), one entry
+ * each after the fixed ones, titled in the language chosen on the panel pages.
+ * None where the server lists none (or has no such route).
+ */
+function usePluginPanelNav(enabled: boolean): readonly AdminNavItem[] {
+  const { data: panels = [] } = useAdminPanels(enabled)
+  const [lang] = usePanelLanguage()
+  return panels.map((panel) => ({ href: `/admin/panels/${panel.id}`, label: panelTitleOf(panel, lang), icon: PanelsTopLeft }))
+}
+
 export default function AdminLayout() {
   const { surface } = useBillingSurface()
-  const nav = surface.deploymentPayer === true ? ADMIN_NAV.filter((item) => !COMPANY_NUMBERS.has(item.href)) : ADMIN_NAV
   const location = useLocation()
   const pathname = location.pathname
   const navigate = useNavigate()
   const { user, isAdmin, loading, roleLoaded, signOut } = useAuth()
+  const panelNav = usePluginPanelNav(Boolean(user?.id) && isAdmin)
+  const fixedNav: readonly AdminNavItem[] = surface.deploymentPayer === true ? ADMIN_NAV.filter((item) => !COMPANY_NUMBERS.has(item.href)) : ADMIN_NAV
+  const nav: readonly AdminNavItem[] = [...fixedNav, ...panelNav]
   const [checked, setChecked] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
   const [mounted, setMounted] = useState(false)
@@ -306,10 +331,12 @@ export default function AdminLayout() {
           {/* Navigation */}
           <nav className="flex-1 min-h-0 overflow-y-auto px-2 py-3 flex flex-col gap-1">
             {nav.map((item) => {
+              // A page and its child pages; never a sibling whose address merely
+              // starts the same (one panel's id a prefix of another's).
               const isActive =
                 item.href === "/admin"
                   ? pathname === "/admin"
-                  : pathname.startsWith(item.href)
+                  : pathname === item.href || pathname.startsWith(`${item.href}/`)
 
               const isReportsItem = item.href === "/admin/reports"
               const isReviewItem = item.href === "/admin/review"
@@ -348,7 +375,8 @@ export default function AdminLayout() {
                   </span>
                   {!collapsed && (
                     <>
-                      <span>{label}</span>
+                      {/* A panel's title may be Hebrew. */}
+                      <span dir="auto">{label}</span>
                       {showBadge && (
                         <span className="ml-auto px-1.5 py-0.5 text-xs font-medium bg-cta text-white rounded-full">
                           {badgeCount}

@@ -63,7 +63,8 @@ vi.mock(import("@/lib/concurrency-lanes/registry.js"), async (importOriginal) =>
 
 import { getPluginEngines, getPluginRecipes, getPluginServices, getPluginSupports, loadPrivatePlugins } from "../load.js"
 import { pluginNodeVoiceReaderOf, pluginNodeVoiceReadersLoaded, _resetPluginNodeVoiceReadersForTests } from "../node-voices-registry.js"
-import type { NodaroPrivatePlugin, PluginJobLaneClass, PluginNodeVoiceReader, PluginToolkit } from "../types.js"
+import { getPluginAdminPanels, _resetPluginAdminPanelsForTests } from "../admin-panels-registry.js"
+import type { NodaroPrivatePlugin, PluginAdminPanel, PluginJobLaneClass, PluginNodeVoiceReader, PluginToolkit } from "../types.js"
 import type { LaneClass } from "@/lib/concurrency-lanes/types.js"
 import {
   laneClassOf,
@@ -766,6 +767,128 @@ describe("nodeVoices — how to read the voices a plugin's node speaks in (plugi
     expect(result.loaded).toEqual([])
     expect(pluginNodeVoiceReaderOf("speaker-node")).toBeUndefined()
     expect(pluginNodeVoiceReadersLoaded()).toBe(true)
+    errorSpy.mockRestore()
+    warnSpy.mockRestore()
+  })
+})
+
+describe("adminPanels — the admin-site pages a plugin declares (plugin → host)", () => {
+  beforeEach(() => {
+    mockHasCreditsRef.value = true
+    _resetPluginAdminPanelsForTests()
+  })
+
+  const panel = (id: string, route = `/v1/admin/${id}`): PluginAdminPanel => ({ id, title: { en: `Panel ${id}` }, route })
+
+  it("publishes every plugin's panels in plugin order", async () => {
+    await loadPrivatePlugins({
+      importer: async () => ({
+        contractVersion: 1,
+        plugins: [
+          makePlugin({ name: "a", adminPanels: () => [panel("one"), { ...panel("two"), title: { en: "Two", he: "שתיים" } }] }),
+          makePlugin({ name: "b", adminPanels: () => [panel("three")] }),
+        ],
+      }),
+      toolkit: fakeToolkit,
+    })
+
+    expect(getPluginAdminPanels()).toEqual([panel("one"), { ...panel("two"), title: { en: "Two", he: "שתיים" } }, panel("three")])
+  })
+
+  it("an older plugin that declares none loads unchanged, with no panel", async () => {
+    const result = await loadPrivatePlugins({
+      importer: async () => ({ contractVersion: 1, plugins: [makePlugin({ name: "a" })] }),
+      toolkit: fakeToolkit,
+    })
+
+    expect(result.loaded).toEqual(["a"])
+    expect(getPluginAdminPanels()).toEqual([])
+  })
+
+  it("refuses a bad id, a route outside /v1/admin/ and a duplicate id (logged); the other entries stand and the load succeeds", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const result = await loadPrivatePlugins({
+      importer: async () => ({
+        contractVersion: 1,
+        plugins: [
+          makePlugin({ name: "a", adminPanels: () => [panel("kept"), panel("Bad Id"), panel("outside", "/v1/elsewhere")] }),
+          makePlugin({ name: "b", adminPanels: () => [panel("kept", "/v1/admin/other"), panel("also-kept")] }),
+        ],
+      }),
+      toolkit: fakeToolkit,
+    })
+
+    expect(result.loaded).toEqual(["a", "b"])
+    // The first declaration of an id wins.
+    expect(getPluginAdminPanels()).toEqual([panel("kept"), panel("also-kept")])
+    const lines = warnSpy.mock.calls.map(([message]) => String(message))
+    expect(lines.some((line) => line.includes(`"a"`) && line.includes("Bad Id"))).toBe(true)
+    expect(lines.some((line) => line.includes(`"a"`) && line.includes("route"))).toBe(true)
+    expect(lines.some((line) => line.includes(`"b"`) && line.includes("already declared"))).toBe(true)
+    warnSpy.mockRestore()
+  })
+
+  it("a declaration that throws or is not a list is logged and dropped; the plugin still loads", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {})
+    for (const adminPanels of [
+      () => {
+        throw new Error("boom")
+      },
+      () => null,
+      () => ({ one: panel("one") }),
+    ] as unknown as Array<NonNullable<NodaroPrivatePlugin["adminPanels"]>>) {
+      const result = await loadPrivatePlugins({
+        importer: async () => ({ contractVersion: 1, plugins: [makePlugin({ name: "a", adminPanels })] }),
+        toolkit: fakeToolkit,
+      })
+      expect(result.loaded).toEqual(["a"])
+      expect(getPluginAdminPanels()).toEqual([])
+    }
+    expect(warnSpy.mock.calls.filter(([message]) => String(message).includes("adminPanels()"))).toHaveLength(3)
+    warnSpy.mockRestore()
+  })
+
+  it("is cleared when a later load fails or loads nothing", async () => {
+    const declaring = async () => ({ contractVersion: 1, plugins: [makePlugin({ name: "a", adminPanels: () => [panel("one")] })] })
+    const exit = vi.fn() as unknown as (code: number) => never
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {})
+
+    await loadPrivatePlugins({ importer: declaring, toolkit: fakeToolkit })
+    expect(getPluginAdminPanels()).toEqual([panel("one")])
+    await loadPrivatePlugins({ importer: async () => { throw new Error("boom") }, exit })
+    expect(getPluginAdminPanels()).toEqual([])
+
+    await loadPrivatePlugins({ importer: declaring, toolkit: fakeToolkit })
+    mockHasCreditsRef.value = false
+    await loadPrivatePlugins({})
+    expect(getPluginAdminPanels()).toEqual([])
+
+    errorSpy.mockRestore()
+  })
+
+  it("a panel declared by a plugin whose load then fails is not published", async () => {
+    const exit = vi.fn() as unknown as (code: number) => never
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {})
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const result = await loadPrivatePlugins({
+      importer: async () => ({
+        contractVersion: 1,
+        plugins: [
+          makePlugin({ name: "a", adminPanels: () => [panel("one")] }),
+          makePlugin({
+            name: "b",
+            handlers: () => {
+              throw new Error("init failed")
+            },
+          }),
+        ],
+      }),
+      toolkit: fakeToolkit,
+      exit,
+    })
+
+    expect(result.loaded).toEqual([])
+    expect(getPluginAdminPanels()).toEqual([])
     errorSpy.mockRestore()
     warnSpy.mockRestore()
   })

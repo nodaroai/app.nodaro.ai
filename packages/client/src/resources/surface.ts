@@ -15,6 +15,25 @@ export interface SurfaceAvailabilityWorld {
   enabled: boolean
 }
 
+/**
+ * The values of each setting one model is not offered right now, as text: a
+ * length is whole seconds or `auto`, `sound` is `on` or `off`, an `input` is
+ * `first-frame`, `last-frame`, `reference-image`, `reference-video`,
+ * `reference-audio` or `keyframes`, a `mode` is a model mode (`t2v`, `i2v`,
+ * `v2v`, `extend`, `lip-sync`), and `resolution`, `aspectRatio` and
+ * `referenceTaskType` are the values a request sends. A newer server may add a
+ * setting: ignore one you do not know.
+ */
+export interface SurfaceHiddenChoices {
+  mode?: string[]
+  input?: string[]
+  resolution?: string[]
+  duration?: string[]
+  aspectRatio?: string[]
+  sound?: string[]
+  referenceTaskType?: string[]
+}
+
 export interface SurfaceAvailability {
   /** Node types the caller is not offered; for an admin, `hiddenFromUsers` names those the admin switch withholds from users only. */
   nodes: { denied: string[]; hiddenFromUsers: string[] }
@@ -25,9 +44,13 @@ export interface SurfaceAvailability {
    * is denied without being a restriction. Absent from a server that predates it: read
    * that as `false`. `deniedModes`: modes of a model the deployment does offer that it cannot
    * run, each `<model id>:<mode>` (`nodaro-video-upscale:transparent`). Absent from a server
-   * that predates it: read that as none.
+   * that predates it: read that as none. `hiddenChoices`: per model id, the values of each
+   * setting the model is not offered right now ({@link SurfaceHiddenChoices}); do not offer
+   * them, as a request that makes one is refused (`route_cannot_take_request`, reason
+   * `choice_not_offered`). Present only where some model hides something: absent means
+   * every value is offered.
    */
-  models: { denied: string[]; restricted?: boolean; deniedModes?: string[] }
+  models: { denied: string[]; restricted?: boolean; deniedModes?: string[]; hiddenChoices?: Record<string, SurfaceHiddenChoices> }
   /** Web Scrape sources withdrawn with the node that governs them (Instagram follows the Instagram node). */
   webScrapeSources: { denied: string[]; hiddenFromUsers: string[] }
   /** Every world, in the deployment's display order. */

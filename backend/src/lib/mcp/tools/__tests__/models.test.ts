@@ -175,20 +175,50 @@ describe("list_models tool (always available)", () => {
     const prices = await loadChargedPrices()
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     const entry = { ...MODEL_CATALOG["veo3"]!, maker: undefined, ownLabel: true as const, id: "house-model" }
-    const listed = projectModel(entry, prices, { logos: new Map([["google", "https://cdn.example/google.svg"]]) })
+    const listed = projectModel(entry, prices, { logos: new Map([["google", "https://cdn.example/google.svg"]]), hiddenChoices: {} })
     expect(listed).not.toHaveProperty("maker")
     expect(listed.logoUrl).toBeNull()
     expect(warn).not.toHaveBeenCalled()
     // One built at run time that is marked ownLabel AND names a maker is still listed with none.
     const both = { ...entry, id: "house-model-with-maker", maker: "google" } as never
-    const listedBoth = projectModel(both, prices, { logos: new Map([["google", "https://cdn.example/google.svg"]]) })
+    const listedBoth = projectModel(both, prices, { logos: new Map([["google", "https://cdn.example/google.svg"]]), hiddenChoices: {} })
     expect(listedBoth).not.toHaveProperty("maker")
     expect(listedBoth.logoUrl).toBeNull()
     expect(warn).not.toHaveBeenCalled()
     // An entry that names neither (built at run time) is listed without one and logged.
-    projectModel({ ...entry, id: "broken-model", ownLabel: undefined } as never, prices, { logos: "omit" })
+    projectModel({ ...entry, id: "broken-model", ownLabel: undefined } as never, prices, { logos: "omit", hiddenChoices: {} })
     expect(warn).toHaveBeenCalledTimes(1)
     warn.mockRestore()
+  })
+
+  it("lists a model without the choices it is not offered right now (lib/route-choices.ts), and every choice with none hidden", async () => {
+    const { loadChargedPrices } = await import("../../../pricing/charged-prices.js")
+    const prices = await loadChargedPrices()
+    const entry = MODEL_CATALOG["seedance-2-5"]!
+    const all = projectModel(entry, prices, { logos: "omit", hiddenChoices: {} })
+    // No hidden choices: the projection is the one it always was.
+    expect(all.resolutions).toEqual(entry.resolutions)
+    expect(all.durations).toEqual(entry.durations)
+    expect(all.features).toEqual(entry.features)
+    const hidden = projectModel(entry, prices, {
+      logos: "omit",
+      hiddenChoices: { "seedance-2-5": { resolution: ["1080p", "4k"], duration: ["30", "auto"], sound: ["on"], input: ["reference-video"], referenceTaskType: ["edit"], mode: ["v2v"] } },
+    })
+    expect(hidden.resolutions).toEqual(["480p", "720p"])
+    expect(hidden.durations).not.toContain(30)
+    expect(hidden.autoDuration).toBeUndefined()
+    expect(hidden.features).not.toContain("audio")
+    expect(hidden.features).not.toContain("video-reference")
+    expect(hidden.referenceTaskTypes).toEqual(["reference", "extend"])
+    expect(hidden.modes).toEqual(["i2v", "t2v"])
+    // The pricing rows of a hidden size, length or reference video are not listed either.
+    const ids = (hidden.pricing as Array<{ identifier: string }>).map((r) => r.identifier)
+    expect(ids.some((id) => /1080p|4k|:30s:|-ref/.test(id))).toBe(false)
+    expect(ids).toContain("seedance-2-5:8s:720p")
+    // Another model is untouched.
+    expect(projectModel(MODEL_CATALOG["veo3"]!, prices, { logos: "omit", hiddenChoices: { "seedance-2-5": { resolution: ["1080p"] } } })).toEqual(
+      projectModel(MODEL_CATALOG["veo3"]!, prices, { logos: "omit", hiddenChoices: {} }),
+    )
   })
 
   it("carries the size rules as GET /v1/models does: the sizes a ratio renders, the transparent size", async () => {

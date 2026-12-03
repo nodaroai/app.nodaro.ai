@@ -1,9 +1,11 @@
 // @test-watches backend/src/**/*.ts
 import { readdirSync, readFileSync, statSync } from "node:fs"
-import { join, relative } from "node:path"
+import { join, relative, sep } from "node:path"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { ROUTABLE_VIDEO_MODELS } from "@nodaro/render-rules"
+import { getModel } from "@nodaro/shared/model-catalog"
 import type { ReconcileOpts } from "../providers/provider.interface.js"
+import { alternateRouteRequestOf } from "../lib/alternate-route-request.js"
 import { scaledTimeout } from "../../../tools/vitest/ci-limits.mjs"
 
 // The provider's default upstream and its media I/O, for the runner drive below:
@@ -101,7 +103,8 @@ function callText(src: string, open: number): string {
 describe("video send sites state their route context", () => {
   const sites: Array<{ file: string; line: number; ok: boolean }> = []
   for (const path of walk(SRC)) {
-    const file = relative(SRC, path)
+    // Forward slashes on every OS, as FORWARDERS is written.
+    const file = relative(SRC, path).split(sep).join("/")
     if (FORWARDERS.has(file)) continue
     const src = readFileSync(path, "utf8")
     for (const m of src.matchAll(/\b(imageToVideo|textToVideo)\(/g)) {
@@ -149,15 +152,99 @@ describe("every routable model's runner hands its prepared request to the altern
     expect(ROUTABLE_VIDEO_MODELS).toContain("magi-2")
   })
 
+  // A model that takes no text-only run (Grok Imagine Video 1.5: its catalog modes are image-to-video only) is driven on its one lane.
   it.each(ROUTABLE_VIDEO_MODELS.map((m) => [m]))("%s, image-to-video and text-to-video", async (model) => {
     const provider = new KieVideoProvider()
     const i2v: ReconcileOpts = { routeJob: { jobId: "11111111-1111-4111-8111-111111111111", jobType: "image-to-video" } }
     await expect(provider.imageToVideo("https://cdn.example/frame.png", "a cat walks", model, undefined, undefined, undefined, i2v)).resolves.toBe(ROUTED)
     expect(send.takeAlternateRoute).toHaveBeenLastCalledWith(expect.objectContaining({ provider: model, reconcileOpts: i2v }))
-    const t2v: ReconcileOpts = { routeJob: { jobId: "11111111-1111-4111-8111-111111111111", jobType: "text-to-video" } }
-    await expect(provider.textToVideo("a cat walks", model, undefined, undefined, undefined, t2v)).resolves.toBe(ROUTED)
-    expect(send.takeAlternateRoute).toHaveBeenLastCalledWith(expect.objectContaining({ provider: model, reconcileOpts: t2v }))
+    if ((getModel(model)?.modes as readonly string[] | undefined)?.includes("t2v")) {
+      const t2v: ReconcileOpts = { routeJob: { jobId: "11111111-1111-4111-8111-111111111111", jobType: "text-to-video" } }
+      await expect(provider.textToVideo("a cat walks", model, undefined, undefined, undefined, t2v)).resolves.toBe(ROUTED)
+      expect(send.takeAlternateRoute).toHaveBeenLastCalledWith(expect.objectContaining({ provider: model, reconcileOpts: t2v }))
+    }
     expect(send.runKieTask).not.toHaveBeenCalled()
+  })
+
+  // Every routed body a bespoke runner hands the route is one the route's request table carries in full.
+  it.each(ROUTABLE_VIDEO_MODELS.map((m) => [m]))("%s: the routed body of a plain framed run maps onto the route's request", async (model) => {
+    await new KieVideoProvider().imageToVideo("https://cdn.example/frame.png", "a cat walks", model, undefined, undefined, undefined, i2vJob)
+    const run = send.takeAlternateRoute.mock.calls.at(-1)![0] as { body: Record<string, unknown>; routedBody?: () => Promise<Record<string, unknown>> }
+    const routed = run.routedBody ? await run.routedBody() : run.body
+    expect(alternateRouteRequestOf(routed, { jobId: "j", jobType: "image-to-video", model, parent: null }), JSON.stringify(routed)).not.toBeNull()
+  })
+
+  /** The bodies of the last send: the default request, and the routed one built from it. */
+  async function lastBodies(): Promise<{ taskModel: string; body: Record<string, unknown>; routed: Record<string, unknown> }> {
+    const run = send.takeAlternateRoute.mock.calls.at(-1)![0] as { taskModel: string; body: Record<string, unknown>; routedBody: () => Promise<Record<string, unknown>> }
+    return { taskModel: run.taskModel, body: run.body, routed: await run.routedBody() }
+  }
+
+  it("Wan 3.0's routed send names its resolution in lower case and its sound as `generate_audio`; its default request keeps `720P` and `audio`", async () => {
+    await new KieVideoProvider().textToVideo("a cat walks", "wan-3", 8, "16:9", { resolution: "720p", sound: false }, t2vJob)
+    const { body, routed } = await lastBodies()
+    expect(body).toMatchObject({ resolution: "720P", audio: false, duration: 8, aspect_ratio: "16:9" })
+    expect(routed).toMatchObject({ resolution: "720p", generate_audio: false, duration: 8, aspect_ratio: "16:9" })
+    expect(routed).not.toHaveProperty("audio")
+  })
+
+  it("Kling 4.0's routed send carries its frame among the reference images (as its default request does) and `auto` as `adaptive`", async () => {
+    await new KieVideoProvider().imageToVideo("https://cdn.example/frame.png", "a cat walks", "kling-4", 5, undefined, { aspectRatio: "auto" }, i2vJob)
+    const { body, routed } = await lastBodies()
+    expect(body.image_urls).toHaveLength(1)
+    expect(routed).not.toHaveProperty("image_urls")
+    expect(routed.reference_image_urls).toHaveLength(1)
+    expect(routed.aspect_ratio).toBe("adaptive")
+    expect(routed).not.toHaveProperty("first_frame_url")
+  })
+
+  it("Kling 4.0's HDR run is sent to the route with its HDR setting, which the route's request cannot carry", async () => {
+    await new KieVideoProvider().textToVideo("a cat walks", "kling-4", 5, "16:9", { resolution: "1080p", dynamicRange: "hdr" }, t2vJob)
+    const { routed } = await lastBodies()
+    expect(routed.dynamic_range).toBe("hdr")
+    expect(alternateRouteRequestOf(routed, { jobId: "j", jobType: "text-to-video", model: "kling-4", parent: null })).toBeNull()
+  })
+
+  it("Kling 4.0 Flash with a start frame alone sends the route that exact first frame, following its shape", async () => {
+    await new KieVideoProvider().imageToVideo("https://cdn.example/frame.png", "@image_1 walks", "kling-4-flash", 5, undefined, undefined, i2vJob)
+    const { body, routed } = await lastBodies()
+    expect(body.first_frame_url).toEqual(expect.any(String))
+    expect(routed.first_frame_url).toEqual(expect.any(String))
+    expect(routed.aspect_ratio).toBe("adaptive")
+    expect(String(routed.prompt)).not.toContain("@")
+  })
+
+  it("Gemini Omni Flash 1.2's routed send names the reference images as the route's own list", async () => {
+    await new KieVideoProvider().textToVideo("a cat walks", "gemini-omni-flash-1-2", 8, "16:9", { referenceImageUrls: ["https://cdn.example/ref.png"] }, t2vJob)
+    const { body, routed } = await lastBodies()
+    expect(body.image_urls).toHaveLength(1)
+    expect(routed).not.toHaveProperty("image_urls")
+    expect(routed.reference_image_urls).toHaveLength(1)
+    expect(routed).toMatchObject({ aspect_ratio: "16:9", duration: 8 })
+  })
+
+  it("Grok Imagine Video 1.5's loop is sent as one picture at both ends, and its in-between frames as `keyframes`", async () => {
+    await new KieVideoProvider().imageToVideo("https://cdn.example/frame.png", "a cat walks", "grok-imagine-video-1.5", 8, "https://cdn.example/frame.png", undefined, i2vJob)
+    const loop = await lastBodies()
+    expect(loop.body.loop_url).toEqual(expect.any(String))
+    expect(loop.routed).not.toHaveProperty("loop_url")
+    expect(loop.routed.first_frame_url).toEqual(loop.routed.last_frame_url)
+
+    await new KieVideoProvider().imageToVideo("https://cdn.example/frame.png", "a cat walks", "grok-imagine-video-1.5", 8, undefined, { referenceImageUrls: ["https://cdn.example/middle.png"] }, i2vJob)
+    const between = await lastBodies()
+    const request = alternateRouteRequestOf(between.routed, { jobId: "j", jobType: "image-to-video", model: "grok-imagine-video-1.5", parent: null })
+    expect(request?.keyframes).toEqual([{ url: expect.any(String), atSec: 4 }])
+  })
+
+  it("a bespoke runner the route does not take sends its default request, with no route key riding to the default upstream", async () => {
+    send.takeAlternateRoute.mockResolvedValue(null)
+    send.runKieTask.mockResolvedValue({ resultJson: { resultUrls: ["https://kie.example/out.mp4"] }, taskId: "kie-task" })
+    for (const model of ["wan-3", "kling-4", "gemini-omni-flash-1-2"]) {
+      await expect(new KieVideoProvider().textToVideo("a cat walks", model, 5, "16:9", undefined, t2vJob)).resolves.toMatchObject({ url: "https://kie.example/out.mp4" })
+      const meta = send.runKieTask.mock.calls.at(-1)![4] as Record<string, unknown>
+      expect(meta, model).not.toHaveProperty("routeJob")
+      expect(meta.modelKey, model).toBe(model)
+    }
   })
 
   it("MAGI-2's routed send is built with its frame among the reference images (the route takes no frame); its default request keeps the frame", async () => {

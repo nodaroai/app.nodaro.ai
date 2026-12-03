@@ -1,4 +1,5 @@
-import { describe, it, expect } from "vitest"
+import { afterEach, describe, it, expect } from "vitest"
+import { __resetSurfaceAvailabilityForTests } from "../surface-availability"
 import { generateVideoProviderSnap } from "../generate-video-provider-snap"
 import {
   VIDEO_GEN_MODELS,
@@ -105,5 +106,39 @@ describe("generateVideoProviderSnap — free-credit limits", () => {
     expect(kept).not.toHaveProperty("resolution")
     expect(kept).not.toHaveProperty("duration")
     expect(kept).not.toHaveProperty("aspectRatio")
+  })
+})
+
+describe("generateVideoProviderSnap — a value the model is not offered right now", () => {
+  const hide = (hiddenChoices: Record<string, Record<string, string[]>>) => __resetSurfaceAvailabilityForTests({ nodes: [], models: [], hiddenChoices })
+  afterEach(() => __resetSurfaceAvailabilityForTests(null))
+
+  it("is never written when the snap picks a value", () => {
+    hide({ "seedance-2-5": { resolution: ["480p"], aspectRatio: ["21:9"] } })
+    const after = generateVideoProviderSnap({ resolution: "2K", aspectRatio: "nope" }, "seedance-2-5", null, { switched: true })
+    expect(after.resolution).toBeDefined()
+    expect(after.resolution).not.toBe("480p")
+    expect(after.aspectRatio).not.toBe("21:9")
+  })
+
+  it("a saved one stays as saved on a model that did not change", () => {
+    hide({ "seedance-2-5": { resolution: ["1080p"], duration: ["15"], aspectRatio: ["16:9"] } })
+    expect(generateVideoProviderSnap({ provider: "seedance-2-5", resolution: "1080p", duration: 15, aspectRatio: "16:9" }, "seedance-2-5")).toEqual({})
+  })
+
+  it("moves to the nearest value offered when the person switches the model", () => {
+    hide({ "seedance-2-5": { resolution: ["1080p"], duration: ["15", "auto"], aspectRatio: ["16:9"] } })
+    const after = generateVideoProviderSnap({ provider: "seedance-2", resolution: "1080p", duration: 15, aspectRatio: "16:9" }, "seedance-2-5", null, { switched: true })
+    expect(after.resolution).toBe("720p")
+    expect(after.duration).toBe(14)
+    expect(after.aspectRatio).toBeDefined()
+    expect(after.aspectRatio).not.toBe("16:9")
+    // Auto moves to the length the model renders by default when that one is offered.
+    expect(generateVideoProviderSnap({ provider: "seedance-2", duration: -1 }, "seedance-2-5", null, { switched: true }).duration).toBe(8)
+  })
+
+  it("a lane judged by its mode alone is never moved (a declared edit keeps its Auto length)", () => {
+    hide({ "seedance-2-5": { duration: ["auto"] } })
+    expect(generateVideoProviderSnap({ provider: "seedance-2", duration: -1, referenceTaskType: "edit" }, "seedance-2-5", null, { switched: true }).duration).toBeUndefined()
   })
 })

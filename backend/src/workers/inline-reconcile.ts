@@ -30,6 +30,8 @@ interface InlineReconcileRow {
    *  an input video); other handlers ignore it. Optional so legacy callers /
    *  narrow test rows keep working. */
   input_data?: Record<string, unknown> | null
+  /** When the task was started or claimed: the image route's recovery gives a fresh claim a short grace. */
+  provider_call_started_at?: string | null
 }
 
 // Dispatch sets live in lib/reconcile/types.ts (single source of truth,
@@ -43,6 +45,7 @@ import {
   NODARO_CLOUD_RECOVER_KINDS as NODARO_CLOUD_KINDS,
   HOUSE_MODEL_RECOVER_KINDS as HOUSE_MODEL_KINDS,
   ALTERNATE_ROUTE_RECOVER_KINDS as ALTERNATE_ROUTE_KINDS,
+  IMAGE_ROUTE_RECOVER_KINDS as IMAGE_ROUTE_KINDS,
 } from "../lib/reconcile/types.js"
 import { DrainAbortError } from "../lib/worker-drain.js"
 import { MAX_POLL_ATTEMPTS } from "../providers/kie/client.js"
@@ -153,6 +156,23 @@ export async function tryInlineReconcile(row: InlineReconcileRow): Promise<void>
         reconcile_attempts: row.reconcile_attempts,
         job_type: row.job_type,
         input_data: row.input_data ?? null,
+      }, { claimant: "worker", pollToEnd: true })
+      return
+    }
+    if (IMAGE_ROUTE_KINDS.has(kind)) {
+      const { reconcileImageRouteJob } = await import("../lib/reconcile/image-route.js")
+      console.log(
+        `[worker:inline-reconcile] Stall-retry recovery for job ${row.id} ` +
+        `(kind=${kind}, task=${row.provider_task_id}) — reading the image route's task inline`,
+      )
+      // Inside a live queue handler: a task still running is read on to the send's own budget here.
+      await reconcileImageRouteJob({
+        id: row.id,
+        provider_task_id: row.provider_task_id,
+        reconcile_attempts: row.reconcile_attempts,
+        job_type: row.job_type,
+        input_data: row.input_data ?? null,
+        provider_call_started_at: row.provider_call_started_at ?? null,
       }, { claimant: "worker", pollToEnd: true })
       return
     }

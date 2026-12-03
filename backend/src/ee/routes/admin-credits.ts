@@ -2,8 +2,8 @@ import type { FastifyInstance } from "fastify"
 import { z } from "zod"
 import { supabase } from "../../lib/supabase.js"
 import { config } from "../../lib/config.js"
-import { CreditsService, invalidateModelPricingCache } from "../billing/credits.js"
-import { noteModelSwitch } from "../../lib/model-switch.js"
+import { CreditsService } from "../billing/credits.js"
+import { modelPricingUpdateSchema, updateModelPricing } from "../billing/model-pricing-save.js"
 import { invalidateBalanceCache } from "../routes/credits.js"
 import { requireAdmin } from "../middleware/require-admin.js"
 import { requirePlatformOperator } from "../middleware/require-platform-operator.js"
@@ -549,37 +549,18 @@ export async function adminCreditsRoutes(app: FastifyInstance) {
     return data
   })
 
-  // PUT /v1/admin/models/:identifier/pricing - Update model pricing
+  // PUT /v1/admin/models/:identifier/pricing - Update model pricing.
+  // The one save of a price-list row (ee/billing/model-pricing-save.ts): the same rule,
+  // cache drop, switch and audit row as a plugin's save for an admin (tk.adminPricing).
   app.put("/v1/admin/models/:identifier/pricing", { preHandler: requirePlatformOperator }, async (request, reply) => {
     const { identifier } = request.params as { identifier: string }
-    const pricingBody = z.object({
-      creditCost: z.number().int().min(0).optional(),
-      isEnabled: z.boolean().optional(),
-      tierRestriction: z.string().nullable().optional(),
-    }).safeParse(request.body)
+    const pricingBody = modelPricingUpdateSchema.safeParse(request.body)
     if (!pricingBody.success) {
       return reply.code(400).send({ error: pricingBody.error.issues[0]?.message ?? "Invalid request" })
     }
-    const { creditCost, isEnabled, tierRestriction } = pricingBody.data
-
-    const updates: Record<string, unknown> = {}
-    if (creditCost !== undefined) updates.credit_cost = creditCost
-    if (isEnabled !== undefined) updates.is_enabled = isEnabled
-    if (tierRestriction !== undefined) updates.tier_restriction = tierRestriction
-
-    const { data, error } = await supabase
-      .from("model_pricing")
-      .update(updates)
-      .eq("model_identifier", identifier)
-      .select()
-      .single()
-
-    if (error) return reply.code(500).send({ error: error.message })
-    invalidateModelPricingCache()
-    // The switch also hides the model (lib/model-switch.ts): this process
-    // answers at once, sibling instances within the TTL.
-    if (isEnabled !== undefined) noteModelSwitch(identifier, isEnabled)
-    return data
+    const saved = await updateModelPricing(identifier, pricingBody.data, request.userId ?? null)
+    if (!saved.ok) return reply.code(500).send({ error: saved.error })
+    return saved.row
   })
 
   // GET /v1/admin/credits/summary - Platform-wide credit stats

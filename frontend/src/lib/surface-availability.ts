@@ -10,6 +10,7 @@ import {
 } from "@nodaro/shared/runtime-config"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 import { LLM_MODELS } from "@nodaro/shared/llm-models"
+import { parseRouteHiddenChoices, type RouteHiddenChoices } from "@nodaro/render-rules"
 import { runtimeSurfaceProfile } from "./surface-profile"
 
 /**
@@ -66,6 +67,8 @@ let fetched: {
   modelsRestricted: boolean
   /** Modes of an offered model this install cannot run (`models.deniedModes`), as `<model id>:<mode>`. */
   modelModes: ReadonlySet<string>
+  /** Per model, the values of each setting it is not offered right now (`models.hiddenChoices`, backend lib/route-choices.ts). */
+  hiddenChoices: ReadonlyMap<string, RouteHiddenChoices>
   hiddenFromUsers: ReadonlySet<string>
   /** Web Scrape SOURCES that follow a withheld node (the Instagram source follows
    *  the Instagram node). The backend sends the result, never the mapping. */
@@ -125,12 +128,19 @@ export function useSurfaceAvailability(): number {
   return useSyncExternalStore(subscribe, snapshot, snapshot)
 }
 
+/** The text of the last answer that landed: an identical one is not landed again (no re-render). */
+let landedText: string | null = null
+/** How the last read for this viewer read its headers (a refusal reads again with them). */
+let readHeaders: (() => Promise<Record<string, string>>) | null = null
+
 /** Drop whatever was fetched — the sign-out path. The static-profile fallback
  *  takes over until the next viewer's answer lands. */
 export function resetSurfaceAvailability(): void {
   viewerSeq += 1
   inflight = null
   fetchedFor = null
+  landedText = null
+  readHeaders = null
   if (fetched || failed) {
     fetched = null
     failed = false
@@ -156,6 +166,7 @@ export async function loadSurfaceAvailability(
     resetSurfaceAvailability()
     fetchedFor = viewerKey
   }
+  readHeaders = getAuthHeaders
   if (inflight) return inflight
   const request = fetchAnswer(getAuthHeaders, viewerSeq)
   inflight = request
@@ -180,11 +191,15 @@ async function fetchAnswer(getAuthHeaders: () => Promise<Record<string, string>>
     }
     const json = (await res.json()) as {
       nodes?: { denied?: unknown; hiddenFromUsers?: unknown }
-      models?: { denied?: unknown; restricted?: unknown; deniedModes?: unknown }
+      models?: { denied?: unknown; restricted?: unknown; deniedModes?: unknown; hiddenChoices?: unknown }
       webScrapeSources?: { denied?: unknown; hiddenFromUsers?: unknown }
       worlds?: unknown
     }
     if (seq !== viewerSeq) return
+    // A read again that brings the same answer lands nothing: no control re-renders for it.
+    const text = JSON.stringify(json)
+    if (fetched && text === landedText) return
+    landedText = text
     const toSet = (v: unknown): ReadonlySet<string> =>
       new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [])
     fetched = {
@@ -194,6 +209,8 @@ async function fetchAnswer(getAuthHeaders: () => Promise<Record<string, string>>
       modelsRestricted: json.models?.restricted === true,
       // A server that predates the field runs every mode as far as we know.
       modelModes: toSet(json.models?.deniedModes),
+      // A server that predates the field (or hides nothing) offers every choice.
+      hiddenChoices: answerHiddenChoices(json.models?.hiddenChoices),
       hiddenFromUsers: toSet(json.nodes?.hiddenFromUsers),
       webScrapeSources: {
         denied: toSet(json.webScrapeSources?.denied),
@@ -210,11 +227,35 @@ async function fetchAnswer(getAuthHeaders: () => Promise<Record<string, string>>
   }
 }
 
+/**
+ * The server refused a request with `choice_not_offered`: the hidden choices
+ * changed since this page read them, so read them again now, for the viewer
+ * they were last read for (nothing before the first read, or after a
+ * sign-out). A page that stays open also reads them again on focus and on a
+ * timer (`useSurfaceAvailabilityLoader`). The answer standing stays until the
+ * new one lands; a read that fails keeps it.
+ */
+export function noteRouteChoiceRefused(): void {
+  if (!fetchedFor || !readHeaders || inflight) return
+  void loadSurfaceAvailability(readHeaders, fetchedFor)
+}
+
 /** Note that the read started for viewer `seq` failed: only while they are still the viewer and no answer of theirs stands. */
 function readFailed(seq: number): void {
   if (seq !== viewerSeq || fetched || failed) return
   failed = true
   emit()
+}
+
+/** The answer's `models.hiddenChoices`, each model's read by the shared rule; an entry it cannot read hides nothing. */
+function answerHiddenChoices(value: unknown): ReadonlyMap<string, RouteHiddenChoices> {
+  const out = new Map<string, RouteHiddenChoices>()
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return out
+  for (const [model, raw] of Object.entries(value as Record<string, unknown>)) {
+    const hidden = parseRouteHiddenChoices(raw)
+    if (hidden) out.set(model, hidden)
+  }
+  return out
 }
 
 /**
@@ -239,6 +280,8 @@ export function __resetSurfaceAvailabilityForTests(
     modelsRestricted?: boolean
     /** `models.deniedModes`; defaults to none. */
     modelModes?: string[]
+    /** `models.hiddenChoices`; defaults to none. */
+    hiddenChoices?: Record<string, RouteHiddenChoices>
     hiddenFromUsers?: string[]
     webScrapeSources?: { denied?: string[]; hiddenFromUsers?: string[] }
     worlds?: WorldId[]
@@ -250,6 +293,7 @@ export function __resetSurfaceAvailabilityForTests(
         models: new Set(next.models),
         modelsRestricted: next.modelsRestricted ?? false,
         modelModes: new Set(next.modelModes ?? []),
+        hiddenChoices: answerHiddenChoices(next.hiddenChoices ?? {}),
         hiddenFromUsers: new Set(next.hiddenFromUsers ?? []),
         webScrapeSources: {
           denied: new Set(next.webScrapeSources?.denied ?? []),
@@ -259,10 +303,12 @@ export function __resetSurfaceAvailabilityForTests(
       }
     : null
   failed = false
+  landedText = null
   if (!next) {
     fetchedFor = null
     inflight = null
     viewerSeq += 1
+    readHeaders = null
   }
   emit()
 }
@@ -411,6 +457,19 @@ export function isModelUnavailable(id: string): boolean {
  */
 export function isModelModeUnavailable(modeId: string): boolean {
   return fetched?.modelModes.has(modeId) ?? false
+}
+
+/**
+ * The values of each setting `model` is not offered right now
+ * (`models.hiddenChoices`: no path of the model's routing can serve them). Null before the answer lands, after a failed read, from a server that
+ * predates the field, and for a model that hides nothing: every choice is then
+ * offered, as before, and the server stays the authority (it refuses a run that
+ * makes a hidden choice, never changes it). Readers that draw subscribe with
+ * `useSurfaceAvailability()`.
+ */
+export function routeHiddenChoicesOf(model: string | null | undefined): RouteHiddenChoices | null {
+  if (!model || !fetched) return null
+  return fetched.hiddenChoices.get(model) ?? null
 }
 
 /**

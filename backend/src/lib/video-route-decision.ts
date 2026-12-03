@@ -190,6 +190,30 @@ export interface VideoRouteStamp {
   readonly outputSec?: number
   /** A draft finalize: the route's own task reference of the draft (without `alt:`). */
   readonly draftRouteTaskRef?: string
+  /**
+   * "platform": the run goes to the route while the person is held and charged
+   * exactly what the default provider's run of the same request costs them;
+   * the route's bill is a cost of ours only. Absent: priced on the route (its
+   * quote held, its verified bill charged).
+   */
+  readonly priceMode?: "platform"
+  /**
+   * How long a platform-priced run waits for the route to have room (whole
+   * seconds, from the first start it refused or the first task it ended
+   * busy), starting the send again meanwhile; then the job fails, refunded,
+   * with the "try again later" sentence (lib/alternate-route.ts). Absent: the
+   * route's usual retries.
+   */
+  readonly waitSec?: number
+}
+
+/** The longest a platform-priced run waits for its route to have room (`waitSec`). */
+export const PLATFORM_ROUTE_MAX_WAIT_SEC = 30 * 60
+
+/** A wait the route asked for, in minutes, as the whole seconds a stamp keeps; undefined for none (not a positive number). */
+export function platformRouteWaitSec(waitMinutes: unknown): number | undefined {
+  if (typeof waitMinutes !== "number" || !Number.isFinite(waitMinutes) || waitMinutes <= 0) return undefined
+  return Math.max(1, Math.min(PLATFORM_ROUTE_MAX_WAIT_SEC, Math.round(waitMinutes * 60)))
 }
 
 /** The stamp as stored: its fields and their signature. */
@@ -222,6 +246,9 @@ function signatureOf(jobId: string, s: VideoRouteStamp): string {
   const payload = JSON.stringify([
     jobId, s.route, s.routeId, s.service, s.model, s.decidedAt, s.env, s.priceId, s.requestKey, s.quotedUsd, s.quotedSec, s.factor, s.factorKey,
     s.referenceVideoDurationsSec ?? null, s.outputSec ?? null, s.draftRouteTaskRef ?? null,
+    // Signed only when present, so a stamp written before it existed keeps its exact signature.
+    ...(s.priceMode ? [s.priceMode] : []),
+    ...(s.waitSec !== undefined ? ["wait", s.waitSec] : []),
   ])
   return createHmac("sha256", stampKey()).update(payload).digest("base64url")
 }
@@ -241,6 +268,8 @@ export function videoRouteStamp(
     referenceVideoDurationsSec?: readonly number[]
     outputSec?: number
     draftRouteTaskRef?: string
+    priceMode?: "platform"
+    waitSec?: number
     now?: Date
   },
 ): SignedVideoRouteStamp {
@@ -260,11 +289,14 @@ export function videoRouteStamp(
     ...(args.referenceVideoDurationsSec && args.referenceVideoDurationsSec.length > 0 ? { referenceVideoDurationsSec: [...args.referenceVideoDurationsSec] } : {}),
     ...(args.outputSec !== undefined ? { outputSec: args.outputSec } : {}),
     ...(args.draftRouteTaskRef ? { draftRouteTaskRef: args.draftRouteTaskRef } : {}),
+    ...(args.priceMode ? { priceMode: args.priceMode } : {}),
+    ...(isWaitSec(args.waitSec) ? { waitSec: args.waitSec } : {}),
   }
   return { ...stamp, sig: signatureOf(jobId, stamp) }
 }
 
 const finiteNonNeg = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0
+const isWaitSec = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v > 0 && v <= PLATFORM_ROUTE_MAX_WAIT_SEC
 
 /**
  * Job `jobId`'s stored "alternate" decision, or undefined: no stamp, a
@@ -285,6 +317,8 @@ export function videoRouteStampOf(inputData: unknown, jobId: string): VideoRoute
   if (typeof r.routeId !== "string" || !r.routeId || typeof r.service !== "string" || typeof r.model !== "string" || typeof r.decidedAt !== "string") return undefined
   if (typeof r.priceId !== "string" || typeof r.requestKey !== "string" || typeof r.env !== "string") return undefined
   if (!finiteNonNeg(r.quotedUsd) || !finiteNonNeg(r.quotedSec) || !finiteNonNeg(r.factor) || typeof r.factorKey !== "string") return undefined
+  // A price mode this host does not know is no decision it can honour.
+  if (r.priceMode !== undefined && r.priceMode !== "platform") return undefined
   const stamp: VideoRouteStamp = {
     route: "alternate",
     routeId: r.routeId,
@@ -301,12 +335,26 @@ export function videoRouteStampOf(inputData: unknown, jobId: string): VideoRoute
     ...(Array.isArray(r.referenceVideoDurationsSec) && r.referenceVideoDurationsSec.every(finiteNonNeg) ? { referenceVideoDurationsSec: r.referenceVideoDurationsSec as number[] } : {}),
     ...(finiteNonNeg(r.outputSec) ? { outputSec: r.outputSec } : {}),
     ...(typeof r.draftRouteTaskRef === "string" && r.draftRouteTaskRef ? { draftRouteTaskRef: r.draftRouteTaskRef } : {}),
+    ...(r.priceMode === "platform" ? { priceMode: "platform" as const } : {}),
+    ...(isWaitSec(r.waitSec) ? { waitSec: r.waitSec } : {}),
   }
   if (!constantTimeEqualStr(r.sig, signatureOf(jobId, stamp))) {
     console.error(`[ALERT] job ${jobId}: input_data carries a video route decision the server did not sign; ignored.`)
     return undefined
   }
   return stamp
+}
+
+/**
+ * Whether the decision stored on a job (`input_data.__videoRoute`, read raw)
+ * is settled by the routed settlement: any decision present, except one that
+ * verifies for this job as priced at the platform's own price — that job is
+ * held, charged and refunded exactly as a default-provider job. A decision
+ * that does not verify here still proves one is there: its settlement reads it.
+ */
+export function stampSettlesOnRoute(raw: unknown, jobId: string): boolean {
+  if (raw === undefined || raw === null) return false
+  return videoRouteStampOf({ [VIDEO_ROUTE_STAMP_KEY]: raw }, jobId)?.priceMode !== "platform"
 }
 
 // ── A rowless run's decision (a plugin's segments, sent inside their parent) ──

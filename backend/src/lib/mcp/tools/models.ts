@@ -16,6 +16,8 @@ import { getPromptTips, getPromptDoctrine } from "@nodaro/prompts/doctrine"
 import { amountTerms, amountsNote, ownTermsActive, statedAmountFields, statedAmountRecord, statedBalance, unitFields } from "../amounts.js"
 import { statedFields, statedName } from "../deployment-name.js"
 import { modelListedTo } from "../model-run-nodes.js"
+import { withoutHiddenRouteChoices, type RouteHiddenChoices } from "@nodaro/render-rules"
+import { routeChoicesNow } from "../../route-choices.js"
 
 /**
  * A listed model's words as this deployment says them (deployment-name.ts):
@@ -79,6 +81,13 @@ export interface ModelProjectionOpts {
    * use for an image address, and the field would cost every call tokens.
    */
   logos: ReadonlyMap<ModelMakerId, string> | "omit"
+  /**
+   * The choices each model is not offered right now (lib/route-choices.ts
+   * `routeChoicesNow().byModel`): taken out of its lists, features, defaults
+   * and pricing rows. Required, so no surface can list a choice a run of the
+   * model would be refused for by forgetting it; `{}` lists every choice.
+   */
+  hiddenChoices: Readonly<Record<string, RouteHiddenChoices>>
 }
 
 /**
@@ -88,7 +97,10 @@ export interface ModelProjectionOpts {
  * the catalog's base prices by forgetting it; `opts.logos` is required for the
  * same reason, so a surface states whether it serves the makers' marks.
  */
-export function projectModel(m: ModelCatalogEntry, prices: ChargedPrices, opts: ModelProjectionOpts): Record<string, unknown> {
+export function projectModel(entry: ModelCatalogEntry, prices: ChargedPrices, opts: ModelProjectionOpts): Record<string, unknown> {
+  // Listed without the choices it is not offered right now (the shared rule,
+  // `@nodaro/render-rules` route-choices.ts); the entry itself when none are hidden.
+  const m = withoutHiddenRouteChoices(entry, Object.hasOwn(opts.hiddenChoices, entry.id) ? opts.hiddenChoices[entry.id] : undefined)
   // The company that made the model — one id per company (`family` is the
   // grouping label, and a few families name a lab or a product line). A model
   // offered under the deployment's own label (`ownLabel`) names none and is
@@ -325,7 +337,7 @@ export function registerModels({ server, session }: RegisterModelsOpts): void {
       // at a time — each model under ITS OWN kind, then by family (the same
       // shared envelope GET /v1/models renders; a mixed vendor appears once
       // per kind it ships, #1332).
-      const prices = await loadChargedPrices()
+      const [prices, choices] = await Promise.all([loadChargedPrices(), routeChoicesNow()])
       const sections = groupByKindAndFamily(filtered).map(({ kind, families }) => ({
         kind,
         families: families.map(({ family, models }) => ({
@@ -334,7 +346,8 @@ export function registerModels({ server, session }: RegisterModelsOpts): void {
           // `maker` but no `logoUrl`: GET /v1/models serves the marks to apps that draw them.
           // The pricing rows' credits in the deployment's unit when it has one
           // (GET /v1/models shares projectModel and keeps its own answer).
-          models: models.map((m) => statedModelWords(statedPricing(projectModel(m, prices, { logos: "omit" })))),
+          // Without the choices a model is not offered right now (lib/route-choices.ts).
+          models: models.map((m) => statedModelWords(statedPricing(projectModel(m, prices, { logos: "omit", hiddenChoices: choices.byModel })))),
         })),
       }))
 

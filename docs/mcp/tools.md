@@ -93,6 +93,20 @@ arguments are left as they are: a call that names such a model is refused
 with `model_not_available` before anything is started or charged.
 `list_models` is where to pick a model.
 
+On the Cloud edition a video model is listed with only the choices it is
+offered right now: a resolution, length, aspect ratio, sound, reference task
+type, kind of input or mode the deployment cannot serve for the time being is
+left out of the model's sheet (its lists, the matching `features`, a default
+that is one of them, and the pricing rows that price it). A call that still
+asks for one (`generate_video`, a workflow or an app run) is refused with
+`route_cannot_take_request`, reason `choice_not_offered`, whose message names
+the choice; nothing is started or charged, and the value is never changed for
+you: pick another one. Only a generation call (image-to-video, text-to-video)
+is judged on its size, length, shape, sound and inputs, and a setting it leaves
+out is judged as the model's default; an edit, an extend, a lip sync or a
+voiced call is judged by its mode alone. A draft is refused up front where the
+1080p its finalize renders at is not offered.
+
 An admin of the deployment sees what an admin may run: a node the admins have
 not released to users yet is offered to them, a node the deployment itself
 does not offer is not.
@@ -2237,6 +2251,17 @@ and `reason` is the route's refusal reason, e.g.
 `run_app` and `retry_app_run` refuse a run that sets all of them with
 `route_cannot_take_request`; pick other values. The app's own screens do not
 offer them.
+On the Cloud edition an input's `options` also leave out the values its node's
+model is not offered right now (a resolution, length, aspect ratio, sound
+setting or reference mode the deployment cannot serve for the time being), on a
+node whose run is judged on that setting (a Generate Video, Image to Video or
+Text to Video node; never a Generate Video Pro length or a video edit's).
+That follows the live state, not the publish: such a value is listed again as
+soon as it can be served, and a run that sets one meanwhile is refused with
+`route_cannot_take_request`, reason `choice_not_offered`. Where the app also
+lets you pick the node's model, a value is listed while at least one of the
+offered models can serve it; the model list itself says nothing per model, so a
+run that pairs a model with a value it is not offered is refused the same way.
 `type` is one of `image`, `video`, `audio`, `text`, `select`, `number`,
 `boolean`, `list`, `color`. An exposed slider (a Text to Speech **Stability**,
 an LLM **Temperature**, a **Duration**, a Lottie number slot, …) is

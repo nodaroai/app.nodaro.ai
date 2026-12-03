@@ -116,6 +116,19 @@ export class AlternateRouteJobEndedError extends Error {
   }
 }
 
+/**
+ * A platform-priced run's later send that the route will not take, raised
+ * before any claim of that send: the default provider runs it at the same
+ * price. Never escapes `takeAlternateRoute`.
+ */
+class PlatformRouteStepsAside extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = "PlatformRouteStepsAside"
+    Object.setPrototypeOf(this, new.target.prototype)
+  }
+}
+
 const PENDING_MESSAGE = "The video is still being made; it will be checked again."
 
 export interface AlternateRouteRun {
@@ -316,8 +329,26 @@ export async function takeAlternateRoute(run: AlternateRouteRun): Promise<Provid
     row = await readJobStrict(jobId)
     const stamp = row ? routedOf(row, jobId) : undefined
     if (stamp && row) {
-      if (!service) throw routedFailure(jobId, stamp, "no alternate route service is loaded in this process")
-      return runRoutedSend(service, run, row, stamp)
+      if (!service) {
+        // Priced at the platform's own price: the default provider runs it at that same price,
+        // unless a task of the route's already exists (never a second run beside it).
+        if (stamp.priceMode === "platform") {
+          if (row.provider_task_id) throw new AlternateRoutePendingError(PENDING_MESSAGE)
+          console.warn(`[alternate-route] job ${jobId}: no route service in this process; the platform-priced run takes the default provider`)
+          return null
+        }
+        throw routedFailure(jobId, stamp, "no alternate route service is loaded in this process")
+      }
+      try {
+        return await runRoutedSend(service, run, row, stamp)
+      } catch (err) {
+        // A platform-priced later send the route will not take: the default provider runs it, same price.
+        if (err instanceof PlatformRouteStepsAside) {
+          console.warn(`[alternate-route] job ${jobId}: ${err.message}; the platform-priced run takes the default provider`)
+          return null
+        }
+        throw err
+      }
     }
     if (!row?.provider_task_id && await routingSettingSaved()) return null
   }
@@ -585,7 +616,8 @@ async function pollToResult(service: PluginAlternateRoutesService, polling: Poll
         continue
       }
       const providerMs = usd(polled.providerMs)
-      if (p.routed && polled.billedSec !== undefined && polled.billedSec > p.routed.quotedSec) {
+      // (A platform-priced run's quote is a record only, often absent: never compared.)
+      if (p.routed && p.routed.priceMode !== "platform" && polled.billedSec !== undefined && polled.billedSec > p.routed.quotedSec) {
         console.error(`[ALERT] job ${p.jobId}: route ${p.routeId} billed ${polled.billedSec}s for ${p.routed.model} (${p.routed.factorKey}); it quoted ${p.routed.quotedSec}s.`)
       }
       // A routed run's cost is the one the route REPORTED, recorded on its route
@@ -826,7 +858,9 @@ async function noteSendFailed(jobId: string, send: number, reason?: string): Pro
  * withdrawn and the job freed, and after a wait the same send starts again —
  * at most `ROUTE_BUSY_RESENDS` times, counted on the job's route record so a
  * re-pick never adds tries. Still busy after the last: the job fails with
- * `ROUTED_BUSY_MESSAGE`, refunded.
+ * `ROUTED_BUSY_MESSAGE`, refunded. A platform-priced run that waits for room
+ * (`waitSec` on its decision) also takes a start the route refused before any
+ * task existed as no room, and starts again until its wait is over instead.
  */
 async function runRouted(
   service: PluginAlternateRoutesService,
@@ -854,18 +888,30 @@ async function runRouted(
 async function afterBusyTask(jobId: string, stamp: VideoRouteStamp, busy: RouteBusyError): Promise<JobRead> {
   const now = await readJob(jobId)
   const record = now ? alternateRouteRecordOf(now.input_data) : undefined
-  const done = record?.send === busy.send ? (record.busyResends ?? 0) : 0
+  const sameSend = record?.send === busy.send
+  const done = sameSend ? (record?.busyResends ?? 0) : 0
+  // A run that waits for room: until its wait is over, from the first time this send found none (kept on the record).
+  const waitUntil = stamp.waitSec !== undefined ? ((sameSend ? record?.waitUntil : undefined) ?? Date.now() + stamp.waitSec * 1000) : undefined
   const final = async (why: string): Promise<never> => {
-    await recordRouteTaskOutcome(jobId, busy.send, "", busy.taskRef, "failed", { busy: true, tries: done + 1 })
+    // A refused start created no task: its start is withdrawn, so nothing waits on it. A busy task is recorded failed.
+    if (busy.startRefused) await withdrawRouteStart(jobId, busy.send)
+    else await recordRouteTaskOutcome(jobId, busy.send, "", busy.taskRef, "failed", { busy: true, tries: done + 1 })
     throw routedBusyFailure(jobId, stamp, why)
   }
-  if (!now || done >= ROUTE_BUSY_RESENDS) return final(`the model was at capacity on ${done + 1} tries`)
+  const triesLeft = waitUntil === undefined ? done < ROUTE_BUSY_RESENDS : Date.now() < waitUntil
+  if (!now || !triesLeft) return final(waitUntil === undefined ? `the model was at capacity on ${done + 1} tries` : `the route had no room within its ${stamp.waitSec} s wait (${done + 1} tries)`)
   // The busy task was never billed: its start is withdrawn so the next try records its own.
   if (!(await withdrawRouteStart(jobId, busy.send))) return final("its start could not be withdrawn for another try")
-  const freedInput = withAlternateRouteRecord(now.input_data, { state: "failed", at: Date.now(), routeId: stamp.routeId, taskRef: busy.taskRef, routed: true, send: busy.send, reason: ROUTE_BUSY_CODE, busyResends: done + 1 })
+  const freedInput = withAlternateRouteRecord(now.input_data, {
+    state: "failed", at: Date.now(), routeId: stamp.routeId, ...(busy.taskRef ? { taskRef: busy.taskRef } : {}), routed: true, send: busy.send, reason: ROUTE_BUSY_CODE, busyResends: done + 1,
+    ...(waitUntil !== undefined ? { waitUntil } : {}),
+  })
   if (!(await freeBusyTask(jobId, busy.held, freedInput))) throw new AlternateRoutePendingError(PENDING_MESSAGE)
-  const waitMs = routeBusyBackoffMs[done] ?? routeBusyBackoffMs[routeBusyBackoffMs.length - 1] ?? 0
-  console.warn(`[alternate-route] job ${jobId}: routed ${stamp.model} task ${busy.taskRef} found the model at capacity; starting send ${busy.send} again in ${Math.round(waitMs / 1000)} s (try ${done + 2} of ${ROUTE_BUSY_RESENDS + 1})`)
+  const step = routeBusyBackoffMs[done] ?? routeBusyBackoffMs[routeBusyBackoffMs.length - 1] ?? 0
+  const waitMs = waitUntil === undefined ? step : Math.min(step, Math.max(0, waitUntil - Date.now()))
+  const what = busy.startRefused ? `the start of send ${busy.send} was refused with no task created` : `task ${busy.taskRef} found the model at capacity`
+  const tries = waitUntil === undefined ? `try ${done + 2} of ${ROUTE_BUSY_RESENDS + 1}` : `try ${done + 2}, waiting until ${new Date(waitUntil).toISOString()}`
+  console.warn(`[alternate-route] job ${jobId}: routed ${stamp.model}: ${what}; starting send ${busy.send} again in ${Math.round(waitMs / 1000)} s (${tries})`)
   await waitForBusyResend(waitMs)
   const next = await readJobStrict(jobId)
   if (!next) throw new AlternateRoutePendingError(PENDING_MESSAGE)
@@ -927,9 +973,17 @@ async function runRoutedOnce(
   sendOf: { send: number; requote: boolean } = { send: 1, requote: false },
 ): Promise<ProviderResult> {
   const { jobId, jobType } = run.reconcileOpts!.routeJob!
+  // Priced at the platform's own price, before any claim of this send and with no
+  // task of the route's: a send the route cannot take as decided goes to the
+  // default provider, at that same price (as a later send it declines does, below).
+  const priorOfSend = alternateRouteRecordOf(row.input_data)
+  const stepsAside = stamp.priceMode === "platform" && !row.provider_task_id && priorOfSend?.send !== sendOf.send
   // The decision priced THESE inputs: a job whose priced inputs changed since
   // (an edit after admission) is not run against a hold made for others.
-  if (videoRouteRequestKey(row.input_data) !== stamp.requestKey) throw routedFailure(jobId, stamp, "its priced inputs changed after admission")
+  if (videoRouteRequestKey(row.input_data) !== stamp.requestKey) {
+    if (stepsAside) throw new PlatformRouteStepsAside("its inputs changed after the route was chosen")
+    throw routedFailure(jobId, stamp, "its priced inputs changed after admission")
+  }
   if (row.provider_task_id) {
     if (row.provider_kind !== ALTERNATE_ROUTE_PROVIDER_KIND) throw routedFailure(jobId, stamp, `the job holds another kind's task (${row.provider_kind ?? "none"})`)
     const held = await resumeHeld(service, jobId, row, alternateRouteRecordOf(row.input_data), { busyResendable: true })
@@ -937,7 +991,10 @@ async function runRoutedOnce(
     return held
   }
   const base = prepared ?? alternateRouteRequestOf(await routedBodyOf(run), { jobId, jobType, model: run.provider, parent: await readParent(row.parent_job_id) })
-  if (!base) throw routedFailure(jobId, stamp, "the prepared request has a setting the route cannot carry")
+  if (!base) {
+    if (stepsAside) throw new PlatformRouteStepsAside("the prepared request has a setting the route cannot carry")
+    throw routedFailure(jobId, stamp, "the prepared request has a setting the route cannot carry")
+  }
   // The lengths of the clips this run really sends: a finalize's are the
   // draft's (signed with the decision); a generation's are measured here,
   // after preparation (an extend sends a cut of its source, an edit a
@@ -966,19 +1023,25 @@ async function runRoutedOnce(
   // A later send is quoted afresh, and the decision re-signed with that quote
   // (its hold is not moved: a run billed above it is collected at settlement).
   if (sendOf.requote) {
+    const platformPriced = stamp.priceMode === "platform"
     const accepted = service.accepts(req)
-    if (!accepted?.routeId) throw routedFailure(jobId, stamp, "the supplier declined the next prepared send")
+    if (!accepted?.routeId) {
+      // (Before any claim of this send: the job holds no task, so the default send can go.)
+      if (platformPriced) throw new PlatformRouteStepsAside("the route declined the next prepared send")
+      throw routedFailure(jobId, stamp, "the supplier declined the next prepared send")
+    }
     let fresh: { billedSeconds: number; usd: number } | null = null
     try {
       fresh = typeof service.quote === "function" ? service.quote(req) : null
     } catch {
       fresh = null
     }
-    if (!fresh || !(fresh.usd > 0)) throw routedFailure(jobId, stamp, "the route gave no quote for the next send")
+    // A platform-priced run is charged the platform's price whatever the route quotes: its quote is a record only.
+    if ((!fresh || !(fresh.usd > 0)) && !platformPriced) throw routedFailure(jobId, stamp, "the route gave no quote for the next send")
     const resigned = videoRouteStamp(jobId, { route: "alternate", routeId: accepted.routeId, service: stamp.service }, {
       ...stamp,
-      quotedUsd: fresh.usd,
-      quotedSec: fresh.billedSeconds,
+      quotedUsd: fresh && fresh.usd > 0 ? fresh.usd : stamp.quotedUsd,
+      quotedSec: fresh && fresh.usd > 0 ? fresh.billedSeconds : stamp.quotedSec,
       ...(stamp.referenceVideoDurationsSec ? { referenceVideoDurationsSec: stamp.referenceVideoDurationsSec } : {}),
     })
     stamp = resigned
@@ -987,9 +1050,16 @@ async function runRoutedOnce(
   // A routed record carries NO default request: a routed run never falls back, and a host that
   // does not know routed runs (an older build reading the same database) finds nothing to resend
   // to the default upstream — it can only fail and refund the job.
-  // The busy resends this send already had (lib/routed-busy.ts) stay on its record, so a re-pick never adds tries.
+  // The busy resends this send already had (lib/routed-busy.ts), and the end of its wait for
+  // room, stay on its record, so a re-pick never adds tries or waits longer.
   const priorRecord = alternateRouteRecordOf(row.input_data)
-  const busyResends = priorRecord?.send === sendOf.send && priorRecord.busyResends ? { busyResends: priorRecord.busyResends } : {}
+  const sameSend = priorRecord?.send === sendOf.send
+  const busyResends = {
+    ...(sameSend && priorRecord?.busyResends ? { busyResends: priorRecord.busyResends } : {}),
+    ...(sameSend && priorRecord?.waitUntil ? { waitUntil: priorRecord.waitUntil } : {}),
+  }
+  // A platform-priced run that waits for room takes a start refused before any task existed as no room.
+  const waitsForRoom = stamp.waitSec !== undefined
   let claimedInput = withAlternateRouteRecord(row.input_data, { state: "claimed", at: Date.now(), routeId: stamp.routeId, routed: true, attempt: 1, send: sendOf.send, ...busyResends })
   const claimed = await claim(jobId, claimedInput)
   if (claimed === "error") throw new AlternateRoutePendingError(PENDING_MESSAGE)
@@ -1016,13 +1086,16 @@ async function runRoutedOnce(
     } catch (err) {
       const created = createdOf(err)
       const code = typeof (err as { code?: unknown } | null)?.code === "string" ? (err as { code: string }).code : undefined
-      if (code === "insufficient_balance") {
+      // Said once per send while a run waits for room, not on every try of its wait.
+      if (code === "insufficient_balance" && !(waitsForRoom && busyResends.busyResends)) {
         console.error(`[ALERT] job ${jobId}: the alternate route ${stamp.routeId} account cannot hold a ${stamp.model} run (insufficient balance); this is not a model failure.`)
       }
       if (created === "unknown") {
         console.error(`[ALERT] job ${jobId}: alternate route ${stamp.routeId} start got no answer; a paid task may exist upstream (possible orphan paid task). Not resent; the job fails and is refunded.`)
         throw Object.assign(routedFailure(jobId, stamp, "the start got no answer"), { startUnanswered: true as const })
       }
+      // Nothing was created: a run that waits for room starts again after a wait (`runRouted`), until its wait is over.
+      if (waitsForRoom) throw new RouteBusyError("", sendOf.send, ALTERNATE_ROUTE_CLAIM_REF, true)
       if (attempt >= 2) {
         console.warn(`[alternate-route] job ${jobId}: route ${stamp.routeId} refused the run again: ${errText(err)}`)
         throw routedFailure(jobId, stamp, `the start was refused twice (${code ?? "refused"})`)

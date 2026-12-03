@@ -60,10 +60,20 @@ export function readLeftOutChoices(settings: unknown): LeftOutChoices | null {
   const choices: LeftOutChoice[] = []
   for (const c of raw.choices) {
     if (!isRecord(c) || !Array.isArray(c.values) || c.values.length !== fields.length) return null
+    // A choice hidden by the route that runs its model exclusively follows the LIVE state (route-choices.ts):
+    // it is never frozen with a version, so one any publish stored reads as none.
+    if (c.reason === ROUTE_HIDDEN_CHOICE_REASON) continue
     choices.push({ values: c.values, reason: typeof c.reason === "string" ? c.reason : "other", identifier: typeof c.identifier === "string" ? c.identifier : "" })
   }
   return choices.length > 0 ? { fields, choices } : null
 }
+
+/**
+ * The refusal reason of a choice its model is not offered right now (the server's
+ * `choice_not_offered`): such a choice is offered again, and taken, as soon as the
+ * route serves it, so a version never keeps it as a choice it left out.
+ */
+export const ROUTE_HIDDEN_CHOICE_REASON = "choice_not_offered"
 
 /** `settings` with `leftOut` stored (or the key removed when there is none). Never mutates. */
 export function withLeftOutChoices(settings: Record<string, unknown> | null | undefined, leftOut: LeftOutChoices | null | undefined): Record<string, unknown> {

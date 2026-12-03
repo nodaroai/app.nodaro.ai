@@ -14,7 +14,7 @@
  */
 import { isSeedanceExtendProvider } from "@nodaro/shared/models"
 import { SEEDANCE_DRAFT_FINALIZE_PROVIDER } from "@nodaro/shared/model-catalog"
-import { isRoutableVideoModel } from "./video-route-policy.js"
+import { stopFinishesStartedRun } from "@nodaro/render-rules"
 import { ALTERNATE_ROUTE_JOB_TYPES } from "./alternate-route-request.js"
 
 /** A node stopped while its video was already being made: it finishes in the library, charged. */
@@ -31,11 +31,13 @@ export const TIMED_OUT_FINISHING_MESSAGE = "Stopped waiting. This video had alre
 
 /**
  * THE predicate: the models whose started run is finished, delivered and
- * charged when it is stopped — the Seedance 2.x family today. Extending the
- * rule to every video model is a change of this one line.
+ * charged when it is stopped — the Seedance 2.x family and MAGI-2 today (the
+ * shared routable list says it per model, `stopFinishesStartedRun`: a model
+ * added to that list later keeps its stop as it was). Extending the rule to
+ * every video model is a change of this one line.
  */
 export function followsStartedRunToEnd(model: unknown): boolean {
-  return isRoutableVideoModel(model) || isSeedanceExtendProvider(model) || model === SEEDANCE_DRAFT_FINALIZE_PROVIDER
+  return stopFinishesStartedRun(model) || isSeedanceExtendProvider(model) || model === SEEDANCE_DRAFT_FINALIZE_PROVIDER
 }
 
 const VIDEO_LANES: ReadonlySet<string> = new Set(ALTERNATE_ROUTE_JOB_TYPES)

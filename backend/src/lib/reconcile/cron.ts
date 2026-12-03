@@ -12,6 +12,7 @@ import {
   NODARO_CLOUD_RECOVER_KINDS,
   HOUSE_MODEL_RECOVER_KINDS,
   ALTERNATE_ROUTE_RECOVER_KINDS,
+  IMAGE_ROUTE_RECOVER_KINDS,
   COPILOT_KINDS,
   isSyncKind,
   type ProviderKind,
@@ -72,6 +73,7 @@ const FAL_KINDS = FAL_RECOVER_KINDS
 const NODARO_CLOUD_KINDS = NODARO_CLOUD_RECOVER_KINDS
 const HOUSE_MODEL_KINDS = HOUSE_MODEL_RECOVER_KINDS
 const ALTERNATE_ROUTE_KINDS = ALTERNATE_ROUTE_RECOVER_KINDS
+const IMAGE_ROUTE_KINDS = IMAGE_ROUTE_RECOVER_KINDS
 
 function sqlCutoff(): string {
   return new Date(Date.now() - SQL_PREFILTER_BUFFER_MS).toISOString()
@@ -262,6 +264,19 @@ export async function reconcileInflightJobs(): Promise<ReconcileResult> {
           reconcile_attempts: row.reconcile_attempts,
           job_type: row.job_type,
           input_data: row.input_data,
+        })
+        result.recovered++
+      } else if (IMAGE_ROUTE_KINDS.has(kind)) {
+        // A plugin's route for an image job: read through the plugin where it is
+        // loaded; a process without the plugins leaves the row alone (no bump).
+        const { reconcileImageRouteJob } = await import("./image-route.js")
+        await reconcileImageRouteJob({
+          id: row.id,
+          provider_task_id: row.provider_task_id,
+          reconcile_attempts: row.reconcile_attempts,
+          job_type: row.job_type,
+          input_data: row.input_data,
+          provider_call_started_at: row.provider_call_started_at,
         })
         result.recovered++
       } else if (COPILOT_KINDS.has(kind)) {

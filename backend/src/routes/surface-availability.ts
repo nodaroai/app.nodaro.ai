@@ -10,6 +10,7 @@ import {
   webScrapeSourcesHiddenFromUsers,
 } from "../lib/surface-deny.js"
 import { viewerForUser } from "../lib/availability-viewer.js"
+import { routeChoicesNow } from "../lib/route-choices.js"
 
 /**
  * The EFFECTIVE node/model availability for this deployment (B5) — the
@@ -51,16 +52,24 @@ import { viewerForUser } from "../lib/availability-viewer.js"
  * cannot run (`effectiveDeniedModelModes`, `<model id>:<mode>`), so the
  * editor prices a node that names no mode in the mode its run takes and does
  * not offer one its run refuses.
+ *
+ * `models.hiddenChoices` names, per model, the values of each setting it is
+ * not offered right now (lib/route-choices.ts: no path of its routing can
+ * serve them): the editor's dropdowns, quick strips and a
+ * published app's fields leave them out, and a node that already holds one
+ * keeps it and shows it as unavailable. Present only where some model hides
+ * something, so every other answer is the one it always was.
  */
 export async function surfaceAvailabilityRoutes(app: FastifyInstance) {
   app.get("/v1/surface/availability", async (req, reply) => {
-    const viewer = await viewerForUser(req.userId)
+    const [viewer, choices] = await Promise.all([viewerForUser(req.userId), routeChoicesNow()])
+    const hiddenChoices = Object.keys(choices.byModel).length > 0 ? { hiddenChoices: choices.byModel } : {}
     return reply.header("Cache-Control", "private, no-store").send({
       nodes: {
         denied: effectiveDeniedNodeTypes(viewer),
         hiddenFromUsers: viewer.admin ? nodesHiddenFromUsers() : [],
       },
-      models: { denied: effectiveDeniedModelIds(), restricted: modelRestrictionConfigured(), deniedModes: effectiveDeniedModelModes() },
+      models: { denied: effectiveDeniedModelIds(), restricted: modelRestrictionConfigured(), deniedModes: effectiveDeniedModelModes(), ...hiddenChoices },
       webScrapeSources: {
         denied: effectiveDeniedWebScrapeSources(viewer),
         hiddenFromUsers: viewer.admin ? webScrapeSourcesHiddenFromUsers() : [],

@@ -173,11 +173,14 @@ describe("MAGI-2 run estimate with a wired reference video", () => {
     expect(await CreditsService.estimateWorkflowCredits([upload, looped], [wire])).toBeGreaterThan(plain)
   })
 
-  it("the shared routable list: only the Seedance 2.x family's routed runs bill their reference videos", async () => {
+  it("the shared routable list: the Seedance 2.x, Wan 3.0 and Kling 4.0 families' routed runs bill their reference videos; MAGI-2's, Gemini Omni Flash 1.2's and Grok Imagine Video 1.5's do not", async () => {
     const { ROUTABLE_VIDEO_MODELS, routedRunBillsReferenceVideoSeconds } = await import("@nodaro/render-rules")
-    for (const model of ROUTABLE_VIDEO_MODELS) expect(routedRunBillsReferenceVideoSeconds(model), model).toBe(model.startsWith("seedance-"))
+    const billsClips = (model: string) => model.startsWith("seedance-") || model.startsWith("wan-3") || model.startsWith("kling-4")
+    for (const model of ROUTABLE_VIDEO_MODELS) expect(routedRunBillsReferenceVideoSeconds(model), model).toBe(billsClips(model))
     expect(routedRunBillsReferenceVideoSeconds("magi-2")).toBe(false)
-    expect(routedRunBillsReferenceVideoSeconds("kling-4")).toBe(false)
+    expect(routedRunBillsReferenceVideoSeconds("gemini-omni-flash-1-2")).toBe(false)
+    // Not routable at all: never priced as a routed run.
+    expect(routedRunBillsReferenceVideoSeconds("kling-3.0")).toBe(false)
   })
 })
 

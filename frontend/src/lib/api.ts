@@ -22,6 +22,7 @@ import { ugcFailure } from "@nodaro/shared/ugc"
 import { CONTINUATION_SETTLING, CONTINUATION_SUPERSEDED, RENDER_FINAL_ALREADY_RENDERED } from "@nodaro/shared/nodes"
 import { clearActiveWorkspaceAfterRefusal, getActiveWorkspaceId } from "@/lib/workspace-context"
 import { nodaroClient } from "@/lib/nodaro-client"
+import { noteRouteChoiceRefused } from "@/lib/surface-availability"
 import type { SubWorkflowRouteSnapshot, SocialConnection, CharacterVoice, JobErrorHint, WorkflowNode, WorkflowEdge } from "@/types/nodes"
 import type { PresentationSettings } from "@/hooks/use-workflow-store"
 import { VIDEO_UTIL_PRICING } from "@nodaro/shared/credits"
@@ -433,6 +434,9 @@ function throwApiError(errJson: Record<string, unknown> | null, fallback: Messag
       Array.isArray(errObj.reasons) ? (errObj.reasons as TrendPublishBlocker[]) : [],
     )
   }
+  // A run refused for a choice its model is not offered right now: those choices changed since
+  // this page read them, so it reads them again (its controls stop offering the value).
+  if (errObj?.reason === "choice_not_offered") noteRouteChoiceRefused()
   // Generic error: attach the machine-readable `code` so callers can branch on
   // it (e.g. classify input-fit codes as user-fixable warnings, not red errors),
   // and the server's own words, which a translated message no longer shows.

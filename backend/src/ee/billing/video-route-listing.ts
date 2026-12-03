@@ -53,7 +53,7 @@ export function routedListedBase(
 const ROUTED_PRICE_PREFIXES: Readonly<Record<string, { readonly model: string; readonly kind: VideoRoutePriceKind }>> = ROUTED_PRICE_HEADS
 
 /** The segments an id may carry after its head; any other segment makes it no routed id. */
-const RESOLUTION_SEGMENT = /^(480p|720p|1080p|4k)(-ref)?$/
+const RESOLUTION_SEGMENT = /^(360p|480p|720p|1080p|4k)(-ref)?$/
 const SECONDS_SEGMENT = /^(\d{1,2})s(-ref)?$/
 const PER_SECONDS_SEGMENT = /^per-(\d{1,2})s$/
 
@@ -103,6 +103,12 @@ export interface RoutedListing {
   /** USD per listed platform price id. */
   readonly pricesUsd: Readonly<Record<string, number>> | null
   readonly factors: VideoRoutePriceFactors | null | undefined
+  /**
+   * Whether the route says it does not take a model exclusively (lib/route-choices.ts):
+   * an id of such a model the route lists no price for is listed at the default price,
+   * as the request it prices runs on the default provider. Absent: refused, as before.
+   */
+  readonly fallsBackToDefault?: (model: string) => boolean
 }
 
 /**
@@ -127,7 +133,10 @@ export function routedListedPrice(listing: RoutedListing | undefined, priceId: s
   const view = listing.view
   if (!view || !view.v2 || !view.capable(parsed.model)) return { routed: true, base: undefined }
   const factor = priceFactorOf(listing.factors, priceFactorKey(parsed))
-  return { routed: true, base: routedListedBase(listing.pricesUsd, priceId, factor) }
+  const base = routedListedBase(listing.pricesUsd, priceId, factor)
+  // An id a route that falls back to the default provider lists no price for: the default price lists it.
+  if (base === undefined && listing.fallsBackToDefault?.(parsed.model) === true) return { routed: false }
+  return { routed: true, base }
 }
 
 /**

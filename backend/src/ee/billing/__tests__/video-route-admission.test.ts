@@ -95,7 +95,7 @@ vi.mock("@/lib/video-route-policy-store.js", () => ({
 }))
 
 const { admitRoutedVideo } = await import("../video-route-admission.js")
-const { settleRoutedJob } = await import("../video-route-settlement.js")
+const { settleRoutedJob, plannedRoutedCredits } = await import("../video-route-settlement.js")
 const { PriceNotConfiguredError } = await import("../credits.js")
 const { ROUTE_REFUSAL_MESSAGES } = await import("../../../lib/video-route-refusal.js")
 /** The refusal a selected route's request gets: its reason, status and sentence (never `price_not_configured`). */
@@ -797,6 +797,19 @@ describe("settleRoutedJob (the one routed settlement)", () => {
     h.job = { status: "completed", usage_log_id: "log" }
     expect(await settleRoutedJob({ usageLogId: "log", jobId: JOB, log: log() })).toBe(false)
     expect(h.settles).toEqual([])
+  })
+
+  it("a decision at the platform's own price settles as an ordinary job: nothing charged, settled or repriced here", async () => {
+    policy()
+    const platform = videoRouteStamp(JOB, { route: "alternate", routeId: "r1", service: "image-to-video" }, { model: "seedance-2-5", priceId: "seedance-2-5:8s:720p", requestKey: "rk", quotedUsd: CREDIT_BASE_USD * 100, quotedSec: 8, factor: 1, factorKey: "seedance-2-5:720p:noref:generate", priceMode: "platform" })
+    h.job = { status: "completed", usage_log_id: "log", [VIDEO_ROUTE_STAMP_KEY]: platform }
+    // Even a bill far above its quote moves nothing here: the route's bill is a cost of ours only.
+    h.ledger = { ...h.ledger, tasks: billed(CREDIT_BASE_USD * 900) }
+    expect(await settleRoutedJob({ usageLogId: "log", jobId: JOB, log: log() })).toBe(false)
+    expect(h.commits).toEqual([])
+    expect(h.settles).toEqual([])
+    expect(h.factorWrites).toEqual([])
+    expect(await plannedRoutedCredits({ jobId: JOB, log: log() })).toEqual({ kind: "default" })
   })
 
   it("charges the reported billed cost: below the hold the rest is released, recorded done", async () => {

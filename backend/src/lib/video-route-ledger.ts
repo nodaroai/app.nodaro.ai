@@ -16,10 +16,15 @@ import { VIDEO_ROUTE_STAMP_KEY } from "./video-route-decision.js"
 
 const TABLE = "video_route_ledger"
 
-/** Whether a job row in hand carries a routing decision (no read; the settlement verifies it). */
+/**
+ * Whether a job row in hand carries a routing decision its settlement charges
+ * from the route (no read; the settlement verifies it). A decision at the
+ * platform's own price is settled as an ordinary job: not one.
+ */
 export function isRoutedJobRow(inputData: Record<string, unknown> | null | undefined): boolean {
   const raw = inputData?.[VIDEO_ROUTE_STAMP_KEY]
-  return raw !== undefined && raw !== null
+  if (raw === undefined || raw === null) return false
+  return (raw as { priceMode?: unknown }).priceMode !== "platform"
 }
 
 // The table is not in the generated types yet (a migration of this PR).

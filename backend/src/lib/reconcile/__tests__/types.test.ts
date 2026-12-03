@@ -11,6 +11,7 @@ import {
   NODARO_CLOUD_RECOVER_KINDS,
   HOUSE_MODEL_RECOVER_KINDS,
   ALTERNATE_ROUTE_RECOVER_KINDS,
+  IMAGE_ROUTE_RECOVER_KINDS,
   COPILOT_KINDS,
   ASYNC_RECOVERABLE_KINDS,
   isReconcileRecoverable,
@@ -20,6 +21,8 @@ import { TOPAZ_RHEA_MAX_WAIT_MS, TOPAZ_RHEA_STALE_MARGIN_MS } from "../../topaz-
 import { TOPAZ_RHEA_MAX_POLLS } from "../../../providers/fal/topaz-rhea.js"
 import { ALTERNATE_ROUTE_BUDGET_MS } from "../../alternate-route.js"
 import { ALTERNATE_ROUTE_PROVIDER_KIND } from "../../alternate-route-request.js"
+import { IMAGE_ROUTE_BUDGET_MS } from "../../image-route.js"
+import { IMAGE_ROUTE_PROVIDER_KIND } from "../../image-route-request.js"
 
 describe("ProviderKind registry", () => {
   it("exposes spec-listed kinds at runtime (14 base + 2 suno-voice in P5.2 + 3 reconcile blind-spot fixes + heygen stall-retry guard + fal-request + beeble switchx + 4b nodaro-cloud + copilot-turn + seedance draft finalize + a long KIE video render + apify-run for background scrapes + house-model + alternate-route)", () => {
@@ -40,6 +43,7 @@ describe("ProviderKind registry", () => {
       "apify-run",
       "house-model",
       "alternate-route",
+      "alternate-image-route",
     ])
   })
 
@@ -99,6 +103,16 @@ describe("recoverable-kind sets (single source of truth — audit M5)", () => {
     expect(STALE_THRESHOLD_MS["alternate-route"]).toBeGreaterThan(ALTERNATE_ROUTE_BUDGET_MS)
   })
 
+  it("IMAGE_ROUTE_RECOVER_KINDS holds exactly the image route's kind, which is never read as the default provider's", () => {
+    expect(new Set(IMAGE_ROUTE_RECOVER_KINDS)).toEqual(new Set([IMAGE_ROUTE_PROVIDER_KIND]))
+    expect(IMAGE_ROUTE_PROVIDER_KIND.startsWith("kie-")).toBe(false)
+    expect(isSyncKind("alternate-image-route")).toBe(false)
+  })
+
+  it("the image route threshold clears the worker's own read budget, so the cron never races a live read", () => {
+    expect(STALE_THRESHOLD_MS["alternate-image-route"]).toBeGreaterThan(IMAGE_ROUTE_BUDGET_MS)
+  })
+
   it("NODARO_CLOUD_RECOVER_KINDS holds exactly the nodaro-cloud kind", () => {
     expect(new Set(NODARO_CLOUD_RECOVER_KINDS)).toEqual(new Set(["nodaro-cloud"]))
   })
@@ -112,6 +126,7 @@ describe("recoverable-kind sets (single source of truth — audit M5)", () => {
       ...NODARO_CLOUD_RECOVER_KINDS,
       ...HOUSE_MODEL_RECOVER_KINDS,
       ...ALTERNATE_ROUTE_RECOVER_KINDS,
+      ...IMAGE_ROUTE_RECOVER_KINDS,
       // The copilot turn has no upstream task to re-fetch, but it does have a
       // recover handler that settles it from the persisted spend — so it is
       // async-recoverable, not a sync fail+refund.

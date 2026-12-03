@@ -120,6 +120,7 @@ import { executionCancelledNow } from "./execution-cancel-check.js"
 import { executeUseCaseNode } from "./use-case-node.js"
 import { isRoutablePriceId, isUseCaseNodeType, previewRefusalOfCode } from "@nodaro/render-rules"
 import { getAppSettings } from "../../lib/app-settings.js"
+import { isImageRouteJobType } from "../../lib/image-route-request.js"
 import { videoUtilityChargeBaseCredits } from "../../lib/video-utility-credits.js"
 import { stampVideoUtilityLength, videoUtilityMeasuredBaseCredits, videoUtilityReserveUnits } from "../../lib/video-utility-length.js"
 import { stampVideoSfxDuration, videoSfxReserveId } from "../../lib/video-sfx-duration.js"
@@ -3137,6 +3138,8 @@ async function executeWorkerNode(
   // 3. Reserve credits (skip for FFmpeg / 0-credit nodes)
   let usageLogId: string | undefined
   let creditsUsed = 0
+  // A request the route refused at the platform's price (its job failed and refunded already).
+  let platformRefusal: { readonly message: string; readonly code: string } | null = null
 
   if (hasCredits() && modelIdentifier !== "ffmpeg") {
     try {
@@ -3242,9 +3245,16 @@ async function executeWorkerNode(
       const routedAddon = routedVideo ? routedWorkflowVideoAddonBase(jobName, payload) : 0
       const routedHold = routedVideo && routedVideo.holdCredits + (routedAddon > 0
         ? (await import("../../ee/billing/service-margin.js")).applyServiceMarkup(routedAddon, await getAppSettings(), reserveModelIdentifier) : 0)
+      // An image node the route service takes at the route's price: its quote, marked up, is
+      // the hold (ee/billing/image-route-admission.ts). Asked only for an image job type, and
+      // never for a step a pack covers; null leaves the chain below as it always was.
+      const routedImage = meteredHold || routedVideo || ctx.coveredBy || !isImageRouteJobType(jobName)
+        ? null
+        : await (await import("../../ee/billing/image-route-admission.js")).admitRoutedImageAnywhere({ jobId, priceId: reserveModelIdentifier, jobType: jobName })
       const creditOverride =
         meteredHold?.holdCredits ??
         routedHold ??
+        routedImage?.holdCredits ??
         await applyEdlCreditOverride(jobName, payload) ??
         await speakerViewCreditOverride(jobName, payload) ??
         await speakerFramesCreditOverride(jobName, payload) ??
@@ -3350,6 +3360,27 @@ async function executeWorkerNode(
           credits: reservation.creditsReserved,
           should_watermark: reservation.watermark,
         }).eq("id", jobId)
+        // Held as a default run: the route service may still take the run at this very price
+        // (ee/billing/video-route-platform.ts). Never throws; a run it takes keeps its hold. A
+        // request it refuses has already failed and been refunded where it was refused: the
+        // node fails with that refusal below, outside this block (which deletes its job).
+        if (!meteredHold && !routedVideo && isRoutablePriceId(reserveModelIdentifier)) {
+          const addonBase = routedWorkflowVideoAddonBase(jobName, payload)
+          const addonCredits = addonBase > 0
+            ? (await import("../../ee/billing/service-margin.js")).applyServiceMarkup(addonBase, await getAppSettings(), reserveModelIdentifier) : 0
+          platformRefusal = await (await import("../../ee/billing/video-route-platform.js")).admitPlatformRouteAnywhere({
+            jobId, priceId: reserveModelIdentifier, heldCredits: reservation.creditsReserved, addonCredits,
+          })
+        }
+        // Held as a default run: an image route may still take the run at this very price
+        // (ee/billing/image-route-admission.ts). Never throws; a run it takes keeps its hold. A
+        // request it refuses has already failed and been refunded where it was refused: the
+        // node fails with that refusal below, as a video's does.
+        if (!platformRefusal && !meteredHold && !routedVideo && !routedImage && !ctx.coveredBy && isImageRouteJobType(jobName)) {
+          platformRefusal = await (await import("../../ee/billing/image-route-admission.js")).admitPlatformImageRouteAnywhere({
+            jobId, priceId: reserveModelIdentifier, heldCredits: reservation.creditsReserved, jobType: jobName,
+          })
+        }
       }
     } catch (err) {
       // A lost reply can follow a committed routed hold. Keep its job and
@@ -3374,6 +3405,10 @@ async function executeWorkerNode(
       throw wrapped
     }
   }
+
+  // The route refused this request at the platform's price: its job already failed with
+  // the same sentence and its hold was released, so it is kept (never deleted) and never queued.
+  if (platformRefusal) throw Object.assign(new Error(platformRefusal.message), { errorCode: platformRefusal.code })
 
   // 4. Update payload with usageLogId. A run kept to the cheap lanes says so
   // on every worker payload (a handler that makes a model call reads it;

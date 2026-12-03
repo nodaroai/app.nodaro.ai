@@ -16,8 +16,15 @@ const auth = vi.hoisted(() => ({ current: { user: null as null | { id: string },
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => auth.current }))
 vi.mock("@/lib/api", () => ({ getAuthHeaders: async () => ({ authorization: "Bearer t" }) }))
 
-import { useSurfaceAvailabilityLoader } from "../use-surface-availability-loader"
-import { __resetSurfaceAvailabilityForTests, isModelModeUnavailable, surfaceAvailabilityLoaded } from "@/lib/surface-availability"
+import { SURFACE_AVAILABILITY_FOCUS_GAP_MS, SURFACE_AVAILABILITY_REFRESH_MS, useSurfaceAvailabilityLoader } from "../use-surface-availability-loader"
+import {
+  __resetSurfaceAvailabilityForTests,
+  isModelModeUnavailable,
+  noteRouteChoiceRefused,
+  routeHiddenChoicesOf,
+  subscribeSurfaceAvailability,
+  surfaceAvailabilityLoaded,
+} from "@/lib/surface-availability"
 import { NODARO_VIDEO_UPSCALE_TRANSPARENT_MODE_ID } from "@nodaro/render-rules"
 
 const fetchMock = vi.fn()
@@ -50,6 +57,60 @@ describe("useSurfaceAvailabilityLoader", () => {
     renderHook(() => useSurfaceAvailabilityLoader())
     expect(fetchMock).not.toHaveBeenCalled()
     expect(surfaceAvailabilityLoaded()).toBe(false)
+  })
+})
+
+describe("a page that stays open reads the answer again (the hidden choices change while it is open)", () => {
+  const answer = (hidden?: Record<string, unknown>) =>
+    new Response(JSON.stringify({ nodes: { denied: [] }, models: { denied: [], ...(hidden ? { hiddenChoices: hidden } : {}) } }), { status: 200 })
+
+  it("on focus (at most every gap), at the interval while shown, and at once after a choice_not_offered refusal", async () => {
+    const intervals = vi.spyOn(window, "setInterval")
+    let now = 1_000_000
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now)
+    try {
+      fetchMock.mockImplementation(async () => answer())
+      auth.current = { user: { id: "u1" }, loading: false }
+      renderHook(() => useSurfaceAvailabilityLoader())
+      await waitFor(() => expect(surfaceAvailabilityLoaded()).toBe(true))
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      // A focus right after the read asks nothing; one past the gap reads again, and its answer lands.
+      window.dispatchEvent(new Event("focus"))
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      now += SURFACE_AVAILABILITY_FOCUS_GAP_MS + 1
+      fetchMock.mockImplementation(async () => answer({ "seedance-2-5": { resolution: ["1080p"] } }))
+      window.dispatchEvent(new Event("focus"))
+      await waitFor(() => expect(routeHiddenChoicesOf("seedance-2-5")).toEqual({ resolution: ["1080p"] }))
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      // The interval reads again while the page is shown.
+      now += SURFACE_AVAILABILITY_REFRESH_MS
+      fetchMock.mockImplementation(async () => answer())
+      const tick = intervals.mock.calls.find(([, ms]) => ms === SURFACE_AVAILABILITY_REFRESH_MS)?.[0] as (() => void) | undefined
+      expect(tick).toBeTypeOf("function")
+      tick!()
+      await waitFor(() => expect(routeHiddenChoicesOf("seedance-2-5")).toBeNull())
+      expect(fetchMock).toHaveBeenCalledTimes(3)
+      // A refusal for a hidden choice reads at once, whatever the gap.
+      noteRouteChoiceRefused()
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4))
+    } finally {
+      clock.mockRestore()
+      intervals.mockRestore()
+    }
+  })
+
+  it("an answer read again that did not change lands nothing (no control re-renders)", async () => {
+    fetchMock.mockImplementation(async () => answer({ "seedance-2-5": { resolution: ["1080p"] } }))
+    auth.current = { user: { id: "u1" }, loading: false }
+    renderHook(() => useSurfaceAvailabilityLoader())
+    await waitFor(() => expect(surfaceAvailabilityLoaded()).toBe(true))
+    const seen = vi.fn()
+    const stop = subscribeSurfaceAvailability(seen)
+    noteRouteChoiceRefused()
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    await new Promise((r) => setTimeout(r, 0))
+    expect(seen).not.toHaveBeenCalled()
+    stop()
   })
 })
 

@@ -1,7 +1,7 @@
 import { routedSettleCandidate } from "../../lib/video-route-policy.js"
 import { settingsReadFailed } from "../../lib/app-settings-read-status.js"
 import { getAppSettings } from "../../lib/app-settings.js"
-import { VIDEO_ROUTE_STAMP_KEY } from "../../lib/video-route-decision.js"
+import { VIDEO_ROUTE_STAMP_KEY, stampSettlesOnRoute } from "../../lib/video-route-decision.js"
 import { registerVideoProEstimate } from "./video-pro-estimate.js"
 import { usecaseViewerEstimateFor } from "../../lib/use-case/inner-availability.js"
 import { registerSeedanceHdEstimate } from "./seedance-hd-estimate.js"
@@ -769,5 +769,6 @@ async function jobCarriesRouteDecision(jobId: string): Promise<boolean> {
   const { data, error } = await supabase.from("jobs").select(`input_data->${VIDEO_ROUTE_STAMP_KEY}, run:metadata->videoRouteRun`).eq("id", jobId).maybeSingle() // tenant-scope-ignore: the usage log's own job, its owner verified on the log above
   if (error) return true
   const raw = (data as Record<string, unknown> | null)?.[VIDEO_ROUTE_STAMP_KEY]
-  return raw != null || (data as Record<string, unknown> | null)?.run != null
+  // A decision at the platform's own price is settled as an ordinary job.
+  return stampSettlesOnRoute(raw, jobId) || (data as Record<string, unknown> | null)?.run != null
 }

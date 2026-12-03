@@ -24,7 +24,7 @@ vi.mock("../../../lib/supabase.js", () => ({
   supabase: { auth: { admin: { getUserById: h.getUserById } } },
 }))
 
-const { requirePlatformOperator, platformOperatorEmails } = await import("../require-platform-operator.js")
+const { requirePlatformOperator, platformOperatorEmails, isPlatformOperator } = await import("../require-platform-operator.js")
 const { __setDeploymentPayerForTests, __resetDeploymentPayerForTests } = await import(
   "../../../lib/deployment-payer.js"
 )
@@ -171,6 +171,31 @@ describe("with a deployment payer active", () => {
     const reply = makeReply()
     await requirePlatformOperator(req() as never, reply as never)
     expect(JSON.stringify(reply.sent[0]?.body)).not.toContain("owner@nodaro.ai")
+  })
+})
+
+describe("isPlatformOperator: the same gate for an act with no request (a plugin acting for an admin)", () => {
+  it("off-payer: an admin is one and a non-admin is not, and the account is never read", async () => {
+    expect(await isPlatformOperator("u-1", "tk.adminPricing.set")).toBe(true)
+    h.isAdmin.mockResolvedValue(false)
+    expect(await isPlatformOperator("u-1", "tk.adminPricing.set")).toBe(false)
+    expect(h.getUserById).not.toHaveBeenCalled()
+  })
+
+  it("on a payer instance: only the configured, unfederated operator; a minted admin and a federated one are not", async () => {
+    __setDeploymentPayerForTests("payer-acct")
+    expect(await isPlatformOperator("u-1", "tk.adminPricing.set")).toBe(true)
+    h.getUserById.mockResolvedValue({ data: { user: { id: "u-1", email: "their-admin@acme.example", app_metadata: {} } }, error: null })
+    expect(await isPlatformOperator("u-1", "tk.adminPricing.set")).toBe(false)
+    h.getUserById.mockResolvedValue({ data: { user: { id: "u-1", email: "owner@nodaro.ai", app_metadata: { sso: "sai" } } }, error: null })
+    expect(await isPlatformOperator("u-1", "tk.adminPricing.set")).toBe(false)
+    h.isAdmin.mockResolvedValue(false)
+    expect(await isPlatformOperator("u-1", "tk.adminPricing.set")).toBe(false)
+  })
+
+  it("no actor is no operator", async () => {
+    expect(await isPlatformOperator("", "tk.adminPricing.set")).toBe(false)
+    expect(h.isAdmin).not.toHaveBeenCalled()
   })
 })
 

@@ -120,6 +120,7 @@ import {
 } from "@nodaro/shared/media"
 import { MASK_COMPOSITE_AUDIO_LABEL_KEYS, MASK_COMPOSITE_FIT_LABEL_KEYS } from "@/components/editor/config-panels/mask-composite-config"
 import { EXTEND_VIDEO_ROW_LOCK, cachedFreeVideoLimits, lockedVideoDuration, lockedVideoModel, lockedVideoResolution, type FreeVideoLimits } from "@/lib/free-video-locks"
+import { offeredRouteOptions, routeDraftLeverOffered, routeSettingOfField } from "@/lib/route-choice-options"
 
 /**
  * Data-driven quick-config controls for {@link NodeQuickStrip}. Each AI node
@@ -303,10 +304,30 @@ export function resolveQuickConfigOptions(
   ctx?: QuickConfigContext,
 ): ReadonlyArray<QuickConfigOption> {
   const all = allQuickConfigOptions(control, data, ctx)
-  if (!listsModels(control)) return all
+  if (!listsModels(control)) return withoutHiddenRouteChoices(control, data, all)
   // Each row judged as the model it makes this node run (an engine name is no model that shares its id).
   const menu = { nodeType: control.nodeType, field: control.field, data }
   return all.filter((o) => !isMenuRowWithheld(menu, o.value))
+}
+
+/**
+ * A setting's options without the choices the node's model is not offered
+ * right now (lib/route-choice-options.ts): left out, except the value the node
+ * holds, which stays greyed with the reason — so the fail-safe snap finds it
+ * listed and never moves it (the server refuses its run and names it). Every
+ * strip and every published app's field reads its options here. The options
+ * themselves where nothing is hidden.
+ */
+function withoutHiddenRouteChoices(
+  control: NodeQuickConfigControl,
+  data: Record<string, unknown>,
+  options: ReadonlyArray<QuickConfigOption>,
+): ReadonlyArray<QuickConfigOption> {
+  const setting = routeSettingOfField(control.field)
+  if (!setting) return options
+  const offered = offeredRouteOptions(control.nodeType, data, setting, options, readQuickConfigValue(control, data))
+  if (offered === options) return options
+  return offered.map(({ routeHidden, ...o }) => (routeHidden ? { ...o, disabled: true, reason: tx("routeChoice.unavailable") } : o))
 }
 const resolveOptions = resolveQuickConfigOptions
 
@@ -818,8 +839,10 @@ export const seedanceDraftControl = (resolutionField: "resolution" | "v2vResolut
   defaultValue: "full",
   read: (data) => (data.draft === true ? "draft" : data.draft === false ? "full" : ""),
   write: (value) => (value === "draft" ? { draft: true, [resolutionField]: SEEDANCE_DRAFT_RESOLUTION } : { draft: undefined }),
+  // Not offered where the draft's size or its finalize's 1080p is hidden right now, unless the node is set to draft (it may turn it off).
   options: (data) =>
-    isSeedanceDraftCapable(typeof data.provider === "string" ? data.provider : fallbackProvider)
+    isSeedanceDraftCapable(typeof data.provider === "string" ? data.provider : fallbackProvider) &&
+    (data.draft === true || routeDraftLeverOffered(typeof data.provider === "string" ? data.provider : fallbackProvider))
       ? [
           { value: "full", label: tx("vidcfg.seedanceDraftOff") },
           { value: "draft", label: tx("vidcfg.seedanceDraftShort") },

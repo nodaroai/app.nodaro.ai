@@ -314,6 +314,89 @@ describe("an admin-routed run", () => {
     })
   })
 
+  describe("a platform-priced run that may wait for the route to have room (waitSec)", () => {
+    const busy = { state: "failed" as const, message: "capacity_unavailable", code: "busy" }
+    const done = { state: "done" as const, resultUrl: "https://out.example/v.mp4", providerCostUsd: 0.42 }
+    const waiting = (waitSec = 600) => videoRouteStamp("j-1", { route: "alternate", routeId: "route-1", service: "image-to-video" }, { model: "seedance-2-5", priceId: "seedance-2-5:8s:720p", requestKey: videoRouteRequestKey({ provider: "seedance-2-5" }), quotedUsd: 0.5, quotedSec: 8, factor: 1, factorKey: "k", priceMode: "platform", waitSec })
+    beforeEach(() => {
+      _setRouteBusyBackoffForTests([0, 0])
+      mocks.rows["j-1"]!.input_data = { provider: "seedance-2-5", [VIDEO_ROUTE_STAMP_KEY]: waiting() }
+    })
+    afterEach(() => _setRouteBusyBackoffForTests(null))
+
+    it("starts again after a start the route refused before any task existed, past the usual one retry, until it is taken", async () => {
+      const s = service({ start: vi.fn().mockRejectedValueOnce(refused()).mockRejectedValueOnce(refused()).mockRejectedValueOnce(refused("insufficient_balance")).mockResolvedValueOnce({ taskRef: "task-9" }) })
+      expect(await takeAlternateRoute(run())).toMatchObject({ url: "https://out.example/v.mp4", cost: 0.42 })
+      expect(s.start).toHaveBeenCalledTimes(4)
+      // Each refused start was withdrawn, so the send that ran has the one start.
+      expect(ledger.rows.filter((r) => r.kind === "start")).toHaveLength(1)
+      expect(record()).toMatchObject({ state: "running", taskRef: "task-9", send: 1, busyResends: 3 })
+      expect(record()!.waitUntil).toEqual(expect.any(Number))
+      expect(noteRouteFailure).not.toHaveBeenCalled()
+    })
+
+    it("starts a busy task's send again past the usual two resends while the wait lasts", async () => {
+      const s = service({
+        start: vi.fn().mockResolvedValueOnce({ taskRef: "t1" }).mockResolvedValueOnce({ taskRef: "t2" }).mockResolvedValueOnce({ taskRef: "t3" }).mockResolvedValueOnce({ taskRef: "t4" }),
+        poll: vi.fn().mockResolvedValueOnce(busy).mockResolvedValueOnce(busy).mockResolvedValueOnce(busy).mockResolvedValueOnce(done),
+      })
+      expect(await takeAlternateRoute(run())).toMatchObject({ url: "https://out.example/v.mp4" })
+      expect(s.start).toHaveBeenCalledTimes(4)
+      expect(record()).toMatchObject({ state: "running", taskRef: "t4", busyResends: 3 })
+    })
+
+    it("measures the wait from the first time the route had no room, and keeps it on the job's record", async () => {
+      const before = Date.now()
+      service({ start: vi.fn().mockRejectedValueOnce(refused()).mockRejectedValueOnce(refused()).mockResolvedValueOnce({ taskRef: "task-9" }) })
+      await takeAlternateRoute(run())
+      const until = record()!.waitUntil as number
+      expect(until).toBeGreaterThanOrEqual(before + 600_000)
+      expect(until).toBeLessThanOrEqual(Date.now() + 600_000)
+    })
+
+    it("once the wait is over, the job fails with the try-later sentence, refunded, its refused start withdrawn", async () => {
+      const base = Date.now()
+      let clock = 0
+      const now = vi.spyOn(Date, "now").mockImplementation(() => base + (clock += 30_000))
+      try {
+        const s = service({ start: vi.fn().mockRejectedValue(refused()) })
+        const err = await failure(takeAlternateRoute(run()))
+        expect(err.message).toBe(ROUTED_BUSY_MESSAGE)
+        expect(isDeterministicJobError(err)).toBe(true)
+        expect(err).toMatchObject({ routedFailure: true })
+        // More than today's one retry, and no task row: nothing was ever created.
+        expect(s.start.mock.calls.length).toBeGreaterThan(2)
+        expect(ledger.rows.filter((r) => r.kind === "start")).toHaveLength(0)
+        expect(recordRouteTaskOutcome).not.toHaveBeenCalled()
+      } finally {
+        now.mockRestore()
+      }
+    })
+
+    it("a re-pick after the wait ran out fails on the next refusal, never waiting again", async () => {
+      ;(job().input_data as Record<string, unknown>)[ALTERNATE_ROUTE_KEY] = { state: "failed", at: 1, routeId: "route-1", routed: true, send: 1, reason: "busy", busyResends: 7, waitUntil: Date.now() - 1 }
+      const s = service({ start: vi.fn().mockRejectedValue(refused()) })
+      const err = await failure(takeAlternateRoute(run()))
+      expect(err.message).toBe(ROUTED_BUSY_MESSAGE)
+      expect(s.start).toHaveBeenCalledTimes(1)
+    })
+
+    it("never resends a start that got no answer, wait or not", async () => {
+      const s = service({ start: vi.fn().mockRejectedValue(Object.assign(new Error("timeout"), { created: "unknown" })) })
+      const err = await failure(takeAlternateRoute(run()))
+      expect(err.message).toBe(ROUTED_FAILURE_MESSAGE)
+      expect(s.start).toHaveBeenCalledTimes(1)
+    })
+
+    it("a platform-priced run with no wait keeps the usual retries", async () => {
+      mocks.rows["j-1"]!.input_data = { provider: "seedance-2-5", [VIDEO_ROUTE_STAMP_KEY]: videoRouteStamp("j-1", { route: "alternate", routeId: "route-1", service: "image-to-video" }, { model: "seedance-2-5", priceId: "seedance-2-5:8s:720p", requestKey: videoRouteRequestKey({ provider: "seedance-2-5" }), quotedUsd: 0.5, quotedSec: 8, factor: 1, factorKey: "k", priceMode: "platform" }) }
+      const s = service({ start: vi.fn().mockRejectedValue(refused()) })
+      const err = await failure(takeAlternateRoute(run()))
+      expect(err.message).toBe(ROUTED_FAILURE_MESSAGE)
+      expect(s.start).toHaveBeenCalledTimes(2)
+    })
+  })
+
   it("a task the route refused for its CONTENT fails with the content-refusal sentence and flags, uncounted", async () => {
     const words = "copyright_violation: OutputAudioSensitiveContentDetected.PolicyViolation: The request failed because the output audio may be related to copyright restrictions."
     const s = service({ poll: vi.fn(async () => ({ state: "failed" as const, message: words, code: "content_refused" })) })
@@ -384,6 +467,42 @@ describe("an admin-routed run", () => {
     setPluginServices({})
     const err = await failure(takeAlternateRoute(run()))
     expect(isDeterministicJobError(err)).toBe(true)
+  })
+
+  it("a job priced at the platform's own price takes the default provider (same price) in a process with no route service", async () => {
+    setPluginServices({})
+    ;(job().input_data as Record<string, unknown>)[VIDEO_ROUTE_STAMP_KEY] = videoRouteStamp("j-1", { route: "alternate", routeId: "route-1", service: "image-to-video" }, { model: "seedance-2-5", priceId: "seedance-2-5:8s:720p", requestKey: videoRouteRequestKey({ provider: "seedance-2-5" }), quotedUsd: 0.5, quotedSec: 8, factor: 1, factorKey: "k", priceMode: "platform" })
+    expect(await takeAlternateRoute(run())).toBeNull()
+  })
+
+  it("a platform-priced job whose inputs changed after the route was chosen takes the default provider (same price), before any claim", async () => {
+    const s = service()
+    ;(job().input_data as Record<string, unknown>)[VIDEO_ROUTE_STAMP_KEY] = videoRouteStamp("j-1", { route: "alternate", routeId: "route-1", service: "image-to-video" }, { model: "seedance-2-5", priceId: "seedance-2-5:8s:720p", requestKey: "a-request-key-of-other-inputs", quotedUsd: 0.5, quotedSec: 8, factor: 1, factorKey: "k", priceMode: "platform" })
+    expect(await takeAlternateRoute(run())).toBeNull()
+    expect(s.start).not.toHaveBeenCalled()
+  })
+
+  it("a route-priced job whose inputs changed after admission still fails (refunded), never run on another price", async () => {
+    service()
+    ;(job().input_data as Record<string, unknown>)[VIDEO_ROUTE_STAMP_KEY] = videoRouteStamp("j-1", { route: "alternate", routeId: "route-1", service: "image-to-video" }, { model: "seedance-2-5", priceId: "seedance-2-5:8s:720p", requestKey: "a-request-key-of-other-inputs", quotedUsd: 0.5, quotedSec: 8, factor: 1, factorKey: "k" })
+    const err = await failure(takeAlternateRoute(run()))
+    expect(isDeterministicJobError(err)).toBe(true)
+  })
+
+  it("a platform-priced job whose inputs changed but whose send was already claimed is never sent to the default provider beside it", async () => {
+    const s = service()
+    ;(job().input_data as Record<string, unknown>)[VIDEO_ROUTE_STAMP_KEY] = videoRouteStamp("j-1", { route: "alternate", routeId: "route-1", service: "image-to-video" }, { model: "seedance-2-5", priceId: "seedance-2-5:8s:720p", requestKey: "a-request-key-of-other-inputs", quotedUsd: 0.5, quotedSec: 8, factor: 1, factorKey: "k", priceMode: "platform" })
+    ;(job().input_data as Record<string, unknown>)[ALTERNATE_ROUTE_KEY] = { state: "claimed", at: 1, routeId: "route-1", routed: true, attempt: 1, send: 1 }
+    const err = await failure(takeAlternateRoute(run()))
+    expect(isDeterministicJobError(err)).toBe(true)
+    expect(s.start).not.toHaveBeenCalled()
+  })
+
+  it("a platform-priced job whose route task already exists is left to a process that can read it, never sent beside it", async () => {
+    setPluginServices({})
+    ;(job().input_data as Record<string, unknown>)[VIDEO_ROUTE_STAMP_KEY] = videoRouteStamp("j-1", { route: "alternate", routeId: "route-1", service: "image-to-video" }, { model: "seedance-2-5", priceId: "seedance-2-5:8s:720p", requestKey: videoRouteRequestKey({ provider: "seedance-2-5" }), quotedUsd: 0.5, quotedSec: 8, factor: 1, factorKey: "k", priceMode: "platform" })
+    Object.assign(job(), { provider_kind: "alternate-route", provider_task_id: "alt:task-7" })
+    await expect(takeAlternateRoute(run())).rejects.toMatchObject({ name: "AlternateRoutePendingError" })
   })
 })
 

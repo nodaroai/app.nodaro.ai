@@ -1,5 +1,7 @@
 import { isSeedanceDraftCapable, SEEDANCE_DRAFT_RESOLUTION } from "@nodaro/shared/model-catalog"
 import { useT } from "@/lib/i18n"
+import { routeDraftLeverOffered } from "@/lib/route-choice-options"
+import { useSurfaceAvailability } from "@/lib/surface-availability"
 
 /**
  * Seedance Draft lever, shared by every panel that can run a draft-capable
@@ -11,6 +13,11 @@ import { useT } from "@/lib/i18n"
  * about drafts; the server coerces 480p too (an agent or FieldMapping can still
  * pair `draft` with another resolution). OFF clears `draft` and leaves the
  * resolution where it is.
+ *
+ * Not offered where the model is not offered the draft's size or the 1080p its
+ * finalize renders at right now (lib/route-choice-options.ts): the lever is
+ * hidden, and a node already set to draft keeps it on, says it is unavailable,
+ * and may only turn it off (its run is refused by name).
  */
 export type SeedanceDraftResolutionField = "resolution" | "v2vResolution"
 
@@ -39,8 +46,12 @@ export function SeedanceDraftToggle({
   onUpdate: (updates: Record<string, unknown>) => void
 }) {
   const t = useT()
+  // Whether the lever is offered right now arrives with the viewer's availability answer.
+  useSurfaceAvailability()
   if (!isSeedanceDraftCapable(provider)) return null
   const on = draft === true
+  const offered = routeDraftLeverOffered(provider)
+  if (!offered && !on) return null
   const id = `seedance-draft-${resolutionField}`
   return (
     <div className="flex flex-col gap-1">
@@ -60,7 +71,7 @@ export function SeedanceDraftToggle({
         />
         <label htmlFor={id} className="text-xs">{t("vidcfg.seedanceDraft")}</label>
       </div>
-      <p className="text-[11px] text-muted-foreground px-1">{t("vidcfg.seedanceDraftHelp")}</p>
+      <p className="text-[11px] text-muted-foreground px-1">{offered ? t("vidcfg.seedanceDraftHelp") : t("routeChoice.unavailable")}</p>
     </div>
   )
 }

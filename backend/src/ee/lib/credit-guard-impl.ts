@@ -4,6 +4,8 @@
 // at runtime.
 
 import { admitRoutedVideo } from "../billing/video-route-admission.js"
+import { admitPlatformRoute, platformRouteMayAsk } from "../billing/video-route-platform.js"
+import { admitPlatformImageRoute, admitRoutedImage, imageRouteAdmissionMayAsk, platformImageRouteMayAsk } from "../billing/image-route-admission.js"
 import { isRoutablePriceId } from "../../lib/video-route-policy.js"
 import type { FastifyRequest, FastifyReply } from "fastify"
 import { CreditsService, PriceNotConfiguredError, getModelCreditCostFromDB, checkRunSetCredits, DEPLOYMENT_OUT_OF_CREDITS, type ReserveResult, type CreditProfile, type StorageProfile } from "../billing/credits.js"
@@ -737,10 +739,18 @@ export async function reserveCreditsForJobImpl(
     }
   }
 
+  // An image job the route service takes at the route's price
+  // (image-route-admission.ts): its quote, marked up, is the hold. Asked only
+  // when such a service is loaded; null — every job while none is — holds as always.
+  let imageHold: number | undefined
+  if (options?.holdCredits === undefined && routedHold === undefined && !options?.routedRun && imageRouteAdmissionMayAsk()) {
+    imageHold = (await admitRoutedImage({ jobId, priceId: modelIdentifier }))?.holdCredits
+  }
+
   // A metered LLM hold (A2): the balance is checked against the hold itself
   // before the RPC, so a short balance is a clear 402 with no usage log left.
-  // A routed video hold is checked the same way.
-  const holdCredits = options?.holdCredits ?? routedHold
+  // A routed video hold, and a route-priced image's, are checked the same way.
+  const holdCredits = options?.holdCredits ?? routedHold ?? imageHold
   if (holdCredits !== undefined && !(await holdCovered(req, reply, jobId, modelIdentifier, holdCredits, routeName, options))) {
     return undefined
   }
@@ -808,6 +818,22 @@ export async function reserveCreditsForJobImpl(
     // settle of it knows it is routed from the usage log it already holds, whatever that
     // process sees of the routing policy. (Routed jobs only: nothing is written for any other.)
     if (routedHold !== undefined) await markRoutedReservation(reservation.usageLogId, jobId)
+    // Held as a default run: the route service may still take the run at this very price
+    // (video-route-platform.ts). Never throws; a run it takes keeps its hold. A request it
+    // refuses has already failed, its hold released: the refusal (503, "try again later")
+    // is the answer, and the job is never queued.
+    else if (holdCredits === undefined && !options?.routedRun && platformRouteMayAsk(modelIdentifier)) {
+      const platform = await admitPlatformRoute({ jobId, priceId: modelIdentifier, heldCredits: reservation.creditsReserved, addonCredits: await routedAddonCredits(req, modelIdentifier) })
+      if (replyIfRouteRefused(reply, platform, routeName)) return undefined
+    }
+    // Held as a default run: an image route may still take the run at this very price
+    // (image-route-admission.ts). Never throws; a run it takes keeps its hold. A request it
+    // refuses has already failed, its hold released: the refusal (503, "try again later")
+    // is the answer, and the job is never queued.
+    else if (holdCredits === undefined && !options?.routedRun && platformImageRouteMayAsk(modelIdentifier)) {
+      const platformImage = await admitPlatformImageRoute({ jobId, priceId: modelIdentifier, heldCredits: reservation.creditsReserved })
+      if (replyIfRouteRefused(reply, platformImage, routeName)) return undefined
+    }
 
     req.creditReservation = {
       usageLogId: reservation.usageLogId,

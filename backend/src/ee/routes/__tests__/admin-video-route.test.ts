@@ -179,7 +179,10 @@ describe("/v1/admin/video-route", () => {
     expect(data.updatedAt).toBeNull()
     expect(data.policy.models).toEqual({})
     expect(data.route).toEqual({ present: false, v2: false })
-    expect(data.models.map((m: { id: string }) => m.id)).toEqual(["seedance-2", "seedance-2-fast", "seedance-2-mini", "seedance-2-5", "seedance-2-5-flash", "magi-2"])
+    expect(data.models.map((m: { id: string }) => m.id)).toEqual([
+      "seedance-2", "seedance-2-fast", "seedance-2-mini", "seedance-2-5", "seedance-2-5-flash", "magi-2",
+      "wan-3", "wan-3-prime", "kling-4", "kling-4-flash", "gemini-omni-flash-1-2", "grok-imagine-video-1.5",
+    ])
     expect(data.services.platform).toContain("extend-video")
   })
 
@@ -258,9 +261,13 @@ describe("/v1/admin/video-route", () => {
   })
 
   it("a factor key names a routable model (the shared list: MAGI-2 too), never another one", async () => {
-    const put = (key: string) => app.inject({ method: "PUT", url: `${URL}/factors`, headers: as, payload: { expectedUpdatedAt: null, factors: { [key]: { factor: 1.2 } } } })
-    expect((await put("magi-2:1080p:ref:generate")).statusCode).toBe(200)
-    expect((await put("kling-4:1080p:ref:generate")).statusCode).toBe(400)
+    const put = (key: string, expectedUpdatedAt: string | null = null) => app.inject({ method: "PUT", url: `${URL}/factors`, headers: as, payload: { expectedUpdatedAt, factors: { [key]: { factor: 1.2 } } } })
+    const first = await put("magi-2:1080p:ref:generate")
+    expect(first.statusCode).toBe(200)
+    // A model on the list at a size only it renders (Gemini Omni Flash 1.2 at 360p) names a factor too.
+    expect((await put("gemini-omni-flash-1-2:360p:noref:generate", first.json().data.factorsUpdatedAt)).statusCode).toBe(200)
+    expect((await put("kling-3.0:1080p:ref:generate")).statusCode).toBe(400)
+    expect((await put("kling-4-keyframes:1080p:noref:generate")).statusCode).toBe(400)
     expect((await put("seedance-2-5-extend:720p:noref:extend")).statusCode).toBe(400)
   })
 

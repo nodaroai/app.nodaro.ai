@@ -1,13 +1,19 @@
+import { createHmac } from "node:crypto"
 import { describe, expect, it, vi } from "vitest"
+import { config } from "../config.js"
+import { getRuntimeEnv } from "../runtime-env.js"
 import { ALTERNATE_ROUTE_JOB_TYPES } from "../alternate-route-request.js"
 import type { PluginAlternateRouteRequest, PluginAlternateRoutesService } from "../private-plugins/types.js"
 import {
+  PLATFORM_ROUTE_MAX_WAIT_SEC,
   bindRowlessRouteToken,
   decideVideoRoute,
+  platformRouteWaitSec,
   foreignRowlessRouteToken,
   routeViewOf,
   rowlessRouteToken,
   rowlessRouteTokenOf,
+  stampSettlesOnRoute,
   videoRouteRequestKey,
   videoRouteServiceOf,
   videoRouteStamp,
@@ -220,6 +226,73 @@ describe("the service and the stamp", () => {
     // Bound to its price and request: a changed price id or inputs key no longer verifies.
     expect(videoRouteStampOf({ __videoRoute: { ...stamp, priceId: "seedance-2:4s:480p" } }, "job-1")).toBeUndefined()
     expect(videoRouteStampOf({ __videoRoute: { ...stamp, requestKey: "other" } }, "job-1")).toBeUndefined()
+  })
+
+  it("verifies a stamp signed before the price mode existed: its signed fields are unchanged", () => {
+    // The signature exactly as it was computed before `priceMode`: these fields, in this order, nothing more.
+    const fields = {
+      route: "alternate" as const, routeId: "r1", service: "image-to-video", model: "seedance-2", decidedAt: new Date(0).toISOString(),
+      env: getRuntimeEnv(), priceId: "seedance-2:8s:720p", requestKey: "rk", quotedUsd: 0.5, quotedSec: 8, factor: 1, factorKey: "k",
+    }
+    const key = createHmac("sha256", config.INTERNAL_ORCHESTRATOR_SECRET).update("video-route-stamp/v1").digest()
+    const payload = JSON.stringify([
+      "job-1", fields.route, fields.routeId, fields.service, fields.model, fields.decidedAt, fields.env, fields.priceId,
+      fields.requestKey, fields.quotedUsd, fields.quotedSec, fields.factor, fields.factorKey, null, null, null,
+    ])
+    const sig = createHmac("sha256", key).update(payload).digest("base64url")
+    expect(videoRouteStampOf({ __videoRoute: { ...fields, sig } }, "job-1")).toEqual(fields)
+    // And a stamp signed now with no price mode is that same stamp.
+    expect(videoRouteStamp("job-1", { route: "alternate", routeId: "r1", service: "image-to-video" }, { model: "seedance-2", priceId: "seedance-2:8s:720p", requestKey: "rk", quotedUsd: 0.5, quotedSec: 8, factor: 1, factorKey: "k", now: new Date(0) }).sig).toBe(sig)
+  })
+
+  it("carries the platform price mode, signed: adding, removing or changing it is no decision", () => {
+    const decision = { route: "alternate" as const, routeId: "r1", service: "image-to-video" }
+    const args = { model: "seedance-2", priceId: "seedance-2:8s:720p", requestKey: "rk", quotedUsd: 0.5, quotedSec: 8, factor: 1, factorKey: "k" }
+    const platform = videoRouteStamp("job-1", decision, { ...args, priceMode: "platform" })
+    const routePriced = videoRouteStamp("job-1", decision, args)
+    expect(videoRouteStampOf({ __videoRoute: platform }, "job-1")?.priceMode).toBe("platform")
+    expect(videoRouteStampOf({ __videoRoute: routePriced }, "job-1")).not.toHaveProperty("priceMode")
+    expect(videoRouteStampOf({ __videoRoute: { ...routePriced, priceMode: "platform" } }, "job-1")).toBeUndefined()
+    const { priceMode: _mode, ...withoutMode } = platform
+    expect(videoRouteStampOf({ __videoRoute: withoutMode }, "job-1")).toBeUndefined()
+    expect(videoRouteStampOf({ __videoRoute: { ...platform, priceMode: "route" } }, "job-1")).toBeUndefined()
+  })
+
+  it("carries a platform run's wait, signed: a platform stamp without one keeps its exact signature", () => {
+    const decision = { route: "alternate" as const, routeId: "r1", service: "image-to-video" }
+    const args = { model: "seedance-2", priceId: "seedance-2:8s:720p", requestKey: "rk", quotedUsd: 0.5, quotedSec: 8, factor: 1, factorKey: "k", priceMode: "platform" as const, now: new Date(0) }
+    const plain = videoRouteStamp("job-1", decision, args)
+    const waiting = videoRouteStamp("job-1", decision, { ...args, waitSec: 600 })
+    expect(videoRouteStampOf({ __videoRoute: waiting }, "job-1")?.waitSec).toBe(600)
+    expect(videoRouteStampOf({ __videoRoute: plain }, "job-1")).not.toHaveProperty("waitSec")
+    // The wait is part of what is signed: added, removed or changed, it is no decision.
+    expect(waiting.sig).not.toBe(plain.sig)
+    expect(videoRouteStampOf({ __videoRoute: { ...plain, waitSec: 600 } }, "job-1")).toBeUndefined()
+    expect(videoRouteStampOf({ __videoRoute: { ...waiting, waitSec: 1200 } }, "job-1")).toBeUndefined()
+    const { waitSec: _wait, ...withoutWait } = waiting
+    expect(videoRouteStampOf({ __videoRoute: withoutWait }, "job-1")).toBeUndefined()
+    // A wait that is not whole seconds within the bound is never written.
+    expect(videoRouteStamp("job-1", decision, { ...args, waitSec: 0 })).not.toHaveProperty("waitSec")
+    expect(videoRouteStamp("job-1", decision, { ...args, waitSec: PLATFORM_ROUTE_MAX_WAIT_SEC + 1 })).not.toHaveProperty("waitSec")
+  })
+
+  it("reads a route's wait in minutes as whole seconds, at most the bound; anything else is no wait", () => {
+    expect(platformRouteWaitSec(10)).toBe(600)
+    expect(platformRouteWaitSec(0.5)).toBe(30)
+    expect(platformRouteWaitSec(0.001)).toBe(1)
+    expect(platformRouteWaitSec(240)).toBe(PLATFORM_ROUTE_MAX_WAIT_SEC)
+    for (const none of [0, -5, Number.NaN, Number.POSITIVE_INFINITY, "10", null, undefined]) expect(platformRouteWaitSec(none)).toBeUndefined()
+  })
+
+  it("only a decision priced on the route settles on the route", () => {
+    const decision = { route: "alternate" as const, routeId: "r1", service: "image-to-video" }
+    const args = { model: "seedance-2", priceId: "seedance-2:8s:720p", requestKey: "rk", quotedUsd: 0.5, quotedSec: 8, factor: 1, factorKey: "k" }
+    expect(stampSettlesOnRoute(undefined, "job-1")).toBe(false)
+    expect(stampSettlesOnRoute(null, "job-1")).toBe(false)
+    expect(stampSettlesOnRoute(videoRouteStamp("job-1", decision, args), "job-1")).toBe(true)
+    expect(stampSettlesOnRoute(videoRouteStamp("job-1", decision, { ...args, priceMode: "platform" }), "job-1")).toBe(false)
+    // A stamp that does not verify here proves a decision is on the job, as before: its settlement reads it.
+    expect(stampSettlesOnRoute({ route: "alternate", priceMode: "platform", sig: "forged" }, "job-1")).toBe(true)
   })
 
   it("keys the priced inputs: a change to one of them changes the key", () => {

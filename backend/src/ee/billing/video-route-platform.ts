@@ -1,0 +1,442 @@
+/**
+ * A route at the PLATFORM's price (lib/private-plugins/types.ts
+ * `platformRoute`): a job held exactly as a default-provider run may still be
+ * sent to the route, when the route service itself chooses to take it. The
+ * person's hold and charge never change; only where the run goes does.
+ *
+ * Asked once per job, right after its credits are held (both reservation
+ * lanes: ee/lib/credit-guard-impl.ts and the workflow orchestrator), with the
+ * base that hold is built on. A yes is stored on the job as a signed decision
+ * with `priceMode: "platform"`, which the run obeys like any routed decision
+ * (lib/alternate-route.ts) and every settlement reads as an ordinary job's
+ * (video-route-settlement.ts, `stampSettlesOnRoute`).
+ *
+ * The saved routing policy comes first: a model it routes for the service is
+ * priced on the route by admission (video-route-admission.ts) and never asked
+ * here. With no route service, or one without `platformRoute`, nothing is read;
+ * nor for a model its `platformRouteWanted` says it never takes.
+ * Best effort throughout: anything that fails leaves the run on the default
+ * provider, held and charged as it already is.
+ *
+ * The route may instead refuse the request (`{ refuse: true }`): the job is
+ * failed with the platform's "try again later" sentence through the failure
+ * funnel (lib/job-failure.ts), its hold released through the refund funnel
+ * (lib/credits-job-lifecycle.ts), and the caller is handed that refusal
+ * (`RouteCannotTakeRequestError`, reason `unavailable`) to answer or raise.
+ */
+import { CREDIT_BASE_USD } from "@nodaro/shared/models"
+import { supabase } from "../../lib/supabase.js"
+import { getPluginServices, pluginServicesLoaded } from "../../lib/private-plugins/services-registry.js"
+import { config } from "../../lib/config.js"
+import { getRuntimeEnv } from "../../lib/runtime-env.js"
+import { deliveredTask, readRouteLedger } from "../../lib/video-route-ledger.js"
+import { settledCharge, type UsageAmountRow } from "../../lib/usage-amount.js"
+import { loopbackFetch } from "../../services/workflow-engine/loopback-fetch.js"
+import type { PluginAlternateRoutesService, PluginAlternateRouteRequest } from "../../lib/private-plugins/types.js"
+import { ALTERNATE_ROUTE_JOB_TYPES, type AlternateRouteJobType } from "../../lib/alternate-route-request.js"
+import { priceFactorKey, videoRouteChoiceFor } from "../../lib/video-route-policy.js"
+import { markJobFailedDetailed } from "../../lib/job-failure.js"
+import { refundJobHoldsConfirmed } from "../../lib/credits-job-lifecycle.js"
+import { RouteCannotTakeRequestError, ROUTE_REFUSAL_MESSAGES, isRouteCannotTakeRequestError, routeRefusalFromBody } from "../../lib/video-route-refusal.js"
+import {
+  VIDEO_ROUTE_STAMP_KEY,
+  foreignVideoRouteStamp,
+  platformRouteWaitSec,
+  videoRouteRequestKey,
+  videoRouteServiceOf,
+  videoRouteStamp,
+  videoRouteStampOf,
+  type VideoRouteStamp,
+} from "../../lib/video-route-decision.js"
+import { applyServiceMarkup } from "./service-margin.js"
+import { routedPriceIdOf, type RoutedPriceId } from "./video-route-pricing.js"
+import { getVideoRouteSettings } from "./video-route-settings.js"
+import {
+  VIDEO_ROUTE_OUTCOME_KEY,
+  adjustedRouteRequest,
+  measuredRouteRequest,
+  readParent,
+  unsupportedSetting,
+  type VideoRouteOutcome,
+} from "./video-route-admission.js"
+
+const JOB_TYPES: ReadonlySet<string> = new Set(ALTERNATE_ROUTE_JOB_TYPES)
+
+/** How long the commit's tail waits for the route service to hear a settled report. */
+const REPORT_TIMEOUT_MS = 5_000
+
+/** The settings a markup reads (any settings object that carries the markup and the service margins). */
+type Settings = Parameters<typeof applyServiceMarkup>[1]
+
+/**
+ * The largest base whose marked-up price fits in `charged` at `priceId`: the
+ * base a hold of `charged` credits was built on, never above it (a markup
+ * that rounds up is taken off whole). Pure.
+ */
+export function baseOfCharged(charged: number, settings: Settings, priceId: string): number {
+  if (!(charged > 0)) return 0
+  const fits = (base: number) => applyServiceMarkup(base, settings, priceId) <= charged
+  let lo = 0
+  let hi = Math.floor(charged)
+  if (!fits(lo)) return 0
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2)
+    if (fits(mid)) lo = mid
+    else hi = mid - 1
+  }
+  return lo
+}
+
+interface PlatformAsk {
+  readonly jobId: string
+  readonly priceId: string
+  /** The credits just held for the job (after markup), as the reservation reports them. */
+  readonly heldCredits: number
+  /** The part of that hold that is the run's add-ons (a voice track, a loop trim), marked up as held. */
+  readonly addonCredits?: number
+  /**
+   * When the caller stops waiting (ms since the epoch): the internal door sets
+   * it below its caller's timeout. Past it nothing is decided (no route, no
+   * refusal, nothing written): the run stays on the default provider.
+   */
+  readonly deadlineAt?: number
+}
+
+/** The statuses a job has before a worker takes it: the only ones a decision (or a refusal) is written on. */
+const NOT_STARTED: readonly string[] = ["pending", "queued"]
+
+const pastDeadline = (args: PlatformAsk): boolean => args.deadlineAt !== undefined && Date.now() > args.deadlineAt
+
+/**
+ * Whether a job held under `priceId` may be asked about at all: a route
+ * service that makes platform choices is loaded here, the id is a routable
+ * video run's (a draft finalize follows its draft's route instead), and the
+ * service wants that model (`platformRouteWanted`; absent = every model, a
+ * throw = no). Pure and synchronous, so a reservation lane spends nothing
+ * more on any other job.
+ */
+export function platformRouteMayAsk(priceId: string): boolean {
+  const service = getPluginServices().alternateRoutes
+  if (typeof service?.platformRoute !== "function") return false
+  const parsed = routedPriceIdOf(priceId)
+  if (parsed === undefined || parsed.kind === "draft-finalize") return false
+  if (typeof service.platformRouteWanted !== "function") return true
+  try {
+    return service.platformRouteWanted(parsed.model) === true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * What a platform ask settled on: the stored decision; the route's refusal
+ * (the job already failed and its hold released: answer or raise it); or null,
+ * the run stays on the default provider.
+ */
+export type PlatformRouteAdmission = VideoRouteStamp | RouteCannotTakeRequestError | null
+
+/**
+ * The route's platform-priced decision for a job whose credits were just
+ * held as a default run's (see {@link PlatformRouteAdmission}). Never throws.
+ */
+export async function admitPlatformRoute(args: PlatformAsk): Promise<PlatformRouteAdmission> {
+  const service = getPluginServices().alternateRoutes
+  if (!platformRouteMayAsk(args.priceId) || !service) return null
+  const parsed = routedPriceIdOf(args.priceId)!
+  const held = args.heldCredits - Math.max(0, args.addonCredits ?? 0)
+  if (!(held > 0)) return null
+  try {
+    return await decidePlatformRoute(service, args, parsed, held)
+  } catch (err) {
+    console.error(`[video-route] job ${args.jobId}: the platform-priced route was not decided; the run takes the default provider: ${err instanceof Error ? err.message : String(err)}`)
+    return null
+  }
+}
+
+async function decidePlatformRoute(service: PluginAlternateRoutesService, args: PlatformAsk, parsed: RoutedPriceId, held: number): Promise<PlatformRouteAdmission> {
+  // trash-read: the job whose credits were just held.
+  const { data, error } = await supabase.from("jobs").select("job_type, parent_job_id, input_data").eq("id", args.jobId).maybeSingle()
+  if (error || !data) return null
+  const row = data as { job_type: string | null; parent_job_id: string | null; input_data: Record<string, unknown> | null }
+  if (foreignVideoRouteStamp(row.input_data)) return null
+  // A replayed reservation keeps the decision already made for it; one priced on the route is admission's.
+  const existing = videoRouteStampOf(row.input_data, args.jobId)
+  if (existing) return existing.priceMode === "platform" ? existing : null
+  const jobType = row.job_type ?? (typeof row.input_data?.type === "string" ? row.input_data.type : "")
+  if (!JOB_TYPES.has(jobType)) return null
+  const parent = row.parent_job_id ? await readParent(row.parent_job_id) : null
+  const svc = videoRouteServiceOf({ jobType, parentJobType: parent?.jobType })
+  const settings = await getVideoRouteSettings(args.priceId)
+  if (videoRouteChoiceFor(settings.video_route_policy, parsed.model, svc) === "alternate") return null
+  const input = row.input_data ?? {}
+  // A draft is never taken at the platform's price: its finalize is priced by where the
+  // draft ran, so a draft made on the route would carry the route's price into it.
+  if (input.draft === true) return null
+  if (unsupportedSetting(jobType as AlternateRouteJobType, input, parsed.model)) return null
+  const measured = await measuredRouteRequest({ jobId: args.jobId, jobType: jobType as AlternateRouteJobType, parent, service: svc, input, parsed })
+  // A reference clip this process could not read is never priced or sent on a guess.
+  if (measured.referenceUnreadable) return null
+  const request: PluginAlternateRouteRequest = { ...adjustedRouteRequest(jobType as AlternateRouteJobType, input, measured.request), service: svc, kind: "generate" }
+  const base = baseOfCharged(held, settings, args.priceId)
+  if (!(base > 0)) return null
+
+  if (pastDeadline(args)) return lateDecision(args)
+  const answer = askPlatformRoute(service, args.jobId, request, base, held, args.priceId)
+  if (!answer) return null
+  // The caller stopped waiting while this was decided: nothing is written, the run is its default one.
+  if (pastDeadline(args)) return lateDecision(args)
+  if ("refuse" in answer) return refusePlatformRun(args, { model: parsed.model, service: svc })
+  const { routeId, waitSec } = answer
+  const quote = quoteOf(service, request)
+  const stamp = videoRouteStamp(args.jobId, { route: "alternate", routeId, service: svc }, {
+    model: parsed.model,
+    priceId: args.priceId,
+    requestKey: videoRouteRequestKey(input),
+    quotedUsd: quote?.usd ?? 0,
+    quotedSec: quote?.billedSeconds ?? 0,
+    factor: 1,
+    factorKey: priceFactorKey({ model: parsed.model, resolution: request.resolution ?? parsed.resolution, hasRefVideo: request.referenceVideoUrls.length > 0, kind: parsed.kind }),
+    ...(request.referenceVideoDurationsSec ? { referenceVideoDurationsSec: request.referenceVideoDurationsSec } : {}),
+    ...(request.outputSec !== undefined ? { outputSec: request.outputSec } : {}),
+    priceMode: "platform",
+    ...(waitSec !== undefined ? { waitSec } : {}),
+  })
+  const outcome: VideoRouteOutcome & { baseCredits: number } = {
+    route: "alternate", priceMode: "platform", model: parsed.model, service: svc, env: stamp.env, at: stamp.decidedAt, baseCredits: base,
+  }
+  const stored = await storeDecision(args.jobId, { [VIDEO_ROUTE_STAMP_KEY]: stamp, [VIDEO_ROUTE_OUTCOME_KEY]: outcome })
+  if (stored !== "stored") {
+    const why = stored === "moved" ? "the job started, or was decided, meanwhile" : "it could not be stored"
+    console.warn(`[video-route] job ${args.jobId}: the platform-priced decision was not kept (${why}); the run takes the default provider`)
+    return null
+  }
+  console.warn(`[video-route] job ${args.jobId}: ${parsed.model} for ${svc} on route ${routeId} at the platform's price (base ${base} credits${waitSec !== undefined ? `, waits up to ${waitSec} s for room` : ""})`)
+  return stamp
+}
+
+function lateDecision(args: PlatformAsk): null {
+  console.warn(`[video-route] job ${args.jobId}: the platform-priced route was decided after its caller stopped waiting; nothing is kept, the run takes the default provider`)
+  return null
+}
+
+/**
+ * Writes the decision's keys onto the job, merged into its inputs as they are
+ * NOW (read again here: an input another writer added meanwhile is kept), and
+ * only while no worker has taken the job, it holds no task and no decision was
+ * written meanwhile: a compare-and-set on all three. "moved" when the job no
+ * longer qualifies (the decision is then dropped, never written late).
+ */
+async function storeDecision(jobId: string, keys: Record<string, unknown>): Promise<"stored" | "moved" | "error"> {
+  // trash-read: the job whose credits were just held, as it is now.
+  const { data, error } = await supabase.from("jobs").select("input_data")
+    .eq("id", jobId).in("status", [...NOT_STARTED]).is("provider_task_id", null).maybeSingle()
+  if (error) return "error"
+  const current = ((data as { input_data?: Record<string, unknown> | null } | null)?.input_data ?? null)
+  if (!data || current?.[VIDEO_ROUTE_STAMP_KEY] !== undefined) return "moved"
+  const { data: written, error: writeError } = await supabase
+    .from("jobs")
+    .update({ input_data: { ...(current ?? {}), ...keys } })
+    .eq("id", jobId)
+    .in("status", [...NOT_STARTED])
+    .is("provider_task_id", null)
+    .is(`input_data->${VIDEO_ROUTE_STAMP_KEY}`, null)
+    .select("id")
+  if (writeError) return "error"
+  return Array.isArray(written) && written.length > 0 ? "stored" : "moved"
+}
+
+/**
+ * The route refused a request it was asked to take at the platform's price:
+ * the job fails with the platform's "try again later" sentence (the failure
+ * funnel, from a status no worker has taken yet: a compare-and-set), its hold
+ * is released (the refund funnel), and the refusal is counted for the admin.
+ * A job that started or ended meanwhile is not refused (its own path settles
+ * it): null, the run goes on as it is. A failure write that did not answer
+ * still releases the hold: the caller never queues a refused job. The refusal
+ * returned is what the caller answers or raises.
+ */
+async function refusePlatformRun(args: PlatformAsk, who: { model: string; service: string }): Promise<RouteCannotTakeRequestError | null> {
+  const failed = await markJobFailedDetailed(args.jobId, { error_message: ROUTE_REFUSAL_MESSAGES.unavailable, error_detail: null, from: NOT_STARTED })
+  if (failed === "missed") {
+    console.warn(`[video-route] job ${args.jobId}: the route refused it at the platform's price, but it had started or ended meanwhile; not refused`)
+    return null
+  }
+  if (!(await refundJobHoldsConfirmed(args.jobId))) {
+    console.error(`[ALERT] job ${args.jobId}: refused by the route at the platform's price, and its hold could not be confirmed released; the reserved-hold sweep must return it.`)
+  }
+  if (failed === "error") console.error(`[ALERT] job ${args.jobId}: refused by the route at the platform's price, and could not be marked failed; its hold was released and it is never queued.`)
+  await countRefusal(args.jobId, { route: "refused", priceMode: "platform", why: "platform-refused", model: who.model, service: who.service, env: getRuntimeEnv(), at: new Date().toISOString() })
+  console.warn(`[video-route] job ${args.jobId}: ${who.model} for ${who.service} refused by the route at the platform's price; failed and refunded`)
+  return new RouteCannotTakeRequestError(args.priceId, "unavailable", "platform-refused")
+}
+
+/** The refusal's outcome for Admin → Video route's coverage, merged into the job's inputs as they are now. Best effort. */
+async function countRefusal(jobId: string, outcome: VideoRouteOutcome): Promise<void> {
+  // trash-read: the refused job, as it is now.
+  const { data } = await supabase.from("jobs").select("input_data").eq("id", jobId).maybeSingle()
+  const current = (data as { input_data?: Record<string, unknown> | null } | null)?.input_data ?? {}
+  const { error } = await supabase.from("jobs").update({ input_data: { ...current, [VIDEO_ROUTE_OUTCOME_KEY]: outcome } }).eq("id", jobId)
+  if (error) console.warn(`[video-route] job ${jobId}: the refusal was not counted: ${error.message}`)
+}
+
+/**
+ * After a job's charge is committed (workers/shared.ts `commitJobCredits`):
+ * when the job ran on the route at the platform's price, tells the route
+ * service what the person was charged and what the route billed for the send
+ * they received (`platformSettled`). Reads nothing when no route service
+ * listens. Best effort, and may run again for the same job (a reconcile, an
+ * approval replay): the report is keyed by the job. Never throws.
+ */
+export async function reportPlatformSettled(args: { jobId: string; usageLogId: string }): Promise<void> {
+  const service = getPluginServices().alternateRoutes
+  if (typeof service?.platformSettled !== "function") return
+  try {
+    // trash-read: a settled job's own decision.
+    const { data: job } = await supabase.from("jobs")
+      .select(`input_data->${VIDEO_ROUTE_STAMP_KEY}, outcome:input_data->${VIDEO_ROUTE_OUTCOME_KEY}`).eq("id", args.jobId).maybeSingle()
+    const row = (job ?? {}) as Record<string, unknown>
+    const raw = row[VIDEO_ROUTE_STAMP_KEY]
+    if (raw === undefined || raw === null) return
+    const stamp = videoRouteStampOf({ [VIDEO_ROUTE_STAMP_KEY]: raw }, args.jobId)
+    if (stamp?.priceMode !== "platform" || stamp.env !== getRuntimeEnv()) return
+    const { data: log } = await supabase.from("usage_logs").select("status, credits_charged, credits_used").eq("id", args.usageLogId).maybeSingle()
+    const committed = log as UsageAmountRow | null
+    if (committed?.status !== "committed") return
+    // What the person was charged, through the one charge reader (never the hold).
+    const charged = settledCharge(committed)
+    if (charged === null) return
+    const outcome = row.outcome as { baseCredits?: unknown } | null | undefined
+    const baseCredits = typeof outcome?.baseCredits === "number" && outcome.baseCredits >= 0
+      ? outcome.baseCredits
+      : baseOfCharged(charged, await getVideoRouteSettings(stamp.priceId), stamp.priceId)
+    // The send the person received: the last delivered one.
+    const delivered = (await readRouteLedger(args.jobId)).tasks.filter(deliveredTask).slice().sort((a, b) => a.send - b.send).at(-1)
+    // Never held up by the route service: the commit's tail waits at most REPORT_TIMEOUT_MS.
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([
+      Promise.resolve(service.platformSettled({
+        jobId: args.jobId,
+        model: stamp.model,
+        service: stamp.service,
+        routeId: stamp.routeId,
+        chargedCredits: charged,
+        baseCredits,
+        billedUsd: delivered?.billedUsd ?? null,
+      })),
+      new Promise<void>((_, reject) => { timer = setTimeout(() => reject(new Error("the route service did not answer in time")), REPORT_TIMEOUT_MS) }),
+    ]).finally(() => clearTimeout(timer))
+  } catch (err) {
+    console.warn(`[video-route] job ${args.jobId}: the platform-priced settlement was not reported to the route: ${err instanceof Error ? err.message : String(err)}`)
+  }
+}
+
+/** How long the standalone orchestrator waits for the API's platform admission. */
+export const PLATFORM_ADMISSION_LOOPBACK_TIMEOUT_MS = 10_000
+const LOOPBACK_TIMEOUT_MS = PLATFORM_ADMISSION_LOOPBACK_TIMEOUT_MS
+/**
+ * The API's own deadline for that admission, well inside the caller's wait:
+ * a decision it reaches later is dropped (nothing written), so the caller,
+ * which has already queued the job as a default run, is never contradicted.
+ */
+export const PLATFORM_ADMISSION_SERVER_DEADLINE_MS = 7_000
+
+/**
+ * How long the standalone orchestrator stops asking the API about the platform
+ * route after it learned none is served there (`served: false`), or after an
+ * answer that was neither a decision nor a refusal, or no answer at all.
+ */
+export const PLATFORM_ROUTE_UNSERVED_TTL_MS = 5 * 60_000
+let unservedUntil = 0
+
+/** Test-only: forget a pause. */
+export function _resetPlatformRouteServedForTests(): void {
+  unservedUntil = 0
+}
+
+function pauseAsking(): void {
+  unservedUntil = Date.now() + PLATFORM_ROUTE_UNSERVED_TTL_MS
+}
+
+/** Whether this process serves a platform route at all (what the internal door answers as `served`). */
+export function platformRouteServed(): boolean {
+  return typeof getPluginServices().alternateRoutes?.platformRoute === "function"
+}
+
+/**
+ * {@link admitPlatformRoute} from any process: a process that loaded the
+ * plugins decides here; the standalone orchestrator, which loads none, asks
+ * this container's API (`/v1/video-route/internal/admit-platform`), and stops
+ * asking for {@link PLATFORM_ROUTE_UNSERVED_TTL_MS} once the API says it
+ * serves no platform route, or its answer is no decision and no refusal, or it
+ * does not answer. The route's refusal (the job already failed and refunded
+ * where it was decided), or null: the run is queued as always. Any failure to
+ * ask leaves the run on the default provider. Never throws.
+ */
+export async function admitPlatformRouteAnywhere(args: PlatformAsk): Promise<RouteCannotTakeRequestError | null> {
+  if (pluginServicesLoaded()) {
+    const admitted = await admitPlatformRoute(args)
+    return isRouteCannotTakeRequestError(admitted) ? admitted : null
+  }
+  const parsed = routedPriceIdOf(args.priceId)
+  if (!parsed || parsed.kind === "draft-finalize" || !(args.heldCredits > 0)) return null
+  if (Date.now() < unservedUntil) return null
+  try {
+    const port = process.env.BACKEND_PORT || process.env.PORT || "8000"
+    const res = await loopbackFetch(
+      `http://localhost:${port}/v1/video-route/internal/admit-platform`,
+      {
+        method: "POST",
+        headers: { "X-Internal-Orchestrator-Secret": config.INTERNAL_ORCHESTRATOR_SECRET, "Content-Type": "application/json" },
+        body: JSON.stringify({ jobId: args.jobId, priceId: args.priceId, heldCredits: args.heldCredits, ...(args.addonCredits ? { addonCredits: args.addonCredits } : {}) }),
+        signal: AbortSignal.timeout(LOOPBACK_TIMEOUT_MS),
+      },
+      { label: "platform route admission", delaysMs: [500] },
+    )
+    const body = await res.json().catch(() => null)
+    if (res.ok) {
+      if ((body as { served?: unknown } | null)?.served === false) pauseAsking()
+      return null
+    }
+    const refusal = routeRefusalFromBody(args.priceId, body)
+    if (refusal) return refusal
+    pauseAsking()
+    console.warn(`[video-route] job ${args.jobId}: the platform route admission answered ${res.status}; the run takes the default provider, and the API is not asked for ${PLATFORM_ROUTE_UNSERVED_TTL_MS / 60_000} minutes`)
+  } catch (err) {
+    pauseAsking()
+    console.warn(`[video-route] job ${args.jobId}: the platform route admission could not be asked; the run takes the default provider, and the API is not asked for ${PLATFORM_ROUTE_UNSERVED_TTL_MS / 60_000} minutes: ${err instanceof Error ? err.message : String(err)}`)
+  }
+  return null
+}
+
+/** The route service's answer, made safe: a run on a non-empty route id (with any wait it asked for), a refusal, else undefined. */
+function askPlatformRoute(
+  service: PluginAlternateRoutesService,
+  jobId: string,
+  request: PluginAlternateRouteRequest,
+  base: number,
+  charged: number,
+  priceId: string,
+): { routeId: string; waitSec?: number } | { refuse: true } | undefined {
+  try {
+    const answer = service.platformRoute?.({ request, platformBase: { credits: base, usd: base * CREDIT_BASE_USD }, chargedCredits: charged, priceId }) as
+      { routeId?: unknown; waitMinutes?: unknown; refuse?: unknown } | null | undefined
+    if (answer?.refuse === true) return { refuse: true }
+    const routeId = answer?.routeId
+    if (typeof routeId !== "string" || routeId.length === 0) return undefined
+    const waitSec = platformRouteWaitSec(answer?.waitMinutes)
+    return waitSec !== undefined ? { routeId, waitSec } : { routeId }
+  } catch (err) {
+    console.warn(`[video-route] job ${jobId}: platformRoute threw; the run takes the default provider: ${err instanceof Error ? err.message : String(err)}`)
+    return undefined
+  }
+}
+
+/** The route's own quote of the request, kept on the decision for its records; null when it gives none. */
+function quoteOf(service: PluginAlternateRoutesService, request: PluginAlternateRouteRequest): { usd: number; billedSeconds: number } | null {
+  try {
+    const q = typeof service.quote === "function" ? service.quote(request) : null
+    return q && Number.isFinite(q.usd) && q.usd >= 0 && Number.isFinite(q.billedSeconds) && q.billedSeconds >= 0 ? q : null
+  } catch {
+    return null
+  }
+}

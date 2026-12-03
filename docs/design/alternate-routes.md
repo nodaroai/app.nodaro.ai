@@ -151,7 +151,7 @@ mistakes it for one.
 ## Routing per model
 
 A deployment can also put whole models on the route: an admin chooses, per
-routable model (the Seedance 2.x family and MAGI-2) and optionally per
+routable model (the shared list below) and optionally per
 service, the default route or the alternate one (`video_route_policy`, Admin →
 Video route; `lib/video-route-policy.ts`). Before the first policy is saved, existing
 legacy routing and pricing remain unchanged. After a policy is saved, a default
@@ -178,6 +178,21 @@ Whether a routed run is billed on its reference videos' seconds is stated per
 model on the same list (`routedRunBillsReferenceVideoSeconds`): the Seedance
 2.x family's are; MAGI-2's are not, so a MAGI-2 run is priced, held and
 corrected on its output seconds alone, and an estimate reads none of its clips.
+Whether a stopped run whose video already started is finished and charged
+(the stop rule, `lib/stop-rule.ts`) is stated per model on the same list too
+(`stopFinishesStartedRun`): a model added to the list later keeps its stop as
+it was until that is decided for it.
+
+Models sent by a bespoke runner (Wan 3.0, Kling 4.0, Gemini Omni Flash 1.2,
+Grok Imagine Video 1.5) hand the route their runner's own prepared body in the
+route request's words (`providers/kie/routed-bodies.ts`): a key with a plain
+equivalent there is renamed, and every other key is carried over, so the
+request table finds a setting it cannot carry and the run is not offered.
+Admission builds the same body from the request it is asked about
+(`ee/billing/video-route-request.ts`), and a setting the route's request has
+no field for at all (a wired character, HDR, a kept reference-video sound) is
+the host's own refusal (`unsupported-setting`). In-between frames pinned at a
+time travel in the request's `keyframes` field.
 
 - **One decision, at admission.** `decideVideoRoute`
   (`lib/video-route-decision.ts`) reads the policy first, so a model left on
@@ -188,7 +203,9 @@ corrected on its output seconds alone, and an estimate reads none of its clips.
   server-only), and the run obeys it. A change in Admin affects only new jobs.
 - **Unavailable selections refuse the run.** If the selected alternate route
   is unavailable or refuses the request, the run does not use the default
-  upstream. Unreadable routing settings also refuse new submissions for
+  upstream, unless the route says it does not take the model exclusively and
+  it declined the request for its own settings (see "Choices a route cannot
+  serve" below): then the default provider runs it at the default price. Unreadable routing settings also refuse new submissions for
   routable video models.
 - **A refusal says why, and names nothing.** Every surface that admits or
   prices a routed request (the run's credit guard, `POST /v1/quote`, the
@@ -200,7 +217,9 @@ corrected on its output seconds alone, and an estimate reads none of its clips.
   pick the reason: `draft_edit` (a draft that is an edit or an extension),
   `reference_unreadable` (a reference clip this process could not measure, or
   the route's code for missing reference lengths), `size_or_length` (a
-  resolution or length the route does not offer), else `other` (an id its
+  resolution or length the route does not offer), `choice_not_offered` (a
+  choice the model is not offered right now, named in the answer; see
+  "Choices a route cannot serve" below), else `other` (an id its
   listing does not price included: an id is no request) — all 422. A route that is not loaded here, predates
   per-model routing, does not know the model, or took the request and gave
   no quote is `unavailable` (503). The route's code goes only to the server
@@ -235,6 +254,30 @@ corrected on its output seconds alone, and an estimate reads none of its clips.
   alert, and the last task's ledger row records `detail.busy`. A worker that
   dies while reading a busy task leaves it to the recovery, which fails it
   like any other failed task.
+- **At the platform's own price.** For a model the policy keeps on the default
+  route, the route service may still take a run without changing its price
+  (`platformRoute`, `ee/billing/video-route-platform.ts`). It is asked once,
+  right after the job is held as an ordinary run, on both reservation lanes
+  (the route's credit guard and the orchestrator, which asks the API through
+  `/v1/video-route/internal/admit-platform`), with the request, the base the
+  hold was built on and the price id it was held under. Its
+  `platformRouteWanted(model)`, when present, is asked first: a model it never
+  takes costs no read. It answers one of three ways. A route id: the run goes
+  to the route, held and charged exactly as the default run (the decision is
+  signed with `priceMode: "platform"`). A route id with `waitMinutes`: the
+  same, and while the route has no room (a start it refused before a task
+  existed, or a task it ended `busy`) the send is started again until that
+  wait has passed since the first such answer (at most 30 minutes, kept on the
+  job's route record so a re-pick never waits longer); then the job fails,
+  refunded, with the "try again later" sentence. `{ refuse: true }`: the job
+  fails at once with the `route_cannot_take_request` sentence (`unavailable`),
+  its hold is released, and the caller is answered with that refusal (503 on
+  the route; the node's own error in a workflow). Null leaves the run on the
+  default provider. A decision is written only on a job no worker has taken
+  and that holds no task, merged into its inputs as they are then; the API's
+  door decides within a deadline shorter than the orchestrator's wait, and
+  past it decides nothing. The orchestrator stops asking that door for five
+  minutes when it says it serves no platform route, or does not answer.
 - **A "service"** is the parent job's type for a plugin's child job, else the
   job's own type.
 - **Settings are per environment.** Staging and production keep separate
@@ -314,3 +357,302 @@ corrected on its output seconds alone, and an estimate reads none of its clips.
   sharing its database runs a host that does not know routed runs.
 - **Drafts.** A draft the route made holds the route's own reference. It is
   never finalized on the default upstream.
+
+## The platform's own price (video)
+
+A route service may also take a video run at the PLATFORM's price, through two
+additive-optional members (`backend/src/lib/private-plugins/types.ts`):
+
+- `platformRoute(ask)` is asked once per job, right after its credits are held
+  exactly as a default-provider run's (both reservation lanes: the route guard
+  and the workflow orchestrator, which asks the API through
+  `/v1/video-route/internal/admit-platform`), for a routable model the saved
+  routing policy keeps on the default route. The ask carries the request as
+  admission knows it and the base that hold is built on. A `{ routeId }` is
+  stored on the job as a signed decision with `priceMode: "platform"`
+  (`ee/billing/video-route-platform.ts`); the run obeys it like any routed
+  decision; the hold and the charge stay the default ones; the route's bill is
+  recorded as a cost only (its ledger rows, `jobs.provider_cost`).
+- `platformSettled(report)` hears, after the commit, what the person was
+  charged and what the route billed for the send they received.
+
+Every settlement reads a platform-priced job as an ordinary one
+(`stampSettlesOnRoute`, `lib/video-route-decision.ts`): the routed settlement
+steps aside, a refund follows the default rules. Its settle row (queued with
+every routed job) is closed only once the hold is settled: a hold still
+reserved when the sweep reaches it is committed at the held price (delivered)
+or refunded (undelivered). A stamp written before the price mode existed keeps
+its exact signature. With neither member present nothing is read.
+
+A draft is never asked about: its finalize is priced by where the draft ran.
+A platform-priced send the route cannot take as decided (its inputs changed
+since, or the prepared request has a setting the route cannot carry) goes to
+the default provider at the same price, provided nothing of that send was
+claimed on the route yet; after a claim it fails and is refunded, never sent
+twice. The ask also carries `chargedCredits`, the credits the run is held for.
+
+A plugin's own admin screen may read and change the saved per-model routing
+choices through `tk.adminVideoRoute` (`ee/billing/video-route-admin-model.ts`),
+with the rules of Admin → Video route: a platform admin only, audited as them;
+routable models only; routing added only over a schema proven whole; an
+environment's first save keeping what the route takes today.
+
+## Choices a route cannot serve
+
+A person sees only the choices that the provider which will actually run a
+model can deliver. A route service says, per routable video model, which
+values NO path of the model's routing can serve; those values are hidden.
+
+- **The source.** One additive-optional, synchronous member,
+  `routeChoices(model)` (`backend/src/lib/private-plugins/types.ts`), answered
+  from the service's own snapshot of its settings: `{ exclusive, cannotServe }`,
+  where `cannotServe` names values per setting in the platform's words
+  (`@nodaro/render-rules` `route-choices.ts`): `mode` (catalog modes), `input`
+  (`first-frame`, `last-frame`, `reference-image`, `reference-video`,
+  `reference-audio`, `keyframes`), `resolution`, `duration` (whole seconds, or
+  Auto), `aspectRatio`, `sound` and `referenceTaskType`. The host says it reads
+  it with `tk.capabilities.routeChoices`. Null, a throw, an answer without a
+  boolean `exclusive`, or an absent member says nothing of that model: nothing
+  is hidden and every answer stays as it was.
+- **When values are hidden.** Whenever the service answers for a model, every
+  value its `cannotServe` names is hidden, whatever `exclusive` says. The
+  service names only values no path can serve: a path that ends on the
+  default provider serves every value the default provider offers, so a model
+  whose fallback is the default provider is answered with none, and a model
+  whose route sends one size to the default provider never names that size.
+- **`exclusive` and the fallback in route-priced mode.** `exclusive` has one
+  job. Where the saved policy puts a model on the route and the answer says
+  `exclusive: false`, a request the route declines for its own settings (its
+  `accepts` answers null, or the request has a setting the host never sends a
+  route) runs on the default provider at the default price: admission stores
+  no decision and holds it as an unrouted request, `POST /v1/quote` and the
+  estimates price it at the default price (a plugin parent's quote of its
+  reference-video child too, `routedRefVideoHoldQuote`), and a listed price id
+  the route does not price lists the default price. A Generate Video Pro or
+  Edit Video Pro run whose planned segment the route declines is priced as the
+  default run the same way (`routedRunPricing` gives no routed pricing); a
+  continuation of a run already on the route never falls back. With
+  `exclusive: true`, or no answer, a declined request is refused, as before. A
+  route that is gone, predates per-model routing, does not know the model or
+  gives no quote still refuses, with its alert, as before; so does a reference
+  clip the host could not read.
+- **What a run is judged on.** ONE function decides it for the host and the
+  editor (`routeChoiceJudgedSettings`): a generation run (Generate Video, Image
+  to Video, Text to Video; the image-to-video and text-to-video lanes) on its
+  inputs, mode, size, length, shape, sound and reference mode; one that
+  declares an edit or an extend on its mode and that reference mode; a voiced
+  run, a Video to Video edit, an Extend Video and a Lip Sync on their mode
+  alone (the platform sets their size and length: a Seedance edit at Auto
+  length is offered and runs); Generate Video Pro on its first clip's mode and
+  the clip lengths its plan states (`segmentDurations`; never its whole
+  length); a finalize on its 1080p. A draft also asks the size its 1080p
+  finalize renders at, on every lane: where 1080p (or the draft's own 480p) is
+  hidden, the draft itself is refused up front, naming the size, its Draft
+  lever is not offered on any surface, and a finalize of a route draft is
+  refused the same way at its own admission and quote.
+- **One reading of a request.** What a request asks is read once
+  (`routeChoiceAskOf`), with every setting it leaves unset filled as the route
+  is asked it (`routeRequestSettings`: a draft's size, a one-size model's size,
+  a 4K spelling as `4k`, then the request's value, then the model's own default
+  request, `requestDefaults` in `video-routes.ts`, held to the default
+  provider's request by `route-request-defaults.test.ts`). Admission builds its
+  request with it, and every check before the run reads each node through it:
+  the node's run as its builder sends it (`videoNodeRunOf`), with what is wired
+  into it (`routeChoiceWiringOfNode`: frames wired, picked or by URL, and the
+  reference images, clips and audio), so an unset sound that the model asks
+  for, a wired start frame and the mode it makes are judged before the run.
+- **One host function.** `routeChoicesNow()` (`backend/src/lib/route-choices.ts`)
+  decides the hidden choices and which models fall back, and every surface
+  reads it: the editor's and the published apps' answer
+  (`GET /v1/surface/availability`, `models.hiddenChoices`), `GET /v1/models`
+  and MCP `list_models` (the model's lists, features, defaults and pricing rows
+  without them), MCP `get_app_inputs` (each input's options, only for a field
+  its node is judged on: a value is listed while at least one model the app
+  offers its node can serve it; the model input's own options are listed as
+  they are), every estimate (through the price table), `POST /v1/quote`, the
+  run's admission on both reservation lanes, the orchestrator before a run's
+  first node, and every lane that starts an app run.
+  `backend/src/lib/__tests__/route-choices-surfaces.test.ts` fails a surface
+  that stops asking, and any other reader of the member.
+- **One source per environment.** A process that loaded the plugins asks its
+  service, and publishes what it read beside the route's listing
+  (`video_route_listing`, per environment) whenever it changes; a process that
+  loads no plugin (the standalone orchestrator) reads that copy, and has its
+  node admitted by the API, which reads the service itself.
+- **Refused, never changed.** A saved workflow, an app or an API call that
+  still asks for a hidden value is refused before anything is held:
+  `route_cannot_take_request` with reason `choice_not_offered` (422), a
+  sentence that names the choice and says to pick another, and the choice
+  itself (`choice: { setting, value }`). It is never moved to another value.
+  A run's graph is checked before its first node, on every node it executes,
+  every graph it nests and every component it runs (each read as above; the
+  components are read only when something is hidden), so a run never starts,
+  runs and charges its upstream nodes and only then meets the refusal. Only a
+  value a field mapping writes at run time is left to the node's own
+  admission, which refuses it before its hold.
+- **Published apps follow the live state.** A hidden choice is never frozen
+  with an app's version. A publish (an app's, a template's, a component's)
+  prices a node that makes a hidden choice with the route set aside: at the
+  default provider's price, or at the route's listed price for its id when the
+  route lists one and it is higher (`listedHiddenChoices`, credits.ts). So a
+  publish is never refused for a hidden value, the listed range and its "up
+  to" count it, and it lists no less than the run is charged either way the
+  value comes back (the default provider when the model's fallback becomes the
+  default provider, the route at its listed price). A hidden choice is never
+  stored among the choices a version left out, and a stored one reads as none.
+  While the value is hidden, the app's screens and its input lists do not
+  offer it and a run that makes it is refused; once it is offered again, the
+  app offers it again without a republish. Choices left out at publish for any
+  other refusal stay as they were.
+- **The editor.** A hidden value is not offered in a generation node's
+  dropdown, quick strip, sound switch, reference-mode menu or a published app's
+  field, and the Draft lever is not offered where a draft's sizes are hidden.
+  Every control names its node type, so a lane judged by its mode alone never
+  hides or greys a value of its settings. A node that already holds a hidden
+  value keeps it, shows it as unavailable, and its run is refused as above; no
+  fail-safe moves it on a model that did not change. When the person switches
+  the model, the model snap (`generateVideoProviderSnap`) moves a saved value
+  the new model is not offered to the nearest one offered, and it never writes
+  a hidden value when it picks one. The panel also says when a kind of input
+  wired into the node, the mode they make, or an unset setting the run asks is
+  hidden, before Run is pressed.
+- **How current a page is.** The server reads the hidden choices live on every
+  request. `GET /v1/surface/availability` is not cached; the editor and a
+  published app read it again when the page regains focus (at most every 30
+  seconds), every 5 minutes while the page is shown, and at once after a
+  request is refused with `choice_not_offered`. `GET /v1/models` is public and cached
+  for 5 minutes (`max-age=300`): a list read in that window can still show a value
+  hidden since, or leave out one offered again; the request is judged on the
+  choices of the moment.
+- **Inert by default.** Community and Business read nothing. With no route
+  service, or one without the member, nothing is read or hidden, and every
+  answer is the one it always was.
+- **Images.** Only routable video models are asked today. The member takes any
+  catalog model id, and the shared rule reads resolution, aspect ratio and the
+  inputs of any request, so the image route can join by asking its models in
+  `routeChoicesNow` and checking at its own admission.
+
+## Images
+
+A route service may also run image jobs (`generate-image`, `image-to-image`,
+`edit-image`), one image per request, through additive-optional members of the
+same service: `acceptsImage`, `explainImage`, `quoteImage`, `startImage`,
+`pollImage`, `platformRouteImage` and `platformSettledImage`
+(`backend/src/lib/private-plugins/types.ts`; the host says it reads them with
+`tk.capabilities.alternateImageRoute`). With `startImage` and `pollImage` absent
+nothing is decided or written for any image job; in a credits edition the send
+still reads its job once, so a decision already on it is honoured or refused,
+never ignored. Community and Business read nothing, and every default path is
+byte for byte what it was. The route service decides; the platform prices,
+stores the decision and honours it.
+
+| The platform (this repository) | The route service |
+|---|---|
+| Builds the neutral `PluginAlternateImageRequest` from the job (admission) and from the default provider's prepared send; a job with a setting the shape cannot carry is never offered | Decides which requests it takes, and at which price mode |
+| Stores the decision on the job, signed (`input_data.__imageRoute`, `lib/image-route-decision.ts`) | Quotes one image in USD (`quoteImage`) |
+| Holds and charges the job; records the route's reported cost as `jobs.provider_cost` | Submits the image and reads its task (`startImage`, `pollImage`) |
+| Claims the job, saves the reference, reads the task, recovers a dead worker's task | Hears what was charged and what it billed (`platformSettledImage`) |
+
+**Two price modes**, decided once per job:
+
+- **"route"** (`ee/billing/image-route-admission.ts` `admitRoutedImage`):
+  asked at admission, before credits are held, and only where the deployment
+  turned it on (`IMAGE_ROUTE_QUOTE_PRICING`, off by default; see
+  [deployment](../deployment.md)): a worker whose build predates the send hook
+  would run such a job on the default provider at the route's price, so it is
+  turned on once every worker runs a build with the hook. An `acceptsImage`
+  yes with a usable `quoteImage` makes the quote, turned into base credits by
+  the platform's one USD rule (`usdToCredits`) and priced as any base is at
+  the job's price id, the job's hold override. The job is
+  charged as held: an image is priced per image, so nothing is metered. The run
+  goes to the route only; a run the route ends without a result fails and is
+  refunded, never sent to the default provider.
+- **"platform"** (`admitPlatformImageRoute`): asked right after credits were
+  held as a default-provider run's, never for a job already priced on the
+  route, with the request, the base that hold is built on and the price id it
+  was held under. Its `platformRouteImageWanted(model)`, when present, is asked
+  first, for each model the job may be sent as (the priced one and its
+  image-to-image sibling): a model it never takes costs no read; once the job
+  is read it is asked again for the model the send will name. It answers the
+  same way as the video member (`PluginPlatformRouteAnswer`). A route id: the
+  run goes to the route; the hold and the charge stay the default ones and the
+  route's bill is a cost only. A route id with `waitMinutes`: the same, and
+  while the route has no room (a start it refused before a task existed, or a
+  task it ended `busy`, never billed) the job is freed and the send started
+  again until that wait has passed since the first such answer (at most 30
+  minutes, as for video, signed on the decision as `waitSec` and kept on the
+  job's run record so a re-pick never waits longer); then the job fails,
+  refunded, with the "try again later" sentence. `{ refuse: true }`: nothing is
+  sent; the job fails at once with the `route_cannot_take_request` sentence
+  (`unavailable`), its hold is released, and the caller is answered with that
+  refusal (503 on the route; the node's own error in a workflow). Null leaves
+  the run on the default provider. With no wait, a send that turns out not to
+  be the request decided, or a start the route refuses before anything exists,
+  takes the default provider at the same price, and a task the route ended
+  `busy` fails the job, refunded. A host that predates these answers reads a
+  route id alone, and anything else as null.
+
+**Never offered, in either mode:** a request whose default charge is settled
+at the commit from the default provider's own task — GPT Image 2.6 Flare and
+Sunburst at quality Auto, held at the Max row and settled on the task's usage —
+since a routed result carries no such figure and would be charged its whole
+hold; and a set held for the images it asks and settled on those it stores.
+Both builders refuse them (`imageChargeSettledFromTask`,
+`lib/image-route-request.ts`): admission never asks or stamps such a job, and a
+send of one under a decision is "not the request decided".
+
+**A decision this process cannot honour** never runs on the default provider at
+a price it was not held at: a decision that does not verify fails the job,
+refunded, whatever price mode it names; with no image route service in the
+sending process a route-priced decision fails, refunded, and a platform-priced
+one takes the default provider at the same price. A job already holding the
+route's task that this process cannot read is the recovery's.
+
+Both reservation lanes ask: the route guard (`ee/lib/credit-guard-impl.ts`) and
+the workflow orchestrator (`node-executor.ts`), which loads no plugins and asks
+the API through `/v1/image-route/internal/admit` and `/admit-platform`
+(internal secret only). Each door says whether it is served itself; when it is
+not, answers with an error (a 404 while a deploy swaps the API, a 403) or
+cannot be reached, the orchestrator stops asking that door for a few minutes.
+The platform door also says when its route never takes the job's priced model
+(`wanted: false`), and the orchestrator then does not ask it about that model
+for the same few minutes; a refusal it answers (503,
+`route_cannot_take_request`) is re-raised as the node's error and pauses
+nothing. The API gives each admission a deadline that ends before the
+orchestrator stops waiting, and past it decides nothing (no route, no refusal);
+a decision is stored by a compare-and-set that lands only while the job is
+pending with no task (for the route's price, before any hold), adding the
+decision to the job's inputs as they are then, and a refusal fails the job
+only from a status no worker has taken. Nothing is read for a price id that
+names no image model the send hook sends. A step a pack covers is never asked.
+
+**The send.** The KIE image provider calls `takeImageRoute` (`lib/image-route.ts`)
+with its prepared request right before each image send (`generateImage`,
+`editImage`, the Kling Image 4 builder), only when the handler states the job
+(`reconcileOpts.imageRouteJob`, taken off before any upstream call). The same
+one-task-per-job rules as video hold: a claim (`provider_kind =
+"alternate-image-route"`, `alt-image:claimed`) before `startImage`, the
+reference (`alt-image:<ref>`) saved over it, a job already holding the route's
+task read and never started again, a start with no answer never resent (the job
+fails and is refunded, with an alert). A run that waits for room is freed (back
+to no task) before each new start, never while a task it may be billed for is
+held, and a cancel or a drain during the wait ends or hands back a job that
+holds no task. Only models whose default send goes
+through the hook are offered (`providers/kie/image-route-scope.ts`); the
+two-task chain and the task-chained edits are listed there with their reason.
+`__tests__/image-route-send-sites.test.ts` fails a new KIE image send, a new
+file that sends a KIE task, or a new handler call of `generateImage` /
+`editImage` that skips the hook without being listed.
+
+**Recovery** (`lib/reconcile/image-route.ts`, kind `alternate-image-route`): one
+status read through the plugin, never a re-start; a done task goes through
+`finalizeJobWithMedia` exactly as the worker delivers it (watermark, stored
+format, result gate); an ended task fails and is refunded; a claim whose
+reference was never saved is failed and refunded after a short grace; a task
+still running is bumped toward exhaustion. A process without the plugins leaves
+the row alone.
+
+**After the commit** (`workers/shared.ts` `commitJobCredits`):
+`reportImageRouteSettled` tells the route service what was charged and what it
+billed, for a job the route delivered, in either price mode. Nothing is read
+when no route service listens.

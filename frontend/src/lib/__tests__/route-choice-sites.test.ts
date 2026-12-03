@@ -1,0 +1,134 @@
+// @vitest-environment node
+// @test-watches frontend/src/components/editor/config-panels/video-configs.tsx frontend/src/components/editor/config-panels/seedance-task-type-select.tsx frontend/src/components/editor/config-panels/seedance-draft-toggle.tsx frontend/src/components/nodes/node-quick-configs.tsx frontend/src/components/nodes/use-generate-video-strip-model.ts frontend/src/components/presentation/config-field-renderer.tsx frontend/src/lib/surface-availability.ts frontend/src/lib/route-choice-options.ts frontend/src/lib/generate-video-provider-snap.ts
+/**
+ * ROUTE CHOICE SITES (editor) — the choices a model is not offered right now
+ * arrive with the viewer's availability answer (`models.hiddenChoices`,
+ * surface-availability.ts) and every editor surface that offers a routable video
+ * model's size, length or shape reads them through lib/route-choice-options.ts:
+ *
+ *   - every quick strip lever and every published app's field
+ *     (`resolveQuickConfigOptions`, which both read);
+ *   - the Generate Video run strip's own levers (use-generate-video-strip-model.ts);
+ *   - the video config panels: each panel's resolution and length lock
+ *     (`freeResLock` / `freeDurLock`, which every resolution and length row of
+ *     the panel reads) and each aspect-ratio grid over a routable model's ratios;
+ *   - the app runner's aspect-ratio fields;
+ *   - the Draft lever (the panel toggle and the quick strip);
+ *   - the Generate Video model snap (it never writes a hidden value).
+ *
+ * What a control may hide follows the host's own decision of what a run is
+ * judged on (\`routeChoiceJudgedSettings\`, read through
+ * \`nodeSettingHiddenChoices\`): every control names its node type, so a lane
+ * judged by its mode alone never hides a value.
+ *
+ * A new site that drew one of these without the read would offer a choice the
+ * server refuses; this census fails it.
+ */
+import { describe, expect, it } from "vitest"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+
+const SRC = join(__dirname, "..", "..")
+const source = (rel: string) => readFileSync(join(SRC, rel), "utf8")
+
+/** Each `<Tag … />` element's text in `text`. */
+function elements(text: string, tag: string): string[] {
+  const out: string[] = []
+  let at = text.indexOf(`<${tag}`)
+  while (at >= 0) {
+    const end = text.indexOf("/>", at)
+    out.push(text.slice(at, end < 0 ? undefined : end))
+    at = text.indexOf(`<${tag}`, at + 1)
+  }
+  return out
+}
+
+describe("every editor site that offers a routable video model's choices reads the hidden ones", () => {
+  it("the viewer's answer carries them", () => {
+    expect(source("lib/surface-availability.ts")).toContain("json.models?.hiddenChoices")
+  })
+
+  it("every quick strip lever and app field leaves them out (resolveQuickConfigOptions)", () => {
+    const text = source("components/nodes/node-quick-configs.tsx")
+    const body = text.slice(text.indexOf("export function resolveQuickConfigOptions("), text.indexOf("function withoutHiddenRouteChoices("))
+    expect(body).toContain("withoutHiddenRouteChoices(")
+  })
+
+  it("the Generate Video run strip reads them for its shape, length and size", () => {
+    const text = source("components/nodes/use-generate-video-strip-model.ts")
+    for (const setting of ["aspectRatio", "duration", "resolution"]) expect(text, setting).toMatch(new RegExp(`offeredRouteOptions\\("generate-video", routeData, "${setting}"`))
+  })
+
+  it("each video panel's size and length lock reads them first", () => {
+    const text = source("components/editor/config-panels/video-configs.tsx")
+    const locks = [...text.matchAll(/const (freeResLock|freeDurLock) = [^\n]*/g)].map((m) => m[0])
+    expect(locks.length).toBeGreaterThanOrEqual(6)
+    expect(locks.filter((l) => !l.includes("routeChoiceRowLock("))).toEqual([])
+  })
+
+  it("each sound switch of a generation panel cannot be moved onto a hidden value", () => {
+    const text = source("components/editor/config-panels/video-configs.tsx")
+    const lines = text.split(/\r?\n/)
+    // Panels whose run is not a generation lane's (Pro runs, an extend), where the server reads no sound choice.
+    const NOT_A_GENERATION_LANE = new Set(["gvp-generateAudio", "evp-generateAudio", "extendGenerateAudio"])
+    const unswitched: string[] = []
+    lines.forEach((line, i) => {
+      if (!line.includes("onUpdate({ generateAudio: e.target.checked })")) return
+      const id = lines.slice(Math.max(0, i - 3), i).join(" ").match(/id="([^"]+)"/)?.[1] ?? `line ${i + 1}`
+      if (NOT_A_GENERATION_LANE.has(id)) return
+      if (!lines[i + 1]?.includes("{...soundSwitch}")) unswitched.push(id)
+    })
+    expect(unswitched).toEqual([])
+  })
+
+  it("the reference-mode menu leaves a hidden mode out, for the node it belongs to", () => {
+    expect(source("components/editor/config-panels/seedance-task-type-select.tsx")).toContain('routeChoiceRowLock(routeNode ?? ')
+    const selects = elements(source("components/editor/config-panels/video-configs.tsx"), "SeedanceTaskTypeSelect")
+    expect(selects.length).toBeGreaterThan(0)
+    expect(selects.filter((e) => !/\brouteNode=\{\{ nodeType: "/.test(e))).toEqual([])
+  })
+
+  it("every control reads the host's decision of what its node is judged on, and names its node type", () => {
+    expect(source("lib/route-choice-options.ts")).toContain("nodeSettingHiddenChoices(")
+    const text = source("components/editor/config-panels/video-configs.tsx")
+    const calls = [...text.matchAll(/(routeChoiceRowLock|routeSoundSwitch)\(([^\n]*)/g)].map((m) => m[2]!)
+    expect(calls.length).toBeGreaterThanOrEqual(10)
+    expect(calls.filter((c) => !c.startsWith('{ nodeType: "'))).toEqual([])
+  })
+
+  it("the Draft lever is hidden where the draft's sizes are not offered", () => {
+    expect(source("components/editor/config-panels/seedance-draft-toggle.tsx")).toContain("routeDraftLeverOffered(")
+    const strip = source("components/nodes/node-quick-configs.tsx")
+    const draft = strip.slice(strip.indexOf("export const seedanceDraftControl"), strip.indexOf("/** cinematic-avatar duration"))
+    expect(draft).toContain("routeDraftLeverOffered(")
+  })
+
+  it("the model snap never writes a hidden value, and moves a saved one only on the person's switch", () => {
+    expect(source("lib/generate-video-provider-snap.ts")).toContain('isRouteChoiceUnavailable("generate-video"')
+    const text = source("components/editor/config-panels/video-configs.tsx")
+    const snaps = [...text.matchAll(/generateVideoProviderSnap\(([^\n]*)\)/g)].map((m) => m[1]!)
+    expect(snaps.length).toBeGreaterThanOrEqual(3)
+    expect(snaps.filter((s) => !s.endsWith("{ switched }"))).toEqual([])
+  })
+
+  it("each video panel's notice reads what is wired into the node", () => {
+    const notices = elements(source("components/editor/config-panels/video-configs.tsx"), "RouteChoiceNotice")
+    expect(notices.length).toBeGreaterThanOrEqual(3)
+    expect(notices.filter((e) => !/\bnodeId=\{/.test(e) || !/\bedges=\{/.test(e))).toEqual([])
+  })
+
+  it("each aspect-ratio grid over a routable model's ratios names the model", () => {
+    const text = source("components/editor/config-panels/video-configs.tsx")
+    const grids = elements(text, "AspectRatioSelector").filter((e) => /getAspectRatiosForVideoModel\(|SEEDANCE_2_VIDEO_RATIOS/.test(e))
+    expect(grids.length).toBeGreaterThan(5)
+    expect(grids.filter((e) => !/\brouteNode=\{\{ nodeType: "/.test(e))).toEqual([])
+    // The app runner's fields: a generation node's grid names its node; Generate Video Pro's
+    // (judged by its mode and planned clip lengths alone) names none, so it is never narrowed.
+    const renderer = source("components/presentation/config-field-renderer.tsx")
+    const pro = renderer.slice(renderer.indexOf("function renderGenerateVideoPro("), renderer.indexOf("function renderEditVideoPro("))
+    const appFields = elements(renderer.replace(pro, ""), "AspectRatioField").filter((e) => e.includes("getAspectRatiosForVideoModel("))
+    expect(appFields.length).toBeGreaterThan(0)
+    expect(appFields.filter((e) => !/\brouteNode=\{\{ nodeType: props\.nodeType/.test(e))).toEqual([])
+    expect(elements(pro, "AspectRatioField").filter((e) => /\brouteNode=/.test(e))).toEqual([])
+  })
+})

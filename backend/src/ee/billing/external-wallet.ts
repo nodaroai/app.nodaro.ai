@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { getRuntimeEnv } from "../../lib/runtime-env.js"
 import { routedSettleCandidate, unpaidChargesEnforced } from "../../lib/video-route-policy.js"
+import { stampSettlesOnRoute } from "../../lib/video-route-decision.js"
 import { getAppSettings } from "../../lib/app-settings.js"
 import { supabase } from "../../lib/supabase.js"
 import { allowanceEnforcementActive, deploymentPayerActive, deploymentPayerId } from "../../lib/deployment-payer.js"
@@ -42,7 +43,8 @@ async function hasRoutedReservation(row: z.infer<typeof operationSchema>): Promi
   const { data, error } = await supabase.from("jobs").select("direct:input_data->__videoRoute, run:metadata->videoRouteRun")
     .eq("id", row.job_id).eq("user_id", row.requester_id).single()
   if (error || !data) throw new ExternalWalletError("external_wallet_unavailable")
-  return data.direct != null || data.run != null
+  // A decision at the platform's own price never charges past its hold: an ordinary reservation.
+  return stampSettlesOnRoute(data.direct, row.job_id) || data.run != null
 }
 
 /** Called by EVERY reservation lane, before a usage ID can reach a provider. */

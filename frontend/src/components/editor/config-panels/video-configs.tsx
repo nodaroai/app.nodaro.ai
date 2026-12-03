@@ -1,7 +1,7 @@
 "use client"
 
 import { useLocalizeNodeLabel, useLocalizeOptionLabel } from "@/lib/i18n/labels"
-import { useMemo, useState, useEffect, Suspense, memo } from "react"
+import { useMemo, useState, useEffect, useRef, Suspense, memo } from "react"
 import { useSurfaceAvailability } from "@/lib/surface-availability"
 import { useOfferedModels } from "./use-offered-models"
 import { hasCredits } from "@/lib/edition"
@@ -126,6 +126,8 @@ import { SpanRangeSlider } from "./span-range-slider"
 import { SnippetMenuButton } from "./snippet-menu-button"
 import { useFreeVideoLimits } from "@/hooks/use-free-video-limits"
 import { EXTEND_VIDEO_ROW_LOCK, lockedVideoDuration, lockedVideoModel, lockedVideoResolution, openVideoDuration, openVideoResolution } from "@/lib/free-video-locks"
+import { routeChoiceRowLock, routeSoundSwitch } from "@/lib/route-choice-options"
+import { RouteChoiceNotice } from "./route-choice-notice"
 import { LockableSelectItem } from "./lockable-select-item"
 import { PixverseV6MaxFields, type PixverseV6MaxFieldData } from "./pixverse-v6-max-fields"
 import { Ltx25Fields, ltx25LengthSnap, ltx25OfferedDurations, type Ltx25FieldData } from "./ltx-2-5-fields"
@@ -466,8 +468,10 @@ const MAGI_2_I2V_REFERENCE_HANDLES: ReadonlySet<string> = new Set([
 function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapField, nodes, edges, onUpdateNode, nodeRefs, refMap, nodeId }: ConfigProps<ImageToVideoData> & { nodeId?: string }) {
   // The free-credit video limits: what the server would refuse is shown locked, with why.
   const freeVideoLimits = useFreeVideoLimits()
-  const freeResLock = (r: string) => lockedVideoResolution(freeVideoLimits, (data.provider || "seedance-2-fast"), r)
-  const freeDurLock = (d: number | string) => lockedVideoDuration(freeVideoLimits, (data.provider || "seedance-2-fast"), d)
+  // A choice the model is not offered right now (lib/route-choice-options.ts) is left out of the
+  // menu, or greyed when the node still holds it; then the free-credit limits.
+  const freeResLock = (r: string) => routeChoiceRowLock({ nodeType: "image-to-video", data: { ...data, provider: data.provider || "seedance-2-fast" } }, "resolution", r, data.resolution, t("routeChoice.unavailable")) ?? lockedVideoResolution(freeVideoLimits, (data.provider || "seedance-2-fast"), r)
+  const freeDurLock = (d: number | string) => routeChoiceRowLock({ nodeType: "image-to-video", data: { ...data, provider: data.provider || "seedance-2-fast" } }, "duration", d, data.duration, t("routeChoice.unavailable")) ?? lockedVideoDuration(freeVideoLimits, (data.provider || "seedance-2-fast"), d)
   const localizeOption = useLocalizeOptionLabel()
   // Re-render when the deployment's availability sets arrive: they land
   // after the first paint, and without a subscription this dropdown would
@@ -498,6 +502,8 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
   const [lightboxImage, setLightboxImage] = useState<string | null>(null)
 
   const currentI2VProvider = data.provider || "seedance-2-fast"
+  // The sound switch is never moved onto a value the model is not offered right now (lib/route-choice-options.ts).
+  const soundSwitch = routeSoundSwitch({ nodeType: "image-to-video", data: { ...data, provider: currentI2VProvider } }, t("routeChoice.unavailable"))
 
   // Fail-safe: when the current provider doesn't expose a resolution lever
   // (or the cached value isn't in its valid set), clear/snap so admin
@@ -559,9 +565,13 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
   // 10 s defaults, its frame rate, no negative prompt), then the length its
   // resolution and frame rate allow, moved in view as the server moves it.
   const isLtx25I2v = isLtx25Provider(currentI2VProvider)
+  // The model the snap last ran for: a value the model is not offered right now moves only on a switch.
+  const snappedFor = useRef(currentI2VProvider)
   useEffect(() => {
+    const switched = snappedFor.current !== currentI2VProvider
+    snappedFor.current = currentI2VProvider
     if (!isLtx25I2v) return
-    const updates = generateVideoProviderSnap(data as Record<string, unknown>, currentI2VProvider, freeVideoLimits)
+    const updates = generateVideoProviderSnap(data as Record<string, unknown>, currentI2VProvider, freeVideoLimits, { switched })
     if (Object.keys(updates).length > 0) onUpdate(updates as Partial<ImageToVideoData>)
   }, [currentI2VProvider]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -643,6 +653,7 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
 
   return (
     <div className="flex flex-col gap-3">
+      <RouteChoiceNotice nodeType="image-to-video" nodeId={nodeId} data={data as unknown as Record<string, unknown>} edges={edges} />
       {connectedImages.length > 0 && (
         <ConnectedMediaList
           sources={sources}
@@ -909,6 +920,7 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
                 id="generateAudio"
                 checked={data.generateAudio !== false}
                 onChange={(e) => onUpdate({ generateAudio: e.target.checked })}
+                {...soundSwitch}
                 className="rounded border-muted-foreground/40"
               />
               <label htmlFor="generateAudio" className="text-xs">{t("vidcfg.generateAudio")}</label>
@@ -1130,6 +1142,7 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
               id="kling3OmniAudio"
               checked={data.generateAudio !== false}
               onChange={(e) => onUpdate({ generateAudio: e.target.checked })}
+              {...soundSwitch}
               className="rounded border-muted-foreground/40"
             />
             <label htmlFor="kling3OmniAudio" className="text-xs">{t("vidcfg.generateAudio")}</label>
@@ -1191,6 +1204,7 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
           </div>
           <MappableField field="aspectRatio" label={t("field.aspectRatio")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
             <AspectRatioSelector
+              routeNode={{ nodeType: "image-to-video", data: { ...data, provider: currentI2VProvider } }}
               options={SEEDANCE_2_VIDEO_RATIOS}
               value={data.aspectRatio || defaultVideoAspectRatio(currentI2VProvider)}
               onValueChange={(v) => onUpdate({ aspectRatio: v as ImageToVideoData["aspectRatio"] })}
@@ -1202,6 +1216,7 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
               id="seedance2Audio"
               checked={data.generateAudio ?? true}
               onChange={(e) => onUpdate({ generateAudio: e.target.checked })}
+              {...soundSwitch}
               className="rounded border-muted-foreground/40"
             />
             <label htmlFor="seedance2Audio" className="text-xs">{t("vidcfg.generateAudioDefaultOn")}</label>
@@ -1246,6 +1261,7 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
           })()}
           <MappableField field="aspectRatio" label={t("field.aspectRatio")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
             <AspectRatioSelector
+              routeNode={{ nodeType: "image-to-video", data: { ...data, provider: currentI2VProvider } }}
               options={getAspectRatiosForVideoModel(currentI2VProvider)}
               value={data.aspectRatio || defaultVideoAspectRatio(currentI2VProvider)}
               onValueChange={(v) => onUpdate({ aspectRatio: v as ImageToVideoData["aspectRatio"] })}
@@ -1286,6 +1302,7 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
           })()}
           <MappableField field="aspectRatio" label={t("field.aspectRatio")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
             <AspectRatioSelector
+              routeNode={{ nodeType: "image-to-video", data: { ...data, provider: currentI2VProvider } }}
               options={getAspectRatiosForVideoModel(currentI2VProvider)}
               value={data.aspectRatio || defaultVideoAspectRatio(currentI2VProvider)}
               onValueChange={(v) => onUpdate({ aspectRatio: v as ImageToVideoData["aspectRatio"] })}
@@ -1297,6 +1314,7 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
               id="i2v-wan3Audio"
               checked={data.generateAudio ?? true}
               onChange={(e) => onUpdate({ generateAudio: e.target.checked })}
+              {...soundSwitch}
               className="rounded border-muted-foreground/40"
             />
             <label htmlFor="i2v-wan3Audio" className="text-xs">{t("vidcfg.generateAudioDefaultOn")}</label>
@@ -1329,6 +1347,7 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
           })()}
           <MappableField field="aspectRatio" label={t("field.aspectRatio")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
             <AspectRatioSelector
+              routeNode={{ nodeType: "image-to-video", data: { ...data, provider: currentI2VProvider } }}
               options={getAspectRatiosForVideoModel(currentI2VProvider)}
               value={data.aspectRatio || defaultVideoAspectRatio(currentI2VProvider)}
               onValueChange={(v) => onUpdate({ aspectRatio: v as ImageToVideoData["aspectRatio"] })}
@@ -1340,6 +1359,7 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
               id="i2v-viduQ4Audio"
               checked={data.generateAudio ?? true}
               onChange={(e) => onUpdate({ generateAudio: e.target.checked })}
+              {...soundSwitch}
               className="rounded border-muted-foreground/40"
             />
             <label htmlFor="i2v-viduQ4Audio" className="text-xs">{t("vidcfg.generateAudioDefaultOn")}</label>
@@ -1556,6 +1576,8 @@ function VideoToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
     videoProvider: videoToVideoProviderOf(data.provider),
   })
   const provider = videoToVideoProviderOf(data.provider)
+  // The sound switch is never moved onto a value the model is not offered right now (lib/route-choice-options.ts).
+  const soundSwitch = routeSoundSwitch({ nodeType: "video-to-video", data: { ...data, provider } }, t("routeChoice.unavailable"))
   const offeredV2vModels = useOfferedModels(VIDEO_V2V_MODELS, { nodeType: "video-to-video" }, provider)
   const isWan = provider === "wan" || provider === "wan-flash"
   const isWanFlash = provider === "wan-flash"
@@ -1786,6 +1808,7 @@ function VideoToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
               id="v2vSeedanceAudio"
               checked={data.generateAudio ?? true}
               onChange={(e) => onUpdate({ generateAudio: e.target.checked })}
+              {...soundSwitch}
               className="rounded border-muted-foreground/40"
             />
             <label htmlFor="v2vSeedanceAudio" className="text-xs">{t("vidcfg.generateAudioDefaultOn")}</label>
@@ -2595,8 +2618,10 @@ export function VideoDepthConfig({ data, onUpdate, sources, fieldMappings, onMap
 function TextToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapField, nodes, edges, nodeRefs, refMap, variableDisplayMode, nodeId }: ConfigProps<TextToVideoData> & { nodeId?: string }) {
   // The free-credit video limits: what the server would refuse is shown locked, with why.
   const freeVideoLimits = useFreeVideoLimits()
-  const freeResLock = (r: string) => lockedVideoResolution(freeVideoLimits, currentProvider, r)
-  const freeDurLock = (d: number | string) => lockedVideoDuration(freeVideoLimits, currentProvider, d)
+  // A choice the model is not offered right now (lib/route-choice-options.ts) is left out of the
+  // menu, or greyed when the node still holds it; then the free-credit limits.
+  const freeResLock = (r: string) => routeChoiceRowLock({ nodeType: "text-to-video", data: { ...data, provider: currentProvider } }, "resolution", r, data.resolution, t("routeChoice.unavailable")) ?? lockedVideoResolution(freeVideoLimits, currentProvider, r)
+  const freeDurLock = (d: number | string) => routeChoiceRowLock({ nodeType: "text-to-video", data: { ...data, provider: currentProvider } }, "duration", d, data.duration, t("routeChoice.unavailable")) ?? lockedVideoDuration(freeVideoLimits, currentProvider, d)
   const localizeOption = useLocalizeOptionLabel()
   // Re-render when the deployment's availability sets arrive: they land
   // after the first paint, and without a subscription this dropdown would
@@ -2622,6 +2647,8 @@ function TextToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
   })
   useEffect(() => { prefetchModelCredits(VIDEO_T2V_MODELS.map((m) => m.value)) }, [])
   const currentProvider = data.provider || "seedance-2-fast"
+  // The sound switch is never moved onto a value the model is not offered right now (lib/route-choice-options.ts).
+  const soundSwitch = routeSoundSwitch({ nodeType: "text-to-video", data: { ...data, provider: currentProvider } }, t("routeChoice.unavailable"))
   const isLtx25T2v = isLtx25Provider(currentProvider)
   // LTX 2.5: the lengths its resolution and frame rate allow (`ltx25OfferedDurations`).
   const allowedDurations = isLtx25T2v
@@ -2630,9 +2657,13 @@ function TextToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
   // LTX 2.5: the Generate Video rule on a switch (its 1080p / 10 s defaults,
   // its frame rate, no negative prompt), then the length its resolution and
   // frame rate allow, moved in view as the server moves it.
+  // The model the snap last ran for: a value the model is not offered right now moves only on a switch.
+  const snappedFor = useRef(currentProvider)
   useEffect(() => {
+    const switched = snappedFor.current !== currentProvider
+    snappedFor.current = currentProvider
     if (!isLtx25T2v) return
-    const updates = generateVideoProviderSnap(data as Record<string, unknown>, currentProvider, freeVideoLimits)
+    const updates = generateVideoProviderSnap(data as Record<string, unknown>, currentProvider, freeVideoLimits, { switched })
     if (Object.keys(updates).length > 0) onUpdate(updates as Partial<TextToVideoData>)
   }, [currentProvider]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -2726,6 +2757,7 @@ function TextToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
 
   return (
     <div className="flex flex-col gap-3">
+      <RouteChoiceNotice nodeType="text-to-video" nodeId={nodeId} data={data as unknown as Record<string, unknown>} edges={edges} />
       <MappableField field="provider" label={t("field.provider")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField} providerCategory="video">
         <ModelSearchSelect
           value={currentProvider}
@@ -2980,6 +3012,7 @@ function TextToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
           })()}
           <MappableField field="aspectRatio" label={t("field.aspectRatio")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
             <AspectRatioSelector
+              routeNode={{ nodeType: "text-to-video", data: { ...data, provider: currentProvider } }}
               options={getAspectRatiosForVideoModel(currentProvider)}
               value={data.aspectRatio || defaultVideoAspectRatio(currentProvider)}
               onValueChange={(v) => onUpdate({ aspectRatio: v as TextToVideoData["aspectRatio"] })}
@@ -2991,6 +3024,7 @@ function TextToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
               id="t2v-wan3Audio"
               checked={data.generateAudio ?? true}
               onChange={(e) => onUpdate({ generateAudio: e.target.checked })}
+              {...soundSwitch}
               className="rounded border-muted-foreground/40"
             />
             <label htmlFor="t2v-wan3Audio" className="text-xs">{t("vidcfg.generateAudioDefaultOn")}</label>
@@ -3103,6 +3137,7 @@ function TextToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
               id="seedance2T2VAudio"
               checked={(data.generateAudio as boolean | undefined) ?? true}
               onChange={(e) => onUpdate({ generateAudio: e.target.checked })}
+              {...soundSwitch}
               className="rounded border-muted-foreground/40"
             />
             <label htmlFor="seedance2T2VAudio" className="text-xs">{t("vidcfg.generateAudioDefaultOn")}</label>
@@ -3128,6 +3163,7 @@ function TextToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
           no adaptive member — the KIE layer coerces adaptive → 16:9 there.) */}
       <MappableField field="aspectRatio" label={t("field.aspectRatio")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
         <AspectRatioSelector
+          routeNode={{ nodeType: "text-to-video", data: { ...data, provider: currentProvider } }}
           options={isSeedance2 ? SEEDANCE_2_VIDEO_RATIOS : isMinimaxH3 || isPixverseV6MaxProvider(currentProvider) || isLtx25T2v || isMagi2Provider(currentProvider) ? getAspectRatiosForVideoModel(currentProvider) : VIDEO_RATIOS}
           value={data.aspectRatio || (isSeedance2 || isMinimaxH3 || isPixverseV6MaxProvider(currentProvider) || isLtx25T2v || isMagi2Provider(currentProvider) ? defaultVideoAspectRatio(currentProvider) : undefined)}
           onValueChange={(v) => onUpdate({ aspectRatio: v as TextToVideoData["aspectRatio"] })}
@@ -3194,8 +3230,10 @@ export const TextToVideoConfig = memo(TextToVideoConfigImpl)
 function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMappings, onMapField, nodes, edges, onUpdateNode, nodeId }: ConfigProps<GenerateVideoNodeData> & { nodeId?: string }) {
   // The free-credit video limits: what the server would refuse is shown locked, with why.
   const freeVideoLimits = useFreeVideoLimits()
-  const freeResLock = (r: string) => lockedVideoResolution(freeVideoLimits, currentProvider, r)
-  const freeDurLock = (d: number | string) => lockedVideoDuration(freeVideoLimits, currentProvider, d)
+  // A choice the model is not offered right now (lib/route-choice-options.ts) is left out of the
+  // menu, or greyed when the node still holds it; then the free-credit limits.
+  const freeResLock = (r: string) => routeChoiceRowLock({ nodeType: "generate-video", data: { ...data, provider: currentProvider } }, "resolution", r, data.resolution, t("routeChoice.unavailable")) ?? lockedVideoResolution(freeVideoLimits, currentProvider, r)
+  const freeDurLock = (d: number | string) => routeChoiceRowLock({ nodeType: "generate-video", data: { ...data, provider: currentProvider } }, "duration", d, data.duration, t("routeChoice.unavailable")) ?? lockedVideoDuration(freeVideoLimits, currentProvider, d)
   const localizeOption = useLocalizeOptionLabel()
   // Re-render when the deployment's availability sets arrive: they land
   // after the first paint, and without a subscription this dropdown would
@@ -3238,6 +3276,8 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
   })
 
   const currentProvider = (data.provider || "seedance-2-fast") as string
+  // The sound switch is never moved onto a value the model is not offered right now (lib/route-choice-options.ts).
+  const soundSwitch = routeSoundSwitch({ nodeType: "generate-video", data: { ...data, provider: currentProvider } }, t("routeChoice.unavailable"))
 
   // A wired-in Character enables the optional "save result to character"
   // control — the finished clip is appended to that character's
@@ -3280,8 +3320,12 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
   // (Provider Enum Sync step 12b). The rules live in `generateVideoProviderSnap` — the SAME function the
   // node's run strip applies on a model switch, so the two surfaces cannot
   // disagree about what a model accepts.
+  // The model the snap last ran for: a value the model is not offered right now moves only on a switch.
+  const snappedFor = useRef(currentProvider)
   useEffect(() => {
-    const updates = generateVideoProviderSnap(data as Record<string, unknown>, currentProvider, freeVideoLimits)
+    const switched = snappedFor.current !== currentProvider
+    snappedFor.current = currentProvider
+    const updates = generateVideoProviderSnap(data as Record<string, unknown>, currentProvider, freeVideoLimits, { switched })
     if (Object.keys(updates).length > 0) {
       onUpdate(updates as Partial<ImageToVideoData>)
     }
@@ -3471,6 +3515,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
 
   return (
     <div className="flex flex-col gap-3">
+      <RouteChoiceNotice nodeType="generate-video" nodeId={nodeId} data={data as unknown as Record<string, unknown>} edges={edges} />
       {connectedImages.length > 0 && (
         <ConnectedMediaList
           sources={sources}
@@ -3832,6 +3877,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
                 id="gv-generateAudio"
                 checked={data.generateAudio !== false}
                 onChange={(e) => onUpdate({ generateAudio: e.target.checked })}
+                {...soundSwitch}
                 className="rounded border-muted-foreground/40"
               />
               <label htmlFor="gv-generateAudio" className="text-xs">{t("vidcfg.generateAudio")}</label>
@@ -4058,6 +4104,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
               id="gv-kling3OmniAudio"
               checked={data.generateAudio !== false}
               onChange={(e) => onUpdate({ generateAudio: e.target.checked })}
+              {...soundSwitch}
               className="rounded border-muted-foreground/40"
             />
             <label htmlFor="gv-kling3OmniAudio" className="text-xs">{t("vidcfg.generateAudio")}</label>
@@ -4106,6 +4153,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
               why Edit does not apply). */}
           <SeedanceTaskTypeSelect
             provider={currentProvider}
+            routeNode={{ nodeType: "generate-video", data: { ...data, provider: currentProvider } }}
             value={data.referenceTaskType}
             hasReferenceVideo={connectedRefVideos.length > 0}
             note={taskTypeState.note}
@@ -4130,6 +4178,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
           </div>
           <MappableField field="aspectRatio" label={t("field.aspectRatio")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
             <AspectRatioSelector
+              routeNode={{ nodeType: "generate-video", data: { ...data, provider: currentProvider } }}
               options={SEEDANCE_2_VIDEO_RATIOS}
               value={data.aspectRatio || defaultVideoAspectRatio(currentProvider)}
               onValueChange={(v) => onUpdate({ aspectRatio: v as ImageToVideoData["aspectRatio"] })}
@@ -4142,6 +4191,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
               id="gv-seedance2Audio"
               checked={data.generateAudio ?? true}
               onChange={(e) => onUpdate({ generateAudio: e.target.checked })}
+              {...soundSwitch}
               className="rounded border-muted-foreground/40"
             />
             <label htmlFor="gv-seedance2Audio" className="text-xs">{t("vidcfg.generateAudioDefaultOn")}</label>
@@ -4186,6 +4236,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
           })()}
           <MappableField field="aspectRatio" label={t("field.aspectRatio")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
             <AspectRatioSelector
+              routeNode={{ nodeType: "generate-video", data: { ...data, provider: currentProvider } }}
               options={getAspectRatiosForVideoModel(currentProvider)}
               value={data.aspectRatio || defaultVideoAspectRatio(currentProvider)}
               onValueChange={(v) => onUpdate({ aspectRatio: v as ImageToVideoData["aspectRatio"] })}
@@ -4234,6 +4285,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
           })()}
           <MappableField field="aspectRatio" label={t("field.aspectRatio")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
             <AspectRatioSelector
+              routeNode={{ nodeType: "generate-video", data: { ...data, provider: currentProvider } }}
               options={getAspectRatiosForVideoModel(currentProvider)}
               value={(data.aspectRatio as string) || defaultVideoAspectRatio(currentProvider)}
               onValueChange={(v) => onUpdate({ aspectRatio: v as ImageToVideoData["aspectRatio"] })}
@@ -4245,6 +4297,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
               id="gv-wan3Audio"
               checked={data.generateAudio ?? true}
               onChange={(e) => onUpdate({ generateAudio: e.target.checked })}
+              {...soundSwitch}
               className="rounded border-muted-foreground/40"
             />
             <label htmlFor="gv-wan3Audio" className="text-xs">{t("vidcfg.generateAudioDefaultOn")}</label>
@@ -4281,6 +4334,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
               start-frame run keeps the frame's own shape (the note says so). */}
           <MappableField field="aspectRatio" label={t("field.aspectRatio")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
             <AspectRatioSelector
+              routeNode={{ nodeType: "generate-video", data: { ...data, provider: currentProvider } }}
               options={getAspectRatiosForVideoModel(currentProvider)}
               value={(data.aspectRatio as string) || defaultVideoAspectRatio(currentProvider)}
               onValueChange={(v) => onUpdate({ aspectRatio: v as ImageToVideoData["aspectRatio"] })}
@@ -4292,6 +4346,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
               id="gv-viduQ4Audio"
               checked={data.generateAudio ?? true}
               onChange={(e) => onUpdate({ generateAudio: e.target.checked })}
+              {...soundSwitch}
               className="rounded border-muted-foreground/40"
             />
             <label htmlFor="gv-viduQ4Audio" className="text-xs">{t("vidcfg.generateAudioDefaultOn")}</label>
@@ -4329,6 +4384,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
           {!(isKling4Keyframes && keyframeUsed > 0) && !flashStartFrameOnly && (
             <MappableField field="aspectRatio" label={t("field.aspectRatio")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
               <AspectRatioSelector
+                routeNode={{ nodeType: "generate-video", data: { ...data, provider: currentProvider } }}
                 options={getAspectRatiosForVideoModel(currentProvider)}
                 value={(data.aspectRatio as string) || defaultVideoAspectRatio(currentProvider)}
                 onValueChange={(v) => onUpdate({ aspectRatio: v as ImageToVideoData["aspectRatio"] })}
@@ -4558,6 +4614,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
           </MappableField>
           <MappableField field="aspectRatio" label={t("field.aspectRatio")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
             <AspectRatioSelector
+              routeNode={{ nodeType: "generate-video", data: { ...data, provider: currentProvider } }}
               options={getAspectRatiosForVideoModel(currentProvider)}
               value={(data.aspectRatio as string) || "16:9"}
               onValueChange={(v) => onUpdate({ aspectRatio: v as ImageToVideoData["aspectRatio"] })}

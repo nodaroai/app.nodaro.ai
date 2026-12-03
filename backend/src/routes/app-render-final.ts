@@ -90,6 +90,7 @@ import { RENDER_FINAL_ALREADY_RUNNING, RENDER_FINAL_NOT_PREVIEW } from "../lib/r
 import { requireAppScope } from "../lib/scope-prehandler.js"
 import { APP_NOT_FOUND, publishedAppWithheld } from "../lib/published-app-access.js"
 import { refuseIfLeftOutChoice } from "../lib/app-left-out-choice-refusal.js"
+import { refuseIfHiddenRouteChoice } from "../lib/route-choice-refusal.js"
 
 /** Stable refusal codes of this route (clients branch on the code). */
 export const APP_RENDER_FINAL_NOT_A_RENDER = "not_a_render"
@@ -264,6 +265,8 @@ export async function appRenderFinalRoutes(app: FastifyInstance) {
     if (unitRefusals.length > 0) return reply.status(400).send({ error: unitFieldOverrideErrorBody(unitRefusals) })
     // A choice the version left out at publish (lib/app-left-out-choice-refusal.ts), as the run applied it.
     if (refuseIfLeftOutChoice(reply, appRow, effective, "POST /v1/app/:slug/runs/:runId/render-final")) return reply
+    // A choice its model is not offered right now (lib/route-choice-refusal.ts): refused the same way.
+    if (await refuseIfHiddenRouteChoice(reply, appRow, effective, "POST /v1/app/:slug/runs/:runId/render-final")) return reply
 
     // An edit the use-case final cannot take — a Clip Pack whose stored review
     // keeps no clip (nothing to render), or any edit of a type with no plan (a

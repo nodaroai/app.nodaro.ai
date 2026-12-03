@@ -1,0 +1,155 @@
+import { useId, type ReactNode } from "react"
+import { Loader2 } from "lucide-react"
+import { cn } from "@/lib/utils"
+import { panelTitleOf } from "@/ee/lib/admin-panels-api"
+import type { AdminPanelEntry, PanelLang } from "@/ee/lib/admin-panels-types"
+import { PanelBlocks, type PanelBlockContext } from "./panel-blocks"
+import { tabsOf } from "./panel-values"
+import { FOCUS_RING, MUTED_TEXT, PANEL_CHROME } from "./panel-style"
+import { usePanelSession } from "./use-panel-session"
+
+const LANGUAGES: ReadonlyArray<{ readonly lang: PanelLang; readonly label: string; readonly dir: "rtl" | "ltr" }> = [
+  { lang: "he", label: "עברית", dir: "rtl" },
+  { lang: "en", label: "English", dir: "ltr" },
+]
+
+function LanguageSwitch({ lang, onChange }: { readonly lang: PanelLang; readonly onChange: (lang: PanelLang) => void }) {
+  return (
+    <div role="group" aria-label={PANEL_CHROME[lang].language} className="flex overflow-hidden rounded-full border border-[#C9CED6] dark:border-zinc-700">
+      {LANGUAGES.map((option) => (
+        <button
+          key={option.lang}
+          type="button"
+          lang={option.lang}
+          dir={option.dir}
+          aria-pressed={option.lang === lang}
+          onClick={() => onChange(option.lang)}
+          className={cn(
+            "min-h-11 px-4 text-sm",
+            FOCUS_RING,
+            option.lang === lang ? "bg-[#1F4FB8] text-white dark:bg-blue-600" : "bg-white text-[#16181D] dark:bg-zinc-900 dark:text-zinc-100",
+          )}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** The page around a panel: full width, the language switch beside the title, `dir` from the view (else the language). */
+export function PanelFrame(props: {
+  readonly lang: PanelLang
+  readonly dir: "rtl" | "ltr"
+  /** The page's heading; none while the panel is not known yet. */
+  readonly title?: string
+  readonly subtitle?: string
+  readonly busy?: boolean
+  readonly onLanguage: (lang: PanelLang) => void
+  readonly children?: ReactNode
+}) {
+  const chrome = PANEL_CHROME[props.lang]
+  return (
+    <div
+      dir={props.dir}
+      lang={props.lang}
+      className="flex min-h-full w-full flex-col gap-5 bg-[#F4F5F7] px-4 py-6 text-[#16181D] md:px-10 md:py-8 dark:bg-zinc-950 dark:text-zinc-100"
+    >
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-col gap-1.5">
+          {props.title && <h1 className="text-[28px] font-bold leading-tight">{props.title}</h1>}
+          {props.subtitle && <p className={cn("text-base", MUTED_TEXT)}>{props.subtitle}</p>}
+        </div>
+        <div className="flex items-center gap-3">
+          <span role="status" className={cn("flex items-center", MUTED_TEXT)}>
+            {props.busy && (
+              <>
+                <Loader2 aria-hidden="true" className="size-5 animate-spin" />
+                <span className="sr-only">{chrome.updating}</span>
+              </>
+            )}
+          </span>
+          <LanguageSwitch lang={props.lang} onChange={props.onLanguage} />
+        </div>
+      </header>
+      {props.children}
+    </div>
+  )
+}
+
+/** One plugin admin panel: what its route answers, drawn as it says, every interaction sent back to it. */
+export function PanelPage({ panel, lang, onLanguage }: { readonly panel: AdminPanelEntry; readonly lang: PanelLang; readonly onLanguage: (lang: PanelLang) => void }) {
+  const { view, values, busy, failed, session } = usePanelSession(panel.route, lang)
+  const chrome = PANEL_CHROME[lang]
+  const tabsId = useId()
+  const dir = view ? (view.dir === "rtl" ? "rtl" : "ltr") : lang === "he" ? "rtl" : "ltr"
+
+  if (!view) {
+    return (
+      <PanelFrame lang={lang} dir={dir} title={panelTitleOf(panel, lang)} busy={busy} onLanguage={onLanguage}>
+        {failed ? (
+          <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border-2 border-[#B42318] bg-[#FDECEC] px-5 py-4 dark:border-red-500 dark:bg-red-950/40">
+            <span className="text-[15px]">
+              {chrome.loadFailed} {failed}
+            </span>
+            <button
+              type="button"
+              onClick={() => session.retry()}
+              className={cn("min-h-11 rounded-[10px] border border-[#1F4FB8] bg-white px-4 text-[#1F4FB8] dark:bg-transparent dark:text-blue-300", FOCUS_RING)}
+            >
+              {chrome.retry}
+            </button>
+          </div>
+        ) : (
+          <p className={cn("text-[15px]", MUTED_TEXT)}>{chrome.loading}</p>
+        )}
+      </PanelFrame>
+    )
+  }
+
+  const tabs = tabsOf(view)
+  const selected = tabs.findIndex((tab) => tab.selected === true)
+  const ctx: PanelBlockContext = {
+    values,
+    dir,
+    chrome,
+    busy,
+    onField: (name, value) => session.setField(name, value),
+    onAction: (action) => session.pressButton(action),
+    onOpen: (open) => session.openRow(open),
+  }
+
+  return (
+    <PanelFrame lang={lang} dir={dir} title={view.title} subtitle={typeof view.subtitle === "string" ? view.subtitle : undefined} busy={busy} onLanguage={onLanguage}>
+      {tabs.length > 0 && (
+        <div role="tablist" aria-label={view.title} className="flex flex-wrap gap-2 border-b border-[#DDE1E7] dark:border-zinc-800">
+          {tabs.map((tab, i) => (
+            <button
+              key={`${tab.view}-${i}`}
+              id={`${tabsId}-${i}`}
+              type="button"
+              role="tab"
+              aria-selected={i === selected}
+              onClick={() => session.selectTab(tab.view)}
+              className={cn(
+                "-mb-px min-h-11 border-b-[3px] px-4 text-[15px]",
+                FOCUS_RING,
+                i === selected ? "border-[#1F4FB8] font-medium text-[#16181D] dark:border-blue-400 dark:text-zinc-100" : cn("border-transparent", MUTED_TEXT),
+              )}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      )}
+      <div
+        role={tabs.length > 0 ? "tabpanel" : undefined}
+        aria-labelledby={tabs.length > 0 && selected >= 0 ? `${tabsId}-${selected}` : undefined}
+        aria-busy={busy}
+        className="flex min-w-0 flex-col gap-5"
+      >
+        <PanelBlocks blocks={view.blocks} ctx={ctx} />
+      </div>
+    </PanelFrame>
+  )
+}

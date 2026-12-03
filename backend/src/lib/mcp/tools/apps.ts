@@ -14,6 +14,8 @@ import {
   mergeInputOverrides,
 } from "../extract-app-inputs.js"
 import { appLeftOutInputs } from "../app-left-out-inputs.js"
+import { appInputsOffered } from "../../route-choice-refusal.js"
+import { routeChoicesNow } from "../../route-choices.js"
 import { cardResultText, clientRequestIdSchema, errorResult, idempotencyHeaders } from "./_verb-helpers.js"
 import { isPreviewRefusalCode } from "@nodaro/shared/nodes"
 import { isUuid } from "./_id-guard.js"
@@ -229,6 +231,9 @@ export function registerApps({ server, session, fastify }: RegisterAppsOpts): vo
         })
         // The choices the app left out at publish: a run that makes one is refused.
         const leftOut = appLeftOutInputs(data.snapshot_settings, snapshotNodes, schema.keyMap)
+        // Each option list without the values its model is not offered right now: live, never frozen
+        // with the version, so a value the route serves again is listed again (lib/route-choices.ts).
+        const inputs = appInputsOffered(schema.fields, schema.keyMap, snapshotNodes, await routeChoicesNow())
         return {
           content: [
             {
@@ -239,7 +244,7 @@ export function registerApps({ server, session, fastify }: RegisterAppsOpts): vo
                   name: data.name,
                   description: data.description,
                   // Don't leak the keyMap (internal node-id mapping).
-                  inputs: schema.fields,
+                  inputs,
                   ...(leftOut.length > 0 ? { left_out_choices: leftOut } : {}),
                 },
                 null,

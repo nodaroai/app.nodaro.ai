@@ -13,6 +13,12 @@ const h = vi.hoisted(() => ({
   admitError: null as Error | null,
   planError: null as Error | null,
   loopback: null as null | { status: number; body: unknown },
+  platform: null as unknown,
+}))
+
+vi.mock("../../billing/video-route-platform.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../billing/video-route-platform.js")>()),
+  admitPlatformRoute: vi.fn(async () => h.platform),
 }))
 
 vi.mock("../../billing/video-route-admission.js", async (importOriginal) => ({
@@ -39,7 +45,8 @@ vi.mock("../../billing/video-route-settings.js", async () => {
 
 const { RouteCannotTakeRequestError, ROUTE_REFUSAL_MESSAGES } = await import("../../../lib/video-route-refusal.js")
 const { videoRouteInternalRoutes } = await import("../video-route-internal.js")
-const { _resetPluginServicesForTests } = await import("../../../lib/private-plugins/services-registry.js")
+const { _resetPluginServicesForTests, setPluginServices } = await import("../../../lib/private-plugins/services-registry.js")
+const { admitPlatformRoute, PLATFORM_ADMISSION_LOOPBACK_TIMEOUT_MS, PLATFORM_ADMISSION_SERVER_DEADLINE_MS, _resetPlatformRouteServedForTests } = await import("../../billing/video-route-platform.js")
 
 const JOB = "11111111-1111-4111-8111-111111111111"
 let app: FastifyInstance
@@ -48,6 +55,8 @@ beforeEach(async () => {
   h.admitError = null
   h.planError = null
   h.loopback = null
+  h.platform = null
+  _resetPlatformRouteServedForTests()
   app = Fastify()
   app.decorateRequest("authKind", "internal")
   await videoRouteInternalRoutes(app)
@@ -61,6 +70,35 @@ describe("the internal doors answer a routed refusal with its reason", () => {
     expect(res.statusCode).toBe(status)
     expect(res.json()).toEqual({ error: { code: "route_cannot_take_request", reason, message: ROUTE_REFUSAL_MESSAGES[reason], identifier: "seedance-2-5:30s:480p-ref" } })
     expect(res.body).not.toContain("some-route-code")
+  })
+
+  it("admit-platform: a route that refused the request at the platform's price answers its refusal (503), the job already failed", async () => {
+    h.platform = new RouteCannotTakeRequestError("seedance-2-5:8s:720p", "unavailable", "platform-refused")
+    const res = await app.inject({ method: "POST", url: "/v1/video-route/internal/admit-platform", payload: { jobId: JOB, priceId: "seedance-2-5:8s:720p", heldCredits: 110 } })
+    expect(res.statusCode).toBe(503)
+    expect(res.json()).toEqual({ error: { code: "route_cannot_take_request", reason: "unavailable", message: ROUTE_REFUSAL_MESSAGES.unavailable, identifier: "seedance-2-5:8s:720p" } })
+    expect(res.body).not.toContain("platform-refused")
+  })
+
+  it("admit-platform: any other answer is `{ platform, served }`; served says whether a platform route is here at all", async () => {
+    const send = () => app.inject({ method: "POST", url: "/v1/video-route/internal/admit-platform", payload: { jobId: JOB, priceId: "seedance-2-5:8s:720p", heldCredits: 110 } })
+    _resetPluginServicesForTests()
+    expect((await send()).json()).toEqual({ platform: false, served: false })
+    setPluginServices({ alternateRoutes: { accepts: () => null, start: async () => ({ taskRef: "t" }), poll: async () => ({ state: "running" }), platformRoute: () => null } })
+    h.platform = { route: "alternate", routeId: "rt:x", priceMode: "platform" }
+    const res = await send()
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toEqual({ platform: true, served: true })
+    _resetPluginServicesForTests()
+  })
+
+  it("admit-platform: decides within a deadline inside its caller's wait", async () => {
+    const before = Date.now()
+    await app.inject({ method: "POST", url: "/v1/video-route/internal/admit-platform", payload: { jobId: JOB, priceId: "seedance-2-5:8s:720p", heldCredits: 110 } })
+    const { deadlineAt } = vi.mocked(admitPlatformRoute).mock.calls.at(-1)![0] as { deadlineAt: number }
+    expect(PLATFORM_ADMISSION_SERVER_DEADLINE_MS).toBeLessThan(PLATFORM_ADMISSION_LOOPBACK_TIMEOUT_MS)
+    expect(deadlineAt).toBeGreaterThanOrEqual(before + PLATFORM_ADMISSION_SERVER_DEADLINE_MS)
+    expect(deadlineAt).toBeLessThanOrEqual(Date.now() + PLATFORM_ADMISSION_SERVER_DEADLINE_MS)
   })
 
   it("plan: a segment plan the route will not quote", async () => {
@@ -82,6 +120,14 @@ describe("the orchestrator raises the same refusal from the loopback's answer", 
     h.loopback = { status: 422, body: { error: { code: "route_cannot_take_request", reason: "draft_edit", message: ROUTE_REFUSAL_MESSAGES.draft_edit } } }
     await expect(admitRoutedVideoAnywhere({ jobId: JOB, priceId: "seedance-2-5:30s:480p-ref" })).rejects.toMatchObject({
       name: "RouteCannotTakeRequestError", reason: "draft_edit", status: 422, message: ROUTE_REFUSAL_MESSAGES.draft_edit, priceId: "seedance-2-5:30s:480p-ref",
+    })
+  })
+
+  it("admitPlatformRouteAnywhere: the route's refusal across the door, so the node fails with the try-later sentence", async () => {
+    const { admitPlatformRouteAnywhere } = await import("../../billing/video-route-platform.js")
+    h.loopback = { status: 503, body: { error: { code: "route_cannot_take_request", reason: "unavailable", message: ROUTE_REFUSAL_MESSAGES.unavailable } } }
+    expect(await admitPlatformRouteAnywhere({ jobId: JOB, priceId: "seedance-2-5:8s:720p", heldCredits: 110 })).toMatchObject({
+      name: "RouteCannotTakeRequestError", reason: "unavailable", status: 503, message: ROUTE_REFUSAL_MESSAGES.unavailable, priceId: "seedance-2-5:8s:720p",
     })
   })
 

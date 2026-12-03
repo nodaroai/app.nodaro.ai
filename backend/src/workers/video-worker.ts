@@ -228,7 +228,7 @@ export function createVideoWorker() {
     // recover the row via the same handler the reconcile cron uses.
     const { data: jobRecord } = await supabase
       .from("jobs")
-      .select("usage_log_id, user_id, should_watermark, force_private, mcp_client, workflow_execution_id, provider_task_id, provider_kind, reconcile_attempts, job_type, input_data, status, started_at, parent_job_id, pipeline_id, workspace_id, org_id, source, source_detail, profiles!user_id(public_outputs)")
+      .select("usage_log_id, user_id, should_watermark, force_private, mcp_client, workflow_execution_id, provider_task_id, provider_kind, provider_call_started_at, reconcile_attempts, job_type, input_data, status, started_at, parent_job_id, pipeline_id, workspace_id, org_id, source, source_detail, profiles!user_id(public_outputs)")
       .eq("id", jobId)
       .single()
 
@@ -265,6 +265,7 @@ export function createVideoWorker() {
         reconcile_attempts: (jobRecord.reconcile_attempts as number | null) ?? 0,
         job_type: (jobRecord.job_type as string | null) ?? null,
         input_data: (jobRecord.input_data as Record<string, unknown> | null) ?? null,
+        provider_call_started_at: (jobRecord.provider_call_started_at as string | null) ?? null,
       })
       // The attempt that died may have left scratch files; this recovery
       // may have just ended the job (see the dispatch's `finally` below).

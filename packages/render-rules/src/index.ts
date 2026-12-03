@@ -412,6 +412,7 @@ export { ugcGraphFeeds, type UgcGraphFeeds } from "./ugc-graph-feeds"
 export { APP_IMPLICIT_INPUT_TYPES, appInputItems, appInputNodeIds, presentationItemNodeIds } from "./app-inputs"
 export {
   LEFT_OUT_CHOICES_SETTINGS_KEY,
+  ROUTE_HIDDEN_CHOICE_REASON,
   leftOutChoiceInGraph,
   leftOutChoiceOf,
   leftOutChoicePatterns,
@@ -1208,7 +1209,55 @@ export { REPLACE_AUDIO_CREDIT_IDS, REPLACE_AUDIO_LEVERS, REPLACE_AUDIO_MODES, RE
 // Generate 3D Scene's brief limit and the plan check's warning codes, shared by the server and the editor.
 export { SCENE3D_BRIEF_MAX_CHARS, SCENE3D_PARTS_DETACHED_CODE, SCENE3D_SHOT_WITHOUT_SUBJECT_CODE } from "./scene3d-authoring"
 // The video models an alternate route may be chosen for, and the price ids their routed runs are priced on (the one list the server and the editor read).
-export { ROUTABLE_VIDEO_MODELS, ROUTED_PRICE_HEADS, isRoutablePriceId, isRoutableVideoModel, routeIgnoresSeed, routedOnlyByPolicy, routedPriceHeadOf, routedRunBillsReferenceVideoSeconds, type RoutedPriceKind } from "./video-routes"
+export { ROUTABLE_VIDEO_MODELS, ROUTED_PRICE_HEADS, isRoutablePriceId, isRoutableVideoModel, routeIgnoresSeed, routeRequestDefaultsOf, routedOnlyByPolicy, routedPriceHeadOf, routedRunBillsReferenceVideoSeconds, stopFinishesStartedRun, type RoutedPriceKind, type RouteRequestDefaults } from "./video-routes"
+// The choices a model's run is not offered because the route that runs it exclusively cannot serve them: one reading for the server and the editor.
+export {
+  ROUTE_CHOICE_FIELD_SETTINGS,
+  ROUTE_CHOICE_GENERATION_LANES,
+  ROUTE_CHOICE_INPUTS,
+  ROUTE_CHOICE_SETTINGS,
+  ROUTE_CHOICE_SETTING_NODE_TYPES,
+  finalizeHiddenRouteChoice,
+  hiddenRouteChoiceOf,
+  hiddenRouteChoiceSentence,
+  isRouteChoiceHidden,
+  nodeHiddenRouteChoice,
+  nodeRouteChoiceAsk,
+  nodeRouteRequestSettings,
+  nodeSettingHiddenChoices,
+  offeredAppInputOptions,
+  offeredRouteChoiceOptions,
+  parseRouteHiddenChoices,
+  priceIdMakesHiddenRouteChoice,
+  routeChoiceAskOf,
+  routeChoiceDefaultSec,
+  routeChoiceInputs,
+  routeChoiceJudgedSettings,
+  routeChoiceKey,
+  routeChoiceLaneOfNode,
+  routeChoiceMode,
+  routeChoiceModelOfNode,
+  routeChoiceRunModelOfNode,
+  routeChoiceWiringOfNode,
+  routeDraftOffered,
+  routeRequestSettings,
+  routeRequestVoiced,
+  routeSettingOfField,
+  withoutHiddenRouteChoices,
+  type HiddenRouteChoice,
+  type RouteChoiceAsk,
+  type RouteChoiceInput,
+  type RouteChoiceListed,
+  type RouteChoiceRun,
+  type RouteChoiceSetting,
+  type RouteChoiceSubject,
+  type RouteChoiceWiring,
+  type RouteChoiceWiringEdge,
+  type RouteChoiceWiringNode,
+  type RouteHiddenChoices,
+  type RouteRequestSettings,
+  type RouteRequestSettingsInput,
+} from "./route-choices"
 // Read Collection's text, derived from its stored records by every reader of its job (the route stores no digest).
 export { COLLECTION_READ_TYPE, collectionReadOutputText, withCollectionReadJobText, withCollectionReadText } from "./collection-read-output"
 // The MCP clients Nodaro names and how each is recognised (the one table the MCP Conversations list, its source filter and the editor's labels read).

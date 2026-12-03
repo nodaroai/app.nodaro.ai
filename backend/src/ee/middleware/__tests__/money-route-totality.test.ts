@@ -43,6 +43,8 @@ const MONEY_MARKERS: ReadonlyArray<{ re: RegExp; what: string }> = [
   { re: /adminAdjustCredits/, what: "grants credits" },
   { re: /tierColumns\(/, what: "writes a tier (resets subscription_credits)" },
   { re: /from\("model_pricing"\)/, what: "writes model pricing" },
+  // The one save of a price-list row (ee/billing/model-pricing-save.ts), shared with tk.adminPricing.
+  { re: /updateModelPricing\(/, what: "writes model pricing" },
   { re: /from\("app_settings"\)/, what: "writes settings (markup / service margin)" },
   { re: /storage_limit_bytes/, what: "writes a storage quota" },
   { re: /invalidateAdminCache/, what: "changes a role" },

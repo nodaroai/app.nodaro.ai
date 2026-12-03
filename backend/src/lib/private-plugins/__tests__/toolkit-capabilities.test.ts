@@ -17,6 +17,11 @@ describe("tk.capabilities", () => {
     expect(buildToolkit().capabilities?.alternateRouteV2).toBe(true)
   })
 
+  it("advertises that the route service's routeChoices is read (lib/route-choices.ts)", () => {
+    // An older host never asks: a choice the route cannot serve is offered and left to accepts / platformRoute.
+    expect(buildToolkit().capabilities?.routeChoices).toBe(true)
+  })
+
   it("advertises mix-audio ducking", () => {
     expect(buildToolkit().capabilities?.mixAudioDuck).toBe(true)
   })
@@ -122,6 +127,20 @@ describe("tk.capabilities", () => {
   it("advertises tk.storage.uploadFileToR2's { uncounted: true }", () => {
     // toolkit-upload-uncounted.test.ts proves the option reaches the upload.
     expect(buildToolkit().capabilities?.uncountedUploads).toBe(true)
+  })
+
+  it("advertises that image jobs are offered to the route service's image members", () => {
+    // lib/__tests__/image-route.test.ts and ee/billing/__tests__/image-route-admission.test.ts prove the host side.
+    expect(buildToolkit().capabilities?.alternateImageRoute).toBe(true)
+  })
+
+  it("advertises tk.adminPricing, and has its five members where credits exist", () => {
+    // ee/billing/__tests__/admin-pricing.test.ts proves the members; they reach ee/ only through a dynamic import.
+    const tk = buildToolkit()
+    expect(tk.capabilities?.adminPricing).toBe(true)
+    for (const member of ["get", "set", "markupOf", "setMarkup", "offers"] as const) {
+      expect(typeof tk.adminPricing?.[member]).toBe("function")
+    }
   })
 
   it("is a stable, frozen snapshot, not a per-call mutable object", () => {

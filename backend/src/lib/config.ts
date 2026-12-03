@@ -97,6 +97,10 @@ export const envSchema = z.object({
   /** Rollback switch for metered LLM pricing (Cloud): `true`/`1` returns every LLM call to the earlier tier pricing.
    *  Read only through `llmMeteredPricing()`. */
   LLM_TIER_PRICING_ROLLBACK: z.string().optional().transform((v) => v === "true" || v === "1"),
+  /** Cloud: `true`/`1` lets an image route price a job by its own quote (the "route" price mode,
+   *  ee/billing/image-route-admission.ts). Off by default: turn it on only once every worker runs a
+   *  build whose image send honours a routing decision. Read only through `imageRouteAdmissionMayAsk()`. */
+  IMAGE_ROUTE_QUOTE_PRICING: z.string().optional().transform((v) => v === "true" || v === "1"),
   SCENE3D_STAGE_REDIS_URL: z.string().default(""),
   R2_ACCOUNT_ID: z.string().default(""),
   R2_ACCESS_KEY_ID: z.string().default(""),

@@ -34,6 +34,8 @@ import { ledgerLane, meteredSpendFromRow, rowBilling } from "../lib/llm-row-spen
 export { meteredSpendFromRow }
 import { hasJobPolicyFor, type HeldCommitReplay } from "../lib/job-policy.js"
 import { routedSettleCandidate } from "../lib/video-route-policy.js"
+import { stampSettlesOnRoute } from "../lib/video-route-decision.js"
+import { imageRouteSettleListens } from "../lib/image-route-request.js"
 import { completedJobColumns } from "../lib/job-status.js"
 import { withOutputImageDimensions } from "../lib/job-output-dimensions.js"
 import { jobCostColumns, withPairedDisplayCost } from "../lib/job-cost-columns.js"
@@ -790,6 +792,17 @@ export async function commitJobCredits(
         await supabase.from("jobs").update({ credits_actual: ul.credits_used }).eq("id", jobId)
       }
       console.log(`[worker] Credits committed (reserved tier) for job ${jobId}`)
+    }
+    // A job the route ran at the platform's price: the route hears what was charged
+    // (ee/billing/video-route-platform.ts; best effort, reads nothing when no route listens).
+    if (managed.log && routedSettleCandidate(managed.log.action)) {
+      await (await import("../ee/billing/video-route-platform.js")).reportPlatformSettled({ jobId, usageLogId })
+    }
+    // An image a route ran: the route hears what was charged and what it billed
+    // (ee/billing/image-route-admission.ts; nothing is read when no route listens).
+    if (managed.log && imageRouteSettleListens()) {
+      const { imageRoutePriceIdMayRoute, reportImageRouteSettled } = await import("../ee/billing/image-route-admission.js")
+      if (imageRoutePriceIdMayRoute(managed.log.action)) await reportImageRouteSettled({ jobId, usageLogId })
     }
   } catch (error) {
     console.error(`[worker] Failed to commit credits for job ${jobId}:`, error)
@@ -2250,6 +2263,10 @@ export async function refundLoopTrimAddon(
     await supabase.from("jobs").update({ credits_actual: actual }).eq("id", jobId)
 
     console.log(`[worker] loop-trim addon refunded for job ${jobId} (reserved=${reserved}, actual=${actual})`)
+    // A job the route ran at the platform's price: the route hears what was charged.
+    if (routedSettleCandidate(action)) {
+      await (await import("../ee/billing/video-route-platform.js")).reportPlatformSettled({ jobId, usageLogId })
+    }
   } catch (err) {
     console.error(`[worker] refundLoopTrimAddon failed for job ${jobId}:`, err)
     // Non-fatal: prefer NOT failing the whole job over a refund hiccup.
@@ -2321,7 +2338,8 @@ async function jobCarriesRouteDecision(jobId: string): Promise<boolean> {
     const { data, error } = await supabase.from("jobs").select("input_data->__videoRoute, run:metadata->videoRouteRun").eq("id", jobId).maybeSingle()
     if (error) continue
     const raw = (data as Record<string, unknown> | null)?.__videoRoute
-    return raw != null || (data as Record<string, unknown> | null)?.run != null
+    // A decision at the platform's own price is held, charged and refunded as an ordinary job.
+    return stampSettlesOnRoute(raw, jobId) || (data as Record<string, unknown> | null)?.run != null
   }
   console.error(`[worker] job ${jobId}: its routing decision could not be read; settled as an unrouted job`)
   return false

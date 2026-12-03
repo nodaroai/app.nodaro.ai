@@ -13,6 +13,7 @@ import type { LaneClass } from "../concurrency-lanes/types.js"
 import { CONTRACT_VERSION } from "./types.js"
 import type {
   NodaroPrivatePlugin,
+  PluginAdminPanel,
   PluginDaemon,
   PluginEngines,
   PluginHandlerFn,
@@ -137,6 +138,8 @@ import { setPluginRecipes } from "./recipe-registry.js"
 export { getPluginSupports } from "./supports-registry.js"
 import { setPluginSupports } from "./supports-registry.js"
 import { setPluginNodeVoiceReaders } from "./node-voices-registry.js"
+export { getPluginAdminPanels } from "./admin-panels-registry.js"
+import { adminPanelOf, adminPanelProblem, setPluginAdminPanels } from "./admin-panels-registry.js"
 import { runOverlayChecksAfterPlugins } from "../overlay/after-plugins.js"
 
 /**
@@ -163,6 +166,7 @@ function emptyResult(): LoadPrivatePluginsResult {
   setPluginRecipes({})
   setPluginSupports({})
   setPluginNodeVoiceReaders(new Map())
+  setPluginAdminPanels([])
   // Fresh object per call — loadPrivatePlugins() is called from more than
   // one boot path (app.ts + video-worker.ts, Task 10), and callers merge
   // into `handlers` (e.g. Object.assign(allHandlers, handlers)). Sharing one
@@ -323,6 +327,9 @@ async function loadPrivatePluginsOnce(opts: LoadPrivatePluginsOpts): Promise<Loa
   // Each node type's voice reader, last write wins; published, like the
   // lanes, only once every plugin loaded.
   const nodeVoiceReaders = new Map<string, PluginNodeVoiceReader>()
+  // The admin panels, in plugin order (the first declaration of an id wins);
+  // published, like the voice readers, only once every plugin loaded.
+  let adminPanels: readonly PluginAdminPanel[] = []
 
   for (const plugin of plugins) {
     let ownTypes: string[] = []
@@ -381,6 +388,7 @@ async function loadPrivatePluginsOnce(opts: LoadPrivatePluginsOpts): Promise<Loa
     }
     for (const [type, cls] of Object.entries(ownJobLanes(plugin, ownTypes))) jobLanes.set(type, cls)
     for (const [type, reader] of Object.entries(readNodeVoices(plugin))) nodeVoiceReaders.set(type, reader)
+    adminPanels = [...adminPanels, ...readAdminPanels(plugin, adminPanels)]
     loaded.push(plugin.name)
   }
 
@@ -392,6 +400,7 @@ async function loadPrivatePluginsOnce(opts: LoadPrivatePluginsOpts): Promise<Loa
   setPluginRecipes(recipes)
   setPluginSupports(supports)
   setPluginNodeVoiceReaders(nodeVoiceReaders)
+  setPluginAdminPanels(adminPanels)
   return {
     handlers,
     loaded,
@@ -470,6 +479,42 @@ function readNodeVoices(plugin: NodaroPrivatePlugin): Record<string, PluginNodeV
     else console.warn(`[private-plugins] plugin "${plugin.name}" nodeVoices() entry for "${type}" is not a function — ignored`)
   }
   return kept
+}
+
+/**
+ * The admin panels a plugin declares (`adminPanels()`) that the host accepts,
+ * given the panels earlier plugins already declared. Never fails the load: a
+ * declaration that throws or is not a list is logged and dropped, and so is an
+ * entry with a bad id, a route outside `/v1/admin/`, or an id already taken
+ * (`adminPanelProblem`); the plugin's other entries stand.
+ */
+function readAdminPanels(plugin: NodaroPrivatePlugin, earlier: readonly PluginAdminPanel[]): PluginAdminPanel[] {
+  if (!plugin.adminPanels) return []
+  let declared: unknown
+  try {
+    declared = plugin.adminPanels()
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err)
+    console.warn(`[private-plugins] plugin "${plugin.name}" adminPanels() threw: ${detail} — it offers no admin panel`)
+    return []
+  }
+  if (!Array.isArray(declared)) {
+    console.warn(`[private-plugins] plugin "${plugin.name}" adminPanels() returned no list — it offers no admin panel`)
+    return []
+  }
+  const accepted = declared.reduce<{ panels: readonly PluginAdminPanel[]; ids: ReadonlySet<string> }>(
+    (acc, entry: unknown) => {
+      const problem = adminPanelProblem(entry, acc.ids)
+      if (problem) {
+        console.warn(`[private-plugins] plugin "${plugin.name}" adminPanels(): ${problem} — refused`)
+        return acc
+      }
+      const panel = adminPanelOf(entry)
+      return { panels: [...acc.panels, panel], ids: new Set([...acc.ids, panel.id]) }
+    },
+    { panels: [], ids: new Set(earlier.map((panel) => panel.id)) },
+  )
+  return [...accepted.panels]
 }
 
 /**

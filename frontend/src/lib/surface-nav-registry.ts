@@ -207,4 +207,6 @@ export const ENTRY_BY_LINK: readonly string[] = [
   "trend-radar/:id",
   // Header versions — admin-only, Cloud only: the shared header's version on every product's sites.
   "header-versions",
+  // A panel a server plugin declares — admin-only: its nav entry exists only while the server lists it.
+  "panels/:id",
 ]

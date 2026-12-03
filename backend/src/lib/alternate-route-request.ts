@@ -97,6 +97,13 @@ export interface AlternateRouteRecord {
   readonly send?: number
   /** Times this send was started again because the route's model was at capacity (lib/routed-busy.ts). */
   readonly busyResends?: number
+  /**
+   * A platform-priced run that waits for its route to have room (its decision's
+   * `waitSec`): when the wait is over (ms since the epoch), counted from the
+   * first time this send found no room. Kept with the send's record, so a
+   * re-pick never waits longer.
+   */
+  readonly waitUntil?: number
 }
 
 /**
@@ -154,6 +161,7 @@ export function alternateRouteRecordOf(inputData: unknown): AlternateRouteRecord
     ...(typeof r.attempt === "number" && Number.isInteger(r.attempt) && r.attempt > 0 ? { attempt: r.attempt } : {}),
     ...(typeof r.send === "number" && Number.isInteger(r.send) && r.send > 0 ? { send: r.send } : {}),
     ...(typeof r.busyResends === "number" && Number.isInteger(r.busyResends) && r.busyResends > 0 ? { busyResends: r.busyResends } : {}),
+    ...(typeof r.waitUntil === "number" && Number.isFinite(r.waitUntil) && r.waitUntil > 0 ? { waitUntil: r.waitUntil } : {}),
   }
 }
 
@@ -172,6 +180,19 @@ type Draft = {
 const str = (v: unknown): string | undefined => (typeof v === "string" && v.length > 0 ? v : undefined)
 const strList = (v: unknown): string[] | undefined =>
   Array.isArray(v) && v.every((u) => typeof u === "string" && u.length > 0) ? [...v] : undefined
+
+/** In-between frames in the default provider's spelling (`{ url, timestamp_s }`), as the request's `keyframes`; undefined when any entry is not one. */
+const keyframeList = (v: unknown): Array<{ url: string; atSec: number }> | undefined => {
+  if (!Array.isArray(v) || v.length === 0) return undefined
+  const out: Array<{ url: string; atSec: number }> = []
+  for (const entry of v) {
+    const url = str((entry as { url?: unknown } | null)?.url)
+    const at = (entry as { timestamp_s?: unknown } | null)?.timestamp_s
+    if (!url || typeof at !== "number" || !Number.isFinite(at) || at <= 0) return undefined
+    out.push({ url, atSec: at })
+  }
+  return out
+}
 
 /**
  * Every key of the default route's prepared video body, mapped onto the
@@ -199,6 +220,7 @@ const BODY_KEYS: Readonly<Record<string, (value: unknown, out: Draft) => boolean
   reference_image_urls: (v, out) => { const l = strList(v); if (!l) return false; out.referenceImageUrls = l; return true },
   reference_video_urls: (v, out) => { const l = strList(v); if (!l) return false; out.referenceVideoUrls = l; return true },
   reference_audio_urls: (v, out) => { const l = strList(v); if (!l) return false; out.referenceAudioUrls = l; return true },
+  keyframes: (v, out) => { const k = keyframeList(v); if (!k) return false; out.keyframes = k; return true },
   // Dropped deliberately, but only at their off value: an "on" lever the
   // alternate route cannot honour makes the run not offered.
   web_search: (v) => v === false,
@@ -242,5 +264,6 @@ export function alternateRouteRequestOf(
     ...(out.generateAudio !== undefined ? { generateAudio: out.generateAudio } : {}),
     ...(out.firstFrameUrl !== undefined ? { firstFrameUrl: out.firstFrameUrl } : {}),
     ...(out.lastFrameUrl !== undefined ? { lastFrameUrl: out.lastFrameUrl } : {}),
+    ...(out.keyframes !== undefined ? { keyframes: out.keyframes } : {}),
   }
 }

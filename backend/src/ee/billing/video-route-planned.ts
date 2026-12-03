@@ -10,7 +10,16 @@ import type { PluginAlternateRoutesService } from "../../lib/private-plugins/typ
 import { isRoutableVideoModel, priceFactorOf, priceFactorKey, videoRouteChoiceFor } from "../../lib/video-route-policy.js"
 import { rowlessRouteToken, rowlessRunTokenFor } from "../../lib/video-route-decision.js"
 import { routedChargedCredits, routeUsdToBaseCredits } from "./video-route-pricing.js"
-import { RouteCannotTakeRequestError, routeRefusalFromBody } from "../../lib/video-route-refusal.js"
+import { RouteCannotTakeRequestError, isRouteCannotTakeRequestError, routeRefusalFromBody } from "../../lib/video-route-refusal.js"
+import { routeChoicesNow } from "../../lib/route-choices.js"
+import { currentRouteView } from "../../lib/alternate-route-prices.js"
+import { modelOfPriceId } from "./video-route-listing.js"
+
+/** Whether this process's route can take `model` at all (V2 and capable): a route that cannot is unavailable, never a decline. */
+function routeTakesModel(model: string): boolean {
+  const view = currentRouteView(modelOfPriceId)
+  return view?.v2 === true && view.capable(model)
+}
 
 /**
  * The route's price of a pricing-only plan, marked up at `priceId`. Throws
@@ -85,15 +94,29 @@ export async function routedRunPricing(args: PlannedRun, originalRoute?: "altern
   if (!isRoutableVideoModel(args.provider)) return undefined
   const settings = await getVideoRouteSettings(args.provider)
   if (!originalRoute && videoRouteChoiceFor(settings.video_route_policy, args.provider, args.service) !== "alternate") return undefined
+  // A plan the route declines, on a model it says it does not take exclusively and does take at all
+  // (lib/route-choices.ts), is priced as the default run, as each of its segments' admission falls
+  // back: undefined, the default pricing. A run already on the route (a continuation) never falls back.
+  const fallsBack = !originalRoute && (await routeChoicesNow()).fallsBackToDefault(args.provider) && routeTakesModel(args.provider)
   let routeId: string | undefined
   const segmentCredits: number[] = []
   for (const [i, outputSec] of args.segmentDurations.entries()) {
     const refs = args.segmentReferenceSec?.[i] ?? (i > 0 && args.tailSec > 0 ? [args.tailSec] : [])
     const priceId = buildVideoCreditModelIdentifier(args.provider, outputSec, undefined, "image-to-video", undefined, args.resolution, refs.length > 0)
-    const planned = pricePlannedVideo({
-      model: args.provider, service: args.service, resolution: args.resolution, outputSec,
-      referenceVideoDurationsSec: refs, generateAudio: args.generateAudio,
-    }, priceId, settings)
+    let planned: ReturnType<typeof pricePlannedVideo>
+    try {
+      planned = pricePlannedVideo({
+        model: args.provider, service: args.service, resolution: args.resolution, outputSec,
+        referenceVideoDurationsSec: refs, generateAudio: args.generateAudio,
+      }, priceId, settings)
+    } catch (err) {
+      // Declined (not: no route here quotes plans): the default pricing stands.
+      if (fallsBack && isRouteCannotTakeRequestError(err) && err.reason !== "unavailable") {
+        console.warn(`[video-route] ${args.provider} for ${args.service}: the route declined a planned segment and falls back; the run is priced as the default run`)
+        return undefined
+      }
+      throw err
+    }
     routeId ??= planned.routeId
     segmentCredits.push(planned.credits)
   }

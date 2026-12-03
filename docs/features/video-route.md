@@ -2,7 +2,8 @@
 
 **Admin → Video route** chooses which provider runs each routable video
 model — the Seedance 2.x models (Seedance 2, 2 Fast, 2 Mini, 2.5 and 2.5
-Flash) and MAGI-2: the platform's default provider, or an **alternate route**
+Flash), MAGI-2, Wan 3.0 and Wan 3.0 Prime, Kling 4.0 and Kling 4.0 Flash,
+Gemini Omni Flash 1.2 and Grok Imagine Video 1.5: the platform's default provider, or an **alternate route**
 the deployment operates. The choice is
 made per model, and can be overridden per service: a platform lane (Generate
 Video, Text to Video, Extend, Lip Sync, voiced video, character / location /
@@ -158,7 +159,8 @@ run, or by a node that timed out. The provider is already making it, so it finis
 in **My Library**, and is charged like any finished run. The node shows that
 it stopped and that the video finishes in the library; nodes after it do not
 get it. A run stopped before its video started is cancelled and its credits
-are returned, as before.
+are returned, as before. The other routable models keep their stop as it was:
+a stopped run is cancelled and its credits returned.
 
 ## Alerts and checks
 
