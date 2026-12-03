@@ -1190,7 +1190,7 @@ describe("video_remake: quality, how the delivered size is made", () => {
     const tool = (await listTools(serverWith(fastify))).find((t) => t.name === "video_remake")!
     const properties = (tool.inputSchema as { properties: Record<string, { description?: string; enum?: string[] }> }).properties
     expect(properties.quality!.enum).toEqual(["full", "economy", "draft"])
-    expect(properties.quality!.description).toContain('"economy" (default)')
+    expect(properties.quality!.description).toContain("the deployment default applies")
   })
 
   it("sends quality as given on the quote and the run", async () => {
@@ -1271,8 +1271,8 @@ describe("video_remake: resolution is the size delivered", () => {
       return { description: tool.description ?? "", resolution }
     }
     const offered = await toolWith({ kind: "delivered", resolutions: { "nodaro-prism": ["720p", "1080p"], "nodaro-pulse": ["720p", "1080p", "4k"], "nodaro-prism-flash": ["720p"], "nodaro-pulse-flash": ["720p", "1080p"] } })
-    expect(offered.description).toContain("resolution is the size delivered, 720p by default, up to 4k.")
-    expect(offered.resolution.description).toContain('nodaro-prism and nodaro-pulse-flash: "720p" (default) or "1080p"; nodaro-pulse: "720p" (default), "1080p" or "4k"; nodaro-prism-flash: "720p" (default) only.')
+    expect(offered.description).toContain("resolution is the size delivered, up to 4k (see resolution for defaults).")
+    expect(offered.resolution.description).toContain('nodaro-prism and nodaro-pulse-flash: "720p" or "1080p"; nodaro-pulse: "720p", "1080p" or "4k"; nodaro-prism-flash: "720p" only.')
     expect(offered.resolution.enum).toEqual(["480p", "720p", "1080p", "4k"])
     const noFourK = await toolWith({ kind: "delivered", resolutions: { "nodaro-prism": ["720p", "1080p"], "nodaro-pulse": ["720p", "1080p"], "nodaro-prism-flash": ["720p"], "nodaro-pulse-flash": ["720p"] } })
     expect(`${noFourK.description} ${noFourK.resolution.description}`).not.toMatch(/4k/i)

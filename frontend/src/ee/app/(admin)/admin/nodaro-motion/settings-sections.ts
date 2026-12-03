@@ -33,6 +33,7 @@ import type {
   NodaroMotionSteps,
   NodaroMotionStyle,
   NodaroMotionStyleOnly,
+  VideoRemakeDefaults,
 } from "@/lib/api"
 import { DEFAULT_PULSE_AUDIO } from "../trends/components/PulseAudioSelect"
 import { prismReferenceAudioSaved, prismReferenceAudioTriple } from "../trends/prism-reference-audio"
@@ -60,6 +61,7 @@ export const MOTION_SETTINGS_KEYS = [
   "motion",
   "steps",
   "style",
+  "defaults",
   "pulse-audio",
   "pulse-reference-audio",
   "prism-reference-audio",
@@ -164,6 +166,16 @@ export const STYLE_SPEC = spec<NodaroMotionStyle, NodaroMotionStyle, { style: No
   bodyOf: (draft) => ({ style: styleToSaved(draft) }),
   storedOfBody: (body) => body.style,
   saveArgOf: (body) => body.style,
+})
+
+export const DEFAULTS_SPEC = spec<VideoRemakeDefaults, VideoRemakeDefaults, { defaults: VideoRemakeDefaults }>({
+  draftOf: (stored) => ({
+    "nodaro-prism": { style: "motion", ...stored?.["nodaro-prism"] },
+    "nodaro-pulse": { style: "precise", ...stored?.["nodaro-pulse"] },
+  }),
+  bodyOf: (draft) => ({ defaults: draft }),
+  storedOfBody: (body) => body.defaults,
+  saveArgOf: (body) => body.defaults,
 })
 
 export const ADVANCED_SPEC = spec<boolean, boolean, { show: boolean }>({
@@ -311,6 +323,7 @@ export const MOTION_SETTINGS_SPECS: Readonly<Record<MotionSettingsKey, MotionSet
   motion: MOTION_SPEC,
   steps: STEPS_SPEC,
   style: STYLE_SPEC,
+  defaults: DEFAULTS_SPEC,
   "pulse-audio": PULSE_AUDIO_SPEC,
   "pulse-reference-audio": PULSE_REFERENCE_AUDIO_SPEC,
   "prism-reference-audio": PRISM_REFERENCE_AUDIO_SPEC,

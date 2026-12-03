@@ -13963,6 +13963,32 @@ export async function saveNodaroMotionMotion(motion: NodaroMotionMotion): Promis
 /** Who decides a direct run's style on an engine: people (the default), or Precise in Video Remake (`"precise"`) / always Flex (`"flex"`). */
 export type NodaroMotionStyleChoice = "user" | "precise" | "flex"
 
+type VideoRemakeDefaultResolution = "480p" | "720p" | "1080p" | "4k"
+
+export type VideoRemakeDefaults = Partial<Record<NodaroMotionEngine, {
+  style?: "precise" | "motion"
+  quality?: "economy" | "full"
+  resolution?: VideoRemakeDefaultResolution
+}>>
+
+export interface VideoRemakeDefaultsView {
+  defaults: VideoRemakeDefaults
+  engines: { id: NodaroMotionEngine; name: string }[]
+  resolutions: Partial<Record<NodaroMotionEngine, VideoRemakeDefaultResolution[]>>
+  quality: Partial<Record<NodaroMotionEngine, VideoRemakeDefaultResolution[]>>
+}
+
+export async function fetchVideoRemakeDefaults(): Promise<VideoRemakeDefaultsView> {
+  return (await apiRequest<{ data: VideoRemakeDefaultsView }>("/v1/admin/video-remake/defaults", "apiErr.loadNodaroMotion")).data
+}
+
+export async function saveVideoRemakeDefaults(defaults: VideoRemakeDefaults): Promise<VideoRemakeDefaultsView> {
+  return (await apiRequest<{ data: VideoRemakeDefaultsView }>("/v1/admin/video-remake/defaults", "apiErr.saveNodaroMotion", {
+    method: "PUT",
+    body: JSON.stringify({ defaults }),
+  })).data
+}
+
 /** The Style choice per engine, keyed by public id; an engine left out (or "user") lets people choose. */
 export type NodaroMotionStyle = Partial<Record<NodaroMotionEngine, NodaroMotionStyleChoice>>
 

@@ -10,6 +10,7 @@ import { NODARO_MOTION_MASKING_KEY, parseNodaroMotionMasking, type NodaroMotionM
 import { NODARO_MOTION_PROMPT_PARTS_KEY, parseNodaroMotionPromptParts, type NodaroMotionPromptParts } from "./nodaro-motion-prompt-parts.js"
 import { NODARO_MOTION_MOTION_KEY, parseNodaroMotionMotion, type NodaroMotionMotion } from "./nodaro-motion-motion.js"
 import { NODARO_MOTION_STYLE_KEY, parseNodaroMotionStyle, type NodaroMotionStyle } from "./nodaro-motion-style.js"
+import { VIDEO_REMAKE_DEFAULTS_KEY, parseVideoRemakeDefaults, type VideoRemakeDefaults } from "./video-remake-defaults.js"
 import { NODARO_MOTION_PROMPT_WORDING_KEY, parseNodaroMotionPromptWording, type NodaroMotionPromptWording } from "./nodaro-motion-prompt-wording.js"
 import { NODARO_MOTION_STYLE_ONLY_KEY, parseNodaroMotionStyleOnly, type NodaroMotionStyleOnly } from "./nodaro-motion-style-only.js"
 import { NODARO_MOTION_NO_PERSON_KEY, parseNodaroMotionNoPerson, type NodaroMotionNoPerson } from "./nodaro-motion-no-person.js"
@@ -161,6 +162,7 @@ export interface AppSettings {
    * one is dropped.
    */
   nodaro_motion_style: NodaroMotionStyle | null
+  video_remake_defaults?: VideoRemakeDefaults | null
   /**
    * Video Remake's Flex prompt wording per engine
    * (nodaro-motion-prompt-wording.ts), for direct runs: the engines an admin
@@ -412,6 +414,10 @@ async function refreshSettings(): Promise<AppSettings> {
     }
     if (row.key === NODARO_MOTION_STYLE_KEY) {
       settings.nodaro_motion_style = parseNodaroMotionStyle(row.value)
+      continue
+    }
+    if (row.key === VIDEO_REMAKE_DEFAULTS_KEY) {
+      settings.video_remake_defaults = parseVideoRemakeDefaults(row.value)
       continue
     }
     if (row.key === NODARO_MOTION_PROMPT_WORDING_KEY) {

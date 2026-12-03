@@ -66,6 +66,9 @@ const NO_PRECISE_ART_STYLE_ALONE = { "nodaro-prism": false, "nodaro-pulse": fals
 const NO_CUSTOM_STYLE = { "nodaro-prism": false, "nodaro-pulse": false, "motion-prism": false, "motion-pulse": false }
 const NO_FLASH = { "nodaro-prism": false, "nodaro-pulse": false, "motion-prism": false, "motion-pulse": false }
 const USER = { engines: { "nodaro-prism": "user", "nodaro-pulse": "user", "motion-prism": "user", "motion-pulse": "user" }, styleOnly: NO_STYLE_ONLY, preciseArtStyle: NO_PRECISE_ART_STYLE, preciseArtStyleAlone: NO_PRECISE_ART_STYLE_ALONE, customStyle: NO_CUSTOM_STYLE, planRoles: false, planRolesPreviz: false, previz: false, roleFace: false, flash: NO_FLASH, resolutions: {}, quality: {}, portion: false, shortClips: false, longClips: null }
+const DEFAULTS = { "nodaro-prism": { style: "motion" }, "nodaro-pulse": { style: "precise" } }
+const WITH_DEFAULTS = { ...USER, defaults: DEFAULTS }
+const PULSE_FORCED = { "nodaro-prism": "user", "nodaro-pulse": "flex", "motion-prism": "user", "motion-pulse": "flex" }
 
 let app: FastifyInstance
 
@@ -97,7 +100,7 @@ describe("GET /v1/cast-swap/style-choice", () => {
       h.style = style
       const res = await app.inject({ method: "GET", url: URL })
       expect(res.statusCode).toBe(200)
-      expect(res.json()).toEqual(USER)
+      expect(res.json()).toEqual(WITH_DEFAULTS)
       expect(res.headers["cache-control"]).toBe(`public, max-age=${STYLE_CHOICE_MAX_AGE_SECONDS}`)
     }
     expect(STYLE_CHOICE_MAX_AGE_SECONDS).toBeLessThanOrEqual(60)
@@ -105,18 +108,19 @@ describe("GET /v1/cast-swap/style-choice", () => {
 
   it("answers each forced engine's choice, the other 'user'", async () => {
     h.style = { "nodaro-pulse": "flex" }
-    expect((await app.inject({ method: "GET", url: URL })).json()).toEqual({ engines: { "nodaro-prism": "user", "nodaro-pulse": "flex", "motion-prism": "user", "motion-pulse": "flex" }, styleOnly: NO_STYLE_ONLY, preciseArtStyle: NO_PRECISE_ART_STYLE, preciseArtStyleAlone: NO_PRECISE_ART_STYLE_ALONE, customStyle: NO_CUSTOM_STYLE, planRoles: false, planRolesPreviz: false, previz: false, roleFace: false, flash: NO_FLASH, resolutions: {}, quality: {}, portion: false, shortClips: false, longClips: null })
+    expect((await app.inject({ method: "GET", url: URL })).json()).toEqual({ ...WITH_DEFAULTS, engines: { "nodaro-prism": "user", "nodaro-pulse": "flex", "motion-prism": "user", "motion-pulse": "flex" } })
     h.style = { "nodaro-prism": "precise", "nodaro-pulse": "flex", "motion-prism": "precise", "motion-pulse": "flex" }
-    expect((await app.inject({ method: "GET", url: URL })).json()).toEqual({ engines: { "nodaro-prism": "precise", "nodaro-pulse": "flex", "motion-prism": "precise", "motion-pulse": "flex" }, styleOnly: NO_STYLE_ONLY, preciseArtStyle: NO_PRECISE_ART_STYLE, preciseArtStyleAlone: NO_PRECISE_ART_STYLE_ALONE, customStyle: NO_CUSTOM_STYLE, planRoles: false, planRolesPreviz: false, previz: false, roleFace: false, flash: NO_FLASH, resolutions: {}, quality: {}, portion: false, shortClips: false, longClips: null })
+    expect((await app.inject({ method: "GET", url: URL })).json()).toEqual({ ...WITH_DEFAULTS, engines: { "nodaro-prism": "precise", "nodaro-pulse": "flex", "motion-prism": "precise", "motion-pulse": "flex" } })
   })
 
-  it("answers 'user' everywhere while this environment's engine does not enforce it, without reading the settings", async () => {
+  it("reads defaults without enforcing a style on an engine that does not support enforcement", async () => {
     h.style = { "nodaro-prism": "flex" }
     for (const castSwap of [CS, { ...CS, styleChoice: false }]) {
       setPluginSupports({ castSwap })
-      expect((await app.inject({ method: "GET", url: URL })).json(), JSON.stringify(castSwap)).toEqual(USER)
+      expect((await app.inject({ method: "GET", url: URL })).json(), JSON.stringify(castSwap)).toEqual(WITH_DEFAULTS)
     }
     _resetPluginSupportsForTests()
+    h.reads = 0
     expect((await app.inject({ method: "GET", url: URL })).json()).toEqual(USER)
     expect(h.reads).toBe(0)
   })
@@ -144,7 +148,7 @@ describe("styleOnly: which engines take a style-only run", () => {
     setPluginSupports({ castSwap: { ...CS, styleChoice: true, styleOnly: true } })
     h.style = { "nodaro-pulse": "flex" }
     const first = (await app.inject({ method: "GET", url: URL })).json()
-    expect(first).toEqual({ engines: { "nodaro-prism": "user", "nodaro-pulse": "flex", "motion-prism": "user", "motion-pulse": "flex" }, styleOnly: STYLE_ONLY, preciseArtStyle: NO_PRECISE_ART_STYLE, preciseArtStyleAlone: NO_PRECISE_ART_STYLE_ALONE, customStyle: NO_CUSTOM_STYLE, planRoles: false, planRolesPreviz: false, previz: false, roleFace: false, flash: NO_FLASH, resolutions: {}, quality: {}, portion: false, shortClips: false, longClips: null })
+    expect(first).toEqual({ ...WITH_DEFAULTS, engines: { "nodaro-prism": "user", "nodaro-pulse": "flex", "motion-prism": "user", "motion-pulse": "flex" }, styleOnly: STYLE_ONLY })
     first.styleOnly["nodaro-pulse"] = true
     expect((await app.inject({ method: "GET", url: URL })).json().styleOnly).toEqual(STYLE_ONLY)
   })
@@ -162,9 +166,9 @@ describe("styleOnly: which engines take a style-only run", () => {
     setPluginSupports({ castSwap: { ...CS, styleOnly: true } })
     h.style = { "nodaro-prism": "flex" }
     const res = await app.inject({ method: "GET", url: URL })
-    expect(res.json()).toEqual({ ...USER, styleOnly: STYLE_ONLY })
+    expect(res.json()).toEqual({ ...WITH_DEFAULTS, styleOnly: STYLE_ONLY })
     expect(res.headers["cache-control"]).toBe(`public, max-age=${STYLE_CHOICE_MAX_AGE_SECONDS}`)
-    expect(h.reads).toBe(0)
+    expect(h.reads).toBe(1)
   })
 
   it("keeps it in the uncached answer to a settings read that failed or threw", async () => {
@@ -187,7 +191,7 @@ describe("preciseArtStyle: which engines take an art style on a Precise run", ()
     setPluginSupports({ castSwap: { ...CS, styleChoice: true, preciseArtStyle: true } })
     h.style = { "nodaro-pulse": "flex" }
     const first = (await app.inject({ method: "GET", url: URL })).json()
-    expect(first).toEqual({ engines: { "nodaro-prism": "user", "nodaro-pulse": "flex", "motion-prism": "user", "motion-pulse": "flex" }, styleOnly: NO_STYLE_ONLY, preciseArtStyle: PRECISE_ART_STYLE, preciseArtStyleAlone: NO_PRECISE_ART_STYLE_ALONE, customStyle: NO_CUSTOM_STYLE, planRoles: false, planRolesPreviz: false, previz: false, roleFace: false, flash: NO_FLASH, resolutions: {}, quality: {}, portion: false, shortClips: false, longClips: null })
+    expect(first).toEqual({ ...WITH_DEFAULTS, engines: PULSE_FORCED, preciseArtStyle: PRECISE_ART_STYLE })
     first.preciseArtStyle["nodaro-pulse"] = true
     expect((await app.inject({ method: "GET", url: URL })).json().preciseArtStyle).toEqual(PRECISE_ART_STYLE)
   })
@@ -203,8 +207,8 @@ describe("preciseArtStyle: which engines take an art style on a Precise run", ()
 
   it("keeps it in the answer of an engine that takes no style choice, and in the uncached one of a failed read", async () => {
     setPluginSupports({ castSwap: { ...CS, preciseArtStyle: true } })
-    expect((await app.inject({ method: "GET", url: URL })).json()).toEqual({ ...USER, preciseArtStyle: PRECISE_ART_STYLE })
-    expect(h.reads).toBe(0)
+    expect((await app.inject({ method: "GET", url: URL })).json()).toEqual({ ...WITH_DEFAULTS, preciseArtStyle: PRECISE_ART_STYLE })
+    expect(h.reads).toBe(1)
     setPluginSupports({ castSwap: { ...CS, styleChoice: true, preciseArtStyle: true } })
     h.failed = true
     const res = await app.inject({ method: "GET", url: URL })
@@ -220,7 +224,7 @@ describe("preciseArtStyleAlone: where an art style alone is a Precise run's chan
     setPluginSupports({ castSwap: { ...CS, styleChoice: true, preciseArtStyleAlone: true } })
     h.style = { "nodaro-pulse": "flex" }
     const first = (await app.inject({ method: "GET", url: URL })).json()
-    expect(first).toEqual({ engines: { "nodaro-prism": "user", "nodaro-pulse": "flex", "motion-prism": "user", "motion-pulse": "flex" }, styleOnly: NO_STYLE_ONLY, preciseArtStyle: NO_PRECISE_ART_STYLE, preciseArtStyleAlone: ALONE, customStyle: NO_CUSTOM_STYLE, planRoles: false, planRolesPreviz: false, previz: false, roleFace: false, flash: NO_FLASH, resolutions: {}, quality: {}, portion: false, shortClips: false, longClips: null })
+    expect(first).toEqual({ ...WITH_DEFAULTS, engines: PULSE_FORCED, preciseArtStyleAlone: ALONE })
     first.preciseArtStyleAlone["nodaro-pulse"] = true
     expect((await app.inject({ method: "GET", url: URL })).json().preciseArtStyleAlone).toEqual(ALONE)
   })
@@ -242,9 +246,9 @@ describe("preciseArtStyleAlone: where an art style alone is a Precise run's chan
     setPluginSupports({ castSwap: { ...CS, preciseArtStyleAlone: true } })
     h.style = { "nodaro-prism": "flex" }
     const res = await app.inject({ method: "GET", url: URL })
-    expect(res.json()).toEqual({ ...USER, preciseArtStyleAlone: ALONE })
+    expect(res.json()).toEqual({ ...WITH_DEFAULTS, preciseArtStyleAlone: ALONE })
     expect(res.headers["cache-control"]).toBe(`public, max-age=${STYLE_CHOICE_MAX_AGE_SECONDS}`)
-    expect(h.reads).toBe(0)
+    expect(h.reads).toBe(1)
   })
 
   it("is in the uncached answer to a settings read that failed or threw", async () => {
@@ -339,7 +343,7 @@ describe("customStyle: which engines take the style in the person's own words", 
     setPluginSupports({ castSwap: { ...CS, customStyle: true } })
     h.style = { "nodaro-prism": "flex" }
     const res = await app.inject({ method: "GET", url: URL })
-    expect(res.json()).toEqual({ ...USER, customStyle: CUSTOM_STYLE })
+    expect(res.json()).toEqual({ ...WITH_DEFAULTS, customStyle: CUSTOM_STYLE })
     expect(res.headers["cache-control"]).toBe(`public, max-age=${STYLE_CHOICE_MAX_AGE_SECONDS}`)
     expect(h.reads).toBe(1)
   })
@@ -383,7 +387,7 @@ describe("planRoles: whether roles can be planned from the prompt", () => {
     setPluginSupports({ castSwap: CS })
     h.reads = 0
     expect(await read()).toBe(false)
-    expect(h.reads).toBe(0)
+    expect(h.reads).toBe(1)
   })
 
   it("answers the deployment's default while no choice is saved: on for Nodaro's own, off under a white-label profile", async () => {
@@ -411,7 +415,7 @@ describe("planRoles: whether roles can be planned from the prompt", () => {
   it("is one boolean, not a map by engine, and leaves the other answers as they were", async () => {
     setPluginSupports({ castSwap: { ...CS, planRoles: true } })
     const res = await app.inject({ method: "GET", url: URL })
-    expect(res.json()).toEqual({ ...USER, planRoles: true })
+    expect(res.json()).toEqual({ ...WITH_DEFAULTS, planRoles: true })
     expect(res.headers["cache-control"]).toBe(`public, max-age=${STYLE_CHOICE_MAX_AGE_SECONDS}`)
   })
 
@@ -444,7 +448,7 @@ describe("previz: whether a run may state a 3D previz clip", () => {
     setPluginSupports({ castSwap: CS })
     h.reads = 0
     expect(await read()).toBe(false)
-    expect(h.reads).toBe(0)
+    expect(h.reads).toBe(1)
   })
 
   it("answers the deployment's default while no choice is saved: on for Nodaro's own, off under a white-label profile", async () => {
@@ -474,7 +478,7 @@ describe("previz: whether a run may state a 3D previz clip", () => {
   it("is one boolean, not a map by engine, and leaves the other answers as they were", async () => {
     setPluginSupports({ castSwap: { ...CS, previz: true } })
     const res = await app.inject({ method: "GET", url: URL })
-    expect(res.json()).toEqual({ ...USER, previz: true })
+    expect(res.json()).toEqual({ ...WITH_DEFAULTS, previz: true })
     expect(res.headers["cache-control"]).toBe(`public, max-age=${STYLE_CHOICE_MAX_AGE_SECONDS}`)
   })
 
@@ -498,14 +502,14 @@ describe("planRolesPreviz: whether a 3D previz clip's roles can be planned", () 
   it("is true only while the engine declares it and both planRoles and previz are answered true", async () => {
     setPluginSupports({ castSwap: { ...BOTH, planRolesPreviz: true } })
     const res = await get()
-    expect(res.json()).toEqual({ ...USER, planRoles: true, previz: true, planRolesPreviz: true })
+    expect(res.json()).toEqual({ ...WITH_DEFAULTS, planRoles: true, previz: true, planRolesPreviz: true })
     expect(res.headers["cache-control"]).toBe(`public, max-age=${STYLE_CHOICE_MAX_AGE_SECONDS}`)
     // Either switch off: the plan route, or the run, would refuse it.
     h.planRoles = { enabled: false }
-    expect((await get()).json()).toEqual({ ...USER, previz: true })
+    expect((await get()).json()).toEqual({ ...WITH_DEFAULTS, previz: true })
     h.planRoles = null
     h.previz = { enabled: false }
-    expect((await get()).json()).toEqual({ ...USER, planRoles: true })
+    expect((await get()).json()).toEqual({ ...WITH_DEFAULTS, planRoles: true })
     h.previz = null
     h.planRolesByDefault = false
     expect((await get()).json().planRolesPreviz).toBe(false)
@@ -523,7 +527,7 @@ describe("planRolesPreviz: whether a 3D previz clip's roles can be planned", () 
     }
     // An engine from before it: the answers it had, and false.
     setPluginSupports({ castSwap: BOTH })
-    expect((await get()).json()).toEqual({ ...USER, planRoles: true, previz: true })
+    expect((await get()).json()).toEqual({ ...WITH_DEFAULTS, planRoles: true, previz: true })
     // No engine at all.
     _resetPluginSupportsForTests()
     expect((await get()).json()).toEqual(USER)
@@ -551,9 +555,9 @@ describe("roleFace: whether a person role may keep its own face (the Face chip)"
     setPluginSupports({ castSwap: { ...CS, roleFace: true } })
     h.reads = 0
     const res = await get()
-    expect(res.json()).toEqual({ ...USER, roleFace: true, flash: NO_FLASH })
+    expect(res.json()).toEqual({ ...WITH_DEFAULTS, roleFace: true, flash: NO_FLASH })
     expect(res.headers["cache-control"]).toBe(`public, max-age=${STYLE_CHOICE_MAX_AGE_SECONDS}`)
-    expect(h.reads).toBe(0)
+    expect(h.reads).toBe(1)
   })
 
   it("is in the answer of a failed settings read too", async () => {
@@ -616,11 +620,11 @@ describe("the upscale choice's fields: answered no more", () => {
     setPluginSupports({ castSwap: { ...CS, upscaleChoice: true, preciseUpscale: true, upscaleNext: NEXT } } as never)
     h.reads = 0
     const res = await get()
-    expect(res.json()).toEqual(USER)
+    expect(res.json()).toEqual(WITH_DEFAULTS)
     expect(res.json()).not.toHaveProperty("upscaleChoice")
     expect(res.json()).not.toHaveProperty("upscaleTo")
     expect(res.headers["cache-control"]).toBe(`public, max-age=${STYLE_CHOICE_MAX_AGE_SECONDS}`)
-    expect(h.reads).toBe(0)
+    expect(h.reads).toBe(1)
   })
 
   it("nor in an answer that read the settings, or one whose read failed", async () => {
@@ -670,7 +674,7 @@ describe("resolutions: the sizes each engine choice delivers here, less the step
     setPluginSupports({ castSwap: TAKES } as never)
     h.preciseUpscale = { "480p": "off", "720p": "1080p", "1080p": "off", flash: { "480p": "1080p", "720p": "off" } }
     expect((await get()).json()).toEqual({
-      ...USER,
+      ...WITH_DEFAULTS,
       resolutions: {
         // 720p stays (the engine makes it); 4K goes (no step delivers it); 480p is not offered (a step is).
         "nodaro-prism": ["720p", "1080p"],
@@ -727,7 +731,7 @@ describe("resolutions: the sizes each engine choice delivers here, less the step
     h.reads = 0
     const res = await get()
     expect(res.json().resolutions).toEqual(MADE)
-    expect(h.reads).toBe(0)
+    expect(h.reads).toBe(1)
     setPluginSupports({
       castSwap: {
         ...CS,
@@ -756,13 +760,13 @@ describe("portion and shortClips: a part of the clip and 2-second clips, as the 
     setPluginSupports({ castSwap: { ...CS, portion: true } } as never)
     h.reads = 0
     const res = await get()
-    expect(res.json()).toEqual({ ...USER, portion: true })
+    expect(res.json()).toEqual({ ...WITH_DEFAULTS, portion: true })
     expect(res.headers["cache-control"]).toBe(`public, max-age=${STYLE_CHOICE_MAX_AGE_SECONDS}`)
-    expect(h.reads).toBe(0)
+    expect(h.reads).toBe(1)
     setPluginSupports({ castSwap: { ...CS, shortClips: true } } as never)
-    expect((await get()).json()).toEqual({ ...USER, shortClips: true })
+    expect((await get()).json()).toEqual({ ...WITH_DEFAULTS, shortClips: true })
     setPluginSupports({ castSwap: { ...CS, portion: true, shortClips: true } } as never)
-    expect((await get()).json()).toEqual({ ...USER, portion: true, shortClips: true })
+    expect((await get()).json()).toEqual({ ...WITH_DEFAULTS, portion: true, shortClips: true })
     _resetPluginSupportsForTests()
     expect((await get()).json()).toEqual(USER)
   })
@@ -777,7 +781,7 @@ describe("portion and shortClips: a part of the clip and 2-second clips, as the 
       expect(res.headers["cache-control"]).toBe("no-store")
     }
     Object.assign(h, { failed: false, throws: false })
-    expect((await get()).json()).toEqual({ ...USER, previz: true, portion: true, shortClips: true })
+    expect((await get()).json()).toEqual({ ...WITH_DEFAULTS, previz: true, portion: true, shortClips: true })
   })
 })
 
@@ -789,9 +793,9 @@ describe("motionRoute: whether a typed motion change is priced its own way, as t
       setPluginSupports({ castSwap: { ...CS, motionRoute: { live } } } as never)
       h.reads = 0
       const res = await get()
-      expect(res.json()).toEqual({ ...USER, motionRoute: { live } })
+      expect(res.json()).toEqual({ ...WITH_DEFAULTS, motionRoute: { live } })
       expect(res.headers["cache-control"]).toBe(`public, max-age=${STYLE_CHOICE_MAX_AGE_SECONDS}`)
-      expect(h.reads).toBe(0)
+      expect(h.reads).toBe(1)
     }
   })
 
@@ -801,7 +805,7 @@ describe("motionRoute: whether a typed motion change is priced its own way, as t
       setPluginSupports({ castSwap } as never)
       const answer = (await get()).json()
       expect("motionRoute" in answer, JSON.stringify(castSwap)).toBe(false)
-      expect(answer).toEqual(USER)
+      expect(answer).toEqual(WITH_DEFAULTS)
     }
     _resetPluginSupportsForTests()
     expect("motionRoute" in (await get()).json()).toBe(false)
@@ -817,7 +821,7 @@ describe("motionRoute: whether a typed motion change is priced its own way, as t
         expect(res.headers["cache-control"]).toBe("no-store")
       }
       Object.assign(h, { failed: false, throws: false })
-      expect((await get()).json()).toEqual({ ...USER, previz: true, motionRoute: { live } })
+      expect((await get()).json()).toEqual({ ...WITH_DEFAULTS, previz: true, motionRoute: { live } })
     }
   })
 
@@ -912,9 +916,9 @@ describe("longClips: a source over 30 s run in parts, as the engine declares it"
     setPluginSupports({ castSwap: { ...CS, longClips: { maxSourceSec: 120 } } } as never)
     h.reads = 0
     const res = await get()
-    expect(res.json()).toEqual({ ...USER, longClips: { maxSourceSec: 120 } })
+    expect(res.json()).toEqual({ ...WITH_DEFAULTS, longClips: { maxSourceSec: 120 } })
     expect(res.headers["cache-control"]).toBe(`public, max-age=${STYLE_CHOICE_MAX_AGE_SECONDS}`)
-    expect(h.reads).toBe(0)
+    expect(h.reads).toBe(1)
     setPluginSupports({ castSwap: { ...CS, longClips: { maxSourceSec: 90.5, other: true } } } as never)
     expect((await get()).json().longClips).toEqual({ maxSourceSec: 90.5 })
     _resetPluginSupportsForTests()
@@ -930,7 +934,7 @@ describe("longClips: a source over 30 s run in parts, as the engine declares it"
       expect(res.headers["cache-control"]).toBe("no-store")
     }
     Object.assign(h, { failed: false, throws: false })
-    expect((await get()).json()).toEqual({ ...USER, previz: true, longClips: { maxSourceSec: 120 } })
+    expect((await get()).json()).toEqual({ ...WITH_DEFAULTS, previz: true, longClips: { maxSourceSec: 120 } })
   })
 
   it("answers a fresh record each time: a change to one answer never reaches the next", async () => {

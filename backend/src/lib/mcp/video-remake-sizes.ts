@@ -13,7 +13,7 @@
  * in the next request's tool list. Three answers:
  *
  *   delivered  the engine reads `resolution` as the size delivered: each
- *              engine choice's sizes, smallest (the default) first;
+ *              engine choice's sizes, smallest first;
  *   engine     the engine does not deliver resolutions yet: `resolution` is
  *              the size the engine makes, named from the shared catalog as
  *              before the change;
@@ -64,11 +64,11 @@ export async function resolveVideoRemakeSizes(): Promise<VideoRemakeSizesHere | 
 
 const quoted = (size: VideoRemakeDeliveredSize) => `"${size}"`
 
-/** `"720p" (default), "1080p" or "4k"`: a list's sizes, the first the default. */
-function sizesInWords(sizes: readonly VideoRemakeDeliveredSize[]): string {
+/** A list of sizes, marking the first when it is the fixed default. */
+function sizesInWords(sizes: readonly VideoRemakeDeliveredSize[], fixedDefault: boolean): string {
   const [first, ...rest] = sizes
   if (first === undefined) return ""
-  const head = `${quoted(first)} (default)`
+  const head = fixedDefault ? `${quoted(first)} (default)` : quoted(first)
   if (rest.length === 0) return `${head} only`
   const words = [head, ...rest.map(quoted)]
   return `${words.slice(0, -1).join(", ")} or ${words[words.length - 1]}`
@@ -77,29 +77,29 @@ function sizesInWords(sizes: readonly VideoRemakeDeliveredSize[]): string {
 /** Each engine choice and its sizes, choices with the same sizes named together; null when a choice has none. */
 function perChoice(
   sizesOf: (choice: VideoRemakeEngineChoice) => readonly VideoRemakeDeliveredSize[] | undefined,
-  choices: readonly VideoRemakeEngineChoice[] = ENGINE_CHOICES,
+  fixedDefault: boolean,
 ): string | null {
   const groups: { choices: VideoRemakeEngineChoice[]; sizes: readonly VideoRemakeDeliveredSize[] }[] = []
-  for (const choice of choices) {
+  for (const choice of ENGINE_CHOICES) {
     const sizes = sizesOf(choice)
     if (!sizes || sizes.length === 0) return null
     const same = groups.find((g) => g.sizes.join() === sizes.join())
     if (same) same.choices.push(choice)
     else groups.push({ choices: [choice], sizes })
   }
-  return groups.map((g) => `${g.choices.join(" and ")}: ${sizesInWords(g.sizes)}`).join("; ")
+  return groups.map((g) => `${g.choices.join(" and ")}: ${sizesInWords(g.sizes, fixedDefault)}`).join("; ")
 }
 
 const REFUSED = "A size not offered is refused (resolution_not_offered, its offered naming the sizes offered)."
 
 /** The engine's own sizes, per engine choice (an engine that does not deliver resolutions). */
-const engineSizes = () => perChoice((choice) => engineMadeSizes(choice))
+const engineSizes = () => perChoice((choice) => engineMadeSizes(choice), true)
 
 /** The `resolution` argument's description. */
 export function videoRemakeResolutionArg(here: VideoRemakeSizesHere | undefined): string {
   if (here?.kind === "delivered") {
-    const named = perChoice((choice) => here.resolutions[choice])
-    if (named) return `The size delivered: ${named}. ${REFUSED}`
+    const named = perChoice((choice) => here.resolutions[choice], false)
+    if (named) return `The size delivered: ${named}. If omitted, a configured deployment default applies; otherwise the smallest size applies. ${REFUSED}`
   }
   // An engine from before the delivered sizes: as the tool said before them, and no refusal it may not give.
   if (here?.kind === "engine") return `The size the engine makes: ${engineSizes()}; any other is refused.`
@@ -111,13 +111,12 @@ export function videoRemakeResolutionArg(here: VideoRemakeSizesHere | undefined)
  * each delivers here, the engine's own where it does not deliver resolutions, none where the settings were not read.
  */
 export function videoRemakeEnginesSizes(here: VideoRemakeSizesHere | undefined): string {
-  // Short, as this tool's other models are listed: "nodaro-prism and nodaro-pulse 720p (default)/1080p/4k".
-  const compact = (sizesOf: (choice: VideoRemakeEngineChoice) => readonly VideoRemakeDeliveredSize[] | undefined): string | null => {
+  const compact = (sizesOf: (choice: VideoRemakeEngineChoice) => readonly VideoRemakeDeliveredSize[] | undefined, fixedDefault: boolean): string | null => {
     const groups: { choices: string[]; sizes: string }[] = []
     for (const choice of NODARO_MOTION_ENGINES) {
       const sizes = sizesOf(choice)
       if (!sizes || sizes.length === 0) return null
-      const words = sizes.map((size, i) => (i === 0 ? `${size} (default)` : size)).join("/")
+      const words = sizes.map((size, i) => (i === 0 && fixedDefault ? `${size} (default)` : size)).join("/")
       const same = groups.find((g) => g.sizes === words)
       if (same) same.choices.push(choice)
       else groups.push({ choices: [choice], sizes: words })
@@ -125,10 +124,10 @@ export function videoRemakeEnginesSizes(here: VideoRemakeSizesHere | undefined):
     return groups.map((g) => `${g.choices.join(" and ")} ${g.sizes}`).join(", ")
   }
   if (here?.kind === "delivered") {
-    const named = compact((choice) => here.resolutions[choice])
-    if (named) return `delivered: ${named}`
+    const named = compact((choice) => here.resolutions[choice], false)
+    if (named) return `delivered: ${named} (deployment default if omitted)`
   }
-  if (here?.kind === "engine") return `the engine's size: ${compact((choice) => engineMadeSizes(choice))}`
+  if (here?.kind === "engine") return `the engine's size: ${compact((choice) => engineMadeSizes(choice), true)}`
   return "nodaro-prism / nodaro-pulse: the size delivered, as offered here (else resolution_not_offered)"
 }
 
@@ -141,7 +140,7 @@ export function videoRemakeResolutionSentence(here: VideoRemakeSizesHere | undef
     if (prism && prism.length > 0 && largest !== undefined) {
       return prism[0] === largest
         ? `resolution is the size delivered, ${prism[0]}`
-        : `resolution is the size delivered, ${prism[0]} by default, up to ${largest}`
+        : `resolution is the size delivered, up to ${largest} (see resolution for defaults)`
     }
   }
   if (here?.kind === "engine") return "resolution is the size the engine makes (see resolution)"

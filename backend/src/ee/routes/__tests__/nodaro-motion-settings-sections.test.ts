@@ -54,6 +54,7 @@ const SAMPLES: Readonly<Record<string, unknown>> = {
   motion: { motion: { "nodaro-prism": { promptStyle: "precise" } } },
   steps: { steps: {} },
   style: { style: { "nodaro-prism": "precise", "nodaro-pulse": "user" } },
+  defaults: { defaults: { "nodaro-prism": { style: "motion", quality: "full", resolution: "1080p" }, "nodaro-pulse": { style: "precise" } } },
   "prompt-wording": { promptWording: { "nodaro-prism": "new", "nodaro-pulse": "current" } },
   "pulse-audio": { pulseAudio: "generated" },
   "pulse-reference-audio": { pulseReferenceAudio: { "720p": { mode: "voice", semitones: 4 }, "1080p": { mode: "none" } } },

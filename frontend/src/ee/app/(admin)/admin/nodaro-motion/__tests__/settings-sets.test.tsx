@@ -83,6 +83,12 @@ beforeEach(() => {
   routes["GET /v1/admin/video-remake/face-grow"] = () => ({ body: { data: { faceGrow: null, updatedAt: null, supported: false } } })
   // The Precise upscale (precise-upscale.test.tsx): never saved, every default.
   routes["GET /v1/admin/video-remake/precise-upscale"] = () => ({ body: { data: { value: UPSCALE_DEFAULTS, stored: null, defaults: UPSCALE_DEFAULTS, updatedAt: null, supported: true } } })
+  routes["GET /v1/admin/video-remake/defaults"] = () => ({ body: { data: {
+    defaults: { "nodaro-prism": { style: "motion" }, "nodaro-pulse": { style: "precise" } },
+    engines: ENGINES,
+    resolutions: {},
+    quality: {},
+  } } })
   routes[`PUT ${BASE}/advanced`] = (init) => {
     advancedShown = JSON.parse(String(init?.body)).show
     return { body: { data: { show: advancedShown, updatedAt: "2026-11-06T10:00:00.000Z" } } }

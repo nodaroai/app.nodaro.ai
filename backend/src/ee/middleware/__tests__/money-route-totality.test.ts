@@ -73,9 +73,7 @@ const MONEY_MARKERS: ReadonlyArray<{ re: RegExp; what: string }> = [
  * to-do.
  */
 const EXCLUDED: Record<string, string> = {
-  // Nothing today. Kept as the documented escape hatch: an entry here is a
-  // conscious statement that the customer's own admins may perform this
-  // action on their own instance.
+  "PUT /v1/admin/video-remake/defaults": "Sets starting choices for Video Remake on this instance; estimates still use the published prices, and the setting cannot change prices or move credits.",
 }
 
 /**

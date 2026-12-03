@@ -129,6 +129,7 @@ import { NODARO_MOTION_PULSE_REFERENCE_AUDIO_SECTION, registerNodaroMotionPulseR
 import { NODARO_MOTION_PRISM_REFERENCE_AUDIO_SECTION, registerNodaroMotionPrismReferenceAudioRoutes } from "./admin-nodaro-motion-prism-reference-audio.js"
 import { NODARO_MOTION_STEPS_SECTION, registerNodaroMotionStepsRoutes } from "./admin-nodaro-motion-steps.js"
 import { NODARO_MOTION_STYLE_SECTION, registerNodaroMotionStyleRoutes } from "./admin-nodaro-motion-style.js"
+import { NODARO_MOTION_DEFAULTS_SECTION, registerVideoRemakeDefaultsRoutes } from "./admin-nodaro-motion-defaults.js"
 import { NODARO_MOTION_PROMPT_WORDING_SECTION, registerNodaroMotionPromptWordingRoutes } from "./admin-nodaro-motion-prompt-wording.js"
 import { NODARO_MOTION_STYLE_ONLY_SECTION, registerNodaroMotionStyleOnlyRoutes } from "./admin-nodaro-motion-style-only.js"
 import { NODARO_MOTION_PRECISE_ART_STYLE_SECTION, registerNodaroMotionPreciseArtStyleRoutes } from "./admin-nodaro-motion-precise-art-style.js"
@@ -243,6 +244,7 @@ export const NODARO_MOTION_SETTINGS_SECTIONS: readonly AnyNodaroMotionSettingsSe
   NODARO_MOTION_MOTION_SECTION,
   NODARO_MOTION_STEPS_SECTION,
   NODARO_MOTION_STYLE_SECTION,
+  NODARO_MOTION_DEFAULTS_SECTION,
   NODARO_MOTION_PULSE_AUDIO_SECTION,
   NODARO_MOTION_PULSE_REFERENCE_AUDIO_SECTION,
   NODARO_MOTION_PRISM_REFERENCE_AUDIO_SECTION,
@@ -298,6 +300,7 @@ export async function adminNodaroMotionRoutes(app: FastifyInstance) {
   registerNodaroMotionPrismReferenceAudioRoutes(app)
   registerNodaroMotionStepsRoutes(app)
   registerNodaroMotionStyleRoutes(app)
+  registerVideoRemakeDefaultsRoutes(app)
   registerNodaroMotionPromptWordingRoutes(app)
   registerNodaroMotionStyleOnlyRoutes(app)
   registerNodaroMotionPreciseArtStyleRoutes(app)

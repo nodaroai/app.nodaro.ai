@@ -6572,12 +6572,19 @@ SDK's `estimate()` answers the current id). Each
 engine's own limits apply (Pulse takes fewer images per run than the 30 Prism
 allows), and the route refuses what it cannot run.
 
+**Run defaults.** Admin → Video Remake → Run defaults sets the starting style,
+quality, and resolution for Prism and Pulse. `GET /v1/video-remake/style-choice`
+returns them in `defaults` by engine ID. Direct runs and estimates, including
+SDK and MCP calls, use these defaults for omitted fields. Prism starts in Flex
+(`"motion"`); Pulse starts in Precise. Quality defaults apply only at sizes
+where both Quality modes are offered. Pass a field explicitly to choose a
+different value, subject to the existing forced-style rules.
+
 **The size delivered.** `resolution` is the size you receive. Nodaro Prism
-and Nodaro Pulse deliver `"720p"` (the default), `"1080p"` or `"4k"`
+and Nodaro Pulse deliver `"720p"` (the usual fallback), `"1080p"` or `"4k"`
 (lower-case); their Flash choices `"720p"` (the default) or `"1080p"`. A
 deployment may offer fewer: `GET /v1/video-remake/style-choice` answers
-`resolutions`, per engine choice the sizes it offers there, smallest (the
-default) first:
+`resolutions`, per engine choice the sizes it offers there, smallest first:
 
 ```json
 {
@@ -6812,13 +6819,13 @@ same way as the engines (see the Video to Video node page). The job
 records the choice in `input_data.engine`, and a completed job's output in its
 `engine`.
 
-**Style.** `style` says how the run follows the clip: `"precise"` (the
-default when `style` is left out) follows the clip exactly; `"motion"` follows
+**Style.** `style` says how the run follows the clip: `"precise"` follows the
+clip exactly; `"motion"` follows
 the clip's movement and takes the looks of the people, pets and products from
 your images, more freely than Precise. Both keep the clip's sound and length.
 Motion may cost a different amount than Precise: the estimate (sent with the
 same `style`) shows the exact price. The job records the `style` sent in
-`input_data.style` (absent when it was left out, which is Precise). A trend
+`input_data.style` (older runs may omit it for Precise). A trend
 run ignores it: the trend decides.
 
 **A forced style.** Nodaro may fix the style of an engine for everyone as

@@ -2444,6 +2444,8 @@ previews(params?: { locale?: string }): Promise<VideoRemakePreview[]> // GET /v1
 sideBySide(jobId: string): Promise<VideoRemakeSideBySide> // POST /v1/video-remake/:jobId/side-by-side, free; "making" | "waiting" until "ready" { url, … }
 ```
 
+`styleChoice().defaults` lists the starting `style`, `quality`, and `resolution` for Prism and Pulse. `run()` and `estimate()` use the server defaults for fields you omit. Set the fields explicitly to pin a request to those choices.
+
 `sideBySide`: each half is the result's size up to a 1080p picture's pixels (1920 × 1080, or 1080 × 1920 for a tall run); a larger result, such as a 4K one, is scaled down to that, its shape kept, and `width` / `height` are the file's. A developer app's token needs `jobs:read` and a `:write` or `:execute` scope (403 `insufficient_scope`); a signed-in session or personal API token is not scoped. A trend run has none for its runner (409 `side_by_side_unavailable`, `reason: "trend_run"`).
 
 ```ts
@@ -2469,7 +2471,7 @@ interface VideoRemakeParams {
   portionStart?: number            // a part of the clip: where it starts, seconds ≥ 0, with portionSec; where styleChoice() answers portion
   portionSec?: number              // the part's length in seconds (see A part of the clip below)
   engine?: VideoRemakeEngineChoice    // "nodaro-prism" (default) | "nodaro-pulse", or where offered "nodaro-prism-flash" | "nodaro-pulse-flash" (see below)
-  style?: VideoRemakeStyle            // "precise" (default) | "motion" (see below)
+  style?: VideoRemakeStyle            // "precise" | "motion"; omitted uses the deployment default
   direction?: { style: string }    // an art style, a `style` picker id, nodaro-prism only: Flex (see Style only), or Precise where styleChoice() says so
            | { customStyle: string } // or the style in your own words, ≤ 600 characters, where styleChoice() answers customStyle (see A custom style)
   motionLength?: "cut-end" | "cut-start" // VideoRemakeMotionLength, nodaro-pulse only; default "cut-end"
@@ -2585,7 +2587,7 @@ video then fails. It adds about a minute, and falls back to your own pictures
 for a role it could not prepare. Locations are not prepared.
 Pass `prepareReferences: false` to use your images as they are.
 
-**Style** (`style`, `VideoRemakeStyle`): `"precise"`, the default, follows the
+**Style** (`style`, `VideoRemakeStyle`): `"precise"` follows the
 clip exactly; `"motion"` follows the clip's movement and takes the looks from
 your images, more freely than Precise. Motion may cost a different amount than
 Precise: `estimate()` with the same `style` shows the exact price. The job

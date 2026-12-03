@@ -1,0 +1,71 @@
+import { NODARO_MOTION_ENGINES, NODARO_MOTION_ENGINE_NAMES } from "@nodaro/shared/models"
+import type { FastifyInstance } from "fastify"
+import { z } from "zod"
+import { getAppSettings, invalidateSettingsCache } from "../../lib/app-settings.js"
+import { sendInternalError } from "../../lib/http-errors.js"
+import { getPluginSupports } from "../../lib/private-plugins/supports-registry.js"
+import { supabase } from "../../lib/supabase.js"
+import { parseVideoRemakeDefaults, VIDEO_REMAKE_DEFAULTS_KEY, videoRemakeDefaultsOf, videoRemakeDefaultsSchema } from "../../lib/video-remake-defaults.js"
+import { deliveredResolutionsOffered } from "../../lib/video-remake-delivered-resolution.js"
+import { qualityOffered } from "../../lib/video-remake-quality.js"
+import { enginePreciseUpscale } from "../../lib/video-remake-upscale-choice.js"
+import { formatZodError } from "../../lib/zod-error.js"
+import { defineNodaroMotionSettingsSection } from "../lib/nodaro-motion-settings-section.js"
+import { requireAdmin } from "../middleware/require-admin.js"
+import { audit } from "./admin-trends-lifecycle.js"
+
+const AUDIT_TARGET = "00000000-0000-4000-8000-00000000a11a"
+
+async function readStored() {
+  const { data, error } = await supabase.from("app_settings").select("value").eq("key", VIDEO_REMAKE_DEFAULTS_KEY).maybeSingle()
+  if (error) throw new Error(error.message)
+  return data ? parseVideoRemakeDefaults(data.value) : null
+}
+
+export const NODARO_MOTION_DEFAULTS_SECTION = defineNodaroMotionSettingsSection({
+  key: "defaults",
+  path: "/v1/admin/video-remake/defaults",
+  label: "Run defaults",
+  body: z.strictObject({ defaults: videoRemakeDefaultsSchema }),
+  prepare: (body) => ({ value: { defaults: videoRemakeDefaultsOf(body.defaults) } }),
+  readLive: async () => ({ defaults: videoRemakeDefaultsOf(await readStored()) }),
+})
+
+async function view() {
+  const [stored, settings] = await Promise.all([readStored(), getAppSettings()])
+  const cs = getPluginSupports().castSwap
+  const precise = enginePreciseUpscale(settings.nodaro_motion_precise_upscale, cs)
+  return {
+    defaults: videoRemakeDefaultsOf(stored),
+    engines: NODARO_MOTION_ENGINES.map((id) => ({ id, name: NODARO_MOTION_ENGINE_NAMES[id] })),
+    resolutions: deliveredResolutionsOffered(cs, precise),
+    quality: qualityOffered(cs, precise),
+  }
+}
+
+export function registerVideoRemakeDefaultsRoutes(app: FastifyInstance): void {
+  app.get("/v1/admin/video-remake/defaults", { preHandler: requireAdmin }, async (req, reply) => {
+    try {
+      return { data: await view() }
+    } catch (err) {
+      return sendInternalError(reply, req, err, "Failed to read Video Remake defaults")
+    }
+  })
+  app.put("/v1/admin/video-remake/defaults", { preHandler: requireAdmin }, async (req, reply) => {
+    const parsed = NODARO_MOTION_DEFAULTS_SECTION.body.safeParse(req.body)
+    if (!parsed.success) return reply.status(400).send({ error: { code: "validation_error", ...formatZodError(parsed.error) } })
+    try {
+      const before = await readStored()
+      const defaults = videoRemakeDefaultsOf(parsed.data.defaults)
+      const { error } = await supabase.from("app_settings").upsert({
+        key: VIDEO_REMAKE_DEFAULTS_KEY, value: defaults, updated_at: new Date().toISOString(), updated_by: req.userId!,
+      }, { onConflict: "key" })
+      if (error) throw new Error(error.message)
+      invalidateSettingsCache()
+      await audit(req, "update_video_remake_defaults", "app_setting", AUDIT_TARGET, { key: VIDEO_REMAKE_DEFAULTS_KEY, before, after: defaults })
+      return { data: await view() }
+    } catch (err) {
+      return sendInternalError(reply, req, err, "Failed to save Video Remake defaults")
+    }
+  })
+}

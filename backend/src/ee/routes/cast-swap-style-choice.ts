@@ -207,14 +207,13 @@ import { previzOfferedByDefault } from "../../lib/nodaro-motion-previz-default.j
 import { getPluginSupports } from "../../lib/private-plugins/supports-registry.js"
 import { engineTakesRoleFace } from "../../lib/cast-swap-role-face.js"
 import { flashOfferedEngines } from "../../lib/video-remake-flash.js"
-import { engineTakesFlashChoices } from "../../lib/nodaro-motion-flash-offer.js"
 import { enginePreciseUpscale } from "../../lib/video-remake-upscale-choice.js"
 import { engineLongClips, engineTakesPortion, engineTakesShortClips } from "../../lib/video-remake-portion.js"
 import { engineMotionRoute, type VideoRemakeMotionRouteLive } from "../../lib/video-remake-motion-route.js"
 import { qualityOffered, type VideoRemakeQualityOffered } from "../../lib/video-remake-quality.js"
+import { offeredVideoRemakeDefaults, type VideoRemakeDefaults } from "../../lib/video-remake-defaults.js"
 import {
   deliveredResolutionsOffered,
-  deliveredResolutionsReadSettings,
   type VideoRemakeResolutions,
 } from "../../lib/video-remake-delivered-resolution.js"
 
@@ -269,6 +268,7 @@ function answer(
   clipLength: { portion: boolean; shortClips: boolean; longClips: { maxSourceSec: number } | null },
   /** Whether a typed motion change is priced its own way here (`castSwap.motionRoute`); null: the engine does not say, and neither does the answer. */
   motionRoute: VideoRemakeMotionRouteLive | null,
+  defaults?: VideoRemakeDefaults,
 ) {
   return {
     engines: withPreviousEngineIds(engines),
@@ -283,6 +283,7 @@ function answer(
     flash: withPreviousEngineIds(flash),
     resolutions,
     quality,
+    ...(defaults ? { defaults } : {}),
     portion: clipLength.portion,
     shortClips: clipLength.shortClips,
     // A fresh record in every answer: a caller's change to one never reaches the next.
@@ -308,15 +309,12 @@ const styleChoiceHandler: RouteHandlerMethod = async (req, reply) => {
   const takesPlanRoles = engineTakesPlanRoles(castSwap)
   const takesPreviz = engineTakesPreviz(castSwap)
   const roleFace = engineTakesRoleFace(castSwap)
-  const takesResolutions = deliveredResolutionsReadSettings(castSwap)
   const clipLength = { portion: engineTakesPortion(castSwap), shortClips: engineTakesShortClips(castSwap), longClips: engineLongClips(castSwap) }
   const motionRoute = engineMotionRoute(castSwap)
   // What the answer says without the settings: people choose the style, no custom style, no roles planned from the prompt, no 3D previz clip.
   const withoutSettings = () =>
     answer(styleChoices(null), { styleOnly, preciseArtStyle, preciseArtStyleAlone, customStyle: customStyleEngines(false) }, false, false, roleFace, false, flashOfferedEngines(null, castSwap), deliveredResolutionsOffered(castSwap, null), qualityOffered(castSwap, null), clipLength, motionRoute)
-  // Nothing of the answer reads the settings for this engine: it enforces no Style choice, takes no custom style, plans no roles, takes no 3D previz clip,
-  // no Flash choice, and offers no delivered size stepped up on a Prism-family engine (Pulse's needs no row).
-  if (!takesStyleChoice && !takesCustomStyle && !takesPlanRoles && !takesPreviz && !engineTakesFlashChoices(castSwap) && !takesResolutions) {
+  if (!castSwap) {
     return reply.header("Cache-Control", `public, max-age=${STYLE_CHOICE_MAX_AGE_SECONDS}`).send(withoutSettings())
   }
   let settings: Awaited<ReturnType<typeof getAppSettings>> | null = null
@@ -329,6 +327,8 @@ const styleChoiceHandler: RouteHandlerMethod = async (req, reply) => {
     return reply.header("Cache-Control", "no-store").send(withoutSettings())
   }
   const precise = enginePreciseUpscale(settings.nodaro_motion_precise_upscale, castSwap)
+  const resolutions = deliveredResolutionsOffered(castSwap, precise)
+  const quality = qualityOffered(castSwap, precise)
   return reply.header("Cache-Control", `public, max-age=${STYLE_CHOICE_MAX_AGE_SECONDS}`).send(
     answer(
       styleChoices(takesStyleChoice ? settings.nodaro_motion_style : null),
@@ -343,10 +343,11 @@ const styleChoiceHandler: RouteHandlerMethod = async (req, reply) => {
       roleFace,
       engineTakesPlanRolesPreviz(castSwap),
       flashOfferedEngines(settings, castSwap),
-      deliveredResolutionsOffered(castSwap, precise),
-      qualityOffered(castSwap, precise),
+      resolutions,
+      quality,
       clipLength,
       motionRoute,
+      offeredVideoRemakeDefaults(settings.video_remake_defaults, resolutions, quality),
     ),
   )
 }

@@ -31,9 +31,10 @@ import {
 import type { PluginSupports } from "./private-plugins/types.js"
 import { getPluginSupports } from "./private-plugins/supports-registry.js"
 import { upscaleStepOffered } from "./video-remake-upscale-choice.js"
+import { VIDEO_REMAKE_DELIVERED_SIZES } from "./video-remake-values.js"
 
 /** A size a run is delivered at ("4k" lower-case, as the request spells it). */
-export const VIDEO_REMAKE_DELIVERED_SIZES = ["480p", "720p", "1080p", "4k"] as const
+export { VIDEO_REMAKE_DELIVERED_SIZES }
 export type VideoRemakeDeliveredSize = (typeof VIDEO_REMAKE_DELIVERED_SIZES)[number]
 
 /** A size the engine makes a run at, the one a delivered size may be stepped up from. */
