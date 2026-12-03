@@ -1,5 +1,15 @@
 # @nodaro/prompts
 
+## 1.63.2
+
+### Patch Changes
+
+- 730aa81: Video Remake, Full Quality and trends: doc comments and the `nodaro trends run --example` help now state only the contract — the fields, values, refusals, prices and outcomes a caller sees. No type, export or value changed.
+- Updated dependencies [062f986]
+- Updated dependencies [295fe1d]
+- Updated dependencies [730aa81]
+  - @nodaro/shared@3.80.0
+
 ## 1.63.1
 
 ### Patch Changes
