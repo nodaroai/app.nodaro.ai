@@ -16,6 +16,7 @@ import {
 import {
   getPickerCatalog,
 } from "@nodaro/prompts/picker-catalogs"
+import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 
 /** Node types whose skill doc carries the per-provider prompting doctrine. */
 export const PROVIDER_PROMPTING_NODE_TYPES = new Set([
@@ -27,9 +28,19 @@ export const PROVIDER_PROMPTING_NODE_TYPES = new Set([
 /** Node types whose skill doc carries the image reference-token doctrine. */
 export const IMAGE_PROMPTING_NODE_TYPES = new Set(["generate-image"])
 
+/**
+ * The doctrines the node skills carry: one per model family the docs show. A
+ * doctrine whose every model the catalog hides from the docs (`docsHidden`: its
+ * provider cannot serve it now) is left out with them, and comes back with them.
+ */
+export function shownProviderPromptDoctrines(): typeof PROVIDER_PROMPT_DOCTRINES {
+  return PROVIDER_PROMPT_DOCTRINES.filter((d) => d.providers.some((id) => !MODEL_CATALOG[id]?.docsHidden))
+}
+
 export function renderProviderPromptingBlock(): string {
-  if (PROVIDER_PROMPT_DOCTRINES.length === 0) return ""
-  const sections = PROVIDER_PROMPT_DOCTRINES.map(
+  const doctrines = shownProviderPromptDoctrines()
+  if (doctrines.length === 0) return ""
+  const sections = doctrines.map(
     (d) => `### ${d.heading}\n\n${d.doctrine}`,
   ).join("\n\n")
   return [

@@ -148,7 +148,7 @@ A single-node run, a run inside a workflow or a published app, and MCP or SDK ca
 - a render's output (Apply EDL, a [Tighten Episode](./tighten-episode.md#steps-after-the-node)'s episode): the render's estimated length, rounded up to whole minutes;
 - the output of a step that keeps its input's length (Add Captions, Resize Video, Fade Video, Face Swap, Video Upscale, …): its input's length, read by these same rules;
 - a list of clips on one wire (a Bundle, such as UGC Finish's finished clips): each clip at its own length. The estimate before the run counts every clip such a wire brings: after a node that runs once per item (a List into a Trim on Each, then a Bundle into Combine Videos), one clip per item, each with its input adder;
-- when nothing can say how long a video will be (a Library video whose length was not recorded, a VEO or Runway extension, a video link): an **8-second stand-in**. That is a minimum: the run is charged the length it measures.
+- when nothing can say how long a video will be (a Library video whose length was not recorded, a VEO extension, a video link): an **8-second stand-in**. That is a minimum: the run is charged the length it measures.
 
 Frame trims a request leaves out are the join's defaults (1 at the start, 2 at the end), and are charged as cut. **Smart cut** finds each join's trims during the render, so a run with it on is priced at the fixed Trim Start / Trim End Frames values; the render's re-measure checks the clips' lengths, not the trims, so it does not settle that difference.
 

@@ -4656,7 +4656,7 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 > ones with dedicated typed params.
 
 `video-to-video` takes `VideoToVideoParams`: `videoUrl` (required), `prompt`,
-`provider` (`wan`, `wan-flash`, `wan-videoedit`, `luma-modify`, `runway-aleph`,
+`provider` (`wan`, `wan-flash`, `wan-videoedit`, `luma-modify`,
 `happyhorse-edit` or a Seedance edit model, `seedance-2-5` or `seedance-2-5-flash`), `duration`
 (`"5"` | `"10"`), `resolution`, `audio`, `multiShots`, `aspectRatio`, `seed`,
 `referenceImageUrl`, `negativePrompt`, `videoEditDuration`, `audioSetting`,

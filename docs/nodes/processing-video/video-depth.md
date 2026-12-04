@@ -67,7 +67,7 @@ Before a run, the node's price, its Run button and the workflow's estimate (in t
 - **An uploaded clip**, or one added from your own uploads in the Library, is read at the length measured when it was uploaded; an upload with no length recorded is read from the file itself (the editor reads the clip, the server's estimates probe the file, unless the app's user replaces that upload).
 - A length the upstream node only stores (an earlier result of a node that runs again, the seconds an extension adds) is never read.
 
-Until the length is known — nothing connected, a VEO or Runway extension, a video link, the clip not read yet, or a clip that cannot be read — the node and the estimates show the provider's highest price (5 minutes on Video Depth Anything, 80 seconds on Depth Anything per frame), the most a run can cost; the run itself is always charged the measured clip's price.
+Until the length is known — nothing connected, a VEO extension, a video link, the clip not read yet, or a clip that cannot be read — the node and the estimates show the provider's highest price (5 minutes on Video Depth Anything, 80 seconds on Depth Anything per frame), the most a run can cost; the run itself is always charged the measured clip's price.
 
 ## Tips
 

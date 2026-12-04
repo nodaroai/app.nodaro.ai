@@ -5,7 +5,11 @@ import {
   renderMcpCallBlock,
   renderExampleBlock,
   renderWorkflowEditorCatalog,
+  renderProviderPromptingBlock,
+  shownProviderPromptDoctrines,
 } from "../../../scripts/lib/gen-skills/render-skill.js"
+import { PROVIDER_PROMPT_DOCTRINES } from "@nodaro/prompts/doctrine"
+import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 import type {
   NodeDef,
   InterfaceShape,
@@ -152,5 +156,24 @@ describe("renderWorkflowEditorCatalog", () => {
     expect(lines[0]).toContain("generate-image")
     expect(lines[1]).toContain("list")
     expect(lines[2]).toContain("text-prompt")
+  })
+})
+
+describe("renderProviderPromptingBlock", () => {
+  const hidden = (id: string): boolean => MODEL_CATALOG[id]?.docsHidden === true
+
+  it("leaves out a doctrine whose every model the docs hide, and keeps every other", () => {
+    const block = renderProviderPromptingBlock()
+    for (const d of PROVIDER_PROMPT_DOCTRINES) {
+      if (d.providers.every(hidden)) expect(block, d.heading).not.toContain(`### ${d.heading}`)
+      else expect(block, d.heading).toContain(`### ${d.heading}`)
+    }
+  })
+
+  it("leaves out the Runway doctrine while the Runway models are hidden from the docs", () => {
+    const runway = PROVIDER_PROMPT_DOCTRINES.find((d) => d.providers.includes("runway-kie"))!
+    expect(runway.providers.every(hidden)).toBe(true)
+    expect(shownProviderPromptDoctrines()).not.toContain(runway)
+    expect(renderProviderPromptingBlock()).not.toMatch(/runway/i)
   })
 })

@@ -81,7 +81,7 @@ A single-node run, a run inside a workflow or a published app, and MCP or SDK ca
 - an uploaded clip, or one added from your own uploads in the Library: the length measured when it was uploaded;
 - a render's output (Apply EDL, a [Tighten Episode](./tighten-episode.md#steps-after-the-node)'s episode): the render's estimated length, rounded up to whole minutes;
 - the output of a step that keeps its input's length (Add Captions, Resize Video, Fade Video, Face Swap, Video Upscale, …): its input's length, read by these same rules;
-- when nothing can say how long a video will be (a Library video whose length was not recorded, a VEO or Runway extension, a video link): an **8-second stand-in**. That is a minimum: the run is charged the length it measures.
+- when nothing can say how long a video will be (a Library video whose length was not recorded, a VEO extension, a video link): an **8-second stand-in**. That is a minimum: the run is charged the length it measures.
 
 A **frames** cut is quoted at the frame rate the graph knows for the clip: the `fps` an upload declares (as a workflow written through the API can carry it), kept through a Trim, a Loop, or a Combine Videos whose clips share one rate. With no known rate — a clip another node makes in the run, an upload that declares none — the quote takes no frames off: the uncut clip, a bound, since the run is charged at the rate it measures. So 60 frames off the end of a 12-second upload declared at 24 fps is quoted at 22 credits<!-- credits: trim-video@2 -->, at 60 fps at 33<!-- credits: trim-video@3 -->, and with no declared rate at 33<!-- credits: trim-video@3 --> (11.85 seconds, nothing taken off).
 

@@ -544,8 +544,9 @@ describe("extend_video verb", () => {
     const tool = (await listTools(server)).find((t) => t.name === "extend_video")!
     const schema = tool.inputSchema as { required?: string[]; properties: Record<string, { enum?: unknown[]; minimum?: number; maximum?: number }> }
     const properties = schema.properties
-    // Every Extend Video provider but LTX 2.3 Pro, which this tool does not offer; still a required argument.
-    expect(properties.model.enum).toEqual(["veo-extend", "runway-extend", "seedance-2-5-extend", "seedance-2-5-flash-extend", "seedance-2-0-extend", "kling-4-extend", "gemini-omni-flash-1-2-extend", "pixverse-v6-extend", "grok-extend"])
+    // Every Extend Video provider but LTX 2.3 Pro, which this tool does not offer, and Runway Extend, which the
+    // catalog hides from the docs (`docsHidden`); still a required argument.
+    expect(properties.model.enum).toEqual(["veo-extend", "seedance-2-5-extend", "seedance-2-5-flash-extend", "seedance-2-0-extend", "kling-4-extend", "gemini-omni-flash-1-2-extend", "pixverse-v6-extend", "grok-extend"])
     expect(schema.required).toEqual(expect.arrayContaining(["prompt", "model"]))
     // The retired id is accepted, never offered or named.
     expect(JSON.stringify(tool)).not.toContain("seedance-2-extend")
@@ -676,7 +677,27 @@ describe("extend_video verb", () => {
     expect(received.body).toBeUndefined()
   })
 
-  it("VEO and Runway are sent no length (they add their own)", async () => {
+  it("a model the catalog hides from the docs is neither offered nor named, and its lever is gone", async () => {
+    const server = buildServer()
+    registerVerbs({ server, session: executeSession(), fastify: Fastify() })
+    const tools = await listTools(server)
+    const extend = JSON.stringify(tools.find((t) => t.name === "extend_video"))
+    const modify = JSON.stringify(tools.find((t) => t.name === "modify_video"))
+    expect(extend).not.toContain("runway")
+    expect(modify).not.toContain("runway")
+    expect(modify).not.toContain("Runway")
+  })
+
+  it("a call naming a model the catalog hides from the docs is refused, and sends nothing", async () => {
+    const { fastify, received } = stubRoute("POST", "/v1/extend-video", { jobId: "j-ex" })
+    const server = buildServer()
+    registerVerbs({ server, session: executeSession(), fastify })
+    const result = await callTool(server, "extend_video", { prompt: "more", model: "runway-extend", task_id: "k-1" })
+    expect(result.isError).toBe(true)
+    expect(received.body).toBeUndefined()
+  })
+
+  it("VEO is sent no length (it adds its own)", async () => {
     const { fastify, received } = stubRoute("POST", "/v1/extend-video", { jobId: "j-ex" })
     const server = buildServer()
     registerVerbs({ server, session: executeSession(), fastify })
@@ -2682,12 +2703,15 @@ describe("audit follow-ups — descriptions tell the truth", () => {
     for (const id of LIP_SYNC_PROVIDERS) expect(desc, id).toContain(id)
   })
 
-  it("modify_video's model parameter lists every VIDEO_TO_VIDEO_PROVIDERS id (A-14)", async () => {
+  it("modify_video's model parameter lists every VIDEO_TO_VIDEO_PROVIDERS id the docs show, and no hidden one (A-14)", async () => {
     const server = buildServer()
     registerVerbs({ server, session: executeSession(), fastify: Fastify() })
     const tool = (await listTools(server)).find((t) => t.name === "modify_video")
     const desc = ((tool?.inputSchema as { properties?: Record<string, { description?: string }> }).properties?.model?.description) ?? ""
-    for (const id of VIDEO_TO_VIDEO_PROVIDERS) expect(desc, id).toContain(id)
+    for (const id of VIDEO_TO_VIDEO_PROVIDERS) {
+      if (MODEL_CATALOG[id]?.docsHidden) expect(desc, id).not.toContain(id)
+      else expect(desc, id).toContain(id)
+    }
   })
 
   it("modify_image's model parameter no longer sends identity edits to flux-kontext (C-5 #3)", async () => {

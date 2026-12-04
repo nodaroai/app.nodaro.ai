@@ -123,6 +123,8 @@ const videoAuditPricingHint = onceInCredits(() => [true, false]
  */
 const EXTEND_SOURCE_INPUT: Readonly<Record<ExtendVideoProvider, "task" | "url" | null>> = {
   "veo-extend": "task",
+  // Hidden with the other Runway models (`docsHidden`), so EXTEND_MODELS leaves it out; its
+  // 720p / 1080p lever (`runway_resolution`) left the tool with it.
   "runway-extend": "task",
   // LTX 2.3 Pro Extend (prepend or append, its `extendMode`) is not offered by this tool.
   "ltx-2.3-pro": null,
@@ -136,8 +138,13 @@ const EXTEND_SOURCE_INPUT: Readonly<Record<ExtendVideoProvider, "task" | "url" |
   "grok-extend": "task",
 }
 
-/** The models `extend_video` offers, in the provider list's order. */
-const EXTEND_MODELS = EXTEND_VIDEO_PROVIDERS.filter((p) => EXTEND_SOURCE_INPUT[p] !== null)
+/**
+ * The models `extend_video` offers, in the provider list's order. Never one the
+ * catalog hides from the docs (`docsHidden`: a model its provider cannot serve now).
+ */
+const EXTEND_MODELS = EXTEND_VIDEO_PROVIDERS.filter((p) => EXTEND_SOURCE_INPUT[p] !== null && !MODEL_CATALOG[p]?.docsHidden)
+/** The Video to Video models `modify_video` names: never one the catalog hides from the docs (`docsHidden`). */
+const V2V_LISTED_MODELS = VIDEO_TO_VIDEO_NODE_PROVIDERS.filter((p) => !MODEL_CATALOG[p]?.docsHidden)
 /** The offered models that continue any video by URL, with their length and resolution levers. */
 const URL_EXTEND_MODELS = EXTEND_MODELS.filter((p) => EXTEND_SOURCE_INPUT[p] === "url")
 const URL_EXTEND_LABEL = URL_EXTEND_MODELS.join(" / ")
@@ -145,7 +152,7 @@ const URL_EXTEND_LABEL = URL_EXTEND_MODELS.join(" / ")
 const TASK_EXTEND_LABEL = EXTEND_MODELS.filter((p) => EXTEND_SOURCE_INPUT[p] === "task").join(" / ")
 /**
  * The offered models the `duration` lever sets: every URL model, and Grok
- * (6 or 10 s). VEO and Runway add a length of their own and are sent none.
+ * (6 or 10 s). VEO adds a length of its own and is sent none.
  */
 const LENGTH_EXTEND_MODELS = EXTEND_MODELS.filter((p) => EXTEND_SOURCE_INPUT[p] === "url" || isGrokExtendProvider(p))
 const LENGTH_EXTEND_SECONDS = LENGTH_EXTEND_MODELS.flatMap((p) => EXTEND_DURATION_SECONDS[p])
@@ -871,7 +878,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
     {
       title: "Extend Video",
       description:
-        "Extend a video. veo-extend / runway-extend continue a previously-generated VEO or Runway video and require the task_id from that job (NOT the URL). " +
+        "Extend a video. veo-extend continues a previously-generated VEO video and requires the task_id from that job (NOT the URL). " +
         "grok-extend continues a Grok Imagine video you made here (from text or an image) by its task_id the same way, adding 6 or 10 s at that video's own resolution; any other video is refused before anything is charged. " +
         `${URL_EXTEND_LABEL} extend ANY video by URL (or asset id) — they generate what happens next and join it to the source (2.5: from its last 10 s, billed per second sent + added); ` +
         `gemini-omni-flash-1-2-extend continues only a 16:9 or 9:16 video (any other shape is refused before anything is charged), from its last 10 s, billed per second sent + added (8 s at 720p on a 10 s+ source: ${creditHint(geminiOmniExtendQuoteCreditId({ duration: 8, resolution: "720p" }))}); it does not continue dialogue. ` +
@@ -884,7 +891,6 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         video_asset_id: z.string().optional().describe(`Nodaro job/upload asset id whose output is a video (${URL_EXTEND_LABEL} only)`),
         model: extendModelArg,
         veo_quality: z.enum(["fast", "quality"]).optional(),
-        runway_resolution: z.enum(["720p", "1080p"]).optional(),
         duration: z
           .number()
           .int()
@@ -981,8 +987,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         provider: args.model,
         model: args.veo_quality,
         seeds: args.seed,
-        quality: args.runway_resolution,
-        // Grok's seconds (6 or 10); VEO and Runway add a length of their own.
+        // Grok's seconds (6 or 10); VEO adds a length of its own.
         ...(isGrokExtendProvider(args.model) && args.duration !== undefined ? { duration: args.duration } : {}),
         mcp_client: session.clientName,
         userId: session.userId,
@@ -1724,8 +1729,6 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         "by instruction; the result keeps its length and ratio (clip 4-30s).\n" +
         "  • `wan-videoedit` (guided edit) and `happyhorse-edit` (edit by " +
         "instruction) also edit the clip itself.\n" +
-        "  • **`runway-aleph`** — edits guided by an optional " +
-        "`reference_image_url`; more aspect ratios.\n" +
         "  • `wan` / `wan-flash` — NOT an edit or a restyle: a NEW 5s or 10s clip " +
         "featuring the input video's subject, in the scene the prompt describes " +
         "(`wan-flash`: faster; `audio`, `multi_shots`)." +
@@ -1741,7 +1744,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
             (remakeEngines.length
               ? "No model: a Video Remake quote on `nodaro-prism` (nothing runs); name `seedance-2-5` for an edit that runs at once. "
               : "Default `seedance-2-5`. ") +
-            `Options: ${[...remakeEngines, ...VIDEO_TO_VIDEO_NODE_PROVIDERS].join(", ")}. ` +
+            `Options: ${[...remakeEngines, ...V2V_LISTED_MODELS].join(", ")}. ` +
             "An unknown model is refused. `seedance-2-5`/`seedance-2-5-flash` edit by instruction, keeping " +
             "length and ratio (clip 4-30s; billed input + output seconds, settled to the delivered length). " +
             "`wan`/`wan-flash` make a new clip featuring the input video's subject; they do not edit or restyle the clip. " +
@@ -1753,10 +1756,10 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
         aspect_ratio: z
           .enum(["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"])
           .optional()
-          .describe("Runway Aleph only."),
+          .describe("wan-videoedit only."),
         audio: z.boolean().optional().describe("Wan Flash only — generate the clip with audio."),
         multi_shots: z.boolean().optional().describe("Wan Flash only — several shots with transitions instead of one continuous shot."),
-        reference_image_url: z.string().url().optional().describe("Runway Aleph only — style reference image."),
+        reference_image_url: z.string().url().optional().describe("A reference image: happyhorse-edit, wan-videoedit; seedance-2-5 cites it as {image:1}."),
         reference_image_urls: z.array(z.string().url()).max(30).optional().describe("seedance-2-5 only — cite as {image:N} in the prompt."),
         reference_video_urls: z.array(z.string().url()).max(9).optional().describe("seedance-2-5 only — extra clips: the source is {video:1}, these are {video:2}, {video:3}, … (all clips billed by length)."),
         reference_audio_urls: z.array(z.string().url()).max(10).optional().describe("seedance-2-5 only — cite as {audio:N} in the prompt."),

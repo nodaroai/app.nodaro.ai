@@ -1,7 +1,7 @@
 ---
 node_type: extend-video
-generated_at: 2026-11-30T19:42:46.808Z
-generated_from: 9dca9b9df6
+generated_at: 2026-12-04T13:20:57.524Z
+generated_from: 304f081a65
 ---
 
 # Extend Video
@@ -72,7 +72,6 @@ generated_from: 9dca9b9df6
 - `video_asset_id`
 - `model`
 - `veo_quality`
-- `runway_resolution`
 - `duration`
 - `resolution`
 - `generate_audio`
