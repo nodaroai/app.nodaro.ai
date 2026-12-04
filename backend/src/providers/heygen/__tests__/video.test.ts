@@ -34,23 +34,25 @@ const CREATE_RESPONSE = {
   data: { video_id: "vid-123", status: "waiting", output_format: "mp4" },
 }
 
+/** GET /v3/videos/{video_id}: the shape HeyGen answers the status poll with. */
 function makeStatusResponse(
-  status: "waiting" | "processing" | "completed" | "failed",
+  status: "pending" | "processing" | "completed" | "failed",
   extra?: Record<string, unknown>,
 ) {
   return {
-    code: 0,
-    message: "success",
     data: {
       id: "vid-123",
       status,
-      video_url: status === "completed" ? "https://cdn.heygen.com/vid-123.mp4" : undefined,
-      duration: status === "completed" ? 5.5 : undefined,
-      error: status === "failed" ? "Rendering failed" : undefined,
+      video_url: status === "completed" ? "https://cdn.heygen.com/vid-123.mp4" : null,
+      duration: status === "completed" ? 5.5 : null,
+      failure_code: status === "failed" ? "rendering_failed" : null,
+      failure_message: status === "failed" ? "Rendering failed" : null,
       ...extra,
     },
   }
 }
+
+const STATUS_URL = "https://api.heygen.com/v3/videos/vid-123"
 
 // Default opts shared across tests — pollIntervalMs: 0 skips sleep
 const baseOpts = {
@@ -180,10 +182,10 @@ describe("generateAvatarVideo", () => {
     expect(body.caption).toBeUndefined()
   })
 
-  it("polls until status is completed, skipping intermediate waiting/processing states", async () => {
+  it("polls until status is completed, skipping intermediate pending/processing states", async () => {
     fetchMock
       .mockResolvedValueOnce(makeResponse(CREATE_RESPONSE))
-      .mockResolvedValueOnce(makeResponse(makeStatusResponse("waiting")))
+      .mockResolvedValueOnce(makeResponse(makeStatusResponse("pending")))
       .mockResolvedValueOnce(makeResponse(makeStatusResponse("processing")))
       .mockResolvedValueOnce(makeResponse(makeStatusResponse("completed")))
 
@@ -191,6 +193,9 @@ describe("generateAvatarVideo", () => {
     expect(result.videoUrl).toBe("https://cdn.heygen.com/vid-123.mp4")
     // Should have called fetch 4 times: 1 POST + 3 polls
     expect(fetchMock).toHaveBeenCalledTimes(4)
+    // Every poll reads the v3 video address (HeyGen retired /v1/video_status.get).
+    const polls = fetchMock.mock.calls.slice(1).map(([url]) => url)
+    expect(polls).toEqual([STATUS_URL, STATUS_URL, STATUS_URL])
   })
 
   // ── Cost calculation ───────────────────────────────────────────────────
@@ -278,16 +283,10 @@ describe("generateAvatarVideo", () => {
     )
   })
 
-  it("throws HeygenError with fallback message when failed status has no error field", async () => {
+  it("throws HeygenError with fallback message when failed status has no failure fields", async () => {
     fetchMock
       .mockResolvedValueOnce(makeResponse(CREATE_RESPONSE))
-      .mockResolvedValueOnce(
-        makeResponse({
-          code: 0,
-          message: "success",
-          data: { id: "vid-123", status: "failed" },
-        }),
-      )
+      .mockResolvedValueOnce(makeResponse({ data: { id: "vid-123", status: "failed" } }))
 
     await expect(generateAvatarVideo(baseOpts)).rejects.toSatisfy(
       (err: unknown) =>
@@ -303,8 +302,6 @@ describe("generateAvatarVideo", () => {
       .mockResolvedValueOnce(makeResponse(CREATE_RESPONSE))
       .mockResolvedValueOnce(
         makeResponse({
-          code: 0,
-          message: "success",
           data: {
             id: "vid-123",
             status: "completed",
@@ -661,7 +658,7 @@ describe("generateAvatarVideo — egress modelKey", () => {
     expect(create!.provider).toBe("heygen")
     expect(create!.modelKey).toBe("heygen-avatar-iv")
     expect(create!.dimensions).toEqual({ resolution: "720p" })
-    const poll = seen.find((c) => c.operation === "heygen/v1/video_status.get")
+    const poll = seen.find((c) => c.operation === "heygen/v3/videos/{video_id}")
     expect(poll).toBeDefined()
     expect(poll!.modelKey).toBeNull()
   })

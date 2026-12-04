@@ -2,7 +2,7 @@
  * Worker handler for the `cinematic-avatar` job type.
  *
  * Calls HeyGen's generateCinematicAvatar() — which internally polls
- * /v1/video_status.get to completion — then re-hosts the expiring result URL
+ * GET /v3/videos/{video_id} to completion — then re-hosts the expiring result URL
  * to R2, generates a thumbnail, and finalizes the job with metered USD cost so
  * the billing layer computes the exact credit charge and refunds any surplus
  * from the reserved hold.

@@ -124,26 +124,34 @@ export interface RawCreateVideoResponse {
   }
 }
 
-/** GET /v1/video_status.get?video_id=... response data. */
-export interface RawVideoStatusData {
+/**
+ * GET /v3/videos/{video_id} response data: the status both video flows poll.
+ * It replaced GET /v1/video_status.get, which HeyGen now answers with HTTP 410
+ * `endpoint_retired`.
+ */
+export interface RawVideoDetail {
   id: string
-  status: "waiting" | "processing" | "completed" | "failed"
-  video_url?: string
-  thumbnail_url?: string
-  caption_url?: string
-  gif_url?: string
-  /** Fractional seconds (e.g. 3.05633). Only present when status = "completed". */
-  duration?: number
-  error?: string
-  callback_id?: string
-  created_at?: string
+  status: "pending" | "processing" | "completed" | "failed"
+  /** Signed and EXPIRING; present once completed. */
+  video_url?: string | null
+  thumbnail_url?: string | null
+  gif_url?: string | null
+  captioned_video_url?: string | null
+  subtitle_url?: string | null
+  /** Fractional seconds (e.g. 11.5344); present once completed. */
+  duration?: number | null
+  /** Machine-readable reason (e.g. "rendering_failed"), only when status = "failed". */
+  failure_code?: string | null
+  /** Human-readable reason, only when status = "failed". */
+  failure_message?: string | null
+  /** Unix seconds. */
+  created_at?: number | null
+  completed_at?: number | null
 }
 
-/** GET /v1/video_status.get response shape. */
-export interface RawVideoStatusResponse {
-  code: number
-  message: string
-  data: RawVideoStatusData
+/** GET /v3/videos/{video_id} response shape. */
+export interface RawVideoDetailResponse {
+  data: RawVideoDetail
 }
 
 /** HeyGen error body shape (sometimes returned with HTTP 200). */

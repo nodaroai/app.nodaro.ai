@@ -1,6 +1,6 @@
 /**
  * HeyGen Cinematic Avatar generation — POST /v3/videos (type:"cinematic_avatar")
- * + poll /v1/video_status.get.
+ * + poll GET /v3/videos/{video_id} (getVideoStatus, video-status.ts).
  *
  * ─── How this differs from generateAvatarVideo ──────────────────────────────
  * The `cinematic_avatar` discriminant is a generative clip (Seedance-style
@@ -43,7 +43,8 @@
 import { heygenFetch, HeygenError } from "./client.js"
 import { cinematicUsdCost } from "../../lib/pricing/cinematic-avatar-cost.js"
 import type { CinematicResolution } from "@nodaro/shared/credits"
-import type { RawCreateVideoResponse, RawVideoStatusResponse } from "./types.js"
+import type { RawCreateVideoResponse } from "./types.js"
+import { getVideoStatus } from "./video-status.js"
 
 // ---------------------------------------------------------------------------
 // Options
@@ -188,20 +189,16 @@ export async function generateCinematicAvatar(
   // re-submitting (double-bill). See providers/heygen/video.ts for the rationale.
   await onTaskCreated?.(videoId)
 
-  // ── Poll /v1/video_status.get until completed or failed ──────────────────
+  // ── Poll GET /v3/videos/{video_id} until completed or failed ─────────────
   const deadline = Date.now() + MAX_POLL_DURATION_MS
 
   while (true) {
     await sleep(pollIntervalMs)
 
-    const statusResp = await heygenFetch<RawVideoStatusResponse>(
-      `/v1/video_status.get?video_id=${encodeURIComponent(videoId)}`,
-    )
-
-    const { status, video_url, duration: resultDuration, error } = statusResp.data
+    const { status, videoUrl, durationSec: resultDuration, error } = await getVideoStatus(videoId)
 
     if (status === "completed") {
-      if (!video_url) {
+      if (!videoUrl) {
         throw new HeygenError("HeyGen returned completed status but no video_url")
       }
 
@@ -216,7 +213,7 @@ export async function generateCinematicAvatar(
       const cost = cinematicUsdCost(resolution, resultDuration)
 
       return {
-        videoUrl: video_url,
+        videoUrl,
         durationSec: resultDuration,
         cost,
         meteredCost: true,

@@ -1,5 +1,6 @@
 /**
- * HeyGen video generation — POST /v3/videos + poll /v1/video_status.get.
+ * HeyGen video generation — POST /v3/videos + poll GET /v3/videos/{video_id}
+ * (getVideoStatus, video-status.ts).
  *
  * ─── Engine eligibility ─────────────────────────────────────────────────────
  * The HeyGen API uses underscore form for engine.type ("avatar_v", "avatar_iv")
@@ -22,7 +23,8 @@
 import { heygenFetch, HeygenError } from "./client.js"
 import { aiAvatarUsdCost } from "../../lib/pricing/ai-avatar-cost.js"
 import type { AiAvatarEngine, AiAvatarResolution } from "@nodaro/shared/credits"
-import type { RawCreateVideoResponse, RawVideoStatusResponse } from "./types.js"
+import type { RawCreateVideoResponse } from "./types.js"
+import { getVideoStatus } from "./video-status.js"
 
 // ---------------------------------------------------------------------------
 // Engine mapping (hyphen ↔ underscore)
@@ -403,20 +405,16 @@ export async function generateAvatarVideo(
   // most expensive op gets billed twice when the worker dies mid-poll.
   await onTaskCreated?.(videoId)
 
-  // ── Poll /v1/video_status.get until completed or failed ──────────────────
+  // ── Poll GET /v3/videos/{video_id} until completed or failed ─────────────
   const deadline = Date.now() + MAX_POLL_DURATION_MS
 
   while (true) {
     await sleep(pollIntervalMs)
 
-    const statusResp = await heygenFetch<RawVideoStatusResponse>(
-      `/v1/video_status.get?video_id=${encodeURIComponent(videoId)}`,
-    )
-
-    const { status, video_url, duration, error } = statusResp.data
+    const { status, videoUrl, durationSec: duration, error } = await getVideoStatus(videoId)
 
     if (status === "completed") {
-      if (!video_url) {
+      if (!videoUrl) {
         throw new HeygenError("HeyGen returned completed status but no video_url")
       }
 
@@ -431,7 +429,7 @@ export async function generateAvatarVideo(
       const cost = aiAvatarUsdCost(effectiveEngine, resolution, duration)
 
       return {
-        videoUrl: video_url,
+        videoUrl,
         durationSec: duration,
         cost,
         meteredCost: true,
