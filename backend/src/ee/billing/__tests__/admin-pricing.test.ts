@@ -9,7 +9,8 @@ const ACTOR = "00000000-0000-4000-8000-0000000000a1"
 const ROW_ID = (id: string) => `00000000-0000-4000-8000-${id.length.toString().padStart(12, "0")}`
 
 const h = vi.hoisted(() => ({
-  pricing: new Map<string, { id: string; credit_cost: number; is_enabled: boolean; tier_restriction: string | null }>(),
+  pricing: new Map<string, { id: string; credit_cost: number; is_enabled: boolean; tier_restriction: string | null; admin_locked?: boolean }>(),
+  writes: [] as Array<Record<string, unknown>>,
   settingsRows: new Map<string, { id: string; value: unknown }>(),
   audits: [] as Array<Record<string, unknown>>,
   upserts: [] as Array<Record<string, unknown>>,
@@ -69,7 +70,20 @@ vi.mock("@/lib/supabase.js", () => {
     }
     return chain
   }
-  return { supabase: { from: vi.fn(from) } }
+  // The one write of the admin routes (model-pricing-write.ts → admin_write_model_pricing):
+  // an update of an existing row, locked when the save changes its price.
+  const rpc = async (fn: string, args: { p_op: string; p_identifier: string; p_fields: Record<string, unknown>; p_lock_on_price_change: boolean; p_actor: string; p_source: string }) => {
+    h.writes.push({ fn, ...args })
+    const id = args.p_identifier
+    if (h.failPricingUpdate === id) return { data: null, error: { code: "XX000", message: "write refused" } }
+    const row = h.pricing.get(id)
+    if (!row) return { data: null, error: null }
+    const changesPrice = "credit_cost" in args.p_fields && args.p_fields.credit_cost !== row.credit_cost
+    const next = { ...row, ...args.p_fields, admin_locked: args.p_lock_on_price_change && changesPrice ? true : row.admin_locked } as typeof row
+    h.pricing.set(id, next)
+    return { data: { model_identifier: id, ...next }, error: null }
+  }
+  return { supabase: { from: vi.fn(from), rpc: vi.fn(rpc) } }
 })
 const settingsCache = vi.hoisted(() => ({ invalidate: vi.fn() }))
 vi.mock("@/lib/app-settings.js", () => ({
@@ -113,6 +127,7 @@ beforeEach(() => {
   ])
   h.settings = { cost_markup_percent: 10, service_margin_percent: { "seedance-2-5:8s:1080p": 20 } }
   h.audits = []
+  h.writes = []
   h.upserts = []
   h.failSettingsRead = false
   h.failPricingUpdate = null
@@ -162,6 +177,13 @@ describe("set: base credits saved as Admin → Models saves them", () => {
       expect.objectContaining({ admin_user_id: ACTOR, action: "model_pricing_update", target_type: "model_pricing", target_id: ROW_ID("a"), payload: expect.objectContaining({ identifier: "seedance-2-5:8s:720p", before: expect.objectContaining({ credit_cost: 100 }), after: expect.objectContaining({ credit_cost: 120 }) }) }),
       expect.objectContaining({ admin_user_id: ACTOR, target_id: ROW_ID("bb"), payload: expect.objectContaining({ identifier: "seedance-2-5:10s:720p" }) }),
     ])
+    // Through the one write of the admin routes: filed in the price list's history as the
+    // admin's own save, and each row locked against later seeds (its price changed).
+    expect(h.writes).toEqual([
+      expect.objectContaining({ fn: "admin_write_model_pricing", p_op: "update", p_identifier: "seedance-2-5:8s:720p", p_fields: { credit_cost: 120 }, p_lock_on_price_change: true, p_actor: ACTOR, p_source: "admin" }),
+      expect.objectContaining({ p_identifier: "seedance-2-5:10s:720p", p_fields: { credit_cost: 150 }, p_source: "admin" }),
+    ])
+    expect(h.pricing.get("seedance-2-5:8s:720p")?.admin_locked).toBe(true)
   })
 
   it("refuses an actor the admin routes would refuse, before anything is read or saved", async () => {

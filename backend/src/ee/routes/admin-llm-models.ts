@@ -4,6 +4,7 @@ import { supabase } from "../../lib/supabase.js"
 import { requireAdmin } from "../middleware/require-admin.js"
 import { requirePlatformOperator } from "../middleware/require-platform-operator.js"
 import { noteModelSwitch } from "../../lib/model-switch.js"
+import { writeModelPricing } from "../billing/model-pricing-write.js"
 import {
   LLM_MODELS,
   LLM_FEATURE_DEFAULTS,
@@ -100,29 +101,24 @@ export async function adminLlmModelsRoutes(app: FastifyInstance) {
 
     const { isEnabled } = bodyResult.data
 
-    const { data, error } = await supabase
-      .from("model_pricing")
-      .upsert(
-        {
-          model_identifier: modelId,
-          credit_cost: 0,
-          is_enabled: isEnabled,
-          category: "llm",
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "model_identifier" }
-      )
-      .select("model_identifier, is_enabled")
-      .single()
+    // A model's switch row (its price lives on the feature rows): the one write of the
+    // admin routes (ee/billing/model-pricing-write.ts) keeps its history and never locks it.
+    const saved = await writeModelPricing({
+      op: "upsert",
+      target: { identifier: modelId },
+      fields: { credit_cost: 0, is_enabled: isEnabled, category: "llm" },
+      actorUserId: req.userId ?? null,
+      source: "admin",
+    })
 
-    if (error) {
+    if (!saved.ok) {
       return reply.status(500).send({
-        error: { code: "internal_error", message: error.message },
+        error: { code: "internal_error", message: saved.error },
       })
     }
 
     // The switch also hides the model (lib/model-switch.ts).
     noteModelSwitch(modelId, isEnabled)
-    return { data }
+    return { data: { model_identifier: modelId, is_enabled: saved.row?.is_enabled ?? isEnabled } }
   })
 }

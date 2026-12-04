@@ -230,3 +230,92 @@ describe("after dispose", () => {
     expect(post).not.toHaveBeenCalled()
   })
 })
+
+describe("a file field's file", () => {
+  const withFile = (over: Partial<PanelView> = {}): PanelView =>
+    view({
+      blocks: [
+        { kind: "fields", fields: [{ kind: "number", name: "pct", label: "Percent", value: 10 }, { kind: "file", name: "sheet", label: "A list", maxBytes: 100 }] },
+      ],
+      ...over,
+    })
+  const FILE = { fileName: "list.csv", bytes: 3, text: "a,b" }
+
+  it("sends nothing when picked; a field change carries it and the answer keeps it; a button sends it for good", async () => {
+    get.mockResolvedValue(withFile())
+    post.mockResolvedValue(withFile())
+    const session = await started()
+    expect(session.getSnapshot().values.sheet).toBe("")
+    session.setFile("sheet", FILE)
+    await vi.advanceTimersByTimeAsync(FIELD_DEBOUNCE_MS * 2)
+    expect(post).not.toHaveBeenCalled()
+
+    session.setField("pct", "12")
+    await vi.advanceTimersByTimeAsync(FIELD_DEBOUNCE_MS)
+    expect(post).toHaveBeenLastCalledWith(ROUTE, { lang: "en", view: "main", state: { scope: "all", pct: 12, sheet: "a,b" }, changed: "pct" })
+    await flush()
+    expect(session.getSnapshot().values.sheet).toEqual(FILE)
+
+    session.pressButton("load")
+    // The answer showed its own percent; the file it did not hand back is kept.
+    expect(post).toHaveBeenLastCalledWith(ROUTE, { lang: "en", view: "main", state: { scope: "all", pct: 10, sheet: "a,b" }, action: "load" })
+    await flush()
+    expect(session.getSnapshot().values.sheet).toBe("")
+    session.pressButton("again")
+    expect(post).toHaveBeenLastCalledWith(ROUTE, { lang: "en", view: "main", state: { scope: "all", pct: 10, sheet: null }, action: "again" })
+  })
+
+  it("a button whose request went through marks the file sent even when a newer request's answer is the one shown", async () => {
+    get.mockResolvedValue(withFile())
+    const slow = deferred<PanelView>()
+    post.mockReturnValueOnce(slow.promise).mockResolvedValueOnce(withFile({ title: "Newer" }))
+    const session = await started()
+    session.setFile("sheet", FILE)
+    session.pressButton("load")
+    // A newer request (a language switch, which sends no action) goes out, and its answer is shown
+    // first: the file is still held, not sent yet.
+    session.setLanguage("he")
+    await flush()
+    expect(session.getSnapshot().view?.title).toBe("Newer")
+    expect(session.getSnapshot().values.sheet).toEqual(FILE)
+    // The first request goes through: its answer is not shown, but the file counts as sent.
+    slow.resolve(withFile({ title: "Too late" }))
+    await flush()
+    expect(session.getSnapshot().view?.title).toBe("Newer")
+    expect(session.getSnapshot().values.sheet).toBe("")
+  })
+
+  it("a button whose request fails keeps the file for the next press", async () => {
+    get.mockResolvedValue(withFile())
+    post.mockRejectedValueOnce(new Error("Route down"))
+    const session = await started()
+    session.setFile("sheet", FILE)
+    session.pressButton("load")
+    await flush()
+    expect(session.getSnapshot().values.sheet).toEqual(FILE)
+    post.mockResolvedValueOnce(withFile())
+    session.pressButton("load")
+    expect(post).toHaveBeenLastCalledWith(ROUTE, { lang: "en", view: "main", state: { scope: "all", pct: 10, sheet: "a,b" }, action: "load" })
+    await flush()
+    expect(session.getSnapshot().values.sheet).toBe("")
+  })
+
+  it("a file taken away is null again", async () => {
+    get.mockResolvedValue(withFile())
+    const session = await started()
+    session.setFile("sheet", FILE)
+    session.setFile("sheet", null)
+    session.pressButton("load")
+    expect(post).toHaveBeenLastCalledWith(ROUTE, { lang: "en", view: "main", state: { scope: "all", pct: 10, sheet: null }, action: "load" })
+  })
+})
+
+describe("a table row's button", () => {
+  it("POSTs { lang, view, state: { ...state, ...button.state }, action } on the view shown", async () => {
+    const session = await started()
+    session.pressRowButton({ action: "approve", label: "Approve", state: { row: "r-1", scope: "one" } })
+    expect(post).toHaveBeenLastCalledWith(ROUTE, { lang: "en", view: "main", state: { scope: "one", pct: 10, on: false, row: "r-1" }, action: "approve" })
+    session.pressRowButton({ action: "skip", label: "Skip" })
+    expect(post).toHaveBeenLastCalledWith(ROUTE, { lang: "en", view: "main", state: { scope: "all", pct: 10, on: false }, action: "skip" })
+  })
+})

@@ -204,6 +204,16 @@ describe("a task this process can read", () => {
     expect(delivered.providerUsed).toBe("acme-video")
   })
 
+  it("done on a route whose plugin names a supplier per route id: the job records the one its route id ran on", async () => {
+    const s = service(async () => ({ state: "done", resultUrl: "https://out.example/v.mp4", providerCostUsd: 0.42 }))
+    const providerNameOf = vi.fn((routeId: string) => (routeId === "route-1" ? "beta-video" : undefined))
+    setPluginServices({ alternateRoutes: { ...s, providerName: "acme-video", providerNameOf } as unknown as PluginAlternateRoutesService })
+    await reconcileAlternateRouteJob(rowArg(), { claimant: "worker" })
+    const delivered = (mocks.finalizeRecoveredMedia.mock.calls[0] as unknown as [unknown, unknown, Record<string, unknown>])[2]
+    expect(providerNameOf).toHaveBeenCalledWith("route-1")
+    expect(delivered.providerUsed).toBe("beta-video")
+  })
+
   it("running (the cron's one read): attempts bumped, nothing sent", async () => {
     service(async () => ({ state: "running" }))
     await reconcileAlternateRouteJob(rowArg())
@@ -521,5 +531,23 @@ describe("routedProviderUsed", () => {
     expect(routedProviderUsed(undefined)).toBe("alternate")
     expect(routedProviderUsed({})).toBe("alternate")
     for (const bad of ["", "Acme", "acme video", "https://acme.example", "a".repeat(41), "-acme"]) expect(routedProviderUsed({ providerName: bad })).toBe("alternate")
+  })
+
+  it("asks the service for the supplier of the route id first; anything but a plain slug falls back to providerName", async () => {
+    const { routedProviderUsed } = await import("../../alternate-route-request.js")
+    const names: Record<string, string> = { "r-a": "acme-video", "r-b": "beta-video", "r-c": "gamma", "r-d": "delta.v2", "r-e": "epsilon" }
+    const service = { providerName: "acme-video", providerNameOf: (routeId: string) => names[routeId] }
+    for (const [routeId, name] of Object.entries(names)) expect(routedProviderUsed(service, routeId)).toBe(name)
+    // A route id the service does not name, no route id, or an older service without the member: providerName.
+    expect(routedProviderUsed(service, "r-z")).toBe("acme-video")
+    expect(routedProviderUsed(service)).toBe("acme-video")
+    expect(routedProviderUsed(service, "")).toBe("acme-video")
+    expect(routedProviderUsed({ providerName: "acme-video" }, "r-b")).toBe("acme-video")
+    for (const bad of ["", "Beta", "beta video", "https://beta.example", "b".repeat(41), "-beta"]) {
+      expect(routedProviderUsed({ providerName: "acme-video", providerNameOf: () => bad }, "r-b")).toBe("acme-video")
+    }
+    const throwing = { providerName: "acme-video", providerNameOf: (): string => { throw new Error("boom") } }
+    expect(routedProviderUsed(throwing, "r-b")).toBe("acme-video")
+    expect(routedProviderUsed({ providerNameOf: () => "Not A Slug" }, "r-b")).toBe("alternate")
   })
 })

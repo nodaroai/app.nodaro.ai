@@ -24,7 +24,10 @@
  *     hold through the refund funnel (lib/credits-job-lifecycle.ts), and hands
  *     the caller that refusal (`RouteCannotTakeRequestError`, reason
  *     `unavailable`) to answer or raise, as video does
- *     (video-route-platform.ts).
+ *     (video-route-platform.ts). A refusal that says why (`reason`, one of
+ *     {@link IMAGE_ROUTE_REFUSAL_REASONS}; any other reads as `other`) is
+ *     said with that reason's sentence and status: `choice_not_offered` is a
+ *     422, as video's.
  *
  * A request whose default charge is settled at the commit from the default
  * provider's own task, or a set settled on the images it stores, is never
@@ -54,6 +57,7 @@ import { platformRouteWaitSec } from "../../lib/video-route-decision.js"
 import {
   ROUTE_REFUSAL_MESSAGES,
   RouteCannotTakeRequestError,
+  type RouteRefusalReason,
   isRouteCannotTakeRequestError,
   routeRefusalFromBody,
 } from "../../lib/video-route-refusal.js"
@@ -292,10 +296,26 @@ export async function admitRoutedImage(args: { jobId: string; priceId: string; j
   }
 }
 
-/** What a platform ask of an image route answered, made safe: a run on a route (with any wait it asked for), a refusal, else undefined. */
-function platformAnswerOf(answer: unknown): { routeId: string; waitSec?: number } | { refuse: true } | undefined {
-  const a = answer as { routeId?: unknown; waitMinutes?: unknown; refuse?: unknown } | null | undefined
-  if (a?.refuse === true) return { refuse: true }
+/**
+ * The refusal reasons an image route may give: the video ones that can be said
+ * of an image. Any other reason it gives (a reference video, a draft) reads as
+ * `other`, so no sentence a person reads speaks of a video.
+ */
+export const IMAGE_ROUTE_REFUSAL_REASONS = ["choice_not_offered", "size_or_length", "unavailable", "other"] as const satisfies readonly RouteRefusalReason[]
+
+/**
+ * What a platform ask of an image route answered, made safe: a run on a route
+ * (with any wait it asked for), a refusal (with the reason it gave, one of
+ * {@link IMAGE_ROUTE_REFUSAL_REASONS}; any other string reads as `other`, no
+ * reason as none), else undefined.
+ */
+function platformAnswerOf(answer: unknown): { routeId: string; waitSec?: number } | { refuse: true; reason?: RouteRefusalReason } | undefined {
+  const a = answer as { routeId?: unknown; waitMinutes?: unknown; refuse?: unknown; reason?: unknown } | null | undefined
+  if (a?.refuse === true) {
+    if (typeof a.reason !== "string" || a.reason === "") return { refuse: true }
+    const reason = (IMAGE_ROUTE_REFUSAL_REASONS as readonly string[]).includes(a.reason) ? (a.reason as RouteRefusalReason) : "other"
+    return { refuse: true, reason }
+  }
   const routeId = routeIdOf(a)
   if (!routeId) return undefined
   const waitSec = platformRouteWaitSec(a?.waitMinutes)
@@ -348,7 +368,7 @@ export async function admitPlatformImageRoute(args: { jobId: string; priceId: st
     if (!answer) return null
     // The asker stopped waiting while this was decided: nothing is written, the run is its default one.
     if (pastDeadline(args.deadlineAt)) return lateDecision(args.jobId)
-    if ("refuse" in answer) return refusePlatformImageRun(args, request.model)
+    if ("refuse" in answer) return refusePlatformImageRun(args, request.model, answer.reason ?? "unavailable")
     const stamp = imageRouteStamp(args.jobId, {
       routeId: answer.routeId, model: request.model, priceMode: "platform", priceId: args.priceId,
       requestKey: imageRouteRequestKey(job.input), quotedUsd: quotedUsdOf(service, args.jobId, request) ?? 0,
@@ -372,7 +392,9 @@ function lateDecision(jobId: string): null {
 
 /**
  * The route refused a request it was asked to take at the platform's price:
- * the job fails with the platform's "try again later" sentence (the failure
+ * the job fails with the sentence of the reason it gave (none: `unavailable`,
+ * the platform's "try again later"; `choice_not_offered`: the setting is not
+ * offered, a 422 as video's) (the failure
  * funnel, from a status no worker has taken yet: a compare-and-set), and its
  * hold is released (the refund funnel). A job that started or ended meanwhile
  * is not refused (its own path settles it): null, the run goes on as it is. A
@@ -380,8 +402,8 @@ function lateDecision(jobId: string): null {
  * queues a refused job. The refusal returned is what the caller answers or
  * raises. Nothing is ever sent for it, so nothing is ever charged.
  */
-async function refusePlatformImageRun(args: { jobId: string; priceId: string }, model: string): Promise<RouteCannotTakeRequestError | null> {
-  const failed = await markJobFailedDetailed(args.jobId, { error_message: ROUTE_REFUSAL_MESSAGES.unavailable, error_detail: null, from: NOT_STARTED })
+async function refusePlatformImageRun(args: { jobId: string; priceId: string }, model: string, reason: RouteRefusalReason): Promise<RouteCannotTakeRequestError | null> {
+  const failed = await markJobFailedDetailed(args.jobId, { error_message: ROUTE_REFUSAL_MESSAGES[reason], error_detail: null, from: NOT_STARTED })
   if (failed === "missed") {
     console.warn(`[image-route] job ${args.jobId}: the route refused it at the platform's price, but it had started or ended meanwhile; not refused`)
     return null
@@ -390,8 +412,8 @@ async function refusePlatformImageRun(args: { jobId: string; priceId: string }, 
     console.error(`[ALERT] job ${args.jobId}: refused by the image route at the platform's price, and its hold could not be confirmed released; the reserved-hold sweep must return it.`)
   }
   if (failed === "error") console.error(`[ALERT] job ${args.jobId}: refused by the image route at the platform's price, and could not be marked failed; its hold was released and it is never queued.`)
-  console.warn(`[image-route] job ${args.jobId}: ${model} refused by the route at the platform's price; failed and refunded`)
-  return new RouteCannotTakeRequestError(args.priceId, "unavailable", "platform-refused")
+  console.warn(`[image-route] job ${args.jobId}: ${model} refused by the route at the platform's price (${reason}); failed and refunded`)
+  return new RouteCannotTakeRequestError(args.priceId, reason, `platform-refused:${reason}`)
 }
 
 /**

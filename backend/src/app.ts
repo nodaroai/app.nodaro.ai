@@ -256,6 +256,7 @@ import { adminWeeklyRoutes } from "./ee/routes/admin-weekly.js"
 import { adminAccessRoutes } from "./ee/routes/admin-access.js"
 import { adminPaymentChecksRoutes } from "./ee/routes/admin-payment-checks.js"
 import { adminRoutes } from "./ee/routes/admin.js"
+import { adminModelPricingRoutes } from "./ee/routes/admin-model-pricing.js"
 import { libraryRoutes } from "./routes/library.js"
 import { libraryFavoriteRoutes } from "./routes/library-favorite.js"
 import { favoritesRoutes } from "./routes/favorites.js"
@@ -266,6 +267,7 @@ import { mediaImportUrlRoutes } from "./routes/media-import-url.js"
 import { mediaUrlImportRoutes } from "./routes/media-url-import.js"
 import { transcribeRoutes } from "./routes/transcribe.js"
 import { adminCreditsRoutes } from "./ee/routes/admin-credits.js"
+import { adminPriceSheetRoutes } from "./ee/routes/admin-price-sheet.js"
 import { adminJobsRoutes } from "./ee/routes/admin-jobs.js"
 import { adminCastSwapStepsRoutes } from "./ee/routes/admin-cast-swap-steps.js"
 import { adminMotionPriceCheckRoutes } from "./ee/routes/admin-motion-price-check.js"
@@ -937,6 +939,8 @@ if (hasCredits()) await app.register(imageRouteInternalRoutes)
   if (hasCredits()) await app.register(adminUsersLinkageRoutes)
   if (hasAdmin()) await app.register(adminAccessRoutes)
   if (hasAdmin()) await app.register(adminRoutes)
+  // The price list: list, create or update a row, switch, delete (its history: admin-price-sheet.ts).
+  if (hasAdmin()) await app.register(adminModelPricingRoutes)
   if (hasAdmin()) await app.register(adminJobsRoutes)
   if (hasAdmin()) await app.register(adminCastSwapStepsRoutes)
   // The Motion price check: every Video Remake run's holds, charges and step costs (credits: the hold ledger).
@@ -958,6 +962,8 @@ if (hasCredits()) await app.register(imageRouteInternalRoutes)
   await app.register(mediaUrlImportRoutes)
   await app.register(transcribeRoutes)
   if (hasCredits()) await app.register(adminCreditsRoutes)  // CreditsService + TIER_CREDITS
+  // The price sheet: price-list history, revert, the admin lock, plan yields.
+  if (hasAdmin() && hasCredits()) await app.register(adminPriceSheetRoutes)
   await app.register(workflowCostRoutes)
   // B2: core billing surface/account routes (all editions — none provider is inert).
   await app.register(billingSurfaceRoutes)

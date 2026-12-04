@@ -10,19 +10,28 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 const db = vi.hoisted(() => ({
   answer: (): Promise<unknown> => Promise.resolve({ data: { version: 1 }, error: null }),
   reads: 0,
+  /** The abort signal the last read was handed. */
+  signal: null as AbortSignal | null,
 }))
 
 vi.mock("@/lib/supabase.js", () => ({
   supabase: {
     from: (table: string) => ({
       select: () => ({
-        eq: () => ({
-          maybeSingle: () => {
-            if (table !== "app_settings_version") throw new Error(`unexpected table ${table}`)
-            db.reads += 1
-            return db.answer()
-          },
-        }),
+        eq: () => {
+          const read = {
+            abortSignal: (signal: AbortSignal) => {
+              db.signal = signal
+              return read
+            },
+            maybeSingle: () => {
+              if (table !== "app_settings_version") throw new Error(`unexpected table ${table}`)
+              db.reads += 1
+              return db.answer()
+            },
+          }
+          return read
+        },
       }),
     }),
   },
@@ -109,11 +118,36 @@ describe("appSettingsVersion", () => {
     expect(warn).toHaveBeenCalledTimes(1)
   })
 
-  it("a read slower than the timeout reads as unreadable, without waiting for it", async () => {
+  it("an unreadable answer is remembered for the memo window: one read per window, never one per call", async () => {
+    db.answer = () => Promise.resolve({ data: null, error: { code: "PGRST205", message: "no table" } })
+    expect(await appSettingsVersion()).toBeNull()
+    expect(await appSettingsVersion()).toBeNull()
+    expect(await appSettingsChangedSince(1)).toBe(false)
+    expect(db.reads).toBe(1)
+    // Once the window has passed it is read again, and a version that became readable is used.
+    db.answer = () => Promise.resolve({ data: { version: 6 }, error: null })
+    vi.advanceTimersByTime(APP_SETTINGS_VERSION_MEMO_MS)
+    expect(await appSettingsVersion()).toBe(6)
+    expect(db.reads).toBe(2)
+  })
+
+  it("a read that timed out is not waited for again inside the memo window", async () => {
     db.answer = () => new Promise(() => {})
     const pending = appSettingsVersion()
     vi.advanceTimersByTime(APP_SETTINGS_VERSION_READ_TIMEOUT_MS)
     expect(await pending).toBeNull()
+    // Inside the window after the timeout: answered at once, no new read started.
+    expect(await appSettingsVersion()).toBeNull()
+    expect(db.reads).toBe(1)
+  })
+
+  it("a read slower than the timeout reads as unreadable, without waiting for it, and is aborted", async () => {
+    db.answer = () => new Promise(() => {})
+    const pending = appSettingsVersion()
+    expect(db.signal?.aborted).toBe(false)
+    vi.advanceTimersByTime(APP_SETTINGS_VERSION_READ_TIMEOUT_MS)
+    expect(await pending).toBeNull()
+    expect(db.signal?.aborted).toBe(true)
   })
 
   it("logs again after the version became readable and then failed again", async () => {

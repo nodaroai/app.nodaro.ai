@@ -2,7 +2,6 @@ import type { FastifyInstance } from "fastify"
 import { z } from "zod"
 import { supabase } from "../../lib/supabase.js"
 import { requireAdmin } from "../middleware/require-admin.js"
-import { requirePlatformOperator } from "../middleware/require-platform-operator.js"
 import { collectAppR2KeyReport } from "../../lib/collect-app-r2-keys.js"
 import { collectAppExpungeTargets, redactAppExpungeTargets, type AppExpungeTargets } from "../../lib/app-expunge-targets.js"
 import { appRunContentRedaction } from "../../lib/app-run-content.js"
@@ -11,10 +10,9 @@ import { answerableAssetRow } from "../../lib/asset-companions.js"
 import { deleteKeysRecordingFailures } from "../../lib/storage-delete.js"
 import { refundClaimedRecordedObjects } from "../../lib/job-server-output.js"
 import { formatZodError } from "../../lib/zod-error.js"
-import { noteModelSwitch } from "../../lib/model-switch.js"
 
 // ============================================================
-// Admin Routes - Cost Alerts, Model Pricing & Asset Library
+// Admin Routes - Cost Alerts & Asset Library (the price list: admin-model-pricing.ts)
 // ============================================================
 
 // ---- Zod Schemas ----
@@ -34,23 +32,6 @@ const updateAlertBody = z.object({
 
 const alertIdParams = z.object({
   id: z.string().uuid(),
-})
-
-const upsertModelPricingBody = z.object({
-  modelIdentifier: z.string().min(1),
-  displayName: z.string().min(1),
-  category: z.enum(["image", "video", "tts", "music", "audio", "processing", "script"]),
-  creditCost: z.number().min(0),
-  isEnabled: z.boolean().optional().default(true),
-  tierRestriction: z.string().optional().default("free"),
-})
-
-const modelIdParams = z.object({
-  id: z.string().uuid(),
-})
-
-const toggleModelBody = z.object({
-  isEnabled: z.boolean(),
 })
 
 const assetIdParams = z.object({
@@ -217,173 +198,6 @@ export async function adminRoutes(app: FastifyInstance) {
       })
     }
 
-    return { success: true }
-  })
-
-  // ============================================================
-  // Model Pricing Endpoints
-  // ============================================================
-
-  /**
-   * GET /v1/admin/model-pricing
-   * List all model pricing entries
-   */
-  app.get("/v1/admin/model-pricing", { preHandler: requireAdmin }, async (req, reply) => {
-    const query = req.query as Record<string, string | undefined>
-    const limit = Math.min(200, Math.max(1, parseInt(query.limit ?? "100", 10) || 100))
-    const offset = Math.max(0, parseInt(query.offset ?? "0", 10) || 0)
-
-    const { data, error, count } = await supabase
-      .from("model_pricing")
-      .select("*", { count: "exact" })
-      .order("category", { ascending: true })
-      // A total order: `category` alone ties, and offset pages over tied rows
-      // can repeat one row and never return another.
-      .order("model_identifier", { ascending: true })
-      .range(offset, offset + limit - 1)
-
-    if (error) {
-      return reply.status(500).send({
-        error: { code: "internal_error", message: error.message },
-      })
-    }
-
-    return { data: data ?? [], total: count ?? 0, limit, offset }
-  })
-
-  /**
-   * POST /v1/admin/model-pricing
-   * Create or update model pricing (upsert on model_identifier)
-   */
-  app.post("/v1/admin/model-pricing", { preHandler: requirePlatformOperator }, async (req, reply) => {
-    const parsed = upsertModelPricingBody.safeParse(req.body)
-    if (!parsed.success) {
-      return reply.status(400).send({
-        error: { code: "validation_error", ...formatZodError(parsed.error) },
-      })
-    }
-
-    const { modelIdentifier, displayName, category, creditCost, isEnabled, tierRestriction } = parsed.data
-
-    const { data, error } = await supabase
-      .from("model_pricing")
-      .upsert(
-        {
-          model_identifier: modelIdentifier,
-          display_name: displayName,
-          category,
-          credit_cost: creditCost,
-          is_enabled: isEnabled,
-          tier_restriction: tierRestriction,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "model_identifier" }
-      )
-      .select()
-      .single()
-
-    if (error) {
-      return reply.status(500).send({
-        error: { code: "internal_error", message: error.message },
-      })
-    }
-
-    // The switch also hides the model (lib/model-switch.ts).
-    noteModelSwitch(modelIdentifier, isEnabled)
-    return { data }
-  })
-
-  /**
-   * PUT /v1/admin/model-pricing/:id/toggle
-   * Enable or disable a model
-   */
-  app.put<{
-    Params: { id: string }
-  }>("/v1/admin/model-pricing/:id/toggle", { preHandler: requirePlatformOperator }, async (req, reply) => {
-    const paramsResult = modelIdParams.safeParse(req.params)
-    if (!paramsResult.success) {
-      return reply.status(400).send({
-        error: {
-          code: "validation_error",
-          message: paramsResult.error.issues[0]?.message ?? "Invalid ID",
-        },
-      })
-    }
-
-    const bodyResult = toggleModelBody.safeParse(req.body)
-    if (!bodyResult.success) {
-      return reply.status(400).send({
-        error: {
-          code: "validation_error",
-          message: bodyResult.error.issues[0]?.message ?? "Invalid request",
-        },
-      })
-    }
-
-    const { id } = paramsResult.data
-    const { isEnabled } = bodyResult.data
-
-    const { data, error } = await supabase
-      .from("model_pricing")
-      .update({ is_enabled: isEnabled, updated_at: new Date().toISOString() })
-      .eq("id", id)
-      .select()
-      .single()
-
-    if (error) {
-      if (error.code === "PGRST116") {
-        return reply.status(404).send({
-          error: { code: "not_found", message: "Model pricing entry not found" },
-        })
-      }
-      return reply.status(500).send({
-        error: { code: "internal_error", message: error.message },
-      })
-    }
-
-    // The switch also hides the model (lib/model-switch.ts); the row is
-    // addressed by its id, so the identifier comes back with it.
-    const identifier = (data as { model_identifier?: unknown } | null)?.model_identifier
-    if (typeof identifier === "string") noteModelSwitch(identifier, isEnabled)
-    return { data }
-  })
-
-  /**
-   * DELETE /v1/admin/model-pricing/:id
-   * Delete a model pricing entry
-   */
-  app.delete<{
-    Params: { id: string }
-  }>("/v1/admin/model-pricing/:id", { preHandler: requirePlatformOperator }, async (req, reply) => {
-    const paramsResult = modelIdParams.safeParse(req.params)
-    if (!paramsResult.success) {
-      return reply.status(400).send({
-        error: {
-          code: "validation_error",
-          message: paramsResult.error.issues[0]?.message ?? "Invalid ID",
-        },
-      })
-    }
-
-    const { id } = paramsResult.data
-
-    const { data, error } = await supabase
-      .from("model_pricing")
-      .delete()
-      .eq("id", id)
-      .select("model_identifier")
-      .maybeSingle()
-
-    if (error) {
-      return reply.status(500).send({
-        error: { code: "internal_error", message: error.message },
-      })
-    }
-
-    // A deleted row has no switch any more (lib/model-switch.ts): a model
-    // whose row was off stops being hidden here at once, not after the TTL.
-    const identifier = (data as { model_identifier?: unknown } | null)?.model_identifier
-    if (typeof identifier === "string") noteModelSwitch(identifier, true)
     return { success: true }
   })
 

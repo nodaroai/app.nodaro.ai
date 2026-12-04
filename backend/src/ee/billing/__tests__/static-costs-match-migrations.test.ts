@@ -13,7 +13,9 @@
  *
  * This suite replays `supabase/migrations/` in order — an insert seeds a row
  * that is absent (or overwrites it under `DO UPDATE SET credit_cost =
- * EXCLUDED.credit_cost`), an update or delete acts on the rows it names — and
+ * EXCLUDED.credit_cost`), an update, a `seed_model_price` call (migration 901:
+ * the seeded value, whether or not an admin's lock keeps the live row) or a
+ * delete acts on the rows it names — and
  * holds every static id to the value the LAST migration that touched it left.
  * A reprice therefore ships as a migration AND the static row together, or
  * not at all. (An admin may still price a row differently at runtime; the
@@ -132,6 +134,49 @@ function namedIds(where: string): string[] | null {
   return null
 }
 
+/**
+ * The reprices of a `seed_model_price` statement (migration 901): each call
+ * names an id and its credits, literally (`SELECT public.seed_model_price('id', 5)`,
+ * several calls in one SELECT), or from a literal VALUES list
+ * (`SELECT public.seed_model_price(v.id, v.credits) FROM (VALUES ('id', 5), …) AS v(id, credits)`).
+ * The replay holds STATIC_CREDIT_COSTS to the SEEDED value, so it applies a
+ * seed whether or not the database leaves a locked row alone. A third argument
+ * (`seed_model_price('id', 5, 4)`, or a third VALUES column) moves the row only
+ * from that price, as a guarded UPDATE does. Null when the statement calls no
+ * seed; `unreadable` when it calls one the replay cannot read.
+ */
+function seedCalls(st: string): Array<{ id: string; cost: Value; onlyIf?: Value }> | "unreadable" | null {
+  if (!/\bseed_model_price\s*\(/i.test(st)) return null
+  // Grants and comments name the function without calling it.
+  if (/^(?:GRANT|REVOKE|COMMENT|DROP)\b/i.test(st)) return null
+  if (!/^SELECT\b/i.test(st)) return "unreadable"
+  const listed = /seed_model_price\s*\(\s*(\w+)\.(\w+)\s*,\s*(\w+)\.(\w+)\s*(?:,\s*(\w+)\.(\w+)\s*)?\)[\s\S]*?\bFROM\s*\(\s*VALUES\s*([\s\S]*?)\)\s*AS\s+(\w+)\s*\(([^)]*)\)/i.exec(st)
+  if (listed) {
+    const [, idAlias, idCol, costAlias, costCol, guardAlias, guardCol, values, alias, aliasColumns] = listed
+    if (idAlias !== alias || costAlias !== alias || (guardAlias !== undefined && guardAlias !== alias)) return "unreadable"
+    const cols = aliasColumns!.split(",").map((c) => c.trim().toLowerCase())
+    const idAt = cols.indexOf(idCol!.toLowerCase())
+    const costAt = cols.indexOf(costCol!.toLowerCase())
+    const guardAt = guardCol === undefined ? -1 : cols.indexOf(guardCol.toLowerCase())
+    if (idAt < 0 || costAt < 0 || (guardCol !== undefined && guardAt < 0)) return "unreadable"
+    const out: Array<{ id: string; cost: Value; onlyIf?: Value }> = []
+    for (const row of tuples(values!)) {
+      const id = stringOf(row[idAt] ?? "")
+      if (!id) return "unreadable"
+      out.push({ id, cost: numberOf(row[costAt] ?? ""), ...(guardAt >= 0 ? { onlyIf: numberOf(row[guardAt] ?? "") } : {}) })
+    }
+    return out
+  }
+  const calls = [...st.matchAll(/seed_model_price\s*\(([^)]*)\)/gi)]
+  const out: Array<{ id: string; cost: Value; onlyIf?: Value }> = []
+  for (const call of calls) {
+    const literal = /^\s*'([^']+)'\s*,\s*(-?\d+)\s*(?:,\s*(-?\d+)\s*)?$/.exec(call[1]!)
+    if (!literal) return "unreadable"
+    out.push({ id: literal[1]!, cost: Number(literal[2]), ...(literal[3] !== undefined ? { onlyIf: Number(literal[3]) } : {}) })
+  }
+  return out
+}
+
 /** One seeded row, as the database applies it under its statement's `ON CONFLICT` clause (empty: none). */
 function seed(rows: Map<string, Value>, id: string, value: Value, conflict: string): void {
   const overwrites = /DO\s+UPDATE/i.test(conflict) && /credit_cost\s*=\s*EXCLUDED\.credit_cost/i.test(conflict)
@@ -156,6 +201,24 @@ function replayModelPricing(files: { name: string; sql: string }[]): Map<string,
   }
   for (const { sql } of files) {
     for (const st of splitStatements(sql)) {
+      // A function, trigger or policy is created here, not run: it changes no price.
+      if (/^CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|TRIGGER|POLICY)\b/i.test(st)) continue
+      // A reprice through seed_model_price (901): an existing row moves to the seeded value.
+      const seeds = seedCalls(st)
+      if (seeds === "unreadable") {
+        for (const id of reached(st)) rows.set(id, "unknown")
+        continue
+      }
+      if (seeds) {
+        for (const { id, cost, onlyIf } of seeds) {
+          const current = rows.get(id)
+          if (current === undefined) continue
+          // A guarded seed moves the row only from the price it names.
+          if (onlyIf === undefined || current === onlyIf) rows.set(id, cost)
+          else if (current === "unknown" || onlyIf === "unknown") rows.set(id, "unknown")
+        }
+        continue
+      }
       if (!/model_pricing/i.test(st)) continue
       const insert = /^INSERT\s+INTO\s+(?:public\.)?model_pricing\s*\(([^)]*)\)\s*VALUES([\s\S]*?)(ON\s+CONFLICT[\s\S]*)?$/i.exec(st)
       if (insert) {
@@ -276,6 +339,38 @@ describe("STATIC_CREDIT_COSTS equals the latest migration-seeded model_pricing v
     ].join("\n")
     const out = replayModelPricing([{ name: "001_x.sql", sql }])
     expect(Object.fromEntries(out)).toEqual({ a: 5, b: 3, d: "unknown", e: 20 })
+  })
+
+  it("the replay applies seed_model_price reprices to the rows that exist, literal or from a VALUES list", () => {
+    const sql = [
+      "INSERT INTO model_pricing (model_identifier, credit_cost) VALUES ('a', 1), ('b', 2), ('c', 3), ('d', 4) ON CONFLICT DO NOTHING;",
+      // Created, not run: no price moves.
+      "CREATE OR REPLACE FUNCTION public.seed_model_price(p_identifier TEXT, p_credits INTEGER) RETURNS BOOLEAN LANGUAGE plpgsql AS $$ BEGIN UPDATE public.model_pricing AS mp SET credit_cost = p_credits WHERE mp.model_identifier = p_identifier; RETURN true; END $$;",
+      "REVOKE ALL ON FUNCTION public.seed_model_price(TEXT, INTEGER) FROM PUBLIC;",
+      "SELECT public.seed_model_price('a', 10);",
+      "SELECT seed_model_price('b', 20), seed_model_price('absent', 99);",
+      "SELECT public.seed_model_price(v.id, v.credits) FROM (VALUES ('c', 30), ('d', 40)) AS v(id, credits);",
+    ].join("\n")
+    const out = replayModelPricing([{ name: "001_x.sql", sql }])
+    expect(Object.fromEntries(out)).toEqual({ a: 10, b: 20, c: 30, d: 40 })
+  })
+
+  it("a guarded seed moves a row only from the price it names, literal or from a VALUES list", () => {
+    const sql = [
+      "INSERT INTO model_pricing (model_identifier, credit_cost) VALUES ('a', 1), ('b', 2), ('c', 3), ('d', 4) ON CONFLICT DO NOTHING;",
+      "DROP FUNCTION IF EXISTS public.seed_model_price(TEXT, INTEGER);",
+      "SELECT public.seed_model_price('a', 10, 1), public.seed_model_price('b', 20, 99);",
+      "SELECT public.seed_model_price(v.id, v.credits, v.was) FROM (VALUES ('c', 30, 3), ('d', 40, 0)) AS v(id, credits, was);",
+    ].join("\n")
+    expect(Object.fromEntries(replayModelPricing([{ name: "001_x.sql", sql }]))).toEqual({ a: 10, b: 2, c: 30, d: 4 })
+  })
+
+  it("a seed_model_price call the replay cannot read makes the rows it names unknown", () => {
+    const sql = [
+      "INSERT INTO model_pricing (model_identifier, credit_cost) VALUES ('a', 1) ON CONFLICT DO NOTHING;",
+      "SELECT public.seed_model_price('a', 1 + 1);",
+    ].join("\n")
+    expect(Object.fromEntries(replayModelPricing([{ name: "001_x.sql", sql }]))).toEqual({ a: "unknown" })
   })
 
   it("a row-list insert seeds its literal prices under its conflict rule, whatever it reads from the table", () => {

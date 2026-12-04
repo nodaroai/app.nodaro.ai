@@ -3,7 +3,7 @@ import { z } from "zod"
 import { supabase } from "../../lib/supabase.js"
 import { config } from "../../lib/config.js"
 import { CreditsService } from "../billing/credits.js"
-import { modelPricingUpdateSchema, updateModelPricing } from "../billing/model-pricing-save.js"
+import { modelPricingReasonSchema, modelPricingUpdateSchema, updateModelPricing } from "../billing/model-pricing-save.js"
 import { invalidateBalanceCache } from "../routes/credits.js"
 import { requireAdmin } from "../middleware/require-admin.js"
 import { requirePlatformOperator } from "../middleware/require-platform-operator.js"
@@ -551,14 +551,16 @@ export async function adminCreditsRoutes(app: FastifyInstance) {
 
   // PUT /v1/admin/models/:identifier/pricing - Update model pricing.
   // The one save of a price-list row (ee/billing/model-pricing-save.ts): the same rule,
-  // cache drop, switch and audit row as a plugin's save for an admin (tk.adminPricing).
+  // cache drop, switch, history, lock and audit row as a plugin's save for an admin
+  // (tk.adminPricing). An optional `reason` is kept in the price list's history.
   app.put("/v1/admin/models/:identifier/pricing", { preHandler: requirePlatformOperator }, async (request, reply) => {
     const { identifier } = request.params as { identifier: string }
-    const pricingBody = modelPricingUpdateSchema.safeParse(request.body)
+    const pricingBody = modelPricingUpdateSchema.extend({ reason: modelPricingReasonSchema.optional() }).safeParse(request.body)
     if (!pricingBody.success) {
       return reply.code(400).send({ error: pricingBody.error.issues[0]?.message ?? "Invalid request" })
     }
-    const saved = await updateModelPricing(identifier, pricingBody.data, request.userId ?? null)
+    const { reason, ...update } = pricingBody.data
+    const saved = await updateModelPricing(identifier, update, request.userId ?? null, { reason: reason || null })
     if (!saved.ok) return reply.code(500).send({ error: saved.error })
     return saved.row
   })

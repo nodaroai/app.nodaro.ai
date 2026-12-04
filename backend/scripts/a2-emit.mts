@@ -20,16 +20,24 @@
  * Usage:
  *   npx tsx scripts/a2-emit.mts --sheet <a2-sheet.json> --check
  *   npx tsx scripts/a2-emit.mts --sheet <a2-sheet.json> --write --migration <path.sql>
+ *
+ * The migration it writes reprices rows as a release does (scripts/lib/
+ * pricing-migration-sql.ts): a row an admin locked, or one not at its old price,
+ * keeps its price, and the migration says so row by row. It is NOT for a change
+ * of the price unit (every price times a factor): that must move locked rows
+ * too, and is a migration of its own, written and reviewed by hand.
  */
 // @reads backend/src/ee/billing/credits.ts packages/shared/src/model-catalog.ts
 import { readFileSync, writeFileSync } from "node:fs"
+import { pricingMigrationStatements } from "./lib/pricing-migration-sql.js"
 
 const arg = (n: string) => { const i = process.argv.indexOf(n); return i >= 0 ? process.argv[i + 1] : undefined }
 const has = (n: string) => process.argv.includes(n)
 
 const CREDITS_TS = new URL("../src/ee/billing/credits.ts", import.meta.url).pathname
 const sheet = JSON.parse(readFileSync(arg("--sheet")!, "utf8")) as {
-  rows: { identifier: string; old_credits: number | null; new_credits: number; basis: string; flag: string }[]
+  // `old_credits` may be missing or null: the row is then repriced from whatever unlocked price it holds.
+  rows: { identifier: string; old_credits?: number | null; new_credits: number; basis: string; flag: string }[]
 }
 const byId = new Map(sheet.rows.map(r => [r.identifier, r]))
 
@@ -147,11 +155,9 @@ if (migPath) {
     "",
     "BEGIN;",
     "",
-    ...rows.map(r =>
-      // Single quotes: Postgres reads a double-quoted token as an IDENTIFIER,
-      // not a string literal, so JSON.stringify here produced invalid SQL.
-      `INSERT INTO model_pricing (model_identifier, credit_cost) VALUES ('${r.identifier.replace(/'/g, "''")}', ${r.new_credits})\n` +
-      `  ON CONFLICT (model_identifier) DO UPDATE SET credit_cost = EXCLUDED.credit_cost;`),
+    // A new id is seeded; an existing row is repriced through seed_model_price, from its old
+    // price when the sheet knows it, never past an admin's lock (scripts/lib/pricing-migration-sql.ts).
+    ...rows.map(r => pricingMigrationStatements({ identifier: r.identifier, newCredits: r.new_credits, oldCredits: r.old_credits ?? null })),
     "",
     "COMMIT;",
     "",

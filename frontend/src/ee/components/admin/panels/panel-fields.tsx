@@ -1,17 +1,21 @@
-import { useId } from "react"
+import { useEffect, useId, useRef, useState, type ChangeEvent } from "react"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { cn } from "@/lib/utils"
 import type { PanelField, PanelOption } from "@/ee/lib/admin-panels-types"
-import { listOf, type FieldValue } from "./panel-values"
-import { CONTROL, FOCUS_RING, MUTED_TEXT } from "./panel-style"
+import { acceptsFile, maxBytesOf, readFileText, sentBytesOf } from "./panel-file"
+import { isFileValue, listOf, type FieldValue, type PanelFileValue } from "./panel-values"
+import { CONTROL, FOCUS_RING, MUTED_TEXT, type PanelChrome } from "./panel-style"
 
 export interface PanelFieldProps {
   readonly field: PanelField
   readonly value: FieldValue | undefined
   readonly onChange: (name: string, value: FieldValue) => void
+  /** A file field's file was read (or taken away: null). */
+  readonly onFile: (name: string, file: PanelFileValue | null) => void
   readonly dir: "rtl" | "ltr"
+  readonly chrome: PanelChrome
 }
 
 function optionsOf(field: { readonly options?: unknown }): readonly PanelOption[] {
@@ -144,6 +148,83 @@ function RadioField({ field, value, onChange, dir }: PanelFieldProps & { field: 
   )
 }
 
+/** The byte-order mark a UTF-8 file may start with: dropped from its text. */
+const UTF8_MARK_BYTES = 3
+
+/**
+ * A file the admin picks, read as UTF-8 text and kept for the next request
+ * (picking one sends nothing). A file larger than the field's `maxBytes` (as
+ * the text takes it in the request), of a type its `accept` does not list, or
+ * not in UTF-8, is not read, and the field says why beside it.
+ */
+function FileField({ field, value, onFile, chrome }: PanelFieldProps & { field: Extract<PanelField, { kind: "file" }> }) {
+  const id = useId()
+  const noteId = useId()
+  const problemId = useId()
+  const input = useRef<HTMLInputElement>(null)
+  const [problem, setProblem] = useState<string | null>(null)
+  const picked = isFileValue(value) ? value : null
+  const max = maxBytesOf(field)
+  const accept = typeof field.accept === "string" && field.accept.trim() !== "" ? field.accept : undefined
+  const hasNote = typeof field.note === "string" && field.note !== ""
+  // A view that answers a button shows the field empty: so does the input.
+  useEffect(() => {
+    if (!picked && input.current) input.current.value = ""
+  }, [picked])
+  const refuse = (target: HTMLInputElement, why: string) => {
+    target.value = ""
+    setProblem(why)
+    onFile(field.name, null)
+  }
+  const pick = async (e: ChangeEvent<HTMLInputElement>) => {
+    const target = e.currentTarget
+    const file = target.files?.[0]
+    setProblem(null)
+    if (!file) {
+      onFile(field.name, null)
+      return
+    }
+    if (!acceptsFile(accept, file)) return refuse(target, chrome.fileWrongType(accept ?? ""))
+    const tooBig = chrome.fileTooBig(chrome.bytes(max))
+    // Larger than the limit already: not read at all (its text cannot take less, but for a mark of a few bytes).
+    if (file.size > max + UTF8_MARK_BYTES) return refuse(target, tooBig)
+    const read = await readFileText(file)
+    if ("refused" in read) return refuse(target, read.refused === "not-utf8" ? chrome.fileNotUtf8 : chrome.fileUnreadable)
+    // What counts is what the text takes in the request.
+    if (sentBytesOf(read.text) > max) return refuse(target, tooBig)
+    onFile(field.name, { fileName: file.name, bytes: file.size, text: read.text })
+  }
+  const described = [hasNote ? noteId : null, problem ? problemId : null].filter(Boolean).join(" ") || undefined
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <div className="flex flex-wrap items-center gap-2">
+        <label htmlFor={id} className={LABEL}>
+          {field.label}
+        </label>
+        <input
+          ref={input}
+          id={id}
+          type="file"
+          accept={accept}
+          aria-describedby={described}
+          aria-invalid={problem ? true : undefined}
+          onChange={(e) => void pick(e)}
+          className={cn(CONTROL, FOCUS_RING, "py-2 text-[15px] file:me-3 file:rounded-md file:border-0 file:bg-[#E8EEFB] file:px-3 file:py-1 file:text-[#1A44A3]")}
+        />
+      </div>
+      {hasNote && (
+        <span id={noteId} className={cn("text-sm", MUTED_TEXT)}>
+          {field.note}
+        </span>
+      )}
+      {picked && <span className={cn("text-sm", MUTED_TEXT)}>{chrome.fileChosen(picked.fileName, chrome.bytes(picked.bytes))}</span>}
+      <span id={problemId} role="alert" className="text-sm text-[#B42318] empty:hidden dark:text-red-400">
+        {problem}
+      </span>
+    </div>
+  )
+}
+
 /** One field of a `fields` block. A kind the host does not know renders nothing. */
 export function PanelFieldInput(props: PanelFieldProps) {
   const { field } = props
@@ -158,6 +239,8 @@ export function PanelFieldInput(props: PanelFieldProps) {
       return <CheckboxField {...props} field={field} />
     case "radio":
       return <RadioField {...props} field={field} />
+    case "file":
+      return <FileField {...props} field={field} />
     default:
       return null
   }

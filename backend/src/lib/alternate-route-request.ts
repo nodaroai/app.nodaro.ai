@@ -40,12 +40,31 @@ const PROVIDER_NAME_RE = /^[a-z0-9][a-z0-9.-]{0,39}$/
  * `jobs.provider` of a run this route made: the supplier the plugin names
  * (`PluginAlternateRoutesService.providerName`), recorded like `kie`, `fal` or
  * `replicate`, so the job names who made it. The name comes from the plugin
- * at run time and never lives in this code. A plugin that names none, or a
- * name that is not a plain slug, records {@link ALTERNATE_ROUTE_PROVIDER_FALLBACK}.
+ * at run time and never lives in this code. With the route id the run went
+ * through, a service that names a supplier per route id
+ * (`providerNameOf`) is asked first; its answer is used when it is a plain
+ * slug. A plugin that names none, or a name that is not a plain slug, records
+ * {@link ALTERNATE_ROUTE_PROVIDER_FALLBACK}.
  */
-export function routedProviderUsed(service: Pick<PluginAlternateRoutesService, "providerName"> | undefined): string {
+export function routedProviderUsed(
+  service: Pick<PluginAlternateRoutesService, "providerName" | "providerNameOf"> | undefined,
+  routeId?: string,
+): string {
+  const named = typeof routeId === "string" && routeId !== "" ? providerNameOfRoute(service, routeId) : undefined
+  if (named !== undefined) return named
   const name = service?.providerName
   return typeof name === "string" && PROVIDER_NAME_RE.test(name) ? name : ALTERNATE_ROUTE_PROVIDER_FALLBACK
+}
+
+/** The service's name for the supplier of `routeId`, when it gives a plain slug; undefined otherwise (never throws). */
+function providerNameOfRoute(service: Pick<PluginAlternateRoutesService, "providerNameOf"> | undefined, routeId: string): string | undefined {
+  if (typeof service?.providerNameOf !== "function") return undefined
+  try {
+    const name = service.providerNameOf(routeId)
+    return typeof name === "string" && PROVIDER_NAME_RE.test(name) ? name : undefined
+  } catch {
+    return undefined
+  }
 }
 
 /** Why a draft the alternate route made is not finalized on the default upstream (its reference is the route's own). */

@@ -21,79 +21,30 @@
  * process within that window; the process that saved drops its caches at
  * once (`invalidateSettingsCache` → {@link forgetAppSettingsVersion}).
  *
- * Failure. A version that cannot be read (no table yet: staging runs dev code
- * on the production database before a migration reaches main; an error; a
- * hang past {@link APP_SETTINGS_VERSION_READ_TIMEOUT_MS}; any answer that is
- * not a whole number) reads as null, and a cache then trusts what it holds
- * until its own TTL, exactly as before the version existed. Logged once per
- * run of failures, never per call.
+ * Failure. A version that cannot be read (no table yet, an error, a hang past
+ * {@link APP_SETTINGS_VERSION_READ_TIMEOUT_MS}, any answer that is not a whole
+ * number) reads as null, and a cache then trusts what it holds until its own
+ * TTL, exactly as before the version existed. Logged once per run of
+ * failures, never per call.
+ *
+ * The reader itself is shared with the price list's version (lib/row-version.ts).
  */
-import { supabase } from "./supabase.js"
+import { ROW_VERSION_MEMO_MS, ROW_VERSION_READ_TIMEOUT_MS, createRowVersion } from "./row-version.js"
 
 /** The table migration 605 creates. */
 export const APP_SETTINGS_VERSION_TABLE = "app_settings_version"
 
 /** How long this process trusts a version it read: how soon a save made elsewhere is seen. */
-export const APP_SETTINGS_VERSION_MEMO_MS = 1_000
+export const APP_SETTINGS_VERSION_MEMO_MS = ROW_VERSION_MEMO_MS
 
 /** A version read slower than this counts as unreadable: the caller is not held up by a slow database. */
-export const APP_SETTINGS_VERSION_READ_TIMEOUT_MS = 1_500
+export const APP_SETTINGS_VERSION_READ_TIMEOUT_MS = ROW_VERSION_READ_TIMEOUT_MS
 
-let memo: { version: number; at: number } | null = null
-let inflight: Promise<number | null> | null = null
-/** Moves with every {@link forgetAppSettingsVersion}: a read it overtook is used once, never remembered. */
-let generation = 0
-let unreadableLogged = false
-
-function withTimeout<T>(work: () => PromiseLike<T>, ms: number): Promise<T | null> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(null), ms)
-    const settle = (value: T | null) => {
-      clearTimeout(timer)
-      resolve(value)
-    }
-    try {
-      Promise.resolve(work()).then(settle, () => settle(null))
-    } catch {
-      settle(null)
-    }
-  })
-}
-
-async function readVersion(): Promise<number | null> {
-  const answer = await withTimeout(
-    () => supabase.from(APP_SETTINGS_VERSION_TABLE).select("version").eq("id", 1).maybeSingle(),
-    APP_SETTINGS_VERSION_READ_TIMEOUT_MS,
-  )
-  const result = answer as { data?: unknown; error?: { message?: string } | null } | null
-  const version = result && !result.error ? (result.data as { version?: unknown } | null)?.version : undefined
-  if (typeof version === "number" && Number.isSafeInteger(version)) {
-    unreadableLogged = false
-    return version
-  }
-  if (!unreadableLogged) {
-    unreadableLogged = true
-    const why = result?.error?.message ?? (result === null ? "no answer in time" : "no version row")
-    console.warn(`[app-settings] could not read ${APP_SETTINGS_VERSION_TABLE} (${why}); settings caches fall back to their TTL`)
-  }
-  return null
-}
+const appSettings = createRowVersion({ table: APP_SETTINGS_VERSION_TABLE, logTag: "[app-settings]", caches: "settings caches" })
 
 /** The current app_settings version, or null when it cannot be read. Never throws. */
 export async function appSettingsVersion(): Promise<number | null> {
-  if (memo && Date.now() - memo.at < APP_SETTINGS_VERSION_MEMO_MS) return memo.version
-  if (inflight) return inflight
-  const before = generation
-  const read = readVersion().then((version) => {
-    if (version !== null && generation === before) memo = { version, at: Date.now() }
-    return version
-  })
-  inflight = read
-  try {
-    return await read
-  } finally {
-    if (inflight === read) inflight = null
-  }
+  return appSettings.version()
 }
 
 /**
@@ -104,14 +55,10 @@ export async function appSettingsVersion(): Promise<number | null> {
  * once the version can be read.
  */
 export async function appSettingsChangedSince(readAt: number | null): Promise<boolean> {
-  const current = await appSettingsVersion()
-  if (current === null) return false
-  return current !== readAt
+  return appSettings.changedSince(readAt)
 }
 
 /** This process wrote app_settings: the next check reads the version at once. */
 export function forgetAppSettingsVersion(): void {
-  generation += 1
-  memo = null
-  inflight = null
+  appSettings.forget()
 }

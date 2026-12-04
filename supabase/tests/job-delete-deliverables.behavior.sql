@@ -889,6 +889,8 @@ INSERT INTO not_a_place (tbl, cols, reason) VALUES
   ('locations', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),
   ('model_execution_stats', '{aspect_ratio,quality}', 'a setting word'),
   ('model_pricing', '{tier_restriction}', 'a setting word'),
+  ('model_pricing_changes', '{new_tier_restriction,old_tier_restriction}', 'a setting word'),
+  ('model_pricing_changes', '{reason}', 'an operator''s note in the price list''s history'),
   ('monthly_statements', '{month}', 'a machine value the platform writes (a client, an environment, a task, a queue, a period, a reference)'),
   ('moodboards', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),
   ('nodaro_motion_settings_sets', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),

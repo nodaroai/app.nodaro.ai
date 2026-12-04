@@ -144,9 +144,9 @@ export function withoutImageRouteJob(reconcileOpts: ReconcileOpts | undefined): 
   return rest
 }
 
-/** A routed image result names the supplier its plugin names (like `kie` or `fal` on any other job). */
+/** A routed image result names the supplier its plugin names for its route id (like `kie` or `fal` on any other job). */
 export function withImageRouteProvider<R extends { routedVia?: string; providerUsed?: string }>(result: R): R {
-  return result.routedVia ? { ...result, providerUsed: routedProviderUsed(getPluginServices().alternateRoutes) } : result
+  return result.routedVia ? { ...result, providerUsed: routedProviderUsed(getPluginServices().alternateRoutes, result.routedVia) } : result
 }
 
 /** The final error of a routed image: the job fails and is refunded (deterministic: never retried, never sent to the default provider). */

@@ -1,7 +1,7 @@
 import { toast } from "sonner"
 import { getPanelView, postPanelView } from "@/ee/lib/admin-panels-api"
-import type { PanelLang, PanelPostBody, PanelRowOpen, PanelView } from "@/ee/lib/admin-panels-types"
-import { postedState, selectedTabOf, valuesOf, withPending, type FieldValue, type FieldValues } from "./panel-values"
+import type { PanelLang, PanelPostBody, PanelRowButton, PanelRowOpen, PanelView } from "@/ee/lib/admin-panels-types"
+import { postedState, selectedTabOf, valuesOf, withPending, type FieldValue, type FieldValues, type PanelFileValue } from "./panel-values"
 
 /** How long a field waits after the last change before its view is asked again. */
 export const FIELD_DEBOUNCE_MS = 400
@@ -25,8 +25,12 @@ export interface PanelSession {
   /** Shows the panel in another language, keeping where the admin is: a re-ask of the current view and state. */
   setLanguage(lang: PanelLang): void
   setField(name: string, value: FieldValue): void
+  /** A file field's file (null: none). Sends nothing: the next request carries it, and the answer to a button, an open or a row button marks it sent. */
+  setFile(name: string, file: PanelFileValue | null): void
   pressButton(action: string): void
   openRow(open: PanelRowOpen): void
+  /** A table row's button: as a button, with the row's own state merged in. */
+  pressRowButton(button: PanelRowButton): void
   selectTab(view: string): void
   retry(): void
 }
@@ -42,7 +46,9 @@ interface PanelApi {
  * arrives late is dropped). A field change waits `FIELD_DEBOUNCE_MS` and then
  * POSTs `{ lang, view, state, changed }`; a button POSTs `{ lang, view, state,
  * action }`; a row's open POSTs `{ lang, view: open.view, state: { ...state,
- * ...open.state }, action: "open" }`; a tab GETs `?lang=&view=`. `state` is the
+ * ...open.state }, action: "open" }`; a row's button POSTs `{ lang, view,
+ * state: { ...state, ...button.state }, action }`; a tab GETs `?lang=&view=`.
+ * A file picked sends nothing by itself. `state` is the
  * view's state merged with every field's current value. The view id the host
  * sends is the one the last answer named (`view`), else the last one it asked
  * for (a tab's, an open's), else the view the first answer marks as its
@@ -57,6 +63,8 @@ export function createPanelSession(route: string, initialLang: PanelLang, api: P
   let timer: ReturnType<typeof setTimeout> | undefined
   /** Fields changed since the last request went out: an answer keeps what the admin typed into them. */
   let pending: ReadonlySet<string> = new Set()
+  /** File fields with a file picked that no button, open or row button has sent yet: an answer keeps them. */
+  let held: ReadonlySet<string> = new Set()
   let lastChanged: string | undefined
   const listeners = new Set<() => void>()
 
@@ -73,20 +81,27 @@ export function createPanelSession(route: string, initialLang: PanelLang, api: P
   const show = (view: PanelView, askedView: string | undefined): void => {
     // The view the answer names wins: a button may move the panel to another view.
     viewId = (typeof view.view === "string" && view.view.length > 0 ? view.view : undefined) ?? askedView ?? viewId ?? selectedTabOf(view)
-    emit({ view, values: withPending(valuesOf(view), snapshot.values, pending), failed: null })
+    emit({ view, values: withPending(valuesOf(view), snapshot.values, new Set([...pending, ...held])), failed: null })
     if (view.toast && typeof view.toast.text === "string") {
       if (view.toast.tone === "error") toast.error(view.toast.text)
       else toast.success(view.toast.text)
     }
   }
 
-  const run = async (request: () => Promise<PanelView>, askedView?: string): Promise<void> => {
+  /**
+   * `onSucceeded` runs once this request went through, before its answer is
+   * shown, and also when a newer request overtook it (its answer is then not
+   * shown: `shown` false). Never for a failure.
+   */
+  const run = async (request: () => Promise<PanelView>, askedView?: string, onSucceeded?: (shown: boolean) => void): Promise<void> => {
     seq += 1
     const mine = seq
     emit({ busy: true })
     try {
       const view = await request()
-      if (mine === seq && active) show(view, askedView)
+      if (!active) return
+      onSucceeded?.(mine === seq)
+      if (mine === seq) show(view, askedView)
     } catch (err) {
       if (mine !== seq || !active) return
       const message = err instanceof Error ? err.message : String(err)
@@ -97,8 +112,8 @@ export function createPanelSession(route: string, initialLang: PanelLang, api: P
     }
   }
 
-  const post = (body: Omit<PanelPostBody, "lang">, askedView?: string): void => {
-    void run(() => api.post(route, { lang, ...body }), askedView)
+  const post = (body: Omit<PanelPostBody, "lang">, askedView?: string, onSucceeded?: (shown: boolean) => void): void => {
+    void run(() => api.post(route, { lang, ...body }), askedView, onSucceeded)
   }
 
   const load = (): void => {
@@ -113,6 +128,23 @@ export function createPanelSession(route: string, initialLang: PanelLang, api: P
   const sendNow = (): void => {
     cancelChange()
     pending = new Set()
+  }
+
+  /**
+   * An action carries the picked files. Once its request went through they
+   * count as sent: the view that answers it shows them empty, and so does the
+   * field at once when a newer request overtook it (its answer is never shown).
+   * A failed action keeps them for the next one. A file picked again while it
+   * was on its way is not the one sent: it is kept.
+   */
+  const filesSentBy = (): ((shown: boolean) => void) => {
+    const sent = new Map([...held].map((name) => [name, snapshot.values[name]] as const))
+    return (shown) => {
+      const done = [...sent.keys()].filter((name) => held.has(name) && snapshot.values[name] === sent.get(name))
+      if (done.length === 0) return
+      held = new Set([...held].filter((name) => !done.includes(name)))
+      if (!shown) emit({ values: { ...snapshot.values, ...Object.fromEntries(done.map((name) => [name, ""])) } })
+    }
   }
 
   const sendChange = (): void => {
@@ -151,6 +183,10 @@ export function createPanelSession(route: string, initialLang: PanelLang, api: P
       sendNow()
       post({ view: viewId ?? "", state: now.state })
     },
+    setFile(name, file) {
+      held = file ? new Set([...held, name]) : new Set([...held].filter((n) => n !== name))
+      emit({ values: { ...snapshot.values, [name]: file ?? "" } })
+    },
     setField(name, value) {
       pending = new Set([...pending, name])
       lastChanged = name
@@ -162,14 +198,21 @@ export function createPanelSession(route: string, initialLang: PanelLang, api: P
       const now = current()
       if (!now) return
       sendNow()
-      post({ view: viewId ?? "", state: now.state, action })
+      post({ view: viewId ?? "", state: now.state, action }, undefined, filesSentBy())
     },
     openRow(open) {
       const now = current()
       if (!now) return
       sendNow()
       const extra = typeof open.state === "object" && open.state !== null ? open.state : {}
-      post({ view: open.view, state: { ...now.state, ...extra }, action: "open" }, open.view)
+      post({ view: open.view, state: { ...now.state, ...extra }, action: "open" }, open.view, filesSentBy())
+    },
+    pressRowButton(button) {
+      const now = current()
+      if (!now) return
+      sendNow()
+      const extra = typeof button.state === "object" && button.state !== null && !Array.isArray(button.state) ? button.state : {}
+      post({ view: viewId ?? "", state: { ...now.state, ...extra }, action: button.action }, undefined, filesSentBy())
     },
     selectTab(view) {
       sendNow()

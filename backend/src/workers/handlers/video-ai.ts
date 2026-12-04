@@ -377,11 +377,11 @@ function withMeasuredRenderCost<R extends { cost: number | null; routedVia?: str
 
 /**
  * The result finalize records: a run an alternate route made names the
- * supplier its plugin names (`routedProviderUsed`), like `kie` or `fal` on any
- * other run; every other result is passed as it is.
+ * supplier its plugin names for the route id it ran on (`routedProviderUsed`),
+ * like `kie` or `fal` on any other run; every other result is passed as it is.
  */
 function withRouteProvider<R extends { routedVia?: string; providerUsed: string }>(result: R): R {
-  return result.routedVia ? { ...result, providerUsed: routedProviderUsed(getPluginServices().alternateRoutes) } : result
+  return result.routedVia ? { ...result, providerUsed: routedProviderUsed(getPluginServices().alternateRoutes, result.routedVia) } : result
 }
 
 /**

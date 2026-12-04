@@ -68,6 +68,7 @@ const NOT_A_SAVED_FAILURE: Readonly<Record<string, { count: number; why: string;
   "ee/billing/video-route-settlement.ts": { count: 3, why: "operator alerts on a confirmed charge above its hold, and on the loss of a run that ended undelivered or delivered nothing" },
   "ee/billing/video-route-late-bills.ts": { count: 5, why: "the Admin notes of a bill that arrived after its run was settled or released (charged or not), and of a loss first known on a watch's first read" },
   "ee/routes/admin-video-route.ts": { count: 1, why: "an admin's own reply: the total of a held run changed since the page showed it" },
+  "ee/billing/model-pricing-save.ts": { count: 1, why: "the column's limit on a price an admin types (a 400 to the admin's own save), never a run's failure" },
   "ee/billing/video-route-watch.ts": { count: 1, why: "operator reconciliation of outstanding charges" },
   "ee/billing/video-route-runs.ts": { count: 1, why: "operator alert on a segment bill above its quote" },
   "ee/billing/subscription-renewal.ts": { count: 2, why: "a log line, and the credit history's descriptions of a renewal hold and its release" },
