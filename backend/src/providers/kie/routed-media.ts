@@ -1,6 +1,6 @@
 /**
  * The formats an ALTERNATE-ROUTE send gives its media, for every model the
- * route carries (MAGI-2, the Seedance family): the ONE decision both the
+ * route carries (the shared routable list): the ONE decision both the
  * routed send (providers/kie/video.ts `takeRoute`, through {@link routedMediaBody})
  * and admission (ee/billing/video-route-request.ts `seatedLikeTheProvider`)
  * read, so the request the route is asked about at admission and the request
@@ -213,7 +213,7 @@ async function settledAll<T>(work: readonly Promise<T>[]): Promise<T[]> {
 
 /**
  * A prepared default-route body with its media in the formats the route takes
- * (see above), as a new object: every frame and reference image through
+ * (see above), as a new object: every frame, in-between frame and reference image through
  * `convert.image` (JPEG or PNG; a copy whenever its link names another
  * format), and the reference audio through `convert.audio` when a clip's link
  * names a format the route refuses or a clip is larger than the route takes
@@ -238,6 +238,14 @@ export async function routedMediaBody(
   const refsDone = Array.isArray(refs) && refs.length > 0
     ? Promise.all(refs.map((u, i) => image(String(u), `reference image #${i + 1}`))).then((sent) => { out.reference_image_urls = sent })
     : undefined
+  // In-between frames (`{ url, timestamp_s }`) are images too: each picture as the frames are, its time kept.
+  const keyframes = out.keyframes
+  const keyframesDone = Array.isArray(keyframes) && keyframes.length > 0
+    ? Promise.all(keyframes.map(async (k, i) => {
+      const entry = k as { url?: unknown }
+      return typeof entry?.url === "string" && entry.url.length > 0 ? { ...entry, url: await image(entry.url, `in-between frame #${i + 1}`) } : k
+    })).then((sent) => { out.keyframes = sent })
+    : undefined
   const audio = out.reference_audio_urls
   const audioDone = Array.isArray(audio) && audio.length > 0
     ? (async () => {
@@ -258,7 +266,7 @@ export async function routedMediaBody(
     })).then((sent) => { out.reference_video_urls = sent })
     : undefined
   // Every conversion settles before a failure is raised, so none outlives the job's scratch folder.
-  const settled = await Promise.allSettled([frame("first_frame_url", "first frame"), frame("last_frame_url", "last frame"), refsDone, audioDone, videosDone])
+  const settled = await Promise.allSettled([frame("first_frame_url", "first frame"), frame("last_frame_url", "last frame"), refsDone, keyframesDone, audioDone, videosDone])
   const failed = settled.find((s): s is PromiseRejectedResult => s.status === "rejected")
   if (failed) throw failed.reason
   return out

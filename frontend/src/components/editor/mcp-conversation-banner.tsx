@@ -4,10 +4,10 @@ import { ArrowLeft, MessageSquare } from "lucide-react"
 import { createClient } from "@/lib/supabase"
 import { useT } from "@/lib/i18n"
 import { useAppDir } from "@/lib/locale-store"
-import { mcpClientLabel } from "@/lib/mcp-client-label"
+import { mcpClientLabel, type McpClientSignals } from "@/lib/mcp-client-label"
 import { cn } from "@/lib/utils"
 
-interface ConversationMarker {
+interface ConversationMarker extends McpClientSignals {
   readonly client?: string
   readonly clientName?: string
 }
@@ -51,7 +51,7 @@ export function McpConversationBanner({ workflowId }: { readonly workflowId: str
       </Link>
       <span className="flex items-center gap-1.5 text-primary-ink">
         <MessageSquare className="h-3.5 w-3.5" aria-hidden />
-        {t("mcpconv.builtLive", { client: mcpClientLabel(marker.client, marker.clientName) })}
+        {t("mcpconv.builtLive", { client: mcpClientLabel(marker.client, marker.clientName, marker) })}
       </span>
     </div>
   )

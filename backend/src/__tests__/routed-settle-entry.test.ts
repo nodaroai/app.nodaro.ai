@@ -15,7 +15,7 @@
  *  3. The entry takes no caller figure: no cost, no add-on, no measured base.
  */
 import { readFileSync, readdirSync } from "node:fs"
-import { join, relative } from "node:path"
+import { join, relative, sep } from "node:path"
 import { describe, expect, it } from "vitest"
 
 const SRC = join(__dirname, "..")
@@ -25,6 +25,7 @@ const NOT_VIDEO = "settles LLM / text / audio / scrape holds only: never a routa
 /** Every caller of the raw charge primitive, with its count and why it is not a routed bypass. */
 const COMMIT_SITES: Record<string, { count: number; why: string }> = {
   "ee/billing/video-route-receipt.ts": { count: 1, why: "The common confirmed charge for routed jobs and composite runs" },
+  "ee/billing/video-route-settlement.ts": { count: 1, why: "settlePlatformHold: a platform-priced job (charged the default price, never the route's) whose hold the ordinary commit left reserved is committed at that held price by the sweep; never a route-priced hold" },
   "workers/shared.ts": { count: 8, why: "commitJobCredits and refundLoopTrimAddon hand a routed log to the entry first (asserted below); the rest are its default branches, the covered-step 0, the billed-refusal commit of LLM jobs, and the surround add-on (not a routed lane)" },
   "ee/routes/credits.ts": { count: 1, why: "the internal commit route refuses a log of a job carrying a routing decision (409 settled_by_route)" },
   "lib/credits-job-lifecycle.ts": { count: 2, why: "use-case fees, pipeline merges and background scrapes: never a routable video price id" },
@@ -76,7 +77,8 @@ describe("a routed job's hold is charged only by the one routed entry", () => {
     const found: Record<string, number> = {}
     for (const file of sourceFiles(SRC)) {
       const n = (readFileSync(file, "utf8").match(/\.commitCredits\(/g) ?? []).length
-      if (n > 0) found[relative(SRC, file)] = n
+      // Forward slashes on every OS, as the list is written.
+      if (n > 0) found[relative(SRC, file).split(sep).join("/")] = n
     }
     expect(found).toEqual(Object.fromEntries(Object.entries(COMMIT_SITES).map(([f, v]) => [f, v.count])))
   })

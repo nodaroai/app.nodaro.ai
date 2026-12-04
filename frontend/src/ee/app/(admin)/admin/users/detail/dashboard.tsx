@@ -111,6 +111,8 @@ export function UserDashboard({ user, payerMode, currentUserRole, currentUserId,
         consentStatus={overview.data?.consent.status}
         currentUserRole={currentUserRole}
         currentUserId={currentUserId}
+        // The same gate as the Access tab's free-credit controls.
+        showFreeCredits={showMoney}
         onChanged={onChanged}
         onOpenMessages={scrollToMessages}
       />

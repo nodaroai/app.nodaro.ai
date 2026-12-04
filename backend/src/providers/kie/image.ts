@@ -27,6 +27,7 @@ import { logCreditAudit, extractCreditFields } from "../../lib/credit-audit.js"
 import { uploadJobScratchBuffer } from "../../lib/job-scratch.js"
 import { hasTransparentPixels } from "../../lib/image-transparency.js"
 import { safeFetch } from "../../lib/safe-fetch.js"
+import { takeImageRoute, withoutImageRouteJob } from "../../lib/image-route.js"
 
 /** How many reference images are prepared (fetched, converted) at once. */
 const REFERENCE_CONVERSION_CONCURRENCY = 4
@@ -661,6 +662,17 @@ export class KieImageProvider
       JSON.stringify(input, null, 2)
     )
 
+    // The image route's send hook (lib/image-route.ts), with the request as
+    // prepared here: a no-op unless this job carries a routed decision.
+    const routed = await takeImageRoute({
+      model: provider,
+      prompt: clampPromptForProvider(prompt, provider),
+      inputImageUrls: referenceImageUrls ?? [],
+      settings: extraParams,
+      reconcileOpts,
+    })
+    if (routed) return { ...routed, ...(maskEditSourceUrl !== undefined && { maskEditSourceUrl }) }
+
     const resolution = wireResolution(modelConfig, input)
     const listedCost = kieImageCostUsd(provider, modelConfig, resolution, wireImageCount(modelConfig, input))
 
@@ -668,7 +680,7 @@ export class KieImageProvider
     // the KIE id two of our keys can collapse onto); the resolution/quality lever
     // rides `dimensions` (the wire `input` carries the same values as `body`).
     const egressOpts: ReconcileOpts = {
-      ...reconcileOpts,
+      ...withoutImageRouteJob(reconcileOpts),
       modelKey: provider,
       dimensions: {
         ...reconcileOpts?.dimensions,
@@ -785,9 +797,18 @@ export class KieImageProvider
       : []
     await guardProviderWireText([request.input.prompt as string, ...elementTexts], "image", provider)
     console.log(`[KIE.ai] Request input:`, JSON.stringify(request.input, null, 2))
+    // The image route's send hook (lib/image-route.ts): a no-op unless this job carries a routed decision.
+    const routed = await takeImageRoute({
+      model: provider,
+      prompt: request.input.prompt as string,
+      inputImageUrls: referenceImageUrls,
+      settings: extraParams,
+      reconcileOpts,
+    })
+    if (routed) return routed
     const resolution = request.input.resolution as string
     const egressOpts: ReconcileOpts = {
-      ...reconcileOpts,
+      ...withoutImageRouteJob(reconcileOpts),
       modelKey: provider,
       dimensions: { ...reconcileOpts?.dimensions, resolution },
     }
@@ -871,7 +892,7 @@ export class KieImageProvider
       { prompt: clampPromptForProvider(prompt, modelKey), task_id: segTaskId },
       undefined,
       undefined,
-      { ...reconcileOpts, modelKey },
+      { ...withoutImageRouteJob(reconcileOpts), modelKey },
     )
     const imageUrl = result.resultJson.resultUrls?.[0]
     if (!imageUrl) {
@@ -1021,6 +1042,16 @@ export class KieImageProvider
       JSON.stringify(input, null, 2)
     )
 
+    // The image route's send hook (lib/image-route.ts): a no-op unless this job carries a routed decision.
+    const routed = await takeImageRoute({
+      model: provider,
+      prompt: typeof input.prompt === "string" ? input.prompt : "",
+      inputImageUrls: [effectiveImageUrl],
+      settings: extraParams,
+      reconcileOpts,
+    })
+    if (routed) return routed
+
     const resolution = wireResolution(modelConfig, input)
     const cost = kieImageCostUsd(provider, modelConfig, resolution, wireImageCount(modelConfig, input))
     const { resultJson, providerMs, taskId } = await runKieTask(
@@ -1029,7 +1060,7 @@ export class KieImageProvider
       undefined,
       undefined,
       {
-        ...reconcileOpts,
+        ...withoutImageRouteJob(reconcileOpts),
         modelKey: provider,
         dimensions: {
           ...reconcileOpts?.dimensions,

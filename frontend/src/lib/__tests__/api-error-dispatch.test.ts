@@ -702,3 +702,21 @@ describe("throwApiError keeps a refusal's own reason beside its code", () => {
     expect(err).not.toHaveProperty("reason")
   })
 })
+
+describe("a refusal for a choice the model is not offered right now", () => {
+  it("is thrown with its reason, and the page reads the hidden choices again", async () => {
+    const availability = await import("@/lib/surface-availability")
+    const refresh = vi.spyOn(availability, "noteRouteChoiceRefused")
+    vi.stubGlobal(
+      "fetch",
+      mockFetchError(422, { error: { code: "route_cannot_take_request", reason: "choice_not_offered", message: "The 1080p resolution isn't available for this model right now. Pick another resolution.", choice: { setting: "resolution", value: "1080p" } } }),
+    )
+    await expect(editImage("http://img.png")).rejects.toMatchObject({ code: "route_cannot_take_request", reason: "choice_not_offered" })
+    expect(refresh).toHaveBeenCalledTimes(1)
+    // Another refusal reads nothing again.
+    vi.stubGlobal("fetch", mockFetchError(422, { error: { code: "route_cannot_take_request", reason: "other", message: "No." } }))
+    await expect(editImage("http://img.png")).rejects.toMatchObject({ reason: "other" })
+    expect(refresh).toHaveBeenCalledTimes(1)
+    refresh.mockRestore()
+  })
+})

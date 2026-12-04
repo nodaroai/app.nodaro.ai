@@ -555,6 +555,8 @@ describe("video worker processor", () => {
       // input_data is now carried through so the fal inline path can recover its
       // endpoint; absent on this record → null.
       input_data: null,
+      // When the task was started or claimed (an image route's claim gets a short grace); absent → null.
+      provider_call_started_at: null,
     })
   })
 

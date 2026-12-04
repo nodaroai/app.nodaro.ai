@@ -31,14 +31,6 @@ export async function fetchGrants(
   return (await res.json()) as { data: FreeGrantRow[]; total: number }
 }
 
-export async function restoreGrant(userId: string): Promise<void> {
-  const res = await fetch(`/v1/admin/free-grants/${encodeURIComponent(userId)}/activate`, {
-    method: "POST",
-    headers: await getAuthHeaders(),
-  })
-  if (!res.ok) throw await errorFrom(res, "Failed to restore the grant")
-}
-
 export async function fetchClusters(
   axis: ClusterAxis,
   offset: number,

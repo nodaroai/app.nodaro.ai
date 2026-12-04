@@ -23,6 +23,7 @@ import {
 import { GENERATE_VIDEO_PRO_MAX_DURATION_FALLBACK } from "@/components/editor/config-panels/video-configs"
 import { UGC_SCRIPT_DEFAULT_TARGET_SEC, UGC_SCRIPT_MAX_TARGET_SEC, UGC_SCRIPT_MIN_TARGET_SEC } from "@nodaro/shared/ugc"
 import { AspectRatioSelector } from "@/components/editor/config-panels/aspect-ratio-selector"
+import type { RouteChoiceNode } from "@/lib/route-choice-options"
 import { GlassCard } from "./output-cards/shared"
 import {
   Select,
@@ -116,6 +117,7 @@ function AspectRatioField({
   readOnly,
   autoReset,
   resetTo,
+  routeNode,
 }: {
   label: string
   options: readonly { value: string; label: string }[]
@@ -126,6 +128,10 @@ function AspectRatioField({
   autoReset?: boolean
   /** What a stale value resets to, when it is one of the options (else the first option). */
   resetTo?: string
+  /** The node (its type, and its data): a ratio its model is not offered right now is not offered
+   *  here where its run is judged on its shape, and a value that is one stays, shown as unavailable
+   *  (`AspectRatioSelector`), never reset. */
+  routeNode?: RouteChoiceNode
 }) {
   const filtered = allowedValues
     ? options.filter((o) =>
@@ -145,6 +151,7 @@ function AspectRatioField({
           options={filtered}
           value={strValue}
           onValueChange={(v) => onChange(v)}
+          routeNode={routeNode}
         />
       </div>
     </GlassCard>
@@ -585,6 +592,7 @@ function renderTextToVideo(
       return (
         <AspectRatioField
           label={customLabel ?? t("field.aspectRatio")}
+          routeNode={{ nodeType: props.nodeType, data: { ...props.nodeData, provider: String(props.nodeData.provider ?? "seedance-2-fast") } }}
           options={getAspectRatiosForVideoModel(String(props.nodeData.provider ?? "seedance-2-fast"))}
           value={value}
           onChange={onChange}
@@ -646,6 +654,7 @@ function renderGenerateVideo(
       return (
         <AspectRatioField
           label={customLabel ?? t("field.aspectRatio")}
+          routeNode={{ nodeType: props.nodeType, data: { ...props.nodeData, provider: String(props.nodeData.provider ?? "seedance-2-fast") } }}
           options={getAspectRatiosForVideoModel(String(props.nodeData.provider ?? "seedance-2-fast"))}
           value={value}
           onChange={onChange}

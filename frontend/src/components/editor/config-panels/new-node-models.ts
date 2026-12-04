@@ -116,7 +116,7 @@ const MENUS: Readonly<Record<string, readonly NewNodeModelMenu[]>> = {
 /** Where the editor puts a node on its new model differently from the shared lever. */
 const PUT_IN_EDITOR: Readonly<Record<string, NewNodeModelLever["put"]>> = {
   // The same patch the node's run strip writes on a model switch.
-  "generate-video": (d, model) => ({ ...d, provider: model, ...generateVideoProviderSnap(d, model, cachedFreeVideoLimits()) }),
+  "generate-video": (d, model) => ({ ...d, provider: model, ...generateVideoProviderSnap(d, model, cachedFreeVideoLimits(), { switched: true }) }),
 }
 
 /** The deployment's filter, as every model menu applies it. */

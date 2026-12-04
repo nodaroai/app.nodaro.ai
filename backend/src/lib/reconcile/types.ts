@@ -78,6 +78,10 @@ export const PROVIDER_KIND_VALUES = [
   // that prefix reads as "ran on the default upstream". reconcileAlternateRouteJob
   // reads it through the same plugin — never a re-start.
   "alternate-route",
+  // A plugin's route for an image job (lib/image-route.ts): the task reference
+  // its `startImage` returned, saved as `alt-image:<ref>`. NOT `kie-*`.
+  // reconcileImageRouteJob reads it through the same plugin — never a re-start.
+  "alternate-image-route",
 ] as const
 
 export type ProviderKind = (typeof PROVIDER_KIND_VALUES)[number]
@@ -209,6 +213,9 @@ export const STALE_THRESHOLD_MS: Record<ProviderKind, number> = {
   // Past the worker's own read budget (ALTERNATE_ROUTE_BUDGET_MS, 20 min —
   // pinned in __tests__/types.test.ts), so the cron never races a live read.
   "alternate-route":          30 * MIN,
+  // Past the worker's own read budget (IMAGE_ROUTE_BUDGET_MS, 20 min — pinned
+  // in __tests__/types.test.ts), so the cron never races a live read.
+  "alternate-image-route":    30 * MIN,
 }
 
 /** Smallest entry in `STALE_THRESHOLD_MS`. Drives the SQL pre-filter cutoff
@@ -334,6 +341,12 @@ export const ALTERNATE_ROUTE_RECOVER_KINDS: ReadonlySet<string> = new Set([
   "alternate-route",
 ])
 
+/** Kinds recovered via reconcileImageRouteJob (a plugin's route for an image job —
+ *  one status read through the plugin; never a re-start, never the default provider). */
+export const IMAGE_ROUTE_RECOVER_KINDS: ReadonlySet<string> = new Set([
+  "alternate-image-route",
+])
+
 /** Every kind with an async recover handler — the provider result can be
  *  re-fetched from the persisted provider_task_id and the job completed. */
 export const ASYNC_RECOVERABLE_KINDS: ReadonlySet<string> = new Set([
@@ -344,6 +357,7 @@ export const ASYNC_RECOVERABLE_KINDS: ReadonlySet<string> = new Set([
   ...NODARO_CLOUD_RECOVER_KINDS,
   ...HOUSE_MODEL_RECOVER_KINDS,
   ...ALTERNATE_ROUTE_RECOVER_KINDS,
+  ...IMAGE_ROUTE_RECOVER_KINDS,
   // The copilot turn has no upstream task to re-fetch, but it DOES have a
   // recover handler (`ee/copilot/reconcile.ts`): it settles the turn from the
   // spend persisted per iteration, charging what the model really cost

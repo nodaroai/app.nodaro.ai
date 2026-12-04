@@ -86,10 +86,16 @@ Open the home screen and pick **MCP Conversations** in the "Jump back in" row:
 - **Month and year.** One month at a time. The arrows switch the year; the month menu
   marks the current month and shows how many conversations each month has (a past month with
   none cannot be picked). A conversation belongs to the month it started in.
-- **Source.** Keep only some assistants: Claude, Claude Code, ChatGPT, Codex, Cursor and
-  any other client you connected. Connections of one product are counted together
-  ("Claude Code (nodaro)" and "Claude Code (staging)" are one Claude Code); hover a
-  source to see them apart.
+- **Source.** Keep only some assistants. The menu always offers Claude, Claude Code,
+  ChatGPT, VS Code, Cursor, Lovable, Bolt.new, Base44, v0, Cline, Continue.dev, Goose,
+  Grok, OpenClaw, Hermes, Instinct and Codex (greyed out in a month with none), then any
+  other client you connected, under its own name. Connections of one product are counted
+  together ("Claude Code (nodaro)" and "Claude Code (staging)" are one Claude Code); hover a
+  source to see them apart. A client is named by the name it registered with, or, when
+  it connects with a [personal API token](./build-your-own-client.md#personal-api-token),
+  by the token's name. Grok Bot signs in through Cursor's connector service and names
+  itself Cursor, so its conversations are listed under Cursor; Grok's web connectors and
+  its command line are listed under Grok.
 - **Each card:**
   - the assistant and when the conversation started;
   - its name, and how many nodes it has of each kind;

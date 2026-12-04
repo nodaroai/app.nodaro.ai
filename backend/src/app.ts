@@ -212,6 +212,7 @@ import { adminNodaroMotionRoutes } from "./ee/routes/admin-nodaro-motion.js"
 import { adminVideoRouteRoutes } from "./ee/routes/admin-video-route.js"
 import { publishRouteListing } from "./ee/billing/video-route-listing-publish.js"
 import { videoRouteInternalRoutes } from "./ee/routes/video-route-internal.js"
+import { imageRouteInternalRoutes } from "./ee/routes/image-route-internal.js"
 import { adminProviderSafetyRoutes } from "./ee/routes/admin-provider-safety.js"
 import { providerSafetyLocksRoutes } from "./routes/provider-safety-locks.js"
 import { motionTransferRoutes } from "./routes/motion-transfer.js"
@@ -308,6 +309,7 @@ import { adminOnlineUsersRoutes } from "./ee/routes/admin-online-users.js"
 import { adminUserSurfacesRoutes } from "./ee/routes/admin-user-surfaces.js"
 import { adminUserLookupRoutes } from "./ee/routes/admin-user-lookup.js"
 import { adminLanesRoutes } from "./ee/routes/admin-lanes.js"
+import { adminPanelsRoutes } from "./ee/routes/admin-panels.js"
 import { recordPresence } from "./ee/lib/presence-instance.js"
 import { recordUserSurface } from "./ee/lib/user-surfaces-instance.js"
 import { recordThisEngineEnvironment } from "./ee/lib/engine-environments.js"
@@ -923,6 +925,8 @@ if (hasAdmin() && hasCredits()) await app.register(adminNodaroMotionRoutes)
 if (hasAdmin() && hasCredits()) await app.register(adminVideoRouteRoutes)
 // The standalone orchestrator admits a routable video job through this process (it loads no plugin).
 if (hasCredits()) await app.register(videoRouteInternalRoutes)
+// …and an image job's route admission the same way (ee/billing/image-route-admission.ts).
+if (hasCredits()) await app.register(imageRouteInternalRoutes)
   // Provider content filters, per model (admin read; platform operator write).
   if (hasAdmin()) await app.register(adminProviderSafetyRoutes)
   // Which models an admin forced the filter on for: the node checkbox shows it.
@@ -1001,6 +1005,8 @@ if (hasCredits()) await app.register(videoRouteInternalRoutes)
   if (hasAdmin()) await app.register(adminUserLookupRoutes)
   // Concurrency lanes: the switch in every edition with an admin; sizes and ceilings on Cloud (the route checks).
   if (hasAdmin()) await app.register(adminLanesRoutes)
+  // The admin panels the loaded plugins declare (empty where none does): the admin site's nav entry and page for each.
+  if (hasAdmin()) await app.register(adminPanelsRoutes)
   if (hasAdmin()) await app.register(adminStuckPipelinesRoutes)
   if (hasAdmin()) await app.register(adminMessagesRoutes)
   if (hasAdmin()) await app.register(adminReviewRoutes)

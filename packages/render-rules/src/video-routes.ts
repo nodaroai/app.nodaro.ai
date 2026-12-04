@@ -24,6 +24,8 @@ interface RoutableVideoModel {
    * The leading segment (`<head>:…`) of every platform price id the model's
    * routed runs are priced on, and the kind of run each prices: a generation
    * at the model's own id, and for Seedance 2.x its draft finalize and extend ids.
+   * A price head under the model's name that is not listed here (an extend
+   * lane, an add-on priced beside the clip) is never a routed run's.
    */
   readonly priceHeads: Readonly<Record<string, RoutedPriceKind>>
   /**
@@ -49,18 +51,66 @@ interface RoutableVideoModel {
    * consult may offer it (the Seedance 2.x family, as before).
    */
   readonly policyOnly?: true
+  /**
+   * Whether a started run of the model is finished, delivered and charged when
+   * it is stopped (backend `lib/stop-rule.ts`), on either route. Stated for
+   * every model, so a new one says which it is: true for the Seedance 2.x
+   * family and MAGI-2, whose rule came with their routing; false for a model
+   * added to this list later, whose stop stays what it always was (the job is
+   * cancelled and its credits returned) until that rule is decided for it.
+   */
+  readonly stopFinishesStartedRun: boolean
+  /**
+   * What a request of the model asks the route when it leaves a setting unset:
+   * the default provider's own request (backend `providers/kie/models.ts`
+   * `extraParams`, on both lanes). Read by the ONE function that fills a
+   * request's unset settings (`routeRequestSettings`, route-choices.ts), which
+   * admission, the run's pre-run check, the estimates and the editor share.
+   * Stated for every model, so a new one says what it asks; backend
+   * `__tests__/route-request-defaults.test.ts` fails an entry that differs
+   * from the default provider's request.
+   */
+  readonly requestDefaults: RouteRequestDefaults
 }
+
+/** What a routable model's request asks when it leaves a setting unset (see `RoutableVideoModel.requestDefaults`). */
+export interface RouteRequestDefaults {
+  readonly resolution?: string
+  readonly durationSec?: number
+  readonly aspectRatio?: string
+  /** Whether it asks for sound. */
+  readonly sound: boolean
+}
+
+const SEEDANCE_ASKS: RouteRequestDefaults = { resolution: "720p", durationSec: 8, aspectRatio: "adaptive", sound: true }
+const WAN_3_ASKS: RouteRequestDefaults = { resolution: "720p", durationSec: 5, aspectRatio: "adaptive", sound: true }
+/** A model whose default request names none of these levers (its own request body is built per model). */
+const NOTHING_ASKED: RouteRequestDefaults = { sound: false }
 
 const ROUTABLE_VIDEO_MODEL_TABLE: Readonly<Record<string, RoutableVideoModel>> = {
-  "seedance-2": { priceHeads: { "seedance-2": "generate", "seedance-2-0-extend": "extend" }, routedBillsReferenceVideoSeconds: true },
-  "seedance-2-fast": { priceHeads: { "seedance-2-fast": "generate" }, routedBillsReferenceVideoSeconds: true },
-  "seedance-2-mini": { priceHeads: { "seedance-2-mini": "generate" }, routedBillsReferenceVideoSeconds: true },
-  "seedance-2-5": { priceHeads: { "seedance-2-5": "generate", "seedance-2-5-hd": "draft-finalize", "seedance-2-5-extend": "extend" }, routedBillsReferenceVideoSeconds: true },
-  "seedance-2-5-flash": { priceHeads: { "seedance-2-5-flash": "generate", "seedance-2-5-flash-extend": "extend" }, routedBillsReferenceVideoSeconds: true },
-  "magi-2": { priceHeads: { "magi-2": "generate" }, routedBillsReferenceVideoSeconds: false, ignoresSeed: true, policyOnly: true },
+  "seedance-2": { priceHeads: { "seedance-2": "generate", "seedance-2-0-extend": "extend" }, routedBillsReferenceVideoSeconds: true, stopFinishesStartedRun: true, requestDefaults: SEEDANCE_ASKS },
+  "seedance-2-fast": { priceHeads: { "seedance-2-fast": "generate" }, routedBillsReferenceVideoSeconds: true, stopFinishesStartedRun: true, requestDefaults: SEEDANCE_ASKS },
+  "seedance-2-mini": { priceHeads: { "seedance-2-mini": "generate" }, routedBillsReferenceVideoSeconds: true, stopFinishesStartedRun: true, requestDefaults: SEEDANCE_ASKS },
+  "seedance-2-5": { priceHeads: { "seedance-2-5": "generate", "seedance-2-5-hd": "draft-finalize", "seedance-2-5-extend": "extend" }, routedBillsReferenceVideoSeconds: true, stopFinishesStartedRun: true, requestDefaults: SEEDANCE_ASKS },
+  "seedance-2-5-flash": { priceHeads: { "seedance-2-5-flash": "generate", "seedance-2-5-flash-extend": "extend" }, routedBillsReferenceVideoSeconds: true, stopFinishesStartedRun: true, requestDefaults: SEEDANCE_ASKS },
+  "magi-2": { priceHeads: { "magi-2": "generate" }, routedBillsReferenceVideoSeconds: false, ignoresSeed: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: { sound: true } },
+  // Generation runs only (no extend, add-on or keyframe-model heads): every other
+  // run of these models stays on the default route. Only an admin's setting (or a
+  // route service's own platform-priced choice) ever routes them.
+  "wan-3": { priceHeads: { "wan-3": "generate" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: false, requestDefaults: WAN_3_ASKS },
+  "wan-3-prime": { priceHeads: { "wan-3-prime": "generate" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: false, requestDefaults: WAN_3_ASKS },
+  "kling-4": { priceHeads: { "kling-4": "generate" }, routedBillsReferenceVideoSeconds: true, ignoresSeed: true, policyOnly: true, stopFinishesStartedRun: false, requestDefaults: NOTHING_ASKED },
+  "kling-4-flash": { priceHeads: { "kling-4-flash": "generate" }, routedBillsReferenceVideoSeconds: true, ignoresSeed: true, policyOnly: true, stopFinishesStartedRun: false, requestDefaults: NOTHING_ASKED },
+  "gemini-omni-flash-1-2": { priceHeads: { "gemini-omni-flash-1-2": "generate" }, routedBillsReferenceVideoSeconds: false, policyOnly: true, stopFinishesStartedRun: false, requestDefaults: NOTHING_ASKED },
+  "grok-imagine-video-1.5": { priceHeads: { "grok-imagine-video-1.5": "generate" }, routedBillsReferenceVideoSeconds: false, ignoresSeed: true, policyOnly: true, stopFinishesStartedRun: false, requestDefaults: NOTHING_ASKED },
 }
 
-/** The models a route may be chosen for: every Seedance 2.x model, and MAGI-2. */
+/** What a request of `model` asks when it leaves a setting unset; nothing (no sound) for a model no route may take. */
+export function routeRequestDefaultsOf(model: unknown): RouteRequestDefaults {
+  return (typeof model === "string" && ROUTABLE_VIDEO_MODEL_TABLE[model]?.requestDefaults) || NOTHING_ASKED
+}
+
+/** The models a route may be chosen for: every Seedance 2.x model, MAGI-2, Wan 3.0 (and Prime), Kling 4.0 (and Flash), Gemini Omni Flash 1.2 and Grok Imagine Video 1.5. */
 export const ROUTABLE_VIDEO_MODELS: readonly string[] = Object.freeze(Object.keys(ROUTABLE_VIDEO_MODEL_TABLE))
 
 const ROUTABLE: ReadonlySet<string> = new Set(ROUTABLE_VIDEO_MODELS)
@@ -89,6 +139,11 @@ export function routeIgnoresSeed(model: unknown): boolean {
 /** Whether only the admin's setting ever routes `model` (see `RoutableVideoModel.policyOnly`). */
 export function routedOnlyByPolicy(model: unknown): boolean {
   return typeof model === "string" && ROUTABLE_VIDEO_MODEL_TABLE[model]?.policyOnly === true
+}
+
+/** Whether a stopped run of `model` whose task started is finished and charged (see `RoutableVideoModel.stopFinishesStartedRun`). */
+export function stopFinishesStartedRun(model: unknown): boolean {
+  return typeof model === "string" && ROUTABLE_VIDEO_MODEL_TABLE[model]?.stopFinishesStartedRun === true
 }
 
 /** Every routed price id's head: the model it belongs to and the kind of run it prices. */

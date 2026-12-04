@@ -7,4 +7,4 @@
  */
 export { SurfaceResource } from "../resources/surface.js"
 
-export type { SurfaceAvailability, SurfaceAvailabilityWorld } from "../resources/surface.js"
+export type { SurfaceAvailability, SurfaceAvailabilityWorld, SurfaceHiddenChoices } from "../resources/surface.js"

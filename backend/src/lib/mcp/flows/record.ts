@@ -10,6 +10,7 @@ import { applyFlowDelta, loadFlow } from "./workflow-delta.js"
 import { flowNodeId, inputsToCreate, placeFlowNode, relinkImported } from "./flow-graph.js"
 import { importOutsideImages } from "./import-inputs.js"
 import { hydrateFlowNodeForJob } from "./hydrate.js"
+import type { McpConversationIdentity } from "./conversation-key.js"
 
 /**
  * An MCP conversation becomes a flow: each call a verb makes to a mapped
@@ -30,6 +31,9 @@ export interface PreparedFlowNode {
   readonly tool: string | undefined
   readonly client: string
   readonly clientName: string
+  /** What the client called itself, and its User-Agent (flows/conversation-key.ts). */
+  readonly agent?: McpConversationIdentity["agent"]
+  readonly userAgent?: string
   readonly userRequest: string | undefined
   /** The conversation was created for this call (so it is removed again if the call is refused). */
   readonly conversationIsNew: boolean
@@ -42,6 +46,9 @@ export interface McpProvenance {
   readonly outputKey?: FlowOutputKey
   readonly client: string
   readonly clientName: string
+  /** Read with `client` and `clientName` to name the client (`mcpClientSource`, @nodaro/render-rules). */
+  readonly agent?: McpConversationIdentity["agent"]
+  readonly userAgent?: string
   readonly userRequest?: string
   readonly jobId: string
   readonly at: string
@@ -84,6 +91,8 @@ export async function prepareFlowNode(
       tool: session.currentTool,
       client: identity.client,
       clientName: session.clientName,
+      ...(identity.agent ? { agent: identity.agent } : {}),
+      ...(identity.userAgent ? { userAgent: identity.userAgent } : {}),
       userRequest: session.userRequest,
       conversationIsNew: conversation.isNew,
     }
@@ -115,6 +124,8 @@ export async function commitFlowNode(prepared: PreparedFlowNode, jobId: string, 
       outputKey: prepared.spec.outputKey,
       client: prepared.client,
       clientName: prepared.clientName,
+      ...(prepared.agent ? { agent: prepared.agent } : {}),
+      ...(prepared.userAgent ? { userAgent: prepared.userAgent } : {}),
       ...(prepared.userRequest ? { userRequest: prepared.userRequest } : {}),
       jobId,
       at,

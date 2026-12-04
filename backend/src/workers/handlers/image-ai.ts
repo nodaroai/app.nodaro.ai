@@ -10,6 +10,7 @@ import { safeFetch } from "../../lib/safe-fetch.js"
 import { locateGrokSegments } from "../../lib/grok-segment-placement.js"
 import { providerKindForImageModel } from "../../lib/reconcile/provider-kind.js"
 import { finalizeJobWithMedia } from "../../lib/job-finalize.js"
+import { withImageRouteProvider } from "../../lib/image-route.js"
 import { runNodaroImageUpscaleJob } from "../../lib/nodaro-image-upscale-lane.js"
 import { supabase } from "../../lib/supabase.js"
 import { IMAGE_MASK_MODE, T2I_TO_I2I_VARIANT, TASK_CHAINED_EDIT_PROVIDERS, type ImageGenProvider } from "@nodaro/shared/models"
@@ -158,13 +159,14 @@ const handleGenerateImage: HandlerFn = async function handleGenerateImage(job, c
 
   let result
   try {
-    result = await generateImage(
+    result = withImageRouteProvider(await generateImage(
       effectivePrompt,
       effectiveModel,
       providerRefs,
       hasExtraParams ? extraParams : undefined,
-      { onTaskCreated },
-    )
+      // The job's own opt-in to an image route (lib/image-route.ts): a no-op unless it carries a decision.
+      { onTaskCreated, imageRouteJob: { jobId: ctx.jobId, jobType: "generate-image" } },
+    ))
   } finally {
     ramp.stop()
   }
@@ -281,13 +283,13 @@ const handleEditImage: HandlerFn = async function handleEditImage(job, ctx) {
   const onTaskCreated = makeOnTaskCreated(ctx.jobId, providerKindForImageModel(resolvedProvider))
   let result
   try {
-    result = await editImage(
+    result = withImageRouteProvider(await editImage(
       inputId,
       resolvedProvider,
       effectivePrompt,
       hasExtraParams ? extraParams : undefined,
-      { onTaskCreated },
-    )
+      { onTaskCreated, imageRouteJob: { jobId: ctx.jobId, jobType: "edit-image" } },
+    ))
   } finally {
     editRamp.stop()
   }
@@ -413,13 +415,13 @@ const handleImageToImage: HandlerFn = async function handleImageToImage(job, ctx
   const onTaskCreated = makeOnTaskCreated(ctx.jobId, providerKindForImageModel(resolvedProvider))
   let result
   try {
-    result = await generateImage(
+    result = withImageRouteProvider(await generateImage(
       prompt,
       resolvedProvider,
       allImages,
       hasExtraParams ? extraParams : undefined,
-      { onTaskCreated },
-    )
+      { onTaskCreated, imageRouteJob: { jobId: ctx.jobId, jobType: "image-to-image" } },
+    ))
   } finally {
     i2iRamp.stop()
   }

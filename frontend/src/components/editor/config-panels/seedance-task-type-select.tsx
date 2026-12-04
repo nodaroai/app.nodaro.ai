@@ -1,8 +1,11 @@
 import { listedSeedanceTaskType, supportsReferenceTaskType, SEEDANCE_EDIT_REF_VIDEO_SEC, type DeclaredSeedanceTaskType } from "@nodaro/shared/models"
 import type { SeedanceTaskTypeAsRun } from "@/lib/seedance-task-type"
 import { Label } from "@/components/ui/label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Select, SelectContent, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useT, type MessageKey } from "@/lib/i18n"
+import { useSurfaceAvailability } from "@/lib/surface-availability"
+import { routeChoiceRowLock, type RouteChoiceNode } from "@/lib/route-choice-options"
+import { LockableSelectItem } from "./lockable-select-item"
 
 /**
  * Seedance 2.5 "Use the reference video as" — what a wired reference video is
@@ -77,17 +80,24 @@ export function SeedanceTaskTypeSelect({
   hasReferenceVideo,
   note,
   onUpdate,
+  routeNode,
 }: {
   provider: string | undefined
   value: unknown
   hasReferenceVideo: boolean
+  /** The node, for the reference modes its model is not offered right now (lib/route-choice-options.ts). */
+  routeNode?: RouteChoiceNode
   /** The one line shown under the select ({@link seedanceTaskTypePanelState}). */
   note?: SeedanceTaskTypeNote
   onUpdate: (patch: { referenceTaskType: DeclaredSeedanceTaskType | undefined }) => void
 }) {
   const t = useT()
+  // A reference mode the model is not offered right now arrives with the viewer's availability answer.
+  useSurfaceAvailability()
   if (!supportsReferenceTaskType(provider) || !hasReferenceVideo) return null
   const selected = listedSeedanceTaskType(provider, value) ?? AUTO
+  // A mode the model is not offered right now is left out, or greyed while the node holds it (lib/route-choice-options.ts).
+  const lockOf = (choice: string): string | null => (choice === AUTO ? null : routeChoiceRowLock(routeNode ?? { nodeType: undefined, data: { provider } }, "referenceTaskType", choice, selected, t("routeChoice.unavailable")))
   return (
     <div className="flex flex-col gap-1.5">
       <Label className="text-xs">{t("vidcfg.seedanceTaskType")}</Label>
@@ -98,7 +108,7 @@ export function SeedanceTaskTypeSelect({
         <SelectTrigger className="h-8 text-xs" aria-label={t("vidcfg.seedanceTaskType")}><SelectValue /></SelectTrigger>
         <SelectContent>
           {CHOICES.filter((c) => c.value === AUTO || listedSeedanceTaskType(provider, c.value) !== undefined).map((c) => (
-            <SelectItem key={c.value} value={c.value}>{t(c.labelKey)}</SelectItem>
+            <LockableSelectItem key={c.value} value={c.value} locked={lockOf(c.value)}>{t(c.labelKey)}</LockableSelectItem>
           ))}
         </SelectContent>
       </Select>

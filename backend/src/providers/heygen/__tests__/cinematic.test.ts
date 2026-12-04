@@ -34,9 +34,8 @@ const CREATE_RESPONSE = {
   data: { video_id: "cine-1", status: "waiting" },
 }
 
+/** GET /v3/videos/{video_id}: the shape HeyGen answers the status poll with. */
 const STATUS_COMPLETED = {
-  code: 0,
-  message: "success",
   data: {
     id: "cine-1",
     status: "completed",
@@ -242,8 +241,6 @@ describe("generateCinematicAvatar — duration guard, cost, failure", () => {
       .mockResolvedValueOnce(makeResponse(CREATE_RESPONSE))
       .mockResolvedValueOnce(
         makeResponse({
-          code: 0,
-          message: "success",
           data: {
             id: "cine-1",
             status: "completed",
@@ -265,8 +262,6 @@ describe("generateCinematicAvatar — duration guard, cost, failure", () => {
       .mockResolvedValueOnce(makeResponse(CREATE_RESPONSE))
       .mockResolvedValueOnce(
         makeResponse({
-          code: 0,
-          message: "success",
           data: {
             id: "cine-1",
             status: "completed",
@@ -288,8 +283,6 @@ describe("generateCinematicAvatar — duration guard, cost, failure", () => {
       .mockResolvedValueOnce(makeResponse(CREATE_RESPONSE))
       .mockResolvedValueOnce(
         makeResponse({
-          code: 0,
-          message: "success",
           data: {
             id: "cine-1",
             status: "completed",
@@ -300,6 +293,8 @@ describe("generateCinematicAvatar — duration guard, cost, failure", () => {
       )
 
     const result = await generateCinematicAvatar(baseOpts)
+    // The poll reads the v3 video address (HeyGen retired /v1/video_status.get).
+    expect(fetchMock.mock.calls[1][0]).toBe("https://api.heygen.com/v3/videos/cine-1")
     expect(result.cost).toBe(cinematicUsdCost("720p", 10))
     expect(result.meteredCost).toBe(true)
     expect(result.durationSec).toBe(10)
@@ -311,9 +306,12 @@ describe("generateCinematicAvatar — duration guard, cost, failure", () => {
       .mockResolvedValueOnce(makeResponse(CREATE_RESPONSE))
       .mockResolvedValueOnce(
         makeResponse({
-          code: 0,
-          message: "success",
-          data: { id: "cine-1", status: "failed", error: "content policy violation" },
+          data: {
+            id: "cine-1",
+            status: "failed",
+            failure_code: "content_policy",
+            failure_message: "content policy violation",
+          },
         }),
       )
 
@@ -359,7 +357,7 @@ describe("generateCinematicAvatar — egress modelKey", () => {
     expect(create!.provider).toBe("heygen")
     expect(create!.modelKey).toBe("cinematic-avatar")
     expect(create!.dimensions).toEqual({ resolution: "720p", duration: 10 })
-    const poll = seen.find((c) => c.operation === "heygen/v1/video_status.get")
+    const poll = seen.find((c) => c.operation === "heygen/v3/videos/{video_id}")
     expect(poll!.modelKey).toBeNull()
   })
 

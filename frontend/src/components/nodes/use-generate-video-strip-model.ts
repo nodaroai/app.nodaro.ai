@@ -17,6 +17,8 @@ import { ltx25LengthSnap } from "@/components/editor/config-panels/ltx-2-5-field
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { useFreeVideoLimits } from "@/hooks/use-free-video-limits"
 import { lockedVideoDuration, lockedVideoModel, lockedVideoResolution, type FreeVideoLimits } from "@/lib/free-video-locks"
+import { offeredRouteOptions } from "@/lib/route-choice-options"
+import { tx } from "@/lib/i18n"
 import { shortenLabel } from "./strip-label"
 import { draftLockedResolutions, getQuickConfigs } from "./node-quick-configs"
 import type { GenerateVideoNodeData } from "@/types/nodes"
@@ -44,7 +46,8 @@ export function generateVideoModelSwitchPatch(
   provider: string,
   limits: FreeVideoLimits | null = null,
 ): Record<string, unknown> {
-  return { provider, ...generateVideoProviderSnap(data, provider, limits) }
+  // The person's own switch: a saved value the new model is not offered right now moves to the nearest offered one.
+  return { provider, ...generateVideoProviderSnap(data, provider, limits, { switched: true }) }
 }
 
 export function useGenerateVideoStripModel(nodeId: string, data: GenerateVideoNodeData) {
@@ -77,7 +80,15 @@ export function useGenerateVideoStripModel(nodeId: string, data: GenerateVideoNo
   // stored values are kept), and its free-credit lock is judged by its shortest audio-driven clip.
   const audioRefCount = useWorkflowStore((s) => countRefModalityEdges(s.edges ?? [], nodeId, "audio"))
   const drivingAudio = isDrivingAudioRun(currentProvider, audioRefCount)
-  const aspectOptions = useMemo(() => (drivingAudio ? [] : getAspectRatiosForVideoModel(currentProvider)), [currentProvider, drivingAudio])
+  // A choice the model is not offered right now (lib/route-choice-options.ts) is left out of each
+  // lever, except the value the node holds: kept (shown as unavailable), never moved — only where the
+  // run is judged on that setting (a declared edit or a voiced run is judged by its mode alone).
+  const routeData = useMemo(() => ({ ...(data as Record<string, unknown>), provider: currentProvider }), [data, currentProvider])
+  const aspectOptions = useMemo(
+    () => (drivingAudio ? [] : offeredRouteOptions("generate-video", routeData, "aspectRatio", getAspectRatiosForVideoModel(currentProvider), data.aspectRatio)),
+    // `availability`: the version the hidden choices are read through.
+    [currentProvider, drivingAudio, data.aspectRatio, routeData, availability],
+  )
   const modelOptions = useMemo(
     () => withoutDeniedModels(VIDEO_GEN_MODELS, { nodeType: "generate-video" }).map((o) => ({
       ...o,
@@ -94,10 +105,11 @@ export function useGenerateVideoStripModel(nodeId: string, data: GenerateVideoNo
     const offered = getModel(currentProvider)?.longClipLimit
       ? videoDurationsAt(currentProvider, { resolution: (typeof data.resolution === "string" ? data.resolution : undefined) ?? uiResolutionFill(currentProvider), fps: data.fps })
       : undefined
-    return getDurationsForVideoModel(currentProvider)
-      .filter((o) => !offered || offered.includes(o.value))
-      .map((o) => ({ ...o, locked: lockedVideoDuration(freeVideoLimits, currentProvider, o.value) }))
-  }, [currentProvider, freeVideoLimits, data.resolution, data.fps, drivingAudio])
+    const lengths = getDurationsForVideoModel(currentProvider).filter((o) => !offered || offered.includes(o.value))
+    return offeredRouteOptions("generate-video", routeData, "duration", lengths, data.duration)
+      .map((o) => ({ ...o, locked: o.routeHidden ? tx("routeChoice.unavailable") : lockedVideoDuration(freeVideoLimits, currentProvider, o.value) }))
+    // `availability`: the version the hidden choices are read through.
+  }, [currentProvider, freeVideoLimits, data.resolution, data.duration, data.fps, drivingAudio, routeData, availability])
   // What is wired beside the start frame (primitives, so the strip re-renders
   // only when they change): a tier that takes a start frame only (Grok Imagine
   // Video 1.5 at 1080p) is offered only while nothing else would be sent.
@@ -113,10 +125,11 @@ export function useGenerateVideoStripModel(nodeId: string, data: GenerateVideoNo
     if (!opts) return undefined
     const frames = { hasEndFrame, inBetweenFrameCount }
     const nodeSettings = { resolution: data.resolution, duration: data.duration }
-    return draftLockedResolutions(currentProvider, data.draft, opts)
-      .filter((o) => offersVideoResolution(currentProvider, o.value, nodeSettings, frames))
-      .map((o) => ({ ...o, locked: lockedVideoResolution(freeVideoLimits, currentProvider, o.value) }))
-  }, [currentProvider, data.draft, data.resolution, data.duration, hasEndFrame, inBetweenFrameCount, freeVideoLimits])
+    const sizes = draftLockedResolutions(currentProvider, data.draft, opts).filter((o) => offersVideoResolution(currentProvider, o.value, nodeSettings, frames))
+    return offeredRouteOptions("generate-video", routeData, "resolution", sizes, data.resolution)
+      .map((o) => ({ ...o, locked: o.routeHidden ? tx("routeChoice.unavailable") : lockedVideoResolution(freeVideoLimits, currentProvider, o.value) }))
+    // `availability`: the version the hidden choices are read through.
+  }, [currentProvider, data.draft, data.resolution, data.duration, hasEndFrame, inBetweenFrameCount, freeVideoLimits, routeData, availability])
   // The registry's Draft lever (one definition for every strip); null when the
   // model cannot draft.
   const draftControl = useMemo(

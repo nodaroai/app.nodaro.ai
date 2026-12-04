@@ -6,6 +6,11 @@
  * failing the job on the first try. When every try finds the model busy, the
  * job fails with `ROUTED_BUSY_MESSAGE` (final and refunded, like every routed
  * failure), which tells the person to try again later.
+ *
+ * A platform-priced run whose route asked to wait for room (its decision's
+ * `waitSec`) is started again for as long as that wait lasts instead of a fixed
+ * number of times, and a start the route refused before any task existed is
+ * one more sign of no room (raised as a `RouteBusyError` with no task).
  */
 
 /** The route's failure code for a model at capacity (the plugin contract's `PluginAlternateRoutePoll`). */
@@ -35,6 +40,8 @@ export class RouteBusyError extends Error {
     readonly send: number,
     /** The `provider_task_id` the job holds for it. */
     readonly held: string,
+    /** No task existed: the route refused the start itself (a run that waits for room; `taskRef` is empty). */
+    readonly startRefused: boolean = false,
   ) {
     super("The video model is at capacity.")
     this.name = "RouteBusyError"

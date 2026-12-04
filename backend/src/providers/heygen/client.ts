@@ -54,6 +54,14 @@ export class HeygenError extends Error {
 // ---------------------------------------------------------------------------
 
 /**
+ * EgressMeta, plus the label a call is recorded under when its path carries an
+ * id (GET /v3/videos/{video_id}): one label per endpoint, never one per id.
+ */
+export interface HeygenFetchMeta extends EgressMeta {
+  operation?: string
+}
+
+/**
  * Fetches a HeyGen API endpoint.
  *
  * - Prepends HEYGEN_BASE_URL when the path does not start with "http".
@@ -63,7 +71,7 @@ export class HeygenError extends Error {
  * - Throws `HeygenError` on a 200 response whose body contains
  *   `{ error: { code, message } }` (HeyGen's mixed-status error pattern).
  */
-export async function heygenFetch<T>(path: string, init?: RequestInit, meta?: EgressMeta): Promise<T> {
+export async function heygenFetch<T>(path: string, init?: RequestInit, meta?: HeygenFetchMeta): Promise<T> {
   // isHeygenConfigured() only ever reached the catalog, so generation sent
   // `X-Api-Key: ""` and surfaced a raw HeyGen 401 after burning the retry
   // budget (community grind, 2026-08-13). Guard the fetch itself.
@@ -79,7 +87,7 @@ export async function heygenFetch<T>(path: string, init?: RequestInit, meta?: Eg
   const response = await providerFetch(
     {
       provider: "heygen",
-      operation: `heygen${new URL(url).pathname}`,
+      operation: meta?.operation ?? `heygen${new URL(url).pathname}`,
       modelKey: meta?.modelKey ?? null,
       body: init?.body,
       dimensions: meta?.dimensions ?? {},

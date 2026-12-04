@@ -2,7 +2,7 @@ import type { FastifyRequest, FastifyReply } from "fastify"
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js"
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import type { Server } from "@modelcontextprotocol/sdk/server/index.js"
-import { randomUUID } from "node:crypto"
+import { agentFromInitialize, newMcpSessionId, type McpAgent } from "./client-agent.js"
 
 /**
  * Bridges Fastify's request/reply pair to the SDK's StreamableHTTPServerTransport.
@@ -45,6 +45,16 @@ export async function handleMcpRequest(
 
   reply.hijack()
 
+  // What the client calls itself, on the one request that says it (its
+  // `initialize`): logged, so two clients that register and send alike can
+  // still be told apart, and carried on the session id handed out below.
+  let initializeAgent: McpAgent | undefined
+  try {
+    initializeAgent = agentFromInitialize(request.body)
+  } catch {
+    // Labelling never affects serving the request.
+  }
+
   // Log the JSON-RPC method + tool name (if any) before handing off to the
   // transport. Lets us trace per-client behaviour in Railway when something
   // breaks (e.g. Cursor cancelling generate_image without a clear cause).
@@ -55,7 +65,7 @@ export async function handleMcpRequest(
     const toolName = method === "tools/call" ? (params?.name as string | undefined) : undefined
     const ua = request.headers["user-agent"]
     request.log.info(
-      { method, toolName, ua, mcpSession: request.headers["mcp-session-id"] },
+      { method, toolName, ua, mcpSession: request.headers["mcp-session-id"], ...(initializeAgent ? { clientInfo: initializeAgent } : {}) },
       "[mcp] incoming",
     )
   } catch {
@@ -66,10 +76,12 @@ export async function handleMcpRequest(
   // request. The transport stays stateless and never validates it (the SDK's
   // validateSession returns early with no sessionIdGenerator): it is only a
   // label, and for Claude Code the one that tells its conversations apart
-  // (flows/conversation-key.ts). Without it, Claude Code sends nothing.
+  // (flows/conversation-key.ts). Without it, Claude Code sends nothing. It
+  // also carries the client's `clientInfo`, which no later request repeats
+  // (client-agent.ts).
   try {
     const body = request.body as Record<string, unknown> | undefined
-    if (body?.method === "initialize") reply.raw.setHeader("mcp-session-id", randomUUID())
+    if (body?.method === "initialize") reply.raw.setHeader("mcp-session-id", newMcpSessionId(initializeAgent))
   } catch {
     // Labelling never affects serving the request.
   }

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
-import { lookPage as page, makeResponse, routeLooks, settle } from "./catalog-test-helpers.js"
+import { lookPage as page, makeResponse, routeLooks, settle, VOICES_PATH, voicePage } from "./catalog-test-helpers.js"
 
 // ---------------------------------------------------------------------------
 // The shared store (Redis) — one fill per environment, survives deploys,
@@ -256,7 +256,7 @@ describe("shared snapshot store", () => {
     fetchMock.mockImplementation(async (input: unknown) => {
       const url = String(input)
       if (url.includes("ownership=private")) return makeResponse({ code: 0, message: "success", data: [] })
-      if (url.includes("/v2/voices")) return makeResponse({ code: 0, message: "success", data: { voices: [] } })
+      if (url.includes(VOICES_PATH)) return makeResponse(voicePage([]))
       return new Promise<Response>((r) => { releasePage = () => r(makeResponse(page("look-2"))) })
     })
     const r = await a.refreshHeygenCatalog()
@@ -300,7 +300,7 @@ describe("shared snapshot store", () => {
     fetchMock.mockImplementation(async (input: unknown) => {
       const url = String(input)
       if (url.includes("ownership=private")) return makeResponse({ code: 0, message: "success", data: [] })
-      if (url.includes("/v2/voices")) return makeResponse({ code: 0, message: "success", data: { voices: [] } })
+      if (url.includes(VOICES_PATH)) return makeResponse(voicePage([]))
       if (url.includes("token=c2")) { page2Calls++; throw new Error("hiccup") }
       return makeResponse(page("resumed-look-1", "c2"))
     })
@@ -311,7 +311,7 @@ describe("shared snapshot store", () => {
     fetchMock.mockImplementation(async (input: unknown) => {
       const url = String(input)
       if (url.includes("ownership=private")) return makeResponse({ code: 0, message: "success", data: [] })
-      if (url.includes("/v2/voices")) return makeResponse({ code: 0, message: "success", data: { voices: [] } })
+      if (url.includes(VOICES_PATH)) return makeResponse(voicePage([]))
       if (url.includes("token=")) return makeResponse(page("fresh-2"))
       return makeResponse(page("fresh-1", "c9"))
     })
@@ -335,7 +335,7 @@ describe("shared snapshot store", () => {
     fetchMock.mockImplementation(async (input: unknown) => {
       const url = String(input)
       if (url.includes("ownership=private")) return makeResponse({ code: 0, message: "success", data: [] })
-      if (url.includes("/v2/voices")) return makeResponse({ code: 0, message: "success", data: { voices: [] } })
+      if (url.includes(VOICES_PATH)) return makeResponse(voicePage([]))
       if (url.includes("token=dead")) throw new Error("cursor expired")
       return makeResponse(page("look-1", "dead"))
     })

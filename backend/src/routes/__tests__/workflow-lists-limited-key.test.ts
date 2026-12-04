@@ -74,7 +74,7 @@ beforeEach(async () => {
     const listed = req.headers["x-key-workflows"]
     if (typeof listed === "string") {
       req.authKind = "api_token"
-      req.apiToken = { id: "t1", userId: USER, workflowIds: listed ? listed.split(",") : [], rateLimit: 30, tokenHash: "h", workspaceId: null }
+      req.apiToken = { id: "t1", userId: USER, name: "Key", workflowIds: listed ? listed.split(",") : [], rateLimit: 30, tokenHash: "h", workspaceId: null }
     }
   })
   await app.register(async (instance) => {

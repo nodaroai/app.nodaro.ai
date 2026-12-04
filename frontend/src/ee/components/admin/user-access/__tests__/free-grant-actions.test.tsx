@@ -89,9 +89,17 @@ describe("which action is offered", () => {
     expect(screen.queryAllByRole("button")).toHaveLength(0)
   })
 
-  it.each([["granted"], ["withheld"]])("offers Take back for %s credits", (state) => {
-    renderActions(state)
+  it("offers only Take back for given credits", () => {
+    renderActions("granted")
     expect(screen.getByRole("button", { name: "Take back free credits" })).toBeEnabled()
+    expect(screen.queryByRole("button", { name: "Restore free credits" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Give free credits" })).toBeNull()
+  })
+
+  it("offers Give and Take back for withheld credits, Give first", () => {
+    renderActions("withheld")
+    const names = screen.getAllByRole("button").map((b) => b.textContent)
+    expect(names).toEqual(["Give free credits", "Take back free credits"])
     expect(screen.queryByRole("button", { name: "Restore free credits" })).toBeNull()
   })
 
@@ -223,6 +231,80 @@ describe("restoring the credits", () => {
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(message))
     expect(onChanged).not.toHaveBeenCalled()
+  })
+})
+
+describe("giving withheld credits", () => {
+  it("asks first, explains why they were held, then gives them and says how many", async () => {
+    const user = userEvent.setup()
+    routes[ACTIVATE] = () => ({ body: { data: { userId: USER_ID, state: "granted", credits: 300 } } })
+    const { onChanged } = renderActions("withheld")
+
+    await user.click(screen.getByRole("button", { name: "Give free credits" }))
+    const dialog = await screen.findByRole("alertdialog")
+    expect(within(dialog).getByText("Give the free credits?")).toBeInTheDocument()
+    expect(within(dialog).getByText(/same device or network/)).toBeInTheDocument()
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    await user.click(within(dialog).getByRole("button", { name: "Give" }))
+
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1))
+    expect(sentTo(ACTIVATE)).toHaveLength(1)
+    expect(sentTo(REVOKE)).toHaveLength(0)
+    expect(toast.success).toHaveBeenCalledWith(`Gave ${(300).toLocaleString()} free credits`)
+  })
+
+  it("says it plainly when the server reports no amount", async () => {
+    const user = userEvent.setup()
+    routes[ACTIVATE] = () => ({ body: { data: { userId: USER_ID, state: "granted" } } })
+    renderActions("withheld")
+
+    await user.click(screen.getByRole("button", { name: "Give free credits" }))
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Give" }))
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Free credits given"))
+  })
+
+  it("words a failure with no readable body as the give it was", async () => {
+    const user = userEvent.setup()
+    routes[ACTIVATE] = () => ({ status: 502, body: null, notJson: true })
+    renderActions("withheld")
+
+    await user.click(screen.getByRole("button", { name: "Give free credits" }))
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Give" }))
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Failed to give the free credits"))
+  })
+
+  it("explains that taking back a withheld grant stops it for good", async () => {
+    const user = userEvent.setup()
+    renderActions("withheld")
+
+    await user.click(screen.getByRole("button", { name: "Take back free credits" }))
+    const dialog = await screen.findByRole("alertdialog")
+    expect(within(dialog).getByText(/never given/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/not even with a first purchase/)).toBeInTheDocument()
+  })
+
+  it("locks both buttons while the give is in flight", async () => {
+    const user = userEvent.setup()
+    let release: (() => void) | null = null
+    routes[ACTIVATE] = () =>
+      new Promise<Reply>((resolve) => {
+        release = () => resolve({ body: { data: { userId: USER_ID, state: "granted", credits: 300 } } })
+      })
+    const { onChanged } = renderActions("withheld")
+
+    await user.click(screen.getByRole("button", { name: "Give free credits" }))
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Give" }))
+
+    await waitFor(() => expect(release).not.toBeNull())
+    expect(screen.getByRole("button", { name: "Give free credits" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Take back free credits" })).toBeDisabled()
+
+    release!()
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1))
+    expect(sentTo(ACTIVATE)).toHaveLength(1)
   })
 })
 

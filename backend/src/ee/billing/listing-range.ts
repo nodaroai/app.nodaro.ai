@@ -1,6 +1,6 @@
 import { canonicalExposedFieldKey } from "@nodaro/shared/apps"
 import { normalizeNodeModelParams } from "@nodaro/shared/nodes"
-import type { LeftOutChoice, LeftOutChoices } from "@nodaro/render-rules"
+import { ROUTE_HIDDEN_CHOICE_REASON, type LeftOutChoice, type LeftOutChoices } from "@nodaro/render-rules"
 import { extractAppInputSchema } from "../../lib/mcp/extract-app-inputs.js"
 import { isRouteCannotTakeRequestError } from "../../lib/video-route-refusal.js"
 import type { AppListingEstimate, EstimateNode } from "./credits.js"
@@ -187,7 +187,15 @@ export async function listingCeiling(
   floor: AppListingEstimate,
   /** Prices a choice's graph — its UGC part included, asked through the seam for that graph. */
   price: (nodes: ReadonlyArray<EstimateNode>) => Promise<AppListingEstimate>,
-  options: { readonly leaveOutRefused?: boolean } = {},
+  options: {
+    readonly leaveOutRefused?: boolean
+    /**
+     * Whether a choice's graph makes a choice hidden right now (lib/route-choices.ts): a refusal of
+     * such a combination is neither priced nor stored, so it follows the live state — refused at run
+     * while hidden, offered again once the route serves it — and is never frozen with the version.
+     */
+    readonly liveHidden?: (graph: ReadonlyArray<EstimateNode>) => boolean
+  } = {},
 ): Promise<{ readonly ceiling: AppListingEstimate; readonly leftOut: LeftOutChoices | null }> {
   if (domains.length === 0) return { ceiling: floor, leftOut: null }
   const priced: AppListingEstimate[] = [floor]
@@ -198,12 +206,15 @@ export async function listingCeiling(
   }
   /** The choice's price, or null when the route refuses it and the caller leaves such choices out. */
   const evaluate = async (choice: Choice): Promise<AppListingEstimate | null> => {
+    const graph = applyChoice(nodes, domains, choice)
     try {
-      const e = await price(applyChoice(nodes, domains, choice))
+      const e = await price(graph)
       priced.push(e)
       return e
     } catch (err) {
       if (!options.leaveOutRefused || !isRouteCannotTakeRequestError(err)) throw err
+      // Hidden right now: live, never stored (a choice the route refused for any other reason still is).
+      if (options.liveHidden?.(graph) || err.reason === ROUTE_HIDDEN_CHOICE_REASON) return null
       const values = domains.map((d, i) => (choice.has(i) ? choice.get(i) : savedValue(d)))
       refused.set(JSON.stringify(values), { values, reason: err.reason, identifier: err.priceId })
       return null

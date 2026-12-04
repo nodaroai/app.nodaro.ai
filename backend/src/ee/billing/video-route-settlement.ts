@@ -145,6 +145,9 @@ export async function settleRoutedJob(args: { usageLogId: string; jobId: string;
   if (raw === undefined || raw === null) return false
   const stamp = videoRouteStampOf({ [VIDEO_ROUTE_STAMP_KEY]: raw }, args.jobId)
   if (!stamp) return retry("The stored routing decision could not be verified")
+  // Priced at the platform's own price: held and charged as an ordinary job. The route's
+  // bill stays on its ledger as a cost of ours; nothing here charges, settles or reprices.
+  if (stamp.priceMode === "platform") return false
   if (row?.status !== "completed" || row.usage_log_id !== args.usageLogId || args.log.job_id !== args.jobId) return retry("Could not verify its delivered result and reservation")
   if (!settings || settingsReadFailed(settings)) return retry("the settings could not be read to price its settlement")
   // (Reached with no policy row only through the reservation's own routed mark.)
@@ -506,6 +509,8 @@ export async function previewRoutedSettlement(jobId: string, opts: { reservation
   }
   const stamp = j.stamp ? videoRouteStampOf({ [VIDEO_ROUTE_STAMP_KEY]: j.stamp }, jobId) : undefined
   if (!stamp) return { ...none, routeId }
+  // Charged as an ordinary job: no routed charge to preview, only what its ledger says.
+  if (stamp.priceMode === "platform") return { ...none, ...facts }
   const charge = routedChargeOf(stamp, { action: stamp.priceId, credits_used: null, job_id: jobId }, ledger, settings, { atQuote: true })
   if (charge.kind !== "billed") return { ...none, ...facts }
   const quotedUsd = stamp.quotedUsd * stamp.factor * charge.taskCount
@@ -553,6 +558,24 @@ function routeIdOfJob(jobId: string, stampRaw: unknown, run: unknown): string | 
 }
 
 /**
+ * A platform-priced job's hold, still reserved after its job ended: committed at
+ * the held price (delivered) or refunded (undelivered), as an ordinary job's
+ * would be. A hold already settled is left alone. Throws when the outcome is not
+ * confirmed, so the sweep comes back.
+ */
+async function settlePlatformHold(jobId: string, usageLogId: string, undelivered: boolean): Promise<void> {
+  const { data, error } = await supabase.from("usage_logs").select("status, job_id").eq("id", usageLogId).maybeSingle()
+  if (error) throw new Error(`job ${jobId}: reading its hold failed: ${error.message}`)
+  const log = data as { status?: unknown; job_id?: unknown } | null
+  if (!log || log.job_id !== jobId || log.status !== "reserved") return
+  if (undelivered) await CreditsService.refundCredits(usageLogId)
+  else await CreditsService.commitCredits(usageLogId)
+  const want = undelivered ? "refunded" : "committed"
+  const check = await supabase.from("usage_logs").select("status").eq("id", usageLogId).maybeSingle()
+  if (check.error || (check.data as { status?: unknown } | null)?.status !== want) throw new Error(`job ${jobId}: its platform-priced hold is not ${want} yet`)
+}
+
+/**
  * Settles (or releases) a terminal routed job through the one entry. True when
  * it is settled. False when it is not this call's to settle: a job still in
  * flight, or a held child whose parent settles or releases it
@@ -582,6 +605,18 @@ export async function recoverRoutedSettlementOutcome(jobId: string): Promise<"se
   const terminal = failed || j.status === "completed"
   if (j.parent_job_id && j.defer === true) return terminal ? "parent-settles" : "in-flight"
   if (!terminal) return "in-flight"
+  // Priced at the platform's own price: charged, or refunded, as an ordinary job by the
+  // ordinary paths. The route's bill stays on its ledger as a cost of ours; nothing here
+  // charges, refunds or re-reads it. Its settle row (queued with every routed job) is closed.
+  const rawStamp = (j as { stamp?: unknown }).stamp
+  if (rawStamp && videoRouteStampOf({ [VIDEO_ROUTE_STAMP_KEY]: rawStamp }, jobId)?.priceMode === "platform") {
+    // The row is closed only once the hold is: a hold the ordinary paths never settled (a
+    // commit that failed, an older build's settle) is settled here as theirs would be —
+    // the held price for a delivered run, a refund for one that ended undelivered.
+    if (j.usage_log_id) await settlePlatformHold(jobId, j.usage_log_id, failed)
+    await recordRouteSettle(jobId, "done", { credits: 0, note: "priced at the platform's own price: settled as an ordinary job" })
+    return "settled"
+  }
   if (!j.usage_log_id) throw new Error("Terminal routed job has no reservation")
   const { data: log, error: logError } = await supabase.from("usage_logs")
     .select("action, credits_used, credits_charged, job_id, status, receipt:metadata->videoRouteReceipt, mode:metadata->>reservation_mode, mark:metadata->video_route").eq("id", j.usage_log_id).maybeSingle()
@@ -680,6 +715,7 @@ export async function plannedRoutedCredits(args: { jobId: string; log: RoutedSet
     if (raw === undefined || raw === null) return { kind: (job as Record<string, unknown>).run ? "pending" : "default" }
     const stamp = videoRouteStampOf({ [VIDEO_ROUTE_STAMP_KEY]: raw }, args.jobId)
     if (!stamp || stamp.env !== getRuntimeEnv()) return { kind: "pending" }
+    if (stamp.priceMode === "platform") return { kind: "default" }
     const settings = await getAppSettings()
     if (settingsReadFailed(settings)) return { kind: "pending" }
     const ledger = await readRouteLedger(args.jobId)

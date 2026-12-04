@@ -1,7 +1,7 @@
 // @registry-lookup reads the charged price of each id the route lists (getChargedPriceTable), never the registry itself
 /**
- * Admin → Video route: which route each routable video model (the Seedance
- * 2.x family and MAGI-2, the shared list `ROUTABLE_VIDEO_MODELS`) takes, per
+ * Admin → Video route: which route each routable video model (the shared
+ * list `ROUTABLE_VIDEO_MODELS`) takes, per
  * service, and the routed price's correction factors
  * (docs/design/alternate-routes.md, "Routing per model"). Admin-only;
  * registered under `hasAdmin() && hasCredits()` (app.ts).
@@ -91,7 +91,7 @@ const putPolicyBody = z.strictObject({
 })
 /** A factor key, as `priceFactorKey` writes it: model:resolution:ref|noref:kind, the model a routable one. */
 const routableModelPattern = ROUTABLE_VIDEO_MODELS.map((m) => m.replace(/[.*+?^$|()[\]{}\\]/g, "\\$&")).join("|")
-const FACTOR_KEY = new RegExp(`^(${routableModelPattern}):(480p|720p|1080p|4k|default):(ref|noref):(generate|draft-finalize|extend)$`)
+const FACTOR_KEY = new RegExp(`^(${routableModelPattern}):(360p|480p|720p|1080p|4k|default):(ref|noref):(generate|draft-finalize|extend)$`)
 const putFactorsBody = z.strictObject({
   factors: z.record(z.string().regex(FACTOR_KEY, "not a price factor key"), priceFactorSchema.omit({ updatedAt: true, by: true })),
   /** The table's `factorsUpdatedAt` the edit was made on: a save over a newer table (an automatic raise since) is refused (409). */

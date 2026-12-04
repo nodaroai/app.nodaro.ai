@@ -4,6 +4,7 @@ import {
   ROUTE_REFUSAL_MESSAGES,
   ROUTE_REFUSAL_REASONS,
   RouteCannotTakeRequestError,
+  hiddenChoiceRefusal,
   isRouteCannotTakeRequestError,
   replyIfRouteRefused,
   routeRefusalBody,
@@ -25,6 +26,7 @@ describe("the refusal's words", () => {
       draft_edit: "A draft can't be an edit or an extension on this model right now. Turn off draft, or try another model.",
       reference_unreadable: "The reference video could not be read. Check that it is still available, then try again.",
       size_or_length: "This size or length is not offered on this model right now. Try another resolution, length or model.",
+      choice_not_offered: "A setting of this request isn't available for this model right now. Pick another value, or another model.",
       unavailable: "This model can't run right now. Try another model, or try again later.",
       other: "This model can't run this request right now; try another model or setting.",
     })
@@ -103,6 +105,21 @@ describe("the error and its answer", () => {
     // The decision's reason goes to the log, never into the answer.
     expect(warn.mock.calls.some((c) => String(c[0]).includes("no-route"))).toBe(true)
     warn.mockRestore()
+  })
+
+  it("a choice the model is not offered right now says which, in its answer and its sentence, and a loopback keeps it", () => {
+    const err = hiddenChoiceRefusal("seedance-2-5:8s:1080p", { setting: "resolution", value: "1080p" })
+    expect(err).toMatchObject({ reason: "choice_not_offered", status: 422, choice: { setting: "resolution", value: "1080p" } })
+    expect(err.message).toBe("The 1080p resolution isn't available for this model right now. Pick another resolution.")
+    expect(err.message).not.toMatch(/route|supplier|upstream|provider|alternate|operator|pric|\$|https?:/i)
+    const body = routeRefusalBody(err)
+    expect(body).toEqual({ error: { code: "route_cannot_take_request", reason: "choice_not_offered", message: err.message, identifier: "seedance-2-5:8s:1080p", choice: { setting: "resolution", value: "1080p" } } })
+    // The decision's words stay in the log: the answer carries the choice, never them.
+    expect(JSON.stringify(body)).not.toContain("hidden-choice")
+    const again = routeRefusalFromBody("seedance-2-5:8s:1080p", JSON.parse(JSON.stringify(body)))
+    expect(again).toMatchObject({ reason: "choice_not_offered", message: err.message, choice: { setting: "resolution", value: "1080p" } })
+    // A body naming no known choice falls back to the reason's own sentence.
+    expect(routeRefusalFromBody("x", { error: { code: "route_cannot_take_request", reason: "choice_not_offered", choice: { setting: "colour", value: "red" } } })?.message).toBe(ROUTE_REFUSAL_MESSAGES.choice_not_offered)
   })
 
   it("a loopback answer re-raises the same reason in the caller's process", () => {

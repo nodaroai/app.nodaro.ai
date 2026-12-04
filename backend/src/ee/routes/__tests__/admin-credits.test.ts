@@ -777,6 +777,28 @@ describe("PUT /v1/admin/models/:identifier/pricing", () => {
     expect(mockFrom).toHaveBeenCalledWith("model_pricing")
   })
 
+  it("files the save in the admin audit trail: who saved it, the row, before and after", async () => {
+    const before = { id: "11111111-1111-4111-8111-111111111111", model_identifier: "nano-banana", credit_cost: 5, is_enabled: true, tier_restriction: null }
+    const after = { ...before, credit_cost: 6 }
+    const pricing = supabaseChain({ data: after, error: null })
+    pricing.maybeSingle = vi.fn().mockResolvedValue({ data: before, error: null })
+    const audit = supabaseChain({ data: null, error: null })
+    mockFrom.mockImplementation((table: string) => (table === "admin_actions" ? audit : pricing))
+
+    const res = await app.inject({ method: "PUT", url: "/v1/admin/models/nano-banana/pricing", headers: { "x-user-id": ADMIN_UUID }, payload: { creditCost: 6 } })
+
+    expect(res.statusCode).toBe(200)
+    expect(pricing.update).toHaveBeenCalledWith({ credit_cost: 6 })
+    expect(audit.insert).toHaveBeenCalledWith({
+      admin_user_id: ADMIN_UUID,
+      action: "model_pricing_update",
+      target_type: "model_pricing",
+      target_id: before.id,
+      payload: { identifier: "nano-banana", before: { credit_cost: 5, is_enabled: true, tier_restriction: null }, after: { credit_cost: 6, is_enabled: true, tier_restriction: null } },
+    })
+    mockFrom.mockReset()
+  })
+
   it("switching a model off hides it from this process at once, and switching it on shows it again", async () => {
     const { isModelSwitchedOff, __resetModelSwitchForTests } = await import("@/lib/model-switch.js")
     __resetModelSwitchForTests([])

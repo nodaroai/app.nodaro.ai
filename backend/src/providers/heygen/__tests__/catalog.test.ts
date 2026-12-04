@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
-import { makeResponse, routeLooks, settle } from "./catalog-test-helpers.js"
+import { makeResponse, rawVoice, routeLooks, settle, VOICES_PATH, voicePage } from "./catalog-test-helpers.js"
 
 // ---------------------------------------------------------------------------
 // Mocks — registered before module under test
@@ -70,43 +70,19 @@ const avatarApiResponse = {
   ],
 }
 
-const voicesApiResponse = {
-  code: 0,
-  message: "success",
-  data: {
-    voices: [
-      {
-        voice_id: "v1",
-        name: "English Male",
-        language: "en",
-        gender: "Male",
-        preview_audio: "https://cdn.example.com/v1.mp3",
-        support_pause: true,
-        emotion_support: false,
-        support_locale: true,
-      },
-      {
-        voice_id: "v2",
-        name: "Spanish Female",
-        language: "es",
-        gender: "FEMALE",
-        preview_audio: "https://cdn.example.com/v2.mp3",
-        support_pause: false,
-        emotion_support: true,
-        support_locale: false,
-      },
-      {
-        voice_id: "v3",
-        name: "Neutral",
-        language: "en",
-        gender: "unknown",
-        preview_audio: "",
-        support_pause: false,
-        emotion_support: false,
-        support_locale: false,
-      },
-    ],
-  },
+/** A single-page GET /v3/models/audio/voices answer (has_more:false). */
+const voicesApiResponse = voicePage([
+  rawVoice("v1", { name: "English Male", language: "en", gender: "Male", preview_audio_url: "https://cdn.example.com/v1.mp3" }),
+  rawVoice("v2", { name: "Spanish Female", language: "es", gender: "FEMALE", preview_audio_url: "https://cdn.example.com/v2.wav", locale: "es-MX" }),
+  // What HeyGen sends when it does not know: no language, no gender, no clip yet.
+  rawVoice("v3", { name: "Neutral", language: null, gender: null, preview_audio_url: null, tags: null, locale: null }),
+])
+
+/** The voice-list requests a fetch mock saw, as URLs. */
+function voiceUrls(fetchMock: ReturnType<typeof vi.fn>): URL[] {
+  return fetchMock.mock.calls
+    .map((c) => new URL(String(c[0])))
+    .filter((u) => u.pathname === VOICES_PATH)
 }
 
 // ---------------------------------------------------------------------------
@@ -313,48 +289,104 @@ describe("listVoices", () => {
     vi.unstubAllGlobals()
   })
 
-  it("normalizes gender to lowercase ('Male' → 'male', 'FEMALE' → 'female')", async () => {
+  it("maps a v3 voice onto the shape the pickers read — the whole contract, field by field", async () => {
     fetchMock.mockResolvedValueOnce(makeResponse(voicesApiResponse))
 
     const { listVoices } = await import("../catalog.js")
     const voices = await listVoices()
 
-    expect(voices).toHaveLength(3)
-    const v1 = voices.find((v) => v.voiceId === "v1")
-    expect(v1?.gender).toBe("male")       // from "Male"
-
-    const v2 = voices.find((v) => v.voiceId === "v2")
-    expect(v2?.gender).toBe("female")     // from "FEMALE"
-
-    const v3 = voices.find((v) => v.voiceId === "v3")
-    expect(v3?.gender).toBe("unknown")    // unchanged
+    expect(voices).toEqual([
+      {
+        voiceId: "v1",
+        name: "English Male",
+        language: "English", // the code "en", as the name /v2/voices used to send
+        gender: "male", // from "Male"
+        previewAudio: "https://cdn.example.com/v1.mp3", // from preview_audio_url
+        supportPause: false, // v3 no longer reports the three flags
+        emotionSupport: false,
+        supportLocale: false,
+      },
+      {
+        voiceId: "v2",
+        name: "Spanish Female",
+        language: "Spanish",
+        gender: "female", // from "FEMALE"
+        previewAudio: "https://cdn.example.com/v2.wav",
+        supportPause: false,
+        emotionSupport: false,
+        supportLocale: false,
+      },
+      {
+        voiceId: "v3",
+        name: "Neutral",
+        language: "", // null → empty, never "null"
+        gender: "unknown", // null → unknown
+        previewAudio: "", // no clip yet → empty (the picker disables play)
+        supportPause: false,
+        emotionSupport: false,
+        supportLocale: false,
+      },
+    ])
   })
 
-  it("maps preview_audio (not preview_audio_url) to previewAudio", async () => {
-    fetchMock.mockResolvedValueOnce(makeResponse(voicesApiResponse))
+  it("asks /v3/models/audio/voices for the PUBLIC library, 50 per page, and threads next_token as token", async () => {
+    fetchMock
+      .mockResolvedValueOnce(makeResponse(voicePage([rawVoice("p1-a"), rawVoice("p1-b")], "vc-2")))
+      .mockResolvedValueOnce(makeResponse(voicePage([rawVoice("p2-a")], "vc-3")))
+      .mockResolvedValueOnce(makeResponse(voicePage([rawVoice("p3-a")])))
 
     const { listVoices } = await import("../catalog.js")
     const voices = await listVoices()
 
-    const v1 = voices.find((v) => v.voiceId === "v1")
-    expect(v1?.previewAudio).toBe("https://cdn.example.com/v1.mp3")
+    // Every page, in order — nothing dropped between pages.
+    expect(voices.map((v) => v.voiceId)).toEqual(["p1-a", "p1-b", "p2-a", "p3-a"])
+    const urls = voiceUrls(fetchMock)
+    expect(urls).toHaveLength(3)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    for (const u of urls) {
+      expect(u.origin).toBe("https://api.heygen.com")
+      // The endpoint defaults to the workspace's OWN voices, and a token only
+      // works with the type + limit that returned it — so every page repeats them.
+      expect(u.searchParams.get("type")).toBe("public")
+      expect(u.searchParams.get("limit")).toBe("50")
+    }
+    expect(urls.map((u) => u.searchParams.get("token"))).toEqual([null, "vc-2", "vc-3"])
   })
 
-  it("maps support_pause, emotion_support, support_locale fields", async () => {
-    fetchMock.mockResolvedValueOnce(makeResponse(voicesApiResponse))
+  it("stops paginating when has_more is false even if a next_token is present", async () => {
+    fetchMock.mockResolvedValue(makeResponse({ ...voicePage([rawVoice("only")]), has_more: false, next_token: "dangling" }))
 
     const { listVoices } = await import("../catalog.js")
     const voices = await listVoices()
 
-    const v1 = voices.find((v) => v.voiceId === "v1")
-    expect(v1?.supportPause).toBe(true)
-    expect(v1?.emotionSupport).toBe(false)
-    expect(v1?.supportLocale).toBe(true)
+    expect(voices.map((v) => v.voiceId)).toEqual(["only"])
+    expect(voiceUrls(fetchMock)).toHaveLength(1)
+  })
 
-    const v2 = voices.find((v) => v.voiceId === "v2")
-    expect(v2?.supportPause).toBe(false)
-    expect(v2?.emotionSupport).toBe(true)
-    expect(v2?.supportLocale).toBe(false)
+  it("leaves out voices HeyGen is still building (PENDING) or could not build (FAILED)", async () => {
+    fetchMock.mockResolvedValueOnce(makeResponse(voicePage([
+      rawVoice("ready", { status: "ACTIVE" }),
+      rawVoice("building", { status: "PENDING", preview_audio_url: null }),
+      rawVoice("broken", { status: "FAILED", preview_audio_url: null }),
+      rawVoice("no-status", { status: undefined }),
+    ])))
+
+    const { listVoices } = await import("../catalog.js")
+    const voices = await listVoices()
+
+    expect(voices.map((v) => v.voiceId)).toEqual(["ready", "no-status"])
+  })
+
+  it("an answer without a data array fails the page — never published as an empty catalog", async () => {
+    fetchMock.mockResolvedValueOnce(makeResponse({ has_more: false, next_token: null }))
+
+    const { snapshotVoices } = await import("../catalog.js")
+    const snap = await snapshotVoices()
+
+    // Not complete, so the client keeps asking and the fill retries after its back-off.
+    expect(snap).toMatchObject({ items: [], complete: false })
+    await settle()
+    expect(fake.store.get("heygen:catalog:v1:voices")).toBeUndefined()
   })
 
   it("second call within TTL reuses cache without re-fetching", async () => {
@@ -364,10 +396,27 @@ describe("listVoices", () => {
     await listVoices()
     await listVoices()
 
-    const voiceCalls = fetchMock.mock.calls.filter((args) =>
-      (args[0] as string).includes("/v2/voices"),
-    )
-    expect(voiceCalls).toHaveLength(1)
+    expect(voiceUrls(fetchMock)).toHaveLength(1)
+  })
+})
+
+describe("voiceLanguageLabel", () => {
+  it("turns a v3 language code into the English name the pickers show and filter by", async () => {
+    const { voiceLanguageLabel } = await import("../catalog.js")
+    expect(voiceLanguageLabel("en")).toBe("English")
+    expect(voiceLanguageLabel("es")).toBe("Spanish")
+    expect(voiceLanguageLabel("ja")).toBe("Japanese")
+    expect(voiceLanguageLabel(" de ")).toBe("German")
+  })
+
+  it("keeps a value that is already a name, or a code with no known name, as sent; blank → ''", async () => {
+    const { voiceLanguageLabel } = await import("../catalog.js")
+    expect(voiceLanguageLabel("English")).toBe("English")
+    expect(voiceLanguageLabel("Multilingual")).toBe("Multilingual")
+    expect(voiceLanguageLabel("qq")).toBe("qq")
+    expect(voiceLanguageLabel(null)).toBe("")
+    expect(voiceLanguageLabel(undefined)).toBe("")
+    expect(voiceLanguageLabel("  ")).toBe("")
   })
 })
 
@@ -620,7 +669,7 @@ describe("snapshotAvatars — offset / generation deltas", () => {
     warmHeygenCatalog()
     await new Promise((r) => setTimeout(r, 0))
     expect(fetchMock.mock.calls.some((c) => (c[0] as string).includes("/v3/avatars/looks"))).toBe(true)
-    expect(fetchMock.mock.calls.some((c) => (c[0] as string).includes("/v2/voices"))).toBe(true)
+    expect(voiceUrls(fetchMock)).toHaveLength(1)
     expect((await snapshotAvatars()).complete).toBe(true)
     expect((await snapshotVoices()).total).toBe(3)
 

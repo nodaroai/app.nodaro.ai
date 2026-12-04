@@ -1820,6 +1820,14 @@ const HOST_CAPABILITIES: PluginCapabilities = Object.freeze({
   alternateRouteV2: HOST_ROUTES_PER_MODEL,
   // The host holds and settles a plugin's routed run end to end (PluginRoutedRunPricing).
   routedRuns: HOST_ROUTES_PER_MODEL,
+  // Image jobs are offered to the route service's image members (lib/image-route.ts).
+  alternateImageRoute: true,
+  // `alternateRoutes.routeChoices` is read: what the route cannot serve of a model it runs exclusively is hidden and refused (lib/route-choices.ts).
+  routeChoices: true,
+  // `tk.adminVideoRoute`: the per-model routing choices, read and changed with the admin page's rules.
+  adminVideoRoute: true,
+  // tk.adminPricing (where credits exist): the price list, its markups and the offers on sale (ee/billing/admin-pricing.ts).
+  adminPricing: true,
   // `jobs.throwIfJobCancelled({ finishStartedVideo: true })`: a stop lets the started video finish (lib/stop-rule.ts).
   proStopFinishesSegment: true,
   // `markJobCompleted` accepts a run delivered as simple cuts or as its separate clips, and retries the assembly in the background.
@@ -2886,6 +2894,12 @@ export function buildToolkit(opts: BuildToolkitOptions = {}): PluginToolkit {
       changesStudioPublishFlag,
     },
     entities: { listOwned: listOwnedEntities },
+    // The per-model routing choices (ee/billing/video-route-admin-model.ts); loaded on use.
+    adminVideoRoute: {
+      get: async () => (await import("../../ee/billing/video-route-admin-model.js")).readRoutedModels(),
+      setModel: async (model, setting, actorUserId) =>
+        (await import("../../ee/billing/video-route-admin-model.js")).setRoutedModel(model, setting, actorUserId),
+    },
     auth: {
       workflowAccess: async (userId, workflowId) =>
         (await import("../workflow-access.js")).workflowAccess(userId, workflowId),
@@ -2931,6 +2945,17 @@ export function buildToolkit(opts: BuildToolkitOptions = {}): PluginToolkit {
               const { getOrgCustomerPortalUrl } = await import("../../ee/billing/org-customer.js")
               return getOrgCustomerPortalUrl(orgId, actorUserId)
             },
+          },
+          // The price list, its markups and the offers on sale, read and saved as the admin's own
+          // pricing pages do (ee/billing/admin-pricing.ts). Same Cloud-only gate and ee/ shim as `billing`.
+          adminPricing: {
+            get: async (priceIds: readonly string[]) => (await import("../../ee/billing/admin-pricing.js")).adminPricingGet(priceIds),
+            set: async (changes: ReadonlyArray<{ id: string; baseCredits: number }>, actorUserId: string) =>
+              (await import("../../ee/billing/admin-pricing.js")).adminPricingSet(changes, actorUserId),
+            markupOf: async (priceId: string) => (await import("../../ee/billing/admin-pricing.js")).adminPricingMarkupOf(priceId),
+            setMarkup: async (key: string, percent: number, actorUserId: string) =>
+              (await import("../../ee/billing/admin-pricing.js")).adminPricingSetMarkup(key, percent, actorUserId),
+            offers: async () => (await import("../../ee/billing/admin-pricing.js")).adminPricingOffers(),
           },
         }
       : {}),

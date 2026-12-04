@@ -18,6 +18,7 @@ import type { PluginAlternateRoutesService } from "./private-plugins/types.js"
 import { getRuntimeEnv } from "./runtime-env.js"
 import { ROUTABLE_VIDEO_MODELS } from "./video-route-policy.js"
 import { routeViewOf, type RouteView } from "./video-route-decision.js"
+import { publishedRouteChoices, routeChoicesSnapshot, type RouteModelChoices } from "./route-choices.js"
 
 /** The app_settings row the listing is published under, one entry per environment. */
 export const VIDEO_ROUTE_LISTING_KEY = "video_route_listing"
@@ -31,6 +32,12 @@ export interface RouteListingSnapshot {
   /** USD per listed platform price id. */
   readonly pricesUsd: Readonly<Record<string, number>>
   readonly at: string
+  /**
+   * What the route says it cannot serve of each model, and whether it takes the
+   * model exclusively (lib/route-choices.ts): a model that hides nothing is left
+   * out. Also re-published whenever a process with the plugins reads a change.
+   */
+  readonly choices?: Readonly<Record<string, RouteModelChoices>>
 }
 
 let memo: { service: PluginAlternateRoutesService; prices: Readonly<Record<string, number>> | null } | null = null
@@ -76,11 +83,13 @@ export function currentRouteView(modelOf?: (priceId: string) => string | undefin
 export function routeListingSnapshotOf(modelOf?: (priceId: string) => string | undefined, now = new Date()): RouteListingSnapshot | null {
   if (!pluginServicesLoaded()) return null
   const view = currentRouteView(modelOf)
+  const choices = routeChoicesSnapshot()
   return {
     v2: view?.v2 === true,
     capable: view?.v2 ? ROUTABLE_VIDEO_MODELS.filter((m) => view.capable(m)) : [],
     pricesUsd: alternateRoutePrices() ?? {},
     at: now.toISOString(),
+    ...(Object.keys(choices).length > 0 ? { choices } : {}),
   }
 }
 
@@ -91,11 +100,13 @@ export function routeListingSnapshotFor(raw: unknown, env = getRuntimeEnv()): Ro
   if (!s || typeof s !== "object") return null
   const pricesUsd: Record<string, number> = {}
   for (const [id, usd] of Object.entries(s.pricesUsd ?? {})) if (typeof usd === "number" && Number.isFinite(usd) && usd > 0) pricesUsd[id] = usd
+  const choices = publishedRouteChoices(raw, env)
   return {
     v2: s.v2 === true,
     capable: Array.isArray(s.capable) ? s.capable.filter((m): m is string => typeof m === "string") : [],
     pricesUsd,
     at: typeof s.at === "string" ? s.at : "",
+    ...(Object.keys(choices).length > 0 ? { choices } : {}),
   }
 }
 

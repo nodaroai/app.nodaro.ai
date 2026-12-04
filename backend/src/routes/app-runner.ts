@@ -40,6 +40,7 @@ import { findRestrictedPickerValue, flattenItems, type PickerCardRestrictions } 
 import type { PresentationItem } from "@nodaro/shared/types"
 import { executeAppRun } from "../services/app-execution.js"
 import { refuseIfLeftOutChoice } from "../lib/app-left-out-choice-refusal.js"
+import { refuseIfHiddenRouteChoice } from "../lib/route-choice-refusal.js"
 import { appRunStamp } from "../lib/app-run-stamp.js"
 import { appRunCreditsUsed } from "../lib/app-run-credits.js"
 import { shouldRefuseDegradedRunFor, personalPayer } from "../lib/billing-context.js"
@@ -519,6 +520,9 @@ export async function appRunnerRoutes(app: FastifyInstance) {
     // A choice this version left out at publish (its route refused it; the listed "up to" does not count
     // it): refused with the route's refusal, before anything is written (lib/app-left-out-choice-refusal.ts).
     if (refuseIfLeftOutChoice(reply, appRow, inputOverrides, "POST /v1/app/:slug/run")) return reply
+    // A choice its model is not offered right now (the route that runs it exclusively cannot serve it,
+    // lib/route-choice-refusal.ts): refused the same way, before anything is written or held.
+    if (await refuseIfHiddenRouteChoice(reply, appRow, inputOverrides, "POST /v1/app/:slug/run")) return reply
 
     // Compute nodeIds if baked presentation settings target a specific route
     let nodeIds: string[] | undefined

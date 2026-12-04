@@ -1,6 +1,7 @@
 import type { DeclaredSeedanceTaskType, TopazVideoResolution, TtsOutputFormat } from "@nodaro/shared/models"
 import type { FrameFit, FrameDelivery, VideoCharacterReference } from "@nodaro/shared/video"
 import type { AlternateRouteJobType } from "../lib/alternate-route-request.js"
+import type { ImageRouteJobType } from "../lib/image-route-request.js"
 
 // Result types
 export interface ProviderResult {
@@ -129,6 +130,16 @@ export interface ReconcileOpts {
   routeRowless?: true
   /** A rowless call's signed routing decision (`rowlessRouteToken`): a routable model's send runs on that route. */
   routeToken?: string
+  /**
+   * The image job this call generates for, stated by the handler that owns it
+   * — the explicit opt-in to an image route (lib/image-route.ts). Never read
+   * from ambient job context. Absent ⇒ the image route is never asked. Taken
+   * off before any upstream call (`withoutImageRouteJob`).
+   */
+  imageRouteJob?: {
+    jobId: string
+    jobType: ImageRouteJobType
+  }
   /** A rowless routed segment's own key (`PluginVideoGenOptions.routeSegmentKey`). */
   routeSegmentKey?: string
 }

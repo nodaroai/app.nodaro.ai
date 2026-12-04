@@ -57,7 +57,12 @@ vi.mock("../video-route-alerts.js", () => ({ recordVideoRouteAlert: h.alerts }))
 vi.mock("../credits.js", async (orig) => ({
   ...(await orig<typeof import("../credits.js")>()),
   CreditsService: {
-    commitCredits: async (logId: string, credits: number) => (h.settled.push(`${logId}:${credits}`), { charged: credits, collectedOverHold: 0, shortfall: 0 }),
+    commitCredits: async (logId: string, credits: number) => {
+      h.settled.push(`${logId}:${credits}`)
+      // A commit at the held price (no figure given, as an ordinary job's) is confirmed on its log.
+      if (credits === undefined && h.logs[logId]) h.logs[logId]!.status = "committed"
+      return { charged: credits, collectedOverHold: 0, shortfall: 0 }
+    },
     refundCredits: async (logId: string) => { h.refunds.push(logId); if (h.logs[logId]) h.logs[logId]!.status = "refunded" },
   },
 }))
@@ -666,6 +671,55 @@ describe("retryRoutedSettlements", () => {
       completed(mark)
       await expect(mod.recoverRoutedSettlement("j-1")).rejects.toThrow(/no verifiable decision/)
       expect(h.settled).toEqual([])
+    })
+
+    describe("a job priced at the platform's own price (settled as an ordinary job)", () => {
+      const platformStamp = (jobId: string) => videoRouteStamp(jobId, { route: "alternate", routeId: "r1", service: "image-to-video" }, { model: "seedance-2-5", priceId: "seedance-2-5:8s:720p", requestKey: "rk", quotedUsd: CREDIT_BASE_USD * 100, quotedSec: 8, factor: 1, factorKey: "seedance-2-5:720p:noref:generate", priceMode: "platform" })
+
+      it.each([["completed", "committed"], ["failed", "refunded"], ["cancelled", "refunded"]])("%s with its hold already settled: its settle row is closed, and nothing is charged, refunded or re-read here", async (status, logStatus) => {
+        h.jobs["j-p"] = { status, usage_log_id: "l", parent_job_id: null, defer: null, stamp: platformStamp("j-p") }
+        h.logs.l = { action: "seedance-2-5:8s:720p", credits_used: 100, credits_charged: 100, job_id: "j-p", status: logStatus }
+        expect(await mod.recoverRoutedSettlement("j-p")).toBe(true)
+        expect(h.refunds).toEqual([])
+        expect(h.settled).toEqual([])
+        expect(h.resolves).toEqual([])
+        expect(h.marks).toEqual([["j-p", "done", { credits: 0, note: expect.stringContaining("platform") }]])
+      })
+
+      it("failed with its hold still reserved: refunded here, as an ordinary job would be, before the row is closed", async () => {
+        h.jobs["j-p"] = { status: "failed", usage_log_id: "l", parent_job_id: null, defer: null, stamp: platformStamp("j-p") }
+        h.logs.l = { action: "seedance-2-5:8s:720p", credits_used: 100, credits_charged: 100, job_id: "j-p", status: "reserved" }
+        expect(await mod.recoverRoutedSettlement("j-p")).toBe(true)
+        expect(h.refunds).toEqual(["l"])
+        expect(h.settled).toEqual([])
+        expect(h.marks).toEqual([["j-p", "done", { credits: 0, note: expect.stringContaining("platform") }]])
+      })
+
+      it("completed with its hold still reserved: committed at the held price here before the row is closed", async () => {
+        h.jobs["j-p"] = { status: "completed", usage_log_id: "l", parent_job_id: null, defer: null, stamp: platformStamp("j-p") }
+        h.logs.l = { action: "seedance-2-5:8s:720p", credits_used: 100, credits_charged: 100, job_id: "j-p", status: "reserved" }
+        expect(await mod.recoverRoutedSettlement("j-p")).toBe(true)
+        expect(h.settled).toEqual(["l:undefined"])
+        expect(h.refunds).toEqual([])
+        expect(h.marks).toEqual([["j-p", "done", { credits: 0, note: expect.stringContaining("platform") }]])
+      })
+
+      it("a hold whose settlement is not confirmed leaves the row open for the sweep to come back", async () => {
+        h.jobs["j-p"] = { status: "failed", usage_log_id: "m", parent_job_id: null, defer: null, stamp: platformStamp("j-p") }
+        // A refund that does not land on its log (the mock only confirms logs it knows of under "l").
+        h.logs.m = { action: "seedance-2-5:8s:720p", credits_used: 100, credits_charged: 100, job_id: "j-p", status: "reserved" }
+        const refund = h.refunds
+        h.logs.m = new Proxy(h.logs.m, { set: (t, k, v) => (k === "status" ? true : Reflect.set(t, k, v)) })
+        await expect(mod.recoverRoutedSettlement("j-p")).rejects.toThrow(/not refunded yet/)
+        expect(refund).toEqual(["m"])
+        expect(h.marks).toEqual([])
+      })
+
+      it("still running: nothing to settle", async () => {
+        h.jobs["j-p"] = { status: "processing", usage_log_id: "l", parent_job_id: null, defer: null, stamp: platformStamp("j-p") }
+        expect(await mod.recoverRoutedSettlementOutcome("j-p")).toBe("in-flight")
+        expect(h.marks).toEqual([])
+      })
     })
 
     describe("a run that ended failed or cancelled after the route had worked on it", () => {

@@ -1,8 +1,14 @@
-import { explicitFourKOf, isMagi2Provider, pricedOutputDurationSec } from "@nodaro/shared/models"
+import { isGeminiOmniPerSecondProvider, isGrokVideo15Provider, isKling4RunnerProvider, isMagi2Provider, isWan3Provider, pricedOutputDurationSec, snapToNearestDuration } from "@nodaro/shared/models"
 import { SEEDANCE_LIP_SYNC_SECONDS, seedanceLipSyncResolution, tailExtendResolution } from "@nodaro/shared/credits"
 import { isSeedanceExtendProvider } from "@nodaro/shared/models"
-import { SEEDANCE_DRAFT_RESOLUTION, getModel, isSeedanceDraftCapable } from "@nodaro/shared/model-catalog"
+import { isSeedanceDraftCapable } from "@nodaro/shared/model-catalog"
+import { routeRequestSettings, routeRequestVoiced } from "@nodaro/render-rules"
 import { buildMagi2Request } from "../../providers/kie/magi-2.js"
+import { buildWan3Request, WAN_3_DEFAULT_DURATION_SEC } from "../../providers/kie/wan-3.js"
+import { buildKling4Request } from "../../providers/kie/kling4.js"
+import { buildGeminiOmni12RequestWith, geminiOmni12AsksAuto, geminiOmni12DurationSec, geminiOmni12FixedAspect, geminiOmni12Resolution } from "../../providers/kie/gemini-omni-12-request.js"
+import { buildGrokVideo15Request } from "../../providers/kie/grok-video-15.js"
+import { geminiOmni12RoutedBody, grokVideo15RoutedBody, kling4RoutedBody, wan3RoutedBody } from "../../providers/kie/routed-bodies.js"
 import { routedAdmissionLink, routedFrameAdmissionLink } from "../../providers/kie/routed-media.js"
 import { alternateRouteRequestOf } from "../../lib/alternate-route-request.js"
 import { KIE_VIDEO_MODELS, KIE_TEXT_TO_VIDEO_MODELS } from "../../providers/kie/models.js"
@@ -41,27 +47,32 @@ export function admissionRouteRequest(args: {
   const provider = str(i.provider) ?? (args.jobType === "extend-video" ? args.model + "-extend" : args.model)
   const extend = args.jobType === "extend-video" && isSeedanceExtendProvider(provider) ? provider : undefined
   const recipe = extend ? TAIL_RECIPES[extend] : undefined
-  const t2v = args.jobType === "text-to-video" || (recipe && !recipe.startImage)
-  const defaults = (t2v ? KIE_TEXT_TO_VIDEO_MODELS : KIE_VIDEO_MODELS)[args.model]?.extraParams
   const source = str(i.videoUrl) ?? str(i.video)
   const referenceVideoUrls = strList(i.referenceVideoUrls)
     .concat(str(i.referenceVideoUrl) ? [str(i.referenceVideoUrl)!] : [])
     .concat(extend && source ? [source] : [])
+  const voiced = routeRequestVoiced(i)
+  const taskType = recipe?.referenceTaskType ?? str(i.referenceTaskType)
+  // The request's settings with every unset one filled by the ONE rule every
+  // check before the run reads too (`routeRequestSettings`, @nodaro/render-rules):
+  // a draft's size; a model that renders one size (MAGI-2: 1080p) at it; a 4K
+  // spelling (`2160p`, `UHD`) as `4k`, so a job input written past the HTTP
+  // pre-check quotes and keys its factor exactly as `4k` does; else the input's
+  // value, else the model's own default request (`routeRequestDefaultsOf`).
+  const asked = routeRequestSettings({
+    model: args.model, resolution: i.resolution, duration: i.duration, aspectRatio: i.aspectRatio,
+    generateAudio: i.generateAudio, sound: i.sound, draft: i.draft, referenceTaskType: taskType,
+    voiced: lipSync || voiced, pricedSec: args.pricedSec,
+  })
   const duration = lipSync ? SEEDANCE_LIP_SYNC_SECONDS
     : extend ? tailRecipeSeconds(extend, i.duration)
-    : num(i.duration) ?? num(defaults?.duration) ?? args.pricedSec
-  const resolution = i.draft === true && isSeedanceDraftCapable(args.model) ? SEEDANCE_DRAFT_RESOLUTION : lipSync ? seedanceLipSyncResolution(args.model, i.resolution)
-    : extend ? tailExtendResolution(extend, i.resolution)
-    // A model that renders ONE resolution (MAGI-2: 1080p) is asked at it, whatever the input says or
-    // when it says nothing — the resolution its run renders and is priced at.
-    : soleResolutionOf(args.model)
-    // A 4K spelling (`2160p`, `UHD`) reads as `4k` here too: a job input written past the HTTP
-    // pre-check (a workflow payload) must quote and key its factor exactly as `4k` does.
-    ?? explicitFourKOf(args.model, i.resolution) ?? str(i.resolution) ?? str(defaults?.resolution)
-  const voiced = Array.isArray(i.dialogue) && i.dialogue.length > 0 && typeof i.characterVoices === "object" && i.characterVoices !== null
-  const generateAudio = lipSync || voiced ? false : typeof i.generateAudio === "boolean" ? i.generateAudio : typeof i.sound === "boolean" ? i.sound : defaults?.generate_audio === true
-  const taskType = recipe?.referenceTaskType ?? str(i.referenceTaskType)
-  const aspect = taskType === "extend" || taskType === "edit" ? "adaptive" : str(i.aspectRatio) ?? str(defaults?.aspect_ratio)
+    : asked.durationSec
+  const drafting = i.draft === true && isSeedanceDraftCapable(args.model)
+  const resolution = drafting || (!lipSync && !extend) ? asked.resolution
+    : lipSync ? seedanceLipSyncResolution(args.model, i.resolution)
+    : tailExtendResolution(extend!, i.resolution)
+  const generateAudio = asked.generateAudio
+  const aspect = asked.aspectRatio
   const prompt = typeof i.prompt === "string" ? i.prompt : ""
   const firstFrame = str(i.startFrameUrl) ?? str(i.imageUrl) ?? str(i.sourceImageUrl) ?? (recipe?.startImage ? "https://frame.invalid/last.png" : undefined)
   return {
@@ -92,12 +103,6 @@ export function admissionRouteRequest(args: {
   }
 }
 
-/** The one resolution a model renders, when its catalog lists exactly one (MAGI-2: 1080p); else undefined. */
-function soleResolutionOf(model: string): string | undefined {
-  const listed = getModel(model)?.resolutions
-  return listed?.length === 1 ? listed[0] : undefined
-}
-
 /**
  * The frames and references seated as the default provider's Seedance path
  * seats them (`resolveSeedance2Inputs`, the one resolver it uses): with any
@@ -116,6 +121,7 @@ function soleResolutionOf(model: string): string | undefined {
  */
 export function seatedLikeTheProvider(req: PluginAlternateRouteRequest, opts: { readonly frameAspectRatio?: string } = {}): PluginAlternateRouteRequest {
   if (isMagi2Provider(req.model)) return seatedLikeMagi2Route(req, opts.frameAspectRatio)
+  if (hasBespokeRoutedBody(req.model)) return seatedLikeBespokeRoute(req)
   const limits = { ...SEEDANCE_2_REF_LIMITS, ...(VIDEO_REF_LIMITS_BY_PROVIDER[req.model] ?? {}) }
   const r = resolveSeedance2Inputs({
     prompt: req.prompt,
@@ -203,3 +209,169 @@ function seatedLikeMagi2Route(req: PluginAlternateRouteRequest, frameAspectRatio
  * in for the file the run will send.
  */
 export const VOICE_TRACK_STAND_IN = "https://voice-track.invalid/track.mp3"
+
+// ── Bespoke runners: Wan 3.0, Kling 4.0, Gemini Omni Flash 1.2, Grok Imagine Video 1.5 ──
+
+/** Whether `model` is sent by a bespoke runner whose routed send is built from its own default body (providers/kie/routed-bodies.ts). */
+export function hasBespokeRoutedBody(model: string): boolean {
+  return isWan3Provider(model) || isKling4RunnerProvider(model) || isGeminiOmniPerSecondProvider(model) || isGrokVideo15Provider(model)
+}
+
+/** What the default request carries that the route's request has no field for, read from the job's input when it is known. */
+interface BespokeExtras {
+  readonly keepOriginalSound?: boolean
+  readonly dynamicRange?: string
+}
+
+/** The model's lengths on the lane the run takes (the runner snaps to the same list). */
+function laneDurations(req: Pick<PluginAlternateRouteRequest, "model" | "jobType">): number[] {
+  const lane = req.jobType === "text-to-video" ? KIE_TEXT_TO_VIDEO_MODELS : KIE_VIDEO_MODELS
+  return [...(lane[req.model]?.allowedDurations ?? KIE_VIDEO_MODELS[req.model]?.allowedDurations ?? KIE_TEXT_TO_VIDEO_MODELS[req.model]?.allowedDurations ?? [])]
+}
+
+/** The length a runner sends for an asked one: its default when none (or 0, or the -1 sentinel) is asked, snapped to the lane's lengths. */
+function snappedSec(req: Pick<PluginAlternateRouteRequest, "model" | "jobType" | "durationSec">, fallbackSec: number): number {
+  const asked = req.durationSec !== undefined && req.durationSec > 0 ? req.durationSec : fallbackSec
+  const allowed = laneDurations(req)
+  return allowed.length > 0 ? snapToNearestDuration(asked, allowed) : asked
+}
+
+/**
+ * The body a bespoke runner builds for `req` (the same pure builder and the
+ * same normalizations its runner applies), in the route request's words
+ * (routed-bodies.ts); null when the builder refuses the request, undefined for
+ * a model with no bespoke runner. `extras` hands the builder what the route's
+ * request has no field for, so a setting the route cannot carry shows in the
+ * body (and the request table refuses it).
+ *
+ * Measured here only as the request knows it: Gemini Omni Flash 1.2 asking
+ * "auto" beside real frames is sent at its frame's measured shape, asked here
+ * as the frame's shape ("adaptive") — the decision and the price are the same.
+ */
+export function bespokeRoutedBody(req: PluginAlternateRouteRequest, extras: BespokeExtras = {}): Record<string, unknown> | null | undefined {
+  const refs = {
+    referenceImageUrls: req.referenceImageUrls,
+    referenceVideoUrls: req.referenceVideoUrls,
+    referenceAudioUrls: req.referenceAudioUrls,
+  }
+  try {
+    if (isWan3Provider(req.model)) {
+      const { input } = buildWan3Request({
+        modelKey: req.model,
+        prompt: req.prompt,
+        durationSec: snappedSec(req, WAN_3_DEFAULT_DURATION_SEC),
+        resolution: req.resolution,
+        aspectRatio: req.aspectRatio,
+        firstFrameUrl: req.firstFrameUrl,
+        lastFrameUrl: req.lastFrameUrl,
+        ...refs,
+        ...(req.generateAudio !== undefined ? { audio: { sound: req.generateAudio } } : {}),
+        omitSeed: true,
+      })
+      return wan3RoutedBody(input)
+    }
+    if (isKling4RunnerProvider(req.model)) {
+      const { model, input } = buildKling4Request({
+        provider: req.model,
+        prompt: req.prompt,
+        durationSec: snappedSec(req, 5),
+        resolution: req.resolution,
+        aspectRatio: req.aspectRatio,
+        startFrameUrl: req.firstFrameUrl,
+        endFrameUrl: req.lastFrameUrl,
+        ...refs,
+        ...(extras.keepOriginalSound !== undefined ? { keepOriginalSound: extras.keepOriginalSound } : {}),
+        ...(extras.dynamicRange !== undefined ? { dynamicRange: extras.dynamicRange } : {}),
+      })
+      return kling4RoutedBody(model, input)
+    }
+    if (isGeminiOmniPerSecondProvider(req.model)) {
+      const { input } = buildGeminiOmni12RequestWith({
+        // The schema refuses an empty prompt; the runner sends its stand-in for one.
+        prompt: req.prompt.trim() ? req.prompt : "smooth cinematic motion",
+        durationSec: geminiOmni12DurationSec(req.durationSec, laneDurations(req)),
+        resolution: geminiOmni12Resolution(req.model, req.resolution),
+        aspectRatio: geminiOmni12AsksAuto(req.aspectRatio) ? "auto" : geminiOmni12FixedAspect(req.model, req.aspectRatio),
+        startFrameUrl: req.firstFrameUrl,
+        endFrameUrl: req.lastFrameUrl,
+        referenceImageUrls: req.referenceImageUrls,
+        ...(req.referenceVideoUrls[0] ? { sourceVideoUrl: req.referenceVideoUrls[0] } : {}),
+      })
+      // The runner refuses a second source clip: so does the route's request.
+      return req.referenceVideoUrls.length > 1 ? { ...geminiOmni12RoutedBody(input), video_list: req.referenceVideoUrls } : geminiOmni12RoutedBody(input)
+    }
+    if (isGrokVideo15Provider(req.model)) {
+      const { input } = buildGrokVideo15Request({
+        prompt: req.prompt,
+        durationSec: snappedSec(req, 8),
+        resolution: req.resolution,
+        aspectRatio: req.aspectRatio,
+        startFrameUrl: req.firstFrameUrl,
+        endFrameUrl: req.lastFrameUrl,
+        inBetweenFrameUrls: req.referenceImageUrls,
+      })
+      return grokVideo15RoutedBody(input)
+    }
+  } catch {
+    return null
+  }
+  return undefined
+}
+
+/**
+ * A bespoke runner's request as its routed send is built, by the calls the
+ * send makes: its default body ({@link bespokeRoutedBody}), then the route's
+ * own request table (`alternateRouteRequestOf`). Every image and reference
+ * audio clip is asked in the format the send gives it (`routedAdmissionLink`).
+ * A request the table cannot carry is returned as it came: admission refuses
+ * it as a setting the route cannot take (`routedRunCannotCarry`).
+ */
+function seatedLikeBespokeRoute(req: PluginAlternateRouteRequest): PluginAlternateRouteRequest {
+  const body = bespokeRoutedBody(req)
+  const sent = body ? alternateRouteRequestOf(body, { jobId: req.jobId, jobType: req.jobType, model: req.model, parent: req.parent }) : null
+  if (!sent) return req
+  const {
+    firstFrameUrl: _f, lastFrameUrl: _l, referenceVideoDurationsSec: _d, outputSec: _o, referenceTaskType: _t,
+    aspectRatio: _a, durationSec: _s, generateAudio: _g, resolution: _r, keyframes: _k, ...rest
+  } = req
+  return {
+    ...rest,
+    ...sent,
+    referenceImageUrls: sent.referenceImageUrls.map((u, i) => routedAdmissionLink(u, "image", i)),
+    referenceAudioUrls: sent.referenceAudioUrls.map((u, i) => routedAdmissionLink(u, "audio", i)),
+    ...(sent.firstFrameUrl ? { firstFrameUrl: routedFrameAdmissionLink(sent.firstFrameUrl, "first") } : {}),
+    ...(sent.lastFrameUrl ? { lastFrameUrl: routedFrameAdmissionLink(sent.lastFrameUrl, "last") } : {}),
+    ...(sent.keyframes ? { keyframes: sent.keyframes.map((k, i) => ({ url: routedAdmissionLink(k.url, "image", i), atSec: k.atSec })) } : {}),
+    service: req.service,
+    kind: req.kind,
+    // The length asked; an edit's is its source's, read from the measured clip (`adjustedRouteRequest`).
+    ...(sent.durationSec !== undefined ? { outputSec: sent.durationSec } : {}),
+    // Measured lengths stay index-aligned only while the clip list is unchanged.
+    ...(req.referenceVideoDurationsSec && sent.referenceVideoUrls.length === req.referenceVideoUrls.length ? { referenceVideoDurationsSec: req.referenceVideoDurationsSec } : {}),
+  }
+}
+
+/**
+ * Whether a bespoke runner's run of `input` carries a setting the route's
+ * request cannot: a wired character (a subject, a minted id), HDR, a reference
+ * video's kept sound (Kling 4.0's soundtrack clip), Kling 4.0's voices, a cut
+ * of a Gemini Omni source clip, or any other key of its default body the
+ * request table does not map (a seed is the host's own `seed-set`). Such a run is never
+ * offered to the route (admission's `unsupportedSetting`): it stays on the
+ * default route, or is refused where the setting names the route alone.
+ * False for every other model.
+ */
+export function routedRunCannotCarry(args: { jobType: AlternateRouteJobType; model: string; input: Record<string, unknown> }): boolean {
+  if (!hasBespokeRoutedBody(args.model)) return false
+  const i = args.input
+  const characters = Array.isArray(i.characterReferences) ? i.characterReferences : []
+  if (characters.length > 0) return true
+  if (isGeminiOmniPerSecondProvider(args.model) && (num(i.videoTrimStart) !== undefined || num(i.videoTrimEnd) !== undefined)) return true
+  const req = admissionRouteRequest({ jobId: "carry-check", jobType: args.jobType, model: args.model, parent: null, service: args.jobType, input: i })
+  const body = bespokeRoutedBody(req, {
+    ...(typeof i.keepOriginalSound === "boolean" ? { keepOriginalSound: i.keepOriginalSound } : {}),
+    ...(str(i.dynamicRange) ? { dynamicRange: str(i.dynamicRange) } : {}),
+  })
+  if (!body) return true
+  return alternateRouteRequestOf(body, { jobId: "carry-check", jobType: args.jobType, model: args.model, parent: null }) === null
+}

@@ -6,6 +6,7 @@ import { isModelDenied, recommendationsServedHere } from "../lib/surface-deny.js
 import { loadChargedPrices } from "../lib/pricing/charged-prices.js"
 import { makerLogoUrls } from "../lib/maker-logos.js"
 import { formatZodError } from "../lib/zod-error.js"
+import { routeChoicesNow } from "../lib/route-choices.js"
 
 /**
  * GET /v1/models — the REST twin of the MCP `list_models` tool, for plain
@@ -53,10 +54,11 @@ export async function modelsRoutes(app: FastifyInstance) {
 
     // Each model under ITS OWN kind, then by family — the shared envelope the
     // MCP tool renders too (a mixed vendor appears once per kind, #1332).
-    const [prices, logos] = await Promise.all([loadChargedPrices(), makerLogoUrls()])
+    // Each model without the choices it is not offered right now (lib/route-choices.ts).
+    const [prices, logos, choices] = await Promise.all([loadChargedPrices(), makerLogoUrls(), routeChoicesNow()])
     const sections = groupByKindAndFamily(filtered).map(({ kind: k, families }) => ({
       kind: k,
-      families: families.map(({ family: fam, models }) => ({ family: fam, models: models.map((m) => projectModel(m, prices, { logos })) })),
+      families: families.map(({ family: fam, models }) => ({ family: fam, models: models.map((m) => projectModel(m, prices, { logos, hiddenChoices: choices.byModel })) })),
     }))
 
     // A house model this install does not serve is recommended nowhere.

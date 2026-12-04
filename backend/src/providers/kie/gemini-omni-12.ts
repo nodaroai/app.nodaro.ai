@@ -1,27 +1,13 @@
 /**
  * Gemini Omni Flash 1.2 (`google/gemini-omni-flash-1-2`): one KIE id, four
  * modes, picked by the inputs sent (docs.kie.ai/market/google/gemini-omni-flash-1-2).
- *
- *   - text or reference images: `image_urls`, `duration` 3-15
- *   - first frame: `first_frame_url`, `duration` 3-15, no other image
- *   - first and last frame: both URLs, `duration` 3-10, no other image
- *   - video edit: `video_list` (one plain URL, up to 15 s), NO `duration`
- *
- * It shares the family's routing but not 1.1's wire: no `audio_ids`, `seeds`
- * (10000-99999) instead of `seed`, an integer `duration`, and a source clip with
- * no trim window. `character_ids` (max 2, outside the image quota) go only in
- * the reference and video-edit modes — never beside a first or last frame
- * (decided 2026-11-17). The body is an explicit allow-list.
- *
- * The frames follow the Seedance rule: only frames wired, they go in as real
- * frames; anything else wired, they join `image_urls` after the caller's own
- * images and the prompt names them. The second form also carries a first +
- * last pair past the 10 s that the real-frames mode allows.
+ * The bodies are built by the pure gemini-omni-12-request.ts (its header has
+ * the modes and the wire); this module adds the runner's media steps (the
+ * frame's shape, the source clip's cut) and builds every body it sends with the
+ * runner's own user-safe refusal ({@link buildGeminiOmni12Request}).
  */
 import { dirname } from "node:path"
 import sharp from "sharp"
-import { imageBindingFor, placeFramesAfterReferences } from "@nodaro/prompts/assembly"
-import { VIDEO_REF_LIMITS_BY_PROVIDER, videoProviderReferenceSyntax } from "@nodaro/shared/models"
 import { resolveFrameFitAspect } from "@nodaro/shared/video"
 import { fetchOwnMedia } from "../../lib/fetch-own-media.js"
 import { uploadJobScratchFile } from "../../lib/job-scratch.js"
@@ -30,21 +16,19 @@ import { cleanupWorkDir, probeMediaDuration } from "../video/ffmpeg-utils.js"
 import { trimVideo } from "../video/trim-video.js"
 import { createSanitizedError } from "./client.js"
 import { atInputStep, urlForLog } from "./input-label.js"
-import { respellImageMentions } from "./image-mentions.js"
+import { buildGeminiOmni12RequestWith, type GeminiOmni12Request, type GeminiOmni12RequestArgs } from "./gemini-omni-12-request.js"
 
-/** Our id for this model: its catalog entry says how the prompt names images. */
-const MODEL_KEY = "gemini-omni-flash-1-2"
-/** Most images in `image_urls`. */
-const MAX_IMAGES = 6
-/** images + {@link VIDEO_QUOTA_UNITS} for a source video must stay within this. */
-const INPUT_QUOTA = 7
-const VIDEO_QUOTA_UNITS = 2
-/** Most `character_ids`; they do not count toward {@link INPUT_QUOTA}. */
-const MAX_CHARACTERS = VIDEO_REF_LIMITS_BY_PROVIDER[MODEL_KEY]?.characters ?? 0
-/** The real first + last frame mode's longest clip. */
-const FIRST_LAST_MAX_SEC = 10
-const SEED_MIN = 10000
-const SEED_MAX = 99999
+export {
+  GEMINI_OMNI_12_DEFAULT_DURATION_SEC,
+  geminiOmni12AsksAuto,
+  geminiOmni12DurationSec,
+  geminiOmni12FixedAspect,
+  geminiOmni12Resolution,
+  geminiOmni12SendsRealFrames,
+  type GeminiOmni12Mode,
+  type GeminiOmni12Request,
+  type GeminiOmni12RequestArgs,
+} from "./gemini-omni-12-request.js"
 
 /** KIE's rate, in USD per second of video (4 / 9 / 10 / 22 KIE credits). */
 export const GEMINI_OMNI_12_RATE_USD_PER_SEC: Readonly<Record<string, number>> = {
@@ -52,51 +36,6 @@ export const GEMINI_OMNI_12_RATE_USD_PER_SEC: Readonly<Record<string, number>> =
   "720p": 0.045,
   "1080p": 0.05,
   "4k": 0.11,
-}
-
-export interface GeminiOmni12RequestArgs {
-  prompt: string
-  durationSec: number
-  /** Already one of the model's resolutions. */
-  resolution: string
-  /** Already one of the model's ratios. */
-  aspectRatio: string
-  seed?: number
-  startFrameUrl?: string
-  endFrameUrl?: string
-  referenceImageUrls?: readonly (string | undefined)[]
-  /** The source clip, already within KIE's limit. */
-  sourceVideoUrl?: string
-  /**
-   * Minted character ids (`resolveOmniCharacterIds`), already checked against
-   * the cap. KIE takes none beside a first or last frame, so a request carrying
-   * both is refused here (the routes and the runner refuse it first).
-   */
-  characterIds?: readonly string[]
-}
-
-export type GeminiOmni12Mode = "reference" | "first-frame" | "first-last-frame" | "video-edit"
-
-export interface GeminiOmni12Request {
-  mode: GeminiOmni12Mode
-  input: Record<string, unknown>
-  /** Trailing caller references dropped to keep the frames inside the image cap. */
-  droppedRefImages: number
-}
-
-/**
- * Whether a request goes out with real frames: only frames wired, with a start
- * frame (KIE has no last-frame-only mode), and first + last within its 10 s.
- */
-export function geminiOmni12SendsRealFrames(args: {
-  startFrameUrl?: string
-  endFrameUrl?: string
-  durationSec: number
-  hasReferenceImages: boolean
-  hasSourceVideo: boolean
-}): boolean {
-  return !args.hasSourceVideo && !args.hasReferenceImages && !!args.startFrameUrl
-    && (!args.endFrameUrl || args.durationSec <= FIRST_LAST_MAX_SEC)
 }
 
 /**
@@ -120,60 +59,9 @@ export async function geminiOmni12FrameAspect(modelKey: string, frameUrl: string
   }
 }
 
-export function buildGeminiOmni12Request(rawArgs: GeminiOmni12RequestArgs): GeminiOmni12Request {
-  // The model addresses its images in plain words (`image 1`), so a mention
-  // written in the platform's spelling (`@image_1`) is respelled, in every mode.
-  const args = { ...rawArgs, prompt: respellImageMentions(rawArgs.prompt, imageBindingFor(videoProviderReferenceSyntax(MODEL_KEY)).ordinal) }
-  const refs = (args.referenceImageUrls ?? []).filter((u): u is string => typeof u === "string" && u.trim().length > 0)
-  const { startFrameUrl, endFrameUrl, sourceVideoUrl, durationSec, seed } = args
-  // De-duplicated: two identical references resolve to one id.
-  const characterIds = [...new Set((args.characterIds ?? []).filter((id) => typeof id === "string" && id.length > 0))]
-  if (characterIds.length > MAX_CHARACTERS) {
-    throw createSanitizedError(`Gemini Omni Flash 1.2 takes at most ${MAX_CHARACTERS} characters; got ${characterIds.length}`, "Video generation")
-  }
-  if (characterIds.length > 0 && (startFrameUrl || endFrameUrl)) {
-    throw createSanitizedError("Gemini Omni Flash 1.2 takes no characters beside a start or end frame", "Video generation")
-  }
-  const base = {
-    resolution: args.resolution,
-    aspect_ratio: args.aspectRatio,
-    ...(seed !== undefined && Number.isInteger(seed) && seed >= SEED_MIN && seed <= SEED_MAX ? { seeds: seed } : {}),
-  }
-
-  if (geminiOmni12SendsRealFrames({ startFrameUrl, endFrameUrl, durationSec, hasReferenceImages: refs.length > 0, hasSourceVideo: !!sourceVideoUrl })) {
-    return {
-      mode: endFrameUrl ? "first-last-frame" : "first-frame",
-      input: {
-        prompt: args.prompt,
-        ...base,
-        duration: durationSec,
-        first_frame_url: startFrameUrl,
-        ...(endFrameUrl ? { last_frame_url: endFrameUrl } : {}),
-      },
-      droppedRefImages: 0,
-    }
-  }
-
-  const placed = placeFramesAfterReferences({
-    prompt: args.prompt,
-    firstFrameUrl: startFrameUrl,
-    lastFrameUrl: endFrameUrl,
-    refImageUrls: refs,
-    imageCap: Math.min(MAX_IMAGES, INPUT_QUOTA - (sourceVideoUrl ? VIDEO_QUOTA_UNITS : 0)),
-    syntax: videoProviderReferenceSyntax(MODEL_KEY),
-    bindIdentities: true,
-  })
-  return {
-    mode: sourceVideoUrl ? "video-edit" : "reference",
-    input: {
-      prompt: placed.promptSuffix ? `${args.prompt}\n\n${placed.promptSuffix}` : args.prompt,
-      ...base,
-      ...(sourceVideoUrl ? { video_list: [sourceVideoUrl] } : { duration: durationSec }),
-      ...(placed.imageUrls.length > 0 ? { image_urls: placed.imageUrls } : {}),
-      ...(characterIds.length > 0 ? { character_ids: characterIds } : {}),
-    },
-    droppedRefImages: placed.droppedRefImages,
-  }
+/** The body for `args` (gemini-omni-12-request.ts), a request the model cannot take refused with the runner's user-safe error. */
+export function buildGeminiOmni12Request(args: GeminiOmni12RequestArgs): GeminiOmni12Request {
+  return buildGeminiOmni12RequestWith(args, (message) => createSanitizedError(message, "Video generation"))
 }
 
 /**

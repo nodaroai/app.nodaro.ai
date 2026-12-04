@@ -8,6 +8,8 @@ import { isFrameDelivery, isFrameFit, supportsReferenceDelivery } from "@/compon
 import { hasStaleSeedanceDraft } from "@/components/editor/config-panels/seedance-draft-toggle"
 import { hasStaleSeedanceTaskType } from "@/lib/seedance-task-type"
 import { openVideoDuration, openVideoResolution, type FreeVideoLimits } from "@/lib/free-video-locks"
+import { isRouteChoiceUnavailable } from "@/lib/route-choice-options"
+import type { RouteChoiceSetting } from "@nodaro/render-rules"
 import {
   getModel,
   isAutoVideoDuration,
@@ -45,19 +47,34 @@ import {
  * video limits (`limits`, null = none): never a resolution or duration the
  * run would refuse.
  *
+ * It never writes a value the model is not offered right now (a choice no
+ * path of its routing can serve, lib/route-choice-options.ts). A saved value
+ * that is one is moved only when the person switches the model (`switched`:
+ * their own action), to the nearest value offered; on a model that did not
+ * change (the panel's effect as it mounts) it stays as saved, shown as
+ * unavailable, and its run is refused by name.
+ *
  * Returns only the fields that change; `{}` when the node already fits.
  */
 export function generateVideoProviderSnap(
   data: Readonly<Record<string, unknown>>,
   provider: string,
   limits: FreeVideoLimits | null = null,
+  opts: { readonly switched?: boolean } = {},
 ): Record<string, unknown> {
   const updates: Record<string, unknown> = {}
+  const switched = opts.switched === true
+  const node = { ...data, provider }
+  const hiddenHere = (setting: RouteChoiceSetting, value: unknown) => isRouteChoiceUnavailable("generate-video", node, setting, value)
+  const offered = <T>(setting: RouteChoiceSetting, values: ReadonlyArray<T>): T[] => values.filter((v) => !hiddenHere(setting, v))
   const resolution = typeof data.resolution === "string" ? data.resolution : undefined
-  const opts = getVideoResolutionOptions(provider)
-  if (opts) {
-    if (resolution && !opts.some((o) => o.value === resolution)) {
-      updates.resolution = openVideoResolution(limits, provider, opts.map((o) => o.value))
+  const resOpts = getVideoResolutionOptions(provider)
+  if (resOpts) {
+    const sizes = resOpts.map((o) => o.value)
+    if (resolution && !sizes.includes(resolution)) {
+      updates.resolution = openVideoResolution(limits, provider, offered("resolution", sizes))
+    } else if (switched && resolution && hiddenHere("resolution", resolution)) {
+      updates.resolution = nearestOffered(sizes, resolution, offered("resolution", sizes))
     }
   } else if (data.resolution !== undefined) {
     updates.resolution = undefined
@@ -73,16 +90,19 @@ export function generateVideoProviderSnap(
     updates.frameDelivery = undefined
   }
   const duration = typeof data.duration === "number" ? data.duration : undefined
+  const durations = VIDEO_DURATION_OPTIONS[provider]?.map((o) => o.value) ?? null
   if (isAutoVideoDuration(duration) && !supportsAutoVideoDuration(provider)) {
     // Auto (-1) is a capability of the model: one that cannot honour it runs and
     // bills its own default, so the Auto is cleared rather than snapped to the
     // shortest tier.
     updates.duration = undefined
-  } else {
-    const durations = VIDEO_DURATION_OPTIONS[provider]?.map((o) => o.value) ?? null
-    if (durations && duration && !durations.includes(duration)) {
-      updates.duration = openVideoDuration(limits, provider, durations)
-    }
+  } else if (durations && duration && !durations.includes(duration)) {
+    updates.duration = openVideoDuration(limits, provider, offered("duration", durations))
+  } else if (switched && duration !== undefined && hiddenHere("duration", duration)) {
+    // Auto is moved to the length the model renders by default, or the nearest one offered.
+    const lengths = (durations ?? []).filter((d) => d > 0)
+    const from = isAutoVideoDuration(duration) ? (uiDurationFill(provider) ?? getModel(provider)?.defaultDuration ?? lengths[0] ?? 0) : duration
+    updates.duration = nearestOffered(lengths, from, offered("duration", lengths))
   }
   // fps lever — only providers in VIDEO_FPS_OPTIONS (LTX 2.3 Pro/Fast today)
   // expose fps. Snap or clear so a stale LTX value never leaks onto a provider
@@ -101,15 +121,18 @@ export function generateVideoProviderSnap(
   // dropdown's own option source (no hardcoded provider list). An unset value
   // stays unset.
   const aspectOpts = getAspectRatiosForVideoModel(provider)
+  const offeredRatios = offered("aspectRatio", aspectOpts.map((o) => o.value))
   if (typeof data.aspectRatio === "string" && data.aspectRatio && !aspectOpts.some((o) => o.value === data.aspectRatio)) {
-    updates.aspectRatio = aspectOpts[0]?.value
+    updates.aspectRatio = offeredRatios[0]
+  } else if (switched && typeof data.aspectRatio === "string" && data.aspectRatio && hiddenHere("aspectRatio", data.aspectRatio)) {
+    updates.aspectRatio = offeredRatios[0]
   }
   if (isGeminiOmniProvider(provider)) {
     // Persist the 8s default when duration is unset so the dropdown, the credit
     // identifier, and the KIE payload all agree (the credit id + provider both
     // default to 8 when undefined, while the dropdown would otherwise show the
     // first option, 4s). Family-scoped so gemini-omni-flash inherits it.
-    if (data.duration == null) updates.duration = openVideoDuration(limits, provider, [8, ...(VIDEO_DURATION_OPTIONS[provider]?.map((o) => o.value) ?? [])])
+    if (data.duration == null) updates.duration = openVideoDuration(limits, provider, offered("duration", [8, ...(VIDEO_DURATION_OPTIONS[provider]?.map((o) => o.value) ?? [])]))
   }
   if (isWan3Provider(provider)) {
     // Wan 3.0 is priced on a duration × resolution ladder and its BARE credit
@@ -118,26 +141,26 @@ export function generateVideoProviderSnap(
     // never `opts[0]`, which is 480p under the catalog's ascending convention.
     // One rule for an unset AND an unsupported resolution: the shared credit
     // identifier collapses both to the declared 720p default.
-    if (!opts?.some((o) => o.value === resolution)) {
-      updates.resolution = openVideoResolution(limits, provider, [uiResolutionFill(provider) ?? "720p", ...(opts?.map((o) => o.value) ?? [])])
+    if (!resOpts?.some((o) => o.value === resolution)) {
+      updates.resolution = openVideoResolution(limits, provider, offered("resolution", [uiResolutionFill(provider) ?? "720p", ...(resOpts?.map((o) => o.value) ?? [])]))
     }
     if (data.duration == null || ("duration" in updates && updates.duration === undefined)) {
-      updates.duration = openVideoDuration(limits, provider, [uiDurationFill(provider) ?? 5, ...(VIDEO_DURATION_OPTIONS[provider]?.map((o) => o.value) ?? [])])
+      updates.duration = openVideoDuration(limits, provider, offered("duration", [uiDurationFill(provider) ?? 5, ...(VIDEO_DURATION_OPTIONS[provider]?.map((o) => o.value) ?? [])]))
     }
     // `adaptive` is Wan 3.0's own default aspect ratio and what the backend DAG
     // path fills for an untouched node.
-    if (data.aspectRatio == null) updates.aspectRatio = "adaptive"
+    if (data.aspectRatio == null) updates.aspectRatio = hiddenHere("aspectRatio", "adaptive") ? offeredRatios[0] : "adaptive"
   }
   if (isViduQ4Provider(provider) || isKling4RunnerProvider(provider) || isGeminiOmniPerSecondProvider(provider) || isPixverseV6MaxProvider(provider) || isLtx25Provider(provider) || isMagi2Provider(provider)) {
     // Same rule as Wan 3.0 (Vidu Q4, Kling 4.0 and its Flash tier, Omni Flash 1.2, PixVerse V6 Max): the bare credit identifier is a declared
     // duration @ 720p tier while the catalog ladders start lower (1s / 3s / 360p, 540p), so persist the declared
     // defaults rather than `opts[0]`. No aspect fill — a frame run takes the
     // frame's shape and a reference run defaults to 16:9.
-    if (!opts?.some((o) => o.value === resolution)) {
-      updates.resolution = openVideoResolution(limits, provider, [uiResolutionFill(provider) ?? "720p", ...(opts?.map((o) => o.value) ?? [])])
+    if (!resOpts?.some((o) => o.value === resolution)) {
+      updates.resolution = openVideoResolution(limits, provider, offered("resolution", [uiResolutionFill(provider) ?? "720p", ...(resOpts?.map((o) => o.value) ?? [])]))
     }
     if (data.duration == null || ("duration" in updates && updates.duration === undefined)) {
-      updates.duration = openVideoDuration(limits, provider, [uiDurationFill(provider) ?? 5, ...(VIDEO_DURATION_OPTIONS[provider]?.map((o) => o.value) ?? [])])
+      updates.duration = openVideoDuration(limits, provider, offered("duration", [uiDurationFill(provider) ?? 5, ...(VIDEO_DURATION_OPTIONS[provider]?.map((o) => o.value) ?? [])]))
     }
   }
   // A model whose long clips render only at some resolutions and frame rates
@@ -168,6 +191,17 @@ export function generateVideoProviderSnap(
   if (hasStaleSeedanceTaskType(provider, data.referenceTaskType)) updates.referenceTaskType = undefined
   Object.assign(updates, videoHdrSnap({ ...data, ...updates }, provider))
   return updates
+}
+
+/**
+ * The value of `list` nearest to `from` among `offered` (by position in the
+ * list for text values, by size for numbers); undefined when none is offered.
+ */
+function nearestOffered<T extends string | number>(list: ReadonlyArray<T>, from: T, offered: ReadonlyArray<T>): T | undefined {
+  if (offered.length === 0) return undefined
+  const distance = (v: T) =>
+    typeof v === "number" && typeof from === "number" ? Math.abs(v - from) : Math.abs(list.indexOf(v) - list.indexOf(from))
+  return offered.reduce((best, v) => (distance(v) < distance(best) ? v : best))
 }
 
 /**

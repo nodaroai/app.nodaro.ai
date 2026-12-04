@@ -5,6 +5,8 @@ import { useLocalizeOptionLabel } from "@/lib/i18n/labels"
 import { Wand2 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { SelectItem } from "@/components/ui/select"
+import { useSurfaceAvailability } from "@/lib/surface-availability"
+import { offeredRouteOptions, type RouteChoiceNode } from "@/lib/route-choice-options"
 
 interface AspectRatioOption {
   readonly value: string
@@ -20,6 +22,11 @@ interface AspectRatioSelectorProps {
   /** The value is decided elsewhere (e.g. a Seedance Edit keeps the video's
    *  own shape): the tiles show it and cannot be changed. */
   readonly disabled?: boolean
+  /** The node (its type, and its data with the model its panel shows): a ratio
+   *  it is not offered right now (lib/route-choice-options.ts) is left out, or,
+   *  when it is the node's value, kept as a greyed tile that says so and is
+   *  never picked again — only where its run is judged on its shape. */
+  readonly routeNode?: RouteChoiceNode
 }
 
 /** Parse W:H ratio from value or label. Returns null for non-ratio values like "Auto". */
@@ -60,29 +67,34 @@ function displayText(value: string, label: string): string {
   return label.split(/[\s(（]/)[0] || value
 }
 
-export function AspectRatioSelector({ options, value, onValueChange, className, disabled = false }: AspectRatioSelectorProps) {
+export function AspectRatioSelector({ options: allOptions, value, onValueChange, className, disabled = false, routeNode }: AspectRatioSelectorProps) {
   const t = useT()
   const localizeOption = useLocalizeOptionLabel()
+  // The ratios the node's model is not offered right now arrive with the viewer's availability answer.
+  useSurfaceAvailability()
+  const options = routeNode === undefined ? allOptions : offeredRouteOptions(routeNode.nodeType, routeNode.data, "aspectRatio", allOptions, value)
   const cols = options.length <= 2 ? "grid-cols-2" : "grid-cols-3"
   return (
     <div role="radiogroup" aria-label={t("field.aspectRatio")} aria-disabled={disabled || undefined} className={cn("grid gap-1.5", cols, disabled && "opacity-50", className)}>
       {options.map((opt) => {
         const selected = opt.value === value
         const label = localizeOption(opt.label)
+        const unavailable = "routeHidden" in opt && opt.routeHidden === true
         return (
           <button
             key={opt.value}
             type="button"
             role="radio"
             aria-checked={selected}
-            disabled={disabled}
+            disabled={disabled || unavailable}
             onClick={() => onValueChange(opt.value)}
-            title={label !== opt.value ? label : undefined}
+            title={unavailable ? t("routeChoice.unavailable") : label !== opt.value ? label : undefined}
             className={cn(
               "flex items-center justify-center gap-1 px-1.5 py-2 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer disabled:cursor-not-allowed",
               selected
                 ? "border-[#ff0073] bg-[#ff0073]/10 text-white"
                 : "border-gray-200 dark:border-[#2D2D2D] bg-gray-50 dark:bg-[#161616] text-gray-600 dark:text-[#94A3B8] hover:border-gray-300 dark:hover:border-[#3D3D3D] hover:text-gray-800 dark:hover:text-[#E2E8F0]",
+              unavailable && "border-amber-500 text-amber-600 dark:text-amber-400 line-through",
             )}
           >
             <RatioIcon value={opt.value} label={opt.label} />

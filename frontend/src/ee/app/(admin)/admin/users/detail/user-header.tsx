@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge"
 import type { AdminUser } from "@/ee/hooks/queries/use-admin-queries"
 import { DecisionChip, FlagBadge } from "@/ee/components/admin/users-linkage/linkage-marker"
 import { SignalPills } from "@/ee/components/admin/users-linkage/signal-pills"
+import { FreeGrantActions } from "@/ee/components/admin/user-access/free-grant-actions"
 import type { ActiveTarget, LinkageCluster, LinkageUser } from "@/ee/components/admin/users-linkage/types"
 import { QuietBadge, RoleControl } from "../parts/role-control"
 import { TIER_COLORS } from "../parts/tier-colors"
@@ -14,6 +15,13 @@ export interface HeaderLinkage {
   readonly mark: LinkageUser
   readonly cluster: LinkageCluster | null
 }
+
+/**
+ * Free-credit states an admin is asked to decide about. Here the header offers
+ * the decision itself (give, take back or restore), so it is not buried in the
+ * Access tab at the bottom of the page.
+ */
+const GRANT_STATES_TO_DECIDE: ReadonlySet<string> = new Set(["withheld", "revoked"])
 
 /** The page's top: who this is, their state, and the role. */
 export function UserHeader({
@@ -25,6 +33,7 @@ export function UserHeader({
   consentStatus,
   currentUserRole,
   currentUserId,
+  showFreeCredits,
   onChanged,
   onOpenMessages,
 }: {
@@ -37,6 +46,8 @@ export function UserHeader({
   readonly consentStatus: string | undefined
   readonly currentUserRole: string
   readonly currentUserId: string
+  /** Free signup credits exist on this deployment (Cloud, not a single payer). */
+  readonly showFreeCredits: boolean
   readonly onChanged: () => void
   readonly onOpenMessages: () => void
 }) {
@@ -44,6 +55,7 @@ export function UserHeader({
   const mark = linkage?.mark ?? null
   const clusterId = mark?.clusterId ?? null
   const decision = user.free_grant_state ?? null
+  const grantToDecide = showFreeCredits && decision !== null && GRANT_STATES_TO_DECIDE.has(decision)
 
   return (
     <header className="space-y-4">
@@ -97,6 +109,15 @@ export function UserHeader({
               Marketing emails: {consentStatus === undefined ? "…" : consentLabel(consentStatus)}
             </button>
           </div>
+          {grantToDecide && (
+            <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
+              <span className="text-muted-foreground">Free credits</span>
+              <FreeGrantActions userId={user.id} state={decision} size="xs" onChanged={onChanged} />
+              <Link to="/admin/free-grants" className="text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
+                All free grants
+              </Link>
+            </div>
+          )}
         </div>
         <div className="flex items-center gap-2 text-sm">
           <span className="text-muted-foreground">Role</span>

@@ -1,3 +1,5 @@
+import type { McpAgent } from "../client-agent.js"
+
 /**
  * Which MCP conversation a request belongs to, read from the request's
  * headers only (`clientInfo` arrives on `initialize` alone, so it cannot tell
@@ -21,12 +23,23 @@ export interface McpConversationIdentity {
   readonly client: McpConversationClient
   /** A value constant within one chat, or null when the client sends none (time-gap fallback). */
   readonly key: string | null
+  /**
+   * What the client called itself on `initialize` (../client-agent.ts), when
+   * known. Never part of which conversation a call belongs to: kept on the
+   * conversation so the MCP client table (`mcpClientSource`) can name it.
+   */
+  readonly agent?: McpAgent
+  /** Its User-Agent, kept on the conversation for the same reason. */
+  readonly userAgent?: string
 }
 
 type Headers = Record<string, string | string[] | undefined>
 
 /** Longest key kept: the measured values are under 100 characters. */
 const MAX_KEY_LENGTH = 200
+
+/** Longest User-Agent kept: a product token and a version, with room to spare. */
+const MAX_USER_AGENT_LENGTH = 200
 
 function header(headers: Headers, name: string): string | undefined {
   const value = headers[name]
@@ -40,19 +53,26 @@ function keyOf(value: string | undefined): string | null {
   return value.length > MAX_KEY_LENGTH ? value.slice(0, MAX_KEY_LENGTH) : value
 }
 
-/** The client and its per-chat key, in the order the measurement established. */
-export function conversationIdentityFromHeaders(headers: Headers, clientName: string): McpConversationIdentity {
-  const openAiSession = header(headers, "x-openai-session")
+/**
+ * The client and its per-chat key, in the order the measurement established,
+ * with what names the client (`agent`, its User-Agent) carried along.
+ */
+export function conversationIdentityFromHeaders(headers: Headers, clientName: string, agent?: McpAgent): McpConversationIdentity {
   const userAgent = header(headers, "user-agent") ?? ""
+  const named = {
+    ...(agent ? { agent } : {}),
+    ...(userAgent ? { userAgent: userAgent.slice(0, MAX_USER_AGENT_LENGTH) } : {}),
+  }
+  const openAiSession = header(headers, "x-openai-session")
   if (openAiSession || userAgent.startsWith("openai-mcp")) {
-    return { client: "chatgpt", key: keyOf(openAiSession) }
+    return { client: "chatgpt", key: keyOf(openAiSession), ...named }
   }
   const anthropicClient = header(headers, "x-anthropic-client")
   if (anthropicClient === "ClaudeCode" || userAgent.startsWith("claude-code/")) {
-    return { client: "claude-code", key: keyOf(header(headers, "mcp-session-id")) }
+    return { client: "claude-code", key: keyOf(header(headers, "mcp-session-id")), ...named }
   }
   if (anthropicClient === "ClaudeAI" || userAgent === "Claude-User" || /claude/i.test(clientName)) {
-    return { client: "claude", key: null }
+    return { client: "claude", key: null, ...named }
   }
-  return { client: "other", key: null }
+  return { client: "other", key: null, ...named }
 }

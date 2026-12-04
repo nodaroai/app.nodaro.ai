@@ -265,7 +265,7 @@ export function useUnblockNetwork() {
 
 export interface GrantChangeResult {
   readonly state: string | null
-  /** Credits moved: removed by a take-back, returned by a restore. */
+  /** Credits moved: removed by a take-back, returned by a restore, added by a give. */
   readonly credits?: number
 }
 
@@ -283,6 +283,20 @@ export function useRestoreFreeGrant() {
   return useMutation({
     mutationFn: (p: { userId: string }) =>
       send<GrantChangeResult>("POST", `/v1/admin/free-grants/${p.userId}/activate`, {}, "Failed to restore the free credits"),
+    onSuccess: (_d, p) => invalidate(p.userId),
+  })
+}
+
+/**
+ * Give a WITHHELD account its free signup credits. The same server call as a
+ * restore (`/activate` decides by the account's state); its own hook only so a
+ * failure is worded as what the admin asked for.
+ */
+export function useGiveFreeGrant() {
+  const invalidate = useInvalidateAccess()
+  return useMutation({
+    mutationFn: (p: { userId: string }) =>
+      send<GrantChangeResult>("POST", `/v1/admin/free-grants/${p.userId}/activate`, {}, "Failed to give the free credits"),
     onSuccess: (_d, p) => invalidate(p.userId),
   })
 }

@@ -154,6 +154,7 @@ const AdminProviderSafety = lazy(() => import("@/ee/app/(admin)/admin/provider-s
 const AdminVideoRoute = lazy(() => import("@/ee/app/(admin)/admin/video-route/page"))
 const AdminMotionPriceCheck = lazy(() => import("@/ee/app/(admin)/admin/motion-price-check/page"))
 const AdminRemakeFaults = lazy(() => import("@/ee/app/(admin)/admin/remake-faults/page"))
+const AdminPluginPanel = lazy(() => import("@/ee/app/(admin)/admin/panels/page"))
 const AdminTrendRadar = lazy(() => import("@/ee/app/(admin)/admin/trend-radar/page"))
 const AdminTrendRadarSettings = lazy(() => import("@/ee/app/(admin)/admin/trend-radar/settings-page"))
 const AdminTrendRadarCandidate = lazy(() => import("@/ee/app/(admin)/admin/trend-radar/candidate-page"))
@@ -241,6 +242,8 @@ const adminRoutes: RouteObject[] = hasAdmin() ? [
       { path: "provider-safety", element: <SuspenseWrapper><AdminProviderSafety /></SuspenseWrapper> },
       { path: "video-route", element: <SuspenseWrapper><AdminVideoRoute /></SuspenseWrapper> },
       { path: "review", element: <SuspenseWrapper><AdminReview /></SuspenseWrapper> },
+      // A panel a server plugin declares (GET /v1/admin/panels): one generic page renders what its route answers.
+      { path: "panels/:id", element: <SuspenseWrapper><AdminPluginPanel /></SuspenseWrapper> },
       // Trends exist only where credits do (the API is under hasCredits()), as does the nav entry.
       ...(hasCredits()
         ? [

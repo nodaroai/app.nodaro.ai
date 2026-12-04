@@ -27,8 +27,20 @@ export interface McpHubSettings {
 
 export interface McpConversationSettings {
   readonly client: McpConversationIdentity["client"]
-  /** The connection's name (`developer_apps.name`), e.g. "Claude Code (nodaro)". */
+  /**
+   * The connection's name: `developer_apps.name` for OAuth ("Claude Code
+   * (nodaro)"), what the client called itself for an API key (else "API key").
+   */
   readonly clientName: string
+  /**
+   * What the client called itself on `initialize` and its User-Agent, as sent
+   * (absent on conversations from before they were kept, and when the client
+   * sent none). Read with `client` and `clientName` by the MCP client table
+   * (`mcpClientSource`, @nodaro/render-rules), which names the conversation's
+   * source when it is listed; nothing resolved is stored.
+   */
+  readonly agent?: McpConversationIdentity["agent"]
+  readonly userAgent?: string
   readonly key: string | null
   readonly startedAt: string
   readonly lastActivityAt: string
@@ -296,6 +308,8 @@ async function createConversation(
   const settings: McpConversationSettings = {
     client: identity.client,
     clientName: session.clientName,
+    ...(identity.agent ? { agent: identity.agent } : {}),
+    ...(identity.userAgent ? { userAgent: identity.userAgent } : {}),
     key: identity.key,
     startedAt: at,
     lastActivityAt: at,

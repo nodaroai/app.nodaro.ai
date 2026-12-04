@@ -8,12 +8,21 @@ vi.mock("../supabase.js", () => ({
     return { update: () => chain, upsert: h.upsert }
   } },
 }))
-const { decideRouteSettleHold, holdRouteSettle, patchRouteSettle, recordRouteStartRef, recordRouteSettle, recordRouteTask, routeBillingAtOf, routeCostBasisOf, verifiedReportedUsd, verifiedTaskUsd } = await import("../video-route-ledger.js")
+const { decideRouteSettleHold, holdRouteSettle, isRoutedJobRow, patchRouteSettle, recordRouteStartRef, recordRouteSettle, recordRouteTask, routeBillingAtOf, routeCostBasisOf, verifiedReportedUsd, verifiedTaskUsd } = await import("../video-route-ledger.js")
 const { getRuntimeEnv } = await import("../runtime-env.js")
 const { createFakeTables } = await import("../../ee/billing/__tests__/helpers/fake-tables.js")
 beforeEach(() => {
   vi.resetAllMocks()
   h.table = null
+})
+
+describe("isRoutedJobRow", () => {
+  it("is a decision charged from the route; one at the platform's own price, or none, is not", () => {
+    expect(isRoutedJobRow({ __videoRoute: { route: "alternate", sig: "s" } })).toBe(true)
+    expect(isRoutedJobRow({ __videoRoute: { route: "alternate", priceMode: "platform", sig: "s" } })).toBe(false)
+    expect(isRoutedJobRow({})).toBe(false)
+    expect(isRoutedJobRow(null)).toBe(false)
+  })
 })
 
 describe("routed task evidence", () => {

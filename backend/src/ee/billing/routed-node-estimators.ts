@@ -8,14 +8,20 @@
  */
 import type { RoutedRunEstimateArgs } from "./routed-estimate-inputs.js"
 
-export type RoutedNodeEstimate = { kind: "route"; credits: number } | { kind: "default" } | { kind: "listed" } | null
+/**
+ * A routed node's price: the route's quote (`alsoDefault` when some request the
+ * run may send is declined by a route that falls back to the default provider,
+ * lib/route-choices.ts: the caller takes the larger of the two), the default
+ * price, the listed price, or null for a node that is not routed.
+ */
+export type RoutedNodeEstimate = { kind: "route"; credits: number; alsoDefault?: true } | { kind: "default" } | { kind: "listed" } | null
 
 /** A routed node's run, as its estimate reads it, and the price id its run is held under. */
 export type RoutedNodeEstimateArgs = RoutedRunEstimateArgs & { readonly priceId: string }
 
 // The settings and route view are passed through as the caller holds them (typed loosely: this leaf imports no routing module).
 export interface RoutedNodeEstimators {
-  estimateRoutedNode(args: RoutedNodeEstimateArgs & { settings: unknown; view: unknown }): RoutedNodeEstimate
+  estimateRoutedNode(args: RoutedNodeEstimateArgs & { settings: unknown; view: unknown; fallsBackToDefault?: (model: string) => boolean }): RoutedNodeEstimate
   listedRoutedNode(args: RoutedNodeEstimateArgs & { settings: unknown }): RoutedNodeEstimate
 }
 

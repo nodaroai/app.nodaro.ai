@@ -15,6 +15,12 @@ import { supabase } from "./supabase.js"
 export interface ResolvedToken {
   id: string
   userId: string
+  /**
+   * The name the account gave the key (Settings → API Tokens). An MCP
+   * connection made with the key goes by it, as an OAuth connection goes by
+   * the name its app registered with.
+   */
+  name: string
   workflowIds: string[]
   rateLimit: number
   tokenHash: string
@@ -70,7 +76,7 @@ export async function resolveApiToken(token: string): Promise<ResolvedToken | nu
 
   const { data, error } = await supabase
     .from("api_tokens")
-    .select("id, user_id, workflow_ids, rate_limit, token_hash, is_active, workspace_id")
+    .select("id, user_id, name, workflow_ids, rate_limit, token_hash, is_active, workspace_id")
     .eq("token_hash", hash)
     .single()
 
@@ -80,6 +86,7 @@ export async function resolveApiToken(token: string): Promise<ResolvedToken | nu
   const resolved: ResolvedToken = {
     id: data.id,
     userId: data.user_id as string,
+    name: (data.name as string | null) ?? "",
     workflowIds: (data.workflow_ids ?? []) as string[],
     rateLimit: (data.rate_limit as number) ?? 30,
     tokenHash: data.token_hash as string,

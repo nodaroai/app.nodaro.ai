@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   reconcileNodaroCloudJob: vi.fn().mockResolvedValue(undefined),
   reconcileHouseModelJob: vi.fn().mockResolvedValue(undefined),
   reconcileAlternateRouteJob: vi.fn().mockResolvedValue(undefined),
+  reconcileImageRouteJob: vi.fn().mockResolvedValue(undefined),
 }))
 
 vi.mock("../../lib/reconcile/kie.js", () => ({
@@ -36,6 +37,10 @@ vi.mock("../../lib/reconcile/house-model.js", () => ({
 
 vi.mock("../../lib/reconcile/alternate-route.js", () => ({
   reconcileAlternateRouteJob: mocks.reconcileAlternateRouteJob,
+}))
+
+vi.mock("../../lib/reconcile/image-route.js", () => ({
+  reconcileImageRouteJob: mocks.reconcileImageRouteJob,
 }))
 
 import { tryInlineReconcile } from "../inline-reconcile.js"
@@ -196,6 +201,24 @@ describe("tryInlineReconcile", () => {
       { claimant: "worker", pollToEnd: true },
     )
     expect(mocks.reconcileKieJob).not.toHaveBeenCalled()
+  })
+
+  it("dispatches an image route's task to reconcileImageRouteJob as claimant 'worker', reading it to its end — never a re-start", async () => {
+    await tryInlineReconcile({
+      id: "j-img",
+      provider_kind: "alternate-image-route",
+      provider_task_id: "alt-image:ref-1",
+      reconcile_attempts: 0,
+      job_type: "generate-image",
+      input_data: { provider: "some-model" },
+      provider_call_started_at: "2026-12-03T10:00:00.000Z",
+    })
+    expect(mocks.reconcileImageRouteJob).toHaveBeenCalledWith(
+      { id: "j-img", provider_task_id: "alt-image:ref-1", reconcile_attempts: 0, job_type: "generate-image", input_data: { provider: "some-model" }, provider_call_started_at: "2026-12-03T10:00:00.000Z" },
+      { claimant: "worker", pollToEnd: true },
+    )
+    expect(mocks.reconcileKieJob).not.toHaveBeenCalled()
+    expect(mocks.reconcileAlternateRouteJob).not.toHaveBeenCalled()
   })
 
   it("no-op when provider_kind is null (cron handles legacy rows)", async () => {

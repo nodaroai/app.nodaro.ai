@@ -63,3 +63,28 @@ export function lookPage(id: string, next?: string) {
     ...(next ? { next_token: next, has_more: true } : {}),
   }
 }
+
+/** The endpoint the voice catalog reads (HeyGen retired /v2/voices). */
+export const VOICES_PATH = "/v3/models/audio/voices"
+
+/** One public voice as GET /v3/models/audio/voices lists it; `over` replaces fields. */
+export function rawVoice(id: string, over: Record<string, unknown> = {}) {
+  return {
+    voice_id: id,
+    mode: "instant",
+    name: id,
+    language: "en",
+    gender: "female",
+    status: "ACTIVE",
+    created_at: 1_760_000_000,
+    preview_audio_url: `https://cdn.example.com/${id}.mp3`,
+    tags: ["Calm"],
+    locale: "en-US",
+    ...over,
+  }
+}
+
+/** One GET /v3/models/audio/voices page; `next` sets the cursor to the next page. */
+export function voicePage(voices: readonly unknown[], next?: string) {
+  return { data: voices, has_more: next !== undefined, next_token: next ?? null }
+}

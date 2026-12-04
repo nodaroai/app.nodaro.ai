@@ -6,7 +6,7 @@ describe("MCP config", () => {
     expect(typeof config.MCP_ENABLED).toBe("boolean")
   })
 
-  it("exposes MCP_DYNAMIC_REGISTRATION defaulting to allowlist", async () => {
+  it("exposes MCP_DYNAMIC_REGISTRATION as one of its three modes", async () => {
     const { config } = await import("../config.js")
     expect(["allowlist", "open", "off"]).toContain(config.MCP_DYNAMIC_REGISTRATION)
   })
@@ -14,7 +14,39 @@ describe("MCP config", () => {
   it("exposes MCP_DCR_ALLOWLIST as a parsed array of client names", async () => {
     const { config } = await import("../config.js")
     expect(Array.isArray(config.MCP_DCR_ALLOWLIST_PARSED)).toBe(true)
-    expect(config.MCP_DCR_ALLOWLIST_PARSED.length).toBeGreaterThan(0)
+  })
+})
+
+describe("MCP dynamic registration defaults (decided 2026-12-03)", () => {
+  const ORIGINAL = { mode: process.env.MCP_DYNAMIC_REGISTRATION, list: process.env.MCP_DCR_ALLOWLIST }
+
+  beforeEach(() => {
+    vi.resetModules()
+  })
+
+  afterEach(() => {
+    if (ORIGINAL.mode === undefined) delete process.env.MCP_DYNAMIC_REGISTRATION
+    else process.env.MCP_DYNAMIC_REGISTRATION = ORIGINAL.mode
+    if (ORIGINAL.list === undefined) delete process.env.MCP_DCR_ALLOWLIST
+    else process.env.MCP_DCR_ALLOWLIST = ORIGINAL.list
+  })
+
+  it("is open when unset: any MCP client may register", async () => {
+    delete process.env.MCP_DYNAMIC_REGISTRATION
+    const { config } = await import("../config.js")
+    expect(config.MCP_DYNAMIC_REGISTRATION).toBe("open")
+  })
+
+  it("lists no names when MCP_DCR_ALLOWLIST is unset (allowlist mode then admits its default list)", async () => {
+    delete process.env.MCP_DCR_ALLOWLIST
+    const { config } = await import("../config.js")
+    expect(config.MCP_DCR_ALLOWLIST_PARSED).toEqual([])
+  })
+
+  it("parses an operator's list, trimmed, empties dropped", async () => {
+    process.env.MCP_DCR_ALLOWLIST = " Claude , ,Cursor,"
+    const { config } = await import("../config.js")
+    expect(config.MCP_DCR_ALLOWLIST_PARSED).toEqual(["Claude", "Cursor"])
   })
 })
 

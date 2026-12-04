@@ -22,6 +22,7 @@ import { REPEAT_INFRINGER_POLICY_KEY } from "../../lib/repeat-infringer-policy.j
 import { PROVIDER_SAFETY_OVERRIDES_KEY } from "../../lib/provider-safety-settings.js"
 import { requireAdmin } from "../middleware/require-admin.js"
 import { requirePlatformOperator } from "../middleware/require-platform-operator.js"
+import { markupSettingError } from "../billing/service-margin.js"
 
 const updateSettingBody = z.object({
   value: z.union([z.string(), z.number(), z.boolean(), z.array(z.unknown()), z.record(z.string(), z.unknown())]),
@@ -156,36 +157,13 @@ export async function adminSettingsRoutes(app: FastifyInstance) {
       }
     }
 
-    if (key === "cost_markup_percent") {
-      if (typeof value !== "number" || value < 0 || value > 500) {
-        return reply.status(400).send({
-          error: {
-            code: "validation_error",
-            message: "cost_markup_percent must be a number between 0 and 500",
-          },
-        })
-      }
-    }
-
-    if (key === "service_margin_percent") {
-      const bad =
-        typeof value !== "object" || value === null || Array.isArray(value)
-          ? "service_margin_percent must be an object of identifier-prefix -> percent"
-          : Object.entries(value).find(
-              ([prefix, pct]) =>
-                prefix.trim().length === 0 ||
-                typeof pct !== "number" ||
-                !Number.isFinite(pct) ||
-                pct < 0 ||
-                pct > 500,
-            )
-            ? "each service margin needs a non-empty prefix and a percent between 0 and 500"
-            : null
-      if (bad) {
-        return reply.status(400).send({
-          error: { code: "validation_error", message: bad },
-        })
-      }
+    // The markups (`cost_markup_percent`, `service_margin_percent`): one rule, shared with
+    // the plugin toolkit's saves (ee/billing/service-margin.ts `markupSettingError`).
+    const markupError = markupSettingError(key, value)
+    if (markupError) {
+      return reply.status(400).send({
+        error: { code: "validation_error", message: markupError },
+      })
     }
 
     if (

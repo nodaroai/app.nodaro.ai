@@ -3780,6 +3780,19 @@ export interface PluginToolkit {
    */
   capabilities?: PluginCapabilities
   /**
+   * ADDITIVE-OPTIONAL (no CONTRACT_VERSION bump) — `?.`-guard it; present when
+   * `capabilities.adminVideoRoute`. The saved per-model routing choices of the
+   * alternate route (the row Admin → Video route edits), read and changed by a
+   * plugin's own admin screen with exactly that page's rules: a platform admin
+   * only (audited as them), routable models only, routing added only over a
+   * schema proven whole, a compare-and-set write. `setModel` throws on any of
+   * those and writes nothing.
+   */
+  adminVideoRoute?: {
+    get(): Promise<Readonly<Record<string, PluginVideoRouteModelSetting>>>
+    setModel(model: string, setting: PluginVideoRouteModelSetting | null, actorUserId: string): Promise<void>
+  }
+  /**
    * Deployment-wide settings an admin saves for a plugin feature
    * (`PluginSettingsToolkit`). ADDITIVE-OPTIONAL: an older host has no such
    * member — read it as `tk.settings?.nodaroMotionMasking?.()` and treat
@@ -3801,6 +3814,13 @@ export interface PluginToolkit {
    * the host; the plugin only ever asks for a URL.
    */
   billing?: PluginBillingToolkit
+  /**
+   * The price list, its markups and the plans and packs on sale, read and saved
+   * exactly as the admin's own pricing pages do (`PluginAdminPricingToolkit`).
+   * ADDITIVE-OPTIONAL (no CONTRACT_VERSION bump; `capabilities.adminPricing`) —
+   * `?.`-guard it. Present only where credits exist (Cloud).
+   */
+  adminPricing?: PluginAdminPricingToolkit
   /**
    * The generic account-secret store (`plugin_account_secrets`). Its
    * decrypting members exist only in the daemon host's toolkit — see
@@ -4008,6 +4028,98 @@ export interface PluginBillingToolkit {
    * and when no member is named.
    */
   getOrgCustomerPortalUrl(orgId: string, actorUserId?: string): Promise<{ url: string } | null>
+}
+
+// ============================================================================
+// tk.adminPricing — backend/src/ee/billing/admin-pricing.ts
+// ============================================================================
+
+/**
+ * The price list (`model_pricing`), its markups and the offers on sale, for a
+ * plugin's admin page: read and saved through the same functions as Admin →
+ * Models and Admin → Settings, so a figure the plugin shows or saves is the
+ * figure those pages show and the run charges. Implemented host-side (the
+ * plugin cannot import `ee/`). ADDITIVE-OPTIONAL — `?.`-guard the group.
+ *
+ * Saves name the admin they act for (`actorUserId`): the same gate as the
+ * admin routes (`requirePlatformOperator`) is applied to that account, and a
+ * save by anyone else is refused with a `PluginHttpError` (403, `forbidden`;
+ * identify it by `.name === "PluginHttpError"` and send it verbatim). A save
+ * the admin's own rule refuses is a `PluginHttpError` 400 (`validation_error`).
+ *
+ * MARKUP KEYS. A markup is kept in one of two app settings, the ones the admin
+ * edits in Admin → Settings:
+ *   - `cost_markup_percent` (key `"cost_markup_percent"`): the global markup;
+ *   - `service_margin_percent`: a map of identifier PREFIX → percent. A prefix
+ *     covers a price id equal to it or continuing with `:` (`"seedance-2-5"`
+ *     covers `"seedance-2-5:8s:720p"`, never `"seedance-2-5-fast"`); the
+ *     LONGEST covering prefix wins and REPLACES the global markup for that id.
+ * So a markup can be kept for every id of a model (the model's id as the key),
+ * for one price id exactly (the price id itself as the key: one duration and
+ * resolution of one model), or for any leading run of an id's segments. There
+ * is no key for a later segment alone across the earlier ones (e.g. every
+ * duration of one resolution, when the duration comes first in the id): such a
+ * markup is kept as one key per price id it covers.
+ */
+export interface PluginAdminPricingToolkit {
+  /**
+   * The base credits (the price-list row, before markup) and the charged
+   * credits (marked up, what the run holds and charges on the default path) of
+   * each price id, from the same charged price table as every listing and the
+   * Run button, and `seededBaseCredits`: the base the platform's own price list
+   * seeds the id with, which an admin's edit of the row never moves (absent
+   * for an id the code does not seed). An id priced nowhere is left out. Up to
+   * 1,000 ids.
+   */
+  get(priceIds: readonly string[]): Promise<ReadonlyArray<{ id: string; baseCredits: number; chargedCredits: number; seededBaseCredits?: number }>>
+  /**
+   * Saves base credits on existing price-list rows exactly as Admin → Models
+   * does: the same rule (whole credits, 0 or more), this process's price
+   * caches dropped (other processes within 60 s), and an audit row per row
+   * saved, filed as `actorUserId`. Every id must already have a row (404
+   * `not_found` names those that do not); nothing is saved then. Up to 500
+   * changes, one id once. Rows are saved one by one: a database failure part
+   * way throws an Error naming what was saved and what was not.
+   */
+  set(changes: ReadonlyArray<{ id: string; baseCredits: number }>, actorUserId: string): Promise<void>
+  /**
+   * The markup percent in force for a price id (the one its charge is marked
+   * up with), and where it is kept: `{ key: "cost_markup_percent", source:
+   * "global" }`, or `{ key: <the service margin prefix>, source: "service" }`.
+   */
+  markupOf(priceId: string): Promise<{ percent: number; key: string; source: "global" | "service" }>
+  /**
+   * Saves a markup percent (0 to 500) under a key, in the same setting Admin →
+   * Settings edits: `"cost_markup_percent"` is the global markup; any other key
+   * is a `service_margin_percent` prefix (added, or its percent replaced; the
+   * other prefixes are kept). A prefix may hold `*` for exactly one segment
+   * (`model:*:720p`: every length at one resolution); the most specific key
+   * covering an id wins. `percent: null` removes a prefix (the global markup
+   * cannot be removed). Audited as `actorUserId`, with the percent it
+   * replaced; the settings cache is dropped (other processes follow within a
+   * second, through the settings version).
+   */
+  setMarkup(key: string, percent: number | null, actorUserId: string): Promise<void>
+  /**
+   * Every plan and pack on sale, priced as checkout charges them (read from
+   * the payment provider, cached; USD offers only). `usd` and `credits` are one
+   * purchase's: a monthly plan's month; a yearly plan's whole year, its
+   * monthly credits granted each of its 12 months (`usdPerMonth` and
+   * `creditsPerMonth` say the same per month); a pack's one purchase. The free
+   * plan's grant is not on sale and is not listed; an organization buys the
+   * same packs. Throws when the offers cannot be read (no payment provider here,
+   * or its prices unavailable): never an empty list on a guess.
+   */
+  offers(): Promise<ReadonlyArray<{
+    id: string
+    kind: "plan" | "pack"
+    interval?: "monthly" | "yearly"
+    usdPerMonth?: number
+    usd: number
+    credits: number
+    /** ADDITIVE. A plan's credits per month (both intervals grant monthly). */
+    creditsPerMonth?: number
+  }>>
 }
 
 /** One member per gated feature. `organizations` = `hasOrganizations()`. */
@@ -4443,6 +4555,34 @@ export interface PluginCapabilities {
    * image-to-video and text-to-video lanes, with today's same-price fallback.
    */
   readonly alternateRouteV2?: boolean
+  /**
+   * The host offers image jobs to `PluginServices.alternateRoutes`' image
+   * members (`acceptsImage`, `quoteImage`, `startImage`, `pollImage`,
+   * `platformRouteImage`, `platformSettledImage`): a route-priced decision at
+   * admission, a platform-priced one after the hold, one send hook before
+   * the default provider's image send, and a recovery for a routed image
+   * task. False (or absent): an older host, which never calls them.
+   */
+  readonly alternateImageRoute?: boolean
+  /**
+   * The host reads `PluginServices.alternateRoutes.routeChoices`: a value it
+   * names in `cannotServe` is hidden on every surface, and a request that still
+   * makes one is refused before anything is held; for a model it answers
+   * `exclusive: false`, a routed request the route declines runs on the default
+   * provider at the default price. False (or
+   * absent): an older host, which never asks, offers every choice and leaves
+   * such a request to `accepts` / `platformRoute`.
+   */
+  readonly routeChoices?: boolean
+  /** `tk.adminVideoRoute`: a plugin's admin screen may read and change the per-model routing choices. */
+  readonly adminVideoRoute?: boolean
+  /**
+   * `tk.adminPricing` exists where credits exist (`PluginAdminPricingToolkit`):
+   * the price list, its markups and the offers on sale, read and saved as the
+   * admin's pricing pages do. False (or absent): an older host, with no such
+   * member.
+   */
+  readonly adminPricing?: boolean
   /**
    * The host holds and settles a plugin's routed multi-segment run end to end
    * (`PluginRoutedRunPricing`, `http.reserveRoutedRun`, `jobs.settleRoutedRun`,
@@ -6730,6 +6870,14 @@ export interface PluginAlternateRouteRequest {
   referenceVideoDurationsSec?: number[]
   /** ADDITIVE-OPTIONAL (V2). The output length the run asks for, in seconds (the priced length; Auto = the model's longest). */
   outputSec?: number
+  /**
+   * ADDITIVE-OPTIONAL. In-between frames the run pins inside the clip, in
+   * order: each picture's link and the second (from the clip's start) it is
+   * pinned at. Absent on an older host and on a run with none. A route that
+   * does not take them refuses the request (`explain`), and the run stays on
+   * the default route.
+   */
+  keyframes?: ReadonlyArray<{ url: string; atSec: number }>
 }
 
 /**
@@ -6916,6 +7064,322 @@ export interface PluginAlternateRoutesService {
    * the host cannot know, and the page says so before the first save.
    */
   legacyRouting?(): ReadonlyArray<{ model: string; service: string }>
+  /**
+   * ADDITIVE-OPTIONAL (no CONTRACT_VERSION bump). The service's own choice to
+   * run a request on this route at the PLATFORM's price. Asked once per job,
+   * right after its credits are held exactly as a default-provider run's, for
+   * a routable video model the saved routing policy keeps on the default
+   * route (a model the policy routes is priced on the route, as above, and is
+   * never asked here). `platformBase` is what that hold is built on: its base
+   * credits before markup, and their USD value at the platform's one rule.
+   * A `{ routeId }` is stored on the job, signed (`priceMode: "platform"`): the
+   * run goes to this route; the hold and the charge stay the default ones; the
+   * route's bill is recorded as a cost only; a run the route ends without a
+   * result fails and is refunded, as a routed run does. Null keeps the run on
+   * the default provider. Pure and synchronous; a throw reads as null. An
+   * older host never asks.
+   *
+   * ADDITIVE (`PluginPlatformRouteAnswer`), on a host that reads them:
+   *   - `{ routeId, waitMinutes }`: as `{ routeId }`, and while the route has
+   *     no room (a start refused before a task existed, or a task that ended
+   *     `code: "busy"`), the run stays on this route and is started again until
+   *     `waitMinutes` have passed since the first such answer; then the job
+   *     fails with the host's "try again later" sentence, refunded. At most 30
+   *     minutes are waited (a larger value reads as 30); a value that is not a
+   *     positive number reads as no wait (today's retries).
+   *   - `{ refuse: true }`: the request is not run at all. The hold is
+   *     released and the job fails with the host's `route_cannot_take_request`
+   *     sentence (reason `unavailable`: "try again later"); a caller waiting on
+   *     the admission is answered with that refusal (503).
+   */
+  platformRoute?(ask: PluginPlatformRouteAsk): PluginPlatformRouteAnswer | null
+  /**
+   * ADDITIVE-OPTIONAL (no CONTRACT_VERSION bump). Whether `platformRoute` would
+   * ever take a run of `model` (a catalog model id) right now. Asked before
+   * anything about the job is read; false and the job is never read for this
+   * route and `platformRoute` is not asked. Pure and synchronous; a throw reads
+   * as false. Absent: every routable model is asked, as before.
+   */
+  platformRouteWanted?(model: string): boolean
+  /**
+   * ADDITIVE-OPTIONAL (no CONTRACT_VERSION bump). After a job this route ran at
+   * the platform's price has its charge committed: what the person was charged
+   * and what the route billed for it. May be called again for the same job
+   * (`jobId` keys it). Best effort: the charge never waits on it. Never throws.
+   */
+  platformSettled?(report: PluginPlatformSettledReport): void | Promise<void>
+  /**
+   * ADDITIVE-OPTIONAL (no CONTRACT_VERSION bump). What a routable video model
+   * (`model`, a catalog model id) can be offered, answered from the service's
+   * own snapshot of its settings: the values of each setting that NO path of
+   * the model's routing can serve (`cannotServe`), and what happens to a
+   * route-priced request the route declines (`exclusive`).
+   *
+   * `cannotServe`: whenever the service answers for a model, the host hides
+   * every value it names from the model's choices on every surface (the
+   * editor's dropdowns and quick strips, published apps and their input lists,
+   * `/v1/models`, MCP `list_models`, quotes), whatever `exclusive` says, and
+   * refuses a request that still asks for one before anything is held (422
+   * `route_cannot_take_request`, reason `choice_not_offered`, naming the
+   * choice). It is never changed to another value, and a published app follows
+   * the live answer (nothing is frozen at publish). Name only the values no
+   * path can serve: a path that ends on the default provider serves every value
+   * the default provider offers, so a model whose fallback is the default
+   * provider is answered with none, and a model whose route sends one size to
+   * the default provider names the values neither path serves, never that size.
+   *
+   * `exclusive` has one job: `true` refuses a request the saved policy routes
+   * here that the route declines; `false` runs it on the default provider at
+   * the default price (`accepts` null, or a setting the host never sends a
+   * route), held, listed and quoted as an unrouted request (no decision
+   * stored). A route that is gone or cannot take the model still refuses, as
+   * before. With no answer for a model, nothing is hidden and a declined
+   * request is refused, as before.
+   *
+   * The values are named in the host's words (`@nodaro/render-rules`
+   * `route-choices.ts`): `mode` (catalog modes: `t2v`, `i2v`, `v2v`, `extend`,
+   * `lip-sync`), `input` (`first-frame`, `last-frame`, `reference-image`,
+   * `reference-video`, `reference-audio`, `keyframes`), `resolution`
+   * (`"1080p"`), `duration` (whole seconds; `"auto"` or `-1` for Auto),
+   * `aspectRatio` (`"21:9"`), `sound` (`true` / `"on"`: sound cannot be served;
+   * `false` / `"off"`: a silent video cannot), `referenceTaskType` (`"edit"`). A
+   * setting or value the host does not know is ignored. Only a generation run
+   * (image-to-video, text-to-video) is judged on its settings; an edit, an
+   * extend, a lip sync and a voiced run are judged by their mode alone, and a
+   * draft's finalize by its 1080p.
+   *
+   * Pure and synchronous; asked for routable video models only. Null, a throw,
+   * an answer without a boolean `exclusive`, or absence (an older plugin):
+   * nothing is said of the model (nothing hidden, no fallback).
+   */
+  routeChoices?(model: string): PluginRouteChoices | null
+
+  // ── Images (ADDITIVE-OPTIONAL, `tk.capabilities.alternateImageRoute`) ──
+  // One image per request (lib/image-route.ts, docs/design/alternate-routes.md
+  // "Images"). A host reads these only when `startImage` and `pollImage` are
+  // both functions; with them absent no image job is read or written. Every
+  // pure member: a throw reads as null.
+
+  /**
+   * ADDITIVE-OPTIONAL. Pure and synchronous: whether this route runs `req` at
+   * the ROUTE's price. Asked once per job, at admission, before credits are
+   * held, with the request as the job states it. A `{ routeId }` with a usable
+   * `quoteImage` is stored on the job, signed (`priceMode: "route"`): the job is
+   * held at the quote, marked up as the host marks up any base, and charged as
+   * held; the run goes to this route and never to the default provider (a run
+   * the route ends without a result fails and is refunded). Null leaves the
+   * job on the default path (where `platformRouteImage` may still take it).
+   */
+  acceptsImage?(req: PluginAlternateImageRequest): { routeId: string } | null
+  /**
+   * ADDITIVE-OPTIONAL. Why `acceptsImage` would decline `req`: a stable
+   * kebab-case code, or null. Recorded beside the decision for admins and
+   * logs; never shown to the person. Pure; never throws.
+   */
+  explainImage?(req: PluginAlternateImageRequest): string | null
+  /**
+   * ADDITIVE-OPTIONAL. What this route charges for `req` (one image), in USD.
+   * Pure and synchronous; never throws. Null: not quotable (a route-priced
+   * admission then leaves the job on the default path).
+   */
+  quoteImage?(req: PluginAlternateImageRequest): { usd: number } | null
+  /**
+   * ADDITIVE-OPTIONAL. Submits the image, once per job (the host claims the
+   * job before calling). Resolves with an opaque task reference; rejects with a
+   * `PluginAlternateRouteStartError` (`created` as for video: "unknown" means
+   * a task may exist and is never resent). `plannedCostUsd` is an estimate only.
+   */
+  startImage?(
+    routeId: string,
+    req: PluginAlternateImageRequest,
+    ctx: { jobId: string },
+  ): Promise<{ taskRef: string; plannedCostUsd?: number }>
+  /** ADDITIVE-OPTIONAL. One status read; an upstream failure is RETURNED, a throw means the read itself failed. */
+  pollImage?(routeId: string, taskRef: string): Promise<PluginAlternateImagePoll>
+  /**
+   * ADDITIVE-OPTIONAL. The service's own choice to run an image on this route
+   * at the PLATFORM's price. Asked once per job, right after its credits are
+   * held exactly as a default-provider run's (never for a job `acceptsImage`
+   * took). `platformBase` is what that hold is built on: base credits before
+   * markup, and their USD value at the platform's one rule. A `{ routeId }` is
+   * stored on the job, signed (`priceMode: "platform"`): the run goes to this
+   * route; the hold and the charge stay the default ones; the route's bill is
+   * the job's recorded cost only. Null keeps the run on the default provider.
+   * Pure and synchronous; a throw reads as null.
+   *
+   * ADDITIVE (`PluginPlatformRouteAnswer`, as `platformRoute` answers), on a
+   * host that reads them (an older host reads a route id alone, and any other
+   * answer as null):
+   *   - `{ routeId, waitMinutes }`: as `{ routeId }`, and while the route has
+   *     no room (a start refused before a task existed, or a task that ended
+   *     `code: "busy"`), the run stays on this route and is started again until
+   *     `waitMinutes` have passed since the first such answer; then the job
+   *     fails with the host's "try again later" sentence, refunded. At most 30
+   *     minutes are waited (a larger value reads as 30); a value that is not a
+   *     positive number reads as no wait (today's behaviour: a refused start
+   *     takes the default provider, a busy task fails the job, refunded).
+   *   - `{ refuse: true }`: the request is not run at all. The hold is
+   *     released and the job fails with the host's `route_cannot_take_request`
+   *     sentence (reason `unavailable`: "try again later"); a caller waiting on
+   *     the admission is answered with that refusal (503).
+   */
+  platformRouteImage?(ask: PluginPlatformRouteImageAsk): PluginPlatformRouteAnswer | null
+  /**
+   * ADDITIVE-OPTIONAL (no CONTRACT_VERSION bump). Whether `platformRouteImage`
+   * would ever take an image run of `model` (a catalog model id: the id the job
+   * is priced on, or the model its send names) right now. Asked before
+   * anything about the job is read; false for every model the job may be sent
+   * as, and the job is never read for this route and `platformRouteImage` is
+   * not asked. Asked again with the request's own `model` once the job is read.
+   * Pure and synchronous; a throw reads as false. Absent: every image model the
+   * send hook sends is asked, as before.
+   */
+  platformRouteImageWanted?(model: string): boolean
+  /**
+   * ADDITIVE-OPTIONAL. After a job this route ran (either price mode) has its
+   * charge committed: what the person was charged and what the route billed.
+   * May be called again for the same job (`jobId` keys it). Best effort: the
+   * charge never waits on it. Never throws.
+   */
+  platformSettledImage?(report: PluginImageRouteSettledReport): void | Promise<void>
+}
+
+/** A setting `PluginAlternateRoutesService.routeChoices` may name. */
+export type PluginRouteChoiceSetting = "mode" | "input" | "resolution" | "duration" | "aspectRatio" | "sound" | "referenceTaskType"
+
+/** What `PluginAlternateRoutesService.routeChoices` answers for one model. */
+export interface PluginRouteChoices {
+  /** True: a route-priced request the route declines is refused. False: it runs on the default provider at the default price. */
+  readonly exclusive: boolean
+  /** The values of each setting no path of the model's routing can serve (hidden whenever answered; empty when the default provider is its fallback). */
+  readonly cannotServe: Readonly<Partial<Record<PluginRouteChoiceSetting, ReadonlyArray<string | number | boolean>>>>
+}
+
+/**
+ * One image request, as the host offers it to a route. At admission it is
+ * built from the job's stated inputs; at the send, from the default
+ * provider's prepared request (prompt as sent, input images in a format the
+ * default provider takes, stored on this install). A request whose job has a
+ * setting this shape cannot carry is never offered. Read an unknown `jobType`
+ * as "not mine".
+ */
+export interface PluginAlternateImageRequest {
+  readonly jobId: string
+  /** "generate-image" | "image-to-image" | "edit-image" today. */
+  readonly jobType: string
+  /** The catalog model id the job was priced on. */
+  readonly model: string
+  readonly prompt: string
+  readonly resolution?: string
+  readonly aspectRatio?: string
+  readonly quality?: string
+  /** The input images in the order the default provider sends them (a source first, then references). */
+  readonly inputImageUrls: readonly string[]
+  /** An inpainting mask aligned to the first input image (white = change). */
+  readonly maskUrl?: string
+  /** "jpg", "webp", "gif", "svg", …; absent = the model's default (PNG). */
+  readonly outputFormat?: string
+  /** e.g. "transparent"; absent = the model's default. */
+  readonly background?: string
+}
+
+export type PluginAlternateImagePoll =
+  | { state: "running"; nextPollMs?: number }
+  | {
+      state: "done"
+      resultUrl: string
+      /** The task's own cost in USD, as the upstream reported it: recorded as the job's provider cost. */
+      providerCostUsd?: number
+      providerMs?: number
+    }
+  /**
+   * Ended without a result and NOT charged. `message` is the route's words, for
+   * logs only. `code` "content_refused": refused for its content (the host
+   * fails the job with its own content-refusal sentence). `code` "busy": the
+   * route had no room (a run whose `platformRouteImage` answer asked to wait
+   * for room is started again while its wait lasts; any other fails, refunded).
+   */
+  | { state: "failed" | "expired"; message: string; code?: string }
+  /** This process cannot read that task: the host leaves the job for a process that can. */
+  | { state: "unreadable" }
+
+/** What `platformRouteImage` is asked with. */
+export interface PluginPlatformRouteImageAsk {
+  readonly request: PluginAlternateImageRequest
+  /** The hold's base, before markup: credits, and their USD value. */
+  readonly platformBase: { readonly credits: number; readonly usd: number }
+  /**
+   * ADDITIVE. The credits the person is held for this run (after markup), the
+   * figure the charge will be. Absent on a host that predates it.
+   */
+  readonly chargedCredits?: number
+  /**
+   * ADDITIVE. The platform price id the job was held under (`nano-banana-pro:2k`,
+   * a quality row): the id its price and its markup are kept under. Absent on
+   * a host that predates it.
+   */
+  readonly priceId: string
+}
+
+/** What `platformSettledImage` reports. */
+export interface PluginImageRouteSettledReport {
+  readonly jobId: string
+  readonly model: string
+  readonly routeId: string
+  readonly priceMode: "route" | "platform"
+  /** The credits the person was charged (after markup), as committed. */
+  readonly chargedCredits: number
+  /** The base the charge was built on: the route's quote in credits ("route"), or the default hold's ("platform"). */
+  readonly baseCredits: number
+  /** What the route reported the task cost, USD; null when it reported none. */
+  readonly billedUsd: number | null
+}
+
+/** One model's saved routing choice (`tk.adminVideoRoute`): its route, and per service overrides. */
+export interface PluginVideoRouteModelSetting {
+  readonly route: "default" | "alternate"
+  readonly services?: Readonly<Record<string, "default" | "alternate">>
+}
+
+/** What `platformRoute` is asked with. */
+export interface PluginPlatformRouteAsk {
+  /** The request as admission knows it: `service` and `kind` set, reference clips measured. */
+  readonly request: PluginAlternateRouteRequest
+  /** The hold's base, before markup (add-ons such as a voice track taken off): credits, and their USD value. */
+  readonly platformBase: { readonly credits: number; readonly usd: number }
+  /**
+   * ADDITIVE. The credits the person is held for this run (after markup, add-ons
+   * taken off), the figure the charge will be. Absent on a host that predates it.
+   */
+  readonly chargedCredits?: number
+  /**
+   * ADDITIVE. The platform price id the job was held under (`seedance-2-5:8s:720p`,
+   * a `-ref` row, an extend row): the id its price and its markup are kept under.
+   */
+  readonly priceId: string
+}
+
+/**
+ * What `platformRoute` and `platformRouteImage` answer (null: the default
+ * provider). See `PluginAlternateRoutesService.platformRoute` and
+ * `.platformRouteImage` for what the host does with each.
+ */
+export type PluginPlatformRouteAnswer =
+  | { readonly routeId: string; readonly waitMinutes?: number }
+  | { readonly refuse: true }
+
+/** What `platformSettled` reports. */
+export interface PluginPlatformSettledReport {
+  readonly jobId: string
+  readonly model: string
+  readonly service: string
+  readonly routeId: string
+  /** The credits the person was charged (after markup), as committed. */
+  readonly chargedCredits: number
+  /** The base the platform price was built on (as asked in `platformRoute`). */
+  readonly baseCredits: number
+  /** What the route billed for the job's delivered send, USD; null when it has reported no bill yet. */
+  readonly billedUsd: number | null
 }
 
 // ============================================================================
@@ -7148,6 +7612,100 @@ export type PluginJobLaneClass =
   | { kind: "leaf"; lane: "provider" | "llm" | "local" }
   | { kind: "coordinator" }
 
+/**
+ * Additive: a page a plugin offers on the admin site — one nav entry and one
+ * page, `/admin/panels/:id`, whose content the plugin's own admin route answers
+ * as a `PanelView`. The host lists declared panels at `GET /v1/admin/panels`
+ * (admins only) and renders whatever view the route answers; it never
+ * interprets the content. Declared as DATA (`adminPanels()`), collected by the
+ * loader: an entry with a bad id, a route outside `/v1/admin/`, or an id
+ * already taken is refused (logged) without failing the load.
+ */
+export interface PluginAdminPanel {
+  /** `/^[a-z0-9-]{1,40}$/`; unique across every loaded plugin (the first declaration wins). */
+  readonly id: string
+  /** The nav entry's title; `he` is shown when the admin chose Hebrew, else `en`. */
+  readonly title: { readonly en: string; readonly he?: string }
+  /**
+   * The plugin's own admin route answering this panel; must start with
+   * "/v1/admin/" and be a plain path (no query, no fragment, no "..", no "//").
+   * The plugin registers it itself (`registerRoutes`) and guards it as admin-only.
+   * `GET <route>?lang=he|en&view=<id>` and `POST <route> { lang, view, state, changed?, action? }`
+   * both answer a `PanelView`.
+   */
+  readonly route: string
+}
+
+/** What a panel route answers (GET and POST alike). The host keeps nothing but `state` between answers. */
+export interface PanelView {
+  /** The view this answer shows; the host sends it back with the next request (a button may move to another view). */
+  readonly view?: string
+  readonly dir: "rtl" | "ltr"
+  readonly title: string
+  readonly subtitle?: string
+  readonly tabs?: ReadonlyArray<{ readonly view: string; readonly label: string; readonly selected?: boolean }>
+  readonly blocks: ReadonlyArray<PanelBlock>
+  /** Opaque state the host keeps and sends back with every POST (merged with the fields' current values). */
+  readonly state?: Readonly<Record<string, unknown>>
+  readonly toast?: { readonly tone: "ok" | "error"; readonly text: string }
+}
+
+/** A colour hint. Never meaning alone: the text itself carries the word (a "loss" cell says so). */
+export type PanelTone = "ok" | "loss" | "warn" | "muted" | "info"
+
+export type PanelCell = string | { readonly text: string; readonly sub?: string; readonly tone?: PanelTone; readonly strong?: boolean }
+
+/** One block of a panel view. The host skips a kind it does not know, so a newer plugin never breaks an older host. */
+export type PanelBlock =
+  | { readonly kind: "section"; readonly title?: string; readonly text?: string; readonly blocks: ReadonlyArray<PanelBlock> }
+  | { readonly kind: "box"; readonly tone?: PanelTone; readonly selected?: boolean; readonly blocks: ReadonlyArray<PanelBlock> }
+  | { readonly kind: "text"; readonly text: string; readonly tone?: PanelTone; readonly strong?: boolean }
+  | { readonly kind: "cards"; readonly cards: ReadonlyArray<{ readonly label: string; readonly value: string; readonly note?: string; readonly tone?: PanelTone }> }
+  | {
+      readonly kind: "table"
+      readonly caption?: string
+      readonly columns: ReadonlyArray<string>
+      readonly rows: ReadonlyArray<{
+        readonly cells: ReadonlyArray<PanelCell>
+        readonly tone?: PanelTone
+        /** A row the admin can open: the host POSTs `{ action: "open", view: open.view, state: { ...state, ...open.state } }`. */
+        readonly open?: { readonly view: string; readonly label: string; readonly state?: Readonly<Record<string, unknown>> }
+      }>
+    }
+  | { readonly kind: "fields"; readonly fields: ReadonlyArray<PanelField> }
+  | {
+      readonly kind: "buttons"
+      readonly buttons: ReadonlyArray<{
+        readonly action: string
+        readonly label: string
+        readonly style?: "primary" | "secondary" | "dashed"
+        readonly status?: { readonly text: string; readonly tone?: PanelTone }
+      }>
+    }
+
+/** An input of a panel view. Its `name` is the key its current value takes in the state the host POSTs back. */
+export type PanelField =
+  | { readonly kind: "select"; readonly name: string; readonly label: string; readonly value: string; readonly options: ReadonlyArray<{ readonly value: string; readonly label: string }> }
+  | {
+      readonly kind: "number"
+      readonly name: string
+      readonly label: string
+      readonly value: number | null
+      readonly min?: number
+      readonly step?: number
+      readonly suffix?: string
+      readonly placeholder?: string
+    }
+  | { readonly kind: "text"; readonly name: string; readonly label: string; readonly value: string; readonly placeholder?: string }
+  | { readonly kind: "checkbox"; readonly name: string; readonly label: string; readonly value: boolean; readonly note?: string }
+  | {
+      readonly kind: "radio"
+      readonly name: string
+      readonly label: string
+      readonly value: string
+      readonly options: ReadonlyArray<{ readonly value: string; readonly label: string; readonly note?: string }>
+    }
+
 export interface NodaroPrivatePlugin {
   name: string
   registerRoutes?(app: FastifyInstance, tk: PluginToolkit): Promise<void>
@@ -7215,6 +7773,16 @@ export interface NodaroPrivatePlugin {
    * the load. Takes no toolkit.
    */
   nodeVoices?(): Record<string, PluginNodeVoiceReader>
+  /**
+   * Additive: the admin-site pages this plugin offers, as DATA (see
+   * `PluginAdminPanel`). Each becomes one admin nav entry and one page that
+   * renders what the panel's own route answers. Collected by the loader in
+   * plugin order; an entry with a bad id, a route outside `/v1/admin/` or an
+   * id already declared is refused (logged), and a declaration that throws or
+   * is not a list is dropped (logged) — neither fails the load. Takes no
+   * toolkit.
+   */
+  adminPanels?(): ReadonlyArray<PluginAdminPanel>
 }
 
 export interface PrivatePluginsModule {

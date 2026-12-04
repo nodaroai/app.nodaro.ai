@@ -9,29 +9,39 @@
  *   { "error": { "code": "route_cannot_take_request", "reason": <reason>, "message": <sentence>, "identifier": <price id> } }
  *
  * 422 when the request is the problem (change a setting or the input), 503
- * when the model cannot run at all right now (`unavailable`).
+ * when the model cannot run at all right now (`unavailable`). A request that
+ * makes a choice its model is not offered right now (lib/route-choices.ts) is
+ * `choice_not_offered`, and its answer names the choice (`choice`).
  *
  * Nothing here names where a run goes. `reason` is the platform's own
  * vocabulary; the route's refusal code and the decision's reason stay in the
  * server log and Admin → Video route's coverage (`__videoRouteOutcome`),
  * never in an answer or a job's error.
  *
- * A leaf module (type-only imports): core recognises the error by its name
- * without importing `ee/`, and `ee/` throws it.
+ * A leaf module (no `ee/` import; the choice sentence is the shared rule's,
+ * `@nodaro/render-rules`): core recognises the error by its name without
+ * importing `ee/`, and `ee/` throws it.
  */
 import type { FastifyReply } from "fastify"
+import { hiddenRouteChoiceSentence, ROUTE_CHOICE_SETTINGS, type HiddenRouteChoice, type RouteChoiceSetting } from "@nodaro/render-rules"
 
 export const ROUTE_CANNOT_TAKE_REQUEST = "route_cannot_take_request" as const
 
 /** Why a routed request is refused, in the platform's words. */
-export const ROUTE_REFUSAL_REASONS = ["draft_edit", "reference_unreadable", "size_or_length", "unavailable", "other"] as const
+export const ROUTE_REFUSAL_REASONS = ["draft_edit", "reference_unreadable", "size_or_length", "choice_not_offered", "unavailable", "other"] as const
 export type RouteRefusalReason = (typeof ROUTE_REFUSAL_REASONS)[number]
 
-/** The person's sentence for each reason. No supplier, host, rate or route is named. */
+/**
+ * The person's sentence for each reason. No supplier, host, rate or route is
+ * named. `choice_not_offered` says its own sentence naming the choice
+ * (`hiddenRouteChoiceSentence`); the one here stands only where the choice is
+ * not known.
+ */
 export const ROUTE_REFUSAL_MESSAGES: Readonly<Record<RouteRefusalReason, string>> = {
   draft_edit: "A draft can't be an edit or an extension on this model right now. Turn off draft, or try another model.",
   reference_unreadable: "The reference video could not be read. Check that it is still available, then try again.",
   size_or_length: "This size or length is not offered on this model right now. Try another resolution, length or model.",
+  choice_not_offered: "A setting of this request isn't available for this model right now. Pick another value, or another model.",
   unavailable: "This model can't run right now. Try another model, or try again later.",
   other: "This model can't run this request right now; try another model or setting.",
 }
@@ -49,14 +59,22 @@ export class RouteCannotTakeRequestError extends Error {
   readonly priceId: string
   /** Server-only: the decision's reason and the route's code, for the log. Never sent. */
   readonly internalWhy: string | undefined
-  constructor(priceId: string, reason: RouteRefusalReason, internalWhy?: string) {
-    super(ROUTE_REFUSAL_MESSAGES[reason])
+  /** For `choice_not_offered`: the choice the request makes that its model is not offered (public: it is the caller's own setting). */
+  readonly choice: HiddenRouteChoice | undefined
+  constructor(priceId: string, reason: RouteRefusalReason, internalWhy?: string, choice?: HiddenRouteChoice) {
+    super(choice ? hiddenRouteChoiceSentence(choice) : ROUTE_REFUSAL_MESSAGES[reason])
     this.name = "RouteCannotTakeRequestError"
     this.reason = reason
     this.status = routeRefusalStatus(reason)
     this.priceId = priceId
     this.internalWhy = internalWhy
+    this.choice = choice
   }
+}
+
+/** The refusal of a request that makes a choice its model is not offered right now (lib/route-choices.ts). */
+export function hiddenChoiceRefusal(priceId: string, choice: HiddenRouteChoice): RouteCannotTakeRequestError {
+  return new RouteCannotTakeRequestError(priceId, "choice_not_offered", `hidden-choice:${choice.setting}=${choice.value}`, choice)
 }
 
 /** Recognised by name, as a module loaded twice (a test's mock, a dynamic import) still is. */
@@ -114,11 +132,19 @@ export function routeRefusalOf(
   return new RouteCannotTakeRequestError(priceId, routeRefusalReasonOf({ ...decision, ...opts }), internalWhy)
 }
 
-/** The answer's body. */
+/** The answer's body. A refusal of a choice names it (`choice`), as its sentence does. */
 export function routeRefusalBody(err: RouteCannotTakeRequestError): {
-  error: { code: typeof ROUTE_CANNOT_TAKE_REQUEST; reason: RouteRefusalReason; message: string; identifier: string }
+  error: { code: typeof ROUTE_CANNOT_TAKE_REQUEST; reason: RouteRefusalReason; message: string; identifier: string; choice?: HiddenRouteChoice }
 } {
-  return { error: { code: err.code, reason: err.reason, message: err.message, identifier: err.priceId } }
+  return {
+    error: {
+      code: err.code,
+      reason: err.reason,
+      message: err.message,
+      identifier: err.priceId,
+      ...(err.choice ? { choice: { setting: err.choice.setting, value: err.choice.value } } : {}),
+    },
+  }
 }
 
 /** Answer `err` when it is a routed refusal (logging what the answer leaves out); false (nothing sent) otherwise. */
@@ -132,11 +158,20 @@ export function replyIfRouteRefused(reply: FastifyReply, err: unknown, routeName
 /**
  * The refusal a loopback answer carries (the standalone orchestrator asks
  * this container's API to admit or price a routed run), re-raised in the
- * caller's process with the same reason; null for any other answer.
+ * caller's process with the same reason (and the same choice); null for any
+ * other answer.
  */
 export function routeRefusalFromBody(priceId: string, body: unknown): RouteCannotTakeRequestError | null {
-  const error = (body as { error?: { code?: unknown; reason?: unknown } } | null)?.error
+  const error = (body as { error?: { code?: unknown; reason?: unknown; choice?: unknown } } | null)?.error
   if (error?.code !== ROUTE_CANNOT_TAKE_REQUEST) return null
   const reason = (ROUTE_REFUSAL_REASONS as readonly unknown[]).includes(error.reason) ? (error.reason as RouteRefusalReason) : "other"
-  return new RouteCannotTakeRequestError(priceId, reason)
+  const choice = choiceOf(error.choice)
+  return reason === "choice_not_offered" && choice ? hiddenChoiceRefusal(priceId, choice) : new RouteCannotTakeRequestError(priceId, reason)
+}
+
+/** A refusal body's `choice`, when it names a known setting and a value. */
+function choiceOf(raw: unknown): HiddenRouteChoice | undefined {
+  const c = raw as { setting?: unknown; value?: unknown } | null | undefined
+  if (typeof c?.setting !== "string" || typeof c.value !== "string" || c.value.length === 0) return undefined
+  return (ROUTE_CHOICE_SETTINGS as readonly string[]).includes(c.setting) ? { setting: c.setting as RouteChoiceSetting, value: c.value } : undefined
 }

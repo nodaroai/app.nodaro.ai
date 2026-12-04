@@ -68,10 +68,17 @@ connector and re-add it with `https://mcp.nodaro.ai/mcp`.
 
 ## "Client not allowed" error
 
-Your MCP client's `client_name` isn't on the allowlist. Either:
-- Use a supported client (Claude, Cursor, Cline, Continue, Goose), OR
+The instance accepts only known client names
+(`MCP_DYNAMIC_REGISTRATION=allowlist`; the default is `open`), and your MCP
+client's `client_name` isn't on its list. Either:
 - Ask the operator of your Nodaro instance to add your client_name to `MCP_DCR_ALLOWLIST`, OR
-- Set `MCP_DYNAMIC_REGISTRATION=open` if you operate the instance.
+- Set `MCP_DYNAMIC_REGISTRATION=open` if you operate the instance, OR
+- Connect with a [personal API token](./build-your-own-client.md#personal-api-token) instead of OAuth.
+
+## A personal API token is refused with `403 forbidden`
+
+The token is limited to specific workflows, and such a token cannot be used
+for MCP. Create a token without a workflow limit in **Settings → API Tokens**.
 
 ## "This deployment accepts MCP connections only from the clients it has set up" {#listed-clients}
 

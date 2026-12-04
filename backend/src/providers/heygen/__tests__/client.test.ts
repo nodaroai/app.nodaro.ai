@@ -48,20 +48,20 @@ describe("heygenFetch", () => {
   })
 
   it("sends X-Api-Key header with the configured key", async () => {
-    fetchMock.mockResolvedValueOnce(makeResponse({ code: 0, data: { voices: [] } }))
+    fetchMock.mockResolvedValueOnce(makeResponse({ data: [], has_more: false, next_token: null }))
 
-    await heygenFetch("/v2/voices")
+    await heygenFetch("/v3/models/audio/voices")
 
     expect(fetchMock).toHaveBeenCalledOnce()
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
-    expect(url).toBe("https://api.heygen.com/v2/voices")
+    expect(url).toBe("https://api.heygen.com/v3/models/audio/voices")
     expect((init.headers as Record<string, string>)["X-Api-Key"]).toBe("test-heygen-key")
   })
 
   it("sends Content-Type: application/json header", async () => {
     fetchMock.mockResolvedValueOnce(makeResponse({ code: 0, data: {} }))
 
-    await heygenFetch("/v2/voices")
+    await heygenFetch("/v3/models/audio/voices")
 
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect((init.headers as Record<string, string>)["Content-Type"]).toBe("application/json")
@@ -81,7 +81,7 @@ describe("heygenFetch", () => {
       makeResponse({ error: { code: "UNAUTHORIZED", message: "Invalid API key" } }, 401),
     )
 
-    await expect(heygenFetch("/v2/voices")).rejects.toSatisfy(
+    await expect(heygenFetch("/v3/models/audio/voices")).rejects.toSatisfy(
       (err: unknown) =>
         err instanceof HeygenError &&
         err.status === 401 &&
@@ -94,7 +94,7 @@ describe("heygenFetch", () => {
       new Response("Bad Request", { status: 400 }),
     )
 
-    await expect(heygenFetch("/v2/voices")).rejects.toSatisfy(
+    await expect(heygenFetch("/v3/models/audio/voices")).rejects.toSatisfy(
       (err: unknown) => err instanceof HeygenError && err.status === 400,
     )
   })

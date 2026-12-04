@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest"
 import { CREDIT_BASE_USD, SEEDANCE_2_PROVIDERS } from "@nodaro/shared/models"
 import { creditsToUsd } from "@nodaro/shared/credits"
-import { ROUTABLE_VIDEO_MODELS, isRoutablePriceId, routeIgnoresSeed } from "@nodaro/render-rules"
+import { ROUTABLE_VIDEO_MODELS, ROUTED_PRICE_HEADS, isRoutablePriceId, routeIgnoresSeed } from "@nodaro/render-rules"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 import { applyServiceMarkup } from "../service-margin.js"
 import { STATIC_CREDIT_COSTS, PriceNotConfiguredError, chargedPriceTableFrom } from "../credits.js"
@@ -91,10 +91,22 @@ describe("routedQuote — the admission hold", () => {
 })
 
 describe("routed price ids", () => {
-  /** A static id that belongs to routable model `m`: its head is `m`, or `m` followed by `-` (an extend or finalize of it). */
+  /**
+   * Heads under a routable model's name that price no run of their own: an
+   * add-on priced beside the clip's own row (Kling 4.0's HDR). Never a routed
+   * run's, and listed here so a new head of another shape still fails below.
+   */
+  const ADD_ON_HEADS: Readonly<Record<string, string>> = { "kling-4-hdr": "the HDR add-on, beside the clip's own row" }
+  /**
+   * A static id that belongs to routable model `m`: its head is `m`, one of
+   * `m`'s routed heads, or `m` followed by `-` (an extend or finalize of it) —
+   * unless that head is a catalog model of its own (Kling 4.0 Keyframes, an
+   * extend entry the route does not take) or an add-on.
+   */
   const belongsTo = (id: string, m: string) => {
     const head = id.split(":")[0]!
-    return head === m || head.startsWith(`${m}-`)
+    if (head === m || ROUTED_PRICE_HEADS[head]?.model === m) return true
+    return head.startsWith(`${m}-`) && !Object.hasOwn(MODEL_CATALOG, head) && !Object.hasOwn(ADD_ON_HEADS, head)
   }
 
   it("parses every routable model's id the platform prices (a new id shape fails here)", () => {
@@ -112,6 +124,14 @@ describe("routed price ids", () => {
     expect(routedPriceIdOf("seedance-2-5-flash-extend:720p:per-1s")).toMatchObject({ model: "seedance-2-5-flash", kind: "extend", resolution: "720p" })
     expect(routedPriceIdOf("magi-2:5s:1080p")).toEqual({ model: "magi-2", kind: "generate", resolution: "1080p", hasRefVideo: false, seconds: 5 })
     expect(routedPriceIdOf("magi-2")).toEqual({ model: "magi-2", kind: "generate", resolution: undefined, hasRefVideo: false })
+    expect(routedPriceIdOf("kling-4:8s:720p-ref")).toEqual({ model: "kling-4", kind: "generate", resolution: "720p", hasRefVideo: true, seconds: 8 })
+    expect(routedPriceIdOf("gemini-omni-flash-1-2:3s:360p")).toEqual({ model: "gemini-omni-flash-1-2", kind: "generate", resolution: "360p", hasRefVideo: false, seconds: 3 })
+    expect(routedPriceIdOf("grok-imagine-video-1.5:8s:480p")).toEqual({ model: "grok-imagine-video-1.5", kind: "generate", resolution: "480p", hasRefVideo: false, seconds: 8 })
+    // A run of the model that is not a generation, or an add-on beside one, is never a routed id.
+    for (const unrouted of ["kling-4-hdr:5s:1080p", "kling-4-extend:5s:720p", "kling-4-keyframes:5s:720p", "gemini-omni-flash-1-2-extend:720p:per-second"]) {
+      expect(routedPriceIdOf(unrouted), unrouted).toBeUndefined()
+      expect(isRoutablePriceId(unrouted), unrouted).toBe(false)
+    }
     expect(routedPriceIdOf("kling-3.0:5s:1080p")).toBeUndefined()
     // A routable head with a segment of no known shape is no routed id.
     for (const odd of ["seedance-2-5:8s:720p:extra", "seedance-2-5:fast", "seedance-2-5:8s:720p-hdr", "seedance-2-5:999s", "magi-2:5s:1080p:audio"]) {
@@ -130,18 +150,24 @@ describe("routed price ids", () => {
     expect(isRoutablePriceId("generate-video-pro")).toBe(false)
   })
 
-  it("every Seedance 2.x model, and MAGI-2, may be routed (the one shared list)", () => {
+  it("every Seedance 2.x model, MAGI-2, Wan 3.0 and Prime, Kling 4.0 and Flash, Gemini Omni Flash 1.2 and Grok Imagine Video 1.5 may be routed (the one shared list)", () => {
     for (const m of SEEDANCE_2_PROVIDERS) expect(ROUTABLE_VIDEO_MODELS, m).toContain(m)
-    expect(ROUTABLE_VIDEO_MODELS).toContain("magi-2")
-    expect(isRoutableVideoModel("magi-2")).toBe(true)
-    expect(isRoutableVideoModel("kling-4")).toBe(false)
+    for (const m of ["magi-2", "wan-3", "wan-3-prime", "kling-4", "kling-4-flash", "gemini-omni-flash-1-2", "grok-imagine-video-1.5"]) {
+      expect(ROUTABLE_VIDEO_MODELS, m).toContain(m)
+      expect(isRoutableVideoModel(m), m).toBe(true)
+    }
+    // Kling 4.0 Keyframes and every model off the list stay on the default route.
+    expect(isRoutableVideoModel("kling-4-keyframes")).toBe(false)
+    expect(isRoutableVideoModel("kling-3.0")).toBe(false)
   })
 
   it("a route ignores a seed only for a model offered without one (its default route drops it too)", () => {
     const ignoring = ROUTABLE_VIDEO_MODELS.filter((m) => routeIgnoresSeed(m))
-    expect(ignoring).toEqual(["magi-2"])
+    expect(ignoring).toEqual(["magi-2", "kling-4", "kling-4-flash", "grok-imagine-video-1.5"])
     for (const m of ignoring) expect(MODEL_CATALOG[m]?.noSeed, m).toBe(true)
     expect(routeIgnoresSeed("seedance-2-5")).toBe(false)
+    expect(routeIgnoresSeed("wan-3")).toBe(false)
+    expect(routeIgnoresSeed("gemini-omni-flash-1-2")).toBe(false)
   })
 })
 

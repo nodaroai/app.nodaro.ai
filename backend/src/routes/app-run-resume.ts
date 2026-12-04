@@ -82,6 +82,7 @@ import { requireAppScope } from "../lib/scope-prehandler.js"
 import type { WorkflowExecutionJob } from "../services/workflow-engine/types.js"
 import { replyIfEstimateRefused } from "../lib/estimate-refusal.js"
 import { refuseIfLeftOutChoice } from "../lib/app-left-out-choice-refusal.js"
+import { refuseIfHiddenRouteChoice } from "../lib/route-choice-refusal.js"
 import { APP_NOT_FOUND, publishedAppWithheld } from "../lib/published-app-access.js"
 
 /** The app version the run ran is gone: it cannot be continued; starting over runs the current one. */
@@ -261,6 +262,8 @@ export async function appRunResumeRoutes(app: FastifyInstance) {
       // A choice the version left out at publish (lib/app-left-out-choice-refusal.ts), as the run applied
       // it: the Retry, and its quote, are refused with the route's refusal.
       if (refuseIfLeftOutChoice(reply, version, effective, "POST /v1/app/:slug/runs/:runId/resume")) return reply
+      // A choice its model is not offered right now (lib/route-choice-refusal.ts): refused the same way.
+      if (await refuseIfHiddenRouteChoice(reply, version, effective, "POST /v1/app/:slug/runs/:runId/resume")) return reply
       const reviewerPresent = appReviewerPresent(req, { mark: reviewer })
       if (!reviewerPresent) {
         const runIds = new Set(runSet)

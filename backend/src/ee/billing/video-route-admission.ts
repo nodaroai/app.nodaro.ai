@@ -20,11 +20,11 @@ import { supabase } from "../../lib/supabase.js"
 import { getRuntimeEnv } from "../../lib/runtime-env.js"
 import { probeRefVideoDurations } from "../../lib/ref-video-probe.js"
 import { probeMagi2FrameAspect } from "../../providers/kie/magi-2-frame-aspect.js"
-import { admissionRouteRequest, seatedLikeTheProvider, str, strList, num } from "./video-route-request.js"
+import { admissionRouteRequest, routedRunCannotCarry, seatedLikeTheProvider, str, strList, num } from "./video-route-request.js"
 export { admissionRouteRequest, VOICE_TRACK_STAND_IN } from "./video-route-request.js"
 import { seedanceExtendSentSec } from "@nodaro/shared/credits"
 import { isMagi2Provider, isSeedanceExtendProvider, SEEDANCE_EDIT_REF_VIDEO_SEC, VIDEO_REF_VIDEO_DURATION_LIMITS } from "@nodaro/shared/models"
-import { routeIgnoresSeed, routedRunBillsReferenceVideoSeconds } from "@nodaro/render-rules"
+import { finalizeHiddenRouteChoice, routeIgnoresSeed, routeRequestVoiced, routedRunBillsReferenceVideoSeconds } from "@nodaro/render-rules"
 import { tailCutSec } from "../../lib/extend-recipe.js"
 import { seedance2RefVideoQuoteBasis } from "./seedance2-ref-video-quote.js"
 import { refVideoWorstCaseSecFor } from "../../lib/ref-video-worst-case.js"
@@ -50,7 +50,9 @@ import { routedPriceIdOf, routedQuote, type RoutedPriceId, type RoutedQuote } fr
 import { config } from "../../lib/config.js"
 import { loopbackFetch } from "../../services/workflow-engine/loopback-fetch.js"
 import { PriceNotConfiguredError } from "./price-not-configured.js"
-import { RouteCannotTakeRequestError, routeRefusalFromBody, routeRefusalOf } from "../../lib/video-route-refusal.js"
+import { RouteCannotTakeRequestError, hiddenChoiceRefusal, isRouteCannotTakeRequestError, routeRefusalFromBody, routeRefusalOf } from "../../lib/video-route-refusal.js"
+import { routeChoicesNow, type RouteChoicesNow } from "../../lib/route-choices.js"
+import { hiddenChoiceOfRequest } from "./video-route-choices.js"
 import { registerRoutedNodeEstimators, type RoutedNodeEstimateArgs, type RoutedNodeEstimators } from "./routed-node-estimators.js"
 import { stampSeedanceReferenceTaskType } from "../../lib/seedance-task-type-stamp.js"
 
@@ -82,6 +84,8 @@ export const VIDEO_ROUTE_OUTCOME_KEY = "__videoRouteOutcome"
 
 export interface VideoRouteOutcome {
   readonly route: "alternate" | "default" | "refused"
+  /** "platform": run on the route at the platform's own price (video-route-platform.ts). */
+  readonly priceMode?: "platform"
   /** Why admission refused a selected request (`decideVideoRoute`'s reason). */
   readonly why?: string
   readonly model: string
@@ -101,13 +105,16 @@ function extendSentSeconds(provider: unknown, seconds: number): number {
   return typeof provider === "string" && isSeedanceExtendProvider(provider) ? tailCutSec(provider, seconds) : seedanceExtendSentSec(seconds)
 }
 
-function unsupportedSetting(jobType: AlternateRouteJobType, input: Record<string, unknown>, model: string): string | undefined {
+/** A request setting the host never sends to a route (a seed where the route ignores none, web search): its code, else undefined. */
+export function unsupportedSetting(jobType: AlternateRouteJobType, input: Record<string, unknown>, model: string): string | undefined {
   const plainVideo = jobType === "image-to-video" || jobType === "text-to-video"
   if (plainVideo && (input.webSearch === true || input.nsfwChecker === true)) return "unsupported-setting"
   // A model whose route ignores a seed (MAGI-2: offered without one, `routeIgnoresSeed` in the
   // shared routable list) is never refused for one a request still carries. Read on the PRICED
   // model (the price id's), never the input's `provider` field, which may be absent or spelled otherwise.
   if ((plainVideo || jobType === "voiced-video") && typeof input.seed === "number" && !routeIgnoresSeed(model)) return "seed-set"
+  // A bespoke runner's setting the route's request has no field for (a wired character, HDR, …).
+  if (routedRunCannotCarry({ jobType, model, input })) return "unsupported-setting"
   return undefined
 }
 
@@ -142,6 +149,23 @@ export async function consultRoute(args: {
   settings: Awaited<ReturnType<typeof getAppSettings>>
   view: RouteView | null
 }): Promise<RoutedConsult> {
+  return consultMeasuredRoute({ ...args, ...(await measuredRouteRequest(args)) })
+}
+
+/**
+ * The request a route is asked with at admission: shaped as the default
+ * provider would send it, its reference clips measured HERE (never read from
+ * the job's input), before the measured step's own adjustments
+ * ({@link adjustedRouteRequest}). Probes; writes nothing.
+ */
+export async function measuredRouteRequest(args: {
+  jobId: string
+  jobType: AlternateRouteJobType
+  parent: { jobId: string; jobType: string } | null
+  service: string
+  input: Record<string, unknown>
+  parsed: RoutedPriceId
+}): Promise<{ request: PluginAlternateRouteRequest; referenceUnreadable: boolean }> {
   const { parsed } = args
   const asked = admissionRouteRequest({ jobId: args.jobId, jobType: args.jobType, model: parsed.model, parent: args.parent, service: args.service, input: args.input, ...(parsed.seconds !== undefined ? { pricedSec: parsed.seconds } : {}) })
   // MAGI-2 naming no shape follows its frame's (a frame or one delivered as a reference):
@@ -165,7 +189,23 @@ export async function consultRoute(args: {
     // (Fewer lengths than clips is a request over the model's cap, not an unreadable clip.)
     referenceUnreadable = probed.some((d) => !(Number.isFinite(d) && d > 0))
   }
-  return consultMeasuredRoute({ ...args, request, referenceUnreadable })
+  return { request, referenceUnreadable }
+}
+
+/**
+ * A measured request as the run counts it: an extend sends the source's last
+ * seconds only (at most its window); an edit's output is its source's
+ * measured length. Pure.
+ */
+export function adjustedRouteRequest(jobType: AlternateRouteJobType, input: Record<string, unknown>, measured: PluginAlternateRouteRequest): PluginAlternateRouteRequest {
+  let request = measured
+  if (jobType === "extend-video" && request.referenceVideoDurationsSec) {
+    request = { ...request, referenceVideoDurationsSec: request.referenceVideoDurationsSec.map((d) => extendSentSeconds(input.provider, d)) }
+  }
+  if (request.referenceTaskType === "edit" && request.outputSec === undefined && request.referenceVideoDurationsSec?.[0] !== undefined) {
+    request = { ...request, outputSec: request.referenceVideoDurationsSec[0] }
+  }
+  return request
 }
 
 /**
@@ -187,15 +227,7 @@ function consultMeasuredRoute(args: {
   referenceUnreadable: boolean
 }): RoutedConsult {
   const { parsed, referenceUnreadable } = args
-  let request = args.request
-  // An extend sends the source's last seconds only (at most its window), measured as the run counts them.
-  if (args.jobType === "extend-video" && request.referenceVideoDurationsSec) {
-    request = { ...request, referenceVideoDurationsSec: request.referenceVideoDurationsSec.map((d) => extendSentSeconds(args.input.provider, d)) }
-  }
-  // An edit's output is its source's measured length.
-  if (request.referenceTaskType === "edit" && request.outputSec === undefined && request.referenceVideoDurationsSec?.[0] !== undefined) {
-    request = { ...request, outputSec: request.referenceVideoDurationsSec[0] }
-  }
+  const request = adjustedRouteRequest(args.jobType, args.input, args.request)
   const unread = referenceUnreadable ? { referenceUnreadable } : {}
   const unsupported = unsupportedSetting(args.jobType, args.input, parsed.model)
   if (unsupported) return { decision: { route: "refused", why: "not-accepted", detail: unsupported }, request, ...unread }
@@ -242,6 +274,47 @@ function routedConsultRefusal(priceId: string, consult: RoutedConsult): RouteCan
 }
 
 /**
+ * Whether the route DECLINED a request for its own settings (its `accepts`, or a
+ * setting the host never sends it): not a route that is gone, predates
+ * per-model routing, does not know the model or took the request without a
+ * quote, and not a reference clip this process could not read. Such a decline
+ * runs on the default provider where the route says it does not take the
+ * model exclusively (`fallsBackToDefault`, lib/route-choices.ts).
+ */
+export function routeDeclinedRequest(consult: Pick<RoutedConsult, "decision" | "referenceUnreadable">): boolean {
+  return consult.decision.route === "refused" && consult.decision.why === "not-accepted" && consult.referenceUnreadable !== true
+}
+
+/**
+ * Throws the refusal of a request that makes a choice its model is not offered
+ * right now (lib/route-choices.ts, `choice_not_offered`), read on the request
+ * as admission knows it (`admissionRouteRequest`: the person's own inputs) by
+ * the shared rule (video-route-choices.ts). Nothing hidden for the model and
+ * service: nothing happens. Pure past the choices it is handed.
+ */
+export function refuseHiddenChoice(args: {
+  jobId: string
+  priceId: string
+  parsed: RoutedPriceId
+  jobType: AlternateRouteJobType
+  parent: { jobId: string; jobType: string } | null
+  service: string
+  input: Record<string, unknown>
+  choices: RouteChoicesNow
+}): void {
+  const hidden = args.choices.hiddenFor(args.parsed.model, args.service)
+  if (!hidden) return
+  const request = admissionRouteRequest({
+    jobId: args.jobId, jobType: args.jobType, model: args.parsed.model, parent: args.parent, service: args.service, input: args.input,
+    ...(args.parsed.seconds !== undefined ? { pricedSec: args.parsed.seconds } : {}),
+  })
+  const choice = hiddenChoiceOfRequest(hidden, request, routeRequestVoiced(args.input))
+  if (!choice) return
+  console.warn(`[route-choices] job ${args.jobId}: ${args.parsed.model} for ${args.service} asks ${choice.setting}=${choice.value}, which it is not offered right now: refused before any hold`)
+  throw hiddenChoiceRefusal(args.priceId, choice)
+}
+
+/**
  * The routed hold for job `jobId`, priced on `priceId`, or null for "hold as
  * always". Throws `RouteCannotTakeRequestError` when the selected route cannot
  * take the request, or took it and gives no quote: the caller refuses the job
@@ -263,8 +336,12 @@ export async function admitRoutedVideo(args: {
   if (parsed.kind === "draft-finalize") {
     return admitRoutedFinalize(args.jobId, args.priceId, parsed, settings)
   }
-  // The shipped state: nothing routed, nothing read.
-  if (!anyModelRouted(policy)) return null
+  // A choice the model is not offered right now (lib/route-choices.ts) is refused here, before
+  // anything is held, on whichever route the run would take. Nothing hidden for the model: nothing read.
+  const choices = await routeChoicesNow()
+  const mayHide = choices.mayHide(parsed.model)
+  // The shipped state: nothing routed, nothing hidden, nothing read.
+  if (!anyModelRouted(policy) && !mayHide) return null
 
   // trash-read: a job being admitted right now.
   const { data, error } = await supabase.from("jobs").select("job_type, parent_job_id, input_data").eq("id", args.jobId).maybeSingle()
@@ -275,6 +352,7 @@ export async function admitRoutedVideo(args: {
   if (!JOB_TYPES.has(jobType)) return null
   const parent = row.parent_job_id ? await readParent(row.parent_job_id) : null
   const service = videoRouteServiceOf({ jobType, parentJobType: parent?.jobType })
+  if (mayHide) refuseHiddenChoice({ jobId: args.jobId, priceId: args.priceId, parsed, jobType: jobType as AlternateRouteJobType, parent, service, input: row.input_data ?? {}, choices })
   if (videoRouteChoiceFor(policy, parsed.model, service) !== "alternate") return null
 
   // Never a decision already on the row: whatever is there (a replay's, or a
@@ -289,6 +367,15 @@ export async function admitRoutedVideo(args: {
   const { decision, request, quote, factorKey } = consult
   if (decision.route !== "alternate" || !quote || !factorKey) {
     const why = decision.route === "refused" ? (decision.detail ? `${decision.why}:${decision.detail}` : decision.why) : "no-quote"
+    // The route declined the request for its own settings, and says it does not take the model
+    // exclusively (lib/route-choices.ts): the default provider runs it, held and charged as an
+    // unrouted request (no decision stored). A route that is gone or cannot take the model keeps
+    // the refusal and its alert below.
+    if (routeDeclinedRequest(consult) && choices.fallsBackToDefault(parsed.model)) {
+      console.warn(`[video-route] job ${args.jobId}: ${parsed.model} is routed for ${service}; the route declined the request (${why}) and falls back: the default provider runs it`)
+      await recordOutcome(args.jobId, input, { route: "default", why: `declined-fallback:${why}`, model: parsed.model, service, env: getRuntimeEnv(), at: new Date().toISOString() })
+      return null
+    }
     console.warn(`[video-route] job ${args.jobId}: ${parsed.model} is routed for ${service}, but the request cannot be admitted (${why})`)
     await recordOutcome(args.jobId, input, { route: "refused", why, model: parsed.model, service, env: getRuntimeEnv(), at: new Date().toISOString() })
     // The route the setting names is gone or cannot take the model at all (not one request it
@@ -364,6 +451,10 @@ export async function routedFinalizeQuote(ask: RoutedFinalizeAsk, settings: Awai
 } | null> {
   const draftRef = alternateRouteTaskRefOf(ask.draftTaskId)
   if (!draftRef) return null
+  // A finalize renders at 1080p: where its model is not offered that size right now
+  // (lib/route-choices.ts), it is refused by name before anything is read or held.
+  const finalizeChoice = finalizeHiddenRouteChoice((await routeChoicesNow()).hiddenFor(ask.parsed.model))
+  if (finalizeChoice) throw hiddenChoiceRefusal(ask.priceId, finalizeChoice)
   const service = getPluginServices().alternateRoutes
   // trash-read: the draft names its route whatever became of it since.
   const source = ask.sourceJobId ? (await supabase.from("jobs").select("input_data").eq("id", ask.sourceJobId).maybeSingle()).data as { input_data?: unknown } | null : null
@@ -485,20 +576,28 @@ export async function quoteRoutedVideo(args: {
   const parsed = routedPriceIdOf(args.priceId)
   if (!parsed || parsed.kind === "draft-finalize") return null
   const settings = await getVideoRouteSettings(args.priceId)
-  if (!anyModelRouted(settings.video_route_policy)) return null
+  // A choice the model is not offered right now is refused, as its admission refuses it.
+  const choices = await routeChoicesNow()
+  const mayHide = choices.mayHide(parsed.model)
+  if (!anyModelRouted(settings.video_route_policy) && !mayHide) return null
   // The service exactly as admission names it for this request: a request on its own has no parent
   // job, and its job type is the one its run route stores (`ROUTED_QUOTE_JOB_TYPES`, node-quote.ts).
   const parent = args.parentJobId ? await readParent(args.parentJobId) : null
   const service = videoRouteServiceOf({ jobType: args.jobType, parentJobType: parent?.jobType })
+  if (mayHide) refuseHiddenChoice({ jobId: "quote", priceId: args.priceId, parsed, jobType: args.jobType, parent, service, input: args.input, choices })
   if (videoRouteChoiceFor(settings.video_route_policy, parsed.model, service) !== "alternate") return null
   const consult = await consultRoute({
     jobId: "quote", jobType: args.jobType, parent, service, input: args.input, priceId: args.priceId, parsed, settings, view: currentRouteView(modelOfPriceId),
   })
-  if (consult.decision.route !== "alternate" || !consult.quote) throw routedConsultRefusal(args.priceId, consult)
+  if (consult.decision.route !== "alternate" || !consult.quote) {
+    // Declined by a route that falls back to the default provider: quoted at the default price, as its admission holds it.
+    if (routeDeclinedRequest(consult) && choices.fallsBackToDefault(parsed.model)) return null
+    throw routedConsultRefusal(args.priceId, consult)
+  }
   return consult.quote.chargedCredits
 }
 
-async function readParent(parentId: string): Promise<{ jobId: string; jobType: string } | null> {
+export async function readParent(parentId: string): Promise<{ jobId: string; jobType: string } | null> {
   // trash-read: the parent's type names the service, whatever its state.
   const { data, error } = await supabase.from("jobs").select("job_type").eq("id", parentId).maybeSingle()
   if (error || !data) throw new Error("Could not verify the parent video service")
@@ -527,7 +626,12 @@ export async function admitRoutedVideoAnywhere(args: {
   if (parsed.kind === "draft-finalize") {
     // Only a draft the route made is the route's to finalize.
     if (!alternateRouteTaskRefOf(str(args.payload?.kieTaskId) ?? str(args.payload?.taskId))) return null
-  } else if (!anyModelRouted((await getVideoRouteSettings(args.priceId)).video_route_policy)) return null
+  } else if (
+    !anyModelRouted((await getVideoRouteSettings(args.priceId)).video_route_policy) &&
+    // A model that may have choices hidden (lib/route-choices.ts, this environment's published copy):
+    // the API's admission judges the request, so a hidden choice is refused before the node's hold.
+    !(await routeChoicesNow()).mayHide(parsed.model)
+  ) return null
   const port = process.env.BACKEND_PORT || process.env.PORT || "8000"
   const res = await loopbackFetch(
     `http://localhost:${port}/v1/video-route/internal/admit`,
@@ -660,7 +764,9 @@ function settingsDecideRefusal(refusal: RouteCannotTakeRequestError, consult: Ro
 export function estimateRoutedNode(args: RoutedNodeEstimateArgs & {
   settings: Awaited<ReturnType<typeof getAppSettings>>
   view: RouteView | null
-}): { kind: "route"; credits: number } | { kind: "default" } | null {
+  /** Whether the route falls back to the default provider for a request it declines (lib/route-choices.ts). */
+  fallsBackToDefault?: (model: string) => boolean
+}): { kind: "route"; credits: number; alsoDefault?: true } | { kind: "default" } | null {
   const parsed = routedPriceIdOf(args.priceId)
   if (!parsed || parsed.kind === "draft-finalize") return null
   const { jobType } = args.run
@@ -669,6 +775,9 @@ export function estimateRoutedNode(args: RoutedNodeEstimateArgs & {
   if (videoRouteChoiceFor(args.settings.video_route_policy, parsed.model, service) !== "alternate") return { kind: "default" }
   let credits: number | undefined
   let refusal: RouteCannotTakeRequestError | undefined
+  // A request the route declines runs on the default provider where it falls back: priced at the default price.
+  const fallsBack = args.fallsBackToDefault?.(parsed.model) === true
+  let defaultToo = false
   for (const clips of estimateClipCandidates(args, parsed.model, args.priceId)) {
     const { input, lengthOf } = estimateRunInput(args, clips)
     const seated = seatedLikeTheProvider(admissionRouteRequest({ jobId: "estimate", jobType, model: parsed.model, parent: null, service, input, ...(parsed.seconds !== undefined ? { pricedSec: parsed.seconds } : {}) }))
@@ -682,6 +791,10 @@ export function estimateRoutedNode(args: RoutedNodeEstimateArgs & {
       credits = Math.max(credits ?? 0, consult.quote.chargedCredits)
       continue
     }
+    if (fallsBack && routeDeclinedRequest(consult)) {
+      defaultToo = true
+      continue
+    }
     const refused = routedConsultRefusal(args.priceId, consult)
     // A decline the node's settings decide is admission's own answer. One the route gives for the run's media
     // (a frame the run seats from a mention or a character, the references' counts or formats) is priced at the
@@ -691,13 +804,15 @@ export function estimateRoutedNode(args: RoutedNodeEstimateArgs & {
     else refusal = refused
   }
   if (credits === undefined) {
+    // Every request the estimate asked was declined by a route that falls back: the default price.
+    if (defaultToo && !refusal) return { kind: "default" }
     // A clip the estimate has not measured yet (not produced, or an upload it could not read) is never called unreadable.
     const unmeasured = args.unknownClips > 0 || args.clipsSec.some((d) => !(Number.isFinite(d) && d > 0))
     if (refusal!.reason === "reference_unreadable" && unmeasured) throw new RouteCannotTakeRequestError(args.priceId, "other", refusal!.internalWhy)
     throw refusal!
   }
   const addon = routedWorkflowVideoAddonBase(jobType, args.run.levers)
-  return { kind: "route", credits: addon > 0 ? credits + applyServiceMarkup(addon, args.settings, args.priceId) : credits }
+  return { kind: "route", credits: addon > 0 ? credits + applyServiceMarkup(addon, args.settings, args.priceId) : credits, ...(defaultToo ? { alsoDefault: true as const } : {}) }
 }
 
 /**
@@ -738,8 +853,17 @@ export async function routedRefVideoHoldQuote(args: {
   const secs = args.durationsSec.map((d) => (typeof d === "number" && Number.isFinite(d) && d > 0 ? d : Number.NaN))
   // A clip whose length could not be read (a file that is gone, or not a video): refused, never priced on a guess.
   if (secs.some(Number.isNaN)) throw new RouteCannotTakeRequestError(args.provider, "reference_unreadable", "reference-length-unread")
-  const hold = plannedReferencePrice(args, secs, service, settings)
-  return { hold, expected: hold }
+  try {
+    const hold = plannedReferencePrice(args, secs, service, settings)
+    return { hold, expected: hold }
+  } catch (err) {
+    // The route declined the child's request, on a model it does not take exclusively: the
+    // child runs on the default provider (lib/route-choices.ts), so it is quoted at the default
+    // price (null), as its admission will hold it — the same reading as routedRefVideoEstimate.
+    // A route that cannot price at all, or a clip that could not be read, still refuses.
+    if (isRouteCannotTakeRequestError(err) && err.reason !== "unavailable" && err.reason !== "reference_unreadable" && (await routeChoicesNow()).fallsBackToDefault(args.provider)) return null
+    throw err
+  }
 }
 
 /**
@@ -779,13 +903,23 @@ export async function routedRefVideoEstimate(args: ReferencePriceRequest): Promi
   const settings = await getVideoRouteSettings(args.provider)
   const service = args.routeService ?? "image-to-video"
   if (videoRouteChoiceFor(settings.video_route_policy, args.provider, service) !== "alternate") return null
+  // A request the route declines, on a model it does not take exclusively, runs on the default
+  // provider (lib/route-choices.ts): the default estimate stands (null).
+  const fallsBack = (await routeChoicesNow()).fallsBackToDefault(args.provider)
   // A seed is refused only where the route takes none (MAGI-2's ignores one).
   const seedRefused = args.seed !== undefined && !routeIgnoresSeed(args.provider)
   if (seedRefused || args.unsupportedSettings) {
+    if (fallsBack) return null
     throw routeRefusalOf(args.provider, { why: "not-accepted", detail: seedRefused ? "seed-set" : "unsupported-setting" })
   }
   // A model whose routed run bills no reference video (MAGI-2) is priced on its output alone.
-  return plannedReferenceRange(routedRunBillsReferenceVideoSeconds(args.provider) ? args : { ...args, durationsSec: [], unknownClips: 0 }, service, settings)
+  try {
+    return plannedReferenceRange(routedRunBillsReferenceVideoSeconds(args.provider) ? args : { ...args, durationsSec: [], unknownClips: 0 }, service, settings)
+  } catch (err) {
+    // The route declined the plan (not: it cannot price at all, or a clip could not be read): the default estimate.
+    if (fallsBack && isRouteCannotTakeRequestError(err) && err.reason !== "unavailable" && err.reason !== "reference_unreadable") return null
+    throw err
+  }
 }
 
 function plannedReferenceRange(args: ReferencePriceRequest, service: string, settings: Awaited<ReturnType<typeof getAppSettings>>) {
