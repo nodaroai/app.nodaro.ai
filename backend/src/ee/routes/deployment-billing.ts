@@ -50,8 +50,8 @@ import { supabase } from "../../lib/supabase.js"
 import { config } from "../../lib/config.js"
 import { CreditsService, PriceNotConfiguredError } from "../billing/credits.js"
 import { getStripe } from "../billing/stripe-client.js"
-import { createStripeCustomer, createCheckoutSession } from "../billing/stripe-english.js"
-import { ensureStripeCustomer } from "../billing/provision-credits.js"
+import { createCheckoutSession } from "../billing/stripe-english.js"
+import { ensureUserStripeCustomer } from "../billing/stripe-customer.js"
 import { creditsForLoadUsd, LOAD_CURRENCY, MIN_LOAD_USD, MAX_LOAD_USD } from "../billing/load-rate.js"
 import { rejectProgrammaticAuth } from "../../lib/api-auth-mode.js"
 import {
@@ -1248,29 +1248,15 @@ export async function deploymentBillingRoutes(app: FastifyInstance): Promise<voi
     const credits = creditsForLoadUsd(amountUsd)
 
     try {
-      let stripeCustomerId: string | null = null
-      const { data: existing } = await supabase
-        .from("stripe_customers")
-        .select("stripe_customer_id")
-        .eq("user_id", payerId)
-        .single()
+      // The payer's own customer, made on first need and never a second one:
+      // the webhooks and the purchase checks find the buyer by it.
+      const stripeCustomerId = await ensureUserStripeCustomer(payerId)
       const { data: profile } = await supabase.from("profiles").select("email").eq("id", payerId).single()
       const payerEmail = (profile as { email?: string | null } | null)?.email ?? null
 
-      if (existing) {
-        stripeCustomerId = (existing as { stripe_customer_id: string }).stripe_customer_id
-      } else {
-        const customer = await createStripeCustomer({
-          email: payerEmail ?? undefined,
-          metadata: { userId: payerId },
-        })
-        stripeCustomerId = customer.id
-        await ensureStripeCustomer(customer.id, payerId)
-      }
-
       const baseUrl = getOrigin(req)
       const session = await createCheckoutSession({
-        customer: stripeCustomerId ?? undefined,
+        customer: stripeCustomerId,
         mode: "payment",
         line_items: [
           {

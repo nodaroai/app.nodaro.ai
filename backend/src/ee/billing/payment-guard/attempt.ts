@@ -171,6 +171,24 @@ export async function checkoutActorOf(paymentIntentId: string): Promise<string |
   return typeof actor === "string" && actor ? actor : null
 }
 
+const ACCOUNT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * The account the server named on a customer when it made it: every customer
+ * the server makes for an account carries the account's id in its metadata,
+ * which only the server can write. Asked of a customer no row maps to an
+ * account: two Checkouts opened at once once left an account's second
+ * customer so, and the payments made on it went unchecked. Null for a
+ * customer that names no account (an organization's names its organization)
+ * or was deleted. Throws when Stripe cannot say, even asked twice.
+ */
+export async function namedAccountOf(customerId: string): Promise<string | null> {
+  const customer = await twice(() => getStripe().customers.retrieve(customerId))
+  if ("deleted" in customer && customer.deleted) return null
+  const named = customer.metadata?.userId
+  return typeof named === "string" && ACCOUNT_ID.test(named) ? named.toLowerCase() : null
+}
+
 const RETRY_AFTER_MS = 400
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))

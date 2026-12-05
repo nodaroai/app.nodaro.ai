@@ -41,13 +41,14 @@ import type Stripe from "stripe"
 import { invalidateAccessBlocks } from "../../../lib/access-blocks.js"
 import { blockRefusal } from "../../lib/account-blocking.js"
 import { getUserIdFromStripeCustomer } from "../provision-credits.js"
-import { checkoutActorOf, isAttemptEvent, loadAttempt, type PaymentAttempt } from "./attempt.js"
+import { checkoutActorOf, isAttemptEvent, loadAttempt, namedAccountOf, type PaymentAttempt } from "./attempt.js"
 import { closeOpenCheckouts, type LockedCustomer } from "./on-lock.js"
 import { afterLock, placeLock, quietly, type LockCause } from "./place-lock.js"
 import { purchasePolicy, type AttemptJudgement, type PolicyOtherLock, type PurchasePolicy } from "./policy.js"
 import { ACCOUNT_LOCKED, NOT_JUDGED, evaluateHeldAttempt, withoutLock, type GuardDecision } from "./rules.js"
 import { PolicyError, askPolicy, cleanJudgement } from "./sanitize.js"
 import {
+  accountExists,
   checksAround,
   findAttemptCheck,
   freezeLock,
@@ -83,16 +84,28 @@ const young = (event: Stripe.Event): boolean => Date.now() - event.created * 100
 const neverLocked = async (userId: string): Promise<boolean> => (await blockRefusal(NOBODY, userId)) !== null
 
 /**
+ * The account the server named on a customer no row maps, while that account
+ * exists (`namedAccountOf`). Null for an organization's customer.
+ */
+async function namedOwnerOf(customerId: string): Promise<string | null> {
+  const named = await namedAccountOf(customerId)
+  return named !== null && (await accountExists(named)) ? named : null
+}
+
+/**
  * The account an attempt belongs to, and the customer it was made on: the
  * customer's owner, else the member who started the Checkout (an
  * organization's customer has no owner account, and the cards tried on it are
- * still someone's).
+ * still someone's), else the account the server named on a customer whose
+ * row was never written: its payments are that account's all the same.
  */
 async function buyerOf(attempt: PaymentAttempt): Promise<{ readonly userId: string; readonly customer: LockedCustomer } | null> {
   const owner = await getUserIdFromStripeCustomer(attempt.customerId)
   if (owner) return { userId: owner, customer: { customerId: attempt.customerId, onlyOpenedBy: null } }
   const actor = await checkoutActorOf(attempt.paymentIntentId)
-  return actor ? { userId: actor, customer: { customerId: attempt.customerId, onlyOpenedBy: actor } } : null
+  if (actor) return { userId: actor, customer: { customerId: attempt.customerId, onlyOpenedBy: actor } }
+  const named = await namedOwnerOf(attempt.customerId)
+  return named ? { userId: named, customer: { customerId: attempt.customerId, onlyOpenedBy: null } } : null
 }
 
 /** The span the host gathers around an attempt, as the policy asked. */
@@ -156,9 +169,12 @@ const causeOf = (attempt: PaymentAttempt, customer: LockedCustomer): LockCause =
   cardholderKey: attempt.cardholderKey,
 })
 
-/** The customer a recorded attempt was made on: an account's own, or an organization's (then only that member's pages). */
+/** The customer a recorded attempt was made on: an account's own, else only the pages this account opened on it (an organization's customer, or one no row maps). */
 async function customerOf(record: CheckOnRecord | undefined): Promise<LockedCustomer | null> {
   if (!record?.customerId) return null
+  // A customer no row maps (an organization's, or one left unmapped) is not
+  // asked about at Stripe before the lock: the pages this account opened name
+  // it, and only those are closed.
   const owner = await getUserIdFromStripeCustomer(record.customerId)
   return { customerId: record.customerId, onlyOpenedBy: owner === record.userId ? null : record.userId }
 }
@@ -274,7 +290,11 @@ async function run(policy: PurchasePolicy, event: Stripe.Event): Promise<Attempt
   const attempt = await loadAttempt(event, { withoutCharge: !young(event) })
   if (!attempt) return DONE
   const buyer = await buyerOf(attempt)
-  if (!buyer) return DONE
+  if (!buyer) {
+    // Said, never silent: an attempt nobody can be named for is one no rule sees.
+    console.warn(`[payment-guard] payment ${attempt.paymentIntentId} on customer ${attempt.customerId} names no account; it was not checked`)
+    return DONE
+  }
   const { userId, customer } = buyer
   const now = new Date()
 

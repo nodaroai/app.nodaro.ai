@@ -208,6 +208,13 @@ export async function paidSince(userId: string, since: string): Promise<boolean>
   return (data ?? []).length > 0
 }
 
+/** Is there such an account? A check or a lock is written only for an account that exists. */
+export async function accountExists(userId: string): Promise<boolean> {
+  const { data, error } = await supabase.from("profiles").select("id").eq("id", userId).maybeSingle()
+  if (error) throw new Error(`[payment-guard] reading the account: ${error.message}`)
+  return data !== null
+}
+
 /** What is on record of an account in this install: when it was made, and its payments that went through. */
 export async function accountFactsOf(userId: string): Promise<AccountFacts> {
   const [profile, payments] = await Promise.all([

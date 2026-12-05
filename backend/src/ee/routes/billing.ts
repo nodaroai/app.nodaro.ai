@@ -22,13 +22,12 @@ import { resolveEffectiveTier, resolveStoredTier } from "@nodaro/shared/credits"
 import { z } from "zod"
 import { supabase } from "../../lib/supabase.js"
 import { getStripe } from "../billing/stripe-client.js"
-import { createStripeCustomer, createCheckoutSession, createPortalSession } from "../billing/stripe-english.js"
+import { createCheckoutSession, createPortalSession } from "../billing/stripe-english.js"
 import { ON_SALE_PRICE_TO_PLAN, getTierFromPriceId, TIER_CREDITS, TIER_STORAGE_LIMITS, TOP_UPS } from "../billing/stripe-config.js"
 import { creditsForLoadUsd, LOAD_CURRENCY, MIN_LOAD_USD, MAX_LOAD_USD } from "../billing/load-rate.js"
 import { readBillingPlans } from "../billing/plans.js"
 import { liveSubscriptionFirst } from "../billing/live-subscription-first.js"
 import { BILLING_UI_MODES, embeddedSessionAnswer, embeddedSessionParams, stripePublishableKey } from "../billing/embedded-checkout.js"
-import { ensureStripeCustomer } from "../billing/provision-credits.js"
 import { rejectProgrammaticAuth } from "../../lib/api-auth-mode.js"
 import { rateLimitAddressKey } from "../../lib/client-address.js"
 import { tierColumns } from "../billing/tier-columns.js"
@@ -36,7 +35,7 @@ import { readLiveOrClaimedSubscriptions, readStoredTier } from "../billing/downg
 import { runtimeSurfaceProfile } from "../../lib/surface-profile.js"
 import { deploymentPayerId, payerCoverage } from "../../lib/deployment-payer.js"
 import { byNewest, invoiceDocument, paymentMethodView, receiptDocument, type PurchaseRow } from "../billing/billing-documents.js"
-import { stripeCustomerIdOf } from "../billing/stripe-customer.js"
+import { ensureUserStripeCustomer, stripeCustomerIdOf } from "../billing/stripe-customer.js"
 import { grantPaidPlanChange, invoicePriceLines, notePlanCreditPeak } from "../billing/plan-change-credits.js"
 import { billingCheckoutStatusRoutes } from "./billing-checkout-status.js"
 import { gaClientIdField, gaSessionIdField } from "../billing/analytics/visit-ids.js"
@@ -402,32 +401,9 @@ export async function billingRoutes(app: FastifyInstance) {
     }
 
     try {
-      // Ensure Stripe customer exists
-      let stripeCustomerId: string | null = null
-
-      const { data: existingCustomer } = await supabase
-        .from("stripe_customers")
-        .select("stripe_customer_id")
-        .eq("user_id", userId)
-        .single()
-
-      if (existingCustomer) {
-        stripeCustomerId = existingCustomer.stripe_customer_id
-      } else {
-        // Get user email from profile
-        const { data: profile } = await supabase
-          .from("profiles")
-          .select("email")
-          .eq("id", userId)
-          .single()
-
-        const customer = await createStripeCustomer({
-          email: profile?.email ?? undefined,
-          metadata: { userId },
-        })
-        stripeCustomerId = customer.id
-        await ensureStripeCustomer(customer.id, userId)
-      }
+      // The person's own customer, made on first need and never a second
+      // one: the webhooks and the purchase checks find the buyer by it.
+      const stripeCustomerId = await ensureUserStripeCustomer(userId)
 
       // Where a hosted Checkout returns to. An embedded form has no return
       // address (it never redirects), so it computes none.
@@ -456,7 +432,7 @@ export async function billingRoutes(app: FastifyInstance) {
       if (notReplaced) return reply.status(notReplaced.status).send(notReplaced.body)
 
       const session = await createCheckoutSession({
-        customer: stripeCustomerId ?? undefined,
+        customer: stripeCustomerId,
         mode: checkoutMode,
         line_items: [{ price: priceId, quantity: 1 }],
         // Seed the top-up priceId so the webhook can resolve credits from event
@@ -526,28 +502,7 @@ export async function billingRoutes(app: FastifyInstance) {
     const credits = creditsForLoadUsd(amountUsd)
 
     try {
-      let stripeCustomerId: string | null = null
-      const { data: existingCustomer } = await supabase
-        .from("stripe_customers")
-        .select("stripe_customer_id")
-        .eq("user_id", userId)
-        .single()
-
-      if (existingCustomer) {
-        stripeCustomerId = existingCustomer.stripe_customer_id
-      } else {
-        const { data: profile } = await supabase
-          .from("profiles")
-          .select("email")
-          .eq("id", userId)
-          .single()
-        const customer = await createStripeCustomer({
-          email: profile?.email ?? undefined,
-          metadata: { userId },
-        })
-        stripeCustomerId = customer.id
-        await ensureStripeCustomer(customer.id, userId)
-      }
+      const stripeCustomerId = await ensureUserStripeCustomer(userId)
 
       // Receipt destination for this charge (Billing-UX): Stripe emails the
       // receipt per-PI, independent of the account-level email settings.
@@ -578,7 +533,7 @@ export async function billingRoutes(app: FastifyInstance) {
       if (notReplaced) return reply.status(notReplaced.status).send(notReplaced.body)
 
       const session = await createCheckoutSession({
-        customer: stripeCustomerId ?? undefined,
+        customer: stripeCustomerId,
         mode: "payment",
         line_items: [
           {

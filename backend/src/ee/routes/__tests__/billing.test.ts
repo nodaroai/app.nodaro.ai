@@ -927,9 +927,9 @@ describe("returnPath on the Stripe hand-offs", () => {
   })
 
   it("checkout and load send Stripe back to returnPath with the outcome in its query, keeping the query it had, over embedded", async () => {
-    const chain = createSupabaseChain({
-      single: vi.fn().mockResolvedValue({ data: { stripe_customer_id: "cus_123" }, error: null }),
-    })
+    // The person's customer is read with maybeSingle (stripe-customer.ts), other rows with single.
+    const found = vi.fn().mockResolvedValue({ data: { stripe_customer_id: "cus_123" }, error: null })
+    const chain = createSupabaseChain({ single: found, maybeSingle: found })
     vi.mocked(supabase.from).mockReturnValue(chain as never)
     vi.mocked(stripe.checkout.sessions.create).mockResolvedValue({ url: "https://checkout.stripe.com/c/1" } as never)
 

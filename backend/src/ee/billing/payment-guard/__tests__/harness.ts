@@ -94,9 +94,22 @@ export const stripeState = {
   sessionOpeners: {} as Record<string, string>,
   /** Every read or write asked of Stripe, in order. */
   calls: [] as string[],
+  /**
+   * Each customer's metadata, as the server wrote it when it made the
+   * customer: `{ userId }` for a person's, `{ orgId, createdByUserId }` for an
+   * organization's. A customer not listed has none.
+   */
+  customerMetadata: {} as Record<string, Record<string, string>>,
+  /** How many of the next customer reads fail. */
+  failCustomerReads: 0,
+  /** Whose purchase an open session is, for a person's own Checkout (its `metadata.userId`). */
+  sessionBuyers: {} as Record<string, string>,
 }
 
 export function resetStripe(): void {
+  stripeState.customerMetadata = {}
+  stripeState.failCustomerReads = 0
+  stripeState.sessionBuyers = {}
   stripeState.charges = new Map()
   stripeState.invoiceReason = undefined
   stripeState.invoiceJoinedAfterAsks = 0
@@ -116,6 +129,16 @@ export function resetStripe(): void {
 /** The `stripe-client.js` module over `stripeState`. */
 export const stripeModule = () => ({
   getStripe: () => ({
+    customers: {
+      retrieve: async (id: string) => {
+        stripeState.calls.push("customers.retrieve")
+        if (stripeState.failCustomerReads > 0) {
+          stripeState.failCustomerReads -= 1
+          throw new Error("rate limited")
+        }
+        return { id, object: "customer", metadata: stripeState.customerMetadata[id] ?? {} }
+      },
+    },
     invoicePayments: {
       list: async () => {
         stripeState.calls.push("invoicePayments.list")
@@ -149,7 +172,11 @@ export const stripeModule = () => ({
             return { data: own ? [{ id: "cs_own", metadata: {} }] : [], has_more: false }
           }
           const open = stripeState.openSessions.filter((id) => !stripeState.expired.includes(id))
-          return { data: open.map((id) => ({ id, metadata: stripeState.sessionOpeners[id] ? { actorUserId: stripeState.sessionOpeners[id] } : {} })), has_more: false }
+          const metadataOf = (id: string) => ({
+            ...(stripeState.sessionOpeners[id] ? { actorUserId: stripeState.sessionOpeners[id] } : {}),
+            ...(stripeState.sessionBuyers[id] ? { userId: stripeState.sessionBuyers[id] } : {}),
+          })
+          return { data: open.map((id) => ({ id, metadata: metadataOf(id) })), has_more: false }
         },
         expire: async (id: string) => {
           stripeState.calls.push("checkout.sessions.expire")
