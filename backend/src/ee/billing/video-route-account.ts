@@ -14,6 +14,11 @@
  *     completion time, else the time the task was first read done), never the
  *     day the bill reached the ledger;
  *   - sends delivered with no bill yet, at the route's own estimate (pending);
+ *   - routed image jobs (`provider_kind` "alternate-image-route"; they write
+ *     no ledger): what the route billed for each, on the day it read the task
+ *     done, in the environment that decided it, the ones that did not complete
+ *     after included as a known loss, one with no figure at its quote
+ *     ({@link routedImageJobsBetween}, {@link routedImageFigures});
  *   - alternate-route jobs with no routing decision: their recorded
  *     `provider_cost`, on the day they completed. That figure is the route's
  *     reported cost when it gave one, else the plan's estimate, and such a job
@@ -62,6 +67,8 @@ import { VIDEO_ROUTE_POLICY_DEFAULTS } from "../../lib/video-route-policy.js"
 import { readSettingsRowValue, updateSettingsRow } from "../../lib/video-route-policy-store.js"
 import { routeBillingAtOf, verifiedTaskUsd } from "../../lib/video-route-ledger.js"
 import { ALTERNATE_ROUTE_JOB_TYPES, ALTERNATE_ROUTE_PROVIDER_KIND } from "../../lib/alternate-route-request.js"
+import { IMAGE_ROUTE_PROVIDER_KIND, IMAGE_ROUTE_RUN_KEY, imageRouteRunOf } from "../../lib/image-route-request.js"
+import { IMAGE_ROUTE_STAMP_KEY } from "../../lib/image-route-decision.js"
 import { VIDEO_ROUTE_STAMP_KEY } from "../../lib/video-route-decision.js"
 import { LATE_BILL_WATCH_DAYS } from "./video-route-receipt.js"
 
@@ -172,6 +179,150 @@ async function unroutedRouteJobsBetween(start: Date, end: Date): Promise<Array<{
   return out
 }
 
+/** One routed image job the route billed, as the account checks count it. */
+export interface RoutedImageJob {
+  /** The environment that decided it (its signed image decision's `env`; "unknown" when it names none). */
+  readonly env: string
+  /**
+   * What the route took for it: the figure its done read reported
+   * (`__imageRouteRun.billedUsd`, kept the moment the route reported the task
+   * done, whatever became of the job after), else the job's recorded
+   * `provider_cost`; null when there is neither.
+   */
+  readonly billedUsd: number | null
+  /** Its decision's quote (`__imageRoute.quotedUsd`) when above 0: the estimate of one with no billed figure. */
+  readonly estimatedUsd: number | null
+  /** Whether the job completed. One the route billed that did not (failed, cancelled, blocked or rejected after) is a known loss. */
+  readonly completed: boolean
+  /** The day it counts on: when the route's task was read done (`__imageRouteRun.at`), else when the job ended. */
+  readonly at: string
+}
+
+/** The environment of a routed image job whose decision names none (never expected: every routed image carries one). */
+export const ROUTED_IMAGE_UNKNOWN_ENV = "unknown"
+
+/** How far after its day a routed image may end and still be read for that day (one parked for review ends later): the days each pass recomputes. */
+const IMAGE_END_LAG_MS = ACCOUNT_DAYS_TRAILING * DAY_MS
+
+/** One row of a routed image read, as the select answers it. */
+type RoutedImageRow = { id?: unknown; status?: unknown; provider_cost?: unknown; completed_at?: unknown; route_env?: unknown; quoted_usd?: unknown; route_run?: unknown }
+
+const ROUTED_IMAGE_SELECT = `id, status, provider_cost, completed_at, route_env:input_data->${IMAGE_ROUTE_STAMP_KEY}->>env, quoted_usd:input_data->${IMAGE_ROUTE_STAMP_KEY}->>quotedUsd, route_run:input_data->${IMAGE_ROUTE_RUN_KEY}`
+
+/**
+ * The routed image jobs (`provider_kind` "alternate-image-route",
+ * lib/image-route-request.ts) the route billed whose day falls in [start,
+ * end), every environment's. A routed image writes no ledger row: what the
+ * route took for it is on the job (its run record's billed figure, else its
+ * `provider_cost`). Counted: every one that completed, and every one the route
+ * reported done that did not (a known loss); one the route ended with no
+ * result, or that never reached a task, was not billed. Two reads, both
+ * through the partial index of exactly those jobs (migration 903):
+ *   - by when the job ended (any status), from `start` to `end` plus
+ *     {@link IMAGE_END_LAG_MS} (a job ends after its task is read done), never
+ *     past `now`. A job still waiting (parked for review, say) is counted once
+ *     it ends;
+ *   - the jobs a person cancelled after the route reported them done: a
+ *     cancel leaves `completed_at` empty (lib/cancel-job.ts), so they are read
+ *     by that state instead, created from {@link IMAGE_END_LAG_MS} before
+ *     `start` on.
+ * Each job is kept once, by its id (a page read again after a job ended
+ * mid-read holds rows already read), then placed on its own day. Throws on a
+ * database error.
+ */
+export async function routedImageJobsBetween(start: Date, end: Date, now: Date = new Date()): Promise<RoutedImageJob[]> {
+  const byId = new Map<string, RoutedImageRow>()
+  const readTo = new Date(Math.min(end.getTime() + IMAGE_END_LAG_MS, now.getTime())).toISOString()
+  const reads = [
+    // trash-read (both): money that was spent, whatever became of the job since.
+    () => supabase.from("jobs").select(ROUTED_IMAGE_SELECT)
+      .eq("provider_kind", IMAGE_ROUTE_PROVIDER_KIND)
+      .gte("completed_at", start.toISOString())
+      .lt("completed_at", readTo),
+    () => supabase.from("jobs").select(ROUTED_IMAGE_SELECT)
+      .eq("provider_kind", IMAGE_ROUTE_PROVIDER_KIND)
+      .eq("status", "cancelled")
+      .is("completed_at", null)
+      .eq(`input_data->${IMAGE_ROUTE_RUN_KEY}->>state`, "done")
+      .gte("created_at", new Date(start.getTime() - IMAGE_END_LAG_MS).toISOString()),
+  ]
+  for (const read of reads) {
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await read().order("id", { ascending: true }).range(from, from + PAGE - 1)
+      if (error) throw new Error(error.message)
+      const page = (data ?? []) as RoutedImageRow[]
+      for (const j of page) if (typeof j.id === "string" || typeof j.id === "number") byId.set(String(j.id), j)
+      if (page.length < PAGE) break
+    }
+  }
+  const out: RoutedImageJob[] = []
+  for (const j of byId.values()) {
+    const job = routedImageJobOf(j)
+    if (job && Date.parse(job.at) >= start.getTime() && Date.parse(job.at) < end.getTime()) out.push(job)
+  }
+  return out
+}
+
+/** One row of {@link routedImageJobsBetween}'s read, as counted; undefined for one the route did not bill. Pure. */
+function routedImageJobOf(j: RoutedImageRow): RoutedImageJob | undefined {
+  const run = imageRouteRunOf({ [IMAGE_ROUTE_RUN_KEY]: j.route_run })
+  const done = run?.state === "done"
+  const completed = j.status === "completed"
+  // Ended without completing and never read done: the route ended it with no result, or it never reached a task.
+  if (!completed && !done) return undefined
+  // The day: when the route read it done, else when the job ended (a cancelled one has no end, only its done read).
+  const at = done && Number.isFinite(run.at) ? new Date(run.at).toISOString() : typeof j.completed_at === "string" ? j.completed_at : undefined
+  if (at === undefined) return undefined
+  const quoted = numberOf(j.quoted_usd)
+  return {
+    env: typeof j.route_env === "string" && j.route_env !== "" ? j.route_env : ROUTED_IMAGE_UNKNOWN_ENV,
+    billedUsd: done && typeof run.billedUsd === "number" ? run.billedUsd : numberOf(j.provider_cost),
+    estimatedUsd: quoted !== null && quoted > 0 ? quoted : null,
+    completed,
+    at,
+  }
+}
+
+/** A set of routed image jobs, summed. */
+export interface RoutedImageFigures {
+  /** The billed figures, and how many jobs had one. */
+  readonly billedUsd: number
+  readonly billedJobs: number
+  /** Jobs with no billed figure, at their quote (a pending estimate, as a send still to be billed), and those with no quote either. */
+  readonly pendingUsd: number
+  readonly unpriced: number
+  /** Jobs the route billed that did not complete (a known loss): how many, and their billed figure (else their quote). */
+  readonly lossUsd: number
+  readonly lossJobs: number
+  /** The largest single figure (billed, else quoted): one run's worth, for a midnight straddle. */
+  readonly clipUsd: number
+}
+
+/** The ONE way both checks sum routed image jobs. Pure. */
+export function routedImageFigures(images: ReadonlyArray<RoutedImageJob>): RoutedImageFigures {
+  return images.reduce<RoutedImageFigures>((s, j) => {
+    const figure = j.billedUsd ?? j.estimatedUsd
+    return {
+      billedUsd: round(s.billedUsd + (j.billedUsd ?? 0)),
+      billedJobs: s.billedJobs + (j.billedUsd !== null ? 1 : 0),
+      pendingUsd: round(s.pendingUsd + (j.billedUsd === null ? (j.estimatedUsd ?? 0) : 0)),
+      unpriced: s.unpriced + (figure === null ? 1 : 0),
+      lossUsd: round(s.lossUsd + (j.completed ? 0 : (figure ?? 0))),
+      lossJobs: s.lossJobs + (j.completed ? 0 : 1),
+      clipUsd: Math.max(s.clipUsd, figure ?? 0),
+    }
+  }, { billedUsd: 0, billedJobs: 0, pendingUsd: 0, unpriced: 0, lossUsd: 0, lossJobs: 0, clipUsd: 0 })
+}
+
+/** A day's routed images in an alert's words: what was billed and on how many, then what is still to be priced and what was lost. */
+function routedImageWords(d: Pick<AccountDay, "imageUsd" | "imageJobs" | "imagePendingUsd" | "imageUnpriced" | "imageLossUsd" | "imageLossJobs">): string {
+  const parts = [`${(d.imageUsd ?? 0).toFixed(2)} USD billed on ${d.imageJobs ?? 0} routed image job(s)`]
+  if ((d.imagePendingUsd ?? 0) > 0) parts.push(`${d.imagePendingUsd!.toFixed(2)} USD of routed images not billed yet, at their quote`)
+  if ((d.imageUnpriced ?? 0) > 0) parts.push(`${d.imageUnpriced} routed image job(s) with no figure at all`)
+  if ((d.imageLossJobs ?? 0) > 0) parts.push(`of all these, ${(d.imageLossUsd ?? 0).toFixed(2)} USD on ${d.imageLossJobs} routed image job(s) that did not complete (a known loss)`)
+  return parts.join(", ")
+}
+
 /** One UTC day of the account, as the pass found it. */
 export interface AccountDay {
   readonly day: string
@@ -186,7 +337,21 @@ export interface AccountDay {
   readonly actualUsd: number | null
   /** Every environment's verified bills the route billed that day. */
   readonly ledgerUsd: number
-  /** The same, per environment. */
+  /**
+   * Every environment's routed image jobs of that day the route billed
+   * ({@link routedImageFigures}): those with a billed figure (its sum, and how
+   * many), those with none at their quote (taken off the account's spend as a
+   * send still to be billed is) or with no quote either, and those that did not
+   * complete (a known loss, within the others). Absent on a day kept before
+   * they were counted.
+   */
+  readonly imageUsd?: number
+  readonly imageJobs?: number
+  readonly imagePendingUsd?: number
+  readonly imageUnpriced?: number
+  readonly imageLossUsd?: number
+  readonly imageLossJobs?: number
+  /** What each environment recorded that day ({@link recordedUsdByEnv}): its verified bills and its routed image jobs' billed figures. */
   readonly byEnv: Readonly<Record<string, number>>
   /** Delivered sends of that day with no bill yet, at the route's estimate. */
   readonly pendingUsd: number
@@ -235,6 +400,28 @@ export async function readAccountDays(): Promise<AccountDay[]> {
 }
 
 const round = (usd: number): number => Math.round(usd * 1e6) / 1e6
+
+/** A USD figure rounded to the millionth, as every figure of the reconciliation is kept. */
+export const roundUsd = round
+
+/**
+ * What each environment recorded of the route's spend, summed per
+ * environment: every verified bill among `tasks` (the video ledger) and the
+ * billed figure of every routed image job among `images` (which write no
+ * ledger). The ONE rule of what "recorded" is: the account's pass and each
+ * environment's daily check both set the account's spend against the sum of
+ * these, never against one environment's alone. Pure; a new object.
+ */
+export function recordedUsdByEnv(
+  tasks: ReadonlyArray<Pick<BilledTask, "env" | "billedUsd">>,
+  images: ReadonlyArray<Pick<RoutedImageJob, "env" | "billedUsd">>,
+): Record<string, number> {
+  const figures = [...tasks.map((t) => ({ env: t.env, usd: t.billedUsd })), ...images.map((j) => ({ env: j.env, usd: j.billedUsd }))]
+  return figures.reduce<Record<string, number>>(
+    (byEnv, f) => (f.usd === null ? byEnv : { ...byEnv, [f.env]: round((byEnv[f.env] ?? 0) + f.usd) }),
+    {},
+  )
+}
 
 /**
  * How many days back the route is asked for a day's spend: the day just ended
@@ -351,7 +538,11 @@ export async function reconcileRouteAccount(now = new Date()): Promise<AccountDa
 
     const windowStart = new Date(todayStart - ACCOUNT_DAYS_TRAILING * DAY_MS)
     const windowEnd = new Date(todayStart)
-    const [tasks, unrouted] = await Promise.all([ledgerTasksBilledBetween(windowStart, windowEnd), unroutedRouteJobsBetween(windowStart, windowEnd)])
+    const [tasks, unrouted, images] = await Promise.all([
+      ledgerTasksBilledBetween(windowStart, windowEnd),
+      unroutedRouteJobsBetween(windowStart, windowEnd),
+      routedImageJobsBetween(windowStart, windowEnd, now),
+    ])
     const percent = policy.spendDriftAlertPercent ?? VIDEO_ROUTE_POLICY_DEFAULTS.spendDriftAlertPercent
     const otherSpendUsd = typeof policy.accountOtherSpendUsdPerDay === "number" && policy.accountOtherSpendUsdPerDay > 0 ? policy.accountOtherSpendUsdPerDay : 0
     const kept = new Map(accountDaysOf(await readSettingsRowValue(ACCOUNT_ROW_KEY)).map((d) => [d.day, d]))
@@ -359,7 +550,7 @@ export async function reconcileRouteAccount(now = new Date()): Promise<AccountDa
     const at = new Date().toISOString()
 
     // The days, oldest first, with what each recorded and the account's figure for it.
-    type Raw = Omit<AccountDay, "status" | "straddleUsd" | "unrecordedUsd" | "overRecordedUsd" | "unrecordedSince" | "overRecordedSince" | "alerted" | "env" | "at"> & { status: AccountDay["status"]; clipUsd: number; recordedUsd: number; reach: number }
+    type Raw = Omit<AccountDay, "status" | "straddleUsd" | "unrecordedUsd" | "overRecordedUsd" | "unrecordedSince" | "overRecordedSince" | "alerted" | "env" | "at"> & { status: AccountDay["status"]; clipUsd: number; recordedUsd: number; toBeBilledUsd: number; reach: number }
     const raw: Raw[] = []
     for (let i = ACCOUNT_DAYS_TRAILING; i >= 1; i--) {
       const start = todayStart - i * DAY_MS
@@ -373,12 +564,15 @@ export async function reconcileRouteAccount(now = new Date()): Promise<AccountDa
       let pendingUsd = 0
       let unpricedSends = 0
       let clipUsd = 0
-      const byEnv: Record<string, number> = {}
-      for (const t of tasks) {
-        if (!inDay(t.at)) continue
+      const dayTasks = tasks.filter((t) => inDay(t.at))
+      const dayImages = images.filter((j) => inDay(j.at))
+      // What every environment recorded (the one rule both checks share): its bills and its routed images.
+      const byEnv = recordedUsdByEnv(dayTasks, dayImages)
+      const img = routedImageFigures(dayImages)
+      clipUsd = Math.max(clipUsd, img.clipUsd)
+      for (const t of dayTasks) {
         if (t.billedUsd !== null) {
           ledgerUsd += t.billedUsd
-          byEnv[t.env] = round((byEnv[t.env] ?? 0) + t.billedUsd)
           clipUsd = Math.max(clipUsd, t.billedUsd)
         } else if (t.outcome === null || t.outcome === "done") {
           // Delivered with no bill yet: the route has billed it (done means charged), at its estimate.
@@ -404,24 +598,28 @@ export async function reconcileRouteAccount(now = new Date()): Promise<AccountDa
         if (actualUsd === null) console.warn(`[video-route] the route's account spend for ${day} could not be read; it is asked again on the next pass.`)
       }
       const status: AccountDay["status"] = actualUsd !== null ? "measured" : i <= ACCOUNT_SPEND_REACH_DAYS ? "pending" : "unmeasured"
-      const recordedUsd = ledgerUsd + unroutedUsd
+      const recordedUsd = Object.values(byEnv).reduce((sum, usd) => sum + usd, 0) + unroutedUsd
+      // Still to be billed: video sends at their estimate, and routed images with no billed figure at their quote.
+      const toBeBilledUsd = pendingUsd + img.pendingUsd
       raw.push({
-        day, status, actualUsd, ledgerUsd: round(ledgerUsd), byEnv, pendingUsd: round(pendingUsd), unpricedSends, unroutedUsd: round(unroutedUsd), unroutedJobs, otherSpendUsd,
-        toleranceUsd: round(Math.max((recordedUsd + pendingUsd) * (percent / 100), MIDNIGHT_STRADDLE_ALLOWANCE_USD)), clipUsd: round(clipUsd), recordedUsd, reach: i,
+        day, status, actualUsd, ledgerUsd: round(ledgerUsd),
+        imageUsd: img.billedUsd, imageJobs: img.billedJobs, imagePendingUsd: img.pendingUsd, imageUnpriced: img.unpriced, imageLossUsd: img.lossUsd, imageLossJobs: img.lossJobs,
+        byEnv, pendingUsd: round(pendingUsd), unpricedSends, unroutedUsd: round(unroutedUsd), unroutedJobs, otherSpendUsd,
+        toleranceUsd: round(Math.max((recordedUsd + toBeBilledUsd) * (percent / 100), MIDNIGHT_STRADDLE_ALLOWANCE_USD)), clipUsd: round(clipUsd), recordedUsd, toBeBilledUsd, reach: i,
       })
     }
     const offset = offsetMidnightStraddles(raw.map((d) => ({
-      // Spend nothing recorded: what the account spent beyond every bill, every send still to be billed,
-      // every unrouted job and the known other spend.
-      unrecordedUsd: d.actualUsd === null ? null : round(Math.max(0, d.actualUsd - d.recordedUsd - d.pendingUsd - otherSpendUsd)),
-      // Recorded beyond the account: the bills recorded (an estimate of a send still to be billed is not one).
+      // Spend nothing recorded: what the account spent beyond every bill, every routed image, every send or
+      // image still to be billed, every unrouted job and the known other spend.
+      unrecordedUsd: d.actualUsd === null ? null : round(Math.max(0, d.actualUsd - d.recordedUsd - d.toBeBilledUsd - otherSpendUsd)),
+      // Recorded beyond the account: the bills and routed images recorded (an estimate of a send still to be billed is not one).
       overRecordedUsd: d.actualUsd === null ? null : round(Math.max(0, d.recordedUsd - d.actualUsd)),
       clipUsd: d.clipUsd,
     })))
 
     const days: AccountDay[] = []
     for (let k = 0; k < raw.length; k++) {
-      const { clipUsd: _clip, recordedUsd: _recorded, reach: _reach, ...d } = raw[k]!
+      const { clipUsd: _clip, recordedUsd: _recorded, toBeBilledUsd: _toBeBilled, reach: _reach, ...d } = raw[k]!
       const { unrecordedUsd, overRecordedUsd, straddleUsd } = offset[k]!
       const before = kept.get(d.day)
       const alerted: { unrecordedUsd?: number; overRecordedUsd?: number; unmeasured?: boolean } = { ...(before?.alerted ?? {}) }
@@ -431,20 +629,20 @@ export async function reconcileRouteAccount(now = new Date()): Promise<AccountDa
       const unrecordedSince = since(unrecordedUsd, before?.unrecordedSince)
       const overRecordedSince = since(overRecordedUsd, before?.overRecordedSince)
       if (unrecordedUsd !== null && unrecordedSince !== undefined && unrecordedSince < passDay && (alerted.unrecordedUsd === undefined || unrecordedUsd > alerted.unrecordedUsd + d.toleranceUsd)) {
-        const message = `On ${d.day} the route's account spent ${d.actualUsd!.toFixed(2)} USD, ${unrecordedUsd.toFixed(2)} USD more than everything recorded for that day across every environment (${d.ledgerUsd.toFixed(2)} USD of verified bills, ${d.pendingUsd.toFixed(2)} USD of sends still to be billed${d.unpricedSends > 0 ? ` and ${d.unpricedSends} with no estimate` : ""}, ${d.unroutedUsd.toFixed(2)} USD on ${d.unroutedJobs} unrouted alternate-route job(s), ${otherSpendUsd.toFixed(2)} USD of known other spend${straddleUsd > 0 ? `, ${straddleUsd.toFixed(2)} USD offset by a neighbouring day` : ""}; tolerance ${d.toleranceUsd.toFixed(2)} USD), on two checks in a row. Paid tasks that nothing here recorded may exist: check the route's own task list for that day.`
+        const message = `On ${d.day} the route's account spent ${d.actualUsd!.toFixed(2)} USD, ${unrecordedUsd.toFixed(2)} USD more than everything recorded for that day across every environment (${d.ledgerUsd.toFixed(2)} USD of verified bills, ${routedImageWords(d)}, ${d.pendingUsd.toFixed(2)} USD of sends still to be billed${d.unpricedSends > 0 ? ` and ${d.unpricedSends} with no estimate` : ""}, ${d.unroutedUsd.toFixed(2)} USD on ${d.unroutedJobs} unrouted alternate-route job(s), ${otherSpendUsd.toFixed(2)} USD of known other spend${straddleUsd > 0 ? `, ${straddleUsd.toFixed(2)} USD offset by a neighbouring day` : ""}; tolerance ${d.toleranceUsd.toFixed(2)} USD), on two checks in a row. Paid tasks that nothing here recorded may exist: check the route's own task list for that day.`
         console.error(`[ALERT] video route: ${message}`)
         await alertKept({ key: `account-unrecorded:${d.day}`, message })
         alerted.unrecordedUsd = unrecordedUsd
       }
       if (overRecordedUsd !== null && overRecordedSince !== undefined && overRecordedSince < passDay && (alerted.overRecordedUsd === undefined || overRecordedUsd > alerted.overRecordedUsd + d.toleranceUsd)) {
-        const message = `On ${d.day} everything recorded across every environment (${d.ledgerUsd.toFixed(2)} USD of verified bills and ${d.unroutedUsd.toFixed(2)} USD on unrouted alternate-route jobs) comes to ${overRecordedUsd.toFixed(2)} USD more than the route's account reports it spent (${d.actualUsd!.toFixed(2)} USD${straddleUsd > 0 ? `; ${straddleUsd.toFixed(2)} USD offset by a neighbouring day` : ""}; tolerance ${d.toleranceUsd.toFixed(2)} USD), on two checks in a row. The recorded bills may be wrong.`
+        const message = `On ${d.day} everything recorded across every environment (${d.ledgerUsd.toFixed(2)} USD of verified bills, ${routedImageWords(d)} and ${d.unroutedUsd.toFixed(2)} USD on unrouted alternate-route jobs) comes to ${overRecordedUsd.toFixed(2)} USD more than the route's account reports it spent (${d.actualUsd!.toFixed(2)} USD${straddleUsd > 0 ? `; ${straddleUsd.toFixed(2)} USD offset by a neighbouring day` : ""}; tolerance ${d.toleranceUsd.toFixed(2)} USD), on two checks in a row. The recorded bills may be wrong.`
         console.error(`[ALERT] video route: ${message}`)
         await alertKept({ key: `account-over-recorded:${d.day}`, message })
         alerted.overRecordedUsd = overRecordedUsd
       }
       // A day that was asked for and stayed unread until the route no longer reports it (a day never asked for, before the first pass, is not).
       if (d.status === "unmeasured" && alerted.unmeasured !== true && before?.status === "pending") {
-        const message = `The route's account spend for ${d.day} could not be read while the route still reported that day: the day is not compared with what was recorded (${d.ledgerUsd.toFixed(2)} USD of verified bills across every environment).`
+        const message = `The route's account spend for ${d.day} could not be read while the route still reported that day: the day is not compared with what was recorded (${d.ledgerUsd.toFixed(2)} USD of verified bills and ${routedImageWords(d)} across every environment).`
         console.error(`[ALERT] video route: ${message}`)
         await alertKept({ key: `account-unmeasured:${d.day}`, message })
         alerted.unmeasured = true

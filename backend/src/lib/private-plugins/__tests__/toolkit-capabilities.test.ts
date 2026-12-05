@@ -143,6 +143,13 @@ describe("tk.capabilities", () => {
     }
   })
 
+  it("advertises tk.operatorAlerts, and has its record member", () => {
+    // toolkit-operator-alerts.test.ts proves the member: the host's own alert list, deduplicated by key; it reaches ee/ only through a dynamic import.
+    const tk = buildToolkit()
+    expect(tk.capabilities?.operatorAlerts).toBe(true)
+    expect(typeof tk.operatorAlerts?.record).toBe("function")
+  })
+
   it("is a stable, frozen snapshot, not a per-call mutable object", () => {
     const caps = buildToolkit().capabilities
     expect(caps).toBeDefined()

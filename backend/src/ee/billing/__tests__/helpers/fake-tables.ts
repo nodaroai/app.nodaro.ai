@@ -3,7 +3,8 @@
  * An in-memory stand-in for the few PostgREST calls the routed-video modules
  * make (`from(table)` → select / insert / upsert / update / delete, the
  * filters eq / neq / is / in / gt / gte / lt / lte — JSON paths such as
- * `detail->>billedAt` included — order, limit, range, maybeSingle, a head
+ * `detail->>billedAt` included — select aliases of a JSON path
+ * (`env:input_data->a->>b`, answered as PostgREST does), order, limit, range, maybeSingle, a head
  * count), so a test runs the REAL ledger, resolve and settlement modules over
  * one table instead of mocking each read. `video_route_ledger` keeps its
  * unique (job_id, kind, send, key) and answers 23505 like the database.
@@ -31,6 +32,33 @@ function valueAt(row: Row, path: string): unknown {
   let v: unknown = row
   for (const p of parts) v = v && typeof v === "object" ? (v as Row)[p] : undefined
   return v
+}
+
+/** The `alias:a->b->>c` entries of a select list: PostgREST answers each JSON path under its alias (`->>` as text). */
+function aliasesOf(cols: string | undefined): Array<{ alias: string; path: string; text: boolean }> {
+  return (cols ?? "").split(",").flatMap((entry) => {
+    const m = /^\s*(\w+):(\w+(?:->>?\w+)+)\s*$/.exec(entry)
+    return m ? [{ alias: m[1]!, path: m[2]!, text: /->>\w+$/.test(m[2]!) }] : []
+  })
+}
+
+/**
+ * A row as a select answers it in this fake: every column, plus each aliased
+ * JSON path the select names (`alias:a->b->>c`), unless the row already holds
+ * a value under that alias (a fixture's shortcut). Exported for a hand-rolled
+ * mock that wants the same answer.
+ */
+export function selectedRow(row: Row, cols: string | undefined): Row {
+  const aliases = aliasesOf(cols)
+  return { ...Object.fromEntries(aliases.filter((a) => !(a.alias in row)).map((a) => [a.alias, selected(row, a.path, a.text)])), ...structuredClone(row) }
+}
+
+/** A JSON path's value as PostgREST answers it: `->` the JSON itself, `->>` its text (null stays null). */
+function selected(row: Row, path: string, text: boolean): unknown {
+  const v = valueAt(row, path)
+  if (v === undefined || v === null) return null
+  if (!text) return v
+  return typeof v === "string" ? v : typeof v === "object" ? JSON.stringify(v) : String(v)
 }
 
 const cmp = (a: unknown, b: unknown): number => {
@@ -65,7 +93,7 @@ export function createFakeTables(seed: Record<string, Row[]> = {}, opts: { now?:
 
   function builder(t: string) {
     const filters: Array<(r: Row) => boolean> = []
-    let op: { kind: "select" | "insert" | "upsert" | "update" | "delete"; row?: Row; patch?: Row; onConflict?: string; ignoreDuplicates?: boolean; head?: boolean; count?: boolean } = { kind: "select" }
+    let op: { kind: "select" | "insert" | "upsert" | "update" | "delete"; row?: Row; patch?: Row; onConflict?: string; ignoreDuplicates?: boolean; head?: boolean; count?: boolean; cols?: string } = { kind: "select" }
     let returning = false
     let order: { col: string; asc: boolean } | undefined
     let limit: number | undefined
@@ -113,14 +141,15 @@ export function createFakeTables(seed: Record<string, Row[]> = {}, opts: { now?:
         return { data: null, error: null }
       }
       const all = table(t).filter((r) => filters.every((f) => f(r)))
-      const rows = matched().map((r) => structuredClone(r))
+      // Every column comes back (the fake does not narrow), plus each aliased JSON path the select names.
+      const rows = matched().map((r) => selectedRow(r, op.cols))
       if (single) return { data: rows[0] ?? null, error: null }
       return { data: op.head ? null : rows, error: null, ...(op.count ? { count: all.length } : {}) }
     }
 
     const chain: Record<string, unknown> = {
-      select: (_cols?: string, o?: { count?: string; head?: boolean }) => {
-        if (op.kind === "select") op = { kind: "select", head: o?.head === true, count: o?.count === "exact" }
+      select: (cols?: string, o?: { count?: string; head?: boolean }) => {
+        if (op.kind === "select") op = { kind: "select", head: o?.head === true, count: o?.count === "exact", cols }
         else returning = true
         return chain
       },

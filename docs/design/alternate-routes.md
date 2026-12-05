@@ -309,7 +309,15 @@ time travel in the request's `keyframes` field.
   them.
 - **Admin alerts** appear in Admin → Video route. Price changes, pending
   settlement, low balances and reconciliation differences never send
-  customer notifications.
+  customer notifications. A plugin files its own alert, shown in the same
+  list, through `tk.operatorAlerts.record({ key, kind, message })`
+  (`ee/billing/video-route-alerts.ts`): deduplicated by its key as the host's
+  are and shown under a `plugin:` prefix. The plugins' alerts are kept in a
+  settings row of their own (`video_route_alerts:plugin:<env>`, at most 50),
+  so a plugin's write never contends with a host alert's and never pushes one
+  out; the same alert again writes nothing. It is for conditions an admin
+  acts on, not for a per-job hot path, and its message carries no sensitive
+  details and no control character but a newline or a tab.
 - **Losses and late bills.** A recorded loss is the route's bill (the quote
   of a delivered send not billed yet) for the sends that are not charged, in
   base credits: the route's cost alone, with nothing the platform adds
@@ -325,13 +333,37 @@ time travel in the request's `keyframes` field.
 - **Reconciliation** counts each bill on the day the route billed it
   (`routeBillingAtOf`: the route's own completion time, `completedAt`, when
   its done read reports one, else the time the task was first read done),
-  not the day the bill reached the ledger. Each environment keeps its own
-  day for context. The route's account is shared with every environment on
-  the database and with alternate-route jobs that write no ledger, so the
-  one comparison that can find unrecorded spend is made once per account
-  (`ee/billing/video-route-account.ts`): the account's spend for each UTC
-  day against every environment's bills, sends still to be billed at their
-  estimate, and those jobs' recorded cost by the day they completed. Past
+  not the day the bill reached the ledger. A routed image job writes no
+  ledger row: what the route took for it is the figure its done read reported
+  (`input_data.__imageRouteRun.billedUsd`, kept the moment the route reported
+  it done), else the job's `provider_cost`; it counts on the day of that done
+  read (`__imageRouteRun.at`), else the day the job ended, in the environment
+  its signed decision names (`unknown` when it names none)
+  (`routedImageJobsBetween`, which reads this kind's jobs by when they ended,
+  in any status and never past the moment the pass began, and also the ones a
+  person cancelled after the route reported them done, which a cancel leaves
+  with no end time; both through the partial index of migration 903, each job
+  kept once by its id). One the route
+  billed that did not complete after (failed, cancelled, blocked by the result
+  gate, rejected on review) still counts, as a known loss; one the route ended
+  with no result, or that never reached a task, was not billed. One with no
+  figure counts at its decision's quote as still to be billed, or as unpriced
+  with none. How the images are summed is one rule (`routedImageFigures`), and
+  what "recorded" is, per environment, another (`recordedUsdByEnv`: the
+  ledger's verified bills and the routed images' billed figures); both checks
+  below use both. Each environment keeps its own day for
+  context: its own bills and routed images beside what every environment
+  recorded, and the account's spend set against that sum, never against one
+  environment's alone (staging and production both record every send they
+  make, on one shared account). The route's account is shared with every
+  environment on the database and with alternate-route jobs that write no
+  ledger, so the one comparison that can find unrecorded spend is made once
+  per account (`ee/billing/video-route-account.ts`): the account's spend for
+  each UTC day against everything every environment recorded, sends still to
+  be billed at their estimate and routed images at their quote, and those
+  jobs' recorded cost by the day they completed. A route may report an image's cost as its listed price rather
+  than an amount it was billed, so this pass is also where a change in what
+  the route takes for an image shows. Past
   the policy's `spendDriftAlertPercent` (never less than the midnight
   allowance), spend above everything recorded (less the policy's known other
   spend on the account, `accountOtherSpendUsdPerDay`, default 0) is alerted

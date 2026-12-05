@@ -3822,6 +3822,12 @@ export interface PluginToolkit {
    */
   adminPricing?: PluginAdminPricingToolkit
   /**
+   * Files an internal alert in the list an admin sees, beside the host's own
+   * (`PluginOperatorAlertsToolkit`). ADDITIVE-OPTIONAL (no CONTRACT_VERSION
+   * bump; `capabilities.operatorAlerts`) — `?.`-guard it.
+   */
+  operatorAlerts?: PluginOperatorAlertsToolkit
+  /**
    * The generic account-secret store (`plugin_account_secrets`). Its
    * decrypting members exist only in the daemon host's toolkit — see
    * `PluginAccountSecretsToolkit`. ADDITIVE-OPTIONAL — `?.`-guard it.
@@ -4123,6 +4129,58 @@ export interface PluginAdminPricingToolkit {
     /** ADDITIVE. A plan's credits per month (both intervals grant monthly). */
     creditsPerMonth?: number
   }>>
+}
+
+// ============================================================================
+// tk.operatorAlerts — backend/src/ee/billing/video-route-alerts.ts
+// ============================================================================
+
+/** The kinds an operator alert is filed under: the same as the host's own alerts'. */
+export type PluginOperatorAlertKind = "price-increase" | "settlement" | "balance" | "reconciliation" | "anomaly" | "route-unavailable"
+
+/** One alert a plugin files (`tk.operatorAlerts.record`). */
+export interface PluginOperatorAlert {
+  /**
+   * The alert's stable id (1 to 200 characters, trimmed, no control
+   * character): a second alert with the same key replaces the first one's
+   * message and time and keeps when it was first raised, never adds a line.
+   * Shown under a `plugin:` prefix, so it is never taken for one of the host's
+   * own alerts.
+   */
+  readonly key: string
+  readonly kind: PluginOperatorAlertKind
+  /**
+   * What the admin reads, in plain words (not empty; no control character but
+   * a newline or a tab; cut at 2,000 characters, as the host's own are). NO
+   * SENSITIVE DETAILS: no secret, key or token, no account or card details, no
+   * person's name, address or other identity. A job id or an amount is fine.
+   */
+  readonly message: string
+}
+
+/**
+ * The internal alerts an admin sees in the admin site (shown with the host's
+ * own route, balance and settlement alerts; never sent to a customer). A
+ * plugin files one there, for this environment, as the host does:
+ * deduplicated by its key, newest first. The plugins' alerts are kept apart
+ * from the host's and shown together with them: at most 50 are kept (their
+ * oldest go first), and a plugin's write never touches, delays or pushes out
+ * a host alert. Meant for conditions an admin should act on (a balance, a
+ * failing check), keyed so a repeat replaces its line: NOT for a per-job hot
+ * path, where one alert per job would crowd the list and spend a database
+ * write each. ADDITIVE-OPTIONAL (no CONTRACT_VERSION bump;
+ * `capabilities.operatorAlerts`) — `?.`-guard the group.
+ */
+export interface PluginOperatorAlertsToolkit {
+  /**
+   * Files `alert`, once it is kept. The same alert again (same key, kind and
+   * message as the one kept) writes nothing, and its time stays that of its
+   * last change. Throws, and keeps nothing, on a malformed alert (no key or a
+   * longer one, an unknown kind, an empty message, a control character or a
+   * broken one) or when it cannot be kept (retry it with the same key). A
+   * field this host does not know is ignored.
+   */
+  record(alert: PluginOperatorAlert): Promise<void>
 }
 
 /** One member per gated feature. `organizations` = `hasOrganizations()`. */
@@ -4586,6 +4644,13 @@ export interface PluginCapabilities {
    * member.
    */
   readonly adminPricing?: boolean
+  /**
+   * `tk.operatorAlerts` exists (`PluginOperatorAlertsToolkit`): a plugin files
+   * an internal alert in the list an admin sees, deduplicated by its key as
+   * the host's own are. False (or absent): an older host, with no such member;
+   * a plugin then logs what it would have filed.
+   */
+  readonly operatorAlerts?: boolean
   /**
    * The host holds and settles a plugin's routed multi-segment run end to end
    * (`PluginRoutedRunPricing`, `http.reserveRoutedRun`, `jobs.settleRoutedRun`,

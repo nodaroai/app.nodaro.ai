@@ -1828,6 +1828,8 @@ const HOST_CAPABILITIES: PluginCapabilities = Object.freeze({
   adminVideoRoute: true,
   // tk.adminPricing (where credits exist): the price list, its markups and the offers on sale (ee/billing/admin-pricing.ts).
   adminPricing: true,
+  // tk.operatorAlerts: a plugin files an internal alert in the admin's list, deduplicated by key (ee/billing/video-route-alerts.ts).
+  operatorAlerts: true,
   // `jobs.throwIfJobCancelled({ finishStartedVideo: true })`: a stop lets the started video finish (lib/stop-rule.ts).
   proStopFinishesSegment: true,
   // `markJobCompleted` accepts a run delivered as simple cuts or as its separate clips, and retries the assembly in the background.
@@ -2899,6 +2901,10 @@ export function buildToolkit(opts: BuildToolkitOptions = {}): PluginToolkit {
       get: async () => (await import("../../ee/billing/video-route-admin-model.js")).readRoutedModels(),
       setModel: async (model, setting, actorUserId) =>
         (await import("../../ee/billing/video-route-admin-model.js")).setRoutedModel(model, setting, actorUserId),
+    },
+    // An internal alert in the admin's list, beside the host's own (ee/billing/video-route-alerts.ts); loaded on use.
+    operatorAlerts: {
+      record: async (alert) => (await import("../../ee/billing/video-route-alerts.js")).recordPluginOperatorAlert(alert),
     },
     auth: {
       workflowAccess: async (userId, workflowId) =>

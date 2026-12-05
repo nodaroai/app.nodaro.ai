@@ -32,7 +32,16 @@ export interface VideoRouteAccountDay {
   actualUsd: number | null
   /** Every environment's verified bills the route billed that day. */
   ledgerUsd: number
-  /** The same, per environment. */
+  /** Every environment's routed image jobs of that day the route billed: the billed figures and how many had one (absent on a day checked before they were counted). */
+  imageUsd?: number
+  imageJobs?: number
+  /** Routed images with no billed figure: at their quote, and those with no quote either. */
+  imagePendingUsd?: number
+  imageUnpriced?: number
+  /** Routed images the route billed that did not complete (a known loss, within the figures above). */
+  imageLossUsd?: number
+  imageLossJobs?: number
+  /** What each environment recorded that day: its verified bills and its routed image jobs' billed figures. */
   byEnv: Record<string, number>
   /** Delivered sends with no bill yet, at the route's estimate. */
   pendingUsd: number
@@ -111,23 +120,41 @@ export interface VideoRouteView {
   environmentNameable: boolean
   /** On the answer to a decision only: whether the settlement applied it already (else its next run does). */
   decided?: { jobId: string; decision: "confirmed" | "rejected" | "quote"; settled: boolean; chargedCredits: number | null; heldForTotal?: boolean }
-  spendDays: Array<{
-    day: string
-    recordedUsd: number
-    /** Routed jobs that failed after the route billed them (refunded): known losses. */
-    lossesUsd: number
-    actualUsd: number | null
-    videoSeconds: number | null
-    /** What the route's SHARED account spent beyond this environment's ledger: context only, never attributed here. */
-    unexplainedUsd: number | null
-    /** What this environment's ledger recorded beyond the whole account's spend: context only (the account check alerts it, against every environment's bills). */
-    overRecordedUsd?: number | null
-    jobs: number
-    failedJobs: number
-    at: string
-  }>
+  /** Newest first (up to 30): this environment's daily spend check. */
+  spendDays: VideoRouteSpendDay[]
   /** Newest first (up to 30): the route's whole account, checked once a day for every environment together. */
   accountDays: VideoRouteAccountDay[]
+}
+
+/** One day of this environment's daily spend check (backend/src/ee/billing/video-route-watch.ts `SpendDay`). */
+export interface VideoRouteSpendDay {
+  day: string
+  /** This environment's routed jobs that were charged: their bills. */
+  recordedUsd: number
+  /** This environment's routed jobs that failed after the route billed them (refunded): known losses. */
+  lossesUsd: number
+  /** This environment's routed image jobs of that day the route billed: the billed figures and how many had one (absent on a day checked before they were counted). */
+  imagesUsd?: number
+  imageJobs?: number
+  /** Its routed images with no billed figure: at their quote, and those with no quote either. */
+  imagePendingUsd?: number
+  imageUnpriced?: number
+  /** Its routed images the route billed that did not complete (a known loss, within the figures above). */
+  imageLossUsd?: number
+  imageLossJobs?: number
+  /** Everything every environment recorded that day (bills, charged and known losses, and routed image jobs' cost): what the shared account's spend is set against. Absent on a day checked before it was kept. */
+  allEnvironmentsUsd?: number
+  /** The same, per environment. */
+  byEnv?: Record<string, number>
+  actualUsd: number | null
+  videoSeconds: number | null
+  /** What the route's SHARED account spent beyond everything every environment recorded: context only (the account check alerts). Measured against this environment alone on a day without `allEnvironmentsUsd`. */
+  unexplainedUsd: number | null
+  /** What every environment recorded beyond the whole account's spend: context only (the account check alerts it). */
+  overRecordedUsd?: number | null
+  jobs: number
+  failedJobs: number
+  at: string
 }
 
 const PATH = "/v1/admin/video-route"
