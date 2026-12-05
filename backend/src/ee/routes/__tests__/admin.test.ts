@@ -7,8 +7,11 @@ import Fastify, { type FastifyInstance } from "fastify"
 
 vi.mock("@/lib/supabase.js", () => {
   const mockFrom = vi.fn()
-  return { supabase: { from: mockFrom } }
+  return { supabase: { from: mockFrom, rpc: vi.fn() } }
 })
+
+// The price-list writes drop this process's price caches (ee/billing/model-pricing-write.ts).
+vi.mock("@/ee/billing/credits.js", () => ({ invalidateModelPricingCache: vi.fn() }))
 
 vi.mock("@/lib/config.js", () => ({
   config: {
@@ -38,6 +41,7 @@ vi.mock("@/ee/middleware/require-admin.js", () => ({
 // ---------------------------------------------------------------------------
 
 import { adminRoutes } from "../admin.js"
+import { adminModelPricingRoutes } from "../admin-model-pricing.js"
 import { supabase } from "../../../lib/supabase.js"
 
 // ---------------------------------------------------------------------------
@@ -67,6 +71,8 @@ beforeEach(async () => {
 
   await app.register(async (instance) => {
     await adminRoutes(instance)
+    // The price list's routes, in their own module since they outgrew this one.
+    await adminModelPricingRoutes(instance)
   })
 
   await app.ready()
@@ -414,6 +420,28 @@ describe("GET /v1/admin/model-pricing", () => {
 
     expect(res.statusCode).toBe(500)
     expect(res.json().error.code).toBe("internal_error")
+    // The database's own words go to the log, never to the admin.
+    expect(res.body).not.toContain("DB down")
+  })
+})
+
+describe("the price list's writes never pass the database's own words on", () => {
+  const refused = { data: null, error: { code: "XX000", message: "deadlock detected on relation model_pricing" } }
+
+  it("the switch", async () => {
+    vi.mocked(supabase.rpc).mockResolvedValueOnce(refused as never)
+    const res = await app.inject({ method: "PUT", url: `/v1/admin/model-pricing/${TEST_MODEL_ID}/toggle`, headers: { "x-user-id": TEST_USER_ID }, payload: { isEnabled: false } })
+    expect(res.statusCode).toBe(500)
+    expect(res.json().error.code).toBe("internal_error")
+    expect(res.body).not.toContain("deadlock")
+  })
+
+  it("the delete", async () => {
+    vi.mocked(supabase.rpc).mockResolvedValueOnce(refused as never)
+    const res = await app.inject({ method: "DELETE", url: `/v1/admin/model-pricing/${TEST_MODEL_ID}`, headers: { "x-user-id": TEST_USER_ID } })
+    expect(res.statusCode).toBe(500)
+    expect(res.json().error.code).toBe("internal_error")
+    expect(res.body).not.toContain("deadlock")
   })
 })
 
@@ -451,7 +479,43 @@ describe("POST /v1/admin/model-pricing", () => {
     expect(res.json().error.code).toBe("validation_error")
   })
 
-  it("returns 200 on success", async () => {
+  it("returns 400 for a price that is not a whole number of credits", async () => {
+    const res = await app.inject({
+      method: "POST",
+      url: "/v1/admin/model-pricing",
+      headers: { "x-user-id": TEST_USER_ID },
+      payload: { modelIdentifier: "flux", displayName: "Flux", category: "image", creditCost: 10.5 },
+    })
+    expect(res.statusCode).toBe(400)
+    expect(supabase.rpc).not.toHaveBeenCalled()
+  })
+
+  it("returns a clear 400 for a price past the column's limit, never sent to the database", async () => {
+    const res = await app.inject({
+      method: "POST",
+      url: "/v1/admin/model-pricing",
+      headers: { "x-user-id": TEST_USER_ID },
+      payload: { modelIdentifier: "flux", displayName: "Flux", category: "image", creditCost: 2_147_483_648 },
+    })
+    expect(res.statusCode).toBe(400)
+    expect(JSON.stringify(res.json())).toContain("A price is at most 2,147,483,647 credits")
+    expect(supabase.rpc).not.toHaveBeenCalled()
+  })
+
+  it("a write the database refuses answers a general sentence, never the database's own words", async () => {
+    vi.mocked(supabase.rpc).mockResolvedValueOnce({ data: null, error: { code: "XX000", message: "deadlock detected on relation model_pricing" } } as never)
+    const res = await app.inject({
+      method: "POST",
+      url: "/v1/admin/model-pricing",
+      headers: { "x-user-id": TEST_USER_ID },
+      payload: { modelIdentifier: "flux", displayName: "Flux", category: "image", creditCost: 10 },
+    })
+    expect(res.statusCode).toBe(500)
+    expect(res.json().error.code).toBe("internal_error")
+    expect(res.body).not.toContain("deadlock")
+  })
+
+  it("returns 200 on success: the one write of the admin routes, with the lock when it sets the price", async () => {
     const modelData = {
       id: TEST_MODEL_ID,
       model_identifier: "flux",
@@ -460,11 +524,9 @@ describe("POST /v1/admin/model-pricing", () => {
       credit_cost: 10,
       is_enabled: true,
       tier_restriction: "free",
+      admin_locked: true,
     }
-    const mockSingle = vi.fn().mockResolvedValue({ data: modelData, error: null })
-    const mockSelect = vi.fn().mockReturnValue({ single: mockSingle })
-    const mockUpsert = vi.fn().mockReturnValue({ select: mockSelect })
-    vi.mocked(supabase.from).mockReturnValue({ upsert: mockUpsert } as never)
+    vi.mocked(supabase.rpc).mockResolvedValue({ data: modelData, error: null } as never)
 
     const res = await app.inject({
       method: "POST",
@@ -475,32 +537,33 @@ describe("POST /v1/admin/model-pricing", () => {
         displayName: "Flux",
         category: "image",
         creditCost: 10,
+        reason: "new row",
       },
     })
 
     expect(res.statusCode).toBe(200)
     expect(res.json().data).toEqual(modelData)
-    expect(mockUpsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        model_identifier: "flux",
+    expect(supabase.rpc).toHaveBeenCalledWith("admin_write_model_pricing", {
+      p_op: "upsert",
+      p_identifier: "flux",
+      p_row_id: null,
+      p_fields: {
         display_name: "Flux",
         category: "image",
         credit_cost: 10,
         is_enabled: true,
         tier_restriction: "free",
-      }),
-      { onConflict: "model_identifier" }
-    )
+      },
+      p_lock_on_price_change: true,
+      p_actor: TEST_USER_ID,
+      p_source: "admin",
+      p_reason: "new row",
+      p_reverts: null,
+    })
   })
 
   it("returns 500 on DB error", async () => {
-    const mockSingle = vi.fn().mockResolvedValue({
-      data: null,
-      error: { message: "upsert failed" },
-    })
-    const mockSelect = vi.fn().mockReturnValue({ single: mockSingle })
-    const mockUpsert = vi.fn().mockReturnValue({ select: mockSelect })
-    vi.mocked(supabase.from).mockReturnValue({ upsert: mockUpsert } as never)
+    vi.mocked(supabase.rpc).mockResolvedValue({ data: null, error: { code: "XX000", message: "upsert failed" } } as never)
 
     const res = await app.inject({
       method: "POST",
@@ -560,15 +623,8 @@ describe("PUT /v1/admin/model-pricing/:id/toggle", () => {
     expect(res.json().error.code).toBe("validation_error")
   })
 
-  it("returns 404 on PGRST116", async () => {
-    const mockSingle = vi.fn().mockResolvedValue({
-      data: null,
-      error: { code: "PGRST116", message: "not found" },
-    })
-    const mockSelect = vi.fn().mockReturnValue({ single: mockSingle })
-    const mockEq = vi.fn().mockReturnValue({ select: mockSelect })
-    const mockUpdate = vi.fn().mockReturnValue({ eq: mockEq })
-    vi.mocked(supabase.from).mockReturnValue({ update: mockUpdate } as never)
+  it("returns 404 when no row has that id", async () => {
+    vi.mocked(supabase.rpc).mockResolvedValue({ data: null, error: null } as never)
 
     const res = await app.inject({
       method: "PUT",
@@ -581,17 +637,13 @@ describe("PUT /v1/admin/model-pricing/:id/toggle", () => {
     expect(res.json().error.code).toBe("not_found")
   })
 
-  it("returns 200 on success", async () => {
+  it("returns 200 on success: a switch, recorded, never a lock", async () => {
     const updatedModel = {
       id: TEST_MODEL_ID,
       model_identifier: "flux",
       is_enabled: false,
     }
-    const mockSingle = vi.fn().mockResolvedValue({ data: updatedModel, error: null })
-    const mockSelect = vi.fn().mockReturnValue({ single: mockSingle })
-    const mockEq = vi.fn().mockReturnValue({ select: mockSelect })
-    const mockUpdate = vi.fn().mockReturnValue({ eq: mockEq })
-    vi.mocked(supabase.from).mockReturnValue({ update: mockUpdate } as never)
+    vi.mocked(supabase.rpc).mockResolvedValue({ data: updatedModel, error: null } as never)
 
     const res = await app.inject({
       method: "PUT",
@@ -602,17 +654,19 @@ describe("PUT /v1/admin/model-pricing/:id/toggle", () => {
 
     expect(res.statusCode).toBe(200)
     expect(res.json().data).toEqual(updatedModel)
+    expect(supabase.rpc).toHaveBeenCalledWith("admin_write_model_pricing", expect.objectContaining({
+      p_op: "update",
+      p_identifier: null,
+      p_row_id: TEST_MODEL_ID,
+      p_fields: { is_enabled: false },
+      p_lock_on_price_change: false,
+      p_actor: TEST_USER_ID,
+      p_source: "admin",
+    }))
   })
 
   it("returns 500 on DB error", async () => {
-    const mockSingle = vi.fn().mockResolvedValue({
-      data: null,
-      error: { code: "OTHER", message: "DB error" },
-    })
-    const mockSelect = vi.fn().mockReturnValue({ single: mockSingle })
-    const mockEq = vi.fn().mockReturnValue({ select: mockSelect })
-    const mockUpdate = vi.fn().mockReturnValue({ eq: mockEq })
-    vi.mocked(supabase.from).mockReturnValue({ update: mockUpdate } as never)
+    vi.mocked(supabase.rpc).mockResolvedValue({ data: null, error: { code: "OTHER", message: "DB error" } } as never)
 
     const res = await app.inject({
       method: "PUT",
@@ -642,14 +696,10 @@ describe("DELETE /v1/admin/model-pricing/:id", () => {
     expect(res.json().error.code).toBe("validation_error")
   })
 
-  // The delete reads the row's identifier back (`.select().maybeSingle()`) so
-  // the model switch (lib/model-switch.ts) forgets a switched-off row at once.
+  // The delete answers the deleted row (the one write of the admin routes keeps it in the
+  // price list's history) so the model switch (lib/model-switch.ts) forgets a switched-off row at once.
   const deleteChain = (result: { data: unknown; error: unknown }) => {
-    const mockMaybeSingle = vi.fn().mockResolvedValue(result)
-    const mockSelect = vi.fn().mockReturnValue({ maybeSingle: mockMaybeSingle })
-    const mockEq = vi.fn().mockReturnValue({ select: mockSelect })
-    const mockDelete = vi.fn().mockReturnValue({ eq: mockEq })
-    vi.mocked(supabase.from).mockReturnValue({ delete: mockDelete } as never)
+    vi.mocked(supabase.rpc).mockResolvedValue(result as never)
   }
 
   it("returns 200 on success, and a switched-off row that is deleted stops being hidden at once", async () => {
@@ -666,6 +716,7 @@ describe("DELETE /v1/admin/model-pricing/:id", () => {
     expect(res.statusCode).toBe(200)
     expect(res.json().success).toBe(true)
     expect(isModelSwitchedOff("old-model")).toBe(false)
+    expect(supabase.rpc).toHaveBeenCalledWith("admin_write_model_pricing", expect.objectContaining({ p_op: "delete", p_row_id: TEST_MODEL_ID, p_source: "admin" }))
     __resetModelSwitchForTests()
   })
 

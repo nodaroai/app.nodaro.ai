@@ -828,7 +828,7 @@ export async function reserveCreditsForJobImpl(
     }
     // Held as a default run: an image route may still take the run at this very price
     // (image-route-admission.ts). Never throws; a run it takes keeps its hold. A request it
-    // refuses has already failed, its hold released: the refusal (503, "try again later")
+    // refuses has already failed, its hold released: the refusal (503 "try again later", or the status and sentence of the reason it gave)
     // is the answer, and the job is never queued.
     else if (holdCredits === undefined && !options?.routedRun && platformImageRouteMayAsk(modelIdentifier)) {
       const platformImage = await admitPlatformImageRoute({ jobId, priceId: modelIdentifier, heldCredits: reservation.creditsReserved })

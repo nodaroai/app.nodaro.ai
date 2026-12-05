@@ -158,7 +158,7 @@ export async function reconcileImageRouteJob(
       result: {
         url: done.resultUrl,
         cost: billedUsd,
-        providerUsed: routedProviderUsed(service),
+        providerUsed: routedProviderUsed(service, routeId),
         ...(providerMs !== undefined ? { providerMs } : {}),
       },
       claimant: opts?.claimant ?? "cron",

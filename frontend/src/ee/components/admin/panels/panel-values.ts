@@ -4,10 +4,24 @@ import { PANEL_FIELD_KINDS, type PanelField, type PanelTab, type PanelView } fro
  * The fields of a panel view and their current values. A value is kept as the
  * input shows it (a number field's text, so "1." can be typed) and turned into
  * the field's own type only when it is sent: a number field sends a number or
- * null, a checkbox a boolean, every other kind a string.
+ * null, a checkbox a boolean, a file field the file's text or null, every
+ * other kind a string.
  */
-export type FieldValue = string | boolean
+
+/** A file picked in a file field: its name and size for the field to show, and the text it was read as. */
+export interface PanelFileValue {
+  readonly fileName: string
+  readonly bytes: number
+  readonly text: string
+}
+
+export type FieldValue = string | boolean | PanelFileValue
 export type FieldValues = Readonly<Record<string, FieldValue>>
+
+/** A picked file's value (a file field with none shows ""). */
+export function isFileValue(value: unknown): value is PanelFileValue {
+  return typeof value === "object" && value !== null && typeof (value as PanelFileValue).text === "string" && typeof (value as PanelFileValue).fileName === "string"
+}
 
 const FIELD_KINDS: ReadonlySet<string> = new Set(PANEL_FIELD_KINDS)
 
@@ -41,6 +55,9 @@ export function shownValueOf(field: PanelField): FieldValue {
       return field.value === true
     case "number":
       return typeof field.value === "number" && Number.isFinite(field.value) ? String(field.value) : ""
+    case "file":
+      // A view never hands a file back: the field arrives empty.
+      return ""
     default:
       return typeof field.value === "string" ? field.value : ""
   }
@@ -53,6 +70,7 @@ export function valuesOf(view: PanelView): FieldValues {
 
 /** A shown value as the field's own type: what the state sends. */
 function sentValueOf(field: PanelField, shown: FieldValue | undefined): unknown {
+  if (field.kind === "file") return isFileValue(shown) ? shown.text : null
   if (shown === undefined) return field.kind === "checkbox" ? field.value === true : field.value
   if (field.kind === "checkbox") return shown === true
   if (field.kind === "number") {

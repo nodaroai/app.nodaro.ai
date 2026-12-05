@@ -1,6 +1,7 @@
 import { toast } from "sonner";
 import { useWorkflowStore } from "@/hooks/use-workflow-store";
 import { getJobStatusLean, getExecutionEstimate, cancelJob } from "@/lib/api";
+import { estimateModelKey } from "@/lib/execution-estimate-key";
 import { calculateProgress } from "@nodaro/shared/workflow"
 import { BACKGROUND_SCRAPE_POLL_BUDGET_MS } from "@nodaro/render-rules"
 
@@ -497,20 +498,15 @@ export function pollJobWithNodeUpdate(
         let resolvedEstimate = estimatedMs;
         if (!resolvedEstimate) {
           try {
-            const nodeData = (useWorkflowStore.getState().nodes.find(n => n.id === nodeId)?.data ?? {}) as Record<string, unknown>;
-            const model = (nodeData.provider as string) ??
-              (nodeData.ttsModel as string) ??
-              (nodeData.llmModel as string) ??
-              label.toLowerCase();
-            if (model) {
-              const est = await getExecutionEstimate(
-                model,
-                (nodeData.aspect_ratio as string) ?? (nodeData.aspectRatio as string),
-                (nodeData.resolution as string) ?? (nodeData.quality as string),
-                Number(nodeData.duration) || undefined,
-              );
-              resolvedEstimate = est.estimatedMs;
-            }
+            const node = useWorkflowStore.getState().nodes.find(n => n.id === nodeId);
+            const nodeData = (node?.data ?? {}) as Record<string, unknown>;
+            const est = await getExecutionEstimate(
+              estimateModelKey(node?.type, nodeData),
+              (nodeData.aspect_ratio as string) ?? (nodeData.aspectRatio as string),
+              (nodeData.resolution as string) ?? (nodeData.quality as string),
+              Number(nodeData.duration) || undefined,
+            );
+            resolvedEstimate = est.estimatedMs;
           } catch { /* use raw progress if estimate fetch fails */ }
         }
 

@@ -5023,6 +5023,10 @@ Three endpoints surface the caller's credit balance and transaction
 history. All three are **Cloud-edition only** — on Community/Business they
 are not registered and return 404.
 
+The price each run is charged comes from the price list administrators keep in
+Admin → Models; its history, its locks and its administrator-only routes are
+described in [Price list history and locks](./features/admin-price-history.md).
+
 | Method | Path | Query | Purpose |
 |---|---|---|---|
 | `GET` | `/v1/credits/balance` | — | Return `{ total, subscription, topup, tier, effectiveTier }`. `total = subscription + topup`. `effectiveTier` is the entitlement tier actually enforced — `"payg"` = no subscription but purchased credits (all models unlocked, no watermark, no daily cap). On a deployment-payer instance this is the caller's own pool, which does not fund their runs — read the allowance below instead; `tier` and `effectiveTier` there are the deployment's plan, the billing account's grade (a pay-as-you-go billing account reads `free` / `payg`). |

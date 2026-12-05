@@ -59,7 +59,7 @@ A single-node run, a run inside a workflow or a published app, and MCP or SDK ca
 - an uploaded clip, or one added from your own uploads in the Library: the length measured when it was uploaded;
 - a render's output (Apply EDL, a [Tighten Episode](./tighten-episode.md#steps-after-the-node)'s episode): the render's estimated length, rounded up to whole minutes;
 - the output of a step that keeps its input's length (Add Captions, Resize Video, Fade Video, Face Swap, Video Upscale, …): its input's length, read by these same rules;
-- when nothing can say how long a video will be (a Library video whose length was not recorded, a VEO or Runway extension, a video link): an **8-second stand-in**. That is a minimum: the run is charged the length it measures.
+- when nothing can say how long a video will be (a Library video whose length was not recorded, a VEO extension, a video link): an **8-second stand-in**. That is a minimum: the run is charged the length it measures.
 
 For example, a Loop repeating twice after a 15-second generation is quoted at 30 seconds (twice 15.15 seconds less the 0.15-second grace) — 66 credits<!-- credits: loop-video@6 --> — and charged by the clip it receives; three times after a 10-second generation, 66 credits<!-- credits: loop-video@6 --> too. Twice after a 10-second upload extended by 5 seconds on PixVerse V6, it is quoted at 30.2 seconds (twice 15.25 seconds less the grace) — 77 credits<!-- credits: loop-video@7 --> — where the same extension on Seedance 2.5 is quoted at 66 credits<!-- credits: loop-video@6 -->. Loop to a target length is priced by its target whatever the clip, though the clip is still measured.
 

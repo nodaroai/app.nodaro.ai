@@ -135,7 +135,9 @@ sentence and hint, but go only to the server log.
 A run the route made records the supplier its plugin names as `jobs.provider`
 (`providerName` on the service, a short lowercase slug), the way other runs
 record `kie`, `fal` or `replicate`, whether the worker delivers it or the
-recovery does. The name comes from the plugin at run time and never lives in
+recovery does. A service that names the supplier per route id
+(`providerNameOf(routeId)`) is asked with the route id the run went through
+first; an answer that is not a plain slug records `providerName`. The name comes from the plugin at run time and never lives in
 this repo; a plugin that names none records `alternate`. The analytics lane
 reads `provider_kind`.
 
@@ -585,7 +587,15 @@ stores the decision and honours it.
   refunded, with the "try again later" sentence. `{ refuse: true }`: nothing is
   sent; the job fails at once with the `route_cannot_take_request` sentence
   (`unavailable`), its hold is released, and the caller is answered with that
-  refusal (503 on the route; the node's own error in a workflow). Null leaves
+  refusal (503 on the route; the node's own error in a workflow). A refusal
+  may say why, `{ refuse: true, reason }`, with one of the video refusal
+  reasons that fit an image (`PluginImageRouteRefusalReason`:
+  `choice_not_offered`, `size_or_length`, `unavailable`, `other`): the job
+  then fails with that reason's sentence and the caller is answered with its
+  status, so `choice_not_offered` is a 422 that says the setting is not
+  offered, as for video, and nothing is charged. Any other reason (one about a
+  reference video or a draft) is `other`, so no sentence speaks of a video;
+  none is `unavailable`. Null leaves
   the run on the default provider. With no wait, a send that turns out not to
   be the request decided, or a start the route refuses before anything exists,
   takes the default provider at the same price, and a task the route ended

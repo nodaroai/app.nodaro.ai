@@ -171,7 +171,7 @@ Other settings depend on the node's model: which resolutions, aspects and durati
 
 ### Clearing a field
 
-A field set to `null` in `inputOverrides` is cleared for that run: the node runs as if it had no value there, neither `null` nor the creator's saved value. This is how the app's own card sends a setting the chosen model has no such lever for (switching Video to Video to Runway Aleph, which has no resolution setting, clears the resolution), and how it turns Draft off. A cleared field is never refused by `allowedValues` or a fixed list. As an MCP or SDK flat input, `null` is still dropped before it reaches the node; use `inputOverrides` to clear a field.
+A field set to `null` in `inputOverrides` is cleared for that run: the node runs as if it had no value there, neither `null` nor the creator's saved value. This is how the app's own card sends a setting the chosen model has no such lever for (switching Video to Video to a model that has no resolution setting clears the resolution), and how it turns Draft off. A cleared field is never refused by `allowedValues` or a fixed list. As an MCP or SDK flat input, `null` is still dropped before it reaches the node; use `inputOverrides` to clear a field.
 
 ### UGC video inputs (Nodaro Cloud)
 

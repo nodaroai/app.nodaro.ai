@@ -5,6 +5,7 @@
 
 import { create } from "zustand"
 import { executionErrorText } from "@/lib/execution-error-text"
+import { estimateModelKey } from "@/lib/execution-estimate-key"
 import type { WorkflowNode, WorkflowEdge } from "@/types/nodes"
 import {
   getPublishedApp,
@@ -762,7 +763,7 @@ async function computeProgressSegments(
     const data = (node?.data ?? {}) as Record<string, unknown>
     return {
       nodeId,
-      model: (data.provider as string) ?? (data.ttsModel as string) ?? (data.llmModel as string) ?? node?.type ?? "unknown",
+      model: estimateModelKey(node?.type, data),
       aspectRatio: (data.aspect_ratio as string) ?? (data.aspectRatio as string),
       quality: (data.resolution as string) ?? (data.quality as string),
       duration: Number(data.duration) || undefined,

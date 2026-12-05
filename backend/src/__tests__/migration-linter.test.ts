@@ -19,6 +19,25 @@
  *      NOTHING`. Without this, the migration fails on retry (after a partial
  *      run) and admins lose the ability to override pre-existing prices.
  *
+ *   4. **A price written past an admin's lock** — from migration 901 on, a
+ *      migration changes an existing row's `credit_cost` only through
+ *      `seed_model_price(id, credits)`, which leaves a row an admin locked
+ *      alone. An `UPDATE model_pricing SET credit_cost …`, an `ON CONFLICT
+ *      … DO UPDATE SET credit_cost …` or a `MERGE INTO model_pricing` would
+ *      overwrite the admin's price.
+ *
+ *   5. **A lock no admin set** — from migration 901 on, no migration sets or
+ *      clears `model_pricing.admin_locked` itself (901 included): a row is
+ *      locked only by an admin's price change made after it, and unlocked only
+ *      by the admin's "follow the seeded price again". Prices an admin set
+ *      before 901 start unlocked.
+ *
+ *   6. **A price row deleted** — after migration 901, a migration that deletes
+ *      a `model_pricing` row (`DELETE FROM model_pricing`, `TRUNCATE`) is
+ *      flagged unless it is allowlisted with its reason: a delete erases a
+ *      price an admin set, lock and all, and the next seed of the id brings
+ *      the platform's price back.
+ *
  * Older migrations may legitimately violate these rules (predate the
  * convention) and are allowlisted explicitly. Going forward, any new
  * migration must comply or be added to the allowlist with a rationale.
@@ -27,6 +46,7 @@
 import { readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 import { describe, it, expect } from "vitest"
+import { pricingMigrationStatements } from "../../scripts/lib/pricing-migration-sql.js"
 
 const REPO_ROOT = join(__dirname, "..", "..", "..")
 const MIGRATIONS_DIR = join(REPO_ROOT, "supabase/migrations")
@@ -279,9 +299,11 @@ describe("model_pricing INSERTs are idempotent", () => {
       const sql = stripComments(readFileSync(join(MIGRATIONS_DIR, filename), "utf8"))
 
       // Match each INSERT INTO ...model_pricing... statement (case-insensitive).
-      // Capture from `INSERT INTO ... model_pricing` to the next `;`.
+      // Capture from `INSERT INTO ... model_pricing` to the next `;`. The
+      // table itself, never a table whose name starts with it
+      // (model_pricing_changes, model_pricing_version: migration 901).
       const inserts = sql.matchAll(
-        /INSERT\s+INTO\s+(?:public\.)?model_pricing[\s\S]*?;/gi,
+        /INSERT\s+INTO\s+(?:public\.)?model_pricing\b[\s\S]*?;/gi,
       )
 
       const violations: string[] = []
@@ -302,4 +324,226 @@ describe("model_pricing INSERTs are idempotent", () => {
       ).toEqual([])
     },
   )
+})
+
+// ---------------------------------------------------------------------------
+// Test 4 — from migration 901 on, an existing row's price moves only through
+// seed_model_price, which leaves a row an admin locked alone.
+// ---------------------------------------------------------------------------
+
+/** The migration that brings `model_pricing.admin_locked` and `seed_model_price` (it defines them, so it is not held to this rule). */
+const PRICE_LOCK_MIGRATION = 901
+
+/**
+ * Later migrations that may write `credit_cost` another way, each with the
+ * reason (for example one that redefines `seed_model_price` itself). Add only
+ * when the write can never move a price an admin locked.
+ */
+const PRICE_WRITE_ALLOWLIST: ReadonlySet<string> = new Set<string>([])
+
+const migrationNumber = (filename: string): number => Number.parseInt(filename, 10)
+
+/** Whether the SET list of an UPDATE (or an ON CONFLICT … DO UPDATE) assigns credit_cost. */
+function setsCreditCost(setList: string): boolean {
+  return /(?:^|,)\s*(?:\w+\.)?credit_cost\s*=/i.test(setList) || /\(\s*[^)]*\bcredit_cost\b[^)]*\)\s*=/i.test(setList)
+}
+
+/** Each statement of `sql` (comments stripped) that writes an existing model_pricing row's credit_cost without seed_model_price. */
+function lockBypassingPriceWrites(sql: string): string[] {
+  const found: string[] = []
+  const snippet = (s: string) => s.slice(0, 90).replace(/\s+/g, " ")
+  for (const m of sql.matchAll(/\bUPDATE\s+(?:ONLY\s+)?(?:public\.)?model_pricing\b(?:\s+(?:AS\s+)?(?!SET\b)\w+)?\s+SET\b([\s\S]*?)(?=\bWHERE\b|\bFROM\b|\bRETURNING\b|;|$)/gi)) {
+    if (setsCreditCost(m[1]!)) found.push(`UPDATE sets credit_cost: "${snippet(m[0])}…"`)
+  }
+  for (const m of sql.matchAll(/INSERT\s+INTO\s+(?:public\.)?model_pricing\b[\s\S]*?(?:;|$)/gi)) {
+    const doUpdate = /ON\s+CONFLICT[\s\S]*?DO\s+UPDATE\s+SET\b([\s\S]*?)(?=\bWHERE\b|\bRETURNING\b|;|$)/i.exec(m[0])
+    if (doUpdate && setsCreditCost(doUpdate[1]!)) found.push(`ON CONFLICT DO UPDATE sets credit_cost: "${snippet(m[0])}…"`)
+  }
+  for (const m of sql.matchAll(/\bMERGE\s+INTO\s+(?:public\.)?model_pricing\b[^;]*/gi)) {
+    found.push(`MERGE INTO model_pricing: "${snippet(m[0])}…"`)
+  }
+  return found
+}
+
+describe("model_pricing prices move only through seed_model_price (from migration 901)", () => {
+  it("the rule reads the shapes that would overwrite an admin's price, and lets the seed through", () => {
+    const flagged = (sql: string) => lockBypassingPriceWrites(stripComments(sql)).length
+    expect(flagged("UPDATE model_pricing SET credit_cost = 5 WHERE model_identifier = 'a';")).toBe(1)
+    expect(flagged("UPDATE public.model_pricing AS mp SET is_enabled = true, credit_cost = 5 WHERE mp.model_identifier = 'a';")).toBe(1)
+    expect(flagged("UPDATE model_pricing SET (credit_cost, is_enabled) = (5, true) WHERE model_identifier = 'a';")).toBe(1)
+    expect(flagged("INSERT INTO model_pricing (model_identifier, credit_cost) VALUES ('a', 5) ON CONFLICT (model_identifier) DO UPDATE SET credit_cost = EXCLUDED.credit_cost;")).toBe(1)
+    expect(flagged("MERGE INTO model_pricing AS t USING src ON t.model_identifier = src.id WHEN MATCHED THEN UPDATE SET credit_cost = src.c;")).toBeGreaterThan(0)
+    // What stays allowed: the seed, a new id (DO NOTHING never touches a row that exists), a switch, a guard that only reads the price.
+    expect(flagged("SELECT public.seed_model_price('a', 5);")).toBe(0)
+    expect(flagged("INSERT INTO model_pricing (model_identifier, credit_cost) VALUES ('a', 5) ON CONFLICT (model_identifier) DO NOTHING;")).toBe(0)
+    expect(flagged("UPDATE model_pricing SET is_enabled = false WHERE model_identifier = 'a' AND credit_cost = 5;")).toBe(0)
+    expect(flagged("INSERT INTO model_pricing (model_identifier, credit_cost, category) VALUES ('a', 5, 'video') ON CONFLICT (model_identifier) DO UPDATE SET category = EXCLUDED.category;")).toBe(0)
+    expect(flagged("UPDATE model_pricing_changes SET reason = 'x' WHERE credit_cost = 1;")).toBe(0)
+  })
+
+  it("the pricing migration generator writes the allowed shape: a new id with DO NOTHING, an existing row through the seed", () => {
+    const flagged = (sql: string) => lockBypassingPriceWrites(stripComments(sql))
+    const known = pricingMigrationStatements({ identifier: "it's:5s", newCredits: 120, oldCredits: 100 })
+    expect(flagged(known)).toEqual([])
+    expect(known).toContain("ON CONFLICT (model_identifier) DO NOTHING;")
+    expect(known).toContain("SELECT public.seed_model_price('it''s:5s', 120, 100);")
+    expect(pricingMigrationStatements({ identifier: "a", newCredits: 5, oldCredits: null })).toContain("SELECT public.seed_model_price('a', 5);")
+    // An old price missing from the sheet is not a failure: the row is repriced from whatever unlocked price it holds.
+    expect(pricingMigrationStatements({ identifier: "a", newCredits: 5 })).toContain("SELECT public.seed_model_price('a', 5);")
+    expect(() => pricingMigrationStatements({ identifier: "a", newCredits: 1.5, oldCredits: null })).toThrow()
+  })
+
+  it("the lock migration is where the rule starts", () => {
+    expect(MIGRATION_FILES.some((f) => migrationNumber(f) === PRICE_LOCK_MIGRATION && /model_pricing_history_and_lock/.test(f))).toBe(true)
+  })
+
+  it("every later migration writes an existing row's credit_cost only through seed_model_price", () => {
+    const violations = MIGRATION_FILES.filter((f) => migrationNumber(f) > PRICE_LOCK_MIGRATION && !PRICE_WRITE_ALLOWLIST.has(f)).flatMap((filename) =>
+      lockBypassingPriceWrites(stripComments(readFileSync(join(MIGRATIONS_DIR, filename), "utf8"))).map((v) => `${filename}: ${v}`),
+    )
+    expect(
+      violations,
+      `A migration writes model_pricing.credit_cost past an admin's lock. Reprice an existing row with "SELECT public.seed_model_price('<id>', <credits>);" (it leaves a row an admin locked alone, and records the change as a seed); seed a NEW id with "INSERT INTO model_pricing … ON CONFLICT (model_identifier) DO NOTHING".\n\n${violations.map((v) => `  • ${v}`).join("\n")}`,
+    ).toEqual([])
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Test 5 — from migration 901 on (901 included), no migration sets or clears
+// model_pricing.admin_locked itself: the lock is an admin's act.
+// ---------------------------------------------------------------------------
+
+/** Migrations that may write `admin_locked` themselves, each with the reason. Add only with the owner's decision recorded beside it. */
+const LOCK_WRITE_ALLOWLIST: ReadonlySet<string> = new Set<string>([])
+
+/**
+ * `sql` without the bodies of the functions it defines: a function's body runs
+ * when something calls it (an admin's write), not when the migration runs. A
+ * `DO` block's body runs right there, in the migration, and is kept: a body is
+ * dropped only where it follows `AS` (`CREATE FUNCTION … AS $$ … $$`).
+ */
+function withoutDollarQuotedBodies(sql: string): string {
+  return sql.replace(/\bAS\s+\$([A-Za-z_]\w*)?\$[\s\S]*?\$\1\$/gi, () => "AS ''")
+}
+
+/** Each top-level statement of `sql` (comments stripped) that writes model_pricing.admin_locked. */
+function lockWrites(sql: string): string[] {
+  const found: string[] = []
+  const top = withoutDollarQuotedBodies(sql)
+  const snippet = (s: string) => s.slice(0, 90).replace(/\s+/g, " ")
+  for (const m of top.matchAll(/\bUPDATE\s+(?:ONLY\s+)?(?:public\.)?model_pricing\b(?:\s+(?:AS\s+)?(?!SET\b)\w+)?\s+SET\b([\s\S]*?)(?=\bWHERE\b|\bFROM\b|\bRETURNING\b|;|$)/gi)) {
+    if (/\badmin_locked\b/i.test(m[1]!)) found.push(`UPDATE sets admin_locked: "${snippet(m[0])}…"`)
+  }
+  for (const m of top.matchAll(/INSERT\s+INTO\s+(?:public\.)?model_pricing\b[\s\S]*?(?:;|$)/gi)) {
+    if (/\badmin_locked\b/i.test(m[0])) found.push(`INSERT writes admin_locked: "${snippet(m[0])}…"`)
+  }
+  for (const m of top.matchAll(/\bMERGE\s+INTO\s+(?:public\.)?model_pricing\b[^;]*/gi)) {
+    if (/\badmin_locked\b/i.test(m[0])) found.push(`MERGE writes admin_locked: "${snippet(m[0])}…"`)
+  }
+  return found
+}
+
+describe("no migration locks or unlocks a price itself (from migration 901 on)", () => {
+  it("the rule reads a migration's own statements, never the body of a function it defines", () => {
+    const flagged = (sql: string) => lockWrites(stripComments(sql)).length
+    expect(flagged("UPDATE public.model_pricing AS mp SET admin_locked = true WHERE mp.id IN (SELECT 1);")).toBe(1)
+    expect(flagged("UPDATE model_pricing SET credit_cost = 5, admin_locked = false WHERE model_identifier = 'a';")).toBe(1)
+    expect(flagged("INSERT INTO model_pricing (model_identifier, credit_cost, admin_locked) VALUES ('a', 5, true) ON CONFLICT (model_identifier) DO NOTHING;")).toBe(1)
+    expect(flagged("CREATE FUNCTION f() RETURNS void LANGUAGE plpgsql AS $$ BEGIN UPDATE public.model_pricing SET admin_locked = true; END $$;")).toBe(0)
+    expect(flagged("CREATE FUNCTION f() RETURNS void LANGUAGE plpgsql AS $body$ BEGIN UPDATE model_pricing SET admin_locked = true; END $body$;")).toBe(0)
+    expect(flagged("ALTER TABLE public.model_pricing ADD COLUMN IF NOT EXISTS admin_locked BOOLEAN NOT NULL DEFAULT false;")).toBe(0)
+    expect(flagged("UPDATE model_pricing SET is_enabled = false WHERE admin_locked;")).toBe(0)
+    // A DO block runs in the migration itself: its body is read.
+    expect(flagged("DO $$ BEGIN UPDATE public.model_pricing SET admin_locked = true WHERE credit_cost > 0; END $$;")).toBe(1)
+  })
+
+  it("no migration from 901 on writes admin_locked outside an admin's write", () => {
+    const violations = MIGRATION_FILES.filter((f) => migrationNumber(f) >= PRICE_LOCK_MIGRATION && !LOCK_WRITE_ALLOWLIST.has(f)).flatMap((filename) =>
+      lockWrites(stripComments(readFileSync(join(MIGRATIONS_DIR, filename), "utf8"))).map((v) => `${filename}: ${v}`),
+    )
+    expect(
+      violations,
+      `A migration sets or clears model_pricing.admin_locked itself. The lock is set only by an admin's price change (admin_write_model_pricing) and cleared only by the admin's "follow the seeded price again"; prices set before migration 901 start unlocked.\n\n${violations.map((v) => `  • ${v}`).join("\n")}`,
+    ).toEqual([])
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Test 6 — after migration 901, a migration deletes a model_pricing row only
+// when it is allowlisted with its reason.
+// ---------------------------------------------------------------------------
+
+/**
+ * Later migrations that may delete price rows, each with its reason (a model
+ * retired from the platform whose rows no run can use). A delete erases a
+ * price an admin set, lock and all.
+ */
+const PRICE_DELETE_ALLOWLIST: ReadonlyMap<string, string> = new Map<string, string>([])
+
+/** Each top-level statement of `sql` (comments stripped) that deletes model_pricing rows. A function body runs when it is called, not here. */
+function priceRowDeletes(sql: string): string[] {
+  const top = withoutDollarQuotedBodies(sql)
+  const snippet = (s: string) => s.slice(0, 90).replace(/\s+/g, " ")
+  // A TRUNCATE names a list of tables: the price list anywhere in it counts.
+  const truncatesPriceList = (list: string) =>
+    list.split(",").some((table) => /^\s*(?:ONLY\s+)?(?:public\.)?model_pricing\s*\*?\s*$/i.test(table.replace(/\b(?:RESTART|CONTINUE)\s+IDENTITY\b|\b(?:CASCADE|RESTRICT)\b/gi, "")))
+  return [
+    ...[...top.matchAll(/\bDELETE\s+FROM\s+(?:ONLY\s+)?(?:public\.)?model_pricing\b[^;]*/gi)].map((m) => `DELETE: "${snippet(m[0])}…"`),
+    ...[...top.matchAll(/\bTRUNCATE\s+(?:TABLE\s+)?([^;]*)/gi)].filter((m) => truncatesPriceList(m[1]!)).map((m) => `TRUNCATE: "${snippet(m[0])}…"`),
+  ]
+}
+
+describe("model_pricing rows are deleted only with a reason (after migration 901)", () => {
+  it("the rule reads a delete or a truncate of the price list, never of its history, nor inside a function body", () => {
+    const flagged = (sql: string) => priceRowDeletes(stripComments(sql)).length
+    expect(flagged("DELETE FROM model_pricing WHERE model_identifier = 'a';")).toBe(1)
+    expect(flagged("DELETE FROM public.model_pricing WHERE model_identifier LIKE 'old-%';")).toBe(1)
+    expect(flagged("TRUNCATE public.model_pricing;")).toBe(1)
+    // Anywhere in a TRUNCATE's list of tables.
+    expect(flagged("TRUNCATE TABLE public.jobs, public.model_pricing, public.usage_logs RESTART IDENTITY CASCADE;")).toBe(1)
+    expect(flagged("TRUNCATE public.jobs, ONLY model_pricing;")).toBe(1)
+    expect(flagged("TRUNCATE public.model_pricing_changes, public.jobs;")).toBe(0)
+    expect(flagged("DELETE FROM model_pricing_changes WHERE true;")).toBe(0)
+    expect(flagged("CREATE FUNCTION f() RETURNS void LANGUAGE plpgsql AS $$ BEGIN DELETE FROM public.model_pricing WHERE false; END $$;")).toBe(0)
+    // A DO block runs in the migration itself: a delete in it counts.
+    expect(flagged("DO $$ BEGIN DELETE FROM public.model_pricing WHERE model_identifier = 'gone'; END $$;")).toBe(1)
+  })
+
+  it("every allowlisted migration names its reason, and still deletes something", () => {
+    for (const [filename, reason] of PRICE_DELETE_ALLOWLIST) {
+      expect(reason.trim().length, `${filename} has no reason`).toBeGreaterThan(10)
+      expect(MIGRATION_FILES, `${filename} is allowlisted but does not exist`).toContain(filename)
+      expect(priceRowDeletes(stripComments(readFileSync(join(MIGRATIONS_DIR, filename), "utf8"))).length, `${filename} deletes no price row any more`).toBeGreaterThan(0)
+    }
+  })
+
+  it("no migration after 901 deletes a price row unless allowlisted", () => {
+    const violations = MIGRATION_FILES.filter((f) => migrationNumber(f) > PRICE_LOCK_MIGRATION && !PRICE_DELETE_ALLOWLIST.has(f)).flatMap((filename) =>
+      priceRowDeletes(stripComments(readFileSync(join(MIGRATIONS_DIR, filename), "utf8"))).map((v) => `${filename}: ${v}`),
+    )
+    expect(
+      violations,
+      `A migration deletes model_pricing rows. A delete erases a price an admin set, lock and all. If the rows must go (a model retired from the platform), add the migration to PRICE_DELETE_ALLOWLIST with its reason.\n\n${violations.map((v) => `  • ${v}`).join("\n")}`,
+    ).toEqual([])
+  })
+})
+
+// ---------------------------------------------------------------------------
+// The one write of the admin routes (migration 901) takes a row's lock the way
+// every other writer does: an UPDATE first. An upsert that INSERTed first and
+// updated after could wait on another writer in the opposite order.
+// ---------------------------------------------------------------------------
+
+describe("admin_write_model_pricing locks a row as every other writer does", () => {
+  it("an upsert UPDATEs first and INSERTs only when no row matched", () => {
+    const sql = readFileSync(join(MIGRATIONS_DIR, "901_model_pricing_history_and_lock.sql"), "utf8").replace(/\r\n/g, "\n")
+    const fn = /CREATE OR REPLACE FUNCTION public\.admin_write_model_pricing\([\s\S]*?AS \$\$([\s\S]*?)\$\$;/.exec(sql)?.[1] ?? ""
+    expect(fn, "the function is in migration 901").not.toBe("")
+    const writes = fn.slice(fn.indexOf("END IF;", fn.indexOf("IF p_op = 'delete' THEN")))
+    const update = writes.indexOf("UPDATE public.model_pricing AS mp")
+    const insert = writes.indexOf("INSERT INTO public.model_pricing AS mp")
+    expect(update).toBeGreaterThan(-1)
+    expect(insert).toBeGreaterThan(-1)
+    expect(update, "the UPDATE comes before the INSERT").toBeLessThan(insert)
+  })
 })

@@ -45,6 +45,8 @@ const MONEY_MARKERS: ReadonlyArray<{ re: RegExp; what: string }> = [
   { re: /from\("model_pricing"\)/, what: "writes model pricing" },
   // The one save of a price-list row (ee/billing/model-pricing-save.ts), shared with tk.adminPricing.
   { re: /updateModelPricing\(/, what: "writes model pricing" },
+  // The one write of the admin routes (ee/billing/model-pricing-write.ts): create, switch, delete, revert, follow the seed.
+  { re: /writeModelPricing\(/, what: "writes model pricing" },
   { re: /from\("app_settings"\)/, what: "writes settings (markup / service margin)" },
   { re: /storage_limit_bytes/, what: "writes a storage quota" },
   { re: /invalidateAdminCache/, what: "changes a role" },
@@ -171,6 +173,9 @@ describe("money-route totality", () => {
       // zero price for that identifier.
       "PUT /v1/admin/model-pricing/:id/toggle",
       "PATCH /v1/admin/llm-models/:modelId",
+      // The price sheet (ee/routes/admin-price-sheet.ts): a revert and "follow the seeded price" both move a price.
+      "POST /v1/admin/model-pricing/changes/:changeId/revert",
+      "POST /v1/admin/models/:identifier/pricing/follow-seeded",
       "PUT /v1/admin/settings/:key",
       // Concurrency lanes (ee/routes/admin-lanes.ts).
       "PUT /v1/admin/lanes/enforced",

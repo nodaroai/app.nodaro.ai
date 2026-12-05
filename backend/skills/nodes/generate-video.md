@@ -1,7 +1,7 @@
 ---
 node_type: generate-video
-generated_at: 2026-11-30T21:18:54.160Z
-generated_from: 0b8130f761
+generated_at: 2026-12-04T13:20:57.494Z
+generated_from: 304f081a65
 ---
 
 # Generate Video
@@ -105,7 +105,7 @@ Text-to-video from a prompt (`generate_video` over MCP, this node on the canvas)
 - Cue native audio inline: `（background music）`, `<sound effects>`, quoted dialogue.
 - End with: `HD, rich details, stable picture, keep it subtitle-free, do not generate a watermark.`
 
-The per-family doctrine below (Kling, MiniMax, VEO, Gemini Omni, Grok, Wan, HappyHorse, Runway) says what each model wants instead.
+The per-family doctrine below (Kling, MiniMax, VEO, Gemini Omni, Grok, Wan, HappyHorse) says what each model wants instead.
 
 <!-- AUTO-GEN:START mcp-call -->
 **MCP tool:** `generate_video`
@@ -555,22 +555,6 @@ subject → action → scene/environment → lighting → camera movement → st
 
 Source: KIE HappyHorse 1.1 contracts (docs.kie.ai/market/happyhorse/text-to-video,
 …/happyhorse-1-1/image-to-video, …/happyhorse-1-1/reference-to-video). Captured 2026-08-09.
-
-### Runway via KIE (runway-kie)
-
-Prompt structure (KIE contract guidance): "be specific about subject, action, style, and
-setting" — subject → action → scene → camera → style, within the 1800-character cap.
-
-**Contract facts (KIE Runway endpoint)**
-- Duration 5 or 10 seconds; quality 720p or 1080p — 10s@1080p does NOT exist (10s forces 720p; 1080p forces 5s). Choose by deliverable: crisp hero shot → 5s/1080p; longer beat → 10s/720p.
-- Text-to-video REQUIRES aspectRatio (16:9 / 4:3 / 1:1 / 3:4 / 9:16). Image-to-video IGNORES aspectRatio — the input image dictates output dimensions.
-- No audio is generated — score/SFX are a separate pass (merge-video-audio / video-sfx downstream).
-
-**Style guidance**
-- The image input anchors composition and identity — describe the motion ("she pushes the door open as the camera tracks left"), not the still.
-- Keep one continuous camera idea per clip; front-load the subject and action.
-
-Source: KIE Runway contract (docs.kie.ai/runway-api/generate-ai-video). Captured 2026-08-09.
 
 ### LTX 2.5 — Fast / Pro (ltx-2.5-fast, ltx-2.5-pro)
 

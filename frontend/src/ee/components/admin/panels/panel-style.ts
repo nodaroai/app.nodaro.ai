@@ -55,7 +55,19 @@ export interface PanelChrome {
   readonly loadFailed: string
   readonly notFound: string
   readonly rowAction: string
+  /** After an external link's label, for a screen reader. */
+  readonly newTab: string
+  readonly fileChosen: (fileName: string, size: string) => string
+  readonly fileTooBig: (max: string) => string
+  readonly fileWrongType: (accept: string) => string
+  readonly fileUnreadable: string
+  readonly fileNotUtf8: string
+  readonly bytes: (n: number) => string
 }
+
+const count = (n: number): string => n.toLocaleString("en-US", { maximumFractionDigits: 1 })
+const KIB = 1024
+const MIB = 1024 * 1024
 
 export const PANEL_CHROME: Readonly<Record<PanelLang, PanelChrome>> = {
   en: {
@@ -66,6 +78,13 @@ export const PANEL_CHROME: Readonly<Record<PanelLang, PanelChrome>> = {
     loadFailed: "This panel could not be loaded.",
     notFound: "There is no such panel on this server.",
     rowAction: "Action",
+    newTab: "(opens in a new tab)",
+    fileChosen: (fileName, size) => `Picked: ${fileName} (${size}). It is sent with the next button you press.`,
+    fileTooBig: (max) => `This file is larger than ${max}, so it was not read.`,
+    fileWrongType: (accept) => `This field takes only ${accept}, so this file was not read.`,
+    fileUnreadable: "This file could not be read.",
+    fileNotUtf8: "This file is not in UTF-8, so it was not read. Save it as UTF-8 (in Excel: \"CSV UTF-8\") and pick it again.",
+    bytes: (n) => (n < KIB ? `${count(n)} bytes` : n < MIB ? `${count(n / KIB)} KB` : `${count(n / MIB)} MB`),
   },
   he: {
     language: "שפה",
@@ -75,5 +94,12 @@ export const PANEL_CHROME: Readonly<Record<PanelLang, PanelChrome>> = {
     loadFailed: "לא ניתן לטעון את הלוח.",
     notFound: "אין לוח כזה בשרת הזה.",
     rowAction: "פעולה",
+    newTab: "(נפתח בלשונית חדשה)",
+    fileChosen: (fileName, size) => `נבחר: ${fileName} (${size}). הוא יישלח עם הכפתור הבא שנלחץ.`,
+    fileTooBig: (max) => `הקובץ גדול מ-${max}, ולכן הוא לא נקרא.`,
+    fileWrongType: (accept) => `השדה הזה מקבל רק ${accept}, ולכן הקובץ לא נקרא.`,
+    fileUnreadable: "לא ניתן היה לקרוא את הקובץ.",
+    fileNotUtf8: "הקובץ לא בקידוד UTF-8, ולכן הוא לא נקרא. צריך לשמור אותו בקידוד UTF-8 (באקסל: \"CSV UTF-8\") ולבחור אותו שוב.",
+    bytes: (n) => (n < KIB ? `${count(n)} בתים` : n < MIB ? `${count(n / KIB)} KB` : `${count(n / MIB)} MB`),
   },
 }

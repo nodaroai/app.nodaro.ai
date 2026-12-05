@@ -731,10 +731,12 @@ export interface ModelCatalogEntryFields {
    */
   mcpHidden?: boolean
   /**
-   * Left out of the public docs' model tables and the model lists in the MCP
-   * tool descriptions, while a provider can't serve this model. Not an
-   * availability switch: what hides a model from every menu and refuses a run
-   * is the admin's `model_pricing.is_enabled` (backend lib/model-switch.ts).
+   * Left out, while a provider can't serve this model, of the public docs'
+   * model tables, the MCP tools' model lists (in their descriptions, and the
+   * models `extend_video` and `modify_video` offer) and the per-model
+   * prompting advice in the node skills. Not an availability switch: what
+   * hides a model from every menu and refuses a run is the admin's
+   * `model_pricing.is_enabled` (backend lib/model-switch.ts).
    */
   docsHidden?: boolean
   /**
@@ -3893,6 +3895,14 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
   // base entry exists.)
 
   // ── Runway ──
+  // The three Runway models (this one, Runway Aleph below and Runway Extend
+  // under Extend) are withheld since 2026-12-04: the provider they run through
+  // no longer serves Runway, and every request fails there. Migration 902
+  // switched their ids off (`model_pricing.is_enabled`), which hides them from
+  // every menu and from `GET /v1/nodes`, and refuses a run. Turning the rows on
+  // at /admin/models brings them back; `docsHidden` keeps them out of the docs,
+  // the agent tools' model lists and the node skills' prompting advice until it
+  // is removed here.
   "runway-kie": {
     id: "runway-kie",
     kind: "video",
@@ -3900,6 +3910,7 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     family: "Runway",
     maker: "runway",
     label: "Runway (via KIE)",
+    docsHidden: true,
     series: "Runway",
     description: "Runway Gen-3 routed through KIE. 5/10s at 720p/1080p.",
     useCases: ["motion", "narrative"],
@@ -3915,6 +3926,7 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     family: "Runway",
     maker: "runway",
     label: "Runway Aleph V2V",
+    docsHidden: true,
     series: "Runway",
     description: "Runway Aleph — video-to-video conversion.",
     useCases: ["v2v", "restyle"],
@@ -3949,6 +3961,7 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
       { identifier: "veo-extend:quality", credits: 790, note: "VEO 3.1 Quality" },
     ],
   },
+  // Withheld with the other Runway models (see the note at `runway-kie`).
   "runway-extend": {
     id: "runway-extend",
     kind: "video",
@@ -3956,6 +3969,7 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     family: "Runway",
     maker: "runway",
     label: "Runway Extend",
+    docsHidden: true,
     series: "Runway",
     description: "Extend a Runway video by another clip.",
     useCases: ["extend"],

@@ -320,7 +320,8 @@ describe("the docs name the unbounded producers, and no longer Resize Video or L
     expect(DYNAMIC_VIDEO_OUTPUT_TYPES.length).toBeGreaterThan(0)
     for (const rel of ["app-view-modes.md", "deployment.md", "nodes/processing-video/apply-edl.md"]) {
       const text = read(rel)
-      for (const word of ["YouTube", "GIF to Video", "Render Video", "Manual Edit", "VEO or Runway", "Suno music video", "list or sub-workflow"]) {
+      // A Runway extension is unbounded too, but the docs leave Runway out while its models are hidden from them (`docsHidden`).
+      for (const word of ["YouTube", "GIF to Video", "Render Video", "Manual Edit", "VEO extension", "Suno music video", "list or sub-workflow"]) {
         expect(text, `${rel}: ${word}`).toContain(word)
       }
     }

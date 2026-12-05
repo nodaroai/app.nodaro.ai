@@ -51,6 +51,8 @@ export interface PanelTableRow {
   readonly cells: ReadonlyArray<PanelCell>
   readonly tone?: PanelTone
   readonly open?: PanelRowOpen
+  /** The row's own buttons, after its open. */
+  readonly buttons?: ReadonlyArray<PanelRowButton>
 }
 
 export interface PanelButton {
@@ -58,6 +60,17 @@ export interface PanelButton {
   readonly label: string
   readonly style?: "primary" | "secondary" | "dashed"
   readonly status?: { readonly text: string; readonly tone?: PanelTone }
+}
+
+/** A button in a table row: POSTs `{ lang, view, state: { ...state, ...button.state }, action }`, as a buttons block's button. */
+export interface PanelRowButton extends PanelButton {
+  readonly state?: Readonly<Record<string, unknown>>
+}
+
+/** A link in a text block: an admin page of this site (`/admin…`) or a full `https://` address; any other is shown as its label alone. */
+export interface PanelLink {
+  readonly href: string
+  readonly label: string
 }
 
 export interface PanelCard {
@@ -70,7 +83,7 @@ export interface PanelCard {
 export type PanelBlock =
   | { readonly kind: "section"; readonly title?: string; readonly text?: string; readonly blocks: ReadonlyArray<PanelBlock> }
   | { readonly kind: "box"; readonly tone?: PanelTone; readonly selected?: boolean; readonly blocks: ReadonlyArray<PanelBlock> }
-  | { readonly kind: "text"; readonly text: string; readonly tone?: PanelTone; readonly strong?: boolean }
+  | { readonly kind: "text"; readonly text: string; readonly tone?: PanelTone; readonly strong?: boolean; readonly link?: PanelLink }
   | { readonly kind: "cards"; readonly cards: ReadonlyArray<PanelCard> }
   | { readonly kind: "table"; readonly caption?: string; readonly columns: ReadonlyArray<string>; readonly rows: ReadonlyArray<PanelTableRow> }
   | { readonly kind: "fields"; readonly fields: ReadonlyArray<PanelField> }
@@ -97,10 +110,21 @@ export type PanelField =
   | { readonly kind: "text"; readonly name: string; readonly label: string; readonly value: string; readonly placeholder?: string }
   | { readonly kind: "checkbox"; readonly name: string; readonly label: string; readonly value: boolean; readonly note?: string }
   | { readonly kind: "radio"; readonly name: string; readonly label: string; readonly value: string; readonly options: ReadonlyArray<PanelOption> }
+  | {
+      /** A file read as text into the state under `name`, sent with the next POST; larger than `maxBytes` or not of an `accept` type, it is not read. */
+      readonly kind: "file"
+      readonly name: string
+      readonly label: string
+      readonly accept?: string
+      readonly maxBytes: number
+      readonly note?: string
+    }
+
+export type PanelFileField = Extract<PanelField, { kind: "file" }>
 
 /** The kinds this host renders; any other kind is skipped. */
 export const PANEL_BLOCK_KINDS = ["section", "box", "text", "cards", "table", "fields", "buttons"] as const satisfies ReadonlyArray<PanelBlock["kind"]>
-export const PANEL_FIELD_KINDS = ["select", "number", "text", "checkbox", "radio"] as const satisfies ReadonlyArray<PanelField["kind"]>
+export const PANEL_FIELD_KINDS = ["select", "number", "text", "checkbox", "radio", "file"] as const satisfies ReadonlyArray<PanelField["kind"]>
 
 /** What the host POSTs to a panel's route. */
 export interface PanelPostBody {

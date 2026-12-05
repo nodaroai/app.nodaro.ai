@@ -498,7 +498,13 @@ Sync". The headline gotchas:
   the backend rejects with a 400.
 - The seed migration (step 9) — without a row in `model_pricing`,
   the model is invisible in the admin UI even though
-  `STATIC_CREDIT_COSTS` charges correctly at runtime.
+  `STATIC_CREDIT_COSTS` charges correctly at runtime. A new id is
+  seeded with `INSERT INTO model_pricing … ON CONFLICT
+  (model_identifier) DO NOTHING`; an existing id is repriced with
+  `SELECT public.seed_model_price('<id>', <credits>);`, which leaves a
+  price an administrator locked alone (see
+  [Price list history and locks](./features/admin-price-history.md)).
+  The migration linter fails any other write of `credit_cost`.
 - For image and video providers, the per-provider param routing in
   `model-options.ts` matters. Different providers expect
   `aspect_ratio` vs `image_size`, native `negative_prompt` vs an

@@ -404,8 +404,8 @@ export async function reconcileAlternateRouteJob(
       url,
       // The route's own figure; none reported leaves the planned figure saved with the reference.
       cost: record.routed ? verifiedReportedUsd(done) : (usd(done.providerCostUsd) ?? null),
-      // The supplier the plugin names, as the worker records it (`routedProviderUsed`).
-      providerUsed: routedProviderUsed(service),
+      // The supplier the plugin names for the route id, as the worker records it (`routedProviderUsed`).
+      providerUsed: routedProviderUsed(service, record.routeId),
       ...(providerMs !== undefined ? { providerMs } : {}),
     },
     { claimant: opts?.claimant ?? "cron" },

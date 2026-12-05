@@ -1,8 +1,9 @@
 import { useId, type ReactNode } from "react"
 import { cn } from "@/lib/utils"
-import type { PanelBlock, PanelButton, PanelCard, PanelCell, PanelField, PanelRowOpen, PanelTableRow } from "@/ee/lib/admin-panels-types"
+import type { PanelBlock, PanelButton, PanelCard, PanelCell, PanelField, PanelLink, PanelRowButton, PanelRowOpen, PanelTableRow } from "@/ee/lib/admin-panels-types"
 import { PanelFieldInput } from "./panel-fields"
-import { listOf, type FieldValue, type FieldValues } from "./panel-values"
+import { PanelLinkText, splitAtLink } from "./panel-link"
+import { listOf, type FieldValue, type FieldValues, type PanelFileValue } from "./panel-values"
 import { FOCUS_RING, MUTED_TEXT, SECTION_SURFACE, TONE_ROW, TONE_SURFACE, TONE_TEXT, toneOf, type PanelChrome } from "./panel-style"
 
 /** What the blocks of a view report back to the page, and what they need to draw. */
@@ -13,8 +14,10 @@ export interface PanelBlockContext {
   /** A request is in flight: buttons and row opens wait for it (a double press is one press). */
   readonly busy: boolean
   readonly onField: (name: string, value: FieldValue) => void
+  readonly onFile: (name: string, file: PanelFileValue | null) => void
   readonly onAction: (action: string) => void
   readonly onOpen: (open: PanelRowOpen) => void
+  readonly onRowButton: (button: PanelRowButton) => void
 }
 
 const str = (value: unknown): string | undefined => (typeof value === "string" && value !== "" ? value : undefined)
@@ -63,11 +66,26 @@ function BoxBlock({ block, depth, ctx }: { readonly block: Extract<PanelBlock, {
   )
 }
 
-function TextBlock({ block }: { readonly block: Extract<PanelBlock, { kind: "text" }> }) {
+const isLink = (value: unknown): value is PanelLink =>
+  typeof value === "object" && value !== null && typeof (value as PanelLink).href === "string" && typeof (value as PanelLink).label === "string"
+
+function TextBlock({ block, ctx }: { readonly block: Extract<PanelBlock, { kind: "text" }>; readonly ctx: PanelBlockContext }) {
   const tone = toneOf(block.tone)
+  const text = str(block.text) ?? ""
+  const link = isLink(block.link) ? block.link : null
+  const { before, after, marked } = splitAtLink(text)
   return (
     <p data-tone={tone} className={cn("whitespace-pre-line text-[15px] leading-relaxed", tone && TONE_TEXT[tone], block.strong === true && "font-semibold")}>
-      {str(block.text) ?? ""}
+      {link ? (
+        <>
+          {before}
+          {!marked && before !== "" && " "}
+          <PanelLinkText link={link} newTab={ctx.chrome.newTab} />
+          {after}
+        </>
+      ) : (
+        text
+      )}
     </p>
   )
 }
@@ -108,7 +126,7 @@ function isCell(value: unknown): value is PanelCell {
 function TableBlock({ block, ctx }: { readonly block: Extract<PanelBlock, { kind: "table" }>; readonly ctx: PanelBlockContext }) {
   const columns = listOf(block.columns).filter((c): c is string => typeof c === "string")
   const rows = listOf(block.rows).filter((r): r is PanelTableRow => typeof r === "object" && r !== null && Array.isArray((r as PanelTableRow).cells))
-  const opens = rows.some((row) => row.open && typeof row.open.view === "string")
+  const opens = rows.some((row) => (row.open && typeof row.open.view === "string") || rowButtonsOf(row).length > 0)
   return (
     // A table wider than the screen scrolls inside its frame, which a keyboard can reach (WCAG 2.1.1).
     <div role="region" aria-label={str(block.caption) ?? columns.join(", ")} tabIndex={0} className={cn(SECTION_SURFACE, "overflow-x-auto", FOCUS_RING)}>
@@ -147,9 +165,12 @@ function TableBlock({ block, ctx }: { readonly block: Extract<PanelBlock, { kind
                 )}
                 {opens && (
                   <td className="px-4 py-1.5 text-end align-middle">
-                    {row.open && typeof row.open.view === "string" && (
-                      <OpenButton open={row.open} ctx={ctx} />
-                    )}
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      {row.open && typeof row.open.view === "string" && <OpenButton open={row.open} ctx={ctx} />}
+                      {rowButtonsOf(row).map((button, b) => (
+                        <RowButton key={`${button.action}-${b}`} button={button} rowName={cellText(cells[0])} ctx={ctx} />
+                      ))}
+                    </div>
                   </td>
                 )}
               </tr>
@@ -176,6 +197,48 @@ function OpenButton({ open, ctx }: { readonly open: PanelRowOpen; readonly ctx: 
   )
 }
 
+/** The text a cell reads as (a row's first cell names the row). */
+function cellText(cell: PanelCell | undefined): string {
+  if (cell === undefined) return ""
+  return typeof cell === "string" ? cell : (str(cell.text) ?? "")
+}
+
+function rowButtonsOf(row: PanelTableRow): readonly PanelRowButton[] {
+  return listOf(row.buttons).filter(
+    (b): b is PanelRowButton => typeof b === "object" && b !== null && typeof (b as PanelRowButton).action === "string" && typeof (b as PanelRowButton).label === "string",
+  )
+}
+
+/**
+ * A button of one table row: pressed, it sends its action as a buttons block's
+ * button does, with its own state merged in. Its accessible name is its label
+ * and the row it is in, so a "Remove" in every row says which.
+ */
+function RowButton({ button, rowName, ctx }: { readonly button: PanelRowButton; readonly rowName: string; readonly ctx: PanelBlockContext }) {
+  const style = button.style && button.style in BUTTON_STYLE ? button.style : "secondary"
+  const statusTone = toneOf(button.status?.tone)
+  return (
+    <span className="flex flex-wrap items-center justify-end gap-2">
+      <button
+        type="button"
+        aria-disabled={ctx.busy || undefined}
+        aria-label={rowName !== "" ? `${button.label}: ${rowName}` : undefined}
+        onClick={() => {
+          if (!ctx.busy) ctx.onRowButton(button)
+        }}
+        className={cn("min-h-11 whitespace-nowrap rounded-[10px] text-[15px] aria-disabled:cursor-wait aria-disabled:opacity-70", BUTTON_STYLE[style], FOCUS_RING)}
+      >
+        {button.label}
+      </button>
+      {str(button.status?.text) && (
+        <span data-tone={statusTone} className={cn("text-[13px]", statusTone ? TONE_TEXT[statusTone] : MUTED_TEXT)}>
+          {button.status?.text}
+        </span>
+      )}
+    </span>
+  )
+}
+
 function FieldsBlock({ block, ctx }: { readonly block: Extract<PanelBlock, { kind: "fields" }>; readonly ctx: PanelBlockContext }) {
   const fields = listOf(block.fields).filter(
     (f): f is PanelField => typeof f === "object" && f !== null && typeof (f as PanelField).name === "string" && typeof (f as PanelField).label === "string",
@@ -183,7 +246,7 @@ function FieldsBlock({ block, ctx }: { readonly block: Extract<PanelBlock, { kin
   return (
     <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
       {fields.map((field, i) => (
-        <PanelFieldInput key={`${field.name}-${i}`} field={field} value={ctx.values[field.name]} onChange={ctx.onField} dir={ctx.dir} />
+        <PanelFieldInput key={`${field.name}-${i}`} field={field} value={ctx.values[field.name]} onChange={ctx.onField} onFile={ctx.onFile} dir={ctx.dir} chrome={ctx.chrome} />
       ))}
     </div>
   )
@@ -235,7 +298,7 @@ function Block({ block, depth, ctx }: { readonly block: PanelBlock; readonly dep
     case "box":
       return <BoxBlock block={block} depth={depth} ctx={ctx} />
     case "text":
-      return <TextBlock block={block} />
+      return <TextBlock block={block} ctx={ctx} />
     case "cards":
       return <CardsBlock block={block} />
     case "table":

@@ -82,16 +82,17 @@ vi.mock("@/lib/credits-job-lifecycle.js", () => ({ refundJobHoldsConfirmed: funn
 const {
   admitRoutedImage, admitPlatformImageRoute, admitRoutedImageAnywhere, admitPlatformImageRouteAnywhere,
   reportImageRouteSettled, imageRoutePriceIdMayRoute, imageRouteAdmissionMayAsk, platformImageRouteMayAsk, platformImageRouteWanted, _resetImageRouteServedForTests,
-  IMAGE_ROUTE_ADMIT_DEADLINE_MS, IMAGE_ROUTE_LOOPBACK_TIMEOUT_MS, IMAGE_ROUTE_UNSERVED_TTL_MS,
+  IMAGE_ROUTE_ADMIT_DEADLINE_MS, IMAGE_ROUTE_LOOPBACK_TIMEOUT_MS, IMAGE_ROUTE_UNSERVED_TTL_MS, IMAGE_ROUTE_REFUSAL_REASONS,
 } = await import("../image-route-admission.js")
 const { setPluginServices, _resetPluginServicesForTests } = await import("../../../lib/private-plugins/services-registry.js")
 const { IMAGE_ROUTE_STAMP_KEY, imageRouteStamp, imageRouteStampOf } = await import("../../../lib/image-route-decision.js")
 const { IMAGE_ROUTE_RUN_KEY } = await import("../../../lib/image-route-request.js")
-const { ROUTE_REFUSAL_MESSAGES, isRouteCannotTakeRequestError } = await import("../../../lib/video-route-refusal.js")
+const { ROUTE_REFUSAL_MESSAGES, RouteCannotTakeRequestError, isRouteCannotTakeRequestError, routeRefusalBody, routeRefusalFromBody } = await import("../../../lib/video-route-refusal.js")
 const { CREDIT_BASE_USD } = await import("@nodaro/shared/models")
 type Req = import("../../../lib/private-plugins/types.js").PluginAlternateImageRequest
 type Ask = import("../../../lib/private-plugins/types.js").PluginPlatformRouteImageAsk
-type Answer = import("../../../lib/private-plugins/types.js").PluginPlatformRouteAnswer
+type Answer = import("../../../lib/private-plugins/types.js").PluginPlatformRouteImageAnswer
+type PluginImageRouteRefusalReason = import("../../../lib/private-plugins/types.js").PluginImageRouteRefusalReason
 
 const JOB = "77777777-7777-4777-8777-777777777777"
 const PRICE = "nano-banana-pro:2k"
@@ -497,6 +498,56 @@ describe("a route that refuses the request ({ refuse: true })", () => {
     expect(isRouteCannotTakeRequestError(await admitPlatformImageRoute({ jobId: JOB, priceId: PRICE, heldCredits: 110 }))).toBe(true)
     quiet.forEach((s) => s.mockRestore())
     expect(funnels.refundJobHoldsConfirmed).toHaveBeenCalledWith(JOB)
+  })
+
+  it("a refusal that says the setting is not offered is said as video says it: a 422 with that sentence, the job failed and refunded", async () => {
+    platformRouteImage.mockReturnValueOnce({ refuse: true, reason: "choice_not_offered" } as unknown as Answer)
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const answer = await admitPlatformImageRoute({ jobId: JOB, priceId: PRICE, heldCredits: 110 })
+    warn.mockRestore()
+    expect(answer).toMatchObject({ code: "route_cannot_take_request", reason: "choice_not_offered", status: 422, priceId: PRICE, message: ROUTE_REFUSAL_MESSAGES.choice_not_offered })
+    expect(funnels.markJobFailedDetailed).toHaveBeenCalledWith(JOB, expect.objectContaining({ error_message: ROUTE_REFUSAL_MESSAGES.choice_not_offered, from: ["pending", "queued"] }))
+    // Nothing is charged: the hold goes back.
+    expect(funnels.refundJobHoldsConfirmed).toHaveBeenCalledWith(JOB)
+    expect(h.updates).toEqual([])
+  })
+
+  it("a reason that cannot be said of an image (a reference video, a draft) or that is not one at all reads as other: no sentence speaks of a video", async () => {
+    for (const reason of ["reference_unreadable", "draft_edit", "not-a-reason"]) {
+      platformRouteImage.mockReturnValueOnce({ refuse: true, reason } as unknown as Answer)
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+      const answer = await admitPlatformImageRoute({ jobId: JOB, priceId: PRICE, heldCredits: 110 })
+      warn.mockRestore()
+      expect(answer, reason).toMatchObject({ reason: "other", status: 422, message: ROUTE_REFUSAL_MESSAGES.other })
+      expect(String((answer as Error).message)).not.toMatch(/video|draft/i)
+    }
+  })
+
+  it("the reasons an image route may give each keep their own sentence; no reason is today's try-later answer", async () => {
+    for (const reason of ["size_or_length", "unavailable", "other"] as const) {
+      platformRouteImage.mockReturnValueOnce({ refuse: true, reason } as unknown as Answer)
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+      expect(await admitPlatformImageRoute({ jobId: JOB, priceId: PRICE, heldCredits: 110 }), reason).toMatchObject({ reason, message: ROUTE_REFUSAL_MESSAGES[reason] })
+      warn.mockRestore()
+    }
+    for (const reason of [undefined, 7, null, ""]) {
+      platformRouteImage.mockReturnValueOnce({ refuse: true, reason } as unknown as Answer)
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+      expect(await admitPlatformImageRoute({ jobId: JOB, priceId: PRICE, heldCredits: 110 }), String(reason)).toMatchObject({ reason: "unavailable", status: 503 })
+      warn.mockRestore()
+    }
+  })
+
+  it("the plugin contract's image refusal reasons are exactly the host's", () => {
+    // A Record of the contract's union: a reason missing here, or one the union lacks, fails the type check.
+    const contract: Record<PluginImageRouteRefusalReason, true> = { choice_not_offered: true, size_or_length: true, unavailable: true, other: true }
+    expect(Object.keys(contract).sort()).toEqual([...IMAGE_ROUTE_REFUSAL_REASONS].sort())
+  })
+
+  it("the refusal's reason survives the answer a process sends another (the internal admission's body)", () => {
+    const sent = routeRefusalBody(new RouteCannotTakeRequestError(PRICE, "choice_not_offered", "platform-refused:choice_not_offered"))
+    expect(JSON.stringify(sent)).not.toContain("platform-refused")
+    expect(routeRefusalFromBody(PRICE, sent)).toMatchObject({ reason: "choice_not_offered", status: 422, message: ROUTE_REFUSAL_MESSAGES.choice_not_offered })
   })
 
   it("anything but exactly `refuse: true` is no refusal (the default provider)", async () => {

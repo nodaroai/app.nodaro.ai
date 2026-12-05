@@ -752,29 +752,85 @@ describe("GET /v1/admin/models", () => {
 })
 
 describe("PUT /v1/admin/models/:identifier/pricing", () => {
-  it("updates model pricing successfully", async () => {
+  const rpc = () => vi.mocked(supabase.rpc)
+  beforeEach(() => rpc().mockReset())
+
+  it("updates model pricing through the one write of the admin routes: history, and the lock when the price changes", async () => {
     const updatedModel = {
       model_identifier: "nano-banana",
       credit_cost: 6,
       is_enabled: true,
       tier_restriction: null,
+      admin_locked: true,
     }
-
-    const chain = supabaseChain({ data: updatedModel, error: null })
-    mockFrom.mockReturnValue(chain)
+    mockFrom.mockReturnValue(supabaseChain({ data: null, error: null }))
+    rpc().mockResolvedValue({ data: updatedModel, error: null } as never)
 
     const res = await app.inject({
       method: "PUT",
       url: "/v1/admin/models/nano-banana/pricing",
       headers: { "x-user-id": ADMIN_UUID },
-      payload: { creditCost: 6, isEnabled: true },
+      payload: { creditCost: 6, isEnabled: true, reason: "new list price" },
     })
 
     expect(res.statusCode).toBe(200)
     const body = res.json()
     expect(body.credit_cost).toBe(6)
     expect(body.model_identifier).toBe("nano-banana")
-    expect(mockFrom).toHaveBeenCalledWith("model_pricing")
+    expect(rpc()).toHaveBeenCalledWith("admin_write_model_pricing", {
+      p_op: "update",
+      p_identifier: "nano-banana",
+      p_row_id: null,
+      p_fields: { credit_cost: 6, is_enabled: true },
+      p_lock_on_price_change: true,
+      p_actor: ADMIN_UUID,
+      p_source: "admin",
+      p_reason: "new list price",
+      p_reverts: null,
+    })
+  })
+
+  it("a price past the column's limit is a clear 400, never sent to the database", async () => {
+    const res = await app.inject({ method: "PUT", url: "/v1/admin/models/nano-banana/pricing", headers: { "x-user-id": ADMIN_UUID }, payload: { creditCost: 2_147_483_648 } })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error).toBe("A price is at most 2,147,483,647 credits")
+    expect(rpc()).not.toHaveBeenCalled()
+    // The limit itself is a price like any other: never refused for what it is.
+    mockFrom.mockReturnValue(supabaseChain({ data: null, error: null }))
+    rpc().mockResolvedValue({ data: { model_identifier: "nano-banana", credit_cost: 2_147_483_647 }, error: null } as never)
+    const atLimit = await app.inject({ method: "PUT", url: "/v1/admin/models/nano-banana/pricing", headers: { "x-user-id": ADMIN_UUID }, payload: { creditCost: 2_147_483_647 } })
+    expect(atLimit.statusCode).toBe(200)
+  })
+
+  it("an id with no price-list row is not created", async () => {
+    mockFrom.mockReturnValue(supabaseChain({ data: null, error: null }))
+    rpc().mockResolvedValue({ data: null, error: null } as never)
+    const res = await app.inject({ method: "PUT", url: "/v1/admin/models/no-such-id/pricing", headers: { "x-user-id": ADMIN_UUID }, payload: { creditCost: 6 } })
+    expect(res.statusCode).toBe(500)
+    expect(res.json().error).toContain("no-such-id")
+  })
+
+  it("on a database without the history yet (staging ahead of the migration), saves as before: no lock, no history", async () => {
+    const pricing = supabaseChain({ data: { model_identifier: "nano-banana", credit_cost: 6 }, error: null })
+    mockFrom.mockReturnValue(pricing)
+    rpc().mockResolvedValue({ data: null, error: { code: "PGRST202", message: "Could not find the function public.admin_write_model_pricing(p_actor, p_fields) in the schema cache", hint: null } } as never)
+
+    const res = await app.inject({ method: "PUT", url: "/v1/admin/models/nano-banana/pricing", headers: { "x-user-id": ADMIN_UUID }, payload: { creditCost: 6 } })
+
+    expect(res.statusCode).toBe(200)
+    expect(pricing.update).toHaveBeenCalledWith({ credit_cost: 6, updated_at: expect.any(String) })
+    expect(pricing.eq).toHaveBeenCalledWith("model_identifier", "nano-banana")
+  })
+
+  it("another database error is reported, never turned into the save without history", async () => {
+    const pricing = supabaseChain({ data: null, error: null })
+    mockFrom.mockReturnValue(pricing)
+    rpc().mockResolvedValue({ data: null, error: { code: "PGRST202", message: "Could not find the function public.admin_write_model_pricing(p_x) in the schema cache", hint: "Perhaps you meant to call the function public.admin_write_model_pricing(p_actor, p_fields)" } } as never)
+
+    const res = await app.inject({ method: "PUT", url: "/v1/admin/models/nano-banana/pricing", headers: { "x-user-id": ADMIN_UUID }, payload: { creditCost: 6 } })
+
+    expect(res.statusCode).toBe(500)
+    expect(pricing.update).not.toHaveBeenCalled()
   })
 
   it("files the save in the admin audit trail: who saved it, the row, before and after", async () => {
@@ -784,11 +840,12 @@ describe("PUT /v1/admin/models/:identifier/pricing", () => {
     pricing.maybeSingle = vi.fn().mockResolvedValue({ data: before, error: null })
     const audit = supabaseChain({ data: null, error: null })
     mockFrom.mockImplementation((table: string) => (table === "admin_actions" ? audit : pricing))
+    rpc().mockResolvedValue({ data: after, error: null } as never)
 
     const res = await app.inject({ method: "PUT", url: "/v1/admin/models/nano-banana/pricing", headers: { "x-user-id": ADMIN_UUID }, payload: { creditCost: 6 } })
 
     expect(res.statusCode).toBe(200)
-    expect(pricing.update).toHaveBeenCalledWith({ credit_cost: 6 })
+    expect(rpc()).toHaveBeenCalledWith("admin_write_model_pricing", expect.objectContaining({ p_fields: { credit_cost: 6 }, p_source: "admin" }))
     expect(audit.insert).toHaveBeenCalledWith({
       admin_user_id: ADMIN_UUID,
       action: "model_pricing_update",
@@ -803,7 +860,8 @@ describe("PUT /v1/admin/models/:identifier/pricing", () => {
     const { isModelSwitchedOff, __resetModelSwitchForTests } = await import("@/lib/model-switch.js")
     __resetModelSwitchForTests([])
     const put = async (isEnabled: boolean) => {
-      mockFrom.mockReturnValue(supabaseChain({ data: { model_identifier: "nano-banana", credit_cost: 6, is_enabled: isEnabled, tier_restriction: null }, error: null }))
+      mockFrom.mockReturnValue(supabaseChain({ data: null, error: null }))
+      rpc().mockResolvedValue({ data: { model_identifier: "nano-banana", credit_cost: 6, is_enabled: isEnabled, tier_restriction: null }, error: null } as never)
       return app.inject({ method: "PUT", url: "/v1/admin/models/nano-banana/pricing", headers: { "x-user-id": ADMIN_UUID }, payload: { isEnabled } })
     }
     expect((await put(false)).statusCode).toBe(200)

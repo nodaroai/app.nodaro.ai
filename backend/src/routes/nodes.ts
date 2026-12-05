@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify"
 import { hasCredits } from "../lib/config.js"
 import { CLOUD_ONLY_NODE_TYPES, NODARO_EXCLUSIVE_NODE_TYPES } from "../lib/cloud-only-nodes.js"
-import { effectiveDeniedWebScrapeSources, isNodeDenied, USER_VIEWER } from "../lib/surface-deny.js"
+import { effectiveDeniedWebScrapeSources, isModelDenied, isNodeDenied, USER_VIEWER } from "../lib/surface-deny.js"
 import { scene3DProAvailable } from "../services/scene3d/scene3d-engine.js"
 import { isNodaroConnected } from "../lib/nodaro-connect.js"
 import { z } from "zod"
@@ -59,15 +59,51 @@ openApiRegistry.registerPath({
 const typeParams = z.object({ type: z.string().min(1) })
 
 /**
- * A descriptor as a USER of this deployment sees it. Web Scrape's description
+ * A descriptor as a USER of this deployment sees it. Its models are the ones
+ * this deployment offers (`offeredModelsOnly`). Web Scrape's description
  * drops the sources withdrawn from users (the Instagram source follows the
  * Instagram node's availability), like the editor's source dropdown does.
  * Always the user view: these routes answer with `Cache-Control: public`.
  */
 function describedForUsers(desc: NodeDescriptor): NodeDescriptor {
-  if (desc.type !== "web-scrape") return desc
+  const offered = offeredModelsOnly(desc)
+  if (offered.type !== "web-scrape") return offered
   const withdrawn = effectiveDeniedWebScrapeSources(USER_VIEWER)
-  return withdrawn.length === 0 ? desc : { ...desc, description: webScrapeDescription(new Set(withdrawn)) }
+  return withdrawn.length === 0 ? offered : { ...offered, description: webScrapeDescription(new Set(withdrawn)) }
+}
+
+/**
+ * The descriptor without the models this deployment does not offer: the ones
+ * `isModelDenied` names (a restriction, a house model this install does not
+ * serve, the admin's model switch), which `GET /v1/models` leaves out and a
+ * run on them refuses. They leave its provider lists, its per-model maps and
+ * the choices of its select fields; a value that is no model is never denied.
+ * The registry itself keeps every model: the switch can turn one back on.
+ */
+function offeredModelsOnly(desc: NodeDescriptor): NodeDescriptor {
+  const denied = (id: string): boolean => isModelDenied(id)
+  const namesDenied =
+    desc.providers?.some(denied) === true ||
+    desc.inputSchema?.fields.some((field) => field.options?.some(denied) === true) === true
+  if (!namesDenied) return desc
+  const keep = (ids: readonly string[]): string[] => ids.filter((id) => !denied(id))
+  const keepModels = <V>(byModel: Readonly<Record<string, V>>): Record<string, V> =>
+    Object.fromEntries(Object.entries(byModel).filter(([id]) => !denied(id)))
+  return {
+    ...desc,
+    ...(desc.providers ? { providers: keep(desc.providers) } : {}),
+    ...(desc.sparseProviders ? { sparseProviders: keep(desc.sparseProviders) } : {}),
+    ...(desc.providerResolutions ? { providerResolutions: keepModels(desc.providerResolutions) } : {}),
+    ...(desc.providerResolutionWire ? { providerResolutionWire: keepModels(desc.providerResolutionWire) } : {}),
+    ...(desc.inputSchema
+      ? {
+          inputSchema: {
+            ...desc.inputSchema,
+            fields: desc.inputSchema.fields.map((field) => (field.options ? { ...field, options: keep(field.options) } : field)),
+          },
+        }
+      : {}),
+  }
 }
 
 export async function nodesRoutes(app: FastifyInstance) {

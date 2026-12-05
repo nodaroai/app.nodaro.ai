@@ -176,6 +176,7 @@ import { LLM_TYPICAL_USAGE } from "./llm-typical-usage.js"
 // The model a Generate Script run resolves (a legacy script provider maps to one) — the DAG step's own rule.
 import { resolveScriptModelId, type ScriptProvider } from "../../providers/script/script-model-id.js"
 import { getAppSettings } from "../../lib/app-settings.js"
+import { forgetModelPricingVersion, modelPricingVersion } from "./model-pricing-version.js"
 import { APPLY_EDL_CREDITS_PER_OUTPUT_MINUTE, APPLY_EDL_PROXY_CREDITS_PER_OUTPUT_MINUTE } from "../../lib/apply-edl-plan.js"
 import { SPEAKER_VIEW_CREDITS_PER_OUTPUT_MINUTE } from "../../lib/speaker-view-plan.js"
 import { AUDIO_SYNC_CREDIT_COSTS, audioSyncCreditId } from "../../lib/audio-sync-credit-id.js"
@@ -3833,12 +3834,42 @@ async function pricingWithOverride(modelIdentifier: string, creditOverride: numb
 }
 
 /**
- * Invalidate the model pricing cache (e.g. after admin updates model_pricing table)
+ * The price list's version the price caches were filled at
+ * (model-pricing-version.ts); undefined until it was first read.
  */
-export function invalidateModelPricingCache(): void {
+let pricingCachesVersion: number | undefined
+/** Moves on every drop of the price caches: a row read it overtook is used once, never cached. */
+let pricingCachesGeneration = 0
+
+function dropPricingCaches(): void {
+  pricingCachesGeneration += 1
   modelPricingCache.invalidate()
   pricingRowReads.clear()
   pricingRowsCache.invalidate()
+  pricingRowsInflight = null
+}
+
+/**
+ * Drops the price caches when the price list moved since they were filled
+ * (any process wrote `model_pricing`: migration 901's version). A version that
+ * cannot be read leaves them on their 60 s TTL, as before the version existed;
+ * caches filled while it could not be read are read again once it can.
+ */
+async function followModelPricingVersion(): Promise<void> {
+  const current = await modelPricingVersion()
+  if (current === null || current === pricingCachesVersion) return
+  pricingCachesVersion = current
+  dropPricingCaches()
+}
+
+/**
+ * Invalidate the model pricing cache (e.g. after admin updates model_pricing
+ * table). Other processes follow within about a second, through the price
+ * list's version.
+ */
+export function invalidateModelPricingCache(): void {
+  dropPricingCaches()
+  forgetModelPricingVersion()
 }
 
 /**
@@ -3869,8 +3900,15 @@ export async function getModelCreditBaseCost(modelIdentifier: string): Promise<M
   // read every time (under the rollback the id is simply unknown, as before).
   if (meteredLlmIdOf(modelIdentifier)) throw new PriceNotConfiguredError(modelIdentifier)
 
+  await followModelPricingVersion()
   const cached = modelPricingCache.get(modelIdentifier)
   if (cached) return cached
+  // A price built from rows read now is cached only while no drop overtook it.
+  const generation = pricingCachesGeneration
+  const keep = (priced: ModelPricing): ModelPricing => {
+    if (generation === pricingCachesGeneration) modelPricingCache.set(modelIdentifier, priced)
+    return priced
+  }
 
   // Edit Plan `:<N>m` ids are priced from their mode/tier's flat and rate rows
   // (decided 2026-10-07), never a row of their own. The rate row carries the
@@ -3879,9 +3917,7 @@ export async function getModelCreditBaseCost(modelIdentifier: string): Promise<M
   if (minutes) {
     const rate = await getModelCreditBaseCost(editPlanRateCreditId(minutes.mode, minutes.tier))
     const flat = await getModelCreditBaseCost(editPlanFlatCreditId(minutes.mode, minutes.tier))
-    const priced: ModelPricing = { ...rate, creditCost: editPlanMinutesBaseCredits(flat.creditCost, rate.creditCost, minutes.minutes) }
-    modelPricingCache.set(modelIdentifier, priced)
-    return priced
+    return keep({ ...rate, creditCost: editPlanMinutesBaseCredits(flat.creditCost, rate.creditCost, minutes.minutes) })
   }
 
   // Pitch & Tempo `:<N>m` ids are priced from the `pitch-tempo` rate row × N
@@ -3889,9 +3925,7 @@ export async function getModelCreditBaseCost(modelIdentifier: string): Promise<M
   const pitchTempo = parsePitchTempoCreditId(modelIdentifier)
   if (pitchTempo) {
     const rate = await getModelCreditBaseCost(PITCH_TEMPO_PRICING.RATE_CREDIT_ID)
-    const priced: ModelPricing = { ...rate, creditCost: pitchTempoBaseCredits(rate.creditCost, pitchTempo.minutes) }
-    modelPricingCache.set(modelIdentifier, priced)
-    return priced
+    return keep({ ...rate, creditCost: pitchTempoBaseCredits(rate.creditCost, pitchTempo.minutes) })
   }
 
   // Nemotron 3.5 Transcribe `:<N>m` ids are priced from the four-minute rate
@@ -3900,9 +3934,7 @@ export async function getModelCreditBaseCost(modelIdentifier: string): Promise<M
   const nemotron = parseNemotronTranscribeCreditId(modelIdentifier)
   if (nemotron) {
     const rate = await getModelCreditBaseCost(NEMOTRON_TRANSCRIBE_PRICING.RATE_CREDIT_ID)
-    const priced: ModelPricing = { ...rate, creditCost: nemotronTranscribeBaseCredits(rate.creditCost, nemotron.minutes) }
-    modelPricingCache.set(modelIdentifier, priced)
-    return priced
+    return keep({ ...rate, creditCost: nemotronTranscribeBaseCredits(rate.creditCost, nemotron.minutes) })
   }
 
   // Add Captions on Nemotron 3.5 Transcribe (`add-captions:kinetic:nemotron:<N>m`,
@@ -3913,13 +3945,11 @@ export async function getModelCreditBaseCost(modelIdentifier: string): Promise<M
   if (captionsNemotron) {
     const kinetic = await getModelCreditBaseCost(ADD_CAPTIONS_KINETIC_CREDIT_ID)
     const rate = await getModelCreditBaseCost(NEMOTRON_TRANSCRIBE_PRICING.RATE_CREDIT_ID)
-    const priced: ModelPricing = {
+    return keep({
       creditCost: addCaptionsNemotronBaseCredits(kinetic.creditCost, rate.creditCost, captionsNemotron.minutes),
       isEnabled: kinetic.isEnabled && rate.isEnabled,
       tierRestriction: rate.tierRestriction ?? kinetic.tierRestriction,
-    }
-    modelPricingCache.set(modelIdentifier, priced)
-    return priced
+    })
   }
 
   // A whole-request quote — a speech request of N units
@@ -3941,7 +3971,7 @@ export async function getModelCreditBaseCost(modelIdentifier: string): Promise<M
   // Concurrent misses for one id share one row read: a cold quote asks many prices at once.
   const pending = pricingRowReads.get(modelIdentifier)
   if (pending) return pending
-  const read = readPricingRow(modelIdentifier).finally(() => {
+  const read = readPricingRow(modelIdentifier).then(keep).finally(() => {
     if (pricingRowReads.get(modelIdentifier) === read) pricingRowReads.delete(modelIdentifier)
   })
   pricingRowReads.set(modelIdentifier, read)
@@ -3951,7 +3981,7 @@ export async function getModelCreditBaseCost(modelIdentifier: string): Promise<M
 /** The row reads under way, by id (`getModelCreditBaseCost`). */
 const pricingRowReads = new Map<string, Promise<ModelPricing>>()
 
-/** One id's `model_pricing` row, else its `STATIC_CREDIT_COSTS` entry, cached; neither is `PriceNotConfiguredError`. */
+/** One id's `model_pricing` row, else its `STATIC_CREDIT_COSTS` entry; neither is `PriceNotConfiguredError`. The caller caches it. */
 async function readPricingRow(modelIdentifier: string): Promise<ModelPricing> {
   const { data, error } = await supabase
     .from("model_pricing")
@@ -3974,7 +4004,6 @@ async function readPricingRow(modelIdentifier: string): Promise<ModelPricing> {
   } else {
     base = { creditCost: data.credit_cost, isEnabled: data.is_enabled, tierRestriction: data.tier_restriction }
   }
-  modelPricingCache.set(modelIdentifier, base)
   return base
 }
 
@@ -4118,16 +4147,22 @@ const pricingRowsCache = new TtlCache<ReadonlyMap<string, number>>(60_000)
 let pricingRowsInflight: Promise<ReadonlyMap<string, number> | null> | null = null
 
 async function modelPricingRows(): Promise<ReadonlyMap<string, number>> {
+  await followModelPricingVersion()
   const cached = pricingRowsCache.get("all")
   if (cached) return cached
-  pricingRowsInflight ??= readModelPricingRows().finally(() => {
-    pricingRowsInflight = null
-  })
+  const generation = pricingCachesGeneration
+  if (!pricingRowsInflight) {
+    const started = readModelPricingRows().finally(() => {
+      if (pricingRowsInflight === started) pricingRowsInflight = null
+    })
+    pricingRowsInflight = started
+  }
   const rows = await pricingRowsInflight
   // A failed read prices from STATIC_CREDIT_COSTS alone, as a failed single
   // lookup does, but is not cached: the next request reads the table again.
   if (!rows) return new Map()
-  pricingRowsCache.set("all", rows)
+  // Rows a drop overtook are used once, never cached.
+  if (generation === pricingCachesGeneration) pricingRowsCache.set("all", rows)
   return rows
 }
 

@@ -115,8 +115,10 @@ export function PanelPage({ panel, lang, onLanguage }: { readonly panel: AdminPa
     chrome,
     busy,
     onField: (name, value) => session.setField(name, value),
+    onFile: (name, file) => session.setFile(name, file),
     onAction: (action) => session.pressButton(action),
     onOpen: (open) => session.openRow(open),
+    onRowButton: (button) => session.pressRowButton(button),
   }
 
   return (

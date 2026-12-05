@@ -4075,11 +4075,14 @@ export interface PluginAdminPricingToolkit {
   /**
    * Saves base credits on existing price-list rows exactly as Admin → Models
    * does: the same rule (whole credits, 0 or more), this process's price
-   * caches dropped (other processes within 60 s), and an audit row per row
-   * saved, filed as `actorUserId`. Every id must already have a row (404
-   * `not_found` names those that do not); nothing is saved then. Up to 500
-   * changes, one id once. Rows are saved one by one: a database failure part
-   * way throws an Error naming what was saved and what was not.
+   * caches dropped (other processes within about a second, through the price
+   * list's version), each change recorded in the price list's history as the
+   * admin's own (`model_pricing_changes`, source `admin`), a row whose price
+   * changes locked against later seeds, and an audit row per row saved, filed
+   * as `actorUserId`. Every id must already have a row (404 `not_found` names
+   * those that do not); nothing is saved then. Up to 500 changes, one id
+   * once. Rows are saved one by one: a database failure part way throws an
+   * Error naming what was saved and what was not.
    */
   set(changes: ReadonlyArray<{ id: string; baseCredits: number }>, actorUserId: string): Promise<void>
   /**
@@ -6986,6 +6989,15 @@ export interface PluginAlternateRoutesService {
    */
   readonly providerName?: string
   /**
+   * ADDITIVE-OPTIONAL (no CONTRACT_VERSION bump). The supplier a given route
+   * id runs on, as a job records it (`jobs.provider`): a short lowercase slug,
+   * for a service whose route ids do not all run on one supplier. Asked with
+   * the route id a job ran on when its result is recorded. Undefined, a throw,
+   * or not a plain slug: `providerName` is recorded, as before. Absent (an
+   * older plugin): `providerName`. Pure and synchronous.
+   */
+  providerNameOf?(routeId: string): string | undefined
+  /**
    * ADDITIVE-OPTIONAL (V2). What a run on this route costs, in USD (the unit
    * of `quote`), per listed platform price id — same grammar as the default
    * rows (`seedance-2-5:8s:720p`, `…-ref`, extend and draft-finalize rows).
@@ -7153,6 +7165,16 @@ export interface PluginAlternateRoutesService {
    * nothing is said of the model (nothing hidden, no fallback).
    */
   routeChoices?(model: string): PluginRouteChoices | null
+  /**
+   * ADDITIVE-OPTIONAL. A reference figure for one price id, in base credits
+   * (the unit of a price-list row, before markup), that the admin price sheet
+   * shows beside the row's price (`GET /v1/admin/model-pricing/sheet`,
+   * `floorCredits`). Display only: no save is refused or changed by it.
+   *
+   * Pure and synchronous; asked for each row of the price list. Null, a throw,
+   * or anything but a finite number of 0 or more: nothing is shown for that id.
+   */
+  priceFloor?(priceId: string): number | null
 
   // ── Images (ADDITIVE-OPTIONAL, `tk.capabilities.alternateImageRoute`) ──
   // One image per request (lib/image-route.ts, docs/design/alternate-routes.md
@@ -7222,8 +7244,15 @@ export interface PluginAlternateRoutesService {
    *     released and the job fails with the host's `route_cannot_take_request`
    *     sentence (reason `unavailable`: "try again later"); a caller waiting on
    *     the admission is answered with that refusal (503).
+   *   - `{ refuse: true, reason }` (ADDITIVE-OPTIONAL, `PluginImageRouteRefusalReason`):
+   *     the same, said with that reason's sentence and status, as a video
+   *     refusal of that reason is: `choice_not_offered` is a 422 with the
+   *     host's "a setting of this request isn't available for this model right
+   *     now" sentence, nothing charged. Any other string reads as `other` (so
+   *     no sentence speaks of a video); no reason reads as `unavailable`
+   *     (today's answer).
    */
-  platformRouteImage?(ask: PluginPlatformRouteImageAsk): PluginPlatformRouteAnswer | null
+  platformRouteImage?(ask: PluginPlatformRouteImageAsk): PluginPlatformRouteImageAnswer | null
   /**
    * ADDITIVE-OPTIONAL (no CONTRACT_VERSION bump). Whether `platformRouteImage`
    * would ever take an image run of `model` (a catalog model id: the id the job
@@ -7367,6 +7396,22 @@ export interface PluginPlatformRouteAsk {
 export type PluginPlatformRouteAnswer =
   | { readonly routeId: string; readonly waitMinutes?: number }
   | { readonly refuse: true }
+
+/**
+ * ADDITIVE. Why a route refuses an image request, in the host's own words: the
+ * video refusal reasons that can be said of an image (lib/video-route-refusal.ts;
+ * a test holds this list to the host's `IMAGE_ROUTE_REFUSAL_REASONS`). No reason
+ * names where a run goes.
+ */
+export type PluginImageRouteRefusalReason = "choice_not_offered" | "size_or_length" | "unavailable" | "other"
+
+/**
+ * What `platformRouteImage` answers (null: the default provider): as
+ * `PluginPlatformRouteAnswer`, and a refusal may say why (`reason`).
+ */
+export type PluginPlatformRouteImageAnswer =
+  | { readonly routeId: string; readonly waitMinutes?: number }
+  | { readonly refuse: true; readonly reason?: PluginImageRouteRefusalReason }
 
 /** What `platformSettled` reports. */
 export interface PluginPlatformSettledReport {
@@ -7655,11 +7700,42 @@ export type PanelTone = "ok" | "loss" | "warn" | "muted" | "info"
 
 export type PanelCell = string | { readonly text: string; readonly sub?: string; readonly tone?: PanelTone; readonly strong?: boolean }
 
+/** A button of a `buttons` block: the host POSTs `{ lang, view, state, action }`. `status` is a short caption beside it. */
+export interface PanelButton {
+  readonly action: string
+  readonly label: string
+  readonly style?: "primary" | "secondary" | "dashed"
+  readonly status?: { readonly text: string; readonly tone?: PanelTone }
+}
+
+/**
+ * Additive: a button in a table row, drawn in the row's action column. Pressed,
+ * the host POSTs `{ lang, view, state: { ...state, ...button.state }, action }`,
+ * as a `buttons` block's button does (the view stays the one shown); `state`
+ * names the row. Its accessible name is its label followed by the row's first
+ * cell, so equal labels in many rows stay told apart.
+ */
+export interface PanelRowButton extends PanelButton {
+  readonly state?: Readonly<Record<string, unknown>>
+}
+
+/**
+ * Additive: a link in a `text` block. `href` is an admin page of this site (a
+ * path that starts with `/admin`, opened in place) or a full `https://` address
+ * (opened in a new tab); the host shows any other address as the label alone,
+ * never as a link. The text marks where it goes with `{link}`; without the
+ * mark the link follows the text.
+ */
+export interface PanelLink {
+  readonly href: string
+  readonly label: string
+}
+
 /** One block of a panel view. The host skips a kind it does not know, so a newer plugin never breaks an older host. */
 export type PanelBlock =
   | { readonly kind: "section"; readonly title?: string; readonly text?: string; readonly blocks: ReadonlyArray<PanelBlock> }
   | { readonly kind: "box"; readonly tone?: PanelTone; readonly selected?: boolean; readonly blocks: ReadonlyArray<PanelBlock> }
-  | { readonly kind: "text"; readonly text: string; readonly tone?: PanelTone; readonly strong?: boolean }
+  | { readonly kind: "text"; readonly text: string; readonly tone?: PanelTone; readonly strong?: boolean; readonly link?: PanelLink }
   | { readonly kind: "cards"; readonly cards: ReadonlyArray<{ readonly label: string; readonly value: string; readonly note?: string; readonly tone?: PanelTone }> }
   | {
       readonly kind: "table"
@@ -7670,18 +7746,12 @@ export type PanelBlock =
         readonly tone?: PanelTone
         /** A row the admin can open: the host POSTs `{ action: "open", view: open.view, state: { ...state, ...open.state } }`. */
         readonly open?: { readonly view: string; readonly label: string; readonly state?: Readonly<Record<string, unknown>> }
+        /** Additive: the row's own buttons, after its open. */
+        readonly buttons?: ReadonlyArray<PanelRowButton>
       }>
     }
   | { readonly kind: "fields"; readonly fields: ReadonlyArray<PanelField> }
-  | {
-      readonly kind: "buttons"
-      readonly buttons: ReadonlyArray<{
-        readonly action: string
-        readonly label: string
-        readonly style?: "primary" | "secondary" | "dashed"
-        readonly status?: { readonly text: string; readonly tone?: PanelTone }
-      }>
-    }
+  | { readonly kind: "buttons"; readonly buttons: ReadonlyArray<PanelButton> }
 
 /** An input of a panel view. Its `name` is the key its current value takes in the state the host POSTs back. */
 export type PanelField =
@@ -7705,6 +7775,30 @@ export type PanelField =
       readonly value: string
       readonly options: ReadonlyArray<{ readonly value: string; readonly label: string; readonly note?: string }>
     }
+  | {
+      /**
+       * Additive: a file the admin picks. The host reads it as text (UTF-8) and
+       * keeps that text in the state under `name`; nothing is sent when it is
+       * picked. Every later POST sends it, like any field's value (null while
+       * no file is picked), until a button, a row's open or a row's button
+       * sends it: the view that answers that shows the field empty again (a
+       * field change or a language switch keeps it). A file larger than
+       * `maxBytes`, or not of a type `accept` lists, is not read; the field
+       * says why. The route must accept a request body that large.
+       */
+      readonly kind: "file"
+      readonly name: string
+      readonly label: string
+      /** The types it takes, as an HTML `accept` list: extensions (".csv") and media types ("text/csv", "text/*"), comma-separated. Absent: any. */
+      readonly accept?: string
+      /** The largest file it reads, in bytes. */
+      readonly maxBytes: number
+      /** A short line under the field. */
+      readonly note?: string
+    }
+
+/** The file field of `PanelField`. */
+export type PanelFileField = Extract<PanelField, { kind: "file" }>
 
 export interface NodaroPrivatePlugin {
   name: string
