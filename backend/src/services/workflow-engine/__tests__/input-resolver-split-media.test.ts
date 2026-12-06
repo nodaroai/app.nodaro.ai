@@ -92,4 +92,17 @@ describe("backend input-resolver — Split into Chunks", () => {
     const audioEdges = [edge("split", "list", "audio", "col_c1_in"), edge("list", "tts", "col_c1", "audio", "each")]
     expect(getListFanOutForNode(tts, audioEdges, ran, [split(), audioList, tts])?.items).toEqual(A)
   })
+
+  it("an audio part reaches the Song Mashup song whose pip it is wired to, whatever the wiring order", () => {
+    const mashup = node("m", "suno-mashup")
+    const other = node("o", "upload-audio")
+    const states = { ...ran, o: { status: "completed", output: { audioUrl: "https://cdn/other.mp3" } } } as Record<string, NodeExecutionState>
+    const s = split({ outputChunkIndex: 1 })
+    const onSong1 = resolveNodeInputs(mashup, [edge("o", "m", "audio", "audio2"), edge("split", "m", "audio", "audio1")], states, [s, other, mashup])
+    expect(onSong1.audioUrl).toBe(A[1])
+    expect(onSong1.audioUrl2).toBe("https://cdn/other.mp3")
+    const onSong2 = resolveNodeInputs(mashup, [edge("split", "m", "audio", "audio2"), edge("o", "m", "audio", "audio1")], states, [s, other, mashup])
+    expect(onSong2.audioUrl).toBe("https://cdn/other.mp3")
+    expect(onSong2.audioUrl2).toBe(A[1])
+  })
 })

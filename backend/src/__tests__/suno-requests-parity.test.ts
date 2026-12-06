@@ -21,6 +21,12 @@
  * client for is the new body (`ADD_TRACK_REQUEST_FIELDS`); their status,
  * credit ids and prices are held to the fixture like every other operation.
  *
+ * Song Mashup moved to the market lane on 2026-12-05 and sings by default
+ * (the two songs' own words), at a new price: what it queues, records and
+ * asks the client for is compared apart (`MASHUP_FIELDS`), and so is what
+ * it is charged (`MASHUP_CHARGED`); its status and credit ids are held to
+ * the fixture.
+ *
  * What may differ is pinned below: on generate, cover and extend, a V4_5PLUS,
  * V4_5ALL or V4_5 run is checked, charged and egressed under its version's
  * row instead of the operation's, at the same price; on every operation a job
@@ -73,7 +79,6 @@ vi.mock("@/providers/kie/suno-client.js", async (importOriginal) => {
     sunoGenerate: call("sunoGenerate"),
     sunoCover: call("sunoCover"),
     sunoExtend: call("sunoExtend"),
-    sunoMashup: call("sunoMashup"),
     sunoAddInstrumental: call("sunoAddInstrumental"),
     sunoAddVocals: call("sunoAddVocals"),
     sunoUploadExtend: call("sunoUploadExtend"),
@@ -85,8 +90,14 @@ vi.mock("@/providers/kie/suno-market.js", async (importOriginal) => {
     h.client.push({ fn, params: JSON.parse(JSON.stringify(params)), egressId: opts?.modelKey })
     throw new Error("suno-parity: stop after the client call")
   }
-  return { ...orig, sunoAddInstrumental: call("sunoAddInstrumental"), sunoAddVocals: call("sunoAddVocals") }
+  return { ...orig, sunoAddInstrumental: call("sunoAddInstrumental"), sunoAddVocals: call("sunoAddVocals"), sunoMashup: call("sunoMashup") }
 })
+// A mashup's songs, as our records describe them: neither sings, so nothing is
+// read from the provider or transcribed and the run sings nothing.
+vi.mock("@/lib/suno-mashup-sources.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/suno-mashup-sources.js")>()),
+  mashupSourcesFromRecords: vi.fn(async () => [{ sings: false }, { sings: false }]),
+}))
 vi.mock("@/workers/handlers/suno-cloud.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../workers/handlers/suno-cloud.js")>()),
   shouldRunSunoOnCloud: vi.fn(async () => false),
@@ -145,6 +156,18 @@ const ADD_TRACK_REQUEST_FIELDS = (r: Json): Json => ({
   client: r.client === undefined ? undefined : { ...(r.client as Json), params: undefined },
 })
 
+/** Song Mashup (decided 2026-12-05): its request fields and its charged price are new, compared apart from the fixture. */
+const MASHUP_OP = "suno-mashup"
+const MASHUP_CHARGED = 72
+const MASHUP_FIELDS = (r: Json): Json => ({
+  ...ADD_TRACK_REQUEST_FIELDS(r),
+  checkCharged: undefined,
+  debitCharged: undefined,
+  charged: undefined,
+})
+const fieldsViewOf = (op: string): ((r: Json) => Json) =>
+  op === MASHUP_OP ? MASHUP_FIELDS : ADD_TRACK_OPS.includes(op) ? ADD_TRACK_REQUEST_FIELDS : (r) => r
+
 const caseName = (op: string, version: string | undefined) => `${op} @ ${version ?? "(no version)"}`
 const CASES = Object.keys(SUNO_CASE_INPUTS).flatMap((op) => VERSIONS.map((version) => ({ name: caseName(op, version), op, version })))
 
@@ -178,7 +201,7 @@ async function clientCallOf(jobName: string, payload: Json): Promise<Json> {
   h.client.length = 0
   const ctx = { jobId: "job-1", jobUserId: USER, usageLogId: "usage-1", shouldWatermark: false }
   await expect(
-    sunoHandlers[jobName]!({ name: jobName, data: { ...payload, jobId: "job-1" }, id: "bull-1", updateProgress: vi.fn() } as never, ctx as never),
+    sunoHandlers[jobName]!({ name: jobName, data: { ...payload, jobId: "job-1" }, id: "bull-1", updateProgress: vi.fn(), updateData: vi.fn() } as never, ctx as never),
   ).rejects.toThrow("suno-parity: stop after the client call")
   expect(h.client).toHaveLength(1)
   return h.client[0]!
@@ -249,7 +272,7 @@ describe("Suno's requests are what they were before V4_5PLUS, V4_5ALL and V4_5 h
   it("every case on a version that keeps its row is byte for byte what it was, on both lanes", () => {
     for (const c of CASES) {
       if (c.version && Object.hasOwn(NEW_ROWS, c.version)) continue
-      const view = ADD_TRACK_OPS.includes(c.op) ? ADD_TRACK_REQUEST_FIELDS : (r: Json) => r
+      const view = fieldsViewOf(c.op)
       expect(view(now.route[c.name]!), `route: ${c.name}`).toEqual(view(before.route[c.name]!))
       expect(view(now.workflow[c.name]!), `workflow: ${c.name}`).toEqual(view(before.workflow[c.name]!))
     }
@@ -267,8 +290,31 @@ describe("Suno's requests are what they were before V4_5PLUS, V4_5ALL and V4_5 h
     }
   })
 
-  it("every run is charged what it was: 33 credits, for every version on every operation", () => {
-    for (const c of CASES) {
+  it("Song Mashup asks the market-lane client for the two songs, with the songs' style and title or the fallbacks, on both lanes", () => {
+    for (const c of CASES.filter((k) => k.op === MASHUP_OP)) {
+      for (const lane of [now.route[c.name]!, now.workflow[c.name]!]) {
+        if (lane.client === undefined) continue
+        const client = lane.client as Json
+        expect(client.fn, c.name).toBe("sunoMashup")
+        expect(client.params, c.name).toMatchObject({ uploadUrlList: [AUDIO, AUDIO_2], ...(c.version ? { model: c.version } : {}), style: "mashup", title: "Mashup" })
+        // Neither song sings (the records above): nothing to sing, so no lyrics and no voice.
+        expect(client.params, c.name).not.toHaveProperty("lyrics")
+        expect(client.params, c.name).not.toHaveProperty("vocalGender")
+      }
+    }
+  })
+
+  it("Song Mashup is charged its new price on both lanes, for every version", () => {
+    for (const c of CASES.filter((k) => k.op === MASHUP_OP)) {
+      const run = { route: now.route[c.name]!, workflow: now.workflow[c.name]! }
+      expect(run.route.checkCharged, c.name).toBe(MASHUP_CHARGED)
+      expect(run.workflow.charged, c.name).toBe(MASHUP_CHARGED)
+      if (run.route.status === 200) expect(run.route.debitCharged, c.name).toBe(MASHUP_CHARGED)
+    }
+  })
+
+  it("every other run is charged what it was: 33 credits, for every version on every operation", () => {
+    for (const c of CASES.filter((k) => k.op !== MASHUP_OP)) {
       const was = { route: before.route[c.name]!, workflow: before.workflow[c.name]! }
       const run = { route: now.route[c.name]!, workflow: now.workflow[c.name]! }
       expect([run.route.checkCharged, run.route.debitCharged, run.workflow.charged], c.name)
@@ -310,7 +356,8 @@ describe("Suno's requests are what they were before V4_5PLUS, V4_5ALL and V4_5 h
         const name = caseName(op, version)
         const was = { route: before.route[name]!, workflow: before.workflow[name]! }
         const run = { route: now.route[name]!, workflow: now.workflow[name]! }
-        const view = ADD_TRACK_OPS.includes(op) ? (r: Json) => withoutIds(ADD_TRACK_REQUEST_FIELDS(r)) : withoutIds
+        const fields = fieldsViewOf(op)
+        const view = (r: Json) => withoutIds(fields(r))
         expect(view(run.route), `route: ${name}`).toEqual(view(was.route))
         expect(view(run.workflow), `workflow: ${name}`).toEqual(view(was.workflow))
         // The model the route judges, and the one its job records, is the version's catalog entry.

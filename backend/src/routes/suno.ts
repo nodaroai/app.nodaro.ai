@@ -15,8 +15,10 @@ import { buildJobInputData } from "../lib/job-input-data.js"
 import { withResolvedModel } from "../lib/job-resolved-model.js"
 import {
   SUNO_MODELS, DEFAULT_SUNO_MODEL, SUNO_HARD_CEILING, SUNO_TITLE_MAX, getMaxSunoPromptChars, getMaxSunoStyleChars,
+  SUNO_MASHUP_LYRICS_MAX, SUNO_MASHUP_STYLE_MAX, SUNO_MASHUP_VOCALS, SUNO_MASHUP_LINES_PER_TURN, sunoMashupVocalsRequested, sunoMashupLinesPerTurnOf,
   SUNO_SEPARATE_TYPES, SUNO_STEM_NAMES, DEFAULT_SUNO_STEM_NAME, sunoSeparateCreditId,
 } from "@nodaro/shared/models"
+import { sunoMashupCreditId } from "@nodaro/shared/credits"
 import {
   sunoStyleBoost,
   sunoVoiceValidate,
@@ -85,6 +87,22 @@ const sunoModelEnum = z.enum(SUNO_MODELS).optional().default(DEFAULT_SUNO_MODEL)
 export function guardSunoCreditType(body: unknown, operation: string): string {
   const model = (body as Record<string, unknown> | undefined)?.model
   return sunoCreditType(typeof model === "string" ? model : DEFAULT_SUNO_MODEL, operation)
+}
+
+/**
+ * The price id a mashup request is held under: its Vocals choice's
+ * (`sunoMashupCreditId`), read off the RAW body as the schema reads it after
+ * (`sunoMashupVocalsRequested`), so the guard and the reservation name the
+ * same row. A field of the wrong type is read as absent here; the schema then
+ * refuses the request.
+ */
+export function guardSunoMashupCreditId(body: unknown): string {
+  const b = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>
+  return sunoMashupCreditId(sunoMashupVocalsRequested({
+    vocals: b.vocals,
+    instrumental: typeof b.instrumental === "boolean" ? b.instrumental : undefined,
+    lyrics: typeof b.lyrics === "string" ? b.lyrics : undefined,
+  }))
 }
 
 const personaModelEnum = z.enum(["voice_persona", "style_persona"])
@@ -211,15 +229,46 @@ const sunoMusicVideoBody = z.object({
   userId: z.string().uuid().optional(),
 })
 
+/**
+ * Song Mashup (decided 2026-12-05). `vocals` is the Vocals choice: both
+ * songs' own words (`songs`, the default), the first song's or the second's
+ * only (`song1` / `song2`), none (`music-only`), or the `lyrics` given
+ * (`lyrics`). The older spellings still read: `lyrics` alone is the
+ * person's own, `instrumental: true` is music only; a spelling that says
+ * otherwise than `vocals` is refused. `customMode` and `negativeStyle` are
+ * still accepted from older requests and not sent: the mashup endpoint has
+ * no custom/simple switch and no field for styles to keep out.
+ */
 const sunoMashupBody = z.object({
   uploadUrlList: z.tuple([safeUrlSchema, safeUrlSchema]),
   model: sunoModelEnum,
-  customMode: z.boolean().optional().default(false),
-  style: z.string().max(1000).optional(),
+  customMode: z.boolean().optional(),
+  style: z.string().max(SUNO_MASHUP_STYLE_MAX).optional(),
   title: z.string().max(SUNO_TITLE_MAX).optional(),
   negativeStyle: z.string().max(500).optional(),
   vocalGender: z.enum(["male", "female"]).optional(),
+  vocals: z.enum(SUNO_MASHUP_VOCALS).optional(),
+  // Lines each song sings before the other where its words have no sections
+  // of their own; read only when the two songs' own words take turns.
+  linesPerTurn: z.union([
+    z.literal(SUNO_MASHUP_LINES_PER_TURN[0]),
+    z.literal(SUNO_MASHUP_LINES_PER_TURN[1]),
+    z.literal(SUNO_MASHUP_LINES_PER_TURN[2]),
+  ]).optional(),
+  instrumental: z.boolean().optional(),
+  lyrics: z.string().max(SUNO_MASHUP_LYRICS_MAX).optional(),
   userId: z.string().uuid().optional(),
+}).superRefine((b, ctx) => {
+  const vocals = sunoMashupVocalsRequested(b)
+  if (b.instrumental === true && vocals !== "music-only") {
+    ctx.addIssue({ code: "custom", path: ["instrumental"], message: `instrumental: true is music only; vocals is "${vocals}"` })
+  }
+  if (vocals === "lyrics" && !b.lyrics?.trim()) {
+    ctx.addIssue({ code: "custom", path: ["lyrics"], message: 'vocals "lyrics" needs the words to sing in lyrics' })
+  }
+  if (vocals !== "lyrics" && b.lyrics?.trim()) {
+    ctx.addIssue({ code: "custom", path: ["lyrics"], message: `lyrics are sung only with vocals "lyrics"; vocals is "${vocals}"` })
+  }
 })
 
 const sunoReplaceSectionBody = z.object({
@@ -835,7 +884,7 @@ export async function sunoRoutes(app: FastifyInstance) {
   app.post(
     "/v1/suno/mashup",
     {
-      preHandler: creditGuard(() => "suno-mashup", { runModel: jobRunModel("suno-mashup") }),
+      preHandler: creditGuard((req) => guardSunoMashupCreditId(req.body), { runModel: jobRunModel("suno-mashup") }),
     },
     async (req, reply) => {
       const parsed = sunoMashupBody.safeParse(req.body)
@@ -845,12 +894,14 @@ export async function sunoRoutes(app: FastifyInstance) {
         })
       }
 
-      const clamped = clampSunoFields(parsed.data)
-
-      const {
-        uploadUrlList, model, customMode, style,
-        title, negativeStyle, vocalGender,
-      } = clamped
+      // The style is held to the chosen model's limit, as on every Suno run;
+      // the lyrics are never cut (the schema refuses them past the limit).
+      const { uploadUrlList, model, title, vocalGender } = parsed.data
+      const style = parsed.data.style?.slice(0, getMaxSunoStyleChars(model))
+      const vocals = sunoMashupVocalsRequested(parsed.data)
+      const lyrics = vocals === "lyrics" ? parsed.data.lyrics?.trim() : undefined
+      // Always sent resolved (4 when left out), as the workflow run sends it.
+      const linesPerTurn = sunoMashupLinesPerTurnOf(parsed.data.linesPerTurn)
       const userId = req.userId
 
       if (!userId) {
@@ -875,7 +926,7 @@ export async function sunoRoutes(app: FastifyInstance) {
         return sendInternalError(reply, req, error, "Failed to create job")
       }
 
-      const reservation = await reserveCreditsForJob(req, reply, job.id, "suno-mashup")
+      const reservation = await reserveCreditsForJob(req, reply, job.id, sunoMashupCreditId(vocals))
       if (reply.sent) return
       const usageLogId = reservation?.usageLogId
 
@@ -883,11 +934,12 @@ export async function sunoRoutes(app: FastifyInstance) {
         jobId: job.id,
         uploadUrlList,
         model,
-        customMode,
         style,
         title,
-        negativeStyle,
         vocalGender,
+        vocals,
+        linesPerTurn,
+        ...(lyrics ? { lyrics } : {}),
         usageLogId,
       }))
       if (reply.sent) return

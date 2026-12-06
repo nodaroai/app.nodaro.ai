@@ -49,6 +49,8 @@ import {
   type QaCheckProvider,
   type SunoModel,
   type SunoAddTrackModel,
+  type SunoMashupVocals,
+  type SunoMashupLinesPerTurn,
   type SunoSeparateType,
   type SunoStemName,
   type SunoSeparateResultField,
@@ -3563,10 +3565,14 @@ export type SunoMashupData = {
   [key: string]: unknown
   label: string
   model: SunoModel
-  customMode: boolean
+  /** What the mashup sings: both songs' own words (default), one song's only, no singing, or the node's own lyrics. Absent on a node from before the choice: read as "songs". */
+  vocals?: SunoMashupVocals
+  /** Lines each song sings before the other where its words have no sections of their own (2, 4 or 8; absent: 4). Read only when vocals is "songs". */
+  linesPerTurn?: SunoMashupLinesPerTurn
+  /** The words to sing when vocals is "lyrics" (typed, or a text wired to the Lyrics input). */
+  lyrics?: string
   style: string
   title: string
-  negativeStyle: string
   vocalGender: string
   fieldMappings: FieldMappings
   executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
@@ -9156,9 +9162,9 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<TypedNodeTypeDefinition> = [
     type: "suno-mashup",
     label: "Suno Mashup",
     category: "ai",
-    inputs: ["audio1", "audio2"],
+    inputs: ["audio1", "audio2", "field-lyrics"],
     outputs: ["audio"],
-    defaultData: { label: "Suno Mashup", model: "V6", customMode: false, style: "", title: "", negativeStyle: "", vocalGender: "", fieldMappings: {} },
+    defaultData: { label: "Suno Mashup", model: "V6", vocals: "songs", linesPerTurn: 4, lyrics: "", style: "", title: "", vocalGender: "", fieldMappings: {} },
   },
   {
     type: "suno-replace-section",

@@ -59,6 +59,7 @@ import {
   type CatalogExtendProvider,
   type SeedanceExtendProvider,
   type TailExtendProvider,
+  type SunoMashupVocals,
 } from "./model-constants.js"
 import {
   SEEDANCE_EXTEND_CONTEXT_MAX_SEC,
@@ -1395,7 +1396,8 @@ function motionCreditIdentifier(
  * `/v1/suno/generate`, `/cover` and `/extend` resolve their creditGuard
  * identifier through `sunoCreditType(model, <operation>)` (routes/suno.ts
  * :247-249, :335-337, :407-409). EVERY other Suno route charges a flat
- * per-operation key and ignores the version the node carries — mashup (:648),
+ * per-operation key and ignores the version the node carries — mashup (one key
+ * per Vocals choice, `sunoMashupCreditId`),
  * add-instrumental (:852), add-vocals (:907), upload-extend (:1016),
  * replace-section (:710), style-boost (:771), convert-wav (:962),
  * lyrics (:482), music-video (:594), voice (:1218).
@@ -1427,6 +1429,26 @@ export const SUNO_SELECT_OPERATIONS = [
   "suno-add-vocals",
   "suno-upload-extend",
 ] as const
+
+/**
+ * Song Mashup's price id for each Vocals choice (decided 2026-12-05): each
+ * choice has its own `model_pricing` row, so an admin can price each one on
+ * its own. The two songs' own words, the default, keep the bare id the node
+ * has always had. The route's reservation, the worker's egress key, the
+ * workflow run, the estimators and the editor's badges all read this one map.
+ */
+export const SUNO_MASHUP_CREDIT_IDS: Readonly<Record<SunoMashupVocals, string>> = Object.freeze({
+  songs: "suno-mashup",
+  song1: "suno-mashup:song1",
+  song2: "suno-mashup:song2",
+  "music-only": "suno-mashup:music-only",
+  lyrics: "suno-mashup:lyrics",
+})
+
+/** The price id of a mashup that sings `vocals` (read it with `sunoMashupVocalsOf` / `sunoMashupVocalsRequested`). */
+export function sunoMashupCreditId(vocals: SunoMashupVocals): string {
+  return SUNO_MASHUP_CREDIT_IDS[vocals]
+}
 
 /**
  * Adjust Speed's price id: motion-compensated ("smooth") interpolation is its

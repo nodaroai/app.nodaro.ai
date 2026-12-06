@@ -207,23 +207,6 @@ export interface SunoMusicVideoResult {
   videoUrl: string
 }
 
-export interface SunoMashupParams {
-  /** List of exactly 2 audio URLs to combine */
-  uploadUrlList: [string, string]
-  /** Suno model version */
-  model?: SunoModel
-  /** Whether to use custom mode */
-  customMode?: boolean
-  /** Music style tags */
-  style?: string
-  /** Song title */
-  title?: string
-  /** Negative style tags to avoid */
-  negativeStyle?: string
-  /** Vocal gender */
-  vocalGender?: string
-}
-
 export interface SunoReplaceSectionParams {
   /** Suno task ID of the original track */
   taskId: string
@@ -299,11 +282,45 @@ export interface SunoTrack {
   title?: string
   duration?: number
   imageUrl?: string
+  /** The words the track sings, as the provider reports them (its `prompt`). */
+  lyrics?: string
+  /** The style the provider made the track in (its `tags`). */
+  tags?: string
 }
 
 export interface SunoTaskResult {
   taskId: string
   tracks: SunoTrack[]
+}
+
+/**
+ * A track's lyrics and style as a task record reports them (`prompt`,
+ * `tags`), on both lanes; each absent when empty. Kept beside the track so a
+ * later Song Mashup can sing what this song sings without asking the
+ * provider again (its records are kept 14 days).
+ */
+export function sunoTrackTextsOf(t: Record<string, unknown> | undefined): { lyrics?: string; tags?: string } {
+  const lyrics = typeof t?.prompt === "string" && t.prompt.trim() !== "" ? t.prompt : undefined
+  const tags = typeof t?.tags === "string" && t.tags.trim() !== "" ? t.tags : undefined
+  return { ...(lyrics ? { lyrics } : {}), ...(tags ? { tags } : {}) }
+}
+
+/**
+ * One track as a job keeps it (`output_data.sunoTracks[]`), at our stored
+ * `audioUrl`. The one shape the worker, the cloud relay and the reconcile
+ * write, so the lyrics and the style stay beside every track however its job
+ * finished.
+ */
+export function storedSunoTrack(t: SunoTrack, audioUrl: string): Record<string, unknown> {
+  return {
+    id: t.id,
+    title: t.title,
+    duration: t.duration,
+    imageUrl: t.imageUrl,
+    audioUrl,
+    ...(t.lyrics ? { lyrics: t.lyrics } : {}),
+    ...(t.tags ? { tags: t.tags } : {}),
+  }
 }
 
 interface SunoCreateResponse {
@@ -863,6 +880,7 @@ export async function pollSunoTask(taskId: string): Promise<SunoTaskResult> {
             title: (t.title ?? t.song_name) as string | undefined,
             duration: (t.duration ?? t.song_duration) as number | undefined,
             imageUrl: (t.image_url ?? t.imageUrl ?? t.image_large_url ?? t.cover_url) as string | undefined,
+            ...sunoTrackTextsOf(t),
           }
         })
 
@@ -1202,49 +1220,6 @@ async function pollSunoMusicVideoTask(taskId: string): Promise<SunoMusicVideoRes
     `Suno music video task timed out after ${(SUNO_MAX_POLL_ATTEMPTS * SUNO_POLL_INTERVAL_MS) / 1000} seconds`,
     "Music video generation"
   )
-}
-
-// =============================================================================
-// MASHUP
-// =============================================================================
-
-/**
- * Combine 2 tracks into a mashup via KIE.ai Suno API.
- * Endpoint: POST /api/v1/generate/mashup
- */
-export async function sunoMashup(
-  params: SunoMashupParams,
-  reconcileOpts?: ReconcileOpts,
-): Promise<SunoTaskResult> {
-  const model = params.model ?? DEFAULT_SUNO_MODEL
-
-  const body: Record<string, unknown> = {
-    upload_url_list: params.uploadUrlList,
-    model,
-    customMode: params.customMode ?? false,
-    callBackUrl: "https://callback.placeholder",
-  }
-
-  if (params.style) body.style = params.style
-  if (params.title) body.title = params.title
-  if (params.negativeStyle) body.negative_style = params.negativeStyle
-  if (params.vocalGender) body.vocal_gender = params.vocalGender
-
-  if (DEBUG) console.log(`[Suno] Creating mashup with model ${model}`)
-  if (DEBUG) console.log(`[Suno] Request:`, JSON.stringify(body, null, 2))
-
-  return retryOnProviderTaskTimeout("Suno mashup", async () => {
-    const taskId = await createSunoTask({
-      path: "/api/v1/generate/mashup",
-      body,
-      opName: "mashup",
-      label: "Music mashup",
-      reconcileOpts,
-      debugLabel: "Mashup",
-    })
-
-    return pollSunoTask(taskId)
-  })
 }
 
 // =============================================================================

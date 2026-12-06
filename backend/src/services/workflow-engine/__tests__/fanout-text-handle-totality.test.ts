@@ -13,7 +13,8 @@
  *   - the router sends it to the prompt but the table says "not a prompt" — a
  *     list fanned out through it would lose its per-row prompt override.
  *
- * Handles where text lands in a media slot (`imageUrl`, `maskUrl`, …), an array,
+ * Handles where text lands in a media slot (`imageUrl`, `maskUrl`, a numbered
+ * one such as Song Mashup's `audioUrl2`, …), an array,
  * or nowhere are not text lanes — the router files whatever arrives on a media
  * handle as that medium, and no text list can be wired there — so they are
  * ignored. The frontend twin runs the same check against the in-browser router.
@@ -39,7 +40,7 @@ function laneOf(nodeType: string, handle: string): { lane: Lane; key?: string } 
     return { lane: "not-a-text-lane" }
   }
   if (inputs.prompt === TEXT) return { lane: "prompt" }
-  const key = Object.keys(inputs).find((k) => inputs[k] === TEXT && !/Urls?$/.test(k))
+  const key = Object.keys(inputs).find((k) => inputs[k] === TEXT && !/Urls?\d*$/.test(k))
   return key ? { lane: "other-text", key } : { lane: "not-a-text-lane" }
 }
 

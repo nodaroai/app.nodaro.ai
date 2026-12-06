@@ -4978,16 +4978,49 @@ describe("suno-mashup", () => {
     )
     const apiCallFn = mockPollJobWithNodeUpdate.mock.calls[0][1]
     await apiCallFn()
+    // A node from before the Vocals choice sings the two songs' own words,
+    // taking turns every 4 lines (sent resolved, as the server run sends it).
     expect(mockSunoMashupApi).toHaveBeenCalledWith({
       uploadUrlList: ["http://a1.mp3", "http://a2.mp3"],
       model: "chirp-v4",
-      customMode: false,
       style: "rock",
       title: undefined,
-      negativeStyle: undefined,
       vocalGender: undefined,
+      vocals: "songs",
+      linesPerTurn: 4,
+      lyrics: undefined,
       userId: "u1",
     })
+  })
+
+  it.each(["song1", "song2", "music-only"] as const)("sends the Vocals choice %s and none of the node's lyrics", async (vocals) => {
+    mockResolveNodeInputs.mockReturnValue({ audioUrl: "http://a1.mp3", audioUrl2: "http://a2.mp3" })
+    mockPollJobWithNodeUpdate.mockResolvedValue(undefined)
+    await executeNode(makeNode("suno-mashup", { vocals, lyrics: "kept from before" }), makeCtx())
+    await mockPollJobWithNodeUpdate.mock.calls[0][1]()
+    expect(mockSunoMashupApi).toHaveBeenCalledWith(expect.objectContaining({ vocals, lyrics: undefined }))
+  })
+
+  it("\"lyrics\" sends the node's lyrics, and refuses before the run when there are none", async () => {
+    mockResolveNodeInputs.mockReturnValue({ audioUrl: "http://a1.mp3", audioUrl2: "http://a2.mp3" })
+    mockPollJobWithNodeUpdate.mockResolvedValue(undefined)
+    await executeNode(makeNode("suno-mashup", { vocals: "lyrics", lyrics: "  [Verse] mine  " }), makeCtx())
+    await mockPollJobWithNodeUpdate.mock.calls[0][1]()
+    expect(mockSunoMashupApi).toHaveBeenCalledWith(expect.objectContaining({ vocals: "lyrics", lyrics: "[Verse] mine" }))
+
+    mockPollJobWithNodeUpdate.mockClear()
+    const empty = executeNode(makeNode("suno-mashup", { vocals: "lyrics", lyrics: " " }), makeCtx())
+    empty.catch(() => {})
+    await expect(empty).rejects.toThrow("Mashup lyrics missing")
+    expect(mockPollJobWithNodeUpdate).not.toHaveBeenCalled()
+  })
+
+  it("refuses a stored Vocals value that is none of the five before the run, never running it as the default", async () => {
+    mockResolveNodeInputs.mockReturnValue({ audioUrl: "http://a1.mp3", audioUrl2: "http://a2.mp3" })
+    const run = executeNode(makeNode("suno-mashup", { vocals: "instrumental" }), makeCtx())
+    run.catch(() => {})
+    await expect(run).rejects.toThrow("Mashup vocals unknown")
+    expect(mockPollJobWithNodeUpdate).not.toHaveBeenCalled()
   })
 })
 

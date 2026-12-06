@@ -32,8 +32,12 @@ const SRC = readFileSync(resolve(__dirname, "../audio-configs.tsx"), "utf8")
 const SUNO_OPTION_RE =
   /(offeredSunoModels|SUNO_MODELS|SUNO_ADD_TRACK_MODEL_OPTIONS)\.map\(\(m\) => \(\s*<ModelSelectOption([\s\S]{0,400}?)\/>/g
 
-/** The operation string inside `creditId={sunoCreditType(m.value, "<op>")}`. */
-const CREDIT_ID_RE = /creditId=\{sunoCreditType\(m\.value,\s*"([a-z0-9-]+)"\)\}/
+/**
+ * The operation string inside `creditId={sunoCreditType(m.value, "<op>")}`,
+ * or Song Mashup's `creditId={sunoMashupCreditId(vocals)}`: a mashup is
+ * priced by its Vocals choice, never its version.
+ */
+const CREDIT_ID_RE = /creditId=\{(?:sunoCreditType\(m\.value,\s*"([a-z0-9-]+)"\)|sunoMashupCreditId\(vocals\))\}/
 
 function sunoSelectOperations(): string[] {
   const ops: string[] = []
@@ -45,7 +49,7 @@ function sunoSelectOperations(): string[] {
       `A Suno <ModelSelectOption> renders with no creditId={sunoCreditType(m.value, "<operation>")}. ` +
         `It will price the row by the bare Suno version and 503. Offending source:\n${match[0]}`,
     ).not.toBeNull()
-    ops.push(creditId![1]!)
+    ops.push(creditId![1] ?? "suno-mashup")
   }
   return ops
 }
@@ -82,6 +86,13 @@ const BADGES: ReadonlyArray<{ file: string; op: string }> = [
   { file: "suno-cover-node.tsx", op: "suno-cover" },
   { file: "suno-extend-node.tsx", op: "suno-extend" },
 ]
+
+describe("the Song Mashup badge prices by the node's Vocals choice, no numeric fallback", () => {
+  it("suno-mashup-node.tsx reads useModelCredits(sunoMashupCreditId(sunoMashupVocalsOf(nodeData.vocals)))", () => {
+    const src = readFileSync(resolve(NODE_DIR, "suno-mashup-node.tsx"), "utf8")
+    expect(src).toMatch(/useModelCredits\(sunoMashupCreditId\(sunoMashupVocalsOf\(nodeData\.vocals\)\)\)/)
+  })
+})
 
 describe("Suno node badges price by the route's credit key, no numeric fallback", () => {
   it.each(BADGES)("$file reads useModelCredits(sunoCreditType(nodeData.model, $op)) with no fallback arg", ({ file, op }) => {

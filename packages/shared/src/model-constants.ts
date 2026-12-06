@@ -2286,6 +2286,97 @@ export const SUNO_ADD_TRACK_PROMPT_MAX = 5000
 export const SUNO_ADD_TRACK_STYLE_MAX = 1000
 export const SUNO_ADD_TRACK_NEGATIVE_MAX = 200
 
+/**
+ * Song Mashup on KIE's market lane (`ai-music-api/mashup`,
+ * docs.kie.ai/suno-api/generate-mashup, read 2026-12-05): `lyrics` up to 5000
+ * characters, `style` up to 1000. The provider sings only the lyrics it is
+ * sent, and with none it sings nothing (no run without lyrics in the
+ * 2026-12-05 tests came back with a voice; with one song's lyrics only that
+ * song's words were heard), so the Vocals choice decides which lyrics go: the
+ * two songs' own (`songs`, the default), the first song's or the second's
+ * only (`song1` / `song2`), none (`music-only`), or the person's own
+ * (`lyrics`).
+ */
+export const SUNO_MASHUP_LYRICS_MAX = 5000
+export const SUNO_MASHUP_STYLE_MAX = 1000
+export const SUNO_MASHUP_VOCALS = ["songs", "song1", "song2", "music-only", "lyrics"] as const
+export type SunoMashupVocals = typeof SUNO_MASHUP_VOCALS[number]
+export const DEFAULT_SUNO_MASHUP_VOCALS: SunoMashupVocals = "songs"
+
+/** A node's stored Vocals choice, read as the default when it is missing or not one of the five (a node from before the choice). */
+export function sunoMashupVocalsOf(value: unknown): SunoMashupVocals {
+  return (SUNO_MASHUP_VOCALS as readonly unknown[]).includes(value) ? (value as SunoMashupVocals) : DEFAULT_SUNO_MASHUP_VOCALS
+}
+
+/**
+ * Why a node's stored Vocals value cannot run, or undefined when it can. A
+ * missing or empty value is a node from before the choice and runs as the
+ * default; a value that is set and is none of the five (written into the
+ * workflow by hand or by an agent) is refused, never run as the default: the
+ * default sings, and transcribes the songs, which may be the opposite of what
+ * was asked.
+ */
+export function sunoMashupVocalsRefusal(value: unknown): string | undefined {
+  if (value === undefined || value === null || value === "") return undefined
+  if ((SUNO_MASHUP_VOCALS as readonly unknown[]).includes(value)) return undefined
+  return `Suno Mashup: Vocals "${String(value)}" is not one of ${SUNO_MASHUP_VOCALS.join(", ")}`
+}
+
+/**
+ * The Vocals choice of a mashup request: `vocals` when it names one, else
+ * the older spellings it stands for (`lyrics` given: the person's own;
+ * `instrumental: true`: music only), else the two songs' own words.
+ */
+export function sunoMashupVocalsRequested(req: {
+  readonly vocals?: unknown
+  readonly instrumental?: boolean
+  readonly lyrics?: string
+}): SunoMashupVocals {
+  if ((SUNO_MASHUP_VOCALS as readonly unknown[]).includes(req.vocals)) return req.vocals as SunoMashupVocals
+  if (req.lyrics?.trim()) return "lyrics"
+  return req.instrumental === true ? "music-only" : DEFAULT_SUNO_MASHUP_VOCALS
+}
+
+/** The one song whose words a choice sings (0 or 1), or undefined when it is not one song's. */
+export function sunoMashupSongOf(vocals: SunoMashupVocals): 0 | 1 | undefined {
+  return vocals === "song1" ? 0 : vocals === "song2" ? 1 : undefined
+}
+
+/**
+ * How many lines each song sings before the other takes over (decided
+ * 2026-12-05, an advanced setting, 4 by default), where a song's words are
+ * not divided into sections of their own: a block of more than eight lines
+ * written without headers or blank lines, or words read from the recording.
+ * A song's own sections of up to eight lines are kept whole. Only the two
+ * songs' own words (`songs`) take turns, so the other choices ignore it.
+ */
+export const SUNO_MASHUP_LINES_PER_TURN = [2, 4, 8] as const
+export type SunoMashupLinesPerTurn = typeof SUNO_MASHUP_LINES_PER_TURN[number]
+export const DEFAULT_SUNO_MASHUP_LINES_PER_TURN: SunoMashupLinesPerTurn = 4
+
+/** The number a stored or sent value names (`4` or `"4"`), or undefined when it names none of the three. */
+function linesPerTurnNamed(value: unknown): SunoMashupLinesPerTurn | undefined {
+  const n = typeof value === "string" && /^\s*\d+\s*$/.test(value) ? Number(value) : value
+  return (SUNO_MASHUP_LINES_PER_TURN as readonly unknown[]).includes(n) ? (n as SunoMashupLinesPerTurn) : undefined
+}
+
+/** A node's or request's lines per turn, read as the default when it is missing or not one of the three. */
+export function sunoMashupLinesPerTurnOf(value: unknown): SunoMashupLinesPerTurn {
+  return linesPerTurnNamed(value) ?? DEFAULT_SUNO_MASHUP_LINES_PER_TURN
+}
+
+/**
+ * Why a stored lines-per-turn value cannot run, or undefined when it can. A
+ * missing or empty value runs as the default; a value that is set and is
+ * none of the three (written into a workflow by hand or by an agent) is
+ * refused, never run as the default.
+ */
+export function sunoMashupLinesPerTurnRefusal(value: unknown): string | undefined {
+  if (value === undefined || value === null || value === "") return undefined
+  if (linesPerTurnNamed(value) !== undefined) return undefined
+  return `Suno Mashup: lines per turn "${String(value)}" is not one of ${SUNO_MASHUP_LINES_PER_TURN.join(", ")}`
+}
+
 /** Voice design models */
 export const VOICE_DESIGN_MODELS = [
   "eleven_ttv_v3",

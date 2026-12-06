@@ -389,7 +389,8 @@ export function isValidSunoMusicVideoConnection(
   }
 }
 
-/** suno-mashup: audio1 + audio2 (both audio producers, order-matters). */
+/** suno-mashup: audio1 + audio2 (both audio producers, order-matters), and
+ *  field-lyrics (a text sung when the node's Vocals choice is "My own lyrics"). */
 export function isValidSunoMashupConnection(
   targetHandleId: string,
   sourceType: string,
@@ -398,6 +399,8 @@ export function isValidSunoMashupConnection(
     case "audio1":
     case "audio2":
       return ACCEPTS_AUDIO_OR_DYN(sourceType)
+    case "field-lyrics":
+      return ACCEPTS_TEXT_OR_DYN(sourceType)
     default:
       return false
   }
@@ -671,7 +674,7 @@ export const AUDIO_TEXT_HANDLE_LABELS: Record<string, Record<string, string>> = 
   "suno-lyrics":            { prompt: "Prompt" },
   "suno-separate":          { audio: "Audio" },
   "suno-music-video":       { audio: "Audio" },
-  "suno-mashup":            { audio1: "Audio 1", audio2: "Audio 2" },
+  "suno-mashup":            { audio1: "Audio 1", audio2: "Audio 2", "field-lyrics": "Lyrics" },
   "suno-replace-section":   { audio: "Audio", prompt: "Prompt" },
   "suno-style-boost":       { prompt: "Prompt" },
   "suno-add-instrumental":  { audio: "Audio" },

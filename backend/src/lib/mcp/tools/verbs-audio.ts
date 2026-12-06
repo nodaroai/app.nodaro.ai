@@ -14,10 +14,10 @@ import {
   uiMeta,
 } from "./_verb-helpers.js"
 import { WIDGET_URI } from "../widgets/registrar.js"
-import { SUNO_MODELS, SUNO_LEGACY_MODELS, DEFAULT_SUNO_MODEL, SUNO_TITLE_MAX, SUNO_TEXT_MAX, DEFAULT_TEXT_TO_AUDIO_PROVIDER, TTS_PROVIDERS, TTS_OUTPUT_FORMATS, DEFAULT_TTS_PROVIDER, getMaxTtsChars, DIALOGUE_PROVIDERS, dialogueProviderOf, dialogueStabilityAccepted, getDialogueCapabilities, dialogueProblem, SUNO_SEPARATE_TYPES, SUNO_SEPARATE_RESULT_FIELDS, sunoSeparateHandleIds, TRANSCRIBE_PROVIDERS, TRANSCRIBE_TARGET_LANGUAGES, type TranscribeProvider, GEMINI_3_1_TTS_ACCENTS, GEMINI_3_1_TTS_PACES, GEMINI_3_1_TTS_STYLES, TTS_DIRECTION_MAX_CHARS, REPLICA_CONSENT_SENTENCE, REPLICA_CONSENT_ATTESTATION } from "@nodaro/shared/models"
+import { SUNO_MODELS, SUNO_LEGACY_MODELS, DEFAULT_SUNO_MODEL, SUNO_TITLE_MAX, SUNO_MASHUP_VOCALS, SUNO_MASHUP_LINES_PER_TURN, DEFAULT_SUNO_MASHUP_LINES_PER_TURN, SUNO_MASHUP_LYRICS_MAX, SUNO_MASHUP_STYLE_MAX, SUNO_TEXT_MAX, DEFAULT_TEXT_TO_AUDIO_PROVIDER, TTS_PROVIDERS, TTS_OUTPUT_FORMATS, DEFAULT_TTS_PROVIDER, getMaxTtsChars, DIALOGUE_PROVIDERS, dialogueProviderOf, dialogueStabilityAccepted, getDialogueCapabilities, dialogueProblem, SUNO_SEPARATE_TYPES, SUNO_SEPARATE_RESULT_FIELDS, sunoSeparateHandleIds, TRANSCRIBE_PROVIDERS, TRANSCRIBE_TARGET_LANGUAGES, type TranscribeProvider, GEMINI_3_1_TTS_ACCENTS, GEMINI_3_1_TTS_PACES, GEMINI_3_1_TTS_STYLES, TTS_DIRECTION_MAX_CHARS, REPLICA_CONSENT_SENTENCE, REPLICA_CONSENT_ATTESTATION } from "@nodaro/shared/models"
 import { MCP_TRANSCRIBE_PROVIDER } from "./_transcribe-provider.js"
 import { AUDIO_FX_PRESETS } from "@nodaro/shared/media"
-import { PITCH_TEMPO_LIMITS } from "@nodaro/shared/credits"
+import { PITCH_TEMPO_LIMITS, sunoMashupCreditId } from "@nodaro/shared/credits"
 import { readPromptAffixes, transcribeTranslationRefusal } from "@nodaro/shared/nodes"
 import { MODEL_CATALOG, canonicalTtsProvider, getTtsCapabilities, replicaConsentProblem, ttsReplicaProblem, ttsVoiceForModel } from "@nodaro/shared/model-catalog"
 
@@ -2799,17 +2799,29 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
       title: "Suno Mashup",
       description:
         "Blend two audio tracks into a mashup using Suno AI. Both inputs must be " +
-        "public URLs or Nodaro audio asset ids. Returns a job_id.",
+        "public URLs or Nodaro audio asset ids. vocals decides what the mashup sings: " +
+        "'songs' (default) sings the two songs' own words, read from a Nodaro-made song or " +
+        "by transcribing the file (no singing when neither song sings); 'song1' / 'song2' sing " +
+        "only that song's words (the job fails when that song has no singing); 'music-only' has no " +
+        "singing; 'lyrics' sings the lyrics you pass. lines_per_turn (2, 4 or 8; default 4) is how many lines " +
+        "each song sings before the other where its words have no sections of their own (it matters with 'songs'). " +
+        `Price by vocals: songs ${creditHint(sunoMashupCreditId("songs"))}, song1 ${creditHint(sunoMashupCreditId("song1"))}, ` +
+        `song2 ${creditHint(sunoMashupCreditId("song2"))}, music-only ${creditHint(sunoMashupCreditId("music-only"))}, ` +
+        `lyrics ${creditHint(sunoMashupCreditId("lyrics"))}. Returns a job_id.`,
       inputSchema: {
         audio_url_1: z.string().url().optional().describe("First track URL."),
         audio_asset_id_1: z.string().optional().describe("First track Nodaro audio job id."),
         audio_url_2: z.string().url().optional().describe("Second track URL."),
         audio_asset_id_2: z.string().optional().describe("Second track Nodaro audio job id."),
-        style: z.string().max(500).optional(),
-        title: z.string().max(SUNO_TITLE_MAX).optional(),
-        negative_style: z.string().max(500).optional(),
-        vocal_gender: z.enum(["male", "female"]).optional(),
-        custom_mode: z.boolean().optional(),
+        style: z.string().max(SUNO_MASHUP_STYLE_MAX).optional().describe("Music style. Default: the two songs' own styles."),
+        title: z.string().max(SUNO_TITLE_MAX).optional().describe("Default: the two songs' titles."),
+        vocal_gender: z.enum(["male", "female"]).optional().describe("The singing voice, when the mashup sings."),
+        vocals: z.enum(SUNO_MASHUP_VOCALS).optional().describe("songs (default): both songs' own words; song1 / song2: only that song's words; music-only: no singing; lyrics: sing the lyrics argument."),
+        lyrics: z.string().max(SUNO_MASHUP_LYRICS_MAX).optional().describe("The words to sing. Sets vocals to lyrics when vocals is not given."),
+        lines_per_turn: z
+          .union([z.literal(SUNO_MASHUP_LINES_PER_TURN[0]), z.literal(SUNO_MASHUP_LINES_PER_TURN[1]), z.literal(SUNO_MASHUP_LINES_PER_TURN[2])])
+          .optional()
+          .describe(`With vocals 'songs': lines each song sings before the other where its words have no sections of their own (a long block, or words read from the recording). A song's own verses and choruses stay whole. Default ${DEFAULT_SUNO_MASHUP_LINES_PER_TURN}.`),
       },
       outputSchema: JOB_OUTPUT_SCHEMA,
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
@@ -2826,13 +2838,18 @@ export function registerAudioVerbs({ server, session, fastify }: RegisterOpts): 
         args.audio_url_2 ??
         (args.audio_asset_id_2 ? await resolveAssetId({ assetId: args.audio_asset_id_2, userId: session.userId, expectedKind: "audio" }) : null)
       if (!url1 || !url2) return { content: [{ type: "text" as const, text: "Two audio sources are required (audio_url_1 + audio_url_2 or asset ids)." }], isError: true }
+      const lyrics = args.lyrics?.trim() || undefined
+      const vocals = args.vocals ?? (lyrics ? "lyrics" : "songs")
+      if (vocals === "lyrics" && !lyrics) return { content: [{ type: "text" as const, text: "vocals 'lyrics' needs the words to sing in the lyrics argument." }], isError: true }
+      if (vocals !== "lyrics" && lyrics) return { content: [{ type: "text" as const, text: `lyrics are sung only with vocals 'lyrics' (you chose '${vocals}').` }], isError: true }
       const payload: Record<string, unknown> = {
         uploadUrlList: [url1, url2],
         ...(args.style ? { style: args.style } : {}),
         ...(args.title ? { title: args.title } : {}),
-        ...(args.negative_style ? { negativeStyle: args.negative_style } : {}),
         ...(args.vocal_gender ? { vocalGender: args.vocal_gender } : {}),
-        ...(args.custom_mode !== undefined ? { customMode: args.custom_mode } : {}),
+        vocals,
+        linesPerTurn: args.lines_per_turn ?? DEFAULT_SUNO_MASHUP_LINES_PER_TURN,
+        ...(vocals === "lyrics" ? { lyrics } : {}),
         mcp_client: session.clientName,
         userId: session.userId,
       }

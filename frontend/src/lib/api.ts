@@ -16,6 +16,8 @@ import {
   type DeclaredSeedanceTaskType,
   type TtsOutputFormat,
   type TtsReplica,
+  type SunoMashupVocals,
+  type SunoMashupLinesPerTurn,
 } from "@nodaro/shared/models"
 import { isKineticCaptionStyle, KINETIC_ONLY_CAPTION_LEVER_KEYS } from "@nodaro/shared/captions"
 import { ugcFailure } from "@nodaro/shared/ugc"
@@ -6155,20 +6157,25 @@ export async function sunoMusicVideoApi(params: {
 export async function sunoMashupApi(params: {
   uploadUrlList: [string, string]
   model?: string
-  customMode?: boolean
   style?: string
   title?: string
-  negativeStyle?: string
   vocalGender?: string
+  /** What the mashup sings: both songs' words (default), one song's, none, or `lyrics`. */
+  vocals?: SunoMashupVocals
+  /** Lines each song sings before the other where its words have no sections of their own (2, 4 or 8). */
+  linesPerTurn?: SunoMashupLinesPerTurn
+  /** The words to sing, with vocals "lyrics". */
+  lyrics?: string
   userId?: string
 }): Promise<{ jobId: string }> {
   const body: Record<string, unknown> = { uploadUrlList: params.uploadUrlList }
   if (params.model) body.model = params.model
-  body.customMode = params.customMode ?? false
   if (params.style) body.style = params.style
   if (params.title) body.title = params.title
-  if (params.negativeStyle) body.negativeStyle = params.negativeStyle
   if (params.vocalGender) body.vocalGender = params.vocalGender
+  if (params.vocals) body.vocals = params.vocals
+  if (params.linesPerTurn) body.linesPerTurn = params.linesPerTurn
+  if (params.lyrics) body.lyrics = params.lyrics
   if (params.userId) body.userId = params.userId
   return apiJson("/v1/suno/mashup", {
     body,

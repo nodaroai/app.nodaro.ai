@@ -168,7 +168,7 @@ export const NODE_HANDLES: Readonly<Record<string, NodeHandleSpec>> = {
   "suno-extend": { inputs: ["audio", "prompt", "voice"], outputs: ["audio"] },
   "suno-generate": { inputs: ["prompt", "audio-style", "voice", "field-style", "field-lyrics", "field-title", "field-negativeStyle"], outputs: ["audio"] },
   "suno-lyrics": { inputs: ["prompt"], outputs: ["text"] },
-  "suno-mashup": { inputs: ["audio1", "audio2"], outputs: ["audio"] },
+  "suno-mashup": { inputs: ["audio1", "audio2", "field-lyrics"], outputs: ["audio"] },
   "suno-music-video": { inputs: ["audio"], outputs: ["video"] },
   "suno-replace-section": { inputs: ["audio", "prompt"], outputs: ["audio"] },
   "suno-separate": { inputs: ["audio"], outputs: ["instrumental", "vocals", "isolated", "without"] },

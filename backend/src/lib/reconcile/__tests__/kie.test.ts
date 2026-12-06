@@ -137,7 +137,9 @@ vi.mock("../../../providers/kie/runway-client.js", () => ({
   pollAlephTask: mocks.pollAlephTaskMock,
 }))
 
-vi.mock("../../../providers/kie/suno-client.js", () => ({
+// Only the poll is replaced: the pure helpers (how a track is stored) are the real ones.
+vi.mock("../../../providers/kie/suno-client.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../providers/kie/suno-client.js")>()),
   pollSunoTask: mocks.pollSunoTaskMock,
 }))
 
@@ -145,6 +147,7 @@ vi.mock("../../../providers/kie/suno-client.js", () => ({
 vi.mock("../../../providers/kie/suno-market.js", () => ({
   pollSunoMarketTracks: mocks.pollSunoMarketTracksMock,
   SUNO_SPEECH_PROVIDER_COST_USD: 0.06,
+  SUNO_MASHUP_PROVIDER_COST_USD: 0.12,
 }))
 
 vi.mock("../../storage.js", () => ({
@@ -1127,6 +1130,36 @@ describe("reconcileKieJob", () => {
     await reconcileKieJob({ id: "j-file", provider_kind: "kie-suno", provider_task_id: "t-file", reconcile_attempts: 0, job_type: "suno-cover", input_data: { taskId: "gen", audioId: "trk", uploadUrl: "https://example.com/song.mp3" } })
     expect(mocks.pollSunoMarketTracksMock).toHaveBeenCalledTimes(1)
     expect(mocks.finalizeMock.mock.calls.at(-1)![0].extraOutputData).not.toHaveProperty("coverLane")
+  })
+
+  it("a mashup on the market lane is recovered as a song, with its flat provider charge and each take's own words (2026-12-05)", async () => {
+    mocks.pollSunoMarketTracksMock.mockResolvedValueOnce({
+      taskId: "t-mash",
+      tracks: [
+        { id: "m1", audioUrl: "https://suno.example/m1.mp3", lyrics: "[Verse]\nfirst", tags: "pop" },
+        { id: "m2", audioUrl: "https://suno.example/m2.mp3" },
+      ],
+    })
+    mocks.uploadToR2Mock
+      .mockResolvedValueOnce("https://r2.example/audio/j-mash.mp3")
+      .mockResolvedValueOnce("https://r2.example/audio/j-mash-v2.mp3")
+    await reconcileKieJob({ id: "j-mash", provider_kind: "kie-suno-market", provider_task_id: "t-mash", reconcile_attempts: 0, job_type: "suno-mashup", input_data: { vocals: "songs" } })
+    const call = mocks.finalizeMock.mock.calls.at(-1)![0]
+    expect(call.result).toMatchObject({ cost: 0.12, providerUsed: "kie" })
+    const extra = call.extraOutputData as Record<string, unknown>
+    expect(extra).not.toHaveProperty("sunoTrackKind")
+    expect(extra).not.toHaveProperty("coverLane")
+    expect(extra.sunoTracks).toEqual([
+      { id: "m1", audioUrl: "https://r2.example/audio/j-mash.mp3", lyrics: "[Verse]\nfirst", tags: "pop" },
+      { id: "m2", audioUrl: "https://r2.example/audio/j-mash-v2.mp3" },
+    ])
+  })
+
+  it("a mashup on the old lane is recovered with no flat charge (that lane's songs are not priced here)", async () => {
+    mocks.pollSunoTaskMock.mockResolvedValueOnce({ taskId: "t-mash-old", tracks: [{ id: "m1", audioUrl: "https://suno.example/m1.mp3" }] })
+    mocks.uploadToR2Mock.mockResolvedValueOnce("https://r2.example/audio/j-mash-old.mp3")
+    await reconcileKieJob({ id: "j-mash-old", provider_kind: "kie-suno", provider_task_id: "t-mash-old", reconcile_attempts: 0, job_type: "suno-mashup" })
+    expect(mocks.finalizeMock.mock.calls.at(-1)![0].result).toMatchObject({ cost: null })
   })
 
   it("Add Vocals / Add Instrumental on the market lane are recovered as songs: no cover lane, no speech mark (2026-11-23)", async () => {

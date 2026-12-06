@@ -810,6 +810,19 @@ describe("getModelIdentifier", () => {
     }
   })
 
+  // Song Mashup is priced by its Vocals choice, whatever the version: no
+  // choice is the songs' own words, at the bare id.
+  it("prices Song Mashup by its Vocals choice", () => {
+    const mashup = (vocals?: string) =>
+      makeNode({ type: "suno-mashup", data: { label: "Mashup", model: "V5_5", ...(vocals ? { vocals } : {}) } })
+    expect(getModelIdentifier(mashup())).toBe("suno-mashup")
+    expect(getModelIdentifier(mashup("songs"))).toBe("suno-mashup")
+    expect(getModelIdentifier(mashup("song1"))).toBe("suno-mashup:song1")
+    expect(getModelIdentifier(mashup("song2"))).toBe("suno-mashup:song2")
+    expect(getModelIdentifier(mashup("music-only"))).toBe("suno-mashup:music-only")
+    expect(getModelIdentifier(mashup("lyrics"))).toBe("suno-mashup:lyrics")
+  })
+
   // Add Captions: the badge must quote the row the run RESERVES, and that row
   // follows the RENDERER, not the style — same predicate as the route's credit
   // id and the DAG payload-builder. Style alone under-quoted every subtitle

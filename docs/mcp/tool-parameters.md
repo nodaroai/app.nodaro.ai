@@ -3360,11 +3360,12 @@ Needs `workflows:execute`.
 | `audio_asset_id_1` | string |  | First track Nodaro audio job id. |
 | `audio_url_2` | string (URL) |  | Second track URL. |
 | `audio_asset_id_2` | string |  | Second track Nodaro audio job id. |
-| `style` | string |  | At most 500 characters. |
-| `title` | string |  | At most 80 characters. |
-| `negative_style` | string |  | At most 500 characters. |
-| `vocal_gender` | string |  | One of `male`, `female`. |
-| `custom_mode` | boolean |  |  |
+| `style` | string |  | Music style. Default: the two songs' own styles. At most 1000 characters. |
+| `title` | string |  | Default: the two songs' titles. At most 80 characters. |
+| `vocal_gender` | string |  | The singing voice, when the mashup sings. One of `male`, `female`. |
+| `vocals` | string |  | songs (default): both songs' own words; song1 / song2: only that song's words; music-only: no singing; lyrics: sing the lyrics argument. One of `songs`, `song1`, `song2`, `music-only`, `lyrics`. |
+| `lyrics` | string |  | The words to sing. Sets vocals to lyrics when vocals is not given. At most 5000 characters. |
+| `lines_per_turn` | number |  | With vocals 'songs': lines each song sings before the other where its words have no sections of their own (a long block, or words read from the recording). A song's own verses and choruses stay whole. Default 4. One of `2`, `4`, `8`. |
 
 ## `suno_music_video`
 

@@ -59,6 +59,7 @@ import {
   buildVideoAuditCreditId,
   resolveStoredTier,
   sunoCreditType,
+  sunoMashupCreditId,
   resolveTopazUpscale,
   imageOverlayCredits,
   contentRecipeCreditId,
@@ -109,6 +110,7 @@ import {
   isGrokExtendProvider,
   canonicalVideoProvider,
   sunoSeparateCreditId,
+  sunoMashupVocalsOf,
   audioSoundtrackActive,
   applyDefaultVideoSelection,
   NODARO_VIDEO_UPSCALE_PROVIDER,
@@ -2568,7 +2570,14 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "audio-separation:best": 80,    // htdemucs_ft (~4× compute), fixed reserved tier
   "audio-separation:stems": 60,   // htdemucs_6s (6-stem, heavier than base) — conservative estimate, tune via audit-credits
   "suno-music-video": 10,         // matches model_pricing (mig 059)
-  "suno-mashup": 30,
+  // Song Mashup, one row per Vocals choice (mig 904, `sunoMashupCreditId`):
+  // the two songs' own words (the default, the bare id), one song's, music
+  // only, or the person's own lyrics.
+  "suno-mashup": 65,
+  "suno-mashup:song1": 60,
+  "suno-mashup:song2": 60,
+  "suno-mashup:music-only": 54,
+  "suno-mashup:lyrics": 54,
   "suno-replace-section": 20,
   "suno-style-boost": 10,
   "suno-add-instrumental": 30,
@@ -8719,6 +8728,10 @@ export function getNodeModelIdentifier(
   // IS the operation key) is correct for every Suno node — version-priced ones
   // get suno-v5/suno-v5_5, flat ones get their own key back. suno-separate is
   // excluded because its own branch below is a different axis (stem vs vocal).
+  // Song Mashup is priced by its Vocals choice, never its version.
+  if (nodeType === "suno-mashup") {
+    return sunoMashupCreditId(sunoMashupVocalsOf(data.vocals))
+  }
   if (nodeType.startsWith("suno-") && nodeType !== "suno-separate") {
     return sunoCreditType(data.model as string | undefined, nodeType)
   }

@@ -1198,7 +1198,7 @@ All Suno tools require `workflows:execute`.
 | `suno_cover` | Generate a cover version of a song from its audio (`audio_url` or `audio_asset_id`). One of your own Suno songs can instead be named by `task_id` + `audio_id` alone and is then covered by its ids with no re-upload, when its settings fit. See [Suno Cover → Cover by id](../nodes/suno-music/suno-cover.md#cover-by-id). |
 | `suno_upload_extend` | Upload an audio clip and extend it with Suno. |
 | `suno_music_video` | Generate a music video from a Suno song clip. |
-| `suno_mashup` | Blend two audio clips into a mashup. |
+| `suno_mashup` | Blend two songs into a mashup. `vocals` decides what it sings: `songs` (default, both songs' own words), `song1` / `song2` (one song's words; the job fails, uncharged, when that song has no singing), `music-only`, or `lyrics` (the `lyrics` argument). `lines_per_turn` (2, 4 or 8, default 4) sets how many lines each song sings before the other. Each `vocals` choice has its own price. See [Suno Mashup → Vocals](../nodes/suno-music/suno-mashup.md#vocals). |
 | `suno_replace_section` | Replace a section of a Suno song with new generated audio. |
 | `suno_style_boost` | Apply a style transfer / boost to a Suno song. |
 | `suno_add_instrumental` | Add an instrumental track to a Suno song. |

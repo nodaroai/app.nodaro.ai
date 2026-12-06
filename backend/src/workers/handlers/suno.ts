@@ -1,13 +1,14 @@
-import { DEFAULT_SUNO_MODEL, SUNO_TITLE_MAX } from "@nodaro/shared/models"
+import { DEFAULT_SUNO_MODEL, SUNO_MASHUP_LYRICS_MAX, SUNO_TITLE_MAX } from "@nodaro/shared/models"
 import { storedVideoFields, storeVideoResult } from "../../lib/video-result-store.js"
 import { variantJobId } from "@nodaro/shared/workflow"
+import { sunoMashupCreditId } from "@nodaro/shared/credits"
 import type { Job } from "bullmq"
 import { uploadToR2 } from "../../lib/storage.js"
 import { runPostProcessing } from "../../lib/post-processing-error.js"
 import {
   sunoGenerate, sunoCover, sunoExtend, sunoLyrics, sunoMusicVideo,
-  sunoMashup, sunoReplaceSection, sunoConvertWav, sunoUploadExtend,
-  sunoCreditType,
+  sunoReplaceSection, sunoConvertWav, sunoUploadExtend,
+  sunoCreditType, storedSunoTrack,
   type SunoModel, type SunoAddTrackModel, type SunoTaskResult,
   type SunoLyricsResult, type SunoMusicVideoResult, type SunoConvertWavResult,
 } from "../../providers/kie/suno-client.js"
@@ -31,7 +32,14 @@ import { makeOnTaskCreated } from "../../lib/reconcile/persistence.js"
 import { providerKindForSuno, providerKindForSunoMarket } from "../../lib/reconcile/provider-kind.js"
 import { cloudTaskId, maybeSunoCloudOutput, shouldRunSunoOnCloud, type SunoProviderUsed } from "./suno-cloud.js"
 import { handleSunoSeparate } from "./suno-separate.js"
-import { SunoCoverByIdRefusedError, sunoAddInstrumental, sunoAddVocals, sunoConvertWavStem, sunoCoverById } from "../../providers/kie/suno-market.js"
+import {
+  SUNO_MASHUP_PROVIDER_COST_USD, SunoCoverByIdRefusedError, sunoAddInstrumental, sunoAddVocals, sunoConvertWavStem, sunoCoverById, sunoMashup,
+} from "../../providers/kie/suno-market.js"
+import { sunoMashupTextProblem, type SunoMashupRun } from "../../providers/kie/suno-mashup.js"
+import { mashupSourcesFromRecords } from "../../lib/suno-mashup-sources.js"
+import { mashupLinesPerTurnOf, mashupStyleAndTitle, mashupVocalsOf, mashupWords, relayedVocals, type MashupRequestTexts, type MashupWords } from "../../lib/suno-mashup-plan.js"
+import { fitMashupLyrics } from "../../lib/suno-mashup-lyrics.js"
+import { replaceSectionTexts } from "../../lib/suno-replace-section-texts.js"
 import { sunoAddTrackTextProblem, type SunoAddTrackDirection, type SunoAddTrackRun } from "../../providers/kie/suno-add-track.js"
 import { resolveSunoAddTrackSource, sunoAddTrackLinkProblem, type SunoAddTrackJobType } from "../../lib/suno-add-track-source.js"
 import { sunoCoverByIdInput } from "../../providers/kie/suno-cover-by-id.js"
@@ -84,6 +92,8 @@ async function runSunoOnCloud(
       ...(typeof t.title === "string" ? { title: t.title } : {}),
       ...(typeof t.duration === "number" ? { duration: t.duration } : {}),
       ...(typeof t.imageUrl === "string" ? { imageUrl: t.imageUrl } : {}),
+      ...(typeof t.lyrics === "string" ? { lyrics: t.lyrics } : {}),
+      ...(typeof t.tags === "string" ? { tags: t.tags } : {}),
     })),
   }
 }
@@ -113,13 +123,7 @@ async function uploadAllSunoTracks(
     sunoDuration: primary.duration,
     sunoImageUrl: primary.imageUrl,
     sunoTaskId: result.taskId,
-    sunoTracks: validTracks.map((t, i) => ({
-      id: t.id,
-      title: t.title,
-      duration: t.duration,
-      imageUrl: t.imageUrl,
-      audioUrl: r2Urls[i]!,
-    })),
+    sunoTracks: validTracks.map((t, i) => storedSunoTrack(t, r2Urls[i]!)),
     trackCount: validTracks.length,
   }
 }
@@ -434,22 +438,104 @@ const handleSunoMusicVideo: HandlerFn = async function handleSunoMusicVideo(job,
   await finalizeSunoMusicVideo(job, ctx, result, "kie")
 }
 
-const handleSunoMashup: HandlerFn = async function handleSunoMashup(job, ctx) {
-  const { uploadUrlList, model, customMode, style, title, negativeStyle, vocalGender } = job.data as {
-    jobId: string; uploadUrlList: [string, string]; model?: SunoModel; customMode?: boolean; style?: string; title?: string
-    negativeStyle?: string; vocalGender?: string
-  }
-  console.log(`[worker] suno-mashup ${ctx.jobId} (model: ${model ?? DEFAULT_SUNO_MODEL})`)
-  if (await maybeRunSunoOnCloud(job, ctx, "suno-mashup", "Suno mashup returned no tracks")) return
+/** What a Song Mashup job carries: the route's fields (an older job's `customMode` / `negativeStyle` are not sent). */
+interface SunoMashupJobData extends MashupRequestTexts {
+  jobId: string
+  uploadUrlList: [string, string]
+  model?: SunoModel
+  vocalGender?: string
+}
 
-  const onTaskCreated = makeOnTaskCreated(ctx.jobId, providerKindForSuno())
-  const result = await withProgressRamp(
+const SUNO_MASHUP_EMPTY = "Suno mashup returned no tracks"
+
+/**
+ * Where a mashup job keeps the words it read (in its BullMQ data), so a retry
+ * after them (the mashup request failing) does not pay to transcribe the
+ * songs again.
+ */
+const MASHUP_WORDS_READ_KEY = "__mashupWordsRead"
+
+function keptMashupWords(data: unknown): MashupWords | undefined {
+  const kept = (data as Record<string, unknown>)[MASHUP_WORDS_READ_KEY]
+  if (typeof kept !== "object" || kept === null) return undefined
+  const words = kept as MashupWords
+  if (typeof words.costUsd !== "number" || (words.lyrics !== undefined && typeof words.lyrics !== "string")) return undefined
+  return words
+}
+
+const isSongList = (v: unknown): v is [string, string] =>
+  Array.isArray(v) && v.length === 2 && v.every((u) => typeof u === "string" && u.trim() !== "")
+
+/**
+ * Song Mashup on KIE's market lane (decided 2026-12-05). The provider sings
+ * only the lyrics it is sent, so the Vocals choice decides them
+ * (`lib/suno-mashup-plan.ts`): the two songs' own (the default), none, or
+ * the person's. A keyless install relays the run with what its records know
+ * (the cloud holds none of its rows): the style, the title and, when both
+ * songs are known, their lyrics.
+ */
+const handleSunoMashup: HandlerFn = async function handleSunoMashup(job, ctx) {
+  const data = job.data as SunoMashupJobData
+  // Two songs or nothing: the route and the workflow run both ask for two, so
+  // a job without them is refused before any song is read or paid for.
+  if (!isSongList(data.uploadUrlList)) throw new DeterministicJobError("Suno Mashup needs two songs: one for Audio 1 and one for Audio 2.")
+  const vocals = mashupVocalsOf(data)
+  const linesPerTurn = mashupLinesPerTurnOf(data)
+  console.log(`[worker] suno-mashup ${ctx.jobId} (model: ${data.model ?? DEFAULT_SUNO_MODEL}, vocals: ${vocals}, lines per turn: ${linesPerTurn})`)
+  const sources = await mashupSourcesFromRecords(data.uploadUrlList, ctx.jobUserId)
+  const texts = mashupStyleAndTitle(data, sources)
+  const relayed = {
+    uploadUrlList: data.uploadUrlList,
+    ...(data.model ? { model: data.model } : {}),
+    ...texts,
+    ...(data.vocalGender ? { vocalGender: data.vocalGender } : {}),
+    linesPerTurn,
+    ...relayedVocals(data, sources),
+  }
+  if (await maybeRunSunoOnCloud(job, ctx, "suno-mashup", SUNO_MASHUP_EMPTY, undefined, relayed)) return
+
+  const kept = keptMashupWords(job.data)
+  const words = kept ?? (await mashupWords(data, data.uploadUrlList, sources))
+  if (!kept) await job.updateData({ ...(job.data as Record<string, unknown>), [MASHUP_WORDS_READ_KEY]: words })
+  const run = policedMashupRun(data, texts, words.lyrics, vocals !== "lyrics")
+  const onTaskCreated = makeOnTaskCreated(ctx.jobId, providerKindForSunoMarket())
+  await runSunoTracksJob(
     job,
-    ctx.jobId,
-    { start: 5, cap: 45 },
-    () => sunoMashup({ uploadUrlList, model, customMode, style, title, negativeStyle, vocalGender }, { onTaskCreated, modelKey: "suno-mashup" }),
+    ctx,
+    SUNO_MASHUP_EMPTY,
+    // Egressed under the row the run was held under: its Vocals choice's.
+    () => sunoMashup(run, { onTaskCreated, modelKey: sunoMashupCreditId(vocals) }),
+    SUNO_MASHUP_PROVIDER_COST_USD + words.costUsd,
+    { mashupVocals: vocals, ...(words.from ? { mashupLyricsFrom: words.from } : {}) },
   )
-  await finalizeSunoJob(job, ctx, result, "Suno mashup returned no tracks", "kie")
+}
+
+/**
+ * The run as the provider receives it. The lyrics pass the audio
+ * PromptPolicy (as on every Suno run that sings words). The person's own
+ * lyrics are sent as they are: over the limit after it, the run is refused
+ * (refunded), never cut. Lyrics the run put together from the songs
+ * (`assembled`) are its own choice of sections, so when the policy's text
+ * takes them over the limit they are cut by that much, at a section, and
+ * policed again. With no lyrics nothing is sung, so no voice is asked for.
+ */
+function policedMashupRun(
+  data: SunoMashupJobData,
+  texts: { readonly style: string; readonly title: string },
+  lyrics: string | undefined,
+  assembled: boolean,
+): SunoMashupRun {
+  const base: SunoMashupRun = { uploadUrlList: data.uploadUrlList, model: data.model, ...texts }
+  if (!lyrics) return base
+  const police = (text: string) => applyPromptPolicies({ prompt: text, negativePrompt: "", kind: "audio", vocalGender: data.vocalGender })
+  const first = police(lyrics)
+  const over = (first.prompt ?? "").trim().length - SUNO_MASHUP_LYRICS_MAX
+  const shorter = assembled && over > 0 ? fitMashupLyrics(lyrics, lyrics.length - over) : undefined
+  const policed = shorter ? police(shorter) : first
+  const run: SunoMashupRun = { ...base, lyrics: policed.prompt || undefined, vocalGender: policed.vocalGender }
+  const problem = sunoMashupTextProblem(run)
+  if (problem) throw new DeterministicJobError(problem)
+  return run
 }
 
 const handleSunoReplaceSection: HandlerFn = async function handleSunoReplaceSection(job, ctx) {
@@ -460,12 +546,15 @@ const handleSunoReplaceSection: HandlerFn = async function handleSunoReplaceSect
   console.log(`[worker] suno-replace-section ${ctx.jobId} (audioId: ${audioId}, ${infillStartS}s-${infillEndS}s)`)
   if (await maybeRunSunoOnCloud(job, ctx, "suno-replace-section", "Suno replace-section returned no tracks")) return
 
+  // The provider refuses a blank title or full lyrics: a request that left
+  // one out takes the song's own (`lib/suno-replace-section-texts.ts`).
+  const texts = await replaceSectionTexts({ taskId: sunoTaskId, audioId, prompt, title, fullLyrics })
   const onTaskCreated = makeOnTaskCreated(ctx.jobId, providerKindForSuno())
   const result = await withProgressRamp(
     job,
     ctx.jobId,
     { start: 5, cap: 45 },
-    () => sunoReplaceSection({ taskId: sunoTaskId, audioId, infillStartS, infillEndS, prompt, tags, title, fullLyrics, negativeTags }, { onTaskCreated, modelKey: "suno-replace-section" }),
+    () => sunoReplaceSection({ taskId: sunoTaskId, audioId, infillStartS, infillEndS, prompt, tags, ...texts, negativeTags }, { onTaskCreated, modelKey: "suno-replace-section" }),
   )
   await finalizeSunoJob(job, ctx, result, "Suno replace-section returned no tracks", "kie")
 }

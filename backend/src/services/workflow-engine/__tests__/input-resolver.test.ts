@@ -379,6 +379,22 @@ describe("resolveNodeInputs", () => {
     expect(result.audioUrl2).toBe("https://a2.mp3")
   })
 
+  it("routes suno-mashup's songs by the pip each wire enters, not the order the wires were made", () => {
+    const target = node("t", "suno-mashup")
+    const a1 = node("a1", "text-to-speech")
+    const a2 = node("a2", "text-to-speech")
+    // Audio 2's wire was made first: song 1 is still the one on Audio 1.
+    const edges = [edge("a2", "t", null, "audio2"), edge("a1", "t", null, "audio1")]
+    const states: Record<string, NodeExecutionState> = {
+      a1: { status: "completed", output: { audioUrl: "https://a1.mp3" } },
+      a2: { status: "completed", output: { audioUrl: "https://a2.mp3" } },
+    }
+
+    const result = resolveNodeInputs(target, edges, states, [a1, a2, target])
+    expect(result.audioUrl).toBe("https://a1.mp3")
+    expect(result.audioUrl2).toBe("https://a2.mp3")
+  })
+
   it("routes upload-image to referenceImageUrls for generate-image target", () => {
     const target = node("t", "generate-image")
     const src = node("s", "upload-image", { url: "https://ref.png" })

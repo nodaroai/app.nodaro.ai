@@ -89,6 +89,10 @@ const INPUTS_OF: Readonly<Record<string, { readonly inputs: Record<string, unkno
     inputs: { videoUrl: "https://cdn.example.com/a.mp4" },
     why: "a wired prompt is its static subtitle text, which transcribes nothing; wired with its video alone it transcribes on its engine",
   },
+  "suno-mashup": {
+    inputs: { audioUrl: "https://cdn.example.com/a.mp3", audioUrl2: "https://cdn.example.com/b.mp3" },
+    why: "it blends two songs and refuses to build with one, so it is wired with a song on each of Audio 1 and Audio 2",
+  },
 }
 
 /** The inputs the census wires `type` with. */

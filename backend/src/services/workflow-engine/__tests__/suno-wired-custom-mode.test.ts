@@ -18,6 +18,19 @@ describe("suno wired field engages custom mode (BE)", () => {
     expect(getEffectiveSunoCustomMode(resolved)).toBe(true)
   })
 
+  it("a text wired into Song Mashup's Lyrics input becomes the node's lyrics", () => {
+    const states: Record<string, NodeExecutionState> = {
+      src: { nodeType: "text-prompt", output: { text: "[Verse] wired words" } } as unknown as NodeExecutionState,
+    }
+    const nodes = [
+      { id: "src", type: "text-prompt", data: { text: "[Verse] wired words" } },
+      { id: "mash", type: "suno-mashup", data: { vocals: "lyrics", lyrics: "" } },
+    ] as unknown as SimpleNode[]
+    const edges = [{ source: "src", target: "mash", sourceHandle: "out", targetHandle: "field-lyrics" }] as unknown as SimpleEdge[]
+    const resolved = resolveFieldMappings({ vocals: "lyrics", lyrics: "" }, states, nodes, "", ["lyrics"], "mash", edges)
+    expect(resolved.lyrics).toBe("[Verse] wired words")
+  })
+
   it("does NOT auto-flip when customMode is explicitly false", () => {
     const resolved = resolveFieldMappings({ prompt: "song", lyrics: "x", customMode: false }, {}, [], "song", ["lyrics"])
     expect(getEffectiveSunoCustomMode(resolved)).toBe(false)

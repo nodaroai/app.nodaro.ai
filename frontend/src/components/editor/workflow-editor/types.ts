@@ -61,7 +61,12 @@ export const NODE_CREDIT_COSTS: Record<string, number> = composeRecord("NODE_CRE
   [sunoSeparateCreditId("split_stem_advanced")]: 80,
   "audio-separation": 30,
   "suno-music-video": 10,
-  "suno-mashup": 30,
+  // Song Mashup, one row per Vocals choice (sunoMashupCreditId).
+  "suno-mashup": 65,
+  "suno-mashup:song1": 60,
+  "suno-mashup:song2": 60,
+  "suno-mashup:music-only": 54,
+  "suno-mashup:lyrics": 54,
   "suno-replace-section": 20,
   "suno-style-boost": 10,
   "suno-add-instrumental": 30,

@@ -1465,6 +1465,16 @@ it, stored on the job and never sent to the model) and `count` / `models`
 (see [`runBatchAndWait()`](#runbatchandwaittype-params-opts)). A job's
 `session_id` shows on `jobs.get()` / `jobs.list()`.
 
+`client.nodes.run("suno-mashup", params)` takes `SunoMashupParams`: the two
+songs (`uploadUrlList`) and `vocals` — `"songs"` (default, both songs' own
+words), `"song1"` / `"song2"` (one song's words), `"music-only"` or
+`"lyrics"` (sing `lyrics`) — plus `linesPerTurn` (`2`, `4` or `8`, default
+`4`: how many lines each song sings before the other with `"songs"`),
+`model`, `style`, `title` and `vocalGender`. The price follows `vocals`:
+each choice has its own price id (`sunoMashupCreditId(vocals)` from
+`@nodaro/shared/credits`; `"songs"` is the bare `suno-mashup`).
+See [Suno Mashup](./nodes/suno-music/suno-mashup.md#vocals).
+
 ---
 
 ### `client.shares`
