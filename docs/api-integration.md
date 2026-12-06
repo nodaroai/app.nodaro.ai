@@ -5758,7 +5758,11 @@ makes it far smaller). Each network address may ask it 60 times a
 minute (`429` past it); a page asks once. Nodaro Cloud only.
 SDK: `client.billing.pricingPage()`; the
 types are `PricingPage` and its parts (`@nodaro/shared/pricing-page`, also
-exported by `@nodaro/sdk`).
+exported by `@nodaro/sdk`). The Nodaro app's own pricing page shows the plans,
+prices, credits and packs of this answer, and those of the plans list until it
+arrives, when it does not arrive within 8 seconds or in this shape, or when it
+lists no plan; a plan's button buys the price id of the answer its price is
+from.
 
 Every figure is read from what charges or grants it, as above: the plans and
 packs are the ones on sale, a model's `credits` is what a run of that request
@@ -5815,7 +5819,7 @@ values. The shape, with placeholders:
 | `struck` | A price to show struck through beside the actual one, only ever higher than it. `source: "admin"` is the price an administrator set, with its `label` (`""` where none); on yearly billing with none set, the plan's monthly price shows struck (`source: "monthly-price"`, no label). |
 | `features` | What the plan includes, each read from the rule that applies it: results carry a `watermark` (free plan only), creations can be kept private (`privateCreations`), no active model is held back from the plan (`allModels`), the longest video it allows (`videoSecondsLimit`, `null` for no limit), generations running at once (`parallelRuns`) and storage (`storageBytes`). `freePlan` carries the same, to compare with. |
 | `packs`, `customAmount` | The packs on sale, and the custom amount: any whole amount from `min` to `max` buys credits on a straight line between `points`, at the first point's rate below it and the last point's rate above it, rounded to the nearest credit — exactly what checkout grants. `pricingPageCustomCredits` (`@nodaro/shared/pricing-page`) computes it. |
-| `cardModels` | The models on the cards, in the administrator's order (a row whose model or request cannot be priced right now, or whose request the page cannot word, is left out). While nothing is saved, a default set of models is listed, each at a real price id the price list can show now. On a plan card the first is the big number (`planPlace: "headline"`), the next four are shown and the rest are under "more"; on a pack card the first four are shown. |
+| `cardModels` | The models on the cards, in the administrator's order (a row whose model or request cannot be priced right now, or whose request the page cannot word, is left out). While nothing is saved, a default set of models is listed, each at a real price id the price list can show now. On a plan card the first four are shown, the first of them the big number (`planPlace: "headline"`), and the rest are under "more"; on a pack card the first four are shown too. |
 | `tableModels` | Every model a customer can run today at each request its catalog lists, except the models an administrator left out: no switched-off price, no retired model or old spelling of a price id, no choice the model is not offered right now, and no row that would read the same as another. Grouped by `kind`. |
 | `setting`, `unit` | The request a price is for, as data to word in each language. `isDefault` marks the price of a request that names no setting (its `seconds` and `resolution` are then the defaults the model declares). `unit.kind` other than `result` is a rate: `credits` is the price of each started `per` characters, seconds or minutes, and the counts count those units. Word a count in the unit it is really for: voice per request as voice clips, voice by length as thousands of characters (`pricingPageCharacterThousands`), music as music generations — never minutes of voice or songs, which the platform does not price. |
 | `perPlan`, `perPack` | How many the plan's monthly credits (or the pack's credits) make at `credits`, rounded down; `0` on a plan the model is held back from, and on a pack for a model held back from credits held with no plan. |

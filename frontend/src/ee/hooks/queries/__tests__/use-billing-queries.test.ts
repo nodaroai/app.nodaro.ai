@@ -13,6 +13,7 @@ const mockHasCredits = vi.fn()
 const mockCreateClient = vi.fn()
 const mockSelfServe = vi.fn()
 const mockGetBillingPlans = vi.fn()
+const mockGetPricingPage = vi.fn()
 
 vi.mock("@tanstack/react-query", () => ({
   useQuery: (opts: unknown) => mockUseQuery(opts),
@@ -28,9 +29,15 @@ vi.mock("@/lib/api", () => ({
   // useStorageProfile reads the billing surface (useBillingSurface) for the deployment-payer flag.
   getBillingSurface: vi.fn(),
   getBillingPlans: (...args: unknown[]) => mockGetBillingPlans(...args),
+  getPricingPage: (...args: unknown[]) => mockGetPricingPage(...args),
   BillingPlansError: class BillingPlansError extends Error {
     constructor(readonly status: number) {
       super(`GET /v1/billing/plans answered ${status}`)
+    }
+  },
+  PricingPageUnreadableError: class PricingPageUnreadableError extends Error {
+    constructor(readonly reason: "timeout" | "shape") {
+      super(reason)
     }
   },
 }))
@@ -57,6 +64,7 @@ vi.mock("@/lib/query-keys", () => ({
     billing: {
       subscription: (id: string) => ["billing", "subscription", id],
       plans: (id: string) => ["billing", "plans", id],
+      pricingPage: (id: string) => ["billing", "pricing-page", id],
       transactions: (id: string) => ["billing", "transactions", id],
       storage: (id: string) => ["billing", "storage", id],
     },
@@ -77,9 +85,10 @@ vi.mock("@/lib/pricing-data", () => ({
   },
 }))
 
-import { BillingPlansError } from "@/lib/api"
+import { BillingPlansError, PricingPageUnreadableError } from "@/lib/api"
 import {
   useBillingPlans,
+  usePricingPageData,
   useSubscription,
   useTransactions,
   useStorageProfile,
@@ -336,5 +345,58 @@ describe("useBillingPlans", () => {
     expect(retry(0, new BillingPlansError(503))).toBe(true)
     expect(retry(1, new BillingPlansError(503))).toBe(false)
     expect(retry(0, new TypeError("Failed to fetch"))).toBe(true)
+  })
+})
+
+describe("usePricingPageData", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockHasCredits.mockReturnValue(true)
+    mockSelfServe.mockReturnValue(true)
+    mockUseQuery.mockReturnValue({ data: undefined })
+  })
+
+  it("reads GET /v1/billing/pricing-page", async () => {
+    mockGetPricingPage.mockResolvedValue({ contract: 1 })
+    usePricingPageData()
+    await expect(mockUseQuery.mock.calls[0][0].queryFn()).resolves.toEqual({ contract: 1 })
+    expect(mockGetPricingPage).toHaveBeenCalledTimes(1)
+  })
+
+  it("is asked by the plans' rule: where the deployment sells, or when the caller says so; never off Cloud", () => {
+    usePricingPageData()
+    expect(mockUseQuery.mock.calls[0][0].enabled).toBe(true)
+    mockSelfServe.mockReturnValue(false)
+    usePricingPageData()
+    expect(mockUseQuery.mock.calls[1][0].enabled).toBe(false)
+    usePricingPageData({ when: true })
+    expect(mockUseQuery.mock.calls[2][0].enabled).toBe(true)
+    mockHasCredits.mockReturnValue(false)
+    usePricingPageData({ when: true })
+    expect(mockUseQuery.mock.calls[3][0].enabled).toBe(false)
+  })
+
+  it("is keyed by the signed-in person, as the plans are", () => {
+    mockUserId.mockReturnValue("user-a")
+    usePricingPageData()
+    expect(mockUseQuery.mock.calls[0][0].queryKey).toEqual(["billing", "pricing-page", "user-a"])
+    mockUserId.mockReturnValue(undefined)
+    usePricingPageData()
+    expect(mockUseQuery.mock.calls[1][0].queryKey).toEqual(["billing", "pricing-page", ""])
+  })
+
+  it("never retries a refusal (4xx); retries a server or network failure once", () => {
+    usePricingPageData()
+    const { retry } = mockUseQuery.mock.calls[0][0] as { retry: (count: number, error: unknown) => boolean }
+    expect(retry(0, new BillingPlansError(403))).toBe(false)
+    expect(retry(0, new BillingPlansError(503))).toBe(true)
+    expect(retry(1, new BillingPlansError(503))).toBe(false)
+  })
+
+  it("never retries an answer that came too late or in another shape: the page shows the plans list's figures", () => {
+    usePricingPageData()
+    const { retry } = mockUseQuery.mock.calls[0][0] as { retry: (count: number, error: unknown) => boolean }
+    expect(retry(0, new PricingPageUnreadableError("timeout"))).toBe(false)
+    expect(retry(0, new PricingPageUnreadableError("shape"))).toBe(false)
   })
 })

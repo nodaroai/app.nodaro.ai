@@ -1,6 +1,5 @@
 import { useId, useState } from "react"
 import { ChevronDown, ChevronUp, Lock, Trash2 } from "lucide-react"
-import { PRICING_PAGE_LOCALES } from "@nodaro/shared/pricing-page"
 import { useNumbersLanguage } from "@/ee/components/admin/numbers/language"
 import { PRICING_PAGE_CONTENT_LIMITS as LIMITS, type ContentRow, type ModelOption, type RowReport } from "@/ee/lib/pricing-page-admin-types"
 import {
@@ -8,6 +7,7 @@ import {
   HEADLINE,
   HIDDEN,
   KIND,
+  KIND_TONE,
   LANGS_HELP,
   LOCALE_NAMES,
   NAME_LABEL,
@@ -17,6 +17,7 @@ import {
   PROBLEM,
   READ_ONLY,
   REQUEST_LABEL,
+  SCREEN_LOCALES,
   SHOWN,
   creditsPer,
   downAria,
@@ -61,7 +62,7 @@ export function RowLine({ row, index, count, model, report, place, plans, onChan
     <tr className={row.shown ? "" : "bg-muted/40"}>
       <td className="border-t p-3 align-top">
         <label className="flex cursor-pointer flex-col items-start gap-1.5 text-xs">
-          <input type="checkbox" checked={row.shown} onChange={() => onChange({ shown: !row.shown })} aria-label={say(shownAria(name))} className="h-5 w-5 accent-green-700" />
+          <input type="checkbox" role="switch" checked={row.shown} onChange={() => onChange({ shown: !row.shown })} aria-label={say(shownAria(name))} className="h-5 w-5 accent-green-700" />
           <span className={row.shown ? "text-green-800 dark:text-green-300" : "text-muted-foreground"}>{say(row.shown ? SHOWN : HIDDEN)}</span>
         </label>
       </td>
@@ -82,7 +83,7 @@ export function RowLine({ row, index, count, model, report, place, plans, onChan
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <strong className="text-base font-medium">{name}</strong>
-            {model && <span className="rounded-full bg-muted px-2 py-0.5 text-xs">{say(KIND[model.kind])}</span>}
+            {model && <span className={`rounded-full px-2 py-0.5 text-xs ${KIND_TONE[model.kind]}`}>{say(KIND[model.kind])}</span>}
             {place === "headline" && <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs text-blue-900 dark:bg-blue-900/40 dark:text-blue-100">{say(HEADLINE)}</span>}
           </div>
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
@@ -91,7 +92,7 @@ export function RowLine({ row, index, count, model, report, place, plans, onChan
               {!listed && <option value={row.priceId}>{row.priceId}</option>}
               {(model?.requests ?? []).map((r) => (
                 <option key={r.priceId} value={r.priceId}>
-                  {`${requestWords(r.setting, r.unit, lang) || r.priceId} · ${r.credits !== null && r.enabled ? say(creditsPer(amount(r.credits))) : say(NOT_PRICED_NOW)}`}
+                  {`${requestWords(r.setting, r.unit, lang, model?.kind) || r.priceId} · ${r.credits !== null && r.enabled ? say(creditsPer(amount(r.credits))) : say(NOT_PRICED_NOW)}`}
                 </option>
               ))}
             </select>
@@ -115,7 +116,7 @@ export function RowLine({ row, index, count, model, report, place, plans, onChan
           {langsOpen && (
             <div id={langsId} className="flex flex-col gap-1.5 rounded-md border bg-muted/40 p-2">
               <span className="text-xs text-muted-foreground">{say(LANGS_HELP)}</span>
-              {PRICING_PAGE_LOCALES.map((locale) => (
+              {SCREEN_LOCALES.map((locale) => (
                 <div key={locale} className="flex flex-wrap items-center gap-1.5">
                   <span className="w-24 text-xs">{say(LOCALE_NAMES[locale])}</span>
                   <input type="text" className={`${INPUT} min-w-0 flex-1`} value={row.names[locale] ?? ""} placeholder={row.name || name} maxLength={LIMITS.name} aria-label={say(nameIn(LOCALE_NAMES[locale]))} onChange={(e) => onChange({ names: withLocale(row.names, locale, e.target.value) })} />

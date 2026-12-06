@@ -8,9 +8,11 @@ import {
   CLOSE,
   COL,
   DEFAULT_CONTENT,
-  DIVIDER,
+  DIVIDER_ABOVE,
+  DIVIDER_BELOW,
   IN_TABLE,
   KIND,
+  KIND_TONE,
   LIVE_LINE,
   NO_PICK,
   NO_ROWS,
@@ -23,6 +25,7 @@ import {
   SEARCH_PH,
   addAria,
   pickerShown,
+  requestCount,
 } from "./copy"
 import { firstUnderMore, freshKey, moveRow, newRow, placesOf, removeRow, searchModels, updateRow } from "./logic"
 import { RowLine } from "./row-line"
@@ -34,13 +37,13 @@ export const PICKER_LIMIT = 60
 function ModelPicker({ models, rows, onAdd, onClose }: { readonly models: readonly ModelOption[]; readonly rows: readonly ContentRow[]; readonly onAdd: (model: ModelOption) => void; readonly onClose: () => void }) {
   const { say } = useNumbersLanguage()
   const [query, setQuery] = useState("")
-  const headingId = useId()
   const found = searchModels(models, query)
   const listed = new Set(rows.map((r) => r.modelId))
+  // A dialog, as the drawing has it; not modal (it sits in the page), so no aria-modal and no focus trap.
   return (
-    <section aria-labelledby={headingId} className="space-y-2.5 rounded-lg border bg-muted/40 p-4">
+    <div role="dialog" aria-label={say(PICKER_H)} className="space-y-2.5 rounded-lg border bg-muted/40 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <h3 id={headingId} className="text-base font-medium">{say(PICKER_H)}</h3>
+        <h3 className="text-base font-medium">{say(PICKER_H)}</h3>
         <button type="button" className="min-h-10 rounded-md border bg-background px-3 text-sm" onClick={onClose}>{say(CLOSE)}</button>
       </div>
       <p className="text-sm text-muted-foreground">{say(PICKER_SUB)}</p>
@@ -60,8 +63,8 @@ function ModelPicker({ models, rows, onAdd, onClose }: { readonly models: readon
             <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-background px-3 py-2">
               <div className="flex flex-wrap items-center gap-2">
                 <strong className="text-sm font-medium">{m.name}</strong>
-                <span className="rounded-full bg-muted px-2 py-0.5 text-xs">{say(KIND[m.kind])}</span>
-                <span className="text-xs text-muted-foreground">{say({ en: `${m.requests.length} requests in the price list`, he: `${m.requests.length} בקשות במחירון` })}</span>
+                <span className={`rounded-full px-2 py-0.5 text-xs ${KIND_TONE[m.kind]}`}>{say(KIND[m.kind])}</span>
+                <span className="text-xs text-muted-foreground">{say(requestCount(m.requests.length))}</span>
                 {listed.has(m.id) && <span className="rounded-full bg-muted px-2 py-0.5 text-xs">{say(IN_TABLE)}</span>}
               </div>
               <button type="button" className="min-h-10 rounded-md bg-blue-800 px-3 text-sm font-medium text-white" onClick={() => onAdd(m)} aria-label={say(addAria(m.name))}>
@@ -71,7 +74,7 @@ function ModelPicker({ models, rows, onAdd, onClose }: { readonly models: readon
           ))}
         </ul>
       )}
-    </section>
+    </div>
   )
 }
 
@@ -140,7 +143,12 @@ export function RowsSection({ rows, models, reports, plans, onRows, footer, isDe
               <Fragment key={row.key}>
                 {row.key === divider && (
                   <tr>
-                    <td colSpan={6} className="border-t-2 border-dashed bg-muted/50 px-3 py-2 text-xs font-semibold">{say(DIVIDER)}</td>
+                    <td colSpan={6} className="border-t-2 border-dashed bg-muted/50 px-3 py-2 text-xs font-semibold">
+                      <div className="flex flex-wrap justify-between gap-x-4 gap-y-1.5">
+                        <span>{say(DIVIDER_ABOVE)}</span>
+                        <span>{say(DIVIDER_BELOW)}</span>
+                      </div>
+                    </td>
                   </tr>
                 )}
                 <RowLine

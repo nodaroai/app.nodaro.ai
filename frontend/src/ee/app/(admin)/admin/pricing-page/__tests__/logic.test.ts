@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest"
 import { PRICING_PAGE_LOCALES, type PricingPageSetting } from "@nodaro/shared/pricing-page"
 import { PLATFORM_LANGUAGES } from "@/lib/i18n/platform-languages"
 import type { ContentRow, ModelOption, PricingPageContent, RowReport } from "@/ee/lib/pricing-page-admin-types"
-import { firstRequest, firstUnderMore, freshKey, moveRow, newRow, overrides, placesOf, removeRow, requestWords, sameContent, searchModels, updateRow, withLocale } from "../logic"
+import { SCREEN_LOCALES } from "../copy"
+import { firstRequest, firstUnderMore, freshKey, moveRow, newRow, overrides, placesOf, removeRow, requestWords, sameContent, savedWhen, searchModels, updateRow, withLocale } from "../logic"
 
 const row = (key: string, over: Partial<ContentRow> = {}): ContentRow => ({ key, modelId: "m", priceId: "m", shown: true, name: "", note: "", names: {}, notes: {}, ...over })
 const report = (key: string, problem: RowReport["problem"] = null): RowReport => ({ key, problem, credits: problem ? null : 10, perPlan: {}, perPack: {} })
@@ -58,23 +59,53 @@ describe("editing the rows", () => {
   })
 })
 
-describe("where a row lands on a plan card", () => {
-  it("is the big number first, then four shown, then under more; a hidden row and one the page leaves off take no place", () => {
-    const rows = [row("hidden", { shown: false }), row("a"), row("gone"), row("b"), row("c"), row("d"), row("e"), row("f")]
+describe("where a row lands on a card", () => {
+  it("is as the cards have it: four the page shows at first (the big number first), then under more; a hidden row and one the page leaves off take no place", () => {
+    const rows = [row("hidden", { shown: false }), row("a"), row("gone"), row("b"), row("c"), row("d"), row("e")]
     const places = placesOf(rows, [report("gone", "no-model"), ...rows.map((r) => report(r.key)).filter((r) => r.key !== "gone")])
-    expect(Object.fromEntries(places)).toEqual({ hidden: "hidden", a: "headline", gone: "left-off", b: "shown", c: "shown", d: "shown", e: "shown", f: "more" })
-    expect(firstUnderMore(rows, places)).toBe("f")
-    expect(firstUnderMore(rows.slice(0, 4), placesOf(rows.slice(0, 4), []))).toBeNull()
+    expect(Object.fromEntries(places)).toEqual({ hidden: "hidden", a: "headline", gone: "left-off", b: "shown", c: "shown", d: "shown", e: "more" })
+    // The line goes before the first row under "more": after d, the fourth the card shows.
+    expect(firstUnderMore(rows, places)).toBe("e")
+    const four = [row("a"), row("b"), row("x", { shown: false }), row("c"), row("d")]
+    expect(firstUnderMore(four, placesOf(four, []))).toBeNull()
+  })
+
+  it("puts the big number on the first row the page shows", () => {
+    const rows = [row("gone"), row("a"), row("b")]
+    const places = placesOf(rows, [report("gone", "not-priced"), report("a"), report("b")])
+    expect(Object.fromEntries(places)).toEqual({ gone: "left-off", a: "headline", b: "shown" })
   })
 })
 
 describe("requestWords", () => {
-  it("words a request in either language", () => {
-    expect(requestWords(setting({ seconds: 8, resolution: "720p", withAudio: true }), { kind: "result" }, "en")).toBe("8 s · 720p · with sound")
-    expect(requestWords(setting({ seconds: 8, resolution: "720p" }), { kind: "result" }, "he")).toBe("8 שניות · 720p")
-    expect(requestWords(setting({ quality: "high", resolution: "2K" }), { kind: "result" }, "en")).toBe("2K · high quality")
+  it("words a request in either language, its parts separated by commas as in the drawing", () => {
+    expect(requestWords(setting({ seconds: 8, resolution: "720p" }), { kind: "result" }, "he")).toBe("8 שניות, 720p")
+    expect(requestWords(setting({ seconds: 8, resolution: "720p" }), { kind: "result" }, "en")).toBe("8 s, 720p")
+    expect(requestWords(setting({ seconds: 8, resolution: "720p", withAudio: true }), { kind: "result" }, "en")).toBe("8 s, 720p, with sound")
+    expect(requestWords(setting({ quality: "high", resolution: "2K" }), { kind: "result" }, "en")).toBe("2K, high quality")
     expect(requestWords(setting(), { kind: "characters", per: 100 }, "en")).toBe("per 100 characters")
-    expect(requestWords(setting({ isDefault: true, seconds: 6 }), { kind: "result" }, "en")).toBe("default settings · 6 s")
+  })
+
+  it("words a request that names no setting by what it is priced at, and as default settings only when it has nothing else", () => {
+    expect(requestWords(setting({ isDefault: true, resolution: "1K" }), { kind: "result" }, "he")).toBe("1K")
+    expect(requestWords(setting({ isDefault: true, resolution: "1K" }), { kind: "result" }, "en")).toBe("1K")
+    expect(requestWords(setting({ isDefault: true, seconds: 6 }), { kind: "result" }, "en")).toBe("6 s")
+    expect(requestWords(setting({ isDefault: true }), { kind: "result" }, "he")).toBe("הגדרות ברירת המחדל")
+    expect(requestWords(setting({ isDefault: true }), { kind: "result" }, "en")).toBe("default settings")
+  })
+
+  it("words a music model's run as one song", () => {
+    expect(requestWords(setting({ isDefault: true }), { kind: "result" }, "he", "music")).toBe("שיר אחד")
+    expect(requestWords(setting({ isDefault: true }), { kind: "result" }, "en", "music")).toBe("one song")
+    expect(requestWords(setting({ isDefault: true }), { kind: "result" }, "en", "voice")).toBe("default settings")
+  })
+})
+
+describe("savedWhen", () => {
+  it("words the save's moment in Israel time as the drawing does, with today for a save made today", () => {
+    const now = new Date("2026-12-05T12:00:00Z")
+    expect(savedWhen("2026-12-03T14:05:00Z", now)).toEqual({ he: "3.12.2026, בשעה 16:05", en: "3.12.2026, at 16:05" })
+    expect(savedWhen("2026-12-05T08:42:00Z", now)).toEqual({ he: "היום, 5.12.2026, בשעה 10:42", en: "today, 5.12.2026, at 10:42" })
   })
 })
 
@@ -95,5 +126,10 @@ describe("searchModels and sameContent", () => {
 describe("the page's languages", () => {
   it("are the languages every Nodaro product offers", () => {
     expect([...PRICING_PAGE_LOCALES].sort()).toEqual([...PLATFORM_LANGUAGES].sort())
+  })
+
+  it("are listed on the screen in the drawing's order, each once", () => {
+    expect(SCREEN_LOCALES).toEqual(["he", "en", "de", "es", "ja", "ko", "pt-BR"])
+    expect([...SCREEN_LOCALES].sort()).toEqual([...PRICING_PAGE_LOCALES].sort())
   })
 })

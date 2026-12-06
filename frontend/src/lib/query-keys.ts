@@ -47,6 +47,8 @@ export const queryKeys = {
     // can depend on who asks (a deployment's billing account), and a sign-out
     // clears nothing, so the next person on this browser never sees it.
     plans: (userId: string) => ["billing", "plans", userId] as const,
+    // What the pricing page shows: asked by the same rule as the plans, so keyed the same way.
+    pricingPage: (userId: string) => ["billing", "pricing-page", userId] as const,
   },
 
   // Stats

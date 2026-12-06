@@ -1,6 +1,7 @@
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import { Link } from "react-router-dom"
-import { useNumbersLanguage } from "@/ee/components/admin/numbers/language"
+import { NumbersLanguageFrom, useNumbersLanguage } from "@/ee/components/admin/numbers/language"
+import { usePanelLanguage } from "@/ee/lib/admin-panel-language"
 import { Loaded, NumbersPage } from "@/ee/components/admin/numbers/parts"
 import { useAdminPricingPage, usePricingPageChanges, usePricingPagePreview, useSavePricingPage } from "@/ee/hooks/queries/use-admin-pricing-page"
 import { useDebouncedValue } from "@/ee/hooks/queries/use-admin-user-lookup"
@@ -21,12 +22,24 @@ const PREVIEW_DEBOUNCE_MS = 400
  * the models hidden in the full table; the recommended plan; and the fixed
  * start of "What do you make?". Every price and count beside them is read from
  * the system, live, also for changes not saved yet. Saving is never blocked,
- * and every save is recorded with who saved and when. In Hebrew or English,
- * like the admin's other numbers.
+ * and every save is recorded with who saved and when. In Hebrew or English:
+ * the language of the plugin panels (the price router's among them), which
+ * until an admin picks one is the app's own, so a Hebrew interface opens it in
+ * Hebrew. Its switch changes that one choice.
  *
  * DIRECTION: logical Tailwind properties only; ids and figures are kept left to right.
  */
 export default function AdminPricingPagePage() {
+  const [lang, choose] = usePanelLanguage()
+  const source = useMemo(() => ({ lang, choose }), [lang, choose])
+  return (
+    <NumbersLanguageFrom source={source}>
+      <PricingPageScreen />
+    </NumbersLanguageFrom>
+  )
+}
+
+function PricingPageScreen() {
   const { say } = useNumbersLanguage()
   const { data, isLoading, error } = useAdminPricingPage()
   const changes = usePricingPageChanges()
@@ -65,16 +78,17 @@ export default function AdminPricingPagePage() {
       },
     })
   }
-  const bar = (announce: boolean) => (
+  // The first bar (under the rows) announces, and only it says no row is shown, as in the drawing.
+  const bar = (first: boolean) => (
     <SaveBar
       dirty={dirty}
       saving={save.isPending}
       savedNow={savedNow}
-      noneShown={(content?.rows.length ?? 0) > 0 && view !== null && view.page.cardModels.length === 0}
+      noneShown={first && (content?.rows.length ?? 0) > 0 && view !== null && view.page.cardModels.length === 0}
       saved={data?.saved ?? null}
       error={save.error}
       onSave={onSave}
-      announce={announce}
+      announce={first}
       replaced={replaced}
     />
   )

@@ -4,6 +4,7 @@ import { useAdminUsersByIds } from "@/ee/hooks/queries/use-admin-user-lookup"
 import type { PricingPageSaved } from "@/ee/lib/pricing-page-admin-types"
 import { whenWords } from "../models/price-sheet/logic"
 import { NEVER_SAVED, NONE_SHOWN, SAVE, SAVED_NOW, SAVING, SOMEONE, UNSAVED, lastSaved, replacedWords } from "./copy"
+import { savedWhen } from "./logic"
 
 export interface SaveBarProps {
   readonly dirty: boolean
@@ -39,7 +40,7 @@ export function SaveBar({ dirty, saving, savedNow, noneShown, saved, error, onSa
         </span>
         {noneShown && <span className={`${chip} bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100`}>{say(NONE_SHOWN)}</span>}
         {error && <span role={announce ? "alert" : undefined} className="text-sm text-destructive">{say(errorWords(error))}</span>}
-        <span className="text-sm text-muted-foreground">{saved ? say(lastSaved(whenWords(saved.at), who)) : say(NEVER_SAVED)}</span>
+        <span className="text-sm text-muted-foreground">{saved ? say(lastSaved(savedWhen(saved.at), who)) : say(NEVER_SAVED)}</span>
       </div>
       <button type="button" className="min-h-12 rounded-md bg-blue-800 px-7 text-base font-medium text-white disabled:opacity-60" onClick={onSave} disabled={saving} aria-busy={saving}>
         {say(saving ? SAVING : SAVE)}

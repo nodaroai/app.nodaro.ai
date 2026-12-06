@@ -1,29 +1,33 @@
-import { useId, useState, type ReactNode } from "react"
-import { PRICING_PAGE_LOCALES, pricingPageTextIn, type PricingPagePack, type PricingPagePlan, type PricingPageStruck } from "@nodaro/shared/pricing-page"
+import { useId, type ReactNode } from "react"
+import { pricingPageTextIn, type PricingPagePack, type PricingPagePlan, type PricingPageStruck } from "@nodaro/shared/pricing-page"
 import { useNumbersLanguage, type Lang } from "@/ee/components/admin/numbers/language"
 import { PRICING_PAGE_CONTENT_LIMITS as LIMITS, type Localized, type PackStruck, type PlanStruck, type PricingPageContent } from "@/ee/lib/pricing-page-admin-types"
 import {
   EMPTY,
   LABEL,
-  LOCALE_NAMES,
+  LABEL_HINT,
+  LABEL_PH,
   MONTHLY,
   NOT_SHOWN,
   ON_PAGE,
+  PACK,
   PACKS_H,
   PER_MONTH,
+  PLAN_ACTUAL,
   PLANS_H,
+  SHOWN_STRUCK,
   STRUCK,
   STRUCK_H,
   STRUCK_MONTHLY,
   STRUCK_SUB,
   STRUCK_YEARLY,
   YEARLY,
-  labelIn,
-  labelsButton,
+  labelAria,
   packCredits,
   struckMonthlyAria,
   struckPackAria,
   struckYearlyAria,
+  yearlyEmptyHint,
 } from "./copy"
 import { amount, usd, withLocale } from "./logic"
 
@@ -37,30 +41,23 @@ const labelOf = (struck: PricingPageStruck | null, lang: Lang): string => (struc
 /** "Not shown": something was typed, and the page shows no price of the admin's for it. */
 const notShown = (typed: string, struck: PricingPageStruck | null): boolean => typed.trim() !== "" && struck?.source !== "admin"
 
-function Labels({ label, of, onChange }: { readonly label: Localized; readonly of: string; readonly onChange: (label: Localized) => void }) {
-  const { say } = useNumbersLanguage()
-  const [open, setOpen] = useState(false)
-  const id = useId()
-  const written = PRICING_PAGE_LOCALES.filter((l) => (label[l] ?? "") !== "").length
+/**
+ * The label beside a struck price: one field, in the screen's language. What
+ * is written is saved for that language (each language keeps its own label;
+ * to write another's, switch the screen's language), as the drawing has it
+ * (decided on 6 December 2026).
+ */
+function LabelField({ label, of, onChange }: { readonly label: Localized; readonly of: string; readonly onChange: (label: Localized) => void }) {
+  const { say, lang } = useNumbersLanguage()
   return (
-    <div className="flex flex-col gap-1.5">
-      <button type="button" className="min-h-9 self-start rounded-md border bg-background px-2.5 text-xs text-blue-800 dark:text-blue-300" aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)}>
-        {say(labelsButton(written))}
-      </button>
-      {open && (
-        <div id={id} className="flex flex-col gap-1 rounded-md border bg-muted/40 p-2">
-          {PRICING_PAGE_LOCALES.map((locale) => (
-            <label key={locale} className="flex flex-wrap items-center gap-1.5 text-xs">
-              <span className="w-24">{say(LOCALE_NAMES[locale])}</span>
-              <input type="text" className="min-h-9 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm" value={label[locale] ?? ""} maxLength={LIMITS.label} aria-label={say(labelIn(LOCALE_NAMES[locale], of))} onChange={(e) => onChange(withLocale(label, locale, e.target.value))} />
-            </label>
-          ))}
-        </div>
-      )}
+    <div className="flex flex-col gap-1">
+      <input type="text" className="min-h-10 w-full max-w-[180px] rounded-md border bg-background px-2.5 py-1.5 text-sm" value={label[lang] ?? ""} placeholder={say(LABEL_PH)} maxLength={LIMITS.label} aria-label={say(labelAria(of))} onChange={(e) => onChange(withLocale(label, lang, e.target.value))} />
+      <span className="text-xs text-muted-foreground">{say(LABEL_HINT)}</span>
     </div>
   )
 }
 
+/** A struck price as typed, with the drawing's line under it ("shown struck through beside the actual price") and any further lines. */
 function PriceField({ value, aria, onChange, children }: { readonly value: string; readonly aria: string; readonly onChange: (v: string) => void; readonly children?: ReactNode }) {
   const { say } = useNumbersLanguage()
   return (
@@ -69,6 +66,7 @@ function PriceField({ value, aria, onChange, children }: { readonly value: strin
         <span aria-hidden className="text-muted-foreground">$</span>
         <input inputMode="decimal" className={INPUT} value={value} placeholder={say(EMPTY)} maxLength={LIMITS.typedPrice} aria-label={aria} onChange={(e) => onChange(e.target.value)} />
       </span>
+      <span className="text-xs text-muted-foreground">{say(SHOWN_STRUCK)}</span>
       {children}
     </div>
   )
@@ -114,7 +112,7 @@ export function StruckSection({ content, plans, packs, onStruck, footer }: Struc
         <table aria-label={say(PLANS_H)} className="w-full min-w-[840px] border-collapse text-sm">
           <thead>
             <tr className="bg-muted/50 text-xs text-muted-foreground">
-              <th scope="col" className={`${th} w-36`}>{say(PLANS_H)}</th>
+              <th scope="col" className={`${th} w-36`}>{say(PLAN_ACTUAL)}</th>
               <th scope="col" className={th}>{say(STRUCK_MONTHLY)}</th>
               <th scope="col" className={th}>{say(STRUCK_YEARLY)}</th>
               <th scope="col" className={th}>{say(LABEL)}</th>
@@ -138,11 +136,12 @@ export function StruckSection({ content, plans, packs, onStruck, footer }: Struc
                   </td>
                   <td className="border-t p-3 align-top">
                     <PriceField value={typed.yearly} aria={say(struckYearlyAria(plan.name))} onChange={(yearly) => setPlan(plan.id, { yearly })}>
+                      {plan.monthly && <span className="text-xs text-muted-foreground">{say(yearlyEmptyHint(usd(plan.monthly.price)))}</span>}
                       {notShown(typed.yearly, plan.yearly?.struck ?? null) && <Warn>{say(NOT_SHOWN)}</Warn>}
                     </PriceField>
                   </td>
                   <td className="border-t p-3 align-top">
-                    <Labels label={typed.label} of={plan.name} onChange={(label) => setPlan(plan.id, { label })} />
+                    <LabelField label={typed.label} of={plan.name} onChange={(label) => setPlan(plan.id, { label })} />
                   </td>
                   <td className="border-t p-3 align-top text-sm">
                     {plan.monthly && <Look mode={`${say(MONTHLY)}:`} now={plan.monthly.price} struck={plan.monthly.struck} lang={lang} />}
@@ -159,7 +158,7 @@ export function StruckSection({ content, plans, packs, onStruck, footer }: Struc
         <table aria-label={say(PACKS_H)} className="w-full min-w-[700px] border-collapse text-sm">
           <thead>
             <tr className="bg-muted/50 text-xs text-muted-foreground">
-              <th scope="col" className={`${th} w-36`}>{say(PACKS_H)}</th>
+              <th scope="col" className={`${th} w-36`}>{say(PACK)}</th>
               <th scope="col" className={th}>{say(STRUCK)}</th>
               <th scope="col" className={th}>{say(LABEL)}</th>
               <th scope="col" className={th}>{say(ON_PAGE)}</th>
@@ -180,7 +179,7 @@ export function StruckSection({ content, plans, packs, onStruck, footer }: Struc
                     </PriceField>
                   </td>
                   <td className="border-t p-3 align-top">
-                    <Labels label={typed.label} of={usd(pack.price)} onChange={(label) => setPack(pack.id, { label })} />
+                    <LabelField label={typed.label} of={usd(pack.price)} onChange={(label) => setPack(pack.id, { label })} />
                   </td>
                   <td className="border-t p-3 align-top text-sm">
                     <Look now={pack.price} struck={pack.struck} lang={lang} />

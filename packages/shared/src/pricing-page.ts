@@ -129,14 +129,14 @@ export interface PricingPageModel {
   readonly perPack: Readonly<Record<string, number>>
 }
 
-/** How many rows a plan card shows under its big number before "more". */
+/** How many rows a plan card shows before "more", its big number (the first) among them. */
 export const PRICING_PAGE_PLAN_ROWS_SHOWN = 4
 /** How many rows a pack card shows before "more". */
 export const PRICING_PAGE_PACK_ROWS_SHOWN = 4
 
 /** A model on the cards, in the admin's order. */
 export interface PricingPageCardModel extends PricingPageModel {
-  /** On a plan card: the card's big number (the first row), a row shown at first, or under "more". */
+  /** On a plan card: the card's big number (the first row), one of the rows shown at first with it ({@link PRICING_PAGE_PLAN_ROWS_SHOWN} in all), or under "more". */
   readonly planPlace: "headline" | "shown" | "more"
   /** On a pack card: shown at first, or under "more". */
   readonly packPlace: "shown" | "more"

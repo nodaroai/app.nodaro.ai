@@ -1,5 +1,5 @@
-import { PRICING_PAGE_LOCALES, PRICING_PAGE_PLAN_ROWS_SHOWN, type PricingPageSetting, type PricingPageUnit } from "@nodaro/shared/pricing-page"
-import type { Lang } from "@/ee/components/admin/numbers/language"
+import { PRICING_PAGE_LOCALES, PRICING_PAGE_PLAN_ROWS_SHOWN, type PricingPageKind, type PricingPageSetting, type PricingPageUnit } from "@nodaro/shared/pricing-page"
+import type { Lang, Words } from "@/ee/components/admin/numbers/language"
 import type { ContentRow, Localized, ModelOption, PricingPageContent, RequestOption, RowReport } from "@/ee/lib/pricing-page-admin-types"
 
 /**
@@ -56,7 +56,14 @@ export function overrides(row: ContentRow): number {
   return PRICING_PAGE_LOCALES.filter((l) => (row.names[l] ?? "") !== "" || (row.notes[l] ?? "") !== "").length
 }
 
-/** Where a row lands on a plan card: its big number, shown at first, under "more", hidden, or left off by the page. */
+/**
+ * Where a row lands on a card, exactly as the server places it (planPlace,
+ * backend/src/ee/billing/pricing-page/models.ts `cardModels`): only the rows
+ * the page shows count, the first of them is the card's big number, the first
+ * four show at first and the rest are under "more". A hidden row, and one the
+ * page leaves off, take no place: the screen says this is exactly the cards'
+ * list, so it counts as the cards do (decided on 6 December 2026).
+ */
 export type RowPlace = "headline" | "shown" | "more" | "hidden" | "left-off"
 
 export function placesOf(rows: readonly ContentRow[], reports: readonly RowReport[]): ReadonlyMap<string, RowPlace> {
@@ -67,14 +74,14 @@ export function placesOf(rows: readonly ContentRow[], reports: readonly RowRepor
       if (!row.shown) return [row.key, "hidden"]
       // A row the server has not reported on yet counts as it would show.
       if ((problemOf.get(row.key) ?? null) !== null) return [row.key, "left-off"]
-      const place: RowPlace = counted === 0 ? "headline" : counted <= PRICING_PAGE_PLAN_ROWS_SHOWN ? "shown" : "more"
+      const place: RowPlace = counted === 0 ? "headline" : counted < PRICING_PAGE_PLAN_ROWS_SHOWN ? "shown" : "more"
       counted += 1
       return [row.key, place]
     }),
   )
 }
 
-/** The key of the first row under "more", where the line between the two goes; null when none is. */
+/** The key of the first row under "more", where the line between "shown at first" and "more" goes; null when none is. */
 export function firstUnderMore(rows: readonly ContentRow[], places: ReadonlyMap<string, RowPlace>): string | null {
   return rows.find((row) => places.get(row.key) === "more")?.key ?? null
 }
@@ -85,15 +92,20 @@ const FLAGS: Record<Lang, { reference: string; audio: string; default: string }>
   en: { reference: "with a reference", audio: "with sound", default: "default settings" },
   he: { reference: "עם רפרנס", audio: "עם סאונד", default: "הגדרות ברירת המחדל" },
 }
+const ONE_SONG: Words = { en: "one song", he: "שיר אחד" }
 const UNIT: Record<Lang, Record<Exclude<PricingPageUnit["kind"], "result">, (per: number) => string>> = {
   en: { characters: (n) => `per ${n.toLocaleString("en-US")} characters`, seconds: (n) => (n === 1 ? "per second" : `per ${n} seconds`), minutes: (n) => (n === 1 ? "per minute" : `per ${n} minutes`) },
   he: { characters: (n) => `לכל ${n.toLocaleString("en-US")} תווים`, seconds: (n) => (n === 1 ? "לשנייה" : `לכל ${n} שניות`), minutes: (n) => (n === 1 ? "לדקה" : `לכל ${n} דקות`) },
 }
 
-/** A request in words: "8 s · 720p · with sound", "per 100 characters". */
-export function requestWords(setting: PricingPageSetting, unit: PricingPageUnit, lang: Lang): string {
-  const parts = [
-    ...(setting.isDefault ? [FLAGS[lang].default] : []),
+/**
+ * A request in words, as the drawing writes it: "8 s, 720p", "1K", "one song"
+ * (a music model's run), "per 1,000 characters". A request that names no
+ * setting is worded by what it is priced at (its default size, seconds…), as
+ * the drawing's "1K"; "default settings" only where it has nothing else to show.
+ */
+export function requestWords(setting: PricingPageSetting, unit: PricingPageUnit, lang: Lang, kind?: PricingPageKind): string {
+  const details = [
     ...(setting.seconds !== null ? [SECONDS[lang](setting.seconds)] : []),
     ...(setting.resolution !== null ? [setting.resolution] : []),
     ...(setting.quality !== null ? [QUALITY[lang](setting.quality)] : []),
@@ -101,7 +113,9 @@ export function requestWords(setting: PricingPageSetting, unit: PricingPageUnit,
     ...(setting.withAudio ? [FLAGS[lang].audio] : []),
     ...(unit.kind === "result" ? [] : [UNIT[lang][unit.kind](unit.per)]),
   ]
-  return parts.join(" · ")
+  const song = kind === "music" && unit.kind === "result"
+  const parts = song ? [ONE_SONG[lang], ...details] : details.length === 0 && setting.isDefault ? [FLAGS[lang].default] : details
+  return parts.join(", ")
 }
 
 /** The models whose name or id holds the search. */
@@ -114,6 +128,36 @@ export function searchModels(models: readonly ModelOption[], query: string): rea
 /** Whether two contents say the same (what a save would change). */
 export function sameContent(a: PricingPageContent, b: PricingPageContent): boolean {
   return JSON.stringify(a) === JSON.stringify(b)
+}
+
+const SAVED_PARTS = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Jerusalem",
+  year: "numeric",
+  month: "numeric",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+})
+
+/**
+ * When a save was made, as "Last saved" words it in the drawing (Israel time):
+ * "3.12.2026, at 16:05", and "today, 5.12.2026, at 10:42" for a save made today.
+ */
+export function savedWhen(iso: string, now: Date = new Date()): Words {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return { en: iso, he: iso }
+  const partsOf = (d: Date) => {
+    const written = SAVED_PARTS.formatToParts(d)
+    const of = (type: Intl.DateTimeFormatPartTypes): string => written.find((p) => p.type === type)?.value ?? ""
+    return { day: `${Number(of("day"))}.${Number(of("month"))}.${of("year")}`, time: `${of("hour")}:${of("minute")}` }
+  }
+  const at = partsOf(date)
+  const today = partsOf(now).day === at.day
+  return {
+    en: `${today ? "today, " : ""}${at.day}, at ${at.time}`,
+    he: `${today ? "היום, " : ""}${at.day}, בשעה ${at.time}`,
+  }
 }
 
 /** The number written for the screen: "1,250". */

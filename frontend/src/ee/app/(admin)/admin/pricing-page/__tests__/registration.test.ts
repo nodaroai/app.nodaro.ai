@@ -11,8 +11,15 @@ const ROUTER = readFileSync(join(SRC, "router.tsx"), "utf8")
 const REGISTRY = readFileSync(join(SRC, "lib", "surface-nav-registry.ts"), "utf8")
 
 describe("Admin → Pricing page registration", () => {
-  it("has its entry in the admin nav, where credits exist", () => {
-    expect(LAYOUT).toContain(`...(hasCredits() ? [{ href: "/admin/pricing-page", label: "Pricing page", icon: DollarSign }] : []),`)
+  it("has its entry in the admin nav right after Models, named in the panels' language and marked new, where credits exist", () => {
+    const entry = `...(hasCredits() ? [{ href: "/admin/pricing-page", label: "Pricing page", words: { en: "Pricing page", he: "דף המחירים" }, isNew: true, icon: DollarSign }] : []),`
+    expect(LAYOUT).toContain(entry)
+    const models = LAYOUT.indexOf(`{ href: "/admin/models", label: "Models", icon: Cpu },`)
+    expect(models).toBeGreaterThan(-1)
+    // Nothing but its comment between the two.
+    const between = LAYOUT.slice(models, LAYOUT.indexOf(entry)).split(/\r?\n/)
+    expect(between.filter((l) => l.trim() !== "" && !l.trim().startsWith("//"))).toHaveLength(1)
+    expect(LAYOUT).toContain(`const NEW_WORDS = { en: "New", he: "חדש" } as const`)
   })
 
   it("routes the page lazily, inside the admin block, where credits exist", () => {

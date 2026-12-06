@@ -2,7 +2,13 @@ import type { PricingPageKind, PricingPageLocale } from "@nodaro/shared/pricing-
 import type { Words } from "@/ee/components/admin/numbers/language"
 import type { PageUnavailable, RowProblem } from "@/ee/lib/pricing-page-admin-types"
 
-/** Admin → Pricing page's words, in English and in Hebrew. */
+/**
+ * Admin → Pricing page's words, in English and in Hebrew: the approved
+ * drawing's own (decided on 6 December 2026: the drawing decides). The words
+ * of states the drawing does not show (a missing figure, an error, the
+ * environment, a save made meanwhile) and of the parts it does not have are
+ * the screen's own.
+ */
 
 export const TITLE: Words = { en: "Pricing page content", he: "תוכן דף המחירים" }
 export const SUBTITLE: Words = {
@@ -10,23 +16,24 @@ export const SUBTITLE: Words = {
   he: "אילו מודלים מופיעים בבלוק המחירים, באיזה סדר, ואיך הם כתובים.",
 }
 export const CONTROLS: Words = {
-  en: "This is the one place for the content of the pricing block. What is saved here shows wherever the block is shown, in the same design.",
-  he: "זה המקום האחד לתוכן של בלוק המחירים. מה שנשמר כאן מופיע בכל מקום שבו הבלוק מוצג, באותו עיצוב.",
+  en: "This is the one place for the content of the pricing block. What is saved here shows on both pages, nodaro.ai/pricing and the app’s /pricing page, and both show it in the same design.",
+  he: "זה המקום האחד לתוכן של בלוק המחירים. מה שנשמר כאן מופיע בשני הדפים, nodaro.ai/pricing ודף /pricing באפליקציה, ושניהם מציגים אותו באותו עיצוב.",
 }
 export const PRICES_FROM: Words = { en: "Credit prices are never typed here: they are read from Admin → Models.", he: "המחירים בקרדיטים לא נכתבים כאן: הם נקראים מ-Admin → Models." }
 export const TO_MODELS: Words = { en: "To Admin → Models", he: "ל-Admin → Models" }
 
 export const ROWS_H: Words = { en: "The list on every card, in order", he: "הרשימה שמופיעה בכל כרטיס, לפי הסדר" }
 export const ROWS_SUB: Words = {
-  en: "On a plan card the first shown row is the big number and the next four show at first; the rest open under \"More models\". A pack card shows the first four. A hidden row does not show on the cards.",
-  he: "בכרטיס מנוי השורה המוצגת הראשונה היא המספר הגדול, וארבע השורות הבאות גלויות; השאר נפתחות תחת \"עוד מודלים\". בכרטיס חבילה מוצגות ארבע הראשונות. שורה מוסתרת לא מופיעה בכרטיסים.",
+  en: "This is exactly the list on the plan and pack cards, in the same order on every card: the first four shown rows are visible, the rest open under \"More models\". A hidden row does not show on the cards. Any model in the system can be added.",
+  he: "זו בדיוק הרשימה שבכרטיסי המנויים והחבילות, באותו סדר בכל הכרטיסים: ארבע השורות המוצגות הראשונות גלויות, והשאר נפתחות תחת \"עוד מודלים\". שורה מוסתרת לא מופיעה בכרטיסים. אפשר להוסיף כל מודל שנמצא במערכת.",
 }
 export const LIVE_LINE: Words = {
-  en: "The credits and the figures for each plan are read from the system: when a model's price changes in Admin → Models, they change here and on the page by themselves.",
-  he: "הקרדיטים והמספרים לכל תוכנית נקראים מהמערכת: כשהמחיר של מודל משתנה ב-Admin → Models, הם משתנים כאן ובדף לבד.",
+  en: "The credits and the figures for each plan are read from the system. When a model’s price changes in Admin → Models, they change here and in the block by themselves.",
+  he: "הקרדיטים והמספרים לכל תוכנית נקראים מהמערכת. כשהמחיר של מודל משתנה ב-Admin → Models, הם משתנים כאן ובבלוק לבד.",
 }
 export const ROWS_TABLE: Words = { en: "The rows on the cards", he: "השורות שבכרטיסים" }
-export const DIVIDER: Words = { en: "↑ Shown at first on every plan card · ↓ Under \"More models\"", he: "↑ מוצג בהתחלה בכל כרטיס מנוי · ↓ תחת \"עוד מודלים\"" }
+export const DIVIDER_ABOVE: Words = { en: "↑ Shown at first on every card (the first four rows)", he: "↑ מוצג בהתחלה בכל כרטיס (ארבע השורות הראשונות)" }
+export const DIVIDER_BELOW: Words = { en: "↓ Under \"More models\"", he: "↓ תחת \"עוד מודלים\"" }
 export const COL = {
   shown: { en: "Shown", he: "מוצג" },
   order: { en: "Order", he: "סדר" },
@@ -42,10 +49,10 @@ export const HEADLINE: Words = { en: "The card's big number", he: "המספר ה
 export const REQUEST_LABEL: Words = { en: "The request it is priced at", he: "הבקשה שלפיה מתומחר" }
 export const NAME_LABEL: Words = { en: "Display name", he: "שם לתצוגה" }
 export const NOTE_LABEL: Words = { en: "Short note (optional)", he: "הערה קצרה (לא חובה)" }
-export const NOTE_PH: Words = { en: "e.g. with sound", he: "למשל: עם סאונד" }
+export const NOTE_PH: Words = { en: "e.g. with sound", he: "למשל: with sound" }
 export const LANGS_HELP: Words = {
   en: "Empty: the name and note above. Write here only for a language that needs other wording.",
-  he: "ריק: השם וההערה שלמעלה. כתבו כאן רק לשפה שבה צריך נוסח אחר.",
+  he: "ריק: השם וההערה שלמעלה. כתוב כאן רק לשפה שבה צריך נוסח אחר.",
 }
 export const READ_ONLY: Words = { en: "Read only", he: "לקריאה בלבד" }
 export const NOT_PRICED_NOW: Words = { en: "Cannot be priced right now", he: "לא ניתן לתמחר עכשיו" }
@@ -55,14 +62,16 @@ export const NONE_SHOWN: Words = { en: "No row is shown: the block will show the
 export const ADD: Words = { en: "Add a model", he: "הוספת מודל" }
 export const PICKER_H: Words = { en: "Pick a model from the system", he: "בחירת מודל מהמערכת" }
 export const PICKER_SUB: Words = {
-  en: "Every model now in the price list. A new model shows here as soon as it is priced.",
-  he: "כל המודלים שנמצאים עכשיו במחירון. מודל חדש מופיע כאן מיד כשיש לו מחיר.",
+  en: "Every model now in Admin → Models. A new model shows here as soon as it is added there.",
+  he: "כל המודלים שנמצאים עכשיו ב-Admin → Models. מודל חדש מופיע כאן מיד אחרי שהוא נוסף שם.",
 }
 export const CLOSE: Words = { en: "Close", he: "סגירה" }
 export const SEARCH: Words = { en: "Search", he: "חיפוש" }
 export const SEARCH_PH: Words = { en: "Model name", he: "שם מודל" }
 export const ADD_ONE: Words = { en: "Add", he: "הוספה" }
-export const IN_TABLE: Words = { en: "Already in the list", he: "כבר ברשימה" }
+export const IN_TABLE: Words = { en: "Already in the table", he: "כבר בטבלה" }
+export const requestCount = (n: number): Words =>
+  n === 1 ? { en: "1 request in the price list", he: "בקשה אחת במחירון" } : { en: `${n} requests in the price list`, he: `${n} בקשות במחירון` }
 export const NO_PICK: Words = { en: "No model by that name in the system.", he: "אין מודל בשם הזה במערכת." }
 
 export const PROBLEM: Readonly<Record<RowProblem, Words>> = {
@@ -81,30 +90,47 @@ export const KIND: Readonly<Record<PricingPageKind, Words>> = {
   other: { en: "Other", he: "אחר" },
 }
 
+/** The languages as the screen lists them: the drawing's order and names. */
+export const SCREEN_LOCALES: readonly PricingPageLocale[] = ["he", "en", "de", "es", "ja", "ko", "pt-BR"]
+/** Each kind's chip, in the drawing's tones: image blue, video amber, the rest grey. */
+export const KIND_TONE: Readonly<Record<PricingPageKind, string>> = {
+  image: "bg-blue-100 text-blue-900 dark:bg-blue-900/40 dark:text-blue-100",
+  video: "bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100",
+  voice: "bg-muted text-foreground",
+  music: "bg-muted text-foreground",
+  other: "bg-muted text-foreground",
+}
+
 export const LOCALE_NAMES: Readonly<Record<PricingPageLocale, Words>> = {
+  he: { en: "Hebrew", he: "עברית" },
   en: { en: "English", he: "אנגלית" },
   de: { en: "German", he: "גרמנית" },
   es: { en: "Spanish", he: "ספרדית" },
-  he: { en: "Hebrew", he: "עברית" },
   ja: { en: "Japanese", he: "יפנית" },
   ko: { en: "Korean", he: "קוריאנית" },
-  "pt-BR": { en: "Portuguese (Brazil)", he: "פורטוגזית (ברזיל)" },
+  "pt-BR": { en: "Portuguese", he: "פורטוגזית" },
 }
 
 export const STRUCK_H: Words = { en: "Struck prices", he: "מחירים מחוקים" }
 export const STRUCK_SUB: Words = {
-  en: "Every field is optional. A price written here shows struck through beside the actual price, only when it is higher. An empty field on yearly billing: the monthly price shows struck through.",
-  he: "כל השדות אופציונליים. מחיר שנכתב כאן מוצג מחוק ליד המחיר בפועל, רק כשהוא גבוה ממנו. שדה ריק בתשלום שנתי: מוצג מחוק המחיר בתשלום חודשי.",
+  en: "Every field is optional. A price written here shows struck through beside the actual price, on the plan cards and the packs. An empty field: no struck price, except on yearly billing, where the monthly-billing price shows struck through.",
+  he: "כל השדות אופציונליים. מחיר שנכתב כאן מוצג מחוק ליד המחיר בפועל, בכרטיסי המנויים ובחבילות. שדה ריק: אין מחיר מחוק, חוץ מהתשלום השנתי, שבו מוצג מחוק המחיר בתשלום חודשי.",
 }
 export const PLANS_H: Words = { en: "Plans", he: "מנויים" }
 export const PACKS_H: Words = { en: "Credit packs", he: "חבילות קרדיטים" }
 export const STRUCK_MONTHLY: Words = { en: "Struck, monthly billing", he: "מחוק, בתשלום חודשי" }
-export const STRUCK_YEARLY: Words = { en: "Struck, yearly billing (a month)", he: "מחוק, בתשלום שנתי (לחודש)" }
+export const STRUCK_YEARLY: Words = { en: "Struck, yearly billing", he: "מחוק, בתשלום שנתי" }
+export const PLAN_ACTUAL: Words = { en: "Plan, and its actual price", he: "מנוי, והמחיר בפועל" }
+export const PACK: Words = { en: "Pack", he: "חבילה" }
 export const STRUCK: Words = { en: "Struck", he: "מחוק" }
 export const LABEL: Words = { en: "Label (optional)", he: "תווית (לא חובה)" }
 export const ON_PAGE: Words = { en: "How it will look", he: "כך זה ייראה בדף" }
 export const EMPTY: Words = { en: "Empty", he: "ריק" }
 export const NOT_SHOWN: Words = { en: "Not shown on the page: needs a number above the actual price", he: "לא יוצג בדף: צריך מספר גבוה מהמחיר בפועל" }
+export const SHOWN_STRUCK: Words = { en: "Shown struck through beside the actual price", he: "מוצג מחוק ליד המחיר בפועל" }
+export const yearlyEmptyHint = (monthly: string): Words => ({ en: `Empty: ${monthly}, the monthly-billing price, shows struck through`, he: `ריק: מוצג מחוק ${monthly}, המחיר בתשלום חודשי` })
+export const LABEL_PH: Words = { en: "e.g. Launch price", he: "למשל: מחיר השקה" }
+export const LABEL_HINT: Words = { en: "Shows beside a struck price written here. Each language has its own label.", he: "מופיעה ליד מחיר מחוק שנכתב כאן. לכל שפה תווית משלה." }
 export const MONTHLY: Words = { en: "Monthly", he: "חודשי" }
 export const YEARLY: Words = { en: "Yearly", he: "שנתי" }
 export const PER_MONTH: Words = { en: "/ mo", he: "לחודש" }
@@ -148,7 +174,8 @@ export const replacedWords = (who: string, when: string): Words => ({
 })
 export const pickerShown = (shown: number, all: number): Words => ({ en: `Showing ${shown} of ${all}. Search to narrow it down.`, he: `מוצגים ${shown} מתוך ${all}. חפשו כדי לצמצם.` })
 export const DEFAULT_CONTENT: Words = { en: "Default, not saved yet", he: "ברירת מחדל, עוד לא נשמרה" }
-export const lastSaved = (when: string, who: string): Words => ({ en: `Last saved: ${when} · ${who}`, he: `נשמר לאחרונה: ${when} · ${who}` })
+/** "Last saved", the moment worded per language (`savedWhen`, logic.ts). */
+export const lastSaved = (when: Words, who: string): Words => ({ en: `Last saved: ${when.en} · ${who}`, he: `נשמר לאחרונה: ${when.he} · ${who}` })
 export const SOMEONE: Words = { en: "an admin", he: "מנהל" }
 
 export const HISTORY_H: Words = { en: "Saves", he: "שמירות" }
@@ -162,10 +189,10 @@ export const UNAVAILABLE: Readonly<Record<PageUnavailable, Words>> = {
 
 export const NOTES_H: Words = { en: "How this screen works", he: "איך המסך עובד" }
 export const NOTES: readonly Words[] = [
-  { en: "This screen sets only what appears and how it is written. Every price and count is read from the system.", he: "המסך קובע רק מה מופיע ואיך הוא כתוב. כל מחיר ומספר נקרא מהמערכת." },
-  { en: "\"About N on each plan\": the plan's monthly credits divided by the price per result, rounded down.", he: "\"בערך N בכל תוכנית\": הקרדיטים של התוכנית לחודש, חלקי המחיר לתוצאה, מעוגל כלפי מטה." },
+  { en: "This screen sets only what appears and how it is written. There is one design, and both pages show the same block.", he: "המסך קובע רק מה מופיע ואיך הוא כתוב. העיצוב אחד, ושני הדפים מציגים את אותו בלוק." },
+  { en: "\"About N on each plan\": the plan’s monthly credits divided by the price per result, rounded down.", he: "\"בערך N בכל תוכנית\": הקרדיטים של התוכנית לחודש, חלקי המחיר לתוצאה, מעוגל כלפי מטה." },
   { en: "A name and a note are written once for all languages. A language given other wording under \"Languages\" gets its own.", he: "שם והערה נכתבים פעם אחת לכל השפות. שפה שכתוב לה נוסח אחר תחת \"שפות\" מקבלת את הנוסח שלה." },
-  { en: "If a model leaves the system, or its request is no longer in the price list, the row is marked here and the page skips it until you pick another.", he: "אם מודל יוצא מהמערכת, או שהבקשה שלו כבר לא במחירון, השורה מסומנת כאן, והדף מדלג עליה עד שתבחרו אחרת." },
+  { en: "If a model leaves the system, or its request is no longer in the price list, the row is marked here and the block skips it until you pick another.", he: "אם מודל יוצא מהמערכת, או שהבקשה שלו כבר לא במחירון, השורה מסומנת כאן, והבלוק מדלג עליה עד שתבחר אחרת." },
   { en: "Saving is never blocked, even when no row is shown.", he: "השמירה אף פעם לא נחסמת, גם כשאין אף שורה מוצגת." },
   { en: "Every save is logged with the time and who saved.", he: "כל שמירה נרשמת עם השעה ועם מי ששמר." },
 ]
@@ -173,19 +200,17 @@ export const NOTES: readonly Words[] = [
 export const upAria = (name: string): Words => ({ en: `Move ${name} up`, he: `העלאה של ${name}` })
 export const downAria = (name: string): Words => ({ en: `Move ${name} down`, he: `הורדה של ${name}` })
 export const removeAria = (name: string): Words => ({ en: `Remove ${name}`, he: `הסרת ${name}` })
-export const shownAria = (name: string): Words => ({ en: `Shown on the cards: ${name}`, he: `מוצג בכרטיסים: ${name}` })
+export const shownAria = (name: string): Words => ({ en: `Shown in the block: ${name}`, he: `מוצג בבלוק: ${name}` })
 export const addAria = (name: string): Words => ({ en: `Add ${name}`, he: `הוספת ${name}` })
 export const showAgainAria = (name: string): Words => ({ en: `Show ${name} in the full table again`, he: `להציג שוב את ${name} בטבלה המלאה` })
 export const hideAria = (name: string): Words => ({ en: `Hide ${name} in the full table`, he: `להסתיר את ${name} בטבלה המלאה` })
 export const nameIn = (lang: Words): Words => ({ en: `Name in ${lang.en}`, he: `שם ב${lang.he}` })
 export const noteIn = (lang: Words): Words => ({ en: `Note in ${lang.en}`, he: `הערה ב${lang.he}` })
-export const labelIn = (lang: Words, of: string): Words => ({ en: `Label in ${lang.en}, ${of}`, he: `תווית ב${lang.he}, ${of}` })
+export const labelAria = (of: string): Words => ({ en: `Label, ${of}`, he: `תווית, ${of}` })
 export const langsButton = (n: number): Words =>
   n === 0 ? { en: "Languages", he: "שפות" } : n === 1 ? { en: "Languages (1 differs)", he: "שפות (שפה אחת שונה)" } : { en: `Languages (${n} differ)`, he: `שפות (${n} שונות)` }
-export const labelsButton = (n: number): Words =>
-  n === 0 ? { en: "Labels", he: "תוויות" } : { en: `Labels (${n} written)`, he: `תוויות (${n} כתובות)` }
 export const creditsPer = (n: string): Words => ({ en: `${n} credits per result`, he: `${n} קרדיטים לתוצאה` })
 export const packCredits = (n: string): Words => ({ en: `${n} credits`, he: `${n} קרדיטים` })
 export const struckMonthlyAria = (plan: string): Words => ({ en: `Struck price, monthly billing, ${plan}`, he: `מחיר מחוק בתשלום חודשי, ${plan}` })
-export const struckYearlyAria = (plan: string): Words => ({ en: `Struck price a month, yearly billing, ${plan}`, he: `מחיר מחוק לחודש בתשלום שנתי, ${plan}` })
+export const struckYearlyAria = (plan: string): Words => ({ en: `Struck price, yearly billing, ${plan}`, he: `מחיר מחוק בתשלום שנתי, ${plan}` })
 export const struckPackAria = (pack: string): Words => ({ en: `Struck price, pack ${pack}`, he: `מחיר מחוק, חבילת ${pack}` })

@@ -23,7 +23,7 @@ function ctx(priced: readonly string[], over: Partial<ModelsContext> = {}): Pick
 const EVERY_FIRST_ID = DEFAULT_CARD_ROWS.map((d) => d.priceIds[0]!)
 
 describe("the default rows", () => {
-  it("are the decided order: Seedance 2.5 first, four shown, the rest under more", () => {
+  it("are the decided order: Seedance 2.5 first, three shown with it, the rest under more", () => {
     expect(DEFAULT_CARD_ROWS.map((d) => d.modelId)).toEqual([
       "seedance-2-5",
       "magi-2",

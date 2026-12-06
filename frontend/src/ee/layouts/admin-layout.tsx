@@ -98,6 +98,8 @@ const ADMIN_NAV = [
   ...(isCloud() ? [{ href: "/admin/header-versions", label: "Header versions", icon: PanelTop }] : []),
   { href: "/admin/alerts", label: "Alerts", icon: Bell },
   { href: "/admin/models", label: "Models", icon: Cpu },
+  // Right after Models, named in the panels' language and marked new, as its approved drawing has it (6 December 2026).
+  ...(hasCredits() ? [{ href: "/admin/pricing-page", label: "Pricing page", words: { en: "Pricing page", he: "דף המחירים" }, isNew: true, icon: DollarSign }] : []),
   { href: "/admin/node-defaults", label: "Node Defaults", icon: Sliders },
   { href: "/admin/availability", label: "Availability", icon: ToggleRight },
   { href: "/admin/llm-models", label: "LLM Models", icon: BrainCircuit },
@@ -113,7 +115,6 @@ const ADMIN_NAV = [
   ...(hasCredits() ? [{ href: "/admin/video-route", label: "Video Route", icon: Route }] : []),
   { href: "/admin/review", label: "Content Review", labelKey: "adminReview.navLabel" as MessageKey, icon: ShieldAlert },
   { href: "/admin/pricing", label: "Pricing", icon: DollarSign },
-  ...(hasCredits() ? [{ href: "/admin/pricing-page", label: "Pricing page", icon: DollarSign }] : []),
   { href: "/admin/credit-audit", label: "Credit Audit", icon: Scale },
   { href: "/admin/credit-anomalies", label: "Credit Anomalies", icon: AlertTriangle },
   { href: "/admin/picker-gaps", label: "Picker Gaps", icon: Puzzle },
@@ -165,8 +166,14 @@ interface AdminNavItem {
   readonly href: string
   readonly label: string
   readonly labelKey?: MessageKey
+  /** A label in the panels' language (`usePanelLanguage`), as a plugin panel's title is. */
+  readonly words?: { readonly en: string; readonly he: string }
+  /** Marked new beside its label. */
+  readonly isNew?: boolean
   readonly icon: LucideIcon
 }
+
+const NEW_WORDS = { en: "New", he: "חדש" } as const
 
 /**
  * The panels the server's plugins declare (GET /v1/admin/panels), one entry
@@ -186,6 +193,7 @@ export default function AdminLayout() {
   const navigate = useNavigate()
   const { user, isAdmin, loading, roleLoaded, signOut } = useAuth()
   const panelNav = usePluginPanelNav(Boolean(user?.id) && isAdmin)
+  const [panelLang] = usePanelLanguage()
   const fixedNav: readonly AdminNavItem[] = surface.deploymentPayer === true ? ADMIN_NAV.filter((item) => !COMPANY_NUMBERS.has(item.href)) : ADMIN_NAV
   const nav: readonly AdminNavItem[] = [...fixedNav, ...panelNav]
   const [checked, setChecked] = useState(false)
@@ -353,7 +361,9 @@ export default function AdminLayout() {
               // The rest of this nav is hardcoded English; the review entry is
               // translated because the page behind it is.
               const labelKey = (item as { labelKey?: MessageKey }).labelKey
-              const label = labelKey ? t(labelKey) : item.label
+              const words = (item as { words?: AdminNavItem["words"] }).words
+              const isNew = (item as { isNew?: boolean }).isNew === true
+              const label = labelKey ? t(labelKey) : words ? words[panelLang] : item.label
 
               const linkContent = (
                 <Link
@@ -378,6 +388,11 @@ export default function AdminLayout() {
                     <>
                       {/* A panel's title may be Hebrew. */}
                       <span dir="auto">{label}</span>
+                      {isNew && (
+                        <span dir="auto" className="ml-auto rounded-full bg-blue-700 px-2 py-0.5 text-[11px] font-medium text-white">
+                          {NEW_WORDS[panelLang]}
+                        </span>
+                      )}
                       {showBadge && (
                         <span className="ml-auto px-1.5 py-0.5 text-xs font-medium bg-cta text-white rounded-full">
                           {badgeCount}

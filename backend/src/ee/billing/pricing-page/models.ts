@@ -172,7 +172,12 @@ export function resolveCardRow(row: PricingPageRow, ctx: ModelsContext): { reado
   return { entry, request }
 }
 
-/** The cards' rows: the admin's shown rows, in order, each that can be shown; the first is the plan card's big number. */
+/**
+ * The cards' rows: the admin's shown rows, in order, each that can be shown.
+ * On a plan card the first four show (the first of them is the card's big
+ * number) and the rest are under "more"; on a pack card the first four show.
+ * Four on a plan card, not five: decided on 6 December 2026, in code, here.
+ */
 export function cardModels(rows: readonly PricingPageRow[], ctx: ModelsContext): PricingPageCardModel[] {
   const shown = rows.flatMap((row) => {
     const resolved = resolveCardRow(row, ctx)
@@ -182,7 +187,7 @@ export function cardModels(rows: readonly PricingPageRow[], ctx: ModelsContext):
   })
   return shown.map((model, i) => ({
     ...model,
-    planPlace: i === 0 ? "headline" : i <= PRICING_PAGE_PLAN_ROWS_SHOWN ? "shown" : "more",
+    planPlace: i === 0 ? "headline" : i < PRICING_PAGE_PLAN_ROWS_SHOWN ? "shown" : "more",
     packPlace: i < PRICING_PAGE_PACK_ROWS_SHOWN ? "shown" : "more",
   }))
 }

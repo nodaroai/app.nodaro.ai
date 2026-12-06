@@ -77,7 +77,7 @@ const row = (key: string, modelId: string, priceId: string, over: Partial<Pricin
 })
 
 describe("cardModels", () => {
-  it("keeps the admin's order: the first is the plan card's big number, the next four show, the rest are under more", () => {
+  it("keeps the admin's order: the first is the plan card's big number, the next three show, the rest are under more", () => {
     const rows = [
       row("a", "vid", "vid:8s:720p"),
       row("b", "img", "img"),
@@ -89,7 +89,8 @@ describe("cardModels", () => {
     ]
     const cards = cardModels(rows, ctx())
     expect(cards.map((c) => c.priceId)).toEqual(["vid:8s:720p", "img", "song", "tts", "vid:8s:1080p", "img:2K", "vid"])
-    expect(cards.map((c) => c.planPlace)).toEqual(["headline", "shown", "shown", "shown", "shown", "more", "more"])
+    // A plan card shows four (its big number first), as a pack card does.
+    expect(cards.map((c) => c.planPlace)).toEqual(["headline", "shown", "shown", "shown", "more", "more", "more"])
     expect(cards.map((c) => c.packPlace)).toEqual(["shown", "shown", "shown", "shown", "more", "more", "more"])
   })
 

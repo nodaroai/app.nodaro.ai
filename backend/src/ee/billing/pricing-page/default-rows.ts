@@ -29,13 +29,13 @@ export interface DefaultRow {
 export const DEFAULT_CARD_ROWS: readonly DefaultRow[] = [
   // The plan card's big number.
   { rowId: "default-seedance-2-5", modelId: "seedance-2-5", priceIds: ["seedance-2-5:8s:720p"] },
-  // Shown at first.
+  // Shown at first with it (four in all).
   { rowId: "default-magi-2", modelId: "magi-2", priceIds: ["magi-2:5s:1080p"] },
   { rowId: "default-minimax-h3", modelId: "minimax-h3", priceIds: ["minimax-h3:6s:768p"] },
   // The bare id is the price of a request that names no size, which the catalog prices as 1K.
   { rowId: "default-nano-banana-2", modelId: "nano-banana-2", priceIds: ["nano-banana-2"], note: "1K" },
+  // Under "more" (the next one priced at its bare id too, as 1K).
   { rowId: "default-gpt-image-2", modelId: "gpt-image-2", priceIds: ["gpt-image-2"], note: "1K" },
-  // Under "more".
   { rowId: "default-seedance-2-mini", modelId: "seedance-2-mini", priceIds: ["seedance-2-mini:8s:480p"] },
   { rowId: "default-imagen4-fast", modelId: "imagen4-fast", priceIds: ["imagen4-fast"] },
   // A voice model is priced by length where length pricing is on, else per request.

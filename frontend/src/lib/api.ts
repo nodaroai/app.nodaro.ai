@@ -1,4 +1,5 @@
 import type { BillingPlansResult } from "@nodaro/sdk/billing"
+import type { PricingPage } from "@nodaro/shared/pricing-page"
 import { pollClipMeasure, type ClipMeasureAnswer, type MeasuredClipAnswer } from "./clip-measure-poll"
 import { usecaseContinuePath, usecaseDescriptor, type SpeakerViewWireSettings, type UgcEstimateInput, type UgcEstimatePart, type UgcReuseClaim, type UseCaseNodeType } from "@nodaro/render-rules"
 import { createClient } from "@/lib/supabase"
@@ -7783,7 +7784,8 @@ export async function getBillingSurface(): Promise<BillingSurface> {
 }
 
 /**
- * A failed `GET /v1/billing/plans`, its HTTP status kept (a refusal, 4xx, is an
+ * A failed `GET /v1/billing/plans` (or `GET /v1/billing/pricing-page`, which
+ * answers by the same rule), its HTTP status kept (a refusal, 4xx, is an
  * answer, never retried) with the server's code and words, which a purchase it
  * refuses shows as they are.
  */
@@ -7792,13 +7794,46 @@ export class BillingPlansError extends Error {
   readonly code: string | undefined
   readonly serverMessage: string | undefined
 
-  constructor(status: number, code?: string, serverMessage?: string) {
-    super(`GET /v1/billing/plans answered ${status}`)
+  constructor(status: number, code?: string, serverMessage?: string, path = "/v1/billing/plans") {
+    super(`GET ${path} answered ${status}`)
     this.name = "BillingPlansError"
     this.status = status
     this.code = code
     this.serverMessage = serverMessage
   }
+}
+
+/**
+ * The pricing page's answer could not be used: it did not come in time, or it
+ * came on another contract or in another shape. Not retried (a second wait
+ * would only hold the page longer); the page shows the plans list's figures.
+ */
+export class PricingPageUnreadableError extends Error {
+  readonly reason: "timeout" | "shape"
+
+  constructor(reason: "timeout" | "shape") {
+    super(reason === "timeout" ? "GET /v1/billing/pricing-page did not answer in time" : "GET /v1/billing/pricing-page answered in another shape")
+    this.name = "PricingPageUnreadableError"
+    this.reason = reason
+  }
+}
+
+/**
+ * How long the pricing page's answer is waited for (decided on 6 December
+ * 2026, the time the hosted header's pricing block gives the same read).
+ */
+export const PRICING_PAGE_TIMEOUT_MS = 8_000
+
+/** A public billing read: its answer, or a {@link BillingPlansError} with the server's code and words. */
+async function readBillingList<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const res = await fetch(`${API_BASE_URL}${path}`, { method: "GET", headers: await getAuthHeaders(), signal })
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { error?: { code?: unknown; message?: unknown } } | null
+    const code = typeof body?.error?.code === "string" ? body.error.code : undefined
+    const message = typeof body?.error?.message === "string" ? body.error.message : undefined
+    throw new BillingPlansError(res.status, code, message, path)
+  }
+  return (await res.json()) as T
 }
 
 /**
@@ -7808,14 +7843,32 @@ export class BillingPlansError extends Error {
  * unavailable.
  */
 export async function getBillingPlans(): Promise<BillingPlansResult> {
-  const res = await fetch(`${API_BASE_URL}/v1/billing/plans`, { method: "GET", headers: await getAuthHeaders() })
-  if (!res.ok) {
-    const body = (await res.json().catch(() => null)) as { error?: { code?: unknown; message?: unknown } } | null
-    const code = typeof body?.error?.code === "string" ? body.error.code : undefined
-    const message = typeof body?.error?.message === "string" ? body.error.message : undefined
-    throw new BillingPlansError(res.status, code, message)
+  return readBillingList<BillingPlansResult>("/v1/billing/plans")
+}
+
+/**
+ * `GET /v1/billing/pricing-page`: everything a pricing page shows (the plans
+ * with their prices, credits and what each includes, the free plan, the packs
+ * and the custom amount), read on the server from what charges and grants it.
+ * Public, Cloud only, answered by the same rule as the plans list. Waited for
+ * {@link PRICING_PAGE_TIMEOUT_MS}, and used only on its contract and in its
+ * shape (`lib/pricing-page-schema.ts`): otherwise a {@link PricingPageUnreadableError}.
+ */
+export async function getPricingPage(): Promise<PricingPage> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), PRICING_PAGE_TIMEOUT_MS)
+  try {
+    // The shape check (and zod with it) loads with the one page that asks, never with this module.
+    const [body, { readPricingPage }] = await Promise.all([readBillingList<unknown>("/v1/billing/pricing-page", controller.signal), import("./pricing-page-schema")])
+    const page = readPricingPage(body)
+    if (!page) throw new PricingPageUnreadableError("shape")
+    return page
+  } catch (err) {
+    if (controller.signal.aborted) throw new PricingPageUnreadableError("timeout")
+    throw err
+  } finally {
+    clearTimeout(timer)
   }
-  return (await res.json()) as BillingPlansResult
 }
 
 export async function getBillingAccount(): Promise<BillingAccount | null> {

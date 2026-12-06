@@ -19,12 +19,16 @@ vi.mock("@/lib/edition", async (orig) => ({
 }))
 
 import { __forgetLanguage } from "@/ee/components/admin/numbers/language"
+import { _resetPanelLanguageForTests, panelLanguage, setPanelLanguage } from "@/ee/lib/admin-panel-language"
+import { useLocaleStore } from "@/lib/locale-store"
 import type { AdminPricingPage, ContentRow, ModelOption, PricingPageContent, RowReport } from "@/ee/lib/pricing-page-admin-types"
 import { axeViolations } from "@/test/axe"
 import AdminPricingPagePage from "../page"
 import { PICKER_LIMIT } from "../rows-section"
 
 const ADMIN = "00000000-0000-4000-8000-0000000000a1"
+/** "Last saved" as the drawing words it ("today, " when the save is today's). */
+const LAST_SAVED = /^Last saved: (today, )?5\.12\.2026, at 10:42 · admin@example\.com$/
 const LOCALES = { default: "", byLocale: {} }
 const text = (value: string) => ({ default: value, byLocale: {} })
 const setting = (over: Partial<PricingPageSetting> = {}): PricingPageSetting => ({ seconds: null, resolution: null, quality: null, withReference: false, withAudio: false, isDefault: false, ...over })
@@ -137,8 +141,11 @@ function renderPage() {
 const rowsTable = () => screen.findByRole("table", { name: "The rows on the cards" })
 const lineOf = async (name: string) => (await within(await rowsTable()).findAllByText(name))[0]!.closest("tr") as HTMLElement
 
+const PANEL_LANGUAGE_KEY = "nodaro-admin-panel-lang"
+const appLocale = useLocaleStore.getState().locale
+
 beforeEach(() => {
-  __forgetLanguage("en")
+  setPanelLanguage("en")
   stored = { content: CONTENT, saved: { at: "2026-12-05T08:42:00.000Z", by: ADMIN }, view: { page: page(), rows: REPORTS, models: MODELS }, unavailable: null }
   previewPage = page()
   replacedNext = null
@@ -148,6 +155,9 @@ beforeEach(() => {
 
 afterEach(() => {
   __forgetLanguage(null)
+  window.localStorage.removeItem(PANEL_LANGUAGE_KEY)
+  _resetPanelLanguageForTests()
+  useLocaleStore.setState({ locale: appLocale })
 })
 
 describe("the rows on the cards", () => {
@@ -170,7 +180,7 @@ describe("the rows on the cards", () => {
 
   it("says who saved last and when", async () => {
     renderPage()
-    expect(await screen.findAllByText("Last saved: 5.12.2026, 10:42 · admin@example.com")).not.toHaveLength(0)
+    expect(await screen.findAllByText(LAST_SAVED)).not.toHaveLength(0)
   })
 
   it("adds a model from the search, asks the figures of the content not saved yet, and saves it", async () => {
@@ -192,15 +202,41 @@ describe("the rows on the cards", () => {
 
   it("moves, hides and rewords a row, and saves whatever the content says, even no row shown", async () => {
     const user = userEvent.setup()
+    previewPage = page({ cardModels: [] })
     renderPage()
     await rowsTable()
     await user.click(screen.getByRole("button", { name: "Move Nano Banana 2 up" }))
-    for (const name of ["Seedance 2", "Nano Banana 2", "gone"]) await user.click(screen.getByRole("checkbox", { name: `Shown on the cards: ${name}` }))
+    for (const name of ["Seedance 2", "Nano Banana 2", "gone"]) await user.click(screen.getByRole("switch", { name: `Shown in the block: ${name}` }))
     await user.type(within(await lineOf("Seedance 2")).getByRole("textbox", { name: "Display name" }), "Seedance")
+    // Only the first save bar says no row is shown, as in the drawing.
+    expect(await screen.findAllByText("No row is shown: the block will show the plans with no models.", undefined, { timeout: 3000 })).toHaveLength(1)
     await user.click(screen.getAllByRole("button", { name: "Save" })[0]!)
     await waitFor(() => expect(sentTo("PUT", "/v1/admin/pricing-page")).toHaveLength(1))
     const saved = sentTo("PUT", "/v1/admin/pricing-page")[0]!.content
     expect(saved.rows.map((r) => [r.modelId, r.shown, r.name])).toEqual([["nano-banana-2", false, ""], ["seedance-2", false, "Seedance"], ["gone", false, ""]])
+  })
+
+  it("draws the line after the four rows the cards show, with its two ends' words; a row the page leaves off is not one of them", async () => {
+    // a, a row the page leaves off, b, c, d, e: the cards show a, b, c and d, and e is the first under "more".
+    const [a, gone, b] = [CONTENT.rows[0]!, CONTENT.rows[2]!, CONTENT.rows[1]!]
+    const rows = [a, gone, b, row("r4", "suno-v5", "suno-v5"), row("r5", "seedance-2", "seedance-2:8s:480p"), row("r6", "nano-banana-2", "nano-banana-2:2K")]
+    stored = { ...stored, content: { ...CONTENT, rows } }
+    renderPage()
+    const lines = within(await rowsTable()).getAllByRole("row")
+    const line = lines.findIndex((r) => r.textContent?.includes("↑ Shown at first on every card (the first four rows)"))
+    expect(lines[line]).toHaveTextContent('↓ Under "More models"')
+    // The header row, then a, the left-off row, b, c and d: the line comes right after d.
+    expect(line).toBe(6)
+    expect(lines[5]).toHaveTextContent("Seedance 2")
+    expect(lines[7]).toHaveTextContent("Nano Banana 2")
+    expect(within(lines[1]!).getByText("The card's big number")).toBeInTheDocument()
+  })
+
+  it("words each request as the drawing does, a music model's as one song", async () => {
+    stored = { ...stored, content: { ...CONTENT, rows: [...CONTENT.rows, row("r4", "suno-v5", "suno-v5")] } }
+    renderPage()
+    expect(within(await lineOf("Seedance 2")).getByRole("option", { name: "8 s, 720p · 902 credits per result" })).toBeInTheDocument()
+    expect(within(await lineOf("Suno V5")).getByRole("option", { name: "one song · 33 credits per result" })).toBeInTheDocument()
   })
 })
 
@@ -216,7 +252,7 @@ describe("the environment and a save made meanwhile", () => {
     replacedNext = { at: "2026-12-06T08:00:00.000Z", by: ADMIN }
     renderPage()
     await rowsTable()
-    await user.click(screen.getByRole("checkbox", { name: "Shown on the cards: Seedance 2" }))
+    await user.click(screen.getByRole("switch", { name: "Shown in the block: Seedance 2" }))
     await user.click(screen.getAllByRole("button", { name: "Save" })[0]!)
     await waitFor(() => expect(sentTo("PUT", "/v1/admin/pricing-page")).toHaveLength(1))
     expect(sentTo("PUT", "/v1/admin/pricing-page")[0]!.basedOn).toBe("2026-12-05T08:42:00.000Z")
@@ -232,11 +268,22 @@ describe("the model picker", () => {
     renderPage()
     await rowsTable()
     await user.click(screen.getByRole("button", { name: "Add a model" }))
-    const picker = screen.getByRole("region", { name: "Pick a model from the system" })
+    // A dialog, as the drawing has it, and not a modal one.
+    const picker = screen.getByRole("dialog", { name: "Pick a model from the system" })
+    expect(picker).not.toHaveAttribute("aria-modal")
     expect(within(picker).getByRole("status")).toHaveTextContent(`Showing ${PICKER_LIMIT} of ${PICKER_LIMIT + 10}. Search to narrow it down.`)
     expect(screen.getAllByRole("button", { name: /^Add Model / })).toHaveLength(PICKER_LIMIT)
     await user.type(screen.getByRole("searchbox", { name: "Search" }), "Model 6")
     expect(within(picker).getByRole("status")).toBeEmptyDOMElement()
+  })
+
+  it("has no accessibility violations while open (WCAG 2.0 A and AA)", async () => {
+    const user = userEvent.setup()
+    const { container } = renderPage()
+    await rowsTable()
+    await user.click(screen.getByRole("button", { name: "Add a model" }))
+    await screen.findByRole("dialog", { name: "Pick a model from the system" })
+    expect(await axeViolations(container)).toEqual([])
   })
 })
 
@@ -285,21 +332,82 @@ describe("struck prices", () => {
     await user.type(within(pro).getByRole("textbox", { name: "Struck price, monthly billing, Pro" }), "20")
     expect(await within(pro).findByText("Not shown on the page: needs a number above the actual price", undefined, { timeout: 3000 })).toBeInTheDocument()
   })
+
+  it("has the drawing's headers and lines under each field", async () => {
+    renderPage()
+    const plans = await screen.findByRole("table", { name: "Plans" })
+    expect(within(plans).getByRole("columnheader", { name: "Plan, and its actual price" })).toBeInTheDocument()
+    expect(within(plans).getByRole("columnheader", { name: "Struck, yearly billing" })).toBeInTheDocument()
+    const pro = within(plans).getByRole("rowheader", { name: /Pro/ }).closest("tr") as HTMLElement
+    expect(within(pro).getAllByText("Shown struck through beside the actual price")).toHaveLength(2)
+    expect(within(pro).getByText("Empty: $59, the monthly-billing price, shows struck through")).toBeInTheDocument()
+    expect(within(pro).getByText("Shows beside a struck price written here. Each language has its own label.")).toBeInTheDocument()
+    expect(within(pro).getByRole("textbox", { name: "Struck price, yearly billing, Pro" })).toBeInTheDocument()
+    const packs = screen.getByRole("table", { name: "Credit packs" })
+    expect(within(packs).getByRole("columnheader", { name: "Pack" })).toBeInTheDocument()
+    expect(within(packs).getByText("Shown struck through beside the actual price")).toBeInTheDocument()
+  })
+
+  it("has one label field a row, written for the screen's language, each language keeping its own", async () => {
+    const user = userEvent.setup()
+    stored = { ...stored, content: { ...CONTENT, struck: { plans: { pro: { monthly: "69", yearly: "", label: { en: "Launch price" } } }, packs: {} } } }
+    renderPage()
+    const proRow = async () => within(await screen.findByRole("table", { name: /Plans|מנויים/ })).getByRole("rowheader", { name: /Pro/ }).closest("tr") as HTMLElement
+    const english = within(await proRow()).getByRole("textbox", { name: "Label, Pro" })
+    expect(english).toHaveValue("Launch price")
+    expect(english).toHaveAttribute("placeholder", "e.g. Launch price")
+    await user.click(screen.getByRole("button", { name: "עברית" }))
+    const hebrew = within(await proRow()).getByRole("textbox", { name: "תווית, Pro" })
+    expect(hebrew).toHaveValue("")
+    expect(hebrew).toHaveAttribute("placeholder", "למשל: מחיר השקה")
+    await user.type(hebrew, "מחיר השקה")
+    await user.click(screen.getAllByRole("button", { name: "שמירה" })[0]!)
+    await waitFor(() => expect(sentTo("PUT", "/v1/admin/pricing-page")).toHaveLength(1))
+    expect(sentTo("PUT", "/v1/admin/pricing-page")[0]!.content.struck.plans.pro).toEqual({ monthly: "69", yearly: "", label: { en: "Launch price", he: "מחיר השקה" } })
+  })
 })
 
 describe("the screen", () => {
-  it("reads in Hebrew too", async () => {
+  it("reads in Hebrew too, and its switch is the plugin panels' one choice", async () => {
     const user = userEvent.setup()
     renderPage()
     await rowsTable()
     await user.click(screen.getByRole("button", { name: "עברית" }))
+    expect(await screen.findByRole("heading", { level: 1, name: "תוכן דף המחירים" })).toBeInTheDocument()
+    expect(panelLanguage()).toBe("he")
+    expect(window.localStorage.getItem(PANEL_LANGUAGE_KEY)).toBe("he")
+  })
+
+  it("opens in the interface's language, as the price router's panel does: Hebrew for a Hebrew interface, whatever the numbers screens were last read in", async () => {
+    window.localStorage.removeItem(PANEL_LANGUAGE_KEY)
+    _resetPanelLanguageForTests()
+    __forgetLanguage("en")
+    useLocaleStore.setState({ locale: "he" })
+    renderPage()
+    const title = await screen.findByRole("heading", { level: 1, name: "תוכן דף המחירים" })
+    expect(title.closest("[dir]")).toHaveAttribute("dir", "rtl")
+  })
+
+  it("opens in English for an interface in another language", async () => {
+    window.localStorage.removeItem(PANEL_LANGUAGE_KEY)
+    _resetPanelLanguageForTests()
+    __forgetLanguage("he")
+    useLocaleStore.setState({ locale: "de" })
+    renderPage()
+    expect(await screen.findByRole("heading", { level: 1, name: "Pricing page content" })).toBeInTheDocument()
+  })
+
+  it("opens in the language last picked on a plugin panel", async () => {
+    setPanelLanguage("he")
+    useLocaleStore.setState({ locale: "en" })
+    renderPage()
     expect(await screen.findByRole("heading", { level: 1, name: "תוכן דף המחירים" })).toBeInTheDocument()
   })
 
   it("has no accessibility violations (WCAG 2.0 A and AA)", async () => {
     const { container } = renderPage()
     await rowsTable()
-    await screen.findAllByText("Last saved: 5.12.2026, 10:42 · admin@example.com")
+    await screen.findAllByText(LAST_SAVED)
     expect(await axeViolations(container)).toEqual([])
   })
 })

@@ -54,6 +54,15 @@ describe("where the shared site header can render", () => {
     expect(where(/<DashboardLayout\b/)).toEqual(["router.tsx"])
   })
 
+  it("the pricing page is one of DashboardLayout's routes, so the header is on it; it places the header's pricing block only under Nodaro's own header", () => {
+    const router = FILES.find(({ path }) => path === "router.tsx")?.src ?? ""
+    const dashboard = router.slice(router.search(/element:\s*<DashboardLayout\s*\/>/), router.indexOf("...adminRoutes"))
+    expect(dashboard).toMatch(/path: "\/pricing",\s*element: <SuspenseWrapper><PricingPage \/><\/SuspenseWrapper>/)
+    const page = FILES.find(({ path }) => path === "app/pricing/page.tsx")?.src ?? ""
+    expect(page).toMatch(/const hosted = useSharedHeaderMode\(\) === "default"/)
+    expect(page).toMatch(/<PricingEmbed hosted=\{hosted\}/)
+  })
+
   it("only the slot reaches the ee mounts, and only each mount reaches its header module", () => {
     expect(where(/["']@\/ee\/shell\/hosted-header["']/)).toEqual(["components/layout/site-header-slot.tsx"])
     expect(where(/["']@\/ee\/shell\/white-label-header["']/)).toEqual(["components/layout/site-header-slot.tsx"])
