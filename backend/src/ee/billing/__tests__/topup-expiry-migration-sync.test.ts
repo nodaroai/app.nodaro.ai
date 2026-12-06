@@ -2,7 +2,10 @@ import { describe, it, expect } from "vitest"
 import { readFileSync } from "fs"
 import path from "path"
 
-// Text-sync assertions for migration 314 (top-up 12-month expiry).
+// Text-sync assertions for migration 314 (the top-up grants ledger and its
+// expiry sweep; it gave grants 12 months). Since migration 906 every new grant
+// is valid for 90 days and a grant made before keeps its date:
+// topup-validity-90-days.test.ts holds the functions the database runs to that.
 // Invariant classes mirror payg-migration-sync: replaced function bodies
 // restate their search_path pin and REVOKEs (CREATE OR REPLACE drops both —
 // migration 308 header / 176 M2), signatures stay IDENTICAL (a new overload

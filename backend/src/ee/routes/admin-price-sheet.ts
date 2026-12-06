@@ -1,4 +1,3 @@
-// @registry-enumerates lists every price row with its seeded base (STATIC_CREDIT_COSTS) and its charged price (getChargedPriceTable), so a node unit's new price row changes what it lists
 /**
  * The admin price sheet's data (Cloud): the price list with what an admin
  * weighs beside each price, its history, a revert of any recorded change, and
@@ -18,17 +17,13 @@
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { z } from "zod"
-import { supabase } from "../../lib/supabase.js"
-import { readAllRows } from "../../lib/postgrest-read-all.js"
 import { noteModelSwitch } from "../../lib/model-switch.js"
 import { requireAdmin } from "../middleware/require-admin.js"
 import { requirePlatformOperator } from "../middleware/require-platform-operator.js"
-import { STATIC_CREDIT_COSTS, getChargedPriceTable } from "../billing/credits.js"
 import { modelPricingReasonSchema } from "../billing/model-pricing-save.js"
 import { writeModelPricing } from "../billing/model-pricing-write.js"
 import { readModelPricingChange, readModelPricingChanges, revertPlanOf } from "../billing/model-pricing-history.js"
-import { planMonthlyCredits } from "../billing/plan-yields.js"
-import { priceFloorOf, priceSheetRows } from "../billing/price-sheet.js"
+import { readPriceSheet, seededBaseOf } from "../billing/price-sheet-read.js"
 
 const changesQuery = z.object({
   identifier: z.string().min(1).max(200).optional(),
@@ -58,28 +53,12 @@ function internalError(req: FastifyRequest, reply: FastifyReply, what: string, d
   return reply.status(500).send(err("internal_error", INTERNAL))
 }
 
-/** The base the platform's own price list seeds an id with, or undefined (STATIC_CREDIT_COSTS, held to the latest seed migration). */
-function seededBaseOf(id: string): number | undefined {
-  const seeded = (STATIC_CREDIT_COSTS as Readonly<Record<string, number | undefined>>)[id]
-  return typeof seeded === "number" ? seeded : undefined
-}
-
 export async function adminPriceSheetRoutes(app: FastifyInstance): Promise<void> {
+  // The same read a plugin's `tk.adminPricing.sheet()` answers with (price-sheet-read.ts).
   app.get("/v1/admin/model-pricing/sheet", { preHandler: requireAdmin }, async (req, reply) => {
-    const { data, error } = await readAllRows((from, to) =>
-      supabase.from("model_pricing").select("*").order("model_identifier", { ascending: true }).range(from, to),
-    )
-    if (error) return internalError(req, reply, "the price list could not be read", error.message)
-    const [table, plans] = await Promise.all([getChargedPriceTable(), planMonthlyCredits()])
-    // As a run is priced: a model the admin put on the alternate route is charged the route's price.
-    const rows = priceSheetRows({
-      rows: (data ?? []) as Array<Record<string, unknown>>,
-      prices: table,
-      seeded: seededBaseOf,
-      floor: priceFloorOf,
-      plans: plans.plans,
-    })
-    return { data: { plans: plans.plans, plansFrom: plans.source, rows } }
+    const read = await readPriceSheet()
+    if (!read.ok) return internalError(req, reply, "the price list could not be read", read.message)
+    return { data: read.sheet }
   })
 
   app.get("/v1/admin/model-pricing/changes", { preHandler: requireAdmin }, async (req, reply) => {

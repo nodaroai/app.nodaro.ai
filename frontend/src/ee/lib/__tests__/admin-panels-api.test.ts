@@ -12,7 +12,17 @@ const h = vi.hoisted(() => ({
 
 vi.mock("@/lib/api", () => ({ getAuthHeaders: h.getAuthHeaders }))
 
-import { PanelRequestError, getPanelView, isPanelRoute, listAdminPanels, postPanelView } from "../admin-panels-api"
+import {
+  PANEL_REQUEST_TIMEOUT_MS,
+  PanelRequestError,
+  PanelTimeoutError,
+  _resetPanelAuthForTests,
+  getPanelView,
+  isPanelRoute,
+  listAdminPanels,
+  postPanelView,
+  sendPanelChangeOnLeave,
+} from "../admin-panels-api"
 
 const VIEW = { dir: "ltr", title: "A panel", blocks: [{ kind: "text", text: "Hello" }] }
 
@@ -140,5 +150,61 @@ describe("postPanelView", () => {
     expect(calls[0]?.init?.method).toBe("POST")
     expect(calls[0]?.init?.headers).toEqual({ Authorization: "Bearer jwt", "Content-Type": "application/json" })
     expect(JSON.parse(String(calls[0]?.init?.body))).toEqual(body)
+  })
+})
+
+describe("a request the panel does not answer", () => {
+  it("is cancelled after 30 seconds and fails as a timeout", async () => {
+    const clock = new AbortController()
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(clock.signal)
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, init?: RequestInit) => new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(new DOMException("The operation was aborted.", "AbortError")))
+      })),
+    )
+    const asked = getPanelView("/v1/admin/first", { lang: "en" })
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalled())
+    expect(timeout).toHaveBeenCalledWith(PANEL_REQUEST_TIMEOUT_MS)
+    clock.abort()
+    await expect(asked).rejects.toBeInstanceOf(PanelTimeoutError)
+    timeout.mockRestore()
+  })
+})
+
+describe("sendPanelChangeOnLeave", () => {
+  const BODY = { lang: "en" as const, view: "main", state: { a: 2 }, changed: "a", changedAll: ["a"] }
+
+  beforeEach(() => {
+    _resetPanelAuthForTests()
+  })
+
+  it("sends nothing before the page made a panel request (it has no auth headers to send)", () => {
+    responds(VIEW)
+    expect(sendPanelChangeOnLeave("/v1/admin/first", BODY)).toBe(false)
+    expect(calls).toEqual([])
+  })
+
+  it("sends at once, without waiting, with the last request's auth headers, as a request that outlives the page", async () => {
+    responds(VIEW)
+    await getPanelView("/v1/admin/first", { lang: "en" })
+    h.getAuthHeaders.mockClear()
+    expect(sendPanelChangeOnLeave("/v1/admin/first", BODY)).toBe(true)
+    // Synchronously: the page may be gone before anything awaited would run.
+    expect(calls).toHaveLength(2)
+    expect(h.getAuthHeaders).not.toHaveBeenCalled()
+    expect(calls[1]?.url).toBe("/v1/admin/first")
+    expect(calls[1]?.init).toMatchObject({ method: "POST", keepalive: true, headers: { Authorization: "Bearer jwt", "Content-Type": "application/json" } })
+    expect(JSON.parse(String(calls[1]?.init?.body))).toEqual(BODY)
+  })
+
+  it("is best effort: a failure is swallowed, and a route outside the admin API is never called", async () => {
+    responds(VIEW)
+    await getPanelView("/v1/admin/first", { lang: "en" })
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch") }))
+    expect(sendPanelChangeOnLeave("/v1/admin/first", BODY)).toBe(true)
+    await Promise.resolve()
+    expect(sendPanelChangeOnLeave("https://elsewhere.test/x", BODY)).toBe(false)
+    expect(fetch).toHaveBeenCalledTimes(1)
   })
 })

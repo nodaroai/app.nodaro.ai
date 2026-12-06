@@ -13,7 +13,7 @@ import {
   expireTopupCredits,
 } from "./cleanup-service.js"
 import { grantYearlyPlanMonthlyCredits } from "./yearly-plan-monthly-credits.js"
-import { recordKieCreditSnapshot, fetchKieCreditSnapshotsSince } from "../routes/admin-kie-credits.js"
+import { recordKieCreditSnapshot, fetchKieCreditReadingsSince } from "../routes/admin-kie-credits.js"
 import { kieRunwayAlert } from "./kie-low-balance-alert.js"
 import { retryRoutedSettlements } from "./video-route-settlement.js"
 import { runAccountReconciliationOnce, runBalanceCheckOnce, runOncePerEnvironment, runReconciliationOnce } from "./video-route-watch.js"
@@ -331,7 +331,8 @@ export function startCleanupCron(): void {
     }
   })
 
-  // Top-up credit expiry (12-month validity) -- daily at 04:45 UTC.
+  // Top-up credit expiry (90 days from each grant since migration 906; a grant made before keeps
+  // its 12-month date) -- daily at 04:45 UTC.
   // Expires the unconsumed remainder of topup_grants past expires_at, FIFO,
   // via the expire_topup_credits RPC (migration 314). Logs each expiry to
   // credit_transactions (source 'expiry') and invalidates the balance cache.
@@ -392,10 +393,11 @@ export function startCleanupCron(): void {
     // reported as the snapshot itself failing, and must never take the cron
     // down.
     try {
-      const snapshots = await fetchKieCreditSnapshotsSince(36)
-      const alert = kieRunwayAlert(snapshots, new Date())
+      // This environment's readings; with none of its own, every environment's, and the alert says so.
+      const readings = await fetchKieCreditReadingsSince(36)
+      const alert = kieRunwayAlert(readings.rows, new Date())
       if (alert) {
-        console.error(alert)
+        console.error(readings.sameEnvironment ? alert : `${alert} (read from another environment's balance readings: this one has none yet)`)
       }
     } catch (err) {
       console.error("[cron] KIE low-balance check failed:", err)

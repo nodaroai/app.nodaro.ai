@@ -134,11 +134,11 @@ describe("tk.capabilities", () => {
     expect(buildToolkit().capabilities?.alternateImageRoute).toBe(true)
   })
 
-  it("advertises tk.adminPricing, and has its five members where credits exist", () => {
+  it("advertises tk.adminPricing, and has its six members where credits exist", () => {
     // ee/billing/__tests__/admin-pricing.test.ts proves the members; they reach ee/ only through a dynamic import.
     const tk = buildToolkit()
     expect(tk.capabilities?.adminPricing).toBe(true)
-    for (const member of ["get", "set", "markupOf", "setMarkup", "offers"] as const) {
+    for (const member of ["get", "set", "markupOf", "setMarkup", "offers", "sheet"] as const) {
       expect(typeof tk.adminPricing?.[member]).toBe("function")
     }
   })
@@ -148,6 +148,34 @@ describe("tk.capabilities", () => {
     const tk = buildToolkit()
     expect(tk.capabilities?.operatorAlerts).toBe(true)
     expect(typeof tk.operatorAlerts?.record).toBe("function")
+  })
+
+  it("advertises tk.providers.defaultFor, and has it", () => {
+    // providers/__tests__/serving-provider.test.ts proves the pick is the router's own; toolkit-provider-defaults.test.ts the member.
+    const tk = buildToolkit()
+    expect(tk.capabilities?.providerDefaults).toBe(true)
+    expect(typeof tk.providers.defaultFor).toBe("function")
+  })
+
+  it("advertises tk.providers.balance, and has it where credits exist", () => {
+    // toolkit-provider-defaults.test.ts proves the member; it reaches ee/ only through a dynamic import.
+    const tk = buildToolkit()
+    expect(tk.capabilities?.providerBalance).toBe(true)
+    expect(typeof tk.providers.balance).toBe("function")
+  })
+
+  it("advertises tk.adminPricing.sheet, and has it where credits exist", () => {
+    // ee/routes/__tests__/admin-price-sheet.test.ts proves it answers what the sheet's route answers.
+    const tk = buildToolkit()
+    expect(tk.capabilities?.adminPriceSheet).toBe(true)
+    expect(typeof tk.adminPricing?.sheet).toBe("function")
+  })
+
+  it("advertises the admin site's input cells and sticky tables (the panel renderer ships with this build)", () => {
+    // frontend/src/ee/components/admin/panels/__tests__/panel-input-cells.test.tsx proves the renderer.
+    const caps = buildToolkit().capabilities
+    expect(caps?.panelInputCells).toBe(true)
+    expect(caps?.panelStickyTables).toBe(true)
   })
 
   it("is a stable, frozen snapshot, not a per-call mutable object", () => {

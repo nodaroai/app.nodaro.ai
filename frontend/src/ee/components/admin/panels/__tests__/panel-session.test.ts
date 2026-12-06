@@ -2,7 +2,8 @@
 /**
  * A panel page's conversation with its route: what each interaction sends
  * (exactly the contract's bodies), the 400 ms field debounce, the newest
- * answer winning, and an error keeping the view shown.
+ * answer winning, an error keeping the view shown, and a route that does not
+ * answer never holding the panel.
  */
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest"
 import type { getPanelView, postPanelView } from "@/ee/lib/admin-panels-api"
@@ -13,7 +14,9 @@ vi.mock("sonner", () => ({ toast: { success: h.success, error: h.error } }))
 // The session is handed its own requests; the real client is never called.
 vi.mock("@/lib/api", () => ({ getAuthHeaders: async () => ({}) }))
 
+import { PANEL_REQUEST_TIMEOUT_MS } from "@/ee/lib/admin-panels-api"
 import { FIELD_DEBOUNCE_MS, createPanelSession } from "../panel-session"
+import { PANEL_CHROME } from "../panel-style"
 
 const ROUTE = "/v1/admin/example"
 
@@ -100,7 +103,7 @@ describe("a field change", () => {
     expect(post).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1)
     expect(post).toHaveBeenCalledTimes(1)
-    expect(post).toHaveBeenCalledWith(ROUTE, { lang: "en", view: "main", state: { scope: "all", pct: 12, on: false }, changed: "pct" })
+    expect(post).toHaveBeenCalledWith(ROUTE, { lang: "en", view: "main", state: { scope: "all", pct: 12, on: false }, changed: "pct", changedAll: ["pct"] })
   })
 
   it("shows the answer, and its toast", async () => {
@@ -127,13 +130,41 @@ describe("a field change", () => {
 })
 
 describe("a button", () => {
-  it("POSTs { lang, view, state, action } at once, with a field change still waiting folded in", async () => {
+  it("POSTs { lang, view, state, action } at once", async () => {
+    const session = await started()
+    session.pressButton("save")
+    expect(post).toHaveBeenCalledWith(ROUTE, { lang: "en", view: "main", state: { scope: "all", pct: 10, on: false }, action: "save" })
+  })
+
+  it("a change still waiting goes out first, on its own with its changed; the button only once it is answered", async () => {
+    const change = deferred<PanelView>()
+    post.mockReturnValueOnce(change.promise)
     const session = await started()
     session.setField("pct", "15")
     session.pressButton("save")
-    expect(post).toHaveBeenCalledWith(ROUTE, { lang: "en", view: "main", state: { scope: "all", pct: 15, on: false }, action: "save" })
-    await vi.advanceTimersByTimeAsync(FIELD_DEBOUNCE_MS * 2)
+    const state = { scope: "all", pct: 15, on: false }
     expect(post).toHaveBeenCalledTimes(1)
+    expect(post).toHaveBeenLastCalledWith(ROUTE, { lang: "en", view: "main", state, changed: "pct", changedAll: ["pct"] })
+    await flush()
+    expect(post).toHaveBeenCalledTimes(1)
+    change.resolve(view({ title: "Saved 15" }))
+    await flush()
+    expect(post).toHaveBeenCalledTimes(2)
+    expect(post).toHaveBeenLastCalledWith(ROUTE, { lang: "en", view: "main", state, action: "save" })
+    await vi.advanceTimersByTimeAsync(FIELD_DEBOUNCE_MS * 2)
+    expect(post).toHaveBeenCalledTimes(2)
+  })
+
+  it("a row's open and a row's button send a waiting change first too", async () => {
+    const session = await started()
+    session.setField("pct", "16")
+    session.openRow({ view: "row", label: "Edit", state: { row: "r-1" } })
+    await flush()
+    expect(post.mock.calls.map(([, body]) => body.changed ?? body.action)).toEqual(["pct", "open"])
+    session.setField("pct", "17")
+    session.pressRowButton({ action: "drop", label: "Drop", state: { row: "r-2" } })
+    await flush()
+    expect(post.mock.calls.map(([, body]) => body.changed ?? body.action)).toEqual(["pct", "open", "pct", "drop"])
   })
 
   it("an error keeps the view shown and toasts the route's message", async () => {
@@ -201,13 +232,24 @@ describe("a tab", () => {
 describe("the language", () => {
   it("re-asks the current view and state in the new language (a POST with neither changed nor action)", async () => {
     const session = await started("en")
+    session.setLanguage("he")
+    expect(post).toHaveBeenCalledWith(ROUTE, { lang: "he", view: "main", state: { scope: "all", pct: 10, on: false } })
+    session.setLanguage("he")
+    expect(post).toHaveBeenCalledTimes(1)
+  })
+
+  it("a change still waiting goes out first, in the language it was made in", async () => {
+    const session = await started("en")
     session.setField("pct", "20")
     session.setLanguage("he")
-    expect(post).toHaveBeenCalledWith(ROUTE, { lang: "he", view: "main", state: { scope: "all", pct: 20, on: false } })
+    await flush()
+    const state = { scope: "all", pct: 20, on: false }
+    expect(post.mock.calls).toEqual([
+      [ROUTE, { lang: "en", view: "main", state, changed: "pct", changedAll: ["pct"] }],
+      [ROUTE, { lang: "he", view: "main", state }],
+    ])
     await vi.advanceTimersByTimeAsync(FIELD_DEBOUNCE_MS * 2)
-    expect(post).toHaveBeenCalledTimes(1)
-    session.setLanguage("he")
-    expect(post).toHaveBeenCalledTimes(1)
+    expect(post).toHaveBeenCalledTimes(2)
   })
 
   it("before the first view, loads it in the new language", async () => {
@@ -221,13 +263,155 @@ describe("the language", () => {
   })
 })
 
-describe("after dispose", () => {
-  it("shows nothing that arrives and sends no waiting change", async () => {
+describe("dispose, and leaving the page", () => {
+  it("dispose sends a change still waiting at once, then shows nothing that arrives", async () => {
+    post.mockResolvedValueOnce(view({ title: "After" }))
     const session = await started()
     session.setField("pct", "30")
     session.dispose()
+    expect(post).toHaveBeenCalledWith(ROUTE, { lang: "en", view: "main", state: { scope: "all", pct: 30, on: false }, changed: "pct", changedAll: ["pct"] })
+    await vi.advanceTimersByTimeAsync(FIELD_DEBOUNCE_MS * 2)
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(session.getSnapshot().view?.title).toBe("Main")
+  })
+
+  it("dispose with nothing waiting sends nothing", async () => {
+    const session = await started()
+    session.dispose()
     await vi.advanceTimersByTimeAsync(FIELD_DEBOUNCE_MS * 2)
     expect(post).not.toHaveBeenCalled()
+  })
+
+  it("leaving the page sends a change still waiting at once, best effort, waiting for nothing", async () => {
+    const leave = vi.fn(() => true)
+    const change = deferred<PanelView>()
+    post.mockReturnValueOnce(change.promise)
+    const session = createPanelSession(ROUTE, "en", { get, post, leave })
+    session.start()
+    await flush()
+    // A change still on its way does not hold the leave send back.
+    session.setField("pct", "20")
+    await vi.advanceTimersByTimeAsync(FIELD_DEBOUNCE_MS)
+    session.setField("on", true)
+    session.flushOnLeave()
+    expect(leave).toHaveBeenCalledTimes(1)
+    expect(leave).toHaveBeenCalledWith(ROUTE, { lang: "en", view: "main", state: { scope: "all", pct: 20, on: true }, changed: "on", changedAll: ["on"] })
+    expect(post).toHaveBeenCalledTimes(1)
+    session.flushOnLeave()
+    expect(leave).toHaveBeenCalledTimes(1)
+  })
+
+  it("leaving the page with nothing waiting sends nothing", async () => {
+    const leave = vi.fn(() => true)
+    const session = createPanelSession(ROUTE, "en", { get, post, leave })
+    session.start()
+    await flush()
+    session.flushOnLeave()
+    expect(leave).not.toHaveBeenCalled()
+  })
+})
+
+describe("a route that does not answer", () => {
+  const never = () => new Promise<PanelView>(() => {})
+
+  it("does not hold the panel: after 30 seconds a change is told as not known to be saved, and the button waiting behind it goes out", async () => {
+    post.mockImplementationOnce(never).mockResolvedValueOnce(view({ title: "Pressed" }))
+    const session = await started()
+    session.setField("pct", "12")
+    session.pressButton("next")
+    expect(post).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(PANEL_REQUEST_TIMEOUT_MS - 1)
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(session.getSnapshot().busy).toBe(true)
+    await vi.advanceTimersByTimeAsync(1)
+    await flush()
+    expect(h.error).toHaveBeenCalledWith(PANEL_CHROME.en.changeTimedOut(30))
+    expect(post).toHaveBeenCalledTimes(2)
+    expect(post).toHaveBeenLastCalledWith(ROUTE, { lang: "en", view: "main", state: { scope: "all", pct: 12, on: false }, action: "next" })
+    await flush()
+    expect(session.getSnapshot()).toMatchObject({ busy: false, view: expect.objectContaining({ title: "Pressed" }) })
+  })
+
+  it("a button not answered frees the panel for another button, keeps the view shown, and drops a late answer", async () => {
+    const late = deferred<PanelView>()
+    post.mockReturnValueOnce(late.promise).mockResolvedValueOnce(view({ title: "Second" }))
+    const session = await started("he")
+    session.pressButton("first")
+    await vi.advanceTimersByTimeAsync(PANEL_REQUEST_TIMEOUT_MS)
+    expect(h.error).toHaveBeenCalledWith(PANEL_CHROME.he.timedOut(30))
+    expect(session.getSnapshot()).toMatchObject({ busy: false, failed: null, view: expect.objectContaining({ title: "Main" }) })
+    session.pressButton("second")
+    expect(post).toHaveBeenCalledTimes(2)
+    await flush()
+    expect(session.getSnapshot().view?.title).toBe("Second")
+    late.resolve(view({ title: "Too late" }))
+    await flush()
+    expect(session.getSnapshot().view?.title).toBe("Second")
+  })
+
+  it("a first view not answered in time says so, and a retry asks again", async () => {
+    get.mockImplementationOnce(never)
+    const session = createPanelSession(ROUTE, "en", { get, post })
+    session.start()
+    await vi.advanceTimersByTimeAsync(PANEL_REQUEST_TIMEOUT_MS)
+    expect(session.getSnapshot()).toMatchObject({ view: null, busy: false, failed: PANEL_CHROME.en.timedOut(30) })
+    session.retry()
+    await flush()
+    expect(session.getSnapshot().view?.title).toBe("Main")
+  })
+})
+
+describe("changes are never lost", () => {
+  it("two quick changes of two fields: the first goes out at the second, each named in its own POST", async () => {
+    // A route that answers what it saved.
+    post.mockImplementation(async (_route, body) =>
+      view({
+        blocks: [{ kind: "fields", fields: [{ kind: "number", name: "pct", label: "Percent", value: Number(body.state.pct) }, { kind: "checkbox", name: "on", label: "On", value: body.state.on === true }] }],
+      }),
+    )
+    const session = await started()
+    session.setField("pct", "40")
+    session.setField("on", true)
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(post).toHaveBeenLastCalledWith(ROUTE, { lang: "en", view: "main", state: { scope: "all", pct: 40, on: false }, changed: "pct", changedAll: ["pct"] })
+    await vi.advanceTimersByTimeAsync(FIELD_DEBOUNCE_MS)
+    expect(post).toHaveBeenCalledTimes(2)
+    expect(post).toHaveBeenLastCalledWith(ROUTE, { lang: "en", view: "main", state: { scope: "all", pct: 40, on: true }, changed: "on", changedAll: ["on"] })
+  })
+
+  it("a change then a tab: the change is POSTed with its changed, and the tab's GET waits for its answer", async () => {
+    const change = deferred<PanelView>()
+    post.mockReturnValueOnce(change.promise)
+    get.mockResolvedValueOnce(view()).mockResolvedValueOnce(view({ title: "Other" }))
+    const session = await started()
+    session.setField("pct", "50")
+    session.selectTab("other")
+    expect(post).toHaveBeenCalledWith(ROUTE, { lang: "en", view: "main", state: { scope: "all", pct: 50, on: false }, changed: "pct", changedAll: ["pct"] })
+    await flush()
+    expect(get).toHaveBeenCalledTimes(1)
+    change.resolve(view({ title: "Saved 50" }))
+    await flush()
+    expect(get).toHaveBeenLastCalledWith(ROUTE, { lang: "en", view: "other" })
+    expect(session.getSnapshot().view?.title).toBe("Other")
+  })
+
+  it("a change that fails is told even when a newer request's answer is the one shown", async () => {
+    post.mockRejectedValueOnce(new Error("Price not saved"))
+    const session = await started()
+    session.setField("pct", "60")
+    session.pressButton("next")
+    await flush()
+    expect(h.error).toHaveBeenCalledWith("Price not saved")
+    expect(post.mock.calls.map(([, body]) => body.changed ?? body.action)).toEqual(["pct", "next"])
+  })
+
+  it("the same field changed again keeps waiting, and changedAll names it once", async () => {
+    const session = await started()
+    session.setField("pct", "7")
+    session.setField("pct", "70")
+    expect(post).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(FIELD_DEBOUNCE_MS)
+    expect(post).toHaveBeenCalledWith(ROUTE, { lang: "en", view: "main", state: { scope: "all", pct: 70, on: false }, changed: "pct", changedAll: ["pct"] })
   })
 })
 
@@ -252,7 +436,7 @@ describe("a file field's file", () => {
 
     session.setField("pct", "12")
     await vi.advanceTimersByTimeAsync(FIELD_DEBOUNCE_MS)
-    expect(post).toHaveBeenLastCalledWith(ROUTE, { lang: "en", view: "main", state: { scope: "all", pct: 12, sheet: "a,b" }, changed: "pct" })
+    expect(post).toHaveBeenLastCalledWith(ROUTE, { lang: "en", view: "main", state: { scope: "all", pct: 12, sheet: "a,b" }, changed: "pct", changedAll: ["pct"] })
     await flush()
     expect(session.getSnapshot().values.sheet).toEqual(FILE)
 

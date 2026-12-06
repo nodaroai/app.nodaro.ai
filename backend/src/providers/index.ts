@@ -21,23 +21,36 @@ import {
   registerNodaroCloudProviderIfConnected,
   registerNodaroCloudProviderWithRetry,
 } from "./nodaro/index.js"
+import type { DeclaredProviderId } from "./declared.js"
+import { providerKeyInForce } from "./key-in-force.js"
 import { providerRegistry } from "./registry.js"
-import { resolveProviderKey, subscribeProviderKeys, type ProviderKeyId } from "../lib/provider-keys-runtime.js"
+import { subscribeProviderKeys, type ProviderKeyId } from "../lib/provider-keys-runtime.js"
 import { loadProviderCredentials, refreshProviderCredentialsIfStale, PROVIDER_CREDENTIALS_TTL_MS } from "../lib/provider-credentials.js"
 
 let initialized = false
 let nodaroRegistration: Promise<void> = Promise.resolve()
 
+interface KeyedRegistration {
+  readonly register: () => void | Promise<unknown>
+}
+
 /**
  * Registry providers whose presence follows a key. Direct-call providers
  * (Anthropic, Gemini, ElevenLabs, fal) are not registry entries — their
- * clients read the live key per call, nothing to (un)register.
+ * clients read the live key per call, nothing to (un)register. Keyed by the
+ * declarations (providers/declared.ts `DECLARED_PROVIDER_INFO`, what each
+ * `register` registers) plus the Nodaro Cloud connection, whose declaration
+ * is read from the connection: a provider cannot be registered here without
+ * being declared there.
  */
-const KEYED_REGISTRY_PROVIDERS: Partial<Record<ProviderKeyId, { register: () => void | Promise<unknown> }>> = {
+const KEYED_REGISTRY_PROVIDERS: Readonly<Record<DeclaredProviderId, KeyedRegistration> & { readonly nodaro: KeyedRegistration }> = {
   kie: { register: registerKieProviders },
   replicate: { register: registerReplicateProviders },
   nodaro: { register: registerNodaroCloudProviderIfConnected },
 }
+
+const registrationOf = (id: ProviderKeyId): KeyedRegistration | undefined =>
+  Object.hasOwn(KEYED_REGISTRY_PROVIDERS, id) ? (KEYED_REGISTRY_PROVIDERS as Readonly<Record<string, KeyedRegistration>>)[id] : undefined
 
 /**
  * Bring the registry in line with the keys in force for `changed` ids:
@@ -47,9 +60,9 @@ const KEYED_REGISTRY_PROVIDERS: Partial<Record<ProviderKeyId, { register: () => 
  */
 export async function reconcileProviders(changed: ReadonlyArray<ProviderKeyId>): Promise<void> {
   for (const id of changed) {
-    const entry = KEYED_REGISTRY_PROVIDERS[id]
+    const entry = registrationOf(id)
     if (!entry) continue
-    const has = resolveProviderKey(id) !== null
+    const has = providerKeyInForce(id)
     const registered = providerRegistry.getProvider(id === "nodaro" ? NODARO_PROVIDER_ID : id) !== null
     if (has && !registered) {
       try {

@@ -1,5 +1,16 @@
 import type { ProviderCapability, ProviderInfo } from "./provider.interface.js"
 
+/**
+ * Whether a provider's declaration lists `model` for `capability`: the test
+ * the router's walk makes of each provider in the chain (`supportsModel`).
+ * A capability the declaration does not have (an unknown one included)
+ * lists nothing.
+ */
+export function declaresModel(info: ProviderInfo, capability: ProviderCapability, model: string): boolean {
+  const models: unknown = Object.hasOwn(info.supportedModels, capability) ? info.supportedModels[capability] : undefined
+  return Array.isArray(models) && models.includes(model)
+}
+
 interface RegisteredProvider {
   info: ProviderInfo
   instance: unknown // The actual provider object implementing capability interfaces
@@ -55,9 +66,7 @@ class ProviderRegistry {
     model: string
   ): boolean {
     const provider = this.providers.get(providerId)
-    if (!provider) return false
-    const models = provider.info.supportedModels[capability]
-    return models?.includes(model) ?? false
+    return provider ? declaresModel(provider.info, capability, model) : false
   }
 
   // List all registered providers

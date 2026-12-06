@@ -209,7 +209,8 @@ import { waitForJob } from "../mcp/tools/_wait-for-job.js"
 import { redactPrivateJobOutput, TRASHED_JOB_COLUMN } from "../public-job-data.js"
 import { RESTRICTED_ASSET_COLUMN } from "../content-restrictions-column.js"
 import { assertParentJobId, hostRequestGrantOf, withJobSubmissionContext } from "../job-submission-context.js"
-import type { ProviderOptions, ReconcileOpts } from "../../providers/provider.interface.js"
+import type { ProviderCapability, ProviderOptions, ReconcileOpts } from "../../providers/provider.interface.js"
+import { defaultProviderOf } from "../../providers/serving-provider.js"
 import { randomUUID } from "node:crypto"
 import { dirname, join } from "node:path"
 import { promises as fs } from "node:fs"
@@ -217,7 +218,7 @@ import type { ZodType } from "zod"
 import type { PluginEdlTimelineOptions, PluginEdlTimelineResult, PluginRoutedRunPricing } from "./types.js"
 import { PluginHttpError } from "./types.js"
 import type { PluginBillingContext, PluginCapabilities, PluginEntityRead, PluginEntityTable, PluginInternalRequestOptions, PluginJobErrorHint, PluginOwnedJobRow, PluginOwnedRawJob } from "./types.js"
-import type { PluginDownloadFileOptions, PluginUploadFileOptions, PluginFfmpegToolkit, PluginLlmToolkit, PluginMediaToolkit, PluginProvidersToolkit } from "./types.js"
+import type { PluginDownloadFileOptions, PluginUploadFileOptions, PluginFfmpegToolkit, PluginLlmToolkit, PluginMediaToolkit, PluginProviderRef, PluginProvidersToolkit } from "./types.js"
 import type { PluginToolkit, PluginLlmRequest, PluginLlmSpend, PluginLlmSideHoldPayer, PluginLlmSideHoldToolkit, PluginLlmMultimodalRequest, PluginVideoGenOptions, PluginVideoGenResult, PluginImageGenOptions, PluginImageGenResult, PluginMusicGenOptions, PluginMusicGenResult, PipelineSnapshot } from "./types.js"
 import { applyFrameFitAndDelivery } from "../video-frame-dispatch.js"
 
@@ -1830,6 +1831,12 @@ const HOST_CAPABILITIES: PluginCapabilities = Object.freeze({
   adminPricing: true,
   // tk.operatorAlerts: a plugin files an internal alert in the admin's list, deduplicated by key (ee/billing/video-route-alerts.ts).
   operatorAlerts: true,
+  // tk.providers.defaultFor: the provider of the platform's own chain that runs a model, named (providers/serving-provider.ts).
+  providerDefaults: true,
+  // tk.providers.balance (where credits exist): the default provider's balance as last read (ee/billing/default-provider-balance.ts).
+  providerBalance: true,
+  // tk.adminPricing.sheet (where credits exist): the admin price sheet, from its route's own read (ee/billing/price-sheet-read.ts).
+  adminPriceSheet: true,
   // `jobs.throwIfJobCancelled({ finishStartedVideo: true })`: a stop lets the started video finish (lib/stop-rule.ts).
   proStopFinishesSegment: true,
   // `markJobCompleted` accepts a run delivered as simple cuts or as its separate clips, and retries the assembly in the background.
@@ -1937,6 +1944,11 @@ const HOST_CAPABILITIES: PluginCapabilities = Object.freeze({
   downloadFileBounds: true,
   // tk.storage.uploadFileToR2 takes `{ uncounted: true }`: never charged to, never given back to, anyone's storage.
   uncountedUploads: true,
+  // The admin site's panel renderer (frontend/src/ee/components/admin/panels/, shipped with this build): input cells,
+  // rows kept by `key` and blocks by `id`, every change sent before any other request with `changedAll`.
+  panelInputCells: true,
+  // The same renderer draws a `sticky` table in its own scrolling frame, its header row in sight.
+  panelStickyTables: true,
 })
 
 /** `tk.storage.uploadFileToR2`: only the option a plugin may set reaches `uploadFileToR2`. */
@@ -1948,6 +1960,18 @@ function pluginUploadFileToR2(
   opts?: PluginUploadFileOptions,
 ): Promise<string> {
   return uploadFileToR2(filePath, jobId, type, trackUserId, opts?.uncounted === true ? { uncounted: true } : {})
+}
+
+/**
+ * `tk.providers.defaultFor`: the provider the router would pick for the model
+ * on the platform's own chain, named as the registry names it. Anything no
+ * provider of the chain runs (an unknown capability or model, a value that is
+ * not a name) answers null.
+ */
+async function pluginDefaultProviderFor(capability: string, model: string): Promise<PluginProviderRef | null> {
+  if (typeof capability !== "string" || typeof model !== "string" || capability === "" || model === "") return null
+  const info = await defaultProviderOf(capability as ProviderCapability, model)
+  return info ? { id: info.id, label: info.name } : null
 }
 
 /** `tk.ffmpeg.downloadFile`: only the bounds a plugin may set reach `downloadFile`. */
@@ -2085,6 +2109,12 @@ export function buildToolkit(opts: BuildToolkitOptions = {}): PluginToolkit {
       socialPostVideoUrl: (url: string) => socialPostOf(url)?.url ?? null,
       probeSocialPostVideo: pluginProbeSocialPostVideo,
       downloadSocialPostVideo: pluginDownloadSocialPostVideo,
+      // Who runs a model on the platform's own chain: the router's walk, nothing run (providers/serving-provider.ts).
+      defaultFor: pluginDefaultProviderFor,
+      // The default provider's balance as last read (ee/billing/default-provider-balance.ts): Cloud only, loaded on use.
+      ...(hasCredits()
+        ? { balance: async () => (await import("../../ee/billing/default-provider-balance.js")).defaultProviderBalance() }
+        : {}),
     }, PROVIDER_MEMBER_LANES),
     ffmpeg: withMemberSlots<PluginFfmpegToolkit>("ffmpeg", {
       // A link the plugin hands ffmpeg (`-i <link>`) is read through the probe guard; local paths run as given.
@@ -2962,6 +2992,7 @@ export function buildToolkit(opts: BuildToolkitOptions = {}): PluginToolkit {
             setMarkup: async (key: string, percent: number, actorUserId: string) =>
               (await import("../../ee/billing/admin-pricing.js")).adminPricingSetMarkup(key, percent, actorUserId),
             offers: async () => (await import("../../ee/billing/admin-pricing.js")).adminPricingOffers(),
+            sheet: async () => (await import("../../ee/billing/admin-pricing.js")).adminPricingSheet(),
           },
         }
       : {}),

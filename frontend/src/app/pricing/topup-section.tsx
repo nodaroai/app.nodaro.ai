@@ -119,7 +119,7 @@ export function TopupSection({ topupBalance, onLoad, loading }: TopupSectionProp
           <span className="text-sm text-muted-foreground">
             {customUsd && customValid
               ? t("pricing.equalsCredits", { n: formatNumber(creditUnits(creditsForLoadUsd(parsedCustom))) })
-              : t("pricing.creditsValid12Months")}
+              : t("pricing.creditsValid90Days")}
           </span>
           <button
             type="button"

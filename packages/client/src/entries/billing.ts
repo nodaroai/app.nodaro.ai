@@ -40,3 +40,28 @@ export type {
   BillingChangePlanInput,
   BillingChangePlanResult,
 } from "../resources/billing.js"
+
+// The answer of `billing.pricingPage()`, the same types the server answers with,
+// so a consumer can name it without depending on @nodaro/shared directly.
+export type {
+  PricingPage,
+  PricingPageCardModel,
+  PricingPageCustomAmount,
+  PricingPageFacts,
+  PricingPageFreePlan,
+  PricingPageKind,
+  PricingPageLocale,
+  PricingPageMaker,
+  PricingPageMakes,
+  PricingPageModel,
+  PricingPageMonthly,
+  PricingPagePack,
+  PricingPagePlan,
+  PricingPagePlanFeatures,
+  PricingPageSetting,
+  PricingPageStartingValues,
+  PricingPageStruck,
+  PricingPageText,
+  PricingPageUnit,
+  PricingPageYearly,
+} from "@nodaro/shared/pricing-page"

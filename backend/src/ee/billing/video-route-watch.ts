@@ -38,7 +38,7 @@ import { getPluginServices } from "../../lib/private-plugins/services-registry.j
 import { unpaidChargesEnforced } from "../../lib/video-route-policy.js"
 import { readSettingsRowValue, updateSettingsRow, videoRouteSpendDaysKey } from "../../lib/video-route-policy-store.js"
 import { countHeldRouteSettles, countLateBills, countStuckDeferredRepayments, envWroteLedgerSince, readOtherEnvOpenSettles } from "../../lib/video-route-ledger.js"
-import { fetchKieCreditSnapshotsSince } from "../routes/admin-kie-credits.js"
+import { fetchKieCreditReadingsSince } from "../routes/admin-kie-credits.js"
 import {
   ACCOUNT_DAYS_TRAILING, MIDNIGHT_STRADDLE_ALLOWANCE_USD, ledgerTasksBilledBetween, reconcileRouteAccount, recordedUsdByEnv, roundUsd, routedImageFigures, routedImageJobsBetween,
   type BilledTask, type RoutedImageJob,
@@ -63,21 +63,26 @@ function alertThrottled(key: string, now: number): boolean {
 export interface BalanceCheck {
   route: { availableUsd: number; heldUsd: number; observedAt: string } | null
   defaultProviderCredits: number | null
+  /** False: this environment kept no reading in the last hours, so the figure is another environment's. Null with no figure. */
+  defaultProviderSameEnvironment: boolean | null
   alerted: string[]
 }
 
-/** Both balances as they stand (the route's live account, the default provider's latest snapshot). Never throws. */
-export async function readBalances(): Promise<Pick<BalanceCheck, "route" | "defaultProviderCredits">> {
+/** The note an alert or a screen adds to a figure read from another environment's readings. */
+export const ANOTHER_ENVIRONMENTS_READING = "read from another environment's balance readings: this one has none yet"
+
+/** Both balances as they stand (the route's live account, the default provider's latest snapshot, this environment's). Never throws. */
+export async function readBalances(): Promise<Pick<BalanceCheck, "route" | "defaultProviderCredits" | "defaultProviderSameEnvironment">> {
   const service = getPluginServices().alternateRoutes
   const route = typeof service?.account === "function" ? await service.account().catch(() => null) : null
-  const snapshots = await fetchKieCreditSnapshotsSince(3).catch(() => [])
-  const latest = snapshots.at(-1)
-  return { route, defaultProviderCredits: latest ? latest.credits : null }
+  const readings = await fetchKieCreditReadingsSince(3).catch(() => ({ rows: [], sameEnvironment: true }))
+  const latest = readings.rows.at(-1)
+  return { route, defaultProviderCredits: latest ? latest.credits : null, defaultProviderSameEnvironment: latest ? readings.sameEnvironment : null }
 }
 
 /** The hourly balance check. Never throws. */
 export async function checkRouteBalances(now = Date.now()): Promise<BalanceCheck> {
-  const out: BalanceCheck = { route: null, defaultProviderCredits: null, alerted: [] }
+  const out: BalanceCheck = { route: null, defaultProviderCredits: null, defaultProviderSameEnvironment: null, alerted: [] }
   try {
     const policy = (await getAppSettings()).video_route_policy
     Object.assign(out, await readBalances())
@@ -90,8 +95,9 @@ export async function checkRouteBalances(now = Date.now()): Promise<BalanceCheck
     }
     const defaultFloor = policy?.defaultProviderBalanceAlertCredits
     if (out.defaultProviderCredits !== null && typeof defaultFloor === "number" && out.defaultProviderCredits < defaultFloor && !alertThrottled("default", now)) {
-      console.error(`[ALERT] the default video provider's account holds ${out.defaultProviderCredits} of its credits (below the ${defaultFloor} set in Admin → Video route).`)
-      await recordVideoRouteAlert({ key: "balance:default", kind: "balance", message: `Default provider balance ${out.defaultProviderCredits} is below the configured ${defaultFloor} credit threshold.` })
+      const whose = out.defaultProviderSameEnvironment === false ? ` (${ANOTHER_ENVIRONMENTS_READING})` : ""
+      console.error(`[ALERT] the default video provider's account holds ${out.defaultProviderCredits} of its credits (below the ${defaultFloor} set in Admin → Video route)${whose}.`)
+      await recordVideoRouteAlert({ key: "balance:default", kind: "balance", message: `Default provider balance ${out.defaultProviderCredits} is below the configured ${defaultFloor} credit threshold${whose}.` })
       lastBalanceAlert.set("default", now)
       out.alerted.push("default")
     }

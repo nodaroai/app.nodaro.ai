@@ -1,0 +1,15 @@
+-- 905 — which environment recorded each KIE balance snapshot.
+--
+-- Staging and production share this database and each runs the hourly
+-- snapshot (backend/src/ee/billing/cleanup-cron.ts), so the table holds both
+-- environments' readings side by side. From now on the writer stamps the
+-- environment that recorded a row (lib/runtime-env.ts `getRuntimeEnv`), and a
+-- reader that wants its own environment's newest balance filters on it
+-- (backend/src/ee/billing/kie-credit-snapshots.ts). Rows recorded before this
+-- migration stay NULL; that reader falls back to them, and says so, only while
+-- its environment has no stamped row.
+--
+-- A nullable column with no default: a change of the catalog only, no rewrite
+-- of the table. The writer leaves the column out on a database this has not
+-- reached yet, so the order of deploy and migration does not matter.
+ALTER TABLE public.kie_credit_snapshots ADD COLUMN IF NOT EXISTS runtime_env text;

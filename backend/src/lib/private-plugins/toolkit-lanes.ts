@@ -89,6 +89,8 @@ export const PROVIDER_MEMBER_LANES: SectionLanes<PluginProvidersToolkit> = {
   probeSocialPostVideo: { exempt: "a metadata read of one link: nothing is downloaded or generated" },
   YtUrlNotAllowedError: { exempt: "an error class: wrapping it would break instanceof" },
   socialPostVideoUrl: { exempt: "a synchronous URL parse" },
+  defaultFor: { exempt: "reads which provider of the chain declares a model: no provider call" },
+  balance: { exempt: "reads the newest balance snapshot from the database: no provider call" },
 }
 
 export const FFMPEG_MEMBER_LANES: SectionLanes<PluginFfmpegToolkit> = {

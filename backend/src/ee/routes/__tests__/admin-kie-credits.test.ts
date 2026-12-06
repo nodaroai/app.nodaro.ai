@@ -18,6 +18,7 @@
 import { readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 import { describe, it, expect, vi, beforeEach } from "vitest"
+import { getRuntimeEnv } from "../../../lib/runtime-env.js"
 
 const insertMock = vi.fn()
 
@@ -64,7 +65,8 @@ describe("recordKieCreditSnapshot", () => {
     const result = await recordKieCreditSnapshot()
 
     expect(result).toEqual({ credits: 2485.98 })
-    expect(insertMock).toHaveBeenCalledWith({ credits: 2485.98 })
+    // Stamped with the environment that recorded it (migration 905).
+    expect(insertMock).toHaveBeenCalledWith({ credits: 2485.98, runtime_env: getRuntimeEnv() })
 
     vi.unstubAllGlobals()
   })

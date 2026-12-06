@@ -1,12 +1,12 @@
-import { useEffect, useId, useRef, useState, type ChangeEvent } from "react"
+import { useEffect, useId, useRef, useState, type ChangeEvent, type ReactNode } from "react"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Input } from "@/components/ui/input"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { cn } from "@/lib/utils"
-import type { PanelField, PanelOption } from "@/ee/lib/admin-panels-types"
+import type { PanelField } from "@/ee/lib/admin-panels-types"
+import { NumberControl, optionsOf, SelectControl, TextControl } from "./panel-controls"
 import { acceptsFile, maxBytesOf, readFileText, sentBytesOf } from "./panel-file"
-import { isFileValue, listOf, type FieldValue, type PanelFileValue } from "./panel-values"
-import { CONTROL, FOCUS_RING, MUTED_TEXT, type PanelChrome } from "./panel-style"
+import { isFileValue, textOf, type FieldValue, type PanelFileValue } from "./panel-values"
+import { CONTROL, FOCUS_RING, LABEL_TEXT as LABEL, MUTED_TEXT, type PanelChrome } from "./panel-style"
 
 export interface PanelFieldProps {
   readonly field: PanelField
@@ -18,74 +18,29 @@ export interface PanelFieldProps {
   readonly chrome: PanelChrome
 }
 
-function optionsOf(field: { readonly options?: unknown }): readonly PanelOption[] {
-  return listOf(field.options).filter(
-    (o): o is PanelOption => typeof o === "object" && o !== null && typeof (o as PanelOption).value === "string" && typeof (o as PanelOption).label === "string",
-  )
-}
-
-const text = (value: FieldValue | undefined): string => (typeof value === "string" ? value : "")
-const LABEL = "text-[15px] text-[#16181D] dark:text-zinc-100"
-
-function SelectField({ field, value, onChange }: PanelFieldProps & { field: Extract<PanelField, { kind: "select" }> }) {
+/** A select, number or text field beside its own label. */
+function LabelledControl({ field, children }: { readonly field: PanelField; readonly children: (id: string) => ReactNode }) {
   const id = useId()
   return (
     <div className="flex flex-wrap items-center gap-2">
       <label htmlFor={id} className={LABEL}>
         {field.label}
       </label>
-      <select id={id} className={cn(CONTROL, FOCUS_RING, "min-w-48")} value={text(value)} onChange={(e) => onChange(field.name, e.target.value)}>
-        {optionsOf(field).map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
+      {children(id)}
     </div>
   )
+}
+
+function SelectField({ field, value, onChange }: PanelFieldProps & { field: Extract<PanelField, { kind: "select" }> }) {
+  return <LabelledControl field={field}>{(id) => <SelectControl id={id} field={field} value={value} onChange={onChange} className="min-w-48" />}</LabelledControl>
 }
 
 function NumberField({ field, value, onChange }: PanelFieldProps & { field: Extract<PanelField, { kind: "number" }> }) {
-  const id = useId()
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <label htmlFor={id} className={LABEL}>
-        {field.label}
-      </label>
-      <Input
-        id={id}
-        type="number"
-        inputMode="decimal"
-        className={cn(CONTROL, FOCUS_RING, "h-auto w-32 md:text-[15px]")}
-        value={text(value)}
-        min={typeof field.min === "number" ? field.min : undefined}
-        step={typeof field.step === "number" ? field.step : "any"}
-        placeholder={typeof field.placeholder === "string" ? field.placeholder : undefined}
-        onChange={(e) => onChange(field.name, e.target.value)}
-      />
-      {typeof field.suffix === "string" && field.suffix !== "" && <span className={LABEL}>{field.suffix}</span>}
-    </div>
-  )
+  return <LabelledControl field={field}>{(id) => <NumberControl id={id} field={field} value={value} onChange={onChange} className="w-32" />}</LabelledControl>
 }
 
 function TextField({ field, value, onChange }: PanelFieldProps & { field: Extract<PanelField, { kind: "text" }> }) {
-  const id = useId()
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <label htmlFor={id} className={LABEL}>
-        {field.label}
-      </label>
-      <Input
-        id={id}
-        type="text"
-        dir="auto"
-        className={cn(CONTROL, FOCUS_RING, "h-auto w-56 md:text-[15px]")}
-        value={text(value)}
-        placeholder={typeof field.placeholder === "string" ? field.placeholder : undefined}
-        onChange={(e) => onChange(field.name, e.target.value)}
-      />
-    </div>
-  )
+  return <LabelledControl field={field}>{(id) => <TextControl id={id} field={field} value={value} onChange={onChange} className="w-56" />}</LabelledControl>
 }
 
 function CheckboxField({ field, value, onChange }: PanelFieldProps & { field: Extract<PanelField, { kind: "checkbox" }> }) {
@@ -116,7 +71,7 @@ function CheckboxField({ field, value, onChange }: PanelFieldProps & { field: Ex
 function RadioField({ field, value, onChange, dir }: PanelFieldProps & { field: Extract<PanelField, { kind: "radio" }> }) {
   const legendId = useId()
   const base = useId()
-  const selected = text(value)
+  const selected = textOf(value)
   return (
     <fieldset className="flex w-full min-w-0 flex-col gap-3 border-0 p-0">
       <legend id={legendId} className={cn(LABEL, "mb-2 font-medium")}>

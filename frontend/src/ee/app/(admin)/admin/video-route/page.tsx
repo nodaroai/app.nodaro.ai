@@ -276,6 +276,9 @@ export default function AdminVideoRoutePage() {
         <div>
           <div className="text-muted-foreground">Default provider balance (its credits)</div>
           <div className="tabular-nums">{data.balances.defaultProviderCredits ?? "No snapshot yet"}</div>
+          {data.balances.defaultProviderSameEnvironment === false && (
+            <div className="text-xs text-muted-foreground">Another environment&apos;s reading: this one has none yet.</div>
+          )}
         </div>
       </section>
 

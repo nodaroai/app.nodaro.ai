@@ -108,7 +108,12 @@ export interface VideoRouteView {
   factorsUpdatedAt: string | null
   /** The last 7 days: accepted requests, refusals, and historical default-route outcomes. */
   outcomes: Array<{ model: string; service: string; alternate: number; kept: Record<string, number>; refused: Record<string, number> }>
-  balances: { route: { availableUsd: number; heldUsd: number; observedAt: string } | null; defaultProviderCredits: number | null }
+  /** `defaultProviderSameEnvironment` false: the default provider's figure is another environment's reading (an older server omits it). */
+  balances: {
+    route: { availableUsd: number; heldUsd: number; observedAt: string } | null
+    defaultProviderCredits: number | null
+    defaultProviderSameEnvironment?: boolean | null
+  }
   /** Newest first: the recorded cost of a day's routed jobs against the route's own spend that day. */
   alerts: Array<{ key: string; kind: string; message: string; jobId?: string; model?: string; createdAt: string; updatedAt: string }>
   holds: VideoRouteHold[]

@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
-import { PANEL_BLOCK_KINDS, PANEL_FIELD_KINDS } from "../admin-panels-types"
+import { PANEL_BLOCK_KINDS, PANEL_CELL_FIELD_KINDS, PANEL_CELL_KINDS, PANEL_FIELD_KINDS } from "../admin-panels-types"
 
 /**
  * The admin site's copy of the panel contract draws every kind the backend's
@@ -29,5 +29,15 @@ describe("the panel contract mirror", () => {
 
   it("renders exactly the field kinds the backend contract declares", () => {
     expect([...PANEL_FIELD_KINDS].sort()).toEqual(kindsOf("PanelField").sort())
+  })
+
+  it("renders exactly the table cell kinds the backend contract declares (beside text)", () => {
+    expect([...PANEL_CELL_KINDS].sort()).toEqual(kindsOf("PanelCell").sort())
+  })
+
+  it("renders exactly the field kinds the backend contract lets an input cell hold", () => {
+    expect([...PANEL_CELL_FIELD_KINDS].sort()).toEqual(kindsOf("PanelCellField").sort())
+    // Each is a field kind of its own, drawn in a fields block too.
+    for (const kind of PANEL_CELL_FIELD_KINDS) expect(PANEL_FIELD_KINDS).toContain(kind)
   })
 })

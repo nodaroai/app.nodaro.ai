@@ -16,6 +16,8 @@ interface KieCreditsResponse {
   configured: boolean
   days: number
   history: CreditSnapshot[]
+  /** False: this environment kept no reading in the period, so the history is every environment's (an older server omits it). */
+  sameEnvironment?: boolean
   stats: {
     totalConsumed: number
     peakCredits: number
@@ -251,6 +253,11 @@ export default function AdminKieCreditsPage() {
         <p className="text-xs text-muted-foreground mt-2">
           {data.stats.snapshotCount} snapshot{data.stats.snapshotCount !== 1 ? "s" : ""} in selected period
         </p>
+        {data.sameEnvironment === false && (
+          <p className="text-xs text-muted-foreground mt-1">
+            Every environment&apos;s readings: this environment recorded none in the period.
+          </p>
+        )}
       </div>
 
       {/* Recent snapshots table */}

@@ -1,7 +1,24 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
 import type { PanelView } from "@/ee/lib/admin-panels-types"
-import { fieldsOf, postedState, selectedTabOf, valuesOf, withPending } from "../panel-values"
+import { fieldsOf, postedState, rowNameOf, selectedTabOf, stableKeys, valuesOf, withPending } from "../panel-values"
+
+describe("stableKeys / rowNameOf: what keeps a row or a block its element", () => {
+  it("a row's name: its key, else its first input cell's field, else its first cell's text, else none", () => {
+    const input = { kind: "input", field: { kind: "select", name: "first:a", label: "First", value: "x", options: [] }, text: "X" }
+    expect(rowNameOf({ key: "a", cells: ["Model A", input] })).toBe("key:a")
+    expect(rowNameOf({ cells: ["Model A", input] })).toBe("field:first:a")
+    expect(rowNameOf({ cells: [{ text: "Model A" }, "1"] })).toBe("text:Model A")
+    expect(rowNameOf({ key: "", cells: [""] })).toBeUndefined()
+  })
+
+  it("one key per item, unique: a name given twice, or none, falls back to the item's place", () => {
+    const named = (s: string) => (s === "-" ? undefined : s)
+    expect(stableKeys(["a", "b", "a", "-"], named, (_s, i) => String(i))).toEqual(["n:a", "n:b", "i:2", "i:3"])
+    // The same name keeps the same key wherever its item is.
+    expect(stableKeys(["b", "a"], named, (_s, i) => String(i))).toEqual(["n:b", "n:a"])
+  })
+})
 
 const VIEW = {
   dir: "ltr",
@@ -35,6 +52,44 @@ describe("fieldsOf", () => {
   it("survives missing and malformed lists", () => {
     expect(fieldsOf(undefined)).toEqual([])
     expect(fieldsOf([{ kind: "section" }, { kind: "fields", fields: "x" }, null])).toEqual([])
+    expect(fieldsOf([{ kind: "table" }, { kind: "table", rows: [null, { cells: "x" }, { cells: [null, { kind: "input" }] }] }])).toEqual([])
+  })
+
+  it("finds the fields of a table's input cells, row by row, inside sections too; a cell holding another kind is not one", () => {
+    const blocks = [
+      {
+        kind: "section",
+        blocks: [
+          {
+            kind: "table",
+            columns: ["Model", "First", "Price"],
+            rows: [
+              {
+                cells: [
+                  "A",
+                  { kind: "input", field: { kind: "select", name: "first:a", label: "First", value: "x", options: [] }, text: "X" },
+                  { kind: "input", field: { kind: "number", name: "price:a", label: "Price", value: 5 }, text: "5" },
+                ],
+              },
+              {
+                cells: [
+                  "B",
+                  { kind: "input", field: { kind: "checkbox", name: "never", label: "N", value: true }, text: "yes" },
+                  { kind: "input", field: { kind: "text", name: "note:b", label: "Note", value: "n" }, text: "n" },
+                  { kind: "input", field: { kind: "text", name: "", label: "No name", value: "" }, text: "" },
+                  { kind: "input", field: { kind: "text", name: "no-text", label: "No text", value: "" } },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      { kind: "fields", fields: [{ kind: "text", name: "after", label: "After", value: "" }] },
+    ]
+    expect(fieldsOf(blocks).map((f) => f.name)).toEqual(["first:a", "price:a", "note:b", "after"])
+    const view = { dir: "ltr", title: "T", state: { s: 1 }, blocks } as unknown as PanelView
+    expect(valuesOf(view)).toEqual({ "first:a": "x", "price:a": "5", "note:b": "n", after: "" })
+    expect(postedState(view, { ...valuesOf(view), "price:a": "7" })).toEqual({ s: 1, "first:a": "x", "price:a": 7, "note:b": "n", after: "" })
   })
 })
 

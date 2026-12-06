@@ -1684,7 +1684,8 @@ async function sweepTmpPrefix(tmpPrefix: string, maxAgeHours: number): Promise<V
 }
 
 // ============================================================
-// Top-up credit expiry (12-month validity)
+// Top-up credit expiry (each grant's own date: 90 days from migration 906 on,
+// 12 months for a grant made before)
 // ============================================================
 
 export interface TopupExpiryResult {
@@ -1694,8 +1695,9 @@ export interface TopupExpiryResult {
 }
 
 /**
- * Expire the unconsumed remainder of top-up grants past their 12-month
- * expires_at. The FIFO waterfall itself runs atomically per user inside the
+ * Expire the unconsumed remainder of top-up grants past their own
+ * expires_at (90 days after the grant; 12 months for a grant made before
+ * migration 906). The FIFO waterfall itself runs atomically per user inside the
  * expire_topup_credits RPC (migration 314) — it locks the profile row,
  * attributes lifetime consumption to the oldest grants first, and decrements
  * ONLY profiles.topup_credits (never lifetime_topup_credits — payg tier is
@@ -1751,7 +1753,7 @@ export async function expireTopupCredits(): Promise<TopupExpiryResult> {
           amount: -amount,
           creditType: "topup",
           source: "expiry",
-          description: "Top-up credits expired (12-month validity)",
+          description: "Top-up credits expired (their validity ended)",
           balanceAfter: (profile?.topup_credits as number) ?? 0,
         })
         invalidateBalanceCache(userId)

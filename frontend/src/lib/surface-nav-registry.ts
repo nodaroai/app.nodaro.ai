@@ -144,6 +144,8 @@ export const ENTRY_BY_LINK: readonly string[] = [
   "reports",
   "community-reports",
   "pricing",
+  // The pricing block's content — admin-only, where credits exist.
+  "pricing-page",
   "settings",
   "miniapps",
   "minapps",

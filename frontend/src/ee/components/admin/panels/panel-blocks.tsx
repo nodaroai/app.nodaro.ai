@@ -1,9 +1,10 @@
 import { useId, type ReactNode } from "react"
 import { cn } from "@/lib/utils"
 import type { PanelBlock, PanelButton, PanelCard, PanelCell, PanelField, PanelLink, PanelRowButton, PanelRowOpen, PanelTableRow } from "@/ee/lib/admin-panels-types"
+import { PanelInputCellContent } from "./panel-cell-input"
 import { PanelFieldInput } from "./panel-fields"
 import { PanelLinkText, splitAtLink } from "./panel-link"
-import { listOf, type FieldValue, type FieldValues, type PanelFileValue } from "./panel-values"
+import { isInputCell, listOf, rowNameOf, stableKeys, str, type FieldValue, type FieldValues, type PanelFileValue } from "./panel-values"
 import { FOCUS_RING, MUTED_TEXT, SECTION_SURFACE, TONE_ROW, TONE_SURFACE, TONE_TEXT, toneOf, type PanelChrome } from "./panel-style"
 
 /** What the blocks of a view report back to the page, and what they need to draw. */
@@ -19,8 +20,6 @@ export interface PanelBlockContext {
   readonly onOpen: (open: PanelRowOpen) => void
   readonly onRowButton: (button: PanelRowButton) => void
 }
-
-const str = (value: unknown): string | undefined => (typeof value === "string" && value !== "" ? value : undefined)
 
 function Heading({ id, depth, children }: { readonly id: string; readonly depth: number; readonly children: ReactNode }) {
   if (depth === 0) return <h2 id={id} className="text-[19px] font-medium">{children}</h2>
@@ -108,11 +107,20 @@ function CardsBlock({ block }: { readonly block: Extract<PanelBlock, { kind: "ca
   )
 }
 
-function CellContent({ cell }: { readonly cell: PanelCell }) {
+/**
+ * One cell: a text, or an input cell's field (named by its column's header and
+ * its row). A cell of a kind this host does not draw, or holding a field a
+ * cell may not hold, shows its text, as an older host shows it.
+ */
+function CellContent({ cell, column, rowName, ctx }: { readonly cell: PanelCell; readonly column: string; readonly rowName: string; readonly ctx: PanelBlockContext }) {
   if (typeof cell === "string") return <>{cell}</>
+  if (isInputCell(cell)) {
+    return <PanelInputCellContent cell={cell} value={ctx.values[cell.field.name]} column={column} rowName={rowName} onChange={ctx.onField} />
+  }
   const tone = toneOf(cell.tone)
+  const strong = "strong" in cell && cell.strong === true
   return (
-    <span data-tone={tone} className={cn("flex flex-col gap-0.5", tone && TONE_TEXT[tone], cell.strong === true && "font-semibold")}>
+    <span data-tone={tone} className={cn("flex flex-col gap-0.5", tone && TONE_TEXT[tone], strong && "font-semibold")}>
       <span>{str(cell.text) ?? ""}</span>
       {str(cell.sub) && <span className={cn("text-sm font-normal", MUTED_TEXT)}>{cell.sub}</span>}
     </span>
@@ -123,24 +131,50 @@ function isCell(value: unknown): value is PanelCell {
   return typeof value === "string" || (typeof value === "object" && value !== null && typeof (value as { text?: unknown }).text === "string")
 }
 
+/**
+ * A long table (`sticky`) scrolls inside a frame at most three quarters of the
+ * window high, its header cells pinned to the frame's top on their own ground
+ * (a row's colour does not paint behind a pinned cell). The frame scrolls a
+ * control it brings into view below the pinned header (`scroll-pt`), so
+ * Shift+Tab never leaves the focused control hidden under it. Any other table
+ * grows with its rows and scrolls only sideways.
+ */
+const STICKY_FRAME = "max-h-[75vh] overflow-auto scroll-pt-12"
+const STICKY_HEAD = "sticky top-0 z-10 bg-[#F7F8FA] dark:bg-zinc-950"
+
+/** A cell's key in its row: an input cell by its field's name, any other by its place. */
+const cellKeysOf = (cells: readonly PanelCell[]): string[] =>
+  stableKeys(cells, (cell) => (isInputCell(cell) ? cell.field.name : undefined), (_cell, c) => String(c))
+
 function TableBlock({ block, ctx }: { readonly block: Extract<PanelBlock, { kind: "table" }>; readonly ctx: PanelBlockContext }) {
   const columns = listOf(block.columns).filter((c): c is string => typeof c === "string")
   const rows = listOf(block.rows).filter((r): r is PanelTableRow => typeof r === "object" && r !== null && Array.isArray((r as PanelTableRow).cells))
+  // A row is kept by its name (its key, first input or first text), never by its place: a sorted answer
+  // keeps a focused control in its own row.
+  const rowKeys = stableKeys(rows, rowNameOf, (_row, r) => String(r))
   const opens = rows.some((row) => (row.open && typeof row.open.view === "string") || rowButtonsOf(row).length > 0)
+  const sticky = block.sticky === true
+  const head = cn("px-4 py-2.5", sticky && STICKY_HEAD)
   return (
-    // A table wider than the screen scrolls inside its frame, which a keyboard can reach (WCAG 2.1.1).
-    <div role="region" aria-label={str(block.caption) ?? columns.join(", ")} tabIndex={0} className={cn(SECTION_SURFACE, "overflow-x-auto", FOCUS_RING)}>
+    // A table wider (or, when sticky, taller) than its frame scrolls inside it, which a keyboard can reach (WCAG 2.1.1).
+    <div
+      role="region"
+      aria-label={str(block.caption) ?? columns.join(", ")}
+      tabIndex={0}
+      data-sticky={sticky || undefined}
+      className={cn(SECTION_SURFACE, sticky ? STICKY_FRAME : "overflow-x-auto", FOCUS_RING)}
+    >
       <table className="w-full border-collapse text-[15px]">
         {str(block.caption) && <caption className={cn("px-4 py-2.5 text-start text-sm leading-relaxed", MUTED_TEXT)}>{block.caption}</caption>}
         <thead>
           <tr className={cn("bg-[#F7F8FA] text-[13px] dark:bg-zinc-950", MUTED_TEXT)}>
             {columns.map((column, i) => (
-              <th key={`${column}-${i}`} scope="col" className="px-4 py-2.5 text-start font-medium">
+              <th key={`${column}-${i}`} scope="col" className={cn(head, "text-start font-medium")}>
                 {column}
               </th>
             ))}
             {opens && (
-              <th scope="col" className="px-4 py-2.5">
+              <th scope="col" className={head}>
                 <span className="sr-only">{ctx.chrome.rowAction}</span>
               </th>
             )}
@@ -150,16 +184,18 @@ function TableBlock({ block, ctx }: { readonly block: Extract<PanelBlock, { kind
           {rows.map((row, r) => {
             const tone = toneOf(row.tone)
             const cells = row.cells.filter(isCell)
+            const cellKeys = cellKeysOf(cells)
+            const rowName = cellText(cells[0])
             return (
-              <tr key={r} data-tone={tone} className={cn("border-t border-[#EEF0F3] dark:border-zinc-800", tone && TONE_ROW[tone])}>
+              <tr key={rowKeys[r]} data-tone={tone} className={cn("border-t border-[#EEF0F3] dark:border-zinc-800", tone && TONE_ROW[tone])}>
                 {cells.map((cell, c) =>
                   c === 0 ? (
-                    <th key={c} scope="row" className="px-4 py-3 text-start align-top font-medium">
-                      <CellContent cell={cell} />
+                    <th key={cellKeys[c]} scope="row" className="px-4 py-3 text-start align-top font-medium">
+                      <CellContent cell={cell} column={columns[c] ?? ""} rowName={rowName} ctx={ctx} />
                     </th>
                   ) : (
-                    <td key={c} className="px-4 py-3 align-top">
-                      <CellContent cell={cell} />
+                    <td key={cellKeys[c]} className="px-4 py-3 align-top">
+                      <CellContent cell={cell} column={columns[c] ?? ""} rowName={rowName} ctx={ctx} />
                     </td>
                   ),
                 )}
@@ -168,7 +204,7 @@ function TableBlock({ block, ctx }: { readonly block: Extract<PanelBlock, { kind
                     <div className="flex flex-wrap items-center justify-end gap-2">
                       {row.open && typeof row.open.view === "string" && <OpenButton open={row.open} ctx={ctx} />}
                       {rowButtonsOf(row).map((button, b) => (
-                        <RowButton key={`${button.action}-${b}`} button={button} rowName={cellText(cells[0])} ctx={ctx} />
+                        <RowButton key={`${button.action}-${b}`} button={button} rowName={rowName} ctx={ctx} />
                       ))}
                     </div>
                   </td>
@@ -317,10 +353,12 @@ function Block({ block, depth, ctx }: { readonly block: PanelBlock; readonly dep
 export function PanelBlocks({ blocks, depth = 0, ctx }: { readonly blocks: unknown; readonly depth?: number; readonly ctx: PanelBlockContext }) {
   const list = listOf(blocks).filter((b): b is PanelBlock => typeof b === "object" && b !== null && typeof (b as { kind?: unknown }).kind === "string")
   if (list.length === 0) return null
+  // A block is kept by its `id` where it has one (it keeps its place when blocks around it come and go), else by its kind and place.
+  const keys = stableKeys(list, (block) => str(block.id), (block, i) => `${block.kind}-${i}`)
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {list.map((block, i) => (
-        <Block key={`${block.kind}-${i}`} block={block} depth={depth} ctx={ctx} />
+        <Block key={keys[i]} block={block} depth={depth} ctx={ctx} />
       ))}
     </div>
   )

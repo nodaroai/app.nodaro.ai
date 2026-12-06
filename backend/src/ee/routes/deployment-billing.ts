@@ -1265,7 +1265,7 @@ export async function deploymentBillingRoutes(app: FastifyInstance): Promise<voi
               unit_amount: amountUsd * 100,
               product_data: {
                 name: `${credits.toLocaleString()} Nodaro credits`,
-                description: "Deployment credit load — credits valid for 12 months",
+                description: "Deployment credit load — credits valid for 90 days",
               },
             },
             quantity: 1,

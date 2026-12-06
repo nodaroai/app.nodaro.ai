@@ -157,7 +157,7 @@ export const BILLING_JWT_ONLY_MSG = "Billing management is only available from a
  * short-circuits before it reads the payer at all and both routes take exactly
  * today's path.
  */
-function selfServePurchaseAllowed(userId: string | undefined): boolean {
+export function selfServePurchaseAllowed(userId: string | undefined): boolean {
   return runtimeSurfaceProfile().billing.selfServe || (userId !== undefined && userId === deploymentPayerId())
 }
 
@@ -542,7 +542,7 @@ export async function billingRoutes(app: FastifyInstance) {
               unit_amount: amountUsd * 100,
               product_data: {
                 name: `${credits.toLocaleString()} Nodaro credits`,
-                description: "Pay-as-you-go credit load — credits valid for 12 months",
+                description: "Pay-as-you-go credit load — credits valid for 90 days",
               },
             },
             quantity: 1,

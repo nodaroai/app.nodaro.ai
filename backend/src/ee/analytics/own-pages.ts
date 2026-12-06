@@ -18,7 +18,7 @@ const OF_THE_APP = `
   _gallery _pricing accessibility admin alerts analytics api app app-reports apps archived-runs audit auth authorize availability billing billing-admin blocks callback checkout-complete cli client-apps
   collections community-reports competitors complaints connected-apps content-restrictions copilot-gaps copyright-complaints credit-anomalies credit-audit deleted developer-apps editor embed executions
   explore free-grants gallery gallery-moderation header-versions hosted-deployments inspiration integrations job jobs join journey-funnel kie-credits library live-usage llm-models locations login mcp members
-  minapps miniapps models motion-price-check my-files new nodaro-motion node-defaults numbers oauth org organizations panels payment-checks people picker-gaps pipeline present pricing projects provider-safety remake-faults reports
+  minapps miniapps models motion-price-check my-files new nodaro-motion node-defaults numbers oauth org organizations panels payment-checks people picker-gaps pipeline present pricing pricing-page projects provider-safety remake-faults reports
   review runs scene3d settings setup shared signup site-analytics sso stuck-pipelines subscriptions templates topics trend-radar trends tutorial-categories tutorials usage users video-director video-remake
   video-route view w weekly workflows workspaces
 `

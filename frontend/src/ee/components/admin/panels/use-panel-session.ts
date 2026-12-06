@@ -5,13 +5,22 @@ import { createPanelSession, type PanelSession, type PanelSnapshot } from "./pan
 /**
  * A panel page's session with its route, for as long as the page shows that
  * route (give the page a `key` per panel: a new route is a new session). A
- * language change re-asks the current view in the new language.
+ * language change re-asks the current view in the new language. A change
+ * still waiting for its pause is sent when the page goes away: on unmount
+ * (another admin page), and on `pagehide` (the tab closed or reloaded), at
+ * once and best effort, as a request that outlives the page (its failure is
+ * told to nobody: the page is gone).
  */
 export function usePanelSession(route: string, lang: PanelLang): PanelSnapshot & { readonly session: PanelSession } {
   const [session] = useState(() => createPanelSession(route, lang))
   useEffect(() => {
     session.start()
-    return () => session.dispose()
+    const leave = () => session.flushOnLeave()
+    window.addEventListener("pagehide", leave)
+    return () => {
+      window.removeEventListener("pagehide", leave)
+      session.dispose()
+    }
   }, [session])
   useEffect(() => {
     session.setLanguage(lang)

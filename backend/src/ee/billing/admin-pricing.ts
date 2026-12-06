@@ -11,7 +11,9 @@
  *   - markups: the markup in force (service-margin.ts `markupInForce`) and the
  *     admin's own rule for a markup setting (`markupSettingError`), saved in
  *     the same app settings Admin → Settings edits;
- *   - offers: the plans and packs checkout sells (plans.ts `readBillingPlans`).
+ *   - offers: the plans and packs checkout sells (plans.ts `readBillingPlans`);
+ *   - the sheet: the admin price sheet's own read (price-sheet-read.ts), the
+ *     one `GET /v1/admin/model-pricing/sheet` answers with.
  *
  * Every save names the admin it is for and passes the admin routes' gate on
  * that account (`isPlatformOperator`); a refusal is a sendable
@@ -29,6 +31,7 @@ import { STATIC_CREDIT_COSTS, getChargedPriceTable } from "./credits.js"
 import { GLOBAL_MARKUP_KEY, SERVICE_MARGIN_KEY, markupInForce, markupSettingError } from "./service-margin.js"
 import { modelPricingUpdateSchema, updateModelPricing } from "./model-pricing-save.js"
 import { readBillingPlans } from "./plans.js"
+import { readPriceSheet, type PriceSheet } from "./price-sheet-read.js"
 
 const MAX_IDS = 1000
 const MAX_CHANGES = 500
@@ -206,4 +209,15 @@ export async function adminPricingOffers(): Promise<ReadonlyArray<Offer>> {
   })
   const packs = read.plans.topUps.flatMap((pack): Offer[] => (pack.price && isUsd(pack.price) ? [{ id: pack.id, kind: "pack", usd: pack.price.amount, credits: pack.credits }] : []))
   return [...plans, ...packs]
+}
+
+/**
+ * `sheet`: the admin price sheet, from the read its admin route answers with
+ * (price-sheet-read.ts), so the plugin and the sheet show one figure. The
+ * database's own message is the thrown error's, for the plugin's log.
+ */
+export async function adminPricingSheet(): Promise<PriceSheet> {
+  const read = await readPriceSheet()
+  if (!read.ok) throw new Error(`tk.adminPricing.sheet: the price list could not be read (${read.message})`)
+  return read.sheet
 }

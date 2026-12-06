@@ -272,7 +272,7 @@ function BalanceSection({
               background="var(--blg-cyan-bg)"
               labelColor={CYAN_TEXT}
               label={t("billing.bucketTopup")}
-              badge={t("nav.validTwelveMonths")}
+              badge={t("nav.validNinetyDays")}
               badgeColor={CYAN_BADGE_TEXT}
               badgeBackground="var(--blg-cyan-chip)"
               amount={topup}

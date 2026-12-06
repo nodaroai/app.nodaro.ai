@@ -38,7 +38,27 @@ export interface PanelTab {
 
 export type PanelTone = "ok" | "loss" | "warn" | "muted" | "info"
 
-export type PanelCell = string | { readonly text: string; readonly sub?: string; readonly tone?: PanelTone; readonly strong?: boolean }
+/**
+ * A table cell: a text, or an input (a select, number or text field whose
+ * value goes into the state under `field.name`, as a fields block's field).
+ * An input cell's `text` is what an older host shows in its place.
+ */
+export type PanelCell =
+  | string
+  | { readonly text: string; readonly sub?: string; readonly tone?: PanelTone; readonly strong?: boolean }
+  | PanelInputCell
+
+/** A table cell holding one field of its row (`PanelCell`). */
+export interface PanelInputCell {
+  readonly kind: "input"
+  readonly field: PanelCellField
+  readonly text: string
+  readonly sub?: string
+  readonly tone?: PanelTone
+}
+
+/** The fields an input cell holds. */
+export type PanelCellField = Extract<PanelField, { readonly kind: (typeof PANEL_CELL_FIELD_KINDS)[number] }>
 
 /** What opening a table row sends: `{ action: "open", view, state: { ...state, ...open.state } }`. */
 export interface PanelRowOpen {
@@ -48,6 +68,8 @@ export interface PanelRowOpen {
 }
 
 export interface PanelTableRow {
+  /** The row's name, unique in its table: the host keeps the row by it when an answer sorts, adds or drops rows. */
+  readonly key?: string
   readonly cells: ReadonlyArray<PanelCell>
   readonly tone?: PanelTone
   readonly open?: PanelRowOpen
@@ -80,14 +102,23 @@ export interface PanelCard {
   readonly tone?: PanelTone
 }
 
-export type PanelBlock =
+/** A block; `id` (unique among the blocks beside it) keeps its place when an answer adds, drops or moves blocks around it. */
+export type PanelBlock = { readonly id?: string } & (
   | { readonly kind: "section"; readonly title?: string; readonly text?: string; readonly blocks: ReadonlyArray<PanelBlock> }
   | { readonly kind: "box"; readonly tone?: PanelTone; readonly selected?: boolean; readonly blocks: ReadonlyArray<PanelBlock> }
   | { readonly kind: "text"; readonly text: string; readonly tone?: PanelTone; readonly strong?: boolean; readonly link?: PanelLink }
   | { readonly kind: "cards"; readonly cards: ReadonlyArray<PanelCard> }
-  | { readonly kind: "table"; readonly caption?: string; readonly columns: ReadonlyArray<string>; readonly rows: ReadonlyArray<PanelTableRow> }
+  | {
+      readonly kind: "table"
+      readonly caption?: string
+      readonly columns: ReadonlyArray<string>
+      /** A long table: shown in a frame that scrolls by itself, its header row kept in sight. */
+      readonly sticky?: boolean
+      readonly rows: ReadonlyArray<PanelTableRow>
+    }
   | { readonly kind: "fields"; readonly fields: ReadonlyArray<PanelField> }
   | { readonly kind: "buttons"; readonly buttons: ReadonlyArray<PanelButton> }
+)
 
 export interface PanelOption {
   readonly value: string
@@ -125,12 +156,22 @@ export type PanelFileField = Extract<PanelField, { kind: "file" }>
 /** The kinds this host renders; any other kind is skipped. */
 export const PANEL_BLOCK_KINDS = ["section", "box", "text", "cards", "table", "fields", "buttons"] as const satisfies ReadonlyArray<PanelBlock["kind"]>
 export const PANEL_FIELD_KINDS = ["select", "number", "text", "checkbox", "radio", "file"] as const satisfies ReadonlyArray<PanelField["kind"]>
+/** The cell kinds this host renders beside text; a cell of any other kind shows its `text`. */
+export const PANEL_CELL_KINDS = ["input"] as const satisfies ReadonlyArray<PanelInputCell["kind"]>
+/** The field kinds an input cell may hold; a cell holding any other shows its `text`. */
+export const PANEL_CELL_FIELD_KINDS = ["select", "number", "text"] as const satisfies ReadonlyArray<PanelField["kind"]>
 
 /** What the host POSTs to a panel's route. */
 export interface PanelPostBody {
   readonly lang: PanelLang
   readonly view: string
   readonly state: Readonly<Record<string, unknown>>
+  /** The field whose change sent this request. */
   readonly changed?: string
+  /**
+   * The fields this change carries: always exactly one, the same as `changed`,
+   * since a change to another field sends the waiting one first, on its own.
+   */
+  readonly changedAll?: ReadonlyArray<string>
   readonly action?: string
 }

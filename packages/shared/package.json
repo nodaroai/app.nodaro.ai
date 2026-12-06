@@ -95,6 +95,11 @@
       "import": "./dist/entries/pipeline.js",
       "require": "./dist/entries/pipeline.cjs"
     },
+    "./pricing-page": {
+      "types": "./dist/entries/pricing-page.d.ts",
+      "import": "./dist/entries/pricing-page.js",
+      "require": "./dist/entries/pricing-page.cjs"
+    },
     "./runtime-config": {
       "types": "./dist/entries/runtime-config.d.ts",
       "import": "./dist/entries/runtime-config.js",

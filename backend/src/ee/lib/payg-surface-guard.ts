@@ -38,6 +38,15 @@ const blockEnabled = (): boolean => {
   return v === "true" || v === "1"
 }
 
+/**
+ * Whether credits held without a subscription are kept off the site's own
+ * tools right now (they still run through the API, the SDK, the CLI and MCP):
+ * what the pricing page states of credit packs.
+ */
+export function paygWebBlockEnabled(): boolean {
+  return blockEnabled()
+}
+
 function exemptUserIds(): Set<string> {
   return new Set(
     (process.env.PAYG_WEB_BLOCK_EXEMPT_USER_IDS ?? "")

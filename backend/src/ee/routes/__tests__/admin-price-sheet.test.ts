@@ -3,8 +3,11 @@
  * the price list's history, a revert of a recorded change, and "follow the
  * seeded price again". Data only: no route refuses a price for what it is.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest"
 import Fastify, { type FastifyInstance } from "fastify"
+import type { PluginPriceSheet, PluginPriceSheetRow } from "@/lib/private-plugins/types.js"
+import type { PriceSheetRow } from "@/ee/billing/price-sheet.js"
+import type { PriceSheet } from "@/ee/billing/price-sheet-read.js"
 
 const ADMIN = "00000000-0000-4000-8000-000000000002"
 const CHANGE = "00000000-0000-4000-8000-0000000000c1"
@@ -130,6 +133,33 @@ describe("GET /v1/admin/model-pricing/sheet", () => {
     expect(res.statusCode).toBe(500)
     expect(res.json().error.code).toBe("internal_error")
     expect(res.body).not.toContain("boom")
+  })
+})
+
+describe("tk.adminPricing.sheet (ee/billing/admin-pricing.ts): the sheet a plugin reads", () => {
+  it("is exactly what the route answers, routed rows and plans included: the two read through one function", async () => {
+    const { adminPricingSheet } = await import("@/ee/billing/admin-pricing.js")
+    h.rows = [
+      { model_identifier: "model:5s:720p", credit_cost: 500, is_enabled: true, category: "video", admin_locked: true },
+      { model_identifier: "other:1080p", credit_cost: 40, is_enabled: false, category: "image" },
+    ]
+    h.routed = { "model:5s:720p": 1000 }
+    h.floors = { "other:1080p": 30 }
+    const route = (await app.inject({ method: "GET", url: "/v1/admin/model-pricing/sheet" })).json().data
+    const sheet = await adminPricingSheet()
+    expect(sheet).toEqual(route)
+    expect(sheet.rows.map((r) => [r.id, r.routed, r.chargedCredits])).toEqual([["model:5s:720p", true, 1100], ["other:1080p", false, 44]])
+  })
+
+  it("throws, never a partial sheet, when the price list cannot be read", async () => {
+    const { adminPricingSheet } = await import("@/ee/billing/admin-pricing.js")
+    h.rowsError = { message: "connection reset" }
+    await expect(adminPricingSheet()).rejects.toThrow(/tk\.adminPricing\.sheet: the price list could not be read \(connection reset\)/)
+  })
+
+  it("is the contract's PluginPriceSheet, field for field (the plugin mirrors that type)", () => {
+    expectTypeOf<PluginPriceSheetRow>().toEqualTypeOf<PriceSheetRow>()
+    expectTypeOf<PluginPriceSheet>().toEqualTypeOf<PriceSheet>()
   })
 })
 

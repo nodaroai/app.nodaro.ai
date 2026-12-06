@@ -114,6 +114,7 @@ const AdminReports = lazy(() => import("@/ee/app/(admin)/admin/reports/page"))
 const AdminGalleryModeration = lazy(() => import("@/ee/app/(admin)/admin/gallery-moderation/page"))
 const AdminCommunityReports = lazy(() => import("@/ee/app/(admin)/admin/community-reports/page"))
 const AdminPricingPage = lazy(() => import("@/ee/app/(admin)/admin/pricing/page"))
+const AdminPricingPageContent = lazy(() => import("@/ee/app/(admin)/admin/pricing-page/page"))
 const AdminSettings = lazy(() => import("@/ee/app/(admin)/admin/settings/page"))
 const AdminApps = lazy(() => import("@/ee/app/(admin)/admin/apps/page"))
 const AdminCreditAudit = lazy(() => import("@/ee/app/(admin)/admin/credit-audit/page"))
@@ -194,6 +195,8 @@ const adminRoutes: RouteObject[] = hasAdmin() ? [
       { path: "gallery-moderation", element: <SuspenseWrapper><AdminGalleryModeration /></SuspenseWrapper> },
       { path: "community-reports", element: <SuspenseWrapper><AdminCommunityReports /></SuspenseWrapper> },
       { path: "pricing", element: <SuspenseWrapper><AdminPricingPage /></SuspenseWrapper> },
+      // The pricing block's content exists only where credits do (its API is under hasCredits()), as does the nav entry.
+      ...(hasCredits() ? [{ path: "pricing-page", element: <SuspenseWrapper><AdminPricingPageContent /></SuspenseWrapper> }] : []),
       { path: "settings", element: <SuspenseWrapper><AdminSettings /></SuspenseWrapper> },
       { path: "miniapps", element: <SuspenseWrapper><AdminApps /></SuspenseWrapper> },
       { path: "minapps", element: <Navigate to="/admin/miniapps" replace /> },

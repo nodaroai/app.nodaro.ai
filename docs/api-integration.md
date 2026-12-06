@@ -2560,7 +2560,7 @@ or loading an arbitrary whole-dollar amount ($5–$1,000) from the Billing
 page; larger loads earn a better per-credit rate — activates the
 pay-as-you-go tier: balance responses report
 `effectiveTier: "payg"`, all models are unlocked, outputs are not
-watermarked, and there is no daily spending cap. Credits are valid for 12 months from purchase.
+watermarked, and there is no daily spending cap. Credits are valid for 90 days from purchase.
 Pay-as-you-go credits are redeemable through the developer surfaces —
 API, SDK, CLI, and MCP; using the web studio requires an active
 subscription. Subscriptions remain available and always include a lower
@@ -5351,7 +5351,16 @@ check. Credits, not currency, are the billing unit the API exposes.
 All three routes use the same bearer-token auth as every other endpoint
 (`ndr_…` / `ndr_app_…` / Supabase JWT).
 
-Top-up credits are **valid for 12 months** from purchase. Subscription
+Top-up credits are **valid for 90 days** from purchase; credits bought
+before this rule keep the 12 months they were sold with. Credits an admin
+grants are top-up credits too, valid for 90 days from the day they are
+added. Credits refunded for a failed result go back to the balance as if
+they had never been spent: a refund is not a new grant and starts no new
+90 days. Credits earned from your published MiniApps are added to the
+top-up balance with no expiry date: they never expire. Spending from the
+top-up balance is counted against the credits that expire soonest, so
+credits about to expire are used before later ones, and earned credits
+last. Subscription
 credits reset to the plan's monthly allocation **every month — on a yearly
 plan too** — and unused subscription credits do not roll over into the next
 month. If a renewal payment fails, the subscription credits left for that period are put on hold; they come back when the renewal is paid. Spending draws
@@ -5362,8 +5371,8 @@ account moves to the free tier with **0** subscription credits, and it keeps
 its top-up credits. Ending a plan adds no free credits — but an account that
 never claimed its one-time free grant can still claim it afterwards. Free
 credits still unspent when the account subscribed are not lost: subscribing
-moves them into its top-up credits, where they stay valid for 12 months like
-any top-up.
+moves them into its top-up credits, valid for 90 days from the day they
+move, like any top-up.
 
 The plans on sale and their prices are public — see
 [§12c](#12c-plans-and-prices-cloud-edition), which also covers
@@ -5725,7 +5734,7 @@ account's runs. The shape, with placeholders for the figures:
 | `freeVideoLimits` | The free plan's video limits: what an account that never paid may generate as video ([Free credits § Video on free credits](./features/free-credits.md#video-on-free-credits)). `{ enabled, maxSeconds }`; `enabled: false` means no limits. `null` on a paid plan, since any payment lifts them. Readable signed out, so a page can lock the same options before sign-in; once signed in, `GET /v1/user/credits` says whether they apply to that account. |
 | `parallelism` | How many nodes of one workflow run at once. |
 | `storageBytes` | Storage for your media, in bytes. |
-| `topUps` | The credit packs, `{ id, credits, price }`, smallest first. Top-up credits are valid for 12 months. `price` is `null` when it cannot be stated right now. |
+| `topUps` | The credit packs, `{ id, credits, price }`, smallest first. Top-up credits are valid for 90 days. `price` is `null` when it cannot be stated right now. |
 | `topUpRange` | `{ min, max, currency }`: any whole amount in this range can be loaded as credits in the app, at the same rate as the packs. |
 | `stripePublishableKey` | The Stripe publishable key for the in-page payment form (Stripe's embedded Checkout), or `null` where the deployment has none, in which case an app sends the person to the Stripe Checkout page. |
 
@@ -5737,6 +5746,88 @@ account's runs. The shape, with placeholders for the figures:
 
 Buying stays in the app (the first-party routes in [§12](#12-credits-cloud-edition)):
 to sell a plan, send the user to the Nodaro app's pricing page.
+
+**The pricing page's data.** `GET /v1/billing/pricing-page` answers everything
+a pricing page draws, for its plans tab and its credits tab, in one call. It is
+public and answers whoever the plans list answers (the same `403
+self_serve_disabled` elsewhere), every caller the same, with
+`Cache-Control: public, max-age=60` and `Vary: Authorization, Accept-Encoding`;
+a parameter sent anyway is ignored. A client that sends `Accept-Encoding: gzip`
+gets the answer gzipped (`Content-Encoding: gzip`; it lists every model, so this
+makes it far smaller). Each network address may ask it 60 times a
+minute (`429` past it); a page asks once. Nodaro Cloud only.
+SDK: `client.billing.pricingPage()`; the
+types are `PricingPage` and its parts (`@nodaro/shared/pricing-page`, also
+exported by `@nodaro/sdk`).
+
+Every figure is read from what charges or grants it, as above: the plans and
+packs are the ones on sale, a model's `credits` is what a run of that request
+is charged (the figure the Run button shows), and each count is the plan's
+monthly credits (or the pack's credits) divided by it, rounded down. What an
+administrator sets (Admin → Pricing page) is only which models the cards list,
+in what order and how each is worded, the models left out of the full table,
+the recommended plan, struck prices with their labels, and the fixed starting
+values. The shape, with placeholders:
+
+```text
+{
+  "contract": 1,
+  "currency": "USD",
+  "recommendedPlanId": "pro" | null,
+  "plans": [
+    { "id": "basic", "name": "Basic", "credits": <credits a month>,
+      "monthly": { "price": <amount>, "priceId": "<id>", "struck": <struck> | null } | null,
+      "yearly":  { "price": <amount a year>, "perMonth": <amount>, "priceId": "<id>",
+                   "struck": <struck> | null, "savesPerYear": <amount> | null } | null,
+      "features": { "watermark": <boolean>, "privateCreations": <boolean>, "allModels": <boolean>,
+                    "videoSecondsLimit": <seconds> | null, "parallelRuns": <n>, "storageBytes": <bytes> } },
+    …
+  ],
+  "freePlan": { "signupCredits": <credits>, "features": { … } } | null,
+  "packs": [ { "id": "topup-10", "price": <amount>, "credits": <credits>, "priceId": "<id>" | null, "struck": <struck> | null }, … ],
+  "customAmount": { "min": <amount>, "max": <amount>, "points": [ { "price": <amount>, "credits": <credits> }, … ] },
+  "cardModels": [ <model> + { "planPlace": "headline" | "shown" | "more", "packPlace": "shown" | "more" }, … ],
+  "tableModels": [ <model>, … ],
+  "startingValues": { "makes": "image" | "video" | "both", "imagesPerMonth": <n>, "videosPerMonth": <n>, "source": "usage" | "admin" },
+  "facts": { "packValidityDays": <days>, "packsNeedPlanForSiteTools": <boolean>, "failedResultRefunded": <boolean> },
+  "generatedAt": "<ISO-8601>"
+}
+
+<model> = { "priceId": "<price id>", "modelId": "<catalog id>",
+            "maker": { "id": "<maker id>", "name": "<name>" } | null, "logoUrl": "<url>" | null,
+            "kind": "video" | "image" | "voice" | "music" | "other",
+            "name": <text>, "note": <text>,
+            "setting": { "seconds": <n> | null, "resolution": "<size>" | null, "quality": "<level>" | null,
+                         "withReference": <boolean>, "withAudio": <boolean>, "isDefault": <boolean> },
+            "unit": { "kind": "result" } | { "kind": "characters" | "seconds" | "minutes", "per": <n> },
+            "credits": <credits per unit>,
+            "perPlan": { "<plan id>": <n>, … }, "perPack": { "<pack id>": <n>, … } }
+
+<struck> = { "price": <amount>, "source": "admin" | "monthly-price", "label": <text> }
+
+<text> = { "default": "…", "byLocale": { "he": "…", … } }
+```
+
+| Field | Meaning |
+|---|---|
+| `plans` | The paid plans on sale, smallest first. `monthly` or `yearly` is `null` while that price cannot be sold: show it as unavailable, never as free. `yearly.savesPerYear` is twelve monthly payments less the yearly price (`null` when yearly billing saves nothing). |
+| `<text>` | A wording: `default` for every page language (`en`, `de`, `es`, `he`, `ja`, `ko`, `pt-BR`), and `byLocale` only for a language worded otherwise (a translation is sent only where it differs). A language's wording is `byLocale[locale] ?? default`; `pricingPageTextIn(text, locale)` (`@nodaro/shared/pricing-page`) reads it. `""` is nothing to show; a model's `name` is never empty (its own name where nobody wrote another). |
+| `struck` | A price to show struck through beside the actual one, only ever higher than it. `source: "admin"` is the price an administrator set, with its `label` (`""` where none); on yearly billing with none set, the plan's monthly price shows struck (`source: "monthly-price"`, no label). |
+| `features` | What the plan includes, each read from the rule that applies it: results carry a `watermark` (free plan only), creations can be kept private (`privateCreations`), no active model is held back from the plan (`allModels`), the longest video it allows (`videoSecondsLimit`, `null` for no limit), generations running at once (`parallelRuns`) and storage (`storageBytes`). `freePlan` carries the same, to compare with. |
+| `packs`, `customAmount` | The packs on sale, and the custom amount: any whole amount from `min` to `max` buys credits on a straight line between `points`, at the first point's rate below it and the last point's rate above it, rounded to the nearest credit — exactly what checkout grants. `pricingPageCustomCredits` (`@nodaro/shared/pricing-page`) computes it. |
+| `cardModels` | The models on the cards, in the administrator's order (a row whose model or request cannot be priced right now, or whose request the page cannot word, is left out). While nothing is saved, a default set of models is listed, each at a real price id the price list can show now. On a plan card the first is the big number (`planPlace: "headline"`), the next four are shown and the rest are under "more"; on a pack card the first four are shown. |
+| `tableModels` | Every model a customer can run today at each request its catalog lists, except the models an administrator left out: no switched-off price, no retired model or old spelling of a price id, no choice the model is not offered right now, and no row that would read the same as another. Grouped by `kind`. |
+| `setting`, `unit` | The request a price is for, as data to word in each language. `isDefault` marks the price of a request that names no setting (its `seconds` and `resolution` are then the defaults the model declares). `unit.kind` other than `result` is a rate: `credits` is the price of each started `per` characters, seconds or minutes, and the counts count those units. Word a count in the unit it is really for: voice per request as voice clips, voice by length as thousands of characters (`pricingPageCharacterThousands`), music as music generations — never minutes of voice or songs, which the platform does not price. |
+| `perPlan`, `perPack` | How many the plan's monthly credits (or the pack's credits) make at `credits`, rounded down; `0` on a plan the model is held back from, and on a pack for a model held back from credits held with no plan. |
+| `startingValues` | Where "What do you make?" starts: `source: "usage"` is the median number of images and videos that customers on an active paid plan (not a trial) generated over the last 30 days, counting only finished generations they started themselves (never an upscale, a depth map or other processing, nor a step inside another run); `source: "admin"` is the administrator's fixed values, used while too few customers can say. How many customers were counted is never part of the answer. |
+| `facts` | `packValidityDays`: credits bought in a pack or as a custom amount stay valid this many days from purchase. `packsNeedPlanForSiteTools`: without a plan, credits from a pack do not run the site's tools (they run through the API, the SDK, the CLI and MCP). `failedResultRefunded`: a generation the model fails gives its credits back; a run whose result the model delivered and that failed only after it (while being stored) is charged, and so is a refusal the provider billed on a job whose product is a language model's answer. A page words it as "A generation the model could not produce gives its credits back". |
+
+| Status | `error.code` | When |
+|---|---|---|
+| `403` | `self_serve_disabled` | As for the plans list. |
+| `503` | `stripe_not_configured` | The deployment takes no card payments. |
+| `503` | `plan_prices_unavailable` | The plan prices could not be read; retry shortly. |
+| `503` | `price_list_unavailable` | The price list could not be read; retry shortly. |
 
 **The signed-in account's plan.** `GET /v1/billing/subscription` (Cloud only)
 answers a signed-in session, a personal API token without a workflow limit, or

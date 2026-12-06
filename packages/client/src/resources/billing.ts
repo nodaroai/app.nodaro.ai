@@ -1,4 +1,5 @@
 import type { FreeVideoLimits } from "@nodaro/shared/free-video-limits"
+import type { PricingPage } from "@nodaro/shared/pricing-page"
 import type { NodaroClientCore } from "../core.js"
 
 /**
@@ -209,6 +210,24 @@ export class BillingResource {
    */
   plans(): Promise<BillingPlansResult> {
     return this.client.request<BillingPlansResult>("GET", "/v1/billing/plans")
+  }
+
+  /**
+   * `GET /v1/billing/pricing-page` → everything a pricing page draws, for its
+   * plans tab and its credits tab: the paid plans (prices, price ids, credits,
+   * struck prices, what each includes), the free plan to compare with, the
+   * credit packs and the custom amount, the models on the cards and in the
+   * full table (each with the credits a run is charged and how many each plan
+   * and pack makes of it), the starting values of "What do you make?" and the
+   * facts the page states ({@link PricingPage}, `@nodaro/shared/pricing-page`).
+   * Public: works with no credential, the same for every caller; cached for a
+   * minute. Nodaro Cloud only — a self-hosted instance answers 404. Throws on
+   * `403 self_serve_disabled` (this deployment does not sell to its users) and
+   * on `503` (`stripe_not_configured`, or prices or the price list briefly
+   * unavailable).
+   */
+  pricingPage(): Promise<PricingPage> {
+    return this.client.request<PricingPage>("GET", "/v1/billing/pricing-page")
   }
 
   /**

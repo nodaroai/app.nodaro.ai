@@ -268,6 +268,7 @@ import { mediaUrlImportRoutes } from "./routes/media-url-import.js"
 import { transcribeRoutes } from "./routes/transcribe.js"
 import { adminCreditsRoutes } from "./ee/routes/admin-credits.js"
 import { adminPriceSheetRoutes } from "./ee/routes/admin-price-sheet.js"
+import { adminPricingPageRoutes } from "./ee/routes/admin-pricing-page.js"
 import { adminJobsRoutes } from "./ee/routes/admin-jobs.js"
 import { adminCastSwapStepsRoutes } from "./ee/routes/admin-cast-swap-steps.js"
 import { adminMotionPriceCheckRoutes } from "./ee/routes/admin-motion-price-check.js"
@@ -279,6 +280,7 @@ import { billingSurfaceRoutes } from "./routes/billing-surface.js"
 import { sunoRoutes } from "./routes/suno.js"
 import { stripeWebhookRoutes } from "./ee/routes/stripe-webhook.js"
 import { billingRoutes } from "./ee/routes/billing.js"
+import { pricingPageRoutes } from "./ee/routes/pricing-page.js"
 import { connectedInstancesRoutes } from "./ee/routes/connected-instances.js"
 import { galleryRoutes } from "./routes/gallery.js"
 import { runtimeSurfaceProfile, surfaceProfileFailedToLoad } from "./lib/surface-profile.js"
@@ -964,6 +966,8 @@ if (hasCredits()) await app.register(imageRouteInternalRoutes)
   if (hasCredits()) await app.register(adminCreditsRoutes)  // CreditsService + TIER_CREDITS
   // The price sheet: price-list history, revert, the admin lock, plan yields.
   if (hasAdmin() && hasCredits()) await app.register(adminPriceSheetRoutes)
+  // Admin → Pricing page: the pricing block's content, its live figures and its history.
+  if (hasAdmin() && hasCredits()) await app.register(adminPricingPageRoutes)
   await app.register(workflowCostRoutes)
   // B2: core billing surface/account routes (all editions — none provider is inert).
   await app.register(billingSurfaceRoutes)
@@ -973,6 +977,8 @@ if (hasCredits()) await app.register(imageRouteInternalRoutes)
   await app.register(sunoRoutes)
   if (hasCredits()) await app.register(stripeWebhookRoutes)
   if (hasCredits()) await app.register(billingRoutes)
+  // The pricing page's data (public): plans, packs, the cards' models and the full table, from what charges.
+  if (hasCredits()) await app.register(pricingPageRoutes)
   // Track A — the billing account's own routes. REGISTRATION IS THE REAL GATE:
   // on any deployment without a `billing.payerAccount` these paths do not
   // exist, so the whole surface (the only place in the product that renders

@@ -9,6 +9,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const h = vi.hoisted(() => ({
   settings: {} as Record<string, unknown>,
   snapshots: [] as Array<{ credits: number; recorded_at: string }>,
+  /** Whether those readings are this environment's (else every environment's). */
+  sameEnvironment: true,
   tasks: [] as Array<{ job_id: string; billed_usd: unknown; env?: string }>,
   statuses: {} as Record<string, string>,
   kept: [] as unknown[],
@@ -39,7 +41,7 @@ vi.mock("@/lib/video-route-ledger.js", async (orig) => ({
 }))
 
 vi.mock("@/lib/app-settings.js", () => ({ getAppSettings: async () => h.settings, invalidateSettingsCache: () => {} }))
-vi.mock("../../routes/admin-kie-credits.js", () => ({ fetchKieCreditSnapshotsSince: async () => h.snapshots }))
+vi.mock("../../routes/admin-kie-credits.js", () => ({ fetchKieCreditReadingsSince: async () => ({ rows: h.snapshots, sameEnvironment: h.sameEnvironment }) }))
 vi.mock("@/lib/video-route-policy-store.js", () => ({
   videoRouteSpendDaysKey: () => "video_route_spend_days:local",
   readSettingsRowValue: async () => h.keptDays,
@@ -120,6 +122,7 @@ beforeEach(() => {
   _resetBalanceAlertsForTests()
   h.settings = {}
   h.snapshots = [{ credits: 800, recorded_at: "x" }]
+  h.sameEnvironment = true
   h.tasks = []
   h.statuses = {}
   h.kept = []
@@ -152,13 +155,25 @@ describe("checkRouteBalances", () => {
     route()
     h.settings = { video_route_policy: policy({ routeBalanceAlertUsd: 50, defaultProviderBalanceAlertCredits: 1000 }) }
     const first = await checkRouteBalances(0)
-    expect(first).toMatchObject({ route: { availableUsd: 12 }, defaultProviderCredits: 800, alerted: ["route", "default"] })
+    expect(first).toMatchObject({ route: { availableUsd: 12 }, defaultProviderCredits: 800, defaultProviderSameEnvironment: true, alerted: ["route", "default"] })
     expect((await checkRouteBalances(60_000)).alerted).toEqual([])
     expect(h.adminAlerts).toEqual(expect.arrayContaining([
       expect.objectContaining({ key: "balance:route", kind: "balance" }),
       expect.objectContaining({ key: "balance:default", kind: "balance" }),
     ]))
+    expect(defaultAlert()?.message).not.toMatch(/another environment/)
   })
+
+  it("says so when the default provider's figure is another environment's reading", async () => {
+    h.sameEnvironment = false
+    h.settings = { video_route_policy: policy({ defaultProviderBalanceAlertCredits: 1000 }) }
+    const out = await checkRouteBalances(0)
+    expect(out).toMatchObject({ defaultProviderCredits: 800, defaultProviderSameEnvironment: false, alerted: ["default"] })
+    expect(defaultAlert()?.message).toMatch(/another environment's balance readings/)
+  })
+
+  /** The default provider's balance alert as kept, if any. */
+  const defaultAlert = () => (h.adminAlerts as Array<{ key: string; message: string }>).find((a) => a.key === "balance:default")
 })
 
 describe("reconcileRouteSpend", () => {

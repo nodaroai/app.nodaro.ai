@@ -1,8 +1,8 @@
 import type { FastifyInstance } from "fastify"
 import { config } from "../../lib/config.js"
-import { supabase } from "../../lib/supabase.js"
 import { requireAdmin } from "../middleware/require-admin.js"
 import { KIE_API_BASE } from "../../providers/kie/client.js"
+import { insertKieCreditSnapshot, kieCreditReadingsBetween, type KieCreditReadings } from "../billing/kie-credit-snapshots.js"
 
 /**
  * Fetch current KIE.ai account credit balance from their API.
@@ -37,19 +37,17 @@ export async function fetchKieCredits(): Promise<number | null> {
 }
 
 /**
- * Record a KIE credit snapshot in the database.
+ * Record a KIE credit snapshot in the database, stamped with this
+ * environment (ee/billing/kie-credit-snapshots.ts).
  * Called by the hourly cron job.
  */
 export async function recordKieCreditSnapshot(): Promise<{ credits: number } | null> {
   const credits = await fetchKieCredits()
   if (credits === null) return null
 
-  const { error } = await supabase
-    .from("kie_credit_snapshots")
-    .insert({ credits })
-
+  const error = await insertKieCreditSnapshot(credits)
   if (error) {
-    console.error("[KIE Credits] Failed to insert snapshot:", error.message)
+    console.error("[KIE Credits] Failed to insert snapshot:", error)
     return null
   }
 
@@ -57,28 +55,23 @@ export async function recordKieCreditSnapshot(): Promise<{ credits: number } | n
 }
 
 /**
- * Fetch snapshots recorded within the last `hoursBack` hours, oldest first.
- * Used by the low-balance runway check (kie-low-balance-alert.ts), which
- * needs a window wide enough to reliably contain a reading ~24h old even if
- * an hourly cron run or two was missed — hence the caller passing 36h rather
- * than exactly 24h.
+ * The readings recorded within the last `hoursBack` hours, oldest first: this
+ * environment's, else every environment's, marked (kie-credit-snapshots.ts
+ * `kieCreditReadingsBetween`). Never throws: a failed read is logged and
+ * answers no readings. Used by the low-balance runway check
+ * (kie-low-balance-alert.ts), which needs a window wide enough to reliably
+ * contain a reading ~24h old even if an hourly cron run or two was missed —
+ * hence the caller passing 36h rather than exactly 24h — and by the video
+ * route's balance check.
  */
-export async function fetchKieCreditSnapshotsSince(
-  hoursBack: number,
-): Promise<{ credits: number; recorded_at: string }[]> {
+export async function fetchKieCreditReadingsSince(hoursBack: number): Promise<KieCreditReadings> {
   const since = new Date(Date.now() - hoursBack * 3_600_000).toISOString()
-  const { data, error } = await supabase
-    .from("kie_credit_snapshots")
-    .select("credits, recorded_at")
-    .gte("recorded_at", since)
-    .order("recorded_at", { ascending: true })
-
-  if (error) {
-    console.error("[KIE Credits] Failed to fetch recent snapshots:", error.message)
-    return []
+  try {
+    return await kieCreditReadingsBetween(since)
+  } catch (err) {
+    console.error("[KIE Credits] Failed to fetch recent snapshots:", err instanceof Error ? err.message : String(err))
+    return { rows: [], sameEnvironment: true }
   }
-
-  return data ?? []
 }
 
 export async function adminKieCreditsRoutes(app: FastifyInstance) {
@@ -94,20 +87,17 @@ export async function adminKieCreditsRoutes(app: FastifyInstance) {
     // Fetch live balance from KIE API
     const currentCredits = await fetchKieCredits()
 
-    // Fetch historical snapshots
+    // Fetch historical snapshots: this environment's, else every environment's, marked.
     const since = new Date(Date.now() - days * 86400_000).toISOString()
-    const { data: snapshots, error } = await supabase
-      .from("kie_credit_snapshots")
-      .select("credits, recorded_at")
-      .gte("recorded_at", since)
-      .order("recorded_at", { ascending: true })
-
-    if (error) {
-      return reply.code(500).send({ error: error.message })
+    let readings: KieCreditReadings
+    try {
+      readings = await kieCreditReadingsBetween(since)
+    } catch (err) {
+      return reply.code(500).send({ error: err instanceof Error ? err.message : String(err) })
     }
 
     // Compute consumption stats from snapshots
-    const history = snapshots ?? []
+    const history = [...readings.rows]
     let totalConsumed = 0
     let peakCredits = 0
     let minCredits = Infinity
@@ -131,6 +121,8 @@ export async function adminKieCreditsRoutes(app: FastifyInstance) {
       configured: !!config.KIE_API_KEY,
       days,
       history,
+      // False: this environment kept no reading in the period, so the history is every environment's.
+      sameEnvironment: readings.sameEnvironment,
       stats: {
         totalConsumed,
         peakCredits,

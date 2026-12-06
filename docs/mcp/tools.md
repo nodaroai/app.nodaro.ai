@@ -2561,7 +2561,7 @@ Returns your current credit balance split by pool (`subscription` vs
 `topup`, with `total = subscription + topup`), plus `tier` and
 `effectiveTier` — `"payg"` means pay-as-you-go: no subscription, but
 purchased credits (all models unlocked, no watermark, no daily cap).
-Top-up credits are valid for 12 months from purchase; subscription
+Top-up credits are valid for 90 days from purchase; subscription
 credits reset to the plan's monthly allocation every month — on a yearly
 plan too, and unused ones do not roll over — and are spent first. If a renewal payment fails, the subscription credits left for that period are put on hold; they come back when the renewal is paid.
 

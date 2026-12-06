@@ -113,6 +113,7 @@ const ADMIN_NAV = [
   ...(hasCredits() ? [{ href: "/admin/video-route", label: "Video Route", icon: Route }] : []),
   { href: "/admin/review", label: "Content Review", labelKey: "adminReview.navLabel" as MessageKey, icon: ShieldAlert },
   { href: "/admin/pricing", label: "Pricing", icon: DollarSign },
+  ...(hasCredits() ? [{ href: "/admin/pricing-page", label: "Pricing page", icon: DollarSign }] : []),
   { href: "/admin/credit-audit", label: "Credit Audit", icon: Scale },
   { href: "/admin/credit-anomalies", label: "Credit Anomalies", icon: AlertTriangle },
   { href: "/admin/picker-gaps", label: "Picker Gaps", icon: Puzzle },

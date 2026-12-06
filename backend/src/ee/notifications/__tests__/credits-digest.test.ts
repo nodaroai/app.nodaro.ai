@@ -204,6 +204,13 @@ describe("buildCreditsDigestMessage", () => {
     expect(json).toContain("balance 2,800 cr ≈ $14.00")
     expect(json).toContain("Tracked per-run cost $5.75 vs balance drop $1.00")
     expect(json).toContain("no balance feed")
+    expect(json).not.toContain("every environment's")
+  })
+
+  it("says so when the readings are every environment's, as this one recorded none that day", () => {
+    const kie = { ...kieSpendFromSnapshots(null, [{ credits: 800, recorded_at: "2026-09-14T22:15:00Z" }]), sameEnvironment: false }
+    const json = JSON.stringify(buildCreditsDigestMessage("2026-09-15", aggregateUsage([], new Map()), new Map(), kie).blocks)
+    expect(json).toContain("from hourly balance readings, every environment's: this one recorded none that day")
   })
 
   it("says so when KIE has no readings, and on a zero-credit day still produces a message", () => {
