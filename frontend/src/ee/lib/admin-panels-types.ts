@@ -32,6 +32,21 @@ export interface PanelView {
   /** Opaque state the host keeps and sends back with every POST (merged with the fields' current values). */
   readonly state?: Readonly<Record<string, unknown>>
   readonly toast?: { readonly tone: "ok" | "error"; readonly text: string }
+  /** Part of the screen opened in a window over the page: present, it is open; absent, closed (by the answer alone). */
+  readonly dialog?: PanelDialog
+}
+
+/**
+ * A window over the page: its title and close button at its head, its blocks (blocks of the view) scrolling
+ * under them, and a footer line that stays in sight. Its close button, Escape and a press on the dimmed page
+ * send `close.action`. With an empty title, close label or close action it is not drawn.
+ */
+export interface PanelDialog {
+  readonly title: string
+  readonly close: { readonly label: string; readonly action: string }
+  readonly blocks: ReadonlyArray<PanelBlock>
+  /** One line at the window's foot, drawn as a `sentence` block's parts are. */
+  readonly footer?: ReadonlyArray<PanelSentencePart>
 }
 
 export interface PanelTab {
@@ -104,6 +119,8 @@ export interface PanelButton {
   readonly label: string
   readonly style?: "primary" | "secondary" | "dashed" | "link"
   readonly status?: { readonly text: string; readonly tone?: PanelTone }
+  /** An outlined button's border and words in this tone ("ok" green, "loss" red, "muted" grey); another style ignores it. */
+  readonly tone?: PanelTone
 }
 
 /** A button in a table row: POSTs `{ lang, view, state: { ...state, ...button.state }, action }`, as a buttons block's button. */
@@ -171,8 +188,11 @@ export interface PanelJump {
 /** A block; `id` (unique among the blocks beside it) keeps its place when an answer adds, drops or moves blocks around it. */
 export type PanelBlock = { readonly id?: string } & (
   | { readonly kind: "section"; readonly title?: string; readonly text?: string; readonly blocks: ReadonlyArray<PanelBlock> }
-  /** `frame`: "grey" a grey ground with no border, "card" a white bordered card (a `selected` or toned box keeps its look). */
-  | { readonly kind: "box"; readonly tone?: PanelTone; readonly selected?: boolean; readonly frame?: "grey" | "card"; readonly blocks: ReadonlyArray<PanelBlock> }
+  /**
+   * `frame`: "grey" a grey ground with no border, "card" a white bordered card (a `selected` or toned box keeps its look);
+   * "stripe" a toned box (an alert) with a thick stripe of its tone along its start side.
+   */
+  | { readonly kind: "box"; readonly tone?: PanelTone; readonly selected?: boolean; readonly frame?: "grey" | "card" | "stripe"; readonly blocks: ReadonlyArray<PanelBlock> }
   | { readonly kind: "text"; readonly text: string; readonly tone?: PanelTone; readonly strong?: boolean; readonly link?: PanelLink }
   | { readonly kind: "cards"; readonly cards: ReadonlyArray<PanelCard> }
   | {
@@ -185,12 +205,14 @@ export type PanelBlock = { readonly id?: string } & (
       readonly columnWidths?: ReadonlyArray<"sm" | "md" | "lg" | null>
       /** A long table: shown in a frame that scrolls by itself, its header row kept in sight. */
       readonly sticky?: boolean
+      /** "none": no frame of its own, its header strip and rows straight on the card around it. */
+      readonly frame?: "none"
       readonly rows: ReadonlyArray<PanelTableRow>
     }
   | { readonly kind: "fields"; readonly fields: ReadonlyArray<PanelField> }
   | { readonly kind: "buttons"; readonly buttons: ReadonlyArray<PanelButton> }
-  /** Cards side by side, one under another on a narrow screen. */
-  | { readonly kind: "detail-cards"; readonly cards: ReadonlyArray<PanelDetailCard> }
+  /** Cards side by side, one under another on a narrow screen; `compact`: small cards, a status as toned words. */
+  | { readonly kind: "detail-cards"; readonly cards: ReadonlyArray<PanelDetailCard>; readonly compact?: boolean }
   /**
    * One line of words, fields, buttons, chips and links; framed ("border", "grey") or not; `spread`: the first
    * part at its start, the rest at its end; `flow` "text": its parts flow as running text.
@@ -239,6 +261,8 @@ export type PanelField =
       readonly suffix?: string
       readonly placeholder?: string
       readonly labelHidden?: boolean
+      /** The box's width. */
+      readonly width?: "sm" | "md" | "lg"
     }
   | {
       readonly kind: "text"

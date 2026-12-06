@@ -239,9 +239,41 @@ export function shownValueOf(field: PanelField): FieldValue {
   }
 }
 
+/** A view's window as the host draws it: its footer's parts as given (drawn as a sentence's are). */
+export interface DrawnDialog {
+  readonly title: string
+  readonly close: { readonly label: string; readonly action: string }
+  readonly blocks: readonly unknown[]
+  readonly footer: readonly unknown[]
+}
+
+/** A string with something to show: not only spaces. */
+const visibleText = (value: unknown): string | undefined => (typeof value === "string" && value.trim() !== "" ? value : undefined)
+
+/** A view's window, when it gives one the host can draw (a title, a close label and action, none of them only spaces); else null. */
+export function dialogOf(view: PanelView): DrawnDialog | null {
+  const dialog: unknown = view.dialog
+  if (!isRecord(dialog) || visibleText(dialog.title) === undefined || !isRecord(dialog.close)) return null
+  const label = visibleText(dialog.close.label)
+  const action = str(dialog.close.action)
+  if (label === undefined || action === undefined) return null
+  return { title: dialog.title as string, close: { label, action }, blocks: listOf(dialog.blocks), footer: listOf(dialog.footer) }
+}
+
+/**
+ * Every block of a view the host draws: the page's, then its window's and the
+ * window's footer line (as a `sentence`). Their fields are the view's fields.
+ */
+export function viewBlocksOf(view: PanelView): readonly unknown[] {
+  const page = listOf(view.blocks)
+  const dialog = dialogOf(view)
+  if (!dialog) return page
+  return [...page, ...dialog.blocks, { kind: "sentence", parts: dialog.footer }]
+}
+
 /** The values a view's fields show when it arrives. */
 export function valuesOf(view: PanelView): FieldValues {
-  return Object.fromEntries(fieldsOf(view.blocks).map((field) => [field.name, shownValueOf(field)]))
+  return Object.fromEntries(fieldsOf(viewBlocksOf(view)).map((field) => [field.name, shownValueOf(field)]))
 }
 
 /** A shown value as the field's own type: what the state sends. */
@@ -263,7 +295,7 @@ function sentValueOf(field: PanelField, shown: FieldValue | undefined): unknown 
  * (null while none is picked).
  */
 export function postedState(view: PanelView, values: FieldValues): Readonly<Record<string, unknown>> {
-  const all = fieldsOf(view.blocks)
+  const all = fieldsOf(viewBlocksOf(view))
   const own = isRecord(view.state) ? view.state : {}
   // A file's name goes under its key only where no field has it; a key of the view's state of that name is the name's own.
   const taken = new Set(all.map((field) => field.name))

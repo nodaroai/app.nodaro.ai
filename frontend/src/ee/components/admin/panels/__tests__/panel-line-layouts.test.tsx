@@ -166,9 +166,10 @@ describe("a part at the line's end, and width hints", () => {
     // The two labels have one width, so the fields after them start at one place.
     expect(screen.getByText("מדף ראשון").className).toContain("w-40")
     expect(screen.getByText("אם הוא מלא").className).toContain("w-40")
-    expect(screen.getByRole("combobox", { name: "מדף ראשון" }).className).toContain("w-56")
+    // A select's width is its least width (a longer option widens it); a text field's its width.
+    expect(screen.getByRole("combobox", { name: "מדף ראשון" }).className).toContain("min-w-[200px]")
     expect(screen.getByRole("textbox", { name: "אם הוא מלא" }).className).toContain("w-56")
-    expect(screen.getByRole("combobox", { name: "מיון" }).className).toContain("w-80")
+    expect(screen.getByRole("combobox", { name: "מיון" }).className).toContain("min-w-[260px]")
   })
 })
 

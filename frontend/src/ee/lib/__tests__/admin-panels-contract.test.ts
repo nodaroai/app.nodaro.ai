@@ -60,7 +60,7 @@ describe("the panel contract mirror", () => {
     const POST_BODY_ONLY = ["changed", "changedAll", "lang"]
     expect([...backend].filter((m) => !mirror.has(m)).sort()).toEqual([])
     expect([...mirror].filter((m) => !backend.has(m)).sort()).toEqual(POST_BODY_ONLY)
-    for (const member of ["labelHidden", "nameField", "wide", "boxed", "chip", "chipUnder", "aside", "selected", "captionHidden", "frame", "spread", "back", "hideLanguage", "to", "items", "status", "button", "field", "group", "flow", "end", "width", "columnWidths", "subLines", "link", "columns"]) {
+    for (const member of ["labelHidden", "nameField", "wide", "boxed", "chip", "chipUnder", "aside", "selected", "captionHidden", "frame", "spread", "back", "hideLanguage", "to", "items", "status", "button", "field", "group", "flow", "end", "width", "columnWidths", "subLines", "link", "columns", "dialog", "close", "footer"]) {
       expect(backend, member).toContain(member)
     }
   })
@@ -75,6 +75,15 @@ describe("the panel contract mirror", () => {
     const backend = contractLines(TYPES, "PanelView")
     expect(backend.length).toBeGreaterThan(100)
     expect(contractLines(MIRROR, "PanelView")).toEqual(backend)
+  })
+
+  it("compares the words each union takes, the newest ones too (a box's stripe, a table's none, a muted tone)", () => {
+    const words = contractLines(TYPES, "PanelView").join("\n")
+    for (const word of ['"stripe"', '"none"', '"muted"', '"grey"', '"card"', '"link"']) expect(words, word).toContain(word)
+    // A word dropped from one side of a union is a difference the shape test sees.
+    const withoutStripe = MIRROR.replace('"grey" | "card" | "stripe"', '"grey" | "card"')
+    expect(withoutStripe).not.toBe(MIRROR)
+    expect(contractLines(withoutStripe, "PanelView")).not.toEqual(contractLines(TYPES, "PanelView"))
   })
 
   it("marks every member of a view readonly, and every list a readonly one, on both sides", () => {

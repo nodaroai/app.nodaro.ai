@@ -8,7 +8,7 @@ import { NumberControl, SelectControl, TextControl } from "./panel-controls"
 import { FileField } from "./panel-fields"
 import { PanelLinkText } from "./panel-link"
 import { listOf, sentencePartOf, stableKeys, type LinePart, type SentencePart } from "./panel-values"
-import { CHIP, FIELD_WIDTH, FOCUS_RING, LABEL_TEXT, LINE_LABEL_WIDTH, TONE_CHIP, TONE_TEXT, widthOf } from "./panel-style"
+import { CHECK_ACCENT, CHIP, FIELD_WIDTH, FOCUS_RING, LABEL_TEXT, LINE_LABEL_WIDTH, NUMBER_WIDTH, SELECT_WIDTH, TALL_INPUT, TONE_CHIP, TONE_TEXT, widthOf } from "./panel-style"
 
 /**
  * One line of a panel (`sentence`): words, fields, buttons, chips and links,
@@ -29,7 +29,7 @@ function LineField({ field, ctx }: { readonly field: PanelLineField; readonly ct
   if (field.kind === "checkbox") {
     return (
       <span className="flex min-h-11 items-center gap-2">
-        <Checkbox id={id} className={cn("size-5", FOCUS_RING)} checked={value === true} onCheckedChange={(checked) => ctx.onField(field.name, checked === true)} />
+        <Checkbox id={id} className={cn("size-5", CHECK_ACCENT, FOCUS_RING)} checked={value === true} onCheckedChange={(checked) => ctx.onField(field.name, checked === true)} />
         <label htmlFor={id} className={cn(LABEL_TEXT, "flex min-h-11 cursor-pointer items-center")}>
           {field.label}
         </label>
@@ -40,12 +40,14 @@ function LineField({ field, ctx }: { readonly field: PanelLineField; readonly ct
   const control = { value, onChange: ctx.onField, ariaLabel: field.label }
   if (field.kind === "select") {
     const width = widthOf(field.width)
-    return <SelectControl {...control} field={field} className={width ? FIELD_WIDTH[width] : "min-w-32"} />
+    return <SelectControl {...control} field={field} className={width ? SELECT_WIDTH[width] : "min-w-24 max-w-full"} />
   }
   if (field.kind === "number") {
+    const width = widthOf(field.width)
+    // Never wider than its line: the box gives way, its suffix beside it.
     return (
-      <span className="flex items-center gap-1.5">
-        <NumberControl {...control} field={field} className="w-[72px]" />
+      <span className="flex min-w-0 max-w-full items-center gap-1.5">
+        <NumberControl {...control} field={field} className={cn(width ? NUMBER_WIDTH[width] : "w-24", "min-w-0", TALL_INPUT)} />
       </span>
     )
   }
@@ -53,7 +55,7 @@ function LineField({ field, ctx }: { readonly field: PanelLineField; readonly ct
   const width = widthOf(field.width)
   return (
     <span className={cn(wide && "flex min-w-[220px] flex-[1_1_220px]")}>
-      <TextControl {...control} field={field} className={wide ? "w-full" : width ? FIELD_WIDTH[width] : "w-48"} />
+      <TextControl {...control} field={field} className={cn(wide ? "w-full" : width ? FIELD_WIDTH[width] : "w-48", TALL_INPUT)} />
     </span>
   )
 }
@@ -120,6 +122,37 @@ function RowPart({ part, ctx }: { readonly part: SentencePart; readonly ctx: Pan
   )
 }
 
+/** A field words before it can name (not one at the line's end, nor a wide text field, which takes the rest of its line). */
+const bindable = (part: SentencePart | undefined): boolean =>
+  part?.kind === "field" && part.end !== true && !(part.field.kind === "text" && part.field.wide === true)
+
+/** Words that name the field right after them. */
+const namesNextField = (part: SentencePart, next: SentencePart | undefined): boolean => part.kind === "words" && bindable(next)
+
+/**
+ * Parts of a line side by side, words kept with the field they name: the two
+ * are one item of the line (`data-bound`), moving to the next line together, so
+ * a label never ends one line while its field starts the next.
+ *
+ * A field such words can name is always in its own wrapper, keyed by the field
+ * (a box with no layout of its own while no words name it): so an answer that
+ * adds or drops the words before it keeps the field the same element, the
+ * focus and what is being typed in it.
+ */
+function RowParts({ parts, keys, ctx }: { readonly parts: readonly SentencePart[]; readonly keys: readonly string[]; readonly ctx: PanelBlockContext }): ReactNode {
+  return parts.map((part, i) => {
+    if (namesNextField(part, parts[i + 1])) return null
+    if (!bindable(part)) return <RowPart key={keys[i]} part={part} ctx={ctx} />
+    const words = i > 0 && namesNextField(parts[i - 1]!, part) ? parts[i - 1]! : undefined
+    return (
+      <span key={keys[i]} data-bound={words ? "" : undefined} className={words ? "flex min-w-0 max-w-full flex-wrap items-center gap-x-2.5 gap-y-2" : "contents"}>
+        {words && <RowPart key="words" part={words} ctx={ctx} />}
+        <RowPart key="field" part={part} ctx={ctx} />
+      </span>
+    )
+  })
+}
+
 const FRAME: Readonly<Record<"border" | "grey", string>> = {
   border: "rounded-[10px] border border-[#E3E6EB] bg-white px-4 py-3 dark:border-zinc-800 dark:bg-zinc-900",
   grey: "rounded-[10px] bg-[#F4F5F7] px-4 py-3.5 dark:bg-zinc-800/60",
@@ -151,18 +184,14 @@ export function SentenceBlock({ block, ctx }: { readonly block: Extract<PanelBlo
   // A field keeps its element by its name (two of one name keep one each); any other part by its place.
   const keys = stableKeys(parts, (part) => (part.kind === "field" ? part.field.name : undefined), (part, i) => `${part.kind}-${i}`)
   const firstEnd = block.spread === true && parts.length > 1 ? 1 : parts.findIndex((part) => part.end === true)
+  const start = firstEnd >= 0 ? firstEnd : parts.length
   return (
     <div className={cn("flex flex-wrap items-center gap-x-2.5 gap-y-2 text-[15px] leading-relaxed", frame)}>
-      {parts.map((part, i) =>
-        i === firstEnd ? (
-          <span key={keys[i]} data-end="" className="ms-auto flex flex-wrap items-center gap-x-2.5 gap-y-2">
-            {parts.slice(i).map((rest, j) => (
-              <RowPart key={keys[i + j]} part={rest} ctx={ctx} />
-            ))}
-          </span>
-        ) : firstEnd >= 0 && i > firstEnd ? null : (
-          <RowPart key={keys[i]} part={part} ctx={ctx} />
-        ),
+      <RowParts parts={parts.slice(0, start)} keys={keys.slice(0, start)} ctx={ctx} />
+      {firstEnd >= 0 && (
+        <span key={keys[firstEnd]} data-end="" className="ms-auto flex flex-wrap items-center gap-x-2.5 gap-y-2">
+          <RowParts parts={parts.slice(firstEnd)} keys={keys.slice(firstEnd)} ctx={ctx} />
+        </span>
       )}
     </div>
   )

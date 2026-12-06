@@ -6,7 +6,23 @@ import type { PanelField } from "@/ee/lib/admin-panels-types"
 import { NumberControl, optionsOf, SelectControl, TextControl } from "./panel-controls"
 import { acceptsFile, maxBytesOf, readFileText, sentBytesOf } from "./panel-file"
 import { isFileValue, textOf, type FieldValue, type PanelFileValue } from "./panel-values"
-import { CHIP, CONTROL, FIELD_WIDTH, FOCUS_RING, LABEL_TEXT as LABEL, MUTED_TEXT, TONE_CHIP, toneOf, widthOf, type PanelChrome } from "./panel-style"
+import {
+  CHECK_ACCENT,
+  CHIP,
+  CONTROL,
+  FIELD_WIDTH,
+  FOCUS_RING,
+  LABEL_TEXT as LABEL,
+  MUTED_TEXT,
+  NUMBER_WIDTH,
+  RADIO_ACCENT,
+  SELECT_WIDTH,
+  TALL_INPUT,
+  TONE_CHIP,
+  toneOf,
+  widthOf,
+  type PanelChrome,
+} from "./panel-style"
 
 export interface PanelFieldProps {
   readonly field: PanelField
@@ -80,17 +96,18 @@ function ChoiceField({ field, value, onChange }: PanelFieldProps & { field: Extr
 
 function SelectField({ field, value, onChange }: PanelFieldProps & { field: Extract<PanelField, { kind: "select" }> }) {
   const width = widthOf(field.width)
-  return <LabelledControl field={field}>{(id) => <SelectControl id={id} field={field} value={value} onChange={onChange} className={width ? FIELD_WIDTH[width] : "min-w-48"} />}</LabelledControl>
+  return <LabelledControl field={field}>{(id) => <SelectControl id={id} field={field} value={value} onChange={onChange} className={width ? SELECT_WIDTH[width] : "min-w-48"} />}</LabelledControl>
 }
 
 function NumberField({ field, value, onChange }: PanelFieldProps & { field: Extract<PanelField, { kind: "number" }> }) {
-  return <LabelledControl field={field}>{(id) => <NumberControl id={id} field={field} value={value} onChange={onChange} className="w-32" />}</LabelledControl>
+  const width = widthOf(field.width)
+  return <LabelledControl field={field}>{(id) => <NumberControl id={id} field={field} value={value} onChange={onChange} className={width ? NUMBER_WIDTH[width] : "w-32"} />}</LabelledControl>
 }
 
 function TextField({ field, value, onChange }: PanelFieldProps & { field: Extract<PanelField, { kind: "text" }> }) {
   return (
     <LabelledControl field={field} grow={field.wide === true}>
-      {(id) => <TextControl id={id} field={field} value={value} onChange={onChange} className={field.wide === true ? "min-w-0 flex-1" : FIELD_WIDTH[widthOf(field.width) ?? "md"]} />}
+      {(id) => <TextControl id={id} field={field} value={value} onChange={onChange} className={field.wide === true ? cn("min-w-0 flex-1", TALL_INPUT) : FIELD_WIDTH[widthOf(field.width) ?? "md"]} />}
     </LabelledControl>
   )
 }
@@ -105,7 +122,7 @@ function CheckboxField({ field, value, onChange }: PanelFieldProps & { field: Ex
       <div className="flex items-start gap-3 rounded-[10px] border border-[#E3E6EB] px-4 py-3 dark:border-zinc-800">
         <Checkbox
           id={id}
-          className={cn("mt-1 size-5", FOCUS_RING)}
+          className={cn("mt-1 size-5", CHECK_ACCENT, FOCUS_RING)}
           checked={value === true}
           aria-describedby={hasNote ? noteId : undefined}
           onCheckedChange={(checked) => onChange(field.name, checked === true)}
@@ -127,7 +144,7 @@ function CheckboxField({ field, value, onChange }: PanelFieldProps & { field: Ex
     <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1">
       <Checkbox
         id={id}
-        className={cn("size-5", FOCUS_RING)}
+        className={cn("size-5", CHECK_ACCENT, FOCUS_RING)}
         checked={value === true}
         aria-describedby={hasNote ? noteId : undefined}
         onCheckedChange={(checked) => onChange(field.name, checked === true)}
@@ -166,7 +183,7 @@ function RadioField({ field, value, onChange, dir }: PanelFieldProps & { field: 
                 isSelected ? "border-2 border-[#1F4FB8] bg-[#F5F8FF] dark:border-blue-400 dark:bg-blue-950/40" : "border border-[#C9CED6] dark:border-zinc-700",
               )}
             >
-              <RadioGroupItem id={itemId} value={option.value} className={cn("mt-1 size-[18px]", FOCUS_RING)} />
+              <RadioGroupItem id={itemId} value={option.value} className={cn("mt-1 size-[18px]", RADIO_ACCENT, FOCUS_RING)} />
               <span className="flex flex-col gap-1">
                 <span className="flex flex-wrap items-center gap-2">
                   <span className="text-base font-medium">{option.label}</span>
@@ -243,7 +260,7 @@ export function FileField({ field, value, onFile, chrome, inLine = false }: Pick
       aria-describedby={described}
       aria-invalid={problem ? true : undefined}
       onChange={(e) => void pick(e)}
-      className={cn(CONTROL, FOCUS_RING, "min-w-0 max-w-full py-2 text-[15px] file:me-3 file:rounded-md file:border-0 file:bg-[#E8EEFB] file:px-3 file:py-1 file:text-[#1A44A3]")}
+      className={cn(CONTROL, FOCUS_RING, "min-w-0 max-w-full border-dashed border-[#8A909C] py-2 text-[15px] file:me-3 file:rounded-md file:border-0 file:bg-[#E8EEFB] file:px-3 file:py-1 file:text-[#1A44A3]")}
     />
   )
   if (inLine) {

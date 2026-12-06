@@ -4,7 +4,8 @@ import { cn } from "@/lib/utils"
 import { panelTitleOf } from "@/ee/lib/admin-panels-api"
 import type { AdminPanelEntry, PanelLang } from "@/ee/lib/admin-panels-types"
 import { PanelBlocks, type PanelAnchors, type PanelBlockContext } from "./panel-blocks"
-import { jumpTargetsOf, tabsOf } from "./panel-values"
+import { PanelDialog } from "./panel-dialog"
+import { dialogOf, jumpTargetsOf, tabsOf } from "./panel-values"
 import { FOCUS_RING, MUTED_TEXT, PANEL_CHROME } from "./panel-style"
 import { usePanelSession } from "./use-panel-session"
 
@@ -56,6 +57,8 @@ export function PanelFrame(props: {
   readonly dir: "rtl" | "ltr"
   /** The page's heading; none while the panel is not known yet. */
   readonly title?: string
+  /** The heading's id: where the focus goes when a window closes and what opened it is gone. */
+  readonly titleId?: string
   readonly subtitle?: string
   readonly busy?: boolean
   /** A link back above the title ("Back to all items"): pressed, it sends its action. */
@@ -89,11 +92,16 @@ export function PanelFrame(props: {
               {props.back.label}
             </button>
           )}
-          {props.title && <h1 className="text-[28px] font-bold leading-tight">{props.title}</h1>}
+          {props.title && (
+            <h1 id={props.titleId} tabIndex={props.titleId ? -1 : undefined} className="text-[28px] font-bold leading-tight outline-none">
+              {props.title}
+            </h1>
+          )}
           {props.subtitle && <p className={cn("text-base", MUTED_TEXT)}>{props.subtitle}</p>}
         </div>
         <div className="flex items-center gap-3">
-          <span role="status" className={cn("flex items-center", MUTED_TEXT)}>
+          {/* aria-live named outright: a screen reader still hears it while a window hides the page (Radix keeps live regions in reach). */}
+          <span role="status" aria-live="polite" className={cn("flex items-center", MUTED_TEXT)}>
             {props.busy && (
               <>
                 <Loader2 aria-hidden="true" className="size-5 animate-spin" />
@@ -115,7 +123,13 @@ export function PanelPage({ panel, lang, onLanguage }: { readonly panel: AdminPa
   const chrome = PANEL_CHROME[lang]
   const tabsId = useId()
   const anchorPrefix = useId()
+  const dialogAnchorPrefix = useId()
+  const titleId = useId()
+  const contentId = useId()
   const anchors = useMemo(() => anchorsOf(view?.blocks, anchorPrefix), [view, anchorPrefix])
+  const dialog = useMemo(() => (view ? dialogOf(view) : null), [view])
+  // A window's links go to its own blocks: the page behind it is out of reach while it is open.
+  const dialogAnchors = useMemo(() => anchorsOf(dialog?.blocks, dialogAnchorPrefix), [dialog, dialogAnchorPrefix])
   const dir = view ? (view.dir === "rtl" ? "rtl" : "ltr") : lang === "he" ? "rtl" : "ltr"
 
   if (!view) {
@@ -163,6 +177,7 @@ export function PanelPage({ panel, lang, onLanguage }: { readonly panel: AdminPa
       lang={lang}
       dir={dir}
       title={view.title}
+      titleId={titleId}
       subtitle={typeof view.subtitle === "string" ? view.subtitle : undefined}
       busy={busy}
       back={back}
@@ -192,13 +207,16 @@ export function PanelPage({ panel, lang, onLanguage }: { readonly panel: AdminPa
         </div>
       )}
       <div
+        id={contentId}
+        tabIndex={-1}
         role={tabs.length > 0 ? "tabpanel" : undefined}
         aria-labelledby={tabs.length > 0 && selected >= 0 ? `${tabsId}-${selected}` : undefined}
         aria-busy={busy}
-        className="flex min-w-0 flex-col gap-5"
+        className="flex min-w-0 flex-col gap-5 outline-none"
       >
         <PanelBlocks blocks={view.blocks} ctx={ctx} />
       </div>
+      {dialog && <PanelDialog dialog={dialog} ctx={{ ...ctx, anchors: dialogAnchors }} lang={lang} returnFocusTo={[titleId, contentId]} />}
     </PanelFrame>
   )
 }

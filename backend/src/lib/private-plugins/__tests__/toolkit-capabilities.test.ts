@@ -215,6 +215,12 @@ describe("tk.capabilities", () => {
       "panelCellSubLines",
       "panelLineLinks",
       "panelColumns",
+      "panelDialogs",
+      "panelButtonTones",
+      "panelNumberWidths",
+      "panelStripeBoxes",
+      "panelTableFrames",
+      "panelCompactCards",
     ] as const
     for (const flag of flags) {
       expect(caps?.[flag], flag).toBe(true)

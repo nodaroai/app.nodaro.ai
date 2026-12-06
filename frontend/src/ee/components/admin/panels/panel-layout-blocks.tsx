@@ -29,7 +29,7 @@ const isDetailCard = (value: unknown): value is PanelDetailCard => isRecord(valu
  * `strong`. Framed thick in blue where `selected`, which a screen reader
  * hears as `selectedText` (and `aria-current`), not by the frame's colour.
  */
-function DetailCard({ card, depth, selectedText }: { readonly card: PanelDetailCard; readonly depth: number; readonly selectedText: string }) {
+function DetailCard({ card, depth, selectedText, compact }: { readonly card: PanelDetailCard; readonly depth: number; readonly selectedText: string; readonly compact: boolean }) {
   const id = useId()
   const title = str(card.title)
   const status = isRecord(card.status) && str(card.status.text) ? card.status : null
@@ -43,27 +43,28 @@ function DetailCard({ card, depth, selectedText }: { readonly card: PanelDetailC
       aria-current={selected ? "true" : undefined}
       data-selected={selected || undefined}
       className={cn(
-        "flex min-w-0 flex-col gap-3.5 px-6 py-5",
+        compact ? "flex min-w-0 flex-col gap-1 px-3.5 py-3" : "flex min-w-0 flex-col gap-3.5 px-6 py-5",
         selected ? "rounded-xl border-2 border-[#1F4FB8] bg-[#F5F8FF] dark:border-blue-400 dark:bg-blue-950/40" : SECTION_SURFACE,
       )}
     >
       {selected && <span className="sr-only">{selectedText}</span>}
       {(title || status) && (
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className={cn("flex flex-wrap items-center justify-between", compact ? "gap-2" : "gap-3")}>
           {title && (
-            <PanelHeading id={id} depth={depth} className="text-xl">
+            <PanelHeading id={id} depth={depth} className={compact ? "text-base font-medium" : "text-xl"}>
               {title}
             </PanelHeading>
           )}
           {status && (
-            <span data-tone={tone} className={cn(CHIP, TONE_CHIP[tone])}>
+            // A compact card's status is small toned words; any other's a chip.
+            <span data-tone={tone} className={compact ? cn("text-xs", TONE_TEXT[tone]) : cn(CHIP, TONE_CHIP[tone])}>
               {status.text}
             </span>
           )}
         </div>
       )}
       {items.length > 0 && (
-        <dl className="m-0 grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2.5 text-[15px]">
+        <dl className={cn("m-0 grid grid-cols-[minmax(0,1fr)_auto] text-[15px]", compact ? "gap-x-3 gap-y-1.5" : "gap-x-4 gap-y-2.5")}>
           {items.map((item, i) => {
             const itemTone = toneOf(item.tone)
             return (
@@ -85,10 +86,11 @@ function DetailCard({ card, depth, selectedText }: { readonly card: PanelDetailC
 export function DetailCardsBlock({ block, depth, selectedText }: { readonly block: Extract<PanelBlock, { kind: "detail-cards" }>; readonly depth: number; readonly selectedText: string }) {
   const cards = listOf(block.cards).filter(isDetailCard)
   if (cards.length === 0) return null
+  const compact = block.compact === true
   return (
-    <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))]">
+    <div className={cn("grid [grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))]", compact ? "gap-3" : "gap-4")}>
       {cards.map((card, i) => (
-        <DetailCard key={`${card.title}-${i}`} card={card} depth={depth} selectedText={selectedText} />
+        <DetailCard key={`${card.title}-${i}`} card={card} depth={depth} selectedText={selectedText} compact={compact} />
       ))}
     </div>
   )

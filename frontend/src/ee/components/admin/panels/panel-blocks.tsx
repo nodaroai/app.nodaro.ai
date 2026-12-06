@@ -9,7 +9,7 @@ import { SentenceBlock } from "./panel-line"
 import { PanelLinkText, splitAtLink } from "./panel-link"
 import { TableBlock } from "./panel-table"
 import { listOf, stableKeys, str, type FieldValue, type FieldValues, type PanelFileValue } from "./panel-values"
-import { FOCUS_RING, MUTED_TEXT, SECTION_SURFACE, TONE_SURFACE, TONE_TEXT, toneOf, type PanelChrome } from "./panel-style"
+import { FOCUS_RING, MUTED_TEXT, SECTION_SURFACE, TONE_STRIPE, TONE_SURFACE, TONE_TEXT, toneOf, type PanelChrome } from "./panel-style"
 
 /** Where a `jumps` link goes: the element id each jumped-to block is drawn under. */
 export interface PanelAnchors {
@@ -62,17 +62,20 @@ function BoxBlock({ block, depth, ctx }: { readonly block: Extract<PanelBlock, {
   const tone = toneOf(block.tone)
   const selected = block.selected === true
   const frame = block.frame === "grey" || block.frame === "card" ? block.frame : undefined
+  // An alert: a toned box with a stripe along its start side (a stripe with no tone is no frame).
+  const stripe = block.frame === "stripe" && tone !== undefined && !selected
   return (
     <div
       data-tone={tone}
       data-selected={selected || undefined}
-      data-frame={frame}
+      data-frame={stripe ? "stripe" : frame}
       className={cn(
         "flex min-w-0 flex-col gap-3 rounded-[10px] px-4 py-3.5",
+        stripe && "gap-2 py-3",
         selected
           ? "border-2 border-[#1F4FB8] bg-[#F5F8FF] dark:border-blue-400 dark:bg-blue-950/40"
           : tone
-            ? TONE_SURFACE[tone]
+            ? (stripe ? TONE_STRIPE : TONE_SURFACE)[tone]
             : frame
               ? BOX_FRAME[frame]
               : "border border-[#E3E6EB] dark:border-zinc-800",

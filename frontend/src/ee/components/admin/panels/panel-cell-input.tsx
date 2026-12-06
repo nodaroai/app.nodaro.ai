@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils"
 import type { PanelInputCell } from "@/ee/lib/admin-panels-types"
 import { NumberControl, SelectControl, TextControl } from "./panel-controls"
 import { listOf, str, type FieldValue } from "./panel-values"
-import { MUTED_TEXT, TONE_TEXT, toneOf } from "./panel-style"
+import { MUTED_TEXT, NUMBER_WIDTH, TONE_TEXT, toneOf, widthOf } from "./panel-style"
 
 export interface PanelInputCellProps {
   readonly cell: PanelInputCell
@@ -35,13 +35,14 @@ export function PanelInputCellContent({ cell, value, column, rowName, onChange }
   const describedBy = [sub ? subId : null, ...subLines.map((_, i) => `${subId}-${i}`)].filter(Boolean).join(" ") || undefined
   const control = { value, onChange, ariaLabel: name, describedBy }
   const tone = toneOf(cell.tone)
+  const width = field.kind === "number" ? widthOf(field.width) : undefined
   return (
     <span data-tone={tone} className="flex flex-col gap-1">
       {field.kind === "select" ? (
         <SelectControl {...control} field={field} className="min-w-32 max-w-full" />
       ) : field.kind === "number" ? (
         <span className="flex items-center gap-1.5">
-          <NumberControl {...control} field={field} className="w-28" />
+          <NumberControl {...control} field={field} className={cn(width ? NUMBER_WIDTH[width] : "w-24", "min-h-[50px]")} />
         </span>
       ) : (
         <TextControl {...control} field={field} className="w-48" />

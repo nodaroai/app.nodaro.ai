@@ -3,7 +3,7 @@ import type { PanelBlock, PanelCell, PanelRowButton, PanelRowOpen, PanelTableRow
 import type { PanelBlockContext } from "./panel-blocks"
 import { PanelInputCellContent } from "./panel-cell-input"
 import { isInputCell, listOf, rowNameOf, stableKeys, str } from "./panel-values"
-import { BUTTON_STYLE, CHIP, COLUMN_MIN_WIDTH, FOCUS_RING, MUTED_TEXT, SECTION_SURFACE, TONE_CHIP, TONE_ROW, TONE_TEXT, buttonStyleOf, openStyleOf, toneOf, widthOf } from "./panel-style"
+import { CHIP, COLUMN_MIN_WIDTH, FOCUS_RING, MUTED_TEXT, SECTION_SURFACE, TONE_CHIP, TONE_ROW, TONE_TEXT, buttonLookOf, buttonToneOf, openStyleOf, toneOf, widthOf } from "./panel-style"
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -25,7 +25,7 @@ function TextCellContent({ cell }: { readonly cell: PanelTextCell }) {
   const aside = isRecord(cell.aside) && str(cell.aside.text) ? { text: cell.aside.text as string, tone: toneOf(cell.aside.tone) } : null
   const under = chipOf(cell.chipUnder)
   return (
-    <span data-tone={tone} className={cn("flex flex-col gap-1", !cell.chip && tone && TONE_TEXT[tone], strong && "font-semibold")}>
+    <span data-tone={tone} className={cn("flex flex-col", !cell.chip && tone && TONE_TEXT[tone], strong && "font-semibold")}>
       <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
         {cell.chip === true && text !== "" ? <span className={cn(CHIP, TONE_CHIP[tone ?? "muted"])}>{text}</span> : <span>{text}</span>}
         {aside && (
@@ -34,7 +34,8 @@ function TextCellContent({ cell }: { readonly cell: PanelTextCell }) {
           </span>
         )}
       </span>
-      {str(cell.sub) && <span className={cn("text-sm font-normal", MUTED_TEXT)}>{cell.sub}</span>}
+      {str(cell.sub) && <span className={cn("text-sm font-normal leading-snug", MUTED_TEXT)}>{cell.sub}</span>}
+      {under && <span className="h-1" aria-hidden="true" />}
       {under && <span className={cn(CHIP, "self-start font-normal", TONE_CHIP[under.tone])}>{under.text}</span>}
     </span>
   )
@@ -97,7 +98,7 @@ function OpenButton({ open, ctx }: { readonly open: PanelRowOpen; readonly ctx: 
         if (!ctx.busy) ctx.onOpen(open)
       }}
       className={cn(
-        "min-h-11 text-[15px] font-medium",
+        "min-h-11 whitespace-nowrap text-[15px] font-medium",
         style ?? "rounded-lg px-3 text-[#1F4FB8] underline-offset-4 hover:underline dark:text-blue-300",
         FOCUS_RING,
       )}
@@ -125,7 +126,6 @@ function rowButtonsOf(row: PanelTableRow): readonly PanelRowButton[] {
  * and the row it is in, so a "Remove" in every row says which.
  */
 function RowButton({ button, rowName, ctx }: { readonly button: PanelRowButton; readonly rowName: string; readonly ctx: PanelBlockContext }) {
-  const style = buttonStyleOf(button.style)
   const statusTone = toneOf(button.status?.tone)
   return (
     <span className="flex flex-wrap items-center justify-end gap-2">
@@ -136,7 +136,8 @@ function RowButton({ button, rowName, ctx }: { readonly button: PanelRowButton; 
         onClick={() => {
           if (!ctx.busy) ctx.onRowButton(button)
         }}
-        className={cn("min-h-11 whitespace-nowrap rounded-[10px] text-[15px] aria-disabled:cursor-wait aria-disabled:opacity-70", BUTTON_STYLE[style], FOCUS_RING)}
+        data-tone={buttonToneOf(button)}
+        className={cn("min-h-11 whitespace-nowrap rounded-[10px] text-[15px] aria-disabled:cursor-wait aria-disabled:opacity-70", buttonLookOf(button), FOCUS_RING)}
       >
         {button.label}
       </button>
@@ -160,6 +161,8 @@ export function TableBlock({ block, ctx }: { readonly block: Extract<PanelBlock,
   const sticky = block.sticky === true
   const head = cn("px-4 py-2.5", sticky && STICKY_HEAD)
   const caption = str(block.caption)
+  // `frame: "none"`: no frame of its own, its header strip and rows straight on the card around it.
+  const bare = block.frame === "none"
   return (
     // A table wider (or, when sticky, taller) than its frame scrolls inside it, which a keyboard can reach (WCAG 2.1.1).
     <div
@@ -167,9 +170,10 @@ export function TableBlock({ block, ctx }: { readonly block: Extract<PanelBlock,
       aria-label={caption ?? columns.join(", ")}
       tabIndex={0}
       data-sticky={sticky || undefined}
-      className={cn(SECTION_SURFACE, sticky ? STICKY_FRAME : "overflow-x-auto", FOCUS_RING)}
+      data-frame={bare ? "none" : undefined}
+      className={cn(bare ? "rounded-sm" : SECTION_SURFACE, sticky ? STICKY_FRAME : "overflow-x-auto", FOCUS_RING)}
     >
-      <table className="w-full border-collapse text-[15px]">
+      <table className="w-full border-collapse text-[15px] leading-snug">
         {caption && <caption className={block.captionHidden === true ? "sr-only" : cn("px-4 py-2.5 text-start text-sm leading-relaxed", MUTED_TEXT)}>{caption}</caption>}
         <thead>
           <tr className={cn("bg-[#F7F8FA] text-[13px] dark:bg-zinc-950", MUTED_TEXT)}>
@@ -207,7 +211,7 @@ export function TableBlock({ block, ctx }: { readonly block: Extract<PanelBlock,
                   ),
                 )}
                 {opens && (
-                  <td className="px-4 py-1.5 text-end align-middle">
+                  <td className="px-4 py-2 text-end align-middle">
                     <div className="flex flex-wrap items-center justify-end gap-2">
                       {row.open && typeof row.open.view === "string" && <OpenButton open={row.open} ctx={ctx} />}
                       {rowButtonsOf(row).map((button, b) => (

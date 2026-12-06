@@ -59,8 +59,14 @@ export type PanelWidth = "sm" | "md" | "lg"
 const WIDTHS: ReadonlySet<string> = new Set(["sm", "md", "lg"])
 /** A width a panel names (`width`, a column's), else undefined. */
 export const widthOf = (value: unknown): PanelWidth | undefined => (typeof value === "string" && WIDTHS.has(value) ? (value as PanelWidth) : undefined)
-/** A select's or a text field's width (`width`), at most its line. */
+/** A text field's width (`width`), at most its line. */
 export const FIELD_WIDTH: Readonly<Record<PanelWidth, string>> = { sm: "w-32 max-w-full", md: "w-56 max-w-full", lg: "w-80 max-w-full" }
+/** A select's least width (`width`), as the designs draw it: a longer option widens it, at most its line. */
+export const SELECT_WIDTH: Readonly<Record<PanelWidth, string>> = { sm: "min-w-36 max-w-full", md: "min-w-[200px] max-w-full", lg: "min-w-[260px] max-w-full" }
+/** A number box's width (`width`): an amount wider than a count. */
+export const NUMBER_WIDTH: Readonly<Record<PanelWidth, string>> = { sm: "w-36 max-w-full", md: "w-[200px] max-w-full", lg: "w-[260px] max-w-full" }
+/** A number or text box inside a line of words, or one that takes its line: as tall as the designs draw it. */
+export const TALL_INPUT = "min-h-[58px]"
 /** A table column's least width (`columnWidths`). */
 export const COLUMN_MIN_WIDTH: Readonly<Record<PanelWidth, string>> = { sm: "min-w-32", md: "min-w-48", lg: "min-w-64" }
 /** Words of a line that are a label (`width: "label"`): one fixed width, so the fields after them line up line under line. */
@@ -74,6 +80,40 @@ export const BUTTON_STYLE: Readonly<Record<NonNullable<PanelButton["style"]>, st
   link: "border border-transparent bg-transparent px-2 text-[#1F4FB8] underline underline-offset-4 hover:text-[#163C8C] dark:text-blue-300",
 }
 
+/** An outlined button's border and words by its `tone` (`info` is the outlined button's own blue). */
+const BUTTON_TONE: Readonly<Record<PanelTone, string>> = {
+  ok: "border-[#8CC5A0] text-[#1C5E2F] hover:bg-[#F4FAF6] dark:border-emerald-700 dark:text-emerald-300",
+  loss: "border-[#E7A39C] text-[#B42318] hover:bg-[#FFF7F6] dark:border-red-700 dark:text-red-300",
+  warn: "border-[#F0CF9C] text-[#8A4B00] hover:bg-[#FFF8EC] dark:border-amber-700 dark:text-amber-300",
+  muted: "border-[#C9CED6] text-[#16181D] hover:bg-[#F7F8FA] dark:border-zinc-700 dark:text-zinc-100",
+  info: "",
+}
+
+/** The tone an outlined (secondary) button is drawn in, or undefined: another style, or a tone the host does not know. */
+export function buttonToneOf(button: Pick<PanelButton, "style" | "tone">): PanelTone | undefined {
+  return buttonStyleOf(button.style) === "secondary" ? toneOf(button.tone) : undefined
+}
+
+/** A button's look: its style, and an outlined button's tone. */
+export function buttonLookOf(button: Pick<PanelButton, "style" | "tone">): string {
+  const tone = buttonToneOf(button)
+  return twMerge(BUTTON_STYLE[buttonStyleOf(button.style)], tone && BUTTON_TONE[tone])
+}
+
+/** A chosen checkbox and radio in the panels' blue (the frame of a chosen card), not the site's accent. */
+export const CHECK_ACCENT =
+  "data-[state=checked]:border-[#1F4FB8] data-[state=checked]:bg-[#1F4FB8] data-[state=checked]:text-white dark:data-[state=checked]:border-blue-500 dark:data-[state=checked]:bg-blue-600"
+export const RADIO_ACCENT = "data-[state=checked]:border-[#1F4FB8] [&_svg]:fill-[#1F4FB8] [&_svg]:text-[#1F4FB8] dark:data-[state=checked]:border-blue-400 dark:[&_svg]:fill-blue-400 dark:[&_svg]:text-blue-400"
+
+/** A toned box framed as an alert (`frame: "stripe"`): its tone's ground, a thin border, and a thick stripe of its tone along its start side. */
+export const TONE_STRIPE: Readonly<Record<PanelTone, string>> = {
+  ok: "border border-s-4 border-[#B7DFC2] border-s-[#1C5E2F] bg-[#EDF7EF] dark:border-emerald-800 dark:border-s-emerald-500 dark:bg-emerald-950/40",
+  loss: "border border-s-4 border-[#F3B8B3] border-s-[#B42318] bg-[#FDECEC] dark:border-red-900 dark:border-s-red-500 dark:bg-red-950/40",
+  warn: "border border-s-4 border-[#F2D7A6] border-s-[#B26A00] bg-[#FFF8EC] dark:border-amber-900 dark:border-s-amber-500 dark:bg-amber-950/40",
+  info: "border border-s-4 border-[#BCCBEF] border-s-[#1F4FB8] bg-[#E8EEFB] dark:border-blue-900 dark:border-s-blue-400 dark:bg-blue-950/40",
+  muted: "border border-s-4 border-[#E3E6EB] border-s-[#8A909C] bg-[#F7F8FA] dark:border-zinc-800 dark:border-s-zinc-500 dark:bg-zinc-900",
+}
+
 /** A button style the host knows, else "secondary" (as an older host draws one it does not know). */
 export function buttonStyleOf(style: unknown): NonNullable<PanelButton["style"]> {
   return typeof style === "string" && Object.hasOwn(BUTTON_STYLE, style) ? (style as NonNullable<PanelButton["style"]>) : "secondary"
@@ -81,7 +121,9 @@ export function buttonStyleOf(style: unknown): NonNullable<PanelButton["style"]>
 
 /** How a row's open is drawn by its `style`: an underlined link, an outlined button or a filled one. */
 const OPEN_STYLE: Readonly<Record<NonNullable<PanelRowOpen["style"]>, string>> = {
-  link: BUTTON_STYLE.link,
+  // A plain link at the cell's edge, as the designs draw it; its target stays 44px tall, reaching into the
+  // cell's padding (`-my-2.5`) rather than making the row taller.
+  link: twMerge(BUTTON_STYLE.link, "-my-2.5 px-0 text-sm font-normal"),
   secondary: twMerge(BUTTON_STYLE.secondary, "rounded-lg"),
   primary: twMerge(BUTTON_STYLE.primary, "rounded-lg px-4"),
 }

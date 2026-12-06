@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
 import type { PanelView } from "@/ee/lib/admin-panels-types"
-import { fieldsOf, jumpTargetsOf, postedState, rowNameOf, selectedTabOf, sentencePartOf, stableKeys, valuesOf, withPending } from "../panel-values"
+import { dialogOf, fieldsOf, jumpTargetsOf, viewBlocksOf, postedState, rowNameOf, selectedTabOf, sentencePartOf, stableKeys, valuesOf, withPending } from "../panel-values"
 import { BUTTON_STYLE, buttonStyleOf, openStyleOf } from "../panel-style"
 
 describe("a style a panel names: only one the host knows, never a name every object has", () => {
@@ -11,7 +11,10 @@ describe("a style a panel names: only one the host knows, never a name every obj
   })
 
   it("draws a row's open by its own style key, and an unknown or inherited name as blue words (null)", () => {
-    expect(openStyleOf("link")).toBe(BUTTON_STYLE.link)
+    // A link-style open is the link button, drawn plain at the cell's edge.
+    expect(openStyleOf("link")).toContain("underline")
+    expect(openStyleOf("link")).toContain("px-0")
+    expect(openStyleOf("link")).not.toBe(BUTTON_STYLE.secondary)
     expect(openStyleOf("primary")).toContain("px-4")
     for (const name of ["toString", "constructor", "__proto__", "valueOf", "dashed", 3, undefined]) expect(openStyleOf(name), String(name)).toBeNull()
   })
@@ -242,5 +245,31 @@ describe("a line's groups, links, ends and widths, and columns", () => {
     ]
     expect(fieldsOf(blocks).map((f) => f.name)).toEqual(["count", "list", "a", "b"])
     expect([...jumpTargetsOf(blocks).keys()]).toEqual(["inside"])
+  })
+})
+
+describe("dialogOf / viewBlocksOf: a view's dialog and its fields", () => {
+  const dialog = {
+    title: "Item A",
+    close: { label: "Close", action: "close" },
+    blocks: [{ kind: "fields", fields: [{ kind: "number", name: "price", label: "Price", value: 4 }] }],
+    footer: [{ field: { kind: "checkbox", name: "confirm", label: "Sure", value: true } }, { button: { action: "save", label: "Save" } }, "A note"],
+  }
+  const view = { dir: "ltr", title: "Items", state: { item: "a" }, blocks: [{ kind: "fields", fields: [{ kind: "text", name: "q", label: "Search", value: "x" }] }], dialog } as unknown as PanelView
+
+  it("takes a dialog with a title, a close label and action, and blocks; none otherwise", () => {
+    expect(dialogOf(view)?.title).toBe("Item A")
+    expect(dialogOf(view)?.footer).toHaveLength(3)
+    for (const bad of [undefined, null, "x", [], { ...dialog, title: "" }, { ...dialog, close: undefined }, { ...dialog, close: { label: "", action: "close" } }, { ...dialog, close: { label: "Close", action: "" } }, { ...dialog, title: "   " }, { ...dialog, close: { label: " \n ", action: "close" } }]) {
+      expect(dialogOf({ ...view, dialog: bad } as unknown as PanelView), JSON.stringify(bad)).toBeNull()
+    }
+    // Blocks or a footer that are not lists are none.
+    expect(dialogOf({ ...view, dialog: { ...dialog, blocks: "x", footer: 3 } } as unknown as PanelView)).toMatchObject({ blocks: [], footer: [] })
+  })
+
+  it("counts the dialog's fields (its footer's too) as fields of the view: shown and sent", () => {
+    expect(valuesOf(view)).toEqual({ q: "x", price: "4", confirm: true })
+    expect(postedState(view, { q: "y", price: "5", confirm: false })).toEqual({ item: "a", q: "y", price: 5, confirm: false })
+    expect(viewBlocksOf({ ...view, dialog: undefined } as unknown as PanelView)).toEqual(view.blocks)
   })
 })

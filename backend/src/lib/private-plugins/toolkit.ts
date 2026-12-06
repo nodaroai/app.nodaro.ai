@@ -1987,6 +1987,15 @@ const HOST_CAPABILITIES: PluginCapabilities = Object.freeze({
   panelCellSubLines: true,
   panelLineLinks: true,
   panelColumns: true,
+  panelDialogs: true,
+  // And the looks the approved designs draw that the first options could not say: an outlined button in a tone,
+  // a number field's width, an alert with a stripe along its side, a table with no frame of its own inside a
+  // card, and small detail cards.
+  panelButtonTones: true,
+  panelNumberWidths: true,
+  panelStripeBoxes: true,
+  panelTableFrames: true,
+  panelCompactCards: true,
 })
 
 /** `tk.storage.uploadFileToR2`: only the option a plugin may set reaches `uploadFileToR2`. */

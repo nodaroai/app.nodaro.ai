@@ -4903,6 +4903,21 @@ export interface PluginCapabilities {
   readonly panelLineLinks?: boolean
   /** The admin site draws a `columns` block. False (or absent): an older admin site skips the block. */
   readonly panelColumns?: boolean
+  /**
+   * The admin site draws a view's `dialog` as a window over the page (`PanelDialog`). False (or absent): an older
+   * admin site ignores `dialog`, so a plugin then draws the same blocks in the page itself (below what opened them).
+   */
+  readonly panelDialogs?: boolean
+  /** The admin site draws an outlined button's `tone`. False (or absent): the button untoned. */
+  readonly panelButtonTones?: boolean
+  /** The admin site honours a number field's `width`. False (or absent): its own width. */
+  readonly panelNumberWidths?: boolean
+  /** The admin site draws a toned box whose `frame` is "stripe" with a stripe along its start side. False (or absent): the tone's own look. */
+  readonly panelStripeBoxes?: boolean
+  /** The admin site draws a table whose `frame` is "none" with no frame of its own. False (or absent): framed. */
+  readonly panelTableFrames?: boolean
+  /** The admin site draws a `detail-cards` block that is `compact` small. False (or absent): at the usual size. */
+  readonly panelCompactCards?: boolean
 }
 
 /**
@@ -8126,6 +8141,34 @@ export interface PanelView {
   /** Opaque state the host keeps and sends back with every POST (merged with the fields' current values). */
   readonly state?: Readonly<Record<string, unknown>>
   readonly toast?: { readonly tone: "ok" | "error"; readonly text: string }
+  /**
+   * Additive (`capabilities.panelDialogs`): part of the screen opened in a window over the page (one item of a
+   * list, edited), the page staying behind it, dimmed. Present, the window is open; absent, it is closed: the
+   * host opens and closes it by the answer alone, so an answer that keeps it keeps it open (a field's change
+   * inside it keeps its scroll and the focus). An older host ignores it: see `panelDialogs`.
+   */
+  readonly dialog?: PanelDialog
+}
+
+/**
+ * Additive (`capabilities.panelDialogs`): a window over the page. Its head holds its `title` (its name for a
+ * screen reader) and its close button; its `blocks` scroll between the head and its `footer`, which stays in
+ * sight. Its blocks are blocks of the view: their fields' values go into the state and a change to one is sent
+ * as any field's change is; their buttons send their actions as any button does.
+ *
+ * The close button, the Escape key and a press on the dimmed page each POST `{ lang, view, state, action }` with
+ * `close.action`, as a button does (and, like a button, not while a request is in flight). The host neither keeps
+ * nor drops what was typed in it: the plugin decides, and answers with no `dialog` to close it. The focus goes into
+ * the window as it opens, stays in it, and goes back to what opened it as it closes; the page behind it is out of
+ * a screen reader's reach and does not scroll. A `dialog` with an empty `title`, or a `close` with an empty
+ * `label` or `action`, is not drawn (nor are its fields fields of the view).
+ */
+export interface PanelDialog {
+  readonly title: string
+  readonly close: { readonly label: string; readonly action: string }
+  readonly blocks: ReadonlyArray<PanelBlock>
+  /** One line at the window's foot, drawn as a `sentence` block's parts are ("Save", a "Cancel" link, a note). */
+  readonly footer?: ReadonlyArray<PanelSentencePart>
 }
 
 /** A colour hint. Never meaning alone: the text itself carries the word (a "loss" cell says so). */
@@ -8206,6 +8249,13 @@ export interface PanelButton {
   readonly label: string
   readonly style?: "primary" | "secondary" | "dashed" | "link"
   readonly status?: { readonly text: string; readonly tone?: PanelTone }
+  /**
+   * Additive (`capabilities.panelButtonTones`): an outlined ("secondary", or no style) button's border and
+   * words in this tone: "ok" green, "loss" red, "warn" amber, "muted" grey with plain words, "info" blue as
+   * before. The words carry the meaning ("Correct", "Wrong"); the tone only colours them. A button of another
+   * style ignores it; an older host draws the button untoned.
+   */
+  readonly tone?: PanelTone
 }
 
 /**
@@ -8318,8 +8368,11 @@ export type PanelBlock = { readonly id?: string } & (
       /**
        * Additive (`capabilities.panelBoxFrames`): "grey", a grey ground with no border (a line and its note
        * together); "card", a white bordered card. A box that is `selected` or has a `tone` keeps that look.
+       * "stripe" (additive, `capabilities.panelStripeBoxes`): a box with a `tone` (an alert) drawn on its tone's
+       * ground with a thin border and a thick stripe of its tone along its start side; without a tone, as a box
+       * with no `frame`. An older host draws a toned box in its tone's own look.
        */
-      readonly frame?: "grey" | "card"
+      readonly frame?: "grey" | "card" | "stripe"
       readonly blocks: ReadonlyArray<PanelBlock>
     }
   | { readonly kind: "text"; readonly text: string; readonly tone?: PanelTone; readonly strong?: boolean; readonly link?: PanelLink }
@@ -8343,6 +8396,11 @@ export type PanelBlock = { readonly id?: string } & (
        * scrolls away with the page.
        */
       readonly sticky?: boolean
+      /**
+       * Additive (`capabilities.panelTableFrames`): "none", the table drawn with no frame of its own, its grey
+       * header strip and rows straight on the card or section around it. An older host frames it.
+       */
+      readonly frame?: "none"
       readonly rows: ReadonlyArray<{
         /**
          * Additive: the row's name, unique in its table (a model id). The host keeps the row by it, so when an
@@ -8372,7 +8430,16 @@ export type PanelBlock = { readonly id?: string } & (
   /**
    * Additive (`capabilities.panelDetailCards`): cards side by side, one under another on a narrow screen.
    */
-  | { readonly kind: "detail-cards"; readonly cards: ReadonlyArray<PanelDetailCard> }
+  | {
+      readonly kind: "detail-cards"
+      readonly cards: ReadonlyArray<PanelDetailCard>
+      /**
+       * Additive (`capabilities.panelCompactCards`): small cards (two side by side to compare): a smaller
+       * title, tighter padding, and each card's `status` as small toned words beside the title, not a chip.
+       * An older host draws the cards at their usual size.
+       */
+      readonly compact?: boolean
+    }
   /**
    * Additive (`capabilities.panelSentences`): one line of parts (`PanelSentencePart`): words, bold or toned
    * words, fields, buttons and chips, side by side, breaking between parts on a narrow screen. Its fields'
@@ -8434,6 +8501,8 @@ export type PanelField =
       readonly suffix?: string
       readonly placeholder?: string
       readonly labelHidden?: boolean
+      /** Additive (`capabilities.panelNumberWidths`): the box's width, "sm", "md" or "lg" (an amount wider than a count). */
+      readonly width?: "sm" | "md" | "lg"
     }
   | {
       readonly kind: "text"
