@@ -623,12 +623,14 @@ export class JobsResource {
 
   /**
    * Cancel a job. Server route is `POST /v1/jobs/:jobId/cancel`.
-   * Refunds any reserved credit holds. A running LLM job priced per model
-   * (metered) whose call has already started answers
-   * `{ success: true, cancelled: 0, inFlight: true }`: it finishes and is
-   * charged only what it used. A job stopped before its call starts is
+   * A job not yet sent to its model is cancelled and its reserved credits are
    * refunded, except for what an earlier attempt of the same job already used
-   * (a retry after a billed attempt): that is charged.
+   * (a retry after a billed attempt): that is charged. A job already sent to
+   * its model is not cancelled and not refunded (the provider bills that call
+   * whatever we do): it answers `{ success: true, cancelled: 0, inFlight: true }`,
+   * finishes into My Library and is charged. A running LLM job priced per
+   * model (metered) whose call has started answers the same and is charged
+   * only what it used.
    */
   cancel(id: string): Promise<CancelJobResult> {
     return this.client.request(

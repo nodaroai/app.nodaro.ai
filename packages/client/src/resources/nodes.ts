@@ -861,11 +861,11 @@ export interface RunAndWaitOptions {
   readonly signal?: AbortSignal
   /**
    * Also cancel the job when `signal` aborts after it was submitted
-   * (`POST /v1/jobs/:id/cancel`, which refunds its credit hold — except a
-   * metered LLM job whose call has started: it answers `inFlight: true`,
-   * finishes, and is charged what it used). Best effort:
-   * a failed cancel still rejects with the {@link JobAbortedError}. Default
-   * `false` — aborting only stops waiting.
+   * (`POST /v1/jobs/:id/cancel`: a job not yet sent to its model is cancelled
+   * and its credit hold refunded; a job already sent answers `inFlight: true`,
+   * finishes and is charged — a metered LLM job only what it used). Best
+   * effort: a failed cancel still rejects with the {@link JobAbortedError}.
+   * Default `false` — aborting only stops waiting.
    */
   readonly cancelOnAbort?: boolean
   /** Called with each lean status the poll loop observes (running → terminal). */

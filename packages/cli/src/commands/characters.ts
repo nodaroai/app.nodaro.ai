@@ -628,7 +628,7 @@ export function charactersCommand(): Command {
   cmd
     .command("delete-lora <id>")
     .description(
-      "remove the character's trained model: cancels a training in flight (refunded) and deletes the model — cannot be undone (Nodaro Cloud)",
+      "remove the character's trained model: stops a training in flight (already at the provider: charged, not refunded) and deletes the model — cannot be undone (Nodaro Cloud)",
     )
     .option("--profile <name>")
     .option("--json")

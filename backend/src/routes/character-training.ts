@@ -40,10 +40,10 @@ import {
 import { CHARACTER_LORA_TRAINING_JOB_TYPE } from "@nodaro/shared/models"
 import {
   createCharacterTraining,
-  cancelCharacterTraining,
   deleteCharacterLora,
   characterModelDestination,
 } from "../providers/replicate/training.js"
+import { stopTrainingInFlight } from "../lib/character-training-stop.js"
 import { runNotLimited } from "../lib/concurrency-lanes/hold.js"
 
 const idParams = z.object({ id: z.string().uuid() })
@@ -409,27 +409,9 @@ export async function characterTrainingRoutes(app: FastifyInstance): Promise<voi
         character.lora_training_status === "queued" ||
         character.lora_training_status === "training"
       ) {
+        // Already at the provider: stopped and charged, never refunded (the stop rule).
         if (character.lora_training_replicate_id) {
-          await cancelCharacterTraining(character.lora_training_replicate_id)
-        }
-        const { data: trainingJob } = await supabase
-          // trash-read: a training job's own lifecycle.
-          .from("jobs")
-          .select("id")
-          .eq("user_id", req.userId)
-          .eq("job_type", CHARACTER_LORA_TRAINING_JOB_TYPE)
-          .eq("provider_task_id", character.lora_training_replicate_id)
-          .order("created_at", { ascending: false })
-          .limit(1)
-          .single()
-        if (trainingJob) {
-          await refundReservedCreditsForJob(trainingJob.id).catch(() => {})
-          await supabase
-            .from("jobs")
-            .update({ status: "cancelled" })
-            .eq("id", trainingJob.id)
-            .eq("user_id", req.userId)
-            .then(() => {}, () => {})
+          await stopTrainingInFlight(req.userId, character.lora_training_replicate_id)
         }
       }
 

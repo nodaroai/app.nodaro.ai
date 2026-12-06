@@ -1,5 +1,6 @@
 import { supabase } from "../supabase.js"
-import { finishesWhenStopped, followedLane, type StopRuleRow } from "../stop-rule.js"
+import { finishesWhenStopped, followedLane, withUnsentFilters, type StopRuleRow } from "../stop-rule.js"
+import { videoRouteSchemaReady } from "../video-route-schema.js"
 import { refundReservedCreditsForJob } from "../credits-job-lifecycle.js"
 import { withdrawFromLane } from "../concurrency-lanes/withdraw.js"
 import { IN_FLIGHT_JOB_STATUSES, isParkedJobStatus } from "../job-status.js"
@@ -239,8 +240,10 @@ export async function cancelInFlightChildJobs(
   const adoptQueued = resume && opts.adoptQueued === true
   const failable = IN_FLIGHT_JOB_STATUSES.filter((s) => !isParkedJobStatus(s))
   const liveStatuses = resume && !adoptQueued ? failable.filter((s) => s !== "queued") : failable
+  // The send mark is read (and filtered on) only where this database has it.
+  const sendMarker = await videoRouteSchemaReady()
   const { data: inFlight, error: selErr } = await readJobsWithSlotWait<Array<Record<string, unknown>>>(
-    "id, status, input_data, provider, provider_task_id, provider_kind, provider_call_started_at, created_at, started_at, usage_log_id, credits, job_type, idempotency_key, reconcile_attempts, reconcile_last_error",
+    `id, status, input_data, provider, provider_task_id, provider_kind, provider_call_started_at, created_at, started_at, usage_log_id, credits, job_type, idempotency_key, reconcile_attempts, reconcile_last_error${sendMarker ? ", video_send_started_at" : ""}`,
     (columns) => supabase
       .from("jobs")
       .select(columns)
@@ -344,18 +347,33 @@ export async function cancelInFlightChildJobs(
     // Class 1 — cancel + refund (pre-provider, fan-out iteration, orphan, or a
     // render whose worker is gone).
     //
-    // The stop rule first (lib/stop-rule.ts): a followed video (a Seedance 2.x send)
-    // whose task already started is never cancelled and refunded from here. The
-    // provider is making it and the reconcile sweep finishes it: it is delivered
-    // to the library and charged, and what it billed is never released. (A row
-    // class 2 adopted above never reaches this: this is the fan-out iteration
-    // and the orphan.) A segmented run (Generate Video Pro, Edit Video Pro, UGC)
-    // is NOT kept here: with its worker gone nothing would finish it, a live one
-    // is adopted above, and its re-run reuses the work it already made.
+    // The stop rule first (lib/stop-rule.ts). A cancel that ENDS the run (a
+    // use-case run cancelled with its node, a component's timeout, a refused
+    // re-pick) never cancels and refunds a job whose paid call already went
+    // out: the provider is making it and the reconcile sweep finishes it — it
+    // is delivered to the library and charged (decided 2026-12-05). The RESUME
+    // re-runs what it cancels here, so there only a followed video (a Seedance
+    // 2.x send) is left to finish; any other started row is cancelled and
+    // refunded, and its re-run is what the user pays. A punitive stop cancels
+    // everything. (A row class 2 adopted above never reaches this: this is the
+    // fan-out iteration and the orphan.) A segmented run (Generate Video Pro,
+    // Edit Video Pro, UGC) is NOT kept on the resume: with its worker gone
+    // nothing would finish it, a live one is adopted above, and its re-run
+    // reuses the work it already made.
     const stopInput = (row.input_data ?? null) as Record<string, unknown> | null
-    const stopRow: StopRuleRow = { status: row.status, job_type: row.job_type, provider_task_id: row.provider_task_id, model: stopInput?.provider, inputType: stopInput?.type }
-    if (opts.punitive !== true && followedLane(stopRow) && finishesWhenStopped(stopRow)) {
-      console.warn(`[orchestrator/resume] job ${id}: its video already started — left to finish (delivered and charged), not cancelled`)
+    const stopRow: StopRuleRow = {
+      status: row.status,
+      job_type: row.job_type,
+      provider_task_id: row.provider_task_id,
+      provider_kind: row.provider_kind,
+      provider_call_started_at: row.provider_call_started_at,
+      video_send_started_at: row.video_send_started_at,
+      model: stopInput?.provider,
+      inputType: stopInput?.type,
+    }
+    const leftToFinish = resume ? followedLane(stopRow) && finishesWhenStopped(stopRow) : finishesWhenStopped(stopRow)
+    if (opts.punitive !== true && leftToFinish) {
+      console.warn(`[orchestrator/resume] job ${id}: its provider call already went out — left to finish (delivered and charged), not cancelled`)
       continue
     }
 
@@ -406,6 +424,9 @@ export async function cancelInFlightChildJobs(
       })
       .eq("id", id)
       .in("status", liveStatuses) // CAS — don't trample a row that just finished
+    // A cancel that ends the run flips a row only while its paid call has not
+    // gone out: one sent since the read above is left to finish, charged.
+    if (!resume && opts.punitive !== true) cas = withUnsentFilters(cas, sendMarker)
     if (renderCandidate) {
       // Pinned to the stamp we judged dead — a beat or a pickup since the read
       // rewrites it, and a render that came alive is never cancelled (see the

@@ -1892,12 +1892,15 @@ if (data.status === "completed") console.log(data.output_data)
 cancel(id: string): Promise<CancelJobResult>
 ```
 
-Cancels a job and refunds any reserved credit holds. Returns
-`{ success: true, cancelled: number, inFlight?: boolean }`. A running LLM job priced per model (metered) is an exception: if its call
-has already started, the cancel answers `{ success: true, cancelled: 0, inFlight: true }`
-— the job finishes and is charged only what it used. A job stopped before its
-call starts is refunded, except for what an earlier attempt of the same job
-already used (a retry after a billed attempt): that is charged.
+Cancels a job that has not been sent to its model yet and refunds its reserved
+credit holds. Returns `{ success: true, cancelled: number, inFlight?: boolean }`.
+A job already sent to its model is not cancelled and not refunded (the provider
+bills that call whatever we do): the cancel answers
+`{ success: true, cancelled: 0, inFlight: true }`, and the job finishes into My
+Library and is charged. A running LLM job priced per model (metered) whose call
+has started answers the same and is charged only what it used. A job stopped
+before its call starts is refunded, except for what an earlier attempt of the
+same job already used (a retry after a billed attempt): that is charged.
 
 ```ts
 const { cancelled } = await client.jobs.cancel(jobId)
@@ -3765,12 +3768,14 @@ cancel(id: string, params?: CancelExecutionParams): Promise<{ success: true }>
 
 Cancels an execution. Three modes:
 
-- **default** (no `mode`) — cancels immediately, killing in-flight jobs and
-  refunding reserved credit holds (status `"cancelled"`). A running LLM job
-  priced per model (metered) is cancelled too, but charged what the provider
-  already billed for it, and the rest of its hold is refunded. One stopped
-  before its call starts is refunded, except for what an earlier attempt of
-  the same job already used, which is charged.
+- **default** (no `mode`) — cancels immediately (status `"cancelled"`):
+  every job not yet sent to its model is cancelled and its reserved credit
+  holds are refunded. A job already sent to its model is not refunded — the
+  provider bills it whatever we do — so it finishes into My Library and is
+  charged. A running LLM job priced per model (metered) is cancelled too, but
+  charged what the provider already billed for it, and the rest of its hold is
+  refunded. One stopped before its call starts is refunded, except for what an
+  earlier attempt of the same job already used, which is charged.
 - **`mode: "after_current"`** — sets the execution to `"stopping"` so in-flight
   nodes finish (and land on the canvas + My Library) before the run stops.
 - **`mode: "discard"`** — stops scheduling new nodes WITHOUT cancelling in-flight
@@ -4795,7 +4800,7 @@ release, absent on older jobs and wherever the server could not read the size
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `signal` | `AbortSignal` | — | Abort the poll loop; rejects with `JobAbortedError` (its `jobId` names the job once submitted). Aborting stops the **waiting** only — the job keeps running and is charged unless `cancelOnAbort` is set. |
-| `cancelOnAbort` | `boolean` | `false` | Also cancel the submitted job when `signal` aborts (`POST /v1/jobs/:id/cancel`, which refunds its hold — except a metered LLM job whose call has started: it answers `inFlight: true`, finishes, and is charged what it used). Best effort: a failed cancel still rejects with the `JobAbortedError`. |
+| `cancelOnAbort` | `boolean` | `false` | Also cancel the submitted job when `signal` aborts (`POST /v1/jobs/:id/cancel`: a job not yet sent to its model is cancelled and its hold refunded; a job already sent answers `inFlight: true`, finishes and is charged — a metered LLM job only what it used). Best effort: a failed cancel still rejects with the `JobAbortedError`. |
 | `onProgress` | `(status: JobStatusResult) => void` | — | Called with each lean status observed. |
 | `pollMs` | `number` | `2000` | Poll interval in ms. |
 | `maxMs` | `number` | `900_000` | Wall-clock cap before `JobTimeoutError`, counted from the first poll. Time the job spends waiting for a free slot (`queued`) does not count; every other status does. |
@@ -5314,7 +5319,9 @@ high-fidelity model of the character from its own images; a workflow's Generate
 Image node whose prompt @-mentions that one character then runs on it (see
 [Character Training](./features/character-training.md)). Each training reserves
 **1,650 credits**<!-- credits: character-lora-training -->, takes about 15
-minutes, and is refunded if it fails or is cancelled. With an OAuth app token,
+minutes, and is refunded if it fails. Stopping a training that has started
+(`deleteLora`, or deleting the character) does not refund it: it is already
+at the provider. With an OAuth app token,
 `train` and `deleteLora` need the `assets:write` scope (like creating or
 deleting the character) and throw `ForbiddenError` (`missingScope:
 "assets:write"`) without it; `trainingStatus` needs none, like the character
@@ -5397,8 +5404,9 @@ if (training.status !== "succeeded") console.warn(training.status, training.erro
 deleteLora(id: string): Promise<void>
 ```
 
-Removes the character's trained model: cancels a training in flight (its
-reservation is refunded), deletes the model, and clears the record —
+Removes the character's trained model: stops a training in flight (it was
+already sent to the model, so it is charged, not refunded), deletes the model,
+and clears the record —
 `trainingStatus` then reads `untrained`, and generations go back to reference
 images. It cannot be undone: a new model is a new, paid training.
 `ForbiddenError` for an OAuth app token without `assets:write`;

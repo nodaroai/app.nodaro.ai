@@ -16,7 +16,8 @@ const { mockOrchestrationQueueAdd, mockTryRemoveFromQueue, mockCheckIsAdmin, moc
 // extra `from()` call in the mocked sequence (the version itself:
 // lib/__tests__/app-settings-cross-process.test.ts, ee/lib/__tests__/app-settings-config-caches.test.ts).
 // The database has the routed-video columns (probed once per process in production: lib/video-route-schema.ts).
-vi.mock("../../lib/video-route-schema.js", () => ({ videoRouteSchemaReady: async () => true, stopRuleSelect: async (select: string) => select }))
+const routeSchema = vi.hoisted(() => ({ ready: true }))
+vi.mock("../../lib/video-route-schema.js", () => ({ videoRouteSchemaReady: async () => routeSchema.ready, stopRuleSelect: async (select: string) => select }))
 vi.mock("@/lib/app-settings-version.js", () => ({
   appSettingsVersion: async () => null,
   appSettingsChangedSince: async () => false,
@@ -177,6 +178,7 @@ import { makeFakeLaneClient, makeFakeLaneStore } from "../../lib/concurrency-lan
 import { supabase } from "../../lib/supabase.js"
 import type { RunCredits } from "../../lib/job-credit-status.js"
 import { UNQUEUED_EXECUTION_CLIENT_MESSAGE, UNQUEUED_EXECUTION_MESSAGE, UNQUEUED_EXECUTION_UNSETTLED_KIND } from "../../lib/enqueue-execution.js"
+import { memorySupabase } from "../../test/memory-tables.js"
 
 // ---------------------------------------------------------------------------
 // Setup
@@ -191,6 +193,7 @@ let app: FastifyInstance
 
 beforeEach(async () => {
   callStarted.at = null
+  routeSchema.ready = true
   const laneStore = makeFakeLaneStore()
   lanes.gate = new ConcurrencyGate({ client: () => makeFakeLaneClient(laneStore) })
   previewFlag.on = true
@@ -248,6 +251,46 @@ function authedGet(url: string) {
     headers: { "x-user-id": TEST_USER_ID },
   })
 }
+
+type ReplayChain = Record<string, (...args: unknown[]) => ReplayChain>
+/** One jobs UPDATE: its chained filters, in order, and the ids it took. */
+interface JobsFlip { calls: Array<[string, unknown[]]>; ids: string[] }
+
+/**
+ * A jobs UPDATE as the database runs it: every filter chained after update()
+ * (eq, in, and the stop rule's is / or) is REPLAYED over `rows()` — the rows
+ * as they stand when the flip lands; a listed row is live (`pending`) and the
+ * caller's unless it says otherwise — so a row whose paid call went out, or
+ * that is no longer live, is not flipped. `select` answers the ids it took;
+ * awaiting the chain itself answers nothing. `onFlip` sees each flip.
+ */
+function replayedJobsUpdate(rows: () => Array<Record<string, unknown>>, onFlip?: (flip: JobsFlip) => void) {
+  return (patch: Record<string, unknown>) => {
+    const calls: Array<[string, unknown[]]> = []
+    const run = async () => {
+      const table = rows().map((r) => ({ status: "pending", user_id: TEST_USER_ID, ...r }))
+      let replay = (memorySupabase({ tables: { jobs: table } }).from("jobs") as unknown as ReplayChain).update!(patch)
+      for (const [method, args] of calls) replay = replay[method]!(...args)
+      const { data } = await (replay.select!("id") as unknown as PromiseLike<{ data: Array<{ id: string }> | null }>)
+      const ids = (data ?? []).map((r) => r.id)
+      onFlip?.({ calls, ids })
+      return ids
+    }
+    const chain: Record<string, unknown> = {}
+    for (const method of ["eq", "in", "is", "or", "not"]) {
+      chain[method] = (...args: unknown[]) => {
+        calls.push([method, args])
+        return chain
+      }
+    }
+    chain.select = async () => ({ data: (await run()).map((id) => ({ id })), error: null })
+    chain.then = (ok: (v: unknown) => unknown, ko?: (e: unknown) => unknown) => run().then(() => ({ data: null, error: null })).then(ok, ko)
+    return chain
+  }
+}
+
+/** The ids a flip named by `in("id", …)`. */
+const flipInIds = (flip: JobsFlip) => flip.calls.filter(([method, args]) => method === "in" && args[0] === "id").flatMap(([, args]) => args[1] as unknown[])
 
 /**
  * A chainable + awaitable Supabase-query-builder stand-in that RECORDS every
@@ -1535,12 +1578,9 @@ describe("POST /v1/workflow-executions/:id/cancel", () => {
           }) }) }),
         } as never
       }
-      // The bulk CAS (update().in(id).in(status)) and the refund lookup (select().in().eq()).
+      // The bulk CAS (update().in(id).in(status) + the stop rule's filters) and the refund lookup (select().in().eq()).
       return {
-        update: vi.fn().mockReturnValue({ in: vi.fn().mockImplementation((_c: string, ids: unknown[]) => {
-          bulkIds.push(...ids)
-          return { in: vi.fn().mockResolvedValue({ data: null, error: null }) }
-        }) }),
+        update: vi.fn().mockImplementation(replayedJobsUpdate(() => [{ id: TEST_JOB_ID, provider: "kie" }], (flip) => bulkIds.push(...flipInIds(flip)))),
         select: vi.fn().mockReturnValue({ in: vi.fn().mockReturnValue({ eq: vi.fn().mockResolvedValue({ data: [], error: null }) }) }),
       } as never
     })
@@ -1589,7 +1629,11 @@ describe("POST /v1/workflow-executions/:id/cancel", () => {
           }),
           in: async () => ({ data: [], error: null }),
         }),
-        update: () => ({ in: (_c: string, ids: unknown[]) => { bulkIds.push(...ids); return { in: async () => ({ data: null, error: null }) } } }),
+        // The bulk CAS: a metered LLM call in flight is no paid call the stop rule holds (D10 settles it), so both flip.
+        update: replayedJobsUpdate(
+          () => [{ id: METERED_JOB, provider: "kie", provider_kind: "anthropic-sync", provider_call_started_at: "2026-10-20T10:00:00Z" }, { id: TIER_JOB, provider: "kie" }],
+          (flip) => bulkIds.push(...flipInIds(flip)),
+        ),
       }
     }) as never)
     // The metered child's call has started: its hold is kept for its own settle at the actual.
@@ -1605,16 +1649,15 @@ describe("POST /v1/workflow-executions/:id/cancel", () => {
     expect(mockAppReport).toHaveBeenCalledWith(expect.objectContaining({ kind: "metered-hold-unsettled-on-cancel", jobId: METERED_JOB }))
   })
 
-  it("bulk cancel (a Stop, an app run's cancel): a Seedance 2.x child whose task started is left running and keeps its hold", async () => {
-    const STARTED = "00000000-0000-4000-8000-000000000091"
-    const UNSTARTED = "00000000-0000-4000-8000-000000000092"
-    const OTHER = "00000000-0000-4000-8000-000000000093"
-    const holds = [
-      { id: "started-log", job_id: STARTED, action: "seedance-2-5:8s:720p" },
-      { id: "unstarted-log", job_id: UNSTARTED, action: "seedance-2-5:8s:720p" },
-      { id: "other-log", job_id: OTHER, action: "nano-banana" },
-    ]
-    const flipped: Array<{ ids: unknown[]; noTaskOnly: boolean }> = []
+  /**
+   * The stop rule (lib/stop-rule.ts, decided 2026-12-05) on a Stop or an app
+   * run's cancel: a child whose paid call already went out — any provider task,
+   * a synchronous call billed whole, a video's send mark — is never flipped or
+   * refunded. It keeps running and keeps its hold; it finishes in the library
+   * and is charged. Only the rows the flip took are refunded.
+   */
+  function stoppedRunTables(children: Array<Record<string, unknown>>, holds: Array<{ id: string; job_id: string; action: string }>, atFlip: Record<string, Record<string, unknown>> = {}) {
+    const flips: JobsFlip[] = []
     vi.mocked(supabase.from).mockImplementation(((table: string) => {
       if (table === "workflow_executions") {
         return {
@@ -1628,34 +1671,83 @@ describe("POST /v1/workflow-executions/:id/cancel", () => {
       return {
         select: () => ({
           eq: () => ({
-            eq: () => ({ in: async () => ({ data: [
-              { id: STARTED, provider: "kie", job_type: "image-to-video", provider_task_id: "kie-task-1", model: "seedance-2-5" },
-              { id: UNSTARTED, provider: "kie", job_type: "image-to-video", provider_task_id: null, model: "seedance-2-5" },
-              { id: OTHER, provider: "kie", job_type: "generate-image", provider_task_id: "kie-task-2", model: "nano-banana" },
-            ], error: null }) }),
+            eq: () => ({ in: async () => ({ data: children, error: null }) }),
             maybeSingle: async () => ({ data: { reconcile_attempts: 0, reconcile_last_error: null, provider_call_started_at: null }, error: null }),
           }),
           in: async () => ({ data: [], error: null }),
         }),
-        update: () => ({
-          in: (_c: string, ids: unknown[]) => ({
-            in: () => {
-              const done = { then: (ok: (v: unknown) => unknown) => (flipped.push({ ids, noTaskOnly: false }), Promise.resolve({ data: null, error: null }).then(ok)) }
-              return Object.assign(done, { is: () => ({ is: () => ({ select: async () => (flipped.push({ ids, noTaskOnly: true }), { data: ids.map((id) => ({ id })), error: null }) }) }) })
-            },
-          }),
-        }),
+        update: replayedJobsUpdate(() => children.map((c) => ({ ...c, ...atFlip[c.id as string] })), (flip) => flips.push(flip)),
       }
     }) as never)
+    return flips
+  }
+
+  it("bulk cancel (a Stop, an app run's cancel): every child whose paid call went out is left running and keeps its hold — a Seedance 2.x video, any other job with a task, a synchronous call started, a send mark", async () => {
+    const T0 = "2026-12-05T10:00:00Z"
+    const STARTED = "00000000-0000-4000-8000-000000000091"
+    const UNSTARTED = "00000000-0000-4000-8000-000000000092"
+    const OTHER = "00000000-0000-4000-8000-000000000093"
+    const SYNC = "00000000-0000-4000-8000-000000000094"
+    const SENT = "00000000-0000-4000-8000-000000000095"
+    const flips = stoppedRunTables([
+      { id: STARTED, provider: "kie", job_type: "image-to-video", provider_task_id: "kie-task-1", model: "seedance-2-5" },
+      { id: UNSTARTED, provider: "kie", job_type: "image-to-video", provider_task_id: null, model: "seedance-2-5" },
+      { id: OTHER, provider: "kie", job_type: "generate-image", provider_task_id: "kie-task-2", model: "nano-banana" },
+      { id: SYNC, provider: "elevenlabs", job_type: "text-to-speech", provider_task_id: null, provider_kind: "elevenlabs-sync", provider_call_started_at: T0 },
+      { id: SENT, provider: "kie", job_type: "text-to-video", provider_task_id: null, video_send_started_at: T0, model: "kling-3.0" },
+    ], [
+      { id: "started-log", job_id: STARTED, action: "seedance-2-5:8s:720p" },
+      { id: "unstarted-log", job_id: UNSTARTED, action: "seedance-2-5:8s:720p" },
+      { id: "other-log", job_id: OTHER, action: "nano-banana" },
+      { id: "sync-log", job_id: SYNC, action: "elevenlabs-tts" },
+      { id: "sent-log", job_id: SENT, action: "kling-3.0:5s" },
+    ])
 
     const res = await authedPost(`/v1/workflow-executions/${TEST_EXEC_ID}/cancel`)
     expect(res.statusCode).toBe(200)
-    await vi.waitFor(() => expect(flipped.length).toBeGreaterThan(0))
     await vi.waitFor(() => expect(mockRefundCredits).toHaveBeenCalledWith("unstarted-log"))
-    // The started one is never flipped or refunded; the unstarted one only while it has no task.
-    expect(flipped.flatMap((f) => f.ids)).not.toContain(STARTED)
-    expect(flipped).toContainEqual({ ids: [UNSTARTED], noTaskOnly: true })
-    expect(mockRefundCredits).not.toHaveBeenCalledWith("started-log")
+    // Only the unsent child is named by the flip, which carries the rule's filters; only it is refunded.
+    expect(flips.map(flipInIds)).toEqual([[UNSTARTED]])
+    expect(flips[0]!.calls).toContainEqual(["is", ["provider_task_id", null]])
+    expect(flips[0]!.calls).toContainEqual(["or", ["provider_call_started_at.is.null,provider_kind.is.null,provider_kind.in.(pre-task,anthropic-sync,copilot-turn)"]])
+    expect(flips[0]!.calls).toContainEqual(["is", ["video_send_started_at", null]])
+    expect(mockRefundCredits).toHaveBeenCalledTimes(1)
+    for (const id of [STARTED, OTHER, SYNC, SENT]) expect(mockTryRemoveFromQueue).not.toHaveBeenCalledWith(id)
+  })
+
+  it("bulk cancel: a child whose call went out between the read and the flip is not flipped — only the rows the flip took are refunded", async () => {
+    const A = "00000000-0000-4000-8000-0000000000b1"
+    const B = "00000000-0000-4000-8000-0000000000b2"
+    for (const sent of [
+      { provider_task_id: "task-late" },
+      { provider_kind: "kie-suno-voice-create", provider_call_started_at: "2026-12-05T10:00:00Z" },
+      { video_send_started_at: "2026-12-05T10:00:00Z" },
+    ]) {
+      vi.clearAllMocks()
+      const flips = stoppedRunTables(
+        [{ id: A, provider: "kie", provider_task_id: null }, { id: B, provider: "kie", provider_task_id: null }],
+        [{ id: "log-a", job_id: A, action: "nano-banana" }, { id: "log-b", job_id: B, action: "nano-banana" }],
+        { [B]: sent },
+      )
+
+      const res = await authedPost(`/v1/workflow-executions/${TEST_EXEC_ID}/cancel`)
+      expect(res.statusCode).toBe(200)
+      await vi.waitFor(() => expect(mockRefundCredits).toHaveBeenCalledWith("log-a"))
+      expect(flips.map(flipInIds)).toEqual([[A, B]])
+      expect(flips[0]!.ids).toEqual([A])
+      expect(mockRefundCredits).not.toHaveBeenCalledWith("log-b")
+    }
+  })
+
+  it("bulk cancel on a database without the send marker: the flip names no send marker, and still cancels the unsent child", async () => {
+    routeSchema.ready = false
+    const A = "00000000-0000-4000-8000-0000000000c1"
+    const flips = stoppedRunTables([{ id: A, provider: "kie", provider_task_id: null }], [{ id: "log-a", job_id: A, action: "nano-banana" }])
+    const res = await authedPost(`/v1/workflow-executions/${TEST_EXEC_ID}/cancel`)
+    expect(res.statusCode).toBe(200)
+    await vi.waitFor(() => expect(mockRefundCredits).toHaveBeenCalledWith("log-a"))
+    expect(flips[0]!.calls).toContainEqual(["is", ["provider_task_id", null]])
+    expect(flips[0]!.calls).not.toContainEqual(["is", ["video_send_started_at", null]])
   })
 
   // ── concurrency lanes ──────────────────────────────────────────────────
@@ -1686,7 +1778,7 @@ describe("POST /v1/workflow-executions/:id/cancel", () => {
           }),
           in: async () => ({ data: [], error: null }),
         }),
-        update: () => ({ in: () => ({ in: async () => ({ data: null, error: null }) }) }),
+        update: replayedJobsUpdate(() => children),
       }
     }) as never)
     return executionUpdates
@@ -2099,19 +2191,9 @@ describe("POST /v1/workflow-executions/:id/cancel", () => {
         } as never
       }
       if (callNum === 3) {
-        // Job update — CAS chain (audit D2 + tenant scoping):
-        // update().eq(id).eq(user_id).in(status).select(id)
-        return {
-          update: vi.fn().mockReturnValue({
-            eq: vi.fn().mockReturnValue({
-              eq: vi.fn().mockReturnValue({
-                in: vi.fn().mockReturnValue({
-                  select: vi.fn().mockResolvedValue({ data: [{ id: TEST_JOB_ID }], error: null }),
-                }),
-              }),
-            }),
-          }),
-        } as never
+        // Job update — CAS chain (tenant scoping + the stop rule), replayed over the job:
+        // update().eq(id).eq(user_id).in(status).is().or()….select(id)
+        return { update: vi.fn().mockImplementation(replayedJobsUpdate(() => [{ id: TEST_JOB_ID, status: "pending" }])) } as never
       }
       // Call 4: usage_logs lookup for refund (added by workflow-cancel
       // credit-refund fix). Return no rows so refund is a no-op.
@@ -2143,8 +2225,8 @@ describe("POST /v1/workflow-executions/:id/cancel", () => {
         return { select: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue({ single: vi.fn().mockResolvedValue({ data: { id: TEST_JOB_ID, status: "pending" }, error: null }) }) }) }) } as never
       }
       if (callNum === 3) {
-        // CAS chain (audit D2 + tenant scoping): update().eq(id).eq(user_id).in(status).select(id)
-        return { update: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue({ in: vi.fn().mockReturnValue({ select: vi.fn().mockResolvedValue({ data: [{ id: TEST_JOB_ID }], error: null }) }) }) }) }) } as never
+        // CAS chain (tenant scoping + the stop rule), replayed over the job.
+        return { update: vi.fn().mockImplementation(replayedJobsUpdate(() => [{ id: TEST_JOB_ID, status: "pending" }])) } as never
       }
       // Call 4: usage_logs lookup — return one reserved hold for this job.
       return {
@@ -2171,13 +2253,10 @@ describe("POST /v1/workflow-executions/:id/cancel", () => {
    * that cannot be committed is left reserved and REPORTED.
    */
   function standaloneMeteredCancel(holds: Array<{ id: string; job_id: string; action: string }>) {
-    const jobsUpdate = vi.fn().mockReturnValue({
-      eq: vi.fn().mockReturnValue({
-        eq: vi.fn().mockReturnValue({
-          in: vi.fn().mockReturnValue({ select: vi.fn().mockResolvedValue({ data: [{ id: TEST_JOB_ID }], error: null }) }),
-        }),
-      }),
-    })
+    // The CAS replayed over the job: a metered LLM call in flight (`anthropic-sync`) is not held by the stop rule — D10 settles it.
+    const jobsUpdate = vi.fn().mockImplementation(replayedJobsUpdate(() => [
+      { id: TEST_JOB_ID, status: "pending", ...(callStarted.at ? { provider_kind: "anthropic-sync", provider_call_started_at: callStarted.at } : {}) },
+    ]))
     vi.mocked(supabase.from).mockImplementation(((table: string) => {
       if (table === "workflow_executions") {
         return { select: () => ({ eq: () => ({ eq: () => ({ single: async () => ({ data: null, error: { code: "PGRST116" } }) }) }) }) }
@@ -2232,6 +2311,66 @@ describe("POST /v1/workflow-executions/:id/cancel", () => {
     expect(res.statusCode).toBe(200)
     expect(mockRowSpend).not.toHaveBeenCalled()
     expect(mockRefundCredits).toHaveBeenCalledWith("tier-log")
+  })
+
+  /**
+   * The stop rule (lib/stop-rule.ts, decided 2026-12-05) on the standalone
+   * fallback: a job whose paid call already went out is in flight — not
+   * removed, not flipped, not refunded; it finishes in the library, charged.
+   * One sent between the read and the flip is not flipped either.
+   */
+  function standaloneStop(read: Record<string, unknown>, atFlip: Record<string, unknown> = read) {
+    const flips: JobsFlip[] = []
+    vi.mocked(supabase.from).mockImplementation(((table: string) => {
+      if (table === "workflow_executions") {
+        return { select: () => ({ eq: () => ({ eq: () => ({ single: async () => ({ data: null, error: { code: "PGRST116" } }) }) }) }) }
+      }
+      if (table === "usage_logs") {
+        const holds = [{ id: "log-1", job_id: TEST_JOB_ID, action: "nano-banana" }]
+        return { select: () => ({ in: () => ({ eq: async () => ({ data: holds, error: null }) }), eq: () => ({ eq: async () => ({ data: holds, error: null }) }) }) }
+      }
+      return {
+        select: () => ({
+          eq: () => ({
+            eq: () => ({ single: async () => ({ data: { id: TEST_JOB_ID, provider: "kie", ...read }, error: null }) }),
+            maybeSingle: async () => ({ data: { reconcile_attempts: 0, reconcile_last_error: null, provider_call_started_at: null }, error: null }),
+          }),
+          in: async () => ({ data: [], error: null }),
+        }),
+        update: replayedJobsUpdate(() => [{ id: TEST_JOB_ID, ...atFlip }], (flip) => flips.push(flip)),
+      }
+    }) as never)
+    return flips
+  }
+
+  it("a standalone job whose paid call went out (a provider task, a synchronous call started, a send mark) is in flight: not removed, not flipped, not refunded", async () => {
+    for (const sent of [
+      { provider_task_id: "kie-task-1" },
+      { provider_kind: "elevenlabs-sync", provider_call_started_at: "2026-12-05T10:00:00Z" },
+      { job_type: "image-to-video", video_send_started_at: "2026-12-05T10:00:00Z" },
+    ]) {
+      vi.clearAllMocks()
+      const flips = standaloneStop({ status: "processing", provider_task_id: null, ...sent })
+      const res = await authedPost(`/v1/workflow-executions/${TEST_JOB_ID}/cancel`)
+      expect(res.statusCode).toBe(200)
+      expect(res.json()).toEqual({ success: true, inFlight: true })
+      expect(mockTryRemoveFromQueue).not.toHaveBeenCalled()
+      expect(flips).toHaveLength(0)
+      expect(mockRefundCredits).not.toHaveBeenCalled()
+    }
+  })
+
+  it("a standalone job whose call went out between the read and the flip is not flipped, and nothing is refunded", async () => {
+    const read = { status: "processing", provider_task_id: null }
+    const flips = standaloneStop(read, { ...read, provider_task_id: "task-late" })
+    const res = await authedPost(`/v1/workflow-executions/${TEST_JOB_ID}/cancel`)
+    expect(res.statusCode).toBe(200)
+    expect(flips).toHaveLength(1)
+    expect(flips[0]!.ids).toEqual([])
+    expect(flips[0]!.calls).toContainEqual(["is", ["provider_task_id", null]])
+    expect(flips[0]!.calls).toContainEqual(["is", ["video_send_started_at", null]])
+    expect(mockRefundCredits).not.toHaveBeenCalled()
+    expect(mockInvalidateBalanceCache).not.toHaveBeenCalled()
   })
 
   it("returns 404 when neither execution nor job found", async () => {

@@ -33,24 +33,32 @@ vi.mock("@/lib/config.js", () => ({
 }))
 
 vi.mock("@/lib/supabase.js", () => {
-  const TERMINAL = new Set(["completed", "failed", "cancelled"])
+  type Replay = Record<string, (...args: unknown[]) => Replay>
+  /** The cancel's write as the database runs it: every filter it chains (eq, not, in, and the stop rule's is / or) over the row. */
+  async function writes(row: Record<string, unknown>, patch: Record<string, unknown>, calls: Array<[string, unknown[]]>): Promise<boolean> {
+    const { memorySupabase } = await import("../../../test/memory-tables.js")
+    let replay = (memorySupabase({ tables: { jobs: [{ ...row }] } }).from("jobs") as unknown as Replay).update!(patch)
+    for (const [method, args] of calls) replay = replay[method]!(...args)
+    const { data } = await (replay.select!("id") as unknown as PromiseLike<{ data: unknown[] | null }>)
+    return (data ?? []).length > 0
+  }
   function builder(table: string) {
     let op: "select" | "update" | "insert" = "select"
     let patch: Record<string, unknown> = {}
     const filters: Record<string, unknown> = {}
-    let excludeTerminal = false
+    const calls: Array<[string, unknown[]]> = []
     const b: Record<string, unknown> = {}
     b.select = () => b
     b.update = (p: Record<string, unknown>) => { op = "update"; patch = p; return b }
     b.insert = () => { op = "insert"; return b }
-    b.eq = (column: string, value: unknown) => { filters[column] = value; return b }
-    b.not = () => { excludeTerminal = true; return b }
-    for (const m of ["in", "order", "limit", "is", "neq"]) b[m] = () => b
-    const result = () => {
+    b.eq = (column: string, value: unknown) => { filters[column] = value; calls.push(["eq", [column, value]]); return b }
+    for (const m of ["in", "is", "or", "not"]) b[m] = (...args: unknown[]) => { calls.push([m, args]); return b }
+    for (const m of ["order", "limit", "neq"]) b[m] = () => b
+    const result = async () => {
       if (table === "jobs") {
         const row = h.jobs.get(String(filters.id))
         if (op === "update") {
-          if (!row || (excludeTerminal && TERMINAL.has(String(row.status)))) return { data: [], error: null }
+          if (!row || !(await writes(row, patch, calls))) return { data: [], error: null }
           Object.assign(row, patch)
           return { data: [{ id: filters.id, user_id: "user-1", provider_task_id: null, provider_kind: null, model_identifier: null, credits: 45 }], error: null }
         }
@@ -62,11 +70,11 @@ vi.mock("@/lib/supabase.js", () => {
       return { data: { status: "running" }, error: null }
     }
     b.single = async () => {
-      const r = result()
+      const r = await result()
       return { data: Array.isArray(r.data) ? r.data[0] ?? null : r.data, error: null }
     }
     b.maybeSingle = b.single
-    b.then = (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => Promise.resolve(result()).then(res, rej)
+    b.then = (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => result().then(res, rej)
     return b
   }
   return { supabase: { from: (table: string) => builder(table) } }
@@ -100,8 +108,8 @@ const ANSWER = {
 }
 const creator: SimpleNode = { id: "creator", type: "ugc-creator", data: { label: "c", source: "sampled", gender: "woman", keepResult: false } }
 
-/** One run of the creator whose image job is in flight when the run is cancelled. */
-async function cancelledRun() {
+/** One run of the creator whose image job is in flight when the run is cancelled (its error, by default "Execution cancelled"). */
+async function cancelledRun(expected: string | RegExp = "Execution cancelled") {
   const ctx = {
     executionId: "exec-1", workflowId: "wf-1", userId: "user-1", triggerType: "manual",
     billingContext: { payer: "user", userId: "user-1" }, cancelled: false, isAppRun: false, onJobCreated: vi.fn(),
@@ -110,7 +118,7 @@ async function cancelledRun() {
   h.fetchMock
     .mockResolvedValueOnce(reply(200, ANSWER))                                    // the builder
     .mockImplementationOnce(async () => { ctx.cancelled = true; return reply(200, { jobId: "img-1" }) })  // the image job starts; the run is cancelled
-  await expect(executeNode(creator, { ugc: { category: "saas" } } as never, [], [creator], {}, ctx as never)).rejects.toThrow("Execution cancelled")
+  await expect(executeNode(creator, { ugc: { category: "saas" } } as never, [], [creator], {}, ctx as never)).rejects.toThrow(expected)
 }
 
 beforeEach(() => {
@@ -132,6 +140,15 @@ describe("a cancelled run's in-flight UGC Creator image job", () => {
     await cancelledRun()
     await cancelledRun()                     // the route hands the same job back; it is already cancelled
     expect(h.refundCredits).toHaveBeenCalledTimes(1)
+  })
+  // The stop rule (lib/stop-rule.ts): an image job whose call went out — its
+  // provider task saved — is not cancelled: it finishes and is charged.
+  it("whose provider task is out is left running: not cancelled, nothing refunded", async () => {
+    h.jobs.set("img-1", { ...h.jobs.get("img-1")!, provider_task_id: "kie-img-1" })
+    await cancelledRun(/already been sent to the model/)
+    expect(h.jobs.get("img-1")!.status).toBe("processing")
+    expect(h.refundCredits).not.toHaveBeenCalled()
+    expect(h.logs[0]!.status).toBe("reserved")
   })
   it("a refund of a job whose reservation was already given back finds nothing to refund", async () => {
     expect(await refundReservedCreditsForJob("img-1")).toBe(1)

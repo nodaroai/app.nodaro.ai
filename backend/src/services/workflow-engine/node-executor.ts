@@ -1,8 +1,8 @@
 import { routedWorkflowVideoAddonBase } from "../../lib/loop-trim-addon.js"
-import { stopRuleSelect } from "../../lib/video-route-schema.js"
+import { stopRuleSelect, videoRouteSchemaReady } from "../../lib/video-route-schema.js"
 import { ALTERNATE_ROUTE_JOB_TYPES } from "../../lib/alternate-route-request.js"
 import { projectDubbingCreditOverride, stampDubbingDuration } from "../../lib/dubbing-pricing.js"
-import { STOP_RULE_COLUMNS, finishesWhenStopped, stopsAtSegmentBoundary, unstartedSegmentJob, followedLane, stoppedFinishingError, type StopRuleRow } from "../../lib/stop-rule.js"
+import { STOP_RULE_COLUMNS, finishesWhenStopped, stopsAtSegmentBoundary, unstartedSegmentJob, withUnsentFilters, stoppedFinishingError, type StopRuleRow } from "../../lib/stop-rule.js"
 import { bindRowlessRouteToken, rowlessRunTokenFor } from "../../lib/video-route-decision.js"
 import { isRouteCannotTakeRequestError } from "../../lib/video-route-refusal.js"
 import { dubbingRunImportRequest, dubbingSourceRefusal } from "../../lib/dubbing-source.js"
@@ -178,7 +178,7 @@ import { addBudgetExcess, declaredJobBudgetMs, nodeCeilings, type NodeCeilings }
 import { ROUTED_WAIT_BUDGET_MS, ROUTED_WAIT_COLUMNS, waitsOnRoute, type RoutedWaitRow } from "../../lib/routed-wait.js"
 import { BudgetedDeadline, executionBudgetExcessMs } from "../../lib/execution-budget.js"
 import { addRunLaneWait, executionQueuedMs } from "../../lib/concurrency-lanes/execution-wait.js"
-import { isParkedJobStatus } from "../../lib/job-status.js"
+import { isParkedJobStatus, PARKED_JOB_STATUSES } from "../../lib/job-status.js"
 import { isSourceNode, isSkipNode } from "./execution-graph.js"
 import { cancelInFlightChildJobs } from "../../lib/reconcile/cancel-inflight-jobs.js"
 import { withdrawFromLane } from "../../lib/concurrency-lanes/withdraw.js"
@@ -3623,10 +3623,13 @@ export async function cancelJobAndThrow(
   // billed cost is committed, never refunded (the reconcile sweep's rule).
   // One that cannot be committed yet stays with the sweep: the job is left
   // as it is — not cancelled, nothing refunded.
-  // The stop rule (lib/stop-rule.ts): a followed video run whose task already
-  // started is not cancelled — it finishes in its owner's library and is
+  // The stop rule (lib/stop-rule.ts): a job whose paid call already went out
+  // is not cancelled or refunded — it finishes in its owner's library and is
   // charged; the node reads as stopped. A timeout follows the same rule (the
   // run goes on and is delivered late; only the node stops waiting).
+  // The rule's one exception is a held job (parked on a reviewer): its call
+  // went out, but a cancel withdraws it and refunds it, as on every cancel
+  // path (D17) — a reservation is never left parked behind a reviewer.
   const timedOut = reason !== "Execution cancelled"
   let stopRow = await readStopRuleRow(jobId)
   if (!stopRow && (nodeType === "generate-video" || nodeType === "video-to-video"
@@ -3635,29 +3638,30 @@ export async function cancelJobAndThrow(
     // A database outage is not evidence that a paid video is safe to cancel.
     if (!stopRow) throw new Error("Could not verify whether the video had already started")
   }
-  if (stopRow?.live && stopsAtSegmentBoundary(stopRow) && !unstartedSegmentJob(stopRow)) {
+  const parked = stopRow?.live === true && typeof stopRow.status === "string" && isParkedJobStatus(stopRow.status)
+  if (!parked && stopRow?.live && stopsAtSegmentBoundary(stopRow) && !unstartedSegmentJob(stopRow)) {
     await (await import("../../workers/shared.js")).requestJobStop(jobId)
     throw stoppedFinishingError(timedOut)
   }
-  if (stopRow?.live && finishesWhenStopped(stopRow)) throw stoppedFinishingError(timedOut)
-  const followed = stopRow ? followedLane(stopRow) : false
+  if (!parked && stopRow?.live && finishesWhenStopped(stopRow)) throw stoppedFinishingError(timedOut)
   const meteredVerdict = hasCredits() ? await settleMeteredHoldsBeforeCancel(jobId) : "not-metered"
   if (meteredVerdict === "retry") {
     throw new Error(reason)
   }
-  let flip = supabase
+  // A job is cancelled only while its paid call has not gone out (a free
+  // cancel): a call sent between the read above and this write keeps it running.
+  // A held job is cancelled while it is still held.
+  const live = supabase
     .from("jobs")
     .update({ status: "cancelled" })
     .eq("id", jobId)
     .not("status", "in", "(completed,failed,cancelled)")
-  // A followed run is cancelled only while no task exists (a free cancel): a
-  // task saved between the read above and this write keeps it running.
-  if (stopRow && unstartedSegmentJob(stopRow)) flip = flip.in("status", ["queued", "pending"]).is("video_send_started_at", null).is("provider_task_id", null)
-  else if (followed) flip = flip.is("provider_task_id", null).is("video_send_started_at", null)
+  let flip = parked ? live.in("status", [...PARKED_JOB_STATUSES]) : withUnsentFilters(live, await videoRouteSchemaReady())
+  if (stopRow && unstartedSegmentJob(stopRow)) flip = flip.in("status", ["queued", "pending"])
   const { data: flipped } = await flip
     // Real columns only: a returned column the table lacks fails the whole
     // UPDATE (it is one statement), which left the job running and unrefunded.
-    .select("id, user_id, provider_task_id, provider_kind, credits, setHoldCreditId:input_data->>setHoldCreditId")
+    .select("id, setHoldCreditId:input_data->>setHoldCreditId")
 
   if (flipped && flipped.length > 0) {
     // A cancelled SET job leaves no picture behind (no extra read for any other job).
@@ -3696,52 +3700,18 @@ export async function cancelJobAndThrow(
         console.warn(`[node-executor] refund of cancelled job ${jobId} failed:`, err)
       })
     }
-    // Audit A3: when the cancelled job had a provider task in flight, the
-    // refund is a provider-paid/user-refunded revenue leak (we ate the
-    // provider cost). Log a credit_anomalies row for admin visibility —
-    // exhaustion refunds get one (reconcile_exhausted); timeout refunds
-    // previously leaked invisibly. Best-effort: never block the throw.
-    const row = flipped[0] as {
-      user_id?: string
-      provider_task_id?: string | null
-      provider_kind?: string | null
-      credits?: number | null
-    }
-    if (row.provider_task_id && row.user_id) {
-      await supabase.from("credit_anomalies" as "assets").insert({
-        job_id: jobId,
-        user_id: row.user_id,
-        usage_log_id: usageLogId ?? null,
-        model_identifier: row.provider_kind ?? "unknown",
-        provider: row.provider_kind ?? null,
-        credits_estimated: row.credits ?? creditsUsed ?? 0,
-        credits_actual: 0,
-        diff: -(row.credits ?? creditsUsed ?? 0),
-        provider_cost_usd: 0,
-        anomaly_type: "timeout_refund_post_provider",
-        status: "pending",
-        admin_notes:
-          `Node timeout cancelled an in-flight provider job (task=${row.provider_task_id}, ` +
-          `kind=${row.provider_kind ?? "?"}); reserved credits refunded but the provider was paid. Reason: ${reason}`,
-      } as Record<string, unknown>).then(
-        ({ error: anomalyErr }) => {
-          if (anomalyErr) console.warn(`[node-executor] timeout anomaly log failed for ${jobId}: ${anomalyErr.message}`)
-        },
-        (err: unknown) => console.warn(`[node-executor] timeout anomaly log failed for ${jobId}:`, err),
-      )
-    }
+    // (A job whose provider call was already out is never flipped here — the
+    // stop rule's filters above — so no cancel refunds what the provider billed.)
     throw new Error(reason)
   }
 
-  // 0 rows flipped on a followed run that is still live: its task started in between.
-  if (followed || (stopRow && unstartedSegmentJob(stopRow))) {
-    const now = await readStopRuleRow(jobId)
-    if (now?.live && stopsAtSegmentBoundary(now)) {
-      await (await import("../../workers/shared.js")).requestJobStop(jobId)
-      throw stoppedFinishingError(timedOut)
-    }
-    if (now?.live && finishesWhenStopped(now)) throw stoppedFinishingError(timedOut)
+  // 0 rows flipped on a job that is still live: its call went out in between.
+  const now = await readStopRuleRow(jobId)
+  if (now?.live && stopsAtSegmentBoundary(now)) {
+    await (await import("../../workers/shared.js")).requestJobStop(jobId)
+    throw stoppedFinishingError(timedOut)
   }
+  if (now?.live && finishesWhenStopped(now)) throw stoppedFinishingError(timedOut)
   // 0 rows flipped → the job reached a terminal state in the poll gap.
   const { data: jobRecord } = await supabase
     .from("jobs")

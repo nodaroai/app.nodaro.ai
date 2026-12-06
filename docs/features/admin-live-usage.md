@@ -39,8 +39,9 @@ occupancy against the share one person may hold.
 Click a user in either view to open their drawer: their running and waiting
 jobs (type, model, source, how long each has waited or run), a **Cancel** on a
 job waiting for a slot, their override editor (Cloud), and their last 30 days.
-Cancel asks first, and goes through the owner's own cancel; on Cloud the job's
-reserved credits are refunded.
+Cancel asks first, and goes through the owner's own cancel: on Cloud the waiting
+job's reserved credits are refunded. A job that started in the meantime is not
+cancelled; it finishes and is charged, as with any cancel.
 
 ## Last 30 days
 

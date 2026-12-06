@@ -1707,8 +1707,9 @@ export async function getCharacterTraining(
 }
 
 /**
- * Tear down the trained LoRA: cancels in-flight training, refunds reserved
- * credits, deletes the Replicate model, nulls out the LoRA columns.
+ * Tear down the trained LoRA: stops a training still in flight (already sent
+ * to the provider, so it is charged, not refunded), deletes the Replicate
+ * model, nulls out the LoRA columns.
  */
 export async function deleteCharacterLora(
   characterId: string,

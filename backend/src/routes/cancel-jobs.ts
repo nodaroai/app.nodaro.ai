@@ -1,5 +1,5 @@
-import { followedLane, finishesWhenStopped, stopsAtSegmentBoundary, VIDEO_SEGMENT_STOP_JOB_TYPES, STOP_RULE_COLUMNS, type StopRuleRow } from "../lib/stop-rule.js"
-import { stopRuleSelect } from "../lib/video-route-schema.js"
+import { followedLane, finishesWhenStopped, stopsAtSegmentBoundary, withUnsentFilters, VIDEO_SEGMENT_STOP_JOB_TYPES, STOP_RULE_COLUMNS, type StopRuleRow } from "../lib/stop-rule.js"
+import { stopRuleSelect, videoRouteSchemaReady } from "../lib/video-route-schema.js"
 import type { FastifyInstance } from "fastify"
 import { z } from "zod"
 import { supabase } from "../lib/supabase.js"
@@ -9,7 +9,6 @@ import { oneScanAtATime, tryRemoveFromQueue } from "../lib/queue.js"
 import { withdrawFromLane } from "../lib/concurrency-lanes/withdraw.js"
 import { cancelOwnedJob, cancelRunningChildJobs, refundReservedHolds } from "../lib/cancel-job.js"
 import { IN_FLIGHT_JOB_STATUSES, isParkedJobStatus } from "../lib/job-status.js"
-import { BACKGROUND_SCRAPE_JOB_TYPES } from "../lib/background-scrape/job-types.js"
 import { invalidateBalanceCache } from "../ee/routes/credits.js"
 
 /** How many queue removals cancel-all runs at once. */
@@ -89,10 +88,11 @@ export async function cancelJobsRoutes(app: FastifyInstance) {
 
     try {
       // Get all cancellable jobs for this user: not yet at the external
-      // provider (provider_task_id IS NULL), OR abandoned to the reconcile
-      // system (reconcile_attempts > 0 — audit D2, same rule as single
-      // cancel), OR parked in review. Live in-flight jobs can't be killed —
-      // they run to completion — so we leave them alone.
+      // provider (provider_task_id IS NULL), OR parked in review. A job whose
+      // paid call already went out is never cancelled and refunded (the stop
+      // rule, lib/stop-rule.ts — in recovery or a background scrape too,
+      // decided 2026-12-05): it runs to completion and is charged, so we
+      // leave it alone.
       //
       // A held job fails BOTH halves of the old predicate (it is
       // `pending_review`, and it has a provider task because the provider
@@ -105,9 +105,7 @@ export async function cancelJobsRoutes(app: FastifyInstance) {
         .select(jobsSelect)
         .eq("user_id", userId)
         .in("status", [...IN_FLIGHT_JOB_STATUSES])
-        // A background scrape saves its provider run only to re-attach after an
-        // interruption: it stays cancellable while it runs, as it was in its route.
-        .or(`provider_task_id.is.null,reconcile_attempts.gt.0,status.eq.pending_review,job_type.in.(${VIDEO_SEGMENT_STOP_JOB_TYPES.join(",")}),job_type.in.(${[...BACKGROUND_SCRAPE_JOB_TYPES].join(",")})`)
+        .or(`provider_task_id.is.null,status.eq.pending_review,job_type.in.(${VIDEO_SEGMENT_STOP_JOB_TYPES.join(",")})`)
 
       if (fetchError) {
         return sendInternalError(reply, req, fetchError, "Failed to fetch jobs")
@@ -158,15 +156,17 @@ export async function cancelJobsRoutes(app: FastifyInstance) {
       }
       await Promise.all(Array.from({ length: Math.min(REMOVE_CONCURRENCY, jobIds.length) }, remover))
 
-      // CAS-update to cancelled (live rows only) and refund ONLY the rows we
-      // actually flipped — a job that completed between the SELECT and this
-      // UPDATE keeps its committed credits.
-      const { data: cancelledRows, error: updateError } = await supabase
-        .from("jobs")
-        .update({ status: "cancelled" })
-        .in("id", jobIds)
-        .in("status", ["pending", "queued", "processing"])
-        .select("id")
+      // CAS-update to cancelled (live rows whose paid call has not gone out)
+      // and refund ONLY the rows we actually flipped — a job that completed,
+      // or sent its call, between the SELECT and this UPDATE keeps its credits.
+      const { data: cancelledRows, error: updateError } = await withUnsentFilters(
+        supabase
+          .from("jobs")
+          .update({ status: "cancelled" })
+          .in("id", jobIds)
+          .in("status", ["pending", "queued", "processing"]),
+        await videoRouteSchemaReady(),
+      ).select("id")
 
       if (updateError) {
         return sendInternalError(reply, req, updateError, "Failed to cancel jobs")

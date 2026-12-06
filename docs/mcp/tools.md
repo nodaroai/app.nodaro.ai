@@ -1513,7 +1513,8 @@ the training takes about 15 minutes — follow it on `get_character` (`training`
 Refused while a training of the character is in flight (`already_training_or_not_found`)
 or with fewer than 4 images (`insufficient_training_images`). Costs
 **1,650 credits**<!-- credits: character-lora-training --> per training, refunded if
-it fails or is cancelled; re-training a trained character costs the same again.
+it fails (a training stopped after it started is charged, not refunded: it was
+already sent to the model); re-training a trained character costs the same again.
 
 **Input:** `id`, `selected_image_urls`
 

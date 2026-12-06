@@ -50,14 +50,32 @@ let slotWaitColumnMissing = false
 let slotWaitColumnReads = 0
 
 vi.mock("../../../lib/supabase.js", () => {
+  /**
+   * The cancel's CAS (`cancelJobAndThrow`) as the database runs it: every
+   * filter it chains (eq, not, in, and the stop rule's is / or) is replayed
+   * over the job's row as the polls read it, so a job whose paid call went out
+   * is not flipped.
+   */
+  async function flipJob(patch: Record<string, unknown>, calls: Array<[string, unknown[]]>) {
+    type Replay = Record<string, (...args: unknown[]) => Replay>
+    const { memorySupabase } = await import("../../../test/memory-tables.js")
+    let replay = (memorySupabase({ tables: { jobs: [{ id: JOB_ID, status: "processing", ...jobRecord }] } }).from("jobs") as unknown as Replay).update!(patch)
+    for (const [method, args] of calls) replay = replay[method]!(...args)
+    const { data } = await (replay.select!("id") as unknown as PromiseLike<{ data: unknown[] | null }>)
+    return { data: (data ?? []).length > 0 ? [{ id: JOB_ID }] : [], error: null }
+  }
   function jobsBuilder() {
     let op: "select" | "insert" | "update" | "delete" | null = null
+    /** Every filter, in order (what the cancel's CAS is replayed with). */
+    const calls: Array<[string, unknown[]]> = []
+    let patch: Record<string, unknown> | null = null
     const b: Record<string, unknown> = {}
     const self = () => b
     b.select = (cols?: string) => { op ??= "select"; if (typeof cols === "string") selectedColumns = cols; return b }
-    for (const m of ["eq", "not", "in", "order", "limit", "is", "neq"]) b[m] = self
+    for (const m of ["eq", "not", "in", "is", "or"]) b[m] = (...args: unknown[]) => { calls.push([m, args]); return b }
+    for (const m of ["order", "limit", "neq"]) b[m] = self
     b.insert = () => { op = "insert"; return b }
-    b.update = (patch: Record<string, unknown>) => { op = "update"; jobUpdates.push(patch); return b }
+    b.update = (p: Record<string, unknown>) => { op = "update"; patch = p; jobUpdates.push(p); return b }
     b.delete = () => { op = "delete"; return b }
     b.single = async () => {
       if (op === "insert") return { data: { id: JOB_ID }, error: null }
@@ -67,10 +85,11 @@ vi.mock("../../../lib/supabase.js", () => {
     }
     b.maybeSingle = async () => (op === "insert" ? { data: { id: JOB_ID }, error: null } : { data: jobRecord, error: null })
     // Awaited without a terminal: an UPDATE ... RETURNING (cancelJobAndThrow's
-    // CAS) yields the flipped rows; anything else yields nothing.
+    // CAS, replayed over the job's row) yields the flipped rows; anything else yields nothing.
     b.then = (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) =>
       Promise.resolve(
-        op === "update" ? { data: [{ id: JOB_ID, user_id: "user-1", provider_task_id: null }], error: null } : { data: null, error: null },
+        op === "update" && patch?.status === "cancelled" ? flipJob(patch, calls)
+          : op === "update" ? { data: [{ id: JOB_ID, user_id: "user-1", provider_task_id: null }], error: null } : { data: null, error: null },
       ).then(res, rej)
     return b
   }
@@ -234,6 +253,31 @@ describe("pollJobToCompletion — a job parked in pending_review", () => {
     expect(settled).toHaveLength(1)
     expect(settled[0].ok).toBe(false)
     expect((settled[0].value as Error).message).toBe("Execution cancelled")
+    expect(jobUpdates.filter((u) => u.status === "cancelled")).toHaveLength(1)
+    expect(mockRefund).toHaveBeenCalled()
+  }, 30_000)
+
+  // A held row usually carries its provider task: the provider delivered and
+  // the result waits on a reviewer. The stop rule (a job whose call went out
+  // finishes, charged) has one exception, the held job: a cancel withdraws it
+  // and refunds it, on every cancel path (D17) — never left parked.
+  it("a user cancel takes a held child whose provider task is out too: the stop rule never keeps a reservation parked behind a reviewer (D17)", async () => {
+    jobRecord = { status: "pending_review", output_data: null, error_message: null, progress: 100, provider_task_id: "kie-task-1", job_type: "video-analysis" }
+    const ctx = makeCtx()
+
+    const settled: Array<{ ok: boolean; value: unknown }> = []
+    const running = executeNode(vaNode(), {}, [], [vaNode()], {}, ctx).then(
+      (v) => settled.push({ ok: true, value: v }),
+      (e) => settled.push({ ok: false, value: e }),
+    )
+
+    await advance(1 * MINUTE)
+    ctx.cancelled = true
+    await advance(1 * MINUTE)
+    await running
+
+    expect(settled).toHaveLength(1)
+    expect((settled[0]!.value as Error).message).toBe("Execution cancelled")
     expect(jobUpdates.filter((u) => u.status === "cancelled")).toHaveLength(1)
     expect(mockRefund).toHaveBeenCalled()
   }, 30_000)

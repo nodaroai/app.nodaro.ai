@@ -22,21 +22,45 @@ const mocks = vi.hoisted(() => {
     },
   })
   const selectMock = vi.fn(() => selectChain({}))
-  // update chain: from("jobs").update(...).eq(...).in(...).select("id") → flipped
+  // update chain: from("jobs").update(...).eq("id").in("status"), the stop
+  // rule's filters (is / or) and a render's pinned stamp, then select("id").
+  // The filters are REPLAYED over the rows as they stand when the flip lands (a
+  // row with no status reads as `processing`), so a row whose paid call went
+  // out is not flipped, as in the database. `flipCalls` keeps each flip's filters.
   const updateCalls: Array<Record<string, unknown>> = []
-  const updSelectMock = vi.fn(() => Promise.resolve({ data: [{ id: "flipped" }], error: null }))
-  const updInMock = vi.fn((_col: string, statuses: unknown) => {
-    statusLists.push({ op: "cas", statuses })
-    return { select: updSelectMock }
-  })
-  const updEqMock = vi.fn(() => ({ in: updInMock }))
+  const flipCalls: Array<Array<[string, unknown[]]>> = []
+  type Replay = Record<string, (...args: unknown[]) => Replay>
   const updateMock = vi.fn((arg: Record<string, unknown>) => {
     updateCalls.push(arg)
-    return { eq: updEqMock }
+    const calls: Array<[string, unknown[]]> = []
+    flipCalls.push(calls)
+    const chain: Record<string, unknown> = {}
+    for (const method of ["eq", "in", "is", "or"]) {
+      chain[method] = (...args: unknown[]) => {
+        if (method === "in") statusLists.push({ op: "cas", statuses: args[1] })
+        calls.push([method, args])
+        return chain
+      }
+    }
+    chain.select = async () => {
+      const { memorySupabase } = await import("../../../test/memory-tables.js")
+      const table = rows.map((r) => ({ status: "processing", ...ROW_DEFAULTS, ...r }))
+      let replay = (memorySupabase({ tables: { jobs: table } }).from("jobs") as unknown as Replay).update!(arg)
+      for (const [method, args] of calls) replay = replay[method]!(...args)
+      const { data } = await (replay.select!("id") as unknown as PromiseLike<{ data: unknown[] | null }>)
+      return { data: (data ?? []).length > 0 ? [{ id: "flipped" }] : [], error: null }
+    }
+    return chain
   })
   const fromMock = vi.fn(() => ({ select: selectMock, update: updateMock }))
-  return { refundMock, rows, selectInMock, updateMock, updateCalls, fromMock, statusLists }
+  return { refundMock, rows, selectInMock, updateMock, updateCalls, flipCalls, fromMock, statusLists }
 })
+// Whether this database has the send marker (`videoRouteSchemaReady`): it does, unless a test says not.
+const schema = vi.hoisted(() => ({ ready: true }))
+vi.mock("../../video-route-schema.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../video-route-schema.js")>()),
+  videoRouteSchemaReady: async () => schema.ready,
+}))
 
 vi.mock("../../supabase.js", () => ({ supabase: { from: mocks.fromMock } }))
 vi.mock("../../credits-job-lifecycle.js", () => ({ refundReservedCreditsForJob: mocks.refundMock }))
@@ -68,6 +92,8 @@ describe("cancelInFlightChildJobs — adoption split (audit A2)", () => {
     vi.clearAllMocks()
     mocks.rows.length = 0
     mocks.updateCalls.length = 0
+    mocks.flipCalls.length = 0
+    schema.ready = true
     mocks.statusLists.length = 0
     mocks.refundMock.mockResolvedValue(1)
     owned.meteredVerdict.mockResolvedValue("not-metered")
@@ -219,7 +245,9 @@ describe("cancelInFlightChildJobs — adoption split (audit A2)", () => {
     expect(adoptable.get("node-10")?.budgetMs).toBeUndefined()
   })
 
-  it("POST-provider FAN-OUT iteration (iterationIndex set) → cancelled, not adopted", async () => {
+  // The RESUME re-runs what it cancels, so a started row it cannot adopt is
+  // cancelled and refunded there: the user pays for the re-run, once.
+  it("resume: a POST-provider FAN-OUT iteration (iterationIndex set) → cancelled for its re-run, not adopted", async () => {
     mocks.rows.push({
       id: "j-fan",
       input_data: { node_id: "node-3", iterationIndex: 2 },
@@ -228,27 +256,116 @@ describe("cancelInFlightChildJobs — adoption split (audit A2)", () => {
       credits: 5,
     })
 
-    const { cancelled, adoptable } = await cancelInFlightChildJobs("exec-1", "owner-1")
+    const { cancelled, adoptable } = await cancelInFlightChildJobs("exec-1", "owner-1", { adoptLiveBudgetedRenders: true })
 
     expect(cancelled).toBe(1)
     expect(adoptable.size).toBe(0)
     expect(mocks.refundMock).toHaveBeenCalledWith("j-fan")
   })
 
-  // The stop rule (lib/stop-rule.ts): a Seedance 2.x video whose task already started is being
-  // made and will be finished by the reconcile sweep. It is never cancelled and refunded here.
-  it("a started Seedance 2.x video that cannot be adopted (a fan-out iteration, an orphan) is left to finish: not cancelled, not refunded", async () => {
+  // The stop rule (lib/stop-rule.ts, decided 2026-12-05): a cancel that ENDS
+  // the run never cancels and refunds a child whose paid call already went out
+  // — a task, a synchronous call billed whole, a video's send mark. It
+  // finishes, lands in the library and is charged.
+  it("a cancel that ends the run leaves every started child it cannot adopt to finish: not cancelled, not refunded, not withdrawn", async () => {
+    const T0 = "2026-12-05T10:00:00Z"
     mocks.rows.push(
-      { id: "j-fan-video", input_data: { node_id: "node-3", iterationIndex: 2, type: "image-to-video", provider: "seedance-2-5" }, provider_task_id: "task-2", usage_log_id: "ul-3", credits: 5, job_type: "image-to-video" },
-      { id: "j-orphan-video", input_data: { type: "text-to-video", provider: "seedance-2" }, provider_task_id: "task-3", usage_log_id: "ul-4", credits: 5, job_type: "text-to-video" },
+      { id: "j-fan-task", input_data: { node_id: "node-3", iterationIndex: 2, type: "generate-image" }, provider_task_id: "kie-task-2", usage_log_id: "ul-3", credits: 5 },
+      { id: "j-orphan-task", input_data: { type: "generate-image" }, provider_task_id: "kie-task-3" },
+      { id: "j-fan-sync", input_data: { node_id: "node-4", iterationIndex: 0, type: "text-to-speech" }, provider_task_id: null, provider_kind: "elevenlabs-sync", provider_call_started_at: T0 },
+      { id: "j-fan-sent", input_data: { node_id: "node-5", iterationIndex: 1, type: "image-to-video" }, provider_task_id: null, video_send_started_at: T0, job_type: "image-to-video" },
     )
 
     const { cancelled, adoptable } = await cancelInFlightChildJobs("exec-1", "owner-1")
 
     expect(cancelled).toBe(0)
     expect(adoptable.size).toBe(0)
-    expect(mocks.refundMock).not.toHaveBeenCalled()
     expect(mocks.updateMock).not.toHaveBeenCalled()
+    expect(mocks.refundMock).not.toHaveBeenCalled()
+    expect(lanes.withdrawFromLane).not.toHaveBeenCalled()
+  })
+
+  it("a cancel that ends the run still cancels and refunds a child whose call did not go out (a worker's pickup beat, a measured LLM call between its calls)", async () => {
+    const T0 = "2026-12-05T10:00:00Z"
+    mocks.rows.push(
+      { id: "j-beat", input_data: { node_id: "node-1", iterationIndex: 0, type: "generate-image" }, provider_task_id: null, provider_kind: "pre-task", provider_call_started_at: T0 },
+      { id: "j-llm", input_data: { node_id: "node-2", iterationIndex: 0, type: "generate-script" }, provider_task_id: null, provider_kind: "anthropic-sync", provider_call_started_at: T0 },
+    )
+
+    const { cancelled } = await cancelInFlightChildJobs("exec-1", "owner-1")
+
+    expect(cancelled).toBe(2)
+    expect(mocks.refundMock).toHaveBeenCalledWith("j-beat")
+    expect(mocks.refundMock).toHaveBeenCalledWith("j-llm")
+  })
+
+  it("a child whose call went out between the read and the flip is not flipped by a cancel that ends the run: left to finish, nothing refunded or withdrawn", async () => {
+    const T0 = "2026-12-05T10:00:00Z"
+    for (const sent of [
+      { provider_task_id: "task-late" },
+      { provider_kind: "kie-suno-voice-create", provider_call_started_at: T0 },
+      { video_send_started_at: T0 },
+    ]) {
+      vi.clearAllMocks()
+      mocks.rows.length = 0
+      mocks.rows.push({ id: "j-race", status: "pending", input_data: { node_id: "node-1", iterationIndex: 0, type: "generate-image" }, provider_task_id: null })
+      // The call goes out while the cancel weighs the row (after its read, before its flip).
+      owned.meteredVerdict.mockImplementationOnce(async () => {
+        mocks.rows[0] = { ...mocks.rows[0]!, ...sent }
+        return "not-metered"
+      })
+
+      const { cancelled } = await cancelInFlightChildJobs("exec-1", "owner-1")
+
+      expect(mocks.updateMock).toHaveBeenCalledTimes(1)
+      expect(cancelled).toBe(0)
+      expect(mocks.refundMock).not.toHaveBeenCalled()
+      expect(lanes.withdrawFromLane).not.toHaveBeenCalled()
+      expect(sideHolds.settle).not.toHaveBeenCalled()
+    }
+  })
+
+  it("the flip of a cancel that ends the run carries the rule's filters, naming the send marker only where the database has the column; the resume's and the penalty's flips do not", async () => {
+    mocks.rows.push({ id: "j-pre", input_data: { node_id: "node-1", type: "generate-image" }, provider_task_id: null })
+    await cancelInFlightChildJobs("exec-1", "owner-1")
+    expect(mocks.flipCalls[0]).toContainEqual(["is", ["provider_task_id", null]])
+    expect(mocks.flipCalls[0]).toContainEqual(["or", ["provider_call_started_at.is.null,provider_kind.is.null,provider_kind.in.(pre-task,anthropic-sync,copilot-turn)"]])
+    expect(mocks.flipCalls[0]).toContainEqual(["is", ["video_send_started_at", null]])
+
+    schema.ready = false
+    await cancelInFlightChildJobs("exec-1", "owner-1")
+    expect(mocks.flipCalls[1]).toContainEqual(["is", ["provider_task_id", null]])
+    expect(mocks.flipCalls[1]).not.toContainEqual(["is", ["video_send_started_at", null]])
+
+    schema.ready = true
+    await cancelInFlightChildJobs("exec-1", "owner-1", { adoptLiveBudgetedRenders: true })
+    await cancelInFlightChildJobs("exec-1", "owner-1", { punitive: true })
+    for (const flip of mocks.flipCalls.slice(2)) {
+      expect(flip).not.toContainEqual(["is", ["provider_task_id", null]])
+      expect(flip.some(([method]) => method === "or")).toBe(false)
+    }
+    expect(mocks.flipCalls).toHaveLength(4)
+  })
+
+  // The stop rule (lib/stop-rule.ts): a Seedance 2.x video whose task already started is being
+  // made and will be finished by the reconcile sweep. It is never cancelled and refunded here —
+  // not by a cancel that ends the run, and not by the resume either (a followed lane).
+  it("a started Seedance 2.x video that cannot be adopted (a fan-out iteration, an orphan) is left to finish, on the resume too: not cancelled, not refunded", async () => {
+    for (const opts of [{}, { adoptLiveBudgetedRenders: true }]) {
+      vi.clearAllMocks()
+      mocks.rows.length = 0
+      mocks.rows.push(
+        { id: "j-fan-video", input_data: { node_id: "node-3", iterationIndex: 2, type: "image-to-video", provider: "seedance-2-5" }, provider_task_id: "task-2", usage_log_id: "ul-3", credits: 5, job_type: "image-to-video" },
+        { id: "j-orphan-video", input_data: { type: "text-to-video", provider: "seedance-2" }, provider_task_id: "task-3", usage_log_id: "ul-4", credits: 5, job_type: "text-to-video" },
+      )
+
+      const { cancelled, adoptable } = await cancelInFlightChildJobs("exec-1", "owner-1", opts)
+
+      expect(cancelled).toBe(0)
+      expect(adoptable.size).toBe(0)
+      expect(mocks.refundMock).not.toHaveBeenCalled()
+      expect(mocks.updateMock).not.toHaveBeenCalled()
+    }
   })
 
   it("a run ended as a penalty (a blocked account) cancels a started video too", async () => {
@@ -258,7 +375,20 @@ describe("cancelInFlightChildJobs — adoption split (audit A2)", () => {
     expect(mocks.refundMock).toHaveBeenCalledWith("j-fan-video")
   })
 
-  it("the same lanes on another model, or a Seedance 2.x video with no task yet, keep today's cancel + refund", async () => {
+  it("resume: the same lanes on another model, or a Seedance 2.x video with no task yet, are cancelled and refunded for their re-run", async () => {
+    mocks.rows.push(
+      { id: "j-other-model", input_data: { node_id: "node-3", iterationIndex: 2, type: "image-to-video", provider: "kling-3.0" }, provider_task_id: "task-2", usage_log_id: "ul-3", credits: 5, job_type: "image-to-video" },
+      { id: "j-not-started", input_data: { node_id: "node-4", iterationIndex: 1, type: "image-to-video", provider: "seedance-2-5" }, provider_task_id: null, usage_log_id: "ul-4", credits: 5, job_type: "image-to-video" },
+    )
+
+    const { cancelled } = await cancelInFlightChildJobs("exec-1", "owner-1", { adoptLiveBudgetedRenders: true })
+
+    expect(cancelled).toBe(2)
+    expect(mocks.refundMock).toHaveBeenCalledWith("j-other-model")
+    expect(mocks.refundMock).toHaveBeenCalledWith("j-not-started")
+  })
+
+  it("a cancel that ends the run: the started video on another model is left to finish too; only the one with no task yet is cancelled and refunded", async () => {
     mocks.rows.push(
       { id: "j-other-model", input_data: { node_id: "node-3", iterationIndex: 2, type: "image-to-video", provider: "kling-3.0" }, provider_task_id: "task-2", usage_log_id: "ul-3", credits: 5, job_type: "image-to-video" },
       { id: "j-not-started", input_data: { node_id: "node-4", iterationIndex: 1, type: "image-to-video", provider: "seedance-2-5" }, provider_task_id: null, usage_log_id: "ul-4", credits: 5, job_type: "image-to-video" },
@@ -266,12 +396,12 @@ describe("cancelInFlightChildJobs — adoption split (audit A2)", () => {
 
     const { cancelled } = await cancelInFlightChildJobs("exec-1", "owner-1")
 
-    expect(cancelled).toBe(2)
-    expect(mocks.refundMock).toHaveBeenCalledWith("j-other-model")
+    expect(cancelled).toBe(1)
+    expect(mocks.refundMock).toHaveBeenCalledTimes(1)
     expect(mocks.refundMock).toHaveBeenCalledWith("j-not-started")
   })
 
-  it("POST-provider row WITHOUT node_id (legacy/orphan) → cancelled, not adopted", async () => {
+  it("resume: a POST-provider row WITHOUT node_id (legacy/orphan) → cancelled for its re-run, not adopted", async () => {
     mocks.rows.push({
       id: "j-orphan",
       input_data: {},
@@ -280,25 +410,39 @@ describe("cancelInFlightChildJobs — adoption split (audit A2)", () => {
       credits: null,
     })
 
-    const { cancelled, adoptable } = await cancelInFlightChildJobs("exec-1", "owner-1")
+    const { cancelled, adoptable } = await cancelInFlightChildJobs("exec-1", "owner-1", { adoptLiveBudgetedRenders: true })
 
     expect(cancelled).toBe(1)
     expect(adoptable.size).toBe(0)
   })
 
-  it("mixed batch: splits correctly and first adoptable per node wins", async () => {
+  it("resume — mixed batch: splits correctly and first adoptable per node wins", async () => {
     mocks.rows.push(
       { id: "j-a", input_data: { node_id: "n1" }, provider_task_id: "t-a", usage_log_id: "ul-a", credits: 3 },
       { id: "j-b", input_data: { node_id: "n1" }, provider_task_id: "t-b", usage_log_id: "ul-b", credits: 3 },
       { id: "j-c", input_data: { node_id: "n2" }, provider_task_id: null, usage_log_id: "ul-c", credits: 2 },
     )
 
-    const { cancelled, adoptable } = await cancelInFlightChildJobs("exec-1", "owner-1")
+    const { cancelled, adoptable } = await cancelInFlightChildJobs("exec-1", "owner-1", { adoptLiveBudgetedRenders: true })
 
     // j-a adopted for n1; j-b (duplicate for n1) cancelled; j-c (pre-provider) cancelled.
     expect(adoptable.get("n1")?.jobId).toBe("j-a")
     expect(cancelled).toBe(2)
     expect(mocks.refundMock).toHaveBeenCalledWith("j-b")
+    expect(mocks.refundMock).toHaveBeenCalledWith("j-c")
+  })
+
+  it("a cancel that ends the run — mixed batch: the duplicate whose task is out is left to finish; only the pre-provider row is cancelled", async () => {
+    mocks.rows.push(
+      { id: "j-a", input_data: { node_id: "n1" }, provider_task_id: "t-a", usage_log_id: "ul-a", credits: 3 },
+      { id: "j-b", input_data: { node_id: "n1" }, provider_task_id: "t-b", usage_log_id: "ul-b", credits: 3 },
+      { id: "j-c", input_data: { node_id: "n2" }, provider_task_id: null, usage_log_id: "ul-c", credits: 2 },
+    )
+
+    const { cancelled } = await cancelInFlightChildJobs("exec-1", "owner-1")
+
+    expect(cancelled).toBe(1)
+    expect(mocks.refundMock).toHaveBeenCalledTimes(1)
     expect(mocks.refundMock).toHaveBeenCalledWith("j-c")
   })
 
@@ -327,6 +471,8 @@ describe("cancelInFlightChildJobs — a billed metered hold is never refunded (D
     vi.clearAllMocks()
     mocks.rows.length = 0
     mocks.updateCalls.length = 0
+    mocks.flipCalls.length = 0
+    schema.ready = true
     mocks.refundMock.mockResolvedValue(1)
     owned.meteredVerdict.mockResolvedValue("not-metered")
   })

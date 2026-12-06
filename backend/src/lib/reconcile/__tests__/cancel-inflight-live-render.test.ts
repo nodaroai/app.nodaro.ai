@@ -37,6 +37,10 @@ vi.mock("../../supabase.js", () => {
     b.eq = (col: string, v: unknown) => { filters[`eq:${col}`] = v; return b }
     b.in = (col: string, v: unknown) => { filters[`in:${col}`] = v; return b }
     b.is = (col: string, v: unknown) => { filters[`is:${col}`] = v; return b }
+    // The stop rule's logic tree (`withUnsentFilters`), recorded under `or` and
+    // evaluated as PostgREST would, by the shared in-memory table.
+    const ors: string[] = []
+    b.or = (text: string) => { ors.push(text); filters.or = [...ors]; return b }
     const matches = (row: Record<string, unknown>) =>
       Object.entries(filters).every(([key, v]) => {
         const [kind, col] = key.split(":") as [string, string]
@@ -45,11 +49,15 @@ vi.mock("../../supabase.js", () => {
         if (kind === "is") return (row[col] ?? null) === v
         return true
       })
-    const settle = () => {
+    const passesOr = async (row: Record<string, unknown>) => {
+      const { orFilter } = await import("../../../test/memory-tables.js")
+      return ors.every((text) => orFilter(text)(row))
+    }
+    const settle = async () => {
       if (op === "update") {
         db.casFilters.push({ ...filters })
         const row = db.truth.get(filters["eq:id"] as string)
-        if (!row || !matches(row)) return { data: [], error: null }
+        if (!row || !matches(row) || !(await passesOr(row))) return { data: [], error: null }
         db.truth.set(row.id as string, { ...row, ...patch })
         return { data: [{ id: row.id }], error: null }
       }
@@ -75,6 +83,11 @@ vi.mock("../../supabase.js", () => {
   }
   return { supabase: { from: () => builder() } }
 })
+// This database has the send marker: a cancel outside a resume flips only a row whose call has not gone out.
+vi.mock("../../video-route-schema.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../video-route-schema.js")>()),
+  videoRouteSchemaReady: async () => true,
+}))
 // Concurrency lanes: a child cancelled outside a resume leaves its line (withdraw.test.ts) — never a real Redis here.
 vi.mock("../../concurrency-lanes/withdraw.js", () => ({ withdrawFromLane: vi.fn(async (_jobId: string) => {}) }))
 vi.mock("../../credits-job-lifecycle.js", () => ({
@@ -234,6 +247,18 @@ describe("anything that is not a live budgeted render keeps today's cancel + ref
     expect(adoptable.size).toBe(0)
     expect(cancelled).toBe(1)
     expect(db.refunds).toEqual(["j-render"])
+    // Its flip carries the stop rule's filters, and a worker's pickup beat (`pre-task`) is not a paid call: it passes.
+    expect(db.casFilters[0]).toMatchObject({ "is:provider_task_id": null, "is:video_send_started_at": null })
+    expect(db.casFilters[0]!.or).toEqual(["provider_call_started_at.is.null,provider_kind.is.null,provider_kind.in.(pre-task,anthropic-sync,copilot-turn)"])
+  })
+
+  it("WITHOUT the resume option, a job whose paid call went out between the read and the write is not cancelled: it finishes, charged (the stop rule)", async () => {
+    const read = renderRow({ job_type: "text-to-speech", input_data: { node_id: "voice", type: "text-to-speech" } })
+    stage([read], [{ ...read, provider_kind: "elevenlabs-sync", provider_call_started_at: iso(0) }])
+    const { cancelled } = await cancelInFlightChildJobs("exec-1", "owner-1")
+    expect(cancelled).toBe(0)
+    expect(db.refunds).toEqual([])
+    expect(db.truth.get("j-render")!.status).toBe("processing")
   })
 
   it("a provider-task row is still class 2 — adopted on today's clocks (no `clocks`)", async () => {

@@ -2400,6 +2400,17 @@ server-only and no job read ever returns them; and cancelling a job
 finished child is left as it is, and one already at the provider finishes, as
 any in-flight job does.
 
+**A job already sent to its model is never refunded on a cancel.** Once a
+job's call has gone out to its provider (a provider task exists, a video's
+send has started, or a synchronous call is under way), the provider bills that
+call whatever we do, so no cancel takes it back:
+`POST /v1/jobs/:id/cancel` answers `{ success: true, cancelled: 0, inFlight: true }`,
+and cancel-all (`POST /v1/jobs/cancel-all`), a workflow cancel
+(`POST /v1/workflow-executions/:id/cancel`, in every mode), the canvas Stop,
+an app run's cancel and a node's timeout leave it running. It finishes into My
+Library and is charged; if it then fails, it is refunded, as every failure is.
+A job cancelled before its call goes out is refunded.
+
 Cancelling a running **metered LLM job** (an LLM call priced per model — see
 [the model catalog](#model-catalog)) depends on whether its call has started:
 
@@ -10227,8 +10238,8 @@ archived.
 
 ### `DELETE /v1/characters/:id/lora` — tear down
 
-Cancels any in-flight training (refunds reserved credits), deletes the
-Replicate model (`nodaroai/char-<characterId>`), and nulls out the LoRA
+Stops any in-flight training (it is already at the provider, so its credits
+are charged, not refunded), deletes the Replicate model (`nodaroai/char-<characterId>`), and nulls out the LoRA
 columns on the character row — the status then reads `untrained`. It cannot be
 undone. `403 insufficient_scope` for an OAuth app token without
 `assets:write`; `404 not_found` for a character that is not yours or is

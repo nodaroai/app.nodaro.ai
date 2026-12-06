@@ -129,9 +129,12 @@ export function TrainingSection({ characterNodeId, data }: TrainingSectionProps)
 
   const handleRemove = useCallback(async () => {
     if (!data?.characterDbId || busy) return
+    // A training still running was already sent to the model: stopping it is
+    // charged, not refunded (the stop rule), so the confirm says so.
+    const stopsTraining = training?.status === "training"
     if (
       !window.confirm(
-        tx("editor.trainingRemoveConfirm"),
+        tx(stopsTraining ? "studio.confirmStopTraining" : "editor.trainingRemoveConfirm"),
       )
     )
       return
@@ -158,7 +161,7 @@ export function TrainingSection({ characterNodeId, data }: TrainingSectionProps)
     } finally {
       setBusy(false)
     }
-  }, [data?.characterDbId, busy, characterNodeId, updateNodeData])
+  }, [data?.characterDbId, busy, characterNodeId, updateNodeData, training?.status])
 
   if (!trainingEnabled) return null
 

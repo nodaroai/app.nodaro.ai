@@ -19,6 +19,12 @@ const taskDb = vi.hoisted(() => ({
   cancelProviderFilter: null as ReturnType<typeof vi.fn> | null,
   /** Rows the fast CAS reports as flipped — empty means "nothing to flip". */
   cancelFlipped: [] as Array<{ id: string }>,
+  /** The row as the database holds it when the fast CAS lands (null: the read's `row`) — a call sent in between. */
+  atFlip: null as Record<string, unknown> | null,
+  /** Each fast CAS's chained filters, in order, as [method, args]. */
+  flips: [] as Array<Array<[string, unknown[]]>>,
+  /** Whether this database has the send marker (`videoRouteSchemaReady`). */
+  sendMarker: true,
   /** The single-job cancel helper the held path must delegate to. */
   cancelOwnedJob: vi.fn(),
   /** The shared child sweep every cancel path runs after cancelling a parent. */
@@ -39,19 +45,46 @@ vi.mock("../../llm-side-hold.js", () => sideHolds)
 // Concurrency lanes: a job the fast CAS cancels leaves its line (withdraw.test.ts).
 const lanes = vi.hoisted(() => ({ withdrawFromLane: vi.fn(async (_jobId: string) => {}) }))
 vi.mock("../../concurrency-lanes/withdraw.js", () => lanes)
+vi.mock("../../video-route-schema.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../video-route-schema.js")>()),
+  videoRouteSchemaReady: async () => taskDb.sendMarker,
+}))
 // Mock supabase so cancelTask -> markJobCancelled is a no-op in unit tests.
 // The path is relative to tasks.ts, not to this test file.
 vi.mock("../../supabase.js", () => {
-  // markJobCancelled now guards with .in("status", [...]) so it can't clobber a
-  // terminal job: update().eq().in() — the terminal .in resolves.
-  // update().eq().in().select() — the CAS reports which rows it flipped.
-  const casSelect = vi.fn(async () => ({ data: taskDb.cancelFlipped, error: null }))
-  const orFn = vi.fn().mockReturnValue({ select: casSelect })
-  taskDb.cancelProviderFilter = orFn
-  const inFn = vi.fn().mockReturnValue({ select: casSelect, or: orFn })
-  const eq = vi.fn().mockReturnValue({ in: inFn })
-  const update = vi.fn().mockReturnValue({ eq })
+  // The fast CAS: update().eq().in(status).or(provider), the stop rule's
+  // filters (is / or), then select(). Every filter is REPLAYED, as the database
+  // runs it, over the row as it stands when the flip lands (`atFlip`, else the
+  // read's `row`, else a live job): a row whose paid call went out, or that is
+  // not pending/processing, is not flipped. A row that passes answers `cancelFlipped`.
+  type Replay = Record<string, (...args: unknown[]) => Replay>
+  const inFn = vi.fn()
+  const orFn = vi.fn()
   taskDb.cancelStatusFilter = inFn
+  taskDb.cancelProviderFilter = orFn
+  const update = vi.fn().mockImplementation((patch: Record<string, unknown>) => {
+    const calls: Array<[string, unknown[]]> = []
+    taskDb.flips.push(calls)
+    const chain: Record<string, unknown> = {}
+    for (const method of ["eq", "in", "is", "or"]) {
+      chain[method] = (...args: unknown[]) => {
+        if (method === "in") inFn(...args)
+        if (method === "or") orFn(...args)
+        calls.push([method, args])
+        return chain
+      }
+    }
+    chain.select = async () => {
+      const { memorySupabase } = await import("../../../test/memory-tables.js")
+      const id = calls.find(([method, args]) => method === "eq" && args[0] === "id")?.[1][1]
+      const row = { status: "processing", provider: null, ...(taskDb.atFlip ?? taskDb.row ?? {}), id }
+      let replay = (memorySupabase({ tables: { jobs: [row] } }).from("jobs") as unknown as Replay).update!(patch)
+      for (const [method, args] of calls) replay = replay[method]!(...args)
+      const { data } = await (replay.select!("id") as unknown as PromiseLike<{ data: unknown[] | null }>)
+      return { data: (data ?? []).length > 0 ? taskDb.cancelFlipped : [], error: null }
+    }
+    return chain
+  })
   const maybeSingle = vi.fn().mockImplementation(async () => (taskDb.rowError ? { data: null, error: taskDb.rowError } : { data: taskDb.row, error: null }))
   let selectChain: Record<string, unknown>
   selectChain = new Proxy({}, {
@@ -73,6 +106,9 @@ describe("task lifecycle", () => {
     _resetRegistry()
     taskDb.row = null
     taskDb.cancelFlipped = [{ id: "flipped" }]
+    taskDb.atFlip = null
+    taskDb.flips.length = 0
+    taskDb.sendMarker = true
     taskDb.cancelOwnedJob.mockReset().mockResolvedValue({ kind: "cancelled", analysisJobId: null })
     taskDb.cancelRunningChildJobs.mockReset().mockResolvedValue(0)
   })
@@ -232,13 +268,16 @@ describe("task lifecycle", () => {
    * is orphaned. The whole D17 sequence (flip + refund + owned-object delete +
    * a `withdrawn` decision) lives in `cancelOwnedJob`; MCP must delegate.
    */
-  // The stop rule (lib/stop-rule.ts): a Seedance 2.x video whose task already started, or a
-  // segmented video run, is never flipped to cancelled and refunded from here. It goes through
-  // the shared cancel, which leaves a started video to finish (delivered and charged).
+  // The stop rule (lib/stop-rule.ts, decided 2026-12-05): a job whose paid call already went out
+  // — any provider task, a video's send mark, a synchronous call billed whole — or a segmented
+  // video run, is never flipped to cancelled and refunded from here. It goes through the shared
+  // cancel, which leaves it to finish (delivered and charged).
   it.each([
     ["a started Seedance 2.x video", { status: "processing", job_type: "image-to-video", provider_task_id: "task-1", video_send_started_at: null, model: "seedance-2-5", inputType: "image-to-video" }],
     ["a Seedance 2.x video marked started before its task id is saved", { status: "processing", job_type: "text-to-video", provider_task_id: null, video_send_started_at: "2026-11-27T00:00:00Z", model: "seedance-2", inputType: "text-to-video" }],
     ["a segmented video run", { status: "processing", job_type: "generate-video-pro", provider_task_id: null, video_send_started_at: null, model: "seedance-2-5", inputType: "generate-video-pro" }],
+    ["any job whose provider task is out (an image)", { status: "processing", job_type: "generate-image", provider_task_id: "task-1", video_send_started_at: null, model: "flux-pro", inputType: "generate-image" }],
+    ["a synchronous call billed whole that has started", { status: "processing", job_type: "text-to-speech", provider_task_id: null, provider_kind: "elevenlabs-sync", provider_call_started_at: "2026-12-05T10:00:00Z", video_send_started_at: null, model: "eleven_v3", inputType: "text-to-speech" }],
   ])("%s is cancelled only through the shared cancel, never the bare flip", async (_name, row) => {
     const before = taskDb.row
     taskDb.row = row as never
@@ -284,28 +323,58 @@ describe("task lifecycle", () => {
     }
   })
 
-  it("a database without the send marker (its schema not applied yet) cancels as it always did", async () => {
+  it("a database without the send marker (its schema not applied yet) cancels as it always did, its flip naming no send marker", async () => {
     taskDb.rowError = { code: "42703", message: 'column jobs.video_send_started_at does not exist' }
+    taskDb.sendMarker = false
     taskDb.cancelFlipped = [{ id: "j-old-schema", input_data: {} }] as never
     const flips = taskDb.cancelStatusFilter!.mock.calls.length
     registerTask({ taskId: "j-old-schema", userId: "u1", kind: "video" })
     try {
       expect(await cancelTask("j-old-schema", "u1")).toBe(true)
       expect(taskDb.cancelStatusFilter!.mock.calls.length).toBe(flips + 1)
+      expect(taskDb.flips[0]).toContainEqual(["is", ["provider_task_id", null]])
+      expect(taskDb.flips[0]).not.toContainEqual(["is", ["video_send_started_at", null]])
     } finally {
       taskDb.rowError = null
     }
   })
 
-  it("any other job keeps the fast flip", async () => {
+  it("any other job — its call not gone out yet — keeps the fast flip, which carries the stop rule's filters", async () => {
     const before = taskDb.row
-    taskDb.row = { status: "processing", job_type: "generate-image", provider_task_id: "task-1", video_send_started_at: null, model: "flux-pro", inputType: "generate-image" } as never
+    taskDb.row = { status: "processing", job_type: "generate-image", provider_task_id: null, provider_kind: "pre-task", provider_call_started_at: "2026-12-05T10:00:00Z", video_send_started_at: null, model: "flux-pro", inputType: "generate-image" } as never
     taskDb.cancelFlipped = [{ id: "j-img", input_data: {} }] as never
     registerTask({ taskId: "j-img", userId: "u1", kind: "image" })
     try {
-      await cancelTask("j-img", "u1")
+      expect(await cancelTask("j-img", "u1")).toBe(true)
       expect(taskDb.cancelStatusFilter).toHaveBeenCalledWith("status", ["pending", "processing"])
       expect(taskDb.cancelOwnedJob).not.toHaveBeenCalled()
+      expect(taskDb.flips[0]).toContainEqual(["is", ["provider_task_id", null]])
+      expect(taskDb.flips[0]).toContainEqual(["or", ["provider_call_started_at.is.null,provider_kind.is.null,provider_kind.in.(pre-task,anthropic-sync,copilot-turn)"]])
+      expect(taskDb.flips[0]).toContainEqual(["is", ["video_send_started_at", null]])
+    } finally {
+      taskDb.row = before
+    }
+  })
+
+  it("a call that goes out between the stop read and the fast flip is not flipped: the shared cancel leaves it running, and the task is not reported cancelled", async () => {
+    const before = taskDb.row
+    const read = { status: "processing", job_type: "generate-image", provider_task_id: null, provider_kind: null, provider_call_started_at: null, video_send_started_at: null, model: "flux-pro", inputType: "generate-image" }
+    taskDb.row = read as never
+    taskDb.cancelOwnedJob.mockResolvedValue({ kind: "in_flight" })
+    lanes.withdrawFromLane.mockClear()
+    sideHolds.settleSideHoldsAfterFlip.mockClear()
+    try {
+      for (const sent of [{ provider_task_id: "task-late" }, { provider_kind: "kie-suno-voice-create", provider_call_started_at: "2026-12-05T10:00:00Z" }, { video_send_started_at: "2026-12-05T10:00:00Z" }]) {
+        taskDb.atFlip = { ...read, ...sent }
+        const task = registerTask({ taskId: "j-race", userId: "u1", kind: "image" })
+        expect(await cancelTask("j-race", "u1")).toBe(false)
+        expect(taskDb.cancelOwnedJob).toHaveBeenLastCalledWith("j-race", "u1")
+        expect(task.abortController.signal.aborted).toBe(false)
+        expect(getTask("j-race")).not.toBeNull()
+      }
+      expect(lanes.withdrawFromLane).not.toHaveBeenCalled()
+      expect(sideHolds.settleSideHoldsAfterFlip).not.toHaveBeenCalled()
+      expect(taskDb.cancelRunningChildJobs).not.toHaveBeenCalled()
     } finally {
       taskDb.row = before
     }
