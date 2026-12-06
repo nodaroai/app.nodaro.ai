@@ -810,6 +810,7 @@
         "backend/src/lib/overlay/after-plugins.ts",
         "backend/src/lib/own-storage-url.ts",
         "backend/src/lib/pipeline-asset-ownership.ts",
+        "backend/src/lib/platform-run-watch.ts",
         "backend/src/lib/plugin-account-secrets.ts",
         "backend/src/lib/plugin-daemons/client.ts",
         "backend/src/lib/plugin-triggers.ts",

@@ -27,6 +27,8 @@ import {
   isUpstreamKieFailure,
   type KieResultJson,
 } from "../../providers/kie/client.js"
+import { reportPlatformRunFailure, taskFailureStageOf } from "../platform-run-watch.js"
+import { runFailureClassOf } from "../run-failure-class.js"
 import { pollKling3TaskRecord } from "../../providers/kie/kling3-client.js"
 import { pollKontextTask } from "../../providers/kie/kontext-client.js"
 import { pollLumaTask } from "../../providers/kie/luma-client.js"
@@ -479,11 +481,23 @@ async function failOrBumpPolled(row: KieJobRow, err: unknown, opts?: ReconcileOp
     if (resubmit.outcome === "resent") {
       return reconcileKieJob({ ...row, provider_task_id: resubmit.taskId, reconcile_attempts: 0 }, opts)
     }
-    await markFailed(row.id, msg, providerDetailOf(err), refusalHintOf(err, row))
+    const flipped = await markFailed(row.id, msg, providerDetailOf(err), refusalHintOf(err, row))
     await refundReservedCreditsForJob(row.id)
+    // A watched default run whose task the provider failed for a reason of its
+    // own: told to the route service after the write (lib/platform-run-watch.ts).
+    // Only the write that flipped the row tells; the record is in the row read.
+    if (flipped) {
+      await reportPlatformRunFailure({
+        jobId: row.id,
+        inputData: row.input_data ?? null,
+        failureClass: runFailureClassOf(err),
+        stage: taskFailureStageOf(err),
+      })
+    }
   } else {
-    // still pending / transient / unsupported kind — try again next tick
-    await bumpAttemptsOrExhaust(row.id, err)
+    // still pending / transient / unsupported kind — try again next tick; a
+    // task still unfinished at the give-up is reported as one past its limit.
+    await bumpAttemptsOrExhaust(row.id, err, { taskUnfinished: true })
   }
 }
 

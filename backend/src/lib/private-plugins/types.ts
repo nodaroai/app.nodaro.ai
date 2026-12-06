@@ -4734,6 +4734,19 @@ export interface PluginCapabilities {
    * such a request to `accepts` / `platformRoute`.
    */
   readonly routeChoices?: boolean
+  /**
+   * The host reads a `PluginPlatformRouteWatchAnswer` (`{ default: true,
+   * watch: { key } }`) from `platformRoute` / `platformRouteImage`: the run
+   * stays on the default provider, and the host reports how it ended —
+   * `alternateRoutes.platformRunFailed` for a failure of the provider's own,
+   * and `deliveredBy: "default"` + `watchKey` on the settled report when it
+   * delivered. Every settled report it sends carries `deliveredBy`, and a
+   * route-decided video job the route did not deliver says "default" (an
+   * image job the route did not deliver is still not reported). False (or
+   * absent): an older host, which reads that answer as null and never
+   * reports a default run.
+   */
+  readonly platformRunReports?: boolean
   /** `tk.adminVideoRoute`: a plugin's admin screen may read and change the per-model routing choices. */
   readonly adminVideoRoute?: boolean
   /**
@@ -7394,6 +7407,18 @@ export interface PluginAlternateRoutesService {
    */
   platformSettled?(report: PluginPlatformSettledReport): void | Promise<void>
   /**
+   * ADDITIVE-OPTIONAL (no CONTRACT_VERSION bump; `tk.capabilities.platformRunReports`).
+   * A job the service watched (`PluginPlatformRouteWatchAnswer`, from
+   * `platformRoute` or `platformRouteImage`) failed on the default provider
+   * for a reason of the provider's own. A report only: called after the
+   * failure is written, never awaited past a short limit, and nothing the
+   * service answers or throws changes the job, its refund or its message.
+   * Sent only by the failure write that flipped the job to failed, so once
+   * per job (key it by `jobId` all the same). Only the environment that
+   * admitted the job reports it.
+   */
+  platformRunFailed?(report: PluginPlatformRunFailedReport): void | Promise<void>
+  /**
    * ADDITIVE-OPTIONAL (no CONTRACT_VERSION bump). What a routable video model
    * (`model`, a catalog model id) can be offered, answered from the service's
    * own snapshot of its settings: the values of each setting that NO path of
@@ -7627,14 +7652,24 @@ export interface PluginPlatformRouteImageAsk {
 export interface PluginImageRouteSettledReport {
   readonly jobId: string
   readonly model: string
+  /** The route the decision named; "" for a watched run, which had no route decision. */
   readonly routeId: string
+  /** "platform" for a watched run (held and charged as the default provider's). */
   readonly priceMode: "route" | "platform"
   /** The credits the person was charged (after markup), as committed. */
   readonly chargedCredits: number
   /** The base the charge was built on: the route's quote in credits ("route"), or the default hold's ("platform"). */
   readonly baseCredits: number
-  /** What the route reported the task cost, USD; null when it reported none. */
+  /** What the route reported the task cost, USD; null when it reported none (always null when `deliveredBy` is "default"). */
   readonly billedUsd: number | null
+  /**
+   * ADDITIVE (`platformRunReports`). Who delivered the result: "route" for a
+   * routed image (the only settled report an older host sends), "default" for
+   * a watched run the default provider delivered. Absent: an older host.
+   */
+  readonly deliveredBy?: PluginPlatformDeliveredBy
+  /** ADDITIVE (`platformRunReports`). The `watch.key` of a watched run, as the service gave it; absent for any other job. */
+  readonly watchKey?: string
 }
 
 /** One model's saved routing choice (`tk.adminVideoRoute`): its route, and per service overrides. */
@@ -7669,6 +7704,31 @@ export interface PluginPlatformRouteAsk {
 export type PluginPlatformRouteAnswer =
   | { readonly routeId: string; readonly waitMinutes?: number }
   | { readonly refuse: true }
+  | PluginPlatformRouteWatchAnswer
+
+/**
+ * ADDITIVE (`tk.capabilities.platformRunReports`). An answer of `platformRoute`
+ * / `platformRouteImage`: the run stays on the default provider, exactly as a
+ * null answer leaves it (same hold, same send, same charge, same refund), and
+ * the host keeps a small signed record on the job (`PLATFORM_RUN_WATCH_KEY`)
+ * so it can tell the service how that default run ended:
+ *   - `platformRunFailed`, when the default provider's run fails for a reason
+ *     of the provider's own (never content, the request, the payer, a stop);
+ *   - `platformSettled` / `platformSettledImage` with `deliveredBy: "default"`
+ *     and `watchKey`, when the default provider delivered and the charge was
+ *     committed.
+ * Only the process of the environment that admitted the job reports it.
+ * `watch.key` is opaque to the host: a non-empty string of at most 200
+ * characters, returned as it was given in every report of this job (a longer
+ * or empty key reads as a null answer: no record, no reports).
+ *
+ * An older host (no `platformRunReports`) reads this answer as null: the run
+ * is the default one and nothing is reported.
+ */
+export interface PluginPlatformRouteWatchAnswer {
+  readonly default: true
+  readonly watch: { readonly key: string }
+}
 
 /**
  * ADDITIVE. Why a route refuses an image request, in the host's own words: the
@@ -7685,20 +7745,79 @@ export type PluginImageRouteRefusalReason = "choice_not_offered" | "size_or_leng
 export type PluginPlatformRouteImageAnswer =
   | { readonly routeId: string; readonly waitMinutes?: number }
   | { readonly refuse: true; readonly reason?: PluginImageRouteRefusalReason }
+  | PluginPlatformRouteWatchAnswer
+
+/**
+ * Who delivered a settled job's result (ADDITIVE, `platformRunReports`):
+ * "route" — a task of the route the decision named; "default" — the default
+ * provider (a watched run, or a platform-priced decision whose route never
+ * delivered and the default provider ran the job).
+ */
+export type PluginPlatformDeliveredBy = "default" | "route"
 
 /** What `platformSettled` reports. */
 export interface PluginPlatformSettledReport {
   readonly jobId: string
   readonly model: string
   readonly service: string
+  /** The route the decision named; "" for a watched run, which had no route decision. */
   readonly routeId: string
   /** The credits the person was charged (after markup), as committed. */
   readonly chargedCredits: number
   /** The base the platform price was built on (as asked in `platformRoute`). */
   readonly baseCredits: number
-  /** What the route billed for the job's delivered send, USD; null when it has reported no bill yet. */
+  /** What the route billed for the job's delivered send, USD; null when it has reported no bill yet (always null when `deliveredBy` is "default"). */
   readonly billedUsd: number | null
+  /**
+   * ADDITIVE (`platformRunReports`). Who delivered the result. A host that
+   * declares the capability always sets it, and reports a route-decided job
+   * the route did not deliver as "default" (an older host reported it with
+   * `billedUsd: null` and no way to tell). Absent: an older host.
+   */
+  readonly deliveredBy?: PluginPlatformDeliveredBy
+  /** ADDITIVE (`platformRunReports`). The `watch.key` of a watched run, as the service gave it; absent for any other job. */
+  readonly watchKey?: string
 }
+
+/**
+ * ADDITIVE (`platformRunReports`). What `platformRunFailed` reports: a watched
+ * job (`PluginPlatformRouteWatchAnswer`) whose run on the default provider
+ * failed for a reason of the provider's own. No error text and nothing of the
+ * person or the request is in it.
+ */
+export interface PluginPlatformRunFailedReport {
+  readonly jobId: string
+  /** Which answer watched it: `platformRoute` ("video") or `platformRouteImage` ("image"). */
+  readonly kind: "video" | "image"
+  /** The catalog model id the watch was asked for (the request's `model`). */
+  readonly model: string
+  /** The `watch.key` the service gave, unchanged. */
+  readonly key: string
+  /** The environment that admitted the job (always the reporting process's own). */
+  readonly env: string
+  /**
+   * An opaque tag of the person who paid for the run, so a service can cap
+   * how many failures one payer counts for: a failure the host classes as
+   * the provider's may still be a fault of the request it could not tell
+   * apart, and one payer (or an agent in a loop) should never reach a
+   * threshold alone. One payer always has the same tag and two payers
+   * different ones; it is an HMAC under the host's secret, cut to 128 bits
+   * (22 base64url characters), and never yields the id. Absent when the job
+   * names no payer.
+   */
+  readonly payer?: string
+  /**
+   * Where the run failed: "start" — the send was refused before a task
+   * existed; "run" — the provider's task ended failed; "timeout" — the task
+   * never finished within the host's limit.
+   */
+  readonly stage: PluginPlatformRunFailureStage
+  /** When the failure was written (ISO timestamp). */
+  readonly at: string
+}
+
+/** Where a watched default run failed (`PluginPlatformRunFailedReport.stage`). */
+export type PluginPlatformRunFailureStage = "start" | "run" | "timeout"
 
 // ============================================================================
 // House models — models a deployment offers under its own label

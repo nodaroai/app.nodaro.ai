@@ -49,7 +49,7 @@ import { settledCharge, type UsageAmountRow } from "../../lib/usage-amount.js"
 import { config } from "../../lib/config.js"
 import { getAppSettings, settingsReadFailed } from "../../lib/app-settings.js"
 import { getPluginServices, pluginServicesLoaded } from "../../lib/private-plugins/services-registry.js"
-import type { PluginAlternateImageRequest, PluginAlternateRoutesService } from "../../lib/private-plugins/types.js"
+import type { PluginAlternateImageRequest, PluginAlternateRoutesService, PluginImageRouteSettledReport } from "../../lib/private-plugins/types.js"
 import { loopbackFetch } from "../../services/workflow-engine/loopback-fetch.js"
 import { markJobFailedDetailed } from "../../lib/job-failure.js"
 import { refundJobHoldsConfirmed } from "../../lib/credits-job-lifecycle.js"
@@ -78,6 +78,8 @@ import {
   type SignedImageRouteStamp,
 } from "../../lib/image-route-decision.js"
 import { imageRouteSendable, kieImageSendModel } from "../../providers/kie/image-route-scope.js"
+import { PLATFORM_RUN_WATCH_KEY, platformRunWatch, platformRunWatchOf, watchKeyOfAnswer, type SignedPlatformRunWatch } from "../../lib/platform-run-watch.js"
+import { getRuntimeEnv } from "../../lib/runtime-env.js"
 import { applyServiceMarkup } from "./service-margin.js"
 import { baseOfCharged } from "./video-route-platform.js"
 
@@ -206,6 +208,39 @@ interface JobNow {
 }
 
 /**
+ * A watched run (`{ default: true, watch }`, lib/platform-run-watch.ts): the
+ * default provider runs it as a null answer leaves it, and only its signed
+ * record is added to the job's inputs as they are now, under the same
+ * compare-and-set as a decision (pending, no task id, no decision, the
+ * last checked again in the write itself, so a decision another admission
+ * stored meanwhile is never overwritten). The record names the payer only by
+ * its opaque tag. Best effort: a record not kept only means its end is not
+ * reported. Always null.
+ */
+async function keepImageWatch(jobId: string, fields: Omit<Parameters<typeof platformRunWatch>[1], "payerId">, deadlineAt: number | undefined): Promise<null> {
+  // trash-read: the job whose watch is being stored, as it is now.
+  const { data, error } = await supabase.from("jobs").select("status, provider_task_id, input_data, user_id").eq("id", jobId).maybeSingle()
+  const now = data as (Pick<JobNow, "status" | "provider_task_id" | "input_data"> & { user_id?: string | null }) | null
+  if (error || !now || now.status !== "pending" || (now.provider_task_id ?? null) !== null || carriesImageRouteStamp(now.input_data) || pastDeadline(deadlineAt)) {
+    console.warn(`[image-route] job ${jobId}: the watch on its default run was not kept; its end is not reported`)
+    return null
+  }
+  const watch: SignedPlatformRunWatch = platformRunWatch(jobId, { ...fields, payerId: now.user_id ?? null })
+  const { data: rows, error: writeError } = await supabase
+    .from("jobs")
+    .update({ input_data: { ...(now.input_data ?? {}), [PLATFORM_RUN_WATCH_KEY]: watch } })
+    .eq("id", jobId)
+    .eq("status", "pending")
+    .is("provider_task_id", null)
+    .is(`input_data->${IMAGE_ROUTE_STAMP_KEY}`, null)
+    .select("id")
+  if (writeError || !Array.isArray(rows) || rows.length === 0) {
+    console.warn(`[image-route] job ${jobId}: the watch on its default run was not kept (${writeError ? writeError.message : "the job moved on"}); its end is not reported`)
+  }
+  return null
+}
+
+/**
  * Stores a decision on the job as a compare-and-set: it lands only while the
  * job has not started (still pending, no task id) and, for the route's price,
  * before any hold; and only the decision key is added, to the job's inputs as
@@ -309,8 +344,10 @@ export const IMAGE_ROUTE_REFUSAL_REASONS = ["choice_not_offered", "size_or_lengt
  * {@link IMAGE_ROUTE_REFUSAL_REASONS}; any other string reads as `other`, no
  * reason as none), else undefined.
  */
-function platformAnswerOf(answer: unknown): { routeId: string; waitSec?: number } | { refuse: true; reason?: RouteRefusalReason } | undefined {
+function platformAnswerOf(answer: unknown): { routeId: string; waitSec?: number } | { refuse: true; reason?: RouteRefusalReason } | { watchKey: string } | undefined {
   const a = answer as { routeId?: unknown; waitMinutes?: unknown; refuse?: unknown; reason?: unknown } | null | undefined
+  const watchKey = watchKeyOfAnswer(answer)
+  if (watchKey !== undefined && a?.refuse !== true) return { watchKey }
   if (a?.refuse === true) {
     if (typeof a.reason !== "string" || a.reason === "") return { refuse: true }
     const reason = (IMAGE_ROUTE_REFUSAL_REASONS as readonly string[]).includes(a.reason) ? (a.reason as RouteRefusalReason) : "other"
@@ -351,6 +388,8 @@ export async function admitPlatformImageRoute(args: { jobId: string; priceId: st
       const existing = imageRouteStampOf(job.input, args.jobId)
       return existing?.priceMode === "platform" ? existing : null
     }
+    // A replayed reservation of a watched run stays the default run it was.
+    if (platformRunWatchOf(job.input, args.jobId)) return null
     const request = offeredRequest(args.jobId, job)
     // The model the send will name, asked again now that the job is read.
     if (!request || !wantsModel(service, request.model)) return null
@@ -369,6 +408,7 @@ export async function admitPlatformImageRoute(args: { jobId: string; priceId: st
     // The asker stopped waiting while this was decided: nothing is written, the run is its default one.
     if (pastDeadline(args.deadlineAt)) return lateDecision(args.jobId)
     if ("refuse" in answer) return refusePlatformImageRun(args, request.model, answer.reason ?? "unavailable")
+    if ("watchKey" in answer) return keepImageWatch(args.jobId, { kind: "image", model: request.model, key: answer.watchKey, baseCredits }, args.deadlineAt)
     const stamp = imageRouteStamp(args.jobId, {
       routeId: answer.routeId, model: request.model, priceMode: "platform", priceId: args.priceId,
       requestKey: imageRouteRequestKey(job.input), quotedUsd: quotedUsdOf(service, args.jobId, request) ?? 0,
@@ -435,31 +475,53 @@ export async function reportImageRouteSettled(args: { jobId: string; usageLogId:
     const input = (job as { input_data?: Record<string, unknown> | null } | null)?.input_data ?? null
     const stamp = imageRouteStampOf(input, args.jobId)
     const run = imageRouteRunOf(input)
+    // A watched default run (lib/platform-run-watch.ts): the default provider
+    // delivered it; told with its key, by the environment that admitted it.
+    const watch = stamp ? undefined : platformRunWatchOf(input, args.jobId)
+    if (watch) {
+      if (watch.kind !== "image" || watch.env !== getRuntimeEnv()) return
+      const charged = await committedChargeOf(args.usageLogId)
+      if (charged === null) return
+      await sendImageSettled(service, {
+        jobId: args.jobId, model: watch.model, routeId: "", priceMode: "platform", chargedCredits: charged,
+        baseCredits: watch.baseCredits, billedUsd: null, deliveredBy: "default", watchKey: watch.key,
+      })
+      return
+    }
     // Only a run the route delivered: a decision the send did not take is the default provider's job.
     if (!stamp || run?.state !== "done" || run.routeId !== stamp.routeId) return
-    const { data: log } = await supabase.from("usage_logs").select("status, credits_charged, credits_used").eq("id", args.usageLogId).maybeSingle()
-    const committed = log as UsageAmountRow | null
-    if (committed?.status !== "committed") return
-    // What the person was charged, through the one charge reader (never the hold).
-    const charged = settledCharge(committed)
+    const charged = await committedChargeOf(args.usageLogId)
     if (charged === null) return
-    // Never held up by the route service: the commit's tail waits at most IMAGE_REPORT_TIMEOUT_MS.
-    let timer: ReturnType<typeof setTimeout> | undefined
-    await Promise.race([
-      Promise.resolve(service.platformSettledImage({
-        jobId: args.jobId,
-        model: stamp.model,
-        routeId: stamp.routeId,
-        priceMode: stamp.priceMode,
-        chargedCredits: charged,
-        baseCredits: stamp.baseCredits,
-        billedUsd: run.billedUsd ?? null,
-      })),
-      new Promise<void>((_, reject) => { timer = setTimeout(() => reject(new Error("the route service did not answer in time")), IMAGE_REPORT_TIMEOUT_MS) }),
-    ]).finally(() => clearTimeout(timer))
+    await sendImageSettled(service, {
+      jobId: args.jobId,
+      model: stamp.model,
+      routeId: stamp.routeId,
+      priceMode: stamp.priceMode,
+      chargedCredits: charged,
+      baseCredits: stamp.baseCredits,
+      billedUsd: run.billedUsd ?? null,
+      deliveredBy: "route",
+    })
   } catch (err) {
     console.warn(`[image-route] job ${args.jobId}: the settlement was not reported to the route: ${err instanceof Error ? err.message : String(err)}`)
   }
+}
+
+/** What the person was charged on a committed usage log, through the one charge reader (never the hold); null when not committed. */
+async function committedChargeOf(usageLogId: string): Promise<number | null> {
+  const { data: log } = await supabase.from("usage_logs").select("status, credits_charged, credits_used").eq("id", usageLogId).maybeSingle()
+  const committed = log as UsageAmountRow | null
+  if (committed?.status !== "committed") return null
+  return settledCharge(committed)
+}
+
+/** One settled report, never holding the commit up: its tail waits at most IMAGE_REPORT_TIMEOUT_MS. */
+async function sendImageSettled(service: PluginAlternateRoutesService, report: PluginImageRouteSettledReport): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  await Promise.race([
+    Promise.resolve(service.platformSettledImage!(report)),
+    new Promise<void>((_, reject) => { timer = setTimeout(() => reject(new Error("the route service did not answer in time")), IMAGE_REPORT_TIMEOUT_MS) }),
+  ]).finally(() => clearTimeout(timer))
 }
 
 // ── From the standalone orchestrator (it loads no plugins) ──

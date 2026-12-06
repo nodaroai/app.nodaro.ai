@@ -1732,3 +1732,47 @@ describe("a recovered job records what KIE billed for its saved task", () => {
     expect(mocks.recoverEntityMock.mock.calls.at(-1)?.[0]).not.toHaveProperty("providerCost")
   })
 })
+
+describe("a watched default run (lib/platform-run-watch.ts)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.refundMock.mockResolvedValue(undefined)
+    mocks.jobsSingleMock.mockResolvedValue({ data: { reconcile_attempts: 0 }, error: null })
+  })
+
+  async function listening() {
+    const { setPluginServices } = await import("../../private-plugins/services-registry.js")
+    const { platformRunWatch, PLATFORM_RUN_WATCH_KEY, __resetReportedForTests } = await import("../../platform-run-watch.js")
+    __resetReportedForTests()
+    const platformRunFailed = vi.fn()
+    setPluginServices({ alternateRoutes: { platformRunFailed } as never })
+    const inputFor = (jobId: string) => ({ provider: "model-a", [PLATFORM_RUN_WATCH_KEY]: platformRunWatch(jobId, { kind: "video", model: "model-a", key: "k-1", baseCredits: 10 }) })
+    return { platformRunFailed, inputFor, done: () => setPluginServices({}) }
+  }
+
+  const providerFault = (cls = "provider") => Object.assign(new mocks.FakeKieError("Generation failed.", true), { failureClass: cls })
+
+  it("reports a task the provider failed for a reason of its own, after the failure and its refund", async () => {
+    const w = await listening()
+    mocks.pollKieTaskMock.mockRejectedValueOnce(providerFault())
+    await reconcileKieJob({ id: "j-w", provider_kind: "kie-standard", provider_task_id: "t", reconcile_attempts: 0, job_type: "image-to-video", input_data: w.inputFor("j-w") })
+    expect(mocks.refundMock).toHaveBeenCalledWith("j-w")
+    expect(w.platformRunFailed).toHaveBeenCalledWith(expect.objectContaining({ jobId: "j-w", kind: "video", model: "model-a", key: "k-1", stage: "run" }))
+    w.done()
+  })
+
+  it("says nothing of a content refusal, of a job with no record, or when another writer had already ended the job", async () => {
+    const w = await listening()
+    mocks.pollKieTaskMock.mockRejectedValueOnce(providerFault("content"))
+    await reconcileKieJob({ id: "j-c", provider_kind: "kie-standard", provider_task_id: "t", reconcile_attempts: 0, job_type: "image-to-video", input_data: w.inputFor("j-c") })
+    mocks.pollKieTaskMock.mockRejectedValueOnce(providerFault())
+    await reconcileKieJob({ id: "j-n", provider_kind: "kie-standard", provider_task_id: "t", reconcile_attempts: 0, job_type: "image-to-video", input_data: { provider: "model-a" } })
+    mocks.pollKieTaskMock.mockRejectedValueOnce(providerFault())
+    const cas = mocks.jobsUpdateInMock.getMockImplementation()
+    mocks.jobsUpdateInMock.mockImplementationOnce(() => ({ select: vi.fn().mockResolvedValue({ data: [], error: null }) }))
+    await reconcileKieJob({ id: "j-m", provider_kind: "kie-standard", provider_task_id: "t", reconcile_attempts: 0, job_type: "image-to-video", input_data: w.inputFor("j-m") })
+    if (cas) mocks.jobsUpdateInMock.mockImplementation(cas)
+    expect(w.platformRunFailed).not.toHaveBeenCalled()
+    w.done()
+  })
+})

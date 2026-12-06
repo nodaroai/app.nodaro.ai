@@ -431,6 +431,65 @@ with the rules of Admin → Video route: a platform admin only, audited as them;
 routable models only; routing added only over a schema proven whole; an
 environment's first save keeping what the route takes today.
 
+## Watched default runs
+
+A platform answer (`platformRoute`, or `platformRouteImage` for an image) may
+also keep the run on the default provider and ask to hear how it ends:
+`{ default: true, watch: { key } }` (`PluginPlatformRouteWatchAnswer`, declared
+by the host as `tk.capabilities.platformRunReports`). The run is exactly the
+run a null answer leaves: the same hold, send, charge, failure and refund.
+Nothing is routed, retried elsewhere or repriced because of it. An older host
+reads the answer as null.
+
+What the host does with it (`backend/src/lib/platform-run-watch.ts`):
+
+- **A record on the job.** Admission keeps `input_data.__platformRunWatch`
+  (which answer watched it, the model, the service's opaque `key`, the
+  environment that admitted the job, the payer's opaque tag, the hold's base),
+  signed for that job like a route decision and written under the same
+  compare-and-set (a job that started or was decided meanwhile gets none, and
+  the write itself never lands over a decision). A `__` key, so no job read ever
+  returns it; a copy onto another job does not verify. A key that is empty or
+  longer than 200 characters reads as a null answer.
+- **A failure report.** `platformRunFailed(report)` is called when a watched
+  job's run on the default provider fails for a reason of the provider's own,
+  with `{ jobId, kind, model, key, env, payer?, stage, at }` and nothing of
+  the error or the request. `stage` is `start` (refused before a task
+  existed), `run` (the task ended failed) or `timeout` (the task was still
+  running when the host gave up on it). `payer` is an opaque tag of who paid
+  (an HMAC of the payer's id under the host's secret, cut to 22 characters):
+  the same payer always has the same tag, the id cannot be read back from it,
+  and a service can use it to cap how many failures one payer counts for,
+  since a failure the provider gave no reason for may still be the request's.
+- **Who delivered.** The settled reports carry `deliveredBy`. A watched run
+  the default provider delivered is reported with `deliveredBy: "default"`
+  and `watchKey`; a video job a route was chosen for at the platform's price
+  that the route never delivered says `"default"` too.
+
+**Which failures are the provider's.** One function classifies a failure
+(`backend/src/lib/run-failure-class.ts`): content, request, payer (credits, a
+policy, a wait of ours for a slot), stopped, after delivery, provider, still
+in the provider (a task that may still be running), or unknown. The provider
+client sets the class where it builds the error, from the provider's status
+and words. Only `provider` is reported; an unclassified error never is.
+
+**Where it is reported.** After the failure write that flipped the row and
+after its refund, from the three places that fail a default-provider run: the
+worker's final failure, the recovery of a saved task the provider ended
+failed, and the give-up of a saved task that never finished. Only the write
+that flipped the row reports, so a job is reported once; only the environment
+that admitted it reports it (staging and production share one database and
+the recovery scans every row). The report waits at most a few seconds for
+all of its work, its own reads of the job included, and sends nothing after
+that; an
+error of the service is logged and dropped: it never delays, changes or
+prevents the failure, its message or its refund. A guard
+(`lib/__tests__/platform-run-report-sites.test.ts`) holds every file that
+fails jobs to calling the report point or naming why it never fails a
+default-provider run.
+
+With no route service that listens, nothing is read or written.
+
 ## Choices a route cannot serve
 
 A person sees only the choices that the provider which will actually run a

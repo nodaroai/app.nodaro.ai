@@ -43,7 +43,12 @@ vi.mock("@/lib/supabase.js", () => ({
         select: () => chain,
         update: (p: Record<string, unknown>) => { patch = p; return chain },
         eq: (c: string, v: unknown) => { filters.push((r) => r[c] === v); return chain },
-        is: (c: string, v: unknown) => { filters.push((r) => (r[c] ?? null) === v); return chain },
+        // A JSON path (`input_data->key`) reads that key of the column.
+        is: (c: string, v: unknown) => {
+          const [col, key] = c.split("->") as [string, string | undefined]
+          filters.push((r) => ((key === undefined ? r[col] : (r[col] as Record<string, unknown> | null | undefined)?.[key]) ?? null) === v)
+          return chain
+        },
         in: (c: string, vs: unknown[]) => { filters.push((r) => vs.includes(r[c])); return chain },
         maybeSingle: async () => {
           h.reads++
@@ -89,6 +94,7 @@ const { IMAGE_ROUTE_STAMP_KEY, imageRouteStamp, imageRouteStampOf } = await impo
 const { IMAGE_ROUTE_RUN_KEY } = await import("../../../lib/image-route-request.js")
 const { ROUTE_REFUSAL_MESSAGES, RouteCannotTakeRequestError, isRouteCannotTakeRequestError, routeRefusalBody, routeRefusalFromBody } = await import("../../../lib/video-route-refusal.js")
 const { CREDIT_BASE_USD } = await import("@nodaro/shared/models")
+const { PLATFORM_RUN_WATCH_KEY, payerTagOf, platformRunWatch, platformRunWatchOf } = await import("../../../lib/platform-run-watch.js")
 type Req = import("../../../lib/private-plugins/types.js").PluginAlternateImageRequest
 type Ask = import("../../../lib/private-plugins/types.js").PluginPlatformRouteImageAsk
 type Answer = import("../../../lib/private-plugins/types.js").PluginPlatformRouteImageAnswer
@@ -550,6 +556,50 @@ describe("a route that refuses the request ({ refuse: true })", () => {
     expect(routeRefusalFromBody(PRICE, sent)).toMatchObject({ reason: "choice_not_offered", status: 422, message: ROUTE_REFUSAL_MESSAGES.choice_not_offered })
   })
 
+  it("a watched answer keeps the run on the default provider: only a signed record is written, and a replay asks nothing", async () => {
+    platformRouteImage.mockReturnValueOnce({ default: true, watch: { key: "w-1" } } as unknown as Answer)
+    expect(await admitPlatformImageRoute({ jobId: JOB, priceId: PRICE, heldCredits: 110 })).toBeNull()
+    const input = stored()!
+    expect(input[IMAGE_ROUTE_STAMP_KEY]).toBeUndefined()
+    expect(platformRunWatchOf(input, JOB)).toMatchObject({ kind: "image", model: "nano-banana-pro", key: "w-1", baseCredits: 100 })
+    expect(input.prompt).toBe("a cat")
+    expect(funnels.markJobFailedDetailed).not.toHaveBeenCalled()
+    platformRouteImage.mockClear()
+    expect(await admitPlatformImageRoute({ jobId: JOB, priceId: PRICE, heldCredits: 110 })).toBeNull()
+    expect(platformRouteImage).not.toHaveBeenCalled()
+    // A job that moved on meanwhile gets no record.
+    h.updates = []
+    h.job = jobRow({ status: "processing" })
+    platformRouteImage.mockReturnValueOnce({ default: true, watch: { key: "w-1" } } as unknown as Answer)
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    expect(await admitPlatformImageRoute({ jobId: JOB, priceId: PRICE, heldCredits: 110 })).toBeNull()
+    warn.mockRestore()
+    expect(h.updates).toEqual([])
+  })
+
+  it("a watch never overwrites a decision another admission stored meanwhile", async () => {
+    const other = imageRouteStamp(JOB, { routeId: "r-1", model: "nano-banana-pro", priceMode: "platform", priceId: PRICE, requestKey: "rk", quotedUsd: 0, baseCredits: 100, heldCredits: 110 })
+    h.beforeWrite = () => { h.job = { ...h.job!, input_data: { ...(h.job!.input_data as Record<string, unknown>), [IMAGE_ROUTE_STAMP_KEY]: other } } }
+    platformRouteImage.mockReturnValueOnce({ default: true, watch: { key: "w-1" } } as unknown as Answer)
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    expect(await admitPlatformImageRoute({ jobId: JOB, priceId: PRICE, heldCredits: 110 })).toBeNull()
+    warn.mockRestore()
+    h.beforeWrite = null
+    expect(h.updates).toEqual([])
+    const input = h.job!.input_data as Record<string, unknown>
+    expect(imageRouteStampOf(input, JOB)).toMatchObject({ routeId: "r-1" })
+    expect(input[PLATFORM_RUN_WATCH_KEY]).toBeUndefined()
+  })
+
+  it("a watch carries the payer only as its opaque tag", async () => {
+    h.job = jobRow({ user_id: "user-123" })
+    platformRouteImage.mockReturnValueOnce({ default: true, watch: { key: "w-1" } } as unknown as Answer)
+    expect(await admitPlatformImageRoute({ jobId: JOB, priceId: PRICE, heldCredits: 110 })).toBeNull()
+    const record = stored()![PLATFORM_RUN_WATCH_KEY] as Record<string, unknown>
+    expect(record.payer).toBe(payerTagOf("user-123"))
+    expect(JSON.stringify(record)).not.toContain("user-123")
+  })
+
   it("anything but exactly `refuse: true` is no refusal (the default provider)", async () => {
     platformRouteImage.mockReturnValueOnce({ refuse: "yes" } as unknown as Answer)
     expect(await admitPlatformImageRoute({ jobId: JOB, priceId: PRICE, heldCredits: 110 })).toBeNull()
@@ -607,7 +657,30 @@ describe("reportImageRouteSettled", () => {
     h.job = jobRow({ input_data: { [IMAGE_ROUTE_STAMP_KEY]: platformStamp(), [IMAGE_ROUTE_RUN_KEY]: { state: "done", at: 1, routeId: "r-plat", taskRef: "t", billedUsd: 0.04 } } })
     h.log = { id: "log", status: "committed", credits_charged: 110, credits_used: 110 }
     await reportImageRouteSettled({ jobId: JOB, usageLogId: "log" })
-    expect(platformSettledImage).toHaveBeenCalledWith({ jobId: JOB, model: "nano-banana-pro", routeId: "r-plat", priceMode: "platform", chargedCredits: 110, baseCredits: 100, billedUsd: 0.04 })
+    expect(platformSettledImage).toHaveBeenCalledWith({ jobId: JOB, model: "nano-banana-pro", routeId: "r-plat", priceMode: "platform", chargedCredits: 110, baseCredits: 100, billedUsd: 0.04, deliveredBy: "route" })
+  })
+
+  it("reports a watched run the default provider delivered, with its key, in the environment that admitted it", async () => {
+    const watch = platformRunWatch(JOB, { kind: "image", model: "nano-banana-pro", key: "w-1", baseCredits: 100 })
+    h.job = jobRow({ input_data: { [PLATFORM_RUN_WATCH_KEY]: watch } })
+    h.log = { id: "log", status: "committed", credits_charged: 110, credits_used: 110 }
+    await reportImageRouteSettled({ jobId: JOB, usageLogId: "log" })
+    expect(platformSettledImage).toHaveBeenCalledWith({ jobId: JOB, model: "nano-banana-pro", routeId: "", priceMode: "platform", chargedCredits: 110, baseCredits: 100, billedUsd: null, deliveredBy: "default", watchKey: "w-1" })
+    platformSettledImage.mockClear()
+    // A video's record, a copy onto another job, another environment's, or a charge not committed: nothing.
+    h.job = jobRow({ input_data: { [PLATFORM_RUN_WATCH_KEY]: platformRunWatch(JOB, { kind: "video", model: "m", key: "w-1", baseCredits: 1 }) } })
+    await reportImageRouteSettled({ jobId: JOB, usageLogId: "log" })
+    h.job = jobRow({ input_data: { [PLATFORM_RUN_WATCH_KEY]: platformRunWatch("another", { kind: "image", model: "m", key: "w-1", baseCredits: 1 }) } })
+    await reportImageRouteSettled({ jobId: JOB, usageLogId: "log" })
+    h.job = jobRow({ input_data: { [PLATFORM_RUN_WATCH_KEY]: watch } })
+    const envBefore = process.env.RUNTIME_ENV
+    process.env.RUNTIME_ENV = "elsewhere"
+    await reportImageRouteSettled({ jobId: JOB, usageLogId: "log" })
+    if (envBefore === undefined) delete process.env.RUNTIME_ENV
+    else process.env.RUNTIME_ENV = envBefore
+    h.log = { id: "log", status: "reserved", credits_used: 110 }
+    await reportImageRouteSettled({ jobId: JOB, usageLogId: "log" })
+    expect(platformSettledImage).not.toHaveBeenCalled()
   })
 
   it("says nothing when the route did not deliver the job, or the charge is not committed", async () => {

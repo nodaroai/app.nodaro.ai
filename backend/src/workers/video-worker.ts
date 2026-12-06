@@ -18,6 +18,8 @@ import { providerDetailOf } from "../lib/provider-error-detail.js"
 import { ffmpegFailureLogOf } from "../providers/video/ffmpeg-failure-detail.js"
 import { userFacingMessage } from "../lib/user-facing-error.js"
 import { markJobFailed } from "../lib/job-failure.js"
+import { reportPlatformRunFailure, workerFailureStage } from "../lib/platform-run-watch.js"
+import { runFailureClassOf } from "../lib/run-failure-class.js"
 import { discardJobScratch } from "../lib/job-scratch.js"
 import { isReconcileRecoverable } from "../lib/reconcile/types.js"
 import { isDrainAbortError } from "../lib/worker-drain.js"
@@ -822,6 +824,16 @@ export function createVideoWorker() {
           // product is the LLM call (LLM_PRODUCT_JOB_TYPES); every other
           // job refunds, a Claude planning step's refusal included.
           await refundJobCredits(usageLogId, jobId, err, { chargeBilledRefusal: LLM_PRODUCT_JOB_TYPES.has(job.name) })
+          // A watched default run (lib/platform-run-watch.ts) whose failure is
+          // the provider's own: told to the route service AFTER the write and
+          // its refund, changing neither. Reads nothing for any other job (the
+          // record is in the inputs read above) or with no service listening.
+          await reportPlatformRunFailure({
+            jobId,
+            inputData: (jobRecord?.input_data as Record<string, unknown> | null | undefined) ?? null,
+            failureClass: runFailureClassOf(err),
+            stage: () => workerFailureStage(jobId, err),
+          })
         }
 
         // A content-policy block has already exhausted ITS OWN bounded

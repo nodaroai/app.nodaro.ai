@@ -4,6 +4,8 @@ import { refundReservedCreditsForJob } from "../credits-job-lifecycle.js"
 import { providerDetailOf, redactProviderDetail } from "../provider-error-detail.js"
 import { MAX_ATTEMPTS } from "./types.js"
 import { SVG_REFUSED_MESSAGE } from "../svg-sanitize.js"
+import { reportPlatformRunFailure } from "../platform-run-watch.js"
+import { runFailureClassOf } from "../run-failure-class.js"
 
 /**
  * Bump `jobs.reconcile_attempts` for an inflight job that's still stuck. When
@@ -56,9 +58,24 @@ function isDeterministicReconcileError(msg: string): boolean {
  *  so the user may still be charged — this message must stay true either way. */
 const EXHAUSTED_USER_MESSAGE = "Generation could not be recovered."
 
+/** What the caller knows of a bump (all optional; a caller that says nothing bumps exactly as before). */
+export interface BumpContext {
+  /**
+   * The bump is a poll of the provider's saved task that did not end it (still
+   * running, or the read failed). When the give-up's own poll found the task
+   * still running (class "in-provider", the poll's "timed out"), it is a run
+   * past the limit: a watched default run's give-up is reported as the
+   * provider's timeout (lib/platform-run-watch.ts). A give-up on any other
+   * error (an unknown one, a result with no URL, a kind we cannot poll, a
+   * delivery step of ours) never is.
+   */
+  readonly taskUnfinished?: boolean
+}
+
 export async function bumpAttemptsOrExhaust(
   jobId: string,
   err: unknown,
+  context?: BumpContext,
 ): Promise<void> {
   const msg = (err instanceof Error ? err.message : String(err)).slice(0, 500)
   const detail = providerDetailOf(err)
@@ -95,7 +112,14 @@ export async function bumpAttemptsOrExhaust(
     return
   }
 
-  await forceFailExhausted(jobId, msg, next, detail)
+  const flipped = await forceFailExhausted(jobId, msg, next, detail)
+  // A watched default run whose task never finished within the limit: told to
+  // the route service after the write and its refund (never by the
+  // deterministic give-up above, which is a step of ours). Reads nothing when
+  // no service listens.
+  if (flipped && context?.taskUnfinished && runFailureClassOf(err) === "in-provider") {
+    await reportPlatformRunFailure({ jobId, failureClass: "provider", stage: "timeout" })
+  }
 }
 
 async function forceFailExhausted(
@@ -103,7 +127,7 @@ async function forceFailExhausted(
   lastError: string,
   finalAttempts: number,
   detail: string | null,
-): Promise<void> {
+): Promise<boolean> {
   const marked = await markJobFailed(jobId, {
     error_message: EXHAUSTED_USER_MESSAGE,
     // W0's `detail` (providerDetailOf(err) = KieError.internalDetails,
@@ -116,7 +140,7 @@ async function forceFailExhausted(
   })
 
   if (!marked) {
-    return
+    return false
   }
 
   // Audit A5: capture whether the refund actually fired. 0 reserved logs
@@ -132,6 +156,7 @@ async function forceFailExhausted(
     `[reconcile/exhaust] force-failed job ${jobId} after ${finalAttempts} attempts ` +
     `(refunded=${refundedLogs > 0}): ${lastError.slice(0, 120)}`,
   )
+  return true
 }
 
 async function logExhaustedAnomaly(

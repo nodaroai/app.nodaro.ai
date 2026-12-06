@@ -1825,6 +1825,8 @@ const HOST_CAPABILITIES: PluginCapabilities = Object.freeze({
   alternateImageRoute: true,
   // `alternateRoutes.routeChoices` is read: what the route cannot serve of a model it runs exclusively is hidden and refused (lib/route-choices.ts).
   routeChoices: true,
+  // A `{ default: true, watch }` platform answer keeps the run on the default provider and has it reported (lib/platform-run-watch.ts).
+  platformRunReports: true,
   // `tk.adminVideoRoute`: the per-model routing choices, read and changed with the admin page's rules.
   adminVideoRoute: true,
   // tk.adminPricing (where credits exist): the price list, its markups and the offers on sale (ee/billing/admin-pricing.ts).

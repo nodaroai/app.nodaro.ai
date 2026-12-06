@@ -134,6 +134,11 @@ describe("tk.capabilities", () => {
     expect(buildToolkit().capabilities?.alternateImageRoute).toBe(true)
   })
 
+  it("advertises that a watched platform answer keeps the run on the default provider and reports how it ended", () => {
+    // lib/__tests__/platform-run-watch.test.ts and the admission/settle tests prove the host side.
+    expect(buildToolkit().capabilities?.platformRunReports).toBe(true)
+  })
+
   it("advertises tk.adminPricing, and has its six members where credits exist", () => {
     // ee/billing/__tests__/admin-pricing.test.ts proves the members; they reach ee/ only through a dynamic import.
     const tk = buildToolkit()

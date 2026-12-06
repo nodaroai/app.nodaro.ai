@@ -23,6 +23,11 @@
  * funnel (lib/job-failure.ts), its hold released through the refund funnel
  * (lib/credits-job-lifecycle.ts), and the caller is handed that refusal
  * (`RouteCannotTakeRequestError`, reason `unavailable`) to answer or raise.
+ *
+ * Or it may keep the run on the default provider and ask to hear how it ends
+ * (`{ default: true, watch: { key } }`, lib/platform-run-watch.ts): the run is
+ * the null answer's, and only a signed record is kept on the job, under the
+ * same compare-and-set as a decision.
  */
 import { CREDIT_BASE_USD } from "@nodaro/shared/models"
 import { supabase } from "../../lib/supabase.js"
@@ -32,7 +37,7 @@ import { getRuntimeEnv } from "../../lib/runtime-env.js"
 import { deliveredTask, readRouteLedger } from "../../lib/video-route-ledger.js"
 import { settledCharge, type UsageAmountRow } from "../../lib/usage-amount.js"
 import { loopbackFetch } from "../../services/workflow-engine/loopback-fetch.js"
-import type { PluginAlternateRoutesService, PluginAlternateRouteRequest } from "../../lib/private-plugins/types.js"
+import type { PluginAlternateRoutesService, PluginAlternateRouteRequest, PluginPlatformSettledReport } from "../../lib/private-plugins/types.js"
 import { ALTERNATE_ROUTE_JOB_TYPES, type AlternateRouteJobType } from "../../lib/alternate-route-request.js"
 import { priceFactorKey, videoRouteChoiceFor } from "../../lib/video-route-policy.js"
 import { markJobFailedDetailed } from "../../lib/job-failure.js"
@@ -48,6 +53,7 @@ import {
   videoRouteStampOf,
   type VideoRouteStamp,
 } from "../../lib/video-route-decision.js"
+import { PLATFORM_RUN_WATCH_KEY, platformRunWatch, platformRunWatchOf, watchKeyOfAnswer } from "../../lib/platform-run-watch.js"
 import { applyServiceMarkup } from "./service-margin.js"
 import { routedPriceIdOf, type RoutedPriceId } from "./video-route-pricing.js"
 import { getVideoRouteSettings } from "./video-route-settings.js"
@@ -155,13 +161,15 @@ export async function admitPlatformRoute(args: PlatformAsk): Promise<PlatformRou
 
 async function decidePlatformRoute(service: PluginAlternateRoutesService, args: PlatformAsk, parsed: RoutedPriceId, held: number): Promise<PlatformRouteAdmission> {
   // trash-read: the job whose credits were just held.
-  const { data, error } = await supabase.from("jobs").select("job_type, parent_job_id, input_data").eq("id", args.jobId).maybeSingle()
+  const { data, error } = await supabase.from("jobs").select("job_type, parent_job_id, input_data, user_id").eq("id", args.jobId).maybeSingle()
   if (error || !data) return null
-  const row = data as { job_type: string | null; parent_job_id: string | null; input_data: Record<string, unknown> | null }
+  const row = data as { job_type: string | null; parent_job_id: string | null; input_data: Record<string, unknown> | null; user_id?: string | null }
   if (foreignVideoRouteStamp(row.input_data)) return null
   // A replayed reservation keeps the decision already made for it; one priced on the route is admission's.
   const existing = videoRouteStampOf(row.input_data, args.jobId)
   if (existing) return existing.priceMode === "platform" ? existing : null
+  // A replayed reservation of a watched run stays the default run it was.
+  if (platformRunWatchOf(row.input_data, args.jobId)) return null
   const jobType = row.job_type ?? (typeof row.input_data?.type === "string" ? row.input_data.type : "")
   if (!JOB_TYPES.has(jobType)) return null
   const parent = row.parent_job_id ? await readParent(row.parent_job_id) : null
@@ -186,6 +194,7 @@ async function decidePlatformRoute(service: PluginAlternateRoutesService, args: 
   // The caller stopped waiting while this was decided: nothing is written, the run is its default one.
   if (pastDeadline(args)) return lateDecision(args)
   if ("refuse" in answer) return refusePlatformRun(args, { model: parsed.model, service: svc })
+  if ("watchKey" in answer) return keepWatch(args.jobId, platformRunWatch(args.jobId, { kind: "video", model: parsed.model, key: answer.watchKey, service: svc, payerId: row.user_id ?? null, baseCredits: base }))
   const { routeId, waitSec } = answer
   const quote = quoteOf(service, request)
   const stamp = videoRouteStamp(args.jobId, { route: "alternate", routeId, service: svc }, {
@@ -212,6 +221,19 @@ async function decidePlatformRoute(service: PluginAlternateRoutesService, args: 
   }
   console.warn(`[video-route] job ${args.jobId}: ${parsed.model} for ${svc} on route ${routeId} at the platform's price (base ${base} credits${waitSec !== undefined ? `, waits up to ${waitSec} s for room` : ""})`)
   return stamp
+}
+
+/**
+ * A watched run (`{ default: true, watch }`): the run stays on the default
+ * provider (null, as a null answer), and its signed record is kept on the job
+ * under the decision's own compare-and-set, so it is never written on a job
+ * that started or was decided meanwhile. Best effort: a record not kept only
+ * means its end is not reported.
+ */
+async function keepWatch(jobId: string, watch: ReturnType<typeof platformRunWatch>): Promise<null> {
+  const stored = await storeDecision(jobId, { [PLATFORM_RUN_WATCH_KEY]: watch })
+  if (stored !== "stored") console.warn(`[video-route] job ${jobId}: the watch on its default run was not kept (${stored}); its end is not reported`)
+  return null
 }
 
 function lateDecision(args: PlatformAsk): null {
@@ -293,10 +315,10 @@ export async function reportPlatformSettled(args: { jobId: string; usageLogId: s
   try {
     // trash-read: a settled job's own decision.
     const { data: job } = await supabase.from("jobs")
-      .select(`input_data->${VIDEO_ROUTE_STAMP_KEY}, outcome:input_data->${VIDEO_ROUTE_OUTCOME_KEY}`).eq("id", args.jobId).maybeSingle()
+      .select(`input_data->${VIDEO_ROUTE_STAMP_KEY}, outcome:input_data->${VIDEO_ROUTE_OUTCOME_KEY}, watch:input_data->${PLATFORM_RUN_WATCH_KEY}`).eq("id", args.jobId).maybeSingle()
     const row = (job ?? {}) as Record<string, unknown>
     const raw = row[VIDEO_ROUTE_STAMP_KEY]
-    if (raw === undefined || raw === null) return
+    if (raw === undefined || raw === null) return await reportWatchedSettled(service, args, row.watch)
     const stamp = videoRouteStampOf({ [VIDEO_ROUTE_STAMP_KEY]: raw }, args.jobId)
     if (stamp?.priceMode !== "platform" || stamp.env !== getRuntimeEnv()) return
     const { data: log } = await supabase.from("usage_logs").select("status, credits_charged, credits_used").eq("id", args.usageLogId).maybeSingle()
@@ -309,25 +331,59 @@ export async function reportPlatformSettled(args: { jobId: string; usageLogId: s
     const baseCredits = typeof outcome?.baseCredits === "number" && outcome.baseCredits >= 0
       ? outcome.baseCredits
       : baseOfCharged(charged, await getVideoRouteSettings(stamp.priceId), stamp.priceId)
-    // The send the person received: the last delivered one.
+    // The send the person received: the last delivered one. None: the route
+    // never delivered (a start it refused before any task left the run to the
+    // default provider), and the report says the default provider did.
     const delivered = (await readRouteLedger(args.jobId)).tasks.filter(deliveredTask).slice().sort((a, b) => a.send - b.send).at(-1)
-    // Never held up by the route service: the commit's tail waits at most REPORT_TIMEOUT_MS.
-    let timer: ReturnType<typeof setTimeout> | undefined
-    await Promise.race([
-      Promise.resolve(service.platformSettled({
-        jobId: args.jobId,
-        model: stamp.model,
-        service: stamp.service,
-        routeId: stamp.routeId,
-        chargedCredits: charged,
-        baseCredits,
-        billedUsd: delivered?.billedUsd ?? null,
-      })),
-      new Promise<void>((_, reject) => { timer = setTimeout(() => reject(new Error("the route service did not answer in time")), REPORT_TIMEOUT_MS) }),
-    ]).finally(() => clearTimeout(timer))
+    await sendSettled(service, args.jobId, {
+      jobId: args.jobId,
+      model: stamp.model,
+      service: stamp.service,
+      routeId: stamp.routeId,
+      chargedCredits: charged,
+      baseCredits,
+      billedUsd: delivered?.billedUsd ?? null,
+      deliveredBy: delivered ? "route" : "default",
+    })
   } catch (err) {
     console.warn(`[video-route] job ${args.jobId}: the platform-priced settlement was not reported to the route: ${err instanceof Error ? err.message : String(err)}`)
   }
+}
+
+/**
+ * A watched default run (lib/platform-run-watch.ts) whose charge was
+ * committed: the default provider delivered it. Reported with its key, only by
+ * the environment that admitted it. A job with no record says nothing.
+ */
+async function reportWatchedSettled(service: PluginAlternateRoutesService, args: { jobId: string; usageLogId: string }, rawWatch: unknown): Promise<void> {
+  if (rawWatch === undefined || rawWatch === null) return
+  const watch = platformRunWatchOf({ [PLATFORM_RUN_WATCH_KEY]: rawWatch }, args.jobId)
+  if (watch?.kind !== "video" || watch.env !== getRuntimeEnv()) return
+  const { data: log } = await supabase.from("usage_logs").select("status, credits_charged, credits_used").eq("id", args.usageLogId).maybeSingle()
+  const committed = log as UsageAmountRow | null
+  if (committed?.status !== "committed") return
+  const charged = settledCharge(committed)
+  if (charged === null) return
+  await sendSettled(service, args.jobId, {
+    jobId: args.jobId,
+    model: watch.model,
+    service: watch.service ?? "",
+    routeId: "",
+    chargedCredits: charged,
+    baseCredits: watch.baseCredits,
+    billedUsd: null,
+    deliveredBy: "default",
+    watchKey: watch.key,
+  })
+}
+
+/** One settled report, never holding the commit up: its tail waits at most REPORT_TIMEOUT_MS. Throws what the service throws (the caller logs it). */
+async function sendSettled(service: PluginAlternateRoutesService, jobId: string, report: PluginPlatformSettledReport): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  await Promise.race([
+    Promise.resolve(service.platformSettled!(report)),
+    new Promise<void>((_, reject) => { timer = setTimeout(() => reject(new Error(`the route service did not answer in time (job ${jobId})`)), REPORT_TIMEOUT_MS) }),
+  ]).finally(() => clearTimeout(timer))
 }
 
 /** How long the standalone orchestrator waits for the API's platform admission. */
@@ -416,11 +472,13 @@ function askPlatformRoute(
   base: number,
   charged: number,
   priceId: string,
-): { routeId: string; waitSec?: number } | { refuse: true } | undefined {
+): { routeId: string; waitSec?: number } | { refuse: true } | { watchKey: string } | undefined {
   try {
     const answer = service.platformRoute?.({ request, platformBase: { credits: base, usd: base * CREDIT_BASE_USD }, chargedCredits: charged, priceId }) as
       { routeId?: unknown; waitMinutes?: unknown; refuse?: unknown } | null | undefined
     if (answer?.refuse === true) return { refuse: true }
+    const watchKey = watchKeyOfAnswer(answer)
+    if (watchKey !== undefined) return { watchKey }
     const routeId = answer?.routeId
     if (typeof routeId !== "string" || routeId.length === 0) return undefined
     const waitSec = platformRouteWaitSec(answer?.waitMinutes)
