@@ -1,24 +1,13 @@
 import { useId } from "react"
 import { useNumbersLanguage } from "@/ee/components/admin/numbers/language"
 import { Choices, Pager, Table, type Column } from "@/ee/components/admin/numbers/parts"
-import type { PriceSheetRow } from "@/ee/lib/price-sheet-types"
-import {
-  COLUMNS,
-  FILTERS,
-  LIST_LABEL,
-  LIST_NOTE,
-  MARK_SHORT,
-  NO_ROWS,
-  OPEN,
-  OPENED,
-  ROUTED,
-  STATE,
-  categoryWords,
-  creditsOrNone,
-  inPanel,
-  shownOf,
-} from "./copy"
-import { categoryOf, markOf, markedPrice, type KindFilter, type Mark } from "./logic"
+import { PanelLinkText, splitAtLink } from "@/ee/components/admin/panels/panel-link"
+import { PANEL_CHROME } from "@/ee/components/admin/panels/panel-style"
+import type { PriceSheetRow, PriceSheetTone } from "@/ee/lib/price-sheet-types"
+import { cellOf, markChipOf, nameOf, paysOf, type SheetNote, type SheetView } from "./beside"
+import { COLUMNS, FILTERS, LIST_LABEL, NO_ROWS, OPEN, OPENED, ROUTED, STATE, creditsFor, creditsOrNone, inPanel, shownOf } from "./copy"
+import { unitOf, type KindFilter } from "./logic"
+import { PriceName, priceTitle } from "./price-name"
 
 /** How many prices one page of the list shows. */
 export const LIST_PAGE_SIZE = 100
@@ -33,9 +22,11 @@ export const LOCK_TONE = {
 /** A routed price: told in words, the tone only beside them. */
 export const ROUTED_TONE = "bg-violet-100 text-violet-900 dark:bg-violet-900/40 dark:text-violet-100"
 
-export const MARK_TONE: Readonly<Record<Mark["level"], string>> = {
-  below: "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200",
-  above: "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-200",
+/** A mark's chip by its tone: bad red, warn amber, good green, none grey. */
+export const MARK_TONE: Readonly<Record<PriceSheetTone, string>> = {
+  bad: "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200",
+  warn: "bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200",
+  good: "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-200",
   none: "bg-muted text-muted-foreground",
 }
 
@@ -67,7 +58,6 @@ export function PriceFilters({
       <input
         id={searchId}
         type="search"
-        dir="ltr"
         value={filters.query}
         placeholder={say(FILTERS.searchPlaceholder)}
         onChange={(e) => onChange({ ...filters, query: e.target.value, page: 0 })}
@@ -88,34 +78,60 @@ export function PriceFilters({
   )
 }
 
-/** One price's line: what the customer pays, its lock, the floor beside it and the mark. */
-function PriceLine({ row, selected, onOpen }: { readonly row: PriceSheetRow; readonly selected: boolean; readonly onOpen: () => void }) {
+const UNDER = "mt-0.5 block text-xs text-muted-foreground"
+
+/** One price's line: its name, what the customer pays for what one price buys, its lock, the columns shown beside it and the mark. */
+function PriceLine({
+  row,
+  view,
+  withId,
+  selected,
+  onOpen,
+}: {
+  readonly row: PriceSheetRow
+  readonly view: SheetView
+  /** The price reads the same as another: its id is shown too. */
+  readonly withId: boolean
+  readonly selected: boolean
+  readonly onOpen: () => void
+}) {
   const { say } = useNumbersLanguage()
-  const mark = markOf(markedPrice(row, row.baseCredits), row.floorCredits)
+  const name = nameOf(view, row.id) ?? undefined
+  const pays = paysOf(view, row.id)
+  const mark = markChipOf(view, row.id)
   const cell = "px-3 py-3 align-top"
+  const named = `${priceTitle(row, say, name)}${withId ? ` (${row.id})` : ""}`
   return (
     <tr className={`border-t ${selected ? "bg-blue-50 dark:bg-blue-950/30" : ""}`}>
       <th scope="row" className={`${cell} text-start font-medium`}>
-        <span dir="ltr" className="break-all font-mono text-sm">{row.id}</span>
-        <span className="mt-0.5 block text-xs font-normal text-muted-foreground">{say(categoryWords(categoryOf(row)))}</span>
+        <PriceName row={row} name={name} withId={withId} />
       </th>
       <td className={cell}>
-        {say(creditsOrNone(row.chargedCredits))}
-        {row.chargedCredits !== row.baseCredits && <span className="mt-0.5 block text-xs text-muted-foreground">{say(inPanel(row.baseCredits))}</span>}
+        {say(row.chargedCredits === null ? creditsOrNone(null) : creditsFor(row.chargedCredits, unitOf(row)))}
+        {pays && <span className={UNDER}>{say(pays)}</span>}
+        {row.chargedCredits !== row.baseCredits && <span className={UNDER}>{say(inPanel(row.baseCredits))}</span>}
         {row.routed && <span className={`${CHIP} mt-1 ${ROUTED_TONE}`}>{say(ROUTED)}</span>}
       </td>
       <td className={cell}>
         <span className={`${CHIP} ${row.adminLocked ? LOCK_TONE.locked : LOCK_TONE.free}`}>{say(row.adminLocked ? STATE.locked : STATE.systemSets)}</span>
       </td>
-      <td className={cell}>{say(creditsOrNone(row.floorCredits))}</td>
+      {view.columns.map((column) => {
+        const shown = cellOf(view, row.id, column.key)
+        return (
+          <td key={column.key} className={cell}>
+            {say(shown.value)}
+            {shown.note && <span className={UNDER}>{say(shown.note)}</span>}
+          </td>
+        )
+      })}
       <td className={cell}>
-        <span className={`${CHIP} ${MARK_TONE[mark.level]}`}>{say(MARK_SHORT[mark.level])}</span>
+        <span className={`${CHIP} ${MARK_TONE[mark.tone]}`}>{say(mark.label)}</span>
       </td>
       <td className={`${cell} text-end`}>
         <button
           type="button"
           aria-pressed={selected}
-          aria-label={`${say(selected ? OPENED : OPEN)}: ${row.id}`}
+          aria-label={`${say(selected ? OPENED : OPEN)}: ${named}`}
           onClick={onOpen}
           className={`min-h-9 whitespace-nowrap rounded-md border border-blue-700 px-3 py-1.5 text-sm dark:border-blue-400 ${
             selected ? "bg-blue-700 text-white dark:bg-blue-500" : "bg-background text-blue-800 hover:bg-blue-50 dark:text-blue-300 dark:hover:bg-blue-950/40"
@@ -128,15 +144,39 @@ function PriceLine({ row, selected, onOpen }: { readonly row: PriceSheetRow; rea
   )
 }
 
+/**
+ * The words under the list, with their link at the text's `{link}` mark (at
+ * the end where there is none). A link goes only to an admin page or an
+ * https address (`PanelLinkText`); any other is its label alone.
+ */
+function ListNote({ note }: { readonly note: SheetNote }) {
+  const { say, lang } = useNumbersLanguage()
+  const { before, after } = splitAtLink(say(note.text))
+  const link = note.link
+  return (
+    <p className="text-sm text-muted-foreground">
+      {before}
+      {link && <PanelLinkText link={{ href: link.href, label: say(link.label) }} newTab={PANEL_CHROME[lang].newTab} />}
+      {after}
+    </p>
+  )
+}
+
 /** The prices the filters show, a page at a time, with the one open marked. */
 export function PriceList({
   rows,
+  view,
+  sameReading,
   page,
   selectedId,
   onOpen,
   onPage,
 }: {
   readonly rows: readonly PriceSheetRow[]
+  /** What is shown beside the prices (`sheetViewOf`): an installed plugin's words, or the floor. */
+  readonly view: SheetView
+  /** The ids of the prices that read the same as another of the sheet (`sameReadingIds`). */
+  readonly sameReading: ReadonlySet<string>
   readonly page: number
   readonly selectedId: string | null
   readonly onOpen: (id: string) => void
@@ -147,21 +187,22 @@ export function PriceList({
     { key: "price", label: say(COLUMNS.price) },
     { key: "customer", label: say(COLUMNS.customer) },
     { key: "state", label: say(COLUMNS.state) },
-    { key: "floor", label: say(COLUMNS.floor) },
+    // A plugin's keys are its own: kept apart from the screen's.
+    ...view.columns.map((column) => ({ key: `beside-${column.key}`, label: say(column.label) })),
     { key: "mark", label: say(COLUMNS.mark) },
-    { key: "action", label: say(COLUMNS.action), end: true },
+    { key: "action", label: say(COLUMNS.action), end: true, hidden: true },
   ]
   const pageRows = rows.slice(page * LIST_PAGE_SIZE, (page + 1) * LIST_PAGE_SIZE)
   return (
     <div className="space-y-3">
       <Table head={head} label={say(LIST_LABEL)}>
         {pageRows.map((row) => (
-          <PriceLine key={row.id} row={row} selected={row.id === selectedId} onOpen={() => onOpen(row.id)} />
+          <PriceLine key={row.id} row={row} view={view} withId={sameReading.has(row.id)} selected={row.id === selectedId} onOpen={() => onOpen(row.id)} />
         ))}
       </Table>
       {rows.length === 0 && <p className="rounded-lg border bg-card px-4 py-3 text-sm text-muted-foreground">{say(NO_ROWS)}</p>}
       <Pager page={page} pageSize={LIST_PAGE_SIZE} total={rows.length} onPage={onPage} />
-      <p className="text-sm text-muted-foreground">{say(LIST_NOTE)}</p>
+      {view.note && <ListNote note={view.note} />}
     </div>
   )
 }

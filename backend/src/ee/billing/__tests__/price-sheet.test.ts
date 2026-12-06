@@ -104,7 +104,14 @@ describe("priceSheetRows", () => {
   }
   const plans = [{ id: "basic", name: "Basic", monthlyCredits: 4500 }]
 
-  it("each row's base, charged, seeded price, lock, reported figure and plan yields", () => {
+  /** What the id "a" prices, as the catalog's reader would say it. */
+  const A_WHAT = {
+    modelId: "a", modelName: "Model A", kind: "video" as const, seconds: 10, resolution: "1080p", quality: null,
+    withReference: false, withAudio: false, unit: { kind: "result" as const }, clean: true,
+  }
+  const noWhat = () => null
+
+  it("each row's base, charged, seeded price, lock, reported figure, plan yields, and what its id prices", () => {
     const rows = priceSheetRows({
       rows: [
         { model_identifier: "a", credit_cost: 90, is_enabled: true, category: "video", admin_locked: true },
@@ -114,18 +121,19 @@ describe("priceSheetRows", () => {
       prices: prices as never,
       seeded: (id) => (id === "a" ? 80 : undefined),
       floor: (id) => (id === "a" ? 95 : null),
+      what: (id) => (id === "a" ? A_WHAT : null),
       plans,
     })
     expect(rows).toEqual([
       // The row as read now is what is marked up (90, not the cached table's 100).
-      { id: "a", category: "video", isEnabled: true, baseCredits: 90, chargedCredits: 99, routed: false, routeBaseCredits: null, seededBaseCredits: 80, adminLocked: true, floorCredits: 95, yields: { basic: 45 } },
-      // A database without migration 901 has no lock column: nothing reads as locked there.
-      { id: "b", category: null, isEnabled: false, baseCredits: 0, chargedCredits: 0, routed: false, routeBaseCredits: null, seededBaseCredits: null, adminLocked: false, floorCredits: null, yields: { basic: null } },
+      { id: "a", category: "video", what: A_WHAT, isEnabled: true, baseCredits: 90, chargedCredits: 99, routed: false, routeBaseCredits: null, seededBaseCredits: 80, adminLocked: true, floorCredits: 95, yields: { basic: 45 } },
+      // A database without migration 901 has no lock column: nothing reads as locked there. An id of no model in the catalog names none.
+      { id: "b", category: null, what: null, isEnabled: false, baseCredits: 0, chargedCredits: 0, routed: false, routeBaseCredits: null, seededBaseCredits: null, adminLocked: false, floorCredits: null, yields: { basic: null } },
     ])
   })
 
   it("a price below the reported figure is shown as it is, never changed", () => {
-    const [row] = priceSheetRows({ rows: [{ model_identifier: "a", credit_cost: 10 }], prices: prices as never, seeded: () => undefined, floor: () => 500, plans })
+    const [row] = priceSheetRows({ rows: [{ model_identifier: "a", credit_cost: 10 }], prices: prices as never, seeded: () => undefined, floor: () => 500, what: noWhat, plans })
     expect(row).toMatchObject({ baseCredits: 10, chargedCredits: 11, floorCredits: 500 })
   })
 
@@ -146,6 +154,7 @@ describe("priceSheetRows", () => {
       prices: routedTable as never,
       seeded: () => undefined,
       floor: () => null,
+      what: noWhat,
       plans,
     })
     expect(rows[0]).toMatchObject({ id: "r", baseCredits: 90, chargedCredits: 330, routed: true, routeBaseCredits: 300, yields: { basic: 13 } })

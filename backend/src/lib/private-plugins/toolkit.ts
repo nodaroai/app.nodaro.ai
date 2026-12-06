@@ -1839,6 +1839,8 @@ const HOST_CAPABILITIES: PluginCapabilities = Object.freeze({
   providerBalance: true,
   // tk.adminPricing.sheet (where credits exist): the admin price sheet, from its route's own read (ee/billing/price-sheet-read.ts).
   adminPriceSheet: true,
+  // The price sheet asks `PluginServices.priceSheet` for the words beside its prices (ee/billing/price-sheet-beside.ts), where credits exist.
+  adminPriceSheetBeside: true,
   // `jobs.throwIfJobCancelled({ finishStartedVideo: true })`: a stop lets the started video finish (lib/stop-rule.ts).
   proStopFinishesSegment: true,
   // `markJobCompleted` accepts a run delivered as simple cuts or as its separate clips, and retries the assembly in the background.

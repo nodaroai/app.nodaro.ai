@@ -60,6 +60,19 @@ describe("listAdminPanels", () => {
     expect(calls[0]?.init?.headers).toEqual({ Authorization: "Bearer jwt" })
   })
 
+  it("keeps a panel's mark as new only where it is true", async () => {
+    responds({
+      data: [
+        { id: "fresh", title: { en: "Fresh" }, route: "/v1/admin/fresh", isNew: true },
+        { id: "said", title: { en: "Said" }, route: "/v1/admin/said", isNew: "yes" },
+      ],
+    })
+    await expect(listAdminPanels()).resolves.toEqual([
+      { id: "fresh", title: { en: "Fresh" }, route: "/v1/admin/fresh", isNew: true },
+      { id: "said", title: { en: "Said" }, route: "/v1/admin/said" },
+    ])
+  })
+
   it("is empty on a server without the route, and for a non-admin", async () => {
     for (const status of [404, 403]) {
       responds({ error: { code: "x" } }, status)

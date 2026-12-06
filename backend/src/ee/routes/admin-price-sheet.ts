@@ -3,9 +3,10 @@
  * weighs beside each price, its history, a revert of any recorded change, and
  * "follow the seeded price again" (the one way an admin's lock is cleared).
  *
- *   GET  /v1/admin/model-pricing/sheet                        every row: base, charged, seeded, lock, reported figure, plan yields
+ *   GET  /v1/admin/model-pricing/sheet                        every row: base, charged, seeded, lock, reported figure, plan yields; and the words a plugin offers beside them
+ *   GET  /v1/admin/model-pricing/sheet/price                  one row at a price being typed: what would be charged, the plan yields, and a plugin's words beside it (?identifier, ?baseCredits)
  *   GET  /v1/admin/model-pricing/changes                      the history, newest first (?identifier, ?limit, ?cursor)
- *   POST /v1/admin/model-pricing/changes/:changeId/revert     turn one recorded change back (recorded as a revert)
+ *   POST /v1/admin/model-pricing/changes/:changeId/revert     turn one recorded change back (recorded as a revert); with scope "price", its price alone
  *   POST /v1/admin/models/:identifier/pricing/follow-seeded   clear the lock and return the row to its seeded price
  *
  * Reads answer an admin (`requireAdmin`); writes move a price, so they take the
@@ -20,10 +21,11 @@ import { z } from "zod"
 import { noteModelSwitch } from "../../lib/model-switch.js"
 import { requireAdmin } from "../middleware/require-admin.js"
 import { requirePlatformOperator } from "../middleware/require-platform-operator.js"
-import { modelPricingReasonSchema } from "../billing/model-pricing-save.js"
+import { creditCostSchema, modelPricingReasonSchema } from "../billing/model-pricing-save.js"
 import { writeModelPricing } from "../billing/model-pricing-write.js"
-import { readModelPricingChange, readModelPricingChanges, revertPlanOf } from "../billing/model-pricing-history.js"
-import { readPriceSheet, seededBaseOf } from "../billing/price-sheet-read.js"
+import { priceRevertPlanOf, readModelPricingChange, readModelPricingChanges, revertPlanOf } from "../billing/model-pricing-history.js"
+import { besideAskRowOf, priceSheetBesideList, priceSheetBesideOpen } from "../billing/price-sheet-beside.js"
+import { readOpenPrice, readPriceSheet, seededBaseOf } from "../billing/price-sheet-read.js"
 
 const changesQuery = z.object({
   identifier: z.string().min(1).max(200).optional(),
@@ -31,9 +33,28 @@ const changesQuery = z.object({
   cursor: z.string().max(200).optional(),
 })
 
+/** The price typed: a whole number written in digits (never an empty value read as 0), within what a price may be. */
+const openPriceQuery = z.object({
+  identifier: z.string().min(1).max(200),
+  baseCredits: z.string().regex(/^[0-9]+$/, "A price is a whole number of credits").transform(Number).pipe(creditCostSchema),
+})
+
 const changeParams = z.object({ changeId: z.string().uuid() })
 
 const reasonBody = z.object({ reason: modelPricingReasonSchema.optional() }).nullish()
+
+/**
+ * An undo's body. `scope: "price"` is the price sheet's undo: the price alone
+ * goes back to what it was before the change, and only while it is still
+ * `ifCurrentCredits`, the price the admin saw. The two go together: the scope
+ * needs the price seen, and the price seen is taken with the scope only, so a
+ * guard is never dropped unread from an undo it does not guard.
+ */
+const revertBody = z
+  .object({ reason: modelPricingReasonSchema.optional(), scope: z.literal("price").optional(), ifCurrentCredits: creditCostSchema.optional() })
+  .refine((body) => body.scope !== "price" || body.ifCurrentCredits !== undefined, { message: 'ifCurrentCredits, the price shown when the undo was pressed, is required with scope "price"' })
+  .refine((body) => body.scope === "price" || body.ifCurrentCredits === undefined, { message: 'ifCurrentCredits goes with scope "price"' })
+  .nullish()
 
 const err = (code: string, message: string) => ({ error: { code, message } })
 
@@ -41,6 +62,10 @@ const err = (code: string, message: string) => ({ error: { code, message } })
 const NOTHING_TO_UNDO = "Nothing to undo: this change moved nothing an undo puts back."
 /** An undo of a change whose every part changed again since. */
 const NOTHING_UNDONE = "Nothing was undone: what the change moved has changed again since."
+/** An undo of the price alone, when the price seen is already the one before the change. */
+const ALREADY_AT_PRICE = "Nothing to undo: the price is already what it was before this change."
+/** An undo of the price alone, when the price is no longer the one the admin saw. */
+const PRICE_CHANGED_MEANWHILE = "The price changed meanwhile: it was not put back."
 /** An undo of a row deleted since, which somebody created again meanwhile. */
 const CREATED_MEANWHILE = "This price was created again meanwhile: nothing was changed."
 
@@ -54,11 +79,26 @@ function internalError(req: FastifyRequest, reply: FastifyReply, what: string, d
 }
 
 export async function adminPriceSheetRoutes(app: FastifyInstance): Promise<void> {
-  // The same read a plugin's `tk.adminPricing.sheet()` answers with (price-sheet-read.ts).
+  // The same read a plugin's `tk.adminPricing.sheet()` answers with (price-sheet-read.ts), and beside it the words a
+  // loaded plugin offers for the screen (`beside`, null without them). Asked here and never inside that read: a
+  // plugin reads the sheet to answer, and would be asked again without end.
   app.get("/v1/admin/model-pricing/sheet", { preHandler: requireAdmin }, async (req, reply) => {
     const read = await readPriceSheet()
     if (!read.ok) return internalError(req, reply, "the price list could not be read", read.message)
-    return { data: read.sheet }
+    const beside = await priceSheetBesideList(req.userId ?? null, read.sheet.rows.map(besideAskRowOf))
+    return { data: { ...read.sheet, beside } }
+  })
+
+  // The open price as it is typed: priced and counted here, by the sheet's own pricing, so the screen marks nothing up
+  // itself; with the words a loaded plugin offers beside it at that price (`open`, null without them). Read only.
+  app.get("/v1/admin/model-pricing/sheet/price", { preHandler: requireAdmin }, async (req, reply) => {
+    const parsed = openPriceQuery.safeParse(req.query)
+    if (!parsed.success) return reply.status(400).send(err("validation_error", parsed.error.issues[0]?.message ?? "Invalid query"))
+    const read = await readOpenPrice(parsed.data.identifier, parsed.data.baseCredits)
+    if (!read.ok) return internalError(req, reply, "a price of the price list could not be read", read.message)
+    if (!read.price) return reply.status(404).send(err("not_found", `No price-list row for "${parsed.data.identifier}"`))
+    const open = await priceSheetBesideOpen(req.userId ?? null, read.ask)
+    return { data: { ...read.price, open } }
   })
 
   app.get("/v1/admin/model-pricing/changes", { preHandler: requireAdmin }, async (req, reply) => {
@@ -76,7 +116,7 @@ export async function adminPriceSheetRoutes(app: FastifyInstance): Promise<void>
   app.post("/v1/admin/model-pricing/changes/:changeId/revert", { preHandler: requirePlatformOperator }, async (req, reply) => {
     const params = changeParams.safeParse(req.params)
     if (!params.success) return reply.status(400).send(err("validation_error", params.error.issues[0]?.message ?? "Invalid change id"))
-    const body = reasonBody.safeParse(req.body)
+    const body = revertBody.safeParse(req.body)
     if (!body.success) return reply.status(400).send(err("validation_error", body.error.issues[0]?.message ?? "Invalid body"))
 
     const read = await readModelPricingChange(params.data.changeId)
@@ -86,16 +126,25 @@ export async function adminPriceSheetRoutes(app: FastifyInstance): Promise<void>
     }
     if (!read.change) return reply.status(404).send(err("not_found", "No such change in the price list's history"))
 
-    const plan = revertPlanOf(read.change, req.userId ?? null, body.data?.reason || null)
-    // A change that moved nothing an undo puts back (one that only locked the row): nothing is written.
-    if (plan.kind === "nothing") return { data: null, reverted: null, outcome: "nothing", kept: [], message: NOTHING_TO_UNDO }
+    const actor = req.userId ?? null
+    const reason = body.data?.reason || null
+    // The price alone, guarded by the price the admin saw; or all the change moved, each part guarded by what the change left.
+    const seenCredits = body.data?.scope === "price" ? body.data.ifCurrentCredits : undefined
+    const priceOnly = seenCredits !== undefined
+    const plan = priceOnly ? priceRevertPlanOf(read.change, seenCredits, actor, reason) : revertPlanOf(read.change, actor, reason)
+    // A change that moved nothing an undo puts back (one that only locked the row; for the price alone, one that moved
+    // no price, or a price already back): nothing is written.
+    if (plan.kind === "nothing") {
+      return { data: null, reverted: null, outcome: "nothing", kept: [], message: plan.why === "at-price" ? ALREADY_AT_PRICE : NOTHING_TO_UNDO }
+    }
     let write = plan.write
     let saved = await writeModelPricing(write)
     if (!saved.ok) return internalError(req, reply, "a change could not be turned back", saved.error)
     // Every part the change moved changed again since (another admin's undo of it, a later save): nothing was undone.
+    // For the price alone: the price is no longer the one the admin saw. The row is answered as it is now.
     const sent = Object.keys(write.fields ?? {})
     if (write.op === "update" && saved.row && sent.length > 0 && sent.every((column) => saved.ok && saved.kept.includes(column))) {
-      return { data: saved.row, reverted: null, outcome: "nothing", kept: saved.kept, message: NOTHING_UNDONE }
+      return { data: saved.row, reverted: null, outcome: "nothing", kept: saved.kept, message: priceOnly ? PRICE_CHANGED_MEANWHILE : NOTHING_UNDONE }
     }
     // An update of a row deleted since: the row is created again as it was before the change (the panel
     // blocks nothing), and the answer says so. Only created: a row somebody created meanwhile is left.

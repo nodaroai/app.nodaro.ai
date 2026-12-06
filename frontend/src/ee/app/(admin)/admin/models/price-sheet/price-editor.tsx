@@ -3,8 +3,8 @@ import { errorWords } from "@/ee/components/admin/numbers/errors"
 import { useNumbersLanguage, type Words } from "@/ee/components/admin/numbers/language"
 import { useFollowSeeded, useSavePrice } from "@/ee/hooks/queries/use-admin-price-sheet"
 import type { PriceSheetRow } from "@/ee/lib/price-sheet-types"
-import { EDITOR, ROUTED, chargedNow, lockedText, unlockedTo } from "./copy"
-import { parsePrice } from "./logic"
+import { EDITOR, ROUTED, boxUnit, chargedNow, lockedText, unlockedTo } from "./copy"
+import { readPriceBox, unitOf } from "./logic"
 import { LOCK_TONE, ROUTED_TONE } from "./price-list"
 import { SheetSection } from "./section"
 
@@ -54,28 +54,97 @@ function LockBox({ row, onUnlocked }: { readonly row: PriceSheetRow; readonly on
 }
 
 /**
- * The open price: type a price, save it as typed, and its lock. Nothing typed
- * is refused for what it is: a price below the floor saves like any other.
- * Only what is not a price at all (empty, a fraction, a minus) is not sent.
+ * The box a price is typed in. What is typed is kept as a number
+ * (`readPriceBox`: a whole number of credits, 0 or more) and the box reads
+ * that number: a digit typed after "0" reads "5", never "05". A point and the
+ * digits typed after it stay in the box while they are typed, so they are
+ * never read as more digits of the price, and are dropped when the typing
+ * ends (the box is left, or `settled` changes: a save). A text box, not a
+ * number one: what a browser reports of a number half typed ("12.") differs
+ * between browsers. It keeps a number box's ways: a spin button to a screen
+ * reader, with the number held as its value, and the arrow keys move it by one.
  */
-export function PriceEditor({ row, draft, onDraft }: { readonly row: PriceSheetRow; readonly draft: string; readonly onDraft: (draft: string) => void }) {
+function PriceBox({
+  id,
+  price,
+  settled,
+  onPrice,
+}: {
+  readonly id: string
+  readonly price: number
+  /** Changes when the typing has ended from outside the box (a save was sent). */
+  readonly settled: number
+  readonly onPrice: (price: number) => void
+}) {
+  // The point and the fraction's digits, with the price and the moment they were typed at: shown only while both still hold.
+  const [typing, setTyping] = useState({ price, settled, tail: "" })
+  const tail = typing.price === price && typing.settled === settled ? typing.tail : ""
+  const hold = (next: number, nextTail: string) => {
+    setTyping({ price: next, settled, tail: nextTail })
+    onPrice(next)
+  }
+  return (
+    <input
+      id={id}
+      type="text"
+      inputMode="numeric"
+      autoComplete="off"
+      role="spinbutton"
+      aria-valuenow={price}
+      aria-valuemin={0}
+      dir="ltr"
+      value={`${price}${tail}`}
+      onChange={(e) => {
+        // Not a number (a letter, an "e", a sign): the box keeps the price it held.
+        const read = readPriceBox(e.target.value)
+        if (read) hold(read.price, read.tail)
+      }}
+      onBlur={() => setTyping({ price, settled, tail: "" })}
+      onKeyDown={(e) => {
+        if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return
+        e.preventDefault()
+        hold(Math.max(0, Math.min(price + (e.key === "ArrowUp" ? 1 : -1), Number.MAX_SAFE_INTEGER)), "")
+      }}
+      className="h-10 w-28 rounded-md border bg-background px-3 tabular-nums"
+    />
+  )
+}
+
+/**
+ * The open price: type a price, save it as typed, and its lock. What is typed
+ * is kept as a number (`PriceBox`), so nothing typed is refused for what it
+ * is: a price below the floor, and a 0, save like any other. After the unit
+ * stands what an installed plugin says of the price typed, as it is typed.
+ */
+export function PriceEditor({
+  row,
+  draft,
+  onDraft,
+  pays,
+  waiting,
+}: {
+  readonly row: PriceSheetRow
+  readonly draft: number
+  readonly onDraft: (draft: number) => void
+  /** What an installed plugin says the price typed is, after the unit; absent where it says nothing. */
+  readonly pays?: Words
+  /** `pays` is not yet for the price in the box: dimmed until it is. */
+  readonly waiting: boolean
+}) {
   const { say } = useNumbersLanguage()
   const inputId = useId()
   const save = useSavePrice()
   const [said, setSaid] = useState<Said | null>(null)
-  const typed = parsePrice(draft)
-  const isSaved = typed === row.baseCredits
+  /** How many times a save was asked for: each one ends the typing in the box. */
+  const [asked, setAsked] = useState(0)
+  const isSaved = draft === row.baseCredits
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    if (save.isPending) return
-    if (typed === null) {
-      setSaid({ words: EDITOR.notAPrice, failed: true })
-      return
-    }
-    if (isSaved) return
+    setAsked((n) => n + 1)
+    if (save.isPending || isSaved) return
     setSaid(null)
     save.mutate(
-      { identifier: row.id, creditCost: typed },
+      { identifier: row.id, creditCost: draft },
       {
         onSuccess: () => setSaid({ words: EDITOR.savedNow, failed: false }),
         onError: (err) => setSaid({ words: errorWords(err), failed: true }),
@@ -83,28 +152,31 @@ export function PriceEditor({ row, draft, onDraft }: { readonly row: PriceSheetR
     )
   }
   const unlocked = (price: number | null, outcome: Said) => {
-    if (price !== null) onDraft(String(price))
+    if (price !== null) onDraft(price)
     setSaid(outcome)
   }
   return (
     <SheetSection title={say(EDITOR.heading)}>
       <form onSubmit={submit} className="flex flex-wrap items-center gap-3 text-sm">
         <label htmlFor={inputId}>{say(EDITOR.label)}</label>
-        <input
+        <PriceBox
           id={inputId}
-          type="number"
-          inputMode="numeric"
-          min={0}
-          step={1}
-          dir="ltr"
-          value={draft}
-          onChange={(e) => {
+          price={draft}
+          settled={asked}
+          onPrice={(price) => {
             setSaid(null)
-            onDraft(e.target.value)
+            onDraft(price)
           }}
-          className="h-10 w-28 rounded-md border bg-background px-3 tabular-nums"
         />
-        <span>{say(EDITOR.unit)}</span>
+        <span>
+          {say(boxUnit(unitOf(row)))}
+          {pays && (
+            <span aria-busy={waiting} className={`transition-opacity ${waiting ? "opacity-50" : ""}`}>
+              {", "}
+              {say(pays)}
+            </span>
+          )}
+        </span>
         <button
           type="submit"
           aria-disabled={save.isPending}

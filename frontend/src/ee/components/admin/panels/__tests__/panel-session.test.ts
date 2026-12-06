@@ -82,6 +82,25 @@ describe("loading", () => {
     expect(session.getSnapshot().busy).toBe(false)
   })
 
+  it("a first view named by the page's address is the one asked for, and later sends speak for it", async () => {
+    const session = createPanelSession(ROUTE, "en", { get, post }, "other")
+    session.start()
+    await flush()
+    expect(get).toHaveBeenCalledTimes(1)
+    expect(get).toHaveBeenCalledWith(ROUTE, { lang: "en", view: "other" })
+    session.pressButton("refresh")
+    expect(post).toHaveBeenLastCalledWith(ROUTE, expect.objectContaining({ view: "other", action: "refresh" }))
+  })
+
+  it("an answer that names another view than the address asked for wins: the route knows its own views", async () => {
+    get.mockResolvedValueOnce(view({ view: "main" }))
+    const session = createPanelSession(ROUTE, "en", { get, post }, "gone")
+    session.start()
+    await flush()
+    session.pressButton("refresh")
+    expect(post).toHaveBeenLastCalledWith(ROUTE, expect.objectContaining({ view: "main", action: "refresh" }))
+  })
+
   it("a failed first load says why, toasts, and a retry loads again", async () => {
     get.mockRejectedValueOnce(new Error("Route down"))
     const session = await started()

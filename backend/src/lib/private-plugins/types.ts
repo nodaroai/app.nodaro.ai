@@ -4193,11 +4193,46 @@ export interface PluginAdminPricingToolkit {
   sheet?(): Promise<PluginPriceSheet>
 }
 
+/**
+ * The request a price id prices, as the host reads it from the id's own parts
+ * and the model catalog (`PluginPriceSheetRow.what`): the model the id belongs
+ * to, and the seconds, size, level, reference and sound the id names. A field
+ * the id does not fix is `null` (or `false`).
+ */
+export interface PluginPriceSheetWhat {
+  /** The catalog model the price id belongs to: the id itself, or its head before the request's parts. */
+  readonly modelId: string
+  /** The model's name as the catalog writes it. */
+  readonly modelName: string
+  /** What the model makes. */
+  readonly kind: "video" | "image" | "voice" | "music" | "other"
+  /** Seconds of video or sound the request makes. */
+  readonly seconds: number | null
+  /** As the model names its sizes: `"720p"`, `"1080p"`, `"2K"`, `"4K"`, `"2MP"`. */
+  readonly resolution: string | null
+  /** As the model names its levels, lower case: `"low"`, `"high"`, `"turbo"`, …. */
+  readonly quality: string | null
+  /** The price is for a run with reference media. */
+  readonly withReference: boolean
+  /** The price is for a video with its own sound. */
+  readonly withAudio: boolean
+  /** What one price buys: one result, or a unit of a rate (`per` characters, seconds or minutes). */
+  readonly unit: { readonly kind: "result" } | { readonly kind: "characters" | "seconds" | "minutes"; readonly per: number }
+  /** Every part of the id was read. False: a part is not known, and the request is not the whole of what the id prices. */
+  readonly clean: boolean
+}
+
 /** One row of the admin price sheet (`tk.adminPricing.sheet`). */
 export interface PluginPriceSheetRow {
   /** The price id (`model_pricing.model_identifier`). */
   readonly id: string
   readonly category: string | null
+  /**
+   * What the id prices (`PluginPriceSheetWhat`); null for an id of no model in
+   * the catalog. ADDITIVE-OPTIONAL: a host from before it leaves the key out,
+   * so read it as `row.what ?? null`.
+   */
+  readonly what?: PluginPriceSheetWhat | null
   readonly isEnabled: boolean
   /** The row's price before markup, as an admin edits it. */
   readonly baseCredits: number
@@ -4228,6 +4263,95 @@ export interface PluginPriceSheet {
   /** Where `plans` was read from: the plans on sale, or the plan tiers' own credits when those cannot be read. */
   readonly plansFrom: "on-sale" | "tiers"
   readonly rows: ReadonlyArray<PluginPriceSheetRow>
+}
+
+// ----------------------------------------------------------------------------
+// PluginServices.priceSheet — backend/src/ee/billing/price-sheet-beside.ts
+//
+// The words beside the prices of the admin price sheet (ADDITIVE-OPTIONAL,
+// `capabilities.adminPriceSheetBeside`): the host asks a plugin's
+// `PluginServices.priceSheet` for words to draw beside each price (figures in
+// columns of the plugin's own naming, a mark) and draws them as they come, in
+// the admin's two languages. The host knows nothing of what they mean.
+// Display only: nothing here refuses or changes a save. The host asks only for
+// a viewer its operator gate lets through, waits a few seconds at most, keeps
+// what is well formed (see the limits in price-sheet-beside.ts) and drops the
+// rest; with no answer it shows its own figures.
+// ----------------------------------------------------------------------------
+
+/** Words in the admin's two languages. A language left out is shown in the other's words. */
+export interface PluginPriceSheetWords {
+  readonly en: string
+  readonly he: string
+}
+
+/** One price as the host hands it to the service. */
+export interface PluginPriceSheetAskRow {
+  /** The price id (`model_pricing.model_identifier`). */
+  readonly id: string
+  readonly category: string | null
+  /** What the id prices, as the host reads it; null for an id of no model in the catalog. */
+  readonly what: PluginPriceSheetWhat | null
+  /** The price weighed: the row's saved price (`list`), or the price being typed (`open`). */
+  readonly baseCredits: number
+  /** What a run is charged at that price, as the Run button shows; null when it cannot be priced. */
+  readonly chargedCredits: number | null
+  /** The model runs on the alternate route, which sets what is charged whatever `baseCredits` is. */
+  readonly routed: boolean
+  readonly routeBaseCredits: number | null
+  readonly seededBaseCredits: number | null
+}
+
+/** How a mark is drawn: `bad` red, `warn` amber, `good` green, `none` grey. */
+export type PluginPriceSheetTone = "bad" | "warn" | "good" | "none"
+
+/** The words beside one price of the list. Every member is optional: what is left out reads "No data". */
+export interface PluginPriceSheetLine {
+  /** The row's name in each language; absent: the catalog's name. */
+  readonly name?: PluginPriceSheetWords
+  /** Under the credits in "Customer pays". */
+  readonly pays?: PluginPriceSheetWords
+  /** By column key: the figure, and a smaller line under it. A column with no entry reads "No data". */
+  readonly cells?: Readonly<Record<string, { readonly value: PluginPriceSheetWords; readonly note?: PluginPriceSheetWords }>>
+  /** The mark's chip; absent: "No data". */
+  readonly mark?: { readonly tone: PluginPriceSheetTone; readonly label: PluginPriceSheetWords }
+}
+
+/** The words beside the whole list (`list`). */
+export interface PluginPriceSheetList {
+  /** The columns drawn between "State" and "Mark", in order (the host draws at most 4; a key is `/^[a-z0-9-]{1,24}$/`). */
+  readonly columns: ReadonlyArray<{ readonly key: string; readonly label: PluginPriceSheetWords }>
+  /** Under the list; `link` is placed at the text's `{link}` mark (an admin path or an https address). */
+  readonly note?: { readonly text: PluginPriceSheetWords; readonly link?: { readonly href: string; readonly label: PluginPriceSheetWords } }
+  /** The heading of the open price's second section. */
+  readonly openTitle: PluginPriceSheetWords
+  /** By price id; an id left out reads "No data". */
+  readonly lines: Readonly<Record<string, PluginPriceSheetLine>>
+}
+
+/** The words beside the open price, at the price in its box (`open`). */
+export interface PluginPriceSheetOpen {
+  /** Under the section's heading. */
+  readonly sub?: PluginPriceSheetWords
+  /** Beside the price field, after the unit (the host puts ", " before it). */
+  readonly pays?: PluginPriceSheetWords
+  /** The figure of the "Customer pays" box (the host adds the credits under it). */
+  readonly paysFigure?: PluginPriceSheetWords
+  /** The boxes after "Customer pays", in order (the host draws at most 3). */
+  readonly figures: ReadonlyArray<{ readonly label: PluginPriceSheetWords; readonly value: PluginPriceSheetWords; readonly note?: PluginPriceSheetWords }>
+  readonly mark?: { readonly tone: PluginPriceSheetTone; readonly title: PluginPriceSheetWords; readonly text?: PluginPriceSheetWords }
+}
+
+/** Display only: nothing here refuses or changes a save. Null, a throw or a late answer: the host shows its own figures. */
+export interface PluginPriceSheetService {
+  /** Every price of the sheet, each at its saved price. Asked once per read of the sheet; the host waits 4 seconds. */
+  list?(ask: { readonly actorUserId: string; readonly rows: ReadonlyArray<PluginPriceSheetAskRow> }): Promise<PluginPriceSheetList | null>
+  /** One price at the price in its box (`row`), with its saved price beside it. Asked as an admin types; the host waits 2 seconds. */
+  open?(ask: {
+    readonly actorUserId: string
+    readonly row: PluginPriceSheetAskRow
+    readonly saved: { readonly baseCredits: number; readonly chargedCredits: number | null }
+  }): Promise<PluginPriceSheetOpen | null>
 }
 
 // ============================================================================
@@ -4781,6 +4905,11 @@ export interface PluginCapabilities {
    * older host, with no such member.
    */
   readonly adminPriceSheet?: boolean
+  /**
+   * The host asks `PluginServices.priceSheet` for the words beside each price
+   * of its price sheet. False (or absent): an older host, which never asks.
+   */
+  readonly adminPriceSheetBeside?: boolean
   /**
    * The host holds and settles a plugin's routed multi-segment run end to end
    * (`PluginRoutedRunPricing`, `http.reserveRoutedRun`, `jobs.settleRoutedRun`,
@@ -7060,6 +7189,8 @@ export interface PluginServices {
   videoAssemblyRecovery?: {
     assemble(input: PluginVideoAssemblyInput): Promise<{ videoUrl: string }>
   }
+  /** The words beside each price of the admin price sheet (`capabilities.adminPriceSheetBeside`). Display only. */
+  priceSheet?: PluginPriceSheetService
   /** Public read projection for extension documents. Called only after the
    * host's share-by-link authorization. Null means unsupported; never return
    * raw authoring state as a fallback. Pure: no jobs, storage or writes. */
@@ -8112,6 +8243,8 @@ export interface PluginAdminPanel {
    * from an older admin site, carries only the fields it showed).
    */
   readonly route: string
+  /** Additive: the admin menu marks the panel "New". Only `true` marks it. */
+  readonly isNew?: boolean
 }
 
 /** What a panel route answers (GET and POST alike). The host keeps nothing but `state` between answers. */

@@ -1,36 +1,63 @@
 import { useState } from "react"
-import { useNumbersLanguage } from "@/ee/components/admin/numbers/language"
+import type { Words } from "@/ee/components/admin/numbers/language"
+import { useOpenPrice } from "@/ee/hooks/queries/use-admin-price-sheet"
+import { useDebouncedValue } from "@/ee/hooks/queries/use-admin-user-lookup"
 import type { PriceSheet, PriceSheetRow } from "@/ee/lib/price-sheet-types"
-import { categoryWords } from "./copy"
-import { FloorSection } from "./floor-section"
-import { categoryOf, parsePrice } from "./logic"
+import { openShown, openViewOf, type SheetView } from "./beside"
+import { BesideSection } from "./beside-section"
+import { plansShown } from "./logic"
 import { PlanCounts } from "./plan-counts"
 import { PriceEditor } from "./price-editor"
 import { PriceHistory } from "./price-history"
+import { PriceHeading } from "./price-name"
+
+/** How long the typing rests before the server is asked to weigh the price in the box. */
+export const TYPED_PRICE_PAUSE_MS = 200
 
 /**
- * The open price, below the list: its price to type and save with its lock,
- * the floor beside it, what each plan's credits give, and its history. The
- * price typed is shared by the sections: the mark follows it as it is typed.
- * Mounted once per price (keyed by its id), so a price opened starts at its
- * saved price.
+ * The open price, below the list, under its name: its price to type and save
+ * with its lock, what stands beside it (an installed plugin's words, or the
+ * floor), what each plan's credits give, and its history. The price typed is
+ * kept as a number and shared by the sections: the mark follows it as it is
+ * typed, and so do the plan counts and the plugin's words, which the server
+ * gives for the price in the box once the typing rests (a save sends what is
+ * in the box, never the rested value). Mounted once per price (keyed by its
+ * id), so a price opened starts at its saved price.
  */
-export function PriceDetail({ row, sheet }: { readonly row: PriceSheetRow; readonly sheet: PriceSheet }) {
-  const { say } = useNumbersLanguage()
-  const [draft, setDraft] = useState(() => String(row.baseCredits))
-  const typed = parsePrice(draft)
+export function PriceDetail({
+  row,
+  sheet,
+  view,
+  name,
+  withId,
+}: {
+  readonly row: PriceSheetRow
+  readonly sheet: PriceSheet
+  readonly view: SheetView
+  /** The name an installed plugin hands for the price; absent: the catalog's. */
+  readonly name: Words | undefined
+  readonly withId: boolean
+}) {
+  const [draft, setDraft] = useState(row.baseCredits)
+  // A price typed and not saved is one that differs from the saved price: only an undo that puts a price back replaces it.
+  const saved = row.baseCredits
+  const rested = useDebouncedValue(draft, TYPED_PRICE_PAUSE_MS)
+  // The saved price is counted by the sheet already: only another price is asked for, unless a plugin has words for the saved one too.
+  const weighed = useOpenPrice(row.id, rested, view.drawn || rested !== row.baseCredits)
+  // A failure is of the price that was asked: it is told only while that is still the price in the box.
+  const failed = weighed.isError && rested === draft
+  const shown = plansShown({ saved: row, savedBase: row.baseCredits, typed: draft, answer: weighed.data, failed })
+  const beside = openShown({ answer: weighed.data, typed: draft, failed })
+  const open = openViewOf({ view, open: beside.open, row, typed: draft, charged: shown.figures.chargedCredits })
+  // The floor's section is the screen's own reckoning of the price typed: it never waits.
+  const waiting = view.drawn && beside.open !== null && (beside.waiting || shown.waiting)
   return (
     <div className="space-y-5">
-      <h2 className="text-xl font-bold">
-        <span dir="ltr" className="font-mono">
-          {row.id}
-        </span>{" "}
-        <span className="text-muted-foreground">· {say(categoryWords(categoryOf(row)))}</span>
-      </h2>
-      <PriceEditor row={row} draft={draft} onDraft={setDraft} />
-      <FloorSection row={row} typed={typed} />
-      <PlanCounts row={row} plans={sheet.plans} plansFrom={sheet.plansFrom} draftPending={typed !== row.baseCredits} />
-      <PriceHistory row={row} onPriceSet={(price) => setDraft(String(price))} />
+      <PriceHeading row={row} name={name} withId={withId} />
+      <PriceEditor row={row} draft={draft} onDraft={setDraft} pays={open.pays} waiting={waiting} />
+      <BesideSection row={row} view={open} waiting={waiting} />
+      <PlanCounts row={row} plans={sheet.plans} plansFrom={sheet.plansFrom} shown={shown} error={failed ? weighed.error : null} />
+      <PriceHistory row={row} onPriceSet={(price, putBack) => setDraft((typed) => (putBack || typed === saved ? price : typed))} />
     </div>
   )
 }

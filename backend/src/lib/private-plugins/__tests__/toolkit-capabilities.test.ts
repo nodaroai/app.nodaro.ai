@@ -176,6 +176,11 @@ describe("tk.capabilities", () => {
     expect(typeof tk.adminPricing?.sheet).toBe("function")
   })
 
+  it("advertises that the price sheet asks a plugin for the words beside its prices", () => {
+    // ee/billing/__tests__/price-sheet-beside.test.ts and ee/routes/__tests__/admin-price-sheet.test.ts prove the asking.
+    expect(buildToolkit().capabilities?.adminPriceSheetBeside).toBe(true)
+  })
+
   it("advertises the admin site's input cells and sticky tables (the panel renderer ships with this build)", () => {
     // frontend/src/ee/components/admin/panels/__tests__/panel-input-cells.test.tsx proves the renderer.
     const caps = buildToolkit().capabilities

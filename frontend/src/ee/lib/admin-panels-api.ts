@@ -29,7 +29,7 @@ function entryOf(value: unknown): AdminPanelEntry | null {
   const { id, title, route } = value
   if (typeof id !== "string" || !PANEL_ID.test(id) || !isText(title.en) || !isPanelRoute(route)) return null
   if (title.he !== undefined && !isText(title.he)) return null
-  return { id, title: { en: title.en, ...(title.he !== undefined ? { he: title.he as string } : {}) }, route }
+  return { id, title: { en: title.en, ...(title.he !== undefined ? { he: title.he as string } : {}) }, route, ...(value.isNew === true ? { isNew: true } : {}) }
 }
 
 /** The declared panels. None on a server without the route (404) or for a non-admin (403). */

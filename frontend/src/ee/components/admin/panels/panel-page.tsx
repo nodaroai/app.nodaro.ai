@@ -117,9 +117,19 @@ export function PanelFrame(props: {
   )
 }
 
-/** One plugin admin panel: what its route answers, drawn as it says, every interaction sent back to it. */
-export function PanelPage({ panel, lang, onLanguage }: { readonly panel: AdminPanelEntry; readonly lang: PanelLang; readonly onLanguage: (lang: PanelLang) => void }) {
-  const { view, values, busy, failed, session } = usePanelSession(panel.route, lang)
+/** One plugin admin panel: what its route answers, drawn as it says, every interaction sent back to it. It opens on `firstView` where the page's address names one. */
+export function PanelPage({
+  panel,
+  lang,
+  firstView,
+  onLanguage,
+}: {
+  readonly panel: AdminPanelEntry
+  readonly lang: PanelLang
+  readonly firstView?: string
+  readonly onLanguage: (lang: PanelLang) => void
+}) {
+  const { view, values, busy, failed, session } = usePanelSession(panel.route, lang, firstView)
   const chrome = PANEL_CHROME[lang]
   const tabsId = useId()
   const anchorPrefix = useId()

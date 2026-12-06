@@ -1,15 +1,15 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { getAuthHeaders } from "@/lib/api"
 import { hasAdmin, hasCredits } from "@/lib/edition"
 import { queryKeys } from "@/lib/query-keys"
 import { apiError, saidOnScreen } from "@/ee/components/admin/numbers/errors"
 import type { Words } from "@/ee/components/admin/numbers/language"
-import type { PriceChangesPage, PriceListRowWritten, PriceRevertOutcome, PriceSheet } from "@/ee/lib/price-sheet-types"
+import type { OpenPrice, PriceChangesPage, PriceListRowWritten, PriceRevertOutcome, PriceSheet } from "@/ee/lib/price-sheet-types"
 
 /**
  * Admin → Models, the price sheet (backend/src/ee/routes/admin-price-sheet.ts):
- * every price with what an admin weighs beside it, a price's history, saving a
- * price, turning a recorded change back, and going back to the price the
+ * every price with what an admin weighs beside it, one price weighed at a
+ * price being typed, a price's history, saving a price, turning a recorded change back, and going back to the price the
  * system sets. Cloud only: there are no prices to charge without credits.
  * Nothing here refuses a price for what it is; the server saves what is sent.
  */
@@ -18,6 +18,9 @@ export const priceSheetKeys = {
   all: ["admin", "price-sheet"] as const,
   sheet: ["admin", "price-sheet", "sheet"] as const,
   changes: (identifier: string) => ["admin", "price-sheet", "changes", identifier] as const,
+  /** Every typed price of one row that was weighed. */
+  prices: (identifier: string) => ["admin", "price-sheet", "price", identifier] as const,
+  price: (identifier: string, baseCredits: number) => ["admin", "price-sheet", "price", identifier, baseCredits] as const,
 }
 
 /** How many changes one page of a price's history holds. */
@@ -44,6 +47,29 @@ export function usePriceSheet() {
   })
 }
 
+const PRICE_NOT_WEIGHED: Words = { en: "Failed to count the plans at this price", he: "לא ניתן לספור את המנויים במחיר הזה." }
+
+/**
+ * One price weighed at `baseCredits`, a price being typed: what a run would be
+ * charged at it and what each plan's credits would give, as the server prices
+ * and counts them (the screen marks nothing up itself). Nothing is saved by
+ * asking. `on` false asks nothing (the price in the box is the saved one, which
+ * the sheet already counts). While another price is asked, the answer for the
+ * one before stays as `data`: its `baseCredits` says which price it is for.
+ */
+export function useOpenPrice(identifier: string, baseCredits: number, on: boolean) {
+  return useQuery<OpenPrice>({
+    queryKey: priceSheetKeys.price(identifier, baseCredits),
+    queryFn: async ({ signal }) => {
+      const params = new URLSearchParams({ identifier, baseCredits: String(baseCredits) })
+      return ((await (await send(`/v1/admin/model-pricing/sheet/price?${params}`, PRICE_NOT_WEIGHED, { signal })).json()) as { data: OpenPrice }).data
+    },
+    enabled: priceSheetOn() && on && identifier.length > 0,
+    staleTime: 30_000,
+    placeholderData: keepPreviousData,
+  })
+}
+
 /** One price's history, newest first, a page at a time. */
 export function usePriceChanges(identifier: string) {
   return useInfiniteQuery({
@@ -64,13 +90,14 @@ export function usePriceChanges(identifier: string) {
   })
 }
 
-/** After any write: the sheet, the price's history and the Models table are read again. Settles when they are. */
+/** After any write: the sheet, the price's history, what was weighed for it as typed and the Models table are read again. Settles when they are. */
 function useRefreshAfterWrite(): (identifier: string) => Promise<void> {
   const client = useQueryClient()
   return async (identifier) => {
     await Promise.all([
       client.invalidateQueries({ queryKey: priceSheetKeys.sheet }),
       client.invalidateQueries({ queryKey: priceSheetKeys.changes(identifier) }),
+      client.invalidateQueries({ queryKey: priceSheetKeys.prices(identifier) }),
       client.invalidateQueries({ queryKey: queryKeys.admin.models() }),
     ])
   }
@@ -95,18 +122,23 @@ export function useSavePrice() {
 }
 
 /**
- * Turns one recorded change back (recorded as an undo of it): what it moved goes
- * back, but for the columns changed again since (`kept`); a row deleted since is
- * created again (`recreated`); a change that moved nothing to put back says so
- * (`nothing`).
+ * Undoes one recorded change (recorded as an undo of it).
+ *
+ * With `ifCurrentCredits` (the price the screen shows): the price alone goes
+ * back to what it was before the change, and only while the price is still that
+ * one; when it is not, nothing is written (`nothing`, with `kept`) and the row
+ * is answered as it is now. Without it: what the change moved goes back, but
+ * for the columns changed again since (`kept`). Either way a row deleted since
+ * is created again (`recreated`), and a change with nothing to put back says
+ * so (`nothing`).
  */
 export function useRevertChange() {
   const refresh = useRefreshAfterWrite()
   return useMutation({
-    mutationFn: async (p: { readonly identifier: string; readonly changeId: string }): Promise<PriceRevertOutcome> => {
+    mutationFn: async (p: { readonly identifier: string; readonly changeId: string; readonly ifCurrentCredits?: number }): Promise<PriceRevertOutcome> => {
       const res = await send(`/v1/admin/model-pricing/changes/${encodeURIComponent(p.changeId)}/revert`, { en: "Failed to undo the change", he: "ההחזרה לא הצליחה." }, {
         method: "POST",
-        body: JSON.stringify({}),
+        body: JSON.stringify(p.ifCurrentCredits === undefined ? {} : { scope: "price", ifCurrentCredits: p.ifCurrentCredits }),
       })
       const body = (await res.json()) as { data?: PriceListRowWritten | null; outcome?: unknown; kept?: unknown }
       const outcome = body.outcome === "recreated" || body.outcome === "exists" || body.outcome === "nothing" ? body.outcome : "reverted"

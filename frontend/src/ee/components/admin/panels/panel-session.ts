@@ -63,8 +63,9 @@ interface PanelApi {
  * `?lang=&view=`. A file picked sends nothing by itself. `state` is the
  * view's state merged with every field's current value. The view id the host
  * sends is the one the last answer named (`view`), else the last one it asked
- * for (a tab's, an open's), else the view the first answer marks as its
- * selected tab, else "".
+ * for (a tab's, an open's, or `firstView`: the one the page's own address
+ * names, which the first GET asks for), else the view the first answer marks
+ * as its selected tab, else "".
  *
  * A change is never folded silently into another request: one still waiting
  * for its pause is sent on its own, with its `changed`, BEFORE any other
@@ -80,11 +81,17 @@ interface PanelApi {
  * the session stops waiting, tells the admin (for a change: that it is not
  * known to be saved), and the requests waiting behind it go out.
  */
-export function createPanelSession(route: string, initialLang: PanelLang, api: PanelApi = { get: getPanelView, post: postPanelView }): PanelSession {
+export function createPanelSession(
+  route: string,
+  initialLang: PanelLang,
+  api: PanelApi = { get: getPanelView, post: postPanelView },
+  /** The view to open on, where the page's address names one; none: the panel's own first view. */
+  firstView?: string,
+): PanelSession {
   const leave = api.leave ?? sendPanelChangeOnLeave
   let lang = initialLang
   let snapshot: PanelSnapshot = { view: null, values: {}, busy: false, failed: null }
-  let viewId: string | undefined
+  let viewId: string | undefined = firstView
   let seq = 0
   let active = false
   let timer: ReturnType<typeof setTimeout> | undefined

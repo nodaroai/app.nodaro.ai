@@ -15,6 +15,8 @@ export interface AdminPanelEntry {
   readonly title: { readonly en: string; readonly he?: string }
   /** The plugin's own admin route answering this panel (starts with "/v1/admin/"). */
   readonly route: string
+  /** Marked new beside its title in the admin menu. */
+  readonly isNew?: boolean
 }
 
 export interface PanelView {

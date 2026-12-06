@@ -183,7 +183,7 @@ const NEW_WORDS = { en: "New", he: "חדש" } as const
 function usePluginPanelNav(enabled: boolean): readonly AdminNavItem[] {
   const { data: panels = [] } = useAdminPanels(enabled)
   const [lang] = usePanelLanguage()
-  return panels.map((panel) => ({ href: `/admin/panels/${panel.id}`, label: panelTitleOf(panel, lang), icon: PanelsTopLeft }))
+  return panels.map((panel) => ({ href: `/admin/panels/${panel.id}`, label: panelTitleOf(panel, lang), ...(panel.isNew === true ? { isNew: true } : {}), icon: PanelsTopLeft }))
 }
 
 export default function AdminLayout() {
