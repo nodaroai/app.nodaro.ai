@@ -94,10 +94,22 @@ describe("requestWords", () => {
     expect(requestWords(setting({ isDefault: true }), { kind: "result" }, "en")).toBe("default settings")
   })
 
+  it("words which way a request that names no setting starts from, where its row says", () => {
+    expect(requestWords(setting({ isDefault: true, seconds: 5, from: "text" }), { kind: "result" }, "he")).toBe("5 שניות, מטקסט")
+    expect(requestWords(setting({ isDefault: true, seconds: 5, from: "image" }), { kind: "result" }, "en")).toBe("5 s, from an image")
+  })
+
   it("words a music model's run as one song", () => {
     expect(requestWords(setting({ isDefault: true }), { kind: "result" }, "he", "music")).toBe("שיר אחד")
     expect(requestWords(setting({ isDefault: true }), { kind: "result" }, "en", "music")).toBe("one song")
     expect(requestWords(setting({ isDefault: true }), { kind: "result" }, "en", "voice")).toBe("default settings")
+  })
+
+  it("words a voice model priced by length as one minute of voice, and a measured minute as per minute", () => {
+    const minute = { kind: "minutes", per: 1, estimate: { from: "characters", charactersPerMinute: 1000 } } as const
+    expect(requestWords(setting(), minute, "he", "voice")).toBe("דקת קריינות")
+    expect(requestWords(setting(), minute, "en", "voice")).toBe("one minute of voice")
+    expect(requestWords(setting(), { kind: "minutes", per: 1 }, "en")).toBe("per minute")
   })
 })
 

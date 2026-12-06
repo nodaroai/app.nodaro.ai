@@ -8,10 +8,10 @@
  * A part this reader does not know leaves `clean` false: the full table lists
  * only ids read whole, so it never states a request it cannot word. The bare
  * model id is what a request that names no setting is charged: its seconds and
- * size are the defaults the model declares, where it declares them.
+ * size are the defaults the catalog declares for the model ({@link bareDefaults}).
  */
-import type { ModelCatalogEntry } from "@nodaro/shared/model-catalog"
-import type { PricingPageKind, PricingPageSetting, PricingPageUnit } from "@nodaro/shared/pricing-page"
+import type { ModelCatalogEntry, ModelMode } from "@nodaro/shared/model-catalog"
+import type { PricingPageKind, PricingPageResultKind, PricingPageSetting, PricingPageUnit } from "@nodaro/shared/pricing-page"
 
 export interface ReadRequest {
   readonly setting: PricingPageSetting
@@ -25,6 +25,21 @@ const QUALITIES: ReadonlySet<string> = new Set(["low", "medium", "high", "xhigh"
 
 type Entry = Pick<ModelCatalogEntry, "id" | "kind" | "modes" | "defaultDuration" | "defaultResolution">
 
+/**
+ * What a request that names no setting runs at: only what the catalog declares
+ * on the model (`defaultDuration`, `defaultResolution`), its size spelled as a
+ * price id's own part is read (`readMeasure`: "1080P" and "2 MP" read as
+ * "1080p" and "2MP"), so the default request reads exactly as the named row of
+ * the same request. Never a price's note (free text) nor a family's editor
+ * default: a size the catalog does not declare is not stated (decided on 6
+ * December 2026, in code, in this file).
+ */
+export function bareDefaults(entry: Entry): { readonly seconds: number | null; readonly resolution: string | null } {
+  const seconds = typeof entry.defaultDuration === "number" ? entry.defaultDuration : null
+  const declared = typeof entry.defaultResolution === "string" ? readMeasure(entry.defaultResolution.replace(/\s+/g, ""), false, true) : null
+  return { seconds, resolution: declared?.resolution ?? null }
+}
+
 /** What the model makes, as the page groups it. */
 export function kindOf(entry: Pick<ModelCatalogEntry, "kind" | "modes">): PricingPageKind {
   const modes: ReadonlySet<string> = new Set(entry.modes)
@@ -33,6 +48,52 @@ export function kindOf(entry: Pick<ModelCatalogEntry, "kind" | "modes">): Pricin
   if (modes.has("tts") || modes.has("dialogue")) return "voice"
   if (modes.has("music")) return "music"
   return "other"
+}
+
+/**
+ * What one result of a model running in each mode is: an image, a video, a
+ * sound, or none of the three (a transcript, timings, an analysis: null).
+ * Every mode is listed, so a new mode fails the typecheck until it says what
+ * it makes; `__tests__/setting.test.ts` holds each to what the node it runs in
+ * outputs (lib/node-registry.ts).
+ */
+export const RESULT_KIND_OF_MODE: Readonly<Record<ModelMode, PricingPageResultKind | null>> = {
+  t2i: "image",
+  i2i: "image",
+  edit: "image",
+  upscale: "image",
+  "remove-bg": "image",
+  i2v: "video",
+  t2v: "video",
+  v2v: "video",
+  extend: "video",
+  "motion-transfer": "video",
+  "lip-sync": "video",
+  "video-upscale": "video",
+  "video-depth": "video",
+  tts: "audio",
+  music: "audio",
+  sfx: "audio",
+  "voice-design": "audio",
+  "voice-changer": "audio",
+  isolation: "audio",
+  dubbing: "audio",
+  dialogue: "audio",
+  stt: null,
+  "forced-alignment": null,
+  "video-analysis": null,
+  "video-audit": null,
+}
+
+/**
+ * What one result of the model is: the one its modes agree on; null where
+ * they make none of the three, or disagree. A model that lists no mode makes
+ * what its catalog `kind` is (an image, a video or a sound).
+ */
+export function resultKindOf(entry: Pick<ModelCatalogEntry, "modes" | "kind">): PricingPageResultKind | null {
+  if (entry.modes.length === 0) return entry.kind
+  const kinds = new Set(entry.modes.map((mode) => RESULT_KIND_OF_MODE[mode] ?? null))
+  return kinds.size === 1 ? [...kinds][0]! : null
 }
 
 /** Whether `priceId` is one of the model's own: the model's id, or the id followed by its parts. */
@@ -89,10 +150,11 @@ function readPart(part: string, video: boolean): Partial<Parts> | null {
 /** `priceId` (one of `entry`'s own, {@link isOwnPriceId}) read as the request it prices. */
 export function readRequest(entry: Entry, priceId: string): ReadRequest {
   if (priceId === entry.id) {
+    const defaults = bareDefaults(entry)
     return {
       setting: {
-        seconds: typeof entry.defaultDuration === "number" ? entry.defaultDuration : null,
-        resolution: typeof entry.defaultResolution === "string" ? entry.defaultResolution : null,
+        seconds: defaults.seconds,
+        resolution: defaults.resolution,
         quality: null,
         withReference: false,
         withAudio: false,
@@ -110,6 +172,33 @@ export function readRequest(entry: Entry, priceId: string): ReadRequest {
   const clean = rest.length > 0 && read.every((part) => part !== null)
   const { unit, ...setting } = parts
   return { setting: { ...setting, isDefault: false }, unit, clean }
+}
+
+/**
+ * The parts of a price id that name no setting of a request that names none:
+ * no input images (`0ref`), and on a model that only edits its one source
+ * image (`1ref`), which every edit carries.
+ */
+function impliedPart(entry: Entry, part: string): boolean {
+  return part === "0ref" || (part === "1ref" && !entry.modes.some((mode) => mode === "t2i" || mode === "t2v"))
+}
+
+/**
+ * A request that names no setting, read from the id it is charged under
+ * (`chargedId`, `no-settings.ts`), so the row says what its price is for: the
+ * size, length and level that id names ("1MP" where that is what such a run
+ * renders), the parts every such run carries left out. Where the id is the
+ * bare one, not one of the model's own, or names something this reader cannot
+ * word whole, the defaults the catalog declares (`readRequest` of the bare id).
+ */
+export function chargedDefaultRead(entry: Entry, chargedId: string): ReadRequest {
+  const declared = readRequest(entry, entry.id)
+  if (chargedId === entry.id || !isOwnPriceId(entry.id, chargedId)) return declared
+  const named = chargedId.slice(entry.id.length + 1).split(":").filter((part) => !impliedPart(entry, part))
+  if (named.length === 0) return declared
+  const read = readRequest(entry, `${entry.id}:${named.join(":")}`)
+  if (!read.clean || read.unit.kind !== "result") return declared
+  return { ...read, setting: { ...read.setting, isDefault: true } }
 }
 
 /** Two requests that state the same thing (the default flag aside). */

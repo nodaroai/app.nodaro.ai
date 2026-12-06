@@ -23,9 +23,11 @@
  *    gives its credits back" ({@link PricingPageFacts.failedResultRefunded}):
  *    in code, in this file.
  *  - Counts are worded in the unit a price is really for, never another
- *    ({@link PricingPageUnit}): voice per request is "voice clips", voice by
- *    length is "thousand characters of voice" ({@link pricingPageCharacterThousands}),
- *    never minutes; music is "music generations", never songs. In code, in this file.
+ *    ({@link PricingPageUnit}): voice per request is "voice clips"; voice by
+ *    length is minutes of voice, an estimate ({@link PricingPageVoiceMinuteEstimate}:
+ *    a minute is {@link PRICING_PAGE_VOICE_CHARS_PER_MINUTE} characters, priced
+ *    as a request of that length is charged), worded "about"; music is "music generations", never songs. In
+ *    code, in this file and in backend/src/ee/billing/pricing-page/voice-minute.ts.
  *  - The full table lists only what a customer can run today: no switched-off
  *    price, no retired model or old spelling of an id, no choice not offered
  *    now, and no row a customer would read the same as another. In code, in
@@ -71,9 +73,24 @@ export interface PricingPageSetting {
   readonly withReference: boolean
   /** The price is for a video with its own sound. */
   readonly withAudio: boolean
-  /** The price is what a request that names no setting is charged (the model's defaults); `seconds` and `resolution` are then the defaults the model declares, where it declares them. */
+  /**
+   * The price is what a request that names no setting is charged. Its `seconds`,
+   * `resolution` and `quality` are then what such a request is charged as (the
+   * size and length its price is for, "1 MP" where that is what it renders), else
+   * the defaults the model declares, else none (worded as the default settings).
+   */
   readonly isDefault: boolean
+  /**
+   * Additive, only on a request that names no setting (`isDefault`) of a model
+   * whose run from text and from an image are charged differently: which of the
+   * two this row prices (the full table then lists one row for each; a card
+   * states the dearer, with no `from`). Absent everywhere else.
+   */
+  readonly from?: PricingPageStartsFrom
 }
+
+/** What a run starts from: a text prompt, or an image (`PricingPageSetting.from`). */
+export type PricingPageStartsFrom = "text" | "image"
 
 /**
  * What one price buys. `result`: one image, one video, one music generation or
@@ -82,16 +99,51 @@ export interface PricingPageSetting {
  *
  * How the block words a count (decided on 6 December 2026, in code, in this
  * file): a video "videos", an image "images"; voice per request (`result`)
- * "voice clips"; voice by length (`characters`) "thousand characters of
- * voice", the count of thousands rounded down ({@link pricingPageCharacterThousands});
- * music "music generations". Never minutes of voice and never songs: the
- * platform prices neither.
+ * "voice clips"; voice by length "minutes of voice", worded as about that many
+ * (a `minutes` unit with an `estimate`: the model is priced by characters, and
+ * a minute is `estimate.charactersPerMinute` of them); a rate in characters
+ * that is not voice "thousand characters", the count of thousands rounded down
+ * ({@link pricingPageCharacterThousands}); music "music generations". Never
+ * songs: the platform does not price them.
  */
 export type PricingPageUnit =
   | { readonly kind: "result" }
   | { readonly kind: "characters"; readonly per: number }
   | { readonly kind: "seconds"; readonly per: number }
-  | { readonly kind: "minutes"; readonly per: number }
+  | {
+      readonly kind: "minutes"
+      readonly per: number
+      /**
+       * Additive: present where the minute is an estimate, not a minute the
+       * platform measures. A voice model is charged by the characters it is
+       * sent; its row is shown per minute of voice, a minute being
+       * `charactersPerMinute` characters ({@link PRICING_PAGE_VOICE_CHARS_PER_MINUTE},
+       * 1,000), and its `credits` is exactly what a request of that many
+       * characters is charged. Word its counts as about that many minutes.
+       * Absent: the price is per measured minute.
+       */
+      readonly estimate?: PricingPageVoiceMinuteEstimate
+    }
+
+/** How a minute of voice is estimated from characters (`PricingPageUnit`, a `minutes` unit's `estimate`). */
+export interface PricingPageVoiceMinuteEstimate {
+  readonly from: "characters"
+  /** Characters a minute of voice is counted as ({@link PRICING_PAGE_VOICE_CHARS_PER_MINUTE}). */
+  readonly charactersPerMinute: number
+}
+
+/**
+ * The characters the pricing page counts a minute of voice as: 1,000 (decided
+ * on 6 December 2026, in code, in this file). It is deliberately MORE than
+ * the platform's estimate of how long a script takes to read (12 characters a
+ * second, `estimateScriptDurationSec`), and must stay so. That estimate is
+ * biased toward a longer clip, which is the safe side for holding credits;
+ * read as a price per minute it would be the unsafe side: a real minute of
+ * speech holds more than 720 characters, so it would cost more than the page
+ * says and buy fewer minutes than it promises. Priced at 1,000 characters, a
+ * minute the page states is never cheaper than a minute by that estimate.
+ */
+export const PRICING_PAGE_VOICE_CHARS_PER_MINUTE = 1000
 
 /** The company that made a model, for its logo. */
 export interface PricingPageMaker {
@@ -99,6 +151,9 @@ export interface PricingPageMaker {
   readonly id: string
   readonly name: string
 }
+
+/** What one result of a tool is: an image, a video or a sound. */
+export type PricingPageResultKind = "image" | "video" | "audio"
 
 /** One model at one request, with what it costs and what each plan and pack makes of it. */
 export interface PricingPageModel {
@@ -111,6 +166,15 @@ export interface PricingPageModel {
   /** The maker's mark this deployment publishes (an SVG address); `null` when it publishes none. */
   readonly logoUrl: string | null
   readonly kind: PricingPageKind
+  /**
+   * Additive, only on a row whose `kind` is `"other"` (a tool: an upscale, a
+   * lip sync, a voice changer…): what one result of it is, as the catalog says
+   * (a model's modes), `null` where it is none of the three (a transcript, an
+   * analysis) or the catalog does not say. Absent on every other row, whose
+   * `kind` says it. A size the tool makes (an upscale to 4K) is in `setting`,
+   * as on any row.
+   */
+  readonly resultKind?: PricingPageResultKind | null
   /** Never empty: the model's own name where nobody wrote another. */
   readonly name: PricingPageText
   /** `""` in a language with no note. */

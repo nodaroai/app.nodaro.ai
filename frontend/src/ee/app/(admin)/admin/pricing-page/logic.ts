@@ -88,11 +88,13 @@ export function firstUnderMore(rows: readonly ContentRow[], places: ReadonlyMap<
 
 const SECONDS: Record<Lang, (n: number) => string> = { en: (n) => `${n} s`, he: (n) => `${n} שניות` }
 const QUALITY: Record<Lang, (q: string) => string> = { en: (q) => `${q} quality`, he: (q) => `איכות ${q}` }
-const FLAGS: Record<Lang, { reference: string; audio: string; default: string }> = {
-  en: { reference: "with a reference", audio: "with sound", default: "default settings" },
-  he: { reference: "עם רפרנס", audio: "עם סאונד", default: "הגדרות ברירת המחדל" },
+const FLAGS: Record<Lang, { reference: string; audio: string; default: string; text: string; image: string }> = {
+  en: { reference: "with a reference", audio: "with sound", default: "default settings", text: "from text", image: "from an image" },
+  he: { reference: "עם רפרנס", audio: "עם סאונד", default: "הגדרות ברירת המחדל", text: "מטקסט", image: "מתמונה" },
 }
 const ONE_SONG: Words = { en: "one song", he: "שיר אחד" }
+/** A voice model priced by length, shown per minute (a minute estimated from characters): as drawing 10 writes it. */
+const VOICE_MINUTE: Words = { en: "one minute of voice", he: "דקת קריינות" }
 const UNIT: Record<Lang, Record<Exclude<PricingPageUnit["kind"], "result">, (per: number) => string>> = {
   en: { characters: (n) => `per ${n.toLocaleString("en-US")} characters`, seconds: (n) => (n === 1 ? "per second" : `per ${n} seconds`), minutes: (n) => (n === 1 ? "per minute" : `per ${n} minutes`) },
   he: { characters: (n) => `לכל ${n.toLocaleString("en-US")} תווים`, seconds: (n) => (n === 1 ? "לשנייה" : `לכל ${n} שניות`), minutes: (n) => (n === 1 ? "לדקה" : `לכל ${n} דקות`) },
@@ -100,7 +102,8 @@ const UNIT: Record<Lang, Record<Exclude<PricingPageUnit["kind"], "result">, (per
 
 /**
  * A request in words, as the drawing writes it: "8 s, 720p", "1K", "one song"
- * (a music model's run), "per 1,000 characters". A request that names no
+ * (a music model's run), "one minute of voice" (a voice model priced by length,
+ * its minute estimated from characters), "per 1,000 characters". A request that names no
  * setting is worded by what it is priced at (its default size, seconds…), as
  * the drawing's "1K"; "default settings" only where it has nothing else to show.
  */
@@ -111,10 +114,12 @@ export function requestWords(setting: PricingPageSetting, unit: PricingPageUnit,
     ...(setting.quality !== null ? [QUALITY[lang](setting.quality)] : []),
     ...(setting.withReference ? [FLAGS[lang].reference] : []),
     ...(setting.withAudio ? [FLAGS[lang].audio] : []),
-    ...(unit.kind === "result" ? [] : [UNIT[lang][unit.kind](unit.per)]),
+    ...(setting.from === "text" || setting.from === "image" ? [FLAGS[lang][setting.from]] : []),
   ]
+  if (unit.kind === "minutes" && unit.estimate !== undefined) return [VOICE_MINUTE[lang], ...details].join(", ")
+  const priced = [...details, ...(unit.kind === "result" ? [] : [UNIT[lang][unit.kind](unit.per)])]
   const song = kind === "music" && unit.kind === "result"
-  const parts = song ? [ONE_SONG[lang], ...details] : details.length === 0 && setting.isDefault ? [FLAGS[lang].default] : details
+  const parts = song ? [ONE_SONG[lang], ...priced] : priced.length === 0 && setting.isDefault ? [FLAGS[lang].default] : priced
   return parts.join(", ")
 }
 

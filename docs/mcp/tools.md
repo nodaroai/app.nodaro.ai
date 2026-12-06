@@ -2515,8 +2515,9 @@ transparent background renders at) and `backgroundOnlyAtTransparentResolution`
 (it takes a background setting only at that size). Pick a size the chosen ratio
 renders: any other runs, and is charged, at the largest size it renders below
 the one asked. A model that declares the size a call naming none lands on
-carries `defaultResolution` (`1K` on FLUX 3 Klein, `2K` on Seedream 5.5 and
-MiniMax H3 Image, `720p` on PixVerse V6 Max); read it rather than taking the
+carries `defaultResolution` (`1K` on FLUX 3 Klein, Nano Banana 2 and 2.1, and
+GPT Image 2 and 2.5 and their edit models, `2K` on Seedream 5.5 and MiniMax H3
+Image, `720p` on PixVerse V6 Max); read it rather than taking the
 first entry of `resolutions` as the default.
 
 **On a deployment that offers less** ([What a deployment offers](#what-a-deployment-offers)),

@@ -24,7 +24,9 @@ import {
 import { pricedAsId } from "../../../lib/retired-price-id.js"
 import { modelAvailabilityRefusal } from "../model-availability.js"
 import type { PricingPageLocalized, PricingPageRow } from "./content.js"
-import { isOwnPriceId, kindOf, readRequest, sameRequest, type ReadRequest } from "./setting.js"
+import { noSettingsCharge, noSettingsCharges, noSettingsSplit } from "./no-settings.js"
+import { chargedDefaultRead, isOwnPriceId, kindOf, readRequest, resultKindOf, sameRequest, type ReadRequest } from "./setting.js"
+import { VOICE_MINUTE_UNIT, voiceMinuteQuoteId } from "./voice-minute.js"
 
 /** What the page reads of a price-list row. A price id with no row (priced by the platform's own list) runs as enabled and unrestricted. */
 export interface PriceRowFacts {
@@ -88,7 +90,12 @@ function priceIdsNamedAfter(modelId: string, priceRows: ReadonlyMap<string, Pric
  * Every request of `entry` a customer can run today: its catalog prices and
  * every price-list row named after it, but no old spelling (an id priced as
  * another, `pricedAsId`) and no request of a choice the model is not offered
- * right now.
+ * right now. The bare id (a request that names no setting) is priced at what
+ * such a run is charged (`noSettingsCharge`, the dearest of its ways of
+ * running), which is not always its own row, and it reads as the request that
+ * charge is for (`chargedDefaultRead`).
+ * A voice model's rate in characters is read as a minute of voice, priced as a
+ * request of a minute's characters is charged (`voiceMinuteQuoteId`).
  */
 export function requestsOf(entry: ModelCatalogEntry, ctx: Pick<ModelsContext, "priceRows" | "chargedOf" | "hiddenOf">): PricedRequest[] {
   const hidden = ctx.hiddenOf?.(entry.id) ?? null
@@ -97,7 +104,16 @@ export function requestsOf(entry: ModelCatalogEntry, ctx: Pick<ModelsContext, "p
   const listIds = priceIdsNamedAfter(entry.id, ctx.priceRows).filter(runnable)
   return [...new Set([...catalogIds, ...listIds])].sort().map((priceId) => {
     const row = ctx.priceRows.get(priceId) ?? UNRESTRICTED
-    return { priceId, read: readRequest(entry, priceId), credits: ctx.chargedOf(priceId), enabled: row.isEnabled, tierRestriction: row.tierRestriction }
+    const read = readRequest(entry, priceId)
+    const minute = voiceMinuteQuoteId(entry.id, priceId, read.unit)
+    if (minute !== null) {
+      return { priceId, read: { ...read, unit: VOICE_MINUTE_UNIT }, credits: ctx.chargedOf(minute), enabled: row.isEnabled, tierRestriction: row.tierRestriction }
+    }
+    if (priceId === entry.id) {
+      const charge = noSettingsCharge(entry, ctx.chargedOf)
+      return { priceId, read: chargedDefaultRead(entry, charge.priceId), credits: charge.credits, enabled: row.isEnabled, tierRestriction: row.tierRestriction }
+    }
+    return { priceId, read, credits: ctx.chargedOf(priceId), enabled: row.isEnabled, tierRestriction: row.tierRestriction }
   })
 }
 
@@ -138,6 +154,8 @@ function modelOf(entry: ModelCatalogEntry, request: PricedRequest & { readonly c
     maker: maker ? { id: maker.id, name: maker.name } : null,
     logoUrl: (maker && ctx.logos.get(maker.id)) || null,
     kind: kindOf(entry),
+    // A tool's row says what it makes; every other row's kind says it.
+    ...(kindOf(entry) === "other" ? { resultKind: resultKindOf(entry) } : {}),
     name: words.name,
     note: words.note,
     setting: request.read.setting,
@@ -212,15 +230,27 @@ function namedRepeatsBare(named: PricedRequest, bare: PricedRequest): boolean {
  * priced and switched on. The bare id (what a request with no setting is
  * charged) is left out where another row states the same request (or the same
  * one more exactly, at the same price), or where the model is priced by a rate
- * (a run is then charged its units, not that figure).
+ * (a run is then charged its units, not that figure). Where a request that
+ * names no setting is charged differently from text and from an image, it is
+ * stated once for each (`setting.from`), under the id each is charged at, a
+ * way already stated by a row of its own left to that row.
  */
 export function tableRequestsOf(entry: ModelCatalogEntry, ctx: Pick<ModelsContext, "priceRows" | "chargedOf" | "hiddenOf">): Array<PricedRequest & { readonly credits: number }> {
   const listed = new Set(entry.pricing.map((p) => p.identifier))
   const kept = requestsOf(entry, ctx).filter((r) => listed.has(r.priceId) && r.read.clean).filter(showable)
   const others = kept.filter((r) => r.priceId !== entry.id)
-  const bareRepeats = (bare: PricedRequest) =>
-    others.some((r) => r.read.unit.kind !== "result" || sameRequest(r.read, bare.read) || namedRepeatsBare(r, bare))
-  return kept.filter((r) => r.priceId !== entry.id || !bareRepeats(r))
+  const repeated = (bare: PricedRequest) =>
+    others.some((r) => r.read.unit.kind !== "result" || r.priceId === bare.priceId || sameRequest(r.read, bare.read) || namedRepeatsBare(r, bare))
+  const charges = noSettingsCharges(entry, ctx.chargedOf)
+  if (!kept.some((r) => r.priceId === entry.id) || !noSettingsSplit(charges)) return kept.filter((r) => r.priceId !== entry.id || !repeated(r))
+  const hidden = ctx.hiddenOf?.(entry.id) ?? null
+  const ways = charges.flatMap((charge): PricedRequest[] => {
+    if (priceIdMakesHiddenRouteChoice(charge.priceId, hidden)) return []
+    const row = ctx.priceRows.get(charge.priceId) ?? UNRESTRICTED
+    const read = chargedDefaultRead(entry, charge.priceId)
+    return [{ priceId: charge.priceId, read: { ...read, setting: { ...read.setting, from: charge.from } }, credits: charge.credits, enabled: row.isEnabled, tierRestriction: row.tierRestriction }]
+  })
+  return [...others, ...ways.filter(showable).filter((way) => !repeated(way))]
 }
 
 const KIND_ORDER: Readonly<Record<PricingPageKind, number>> = Object.fromEntries(PRICING_PAGE_KINDS.map((k, i) => [k, i])) as Record<PricingPageKind, number>

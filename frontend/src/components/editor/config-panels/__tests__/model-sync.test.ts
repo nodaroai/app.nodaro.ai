@@ -4,6 +4,7 @@ import {
   IMAGE_I2I_MODELS,
   VIDEO_I2V_MODELS,
   VIDEO_T2V_MODELS,
+  IMAGE_RESOLUTION_OPTIONS,
   defaultResolutionFor,
 } from "../model-options"
 
@@ -116,10 +117,14 @@ describe("defaultResolutionFor", () => {
     expect(defaultResolutionFor("flux-2-klein")).toBe("1 MP")
   })
 
-  it("returns undefined for non-flux-2 providers", () => {
+  it("returns undefined for non-flux-2 providers that declare no default size", () => {
     expect(defaultResolutionFor("nano-banana-pro")).toBeUndefined()
     expect(defaultResolutionFor("flux")).toBeUndefined()
-    expect(defaultResolutionFor("gpt-image-2")).toBeUndefined()
     expect(defaultResolutionFor("nano-banana")).toBeUndefined()
+  })
+
+  it("returns the declared size of a model that declares one, the first size its menu lists (what the editor shows does not move)", () => {
+    expect(defaultResolutionFor("gpt-image-2")).toBe("1K")
+    expect(IMAGE_RESOLUTION_OPTIONS["gpt-image-2"]?.[0]?.value).toBe("1K")
   })
 })

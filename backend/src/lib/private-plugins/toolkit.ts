@@ -1949,6 +1949,42 @@ const HOST_CAPABILITIES: PluginCapabilities = Object.freeze({
   panelInputCells: true,
   // The same renderer draws a `sticky` table in its own scrolling frame, its header row in sight.
   panelStickyTables: true,
+  // The same renderer draws the layouts of the panels' approved designs: cards side by side (`detail-cards`), a
+  // line of text with fields inside it (`sentence`), links to a block of the view (`jumps`), a group of buttons
+  // one of them chosen (a `choice` field), a field whose label only a screen reader reads (`labelHidden`), and a
+  // picked file's name sent beside its text (a file field's `nameField`).
+  panelDetailCards: true,
+  panelSentences: true,
+  panelJumps: true,
+  panelChoices: true,
+  panelHiddenLabels: true,
+  panelFileNames: true,
+  // And what the screens' approved designs draw beyond those: an inner screen's back link and no language switch,
+  // a heading block, chips in a table cell and words beside its text, a framed cell, a row action's style, a radio
+  // option's chip, a framed detail card with bold values, a caption only a screen reader reads, a boxed checkbox,
+  // and a wide text field.
+  panelInnerScreens: true,
+  panelHeadings: true,
+  panelCellChips: true,
+  panelCellAsides: true,
+  panelSelectedCells: true,
+  panelRowActionStyles: true,
+  panelOptionChips: true,
+  panelSelectedCards: true,
+  panelHiddenCaptions: true,
+  panelBoxedCheckboxes: true,
+  panelWideFields: true,
+  panelLineGroups: true,
+  panelTextFlow: true,
+  panelLineEnds: true,
+  panelWidthHints: true,
+  panelLineFiles: true,
+  panelChipsWhole: true,
+  panelColumnWidths: true,
+  panelBoxFrames: true,
+  panelCellSubLines: true,
+  panelLineLinks: true,
+  panelColumns: true,
 })
 
 /** `tk.storage.uploadFileToR2`: only the option a plugin may set reaches `uploadFileToR2`. */

@@ -22,8 +22,6 @@ export interface DefaultRow {
   readonly modelId: string
   /** The price ids, in order of preference. */
   readonly priceIds: readonly string[]
-  /** A note written for every language, where the request's own parts cannot say it. */
-  readonly note?: string
 }
 
 export const DEFAULT_CARD_ROWS: readonly DefaultRow[] = [
@@ -32,10 +30,11 @@ export const DEFAULT_CARD_ROWS: readonly DefaultRow[] = [
   // Shown at first with it (four in all).
   { rowId: "default-magi-2", modelId: "magi-2", priceIds: ["magi-2:5s:1080p"] },
   { rowId: "default-minimax-h3", modelId: "minimax-h3", priceIds: ["minimax-h3:6s:768p"] },
-  // The bare id is the price of a request that names no size, which the catalog prices as 1K.
-  { rowId: "default-nano-banana-2", modelId: "nano-banana-2", priceIds: ["nano-banana-2"], note: "1K" },
+  // The bare id is the price of a request that names no size, which the catalog prices as 1K: the request says
+  // "1K" itself (setting.ts `bareDefaults`), so the row carries no note of its own, as its approved design has it.
+  { rowId: "default-nano-banana-2", modelId: "nano-banana-2", priceIds: ["nano-banana-2"] },
   // Under "more" (the next one priced at its bare id too, as 1K).
-  { rowId: "default-gpt-image-2", modelId: "gpt-image-2", priceIds: ["gpt-image-2"], note: "1K" },
+  { rowId: "default-gpt-image-2", modelId: "gpt-image-2", priceIds: ["gpt-image-2"] },
   { rowId: "default-seedance-2-mini", modelId: "seedance-2-mini", priceIds: ["seedance-2-mini:8s:480p"] },
   { rowId: "default-imagen4-fast", modelId: "imagen4-fast", priceIds: ["imagen4-fast"] },
   // A voice model is priced by length where length pricing is on, else per request.
@@ -43,7 +42,7 @@ export const DEFAULT_CARD_ROWS: readonly DefaultRow[] = [
   { rowId: "default-suno", modelId: "suno-v6_mini", priceIds: ["suno-v6_mini"] },
 ]
 
-const row = (d: DefaultRow, priceId: string): PricingPageRow => ({ key: d.rowId, modelId: d.modelId, priceId, shown: true, name: "", note: d.note ?? "", names: {}, notes: {} })
+const row = (d: DefaultRow, priceId: string): PricingPageRow => ({ key: d.rowId, modelId: d.modelId, priceId, shown: true, name: "", note: "", names: {}, notes: {} })
 
 /**
  * The default rows as the price list can show them now: each at its first

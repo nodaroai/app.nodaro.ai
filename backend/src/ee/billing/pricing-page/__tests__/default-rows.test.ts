@@ -4,8 +4,10 @@
  * none of whose ids can be shown skipped, nothing made up.
  */
 import { describe, expect, it } from "vitest"
+import { parseSpeechQuoteCreditId } from "@nodaro/shared/credits"
 import { MODEL_CATALOG, defaultResolutionFor, type ModelCatalogEntry } from "@nodaro/shared/model-catalog"
 import { DEFAULT_CARD_ROWS, defaultCardRows } from "../default-rows.js"
+import { readRequest } from "../setting.js"
 import type { ModelsContext, PriceRowFacts } from "../models.js"
 
 const catalog = DEFAULT_CARD_ROWS.flatMap((d) => (MODEL_CATALOG[d.modelId] ? [MODEL_CATALOG[d.modelId] as ModelCatalogEntry] : []))
@@ -15,7 +17,8 @@ function ctx(priced: readonly string[], over: Partial<ModelsContext> = {}): Pick
   return {
     catalog,
     priceRows: new Map<string, PriceRowFacts>(priced.map((id) => [id, { isEnabled: true, tierRestriction: null }])),
-    chargedOf: (id) => (set.has(id) ? 100 : null),
+    // A priced voice rate prices its requests too (a minute of voice is one: voice-minute.ts).
+    chargedOf: (id) => (set.has(id) || set.has(parseSpeechQuoteCreditId(id)?.unitId ?? "") ? 100 : null),
     ...over,
   }
 }
@@ -48,8 +51,7 @@ describe("the default rows", () => {
   it("take each row at its first id the price list prices, shown and read whole", () => {
     const rows = defaultCardRows(ctx(EVERY_FIRST_ID))
     expect(rows.map((r) => r.priceId)).toEqual(EVERY_FIRST_ID)
-    expect(rows.every((r) => r.shown && r.name === "")).toBe(true)
-    expect(rows.find((r) => r.modelId === "nano-banana-2")!.note).toBe("1K")
+    expect(rows.every((r) => r.shown && r.name === "" && r.note === "")).toBe(true)
   })
 
   it("take a voice model per request where it is not priced by length", () => {
@@ -71,19 +73,29 @@ describe("the default rows", () => {
   })
 })
 
-describe("the default rows' notes", () => {
-  it("state the size the catalog prices the bare id at, and fail when the model's default size moves", () => {
-    const noted = DEFAULT_CARD_ROWS.filter((d) => d.note)
-    expect(noted.map((d) => d.modelId)).toEqual(["nano-banana-2", "gpt-image-2"])
-    for (const d of noted) {
-      const model = MODEL_CATALOG[d.modelId]!
-      // The note is on the bare id only: the price of a request that names no size.
-      expect(d.priceIds, d.modelId).toEqual([d.modelId])
-      // The catalog says that price is the note's size...
-      const bare = model.pricing.find((p) => p.identifier === d.modelId)
-      expect(bare?.note, d.modelId).toMatch(new RegExp(`^${d.note}(?![0-9A-Za-z])`))
-      // ...and a request with no size lands on it: the declared default, else the first size offered.
-      expect(defaultResolutionFor(d.modelId) ?? model.resolutions?.[0], d.modelId).toBe(d.note)
+describe("the default rows at a bare price id", () => {
+  /** The size each states, as its approved design words it ("1K · N credits per result"). */
+  const SIZE: Readonly<Record<string, string>> = { "nano-banana-2": "1K", "gpt-image-2": "1K" }
+
+  it("carry no note of their own: their row's note is empty, as the design has it", () => {
+    for (const d of DEFAULT_CARD_ROWS) expect(Object.keys(d), d.modelId).not.toContain("note")
+    expect(defaultCardRows(null).every((r) => r.note === "")).toBe(true)
+  })
+
+  it("are worded by the size the catalog prices the bare id at, and fail when the model's default size moves", () => {
+    for (const [modelId, size] of Object.entries(SIZE)) {
+      const d = DEFAULT_CARD_ROWS.find((r) => r.modelId === modelId)!
+      const model = MODEL_CATALOG[modelId]!
+      // The bare id: the price of a request that names no size.
+      expect(d.priceIds, modelId).toEqual([modelId])
+      // The catalog says that price is this size...
+      const bare = model.pricing.find((p) => p.identifier === modelId)
+      expect(bare?.note, modelId).toMatch(new RegExp(`^${size}(?![0-9A-Za-z])`))
+      // ...the catalog declares it the model's default (a run naming no size is sent at it)...
+      expect(model.defaultResolution, modelId).toBe(size)
+      expect(defaultResolutionFor(modelId), modelId).toBe(size)
+      // The request itself states that size, so it is worded "1K", not "default settings".
+      expect(readRequest(model, modelId).setting, modelId).toMatchObject({ resolution: size, isDefault: true })
     }
   })
 })

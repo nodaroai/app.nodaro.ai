@@ -1,3 +1,4 @@
+// @test-watches frontend/src/nodes/** backend/src/nodes/**
 /**
  * A price-list id read as the pricing page states it (pricing-page/setting.ts):
  * the request it prices, what one price buys, and what the model makes. The
@@ -6,7 +7,9 @@
  */
 import { describe, expect, it } from "vitest"
 import { MODEL_CATALOG, type ModelCatalogEntry } from "@nodaro/shared/model-catalog"
-import { isOwnPriceId, kindOf, readRequest, sameRequest } from "../setting.js"
+import { modelToNodeTarget } from "@nodaro/shared/models"
+import { findNode } from "@/lib/node-registry.js"
+import { RESULT_KIND_OF_MODE, bareDefaults, isOwnPriceId, kindOf, readRequest, resultKindOf, sameRequest } from "../setting.js"
 
 const entry = (over: Partial<ModelCatalogEntry> & Pick<ModelCatalogEntry, "id" | "kind" | "modes">) => over as ModelCatalogEntry
 
@@ -53,6 +56,21 @@ describe("readRequest", () => {
     expect(readRequest(VIDEO, "vid:720p:per-sec").unit).toEqual({ kind: "seconds", per: 1 })
     expect(readRequest(VIDEO, "vid:1080p:per-4s").unit).toEqual({ kind: "seconds", per: 4 })
     expect(readRequest(VOICE, "tts:per-4m").unit).toEqual({ kind: "minutes", per: 4 })
+  })
+
+  it("states the bare id's size and length only as the model declares them, never from its price's note, spelled as an id's own part", () => {
+    const img = (over: Partial<ModelCatalogEntry> = {}) => entry({ id: "pic", kind: "image", modes: ["t2i"], resolutions: ["1K", "2K"], pricing: [{ identifier: "pic", credits: 1, note: "1K default" }], ...over })
+    // A note says what it likes: nothing is read from it.
+    expect(bareDefaults(img())).toEqual({ seconds: null, resolution: null })
+    expect(readRequest(img({ defaultResolution: "1K" }), "pic").setting).toMatchObject({ resolution: "1K", isDefault: true })
+    // A declared size is spelled as a named id's part of that size.
+    expect(bareDefaults(img({ defaultResolution: "1080P" })).resolution).toBe("1080p")
+    expect(bareDefaults(img({ defaultResolution: "2 MP" })).resolution).toBe("2MP")
+    expect(bareDefaults(img({ defaultResolution: "4k" })).resolution).toBe("4K")
+    // One no id part could spell is not stated.
+    expect(bareDefaults(img({ defaultResolution: "auto" })).resolution).toBeNull()
+    const vid = entry({ id: "mov", kind: "video", modes: ["t2v"], durations: [4, 6, 10], pricing: [{ identifier: "mov", credits: 1, note: "10s default" }], defaultDuration: 6 })
+    expect(bareDefaults(vid)).toEqual({ seconds: 6, resolution: null })
   })
 
   it("reads the bare id as the default request, with the defaults the model declares", () => {
@@ -104,5 +122,35 @@ describe("sameRequest", () => {
     const named = readRequest(IMAGE, "img:1K")
     expect(sameRequest(bare, named)).toBe(true)
     expect(sameRequest(named, readRequest(IMAGE, "img:2K"))).toBe(false)
+  })
+})
+
+describe("what a tool makes", () => {
+  it("is the one its modes agree on, null for a transcript, timings or an analysis, or when they disagree", () => {
+    expect(resultKindOf({ kind: "image", modes: ["upscale"] })).toBe("image")
+    expect(resultKindOf({ kind: "video", modes: ["video-upscale"] })).toBe("video")
+    expect(resultKindOf({ kind: "audio", modes: ["voice-changer"] })).toBe("audio")
+    expect(resultKindOf({ kind: "audio", modes: ["stt"] })).toBeNull()
+    expect(resultKindOf({ kind: "image", modes: ["upscale", "video-upscale"] })).toBeNull()
+    // A model that lists no mode makes what its kind is.
+    expect(resultKindOf({ kind: "video", modes: [] })).toBe("video")
+  })
+
+  it("agrees, for every tool in the catalog, with what the node it runs in outputs", () => {
+    const asKind = (output: string | undefined) => (output === "image" || output === "video" || output === "audio" ? output : null)
+    let checked = 0
+    for (const model of Object.values(MODEL_CATALOG)) {
+      if (kindOf(model) !== "other") continue
+      const target = modelToNodeTarget(model.id)
+      const node = target ? findNode(target.nodeType) : undefined
+      if (!node) continue
+      expect(resultKindOf(model), `${model.id} runs in ${target!.nodeType}`).toBe(asKind(node.outputType))
+      checked += 1
+    }
+    expect(checked).toBeGreaterThan(20)
+  })
+
+  it("says what every mode makes", () => {
+    for (const [mode, kind] of Object.entries(RESULT_KIND_OF_MODE)) expect([null, "image", "video", "audio"], mode).toContain(kind)
   })
 })

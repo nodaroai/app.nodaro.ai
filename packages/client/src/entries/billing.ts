@@ -58,10 +58,13 @@ export type {
   PricingPagePack,
   PricingPagePlan,
   PricingPagePlanFeatures,
+  PricingPageResultKind,
   PricingPageSetting,
+  PricingPageStartsFrom,
   PricingPageStartingValues,
   PricingPageStruck,
   PricingPageText,
   PricingPageUnit,
+  PricingPageVoiceMinuteEstimate,
   PricingPageYearly,
 } from "@nodaro/shared/pricing-page"

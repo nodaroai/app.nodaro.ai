@@ -19,7 +19,7 @@
  */
 import { dialogueProviderOf, getDialogueCapabilities } from "@nodaro/shared/models"
 import { getTtsCapabilities } from "@nodaro/shared/model-catalog"
-import { speechCredits, speechCreditsFor, speechUnitCreditId, isSpeechLengthPriceId, speechLengthPriceModel, parseVoiceChangerProQuoteCreditId, VOICE_CHANGER_PRO_QUOTE_RATE_ID } from "@nodaro/shared/credits"
+import { speechCredits, speechCreditsFor, speechUnitCreditId, speechPriceUnits, speechQuoteCreditId, parseSpeechQuoteCreditId, isSpeechLengthPriceId, speechLengthPriceModel, parseVoiceChangerProQuoteCreditId, VOICE_CHANGER_PRO_QUOTE_RATE_ID } from "@nodaro/shared/credits"
 import { sentDialogueChars, sentSpeechText } from "@nodaro/prompts/prompt-fields"
 import { geminiOmniExtendAddedCreditId, pricedGeminiOmniExtendQuote } from "@nodaro/render-rules"
 import { ttsModelKey } from "../providers/elevenlabs/tts-models.js"
@@ -106,6 +106,19 @@ export async function speechUnitBaseCredits(provider: unknown): Promise<number> 
 /** The rate row id of the model `provider` runs as (`:per-100-chars`, or `:per-1k-chars` for a model quoted per 1,000) — the row `speechUnitBaseCredits` reads. */
 export function speechUnitRowId(provider: unknown): string {
   return speechUnitCreditId(speechRunsAs(provider))
+}
+
+/**
+ * A whole request of `chars` characters on `model`'s own length rate: the rate
+ * row it is priced on (`:per-100-chars`, or `:per-1k-chars`) and the id of the
+ * request's whole price (`<model>:per-100-chars:<N>u`, N its started hundreds,
+ * at least the floor) — the id `GET /v1/credits/model-cost` prices such a
+ * request at. Null for a model that is not a speech model. The pricing page's
+ * minute of voice reads this, never the formula.
+ */
+export function speechRequestQuote(model: string, chars: number): { rowId: string; quoteId: string } | null {
+  const quoteId = speechQuoteCreditId(model, speechPriceUnits(chars))
+  return parseSpeechQuoteCreditId(quoteId) ? { rowId: speechUnitCreditId(model), quoteId } : null
 }
 
 /** BASE (pre-markup) credits a text-to-speech request on `provider` reserves: its started hundreds at the model's rate row, rounded up once. */

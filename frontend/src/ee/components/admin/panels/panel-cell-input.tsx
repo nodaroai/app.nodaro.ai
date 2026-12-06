@@ -2,7 +2,7 @@ import { useId } from "react"
 import { cn } from "@/lib/utils"
 import type { PanelInputCell } from "@/ee/lib/admin-panels-types"
 import { NumberControl, SelectControl, TextControl } from "./panel-controls"
-import { str, type FieldValue } from "./panel-values"
+import { listOf, str, type FieldValue } from "./panel-values"
 import { MUTED_TEXT, TONE_TEXT, toneOf } from "./panel-style"
 
 export interface PanelInputCellProps {
@@ -22,7 +22,8 @@ export interface PanelInputCellProps {
  * that header (WCAG 2.5.3) and ends with the row ("Price: Model A"), so the
  * same field in every row says which; the field's `label` stands in only for a
  * column with no header. Its `sub` shows under it, in the cell's tone (else
- * muted), and describes it. A change goes where a fields block's change goes.
+ * muted), and its `subLines` under that, each on its own line, muted; they all
+ * describe it. A change goes where a fields block's change goes.
  */
 export function PanelInputCellContent({ cell, value, column, rowName, onChange }: PanelInputCellProps) {
   const subId = useId()
@@ -30,7 +31,9 @@ export function PanelInputCellContent({ cell, value, column, rowName, onChange }
   const label = str(column) ?? field.label
   const name = rowName !== "" ? `${label}: ${rowName}` : label
   const sub = str(cell.sub)
-  const control = { value, onChange, ariaLabel: name, describedBy: sub ? subId : undefined }
+  const subLines = listOf(cell.subLines).filter((line): line is string => typeof line === "string" && line !== "")
+  const describedBy = [sub ? subId : null, ...subLines.map((_, i) => `${subId}-${i}`)].filter(Boolean).join(" ") || undefined
+  const control = { value, onChange, ariaLabel: name, describedBy }
   const tone = toneOf(cell.tone)
   return (
     <span data-tone={tone} className="flex flex-col gap-1">
@@ -48,6 +51,11 @@ export function PanelInputCellContent({ cell, value, column, rowName, onChange }
           {sub}
         </span>
       )}
+      {subLines.map((line, i) => (
+        <span key={`${line}-${i}`} id={`${subId}-${i}`} className={cn("text-sm", MUTED_TEXT)}>
+          {line}
+        </span>
+      ))}
     </span>
   )
 }

@@ -178,6 +178,44 @@ describe("tk.capabilities", () => {
     expect(caps?.panelStickyTables).toBe(true)
   })
 
+  it("advertises the panel layouts the admin site draws (the panel renderer ships with this build)", () => {
+    // frontend/src/ee/components/admin/panels/__tests__/panel-layouts.test.tsx proves the renderer.
+    const caps = buildToolkit().capabilities
+    const flags = [
+      "panelDetailCards",
+      "panelSentences",
+      "panelJumps",
+      "panelChoices",
+      "panelHiddenLabels",
+      "panelFileNames",
+      "panelInnerScreens",
+      "panelHeadings",
+      "panelCellChips",
+      "panelCellAsides",
+      "panelSelectedCells",
+      "panelRowActionStyles",
+      "panelOptionChips",
+      "panelSelectedCards",
+      "panelHiddenCaptions",
+      "panelBoxedCheckboxes",
+      "panelWideFields",
+      "panelLineGroups",
+      "panelTextFlow",
+      "panelLineEnds",
+      "panelWidthHints",
+      "panelLineFiles",
+      "panelChipsWhole",
+      "panelColumnWidths",
+      "panelBoxFrames",
+      "panelCellSubLines",
+      "panelLineLinks",
+      "panelColumns",
+    ] as const
+    for (const flag of flags) {
+      expect(caps?.[flag], flag).toBe(true)
+    }
+  })
+
   it("is a stable, frozen snapshot, not a per-call mutable object", () => {
     const caps = buildToolkit().capabilities
     expect(caps).toBeDefined()

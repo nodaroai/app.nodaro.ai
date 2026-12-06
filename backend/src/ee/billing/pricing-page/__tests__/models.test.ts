@@ -222,3 +222,24 @@ describe("only what a customer can run today", () => {
     expect(rows.map((r) => r.priceId)).toEqual(["img", "img:2K"])
   })
 })
+
+describe("what a tool's row makes", () => {
+  const UPSCALE = entry({
+    id: "up",
+    kind: "image",
+    modes: ["upscale"],
+    label: "Upscaler",
+    pricing: [{ identifier: "up:4K", credits: 20 }],
+  })
+  const TRANSCRIBE = entry({ id: "stt-x", kind: "audio", modes: ["stt"], label: "Transcriber", pricing: [{ identifier: "stt-x", credits: 5 }] })
+
+  it("is stated on a tool's row, with the size it makes in its setting; null where it is none of the three", () => {
+    const c = ctx({ catalog: [VID, UPSCALE, TRANSCRIBE], priceRows: new Map([["vid:8s:720p", { isEnabled: true, tierRestriction: null }], ["up:4K", { isEnabled: true, tierRestriction: null }], ["stt-x", { isEnabled: true, tierRestriction: null }]]), chargedOf: (id) => ({ "vid:8s:720p": 100, "up:4K": 20, "stt-x": 5 })[id] ?? null })
+    const rows = tableModels(new Set(), c)
+    const up = rows.find((r) => r.modelId === "up")!
+    expect(up).toMatchObject({ kind: "other", resultKind: "image", setting: { resolution: "4K" } })
+    expect(rows.find((r) => r.modelId === "stt-x")).toMatchObject({ kind: "other", resultKind: null })
+    // A model that makes what its kind says carries no such field.
+    expect("resultKind" in rows.find((r) => r.modelId === "vid")!).toBe(false)
+  })
+})

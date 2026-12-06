@@ -4810,6 +4810,86 @@ export interface PluginCapabilities {
   readonly panelInputCells?: boolean
   /** The admin site draws a `sticky` table in its own scrolling frame with its header row in sight. False (or absent): the whole table, its header scrolling away. */
   readonly panelStickyTables?: boolean
+  /**
+   * The admin site draws a `detail-cards` block: cards side by side (one under
+   * another on a narrow screen), each with a title, a toned status and a list
+   * of label and value. False (or absent): an older admin site skips the block.
+   */
+  readonly panelDetailCards?: boolean
+  /**
+   * The admin site draws a `sentence` block: one line of words (bold or
+   * toned), fields, buttons and chips, framed or not, its parts spread or not.
+   * False (or absent): an older admin site skips the block.
+   */
+  readonly panelSentences?: boolean
+  /**
+   * The admin site draws a `jumps` block: links that bring a block of the view
+   * (by its `id`) into sight and move the focus to it. False (or absent): an
+   * older admin site skips the block.
+   */
+  readonly panelJumps?: boolean
+  /**
+   * The admin site draws a `choice` field: a group of buttons, one of them
+   * chosen (pressed, and drawn bold and filled). False (or absent): an older
+   * admin site skips the field.
+   */
+  readonly panelChoices?: boolean
+  /**
+   * The admin site honours a field's `labelHidden` (select, number, text,
+   * choice and radio): its label is read by a screen reader and not shown.
+   * False (or absent): an older admin site shows the label.
+   */
+  readonly panelHiddenLabels?: boolean
+  /**
+   * The admin site sends a picked file's name under its file field's
+   * `nameField`, beside its text. False (or absent): an older admin site sends
+   * the text alone.
+   */
+  readonly panelFileNames?: boolean
+  /** The admin site draws a view's `back` link above its title and honours its `hideLanguage`. False (or absent): neither. */
+  readonly panelInnerScreens?: boolean
+  /** The admin site draws a `heading` block. False (or absent): an older admin site skips it. */
+  readonly panelHeadings?: boolean
+  /** The admin site draws a text cell's `chip` and `chipUnder`. False (or absent): the text alone. */
+  readonly panelCellChips?: boolean
+  /** The admin site draws a text cell's `aside` beside its text. False (or absent): not shown. */
+  readonly panelCellAsides?: boolean
+  /** The admin site frames a text cell that is `selected`. False (or absent): not framed. */
+  readonly panelSelectedCells?: boolean
+  /** The admin site draws a row's `open.style` and a button's "link" style. False (or absent): as before. */
+  readonly panelRowActionStyles?: boolean
+  /** The admin site draws a radio option's `chip`. False (or absent): not shown. */
+  readonly panelOptionChips?: boolean
+  /** The admin site frames a `selected` detail card and draws an item's `strong`. False (or absent): neither. */
+  readonly panelSelectedCards?: boolean
+  /** The admin site honours a table's `captionHidden`. False (or absent): the caption is shown. */
+  readonly panelHiddenCaptions?: boolean
+  /** The admin site draws a checkbox that is `boxed`. False (or absent): a plain checkbox and its note beside it. */
+  readonly panelBoxedCheckboxes?: boolean
+  /** The admin site draws a text field that is `wide`. False (or absent): at its usual width. */
+  readonly panelWideFields?: boolean
+  /** The admin site keeps a `sentence` part's `group` together when the line breaks. False (or absent): the group is skipped. */
+  readonly panelLineGroups?: boolean
+  /** The admin site draws a `sentence` whose `flow` is "text" as running text. False (or absent): its parts side by side. */
+  readonly panelTextFlow?: boolean
+  /** The admin site puts a `sentence` part that is `end` at the line's end. False (or absent): in its place. */
+  readonly panelLineEnds?: boolean
+  /** The admin site honours a line's words' `width: "label"` and a select or text field's `width`. False (or absent): their own widths. */
+  readonly panelWidthHints?: boolean
+  /** The admin site draws a file field inside a `sentence`. False (or absent): the part shows nothing. */
+  readonly panelLineFiles?: boolean
+  /** The admin site never breaks a chip across lines. False (or absent): a long chip may wrap. */
+  readonly panelChipsWhole?: boolean
+  /** The admin site honours a table's `columnWidths`, the table scrolling sideways. False (or absent): columns share the width. */
+  readonly panelColumnWidths?: boolean
+  /** The admin site draws a `box` in its `frame` ("grey" or "card"). False (or absent): the box's own look. */
+  readonly panelBoxFrames?: boolean
+  /** The admin site draws an input cell's `subLines` under its `sub`. False (or absent): not shown. */
+  readonly panelCellSubLines?: boolean
+  /** The admin site draws a `sentence` part's `link`. False (or absent): the part shows nothing. */
+  readonly panelLineLinks?: boolean
+  /** The admin site draws a `columns` block. False (or absent): an older admin site skips the block. */
+  readonly panelColumns?: boolean
 }
 
 /**
@@ -7905,9 +7985,24 @@ export interface PanelView {
   /** The view this answer shows; the host sends it back with the next request (a button may move to another view). */
   readonly view?: string
   readonly dir: "rtl" | "ltr"
+  /** The page's heading. A screen opened from another (one item of a list) names itself here ("Item A"). */
   readonly title: string
+  /** A line under the title; absent, none (an inner screen shows none). */
   readonly subtitle?: string
+  /** Absent: no tabs (an inner screen shows none). */
   readonly tabs?: ReadonlyArray<{ readonly view: string; readonly label: string; readonly selected?: boolean }>
+  /**
+   * Additive (`capabilities.panelInnerScreens`): a small link above the title, back to where the screen was
+   * opened from ("Back to all items"). Pressed, the host POSTs `{ lang, view, state, action }` with its
+   * `action`, as a button does, and like a button it waits while a request is in flight. An older host does
+   * not show it: a plugin then keeps a button of its own. A `back` with an empty `label` or `action` is not drawn.
+   */
+  readonly back?: { readonly label: string; readonly action: string }
+  /**
+   * Additive (`capabilities.panelInnerScreens`): true hides the language switch (an inner screen shows none),
+   * only where the host draws the view's `back`: a screen with no way back keeps its language switch.
+   */
+  readonly hideLanguage?: boolean
   readonly blocks: ReadonlyArray<PanelBlock>
   /** Opaque state the host keeps and sends back with every POST (merged with the fields' current values). */
   readonly state?: Readonly<Record<string, unknown>>
@@ -7916,6 +8011,15 @@ export interface PanelView {
 
 /** A colour hint. Never meaning alone: the text itself carries the word (a "loss" cell says so). */
 export type PanelTone = "ok" | "loss" | "warn" | "muted" | "info"
+
+/**
+ * Additive: a chip: short words on a rounded ground of its tone ("New", "In use"). The words carry the
+ * meaning; the tone only colours them. A tone the host does not know draws it in the muted tone.
+ */
+export interface PanelChip {
+  readonly text: string
+  readonly tone?: PanelTone
+}
 
 /**
  * One cell of a table row: a text (a string, or a text with a line under it,
@@ -7934,6 +8038,12 @@ export type PanelTone = "ok" | "loss" | "warn" | "muted" | "info"
  * the value as words, e.g. the chosen option's label. A host shows the `text`
  * of a cell whose field it cannot draw.
  *
+ * A text cell may (additive) draw its text as a chip (`chip`,
+ * `capabilities.panelCellChips`), carry a chip under it (`chipUnder`, the same
+ * capability), words beside it on its line (`aside`,
+ * `capabilities.panelCellAsides`), and be framed in blue (`selected`,
+ * `capabilities.panelSelectedCells`). An older host draws the text alone.
+ *
  * A number field (in a cell or not) sends null while its box holds no number:
  * a route never saves null, nor a value it would refuse (a negative price).
  * Every name in a view is one key of one state: an input cell's, a field's,
@@ -7941,17 +8051,41 @@ export type PanelTone = "ok" | "loss" | "warn" | "muted" | "info"
  */
 export type PanelCell =
   | string
-  | { readonly text: string; readonly sub?: string; readonly tone?: PanelTone; readonly strong?: boolean }
-  | { readonly kind: "input"; readonly field: PanelCellField; readonly text: string; readonly sub?: string; readonly tone?: PanelTone }
+  | {
+      readonly text: string
+      readonly sub?: string
+      readonly tone?: PanelTone
+      readonly strong?: boolean
+      readonly chip?: boolean
+      readonly chipUnder?: PanelChip
+      readonly aside?: { readonly text: string; readonly tone?: PanelTone }
+      readonly selected?: boolean
+    }
+  | {
+      readonly kind: "input"
+      readonly field: PanelCellField
+      readonly text: string
+      readonly sub?: string
+      readonly tone?: PanelTone
+      /**
+       * Additive (`capabilities.panelCellSubLines`): more short lines under `sub`, each on its own line, muted,
+       * describing the field as `sub` does ("Credits per image", then a rate under it).
+       */
+      readonly subLines?: ReadonlyArray<string>
+    }
 
 /** The fields an input cell holds (`PanelCell`). */
 export type PanelCellField = Extract<PanelField, { readonly kind: "select" } | { readonly kind: "number" } | { readonly kind: "text" }>
 
-/** A button of a `buttons` block: the host POSTs `{ lang, view, state, action }`. `status` is a short caption beside it. */
+/**
+ * A button of a `buttons` block: the host POSTs `{ lang, view, state, action }`. `status` is a short caption beside it.
+ * `style` "link" (additive, `capabilities.panelRowActionStyles`): drawn as an underlined link, still a button; an
+ * older host draws a style it does not know as "secondary".
+ */
 export interface PanelButton {
   readonly action: string
   readonly label: string
-  readonly style?: "primary" | "secondary" | "dashed"
+  readonly style?: "primary" | "secondary" | "dashed" | "link"
   readonly status?: { readonly text: string; readonly tone?: PanelTone }
 }
 
@@ -7979,6 +8113,78 @@ export interface PanelLink {
 }
 
 /**
+ * Additive: one card of a `detail-cards` block. The host draws its `title` as a heading (none where it is
+ * empty), its `status` as a toned chip beside it (the words carry the meaning; the tone only colours them), and
+ * its `items` as a list of terms and values, a value in its `tone` and bold where `strong`. `selected`
+ * (`capabilities.panelSelectedCards`): the card framed thick in blue (the one chosen). A
+ * status or an item tone the host does not know shows untoned.
+ */
+export interface PanelDetailCard {
+  readonly title: string
+  readonly status?: PanelChip
+  readonly selected?: boolean
+  readonly items: ReadonlyArray<{ readonly label: string; readonly value: string; readonly tone?: PanelTone; readonly strong?: boolean }>
+}
+
+/**
+ * Additive: a field set inside a `sentence` line (a select, number, text, checkbox or file field). A select,
+ * number, text or file field's `label` is never shown: it is the field's name for a screen reader ("Days"), as
+ * the words around it are its visible label; a field with an empty `label` is not drawn. A checkbox shows its
+ * `label` beside it, and its label toggles it. A file field (`capabilities.panelLineFiles`) is its picker
+ * alone, its file read and sent as a fields block's file field's is.
+ */
+export interface PanelSentenceField {
+  readonly field: PanelLineField
+  /** Additive (`capabilities.panelLineEnds`): see `PanelLinePart`. */
+  readonly end?: boolean
+}
+
+/** The fields a `sentence` line holds (`PanelSentenceField`). */
+export type PanelLineField = Extract<
+  PanelField,
+  { readonly kind: "select" } | { readonly kind: "number" } | { readonly kind: "text" } | { readonly kind: "checkbox" } | { readonly kind: "file" }
+>
+
+/**
+ * Additive: one part of a `sentence` line, in order: a string is words; `{ text }` is words drawn bold
+ * (`strong`) or in a tone (a status: "Saved"); `{ field }` a field (`PanelSentenceField`); `{ button }` a button,
+ * which sends its action as any button does (a "link" style one reads as a link: "Cancel"); `{ chip }` a chip;
+ * `{ link }` (`capabilities.panelLineLinks`) a link, checked and drawn as a `text` block's link is (an admin
+ * page or an https address; any other is its label alone). A part the host does not know shows nothing.
+ *
+ * `end` (additive, `capabilities.panelLineEnds`): the part, and the parts after it, sit at the line's end (a
+ * "Remove" at the end of a rule's line); in a line whose `flow` is "text" it stays in its place. Words'
+ * `width` "label" (`capabilities.panelWidthHints`): the words take a fixed width, so the fields after them line
+ * up with those of the next line ("First shelf" over "If it is full").
+ */
+export type PanelLinePart =
+  | string
+  | { readonly text: string; readonly strong?: boolean; readonly tone?: PanelTone; readonly width?: "label"; readonly end?: boolean }
+  | PanelSentenceField
+  | { readonly button: PanelButton; readonly end?: boolean }
+  | { readonly chip: PanelChip; readonly end?: boolean }
+  | { readonly link: PanelLink; readonly end?: boolean }
+
+/**
+ * Additive (`capabilities.panelLineGroups`): parts kept together. When the line breaks, the group moves to the
+ * next line as one, never split between two (a chip with the words that explain it); a group longer than the
+ * line breaks inside as text does. A group holds no group (one inside it shows nothing). `end`: as a part's.
+ */
+export interface PanelLineGroup {
+  readonly group: ReadonlyArray<PanelLinePart>
+  readonly end?: boolean
+}
+
+/** One part of a `sentence` line: a part (`PanelLinePart`) or a group of parts kept together (`PanelLineGroup`). */
+export type PanelSentencePart = PanelLinePart | PanelLineGroup
+
+/** Additive: one link of a `jumps` block: `to` is the `id` of a block of the same view. */
+export interface PanelJump {
+  readonly to: string
+  readonly label: string
+}
+
+/**
  * One block of a panel view. The host skips a kind it does not know, so a newer plugin never breaks an older host.
  * `id` (additive): the block's name, unique among the blocks beside it. The host keeps the block by it, so when an
  * answer adds, drops or moves blocks around it, the block keeps its place: the control the admin is in, and what they
@@ -7986,13 +8192,31 @@ export interface PanelLink {
  */
 export type PanelBlock = { readonly id?: string } & (
   | { readonly kind: "section"; readonly title?: string; readonly text?: string; readonly blocks: ReadonlyArray<PanelBlock> }
-  | { readonly kind: "box"; readonly tone?: PanelTone; readonly selected?: boolean; readonly blocks: ReadonlyArray<PanelBlock> }
+  | {
+      readonly kind: "box"
+      readonly tone?: PanelTone
+      readonly selected?: boolean
+      /**
+       * Additive (`capabilities.panelBoxFrames`): "grey", a grey ground with no border (a line and its note
+       * together); "card", a white bordered card. A box that is `selected` or has a `tone` keeps that look.
+       */
+      readonly frame?: "grey" | "card"
+      readonly blocks: ReadonlyArray<PanelBlock>
+    }
   | { readonly kind: "text"; readonly text: string; readonly tone?: PanelTone; readonly strong?: boolean; readonly link?: PanelLink }
   | { readonly kind: "cards"; readonly cards: ReadonlyArray<{ readonly label: string; readonly value: string; readonly note?: string; readonly tone?: PanelTone }> }
   | {
       readonly kind: "table"
       readonly caption?: string
+      /** Additive (`capabilities.panelHiddenCaptions`): the caption is read by a screen reader and not shown. */
+      readonly captionHidden?: boolean
       readonly columns: ReadonlyArray<string>
+      /**
+       * Additive (`capabilities.panelColumnWidths`): each column's least width, by its place in `columns`
+       * ("sm", "md", "lg"; null or absent: its own). A table wider than its frame scrolls sideways rather than
+       * squeezing its cells (a wide first column keeps a model's name on a line or two).
+       */
+      readonly columnWidths?: ReadonlyArray<"sm" | "md" | "lg" | null>
       /**
        * Additive: a long table. The host shows it in a frame at most about
        * three quarters of the window high that scrolls by itself, its header
@@ -8009,19 +8233,78 @@ export type PanelBlock = { readonly id?: string } & (
         readonly key?: string
         readonly cells: ReadonlyArray<PanelCell>
         readonly tone?: PanelTone
-        /** A row the admin can open: the host POSTs `{ action: "open", view: open.view, state: { ...state, ...open.state } }`. */
-        readonly open?: { readonly view: string; readonly label: string; readonly state?: Readonly<Record<string, unknown>> }
+        /**
+         * A row the admin can open: the host POSTs `{ action: "open", view: open.view, state: { ...state, ...open.state } }`.
+         * `style` (additive, `capabilities.panelRowActionStyles`): "link" an underlined link, "secondary" an
+         * outlined button, "primary" a filled one; absent, blue words as before.
+         */
+        readonly open?: {
+          readonly view: string
+          readonly label: string
+          readonly state?: Readonly<Record<string, unknown>>
+          readonly style?: "link" | "secondary" | "primary"
+        }
         /** Additive: the row's own buttons, after its open. */
         readonly buttons?: ReadonlyArray<PanelRowButton>
       }>
     }
   | { readonly kind: "fields"; readonly fields: ReadonlyArray<PanelField> }
   | { readonly kind: "buttons"; readonly buttons: ReadonlyArray<PanelButton> }
+  /**
+   * Additive (`capabilities.panelDetailCards`): cards side by side, one under another on a narrow screen.
+   */
+  | { readonly kind: "detail-cards"; readonly cards: ReadonlyArray<PanelDetailCard> }
+  /**
+   * Additive (`capabilities.panelSentences`): one line of parts (`PanelSentencePart`): words, bold or toned
+   * words, fields, buttons and chips, side by side, breaking between parts on a narrow screen. Its fields'
+   * values go into the state and a change to one is sent as any field's change is. `frame`: drawn inside a
+   * bordered box ("border") or a grey one ("grey"). `spread`: its first part at the line's start and the rest
+   * at its end. `flow` "text" (additive, `capabilities.panelTextFlow`): its parts flow as running text, words
+   * after a chip going on beside it and breaking where the line ends (no `spread` or `end` then).
+   */
+  | {
+      readonly kind: "sentence"
+      readonly parts: ReadonlyArray<PanelSentencePart>
+      readonly frame?: "border" | "grey"
+      readonly spread?: boolean
+      readonly flow?: "text"
+    }
+  /**
+   * Additive (`capabilities.panelJumps`): links to blocks of the view, after an optional `label`. A link
+   * brings the first block whose `id` is its `to` into sight and moves the focus to it; one whose `to`
+   * names no block of the view the host draws shows its label alone.
+   */
+  | { readonly kind: "jumps"; readonly label?: string; readonly links: ReadonlyArray<PanelJump> }
+  /**
+   * Additive (`capabilities.panelHeadings`): a large heading inside the screen (the item opened below a list),
+   * at the heading level of the blocks beside it.
+   */
+  | { readonly kind: "heading"; readonly text: string }
+  /**
+   * Additive (`capabilities.panelColumns`): groups of blocks side by side, each column its blocks one under
+   * another (four plans' cards, each with its fields); one under another on a narrow screen. Its fields are
+   * fields of the view, and an `id` inside it is a jump target, as in a section.
+   */
+  | { readonly kind: "columns"; readonly columns: ReadonlyArray<ReadonlyArray<PanelBlock>> }
 )
 
-/** An input of a panel view. Its `name` is the key its current value takes in the state the host POSTs back. */
+/**
+ * An input of a panel view. Its `name` is the key its current value takes in the state the host POSTs back.
+ * `labelHidden` (additive, `capabilities.panelHiddenLabels`; select, number, text, choice and radio): the label
+ * is read by a screen reader and not shown, for a field whose place says what it is (a list of rows of fields
+ * with no header strip above it; a radio group whose section heading names it).
+ */
 export type PanelField =
-  | { readonly kind: "select"; readonly name: string; readonly label: string; readonly value: string; readonly options: ReadonlyArray<{ readonly value: string; readonly label: string }> }
+  | {
+      readonly kind: "select"
+      readonly name: string
+      readonly label: string
+      readonly value: string
+      readonly options: ReadonlyArray<{ readonly value: string; readonly label: string }>
+      readonly labelHidden?: boolean
+      /** Additive (`capabilities.panelWidthHints`): the field's width, "sm", "md" or "lg", so fields line up. */
+      readonly width?: "sm" | "md" | "lg"
+    }
   | {
       readonly kind: "number"
       readonly name: string
@@ -8031,15 +8314,53 @@ export type PanelField =
       readonly step?: number
       readonly suffix?: string
       readonly placeholder?: string
+      readonly labelHidden?: boolean
     }
-  | { readonly kind: "text"; readonly name: string; readonly label: string; readonly value: string; readonly placeholder?: string }
-  | { readonly kind: "checkbox"; readonly name: string; readonly label: string; readonly value: boolean; readonly note?: string }
+  | {
+      readonly kind: "text"
+      readonly name: string
+      readonly label: string
+      readonly value: string
+      readonly placeholder?: string
+      readonly labelHidden?: boolean
+      /** Additive (`capabilities.panelWideFields`): the field takes most of its line (a name beside a short number). */
+      readonly wide?: boolean
+      /** Additive (`capabilities.panelWidthHints`): the field's width, "sm", "md" or "lg" (`wide` wins). */
+      readonly width?: "sm" | "md" | "lg"
+    }
+  | {
+      /**
+       * Additive (`capabilities.panelChoices`): buttons side by side, the one whose `value` is chosen pressed
+       * (drawn bold and filled; a screen reader hears it pressed). Pressing another sends a change, as any
+       * field's change is sent. Its `label` names the group.
+       */
+      readonly kind: "choice"
+      readonly name: string
+      readonly label: string
+      readonly value: string
+      readonly options: ReadonlyArray<{ readonly value: string; readonly label: string }>
+      readonly labelHidden?: boolean
+    }
+  | {
+      readonly kind: "checkbox"
+      readonly name: string
+      readonly label: string
+      readonly value: boolean
+      readonly note?: string
+      /**
+       * Additive (`capabilities.panelBoxedCheckboxes`): drawn inside a bordered box, its label bold and its
+       * `note` under it as the explanation.
+       */
+      readonly boxed?: boolean
+    }
   | {
       readonly kind: "radio"
       readonly name: string
       readonly label: string
       readonly value: string
-      readonly options: ReadonlyArray<{ readonly value: string; readonly label: string; readonly note?: string }>
+      /** `chip` (additive, `capabilities.panelOptionChips`): a chip beside the option's label ("The default"). */
+      readonly options: ReadonlyArray<{ readonly value: string; readonly label: string; readonly note?: string; readonly chip?: PanelChip }>
+      readonly labelHidden?: boolean
     }
   | {
       /**
@@ -8061,6 +8382,15 @@ export type PanelField =
       readonly maxBytes: number
       /** A short line under the field. */
       readonly note?: string
+      /**
+       * Additive (`capabilities.panelFileNames`): the state key the picked file's name goes under, sent beside
+       * its text (null while no file is picked), e.g. "catalog-2026-12-05.csv". The host sends no name where
+       * this key is the field's own name or another field's name, so a name never overwrites a field's value.
+       * A key of the view's state of that name is the name's own (the name the plugin last recorded, handed
+       * back), and the picked file's name, or null, replaces it. The name is what the admin's computer called
+       * the file: input a person typed, to show or record as words, never to use as a path.
+       */
+      readonly nameField?: string
     }
 
 /** The file field of `PanelField`. */

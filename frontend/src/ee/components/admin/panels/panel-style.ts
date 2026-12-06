@@ -1,4 +1,6 @@
-import type { PanelLang, PanelTone } from "@/ee/lib/admin-panels-types"
+// tailwind-merge itself, not the app's `cn` (whose module loads the toaster): this module is read where no page is drawn too.
+import { twMerge } from "tailwind-merge"
+import type { PanelButton, PanelLang, PanelRowOpen, PanelTone } from "@/ee/lib/admin-panels-types"
 
 /**
  * The look plugin admin panels share: a light grey page, white bordered
@@ -40,6 +42,55 @@ export const TONE_ROW: Readonly<Record<PanelTone, string>> = {
   muted: "bg-[#F7F8FA] dark:bg-zinc-900",
 }
 
+/** A toned chip (a status beside a title): its background and text. */
+export const TONE_CHIP: Readonly<Record<PanelTone, string>> = {
+  ok: "bg-[#E6F4EA] text-[#1C5E2F] dark:bg-emerald-950/50 dark:text-emerald-300",
+  loss: "bg-[#FDECEC] text-[#B42318] dark:bg-red-950/50 dark:text-red-300",
+  warn: "bg-[#FFF1DB] text-[#7A4300] dark:bg-amber-950/50 dark:text-amber-300",
+  info: "bg-[#E8EEFB] text-[#1A44A3] dark:bg-blue-950/50 dark:text-blue-300",
+  muted: "bg-[#EEF0F3] text-[#2B303A] dark:bg-zinc-800 dark:text-zinc-200",
+}
+
+/** A chip's shape (its colours are `TONE_CHIP`'s). */
+/** A chip: never broken across lines, wherever it is drawn (a narrow cell, a line's end). */
+export const CHIP = "inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-[13px] leading-normal"
+
+export type PanelWidth = "sm" | "md" | "lg"
+const WIDTHS: ReadonlySet<string> = new Set(["sm", "md", "lg"])
+/** A width a panel names (`width`, a column's), else undefined. */
+export const widthOf = (value: unknown): PanelWidth | undefined => (typeof value === "string" && WIDTHS.has(value) ? (value as PanelWidth) : undefined)
+/** A select's or a text field's width (`width`), at most its line. */
+export const FIELD_WIDTH: Readonly<Record<PanelWidth, string>> = { sm: "w-32 max-w-full", md: "w-56 max-w-full", lg: "w-80 max-w-full" }
+/** A table column's least width (`columnWidths`). */
+export const COLUMN_MIN_WIDTH: Readonly<Record<PanelWidth, string>> = { sm: "min-w-32", md: "min-w-48", lg: "min-w-64" }
+/** Words of a line that are a label (`width: "label"`): one fixed width, so the fields after them line up line under line. */
+export const LINE_LABEL_WIDTH = "w-40 shrink-0"
+
+/** A button's look by its style; "link" reads as an underlined link (still a button). */
+export const BUTTON_STYLE: Readonly<Record<NonNullable<PanelButton["style"]>, string>> = {
+  primary: "border border-transparent bg-[#1F4FB8] px-6 font-medium text-white hover:bg-[#163C8C] dark:bg-blue-600 dark:hover:bg-blue-500",
+  secondary: "border border-[#1F4FB8] bg-white px-4 text-[#1F4FB8] hover:bg-[#F5F8FF] dark:border-blue-400 dark:bg-transparent dark:text-blue-300",
+  dashed: "border border-dashed border-[#8A909C] bg-white px-4 text-[#16181D] hover:bg-[#F7F8FA] dark:bg-transparent dark:text-zinc-100",
+  link: "border border-transparent bg-transparent px-2 text-[#1F4FB8] underline underline-offset-4 hover:text-[#163C8C] dark:text-blue-300",
+}
+
+/** A button style the host knows, else "secondary" (as an older host draws one it does not know). */
+export function buttonStyleOf(style: unknown): NonNullable<PanelButton["style"]> {
+  return typeof style === "string" && Object.hasOwn(BUTTON_STYLE, style) ? (style as NonNullable<PanelButton["style"]>) : "secondary"
+}
+
+/** How a row's open is drawn by its `style`: an underlined link, an outlined button or a filled one. */
+const OPEN_STYLE: Readonly<Record<NonNullable<PanelRowOpen["style"]>, string>> = {
+  link: BUTTON_STYLE.link,
+  secondary: twMerge(BUTTON_STYLE.secondary, "rounded-lg"),
+  primary: twMerge(BUTTON_STYLE.primary, "rounded-lg px-4"),
+}
+
+/** A row open's look by a style the host knows (its own key, never one an object inherits), else null: blue words as before. */
+export function openStyleOf(style: unknown): string | null {
+  return typeof style === "string" && Object.hasOwn(OPEN_STYLE, style) ? OPEN_STYLE[style as keyof typeof OPEN_STYLE] : null
+}
+
 export const MUTED_TEXT = "text-[#4E5563] dark:text-zinc-400"
 export const SECTION_SURFACE = "rounded-xl border border-[#DDE1E7] bg-white dark:border-zinc-800 dark:bg-zinc-900"
 export const FOCUS_RING = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1F4FB8] focus-visible:ring-offset-2 dark:focus-visible:ring-blue-400 dark:focus-visible:ring-offset-zinc-950"
@@ -59,6 +110,10 @@ export interface PanelChrome {
   readonly rowAction: string
   /** After an external link's label, for a screen reader. */
   readonly newTab: string
+  /** The name of a row of links to parts of the page, where the panel gives it none. */
+  readonly jumpTo: string
+  /** Read after a cell or a card the panel marks `selected`, which the eye sees by its frame. */
+  readonly selected: string
   readonly fileChosen: (fileName: string, size: string) => string
   readonly fileTooBig: (max: string) => string
   readonly fileWrongType: (accept: string) => string
@@ -85,6 +140,8 @@ export const PANEL_CHROME: Readonly<Record<PanelLang, PanelChrome>> = {
     notFound: "There is no such panel on this server.",
     rowAction: "Action",
     newTab: "(opens in a new tab)",
+    jumpTo: "Jump to",
+    selected: "(selected)",
     fileChosen: (fileName, size) => `Picked: ${fileName} (${size}). It is sent with the next button you press.`,
     fileTooBig: (max) => `This file is larger than ${max}, so it was not read.`,
     fileWrongType: (accept) => `This field takes only ${accept}, so this file was not read.`,
@@ -103,6 +160,8 @@ export const PANEL_CHROME: Readonly<Record<PanelLang, PanelChrome>> = {
     notFound: "אין לוח כזה בשרת הזה.",
     rowAction: "פעולה",
     newTab: "(נפתח בלשונית חדשה)",
+    jumpTo: "קפיצה אל",
+    selected: "(נבחר)",
     fileChosen: (fileName, size) => `נבחר: ${fileName} (${size}). הוא יישלח עם הכפתור הבא שנלחץ.`,
     fileTooBig: (max) => `הקובץ גדול מ-${max}, ולכן הוא לא נקרא.`,
     fileWrongType: (accept) => `השדה הזה מקבל רק ${accept}, ולכן הקובץ לא נקרא.`,

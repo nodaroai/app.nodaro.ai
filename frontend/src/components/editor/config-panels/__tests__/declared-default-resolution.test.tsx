@@ -2,7 +2,8 @@
  * A model whose unset size is not its first listed one (MiniMax H3 Image and
  * Seedream 5.5 render 2K, their first listed size is 1K) shows and writes that size on every editor
  * surface: the config panel's fail-safe, the run strip and its snap, and a
- * published app's reset. No other image model's shown default moves.
+ * published app's reset. No other image model's shown default moves, a model
+ * that declares the size it lists first included.
  */
 import { describe, it, expect, vi } from "vitest"
 import { render } from "@testing-library/react"
@@ -29,12 +30,18 @@ const DECLARING = [...MINIMAX, ...SEEDREAM_5_5, ...KLING_IMAGE_4]
 // so a client reads it from the catalog, not from the order of the sizes.
 // Nothing an editor surface shows for it moves.
 const FLUX_3_KLEIN = ["flux-3-klein", "flux-3-klein-i2i"]
+// Nano Banana 2 and 2.1 and GPT Image 2 and 2.5 declare the 1K their runs are
+// sent at when they name no size, also their first listed size: nothing an
+// editor surface shows for them moves either.
+const NANO_BANANA_2 = ["nano-banana-2", "nano-banana-2-1"]
+const GPT_IMAGE_2 = ["gpt-image-2", "gpt-image-2-i2i", "gpt-image-2-5-flare", "gpt-image-2-5-flare-i2i", "gpt-image-2-5-sunburst", "gpt-image-2-5-sunburst-i2i"]
+const ONE_K_FIRST = [...FLUX_3_KLEIN, ...NANO_BANANA_2, ...GPT_IMAGE_2]
 
 describe("the declared default size", () => {
-  it("is declared by MiniMax H3 Image's, Seedream 5.5's, FLUX 3 Klein's and Kling Image 4.0's two ids each and by video models only", () => {
+  it("is declared by MiniMax H3 Image's, Seedream 5.5's and Kling Image 4.0's two ids each, at 1K by FLUX 3 Klein, Nano Banana 2 and 2.1 and GPT Image 2 and 2.5, and by video models only", () => {
     const declaring = Object.values(MODEL_CATALOG).filter((m) => m.defaultResolution).map((m) => m.id).sort()
-    expect(declaring).toEqual(["flux-3-klein", "flux-3-klein-i2i", "gemini-omni-flash-1-2", "kling-image-4", "kling-image-4-i2i", "ltx-2.5-fast", "ltx-2.5-pro", "magi-2", "minimax-h3-image", "minimax-h3-image-i2i", "nodaro-video-upscale", "pixverse-v6-max", "seedream-5-5", "seedream-5-5-i2i", "topaz-rhea", "wan-animate-move", "wan-animate-replace"])
-    for (const id of FLUX_3_KLEIN) {
+    expect(declaring).toEqual([...ONE_K_FIRST, ...DECLARING, "gemini-omni-flash-1-2", "ltx-2.5-fast", "ltx-2.5-pro", "magi-2", "nodaro-video-upscale", "pixverse-v6-max", "topaz-rhea", "wan-animate-move", "wan-animate-replace"].sort())
+    for (const id of ONE_K_FIRST) {
       expect(MODEL_CATALOG[id]!.defaultResolution, id).toBe("1K")
       expect(MODEL_CATALOG[id]!.resolutions?.[0], id).toBe("1K")
     }
@@ -64,18 +71,18 @@ describe("the declared default size", () => {
     expect(MODEL_CATALOG["nodaro-video-upscale"]!.defaultResolution).toBe("1080p")
   })
 
-  it("is 2K on MiniMax H3 Image, Seedream 5.5 and Kling Image 4.0, 1K on FLUX 3 Klein, and nothing on every other image model with a size menu", () => {
+  it("is 2K on MiniMax H3 Image, Seedream 5.5 and Kling Image 4.0, 1K on FLUX 3 Klein, Nano Banana 2 and 2.1 and GPT Image 2 and 2.5, and nothing on every other image model with a size menu", () => {
     for (const id of DECLARING) {
       expect(declaredDefaultResolution(id), id).toBe("2K")
       expect(defaultResolutionFor(id), id).toBe("2K")
     }
-    for (const id of FLUX_3_KLEIN) {
+    for (const id of ONE_K_FIRST) {
       expect(declaredDefaultResolution(id), id).toBe("1K")
       expect(defaultResolutionFor(id), id).toBe("1K")
       // The first size its menu lists, so the size a panel shows is unchanged.
       expect(IMAGE_RESOLUTION_OPTIONS[id]?.[0]?.value, id).toBe("1K")
     }
-    for (const id of Object.keys(IMAGE_RESOLUTION_OPTIONS).filter((id) => !DECLARING.includes(id) && !FLUX_3_KLEIN.includes(id))) {
+    for (const id of Object.keys(IMAGE_RESOLUTION_OPTIONS).filter((id) => !DECLARING.includes(id) && !ONE_K_FIRST.includes(id))) {
       expect(declaredDefaultResolution(id), id).toBeUndefined()
     }
   })

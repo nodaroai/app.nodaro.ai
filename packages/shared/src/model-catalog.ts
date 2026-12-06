@@ -519,7 +519,10 @@ export interface ModelCatalogEntryFields {
   resolutionsByAspectRatio?: Readonly<Record<string, readonly string[]>>
   /** The resolution a caller who names none lands on when it is not the
    *  cheapest entry (see `defaultResolutionFor`). `GET /v1/models` and MCP
-   *  `list_models` serve it as declared, on the models that declare it. */
+   *  `list_models` serve it as declared, on the models that declare it. A
+   *  model may declare it even where it is the first entry: the pricing page
+   *  then states that size for the price of a request that names none (its
+   *  bare id), so declare it only where the run it starts is sent at that size. */
   defaultResolution?: string
   /**
    * What this model actually RENDERS for a resolution outside `resolutions`.
@@ -1027,6 +1030,8 @@ const IMAGE_MODELS: Record<string, ModelCatalogEntry> = {
     features: ["reference-image", "google-search"],
     aspectRatios: NANO_BANANA_RATIOS,
     resolutions: ["1K", "2K", "4K"],
+    // A run that names no size is sent at 1K (its provider config's `resolution: "1K"`), at the bare id's price.
+    defaultResolution: "1K",
     pricing: [
       { identifier: "nano-banana-2", credits: 20, note: "1K default" },
       { identifier: "nano-banana-2:2K", credits: 50, note: "2K" },
@@ -1048,6 +1053,8 @@ const IMAGE_MODELS: Record<string, ModelCatalogEntry> = {
     features: ["reference-image"],
     aspectRatios: NANO_BANANA_2_1_RATIOS,
     resolutions: ["1K", "2K", "4K"],
+    // A run that names no size is sent at 1K (its provider config's `resolution: "1K"`), at the bare id's price.
+    defaultResolution: "1K",
     pricing: [
       { identifier: "nano-banana-2-1", credits: 10, note: "1K default" },
       { identifier: "nano-banana-2-1:2K", credits: 20, note: "2K" },
@@ -1436,6 +1443,8 @@ const IMAGE_MODELS: Record<string, ModelCatalogEntry> = {
     features: ["reference-image"],
     aspectRatios: GPT_IMAGE_2_RATIOS,
     resolutions: ["1K", "2K", "4K"],
+    // A run that names no size is sent at 1K (its provider config's `resolution: "1K"`), at the bare id's price.
+    defaultResolution: "1K",
     pricing: [
       { identifier: "gpt-image-2", credits: 15, note: "1K default" },
       { identifier: "gpt-image-2:2K", credits: 25, note: "2K" },
@@ -1458,6 +1467,8 @@ const IMAGE_MODELS: Record<string, ModelCatalogEntry> = {
     features: ["reference-image"],
     aspectRatios: GPT_IMAGE_2_RATIOS,
     resolutions: ["1K", "2K", "4K"],
+    // A run that names no size is sent at 1K (its provider config's `resolution: "1K"`), at the bare id's price.
+    defaultResolution: "1K",
     pricing: [
       { identifier: "gpt-image-2-i2i", credits: 15, note: "1K default" },
       { identifier: "gpt-image-2-i2i:2K", credits: 25, note: "2K" },
@@ -1478,6 +1489,8 @@ const IMAGE_MODELS: Record<string, ModelCatalogEntry> = {
     features: ["reference-image"],
     aspectRatios: GPT_IMAGE_2_5_RATIOS,
     resolutions: ["1K", "2K", "4K"],
+    // A run that names no size is sent at 1K (its provider config's `resolution: "1K"`), at the bare id's price.
+    defaultResolution: "1K",
     resolutionsByAspectRatio: GPT_IMAGE_2_5_RESOLUTIONS_BY_RATIO,
     backgrounds: GPT_IMAGE_BACKGROUNDS,
     transparentResolution: "1K",
@@ -1507,6 +1520,8 @@ const IMAGE_MODELS: Record<string, ModelCatalogEntry> = {
     features: ["reference-image"],
     aspectRatios: GPT_IMAGE_2_5_RATIOS,
     resolutions: ["1K", "2K", "4K"],
+    // A run that names no size is sent at 1K (its provider config's `resolution: "1K"`), at the bare id's price.
+    defaultResolution: "1K",
     resolutionsByAspectRatio: GPT_IMAGE_2_5_RESOLUTIONS_BY_RATIO,
     backgrounds: GPT_IMAGE_BACKGROUNDS,
     transparentResolution: "1K",
@@ -1536,6 +1551,8 @@ const IMAGE_MODELS: Record<string, ModelCatalogEntry> = {
     features: ["reference-image"],
     aspectRatios: GPT_IMAGE_2_5_RATIOS,
     resolutions: ["1K", "2K", "4K"],
+    // A run that names no size is sent at 1K (its provider config's `resolution: "1K"`), at the bare id's price.
+    defaultResolution: "1K",
     resolutionsByAspectRatio: GPT_IMAGE_2_5_RESOLUTIONS_BY_RATIO,
     backgrounds: GPT_IMAGE_BACKGROUNDS,
     transparentResolution: "1K",
@@ -1565,6 +1582,8 @@ const IMAGE_MODELS: Record<string, ModelCatalogEntry> = {
     features: ["reference-image"],
     aspectRatios: GPT_IMAGE_2_5_RATIOS,
     resolutions: ["1K", "2K", "4K"],
+    // A run that names no size is sent at 1K (its provider config's `resolution: "1K"`), at the bare id's price.
+    defaultResolution: "1K",
     resolutionsByAspectRatio: GPT_IMAGE_2_5_RESOLUTIONS_BY_RATIO,
     backgrounds: GPT_IMAGE_BACKGROUNDS,
     transparentResolution: "1K",
