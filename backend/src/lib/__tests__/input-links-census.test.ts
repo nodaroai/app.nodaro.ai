@@ -120,6 +120,10 @@ const SUBTREES: Readonly<Record<string, string>> = {
   "routes/projects.ts settings": EXEMPT_BODY,
   "routes/api-tokens.ts inputs.*": EXEMPT_BODY,
   "ee/routes/credits.ts edges[].data": EXEMPT_BODY,
+  // An editor tab's answer to its agent (the replies route is exempt): passed to that agent as data.
+  "ee/routes/editor-agent.ts result": EXEMPT_BODY,
+  "ee/routes/editor-agent.ts error.details": EXEMPT_BODY,
+  "ee/routes/editor-agent.ts details": EXEMPT_BODY,
   "ee/routes/credits.ts nodes[].data": EXEMPT_BODY,
   "routes/published-apps.ts allowedValues[]": EXEMPT_BODY,
   "routes/published-apps.ts defaultValue": EXEMPT_BODY,

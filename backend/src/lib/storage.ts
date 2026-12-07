@@ -707,12 +707,19 @@ export function isPreconditionFailed(err: unknown): boolean {
   return (err as { $metadata?: { httpStatusCode?: number } } | null)?.$metadata?.httpStatusCode === 412
 }
 
+/** How a buffer upload is served: by default year-long and immutable, as every stored result. */
+export interface BufferUploadOptions {
+  /** The object's own `Cache-Control`, for a file that must not be kept by browsers or the CDN (short-lived files). */
+  readonly cacheControl?: string
+}
+
 export async function uploadBufferToR2(
   buffer: Buffer,
   key: string,
   contentType: string,
   trackUserId?: string,
   conditional?: ConditionalWrite,
+  options: BufferUploadOptions = {},
 ): Promise<string> {
   refuseEvidenceKey(key)
   await s3.send(
@@ -721,7 +728,7 @@ export async function uploadBufferToR2(
       Key: key,
       Body: buffer,
       ContentType: contentType,
-      CacheControl: R2_CACHE_CONTROL,
+      CacheControl: options.cacheControl ?? R2_CACHE_CONTROL,
       ...(conditional?.ifMatch !== undefined ? { IfMatch: conditional.ifMatch } : {}),
       ...(conditional?.ifNoneMatch !== undefined ? { IfNoneMatch: conditional.ifNoneMatch } : {}),
       ...(conditional?.metadata !== undefined ? { Metadata: conditional.metadata } : {}),

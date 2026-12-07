@@ -9,6 +9,7 @@ vi.mock("@/lib/config.js", async (importOriginal) => {
 })
 
 import { mcpInject } from "@/lib/mcp/internal-request.js"
+import { MCP_AUTH_KIND_HEADER, mcpCallerAuthKindOf } from "@/lib/mcp-caller-auth.js"
 import type { McpSession } from "@/lib/mcp/session.js"
 import { mcpLaneAddresses } from "@/lib/mcp-lane-addresses.js"
 
@@ -68,6 +69,18 @@ describe("mcpInject", () => {
     expect(headers["x-internal-orchestrator-secret"]).toBe("test-secret")
     expect(headers["x-nodaro-workspace"]).toBe(WS)
     expect(headers["x-route-own"]).toBe("kept")
+  })
+
+  it("names the credential the MCP session was opened with on every request, and a route cannot set its own", async () => {
+    for (const kind of ["app_token", "api_token", "jwt", "billing_key"] as const) {
+      const r = recorder()
+      await mcpInject(r.fastify, { ...session(undefined), callerAuthKind: kind }, { method: "GET", url: "/v1/thing", headers: { [MCP_AUTH_KIND_HEADER]: "app_token" } })
+      expect((r.calls[0].headers as Record<string, string>)[MCP_AUTH_KIND_HEADER], kind).toBe(kind)
+    }
+    // A session that never learned its credential names none this server takes, whatever the route passes.
+    const r = recorder()
+    await mcpInject(r.fastify, session(undefined), { method: "GET", url: "/v1/thing", headers: { [MCP_AUTH_KIND_HEADER]: "app_token" } })
+    expect((r.calls[0].headers as Record<string, string>)[MCP_AUTH_KIND_HEADER]).toBe("unknown")
   })
 
   it("drops the keys the server keeps its own measurements under from an object body, and nothing else", async () => {
@@ -197,5 +210,20 @@ describe("mcpInject sends an object body as JSON", () => {
     } finally {
       await app.close()
     }
+  })
+})
+
+describe("mcpCallerAuthKindOf", () => {
+  const req = (authKind: string | undefined, value?: string) => ({ authKind, headers: value === undefined ? {} : { [MCP_AUTH_KIND_HEADER]: value } }) as never
+  it("reads the credential only off the internal hop, and only a kind this server knows", () => {
+    expect(mcpCallerAuthKindOf(req("internal", "app_token"))).toBe("app_token")
+    expect(mcpCallerAuthKindOf(req("internal", "api_token"))).toBe("api_token")
+    expect(mcpCallerAuthKindOf(req("internal", "jwt"))).toBe("jwt")
+    expect(mcpCallerAuthKindOf(req("internal", "unknown"))).toBeNull()
+    expect(mcpCallerAuthKindOf(req("internal", "internal"))).toBeNull()
+    expect(mcpCallerAuthKindOf(req("internal"))).toBeNull()
+    // Anyone else who sends the header is not believed.
+    expect(mcpCallerAuthKindOf(req("jwt", "app_token"))).toBeNull()
+    expect(mcpCallerAuthKindOf(req("api_token", "app_token"))).toBeNull()
   })
 })

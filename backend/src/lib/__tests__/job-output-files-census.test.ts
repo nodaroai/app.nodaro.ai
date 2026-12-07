@@ -127,6 +127,8 @@ const OUTSIDE_A_JOB_FAMILY: Readonly<Record<string, string>> = {
   "ee/lib/trend-radar/stills.ts :: stillKey(post)":
     `${NOT_A_JOB} (a Trend Radar post's still, \`trend-radar/stills/<hash of the post link>.jpg\`, kept for the admin review page because the platform's own still link expires: the radar owns it, never a job; one copy per post, reused by every later read)`,
   "lib/character-lora.ts :: key": `${NOT_A_JOB} (a character's LoRA training zip)`,
+  "ee/lib/editor-agent/frames-store.ts :: key":
+    `${NOT_A_JOB} (a frame an agent asked of the person's open editor tab, \`editor-frames-tmp/<sessionId>/<commandId>/<name>-<nonce>.jpg\`: made for an editor session, never a job; the daily sweep of that folder removes it after a day)`,
   "lib/large-upload-storage.ts :: key": `${UPLOAD} (the large-upload lane's multipart object, \`uploads/<kind>s/<uuid>.<ext>\`)`,
   "lib/media-import.ts :: r2Key": UPLOAD,
   "lib/media-import.ts :: thumbKey": UPLOAD,

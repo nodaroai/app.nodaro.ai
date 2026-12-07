@@ -307,6 +307,7 @@ const LANES: Readonly<Record<string, Lane>> = {
   "ee/routes/admin-locations.ts": none("an administrator's curated location image, not a person's import"),
   "ee/routes/admin-tutorials.ts": none("an administrator's tutorial thumbnail and video links, stored and shown as given"),
   "ee/routes/freecut-export.ts": none("names the rendered scene files in an export document; nothing fetches them here"),
+  "ee/routes/editor-agent-internal.ts": none("an add_media command names the caller's own stored asset, which the MCP tool resolved by its id; it is relayed to the person's editor tab, which adds it by that id, and nothing fetches it here"),
   "routes/content-rights.ts": none("records a rights confirmation for a link; the gate reads it at the import"),
   "routes/developer-apps.ts": NOT_MEDIA,
   "routes/library.ts": none("records a library row for a URL it does not own as given; nothing fetches it (key-ownership judges own files)"),

@@ -25,7 +25,15 @@ export const VIDEO_ANALYSIS_TMP_PREFIX = "video-analysis-tmp"
  * copy or the reaper misses these orphans on a double-stall / crash.
  */
 export const EDIT_PLAN_TMP_PREFIX = "edit-plan-tmp"
+/**
+ * R2 prefix under which an editor agent session keeps the frames an agent
+ * asked of the person's editor tab (`ee/lib/editor-agent/frames-store.ts`),
+ * keyed `<prefix>/<sessionId>/<commandId>/…`. Referenced by nothing in the
+ * database; kept a day, then reaped by `sweepEditorFramesTmp`.
+ */
+export { EDITOR_FRAMES_TMP_PREFIX }
 import { updateStorageUsage } from "../../utils/file-validation.js"
+import { EDITOR_FRAMES_TMP_PREFIX } from "../lib/editor-agent/keys.js"
 import { relayOwnedKeys, deletableKeys } from "../../lib/asset-delete.js"
 import { isOwnedObjectKey } from "../../lib/job-policy-outputs.js"
 import { reapRecordedObjects, refundClaimedRecordedObjects, serverOutputOf } from "../../lib/job-server-output.js"
@@ -1605,6 +1613,16 @@ export async function sweepVideoAnalysisTmp(maxAgeHours = 24): Promise<VaTmpSwee
  */
 export async function sweepEditPlanTmp(maxAgeHours = 24): Promise<VaTmpSweepResult> {
   return sweepTmpPrefix(EDIT_PLAN_TMP_PREFIX, maxAgeHours)
+}
+
+/**
+ * Reap the frames editor agent sessions stored under `editor-frames-tmp/`
+ * once they are a day old. Same mechanism and prefix guard as
+ * sweepVideoAnalysisTmp: nothing in the database names these frames, and an
+ * agent reads them within the call that asked for them.
+ */
+export async function sweepEditorFramesTmp(maxAgeHours = 24): Promise<VaTmpSweepResult> {
+  return sweepTmpPrefix(EDITOR_FRAMES_TMP_PREFIX, maxAgeHours)
 }
 
 /**

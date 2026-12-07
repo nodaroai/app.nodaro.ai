@@ -9872,6 +9872,202 @@ the rate-limit envelope (too many requests this minute; retry after
 | 500 | `version_unreadable` | A version's stored content is missing or does not match what was cut, or rebuilding it passed the time or memory limit. A version stored against an unreadable version is unreadable too; other versions are unaffected. |
 | 503 | `not_available` | Video-editor projects are not available on this deployment. |
 
+## 18c. Editor agent sessions (Cloud edition)
+
+> **Cloud edition only.** An agent connected over MCP can work in the
+> video-editor tab a person has open: read its timeline, apply edits, undo
+> its own, add media and look at frames. On Community and Business the routes
+> are not registered (`404`). Nothing in the editor or the MCP tools uses them
+> yet; they are documented here for when that lands.
+
+A session joins one agent to one editor tab:
+
+1. The agent opens a session and gets a **link** to the editor, valid one
+   hour and usable once. The person opens it in the browser where they are
+   signed in.
+2. The editor's Edit with AI panel **pairs** with the link. Only the account
+   the session was opened for can pair (`403 wrong_account`); a link that was
+   used or has expired answers `410 link_used_or_expired`. Pairing hands the
+   panel two secrets: a **panel secret**, which every later call of that page
+   carries in the `X-Editor-Panel` header (so a second tab that knows only the
+   session id cannot join: `403 not_this_panel`), and a **rejoin token**,
+   which the tab keeps for itself.
+3. The panel holds an event stream the agent's commands come down, answers
+   the stream's pings with heartbeats (below), and posts each answer back. A
+   call of the agent waits at most 45 seconds for the tab.
+
+**Staying connected: pings and heartbeats.** The tab counts as connected
+while its stream is live. The server pings the stream as soon as it opens and
+every 10 seconds after (`editor_ping { streamId, seq }`, `seq` counting from
+1); a stream is named live when it opens and, for 30 seconds, by each
+heartbeat that names it. The panel:
+
+- answers each ping (and each command) with
+  `POST /v1/editor-agent/sessions/:sid/heartbeat { projectId, streamId }`,
+  sent from the callback that reads the stream (a browser slows a background
+  tab's timers, but keeps reading a stream it holds), with one heartbeat in
+  flight at a time and at most one every 8 seconds;
+- keeps a 10-second timer of its own as a backstop;
+- aborts and reopens the stream when no ping has come for 25 seconds.
+
+A heartbeat names a stream live again only while that stream is still the
+session's newest: one from a stream that has closed, or been replaced, keeps
+the session but names nothing live.
+
+**A reloaded tab rejoins its session.** The reloaded page has lost its panel
+secret; it sends the rejoin token to `POST /v1/editor-agent/sessions/:sid/rejoin`
+and gets a new panel secret and a new rejoin token. The old ones stop working
+(a second tab holding the same token is refused `403 rejoin_refused`), and any
+stream the old page still held closes. Another account is answered as for a
+session that does not exist (`404 session_not_found`), whatever token it
+sends. A tab may rejoin within **3 minutes** of
+its last heartbeat; after that the session has ended (`tab_closed`). While the
+tab is away, an agent's call is refused at once with `409 tab_not_connected`,
+which says when the session ends unless the tab comes back. Store only the
+newest rejoin token, and keep it to the one tab (a page's session storage).
+
+A session lasts at most 24 hours. It ends when the person presses Disconnect
+or opens another project in the tab, when the agent closes it, when its link
+expires unused, or when the tab has been gone for 3 minutes (closed, or not
+back after a reload). An ended session is kept an hour so the agent can read
+why it ended, and can no longer be rejoined. Sessions live only in Redis (one
+instance, not a cluster: a session's steps change several of its keys in one
+script): if the store cannot be reached, every route refuses
+(`503 store_unavailable`) rather than going on without it. Ending a session never gives up the tab's
+edit claim on its project.
+
+The link points at the tools site's video editor. A deployment whose app is
+not on an `app.` host names that site in `TOOLS_SITE_URL` (see
+[Deployment](deployment.md)); without one, opening a session answers
+`503 not_available`.
+
+### The editor tab's routes
+
+Only the person's own signed-in session may call these: an API token, an
+OAuth app token or the internal lane is refused `403 forbidden`. Every route
+after pairing but rejoin needs the `X-Editor-Panel` header, and another
+account's session reads as `404 session_not_found`.
+
+| Method | Path | Body | Answer |
+|---|---|---|---|
+| `POST` | `/v1/editor-agent/pair` | `{ token, projectId: string \| null, editorReady: boolean }` | `{ sessionId, panelSecret, rejoinToken, clientName, agentName, grant: "read" \| "edit", expiresAt }` |
+| `POST` | `/v1/editor-agent/sessions/:sid/rejoin` | `{ rejoinToken, projectId: string \| null, editorReady: boolean }` (no `X-Editor-Panel`) | The same as pairing, with a new `panelSecret` and `rejoinToken`; or `403 rejoin_refused`, `404 session_not_found` (also another account's session), `409 project_mismatch` (no project open yet: rejoin once it is), `410 session_ended` with `{ reason, by }` |
+| `GET` | `/v1/editor-agent/sessions/:sid/stream` | — | Server-sent events, sent with `Cache-Control: no-store`: `editor_ping { streamId, seq }`, `editor_command { commandId, kind, args, budgetMs, streamId }` and `editor_session_ended { reason, by: "person" \| "agent" \| "system" }` |
+| `POST` | `/v1/editor-agent/sessions/:sid/heartbeat` | `{ projectId: string \| null, streamId?: string }` (`streamId`: the stream the pings name) | `{ state: "connected" \| "tab_away" }`, or `410 session_ended` with `{ reason, by }` |
+| `POST` | `/v1/editor-agent/sessions/:sid/replies` | `{ commandId, ok, result?, error?: { code, message, details? }, images?: { frames: string[], sheet?: string } }` (at most 4 MB) | `204`; `410 late_answer` when nobody waits for the answer any more; `413 answer_too_large` when the answer is over 2 MB (the agent is told the same) |
+| `POST` | `/v1/editor-agent/sessions/:sid/media` | `{ requestId, items: [{ assetId, ref, state, mediaId?, reason? }] }` | `204`, or `404 unknown_request` |
+| `POST` | `/v1/editor-agent/sessions/:sid/end` | `{ reason: "disconnect" \| "project_changed" }` | `204` (also for a session that already ended) |
+
+Only the newest stream of a session receives commands: when the panel opens
+a new one (after a network drop, say), the older stream closes. A tab whose
+open project changes from the one it paired with ends the session
+(`project_changed`, also when a rejoin names another project); a tab that had
+none open takes the first one it opens. A page never ends the session as it
+unloads: it cannot tell a reload from a close, and a closed tab ends by
+itself after 3 minutes.
+
+**Frames.** A `frames` command's answer carries the frames as base64 JPEGs,
+each at most 512 KB, at most 1280 pixels wide and 2048 tall, and a contact
+sheet when one was asked. Each must decode as a JPEG; the server stores a
+copy it encoded again itself (nothing but the picture is kept), asks the
+deployment's upload policy about that copy, and stores it for a day under
+`editor-frames-tmp/` (served with `Cache-Control: private, no-store`), then
+removes it; frames never count against the person's storage. Frames the
+server cannot take answer `422 frames_refused` (`403 upload_blocked` when the
+policy refuses them), and the agent is told the same.
+
+Limits: pairing 20 a minute per person; rejoining 20 a minute per session;
+heartbeats 30 a minute per session; answers 600 a minute per person. A limit
+per session counts each account apart, so another account's requests never use
+up the person's.
+
+### The agent's routes
+
+`/v1/editor-agent/internal/sessions/*` serve the MCP server's editor tools
+and answer only its own internal calls: any other caller gets `404`. The MCP
+tools are the way to use them, from an MCP client connected with Nodaro's
+sign-in (OAuth): a client connected with an API key is refused
+`403 personal_key_refused` on every one of them.
+
+| Method | Path | Body | Answer |
+|---|---|---|---|
+| `POST` | `/v1/editor-agent/internal/sessions` | `{ projectId?, clientName, agentName?, grant: "read" \| "edit" }` | `{ sessionId, link, expiresAt, sessionExpiresAt, projectId, grant }` |
+| `GET` | `/v1/editor-agent/internal/sessions/:sid` | — | The session: `{ sessionId, state: "waiting_for_tab" \| "connected" \| "tab_away" \| "ended", clientName, agentName, grant, projectId, editorReady, lastSeenAt, linkExpiresAt?, rejoinableUntil?, endedReason?, endedBy?, expiresAt, mediaAdds }` (`rejoinableUntil` while the tab is away: when the session ends unless it comes back) |
+| `POST` | `/v1/editor-agent/internal/sessions/:sid/close` | — | `{ closed: true, alreadyEnded }` |
+| `POST` | `/v1/editor-agent/internal/sessions/:sid/commands` | `{ kind, args }` | `{ result, batchId?, requestId? }` |
+
+Command kinds: `timeline { withOperations }`, `apply { label, agent, ops,
+expectRevision? }` (the server adds the `batchId` the edit is undone and
+found by), `undo { agent }`, `add_media { items: [{ assetId, url, name, mime }],
+place?, label, agent }` (the server adds the `requestId` the tab reports the
+import on; each `url` is an `https` file of the deployment's own storage), and
+`frames { seconds, width: 320 | 480 | 640, sheet }` (at most
+12 times; the answer adds `urls`, `sheetUrl`, `expiresAt` and the sheet, or
+the single frame, as `image: { mimeType, data }`). A `label` is shown to the
+person: printable characters only. Times are milliseconds since the epoch.
+
+Each item of a media request reads `requested` until the tab reports on it
+(`fetching`, `importing`, `added`, `placed` or `failed`); a request never
+sent (no tab connected) reads `failed`.
+
+**Frames budget.** An account may ask for 240 frames a clock hour (a contact
+sheet counts as one), for at most 120 MB of stored frames an hour; across the
+turn of an hour a burst can take up to twice that. A frames command is counted
+before the tab is asked, and given back only when no tab was connected to ask
+(`409 tab_not_connected`). Past the budget: `429 frames_budget_exhausted`, with
+`details.retryAt` (the next hour). Frames commands are also held to 10 a minute
+per account (`429 frames_rate_limited`).
+
+**When the outcome is not known.** A command the tab may have run without the
+agent hearing back (`504 tab_not_responding`, `503 outcome_unknown`, or a
+`413 answer_too_large` for an edit) carries `details.kind` and the ids it was
+sent with: `batchId` for `apply`, `requestId` for `add_media`, `agent`. Its
+`recovery` says what to look at before sending it again: the batch in the
+timeline's recent batches, the newest batch of that agent for an undo, the
+request in `mediaAdds`. Answers over 64 KB pass from the tab's server to the
+agent's through a key kept a short while; an answer over 2 MB is not passed on.
+
+### Errors
+
+Every refusal is `{ error: { code, message, recovery, details? } }`:
+`recovery` says what to do next.
+
+| Status | Code | Meaning |
+|---|---|---|
+| 400 | `validation_error` | A body that does not fit the route. |
+| 403 | `forbidden` | Not the person's own signed-in session (the tab's routes). |
+| 403 | `wrong_account` | The link was made for another account. |
+| 403 | `not_this_panel` | The `X-Editor-Panel` secret is missing or wrong. |
+| 403 | `rejoin_refused` | The rejoin token is not the session's newest: another tab rejoined it. |
+| 403 | `read_only_session` | An edit in a session opened without edit permission. |
+| 403 | `upload_blocked` | The deployment's upload policy refused the frames. |
+| 403 | `personal_key_refused` | The MCP client is connected with an API key: connect it with Nodaro's sign-in (OAuth). |
+| 404 | `session_not_found` | No such session of the caller's. |
+| 404 | `project_not_found` | No such project of the caller's. |
+| 404 | `unknown_request` | A media report for a request the server did not make. |
+| 404 | `asset_not_found` | The editor could not find a file it was asked to add. |
+| 409 | `not_paired_yet` | No tab has opened the link yet. |
+| 409 | `project_mismatch` | The tab has another project open than the one the session is for, or (on a rejoin) none yet. |
+| 409 | `tab_not_connected` | The tab is reloading, asleep, offline, closed, or in the background (bring it to the front); `details.rejoinableUntil` says when the session ends unless it comes back. Call again in a few seconds. |
+| 409 | `editor_too_old` | The editor in the tab cannot take agent commands yet: reload it. |
+| 409 | `revision_changed`, `media_still_importing`, `nothing_to_undo`, `not_newest` | The editor refused the command (see `recovery`). |
+| 410 | `session_ended` | The session ended; `details.reason` says why. |
+| 410 | `link_used_or_expired` | The link was used or has expired. |
+| 410 | `late_answer` | An answer arrived after its call gave up. |
+| 413 | `too_large` | A file too large to add this way. |
+| 413 | `answer_too_large` | The editor answered, but the answer is over 2 MB and was not passed on; `details.limitBytes`, and for an edit the ids to look for. |
+| 422 | `op_failed`, `out_of_range`, `unsupported_media`, `editor_error` | The editor could not do the command. |
+| 422 | `frames_refused` | The tab sent frames the server cannot take. |
+| 429 | `too_many_sessions` | Five sessions are open for the account: close one first. |
+| 429 | `frames_budget_exhausted` | The account's frames for this hour are used up; `details.retryAt` says when more can be asked. |
+| 429 | `frames_rate_limited` | Frames were asked for too often: wait a minute. |
+| 500 | `render_failed` | The editor could not render the frames. |
+| 503 | `not_available` | Editor sessions are not available on this deployment. |
+| 503 | `store_unavailable` | The session store cannot be reached right now. |
+| 503 | `frames_not_stored` | The frames could not be stored: try again. |
+| 503 | `outcome_unknown` | The server lost track of the command, so it is not known what the editor did; `details` carries its kind and ids. Look before sending it again. |
+| 504 | `tab_not_responding` | The tab did not answer in time; `details` carries the command's kind and ids. For an edit, look for its batch in the timeline before sending it again. |
+
 ## Voice, Voice Changer Pro & media endpoints
 
 Everything the voice stack exposes is plain REST under `/v1/` — the same

@@ -66,6 +66,10 @@ export type UploadLane =
   // the canonical JSON text the server re-wrote from a whole save or a patched
   // one, asked before it is stored, like /v1/upload-json.
   | "editor-project"
+  // Frames an agent asked of the person's open editor tab
+  // (ee/lib/editor-agent/frames-store.ts): JPEGs the tab rendered, each asked
+  // before it is stored briefly under editor-frames-tmp/.
+  | "editor-frame"
 
 export interface UploadCheckInput {
   readonly kind: UploadKind

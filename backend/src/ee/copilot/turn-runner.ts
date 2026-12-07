@@ -165,6 +165,8 @@ export async function runCopilotTurn(input: RunTurnInput): Promise<TurnOutcome> 
     fastify: input.fastify,
     projectScope: { projectId: input.projectId },
     firstParty: input.firstParty,
+    // The person's own sign-in: every Copilot route requires it.
+    callerAuthKind: "jwt",
   })
   const invoker = createMcpInvoker(server)
 

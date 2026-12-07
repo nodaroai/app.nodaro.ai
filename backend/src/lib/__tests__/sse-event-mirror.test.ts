@@ -39,6 +39,9 @@ const MEMBERS: Record<StreamEvent["type"], true> = {
   action_proposed: true,
   usage: true,
   field: true,
+  editor_command: true,
+  editor_session_ended: true,
+  editor_ping: true,
 }
 
 /** The same list, indexed by the CLIENT's union: a member missing there is a compile error too. */

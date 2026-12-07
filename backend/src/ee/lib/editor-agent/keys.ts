@@ -1,0 +1,154 @@
+/**
+ * Editor agent sessions (Cloud): an MCP client works in the person's own open
+ * video-editor tab. The tab's Edit with AI panel pairs with a session through
+ * a single-use link, holds a stream the commands come down, and posts its
+ * answers back. A reloaded tab rejoins its session with the rejoin token
+ * pairing handed it (a new one on every rejoin). Everything lives in Redis only, under this deployment's
+ * namespace; nothing here is a database row.
+ *
+ * The names, limits and ids every part of it shares.
+ */
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto"
+import { appBaseUrl } from "../../../lib/deployment-urls.js"
+
+/** An unused link lives this long. */
+export const LINK_TTL_S = 3_600
+/** The tab counts as connected this long after its stream attached or its last heartbeat naming that stream. */
+export const LIVE_TTL_S = 30
+/**
+ * How often the server pings the tab's stream (`editor_ping`). The panel
+ * answers a ping with a heartbeat from the stream's own read callback, which a
+ * browser does not slow down in a hidden tab the way it slows timers.
+ */
+export const PING_MS = 10_000
+/** The panel's own heartbeat timer, a backstop to the pings. */
+export const HEARTBEAT_MS = 10_000
+/**
+ * The rejoin grace window: a paired session whose tab sends nothing for this
+ * long reads as ended (`tab_closed`). Until then a reloaded tab can rejoin it;
+ * it covers a reload, the editor and the panel booting, and a hidden tab whose
+ * timers the browser slows to once a minute.
+ */
+export const AWAY_END_S = 180
+/** A session's absolute lifetime. */
+export const SESSION_MAX_S = 86_400
+/** How long an ended session is kept, so its reason can still be read. */
+export const ENDED_KEEP_S = 3_600
+/** How long a relayed command waits for its answer in the store (the call itself gives up sooner). */
+export const PENDING_TTL_S = 60
+/** Open sessions one account may hold. */
+export const MAX_OPEN_PER_USER = 5
+/** Media add requests a session keeps the states of (the oldest go first). */
+export const MAX_ADD_REQUESTS = 20
+/** Frames one call may ask for, and one answer may carry (the tools' own cap may be lower). */
+export const MAX_FRAMES = 12
+/**
+ * Frame images (frames and contact sheets) stored for one account in one clock
+ * hour. Asked for before a frames command is sent; at 512 KiB at most each,
+ * that is at most 120 MiB an hour. The window is a fixed clock hour, so a burst
+ * across the turn of an hour can take up to twice this.
+ */
+export const FRAME_BUDGET_PER_HOUR = 240
+/** The storage folder requested frames are kept in, for a day (swept by the 04:30 cron). */
+export const EDITOR_FRAMES_TMP_PREFIX = "editor-frames-tmp"
+/** An answer larger than this goes through the store under a short-lived key, and only a pointer is published. */
+export const INLINE_ANSWER_MAX_BYTES = 64 * 1024
+/** The largest answer passed on to an agent; a larger one is refused (`answer_too_large`). */
+export const MAX_ANSWER_BYTES = 2 * 1024 * 1024
+
+export const COMMAND_KINDS = ["timeline", "apply", "undo", "add_media", "frames"] as const
+export type CommandKind = (typeof COMMAND_KINDS)[number]
+
+/** What a session may do: read the editor, or read and edit it. */
+export type Grant = "read" | "edit"
+
+/** The kinds a read-only session may not send. */
+export const EDIT_KINDS: ReadonlySet<CommandKind> = new Set<CommandKind>(["apply", "undo", "add_media"])
+
+/** How long a relayed call of each kind waits for the tab, from the moment it is published. */
+export const COMMAND_BUDGET_MS: Readonly<Record<CommandKind, number>> = {
+  timeline: 15_000,
+  apply: 30_000,
+  undo: 15_000,
+  add_media: 25_000,
+  frames: 40_000,
+}
+/** No relayed call waits longer than this: MCP clients give up at about 60 s. */
+export const HARD_CAP_MS = 45_000
+
+export const SESSION_ID_PATTERN = /^eas_[0-9a-f]{32}$/
+/** A link token, a panel secret and a rejoin token: 32 random bytes in base64url. */
+export const SECRET_PATTERN = /^[A-Za-z0-9_-]{43}$/
+export const COMMAND_ID_PATTERN = /^cmd_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+export const ADD_REQUEST_ID_PATTERN = /^add_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+/**
+ * Every key and channel starts `editor-agent:<host of the app's address>:`:
+ * whether staging and production share a Redis is not known, and the prefix
+ * keeps them apart if they do.
+ */
+export function namespaceFor(appUrl: string): string {
+  return `editor-agent:${new URL(appUrl).host.toLowerCase()}:`
+}
+
+export function editorAgentNamespace(): string {
+  return namespaceFor(appBaseUrl())
+}
+
+export interface EditorAgentKeys {
+  /** Hash: the session (the link's, the panel secret's and the rejoin token's hashes among its fields). */
+  session(sessionId: string): string
+  /** String → session id: an unused link, by the SHA-256 of its token. */
+  pair(tokenHash: string): string
+  /** String → stream id: the tab's newest stream, while it is live. */
+  live(sessionId: string): string
+  /** String → JSON: a relayed command waiting for its answer. */
+  pending(sessionId: string, commandId: string): string
+  /** Hash: media add request id → its items' states. */
+  adds(sessionId: string): string
+  /** Set: an account's open sessions. */
+  user(userId: string): string
+  /** The prefix of every session key, for the one script that reads an account's sessions by id. */
+  sessionPrefix: string
+  /** String → count: frame images stored for an account in one clock hour (`hour`: hours since the epoch). */
+  frameBudget(userId: string, hour: number): string
+  /** String → JSON: an answer too large to publish, read once by the process waiting for it. */
+  answer(commandId: string): string
+  /** Channel: commands and control messages for a session's streams. */
+  commands(sessionId: string): string
+  /** Channel: answers for one process's waiting calls. */
+  replies(processId: string): string
+}
+
+export function keysFor(namespace: string): EditorAgentKeys {
+  return {
+    session: (sid) => `${namespace}s:${sid}`,
+    pair: (tokenHash) => `${namespace}pair:${tokenHash}`,
+    live: (sid) => `${namespace}live:${sid}`,
+    pending: (sid, cid) => `${namespace}pending:${sid}:${cid}`,
+    adds: (sid) => `${namespace}adds:${sid}`,
+    user: (userId) => `${namespace}user:${userId}`,
+    sessionPrefix: `${namespace}s:`,
+    frameBudget: (userId, hour) => `${namespace}frames:${userId}:${hour}`,
+    answer: (cid) => `${namespace}answer:${cid}`,
+    commands: (sid) => `${namespace}cmd:${sid}`,
+    replies: (processId) => `${namespace}reply:${processId}`,
+  }
+}
+
+export const newSessionId = (): string => `eas_${randomBytes(16).toString("hex")}`
+export const newCommandId = (): string => `cmd_${randomUUID()}`
+export const newBatchId = (): string => `b_${randomUUID()}`
+export const newAddRequestId = (): string => `add_${randomUUID()}`
+/** A link token, a panel secret or a rejoin token: 32 random bytes, base64url. Only its hash is ever stored. */
+export const newSecret = (): string => randomBytes(32).toString("base64url")
+
+export function sha256Hex(value: string): string {
+  return createHash("sha256").update(value).digest("hex")
+}
+
+/** Whether `secret` is the one `storedHash` was made from, compared in constant time. */
+export function sameSecret(secret: string, storedHash: string): boolean {
+  if (!secret || !/^[0-9a-f]{64}$/.test(storedHash)) return false
+  return timingSafeEqual(Buffer.from(sha256Hex(secret), "hex"), Buffer.from(storedHash, "hex"))
+}

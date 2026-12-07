@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
+import { mcpCallerAuthKindFor } from "../lib/mcp-caller-auth.js"
 import { buildMcpServer } from "../lib/mcp/server.js"
 import { mcpServerForRequest } from "../lib/mcp/tools-built-once.js"
 import { handleMcpRequest } from "../lib/mcp/fastify-adapter.js"
@@ -160,6 +161,8 @@ function mcpHandler(app: FastifyInstance, lane: McpLane) {
       userId: req.userId,
       scopes,
       clientName,
+      // How the client connected (an OAuth app, a personal key, …), named on every request its tools make.
+      callerAuthKind: mcpCallerAuthKindFor(req.authKind),
       fastify: app,
       // Which chat this call belongs to, so it lands in that conversation's flow.
       // Only an OAuth app's name says which client this is: a personal key's

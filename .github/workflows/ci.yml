@@ -997,8 +997,9 @@ jobs:
   # The ffmpeg memory ledger's real Lua scripts (and, in the same job, the
   # download-slot ledger's: download-slot-ledger.redis.test.ts, the admin
   # presence store's: presence-redis.redis.test.ts, the concurrency lanes'
-  # gate contract: lane-gate.redis.test.ts, and the lanes integration on real
-  # BullMQ queues: lanes.integration.redis.test.ts). Every other
+  # gate contract: lane-gate.redis.test.ts, the lanes integration on real
+  # BullMQ queues: lanes.integration.redis.test.ts, and the editor agent
+  # sessions' scripts and relay: sessions.redis.test.ts, relay.redis.test.ts). Every other
   # ledger test runs on a JS twin of them (fake-ledger-redis.ts), so a mistake in the scripts — a
   # string compared with a number, a wrong key — would ship green. This job runs
   # the same contract against a real Redis and FAILS (never skips) if it cannot
@@ -1056,7 +1057,7 @@ jobs:
         # The declaration check fails the job, but never hides the result.
         if: ${{ !cancelled() && steps.build-packages.outcome == 'success' }}
         working-directory: backend
-        run: npx vitest run src/providers/video/__tests__/ffmpeg-memory-ledger.redis.test.ts src/lib/__tests__/download-slot-ledger.redis.test.ts src/ee/lib/__tests__/presence-redis.redis.test.ts src/lib/concurrency-lanes/__tests__/lane-gate.redis.test.ts src/lib/concurrency-lanes/__tests__/lanes.integration.redis.test.ts src/ee/concurrency-lanes/__tests__/history-scripts.redis.test.ts src/ee/funnel/__tests__/step-store.redis.test.ts
+        run: npx vitest run src/providers/video/__tests__/ffmpeg-memory-ledger.redis.test.ts src/lib/__tests__/download-slot-ledger.redis.test.ts src/ee/lib/__tests__/presence-redis.redis.test.ts src/lib/concurrency-lanes/__tests__/lane-gate.redis.test.ts src/lib/concurrency-lanes/__tests__/lanes.integration.redis.test.ts src/ee/concurrency-lanes/__tests__/history-scripts.redis.test.ts src/ee/funnel/__tests__/step-store.redis.test.ts src/ee/lib/editor-agent/__tests__/sessions.redis.test.ts src/ee/lib/editor-agent/__tests__/relay.redis.test.ts
 
   # The real-media end-to-end suite (decided 2026-11-08): the real-ffmpeg and
   # face-model tests that cannot shrink without losing what they prove, listed

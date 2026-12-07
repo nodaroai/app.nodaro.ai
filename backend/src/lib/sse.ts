@@ -28,6 +28,14 @@ export type StreamEvent =
   // writing it (describe-to-picker's streamed answer). Provisional: the
   // stream's `done` carries the authoritative result.
   | { type: "field"; data: { field: string; value: string | string[] } }
+  // Editor agent sessions (ee/routes/editor-agent.ts): a command an agent sent
+  // for the editor tab to run, and the session's end, on the tab's own stream.
+  | { type: "editor_command"; data: { commandId: string; kind: string; args: Record<string, unknown>; budgetMs: number; streamId: string } }
+  | { type: "editor_session_ended"; data: { reason: string; by: "person" | "agent" | "system" } }
+  // The server's ping on that stream (every 10 s, the first at once): the tab
+  // answers it with a heartbeat naming `streamId`, from the stream's own read.
+  // An event, not a comment: the client drops comments.
+  | { type: "editor_ping"; data: { streamId: string; seq: number } }
 
 // ---------------------------------------------------------------------------
 // SSE Controller
@@ -61,6 +69,7 @@ const KEEPALIVE_INTERVAL_MS = 15_000
 export async function createSSEStream(
   req: FastifyRequest,
   reply: FastifyReply,
+  options: { readonly cacheControl?: string } = {},
 ): Promise<SSEController> {
   // -- Headers ---------------------------------------------------------------
   // Because we write to reply.raw directly, Fastify's onSend hooks (where
@@ -75,7 +84,8 @@ export async function createSSEStream(
 
   reply.raw.writeHead(200, {
     "Content-Type": "text/event-stream",
-    "Cache-Control": "no-cache",
+    // A stream that must never be stored anywhere asks for `no-store`.
+    "Cache-Control": options.cacheControl ?? "no-cache",
     Connection: "keep-alive",
     "X-Accel-Buffering": "no",
     ...corsHeaders,

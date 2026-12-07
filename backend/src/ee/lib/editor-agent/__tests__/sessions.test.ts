@@ -1,0 +1,78 @@
+// The session store on the in-memory twin: every promise of the contract, plus
+// what only a fake can arrange. The same contract runs on a real Redis in
+// sessions.redis.test.ts, which is what proves the Lua.
+import { describe, expect, it, vi } from "vitest"
+
+// Ending a session must never release the tab's hold on its project: the
+// release lives in the project rows, which the store must never call.
+const rows = vi.hoisted(() => ({ releaseProject: vi.fn(), claimProject: vi.fn() }))
+vi.mock("@/ee/lib/editor-projects/rows.js", () => rows)
+
+const { createSessionStore } = await import("../sessions.js")
+const { namespaceFor, sha256Hex } = await import("../keys.js")
+const { FakeRedisServer } = await import("./fake-editor-agent-redis.js")
+const { sessionStoreContract } = await import("./session-store-contract.js")
+
+const NAMESPACE = namespaceFor("https://app.test.example")
+
+function fakeEnv() {
+  const clock = { now: 1_800_000_000_000 }
+  const server = new FakeRedisServer(() => clock.now)
+  return {
+    server,
+    clock,
+    makeStore(opts: { broken?: boolean } = {}) {
+      const client = server.client()
+      const broken = new FakeRedisServer(() => clock.now)
+      broken.broken = true
+      return createSessionStore({ redis: async () => (opts.broken ? broken.client() : client), namespace: NAMESPACE, now: () => clock.now })
+    },
+    async dump() {
+      return server.dump()
+    },
+    async ttl(key: string) {
+      return server.ttlSeconds(key)
+    },
+  }
+}
+
+describe("the editor agent session store (in-memory twin)", () => {
+  sessionStoreContract(fakeEnv)
+
+  it("ending is idempotent and never touches the project claim", async () => {
+    const env = fakeEnv()
+    const store = env.makeStore()
+    const created = await store.create({ userId: "00000000-0000-4000-8000-000000000001", clientName: "Claude", agentName: null, grant: "edit", projectId: null })
+    await store.pair({ tokenHash: sha256Hex(created.token), userId: "00000000-0000-4000-8000-000000000001", projectId: "00000000-0000-4000-8000-0000000000a1", editorReady: true })
+    await store.end(created.sessionId, "disconnected_in_tab", "person")
+    await store.end(created.sessionId, "closed_by_agent", "agent")
+    await store.end(created.sessionId, "project_changed", "person")
+    expect(rows.releaseProject).not.toHaveBeenCalled()
+    expect(rows.claimProject).not.toHaveBeenCalled()
+  })
+
+  it("every key it writes is under the deployment's namespace", async () => {
+    const env = fakeEnv()
+    const store = env.makeStore()
+    const created = await store.create({ userId: "00000000-0000-4000-8000-000000000001", clientName: "Claude", agentName: null, grant: "edit", projectId: null })
+    await store.pair({ tokenHash: sha256Hex(created.token), userId: "00000000-0000-4000-8000-000000000001", projectId: null, editorReady: false })
+    await store.attachStream(created.sessionId, "s")
+    await store.registerAdd(created.sessionId, "add_1", ["a"])
+    expect(env.server.keys().length).toBeGreaterThan(3)
+    for (const key of env.server.keys()) expect(key.startsWith(NAMESPACE), key).toBe(true)
+  })
+
+  it("ending publishes the end on the session's command channel", async () => {
+    const env = fakeEnv()
+    const store = env.makeStore()
+    const created = await store.create({ userId: "00000000-0000-4000-8000-000000000001", clientName: "Claude", agentName: null, grant: "edit", projectId: null })
+    const listener = env.server.subscriber()
+    const messages: string[] = []
+    listener.on("message", ((_channel: string, message: string) => messages.push(message)) as never)
+    await listener.subscribe(store.keys.commands(created.sessionId))
+    await store.end(created.sessionId, "closed_by_agent", "agent")
+    await store.end(created.sessionId, "closed_by_agent", "agent")
+    await new Promise((r) => setTimeout(r, 0))
+    expect(messages.map((m) => JSON.parse(m))).toEqual([{ type: "ended", reason: "closed_by_agent", by: "agent" }])
+  })
+})

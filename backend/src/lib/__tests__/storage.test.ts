@@ -276,6 +276,13 @@ describe("uploadBufferToR2", () => {
     )
   })
 
+  it("stores with the year-long immutable cache header unless the caller names its own", async () => {
+    await uploadBufferToR2(Buffer.from("a"), "images/a.png", "image/png")
+    await uploadBufferToR2(Buffer.from("b"), "editor-frames-tmp/s/c/0.jpg", "image/jpeg", undefined, undefined, { cacheControl: "private, no-store" })
+    expect(mocks.putCalls[0]).toEqual(expect.objectContaining({ CacheControl: "public, max-age=31536000, immutable" }))
+    expect(mocks.putCalls[1]).toEqual(expect.objectContaining({ Key: "editor-frames-tmp/s/c/0.jpg", CacheControl: "private, no-store" }))
+  })
+
   it("returns the correct R2 public URL", async () => {
     const url = await uploadBufferToR2(
       Buffer.from("data"),

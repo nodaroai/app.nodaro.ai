@@ -17,6 +17,7 @@ import { CLIENT_HEADER } from "./lib/job-source.js"
 import { IDEMPOTENCY_HEADER } from "./lib/idempotency-header.js"
 import { WORKSPACE_HEADER } from "@nodaro/shared/organizations"
 import { EDITOR_PROJECT_REQUEST_HEADERS } from "./lib/editor-project-headers.js"
+import { EDITOR_PANEL_HEADER } from "./lib/editor-agent-headers.js"
 
 /**
  * The CORS options the app registers. Exported so a test can register them on
@@ -47,8 +48,9 @@ export function buildCorsOptions(mcpIframeRe: RegExp) {
     methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
     // The video editor saves projects from another origin (`/v1/editor-projects/:id/file`):
     // its save headers must pass the preflight. (The revision its file read answers with is
-    // exposed by that route itself, so no other response changes.)
-    allowedHeaders: ["Content-Type", "Authorization", CLIENT_HEADER, WORKSPACE_HEADER, POLL_KEY_HEADER, IDEMPOTENCY_HEADER, ...EDITOR_PROJECT_REQUEST_HEADERS],
+    // exposed by that route itself, so no other response changes.) Its Edit with AI panel names
+    // its paired agent session with EDITOR_PANEL_HEADER (`/v1/editor-agent/sessions/:sid/*`).
+    allowedHeaders: ["Content-Type", "Authorization", CLIENT_HEADER, WORKSPACE_HEADER, POLL_KEY_HEADER, IDEMPOTENCY_HEADER, ...EDITOR_PROJECT_REQUEST_HEADERS, EDITOR_PANEL_HEADER],
     credentials: true,
     maxAge: CORS_PREFLIGHT_MAX_AGE_SECONDS,
   }
@@ -236,6 +238,8 @@ import { welcomeOfferRoutes } from "./ee/routes/welcome-offer.js"
 import { accessibilityReportRoutes } from "./ee/routes/accessibility-report.js"
 import { editorProjectRoutes } from "./ee/routes/editor-projects.js"
 import { editorProjectsStore } from "./ee/lib/editor-projects/bucket.js"
+import { editorAgentRoutes } from "./ee/routes/editor-agent.js"
+import { editorAgentInternalRoutes } from "./ee/routes/editor-agent-internal.js"
 import { adminFreeGrantRoutes } from "./ee/routes/admin-free-grants.js"
 import { adminUsersLinkageRoutes } from "./ee/routes/admin-users-linkage.js"
 import { consentRegionRoutes } from "./ee/routes/consent-region.js"
@@ -1037,6 +1041,10 @@ if (hasCredits()) await app.register(imageRouteInternalRoutes)
     // Resolved once now, so a misconfigured private bucket is logged at boot (the routes then answer 503).
     editorProjectsStore(app.log)
     await app.register(editorProjectRoutes)
+    // An MCP client working in the person's open editor tab (ee/routes/editor-agent.ts, the tab's
+    // side; ee/routes/editor-agent-internal.ts, the agent's, reached only by the MCP hop); Redis only.
+    await app.register(editorAgentRoutes)
+    await app.register(editorAgentInternalRoutes)
   }
   await app.register(aiWriterRoutes)
   await app.register(llmChatRoutes)
