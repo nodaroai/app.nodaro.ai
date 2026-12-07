@@ -495,6 +495,25 @@ describe("PUT /v1/admin/settings/welcome_email_optin_off_countries — where the
   })
 })
 
+describe("PUT /v1/admin/settings/site_steps_unique_periods — different browsers per week and month", () => {
+  const URL = "/v1/admin/settings/site_steps_unique_periods"
+
+  it("takes true or false, and nothing else", async () => {
+    for (const value of ["true", 1, ["*"]]) {
+      const res = await app.inject({ method: "PUT", url: URL, payload: { value, userId: "admin-1" } })
+      expect(res.statusCode, JSON.stringify(value)).toBe(400)
+      expect(res.json().error.message).toContain("site_steps_unique_periods")
+    }
+    expect(supabase.from).not.toHaveBeenCalled()
+    for (const value of [true, false]) {
+      const single = vi.fn().mockResolvedValue({ data: { key: "site_steps_unique_periods", value, updated_at: "2026-12-07" }, error: null })
+      vi.mocked(supabase.from).mockReturnValue({ upsert: vi.fn().mockReturnValue({ select: vi.fn().mockReturnValue({ single }) }) } as never)
+      const res = await app.inject({ method: "PUT", url: URL, payload: { value, userId: "admin-1" } })
+      expect(res.statusCode, JSON.stringify(value)).toBe(200)
+    }
+  })
+})
+
 describe("PUT /v1/admin/settings/site_steps_off_countries — where the visitor steps are not counted", () => {
   const URL = "/v1/admin/settings/site_steps_off_countries"
 

@@ -165,6 +165,36 @@ describe("admin funnel routes", () => {
       ])
     })
 
+    it("gives the different people of the range's weeks and months, our own accounts left out", async () => {
+      fake.state.rpcs.set("funnel_unique_periods", () => ({
+        data: {
+          range: { accounts: 3, returning: 1, account_days: 6 },
+          accounts_first_day: "2026-11-02",
+          periods: [{ period: "month", start: "2026-11-01", visitors: 20, visitors_first_day: "2026-11-01", accounts: 3, returning: 1 }],
+        },
+        error: null,
+      }))
+      const res = await app.inject({ method: "GET", url: URL })
+      const call = fake.state.rpcCalls.find((c) => c.fn === "funnel_unique_periods")
+      expect(call?.args).toMatchObject({ p_env: "production", p_from: "2026-11-01", p_to: "2026-11-30" })
+      expect(Array.isArray(call?.args.p_internal)).toBe(true)
+      expect(res.json().unique).toEqual({
+        range: { accounts: 3, returning: 1, accountDays: 6 },
+        accountsFrom: "2026-11-02",
+        periods: [{ period: "month", start: "2026-11-01", visitors: 20, visitorsFrom: null, accounts: 3, returning: 1 }],
+      })
+    })
+
+    it("keeps the steps when the different people cannot be read, or before their function exists", async () => {
+      for (const error of [{ code: "57014", message: "statement timeout" }, { code: "PGRST202", message: "Could not find the function" }]) {
+        __clearFunnelCache()
+        fake.state.rpcs.set("funnel_unique_periods", () => ({ data: null, error }))
+        const res = await app.inject({ method: "GET", url: URL })
+        expect(res.statusCode).toBe(200)
+        expect(res.json().unique).toBeNull()
+      }
+    })
+
     it("keeps the steps when the consent per country cannot be read, or before its function exists", async () => {
       for (const error of [{ code: "57014", message: "statement timeout" }, { code: "PGRST202", message: "Could not find the function" }]) {
         __clearFunnelCache()

@@ -680,6 +680,7 @@ export async function buildApp() {
   // steps of that day, as counts only (ee/funnel/join.ts): after the response,
   // never awaited by it. Cloud only, loaded only there.
   if (hasCredits()) (await import("./ee/funnel/join.js")).registerNewAccountJoin(app)
+  if (hasCredits()) (await import("./ee/funnel/active-account.js")).registerActiveAccounts(app)
   // App-token scopes for routes a private plugin serves (it cannot see the grant).
   registerPluginRouteScopeHook(app)
   // An account's daily allowance of Video Remake's role planning (a free route the engine serves).

@@ -254,6 +254,33 @@ network edge did not name. A country with under 50 visitor-days gets no estimate
 and the countries past the first twelve are summed into one row. Where people
 decline tracking most, the funnel of visitors who allowed tracking misses the most.
 
+**Different people, per week and month.** A visitor-day counts a person once for each
+day they come, so the page also says how many different people there were. It has two
+parts, and neither uses a cookie.
+
+- *Active accounts* are exact. The first request a signed-in browser makes on a UTC day
+  records that the account was active that day (production and staging apart). An
+  account counts once in a week or a month however many days, devices or networks it
+  used. "Signed up before" is how many of them had their account before the week, the
+  month or the days picked began: the people who came back, as opposed to the new
+  accounts. A program using the account (an API token, a connected app, the MCP server)
+  is not a visit, and the company's own accounts are left out. Recorded from the day
+  this was released: earlier days have no active accounts.
+- *Signed-out browsers* are counted once in each UTC week (from its Monday) and once in
+  each UTC month, from the visitor's network (the IPv4 address, or the IPv6 /64), the
+  browser's name, its languages and the platform it names: what every request already
+  carries. Nothing is read from the device or stored on it. It is **off by default**:
+  an administrator turns it on with the setting `site_steps_unique_periods` (`true`),
+  because it keeps a visitor's key for up to a month and not a day, which the
+  deployment's privacy notice must say. A week or month it was turned on inside says
+  the day it started from.
+
+A week or a month is always shown whole, also where it reaches past the days picked.
+What the browser count cannot tell: a person who changes network (a phone between
+Wi-Fi and its carrier) counts again, and people who share one network and one browser
+build count as one. A person who visited signed out and signed in later is in both
+columns, so the two are never added up.
+
 **Where nothing is counted.** A crawler, a request whose address cannot be known, a
 page that is not one of Nodaro's sites, a staging copy's page (`next.`) on
 production, and the places an administrator turned the

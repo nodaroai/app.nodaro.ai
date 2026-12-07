@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { buildSiteStepsView, consentByCountryOf, markCoverageOf, MIN_VISITORS_FOR_CONSENT_RATE, SITE_MARKS, siteStepSumsOf, type SiteStepSum } from "../site-steps-view.js"
+import { buildSiteStepsView, consentByCountryOf, uniqueViewOf, markCoverageOf, MIN_VISITORS_FOR_CONSENT_RATE, SITE_MARKS, siteStepSumsOf, type SiteStepSum } from "../site-steps-view.js"
 
 /** One every-site total of the range, as site_step_sums() gives it. */
 const row = (over: Partial<SiteStepSum>): SiteStepSum => ({
@@ -182,6 +182,7 @@ describe("buildSiteStepsView", () => {
       consentRate: null,
       consentRateMissing: "too-few",
       consentFromDay: null,
+      unique: null,
       consentByCountry: null,
     })
   })
@@ -220,6 +221,36 @@ describe("buildSiteStepsView", () => {
 
   it("leaves out a visit filed with a service, which no sender writes", () => {
     expect(build({ rows: [row({ count: 5 }), row({ service: "create-video", count: 5 })] }).visitors).toBe(5)
+  })
+})
+
+describe("uniqueViewOf", () => {
+  it("reads the weeks then the months, oldest first, and keeps null for a period with no browser counted", () => {
+    const view = uniqueViewOf({
+      range: { accounts: "12", returning: 5, account_days: 30 },
+      accounts_first_day: "2026-12-08",
+      periods: [
+        { period: "month", start: "2026-12-01", visitors: 40, visitors_first_day: "2026-12-01", accounts: 12, returning: 5 },
+        { period: "week", start: "2026-12-14", visitors: null, visitors_first_day: null, accounts: 7, returning: 6 },
+        { period: "week", start: "2026-12-07", visitors: "9", visitors_first_day: "2026-12-09", accounts: 8, returning: 3 },
+        { period: "year", start: "2026-01-01", visitors: 1, accounts: 1, returning: 1 },
+        { period: "week", start: "soon", visitors: 1, accounts: 1, returning: 1 },
+      ],
+    })
+    expect(view).toEqual({
+      range: { accounts: 12, returning: 5, accountDays: 30 },
+      accountsFrom: "2026-12-08",
+      periods: [
+        { period: "week", start: "2026-12-07", visitors: 9, visitorsFrom: "2026-12-09", accounts: 8, returning: 3 },
+        { period: "week", start: "2026-12-14", visitors: null, visitorsFrom: null, accounts: 7, returning: 6 },
+        { period: "month", start: "2026-12-01", visitors: 40, visitorsFrom: null, accounts: 12, returning: 5 },
+      ],
+    })
+  })
+
+  it("is null when it was not read, and empty for an answer with nothing in it", () => {
+    expect(uniqueViewOf(null)).toBeNull()
+    expect(uniqueViewOf({})).toEqual({ range: { accounts: 0, returning: 0, accountDays: 0 }, accountsFrom: null, periods: [] })
   })
 })
 

@@ -518,6 +518,48 @@ describe("every visitor, counted without cookies", () => {
     expect(await within(await region()).findByText("The estimate per country cannot be read right now.")).toBeInTheDocument()
   })
 
+  it("shows the different people per week and month: active accounts exact, signed-out browsers where counted", async () => {
+    answerSteps({
+      ...SITE_STEPS,
+      unique: {
+        range: { accounts: 1234, returning: 400, accountDays: 2100 },
+        accountsFrom: "2026-12-08",
+        periods: [
+          { period: "week", start: "2026-12-07", visitors: 900, visitorsFrom: "2026-12-09", accounts: 700, returning: 250 },
+          { period: "week", start: "2026-12-14", visitors: null, visitorsFrom: null, accounts: 650, returning: 300 },
+          { period: "month", start: "2026-12-01", visitors: 3100, visitorsFrom: null, accounts: 1234, returning: 400 },
+        ],
+      },
+    })
+    renderPage()
+    const s = await region()
+    const table = await within(s).findByRole("table", { name: "Different people per week and month" })
+    const rows = within(table).getAllByRole("row").slice(1).map((r) => within(r).getAllByRole("cell").map((c) => c.textContent))
+    expect(rows[0]?.[0]).toMatch(/^900 \(from /)
+    expect(rows[0]?.slice(1)).toEqual(["700", "250"])
+    expect(rows[1]).toEqual(["—", "650", "300"])
+    expect(rows[2]).toEqual(["3,100", "1,234", "400"])
+    expect(within(table).getByRole("rowheader", { name: "December 2026" })).toBeInTheDocument()
+    expect(within(s).getByText(/1,234 different accounts were active in these days, on 2,100 account-days; 400 of them signed up before these days\./)).toBeInTheDocument()
+    expect(within(s).queryByText(/site_steps_unique_periods is off/)).not.toBeInTheDocument()
+  })
+
+  it("says when signed-out browsers are not counted per period, when nothing is recorded yet, and when it cannot be read", async () => {
+    answerSteps({
+      ...SITE_STEPS,
+      unique: { range: { accounts: 0, returning: 0, accountDays: 0 }, accountsFrom: null, periods: [{ period: "week", start: "2026-12-07", visitors: null, visitorsFrom: null, accounts: 0, returning: 0 }] },
+    })
+    renderPage()
+    let s = await region()
+    expect(await within(s).findByText(/site_steps_unique_periods is off/)).toBeInTheDocument()
+    expect(within(s).getByText("No account's activity is recorded yet.")).toBeInTheDocument()
+    cleanup()
+    answerSteps({ ...SITE_STEPS, unique: null })
+    renderPage()
+    s = await region()
+    expect(await within(s).findByText("The different visitors per week and month cannot be read right now.")).toBeInTheDocument()
+  })
+
   it("says when there are too few visitor-days for the consent rate", async () => {
     answerSteps({ ...SITE_STEPS, consentRate: null, consentRateMissing: "too-few" })
     renderPage()

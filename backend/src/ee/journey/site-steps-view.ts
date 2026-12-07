@@ -154,6 +154,33 @@ export interface SiteStepsView {
    * under MIN_VISITORS_FOR_CONSENT_RATE visitor-days.
    */
   readonly consentByCountry: readonly CountryConsent[] | null
+  /** The different people of the range's weeks and months; null when they could not be read. */
+  readonly unique: UniqueView | null
+}
+
+/** One UTC week (from its Monday) or month the range touches. */
+export interface UniquePeriod {
+  readonly period: "week" | "month"
+  /** Its first UTC day (YYYY-MM-DD). */
+  readonly start: string
+  /** Different signed-out browsers counted in it; null when none was (not counted, or switched off). */
+  readonly visitors: number | null
+  /** The day its first browser was counted, when later than `start`: the period is not counted in full. */
+  readonly visitorsFrom: string | null
+  /** Different accounts active in it: exact. */
+  readonly accounts: number
+  /** …of which signed up before the period began. */
+  readonly returning: number
+}
+
+/** The different people behind the visitor-days: exact for accounts, a count of browsers for the signed-out. */
+export interface UniqueView {
+  /** Different accounts active in the range, how many of them signed up before it, and their account-days. */
+  readonly range: { readonly accounts: number; readonly returning: number; readonly accountDays: number }
+  /** The first UTC day an account's activity was recorded; null when none is yet. */
+  readonly accountsFrom: string | null
+  /** The weeks, then the months, each oldest first. */
+  readonly periods: readonly UniquePeriod[]
 }
 
 export interface CountryConsent {
@@ -233,6 +260,37 @@ export function siteStepSumsOf(value: unknown): SiteStepSums {
   }
 }
 
+const DAY = /^\d{4}-\d{2}-\d{2}$/
+const dayOf = (value: unknown): string | null => (typeof value === "string" && DAY.test(value) ? value : null)
+
+/** The answer of funnel_unique_periods() (migration 910), read defensively; null stays null (not read). */
+export function uniqueViewOf(value: unknown): UniqueView | null {
+  if (value === null || value === undefined) return null
+  const r = recordOf(value)
+  const range = recordOf(r.range)
+  const periods = (Array.isArray(r.periods) ? r.periods.map(recordOf) : []).flatMap((p): UniquePeriod[] => {
+    const start = dayOf(p.start)
+    if (!start || (p.period !== "week" && p.period !== "month")) return []
+    const first = dayOf(p.visitors_first_day)
+    return [
+      {
+        period: p.period,
+        start,
+        visitors: p.visitors === null || p.visitors === undefined ? null : countOf(p.visitors),
+        visitorsFrom: first !== null && first > start ? first : null,
+        accounts: countOf(p.accounts),
+        returning: countOf(p.returning),
+      },
+    ]
+  })
+  const order = { week: 0, month: 1 } as const
+  return {
+    range: { accounts: countOf(range.accounts), returning: countOf(range.returning), accountDays: countOf(range.account_days) },
+    accountsFrom: dayOf(r.accounts_first_day),
+    periods: [...periods].sort((a, b) => order[a.period] - order[b.period] || a.start.localeCompare(b.start)),
+  }
+}
+
 /** The runs per service, as funnel_service_runs() answers them. */
 function runsOf(value: unknown): Map<string, number> {
   if (!Array.isArray(value)) return new Map()
@@ -297,6 +355,8 @@ export function buildSiteStepsView(input: {
   readonly consentByCountry?: unknown
   /** The first day the consented visits were counted from, when later than `fromDay`. */
   readonly consentFromDay?: string | null
+  /** funnel_unique_periods()'s answer; null when it could not be read. */
+  readonly unique?: unknown
 }): SiteStepsView {
   const { totals } = input.sums
   // Every sum keyed "audience|mark|service|reason": the every-site totals.
@@ -382,5 +442,6 @@ export function buildSiteStepsView(input: {
     consentRateMissing,
     consentFromDay: input.consentFromDay ?? null,
     consentByCountry: consentByCountryOf(input.consentByCountry ?? null),
+    unique: uniqueViewOf(input.unique ?? null),
   }
 }

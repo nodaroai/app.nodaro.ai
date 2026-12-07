@@ -72,8 +72,14 @@ User-Agent.
 | Redis | "This account was met": one key per account, holding `1` | 48 hours after its last write |
 | Postgres | One count per UTC day, environment, site, signed out or in, mark, service, reason, country (from the network edge, `??` when unknown) and kind of device (desktop, mobile, tablet) | Kept as counts |
 
-Every Redis key the counter writes expires within 48 hours of its last write. The Postgres table
-holds counts only. No account, no address, no User-Agent and no day key is in it.
+| Redis, **only where an administrator turned the week and month count on** | The week salt and the month salt, per environment | Until a day after the week or month ends |
+| Redis, the same | "This key was counted in this week" and "in this month": one key per period key, holding `1` | Until a day after the week or month ends |
+| Postgres, the same | One count per environment and UTC week or month, with the day its first browser was counted | Kept as counts |
+| Postgres | The UTC days each account used a site signed in, per environment | With the account |
+
+Every Redis key the daily counter writes expires within 48 hours of its last write. The count
+tables hold counts only. No account, no address, no User-Agent and no key is in them. An
+account's active days are a record about the account, kept with it and deleted with it.
 
 Each step adds one to up to three rows: its own, the same over every reason, and
 the same over every site. Each row is counted once a day per day key. The admin
@@ -87,6 +93,40 @@ comes on three days counts three times. A person who changes network (from offic
 Wi-Fi to a phone's data) or browser within a day counts once on each. People who
 share one network and one browser build count as one. These are counts of browsers
 seen, not of people, and the page says so.
+
+## Different people per week and month
+
+A visitor-day counts a person once per day. Two things say how many different people
+came in a week or a month, and neither uses a cookie or reads anything from the device.
+
+**Accounts, exactly.** After each answered request of a browser session, the server
+notes the account's UTC day in `account_active_days` (one row per account, day and
+environment; a second request that day changes nothing, and each process remembers the
+accounts it has already noted today). An account is known by its own id, so the count
+of different accounts in a period is exact. An API token, a connected app and the MCP
+server are not a person on a site and are not noted; neither is a crawler or a staging
+page on production.
+
+**Signed-out browsers, as a count.** Where the setting `site_steps_unique_periods` is
+`true`, a signed-out `visit` that was counted is also counted once in its UTC week and
+once in its UTC month. The period key is made like the day key, with two differences:
+
+- its salt is random per environment and period, made by the period's first request,
+  and lives until a day after the period ends;
+- what is hashed is the network (the IPv4 address, or the IPv6 /64, since a phone or a
+  home line changes its address inside one), the User-Agent, `Accept-Language`, and the
+  two platform hints a browser sends by default (`Sec-CH-UA-Platform`,
+  `Sec-CH-UA-Mobile`). None is asked for: each is in the request already.
+
+A week's key says nothing of the same browser's key in the month or in the next week:
+each has its own salt. When the salt expires, no key of that period can be made again.
+Only a visit the per-network cap let through reaches this count, so the cap bounds it
+too. The setting is off by default: a key that lasts a month is a longer-lived
+identifier than the day key, and a deployment decides it together with what its privacy
+notice says.
+
+The two counts overlap (a person who visited signed out and then signed in is in both)
+and are shown side by side, never summed.
 
 ## Abuse and the per-network cap
 

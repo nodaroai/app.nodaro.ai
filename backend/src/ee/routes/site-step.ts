@@ -13,6 +13,7 @@ import { admitVisitor } from "../funnel/network-cap.js"
 import { isStagingPageOnProduction, siteOriginOf } from "../funnel/site.js"
 import { stepRedis } from "../funnel/redis.js"
 import { firstTodayFor, noteForJoin, rowsFor, type StepDims } from "../funnel/step-store.js"
+import { countUniqueVisitor, visitorTextOf } from "../funnel/unique.js"
 import { countedReason, countedService } from "../funnel/vocabulary.js"
 
 /**
@@ -34,6 +35,10 @@ import { countedReason, countedService } from "../funnel/vocabulary.js"
  * staging, for a staging page (`next.`) on production, for a crawler, for an
  * address that cannot be known, or in a place the admin's switch turns off
  * (`site_steps_off_countries`).
+ *
+ * Where the admin turned it on (`site_steps_unique_periods`), a signed-out
+ * visit is also counted once in its UTC week and once in its UTC month
+ * (ee/funnel/unique.ts), under a key that lives for that period.
  *
  * A service outside the closed list is counted as `other`, and so is a
  * `generate_blocked` reason outside its list (ee/funnel/vocabulary.ts). A
@@ -93,6 +98,10 @@ interface StepRequest {
   readonly body: SiteStepBody
   readonly origin: string | undefined
   readonly userAgent: string | undefined
+  /** What the browser sends by default beside its User-Agent: its languages and the platform it names. */
+  readonly acceptLanguage?: string
+  readonly platform?: string
+  readonly mobile?: string
   readonly address: string | null
   /** The client's network (IPv4 address, IPv6 /64), for the per-network cap. */
   readonly network: string | null
@@ -110,7 +119,8 @@ async function countStep(step: StepRequest, log: FastifyBaseLogger): Promise<voi
   const { site } = origin
   if (isLikelyBot(step.userAgent)) return
   if (!step.address) return
-  if (isSiteStepOffIn(await getSiteStepConfig(), step.country)) return
+  const config = await getSiteStepConfig()
+  if (isSiteStepOffIn(config, step.country)) return
 
   const day = countDayOf(new Date())
   const { mark } = step.body
@@ -159,6 +169,16 @@ async function countStep(step: StepRequest, log: FastifyBaseLogger): Promise<voi
     if (failure) failures.push(failure)
   }
 
+  // A signed-out visit is also one browser of its week and of its month, where the admin turned that count on.
+  if (config.uniquePeriods === true && mark === "visit" && audience === "out") {
+    try {
+      const text = visitorTextOf(step.network ?? step.address, { userAgent: step.userAgent, acceptLanguage: step.acceptLanguage, platform: step.platform, mobile: step.mobile })
+      failures.push(...(await countUniqueVisitor(client, env, day, text)))
+    } catch {
+      failures.push("the week and month counts failed")
+    }
+  }
+
   if (audience === "out") await noteForJoin(client, env, day, key, mark, service, reason)
   if (storeFailed) failures.unshift("the step store failed")
   if (failures.length > 0) throw new Error(`count not stored: ${failures[0]}`)
@@ -184,6 +204,9 @@ export async function siteStepRoutes(app: FastifyInstance): Promise<void> {
       body: parsed.data,
       origin: typeof req.headers.origin === "string" ? req.headers.origin : undefined,
       userAgent: typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"] : undefined,
+      acceptLanguage: typeof req.headers["accept-language"] === "string" ? req.headers["accept-language"] : undefined,
+      platform: typeof req.headers["sec-ch-ua-platform"] === "string" ? req.headers["sec-ch-ua-platform"] : undefined,
+      mobile: typeof req.headers["sec-ch-ua-mobile"] === "string" ? req.headers["sec-ch-ua-mobile"] : undefined,
       address: clientAddress(req),
       network: clientNetworkKey(req),
       country: clientCountry(req),

@@ -13,6 +13,7 @@ import {
   isSiteStepOffIn,
   parseSiteStepOffCountries,
   SITE_STEPS_OFF_COUNTRIES_KEY,
+  SITE_STEPS_UNIQUE_PERIODS_KEY,
   siteStepOffCountriesError,
 } from "../site-step-config.js"
 import { supabase } from "../../../lib/supabase.js"
@@ -90,10 +91,26 @@ describe("getSiteStepConfig", () => {
     const { maybeSingle } = mockRow(["DE"])
     await getSiteStepConfig()
     await getSiteStepConfig()
-    expect(maybeSingle).toHaveBeenCalledTimes(1)
+    // One read of each of its two rows.
+    expect(maybeSingle).toHaveBeenCalledTimes(2)
     vi.mocked(appSettingsChangedSince).mockResolvedValue(true)
     await getSiteStepConfig()
-    expect(maybeSingle).toHaveBeenCalledTimes(2)
+    expect(maybeSingle).toHaveBeenCalledTimes(4)
+  })
+
+  it("counts different browsers per week and month only when the admin's row is true", async () => {
+    const rows: Record<string, unknown> = { [SITE_STEPS_OFF_COUNTRIES_KEY]: [], [SITE_STEPS_UNIQUE_PERIODS_KEY]: true }
+    const select = vi.fn().mockReturnValue({
+      eq: (_column: string, key: string) => ({ maybeSingle: async () => ({ data: key in rows ? { key, value: rows[key] } : null, error: null }) }),
+    })
+    vi.mocked(supabase.from).mockReturnValue({ select } as never)
+    expect((await getSiteStepConfig()).uniquePeriods).toBe(true)
+    for (const value of [false, "true", 1, undefined]) {
+      invalidateSiteStepConfigCache()
+      if (value === undefined) delete rows[SITE_STEPS_UNIQUE_PERIODS_KEY]
+      else rows[SITE_STEPS_UNIQUE_PERIODS_KEY] = value
+      expect((await getSiteStepConfig()).uniquePeriods, String(value)).toBe(false)
+    }
   })
 
   it("keeps the last good list when a read fails, and never throws", async () => {

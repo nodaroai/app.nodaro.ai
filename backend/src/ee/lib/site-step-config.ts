@@ -8,20 +8,29 @@ import { appSettingsChangedSince, appSettingsVersion, forgetAppSettingsVersion }
  * stands for every place. Read with a 60 s cache and dropped at once on a
  * settings change, the same shape as `email-optin-config.ts`.
  *
+ * A second row, `site_steps_unique_periods`, turns on the count of different
+ * signed-out browsers per week and month (ee/funnel/unique.ts): `true` is on;
+ * no row, or any other value, is off (the default), since that count keeps a
+ * visitor's key for longer than a day and a deployment must choose it.
+ *
  * No row, an empty list or a value that is not such a list counts everywhere
  * (the default). A failed read keeps the last good list; a cold cache falls
  * back to the default. Never throws.
  */
 export interface SiteStepConfig {
   offCountries: readonly string[]
+  /** Whether different signed-out browsers are counted per week and month. Off unless the admin turned it on. */
+  uniquePeriods?: boolean
 }
+
+export const SITE_STEPS_UNIQUE_PERIODS_KEY = "site_steps_unique_periods"
 
 export const SITE_STEPS_OFF_COUNTRIES_KEY = "site_steps_off_countries"
 
 /** The entry that turns counting off in every place. */
 export const EVERY_PLACE = "*"
 
-const DEFAULTS: SiteStepConfig = { offCountries: [] }
+const DEFAULTS: SiteStepConfig = { offCountries: [], uniquePeriods: false }
 const CACHE_TTL_MS = 60_000
 const ERROR_RETRY_MS = 5_000
 const MAX_COUNTRIES = 300
@@ -81,10 +90,12 @@ type Read = { ok: true; config: SiteStepConfig } | { ok: false }
 
 async function readRow(): Promise<Read> {
   try {
-    const { data, error } = await supabase.from("app_settings").select("key, value").eq("key", SITE_STEPS_OFF_COUNTRIES_KEY).maybeSingle()
-    if (error) return { ok: false }
-    const list = parseSiteStepOffCountries((data as { value?: unknown } | null)?.value)
-    return { ok: true, config: list ? { offCountries: list } : DEFAULTS }
+    const rowOf = (key: string) => supabase.from("app_settings").select("key, value").eq("key", key).maybeSingle()
+    const [off, unique] = await Promise.all([rowOf(SITE_STEPS_OFF_COUNTRIES_KEY), rowOf(SITE_STEPS_UNIQUE_PERIODS_KEY)])
+    if (off.error || unique.error) return { ok: false }
+    const list = parseSiteStepOffCountries((off.data as { value?: unknown } | null)?.value)
+    const uniquePeriods = (unique.data as { value?: unknown } | null)?.value === true
+    return { ok: true, config: { offCountries: list ?? DEFAULTS.offCountries, uniquePeriods } }
   } catch {
     return { ok: false }
   }

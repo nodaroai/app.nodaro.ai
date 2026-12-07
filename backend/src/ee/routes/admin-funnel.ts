@@ -29,8 +29,10 @@ import { buildSiteStepsView, SITE_MARKS, siteStepSumsOf, type SiteMark } from ".
  *   over a range of UTC days (migration 892, counts only): visitor-days, the
  *   sign-in offered and why, the sign-ups met, each Tools service's steps and
  *   how many of the range's new accounts ran it within 7 days, from when each
- *   step is counted, and how many visitor-days allowed tracking against them,
- *   in all and per country.
+ *   step is counted, how many visitor-days allowed tracking against them, in
+ *   all and per country, and the different people of the range's weeks and
+ *   months (migration 910): the active accounts, exact, and the signed-out
+ *   browsers counted.
  *
  * Admins only; the routes write nothing. Before the tables reach the database
  * each answers `{ unavailable: true }`.
@@ -178,6 +180,29 @@ export function consentDaysOf(range: DayRange, firstDays: Readonly<Partial<Recor
   return { ...range, fromDay, from: new Date(fromMs).toISOString() }
 }
 
+/**
+ * The different people of the range's weeks and months (funnel_unique_periods(),
+ * migration 910): the active accounts, exact, and the signed-out browsers
+ * counted. A side table: null when it cannot be read (or before the function
+ * reaches the database), never a reason to fail the page.
+ */
+async function uniquePeriods(range: DayRange, internal: readonly string[], log: FastifyBaseLogger): Promise<unknown> {
+  const { data, error } = await supabase.rpc("funnel_unique_periods", {
+    p_env: "production",
+    p_from: range.fromDay,
+    p_to: range.toDay,
+    p_internal: internal,
+  })
+  if (error) {
+    const missing = error as { code?: string }
+    if (!isMissingFunctionError(missing) && !isMissingTableError(missing)) {
+      log.warn({ err: error.message }, "counting the different visitors failed; the funnel answers unique null")
+    }
+    return null
+  }
+  return data ?? null
+}
+
 export async function adminFunnelRoutes(app: FastifyInstance) {
   app.get("/v1/admin/journey/accounts", { preHandler: requireAdmin }, async (req, reply) => {
     const parsed = accountsQuery.safeParse(req.query ?? {})
@@ -225,7 +250,7 @@ export async function adminFunnelRoutes(app: FastifyInstance) {
         // Read first (cached apart): the consented visits are counted over the counter's own days only.
         const firstDays = await markFirstDays(req.log)
         const consent = consentDaysOf(range, firstDays)
-        const [sums, runs, consented, byCountry] = await Promise.all([
+        const [sums, runs, consented, byCountry, unique] = await Promise.all([
           // Summed in the database: the range's every-site totals and the sign-in reasons per site, production only.
           rpcOrUnavailable<unknown>("site_step_sums", { p_env: "production", p_from: range.fromDay, p_to: range.toDay }),
           rpcOrUnavailable<unknown>("funnel_service_runs", {
@@ -236,6 +261,7 @@ export async function adminFunnelRoutes(app: FastifyInstance) {
           }),
           consent ? consentedVisitorDays(consent, req.log) : Promise.resolve(null),
           consent ? consentByCountry(consent, req.log) : Promise.resolve(null),
+          uniquePeriods(range, internal, req.log),
         ])
         return buildSiteStepsView({
           sums: siteStepSumsOf(sums),
@@ -246,6 +272,7 @@ export async function adminFunnelRoutes(app: FastifyInstance) {
           consentedVisitorDays: consented,
           consentByCountry: byCountry,
           consentFromDay: consent && consent.fromDay !== range.fromDay ? consent.fromDay : null,
+          unique,
         })
       })
     } catch (err) {

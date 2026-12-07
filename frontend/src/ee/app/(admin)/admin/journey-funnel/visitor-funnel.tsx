@@ -6,6 +6,7 @@ import type { CountryConsent, MarkCoverage, SiteStepsDays, SiteStepsView } from 
 import { BAR_TONES } from "./funnel-chart"
 import { barWidths, dayAfter, dayLabel, markNote } from "./funnel-copy"
 import { ServiceTable } from "./service-table"
+import { UniquePeople } from "./unique-people"
 
 const fmt = (n: number) => n.toLocaleString("en-US")
 
@@ -197,6 +198,7 @@ function Body({ view }: { readonly view: SiteStepsView }) {
           </p>
         )}
       </div>
+      <UniquePeople unique={view.unique} />
       <ServiceTable services={view.services} coverage={view.markCoverage} />
       <p className="text-sm">{consentLine(view)}</p>
       <ConsentByCountry rows={view.consentByCountry ?? null} />

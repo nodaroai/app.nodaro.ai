@@ -257,6 +257,29 @@ export interface SiteStepsView {
   readonly consentFromDay?: string | null
   /** The same estimate per country, the most visited first; null when it could not be read. */
   readonly consentByCountry: readonly CountryConsent[] | null
+  /** The different people of the range's weeks and months; null when not read, absent from an older server. */
+  readonly unique?: UniqueView | null
+}
+
+/** One UTC week (from its Monday) or month the range touches. */
+export interface UniquePeriod {
+  readonly period: "week" | "month"
+  readonly start: string
+  /** Different signed-out browsers counted in it; null when none was. */
+  readonly visitors: number | null
+  /** The day its first browser was counted, when later than `start`. */
+  readonly visitorsFrom: string | null
+  /** Different accounts active in it: exact. */
+  readonly accounts: number
+  /** …of which signed up before the period began. */
+  readonly returning: number
+}
+
+export interface UniqueView {
+  readonly range: { readonly accounts: number; readonly returning: number; readonly accountDays: number }
+  /** The first UTC day an account's activity was recorded; null when none is yet. */
+  readonly accountsFrom: string | null
+  readonly periods: readonly UniquePeriod[]
 }
 
 export interface CountryConsent {
