@@ -4,7 +4,10 @@ import { Button } from "@/components/ui/button"
 import { useAccountChain, useSiteSteps } from "@/ee/components/admin/journey/api"
 import type { AccountChainView, AccountWindow, SiteStepsDays } from "@/ee/components/admin/journey/types"
 import { gateRows, gatesOf, shareText, type Gate, type GateKey, type GateRow, type PercentMode } from "./chain-gates"
+import { changeOf, changeText, offsetLabel, pointsText, type Reference } from "./compare"
+import { changeTone } from "./deltas"
 import { ACCOUNT_STEP_LABELS } from "./funnel-copy"
+import { useEarlierChains, type EarlierSite } from "./references"
 
 const fmt = (n: number) => n.toLocaleString("en-US")
 
@@ -61,7 +64,32 @@ function ModeControls({
   )
 }
 
-function GateTable({ rows, mode }: { readonly rows: readonly GateRow[]; readonly mode: PercentMode }) {
+/** One earlier reading of the path: its gates with their shares, or null while it loads or cannot be read. */
+interface EarlierRows {
+  readonly offset: number
+  readonly rows: readonly GateRow[] | null
+}
+
+/** A gate's number where it is counted over every day of its range. */
+const comparableCount = (gate: Gate | undefined): number | null => (gate && gate.whole ? gate.count : null)
+
+/** One earlier period's cell of a gate: its count, the change to the days picked, and the share's change in points. */
+function EarlierCell({ row, earlier }: { readonly row: GateRow; readonly earlier: EarlierRows }) {
+  const before = earlier.rows?.find((r) => r.gate.key === row.gate.key)
+  const count = comparableCount(before?.gate)
+  const change = changeOf(comparableCount(row.gate), count)
+  // Two shares are set against each other only when they are of the same step.
+  const points = before && before.of?.key === row.of?.key ? pointsText(row.share, before.share) : null
+  return (
+    <td className="px-3 py-2 text-end tabular-nums" data-testid={`gate-${row.gate.key}-${earlier.offset}`}>
+      <span className="text-muted-foreground">{count === null ? "—" : fmt(count)}</span>
+      <span className={`block font-semibold ${changeTone(change)}`}>{changeText(change)}</span>
+      {points && <span className="block text-xs text-muted-foreground">share {points}</span>}
+    </td>
+  )
+}
+
+function GateTable({ rows, mode, earlier }: { readonly rows: readonly GateRow[]; readonly mode: PercentMode; readonly earlier: readonly EarlierRows[] }) {
   const top = Math.max(0, ...rows.map((r) => r.gate.count ?? 0))
   return (
     <div className="overflow-x-auto rounded-lg border bg-card">
@@ -75,7 +103,9 @@ function GateTable({ rows, mode }: { readonly rows: readonly GateRow[]; readonly
               <span className="sr-only">Size</span>
             </th>
             <th scope="col" className="px-3 py-2 text-end font-medium">{mode.kind === "step" ? "Of the step before" : "Of the step picked"}</th>
-            <th scope="col" className="px-3 py-2 text-start font-medium">Note</th>
+            {earlier.map((e) => (
+              <th key={e.offset} scope="col" className="px-3 py-2 text-end font-medium">{offsetLabel(e.offset)}</th>
+            ))}
           </tr>
         </thead>
         <tbody>
@@ -84,6 +114,7 @@ function GateTable({ rows, mode }: { readonly rows: readonly GateRow[]; readonly
               <th scope="row" className="px-3 py-2 text-start font-medium">
                 <span className="text-muted-foreground tabular-nums">{i + 1}. </span>
                 {row.gate.label} <span className="font-normal text-muted-foreground">({row.gate.unit})</span>
+                {row.gate.note && <span className="block text-xs font-normal text-muted-foreground">{row.gate.note}</span>}
               </th>
               <td className="px-3 py-2 text-end text-base font-semibold tabular-nums">{row.gate.count === null ? "—" : fmt(row.gate.count)}</td>
               <td className="px-3 py-2">
@@ -93,7 +124,9 @@ function GateTable({ rows, mode }: { readonly rows: readonly GateRow[]; readonly
                 {shareText(row)}
                 {row.of && mode.kind === "step" && <span className="block text-xs text-muted-foreground">of step {rows.findIndex((r) => r.gate.key === row.of?.key) + 1}</span>}
               </td>
-              <td className="px-3 py-2 text-xs text-muted-foreground">{row.gate.note ?? ""}</td>
+              {earlier.map((e) => (
+                <EarlierCell key={e.offset} row={row} earlier={e} />
+              ))}
             </tr>
           ))}
         </tbody>
@@ -138,10 +171,16 @@ export function FunnelChainSection({
   days,
   range,
   window,
+  references = [],
+  earlierSites = [],
 }: {
   readonly days: SiteStepsDays | null
   readonly range: { readonly from: string; readonly to: string } | null
   readonly window: AccountWindow
+  /** The same days earlier, which every gate is set against. */
+  readonly references?: readonly Reference[]
+  /** The visitor steps of those earlier days. */
+  readonly earlierSites?: readonly EarlierSite[]
 }) {
   const site = useSiteSteps(days)
   const chain = useAccountChain(range ? { ...range, window, product: "" } : null)
@@ -151,6 +190,14 @@ export function FunnelChainSection({
   const siteView = site.data && !site.data.unavailable ? site.data : null
   const gates = chainView && days ? gatesOf(siteView, chainView, days) : []
   const stale = chain.isPlaceholderData || site.isPlaceholderData
+  const earlierChains = useEarlierChains(references, window, "")
+  const earlier: EarlierRows[] = references.map((ref, i) => {
+    const earlierChain = earlierChains[i]?.view ?? null
+    return {
+      offset: ref.offset,
+      rows: earlierChain ? gateRows(gatesOf(earlierSites.find((s) => s.offset === ref.offset)?.view ?? null, earlierChain, ref.days), mode) : null,
+    }
+  })
 
   return (
     <section aria-labelledby={headingId} className="space-y-4">
@@ -176,7 +223,7 @@ export function FunnelChainSection({
         // An earlier answer shown while the new one loads is dimmed, so it is never read as the new range's.
         <div aria-busy={stale} className={`space-y-4 transition-opacity ${stale ? "opacity-60" : ""}`}>
           <ModeControls mode={mode} gates={gates} onChange={setMode} />
-          <GateTable rows={gateRows(gates, mode)} mode={mode} />
+          <GateTable rows={gateRows(gates, mode)} mode={mode} earlier={earlier} />
           <OutOfOrder chain={chainView} />
           {chainView.unfinished > 0 && (
             <p className="text-sm text-muted-foreground">
@@ -184,7 +231,7 @@ export function FunnelChainSection({
             </p>
           )}
           <p className="text-xs text-muted-foreground">
-            A visitor-day is one browser on one day, a different visitor is one browser in a whole week or month, and the rest are accounts. A percentage marked &ldquo;≈&rdquo; sets one unit against another, so it is an estimate and can pass 100%. A step not counted over every day picked gets no percentage and is skipped by the step after it. &ldquo;Signed in&rdquo; is every account that used a site signed in on these days, new or not.
+            A visitor-day is one browser on one day, a different visitor is one browser in a whole week or month, and the rest are accounts. A percentage marked &ldquo;≈&rdquo; sets one unit against another, so it is an estimate and can pass 100%. A step not counted over every day picked gets no percentage and is skipped by the step after it. &ldquo;Signed in&rdquo; is every account that used a site signed in on these days, new or not. Each earlier column gives the count of the same days then, the change to the days picked, and how the percentage moved, in points.
           </p>
           <ChainDrop chain={chainView} />
         </div>

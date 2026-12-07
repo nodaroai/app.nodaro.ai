@@ -129,6 +129,30 @@ Admin → Funnel shows where people stop, in four parts, over one range of days.
 choice at the top, 7, 14 or 30 days (7 unless another is picked), says how long after
 signing up a step of an account is counted, for every part of the page.
 
+**Picking the days.** One press picks the usual ranges: today, yesterday, the last 7,
+14 or 30 days, this week or last week (Monday to Sunday), this month or last month. Two
+arrows step the range back or forward by its own length (a week by a week, one day by
+one day), never past today, and the two dates take any other range; a single day is a
+range of one. Every day is a UTC day.
+
+**Against the same days earlier.** Every number of the first three parts is set against
+the same days 7, 14 and 21 days before, side by side, so each day is set against the
+same weekday. In the table of the whole path each earlier period has a column: its
+count, the change to the days picked in percent ("+12%" is 12% more than then), and how
+the row's percentage moved, in points, where both are a share of the same step. Under a
+bar of the visitors, a cell of a service and a step of the account funnel, one line
+gives the three changes ("7d +12% · 14d −3% · 21d +40%"); pointing at one shows the
+earlier number.
+
+The earlier accounts are read **as they stood** 7, 14 and 21 days ago: only the
+accounts that had signed up by then, and only the steps they had taken by then. So both
+sides have had exactly the same time to take the credits, make something and pay, and a
+recent range is not shown as a drop only because its accounts are younger. Visitors are
+counted by whole days, so when the range ends today, today's part of a day is set
+against whole days, and the page says so. A number not counted over every day of either
+side gets no change ("—"), and so does one with nothing earlier to set it against. The
+runs of new accounts per service are not set against earlier days.
+
 **The whole path, in order.** One table from a visit to a payment, one step after the
 other:
 

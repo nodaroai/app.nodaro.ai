@@ -444,7 +444,8 @@ describe("every visitor, counted without cookies", () => {
     const s = await region()
     const table = await within(s).findByRole("table", { name: "Each service" })
     const video = within(table).getByRole("rowheader", { name: "Create Video" }).closest("tr")!
-    expect([...video.querySelectorAll("td")].map((td) => td.textContent)).toEqual(["1,234", "987", "345", "29", "13", "57includes Remake’s runs"])
+    // Each cell's own number; the line under it sets it against earlier days (compare.test.tsx).
+    expect([...video.querySelectorAll("td")].map((td) => td.firstChild?.textContent)).toEqual(["1,234", "987", "345", "29", "13", "57"])
     expect(video.querySelector('[data-biggest-drop="true"]')).toHaveTextContent("345")
     const image = within(table).getByRole("rowheader", { name: /Create Image/ }).closest("tr")!
     expect(image).toHaveAttribute("data-flagged", "true")

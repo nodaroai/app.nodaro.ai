@@ -5,6 +5,9 @@ import { useAccountFunnel } from "@/ee/components/admin/journey/api"
 import { money } from "@/ee/components/admin/journey/format"
 import type { AccountFunnelView, AccountStep, AccountWindow } from "@/ee/components/admin/journey/types"
 import { AccountWeeks } from "./account-weeks"
+import type { Reference } from "./compare"
+import { Deltas, type EarlierValue } from "./deltas"
+import { useEarlierChains, type EarlierChain } from "./references"
 import { BAR_TONES } from "./funnel-chart"
 import { ACCOUNT_DROP_AFTER, ACCOUNT_STEP_LABELS, accountStepRows, barWidths, coverageText, rateText } from "./funnel-copy"
 
@@ -35,7 +38,15 @@ function RevenueLine({ view }: { readonly view: AccountFunnelView }) {
   )
 }
 
-function AccountSteps({ view }: { readonly view: AccountFunnelView }) {
+/** A step's count on the same days earlier, each step on its own; null where it is not counted over every day. */
+function earlierOf(chains: readonly EarlierChain[], key: AccountStep["key"]): EarlierValue[] {
+  return chains.map((c) => {
+    const step = c.view?.own.find((s) => s.key === key)
+    return { offset: c.offset, value: step && step.coverage === "whole" ? step.count : null }
+  })
+}
+
+function AccountSteps({ view, earlier }: { readonly view: AccountFunnelView; readonly earlier: readonly EarlierChain[] }) {
   const rows = accountStepRows(view.steps)
   const widths = barWidths(
     rows.map((r) => r.barCount),
@@ -67,6 +78,7 @@ function AccountSteps({ view }: { readonly view: AccountFunnelView }) {
                 {ever && <span className="text-xs">ever: {fmt(ever.count)}</span>}
               </p>
             )}
+            <Deltas current={whole ? step.count : null} earlier={earlierOf(earlier, step.key)} className="justify-center" />
             {step.key === "credits_granted" && <CreditsSide step={step} days={view.window} />}
           </div>
         )
@@ -148,15 +160,19 @@ function ProductSelect({
 export function AccountFunnelSection({
   range,
   days,
+  references = [],
 }: {
   readonly range: { from: string; to: string } | null
   /** The days after sign-up the steps are counted within: one choice for the whole page. */
   readonly days: AccountWindow
+  /** The same days earlier, which each step is set against. */
+  readonly references?: readonly Reference[]
 }) {
   const [product, setProduct] = useState("")
   const { data, isLoading, isFetching, isPlaceholderData, error } = useAccountFunnel(range ? { ...range, window: days, product } : null)
   const view = data && !data.unavailable ? data : null
   const headingId = useId()
+  const earlier = useEarlierChains(references, days, product)
 
   return (
     <section aria-labelledby={headingId} className="space-y-4">
@@ -184,7 +200,7 @@ export function AccountFunnelSection({
       ) : view ? (
         // An earlier answer shown while the new one loads is dimmed, so it is never read as the new range's.
         <div aria-busy={isPlaceholderData} className={`space-y-4 transition-opacity ${isPlaceholderData ? "opacity-60" : ""}`}>
-          <AccountSteps view={view} />
+          <AccountSteps view={view} earlier={earlier} />
           <Unfinished view={view} />
           <p className="text-xs text-muted-foreground">
             The two numbers under the free credits can overlap, so they are never added up. A step recorded only from some day on says so, &ldquo;counted since&rdquo; that day or &ldquo;not measured yet&rdquo;; it gets no rate, and the step after it is compared with the last step counted over the whole range.

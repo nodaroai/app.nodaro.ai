@@ -1,0 +1,242 @@
+/**
+ * Picking days in one press, and every number of the page set against the
+ * same days 7, 14 and 21 days before.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import type { AccountChainView, AccountStep, SiteStepsView } from "@/ee/components/admin/journey/types"
+import { changeOf, changeText, pointsText, referencesOf } from "../compare"
+import { daysIn, presetOf, presetRange, shiftDays, stepRange } from "../range-presets"
+
+vi.mock("@/lib/api", () => ({ getAuthHeaders: async () => ({ Authorization: "Bearer t" }) }))
+vi.mock("@/hooks/use-billing-surface", () => ({ useBillingSurface: () => ({ surface: { deploymentPayer: false }, isLoading: false }) }))
+vi.mock("@/lib/edition", () => ({ hasAdmin: () => true, hasCredits: () => false }))
+
+import AdminJourneyFunnelPage from "../page"
+import { Deltas } from "../deltas"
+import { RangeInputs } from "../funnel-filters"
+
+describe("the days in one press", () => {
+  // A Monday.
+  const today = "2026-12-07"
+
+  it("gives each preset's days, both ends included, a week from Monday to Sunday", () => {
+    const days = (id: Parameters<typeof presetRange>[0]) => Object.values(presetRange(id, today)).join(" → ")
+    expect(days("today")).toBe("2026-12-07 → 2026-12-07")
+    expect(days("yesterday")).toBe("2026-12-06 → 2026-12-06")
+    expect(days("last-7")).toBe("2026-12-01 → 2026-12-07")
+    expect(days("last-14")).toBe("2026-11-24 → 2026-12-07")
+    expect(days("last-30")).toBe("2026-11-08 → 2026-12-07")
+    expect(days("this-week")).toBe("2026-12-07 → 2026-12-07")
+    expect(days("last-week")).toBe("2026-11-30 → 2026-12-06")
+    expect(days("this-month")).toBe("2026-12-01 → 2026-12-07")
+    expect(days("last-month")).toBe("2026-11-01 → 2026-11-30")
+    // A Sunday belongs to the week of the Monday before it.
+    expect(presetRange("this-week", "2026-12-06")).toEqual({ fromDay: "2026-11-30", toDay: "2026-12-06" })
+    // January's last month is December of the year before.
+    expect(presetRange("last-month", "2027-01-15")).toEqual({ fromDay: "2026-12-01", toDay: "2026-12-31" })
+  })
+
+  it("knows the preset the days are, and none for other days", () => {
+    expect(presetOf({ fromDay: "2026-11-30", toDay: "2026-12-06" }, today)).toBe("last-week")
+    expect(presetOf({ fromDay: "2026-11-29", toDay: "2026-12-06" }, today)).toBeNull()
+  })
+
+  it("steps a range by its own length, and never past today", () => {
+    const week = { fromDay: "2026-11-23", toDay: "2026-11-29" }
+    expect(daysIn(week)).toBe(7)
+    expect(stepRange(week, -1, today)).toEqual({ fromDay: "2026-11-16", toDay: "2026-11-22" })
+    expect(stepRange(week, 1, today)).toEqual({ fromDay: "2026-11-30", toDay: "2026-12-06" })
+    expect(stepRange({ fromDay: "2026-12-01", toDay: "2026-12-07" }, 1, today)).toBeNull()
+    expect(stepRange({ fromDay: "2026-12-06", toDay: "2026-12-06" }, 1, today)).toEqual({ fromDay: "2026-12-07", toDay: "2026-12-07" })
+    expect(shiftDays({ fromDay: "2026-03-01", toDay: "2026-03-01" }, -1)).toEqual({ fromDay: "2026-02-28", toDay: "2026-02-28" })
+  })
+
+  it("picks a preset, steps back and forward, and still takes two dates", () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(new Date("2026-12-07T10:00:00Z"))
+    try {
+      const onChange = vi.fn()
+      render(<RangeInputs fromDay="2026-11-23" toDay="2026-11-29" onChange={onChange} />)
+      expect(screen.getByText("7 days")).toBeInTheDocument()
+      fireEvent.click(screen.getByRole("button", { name: "Last week" }))
+      expect(onChange).toHaveBeenLastCalledWith({ fromDay: "2026-11-30", toDay: "2026-12-06" })
+      fireEvent.click(screen.getByRole("button", { name: "The 7 days before" }))
+      expect(onChange).toHaveBeenLastCalledWith({ fromDay: "2026-11-16", toDay: "2026-11-22" })
+      fireEvent.click(screen.getByRole("button", { name: "The 7 days after" }))
+      expect(onChange).toHaveBeenLastCalledWith({ fromDay: "2026-11-30", toDay: "2026-12-06" })
+      fireEvent.change(screen.getByLabelText("From"), { target: { value: "2026-11-29" } })
+      expect(onChange).toHaveBeenLastCalledWith({ fromDay: "2026-11-29", toDay: "2026-11-29" })
+      expect(screen.getByRole("button", { name: "Last week" })).toHaveAttribute("aria-pressed", "false")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("shows the pressed preset and stops at today", () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(new Date("2026-12-07T10:00:00Z"))
+    try {
+      render(<RangeInputs fromDay="2026-12-07" toDay="2026-12-07" onChange={() => {}} />)
+      expect(screen.getByRole("button", { name: "Today" })).toHaveAttribute("aria-pressed", "true")
+      expect(screen.getByText("1 day")).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "The 1 day after" })).toBeDisabled()
+      expect(screen.getByRole("button", { name: "The 1 day before" })).toBeEnabled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe("the same days earlier", () => {
+  it("moves the days and the instants back 7, 14 and 21 days, and reads the accounts as they stood then", () => {
+    const now = Date.parse("2026-12-07T10:00:00.000Z")
+    const refs = referencesOf({ fromDay: "2026-12-01", toDay: "2026-12-07" }, { from: "2026-12-01T00:00:00.000Z", to: "2026-12-08T00:00:00.000Z" }, now)
+    expect(refs.map((r) => r.offset)).toEqual([7, 14, 21])
+    expect(refs[0]).toEqual({
+      offset: 7,
+      days: { fromDay: "2026-11-24", toDay: "2026-11-30" },
+      range: { from: "2026-11-24T00:00:00.000Z", to: "2026-12-01T00:00:00.000Z" },
+      asOf: "2026-11-30T10:00:00.000Z",
+    })
+    expect(refs[2]?.days).toEqual({ fromDay: "2026-11-10", toDay: "2026-11-16" })
+    expect(refs[2]?.asOf).toBe("2026-11-16T10:00:00.000Z")
+  })
+
+  it("says the change as a share of the earlier number, and nothing where there is none to tell", () => {
+    expect(changeText(changeOf(112, 100))).toBe("+12%")
+    expect(changeText(changeOf(97, 100))).toBe("−3%")
+    expect(changeText(changeOf(100, 100))).toBe("0%")
+    expect(changeText(changeOf(4400, 1000))).toBe("+340%")
+    expect(changeText(changeOf(5, 0))).toBe("—")
+    expect(changeText(changeOf(null, 100))).toBe("—")
+    expect(changeText(changeOf(100, null))).toBe("—")
+    expect(pointsText(0.41, 0.38)).toBe("+3 pts")
+    expect(pointsText(0.3, 0.38)).toBe("−8 pts")
+    expect(pointsText(0.38, 0.38)).toBe("0 pts")
+    expect(pointsText(null, 0.38)).toBeNull()
+  })
+
+  it("puts the three changes side by side under a number, the earlier number in each one's title", () => {
+    render(<Deltas current={120} earlier={[{ offset: 7, value: 100 }, { offset: 14, value: 150 }, { offset: 21, value: null }]} />)
+    const line = screen.getByTestId("deltas")
+    expect(line).toHaveTextContent("7d +20%14d −20%21d —")
+    expect(within(line).getByTitle("7 days before: 100")).toBeInTheDocument()
+    expect(within(line).getByTitle("21 days before: not counted over these days")).toBeInTheDocument()
+  })
+})
+
+const WHOLE = { coverage: "whole", measuredFrom: null } as const
+const KEYS = ["signed_up", "credits_granted", "first_generation", "pricing_opened", "checkout_started", "paid"] as const
+const steps = (counts: readonly number[]): AccountStep[] => KEYS.map((key, i) => ({ key, count: counts[i]!, ...WHOLE }))
+const chainOf = (counts: readonly number[], asOf: string | null = null): AccountChainView => ({
+  unavailable: false,
+  range: { from: "2026-11-30T00:00:00.000Z", to: "2026-12-07T00:00:00.000Z", previousFrom: "2026-11-23T00:00:00.000Z" },
+  window: 7,
+  asOf,
+  steps: steps(counts),
+  ever: steps(counts),
+  own: steps(counts),
+  unfinished: 0,
+  biggestDrop: null,
+})
+const mark = { coverage: "whole", countedFrom: "2026-10-01" } as const
+const siteOf = (visitors: number, reachedSignIn: number, opened: number): SiteStepsView => ({
+  unavailable: false,
+  markCoverage: { visit: mark, signin_shown: mark, pricing_open: mark, service_open: mark, service_touch: mark, generate_blocked: mark, resumed_run: mark, signup: mark, held_back: mark },
+  visitors,
+  reachedSignIn,
+  pricingOpened: 0,
+  heldBack: 0,
+  heldBackClaimedSignedIn: 0,
+  signInReasons: [],
+  signups: { total: 0, countedVisitor: 50, afterBlocked: [] },
+  services: [{ service: "create-video", opened, touched: 0, blocked: 0, signedUpAfterBlocked: 0, ranAfterSignIn: 0, newAccountsRan: 0, newAccountsRanMissing: null, ranCountedUnder: null, ranIncludes: [], flagged: false, biggestDrop: null }],
+  returning: { visitors: 0 },
+  consentRate: null,
+  consentRateMissing: "too-few",
+  consentFromDay: null,
+  consentByCountry: null,
+  unique: null,
+})
+
+describe("every section set against the same days earlier", () => {
+  const fetchMock = vi.fn()
+  const WEEK = { fromDay: "2026-11-30", toDay: "2026-12-06" }
+  const RANGE = { from: "2026-11-30T00:00:00.000Z", to: "2026-12-07T00:00:00.000Z" }
+  const urls = (path: string) => fetchMock.mock.calls.map(([u]) => new URL(String(u), "http://x")).filter((u) => u.pathname === path)
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(new Date("2026-12-07T10:02:00Z"))
+    fetchMock.mockReset()
+    fetchMock.mockImplementation(async (url: unknown) => {
+      const u = new URL(String(url), "http://x")
+      const from = u.searchParams.get("from") ?? ""
+      // The days picked, then 7, 14 and 21 days before them.
+      const at = ["2026-11-30", "2026-11-23", "2026-11-16", "2026-11-09"].findIndex((d) => from.startsWith(d))
+      const body =
+        u.pathname === "/v1/admin/journey/chain"
+          ? [chainOf([280, 200, 100, 40, 20, 10]), chainOf([250, 200, 80, 40, 10, 5], "x"), chainOf([140, 100, 50, 20, 10, 5], "x"), chainOf([0, 0, 0, 0, 0, 0], "x")][at]
+          : u.pathname === "/v1/admin/journey/site-steps"
+            ? [siteOf(2000, 500, 120), siteOf(1600, 500, 100), siteOf(1000, 250, 0), siteOf(4000, 1000, 240)][at]
+            : { unavailable: true }
+      return new Response(JSON.stringify(body ?? { unavailable: true }), { status: 200, headers: { "content-type": "application/json" } })
+    })
+    vi.stubGlobal("fetch", fetchMock)
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  const wrap = (node: React.ReactNode) =>
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{node}</QueryClientProvider>)
+
+  it("reads the earlier accounts as they stood 7, 14 and 21 days ago, at a moment that holds still", async () => {
+    const { ChainWithReferences } = await import("./chain-with-references")
+    wrap(<ChainWithReferences days={WEEK} range={RANGE} />)
+    await screen.findByTestId("gate-paid-21")
+    await waitFor(() => expect(urls("/v1/admin/journey/chain")).toHaveLength(4))
+    expect(urls("/v1/admin/journey/chain").map((u) => [u.searchParams.get("from"), u.searchParams.get("asOf")]).sort()).toEqual([
+      ["2026-11-09T00:00:00.000Z", "2026-11-16T10:00:00.000Z"],
+      ["2026-11-16T00:00:00.000Z", "2026-11-23T10:00:00.000Z"],
+      ["2026-11-23T00:00:00.000Z", "2026-11-30T10:00:00.000Z"],
+      ["2026-11-30T00:00:00.000Z", null],
+    ])
+    expect(urls("/v1/admin/journey/site-steps").map((u) => u.searchParams.get("from")).sort()).toEqual(["2026-11-09", "2026-11-16", "2026-11-23", "2026-11-30"])
+  })
+
+  it("gives each gate its earlier count, the change, and how its share moved", async () => {
+    const { ChainWithReferences } = await import("./chain-with-references")
+    wrap(<ChainWithReferences days={WEEK} range={RANGE} />)
+    const cell = async (key: string, offset: number) => (await screen.findByTestId(`gate-${key}-${offset}`)).textContent
+    await waitFor(async () => expect(await cell("visitors", 7)).toBe("1,600+25%"))
+    expect(await cell("visitors", 14)).toBe("1,000+100%")
+    expect(await cell("visitors", 21)).toBe("4,000−50%")
+    // 280 against 250 is +12%. With no signed-in accounts read here, the step before is the sign-in window: 56% of it now, 50% then.
+    expect(await cell("signed_up", 7)).toBe("250+12%share +6 pts")
+    // 100 of 200 made something now, 80 of 200 then.
+    expect(await cell("first_generation", 7)).toBe("80+25%share +10 pts")
+    expect(await cell("paid", 14)).toBe("5+100%share 0 pts")
+    // Nobody signed up 21 days before: no change to tell, and its share was of another step, so no points either.
+    expect(await cell("paid", 21)).toBe("0—")
+  })
+
+  it("sets the visitor bars, each service and each account step of the page against the earlier days", async () => {
+    vi.setSystemTime(new Date("2026-12-07T10:02:00Z"))
+    wrap(<AdminJourneyFunnelPage />)
+    fireEvent.click(await screen.findByRole("button", { name: "Last week" }))
+    expect(screen.getByTestId("compare-note")).toHaveTextContent("Every number is set against the same days 7, 14 and 21 days before")
+    expect(screen.getByTestId("compare-note")).not.toHaveTextContent("Today is not over yet")
+    const visitors = await screen.findByRole("region", { name: "Visitors (every visitor, no cookies)" })
+    const bars = within(visitors).getByRole("list", { name: "Visitor steps" })
+    await waitFor(() => expect(within(bars).getAllByTestId("deltas")[0]).toHaveTextContent("7d +25%14d +100%21d −50%"))
+    const video = within(visitors).getByRole("rowheader", { name: "Create Video" }).closest("tr")!
+    // Opened by 120 now; by 100, by none and by 240 before.
+    expect(video.querySelector("td")).toHaveTextContent("1207d +20%14d —21d −50%")
+    fireEvent.click(screen.getByRole("button", { name: "Today" }))
+    expect(screen.getByTestId("compare-note")).toHaveTextContent("Today is not over yet")
+  })
+})
