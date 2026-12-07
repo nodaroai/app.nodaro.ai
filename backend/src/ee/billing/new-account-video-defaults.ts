@@ -20,7 +20,10 @@ export interface NewAccountVideoDefault {
 
 export const NEW_ACCOUNT_VIDEO_DEFAULTS: readonly NewAccountVideoDefault[] = [
   { surface: "Create Video", model: "seedance-2-fast", seconds: 4, resolution: "480p" },
-  { surface: "Studio shot", model: "seedance-2-fast", seconds: 4, resolution: "lowest" },
+  // Studio opens an account on free credits on the Flash version of its usual model, at the lowest resolution.
+  { surface: "Studio shot", model: "seedance-2-5-flash", seconds: 4, resolution: "lowest" },
+  // A character's emotion clip in Studio.
+  { surface: "Studio emotion clip", model: "seedance-2-fast", seconds: 4, resolution: "lowest" },
 ]
 
 /**

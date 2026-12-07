@@ -84,6 +84,13 @@ async function charged(body: Record<string, unknown>): Promise<{ identifier: str
   return { identifier, credits: credits! }
 }
 
+/** What each surface's first video is charged today. A reprice moves these on purpose. */
+const TODAYS_FIGURES: Record<string, { identifier: string; credits: number }> = {
+  "Create Video": { identifier: "seedance-2-fast:4s:480p", credits: 176 },
+  "Studio shot": { identifier: "seedance-2-5-flash:4s:480p", credits: 209 },
+  "Studio emotion clip": { identifier: "seedance-2-fast:4s:480p", credits: 176 },
+}
+
 describe("a new account can afford every video it meets first", () => {
   it("the welcome grant is what this guard holds them to", () => {
     expect(TIER_CREDITS.free).toBe(300)
@@ -112,11 +119,13 @@ describe("a new account can afford every video it meets first", () => {
     expect(credits, `${d.surface} at ${credits} credits`).toBeLessThanOrEqual(TIER_CREDITS.free)
   })
 
-  it("today's figures: both product defaults cost what the node's does", async () => {
+  it("today's figures, per surface", async () => {
+    const figures: Record<string, { identifier: string; credits: number }> = {}
     for (const d of NEW_ACCOUNT_VIDEO_DEFAULTS) {
       const resolution = d.resolution === "lowest" ? lowestResolution(MODEL_CATALOG[d.model]!) : d.resolution
-      expect(await charged({ provider: d.model, duration: d.seconds, resolution }), d.surface).toEqual({ identifier: "seedance-2-fast:4s:480p", credits: 176 })
+      figures[d.surface] = await charged({ provider: d.model, duration: d.seconds, resolution })
     }
+    expect(figures).toEqual(TODAYS_FIGURES)
   })
 
   it("each exemption says why, and a node it names exists", () => {
