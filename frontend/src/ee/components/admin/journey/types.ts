@@ -183,6 +183,35 @@ export interface AccountFunnelFilters {
   readonly product: string
 }
 
+/**
+ * The account funnel as one chain: each step counts the accounts that took it
+ * at or after the step before it, so a step never holds more than the one
+ * above it.
+ */
+export interface AccountChainView {
+  readonly unavailable: false
+  readonly range: { readonly from: string; readonly to: string; readonly previousFrom: string }
+  readonly window: number
+  /** The moment the accounts are read at; null for now. */
+  readonly asOf: string | null
+  /** In order, within `window` days of signing up; `signed_up` first. */
+  readonly steps: readonly AccountStep[]
+  /** The same at any time since. */
+  readonly ever: readonly AccountStep[]
+  /** Each step on its own, whatever came before it, at the same moment. */
+  readonly own: readonly AccountStep[]
+  /** Accounts whose `window` days had not all passed at that moment. */
+  readonly unfinished: number
+  readonly biggestDrop: { readonly from: AccountStepKey; readonly to: AccountStepKey; readonly lost: number; readonly rate: number } | null
+}
+
+export type AccountChainResponse = AccountChainView | { readonly unavailable: true }
+
+export interface AccountChainFilters extends AccountFunnelFilters {
+  /** The moment to read the accounts at (ISO); none is now. */
+  readonly asOf?: string
+}
+
 /** Every mark a visitor-step count can carry. */
 export type SiteMark =
   | "visit"

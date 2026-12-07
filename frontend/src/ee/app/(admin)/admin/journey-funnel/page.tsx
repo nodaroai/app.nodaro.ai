@@ -7,12 +7,13 @@ import { LanguageToggle, useNumbersLanguage } from "@/ee/components/admin/number
 import { RetentionPanel } from "@/ee/components/admin/numbers/retention-table"
 import { SourceValueTable } from "@/ee/components/admin/numbers/source-value-table"
 import { channelLabel, FUNNEL_CHANNEL_CHIPS } from "@/ee/components/admin/journey/channels"
-import type { FunnelFilters as Filters, FunnelView } from "@/ee/components/admin/journey/types"
+import type { AccountWindow, FunnelFilters as Filters, FunnelView } from "@/ee/components/admin/journey/types"
 import { FunnelChart } from "./funnel-chart"
 import { DROP_AFTER, DROP_TEXT, dayLabel, growthText, inputDay, rangeOfDays } from "./funnel-copy"
 import { useDeploymentPayerMode } from "../users/user-admin-helpers"
 import { FunnelFilters, RangeInputs, type FunnelFilterState } from "./funnel-filters"
-import { AccountFunnelSection } from "./account-funnel"
+import { AccountFunnelSection, WindowButtons } from "./account-funnel"
+import { FunnelChainSection } from "./funnel-chain"
 import { VisitorStepsSection } from "./visitor-funnel"
 
 const DEFAULT_DAYS = 30
@@ -91,6 +92,8 @@ export default function AdminJourneyFunnelPage() {
   const view = data && !data.unavailable ? data : null
   const payer = useDeploymentPayerMode()
   const consentedId = useId()
+  const [window, setWindow] = useState<AccountWindow>(7)
+  const days = range ? { fromDay: state.fromDay, toDay: state.toDay } : null
   // The page opens on the days every section counts in full: where the visitor counter started inside the
   // default range, the range starts on its first whole day, once, unless the admin has already picked days.
   const pickedDays = useRef(false)
@@ -120,10 +123,19 @@ export default function AdminJourneyFunnelPage() {
         {startsAtCounter && state.fromDay === startsAtCounter && ` The range starts on ${dayLabel(startsAtCounter)}, the first whole day the visitor counter has; pick an earlier day to see the accounts before it.`}
       </p>
 
-      <VisitorStepsSection days={range ? { fromDay: state.fromDay, toDay: state.toDay } : null} onFirstWholeDay={onFirstWholeDay} />
+      <div className="space-y-1">
+        <WindowButtons days={window} onWindow={setWindow} />
+        <p className="text-xs text-muted-foreground">Every step after sign-up on this page is counted within these days of signing up.</p>
+      </div>
+
+      <FunnelChainSection days={days} range={range} window={window} />
 
       <div className="border-t pt-6">
-        <AccountFunnelSection range={range} />
+        <VisitorStepsSection days={days} onFirstWholeDay={onFirstWholeDay} />
+      </div>
+
+      <div className="border-t pt-6">
+        <AccountFunnelSection range={range} days={window} />
       </div>
 
       <section aria-labelledby={consentedId} className="space-y-4 border-t pt-6">

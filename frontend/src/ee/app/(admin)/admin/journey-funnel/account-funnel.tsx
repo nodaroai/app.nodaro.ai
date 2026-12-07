@@ -99,44 +99,44 @@ function AccountDrop({ view }: { readonly view: AccountFunnelView }) {
   )
 }
 
-function AccountControls({
-  days,
+/** The days after sign-up every account step of the page is counted within. */
+export function WindowButtons({ days, onWindow }: { readonly days: AccountWindow; readonly onWindow: (w: AccountWindow) => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Days after sign-up">
+      <span className="text-sm text-muted-foreground me-1">Within:</span>
+      {WINDOWS.map((w) => (
+        <Button key={w} size="sm" variant={days === w ? "default" : "outline"} className="rounded-full" aria-pressed={days === w} onClick={() => onWindow(w)}>
+          {w} days
+        </Button>
+      ))}
+    </div>
+  )
+}
+
+function ProductSelect({
   product,
   products,
-  onWindow,
   onProduct,
 }: {
-  readonly days: AccountWindow
   readonly product: string
   readonly products: readonly string[]
-  readonly onWindow: (w: AccountWindow) => void
   readonly onProduct: (p: string) => void
 }) {
   const productId = useId()
   // A product the range no longer lists stays selectable, so the choice never vanishes from under the admin.
   const listed = product && !products.includes(product) ? [product, ...products] : products
   return (
-    <div className="flex flex-wrap items-end gap-4">
-      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Days after sign-up">
-        <span className="text-sm text-muted-foreground me-1">Within:</span>
-        {WINDOWS.map((w) => (
-          <Button key={w} size="sm" variant={days === w ? "default" : "outline"} className="rounded-full" aria-pressed={days === w} onClick={() => onWindow(w)}>
-            {w} days
-          </Button>
+    <label htmlFor={productId} className="flex flex-col gap-1 text-xs text-muted-foreground">
+      Product
+      <select id={productId} value={product} onChange={(e) => onProduct(e.target.value)} className="h-8 w-[180px] rounded-md border bg-background px-2 text-sm text-foreground">
+        <option value="">Every product</option>
+        {listed.map((p) => (
+          <option key={p} value={p}>
+            {p}
+          </option>
         ))}
-      </div>
-      <label htmlFor={productId} className="flex flex-col gap-1 text-xs text-muted-foreground">
-        Product
-        <select id={productId} value={product} onChange={(e) => onProduct(e.target.value)} className="h-8 w-[180px] rounded-md border bg-background px-2 text-sm text-foreground">
-          <option value="">Every product</option>
-          {listed.map((p) => (
-            <option key={p} value={p}>
-              {p}
-            </option>
-          ))}
-        </select>
-      </label>
-    </div>
+      </select>
+    </label>
   )
 }
 
@@ -145,8 +145,14 @@ function AccountControls({
  * step within N days of signing up: from the account records themselves, so
  * nobody is missing for having declined tracking.
  */
-export function AccountFunnelSection({ range }: { readonly range: { from: string; to: string } | null }) {
-  const [days, setDays] = useState<AccountWindow>(7)
+export function AccountFunnelSection({
+  range,
+  days,
+}: {
+  readonly range: { from: string; to: string } | null
+  /** The days after sign-up the steps are counted within: one choice for the whole page. */
+  readonly days: AccountWindow
+}) {
   const [product, setProduct] = useState("")
   const { data, isLoading, isFetching, isPlaceholderData, error } = useAccountFunnel(range ? { ...range, window: days, product } : null)
   const view = data && !data.unavailable ? data : null
@@ -164,7 +170,7 @@ export function AccountFunnelSection({ range }: { readonly range: { from: string
         {isFetching && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Loading" />}
       </div>
       <div className="flex flex-wrap items-end gap-4">
-        <AccountControls days={days} product={product} products={view?.products ?? []} onWindow={setDays} onProduct={setProduct} />
+        <ProductSelect product={product} products={view?.products ?? []} onProduct={setProduct} />
       </div>
 
       {isLoading && !data ? (

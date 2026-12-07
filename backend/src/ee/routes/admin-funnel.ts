@@ -4,7 +4,7 @@ import { supabase } from "../../lib/supabase.js"
 import { sendInternalError } from "../../lib/http-errors.js"
 import { isMissingFunctionError, isMissingTableError } from "../../lib/postgrest-errors.js"
 import { requireAdmin } from "../middleware/require-admin.js"
-import { buildAccountFunnelView, isProductSlug, MAX_PRODUCT_LENGTH, stepsSinceOf, type StepsSince } from "../journey/account-funnel.js"
+import { buildAccountChainView, buildAccountFunnelView, isProductSlug, MAX_PRODUCT_LENGTH, stepsSinceOf, type StepsSince } from "../journey/account-funnel.js"
 import {
   cachedFunnel,
   internalAccounts,
@@ -25,6 +25,12 @@ import { buildSiteStepsView, SITE_MARKS, siteStepSumsOf, type SiteMark } from ".
  *   within 7, 14 or 30 days and ever, per sign-up week too, optionally of one
  *   product; from when each step read from the journey is counted
  *   (`stepsSince`), and how many accounts have not had the whole window yet.
+ * GET /v1/admin/journey/chain       the same accounts as one chain, in order
+ *   (migration 911): how many took each step at or after the step before it
+ *   (credits, then a first generation, then the pricing, then checkout, then a
+ *   payment), within the window and ever, beside each step on its own.
+ *   `asOf` reads them as they stood at an earlier moment, so a range of last
+ *   week can be set beside this week's at the same age.
  * GET /v1/admin/journey/site-steps  the visitor steps of production's sites
  *   over a range of UTC days (migration 892, counts only): visitor-days, the
  *   sign-in offered and why, the sign-ups met, each Tools service's steps and
@@ -57,6 +63,9 @@ const accountsQuery = z.object({
     .transform((s) => (s.length > 0 ? s : null))
     .optional(),
 })
+
+/** `asOf`: the moment the accounts are read at. None is now. */
+const chainQuery = accountsQuery.extend({ asOf: isoTime.optional() })
 
 /** A UTC day that is a real date: 2026-02-30 is refused, not rolled over. */
 const utcDay = z
@@ -231,6 +240,41 @@ export async function adminFunnelRoutes(app: FastifyInstance) {
     } catch (err) {
       if (err instanceof Unavailable) return UNAVAILABLE
       return sendInternalError(reply, req, err, "Failed to load the account funnel")
+    }
+  })
+
+  app.get("/v1/admin/journey/chain", { preHandler: requireAdmin }, async (req, reply) => {
+    const parsed = chainQuery.safeParse(req.query ?? {})
+    if (!parsed.success) {
+      return reply.status(400).send({ error: { code: "validation_error", message: "Invalid account chain filters" } })
+    }
+    const q = parsed.data
+    const range = rangeOf(q.from, q.to, Date.now())
+    if (!range) {
+      return reply.status(400).send({ error: { code: "validation_error", message: "The range must run forwards and span at most a year" } })
+    }
+    const product = q.product ?? null
+    const asOf = q.asOf ? new Date(Date.parse(q.asOf)).toISOString() : null
+    const key = JSON.stringify(["chain", range.from, range.to, q.window, product, asOf])
+    try {
+      return await cachedFunnel(key, async () => {
+        const internal = await internalAccounts()
+        const [answer, since] = await Promise.all([
+          rpcOrUnavailable<unknown>("funnel_account_chain", {
+            p_from: range.from,
+            p_to: range.to,
+            p_window_days: q.window,
+            p_internal: internal,
+            p_product: product,
+            p_as_of: asOf,
+          }),
+          stepsSince(req.log),
+        ])
+        return buildAccountChainView({ answer, stepsSince: since, range, window: q.window, asOf })
+      })
+    } catch (err) {
+      if (err instanceof Unavailable) return UNAVAILABLE
+      return sendInternalError(reply, req, err, "Failed to load the account chain")
     }
   })
 

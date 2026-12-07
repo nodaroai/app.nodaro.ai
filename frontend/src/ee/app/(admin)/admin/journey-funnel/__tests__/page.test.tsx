@@ -120,7 +120,8 @@ const SITE_STEPS: SiteStepsView = {
 
 /** Each route's answer: the account funnel, the visitor steps, and the consented funnel for every other. */
 const answerFor = (url: unknown): unknown =>
-  String(url).includes("/journey/accounts") ? ACCOUNTS : String(url).includes("/journey/site-steps") ? SITE_STEPS : VIEW
+  // The path in order has its own tests (chain.test.tsx): here it is not on the database.
+  String(url).includes("/journey/chain") ? { unavailable: true } : String(url).includes("/journey/accounts") ? ACCOUNTS : String(url).includes("/journey/site-steps") ? SITE_STEPS : VIEW
 
 const fetchMock = vi.fn()
 beforeEach(() => {

@@ -288,3 +288,78 @@ export function buildAccountFunnelView(input: {
     biggestDrop: accountDropOf(steps),
   }
 }
+
+/** The steps after sign-up, in the order the chain takes them. */
+const CHAIN_AFTER_SIGN_UP = ACCOUNT_STEPS.filter((key) => key !== "signed_up")
+
+/**
+ * The account funnel as one chain (funnel_account_chain(), migration 911):
+ * each step counts the accounts that took it at or after the step before it,
+ * so a step never holds more than the one above it.
+ */
+export interface AccountChainView {
+  readonly unavailable: false
+  readonly range: FunnelRange
+  readonly window: number
+  /**
+   * The moment the accounts are read at; null for now. A range read as of an
+   * earlier moment holds only the accounts and the steps of by then.
+   */
+  readonly asOf: string | null
+  /** In order, within `window` days of signing up; `signed_up` first. */
+  readonly steps: readonly AccountStep[]
+  /** The same at any time since. */
+  readonly ever: readonly AccountStep[]
+  /** Each step on its own, whatever came before it, at the same moment. */
+  readonly own: readonly AccountStep[]
+  /** Accounts whose `window` days had not all passed at that moment. */
+  readonly unfinished: number
+  /** Between the steps counted over the whole range only. */
+  readonly biggestDrop: AccountDrop | null
+}
+
+const COVERAGE_RANK: Readonly<Record<Coverage, number>> = { whole: 0, since: 1, unknown: 2, none: 3 }
+
+/** The lesser cover of two: a chain step is counted only where every step before it is. */
+function lesserOf(a: Measured, b: Measured): Measured {
+  if (COVERAGE_RANK[a.coverage] !== COVERAGE_RANK[b.coverage]) return COVERAGE_RANK[a.coverage] > COVERAGE_RANK[b.coverage] ? a : b
+  if (a.coverage !== "since" || !a.measuredFrom || !b.measuredFrom) return a
+  return Date.parse(a.measuredFrom) >= Date.parse(b.measuredFrom) ? a : b
+}
+
+export function buildAccountChainView(input: {
+  readonly answer: unknown
+  /** From when each journey step is written; null when that could not be read. */
+  readonly stepsSince: StepsSince | null
+  readonly range: FunnelRange
+  readonly window: number
+  readonly asOf: string | null
+}): AccountChainView {
+  const answer = recordOf(input.answer)
+  const signedUp = count(answer.signed_up)
+  const since = input.stepsSince
+  const own = (key: AccountStepKey): Measured =>
+    isJourneyStep(key) ? measuredOf(since ? since[key] : undefined, input.range.from) : WHOLE
+  // In the chain a step is behind every step before it: it is counted only from when they all are.
+  const inChain = CHAIN_AFTER_SIGN_UP.reduce<Map<AccountStepKey, Measured>>((acc, key, i) => {
+    const before = i > 0 ? acc.get(CHAIN_AFTER_SIGN_UP[i - 1]!)! : WHOLE
+    return new Map(acc).set(key, lesserOf(own(key), before))
+  }, new Map())
+  const chained = (key: AccountStepKey): Measured => inChain.get(key) ?? WHOLE
+  const list = (source: unknown, measured: (key: AccountStepKey) => Measured): AccountStep[] => {
+    const row = recordOf(source)
+    return ACCOUNT_STEPS.map((key) => ({ key, count: key === "signed_up" ? signedUp : count(row[key]), ...measured(key) }))
+  }
+  const steps = list(answer.chain, chained)
+  return {
+    unavailable: false,
+    range: input.range,
+    window: input.window,
+    asOf: input.asOf,
+    steps,
+    ever: list(answer.chain_ever, chained),
+    own: list(answer.own, own),
+    unfinished: count(answer.unfinished),
+    biggestDrop: accountDropOf(steps),
+  }
+}

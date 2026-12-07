@@ -125,12 +125,52 @@ same calculation, is on the Users page, the Funnel page and Admin → Numbers.
 
 ## The funnel
 
-Admin → Funnel shows where people stop, in three parts, over one range of days.
+Admin → Funnel shows where people stop, in four parts, over one range of days. One
+choice at the top, 7, 14 or 30 days (7 unless another is picked), says how long after
+signing up a step of an account is counted, for every part of the page.
+
+**The whole path, in order.** One table from a visit to a payment, one step after the
+other:
+
+1. **Visitors**: signed-out visitor-days, counted without cookies.
+2. **Different visitors**: the signed-out browsers of a whole UTC week or month. It has
+   a number only when the days picked are exactly one week (Monday to Sunday) or one
+   calendar month, and only where the count is switched on (see "Different people",
+   below); otherwise the row says why it has none.
+3. **Saw the sign-in window**: the signed-out visitor-days offered a sign-in.
+4. **Signed in**: the different accounts that used a site signed in on these days, new
+   or not, with how many of them signed up before.
+5. **Signed up**: the new accounts, from the account records.
+6. **Got the free credits**, then **made a first video or image**, then **opened
+   pricing**, then **opened checkout**, then **paid**.
+
+From "Signed up" down, a step counts only the accounts that took it at or after the
+step before it, within the days chosen: a first video or image made after the credits
+were taken, the pricing opened after that, a checkout after that, a payment after
+that. Each is the first of its kind after the step before, so an account that looked
+at the pricing before it made anything and again after is counted by the second look.
+No step can hold more than the one above it. Under the table, the page says how many
+accounts paid in any order and how many of them did not take every step in this
+order: they are in the account funnel below, which counts each step on its own.
+
+Each row has a percentage, in one of two ways:
+
+- **Of the step before**: each step as a share of the one above it.
+- **Of one step**: every step from the one picked down as a share of it (pick
+  "Visitors" to read the whole path as shares of the visitors, or "Signed up" as shares
+  of the new accounts).
+
+The rows are in three units: visitor-days, browsers and accounts. A percentage between
+two units is marked "≈": it is an estimate, not a share of the same people, and can
+pass 100%. A step not counted over every day picked gets no percentage, and the step
+after it is set against the last one counted in full. The page names the biggest drop
+between two steps of the chain.
+
 
 **Every account, from sign-up to payment.** The accounts that signed up in the range,
 read from the account records, so nobody is missing for having declined tracking.
 The company's own accounts are left out. Each step counts the accounts that reached
-it within 7, 14 or 30 days of signing up (7 unless another is picked), so an older
+it within the days chosen at the top of the page, so an older
 week is not flattered by the time it had. Under each step, "ever" counts the same at
 any time since sign-up. Each step is counted on its own: an account that paid without
 taking the free credits still counts as paid.

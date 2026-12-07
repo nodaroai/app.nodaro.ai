@@ -5494,7 +5494,7 @@ first touch (its first visit's channel) and last touch (its last visit with a
 channel other than direct before its first payment) are worked out from them.
 A browser whose visits already belong to another account keeps them there.
 
-The admin panel reads the journey back through five administrator-only routes, which are not part of the public API: `GET /v1/admin/users/:id/journey` (one account's arrival, visits and steps; to an administrator's signed-in browser session only, `403 in_app_only` to a key or a token), `GET /v1/admin/journey/funnel?from&to&channel&source&campaign&landing` (the funnel of visitors who allowed tracking, by default the last 30 days, at most 366; `visitsSince` is when the first visit of a production site was recorded, `null` before any), `GET /v1/admin/journey/accounts?from&to&window&product` (the account funnel, below), `GET /v1/admin/journey/site-steps?from&to` (the visitor steps, below) and `GET /v1/admin/journey/touches?ids=…` (first and last touch for the Users table). Before the journey tables reach the database, each answers `{ "unavailable": true }`.
+The admin panel reads the journey back through six administrator-only routes, which are not part of the public API: `GET /v1/admin/users/:id/journey` (one account's arrival, visits and steps; to an administrator's signed-in browser session only, `403 in_app_only` to a key or a token), `GET /v1/admin/journey/funnel?from&to&channel&source&campaign&landing` (the funnel of visitors who allowed tracking, by default the last 30 days, at most 366; `visitsSince` is when the first visit of a production site was recorded, `null` before any), `GET /v1/admin/journey/accounts?from&to&window&product` (the account funnel, below), `GET /v1/admin/journey/chain?from&to&window&product&asOf` (the same accounts as one chain, in order, below), `GET /v1/admin/journey/site-steps?from&to` (the visitor steps, below) and `GET /v1/admin/journey/touches?ids=…` (first and last touch for the Users table). Before the journey tables reach the database, each answers `{ "unavailable": true }`.
 
 `GET /v1/admin/journey/accounts` counts every account that signed up in the range, read from the account records whether or not its visitor allowed tracking, the company's own accounts left out.
 
@@ -5515,6 +5515,22 @@ The answer:
 - `weeks`: one row per sign-up week (`week`, its Monday in Israel time as `YYYY-MM-DD`), with `signedUp`, `creditsGranted`, `firstGeneration`, `checkoutStarted` and `paid` within the window, and `finished` once every account of the week has had the whole window. The rows are whole weeks, from the Monday at or before `from` to the Monday at or after `to`, so the first and last can include sign-ups just outside the range. Weeks cover every product, whatever `product` is.
 - `weeksMeasured`: `{ coverage, measuredFrom }` for each step, as in `steps`, but measured from the first week's Monday (00:00 in Israel) instead of `from`: the weeks start before the range, so a step first recorded between that Monday and `from` is `whole` in `steps` and `since` here.
 - `biggestDrop`: `{ from, to, lost, rate }`, the step to the next that loses the most accounts (`rate` is the share of `from` that reached `to`, 0 to 1), or `null`. Only steps whose `coverage` is `whole` are compared: one that is not is skipped, and the step after it is compared with the last one counted over the whole range.
+
+`GET /v1/admin/journey/chain` reads the same accounts as one chain. The account funnel counts each step on its own; here a step counts only the accounts that took it at or after the step before it: the free credits, then a first generation, then the pricing opened, then a live checkout, then a payment. Each is the first of its kind after the step before it, so an account that opened the pricing before it made anything and again after is counted by the second time.
+
+- `from`, `to`, `window`, `product`: as for the account funnel.
+- `asOf`: an ISO time. The accounts are read as they stood then: only the ones that had signed up by then, and only the steps that had happened by then. Left out is now. A range of last week read as of a week ago has had the same time as this week's range has had today.
+
+The answer:
+
+- `range`, `window`: as for the account funnel; `asOf`: the moment read at as an ISO time, `null` for now.
+- `steps`: `signed_up`, `credits_granted`, `first_generation`, `pricing_opened`, `checkout_started` and `paid`, in order, each `{ key, count, coverage, measuredFrom }` within `window` days of signing up. A step is counted only from when every step before it is, so its `coverage` is the least of its own and of the steps above it.
+- `ever`: the same chain at any time since sign-up (up to `asOf`).
+- `own`: each step on its own at the same moment, as the account funnel counts it, with its own `coverage`.
+- `unfinished`: the accounts whose `window` days had not all passed at that moment.
+- `biggestDrop`: as for the account funnel, between the steps of the chain.
+
+Before the function reaches the database it answers `{ "unavailable": true }`.
 
 `GET /v1/admin/journey/site-steps` counts the steps of every visitor of the production sites, whether or not they allowed tracking. It holds counts only: each browser is counted once a day per step without anything that says who it is, so every number is of visitor-days (one person on one day; a person who comes on three days counts three times).
 

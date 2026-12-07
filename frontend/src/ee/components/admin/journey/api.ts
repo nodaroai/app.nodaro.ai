@@ -2,6 +2,8 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { getAuthHeaders } from "@/lib/api"
 import { hasAdmin } from "@/lib/edition"
 import type {
+  AccountChainFilters,
+  AccountChainResponse,
   AccountFunnelFilters,
   AccountFunnelResponse,
   FunnelFilters,
@@ -86,6 +88,18 @@ export function useAccountFunnel(filters: AccountFunnelFilters | null) {
   return useQuery<AccountFunnelResponse>({
     queryKey: ["admin", "journey", "accounts", search] as const,
     queryFn: ({ signal }) => getJson<AccountFunnelResponse>(`/v1/admin/journey/accounts?${search}`, "Failed to load the account funnel", signal),
+    enabled: hasAdmin() && filters !== null,
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
+  })
+}
+
+/** The account funnel as one chain, in order; null filters ask nothing and the last answer stays on screen. */
+export function useAccountChain(filters: AccountChainFilters | null) {
+  const search = filters ? `${accountFunnelSearch(filters)}${filters.asOf ? `&asOf=${encodeURIComponent(filters.asOf)}` : ""}` : ""
+  return useQuery<AccountChainResponse>({
+    queryKey: ["admin", "journey", "chain", search] as const,
+    queryFn: ({ signal }) => getJson<AccountChainResponse>(`/v1/admin/journey/chain?${search}`, "Failed to load the account chain", signal),
     enabled: hasAdmin() && filters !== null,
     staleTime: 60_000,
     placeholderData: keepPreviousData,
