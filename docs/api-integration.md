@@ -9896,6 +9896,18 @@ A session joins one agent to one editor tab:
    the stream's pings with heartbeats (below), and posts each answer back. A
    call of the agent waits at most 45 seconds for the tab.
 
+**Command budgets.** Each kind of command has a wait on the server, counted
+from the moment the agent's call starts: `timeline` 15 s, `apply` 30 s,
+`undo` 15 s, `add_media` 25 s, `frames` 40 s. The tab is given 5 seconds less
+(`timeline` 10 s, `apply` 25 s, `undo` 10 s, `add_media` 20 s, `frames` 35 s),
+so it gives up before the server does. Each `editor_command` carries in
+`budgetMs` what is left of the tab's budget as the stream hands it on; the
+server does not hand on a command whose budget has already run out. The panel
+counts `budgetMs` from the moment it reads the command, must not start a
+command whose budget has run out, and must not commit an edit after it. Even
+so, the agent treats an edit that timed out as one that may have been made
+(below).
+
 **Staying connected: pings and heartbeats.** The tab counts as connected
 while its stream is live. The server pings the stream as soon as it opens and
 every 10 seconds after (`editor_ping { streamId, seq }`, `seq` counting from
@@ -9966,15 +9978,21 @@ none open takes the first one it opens. A page never ends the session as it
 unloads: it cannot tell a reload from a close, and a closed tab ends by
 itself after 3 minutes.
 
-**Frames.** A `frames` command's answer carries the frames as base64 JPEGs,
-each at most 512 KB, at most 1280 pixels wide and 2048 tall, and a contact
-sheet when one was asked. Each must decode as a JPEG; the server stores a
-copy it encoded again itself (nothing but the picture is kept), asks the
-deployment's upload policy about that copy, and stores it for a day under
-`editor-frames-tmp/` (served with `Cache-Control: private, no-store`), then
-removes it; frames never count against the person's storage. Frames the
-server cannot take answer `422 frames_refused` (`403 upload_blocked` when the
-policy refuses them), and the agent is told the same.
+**Frames.** A `frames` command's answer carries exactly the frames asked
+for: one base64 JPEG per second asked, in order, and a contact sheet only when
+one was asked (`args.sheet`). Each is at most 512 KiB, at most 1280 pixels
+wide and 2048 tall, and must decode as a JPEG. The server stores a copy it
+encoded again itself (nothing but the picture is kept), at the best quality
+that keeps it within 512 KiB (a picture that does not fit even at the lowest
+is refused), asks the deployment's upload policy about that copy, and stores
+it for a day under `editor-frames-tmp/` (served with
+`Cache-Control: private, no-store`), then removes it; frames never count
+against the person's storage. An answer with more or fewer frames, a missing
+sheet or one not asked for, or frames the server cannot take answers
+`422 frames_refused` (`403 upload_blocked` when the policy refuses them), and
+the agent is told the same. The server writes `urls`, `sheetUrl`, `expiresAt`
+and `image` into the agent's answer itself: the same keys in the tab's own
+`result` are dropped.
 
 Limits: pairing 20 a minute per person; rejoining 20 a minute per session;
 heartbeats 30 a minute per session; answers 600 a minute per person. A limit
@@ -9985,9 +10003,24 @@ up the person's.
 
 `/v1/editor-agent/internal/sessions/*` serve the MCP server's editor tools
 and answer only its own internal calls: any other caller gets `404`. The MCP
-tools are the way to use them, from an MCP client connected with Nodaro's
-sign-in (OAuth): a client connected with an API key is refused
-`403 personal_key_refused` on every one of them.
+tools are the way to use them, from an MCP client connected through an OAuth
+app (Nodaro's sign-in for apps). Every call is checked:
+
+- **The credential.** Only an MCP connection made with an OAuth app's token
+  may use them. A client connected with an API key is refused
+  `403 personal_key_refused`; one connected with a person's own sign-in token
+  is answered `404`, as any other caller.
+- **The grant.** The connection's grant must hold `editor:read`, else
+  `403 editor_not_granted`. A session is opened for editing only when the
+  grant also holds `editor:write`: asked for `grant: "edit"` without it, the
+  session is opened `read`, and the answer's `grant` says so. Every edit
+  (`apply`, `undo`, `add_media`) asks again: without `editor:write` it is
+  refused `403 editor_not_granted`, and in a session opened `read` it is
+  refused `403 read_only_session`. The two scopes are offered to OAuth apps
+  together with the editor tools.
+- **The app.** A session belongs to the account and to the OAuth app that
+  opened it: to another app's connection it reads as
+  `404 session_not_found`.
 
 | Method | Path | Body | Answer |
 |---|---|---|---|
@@ -9998,34 +10031,64 @@ sign-in (OAuth): a client connected with an API key is refused
 
 Command kinds: `timeline { withOperations }`, `apply { label, agent, ops,
 expectRevision? }` (the server adds the `batchId` the edit is undone and
-found by), `undo { agent }`, `add_media { items: [{ assetId, url, name, mime }],
-place?, label, agent }` (the server adds the `requestId` the tab reports the
-import on; each `url` is an `https` file of the deployment's own storage), and
-`frames { seconds, width: 320 | 480 | 640, sheet }` (at most
+found by, and answers it), `undo { batchId, agent? }` (`batchId` is required:
+the `batchId` the `apply` answered; the tab undoes that batch only while it is
+the newest change, refusing `409 not_newest` otherwise, and answers
+`409 batch_not_found` when the batch is no longer in the editor's history,
+which means it was undone already), `add_media { items: [{ assetId, url, name,
+mime }], place?, label, agent }` (the server adds the `requestId` the tab
+reports the import on; each `url` is an `https` file of the deployment's own
+storage), and `frames { seconds, width: 320 | 480 | 640, sheet }` (at most
 12 times; the answer adds `urls`, `sheetUrl`, `expiresAt` and the sheet, or
-the single frame, as `image: { mimeType, data }`). A `label` is shown to the
-person: printable characters only. Times are milliseconds since the epoch.
+the single frame, as `image: { mimeType, data }`). `agent` is a short id
+(lowercase letters, digits and dashes) and defaults to `agent`. A `label` is
+shown to the person: printable characters only, refused otherwise. The
+`clientName` and `agentName` a session is opened with are shown too: they are
+cleaned instead (each run of characters that are not printable becomes a
+space, and the name is cut to 100 and 60 characters), and refused only when
+nothing printable is left. Times are milliseconds since the epoch.
 
 Each item of a media request reads `requested` until the tab reports on it
 (`fetching`, `importing`, `added`, `placed` or `failed`); a request never
-sent (no tab connected) reads `failed`.
+sent (no tab connected) reads `failed`. A session lists its newest 20 media
+requests in `mediaAdds`.
 
-**Frames budget.** An account may ask for 240 frames a clock hour (a contact
-sheet counts as one), for at most 120 MB of stored frames an hour; across the
-turn of an hour a burst can take up to twice that. A frames command is counted
-before the tab is asked, and given back only when no tab was connected to ask
-(`409 tab_not_connected`). Past the budget: `429 frames_budget_exhausted`, with
-`details.retryAt` (the next hour). Frames commands are also held to 10 a minute
-per account (`429 frames_rate_limited`).
+**Frames budget.** An account may store 240 frame images a clock hour (a
+contact sheet counts as one), so at most 120 MiB of stored frames an hour;
+across the turn of an hour a burst can take up to twice that. A frames
+command's images are reserved before the tab is asked; only the images that
+were stored stay counted. The rest is given back: all of them when the
+command was never sent (`409 tab_not_connected`, `503 store_unavailable`),
+when the tab answered an error, when the answer was refused
+(`422 frames_refused`, `403 upload_blocked`) or not stored
+(`503 frames_not_stored`, which keeps only what reached storage), and when
+the call gave up before any answer was taken. Past the budget:
+`429 frames_budget_exhausted`, with `details.retryAt` (the next hour). Frames
+commands are also held to 10 a minute per account
+(`429 frames_rate_limited`).
 
 **When the outcome is not known.** A command the tab may have run without the
-agent hearing back (`504 tab_not_responding`, `503 outcome_unknown`, or a
+agent hearing back (`504 tab_not_responding`, `502 outcome_unknown`, or a
 `413 answer_too_large` for an edit) carries `details.kind` and the ids it was
-sent with: `batchId` for `apply`, `requestId` for `add_media`, `agent`. Its
-`recovery` says what to look at before sending it again: the batch in the
-timeline's recent batches, the newest batch of that agent for an undo, the
-request in `mediaAdds`. Answers over 64 KB pass from the tab's server to the
-agent's through a key kept a short while; an answer over 2 MB is not passed on.
+sent with: `batchId` for `apply` and `undo`, `requestId` for `add_media`,
+`agent`. Its `recovery` says what to look at before sending it again:
+
+- `apply`: look for its batch in the timeline's recent batches, and send the
+  edit again only if it is not there, with `expectRevision` set to the
+  revision that read returned, so it cannot land twice;
+- `undo`: look for the batch it named; if it is gone, the undo went through,
+  and undo is sent again (with the same `batchId`) only if it is still there;
+- `add_media`: look at the request in `mediaAdds`; once any item reads
+  anything but `requested`, the tab took it. A request no longer listed there
+  (a session keeps its newest 20) is not known any more: do not send it again;
+  read the timeline and add the files again only if they are not in it.
+
+When the server could not hand an edit to the tab (its store failed while
+sending it), the call still waits out the command's budget: the tab may have
+received it all the same, and its answer, if it comes, is the outcome. Only
+then is it `502 outcome_unknown`. Answers over 64 KB pass from the tab's
+server to the agent's through a key kept a short while; an answer over 2 MB is
+not passed on.
 
 ### Errors
 
@@ -10042,6 +10105,7 @@ Every refusal is `{ error: { code, message, recovery, details? } }`:
 | 403 | `read_only_session` | An edit in a session opened without edit permission. |
 | 403 | `upload_blocked` | The deployment's upload policy refused the frames. |
 | 403 | `personal_key_refused` | The MCP client is connected with an API key: connect it with Nodaro's sign-in (OAuth). |
+| 403 | `editor_not_granted` | The MCP connection's grant does not hold the editor (`details.scope`: `editor:read`), or editing (`editor:write`) for an edit. Reconnect the client and allow it. |
 | 404 | `session_not_found` | No such session of the caller's. |
 | 404 | `project_not_found` | No such project of the caller's. |
 | 404 | `unknown_request` | A media report for a request the server did not make. |
@@ -10051,6 +10115,7 @@ Every refusal is `{ error: { code, message, recovery, details? } }`:
 | 409 | `tab_not_connected` | The tab is reloading, asleep, offline, closed, or in the background (bring it to the front); `details.rejoinableUntil` says when the session ends unless it comes back. Call again in a few seconds. |
 | 409 | `editor_too_old` | The editor in the tab cannot take agent commands yet: reload it. |
 | 409 | `revision_changed`, `media_still_importing`, `nothing_to_undo`, `not_newest` | The editor refused the command (see `recovery`). |
+| 409 | `batch_not_found` | The batch an undo names is not in the editor's history: it was undone already. Nothing was undone now. |
 | 410 | `session_ended` | The session ended; `details.reason` says why. |
 | 410 | `link_used_or_expired` | The link was used or has expired. |
 | 410 | `late_answer` | An answer arrived after its call gave up. |
@@ -10062,10 +10127,10 @@ Every refusal is `{ error: { code, message, recovery, details? } }`:
 | 429 | `frames_budget_exhausted` | The account's frames for this hour are used up; `details.retryAt` says when more can be asked. |
 | 429 | `frames_rate_limited` | Frames were asked for too often: wait a minute. |
 | 500 | `render_failed` | The editor could not render the frames. |
+| 502 | `outcome_unknown` | The server lost track of the command, so it is not known what the editor did; `details` carries its kind and ids. Look before sending it again. |
 | 503 | `not_available` | Editor sessions are not available on this deployment. |
 | 503 | `store_unavailable` | The session store cannot be reached right now. |
 | 503 | `frames_not_stored` | The frames could not be stored: try again. |
-| 503 | `outcome_unknown` | The server lost track of the command, so it is not known what the editor did; `details` carries its kind and ids. Look before sending it again. |
 | 504 | `tab_not_responding` | The tab did not answer in time; `details` carries the command's kind and ids. For an edit, look for its batch in the timeline before sending it again. |
 
 ## Voice, Voice Changer Pro & media endpoints

@@ -1,6 +1,6 @@
 // The editor tab's side of an agent session: pairing, rejoining after a reload, the command stream, heartbeats, answers, media states and the end.
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { MAX_ANSWER_BYTES } from "../../lib/editor-agent/keys.js"
+import { COMMAND_BUDGET_MS, MAX_ANSWER_BYTES, tabBudgetMs } from "../../lib/editor-agent/keys.js"
 import { editorAgentRoutes } from "../editor-agent.js"
 import { streamRoutesApp, streamRoutesContract, TEST_PING_MS } from "./editor-agent-stream-contract.js"
 import { ME, OTHER, PROJECT, buildTestApp, jwt, openStream, pairedSession, panel, until, type TestApp } from "./editor-agent-test-app.js"
@@ -20,7 +20,7 @@ async function testApp(): Promise<TestApp> {
 }
 
 async function waiting(t: TestApp, userId = ME, projectId: string | null = PROJECT) {
-  return t.store.create({ userId, clientName: "Claude", agentName: "editor-bot", grant: "edit", projectId })
+  return t.store.create({ userId, appId: "app-1", clientName: "Claude", agentName: "editor-bot", grant: "edit", projectId })
 }
 
 const paired = pairedSession
@@ -145,11 +145,13 @@ describe("editor agent panel routes", () => {
     expect(await t.store.liveStream(sessionId)).not.toBe(firstId)
 
     const record = (await t.store.load(sessionId))!
-    const call = t.otherProcess.send(record, "timeline", { withOperations: false }, { budgetMs: 5_000 })
+    const call = t.otherProcess.send(record, "timeline", { withOperations: false }, { budgetMs: COMMAND_BUDGET_MS.timeline })
     await until(() => second.events.some((e) => e.type === "editor_command"))
     const command = second.events.find((e) => e.type === "editor_command")!.data
     expect(command).toMatchObject({ kind: "timeline", args: { withOperations: false }, streamId: await t.store.liveStream(sessionId) })
-    expect(command.budgetMs).toBeGreaterThan(4_000)
+    // The tab's budget: the call's wait less the grace, so the tab gives up before the server does.
+    expect(command.budgetMs).toBeGreaterThan(tabBudgetMs(COMMAND_BUDGET_MS.timeline) - 2_000)
+    expect(command.budgetMs).toBeLessThanOrEqual(tabBudgetMs(COMMAND_BUDGET_MS.timeline))
 
     const answer = await t.app.inject({
       method: "POST",

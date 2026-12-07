@@ -41,17 +41,26 @@ const maybeMade = (d: Details) => (EDITS.has(d.kind) ? " The edit may or may not
  * What to do when an edit's outcome is not known (the details carry its kind and
  * ids): look first, and send it again only if it did not happen. One builder
  * behind every such refusal, so their recoveries never drift apart.
+ *
+ * An undo is asked first: it names the batch it undoes, so its batch id means
+ * the opposite of an apply's (gone = done).
  */
 const lookFirst = (d: Details): string => {
   const batch = text(d.batchId)
-  if (batch) return `First call editor_get_timeline and look for batch ${batch} in recent_batches; send the edit again only if it is not there.`
   if (d.kind === "undo") {
     const agent = text(d.agent)
-    return `First call editor_get_timeline and look at recent_batches: if the newest batch ${agent ? `agent ${agent}` : "your agent"} made (the one you meant to undo) is gone, the undo went through; call undo again only if it is still there.`
+    const which = batch ? `batch ${batch}` : `the newest batch ${agent ? `agent ${agent}` : "your agent"} made (the one you meant to undo)`
+    return `First call editor_get_timeline and look for ${which} in recent_batches: if it is gone, the undo went through; call undo again (with the same batchId) only if it is still there.`
+  }
+  if (batch) {
+    return `First call editor_get_timeline and look for batch ${batch} in recent_batches; send the edit again only if it is not there, with expectRevision set to the revision that call returned, so the edit cannot land twice.`
   }
   const request = text(d.requestId)
   if (request) {
-    return `First call get_editor_session and look at media request ${request} in mediaAdds: once any of its items reads anything but requested, the tab took the request, so do not send it again; send it again only if every item still reads requested a minute from now.`
+    return (
+      `First call get_editor_session and look at media request ${request} in mediaAdds: once any of its items reads anything but requested, the tab took the request, so do not send it again; send it again only if every item still reads requested a minute from now. ` +
+      `If the request is no longer listed (a session keeps its newest 20 requests), its state is not known any more: do not send it again; call editor_get_timeline, and add the files again only if they are not in the editor.`
+    )
   }
   return "Call again."
 }
@@ -82,8 +91,10 @@ export const EDITOR_AGENT_ERRORS = {
     message: (d) => `The tab did not answer ${num(d.seconds) !== null ? `within ${num(d.seconds)} s` : "in time"}.${maybeMade(d)}`,
     next: lookFirst,
   },
+  // 502, never 503: from these routes a 503 means "not available on this server", and a
+  // client reading it that way would send the edit again instead of looking first.
   outcome_unknown: {
-    status: 503,
+    status: 502,
     message: (d) => `This server lost track of the command, so it is not known what the editor did with it.${maybeMade(d)}`,
     next: lookFirst,
   },
@@ -114,6 +125,15 @@ export const EDITOR_AGENT_ERRORS = {
     status: 403,
     message: fixed("Editor sessions cannot be opened or used with an API key."),
     next: fixed("Connect your MCP client with Nodaro's sign-in (OAuth) instead of an API key, then call open_editor_session."),
+  },
+  editor_not_granted: {
+    status: 403,
+    message: (d) =>
+      d.scope === "editor:write" ? "This connection was not granted editing in the editor." : "This connection was not granted access to the editor.",
+    next: (d) =>
+      d.scope === "editor:write"
+        ? "Reconnect your client and allow it to edit in the editor, then call open_editor_session; reading the editor still works."
+        : "Reconnect your client and allow it the editor, then call open_editor_session.",
   },
   editor_too_old: {
     status: 409,
@@ -223,14 +243,23 @@ export const EDITOR_AGENT_ERRORS = {
     next: fixed("Nothing to undo; make a new change with editor_apply_edits if one is needed."),
     fromTab: true,
   },
+  // An undo names its batch: one that is gone was undone already (an undo sent again after its answer was lost).
+  batch_not_found: {
+    status: 409,
+    message: (d) =>
+      `${text(d.batchId) ? `Batch ${text(d.batchId)}` : "That batch"} is not in the editor's history: it was undone already, or was never made in this tab.`,
+    next: fixed("Nothing was undone now. Call editor_get_timeline and look at recent_batches before changing anything else."),
+    fromTab: true,
+  },
   not_newest: {
     status: 409,
     message: (d) => {
       const top = (d.top ?? {}) as Record<string, unknown>
       const label = text(top.label)
-      return label ? `Your newest batch is not the newest change: "${label}" by ${text(top.by) ?? text(top.agent) ?? "the person"} came after it.` : "Your newest batch is not the newest change."
+      const which = text(d.batchId) ? `Batch ${text(d.batchId)}` : "That batch"
+      return label ? `${which} is not the newest change: "${label}" by ${text(top.by) ?? text(top.agent) ?? "the person"} came after it.` : `${which} is not the newest change.`
     },
-    next: fixed("Undo works only on your newest batch while it is the newest change; reverse it with editor_apply_edits instead."),
+    next: fixed("Nothing was undone. Undo works only on a batch while it is the newest change; reverse it with editor_apply_edits instead."),
     fromTab: true,
   },
   asset_not_found: {

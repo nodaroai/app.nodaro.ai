@@ -163,6 +163,8 @@ function mcpHandler(app: FastifyInstance, lane: McpLane) {
       clientName,
       // How the client connected (an OAuth app, a personal key, …), named on every request its tools make.
       callerAuthKind: mcpCallerAuthKindFor(req.authKind),
+      // Which OAuth app the client connected through, named on every request its tools make.
+      callerAppId: req.appAuthorization?.appId,
       fastify: app,
       // Which chat this call belongs to, so it lands in that conversation's flow.
       // Only an OAuth app's name says which client this is: a personal key's

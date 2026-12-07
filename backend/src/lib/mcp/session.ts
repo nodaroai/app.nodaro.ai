@@ -78,6 +78,14 @@ export interface McpSession {
    */
   readonly callerAuthKind?: McpCallerAuthKind
   /**
+   * The OAuth app whose token opened the session (`req.appAuthorization.appId`),
+   * set by the `/mcp` route only. `mcpInject` names it on every request a tool
+   * makes (`MCP_APP_HEADER`), so a route can bind what it makes to the client
+   * that made it (an editor agent session answers only the app that opened
+   * it). Absent (any other credential, an in-process build) ⇒ named `none`.
+   */
+  readonly callerAppId?: string
+  /**
    * Which chat this request belongs to (`flows/conversation-key.ts`), read
    * from the request's headers. Set only by the public `/mcp` route: an
    * in-app session (the Workflow Copilot) has none, so its calls never become
@@ -123,6 +131,8 @@ export function newSession(opts: {
   firstParty?: boolean
   /** See {@link McpSession.callerAuthKind} — server-set from the request's own credential. */
   callerAuthKind?: McpCallerAuthKind
+  /** See {@link McpSession.callerAppId} — the `/mcp` route only, from the request's own OAuth app. */
+  callerAppId?: string
   /** See {@link McpSession.conversation} — the public `/mcp` route only. */
   conversation?: McpConversationIdentity
   /** See {@link McpSession.addresses} — the install's primary addresses when omitted. */

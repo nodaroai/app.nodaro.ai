@@ -178,8 +178,8 @@ return 1
 `
 
 /**
- * Gives back frames that were reserved and never asked of the tab (no tab was
- * connected): never below nothing, and only to the hour they were taken from.
+ * Gives back frame images that were reserved and not stored (`frame-budget.ts`):
+ * never below nothing, and only to the hour they were taken from.
  * KEYS: the account's frame count for that hour. ARGV: how many. Returns how many were given back.
  */
 export const FRAME_RELEASE_SCRIPT = `

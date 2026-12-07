@@ -95,7 +95,7 @@ export function panel(secret: string, userId = ME): Record<string, string> {
 
 /** Opens a session for ME on PROJECT and pairs a tab with it. */
 export async function pairedSession(t: TestApp) {
-  const created = await t.store.create({ userId: ME, clientName: "Claude", agentName: "editor-bot", grant: "edit", projectId: PROJECT })
+  const created = await t.store.create({ userId: ME, appId: "app-1", clientName: "Claude", agentName: "editor-bot", grant: "edit", projectId: PROJECT })
   const res = await t.app.inject({ method: "POST", url: "/v1/editor-agent/pair", headers: jwt(), payload: { token: created.token, projectId: PROJECT, editorReady: true } })
   if (res.statusCode !== 200) throw new Error(`pairing failed: ${res.statusCode} ${res.body}`)
   const body = res.json() as { sessionId: string; panelSecret: string; rejoinToken: string }

@@ -29,6 +29,7 @@ const someone = () => `00000000-0000-4000-8000-${String(Math.floor(Math.random()
 async function opened(store: SessionStore, opts: { userId?: string; projectId?: string | null; grant?: "read" | "edit" } = {}) {
   return store.create({
     userId: opts.userId ?? ME,
+    appId: "app-1",
     clientName: "Claude",
     agentName: "editor-bot",
     grant: opts.grant ?? "edit",
@@ -58,6 +59,8 @@ export function sessionStoreContract(envOf: () => StoreEnv): void {
     expect(SESSION_MAX_S).toBe(86_400)
     expect(created.linkExpiresAt).toBe(env.clock.now + LINK_TTL_S * 1000)
     expect(created.expiresAt).toBe(env.clock.now + SESSION_MAX_S * 1000)
+    // It keeps the app whose connection opened it, which alone may use it.
+    expect(await store.load(created.sessionId)).toMatchObject({ appId: "app-1", clientName: "Claude", grant: "edit" })
   })
 
   it("the right account pairs once; a second claim is refused as used or expired", async () => {

@@ -44,9 +44,15 @@ export const MAX_ADD_REQUESTS = 20
 export const MAX_FRAMES = 12
 /**
  * Frame images (frames and contact sheets) stored for one account in one clock
- * hour. Asked for before a frames command is sent; at 512 KiB at most each,
- * that is at most 120 MiB an hour. The window is a fixed clock hour, so a burst
- * across the turn of an hour can take up to twice this.
+ * hour. Reserved before a frames command is sent, and given back for every
+ * image that was not stored (the tab refused or could not render, the server
+ * refused or could not store them, or the command was never sent or taken
+ * back before any answer). Each stored image is at most `MAX_FRAME_BYTES`
+ * (512 KiB) as stored — the server encodes it again lower until it fits — so
+ * an account stores at most 240 × 512 KiB = 120 MiB in a clock hour. The window
+ * is a fixed clock hour, so a burst across the turn of an hour can store up to
+ * twice that, 240 MiB, in about an hour. Frames are kept a day, so one account
+ * holds at most 24 × 120 MiB = 2,880 MiB of them at once.
  */
 export const FRAME_BUDGET_PER_HOUR = 240
 /** The storage folder requested frames are kept in, for a day (swept by the 04:30 cron). */
@@ -62,10 +68,21 @@ export type CommandKind = (typeof COMMAND_KINDS)[number]
 /** What a session may do: read the editor, or read and edit it. */
 export type Grant = "read" | "edit"
 
+/**
+ * The OAuth scopes an MCP connection needs for the editor: `editor:read` to
+ * open a session and use it at all, `editor:write` to edit through it. Checked
+ * against the MCP session's own scopes, which the internal hop carries
+ * (`callerGrantOf`), on every call. The shared scope list declares them with
+ * the editor tools; until then they are compared here as plain strings, and no
+ * connection holds them.
+ */
+export const EDITOR_READ_SCOPE = "editor:read"
+export const EDITOR_WRITE_SCOPE = "editor:write"
+
 /** The kinds a read-only session may not send. */
 export const EDIT_KINDS: ReadonlySet<CommandKind> = new Set<CommandKind>(["apply", "undo", "add_media"])
 
-/** How long a relayed call of each kind waits for the tab, from the moment it is published. */
+/** How long a relayed call of each kind waits for the tab, from just before it is published (the tab is given less: `tabBudgetMs`). */
 export const COMMAND_BUDGET_MS: Readonly<Record<CommandKind, number>> = {
   timeline: 15_000,
   apply: 30_000,
@@ -75,12 +92,31 @@ export const COMMAND_BUDGET_MS: Readonly<Record<CommandKind, number>> = {
 }
 /** No relayed call waits longer than this: MCP clients give up at about 60 s. */
 export const HARD_CAP_MS = 45_000
+/**
+ * How much sooner than the server the tab gives up on a command. The server's
+ * wait starts before it publishes the command; the tab counts its own budget
+ * from the moment it reads the command, so this grace covers the time the
+ * command takes to reach it.
+ */
+export const TAB_BUDGET_GRACE_MS = 5_000
+
+/**
+ * The budget the tab is given for a command the server waits `budgetMs` for:
+ * that wait less `TAB_BUDGET_GRACE_MS` (timeline 10 s, apply 25 s, undo 10 s,
+ * add_media 20 s, frames 35 s). A wait shorter than twice the grace — only
+ * tests use one — gives the tab half of it.
+ */
+export function tabBudgetMs(budgetMs: number): number {
+  return budgetMs - Math.min(TAB_BUDGET_GRACE_MS, Math.floor(budgetMs / 2))
+}
 
 export const SESSION_ID_PATTERN = /^eas_[0-9a-f]{32}$/
 /** A link token, a panel secret and a rejoin token: 32 random bytes in base64url. */
 export const SECRET_PATTERN = /^[A-Za-z0-9_-]{43}$/
 export const COMMAND_ID_PATTERN = /^cmd_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export const ADD_REQUEST_ID_PATTERN = /^add_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+/** A batch id the server made for an agent's edit (`newBatchId`): the only batches an undo can name. */
+export const BATCH_ID_PATTERN = /^b_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 /**
  * Every key and channel starts `editor-agent:<host of the app's address>:`:

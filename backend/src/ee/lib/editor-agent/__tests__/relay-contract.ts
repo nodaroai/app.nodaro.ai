@@ -5,7 +5,7 @@
  * tab's stream, C takes the tab's answer.
  */
 import { expect, it } from "vitest"
-import { AWAY_END_S, INLINE_ANSWER_MAX_BYTES, MAX_ANSWER_BYTES, sha256Hex } from "../keys.js"
+import { AWAY_END_S, COMMAND_BUDGET_MS, INLINE_ANSWER_MAX_BYTES, MAX_ANSWER_BYTES, TAB_BUDGET_GRACE_MS, sha256Hex, tabBudgetMs } from "../keys.js"
 import type { Delivery, Relay, RelayCommand, TabReply } from "../relay.js"
 import type { SessionRecord, SessionStore } from "../sessions.js"
 
@@ -29,7 +29,7 @@ export interface RelayEnv {
 const ME = "00000000-0000-4000-8000-000000000001"
 
 async function pairedSession(store: SessionStore): Promise<SessionRecord> {
-  const created = await store.create({ userId: ME, clientName: "Claude", agentName: null, grant: "edit", projectId: null })
+  const created = await store.create({ userId: ME, appId: "app-1", clientName: "Claude", agentName: null, grant: "edit", projectId: null })
   const paired = await store.pair({ tokenHash: sha256Hex(created.token), userId: ME, projectId: null, editorReady: true })
   if (!paired.ok) throw new Error("did not pair")
   return (await store.load(created.sessionId))!
@@ -84,13 +84,15 @@ export function relayContract(envOf: () => Promise<RelayEnv>): void {
     try {
       const record = await pairedSession(env.store)
       const tab = await tabOn(env.relay("b"), env.relay("c"), record, "stream-1")
-      const outcome = await env.relay("a").send(record, "timeline", { withOperations: true }, { budgetMs: 5_000 })
+      const outcome = await env.relay("a").send(record, "timeline", { withOperations: true }, { budgetMs: COMMAND_BUDGET_MS.timeline })
       expect(outcome).toEqual({ status: "answered", reply: { ok: true, result: { echo: { withOperations: true }, kind: "timeline", by: "stream-1" } } })
       expect(tab.seen).toHaveLength(1)
       expect(tab.seen[0]).toMatchObject({ kind: "timeline", streamId: "stream-1", args: { withOperations: true } })
       expect(tab.seen[0].commandId).toMatch(/^cmd_/)
-      expect(tab.seen[0].budgetMs).toBeGreaterThan(4_000)
-      expect(tab.seen[0].budgetMs).toBeLessThanOrEqual(5_000)
+      // The tab is given the call's wait less the grace, counted from when the call began: it gives up first.
+      expect(tab.seen[0].budgetMs).toBeGreaterThan(tabBudgetMs(COMMAND_BUDGET_MS.timeline) - 2_000)
+      expect(tab.seen[0].budgetMs).toBeLessThanOrEqual(tabBudgetMs(COMMAND_BUDGET_MS.timeline))
+      expect(tab.seen[0].budgetMs).toBeLessThanOrEqual(COMMAND_BUDGET_MS.timeline - TAB_BUDGET_GRACE_MS)
       await tab.detach()
     } finally {
       await env.close()
@@ -104,7 +106,12 @@ export function relayContract(envOf: () => Promise<RelayEnv>): void {
       const started = Date.now()
       const outcome = await env.relay("a").send(record, "timeline", {}, { budgetMs: 5_000 })
       // It says when the session ends unless the tab comes back (a reloaded tab rejoins before then).
-      expect(outcome).toEqual({ status: "refused", code: "tab_not_connected", details: { rejoinableUntil: (record.lastSeenAt ?? 0) + AWAY_END_S * 1000 } })
+      expect(outcome).toEqual({
+        status: "refused",
+        code: "tab_not_connected",
+        details: { rejoinableUntil: (record.lastSeenAt ?? 0) + AWAY_END_S * 1000 },
+        withdrawn: true,
+      })
       expect(Date.now() - started).toBeLessThan(1_000)
       expect(env.commandsPublished(record.sessionId)).toBe(0)
     } finally {
@@ -120,7 +127,12 @@ export function relayContract(envOf: () => Promise<RelayEnv>): void {
       await env.store.attachStream(record.sessionId, "ghost")
       const outcome = await env.relay("a").send(record, "undo", { agent: "bot" }, { budgetMs: 5_000 })
       // It says when the session ends unless the tab comes back (a reloaded tab rejoins before then).
-      expect(outcome).toEqual({ status: "refused", code: "tab_not_connected", details: { rejoinableUntil: (record.lastSeenAt ?? 0) + AWAY_END_S * 1000 } })
+      expect(outcome).toEqual({
+        status: "refused",
+        code: "tab_not_connected",
+        details: { rejoinableUntil: (record.lastSeenAt ?? 0) + AWAY_END_S * 1000 },
+        withdrawn: true,
+      })
       expect(env.commandsPublished(record.sessionId)).toBe(1)
     } finally {
       await env.close()
@@ -132,9 +144,10 @@ export function relayContract(envOf: () => Promise<RelayEnv>): void {
     try {
       const record = await pairedSession(env.store)
       const tab = await tabOn(env.relay("b"), env.relay("c"), record, "stream-1", { silent: true })
-      const outcome = await env.relay("a").send(record, "apply", { label: "Trim", batchId: "b_123", agent: "bot" }, { budgetMs: 150 })
-      // It names what to look for before the edit is sent again.
-      expect(outcome).toEqual({ status: "refused", code: "tab_not_responding", details: { seconds: 1, kind: "apply", batchId: "b_123", agent: "bot" } })
+      // Two seconds: the tab is given one of them, ample for the command to reach it on a loaded runner.
+      const outcome = await env.relay("a").send(record, "apply", { label: "Trim", batchId: "b_123", agent: "bot" }, { budgetMs: 2_000 })
+      // It names what to look for before the edit is sent again; the call took its waiting entry back, so no answer is taken now.
+      expect(outcome).toEqual({ status: "refused", code: "tab_not_responding", details: { seconds: 2, kind: "apply", batchId: "b_123", agent: "bot" }, withdrawn: true })
       // The command did reach the tab, maybe after the call gave up (the budget is short).
       await until(() => tab.seen.length > 0)
       expect(tab.seen).toHaveLength(1)
@@ -244,19 +257,102 @@ export function relayContract(envOf: () => Promise<RelayEnv>): void {
     }
   })
 
-  it("a PUBLISH that fails: an edit is answered outcome_unknown with its ids; a read is a store error", async () => {
+  it("a PUBLISH that fails on an edit: the call waits its budget out, and is answered outcome_unknown only then", async () => {
     const env = await envOf()
     try {
       const record = await pairedSession(env.store)
       const tab = await tabOn(env.relay("b"), env.relay("c"), record, "stream-1", { silent: true })
       env.failCommandPublish("a", true)
-      const edit = await env.relay("a").send(record, "add_media", { requestId: "add_1", agent: "bot", items: [] }, { budgetMs: 5_000 })
-      expect(edit).toEqual({ status: "refused", code: "outcome_unknown", details: { kind: "add_media", requestId: "add_1", agent: "bot" } })
-      const undo = await env.relay("a").send(record, "undo", { agent: "bot" }, { budgetMs: 5_000 })
-      expect(undo).toEqual({ status: "refused", code: "outcome_unknown", details: { kind: "undo", agent: "bot" } })
-      await expect(env.relay("a").send(record, "timeline", {}, { budgetMs: 5_000 })).rejects.toMatchObject({ name: "EditorAgentStoreError" })
+      // The PUBLISH may have reached the tab, which may still apply it: the call does not settle early.
+      const started = Date.now()
+      const edit = await env.relay("a").send(record, "add_media", { requestId: "add_1", agent: "bot", items: [] }, { budgetMs: 1_000 })
+      expect(Date.now() - started).toBeGreaterThanOrEqual(950)
+      expect(edit).toEqual({ status: "refused", code: "outcome_unknown", details: { kind: "add_media", requestId: "add_1", agent: "bot" }, withdrawn: true })
+      const undo = await env.relay("a").send(record, "undo", { batchId: "b_7", agent: "bot" }, { budgetMs: 1_000 })
+      expect(undo).toEqual({ status: "refused", code: "outcome_unknown", details: { kind: "undo", batchId: "b_7", agent: "bot" }, withdrawn: true })
       env.failCommandPublish("a", false)
       await tab.detach()
+    } finally {
+      await env.close()
+    }
+  })
+
+  it("a PUBLISH that fails on an edit the tab answers after all: the answer is the outcome", async () => {
+    const env = await envOf()
+    try {
+      const record = await pairedSession(env.store)
+      const tab = await tabOn(env.relay("b"), env.relay("c"), record, "stream-1", { answer: () => ({ ok: true, result: { revision: 9 } }) })
+      env.failCommandPublish("a", true)
+      const edit = await env.relay("a").send(record, "apply", { label: "Trim", batchId: "b_8", agent: "bot" }, { budgetMs: 10_000 })
+      expect(edit).toEqual({ status: "answered", reply: { ok: true, result: { revision: 9 } } })
+      env.failCommandPublish("a", false)
+      await tab.detach()
+    } finally {
+      await env.close()
+    }
+  })
+
+  it("a PUBLISH that fails on a read: a store refusal at once, its waiting entry taken back", async () => {
+    const env = await envOf()
+    try {
+      const record = await pairedSession(env.store)
+      const tab = await tabOn(env.relay("b"), env.relay("c"), record, "stream-1", { silent: true })
+      env.failCommandPublish("a", true)
+      const started = Date.now()
+      const read = await env.relay("a").send(record, "frames", { seconds: [1] }, { budgetMs: 10_000, frames: { frames: 1, sheet: false, hour: 7 } })
+      expect(read).toEqual({ status: "refused", code: "store_unavailable", details: {}, withdrawn: true })
+      expect(Date.now() - started).toBeLessThan(5_000)
+      // The tab got the command, but its answer finds nobody waiting.
+      await until(() => tab.seen.length > 0)
+      expect(await env.relay("c").takePending(record.sessionId, tab.seen[0].commandId, record.userId)).toBeNull()
+      env.failCommandPublish("a", false)
+      await tab.detach()
+    } finally {
+      await env.close()
+    }
+  })
+
+  it("the frames a command asks for travel on its waiting entry, for the process that takes the answer", async () => {
+    const env = await envOf()
+    try {
+      const record = await pairedSession(env.store)
+      const taken: unknown[] = []
+      const detach = await env.relay("b").attach(record.sessionId, "stream-1", {
+        onCommand: (command) => {
+          void (async () => {
+            const pending = await env.relay("c").takePending(record.sessionId, command.commandId, record.userId)
+            taken.push(pending)
+            if (pending) await env.relay("c").deliver(pending, command.commandId, { ok: true, result: {} })
+          })()
+        },
+        onEnded: () => undefined,
+        onSuperseded: () => undefined,
+      })
+      await env.relay("a").send(record, "frames", { seconds: [1, 2] }, { budgetMs: 5_000, frames: { frames: 2, sheet: true, hour: 491_234 } })
+      await env.relay("a").send(record, "timeline", {}, { budgetMs: 5_000 })
+      expect(taken).toEqual([
+        expect.objectContaining({ kind: "frames", frames: { frames: 2, sheet: true, hour: 491_234 } }),
+        expect.not.objectContaining({ frames: expect.anything() }),
+      ])
+      await detach!()
+    } finally {
+      await env.close()
+    }
+  })
+
+  it("a call that runs out while its answer is being taken is not withdrawn: the answer's process settles the frames", async () => {
+    const env = await envOf()
+    try {
+      const record = await pairedSession(env.store)
+      // The answer's process takes the waiting entry, and never hands the answer on.
+      const detach = await env.relay("b").attach(record.sessionId, "stream-1", {
+        onCommand: (command) => void env.relay("c").takePending(record.sessionId, command.commandId, record.userId),
+        onEnded: () => undefined,
+        onSuperseded: () => undefined,
+      })
+      const outcome = await env.relay("a").send(record, "frames", { seconds: [1] }, { budgetMs: 2_000, frames: { frames: 1, sheet: false, hour: 1 } })
+      expect(outcome).toMatchObject({ status: "refused", code: "tab_not_responding", withdrawn: false })
+      await detach!()
     } finally {
       await env.close()
     }
@@ -270,7 +366,7 @@ export function relayContract(envOf: () => Promise<RelayEnv>): void {
       const waiting = env.relay("a").send(record, "apply", { label: "Trim", batchId: "b_5", agent: "bot" }, { budgetMs: 5_000 })
       await until(() => tab.seen.length > 0)
       await env.relay("a").close()
-      expect(await waiting).toEqual({ status: "refused", code: "tab_not_responding", details: { kind: "apply", batchId: "b_5", agent: "bot" } })
+      expect(await waiting).toEqual({ status: "refused", code: "tab_not_responding", details: { kind: "apply", batchId: "b_5", agent: "bot" }, withdrawn: false })
       await tab.detach()
     } finally {
       await env.close()

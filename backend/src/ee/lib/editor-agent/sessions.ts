@@ -54,6 +54,8 @@ export type ViewState = "waiting_for_tab" | "connected" | "tab_away" | "ended"
 export interface SessionRecord {
   sessionId: string
   userId: string
+  /** The OAuth app whose connection opened the session: only that app's connections may read, use or close it ('' for none). */
+  appId: string
   clientName: string
   agentName: string | null
   grant: Grant
@@ -143,6 +145,8 @@ export interface EndResult {
 
 export interface CreateInput {
   userId: string
+  /** The OAuth app whose connection opens the session. */
+  appId: string
   clientName: string
   agentName: string | null
   grant: Grant
@@ -173,7 +177,7 @@ export interface SessionStore {
   view(record: SessionRecord): Promise<SessionView>
   /** Takes `count` frame images from the account's budget for this clock hour, or none when they do not all fit. */
   reserveFrames(userId: string, count: number): Promise<FrameBudgetResult>
-  /** Gives back frames reserved in `hour` that were never asked of the tab (none was connected). */
+  /** Gives back `count` frame images reserved in `hour` that were not stored (`frame-budget.ts` says when, and by which side). */
   releaseFrames(userId: string, count: number, hour: number): Promise<void>
 }
 
@@ -208,6 +212,7 @@ function recordOf(sessionId: string, h: Record<string, string>): SessionRecord {
   return {
     sessionId,
     userId: h.userId ?? "",
+    appId: h.appId ?? "",
     clientName: h.clientName ?? "",
     agentName: h.agentName ? h.agentName : null,
     grant: h.grant === "edit" ? "edit" : "read",
@@ -304,6 +309,7 @@ export function createSessionStore(opts: { redis: () => Promise<EditorAgentRedis
       const expiresAt = at + SESSION_MAX_S * 1000
       const fields: Record<string, string> = {
         userId: input.userId,
+        appId: input.appId,
         clientName: input.clientName,
         agentName: input.agentName ?? "",
         grant: input.grant,

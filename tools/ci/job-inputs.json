@@ -404,6 +404,7 @@
         "backend/src/ee/lib/editor-agent/__tests__/sessions.redis.test.ts",
         "backend/src/ee/lib/editor-agent/channel-subscriber.ts",
         "backend/src/ee/lib/editor-agent/errors.ts",
+        "backend/src/ee/lib/editor-agent/frame-budget.ts",
         "backend/src/ee/lib/editor-agent/frames-store.ts",
         "backend/src/ee/lib/editor-agent/keys.ts",
         "backend/src/ee/lib/editor-agent/relay.ts",

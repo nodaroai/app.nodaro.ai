@@ -9,7 +9,7 @@ vi.mock("@/lib/config.js", async (importOriginal) => {
 })
 
 import { mcpInject } from "@/lib/mcp/internal-request.js"
-import { MCP_AUTH_KIND_HEADER, mcpCallerAuthKindOf } from "@/lib/mcp-caller-auth.js"
+import { MCP_APP_HEADER, MCP_AUTH_KIND_HEADER, mcpCallerAppOf, mcpCallerAuthKindOf } from "@/lib/mcp-caller-auth.js"
 import type { McpSession } from "@/lib/mcp/session.js"
 import { mcpLaneAddresses } from "@/lib/mcp-lane-addresses.js"
 
@@ -81,6 +81,17 @@ describe("mcpInject", () => {
     const r = recorder()
     await mcpInject(r.fastify, session(undefined), { method: "GET", url: "/v1/thing", headers: { [MCP_AUTH_KIND_HEADER]: "app_token" } })
     expect((r.calls[0].headers as Record<string, string>)[MCP_AUTH_KIND_HEADER]).toBe("unknown")
+  })
+
+  it("names the OAuth app the MCP session was opened through on every request, and a route cannot set its own", async () => {
+    const appId = "00000000-0000-4000-8000-00000000a003"
+    const r = recorder()
+    await mcpInject(r.fastify, { ...session(undefined), callerAppId: appId }, { method: "GET", url: "/v1/thing", headers: { [MCP_APP_HEADER]: "other-app" } })
+    expect((r.calls[0].headers as Record<string, string>)[MCP_APP_HEADER]).toBe(appId)
+    // A session opened with no app names none, whatever the route passes.
+    const none = recorder()
+    await mcpInject(none.fastify, session(undefined), { method: "GET", url: "/v1/thing", headers: { [MCP_APP_HEADER]: "other-app" } })
+    expect((none.calls[0].headers as Record<string, string>)[MCP_APP_HEADER]).toBe("none")
   })
 
   it("drops the keys the server keeps its own measurements under from an object body, and nothing else", async () => {
@@ -225,5 +236,21 @@ describe("mcpCallerAuthKindOf", () => {
     // Anyone else who sends the header is not believed.
     expect(mcpCallerAuthKindOf(req("jwt", "app_token"))).toBeNull()
     expect(mcpCallerAuthKindOf(req("api_token", "app_token"))).toBeNull()
+  })
+})
+
+describe("mcpCallerAppOf", () => {
+  const req = (authKind: string | undefined, value?: string) => ({ authKind, headers: value === undefined ? {} : { [MCP_APP_HEADER]: value } }) as never
+  it("reads the app only off the internal hop, and only an app id", () => {
+    expect(mcpCallerAppOf(req("internal", "00000000-0000-4000-8000-00000000a003"))).toBe("00000000-0000-4000-8000-00000000a003")
+    expect(mcpCallerAppOf(req("internal", "app_1-x"))).toBe("app_1-x")
+    expect(mcpCallerAppOf(req("internal", "none"))).toBeNull()
+    expect(mcpCallerAppOf(req("internal", ""))).toBeNull()
+    expect(mcpCallerAppOf(req("internal", "an app"))).toBeNull()
+    expect(mcpCallerAppOf(req("internal", "x".repeat(65)))).toBeNull()
+    expect(mcpCallerAppOf(req("internal"))).toBeNull()
+    // Anyone else who sends the header is not believed.
+    expect(mcpCallerAppOf(req("jwt", "app-1"))).toBeNull()
+    expect(mcpCallerAppOf(req("app_token", "app-1"))).toBeNull()
   })
 })

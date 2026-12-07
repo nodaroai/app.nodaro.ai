@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify"
 import { WORKSPACE_HEADER_LOWER } from "@nodaro/shared/organizations"
 import { config } from "../config.js"
 import { IMPORT_VIA_HEADER } from "../import-via.js"
-import { MCP_AUTH_KIND_HEADER } from "../mcp-caller-auth.js"
+import { MCP_APP_HEADER, MCP_AUTH_KIND_HEADER, MCP_NO_APP } from "../mcp-caller-auth.js"
 import { withJobSubmissionContext } from "../job-submission-context.js"
 import { withoutServerOnlyKeys } from "../server-only-keys.js"
 import type { McpSession } from "./session.js"
@@ -140,6 +140,8 @@ function inject(fastify: FastifyInstance, session: McpSession, opts: McpInjectOp
       // The credential the session was opened with, always named (a session that never
       // learned it names `unknown`), so a route that refuses one cannot be told another.
       [MCP_AUTH_KIND_HEADER]: session.callerAuthKind ?? "unknown",
+      // The OAuth app the session was opened through, always named the same way (`none` for no app).
+      [MCP_APP_HEADER]: session.callerAppId ?? MCP_NO_APP,
       ...(session.workspaceId ? { [WORKSPACE_HEADER_LOWER]: session.workspaceId } : {}),
       // An object body is always read as JSON, whatever content type a caller passed.
       ...(isObjectBody(opts.payload) ? { "content-type": "application/json" } : {}),

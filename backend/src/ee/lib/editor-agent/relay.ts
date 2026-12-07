@@ -6,22 +6,38 @@
  *
  *   A: the tab's stream is not live (closed, or reloading and not rejoined yet)
  *      → tab_not_connected at once, nothing published
- *   A: SET pending:<sid>:<cid> {replyTo: A} EX 60; wait for the answer
- *   A: PUBLISH cmd:<sid> {command, streamId}; no receiver → tab_not_connected
- *   B: the newest stream (its id in the command) hands it to the tab
+ *   A: SET pending:<sid>:<cid> {replyTo: A, frames?} EX 60; start the wait
+ *   A: PUBLISH cmd:<sid> {command, streamId, budgetMs, deadlineAt}; no receiver
+ *      → tab_not_connected
+ *   B: the newest stream (its id in the command) hands it to the tab, with
+ *      what is left of the tab's budget (`tabBudgetMs`: the wait less
+ *      `TAB_BUDGET_GRACE_MS`, counted from when A's wait began)
  *   C: the tab's answer takes the pending command once (a late one finds none)
  *      and PUBLISHes it to reply:<A> — an answer above `INLINE_ANSWER_MAX_BYTES`
  *      is stored under answer:<cid> for a minute and only a pointer published;
  *      one above `MAX_ANSWER_BYTES` is answered `answer_too_large` instead
  *   A: the answer resolves the wait, or the budget runs out → tab_not_responding
+ *      (outcome_unknown for an edit whose PUBLISH failed)
  *
  * No call waits longer than `HARD_CAP_MS`.
  *
+ * `send` throws only before anything is published (the command was never
+ * sent). From the PUBLISH on it answers an outcome, and a refusal says whether
+ * it was `withdrawn`: this process took the pending entry back (or never
+ * wrote one, or nobody received the command), so no answer to it will ever be
+ * taken and nothing the tab does with it is stored. Any other refusal leaves
+ * the answer, if one comes, to the process that takes it — which is how the
+ * frames budget is settled exactly once: by the agent's route when withdrawn,
+ * else by the replies route after `takePending` (GET+DEL in one step).
+ *
  * When the outcome of an edit (apply, undo, add_media) is not known — the tab
- * did not answer in time, the PUBLISH itself failed (Redis may still have
- * delivered it), the answer could not be read, or this process shut down while
- * waiting — the refusal carries the command's kind and ids (`CommandIds`), and
- * its recovery says to look before sending the edit again.
+ * did not answer in time, the PUBLISH itself failed and the tab did not answer
+ * within the budget either (Redis may still have delivered it), the answer
+ * could not be read, or this process shut down while waiting — the refusal
+ * carries the command's kind and ids (`CommandIds`), and its recovery says to
+ * look before sending the edit again. A tab that started an edit just before
+ * its own budget ran out can still finish it after the server gave up, so even
+ * `tab_not_responding` means "may or may not have been made".
  *
  * Streams of one session are ordered by the session's attach count (`ATTACH_SCRIPT`):
  * a stream closes only when one with a HIGHER count attached, so of two
@@ -40,6 +56,7 @@ import {
   editorAgentNamespace,
   keysFor,
   newCommandId,
+  tabBudgetMs,
   type CommandKind,
 } from "./keys.js"
 import { editorAgentSessions, type EditorAgentRedis, type EndedBy, type SessionRecord, type SessionStore } from "./sessions.js"
@@ -57,13 +74,31 @@ export type TabReply =
 
 export type RelayOutcome =
   | { status: "answered"; reply: TabReply }
-  | { status: "refused"; code: "tab_not_connected" | "tab_not_responding" | "outcome_unknown"; details: Details }
+  | {
+      status: "refused"
+      code: "tab_not_connected" | "tab_not_responding" | "outcome_unknown" | "store_unavailable"
+      details: Details
+      /** No answer to the command will ever be taken: nothing the tab does with it is stored (see the header). */
+      withdrawn: boolean
+    }
 
-/** The ids a command is found by afterwards, read from its args: the batch an edit made, the media request, the agent. */
+/** The ids a command is found by afterwards, read from its args: the batch an edit made or an undo names, the media request, the agent. */
 export interface CommandIds {
   batchId?: string
   requestId?: string
   agent?: string
+}
+
+/**
+ * What a frames command asked of the tab, kept on its pending entry: how many
+ * frames, whether a sheet, and the clock hour their images were reserved in
+ * (`reserveFrames`). The process that takes the answer holds the tab to it and
+ * gives back what was not stored.
+ */
+export interface FramesAsked {
+  frames: number
+  sheet: boolean
+  hour: number
 }
 
 /** What answered how a delivery went: handed on, nobody waiting any more, or refused for its size (the agent was told so). */
@@ -74,6 +109,11 @@ export interface RelayCommand {
   commandId: string
   kind: CommandKind
   args: Record<string, unknown>
+  /**
+   * What is left of the tab's budget as the stream hands the command on. The
+   * tab counts it from when it reads the command, starts no command whose
+   * budget has run out, and never commits an edit after it.
+   */
   budgetMs: number
   streamId: string
 }
@@ -84,6 +124,8 @@ export interface PendingCommand extends CommandIds {
   userId: string
   replyTo: string
   kind: CommandKind
+  /** A frames command's ask (absent on every other kind). */
+  frames?: FramesAsked
 }
 
 export interface StreamHandlers {
@@ -94,7 +136,8 @@ export interface StreamHandlers {
 }
 
 export interface Relay {
-  send(record: SessionRecord, kind: CommandKind, args: Record<string, unknown>, opts: { budgetMs: number }): Promise<RelayOutcome>
+  /** Throws only before anything was published; from the PUBLISH on, answers an outcome (see the header). */
+  send(record: SessionRecord, kind: CommandKind, args: Record<string, unknown>, opts: { budgetMs: number; frames?: FramesAsked }): Promise<RelayOutcome>
   /** Takes the pending command once, for the tab's answer; null when nobody waits for it any more (or never did). */
   takePending(sessionId: string, commandId: string, userId: string): Promise<PendingCommand | null>
   /** Hands the answer to the process waiting for it. An answer above `MAX_ANSWER_BYTES` is replaced by `answer_too_large`. */
@@ -182,10 +225,11 @@ export function createRelay(deps: {
     if (!waiter) return
     if (m.ref === true) {
       // A large answer: stored under its key, read here once. Its timer may still fire meanwhile; the first to settle wins.
+      // The answer's process took the command: it is never withdrawn from here.
+      const lost: RelayOutcome = { status: "refused", code: "outcome_unknown", details: waiter.ambiguous, withdrawn: false }
       void takeStoredAnswer(commandId).then(
-        (value) =>
-          waiter.settle(value === null ? { status: "refused", code: "outcome_unknown", details: waiter.ambiguous } : { status: "answered", reply: replyOf(value) }),
-        () => waiter.settle({ status: "refused", code: "outcome_unknown", details: waiter.ambiguous }),
+        (value) => waiter.settle(value === null ? lost : { status: "answered", reply: replyOf(value) }),
+        () => waiter.settle(lost),
       )
       return
     }
@@ -208,16 +252,23 @@ export function createRelay(deps: {
       // When the session ends unless the tab comes back: a reload rejoins well before.
       const away = { rejoinableUntil: Math.max(record.lastSeenAt ?? record.pairedAt ?? now(), 0) + AWAY_END_S * 1000 }
       const streamId = await deps.store.liveStream(sessionId)
-      if (!streamId) return { status: "refused", code: "tab_not_connected", details: away }
+      if (!streamId) return { status: "refused", code: "tab_not_connected", details: away, withdrawn: true }
       await listenForReplies()
       const r = await client()
       const commandId = newCommandId()
       const pendingKey = keys.pending(sessionId, commandId)
       const ids = commandIdsOf(args)
       const ambiguous = ambiguousDetails(kind, ids)
-      const pending: PendingCommand = { sessionId, userId: record.userId, replyTo: deps.processId, kind, ...ids }
+      const pending: PendingCommand = { sessionId, userId: record.userId, replyTo: deps.processId, kind, ...ids, ...(opts.frames ? { frames: opts.frames } : {}) }
       await io(() => r.set(pendingKey, JSON.stringify(pending), "EX", PENDING_TTL_S))
+      /** Takes the pending entry back: true when this process removed it (nobody took it), null when Redis did not answer. */
+      const withdraw = (): Promise<boolean | null> => r.del(pendingKey).then((n) => n === 1, () => null)
 
+      // The wait starts before the PUBLISH; the tab's budget is counted from the same moment.
+      const startedAt = now()
+      const tabBudget = tabBudgetMs(budgetMs)
+      // Set once the PUBLISH of an edit failed: if no answer comes, the outcome is not known.
+      let unknownIfUnanswered = false
       let timer: NodeJS.Timeout | undefined
       const answered = new Promise<RelayOutcome>((resolve) => {
         let settled = false
@@ -229,8 +280,14 @@ export function createRelay(deps: {
           resolve(outcome)
         }
         timer = setTimeout(() => {
-          void r.del(pendingKey).catch(() => undefined)
-          settle({ status: "refused", code: "tab_not_responding", details: { seconds: Math.ceil(budgetMs / 1000), ...ambiguous } })
+          // An answer that arrives while the entry is taken back still wins: the first to settle does.
+          void withdraw().then((withdrawn) =>
+            settle(
+              unknownIfUnanswered
+                ? { status: "refused", code: "outcome_unknown", details: ambiguous, withdrawn: withdrawn === true }
+                : { status: "refused", code: "tab_not_responding", details: { seconds: Math.ceil(budgetMs / 1000), ...ambiguous }, withdrawn: withdrawn === true },
+            ),
+          )
         }, budgetMs)
         timer.unref?.()
         waiters.set(commandId, { settle, ambiguous })
@@ -240,22 +297,27 @@ export function createRelay(deps: {
       let receivers: number
       try {
         receivers = await io(() =>
-          r.publish(keys.commands(sessionId), JSON.stringify({ type: "command", commandId, streamId, kind, args, budgetMs, deadlineAt: now() + budgetMs })),
+          r.publish(
+            keys.commands(sessionId),
+            JSON.stringify({ type: "command", commandId, streamId, kind, args, budgetMs: tabBudget, deadlineAt: startedAt + tabBudget }),
+          ),
         )
-      } catch (err) {
-        if (!EDIT_KINDS.has(kind)) {
-          settle({ status: "refused", code: "tab_not_connected", details: away })
-          void r.del(pendingKey).catch(() => undefined)
-          throw err
+      } catch {
+        if (EDIT_KINDS.has(kind)) {
+          // Redis may have delivered it all the same, and the tab may still apply it within its budget:
+          // the call waits its budget out, and only then answers "not known", with what to look for.
+          unknownIfUnanswered = true
+          return answered
         }
-        // Redis may have delivered it all the same: an edit is answered "not known", with what to look for.
-        // Its pending entry stays, so an answer that does come is taken and dropped rather than refused.
-        settle({ status: "refused", code: "outcome_unknown", details: ambiguous })
+        // A read: taken back at once when nobody has taken it; when the tab's answer was taken already, it is on its way.
+        const withdrawn = await withdraw()
+        if (withdrawn !== false) settle({ status: "refused", code: "store_unavailable", details: {}, withdrawn: withdrawn === true })
         return answered
       }
       if (receivers === 0) {
-        void r.del(pendingKey).catch(() => undefined)
-        settle({ status: "refused", code: "tab_not_connected", details: away })
+        // Nobody received it: nothing the tab does can follow, whether or not the entry is removed.
+        await withdraw()
+        settle({ status: "refused", code: "tab_not_connected", details: away, withdrawn: true })
       }
       return answered
     },
@@ -362,7 +424,7 @@ export function createRelay(deps: {
 
     async close() {
       // The calls still waiting do not know what became of their commands: each says what to look for.
-      for (const waiter of [...waiters.values()]) waiter.settle({ status: "refused", code: "tab_not_responding", details: waiter.ambiguous })
+      for (const waiter of [...waiters.values()]) waiter.settle({ status: "refused", code: "tab_not_responding", details: waiter.ambiguous, withdrawn: false })
       await deps.subscriber.close()
     },
   }

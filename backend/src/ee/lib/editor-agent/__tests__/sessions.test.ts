@@ -42,7 +42,7 @@ describe("the editor agent session store (in-memory twin)", () => {
   it("ending is idempotent and never touches the project claim", async () => {
     const env = fakeEnv()
     const store = env.makeStore()
-    const created = await store.create({ userId: "00000000-0000-4000-8000-000000000001", clientName: "Claude", agentName: null, grant: "edit", projectId: null })
+    const created = await store.create({ userId: "00000000-0000-4000-8000-000000000001", appId: "app-1", clientName: "Claude", agentName: null, grant: "edit", projectId: null })
     await store.pair({ tokenHash: sha256Hex(created.token), userId: "00000000-0000-4000-8000-000000000001", projectId: "00000000-0000-4000-8000-0000000000a1", editorReady: true })
     await store.end(created.sessionId, "disconnected_in_tab", "person")
     await store.end(created.sessionId, "closed_by_agent", "agent")
@@ -54,7 +54,7 @@ describe("the editor agent session store (in-memory twin)", () => {
   it("every key it writes is under the deployment's namespace", async () => {
     const env = fakeEnv()
     const store = env.makeStore()
-    const created = await store.create({ userId: "00000000-0000-4000-8000-000000000001", clientName: "Claude", agentName: null, grant: "edit", projectId: null })
+    const created = await store.create({ userId: "00000000-0000-4000-8000-000000000001", appId: "app-1", clientName: "Claude", agentName: null, grant: "edit", projectId: null })
     await store.pair({ tokenHash: sha256Hex(created.token), userId: "00000000-0000-4000-8000-000000000001", projectId: null, editorReady: false })
     await store.attachStream(created.sessionId, "s")
     await store.registerAdd(created.sessionId, "add_1", ["a"])
@@ -65,7 +65,7 @@ describe("the editor agent session store (in-memory twin)", () => {
   it("ending publishes the end on the session's command channel", async () => {
     const env = fakeEnv()
     const store = env.makeStore()
-    const created = await store.create({ userId: "00000000-0000-4000-8000-000000000001", clientName: "Claude", agentName: null, grant: "edit", projectId: null })
+    const created = await store.create({ userId: "00000000-0000-4000-8000-000000000001", appId: "app-1", clientName: "Claude", agentName: null, grant: "edit", projectId: null })
     const listener = env.server.subscriber()
     const messages: string[] = []
     listener.on("message", ((_channel: string, message: string) => messages.push(message)) as never)

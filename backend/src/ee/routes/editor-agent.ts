@@ -7,9 +7,10 @@ import { rateLimitKeyGenerator } from "../../lib/rate-limit-key.js"
 import { firstHeaderValue } from "../../lib/request-helpers.js"
 import { createSSEStream } from "../../lib/sse.js"
 import { EditorAgentRefusal, refusalOf, sendRefusal } from "../lib/editor-agent/errors.js"
-import { editorAgentFrames, type FrameImages, type FrameStore } from "../lib/editor-agent/frames-store.js"
+import { giveBackFrames } from "../lib/editor-agent/frame-budget.js"
+import { editorAgentFrames, FramesNotStoredError, storedImageCount, type FrameImages, type FrameStore } from "../lib/editor-agent/frames-store.js"
 import { ADD_REQUEST_ID_PATTERN, COMMAND_ID_PATTERN, MAX_ANSWER_BYTES, MAX_FRAMES, PING_MS, SECRET_PATTERN, sha256Hex } from "../lib/editor-agent/keys.js"
-import { closeEditorAgentRelay, editorAgentRelay, type Relay, type TabReply } from "../lib/editor-agent/relay.js"
+import { closeEditorAgentRelay, editorAgentRelay, type FramesAsked, type Relay, type TabReply } from "../lib/editor-agent/relay.js"
 import { bodyOf, editorAgentHandler } from "../lib/editor-agent/route-kit.js"
 import { editorAgentSessions, type EndReason, type PanelCheck, type SessionRecord, type SessionStore } from "../lib/editor-agent/sessions.js"
 import { closeEditorAgentRedis } from "../lib/editor-agent/store-client.js"
@@ -27,7 +28,9 @@ import { closeEditorAgentRedis } from "../lib/editor-agent/store-client.js"
  *   POST /v1/editor-agent/sessions/:sid/heartbeat { projectId|null, streamId? } → { state } | 410
  *   POST /v1/editor-agent/sessions/:sid/replies { commandId, ok, result?, error?, images? } → 204 | 410 late
  *        (a frames answer's images are checked and stored here; the agent gets their addresses,
- *        or this server's refusal — 422 frames_refused, 403 upload_blocked — which the panel gets too)
+ *        or this server's refusal — 422 frames_refused, 403 upload_blocked — which the panel gets too;
+ *        it must carry exactly the frames asked, and the frames reserved for it and not stored are
+ *        given back here, by the process that took the answer)
  *   POST /v1/editor-agent/sessions/:sid/media   { requestId, items } → 204
  *   POST /v1/editor-agent/sessions/:sid/end     { reason: disconnect|project_changed } → 204
  *
@@ -168,22 +171,51 @@ export interface EditorAgentRouteDeps {
   pingMs?: number
 }
 
-/** Where the agent's answer is the frames stored, or this server's refusal of them (which the panel is told too). */
+/**
+ * The keys of a frames answer this server writes itself, from what it stored:
+ * never taken from the tab's own `result`, so an address or an image the agent
+ * is shown is always one this server checked and stored.
+ */
+const STORED_FRAME_KEYS = ["urls", "sheetUrl", "expiresAt", "image"] as const
+
+/** The tab's `result` of a frames answer without the keys this server writes (`STORED_FRAME_KEYS`). */
+export function tabFramesResult(result: unknown): Record<string, unknown> {
+  if (typeof result !== "object" || result === null || Array.isArray(result)) return {}
+  const own: Record<string, unknown> = { ...(result as Record<string, unknown>) }
+  for (const key of STORED_FRAME_KEYS) delete own[key]
+  return own
+}
+
+/**
+ * Where the agent's answer is the frames stored, or this server's refusal of
+ * them (which the panel is told too), and how many images were stored (each
+ * one is charged to the account's hourly budget; the rest of what was reserved
+ * is given back). The tab must send exactly what was asked: as many frames as
+ * seconds, and a sheet only when one was asked for.
+ */
 async function framesAnswer(
   frames: FrameStore,
   req: FastifyRequest,
-  input: { sessionId: string; commandId: string; userId: string; result: unknown; images: FrameImages | undefined },
-): Promise<{ answer: TabReply; refused: EditorAgentRefusal | null }> {
-  const refuse = (refusal: EditorAgentRefusal) => ({ answer: { ok: false as const, refusal: { code: refusal.code, details: refusal.details } }, refused: refusal })
+  input: { sessionId: string; commandId: string; userId: string; result: unknown; images: FrameImages | undefined; asked: FramesAsked | undefined },
+): Promise<{ answer: TabReply; refused: EditorAgentRefusal | null; stored: number }> {
+  const refuse = (refusal: EditorAgentRefusal, stored = 0) => ({
+    answer: { ok: false as const, refusal: { code: refusal.code, details: refusal.details } },
+    refused: refusal,
+    stored,
+  })
   if (!input.images) return refuse(new EditorAgentRefusal("frames_refused", { images: 0 }))
+  const sent = { frames: input.images.frames.length, sheet: input.images.sheet !== undefined }
+  // An answer to a command whose ask is not known (one sent before this rule) is refused too.
+  if (!input.asked || sent.frames !== input.asked.frames || sent.sheet !== input.asked.sheet) {
+    return refuse(new EditorAgentRefusal("frames_refused", { asked: input.asked ? { frames: input.asked.frames, sheet: input.asked.sheet } : null, sent }))
+  }
   try {
     const stored = await frames({ sessionId: input.sessionId, commandId: input.commandId, userId: input.userId, images: input.images })
-    const result = typeof input.result === "object" && input.result !== null && !Array.isArray(input.result) ? input.result : {}
-    return { answer: { ok: true, result: { ...result, ...stored } }, refused: null }
+    return { answer: { ok: true, result: { ...tabFramesResult(input.result), ...stored } }, refused: null, stored: storedImageCount(stored) }
   } catch (err) {
     if (err instanceof EditorAgentRefusal) return refuse(err)
     req.log.warn({ err: (err as Error).message }, "editor agent frames were not stored")
-    return refuse(new EditorAgentRefusal("frames_not_stored"))
+    return refuse(new EditorAgentRefusal("frames_not_stored"), err instanceof FramesNotStoredError ? err.stored : 0)
   }
 }
 
@@ -350,12 +382,29 @@ export async function editorAgentRoutes(app: FastifyInstance, deps: EditorAgentR
       const tabAnswer: TabReply = body.ok
         ? { ok: true, ...(body.result !== undefined ? { result: body.result } : {}) }
         : { ok: false, error: { code: body.error!.code, message: body.error!.message, ...(body.error!.details ? { details: body.error!.details } : {}) } }
-      // Frames are stored here, by the process that took the answer, and the agent is answered their addresses.
-      const { answer, refused } =
-        pending.kind === "frames" && body.ok
-          ? await framesAnswer(frames(), req, { sessionId: record.sessionId, commandId: body.commandId, userId, result: body.result, images: body.images })
-          : { answer: tabAnswer, refused: null }
-      const delivered = await relay().deliver(pending, body.commandId, answer)
+      // This process took the command's answer, so it alone settles the frames reserved for it: what was stored
+      // stays counted, and the rest (all of it on a tab error or a refusal) is given back, whatever happens next.
+      let storedImages = 0
+      let answer: TabReply = tabAnswer
+      let refused: EditorAgentRefusal | null = null
+      let delivered: Awaited<ReturnType<Relay["deliver"]>>
+      try {
+        // Frames are stored here, by the process that took the answer, and the agent is answered their addresses.
+        if (pending.kind === "frames" && body.ok) {
+          const taken = await framesAnswer(frames(), req, {
+            sessionId: record.sessionId,
+            commandId: body.commandId,
+            userId,
+            result: body.result,
+            images: body.images,
+            asked: pending.frames,
+          })
+          ;({ answer, refused, stored: storedImages } = taken)
+        }
+        delivered = await relay().deliver(pending, body.commandId, answer)
+      } finally {
+        if (pending.frames) await giveBackFrames(req, store(), userId, pending.frames, storedImages)
+      }
       if (refused) return sendRefusal(reply, refused.code, refused.details)
       // The agent was told the answer was too large to pass on; the panel is told the same.
       if (delivered === "too_large") return sendRefusal(reply, "answer_too_large", { kind: pending.kind, limitBytes: MAX_ANSWER_BYTES })

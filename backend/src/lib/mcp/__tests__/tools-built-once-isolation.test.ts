@@ -23,7 +23,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js"
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js"
 import { ALL_SCOPES, type Scope } from "../../scopes.js"
-import { MCP_AUTH_KIND_HEADER, type McpCallerAuthKind } from "../../mcp-caller-auth.js"
+import { MCP_APP_HEADER, MCP_AUTH_KIND_HEADER, type McpCallerAuthKind } from "../../mcp-caller-auth.js"
 
 const h = vi.hoisted(() => ({
   admins: new Set<string>(),
@@ -86,6 +86,8 @@ let app: FastifyInstance
 let heard: string[]
 /** The credential each user's request named to the route. */
 let heardCredential: Map<string, string>
+/** The OAuth app each user's request named to the route. */
+let heardApp: Map<string, string>
 
 async function connect(server: { connect(t: Transport): Promise<void> }): Promise<Client> {
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair()
@@ -102,8 +104,17 @@ async function asCaller<T>(
   scopes: Scope[],
   run: (client: Client) => Promise<T>,
   callerAuthKind?: McpCallerAuthKind,
+  callerAppId?: string,
 ): Promise<T> {
-  const server = await mcpServerForRequest({ userId, scopes, clientName, fastify: app, conversation: { client: "claude-code", key: `conv-${userId}` }, callerAuthKind })
+  const server = await mcpServerForRequest({
+    userId,
+    scopes,
+    clientName,
+    fastify: app,
+    conversation: { client: "claude-code", key: `conv-${userId}` },
+    callerAuthKind,
+    callerAppId,
+  })
   const client = await connect(server)
   try {
     return await run(client)
@@ -126,12 +137,14 @@ beforeEach(() => {
   h.flows = []
   heard = []
   heardCredential = new Map()
+  heardApp = new Map()
   app = Fastify()
   // The generation route the image verb calls: it answers the job of the user it heard, after a pause.
   app.post("/v1/generate-image", async (req) => {
     const user = String(req.headers["x-internal-user-id"])
     heard.push(user)
     heardCredential.set(user, String(req.headers[MCP_AUTH_KIND_HEADER]))
+    heardApp.set(user, String(req.headers[MCP_APP_HEADER]))
     await pause()
     return { jobId: jobOf(user) }
   })
@@ -194,6 +207,27 @@ describe("callers sharing one build", () => {
       ),
     )
     for (let i = 0; i < 24; i++) expect(heardCredential.get(userOf(i)), userOf(i)).toBe(kinds[i % kinds.length])
+    expect(__sharedMcpBuildsForTests(app).built).toBe(1)
+  }, CONCURRENT_TIMEOUT_MS)
+
+  it("each call names to its route the OAuth app its own session was opened through", async () => {
+    const apps = ["app-a", "app-b", undefined] as const
+    await Promise.all(
+      Array.from({ length: 24 }, (_, i) =>
+        asCaller(
+          userOf(i),
+          "Claude",
+          [...ALL_SCOPES],
+          async (client) => {
+            await pause()
+            return client.callTool({ name: "generate_image", arguments: { prompt: `a picture ${i}` } })
+          },
+          "app_token",
+          apps[i % apps.length],
+        ),
+      ),
+    )
+    for (let i = 0; i < 24; i++) expect(heardApp.get(userOf(i)), userOf(i)).toBe(apps[i % apps.length] ?? "none")
     expect(__sharedMcpBuildsForTests(app).built).toBe(1)
   }, CONCURRENT_TIMEOUT_MS)
 

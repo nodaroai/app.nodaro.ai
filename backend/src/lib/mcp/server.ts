@@ -104,6 +104,12 @@ export interface McpBuildOpts {
    */
   callerAuthKind?: McpCallerAuthKind
   /**
+   * The OAuth app whose token opened the session (`McpSession.callerAppId`):
+   * the `/mcp` route's `req.appAuthorization.appId`. Omitted ⇒ a route that
+   * binds to it refuses.
+   */
+  callerAppId?: string
+  /**
    * The addresses this session's tools hand out (lib/mcp-lane-addresses.ts),
    * from the request the client sent. Omitted (an in-process session) ⇒ the
    * install's primary addresses.
@@ -189,6 +195,7 @@ export async function resolveMcpSession(
     scopedProjectId: projectScope?.projectId,
     firstParty: opts.firstParty,
     callerAuthKind: opts.callerAuthKind,
+    callerAppId: opts.callerAppId,
     offer,
   })
   return { session, offer, videoRemakeSizes }

@@ -15,7 +15,17 @@ vi.mock("@/lib/storage.js", () => ({
 import { clearUploadPolicies, registerUploadPolicy, type UploadCheckInput } from "../../../../lib/upload-policy.js"
 import { EditorAgentRefusal } from "../errors.js"
 import { MAX_FRAMES } from "../keys.js"
-import { createFrameStore, FRAME_CACHE_CONTROL, frameBytesOf, MAX_FRAME_BYTES, MAX_FRAME_HEIGHT, MAX_FRAME_WIDTH, reencodedFrame } from "../frames-store.js"
+import {
+  createFrameStore,
+  FRAME_CACHE_CONTROL,
+  frameBytesOf,
+  FramesNotStoredError,
+  MAX_FRAME_BYTES,
+  MAX_FRAME_HEIGHT,
+  MAX_FRAME_WIDTH,
+  reencodedFrame,
+} from "../frames-store.js"
+import { scaledTimeout } from "../../../../../../tools/vitest/ci-limits.mjs"
 
 const SID = `eas_${"c".repeat(32)}`
 const CID = "cmd_00000000-0000-4000-8000-000000000001"
@@ -26,6 +36,19 @@ const NOW = Date.parse("2026-12-07T10:00:00Z")
 const jpegBytes = (width = 64, height = 36, shade = 120) =>
   sharp({ create: { width, height, channels: 3, background: { r: shade, g: 80, b: 40 } } }).jpeg({ quality: 70 }).toBuffer()
 const b64 = (bytes: Buffer) => bytes.toString("base64")
+
+/** A JPEG of `width` × `height` noise at `quality`: the same pixels every run (a fixed-seed generator). */
+function noiseJpeg(width: number, height: number, quality: number): Promise<Buffer> {
+  const raw = Buffer.alloc(width * height * 3)
+  let seed = 0x2545f491
+  for (let i = 0; i < raw.length; i++) {
+    seed ^= seed << 13
+    seed ^= seed >>> 17
+    seed ^= seed << 5
+    raw[i] = seed & 0xff
+  }
+  return sharp(raw, { raw: { width, height, channels: 3 } }).jpeg({ quality }).toBuffer()
+}
 
 let small: string
 let other: string
@@ -156,6 +179,48 @@ describe("editor agent frames", () => {
     expect(new Date(stored.expiresAt).toISOString()).toBe("2026-12-08T10:00:00.000Z")
     // The sheet is what an agent sees inline.
     expect(stored.image).toEqual({ mimeType: "image/jpeg", data: storage.uploads[2]!.buffer.toString("base64") })
+  })
+
+  it("a copy over the size cap is encoded again at lower quality, and refused when even the lowest does not fit", async () => {
+    // 64 × 64 of noise: 1,937 bytes at quality 85, 1,591 at 55, 1,328 at 25.
+    const noisy = await noiseJpeg(64, 64, 30)
+    const capped = await reencodedFrame(noisy, { maxBytes: 1_600 })
+    expect(capped).not.toBeNull()
+    expect(capped!.length).toBeLessThanOrEqual(1_600)
+    expect((await sharp(capped!).metadata()).format).toBe("jpeg")
+    // Quality 85 would not have fitted: it was encoded again, lower.
+    expect((await sharp(noisy).jpeg({ quality: 85 }).toBuffer()).length).toBeGreaterThan(1_600)
+    expect(await reencodedFrame(noisy, { maxBytes: 1_000 })).toBeNull()
+  })
+
+  it(
+    "at the real cap: a sheet the tab kept under 512 KiB that grows past it at quality 85 is stored under it",
+    async () => {
+      // A 1280 × 2048 sheet of noise sent at quality 20 is under 512 KiB; encoded at 85 it is near 800 KB.
+      const sent = await noiseJpeg(MAX_FRAME_WIDTH, MAX_FRAME_HEIGHT, 20)
+      expect(sent.length).toBeLessThanOrEqual(MAX_FRAME_BYTES)
+      expect((await sharp(sent).jpeg({ quality: 85 }).toBuffer()).length).toBeGreaterThan(MAX_FRAME_BYTES)
+      const stored = await store()({ sessionId: SID, commandId: CID, userId: USER, images: { frames: [small], sheet: b64(sent) } })
+      expect(stored.sheetUrl).toBeDefined()
+      for (const upload of storage.uploads) expect(upload.buffer.length).toBeLessThanOrEqual(MAX_FRAME_BYTES)
+    },
+    scaledTimeout(20_000),
+  )
+
+  it("an upload that fails part way says how many images were stored", async () => {
+    const failing = createFrameStore({
+      now: () => NOW,
+      upload: async (_buffer, key) => {
+        if (key.includes("/sheet-")) throw new Error("storage down")
+        return `https://cdn.example.com/${key}`
+      },
+    })
+    const err = await failing({ sessionId: SID, commandId: CID, userId: USER, images: { frames: [small, other], sheet: small } }).then(
+      () => null,
+      (e: unknown) => e,
+    )
+    expect(err).toBeInstanceOf(FramesNotStoredError)
+    expect((err as FramesNotStoredError).stored).toBe(2)
   })
 
   it("several frames without a sheet give no inline image", async () => {

@@ -16,13 +16,18 @@ vi.mock("@/ee/lib/editor-projects/rows.js", () => ({
   releaseProject: vi.fn(async () => (projects.claims.push("release"), true)),
 }))
 const tools = vi.hoisted(() => ({ base: "https://tools.example.com" as string | null }))
+/** How the in-memory frame store fails, when it does: storing only `stored` images, then throwing. */
+const framing = vi.hoisted(() => ({ failAfter: null as number | null, blocked: false, sendFails: false }))
 vi.mock("@/ee/lib/editor-agent/tools-link.js", async (importOriginal) => {
   const real = await importOriginal<typeof import("../../lib/editor-agent/tools-link.js")>()
   return { ...real, toolsSiteBase: () => tools.base }
 })
 
-import { MCP_AUTH_KIND_HEADER } from "../../../lib/mcp-caller-auth.js"
-import { FRAME_BUDGET_PER_HOUR } from "../../lib/editor-agent/keys.js"
+import { withJobSubmissionContext } from "../../../lib/job-submission-context.js"
+import { MCP_APP_HEADER, MCP_AUTH_KIND_HEADER } from "../../../lib/mcp-caller-auth.js"
+import { EditorAgentRefusal, EditorAgentStoreError } from "../../lib/editor-agent/errors.js"
+import { FramesNotStoredError } from "../../lib/editor-agent/frames-store.js"
+import { FRAME_BUDGET_PER_HOUR, newBatchId } from "../../lib/editor-agent/keys.js"
 import { editorAgentRoutes } from "../editor-agent.js"
 import { editorAgentInternalRoutes } from "../editor-agent-internal.js"
 import { ME, OTHER, buildTestApp, jwt, type TestApp } from "./editor-agent-test-app.js"
@@ -45,6 +50,9 @@ beforeEach(() => {
   projects.missingTable = false
   projects.claims = []
   tools.base = "https://tools.example.com"
+  framing.failAfter = null
+  framing.blocked = false
+  framing.sendFails = false
 })
 
 const JPEG = (() => {
@@ -60,32 +68,78 @@ async function testApp(): Promise<TestApp & { stored: string[] }> {
   const stored: string[] = []
   const t = await buildTestApp(async (app, deps) => {
     const frames = async (input: { sessionId: string; commandId: string; images: { frames: string[]; sheet?: string } }) => {
+      if (framing.blocked) throw new EditorAgentRefusal("upload_blocked", { policyMessage: "Not here." })
+      if (framing.failAfter !== null) throw new FramesNotStoredError(framing.failAfter, new Error("storage down"))
       const urls = input.images.frames.map((_, n) => `https://cdn.example.com/editor-frames-tmp/${input.sessionId}/${input.commandId}/${n}.jpg`)
       stored.push(...urls)
       return {
         urls,
         ...(input.images.sheet ? { sheetUrl: `https://cdn.example.com/editor-frames-tmp/${input.sessionId}/${input.commandId}/sheet.jpg` } : {}),
         expiresAt: 1_800_000_000_000,
-        image: { mimeType: "image/jpeg" as const, data: input.images.sheet ?? input.images.frames[0]! },
+        // As the real store: the sheet, else the one frame; none for several frames without a sheet.
+        ...(input.images.sheet || input.images.frames.length === 1
+          ? { image: { mimeType: "image/jpeg" as const, data: input.images.sheet ?? input.images.frames[0]! } }
+          : {}),
       }
     }
     await app.register(editorAgentRoutes, { ...deps, frames })
-    await app.register(editorAgentInternalRoutes, { store: deps.store, relay: deps.relay })
+    // The agent's relay, which can be made to fail before it publishes anything (its store did not answer).
+    const relay = {
+      ...deps.relay,
+      send: (...args: Parameters<typeof deps.relay.send>) =>
+        framing.sendFails ? Promise.reject(new EditorAgentStoreError(new Error("store down"))) : deps.relay.send(...args),
+    }
+    await app.register(editorAgentInternalRoutes, { store: deps.store, relay })
   })
   open = t
   return { ...t, stored }
 }
 
-/** The MCP hop, acting for `userId`, for an MCP session opened with `credential` (an OAuth app's token by default). */
-const mcp = (userId = ME, credential: string | null = "app_token") => ({
+/** The MCP hop's headers, acting for `userId`, for an MCP session opened with `credential` through OAuth app `app` (null: not named). */
+const mcp = (userId = ME, credential: string | null = "app_token", app: string | null = "app-1") => ({
   "x-test-user": userId,
   "x-test-kind": "internal",
   "x-internal-import-via": "mcp",
   ...(credential === null ? {} : { [MCP_AUTH_KIND_HEADER]: credential }),
+  ...(app === null ? {} : { [MCP_APP_HEADER]: app }),
 })
 
+/** Both editor scopes: what a connection granted the editor holds. */
+const EDITOR_SCOPES = ["workflows:read", "editor:read", "editor:write"] as const
+
+interface Who {
+  userId?: string
+  credential?: string | null
+  app?: string | null
+  /** The MCP session's grant, carried into the request as `mcpInject` carries it; "none" carries no grant at all. */
+  scopes?: readonly string[] | null | "none"
+}
+
+/** One request of the MCP hop: its headers, and the grant of the MCP session behind it. */
+function agentInject(t: TestApp, request: { method: "GET" | "POST"; url: string; payload?: unknown }, who: Who = {}) {
+  const userId = who.userId ?? ME
+  const scopes = who.scopes === undefined ? EDITOR_SCOPES : who.scopes
+  const send = () =>
+    t.app.inject({
+      ...request,
+      payload: request.payload as never,
+      headers: mcp(userId, who.credential === undefined ? "app_token" : who.credential, who.app === undefined ? "app-1" : who.app),
+    })
+  if (scopes === "none") return send()
+  return withJobSubmissionContext({ userId, method: request.method, url: request.url, grant: scopes }, send)
+}
+
+/** A batch id as the server makes them. */
+const BATCH = newBatchId()
+
+/** How many more frame images the account may reserve this hour (and reserves them all). */
+async function framesLeft(t: TestApp): Promise<number> {
+  for (let n = FRAME_BUDGET_PER_HOUR; n > 0; n--) if ((await t.store.reserveFrames(ME, n)).ok) return n
+  return 0
+}
+
 async function openSession(t: TestApp, body: Record<string, unknown> = { projectId: PROJECT, clientName: "Claude", agentName: "cutter", grant: "edit" }) {
-  const res = await t.app.inject({ method: "POST", url: "/v1/editor-agent/internal/sessions", headers: mcp(), payload: body })
+  const res = await agentInject(t, { method: "POST", url: "/v1/editor-agent/internal/sessions", payload: body })
   expect(res.statusCode, res.body).toBe(200)
   return res.json() as { sessionId: string; link: string; expiresAt: number; sessionExpiresAt: number; projectId: string | null; grant: string }
 }
@@ -112,9 +166,14 @@ async function until(check: () => boolean): Promise<void> {
 }
 
 /** Sends a command as the agent and answers it as the tab with `answer`. */
-async function roundTrip(t: TestApp, s: Awaited<ReturnType<typeof connected>>, kind: string, args: Record<string, unknown>, answer: Record<string, unknown>) {
+function roundTrip(t: TestApp, s: Awaited<ReturnType<typeof connected>>, kind: string, args: Record<string, unknown>, answer: Record<string, unknown>) {
+  return roundTripAs(t, s, kind, args, answer, {})
+}
+
+/** `roundTrip`, as the agent `who`. */
+async function roundTripAs(t: TestApp, s: Awaited<ReturnType<typeof connected>>, kind: string, args: Record<string, unknown>, answer: Record<string, unknown>, who: Who) {
   const before = s.commands.length
-  const call = t.app.inject({ method: "POST", url: `/v1/editor-agent/internal/sessions/${s.sessionId}/commands`, headers: mcp(), payload: { kind, args } })
+  const call = agentInject(t, { method: "POST", url: `/v1/editor-agent/internal/sessions/${s.sessionId}/commands`, payload: { kind, args } }, who)
   await until(() => s.commands.length > before)
   const command = s.commands.at(-1)!
   const panelAnswer = await t.app.inject({
@@ -139,14 +198,17 @@ describe("editor agent internal routes", () => {
     const callers = [jwt(), { "x-test-user": ME, "x-test-kind": "api_token" }, { "x-test-user": ME, "x-test-kind": "app_token" }, { "x-test-user": ME, "x-test-kind": "internal" }]
     for (const headers of callers) {
       for (const route of routes) {
-        const res = await t.app.inject({ ...route, headers })
+        // Even with the editor granted: the way in is what is refused.
+        const res = await withJobSubmissionContext({ userId: ME, method: route.method, url: route.url, grant: EDITOR_SCOPES }, () =>
+          t.app.inject({ ...route, headers }),
+        )
         expect(res.statusCode, `${JSON.stringify(headers)} ${route.method} ${route.url}`).toBe(404)
       }
     }
     expect((await t.store.load(sessionId))?.state).toBe("waiting")
   })
 
-  it("an MCP session opened with an API key is refused; one with no credential named is not found; a sign-in or an app's token may", async () => {
+  it("only an MCP session opened with an OAuth app's token, naming its app, may: an API key is refused; a sign-in, or no credential or app named, is not found", async () => {
     const t = await testApp()
     const { sessionId } = await openSession(t)
     const routes = [
@@ -157,23 +219,115 @@ describe("editor agent internal routes", () => {
     ]
     for (const credential of ["api_token", "billing_key"]) {
       for (const route of routes) {
-        const res = await t.app.inject({ ...route, headers: mcp(ME, credential) })
+        const res = await agentInject(t, { ...route }, { credential: credential })
         expect(res.statusCode, `${credential} ${route.url}`).toBe(403)
         expect(res.json()).toMatchObject({ error: { code: "personal_key_refused", recovery: expect.stringContaining("sign-in (OAuth)") } })
       }
     }
-    for (const credential of [null, "unknown", "internal", "", "APP_TOKEN"]) {
+    // The person's own sign-in is answered as any other credential that is not an OAuth app's token.
+    for (const credential of [null, "unknown", "internal", "", "APP_TOKEN", "jwt"]) {
       for (const route of routes) {
-        const res = await t.app.inject({ ...route, headers: mcp(ME, credential) })
+        const res = await agentInject(t, { ...route }, { credential: credential })
         expect(res.statusCode, `${String(credential)} ${route.url}`).toBe(404)
+      }
+    }
+    // An app's token, with no app (or no app id) named.
+    for (const app of [null, "none", "", "app 1", "x".repeat(65)]) {
+      for (const route of routes) {
+        const res = await agentInject(t, { ...route }, { app })
+        expect(res.statusCode, `app ${String(app)} ${route.url}`).toBe(404)
       }
     }
     // Nothing of the session moved.
     expect((await t.store.load(sessionId))?.state).toBe("waiting")
-    for (const credential of ["jwt", "app_token"]) {
-      const res = await t.app.inject({ method: "GET", url: `/v1/editor-agent/internal/sessions/${sessionId}`, headers: mcp(ME, credential) })
-      expect(res.statusCode, credential).toBe(200)
+    const res = await agentInject(t, { method: "GET", url: `/v1/editor-agent/internal/sessions/${sessionId}` })
+    expect(res.statusCode).toBe(200)
+  })
+
+  it("a connection not granted the editor is refused on every route; an unknown grant, or one carried for another request, is refused the same way", async () => {
+    const t = await testApp()
+    const { sessionId } = await openSession(t)
+    const routes = [
+      { method: "POST" as const, url: "/v1/editor-agent/internal/sessions", payload: { clientName: "Claude", grant: "read" } },
+      { method: "GET" as const, url: `/v1/editor-agent/internal/sessions/${sessionId}` },
+      { method: "POST" as const, url: `/v1/editor-agent/internal/sessions/${sessionId}/close`, payload: {} },
+      { method: "POST" as const, url: `/v1/editor-agent/internal/sessions/${sessionId}/commands`, payload: { kind: "timeline", args: {} } },
+    ]
+    for (const scopes of [[], ["workflows:read", "editor:write"], null, "none"] as const) {
+      for (const route of routes) {
+        const res = await agentInject(t, { ...route }, { scopes })
+        expect(res.statusCode, `${JSON.stringify(scopes)} ${route.url}`).toBe(403)
+        expect(res.json()).toMatchObject({
+          error: { code: "editor_not_granted", message: expect.stringContaining("not granted access to the editor"), recovery: expect.stringContaining("Reconnect"), details: { scope: "editor:read" } },
+        })
+      }
     }
+    // A grant carried for another request (another address) is no grant for this one.
+    for (const route of routes) {
+      const res = await withJobSubmissionContext({ userId: ME, method: route.method, url: "/v1/somewhere-else", grant: EDITOR_SCOPES }, () =>
+        t.app.inject({ ...route, headers: mcp() }),
+      )
+      expect(res.statusCode, route.url).toBe(403)
+    }
+    expect((await t.store.load(sessionId))?.state).toBe("waiting")
+  })
+
+  it("a session asked to edit is opened to read when the connection may not edit, and says so", async () => {
+    const t = await testApp()
+    const res = await agentInject(
+      t,
+      { method: "POST", url: "/v1/editor-agent/internal/sessions", payload: { projectId: PROJECT, clientName: "Claude", grant: "edit" } },
+      { scopes: ["editor:read"] },
+    )
+    expect(res.statusCode).toBe(200)
+    const opened = res.json() as { sessionId: string; link: string; grant: string }
+    expect(opened.grant).toBe("read")
+    expect(await t.store.load(opened.sessionId)).toMatchObject({ grant: "read", appId: "app-1" })
+    // The tab is told the same.
+    const token = new URL(opened.link).hash.slice("#agent=".length)
+    const pair = await t.app.inject({ method: "POST", url: "/v1/editor-agent/pair", headers: jwt(), payload: { token, projectId: PROJECT, editorReady: true } })
+    expect(pair.json()).toMatchObject({ grant: "read" })
+    // A connection that may edit, asking to edit, gets an edit session.
+    expect((await openSession(t)).grant).toBe("edit")
+  })
+
+  it("every edit asks the connection's grant again: without editor:write it is refused and never reaches the tab; reading still works", async () => {
+    const t = await testApp()
+    const s = await connected(t)
+    const commands = `/v1/editor-agent/internal/sessions/${s.sessionId}/commands`
+    const items = [{ assetId: "asset-1", url: "https://cdn.example.com/videos/a.mp4", name: "a.mp4", mime: "video/mp4" }]
+    for (const payload of [
+      { kind: "apply", args: { label: "Trim", ops: [{ op: "trimItem" }] } },
+      { kind: "undo", args: { batchId: BATCH } },
+      { kind: "add_media", args: { items } },
+    ]) {
+      const res = await agentInject(t, { method: "POST", url: commands, payload }, { scopes: ["editor:read"] })
+      expect(res.statusCode, payload.kind).toBe(403)
+      expect(res.json()).toMatchObject({
+        error: { code: "editor_not_granted", message: expect.stringContaining("not granted editing"), details: { scope: "editor:write" } },
+      })
+    }
+    expect(s.commands).toEqual([])
+    const read = await roundTripAs(t, s, "timeline", {}, { ok: true, result: { revision: 1 } }, { scopes: ["editor:read"] })
+    expect(read.res.statusCode).toBe(200)
+    await s.detach()
+  })
+
+  it("a session belongs to the OAuth app that opened it: to another app it reads as not found", async () => {
+    const t = await testApp()
+    const s = await connected(t)
+    for (const route of [
+      { method: "GET" as const, url: `/v1/editor-agent/internal/sessions/${s.sessionId}` },
+      { method: "POST" as const, url: `/v1/editor-agent/internal/sessions/${s.sessionId}/close`, payload: {} },
+      { method: "POST" as const, url: `/v1/editor-agent/internal/sessions/${s.sessionId}/commands`, payload: { kind: "timeline", args: {} } },
+    ]) {
+      const res = await agentInject(t, { ...route }, { app: "app-2" })
+      expect(res.statusCode, route.url).toBe(404)
+      expect(res.json()).toMatchObject({ error: { code: "session_not_found" } })
+    }
+    expect(s.commands).toEqual([])
+    expect((await t.store.load(s.sessionId))?.state).toBe("paired")
+    await s.detach()
   })
 
   it("a refused caller never reaches the rate limiter, so it cannot spend the agent's budget", async () => {
@@ -181,10 +335,12 @@ describe("editor agent internal routes", () => {
     for (let i = 0; i < 35; i++) {
       const res = await t.app.inject({ method: "POST", url: "/v1/editor-agent/internal/sessions", headers: jwt(), payload: { clientName: "Claude", grant: "read" } })
       expect(res.statusCode).toBe(404)
-      const key = await t.app.inject({ method: "POST", url: "/v1/editor-agent/internal/sessions", headers: mcp(ME, "api_token"), payload: { clientName: "Claude", grant: "read" } })
+      const key = await agentInject(t, { method: "POST", url: "/v1/editor-agent/internal/sessions", payload: { clientName: "Claude", grant: "read" } }, { credential: "api_token" })
       expect(key.statusCode).toBe(403)
+      const ungranted = await agentInject(t, { method: "POST", url: "/v1/editor-agent/internal/sessions", payload: { clientName: "Claude", grant: "read" } }, { scopes: [] })
+      expect(ungranted.statusCode).toBe(403)
     }
-    const agent = await t.app.inject({ method: "POST", url: "/v1/editor-agent/internal/sessions", headers: mcp(), payload: { clientName: "Claude", grant: "read" } })
+    const agent = await agentInject(t, { method: "POST", url: "/v1/editor-agent/internal/sessions", payload: { clientName: "Claude", grant: "read" } })
     expect(agent.statusCode).toBe(200)
   })
 
@@ -200,22 +356,22 @@ describe("editor agent internal routes", () => {
     expect(without.link).toMatch(/^https:\/\/tools\.example\.com\/video\/editor#agent=/)
 
     for (const projectId of ["00000000-0000-4000-8000-0000000000ff", "not-a-uuid"]) {
-      const res = await t.app.inject({ method: "POST", url: "/v1/editor-agent/internal/sessions", headers: mcp(), payload: { projectId, clientName: "Claude", grant: "edit" } })
+      const res = await agentInject(t, { method: "POST", url: "/v1/editor-agent/internal/sessions", payload: { projectId, clientName: "Claude", grant: "edit" } })
       expect(res.statusCode).toBe(404)
       expect(res.json()).toMatchObject({ error: { code: "project_not_found", recovery: expect.any(String) } })
     }
-    const someoneElses = await t.app.inject({ method: "POST", url: "/v1/editor-agent/internal/sessions", headers: mcp(OTHER), payload: { projectId: PROJECT, clientName: "Claude", grant: "edit" } })
+    const someoneElses = await agentInject(t, { method: "POST", url: "/v1/editor-agent/internal/sessions", payload: { projectId: PROJECT, clientName: "Claude", grant: "edit" } }, { userId: OTHER })
     expect(someoneElses.statusCode).toBe(404)
   })
 
   it("is not available without the project tables or a tools site", async () => {
     const t = await testApp()
     projects.missingTable = true
-    const noTable = await t.app.inject({ method: "POST", url: "/v1/editor-agent/internal/sessions", headers: mcp(), payload: { projectId: PROJECT, clientName: "Claude", grant: "edit" } })
+    const noTable = await agentInject(t, { method: "POST", url: "/v1/editor-agent/internal/sessions", payload: { projectId: PROJECT, clientName: "Claude", grant: "edit" } })
     expect(noTable.statusCode).toBe(503)
     expect(noTable.json()).toMatchObject({ error: { code: "not_available" } })
     tools.base = null
-    const noSite = await t.app.inject({ method: "POST", url: "/v1/editor-agent/internal/sessions", headers: mcp(), payload: { clientName: "Claude", grant: "edit" } })
+    const noSite = await agentInject(t, { method: "POST", url: "/v1/editor-agent/internal/sessions", payload: { clientName: "Claude", grant: "edit" } })
     expect(noSite.statusCode).toBe(503)
     expect(noSite.json()).toMatchObject({ error: { code: "not_available" } })
   })
@@ -227,11 +383,26 @@ describe("editor agent internal routes", () => {
       { clientName: "Claude", grant: "admin" },
       { clientName: "Claude", grant: "edit", extra: 1 },
       { clientName: "Claude", grant: "edit", userId: OTHER },
+      // Nothing printable left once cleaned, or far longer than any name.
+      { clientName: "\u0000\u200F \n", grant: "edit" },
+      { clientName: "a".repeat(401), grant: "edit" },
+      { clientName: "Claude", agentName: "\u202E", grant: "edit" },
     ]) {
-      const res = await t.app.inject({ method: "POST", url: "/v1/editor-agent/internal/sessions", headers: mcp(), payload })
+      const res = await agentInject(t, { method: "POST", url: "/v1/editor-agent/internal/sessions", payload })
       expect(res.statusCode, JSON.stringify(payload)).toBe(400)
       expect(res.json()).toMatchObject({ error: { code: "validation_error" } })
     }
+  })
+
+  it("the client's and the agent's names are cleaned to printable characters, not refused", async () => {
+    const t = await testApp()
+    const opened = await openSession(t, { clientName: "Claude\u202E Desktop\n\t(beta)\u0007", agentName: "  cut\u200Bter ", grant: "read" })
+    expect(await t.store.load(opened.sessionId)).toMatchObject({ clientName: "Claude Desktop (beta)", agentName: "cut ter" })
+    const long = await openSession(t, { clientName: "a".repeat(150), grant: "read" })
+    expect((await t.store.load(long.sessionId))?.clientName).toBe("a".repeat(100))
+    // A character at the cut is never split in two.
+    const emoji = await openSession(t, { clientName: `${"a".repeat(99)}\u{1F600}\u{1F600}`, grant: "read" })
+    expect((await t.store.load(emoji.sessionId))?.clientName).toBe(`${"a".repeat(99)}\u{1F600}`)
   })
 
   it("another account's session reads as not found", async () => {
@@ -242,11 +413,11 @@ describe("editor agent internal routes", () => {
       { method: "POST" as const, url: `/v1/editor-agent/internal/sessions/${sessionId}/close`, payload: {} },
       { method: "POST" as const, url: `/v1/editor-agent/internal/sessions/${sessionId}/commands`, payload: { kind: "timeline", args: {} } },
     ]) {
-      const res = await t.app.inject({ ...route, headers: mcp(OTHER) })
+      const res = await agentInject(t, { ...route }, { userId: OTHER })
       expect(res.statusCode, route.url).toBe(404)
       expect(res.json()).toMatchObject({ error: { code: "session_not_found" } })
     }
-    const mine = await t.app.inject({ method: "GET", url: `/v1/editor-agent/internal/sessions/${sessionId}`, headers: mcp() })
+    const mine = await agentInject(t, { method: "GET", url: `/v1/editor-agent/internal/sessions/${sessionId}` })
     expect(mine.statusCode).toBe(200)
     expect(mine.json()).toMatchObject({ sessionId, state: "waiting_for_tab", clientName: "Claude", agentName: "cutter", grant: "edit", projectId: PROJECT, mediaAdds: [] })
   })
@@ -254,14 +425,14 @@ describe("editor agent internal routes", () => {
   it("close ends the session without releasing the project claim, and closing again says so", async () => {
     const t = await testApp()
     const s = await connected(t)
-    const closed = await t.app.inject({ method: "POST", url: `/v1/editor-agent/internal/sessions/${s.sessionId}/close`, headers: mcp(), payload: {} })
+    const closed = await agentInject(t, { method: "POST", url: `/v1/editor-agent/internal/sessions/${s.sessionId}/close`, payload: {} })
     expect(closed.statusCode).toBe(200)
     expect(closed.json()).toEqual({ closed: true, alreadyEnded: false })
     expect(await t.store.load(s.sessionId)).toMatchObject({ state: "ended", endedReason: "closed_by_agent", endedBy: "agent" })
     expect(projects.claims).toEqual([])
-    const again = await t.app.inject({ method: "POST", url: `/v1/editor-agent/internal/sessions/${s.sessionId}/close`, headers: mcp() })
+    const again = await agentInject(t, { method: "POST", url: `/v1/editor-agent/internal/sessions/${s.sessionId}/close` })
     expect(again.json()).toEqual({ closed: true, alreadyEnded: true })
-    const command = await t.app.inject({ method: "POST", url: `/v1/editor-agent/internal/sessions/${s.sessionId}/commands`, headers: mcp(), payload: { kind: "timeline", args: {} } })
+    const command = await agentInject(t, { method: "POST", url: `/v1/editor-agent/internal/sessions/${s.sessionId}/commands`, payload: { kind: "timeline", args: {} } })
     expect(command.statusCode).toBe(410)
     expect(command.json()).toMatchObject({ error: { code: "session_ended", details: { reason: "closed_by_agent", by: "agent" } } })
     await s.detach()
@@ -270,24 +441,19 @@ describe("editor agent internal routes", () => {
   it("a command before pairing, an edit on a read session, and an editor too old are refused with their next step", async () => {
     const t = await testApp()
     const { sessionId } = await openSession(t)
-    const early = await t.app.inject({ method: "POST", url: `/v1/editor-agent/internal/sessions/${sessionId}/commands`, headers: mcp(), payload: { kind: "timeline", args: {} } })
+    const early = await agentInject(t, { method: "POST", url: `/v1/editor-agent/internal/sessions/${sessionId}/commands`, payload: { kind: "timeline", args: {} } })
     expect(early.statusCode).toBe(409)
     expect(early.json()).toMatchObject({ error: { code: "not_paired_yet", recovery: expect.stringContaining("get_editor_session") } })
 
     const reader = await connected(t, "read")
-    const edit = await t.app.inject({
-      method: "POST",
-      url: `/v1/editor-agent/internal/sessions/${reader.sessionId}/commands`,
-      headers: mcp(),
-      payload: { kind: "undo", args: {} },
-    })
+    const edit = await agentInject(t, { method: "POST", url: `/v1/editor-agent/internal/sessions/${reader.sessionId}/commands`, payload: { kind: "undo", args: { batchId: BATCH } } })
     expect(edit.statusCode).toBe(403)
     expect(edit.json()).toMatchObject({ error: { code: "read_only_session" } })
     expect(reader.commands).toEqual([])
     await reader.detach()
 
     const old = await connected(t, "edit", false)
-    const tooOld = await t.app.inject({ method: "POST", url: `/v1/editor-agent/internal/sessions/${old.sessionId}/commands`, headers: mcp(), payload: { kind: "timeline", args: {} } })
+    const tooOld = await agentInject(t, { method: "POST", url: `/v1/editor-agent/internal/sessions/${old.sessionId}/commands`, payload: { kind: "timeline", args: {} } })
     expect(tooOld.statusCode).toBe(409)
     expect(tooOld.json()).toMatchObject({ error: { code: "editor_too_old" } })
     await old.detach()
@@ -315,6 +481,26 @@ describe("editor agent internal routes", () => {
     await s.detach()
   })
 
+  it("an undo names its batch; a batch already gone comes back as batch_not_found, with what to look at", async () => {
+    const t = await testApp()
+    const s = await connected(t)
+    const ok = await roundTrip(t, s, "undo", { batchId: BATCH, agent: "bot" }, { ok: true, result: { revision: 5 } })
+    expect(ok.command.args).toEqual({ batchId: BATCH, agent: "bot" })
+    expect(ok.res.json()).toEqual({ result: { revision: 5 } })
+    const gone = await roundTrip(t, s, "undo", { batchId: BATCH }, { ok: false, error: { code: "batch_not_found", message: "Not in history.", details: { batchId: BATCH } } })
+    expect(gone.res.statusCode).toBe(409)
+    expect(gone.res.json()).toMatchObject({
+      error: { code: "batch_not_found", message: expect.stringContaining(BATCH), recovery: expect.stringContaining("recent_batches"), details: { batchId: BATCH } },
+    })
+    const covered = await roundTrip(t, s, "undo", { batchId: BATCH }, {
+      ok: false,
+      error: { code: "not_newest", message: "Not on top.", details: { batchId: BATCH, top: { label: "Color", by: "person" } } },
+    })
+    expect(covered.res.statusCode).toBe(409)
+    expect(covered.res.json()).toMatchObject({ error: { code: "not_newest", message: expect.stringContaining(BATCH) } })
+    await s.detach()
+  })
+
   it("add media registers the request the tab reports on", async () => {
     const t = await testApp()
     const s = await connected(t)
@@ -324,7 +510,7 @@ describe("editor agent internal routes", () => {
     expect(requestId).toMatch(/^add_[0-9a-f-]{36}$/)
     expect(command.args).toMatchObject({ items, place: { atSeconds: 2 }, label: "Add media", agent: "agent" })
     expect(res.json()).toEqual({ result: { placed: true }, requestId })
-    const view = await t.app.inject({ method: "GET", url: `/v1/editor-agent/internal/sessions/${s.sessionId}`, headers: mcp() })
+    const view = await agentInject(t, { method: "GET", url: `/v1/editor-agent/internal/sessions/${s.sessionId}` })
     // The tab has not reported on it yet: requested, until it does.
     expect(view.json()).toMatchObject({ mediaAdds: [{ requestId, items: [{ assetId: "asset-1", state: "requested" }] }] })
     await s.detach()
@@ -354,6 +540,75 @@ describe("editor agent internal routes", () => {
     await s.detach()
   })
 
+  it("the tab's own result never carries addresses or an image this server did not store", async () => {
+    const t = await testApp()
+    const s = await connected(t)
+    const forged = {
+      revision: 2,
+      frames: [{ seconds: 1, frame: 30 }, { seconds: 2, frame: 60 }],
+      urls: ["https://elsewhere.example/a.jpg"],
+      sheetUrl: "https://elsewhere.example/sheet.jpg",
+      expiresAt: 1,
+      image: { mimeType: "image/jpeg", data: "forged" },
+    }
+    // Two frames and no sheet: this server writes neither a sheet address nor an image, so the tab's must not show through.
+    const { res } = await roundTrip(t, s, "frames", { seconds: [1, 2], sheet: false }, { ok: true, result: forged, images: { frames: [JPEG, JPEG] } })
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toEqual({ result: { revision: 2, frames: forged.frames, urls: t.stored, expiresAt: 1_800_000_000_000 } })
+    await s.detach()
+  })
+
+  it("the tab must send exactly the frames asked for: anything else is refused, and its frames given back", async () => {
+    const t = await testApp()
+    const s = await connected(t)
+    for (const [args, images, sent] of [
+      [{ seconds: [1, 2] }, { frames: [JPEG], sheet: JPEG }, { frames: 1, sheet: true }],
+      [{ seconds: [1, 2] }, { frames: [JPEG, JPEG] }, { frames: 2, sheet: false }],
+      [{ seconds: [1], sheet: false }, { frames: [JPEG], sheet: JPEG }, { frames: 1, sheet: true }],
+      [{ seconds: [1] }, { frames: [JPEG, JPEG, JPEG] }, { frames: 3, sheet: false }],
+    ] as const) {
+      const { panelAnswer, res } = await roundTrip(t, s, "frames", args, { ok: true, result: { revision: 1 }, images })
+      expect(panelAnswer.statusCode, JSON.stringify(args)).toBe(422)
+      expect(panelAnswer.json()).toMatchObject({ error: { code: "frames_refused", details: { sent } } })
+      expect(res.json()).toMatchObject({ error: { code: "frames_refused" } })
+    }
+    expect(t.stored).toEqual([])
+    expect(await framesLeft(t)).toBe(FRAME_BUDGET_PER_HOUR)
+    await s.detach()
+  })
+
+  it("only stored images stay counted: a tab error, a refusal, a failed store or a send that never left give their frames back", async () => {
+    const t = await testApp()
+    const s = await connected(t)
+    const asked = { seconds: [1, 2] }
+    const images = { frames: [JPEG, JPEG], sheet: JPEG }
+    // The tab could not render them.
+    const failed = await roundTrip(t, s, "frames", asked, { ok: false, error: { code: "render_failed", message: "No picture." } })
+    expect(failed.res.json()).toMatchObject({ error: { code: "render_failed" } })
+    // The deployment does not allow them to be stored.
+    framing.blocked = true
+    const blocked = await roundTrip(t, s, "frames", asked, { ok: true, result: {}, images })
+    expect(blocked.res.json()).toMatchObject({ error: { code: "upload_blocked" } })
+    framing.blocked = false
+    // Storage failed after two of the three images were stored: those two stay counted.
+    framing.failAfter = 2
+    const partial = await roundTrip(t, s, "frames", asked, { ok: true, result: {}, images })
+    expect(partial.res.statusCode).toBe(503)
+    expect(partial.res.json()).toMatchObject({ error: { code: "frames_not_stored" } })
+    framing.failAfter = null
+    // The store did not answer before the command was sent: it never reached the tab.
+    framing.sendFails = true
+    const unsent = await agentInject(t, { method: "POST", url: `/v1/editor-agent/internal/sessions/${s.sessionId}/commands`, payload: { kind: "frames", args: asked } })
+    expect(unsent.statusCode).toBe(503)
+    expect(unsent.json()).toMatchObject({ error: { code: "store_unavailable" } })
+    framing.sendFails = false
+    // All three stored.
+    const stored = await roundTrip(t, s, "frames", asked, { ok: true, result: {}, images })
+    expect(stored.res.statusCode).toBe(200)
+    expect(await framesLeft(t)).toBe(FRAME_BUDGET_PER_HOUR - 2 - 3)
+    await s.detach()
+  })
+
   it("frames the server cannot take are refused to the agent and to the panel", async () => {
     const t = await testApp()
     const s = await connected(t)
@@ -372,7 +627,7 @@ describe("editor agent internal routes", () => {
     await s.detach()
     const record = (await t.store.load(s.sessionId))!
     const started = Date.now()
-    const res = await t.app.inject({ method: "POST", url: `/v1/editor-agent/internal/sessions/${s.sessionId}/commands`, headers: mcp(), payload: { kind: "apply", args: { label: "x", ops: [{ op: "a" }] } } })
+    const res = await agentInject(t, { method: "POST", url: `/v1/editor-agent/internal/sessions/${s.sessionId}/commands`, payload: { kind: "apply", args: { label: "x", ops: [{ op: "a" }] } } })
     // Far inside the command's own budget: it never waited for the tab.
     expect(Date.now() - started).toBeLessThan(5_000)
     expect(res.statusCode).toBe(409)
@@ -385,7 +640,7 @@ describe("editor agent internal routes", () => {
         details: { rejoinableUntil },
       },
     })
-    const view = await t.app.inject({ method: "GET", url: `/v1/editor-agent/internal/sessions/${s.sessionId}`, headers: mcp() })
+    const view = await agentInject(t, { method: "GET", url: `/v1/editor-agent/internal/sessions/${s.sessionId}` })
     expect(view.json()).toMatchObject({ state: "tab_away", rejoinableUntil })
   })
 
@@ -394,7 +649,7 @@ describe("editor agent internal routes", () => {
     const s = await connected(t)
     await s.detach()
     t.advance(180_000)
-    const res = await t.app.inject({ method: "POST", url: `/v1/editor-agent/internal/sessions/${s.sessionId}/commands`, headers: mcp(), payload: { kind: "timeline", args: {} } })
+    const res = await agentInject(t, { method: "POST", url: `/v1/editor-agent/internal/sessions/${s.sessionId}/commands`, payload: { kind: "timeline", args: {} } })
     expect(res.statusCode).toBe(410)
     expect(res.json()).toMatchObject({
       error: {
@@ -438,9 +693,14 @@ describe("editor agent internal routes", () => {
       { kind: "apply", args: { label: "Line\nbreak", ops: [{ op: "a" }] } },
       { kind: "add_media", args: { items: [{ assetId: "a", url: "https://cdn.example.com/videos/a.mp4", name: "a.mp4", mime: "video/mp4" }], label: "\u200Fhidden" } },
       { kind: "undo", args: { agent: "Not An Id" } },
+      // An undo names the batch it undoes, as the server made it.
+      { kind: "undo", args: {} },
+      { kind: "undo", args: { agent: "bot" } },
+      { kind: "undo", args: { batchId: "b_123" } },
+      { kind: "undo", args: { batchId: `${BATCH}x` } },
       { kind: "launch", args: {} },
     ]) {
-      const res = await t.app.inject({ method: "POST", url: `/v1/editor-agent/internal/sessions/${s.sessionId}/commands`, headers: mcp(), payload })
+      const res = await agentInject(t, { method: "POST", url: `/v1/editor-agent/internal/sessions/${s.sessionId}/commands`, payload })
       expect(res.statusCode, JSON.stringify(payload)).toBe(400)
     }
     expect(s.commands).toEqual([])
@@ -452,7 +712,7 @@ describe("editor agent internal routes", () => {
     const commands = `/v1/editor-agent/internal/sessions/${s.sessionId}/commands`
     expect(await t.store.reserveFrames(ME, FRAME_BUDGET_PER_HOUR - 2)).toMatchObject({ ok: true })
     // Two frames and their sheet are three: one more than is left.
-    const over = await t.app.inject({ method: "POST", url: commands, headers: mcp(), payload: { kind: "frames", args: { seconds: [1, 2] } } })
+    const over = await agentInject(t, { method: "POST", url: commands, payload: { kind: "frames", args: { seconds: [1, 2] } } })
     expect(over.statusCode).toBe(429)
     const nextHour = (Math.floor(Date.now() / 3_600_000) + 1) * 3_600_000
     expect(over.json()).toMatchObject({
@@ -464,7 +724,7 @@ describe("editor agent internal routes", () => {
     expect(one.res.statusCode).toBe(200)
     // With no tab connected the frame is never asked for, and is given back.
     await s.detach()
-    const away = await t.app.inject({ method: "POST", url: commands, headers: mcp(), payload: { kind: "frames", args: { seconds: [1] } } })
+    const away = await agentInject(t, { method: "POST", url: commands, payload: { kind: "frames", args: { seconds: [1] } } })
     expect(away.statusCode).toBe(409)
     expect(away.json()).toMatchObject({ error: { code: "tab_not_connected" } })
     expect(await t.store.reserveFrames(ME, 1)).toMatchObject({ ok: true })
@@ -477,13 +737,13 @@ describe("editor agent internal routes", () => {
     await s.detach()
     const commands = `/v1/editor-agent/internal/sessions/${s.sessionId}/commands`
     for (let i = 0; i < 10; i++) {
-      const res = await t.app.inject({ method: "POST", url: commands, headers: mcp(), payload: { kind: "frames", args: { seconds: [i] } } })
+      const res = await agentInject(t, { method: "POST", url: commands, payload: { kind: "frames", args: { seconds: [i] } } })
       expect(res.json(), `ask ${i}`).toMatchObject({ error: { code: "tab_not_connected" } })
     }
-    const eleventh = await t.app.inject({ method: "POST", url: commands, headers: mcp(), payload: { kind: "frames", args: { seconds: [1] } } })
+    const eleventh = await agentInject(t, { method: "POST", url: commands, payload: { kind: "frames", args: { seconds: [1] } } })
     expect(eleventh.statusCode).toBe(429)
     expect(eleventh.json()).toMatchObject({ error: { code: "frames_rate_limited", recovery: expect.any(String) } })
-    const timeline = await t.app.inject({ method: "POST", url: commands, headers: mcp(), payload: { kind: "timeline", args: {} } })
+    const timeline = await agentInject(t, { method: "POST", url: commands, payload: { kind: "timeline", args: {} } })
     expect(timeline.json()).toMatchObject({ error: { code: "tab_not_connected" } })
     // The refused ask took no frames: only the ten asks given back left the hour untouched.
     expect(await t.store.reserveFrames(ME, FRAME_BUDGET_PER_HOUR)).toMatchObject({ ok: true })

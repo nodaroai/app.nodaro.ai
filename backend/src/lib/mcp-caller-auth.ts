@@ -32,3 +32,24 @@ export function mcpCallerAuthKindOf(req: Pick<FastifyRequest, "authKind" | "head
   if (req.authKind !== "internal") return null
   return mcpCallerAuthKindFor(firstHeaderValue(req.headers[MCP_AUTH_KIND_HEADER])) ?? null
 }
+
+/**
+ * The OAuth app whose token the MCP session was opened with
+ * (`req.appAuthorization.appId`), named on every request `mcpInject` makes,
+ * after the caller's own headers; `none` for a session opened any other way.
+ * A route that binds what it makes to the client that made it (the editor
+ * agent sessions) reads it here, off the internal hop only.
+ */
+export const MCP_APP_HEADER = "x-internal-mcp-app"
+
+/** What `mcpInject` names when the session was opened with no OAuth app. */
+export const MCP_NO_APP = "none"
+
+const APP_ID = /^[A-Za-z0-9_-]{1,64}$/
+
+/** The OAuth app behind an internal request's MCP session, or null (not the internal hop, no app, or not an id). */
+export function mcpCallerAppOf(req: Pick<FastifyRequest, "authKind" | "headers">): string | null {
+  if (req.authKind !== "internal") return null
+  const value = firstHeaderValue(req.headers[MCP_APP_HEADER])
+  return value && value !== MCP_NO_APP && APP_ID.test(value) ? value : null
+}
