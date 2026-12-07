@@ -1,10 +1,10 @@
-import { useId } from "react"
+import { useEffect, useId } from "react"
 import { Loader2 } from "lucide-react"
 import { useSiteSteps } from "@/ee/components/admin/journey/api"
 import { ratioSentence } from "@/ee/components/admin/journey/format"
 import type { CountryConsent, MarkCoverage, SiteStepsDays, SiteStepsView } from "@/ee/components/admin/journey/types"
 import { BAR_TONES } from "./funnel-chart"
-import { barWidths, markNote } from "./funnel-copy"
+import { barWidths, dayAfter, dayLabel, markNote } from "./funnel-copy"
 import { ServiceTable } from "./service-table"
 
 const fmt = (n: number) => n.toLocaleString("en-US")
@@ -88,7 +88,18 @@ const nothingCounted = (view: SiteStepsView): boolean => Object.values(view.mark
 function consentLine(view: SiteStepsView): string {
   if (view.consentRateMissing === "not-read") return "How many visitors allow tracking cannot be estimated right now: the consented visits could not be counted."
   if (view.consentRate === null) return "Too few visitor-days to estimate how many visitors allow tracking."
-  return `About ${Math.round(view.consentRate * 100)}% as many visitor-days allowed tracking as there were visitor-days, signed out and signed in (an estimate; can pass 100%: a visitor who allows tracking is one per browser, while the count without cookies is one per network address and browser).`
+  const from = view.consentFromDay ? ` Taken from ${dayLabel(view.consentFromDay)}, the first whole day counted without cookies.` : ""
+  return `About ${Math.round(view.consentRate * 100)}% as many visitor-days allowed tracking as there were visitor-days, signed out and signed in (an estimate; can pass 100%: a visitor who allows tracking is one per browser, while the count without cookies is one per network address and browser).${from}`
+}
+
+/**
+ * The first whole UTC day the visitor counter has, when it started inside the
+ * range: the day after its first day, which is never a whole one. Null when the
+ * range is counted from its first day, or from when is not known.
+ */
+export function firstWholeDayOf(view: SiteStepsView): string | null {
+  const visit = view.markCoverage.visit
+  return visit.coverage === "since" && visit.countedFrom ? dayAfter(visit.countedFrom) : null
 }
 
 /** The countries listed by name; the rest are summed into one row. */
@@ -198,10 +209,21 @@ function Body({ view }: { readonly view: SiteStepsView }) {
  * counted once a day per step without knowing who they are (UTC days), so
  * every number is of visitor-days. Then each Tools service, step by step.
  */
-export function VisitorStepsSection({ days }: { readonly days: SiteStepsDays | null }) {
+export function VisitorStepsSection({
+  days,
+  onFirstWholeDay,
+}: {
+  readonly days: SiteStepsDays | null
+  /** Told the counter's first whole day when it started inside the range asked for. */
+  readonly onFirstWholeDay?: (day: string) => void
+}) {
   const { data, isLoading, isFetching, isPlaceholderData, error } = useSiteSteps(days)
   const view = data && !data.unavailable ? data : null
   const headingId = useId()
+  const firstWholeDay = view && !isPlaceholderData ? firstWholeDayOf(view) : null
+  useEffect(() => {
+    if (firstWholeDay) onFirstWholeDay?.(firstWholeDay)
+  }, [firstWholeDay, onFirstWholeDay])
 
   return (
     <section aria-labelledby={headingId} className="space-y-4">
@@ -209,7 +231,7 @@ export function VisitorStepsSection({ days }: { readonly days: SiteStepsDays | n
         <div>
           <h2 id={headingId} className="text-lg font-semibold">Visitors (every visitor, no cookies)</h2>
           <p className="text-sm text-muted-foreground">
-            Every visitor of the sites in the range above, counted without cookies and without knowing who they are, by UTC day.
+            Every visitor of the sites in the range above, counted without cookies and without knowing who they are.
           </p>
           <p className="text-sm text-muted-foreground">A visitor-day is one person on one day; a person who comes on three days counts three times.</p>
           <p className="text-sm text-muted-foreground">The steps below are of signed-out visitors; signed-in visitors are on their own line.</p>

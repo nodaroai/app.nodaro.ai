@@ -4,6 +4,7 @@ import { clientCountry } from "../../lib/client-address.js"
 import { rejectProgrammaticAuth } from "../../lib/api-auth-mode.js"
 import { supabase } from "../../lib/supabase.js"
 import { deviceCategoryOf } from "../billing/analytics/visit-ids.js"
+import { isLikelyBot } from "../funnel/bots.js"
 import { arrivalOf, ownPageOf } from "../journey/arrival.js"
 import { hasVisits, insertPageviews, linkVisitor, recordJourneyEvent, refreshTouches, touchSession, upsertSession } from "../journey/store.js"
 
@@ -16,6 +17,10 @@ import { hasVisits, insertPageviews, linkVisitor, recordJourneyEvent, refreshTou
  * account. Any other credential (an app's token, a personal API token) files
  * nothing under anyone: a tool that holds a token is not the person browsing,
  * so its batches are kept as a guest's.
+ * A crawler's or an automated browser's batch (`isLikelyBot`, the rule the
+ * visitor-step counter uses) is answered and dropped: a program that runs the
+ * page's script is not a visitor, and one that keeps no storage would be a new
+ * visitor on every page.
  * Sent where the sites' own analytics run (never in a frame, never when the
  * browser asks not to be tracked); the sender says so with `consent: true`,
  * and a batch without it is answered and dropped.
@@ -98,6 +103,8 @@ export async function journeyRoutes(app: FastifyInstance) {
   app.post("/v1/journey/collect", { config: COLLECT_LIMIT }, async (req, reply) => {
     const parsed = collectSchema.safeParse(req.body)
     if (!parsed.success) return reply.status(204).send()
+    const agent = req.headers["user-agent"]
+    if (isLikelyBot(Array.isArray(agent) ? agent[0] : agent)) return reply.status(204).send()
     const body = parsed.data
     const now = Date.now()
     const userId = visitUserOf(req)

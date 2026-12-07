@@ -5479,7 +5479,8 @@ Gemini, Claude and Copilot. A visitor who came from one of the Nodaro sites
 (the site, the app, the tools) is no new arrival; any other address under
 nodaro.ai counts as a referral. Sent with a signed-in browser session, the visit
 is filed under the account; sent with any other credential (an app's token, a
-personal API token), it is kept as a guest's.
+personal API token), it is kept as a guest's. A batch whose `User-Agent` is a
+crawler's, a script's or an automated browser's is answered `204` and dropped.
 
 A batch with no pages and an `activeAt` (the time of the last real interaction, in milliseconds) is a heartbeat: the visit lasts until that time, so a visit spent on one page (the editor) is measured by use, not by page changes. The shared header sends one at most every 5 minutes, only while its tab is visible and was used since the last one, and one more when the tab is hidden or closed. A heartbeat never starts a visit and counts no page; a batch with neither pages nor `activeAt` is dropped.
 

@@ -65,20 +65,43 @@ export function growthText(ratio: number): string {
   return `+${Math.round((ratio - 1) * 100)}% on the period before`
 }
 
-/** A day as the date input wants it (yyyy-mm-dd), in the browser's own calendar. */
+/** A day as the date input wants it (yyyy-mm-dd): the UTC day of an instant, as every number of the page is counted. */
 export function inputDay(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0")
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+  return d.toISOString().slice(0, 10)
 }
 
-/** The range of two date inputs, both days included, as the route's from/to instants. */
+const DAY_MS = 86_400_000
+
+/** The UTC day `days` after a day (yyyy-mm-dd); null for a day that is not one. */
+export function dayAfter(day: string, days = 1): string | null {
+  const at = Date.parse(`${day}T00:00:00.000Z`)
+  return Number.isFinite(at) ? new Date(at + days * DAY_MS).toISOString().slice(0, 10) : null
+}
+
+/**
+ * The range of two date inputs, both days included, as the routes' from/to
+ * instants: UTC days, the days the visitor counter keeps, so every section of
+ * the page reads the same hours.
+ */
 export function rangeOfDays(fromDay: string, toDay: string): { from: string; to: string } | null {
-  const from = new Date(`${fromDay}T00:00:00`)
-  const to = new Date(`${toDay}T00:00:00`)
-  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) return null
-  const end = new Date(to.getFullYear(), to.getMonth(), to.getDate() + 1)
-  if (end.getTime() <= from.getTime()) return null
-  return { from: from.toISOString(), to: end.toISOString() }
+  const from = Date.parse(`${fromDay}T00:00:00.000Z`)
+  const to = Date.parse(`${toDay}T00:00:00.000Z`)
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to < from) return null
+  return { from: new Date(from).toISOString(), to: new Date(to + DAY_MS).toISOString() }
+}
+
+const israelDayOf = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem", year: "numeric", month: "2-digit", day: "2-digit" })
+
+/**
+ * True when a sign-up week (its Monday, Israel time) ended before a step was
+ * first recorded: the week has no number for it, which is not a zero.
+ */
+export function weekBeforeMeasured(week: string, m: Measured): boolean {
+  if (m.coverage === "none") return true
+  if (m.coverage !== "since" || !m.measuredFrom) return false
+  const at = Date.parse(m.measuredFrom)
+  const sunday = dayAfter(week, 6)
+  return Number.isFinite(at) && sunday !== null && sunday < israelDayOf.format(new Date(at))
 }
 
 export const ACCOUNT_STEP_LABELS: Readonly<Record<AccountStepKey, string>> = {

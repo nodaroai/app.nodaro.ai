@@ -6,7 +6,7 @@ vi.mock("@/lib/supabase.js", async () => ({ supabase: (await import("./admin-fun
 vi.mock("@/ee/middleware/require-admin.js", async () => ({ requireAdmin: (await import("./admin-funnel-fakes.js")).fakeRequireAdmin }))
 vi.mock("@/ee/analytics/facts/refresh.js", async () => ({ readInternalAccounts: (await import("./admin-funnel-fakes.js")).fakeReadInternalAccounts }))
 
-import { adminFunnelRoutes, dayRangeOf } from "../admin-funnel.js"
+import { adminFunnelRoutes, consentDaysOf, dayRangeOf } from "../admin-funnel.js"
 import { __clearFunnelCache } from "../../journey/funnel-reads.js"
 import { admin, apply, internal, resetFakes, state } from "./admin-funnel-fakes.js"
 
@@ -175,6 +175,25 @@ describe("admin funnel routes", () => {
       }
     })
 
+    it("counts the consented visits over the counter's own whole days only, and says from when", async () => {
+      // The counter starts inside the range, on 10 Nov (never a whole day): the estimate runs from 11 Nov.
+      withRows([row({ day: "2026-11-10", count: 3 }), row({ day: "2026-11-12", count: 97 })])
+      fake.state.rpcs.set("funnel_consent_by_country", () => ({ data: [], error: null }))
+      const res = await app.inject({ method: "GET", url: URL })
+      expect(fake.state.rpcCalls.find((c) => c.fn === "funnel_consented_visitor_days")?.args).toEqual({
+        p_from: "2026-11-11T00:00:00.000Z", p_to: "2026-12-01T00:00:00.000Z",
+      })
+      expect(fake.state.rpcCalls.find((c) => c.fn === "funnel_consent_by_country")?.args).toEqual({ p_from_day: "2026-11-11", p_to_day: "2026-11-30" })
+      expect(res.json()).toMatchObject({ visitors: 100, consentRate: 0.6, consentFromDay: "2026-11-11" })
+    })
+
+    it("gives no estimate, and counts no consented visit, when from when the counter counts is not known", async () => {
+      fake.state.rpcs.set("site_step_first_days", () => ({ data: null, error: { code: "57014", message: "statement timeout" } }))
+      const res = await app.inject({ method: "GET", url: URL })
+      expect(res.json()).toMatchObject({ visitors: 120, consentRate: null, consentRateMissing: "not-read", consentByCountry: null, consentFromDay: null })
+      expect(fake.state.rpcCalls.some((c) => c.fn === "funnel_consented_visitor_days" || c.fn === "funnel_consent_by_country")).toBe(false)
+    })
+
     it("reads from when the steps are counted once, not on every range", async () => {
       await app.inject({ method: "GET", url: URL })
       await app.inject({ method: "GET", url: "/v1/admin/journey/site-steps?from=2026-11-02&to=2026-11-30" })
@@ -210,6 +229,23 @@ describe("admin funnel routes", () => {
       const res = await app.inject({ method: "GET", url: URL })
       expect(res.json()).toEqual({ unavailable: true })
     })
+  })
+})
+
+describe("consentDaysOf", () => {
+  const range = dayRangeOf("2026-11-01", "2026-11-30", Date.parse("2026-12-05T12:00:00.000Z"))!
+  it("is the whole range when the counter started on its first day or before", () => {
+    expect(consentDaysOf(range, { visit: "2026-11-01" })).toEqual(range)
+    expect(consentDaysOf(range, { visit: "2026-10-01" })).toEqual(range)
+  })
+  it("starts the day after the counter's first day when that is inside the range", () => {
+    expect(consentDaysOf(range, { visit: "2026-11-10" })).toEqual({ ...range, fromDay: "2026-11-11", from: "2026-11-11T00:00:00.000Z" })
+  })
+  it("is nothing when the counter has no whole day in the range, never counted, or could not be read", () => {
+    expect(consentDaysOf(range, { visit: "2026-11-30" })).toBeNull()
+    expect(consentDaysOf(range, { visit: "2026-12-03" })).toBeNull()
+    expect(consentDaysOf(range, { visit: null })).toBeNull()
+    expect(consentDaysOf(range, null)).toBeNull()
   })
 })
 

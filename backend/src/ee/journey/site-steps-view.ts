@@ -143,6 +143,12 @@ export interface SiteStepsView {
   readonly consentRate: number | null
   readonly consentRateMissing: ConsentRateMissing | null
   /**
+   * The first UTC day the estimate is taken from when that is later than the
+   * range's first day (the counter started inside the range); null when it is
+   * taken over the whole range, or when there is no estimate.
+   */
+  readonly consentFromDay: string | null
+  /**
    * The same estimate per country, the most visited first: null when the
    * consented visits per country could not be read. A country's rate is null
    * under MIN_VISITORS_FOR_CONSENT_RATE visitor-days.
@@ -289,6 +295,8 @@ export function buildSiteStepsView(input: {
   readonly consentedVisitorDays: number | null
   /** funnel_consent_by_country()'s answer; null when it could not be read. */
   readonly consentByCountry?: unknown
+  /** The first day the consented visits were counted from, when later than `fromDay`. */
+  readonly consentFromDay?: string | null
 }): SiteStepsView {
   const { totals } = input.sums
   // Every sum keyed "audience|mark|service|reason": the every-site totals.
@@ -372,6 +380,7 @@ export function buildSiteStepsView(input: {
     returning: { visitors: returning },
     consentRate: consentRateMissing === null && consented !== null ? consented / everyVisitorDay : null,
     consentRateMissing,
+    consentFromDay: input.consentFromDay ?? null,
     consentByCountry: consentByCountryOf(input.consentByCountry ?? null),
   }
 }

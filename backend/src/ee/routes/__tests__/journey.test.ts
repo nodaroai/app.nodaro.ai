@@ -40,6 +40,9 @@ async function build(userId: string | null = null): Promise<FastifyInstance> {
   return app
 }
 
+/** A person's browser: the collector drops a batch whose User-Agent is a program's. */
+const BROWSER = { "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" }
+
 describe("POST /v1/journey/collect", () => {
   let app: FastifyInstance
   beforeEach(async () => {
@@ -83,18 +86,18 @@ describe("POST /v1/journey/collect", () => {
 
   it("writes no page into a visit of another browser", async () => {
     store.upsertSession.mockResolvedValueOnce({ rejected: true, userId: null })
-    await app.inject({ method: "POST", url: "/v1/journey/collect", payload: { visitorId: VISITOR, sessionId: SESSION, consent: true, pages: [{ url: "https://nodaro.ai/" }] } })
+    await app.inject({ method: "POST", url: "/v1/journey/collect", headers: BROWSER, payload: { visitorId: VISITOR, sessionId: SESSION, consent: true, pages: [{ url: "https://nodaro.ai/" }] } })
     expect(store.insertPageviews).not.toHaveBeenCalled()
   })
 
   it("files the pages under the account the visit belongs to", async () => {
     store.upsertSession.mockResolvedValueOnce({ rejected: false, userId: USER })
-    await app.inject({ method: "POST", url: "/v1/journey/collect", payload: { visitorId: VISITOR, sessionId: SESSION, consent: true, pages: [{ url: "https://nodaro.ai/" }] } })
+    await app.inject({ method: "POST", url: "/v1/journey/collect", headers: BROWSER, payload: { visitorId: VISITOR, sessionId: SESSION, consent: true, pages: [{ url: "https://nodaro.ai/" }] } })
     expect(store.insertPageviews.mock.calls[0]?.[2]).toBe(USER)
   })
 
   it("keeps no title of an app page", async () => {
-    await app.inject({ method: "POST", url: "/v1/journey/collect", payload: { visitorId: VISITOR, sessionId: SESSION, consent: true, pages: [{ url: "https://app.nodaro.ai/editor", title: "My secret project" }, { url: "https://nodaro.ai/", title: "Nodaro" }] } })
+    await app.inject({ method: "POST", url: "/v1/journey/collect", headers: BROWSER, payload: { visitorId: VISITOR, sessionId: SESSION, consent: true, pages: [{ url: "https://app.nodaro.ai/editor", title: "My secret project" }, { url: "https://nodaro.ai/", title: "Nodaro" }] } })
     const rows = store.insertPageviews.mock.calls[0]?.[3] as Array<{ title: string | null }>
     expect(rows.map((r) => r.title)).toEqual([null, "Nodaro"])
   })
@@ -104,22 +107,42 @@ describe("POST /v1/journey/collect", () => {
       { visitorId: VISITOR, sessionId: SESSION, consent: false, pages: [] },
       { visitorId: "nope", sessionId: SESSION, consent: true, pages: [] },
     ]) {
-      const res = await app.inject({ method: "POST", url: "/v1/journey/collect", payload })
+      const res = await app.inject({ method: "POST", url: "/v1/journey/collect", headers: BROWSER, payload })
       expect(res.statusCode).toBe(204)
     }
     expect(store.upsertSession).not.toHaveBeenCalled()
   })
 
+  it("drops a crawler's or an automated browser's batch, and still answers 204", async () => {
+    const agents = [
+      undefined,
+      "curl/8.6.0",
+      "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36",
+    ]
+    for (const agent of agents) {
+      const res = await app.inject({
+        method: "POST",
+        url: "/v1/journey/collect",
+        headers: agent ? { "user-agent": agent } : {},
+        payload: { visitorId: VISITOR, sessionId: SESSION, consent: true, pages: [{ url: "https://nodaro.ai/" }] },
+      })
+      expect(res.statusCode).toBe(204)
+    }
+    expect(store.upsertSession).not.toHaveBeenCalled()
+    expect(store.touchSession).not.toHaveBeenCalled()
+  })
+
   it("never fails the page when the write fails", async () => {
     store.upsertSession.mockRejectedValueOnce(new Error("db down"))
-    const res = await app.inject({ method: "POST", url: "/v1/journey/collect", payload: { visitorId: VISITOR, sessionId: SESSION, consent: true, pages: [{ url: "https://nodaro.ai/" }] } })
+    const res = await app.inject({ method: "POST", url: "/v1/journey/collect", headers: BROWSER, payload: { visitorId: VISITOR, sessionId: SESSION, consent: true, pages: [{ url: "https://nodaro.ai/" }] } })
     expect(res.statusCode).toBe(204)
   })
 
   it("files a signed-in visitor's visit under the account", async () => {
     await app.close()
     app = await build(USER)
-    await app.inject({ method: "POST", url: "/v1/journey/collect", payload: { visitorId: VISITOR, sessionId: SESSION, consent: true, pages: [{ url: "https://nodaro.ai/" }] } })
+    await app.inject({ method: "POST", url: "/v1/journey/collect", headers: BROWSER, payload: { visitorId: VISITOR, sessionId: SESSION, consent: true, pages: [{ url: "https://nodaro.ai/" }] } })
     expect(store.upsertSession).toHaveBeenCalledWith(expect.objectContaining({ userId: USER }))
   })
 
@@ -134,7 +157,7 @@ describe("POST /v1/journey/collect", () => {
       })
       await app.register(journeyRoutes)
       await app.ready()
-      const res = await app.inject({ method: "POST", url: "/v1/journey/collect", payload: { visitorId: VISITOR, sessionId: SESSION, consent: true, pages: [{ url: "https://nodaro.ai/" }] } })
+      const res = await app.inject({ method: "POST", url: "/v1/journey/collect", headers: BROWSER, payload: { visitorId: VISITOR, sessionId: SESSION, consent: true, pages: [{ url: "https://nodaro.ai/" }] } })
       expect(res.statusCode, authKind).toBe(204)
       expect(store.upsertSession, authKind).toHaveBeenCalledWith(expect.objectContaining({ userId: null }))
       expect(store.insertPageviews.mock.calls[0]?.[2], authKind).toBeNull()
@@ -158,7 +181,7 @@ describe("POST /v1/journey/collect: its limit", () => {
     await app.register(journeyRoutes)
     await app.ready()
     const post = (authorization?: string) =>
-      app.inject({ method: "POST", url: "/v1/journey/collect", headers: authorization ? { authorization } : {}, payload: batch })
+      app.inject({ method: "POST", url: "/v1/journey/collect", headers: authorization ? { ...BROWSER, authorization } : BROWSER, payload: batch })
     for (let i = 0; i < 60; i++) expect((await post("Bearer session")).statusCode).toBe(204)
     expect((await post("Bearer session")).statusCode).toBe(429)
     // The guests of the same network have a bucket of their own, which a made-up bearer shares.
@@ -192,7 +215,7 @@ describe("POST /v1/journey/collect: heartbeat", () => {
 
   it("moves the visit on to the last interaction, and counts no page", async () => {
     const activeAt = Date.now() - 60_000
-    const res = await app.inject({ method: "POST", url: "/v1/journey/collect", payload: { visitorId: VISITOR, sessionId: SESSION, consent: true, pages: [], activeAt } })
+    const res = await app.inject({ method: "POST", url: "/v1/journey/collect", headers: BROWSER, payload: { visitorId: VISITOR, sessionId: SESSION, consent: true, pages: [], activeAt } })
     expect(res.statusCode).toBe(204)
     expect(store.touchSession).toHaveBeenCalledWith(SESSION, VISITOR, new Date(activeAt).toISOString())
     expect(store.upsertSession).not.toHaveBeenCalled()
@@ -201,21 +224,21 @@ describe("POST /v1/journey/collect: heartbeat", () => {
 
   it("never moves a visit past the server's own time", async () => {
     const before = Date.now()
-    await app.inject({ method: "POST", url: "/v1/journey/collect", payload: { visitorId: VISITOR, sessionId: SESSION, consent: true, pages: [], activeAt: before + 6 * 60 * 60 * 1000 } })
+    await app.inject({ method: "POST", url: "/v1/journey/collect", headers: BROWSER, payload: { visitorId: VISITOR, sessionId: SESSION, consent: true, pages: [], activeAt: before + 6 * 60 * 60 * 1000 } })
     const at = Date.parse(store.touchSession.mock.calls[0]![2] as string)
     expect(at).toBeLessThanOrEqual(Date.now())
   })
 
   it("does not believe a clock a day off", async () => {
     const before = Date.now()
-    await app.inject({ method: "POST", url: "/v1/journey/collect", payload: { visitorId: VISITOR, sessionId: SESSION, consent: true, pages: [], activeAt: before + 3 * 24 * 60 * 60 * 1000 } })
+    await app.inject({ method: "POST", url: "/v1/journey/collect", headers: BROWSER, payload: { visitorId: VISITOR, sessionId: SESSION, consent: true, pages: [], activeAt: before + 3 * 24 * 60 * 60 * 1000 } })
     const at = Date.parse(store.touchSession.mock.calls[0]![2] as string)
     expect(at).toBeGreaterThanOrEqual(before)
     expect(at).toBeLessThan(before + 60_000)
   })
 
   it("drops a batch with neither pages nor a heartbeat", async () => {
-    const res = await app.inject({ method: "POST", url: "/v1/journey/collect", payload: { visitorId: VISITOR, sessionId: SESSION, consent: true, pages: [] } })
+    const res = await app.inject({ method: "POST", url: "/v1/journey/collect", headers: BROWSER, payload: { visitorId: VISITOR, sessionId: SESSION, consent: true, pages: [] } })
     expect(res.statusCode).toBe(204)
     expect(store.touchSession).not.toHaveBeenCalled()
     expect(store.upsertSession).not.toHaveBeenCalled()
@@ -223,7 +246,7 @@ describe("POST /v1/journey/collect: heartbeat", () => {
 
   it("never fails the page when the heartbeat write fails", async () => {
     store.touchSession.mockRejectedValueOnce(new Error("db down"))
-    const res = await app.inject({ method: "POST", url: "/v1/journey/collect", payload: { visitorId: VISITOR, sessionId: SESSION, consent: true, pages: [], activeAt: Date.now() } })
+    const res = await app.inject({ method: "POST", url: "/v1/journey/collect", headers: BROWSER, payload: { visitorId: VISITOR, sessionId: SESSION, consent: true, pages: [], activeAt: Date.now() } })
     expect(res.statusCode).toBe(204)
   })
 })

@@ -186,3 +186,10 @@ so the result is an estimate and can pass 100%. Under 50 visitor-days the page d
 not give it. The same estimate is given per country: a visitor-day on either side is
 placed in the country of its first visit or step that day, and a country with under
 50 visitor-days gets none.
+
+Both sides are taken over the same days. The recorded visits go back further than
+the counter, so for a range that starts before the counter's first day the visits
+are counted from the day after it (a counter's first day is never a whole one). When
+from when the counter counts cannot be read, no estimate is given. The collector of
+those visits drops a crawler's or an automated browser's batch by the same rule as
+the counter, so neither side counts programs.

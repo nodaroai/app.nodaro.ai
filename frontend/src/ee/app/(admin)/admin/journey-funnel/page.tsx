@@ -1,4 +1,4 @@
-import { useId, useState } from "react"
+import { useCallback, useId, useRef, useState } from "react"
 import { Loader2 } from "lucide-react"
 import { useJourneyFunnel } from "@/ee/components/admin/journey/api"
 import { israelDay } from "@/ee/components/admin/journey/format"
@@ -9,7 +9,7 @@ import { SourceValueTable } from "@/ee/components/admin/numbers/source-value-tab
 import { channelLabel, FUNNEL_CHANNEL_CHIPS } from "@/ee/components/admin/journey/channels"
 import type { FunnelFilters as Filters, FunnelView } from "@/ee/components/admin/journey/types"
 import { FunnelChart } from "./funnel-chart"
-import { DROP_AFTER, DROP_TEXT, growthText, inputDay, rangeOfDays } from "./funnel-copy"
+import { DROP_AFTER, DROP_TEXT, dayLabel, growthText, inputDay, rangeOfDays } from "./funnel-copy"
 import { useDeploymentPayerMode } from "../users/user-admin-helpers"
 import { FunnelFilters, RangeInputs, type FunnelFilterState } from "./funnel-filters"
 import { AccountFunnelSection } from "./account-funnel"
@@ -18,7 +18,7 @@ import { VisitorStepsSection } from "./visitor-funnel"
 const DEFAULT_DAYS = 30
 
 function initialState(now: Date): FunnelFilterState {
-  const from = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (DEFAULT_DAYS - 1))
+  const from = new Date(now.getTime() - (DEFAULT_DAYS - 1) * 86_400_000)
   return { chip: "all", fromDay: inputDay(from), toDay: inputDay(now), source: "", campaign: "", landing: "" }
 }
 
@@ -91,15 +91,36 @@ export default function AdminJourneyFunnelPage() {
   const view = data && !data.unavailable ? data : null
   const payer = useDeploymentPayerMode()
   const consentedId = useId()
+  // The page opens on the days every section counts in full: where the visitor counter started inside the
+  // default range, the range starts on its first whole day, once, unless the admin has already picked days.
+  const pickedDays = useRef(false)
+  const [startsAtCounter, setStartsAtCounter] = useState<string | null>(null)
+  const onFirstWholeDay = useCallback((day: string) => {
+    if (pickedDays.current) return
+    pickedDays.current = true
+    setState((s) => (day > s.fromDay && day <= s.toDay ? { ...s, fromDay: day } : s))
+    setStartsAtCounter(day)
+  }, [])
 
   return (
     <div className="p-6 space-y-6 max-w-6xl">
       <h1 className="text-xl font-bold">Where do people stop?</h1>
 
-      <RangeInputs fromDay={state.fromDay} toDay={state.toDay} onChange={(days) => setState({ ...state, ...days })} />
+      <RangeInputs
+        fromDay={state.fromDay}
+        toDay={state.toDay}
+        onChange={(days) => {
+          pickedDays.current = true
+          setState({ ...state, ...days })
+        }}
+      />
       {!range && <p className="text-sm text-destructive">The range must end on or after the day it starts.</p>}
+      <p className="text-sm text-muted-foreground">
+        Days are UTC days in every section.
+        {startsAtCounter && state.fromDay === startsAtCounter && ` The range starts on ${dayLabel(startsAtCounter)}, the first whole day the visitor counter has; pick an earlier day to see the accounts before it.`}
+      </p>
 
-      <VisitorStepsSection days={range ? { fromDay: state.fromDay, toDay: state.toDay } : null} />
+      <VisitorStepsSection days={range ? { fromDay: state.fromDay, toDay: state.toDay } : null} onFirstWholeDay={onFirstWholeDay} />
 
       <div className="border-t pt-6">
         <AccountFunnelSection range={range} />

@@ -181,6 +181,7 @@ describe("buildSiteStepsView", () => {
       returning: { visitors: 0 },
       consentRate: null,
       consentRateMissing: "too-few",
+      consentFromDay: null,
       consentByCountry: null,
     })
   })

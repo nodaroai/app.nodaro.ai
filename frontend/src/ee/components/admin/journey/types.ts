@@ -253,6 +253,8 @@ export interface SiteStepsView {
   /** Consented visitor-days against every visitor-day: an estimate that can pass 1; null with `consentRateMissing` saying why. */
   readonly consentRate: number | null
   readonly consentRateMissing: "too-few" | "not-read" | null
+  /** The first UTC day the estimate is taken from, when the counter started inside the range; null when it is the range's own. */
+  readonly consentFromDay?: string | null
   /** The same estimate per country, the most visited first; null when it could not be read. */
   readonly consentByCountry: readonly CountryConsent[] | null
 }

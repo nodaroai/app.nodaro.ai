@@ -1,5 +1,5 @@
 import type { AccountStepKey, AccountWeek, Measured } from "@/ee/components/admin/journey/types"
-import { ACCOUNT_STEP_LABELS, coverageText, weekLabel } from "./funnel-copy"
+import { ACCOUNT_STEP_LABELS, coverageText, weekBeforeMeasured, weekLabel } from "./funnel-copy"
 
 const COLUMNS: ReadonlyArray<{ readonly key: AccountStepKey; readonly of: (w: AccountWeek) => number | null }> = [
   { key: "signed_up", of: (w) => w.signedUp },
@@ -29,7 +29,7 @@ export function AccountWeeks({
   if (weeks.length === 0) return <p className="text-sm text-muted-foreground">No account signed up in this range.</p>
   const partial = COLUMNS.flatMap(({ key }) => {
     const note = coverageText(measured[key])
-    return note ? [`${ACCOUNT_STEP_LABELS[key]} is ${note}: earlier weeks miss it.`] : []
+    return note ? [`${ACCOUNT_STEP_LABELS[key]} is ${note}: earlier weeks miss it, and show a dash.`] : []
   })
   return (
     <div className="space-y-2">
@@ -57,9 +57,11 @@ export function AccountWeeks({
                 </th>
                 {COLUMNS.map((c) => {
                   const n = c.of(w)
+                  // A week that ended before the step was first recorded has no number: a dash, never a zero.
+                  const unrecorded = n === 0 && weekBeforeMeasured(w.week, measured[c.key])
                   return (
                     <td key={c.key} className="px-3 py-2 text-end tabular-nums">
-                      {n === null ? <span title="Not counted per week yet">—</span> : n.toLocaleString("en-US")}
+                      {n === null ? <span title="Not counted per week yet">—</span> : unrecorded ? <span title="Not recorded yet in this week">—</span> : n.toLocaleString("en-US")}
                     </td>
                   )
                 })}

@@ -157,6 +157,27 @@ async function consentByCountry(range: DayRange, log: FastifyBaseLogger): Promis
   return data ?? []
 }
 
+/**
+ * The days the consent estimate is taken over: the range's days the counter
+ * has in full. The consented visits go back further than the counter, so over
+ * the whole range they would be set against fewer days of visitor-days and the
+ * estimate would read far too high. A range that starts before the counter
+ * does starts the day after its first day, which is never a whole one (the
+ * counter starts with a release, at some hour of that day).
+ *
+ * Null when there is nothing to compare: from when the counter counts could
+ * not be read, it never counted a visit, or it has no whole day in the range.
+ */
+export function consentDaysOf(range: DayRange, firstDays: Readonly<Partial<Record<SiteMark, string | null>>> | null): DayRange | null {
+  const first = firstDays?.visit ?? null
+  if (first === null) return null
+  if (first <= range.fromDay) return range
+  const fromMs = Date.parse(`${first}T00:00:00.000Z`) + DAY_MS
+  const fromDay = new Date(fromMs).toISOString().slice(0, 10)
+  if (fromDay > range.toDay) return null
+  return { ...range, fromDay, from: new Date(fromMs).toISOString() }
+}
+
 export async function adminFunnelRoutes(app: FastifyInstance) {
   app.get("/v1/admin/journey/accounts", { preHandler: requireAdmin }, async (req, reply) => {
     const parsed = accountsQuery.safeParse(req.query ?? {})
@@ -201,7 +222,10 @@ export async function adminFunnelRoutes(app: FastifyInstance) {
     try {
       return await cachedFunnel(key, async () => {
         const internal = await internalAccounts()
-        const [sums, runs, firstDays, consented, byCountry] = await Promise.all([
+        // Read first (cached apart): the consented visits are counted over the counter's own days only.
+        const firstDays = await markFirstDays(req.log)
+        const consent = consentDaysOf(range, firstDays)
+        const [sums, runs, consented, byCountry] = await Promise.all([
           // Summed in the database: the range's every-site totals and the sign-in reasons per site, production only.
           rpcOrUnavailable<unknown>("site_step_sums", { p_env: "production", p_from: range.fromDay, p_to: range.toDay }),
           rpcOrUnavailable<unknown>("funnel_service_runs", {
@@ -210,9 +234,8 @@ export async function adminFunnelRoutes(app: FastifyInstance) {
             p_window_days: SERVICE_RUN_WINDOW_DAYS,
             p_internal: internal,
           }),
-          markFirstDays(req.log),
-          consentedVisitorDays(range, req.log),
-          consentByCountry(range, req.log),
+          consent ? consentedVisitorDays(consent, req.log) : Promise.resolve(null),
+          consent ? consentByCountry(consent, req.log) : Promise.resolve(null),
         ])
         return buildSiteStepsView({
           sums: siteStepSumsOf(sums),
@@ -222,6 +245,7 @@ export async function adminFunnelRoutes(app: FastifyInstance) {
           firstDays,
           consentedVisitorDays: consented,
           consentByCountry: byCountry,
+          consentFromDay: consent && consent.fromDay !== range.fromDay ? consent.fromDay : null,
         })
       })
     } catch (err) {

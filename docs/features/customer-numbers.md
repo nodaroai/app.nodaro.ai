@@ -166,8 +166,13 @@ a table gives the same steps per sign-up week (from Monday, Israel time), for ev
 product whichever one is picked. Each row is a whole week, so the first and last rows
 can include sign-ups just outside the range. A week is grayed until every account in
 it has had the whole window, since its numbers can still grow, and a column recorded
-only from some day on says so under the table. Opened pricing is one of its columns;
-a dash there means the server does not count it per week yet.
+only from some day on says so under the table. A week that ended before a step was
+first recorded shows a dash for it, never a zero. Opened pricing is one of its
+columns; a dash there can also mean the server does not count it per week yet.
+
+Every section of the page reads the range as UTC days, the days the visitor counter
+keeps. Where the counter started inside the last 30 days, the page opens on the
+counter's first whole day instead, and says so; an earlier day can still be picked.
 
 **Visitors who allowed tracking.** The visitors whose first visit in the range
 matches the filters (channel, source, campaign, landing page), and how many of them
@@ -236,7 +241,9 @@ day, and an account younger than 7 days can still add to it.
 allow tracking: the distinct visitor-days that allowed it (from the visits recorded
 with tracking) divided by every visitor-day, signed out and signed in. The two are
 counted apart, so it is only an estimate and can pass 100%. Under 50 visitor-days it
-is not given.
+is not given. It is taken over the days the counter has in full: for a range that
+starts before the counter did, from the day after the counter's first day, which the
+page names.
 
 Below it, a table gives the same estimate per country, the most visited first: each
 country's visitor-days counted without cookies, the visitor-days that allowed
