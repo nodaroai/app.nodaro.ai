@@ -1,5 +1,26 @@
 # @nodaro/cli
 
+## 1.57.1
+
+### Patch Changes
+
+- 9fe5c73: The descriptions of `jobs.cancel()`, `executions.cancel()`, `runAndWait`'s `cancelOnAbort`, `characters.train()` and `characters.deleteLora()`, and the help of `nodaro characters delete-lora`, now state the cancel rule the server applies: a job not yet sent to its model is cancelled and its reserved credits are refunded; a job already sent is not refunded: it finishes, lands in My Library and is charged (`jobs.cancel` answers `inFlight: true`). A character training stopped after it started is charged, not refunded. No change to the code.
+- Updated dependencies [9fe5c73]
+- Updated dependencies [791e8fd]
+- Updated dependencies [35bdf1b]
+- Updated dependencies [791e8fd]
+- Updated dependencies [791e8fd]
+- Updated dependencies [452e1f3]
+- Updated dependencies [791e8fd]
+- Updated dependencies [88c2c78]
+- Updated dependencies [1bcb6cd]
+- Updated dependencies [452e1f3]
+- Updated dependencies [18da0f2]
+- Updated dependencies [15689e9]
+- Updated dependencies [137faae]
+  - @nodaro/sdk@2.89.0
+  - @nodaro/shared@3.81.0
+
 ## 1.57.0
 
 ### Minor Changes

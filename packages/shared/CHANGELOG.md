@@ -1,5 +1,32 @@
 # @nodaro/shared
 
+## 3.81.0
+
+### Minor Changes
+
+- 791e8fd: `@nodaro/shared/pricing-page`: `PricingPageModel.resultKind` (additive, optional), only on a row whose `kind` is `"other"` (a tool: an upscale, a lip sync, a voice changer): what one result of it is, `"image"`, `"video"` or `"audio"`, or `null` where it is none of the three (a transcript, an analysis). Its type, `PricingPageResultKind`, is exported from `@nodaro/shared/pricing-page` and from the SDK's package entry beside the other pricing page types.
+- 791e8fd: `@nodaro/shared/pricing-page`: `PricingPageSetting.from` (additive, optional), `"text"` or `"image"`, only on a request that names no setting of a model whose run from text and from an image are charged differently: which of the two the row prices. The full table lists such a request once for each; a card states the dearer, with no `from`. Its type, `PricingPageStartsFrom`, is exported beside the other pricing page types, and from the SDK. A request that names no setting now also reads as the request it is charged as (its size, length and level), where the page can word it.
+- 452e1f3: New entry `@nodaro/shared/pricing-page`: the types of `GET /v1/billing/pricing-page` (`PricingPage` and its parts: the plans with their struck prices and what each includes, the credit packs, the custom amount, the models on the cards and in the full table with what each plan and pack makes of them, the starting values and the facts the page states), a wording type that carries one text for every page language and only the languages worded otherwise (`pricingPageTextIn` reads a language's wording), plus `pricingPageResults` (how many of a price some credits make, rounded down), `pricingPageCustomCredits` (the credits a custom amount buys at the packs' rate) and `pricingPageCharacterThousands` (a count of a characters rate in thousands of characters).
+- 791e8fd: `@nodaro/shared/pricing-page`: a `minutes` unit carries `estimate` (additive, optional) where the minute is estimated, not measured: `{ from: "characters", charactersPerMinute: 1000 }`. The pricing page now shows a voice model priced by length per minute of voice with this unit, priced at exactly what a request of 1,000 characters is charged, its counts in minutes; word them as about that many. A minute is counted as `PRICING_PAGE_VOICE_CHARS_PER_MINUTE` (1,000) characters, deliberately more than a minute of speech usually holds, so a minute is never stated cheaper than it is. The constant and the type `PricingPageVoiceMinuteEstimate` are exported beside the other pricing page types, and the type from the SDK.
+- 18da0f2: Song Mashup gets a Vocals choice, a price for each choice and a lines-per-turn setting.
+
+  `@nodaro/shared/models` adds:
+
+  - the limits `SUNO_MASHUP_LYRICS_MAX` (5000) and `SUNO_MASHUP_STYLE_MAX` (1000);
+  - `SUNO_MASHUP_VOCALS` (`songs`, `song1`, `song2`, `music-only`, `lyrics`), its type `SunoMashupVocals` and `DEFAULT_SUNO_MASHUP_VOCALS` (`songs`);
+  - `sunoMashupVocalsOf` (a stored value, read as the default when it is missing), `sunoMashupVocalsRefusal` (why a stored value that is set but none of the five cannot run), `sunoMashupVocalsRequested` (a request's choice, reading the older `lyrics` / `instrumental` spellings) and `sunoMashupSongOf`;
+  - `SUNO_MASHUP_LINES_PER_TURN` (2, 4, 8), its type `SunoMashupLinesPerTurn`, `DEFAULT_SUNO_MASHUP_LINES_PER_TURN` (4), `sunoMashupLinesPerTurnOf` and `sunoMashupLinesPerTurnRefusal`: how many lines each song sings before the other takes over, when the two songs' own words take turns.
+
+  `@nodaro/shared/credits` adds `sunoMashupCreditId` and `SUNO_MASHUP_CREDIT_IDS`, the price id of each Vocals choice: `suno-mashup` for `songs` (also what a request without a choice is charged), and `suno-mashup:song1`, `suno-mashup:song2`, `suno-mashup:music-only`, `suno-mashup:lyrics`.
+
+  `@nodaro/sdk` types `client.nodes.run("suno-mashup", params)` with the new `SunoMashupParams`: the two songs, `vocals`, `linesPerTurn`, `lyrics`, `model`, `style`, `title` and `vocalGender`.
+
+### Patch Changes
+
+- 791e8fd: `MODEL_CATALOG`: Nano Banana 2 and 2.1 (`nano-banana-2`, `nano-banana-2-1`) and GPT Image 2 and 2.5 (`gpt-image-2`, `gpt-image-2-i2i`, `gpt-image-2-5-flare`, `gpt-image-2-5-flare-i2i`, `gpt-image-2-5-sunburst`, `gpt-image-2-5-sunburst-i2i`) declare `defaultResolution: "1K"`, the size a run that names none is sent at and the size their bare price is for. `GET /v1/models` and `list_models` serve it, and the pricing page states it for their default request. Nothing else changes: it was already the first size each offers, so the size an editor shows does not move.
+- 35bdf1b: `@nodaro/shared/pricing-page`: `PRICING_PAGE_PLAN_ROWS_SHOWN` counts every row a plan card shows before "more", its big number (the first row) among them. The value is unchanged; the description of `planPlace` says the same.
+- 1bcb6cd: The three Runway catalog entries (`runway-kie`, `runway-aleph`, `runway-extend`) are marked `docsHidden`: the provider they run through no longer serves Runway, so the model tables and the model lists built from the catalog (`modelIdsByKindMode`) leave them out. The entries, their capabilities and their prices are unchanged. `docsHidden`'s description now also names the other places that leave such a model out: the models the `extend_video` and `modify_video` MCP tools offer, and the per-model prompting advice in the node guides.
+
 ## 3.80.0
 
 ### Minor Changes
