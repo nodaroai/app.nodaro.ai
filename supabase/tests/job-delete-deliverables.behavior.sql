@@ -909,6 +909,7 @@ INSERT INTO not_a_place (tbl, cols, reason) VALUES
   ('pricing_page_content_changes', '{runtime_env}', 'a machine value the platform writes (a client, an environment, a task, a queue, a period, a reference)'),
   ('profiles', '{first_touch_channel,last_touch_channel,preferred_locale}', 'a machine value the platform writes (a client, an environment, a task, a queue, a period, a reference)'),
   ('profiles', '{full_name}', 'a person''s name'),
+  ('profiles', '{signup_site,signup_tool}', 'where an account signed up: one of our sites'' host names and a lower-case slug the route bounds (912); never loaded as media'),
   ('projects', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),
   ('prompt_snippets', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),
   ('provider_credentials', '{ciphertext}', 'an encrypted secret'),

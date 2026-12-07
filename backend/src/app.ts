@@ -241,6 +241,7 @@ import { adminUsersLinkageRoutes } from "./ee/routes/admin-users-linkage.js"
 import { consentRegionRoutes } from "./ee/routes/consent-region.js"
 import { consentCountRoutes } from "./ee/routes/consent-count.js"
 import { siteStepRoutes } from "./ee/routes/site-step.js"
+import { profileSignupOriginRoutes } from "./ee/routes/profile-signup-origin.js"
 import { journeyRoutes } from "./ee/routes/journey.js"
 import { adminJourneyRoutes } from "./ee/routes/admin-journey.js"
 import { adminFunnelRoutes } from "./ee/routes/admin-funnel.js"
@@ -909,6 +910,8 @@ export async function buildApp() {
   if (hasCredits()) await app.register(consentCountRoutes)
   // The visitor steps of the Nodaro sites, counted once a day without knowing who (public; the sites send them).
   if (hasCredits()) await app.register(siteStepRoutes)
+  // Where an account signed up, written once from its sign-up page (signed-in browser session only).
+  if (hasCredits()) await app.register(profileSignupOriginRoutes)
   // Trends: the public catalog and trend runs (Cast Swap recipes; ee/lib/trends).
   if (hasCredits()) await app.register(trendRoutes)
   // Video Remake: whether people choose a direct run's style per engine (public; the admin's setting).

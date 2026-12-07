@@ -15,8 +15,8 @@ vi.mock("react-router-dom", async (orig) => ({
   useNavigate: () => nav,
 }))
 vi.mock("@/lib/leave-page", () => ({ leaveTo: vi.fn() }))
-const { reportSignIn } = vi.hoisted(() => ({ reportSignIn: vi.fn() }))
-vi.mock("@/lib/analytics/sign-in-events", () => ({ reportSignIn }))
+const { reportSignIn, reportSignInFailure } = vi.hoisted(() => ({ reportSignIn: vi.fn(), reportSignInFailure: vi.fn() }))
+vi.mock("@/lib/analytics/sign-in-events", () => ({ reportSignIn, reportSignInFailure }))
 
 const user = { id: "u1", created_at: "2026-11-13T10:00:00Z", last_sign_in_at: "2026-11-13T10:00:01Z" }
 const session = { access_token: "a", refresh_token: "r", user }
@@ -24,6 +24,7 @@ const verifyOtp = vi.fn()
 vi.mock("@/lib/supabase", () => ({
   createClient: () => ({
     auth: {
+      initialize: async () => ({ error: null }),
       onAuthStateChange: (cb: (event: string, s: unknown) => void) => {
         queueMicrotask(() => cb("SIGNED_IN", session))
         return { data: { subscription: { unsubscribe: vi.fn() } } }
@@ -97,6 +98,11 @@ describe("the OAuth callback", () => {
       })
       expect(close).toHaveBeenCalled()
       expect(reportSignIn).not.toHaveBeenCalled()
+      // A pop-up that handed its session over never reports a failure, even past the whole wait.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(31_000)
+      })
+      expect(reportSignInFailure).not.toHaveBeenCalled()
     } finally {
       vi.useRealTimers()
       close.mockRestore()

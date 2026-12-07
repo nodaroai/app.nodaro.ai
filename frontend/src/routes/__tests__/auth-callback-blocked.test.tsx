@@ -10,6 +10,7 @@ vi.mock("react-router-dom", async (orig) => ({
 
 const createClient = vi.fn(() => ({
   auth: {
+    initialize: async () => ({ error: null }),
     onAuthStateChange: () => ({ data: { subscription: { unsubscribe: vi.fn() } } }),
     getSession: async () => ({ data: { session: null } }),
   },
@@ -21,7 +22,7 @@ import AuthCallback from "../auth-callback"
 /**
  * GoTrue sends a blocked account back from an OAuth sign-in with
  * `error_code=user_banned`. Without this branch the callback waited out its
- * 5-second timeout and dropped the person on a bare login form.
+ * timeout and dropped the person on a bare login form.
  */
 describe("AuthCallback — blocked account", () => {
   const start = window.location.href

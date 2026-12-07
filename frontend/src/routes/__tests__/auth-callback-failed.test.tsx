@@ -4,11 +4,12 @@ import { MemoryRouter } from "react-router-dom"
 
 /**
  * A provider return that carries no session: the provider's own error (the
- * person cancelled, the sign-in expired or was replayed), or a code that never
- * becomes a session. Either way the person goes back to the sign-in page, is
- * told the sign-in did not complete, and keeps the destination for the next
+ * person cancelled, the sign-in expired or was replayed), or a code whose
+ * exchange never answers. Either way the person goes back to the sign-in page,
+ * is told the sign-in did not complete, and keeps the destination for the next
  * try. An error used to be ignored (five seconds of spinner), and both ended
- * on a bare form with the destination gone.
+ * on a bare form with the destination gone. What the exchange's own answers
+ * do is in auth-callback-outcome.test.tsx.
  */
 
 const nav = vi.fn()
@@ -19,6 +20,8 @@ vi.mock("react-router-dom", async (orig) => ({
 
 const createClient = vi.fn(() => ({
   auth: {
+    // The code exchange never answers.
+    initialize: () => new Promise<never>(() => {}),
     onAuthStateChange: () => ({ data: { subscription: { unsubscribe: vi.fn() } } }),
     getSession: async () => ({ data: { session: null } }),
   },
@@ -100,23 +103,27 @@ describe("AuthCallback — in a sign-in pop-up", () => {
     Reflect.deleteProperty(window, "opener")
   })
 
-  it("an error return behaves as it always has: the pop-up closes after the wait, and goes nowhere", async () => {
+  it("an error return closes the pop-up as soon as the failure is reported, and goes nowhere", async () => {
     // The page that opened it is waiting for this window to close; a sign-in
-    // page left open inside the pop-up would strand it.
+    // page left open inside the pop-up would strand it. There is nothing to
+    // wait for: the error is the answer.
     vi.useFakeTimers()
     returnAt("/auth/callback?error=access_denied")
-    await vi.advanceTimersByTimeAsync(5_100)
-    expect(nav).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(close).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(200)
     expect(close).toHaveBeenCalled()
+    expect(nav).not.toHaveBeenCalled()
+    expect(createClient).not.toHaveBeenCalled()
   })
 })
 
-describe("AuthCallback — a code that never becomes a session", () => {
-  it("gives up after five seconds, says so, and keeps the destination", async () => {
+describe("AuthCallback — a code whose exchange never answers", () => {
+  it("gives up after thirty seconds, says so, and keeps the destination", async () => {
     vi.useFakeTimers()
     localStorage.setItem(AUTH_REDIRECT_KEY, "/settings/api")
     returnAt("/auth/callback?code=abc")
-    await vi.advanceTimersByTimeAsync(4_900)
+    await vi.advanceTimersByTimeAsync(29_900)
     expect(nav).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(200)
     expect(nav).toHaveBeenCalledWith("/login?failed=1&redirect=%2Fsettings%2Fapi", { replace: true })
@@ -125,7 +132,9 @@ describe("AuthCallback — a code that never becomes a session", () => {
   it("gives up to the bare notice when the sign-in named no destination", async () => {
     vi.useFakeTimers()
     returnAt("/auth/callback?code=abc")
-    await vi.advanceTimersByTimeAsync(5_100)
+    await vi.advanceTimersByTimeAsync(29_900)
+    expect(nav).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(200)
     expect(nav).toHaveBeenCalledWith("/login?failed=1", { replace: true })
   })
 })

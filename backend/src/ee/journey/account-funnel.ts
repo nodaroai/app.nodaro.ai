@@ -28,8 +28,10 @@ type JourneyStepKey = (typeof JOURNEY_STEPS)[number]
 /**
  * A product the account funnel can be filtered by: what the route accepts and
  * what the products list offers, so a listed product can always be picked.
+ * A dot too: an account with no project is filed under the site it signed up
+ * on (`tools.nodaro.ai`, migration 912).
  */
-const PRODUCT_SLUG = /^[a-z0-9][a-z0-9-]*$/
+const PRODUCT_SLUG = /^[a-z0-9][a-z0-9.-]*$/
 export const MAX_PRODUCT_LENGTH = 80
 export const isProductSlug = (s: string): boolean => s.length <= MAX_PRODUCT_LENGTH && PRODUCT_SLUG.test(s)
 

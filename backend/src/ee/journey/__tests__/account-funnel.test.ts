@@ -146,7 +146,9 @@ describe("buildAccountFunnelView", () => {
 
   it("product slugs: what the route accepts", () => {
     expect(["app", "voice", "recast", "unknown", "a1-b"].every(isProductSlug)).toBe(true)
-    expect(["", "-a", "A", "my_app", "a b", "x".repeat(81)].some(isProductSlug)).toBe(false)
+    // An account with no project is filed under the site it signed up on (migration 912).
+    expect(["tools.nodaro.ai", "nodaro.ai", "image-upscaler"].every(isProductSlug)).toBe(true)
+    expect(["", "-a", ".a", "A", "my_app", "a b", "a/b", "x".repeat(81)].some(isProductSlug)).toBe(false)
   })
 
   it("names pricing when it is measured", () => {
