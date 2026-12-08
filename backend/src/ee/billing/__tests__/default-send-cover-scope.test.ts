@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest"
 import { CREDIT_BASE_USD } from "@nodaro/shared/models"
 import { STATIC_CREDIT_COSTS } from "../credits.js"
-import { defaultSendChargeRowId, defaultSendPriceId } from "../default-send-charge.js"
+import { defaultSendChargeRowId, defaultSendPriceId, minimaxH3ReferenceBase } from "../default-send-charge.js"
 import { CANONICAL_DEFAULT_SENDS } from "../default-send-canonical.js"
 import { applyMarkupPercent } from "../service-margin.js"
 import { loadDocsPriceSettings } from "../docs-pricing.js"
@@ -62,9 +62,9 @@ describe("the default send's cost check against every plain price row of a routa
   it("covers every model with a cost entry, in every shape", () => {
     expect([...new Set(SENDS.map((s) => s.provider))].sort()).toEqual(Object.keys(DEFAULT_SEND_COST).sort())
     // Wan 3.0 and Prime: 2 × (29 lengths + Auto) × 3 sizes = 180; Seedance 2.5: (27 + Auto) × (4 sizes + a draft) = 140;
-    // Flash: (27 + Auto) × 2 sizes = 56. 376 plain sends, each in 4 shapes.
-    expect(BASE_SENDS.length).toBe(376)
-    expect(SENDS.length).toBe(1504)
+    // Flash: (27 + Auto) × 2 sizes = 56; MiniMax H3: 12 lengths × 2 sizes = 24. 400 plain sends, each in 4 shapes.
+    expect(BASE_SENDS.length).toBe(400)
+    expect(SENDS.length).toBe(1600)
   })
 
   it("every send prices on a row and has a cost", () => {
@@ -140,6 +140,11 @@ describe("the default send's cost check against Wan 3.0 sends with reference cli
     expect(below.length).toBeGreaterThan(0)
   })
 
+  it("MiniMax H3 prices its plain sends at its own rows, 2K without a size segment", () => {
+    expect(defaultSendPriceId("minimax-h3", { prompt: "p", duration: 8, resolution: "2K" })).toBe("minimax-h3:8s")
+    expect(defaultSendPriceId("minimax-h3", { prompt: "p", duration: 8, resolution: "768P" })).toBe("minimax-h3:8s:768p")
+  })
+
   it("a clip whose length is not known is still checked: charged at the row it is held at, costed at the most it can cost", () => {
     const body = { prompt: "p", duration: 5, resolution: "720P", reference_video_urls: ["https://cdn.example/r.mp4"] }
     for (const facts of [{ referenceVideoSec: [null] }, {}]) {
@@ -148,5 +153,50 @@ describe("the default send's cost check against Wan 3.0 sends with reference cli
     }
     // Past 30 s with the worst case: the 30 s row, never a row that does not exist.
     expect(defaultSendChargeRowId("wan-3", { ...body, duration: 25 }, {})).toBe("wan-3:30s:720p")
+  })
+})
+
+/**
+ * MiniMax H3 sends with references: the customer is charged as the run is
+ * held (`minimaxH3BaseCredits`: the size's per-second rate × output + clips,
+ * plus each reference image past the first five), marked up once at the send's
+ * own price id, and the provider bills the same seconds and images. Every
+ * length, both sizes, measured and unmeasured clips, and image counts past the
+ * free five are held to their cost.
+ */
+describe("the default send's cost check against MiniMax H3 sends with references", () => {
+  const clipSets: ReadonlyArray<ReadonlyArray<number | null>> = [[], [2], [3.2], [7.5, 7.5], [5, 5, 5], [null], [4, null]]
+  const SENDS_WITH_REFS = range(4, 15).flatMap((duration) => ["2K", "768P"].flatMap((resolution) =>
+    clipSets.flatMap((clips) => [1, 5, 6, 9].map((images) => ({
+      body: {
+        prompt: "p", duration, resolution,
+        reference_image_urls: Array.from({ length: images }, (_, i) => `https://cdn.example/i${i}.png`),
+        ...(clips.length > 0 ? { reference_video_urls: clips.map((_, i) => `https://cdn.example/r${i}.mp4`) } : {}),
+      },
+      facts: { referenceVideoSec: clips },
+    })))))
+
+  it("is charged at the send's own price id and costed for every clip and image", () => {
+    const below: string[] = []
+    for (const send of SENDS_WITH_REFS) {
+      const cost = defaultSendCostUsd("minimax-h3", send.body, send.facts)
+      expect(cost, JSON.stringify(send.body)).not.toBeNull()
+      const priceId = defaultSendPriceId("minimax-h3", send.body)
+      expect(priceId, JSON.stringify(send.body)).toBe(defaultSendPriceId("minimax-h3", { prompt: "p", duration: send.body.duration, resolution: send.body.resolution }))
+      // Charged as held (with clips or images past the free five), else at its own row; marked up once at its price id.
+      const base = minimaxH3ReferenceBase("minimax-h3", send.body, send.facts) ?? STATIC_CREDIT_COSTS[priceId!]!
+      const charged = applyMarkupPercent(base, priceSettings.cost_markup_percent)
+      if (charged * CREDIT_BASE_USD + 1e-9 < cost!) below.push(`${priceId} ${JSON.stringify(send.facts.referenceVideoSec)} ${send.body.reference_image_urls.length} images`)
+    }
+    expect(below).toEqual([])
+  })
+
+  it("a send with clips or images past the free five is held at the run's own rule; a plain one at its row", () => {
+    const body = { prompt: "p", duration: 6, resolution: "2K", reference_image_urls: ["https://cdn.example/i.png"], reference_video_urls: ["https://cdn.example/r.mp4"] }
+    // 6 s + an unmeasured clip (15 s) at 2K's 91.25 base a second.
+    expect(minimaxH3ReferenceBase("minimax-h3", body, {})).toBe(Math.ceil(91.25 * 21))
+    expect(minimaxH3ReferenceBase("minimax-h3", body, { referenceVideoSec: [4] })).toBe(Math.ceil(91.25 * 10))
+    expect(minimaxH3ReferenceBase("minimax-h3", { prompt: "p", duration: 6, resolution: "2K", reference_image_urls: ["https://cdn.example/i.png"] })).toBeUndefined()
+    expect(minimaxH3ReferenceBase("wan-3", body)).toBeUndefined()
   })
 })

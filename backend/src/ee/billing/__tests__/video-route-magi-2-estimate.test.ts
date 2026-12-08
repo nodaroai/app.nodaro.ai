@@ -173,9 +173,9 @@ describe("MAGI-2 run estimate with a wired reference video", () => {
     expect(await CreditsService.estimateWorkflowCredits([upload, looped], [wire])).toBeGreaterThan(plain)
   })
 
-  it("the shared routable list: the Seedance 2.x, Wan 3.0 and Kling 4.0 families' routed runs bill their reference videos; MAGI-2's, Gemini Omni Flash 1.2's and Grok Imagine Video 1.5's do not", async () => {
+  it("the shared routable list: the Seedance 2.x, Wan 3.0, MiniMax H3 and Kling 4.0 families' routed runs bill their reference videos; MAGI-2's, Gemini Omni Flash 1.2's and Grok Imagine Video 1.5's do not", async () => {
     const { ROUTABLE_VIDEO_MODELS, routedRunBillsReferenceVideoSeconds } = await import("@nodaro/render-rules")
-    const billsClips = (model: string) => model.startsWith("seedance-") || model.startsWith("wan-3") || model.startsWith("kling-4")
+    const billsClips = (model: string) => model.startsWith("seedance-") || model.startsWith("wan-3") || model === "minimax-h3" || model.startsWith("kling-4")
     for (const model of ROUTABLE_VIDEO_MODELS) expect(routedRunBillsReferenceVideoSeconds(model), model).toBe(billsClips(model))
     expect(routedRunBillsReferenceVideoSeconds("magi-2")).toBe(false)
     expect(routedRunBillsReferenceVideoSeconds("gemini-omni-flash-1-2")).toBe(false)

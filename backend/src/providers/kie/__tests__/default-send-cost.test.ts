@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import { ROUTABLE_VIDEO_MODELS } from "@nodaro/render-rules"
 import { DEFAULT_SEND_COST, NO_DEFAULT_SEND_COST, defaultSendCostUsd, wan3CostUsd, wan3ReferenceSec, wan3SendCostUsd } from "../default-send-cost.js"
 import { seedance25CostUsd } from "../seedance-cost.js"
+import { KIE_CREDIT_USD } from "../models.js"
 
 describe("the default send's cost: one entry per routable model, or a named reason", () => {
   it("every routable model is in exactly one of the two lists, and nothing else is", () => {
@@ -65,6 +66,29 @@ describe("the default send's cost: one entry per routable model, or a named reas
     expect(wan3ReferenceSec("wan-3", two, { referenceVideoSec: [4, 6] })).toBe(10)
     // The output and the worst case past 30 s: 30 s (the provider takes no more).
     expect(defaultSendCostUsd("wan-3-prime", { ...one, duration: 25 })).toBeCloseTo(0.126 * 30, 10)
+  })
+
+  it("MiniMax H3: its size's per-second rate × the output's seconds; an unknown size renders (and bills) at 2K", () => {
+    const at = (kieCreditsPerSec: number, sec: number) => kieCreditsPerSec * sec * KIE_CREDIT_USD
+    expect(defaultSendCostUsd("minimax-h3", { prompt: "p", resolution: "2K", duration: 8 })).toBeCloseTo(at(36.5, 8), 10)
+    expect(defaultSendCostUsd("minimax-h3", { prompt: "p", resolution: "768P", duration: 6 })).toBeCloseTo(at(22.5, 6), 10)
+    expect(defaultSendCostUsd("minimax-h3", { prompt: "p", resolution: "1080p", duration: 4 })).toBeCloseTo(at(36.5, 4), 10)
+    expect(defaultSendCostUsd("minimax-h3", { prompt: "p", resolution: "2K", duration: "15" })).toBeCloseTo(at(36.5, 15), 10)
+  })
+
+  it("MiniMax H3 with references: the clips' seconds at the same rate (unknown ones at 15 s, 15 s in all), and each image past the first five", () => {
+    const at = (kieCredits: number) => kieCredits * KIE_CREDIT_USD
+    const clips = (n: number) => ({ reference_video_urls: Array.from({ length: n }, (_, i) => `https://cdn.example/r${i}.mp4`) })
+    const images = (n: number) => ({ reference_image_urls: Array.from({ length: n }, (_, i) => `https://cdn.example/i${i}.png`) })
+    const base = { prompt: "p", resolution: "2K", duration: 6 }
+    expect(defaultSendCostUsd("minimax-h3", { ...base, ...clips(2) }, { referenceVideoSec: [3, 4] })).toBeCloseTo(at(36.5 * 13), 10)
+    expect(defaultSendCostUsd("minimax-h3", { ...base, resolution: "768P", ...clips(1) }, { referenceVideoSec: [2.5] })).toBeCloseTo(at(22.5 * 8.5), 10)
+    // Not measured: the most a clip can be, the clips' total capped at 15 s.
+    expect(defaultSendCostUsd("minimax-h3", { ...base, ...clips(1) })).toBeCloseTo(at(36.5 * 21), 10)
+    expect(defaultSendCostUsd("minimax-h3", { ...base, ...clips(2) }, { referenceVideoSec: [4, null] })).toBeCloseTo(at(36.5 * 21), 10)
+    // Five images ride free; each one past them is billed.
+    expect(defaultSendCostUsd("minimax-h3", { ...base, ...images(5) })).toBeCloseTo(at(36.5 * 6), 10)
+    expect(defaultSendCostUsd("minimax-h3", { ...base, ...images(7) })).toBeCloseTo(at(36.5 * 6 + 2 * 11), 10)
   })
 
   it("not told: Seedance with a reference video, no length at all, a model with no entry", () => {

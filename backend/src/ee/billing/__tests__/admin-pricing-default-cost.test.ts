@@ -23,7 +23,7 @@ describe("the default provider's figure of a price id", () => {
     expect(mismatched).toEqual([])
   })
 
-  it("covers exactly the four models with a cost entry", () => {
+  it("covers exactly the models with a cost entry", () => {
     expect([...new Set(CANONICAL_DEFAULT_SENDS.map((s) => s.provider))].sort()).toEqual(Object.keys(DEFAULT_SEND_COST).sort())
   })
 
@@ -37,10 +37,14 @@ describe("the default provider's figure of a price id", () => {
       expect(defaultCostUsdOf(id)).toBeCloseTo(defaultSendCostUsd(send.provider, send.body)!, 10)
     }
     expect(canonicalSendOf("seedance-2-5:8s:720p")).toMatchObject({ provider: "seedance-2-5", body: { duration: 8, resolution: "720p" } })
+    // MiniMax H3: its 2K row carries no size segment; its 768P row does.
+    expect(canonicalSendOf("minimax-h3:5s")).toMatchObject({ provider: "minimax-h3", body: { duration: 5, resolution: "2K" } })
+    expect(defaultCostUsdOf("minimax-h3:8s")).toBeCloseTo(36.5 * 8 * 0.005, 10)
+    expect(defaultCostUsdOf("minimax-h3:8s:768p")).toBeCloseTo(22.5 * 8 * 0.005, 10)
   })
 
   it("says nothing for an id it cannot read back with confidence", () => {
-    for (const id of ["seedance-2-5:8s:720p-ref", "kling-4:5s:720p", "minimax-h3:5s", "wan-3", "seedance-2-5-hd:8s", "not-a-model"]) {
+    for (const id of ["seedance-2-5:8s:720p-ref", "kling-4:5s:720p", "minimax-h3", "wan-3", "seedance-2-5-hd:8s", "not-a-model"]) {
       expect(defaultCostUsdOf(id), id).toBeUndefined()
     }
   })

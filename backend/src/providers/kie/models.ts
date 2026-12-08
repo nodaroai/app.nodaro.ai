@@ -2839,7 +2839,7 @@ export const KIE_SPECIAL_MODELS: Record<string, KieModelConfig> = {
  * `options.resolution`, and therefore DEPEND on the generic forwarder writing
  * it — even though their KIE config declares no `resolution` in `extraParams`.
  *
- * minimax-h3: `applyMinimaxH3Params` (kie/video.ts) normalises
+ * minimax-h3: `applyMinimaxH3Params` (kie/minimax-h3-request.ts) normalises
  * `input.resolution` and always sends the result, which is what pins the render
  * to the tier billing collapsed to. Strip the assignment and every H3 run
  * silently renders the 2K default while being billed off the request's 768P

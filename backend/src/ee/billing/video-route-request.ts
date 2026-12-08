@@ -1,4 +1,4 @@
-import { isGeminiOmniPerSecondProvider, isGrokVideo15Provider, isKling4RunnerProvider, isMagi2Provider, isWan3Provider, pricedOutputDurationSec, snapToNearestDuration } from "@nodaro/shared/models"
+import { isGeminiOmniPerSecondProvider, isGrokVideo15Provider, isKling4RunnerProvider, isMagi2Provider, isMinimaxH3Provider, isWan3Provider, pricedOutputDurationSec, snapToNearestDuration } from "@nodaro/shared/models"
 import { SEEDANCE_LIP_SYNC_SECONDS, seedanceLipSyncResolution, tailExtendResolution } from "@nodaro/shared/credits"
 import { isSeedanceExtendProvider } from "@nodaro/shared/models"
 import { isSeedanceDraftCapable } from "@nodaro/shared/model-catalog"
@@ -8,6 +8,7 @@ import { buildWan3Request, WAN_3_DEFAULT_DURATION_SEC } from "../../providers/ki
 import { buildKling4Request } from "../../providers/kie/kling4.js"
 import { buildGeminiOmni12RequestWith, geminiOmni12AsksAuto, geminiOmni12DurationSec, geminiOmni12FixedAspect, geminiOmni12Resolution } from "../../providers/kie/gemini-omni-12-request.js"
 import { buildGrokVideo15Request } from "../../providers/kie/grok-video-15.js"
+import { buildMinimaxH3Body, MINIMAX_H3_DEFAULT_DURATION_SEC } from "../../providers/kie/minimax-h3-request.js"
 import { geminiOmni12RoutedBody, grokVideo15RoutedBody, kling4RoutedBody, wan3RoutedBody } from "../../providers/kie/routed-bodies.js"
 import { routedAdmissionLink, routedFrameAdmissionLink } from "../../providers/kie/routed-media.js"
 import { alternateRouteRequestOf } from "../../lib/alternate-route-request.js"
@@ -210,11 +211,16 @@ function seatedLikeMagi2Route(req: PluginAlternateRouteRequest, frameAspectRatio
  */
 export const VOICE_TRACK_STAND_IN = "https://voice-track.invalid/track.mp3"
 
-// ── Bespoke runners: Wan 3.0, Kling 4.0, Gemini Omni Flash 1.2, Grok Imagine Video 1.5 ──
+// ── Bespoke runners: Wan 3.0, Kling 4.0, Gemini Omni Flash 1.2, Grok Imagine Video 1.5; MiniMax H3's own body ──
 
-/** Whether `model` is sent by a bespoke runner whose routed send is built from its own default body (providers/kie/routed-bodies.ts). */
+/**
+ * Whether `model`'s routed send is built from its own default body: a bespoke
+ * runner's (providers/kie/routed-bodies.ts), or MiniMax H3's, which the shared
+ * runner builds with its own pure builder (providers/kie/minimax-h3-request.ts)
+ * already in the route request's words.
+ */
 export function hasBespokeRoutedBody(model: string): boolean {
-  return isWan3Provider(model) || isKling4RunnerProvider(model) || isGeminiOmniPerSecondProvider(model) || isGrokVideo15Provider(model)
+  return isWan3Provider(model) || isKling4RunnerProvider(model) || isGeminiOmniPerSecondProvider(model) || isGrokVideo15Provider(model) || isMinimaxH3Provider(model)
 }
 
 /** What the default request carries that the route's request has no field for, read from the job's input when it is known. */
@@ -311,6 +317,18 @@ export function bespokeRoutedBody(req: PluginAlternateRouteRequest, extras: Besp
         inBetweenFrameUrls: req.referenceImageUrls,
       })
       return grokVideo15RoutedBody(input)
+    }
+    if (isMinimaxH3Provider(req.model)) {
+      // Its three shapes (text, first and last frame, references) come from the one builder the runner uses.
+      return buildMinimaxH3Body({
+        prompt: req.prompt,
+        durationSec: snappedSec(req, MINIMAX_H3_DEFAULT_DURATION_SEC),
+        resolution: req.resolution,
+        aspectRatio: req.aspectRatio,
+        firstFrameUrl: req.firstFrameUrl,
+        lastFrameUrl: req.lastFrameUrl,
+        ...refs,
+      })
     }
   } catch {
     return null

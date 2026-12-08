@@ -11,7 +11,8 @@ import {
   routeRequestDefaultsOf,
   routeRequestSettings,
 } from "@nodaro/render-rules"
-import { KIE_TEXT_TO_VIDEO_MODELS, KIE_VIDEO_MODELS } from "../../providers/kie/models.js"
+import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
+import { KIE_TEXT_TO_VIDEO_MODELS, KIE_VIDEO_MODELS, RESOLUTION_CONSUMING_PARAM_ADAPTERS } from "../../providers/kie/models.js"
 
 /**
  * The ONE filling of a request's unset settings (`routeRequestSettings`) and the
@@ -21,21 +22,37 @@ import { KIE_TEXT_TO_VIDEO_MODELS, KIE_VIDEO_MODELS } from "../../providers/kie/
  */
 const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : undefined)
 
+/**
+ * What a model's own request adapter sends when the request leaves a setting
+ * unset, beyond its `extraParams`. MiniMax H3's adapter (`applyMinimaxH3Params`)
+ * always sends a size, the one its catalog says an unset request renders at,
+ * and every one of its videos carries a soundtrack (it has no sound-off lever).
+ */
+const ADAPTER_SENDS: Readonly<Record<string, { readonly resolution?: string; readonly sound?: boolean }>> = {
+  "minimax-h3": { resolution: MODEL_CATALOG["minimax-h3"]!.unlistedResolutionRendersAs, sound: true },
+}
+
 describe("what a routable model's request asks when a setting is unset", () => {
   it("is the default provider's own request, on both lanes, for every routable model", () => {
     for (const model of ROUTABLE_VIDEO_MODELS) {
       const asks = routeRequestDefaultsOf(model)
       for (const lane of [KIE_VIDEO_MODELS, KIE_TEXT_TO_VIDEO_MODELS]) {
         const params = lane[model]?.extraParams as Record<string, unknown> | undefined
+        const adapter = ADAPTER_SENDS[model]
         const expected = {
-          resolution: typeof params?.resolution === "string" ? params.resolution : undefined,
+          resolution: typeof params?.resolution === "string" ? params.resolution : adapter?.resolution,
           durationSec: num(params?.duration),
           aspectRatio: typeof params?.aspect_ratio === "string" ? params.aspect_ratio : undefined,
-          sound: params?.generate_audio === true || params?.audio === true,
+          sound: params?.generate_audio === true || params?.audio === true || adapter?.sound === true,
         }
         expect({ model, ...asks }).toEqual({ model, ...Object.fromEntries(Object.entries(expected).filter(([, v]) => v !== undefined)) })
       }
     }
+  })
+
+  it("an adapter's own sends are the adapter's: MiniMax H3's always pins the size it renders", () => {
+    expect(RESOLUTION_CONSUMING_PARAM_ADAPTERS.has("minimax-h3")).toBe(true)
+    expect(Object.keys(ADAPTER_SENDS).every((m) => ROUTABLE_VIDEO_MODELS.includes(m))).toBe(true)
   })
 
   it("fills a request: a draft's size, a one-size model's size, a 4K spelling, the value, the default; sound off when voiced", () => {

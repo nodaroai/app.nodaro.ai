@@ -196,6 +196,13 @@ no field for at all (a wired character, HDR, a kept reference-video sound) is
 the host's own refusal (`unsupported-setting`). In-between frames pinned at a
 time travel in the request's `keyframes` field.
 
+MiniMax H3 runs through the shared Image to Video / Text to Video runner, whose
+body for it is already in the route request's words: one pure builder
+(`providers/kie/minimax-h3-request.ts`) serves the runner and admission alike,
+so each of its three shapes (text, first and last frame, references) is asked
+about exactly as it is sent, and a setting its body cannot carry (a wired
+character, a seed) is the host's own refusal too.
+
 - **One decision, at admission.** `decideVideoRoute`
   (`lib/video-route-decision.ts`) reads the policy first, so a model left on
   the default route never consults the plugin. Then it asks this process's
