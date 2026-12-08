@@ -118,7 +118,8 @@ const INSERTED_IDENTIFIERS = extractInsertedIdentifiers()
  * A guarded one moves the value only when the row still holds M, as the
  * database would; an UPDATE of a row no migration seeded is a no-op. Any other
  * UPDATE shape (a computed `credit_cost * 10`, an IN list, a rename) is not
- * read — keep a value-synced family's repricing in the literal form.
+ * read — keep a value-synced family's repricing in the literal form. A
+ * literal `seed_model_price('x', N[, M])` call is replayed the same way.
  */
 function extractInsertedValues(): Map<string, number> {
   const values = new Map<string, number>()
@@ -158,6 +159,22 @@ function extractInsertedValues(): Map<string, number> {
         at: match.index!,
         apply: () => {
           const [, to, id, from] = match
+          const current = values.get(id!)
+          if (current === undefined) return
+          if (from !== undefined && current !== Number(from)) return
+          values.set(id!, Number(to))
+        },
+      })
+    }
+    // `SELECT public.seed_model_price('x', N[, M]);` (migration 901): the one
+    // way a migration reprices an existing row since then, replayed like the
+    // guarded UPDATE above (M: move it only from that price).
+    const seeds = sql.matchAll(/\bseed_model_price\s*\(\s*'([^']+)'\s*,\s*(\d+)\s*(?:,\s*(\d+)\s*)?\)/gi)
+    for (const match of seeds) {
+      writes.push({
+        at: match.index!,
+        apply: () => {
+          const [, id, to, from] = match
           const current = values.get(id!)
           if (current === undefined) return
           if (from !== undefined && current !== Number(from)) return

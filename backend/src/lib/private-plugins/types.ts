@@ -7284,6 +7284,11 @@ export interface PluginAlternateRouteRequest {
    * `alt:` prefix). Never a default-upstream task id.
    */
   draftRouteTaskRef?: string
+  /**
+   * ADDITIVE-OPTIONAL (no CONTRACT_VERSION bump). For `kind: "draft-finalize"`: the route id the draft itself ran on,
+   * so a platform-priced full render (`platformRoute`) goes to the supplier that made the draft.
+   */
+  draftRouteId?: string
   /** The catalog model id the run was priced on. */
   model: string
   /** The job's parent (read from `jobs.parent_job_id`), or null for a job run on its own. */
@@ -7541,6 +7546,13 @@ export interface PluginAlternateRoutesService {
    *     the admission is answered with that refusal (503).
    */
   platformRoute?(ask: PluginPlatformRouteAsk): PluginPlatformRouteAnswer | null
+  /**
+   * ADDITIVE-OPTIONAL (no CONTRACT_VERSION bump). True when `platformRoute` takes a Seedance draft at the platform's
+   * price AND binds its full render (`kind: "draft-finalize"` with `draftRouteId`) to the supplier that made the
+   * draft, judged against the full render's own platform base and refused (never the default provider) when that
+   * supplier cannot take it. Absent or false: the host never sends a draft to `platformRoute`, as before.
+   */
+  readonly platformRouteDrafts?: boolean
   /**
    * ADDITIVE-OPTIONAL (no CONTRACT_VERSION bump). Whether `platformRoute` would
    * ever take a run of `model` (a catalog model id) right now. Asked before

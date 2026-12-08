@@ -1,13 +1,13 @@
 {
   "cloud/every-scope": {
     "tools": 270,
-    "bytes": 586556,
-    "sha256": "1226d0e336cc4a91274533b38ae452fedf5ad3cacbd9f5630f74a36b41e28982"
+    "bytes": 586555,
+    "sha256": "62a80837ea51dc19b6e11863cd53c9cde2c3abea0321ed4dbc4e00f197d66161"
   },
   "cloud/all": {
     "tools": 261,
-    "bytes": 577034,
-    "sha256": "c03851978afdbaeb1da45dc4cac50df4f41ce5dfe546e0adc68ec7cf801c8de1"
+    "bytes": 577033,
+    "sha256": "a21ff27a1caf4277fd05fcbfef0c33f01e73f0579c3c88425f100d83b20a5c7f"
   },
   "cloud/jobs": {
     "tools": 28,

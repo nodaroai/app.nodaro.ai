@@ -183,9 +183,28 @@ export async function settledDefaultRunVerdict(send: DefaultRunSend): Promise<De
  */
 export async function assertDefaultRunAllowed(send: DefaultRunSend): Promise<void> {
   const verdict = await settledDefaultRunVerdict(send)
-  if (verdict === "closed") throw new DeterministicJobError(DEFAULT_RUN_CLOSED_MESSAGE)
-  if (verdict === "unknown") throw new Error(DEFAULT_RUN_CLOSED_MESSAGE)
+  if (verdict === "closed") throw defaultRunClosedError()
+  if (verdict === "unknown") throw defaultRunUnknownError()
   await assertDefaultSendCovered(send)
+}
+
+/**
+ * The stable codes the gate's errors carry beside the person's sentence, so a
+ * caller (a plugin's handler) tells a final refusal from a passing "not known"
+ * without reading the sentence, which may change: `default_run_closed` (with
+ * the `deterministic` marker) and `default_run_unknown` (retryable).
+ */
+export const DEFAULT_RUN_CLOSED_CODE = "default_run_closed"
+export const DEFAULT_RUN_UNKNOWN_CODE = "default_run_unknown"
+
+/** The final refusal of a default send: the person's sentence, the `deterministic` marker and its code. */
+export function defaultRunClosedError(): DeterministicJobError & { readonly code: typeof DEFAULT_RUN_CLOSED_CODE } {
+  return Object.assign(new DeterministicJobError(DEFAULT_RUN_CLOSED_MESSAGE), { code: DEFAULT_RUN_CLOSED_CODE } as const)
+}
+
+/** A passing "not known" of a default send: the same sentence, retryable, and its code. */
+export function defaultRunUnknownError(): Error & { readonly code: typeof DEFAULT_RUN_UNKNOWN_CODE } {
+  return Object.assign(new Error(DEFAULT_RUN_CLOSED_MESSAGE), { code: DEFAULT_RUN_UNKNOWN_CODE } as const)
 }
 
 /**
@@ -261,5 +280,5 @@ export async function assertDefaultSendCovered(send: Pick<DefaultRunSend, "provi
   const cover = await defaultSendCover(send)
   if (!cover || cover.covered) return
   console.warn(belowCostLogLine(mode === "enforce" ? "stopped" : "would-stop", send.provider, cover))
-  if (mode === "enforce") throw new DeterministicJobError(DEFAULT_RUN_CLOSED_MESSAGE)
+  if (mode === "enforce") throw defaultRunClosedError()
 }

@@ -60,6 +60,8 @@ import { getVideoRouteSettings } from "./video-route-settings.js"
 import {
   VIDEO_ROUTE_OUTCOME_KEY,
   adjustedRouteRequest,
+  draftFinalizeAskOf,
+  draftFinalizeRouteRequest,
   measuredRouteRequest,
   readParent,
   unsupportedSetting,
@@ -125,7 +127,10 @@ export function platformRouteMayAsk(priceId: string): boolean {
   const service = getPluginServices().alternateRoutes
   if (typeof service?.platformRoute !== "function") return false
   const parsed = routedPriceIdOf(priceId)
-  if (parsed === undefined || parsed.kind === "draft-finalize") return false
+  if (parsed === undefined) return false
+  // A draft's full render is asked only of a service that takes drafts at the platform's price and binds their
+  // render to the supplier that made them (`platformRouteDrafts`); any other finalize follows its draft's route.
+  if (parsed.kind === "draft-finalize" && service.platformRouteDrafts !== true) return false
   if (typeof service.platformRouteWanted !== "function") return true
   try {
     return service.platformRouteWanted(parsed.model) === true
@@ -175,11 +180,14 @@ async function decidePlatformRoute(service: PluginAlternateRoutesService, args: 
   const parent = row.parent_job_id ? await readParent(row.parent_job_id) : null
   const svc = videoRouteServiceOf({ jobType, parentJobType: parent?.jobType })
   const settings = await getVideoRouteSettings(args.priceId)
-  if (videoRouteChoiceFor(settings.video_route_policy, parsed.model, svc) === "alternate") return null
   const input = row.input_data ?? {}
-  // A draft is never taken at the platform's price: its finalize is priced by where the
-  // draft ran, so a draft made on the route would carry the route's price into it.
-  if (input.draft === true) return null
+  // A draft's full render follows its draft, whatever the policy says now.
+  if (parsed.kind === "draft-finalize") return decidePlatformFinalize(service, args, parsed, held, { input, parent, jobType, userId: row.user_id ?? null, settings })
+  if (videoRouteChoiceFor(settings.video_route_policy, parsed.model, svc) === "alternate") return null
+  // A draft is taken at the platform's price only by a service that binds its full render to the
+  // supplier that made it (`platformRouteDrafts`): a route draft can then always be rendered at the
+  // platform's price, or is refused, never stranded. Any other service never gets a draft, as before.
+  if (input.draft === true && service.platformRouteDrafts !== true) return null
   if (unsupportedSetting(jobType as AlternateRouteJobType, input, parsed.model)) return null
   const measured = await measuredRouteRequest({ jobId: args.jobId, jobType: jobType as AlternateRouteJobType, parent, service: svc, input, parsed })
   // A reference clip this process could not read is never priced or sent on a guess.
@@ -220,6 +228,67 @@ async function decidePlatformRoute(service: PluginAlternateRoutesService, args: 
     return null
   }
   console.warn(`[video-route] job ${args.jobId}: ${parsed.model} for ${svc} on route ${routeId} at the platform's price (base ${base} credits${waitSec !== undefined ? `, waits up to ${waitSec} s for room` : ""})`)
+  return stamp
+}
+
+/**
+ * A draft's full render, held as a default finalize at its HD price (the
+ * `seedance-2-5-hd` row). A draft the default provider made, or one the route
+ * made at the route's own price (admission prices that one), is left as it is:
+ * null. A draft the route made at the PLATFORM's price can only be rendered by
+ * the supplier that made it: the route is asked at this price (the service binds
+ * the render to that supplier and judges it against this base), and a run it
+ * takes is stored like any platform decision. Anything else — a refusal, no
+ * route, a draft that cannot be finalized here — refuses the job (failed and
+ * refunded): the default provider cannot render the route's draft.
+ */
+async function decidePlatformFinalize(
+  service: PluginAlternateRoutesService,
+  args: PlatformAsk,
+  parsed: RoutedPriceId,
+  held: number,
+  ctx: { input: Record<string, unknown>; parent: { jobId: string; jobType: string } | null; jobType: string; userId: string | null; settings: Settings },
+): Promise<PlatformRouteAdmission> {
+  let resolved: Awaited<ReturnType<typeof draftFinalizeRouteRequest>>
+  try {
+    resolved = await draftFinalizeRouteRequest(draftFinalizeAskOf({ jobId: args.jobId, priceId: args.priceId, parsed, input: ctx.input, parent: ctx.parent, jobType: ctx.jobType }))
+  } catch (err) {
+    console.warn(`[video-route] job ${args.jobId}: a draft the route made at the platform's price cannot be finalized here: ${err instanceof Error ? err.message : String(err)}`)
+    return refusePlatformRun(args, { model: parsed.model, service: "draft-finalize" })
+  }
+  if (!resolved || resolved.draftPriceMode !== "platform") return null
+  const { request, service: svc } = resolved
+  const base = baseOfCharged(held, ctx.settings, args.priceId)
+  if (pastDeadline(args)) return lateDecision(args)
+  const answer = base > 0 ? askPlatformRoute(service, args.jobId, request, base, held, args.priceId) : undefined
+  if (pastDeadline(args)) return lateDecision(args)
+  // Only a run on the route renders the route's draft: a refusal, a watch or no answer all refuse it.
+  if (!answer || !("routeId" in answer)) return refusePlatformRun(args, { model: parsed.model, service: svc })
+  const quote = quoteOf(service, request)
+  const stamp = videoRouteStamp(args.jobId, { route: "alternate", routeId: answer.routeId, service: svc }, {
+    model: parsed.model,
+    priceId: args.priceId,
+    requestKey: videoRouteRequestKey(ctx.input),
+    quotedUsd: quote?.usd ?? 0,
+    quotedSec: quote?.billedSeconds ?? 0,
+    factor: 1,
+    factorKey: priceFactorKey({ model: parsed.model, resolution: "1080p", hasRefVideo: parsed.hasRefVideo, kind: "draft-finalize" }),
+    outputSec: request.outputSec!,
+    draftRouteTaskRef: request.draftRouteTaskRef!,
+    ...(request.referenceVideoDurationsSec ? { referenceVideoDurationsSec: request.referenceVideoDurationsSec } : {}),
+    priceMode: "platform",
+    ...(answer.waitSec !== undefined ? { waitSec: answer.waitSec } : {}),
+  })
+  const outcome: VideoRouteOutcome & { baseCredits: number } = {
+    route: "alternate", priceMode: "platform", model: parsed.model, service: svc, env: stamp.env, at: stamp.decidedAt, baseCredits: base,
+  }
+  const stored = await storeDecision(args.jobId, { [VIDEO_ROUTE_STAMP_KEY]: stamp, [VIDEO_ROUTE_OUTCOME_KEY]: outcome })
+  if (stored !== "stored") {
+    // Not kept: the job started or was decided meanwhile (its own path settles it), or the write failed.
+    console.warn(`[video-route] job ${args.jobId}: the platform-priced decision for a draft's full render was not kept (${stored})`)
+    return stored === "moved" ? null : refusePlatformRun(args, { model: parsed.model, service: svc })
+  }
+  console.warn(`[video-route] job ${args.jobId}: the full render of a platform-priced draft on route ${answer.routeId} at the platform's price (base ${base} credits)`)
   return stamp
 }
 
@@ -433,8 +502,9 @@ export async function admitPlatformRouteAnywhere(args: PlatformAsk): Promise<Rou
     const admitted = await admitPlatformRoute(args)
     return isRouteCannotTakeRequestError(admitted) ? admitted : null
   }
+  // A draft's full render is asked too: the API decides whether its service takes drafts (`platformRouteMayAsk`).
   const parsed = routedPriceIdOf(args.priceId)
-  if (!parsed || parsed.kind === "draft-finalize" || !(args.heldCredits > 0)) return null
+  if (!parsed || !(args.heldCredits > 0)) return null
   if (Date.now() < unservedUntil) return null
   try {
     const port = process.env.BACKEND_PORT || process.env.PORT || "8000"

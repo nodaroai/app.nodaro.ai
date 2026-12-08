@@ -81,7 +81,7 @@ Some damage cannot be told from a complete file. Such a file is priced on, and s
 | `seedance-2` | 418<!-- credits: seedance-2:8s:480p --> | 902<!-- credits: seedance-2:8s:720p --> | 2244<!-- credits: seedance-2:8s:1080p --> | 4576<!-- credits: seedance-2:8s:4k --> |
 | `seedance-2-fast` | 341<!-- credits: seedance-2-fast:8s:480p --> | 726<!-- credits: seedance-2-fast:8s:720p --> | — | — |
 | `seedance-2-mini` | 209<!-- credits: seedance-2-mini:8s:480p --> | 451<!-- credits: seedance-2-mini:8s:720p --> | — | — |
-| `seedance-2-5` | 616<!-- credits: seedance-2-5:8s:480p --> | 1386<!-- credits: seedance-2-5:8s:720p --> | 3476<!-- credits: seedance-2-5:8s:1080p --> | 5522<!-- credits: seedance-2-5:8s:4k --> |
+| `seedance-2-5` | 420<!-- credits: seedance-2-5:8s:480p --> | 948<!-- credits: seedance-2-5:8s:720p --> | 2328<!-- credits: seedance-2-5:8s:1080p --> | 5522<!-- credits: seedance-2-5:8s:4k --> |
 | `seedance-2-5-flash` | 407<!-- credits: seedance-2-5-flash:8s:480p --> | 902<!-- credits: seedance-2-5-flash:8s:720p --> | — | — |
 
 `minimax-h3` (MiniMax H3) rides the same audio-as-reference mechanism: portrait + voice line route through its reference-to-video endpoint with the audio as `reference_audio_urls`. Output renders at H3's **2K default** — the lip-sync surface's Resolution select never names H3's own 768P tier, so any value collapses onto the 2K-rate duration composite — audio is always on, reference audio caps at **15 s per clip**, and the reservation tier is the 8s duration composite (`minimax-h3:8s` = 803<!-- credits: minimax-h3:8s --> cr) on every path: a single run, a workflow or app run, and the estimates. See [Generate Video](./generate-video.md) for the full pricing formula (768P applies on the generation surfaces, not here).

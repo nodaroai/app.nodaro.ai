@@ -214,13 +214,13 @@ export const envSchema = z.object({
   /**
    * The default send's cost check (lib/default-run-gate.ts): before a routable
    * video model's run is sent to its default provider, the customer's charge
-   * for it is held to what that provider bills for it. "report" (the default,
-   * for now) only logs what it would stop, with the figures, as one
-   * searchable line (`BELOW_COST_LOG_TAG`); "enforce" stops a send charged
-   * below its cost, failed and refunded; "off" skips the check. Credits
+   * for it is held to what that provider bills for it. "enforce" (the
+   * default) stops a send charged below its cost, failed and refunded;
+   * "report" only logs what it would stop, with the figures, as one
+   * searchable line (`BELOW_COST_LOG_TAG`); "off" skips the check. Credits
    * editions only.
    */
-  DEFAULT_SEND_COST_CHECK: z.enum(["off", "report", "enforce"]).default("report"),
+  DEFAULT_SEND_COST_CHECK: z.enum(["off", "report", "enforce"]).default("enforce"),
   /**
    * Whether this deployment deletes objects from storage at all. `on` (the
    * default) deletes as every install always has. `skip`: every storage

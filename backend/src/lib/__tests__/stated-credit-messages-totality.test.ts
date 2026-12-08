@@ -62,7 +62,7 @@ const NOT_A_SAVED_FAILURE: Readonly<Record<string, { count: number; why: string;
   "ee/billing/plan-change-credits.ts": { count: 1, why: LOG },
   "ee/billing/provision-credits.ts": { count: 3, why: LOG },
   "ee/billing/video-route-admission.ts": { count: 1, why: "a log line naming a routed job's hold" },
-  "ee/billing/video-route-platform.ts": { count: 1, why: "a log line naming the base a platform-priced run was decided on" },
+  "ee/billing/video-route-platform.ts": { count: 2, why: "log lines naming the base a platform-priced run, or a draft's full render, was decided on" },
   "ee/billing/image-route-admission.ts": { count: 2, why: "log lines naming the hold or the base an image run was decided on" },
   "ee/billing/video-route-receipt.ts": { count: 5, why: "operator alerts and Admin notes for missing receipts, uncollected charges, and a bill held for or rejected by an admin" },
   "ee/billing/video-route-settlement.ts": { count: 3, why: "operator alerts on a confirmed charge above its hold, and on the loss of a run that ended undelivered or delivered nothing" },

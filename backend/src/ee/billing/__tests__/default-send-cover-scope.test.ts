@@ -17,17 +17,24 @@ const priceSettings = loadDocsPriceSettings()
  * reference video), held to what the default provider bills for that send
  * (providers/kie/default-send-cost.ts): at the hosted markup, a row charged
  * below its send's cost is one the default send's cost check
- * (lib/default-run-gate.ts) would stop. Such rows are listed here by name, on
- * the owner's word; with the prices as they are, none is.
+ * (lib/default-run-gate.ts) stops. Such rows are listed here by name, on the
+ * owner's word: since migration 913, every Wan 3.0 row (2-30 s, 480p / 720p /
+ * 1080p), and every Seedance 2.5 row without a reference video (4-30 s at
+ * 480p, 720p and 1080p, and its 480p draft) — 195 in all. Their runs go to
+ * the default provider only where its price covers them.
  */
-const APPROVED_BELOW_COST: readonly string[] = []
+const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i)
+
+const APPROVED_BELOW_COST: readonly string[] = [
+  ...["480p", "720p", "1080p"].flatMap((res) => range(2, 30).map((s) => `wan-3:${s}s:${res}`)),
+  ...["480p", "720p", "1080p"].flatMap((res) => range(4, 30).map((s) => `seedance-2-5:${s}s:${res}`)),
+  ...range(4, 30).map((s) => `seedance-2-5:${s}s:480p (draft)`),
+]
 
 interface Send {
   readonly provider: string
   readonly body: Readonly<Record<string, unknown>>
 }
-
-const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i)
 
 /** Each model's plain sends: every length and resolution, a draft where there is one, and an Auto length (the one canonical list). */
 const BASE_SENDS: readonly Send[] = CANONICAL_DEFAULT_SENDS
@@ -115,15 +122,22 @@ describe("the default send's cost check against Wan 3.0 sends with reference cli
     expect(chargedWithClips(send)).toMatchObject({ priceId: "wan-3:5s:720p", rowId: "wan-3:9s:720p" })
   })
 
-  it("no send is charged below its cost", () => {
-    const below: string[] = []
+  // The rule: a send with clips is charged and costed for the SAME billed seconds (the row of ceil(output + clips)),
+  // so it is below its cost exactly when that row's own plain send is — and only a row approved above by name may be.
+  // Since migration 913 that is every Wan 3.0 row; Wan 3.0 Prime's rows are never below.
+  it("no send is charged below its cost, but where it is charged at a row approved by name above", () => {
+    const approved = new Set(APPROVED_BELOW_COST)
+    const below: Array<{ rowId: string; at: string }> = []
     for (const send of REF_SENDS) {
       const { rowId, charged } = chargedWithClips(send)
       const cost = defaultSendCostUsd(send.provider, send.body, send.facts)
       expect(cost, `${send.provider} ${JSON.stringify(send.body)}`).not.toBeNull()
-      if (charged * CREDIT_BASE_USD + 1e-9 < cost!) below.push(`${rowId} for ${JSON.stringify(send.facts.referenceVideoSec)}`)
+      if (charged * CREDIT_BASE_USD + 1e-9 < cost!) below.push({ rowId, at: `${rowId} for ${JSON.stringify(send.facts.referenceVideoSec)}` })
     }
-    expect(below).toEqual([])
+    expect(below.filter((b) => !approved.has(b.rowId)).map((b) => b.at)).toEqual([])
+    expect(below.every((b) => b.rowId.startsWith("wan-3:"))).toBe(true)
+    // And every such send is one of the approved rows' plain sends billed longer: the same row, below by the same rule.
+    expect(below.length).toBeGreaterThan(0)
   })
 
   it("a clip whose length is not known is still checked: charged at the row it is held at, costed at the most it can cost", () => {

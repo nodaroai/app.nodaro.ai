@@ -37,7 +37,7 @@ vi.mock("../supabase.js", () => ({
   },
 }))
 
-import { BELOW_COST_LOG_TAG, DEFAULT_RUN_CLOSED_MESSAGE, UNKNOWN_NO_WAIT_WINDOW_MS, UNKNOWN_RETRY_DELAYS_MS, assertDefaultRunAllowed, resetDefaultRunWaitForTests, defaultRunVerdict, defaultSendCover, defaultSendDecision } from "../default-run-gate.js"
+import { BELOW_COST_LOG_TAG, DEFAULT_RUN_CLOSED_CODE, DEFAULT_RUN_CLOSED_MESSAGE, DEFAULT_RUN_UNKNOWN_CODE, defaultRunClosedError,UNKNOWN_NO_WAIT_WINDOW_MS, UNKNOWN_RETRY_DELAYS_MS, assertDefaultRunAllowed, resetDefaultRunWaitForTests, defaultRunVerdict, defaultSendCover, defaultSendDecision } from "../default-run-gate.js"
 import { envSchema } from "../config.js"
 import { isDeterministicJobError } from "../deterministic-job-error.js"
 
@@ -72,6 +72,16 @@ describe("the default send's cost check, whatever the routing says", () => {
     const err = await assertDefaultRunAllowed(send).catch((e: unknown) => e)
     expect((err as Error).message).toBe(DEFAULT_RUN_CLOSED_MESSAGE)
     expect(isDeterministicJobError(err)).toBe(true)
+    // The stable code a caller reads instead of the sentence (the values are the contract with the plugins).
+    expect((err as { code?: unknown }).code).toBe(DEFAULT_RUN_CLOSED_CODE)
+    expect([DEFAULT_RUN_CLOSED_CODE, DEFAULT_RUN_UNKNOWN_CODE]).toEqual(["default_run_closed", "default_run_unknown"])
+  })
+
+  it("a routing's own final refusal carries the closed code too", () => {
+    const err = defaultRunClosedError()
+    expect(err.code).toBe("default_run_closed")
+    expect(isDeterministicJobError(err)).toBe(true)
+    expect(err.message).toBe(DEFAULT_RUN_CLOSED_MESSAGE)
   })
 
   it("even with no route service at all", async () => {
@@ -132,8 +142,8 @@ describe("the default send's cost check, whatever the routing says", () => {
     await expect(assertDefaultRunAllowed(send)).resolves.toBeUndefined()
   })
 
-  it("the deployment's default is to report, not to stop", () => {
-    expect(envSchema.shape.DEFAULT_SEND_COST_CHECK.parse(undefined)).toBe("report")
+  it("the deployment's default is to stop such a send", () => {
+    expect(envSchema.shape.DEFAULT_SEND_COST_CHECK.parse(undefined)).toBe("enforce")
   })
 })
 
@@ -226,6 +236,8 @@ describe("the default provider's send of a routable model asks the route service
         expect(err).toBeInstanceOf(Error)
         expect((err as Error).message).toBe(DEFAULT_RUN_CLOSED_MESSAGE)
         expect(isDeterministicJobError(err)).toBe(false)
+        // The stable code a caller reads instead of the sentence.
+        expect((err as { code?: unknown }).code).toBe(DEFAULT_RUN_UNKNOWN_CODE)
         expect(ask).toHaveBeenCalledTimes(UNKNOWN_RETRY_DELAYS_MS.length + 1)
       }
     } finally {

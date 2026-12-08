@@ -42,6 +42,7 @@ import {
   videoRouteServiceOf,
   videoRouteRequestKey,
   videoRouteStamp,
+  videoRouteStampOf,
   type RouteView,
   type VideoRouteDecision,
   type VideoRouteStamp,
@@ -449,6 +450,44 @@ export async function routedFinalizeQuote(ask: RoutedFinalizeAsk, settings: Awai
   factorKey: string
   quote: RoutedQuote
 } | null> {
+  const resolved = await draftFinalizeRouteRequest(ask)
+  if (!resolved) return null
+  // A draft made on the route at the PLATFORM's price is finalized at the platform's price too: held
+  // as a default finalize, and taken by the route at that price (video-route-platform.ts), never here.
+  if (resolved.draftPriceMode === "platform") return null
+  const { request, draftRef, service: svc } = resolved
+  const service = getPluginServices().alternateRoutes!
+  const factorKey = priceFactorKey({ model: ask.parsed.model, resolution: "1080p", hasRefVideo: ask.parsed.hasRefVideo, kind: "draft-finalize" })
+  let quote: RoutedQuote
+  try {
+    quote = routedQuote({ service, request, priceId: ask.priceId, factorKey, factors: settings.video_route_price_factors, settings })
+  } catch (err) {
+    if (err instanceof PriceNotConfiguredError) throw new RouteCannotTakeRequestError(ask.priceId, "unavailable", "no-quote")
+    throw err
+  }
+  // The supplier that made the draft quotes and starts its own finalize operation.
+  const routeId = service.accepts(request)?.routeId
+  if (!routeId) throw new RouteCannotTakeRequestError(ask.priceId, "unavailable", "draft-finalize-not-accepted")
+  return { request, routeId, service: svc, draftRef, factorKey, quote }
+}
+
+/**
+ * A draft's full render, as the route is asked it, for a draft the alternate
+ * route made (`alt:<ref>`): its draft's route reference and route id, its
+ * measured length and its reference clips, and the price mode its draft was
+ * made at (`"platform"` when the route took the draft at the platform's price).
+ * Null for a draft the default provider made. Throws `RouteCannotTakeRequestError`
+ * (`unavailable`) for a route draft this process cannot finalize: one of
+ * another environment, or with no route, route id or length to finalize it on.
+ * The ONE builder of a finalize request: the routed admission and quote, and the
+ * platform-priced finalize (video-route-platform.ts), read it.
+ */
+export async function draftFinalizeRouteRequest(ask: RoutedFinalizeAsk): Promise<{
+  request: PluginAlternateRouteRequest
+  draftRef: string
+  service: string
+  draftPriceMode: "route" | "platform"
+} | null> {
   const draftRef = alternateRouteTaskRefOf(ask.draftTaskId)
   if (!draftRef) return null
   // A finalize renders at 1080p: where its model is not offered that size right now
@@ -465,9 +504,11 @@ export async function routedFinalizeQuote(ask: RoutedFinalizeAsk, settings: Awai
     console.error(`[video-route] job ${ask.jobId}: a draft the alternate route made cannot be finalized here (route ${service ? "v1" : "absent"}, route id ${sourceRouteId ?? "unknown"}, length ${outputSec ?? "unknown"})`)
     throw new RouteCannotTakeRequestError(ask.priceId, "unavailable", "draft-finalize-not-here")
   }
+  const sourceInput = (source?.input_data ?? {}) as Record<string, unknown>
+  const draftStamp = ask.sourceJobId ? videoRouteStampOf(sourceInput, ask.sourceJobId) : null
   const refSec = ask.refSec.filter((d): d is number => typeof d === "number" && Number.isFinite(d) && d > 0)
   // The draft's own reference clips, beside their lengths (index-aligned, or none).
-  const refUrls = strList(((source?.input_data ?? {}) as Record<string, unknown>).referenceVideoUrls)
+  const refUrls = strList(sourceInput.referenceVideoUrls)
   const draftRefs = refUrls.length > 0 && refUrls.length === refSec.length ? { referenceVideoUrls: refUrls, referenceVideoDurationsSec: refSec } : undefined
   const svc = videoRouteServiceOf({ jobType: ask.jobType, parentJobType: ask.parent?.jobType })
   const request: PluginAlternateRouteRequest = {
@@ -478,6 +519,7 @@ export async function routedFinalizeQuote(ask: RoutedFinalizeAsk, settings: Awai
     service: svc,
     kind: "draft-finalize",
     draftRouteTaskRef: draftRef,
+    draftRouteId: sourceRouteId,
     prompt: "",
     draft: false,
     resolution: "1080p",
@@ -487,18 +529,21 @@ export async function routedFinalizeQuote(ask: RoutedFinalizeAsk, settings: Awai
     outputSec,
     ...(draftRefs ? { referenceVideoDurationsSec: draftRefs.referenceVideoDurationsSec } : {}),
   }
-  const factorKey = priceFactorKey({ model: ask.parsed.model, resolution: "1080p", hasRefVideo: ask.parsed.hasRefVideo, kind: "draft-finalize" })
-  let quote: RoutedQuote
-  try {
-    quote = routedQuote({ service, request, priceId: ask.priceId, factorKey, factors: settings.video_route_price_factors, settings })
-  } catch (err) {
-    if (err instanceof PriceNotConfiguredError) throw new RouteCannotTakeRequestError(ask.priceId, "unavailable", "no-quote")
-    throw err
+  return { request, draftRef, service: svc, draftPriceMode: draftStamp?.priceMode === "platform" ? "platform" : "route" }
+}
+
+/** What {@link draftFinalizeRouteRequest} is asked with: the finalize job's own draft fields. */
+export function draftFinalizeAskOf(args: { jobId: string; priceId: string; parsed: RoutedPriceId; input: Record<string, unknown>; parent: { jobId: string; jobType: string } | null; jobType: string }): RoutedFinalizeAsk {
+  const { input } = args
+  return {
+    jobId: args.jobId, priceId: args.priceId, parsed: args.parsed,
+    draftTaskId: str(input.taskId) ?? str(input.kieTaskId),
+    sourceJobId: str(input.sourceJobId),
+    outputSec: num(input.draftOutputSec),
+    refSec: Array.isArray(input.draftRefVideoDurationsSec) ? (input.draftRefVideoDurationsSec as unknown[]) : [],
+    parent: args.parent,
+    jobType: args.jobType,
   }
-  // The supplier that made the draft quotes and starts its own finalize operation.
-  const routeId = service.accepts(request)?.routeId
-  if (!routeId) throw new RouteCannotTakeRequestError(ask.priceId, "unavailable", "draft-finalize-not-accepted")
-  return { request, routeId, service: svc, draftRef, factorKey, quote }
 }
 
 /**
@@ -531,15 +576,7 @@ async function admitRoutedFinalize(
   if (foreignVideoRouteStamp(row.input_data)) throw new Error("Video run belongs to another environment")
   const input = row.input_data ?? {}
   const parent = row.parent_job_id ? await readParent(row.parent_job_id) : null
-  const priced = await routedFinalizeQuote({
-    jobId, priceId, parsed,
-    draftTaskId: str(input.taskId) ?? str(input.kieTaskId),
-    sourceJobId: str(input.sourceJobId),
-    outputSec: num(input.draftOutputSec),
-    refSec: Array.isArray(input.draftRefVideoDurationsSec) ? (input.draftRefVideoDurationsSec as unknown[]) : [],
-    parent,
-    jobType: row.job_type ?? "video-upscale",
-  }, settings)
+  const priced = await routedFinalizeQuote(draftFinalizeAskOf({ jobId, priceId, parsed, input, parent, jobType: row.job_type ?? "video-upscale" }), settings)
   if (!priced) return null
   const { quote, routeId, service: svc, draftRef, factorKey, request } = priced
   const stamp = videoRouteStamp(jobId, { route: "alternate", routeId, service: svc }, {

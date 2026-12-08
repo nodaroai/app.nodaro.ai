@@ -71,13 +71,20 @@ LANGUAGE sql AS $$
 $$;
 
 -- ---------------------------------------------------------------------------
--- 0. The chain as CI applies it: every row is there, at its new price,
---    enabled and unrestricted, in the category it was seeded in.
+-- 0. The chain as CI applies it: every row this migration names is there,
+--    enabled and unrestricted, in the category it was seeded in. What the
+--    chain's LATER migrations price them at is theirs to prove (migration 913
+--    reprices the rows with no video): this proof holds 594 alone, from the
+--    old prices it puts back below.
 -- ---------------------------------------------------------------------------
 SELECT pg_temp.assert_eq('the list holds 27 × 2 Seedance rows and 4 GPT Image 2 rows', (SELECT count(*)::text FROM moved_row), '58');
-SELECT pg_temp.assert_eq('the chain leaves every row at its new price', pg_temp.rows_at_new_price(), '58');
-SELECT pg_temp.assert_eq('the chain prices 4 s at 1080p', pg_temp.price_row('seedance-2-5:4s:1080p'), '1580/true/<null>/video');
-SELECT pg_temp.assert_eq('the chain prices 8 s at 1080p', pg_temp.price_row('seedance-2-5:8s:1080p'), '3160/true/<null>/video');
+SELECT pg_temp.assert_eq('the chain holds every row, enabled and unrestricted, in its category',
+  (SELECT count(*)::text FROM moved_row r JOIN model_pricing p ON p.model_identifier = r.id
+    WHERE p.is_enabled AND p.tier_restriction IS NULL AND p.category = (CASE WHEN r.id LIKE 'gpt-image-2%' THEN 'image' ELSE 'video' END)), '58');
+-- The 31 rows no later migration reprices (1080p with a video, GPT Image 2) are still at 594's price after the chain.
+SELECT pg_temp.assert_eq('the chain leaves the 27 rows with a video and the 4 GPT Image 2 rows at their new price',
+  (SELECT count(*)::text FROM moved_row r JOIN model_pricing p ON p.model_identifier = r.id
+    WHERE r.id NOT LIKE 'seedance-2-5:%s:1080p' AND p.credit_cost = r.new_price), '31');
 SELECT pg_temp.assert_eq('the chain prices 4 s at 1080p with a video', pg_temp.price_row('seedance-2-5:4s:1080p-ref'), '950/true/<null>/video');
 SELECT pg_temp.assert_eq('the chain prices GPT Image 2 at 2K', pg_temp.price_row('gpt-image-2:2K'), '25/true/<null>/image');
 SELECT pg_temp.assert_eq('the chain prices GPT Image 2 at 4K', pg_temp.price_row('gpt-image-2:4K'), '40/true/<null>/image');
@@ -110,6 +117,10 @@ DELETE FROM model_pricing WHERE model_identifier IN ('seedance-2-5:11s:1080p-ref
 
 UPDATE model_pricing SET credit_cost = 2280 WHERE model_identifier = 'seedance-2-5:8s:720p';
 UPDATE model_pricing SET credit_cost = 30 WHERE model_identifier = 'gpt-image-2-5-flare:2K';
+
+-- The rows beside them, at figures of this proof's own (whatever later migrations set them to), so 7. can tell a touch.
+UPDATE model_pricing SET credit_cost = 560 WHERE model_identifier = 'seedance-2-5:8s:480p';
+UPDATE model_pricing SET credit_cost = 1260 WHERE model_identifier = 'seedance-2-5';
 
 SELECT pg_temp.assert_eq('before the rerun only the row already at the new price is at it', pg_temp.rows_at_new_price(), '1');
 
