@@ -5,6 +5,8 @@ import { DeterministicJobError } from "../../lib/deterministic-job-error.js"
 import { KieError, runKieTask, type ProgressCallback } from "./client.js"
 import { seedance25OutputFormat } from "./video.js"
 import { seedanceDraftFinalizeCostUsd } from "./seedance-cost.js"
+import { kieRecordedCost } from "./billed-cost.js"
+import type { ProviderCostBasis } from "../../lib/job-cost-basis.js"
 
 /**
  * Seedance 2.5 Draft finalize on KIE: a SEPARATE market task that re-renders a
@@ -71,7 +73,7 @@ export async function runSeedanceDraftFinalize(
     /** The node's filter choice, carried from the draft: the finalize must not drop it. */
     nsfwChecker?: boolean
   } = {},
-): Promise<{ url: string; kieTaskId?: string; providerMs?: number; cost?: number }> {
+): Promise<{ url: string; kieTaskId?: string; providerMs?: number; cost?: number; costBasis?: ProviderCostBasis }> {
   // A draft the alternate route made holds the route's own reference
   // (`alt:<ref>`, lib/alternate-route-request.ts), never a task of this
   // upstream: it is never sent here, where it would be read as one.
@@ -96,7 +98,8 @@ export async function runSeedanceDraftFinalize(
       url,
       kieTaskId: r.taskId,
       providerMs: r.providerMs,
-      ...(opts.billing ? { cost: seedanceDraftFinalizeCostUsd(opts.billing.billedSec, opts.billing.hasRefVideo) } : {}),
+      // The task's bill when its record states it, else the render's figure from its seconds.
+      ...(opts.billing ? kieRecordedCost(r.rawRecordInfo, seedanceDraftFinalizeCostUsd(opts.billing.billedSec, opts.billing.hasRefVideo), "formula") : {}),
     }
   } catch (err) {
     if (isSeedanceDraftUnavailableError(err)) {

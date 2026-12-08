@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest"
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 
 /**
  * A job row's `display_cost` is its own `provider_cost` with the markup applied
@@ -43,6 +43,7 @@ import { markJobFailedDetailed } from "../../lib/job-failure.js"
 import { jobCostColumns, jobCostColumnsAt, withPairedDisplayCost } from "../../lib/job-cost-columns.js"
 import { seedance25CostUsd } from "../../providers/kie/seedance-cost.js"
 import { KIE_VIDEO_MODELS } from "../../providers/kie/models.js"
+import { PROVIDER_COST_BASES, isProviderCostBasis, setCostBasisColumnReadyForTesting } from "../../lib/job-cost-basis.js"
 
 const written = () => mocks.update.mock.calls[0]![0] as Record<string, unknown>
 
@@ -130,5 +131,49 @@ describe("jobCostColumns", () => {
   it("returns fields that carry neither key as the same object", async () => {
     const fields = { output_data: {} }
     expect(await withPairedDisplayCost(fields)).toBe(fields)
+  })
+})
+
+describe("provider_cost_basis rides with the cost (lib/job-cost-basis.ts)", () => {
+  afterEach(() => setCostBasisColumnReadyForTesting(false))
+
+  it("a database without the column yet: never named, whatever the caller states", async () => {
+    setCostBasisColumnReadyForTesting(false)
+    await markJobCompletedDetailed("job-1", { output_data: {}, provider_cost: 2, provider_cost_basis: "provider_bill" })
+    expect(written()).not.toHaveProperty("provider_cost_basis")
+    expect(await jobCostColumns(2, "formula")).toEqual({ provider_cost: 2, display_cost: 2.5 })
+  })
+
+  it("with the column: the stated basis beside the cost, null when none is stated (a new cost never keeps an old basis)", async () => {
+    setCostBasisColumnReadyForTesting(true)
+    await markJobCompletedDetailed("job-1", { output_data: {}, provider_cost: 2, provider_cost_basis: "provider_bill" })
+    expect(written()).toMatchObject({ provider_cost: 2, provider_cost_basis: "provider_bill" })
+    mocks.update.mockClear()
+    await markJobCompletedDetailed("job-1", { output_data: {}, provider_cost: 2 })
+    expect(written()).toHaveProperty("provider_cost_basis", null)
+    expect(await jobCostColumns(2, "list_price")).toEqual({ provider_cost: 2, display_cost: 2.5, provider_cost_basis: "list_price" })
+    expect(await jobCostColumns(null, "formula")).toEqual({ provider_cost: null, display_cost: null, provider_cost_basis: null })
+    expect(await jobCostColumns(undefined, "formula")).toEqual({})
+  })
+
+  it("a basis with no cost beside it is dropped; an unknown basis is written as null", async () => {
+    setCostBasisColumnReadyForTesting(true)
+    await markJobCompletedDetailed("job-1", { output_data: {}, provider_cost_basis: "provider_bill" })
+    expect(written()).not.toHaveProperty("provider_cost_basis")
+    mocks.update.mockClear()
+    await markJobCompletedDetailed("job-1", { output_data: {}, provider_cost: 1, provider_cost_basis: "guess" })
+    expect(written()).toHaveProperty("provider_cost_basis", null)
+  })
+
+  it("a failed run the provider billed keeps its basis too", async () => {
+    setCostBasisColumnReadyForTesting(true)
+    await markJobFailedDetailed("job-1", { error_message: "boom", extra: { provider_cost: 0.4, provider_cost_basis: "provider_bill" } })
+    expect(written()).toMatchObject({ provider_cost: 0.4, provider_cost_basis: "provider_bill" })
+  })
+
+  it("names the three bases", () => {
+    expect(PROVIDER_COST_BASES).toEqual(["provider_bill", "list_price", "formula"])
+    expect(isProviderCostBasis("formula")).toBe(true)
+    expect(isProviderCostBasis("bill")).toBe(false)
   })
 })

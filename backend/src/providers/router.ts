@@ -16,6 +16,7 @@
 
 import { providerRegistry } from "./registry.js"
 import { stillInputImage, stillInputImages } from "../lib/still-input-image.js"
+import type { ProviderCostBasis } from "../lib/job-cost-basis.js"
 import type {
   ProviderCapability,
   ProviderResult,
@@ -68,6 +69,8 @@ export interface RouteResult {
    *  carried on this result: a handler may replace this figure with a measured
    *  one, and a second figure beside it would keep the old value. */
   cost: number | null
+  /** See ProviderResult.costBasis: where `cost` came from. Absent: not stated. */
+  costBasis?: ProviderCostBasis
   providerUsed: ProviderUsed
   /** See ProviderResult.autoQualityKieCredits (GPT Image 2.6 at quality Auto). */
   autoQualityKieCredits?: number
@@ -285,6 +288,8 @@ async function walkChainAndExecute(
       url: result.url,
       ...(result.extraUrls?.length ? { extraUrls: result.extraUrls } : {}),
       cost: result.cost,
+      // Conditional, like the fields below: absent on a result that states none.
+      ...(result.costBasis ? { costBasis: result.costBasis } : {}),
       providerUsed,
       kieTaskId: result.kieTaskId,
       ...(result.segments?.length ? { segments: result.segments } : {}),

@@ -36,7 +36,7 @@
 import { supabase } from "../supabase.js"
 import { FAILABLE_STATUSES, markJobFailed } from "../job-failure.js"
 import { refundReservedCreditsForJob } from "../credits-job-lifecycle.js"
-import { DEFAULT_RUN_CLOSED_MESSAGE, defaultSendDecision } from "../default-run-gate.js"
+import { DEFAULT_RUN_CLOSED_MESSAGE, DEFAULT_SEND_UNCOVERED_REASON, defaultSendDecision } from "../default-run-gate.js"
 import { getRuntimeEnv } from "../runtime-env.js"
 import type { AlternateRouteJobType } from "../alternate-route-request.js"
 import { isFinalizeJobType, type FinalizeClaimant } from "../job-finalize.js"
@@ -504,7 +504,8 @@ async function resendDefault(
     console.warn(`[reconcile/alternate-route] job ${jobId}: alternate route ended (${reason}); the default request is not sent (${decision}); failing and refunding it`)
     const flipped = await markJobFailed(jobId, {
       error_message: DEFAULT_RUN_CLOSED_MESSAGE,
-      error_detail: endedDetail(reason),
+      // A cost-check stop carries its stable reason, as the worker's refusal does.
+      error_detail: decision === "uncovered" ? DEFAULT_SEND_UNCOVERED_REASON : endedDetail(reason),
       reconcile_last_error: "alternate_route_default_closed",
       whileTaskIdIs: token,
     })

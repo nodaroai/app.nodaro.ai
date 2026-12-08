@@ -1,6 +1,7 @@
 import { variantJobId } from "@nodaro/shared/workflow"
 import { SEEDANCE_DRAFT_FINALIZE_PROVIDER, isSeedanceDraftCapable } from "@nodaro/shared/model-catalog"
 import { supabase } from "../supabase.js"
+import type { ProviderCostBasis } from "../job-cost-basis.js"
 import { markJobFailed } from "../job-failure.js"
 import { uploadToR2 } from "../storage.js"
 import { providerDetailOf, logProviderFailure } from "../provider-error-detail.js"
@@ -709,6 +710,8 @@ export async function reconcileKieJob(row: KieJobRow, opts?: ReconcileOpts): Pro
     // only: no `meteredCost`, so the reservation (or the metered base) is
     // committed whatever this is.
     cost: kieRecoveredCostUsd(result.kieCredits),
+    // A recovered cost is only ever the task's own bill.
+    ...(result.kieCredits !== undefined && { costBasis: "provider_bill" as const }),
     providerUsed: null,
     providerMs: result.providerMs,
     autoQualityKieCredits: autoQualityCreditsOf(row, result.kieCredits),
@@ -725,6 +728,8 @@ export interface RecoveredDelivery {
   url: string
   extraUrls?: readonly string[]
   cost: number | null
+  /** Where `cost` came from (`ProviderResult.costBasis`); absent: not stated. */
+  costBasis?: ProviderCostBasis
   providerUsed: string | null
   providerMs?: number
   /** GPT Image 2.6 at quality Auto: the credits the task really used. */
@@ -828,6 +833,7 @@ export async function finalizeRecoveredMedia(
         // Recorded only: no `meteredCost`, so the reservation (or the metered
         // base above) is committed whatever this is.
         cost: result.cost,
+        ...(result.costBasis && { costBasis: result.costBasis }),
         providerUsed: result.providerUsed,
         providerMs: result.providerMs,
       },

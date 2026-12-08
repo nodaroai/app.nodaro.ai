@@ -61,7 +61,7 @@ const TRACKED_CALLS = new Set([...PAIRING_FUNNELS, "update", "insert", "upsert"]
  * same function. The parse keeps no parent pointers (source-ast.ts), so the
  * walk carries the enclosing call down instead.
  */
-const COST_KEYS = new Set(["provider_cost", "display_cost"])
+const COST_KEYS = new Set(["provider_cost", "display_cost", "provider_cost_basis"])
 
 /** The file's consts initialised with a string literal, by name. */
 function stringConsts(sf: ts.SourceFile): Map<string, string> {
@@ -143,6 +143,13 @@ describe("display_cost has one source: the row's own provider_cost", () => {
   it("writes provider_cost only through a funnel that pairs it", () => {
     const offenders = sites
       .filter((s) => s.key === "provider_cost" && !(s.reachedBy && PAIRING_FUNNELS.has(s.reachedBy)) && !(s.file in BUILT_BEFORE_THE_FUNNEL))
+      .map((s) => `${s.file}:${s.line} (reaches ${s.reachedBy ?? "no call"})`)
+    expect(offenders).toEqual([])
+  }, SCAN_TIMEOUT_MS)
+
+  it("writes provider_cost_basis only through a funnel that pairs it (it never outlives its cost)", () => {
+    const offenders = sites
+      .filter((s) => s.key === "provider_cost_basis" && !(s.reachedBy && PAIRING_FUNNELS.has(s.reachedBy)) && s.file !== DISPLAY_COST_WRITER)
       .map((s) => `${s.file}:${s.line} (reaches ${s.reachedBy ?? "no call"})`)
     expect(offenders).toEqual([])
   }, SCAN_TIMEOUT_MS)

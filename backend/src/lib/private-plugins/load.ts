@@ -1,7 +1,7 @@
 // @registry-enumerates registers plugin prices into STATIC_CREDIT_COSTS (registerStaticCreditCosts checks each id against the whole table)
 import type { FastifyInstance } from "fastify"
 import { hasCredits } from "../config.js"
-import { buildToolkit, type BuildToolkitOptions } from "./toolkit.js"
+import { buildToolkit, toolkitForPlugin, type BuildToolkitOptions } from "./toolkit.js"
 import { daemonListProblem } from "./daemons.js"
 import {
   notePluginJobTypes,
@@ -346,10 +346,10 @@ async function loadPrivatePluginsOnce(opts: LoadPrivatePluginsOpts): Promise<Loa
     // not boot".
     try {
       if (opts.app && plugin.registerRoutes) {
-        await plugin.registerRoutes(opts.app, getToolkit())
+        await plugin.registerRoutes(opts.app, toolkitForPlugin(getToolkit(), plugin.name))
       }
       if (plugin.handlers) {
-        const pluginHandlers = plugin.handlers(getToolkit())
+        const pluginHandlers = plugin.handlers(toolkitForPlugin(getToolkit(), plugin.name))
         Object.assign(handlers, pluginHandlers)
         ownTypes = Object.keys(pluginHandlers ?? {})
         // A plugin that takes over a handler takes over its lane too: an
@@ -360,10 +360,10 @@ async function loadPrivatePluginsOnce(opts: LoadPrivatePluginsOpts): Promise<Loa
         await applyStaticCreditCosts(plugin.staticCreditCosts())
       }
       if (plugin.engines) {
-        Object.assign(engines, plugin.engines(getToolkit()))
+        Object.assign(engines, plugin.engines(toolkitForPlugin(getToolkit(), plugin.name)))
       }
       if (plugin.services) {
-        Object.assign(services, plugin.services(getToolkit()))
+        Object.assign(services, plugin.services(toolkitForPlugin(getToolkit(), plugin.name)))
       }
       if (plugin.recipes) {
         Object.assign(recipes, plugin.recipes())
@@ -377,7 +377,7 @@ async function loadPrivatePluginsOnce(opts: LoadPrivatePluginsOpts): Promise<Loa
         await applyPipelinePrompts(pluginPrompts)
       }
       if (opts.daemons && plugin.daemons) {
-        const contributed: unknown = plugin.daemons(getToolkit())
+        const contributed: unknown = plugin.daemons(toolkitForPlugin(getToolkit(), plugin.name))
         if (!Array.isArray(contributed)) throw new Error("daemons() must return a list")
         const next = [...daemons, ...(contributed as PluginDaemon[])]
         const problem = daemonListProblem(next)

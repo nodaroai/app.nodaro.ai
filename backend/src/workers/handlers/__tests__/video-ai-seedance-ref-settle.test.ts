@@ -311,7 +311,7 @@ describe("Seedance 2.5 — the recorded provider cost", () => {
     // The charge is the measured count, exactly as before.
     expect(finalizeArg().meteredBaseCredits).toBe(1900)
     // Only the cost differs: the rest of the result, the media and the output are as before.
-    expect(finalResult()).toEqual({ ...RESULT, cost: finalResult().cost })
+    expect(finalResult()).toEqual({ ...RESULT, cost: finalResult().cost, costBasis: "formula" })
     expect((finalizeArg().video as { videoUrl?: string } | undefined)?.videoUrl).toBe("https://r2.example.com/videos/job-1.mp4")
     expect(finalizeArg().extraOutputData).toEqual({ thumbnailUrl: "https://r2.example.com/thumbnails/job-1.png" })
     expect(finalizeArg()).not.toHaveProperty("result.meteredCost")
@@ -353,7 +353,7 @@ describe("Seedance 2.5 — the recorded provider cost", () => {
     )
     expect(finalResult().cost).toBe(seedance25CostUsd({ resolution: "720p", draft: false, hasVideoRef: true, outputSec: 12, inputSec: 30 }))
     expect(finalizeArg().meteredBaseCredits).toBe(3990)
-    expect(finalResult()).toEqual({ ...RESULT, cost: finalResult().cost })
+    expect(finalResult()).toEqual({ ...RESULT, cost: finalResult().cost, costBasis: "formula" })
   })
 
   it("text-to-video with no reference video and a fixed duration bills that duration", async () => {
@@ -483,14 +483,17 @@ describe("Wan 3.0 — the settlement and the recorded provider cost of a referen
     mocks.mockMeasure.mockResolvedValueOnce(measured(420, 5, 3))
     await t2v(makeJob("text-to-video", { prompt: "p", provider: "wan-3-prime", resolution: "720p", duration: 5, referenceVideoUrls: REFS, refVideoDurationsSec: [3] }) as never, ctx as never)
     expect(finalResult().cost).toBeCloseTo(25.2 * 8 * KIE_CREDIT_USD, 12)
+    // A figure derived from the seconds is marked as the code's own.
+    expect(finalResult().costBasis).toBe("formula")
   })
 
   it("the task's own bill, when its record states one, is kept as it is", async () => {
-    const billed = { ...RESULT, providerUsed: "wan-3", cost: 1.234, costIsProviderBill: true }
+    const billed = { ...RESULT, providerUsed: "wan-3", cost: 1.234, costBasis: "provider_bill" as const }
     mocks.mockTextToVideo.mockResolvedValueOnce(billed)
     mocks.mockMeasure.mockResolvedValueOnce(measured(600, 10, 5))
     await t2v(makeJob("text-to-video", { prompt: "p", provider: "wan-3", resolution: "720p", duration: 10, referenceVideoUrls: REFS, refVideoDurationsSec: [5] }) as never, ctx as never)
     expect(finalResult().cost).toBe(1.234)
+    expect(finalResult().costBasis).toBe("provider_bill")
     expect(finalizeArg().meteredBaseCredits).toBe(600)
   })
 
