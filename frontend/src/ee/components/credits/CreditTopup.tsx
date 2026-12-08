@@ -113,7 +113,7 @@ export function CreditTopup() {
             ? `= ${t("credits.shortByAmount", { n: formatNumber(creditUnits(customCredits)) })}`
             : customUsd
               ? t("credits.loadRangeWholeDollars", { min: MIN_LOAD_USD, max: MAX_LOAD_USD })
-              : t("credits.validFor12Months")}
+              : t("credits.validFor90Days")}
         </span>
         <button
           onClick={handleCustomLoad}

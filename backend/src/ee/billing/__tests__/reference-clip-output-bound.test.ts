@@ -60,6 +60,12 @@ describe("the measured walk's reference-clip bound is the reservation's hold", (
     }
   })
 
+  it("Wan 3.0 renders the length asked for, whatever its clips (a 15 s clip never stretches a 10 s run)", () => {
+    expect(PROVIDERS).toEqual(expect.arrayContaining(["wan-3", "wan-3-prime"]))
+    expect(referenceClipOutputSec("wan-3", 10, 10, [15])).toBe(10)
+    expect(referenceClipOutputSec("wan-3-prime", 5, 5, [undefined])).toBe(5)
+  })
+
   it("an automatic length with a known clip: an undeclared run at the model's longest clip, a declared edit at the clip rounded up plus a second", () => {
     expect(undeclaredAuto).toBeGreaterThan(0)
     const longest = pricedOutputDurationSec("seedance-2-5", VIDEO_DURATION_AUTO)

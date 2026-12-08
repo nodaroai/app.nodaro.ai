@@ -88,6 +88,11 @@ import {
   dialogueOutputFormatFor,
   getDialogueCapabilities,
   TASK_CHAINED_EDIT_PROVIDERS,
+  SUNO_MASHUP_LYRICS_MAX,
+  sunoMashupVocalsOf,
+  sunoMashupVocalsRefusal,
+  sunoMashupLinesPerTurnOf,
+  sunoMashupLinesPerTurnRefusal,
 } from "@nodaro/shared/models";
 import { dialogueFillerWordsFor, dialogueHoldsReplica, dialogueLineStyleFor, dialogueSpeakersFor, dialogueTakesReplica } from "@/lib/dialogue-direction";
 import { dialogueCloneRunProblem, ttsCloneRunProblem } from "@/lib/voice-clone";
@@ -4990,6 +4995,28 @@ function executeNodeCore(
       toast.error(nodeRunError(d.label, "nodeRun.connectTwoAudioSourcesFor"));
       return Promise.reject(new Error("Need two audio inputs"));
     }
+    // The Vocals choice, as the server's payload builder reads it: the node's
+    // lyrics (typed, or the text wired to its Lyrics input) only with "My own
+    // lyrics", references resolved like Create Music's. A stored value that is
+    // none of the five is refused, as on the server, never run as the default.
+    if (sunoMashupVocalsRefusal(d.vocals)) {
+      toast.error(nodeRunError(d.label, "nodeRun.mashupVocalsUnknown"));
+      return Promise.reject(new Error("Mashup vocals unknown"));
+    }
+    if (sunoMashupLinesPerTurnRefusal(d.linesPerTurn)) {
+      toast.error(nodeRunError(d.label, "nodeRun.mashupLinesPerTurnUnknown"));
+      return Promise.reject(new Error("Mashup lines per turn unknown"));
+    }
+    const vocals = sunoMashupVocalsOf(d.vocals);
+    const mashupLyrics = vocals === "lyrics" ? resolveTextRefs(d.lyrics, refMap)?.trim() : undefined;
+    if (vocals === "lyrics" && !mashupLyrics) {
+      toast.error(nodeRunError(d.label, "nodeRun.mashupLyricsMissing"));
+      return Promise.reject(new Error("Mashup lyrics missing"));
+    }
+    if (mashupLyrics && mashupLyrics.length > SUNO_MASHUP_LYRICS_MAX) {
+      toast.error(nodeRunError(d.label, "nodeRun.mashupLyricsTooLong", { max: SUNO_MASHUP_LYRICS_MAX }));
+      return Promise.reject(new Error("Mashup lyrics too long"));
+    }
     setUserPromptTemplate(undefined);
     return runProcessingNode(
       node.id,
@@ -4997,11 +5024,12 @@ function executeNodeCore(
         sunoMashupApi({
           uploadUrlList: [audioUrl1, audioUrl2],
           model: d.model || undefined,
-          customMode: d.customMode ?? false,
           style: d.style || undefined,
           title: d.title || undefined,
-          negativeStyle: d.negativeStyle || undefined,
           vocalGender: d.vocalGender || undefined,
+          vocals,
+          linesPerTurn: sunoMashupLinesPerTurnOf(d.linesPerTurn),
+          lyrics: mashupLyrics,
           userId: ctx.userId,
         }),
       "generatedAudioUrl",

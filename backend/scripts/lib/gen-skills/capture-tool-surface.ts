@@ -53,6 +53,8 @@ if (edition === "cloud") {
     // Alternate routes are asked only inside a video run; no tool registers on them.
     alternateRoutes: {} as never,
     videoAssemblyRecovery: {} as never,
+    // The words beside the admin price sheet are asked only by its admin routes; no tool registers on them.
+    priceSheet: {} as never,
   }
   const engines: Required<{ [K in keyof PluginEngines]: never }> = { scene3d: engine, surround: engine, smartCut: engine }
   publishStandInPluginServices(services)

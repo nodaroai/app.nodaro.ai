@@ -13,6 +13,9 @@ import {
   useVideoRoute,
 } from "@/ee/hooks/queries/use-video-route"
 import { type VideoRouteAccountDay, type VideoRouteChoice, type VideoRoutePolicy, type VideoRouteView } from "@/ee/lib/video-route-api"
+import { money, usd } from "./money"
+import { RoutePanelNotice } from "./route-panel-notice"
+import { SpendDaysSection } from "./spend-days-section"
 
 /**
  * Admin → Video route: which route each routable video model (the Seedance
@@ -27,10 +30,6 @@ const INHERIT = "__model__"
 
 const CHOICE_LABEL: Record<VideoRouteChoice, string> = { default: "Default provider", alternate: "Alternate route" }
 
-function usd(n: number): string {
-  return "$" + n.toFixed(2)
-}
-
 function routeBalanceText(route: VideoRouteView["balances"]["route"]): string {
   return route ? usd(route.availableUsd) + " available, " + usd(route.heldUsd) + " held" : "Not available here"
 }
@@ -38,11 +37,6 @@ function routeBalanceText(route: VideoRouteView["balances"]["route"]): string {
 function numberOrNull(raw: string): number | null {
   const n = Number(raw)
   return raw.trim() === "" || !Number.isFinite(n) ? null : n
-}
-
-// Account days are kept for 30 days, so a row written before a field existed can lack it: "-" then, never a crash.
-function money(n: number | null | undefined): string {
-  return typeof n === "number" ? usd(n) : "-"
 }
 
 const ACCOUNT_STATUS: Record<VideoRouteAccountDay["status"], { label: string; title: string }> = {
@@ -65,6 +59,14 @@ function GapCell({ d, value, since, alertedUsd }: { d: VideoRouteAccountDay; val
   )
 }
 
+/** Still to be billed: video sends at their estimate and routed images at their quote, then those with no figure at all. */
+function ToBeBilled({ d }: { d: VideoRouteAccountDay }) {
+  const usdTotal = d.pendingUsd + (d.imagePendingUsd ?? 0)
+  const unpriced = d.unpricedSends + (d.imageUnpriced ?? 0)
+  if (usdTotal <= 0 && unpriced === 0) return <>-</>
+  return <>{`${money(usdTotal)}${unpriced > 0 ? ` +${unpriced} unpriced` : ""}`}</>
+}
+
 function AccountDaysTable({ days }: { days: VideoRouteAccountDay[] }) {
   if (days.length === 0) return <p className="text-sm text-muted-foreground">No day checked yet.</p>
   return (
@@ -75,7 +77,7 @@ function AccountDaysTable({ days }: { days: VideoRouteAccountDay[] }) {
             <th className="pe-4 text-start">Day</th>
             <th className="pe-4 text-start">Status</th>
             <th className="pe-4 text-start">Account spend</th>
-            <th className="pe-4 text-start">Bills (all environments)</th>
+            <th className="pe-4 text-start" title="Every environment's verified bills and routed image jobs' recorded cost, with each environment's figure below">Recorded (all environments)</th>
             <th className="pe-4 text-start">Still to be billed</th>
             <th className="pe-4 text-start">Unrouted</th>
             <th className="pe-4 text-start">Other spend allowance</th>
@@ -95,11 +97,15 @@ function AccountDaysTable({ days }: { days: VideoRouteAccountDay[] }) {
                 <td className="pe-4" title={status?.title}>{status?.label ?? "-"}</td>
                 <td className="pe-4 tabular-nums">{money(d.actualUsd)}</td>
                 <td className="pe-4 tabular-nums">
-                  {money(d.ledgerUsd)}
+                  {money(d.ledgerUsd + (d.imageUsd ?? 0))}
                   {split && <span className="block text-muted-foreground">{split}</span>}
+                  {(d.imageJobs ?? 0) > 0 && <span className="block text-muted-foreground">{`routed images ${money(d.imageUsd)} (${d.imageJobs})`}</span>}
+                  {(d.imageLossJobs ?? 0) > 0 && (
+                    <span className="block text-amber-600 dark:text-amber-400">{`routed images lost ${money(d.imageLossUsd)} (${d.imageLossJobs}): did not complete`}</span>
+                  )}
                 </td>
                 <td className="pe-4 tabular-nums">
-                  {d.pendingUsd > 0 || d.unpricedSends > 0 ? `${money(d.pendingUsd)}${d.unpricedSends > 0 ? ` +${d.unpricedSends} unpriced` : ""}` : "-"}
+                  <ToBeBilled d={d} />
                 </td>
                 <td className="pe-4 tabular-nums">{d.unroutedJobs > 0 || d.unroutedUsd > 0 ? `${money(d.unroutedUsd)} (${d.unroutedJobs ?? 0})` : "-"}</td>
                 <td className="pe-4 tabular-nums">{money(d.otherSpendUsd)}</td>
@@ -224,6 +230,7 @@ export default function AdminVideoRoutePage() {
 
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6 p-6">
+      <RoutePanelNotice />
       <header className="flex items-start gap-3">
         <RouteIcon className="mt-1 size-5" />
         <div>
@@ -269,6 +276,9 @@ export default function AdminVideoRoutePage() {
         <div>
           <div className="text-muted-foreground">Default provider balance (its credits)</div>
           <div className="tabular-nums">{data.balances.defaultProviderCredits ?? "No snapshot yet"}</div>
+          {data.balances.defaultProviderSameEnvironment === false && (
+            <div className="text-xs text-muted-foreground">Another environment&apos;s reading: this one has none yet.</div>
+          )}
         </div>
       </section>
 
@@ -505,50 +515,14 @@ export default function AdminVideoRoutePage() {
         )}
       </section>
 
-      <section className="flex flex-col gap-2">
-        <h2 className="font-medium">Daily spend check</h2>
-        <p className="text-sm text-muted-foreground">
-          Each day, the bills this environment recorded (counted on the day the route billed each, and corrected for nine days as late bills arrive), on charged runs and as known losses
-          (runs that failed, replaced sends, sends given up on and billed later), beside what the route's account reports it spent.
-          That account is shared with other environments, so what it spent beyond this ledger is shown for context and raises no
-          alert. What this ledger records beyond the whole account's spend is context here too: the account check below compares the account with every environment's bills and alerts.
-        </p>
-        {data.spendDays.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No day checked yet.</p>
-        ) : (
-          <table className="text-xs">
-            <thead>
-              <tr className="text-muted-foreground">
-                <th className="pe-4 text-start">Day</th>
-                <th className="pe-4 text-start">Jobs</th>
-                <th className="pe-4 text-start">Recorded</th>
-                <th className="pe-4 text-start">Known losses</th>
-                <th className="pe-4 text-start">Route reports</th>
-                <th className="text-start">Account beyond this ledger</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.spendDays.map((d) => (
-                <tr key={d.day}>
-                  <td className="pe-4 font-mono">{d.day}</td>
-                  <td className="pe-4 tabular-nums">{d.jobs}</td>
-                  <td className="pe-4 tabular-nums">{usd(d.recordedUsd)}</td>
-                  <td className="pe-4 tabular-nums">{d.failedJobs > 0 ? `${usd(d.lossesUsd)} (${d.failedJobs})` : "-"}</td>
-                  <td className="pe-4 tabular-nums">{d.actualUsd === null ? "-" : usd(d.actualUsd)}</td>
-                  <td className="tabular-nums">{d.unexplainedUsd === null ? "-" : usd(d.unexplainedUsd)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </section>
+      <SpendDaysSection days={data.spendDays} />
 
       <section className="flex flex-col gap-2">
         <h2 className="font-medium">Account check (all environments)</h2>
         <p className="text-sm text-muted-foreground">
           Once a day, for every environment together: what the route's whole account spent each UTC day, beside every environment's
-          verified bills the route billed that day, the sends delivered with no bill yet, and alternate-route jobs with no routing
-          decision. The known other spend is taken off the account's spend, and a run that straddles midnight is offset by the
+          verified bills the route billed that day, the recorded cost of the routed image jobs that completed that day, the sends
+          delivered with no bill yet, and alternate-route jobs with no routing decision. The known other spend is taken off the account's spend, and a run that straddles midnight is offset by the
           neighbouring day. Unrecorded is what the account spent beyond everything recorded; over-recorded is what was recorded beyond
           the account's spend. Either one past the day's tolerance is alerted once a later check still sees it.
         </p>

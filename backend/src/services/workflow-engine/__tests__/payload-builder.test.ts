@@ -4,6 +4,7 @@ import { buildPayload, buildNodeRefMap, expandWiredLocationRefs, expandWiredObje
 import type { SimpleNode, SimpleEdge, ResolvedInputs, NodeExecutionState } from "../types.js"
 import { serveEveryHouseModel, serveNoHouseModel } from "../../../test/house-models.js"
 import { DEFAULT_TRANSCRIBE_NODE_PROVIDER, VIDEO_TO_VIDEO_PROVIDERS } from "@nodaro/shared/models"
+import { sunoMashupCreditId } from "@nodaro/shared/credits"
 import { setLlmMeteredSchemaReadyForTesting } from "../../../lib/llm-metered-schema-gate.js"
 import sunoSeparateSourceCases from "../../../../../packages/render-rules/fixtures/suno-separate-source.cases.json"
 
@@ -1219,6 +1220,59 @@ describe("buildPayload", () => {
       const urlList = result.payload.uploadUrlList as string[]
       expect(urlList).toContain("https://cdn.example/a.mp3")
       expect(urlList).toContain("https://cdn.example/b.mp3")
+      // A node from before the Vocals choice sings the two songs' own words.
+      expect(result.payload.vocals).toBe("songs")
+      expect(result.payload).not.toHaveProperty("lyrics")
+      expect(result.payload).not.toHaveProperty("instrumental")
+    })
+
+    describe("suno-mashup Vocals choice", () => {
+      const songs: ResolvedInputs = { audioUrl: "https://cdn.example/a.mp3", audioUrl2: "https://cdn.example/b.mp3" }
+
+      it.each(["songs", "song1", "song2", "music-only"] as const)("sends %s and no lyrics, whatever the node keeps", (vocals) => {
+        const result = buildPayload(node("n1", "suno-mashup", { vocals, lyrics: "kept from before" }), jobId, songs)
+        expect(result.payload.vocals).toBe(vocals)
+        expect(result.payload).not.toHaveProperty("lyrics")
+        // Held under the choice's own price row, as the route holds it.
+        expect(result.modelIdentifier).toBe(sunoMashupCreditId(vocals))
+      })
+
+      it("holds \"lyrics\" under its own price row", () => {
+        const result = buildPayload(node("n1", "suno-mashup", { vocals: "lyrics", lyrics: "mine" }), jobId, songs)
+        expect(result.modelIdentifier).toBe("suno-mashup:lyrics")
+      })
+
+      it("sends the node's lines per turn, and 4 for a node from before the setting", () => {
+        expect(buildPayload(node("n1", "suno-mashup", { linesPerTurn: 2 }), jobId, songs).payload.linesPerTurn).toBe(2)
+        expect(buildPayload(node("n1", "suno-mashup", { linesPerTurn: 8 }), jobId, songs).payload.linesPerTurn).toBe(8)
+        expect(buildPayload(node("n1", "suno-mashup", {}), jobId, songs).payload.linesPerTurn).toBe(4)
+      })
+
+      it("a stored lines per turn that is not 2, 4 or 8 is refused, never run as the default", () => {
+        expect(() => buildPayload(node("n1", "suno-mashup", { linesPerTurn: 3 }), jobId, songs)).toThrow(/lines per turn "3" is not one of 2, 4, 8/)
+      })
+
+      it("\"lyrics\" sends the node's own lyrics, trimmed", () => {
+        const result = buildPayload(node("n1", "suno-mashup", { vocals: "lyrics", lyrics: "  [Verse] mine  " }), jobId, songs)
+        expect(result.payload).toMatchObject({ vocals: "lyrics", lyrics: "[Verse] mine" })
+      })
+
+      it("\"lyrics\" with nothing written refuses before anything is held", () => {
+        expect(() => buildPayload(node("n1", "suno-mashup", { vocals: "lyrics", lyrics: "  " }), jobId, songs)).toThrow(/write the lyrics/)
+      })
+
+      it("a node from before the choice reads as the songs' own words", () => {
+        expect(buildPayload(node("n1", "suno-mashup", {}), jobId, songs).payload.vocals).toBe("songs")
+      })
+
+      it("a stored choice that is none of the five is refused, never run as the default", () => {
+        expect(() => buildPayload(node("n1", "suno-mashup", { vocals: "both" }), jobId, songs)).toThrow(/Vocals "both" is not one of/)
+      })
+
+      it("one song alone is refused before anything is held", () => {
+        expect(() => buildPayload(node("n1", "suno-mashup", {}), jobId, { audioUrl2: "https://cdn.example/b.mp3" })).toThrow(/needs two songs/)
+        expect(() => buildPayload(node("n1", "suno-mashup", {}), jobId, { uploadUrlList: ["https://cdn.example/a.mp3"] })).toThrow(/needs two songs/)
+      })
     })
   })
 

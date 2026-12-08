@@ -296,6 +296,9 @@ export async function probeAndCheckRefVideoDurations(args: {
   provider: string | undefined
   referenceVideoUrls: unknown
   characterReferences?: unknown
+  /** The output seconds the run renders (`pricedOutputDurationSec`): held, with the clips, to a provider's
+   *  input + output cap (`maxWithOutputSec`, Wan 3.0). Every lane that starts a run passes it. */
+  outputDurationSec?: number
 }): Promise<RefVideoDurationCheck> {
   const provider = args.provider ?? ""
   const urls = args.referenceVideoUrls
@@ -313,7 +316,7 @@ export async function probeAndCheckRefVideoDurations(args: {
       return { ok: false, durationsSec, message: clipCheck.message, ...(clipCheck.code === "character_video_unreadable" ? { code: clipCheck.code } : {}) }
     }
   }
-  const check = checkRefVideoDurations(provider, durationsSec)
+  const check = checkRefVideoDurations(provider, durationsSec, args.outputDurationSec)
   if (!check.ok) return { ok: false, durationsSec, message: check.message }
   const shape = await refVideoShapeProblem(provider, urls)
   if (shape !== undefined) return { ok: false, durationsSec, message: shape, code: "video_aspect_unsupported" }

@@ -129,7 +129,10 @@ export interface ListExecutionsPage<T> {
 export interface CancelExecutionParams {
   /**
    * "after_current" sets the execution to "stopping" (let in-flight nodes
-   * finish, then stop). Default behavior cancels immediately.
+   * finish, then stop). "discard" detaches the run: its running jobs finish
+   * into My Library and are charged. Default behavior cancels immediately:
+   * every job not yet sent to its model is cancelled and refunded, and a job
+   * already sent finishes into My Library and is charged.
    */
   mode?: "after_current" | "discard"
 }
@@ -164,7 +167,11 @@ export class ExecutionsResource {
     )
   }
 
-  /** Cancel an execution. Returns `{ success: true }`. */
+  /**
+   * Cancel an execution. Returns `{ success: true }`. A job already sent to
+   * its model is never refunded, whatever the mode: it finishes into My Library
+   * and is charged.
+   */
   cancel(id: string, params: CancelExecutionParams = {}): Promise<{ success: true }> {
     return this.client.request(
       "POST",

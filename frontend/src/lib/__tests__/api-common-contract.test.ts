@@ -660,7 +660,7 @@ describe("sunoMusicVideoApi", () => {
 // ===========================================================================
 
 describe("sunoMashupApi", () => {
-  it("always sends customMode (default false) and the upload pair", async () => {
+  it("sends only the upload pair when nothing else is set (the server's default Vocals)", async () => {
     sessionWith("tok-mash")
     const mock = mockFetchJson({ jobId: "jmash" })
     vi.stubGlobal("fetch", mock)
@@ -670,28 +670,37 @@ describe("sunoMashupApi", () => {
     const [url, init] = lastCall(mock)
     expect(url).toBe("/v1/suno/mashup")
     expect(init.method).toBe("POST")
-    expect(parseBody(mock)).toEqual({
-      uploadUrlList: ["http://a.mp3", "http://b.mp3"],
-      customMode: false,
-    })
+    expect(parseBody(mock)).toEqual({ uploadUrlList: ["http://a.mp3", "http://b.mp3"] })
   })
 
-  it("passes customMode through when explicitly true", async () => {
+  it("passes the Vocals choice and the lyrics through", async () => {
     noSession()
     const mock = mockFetchJson({ jobId: "jmash" })
     vi.stubGlobal("fetch", mock)
 
     await sunoMashupApi({
       uploadUrlList: ["http://a.mp3", "http://b.mp3"],
-      customMode: true,
+      vocals: "lyrics",
+      lyrics: "[Verse] hello",
       style: "lofi",
     })
 
     expect(parseBody(mock)).toEqual({
       uploadUrlList: ["http://a.mp3", "http://b.mp3"],
-      customMode: true,
+      vocals: "lyrics",
+      lyrics: "[Verse] hello",
       style: "lofi",
     })
+  })
+
+  it("sends one song's Vocals choice", async () => {
+    noSession()
+    const mock = mockFetchJson({ jobId: "jmash" })
+    vi.stubGlobal("fetch", mock)
+
+    await sunoMashupApi({ uploadUrlList: ["http://a.mp3", "http://b.mp3"], vocals: "song2" })
+
+    expect(parseBody(mock)).toEqual({ uploadUrlList: ["http://a.mp3", "http://b.mp3"], vocals: "song2" })
   })
 })
 

@@ -2,7 +2,7 @@
 
 > **No subscription required.** Load any amount of credits (pay-as-you-go)
 > and the full API/SDK/MCP surface is available — all models, no watermark,
-> credits are valid for 12 months.
+> credits are valid for 90 days.
 
 `@nodaro/sdk` is a typed REST client for Nodaro. It works in Node, browsers,
 and React Native — anywhere `fetch` exists. This walkthrough goes from "install"

@@ -1,3 +1,4 @@
+// @test-units-by-name names no node type: it reads only wan-3 price rows by id
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import Fastify, { type FastifyInstance } from "fastify"
 import { z } from "zod"
@@ -597,6 +598,96 @@ describe("reference-video duration pre-check — minimax-h3", () => {
     expect(res.json().error.code).toBe("video_too_long")
     expect(reserveSpy).not.toHaveBeenCalled()
     expect(fakeJobInsert).not.toHaveBeenCalled()
+    await app.close()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Wan 3.0 (decided 2026-12-08): a run with reference video(s) is billed the
+// model's own row of ceil(output + Σ clips) seconds, and the provider's limits
+// (each clip 1-15 s, ≤ 15 s together, clips + output ≤ 30 s) are refused
+// before anything is held. A run without a reference video is unchanged.
+// ---------------------------------------------------------------------------
+describe("Wan 3.0 — reference seconds are held, its limits refused before the hold", () => {
+  const wanRow = async (sec: number) => (await import("../../ee/billing/credits.js")).STATIC_CREDIT_COSTS[`wan-3:${sec}s:720p`]!
+
+  for (const which of ["generate-video", "text-to-video"] as const) {
+    it(`/v1/${which}: 10 s out + a 5 s clip holds the 15 s row, probing the clip once`, async () => {
+      const app = await buildApp(which)
+      durationByUrl.set(refUrl(1), 5)
+      const res = await app.inject({
+        method: "POST",
+        url: `/v1/${which}`,
+        payload: { prompt: "a cat", provider: "wan-3", resolution: "720p", duration: 10, referenceVideoUrls: [refUrl(1)] },
+      })
+      expect(res.statusCode).toBe(200)
+      expect(probeSpy).toHaveBeenCalledTimes(1)
+      expect(reserveSpy).toHaveBeenCalledWith(
+        "u-1", "job-1", expect.any(String), 0, 0,
+        expect.objectContaining({ creditOverride: await wanRow(15) }),
+      )
+      await app.close()
+    })
+
+    it(`/v1/${which}: clips + output over 30 s is a 400 \`video_too_long\`, nothing held`, async () => {
+      const app = await buildApp(which)
+      durationByUrl.set(refUrl(1), 10)
+      const res = await app.inject({
+        method: "POST",
+        url: `/v1/${which}`,
+        payload: { prompt: "a cat", provider: "wan-3", resolution: "720p", duration: 25, referenceVideoUrls: [refUrl(1)] },
+      })
+      expect(res.statusCode).toBe(400)
+      expect(res.json().error.code).toBe("video_too_long")
+      expect(res.json().error.message).toContain("30 seconds")
+      expect(checkSpy).not.toHaveBeenCalled()
+      expect(reserveSpy).not.toHaveBeenCalled()
+      expect(fakeJobInsert).not.toHaveBeenCalled()
+      await app.close()
+    })
+  }
+
+  it("a clip over 15 s, or clips over 15 s together, is refused before the hold", async () => {
+    const app = await buildApp("generate-video")
+    durationByUrl.set(refUrl(1), 16)
+    const one = await app.inject({ method: "POST", url: "/v1/generate-video", payload: { provider: "wan-3", duration: 5, referenceVideoUrls: [refUrl(1)] } })
+    expect(one.statusCode).toBe(400)
+    expect(one.json().error.message).toContain("between 1 and 15 seconds")
+    durationByUrl.set(refUrl(1), 8)
+    durationByUrl.set(refUrl(2), 8)
+    const two = await app.inject({ method: "POST", url: "/v1/generate-video", payload: { provider: "wan-3", duration: 5, referenceVideoUrls: [refUrl(1), refUrl(2)] } })
+    expect(two.statusCode).toBe(400)
+    expect(two.json().error.message).toContain("15 seconds in total")
+    expect(reserveSpy).not.toHaveBeenCalled()
+    await app.close()
+  })
+
+  it("a clip that cannot be measured is held at the worst case (15 s)", async () => {
+    const app = await buildApp("generate-video")
+    const res = await app.inject({
+      method: "POST",
+      url: "/v1/generate-video",
+      payload: { provider: "wan-3", resolution: "720p", duration: 10, referenceVideoUrls: ["https://r2.example.com/fail.mp4"] },
+    })
+    expect(res.statusCode).toBe(200)
+    expect(reserveSpy).toHaveBeenCalledWith(
+      "u-1", "job-1", expect.any(String), 0, 0,
+      expect.objectContaining({ creditOverride: await wanRow(25) }),
+    )
+    await app.close()
+  })
+
+  it("a run without a reference video is unchanged: no probe, the output's own row", async () => {
+    const app = await buildApp("text-to-video")
+    const res = await app.inject({
+      method: "POST",
+      url: "/v1/text-to-video",
+      payload: { prompt: "a cat", provider: "wan-3", resolution: "720p", duration: 10 },
+    })
+    expect(res.statusCode).toBe(200)
+    expect(probeSpy).not.toHaveBeenCalled()
+    const opts = (reserveSpy.mock.calls[0] as unknown[] | undefined)?.[5] as Record<string, unknown> | undefined
+    expect(opts?.creditOverride).toBe(await wanRow(10))
     await app.close()
   })
 })

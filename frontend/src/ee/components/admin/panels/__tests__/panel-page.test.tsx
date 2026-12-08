@@ -199,14 +199,14 @@ describe("direction", () => {
 })
 
 describe("what each interaction sends", () => {
-  it("a field change: after 400 ms, POST { lang, view, state, changed }", async () => {
+  it("a field change: after 400 ms, POST { lang, view, state, changed, changedAll }", async () => {
     await shown()
     vi.useFakeTimers()
     fireEvent.change(screen.getByRole("spinbutton", { name: "Percent" }), { target: { value: "12" } })
     await act(() => vi.advanceTimersByTimeAsync(FIELD_DEBOUNCE_MS - 1))
     expect(h.post).not.toHaveBeenCalled()
     await act(() => vi.advanceTimersByTimeAsync(1))
-    expect(h.post).toHaveBeenCalledWith("/v1/admin/example", { lang: "en", view: "main", state: { ...STATE, pct: 12 }, changed: "pct" })
+    expect(h.post).toHaveBeenCalledWith("/v1/admin/example", { lang: "en", view: "main", state: { ...STATE, pct: 12 }, changed: "pct", changedAll: ["pct"] })
   })
 
   it("a checkbox, a radio and a select send their own values", async () => {
@@ -214,13 +214,13 @@ describe("what each interaction sends", () => {
     vi.useFakeTimers()
     fireEvent.click(screen.getByRole("checkbox", { name: "Leave some out" }))
     await act(() => vi.advanceTimersByTimeAsync(FIELD_DEBOUNCE_MS))
-    expect(h.post).toHaveBeenLastCalledWith("/v1/admin/example", { lang: "en", view: "main", state: { ...STATE, on: true }, changed: "on" })
+    expect(h.post).toHaveBeenLastCalledWith("/v1/admin/example", { lang: "en", view: "main", state: { ...STATE, on: true }, changed: "on", changedAll: ["on"] })
     fireEvent.click(screen.getByRole("radio", { name: /Mode Y/ }))
     await act(() => vi.advanceTimersByTimeAsync(FIELD_DEBOUNCE_MS))
-    expect(h.post).toHaveBeenLastCalledWith("/v1/admin/example", { lang: "en", view: "main", state: { ...STATE, mode: "y" }, changed: "mode" })
+    expect(h.post).toHaveBeenLastCalledWith("/v1/admin/example", { lang: "en", view: "main", state: { ...STATE, mode: "y" }, changed: "mode", changedAll: ["mode"] })
     fireEvent.change(screen.getByRole("combobox", { name: "Pick one" }), { target: { value: "a" } })
     await act(() => vi.advanceTimersByTimeAsync(FIELD_DEBOUNCE_MS))
-    expect(h.post).toHaveBeenLastCalledWith("/v1/admin/example", { lang: "en", view: "main", state: { ...STATE, pick: "a" }, changed: "pick" })
+    expect(h.post).toHaveBeenLastCalledWith("/v1/admin/example", { lang: "en", view: "main", state: { ...STATE, pick: "a" }, changed: "pick", changedAll: ["pick"] })
   })
 
   it("a button: POST { lang, view, state, action }", async () => {

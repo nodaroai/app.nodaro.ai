@@ -47,17 +47,35 @@ const db = vi.hoisted(() => ({
 }))
 
 vi.mock("../../../lib/supabase.js", () => {
+  /**
+   * The cancel's CAS (`cancelJobAndThrow`) as the database runs it: every
+   * filter it chains (eq, not, in, and the stop rule's is / or) is replayed
+   * over the job's row as the polls read it, so a job whose paid call went out
+   * is not flipped.
+   */
+  async function flipJob(patch: Record<string, unknown>, calls: Array<[string, unknown[]]>) {
+    type Replay = Record<string, (...args: unknown[]) => Replay>
+    const { memorySupabase } = await import("../../../test/memory-tables.js")
+    let replay = (memorySupabase({ tables: { jobs: [{ id: JOB_ID, status: "processing", ...db.jobRecord }] } }).from("jobs") as unknown as Replay).update!(patch)
+    for (const [method, args] of calls) replay = replay[method]!(...args)
+    const { data } = await (replay.select!("id") as unknown as PromiseLike<{ data: unknown[] | null }>)
+    return { data: (data ?? []).length > 0 ? [{ id: JOB_ID }] : [], error: null }
+  }
   function builder(table: string) {
     let op: "select" | "insert" | "update" | "delete" | null = null
     let columns = ""
     const filters: Record<string, unknown> = {}
+    /** Every filter, in order (what the cancel's CAS is replayed with). */
+    const calls: Array<[string, unknown[]]> = []
+    let patch: Record<string, unknown> | null = null
     const b: Record<string, unknown> = {}
     b.select = (c?: string) => { if (op === null) { op = "select"; columns = c ?? "" } return b }
-    b.eq = (col: string, v: unknown) => { filters[`eq:${col}`] = v; return b }
-    b.in = (col: string, v: unknown) => { filters[`in:${col}`] = v; return b }
-    for (const m of ["not", "order", "limit", "is", "neq"]) b[m] = () => b
+    b.eq = (col: string, v: unknown) => { filters[`eq:${col}`] = v; calls.push(["eq", [col, v]]); return b }
+    b.in = (col: string, v: unknown) => { filters[`in:${col}`] = v; calls.push(["in", [col, v]]); return b }
+    for (const m of ["not", "is", "or"]) b[m] = (...args: unknown[]) => { calls.push([m, args]); return b }
+    for (const m of ["order", "limit", "neq"]) b[m] = () => b
     b.insert = () => { op = "insert"; return b }
-    b.update = (patch: Record<string, unknown>) => { op = "update"; if (table === "jobs") db.jobUpdates.push(patch); return b }
+    b.update = (p: Record<string, unknown>) => { op = "update"; patch = p; if (table === "jobs") db.jobUpdates.push(p); return b }
     b.delete = () => { op = "delete"; return b }
     const one = () => {
       if (table === "jobs") {
@@ -69,6 +87,7 @@ vi.mock("../../../lib/supabase.js", () => {
       return { data: { status: db.executionStatus }, error: null }
     }
     const many = () => {
+      if (table === "jobs" && op === "update" && patch?.status === "cancelled") return flipJob(patch, calls)
       if (table === "jobs" && op === "update") {
         return { data: [{ id: JOB_ID, user_id: "user-1", provider_task_id: null }], error: null }
       }

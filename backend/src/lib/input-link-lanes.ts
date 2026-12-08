@@ -100,6 +100,11 @@ export const EXEMPT_ROUTES: Readonly<Record<string, string>> = Object.freeze({
   // for its owner and never fetched; a run that takes the media it names judges them then.
   "PUT /v1/editor-projects/:id/file": "a video-editor project's saved content, stored for its owner; nothing is fetched",
   "PATCH /v1/editor-projects/:id/file": "a patch to a video-editor project's saved content, stored for its owner; nothing is fetched",
+  // An editor tab answering its paired agent (ee/routes/editor-agent.ts): what it reports is
+  // passed to that agent as data; nothing is fetched, and the media an agent adds is named by id.
+  "POST /v1/editor-agent/sessions/:sid/replies": "an editor tab's answer to its agent's command (its timeline, frames it drew), passed to that agent; nothing is fetched",
+  "POST /v1/editor-agent/sessions/:sid/media": "an editor tab's report on the media it is importing, by asset id; nothing is fetched",
+  "/v1/editor-agent/internal/": "reached only by the MCP hop (an internal call, never judged here), whose tool arguments the MCP lane judged; a media address in it is the caller's own asset the tool resolved by id",
   "POST /v1/saved-posts/lookup": "looks up the caller's own saved posts by their address; nothing is fetched",
   "POST /v1/collection-read": "reads the caller's own collection records",
   // Records kept as data: their links and media are judged where a run uses them.

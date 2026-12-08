@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify"
 import { z } from "zod"
-import { TTS_PROVIDERS, CHARACTER_LORA_TRAINING_JOB_TYPE } from "@nodaro/shared/models"
+import { TTS_PROVIDERS } from "@nodaro/shared/models"
 import {
   CHARACTER_REFERENCE_PHOTO_KINDS,
   PLACEHOLDER_CHARACTER_NAME,
@@ -17,8 +17,8 @@ import { deriveAvailableName } from "../lib/entity-naming.js"
 import { requireAppScope } from "../lib/scope-prehandler.js"
 import { formatZodError } from "../lib/zod-error.js"
 import { hasCredits } from "../lib/config.js"
-import { cancelCharacterTraining, deleteCharacterLora } from "../providers/replicate/training.js"
-import { refundReservedCreditsForJob } from "../lib/character-lora.js"
+import { deleteCharacterLora } from "../providers/replicate/training.js"
+import { stopTrainingInFlight } from "../lib/character-training-stop.js"
 import { sendInternalError } from "../lib/http-errors.js"
 import { IN_FLIGHT_JOB_STATUSES } from "../lib/job-status.js"
 import { decodeKeysetCursor, keysetFilter, sliceKeysetPage } from "../lib/keyset-cursor.js"
@@ -1002,33 +1002,15 @@ export async function characterRoutes(app: FastifyInstance) {
           .is("deleted_at", null)
           .single()
         if (character) {
-          // (a) Cancel in-flight Replicate training.
+          // (a) Stop an in-flight Replicate training. It is already at the
+          // provider, so (b) its credits are charged, never refunded (the stop
+          // rule, lib/stop-rule.ts).
           if (
             (character.lora_training_status === "queued" ||
               character.lora_training_status === "training") &&
             character.lora_training_replicate_id
           ) {
-            await cancelCharacterTraining(character.lora_training_replicate_id)
-            // (b) Refund any reserved credits for that training job.
-            const { data: trainingJob } = await supabase
-              // trash-read: cleanup of a training run when its character is deleted.
-              .from("jobs")
-              .select("id")
-              .eq("user_id", userId)
-              .eq("job_type", CHARACTER_LORA_TRAINING_JOB_TYPE)
-              .eq("provider_task_id", character.lora_training_replicate_id)
-              .order("created_at", { ascending: false })
-              .limit(1)
-              .single()
-            if (trainingJob) {
-              await refundReservedCreditsForJob(trainingJob.id).catch(() => {})
-              await supabase
-                .from("jobs")
-                .update({ status: "cancelled" })
-                .eq("id", trainingJob.id)
-                .eq("user_id", userId)
-                .then(() => {}, () => {})
-            }
+            await stopTrainingInFlight(userId, character.lora_training_replicate_id)
           }
           // (c) Delete the trained Replicate model. Idempotent (404 swallowed).
           if (character.lora_replicate_version || character.lora_training_status === "succeeded") {

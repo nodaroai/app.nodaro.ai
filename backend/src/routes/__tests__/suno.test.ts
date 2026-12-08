@@ -754,8 +754,71 @@ describe("POST /v1/suno/mashup", () => {
           "https://example.com/a.mp3",
           "https://example.com/b.mp3",
         ],
+        vocals: "songs",
       }),
     )
+  })
+
+  const SONGS = ["https://example.com/a.mp3", "https://example.com/b.mp3"]
+  const queuedMashup = () => mockVideoQueueAdd.mock.calls.at(-1)?.[1] as Record<string, unknown>
+
+  it.each(["songs", "song1", "song2", "music-only"] as const)("queues the Vocals choice %s, with no lyrics", async (vocals) => {
+    const res = await authedPost("/v1/suno/mashup", { uploadUrlList: SONGS, vocals })
+    expect(res.statusCode).toBe(200)
+    expect(queuedMashup()).toMatchObject({ vocals })
+    expect(queuedMashup()).not.toHaveProperty("lyrics")
+  })
+
+  it("queues the lyrics with vocals \"lyrics\"", async () => {
+    const res = await authedPost("/v1/suno/mashup", { uploadUrlList: SONGS, vocals: "lyrics", lyrics: "  [Verse] words  " })
+    expect(res.statusCode).toBe(200)
+    expect(queuedMashup()).toMatchObject({ vocals: "lyrics", lyrics: "[Verse] words" })
+  })
+
+  it("reads the older spellings: lyrics alone are the person's own, instrumental is music only", async () => {
+    await authedPost("/v1/suno/mashup", { uploadUrlList: SONGS, lyrics: "words" })
+    expect(queuedMashup()).toMatchObject({ vocals: "lyrics", lyrics: "words" })
+    await authedPost("/v1/suno/mashup", { uploadUrlList: SONGS, instrumental: true })
+    expect(queuedMashup()).toMatchObject({ vocals: "music-only" })
+  })
+
+  it.each([
+    [undefined, "suno-mashup"],
+    ["songs", "suno-mashup"],
+    ["song1", "suno-mashup:song1"],
+    ["song2", "suno-mashup:song2"],
+    ["music-only", "suno-mashup:music-only"],
+  ] as const)("holds vocals %s under %s", async (vocals, creditId) => {
+    const res = await authedPost("/v1/suno/mashup", { uploadUrlList: SONGS, ...(vocals ? { vocals } : {}) })
+    expect(res.statusCode).toBe(200)
+    expect(mockReserveCreditsForJob.mock.calls.at(-1)?.[3]).toBe(creditId)
+  })
+
+  it("holds \"lyrics\" under its own price id", async () => {
+    await authedPost("/v1/suno/mashup", { uploadUrlList: SONGS, vocals: "lyrics", lyrics: "words" })
+    expect(mockReserveCreditsForJob.mock.calls.at(-1)?.[3]).toBe("suno-mashup:lyrics")
+  })
+
+  it("queues the lines per turn sent, and 4 when left out", async () => {
+    await authedPost("/v1/suno/mashup", { uploadUrlList: SONGS, linesPerTurn: 2 })
+    expect(queuedMashup()).toMatchObject({ linesPerTurn: 2 })
+    await authedPost("/v1/suno/mashup", { uploadUrlList: SONGS, linesPerTurn: 8 })
+    expect(queuedMashup()).toMatchObject({ linesPerTurn: 8 })
+    await authedPost("/v1/suno/mashup", { uploadUrlList: SONGS })
+    expect(queuedMashup()).toMatchObject({ linesPerTurn: 4 })
+  })
+
+  it.each([
+    ["vocals \"lyrics\" with no lyrics", { vocals: "lyrics" }],
+    ["lyrics with another choice", { vocals: "song1", lyrics: "words" }],
+    ["instrumental with another choice", { vocals: "song2", instrumental: true }],
+    ["instrumental with lyrics", { instrumental: true, lyrics: "words" }],
+    ["a choice that is not one of the five", { vocals: "both" }],
+    ["lines per turn that is not 2, 4 or 8", { linesPerTurn: 3 }],
+  ])("refuses %s (400)", async (_label, body) => {
+    const res = await authedPost("/v1/suno/mashup", { uploadUrlList: SONGS, ...body })
+    expect(res.statusCode).toBe(400)
+    expect(mockVideoQueueAdd).not.toHaveBeenCalledWith("suno-mashup", expect.anything())
   })
 })
 

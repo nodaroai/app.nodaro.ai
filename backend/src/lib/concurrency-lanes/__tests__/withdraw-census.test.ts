@@ -34,8 +34,7 @@ const FUNNEL = /withdrawFromLane\(|tryRemoveFromQueue\(/
 /** Cancel writers that cannot strand a waiter, and why. */
 const ALLOWLIST: ReadonlyMap<string, string> = new Map([
   ["routes/app-run-resume.ts", "cancels a run it inserted moments before, before it was ever enqueued (another tab moved the run on): it never entered a line"],
-  ["routes/character-training.ts", "LoRA training is deliberately not limited — it never waits in a lane — and the row is already at the provider"],
-  ["routes/characters.ts", "LoRA training (a character's deletion stops it): never waits in a lane, and the row is already at the provider"],
+  ["lib/character-training-stop.ts", "LoRA training an owner stops (Remove trained model, Delete character): training is deliberately not limited — it never waits in a lane — and the row is already at the provider"],
   ["scripts/cleanup-stuck-pipelines.ts", "operator script for pipelines stuck mid-run, never a waiting one; anything it could leave behind is dropped within the waiter TTL"],
   ["lib/job-policy-gate.ts", "withdrawHeldJob cancels a `pending_review` row only: a job held for review has finished running and never waits in a lane"],
   ["lib/reconcile/replicate.ts", "LoRA training the provider cancelled: training is deliberately not limited and the row is already at the provider"],

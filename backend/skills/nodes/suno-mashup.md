@@ -1,7 +1,7 @@
 ---
 node_type: suno-mashup
-generated_at: 2026-11-30T19:42:25.943Z
-generated_from: 9dca9b9df6
+generated_at: 2026-12-05T19:37:26.231Z
+generated_from: 1bcb6cdfd2
 ---
 
 # Suno Mashup
@@ -9,21 +9,22 @@ generated_from: 9dca9b9df6
 <!-- AUTO-GEN:START node-data-shape -->
 **Type:** `suno-mashup`
 **Category:** ai
-**Credit cost:** `33` charged on Nodaro Cloud — the price a run is charged is `GET /v1/credits/model-cost?model=<model id>` (MCP: `list_models`); `GET /v1/nodes` gives this node's figure live.
-**Inputs (target handles):** `audio1`, `audio2`
+**Credit cost:** `72` charged on Nodaro Cloud — the price a run is charged is `GET /v1/credits/model-cost?model=<model id>` (MCP: `list_models`); `GET /v1/nodes` gives this node's figure live.
+**Inputs (target handles):** `audio1`, `audio2`, `field-lyrics`
 **Outputs (source handles):** `audio`
 
 **Required data fields:**
 - `label: string`
 - `model: SunoModel`
-- `customMode: boolean`
 - `style: string`
 - `title: string`
-- `negativeStyle: string`
 - `vocalGender: string`
 - `fieldMappings: FieldMappings`
 
 **Optional data fields:**
+- `vocals?: SunoMashupVocals`
+- `linesPerTurn?: SunoMashupLinesPerTurn`
+- `lyrics?: string`
 - `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `errorMessage?: string`
 - `generatedAudioUrl?: string`
@@ -37,10 +38,11 @@ generated_from: 9dca9b9df6
 {
   "label": "Suno Mashup",
   "model": "V6",
-  "customMode": false,
+  "vocals": "songs",
+  "linesPerTurn": 4,
+  "lyrics": "",
   "style": "",
   "title": "",
-  "negativeStyle": "",
   "vocalGender": "",
   "fieldMappings": {}
 }
@@ -61,9 +63,10 @@ generated_from: 9dca9b9df6
 - `audio_asset_id_2`
 - `style`
 - `title`
-- `negative_style`
 - `vocal_gender`
-- `custom_mode`
+- `vocals`
+- `lyrics`
+- `lines_per_turn`
 <!-- AUTO-GEN:END mcp-call -->
 
 ## Common gotchas
@@ -84,10 +87,11 @@ generated_from: 9dca9b9df6
   "data": {
     "label": "Suno Mashup",
     "model": "V6",
-    "customMode": false,
+    "vocals": "songs",
+    "linesPerTurn": 4,
+    "lyrics": "",
     "style": "",
     "title": "",
-    "negativeStyle": "",
     "vocalGender": "",
     "fieldMappings": {}
   }

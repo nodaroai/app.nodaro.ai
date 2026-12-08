@@ -1047,7 +1047,7 @@ prompt with no questions round-trip.
 
 **MiniMax H3 (`model: "minimax-h3"`)** takes the same `reference_image_urls` / `reference_video_urls` / `reference_audio_urls` fields on `generate_video` / `animate_image` with the same 9 / 3 / 3 caps, through the same frames-fold-into-references resolver. Output is `resolution: "2K"` (default) or `"768P"` (the cheaper per-second rate) — any other resolution value renders and bills as 2K — and audio is always on. `aspect_ratio: "adaptive"` is the default (reference / i2v runs); a pure text-to-video call needs a concrete ratio (adaptive renders 16:9). Reference videos are 2–15s each (≤ 15s combined) and bill `unit × (input + output)` duration at the selected resolution's per-second rate; input images beyond the first 5 (counting folded frames) add a per-image surcharge; reference audio is free but must accompany an image or video reference.
 
-**Wan 3.0 (`model: "wan-3"` / `"wan-3-prime"`)** takes `reference_image_urls` (≤ 10), `reference_video_urls` (≤ 5) and `reference_audio_urls` (≤ 5) on `generate_video` / `animate_image`, each reference video and audio clip 1–15 s with a ≤ 15 s combined cap per type. Its references are mutually exclusive with `image_url` / `end_frame_url` **on the provider's wire**, so — exactly as on Seedance 2 and MiniMax H3 — the platform folds instead of failing: with any reference wired, a start/end frame is appended to `reference_image_urls` after your own images (their ordinals unchanged) and named in the prompt as the opening/closing frame. The pair is never sent together, and the call is not rejected. `duration` is a whole number of seconds from **2 to 30** (default 5); with a reference video wired, input duration + output duration must be ≤ 30 s. `resolution` is `"480p"` / `"720p"` / `"1080p"` — send the lowercase display value (the platform normalizes to the provider's uppercase enum), and an omitted or unsupported value renders and bills at 720p. `aspect_ratio` defaults to `"adaptive"`; the model's set is `adaptive` / `16:9` / `4:3` / `1:1` / `3:4` / `9:16` (no `21:9`). Audio is on by default and can be switched off. Reference-video runs bill output seconds only — no input-duration surcharge. `wan-3-prime` is the high-speed SKU: faster, priced above `wan-3`, identical schema.
+**Wan 3.0 (`model: "wan-3"` / `"wan-3-prime"`)** takes `reference_image_urls` (≤ 10), `reference_video_urls` (≤ 5) and `reference_audio_urls` (≤ 5) on `generate_video` / `animate_image`, each reference video and audio clip 1–15 s with a ≤ 15 s combined cap per type. Its references are mutually exclusive with `image_url` / `end_frame_url` **on the provider's wire**, so — exactly as on Seedance 2 and MiniMax H3 — the platform folds instead of failing: with any reference wired, a start/end frame is appended to `reference_image_urls` after your own images (their ordinals unchanged) and named in the prompt as the opening/closing frame. The pair is never sent together, and the call is not rejected. `duration` is a whole number of seconds from **2 to 30** (default 5); with a reference video wired, input duration + output duration must be ≤ 30 s. `resolution` is `"480p"` / `"720p"` / `"1080p"` — send the lowercase display value (the platform normalizes to the provider's uppercase enum), and an omitted or unsupported value renders and bills at 720p. `aspect_ratio` defaults to `"adaptive"`; the model's set is `adaptive` / `16:9` / `4:3` / `1:1` / `3:4` / `9:16` (no `21:9`). Audio is on by default and can be switched off. A run with reference videos is billed the price of `ceil(output seconds + total reference-video seconds)` seconds (at most 30) at its resolution, and a reference video outside the limits above is refused with `video_too_long` before anything is charged. `wan-3-prime` is the high-speed SKU: faster, priced above `wan-3`, identical schema.
 
 **Vidu Q4 (`model: "vidu-q4"`)** is image-driven only — `animate_image` with a start frame, or `generate_video` with `reference_image_urls` (a references-only `generate_video` call is sent to the image-to-video route for every model whose provider runs from references alone, e.g. Vidu Q4 and HappyHorse Ref2V); a prompt-only `generate_video` call answers that it requires an input image. A start frame alone animates that frame (prompt optional; the output keeps the frame's shape, so `aspect_ratio` is ignored). Any `reference_image_urls` (≤ 15) or `reference_audio_urls` (≤ 3) switches to reference mode, where a prompt is required and `aspect_ratio` is `"16:9"` (default) / `"9:16"` / `"1:1"` / `"4:3"` / `"3:4"`; a start frame sent alongside joins the reference images after your own and is named in the prompt as the opening frame. Reference audio must be **MP3, 3–12 s per clip** — anything else is refused before the job is created. No reference videos, no end frame. `duration` 3–16 (default 5); `resolution` `"540p"` / `"720p"` / `"1080p"` / `"2k"` / `"4k"` (an omitted or unsupported value renders and bills 720p; 4K is not available on the free tier).
 
@@ -1198,7 +1198,7 @@ All Suno tools require `workflows:execute`.
 | `suno_cover` | Generate a cover version of a song from its audio (`audio_url` or `audio_asset_id`). One of your own Suno songs can instead be named by `task_id` + `audio_id` alone and is then covered by its ids with no re-upload, when its settings fit. See [Suno Cover → Cover by id](../nodes/suno-music/suno-cover.md#cover-by-id). |
 | `suno_upload_extend` | Upload an audio clip and extend it with Suno. |
 | `suno_music_video` | Generate a music video from a Suno song clip. |
-| `suno_mashup` | Blend two audio clips into a mashup. |
+| `suno_mashup` | Blend two songs into a mashup. `vocals` decides what it sings: `songs` (default, both songs' own words), `song1` / `song2` (one song's words; the job fails, uncharged, when that song has no singing), `music-only`, or `lyrics` (the `lyrics` argument). `lines_per_turn` (2, 4 or 8, default 4) sets how many lines each song sings before the other. Each `vocals` choice has its own price. See [Suno Mashup → Vocals](../nodes/suno-music/suno-mashup.md#vocals). |
 | `suno_replace_section` | Replace a section of a Suno song with new generated audio. |
 | `suno_style_boost` | Apply a style transfer / boost to a Suno song. |
 | `suno_add_instrumental` | Add an instrumental track to a Suno song. |
@@ -1513,7 +1513,8 @@ the training takes about 15 minutes — follow it on `get_character` (`training`
 Refused while a training of the character is in flight (`already_training_or_not_found`)
 or with fewer than 4 images (`insufficient_training_images`). Costs
 **1,650 credits**<!-- credits: character-lora-training --> per training, refunded if
-it fails or is cancelled; re-training a trained character costs the same again.
+it fails (a training stopped after it started is charged, not refunded: it was
+already sent to the model); re-training a trained character costs the same again.
 
 **Input:** `id`, `selected_image_urls`
 
@@ -2514,8 +2515,9 @@ transparent background renders at) and `backgroundOnlyAtTransparentResolution`
 (it takes a background setting only at that size). Pick a size the chosen ratio
 renders: any other runs, and is charged, at the largest size it renders below
 the one asked. A model that declares the size a call naming none lands on
-carries `defaultResolution` (`1K` on FLUX 3 Klein, `2K` on Seedream 5.5 and
-MiniMax H3 Image, `720p` on PixVerse V6 Max); read it rather than taking the
+carries `defaultResolution` (`1K` on FLUX 3 Klein, Nano Banana 2 and 2.1, and
+GPT Image 2 and 2.5 and their edit models, `2K` on Seedream 5.5 and MiniMax H3
+Image, `720p` on PixVerse V6 Max); read it rather than taking the
 first entry of `resolutions` as the default.
 
 **On a deployment that offers less** ([What a deployment offers](#what-a-deployment-offers)),
@@ -2560,7 +2562,7 @@ Returns your current credit balance split by pool (`subscription` vs
 `topup`, with `total = subscription + topup`), plus `tier` and
 `effectiveTier` — `"payg"` means pay-as-you-go: no subscription, but
 purchased credits (all models unlocked, no watermark, no daily cap).
-Top-up credits are valid for 12 months from purchase; subscription
+Top-up credits are valid for 90 days from purchase; subscription
 credits reset to the plan's monthly allocation every month — on a yearly
 plan too, and unused ones do not roll over — and are spent first. If a renewal payment fails, the subscription credits left for that period are put on hold; they come back when the renewal is paid.
 

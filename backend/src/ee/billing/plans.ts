@@ -113,6 +113,8 @@ export interface TopUpPack {
   credits: number
   /** null when the two checkouts that sell this pack disagree on its price, or Stripe cannot sell it. */
   price: PlanMoney | null
+  /** The fixed-pack checkout's Stripe price id; null with the price. */
+  priceId?: string | null
 }
 
 export interface BillingPlans {

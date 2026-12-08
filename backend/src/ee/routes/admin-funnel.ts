@@ -4,7 +4,7 @@ import { supabase } from "../../lib/supabase.js"
 import { sendInternalError } from "../../lib/http-errors.js"
 import { isMissingFunctionError, isMissingTableError } from "../../lib/postgrest-errors.js"
 import { requireAdmin } from "../middleware/require-admin.js"
-import { buildAccountFunnelView, isProductSlug, MAX_PRODUCT_LENGTH, stepsSinceOf, type StepsSince } from "../journey/account-funnel.js"
+import { buildAccountChainView, buildAccountFunnelView, isProductSlug, MAX_PRODUCT_LENGTH, stepsSinceOf, type StepsSince } from "../journey/account-funnel.js"
 import {
   cachedFunnel,
   internalAccounts,
@@ -25,12 +25,20 @@ import { buildSiteStepsView, SITE_MARKS, siteStepSumsOf, type SiteMark } from ".
  *   within 7, 14 or 30 days and ever, per sign-up week too, optionally of one
  *   product; from when each step read from the journey is counted
  *   (`stepsSince`), and how many accounts have not had the whole window yet.
+ * GET /v1/admin/journey/chain       the same accounts as one chain, in order
+ *   (migration 911): how many took each step at or after the step before it
+ *   (credits, then a first generation, then the pricing, then checkout, then a
+ *   payment), within the window and ever, beside each step on its own.
+ *   `asOf` reads them as they stood at an earlier moment, so a range of last
+ *   week can be set beside this week's at the same age.
  * GET /v1/admin/journey/site-steps  the visitor steps of production's sites
  *   over a range of UTC days (migration 892, counts only): visitor-days, the
  *   sign-in offered and why, the sign-ups met, each Tools service's steps and
  *   how many of the range's new accounts ran it within 7 days, from when each
- *   step is counted, and how many visitor-days allowed tracking against them,
- *   in all and per country.
+ *   step is counted, how many visitor-days allowed tracking against them, in
+ *   all and per country, and the different people of the range's weeks and
+ *   months (migration 910): the active accounts, exact, and the signed-out
+ *   browsers counted.
  *
  * Admins only; the routes write nothing. Before the tables reach the database
  * each answers `{ unavailable: true }`.
@@ -55,6 +63,9 @@ const accountsQuery = z.object({
     .transform((s) => (s.length > 0 ? s : null))
     .optional(),
 })
+
+/** `asOf`: the moment the accounts are read at. None is now. */
+const chainQuery = accountsQuery.extend({ asOf: isoTime.optional() })
 
 /** A UTC day that is a real date: 2026-02-30 is refused, not rolled over. */
 const utcDay = z
@@ -157,6 +168,50 @@ async function consentByCountry(range: DayRange, log: FastifyBaseLogger): Promis
   return data ?? []
 }
 
+/**
+ * The days the consent estimate is taken over: the range's days the counter
+ * has in full. The consented visits go back further than the counter, so over
+ * the whole range they would be set against fewer days of visitor-days and the
+ * estimate would read far too high. A range that starts before the counter
+ * does starts the day after its first day, which is never a whole one (the
+ * counter starts with a release, at some hour of that day).
+ *
+ * Null when there is nothing to compare: from when the counter counts could
+ * not be read, it never counted a visit, or it has no whole day in the range.
+ */
+export function consentDaysOf(range: DayRange, firstDays: Readonly<Partial<Record<SiteMark, string | null>>> | null): DayRange | null {
+  const first = firstDays?.visit ?? null
+  if (first === null) return null
+  if (first <= range.fromDay) return range
+  const fromMs = Date.parse(`${first}T00:00:00.000Z`) + DAY_MS
+  const fromDay = new Date(fromMs).toISOString().slice(0, 10)
+  if (fromDay > range.toDay) return null
+  return { ...range, fromDay, from: new Date(fromMs).toISOString() }
+}
+
+/**
+ * The different people of the range's weeks and months (funnel_unique_periods(),
+ * migration 910): the active accounts, exact, and the signed-out browsers
+ * counted. A side table: null when it cannot be read (or before the function
+ * reaches the database), never a reason to fail the page.
+ */
+async function uniquePeriods(range: DayRange, internal: readonly string[], log: FastifyBaseLogger): Promise<unknown> {
+  const { data, error } = await supabase.rpc("funnel_unique_periods", {
+    p_env: "production",
+    p_from: range.fromDay,
+    p_to: range.toDay,
+    p_internal: internal,
+  })
+  if (error) {
+    const missing = error as { code?: string }
+    if (!isMissingFunctionError(missing) && !isMissingTableError(missing)) {
+      log.warn({ err: error.message }, "counting the different visitors failed; the funnel answers unique null")
+    }
+    return null
+  }
+  return data ?? null
+}
+
 export async function adminFunnelRoutes(app: FastifyInstance) {
   app.get("/v1/admin/journey/accounts", { preHandler: requireAdmin }, async (req, reply) => {
     const parsed = accountsQuery.safeParse(req.query ?? {})
@@ -188,6 +243,41 @@ export async function adminFunnelRoutes(app: FastifyInstance) {
     }
   })
 
+  app.get("/v1/admin/journey/chain", { preHandler: requireAdmin }, async (req, reply) => {
+    const parsed = chainQuery.safeParse(req.query ?? {})
+    if (!parsed.success) {
+      return reply.status(400).send({ error: { code: "validation_error", message: "Invalid account chain filters" } })
+    }
+    const q = parsed.data
+    const range = rangeOf(q.from, q.to, Date.now())
+    if (!range) {
+      return reply.status(400).send({ error: { code: "validation_error", message: "The range must run forwards and span at most a year" } })
+    }
+    const product = q.product ?? null
+    const asOf = q.asOf ? new Date(Date.parse(q.asOf)).toISOString() : null
+    const key = JSON.stringify(["chain", range.from, range.to, q.window, product, asOf])
+    try {
+      return await cachedFunnel(key, async () => {
+        const internal = await internalAccounts()
+        const [answer, since] = await Promise.all([
+          rpcOrUnavailable<unknown>("funnel_account_chain", {
+            p_from: range.from,
+            p_to: range.to,
+            p_window_days: q.window,
+            p_internal: internal,
+            p_product: product,
+            p_as_of: asOf,
+          }),
+          stepsSince(req.log),
+        ])
+        return buildAccountChainView({ answer, stepsSince: since, range, window: q.window, asOf })
+      })
+    } catch (err) {
+      if (err instanceof Unavailable) return UNAVAILABLE
+      return sendInternalError(reply, req, err, "Failed to load the account chain")
+    }
+  })
+
   app.get("/v1/admin/journey/site-steps", { preHandler: requireAdmin }, async (req, reply) => {
     const parsed = siteStepsQuery.safeParse(req.query ?? {})
     if (!parsed.success) {
@@ -201,7 +291,10 @@ export async function adminFunnelRoutes(app: FastifyInstance) {
     try {
       return await cachedFunnel(key, async () => {
         const internal = await internalAccounts()
-        const [sums, runs, firstDays, consented, byCountry] = await Promise.all([
+        // Read first (cached apart): the consented visits are counted over the counter's own days only.
+        const firstDays = await markFirstDays(req.log)
+        const consent = consentDaysOf(range, firstDays)
+        const [sums, runs, consented, byCountry, unique] = await Promise.all([
           // Summed in the database: the range's every-site totals and the sign-in reasons per site, production only.
           rpcOrUnavailable<unknown>("site_step_sums", { p_env: "production", p_from: range.fromDay, p_to: range.toDay }),
           rpcOrUnavailable<unknown>("funnel_service_runs", {
@@ -210,9 +303,9 @@ export async function adminFunnelRoutes(app: FastifyInstance) {
             p_window_days: SERVICE_RUN_WINDOW_DAYS,
             p_internal: internal,
           }),
-          markFirstDays(req.log),
-          consentedVisitorDays(range, req.log),
-          consentByCountry(range, req.log),
+          consent ? consentedVisitorDays(consent, req.log) : Promise.resolve(null),
+          consent ? consentByCountry(consent, req.log) : Promise.resolve(null),
+          uniquePeriods(range, internal, req.log),
         ])
         return buildSiteStepsView({
           sums: siteStepSumsOf(sums),
@@ -222,6 +315,8 @@ export async function adminFunnelRoutes(app: FastifyInstance) {
           firstDays,
           consentedVisitorDays: consented,
           consentByCountry: byCountry,
+          consentFromDay: consent && consent.fromDay !== range.fromDay ? consent.fromDay : null,
+          unique,
         })
       })
     } catch (err) {

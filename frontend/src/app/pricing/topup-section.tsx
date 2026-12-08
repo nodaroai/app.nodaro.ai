@@ -1,9 +1,10 @@
 import { useState } from "react"
+import { pricingPageCustomCredits, type PricingPageCustomAmount } from "@nodaro/shared/pricing-page"
 import { cn } from "@/lib/utils"
-import { creditsForLoadUsd, MIN_LOAD_USD, MAX_LOAD_USD } from "@/lib/pricing-data"
 import { creditUnits, creditUnitLabel } from "@/lib/credit-units"
 import { useT } from "@/lib/i18n"
 import { formatNumber } from "@/lib/i18n/format"
+import { firstPickedPack, priceText, type PackFigures } from "./pricing-figures"
 
 /**
  * "API / Pay-as-you-go" top-up section, styled per the designer's Pricing
@@ -12,32 +13,47 @@ import { formatNumber } from "@/lib/i18n/format"
  * balance, one Load button for both a selected pack and a custom amount.
  * Colors resolve through the `--tps-*` tokens in globals.css — light is the
  * lite mock's cyan-tinted card, dark keeps the founder's neutral zinc
- * values. The pack tiles are the rate function's own anchors, so everything
- * checks out through the single arbitrary-amount lane — no pack price ids.
+ * values. The packs, their credits and the custom amount's range and rate are
+ * the platform's (`pricing-figures.ts`); everything checks out through the
+ * single arbitrary-amount lane, a pack as a load of its price.
  */
 
-const PACK_USD = [10, 25, 50, 100] as const
-
 interface TopupSectionProps {
+  /** The packs on sale, from the smallest. */
+  readonly packs: readonly PackFigures[]
+  /** Any whole amount in its range, at the packs' rate; `null`: it cannot be quoted. */
+  readonly custom: PricingPageCustomAmount | null
+  /** How many days the credits are valid, as the platform states it; `null`: not said. */
+  readonly validityDays: number | null
   /** Current top-up balance; undefined hides the badge (logged out). */
-  topupBalance?: number
+  readonly topupBalance?: number
   /** Kick off checkout for a whole-dollar amount (page handles auth). */
-  onLoad: (amountUsd: number) => void
-  loading?: boolean
+  readonly onLoad: (amountUsd: number) => void
+  readonly loading?: boolean
 }
 
-export function TopupSection({ topupBalance, onLoad, loading }: TopupSectionProps) {
-  const [selectedUsd, setSelectedUsd] = useState<number | null>(25)
+export function TopupSection({ packs, custom, validityDays, topupBalance, onLoad, loading }: TopupSectionProps) {
+  // The pack picked by a press; until then the one the section opens on (the packs may arrive after it mounts).
+  const [pickedUsd, setPickedUsd] = useState<number | null>(null)
+  const selectedUsd = pickedUsd ?? firstPickedPack(packs)?.price ?? null
   const [customUsd, setCustomUsd] = useState("")
   const t = useT()
 
+  // Decided on 6 December 2026: with no pack and no quote to show (nothing could be read), any whole amount can
+  // still be loaded, as it always could; checkout states what it buys, and the server holds the range.
+  const openAmount = packs.length === 0 && custom === null
   const parsedCustom = /^\d+$/.test(customUsd) ? parseInt(customUsd, 10) : NaN
-  const customValid =
-    !Number.isNaN(parsedCustom) && parsedCustom >= MIN_LOAD_USD && parsedCustom <= MAX_LOAD_USD
+  const customCredits = custom && !Number.isNaN(parsedCustom) ? pricingPageCustomCredits(custom, parsedCustom) : null
+  const customValid = openAmount ? parsedCustom > 0 : customCredits !== null
   const effectiveUsd = customUsd ? (customValid ? parsedCustom : null) : selectedUsd
 
-  // The "● TOP-UP CREDITS" section-header row lives in page.tsx (ported from
-  // the designer's mock) — this component is just the card below it.
+  // The "● TOP-UP CREDITS" section-header row lives in pricing-sections.tsx
+  // (ported from the designer's mock) — this component is just the card below it.
+  // Decided on 6 December 2026: how long the credits are valid is the
+  // platform's figure (`validityDays`, none said where it does not state it),
+  // and the description claims no model for credits bought without a plan: an
+  // administrator can hold a model back from them, and the answer states no
+  // fact that says every model runs.
   return (
     <div>
       <div
@@ -63,63 +79,48 @@ export function TopupSection({ topupBalance, onLoad, loading }: TopupSectionProp
           )}
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 border-t border-[var(--tps-border)]">
-          {PACK_USD.map((usd) => {
-            // The anchors are always within load bounds — null is unreachable.
-            const credits = creditsForLoadUsd(usd) ?? 0
-            const selected = !customUsd && selectedUsd === usd
-            return (
-              <button
-                key={usd}
-                type="button"
-                onClick={() => {
-                  setSelectedUsd(usd)
+        {packs.length > 0 && (
+          <div className="grid grid-cols-2 lg:grid-cols-4 border-t border-[var(--tps-border)]">
+            {packs.map((pack) => (
+              <PackTile
+                key={pack.price}
+                pack={pack}
+                selected={!customUsd && selectedUsd === pack.price}
+                onPick={() => {
+                  setPickedUsd(pack.price)
                   setCustomUsd("")
                 }}
-                aria-pressed={selected}
-                className={cn(
-                  "relative p-6 text-start border-e last:border-e-0 border-[var(--tps-border)] transition-colors",
-                  selected
-                    ? "bg-[var(--tps-tile-active)]"
-                    : "hover:bg-[var(--tps-tile-hover)]"
-                )}
-              >
-                {selected && (
-                  <span className="absolute inset-x-0 top-0 h-0.5 bg-[var(--tps-cyan)]" />
-                )}
-                <div className="font-mono text-xs tracking-widest text-muted-foreground">
-                  ${(usd / creditUnits(credits)).toFixed(4)} / {creditUnitLabel()}
-                </div>
-                <div className="mt-3 text-4xl font-bold tracking-tight">
-                  {formatNumber(creditUnits(credits))}
-                </div>
-                <div className="text-sm text-muted-foreground">{creditUnitLabel("credits")}</div>
-                <div className="mt-3 text-2xl font-semibold">${usd}</div>
-              </button>
-            )
-          })}
-        </div>
+              />
+            ))}
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-4 border-t border-[var(--tps-border)] p-6 bg-[var(--tps-inset)]">
-          <label className="text-sm font-medium" htmlFor="topup-custom-usd">
-            {t("pricing.loadAnyAmount")}
-          </label>
-          <div className="flex items-center gap-1 rounded-md border border-[var(--tps-input-border)] px-3 py-2 font-mono text-sm">
-            <span className="text-muted-foreground">$</span>
-            <input
-              id="topup-custom-usd"
-              type="text"
-              inputMode="numeric"
-              value={customUsd}
-              onChange={(e) => setCustomUsd(e.target.value.replace(/[^0-9]/g, ""))}
-              placeholder={`${MIN_LOAD_USD}-${MAX_LOAD_USD}`}
-              className="w-20 bg-transparent focus:outline-none"
-            />
-          </div>
+          {(custom || openAmount) && (
+            <>
+              <label className="text-sm font-medium" htmlFor="topup-custom-usd">
+                {t(packs.length > 0 ? "pricing.loadAnyAmount" : "pricing.loadAnAmount")}
+              </label>
+              <div className="flex items-center gap-1 rounded-md border border-[var(--tps-input-border)] px-3 py-2 font-mono text-sm">
+                <span className="text-muted-foreground">$</span>
+                <input
+                  id="topup-custom-usd"
+                  type="text"
+                  inputMode="numeric"
+                  value={customUsd}
+                  onChange={(e) => setCustomUsd(e.target.value.replace(/[^0-9]/g, ""))}
+                  placeholder={custom ? `${custom.min}-${custom.max}` : undefined}
+                  className="w-20 bg-transparent focus:outline-none"
+                />
+              </div>
+            </>
+          )}
           <span className="text-sm text-muted-foreground">
-            {customUsd && customValid
-              ? t("pricing.equalsCredits", { n: formatNumber(creditUnits(creditsForLoadUsd(parsedCustom))) })
-              : t("pricing.creditsValid12Months")}
+            {customUsd && customCredits !== null
+              ? t("pricing.equalsCredits", { n: formatNumber(creditUnits(customCredits)) })
+              : validityDays !== null
+                ? t("pricing.creditsValidDays", { days: formatNumber(validityDays) })
+                : null}
           </span>
           <button
             type="button"
@@ -135,5 +136,34 @@ export function TopupSection({ topupBalance, onLoad, loading }: TopupSectionProp
         </div>
       </div>
     </div>
+  )
+}
+
+/** One pack: its rate per credit, its credits and its price. */
+function PackTile({ pack, selected, onPick }: { readonly pack: PackFigures; readonly selected: boolean; readonly onPick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onPick}
+      aria-pressed={selected}
+      className={cn(
+        "relative p-6 text-start border-e last:border-e-0 border-[var(--tps-border)] transition-colors",
+        selected
+          ? "bg-[var(--tps-tile-active)]"
+          : "hover:bg-[var(--tps-tile-hover)]"
+      )}
+    >
+      {selected && (
+        <span className="absolute inset-x-0 top-0 h-0.5 bg-[var(--tps-cyan)]" />
+      )}
+      <div className="font-mono text-xs tracking-widest text-muted-foreground">
+        ${(pack.price / creditUnits(pack.credits)).toFixed(4)} / {creditUnitLabel()}
+      </div>
+      <div className="mt-3 text-4xl font-bold tracking-tight">
+        {formatNumber(creditUnits(pack.credits))}
+      </div>
+      <div className="text-sm text-muted-foreground">{creditUnitLabel("credits")}</div>
+      <div className="mt-3 text-2xl font-semibold">${priceText(pack.price)}</div>
+    </button>
   )
 }

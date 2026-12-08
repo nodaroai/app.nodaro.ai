@@ -20,6 +20,8 @@ const h = vi.hoisted(() => ({
   policy: {} as Record<string, unknown> | null,
   failJobsRead: 0,
   failAlert: "" as string,
+  /** When set, `jobs` reads answer these pages in turn (each projected by its select), whatever they ask. */
+  jobsPages: null as null | Array<Array<Record<string, unknown>>>,
 }))
 vi.mock("@/lib/runtime-env.js", () => ({ getRuntimeEnv: () => h.env }))
 /** A read that fails like a dropped connection (every method chains; awaiting it answers the error). */
@@ -34,6 +36,7 @@ vi.mock("@/lib/supabase.js", () => ({
         h.failJobsRead--
         return failedRead()
       }
+      if (t === "jobs" && h.jobsPages) return pagedRead(h.jobsPages)
       return h.db!.client.from(t)
     },
     rpc: (n: string) => h.db!.client.rpc(n),
@@ -47,8 +50,23 @@ vi.mock("../video-route-alerts.js", () => ({
   },
 }))
 
-const { createFakeTables } = await import("./helpers/fake-tables.js")
-const { reconcileRouteAccount, offsetMidnightStraddles, ACCOUNT_ROW_KEY, ACCOUNT_DAYS_TRAILING } = await import("../video-route-account.js")
+const { createFakeTables, selectedRow } = await import("./helpers/fake-tables.js")
+const { routedImageJobRow } = await import("./helpers/routed-image-job.js")
+const { reconcileRouteAccount, offsetMidnightStraddles, routedImageJobsBetween, routedImageFigures, ACCOUNT_ROW_KEY, ACCOUNT_DAYS_TRAILING } = await import("../video-route-account.js")
+
+/** A read whose every `range` answers the next of `pages` (as its select answers it), however it filters. */
+function pagedRead(pages: Array<Array<Record<string, unknown>>>): unknown {
+  let cols: string | undefined
+  const chain: object = new Proxy({}, {
+    get: (_t, k) => {
+      if (k === "then") return undefined
+      if (k === "select") return (c?: string) => ((cols = c), chain)
+      if (k === "range") return async () => ({ data: (pages.shift() ?? []).map((r) => selectedRow(r, cols)), error: null })
+      return () => chain
+    },
+  })
+  return chain
+}
 const { setPluginServices, _resetPluginServicesForTests } = await import("../../../lib/private-plugins/services-registry.js")
 const { defaultVideoRoutePolicy } = await import("../../../lib/video-route-policy.js")
 import type { PluginAlternateRoutesService } from "../../../lib/private-plugins/types.js"
@@ -61,6 +79,8 @@ const spend = vi.fn(async (since: string) => (spendFails ? null : { actualUsd: O
 let id = 0
 const task = (env: string, over: Record<string, unknown>) => ({ id: ++id, job_id: `job-${id}`, env, kind: "task", send: 1, key: "", ref: `t${id}`, billed_usd: null, estimated_usd: null, outcome: null, detail: null, created_at: "2026-11-24T12:00:00.000+00:00", updated_at: "2026-11-24T12:00:00.000+00:00", ...over })
 const job = (over: Record<string, unknown>) => ({ id: `legacy-${++id}`, job_type: "image-to-video", provider_kind: "alternate-route", provider_cost: null, completed_at: "2026-11-24T15:00:00.000Z", stamp: null, run: null, ...over })
+/** A routed image job's row as stored (no ledger row), read through the real select. */
+const imageRow = routedImageJobRow
 const row = () => h.db!.rows("app_settings", { key: ACCOUNT_ROW_KEY })[0]?.value as { claim?: Record<string, unknown>; days?: Array<Record<string, unknown>> } | undefined
 const day = (d: string) => (row()?.days ?? []).find((k) => k.day === d)
 const alertsOf = (prefix: string) => h.alerts.filter((a) => a.key.startsWith(prefix))
@@ -75,6 +95,7 @@ beforeEach(() => {
   h.policy = defaultVideoRoutePolicy() as unknown as Record<string, unknown>
   h.failJobsRead = 0
   h.failAlert = ""
+  h.jobsPages = null
   daily = {}
   spendFails = false
   spend.mockClear()
@@ -127,6 +148,125 @@ describe("the account's daily reconciliation", () => {
     // The same difference on a later pass is not alerted again.
     await reconcileRouteAccount(new Date("2026-11-27T00:40:00Z"))
     expect(alertsOf("account-unrecorded:2026-11-24")).toHaveLength(1)
+  })
+
+  it("the account above one environment's bills is no gap when the other environments' bills explain it (production 3.12, dev 27.25, account 30.37), whichever environment runs the pass", async () => {
+    for (const runner of ["production", "dev"]) {
+      daily = { "2026-11-24": 30.37 }
+      seed([task("production", { billed_usd: 3.12 }), task("dev", { billed_usd: 27.25 })])
+      h.alerts = []
+      h.env = runner
+      await reconcileRouteAccount(NOW)
+      await reconcileRouteAccount(NEXT)
+      expect(day("2026-11-24")).toMatchObject({ actualUsd: 30.37, ledgerUsd: 30.37, byEnv: { production: 3.12, dev: 27.25 }, unrecordedUsd: 0, overRecordedUsd: 0 })
+      expect(day("2026-11-24")?.unrecordedSince).toBeUndefined()
+      expect(alertsOf("account-")).toEqual([])
+    }
+  })
+
+  it("counts routed image jobs (they write no ledger) in what was recorded: a video bill and an image, the account spent their sum, no gap", async () => {
+    // A video bill of 2 and an image of 3 in production, an image of 1.5 in dev (its figure from provider_cost: no billed figure on its run record).
+    daily = { "2026-11-24": 6.5 }
+    seed(
+      [task("production", { billed_usd: 2 })],
+      [imageRow({ env: "production", billedUsd: 3, providerCost: 3 }), imageRow({ env: "dev", providerCost: 1.5 })],
+    )
+    await reconcileRouteAccount(NOW)
+    await reconcileRouteAccount(NEXT)
+    expect(day("2026-11-24")).toMatchObject({ actualUsd: 6.5, ledgerUsd: 2, imageUsd: 4.5, imageJobs: 2, imageLossJobs: 0, byEnv: { production: 5, dev: 1.5 }, unrecordedUsd: 0, overRecordedUsd: 0 })
+    expect(day("2026-11-24")?.unrecordedSince).toBeUndefined()
+    expect(alertsOf("account-")).toEqual([])
+  })
+
+  it("an image the route billed that did not complete (failed, cancelled, blocked or rejected after) IS counted, as a known loss", async () => {
+    daily = { "2026-11-24": 6 }
+    seed(
+      [task("production", { billed_usd: 2 })],
+      [
+        // Billed (the route reported it done, 4), then failed: no provider_cost was ever written.
+        imageRow({ env: "production", status: "failed", billedUsd: 4 }),
+        // The route ended it with no result, and one that never reached a task: neither was billed.
+        imageRow({ env: "production", status: "failed", runState: "failed", providerCost: null }),
+        imageRow({ env: "production", status: "cancelled", runState: null }),
+      ],
+    )
+    await reconcileRouteAccount(NOW)
+    await reconcileRouteAccount(NEXT)
+    expect(day("2026-11-24")).toMatchObject({ imageUsd: 4, imageJobs: 1, imageLossUsd: 4, imageLossJobs: 1, byEnv: { production: 6 }, unrecordedUsd: 0, overRecordedUsd: 0 })
+    expect(alertsOf("account-")).toEqual([])
+  })
+
+  it("an image with no billed figure is still to be billed at its quote, or unpriced with none: never a job at 0", async () => {
+    // Video 2, an image quoted 0.4 with no figure, an image with neither: the account spent 2.4.
+    daily = { "2026-11-24": 2.4 }
+    seed([task("production", { billed_usd: 2 })], [imageRow({ env: "production", quotedUsd: 0.4 }), imageRow({ env: "production" })])
+    await reconcileRouteAccount(NOW)
+    await reconcileRouteAccount(NEXT)
+    expect(day("2026-11-24")).toMatchObject({ imageUsd: 0, imageJobs: 0, imagePendingUsd: 0.4, imageUnpriced: 1, byEnv: { production: 2 }, unrecordedUsd: 0, overRecordedUsd: 0 })
+    expect(alertsOf("account-")).toEqual([])
+  })
+
+  it("counts an image on the day the route read it done, not the day the job ended", async () => {
+    // Read done just before midnight; the job ended just after (still read by this pass).
+    daily = { "2026-11-24": 5, "2026-11-25": 0 }
+    seed([task("production", { billed_usd: 2 })], [imageRow({ env: "production", billedUsd: 3, runAt: "2026-11-24T23:59:00.000Z", completedAt: "2026-11-25T00:10:00.000Z" })])
+    await reconcileRouteAccount(NEXT)
+    expect(day("2026-11-24")).toMatchObject({ imageUsd: 3, imageJobs: 1, byEnv: { production: 5 } })
+    expect(day("2026-11-25")).toMatchObject({ imageJobs: 0 })
+  })
+
+  it("reads each routed image once, even when a job that ended mid-read shifts a page and a row comes back on the next", async () => {
+    const rows = Array.from({ length: 1001 }, () => routedImageJobRow({ env: "production", billedUsd: 1 }))
+    // The second page starts one row early: the last row of the first page is returned again.
+    h.jobsPages = [rows.slice(0, 1000), rows.slice(999)]
+    const images = await routedImageJobsBetween(new Date("2026-11-24T00:00:00Z"), new Date("2026-11-25T00:00:00Z"), NOW)
+    expect(images).toHaveLength(1001)
+    expect(routedImageFigures(images)).toMatchObject({ billedUsd: 1001, billedJobs: 1001 })
+  })
+
+  it("reads no job that ended after the pass began; a later pass counts it on its own day", async () => {
+    daily = { "2026-11-24": 2, "2026-11-25": 0 }
+    // Read done on the 24th, ended after this pass's moment (NOW): not this pass's to read.
+    seed([task("production", { billed_usd: 2 })], [imageRow({ env: "production", billedUsd: 3, runAt: "2026-11-24T23:59:00.000Z", completedAt: "2026-11-25T00:50:00.000Z" })])
+    await reconcileRouteAccount(NOW)
+    expect(day("2026-11-24")).toMatchObject({ imageJobs: 0, byEnv: { production: 2 } })
+    await reconcileRouteAccount(NEXT)
+    expect(day("2026-11-24")).toMatchObject({ imageUsd: 3, imageJobs: 1, byEnv: { production: 5 } })
+  })
+
+  it("an image the person cancelled after the route billed it (a cancel leaves no end time) is counted, as a loss, on the day of its done read", async () => {
+    daily = { "2026-11-24": 4 }
+    seed(
+      [task("production", { billed_usd: 2 })],
+      [
+        imageRow({ env: "production", status: "cancelled", completedAt: null, billedUsd: 2, runAt: "2026-11-24T10:00:00.000Z" }),
+        // Cancelled before the route reported it done: not billed, not counted.
+        imageRow({ env: "production", status: "cancelled", completedAt: null, runState: "running" }),
+      ],
+    )
+    await reconcileRouteAccount(NOW)
+    await reconcileRouteAccount(NEXT)
+    expect(day("2026-11-24")).toMatchObject({ imageUsd: 2, imageJobs: 1, imageLossUsd: 2, imageLossJobs: 1, byEnv: { production: 4 }, unrecordedUsd: 0, overRecordedUsd: 0 })
+    expect(alertsOf("account-")).toEqual([])
+  })
+
+  it("an image whose decision names no environment counts under \"unknown\": in every environment's sum, never one environment's", async () => {
+    daily = { "2026-11-24": 4 }
+    seed([task("production", { billed_usd: 2 })], [imageRow({ billedUsd: 2 })])
+    await reconcileRouteAccount(NOW)
+    await reconcileRouteAccount(NEXT)
+    expect(day("2026-11-24")).toMatchObject({ imageUsd: 2, byEnv: { production: 2, unknown: 2 }, unrecordedUsd: 0 })
+    expect(alertsOf("account-")).toEqual([])
+  })
+
+  it("spend no image or bill explains is still unrecorded, and its alert names the routed images it counted", async () => {
+    daily = { "2026-11-24": 8 }
+    seed([task("production", { billed_usd: 2 })], [imageRow({ env: "production", billedUsd: 3 })])
+    await reconcileRouteAccount(NOW)
+    await reconcileRouteAccount(NEXT)
+    expect(day("2026-11-24")).toMatchObject({ imageUsd: 3, imageJobs: 1, unrecordedUsd: 3 })
+    expect(alertsOf("account-unrecorded:2026-11-24")).toHaveLength(1)
+    expect(alertsOf("account-unrecorded:2026-11-24")[0]!.message).toContain("3.00 USD billed on 1 routed image job(s)")
   })
 
   it("a late bill that explains the difference before the next pass raises nothing", async () => {

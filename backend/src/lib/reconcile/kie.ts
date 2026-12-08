@@ -27,12 +27,14 @@ import {
   isUpstreamKieFailure,
   type KieResultJson,
 } from "../../providers/kie/client.js"
+import { reportPlatformRunFailure, taskFailureStageOf } from "../platform-run-watch.js"
+import { runFailureClassOf } from "../run-failure-class.js"
 import { pollKling3TaskRecord } from "../../providers/kie/kling3-client.js"
 import { pollKontextTask } from "../../providers/kie/kontext-client.js"
 import { pollLumaTask } from "../../providers/kie/luma-client.js"
 import { pollRunwayTask, pollAlephTask } from "../../providers/kie/runway-client.js"
-import { pollSunoTask, type SunoTaskResult } from "../../providers/kie/suno-client.js"
-import { SUNO_SPEECH_PROVIDER_COST_USD, pollSunoMarketTracks } from "../../providers/kie/suno-market.js"
+import { pollSunoTask, storedSunoTrack, type SunoTaskResult } from "../../providers/kie/suno-client.js"
+import { SUNO_MASHUP_PROVIDER_COST_USD, SUNO_SPEECH_PROVIDER_COST_USD, pollSunoMarketTracks } from "../../providers/kie/suno-market.js"
 import { SUNO_TRACK_KIND_FIELD, SUNO_TRACK_KIND_SPEECH } from "../suno-id-source.js"
 import {
   finalizeJobWithMedia,
@@ -300,6 +302,12 @@ async function singlePoll(row: KieJobRow, pollAttempts = 1): Promise<{
   }
 }
 
+/** The flat provider charge of a recovered market Suno task, or null for one priced otherwise. */
+function sunoRecoveredFlatCostUsd(jobType: string | null, market: boolean, speech: boolean): number | null {
+  if (speech) return SUNO_SPEECH_PROVIDER_COST_USD
+  return market && jobType === "suno-mashup" ? SUNO_MASHUP_PROVIDER_COST_USD : null
+}
+
 /**
  * Suno-specific reconcile: poll the music task, upload all tracks to R2 under
  * variant-suffixed keys, then call finalize with `mediaUrl` = primary track
@@ -382,8 +390,8 @@ async function reconcileKieSunoJob(row: KieJobRow, opts?: ReconcileOpts): Promis
       // instance's own key. "suno" named the model vendor and split Suno
       // attribution three ways ("kie"/"nodaro"/"suno") depending on which
       // machinery completed the job (#753 review).
-      // A speech request has one flat provider charge, the one its worker records; a song's is not read here.
-      result: { url: r2Urls[0]!, cost: speech ? SUNO_SPEECH_PROVIDER_COST_USD : null, providerUsed: "kie" },
+      // A speech request and a market mashup each have one flat provider charge, the one their worker records; a song's is not read here.
+      result: { url: r2Urls[0]!, cost: sunoRecoveredFlatCostUsd(row.job_type, market, speech), providerUsed: "kie" },
       mediaUrl: r2Urls[0]!,
       extraOutputData: {
         ...(r2Urls.length > 1 ? { audioUrls: r2Urls } : {}),
@@ -392,13 +400,7 @@ async function reconcileKieSunoJob(row: KieJobRow, opts?: ReconcileOpts): Promis
         sunoDuration: primary.duration,
         sunoImageUrl: primary.imageUrl,
         sunoTaskId: result.taskId,
-        sunoTracks: validTracks.map((t, i) => ({
-          id: t.id,
-          title: t.title,
-          duration: t.duration,
-          imageUrl: t.imageUrl,
-          audioUrl: r2Urls[i]!,
-        })),
+        sunoTracks: validTracks.map((t, i) => storedSunoTrack(t, r2Urls[i]!)),
         trackCount: validTracks.length,
         // The run facts the worker saves beside a market task's tracks: a
         // music job on this lane is a cover that ran by id; any other job's
@@ -479,11 +481,23 @@ async function failOrBumpPolled(row: KieJobRow, err: unknown, opts?: ReconcileOp
     if (resubmit.outcome === "resent") {
       return reconcileKieJob({ ...row, provider_task_id: resubmit.taskId, reconcile_attempts: 0 }, opts)
     }
-    await markFailed(row.id, msg, providerDetailOf(err), refusalHintOf(err, row))
+    const flipped = await markFailed(row.id, msg, providerDetailOf(err), refusalHintOf(err, row))
     await refundReservedCreditsForJob(row.id)
+    // A watched default run whose task the provider failed for a reason of its
+    // own: told to the route service after the write (lib/platform-run-watch.ts).
+    // Only the write that flipped the row tells; the record is in the row read.
+    if (flipped) {
+      await reportPlatformRunFailure({
+        jobId: row.id,
+        inputData: row.input_data ?? null,
+        failureClass: runFailureClassOf(err),
+        stage: taskFailureStageOf(err),
+      })
+    }
   } else {
-    // still pending / transient / unsupported kind — try again next tick
-    await bumpAttemptsOrExhaust(row.id, err)
+    // still pending / transient / unsupported kind — try again next tick; a
+    // task still unfinished at the give-up is reported as one past its limit.
+    await bumpAttemptsOrExhaust(row.id, err, { taskUnfinished: true })
   }
 }
 

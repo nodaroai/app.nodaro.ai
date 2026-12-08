@@ -393,6 +393,16 @@ describe("other accounts the policy says to lock", () => {
     ]
   })
 
+  it("one whose customer no row maps has the pages it opened closed, and Stripe is not asked whose the customer is first", async () => {
+    mocks.customers = { cus_buyer: BUYER }
+    stripeState.openSessions = ["cs_others", "cs_someone_elses"]
+    stripeState.sessionBuyers = { cs_others: OTHER, cs_someone_elses: BUYER }
+    await record(failed("fp_x", { failureCode: "test_others", hoursAgo: 1 }))
+    expect(locks().map((l) => l.user_id)).toEqual([OTHER])
+    expect(stripeState.expired).toEqual(["cs_others"])
+    expect(stripeState.calls).not.toContain("customers.retrieve")
+  })
+
   it("are locked from their own attempt, their attempts are settled with the policy's decisions, and the founders are told", async () => {
     const event = failed("fp_x", { failureCode: "test_others", hoursAgo: 1 })
     await record(event)
@@ -828,11 +838,12 @@ describe("what is not an attempt", () => {
     expect(fake.judged).toEqual([])
   })
 
-  it("a customer no account is known for", async () => {
+  it("a customer no account is known for, which is said in the log", async () => {
     mocks.customers = {}
     await record(failed("fp_a", { declineCode: "test_lock" }))
     expect(checks()).toHaveLength(0)
     expect(fake.judged).toEqual([])
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining("on customer cus_buyer names no account; it was not checked"))
   })
 
   it("any other Stripe event", async () => {
@@ -852,6 +863,53 @@ describe("a payment for an organization", () => {
     expect(checks()[0]).toMatchObject({ user_id: BUYER, outcome: "locked", stripe_customer_id: "cus_buyer" })
     expect(locks()[0]).toMatchObject({ user_id: BUYER })
     expect(stripeState.expired).toEqual(["cs_mine"])
+  })
+})
+
+// Two Checkouts opened at once used to leave an account's second customer with
+// no row, and the attempts made on it went unchecked: the server names the
+// account on every customer it makes, and that name is read when no row is.
+describe("a payment on a customer no row maps", () => {
+  beforeEach(() => {
+    mocks.customers = {}
+    stripeState.customerMetadata = { cus_buyer: { userId: BUYER } }
+    db.tables.profiles = [{ id: BUYER, created_at: hoursAgo(1) }]
+  })
+
+  it("counts for the account the server named on the customer, and closes every page on it", async () => {
+    stripeState.openSessions = ["cs_1", "cs_2"]
+    await record(failed("fp_a", { declineCode: "test_lock" }))
+    expect(checks()[0]).toMatchObject({ user_id: BUYER, outcome: "locked", stripe_customer_id: "cus_buyer" })
+    expect(locks()[0]).toMatchObject({ user_id: BUYER })
+    expect(stripeState.expired).toEqual(["cs_1", "cs_2"])
+  })
+
+  it("one that went through is on the account's record", async () => {
+    await record(paid("fp_a"))
+    expect(checks()[0]).toMatchObject({ user_id: BUYER, outcome: "paid", succeeded: true, stripe_customer_id: "cus_buyer" })
+    expect(fake.judged.map((ctx) => ctx.userId)).toContain(BUYER)
+  })
+
+  it("names nobody when the account named is gone", async () => {
+    db.tables.profiles = []
+    await record(failed("fp_a", { declineCode: "test_lock" }))
+    expect(checks()).toHaveLength(0)
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining("names no account"))
+  })
+
+  it("is asked for again when Stripe cannot say whose the customer is, even asked twice", async () => {
+    stripeState.failCustomerReads = 2
+    const event = failed("fp_a", { declineCode: "test_lock" })
+    expect((await record(event)).retry).toBe(true)
+    expect(checks()).toHaveLength(0)
+    expect((await record(event)).retry).toBe(false)
+    expect(checks()[0]).toMatchObject({ user_id: BUYER, outcome: "locked" })
+  })
+
+  it("an organization's customer, which names its organization and the member who made it, is not taken for that member's", async () => {
+    stripeState.customerMetadata = { cus_buyer: { orgId: "org-1", createdByUserId: BUYER } }
+    await record(failed("fp_a", { declineCode: "test_lock" }))
+    expect(checks()).toHaveLength(0)
   })
 })
 

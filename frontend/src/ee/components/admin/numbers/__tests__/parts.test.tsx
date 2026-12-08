@@ -225,6 +225,25 @@ describe("how it reads", () => {
     expect(screen.getByText("After fees")).toBeInTheDocument()
   })
 
+  it("a column whose heading is hidden still names its cells for a screen reader, and shows no words", () => {
+    render(
+      <Table label="Numbers" head={[{ key: "a", label: "Net" }, { key: "act", label: "Action", hidden: true, end: true }]}>
+        <tr>
+          <td>1</td>
+          <td>
+            <button type="button">Open</button>
+          </td>
+        </tr>
+      </Table>,
+    )
+    expect(screen.getByRole("columnheader", { name: "Action" })).toContainElement(screen.getByText("Action"))
+    expect(screen.getByText("Action")).toHaveClass("sr-only")
+    // A heading that is shown is not wrapped away.
+    expect(screen.getByText("Net")).not.toHaveClass("sr-only")
+    // The hidden words are placed by the table's box, never by the page.
+    expect(screen.getByRole("table", { name: "Numbers" }).parentElement).toHaveClass("relative")
+  })
+
   it("a line that is copied says so, and says so when it could not be", async () => {
     const write = vi.fn(async () => undefined)
     vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { clipboard: { writeText: write } }))

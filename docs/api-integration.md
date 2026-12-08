@@ -2331,6 +2331,17 @@ job payload that carries `error_message`: `GET /v1/jobs`, `GET /v1/jobs/:id`,
 `GET /v1/jobs/:id/status`, `GET /v1/jobs/status`, and
 `POST /v1/jobs/batch-status`.
 
+(Cloud edition only.) A video job can also fail after it was accepted, before
+anything was generated, with the message *This model can't run right now. Your
+credits have been returned. Try again later, or try another model.* The model
+had no way to run this request at that moment. Nothing was generated or
+charged, and the hold is returned in full. A segment of a multi-segment run
+(Generate Video Pro) can fail the same way, and is not generated or charged
+either. Re-run it later, or pick another model. A deployment can also have the
+same happen when the only way left to run the request would cost more than the
+price it was charged at (`DEFAULT_SEND_COST_CHECK` in
+[deployment](./deployment.md)).
+
 #### The provider's own words (`error_detail`)
 
 For a failed ffmpeg render, `error_detail` can include the exit code or signal
@@ -2399,6 +2410,17 @@ server-only and no job read ever returns them; and cancelling a job
 (`POST /v1/jobs/:id/cancel`) also cancels its still-running child jobs — a
 finished child is left as it is, and one already at the provider finishes, as
 any in-flight job does.
+
+**A job already sent to its model is never refunded on a cancel.** Once a
+job's call has gone out to its provider (a provider task exists, a video's
+send has started, or a synchronous call is under way), the provider bills that
+call whatever we do, so no cancel takes it back:
+`POST /v1/jobs/:id/cancel` answers `{ success: true, cancelled: 0, inFlight: true }`,
+and cancel-all (`POST /v1/jobs/cancel-all`), a workflow cancel
+(`POST /v1/workflow-executions/:id/cancel`, in every mode), the canvas Stop,
+an app run's cancel and a node's timeout leave it running. It finishes into My
+Library and is charged; if it then fails, it is refunded, as every failure is.
+A job cancelled before its call goes out is refunded.
 
 Cancelling a running **metered LLM job** (an LLM call priced per model — see
 [the model catalog](#model-catalog)) depends on whether its call has started:
@@ -2549,7 +2571,7 @@ or loading an arbitrary whole-dollar amount ($5–$1,000) from the Billing
 page; larger loads earn a better per-credit rate — activates the
 pay-as-you-go tier: balance responses report
 `effectiveTier: "payg"`, all models are unlocked, outputs are not
-watermarked, and there is no daily spending cap. Credits are valid for 12 months from purchase.
+watermarked, and there is no daily spending cap. Credits are valid for 90 days from purchase.
 Pay-as-you-go credits are redeemable through the developer surfaces —
 API, SDK, CLI, and MCP; using the web studio requires an active
 subscription. Subscriptions remain available and always include a lower
@@ -3150,7 +3172,7 @@ naming none lands on. Their capability sheets say so, with these fields
 
 | Field | Type | Meaning |
 |---|---|---|
-| `defaultResolution` | string | The size a request that names no `resolution` lands on, spelled as in `resolutions`, where the model declares one: `1K` on FLUX 3 Klein (`flux-3-klein`, `flux-3-klein-i2i`), `2K` on Seedream 5.5 and MiniMax H3 Image (and their `-i2i` edit models), `720p` on PixVerse V6 Max. Read it instead of assuming the first entry of `resolutions` is the default. |
+| `defaultResolution` | string | The size a request that names no `resolution` lands on, spelled as in `resolutions`, where the model declares one: `1K` on FLUX 3 Klein (`flux-3-klein`, `flux-3-klein-i2i`), on Nano Banana 2 and 2.1 (`nano-banana-2`, `nano-banana-2-1`) and on GPT Image 2 and 2.5 (`gpt-image-2`, `gpt-image-2-5-flare`, `gpt-image-2-5-sunburst`, and their `-i2i` edit models), `2K` on Seedream 5.5 and MiniMax H3 Image (and their `-i2i` edit models), `720p` on PixVerse V6 Max. Read it instead of assuming the first entry of `resolutions` is the default. |
 | `resolutionsByAspectRatio` | `{ [ratio]: string[] }` | The aspect ratios at which the model renders fewer sizes than `resolutions`, each with the sizes it renders there, spelled as in `resolutions`. A ratio not listed renders every entry of `resolutions`. A request for a size its ratio does not render runs, and is charged, at the largest size the ratio renders at or below it, and the response's `adjustments` say so ([4d](#4d-parameter-corrections-adjustments)). |
 | `transparentResolution` | string | The one size a transparent background (`background: "transparent"`) renders at. A transparent request at another size runs, and is charged, at this one, reported in `adjustments`. |
 | `backgroundOnlyAtTransparentResolution` | `true` | The model takes a background setting only at `transparentResolution`: at any other size none is sent, so `opaque` there renders as `auto` (reported in `adjustments`). |
@@ -3522,8 +3544,13 @@ so a value the model doesn't support is ignored, never a 400:
   unsupported value renders and bills at **720p**. `aspectRatio` defaults to
   `"adaptive"` and the model's own set is `adaptive` / `16:9` / `4:3` / `1:1` /
   `3:4` / `9:16` (no `21:9`). Prime is the faster, pricier SKU on an identical
-  schema. Reference-video runs bill output seconds only — there is no
-  input-duration surcharge on Wan 3.0.
+  schema. A run with reference videos is billed the price of
+  `ceil(output seconds + total reference-video seconds)` seconds (at most
+  30) at the run's resolution. Each reference video must be 1–15 s,
+  15 s together, and reference + output seconds ≤ 30 s, else the request
+  is refused with `400 video_too_long` before anything is charged. Up to
+  5 reference videos are sent; a sixth or later one is left out, and is
+  neither measured nor charged.
 - **`vidu-q4`** (Vidu Q4) has **no text-to-video mode**: it needs an
   `imageUrl` (start frame) or at least one `referenceImageUrls` entry, and
   `POST /v1/text-to-video` answers `image_required`. One id serves two
@@ -5340,7 +5367,16 @@ check. Credits, not currency, are the billing unit the API exposes.
 All three routes use the same bearer-token auth as every other endpoint
 (`ndr_…` / `ndr_app_…` / Supabase JWT).
 
-Top-up credits are **valid for 12 months** from purchase. Subscription
+Top-up credits are **valid for 90 days** from purchase; credits bought
+before this rule keep the 12 months they were sold with. Credits an admin
+grants are top-up credits too, valid for 90 days from the day they are
+added. Credits refunded for a failed result go back to the balance as if
+they had never been spent: a refund is not a new grant and starts no new
+90 days. Credits earned from your published MiniApps are added to the
+top-up balance with no expiry date: they never expire. Spending from the
+top-up balance is counted against the credits that expire soonest, so
+credits about to expire are used before later ones, and earned credits
+last. Subscription
 credits reset to the plan's monthly allocation **every month — on a yearly
 plan too** — and unused subscription credits do not roll over into the next
 month. If a renewal payment fails, the subscription credits left for that period are put on hold; they come back when the renewal is paid. Spending draws
@@ -5351,8 +5387,8 @@ account moves to the free tier with **0** subscription credits, and it keeps
 its top-up credits. Ending a plan adds no free credits — but an account that
 never claimed its one-time free grant can still claim it afterwards. Free
 credits still unspent when the account subscribed are not lost: subscribing
-moves them into its top-up credits, where they stay valid for 12 months like
-any top-up.
+moves them into its top-up credits, valid for 90 days from the day they
+move, like any top-up.
 
 The plans on sale and their prices are public — see
 [§12c](#12c-plans-and-prices-cloud-edition), which also covers
@@ -5459,7 +5495,8 @@ Gemini, Claude and Copilot. A visitor who came from one of the Nodaro sites
 (the site, the app, the tools) is no new arrival; any other address under
 nodaro.ai counts as a referral. Sent with a signed-in browser session, the visit
 is filed under the account; sent with any other credential (an app's token, a
-personal API token), it is kept as a guest's.
+personal API token), it is kept as a guest's. A batch whose `User-Agent` is a
+crawler's, a script's or an automated browser's is answered `204` and dropped.
 
 A batch with no pages and an `activeAt` (the time of the last real interaction, in milliseconds) is a heartbeat: the visit lasts until that time, so a visit spent on one page (the editor) is measured by use, not by page changes. The shared header sends one at most every 5 minutes, only while its tab is visible and was used since the last one, and one more when the tab is hidden or closed. A heartbeat never starts a visit and counts no page; a batch with neither pages nor `activeAt` is dropped.
 
@@ -5473,7 +5510,7 @@ first touch (its first visit's channel) and last touch (its last visit with a
 channel other than direct before its first payment) are worked out from them.
 A browser whose visits already belong to another account keeps them there.
 
-The admin panel reads the journey back through five administrator-only routes, which are not part of the public API: `GET /v1/admin/users/:id/journey` (one account's arrival, visits and steps; to an administrator's signed-in browser session only, `403 in_app_only` to a key or a token), `GET /v1/admin/journey/funnel?from&to&channel&source&campaign&landing` (the funnel of visitors who allowed tracking, by default the last 30 days, at most 366; `visitsSince` is when the first visit of a production site was recorded, `null` before any), `GET /v1/admin/journey/accounts?from&to&window&product` (the account funnel, below), `GET /v1/admin/journey/site-steps?from&to` (the visitor steps, below) and `GET /v1/admin/journey/touches?ids=…` (first and last touch for the Users table). Before the journey tables reach the database, each answers `{ "unavailable": true }`.
+The admin panel reads the journey back through six administrator-only routes, which are not part of the public API: `GET /v1/admin/users/:id/journey` (one account's arrival, visits and steps; to an administrator's signed-in browser session only, `403 in_app_only` to a key or a token), `GET /v1/admin/journey/funnel?from&to&channel&source&campaign&landing` (the funnel of visitors who allowed tracking, by default the last 30 days, at most 366; `visitsSince` is when the first visit of a production site was recorded, `null` before any), `GET /v1/admin/journey/accounts?from&to&window&product` (the account funnel, below), `GET /v1/admin/journey/chain?from&to&window&product&asOf` (the same accounts as one chain, in order, below), `GET /v1/admin/journey/site-steps?from&to` (the visitor steps, below) and `GET /v1/admin/journey/touches?ids=…` (first and last touch for the Users table). Before the journey tables reach the database, each answers `{ "unavailable": true }`.
 
 `GET /v1/admin/journey/accounts` counts every account that signed up in the range, read from the account records whether or not its visitor allowed tracking, the company's own accounts left out.
 
@@ -5495,6 +5532,22 @@ The answer:
 - `weeksMeasured`: `{ coverage, measuredFrom }` for each step, as in `steps`, but measured from the first week's Monday (00:00 in Israel) instead of `from`: the weeks start before the range, so a step first recorded between that Monday and `from` is `whole` in `steps` and `since` here.
 - `biggestDrop`: `{ from, to, lost, rate }`, the step to the next that loses the most accounts (`rate` is the share of `from` that reached `to`, 0 to 1), or `null`. Only steps whose `coverage` is `whole` are compared: one that is not is skipped, and the step after it is compared with the last one counted over the whole range.
 
+`GET /v1/admin/journey/chain` reads the same accounts as one chain. The account funnel counts each step on its own; here a step counts only the accounts that took it at or after the step before it: the free credits, then a first generation, then the pricing opened, then a live checkout, then a payment. Each is the first of its kind after the step before it, so an account that opened the pricing before it made anything and again after is counted by the second time.
+
+- `from`, `to`, `window`, `product`: as for the account funnel.
+- `asOf`: an ISO time. The accounts are read as they stood then: only the ones that had signed up by then, and only the steps that had happened by then. Left out is now. A range of last week read as of a week ago has had the same time as this week's range has had today.
+
+The answer:
+
+- `range`, `window`: as for the account funnel; `asOf`: the moment read at as an ISO time, `null` for now.
+- `steps`: `signed_up`, `credits_granted`, `first_generation`, `pricing_opened`, `checkout_started` and `paid`, in order, each `{ key, count, coverage, measuredFrom }` within `window` days of signing up. A step is counted only from when every step before it is, so its `coverage` is the least of its own and of the steps above it.
+- `ever`: the same chain at any time since sign-up (up to `asOf`).
+- `own`: each step on its own at the same moment, as the account funnel counts it, with its own `coverage`.
+- `unfinished`: the accounts whose `window` days had not all passed at that moment.
+- `biggestDrop`: as for the account funnel, between the steps of the chain.
+
+Before the function reaches the database it answers `{ "unavailable": true }`.
+
 `GET /v1/admin/journey/site-steps` counts the steps of every visitor of the production sites, whether or not they allowed tracking. It holds counts only: each browser is counted once a day per step without anything that says who it is, so every number is of visitor-days (one person on one day; a person who comes on three days counts three times).
 
 - `from`, `to`: UTC days as `YYYY-MM-DD`, both included (by default the last 30 days, today included, at most 366; anything else is `400 validation_error`).
@@ -5509,6 +5562,7 @@ The answer:
 - `signups`: `total`, every new account met at its first signed-in request; `countedVisitor`, those whose browser was counted signed out the same day; `afterBlocked`: `[{ service, count }]`, those blocked on a service that day.
 - `services`: one row per Tools service a visitor step names (a job origin such as `create-video`, or the page's id where its runs carry none), most opened first; the runs only fill in these rows and never add one: `opened`, `touched` and `blocked` (asked to sign in for any gated action) in signed-out visitor-days; `signedUpAfterBlocked`; `ranAfterSignIn`, signed-in visitor-days that ran the draft kept while they signed in; `newAccountsRan`, accounts that signed up in the range (by UTC day) and ran the service within 7 days, the company's own left out; an account younger than 7 days can still add to it. It is `null` with `newAccountsRanMissing` saying why: `"counted-under"` with `ranCountedUnder` naming the service their runs are counted under (Remake's runs are Create Video's; `ranIncludes` lists, on the other row, the services whose runs it holds too), or `"not-a-run-origin"` for a service that is not a job origin (such as `apps`, `explore` or `other`), whose runs carry no origin of its own; `flagged` when visitors were blocked and none signed up after; and `biggestDrop`, `{ from, to, lost }` between those steps, or `null`.
 - `consentRate`: the distinct visitor-days recorded for visitors who allowed tracking in the range (one visitor on one UTC day, production's sites), divided by every visitor-day, `visitors` plus `returning.visitors`. An estimate (the two are counted apart), not capped, so it can pass 1. `null` with `consentRateMissing` saying why: `"too-few"` under 50 visitor-days, `"not-read"` when the consented visitor-days could not be counted; `consentRateMissing` is `null` when there is a rate.
+- `unique`: the different people behind the visitor-days (`null` when it could not be read): `range` (`accounts`, the different accounts active in the days asked for, exact; `returning`, how many of them signed up before those days; `accountDays`), `accountsFrom` (the first UTC day an account's activity was recorded, `null` when none is) and `periods`, one entry per UTC week (from its Monday) and month the days touch, the weeks first: `{ period, start, visitors, visitorsFrom, accounts, returning }`. `visitors` is the different signed-out browsers counted in the period, `null` when none was (the count is off unless the admin setting `site_steps_unique_periods` is `true`); `visitorsFrom` is the day its first one was counted when that is after `start`. A period is given whole, also where it reaches past the days asked for.
 
 Before the counts table reaches the database the route answers `{ "unavailable": true }`.
 
@@ -5714,7 +5768,7 @@ account's runs. The shape, with placeholders for the figures:
 | `freeVideoLimits` | The free plan's video limits: what an account that never paid may generate as video ([Free credits § Video on free credits](./features/free-credits.md#video-on-free-credits)). `{ enabled, maxSeconds }`; `enabled: false` means no limits. `null` on a paid plan, since any payment lifts them. Readable signed out, so a page can lock the same options before sign-in; once signed in, `GET /v1/user/credits` says whether they apply to that account. |
 | `parallelism` | How many nodes of one workflow run at once. |
 | `storageBytes` | Storage for your media, in bytes. |
-| `topUps` | The credit packs, `{ id, credits, price }`, smallest first. Top-up credits are valid for 12 months. `price` is `null` when it cannot be stated right now. |
+| `topUps` | The credit packs, `{ id, credits, price }`, smallest first. Top-up credits are valid for 90 days. `price` is `null` when it cannot be stated right now. |
 | `topUpRange` | `{ min, max, currency }`: any whole amount in this range can be loaded as credits in the app, at the same rate as the packs. |
 | `stripePublishableKey` | The Stripe publishable key for the in-page payment form (Stripe's embedded Checkout), or `null` where the deployment has none, in which case an app sends the person to the Stripe Checkout page. |
 
@@ -5726,6 +5780,96 @@ account's runs. The shape, with placeholders for the figures:
 
 Buying stays in the app (the first-party routes in [§12](#12-credits-cloud-edition)):
 to sell a plan, send the user to the Nodaro app's pricing page.
+
+**The pricing page's data.** `GET /v1/billing/pricing-page` answers everything
+a pricing page draws, for its plans tab and its credits tab, in one call. It is
+public and answers whoever the plans list answers (the same `403
+self_serve_disabled` elsewhere), every caller the same, with
+`Cache-Control: public, max-age=60` and `Vary: Authorization, Accept-Encoding`;
+a parameter sent anyway is ignored. A client that sends `Accept-Encoding: gzip`
+gets the answer gzipped (`Content-Encoding: gzip`; it lists every model, so this
+makes it far smaller). Each network address may ask it 60 times a
+minute (`429` past it); a page asks once. Nodaro Cloud only.
+SDK: `client.billing.pricingPage()`; the
+types are `PricingPage` and its parts (`@nodaro/shared/pricing-page`, also
+exported by `@nodaro/sdk`). The Nodaro app's own pricing page shows the plans,
+prices, credits and packs of this answer, and those of the plans list until it
+arrives, when it does not arrive within 8 seconds or in this shape, or when it
+lists no plan; a plan's button buys the price id of the answer its price is
+from.
+
+Every figure is read from what charges or grants it, as above: the plans and
+packs are the ones on sale, a model's `credits` is what a run of that request
+is charged (the figure the Run button shows), and each count is the plan's
+monthly credits (or the pack's credits) divided by it, rounded down. What an
+administrator sets (Admin → Pricing page) is only which models the cards list,
+in what order and how each is worded, the models left out of the full table,
+the recommended plan, struck prices with their labels, and the fixed starting
+values. The shape, with placeholders:
+
+```text
+{
+  "contract": 1,
+  "currency": "USD",
+  "recommendedPlanId": "pro" | null,
+  "plans": [
+    { "id": "basic", "name": "Basic", "credits": <credits a month>,
+      "monthly": { "price": <amount>, "priceId": "<id>", "struck": <struck> | null } | null,
+      "yearly":  { "price": <amount a year>, "perMonth": <amount>, "priceId": "<id>",
+                   "struck": <struck> | null, "savesPerYear": <amount> | null } | null,
+      "features": { "watermark": <boolean>, "privateCreations": <boolean>, "allModels": <boolean>,
+                    "videoSecondsLimit": <seconds> | null, "parallelRuns": <n>, "storageBytes": <bytes> } },
+    …
+  ],
+  "freePlan": { "signupCredits": <credits>, "features": { … } } | null,
+  "packs": [ { "id": "topup-10", "price": <amount>, "credits": <credits>, "priceId": "<id>" | null, "struck": <struck> | null }, … ],
+  "customAmount": { "min": <amount>, "max": <amount>, "points": [ { "price": <amount>, "credits": <credits> }, … ] },
+  "cardModels": [ <model> + { "planPlace": "headline" | "shown" | "more", "packPlace": "shown" | "more" }, … ],
+  "tableModels": [ <model>, … ],
+  "startingValues": { "makes": "image" | "video" | "both", "imagesPerMonth": <n>, "videosPerMonth": <n>, "source": "usage" | "admin" },
+  "facts": { "packValidityDays": <days>, "packsNeedPlanForSiteTools": <boolean>, "failedResultRefunded": <boolean> },
+  "generatedAt": "<ISO-8601>"
+}
+
+<model> = { "priceId": "<price id>", "modelId": "<catalog id>",
+            "maker": { "id": "<maker id>", "name": "<name>" } | null, "logoUrl": "<url>" | null,
+            "kind": "video" | "image" | "voice" | "music" | "other",
+            "resultKind": "image" | "video" | "audio" | null,   (only where "kind" is "other")
+            "name": <text>, "note": <text>,
+            "setting": { "seconds": <n> | null, "resolution": "<size>" | null, "quality": "<level>" | null,
+                         "withReference": <boolean>, "withAudio": <boolean>, "isDefault": <boolean>,
+                         "from": "text" | "image" },   ("from" only where its own row says so)
+            "unit": { "kind": "result" } | { "kind": "characters" | "seconds" | "minutes", "per": <n> }
+                    | { "kind": "minutes", "per": 1, "estimate": { "from": "characters", "charactersPerMinute": 1000 } },   (voice by length)
+            "credits": <credits per unit>,
+            "perPlan": { "<plan id>": <n>, … }, "perPack": { "<pack id>": <n>, … } }
+
+<struck> = { "price": <amount>, "source": "admin" | "monthly-price", "label": <text> }
+
+<text> = { "default": "…", "byLocale": { "he": "…", … } }
+```
+
+| Field | Meaning |
+|---|---|
+| `plans` | The paid plans on sale, smallest first. `monthly` or `yearly` is `null` while that price cannot be sold: show it as unavailable, never as free. `yearly.savesPerYear` is twelve monthly payments less the yearly price (`null` when yearly billing saves nothing). |
+| `<text>` | A wording: `default` for every page language (`en`, `de`, `es`, `he`, `ja`, `ko`, `pt-BR`), and `byLocale` only for a language worded otherwise (a translation is sent only where it differs). A language's wording is `byLocale[locale] ?? default`; `pricingPageTextIn(text, locale)` (`@nodaro/shared/pricing-page`) reads it. `""` is nothing to show; a model's `name` is never empty (its own name where nobody wrote another). |
+| `struck` | A price to show struck through beside the actual one, only ever higher than it. `source: "admin"` is the price an administrator set, with its `label` (`""` where none); on yearly billing with none set, the plan's monthly price shows struck (`source: "monthly-price"`, no label). |
+| `features` | What the plan includes, each read from the rule that applies it: results carry a `watermark` (free plan only), creations can be kept private (`privateCreations`), no active model is held back from the plan (`allModels`), the longest video it allows (`videoSecondsLimit`, `null` for no limit), generations running at once (`parallelRuns`) and storage (`storageBytes`). `freePlan` carries the same, to compare with. |
+| `packs`, `customAmount` | The packs on sale, and the custom amount: any whole amount from `min` to `max` buys credits on a straight line between `points`, at the first point's rate below it and the last point's rate above it, rounded to the nearest credit — exactly what checkout grants. `pricingPageCustomCredits` (`@nodaro/shared/pricing-page`) computes it. |
+| `cardModels` | The models on the cards, in the administrator's order (a row whose model or request cannot be priced right now, or whose request the page cannot word, is left out). While nothing is saved, a default set of models is listed, each at a real price id the price list can show now. On a plan card the first four are shown, the first of them the big number (`planPlace: "headline"`), and the rest are under "more"; on a pack card the first four are shown too. |
+| `tableModels` | Every model a customer can run today at each request its catalog lists, except the models an administrator left out: no switched-off price, no retired model or old spelling of a price id, no choice the model is not offered right now, and no row that would read the same as another. Grouped by `kind`. |
+| `resultKind` | Only on a row whose `kind` is `"other"` (a tool: an upscale, a lip sync, a voice changer): what one result of it is, `"image"`, `"video"` or `"audio"`, or `null` where it is none of the three (a transcript, timings, an analysis). Absent on every other row, whose `kind` says it. A size the tool makes (an upscale to 4K) is in `setting`, as on any row. |
+| `setting`, `unit` | The request a price is for, as data to word in each language. `isDefault` marks the price of a request that names no setting. Its `credits` is what such a request is charged, which is not always the price of the model's own id: a video model's request is charged at the length and size it renders when none is named (through the API, the SDK and MCP that can be a larger size than the editor fills in, Seedance 2.5 at 720p rather than 480p: the page states the dearer), a text-to-video run of some models at a price of its own, and an image model that only edits at its run with one source image. Its `seconds`, `resolution` and `quality` say what that charge is for ("1MP" on FLUX 2, the size a request naming none renders); where the charge names nothing this page can word, they are the defaults the catalog declares for the model (`defaultDuration`, `defaultResolution` in `GET /v1/models`, e.g. "1K"), else `null`, and the request is worded as the default settings. Where a model's request that names no setting is charged differently from text and from an image, the full table lists it once for each, `from` saying which (`"text"` or `"image"`), under the id each is charged at; a card states the dearer, with no `from`. `from` is absent on every other row. `unit.kind` other than `result` is a rate: `credits` is the price of each started `per` characters, seconds or minutes, and the counts count those units. A voice model priced by length is shown per minute of voice, an estimate: its `unit` is `{ "kind": "minutes", "per": 1, "estimate": { "from": "characters", "charactersPerMinute": 1000 } }` (`PRICING_PAGE_VOICE_CHARS_PER_MINUTE`: deliberately more characters than a minute of speech usually holds, so a minute is never stated cheaper than it is), its `priceId` stays the model's rate (`<model>:per-100-chars`, or `:per-1k-chars`), and its `credits` is exactly what a request of 1,000 characters is charged: a request is charged every started 100 characters (at least 8 of them), so a minute is 10 hundreds, `<model>:per-100-chars:10u` in `GET /v1/credits/model-cost` (ElevenLabs v3: 44 credits<!-- credits: elevenlabs-v3:per-100-chars@10 --> a minute). Its counts are minutes. Word a count in the unit it is really for: voice per request as voice clips, voice by length as about that many minutes of voice, a rate in characters that is not voice as thousands of characters (`pricingPageCharacterThousands`), music as music generations — never songs, which the platform does not price. |
+| `perPlan`, `perPack` | How many the plan's monthly credits (or the pack's credits) make at `credits`, rounded down; `0` on a plan the model is held back from, and on a pack for a model held back from credits held with no plan. |
+| `startingValues` | Where "What do you make?" starts: `source: "usage"` is the median number of images and videos that customers on an active paid plan (not a trial) generated over the last 30 days, counting only finished generations they started themselves (never an upscale, a depth map or other processing, nor a step inside another run); `source: "admin"` is the administrator's fixed values, used while too few customers can say. How many customers were counted is never part of the answer. |
+| `facts` | `packValidityDays`: credits bought in a pack or as a custom amount stay valid this many days from purchase. `packsNeedPlanForSiteTools`: without a plan, credits from a pack do not run the site's tools (they run through the API, the SDK, the CLI and MCP). `failedResultRefunded`: a generation the model fails gives its credits back; a run whose result the model delivered and that failed only after it (while being stored) is charged, and so is a refusal the provider billed on a job whose product is a language model's answer. A page words it as "A generation the model could not produce gives its credits back". |
+
+| Status | `error.code` | When |
+|---|---|---|
+| `403` | `self_serve_disabled` | As for the plans list. |
+| `503` | `stripe_not_configured` | The deployment takes no card payments. |
+| `503` | `plan_prices_unavailable` | The plan prices could not be read; retry shortly. |
+| `503` | `price_list_unavailable` | The price list could not be read; retry shortly. |
 
 **The signed-in account's plan.** `GET /v1/billing/subscription` (Cloud only)
 answers a signed-in session, a personal API token without a workflow limit, or
@@ -6012,7 +6156,7 @@ Send `{}` (no draft) for the lowest price any draft can finalize for, returned w
 
 ### Seedance reference-video estimates
 
-`POST /v1/credits/seedance-ref-estimate` returns the credits a Seedance 2 or Kling 4.0 generation with reference video(s) reserves (`seedance-2`, `seedance-2-fast`, `seedance-2-mini`, `seedance-2-5`, `kling-4`, `kling-4-flash`) — Generate Video with reference videos wired, or Video to Video's Seedance 2.5 Edit lane, whose source clip is reference video 1. Such a run is billed for the reference clips' seconds plus the output seconds (on `kling-4` and `kling-4-flash`, the output plus the longer of the output and the clips), so the price depends on the clips' real lengths: the server measures them and prices them exactly as the run's reservation does. It also prices `magi-2` with reference video(s), though a MAGI-2 run is priced per second of output video on either route and its reference videos do not change the price: the answer is the price of its output length. It reads prices without creating a job or reserving credits. Cloud only; requires authentication; rate-limited to 60 requests a minute.
+`POST /v1/credits/seedance-ref-estimate` returns the credits a Seedance 2, Kling 4.0 or Wan 3.0 generation with reference video(s) reserves (`seedance-2`, `seedance-2-fast`, `seedance-2-mini`, `seedance-2-5`, `kling-4`, `kling-4-flash`, `wan-3`, `wan-3-prime`) — Generate Video with reference videos wired, or Video to Video's Seedance 2.5 Edit lane, whose source clip is reference video 1. Such a run is billed for the reference clips' seconds plus the output seconds (on `kling-4` and `kling-4-flash`, the output plus the longer of the output and the clips; on `wan-3` and `wan-3-prime`, the ladder row of the output plus the clips rounded up to a whole second, at most 30), so the price depends on the clips' real lengths: the server measures them and prices them exactly as the run's reservation does. It also prices `magi-2` with reference video(s), though a MAGI-2 run is priced per second of output video on either route and its reference videos do not change the price: the answer is the price of its output length. It reads prices without creating a job or reserving credits. Cloud only; requires authentication; rate-limited to 60 requests a minute.
 
 ```json
 {"provider":"seedance-2-5","resolution":"720p","duration":8,"referenceVideoUrls":["https://…/clip.mp4"]}
@@ -9744,6 +9888,268 @@ the rate-limit envelope (too many requests this minute; retry after
 | 500 | `version_unreadable` | A version's stored content is missing or does not match what was cut, or rebuilding it passed the time or memory limit. A version stored against an unreadable version is unreadable too; other versions are unaffected. |
 | 503 | `not_available` | Video-editor projects are not available on this deployment. |
 
+## 18c. Editor agent sessions (Cloud edition)
+
+> **Cloud edition only.** An agent connected over MCP can work in the
+> video-editor tab a person has open: read its timeline, apply edits, undo
+> its own, add media and look at frames. On Community and Business the routes
+> are not registered (`404`). Nothing in the editor or the MCP tools uses them
+> yet; they are documented here for when that lands.
+
+A session joins one agent to one editor tab:
+
+1. The agent opens a session and gets a **link** to the editor, valid one
+   hour and usable once. The person opens it in the browser where they are
+   signed in.
+2. The editor's Edit with AI panel **pairs** with the link. Only the account
+   the session was opened for can pair (`403 wrong_account`); a link that was
+   used or has expired answers `410 link_used_or_expired`. Pairing hands the
+   panel two secrets: a **panel secret**, which every later call of that page
+   carries in the `X-Editor-Panel` header (so a second tab that knows only the
+   session id cannot join: `403 not_this_panel`), and a **rejoin token**,
+   which the tab keeps for itself.
+3. The panel holds an event stream the agent's commands come down, answers
+   the stream's pings with heartbeats (below), and posts each answer back. A
+   call of the agent waits at most 45 seconds for the tab.
+
+**Command budgets.** Each kind of command has a wait on the server, counted
+from the moment the agent's call starts: `timeline` 15 s, `apply` 30 s,
+`undo` 15 s, `add_media` 25 s, `frames` 40 s. The tab is given 5 seconds less
+(`timeline` 10 s, `apply` 25 s, `undo` 10 s, `add_media` 20 s, `frames` 35 s),
+so it gives up before the server does. Each `editor_command` carries in
+`budgetMs` what is left of the tab's budget as the stream hands it on; the
+server does not hand on a command whose budget has already run out. The panel
+counts `budgetMs` from the moment it reads the command, must not start a
+command whose budget has run out, and must not commit an edit after it. Even
+so, the agent treats an edit that timed out as one that may have been made
+(below).
+
+**Staying connected: pings and heartbeats.** The tab counts as connected
+while its stream is live. The server pings the stream as soon as it opens and
+every 10 seconds after (`editor_ping { streamId, seq }`, `seq` counting from
+1); a stream is named live when it opens and, for 30 seconds, by each
+heartbeat that names it. The panel:
+
+- answers each ping (and each command) with
+  `POST /v1/editor-agent/sessions/:sid/heartbeat { projectId, streamId }`,
+  sent from the callback that reads the stream (a browser slows a background
+  tab's timers, but keeps reading a stream it holds), with one heartbeat in
+  flight at a time and at most one every 8 seconds;
+- keeps a 10-second timer of its own as a backstop;
+- aborts and reopens the stream when no ping has come for 45 seconds (a
+  background tab's reads of the stream can arrive up to half a minute late).
+
+A heartbeat names a stream live again only while that stream is still the
+session's newest: one from a stream that has closed, or been replaced, keeps
+the session but names nothing live.
+
+**A reloaded tab rejoins its session.** The reloaded page has lost its panel
+secret; it sends the rejoin token to `POST /v1/editor-agent/sessions/:sid/rejoin`
+and gets a new panel secret and a new rejoin token. The old ones stop working
+(a second tab holding the same token is refused `403 rejoin_refused`), and any
+stream the old page still held closes. Another account is answered as for a
+session that does not exist (`404 session_not_found`), whatever token it
+sends. A tab may rejoin within **3 minutes** of
+its last heartbeat; after that the session has ended (`tab_closed`). While the
+tab is away, an agent's call is refused at once with `409 tab_not_connected`,
+which says when the session ends unless the tab comes back. Store only the
+newest rejoin token, and keep it to the one tab (a page's session storage).
+
+A session lasts at most 24 hours. It ends when the person presses Disconnect
+or opens another project in the tab, when the agent closes it, when its link
+expires unused, or when the tab has been gone for 3 minutes (closed, or not
+back after a reload). An ended session is kept an hour so the agent can read
+why it ended, and can no longer be rejoined. Sessions live only in Redis (one
+instance, not a cluster: a session's steps change several of its keys in one
+script): if the store cannot be reached, every route refuses
+(`503 store_unavailable`) rather than going on without it. Ending a session never gives up the tab's
+edit claim on its project.
+
+The link points at the tools site's video editor. A deployment whose app is
+not on an `app.` host names that site in `TOOLS_SITE_URL` (see
+[Deployment](deployment.md)); without one, opening a session answers
+`503 not_available`.
+
+### The editor tab's routes
+
+Only the person's own signed-in session may call these: an API token, an
+OAuth app token or the internal lane is refused `403 forbidden`. Every route
+after pairing but rejoin needs the `X-Editor-Panel` header, and another
+account's session reads as `404 session_not_found`.
+
+| Method | Path | Body | Answer |
+|---|---|---|---|
+| `POST` | `/v1/editor-agent/pair` | `{ token, projectId: string \| null, editorReady: boolean }` | `{ sessionId, panelSecret, rejoinToken, clientName, agentName, grant: "read" \| "edit", expiresAt }` |
+| `POST` | `/v1/editor-agent/sessions/:sid/rejoin` | `{ rejoinToken, projectId: string \| null, editorReady: boolean }` (no `X-Editor-Panel`) | The same as pairing, with a new `panelSecret` and `rejoinToken`; or `403 rejoin_refused`, `404 session_not_found` (also another account's session), `409 project_mismatch` (no project open yet: rejoin once it is), `410 session_ended` with `{ reason, by }` |
+| `GET` | `/v1/editor-agent/sessions/:sid/stream` | — | Server-sent events, sent with `Cache-Control: no-store`: `editor_ping { streamId, seq }`, `editor_command { commandId, kind, args, budgetMs, streamId }` and `editor_session_ended { reason, by: "person" \| "agent" \| "system" }` |
+| `POST` | `/v1/editor-agent/sessions/:sid/heartbeat` | `{ projectId: string \| null, streamId?: string }` (`streamId`: the stream the pings name) | `{ state: "connected" \| "tab_away" }`, or `410 session_ended` with `{ reason, by }` |
+| `POST` | `/v1/editor-agent/sessions/:sid/replies` | `{ commandId, ok, result?, error?: { code, message, details? }, images?: { frames: string[], sheet?: string } }` (at most 4 MB) | `204`; `410 late_answer` when nobody waits for the answer any more; `413 answer_too_large` when the answer is over 2 MB (the agent is told the same) |
+| `POST` | `/v1/editor-agent/sessions/:sid/media` | `{ requestId, items: [{ assetId, ref, state, mediaId?, reason? }] }` | `204`, or `404 unknown_request` |
+| `POST` | `/v1/editor-agent/sessions/:sid/end` | `{ reason: "disconnect" \| "project_changed" }` | `204` (also for a session that already ended) |
+
+Only the newest stream of a session receives commands: when the panel opens
+a new one (after a network drop, say), the older stream closes. A tab whose
+open project changes from the one it paired with ends the session
+(`project_changed`, also when a rejoin names another project); a tab that had
+none open takes the first one it opens. A page never ends the session as it
+unloads: it cannot tell a reload from a close, and a closed tab ends by
+itself after 3 minutes.
+
+**Frames.** A `frames` command's answer carries exactly the frames asked
+for: one base64 JPEG per second asked, in order, and a contact sheet only when
+one was asked (`args.sheet`). Each is at most 512 KiB, at most 1280 pixels
+wide and 2048 tall, and must decode as a JPEG. The server stores a copy it
+encoded again itself (nothing but the picture is kept), at the best quality
+that keeps it within 512 KiB (a picture that does not fit even at the lowest
+is refused), asks the deployment's upload policy about that copy, and stores
+it for a day under `editor-frames-tmp/` (served with
+`Cache-Control: private, no-store`), then removes it; frames never count
+against the person's storage. An answer with more or fewer frames, a missing
+sheet or one not asked for, or frames the server cannot take answers
+`422 frames_refused` (`403 upload_blocked` when the policy refuses them), and
+the agent is told the same. The server writes `urls`, `sheetUrl`, `expiresAt`
+and `image` into the agent's answer itself: the same keys in the tab's own
+`result` are dropped.
+
+Limits: pairing 20 a minute per person; rejoining 20 a minute per session;
+heartbeats 30 a minute per session; answers 600 a minute per person. A limit
+per session counts each account apart, so another account's requests never use
+up the person's.
+
+### The agent's routes
+
+`/v1/editor-agent/internal/sessions/*` serve the MCP server's editor tools
+and answer only its own internal calls: any other caller gets `404`. The MCP
+tools are the way to use them, from an MCP client connected through an OAuth
+app (Nodaro's sign-in for apps). Every call is checked:
+
+- **The credential.** Only an MCP connection made with an OAuth app's token
+  may use them. A client connected with an API key is refused
+  `403 personal_key_refused`; one connected with a person's own sign-in token
+  is answered `404`, as any other caller.
+- **The grant.** The connection's grant must hold `editor:read`, else
+  `403 editor_not_granted`. A session is opened for editing only when the
+  grant also holds `editor:write`: asked for `grant: "edit"` without it, the
+  session is opened `read`, and the answer's `grant` says so. Every edit
+  (`apply`, `undo`, `add_media`) asks again: without `editor:write` it is
+  refused `403 editor_not_granted`, and in a session opened `read` it is
+  refused `403 read_only_session`. The two scopes are offered to OAuth apps
+  together with the editor tools.
+- **The app.** A session belongs to the account and to the OAuth app that
+  opened it: to another app's connection it reads as
+  `404 session_not_found`.
+
+| Method | Path | Body | Answer |
+|---|---|---|---|
+| `POST` | `/v1/editor-agent/internal/sessions` | `{ projectId?, clientName, agentName?, grant: "read" \| "edit" }` | `{ sessionId, link, expiresAt, sessionExpiresAt, projectId, grant }` |
+| `GET` | `/v1/editor-agent/internal/sessions/:sid` | — | The session: `{ sessionId, state: "waiting_for_tab" \| "connected" \| "tab_away" \| "ended", clientName, agentName, grant, projectId, editorReady, lastSeenAt, linkExpiresAt?, rejoinableUntil?, endedReason?, endedBy?, expiresAt, mediaAdds }` (`rejoinableUntil` while the tab is away: when the session ends unless it comes back) |
+| `POST` | `/v1/editor-agent/internal/sessions/:sid/close` | — | `{ closed: true, alreadyEnded }` |
+| `POST` | `/v1/editor-agent/internal/sessions/:sid/commands` | `{ kind, args }` | `{ result, batchId?, requestId? }` |
+
+Command kinds: `timeline { withOperations }`, `apply { label, agent, ops,
+expectRevision? }` (the server adds the `batchId` the edit is undone and
+found by, and answers it), `undo { batchId, agent? }` (`batchId` is required:
+the `batchId` the `apply` answered; the tab undoes that batch only while it is
+the newest change, refusing `409 not_newest` otherwise, and answers
+`409 batch_not_found` when the batch is no longer in the editor's history,
+which means it was undone already), `add_media { items: [{ assetId, url, name,
+mime }], place?, label, agent }` (the server adds the `requestId` the tab
+reports the import on; each `url` is an `https` file of the deployment's own
+storage), and `frames { seconds, width: 320 | 480 | 640, sheet }` (at most
+12 times; the answer adds `urls`, `sheetUrl`, `expiresAt` and the sheet, or
+the single frame, as `image: { mimeType, data }`). `agent` is a short id
+(lowercase letters, digits and dashes) and defaults to `agent`. A `label` is
+shown to the person: printable characters only, refused otherwise. The
+`clientName` and `agentName` a session is opened with are shown too: they are
+cleaned instead (each run of characters that are not printable becomes a
+space, and the name is cut to 100 and 60 characters), and refused only when
+nothing printable is left. Times are milliseconds since the epoch.
+
+Each item of a media request reads `requested` until the tab reports on it
+(`fetching`, `importing`, `added`, `placed` or `failed`); a request never
+sent (no tab connected) reads `failed`. A session lists its newest 20 media
+requests in `mediaAdds`.
+
+**Frames budget.** An account may store 240 frame images a clock hour (a
+contact sheet counts as one), so at most 120 MiB of stored frames an hour;
+across the turn of an hour a burst can take up to twice that. A frames
+command's images are reserved before the tab is asked; only the images that
+were stored stay counted. The rest is given back: all of them when the
+command was never sent (`409 tab_not_connected`, `503 store_unavailable`),
+when the tab answered an error, when the answer was refused
+(`422 frames_refused`, `403 upload_blocked`) or not stored
+(`503 frames_not_stored`, which keeps only what reached storage), and when
+the call gave up before any answer was taken. Past the budget:
+`429 frames_budget_exhausted`, with `details.retryAt` (the next hour). Frames
+commands are also held to 10 a minute per account
+(`429 frames_rate_limited`).
+
+**When the outcome is not known.** A command the tab may have run without the
+agent hearing back (`504 tab_not_responding`, `502 outcome_unknown`, or a
+`413 answer_too_large` for an edit) carries `details.kind` and the ids it was
+sent with: `batchId` for `apply` and `undo`, `requestId` for `add_media`,
+`agent`. Its `recovery` says what to look at before sending it again:
+
+- `apply`: look for its batch in the timeline's recent batches, and send the
+  edit again only if it is not there, with `expectRevision` set to the
+  revision that read returned, so it cannot land twice;
+- `undo`: look for the batch it named; if it is gone, the undo went through,
+  and undo is sent again (with the same `batchId`) only if it is still there;
+- `add_media`: look at the request in `mediaAdds`; once any item reads
+  anything but `requested`, the tab took it. A request no longer listed there
+  (a session keeps its newest 20) is not known any more: do not send it again;
+  read the timeline and add the files again only if they are not in it.
+
+When the server could not hand an edit to the tab (its store failed while
+sending it), the call still waits out the command's budget: the tab may have
+received it all the same, and its answer, if it comes, is the outcome. Only
+then is it `502 outcome_unknown`. Answers over 64 KB pass from the tab's
+server to the agent's through a key kept a short while; an answer over 2 MB is
+not passed on.
+
+### Errors
+
+Every refusal is `{ error: { code, message, recovery, details? } }`:
+`recovery` says what to do next.
+
+| Status | Code | Meaning |
+|---|---|---|
+| 400 | `validation_error` | A body that does not fit the route. |
+| 403 | `forbidden` | Not the person's own signed-in session (the tab's routes). |
+| 403 | `wrong_account` | The link was made for another account. |
+| 403 | `not_this_panel` | The `X-Editor-Panel` secret is missing or wrong. |
+| 403 | `rejoin_refused` | The rejoin token is not the session's newest: another tab rejoined it. |
+| 403 | `read_only_session` | An edit in a session opened without edit permission. |
+| 403 | `upload_blocked` | The deployment's upload policy refused the frames. |
+| 403 | `personal_key_refused` | The MCP client is connected with an API key: connect it with Nodaro's sign-in (OAuth). |
+| 403 | `editor_not_granted` | The MCP connection's grant does not hold the editor (`details.scope`: `editor:read`), or editing (`editor:write`) for an edit. Reconnect the client and allow it. |
+| 404 | `session_not_found` | No such session of the caller's. |
+| 404 | `project_not_found` | No such project of the caller's. |
+| 404 | `unknown_request` | A media report for a request the server did not make. |
+| 404 | `asset_not_found` | The editor could not find a file it was asked to add. |
+| 409 | `not_paired_yet` | No tab has opened the link yet. |
+| 409 | `project_mismatch` | The tab has another project open than the one the session is for, or (on a rejoin) none yet. |
+| 409 | `tab_not_connected` | The tab is reloading, asleep, offline, closed, or in the background (bring it to the front); `details.rejoinableUntil` says when the session ends unless it comes back. Call again in a few seconds. |
+| 409 | `editor_too_old` | The editor in the tab cannot take agent commands yet: reload it. |
+| 409 | `revision_changed`, `media_still_importing`, `nothing_to_undo`, `not_newest` | The editor refused the command (see `recovery`). |
+| 409 | `batch_not_found` | The batch an undo names is not in the editor's history: it was undone already. Nothing was undone now. |
+| 410 | `session_ended` | The session ended; `details.reason` says why. |
+| 410 | `link_used_or_expired` | The link was used or has expired. |
+| 410 | `late_answer` | An answer arrived after its call gave up. |
+| 413 | `too_large` | A file too large to add this way. |
+| 413 | `answer_too_large` | The editor answered, but the answer is over 2 MB and was not passed on; `details.limitBytes`, and for an edit the ids to look for. |
+| 422 | `op_failed`, `out_of_range`, `unsupported_media`, `editor_error` | The editor could not do the command. |
+| 422 | `frames_refused` | The tab sent frames the server cannot take. |
+| 429 | `too_many_sessions` | Five sessions are open for the account: close one first. |
+| 429 | `frames_budget_exhausted` | The account's frames for this hour are used up; `details.retryAt` says when more can be asked. |
+| 429 | `frames_rate_limited` | Frames were asked for too often: wait a minute. |
+| 500 | `render_failed` | The editor could not render the frames. |
+| 502 | `outcome_unknown` | The server lost track of the command, so it is not known what the editor did; `details` carries its kind and ids. Look before sending it again. |
+| 503 | `not_available` | Editor sessions are not available on this deployment. |
+| 503 | `store_unavailable` | The session store cannot be reached right now. |
+| 503 | `frames_not_stored` | The frames could not be stored: try again. |
+| 504 | `tab_not_responding` | The tab did not answer in time; `details` carries the command's kind and ids. For an edit, look for its batch in the timeline before sending it again. |
+
 ## Voice, Voice Changer Pro & media endpoints
 
 Everything the voice stack exposes is plain REST under `/v1/` — the same
@@ -10227,8 +10633,8 @@ archived.
 
 ### `DELETE /v1/characters/:id/lora` — tear down
 
-Cancels any in-flight training (refunds reserved credits), deletes the
-Replicate model (`nodaroai/char-<characterId>`), and nulls out the LoRA
+Stops any in-flight training (it is already at the provider, so its credits
+are charged, not refunded), deletes the Replicate model (`nodaroai/char-<characterId>`), and nulls out the LoRA
 columns on the character row — the status then reads `untrained`. It cannot be
 undone. `403 insufficient_scope` for an OAuth app token without
 `assets:write`; `404 not_found` for a character that is not yours or is

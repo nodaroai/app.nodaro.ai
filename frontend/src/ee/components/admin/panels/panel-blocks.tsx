@@ -1,10 +1,23 @@
-import { useId, type ReactNode } from "react"
+import { useId } from "react"
 import { cn } from "@/lib/utils"
-import type { PanelBlock, PanelButton, PanelCard, PanelCell, PanelField, PanelLink, PanelRowButton, PanelRowOpen, PanelTableRow } from "@/ee/lib/admin-panels-types"
-import { PanelFieldInput } from "./panel-fields"
+import type { PanelBlock, PanelButton, PanelCard, PanelField, PanelLink, PanelRowButton, PanelRowOpen } from "@/ee/lib/admin-panels-types"
+import { PanelActionButton } from "./panel-action-button"
+import { PanelFieldInput, wideField } from "./panel-fields"
+import { PanelHeading as Heading } from "./panel-heading"
+import { DetailCardsBlock, HeadingBlock, JumpsBlock } from "./panel-layout-blocks"
+import { SentenceBlock } from "./panel-line"
 import { PanelLinkText, splitAtLink } from "./panel-link"
-import { listOf, type FieldValue, type FieldValues, type PanelFileValue } from "./panel-values"
-import { FOCUS_RING, MUTED_TEXT, SECTION_SURFACE, TONE_ROW, TONE_SURFACE, TONE_TEXT, toneOf, type PanelChrome } from "./panel-style"
+import { TableBlock } from "./panel-table"
+import { listOf, stableKeys, str, type FieldValue, type FieldValues, type PanelFileValue } from "./panel-values"
+import { FOCUS_RING, MUTED_TEXT, SECTION_SURFACE, TONE_STRIPE, TONE_SURFACE, TONE_TEXT, toneOf, type PanelChrome } from "./panel-style"
+
+/** Where a `jumps` link goes: the element id each jumped-to block is drawn under. */
+export interface PanelAnchors {
+  /** The element id `block` is drawn under, when a link of the view jumps to it (the first block with its id). */
+  readonly ofBlock: (block: object) => string | undefined
+  /** The element id of the block a link names by its `to`; undefined when the view has none. */
+  readonly ofTarget: (to: string) => string | undefined
+}
 
 /** What the blocks of a view report back to the page, and what they need to draw. */
 export interface PanelBlockContext {
@@ -18,14 +31,8 @@ export interface PanelBlockContext {
   readonly onAction: (action: string) => void
   readonly onOpen: (open: PanelRowOpen) => void
   readonly onRowButton: (button: PanelRowButton) => void
-}
-
-const str = (value: unknown): string | undefined => (typeof value === "string" && value !== "" ? value : undefined)
-
-function Heading({ id, depth, children }: { readonly id: string; readonly depth: number; readonly children: ReactNode }) {
-  if (depth === 0) return <h2 id={id} className="text-[19px] font-medium">{children}</h2>
-  if (depth === 1) return <h3 id={id} className="text-[17px] font-medium">{children}</h3>
-  return <h4 id={id} className="text-base font-medium">{children}</h4>
+  /** Where the view's `jumps` links go (none: every link shows its label alone). */
+  readonly anchors?: PanelAnchors
 }
 
 function SectionBlock({ block, depth, ctx }: { readonly block: Extract<PanelBlock, { kind: "section" }>; readonly depth: number; readonly ctx: PanelBlockContext }) {
@@ -45,23 +52,54 @@ function SectionBlock({ block, depth, ctx }: { readonly block: Extract<PanelBloc
   )
 }
 
+/** A box's `frame`: a grey ground with no border (a line and its note together), or a white bordered card. */
+const BOX_FRAME: Readonly<Record<"grey" | "card", string>> = {
+  grey: "bg-[#F4F5F7] dark:bg-zinc-800/60",
+  card: "border border-[#DDE1E7] bg-white dark:border-zinc-800 dark:bg-zinc-900",
+}
+
 function BoxBlock({ block, depth, ctx }: { readonly block: Extract<PanelBlock, { kind: "box" }>; readonly depth: number; readonly ctx: PanelBlockContext }) {
   const tone = toneOf(block.tone)
   const selected = block.selected === true
+  const frame = block.frame === "grey" || block.frame === "card" ? block.frame : undefined
+  // An alert: a toned box with a stripe along its start side (a stripe with no tone is no frame).
+  const stripe = block.frame === "stripe" && tone !== undefined && !selected
   return (
     <div
       data-tone={tone}
       data-selected={selected || undefined}
+      data-frame={stripe ? "stripe" : frame}
       className={cn(
         "flex min-w-0 flex-col gap-3 rounded-[10px] px-4 py-3.5",
+        stripe && "gap-2 py-3",
         selected
           ? "border-2 border-[#1F4FB8] bg-[#F5F8FF] dark:border-blue-400 dark:bg-blue-950/40"
           : tone
-            ? TONE_SURFACE[tone]
-            : "border border-[#E3E6EB] dark:border-zinc-800",
+            ? (stripe ? TONE_STRIPE : TONE_SURFACE)[tone]
+            : frame
+              ? BOX_FRAME[frame]
+              : "border border-[#E3E6EB] dark:border-zinc-800",
       )}
     >
       <PanelBlocks blocks={block.blocks} depth={depth} ctx={ctx} />
+    </div>
+  )
+}
+
+/**
+ * Groups of blocks side by side, as many as fit at about 220px each, one under
+ * another on a narrow screen; each column its blocks one under another.
+ */
+function ColumnsBlock({ block, depth, ctx }: { readonly block: Extract<PanelBlock, { kind: "columns" }>; readonly depth: number; readonly ctx: PanelBlockContext }) {
+  const columns = listOf(block.columns).filter((column) => listOf(column).length > 0)
+  if (columns.length === 0) return null
+  return (
+    <div data-columns="" className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))]">
+      {columns.map((column, i) => (
+        <div key={i} className="flex min-w-0 flex-col">
+          <PanelBlocks blocks={column} depth={depth} ctx={ctx} />
+        </div>
+      ))}
     </div>
   )
 }
@@ -108,137 +146,6 @@ function CardsBlock({ block }: { readonly block: Extract<PanelBlock, { kind: "ca
   )
 }
 
-function CellContent({ cell }: { readonly cell: PanelCell }) {
-  if (typeof cell === "string") return <>{cell}</>
-  const tone = toneOf(cell.tone)
-  return (
-    <span data-tone={tone} className={cn("flex flex-col gap-0.5", tone && TONE_TEXT[tone], cell.strong === true && "font-semibold")}>
-      <span>{str(cell.text) ?? ""}</span>
-      {str(cell.sub) && <span className={cn("text-sm font-normal", MUTED_TEXT)}>{cell.sub}</span>}
-    </span>
-  )
-}
-
-function isCell(value: unknown): value is PanelCell {
-  return typeof value === "string" || (typeof value === "object" && value !== null && typeof (value as { text?: unknown }).text === "string")
-}
-
-function TableBlock({ block, ctx }: { readonly block: Extract<PanelBlock, { kind: "table" }>; readonly ctx: PanelBlockContext }) {
-  const columns = listOf(block.columns).filter((c): c is string => typeof c === "string")
-  const rows = listOf(block.rows).filter((r): r is PanelTableRow => typeof r === "object" && r !== null && Array.isArray((r as PanelTableRow).cells))
-  const opens = rows.some((row) => (row.open && typeof row.open.view === "string") || rowButtonsOf(row).length > 0)
-  return (
-    // A table wider than the screen scrolls inside its frame, which a keyboard can reach (WCAG 2.1.1).
-    <div role="region" aria-label={str(block.caption) ?? columns.join(", ")} tabIndex={0} className={cn(SECTION_SURFACE, "overflow-x-auto", FOCUS_RING)}>
-      <table className="w-full border-collapse text-[15px]">
-        {str(block.caption) && <caption className={cn("px-4 py-2.5 text-start text-sm leading-relaxed", MUTED_TEXT)}>{block.caption}</caption>}
-        <thead>
-          <tr className={cn("bg-[#F7F8FA] text-[13px] dark:bg-zinc-950", MUTED_TEXT)}>
-            {columns.map((column, i) => (
-              <th key={`${column}-${i}`} scope="col" className="px-4 py-2.5 text-start font-medium">
-                {column}
-              </th>
-            ))}
-            {opens && (
-              <th scope="col" className="px-4 py-2.5">
-                <span className="sr-only">{ctx.chrome.rowAction}</span>
-              </th>
-            )}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, r) => {
-            const tone = toneOf(row.tone)
-            const cells = row.cells.filter(isCell)
-            return (
-              <tr key={r} data-tone={tone} className={cn("border-t border-[#EEF0F3] dark:border-zinc-800", tone && TONE_ROW[tone])}>
-                {cells.map((cell, c) =>
-                  c === 0 ? (
-                    <th key={c} scope="row" className="px-4 py-3 text-start align-top font-medium">
-                      <CellContent cell={cell} />
-                    </th>
-                  ) : (
-                    <td key={c} className="px-4 py-3 align-top">
-                      <CellContent cell={cell} />
-                    </td>
-                  ),
-                )}
-                {opens && (
-                  <td className="px-4 py-1.5 text-end align-middle">
-                    <div className="flex flex-wrap items-center justify-end gap-2">
-                      {row.open && typeof row.open.view === "string" && <OpenButton open={row.open} ctx={ctx} />}
-                      {rowButtonsOf(row).map((button, b) => (
-                        <RowButton key={`${button.action}-${b}`} button={button} rowName={cellText(cells[0])} ctx={ctx} />
-                      ))}
-                    </div>
-                  </td>
-                )}
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
-    </div>
-  )
-}
-
-function OpenButton({ open, ctx }: { readonly open: PanelRowOpen; readonly ctx: PanelBlockContext }) {
-  return (
-    <button
-      type="button"
-      aria-disabled={ctx.busy || undefined}
-      onClick={() => {
-        if (!ctx.busy) ctx.onOpen(open)
-      }}
-      className={cn("min-h-11 rounded-lg px-3 text-[15px] font-medium text-[#1F4FB8] underline-offset-4 hover:underline dark:text-blue-300", FOCUS_RING)}
-    >
-      {str(open.label) ?? open.view}
-    </button>
-  )
-}
-
-/** The text a cell reads as (a row's first cell names the row). */
-function cellText(cell: PanelCell | undefined): string {
-  if (cell === undefined) return ""
-  return typeof cell === "string" ? cell : (str(cell.text) ?? "")
-}
-
-function rowButtonsOf(row: PanelTableRow): readonly PanelRowButton[] {
-  return listOf(row.buttons).filter(
-    (b): b is PanelRowButton => typeof b === "object" && b !== null && typeof (b as PanelRowButton).action === "string" && typeof (b as PanelRowButton).label === "string",
-  )
-}
-
-/**
- * A button of one table row: pressed, it sends its action as a buttons block's
- * button does, with its own state merged in. Its accessible name is its label
- * and the row it is in, so a "Remove" in every row says which.
- */
-function RowButton({ button, rowName, ctx }: { readonly button: PanelRowButton; readonly rowName: string; readonly ctx: PanelBlockContext }) {
-  const style = button.style && button.style in BUTTON_STYLE ? button.style : "secondary"
-  const statusTone = toneOf(button.status?.tone)
-  return (
-    <span className="flex flex-wrap items-center justify-end gap-2">
-      <button
-        type="button"
-        aria-disabled={ctx.busy || undefined}
-        aria-label={rowName !== "" ? `${button.label}: ${rowName}` : undefined}
-        onClick={() => {
-          if (!ctx.busy) ctx.onRowButton(button)
-        }}
-        className={cn("min-h-11 whitespace-nowrap rounded-[10px] text-[15px] aria-disabled:cursor-wait aria-disabled:opacity-70", BUTTON_STYLE[style], FOCUS_RING)}
-      >
-        {button.label}
-      </button>
-      {str(button.status?.text) && (
-        <span data-tone={statusTone} className={cn("text-[13px]", statusTone ? TONE_TEXT[statusTone] : MUTED_TEXT)}>
-          {button.status?.text}
-        </span>
-      )}
-    </span>
-  )
-}
-
 function FieldsBlock({ block, ctx }: { readonly block: Extract<PanelBlock, { kind: "fields" }>; readonly ctx: PanelBlockContext }) {
   const fields = listOf(block.fields).filter(
     (f): f is PanelField => typeof f === "object" && f !== null && typeof (f as PanelField).name === "string" && typeof (f as PanelField).label === "string",
@@ -246,39 +153,26 @@ function FieldsBlock({ block, ctx }: { readonly block: Extract<PanelBlock, { kin
   return (
     <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
       {fields.map((field, i) => (
-        <PanelFieldInput key={`${field.name}-${i}`} field={field} value={ctx.values[field.name]} onChange={ctx.onField} onFile={ctx.onFile} dir={ctx.dir} chrome={ctx.chrome} />
+        // A wide field takes most of its line; any other keeps its own width.
+        <div key={`${field.name}-${i}`} className={cn("min-w-0", wideField(field) ? "flex-[1_1_220px]" : field.kind === "radio" || (field.kind === "checkbox" && field.boxed === true) ? "w-full" : "")}>
+          <PanelFieldInput field={field} value={ctx.values[field.name]} onChange={ctx.onField} onFile={ctx.onFile} dir={ctx.dir} chrome={ctx.chrome} />
+        </div>
       ))}
     </div>
   )
 }
 
-const BUTTON_STYLE: Readonly<Record<NonNullable<PanelButton["style"]>, string>> = {
-  primary: "border border-transparent bg-[#1F4FB8] px-6 font-medium text-white hover:bg-[#163C8C] dark:bg-blue-600 dark:hover:bg-blue-500",
-  secondary: "border border-[#1F4FB8] bg-white px-4 text-[#1F4FB8] hover:bg-[#F5F8FF] dark:border-blue-400 dark:bg-transparent dark:text-blue-300",
-  dashed: "border border-dashed border-[#8A909C] bg-white px-4 text-[#16181D] hover:bg-[#F7F8FA] dark:bg-transparent dark:text-zinc-100",
-}
+const isButton = (b: unknown): b is PanelButton => typeof b === "object" && b !== null && typeof (b as PanelButton).action === "string" && typeof (b as PanelButton).label === "string"
 
 function ButtonsBlock({ block, ctx }: { readonly block: Extract<PanelBlock, { kind: "buttons" }>; readonly ctx: PanelBlockContext }) {
-  const buttons = listOf(block.buttons).filter(
-    (b): b is PanelButton => typeof b === "object" && b !== null && typeof (b as PanelButton).action === "string" && typeof (b as PanelButton).label === "string",
-  )
+  const buttons = listOf(block.buttons).filter(isButton)
   return (
     <div className="flex flex-wrap items-center gap-3">
       {buttons.map((button, i) => {
-        const style = button.style && button.style in BUTTON_STYLE ? button.style : "secondary"
         const statusTone = toneOf(button.status?.tone)
         return (
           <span key={`${button.action}-${i}`} className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              aria-disabled={ctx.busy || undefined}
-              onClick={() => {
-                if (!ctx.busy) ctx.onAction(button.action)
-              }}
-              className={cn("min-h-11 rounded-[10px] text-base aria-disabled:cursor-wait aria-disabled:opacity-70", BUTTON_STYLE[style], FOCUS_RING)}
-            >
-              {button.label}
-            </button>
+            <PanelActionButton button={button} busy={ctx.busy} onAction={ctx.onAction} />
             {str(button.status?.text) && (
               <span data-tone={statusTone} className={cn("text-sm", statusTone ? TONE_TEXT[statusTone] : MUTED_TEXT)}>
                 {button.status?.text}
@@ -307,6 +201,16 @@ function Block({ block, depth, ctx }: { readonly block: PanelBlock; readonly dep
       return <FieldsBlock block={block} ctx={ctx} />
     case "buttons":
       return <ButtonsBlock block={block} ctx={ctx} />
+    case "detail-cards":
+      return <DetailCardsBlock block={block} depth={depth} selectedText={ctx.chrome.selected} />
+    case "sentence":
+      return <SentenceBlock block={block} ctx={ctx} />
+    case "jumps":
+      return <JumpsBlock block={block} ctx={ctx} />
+    case "heading":
+      return <HeadingBlock block={block} depth={depth} />
+    case "columns":
+      return <ColumnsBlock block={block} depth={depth} ctx={ctx} />
     default:
       // A kind this host does not know (a newer plugin): skipped, never a crash.
       return null
@@ -317,11 +221,22 @@ function Block({ block, depth, ctx }: { readonly block: PanelBlock; readonly dep
 export function PanelBlocks({ blocks, depth = 0, ctx }: { readonly blocks: unknown; readonly depth?: number; readonly ctx: PanelBlockContext }) {
   const list = listOf(blocks).filter((b): b is PanelBlock => typeof b === "object" && b !== null && typeof (b as { kind?: unknown }).kind === "string")
   if (list.length === 0) return null
+  // A block is kept by its `id` where it has one (it keeps its place when blocks around it come and go), else by its kind and place.
+  const keys = stableKeys(list, (block) => str(block.id), (block, i) => `${block.kind}-${i}`)
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      {list.map((block, i) => (
-        <Block key={`${block.kind}-${i}`} block={block} depth={depth} ctx={ctx} />
-      ))}
+      {list.map((block, i) => {
+        // A block a `jumps` link goes to is drawn under the link's element id, and takes the focus the link moves to
+        // it; one that draws nothing leaves no empty place to take it (`empty:hidden`).
+        const anchor = ctx.anchors?.ofBlock(block)
+        return anchor ? (
+          <div key={keys[i]} id={anchor} tabIndex={-1} data-jump-target="" className={cn("min-w-0 scroll-mt-4 rounded-xl empty:hidden", FOCUS_RING)}>
+            <Block block={block} depth={depth} ctx={ctx} />
+          </div>
+        ) : (
+          <Block key={keys[i]} block={block} depth={depth} ctx={ctx} />
+        )
+      })}
     </div>
   )
 }

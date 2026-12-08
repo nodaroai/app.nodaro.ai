@@ -4,7 +4,7 @@
  * plugins declare come after the fixed entries.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { render, screen } from "@testing-library/react"
+import { render, screen, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router-dom"
 import type { AdminPanelEntry } from "@/ee/lib/admin-panels-types"
@@ -31,18 +31,27 @@ vi.mock(import("@/ee/lib/admin-panels-api"), async (importOriginal) => ({
 }))
 
 import AdminLayout from "../admin-layout"
+import { ADMIN_PANELS_KEY } from "@/ee/hooks/queries/use-admin-panels"
 import { setPanelLanguage } from "@/ee/lib/admin-panel-language"
 
 const hrefs = () => screen.getAllByRole("link").map((a) => a.getAttribute("href"))
 
-const renderLayout = () =>
-  render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+/**
+ * The panels are in the query cache before the first paint (as the server's
+ * list, which is fresh for minutes): the menu draws them at once, so no test
+ * waits on a fetch to settle on a slow host.
+ */
+const renderLayout = () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client.setQueryData(ADMIN_PANELS_KEY, h.panels)
+  return render(
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={["/admin"]}>
         <AdminLayout />
       </MemoryRouter>
     </QueryClientProvider>,
   )
+}
 
 beforeEach(() => {
   h.payer = false
@@ -91,6 +100,21 @@ describe("the plugin panels in the admin menu", () => {
     renderLayout()
     expect(await screen.findByRole("link", { name: "לוח ראשון" })).toHaveAttribute("href", "/admin/panels/first")
     expect(screen.getByRole("link", { name: "Second panel" })).toBeInTheDocument()
+  })
+
+  it("marks a panel the server lists as new with 'New' beside its title, in the panels' language, and no other", async () => {
+    h.panels = [{ ...PANELS[0]!, isNew: true }, PANELS[1]!]
+    renderLayout()
+    const first = await screen.findByRole("link", { name: /First panel/ })
+    expect(within(first).getByText("New")).toBeInTheDocument()
+    expect(within(screen.getByRole("link", { name: /Second panel/ })).queryByText("New")).toBeNull()
+  })
+
+  it("says 'חדש' beside a new panel in Hebrew", async () => {
+    h.panels = [{ ...PANELS[0]!, isNew: true }]
+    setPanelLanguage("he")
+    renderLayout()
+    expect(within(await screen.findByRole("link", { name: /לוח ראשון/ })).getByText("חדש")).toBeInTheDocument()
   })
 
   it("has none, and no error, when the server lists none", async () => {

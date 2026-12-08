@@ -1,11 +1,14 @@
-import { useId } from "react"
+import { useEffect, useId } from "react"
 import { Loader2 } from "lucide-react"
 import { useSiteSteps } from "@/ee/components/admin/journey/api"
 import { ratioSentence } from "@/ee/components/admin/journey/format"
-import type { CountryConsent, MarkCoverage, SiteStepsDays, SiteStepsView } from "@/ee/components/admin/journey/types"
+import type { CountryConsent, MarkCoverage, SiteMark, SiteStepsDays, SiteStepsView } from "@/ee/components/admin/journey/types"
 import { BAR_TONES } from "./funnel-chart"
-import { barWidths, markNote } from "./funnel-copy"
+import { barWidths, dayAfter, dayLabel, markNote } from "./funnel-copy"
+import { Deltas, type EarlierValue } from "./deltas"
+import type { EarlierSite } from "./references"
 import { ServiceTable } from "./service-table"
+import { UniquePeople } from "./unique-people"
 
 const fmt = (n: number) => n.toLocaleString("en-US")
 
@@ -19,6 +22,11 @@ const SIGNIN_REASONS: Readonly<Record<string, string>> = {
   "app-login-page": "The app's login page",
 }
 
+/** A number of the earlier days, where its mark is counted over every one of them. */
+function earlierOf(earlier: readonly EarlierSite[], mark: SiteMark, pick: (view: SiteStepsView) => number): EarlierValue[] {
+  return earlier.map((e) => ({ offset: e.offset, value: e.view && e.view.markCoverage[mark].coverage === "whole" ? pick(e.view) : null }))
+}
+
 interface VisitorBar {
   readonly label: string
   readonly count: number
@@ -27,6 +35,8 @@ interface VisitorBar {
   /** The verb of the sentence under it; null when it has no rate on the bar before. */
   readonly verb: string | null
   readonly coverage: MarkCoverage
+  readonly mark: SiteMark
+  readonly pick: (view: SiteStepsView) => number
 }
 
 /**
@@ -35,12 +45,12 @@ interface VisitorBar {
  * counted over the whole range narrows nothing after it and gets no rate; the
  * last bar is in accounts, so it gets no rate on the visitor-days before it.
  */
-function VisitorSteps({ view }: { readonly view: SiteStepsView }) {
+function VisitorSteps({ view, earlier }: { readonly view: SiteStepsView; readonly earlier: readonly EarlierSite[] }) {
   const c = view.markCoverage
   const steps: readonly VisitorBar[] = [
-    { label: "Signed-out visitor-days", count: view.visitors, unit: "visitor-days", verb: null, coverage: c.visit },
-    { label: "Reached sign-in", count: view.reachedSignIn, unit: "visitor-days", verb: "reached sign-in", coverage: c.signin_shown },
-    { label: "Signed up", count: view.signups.countedVisitor, unit: "accounts", verb: null, coverage: c.signup },
+    { label: "Signed-out visitor-days", count: view.visitors, unit: "visitor-days", verb: null, coverage: c.visit, mark: "visit", pick: (v) => v.visitors },
+    { label: "Reached sign-in", count: view.reachedSignIn, unit: "visitor-days", verb: "reached sign-in", coverage: c.signin_shown, mark: "signin_shown", pick: (v) => v.reachedSignIn },
+    { label: "Signed up", count: view.signups.countedVisitor, unit: "accounts", verb: null, coverage: c.signup, mark: "signup", pick: (v) => v.signups.countedVisitor },
   ]
   const whole = steps.map((s) => s.coverage.coverage === "whole")
   const widths = barWidths(
@@ -68,6 +78,7 @@ function VisitorSteps({ view }: { readonly view: SiteStepsView }) {
               </span>
               <span className="text-xl font-bold tabular-nums">{fmt(step.count)}</span>
             </div>
+            <Deltas current={whole[i] ? step.count : null} earlier={earlierOf(earlier, step.mark, step.pick)} className="justify-center pt-1" />
             {note && <p className="pt-1 text-xs italic text-muted-foreground">{note}</p>}
             {step.label === "Reached sign-in" && (
               <p className="pt-1 text-sm text-muted-foreground" data-testid="pricing-opened">
@@ -88,7 +99,18 @@ const nothingCounted = (view: SiteStepsView): boolean => Object.values(view.mark
 function consentLine(view: SiteStepsView): string {
   if (view.consentRateMissing === "not-read") return "How many visitors allow tracking cannot be estimated right now: the consented visits could not be counted."
   if (view.consentRate === null) return "Too few visitor-days to estimate how many visitors allow tracking."
-  return `About ${Math.round(view.consentRate * 100)}% as many visitor-days allowed tracking as there were visitor-days, signed out and signed in (an estimate; can pass 100%: a visitor who allows tracking is one per browser, while the count without cookies is one per network address and browser).`
+  const from = view.consentFromDay ? ` Taken from ${dayLabel(view.consentFromDay)}, the first whole day counted without cookies.` : ""
+  return `About ${Math.round(view.consentRate * 100)}% as many visitor-days allowed tracking as there were visitor-days, signed out and signed in (an estimate; can pass 100%: a visitor who allows tracking is one per browser, while the count without cookies is one per network address and browser).${from}`
+}
+
+/**
+ * The first whole UTC day the visitor counter has, when it started inside the
+ * range: the day after its first day, which is never a whole one. Null when the
+ * range is counted from its first day, or from when is not known.
+ */
+export function firstWholeDayOf(view: SiteStepsView): string | null {
+  const visit = view.markCoverage.visit
+  return visit.coverage === "since" && visit.countedFrom ? dayAfter(visit.countedFrom) : null
 }
 
 /** The countries listed by name; the rest are summed into one row. */
@@ -159,12 +181,12 @@ function ConsentByCountry({ rows }: { readonly rows: readonly CountryConsent[] |
   )
 }
 
-function Body({ view }: { readonly view: SiteStepsView }) {
+function Body({ view, earlier }: { readonly view: SiteStepsView; readonly earlier: readonly EarlierSite[] }) {
   const signedInNote = markNote(view.markCoverage.visit)
   return (
     <>
       {nothingCounted(view) && <p className="text-sm italic text-muted-foreground">Nothing is counted yet.</p>}
-      <VisitorSteps view={view} />
+      <VisitorSteps view={view} earlier={earlier} />
       <div className="space-y-1 text-sm text-muted-foreground">
         <p>
           {fmt(view.signups.total)} new accounts in all; {fmt(view.signups.countedVisitor)} of them were counted as visitors the same day.
@@ -186,7 +208,8 @@ function Body({ view }: { readonly view: SiteStepsView }) {
           </p>
         )}
       </div>
-      <ServiceTable services={view.services} coverage={view.markCoverage} />
+      <UniquePeople unique={view.unique} />
+      <ServiceTable services={view.services} coverage={view.markCoverage} earlier={earlier} />
       <p className="text-sm">{consentLine(view)}</p>
       <ConsentByCountry rows={view.consentByCountry ?? null} />
     </>
@@ -198,10 +221,24 @@ function Body({ view }: { readonly view: SiteStepsView }) {
  * counted once a day per step without knowing who they are (UTC days), so
  * every number is of visitor-days. Then each Tools service, step by step.
  */
-export function VisitorStepsSection({ days }: { readonly days: SiteStepsDays | null }) {
+export function VisitorStepsSection({
+  days,
+  onFirstWholeDay,
+  earlier = [],
+}: {
+  readonly days: SiteStepsDays | null
+  /** The same days earlier, which the steps and each service are set against. */
+  readonly earlier?: readonly EarlierSite[]
+  /** Told the counter's first whole day when it started inside the range asked for. */
+  readonly onFirstWholeDay?: (day: string) => void
+}) {
   const { data, isLoading, isFetching, isPlaceholderData, error } = useSiteSteps(days)
   const view = data && !data.unavailable ? data : null
   const headingId = useId()
+  const firstWholeDay = view && !isPlaceholderData ? firstWholeDayOf(view) : null
+  useEffect(() => {
+    if (firstWholeDay) onFirstWholeDay?.(firstWholeDay)
+  }, [firstWholeDay, onFirstWholeDay])
 
   return (
     <section aria-labelledby={headingId} className="space-y-4">
@@ -209,7 +246,7 @@ export function VisitorStepsSection({ days }: { readonly days: SiteStepsDays | n
         <div>
           <h2 id={headingId} className="text-lg font-semibold">Visitors (every visitor, no cookies)</h2>
           <p className="text-sm text-muted-foreground">
-            Every visitor of the sites in the range above, counted without cookies and without knowing who they are, by UTC day.
+            Every visitor of the sites in the range above, counted without cookies and without knowing who they are.
           </p>
           <p className="text-sm text-muted-foreground">A visitor-day is one person on one day; a person who comes on three days counts three times.</p>
           <p className="text-sm text-muted-foreground">The steps below are of signed-out visitors; signed-in visitors are on their own line.</p>
@@ -228,7 +265,7 @@ export function VisitorStepsSection({ days }: { readonly days: SiteStepsDays | n
       ) : view ? (
         // An earlier answer shown while the new one loads is dimmed, so it is never read as the new range's.
         <div aria-busy={isPlaceholderData} className={`space-y-4 transition-opacity ${isPlaceholderData ? "opacity-60" : ""}`}>
-          <Body view={view} />
+          <Body view={view} earlier={earlier} />
         </div>
       ) : null}
     </section>

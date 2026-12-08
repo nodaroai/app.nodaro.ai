@@ -48,6 +48,19 @@ describe("Split into Chunks — editor engine", () => {
     expect(resolveNodeInputs(vc, [s, vc], [edge("split", "vc", "audio", "audio")]).audioUrl).toBe(A[2])
   })
 
+  it("an audio part reaches the Song Mashup song whose pip it is wired to, whatever the wiring order", () => {
+    const s = split({ outputChunkIndex: 1 })
+    const mashup = node("m", "suno-mashup")
+    const other = node("o", "upload-audio", { url: "https://cdn/other.mp3" })
+    const onSong1 = resolveNodeInputs(mashup, [s, other, mashup], [edge("o", "m", "audio", "audio2"), edge("split", "m", "audio", "audio1")])
+    expect(onSong1.audioUrl).toBe(A[1])
+    expect(onSong1.audioUrl2).toBe("https://cdn/other.mp3")
+    const onSong2 = resolveNodeInputs(mashup, [s, other, mashup], [edge("split", "m", "audio", "audio2"), edge("o", "m", "audio", "audio1")])
+    expect(onSong2.audioUrl).toBe("https://cdn/other.mp3")
+    expect(onSong2.audioUrl2).toBe(A[1])
+    expect(isValidWorkflowConnection({ source: "split", sourceHandle: "audio", target: "m", targetHandle: "audio2" }, (id) => (id === "split" ? "split-media" : "suno-mashup"))).toBe(true)
+  })
+
   it("a plain wire does not fan out", () => {
     expect(getListFanOutForNode(trim, [split(), trim], [edge("split", "trim", "video", "video")])).toBeUndefined()
   })

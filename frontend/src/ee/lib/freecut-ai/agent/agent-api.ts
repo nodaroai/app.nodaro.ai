@@ -1,0 +1,186 @@
+/**
+ * The Edit with AI panel's calls to the editor agent routes
+ * (`backend/src/ee/routes/editor-agent.ts`), as the signed-in person:
+ *
+ *   POST /v1/editor-agent/pair                    { token, projectId, editorReady } → grant
+ *   POST /v1/editor-agent/sessions/:sid/rejoin    { rejoinToken, projectId, editorReady } → grant
+ *   GET  /v1/editor-agent/sessions/:sid/stream    SSE (editor_ping, editor_command, editor_session_ended)
+ *   POST /v1/editor-agent/sessions/:sid/heartbeat { projectId, streamId? } → { state }
+ *   POST /v1/editor-agent/sessions/:sid/replies   { commandId, ok, result?, error?, images? }
+ *   POST /v1/editor-agent/sessions/:sid/media     { requestId, items }
+ *   POST /v1/editor-agent/sessions/:sid/end       { reason: disconnect | project_changed }
+ *
+ * The panel secret travels only in the `X-Editor-Panel` header, and no secret
+ * ever goes in an address or a log. A refusal is read as the server sent it
+ * (`{ error: { code, message, recovery, details? }, reason?, by? }`) and
+ * marked `transient` when trying again can help: the network, an expired
+ * sign-in (fetched again on the next call), a limit, or a server or store that
+ * did not answer. Nothing here is ever sent as the page unloads.
+ *
+ * No call waits forever: each is stopped at its own limit, sign-in lookup and
+ * body included, and a stopped call is `timeout`, worth trying again. A
+ * heartbeat, a media state and an end get 8 s, a pairing and a rejoin 15 s,
+ * an answer what its caller allows (the rest of its command's budget).
+ */
+import { getAuthHeaders } from "@/lib/api"
+import { runtimeApiUrl } from "@/lib/runtime-config"
+import { streamGet } from "@/lib/sse-client"
+
+export const EDITOR_PANEL_HEADER = "X-Editor-Panel"
+
+/** What pairing and rejoining hand the panel: the session, and its two new secrets. */
+export interface PanelGrant {
+  readonly sessionId: string
+  readonly panelSecret: string
+  readonly rejoinToken: string
+  readonly clientName: string
+  readonly agentName: string | null
+  readonly grant: "read" | "edit"
+  readonly expiresAt: number
+}
+
+export interface Refusal {
+  /** 0 when the network did not answer. */
+  readonly status: number
+  readonly code: string
+  readonly message?: string
+  /** An ended session's reason and who ended it. */
+  readonly reason?: string | null
+  readonly by?: string | null
+  readonly details?: Readonly<Record<string, unknown>>
+  /** Trying again later can help. */
+  readonly transient: boolean
+  readonly retryAfterMs?: number
+}
+
+export type ApiResult<T> = { readonly ok: true; readonly value: T } | ({ readonly ok: false } & Refusal)
+
+export interface ReplyBody {
+  readonly commandId: string
+  readonly ok: boolean
+  readonly result?: unknown
+  readonly error?: { readonly code: string; readonly message: string; readonly details?: Readonly<Record<string, unknown>> }
+  readonly images?: { readonly frames: readonly string[]; readonly sheet?: string }
+}
+
+export interface MediaItemState {
+  readonly assetId: string
+  readonly ref: string
+  readonly state: "fetching" | "importing" | "added" | "placed" | "failed"
+  readonly mediaId?: string
+  readonly reason?: string
+}
+
+export interface AgentApi {
+  pair(input: { readonly token: string; readonly projectId: string | null; readonly editorReady: boolean }): Promise<ApiResult<PanelGrant>>
+  rejoin(sessionId: string, input: { readonly rejoinToken: string; readonly projectId: string | null; readonly editorReady: boolean }): Promise<ApiResult<PanelGrant>>
+  heartbeat(sessionId: string, secret: string, input: { readonly projectId: string | null; readonly streamId: string | null }): Promise<ApiResult<{ readonly state: string }>>
+  reply(sessionId: string, secret: string, body: ReplyBody, options?: { readonly timeoutMs?: number }): Promise<ApiResult<null>>
+  media(sessionId: string, secret: string, body: { readonly requestId: string; readonly items: readonly MediaItemState[] }): Promise<ApiResult<null>>
+  end(sessionId: string, secret: string, reason: "disconnect" | "project_changed"): Promise<ApiResult<null>>
+  /** The session's command stream, read until it ends; a refusal throws `SseHttpError`. */
+  openStream(sessionId: string, secret: string, signal: AbortSignal): AsyncIterable<unknown>
+}
+
+/** Statuses worth trying again: an expired sign-in, a limit, a server or store that did not answer. */
+const TRANSIENT = new Set([401, 408, 425, 429, 500, 502, 503, 504])
+
+/** How long a call may take, sign-in lookup and body included. */
+export const CALL_TIMEOUT_MS = { short: 8_000, pairing: 15_000 } as const
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
+const text = (value: unknown): string | null => (typeof value === "string" && value ? value : null)
+
+/** A refusal read from a response body as the server sends it. */
+export function refusalOf(status: number, body: unknown, retryAfter?: string | null): Refusal {
+  const error = isRecord(body) && isRecord(body.error) ? body.error : {}
+  const seconds = retryAfter ? Number(retryAfter) : NaN
+  return {
+    status,
+    code: text(error.code) ?? `http_${status}`,
+    ...(text(error.message) ? { message: text(error.message)! } : {}),
+    ...(isRecord(body) && "reason" in body ? { reason: text(body.reason) } : {}),
+    ...(isRecord(body) && "by" in body ? { by: text(body.by) } : {}),
+    ...(isRecord(error.details) ? { details: error.details } : {}),
+    transient: TRANSIENT.has(status),
+    ...(Number.isFinite(seconds) && seconds > 0 ? { retryAfterMs: seconds * 1000 } : {}),
+  }
+}
+
+function grantOf(value: unknown): PanelGrant | null {
+  if (!isRecord(value)) return null
+  const { sessionId, panelSecret, rejoinToken, clientName, agentName, grant, expiresAt } = value
+  if (typeof sessionId !== "string" || typeof panelSecret !== "string" || typeof rejoinToken !== "string") return null
+  if (typeof clientName !== "string" || (grant !== "read" && grant !== "edit") || typeof expiresAt !== "number") return null
+  return { sessionId, panelSecret, rejoinToken, clientName, agentName: typeof agentName === "string" && agentName ? agentName : null, grant, expiresAt }
+}
+
+export interface AgentApiDeps {
+  readonly fetch?: typeof globalThis.fetch
+  readonly headers?: () => Promise<Record<string, string>>
+  /** Where the stream is read from (the API's own address: SSE bypasses a dev proxy). */
+  readonly streamBase?: () => string
+}
+
+export function createAgentApi(deps: AgentApiDeps = {}): AgentApi {
+  const doFetch = deps.fetch ?? ((input, init) => globalThis.fetch(input, init))
+  const headersOf = deps.headers ?? getAuthHeaders
+  const streamBase = deps.streamBase ?? runtimeApiUrl
+  const sessionPath = (sessionId: string, tail: string) => `/v1/editor-agent/sessions/${encodeURIComponent(sessionId)}/${tail}`
+
+  async function call<T>(path: string, body: unknown, secret: string | null, read: (value: unknown) => T | null, timeoutMs: number): Promise<ApiResult<T>> {
+    const stop = new AbortController()
+    const timer = setTimeout(() => stop.abort(), Math.max(0, timeoutMs))
+    const timedOut = { ok: false, status: 0, code: "timeout", transient: true } as const
+    // The sign-in lookup can hang too (a token refresh that never answers).
+    const stopped = new Promise<never>((_resolve, reject) => stop.signal.addEventListener("abort", () => reject(stop.signal.reason), { once: true }))
+    stopped.catch(() => undefined)
+    try {
+      let response: Response
+      try {
+        const headers: Record<string, string> = { ...(await Promise.race([headersOf(), stopped])), "Content-Type": "application/json" }
+        if (secret) headers[EDITOR_PANEL_HEADER] = secret
+        response = await doFetch(path, { method: "POST", headers, body: JSON.stringify(body), cache: "no-store", signal: stop.signal })
+      } catch {
+        return stop.signal.aborted ? timedOut : { ok: false, status: 0, code: "network", transient: true }
+      }
+      let parsed: unknown = null
+      if (response.status !== 204) {
+        try {
+          parsed = await response.json()
+        } catch {
+          // A body cut off by the limit is a call that did not finish, not a broken answer.
+          if (stop.signal.aborted) return timedOut
+        }
+      }
+      if (!response.ok) return { ok: false, ...refusalOf(response.status, parsed, response.headers.get("retry-after")) }
+      const value = read(parsed)
+      if (value === null && response.status !== 204) return { ok: false, status: response.status, code: "invalid_answer", transient: false }
+      return { ok: true, value: value as T }
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  return {
+    pair: (input) => call("/v1/editor-agent/pair", input, null, grantOf, CALL_TIMEOUT_MS.pairing),
+    rejoin: (sessionId, input) => call(sessionPath(sessionId, "rejoin"), input, null, grantOf, CALL_TIMEOUT_MS.pairing),
+    heartbeat: (sessionId, secret, { projectId, streamId }) =>
+      call(
+        sessionPath(sessionId, "heartbeat"),
+        { projectId, ...(streamId ? { streamId } : {}) },
+        secret,
+        (value) => (isRecord(value) && typeof value.state === "string" ? { state: value.state } : null),
+        CALL_TIMEOUT_MS.short,
+      ),
+    reply: (sessionId, secret, body, options) => call(sessionPath(sessionId, "replies"), body, secret, () => null, options?.timeoutMs ?? CALL_TIMEOUT_MS.pairing),
+    media: (sessionId, secret, body) => call(sessionPath(sessionId, "media"), body, secret, () => null, CALL_TIMEOUT_MS.short),
+    end: (sessionId, secret, reason) => call(sessionPath(sessionId, "end"), { reason }, secret, () => null, CALL_TIMEOUT_MS.short),
+    openStream: (sessionId, secret, signal) => ({
+      async *[Symbol.asyncIterator]() {
+        const headers = { ...(await headersOf()), [EDITOR_PANEL_HEADER]: secret }
+        yield* streamGet<unknown>(sessionPath(sessionId, "stream"), { signal, headers, baseUrl: streamBase() || undefined })
+      },
+    }),
+  }
+}

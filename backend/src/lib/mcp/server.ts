@@ -57,6 +57,7 @@ void _startProgressEmitter
 import { registerWidgetResources } from "./widgets/registrar.js"
 import { hasCredits } from "../config.js"
 import type { Scope } from "../scopes.js"
+import type { McpCallerAuthKind } from "../mcp-caller-auth.js"
 import { supabase } from "../supabase.js"
 import { resolveSessionWorkspace } from "./workspace-session.js"
 import { installToolOffer, resolveToolOffer, type ToolOffer } from "./tool-offer.js"
@@ -96,6 +97,18 @@ export interface McpBuildOpts {
    * Omitted ⇒ false ⇒ treated as programmatic.
    */
   firstParty?: boolean
+  /**
+   * The credential the session was opened with (`McpSession.callerAuthKind`):
+   * the `/mcp` route's `req.authKind`, or `jwt` for an in-process build for a
+   * browser user. Omitted ⇒ a route that asks for it refuses.
+   */
+  callerAuthKind?: McpCallerAuthKind
+  /**
+   * The OAuth app whose token opened the session (`McpSession.callerAppId`):
+   * the `/mcp` route's `req.appAuthorization.appId`. Omitted ⇒ a route that
+   * binds to it refuses.
+   */
+  callerAppId?: string
   /**
    * The addresses this session's tools hand out (lib/mcp-lane-addresses.ts),
    * from the request the client sent. Omitted (an in-process session) ⇒ the
@@ -181,6 +194,8 @@ export async function resolveMcpSession(
     workspaceId,
     scopedProjectId: projectScope?.projectId,
     firstParty: opts.firstParty,
+    callerAuthKind: opts.callerAuthKind,
+    callerAppId: opts.callerAppId,
     offer,
   })
   return { session, offer, videoRemakeSizes }

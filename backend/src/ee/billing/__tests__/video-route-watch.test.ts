@@ -9,7 +9,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const h = vi.hoisted(() => ({
   settings: {} as Record<string, unknown>,
   snapshots: [] as Array<{ credits: number; recorded_at: string }>,
-  tasks: [] as Array<{ job_id: string; billed_usd: unknown }>,
+  /** Whether those readings are this environment's (else every environment's). */
+  sameEnvironment: true,
+  tasks: [] as Array<{ job_id: string; billed_usd: unknown; env?: string }>,
   statuses: {} as Record<string, string>,
   kept: [] as unknown[],
   adminAlerts: [] as unknown[],
@@ -21,7 +23,11 @@ const h = vi.hoisted(() => ({
   otherEnvs: [] as Array<{ env: string; open: number }>,
   aliveEnvs: [] as string[],
   keptDays: null as unknown,
+  env: "local",
+  /** Routed image jobs' rows as stored (no ledger row; helpers/routed-image-job.ts): the jobs read by completion time answers these, through its own select. */
+  images: [] as Array<Record<string, unknown>>,
 }))
+vi.mock("@/lib/runtime-env.js", async (orig) => ({ ...(await orig<typeof import("@/lib/runtime-env.js")>()), getRuntimeEnv: () => h.env }))
 vi.mock("@/lib/video-route-ledger.js", async (orig) => ({
   ...(await orig<typeof import("@/lib/video-route-ledger.js")>()),
   countHeldRouteSettles: async () => {
@@ -35,7 +41,7 @@ vi.mock("@/lib/video-route-ledger.js", async (orig) => ({
 }))
 
 vi.mock("@/lib/app-settings.js", () => ({ getAppSettings: async () => h.settings, invalidateSettingsCache: () => {} }))
-vi.mock("../../routes/admin-kie-credits.js", () => ({ fetchKieCreditSnapshotsSince: async () => h.snapshots }))
+vi.mock("../../routes/admin-kie-credits.js", () => ({ fetchKieCreditReadingsSince: async () => ({ rows: h.snapshots, sameEnvironment: h.sameEnvironment }) }))
 vi.mock("@/lib/video-route-policy-store.js", () => ({
   videoRouteSpendDaysKey: () => "video_route_spend_days:local",
   readSettingsRowValue: async () => h.keptDays,
@@ -44,9 +50,36 @@ vi.mock("@/lib/video-route-policy-store.js", () => ({
     else h.kept.push(change(null, null))
   },
 }))
+/**
+ * `jobs`: the status lookup of this environment's ledger tasks answers from
+ * `h.statuses`; every other read (the routed image reads) is replayed, call for
+ * call, on the in-memory tables over `h.images`, so its filters and its
+ * select's JSON-path aliases answer as the database does.
+ */
+function jobsRead(): unknown {
+  const calls: Array<[string, unknown[]]> = []
+  const chain: object = new Proxy({}, {
+    get: (_t, k) => {
+      if (k === "then") return undefined
+      if (k === "in") return async (_c: string, ids: string[]) => ({ data: ids.map((id) => ({ id, status: h.statuses[id] ?? "completed" })), error: null })
+      if (k === "range") {
+        return async (a: number, b: number) => {
+          const { createFakeTables } = await import("./helpers/fake-tables.js")
+          let q = createFakeTables({ jobs: h.images }).client.from("jobs") as Record<string, (...args: unknown[]) => unknown>
+          for (const [m, args] of calls) q = q[m]!(...args) as typeof q
+          return q.range!(a, b)
+        }
+      }
+      return (...args: unknown[]) => (calls.push([String(k), args]), chain)
+    },
+  })
+  return chain
+}
+
 vi.mock("@/lib/supabase.js", () => ({
   supabase: {
     from: (table: string) => {
+      if (table === "jobs") return jobsRead()
       const q: Record<string, unknown> = {}
       // The day's reads, as the store answers them: by `created_at`, or by when a bill was recorded (`detail->>billedAt`).
       let column = ""
@@ -57,17 +90,18 @@ vi.mock("@/lib/supabase.js", () => ({
       q.lt = (_c: string, v: string) => ((to = v), q)
       q.range = async () => {
         if (table !== "video_route_ledger") return { data: [], error: null }
-        const rows = (h.tasks as Array<Record<string, unknown>>).map((t, i) => ({ id: i + 1, created_at: "2026-11-24T12:00:00.000Z", ...t }))
+        // A row is this environment's unless it names another (every environment shares the ledger).
+        const rows = (h.tasks as Array<Record<string, unknown>>).map((t, i) => ({ id: i + 1, created_at: "2026-11-24T12:00:00.000Z", env: h.env, ...t }))
         const at = (r: Record<string, unknown>) => (column === "created_at" ? r.created_at : (r.detail as { billedAt?: unknown } | undefined)?.billedAt)
         return { data: rows.filter((r) => typeof at(r) === "string" && (at(r) as string) >= from && (to === "" || (at(r) as string) < to)), error: null }
       }
-      q.in = async (_c: string, ids: string[]) => ({ data: ids.map((id) => ({ id, status: h.statuses[id] ?? "completed" })), error: null })
       return q
     },
   },
 }))
 
 const { checkRouteBalances, reconcileRouteSpend, remindHeldSettlements, reportLateBillsAndOrphans, previousUtcDay, spendDrifted, runOncePerEnvironment, _resetBalanceAlertsForTests } = await import("../video-route-watch.js")
+const { routedImageJobRow } = await import("./helpers/routed-image-job.js")
 const { setPluginServices, _resetPluginServicesForTests } = await import("../../../lib/private-plugins/services-registry.js")
 const { defaultVideoRoutePolicy } = await import("../../../lib/video-route-policy.js")
 
@@ -88,6 +122,7 @@ beforeEach(() => {
   _resetBalanceAlertsForTests()
   h.settings = {}
   h.snapshots = [{ credits: 800, recorded_at: "x" }]
+  h.sameEnvironment = true
   h.tasks = []
   h.statuses = {}
   h.kept = []
@@ -100,6 +135,8 @@ beforeEach(() => {
   h.otherEnvs = []
   h.aliveEnvs = []
   h.keptDays = null
+  h.env = "local"
+  h.images = []
   err = vi.spyOn(console, "error").mockImplementation(() => {})
   ;(err as unknown as { mockClear(): void }).mockClear()
 })
@@ -118,13 +155,25 @@ describe("checkRouteBalances", () => {
     route()
     h.settings = { video_route_policy: policy({ routeBalanceAlertUsd: 50, defaultProviderBalanceAlertCredits: 1000 }) }
     const first = await checkRouteBalances(0)
-    expect(first).toMatchObject({ route: { availableUsd: 12 }, defaultProviderCredits: 800, alerted: ["route", "default"] })
+    expect(first).toMatchObject({ route: { availableUsd: 12 }, defaultProviderCredits: 800, defaultProviderSameEnvironment: true, alerted: ["route", "default"] })
     expect((await checkRouteBalances(60_000)).alerted).toEqual([])
     expect(h.adminAlerts).toEqual(expect.arrayContaining([
       expect.objectContaining({ key: "balance:route", kind: "balance" }),
       expect.objectContaining({ key: "balance:default", kind: "balance" }),
     ]))
+    expect(defaultAlert()?.message).not.toMatch(/another environment/)
   })
+
+  it("says so when the default provider's figure is another environment's reading", async () => {
+    h.sameEnvironment = false
+    h.settings = { video_route_policy: policy({ defaultProviderBalanceAlertCredits: 1000 }) }
+    const out = await checkRouteBalances(0)
+    expect(out).toMatchObject({ defaultProviderCredits: 800, defaultProviderSameEnvironment: false, alerted: ["default"] })
+    expect(defaultAlert()?.message).toMatch(/another environment's balance readings/)
+  })
+
+  /** The default provider's balance alert as kept, if any. */
+  const defaultAlert = () => (h.adminAlerts as Array<{ key: string; message: string }>).find((a) => a.key === "balance:default")
 })
 
 describe("reconcileRouteSpend", () => {
@@ -162,13 +211,87 @@ describe("reconcileRouteSpend", () => {
     expect(alerts().some((m) => m.includes("may be wrong"))).toBe(false)
   })
 
-  it("this environment's ledger recording more than the whole account spent is shown here, and alerted by the account's own pass (never twice)", async () => {
+  it("the bills recorded coming to more than the whole account spent is shown here, and alerted by the account's own pass (never twice)", async () => {
     route()
     h.settings = { video_route_policy: policy() }
     h.tasks = [task("a", 9), task("b", 3)]
     const day = await reconcileRouteSpend(NOW)
     expect(day).toMatchObject({ recordedUsd: 12, actualUsd: 10, overRecordedUsd: 2 })
     expect((h.adminAlerts as Array<{ key: string }>).some((a) => a.key.startsWith("spend-drift:"))).toBe(false)
+  })
+
+  it("sets the shared account's spend against EVERY environment's bills, with this environment's beside them (production 3.12, dev 27.25, account 30.37: no gap)", async () => {
+    route({ spend: async (since: string) => (since.startsWith("2026-11-24") ? { actualUsd: 30.37, videoSeconds: 0 } : { actualUsd: 0, videoSeconds: 0 }) })
+    h.settings = { video_route_policy: policy() }
+    h.tasks = [{ ...task("p", 3.12), env: "production" }, { ...task("d", 27.25), env: "dev" }]
+    h.env = "production"
+    const day = await reconcileRouteSpend(NOW)
+    expect(day).toMatchObject({ recordedUsd: 3.12, lossesUsd: 0, jobs: 1, allEnvironmentsUsd: 30.37, byEnv: { production: 3.12, dev: 27.25 }, actualUsd: 30.37, unexplainedUsd: 0, overRecordedUsd: 0 })
+    // The same day read from dev: its own figure, beside the same sum.
+    h.env = "dev"
+    expect(await reconcileRouteSpend(NOW)).toMatchObject({ recordedUsd: 27.25, jobs: 1, allEnvironmentsUsd: 30.37, unexplainedUsd: 0, overRecordedUsd: 0 })
+  })
+
+  it("what the account spent beyond every environment's bills is the gap shown; another environment's sends are never this one's to report", async () => {
+    route({ spend: async (since: string) => (since.startsWith("2026-11-24") ? { actualUsd: 40, videoSeconds: 0 } : { actualUsd: 0, videoSeconds: 0 }) })
+    h.settings = { video_route_policy: policy() }
+    // dev's known loss is a bill of that day too; dev's send with no bill yet is dev's to report.
+    h.tasks = [{ ...task("p", 3.12), env: "production" }, { ...task("d", 25.25), env: "dev" }, { ...task("f", 2, "failed"), env: "dev" }, { ...task("n", null), env: "dev" }]
+    h.env = "production"
+    const day = await reconcileRouteSpend(NOW)
+    expect(day).toMatchObject({ recordedUsd: 3.12, lossesUsd: 0, failedJobs: 0, allEnvironmentsUsd: 30.37, byEnv: { production: 3.12, dev: 27.25 }, unexplainedUsd: 9.63, overRecordedUsd: 0 })
+    expect((h.adminAlerts as Array<{ key: string }>).some((a) => a.key.startsWith("missing-receipts:") || a.key.startsWith("losses:"))).toBe(false)
+  })
+
+  it("counts routed image jobs (no ledger rows) in what was recorded: a video bill and an image, the account spent their sum, no gap", async () => {
+    route({ spend: async (since: string) => (since.startsWith("2026-11-24") ? { actualUsd: 5, videoSeconds: 0 } : { actualUsd: 0, videoSeconds: 0 }) })
+    h.settings = { video_route_policy: policy() }
+    h.env = "production"
+    h.tasks = [{ ...task("p", 2), env: "production" }]
+    h.images = [routedImageJobRow({ env: "production", billedUsd: 3, providerCost: 3 })]
+    const day = await reconcileRouteSpend(NOW)
+    expect(day).toMatchObject({ recordedUsd: 2, imagesUsd: 3, imageJobs: 1, allEnvironmentsUsd: 5, byEnv: { production: 5 }, actualUsd: 5, unexplainedUsd: 0, overRecordedUsd: 0 })
+  })
+
+  it("a routed image of another environment, or of none, counts in the all-environments sum only", async () => {
+    route({ spend: async (since: string) => (since.startsWith("2026-11-24") ? { actualUsd: 4.5, videoSeconds: 0 } : { actualUsd: 0, videoSeconds: 0 }) })
+    h.settings = { video_route_policy: policy() }
+    h.env = "production"
+    h.tasks = [{ ...task("p", 2), env: "production" }]
+    h.images = [
+      routedImageJobRow({ env: "dev", providerCost: 1.5 }),
+      // A decision that names no environment: "unknown", never this one's.
+      routedImageJobRow({ billedUsd: 1 }),
+      // Read done the day after: not this day's.
+      routedImageJobRow({ env: "production", billedUsd: 7, runAt: "2026-11-25T00:01:00.000Z", completedAt: "2026-11-25T00:05:00.000Z" }),
+    ]
+    const day = await reconcileRouteSpend(NOW)
+    expect(day).toMatchObject({ recordedUsd: 2, imagesUsd: 0, imageJobs: 0, allEnvironmentsUsd: 4.5, byEnv: { production: 2, dev: 1.5, unknown: 1 }, unexplainedUsd: 0 })
+  })
+
+  it("counts an image the person cancelled after the route billed it (no end time) as lost, on the day of its done read", async () => {
+    route({ spend: async (since: string) => (since.startsWith("2026-11-24") ? { actualUsd: 4, videoSeconds: 0 } : { actualUsd: 0, videoSeconds: 0 }) })
+    h.settings = { video_route_policy: policy() }
+    h.env = "production"
+    h.tasks = [{ ...task("p", 2), env: "production" }]
+    h.images = [routedImageJobRow({ env: "production", status: "cancelled", completedAt: null, billedUsd: 2, runAt: "2026-11-24T10:00:00.000Z" })]
+    const day = await reconcileRouteSpend(NOW)
+    expect(day).toMatchObject({ imagesUsd: 2, imageJobs: 1, imageLossUsd: 2, imageLossJobs: 1, allEnvironmentsUsd: 4, byEnv: { production: 4 }, unexplainedUsd: 0 })
+  })
+
+  it("shows this environment's billed images that did not complete as lost, and those with no figure at their quote or as unpriced", async () => {
+    route({ spend: async (since: string) => (since.startsWith("2026-11-24") ? { actualUsd: 6.4, videoSeconds: 0 } : { actualUsd: 0, videoSeconds: 0 }) })
+    h.settings = { video_route_policy: policy() }
+    h.env = "production"
+    h.tasks = [{ ...task("p", 2), env: "production" }]
+    h.images = [
+      routedImageJobRow({ env: "production", status: "failed", billedUsd: 4 }),
+      routedImageJobRow({ env: "production", quotedUsd: 0.4 }),
+      routedImageJobRow({ env: "production" }),
+      routedImageJobRow({ env: "production", status: "failed", runState: "failed" }),
+    ]
+    const day = await reconcileRouteSpend(NOW)
+    expect(day).toMatchObject({ imagesUsd: 4, imageJobs: 1, imageLossUsd: 4, imageLossJobs: 1, imagePendingUsd: 0.4, imageUnpriced: 1, allEnvironmentsUsd: 6, byEnv: { production: 6 } })
   })
 
   it("counts a bill on the day the ROUTE billed it: a bill that reached the ledger days later still counts on its own day", async () => {

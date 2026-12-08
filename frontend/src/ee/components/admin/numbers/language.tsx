@@ -1,3 +1,4 @@
+import { createContext, useContext, type ReactNode } from "react"
 import { create } from "zustand"
 import { useLocaleStore } from "@/lib/locale-store"
 
@@ -55,12 +56,31 @@ export interface NumbersLanguage {
   readonly say: (words: Words) => string
 }
 
+/** A language chosen elsewhere, and how to change it. */
+export interface LanguageSource {
+  readonly lang: Lang
+  readonly choose: (lang: Lang) => void
+}
+
+const SourceContext = createContext<LanguageSource | null>(null)
+
+/**
+ * A screen built from these parts whose language is another screen's choice:
+ * under it, the page's direction, its switch and every `say` follow `source`
+ * instead of the numbers' own choice (Admin → Pricing page reads the plugin
+ * panels' language, so it opens as the price router's panel does).
+ */
+export function NumbersLanguageFrom({ source, children }: { readonly source: LanguageSource; readonly children: ReactNode }) {
+  return <SourceContext.Provider value={source}>{children}</SourceContext.Provider>
+}
+
 export function useNumbersLanguage(): NumbersLanguage {
+  const source = useContext(SourceContext)
   const chosen = useLanguageStore((s) => s.chosen)
   const choose = useLanguageStore((s) => s.choose)
   const appLocale = useLocaleStore((s) => s.locale)
-  const lang: Lang = chosen ?? (appLocale === "he" ? "he" : "en")
-  return { lang, dir: lang === "he" ? "rtl" : "ltr", choose, say: (words) => words[lang] }
+  const lang: Lang = source?.lang ?? chosen ?? (appLocale === "he" ? "he" : "en")
+  return { lang, dir: lang === "he" ? "rtl" : "ltr", choose: source?.choose ?? choose, say: (words) => words[lang] }
 }
 
 const NAMES: readonly { readonly lang: Lang; readonly name: string }[] = [

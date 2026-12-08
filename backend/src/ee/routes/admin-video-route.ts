@@ -124,8 +124,16 @@ export interface VideoRouteAdminView {
    * the rest, why they were refused or historically used the default route.
    */
   outcomes: Array<{ model: string; service: string; alternate: number; kept: Record<string, number>; refused: Record<string, number> }>
-  /** The route's account right now (null: no route here, or it cannot be read) and the default provider's latest snapshotted balance. */
-  balances: { route: { availableUsd: number; heldUsd: number; observedAt: string } | null; defaultProviderCredits: number | null }
+  /**
+   * The route's account right now (null: no route here, or it cannot be read) and the default provider's latest
+   * snapshotted balance, this environment's (`defaultProviderSameEnvironment` false: another environment's, as this
+   * one has none yet; null with no figure).
+   */
+  balances: {
+    route: { availableUsd: number; heldUsd: number; observedAt: string } | null
+    defaultProviderCredits: number | null
+    defaultProviderSameEnvironment: boolean | null
+  }
   /** This environment's daily reconciliations, newest first: recorded cost of routed jobs against the route's own spend. */
   alerts: VideoRouteAlert[]
   spendDays: SpendDay[]

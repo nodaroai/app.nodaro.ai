@@ -3,7 +3,7 @@ import type { ImageToImageParams, EditImageParams, SplitImageParams, SplitImageR
 import type { VideoToVideoParams, VideoToVideoRemakeParams, VideoToVideoRemakeQuote, NodeQuote } from "./nodes-video-params.js"
 import type { EditVideoProParams, RelightSwitchParams } from "./nodes-relight-edit-params.js"
 import type { LlmChatParams } from "./nodes-llm-params.js"
-import type { SunoAddVocalsParams, SunoAddInstrumentalParams } from "./nodes-suno-params.js"
+import type { SunoAddVocalsParams, SunoAddInstrumentalParams, SunoMashupParams } from "./nodes-suno-params.js"
 import type { NodaroClientCore } from "../core.js"
 import type { JobStatusResult, JobsResource } from "./jobs.js"
 import { JobAbortedError, JobFailedError, JobHeldError, JobTimeoutError, NodaroError, NotFoundError } from "../errors.js"
@@ -861,11 +861,11 @@ export interface RunAndWaitOptions {
   readonly signal?: AbortSignal
   /**
    * Also cancel the job when `signal` aborts after it was submitted
-   * (`POST /v1/jobs/:id/cancel`, which refunds its credit hold — except a
-   * metered LLM job whose call has started: it answers `inFlight: true`,
-   * finishes, and is charged what it used). Best effort:
-   * a failed cancel still rejects with the {@link JobAbortedError}. Default
-   * `false` — aborting only stops waiting.
+   * (`POST /v1/jobs/:id/cancel`: a job not yet sent to its model is cancelled
+   * and its credit hold refunded; a job already sent answers `inFlight: true`,
+   * finishes and is charged — a metered LLM job only what it used). Best
+   * effort: a failed cancel still rejects with the {@link JobAbortedError}.
+   * Default `false` — aborting only stops waiting.
    */
   readonly cancelOnAbort?: boolean
   /** Called with each lean status the poll loop observes (running → terminal). */
@@ -1071,6 +1071,7 @@ export class NodesResource {
   run(type: "video-upscale", params: VideoUpscaleParams, options?: RunNodeOptions): Promise<RunNodeResult>
   run(type: "suno-add-vocals", params: SunoAddVocalsParams, options?: RunNodeOptions): Promise<RunNodeResult>
   run(type: "suno-add-instrumental", params: SunoAddInstrumentalParams, options?: RunNodeOptions): Promise<RunNodeResult>
+  run(type: "suno-mashup", params: SunoMashupParams, options?: RunNodeOptions): Promise<RunNodeResult>
   run(type: "assemble-narrated-video", params?: AssembleNarratedVideoParams, options?: RunNodeOptions): Promise<RunNodeResult>
   run(type: "social-search", params: SocialSearchParams, options?: RunNodeOptions): Promise<RunNodeResult>
   run(type: "video-depth", params: VideoDepthParams, options?: RunNodeOptions): Promise<RunNodeResult>

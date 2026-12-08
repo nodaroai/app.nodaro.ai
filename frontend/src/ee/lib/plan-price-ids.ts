@@ -9,7 +9,7 @@ import { getTierIdFromPriceId, type BillingCycle, type PricingTier, type TopupPa
  * it lists a plan or pack without a price (Stripe cannot sell it right now),
  * there is no id: the purchase says it is unavailable instead.
  */
-export function planCheckoutPriceId(tier: PricingTier, cycle: BillingCycle, plans: BillingPlansResult | undefined): string | null {
+export function planCheckoutPriceId(tier: Pick<PricingTier, "id">, cycle: BillingCycle, plans: BillingPlansResult | undefined): string | null {
   const prices = plans?.data.find((plan) => plan.id === tier.id)?.prices
   return (cycle === "monthly" ? prices?.monthly?.priceId : prices?.yearly?.priceId) ?? null
 }

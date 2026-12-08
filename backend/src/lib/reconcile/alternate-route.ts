@@ -36,6 +36,9 @@
 import { supabase } from "../supabase.js"
 import { FAILABLE_STATUSES, markJobFailed } from "../job-failure.js"
 import { refundReservedCreditsForJob } from "../credits-job-lifecycle.js"
+import { DEFAULT_RUN_CLOSED_MESSAGE, defaultSendDecision } from "../default-run-gate.js"
+import { getRuntimeEnv } from "../runtime-env.js"
+import type { AlternateRouteJobType } from "../alternate-route-request.js"
 import { isFinalizeJobType, type FinalizeClaimant } from "../job-finalize.js"
 import { providerDetailOf, redactProviderDetail } from "../provider-error-detail.js"
 import { userFacingMessage } from "../user-facing-error.js"
@@ -466,6 +469,12 @@ async function resendDefault(
     return
   }
   if (!record || !fallback) return failForRouteWords(jobId, upstreamMessage, current.input_data)
+  // Every environment's recovery runs on the one job database, and a resend is
+  // decided by the deciding process's own routing: only the environment that
+  // wrote the record resends it (a record from before it named one: any, as before).
+  if (record.env && record.env !== getRuntimeEnv()) {
+    return leaveAlone(jobId, current, "another environment's run (its own recovery resends it)")
+  }
 
   const token = `${ALTERNATE_ROUTE_RESENDING_PREFIX}${randomUUID()}`
   const resending: AlternateRouteRecord = { ...record, state: "resubmitting", at: Date.now(), reason, message: upstreamMessage }
@@ -479,6 +488,29 @@ async function resendDefault(
     .select("id")
   if (claimError) console.warn(`[reconcile/alternate-route] job ${jobId}: claiming the resend failed: ${claimError.message}`)
   if (!claimed?.length) return
+
+  // The same gate as every default send (lib/default-run-gate.ts), asked only by
+  // the holder of the claim, so no other process can decide this resend at the
+  // same time: a resend the routing keeps off the default provider, whose
+  // routing is not known, or charged below its cost is never sent. The route
+  // already ended, so nothing would try it again: the job fails and its hold is
+  // returned, only while it still holds this claim.
+  const decision = await defaultSendDecision({
+    provider: fallback.modelKey,
+    reconcileOpts: { routeJob: { jobId, jobType: (current.job_type ?? "image-to-video") as AlternateRouteJobType } },
+    body: fallback.body,
+  })
+  if (decision !== "allowed") {
+    console.warn(`[reconcile/alternate-route] job ${jobId}: alternate route ended (${reason}); the default request is not sent (${decision}); failing and refunding it`)
+    const flipped = await markJobFailed(jobId, {
+      error_message: DEFAULT_RUN_CLOSED_MESSAGE,
+      error_detail: endedDetail(reason),
+      reconcile_last_error: "alternate_route_default_closed",
+      whileTaskIdIs: token,
+    })
+    if (flipped) await refundReservedCreditsForJob(jobId)
+    return
+  }
 
   const body = { ...fallback.body }
   let newTaskId: string

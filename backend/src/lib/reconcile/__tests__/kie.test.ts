@@ -137,7 +137,9 @@ vi.mock("../../../providers/kie/runway-client.js", () => ({
   pollAlephTask: mocks.pollAlephTaskMock,
 }))
 
-vi.mock("../../../providers/kie/suno-client.js", () => ({
+// Only the poll is replaced: the pure helpers (how a track is stored) are the real ones.
+vi.mock("../../../providers/kie/suno-client.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../providers/kie/suno-client.js")>()),
   pollSunoTask: mocks.pollSunoTaskMock,
 }))
 
@@ -145,6 +147,7 @@ vi.mock("../../../providers/kie/suno-client.js", () => ({
 vi.mock("../../../providers/kie/suno-market.js", () => ({
   pollSunoMarketTracks: mocks.pollSunoMarketTracksMock,
   SUNO_SPEECH_PROVIDER_COST_USD: 0.06,
+  SUNO_MASHUP_PROVIDER_COST_USD: 0.12,
 }))
 
 vi.mock("../../storage.js", () => ({
@@ -312,6 +315,29 @@ describe("reconcileKieJob", () => {
       jobId: "j-seedance",
     })
     expect(mocks.finalizeMock).toHaveBeenCalledWith(expect.objectContaining({ jobId: "j-seedance", meteredBaseCredits: 7193 }))
+  })
+
+  it("a Wan 3.0 reference-video run recovered by the cron settles once, from the row's own inputs, like the worker would", async () => {
+    mocks.pollKieTaskMock.mockResolvedValueOnce({
+      resultJson: { resultUrls: ["https://kie.example/wan.mp4"] },
+      providerMs: 40000,
+      taskId: "t-wan",
+    })
+    settle.measure.mockResolvedValueOnce(600)
+    await reconcileKieJob({
+      id: "j-wan",
+      provider_kind: "kie-standard",
+      provider_task_id: "t-wan",
+      reconcile_attempts: 0,
+      job_type: "text-to-video",
+      input_data: { provider: "wan-3", resolution: "720p", duration: 10, referenceVideoUrls: ["https://r2.example.com/videos/ref.mp4"], refVideoDurationsSec: [5] },
+    })
+    expect(settle.measure).toHaveBeenCalledTimes(1)
+    expect(settle.measure).toHaveBeenCalledWith(expect.objectContaining({
+      provider: "wan-3", resolution: "720p", outputUrl: "https://kie.example/wan.mp4", refVideoDurationsSec: [5], duration: 10, jobId: "j-wan",
+    }))
+    expect(mocks.finalizeMock).toHaveBeenCalledTimes(1)
+    expect(mocks.finalizeMock).toHaveBeenCalledWith(expect.objectContaining({ jobId: "j-wan", meteredBaseCredits: 600 }))
   })
 
   it("a recovered run hands the settlement the reference task type its job recorded (the hold it sized)", async () => {
@@ -1129,6 +1155,36 @@ describe("reconcileKieJob", () => {
     expect(mocks.finalizeMock.mock.calls.at(-1)![0].extraOutputData).not.toHaveProperty("coverLane")
   })
 
+  it("a mashup on the market lane is recovered as a song, with its flat provider charge and each take's own words (2026-12-05)", async () => {
+    mocks.pollSunoMarketTracksMock.mockResolvedValueOnce({
+      taskId: "t-mash",
+      tracks: [
+        { id: "m1", audioUrl: "https://suno.example/m1.mp3", lyrics: "[Verse]\nfirst", tags: "pop" },
+        { id: "m2", audioUrl: "https://suno.example/m2.mp3" },
+      ],
+    })
+    mocks.uploadToR2Mock
+      .mockResolvedValueOnce("https://r2.example/audio/j-mash.mp3")
+      .mockResolvedValueOnce("https://r2.example/audio/j-mash-v2.mp3")
+    await reconcileKieJob({ id: "j-mash", provider_kind: "kie-suno-market", provider_task_id: "t-mash", reconcile_attempts: 0, job_type: "suno-mashup", input_data: { vocals: "songs" } })
+    const call = mocks.finalizeMock.mock.calls.at(-1)![0]
+    expect(call.result).toMatchObject({ cost: 0.12, providerUsed: "kie" })
+    const extra = call.extraOutputData as Record<string, unknown>
+    expect(extra).not.toHaveProperty("sunoTrackKind")
+    expect(extra).not.toHaveProperty("coverLane")
+    expect(extra.sunoTracks).toEqual([
+      { id: "m1", audioUrl: "https://r2.example/audio/j-mash.mp3", lyrics: "[Verse]\nfirst", tags: "pop" },
+      { id: "m2", audioUrl: "https://r2.example/audio/j-mash-v2.mp3" },
+    ])
+  })
+
+  it("a mashup on the old lane is recovered with no flat charge (that lane's songs are not priced here)", async () => {
+    mocks.pollSunoTaskMock.mockResolvedValueOnce({ taskId: "t-mash-old", tracks: [{ id: "m1", audioUrl: "https://suno.example/m1.mp3" }] })
+    mocks.uploadToR2Mock.mockResolvedValueOnce("https://r2.example/audio/j-mash-old.mp3")
+    await reconcileKieJob({ id: "j-mash-old", provider_kind: "kie-suno", provider_task_id: "t-mash-old", reconcile_attempts: 0, job_type: "suno-mashup" })
+    expect(mocks.finalizeMock.mock.calls.at(-1)![0].result).toMatchObject({ cost: null })
+  })
+
   it("Add Vocals / Add Instrumental on the market lane are recovered as songs: no cover lane, no speech mark (2026-11-23)", async () => {
     for (const jobType of ["suno-add-vocals", "suno-add-instrumental"]) {
       mocks.pollSunoMarketTracksMock.mockResolvedValueOnce({ taskId: "t-add", tracks: [{ id: "a1", audioUrl: "https://suno.example/a.mp3" }] })
@@ -1697,5 +1753,49 @@ describe("a recovered job records what KIE billed for its saved task", () => {
     mocks.pollKieTaskMock.mockResolvedValueOnce({ resultJson: { resultUrls: ["https://cdn.example/d.png"] }, taskId: "t-e2" })
     await reconcileKieJob({ id: "j-e2", provider_kind: "kie-standard", provider_task_id: "t-e2", reconcile_attempts: 0, job_type: "generate-character" })
     expect(mocks.recoverEntityMock.mock.calls.at(-1)?.[0]).not.toHaveProperty("providerCost")
+  })
+})
+
+describe("a watched default run (lib/platform-run-watch.ts)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.refundMock.mockResolvedValue(undefined)
+    mocks.jobsSingleMock.mockResolvedValue({ data: { reconcile_attempts: 0 }, error: null })
+  })
+
+  async function listening() {
+    const { setPluginServices } = await import("../../private-plugins/services-registry.js")
+    const { platformRunWatch, PLATFORM_RUN_WATCH_KEY, __resetReportedForTests } = await import("../../platform-run-watch.js")
+    __resetReportedForTests()
+    const platformRunFailed = vi.fn()
+    setPluginServices({ alternateRoutes: { platformRunFailed } as never })
+    const inputFor = (jobId: string) => ({ provider: "model-a", [PLATFORM_RUN_WATCH_KEY]: platformRunWatch(jobId, { kind: "video", model: "model-a", key: "k-1", baseCredits: 10 }) })
+    return { platformRunFailed, inputFor, done: () => setPluginServices({}) }
+  }
+
+  const providerFault = (cls = "provider") => Object.assign(new mocks.FakeKieError("Generation failed.", true), { failureClass: cls })
+
+  it("reports a task the provider failed for a reason of its own, after the failure and its refund", async () => {
+    const w = await listening()
+    mocks.pollKieTaskMock.mockRejectedValueOnce(providerFault())
+    await reconcileKieJob({ id: "j-w", provider_kind: "kie-standard", provider_task_id: "t", reconcile_attempts: 0, job_type: "image-to-video", input_data: w.inputFor("j-w") })
+    expect(mocks.refundMock).toHaveBeenCalledWith("j-w")
+    expect(w.platformRunFailed).toHaveBeenCalledWith(expect.objectContaining({ jobId: "j-w", kind: "video", model: "model-a", key: "k-1", stage: "run" }))
+    w.done()
+  })
+
+  it("says nothing of a content refusal, of a job with no record, or when another writer had already ended the job", async () => {
+    const w = await listening()
+    mocks.pollKieTaskMock.mockRejectedValueOnce(providerFault("content"))
+    await reconcileKieJob({ id: "j-c", provider_kind: "kie-standard", provider_task_id: "t", reconcile_attempts: 0, job_type: "image-to-video", input_data: w.inputFor("j-c") })
+    mocks.pollKieTaskMock.mockRejectedValueOnce(providerFault())
+    await reconcileKieJob({ id: "j-n", provider_kind: "kie-standard", provider_task_id: "t", reconcile_attempts: 0, job_type: "image-to-video", input_data: { provider: "model-a" } })
+    mocks.pollKieTaskMock.mockRejectedValueOnce(providerFault())
+    const cas = mocks.jobsUpdateInMock.getMockImplementation()
+    mocks.jobsUpdateInMock.mockImplementationOnce(() => ({ select: vi.fn().mockResolvedValue({ data: [], error: null }) }))
+    await reconcileKieJob({ id: "j-m", provider_kind: "kie-standard", provider_task_id: "t", reconcile_attempts: 0, job_type: "image-to-video", input_data: w.inputFor("j-m") })
+    if (cas) mocks.jobsUpdateInMock.mockImplementation(cas)
+    expect(w.platformRunFailed).not.toHaveBeenCalled()
+    w.done()
   })
 })

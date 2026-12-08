@@ -1,4 +1,4 @@
-import type { SunoAddTrackModel } from "@nodaro/shared/models"
+import type { SunoAddTrackModel, SunoModel, SunoMashupLinesPerTurn, SunoMashupVocals } from "@nodaro/shared/models"
 
 /**
  * The song and the direction shared by `nodes.run("suno-add-vocals", …)` and
@@ -45,3 +45,35 @@ export type SunoAddVocalsParams = SunoAddTrackParams & {
 
 /** `nodes.run("suno-add-instrumental", …)`: an instrumental under the song (no prompt: direct it with `style`). */
 export type SunoAddInstrumentalParams = SunoAddTrackParams
+
+/**
+ * `nodes.run("suno-mashup", …)` (`POST /v1/suno/mashup`): one new song from
+ * the music of two. `vocals` decides what it sings: both songs' own words
+ * (`"songs"`, the default, read from a song made on Nodaro or by
+ * transcribing the file), one song's only (`"song1"` / `"song2"`; the job
+ * fails, refunded, when that song has no singing), none (`"music-only"`),
+ * or `lyrics` (`"lyrics"`). The price depends on `vocals` (one price per
+ * choice, `sunoMashupCreditId`); no other field changes it.
+ */
+export type SunoMashupParams = {
+  /** Direct links to the two songs' audio files, in order: song 1, song 2. */
+  uploadUrlList: [string, string]
+  /** Suno version (`SUNO_MODELS`); V6 when left out. */
+  model?: SunoModel
+  /** What the mashup sings (`SUNO_MASHUP_VOCALS`); `"songs"` when left out. */
+  vocals?: SunoMashupVocals
+  /**
+   * With `vocals: "songs"`: lines each song sings before the other where its
+   * words have no sections of their own (a long block, or words read from
+   * the recording). 2, 4 or 8 (`SUNO_MASHUP_LINES_PER_TURN`); 4 when left out.
+   */
+  linesPerTurn?: SunoMashupLinesPerTurn
+  /** The words to sing, with `vocals: "lyrics"` (and only then). Up to 5000 characters. */
+  lyrics?: string
+  /** Style of the mashup, up to 1000 characters; the two songs' styles when left out. */
+  style?: string
+  /** Title of the result (up to 80 characters); the two songs' titles when left out. */
+  title?: string
+  /** Preferred voice when it sings. Raises the chance; not guaranteed. */
+  vocalGender?: "male" | "female"
+}

@@ -1,48 +1,83 @@
-// @test-units-by-name it names only Seedance models and video job types, never a node unit
+// @test-units-by-name it names only legacy job types and models, never a node unit
 /**
  * The stop rule in the workflow engine's cancel (node-executor.ts
  * `cancelJobAndThrow`, reached by a workflow Stop, an app run's cancel and a
- * node's timeout): a Seedance 2.x video job whose task already started is NOT
- * cancelled — it keeps running (it finishes in the library and is charged by
- * its own settle), nothing is refunded, and the node fails with the
- * "stopped, finishing" code. Before a task exists the cancel is free, as
- * always — and its write only flips a row that still has no task.
+ * node's timeout): a job whose paid call already went out — a provider task,
+ * a video's send mark, a synchronous call billed whole — is NOT cancelled
+ * (decided 2026-12-05, for every job, not only video). It keeps running (it
+ * finishes in the library and is charged by its own settle), nothing is
+ * refunded, and the node fails with the "stopped, finishing" code. Before the
+ * call goes out the cancel is free, as always — and its write only flips a row
+ * whose call still has not gone out (`withUnsentFilters`).
+ *
+ * The fake database replays every filter the write chains (eq, in, not, and
+ * the rule's is / or) over the row as it stands when the write lands
+ * (`h.atFlip`: a call sent between the cancel's read and its write).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const h = vi.hoisted(() => ({
   row: {} as Record<string, unknown>,
+  /** The row the database holds from the write on (null: unchanged) — a call sent in between. */
+  atFlip: null as Record<string, unknown> | null,
   flips: [] as Array<{ filters: string[] }>,
   refunds: [] as string[],
   stopped: [] as string[],
   readError: false,
+  /** Whether this database has the send marker (`videoRouteSchemaReady`). */
+  sendMarker: true,
 }))
 
 vi.mock("../../../lib/supabase.js", () => ({
   supabase: {
     from: () => {
       const filters: string[] = []
-      let updating = false
+      const calls: Array<[string, unknown[]]> = []
+      let patch: Record<string, unknown> | null = null
       const chain: Record<string, unknown> = {}
       chain.select = () => chain
-      chain.update = () => ((updating = true), chain)
-      chain.eq = (c: string) => (filters.push(`eq:${c}`), chain)
-      chain.in = (c: string, values: string[]) => (filters.push(`in:${c}=${values.join(",")}`), chain)
-      chain.not = (c: string) => (filters.push(`not:${c}`), chain)
-      chain.is = (c: string, v: unknown) => (filters.push(`is:${c}=${String(v)}`), chain)
+      chain.update = (p: Record<string, unknown>) => ((patch = p), chain)
+      for (const method of ["eq", "in", "not", "is", "or"]) {
+        chain[method] = (...args: unknown[]) => {
+          calls.push([method, args])
+          filters.push(
+            method === "in" ? `in:${String(args[0])}=${(args[1] as string[]).join(",")}`
+              : method === "is" ? `is:${String(args[0])}=${String(args[1])}`
+                : `${method}:${String(args[0])}`,
+          )
+          return chain
+        }
+      }
       chain.maybeSingle = async () => h.readError ? { data: null, error: { message: "connection closed" } } : { data: h.row, error: null }
       chain.single = async () => ({ data: h.row, error: null })
       chain.insert = () => ({ then: (ok: (v: unknown) => unknown) => Promise.resolve({ error: null }).then(ok) })
-      chain.then = (ok: (v: unknown) => unknown) => {
-        if (!updating) return Promise.resolve({ data: h.row, error: null }).then(ok)
-        h.flips.push({ filters: [...filters] })
-        // The task-less CAS misses a row whose task exists; the plain one flips it.
-        const missed = filters.includes("is:provider_task_id=null") && typeof h.row.provider_task_id === "string"
-        return Promise.resolve({ data: missed ? [] : [{ id: "j-1", user_id: "u-1", provider_task_id: h.row.provider_task_id ?? null }], error: null }).then(ok)
+      chain.then = (ok: (v: unknown) => unknown, ko?: (e: unknown) => unknown) => {
+        if (!patch) return Promise.resolve({ data: h.row, error: null }).then(ok, ko)
+        const write = patch
+        return (async () => {
+          if (h.atFlip) {
+            h.row = h.atFlip
+            h.atFlip = null
+          }
+          h.flips.push({ filters: [...filters] })
+          type Replay = Record<string, (...args: unknown[]) => Replay>
+          const { memorySupabase } = await import("../../../test/memory-tables.js")
+          let replay = (memorySupabase({ tables: { jobs: [{ id: "j-1", ...h.row }] } }).from("jobs") as unknown as Replay).update!(write)
+          for (const [method, args] of calls) replay = replay[method]!(...args)
+          const { data } = await (replay.select!("id") as unknown as PromiseLike<{ data: unknown[] | null }>)
+          const won = (data ?? []).length > 0
+          if (won) h.row = { ...h.row, ...write }
+          return { data: won ? [{ id: "j-1" }] : [], error: null }
+        })().then(ok, ko)
       }
       return chain
     },
   },
+}))
+vi.mock("../../../lib/video-route-schema.js", async (orig) => ({
+  ...(await orig<typeof import("../../../lib/video-route-schema.js")>()),
+  videoRouteSchemaReady: async () => h.sendMarker,
+  stopRuleSelect: async (select: string) => select,
 }))
 vi.mock("../../../lib/config.js", async (orig) => ({ ...(await orig<typeof import("../../../lib/config.js")>()), hasCredits: () => true }))
 vi.mock("../../../workers/shared.js", () => ({ requestJobStop: async (id: string) => { h.stopped.push(id) }, refundJobCredits: vi.fn(async (_l: unknown, id: string) => { h.refunds.push(id) }) }))
@@ -56,12 +91,16 @@ const { STOPPED_FINISHING_CODE, TIMED_OUT_FINISHING_CODE } = await import("../..
 
 const ctx = { userId: "u-1", stepCharges: undefined } as never
 const thrown = (p: Promise<unknown>) => p.then(() => null, (e: unknown) => e as Error & { errorCode?: string })
+const T0 = "2026-12-05T10:00:00Z"
+const STOP_RULE_OR = "or:provider_call_started_at.is.null,provider_kind.is.null,provider_kind.in.(pre-task,anthropic-sync,copilot-turn)"
 
 beforeEach(() => {
   h.flips = []
   h.refunds = []
   h.stopped = []
   h.readError = false
+  h.atFlip = null
+  h.sendMarker = true
 })
 
 describe("cancelJobAndThrow — the stop rule", () => {
@@ -94,12 +133,24 @@ describe("cancelJobAndThrow — the stop rule", () => {
     expect(h.refunds).toEqual([])
   })
 
-  it("before a task exists the cancel is free, and its write flips only a row with no task", async () => {
+  it("before a task exists the cancel is free, and its write flips only a row whose call has not gone out", async () => {
     h.row = { status: "processing", job_type: "image-to-video", provider_task_id: null, model: "seedance-2-5" }
     const err = await thrown(cancelJobAndThrow("j-1", "log-1", "Execution cancelled", "generate-video", 100, ctx))
     expect(err?.message).toBe("Execution cancelled")
     expect(h.flips[0]!.filters).toContain("is:provider_task_id=null")
+    expect(h.flips[0]!.filters).toContain(STOP_RULE_OR)
+    expect(h.flips[0]!.filters).toContain("is:video_send_started_at=null")
     expect(h.refunds).toContain("j-1")
+  })
+
+  it("on a database without the send marker, the write names none (and still cancels a job whose call has not gone out)", async () => {
+    h.sendMarker = false
+    h.row = { status: "processing", job_type: "generate-image", provider_task_id: null, model: "nano-banana" }
+    const err = await thrown(cancelJobAndThrow("j-1", "log-1", "Execution cancelled", "generate-image", 100, ctx))
+    expect(err?.message).toBe("Execution cancelled")
+    expect(h.flips[0]!.filters).toContain("is:provider_task_id=null")
+    expect(h.flips[0]!.filters).not.toContain("is:video_send_started_at=null")
+    expect(h.refunds).toEqual(["j-1"])
   })
 
   it.each(["generate-video-pro", "edit-video-pro", "ugc-clip"])("%s stops after current work and leaves the parent with its hold", async (jobType) => {
@@ -128,11 +179,68 @@ describe("cancelJobAndThrow — the stop rule", () => {
     expect(h.refunds).toEqual([])
   })
 
-  it("a model the rule does not follow is cancelled and refunded as always, even with a task", async () => {
+  it("any model's job whose task is out is left running too — the rule is not Seedance's alone: no flip, no refund", async () => {
     h.row = { status: "processing", job_type: "image-to-video", provider_task_id: "kie-task-3", model: "kling-3.0" }
     const err = await thrown(cancelJobAndThrow("j-1", "log-1", "Execution cancelled", "generate-video", 100, ctx))
+    expect(err?.errorCode).toBe(STOPPED_FINISHING_CODE)
+    expect(h.flips).toEqual([])
+    expect(h.refunds).toEqual([])
+  })
+
+  // Every job whose paid call went out, on a Stop and on a timeout alike.
+  const SENT: Array<[string, string, Record<string, unknown>]> = [
+    ["an image whose provider task is out", "generate-image", { job_type: "generate-image", provider_task_id: "kie-task-9", model: "nano-banana" }],
+    ["a synchronous call billed whole that has started", "text-to-speech", { job_type: "text-to-speech", provider_task_id: null, provider_kind: "elevenlabs-sync", provider_call_started_at: T0 }],
+    ["a video of a model the route does not follow, its send marked", "generate-video", { job_type: "image-to-video", provider_task_id: null, video_send_started_at: T0, model: "kling-3.0" }],
+  ]
+  for (const [label, nodeType, sent] of SENT) {
+    for (const [reason, code] of [["Execution cancelled", STOPPED_FINISHING_CODE], ["Node timeout: …", TIMED_OUT_FINISHING_CODE]] as const) {
+      it(`${label} is left running on ${code === STOPPED_FINISHING_CODE ? "a Stop" : "a timeout"}: no flip, no refund, '${code}'`, async () => {
+        h.row = { status: "processing", ...sent }
+        const err = await thrown(cancelJobAndThrow("j-1", "log-1", reason, nodeType, 100, ctx))
+        expect(err?.errorCode).toBe(code)
+        expect(h.flips).toEqual([])
+        expect(h.refunds).toEqual([])
+      })
+    }
+  }
+
+  it("a call that goes out between the read and the write: the write misses, the job is left running and nothing is refunded", async () => {
+    for (const [reason, code] of [["Execution cancelled", STOPPED_FINISHING_CODE], ["Node timeout: …", TIMED_OUT_FINISHING_CODE]] as const) {
+      for (const sent of [{ provider_task_id: "task-late" }, { provider_kind: "kie-suno-voice-create", provider_call_started_at: T0 }, { video_send_started_at: T0 }]) {
+        h.flips = []
+        h.refunds = []
+        const read = { status: "processing", job_type: "generate-image", provider_task_id: null, model: "nano-banana" }
+        h.row = read
+        h.atFlip = { ...read, ...sent }
+        const err = await thrown(cancelJobAndThrow("j-1", "log-1", reason, "generate-image", 100, ctx))
+        expect(err?.errorCode).toBe(code)
+        expect(h.flips).toHaveLength(1)
+        expect(h.row.status).toBe("processing")
+        expect(h.refunds).toEqual([])
+      }
+    }
+  })
+
+  it("a held job (parked on a reviewer) is the one exception: withdrawn and refunded though its task is out, its write pinned to the held status (D17)", async () => {
+    h.row = { status: "pending_review", job_type: "generate-image", provider_task_id: "kie-task-1", model: "nano-banana" }
+    const err = await thrown(cancelJobAndThrow("j-1", "log-1", "Execution cancelled", "generate-image", 100, ctx))
     expect(err?.message).toBe("Execution cancelled")
+    expect(h.flips[0]!.filters).toContain("in:status=pending_review")
     expect(h.flips[0]!.filters).not.toContain("is:provider_task_id=null")
-    expect(h.refunds).toContain("j-1")
+    expect(h.row.status).toBe("cancelled")
+    expect(h.refunds).toEqual(["j-1"])
+  })
+
+  it("the worker's pickup beat and a measured LLM call are not paid calls the rule holds: the job is cancelled and refunded", async () => {
+    for (const kind of ["pre-task", "anthropic-sync", "copilot-turn"]) {
+      h.flips = []
+      h.refunds = []
+      h.row = { status: "processing", job_type: "generate-image", provider_task_id: null, provider_kind: kind, provider_call_started_at: T0 }
+      const err = await thrown(cancelJobAndThrow("j-1", "log-1", "Execution cancelled", "generate-image", 100, ctx))
+      expect(err?.message).toBe("Execution cancelled")
+      expect(h.row.status).toBe("cancelled")
+      expect(h.refunds).toEqual(["j-1"])
+    }
   })
 })

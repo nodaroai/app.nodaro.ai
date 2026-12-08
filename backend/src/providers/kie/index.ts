@@ -33,7 +33,12 @@ import {
  */
 export const KIE_RETIRED_MODEL_KEYS: ReadonlySet<string> = new Set(["topaz", "topaz-image-upscale"])
 
-const kieInfo: ProviderInfo = {
+/**
+ * What KIE serves, as registration registers it. Exported so a process whose
+ * registry does not hold KIE answers "who runs this model" from the same
+ * declaration (providers/declared.ts).
+ */
+export const KIE_PROVIDER_INFO: ProviderInfo = {
   id: "kie",
   name: "KIE.ai",
   capabilities: [
@@ -85,7 +90,7 @@ const kieInfo: ProviderInfo = {
 }
 
 export function registerKieProviders(): void {
-  providerRegistry.register(kieInfo, {
+  providerRegistry.register(KIE_PROVIDER_INFO, {
     image: new KieImageProvider(),
     video: new KieVideoProvider(),
     audio: new KieAudioProvider(),

@@ -9,7 +9,7 @@
  *     than letting every row through;
  *   - `or` runs a PostgREST logic tree of eq, neq, lt, lte, gt, gte, is, in and not.in
  *     terms, nested `and(…)` / `or(…)` included, and throws on any other
- *     operator;
+ *     operator (`orFilter` lends the same reading to other fakes);
  *   - `overlaps` takes a Postgres array literal ("{\"a,b\",c}"), or an array,
  *     sent as postgrest-js sends one: joined with commas, unquoted, so an
  *     element holding a comma splits in two;
@@ -148,6 +148,11 @@ function logicTree(text: string, any: boolean): Filter {
     }
   })
   return any ? (row) => terms.some((f) => f(row)) : (row) => terms.every((f) => f(row))
+}
+
+/** An `or(text)` filter as a predicate over one row — for another fake that must read the logic tree the same way. */
+export function orFilter(text: string): (row: Row) => boolean {
+  return logicTree(text, true)
 }
 
 /** `text` split on the commas outside parentheses and double quotes. */

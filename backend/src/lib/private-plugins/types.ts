@@ -631,6 +631,56 @@ export interface PluginProvidersToolkit {
     /** Accepted and ignored, as on `downloadYouTubeVideo`: the plugin lane is exempt from the declaration. */
     confirmationId?: string
   }): Promise<void>
+  /**
+   * The provider of the platform's own chain that runs `model` for
+   * `capability` (a provider capability of the host: `image-to-video`,
+   * `text-to-video`, `image-generation`, `image-editing`, …), as the host's
+   * provider router picks it: the first provider in that capability's chain
+   * that serves the model and whose key is in force.
+   *
+   * `model` is the router's model id: the id a provider declares for the
+   * capability, as a handler hands it to the router. Null when none of the
+   * chain runs it: an unknown capability or model, an alias or a retired id a
+   * handler maps onward before the router, and a model a handler calls
+   * without the router (each of those answers null, never a guess). Where the
+   * deployment is connected to Nodaro Cloud with its precedence first, the
+   * connection is the answer for what it serves. The platform's own chain
+   * only: a request an alternate route takes is not seen here. Runs no
+   * provider call. ADDITIVE-OPTIONAL (no CONTRACT_VERSION bump;
+   * `capabilities.providerDefaults`) — `?.`-guard it.
+   */
+  defaultFor?(capability: string, model: string): Promise<PluginProviderRef | null>
+  /**
+   * The default provider's account balance as last read: the newest of the
+   * hourly readings this environment keeps of it, or, while it has none yet,
+   * the newest any environment sharing the database kept
+   * (`sameEnvironment: false`). Null when no reading was ever kept; throws when
+   * the readings cannot be read. Present only where credits exist (Cloud).
+   * ADDITIVE-OPTIONAL (no CONTRACT_VERSION bump; `capabilities.providerBalance`)
+   * — `?.`-guard it.
+   */
+  balance?(): Promise<PluginProviderBalance | null>
+}
+
+/** A provider of the platform's own chain, as a screen names it (`tk.providers.defaultFor`). */
+export interface PluginProviderRef {
+  /** Its id in the host's provider registry ("kie", "replicate"). */
+  readonly id: string
+  /** Its name as the host shows it ("KIE.ai", "Replicate"). */
+  readonly label: string
+}
+
+/** The default provider's balance as last read (`tk.providers.balance`). */
+export interface PluginProviderBalance {
+  readonly provider: PluginProviderRef
+  /** The balance in that provider's own credits. */
+  readonly credits: number
+  /** The same in US dollars, at the rate the host prices that provider's credits at. */
+  readonly usd: number
+  /** When it was read (ISO 8601). */
+  readonly at: string
+  /** This environment read it. False: no reading of this environment was kept yet, and this is the newest of any environment sharing the database. */
+  readonly sameEnvironment: boolean
 }
 
 // ============================================================================
@@ -3822,6 +3872,12 @@ export interface PluginToolkit {
    */
   adminPricing?: PluginAdminPricingToolkit
   /**
+   * Files an internal alert in the list an admin sees, beside the host's own
+   * (`PluginOperatorAlertsToolkit`). ADDITIVE-OPTIONAL (no CONTRACT_VERSION
+   * bump; `capabilities.operatorAlerts`) — `?.`-guard it.
+   */
+  operatorAlerts?: PluginOperatorAlertsToolkit
+  /**
    * The generic account-secret store (`plugin_account_secrets`). Its
    * decrypting members exist only in the daemon host's toolkit — see
    * `PluginAccountSecretsToolkit`. ADDITIVE-OPTIONAL — `?.`-guard it.
@@ -4068,10 +4124,14 @@ export interface PluginAdminPricingToolkit {
    * each price id, from the same charged price table as every listing and the
    * Run button, and `seededBaseCredits`: the base the platform's own price list
    * seeds the id with, which an admin's edit of the row never moves (absent
-   * for an id the code does not seed). An id priced nowhere is left out. Up to
-   * 1,000 ids.
+   * for an id the code does not seed). ADDITIVE-OPTIONAL `defaultCostUsd`:
+   * what the default provider bills for the send the id prices, in USD, the
+   * figure the default send's check holds that send to (absent where it is
+   * not told). It is the platform's own cost: serve it only on a route a
+   * platform administrator alone can reach, never to a customer. An id priced
+   * nowhere is left out. Up to 1,000 ids.
    */
-  get(priceIds: readonly string[]): Promise<ReadonlyArray<{ id: string; baseCredits: number; chargedCredits: number; seededBaseCredits?: number }>>
+  get(priceIds: readonly string[]): Promise<ReadonlyArray<{ id: string; baseCredits: number; chargedCredits: number; seededBaseCredits?: number; defaultCostUsd?: number }>>
   /**
    * Saves base credits on existing price-list rows exactly as Admin → Models
    * does: the same rule (whole credits, 0 or more), this process's price
@@ -4123,6 +4183,231 @@ export interface PluginAdminPricingToolkit {
     /** ADDITIVE. A plan's credits per month (both intervals grant monthly). */
     creditsPerMonth?: number
   }>>
+  /**
+   * The admin price sheet, from the one function `GET
+   * /v1/admin/model-pricing/sheet` answers with, so a plugin's screen and the
+   * sheet always show the same figures: every price-list row (`rows`, in id
+   * order: its base and charged credits, whether the model is on the
+   * alternate route, …; see `PluginPriceSheetRow`) and the paid plans with
+   * their monthly credits (`plans`, the plan ids the rows' `yields` are
+   * keyed by). Read only. Throws when the price list cannot be read.
+   * ADDITIVE-OPTIONAL (no CONTRACT_VERSION bump; `capabilities.adminPriceSheet`)
+   * — `?.`-guard it.
+   */
+  sheet?(): Promise<PluginPriceSheet>
+}
+
+/**
+ * The request a price id prices, as the host reads it from the id's own parts
+ * and the model catalog (`PluginPriceSheetRow.what`): the model the id belongs
+ * to, and the seconds, size, level, reference and sound the id names. A field
+ * the id does not fix is `null` (or `false`).
+ */
+export interface PluginPriceSheetWhat {
+  /** The catalog model the price id belongs to: the id itself, or its head before the request's parts. */
+  readonly modelId: string
+  /** The model's name as the catalog writes it. */
+  readonly modelName: string
+  /** What the model makes. */
+  readonly kind: "video" | "image" | "voice" | "music" | "other"
+  /** Seconds of video or sound the request makes. */
+  readonly seconds: number | null
+  /** As the model names its sizes: `"720p"`, `"1080p"`, `"2K"`, `"4K"`, `"2MP"`. */
+  readonly resolution: string | null
+  /** As the model names its levels, lower case: `"low"`, `"high"`, `"turbo"`, …. */
+  readonly quality: string | null
+  /** The price is for a run with reference media. */
+  readonly withReference: boolean
+  /** The price is for a video with its own sound. */
+  readonly withAudio: boolean
+  /** What one price buys: one result, or a unit of a rate (`per` characters, seconds or minutes). */
+  readonly unit: { readonly kind: "result" } | { readonly kind: "characters" | "seconds" | "minutes"; readonly per: number }
+  /** Every part of the id was read. False: a part is not known, and the request is not the whole of what the id prices. */
+  readonly clean: boolean
+}
+
+/** One row of the admin price sheet (`tk.adminPricing.sheet`). */
+export interface PluginPriceSheetRow {
+  /** The price id (`model_pricing.model_identifier`). */
+  readonly id: string
+  readonly category: string | null
+  /**
+   * What the id prices (`PluginPriceSheetWhat`); null for an id of no model in
+   * the catalog. ADDITIVE-OPTIONAL: a host from before it leaves the key out,
+   * so read it as `row.what ?? null`.
+   */
+  readonly what?: PluginPriceSheetWhat | null
+  readonly isEnabled: boolean
+  /** The row's price before markup, as an admin edits it. */
+  readonly baseCredits: number
+  /**
+   * What a run is charged for it, as the Run button shows it: the row marked
+   * up once; for a model on the alternate route (`routed`), the price the
+   * route charges for the id, null where the route lists none.
+   */
+  readonly chargedCredits: number | null
+  /** The model runs on the alternate route, which sets what is charged; the row keeps its own price. */
+  readonly routed: boolean
+  /** For a routed model, the route's price before the deployment's own pricing; null otherwise. */
+  readonly routeBaseCredits: number | null
+  /** The price the platform's own price list seeds the id with; null where it seeds none. */
+  readonly seededBaseCredits: number | null
+  /** An admin set this price, and a later seed leaves it alone. */
+  readonly adminLocked: boolean
+  /** The reference figure a loaded plugin reports for the id (`PluginAlternateRoutesService.priceFloor`), in base credits; null when none. */
+  readonly floorCredits: number | null
+  /** Per paid plan id, how many of this result its monthly credits give at `chargedCredits` (null when the price is unknown or 0). */
+  readonly yields: Readonly<Record<string, number | null>>
+}
+
+/** The admin price sheet (`tk.adminPricing.sheet`). */
+export interface PluginPriceSheet {
+  /** Every paid plan and the credits it grants each month. */
+  readonly plans: ReadonlyArray<{ readonly id: string; readonly name: string; readonly monthlyCredits: number }>
+  /** Where `plans` was read from: the plans on sale, or the plan tiers' own credits when those cannot be read. */
+  readonly plansFrom: "on-sale" | "tiers"
+  readonly rows: ReadonlyArray<PluginPriceSheetRow>
+}
+
+// ----------------------------------------------------------------------------
+// PluginServices.priceSheet — backend/src/ee/billing/price-sheet-beside.ts
+//
+// The words beside the prices of the admin price sheet (ADDITIVE-OPTIONAL,
+// `capabilities.adminPriceSheetBeside`): the host asks a plugin's
+// `PluginServices.priceSheet` for words to draw beside each price (figures in
+// columns of the plugin's own naming, a mark) and draws them as they come, in
+// the admin's two languages. The host knows nothing of what they mean.
+// Display only: nothing here refuses or changes a save. The host asks only for
+// a viewer its operator gate lets through, waits a few seconds at most, keeps
+// what is well formed (see the limits in price-sheet-beside.ts) and drops the
+// rest; with no answer it shows its own figures.
+// ----------------------------------------------------------------------------
+
+/** Words in the admin's two languages. A language left out is shown in the other's words. */
+export interface PluginPriceSheetWords {
+  readonly en: string
+  readonly he: string
+}
+
+/** One price as the host hands it to the service. */
+export interface PluginPriceSheetAskRow {
+  /** The price id (`model_pricing.model_identifier`). */
+  readonly id: string
+  readonly category: string | null
+  /** What the id prices, as the host reads it; null for an id of no model in the catalog. */
+  readonly what: PluginPriceSheetWhat | null
+  /** The price weighed: the row's saved price (`list`), or the price being typed (`open`). */
+  readonly baseCredits: number
+  /** What a run is charged at that price, as the Run button shows; null when it cannot be priced. */
+  readonly chargedCredits: number | null
+  /** The model runs on the alternate route, which sets what is charged whatever `baseCredits` is. */
+  readonly routed: boolean
+  readonly routeBaseCredits: number | null
+  readonly seededBaseCredits: number | null
+}
+
+/** How a mark is drawn: `bad` red, `warn` amber, `good` green, `none` grey. */
+export type PluginPriceSheetTone = "bad" | "warn" | "good" | "none"
+
+/** The words beside one price of the list. Every member is optional: what is left out reads "No data". */
+export interface PluginPriceSheetLine {
+  /** The row's name in each language; absent: the catalog's name. */
+  readonly name?: PluginPriceSheetWords
+  /** Under the credits in "Customer pays". */
+  readonly pays?: PluginPriceSheetWords
+  /** By column key: the figure, and a smaller line under it. A column with no entry reads "No data". */
+  readonly cells?: Readonly<Record<string, { readonly value: PluginPriceSheetWords; readonly note?: PluginPriceSheetWords }>>
+  /** The mark's chip; absent: "No data". */
+  readonly mark?: { readonly tone: PluginPriceSheetTone; readonly label: PluginPriceSheetWords }
+}
+
+/** The words beside the whole list (`list`). */
+export interface PluginPriceSheetList {
+  /** The columns drawn between "State" and "Mark", in order (the host draws at most 4; a key is `/^[a-z0-9-]{1,24}$/`). */
+  readonly columns: ReadonlyArray<{ readonly key: string; readonly label: PluginPriceSheetWords }>
+  /** Under the list; `link` is placed at the text's `{link}` mark (an admin path or an https address). */
+  readonly note?: { readonly text: PluginPriceSheetWords; readonly link?: { readonly href: string; readonly label: PluginPriceSheetWords } }
+  /** The heading of the open price's second section. */
+  readonly openTitle: PluginPriceSheetWords
+  /** By price id; an id left out reads "No data". */
+  readonly lines: Readonly<Record<string, PluginPriceSheetLine>>
+}
+
+/** The words beside the open price, at the price in its box (`open`). */
+export interface PluginPriceSheetOpen {
+  /** Under the section's heading. */
+  readonly sub?: PluginPriceSheetWords
+  /** Beside the price field, after the unit (the host puts ", " before it). */
+  readonly pays?: PluginPriceSheetWords
+  /** The figure of the "Customer pays" box (the host adds the credits under it). */
+  readonly paysFigure?: PluginPriceSheetWords
+  /** The boxes after "Customer pays", in order (the host draws at most 3). */
+  readonly figures: ReadonlyArray<{ readonly label: PluginPriceSheetWords; readonly value: PluginPriceSheetWords; readonly note?: PluginPriceSheetWords }>
+  readonly mark?: { readonly tone: PluginPriceSheetTone; readonly title: PluginPriceSheetWords; readonly text?: PluginPriceSheetWords }
+}
+
+/** Display only: nothing here refuses or changes a save. Null, a throw or a late answer: the host shows its own figures. */
+export interface PluginPriceSheetService {
+  /** Every price of the sheet, each at its saved price. Asked once per read of the sheet; the host waits 4 seconds. */
+  list?(ask: { readonly actorUserId: string; readonly rows: ReadonlyArray<PluginPriceSheetAskRow> }): Promise<PluginPriceSheetList | null>
+  /** One price at the price in its box (`row`), with its saved price beside it. Asked as an admin types; the host waits 2 seconds. */
+  open?(ask: {
+    readonly actorUserId: string
+    readonly row: PluginPriceSheetAskRow
+    readonly saved: { readonly baseCredits: number; readonly chargedCredits: number | null }
+  }): Promise<PluginPriceSheetOpen | null>
+}
+
+// ============================================================================
+// tk.operatorAlerts — backend/src/ee/billing/video-route-alerts.ts
+// ============================================================================
+
+/** The kinds an operator alert is filed under: the same as the host's own alerts'. */
+export type PluginOperatorAlertKind = "price-increase" | "settlement" | "balance" | "reconciliation" | "anomaly" | "route-unavailable"
+
+/** One alert a plugin files (`tk.operatorAlerts.record`). */
+export interface PluginOperatorAlert {
+  /**
+   * The alert's stable id (1 to 200 characters, trimmed, no control
+   * character): a second alert with the same key replaces the first one's
+   * message and time and keeps when it was first raised, never adds a line.
+   * Shown under a `plugin:` prefix, so it is never taken for one of the host's
+   * own alerts.
+   */
+  readonly key: string
+  readonly kind: PluginOperatorAlertKind
+  /**
+   * What the admin reads, in plain words (not empty; no control character but
+   * a newline or a tab; cut at 2,000 characters, as the host's own are). NO
+   * SENSITIVE DETAILS: no secret, key or token, no account or card details, no
+   * person's name, address or other identity. A job id or an amount is fine.
+   */
+  readonly message: string
+}
+
+/**
+ * The internal alerts an admin sees in the admin site (shown with the host's
+ * own route, balance and settlement alerts; never sent to a customer). A
+ * plugin files one there, for this environment, as the host does:
+ * deduplicated by its key, newest first. The plugins' alerts are kept apart
+ * from the host's and shown together with them: at most 50 are kept (their
+ * oldest go first), and a plugin's write never touches, delays or pushes out
+ * a host alert. Meant for conditions an admin should act on (a balance, a
+ * failing check), keyed so a repeat replaces its line: NOT for a per-job hot
+ * path, where one alert per job would crowd the list and spend a database
+ * write each. ADDITIVE-OPTIONAL (no CONTRACT_VERSION bump;
+ * `capabilities.operatorAlerts`) — `?.`-guard the group.
+ */
+export interface PluginOperatorAlertsToolkit {
+  /**
+   * Files `alert`, once it is kept. The same alert again (same key, kind and
+   * message as the one kept) writes nothing, and its time stays that of its
+   * last change. Throws, and keeps nothing, on a malformed alert (no key or a
+   * longer one, an unknown kind, an empty message, a control character or a
+   * broken one) or when it cannot be kept (retry it with the same key). A
+   * field this host does not know is ignored.
+   */
+  record(alert: PluginOperatorAlert): Promise<void>
 }
 
 /** One member per gated feature. `organizations` = `hasOrganizations()`. */
@@ -4577,6 +4862,19 @@ export interface PluginCapabilities {
    * such a request to `accepts` / `platformRoute`.
    */
   readonly routeChoices?: boolean
+  /**
+   * The host reads a `PluginPlatformRouteWatchAnswer` (`{ default: true,
+   * watch: { key } }`) from `platformRoute` / `platformRouteImage`: the run
+   * stays on the default provider, and the host reports how it ended —
+   * `alternateRoutes.platformRunFailed` for a failure of the provider's own,
+   * and `deliveredBy: "default"` + `watchKey` on the settled report when it
+   * delivered. Every settled report it sends carries `deliveredBy`, and a
+   * route-decided video job the route did not deliver says "default" (an
+   * image job the route did not deliver is still not reported). False (or
+   * absent): an older host, which reads that answer as null and never
+   * reports a default run.
+   */
+  readonly platformRunReports?: boolean
   /** `tk.adminVideoRoute`: a plugin's admin screen may read and change the per-model routing choices. */
   readonly adminVideoRoute?: boolean
   /**
@@ -4586,6 +4884,36 @@ export interface PluginCapabilities {
    * member.
    */
   readonly adminPricing?: boolean
+  /**
+   * `tk.operatorAlerts` exists (`PluginOperatorAlertsToolkit`): a plugin files
+   * an internal alert in the list an admin sees, deduplicated by its key as
+   * the host's own are. False (or absent): an older host, with no such member;
+   * a plugin then logs what it would have filed.
+   */
+  readonly operatorAlerts?: boolean
+  /**
+   * `tk.providers.defaultFor` exists: the provider of the platform's own chain
+   * that runs a model, with its name. False (or absent): an older host, with
+   * no such member.
+   */
+  readonly providerDefaults?: boolean
+  /**
+   * `tk.providers.balance` exists where credits exist: the default provider's
+   * balance as last read. False (or absent): an older host, with no such
+   * member.
+   */
+  readonly providerBalance?: boolean
+  /**
+   * `tk.adminPricing.sheet` exists where credits exist: the admin price sheet,
+   * from the function its admin route answers with. False (or absent): an
+   * older host, with no such member.
+   */
+  readonly adminPriceSheet?: boolean
+  /**
+   * The host asks `PluginServices.priceSheet` for the words beside each price
+   * of its price sheet. False (or absent): an older host, which never asks.
+   */
+  readonly adminPriceSheetBeside?: boolean
   /**
    * The host holds and settles a plugin's routed multi-segment run end to end
    * (`PluginRoutedRunPricing`, `http.reserveRoutedRun`, `jobs.settleRoutedRun`,
@@ -4617,6 +4945,112 @@ export interface PluginCapabilities {
    * values, and makes every request exactly as before the choice.
    */
   readonly castSwapQuality?: boolean
+  /**
+   * The admin site draws a table's input cells (`PanelCell` of kind "input"),
+   * keeps a row by its `key` and a block by its `id`, and sends every change
+   * on its own before any other request, with `changedAll` (the one field it
+   * carries; see the `route` of `PluginAdminPanel`). False (or absent): an older
+   * admin site shows an input cell's `text`; a plugin then keeps its earlier
+   * screen (a row's text and an Edit button).
+   */
+  readonly panelInputCells?: boolean
+  /** The admin site draws a `sticky` table in its own scrolling frame with its header row in sight. False (or absent): the whole table, its header scrolling away. */
+  readonly panelStickyTables?: boolean
+  /**
+   * The admin site draws a `detail-cards` block: cards side by side (one under
+   * another on a narrow screen), each with a title, a toned status and a list
+   * of label and value. False (or absent): an older admin site skips the block.
+   */
+  readonly panelDetailCards?: boolean
+  /**
+   * The admin site draws a `sentence` block: one line of words (bold or
+   * toned), fields, buttons and chips, framed or not, its parts spread or not.
+   * False (or absent): an older admin site skips the block.
+   */
+  readonly panelSentences?: boolean
+  /**
+   * The admin site draws a `jumps` block: links that bring a block of the view
+   * (by its `id`) into sight and move the focus to it. False (or absent): an
+   * older admin site skips the block.
+   */
+  readonly panelJumps?: boolean
+  /**
+   * The admin site draws a `choice` field: a group of buttons, one of them
+   * chosen (pressed, and drawn bold and filled). False (or absent): an older
+   * admin site skips the field.
+   */
+  readonly panelChoices?: boolean
+  /**
+   * The admin site honours a field's `labelHidden` (select, number, text,
+   * choice and radio): its label is read by a screen reader and not shown.
+   * False (or absent): an older admin site shows the label.
+   */
+  readonly panelHiddenLabels?: boolean
+  /**
+   * The admin site sends a picked file's name under its file field's
+   * `nameField`, beside its text. False (or absent): an older admin site sends
+   * the text alone.
+   */
+  readonly panelFileNames?: boolean
+  /** The admin site draws a view's `back` link above its title and honours its `hideLanguage`. False (or absent): neither. */
+  readonly panelInnerScreens?: boolean
+  /** The admin site draws a `heading` block. False (or absent): an older admin site skips it. */
+  readonly panelHeadings?: boolean
+  /** The admin site draws a text cell's `chip` and `chipUnder`. False (or absent): the text alone. */
+  readonly panelCellChips?: boolean
+  /** The admin site draws a text cell's `aside` beside its text. False (or absent): not shown. */
+  readonly panelCellAsides?: boolean
+  /** The admin site frames a text cell that is `selected`. False (or absent): not framed. */
+  readonly panelSelectedCells?: boolean
+  /** The admin site draws a row's `open.style` and a button's "link" style. False (or absent): as before. */
+  readonly panelRowActionStyles?: boolean
+  /** The admin site draws a radio option's `chip`. False (or absent): not shown. */
+  readonly panelOptionChips?: boolean
+  /** The admin site frames a `selected` detail card and draws an item's `strong`. False (or absent): neither. */
+  readonly panelSelectedCards?: boolean
+  /** The admin site honours a table's `captionHidden`. False (or absent): the caption is shown. */
+  readonly panelHiddenCaptions?: boolean
+  /** The admin site draws a checkbox that is `boxed`. False (or absent): a plain checkbox and its note beside it. */
+  readonly panelBoxedCheckboxes?: boolean
+  /** The admin site draws a text field that is `wide`. False (or absent): at its usual width. */
+  readonly panelWideFields?: boolean
+  /** The admin site keeps a `sentence` part's `group` together when the line breaks. False (or absent): the group is skipped. */
+  readonly panelLineGroups?: boolean
+  /** The admin site draws a `sentence` whose `flow` is "text" as running text. False (or absent): its parts side by side. */
+  readonly panelTextFlow?: boolean
+  /** The admin site puts a `sentence` part that is `end` at the line's end. False (or absent): in its place. */
+  readonly panelLineEnds?: boolean
+  /** The admin site honours a line's words' `width: "label"` and a select or text field's `width`. False (or absent): their own widths. */
+  readonly panelWidthHints?: boolean
+  /** The admin site draws a file field inside a `sentence`. False (or absent): the part shows nothing. */
+  readonly panelLineFiles?: boolean
+  /** The admin site never breaks a chip across lines. False (or absent): a long chip may wrap. */
+  readonly panelChipsWhole?: boolean
+  /** The admin site honours a table's `columnWidths`, the table scrolling sideways. False (or absent): columns share the width. */
+  readonly panelColumnWidths?: boolean
+  /** The admin site draws a `box` in its `frame` ("grey" or "card"). False (or absent): the box's own look. */
+  readonly panelBoxFrames?: boolean
+  /** The admin site draws an input cell's `subLines` under its `sub`. False (or absent): not shown. */
+  readonly panelCellSubLines?: boolean
+  /** The admin site draws a `sentence` part's `link`. False (or absent): the part shows nothing. */
+  readonly panelLineLinks?: boolean
+  /** The admin site draws a `columns` block. False (or absent): an older admin site skips the block. */
+  readonly panelColumns?: boolean
+  /**
+   * The admin site draws a view's `dialog` as a window over the page (`PanelDialog`). False (or absent): an older
+   * admin site ignores `dialog`, so a plugin then draws the same blocks in the page itself (below what opened them).
+   */
+  readonly panelDialogs?: boolean
+  /** The admin site draws an outlined button's `tone`. False (or absent): the button untoned. */
+  readonly panelButtonTones?: boolean
+  /** The admin site honours a number field's `width`. False (or absent): its own width. */
+  readonly panelNumberWidths?: boolean
+  /** The admin site draws a toned box whose `frame` is "stripe" with a stripe along its start side. False (or absent): the tone's own look. */
+  readonly panelStripeBoxes?: boolean
+  /** The admin site draws a table whose `frame` is "none" with no frame of its own. False (or absent): framed. */
+  readonly panelTableFrames?: boolean
+  /** The admin site draws a `detail-cards` block that is `compact` small. False (or absent): at the usual size. */
+  readonly panelCompactCards?: boolean
 }
 
 /**
@@ -6759,6 +7193,8 @@ export interface PluginServices {
   videoAssemblyRecovery?: {
     assemble(input: PluginVideoAssemblyInput): Promise<{ videoUrl: string }>
   }
+  /** The words beside each price of the admin price sheet (`capabilities.adminPriceSheetBeside`). Display only. */
+  priceSheet?: PluginPriceSheetService
   /** Public read projection for extension documents. Called only after the
    * host's share-by-link authorization. Null means unsupported; never return
    * raw authoring state as a fallback. Pure: no jobs, storage or writes. */
@@ -6848,6 +7284,11 @@ export interface PluginAlternateRouteRequest {
    * `alt:` prefix). Never a default-upstream task id.
    */
   draftRouteTaskRef?: string
+  /**
+   * ADDITIVE-OPTIONAL (no CONTRACT_VERSION bump). For `kind: "draft-finalize"`: the route id the draft itself ran on,
+   * so a platform-priced full render (`platformRoute`) goes to the supplier that made the draft.
+   */
+  draftRouteId?: string
   /** The catalog model id the run was priced on. */
   model: string
   /** The job's parent (read from `jobs.parent_job_id`), or null for a job run on its own. */
@@ -7106,6 +7547,13 @@ export interface PluginAlternateRoutesService {
    */
   platformRoute?(ask: PluginPlatformRouteAsk): PluginPlatformRouteAnswer | null
   /**
+   * ADDITIVE-OPTIONAL (no CONTRACT_VERSION bump). True when `platformRoute` takes a Seedance draft at the platform's
+   * price AND binds its full render (`kind: "draft-finalize"` with `draftRouteId`) to the supplier that made the
+   * draft, judged against the full render's own platform base and refused (never the default provider) when that
+   * supplier cannot take it. Absent or false: the host never sends a draft to `platformRoute`, as before.
+   */
+  readonly platformRouteDrafts?: boolean
+  /**
    * ADDITIVE-OPTIONAL (no CONTRACT_VERSION bump). Whether `platformRoute` would
    * ever take a run of `model` (a catalog model id) right now. Asked before
    * anything about the job is read; false and the job is never read for this
@@ -7120,6 +7568,18 @@ export interface PluginAlternateRoutesService {
    * (`jobId` keys it). Best effort: the charge never waits on it. Never throws.
    */
   platformSettled?(report: PluginPlatformSettledReport): void | Promise<void>
+  /**
+   * ADDITIVE-OPTIONAL (no CONTRACT_VERSION bump; `tk.capabilities.platformRunReports`).
+   * A job the service watched (`PluginPlatformRouteWatchAnswer`, from
+   * `platformRoute` or `platformRouteImage`) failed on the default provider
+   * for a reason of the provider's own. A report only: called after the
+   * failure is written, never awaited past a short limit, and nothing the
+   * service answers or throws changes the job, its refund or its message.
+   * Sent only by the failure write that flipped the job to failed, so once
+   * per job (key it by `jobId` all the same). Only the environment that
+   * admitted the job reports it.
+   */
+  platformRunFailed?(report: PluginPlatformRunFailedReport): void | Promise<void>
   /**
    * ADDITIVE-OPTIONAL (no CONTRACT_VERSION bump). What a routable video model
    * (`model`, a catalog model id) can be offered, answered from the service's
@@ -7165,6 +7625,20 @@ export interface PluginAlternateRoutesService {
    * nothing is said of the model (nothing hidden, no fallback).
    */
   routeChoices?(model: string): PluginRouteChoices | null
+  /**
+   * ADDITIVE-OPTIONAL (no CONTRACT_VERSION bump). Asked at the default
+   * provider's send of a routable video model, after the route did not take
+   * the request (no decision, a decision that stepped aside, a plugin's
+   * segment sent without a routed hold, a recovery's resend): may the default
+   * provider run it? `true` sends it. `false` stops the send before anything
+   * is created upstream; the job (or the plugin's segment) fails with "try
+   * again later" and its hold is returned (lib/default-run-gate.ts). `null`,
+   * any other answer or a throw (nothing known) stops it too, as a retryable
+   * failure: the last attempt fails the job with its hold returned. Absence
+   * (an older plugin, no router) sends it, as before. Pure and synchronous;
+   * asked for routable video models only.
+   */
+  defaultRunAllowed?(ask: PluginDefaultRunAsk): boolean | null
   /**
    * ADDITIVE-OPTIONAL. A reference figure for one price id, in base credits
    * (the unit of a price-list row, before markup), that the admin price sheet
@@ -7276,6 +7750,16 @@ export interface PluginAlternateRoutesService {
 /** A setting `PluginAlternateRoutesService.routeChoices` may name. */
 export type PluginRouteChoiceSetting = "mode" | "input" | "resolution" | "duration" | "aspectRatio" | "sound" | "referenceTaskType"
 
+/** What `PluginAlternateRoutesService.defaultRunAllowed` is asked with. */
+export interface PluginDefaultRunAsk {
+  /** The catalog model id of the send. */
+  readonly model: string
+  /** The service the run belongs to (the parent job's type for a plugin's segment or child job, else the lane); absent when the host cannot tell. */
+  readonly service?: string
+  /** The request as the host would offer it to a route, built from the prepared body; null when the body has a setting a route request cannot carry. */
+  readonly request: PluginAlternateRouteRequest | null
+}
+
 /** What `PluginAlternateRoutesService.routeChoices` answers for one model. */
 export interface PluginRouteChoices {
   /** True: a route-priced request the route declines is refused. False: it runs on the default provider at the default price. */
@@ -7354,14 +7838,24 @@ export interface PluginPlatformRouteImageAsk {
 export interface PluginImageRouteSettledReport {
   readonly jobId: string
   readonly model: string
+  /** The route the decision named; "" for a watched run, which had no route decision. */
   readonly routeId: string
+  /** "platform" for a watched run (held and charged as the default provider's). */
   readonly priceMode: "route" | "platform"
   /** The credits the person was charged (after markup), as committed. */
   readonly chargedCredits: number
   /** The base the charge was built on: the route's quote in credits ("route"), or the default hold's ("platform"). */
   readonly baseCredits: number
-  /** What the route reported the task cost, USD; null when it reported none. */
+  /** What the route reported the task cost, USD; null when it reported none (always null when `deliveredBy` is "default"). */
   readonly billedUsd: number | null
+  /**
+   * ADDITIVE (`platformRunReports`). Who delivered the result: "route" for a
+   * routed image (the only settled report an older host sends), "default" for
+   * a watched run the default provider delivered. Absent: an older host.
+   */
+  readonly deliveredBy?: PluginPlatformDeliveredBy
+  /** ADDITIVE (`platformRunReports`). The `watch.key` of a watched run, as the service gave it; absent for any other job. */
+  readonly watchKey?: string
 }
 
 /** One model's saved routing choice (`tk.adminVideoRoute`): its route, and per service overrides. */
@@ -7396,6 +7890,31 @@ export interface PluginPlatformRouteAsk {
 export type PluginPlatformRouteAnswer =
   | { readonly routeId: string; readonly waitMinutes?: number }
   | { readonly refuse: true }
+  | PluginPlatformRouteWatchAnswer
+
+/**
+ * ADDITIVE (`tk.capabilities.platformRunReports`). An answer of `platformRoute`
+ * / `platformRouteImage`: the run stays on the default provider, exactly as a
+ * null answer leaves it (same hold, same send, same charge, same refund), and
+ * the host keeps a small signed record on the job (`PLATFORM_RUN_WATCH_KEY`)
+ * so it can tell the service how that default run ended:
+ *   - `platformRunFailed`, when the default provider's run fails for a reason
+ *     of the provider's own (never content, the request, the payer, a stop);
+ *   - `platformSettled` / `platformSettledImage` with `deliveredBy: "default"`
+ *     and `watchKey`, when the default provider delivered and the charge was
+ *     committed.
+ * Only the process of the environment that admitted the job reports it.
+ * `watch.key` is opaque to the host: a non-empty string of at most 200
+ * characters, returned as it was given in every report of this job (a longer
+ * or empty key reads as a null answer: no record, no reports).
+ *
+ * An older host (no `platformRunReports`) reads this answer as null: the run
+ * is the default one and nothing is reported.
+ */
+export interface PluginPlatformRouteWatchAnswer {
+  readonly default: true
+  readonly watch: { readonly key: string }
+}
 
 /**
  * ADDITIVE. Why a route refuses an image request, in the host's own words: the
@@ -7412,20 +7931,79 @@ export type PluginImageRouteRefusalReason = "choice_not_offered" | "size_or_leng
 export type PluginPlatformRouteImageAnswer =
   | { readonly routeId: string; readonly waitMinutes?: number }
   | { readonly refuse: true; readonly reason?: PluginImageRouteRefusalReason }
+  | PluginPlatformRouteWatchAnswer
+
+/**
+ * Who delivered a settled job's result (ADDITIVE, `platformRunReports`):
+ * "route" — a task of the route the decision named; "default" — the default
+ * provider (a watched run, or a platform-priced decision whose route never
+ * delivered and the default provider ran the job).
+ */
+export type PluginPlatformDeliveredBy = "default" | "route"
 
 /** What `platformSettled` reports. */
 export interface PluginPlatformSettledReport {
   readonly jobId: string
   readonly model: string
   readonly service: string
+  /** The route the decision named; "" for a watched run, which had no route decision. */
   readonly routeId: string
   /** The credits the person was charged (after markup), as committed. */
   readonly chargedCredits: number
   /** The base the platform price was built on (as asked in `platformRoute`). */
   readonly baseCredits: number
-  /** What the route billed for the job's delivered send, USD; null when it has reported no bill yet. */
+  /** What the route billed for the job's delivered send, USD; null when it has reported no bill yet (always null when `deliveredBy` is "default"). */
   readonly billedUsd: number | null
+  /**
+   * ADDITIVE (`platformRunReports`). Who delivered the result. A host that
+   * declares the capability always sets it, and reports a route-decided job
+   * the route did not deliver as "default" (an older host reported it with
+   * `billedUsd: null` and no way to tell). Absent: an older host.
+   */
+  readonly deliveredBy?: PluginPlatformDeliveredBy
+  /** ADDITIVE (`platformRunReports`). The `watch.key` of a watched run, as the service gave it; absent for any other job. */
+  readonly watchKey?: string
 }
+
+/**
+ * ADDITIVE (`platformRunReports`). What `platformRunFailed` reports: a watched
+ * job (`PluginPlatformRouteWatchAnswer`) whose run on the default provider
+ * failed for a reason of the provider's own. No error text and nothing of the
+ * person or the request is in it.
+ */
+export interface PluginPlatformRunFailedReport {
+  readonly jobId: string
+  /** Which answer watched it: `platformRoute` ("video") or `platformRouteImage` ("image"). */
+  readonly kind: "video" | "image"
+  /** The catalog model id the watch was asked for (the request's `model`). */
+  readonly model: string
+  /** The `watch.key` the service gave, unchanged. */
+  readonly key: string
+  /** The environment that admitted the job (always the reporting process's own). */
+  readonly env: string
+  /**
+   * An opaque tag of the person who paid for the run, so a service can cap
+   * how many failures one payer counts for: a failure the host classes as
+   * the provider's may still be a fault of the request it could not tell
+   * apart, and one payer (or an agent in a loop) should never reach a
+   * threshold alone. One payer always has the same tag and two payers
+   * different ones; it is an HMAC under the host's secret, cut to 128 bits
+   * (22 base64url characters), and never yields the id. Absent when the job
+   * names no payer.
+   */
+  readonly payer?: string
+  /**
+   * Where the run failed: "start" — the send was refused before a task
+   * existed; "run" — the provider's task ended failed; "timeout" — the task
+   * never finished within the host's limit.
+   */
+  readonly stage: PluginPlatformRunFailureStage
+  /** When the failure was written (ISO timestamp). */
+  readonly at: string
+}
+
+/** Where a watched default run failed (`PluginPlatformRunFailedReport.stage`). */
+export type PluginPlatformRunFailureStage = "start" | "run" | "timeout"
 
 // ============================================================================
 // House models — models a deployment offers under its own label
@@ -7675,10 +8253,38 @@ export interface PluginAdminPanel {
    * The plugin's own admin route answering this panel; must start with
    * "/v1/admin/" and be a plain path (no query, no fragment, no "..", no "//").
    * The plugin registers it itself (`registerRoutes`) and guards it as admin-only.
-   * `GET <route>?lang=he|en&view=<id>` and `POST <route> { lang, view, state, changed?, action? }`
+   * `GET <route>?lang=he|en&view=<id>` and `POST <route> { lang, view, state, changed?, changedAll?, action? }`
    * both answer a `PanelView`.
+   *
+   * A POST's `state` is the view's state merged with every field's current
+   * value (input cells included). `changed` names the field whose change sent
+   * it. `changedAll` (additive) is the list of the fields that change carries:
+   * with this admin site always exactly one name, the same as `changed`,
+   * because a change to another field sends the waiting one first, on its own.
+   * A route reads it as a list all the same. A change waiting for its pause
+   * is sent on its own BEFORE any other request (a button, a row's open or
+   * button, a tab, a language switch, another field's change), and no other
+   * request goes out before it is answered.
+   *
+   * The host waits 30 seconds for an answer. Past that it stops waiting: the
+   * next request goes out, an answer that arrives later is not shown, and the
+   * admin is told the request was not answered (for a change: that it is not
+   * known to be saved). A route answers well within that.
+   *
+   * A change still waiting as the page is left (the tab closed or reloaded)
+   * is sent at once, best effort: with the auth headers of the page's last
+   * request, without waiting for a change still on its way, as a request that
+   * outlives the page. Nobody is told if it fails, as the page is gone; when
+   * the page made no request yet, it is not sent.
+   *
+   * So a route reconciles what it saves from the WHOLE `state`, comparing each
+   * value with what is saved: it never saves from `changed` alone, and it reads
+   * a name missing from `state` as unchanged (a request from a stale tab, or
+   * from an older admin site, carries only the fields it showed).
    */
   readonly route: string
+  /** Additive: the admin menu marks the panel "New". Only `true` marks it. */
+  readonly isNew?: boolean
 }
 
 /** What a panel route answers (GET and POST alike). The host keeps nothing but `state` between answers. */
@@ -7686,26 +8292,143 @@ export interface PanelView {
   /** The view this answer shows; the host sends it back with the next request (a button may move to another view). */
   readonly view?: string
   readonly dir: "rtl" | "ltr"
+  /** The page's heading. A screen opened from another (one item of a list) names itself here ("Item A"). */
   readonly title: string
+  /** A line under the title; absent, none (an inner screen shows none). */
   readonly subtitle?: string
+  /** Absent: no tabs (an inner screen shows none). */
   readonly tabs?: ReadonlyArray<{ readonly view: string; readonly label: string; readonly selected?: boolean }>
+  /**
+   * Additive (`capabilities.panelInnerScreens`): a small link above the title, back to where the screen was
+   * opened from ("Back to all items"). Pressed, the host POSTs `{ lang, view, state, action }` with its
+   * `action`, as a button does, and like a button it waits while a request is in flight. An older host does
+   * not show it: a plugin then keeps a button of its own. A `back` with an empty `label` or `action` is not drawn.
+   */
+  readonly back?: { readonly label: string; readonly action: string }
+  /**
+   * Additive (`capabilities.panelInnerScreens`): true hides the language switch (an inner screen shows none),
+   * only where the host draws the view's `back`: a screen with no way back keeps its language switch.
+   */
+  readonly hideLanguage?: boolean
   readonly blocks: ReadonlyArray<PanelBlock>
   /** Opaque state the host keeps and sends back with every POST (merged with the fields' current values). */
   readonly state?: Readonly<Record<string, unknown>>
   readonly toast?: { readonly tone: "ok" | "error"; readonly text: string }
+  /**
+   * Additive (`capabilities.panelDialogs`): part of the screen opened in a window over the page (one item of a
+   * list, edited), the page staying behind it, dimmed. Present, the window is open; absent, it is closed: the
+   * host opens and closes it by the answer alone, so an answer that keeps it keeps it open (a field's change
+   * inside it keeps its scroll and the focus). An older host ignores it: see `panelDialogs`.
+   */
+  readonly dialog?: PanelDialog
+}
+
+/**
+ * Additive (`capabilities.panelDialogs`): a window over the page. Its head holds its `title` (its name for a
+ * screen reader) and its close button; its `blocks` scroll between the head and its `footer`, which stays in
+ * sight. Its blocks are blocks of the view: their fields' values go into the state and a change to one is sent
+ * as any field's change is; their buttons send their actions as any button does.
+ *
+ * The close button, the Escape key and a press on the dimmed page each POST `{ lang, view, state, action }` with
+ * `close.action`, as a button does (and, like a button, not while a request is in flight). The host neither keeps
+ * nor drops what was typed in it: the plugin decides, and answers with no `dialog` to close it. The focus goes into
+ * the window as it opens, stays in it, and goes back to what opened it as it closes; the page behind it is out of
+ * a screen reader's reach and does not scroll. A `dialog` with an empty `title`, or a `close` with an empty
+ * `label` or `action`, is not drawn (nor are its fields fields of the view).
+ */
+export interface PanelDialog {
+  readonly title: string
+  readonly close: { readonly label: string; readonly action: string }
+  readonly blocks: ReadonlyArray<PanelBlock>
+  /** One line at the window's foot, drawn as a `sentence` block's parts are ("Save", a "Cancel" link, a note). */
+  readonly footer?: ReadonlyArray<PanelSentencePart>
 }
 
 /** A colour hint. Never meaning alone: the text itself carries the word (a "loss" cell says so). */
 export type PanelTone = "ok" | "loss" | "warn" | "muted" | "info"
 
-export type PanelCell = string | { readonly text: string; readonly sub?: string; readonly tone?: PanelTone; readonly strong?: boolean }
+/**
+ * Additive: a chip: short words on a rounded ground of its tone ("New", "In use"). The words carry the
+ * meaning; the tone only colours them. A tone the host does not know draws it in the muted tone.
+ */
+export interface PanelChip {
+  readonly text: string
+  readonly tone?: PanelTone
+}
 
-/** A button of a `buttons` block: the host POSTs `{ lang, view, state, action }`. `status` is a short caption beside it. */
+/**
+ * One cell of a table row: a text (a string, or a text with a line under it,
+ * a tone and a weight), or (additive) an input.
+ *
+ * An input cell holds one select, number or text field in its row. Its value
+ * goes into the state under `field.name`, as a `fields` block's field does,
+ * and a change POSTs `{ changed: field.name }` the same way (see
+ * `PluginAdminPanel.route` for how a route reconciles what it saves). The
+ * host draws the field without a label of its own: its column's header is
+ * its visible label, and a screen reader hears that header and the row's
+ * first cell ("Price: Model A"; the field's `label` stands in where the
+ * column has no header), so keep `field.label` the header's words. `sub`
+ * shows under the field, in the cell's `tone`. `text` is what an older host
+ * shows in its place (it reads the cell as a text cell, `sub` and `tone` too):
+ * the value as words, e.g. the chosen option's label. A host shows the `text`
+ * of a cell whose field it cannot draw.
+ *
+ * A text cell may (additive) draw its text as a chip (`chip`,
+ * `capabilities.panelCellChips`), carry a chip under it (`chipUnder`, the same
+ * capability), words beside it on its line (`aside`,
+ * `capabilities.panelCellAsides`), and be framed in blue (`selected`,
+ * `capabilities.panelSelectedCells`). An older host draws the text alone.
+ *
+ * A number field (in a cell or not) sends null while its box holds no number:
+ * a route never saves null, nor a value it would refuse (a negative price).
+ * Every name in a view is one key of one state: an input cell's, a field's,
+ * and the keys a row's open or button state sets must not collide.
+ */
+export type PanelCell =
+  | string
+  | {
+      readonly text: string
+      readonly sub?: string
+      readonly tone?: PanelTone
+      readonly strong?: boolean
+      readonly chip?: boolean
+      readonly chipUnder?: PanelChip
+      readonly aside?: { readonly text: string; readonly tone?: PanelTone }
+      readonly selected?: boolean
+    }
+  | {
+      readonly kind: "input"
+      readonly field: PanelCellField
+      readonly text: string
+      readonly sub?: string
+      readonly tone?: PanelTone
+      /**
+       * Additive (`capabilities.panelCellSubLines`): more short lines under `sub`, each on its own line, muted,
+       * describing the field as `sub` does ("Credits per image", then a rate under it).
+       */
+      readonly subLines?: ReadonlyArray<string>
+    }
+
+/** The fields an input cell holds (`PanelCell`). */
+export type PanelCellField = Extract<PanelField, { readonly kind: "select" } | { readonly kind: "number" } | { readonly kind: "text" }>
+
+/**
+ * A button of a `buttons` block: the host POSTs `{ lang, view, state, action }`. `status` is a short caption beside it.
+ * `style` "link" (additive, `capabilities.panelRowActionStyles`): drawn as an underlined link, still a button; an
+ * older host draws a style it does not know as "secondary".
+ */
 export interface PanelButton {
   readonly action: string
   readonly label: string
-  readonly style?: "primary" | "secondary" | "dashed"
+  readonly style?: "primary" | "secondary" | "dashed" | "link"
   readonly status?: { readonly text: string; readonly tone?: PanelTone }
+  /**
+   * Additive (`capabilities.panelButtonTones`): an outlined ("secondary", or no style) button's border and
+   * words in this tone: "ok" green, "loss" red, "warn" amber, "muted" grey with plain words, "info" blue as
+   * before. The words carry the meaning ("Correct", "Wrong"); the tone only colours them. A button of another
+   * style ignores it; an older host draws the button untoned.
+   */
+  readonly tone?: PanelTone
 }
 
 /**
@@ -7731,31 +8454,216 @@ export interface PanelLink {
   readonly label: string
 }
 
-/** One block of a panel view. The host skips a kind it does not know, so a newer plugin never breaks an older host. */
-export type PanelBlock =
+/**
+ * Additive: one card of a `detail-cards` block. The host draws its `title` as a heading (none where it is
+ * empty), its `status` as a toned chip beside it (the words carry the meaning; the tone only colours them), and
+ * its `items` as a list of terms and values, a value in its `tone` and bold where `strong`. `selected`
+ * (`capabilities.panelSelectedCards`): the card framed thick in blue (the one chosen). A
+ * status or an item tone the host does not know shows untoned.
+ */
+export interface PanelDetailCard {
+  readonly title: string
+  readonly status?: PanelChip
+  readonly selected?: boolean
+  readonly items: ReadonlyArray<{ readonly label: string; readonly value: string; readonly tone?: PanelTone; readonly strong?: boolean }>
+}
+
+/**
+ * Additive: a field set inside a `sentence` line (a select, number, text, checkbox or file field). A select,
+ * number, text or file field's `label` is never shown: it is the field's name for a screen reader ("Days"), as
+ * the words around it are its visible label; a field with an empty `label` is not drawn. A checkbox shows its
+ * `label` beside it, and its label toggles it. A file field (`capabilities.panelLineFiles`) is its picker
+ * alone, its file read and sent as a fields block's file field's is.
+ */
+export interface PanelSentenceField {
+  readonly field: PanelLineField
+  /** Additive (`capabilities.panelLineEnds`): see `PanelLinePart`. */
+  readonly end?: boolean
+}
+
+/** The fields a `sentence` line holds (`PanelSentenceField`). */
+export type PanelLineField = Extract<
+  PanelField,
+  { readonly kind: "select" } | { readonly kind: "number" } | { readonly kind: "text" } | { readonly kind: "checkbox" } | { readonly kind: "file" }
+>
+
+/**
+ * Additive: one part of a `sentence` line, in order: a string is words; `{ text }` is words drawn bold
+ * (`strong`) or in a tone (a status: "Saved"); `{ field }` a field (`PanelSentenceField`); `{ button }` a button,
+ * which sends its action as any button does (a "link" style one reads as a link: "Cancel"); `{ chip }` a chip;
+ * `{ link }` (`capabilities.panelLineLinks`) a link, checked and drawn as a `text` block's link is (an admin
+ * page or an https address; any other is its label alone). A part the host does not know shows nothing.
+ *
+ * `end` (additive, `capabilities.panelLineEnds`): the part, and the parts after it, sit at the line's end (a
+ * "Remove" at the end of a rule's line); in a line whose `flow` is "text" it stays in its place. Words'
+ * `width` "label" (`capabilities.panelWidthHints`): the words take a fixed width, so the fields after them line
+ * up with those of the next line ("First shelf" over "If it is full").
+ */
+export type PanelLinePart =
+  | string
+  | { readonly text: string; readonly strong?: boolean; readonly tone?: PanelTone; readonly width?: "label"; readonly end?: boolean }
+  | PanelSentenceField
+  | { readonly button: PanelButton; readonly end?: boolean }
+  | { readonly chip: PanelChip; readonly end?: boolean }
+  | { readonly link: PanelLink; readonly end?: boolean }
+
+/**
+ * Additive (`capabilities.panelLineGroups`): parts kept together. When the line breaks, the group moves to the
+ * next line as one, never split between two (a chip with the words that explain it); a group longer than the
+ * line breaks inside as text does. A group holds no group (one inside it shows nothing). `end`: as a part's.
+ */
+export interface PanelLineGroup {
+  readonly group: ReadonlyArray<PanelLinePart>
+  readonly end?: boolean
+}
+
+/** One part of a `sentence` line: a part (`PanelLinePart`) or a group of parts kept together (`PanelLineGroup`). */
+export type PanelSentencePart = PanelLinePart | PanelLineGroup
+
+/** Additive: one link of a `jumps` block: `to` is the `id` of a block of the same view. */
+export interface PanelJump {
+  readonly to: string
+  readonly label: string
+}
+
+/**
+ * One block of a panel view. The host skips a kind it does not know, so a newer plugin never breaks an older host.
+ * `id` (additive): the block's name, unique among the blocks beside it. The host keeps the block by it, so when an
+ * answer adds, drops or moves blocks around it, the block keeps its place: the control the admin is in, and what they
+ * are typing, stay in it. Without one a block is kept by its kind and place.
+ */
+export type PanelBlock = { readonly id?: string } & (
   | { readonly kind: "section"; readonly title?: string; readonly text?: string; readonly blocks: ReadonlyArray<PanelBlock> }
-  | { readonly kind: "box"; readonly tone?: PanelTone; readonly selected?: boolean; readonly blocks: ReadonlyArray<PanelBlock> }
+  | {
+      readonly kind: "box"
+      readonly tone?: PanelTone
+      readonly selected?: boolean
+      /**
+       * Additive (`capabilities.panelBoxFrames`): "grey", a grey ground with no border (a line and its note
+       * together); "card", a white bordered card. A box that is `selected` or has a `tone` keeps that look.
+       * "stripe" (additive, `capabilities.panelStripeBoxes`): a box with a `tone` (an alert) drawn on its tone's
+       * ground with a thin border and a thick stripe of its tone along its start side; without a tone, as a box
+       * with no `frame`. An older host draws a toned box in its tone's own look.
+       */
+      readonly frame?: "grey" | "card" | "stripe"
+      readonly blocks: ReadonlyArray<PanelBlock>
+    }
   | { readonly kind: "text"; readonly text: string; readonly tone?: PanelTone; readonly strong?: boolean; readonly link?: PanelLink }
   | { readonly kind: "cards"; readonly cards: ReadonlyArray<{ readonly label: string; readonly value: string; readonly note?: string; readonly tone?: PanelTone }> }
   | {
       readonly kind: "table"
       readonly caption?: string
+      /** Additive (`capabilities.panelHiddenCaptions`): the caption is read by a screen reader and not shown. */
+      readonly captionHidden?: boolean
       readonly columns: ReadonlyArray<string>
+      /**
+       * Additive (`capabilities.panelColumnWidths`): each column's least width, by its place in `columns`
+       * ("sm", "md", "lg"; null or absent: its own). A table wider than its frame scrolls sideways rather than
+       * squeezing its cells (a wide first column keeps a model's name on a line or two).
+       */
+      readonly columnWidths?: ReadonlyArray<"sm" | "md" | "lg" | null>
+      /**
+       * Additive: a long table. The host shows it in a frame at most about
+       * three quarters of the window high that scrolls by itself, its header
+       * row kept in sight. An older host shows the whole table, and its header
+       * scrolls away with the page.
+       */
+      readonly sticky?: boolean
+      /**
+       * Additive (`capabilities.panelTableFrames`): "none", the table drawn with no frame of its own, its grey
+       * header strip and rows straight on the card or section around it. An older host frames it.
+       */
+      readonly frame?: "none"
       readonly rows: ReadonlyArray<{
+        /**
+         * Additive: the row's name, unique in its table (a model id). The host keeps the row by it, so when an
+         * answer sorts, adds or drops rows, a control the admin is in stays in its own row (never another row's
+         * model). Without one: the first input cell's field name, else the first cell's text, else its place.
+         */
+        readonly key?: string
         readonly cells: ReadonlyArray<PanelCell>
         readonly tone?: PanelTone
-        /** A row the admin can open: the host POSTs `{ action: "open", view: open.view, state: { ...state, ...open.state } }`. */
-        readonly open?: { readonly view: string; readonly label: string; readonly state?: Readonly<Record<string, unknown>> }
+        /**
+         * A row the admin can open: the host POSTs `{ action: "open", view: open.view, state: { ...state, ...open.state } }`.
+         * `style` (additive, `capabilities.panelRowActionStyles`): "link" an underlined link, "secondary" an
+         * outlined button, "primary" a filled one; absent, blue words as before.
+         */
+        readonly open?: {
+          readonly view: string
+          readonly label: string
+          readonly state?: Readonly<Record<string, unknown>>
+          readonly style?: "link" | "secondary" | "primary"
+        }
         /** Additive: the row's own buttons, after its open. */
         readonly buttons?: ReadonlyArray<PanelRowButton>
       }>
     }
   | { readonly kind: "fields"; readonly fields: ReadonlyArray<PanelField> }
   | { readonly kind: "buttons"; readonly buttons: ReadonlyArray<PanelButton> }
+  /**
+   * Additive (`capabilities.panelDetailCards`): cards side by side, one under another on a narrow screen.
+   */
+  | {
+      readonly kind: "detail-cards"
+      readonly cards: ReadonlyArray<PanelDetailCard>
+      /**
+       * Additive (`capabilities.panelCompactCards`): small cards (two side by side to compare): a smaller
+       * title, tighter padding, and each card's `status` as small toned words beside the title, not a chip.
+       * An older host draws the cards at their usual size.
+       */
+      readonly compact?: boolean
+    }
+  /**
+   * Additive (`capabilities.panelSentences`): one line of parts (`PanelSentencePart`): words, bold or toned
+   * words, fields, buttons and chips, side by side, breaking between parts on a narrow screen. Its fields'
+   * values go into the state and a change to one is sent as any field's change is. `frame`: drawn inside a
+   * bordered box ("border") or a grey one ("grey"). `spread`: its first part at the line's start and the rest
+   * at its end. `flow` "text" (additive, `capabilities.panelTextFlow`): its parts flow as running text, words
+   * after a chip going on beside it and breaking where the line ends (no `spread` or `end` then).
+   */
+  | {
+      readonly kind: "sentence"
+      readonly parts: ReadonlyArray<PanelSentencePart>
+      readonly frame?: "border" | "grey"
+      readonly spread?: boolean
+      readonly flow?: "text"
+    }
+  /**
+   * Additive (`capabilities.panelJumps`): links to blocks of the view, after an optional `label`. A link
+   * brings the first block whose `id` is its `to` into sight and moves the focus to it; one whose `to`
+   * names no block of the view the host draws shows its label alone.
+   */
+  | { readonly kind: "jumps"; readonly label?: string; readonly links: ReadonlyArray<PanelJump> }
+  /**
+   * Additive (`capabilities.panelHeadings`): a large heading inside the screen (the item opened below a list),
+   * at the heading level of the blocks beside it.
+   */
+  | { readonly kind: "heading"; readonly text: string }
+  /**
+   * Additive (`capabilities.panelColumns`): groups of blocks side by side, each column its blocks one under
+   * another (four plans' cards, each with its fields); one under another on a narrow screen. Its fields are
+   * fields of the view, and an `id` inside it is a jump target, as in a section.
+   */
+  | { readonly kind: "columns"; readonly columns: ReadonlyArray<ReadonlyArray<PanelBlock>> }
+)
 
-/** An input of a panel view. Its `name` is the key its current value takes in the state the host POSTs back. */
+/**
+ * An input of a panel view. Its `name` is the key its current value takes in the state the host POSTs back.
+ * `labelHidden` (additive, `capabilities.panelHiddenLabels`; select, number, text, choice and radio): the label
+ * is read by a screen reader and not shown, for a field whose place says what it is (a list of rows of fields
+ * with no header strip above it; a radio group whose section heading names it).
+ */
 export type PanelField =
-  | { readonly kind: "select"; readonly name: string; readonly label: string; readonly value: string; readonly options: ReadonlyArray<{ readonly value: string; readonly label: string }> }
+  | {
+      readonly kind: "select"
+      readonly name: string
+      readonly label: string
+      readonly value: string
+      readonly options: ReadonlyArray<{ readonly value: string; readonly label: string }>
+      readonly labelHidden?: boolean
+      /** Additive (`capabilities.panelWidthHints`): the field's width, "sm", "md" or "lg", so fields line up. */
+      readonly width?: "sm" | "md" | "lg"
+    }
   | {
       readonly kind: "number"
       readonly name: string
@@ -7765,15 +8673,55 @@ export type PanelField =
       readonly step?: number
       readonly suffix?: string
       readonly placeholder?: string
+      readonly labelHidden?: boolean
+      /** Additive (`capabilities.panelNumberWidths`): the box's width, "sm", "md" or "lg" (an amount wider than a count). */
+      readonly width?: "sm" | "md" | "lg"
     }
-  | { readonly kind: "text"; readonly name: string; readonly label: string; readonly value: string; readonly placeholder?: string }
-  | { readonly kind: "checkbox"; readonly name: string; readonly label: string; readonly value: boolean; readonly note?: string }
+  | {
+      readonly kind: "text"
+      readonly name: string
+      readonly label: string
+      readonly value: string
+      readonly placeholder?: string
+      readonly labelHidden?: boolean
+      /** Additive (`capabilities.panelWideFields`): the field takes most of its line (a name beside a short number). */
+      readonly wide?: boolean
+      /** Additive (`capabilities.panelWidthHints`): the field's width, "sm", "md" or "lg" (`wide` wins). */
+      readonly width?: "sm" | "md" | "lg"
+    }
+  | {
+      /**
+       * Additive (`capabilities.panelChoices`): buttons side by side, the one whose `value` is chosen pressed
+       * (drawn bold and filled; a screen reader hears it pressed). Pressing another sends a change, as any
+       * field's change is sent. Its `label` names the group.
+       */
+      readonly kind: "choice"
+      readonly name: string
+      readonly label: string
+      readonly value: string
+      readonly options: ReadonlyArray<{ readonly value: string; readonly label: string }>
+      readonly labelHidden?: boolean
+    }
+  | {
+      readonly kind: "checkbox"
+      readonly name: string
+      readonly label: string
+      readonly value: boolean
+      readonly note?: string
+      /**
+       * Additive (`capabilities.panelBoxedCheckboxes`): drawn inside a bordered box, its label bold and its
+       * `note` under it as the explanation.
+       */
+      readonly boxed?: boolean
+    }
   | {
       readonly kind: "radio"
       readonly name: string
       readonly label: string
       readonly value: string
-      readonly options: ReadonlyArray<{ readonly value: string; readonly label: string; readonly note?: string }>
+      /** `chip` (additive, `capabilities.panelOptionChips`): a chip beside the option's label ("The default"). */
+      readonly options: ReadonlyArray<{ readonly value: string; readonly label: string; readonly note?: string; readonly chip?: PanelChip }>
+      readonly labelHidden?: boolean
     }
   | {
       /**
@@ -7795,6 +8743,15 @@ export type PanelField =
       readonly maxBytes: number
       /** A short line under the field. */
       readonly note?: string
+      /**
+       * Additive (`capabilities.panelFileNames`): the state key the picked file's name goes under, sent beside
+       * its text (null while no file is picked), e.g. "catalog-2026-12-05.csv". The host sends no name where
+       * this key is the field's own name or another field's name, so a name never overwrites a field's value.
+       * A key of the view's state of that name is the name's own (the name the plugin last recorded, handed
+       * back), and the picked file's name, or null, replaces it. The name is what the admin's computer called
+       * the file: input a person typed, to show or record as words, never to use as a path.
+       */
+      readonly nameField?: string
     }
 
 /** The file field of `PanelField`. */

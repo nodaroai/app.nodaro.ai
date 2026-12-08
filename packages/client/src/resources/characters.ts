@@ -753,8 +753,9 @@ export class CharactersResource {
   /**
    * Start training a high-fidelity model of the character on its own images
    * (Nodaro Cloud only — other editions answer `NotFoundError`). Reserves the
-   * training price up front and refunds it if the training fails or is
-   * cancelled. Resolves at once (202); a training takes about 15 minutes —
+   * training price up front and refunds it if the training fails (a training
+   * stopped after it started is charged, not refunded: it was already sent to
+   * the model). Resolves at once (202); a training takes about 15 minutes —
    * follow it with {@link trainingStatus}. Once it succeeds, a workflow's
    * Generate Image node whose prompt @-mentions this one character runs on the
    * trained model.
@@ -777,8 +778,9 @@ export class CharactersResource {
   }
 
   /**
-   * Remove the character's trained model (Nodaro Cloud only): cancels a
-   * training in flight and refunds its reservation, deletes the model, and
+   * Remove the character's trained model (Nodaro Cloud only): stops a
+   * training in flight (already sent to the model, so it is charged, not
+   * refunded), deletes the model, and
    * clears the training record (`trainingStatus` then reads `untrained`).
    * Generations go back to reference images. Cannot be undone — a new model
    * means a new, paid training. An OAuth app token needs the `assets:write`

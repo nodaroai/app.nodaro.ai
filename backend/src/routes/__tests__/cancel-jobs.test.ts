@@ -88,11 +88,23 @@ vi.mock("@/ee/billing/llm-cancel-settle.js", () => ({
   ledgerInFlight: () => false,
 }))
 
+// Whether this database has the send marker (`videoRouteSchemaReady`): it does, unless a test says not.
+const schema = vi.hoisted(() => ({ ready: true }))
+vi.mock("@/lib/video-route-schema.js", async (importOriginal) => {
+  const { STOP_RULE_COLUMNS, STOP_RULE_COLUMNS_BEFORE_MIGRATION } = await import("@/lib/stop-rule.js")
+  return {
+    ...(await importOriginal<typeof import("@/lib/video-route-schema.js")>()),
+    videoRouteSchemaReady: async () => schema.ready,
+    stopRuleSelect: async (select: string) => (schema.ready ? select : select.replace(STOP_RULE_COLUMNS, STOP_RULE_COLUMNS_BEFORE_MIGRATION)),
+  }
+})
+
 // ---------------------------------------------------------------------------
 // Imports (after mocks)
 // ---------------------------------------------------------------------------
 
 import { cancelJobsRoutes } from "../cancel-jobs.js"
+import { memorySupabase } from "../../test/memory-tables.js"
 import { supabase } from "../../lib/supabase.js"
 import { tryRemoveFromQueue } from "../../lib/queue.js"
 import { ConcurrencyGate } from "../../lib/concurrency-lanes/gate.js"
@@ -109,6 +121,8 @@ let app: FastifyInstance
 
 beforeEach(async () => {
   vi.clearAllMocks()
+  jobFlips.length = 0
+  schema.ready = true
   const laneStore = makeFakeLaneStore()
   lanes.gate = new ConcurrencyGate({ client: () => makeFakeLaneClient(laneStore) })
 
@@ -156,6 +170,45 @@ function setupTableMocks(handlers: Record<string, TableHandler>) {
   })
 }
 
+/** Each jobs UPDATE's chained filters, in order, as [method, args]. */
+const jobFlips: Array<Array<[string, unknown[]]>> = []
+type ReplayChain = Record<string, (...args: unknown[]) => ReplayChain>
+
+/**
+ * A jobs UPDATE as the database runs it: every filter chained after update()
+ * (eq, in, and the stop rule's is / or) is REPLAYED over `table()` — the rows
+ * as they stand when the flip lands — so a row whose paid call went out, or
+ * that is no longer live, is not flipped. `answer` gets the ids that passed.
+ */
+function replayedUpdate(
+  table: () => Array<Record<string, unknown>>,
+  answer: (ids: string[], patch: Record<string, unknown>) => { data: unknown; error: unknown },
+) {
+  return (patch: Record<string, unknown>) => {
+    const calls: Array<[string, unknown[]]> = []
+    jobFlips.push(calls)
+    const chain: Record<string, unknown> = {}
+    for (const method of ["eq", "in", "is", "or", "not"]) {
+      chain[method] = (...args: unknown[]) => {
+        calls.push([method, args])
+        return chain
+      }
+    }
+    chain.select = async () => {
+      let replay = (memorySupabase({ tables: { jobs: table().map((r) => ({ ...r })) } }).from("jobs") as unknown as ReplayChain).update!(patch)
+      for (const [method, args] of calls) replay = replay[method]!(...args)
+      const { data } = await (replay.select!("id") as unknown as PromiseLike<{ data: Array<{ id: string }> | null }>)
+      return answer((data ?? []).map((r) => r.id), patch)
+    }
+    return chain
+  }
+}
+
+/** Whether any jobs UPDATE named this job (by `eq("id")` or `in("id")`). */
+const flipNamed = (id: string) =>
+  jobFlips.some((calls) => calls.some(([method, args]) =>
+    args[0] === "id" && (method === "eq" ? args[1] === id : method === "in" && (args[1] as string[]).includes(id))))
+
 /** Build a "jobs" chain that handles both select-by-id and the CAS update. */
 /** The `.or(...)` filters cancel-all listed its jobs with. */
 const cancelAllFilters: string[] = []
@@ -164,10 +217,12 @@ function jobsHandler(opts: {
   jobLookup?: { data: unknown; error: unknown }
   jobsList?: { data: unknown; error: unknown }
   updateError?: unknown
-  /** Rows the cancel CAS UPDATE reports as flipped. Defaults to echoing the
-   *  requested rows (single → job-1, bulk → the jobsList) = "we won the
-   *  race". Pass [] to simulate a concurrent terminal writer winning. */
+  /** Rows the cancel CAS may flip (the filters decide among them). Omitted:
+   *  every row the filters pass = "we won the race". Pass [] to simulate a
+   *  concurrent terminal writer winning. */
   cancelledRows?: Array<{ id: string }>
+  /** What changed on a row (by id) between the read and the flip: a call sent in between. */
+  atFlip?: Record<string, Record<string, unknown>>
 }): TableHandler {
   return () => {
     const single = vi.fn().mockResolvedValue(opts.jobLookup ?? { data: null, error: { message: "not found" } })
@@ -185,33 +240,37 @@ function jobsHandler(opts: {
     const eqAfterSelect = vi.fn().mockReturnValue({ single, in: inForList, maybeSingle, eq: vi.fn().mockReturnValue(noChildren) })
     const select = vi.fn().mockReturnValue({ eq: eqAfterSelect, in: vi.fn().mockResolvedValue({ data: [], error: null }) })
 
-    // CAS update chains (audit D2 + tenant scoping):
-    //   single: update().eq("id").eq("user_id").in("status",[...]).select("id")
-    //   bulk:   update().in("id",[...]).in("status",[...]).select("id")
-    const defaultRows =
-      opts.cancelledRows ??
-      ((opts.jobsList?.data as Array<{ id: string }> | undefined) ?? [{ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" }])
-    const updateSelect = vi.fn().mockResolvedValue({
-      data: defaultRows,
-      error: opts.updateError ?? null,
-    })
-    const updateIn2 = vi.fn().mockReturnValue({ select: updateSelect })
-    const updateIn1 = vi.fn().mockReturnValue({ select: updateSelect, in: updateIn2 })
-    // Self-chaining eq so .eq("id").eq("user_id") both resolve to the same node.
-    const updateEqResult: Record<string, unknown> = {}
-    const updateEq = vi.fn().mockReturnValue(updateEqResult)
-    Object.assign(updateEqResult, { in: updateIn1, eq: updateEq })
-    const update = vi.fn().mockReturnValue({ eq: updateEq, in: updateIn1 })
+    // CAS update chains (tenant scoping + the stop rule), replayed over the rows:
+    //   single: update().eq("id").eq("user_id").in("status",[...]).is().or()….select("id")
+    //   bulk:   update().in("id",[...]).in("status",[...]).is().or()….select("id")
+    // The rows: the listed ones (a listed row is live: `pending` unless it says
+    // otherwise) and the looked-up one, as they stand at the flip (`atFlip`).
+    const table = () => {
+      const byId = new Map<string, Record<string, unknown>>()
+      for (const r of (opts.jobsList?.data as Array<Record<string, unknown>> | undefined) ?? []) byId.set(r.id as string, { status: "pending", ...r })
+      const lookup = opts.jobLookup?.data as Record<string, unknown> | null | undefined
+      if (lookup) byId.set(lookup.id as string, { ...byId.get(lookup.id as string), ...lookup })
+      return [...byId.values()].map((r) => ({ ...r, ...opts.atFlip?.[r.id as string] }))
+    }
+    const update = vi.fn().mockImplementation(replayedUpdate(table, (ids) => {
+      if (opts.updateError) return { data: null, error: opts.updateError }
+      const won = opts.cancelledRows ? ids.filter((id) => opts.cancelledRows!.some((r) => r.id === id)) : ids
+      return { data: won.map((id) => ({ id })), error: null }
+    }))
     return { select, update }
   }
 }
 
 /** Build a "usage_logs" chain for the refund lookup: select().in().eq() — and the
  *  D10 evidence read before a flip, select().eq().eq() (no metered action here). */
-function usageLogsHandler(rows: Array<{ id: string }>): TableHandler {
+function usageLogsHandler(rows: Array<{ id: string; job_id?: string }>): TableHandler {
   return () => {
     const eq = vi.fn().mockResolvedValue({ data: rows, error: null })
-    const inFn = vi.fn().mockReturnValue({ eq })
+    // The refund's read names the jobs it refunds (select().in("job_id", ids).eq(status)):
+    // a hold that names its job answers only for that job.
+    const inFn = vi.fn((_col: string, ids: string[]) => ({
+      eq: vi.fn().mockResolvedValue({ data: rows.filter((r) => r.job_id === undefined || ids.includes(r.job_id)), error: null }),
+    }))
     const select = vi.fn().mockReturnValue({ in: inFn, eq: vi.fn().mockReturnValue({ eq }) })
     return { select }
   }
@@ -339,10 +398,10 @@ describe("POST /v1/jobs/:jobId/cancel", () => {
     expect(mockRefundCredits).not.toHaveBeenCalled()
   })
 
-  it("cancels an in-recovery job (provider_task_id set, reconcile_attempts > 0) and refunds (audit D2)", async () => {
-    // The worker abandoned this row and the reconcile cron has been retrying
-    // it — without this exception the user has NO kill path for up to the
-    // full exhaustion budget while staring at a stuck progress bar.
+  it("does NOT cancel an in-recovery job whose provider task is out either: its model already delivered, so it finishes and is charged (the stop rule)", async () => {
+    // Audit D2 once cancelled and refunded such a row. Its call went out and
+    // the provider bills it whatever we do, so a stop no longer refunds it
+    // (decided 2026-12-05): the reconcile sweep finishes it into the library.
     setupTableMocks({
       jobs: jobsHandler({
         jobLookup: {
@@ -364,8 +423,10 @@ describe("POST /v1/jobs/:jobId/cancel", () => {
     })
 
     expect(res.statusCode).toBe(200)
-    expect(res.json()).toEqual({ success: true, cancelled: 1, inFlight: false })
-    expect(mockRefundCredits).toHaveBeenCalledWith("usage-log-1")
+    expect(res.json()).toEqual({ success: true, cancelled: 0, inFlight: true })
+    expect(tryRemoveFromQueue).not.toHaveBeenCalled()
+    expect(jobFlips).toHaveLength(0)
+    expect(mockRefundCredits).not.toHaveBeenCalled()
   })
 
   it("does NOT refund when the cancel CAS loses to a concurrent completion (0 rows flipped)", async () => {
@@ -445,12 +506,12 @@ describe("POST /v1/jobs/cancel-all", () => {
     expect(mockRefundCredits).not.toHaveBeenCalled()
   })
 
-  it("lists a running background scrape as cancellable, though it carries its provider run (it was in its route)", async () => {
+  it("lists only rows with no provider task, held rows and segmented runs: a background scrape or an in-recovery row whose task is out is not listed (the stop rule)", async () => {
     cancelAllFilters.length = 0
     setupTableMocks({ jobs: jobsHandler({ jobsList: { data: [], error: null } }) })
     await app.inject({ method: "POST", url: "/v1/jobs/cancel-all", payload: { userId: TEST_USER_ID } })
     expect(cancelAllFilters).toEqual([
-      "provider_task_id.is.null,reconcile_attempts.gt.0,status.eq.pending_review,job_type.in.(generate-video-pro,edit-video-pro,ugc-clip),job_type.in.(web-scrape,site-capture,meta-ads-scrape,instagram-scrape)",
+      "provider_task_id.is.null,status.eq.pending_review,job_type.in.(generate-video-pro,edit-video-pro,ugc-clip)",
     ])
   })
 
@@ -482,6 +543,98 @@ describe("POST /v1/jobs/cancel-all", () => {
     expect(mockRefundCredits).toHaveBeenCalledWith("usage-log-1")
     expect(mockRefundCredits).toHaveBeenCalledWith("usage-log-2")
     expect(mockInvalidateBalanceCache).toHaveBeenCalledWith(TEST_USER_ID)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// The stop rule (lib/stop-rule.ts, decided 2026-12-05): Cancel all never
+// cancels and refunds a job whose paid call already went out. It finishes,
+// lands in the library and is charged; only the rows the flip took are refunded.
+// ---------------------------------------------------------------------------
+describe("POST /v1/jobs/cancel-all — the stop rule: a job whose paid call went out is never cancelled or refunded", () => {
+  const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+  const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+  const T0 = "2026-12-05T10:00:00Z"
+
+  it("a listed row whose call already went out (a synchronous call started, a video's send mark) is left to finish: not removed, not flipped, not refunded", async () => {
+    for (const sent of [
+      { provider_kind: "elevenlabs-sync", provider_call_started_at: T0 },
+      { job_type: "image-to-video", video_send_started_at: T0 },
+    ]) {
+      vi.clearAllMocks()
+      jobFlips.length = 0
+      setupTableMocks({
+        jobs: jobsHandler({
+          jobsList: { data: [{ id: A, status: "pending" }, { id: B, status: "processing", provider_task_id: null, ...sent }], error: null },
+          // The single-job cancel B is handed to reads it again.
+          jobLookup: { data: { id: B, status: "processing", user_id: TEST_USER_ID, input_data: {}, provider_task_id: null, reconcile_attempts: 0, ...sent }, error: null },
+        }),
+        usage_logs: usageLogsHandler([{ id: "log-a", job_id: A }, { id: "log-b", job_id: B }]),
+      })
+
+      const res = await app.inject({ method: "POST", url: "/v1/jobs/cancel-all", payload: { userId: TEST_USER_ID } })
+
+      expect(res.json()).toEqual({ success: true, cancelled: 1 })
+      expect(tryRemoveFromQueue).toHaveBeenCalledWith(A, expect.any(Function))
+      expect(vi.mocked(tryRemoveFromQueue).mock.calls.some(([id]) => id === B)).toBe(false)
+      expect(flipNamed(B)).toBe(false)
+      expect(mockRefundCredits).toHaveBeenCalledTimes(1)
+      expect(mockRefundCredits).toHaveBeenCalledWith("log-a")
+    }
+  })
+
+  it("a row whose call went out between the list and the flip is not flipped: only the rows the flip took are refunded", async () => {
+    for (const sent of [
+      { provider_task_id: "task-late" },
+      { provider_kind: "kie-suno-voice-create", provider_call_started_at: T0 },
+      { video_send_started_at: T0 },
+    ]) {
+      vi.clearAllMocks()
+      setupTableMocks({
+        jobs: jobsHandler({
+          jobsList: { data: [{ id: A, status: "pending" }, { id: B, status: "processing" }], error: null },
+          atFlip: { [B]: sent },
+        }),
+        usage_logs: usageLogsHandler([{ id: "log-a", job_id: A }, { id: "log-b", job_id: B }]),
+      })
+
+      const res = await app.inject({ method: "POST", url: "/v1/jobs/cancel-all", payload: { userId: TEST_USER_ID } })
+
+      expect(res.json()).toEqual({ success: true, cancelled: 1 })
+      expect(mockRefundCredits).toHaveBeenCalledTimes(1)
+      expect(mockRefundCredits).toHaveBeenCalledWith("log-a")
+    }
+  })
+
+  it("a measured LLM call (anthropic-sync) or a worker's pickup beat is not a paid call held by the rule: the row is cancelled and refunded", async () => {
+    setupTableMocks({
+      jobs: jobsHandler({
+        jobsList: { data: [{ id: A, status: "processing", provider_kind: "pre-task", provider_call_started_at: T0 }, { id: B, status: "processing", provider_kind: "anthropic-sync", provider_call_started_at: T0 }], error: null },
+      }),
+      usage_logs: usageLogsHandler([{ id: "log-a", job_id: A }, { id: "log-b", job_id: B }]),
+    })
+
+    const res = await app.inject({ method: "POST", url: "/v1/jobs/cancel-all", payload: { userId: TEST_USER_ID } })
+
+    expect(res.json()).toEqual({ success: true, cancelled: 2 })
+    expect(mockRefundCredits).toHaveBeenCalledWith("log-a")
+    expect(mockRefundCredits).toHaveBeenCalledWith("log-b")
+  })
+
+  it("the bulk flip carries the rule's filters, and names the send marker only where the database has the column", async () => {
+    setupTableMocks({ jobs: jobsHandler({ jobsList: { data: [{ id: A, status: "pending" }], error: null } }) })
+    await app.inject({ method: "POST", url: "/v1/jobs/cancel-all", payload: { userId: TEST_USER_ID } })
+    expect(jobFlips[0]).toContainEqual(["is", ["provider_task_id", null]])
+    expect(jobFlips[0]).toContainEqual(["or", ["provider_call_started_at.is.null,provider_kind.is.null,provider_kind.in.(pre-task,anthropic-sync,copilot-turn)"]])
+    expect(jobFlips[0]).toContainEqual(["is", ["video_send_started_at", null]])
+
+    schema.ready = false
+    jobFlips.length = 0
+    setupTableMocks({ jobs: jobsHandler({ jobsList: { data: [{ id: A, status: "pending" }], error: null } }) })
+    const res = await app.inject({ method: "POST", url: "/v1/jobs/cancel-all", payload: { userId: TEST_USER_ID } })
+    expect(res.json()).toEqual({ success: true, cancelled: 1 })
+    expect(jobFlips[0]).toContainEqual(["is", ["provider_task_id", null]])
+    expect(jobFlips[0]).not.toContainEqual(["is", ["video_send_started_at", null]])
   })
 })
 
@@ -551,8 +704,8 @@ describe("POST /v1/jobs/:jobId/cancel — a parent takes its analysis child with
   const CHILD = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
   const USER = "user-123"
 
-  /** jobs handler answering lookups in order (parent first, then the child)
-   *  and echoing every CAS update as flipped. */
+  /** jobs handler answering lookups in order (parent first, then the child),
+   *  with every CAS update replayed over those rows. */
   function jobsSequence(lookups: Array<Record<string, unknown>>) {
     const queue = [...lookups]
     return () => {
@@ -567,11 +720,8 @@ describe("POST /v1/jobs/:jobId/cancel — a parent takes its analysis child with
         eq: vi.fn().mockReturnValue({ single, maybeSingle: async () => ({ data: null, error: null }), eq: vi.fn().mockReturnValue(noChildren) }),
         in: async () => ({ data: [], error: null }),
       })
-      const updateSelect = vi.fn().mockImplementation(async () => ({ data: [{ id: "flipped" }], error: null }))
-      const inFn = vi.fn().mockReturnValue({ select: updateSelect })
-      const eq2 = vi.fn().mockReturnValue({ in: inFn })
-      const eq1 = vi.fn().mockReturnValue({ eq: eq2 })
-      const update = vi.fn().mockReturnValue({ eq: eq1 })
+      // The CAS, replayed over the rows this sequence hands out (each flip names its own row).
+      const update = vi.fn().mockImplementation(replayedUpdate(() => lookups, (ids) => ({ data: ids.map((id) => ({ id })), error: null })))
       return { select, update }
     }
   }
@@ -708,7 +858,6 @@ describe("POST /v1/jobs/cancel-all — use-case wrappers", () => {
           },
           error: null,
         },
-        cancelledRows: [{ id: LIVE }],
       }),
       usage_logs: usageLogsHandler([{ id: "fee-log" }]),
     })
@@ -766,20 +915,12 @@ describe("POST /v1/jobs/:jobId/cancel — a parent takes its still-running child
         }
         return b
       },
-      update: (patch: Record<string, unknown>) => {
-        const filters: Array<[string, string, unknown]> = []
-        const b: Record<string, unknown> = {
-          eq: (col: string, val: unknown) => { filters.push(["eq", col, val]); return b },
-          in: (col: string, val: unknown[]) => { filters.push(["in", col, val]); return b },
-          select: async () => {
-            const hit = rows.filter((r) => matches(r, filters))
-            for (const r of hit) Object.assign(r, patch)
-            updates.push({ patch, ids: hit.map((r) => r.id) })
-            return { data: hit.map((r) => ({ id: r.id })), error: null }
-          },
-        }
-        return b
-      },
+      // Every filter of the CAS (the stop rule's is / or included) is replayed over the rows.
+      update: replayedUpdate(() => rows, (ids, patch) => {
+        for (const r of rows) if (ids.includes(r.id)) Object.assign(r, patch)
+        updates.push({ patch, ids })
+        return { data: ids.map((id) => ({ id })), error: null }
+      }),
     })
     return { handler, updates, selects }
   }

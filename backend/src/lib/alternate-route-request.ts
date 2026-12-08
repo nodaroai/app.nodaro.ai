@@ -6,6 +6,7 @@
  * No I/O here.
  */
 import type { PluginAlternateRouteRequest, PluginAlternateRoutesService } from "./private-plugins/types.js"
+import { getRuntimeEnv } from "./runtime-env.js"
 
 /**
  * The job types an alternate route may run on: every platform lane that sends
@@ -123,6 +124,13 @@ export interface AlternateRouteRecord {
    * re-pick never waits longer.
    */
   readonly waitUntil?: number
+  /**
+   * The environment whose process wrote the record (`getRuntimeEnv()`):
+   * staging and production share the job database, and a recovery decides a
+   * resend by its own environment's routing, so it resends only its own runs.
+   * Absent on a record written before it existed.
+   */
+  readonly env?: string
 }
 
 /**
@@ -181,15 +189,20 @@ export function alternateRouteRecordOf(inputData: unknown): AlternateRouteRecord
     ...(typeof r.send === "number" && Number.isInteger(r.send) && r.send > 0 ? { send: r.send } : {}),
     ...(typeof r.busyResends === "number" && Number.isInteger(r.busyResends) && r.busyResends > 0 ? { busyResends: r.busyResends } : {}),
     ...(typeof r.waitUntil === "number" && Number.isFinite(r.waitUntil) && r.waitUntil > 0 ? { waitUntil: r.waitUntil } : {}),
+    ...(typeof r.env === "string" && r.env ? { env: r.env } : {}),
   }
 }
 
-/** `inputData` with `record` as its route record: a new object, the original untouched. */
+/**
+ * `inputData` with `record` as its route record: a new object, the original
+ * untouched. The record names the environment that wrote it (kept when it
+ * already names one), so a recovery can tell its own runs.
+ */
 export function withAlternateRouteRecord(
   inputData: Readonly<Record<string, unknown>> | null | undefined,
   record: AlternateRouteRecord,
 ): Record<string, unknown> {
-  return { ...(inputData ?? {}), [ALTERNATE_ROUTE_KEY]: record }
+  return { ...(inputData ?? {}), [ALTERNATE_ROUTE_KEY]: { ...record, env: record.env ?? getRuntimeEnv() } }
 }
 
 type Draft = {

@@ -24,6 +24,7 @@ vi.mock("@/ee/hooks/queries/use-billing-queries", () => ({
   useSubscription: () => ({ data: undefined, isLoading: false }),
   useChangePlanMutation: () => ({ mutateAsync: vi.fn() }),
   useBillingPlans: () => ({ data: undefined, isPending: false, isLoading: false, isFetching: false, error: null }),
+  usePricingPageData: () => ({ data: undefined, isLoading: false, isError: false, error: null }),
 }))
 vi.mock("@/ee/hooks/queries/use-credits-queries", () => ({ useUserCredits: () => ({ data: undefined }) }))
 vi.mock("@/lib/checkout", () => ({ openStripePage: vi.fn(), startCheckout: vi.fn(), startLoadCheckout: vi.fn() }))

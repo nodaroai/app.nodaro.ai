@@ -209,7 +209,8 @@ import { waitForJob } from "../mcp/tools/_wait-for-job.js"
 import { redactPrivateJobOutput, TRASHED_JOB_COLUMN } from "../public-job-data.js"
 import { RESTRICTED_ASSET_COLUMN } from "../content-restrictions-column.js"
 import { assertParentJobId, hostRequestGrantOf, withJobSubmissionContext } from "../job-submission-context.js"
-import type { ProviderOptions, ReconcileOpts } from "../../providers/provider.interface.js"
+import type { ProviderCapability, ProviderOptions, ReconcileOpts } from "../../providers/provider.interface.js"
+import { defaultProviderOf } from "../../providers/serving-provider.js"
 import { randomUUID } from "node:crypto"
 import { dirname, join } from "node:path"
 import { promises as fs } from "node:fs"
@@ -217,7 +218,7 @@ import type { ZodType } from "zod"
 import type { PluginEdlTimelineOptions, PluginEdlTimelineResult, PluginRoutedRunPricing } from "./types.js"
 import { PluginHttpError } from "./types.js"
 import type { PluginBillingContext, PluginCapabilities, PluginEntityRead, PluginEntityTable, PluginInternalRequestOptions, PluginJobErrorHint, PluginOwnedJobRow, PluginOwnedRawJob } from "./types.js"
-import type { PluginDownloadFileOptions, PluginUploadFileOptions, PluginFfmpegToolkit, PluginLlmToolkit, PluginMediaToolkit, PluginProvidersToolkit } from "./types.js"
+import type { PluginDownloadFileOptions, PluginUploadFileOptions, PluginFfmpegToolkit, PluginLlmToolkit, PluginMediaToolkit, PluginProviderRef, PluginProvidersToolkit } from "./types.js"
 import type { PluginToolkit, PluginLlmRequest, PluginLlmSpend, PluginLlmSideHoldPayer, PluginLlmSideHoldToolkit, PluginLlmMultimodalRequest, PluginVideoGenOptions, PluginVideoGenResult, PluginImageGenOptions, PluginImageGenResult, PluginMusicGenOptions, PluginMusicGenResult, PipelineSnapshot } from "./types.js"
 import { applyFrameFitAndDelivery } from "../video-frame-dispatch.js"
 
@@ -1824,10 +1825,22 @@ const HOST_CAPABILITIES: PluginCapabilities = Object.freeze({
   alternateImageRoute: true,
   // `alternateRoutes.routeChoices` is read: what the route cannot serve of a model it runs exclusively is hidden and refused (lib/route-choices.ts).
   routeChoices: true,
+  // A `{ default: true, watch }` platform answer keeps the run on the default provider and has it reported (lib/platform-run-watch.ts).
+  platformRunReports: true,
   // `tk.adminVideoRoute`: the per-model routing choices, read and changed with the admin page's rules.
   adminVideoRoute: true,
   // tk.adminPricing (where credits exist): the price list, its markups and the offers on sale (ee/billing/admin-pricing.ts).
   adminPricing: true,
+  // tk.operatorAlerts: a plugin files an internal alert in the admin's list, deduplicated by key (ee/billing/video-route-alerts.ts).
+  operatorAlerts: true,
+  // tk.providers.defaultFor: the provider of the platform's own chain that runs a model, named (providers/serving-provider.ts).
+  providerDefaults: true,
+  // tk.providers.balance (where credits exist): the default provider's balance as last read (ee/billing/default-provider-balance.ts).
+  providerBalance: true,
+  // tk.adminPricing.sheet (where credits exist): the admin price sheet, from its route's own read (ee/billing/price-sheet-read.ts).
+  adminPriceSheet: true,
+  // The price sheet asks `PluginServices.priceSheet` for the words beside its prices (ee/billing/price-sheet-beside.ts), where credits exist.
+  adminPriceSheetBeside: true,
   // `jobs.throwIfJobCancelled({ finishStartedVideo: true })`: a stop lets the started video finish (lib/stop-rule.ts).
   proStopFinishesSegment: true,
   // `markJobCompleted` accepts a run delivered as simple cuts or as its separate clips, and retries the assembly in the background.
@@ -1935,6 +1948,56 @@ const HOST_CAPABILITIES: PluginCapabilities = Object.freeze({
   downloadFileBounds: true,
   // tk.storage.uploadFileToR2 takes `{ uncounted: true }`: never charged to, never given back to, anyone's storage.
   uncountedUploads: true,
+  // The admin site's panel renderer (frontend/src/ee/components/admin/panels/, shipped with this build): input cells,
+  // rows kept by `key` and blocks by `id`, every change sent before any other request with `changedAll`.
+  panelInputCells: true,
+  // The same renderer draws a `sticky` table in its own scrolling frame, its header row in sight.
+  panelStickyTables: true,
+  // The same renderer draws the layouts of the panels' approved designs: cards side by side (`detail-cards`), a
+  // line of text with fields inside it (`sentence`), links to a block of the view (`jumps`), a group of buttons
+  // one of them chosen (a `choice` field), a field whose label only a screen reader reads (`labelHidden`), and a
+  // picked file's name sent beside its text (a file field's `nameField`).
+  panelDetailCards: true,
+  panelSentences: true,
+  panelJumps: true,
+  panelChoices: true,
+  panelHiddenLabels: true,
+  panelFileNames: true,
+  // And what the screens' approved designs draw beyond those: an inner screen's back link and no language switch,
+  // a heading block, chips in a table cell and words beside its text, a framed cell, a row action's style, a radio
+  // option's chip, a framed detail card with bold values, a caption only a screen reader reads, a boxed checkbox,
+  // and a wide text field.
+  panelInnerScreens: true,
+  panelHeadings: true,
+  panelCellChips: true,
+  panelCellAsides: true,
+  panelSelectedCells: true,
+  panelRowActionStyles: true,
+  panelOptionChips: true,
+  panelSelectedCards: true,
+  panelHiddenCaptions: true,
+  panelBoxedCheckboxes: true,
+  panelWideFields: true,
+  panelLineGroups: true,
+  panelTextFlow: true,
+  panelLineEnds: true,
+  panelWidthHints: true,
+  panelLineFiles: true,
+  panelChipsWhole: true,
+  panelColumnWidths: true,
+  panelBoxFrames: true,
+  panelCellSubLines: true,
+  panelLineLinks: true,
+  panelColumns: true,
+  panelDialogs: true,
+  // And the looks the approved designs draw that the first options could not say: an outlined button in a tone,
+  // a number field's width, an alert with a stripe along its side, a table with no frame of its own inside a
+  // card, and small detail cards.
+  panelButtonTones: true,
+  panelNumberWidths: true,
+  panelStripeBoxes: true,
+  panelTableFrames: true,
+  panelCompactCards: true,
 })
 
 /** `tk.storage.uploadFileToR2`: only the option a plugin may set reaches `uploadFileToR2`. */
@@ -1946,6 +2009,18 @@ function pluginUploadFileToR2(
   opts?: PluginUploadFileOptions,
 ): Promise<string> {
   return uploadFileToR2(filePath, jobId, type, trackUserId, opts?.uncounted === true ? { uncounted: true } : {})
+}
+
+/**
+ * `tk.providers.defaultFor`: the provider the router would pick for the model
+ * on the platform's own chain, named as the registry names it. Anything no
+ * provider of the chain runs (an unknown capability or model, a value that is
+ * not a name) answers null.
+ */
+async function pluginDefaultProviderFor(capability: string, model: string): Promise<PluginProviderRef | null> {
+  if (typeof capability !== "string" || typeof model !== "string" || capability === "" || model === "") return null
+  const info = await defaultProviderOf(capability as ProviderCapability, model)
+  return info ? { id: info.id, label: info.name } : null
 }
 
 /** `tk.ffmpeg.downloadFile`: only the bounds a plugin may set reach `downloadFile`. */
@@ -2083,6 +2158,12 @@ export function buildToolkit(opts: BuildToolkitOptions = {}): PluginToolkit {
       socialPostVideoUrl: (url: string) => socialPostOf(url)?.url ?? null,
       probeSocialPostVideo: pluginProbeSocialPostVideo,
       downloadSocialPostVideo: pluginDownloadSocialPostVideo,
+      // Who runs a model on the platform's own chain: the router's walk, nothing run (providers/serving-provider.ts).
+      defaultFor: pluginDefaultProviderFor,
+      // The default provider's balance as last read (ee/billing/default-provider-balance.ts): Cloud only, loaded on use.
+      ...(hasCredits()
+        ? { balance: async () => (await import("../../ee/billing/default-provider-balance.js")).defaultProviderBalance() }
+        : {}),
     }, PROVIDER_MEMBER_LANES),
     ffmpeg: withMemberSlots<PluginFfmpegToolkit>("ffmpeg", {
       // A link the plugin hands ffmpeg (`-i <link>`) is read through the probe guard; local paths run as given.
@@ -2900,6 +2981,10 @@ export function buildToolkit(opts: BuildToolkitOptions = {}): PluginToolkit {
       setModel: async (model, setting, actorUserId) =>
         (await import("../../ee/billing/video-route-admin-model.js")).setRoutedModel(model, setting, actorUserId),
     },
+    // An internal alert in the admin's list, beside the host's own (ee/billing/video-route-alerts.ts); loaded on use.
+    operatorAlerts: {
+      record: async (alert) => (await import("../../ee/billing/video-route-alerts.js")).recordPluginOperatorAlert(alert),
+    },
     auth: {
       workflowAccess: async (userId, workflowId) =>
         (await import("../workflow-access.js")).workflowAccess(userId, workflowId),
@@ -2956,6 +3041,7 @@ export function buildToolkit(opts: BuildToolkitOptions = {}): PluginToolkit {
             setMarkup: async (key: string, percent: number, actorUserId: string) =>
               (await import("../../ee/billing/admin-pricing.js")).adminPricingSetMarkup(key, percent, actorUserId),
             offers: async () => (await import("../../ee/billing/admin-pricing.js")).adminPricingOffers(),
+            sheet: async () => (await import("../../ee/billing/admin-pricing.js")).adminPricingSheet(),
           },
         }
       : {}),

@@ -23,6 +23,7 @@ vi.mock("@/lib/supabase", () => ({
   createClient: () => ({
     auth: {
       // The code exchange has finished: the session is there.
+      initialize: async () => ({ error: null }),
       onAuthStateChange: (cb: (event: string, s: unknown) => void) => {
         queueMicrotask(() => cb("SIGNED_IN", session))
         return { data: { subscription: { unsubscribe: vi.fn() } } }
@@ -89,7 +90,7 @@ describe("AuthCallback — where the sign-in goes", () => {
     await waitFor(() => expect(nav).toHaveBeenCalledWith("/projects", { replace: true }))
   })
 
-  it("goes on once, and a full page load is not followed by the safety timeout's /login", async () => {
+  it("goes on once, and a full page load is not followed by the wait's /login", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
     try {
       returnFromProvider("/voice-changer/convert/abc")
@@ -99,9 +100,9 @@ describe("AuthCallback — where the sign-in goes", () => {
       })
       expect(leaveTo).toHaveBeenCalledTimes(1)
 
-      // The next document is slow to arrive: this page is still mounted.
+      // The next document is slow to arrive: this page is still mounted, past the whole wait.
       act(() => {
-        vi.advanceTimersByTime(6000)
+        vi.advanceTimersByTime(31_000)
       })
       expect(nav).not.toHaveBeenCalled()
     } finally {

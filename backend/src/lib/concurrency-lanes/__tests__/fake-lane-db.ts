@@ -1,8 +1,10 @@
 // An in-memory stand-in for the slice of the Supabase client the lane config
-// reads and writes: select (eq / in / is / not-is / gte / lt / order / limit /
+// reads and writes: select (eq / in / is / not-is / or / gte / lt / order / limit /
 // range / single / maybeSingle), insert, upsert, update (… .select()), delete. Enough of PostgREST's answers to test the
 // tolerant paths: a missing table (42P01) or column (42703), a unique
 // violation (23505), a foreign key (23503), and an injected failure.
+
+import { orFilter } from "../../../test/memory-tables.js"
 
 type Row = Record<string, unknown>
 type Filter =
@@ -10,6 +12,8 @@ type Filter =
   | { kind: "in"; col: string; vals: unknown[] }
   | { kind: "is"; col: string; val: null }
   | { kind: "notNull"; col: string }
+  /** A PostgREST logic tree (`or(text)`), read as memory-tables reads it. */
+  | { kind: "or"; test: (row: Row) => boolean }
   | { kind: "gte" | "lt"; col: string; val: string | number }
 type Result = { data: unknown; error: { code: string; message: string } | null }
 
@@ -104,6 +108,7 @@ class Query implements PromiseLike<Result> {
     this.filters.push({ kind: "notNull", col })
     return this
   }
+  or(text: string): this { this.filters.push({ kind: "or", test: orFilter(text) }); return this }
   gte(col: string, val: string | number): this { this.filters.push({ kind: "gte", col, val }); return this }
   lt(col: string, val: string | number): this { this.filters.push({ kind: "lt", col, val }); return this }
   order(col: string, opts?: { ascending?: boolean }): this { this.orderBy.push({ col, ascending: opts?.ascending !== false }); return this }
@@ -119,6 +124,7 @@ class Query implements PromiseLike<Result> {
 
   private matches(row: Row): boolean {
     return this.filters.every((f) => {
+      if (f.kind === "or") return f.test(row)
       const v = row[f.col]
       switch (f.kind) {
         case "eq": return v === f.val
@@ -147,7 +153,7 @@ class Query implements PromiseLike<Result> {
     if (this.op === "select") {
       db.selects.push(`${table}:${this.cols}`)
       const named = this.cols === "*" ? [] : this.cols.split(",").map((c) => c.trim())
-      const filtered = this.filters.map((f) => f.col)
+      const filtered = this.filters.flatMap((f) => (f.kind === "or" ? [] : [f.col]))
       const gone = [...named, ...filtered, ...this.orderBy.map((o) => o.col)].find((c) => db.missingColumns.has(`${table}.${c}`))
       if (gone) return this.fail("42703", `column ${table}.${gone} does not exist`)
       let out = db.rows(table).filter((r) => this.matches(r)).map((r) => ({ ...r }))

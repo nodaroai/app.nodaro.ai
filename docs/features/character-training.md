@@ -42,7 +42,7 @@ on the roadmap (Phase 2).
 
 | Action | Credits | Notes |
 |--------|---------|-------|
-| Training | **1,650 cr**<!-- credits: character-lora-training --> | Refunded if Replicate reports failure or cancel. |
+| Training | **1,650 cr**<!-- credits: character-lora-training --> | Refunded if the training fails. Not refunded if you stop it once it has started. |
 | Inference per image | **22 cr**<!-- credits: flux-lora-character --> | Applied when the trained model is used. The dropdown's provider price (by default gpt-image-2, 21 cr<!-- credits: gpt-image-2 -->) is replaced. |
 | Re-training | 1,650 cr<!-- credits: character-lora-training --> | Full re-training price every time. |
 
@@ -55,15 +55,19 @@ on the roadmap (Phase 2).
 - **Re-training replaces the previous model.** The old version on Replicate
   is retained briefly so in-flight generations don't break; ops can prune
   it later.
-- Cancelling mid-training refunds your credits.
+- Stopping a training once it has started (Remove, or deleting the character)
+  does not refund it: it is already at the provider, which bills it whatever
+  we do.
 
 ## Lifecycle
 
 - **Re-train**: allowed any time after a successful (or failed/cancelled) training.
-- **Remove**: deletes the Replicate model and clears the LoRA fields on your
+- **Remove**: stops a training still in flight (charged, not refunded),
+  deletes the Replicate model and clears the LoRA fields on your
   character row. Generations fall back to reference-image injection.
-- **Delete the character**: also cancels in-flight training, refunds the
-  reservation, and deletes the trained Replicate model.
+- **Delete the character**: also stops in-flight training (charged, not
+  refunded: it is already at the provider) and deletes the trained Replicate
+  model.
 
 ## API reference
 

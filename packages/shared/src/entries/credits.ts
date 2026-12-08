@@ -56,6 +56,8 @@ export {
   SUNO_VERSION_CREDIT_KEYS,
   SUNO_VERSION_PRICED_OPERATIONS,
   SUNO_SELECT_OPERATIONS,
+  SUNO_MASHUP_CREDIT_IDS,
+  sunoMashupCreditId,
 } from "../credit-identifiers.js"
 export type { NormalizedImageGen, PricedVideoSelection, GrokExtendSourceResolution } from "../credit-identifiers.js"
 export {

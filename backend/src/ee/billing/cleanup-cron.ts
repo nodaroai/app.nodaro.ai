@@ -10,10 +10,11 @@ import {
   sweepSoftDeletedLocationAssets,
   sweepVideoAnalysisTmp,
   sweepEditPlanTmp,
+  sweepEditorFramesTmp,
   expireTopupCredits,
 } from "./cleanup-service.js"
 import { grantYearlyPlanMonthlyCredits } from "./yearly-plan-monthly-credits.js"
-import { recordKieCreditSnapshot, fetchKieCreditSnapshotsSince } from "../routes/admin-kie-credits.js"
+import { recordKieCreditSnapshot, fetchKieCreditReadingsSince } from "../routes/admin-kie-credits.js"
 import { kieRunwayAlert } from "./kie-low-balance-alert.js"
 import { retryRoutedSettlements } from "./video-route-settlement.js"
 import { runAccountReconciliationOnce, runBalanceCheckOnce, runOncePerEnvironment, runReconciliationOnce } from "./video-route-watch.js"
@@ -42,7 +43,8 @@ import { RUN_RELEASE_SWEEP, sweepRunReleases } from "../../lib/run-release.js"
  * - cleanupFreeUserMedia:       daily at 03:00 UTC
  * - cleanupCanceledUserMedia:   daily at 03:30 UTC
  * - sweepSoftDeletedLocationAssets: daily at 04:00 UTC (Phase 2 #8)
- * - sweepVideoAnalysisTmp:      daily at 04:30 UTC (double-stall orphan reaper)
+ * - sweepVideoAnalysisTmp:      daily at 04:30 UTC (double-stall orphan reaper; with
+ *   sweepEditPlanTmp and sweepEditorFramesTmp, the editor agent's day-old frames)
  * - sweepAbandonedCopilotWorkflows: every hour at :45 (#904)
  * - sweepEndedJobsStoredObjects: every hour at :50 (ended jobs' kept originals)
  * - sendStorageWarnings:        daily at 09:00 UTC
@@ -300,13 +302,16 @@ export function startCleanupCron(): void {
     try {
       // Both cloud-plugin JSON producers key transient intermediates under their
       // own `*-tmp/` prefix and self-delete in `finally`; a double-stall skips
-      // that, and no DB reaper covers them. Sweep both, each prefix-scoped.
+      // that, and no DB reaper covers them. Sweep both, each prefix-scoped, and
+      // the frames editor agent sessions keep for a day (editor-frames-tmp/).
       const result = await sweepVideoAnalysisTmp()
       const editPlan = await sweepEditPlanTmp()
+      const editorFrames = await sweepEditorFramesTmp()
       console.log(
         `[cron] tmp orphan sweep done: ` +
         `video-analysis(listed=${result.objectsListed} deleted=${result.deleted} failed=${result.failed}) ` +
         `edit-plan(listed=${editPlan.objectsListed} deleted=${editPlan.deleted} failed=${editPlan.failed}) ` +
+        `editor-frames(listed=${editorFrames.objectsListed} deleted=${editorFrames.deleted} failed=${editorFrames.failed}) ` +
         `(${Date.now() - start}ms)`,
       )
     } catch (err) {
@@ -331,7 +336,8 @@ export function startCleanupCron(): void {
     }
   })
 
-  // Top-up credit expiry (12-month validity) -- daily at 04:45 UTC.
+  // Top-up credit expiry (90 days from each grant since migration 906; a grant made before keeps
+  // its 12-month date) -- daily at 04:45 UTC.
   // Expires the unconsumed remainder of topup_grants past expires_at, FIFO,
   // via the expire_topup_credits RPC (migration 314). Logs each expiry to
   // credit_transactions (source 'expiry') and invalidates the balance cache.
@@ -392,10 +398,11 @@ export function startCleanupCron(): void {
     // reported as the snapshot itself failing, and must never take the cron
     // down.
     try {
-      const snapshots = await fetchKieCreditSnapshotsSince(36)
-      const alert = kieRunwayAlert(snapshots, new Date())
+      // This environment's readings; with none of its own, every environment's, and the alert says so.
+      const readings = await fetchKieCreditReadingsSince(36)
+      const alert = kieRunwayAlert(readings.rows, new Date())
       if (alert) {
-        console.error(alert)
+        console.error(readings.sameEnvironment ? alert : `${alert} (read from another environment's balance readings: this one has none yet)`)
       }
     } catch (err) {
       console.error("[cron] KIE low-balance check failed:", err)

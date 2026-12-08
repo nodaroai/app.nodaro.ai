@@ -168,19 +168,45 @@ The page shows both providers' balances and can raise an alert when either
 is below a number an admin sets. Leave a number empty for no alert. Nothing is
 switched automatically.
 
-A daily check lists the verified bills this environment recorded on routed
-jobs for each day, each counted on the day the route billed it (even when the
-bill reached the platform days later: the last nine days are checked again
-each time), with known losses on a line of their own, beside what the route's
-account reports it spent that day. It alerts, for the day just ended, on bills
-that were never reported and on sends that were never read to an end.
+A daily check (**Daily spend check**) lists the verified bills this
+environment recorded on routed jobs for each day, each counted on the day the
+route billed it (even when the bill reached the platform days later: the last
+nine days are checked again each time), with known losses in a column of their
+own, and what the route billed for this environment's image jobs that ran on
+the alternate route (**Routed images**). An image has no bill of its own on
+the platform: its figure is the one the route reported when it read the task
+done (else the cost the job recorded), and it counts on the day the route
+reported it done. An image the route billed that did not complete afterwards
+(it failed, was cancelled, was blocked by a check or was rejected on review)
+still counts, and is shown as lost; one still waiting on a review counts once
+it ends. An image with no figure is shown at its quote, as not billed yet, or
+as having no figure at all. Beside them it
+shows what every environment recorded for the same day, its bills and its
+routed images, with each environment's figure under the total, and what the
+route's account reports it spent that day. Every environment records the work
+it sends, and they all spend from the one account, so the account's spend is
+set against what every environment recorded, never against this
+environment's alone: **Account beyond all environments** is what the account
+spent beyond all of it (a minus sign when what was recorded comes to more);
+the known other spend set on the page is not taken off there. That figure is shown for context only; the
+account check below is the one that alerts. A day checked
+before every environment's bills were kept shows "-" in those two columns. The
+daily check alerts, for the day just ended, on this environment's bills that
+were never reported and on its sends that were never read to an end.
 
 The route's account can be shared by more than one environment, and by
 alternate-route runs made while no routing choice is saved, so the account
 itself is checked once a day for all of them together: what it spent each day
-against every environment's bills, the parts still to be billed at the route's
-estimate, and the recorded cost of those other runs. The page lists each day
-checked under **Account check (all environments)**.
+against every environment's bills, what the route billed for every
+environment's image jobs that ran on it that day (counted the same way as in
+the daily check, images that did not complete included), the parts still to be
+billed at the route's estimate (images with no figure at their quote among
+them), and the recorded cost of those other runs. The page lists each day
+checked under **Account check (all environments)**: its **Recorded (all
+environments)** column is the bills and the routed images together, with each
+environment's figure, the routed images' share and any routed images lost
+below. An image whose decision names no environment is counted under
+`unknown`.
 
 - **What it alerts.** The account spent more than all of that (paid work
   nothing recorded may exist), or what was recorded comes to more than the

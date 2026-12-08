@@ -510,7 +510,7 @@ describe("CreditsService", () => {
       mockTable("tier_config", { daily_credit_limit: null, monthly_credits: 530, features: {} })
       const result = await CreditsService.checkCreditsWithProfile(userId, paidProfile, "suno-mashup")
       expect(result.allowed).toBe(true)
-      expect(result.required).toBe(30)
+      expect(result.required).toBe(65)
     })
 
     it("falls back to static cost for suno-replace-section (2 credits)", async () => {
@@ -902,7 +902,15 @@ describe("CreditsService", () => {
       ])).toBe(20)
       expect(CreditsService.estimateWorkflowBaseCredits([
         { type: "suno-mashup", data: { model: "V5_5" } },
-      ])).toBe(30)
+      ])).toBe(65)
+      // Song Mashup is priced by its Vocals choice, never its version.
+      const mashup = (vocals: string) =>
+        CreditsService.estimateWorkflowBaseCredits([{ type: "suno-mashup", data: { model: "V5_5", vocals } }])
+      expect(mashup("songs")).toBe(65)
+      expect(mashup("song1")).toBe(60)
+      expect(mashup("song2")).toBe(60)
+      expect(mashup("music-only")).toBe(54)
+      expect(mashup("lyrics")).toBe(54)
     })
 
     it("resolves suno-lyrics (exempted from V5 check)", () => {

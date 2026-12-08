@@ -931,7 +931,8 @@ export async function validateRefVideoDurationPreHandler(
   // whichever provider pricing actually resolves to — keying on the raw body
   // field let an omitted-but-defaulted provider skip a duration bound its
   // default maps to.
-  const provider = applyDefaultVideoSelection({ provider: body.provider as string | undefined, duration: body.duration as number | string | undefined }).provider
+  const sel = applyDefaultVideoSelection({ provider: body.provider as string | undefined, duration: body.duration as number | string | undefined })
+  const provider = sel.provider
 
   // Probe + check in ONE core call (lib/ref-video-probe.ts), imported
   // statically: this is input validation, not a credit feature, so it must also
@@ -941,7 +942,14 @@ export async function validateRefVideoDurationPreHandler(
   // and "how many clips do we probe" are stated exactly once for all lanes.
   // A character's own clip is seated among the reference videos by now
   // (seatCharacterVideosPreHandler) and is held to its own length bound too.
-  const check = await probeAndCheckRefVideoDurations({ provider, referenceVideoUrls: body.referenceVideoUrls, characterReferences: body.characterReferences })
+  // The output seconds the run renders: a provider that caps the clips and the
+  // output together (Wan 3.0, 30 s) is refused here, before anything is held.
+  const check = await probeAndCheckRefVideoDurations({
+    provider,
+    referenceVideoUrls: body.referenceVideoUrls,
+    characterReferences: body.characterReferences,
+    outputDurationSec: pricedOutputDurationSec(provider, sel.duration),
+  })
   // Undefined when nothing was probed (no reference videos, or a provider with
   // no declared bound) — `computeCredits` then falls back to its own probe.
   req.refVideoDurationsSec = check.durationsSec
@@ -1045,7 +1053,7 @@ export const generateVideoPricing: RoutePricing = {
       // may not statically import ee/, so the helper is loaded dynamically
       // (the allowed escape hatch — same pattern the credit-guard shim uses).
       if (billsReferenceVideoSeconds(b?.provider as string | undefined) && hasVideoRef) {
-        const { seedance2RefVideoBaseCreditsFromDurations } =
+        const { seedance2RefVideoBaseCreditsFromDurations, pricedWithStoredRows } =
           await import("../ee/billing/seedance2-ref-video-credits.js")
         const priceArgs = {
           provider: b.provider as string,
@@ -1079,7 +1087,8 @@ export const generateVideoPricing: RoutePricing = {
           durationsSec: videoRefBilledDurations(priceArgs.provider, durationsSec, videoTrim),
           settlesToActual: true,
         })
-        dynamicBase = seedance2RefVideoBaseCreditsFromDurations({
+        // A model priced on its own ladder (Wan 3.0) reads the admin's rows.
+        dynamicBase = await pricedWithStoredRows((rowBase) => seedance2RefVideoBaseCreditsFromDurations({
           ...priceArgs,
           requestedDuration: b.duration,
           // The RESOLVED declaration (the body's own field is only a request):
@@ -1087,7 +1096,8 @@ export const generateVideoPricing: RoutePricing = {
           referenceTaskType: req.videoNorm?.referenceTaskType,
           durationsSec,
           videoTrim,
-        })
+          rowBase,
+        }))
       }
       // MiniMax Hailuo 3 bills unit×(input+output) for reference-video runs
       // AND surcharges input images beyond the first 5 (11 KIE cr each).

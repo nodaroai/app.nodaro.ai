@@ -9,8 +9,9 @@
  *   - terminal row → invalid_status;
  *   - row parked in review → withdrawn (refund + delete the withheld object +
  *     record the decision), never in_flight;
- *   - provider task already out and not in recovery → in_flight (cannot be
- *     killed; the user keeps what they paid for);
+ *   - its paid call already out (the stop rule, `lib/stop-rule.ts`: a
+ *     task, a send mark or a synchronous call's start) → in_flight: it
+ *     finishes, is delivered and is charged, never refunded;
  *   - otherwise: best-effort queue removal, CAS flip to `cancelled` on live
  *     statuses only (never the parked one — a row parked while we emptied the
  *     queue re-enters the withdrawal instead of being flipped), refund ONLY
@@ -18,12 +19,11 @@
  *     and the analysis child id if any. A use-case wrapper's hidden run is
  *     cancelled with it.
  */
-import { followedLane, finishesWhenStopped, stopsAtSegmentBoundary, unstartedSegmentJob, STOP_RULE_COLUMNS, STOP_RULE_COLUMNS_BEFORE_MIGRATION } from "./stop-rule.js"
+import { finishesWhenStopped, stopsAtSegmentBoundary, unstartedSegmentJob, withUnsentFilters, STOP_RULE_COLUMNS, STOP_RULE_COLUMNS_BEFORE_MIGRATION } from "./stop-rule.js"
 import { isMissingColumnError } from "./postgrest-errors.js"
 import { supabase } from "./supabase.js"
 import { tryRemoveFromQueue } from "./queue.js"
 import { IN_FLIGHT_JOB_STATUSES, isParkedJobStatus } from "./job-status.js"
-import { BACKGROUND_SCRAPE_JOB_TYPES } from "./background-scrape/job-types.js"
 import { PODCAST_PACK_JOB_TYPE } from "./use-case/pack-job-type.js"
 
 export type CancelOwnedJobResult =
@@ -435,7 +435,9 @@ export async function cancelOwnedJob(jobId: string, userId: string): Promise<Can
   let job = first.data
   let error = first.error
   // A database that does not have the send marker yet is not a missing job: the
-  // cancel reads without it (no send is marked there, so nothing is lost).
+  // cancel reads without it (no send is marked there, so nothing is lost), and
+  // its flip below cannot name the column either.
+  const sendMarker = !(error && isMissingColumnError(error))
   if (error && isMissingColumnError(error)) {
     const again = await supabase
       .from("jobs") // tenant-scope-ignore: ownership verified post-fetch (user_id mismatch → forbidden)
@@ -484,13 +486,9 @@ export async function cancelOwnedJob(jobId: string, userId: string): Promise<Can
     await (await import("../workers/shared.js")).requestJobStop(jobId)
     return { kind: "in_flight" }
   }
+  // The stop rule: a job whose paid call went out is never cancelled and
+  // refunded — not in recovery, not a background scrape (decided 2026-12-05).
   if (finishesWhenStopped(video)) return { kind: "in_flight" }
-  const inRecovery = ((job.reconcile_attempts as number | null) ?? 0) > 0
-  // A background scrape stays cancellable while it runs, as it was in its
-  // route: it saves its provider run only to re-attach after an interruption,
-  // and its settle loses the completion to a cancel (the cancel refunds).
-  const cancellableWhileRunning = typeof input?.type === "string" && BACKGROUND_SCRAPE_JOB_TYPES.has(input.type)
-  if (job.provider_task_id && !inRecovery && !cancellableWhileRunning) return { kind: "in_flight" }
 
   // D10, BEFORE the flip: a billed metered hold is committed, not refunded. One
   // that cannot be committed yet stays with the reconcile sweep — the job is
@@ -509,8 +507,10 @@ export async function cancelOwnedJob(jobId: string, userId: string): Promise<Can
     .eq("id", jobId)
     .eq("user_id", userId)
     .in("status", [...FLIPPABLE_STATUSES])
-  if (unstartedSegmentJob(video)) flip = flip.in("status", ["queued", "pending"]).is("video_send_started_at", null).is("provider_task_id", null)
-  else if (followedLane(video)) flip = flip.is("provider_task_id", null).is("video_send_started_at", null)
+  // Only while its call has not gone out: one that went out since the read
+  // above is not flipped, and the re-read below answers in_flight for it.
+  flip = withUnsentFilters(flip, sendMarker)
+  if (unstartedSegmentJob(video)) flip = flip.in("status", ["queued", "pending"])
   const { data: flipped, error: updateError } = await flip.select("id")
   if (updateError) throw updateError
   if (!flipped || flipped.length === 0) {
@@ -524,11 +524,9 @@ export async function cancelOwnedJob(jobId: string, userId: string): Promise<Can
       .select(`status, ${STOP_RULE_COLUMNS}`)
       .eq("id", jobId)
       .single()
-    if (after && stopsAtSegmentBoundary(after) && after.status === "processing") {
-      await (await import("../workers/shared.js")).requestJobStop(jobId)
-      return { kind: "in_flight" }
-    }
-    if (after && finishesWhenStopped(after)) return { kind: "in_flight" }
+    // The parked check comes first, as at the top: a parked row normally has
+    // its provider task (the provider delivered), and the stop rule below would
+    // answer in_flight for it, leaving the reservation behind the reviewer.
     const status = (after as { status?: string } | null)?.status
     if (status && isParkedJobStatus(status)) {
       const { withdrawHeldJob } = await import("./job-policy-gate.js")
@@ -536,6 +534,11 @@ export async function cancelOwnedJob(jobId: string, userId: string): Promise<Can
       if (withdrawal.ok) return { kind: "cancelled", analysisJobId }
       return withdrawalRefusal(withdrawal.reason)
     }
+    if (after && stopsAtSegmentBoundary(after) && after.status === "processing") {
+      await (await import("../workers/shared.js")).requestJobStop(jobId)
+      return { kind: "in_flight" }
+    }
+    if (after && finishesWhenStopped(after)) return { kind: "in_flight" }
     return { kind: "lost_race" }
   }
   // An MCP conversation node waiting on this job stops showing it running (lib/mcp/flows/hydrate.ts).

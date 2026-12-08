@@ -7,7 +7,7 @@ import { WELCOME_OFFER_ENABLED_KEY, invalidateWelcomeOfferConfigCache } from "..
 import { invalidateSignupGrantConfigCache } from "../lib/signup-grant-config.js"
 import { emailOffCountriesError, invalidateEmailOptInConfigCache, WELCOME_EMAIL_OFF_COUNTRIES_KEY } from "../lib/email-optin-config.js"
 import { EMAIL_OFF_DEFAULT_COUNTRIES } from "../lib/consent-region.js"
-import { invalidateSiteStepConfigCache, SITE_STEPS_OFF_COUNTRIES_KEY, siteStepOffCountriesError } from "../lib/site-step-config.js"
+import { invalidateSiteStepConfigCache, SITE_STEPS_OFF_COUNTRIES_KEY, SITE_STEPS_UNIQUE_PERIODS_KEY, siteStepOffCountriesError } from "../lib/site-step-config.js"
 import { invalidateNotifyConfigCache } from "../notifications/notify-config.js"
 import {
   ADMIN_MESSAGES_DAILY_LIMIT_KEY,
@@ -231,7 +231,7 @@ export async function adminSettingsRoutes(app: FastifyInstance) {
       }
     }
 
-    if (key === "consent_enabled" || key === WELCOME_OFFER_ENABLED_KEY) {
+    if (key === "consent_enabled" || key === WELCOME_OFFER_ENABLED_KEY || key === SITE_STEPS_UNIQUE_PERIODS_KEY) {
       if (typeof value !== "boolean") {
         return reply.status(400).send({
           error: { code: "validation_error", message: `${key} must be a boolean` },

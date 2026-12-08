@@ -1,0 +1,171 @@
+import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
+import { seedance25CostUsd, seedance25FlashCostUsd } from "./seedance-cost.js"
+import { VIDEO_REF_VIDEO_DURATION_LIMITS } from "@nodaro/shared/models"
+import { refVideoLadderBilledSec } from "../../lib/ref-video-ladder-seconds.js"
+import { refVideoWorstCaseSecFor } from "../../lib/ref-video-worst-case.js"
+
+/**
+ * What the default provider bills for ONE send of a routable video model, from
+ * the request body about to be sent (and what the runner knows beside it: the
+ * measured lengths of its reference clips): THE figure both the runner records
+ * as the job's provider cost and the default send's cost check
+ * (lib/default-run-gate.ts) holds the customer's charge to, so the two can
+ * never drift apart. USD; null when this send's cost cannot be told (a
+ * model that bills reference seconds at its own rate): the check is then not
+ * made for it. A Wan 3.0 reference clip whose seconds are not known is costed
+ * at the most it can be ({@link wan3ReferenceSec}), as its run is held.
+ *
+ * A send that leaves its length to the model (`duration` 0 or below, "Auto")
+ * is costed at the model's longest length, the length its order is priced at.
+ *
+ * One entry per model; a routable model without one is named in
+ * {@link NO_DEFAULT_SEND_COST} with its reason
+ * (`__tests__/default-send-cost.test.ts` holds the two lists to the routable
+ * list). No new rates live here: each entry reads the rate its runner already
+ * records the cost from.
+ */
+export type DefaultSendCost = (body: Readonly<Record<string, unknown>>, facts: DefaultSendFacts) => number | null
+
+/** What the runner knows of a send beside its body. */
+export interface DefaultSendFacts {
+  /** The measured length of each reference clip, in the order sent; a clip not measured is null. */
+  readonly referenceVideoSec?: ReadonlyArray<number | null>
+}
+
+/**
+ * Per-second rate (USD) of the Wan 3.0 family, by WIRE resolution tier. The
+ * provider publishes credits per second — 8 / 16 / 32 for wan-3 and
+ * 12.2 / 25.2 / 50.4 for wan-3-prime — at $0.005 a credit, and bills the
+ * output's seconds plus every reference clip's. The runner reports it as the
+ * job's provider cost; the customer's charge is the seeded
+ * (duration × resolution) row, not this.
+ */
+export const WAN_3_RATE_USD_PER_SEC: Readonly<Record<string, Readonly<Record<string, number>>>> = {
+  "wan-3": { "480P": 0.04, "720P": 0.08, "1080P": 0.16 },
+  "wan-3-prime": { "480P": 0.061, "720P": 0.126, "1080P": 0.252 },
+}
+
+/** A Wan 3.0 render's cost: its tier's rate × the seconds billed; null for a tier with no rate. */
+export function wan3CostUsd(model: string, wireResolution: string, billedSec: number): number | null {
+  const rate = WAN_3_RATE_USD_PER_SEC[model]?.[wireResolution]
+  return rate === undefined ? null : rate * billedSec
+}
+
+/**
+ * A Wan 3.0 send's cost from its output seconds and its reference clips'
+ * summed seconds (0 without any): the seconds billed are the ones the
+ * customer's charge bills (`refVideoLadderBilledSec`: output + clips, rounded
+ * up to a whole second, at most the input + output cap), so the recorded cost,
+ * the default send's check and the charge count one length. THE Wan 3.0 cost:
+ * the runner, the worker's measured re-pricing and the check all read it.
+ */
+export function wan3SendCostUsd(model: string, wireResolution: string, outputSec: number, referenceSec: number): number | null {
+  const billedSec = referenceSec > 0 ? refVideoLadderBilledSec(model, outputSec, referenceSec) : outputSec
+  return wan3CostUsd(model, wireResolution, billedSec)
+}
+
+const num = (v: unknown): number | undefined => {
+  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN
+  return Number.isFinite(n) ? n : undefined
+}
+const refCount = (body: Readonly<Record<string, unknown>>): number =>
+  Array.isArray(body.reference_video_urls) ? body.reference_video_urls.length : 0
+const str = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined)
+
+/** The longest length the model's catalog offers: what an Auto run is priced and costed at. */
+export function longestVideoSec(provider: string): number | undefined {
+  const durations = MODEL_CATALOG[provider]?.durations
+  return durations && durations.length > 0 ? Math.max(...durations) : undefined
+}
+
+/** The output seconds a send bills: its length, or the model's longest for an Auto run; undefined when neither is known. */
+export function sendOutputSec(provider: string, body: Readonly<Record<string, unknown>>): number | undefined {
+  const d = num(body.duration)
+  if (d === undefined) return undefined
+  return d > 0 ? d : longestVideoSec(provider)
+}
+
+/** The summed reference seconds, when every clip sent was measured (0 with none); undefined otherwise. */
+export function measuredReferenceSec(body: Readonly<Record<string, unknown>>, facts: DefaultSendFacts): number | undefined {
+  const n = refCount(body)
+  if (n === 0) return 0
+  const sec = facts.referenceVideoSec
+  if (!sec || sec.length !== n || !sec.every((s) => typeof s === "number" && Number.isFinite(s) && s > 0)) return undefined
+  return (sec as readonly number[]).reduce((a, b) => a + b, 0)
+}
+
+/**
+ * The reference seconds a Wan 3.0 send is held, charged and costed at — the
+ * reservation's own input rule: each clip sent at its measured length, a clip
+ * not measured (or no measurement at all) at the longest the model takes
+ * (`refVideoWorstCaseSecFor`, 15 s), the sum capped at the model's clip total
+ * (`maxTotalSec`, 15 s). 0 with no clip. Never undefined, so no Wan 3.0 send
+ * with clips goes unchecked: a clip of unknown length is checked at the most
+ * it can cost, against the most the run is held at.
+ */
+export function wan3ReferenceSec(model: string, body: Readonly<Record<string, unknown>>, facts: DefaultSendFacts): number {
+  const n = refCount(body)
+  if (n === 0) return 0
+  const worst = refVideoWorstCaseSecFor(model)
+  const measured = facts.referenceVideoSec?.length === n ? facts.referenceVideoSec : undefined
+  const perClip = Array.from({ length: n }, (_, i) => {
+    const s = measured?.[i]
+    return typeof s === "number" && Number.isFinite(s) && s > 0 ? s : worst
+  })
+  const sum = perClip.reduce((a, b) => a + b, 0)
+  const cap = VIDEO_REF_VIDEO_DURATION_LIMITS[model]?.maxTotalSec
+  return cap === undefined ? sum : Math.min(sum, cap)
+}
+
+const wan3 = (model: string): DefaultSendCost => (body, facts) => {
+  const sec = sendOutputSec(model, body)
+  const res = str(body.resolution)
+  return sec === undefined || !res ? null : wan3SendCostUsd(model, res.toUpperCase(), sec, wan3ReferenceSec(model, body, facts))
+}
+
+const seedance25: DefaultSendCost = (body) => {
+  // A reference run bills its clips at the reference rate, priced on its own rows: not checked here.
+  if (refCount(body) > 0) return null
+  const sec = sendOutputSec("seedance-2-5", body)
+  if (sec === undefined) return null
+  return seedance25CostUsd({ resolution: str(body.resolution), draft: body.draft === true, hasVideoRef: false, outputSec: sec, inputSec: 0 })
+}
+
+const seedance25Flash: DefaultSendCost = (body) => {
+  if (refCount(body) > 0) return null
+  const sec = sendOutputSec("seedance-2-5-flash", body)
+  if (sec === undefined) return null
+  return seedance25FlashCostUsd({ resolution: str(body.resolution), hasVideoRef: false, outputSec: sec, inputSec: 0 })
+}
+
+/** The models whose default send's cost is told here. */
+export const DEFAULT_SEND_COST: Readonly<Record<string, DefaultSendCost>> = {
+  "wan-3": wan3("wan-3"),
+  "wan-3-prime": wan3("wan-3-prime"),
+  "seedance-2-5": seedance25,
+  "seedance-2-5-flash": seedance25Flash,
+}
+
+/** The routable models with no entry above, and why: their sends are checked against the saved routing only. */
+export const NO_DEFAULT_SEND_COST: Readonly<Record<string, string>> = {
+  "seedance-2": "no per-send cost function of its own yet (the job records the model entry's nominal figure)",
+  "seedance-2-fast": "no per-send cost function of its own yet (the job records the model entry's nominal figure)",
+  "seedance-2-mini": "no per-send cost function of its own yet (the job records the model entry's nominal figure)",
+  "magi-2": "its cost is told from the delivered clip's seconds, not from the request body",
+  "kling-4": "its cost depends on HDR and reference seconds the body alone does not settle; not wired yet",
+  "kling-4-flash": "its cost depends on reference seconds the body alone does not settle; not wired yet",
+  "gemini-omni-flash-1-2": "its cost follows a source clip's length the body does not carry; not wired yet",
+  "grok-imagine-video-1.5": "no per-send cost function of its own yet",
+}
+
+/** The default provider's cost of this send (USD), or null when it cannot be told (see {@link DefaultSendCost}). */
+export function defaultSendCostUsd(provider: string, body: Readonly<Record<string, unknown>>, facts: DefaultSendFacts = {}): number | null {
+  const fn = Object.hasOwn(DEFAULT_SEND_COST, provider) ? DEFAULT_SEND_COST[provider] : undefined
+  if (!fn) return null
+  try {
+    const usd = fn(body, facts)
+    return typeof usd === "number" && Number.isFinite(usd) && usd >= 0 ? usd : null
+  } catch {
+    return null
+  }
+}

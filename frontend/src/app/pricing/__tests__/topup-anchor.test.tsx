@@ -13,11 +13,16 @@ vi.mock("@/lib/edition", async (orig) => ({ ...(await orig<typeof import("@/lib/
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ user: null, loading: false }) }))
 vi.mock("@/hooks/use-billing-surface", () => ({ useBillingSurface: () => ({ surface: {}, isLoading: false }) }))
 const plans = vi.hoisted(() => ({ pending: false }))
-vi.mock("@/ee/hooks/queries/use-billing-queries", () => ({
-  useSubscription: () => ({ data: undefined, isLoading: false }),
-  useChangePlanMutation: () => ({ mutateAsync: vi.fn() }),
-  useBillingPlans: () => ({ data: undefined, isPending: plans.pending }),
-}))
+vi.mock("@/ee/hooks/queries/use-billing-queries", async () => {
+  const { ANSWERED } = await import("./pricing-page.fixture")
+  return {
+    useSubscription: () => ({ data: undefined, isLoading: false }),
+    useChangePlanMutation: () => ({ mutateAsync: vi.fn() }),
+    useBillingPlans: () => ({ data: undefined, isPending: plans.pending }),
+    // The page's figures load with the plans: their cards take their room once both are in.
+    usePricingPageData: () => (plans.pending ? { data: undefined, isLoading: true, isError: false, error: null } : ANSWERED),
+  }
+})
 vi.mock("@/ee/hooks/queries/use-credits-queries", () => ({ useUserCredits: () => ({ data: undefined }) }))
 vi.mock("@/lib/checkout", () => ({ openStripePage: vi.fn(), startCheckout: vi.fn(), startLoadCheckout: vi.fn() }))
 vi.mock("../topup-section", () => ({ TopupSection: () => null }))

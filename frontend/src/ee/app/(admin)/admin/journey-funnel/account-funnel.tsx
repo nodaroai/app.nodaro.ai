@@ -5,6 +5,9 @@ import { useAccountFunnel } from "@/ee/components/admin/journey/api"
 import { money } from "@/ee/components/admin/journey/format"
 import type { AccountFunnelView, AccountStep, AccountWindow } from "@/ee/components/admin/journey/types"
 import { AccountWeeks } from "./account-weeks"
+import type { Reference } from "./compare"
+import { Deltas, type EarlierValue } from "./deltas"
+import { useEarlierChains, type EarlierChain } from "./references"
 import { BAR_TONES } from "./funnel-chart"
 import { ACCOUNT_DROP_AFTER, ACCOUNT_STEP_LABELS, accountStepRows, barWidths, coverageText, rateText } from "./funnel-copy"
 
@@ -35,7 +38,15 @@ function RevenueLine({ view }: { readonly view: AccountFunnelView }) {
   )
 }
 
-function AccountSteps({ view }: { readonly view: AccountFunnelView }) {
+/** A step's count on the same days earlier, each step on its own; null where it is not counted over every day. */
+function earlierOf(chains: readonly EarlierChain[], key: AccountStep["key"]): EarlierValue[] {
+  return chains.map((c) => {
+    const step = c.view?.own.find((s) => s.key === key)
+    return { offset: c.offset, value: step && step.coverage === "whole" ? step.count : null }
+  })
+}
+
+function AccountSteps({ view, earlier }: { readonly view: AccountFunnelView; readonly earlier: readonly EarlierChain[] }) {
   const rows = accountStepRows(view.steps)
   const widths = barWidths(
     rows.map((r) => r.barCount),
@@ -67,6 +78,7 @@ function AccountSteps({ view }: { readonly view: AccountFunnelView }) {
                 {ever && <span className="text-xs">ever: {fmt(ever.count)}</span>}
               </p>
             )}
+            <Deltas current={whole ? step.count : null} earlier={earlierOf(earlier, step.key)} className="justify-center" />
             {step.key === "credits_granted" && <CreditsSide step={step} days={view.window} />}
           </div>
         )
@@ -99,44 +111,44 @@ function AccountDrop({ view }: { readonly view: AccountFunnelView }) {
   )
 }
 
-function AccountControls({
-  days,
+/** The days after sign-up every account step of the page is counted within. */
+export function WindowButtons({ days, onWindow }: { readonly days: AccountWindow; readonly onWindow: (w: AccountWindow) => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Days after sign-up">
+      <span className="text-sm text-muted-foreground me-1">Within:</span>
+      {WINDOWS.map((w) => (
+        <Button key={w} size="sm" variant={days === w ? "default" : "outline"} className="rounded-full" aria-pressed={days === w} onClick={() => onWindow(w)}>
+          {w} days
+        </Button>
+      ))}
+    </div>
+  )
+}
+
+function ProductSelect({
   product,
   products,
-  onWindow,
   onProduct,
 }: {
-  readonly days: AccountWindow
   readonly product: string
   readonly products: readonly string[]
-  readonly onWindow: (w: AccountWindow) => void
   readonly onProduct: (p: string) => void
 }) {
   const productId = useId()
   // A product the range no longer lists stays selectable, so the choice never vanishes from under the admin.
   const listed = product && !products.includes(product) ? [product, ...products] : products
   return (
-    <div className="flex flex-wrap items-end gap-4">
-      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Days after sign-up">
-        <span className="text-sm text-muted-foreground me-1">Within:</span>
-        {WINDOWS.map((w) => (
-          <Button key={w} size="sm" variant={days === w ? "default" : "outline"} className="rounded-full" aria-pressed={days === w} onClick={() => onWindow(w)}>
-            {w} days
-          </Button>
+    <label htmlFor={productId} className="flex flex-col gap-1 text-xs text-muted-foreground">
+      Product
+      <select id={productId} value={product} onChange={(e) => onProduct(e.target.value)} className="h-8 w-[180px] rounded-md border bg-background px-2 text-sm text-foreground">
+        <option value="">Every product</option>
+        {listed.map((p) => (
+          <option key={p} value={p}>
+            {p}
+          </option>
         ))}
-      </div>
-      <label htmlFor={productId} className="flex flex-col gap-1 text-xs text-muted-foreground">
-        Product
-        <select id={productId} value={product} onChange={(e) => onProduct(e.target.value)} className="h-8 w-[180px] rounded-md border bg-background px-2 text-sm text-foreground">
-          <option value="">Every product</option>
-          {listed.map((p) => (
-            <option key={p} value={p}>
-              {p}
-            </option>
-          ))}
-        </select>
-      </label>
-    </div>
+      </select>
+    </label>
   )
 }
 
@@ -145,12 +157,22 @@ function AccountControls({
  * step within N days of signing up: from the account records themselves, so
  * nobody is missing for having declined tracking.
  */
-export function AccountFunnelSection({ range }: { readonly range: { from: string; to: string } | null }) {
-  const [days, setDays] = useState<AccountWindow>(7)
+export function AccountFunnelSection({
+  range,
+  days,
+  references = [],
+}: {
+  readonly range: { from: string; to: string } | null
+  /** The days after sign-up the steps are counted within: one choice for the whole page. */
+  readonly days: AccountWindow
+  /** The same days earlier, which each step is set against. */
+  readonly references?: readonly Reference[]
+}) {
   const [product, setProduct] = useState("")
   const { data, isLoading, isFetching, isPlaceholderData, error } = useAccountFunnel(range ? { ...range, window: days, product } : null)
   const view = data && !data.unavailable ? data : null
   const headingId = useId()
+  const earlier = useEarlierChains(references, days, product)
 
   return (
     <section aria-labelledby={headingId} className="space-y-4">
@@ -164,7 +186,7 @@ export function AccountFunnelSection({ range }: { readonly range: { from: string
         {isFetching && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Loading" />}
       </div>
       <div className="flex flex-wrap items-end gap-4">
-        <AccountControls days={days} product={product} products={view?.products ?? []} onWindow={setDays} onProduct={setProduct} />
+        <ProductSelect product={product} products={view?.products ?? []} onProduct={setProduct} />
       </div>
 
       {isLoading && !data ? (
@@ -178,7 +200,7 @@ export function AccountFunnelSection({ range }: { readonly range: { from: string
       ) : view ? (
         // An earlier answer shown while the new one loads is dimmed, so it is never read as the new range's.
         <div aria-busy={isPlaceholderData} className={`space-y-4 transition-opacity ${isPlaceholderData ? "opacity-60" : ""}`}>
-          <AccountSteps view={view} />
+          <AccountSteps view={view} earlier={earlier} />
           <Unfinished view={view} />
           <p className="text-xs text-muted-foreground">
             The two numbers under the free credits can overlap, so they are never added up. A step recorded only from some day on says so, &ldquo;counted since&rdquo; that day or &ldquo;not measured yet&rdquo;; it gets no rate, and the step after it is compared with the last step counted over the whole range.

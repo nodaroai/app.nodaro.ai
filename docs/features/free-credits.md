@@ -74,7 +74,7 @@ credits are added with your **first purchase**:
 ## When you subscribe, and when a subscription ends
 
 Free credits you have not spent when you subscribe move into your top-up
-credits, where they stay valid for 12 months like any top-up. When the
+credits, valid for 90 days from the day they move, like any top-up. When the
 subscription ends, the plan's remaining credits end with it: the account is
 back on the free tier with no subscription credits, and it keeps every top-up
 credit it holds. Ending a plan does not add free credits; a one-time grant

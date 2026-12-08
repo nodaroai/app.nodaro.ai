@@ -48,7 +48,7 @@ export const NODE_MAPPABLE_FIELDS: Readonly<Record<string, readonly string[]>> =
   "suno-replace-section":["prompt", "tags", "title", "fullLyrics", "negativeTags"],
   "suno-style-boost":    ["content"],
   "suno-upload-extend":  ["prompt", "style", "title"],
-  "suno-mashup":         ["style", "title", "negativeStyle"],
+  "suno-mashup":         ["style", "title", "lyrics"],
   "voice-remix":         ["voiceDescription", "text"],
   "voice-design":        ["voiceDescription", "text"],
   "forced-alignment":    ["transcript"],

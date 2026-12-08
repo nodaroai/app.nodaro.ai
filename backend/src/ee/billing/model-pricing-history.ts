@@ -28,6 +28,13 @@
  * A revert is an admin's price decision, so it locks the row when it changes
  * the price, and puts back a lock the change cleared; it never clears one
  * (only "follow the seeded price again" does).
+ *
+ * An undo of the price alone (`priceRevertPlanOf`, the price sheet's "Undo")
+ * is a narrower thing: of a change that moved the price, at any depth of the
+ * history, it puts the price back to what it was BEFORE that change, whatever
+ * the price was changed to since, and writes nothing else of the row. Its
+ * guard is not what the change left but the price the admin saw on the
+ * screen: the database writes only while the price is still that one.
  */
 import { supabase } from "../../lib/supabase.js"
 import { isMissingColumnError, isMissingTableError } from "../../lib/postgrest-errors.js"
@@ -116,7 +123,8 @@ export async function readModelPricingChange(
  * or nothing to undo.
  */
 export type RevertPlan =
-  | { readonly kind: "nothing" }
+  /** `why: "at-price"`: an undo of the price alone, and the price the admin saw is already the one it would put back. */
+  | { readonly kind: "nothing"; readonly why?: "at-price" }
   | { readonly kind: "write"; readonly write: ModelPricingWrite; readonly ifGone?: ModelPricingWrite }
 
 /** The columns an update moved that an undo puts back, with the values the change left in them. */
@@ -163,4 +171,28 @@ export function revertPlanOf(change: ModelPricingChange, actorUserId: string | n
   // A row deleted since is created again, never written over: one somebody created meanwhile is left as it is.
   const recreate: ModelPricingWrite = { ...common, op: "insert", fields: rowBefore(change), lockOnPriceChange: true }
   return { kind: "write", write: { ...common, op: "update", fields, expected, lockOnPriceChange: true }, ifGone: recreate }
+}
+
+/**
+ * How the price alone is put back to what it was before `change` (see the
+ * module comment): one write of `credit_cost`, made only while the price is
+ * still `seenCredits`, the price the admin saw. The switch, the tier
+ * restriction and the category are never written; the lock is set as any
+ * save of a price sets it, and never cleared. Nothing to undo for a change
+ * that moved no price (a switch, a lock, a row created or deleted), or when
+ * the price seen is already the one before the change. A row deleted since is
+ * created again as it was before the change, as any undo of that change does
+ * (`ifGone`).
+ */
+export function priceRevertPlanOf(change: ModelPricingChange, seenCredits: number, actorUserId: string | null, reason: string | null): RevertPlan {
+  const before = change.old_credit_cost
+  if (change.change_kind !== "updated" || before === null || change.new_credit_cost === null || before === change.new_credit_cost) return { kind: "nothing" }
+  if (seenCredits === before) return { kind: "nothing", why: "at-price" }
+  const common = { target: { identifier: change.model_identifier }, actorUserId, source: "revert" as const, reason, reverts: change.id }
+  const recreate: ModelPricingWrite = { ...common, op: "insert", fields: rowBefore(change), lockOnPriceChange: true }
+  return {
+    kind: "write",
+    write: { ...common, op: "update", fields: { credit_cost: before }, expected: { credit_cost: seenCredits }, lockOnPriceChange: true },
+    ifGone: recreate,
+  }
 }

@@ -1,0 +1,417 @@
+/**
+ * The framed panel's side of one agent session, without React: pairing from
+ * INIT's `agentLink`, rejoining from its `agentRejoin`, and while connected
+ * the command stream, the heartbeats and the commands.
+ *
+ * - Nothing starts without a link or a rejoin in INIT, a signed-in person,
+ *   and an editor that takes agent commands (`agent-session`). An editor
+ *   without it is refused (`editor_too_old`); one that has not said yet is
+ *   waited for.
+ * - One attempt per link or rejoin and person: a repeated INIT carrying the
+ *   same one is the same attempt. A link while another session is held is
+ *   refused (`tab_busy`). Attempts the network or the store did not answer
+ *   are tried again, waiting longer each time; only a final refusal is posted.
+ *   An expired sign-in is tried a few times only, then refused (`signed_out`).
+ * - After every pairing and rejoin, the page is handed the new rejoin
+ *   credential (`NODARO_AGENT_REJOIN`) before it hears `connected`.
+ * - The project: a session holds the one its pairing or rejoin named; none
+ *   held adopts the first one the page names; the tab showing no project (a
+ *   saved version) keeps the session but refuses commands, and heartbeats keep
+ *   naming the held project; another project ends the session
+ *   (`project_changed`), at once when the page moved while pairing.
+ * - Disconnect ends the session, and so does every end this tab starts: the
+ *   link, the credentials and the session it ended are never tried again
+ *   here, whoever is signed in. Unmounting never does: a reload rejoins.
+ *
+ * The panel secret and the rejoin credential live in this object only.
+ */
+import type { AgentApi, ApiResult, PanelGrant } from "./agent-api"
+import { createCommandRunner, type AgentActivity, type CommandRunner } from "./agent-commands"
+import { AGENT_SESSION_CAPABILITY, NODARO_AGENT_REJOIN, NODARO_AGENT_STATE, type AgentStateWord, type FramedInit } from "./agent-protocol"
+import { createHeartbeat, runAgentStream, type Clock, type Heartbeat } from "./agent-stream"
+import { createBatchStacks, type BatchStacks } from "./batch-stacks"
+import type { AgentEditorLink } from "./command-kit"
+import { composeSheet } from "./contact-sheet"
+import { fetchMedia } from "./media-fetch"
+
+export type AgentSessionView =
+  | { readonly phase: "idle" }
+  | { readonly phase: "connecting" }
+  | {
+      readonly phase: "connected"
+      readonly clientName: string
+      readonly agentName: string | null
+      readonly grant: "read" | "edit"
+      /** The agents with a batch this tab can still undo. */
+      readonly agents: readonly string[]
+      readonly lastAction: AgentActivity | null
+      /** Another agent's link was refused while this one is connected. */
+      readonly notice: "tab_busy" | null
+    }
+  | { readonly phase: "refused"; readonly code: string }
+  | { readonly phase: "ended"; readonly reason: string }
+
+export interface AgentSessionDeps {
+  readonly api: AgentApi
+  /** A message to the page that frames the panel. */
+  readonly post: (type: string, payload: Record<string, unknown>) => void
+  readonly link: AgentEditorLink
+  readonly clock: Clock
+  readonly onChange: (view: AgentSessionView) => void
+  readonly fetchMedia?: typeof fetchMedia
+  readonly composeSheet?: typeof composeSheet
+  readonly newId?: () => string
+}
+
+export interface AgentSession {
+  /** Every INIT, with who is signed in (null: nobody yet). */
+  update(init: FramedInit, userId: string | null): void
+  disconnect(): void
+  /** The panel is going away: stops everything, ends nothing. */
+  dispose(): void
+  view(): AgentSessionView
+}
+
+const RETRY_MS = [1_000, 2_000, 5_000, 10_000, 20_000, 30_000] as const
+/** A rejoin waiting for the page to name its project tries again this often too. */
+const PROJECT_WAIT_MS = 15_000
+const END_TRIES = 5
+/** An expired sign-in is tried this many times (it may be refreshed meanwhile), then refused. */
+const SIGN_IN_TRIES = 3
+const REASON_MAX = 64
+
+interface Attempt {
+  readonly key: string
+  readonly kind: "link" | "rejoin"
+  readonly secret: string
+  readonly sessionId?: string
+  started: boolean
+  cancelled: boolean
+  wake: (() => void) | null
+}
+
+interface Live {
+  readonly sessionId: string
+  readonly secret: string
+  readonly grant: PanelGrant
+  /** The link or credential the session was paired or rejoined with. */
+  readonly origin: string
+  held: string | null
+  readonly stacks: BatchStacks
+  readonly runner: CommandRunner
+  readonly heartbeat: Heartbeat
+  readonly stream: { stop(): void }
+  lastAction: AgentActivity | null
+  notice: "tab_busy" | null
+}
+
+export function createAgentSession(deps: AgentSessionDeps): AgentSession {
+  const { api, clock } = deps
+  let init: FramedInit | null = null
+  let userId: string | null = null
+  let project: string | null = null
+  let attempt: Attempt | null = null
+  let live: Live | null = null
+  let view: AgentSessionView = { phase: "idle" }
+  let disposed = false
+  const tried = new Set<string>()
+  /** Links, credentials and session ids of the sessions this tab ended: never tried again, whoever is signed in. */
+  const declined = new Set<string>()
+  const decline = (...values: ReadonlyArray<string | undefined>) => {
+    for (const value of values) if (value) declined.add(value)
+  }
+
+  const show = (next: AgentSessionView) => {
+    view = next
+    if (!disposed) deps.onChange(next)
+  }
+  const tell = (state: AgentStateWord, extra: { clientName?: string; reason?: string } = {}) => {
+    if (disposed) return
+    deps.post(NODARO_AGENT_STATE, { state, ...(extra.clientName ? { clientName: extra.clientName } : {}), ...(extra.reason ? { reason: extra.reason.slice(0, REASON_MAX) } : {}) })
+  }
+  const showLive = () => {
+    if (!live) return
+    show({ phase: "connected", clientName: live.grant.clientName, agentName: live.grant.agentName, grant: live.grant.grant, agents: live.stacks.agents(), lastAction: live.lastAction, notice: live.notice })
+  }
+  const capabilities = () => init?.capabilities ?? []
+
+  const wait = (ms: number, owner: Attempt) =>
+    new Promise<void>((resolve) => {
+      const timer = clock.setTimeout(() => {
+        owner.wake = null
+        resolve()
+      }, ms)
+      owner.wake = () => {
+        clock.clearTimeout(timer)
+        owner.wake = null
+        resolve()
+      }
+    })
+
+  async function endOnServer(sessionId: string, secret: string, reason: "disconnect" | "project_changed") {
+    for (let tries = 0; tries < END_TRIES; tries += 1) {
+      const result = await api.end(sessionId, secret, reason)
+      if (result.ok || !result.transient) return
+      await new Promise<void>((resolve) => clock.setTimeout(resolve, RETRY_MS[Math.min(tries, RETRY_MS.length - 1)]!))
+    }
+  }
+
+  function stopLive() {
+    if (!live) return
+    live.stream.stop()
+    live.heartbeat.stop()
+    live.runner.stop()
+    live = null
+  }
+
+  /** The session is over for this tab (the server, the agent or the person ended it). */
+  function ended(reason: string) {
+    stopLive()
+    tell("ended", { reason })
+    show({ phase: "ended", reason })
+  }
+
+  /** A refusal while connected that says the session is over, else null. */
+  function endReasonOf(result: ApiResult<unknown>): string | null {
+    if (result.ok) return null
+    if (result.status === 410) return result.reason ?? "ended"
+    if (result.status === 403 && result.code === "not_this_panel") return "not_this_panel"
+    if (result.status === 404) return "session_not_found"
+    return null
+  }
+
+  /** The live session's own end, started here: it is ended on the server and never rejoined from this tab. */
+  function endLive(reason: "disconnected_in_tab" | "project_changed") {
+    if (!live) return
+    const { sessionId, secret, origin, grant } = live
+    decline(sessionId, origin, grant.rejoinToken)
+    ended(reason)
+    void endOnServer(sessionId, secret, reason === "project_changed" ? "project_changed" : "disconnect")
+  }
+
+  /**
+   * A pairing or rejoin answered: `origin` is the link or credential it was made with, `requested` the project it
+   * named. When the page has moved to another project meanwhile, the session is ended at once rather than held for
+   * the wrong one.
+   */
+  function connect(grant: PanelGrant, origin: string, requested: string | null) {
+    attempt = null
+    if (requested && project && project !== requested) {
+      decline(grant.sessionId, origin, grant.rejoinToken)
+      tell("ended", { reason: "project_changed" })
+      show({ phase: "ended", reason: "project_changed" })
+      void endOnServer(grant.sessionId, grant.panelSecret, "project_changed")
+      return
+    }
+    const stacks = createBatchStacks()
+    const sessionId = grant.sessionId
+    const secret = grant.panelSecret
+    const reported = () => {
+      if (live && !live.held && project) live.held = project
+      return live?.held ?? project
+    }
+    const runner = createCommandRunner({
+      link: deps.link,
+      grant: grant.grant,
+      capabilities,
+      projectOpen: () => !live?.held || project === live.held,
+      reply: (body, options) => api.reply(sessionId, secret, body, options),
+      media: (body) => api.media(sessionId, secret, body),
+      stacks,
+      importing: new Set<string>(),
+      clock,
+      fetchMedia: deps.fetchMedia ?? fetchMedia,
+      composeSheet: deps.composeSheet ?? composeSheet,
+      newId: deps.newId ?? (() => crypto.randomUUID()),
+      onActivity: (activity) => {
+        if (!live || live.sessionId !== sessionId) return
+        live.lastAction = activity
+        live.notice = null
+        showLive()
+      },
+    })
+    const heartbeat = createHeartbeat({
+      clock,
+      send: async (streamId) => {
+        const result = await api.heartbeat(sessionId, secret, { projectId: reported(), streamId })
+        const over = endReasonOf(result)
+        if (over && live?.sessionId === sessionId) ended(over)
+      },
+    })
+    const stream = runAgentStream({
+      clock,
+      open: (signal) => api.openStream(sessionId, secret, signal),
+      callbacks: {
+        onPing: (streamId) => heartbeat.ping(streamId),
+        onCommand: (command) => {
+          heartbeat.activity()
+          runner.run(command)
+        },
+        onEnded: (reason) => {
+          if (live?.sessionId === sessionId) ended(reason)
+        },
+        onRefused: (refusal) => {
+          if (live?.sessionId === sessionId) ended(endReasonOf({ ok: false, ...refusal }) ?? refusal.code)
+        },
+      },
+    })
+    live = { sessionId, secret, grant, origin, held: requested ?? project, stacks, runner, heartbeat, stream, lastAction: null, notice: null }
+    // The credential first: a reload a moment later rejoins with it.
+    if (!disposed) deps.post(NODARO_AGENT_REJOIN, { sessionId, credential: grant.rejoinToken })
+    tell("connected", { clientName: grant.clientName })
+    showLive()
+  }
+
+  async function run(current: Attempt) {
+    for (let failures = 0, signIns = 0; !current.cancelled && !disposed; ) {
+      const requested = project
+      const result =
+        current.kind === "link"
+          ? await api.pair({ token: current.secret, projectId: requested, editorReady: true })
+          : await api.rejoin(current.sessionId!, { rejoinToken: current.secret, projectId: requested, editorReady: true })
+      if (disposed) {
+        // The panel went away meanwhile: the page still learns the newest credential, so a reload rejoins.
+        if (result.ok) deps.post(NODARO_AGENT_REJOIN, { sessionId: result.value.sessionId, credential: result.value.rejoinToken })
+        return
+      }
+      if (current.cancelled) {
+        // Disconnected while connecting: a session that paired anyway is ended at once.
+        if (result.ok) {
+          decline(result.value.sessionId, result.value.rejoinToken)
+          void endOnServer(result.value.sessionId, result.value.panelSecret, "disconnect")
+        }
+        return
+      }
+      if (result.ok) return connect(result.value, current.secret, requested)
+      signIns = result.status === 401 ? signIns + 1 : 0
+      if (signIns >= SIGN_IN_TRIES) {
+        attempt = null
+        tell("refused", { reason: "signed_out" })
+        show({ phase: "refused", code: "signed_out" })
+        return
+      }
+      if (current.kind === "rejoin" && result.code === "project_mismatch" && project === null) {
+        // The session holds a project the page has not named yet: wait for it.
+        await wait(PROJECT_WAIT_MS, current)
+        continue
+      }
+      if (result.transient) {
+        const base = RETRY_MS[Math.min(failures, RETRY_MS.length - 1)]!
+        failures += 1
+        await wait(Math.max(base, result.retryAfterMs ?? 0), current)
+        continue
+      }
+      attempt = null
+      if (result.code === "session_ended") {
+        tell("ended", { reason: result.reason ?? "ended" })
+        show({ phase: "ended", reason: result.reason ?? "ended" })
+      } else {
+        tell("refused", { reason: result.code })
+        show({ phase: "refused", code: result.code })
+      }
+      return
+    }
+  }
+
+  function maybeStart() {
+    const current = attempt
+    if (!current || current.started || disposed) return
+    const caps = capabilities()
+    if (!userId || caps.length === 0) {
+      if (view.phase !== "connecting") show({ phase: "connecting" })
+      return
+    }
+    tried.add(current.key)
+    if (!caps.includes(AGENT_SESSION_CAPABILITY)) {
+      attempt = null
+      tell("refused", { reason: "editor_too_old" })
+      show({ phase: "refused", code: "editor_too_old" })
+      return
+    }
+    current.started = true
+    tell("connecting")
+    show({ phase: "connecting" })
+    void run(current)
+  }
+
+  function consider(next: FramedInit) {
+    const who = userId ?? "-"
+    const candidate: Attempt | null = next.agentLink
+      ? { key: `${who}:link:${next.agentLink}`, kind: "link", secret: next.agentLink, started: false, cancelled: false, wake: null }
+      : next.agentRejoin
+        ? {
+            key: `${who}:rejoin:${next.agentRejoin.sessionId}:${next.agentRejoin.credential}`,
+            kind: "rejoin",
+            secret: next.agentRejoin.credential,
+            sessionId: next.agentRejoin.sessionId,
+            started: false,
+            cancelled: false,
+            wake: null,
+          }
+        : null
+    if (!candidate || tried.has(candidate.key) || attempt?.key === candidate.key) return
+    // A link, credential or session this tab ended: the person's Disconnect holds.
+    if (declined.has(candidate.secret) || (candidate.sessionId !== undefined && declined.has(candidate.sessionId))) return
+    // The session this panel already holds or is rejoining.
+    if (candidate.kind === "rejoin" && (live?.sessionId === candidate.sessionId || attempt?.sessionId === candidate.sessionId)) return
+    const busy = live !== null || attempt?.started === true
+    if (busy) {
+      tried.add(candidate.key)
+      // Another agent's link while one is connected; a rejoin of another session is not this tab's to answer.
+      if (candidate.kind === "link") {
+        tell("refused", { reason: "tab_busy" })
+        if (live) {
+          live.notice = "tab_busy"
+          showLive()
+        }
+      }
+      return
+    }
+    attempt = candidate
+  }
+
+  function onProject() {
+    if (live) {
+      if (live.held && project && project !== live.held) {
+        endLive("project_changed")
+        return
+      }
+      if (!live.held && project) live.held = project
+    }
+    if (project && attempt?.started) attempt.wake?.()
+  }
+
+  return {
+    update(next, who) {
+      if (disposed) return
+      init = next
+      userId = who
+      if ("cloudProjectId" in next) {
+        project = next.cloudProjectId ?? null
+        onProject()
+      }
+      consider(next)
+      maybeStart()
+    },
+    disconnect() {
+      if (live) {
+        endLive("disconnected_in_tab")
+        return
+      }
+      if (attempt) {
+        decline(attempt.secret, attempt.sessionId)
+        attempt.cancelled = true
+        attempt.wake?.()
+        attempt = null
+        tell("ended", { reason: "disconnected_in_tab" })
+        show({ phase: "ended", reason: "disconnected_in_tab" })
+      }
+    },
+    dispose() {
+      disposed = true
+      stopLive()
+      attempt?.wake?.()
+    },
+    view: () => view,
+  }
+}

@@ -1,7 +1,9 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query"
+import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query"
 import { getAuthHeaders } from "@/lib/api"
 import { hasAdmin } from "@/lib/edition"
 import type {
+  AccountChainFilters,
+  AccountChainResponse,
   AccountFunnelFilters,
   AccountFunnelResponse,
   FunnelFilters,
@@ -92,14 +94,40 @@ export function useAccountFunnel(filters: AccountFunnelFilters | null) {
   })
 }
 
+const chainSearch = (filters: AccountChainFilters): string =>
+  `${accountFunnelSearch(filters)}${filters.asOf ? `&asOf=${encodeURIComponent(filters.asOf)}` : ""}`
+
+const chainQuery = (search: string, enabled: boolean) => ({
+  queryKey: ["admin", "journey", "chain", search] as const,
+  queryFn: ({ signal }: { signal: AbortSignal }) => getJson<AccountChainResponse>(`/v1/admin/journey/chain?${search}`, "Failed to load the account chain", signal),
+  enabled,
+  staleTime: 60_000,
+})
+
+const siteStepsQuery = (search: string, enabled: boolean) => ({
+  queryKey: ["admin", "journey", "site-steps", search] as const,
+  queryFn: ({ signal }: { signal: AbortSignal }) => getJson<SiteStepsResponse>(`/v1/admin/journey/site-steps?${search}`, "Failed to load the visitor steps", signal),
+  enabled,
+  staleTime: 60_000,
+})
+
+/** Several readings of the chain at once (the same days earlier), in the order asked. */
+export function useAccountChains(filters: readonly AccountChainFilters[]) {
+  return useQueries({ queries: filters.map((f) => chainQuery(chainSearch(f), hasAdmin())) })
+}
+
+/** The visitor steps of several ranges of days at once, in the order asked. */
+export function useSiteStepsOf(days: readonly SiteStepsDays[]) {
+  return useQueries({ queries: days.map((d) => siteStepsQuery(new URLSearchParams({ from: d.fromDay, to: d.toDay }).toString(), hasAdmin())) })
+}
+
+/** The account funnel as one chain, in order; null filters ask nothing and the last answer stays on screen. */
+export function useAccountChain(filters: AccountChainFilters | null) {
+  return useQuery<AccountChainResponse>({ ...chainQuery(filters ? chainSearch(filters) : "", hasAdmin() && filters !== null), placeholderData: keepPreviousData })
+}
+
 /** Every visitor's steps over UTC days; null days ask nothing and the last answer stays on screen. */
 export function useSiteSteps(days: SiteStepsDays | null) {
   const search = days ? new URLSearchParams({ from: days.fromDay, to: days.toDay }).toString() : ""
-  return useQuery<SiteStepsResponse>({
-    queryKey: ["admin", "journey", "site-steps", search] as const,
-    queryFn: ({ signal }) => getJson<SiteStepsResponse>(`/v1/admin/journey/site-steps?${search}`, "Failed to load the visitor steps", signal),
-    enabled: hasAdmin() && days !== null,
-    staleTime: 60_000,
-    placeholderData: keepPreviousData,
-  })
+  return useQuery<SiteStepsResponse>({ ...siteStepsQuery(search, hasAdmin() && days !== null), placeholderData: keepPreviousData })
 }

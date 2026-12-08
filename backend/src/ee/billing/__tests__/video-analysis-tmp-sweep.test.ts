@@ -49,7 +49,7 @@ vi.mock("@/ee/billing/balance-cache.js", async () => ({ invalidateBalanceCache: 
 // scopes to the exact same `video-analysis-tmp/` the worker writes under.
 // ---------------------------------------------------------------------------
 
-import { sweepVideoAnalysisTmp, VIDEO_ANALYSIS_TMP_PREFIX } from "../cleanup-service.js"
+import { sweepEditorFramesTmp, sweepVideoAnalysisTmp, EDITOR_FRAMES_TMP_PREFIX, VIDEO_ANALYSIS_TMP_PREFIX } from "../cleanup-service.js"
 
 const PREFIX = `${VIDEO_ANALYSIS_TMP_PREFIX}/`
 
@@ -123,5 +123,26 @@ describe("sweepVideoAnalysisTmp", () => {
 
     expect(mockDelete).not.toHaveBeenCalled()
     expect(result.failed).toBeGreaterThanOrEqual(1)
+  })
+})
+
+describe("sweepEditorFramesTmp", () => {
+  const FRAMES = `${EDITOR_FRAMES_TMP_PREFIX}/`
+
+  it("the editor frames sweep touches only its prefix, and only day-old frames", async () => {
+    expect(EDITOR_FRAMES_TMP_PREFIX).toBe("editor-frames-tmp")
+    mockList.mockResolvedValue([
+      { key: `${FRAMES}eas_${"a".repeat(32)}/cmd_x/0-aa.jpg`, lastModified: hoursAgo(30) },
+      { key: `${FRAMES}eas_${"a".repeat(32)}/cmd_y/0-bb.jpg`, lastModified: hoursAgo(2) },
+      { key: `${PREFIX}job-old/source.mp4`, lastModified: hoursAgo(99) },
+      { key: "images/real-output.png", lastModified: hoursAgo(999) },
+    ])
+
+    const result = await sweepEditorFramesTmp()
+
+    expect(mockList).toHaveBeenCalledWith(FRAMES)
+    expect(mockDelete).toHaveBeenCalledTimes(1)
+    expect(mockDelete).toHaveBeenCalledWith(`${FRAMES}eas_${"a".repeat(32)}/cmd_x/0-aa.jpg`)
+    expect(result).toMatchObject({ deleted: 1, skippedOutOfPrefix: 2 })
   })
 })

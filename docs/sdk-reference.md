@@ -1465,6 +1465,16 @@ it, stored on the job and never sent to the model) and `count` / `models`
 (see [`runBatchAndWait()`](#runbatchandwaittype-params-opts)). A job's
 `session_id` shows on `jobs.get()` / `jobs.list()`.
 
+`client.nodes.run("suno-mashup", params)` takes `SunoMashupParams`: the two
+songs (`uploadUrlList`) and `vocals` — `"songs"` (default, both songs' own
+words), `"song1"` / `"song2"` (one song's words), `"music-only"` or
+`"lyrics"` (sing `lyrics`) — plus `linesPerTurn` (`2`, `4` or `8`, default
+`4`: how many lines each song sings before the other with `"songs"`),
+`model`, `style`, `title` and `vocalGender`. The price follows `vocals`:
+each choice has its own price id (`sunoMashupCreditId(vocals)` from
+`@nodaro/shared/credits`; `"songs"` is the bare `suno-mashup`).
+See [Suno Mashup](./nodes/suno-music/suno-mashup.md#vocals).
+
 ---
 
 ### `client.shares`
@@ -1892,12 +1902,15 @@ if (data.status === "completed") console.log(data.output_data)
 cancel(id: string): Promise<CancelJobResult>
 ```
 
-Cancels a job and refunds any reserved credit holds. Returns
-`{ success: true, cancelled: number, inFlight?: boolean }`. A running LLM job priced per model (metered) is an exception: if its call
-has already started, the cancel answers `{ success: true, cancelled: 0, inFlight: true }`
-— the job finishes and is charged only what it used. A job stopped before its
-call starts is refunded, except for what an earlier attempt of the same job
-already used (a retry after a billed attempt): that is charged.
+Cancels a job that has not been sent to its model yet and refunds its reserved
+credit holds. Returns `{ success: true, cancelled: number, inFlight?: boolean }`.
+A job already sent to its model is not cancelled and not refunded (the provider
+bills that call whatever we do): the cancel answers
+`{ success: true, cancelled: 0, inFlight: true }`, and the job finishes into My
+Library and is charged. A running LLM job priced per model (metered) whose call
+has started answers the same and is charged only what it used. A job stopped
+before its call starts is refunded, except for what an earlier attempt of the
+same job already used (a retry after a billed attempt): that is charged.
 
 ```ts
 const { cancelled } = await client.jobs.cancel(jobId)
@@ -3765,12 +3778,14 @@ cancel(id: string, params?: CancelExecutionParams): Promise<{ success: true }>
 
 Cancels an execution. Three modes:
 
-- **default** (no `mode`) — cancels immediately, killing in-flight jobs and
-  refunding reserved credit holds (status `"cancelled"`). A running LLM job
-  priced per model (metered) is cancelled too, but charged what the provider
-  already billed for it, and the rest of its hold is refunded. One stopped
-  before its call starts is refunded, except for what an earlier attempt of
-  the same job already used, which is charged.
+- **default** (no `mode`) — cancels immediately (status `"cancelled"`):
+  every job not yet sent to its model is cancelled and its reserved credit
+  holds are refunded. A job already sent to its model is not refunded — the
+  provider bills it whatever we do — so it finishes into My Library and is
+  charged. A running LLM job priced per model (metered) is cancelled too, but
+  charged what the provider already billed for it, and the rest of its hold is
+  refunded. One stopped before its call starts is refunded, except for what an
+  earlier attempt of the same job already used, which is charged.
 - **`mode: "after_current"`** — sets the execution to `"stopping"` so in-flight
   nodes finish (and land on the canvas + My Library) before the run stops.
 - **`mode: "discard"`** — stops scheduling new nodes WITHOUT cancelling in-flight
@@ -3980,8 +3995,10 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 > display value — the platform
 > normalizes to the provider's uppercase enum, and an omitted or unsupported
 > value renders and bills at 720p); `aspectRatio` defaults to `"adaptive"`.
-> Reference videos bill output seconds only here, and input + output duration
-> must stay ≤ 30 s. `wan-3-prime` is the high-speed, higher-priced SKU on the
+> A run with reference videos is billed the price of `ceil(output seconds +
+> total reference-video seconds)` seconds (at most 30), and input + output
+> duration must stay ≤ 30 s (refused with `video_too_long` before anything
+> is charged). `wan-3-prime` is the high-speed, higher-priced SKU on the
 > same schema.
 > **Vidu Q4** (`vidu-q4`) has no text-to-video mode — use
 > `run("generate-video", …)` with an `imageUrl` (start frame) or
@@ -4795,7 +4812,7 @@ release, absent on older jobs and wherever the server could not read the size
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `signal` | `AbortSignal` | — | Abort the poll loop; rejects with `JobAbortedError` (its `jobId` names the job once submitted). Aborting stops the **waiting** only — the job keeps running and is charged unless `cancelOnAbort` is set. |
-| `cancelOnAbort` | `boolean` | `false` | Also cancel the submitted job when `signal` aborts (`POST /v1/jobs/:id/cancel`, which refunds its hold — except a metered LLM job whose call has started: it answers `inFlight: true`, finishes, and is charged what it used). Best effort: a failed cancel still rejects with the `JobAbortedError`. |
+| `cancelOnAbort` | `boolean` | `false` | Also cancel the submitted job when `signal` aborts (`POST /v1/jobs/:id/cancel`: a job not yet sent to its model is cancelled and its hold refunded; a job already sent answers `inFlight: true`, finishes and is charged — a metered LLM job only what it used). Best effort: a failed cancel still rejects with the `JobAbortedError`. |
 | `onProgress` | `(status: JobStatusResult) => void` | — | Called with each lean status observed. |
 | `pollMs` | `number` | `2000` | Poll interval in ms. |
 | `maxMs` | `number` | `900_000` | Wall-clock cap before `JobTimeoutError`, counted from the first poll. Time the job spends waiting for a free slot (`queued`) does not count; every other status does. |
@@ -5009,7 +5026,8 @@ size rules (each absent on every other model, and on an older server):
   other size none is sent, so `opaque` there renders as `auto`.
 - `defaultResolution?: string` — the size a request that names no
   `resolution` lands on, where the model declares one, spelled as in
-  `resolutions`: `"1K"` on FLUX 3 Klein, `"2K"` on Seedream 5.5 and MiniMax H3
+  `resolutions`: `"1K"` on FLUX 3 Klein, Nano Banana 2 and 2.1, and GPT Image
+  2 and 2.5 (and their edit models), `"2K"` on Seedream 5.5 and MiniMax H3
   Image, `"720p"` on PixVerse V6 Max. Read it instead of assuming the first
   entry of `resolutions` is the default.
 
@@ -5314,7 +5332,9 @@ high-fidelity model of the character from its own images; a workflow's Generate
 Image node whose prompt @-mentions that one character then runs on it (see
 [Character Training](./features/character-training.md)). Each training reserves
 **1,650 credits**<!-- credits: character-lora-training -->, takes about 15
-minutes, and is refunded if it fails or is cancelled. With an OAuth app token,
+minutes, and is refunded if it fails. Stopping a training that has started
+(`deleteLora`, or deleting the character) does not refund it: it is already
+at the provider. With an OAuth app token,
 `train` and `deleteLora` need the `assets:write` scope (like creating or
 deleting the character) and throw `ForbiddenError` (`missingScope:
 "assets:write"`) without it; `trainingStatus` needs none, like the character
@@ -5397,8 +5417,9 @@ if (training.status !== "succeeded") console.warn(training.status, training.erro
 deleteLora(id: string): Promise<void>
 ```
 
-Removes the character's trained model: cancels a training in flight (its
-reservation is refunded), deletes the model, and clears the record —
+Removes the character's trained model: stops a training in flight (it was
+already sent to the model, so it is charged, not refunded), deletes the model,
+and clears the record —
 `trainingStatus` then reads `untrained`, and generations go back to reference
 images. It cannot be undone: a new model is a new, paid training.
 `ForbiddenError` for an OAuth app token without `assets:write`;
@@ -9477,6 +9498,7 @@ const current = plans.find((p) => p.id === effectiveTier) // undefined: pay-as-y
 | Method | Returns | Notes |
 |--------|---------|-------|
 | `plans()` | `Promise<BillingPlansResult>` | `GET /v1/billing/plans`. **Public** — no credential needed, the same answer for every caller where the deployment sells to its users; elsewhere only its billing account (signed in) gets the list. `{ data: BillingPlan[], topUps: BillingTopUp[], topUpRange, stripePublishableKey }`; `stripePublishableKey` (`string \| null`) is the Stripe publishable key to mount the embedded Checkout form with (`uiMode: "embedded"`), `null` when the deployment has none: use the Checkout page. Nodaro Cloud only (`NotFoundError` on a self-hosted instance). Throws `ForbiddenError` on a deployment that does not sell to its users (the server's code is `self_serve_disabled`), and a `NodaroError` with `status` 503 and `code` `stripe_not_configured`, or `plan_prices_unavailable` for a moment. |
+| `pricingPage()` | `Promise<PricingPage>` | `GET /v1/billing/pricing-page`. **Public**, the same rule as `plans()`; cached for a minute, sent gzipped, 60 requests a minute per address. Everything a pricing page draws in one call: the paid `plans` (prices, price ids, monthly `credits`, `struck` prices — only ever above the actual price — and `features`: watermark, private creations, every model, the video length limit, runs at once, storage), the `freePlan` to compare with, the `packs` and the `customAmount` (`pricingPageCustomCredits` from `@nodaro/shared/pricing-page` computes what an amount buys), the `cardModels` in the administrator's order (with `planPlace` and `packPlace`) and every active model in `tableModels`, each with its `maker`, `kind` (and, for a tool, `resultKind`: what one result of it is, `"image"`, `"video"`, `"audio"` or `null`), `name` and `note` (a wording for every page language plus only the languages worded otherwise: read one with `pricingPageTextIn`), its `setting` (`from`, `PricingPageStartsFrom`: on a request that names no setting charged differently from text and from an image, which one the row prices) and `unit` (a voice model priced by length per minute of voice, its `unit.estimate`, `PricingPageVoiceMinuteEstimate`, saying a minute is 1,000 characters), the `credits` a run is charged, and `perPlan` / `perPack` counts (credits over price, rounded down); the `startingValues` of "What do you make?" (`source` `"usage"` or `"admin"`) and the `facts` the page states. The types (`PricingPage` and its parts) are exported by the SDK. Nodaro Cloud only; `ForbiddenError` (`self_serve_disabled`) and a 503 `NodaroError` (`stripe_not_configured`, `plan_prices_unavailable`, `price_list_unavailable`) as for `plans()`. Field by field: [API integration § 12c](./api-integration.md#12c-plans-and-prices-cloud-edition). |
 | `subscription()` | `Promise<BillingSubscriptionResult>` | `GET /v1/billing/subscription`. `{ data: BillingSubscription \| null, effectiveTier }` — `data` is `null` when the account never subscribed. `effectiveTier` is the tier its entitlements follow: usually a `BillingPlan` `id`; `"payg"` (no subscription, credits bought); or a tier not on sale, such as `"enterprise"`. Needs a signed-in session, a personal API token without a workflow limit, or an app's OAuth token (a workflow-limited key gets `ForbiddenError`). Nodaro Cloud only. |
 | `surface()` | `Promise<BillingSurface>` | `GET /v1/billing/surface`. Public, every edition: whether the deployment meters usage at all (`providerId` is `"none"` when it does not) and the unit costs display in (`displayUnit`). |
 | `account()` | `Promise<BillingAccountSummary \| null>` | `GET /v1/billing/account`. The caller's `plan`, `balance` and `dailyAllowance` as the deployment's billing provider reports them, in its `unit`, plus optional fields a provider may add ([§ 12b](./api-integration.md#12b-billing-surface)). `null` when the provider could not answer — not a zero balance. Every edition. |
@@ -11845,6 +11867,7 @@ Every type used in a public method signature is re-exported from
 ### Billing
 
 - `BillingPlansResult` / `BillingPlan` / `BillingPlanPrices` / `BillingMoney` / `BillingMonthlyPrice` / `BillingYearlyPrice` / `BillingPriceCredits` / `BillingTopUp` — `billing.plans()`: the plans and credit packs on sale
+- `PricingPage` / `PricingPagePlan` / `PricingPageMonthly` / `PricingPageYearly` / `PricingPageStruck` / `PricingPagePlanFeatures` / `PricingPageFreePlan` / `PricingPagePack` / `PricingPageCustomAmount` / `PricingPageModel` / `PricingPageCardModel` / `PricingPageMaker` / `PricingPageKind` / `PricingPageSetting` / `PricingPageUnit` / `PricingPageText` / `PricingPageLocale` / `PricingPageStartingValues` / `PricingPageMakes` / `PricingPageFacts` — `billing.pricingPage()`: the pricing page's data (from `@nodaro/shared/pricing-page`)
 - `BillingSubscriptionResult` / `BillingSubscription` — `billing.subscription()`
 - `BillingSurface` / `BillingAccountSummary` / `BillingUsageCategory` — `billing.surface()` / `billing.account()`
 - `BillingPurchase` / `BillingDocument` / `BillingCard` / `BillingDetails` / `BillingPaymentMethod` — `billing.purchases()` / `billing.invoices()` / `billing.paymentMethod()`

@@ -66,6 +66,7 @@ import {
   type KieModelConfig,
 } from "./models.js"
 import { kieBilledCostUsd } from "./billed-cost.js"
+import { kieTaskCreditsConsumed } from "./image-cost.js"
 import { kling3CostUsd } from "./kling3-cost.js"
 import { logCreditAudit, extractCreditFields } from "../../lib/credit-audit.js"
 import { downloadFile, runFfmpeg, getVideoDuration, createWorkDir, cleanupWorkDir } from "../video/ffmpeg-utils.js"
@@ -85,6 +86,8 @@ import { labelInputFailure, urlForLog, type InputStep } from "./input-label.js"
 import { pictureShapeSentence } from "./aspect-ratio-sentence.js"
 import { displayedSize, planImageSize } from "../../lib/image-min-size.js"
 import { takeAlternateRoute, type AlternateRouteRun } from "../../lib/alternate-route.js"
+import { assertDefaultRunAllowed } from "../../lib/default-run-gate.js"
+import { measuredReferenceSec, wan3SendCostUsd, type DefaultSendFacts } from "./default-send-cost.js"
 import { isRoutableVideoModel } from "../../lib/video-route-policy.js"
 import { stopFinishesStartedRun } from "@nodaro/render-rules"
 import { buildWan3Request, WAN_3_DEFAULT_DURATION_SEC } from "./wan-3.js"
@@ -364,9 +367,18 @@ function warnIfRouteContextMissing(provider: string, reconcileOpts: ReconcileOpt
  * this call) are taken off and never ride on to the upstream call, and a
  * routable model's send is marked started on its job (the stop rule's
  * `video_send_started_at`, serialized with a cancel) or, for a rowless segment
- * of a plugin's run, begins its planned segment on the parent job.
+ * of a plugin's run, begins its planned segment on the parent job. First of
+ * all, the run's saved routing may keep it off the default provider
+ * (lib/default-run-gate.ts): then nothing is sent and the run fails with its
+ * hold returned. `body` is the request about to be sent.
  */
-async function defaultRouteSendOpts(provider: string, reconcileOpts: ReconcileOpts | undefined): Promise<Omit<ReconcileOpts, "routeJob" | "routeRowless" | "routeToken" | "routeSegmentKey">> {
+async function defaultRouteSendOpts(
+  provider: string,
+  reconcileOpts: ReconcileOpts | undefined,
+  body: Readonly<Record<string, unknown>>,
+  facts?: DefaultSendFacts,
+): Promise<Omit<ReconcileOpts, "routeJob" | "routeRowless" | "routeToken" | "routeSegmentKey">> {
+  await assertDefaultRunAllowed({ provider, reconcileOpts, body, ...(facts ? { facts } : {}) })
   const { routeJob, routeRowless, routeToken: _routeToken, routeSegmentKey: _routeSegmentKey, ...upstreamOpts } = reconcileOpts ?? {}
   // Marked only for a model whose started run a stop finishes (`stopFinishesStartedRun`,
   // the shared routable list): any other model's stop stays what it was.
@@ -393,7 +405,7 @@ async function runVideoTaskWithSeedanceEditRetry(
   options: ProviderOptions | undefined,
   reconcileOpts: ReconcileOpts | undefined,
 ): Promise<Awaited<ReturnType<typeof runKieTask>> & { sentInput: Record<string, unknown> }> {
-  const upstreamOpts = await defaultRouteSendOpts(provider, reconcileOpts)
+  const upstreamOpts = await defaultRouteSendOpts(provider, reconcileOpts, input, { referenceVideoSec: options?.referenceVideoDurationsSec })
   const meta = (payload: Record<string, unknown>) => ({
     ...upstreamOpts,
     modelKey: provider,
@@ -1727,7 +1739,7 @@ async function runGeminiOmni12(
     routedBody: async () => geminiOmni12RoutedBody(input),
   })
   if (alternate) return alternate
-  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts)
+  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, geminiOmni12RoutedBody(input))
   const submit = (body: Record<string, unknown>) => {
     console.log(`[KIE.ai] ${logLabel} (${mode}) input:`, JSON.stringify(body, null, 2))
     return runKieTask(
@@ -1758,19 +1770,6 @@ async function runGeminiOmni12(
   }
   console.log(`[KIE.ai] ${logLabel} completed: ${videoUrl} (cost: $${tierCostUsd.toFixed(4)})`)
   return { url: videoUrl, cost: tierCostUsd, ...(taskId && { kieTaskId: taskId }), ...(providerMs !== undefined && { providerMs }) }
-}
-
-/**
- * Per-second KIE wholesale rate (USD) for the Wan 3.0 family, by WIRE
- * resolution tier. KIE publishes credits/second — 8 / 16 / 32 for wan-3 and
- * 12.2 / 25.2 / 50.4 for wan-3-prime — and bills $0.005 per credit. Reported as
- * ProviderResult.cost so the credit-commit / audit path records the tier that
- * actually rendered instead of a flat default-tier figure. The USER-facing
- * charge is the seeded (duration × resolution) composite, not this.
- */
-const WAN_3_RATE_USD_PER_SEC: Record<string, Record<string, number>> = {
-  "wan-3": { "480P": 0.04, "720P": 0.08, "1080P": 0.16 },
-  "wan-3-prime": { "480P": 0.061, "720P": 0.126, "1080P": 0.252 },
 }
 
 /**
@@ -1838,8 +1837,14 @@ async function runWan3(
     console.log(`[KIE.ai] ${logLabel}: dropped ${droppedRefImages} trailing reference image(s) to fit the ${imageCap}-image cap`)
   }
 
-  const rate = WAN_3_RATE_USD_PER_SEC[modelKey]?.[resolution]
-  const tierCostUsd = rate !== undefined ? rate * snapped : modelConfig.cost
+  // The send's cost by the rule the default send's cost check reads too
+  // (default-send-cost.ts): the output plus the reference clips' seconds,
+  // rounded up and capped as the charge bills them, where their lengths are
+  // known. The task's own bill, when its record states one, replaces it below;
+  // a clip whose length is not known here is priced in by the worker from the
+  // settlement's measurement (`withMeasuredRenderCost`).
+  const wan3Facts: DefaultSendFacts = { referenceVideoSec: options?.referenceVideoDurationsSec }
+  const tierCostUsd = wan3SendCostUsd(modelKey, resolution, snapped, measuredReferenceSec(input, wan3Facts) ?? 0) ?? modelConfig.cost
 
   console.log(`[KIE.ai] ${logLabel} input:`, JSON.stringify(input, null, 2))
   // A plugin's alternate route may run this request instead (lib/alternate-route.ts),
@@ -1853,8 +1858,8 @@ async function runWan3(
     routedBody: async () => wan3RoutedBody(input),
   })
   if (alternate) return alternate
-  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts)
-  const { resultJson, taskId, providerMs } = await runKieTask(
+  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, wan3RoutedBody(input), wan3Facts)
+  const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
     modelConfig.model, input, kieVideoPollAttempts(modelKey, input), options?.onProgress,
     { ...upstreamOpts, modelKey, dimensions: { ...upstreamOpts.dimensions, ...deriveKieEgressDimensions(input) } },
   )
@@ -1862,8 +1867,18 @@ async function runWan3(
   if (!videoUrl) {
     throw createSanitizedError(`${logLabel} task succeeded but no URL found`, "Video generation")
   }
-  console.log(`[KIE.ai] ${logLabel} completed: ${videoUrl} (tier cost: $${tierCostUsd.toFixed(4)})`)
-  return { url: videoUrl, cost: tierCostUsd, ...(taskId && { kieTaskId: taskId }), ...(providerMs !== undefined && { providerMs }) }
+  // The task's own bill when its record states one (reference seconds and all),
+  // else the tier's output-seconds figure.
+  const billedByRecord = kieTaskCreditsConsumed(rawRecordInfo) !== undefined
+  const cost = kieBilledCostUsd(rawRecordInfo, tierCostUsd)
+  console.log(`[KIE.ai] ${logLabel} completed: ${videoUrl} (cost: $${cost.toFixed(4)}${billedByRecord ? ", from the task's record" : ""})`)
+  return {
+    url: videoUrl,
+    cost,
+    ...(billedByRecord && { costIsProviderBill: true }),
+    ...(taskId && { kieTaskId: taskId }),
+    ...(providerMs !== undefined && { providerMs }),
+  }
 }
 
 /**
@@ -2127,7 +2142,7 @@ async function runKling4(
     routedBody: async () => kling4RoutedBody(model, input),
   })
   if (alternate) return alternate
-  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts)
+  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, kling4RoutedBody(model, input))
   const { resultJson, taskId, providerMs } = await runKieTask(
     // 4K and HDR render slower: polled for the model's render budget (long-render.ts).
     model, input, kieVideoPollAttempts(modelKey, input), options?.onProgress,
@@ -2257,7 +2272,7 @@ async function runGrokVideo15(
     routedBody: async () => grokVideo15RoutedBody(input),
   })
   if (alternate) return alternate
-  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts)
+  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, grokVideo15RoutedBody(input))
   const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
     modelConfig.model, input, kieVideoPollAttempts(modelKey, input), options?.onProgress,
     { ...upstreamOpts, modelKey, dimensions: { ...upstreamOpts.dimensions, ...deriveKieEgressDimensions(input) } },
@@ -2623,7 +2638,8 @@ async function runMagi2(
     routedBody: () => magi2RoutedBody(requestArgs, model, input),
   })
   if (alternate) return alternate
-  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts)
+  // (The default body: MAGI-2's routed body converts media, which a question must never do.)
+  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, input)
   // A long clip renders past the standard poll ceiling: polled for its length (long-render.ts).
   const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
     model, input, kieVideoPollAttempts(modelKey, input), options?.onProgress,

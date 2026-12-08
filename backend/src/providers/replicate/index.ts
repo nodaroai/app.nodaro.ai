@@ -25,7 +25,12 @@ const LTX_VIDEO_MODEL_IDS = ["ltx-2.3-pro", "ltx-2.3-fast"] as const
 // i2v-only: the t2v route 400s first via VIDEO_PROVIDERS_REQUIRING_IMAGE.
 const REPLICATE_I2V_ONLY_MODEL_IDS = ["kling-3-omni"] as const
 
-const replicateInfo: ProviderInfo = {
+/**
+ * What Replicate serves, as registration registers it. Exported so a process
+ * whose registry does not hold Replicate answers "who runs this model" from
+ * the same declaration (providers/declared.ts).
+ */
+export const REPLICATE_PROVIDER_INFO: ProviderInfo = {
   id: "replicate",
   name: "Replicate",
   // Every capability `supportedModels` below declares a model for — the
@@ -55,7 +60,7 @@ const replicateInfo: ProviderInfo = {
 }
 
 export function registerReplicateProviders(): void {
-  providerRegistry.register(replicateInfo, {
+  providerRegistry.register(REPLICATE_PROVIDER_INFO, {
     image: new ReplicateImageProvider(),
     video: new ReplicateVideoProvider(),
     audioSeparation: new ReplicateAudioSeparationProvider(),

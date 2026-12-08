@@ -98,7 +98,7 @@ describe("upload-policy totality — every byte-carrying lane polices", () => {
   const SRC = resolve(HERE, "..", "..")
 
   it("HTTP ingestion and retained capture call applyUploadPolicies", () => {
-    for (const f of ["routes/upload.ts", "routes/upload-proxy.ts", "routes/upload-handoff.ts", "lib/retained-images.ts", "lib/retained-videos.ts", "lib/media-url-import.ts", "lib/site-capture-store.ts", "lib/outside-input-copy.ts", "lib/llm-file-link.ts"]) {
+    for (const f of ["routes/upload.ts", "routes/upload-proxy.ts", "routes/upload-handoff.ts", "lib/retained-images.ts", "lib/retained-videos.ts", "lib/media-url-import.ts", "lib/site-capture-store.ts", "lib/outside-input-copy.ts", "lib/llm-file-link.ts", "ee/lib/editor-agent/frames-store.ts"]) {
       const src = readFileSync(resolve(SRC, f), "utf8")
       expect(src.includes("applyUploadPolicies("), `${f} never asks the upload policy`).toBe(true)
     }
@@ -194,5 +194,14 @@ describe("upload-policy — the site-capture lane", () => {
     registerUploadPolicy({ id: "lane-check", check: (i) => (seen.push(i.lane), { allow: i.lane !== "site-capture" }) })
     expect(await applyUploadPolicies({ ...INPUT, lane: "site-capture" })).toEqual({ allow: false, reason: undefined, policyId: "lane-check" })
     expect(seen).toEqual(["site-capture"])
+  })
+})
+
+describe("upload-policy — the editor-frame lane", () => {
+  it("a policy sees the lane and can deny it", async () => {
+    const seen: string[] = []
+    registerUploadPolicy({ id: "lane-check", check: (i) => (seen.push(i.lane), { allow: i.lane !== "editor-frame" }) })
+    expect(await applyUploadPolicies({ ...INPUT, mime: "image/jpeg", lane: "editor-frame" })).toEqual({ allow: false, reason: undefined, policyId: "lane-check" })
+    expect(seen).toEqual(["editor-frame"])
   })
 })

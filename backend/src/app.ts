@@ -17,6 +17,7 @@ import { CLIENT_HEADER } from "./lib/job-source.js"
 import { IDEMPOTENCY_HEADER } from "./lib/idempotency-header.js"
 import { WORKSPACE_HEADER } from "@nodaro/shared/organizations"
 import { EDITOR_PROJECT_REQUEST_HEADERS } from "./lib/editor-project-headers.js"
+import { EDITOR_PANEL_HEADER } from "./lib/editor-agent-headers.js"
 
 /**
  * The CORS options the app registers. Exported so a test can register them on
@@ -47,8 +48,9 @@ export function buildCorsOptions(mcpIframeRe: RegExp) {
     methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
     // The video editor saves projects from another origin (`/v1/editor-projects/:id/file`):
     // its save headers must pass the preflight. (The revision its file read answers with is
-    // exposed by that route itself, so no other response changes.)
-    allowedHeaders: ["Content-Type", "Authorization", CLIENT_HEADER, WORKSPACE_HEADER, POLL_KEY_HEADER, IDEMPOTENCY_HEADER, ...EDITOR_PROJECT_REQUEST_HEADERS],
+    // exposed by that route itself, so no other response changes.) Its Edit with AI panel names
+    // its paired agent session with EDITOR_PANEL_HEADER (`/v1/editor-agent/sessions/:sid/*`).
+    allowedHeaders: ["Content-Type", "Authorization", CLIENT_HEADER, WORKSPACE_HEADER, POLL_KEY_HEADER, IDEMPOTENCY_HEADER, ...EDITOR_PROJECT_REQUEST_HEADERS, EDITOR_PANEL_HEADER],
     credentials: true,
     maxAge: CORS_PREFLIGHT_MAX_AGE_SECONDS,
   }
@@ -236,11 +238,14 @@ import { welcomeOfferRoutes } from "./ee/routes/welcome-offer.js"
 import { accessibilityReportRoutes } from "./ee/routes/accessibility-report.js"
 import { editorProjectRoutes } from "./ee/routes/editor-projects.js"
 import { editorProjectsStore } from "./ee/lib/editor-projects/bucket.js"
+import { editorAgentRoutes } from "./ee/routes/editor-agent.js"
+import { editorAgentInternalRoutes } from "./ee/routes/editor-agent-internal.js"
 import { adminFreeGrantRoutes } from "./ee/routes/admin-free-grants.js"
 import { adminUsersLinkageRoutes } from "./ee/routes/admin-users-linkage.js"
 import { consentRegionRoutes } from "./ee/routes/consent-region.js"
 import { consentCountRoutes } from "./ee/routes/consent-count.js"
 import { siteStepRoutes } from "./ee/routes/site-step.js"
+import { profileSignupOriginRoutes } from "./ee/routes/profile-signup-origin.js"
 import { journeyRoutes } from "./ee/routes/journey.js"
 import { adminJourneyRoutes } from "./ee/routes/admin-journey.js"
 import { adminFunnelRoutes } from "./ee/routes/admin-funnel.js"
@@ -268,6 +273,7 @@ import { mediaUrlImportRoutes } from "./routes/media-url-import.js"
 import { transcribeRoutes } from "./routes/transcribe.js"
 import { adminCreditsRoutes } from "./ee/routes/admin-credits.js"
 import { adminPriceSheetRoutes } from "./ee/routes/admin-price-sheet.js"
+import { adminPricingPageRoutes } from "./ee/routes/admin-pricing-page.js"
 import { adminJobsRoutes } from "./ee/routes/admin-jobs.js"
 import { adminCastSwapStepsRoutes } from "./ee/routes/admin-cast-swap-steps.js"
 import { adminMotionPriceCheckRoutes } from "./ee/routes/admin-motion-price-check.js"
@@ -279,6 +285,7 @@ import { billingSurfaceRoutes } from "./routes/billing-surface.js"
 import { sunoRoutes } from "./routes/suno.js"
 import { stripeWebhookRoutes } from "./ee/routes/stripe-webhook.js"
 import { billingRoutes } from "./ee/routes/billing.js"
+import { pricingPageRoutes } from "./ee/routes/pricing-page.js"
 import { connectedInstancesRoutes } from "./ee/routes/connected-instances.js"
 import { galleryRoutes } from "./routes/gallery.js"
 import { runtimeSurfaceProfile, surfaceProfileFailedToLoad } from "./lib/surface-profile.js"
@@ -678,6 +685,7 @@ export async function buildApp() {
   // steps of that day, as counts only (ee/funnel/join.ts): after the response,
   // never awaited by it. Cloud only, loaded only there.
   if (hasCredits()) (await import("./ee/funnel/join.js")).registerNewAccountJoin(app)
+  if (hasCredits()) (await import("./ee/funnel/active-account.js")).registerActiveAccounts(app)
   // App-token scopes for routes a private plugin serves (it cannot see the grant).
   registerPluginRouteScopeHook(app)
   // An account's daily allowance of Video Remake's role planning (a free route the engine serves).
@@ -906,6 +914,8 @@ export async function buildApp() {
   if (hasCredits()) await app.register(consentCountRoutes)
   // The visitor steps of the Nodaro sites, counted once a day without knowing who (public; the sites send them).
   if (hasCredits()) await app.register(siteStepRoutes)
+  // Where an account signed up, written once from its sign-up page (signed-in browser session only).
+  if (hasCredits()) await app.register(profileSignupOriginRoutes)
   // Trends: the public catalog and trend runs (Cast Swap recipes; ee/lib/trends).
   if (hasCredits()) await app.register(trendRoutes)
   // Video Remake: whether people choose a direct run's style per engine (public; the admin's setting).
@@ -964,6 +974,8 @@ if (hasCredits()) await app.register(imageRouteInternalRoutes)
   if (hasCredits()) await app.register(adminCreditsRoutes)  // CreditsService + TIER_CREDITS
   // The price sheet: price-list history, revert, the admin lock, plan yields.
   if (hasAdmin() && hasCredits()) await app.register(adminPriceSheetRoutes)
+  // Admin → Pricing page: the pricing block's content, its live figures and its history.
+  if (hasAdmin() && hasCredits()) await app.register(adminPricingPageRoutes)
   await app.register(workflowCostRoutes)
   // B2: core billing surface/account routes (all editions — none provider is inert).
   await app.register(billingSurfaceRoutes)
@@ -973,6 +985,8 @@ if (hasCredits()) await app.register(imageRouteInternalRoutes)
   await app.register(sunoRoutes)
   if (hasCredits()) await app.register(stripeWebhookRoutes)
   if (hasCredits()) await app.register(billingRoutes)
+  // The pricing page's data (public): plans, packs, the cards' models and the full table, from what charges.
+  if (hasCredits()) await app.register(pricingPageRoutes)
   // Track A — the billing account's own routes. REGISTRATION IS THE REAL GATE:
   // on any deployment without a `billing.payerAccount` these paths do not
   // exist, so the whole surface (the only place in the product that renders
@@ -1027,6 +1041,10 @@ if (hasCredits()) await app.register(imageRouteInternalRoutes)
     // Resolved once now, so a misconfigured private bucket is logged at boot (the routes then answer 503).
     editorProjectsStore(app.log)
     await app.register(editorProjectRoutes)
+    // An MCP client working in the person's open editor tab (ee/routes/editor-agent.ts, the tab's
+    // side; ee/routes/editor-agent-internal.ts, the agent's, reached only by the MCP hop); Redis only.
+    await app.register(editorAgentRoutes)
+    await app.register(editorAgentInternalRoutes)
   }
   await app.register(aiWriterRoutes)
   await app.register(llmChatRoutes)

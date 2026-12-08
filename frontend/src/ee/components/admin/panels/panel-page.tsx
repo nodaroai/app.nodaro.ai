@@ -1,10 +1,11 @@
-import { useId, type ReactNode } from "react"
+import { useId, useMemo, type ReactNode } from "react"
 import { Loader2 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { panelTitleOf } from "@/ee/lib/admin-panels-api"
 import type { AdminPanelEntry, PanelLang } from "@/ee/lib/admin-panels-types"
-import { PanelBlocks, type PanelBlockContext } from "./panel-blocks"
-import { tabsOf } from "./panel-values"
+import { PanelBlocks, type PanelAnchors, type PanelBlockContext } from "./panel-blocks"
+import { PanelDialog } from "./panel-dialog"
+import { dialogOf, jumpTargetsOf, tabsOf } from "./panel-values"
 import { FOCUS_RING, MUTED_TEXT, PANEL_CHROME } from "./panel-style"
 import { usePanelSession } from "./use-panel-session"
 
@@ -37,14 +38,32 @@ function LanguageSwitch({ lang, onChange }: { readonly lang: PanelLang; readonly
   )
 }
 
-/** The page around a panel: full width, the language switch beside the title, `dir` from the view (else the language). */
+/** Where a view's `jumps` links go: an element id per jumped-to block, unique on the page (`prefix`). */
+function anchorsOf(blocks: unknown, prefix: string): PanelAnchors {
+  const targets = [...jumpTargetsOf(blocks)]
+  const byTarget = new Map(targets.map(([to], i) => [to, `${prefix}-jump-${i}`] as const))
+  const byBlock = new Map(targets.map(([to, block]) => [block, byTarget.get(to)!] as const))
+  return { ofBlock: (block) => byBlock.get(block), ofTarget: (to) => byTarget.get(to) }
+}
+
+/**
+ * The page around a panel: full width, the language switch beside the title
+ * (none on an inner screen that hides it, which it does only where it draws
+ * its link back), a small link back above the title where the view gives one,
+ * `dir` from the view (else the language).
+ */
 export function PanelFrame(props: {
   readonly lang: PanelLang
   readonly dir: "rtl" | "ltr"
   /** The page's heading; none while the panel is not known yet. */
   readonly title?: string
+  /** The heading's id: where the focus goes when a window closes and what opened it is gone. */
+  readonly titleId?: string
   readonly subtitle?: string
   readonly busy?: boolean
+  /** A link back above the title ("Back to all items"): pressed, it sends its action. */
+  readonly back?: { readonly label: string; readonly onPress: () => void }
+  readonly hideLanguage?: boolean
   readonly onLanguage: (lang: PanelLang) => void
   readonly children?: ReactNode
 }) {
@@ -57,11 +76,32 @@ export function PanelFrame(props: {
     >
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1.5">
-          {props.title && <h1 className="text-[28px] font-bold leading-tight">{props.title}</h1>}
+          {props.back && (
+            <button
+              type="button"
+              // While a request is in flight it waits, as every other button does (a press then is no press).
+              aria-disabled={props.busy || undefined}
+              onClick={() => {
+                if (!props.busy) props.back?.onPress()
+              }}
+              className={cn(
+                "min-h-11 self-start text-sm text-[#1F4FB8] underline underline-offset-4 hover:text-[#163C8C] aria-disabled:cursor-wait aria-disabled:opacity-70 dark:text-blue-300",
+                FOCUS_RING,
+              )}
+            >
+              {props.back.label}
+            </button>
+          )}
+          {props.title && (
+            <h1 id={props.titleId} tabIndex={props.titleId ? -1 : undefined} className="text-[28px] font-bold leading-tight outline-none">
+              {props.title}
+            </h1>
+          )}
           {props.subtitle && <p className={cn("text-base", MUTED_TEXT)}>{props.subtitle}</p>}
         </div>
         <div className="flex items-center gap-3">
-          <span role="status" className={cn("flex items-center", MUTED_TEXT)}>
+          {/* aria-live named outright: a screen reader still hears it while a window hides the page (Radix keeps live regions in reach). */}
+          <span role="status" aria-live="polite" className={cn("flex items-center", MUTED_TEXT)}>
             {props.busy && (
               <>
                 <Loader2 aria-hidden="true" className="size-5 animate-spin" />
@@ -69,7 +109,7 @@ export function PanelFrame(props: {
               </>
             )}
           </span>
-          <LanguageSwitch lang={props.lang} onChange={props.onLanguage} />
+          {!props.hideLanguage && <LanguageSwitch lang={props.lang} onChange={props.onLanguage} />}
         </div>
       </header>
       {props.children}
@@ -77,11 +117,29 @@ export function PanelFrame(props: {
   )
 }
 
-/** One plugin admin panel: what its route answers, drawn as it says, every interaction sent back to it. */
-export function PanelPage({ panel, lang, onLanguage }: { readonly panel: AdminPanelEntry; readonly lang: PanelLang; readonly onLanguage: (lang: PanelLang) => void }) {
-  const { view, values, busy, failed, session } = usePanelSession(panel.route, lang)
+/** One plugin admin panel: what its route answers, drawn as it says, every interaction sent back to it. It opens on `firstView` where the page's address names one. */
+export function PanelPage({
+  panel,
+  lang,
+  firstView,
+  onLanguage,
+}: {
+  readonly panel: AdminPanelEntry
+  readonly lang: PanelLang
+  readonly firstView?: string
+  readonly onLanguage: (lang: PanelLang) => void
+}) {
+  const { view, values, busy, failed, session } = usePanelSession(panel.route, lang, firstView)
   const chrome = PANEL_CHROME[lang]
   const tabsId = useId()
+  const anchorPrefix = useId()
+  const dialogAnchorPrefix = useId()
+  const titleId = useId()
+  const contentId = useId()
+  const anchors = useMemo(() => anchorsOf(view?.blocks, anchorPrefix), [view, anchorPrefix])
+  const dialog = useMemo(() => (view ? dialogOf(view) : null), [view])
+  // A window's links go to its own blocks: the page behind it is out of reach while it is open.
+  const dialogAnchors = useMemo(() => anchorsOf(dialog?.blocks, dialogAnchorPrefix), [dialog, dialogAnchorPrefix])
   const dir = view ? (view.dir === "rtl" ? "rtl" : "ltr") : lang === "he" ? "rtl" : "ltr"
 
   if (!view) {
@@ -119,10 +177,24 @@ export function PanelPage({ panel, lang, onLanguage }: { readonly panel: AdminPa
     onAction: (action) => session.pressButton(action),
     onOpen: (open) => session.openRow(open),
     onRowButton: (button) => session.pressRowButton(button),
+    anchors,
   }
 
+  const backAction = typeof view.back === "object" && view.back !== null && typeof view.back.label === "string" && view.back.label !== "" ? view.back.action : undefined
+  const back = typeof backAction === "string" && backAction !== "" ? { label: view.back!.label, onPress: () => session.pressButton(backAction) } : undefined
   return (
-    <PanelFrame lang={lang} dir={dir} title={view.title} subtitle={typeof view.subtitle === "string" ? view.subtitle : undefined} busy={busy} onLanguage={onLanguage}>
+    <PanelFrame
+      lang={lang}
+      dir={dir}
+      title={view.title}
+      titleId={titleId}
+      subtitle={typeof view.subtitle === "string" ? view.subtitle : undefined}
+      busy={busy}
+      back={back}
+      // A screen hides the language switch only with a way back drawn: never one with neither.
+      hideLanguage={back !== undefined && view.hideLanguage === true}
+      onLanguage={onLanguage}
+    >
       {tabs.length > 0 && (
         <div role="tablist" aria-label={view.title} className="flex flex-wrap gap-2 border-b border-[#DDE1E7] dark:border-zinc-800">
           {tabs.map((tab, i) => (
@@ -145,13 +217,16 @@ export function PanelPage({ panel, lang, onLanguage }: { readonly panel: AdminPa
         </div>
       )}
       <div
+        id={contentId}
+        tabIndex={-1}
         role={tabs.length > 0 ? "tabpanel" : undefined}
         aria-labelledby={tabs.length > 0 && selected >= 0 ? `${tabsId}-${selected}` : undefined}
         aria-busy={busy}
-        className="flex min-w-0 flex-col gap-5"
+        className="flex min-w-0 flex-col gap-5 outline-none"
       >
         <PanelBlocks blocks={view.blocks} ctx={ctx} />
       </div>
+      {dialog && <PanelDialog dialog={dialog} ctx={{ ...ctx, anchors: dialogAnchors }} lang={lang} returnFocusTo={[titleId, contentId]} />}
     </PanelFrame>
   )
 }

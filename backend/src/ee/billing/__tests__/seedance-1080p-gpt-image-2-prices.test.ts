@@ -30,10 +30,12 @@ const GPT_IMAGE_2_LADDER = { "": 15, ":2K": 25, ":4K": 40 } as const
 const GPT_IMAGE_2_IDS = ["gpt-image-2", "gpt-image-2-i2i"] as const
 
 describe("Seedance 2.5 at 1080p", () => {
-  it("one row per second, 4-30 s, with no video: 158 cr/s", () => {
-    for (const s of SECONDS) expect(STATIC_CREDIT_COSTS[`seedance-2-5:${s}s:1080p`], `${s}s`).toBe(row(158, s))
-    expect(STATIC_CREDIT_COSTS["seedance-2-5:4s:1080p"]).toBe(1580)
-    expect(STATIC_CREDIT_COSTS["seedance-2-5:8s:1080p"]).toBe(3160)
+  // The rows with no video left this rate with migration 913 (a fixed price
+  // list, video-reprice-913.test.ts); the migration below set them to it.
+  it("one row per second, 4-30 s, with no video: the price list of migration 913", () => {
+    for (const s of SECONDS) expect(STATIC_CREDIT_COSTS[`seedance-2-5:${s}s:1080p`], `${s}s`).toBeGreaterThan(0)
+    expect(STATIC_CREDIT_COSTS["seedance-2-5:4s:1080p"]).toBe(1058)
+    expect(STATIC_CREDIT_COSTS["seedance-2-5:8s:1080p"]).toBe(2116)
   })
 
   it("one row per second, 4-30 s, with a video: 95 cr/s", () => {
@@ -41,23 +43,22 @@ describe("Seedance 2.5 at 1080p", () => {
     expect(STATIC_CREDIT_COSTS["seedance-2-5:4s:1080p-ref"]).toBe(950)
   })
 
-  it("each row equals the finalize row of that length", () => {
+  // Migration 913 moved the rows with no video only; the finalize rows kept
+  // this rate, so only the reference rows still equal them.
+  it("each reference row equals the finalize row of that length", () => {
     for (const s of SECONDS) {
-      expect(STATIC_CREDIT_COSTS[`seedance-2-5:${s}s:1080p`], `${s}s`).toBe(STATIC_CREDIT_COSTS[`seedance-2-5-hd:${s}s`])
       expect(STATIC_CREDIT_COSTS[`seedance-2-5:${s}s:1080p-ref`], `${s}s-ref`).toBe(STATIC_CREDIT_COSTS[`seedance-2-5-hd:${s}s-ref`])
     }
   })
 
-  it("480p, 720p, the bare id and the finalize rows keep their rates", () => {
+  it("the 480p and 720p reference rows and the finalize rows keep their rates", () => {
     for (const s of SECONDS) {
-      expect(STATIC_CREDIT_COSTS[`seedance-2-5:${s}s:480p`], `${s}s 480p`).toBe(row(28, s))
       expect(STATIC_CREDIT_COSTS[`seedance-2-5:${s}s:480p-ref`], `${s}s 480p-ref`).toBe(row(17, s))
-      expect(STATIC_CREDIT_COSTS[`seedance-2-5:${s}s:720p`], `${s}s 720p`).toBe(row(63, s))
       expect(STATIC_CREDIT_COSTS[`seedance-2-5:${s}s:720p-ref`], `${s}s 720p-ref`).toBe(row(38, s))
       expect(STATIC_CREDIT_COSTS[`seedance-2-5-hd:${s}s`], `${s}s hd`).toBe(row(158, s))
       expect(STATIC_CREDIT_COSTS[`seedance-2-5-hd:${s}s-ref`], `${s}s hd-ref`).toBe(row(95, s))
     }
-    expect(STATIC_CREDIT_COSTS["seedance-2-5"]).toBe(1260)
+    expect(STATIC_CREDIT_COSTS["seedance-2-5"]).toBe(STATIC_CREDIT_COSTS["seedance-2-5:8s:720p"])
   })
 })
 
@@ -121,7 +122,8 @@ describe("the migration moves each row only from its old price", () => {
   it("names exactly the rows that change, from the old prices to the table's", () => {
     const expected = new Map<string, { from: number; to: number }>()
     for (const s of SECONDS) {
-      expected.set(`seedance-2-5:${s}s:1080p`, { from: row(114, s), to: STATIC_CREDIT_COSTS[`seedance-2-5:${s}s:1080p`]! })
+      // The rate this migration set (migration 913 moved these rows again).
+      expected.set(`seedance-2-5:${s}s:1080p`, { from: row(114, s), to: row(158, s) })
       expected.set(`seedance-2-5:${s}s:1080p-ref`, { from: row(68.5, s), to: STATIC_CREDIT_COSTS[`seedance-2-5:${s}s:1080p-ref`]! })
     }
     for (const id of GPT_IMAGE_2_IDS) {

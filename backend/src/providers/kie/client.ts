@@ -22,6 +22,7 @@ import { applyProviderSafety, kieSafetyEntry } from "../../lib/provider-safety.j
 import { getRuntimeEnv } from "../../lib/runtime-env.js"
 import { aspectRatioRefusalSentence, requestedAspectRatioOf } from "./aspect-ratio-sentence.js"
 import type { ReconcileOpts } from "../provider.interface.js"
+import type { RunFailureClass } from "../../lib/run-failure-class.js"
 
 const DEBUG = config.NODE_ENV === "development"
 
@@ -118,6 +119,12 @@ export class KieError extends Error {
    *  a create or poll call, where the task may still be running. Read by
    *  `isProviderTaskTimeout`; this flag never changes the user-facing message. */
   public providerTaskTimeout = false
+  /** Whose fault the failure is, in the platform's neutral classes
+   *  (lib/run-failure-class.ts `runFailureClassOf` reads it): decided where
+   *  the error is built (`createSanitizedError`, `createUpstreamFailureError`),
+   *  from the provider's status and words. "unknown" when nothing decided it.
+   *  This flag never changes the user-facing message, a retry or a refund. */
+  public failureClass: RunFailureClass = "unknown"
 
   constructor(
     sanitizedMessage: string,
@@ -142,6 +149,7 @@ export class KieError extends Error {
     this.inputImageRefused = this.contentPolicyClass === "copyright" && inputImageRefused
     this.requestRefused = requestRefused && !contentPolicy
     this.requestRefusedSubject = this.requestRefused ? requestRefusedSubject : null
+    this.failureClass = contentPolicy ? "content" : this.requestRefused ? "request" : "unknown"
   }
 
   /** Get full error message including internal details (for logging/debugging) */
@@ -295,6 +303,13 @@ export function createSanitizedError(
     return new KieError(marked, internalMessage, context, isUpstreamFailure, contentPolicy, null, inputVideoRefused)
   }
 
+  // Whose fault this is (`KieError.failureClass`), decided beside the sentence:
+  // each branch below names its class. A status-only provider fault (5xx) and a
+  // task the provider failed are the provider's; a call that timed out is not
+  // known yet (the task may still be running).
+  const serverStatus = isServerErrorStatus(opts?.upstreamStatus)
+  let failureClass: RunFailureClass
+
   // Parse specific error patterns and return user-friendly messages
   const lowerMsg = internalMessage.toLowerCase()
 
@@ -311,6 +326,7 @@ export function createSanitizedError(
     lowerMsg.includes("aspect ratio")
   ) {
     requestRefused = rejectStatus
+    failureClass = "request"
     // The ratio the request chose and the ratios the model takes, or the picture's shape
     // when the provider's words name a range (aspect-ratio-sentence.ts).
     sanitizedMessage = aspectRatioRefusalSentence(providerWordsOf(internalMessage), opts?.requestedAspectRatio)
@@ -319,6 +335,7 @@ export function createSanitizedError(
     lowerMsg.includes("timeout")
   ) {
     sanitizedMessage = "Generation timed out. Please try again."
+    failureClass = isUpstreamFailure ? "provider" : "in-provider"
   } else if (
     lowerMsg.includes("not configured") ||
     lowerMsg.includes("api_key")
@@ -330,6 +347,7 @@ export function createSanitizedError(
     sanitizedMessage = hasCredits()
       ? "Service is not properly configured. Please contact support."
       : new MissingProviderKeyError("KIE_API_KEY").message
+    failureClass = "provider"
   } else if (
     lowerMsg.includes("rate limit") ||
     lowerMsg.includes("quota") ||
@@ -337,6 +355,7 @@ export function createSanitizedError(
   ) {
     sanitizedMessage =
       "Service is temporarily busy. Please try again in a moment."
+    failureClass = "provider"
   } else if (
     lowerMsg.includes("credits insufficient") ||
     lowerMsg.includes("insufficient credits") ||
@@ -355,6 +374,7 @@ export function createSanitizedError(
     )
     sanitizedMessage =
       PLATFORM_CAPACITY_MESSAGE
+    failureClass = "provider"
   } else if (
     lowerMsg.includes("invalid") ||
     lowerMsg.includes("validation")
@@ -362,10 +382,12 @@ export function createSanitizedError(
     requestRefused = rejectStatus
     sanitizedMessage =
       "Invalid input parameters. Please check your settings and try again."
+    failureClass = requestRefused ? "request" : serverStatus ? "provider" : "unknown"
   } else if (lowerMsg.includes("not support")) {
     requestRefused = rejectStatus
     sanitizedMessage =
       "This operation is not supported with the current provider."
+    failureClass = requestRefused ? "request" : serverStatus ? "provider" : "unknown"
   } else if (
     // BEFORE the file-size group, which "cannot exceed" / "too long" would
     // otherwise claim: a prompt over the model's character cap has nothing to do
@@ -384,6 +406,7 @@ export function createSanitizedError(
     requestRefused = rejectStatus
     sanitizedMessage =
       "That prompt is too long for this model. Shorten it, or pick a model with a larger prompt limit."
+    failureClass = "request"
   } else if (
     // "exceed(s)" covers "exceeds", "cannot exceed" and KIE's Kling 4 combined
     // reference cap, `{"code":422,"msg":"video_urls total duration must not
@@ -399,6 +422,7 @@ export function createSanitizedError(
     requestRefused = rejectStatus
     sanitizedMessage =
       "Input file exceeds the size or duration limit. Please use a shorter or smaller file."
+    failureClass = "request"
   } else if (
     // BEFORE the generic content-policy group: "copyright violation" must get
     // this message, not the "violat" match below. KIE's copyright failMsg says
@@ -414,6 +438,7 @@ export function createSanitizedError(
     sanitizedMessage = subject
       ? INPUT_COPYRIGHT_MESSAGES[subject]
       : "Blocked for copyright: the provider refused this generation because the output may contain copyrighted material (recognizable characters, footage, music, or logos). Change the input image/clip or rephrase the prompt — retrying the same request will fail again."
+    failureClass = "content"
   } else if (
     lowerMsg.includes("filtered") ||
     lowerMsg.includes("prohibited") ||
@@ -454,6 +479,7 @@ export function createSanitizedError(
   ) {
     sanitizedMessage =
       "Content policy violation: The output was blocked by the provider's safety filter. Try modifying your prompt or input image."
+    failureClass = "content"
   } else if (
     // BEFORE the request-reject status branch: KIE answers "[400] upload
     // failed" when IT could not fetch or re-upload the media it was sent, not
@@ -465,6 +491,7 @@ export function createSanitizedError(
     sanitizedMessage =
       `${context} failed: the provider couldn't load the input media. ` +
       "This is usually temporary — try again."
+    failureClass = "provider"
   } else if (isRequestRejectStatus(opts?.upstreamStatus)) {
     // LAST, immediately before the generic fallback: every branch above reads
     // the provider's WORDS, this one reads its STATUS. A 400/422 means the
@@ -497,18 +524,32 @@ export function createSanitizedError(
       : `${context} failed: the provider rejected these settings for this model. ` +
       "Retrying the same request will fail again — change the settings or the input media " +
       "(duration, aspect ratio, resolution, or the reference image/video/audio) and try again."
+    // A refusal with no reason given is the provider's; one naming the request is the request's.
+    failureClass = requestRefused ? "request" : "provider"
   } else {
     // Generic fallback - hide all provider-specific details
     sanitizedMessage = `${context} failed. Please try again or contact support if the issue persists.`
+    // A task the provider failed naming no fault of the content or the request, or a 5xx.
+    failureClass = isUpstreamFailure || serverStatus ? "provider" : "unknown"
   }
 
   // The createTask paths classify no content, and a keyword branch above can
   // claim a content block's words ("Invalid input: NSFW…"): never a refused request.
   const refused = requestRefused && classifyContentPolicyClass(internalMessage) === null
-  return new KieError(
+  const err = new KieError(
     sanitizedMessage, internalMessage, context, isUpstreamFailure, contentPolicy, null, inputVideoRefused, false,
     refused, refused && REFUSED_INPUT_VIDEO_RE.test(providerWordsOf(internalMessage)) ? "input_video" : null,
   )
+  // A caller's content verdict wins over the words' branch; a refused request
+  // whose words a content classifier claimed is not the provider's either.
+  err.failureClass = contentPolicy ? "content" : failureClass === "request" && !refused && requestRefused ? "content" : failureClass
+  return err
+}
+
+/** A 5xx from the provider: its own fault, whatever its words (see the status branch above). */
+function isServerErrorStatus(status: UpstreamStatus): boolean {
+  const n = typeof status === "number" ? status : Number.parseInt(String(status ?? ""), 10)
+  return Number.isFinite(n) && n >= 500 && n <= 599
 }
 
 /** Construct a KieError for a TERMINAL upstream provider failure (KIE reported
@@ -591,6 +632,8 @@ export function createUpstreamFailureError(
   // Only here: a failure with a content class or a caller's own sentence
   // returned above, and is never a timeout to send again.
   err.providerTaskTimeout = isProviderTimeoutCode(options?.taskCode ?? options?.upstreamStatus)
+  // The provider ended the task on its own side: its fault, whatever the words were.
+  if (err.providerTaskTimeout) err.failureClass = "provider"
   return err
 }
 

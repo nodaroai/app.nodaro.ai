@@ -25,7 +25,15 @@ export const VIDEO_ANALYSIS_TMP_PREFIX = "video-analysis-tmp"
  * copy or the reaper misses these orphans on a double-stall / crash.
  */
 export const EDIT_PLAN_TMP_PREFIX = "edit-plan-tmp"
+/**
+ * R2 prefix under which an editor agent session keeps the frames an agent
+ * asked of the person's editor tab (`ee/lib/editor-agent/frames-store.ts`),
+ * keyed `<prefix>/<sessionId>/<commandId>/…`. Referenced by nothing in the
+ * database; kept a day, then reaped by `sweepEditorFramesTmp`.
+ */
+export { EDITOR_FRAMES_TMP_PREFIX }
 import { updateStorageUsage } from "../../utils/file-validation.js"
+import { EDITOR_FRAMES_TMP_PREFIX } from "../lib/editor-agent/keys.js"
 import { relayOwnedKeys, deletableKeys } from "../../lib/asset-delete.js"
 import { isOwnedObjectKey } from "../../lib/job-policy-outputs.js"
 import { reapRecordedObjects, refundClaimedRecordedObjects, serverOutputOf } from "../../lib/job-server-output.js"
@@ -1608,6 +1616,16 @@ export async function sweepEditPlanTmp(maxAgeHours = 24): Promise<VaTmpSweepResu
 }
 
 /**
+ * Reap the frames editor agent sessions stored under `editor-frames-tmp/`
+ * once they are a day old. Same mechanism and prefix guard as
+ * sweepVideoAnalysisTmp: nothing in the database names these frames, and an
+ * agent reads them within the call that asked for them.
+ */
+export async function sweepEditorFramesTmp(maxAgeHours = 24): Promise<VaTmpSweepResult> {
+  return sweepTmpPrefix(EDITOR_FRAMES_TMP_PREFIX, maxAgeHours)
+}
+
+/**
  * The shared per-prefix tmp reaper. `tmpPrefix` is a fixed internal constant
  * (never user input); every listed key is re-asserted to start with
  * `${tmpPrefix}/` before it can reach a delete, so this is structurally
@@ -1684,7 +1702,8 @@ async function sweepTmpPrefix(tmpPrefix: string, maxAgeHours: number): Promise<V
 }
 
 // ============================================================
-// Top-up credit expiry (12-month validity)
+// Top-up credit expiry (each grant's own date: 90 days from migration 906 on,
+// 12 months for a grant made before)
 // ============================================================
 
 export interface TopupExpiryResult {
@@ -1694,8 +1713,9 @@ export interface TopupExpiryResult {
 }
 
 /**
- * Expire the unconsumed remainder of top-up grants past their 12-month
- * expires_at. The FIFO waterfall itself runs atomically per user inside the
+ * Expire the unconsumed remainder of top-up grants past their own
+ * expires_at (90 days after the grant; 12 months for a grant made before
+ * migration 906). The FIFO waterfall itself runs atomically per user inside the
  * expire_topup_credits RPC (migration 314) — it locks the profile row,
  * attributes lifetime consumption to the oldest grants first, and decrements
  * ONLY profiles.topup_credits (never lifetime_topup_credits — payg tier is
@@ -1751,7 +1771,7 @@ export async function expireTopupCredits(): Promise<TopupExpiryResult> {
           amount: -amount,
           creditType: "topup",
           source: "expiry",
-          description: "Top-up credits expired (12-month validity)",
+          description: "Top-up credits expired (their validity ended)",
           balanceAfter: (profile?.topup_credits as number) ?? 0,
         })
         invalidateBalanceCache(userId)

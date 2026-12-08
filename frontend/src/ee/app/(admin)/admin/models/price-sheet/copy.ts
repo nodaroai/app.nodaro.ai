@@ -1,6 +1,6 @@
 import type { Words } from "@/ee/components/admin/numbers/language"
 import type { PriceChangeSource } from "@/ee/lib/price-sheet-types"
-import { amount } from "./logic"
+import { amount, type PriceUnit } from "./logic"
 
 /**
  * What the price sheet says, in Hebrew and in English (the admin's two
@@ -23,6 +23,26 @@ export const credits = (n: number): Words => ({ he: `${amount(n)} קרדיטים
 
 /** Credits, or "No data" where there is no figure: never 0 in its place. */
 export const creditsOrNone = (n: number | null): Words => (n === null ? NO_DATA : credits(n))
+
+/** What one price buys, after the credits: "per 10 seconds", "per image", "per 1,000 characters". */
+export function unitWords(unit: PriceUnit): Words {
+  if (unit.kind === "image") return { he: "לתמונה", en: "per image" }
+  if (unit.kind === "characters") return { he: `לכל ${amount(unit.n)} תווים`, en: `per ${amount(unit.n)} characters` }
+  if (unit.kind === "minutes") return unit.n === 1 ? { he: "לדקה", en: "per minute" } : { he: `ל-${amount(unit.n)} דקות`, en: `per ${amount(unit.n)} minutes` }
+  return unit.n === 1 ? { he: "לשנייה", en: "per second" } : { he: `ל-${amount(unit.n)} שניות`, en: `per ${amount(unit.n)} seconds` }
+}
+
+const after = (words: Words, unit: PriceUnit | null): Words => {
+  if (unit === null) return words
+  const said = unitWords(unit)
+  return { he: `${words.he} ${said.he}`, en: `${words.en} ${said.en}` }
+}
+
+/** The credits with what one price buys: "620 credits per 10 seconds"; the credits alone where that is not known. */
+export const creditsFor = (n: number, unit: PriceUnit | null): Words => after(credits(n), unit)
+
+/** A video's seconds in the request of a price: "10 seconds". */
+export const secondsWords = (n: number): Words => (n === 1 ? { he: "שנייה אחת", en: "1 second" } : { he: `${amount(n)} שניות`, en: `${amount(n)} seconds` })
 
 export const FILTERS = {
   search: { he: "חיפוש", en: "Search" },
@@ -92,16 +112,14 @@ export const categoryWords = (category: string): Words => CATEGORY_WORDS[categor
 export const EDITOR = {
   heading: { he: "המחיר ללקוח", en: "Customer price" },
   label: { he: "המחיר", en: "Price" },
-  unit: { he: "קרדיטים", en: "credits" },
   save: { he: "שמירה", en: "Save" },
   saving: { he: "שומר…", en: "Saving…" },
   saved: { he: "שמור", en: "Saved" },
   notSaved: { he: "עוד לא נשמר", en: "Not saved yet" },
   savedNow: { he: "המחיר נשמר.", en: "The price was saved." },
-  notAPrice: { he: "המחיר הוא מספר שלם של קרדיטים, 0 או יותר.", en: "A price is a whole number of credits, 0 or more." },
   note: {
-    he: "מקלידים מחיר ורואים מיד את הסימון למטה. שום דבר לא נשמר עד שלוחצים \"שמירה\". שמירה נרשמת בהיסטוריה ונועלת את המחיר.",
-    en: "Type a price and see the mark below at once. Nothing is saved until you press \"Save\". A save is recorded in the history and locks the price.",
+    he: "מקלידים מחיר ורואים מיד את הסימון ואת המנויים למטה. שום דבר לא נשמר עד שלוחצים \"שמירה\". שמירה נרשמת בהיסטוריה ונועלת את המחיר.",
+    en: "Type a price and see the mark and the plans below at once. Nothing is saved until you press \"Save\". A save is recorded in the history and locks the price.",
   },
   lockedChip: { he: "נעול: עדכון של המערכת לא ידרוס", en: "Locked: a system update will not overwrite it" },
   freeChip: { he: "המערכת קובעת", en: "Set by the system" },
@@ -116,6 +134,9 @@ export const EDITOR = {
     en: "Unlocked. The system sets no price for this row, so the price stays as it is.",
   },
 } as const satisfies Readonly<Record<string, Words>>
+
+/** After the price box: "credits per 10 seconds"; "credits" alone where what one price buys is not known. */
+export const boxUnit = (unit: PriceUnit | null): Words => after({ he: "קרדיטים", en: "credits" }, unit)
 
 /** What the customer pays at the saved price. */
 export const chargedNow = (n: number | null): Words => ({
@@ -146,8 +167,8 @@ export const FLOOR = {
   atFloor: { he: "המחיר שווה לרצפה.", en: "The price equals the floor." },
   onlyMark: { he: "זה רק סימון. השמירה עוברת כמו שהקלדת.", en: "This is only a mark. The save goes through as you typed it." },
   routedMark: {
-    he: "מנותב: הסימון משווה את המחיר שהמסלול גובה לרצפה, ולא את המחיר שהקלדת.",
-    en: "Routed: the mark weighs the price the route charges against the floor, not the price you typed.",
+    he: "מנותב: הסימון משווה את המחיר שהמסלול גובה, ולא את המחיר שהקלדת.",
+    en: "Routed: the mark weighs the price the route charges, not the price you typed.",
   },
 } as const satisfies Readonly<Record<string, Words>>
 
@@ -174,20 +195,32 @@ export const plansHeading = (what: Yielded): Words => ({
   en: `How many ${SUCH[what].en} each plan’s monthly credits give`,
 })
 
-export const planCount = (n: number, what: Yielded): Words => ({ he: `${amount(n)} ${NOUN[what].he}`, en: `${amount(n)} ${NOUN[what].en}` })
+/** One of them, said as a word: "one video", not "1 videos". */
+const ONE: Readonly<Record<Yielded, Words>> = {
+  video: { he: "סרטון אחד", en: "one video" },
+  image: { he: "תמונה אחת", en: "one image" },
+  other: { he: "תוצאה אחת", en: "one result" },
+}
+
+export const planCount = (n: number, what: Yielded): Words =>
+  n === 1 ? ONE[what] : { he: `${amount(n)} ${NOUN[what].he}`, en: `${amount(n)} ${NOUN[what].en}` }
 export const planCredits = (n: number): Words => ({ he: `${amount(n)} קרדיטים בחודש`, en: `${amount(n)} credits a month` })
+
+/** Beside a plan's count at a price typed: its count at the saved price ("No data" where there is none). */
+export const planBefore = (n: number | null): Words => ({
+  he: `במחיר השמור: ${n === null ? NO_DATA.he : amount(n)}`,
+  en: `At the saved price: ${n === null ? NO_DATA.en : amount(n)}`,
+})
 
 export const PLANS = {
   sub: {
-    he: "לפי המחיר השמור שהלקוח משלם, מעוגל כלפי מטה. מנוי חודשי ומנוי שנתי נותנים אותם קרדיטים בחודש.",
-    en: "At the saved price the customer pays, rounded down. Monthly and yearly plans give the same credits each month.",
+    he: "לפי המחיר שבתיבה למעלה, מעוגל כלפי מטה. מנוי חודשי ומנוי שנתי נותנים אותם קרדיטים בחודש.",
+    en: "By the price in the box above, rounded down. Monthly and yearly plans give the same credits each month.",
   },
   fromTiers: {
     he: "התוכניות שבמכירה לא נקראו עכשיו, ולכן אלה הקרדיטים של דרגות המנוי.",
     en: "The plans on sale could not be read just now, so these are the plan tiers’ credits.",
   },
-  draftPending: { he: "הספירה למחיר שהקלדת תופיע אחרי השמירה.", en: "The count for the price you typed shows once it is saved." },
-  free: { he: "חינם", en: "Free" },
   none: { he: "אין מנויים בתשלום להציג.", en: "There are no paid plans to show." },
 } as const satisfies Readonly<Record<string, Words>>
 
@@ -204,8 +237,8 @@ export const planName = (id: string, name: string): Words => PLAN_NAMES[id] ?? {
 export const HISTORY = {
   heading: { he: "היסטוריה של המחיר", en: "Price history" },
   sub: {
-    he: "כל שינוי: מי, מתי, ממה למה. \"החזר\" מחזיר רק את מה שהשינוי הזה שינה, וכל דבר רק אם הוא עדיין כמו שהשינוי השאיר אותו. מה ששונה אחריו, כמו כיבוי של המודל או הגבלה למנוי, נשאר כמו שהוא.",
-    en: "Every change: who, when, from what to what. \"Undo\" puts back only what that change moved, and each part only while it is still as the change left it. What changed since, such as the model switched off or limited to a plan, stays as it is.",
+    he: "כל שינוי: מי, מתי, ממה למה. \"החזר\" מחזיר את המחיר למה שהיה לפני השינוי.",
+    en: "Every change: who, when, from what to what. \"Undo\" puts the price back to what it was before that change.",
   },
   label: { he: "השינויים במחיר", en: "Changes to the price" },
   when: { he: "מתי", en: "When" },
@@ -216,10 +249,16 @@ export const HISTORY = {
   action: { he: "פעולה", en: "Action" },
   system: { he: "המערכת", en: "The system" },
   admin: { he: "מנהל", en: "An admin" },
+  /** When: a change of the last minute. */
+  now: { he: "עכשיו", en: "Just now" },
   revert: { he: "החזר", en: "Undo" },
   reverting: { he: "מחזיר…", en: "Undoing…" },
   isCurrent: { he: "המחיר כבר כזה", en: "Already at this price" },
-  changedSince: { he: "המחיר שונה שוב מאז", en: "The price changed again since" },
+  /** The price was changed by somebody else between this screen's read and the press of "Undo". */
+  changedMeanwhile: {
+    he: "המחיר שונה בינתיים, ולכן לא הוחזר. המסך מציג עכשיו את המחיר העדכני.",
+    en: "The price changed meanwhile, so it was not put back. The screen now shows the current price.",
+  },
   undone: { he: "השינוי הוחזר.", en: "The change was undone." },
   recreated: {
     he: "המחיר הזה נמחק בינתיים, ולכן הוא נוצר מחדש עם הערכים שהיו לו לפני השינוי.",

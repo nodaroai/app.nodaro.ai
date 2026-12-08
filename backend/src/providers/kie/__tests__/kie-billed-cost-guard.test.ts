@@ -40,7 +40,8 @@ const BILLED_COST_SITES: Readonly<Record<string, Readonly<Record<string, number>
   // Kling 3.0 Video (Image/Text to Video): the task's bill, else its listed rate (kling3CostUsd).
   // The generic createTask branch of Image and Text to Video, through one helper
   // (MiniMax Hailuo 3 reads the task's bill; every other model there its catalog figure).
-  "video.ts": { recordedGenericVideoCost: 1, runKling3: 1, videoToVideo: 4, motionTransfer: 3 },
+  // Wan 3.0 / Prime (Image/Text to Video): the task's bill, else its tier's figure (wan3SendCostUsd).
+  "video.ts": { recordedGenericVideoCost: 1, runKling3: 1, runWan3: 1, videoToVideo: 4, motionTransfer: 3 },
   // Audio Isolation left KIE for ElevenLabs' own API (2026-11-18): no KIE audio lane reads a task's bill now.
   "audio.ts": {},
 }

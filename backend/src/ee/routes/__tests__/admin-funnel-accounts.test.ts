@@ -156,10 +156,11 @@ describe("admin funnel routes", () => {
     })
 
     it("lists only the products it accepts, so a listed product can always be picked", async () => {
-      fake.state.rpcs.set("funnel_accounts", () => ({ data: { ...accounts, products: ["app", "My App", "my_app", "voice"] }, error: null }))
+      // A site an account with no project signed up on is a product too (migration 912).
+      fake.state.rpcs.set("funnel_accounts", () => ({ data: { ...accounts, products: ["app", "My App", "my_app", "tools.nodaro.ai", "voice"] }, error: null }))
       const res = await app.inject({ method: "GET", url: URL })
       const listed: string[] = res.json().products
-      expect(listed).toEqual(["app", "voice"])
+      expect(listed).toEqual(["app", "tools.nodaro.ai", "voice"])
       for (const p of listed) {
         fake.state.rpcCalls.length = 0
         __clearFunnelCache()

@@ -148,8 +148,9 @@ async function refusal(p: Promise<unknown>): Promise<{ name: string; statusCode:
 describe("get: base and charged credits, as the default path prices them", () => {
   it("reads each id's row and its charge at the markup in force; an id priced nowhere is left out", async () => {
     expect(await adminPricingGet(["seedance-2-5:8s:720p", "seedance-2-5:8s:1080p", "no-such-id"])).toEqual([
-      { id: "seedance-2-5:8s:720p", baseCredits: 100, chargedCredits: 110, seededBaseCredits: 90 },
-      { id: "seedance-2-5:8s:1080p", baseCredits: 220, chargedCredits: 264 },
+      // `defaultCostUsd`: the default provider's figure for the send each id prices (admin-pricing-default-cost.test.ts).
+      { id: "seedance-2-5:8s:720p", baseCredits: 100, chargedCredits: 110, seededBaseCredits: 90, defaultCostUsd: expect.closeTo(2.52, 10) },
+      { id: "seedance-2-5:8s:1080p", baseCredits: 220, chargedCredits: 264, defaultCostUsd: expect.closeTo(6.32, 10) },
     ])
   })
 

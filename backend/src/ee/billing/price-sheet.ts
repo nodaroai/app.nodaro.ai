@@ -4,6 +4,9 @@
  * blocks nothing: no figure here ever refuses or changes a save.
  *
  * Per row:
+ *   - `what`: what the id prices, read from the id and the model catalog
+ *     (price-sheet-what.ts): the model by name and the request (seconds,
+ *     size, …) with what one price buys; null for an id of no model there;
  *   - `baseCredits`: the row's price (before markup), as an admin edits it;
  *   - `chargedCredits`: what a run is charged for it, as the Run button: the
  *     row marked up once (`getChargedPriceTable`); for a model the admin put on
@@ -24,10 +27,13 @@
 import { getPluginServices } from "../../lib/private-plugins/services-registry.js"
 import type { ChargedPriceTable } from "./credits.js"
 import { planYields, type PlanMonthlyCredits } from "./plan-yields.js"
+import type { PriceSheetWhat } from "./price-sheet-what.js"
 
 export interface PriceSheetRow {
   readonly id: string
   readonly category: string | null
+  /** What the id prices: its model and request; null for an id of no model in the catalog. */
+  readonly what: PriceSheetWhat | null
   readonly isEnabled: boolean
   readonly baseCredits: number
   readonly chargedCredits: number | null
@@ -55,10 +61,12 @@ export function priceFloorOf(priceId: string): number | null {
 
 /**
  * What a run of `id` is charged: for a model on the alternate route the route's
- * price (null where the route lists none for the id); else the row as read now
- * (`base`, never a cached copy of it) marked up as a run is.
+ * price (null where the route lists none for the id); else `base` marked up as
+ * a run is. `base` is the row as read now (never a cached copy of it), or a
+ * price an admin is typing (price-sheet-read.ts `readOpenPrice`): nothing is
+ * saved or cached by asking.
  */
-function chargedOf(prices: ChargedPriceTable, id: string, base: number): { readonly charged: number | null; readonly routed: boolean; readonly routeBase: number | null } {
+export function chargedOf(prices: ChargedPriceTable, id: string, base: number): { readonly charged: number | null; readonly routed: boolean; readonly routeBase: number | null } {
   if (prices.routes?.(id) === true) {
     const routeBase = prices.base(id)
     return { charged: routeBase === undefined ? null : prices.charge(id, routeBase), routed: true, routeBase: routeBase ?? null }
@@ -76,6 +84,8 @@ export function priceSheetRows(input: {
   readonly prices: ChargedPriceTable
   readonly seeded: (id: string) => number | undefined
   readonly floor: (id: string) => number | null
+  /** What an id prices (`priceSheetWhatOf`). */
+  readonly what: (id: string) => PriceSheetWhat | null
   readonly plans: ReadonlyArray<PlanMonthlyCredits>
 }): PriceSheetRow[] {
   return input.rows.flatMap((row): PriceSheetRow[] => {
@@ -87,6 +97,7 @@ export function priceSheetRows(input: {
     return [{
       id,
       category: typeof row.category === "string" ? row.category : null,
+      what: input.what(id),
       isEnabled: row.is_enabled !== false,
       baseCredits: base,
       chargedCredits: charged,

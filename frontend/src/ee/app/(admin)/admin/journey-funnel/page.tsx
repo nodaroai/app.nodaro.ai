@@ -1,4 +1,4 @@
-import { useId, useState } from "react"
+import { useCallback, useId, useRef, useState } from "react"
 import { Loader2 } from "lucide-react"
 import { useJourneyFunnel } from "@/ee/components/admin/journey/api"
 import { israelDay } from "@/ee/components/admin/journey/format"
@@ -7,18 +7,20 @@ import { LanguageToggle, useNumbersLanguage } from "@/ee/components/admin/number
 import { RetentionPanel } from "@/ee/components/admin/numbers/retention-table"
 import { SourceValueTable } from "@/ee/components/admin/numbers/source-value-table"
 import { channelLabel, FUNNEL_CHANNEL_CHIPS } from "@/ee/components/admin/journey/channels"
-import type { FunnelFilters as Filters, FunnelView } from "@/ee/components/admin/journey/types"
+import type { AccountWindow, FunnelFilters as Filters, FunnelView } from "@/ee/components/admin/journey/types"
 import { FunnelChart } from "./funnel-chart"
-import { DROP_AFTER, DROP_TEXT, growthText, inputDay, rangeOfDays } from "./funnel-copy"
+import { DROP_AFTER, DROP_TEXT, dayLabel, growthText, inputDay, rangeOfDays } from "./funnel-copy"
 import { useDeploymentPayerMode } from "../users/user-admin-helpers"
 import { FunnelFilters, RangeInputs, type FunnelFilterState } from "./funnel-filters"
-import { AccountFunnelSection } from "./account-funnel"
+import { AccountFunnelSection, WindowButtons } from "./account-funnel"
+import { FunnelChainSection } from "./funnel-chain"
+import { useEarlierSites, useReferences } from "./references"
 import { VisitorStepsSection } from "./visitor-funnel"
 
 const DEFAULT_DAYS = 30
 
 function initialState(now: Date): FunnelFilterState {
-  const from = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (DEFAULT_DAYS - 1))
+  const from = new Date(now.getTime() - (DEFAULT_DAYS - 1) * 86_400_000)
   return { chip: "all", fromDay: inputDay(from), toDay: inputDay(now), source: "", campaign: "", landing: "" }
 }
 
@@ -91,18 +93,59 @@ export default function AdminJourneyFunnelPage() {
   const view = data && !data.unavailable ? data : null
   const payer = useDeploymentPayerMode()
   const consentedId = useId()
+  const [window, setWindow] = useState<AccountWindow>(7)
+  const days = range ? { fromDay: state.fromDay, toDay: state.toDay } : null
+  // The same days 7, 14 and 21 days earlier, which every section sets its numbers against.
+  const references = useReferences(days, range)
+  const earlierSites = useEarlierSites(references)
+  const endsToday = state.toDay >= inputDay(new Date())
+  // The page opens on the days every section counts in full: where the visitor counter started inside the
+  // default range, the range starts on its first whole day, once, unless the admin has already picked days.
+  const pickedDays = useRef(false)
+  const [startsAtCounter, setStartsAtCounter] = useState<string | null>(null)
+  const onFirstWholeDay = useCallback((day: string) => {
+    if (pickedDays.current) return
+    pickedDays.current = true
+    setState((s) => (day > s.fromDay && day <= s.toDay ? { ...s, fromDay: day } : s))
+    setStartsAtCounter(day)
+  }, [])
 
   return (
     <div className="p-6 space-y-6 max-w-6xl">
       <h1 className="text-xl font-bold">Where do people stop?</h1>
 
-      <RangeInputs fromDay={state.fromDay} toDay={state.toDay} onChange={(days) => setState({ ...state, ...days })} />
+      <RangeInputs
+        fromDay={state.fromDay}
+        toDay={state.toDay}
+        onChange={(days) => {
+          pickedDays.current = true
+          setState({ ...state, ...days })
+        }}
+      />
       {!range && <p className="text-sm text-destructive">The range must end on or after the day it starts.</p>}
+      <p className="text-sm text-muted-foreground">
+        Days are UTC days in every section.
+        {startsAtCounter && state.fromDay === startsAtCounter && ` The range starts on ${dayLabel(startsAtCounter)}, the first whole day the visitor counter has; pick an earlier day to see the accounts before it.`}
+      </p>
 
-      <VisitorStepsSection days={range ? { fromDay: state.fromDay, toDay: state.toDay } : null} />
+      <div className="space-y-1">
+        <WindowButtons days={window} onWindow={setWindow} />
+        <p className="text-xs text-muted-foreground">Every step after sign-up on this page is counted within these days of signing up.</p>
+      </div>
+
+      <p className="text-sm text-muted-foreground" data-testid="compare-note">
+        Every number is set against the same days 7, 14 and 21 days before (&ldquo;7d +12%&rdquo; is 12% more than 7 days before). The earlier accounts are read as they stood 7, 14 and 21 days ago, so both sides have had the same time to take each step.
+        {endsToday && " Today is not over yet, while the earlier days it is set against are whole days."}
+      </p>
+
+      <FunnelChainSection days={days} range={range} window={window} references={references} earlierSites={earlierSites} />
 
       <div className="border-t pt-6">
-        <AccountFunnelSection range={range} />
+        <VisitorStepsSection days={days} onFirstWholeDay={onFirstWholeDay} earlier={earlierSites} />
+      </div>
+
+      <div className="border-t pt-6">
+        <AccountFunnelSection range={range} days={window} references={references} />
       </div>
 
       <section aria-labelledby={consentedId} className="space-y-4 border-t pt-6">

@@ -10,8 +10,9 @@
  * routers treat differently cannot pass both guards — that would be a routing
  * parity bug, and this is where it surfaces.
  *
- * Handles where text lands in a media slot (`imageUrl`, …), an array, or nowhere
- * are not text lanes and are ignored.
+ * Handles where text lands in a media slot (`imageUrl`, a numbered one such as
+ * Song Mashup's `audioUrl2`, …), an array, or nowhere are not text lanes and
+ * are ignored.
  */
 import { describe, it, expect, vi } from "vitest"
 import { NON_PROMPT_TEXT_LANES, fanOutTextFeedsPrompt } from "@nodaro/shared/workflow"
@@ -39,7 +40,7 @@ function laneOf(nodeType: string, handle: string): { lane: Lane; key?: string } 
     return { lane: "not-a-text-lane" }
   }
   if (inputs.prompt === TEXT) return { lane: "prompt" }
-  const key = Object.keys(inputs).find((k) => inputs[k] === TEXT && !/Urls?$/.test(k))
+  const key = Object.keys(inputs).find((k) => inputs[k] === TEXT && !/Urls?\d*$/.test(k))
   return key ? { lane: "other-text", key } : { lane: "not-a-text-lane" }
 }
 

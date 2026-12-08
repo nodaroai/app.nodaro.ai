@@ -36,6 +36,8 @@ describe("payload-builder-media-required.test.ts", () => {
   const SUNO_WAV_STEM_ID_REFUSALS = 1
   /** +1 suno-add-vocals / suno-add-instrumental: no song connected (one shared guard; PARITY_EXEMPT entries, the case throws its own audio_required). */
   const SUNO_ADD_TRACK_SONG_REFUSALS = 1
+  /** +1 suno-mashup "My own lyrics" with none written ("… connect a text to the Lyrics input …" — a text guard over-matching "connect a"; the server refuses the same in its payload builder and route, not a media input). */
+  const SUNO_MASHUP_LYRICS_TEXT_REFUSALS = 1
 
   const JOB = "job-media-required"
   const ctx = (n: SimpleNode) => ({ nodes: [n], edges: [], nodeStates: {} })
@@ -512,7 +514,7 @@ describe("payload-builder-media-required.test.ts", () => {
       expect(
         count,
         "a new frontend media guard appeared — add a REQUIRED_MEDIA_INPUTS row or a PARITY_EXEMPT entry",
-      ).toBe(FRONTEND_MEDIA_REFUSAL_COUNT + NODARO_VIDEO_UPSCALE_MEDIA_REFUSALS + SUNO_WAV_STEM_ID_REFUSALS + SUNO_ADD_TRACK_SONG_REFUSALS)
+      ).toBe(FRONTEND_MEDIA_REFUSAL_COUNT + NODARO_VIDEO_UPSCALE_MEDIA_REFUSALS + SUNO_WAV_STEM_ID_REFUSALS + SUNO_ADD_TRACK_SONG_REFUSALS + SUNO_MASHUP_LYRICS_TEXT_REFUSALS)
     })
   })
 })

@@ -339,7 +339,7 @@ export function SidebarCreditCard({ isCollapsed, isRtl }: SidebarCreditCardProps
                 value={creditBalance.topup}
                 pct={topupPct}
                 fill="var(--blg-cyan)"
-                subline={t("nav.validTwelveMonths")}
+                subline={t("nav.validNinetyDays")}
               />
             </>
           )}

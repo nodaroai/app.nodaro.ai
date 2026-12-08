@@ -1,5 +1,43 @@
 # @nodaro/sdk
 
+## 2.89.0
+
+### Minor Changes
+
+- 791e8fd: `@nodaro/shared/pricing-page`: `PricingPageModel.resultKind` (additive, optional), only on a row whose `kind` is `"other"` (a tool: an upscale, a lip sync, a voice changer): what one result of it is, `"image"`, `"video"` or `"audio"`, or `null` where it is none of the three (a transcript, an analysis). Its type, `PricingPageResultKind`, is exported from `@nodaro/shared/pricing-page` and from the SDK's package entry beside the other pricing page types.
+- 791e8fd: `@nodaro/shared/pricing-page`: `PricingPageSetting.from` (additive, optional), `"text"` or `"image"`, only on a request that names no setting of a model whose run from text and from an image are charged differently: which of the two the row prices. The full table lists such a request once for each; a card states the dearer, with no `from`. Its type, `PricingPageStartsFrom`, is exported beside the other pricing page types, and from the SDK. A request that names no setting now also reads as the request it is charged as (its size, length and level), where the page can word it.
+- 791e8fd: `@nodaro/shared/pricing-page`: a `minutes` unit carries `estimate` (additive, optional) where the minute is estimated, not measured: `{ from: "characters", charactersPerMinute: 1000 }`. The pricing page now shows a voice model priced by length per minute of voice with this unit, priced at exactly what a request of 1,000 characters is charged, its counts in minutes; word them as about that many. A minute is counted as `PRICING_PAGE_VOICE_CHARS_PER_MINUTE` (1,000) characters, deliberately more than a minute of speech usually holds, so a minute is never stated cheaper than it is. The constant and the type `PricingPageVoiceMinuteEstimate` are exported beside the other pricing page types, and the type from the SDK.
+- 88c2c78: Video Remake's intent check: the cover codes `needs-pictures` (with `missing` and `flex`) and `suggest-flex`, and `intent()` takes `loosePictures`. Also exports `VideoRemakeMotionRouteDecision` from the package entry.
+- 452e1f3: `billing.pricingPage()`: `GET /v1/billing/pricing-page`, everything a pricing page draws for its plans tab and its credits tab (the plans with their struck prices and what each includes, the free plan to compare with, the credit packs and the custom amount, the models on the cards and in the full table with what each plan and pack makes of them, the starting values of "What do you make?" and the facts the page states). Public, no credential needed. The answer's types (`PricingPage` and its parts) are exported from the package entry.
+- 18da0f2: Song Mashup gets a Vocals choice, a price for each choice and a lines-per-turn setting.
+
+  `@nodaro/shared/models` adds:
+
+  - the limits `SUNO_MASHUP_LYRICS_MAX` (5000) and `SUNO_MASHUP_STYLE_MAX` (1000);
+  - `SUNO_MASHUP_VOCALS` (`songs`, `song1`, `song2`, `music-only`, `lyrics`), its type `SunoMashupVocals` and `DEFAULT_SUNO_MASHUP_VOCALS` (`songs`);
+  - `sunoMashupVocalsOf` (a stored value, read as the default when it is missing), `sunoMashupVocalsRefusal` (why a stored value that is set but none of the five cannot run), `sunoMashupVocalsRequested` (a request's choice, reading the older `lyrics` / `instrumental` spellings) and `sunoMashupSongOf`;
+  - `SUNO_MASHUP_LINES_PER_TURN` (2, 4, 8), its type `SunoMashupLinesPerTurn`, `DEFAULT_SUNO_MASHUP_LINES_PER_TURN` (4), `sunoMashupLinesPerTurnOf` and `sunoMashupLinesPerTurnRefusal`: how many lines each song sings before the other takes over, when the two songs' own words take turns.
+
+  `@nodaro/shared/credits` adds `sunoMashupCreditId` and `SUNO_MASHUP_CREDIT_IDS`, the price id of each Vocals choice: `suno-mashup` for `songs` (also what a request without a choice is charged), and `suno-mashup:song1`, `suno-mashup:song2`, `suno-mashup:music-only`, `suno-mashup:lyrics`.
+
+  `@nodaro/sdk` types `client.nodes.run("suno-mashup", params)` with the new `SunoMashupParams`: the two songs, `vocals`, `linesPerTurn`, `lyrics`, `model`, `style`, `title` and `vocalGender`.
+
+- 15689e9: `surface.availability()` names `models.hiddenChoices`: per model id, the values of each setting the model is not offered right now (`SurfaceHiddenChoices`: `mode`, `input`, `resolution`, `duration`, `aspectRatio`, `sound`, `referenceTaskType`). Do not offer them; a request that makes one is refused with `route_cannot_take_request` and reason `choice_not_offered`. Absent means every value is offered.
+- 137faae: Expose the deployment's Video Remake defaults for Prism and Pulse in `videoRemake.styleChoice()`.
+
+### Patch Changes
+
+- 9fe5c73: The descriptions of `jobs.cancel()`, `executions.cancel()`, `runAndWait`'s `cancelOnAbort`, `characters.train()` and `characters.deleteLora()`, and the help of `nodaro characters delete-lora`, now state the cancel rule the server applies: a job not yet sent to its model is cancelled and its reserved credits are refunded; a job already sent is not refunded: it finishes, lands in My Library and is charged (`jobs.cancel` answers `inFlight: true`). A character training stopped after it started is charged, not refunded. No change to the code.
+- Updated dependencies [791e8fd]
+- Updated dependencies [35bdf1b]
+- Updated dependencies [791e8fd]
+- Updated dependencies [791e8fd]
+- Updated dependencies [452e1f3]
+- Updated dependencies [791e8fd]
+- Updated dependencies [1bcb6cd]
+- Updated dependencies [18da0f2]
+  - @nodaro/shared@3.81.0
+
 ## 2.88.0
 
 ### Minor Changes

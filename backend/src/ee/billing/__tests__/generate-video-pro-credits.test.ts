@@ -916,7 +916,7 @@ describe("computeGenerateVideoProPricing — flat-priced providers", () => {
       STATIC_CREDIT_COSTS["wan-3:8s:1080p"]!,
       STATIC_CREDIT_COSTS["wan-3:6s:1080p"]!,
     ])
-    expect(p.segmentCosts).toEqual([800, 640, 480])
+    expect(p.segmentCosts).toEqual([687, 550, 412])
     expect(p.noRefPerSec).toBe(0)
     expect(p.refPerSec).toBe(0)
   })

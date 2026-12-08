@@ -1,5 +1,6 @@
 import { supabase } from "../../lib/supabase.js"
 import { KIE_CREDIT_USD } from "../../providers/kie/models.js"
+import { kieCreditReadingBefore, kieCreditReadingsBetween } from "../billing/kie-credit-snapshots.js"
 import { readNotifyState, writeNotifyState } from "./notify-config.js"
 import type { SlackMessage } from "./slack-client.js"
 import { israelParts, startOfIsraelDayUtc } from "./israel-time.js"
@@ -83,6 +84,8 @@ export interface KieSpend {
   topUps: number
   /** Latest reading inside the window, or null when there were none. */
   lastBalance: number | null
+  /** False: this environment recorded no reading in the window, so these are every environment's readings. */
+  sameEnvironment?: boolean
 }
 
 /** DECIMAL columns arrive as strings over PostgREST; a non-numeric or missing
@@ -225,8 +228,9 @@ function kieFooter(trackedUsd: number, kie: KieSpend | null): string {
   const balance = kie.lastBalance
   const topUpText =
     kie.topUps > 0 ? `topped up *${fmtUsd(topped)}* (${kie.topUps} purchase${kie.topUps === 1 ? "" : "s"})` : "no top-ups"
+  const whose = kie.sameEnvironment === false ? ", every environment's: this one recorded none that day" : ""
   return (
-    `*KIE.ai* (from hourly balance readings): burned *${fmtUsd(burned)}* · ${topUpText} · ` +
+    `*KIE.ai* (from hourly balance readings${whose}): burned *${fmtUsd(burned)}* · ${topUpText} · ` +
     `balance ${fmtInt(balance)} cr ≈ ${fmtUsd(kieCreditsToUsd(balance))}. ` +
     `Tracked per-run cost ${fmtUsd(trackedUsd)} vs balance drop ${fmtUsd(burned)}. ${otherProviders}`
   )
@@ -290,28 +294,18 @@ async function identitiesFor(userIds: string[]): Promise<Map<string, DigestIdent
   return out
 }
 
-/** Readings inside the window plus the last one before it (the baseline). */
+/**
+ * Readings inside the window plus the last one before it (the baseline):
+ * this environment's, else every environment's, said so in the footer
+ * (kie-credit-snapshots.ts). A failed read of either — the baseline's would
+ * silently drop the first hour's movement, a whole top-up possibly — says
+ * "no readings" instead of a wrong number.
+ */
 async function kieSpendFor(fromIso: string, toIso: string): Promise<KieSpend | null> {
   try {
-    const [{ data: inWindow, error }, { data: before, error: baselineError }] = await Promise.all([
-      supabase
-        .from("kie_credit_snapshots")
-        .select("credits, recorded_at")
-        .gte("recorded_at", fromIso)
-        .lt("recorded_at", toIso)
-        .order("recorded_at", { ascending: true }),
-      supabase
-        .from("kie_credit_snapshots")
-        .select("credits, recorded_at")
-        .lt("recorded_at", fromIso)
-        .order("recorded_at", { ascending: false })
-        .limit(1),
-    ])
-    // A failed baseline read would silently drop the first hour's movement
-    // (a whole top-up, possibly) — say "no readings" instead of a wrong number.
-    if (error || baselineError) return null
-    const baseline = ((before ?? []) as KieSnapshot[])[0] ?? null
-    return kieSpendFromSnapshots(baseline, (inWindow ?? []) as KieSnapshot[])
+    const window = await kieCreditReadingsBetween(fromIso, toIso)
+    const baseline = await kieCreditReadingBefore(fromIso, window.sameEnvironment)
+    return { ...kieSpendFromSnapshots(baseline, [...window.rows]), sameEnvironment: window.sameEnvironment }
   } catch {
     return null // the credits half still sends; the footer says there were no readings
   }

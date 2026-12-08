@@ -339,6 +339,11 @@ const PUBLIC_ROUTES: { method?: string; path: string; prefix?: boolean; pattern?
   // billing routes): a pricing page's data, the same for every caller — no
   // per-user data, so it must answer tokenless. Exact path, GET only.
   { method: "GET", path: "/v1/billing/plans" },
+  // The pricing page's data (Cloud only; ee/routes/pricing-page.ts): the plans
+  // and packs as above, the models the cards list with what each plan makes of
+  // them, and the facts the page states — the same for every caller, no
+  // per-user data. Exact path, GET only.
+  { method: "GET", path: "/v1/billing/pricing-page" },
   // The accessibility statement's report form (Cloud only; ee route): someone
   // who cannot use the site cannot be asked to sign in to report it. Exact
   // path, POST only; rate-limited per network in the route.

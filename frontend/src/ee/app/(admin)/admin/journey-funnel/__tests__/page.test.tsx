@@ -8,7 +8,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { AccountFunnelView, FunnelView, SiteStepsView } from "@/ee/components/admin/journey/types"
 import { accountFunnelSearch } from "@/ee/components/admin/journey/api"
-import { accountStepRows, barWidths, coverageText, rangeOfDays } from "../funnel-copy"
+import { accountStepRows, barWidths, coverageText, dayAfter, inputDay, rangeOfDays, weekBeforeMeasured } from "../funnel-copy"
 
 vi.mock("@/lib/api", () => ({ getAuthHeaders: async () => ({ Authorization: "Bearer t" }) }))
 const edition = vi.hoisted(() => ({ credits: false, payer: false }))
@@ -120,7 +120,8 @@ const SITE_STEPS: SiteStepsView = {
 
 /** Each route's answer: the account funnel, the visitor steps, and the consented funnel for every other. */
 const answerFor = (url: unknown): unknown =>
-  String(url).includes("/journey/accounts") ? ACCOUNTS : String(url).includes("/journey/site-steps") ? SITE_STEPS : VIEW
+  // The path in order has its own tests (chain.test.tsx): here it is not on the database.
+  String(url).includes("/journey/chain") ? { unavailable: true } : String(url).includes("/journey/accounts") ? ACCOUNTS : String(url).includes("/journey/site-steps") ? SITE_STEPS : VIEW
 
 const fetchMock = vi.fn()
 beforeEach(() => {
@@ -211,7 +212,7 @@ describe("every account, from sign-up to payment", () => {
       "79% of the step before", "47% of the step before", "6% of the step before",
     ])
     expect(within(s).getByText("Revenue is counted since 29 Nov 2026.")).toBeInTheDocument()
-    expect(within(s).getByText("Opened checkout is counted since 29 Nov 2026: earlier weeks miss it.")).toBeInTheDocument()
+    expect(within(s).getByText("Opened checkout is counted since 29 Nov 2026: earlier weeks miss it, and show a dash.")).toBeInTheDocument()
   })
 
   it("notes a weekly column by the first week's Monday, not by the range: whole over the range, partial over the weeks", async () => {
@@ -222,7 +223,7 @@ describe("every account, from sign-up to payment", () => {
     await within(s).findByText("812")
     // Over the range paid is counted in full: no note beside its bar.
     expect(within(s).queryByText("counted since 3 Nov 2026")).toBeNull()
-    expect(within(s).getByText("Paid is counted since 3 Nov 2026: earlier weeks miss it.")).toBeInTheDocument()
+    expect(within(s).getByText("Paid is counted since 3 Nov 2026: earlier weeks miss it, and show a dash.")).toBeInTheDocument()
   })
 
   it("follows the server: a measured step at 0 is drawn and rated like any other", async () => {
@@ -371,6 +372,34 @@ describe("every account, from sign-up to payment", () => {
   })
 })
 
+describe("a week from before a step was recorded", () => {
+  it("shows a dash, never a zero, and keeps the zero of a week that was recorded", async () => {
+    const weeks = [
+      { week: "2026-11-16", signedUp: 160, creditsGranted: 92, firstGeneration: 47, pricingOpened: 0, checkoutStarted: 0, paid: 0, finished: true },
+      { week: "2026-11-30", signedUp: 277, creditsGranted: 196, firstGeneration: 102, pricingOpened: 64, checkoutStarted: 21, paid: 0, finished: false },
+    ]
+    const since = (measuredFrom: string) => ({ coverage: "since", measuredFrom })
+    // Recorded from 30 Nov, 00:31 in Israel: the week of 16 Nov ended before it, the week of 30 Nov holds it.
+    const weeksMeasured = { ...ACCOUNTS.weeksMeasured, pricing_opened: since("2026-12-02T01:29:06.000Z"), checkout_started: since("2026-11-29T22:31:03.000Z"), paid: since("2026-11-29T22:33:14.000Z") }
+    fetchMock.mockImplementation(async (url: unknown) =>
+      new Response(JSON.stringify(String(url).includes("/journey/accounts") ? { ...ACCOUNTS, weeks, weeksMeasured } : answerFor(url)), { status: 200 }),
+    )
+    renderPage()
+    const table = await within(await screen.findByRole("region", { name: "From sign-up to payment: every account" })).findByRole("table")
+    const cells = (name: RegExp) => within(within(table).getByRole("rowheader", { name }).closest("tr")!).getAllByRole("cell").map((c) => c.textContent)
+    expect(cells(/16 Nov 2026/)).toEqual(["160", "92", "47", "—", "—", "—"])
+    expect(cells(/30 Nov 2026/)).toEqual(["277", "196", "102", "64", "21", "0"])
+  })
+
+  it("takes the week's end in Israel time", () => {
+    const since = { coverage: "since", measuredFrom: "2026-11-29T22:31:03.000Z" } as const
+    expect(weekBeforeMeasured("2026-11-23", since)).toBe(true)
+    expect(weekBeforeMeasured("2026-11-30", since)).toBe(false)
+    expect(weekBeforeMeasured("2026-11-23", { coverage: "whole", measuredFrom: null })).toBe(false)
+    expect(weekBeforeMeasured("2026-11-23", { coverage: "none", measuredFrom: null })).toBe(true)
+  })
+})
+
 describe("every visitor, counted without cookies", () => {
   const region = () => screen.findByRole("region", { name: "Visitors (every visitor, no cookies)" })
   const answerSteps = (body: unknown) =>
@@ -415,7 +444,8 @@ describe("every visitor, counted without cookies", () => {
     const s = await region()
     const table = await within(s).findByRole("table", { name: "Each service" })
     const video = within(table).getByRole("rowheader", { name: "Create Video" }).closest("tr")!
-    expect([...video.querySelectorAll("td")].map((td) => td.textContent)).toEqual(["1,234", "987", "345", "29", "13", "57includes Remake’s runs"])
+    // Each cell's own number; the line under it sets it against earlier days (compare.test.tsx).
+    expect([...video.querySelectorAll("td")].map((td) => td.firstChild?.textContent)).toEqual(["1,234", "987", "345", "29", "13", "57"])
     expect(video.querySelector('[data-biggest-drop="true"]')).toHaveTextContent("345")
     const image = within(table).getByRole("rowheader", { name: /Create Image/ }).closest("tr")!
     expect(image).toHaveAttribute("data-flagged", "true")
@@ -427,6 +457,35 @@ describe("every visitor, counted without cookies", () => {
     expect(within(table).getByRole("columnheader", { name: /Touched/ })).toHaveTextContent("counted since 12 Nov 2026")
     expect(within(table).getByRole("columnheader", { name: /Ran after sign-in/ })).toHaveTextContent("not counted yet")
     expect(within(table).getByRole("columnheader", { name: /^Opened$/ })).toBeInTheDocument()
+  })
+
+  it("says from which day the estimate is taken when the counter started inside the range", async () => {
+    answerSteps({ ...SITE_STEPS, consentFromDay: "2026-12-02" })
+    renderPage()
+    const s = await region()
+    expect(await within(s).findByText(/Taken from 2 Dec 2026, the first whole day counted without cookies\./)).toBeInTheDocument()
+  })
+
+  it("opens on the counter's first whole day when it started inside the default range, and leaves days the admin picked", async () => {
+    const today = inputDay(new Date())
+    const started = dayAfter(today, -5)!
+    const firstWhole = dayAfter(today, -4)!
+    answerSteps({ ...SITE_STEPS, markCoverage: { ...SITE_STEPS.markCoverage, visit: { coverage: "since", countedFrom: started } } })
+    renderPage()
+    await waitFor(() => expect(screen.getByLabelText("From")).toHaveValue(firstWhole))
+    expect(screen.getByText(/The range starts on .*, the first whole day the visitor counter has/)).toBeInTheDocument()
+    // Every section asks for the same UTC days.
+    await waitFor(() => {
+      const urls = fetchMock.mock.calls.map(([u]) => new URL(String(u), "http://x"))
+      expect(urls.some((u) => u.pathname === "/v1/admin/journey/accounts" && u.searchParams.get("from") === `${firstWhole}T00:00:00.000Z`)).toBe(true)
+      expect(urls.some((u) => u.pathname === "/v1/admin/journey/site-steps" && u.searchParams.get("from") === firstWhole)).toBe(true)
+    })
+    // An earlier day the admin picks stays.
+    const earlier = dayAfter(today, -20)!
+    fireEvent.change(screen.getByLabelText("From"), { target: { value: earlier } })
+    await waitFor(() => expect(screen.getByLabelText("From")).toHaveValue(earlier))
+    await screen.findByText("Days are UTC days in every section.")
+    expect(screen.getByLabelText("From")).toHaveValue(earlier)
   })
 
   it("says the consent rate as an estimate, and nothing of it from too few visitors", async () => {
@@ -459,6 +518,48 @@ describe("every visitor, counted without cookies", () => {
     answerSteps({ ...SITE_STEPS, consentByCountry: null })
     renderPage()
     expect(await within(await region()).findByText("The estimate per country cannot be read right now.")).toBeInTheDocument()
+  })
+
+  it("shows the different people per week and month: active accounts exact, signed-out browsers where counted", async () => {
+    answerSteps({
+      ...SITE_STEPS,
+      unique: {
+        range: { accounts: 1234, returning: 400, accountDays: 2100 },
+        accountsFrom: "2026-12-08",
+        periods: [
+          { period: "week", start: "2026-12-07", visitors: 900, visitorsFrom: "2026-12-09", accounts: 700, returning: 250 },
+          { period: "week", start: "2026-12-14", visitors: null, visitorsFrom: null, accounts: 650, returning: 300 },
+          { period: "month", start: "2026-12-01", visitors: 3100, visitorsFrom: null, accounts: 1234, returning: 400 },
+        ],
+      },
+    })
+    renderPage()
+    const s = await region()
+    const table = await within(s).findByRole("table", { name: "Different people per week and month" })
+    const rows = within(table).getAllByRole("row").slice(1).map((r) => within(r).getAllByRole("cell").map((c) => c.textContent))
+    expect(rows[0]?.[0]).toMatch(/^900 \(from /)
+    expect(rows[0]?.slice(1)).toEqual(["700", "250"])
+    expect(rows[1]).toEqual(["—", "650", "300"])
+    expect(rows[2]).toEqual(["3,100", "1,234", "400"])
+    expect(within(table).getByRole("rowheader", { name: "December 2026" })).toBeInTheDocument()
+    expect(within(s).getByText(/1,234 different accounts were active in these days, on 2,100 account-days; 400 of them signed up before these days\./)).toBeInTheDocument()
+    expect(within(s).queryByText(/site_steps_unique_periods is off/)).not.toBeInTheDocument()
+  })
+
+  it("says when signed-out browsers are not counted per period, when nothing is recorded yet, and when it cannot be read", async () => {
+    answerSteps({
+      ...SITE_STEPS,
+      unique: { range: { accounts: 0, returning: 0, accountDays: 0 }, accountsFrom: null, periods: [{ period: "week", start: "2026-12-07", visitors: null, visitorsFrom: null, accounts: 0, returning: 0 }] },
+    })
+    renderPage()
+    let s = await region()
+    expect(await within(s).findByText(/site_steps_unique_periods is off/)).toBeInTheDocument()
+    expect(within(s).getByText("No account's activity is recorded yet.")).toBeInTheDocument()
+    cleanup()
+    answerSteps({ ...SITE_STEPS, unique: null })
+    renderPage()
+    s = await region()
+    expect(await within(s).findByText("The different visitors per week and month cannot be read right now.")).toBeInTheDocument()
   })
 
   it("says when there are too few visitor-days for the consent rate", async () => {
@@ -695,5 +796,10 @@ describe("funnel copy", () => {
   it("refuses a range that ends before it starts", () => {
     expect(rangeOfDays("2026-11-26", "2026-11-01")).toBeNull()
     expect(rangeOfDays("2026-11-26", "2026-11-26")).not.toBeNull()
+  })
+
+  it("reads the range as UTC days, both included", () => {
+    expect(rangeOfDays("2026-12-02", "2026-12-07")).toEqual({ from: "2026-12-02T00:00:00.000Z", to: "2026-12-08T00:00:00.000Z" })
+    expect(rangeOfDays("2026-02-30x", "2026-12-07")).toBeNull()
   })
 })

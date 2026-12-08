@@ -113,7 +113,15 @@ const SRC = join(__dirname, "..", "..", "..")
 /** A backend/src-relative path in the platform's separators. */
 const file = (p: string) => join(...p.split("/"))
 const HELPER = file("ee/billing/stripe-english.ts")
-const CALLERS = ["ee/billing/org-customer.ts", "ee/routes/billing.ts", "ee/routes/deployment-billing.ts"].map(file)
+const CALLERS = ["ee/billing/org-customer.ts", "ee/billing/stripe-customer.ts", "ee/routes/billing.ts", "ee/routes/deployment-billing.ts"].map(file)
+/**
+ * The only makers of a customer: a person's (`ensureUserStripeCustomer`) and
+ * an organization's (`ensureOrgStripeCustomer`). Both write the customer's row
+ * and settle two requests made at once on one customer; a route that made its
+ * own could open a Checkout on a customer no row maps, whose payments the
+ * purchase checks cannot name.
+ */
+const CUSTOMER_MAKERS = ["ee/billing/org-customer.ts", "ee/billing/stripe-customer.ts"].map(file)
 const RAW_CALLS = [
   /\bcustomers\s*\.\s*create\s*\(/,
   /\bcustomers\s*\.\s*update\s*\(/,
@@ -149,5 +157,13 @@ describe("Stripe creation sites", () => {
       .map(({ file }) => file)
       .filter((file) => file !== HELPER)
     expect(callers.sort()).toEqual([...CALLERS].sort())
+  })
+
+  it("a customer is made only where its row is written with it (ensureUserStripeCustomer / ensureOrgStripeCustomer)", () => {
+    const makers = files
+      .filter(({ file }) => file !== HELPER)
+      .filter(({ text }) => /\bcreateStripeCustomer\(/.test(text))
+      .map(({ file }) => file)
+    expect(makers.sort()).toEqual([...CUSTOMER_MAKERS].sort())
   })
 })

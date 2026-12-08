@@ -1,3 +1,4 @@
+import type { McpCallerAuthKind } from "../mcp-caller-auth.js"
 import type { Scope } from "../scopes.js"
 import type { McpConversationIdentity } from "./flows/conversation-key.js"
 import { mcpLaneAddresses, type McpLaneAddresses } from "../mcp-lane-addresses.js"
@@ -68,6 +69,23 @@ export interface McpSession {
    */
   readonly firstParty: boolean
   /**
+   * The credential the session was opened with (`lib/mcp-caller-auth.ts`):
+   * set by the `/mcp` route from the request's own `authKind`, and by an
+   * in-process build for the browser user it serves. `mcpInject` names it on
+   * every request a tool makes, so a route can refuse a credential (the editor
+   * agent routes refuse a personal API key). Absent ⇒ named `unknown` ⇒ a
+   * route that asks refuses.
+   */
+  readonly callerAuthKind?: McpCallerAuthKind
+  /**
+   * The OAuth app whose token opened the session (`req.appAuthorization.appId`),
+   * set by the `/mcp` route only. `mcpInject` names it on every request a tool
+   * makes (`MCP_APP_HEADER`), so a route can bind what it makes to the client
+   * that made it (an editor agent session answers only the app that opened
+   * it). Absent (any other credential, an in-process build) ⇒ named `none`.
+   */
+  readonly callerAppId?: string
+  /**
    * Which chat this request belongs to (`flows/conversation-key.ts`), read
    * from the request's headers. Set only by the public `/mcp` route: an
    * in-app session (the Workflow Copilot) has none, so its calls never become
@@ -111,6 +129,10 @@ export function newSession(opts: {
   scopedProjectId?: string
   /** See {@link McpSession.firstParty} — server-set, defaults to false. */
   firstParty?: boolean
+  /** See {@link McpSession.callerAuthKind} — server-set from the request's own credential. */
+  callerAuthKind?: McpCallerAuthKind
+  /** See {@link McpSession.callerAppId} — the `/mcp` route only, from the request's own OAuth app. */
+  callerAppId?: string
   /** See {@link McpSession.conversation} — the public `/mcp` route only. */
   conversation?: McpConversationIdentity
   /** See {@link McpSession.addresses} — the install's primary addresses when omitted. */

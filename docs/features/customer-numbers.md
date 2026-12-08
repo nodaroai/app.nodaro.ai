@@ -125,12 +125,76 @@ same calculation, is on the Users page, the Funnel page and Admin → Numbers.
 
 ## The funnel
 
-Admin → Funnel shows where people stop, in three parts, over one range of days.
+Admin → Funnel shows where people stop, in four parts, over one range of days. One
+choice at the top, 7, 14 or 30 days (7 unless another is picked), says how long after
+signing up a step of an account is counted, for every part of the page.
+
+**Picking the days.** One press picks the usual ranges: today, yesterday, the last 7,
+14 or 30 days, this week or last week (Monday to Sunday), this month or last month. Two
+arrows step the range back or forward by its own length (a week by a week, one day by
+one day), never past today, and the two dates take any other range; a single day is a
+range of one. Every day is a UTC day.
+
+**Against the same days earlier.** Every number of the first three parts is set against
+the same days 7, 14 and 21 days before, side by side, so each day is set against the
+same weekday. In the table of the whole path each earlier period has a column: its
+count, the change to the days picked in percent ("+12%" is 12% more than then), and how
+the row's percentage moved, in points, where both are a share of the same step. Under a
+bar of the visitors, a cell of a service and a step of the account funnel, one line
+gives the three changes ("7d +12% · 14d −3% · 21d +40%"); pointing at one shows the
+earlier number.
+
+The earlier accounts are read **as they stood** 7, 14 and 21 days ago: only the
+accounts that had signed up by then, and only the steps they had taken by then. So both
+sides have had exactly the same time to take the credits, make something and pay, and a
+recent range is not shown as a drop only because its accounts are younger. Visitors are
+counted by whole days, so when the range ends today, today's part of a day is set
+against whole days, and the page says so. A number not counted over every day of either
+side gets no change ("—"), and so does one with nothing earlier to set it against. The
+runs of new accounts per service are not set against earlier days.
+
+**The whole path, in order.** One table from a visit to a payment, one step after the
+other:
+
+1. **Visitors**: signed-out visitor-days, counted without cookies.
+2. **Different visitors**: the signed-out browsers of a whole UTC week or month. It has
+   a number only when the days picked are exactly one week (Monday to Sunday) or one
+   calendar month, and only where the count is switched on (see "Different people",
+   below); otherwise the row says why it has none.
+3. **Saw the sign-in window**: the signed-out visitor-days offered a sign-in.
+4. **Signed in**: the different accounts that used a site signed in on these days, new
+   or not, with how many of them signed up before.
+5. **Signed up**: the new accounts, from the account records.
+6. **Got the free credits**, then **made a first video or image**, then **opened
+   pricing**, then **opened checkout**, then **paid**.
+
+From "Signed up" down, a step counts only the accounts that took it at or after the
+step before it, within the days chosen: a first video or image made after the credits
+were taken, the pricing opened after that, a checkout after that, a payment after
+that. Each is the first of its kind after the step before, so an account that looked
+at the pricing before it made anything and again after is counted by the second look.
+No step can hold more than the one above it. Under the table, the page says how many
+accounts paid in any order and how many of them did not take every step in this
+order: they are in the account funnel below, which counts each step on its own.
+
+Each row has a percentage, in one of two ways:
+
+- **Of the step before**: each step as a share of the one above it.
+- **Of one step**: every step from the one picked down as a share of it (pick
+  "Visitors" to read the whole path as shares of the visitors, or "Signed up" as shares
+  of the new accounts).
+
+The rows are in three units: visitor-days, browsers and accounts. A percentage between
+two units is marked "≈": it is an estimate, not a share of the same people, and can
+pass 100%. A step not counted over every day picked gets no percentage, and the step
+after it is set against the last one counted in full. The page names the biggest drop
+between two steps of the chain.
+
 
 **Every account, from sign-up to payment.** The accounts that signed up in the range,
 read from the account records, so nobody is missing for having declined tracking.
 The company's own accounts are left out. Each step counts the accounts that reached
-it within 7, 14 or 30 days of signing up (7 unless another is picked), so an older
+it within the days chosen at the top of the page, so an older
 week is not flattered by the time it had. Under each step, "ever" counts the same at
 any time since sign-up. Each step is counted on its own: an account that paid without
 taking the free credits still counts as paid.
@@ -166,8 +230,13 @@ a table gives the same steps per sign-up week (from Monday, Israel time), for ev
 product whichever one is picked. Each row is a whole week, so the first and last rows
 can include sign-ups just outside the range. A week is grayed until every account in
 it has had the whole window, since its numbers can still grow, and a column recorded
-only from some day on says so under the table. Opened pricing is one of its columns;
-a dash there means the server does not count it per week yet.
+only from some day on says so under the table. A week that ended before a step was
+first recorded shows a dash for it, never a zero. Opened pricing is one of its
+columns; a dash there can also mean the server does not count it per week yet.
+
+Every section of the page reads the range as UTC days, the days the visitor counter
+keeps. Where the counter started inside the last 30 days, the page opens on the
+counter's first whole day instead, and says so; an earlier day can still be picked.
 
 **Visitors who allowed tracking.** The visitors whose first visit in the range
 matches the filters (channel, source, campaign, landing page), and how many of them
@@ -236,7 +305,9 @@ day, and an account younger than 7 days can still add to it.
 allow tracking: the distinct visitor-days that allowed it (from the visits recorded
 with tracking) divided by every visitor-day, signed out and signed in. The two are
 counted apart, so it is only an estimate and can pass 100%. Under 50 visitor-days it
-is not given.
+is not given. It is taken over the days the counter has in full: for a range that
+starts before the counter did, from the day after the counter's first day, which the
+page names.
 
 Below it, a table gives the same estimate per country, the most visited first: each
 country's visitor-days counted without cookies, the visitor-days that allowed
@@ -246,6 +317,33 @@ the country of its first step that day; "Unknown" is a visitor-day whose country
 network edge did not name. A country with under 50 visitor-days gets no estimate,
 and the countries past the first twelve are summed into one row. Where people
 decline tracking most, the funnel of visitors who allowed tracking misses the most.
+
+**Different people, per week and month.** A visitor-day counts a person once for each
+day they come, so the page also says how many different people there were. It has two
+parts, and neither uses a cookie.
+
+- *Active accounts* are exact. The first request a signed-in browser makes on a UTC day
+  records that the account was active that day (production and staging apart). An
+  account counts once in a week or a month however many days, devices or networks it
+  used. "Signed up before" is how many of them had their account before the week, the
+  month or the days picked began: the people who came back, as opposed to the new
+  accounts. A program using the account (an API token, a connected app, the MCP server)
+  is not a visit, and the company's own accounts are left out. Recorded from the day
+  this was released: earlier days have no active accounts.
+- *Signed-out browsers* are counted once in each UTC week (from its Monday) and once in
+  each UTC month, from the visitor's network (the IPv4 address, or the IPv6 /64), the
+  browser's name, its languages and the platform it names: what every request already
+  carries. Nothing is read from the device or stored on it. It is **off by default**:
+  an administrator turns it on with the setting `site_steps_unique_periods` (`true`),
+  because it keeps a visitor's key for up to a month and not a day, which the
+  deployment's privacy notice must say. A week or month it was turned on inside says
+  the day it started from.
+
+A week or a month is always shown whole, also where it reaches past the days picked.
+What the browser count cannot tell: a person who changes network (a phone between
+Wi-Fi and its carrier) counts again, and people who share one network and one browser
+build count as one. A person who visited signed out and signed in later is in both
+columns, so the two are never added up.
 
 **Where nothing is counted.** A crawler, a request whose address cannot be known, a
 page that is not one of Nodaro's sites, a staging copy's page (`next.`) on

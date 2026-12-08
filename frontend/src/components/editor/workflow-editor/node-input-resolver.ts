@@ -946,9 +946,16 @@ function expandUnitListBundles(
   });
 }
 
-/** Route audio to suno-mashup's dual-input fields (audioUrl + audioUrl2). */
-function routeSunoMashupAudio(inputs: FrontendResolvedInputs, output: string): void {
-  if (!inputs.audioUrl) {
+/**
+ * Route audio to suno-mashup's two songs (audioUrl + audioUrl2) by the pip the
+ * wire enters, whatever order the wires were made in: the Vocals choice "Song
+ * 1's words" names the pip. A wire on neither (an older graph) fills the first
+ * free song, as before. Mirrors the server's `routeAudioOutput`.
+ */
+function routeSunoMashupAudio(inputs: FrontendResolvedInputs, output: string, targetHandle?: string | null): void {
+  if (targetHandle === "audio2") {
+    inputs.audioUrl2 = output;
+  } else if (targetHandle === "audio1" || !inputs.audioUrl) {
     inputs.audioUrl = output;
   } else {
     inputs.audioUrl2 = output;
@@ -2400,7 +2407,10 @@ export function resolveNodeInputs(
       inputs.script = output;
       continue;
     }
-    if (srcEdge.targetHandle === "audio") {
+    // Song Mashup's two song pips are audio pips too: by the pip, whatever the
+    // source, or a Split into Chunks part lands on song 1 whichever pip it is
+    // wired to. Mirrors the backend resolver.
+    if (srcEdge.targetHandle === "audio" || (consumerType === "suno-mashup" && (srcEdge.targetHandle === "audio1" || srcEdge.targetHandle === "audio2"))) {
       if (MULTI_AUDIO_INPUT_TYPES.has(node.type!)) {
         inputs.audioUrls = [...(inputs.audioUrls ?? []), output];
         inputs.audioUrlsWithSourceIds = [
@@ -2413,7 +2423,7 @@ export function resolveNodeInputs(
           { url: output, sourceNodeId: src.id },
         ];
       } else if (consumerType === "suno-mashup") {
-        routeSunoMashupAudio(inputs, output);
+        routeSunoMashupAudio(inputs, output, srcEdge.targetHandle);
       } else {
         inputs.audioUrl = output;
       }
@@ -2960,7 +2970,7 @@ export function resolveNodeInputs(
       if (consumerType === "generate-music") {
         inputs.audioUrl = output;
       } else if (consumerType === "suno-mashup") {
-        routeSunoMashupAudio(inputs, output);
+        routeSunoMashupAudio(inputs, output, srcEdge.targetHandle);
       } else if (MULTI_AUDIO_INPUT_TYPES.has(node.type!)) {
         inputs.audioUrls = [...(inputs.audioUrls ?? []), output];
         inputs.audioUrlsWithSourceIds = [
@@ -3009,7 +3019,7 @@ export function resolveNodeInputs(
       } else if (sceneSourceHandle === "audio_track") {
         // Treat as an audio source — mirror upload-audio routing.
         if (consumerType === "suno-mashup") {
-          routeSunoMashupAudio(inputs, output);
+          routeSunoMashupAudio(inputs, output, srcEdge.targetHandle);
         } else if (MULTI_AUDIO_INPUT_TYPES.has(node.type!)) {
           inputs.audioUrls = [...(inputs.audioUrls ?? []), output];
           inputs.audioUrlsWithSourceIds = [
@@ -3053,7 +3063,7 @@ export function resolveNodeInputs(
       }
     } else if (routedType === "upload-audio") {
       if (consumerType === "suno-mashup") {
-        routeSunoMashupAudio(inputs, output);
+        routeSunoMashupAudio(inputs, output, srcEdge.targetHandle);
       } else if (MULTI_AUDIO_INPUT_TYPES.has(node.type!)) {
         inputs.audioUrls = [...(inputs.audioUrls ?? []), output];
         inputs.audioUrlsWithSourceIds = [
@@ -3077,7 +3087,7 @@ export function resolveNodeInputs(
       if (lastInputType === "video") {
         if (!appendVideoAsMixTrack(inputs, node.type, src.id, output)) inputs.videoUrl = output;
       } else if (consumerType === "suno-mashup") {
-        routeSunoMashupAudio(inputs, output);
+        routeSunoMashupAudio(inputs, output, srcEdge.targetHandle);
       } else if (MULTI_AUDIO_INPUT_TYPES.has(node.type!)) {
         inputs.audioUrls = [...(inputs.audioUrls ?? []), output];
         inputs.audioUrlsWithSourceIds = [
@@ -3104,7 +3114,7 @@ export function resolveNodeInputs(
         // Into Mix Audio the video is a track (its audio); every other target keeps the single video slot.
         if (!appendVideoAsMixTrack(inputs, node.type, src.id, output)) inputs.videoUrl = output;
       } else if (consumerType === "suno-mashup") {
-        routeSunoMashupAudio(inputs, output);
+        routeSunoMashupAudio(inputs, output, srcEdge.targetHandle);
       } else if (MULTI_AUDIO_INPUT_TYPES.has(node.type!)) {
         inputs.audioUrls = [...(inputs.audioUrls ?? []), output];
         inputs.audioUrlsWithSourceIds = [
@@ -3131,7 +3141,7 @@ export function resolveNodeInputs(
         // Into Mix Audio the video is a track (its audio); every other target keeps the single video slot.
         if (!appendVideoAsMixTrack(inputs, node.type, src.id, output)) inputs.videoUrl = output;
       } else if (consumerType === "suno-mashup") {
-        routeSunoMashupAudio(inputs, output);
+        routeSunoMashupAudio(inputs, output, srcEdge.targetHandle);
       } else if (MULTI_AUDIO_INPUT_TYPES.has(node.type!)) {
         inputs.audioUrls = [...(inputs.audioUrls ?? []), output];
         inputs.audioUrlsWithSourceIds = [
@@ -3158,7 +3168,7 @@ export function resolveNodeInputs(
         // Into Mix Audio the video is a track (its audio); every other target keeps the single video slot.
         if (!appendVideoAsMixTrack(inputs, node.type, src.id, output)) inputs.videoUrl = output;
       } else if (consumerType === "suno-mashup") {
-        routeSunoMashupAudio(inputs, output);
+        routeSunoMashupAudio(inputs, output, srcEdge.targetHandle);
       } else if (MULTI_AUDIO_INPUT_TYPES.has(node.type!)) {
         inputs.audioUrls = [...(inputs.audioUrls ?? []), output];
         inputs.audioUrlsWithSourceIds = [
@@ -3214,7 +3224,7 @@ export function resolveNodeInputs(
           inputs.videoUrl = output;
         }
       } else if (consumerType === "suno-mashup") {
-        routeSunoMashupAudio(inputs, output);
+        routeSunoMashupAudio(inputs, output, srcEdge.targetHandle);
       } else if (MULTI_AUDIO_INPUT_TYPES.has(node.type!)) {
         inputs.audioUrls = [...(inputs.audioUrls ?? []), output];
         inputs.audioUrlsWithSourceIds = [
@@ -3330,7 +3340,7 @@ export function resolveNodeInputs(
       routedType === "voice-design"
     ) {
       if (consumerType === "suno-mashup") {
-        routeSunoMashupAudio(inputs, output);
+        routeSunoMashupAudio(inputs, output, srcEdge.targetHandle);
       } else if (MULTI_AUDIO_INPUT_TYPES.has(node.type!)) {
         inputs.audioUrls = [...(inputs.audioUrls ?? []), output];
         inputs.audioUrlsWithSourceIds = [

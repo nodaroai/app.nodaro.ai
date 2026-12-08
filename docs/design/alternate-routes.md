@@ -309,7 +309,15 @@ time travel in the request's `keyframes` field.
   them.
 - **Admin alerts** appear in Admin → Video route. Price changes, pending
   settlement, low balances and reconciliation differences never send
-  customer notifications.
+  customer notifications. A plugin files its own alert, shown in the same
+  list, through `tk.operatorAlerts.record({ key, kind, message })`
+  (`ee/billing/video-route-alerts.ts`): deduplicated by its key as the host's
+  are and shown under a `plugin:` prefix. The plugins' alerts are kept in a
+  settings row of their own (`video_route_alerts:plugin:<env>`, at most 50),
+  so a plugin's write never contends with a host alert's and never pushes one
+  out; the same alert again writes nothing. It is for conditions an admin
+  acts on, not for a per-job hot path, and its message carries no sensitive
+  details and no control character but a newline or a tab.
 - **Losses and late bills.** A recorded loss is the route's bill (the quote
   of a delivered send not billed yet) for the sends that are not charged, in
   base credits: the route's cost alone, with nothing the platform adds
@@ -325,13 +333,37 @@ time travel in the request's `keyframes` field.
 - **Reconciliation** counts each bill on the day the route billed it
   (`routeBillingAtOf`: the route's own completion time, `completedAt`, when
   its done read reports one, else the time the task was first read done),
-  not the day the bill reached the ledger. Each environment keeps its own
-  day for context. The route's account is shared with every environment on
-  the database and with alternate-route jobs that write no ledger, so the
-  one comparison that can find unrecorded spend is made once per account
-  (`ee/billing/video-route-account.ts`): the account's spend for each UTC
-  day against every environment's bills, sends still to be billed at their
-  estimate, and those jobs' recorded cost by the day they completed. Past
+  not the day the bill reached the ledger. A routed image job writes no
+  ledger row: what the route took for it is the figure its done read reported
+  (`input_data.__imageRouteRun.billedUsd`, kept the moment the route reported
+  it done), else the job's `provider_cost`; it counts on the day of that done
+  read (`__imageRouteRun.at`), else the day the job ended, in the environment
+  its signed decision names (`unknown` when it names none)
+  (`routedImageJobsBetween`, which reads this kind's jobs by when they ended,
+  in any status and never past the moment the pass began, and also the ones a
+  person cancelled after the route reported them done, which a cancel leaves
+  with no end time; both through the partial index of migration 903, each job
+  kept once by its id). One the route
+  billed that did not complete after (failed, cancelled, blocked by the result
+  gate, rejected on review) still counts, as a known loss; one the route ended
+  with no result, or that never reached a task, was not billed. One with no
+  figure counts at its decision's quote as still to be billed, or as unpriced
+  with none. How the images are summed is one rule (`routedImageFigures`), and
+  what "recorded" is, per environment, another (`recordedUsdByEnv`: the
+  ledger's verified bills and the routed images' billed figures); both checks
+  below use both. Each environment keeps its own day for
+  context: its own bills and routed images beside what every environment
+  recorded, and the account's spend set against that sum, never against one
+  environment's alone (staging and production both record every send they
+  make, on one shared account). The route's account is shared with every
+  environment on the database and with alternate-route jobs that write no
+  ledger, so the one comparison that can find unrecorded spend is made once
+  per account (`ee/billing/video-route-account.ts`): the account's spend for
+  each UTC day against everything every environment recorded, sends still to
+  be billed at their estimate and routed images at their quote, and those
+  jobs' recorded cost by the day they completed. A route may report an image's cost as its listed price rather
+  than an amount it was billed, so this pass is also where a change in what
+  the route takes for an image shows. Past
   the policy's `spendDriftAlertPercent` (never less than the midnight
   allowance), spend above everything recorded (less the policy's known other
   spend on the account, `accountOtherSpendUsdPerDay`, default 0) is alerted
@@ -398,6 +430,65 @@ choices through `tk.adminVideoRoute` (`ee/billing/video-route-admin-model.ts`),
 with the rules of Admin → Video route: a platform admin only, audited as them;
 routable models only; routing added only over a schema proven whole; an
 environment's first save keeping what the route takes today.
+
+## Watched default runs
+
+A platform answer (`platformRoute`, or `platformRouteImage` for an image) may
+also keep the run on the default provider and ask to hear how it ends:
+`{ default: true, watch: { key } }` (`PluginPlatformRouteWatchAnswer`, declared
+by the host as `tk.capabilities.platformRunReports`). The run is exactly the
+run a null answer leaves: the same hold, send, charge, failure and refund.
+Nothing is routed, retried elsewhere or repriced because of it. An older host
+reads the answer as null.
+
+What the host does with it (`backend/src/lib/platform-run-watch.ts`):
+
+- **A record on the job.** Admission keeps `input_data.__platformRunWatch`
+  (which answer watched it, the model, the service's opaque `key`, the
+  environment that admitted the job, the payer's opaque tag, the hold's base),
+  signed for that job like a route decision and written under the same
+  compare-and-set (a job that started or was decided meanwhile gets none, and
+  the write itself never lands over a decision). A `__` key, so no job read ever
+  returns it; a copy onto another job does not verify. A key that is empty or
+  longer than 200 characters reads as a null answer.
+- **A failure report.** `platformRunFailed(report)` is called when a watched
+  job's run on the default provider fails for a reason of the provider's own,
+  with `{ jobId, kind, model, key, env, payer?, stage, at }` and nothing of
+  the error or the request. `stage` is `start` (refused before a task
+  existed), `run` (the task ended failed) or `timeout` (the task was still
+  running when the host gave up on it). `payer` is an opaque tag of who paid
+  (an HMAC of the payer's id under the host's secret, cut to 22 characters):
+  the same payer always has the same tag, the id cannot be read back from it,
+  and a service can use it to cap how many failures one payer counts for,
+  since a failure the provider gave no reason for may still be the request's.
+- **Who delivered.** The settled reports carry `deliveredBy`. A watched run
+  the default provider delivered is reported with `deliveredBy: "default"`
+  and `watchKey`; a video job a route was chosen for at the platform's price
+  that the route never delivered says `"default"` too.
+
+**Which failures are the provider's.** One function classifies a failure
+(`backend/src/lib/run-failure-class.ts`): content, request, payer (credits, a
+policy, a wait of ours for a slot), stopped, after delivery, provider, still
+in the provider (a task that may still be running), or unknown. The provider
+client sets the class where it builds the error, from the provider's status
+and words. Only `provider` is reported; an unclassified error never is.
+
+**Where it is reported.** After the failure write that flipped the row and
+after its refund, from the three places that fail a default-provider run: the
+worker's final failure, the recovery of a saved task the provider ended
+failed, and the give-up of a saved task that never finished. Only the write
+that flipped the row reports, so a job is reported once; only the environment
+that admitted it reports it (staging and production share one database and
+the recovery scans every row). The report waits at most a few seconds for
+all of its work, its own reads of the job included, and sends nothing after
+that; an
+error of the service is logged and dropped: it never delays, changes or
+prevents the failure, its message or its refund. A guard
+(`lib/__tests__/platform-run-report-sites.test.ts`) holds every file that
+fails jobs to calling the report point or naming why it never fails a
+default-provider run.
+
+With no route service that listens, nothing is read or written.
 
 ## Choices a route cannot serve
 

@@ -146,6 +146,7 @@ import {
   resolveUpscaleFactor,
   resolveNormalizedImageGen,
   imageFormatInputOf,
+  sunoMashupCreditId,
 } from "@nodaro/shared/credits"
 import {
   TELEGRAM_ACCOUNT_SEND_NODE_TYPE,
@@ -219,6 +220,11 @@ import {
   retiredLipSyncProviderMessage,
   lipSyncResolutionRefusal,
   editVideoProProviderRefusal,
+  SUNO_MASHUP_LYRICS_MAX,
+  sunoMashupVocalsOf,
+  sunoMashupVocalsRefusal,
+  sunoMashupLinesPerTurnOf,
+  sunoMashupLinesPerTurnRefusal,
 } from "@nodaro/shared/models"
 import {
   isRenderNodeType,
@@ -664,7 +670,7 @@ export const REQUIRED_MEDIA_INPUTS: Readonly<Record<string, RequiredMediaInput |
   "dubbing": { anyOf: ["sourceUrl", "videoUrl", "audioUrl"], kind: "audio", noun: "an audio or video input (or a source link)" },
   "mix-audio": { anyOf: ["audioUrlsWithSourceIds", "audioUrls"], kind: "audio", noun: "at least one audio track" },
   "combine-audio": { anyOf: ["audioUrlsWithSourceIds", "audioUrls"], kind: "audio", noun: "at least one audio track" },
-  "suno-mashup": { anyOf: ["uploadUrlList", "audioUrl", "audioUrl2"], kind: "audio", noun: "at least one audio track" },
+  "suno-mashup": { anyOf: ["uploadUrlList", "audioUrl", "audioUrl2"], kind: "audio", noun: "two audio tracks (Audio 1 and Audio 2)" },
 }, unitRecord(UNIT_NODE_DESCRIPTORS, (u) => unitRequiredMedia(u.execution.requires)))
 
 /** A unit's execution.requires as a row (the validator holds `kind` to video / audio / image). */
@@ -6898,21 +6904,42 @@ function buildPayloadOf(
         usageLogId,
       })
 
-    case "suno-mashup":
-      return simpleResult("suno-mashup", "suno-mashup", {
+    case "suno-mashup": {
+      // The Vocals choice (decided 2026-12-05): both songs' own words or one
+      // song's (the worker reads them), music only, or the node's lyrics (typed, or a
+      // wired text through its `field-lyrics` mapping). A node from before the
+      // choice reads as the songs' own words; its custom mode and excluded
+      // styles are no longer sent (the mashup endpoint has neither).
+      const vocalsRefusal = sunoMashupVocalsRefusal(data.vocals) ?? sunoMashupLinesPerTurnRefusal(data.linesPerTurn)
+      if (vocalsRefusal) throw new Error(vocalsRefusal)
+      // Both songs, before any hold: the worker reads each song's words, and
+      // a run with one song has nothing to blend it with.
+      const mashupSongs = (resolvedInputs.uploadUrlList || [resolvedInputs.audioUrl, resolvedInputs.audioUrl2]).filter(Boolean)
+      if (mashupSongs.length !== 2) {
+        throw new Error("Suno Mashup needs two songs: connect one to Audio 1 and one to Audio 2")
+      }
+      const mashupVocals = sunoMashupVocalsOf(data.vocals)
+      const mashupLyrics = mashupVocals === "lyrics" ? resolveRefs(data.lyrics as string | undefined, refMap)?.trim() : undefined
+      if (mashupVocals === "lyrics" && !mashupLyrics) {
+        throw new Error("Suno Mashup: write the lyrics, or connect a text to the Lyrics input, or choose another Vocals option")
+      }
+      if (mashupLyrics && mashupLyrics.length > SUNO_MASHUP_LYRICS_MAX) {
+        throw new Error(`Suno Mashup: the lyrics must be at most ${SUNO_MASHUP_LYRICS_MAX} characters`)
+      }
+      // Held under its Vocals choice's own price row, as the route holds it.
+      return simpleResult("suno-mashup", sunoMashupCreditId(mashupVocals), {
         jobId,
-        uploadUrlList: resolvedInputs.uploadUrlList || [
-          resolvedInputs.audioUrl,
-          resolvedInputs.audioUrl2,
-        ].filter(Boolean),
+        uploadUrlList: mashupSongs,
         model: data.model,
-        customMode: data.customMode ?? false,
         style: data.style,
         title: data.title,
-        negativeStyle: data.negativeStyle,
         vocalGender: data.vocalGender,
+        vocals: mashupVocals,
+        linesPerTurn: sunoMashupLinesPerTurnOf(data.linesPerTurn),
+        ...(mashupLyrics ? { lyrics: mashupLyrics } : {}),
         usageLogId,
       })
+    }
 
     case "suno-replace-section":
       return simpleResult("suno-replace-section", "suno-replace-section", {

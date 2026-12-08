@@ -58,6 +58,9 @@ vi.mock("../model-select-option", () => ({
 // Four of the panels pull the prompt-snippet pool, which reaches useAuth() →
 // useNavigate() and needs a Router. The pool is irrelevant to the model select.
 vi.mock("@/hooks/queries/use-prompt-snippets-queries", () => ({ useSnippetPool: () => [] }))
+// Song Mashup's Vocals rows each quote their choice's price, a query that needs a
+// QueryClient. The price is irrelevant to the model select.
+vi.mock("@/ee/hooks/use-model-credits", () => ({ useModelCredits: () => null }))
 
 import {
   SunoGenerateConfig,

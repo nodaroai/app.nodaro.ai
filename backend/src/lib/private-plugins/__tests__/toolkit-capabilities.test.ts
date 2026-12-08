@@ -134,12 +134,101 @@ describe("tk.capabilities", () => {
     expect(buildToolkit().capabilities?.alternateImageRoute).toBe(true)
   })
 
-  it("advertises tk.adminPricing, and has its five members where credits exist", () => {
+  it("advertises that a watched platform answer keeps the run on the default provider and reports how it ended", () => {
+    // lib/__tests__/platform-run-watch.test.ts and the admission/settle tests prove the host side.
+    expect(buildToolkit().capabilities?.platformRunReports).toBe(true)
+  })
+
+  it("advertises tk.adminPricing, and has its six members where credits exist", () => {
     // ee/billing/__tests__/admin-pricing.test.ts proves the members; they reach ee/ only through a dynamic import.
     const tk = buildToolkit()
     expect(tk.capabilities?.adminPricing).toBe(true)
-    for (const member of ["get", "set", "markupOf", "setMarkup", "offers"] as const) {
+    for (const member of ["get", "set", "markupOf", "setMarkup", "offers", "sheet"] as const) {
       expect(typeof tk.adminPricing?.[member]).toBe("function")
+    }
+  })
+
+  it("advertises tk.operatorAlerts, and has its record member", () => {
+    // toolkit-operator-alerts.test.ts proves the member: the host's own alert list, deduplicated by key; it reaches ee/ only through a dynamic import.
+    const tk = buildToolkit()
+    expect(tk.capabilities?.operatorAlerts).toBe(true)
+    expect(typeof tk.operatorAlerts?.record).toBe("function")
+  })
+
+  it("advertises tk.providers.defaultFor, and has it", () => {
+    // providers/__tests__/serving-provider.test.ts proves the pick is the router's own; toolkit-provider-defaults.test.ts the member.
+    const tk = buildToolkit()
+    expect(tk.capabilities?.providerDefaults).toBe(true)
+    expect(typeof tk.providers.defaultFor).toBe("function")
+  })
+
+  it("advertises tk.providers.balance, and has it where credits exist", () => {
+    // toolkit-provider-defaults.test.ts proves the member; it reaches ee/ only through a dynamic import.
+    const tk = buildToolkit()
+    expect(tk.capabilities?.providerBalance).toBe(true)
+    expect(typeof tk.providers.balance).toBe("function")
+  })
+
+  it("advertises tk.adminPricing.sheet, and has it where credits exist", () => {
+    // ee/routes/__tests__/admin-price-sheet.test.ts proves it answers what the sheet's route answers.
+    const tk = buildToolkit()
+    expect(tk.capabilities?.adminPriceSheet).toBe(true)
+    expect(typeof tk.adminPricing?.sheet).toBe("function")
+  })
+
+  it("advertises that the price sheet asks a plugin for the words beside its prices", () => {
+    // ee/billing/__tests__/price-sheet-beside.test.ts and ee/routes/__tests__/admin-price-sheet.test.ts prove the asking.
+    expect(buildToolkit().capabilities?.adminPriceSheetBeside).toBe(true)
+  })
+
+  it("advertises the admin site's input cells and sticky tables (the panel renderer ships with this build)", () => {
+    // frontend/src/ee/components/admin/panels/__tests__/panel-input-cells.test.tsx proves the renderer.
+    const caps = buildToolkit().capabilities
+    expect(caps?.panelInputCells).toBe(true)
+    expect(caps?.panelStickyTables).toBe(true)
+  })
+
+  it("advertises the panel layouts the admin site draws (the panel renderer ships with this build)", () => {
+    // frontend/src/ee/components/admin/panels/__tests__/panel-layouts.test.tsx proves the renderer.
+    const caps = buildToolkit().capabilities
+    const flags = [
+      "panelDetailCards",
+      "panelSentences",
+      "panelJumps",
+      "panelChoices",
+      "panelHiddenLabels",
+      "panelFileNames",
+      "panelInnerScreens",
+      "panelHeadings",
+      "panelCellChips",
+      "panelCellAsides",
+      "panelSelectedCells",
+      "panelRowActionStyles",
+      "panelOptionChips",
+      "panelSelectedCards",
+      "panelHiddenCaptions",
+      "panelBoxedCheckboxes",
+      "panelWideFields",
+      "panelLineGroups",
+      "panelTextFlow",
+      "panelLineEnds",
+      "panelWidthHints",
+      "panelLineFiles",
+      "panelChipsWhole",
+      "panelColumnWidths",
+      "panelBoxFrames",
+      "panelCellSubLines",
+      "panelLineLinks",
+      "panelColumns",
+      "panelDialogs",
+      "panelButtonTones",
+      "panelNumberWidths",
+      "panelStripeBoxes",
+      "panelTableFrames",
+      "panelCompactCards",
+    ] as const
+    for (const flag of flags) {
+      expect(caps?.[flag], flag).toBe(true)
     }
   })
 

@@ -3,7 +3,7 @@ import type { WorkflowNode, WorkflowEdge, FieldMappings, ProbedVideoInfo } from 
 import { savedNodeType } from "@/lib/workflow-node"
 import type { SourceNodeInfo } from "./types"
 import { unitCreditIdOf, wiredInputsOf } from "@/lib/unit-price-ids"
-import { DEFAULT_TRANSCRIBE_NODE_PROVIDER, isSeedanceVideoEditProvider, videoToVideoProviderOf, isCatalogExtendProvider, isGrokExtendProvider, canonicalVideoProvider, applyDefaultVideoSelection, MUSIC_CREDIT_ID, dialogueProviderOf, sunoSeparateCreditId, NODARO_VIDEO_UPSCALE_PROVIDER } from "@nodaro/shared/models"
+import { DEFAULT_TRANSCRIBE_NODE_PROVIDER, isSeedanceVideoEditProvider, videoToVideoProviderOf, isCatalogExtendProvider, isGrokExtendProvider, canonicalVideoProvider, applyDefaultVideoSelection, MUSIC_CREDIT_ID, dialogueProviderOf, sunoSeparateCreditId, sunoMashupVocalsOf, NODARO_VIDEO_UPSCALE_PROVIDER } from "@nodaro/shared/models"
 import { videoMaskCreditId, resolveVideoMaskProvider, videoDepthCreditId, resolveVideoDepthProvider } from "@nodaro/shared/media"
 import { defaultImageModelForNode, imageFormatLeversOf, isFlux3Klein, isPricedPerInputImage, imageResolutionFor8K, klingImage4SetCount, maskedEditResolution, priceReadsInputImages, pricedEstimatedImages, resolutionAtAspectRatio, type ImageInputGraph, type SourceImageSize } from "@nodaro/shared/model-catalog"
 import { countImageInputEdges, nodeIsMasked, wiredImageSize } from "@nodaro/shared/workflow"
@@ -16,6 +16,7 @@ import {
   buildVideoAnalysisCreditId,
   buildVideoAuditCreditId,
   sunoCreditType,
+  sunoMashupCreditId,
   speedRampCreditId,
   resolveTopazUpscale,
   contentRecipeCreditId,
@@ -537,7 +538,11 @@ export function getModelIdentifier(
   // the operation, and the node type IS the operation key, so this one call
   // covers every Suno node. Identical to the backend estimator's branch in
   // ee/billing/credits.ts — same function, no second copy to drift.
-  // suno-separate is excluded because its branch below is a different axis.
+  // suno-separate is excluded because its branch below is a different axis,
+  // and Song Mashup because it is priced by its Vocals choice, never its version.
+  if (nodeType === "suno-mashup") {
+    return sunoMashupCreditId(sunoMashupVocalsOf(data.vocals))
+  }
   if (nodeType.startsWith("suno-") && nodeType !== "suno-separate") {
     return sunoCreditType(data.model as string | undefined, nodeType)
   }

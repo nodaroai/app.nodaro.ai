@@ -121,6 +121,8 @@ const ALLOWLIST = new Set([
   "frontend/src/components/editor/config-panels/prompt-helper-dialog.tsx",
   // reference-board mirrors generate-image (image-configs) — same deferred ee/ credit-hook coupling (Phase 3.5/4.5)
   "frontend/src/components/editor/config-panels/reference-board-config.tsx",
+  // Song Mashup's Vocals rows show each choice's own price (useModelCredits) — the same deferred ee/ credit-hook coupling as audio-configs
+  "frontend/src/components/editor/config-panels/suno-mashup-vocals.tsx",
   "frontend/src/components/editor/config-panels/video-configs.tsx",
   "frontend/src/components/editor/config-panels/voice-browser.tsx",
   "frontend/src/components/editor/editor-toolbar.tsx",

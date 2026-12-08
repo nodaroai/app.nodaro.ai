@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify"
 import { WORKSPACE_HEADER_LOWER } from "@nodaro/shared/organizations"
 import { config } from "../config.js"
 import { IMPORT_VIA_HEADER } from "../import-via.js"
+import { MCP_APP_HEADER, MCP_AUTH_KIND_HEADER, MCP_NO_APP } from "../mcp-caller-auth.js"
 import { withJobSubmissionContext } from "../job-submission-context.js"
 import { withoutServerOnlyKeys } from "../server-only-keys.js"
 import type { McpSession } from "./session.js"
@@ -37,7 +38,7 @@ import type { McpSession } from "./session.js"
  *
  * `headers` is spread FIRST on purpose: a caller adds what its route needs
  * and cannot override the ones this function owns (the secret, the user, the
- * workspace, and an object body's JSON content type).
+ * workspace, the session's credential, and an object body's JSON content type).
  */
 export interface McpInjectOptions {
   method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE"
@@ -136,6 +137,11 @@ function inject(fastify: FastifyInstance, session: McpSession, opts: McpInjectOp
       // An agent's request: an import of a link it makes, or a run it starts,
       // is held to the content rights rules of the MCP way in (`lib/import-via.ts`).
       [IMPORT_VIA_HEADER]: "mcp",
+      // The credential the session was opened with, always named (a session that never
+      // learned it names `unknown`), so a route that refuses one cannot be told another.
+      [MCP_AUTH_KIND_HEADER]: session.callerAuthKind ?? "unknown",
+      // The OAuth app the session was opened through, always named the same way (`none` for no app).
+      [MCP_APP_HEADER]: session.callerAppId ?? MCP_NO_APP,
       ...(session.workspaceId ? { [WORKSPACE_HEADER_LOWER]: session.workspaceId } : {}),
       // An object body is always read as JSON, whatever content type a caller passed.
       ...(isObjectBody(opts.payload) ? { "content-type": "application/json" } : {}),

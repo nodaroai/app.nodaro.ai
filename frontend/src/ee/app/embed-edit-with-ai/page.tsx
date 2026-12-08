@@ -11,8 +11,10 @@
  *   give an address for (`useAiPanelHost`), and carries every edit request on
  *   to the editor, which takes commands only from the page that frames it.
  * - closing: the panel's close button asks that page to close it.
+ * - an agent session, only when that page hands over an agent's link or a
+ *   rejoin (`useAgentSession`): its badge shows above the panel.
  */
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useState, type ReactNode } from "react"
 import { Loader2 } from "lucide-react"
 import { NODARO_AI_PANEL_CLOSE, NODARO_AI_PANEL_LAYOUT, aiPanelOffered } from "@nodaro/shared/media"
 import { useAuth } from "@/hooks/use-auth"
@@ -21,6 +23,8 @@ import { hasCredits } from "@/lib/edition"
 import { useT, type MessageKey } from "@/lib/i18n"
 import AiEditPanel from "@/ee/components/freecut-ai/ai-edit-panel"
 import { useAiPanelHost } from "@/ee/components/freecut-ai/frame/use-ai-panel-host"
+import AgentBadge from "@/ee/components/freecut-ai/agent/agent-badge"
+import { useAgentSession } from "@/ee/components/freecut-ai/agent/use-agent-session"
 
 export default function EditWithAiFramePage() {
   const t = useT()
@@ -28,6 +32,8 @@ export default function EditWithAiFramePage() {
   const { awaitingHandoff } = useEmbedSessionHandoff()
   const { user, loading } = useAuth()
   const parent = useCallback(() => window.parent, [])
+  const agent = useAgentSession({ host: host.kind === "ready" && hasCredits() ? host : null, userId: user?.id ?? null })
+  const badge = agent.view.phase === "idle" ? null : <AgentBadge view={agent.view} onDisconnect={agent.disconnect} />
   const hostOrigin = host.kind === "ready" ? host.origin : null
   const close = useCallback(() => {
     if (hostOrigin) window.parent.postMessage({ type: NODARO_AI_PANEL_CLOSE, payload: {} }, hostOrigin)
@@ -52,41 +58,45 @@ export default function EditWithAiFramePage() {
   if (host.kind === "ready" && (ready || shown)) {
     // The host loaded each video under the name it sends, so the run tells them apart by it.
     return (
-      <div className="flex h-dvh w-full bg-[#161616]">
-        <AiEditPanel
-          editorWindow={parent}
-          editorOrigin={host.origin}
-          videos={host.init.videos}
-          openedVideoUrl={host.init.openedVideoUrl}
-          matchByName
-          capabilities={host.init.capabilities}
-          onClose={close}
-          onLayout={layout}
-          project={host.init.project ?? 0}
-          className="w-full"
-          noVideoNote={t("freecutAi.frame.noVideos")}
-        />
+      <div className="flex h-dvh w-full flex-col bg-[#161616]">
+        {badge}
+        <div className="flex min-h-0 w-full flex-1">
+          <AiEditPanel
+            editorWindow={parent}
+            editorOrigin={host.origin}
+            videos={host.init.videos}
+            openedVideoUrl={host.init.openedVideoUrl}
+            matchByName
+            capabilities={host.init.capabilities}
+            onClose={close}
+            onLayout={layout}
+            project={host.init.project ?? 0}
+            className="w-full"
+            noVideoNote={t("freecutAi.frame.noVideos")}
+          />
+        </div>
       </div>
     )
   }
   if (host.kind === "alone") return <FrameNote text={t("freecutAi.frame.openFromEditor")} />
   if (host.kind === "waiting") return <FrameNote text={t("freecutAi.frame.connecting")} busy />
   if (awaitingHandoff || loading) {
-    if (!user) return <FrameNote text={t("freecutAi.frame.signingIn")} busy />
+    if (!user) return <FrameNote text={t("freecutAi.frame.signingIn")} busy top={badge} />
   }
-  if (!user) return <FrameNote text={t("freecutAi.frame.signIn")} link={{ href: "/login", key: "freecutAi.frame.signInLink" }} />
+  if (!user) return <FrameNote text={t("freecutAi.frame.signIn")} link={{ href: "/login", key: "freecutAi.frame.signInLink" }} top={badge} />
   if (!aiPanelOffered(host.init.capabilities)) {
     return host.init.capabilities.length === 0
-      ? <FrameNote text={t("freecutAi.frame.waitingEditor")} busy />
-      : <FrameNote text={t("freecutAi.frame.editorTooOld")} />
+      ? <FrameNote text={t("freecutAi.frame.waitingEditor")} busy top={badge} />
+      : <FrameNote text={t("freecutAi.frame.editorTooOld")} top={badge} />
   }
-  return <FrameNote text={t("freecutAi.frame.connecting")} busy />
+  return <FrameNote text={t("freecutAi.frame.connecting")} busy top={badge} />
 }
 
-function FrameNote({ text, busy = false, link }: { readonly text: string; readonly busy?: boolean; readonly link?: { readonly href: string; readonly key: MessageKey } }) {
+function FrameNote({ text, busy = false, link, top }: { readonly text: string; readonly busy?: boolean; readonly link?: { readonly href: string; readonly key: MessageKey }; readonly top?: ReactNode }) {
   const t = useT()
   return (
-    <div className="flex h-dvh w-full flex-col items-center justify-center gap-3 bg-[#161616] px-6 text-center text-white" role="status">
+    <div className="relative flex h-dvh w-full flex-col items-center justify-center gap-3 bg-[#161616] px-6 text-center text-white" role="status">
+      {top ? <div className="absolute inset-x-0 top-0 text-start">{top}</div> : null}
       {busy ? <Loader2 className="h-5 w-5 animate-spin text-white/50" aria-hidden /> : null}
       <p className="text-sm leading-relaxed text-white/75">{text}</p>
       {link ? (

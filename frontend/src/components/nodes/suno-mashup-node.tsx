@@ -1,14 +1,16 @@
 "use client"
 
 import { useT } from "@/lib/i18n"
-import { memo, useState } from "react"
-import { Position, type NodeProps } from "@xyflow/react"
-import { Combine, Loader2, AlertCircle, Volume2, LayoutGrid, Music, Merge } from "lucide-react"
+import { memo, useEffect, useState } from "react"
+import { Position, useUpdateNodeInternals, type NodeProps } from "@xyflow/react"
+import { Combine, Loader2, AlertCircle, Volume2, LayoutGrid, Music, Merge, Type } from "lucide-react"
+import { sunoMashupVocalsOf } from "@nodaro/shared/models"
+import { sunoMashupCreditId } from "@nodaro/shared/credits"
 import { BaseNode } from "./base-node"
 import { NodeJobProgress } from "./node-job-progress"
 import { NodeQuickStrip } from "./node-quick-strip"
 import { EditableNodeLabel } from "./editable-node-label"
-import { HandleWithPopover, HANDLE_COLORS } from "./handle-with-popover"
+import { HandleWithPopover, HANDLE_COLORS, TEXT_HANDLE_COLOR } from "./handle-with-popover"
 import { isValidSunoMashupConnection } from "@/lib/audio-text-handles"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { computeDeleteResultUpdates } from "@/lib/utils"
@@ -20,18 +22,28 @@ import type { SunoMashupData } from "@/types/nodes"
 
 const ACCEPTS_AUDIO1 = (t: string) => isValidSunoMashupConnection("audio1", t)
 const ACCEPTS_AUDIO2 = (t: string) => isValidSunoMashupConnection("audio2", t)
+const ACCEPTS_LYRICS = (t: string) => isValidSunoMashupConnection("field-lyrics", t)
 
 function SunoMashupNodeComponent({ id, data, selected }: NodeProps) {
   const t = useT()
   const nodeData = data as SunoMashupData
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData)
   useWorkflowStore((s) => s.runSingleNode)
+  // The Lyrics pip shows with "My own lyrics", and stays while a text is wired
+  // to it (a live connection is never hidden). The handles array and the pip
+  // below read the same flag, so the node is sized for what it draws.
+  const lyricsWired = useWorkflowStore((s) => s.edges.some((e) => e.target === id && e.targetHandle === "field-lyrics"))
+  const showLyricsPip = sunoMashupVocalsOf(nodeData.vocals) === "lyrics" || lyricsWired
+  const updateNodeInternals = useUpdateNodeInternals()
+  // React Flow v12 does not see an added or removed handle by itself.
+  useEffect(() => { updateNodeInternals(id) }, [showLyricsPip, id, updateNodeInternals])
   const status = nodeData.executionStatus ?? "idle"
   const results = nodeData.generatedResults ?? []
   const activeIndex = nodeData.activeResultIndex ?? 0
   const activeResult = results[activeIndex]
   const activeUrl = activeResult?.url ?? nodeData.generatedAudioUrl
-  const credits = useModelCredits("suno-mashup", 4)
+  // Priced by its Vocals choice, the row the run is charged.
+  const credits = useModelCredits(sunoMashupCreditId(sunoMashupVocalsOf(nodeData.vocals)))
   const [deleteConfirm, setDeleteConfirm] = useState<number | null>(null)
   const [showThumbnails, setShowThumbnails] = useState(false)
   const [previewOpen, setPreviewOpen] = useState(false)
@@ -86,6 +98,7 @@ function SunoMashupNodeComponent({ id, data, selected }: NodeProps) {
       handles={[
         { id: "audio1", type: "target", position: Position.Left,  customStyle: { top: 'calc(100% - 24px)', left: '-29px' }, external: true },
         { id: "audio2", type: "target", position: Position.Left,  customStyle: { top: 'calc(100% - 56px)', left: '-29px' }, external: true },
+        ...(showLyricsPip ? [{ id: "field-lyrics", type: "target" as const, position: Position.Left, customStyle: { top: 'calc(100% - 88px)', left: '-29px' }, external: true }] : []),
         { id: "audio",  type: "source", position: Position.Right, customStyle: { top: '24px',              right: '-29px' }, external: true },
       ]}
     >
@@ -148,6 +161,9 @@ function SunoMashupNodeComponent({ id, data, selected }: NodeProps) {
     </BaseNode>
     <HandleWithPopover nodeId={id} nodeType="suno-mashup" handleId="audio1" type="target" position={Position.Left}  label={t("node.audio1")} color={HANDLE_COLORS.audio} icon={<Music />} side="left"  top="calc(100% - 24px)" orderMatters accepts={ACCEPTS_AUDIO1} />
     <HandleWithPopover nodeId={id} nodeType="suno-mashup" handleId="audio2" type="target" position={Position.Left}  label={t("node.audio2")} color={HANDLE_COLORS.audio} icon={<Music />} side="left"  top="calc(100% - 56px)" orderMatters accepts={ACCEPTS_AUDIO2} />
+    {showLyricsPip && (
+      <HandleWithPopover nodeId={id} nodeType="suno-mashup" handleId="field-lyrics" type="target" position={Position.Left} label="Lyrics" color={TEXT_HANDLE_COLOR} icon={<Type />} side="left" top="calc(100% - 88px)" accepts={ACCEPTS_LYRICS} />
+    )}
     <HandleWithPopover nodeId={id} nodeType="suno-mashup" handleId="audio"  type="source" position={Position.Right} label="Audio"   color={HANDLE_COLORS.audio} icon={<Merge />} side="right" top="24px" />
     <DeleteConfirmationDialog
       isOpen={deleteConfirm !== null}

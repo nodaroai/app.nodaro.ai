@@ -109,19 +109,32 @@ export async function requirePlatformOperator(
  * route acting for an admin it names (`tk.adminPricing`). True exactly when
  * `requirePlatformOperator` would let that account through: an admin, and on
  * a deployment-payer instance also a configured, unfederated operator.
- * `where` names the act in the refusal's log line. May throw when adminship
- * cannot be read (as the middleware's own admin check does).
+ * `where` names the act in the refusal's log line; `quiet` leaves the line out
+ * for a read that only decides what is shown (see `operatorAccountAllowed`).
+ * May throw when adminship cannot be read (as the middleware's own admin
+ * check does).
  */
-export async function isPlatformOperator(userId: string, where: string): Promise<boolean> {
+export async function isPlatformOperator(
+  userId: string,
+  where: string,
+  options: { readonly quiet?: boolean } = {},
+): Promise<boolean> {
   if (!userId) return false
   if (!(await checkIsAdmin(userId))) return false
-  return !deploymentPayerActive() || operatorAccountAllowed(userId, where)
+  return !deploymentPayerActive() || operatorAccountAllowed(userId, where, options.quiet === true)
 }
 
-/** On a payer instance: whether an admin's account is a configured operator's, unfederated. Fails closed; logs why not. */
-async function operatorAccountAllowed(userId: string, route: string): Promise<boolean> {
+/**
+ * On a payer instance: whether an admin's account is a configured operator's,
+ * unfederated. Fails closed; logs why not, unless `quiet`: a read that only
+ * decides what an admin is SHOWN (`isPlatformOperator(…, { quiet: true })`) is
+ * no attempt on the money surface, and would otherwise fill its audit trail
+ * on every view. The verdict is the same either way.
+ */
+async function operatorAccountAllowed(userId: string, route: string, quiet = false): Promise<boolean> {
   const allowed = platformOperatorEmails()
   if (allowed.size === 0) {
+    if (quiet) return false
     console.error(
       `[platform-operator] ${route}: REFUSED — a deployment payer is active but neither ` +
         "PLATFORM_OPERATOR_EMAILS nor PLATFORM_OWNER_EMAIL is set. Money routes are closed to everyone " +
@@ -135,6 +148,7 @@ async function operatorAccountAllowed(userId: string, route: string): Promise<bo
   // buys nothing worth the risk.
   const { data, error } = await supabase.auth.admin.getUserById(userId)
   if (error || !data?.user) {
+    if (quiet) return false
     console.error(
       `[platform-operator] ${route}: REFUSED — could not read the caller's account (${
         error?.message ?? "no user"
@@ -147,6 +161,7 @@ async function operatorAccountAllowed(userId: string, route: string): Promise<bo
   const federated = Boolean((data.user.app_metadata as Record<string, unknown> | undefined)?.[SSO_APP_METADATA_KEY])
 
   if (!email || !allowed.has(email) || federated) {
+    if (quiet) return false
     // Loud by design: on a payer instance this line IS the audit trail for an
     // attempt to reach the money surface. Names the reason, never the allowlist.
     console.warn(

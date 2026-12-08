@@ -6,6 +6,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { setLlmMeteredSchemaReadyForTesting } from "../llm-metered-schema-gate.js"
+import { memorySupabase } from "../../test/memory-tables.js"
 
 const mocks = vi.hoisted(() => ({
   from: vi.fn(),
@@ -79,10 +80,10 @@ const USER = "00000000-0000-4000-8000-000000000001"
 const JOB = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 
 /**
- * jobs: select().eq().single() for the lookup; update().eq().eq().in().select()
- * for the CAS. `reread` is what the SECOND single() answers — the status
- * re-read that tells a lost race apart from a row that got parked while we were
- * scanning the BullMQ queue.
+ * jobs: select().eq().single() for the lookup; update().eq().eq().in() plus the
+ * stop rule's filters, then select(), for the CAS (`casFlip`). `reread` is what
+ * the SECOND single() answers — the status re-read that tells a lost race apart
+ * from a row that got parked (or sent) while we were scanning the BullMQ queue.
  */
 function jobsTable(
   lookup: Record<string, unknown> | null,
@@ -90,6 +91,8 @@ function jobsTable(
   reread?: Record<string, unknown> | null,
   /** The row's billing ledger, for the D10 evidence read. */
   ledger?: unknown,
+  /** The row as the database holds it when the flip lands (default: the lookup) — a call sent in between. */
+  atFlip?: Record<string, unknown>,
 ) {
   const answer = (row: Record<string, unknown> | null | undefined) =>
     row ? { data: row, error: null } : { data: null, error: { message: "not found" } }
@@ -111,12 +114,47 @@ function jobsTable(
       },
     }),
   })
-  const updateSelect = vi.fn().mockResolvedValue({ data: flipped, error: null })
-  const inFn = vi.fn().mockReturnValue({ select: updateSelect })
-  const eq2 = vi.fn().mockReturnValue({ in: inFn })
-  const eq1 = vi.fn().mockReturnValue({ eq: eq2 })
-  const update = vi.fn().mockReturnValue({ eq: eq1 })
-  return { select, update, _update: update, _in: inFn }
+  const inFn = vi.fn()
+  /** Each flip's chained filters, in order, as [method, args]. */
+  const flips: Array<Array<[string, unknown[]]>> = []
+  const update = vi.fn().mockImplementation((patch: Record<string, unknown>) => casFlip(patch, atFlip ?? lookup, flipped, inFn, flips))
+  return { select, update, _update: update, _in: inFn, _flips: flips }
+}
+
+type ReplayChain = Record<string, (...args: unknown[]) => ReplayChain>
+
+/**
+ * The CAS flip as the database runs it: every filter the cancel chains after
+ * update() — eq, in, and the stop rule's is / or (`withUnsentFilters`) — is
+ * replayed over the row as it stands when the flip lands, so a row whose call
+ * went out (a task, a call kind billed whole, a send mark) is not flipped. A
+ * row that passes answers `flipped` (`[]` stands for a terminal writer that won).
+ */
+function casFlip(
+  patch: Record<string, unknown>,
+  row: Record<string, unknown> | null,
+  flipped: Array<{ id: string }>,
+  inSpy: (...args: unknown[]) => unknown,
+  flips: Array<Array<[string, unknown[]]>>,
+) {
+  const calls: Array<[string, unknown[]]> = []
+  flips.push(calls)
+  const chain: Record<string, unknown> = {}
+  for (const method of ["eq", "in", "is", "or", "not"]) {
+    chain[method] = (...args: unknown[]) => {
+      if (method === "in") inSpy(...args)
+      calls.push([method, args])
+      return chain
+    }
+  }
+  chain.select = async () => {
+    if (!row) return { data: [], error: null }
+    let replay = (memorySupabase({ tables: { jobs: [{ ...row }] } }).from("jobs") as unknown as ReplayChain).update!(patch)
+    for (const [method, args] of calls) replay = replay[method]!(...args)
+    const { data } = await (replay.select!("id") as unknown as PromiseLike<{ data: unknown[] | null }>)
+    return { data: (data ?? []).length > 0 ? flipped : [], error: null }
+  }
+  return chain
 }
 /** usage_logs: select().in().eq() → reserved rows (the refund), and select().eq().eq() (the D10 evidence read). */
 function usageLogsTable(rows: Array<{ id: string; job_id?: string; action?: string }>, opts: { evidenceReadFails?: boolean } = {}) {
@@ -167,9 +205,12 @@ describe("cancelOwnedJob", () => {
     tables(jobsTable(live({ status: "completed" })))
     expect(await cancelOwnedJob(JOB, USER)).toEqual({ kind: "invalid_status", status: "completed" })
   })
-  it("in_flight when the provider task is out and the row is not in recovery", async () => {
-    tables(jobsTable(live({ status: "processing", provider_task_id: "task-1" })))
+  it("in_flight when the provider task is out: it finishes and is charged — not removed, not flipped, not refunded", async () => {
+    const jobs = jobsTable(live({ status: "processing", provider_task_id: "task-1" }))
+    tables(jobs, usageLogsTable([{ id: "log-1" }]))
     expect(await cancelOwnedJob(JOB, USER)).toEqual({ kind: "in_flight" })
+    expect(mocks.tryRemoveFromQueue).not.toHaveBeenCalled()
+    expect(jobs._update).not.toHaveBeenCalled()
     expect(mocks.refundCredits).not.toHaveBeenCalled()
   })
   it("a podcast pack is never cancelled: it holds the price of the tools it started", async () => {
@@ -177,18 +218,22 @@ describe("cancelOwnedJob", () => {
     expect(await cancelOwnedJob(JOB, USER)).toEqual({ kind: "in_flight" })
     expect(mocks.refundCredits).not.toHaveBeenCalled()
   })
-  it("cancels a running background scrape despite its saved provider run (it was cancellable in its route)", async () => {
+  it("a running background scrape whose provider run is saved is in_flight: its run went out, so it finishes and is charged (the stop rule)", async () => {
     for (const type of ["web-scrape", "site-capture", "meta-ads-scrape", "instagram-scrape"]) {
       vi.clearAllMocks()
-      tables(jobsTable(live({ status: "processing", provider_task_id: "run-1", input_data: { type } })), usageLogsTable([{ id: "log-1" }]))
-      expect(await cancelOwnedJob(JOB, USER), type).toEqual({ kind: "cancelled", analysisJobId: null })
-      expect(mocks.refundCredits, type).toHaveBeenCalledWith("log-1")
+      const jobs = jobsTable(live({ status: "processing", provider_task_id: "run-1", input_data: { type } }))
+      tables(jobs, usageLogsTable([{ id: "log-1" }]))
+      expect(await cancelOwnedJob(JOB, USER), type).toEqual({ kind: "in_flight" })
+      expect(jobs._update, type).not.toHaveBeenCalled()
+      expect(mocks.refundCredits, type).not.toHaveBeenCalled()
     }
   })
-  it("cancels an in-recovery row despite provider_task_id (audit D2)", async () => {
-    tables(jobsTable(live({ status: "processing", provider_task_id: "task-1", reconcile_attempts: 2 })), usageLogsTable([{ id: "log-1" }]))
-    expect(await cancelOwnedJob(JOB, USER)).toEqual({ kind: "cancelled", analysisJobId: null })
-    expect(mocks.refundCredits).toHaveBeenCalledWith("log-1")
+  it("an in-recovery row with a provider task is in_flight: its model already delivered, so it is charged, never refunded", async () => {
+    const jobs = jobsTable(live({ status: "processing", provider_task_id: "task-1", reconcile_attempts: 2 }))
+    tables(jobs, usageLogsTable([{ id: "log-1" }]))
+    expect(await cancelOwnedJob(JOB, USER)).toEqual({ kind: "in_flight" })
+    expect(jobs._update).not.toHaveBeenCalled()
+    expect(mocks.refundCredits).not.toHaveBeenCalled()
   })
   it("removes from the queue, CAS-flips, refunds every reserved log, and reports the analysis child", async () => {
     const child = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
@@ -269,6 +314,88 @@ describe("cancelOwnedJob", () => {
     tables(jobsTable(live(), []), usageLogsTable([{ id: "log-1" }]))
     expect(await cancelOwnedJob(JOB, USER)).toEqual({ kind: "lost_race" })
     expect(mocks.refundCredits).not.toHaveBeenCalled()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// The stop rule (lib/stop-rule.ts, decided 2026-12-05): a job whose paid call
+// already went out — a provider task, a video's send mark, a synchronous call
+// billed whole — is never cancelled and refunded. It finishes, lands in the
+// library and is charged. A call that goes out between the cancel's read and
+// its flip is caught by the flip's own filters (`withUnsentFilters`).
+// ---------------------------------------------------------------------------
+describe("cancelOwnedJob — the stop rule: a job whose paid call went out is never refunded", () => {
+  const T0 = "2026-12-05T10:00:00Z"
+
+  it("a synchronous call billed whole that has started is in_flight: not removed, not flipped, not refunded", async () => {
+    for (const kind of ["elevenlabs-sync", "kie-suno-voice-create", "plugin-voice-call"]) {
+      vi.clearAllMocks()
+      const jobs = jobsTable(live({ status: "processing", provider_kind: kind, provider_call_started_at: T0 }))
+      tables(jobs, usageLogsTable([{ id: "log-1" }]))
+      expect(await cancelOwnedJob(JOB, USER), kind).toEqual({ kind: "in_flight" })
+      expect(mocks.tryRemoveFromQueue, kind).not.toHaveBeenCalled()
+      expect(jobs._update, kind).not.toHaveBeenCalled()
+      expect(mocks.refundCredits, kind).not.toHaveBeenCalled()
+    }
+  })
+
+  it("a video whose send is marked is in_flight before any task id exists", async () => {
+    const jobs = jobsTable(live({ status: "processing", job_type: "image-to-video", video_send_started_at: T0 }))
+    tables(jobs, usageLogsTable([{ id: "log-1" }]))
+    expect(await cancelOwnedJob(JOB, USER)).toEqual({ kind: "in_flight" })
+    expect(jobs._update).not.toHaveBeenCalled()
+    expect(mocks.refundCredits).not.toHaveBeenCalled()
+  })
+
+  it("the worker's pickup beat (pre-task) is not a call: the job is cancelled and refunded", async () => {
+    tables(jobsTable(live({ status: "processing", provider_kind: "pre-task", provider_call_started_at: T0 })), usageLogsTable([{ id: "log-1" }]))
+    expect(await cancelOwnedJob(JOB, USER)).toEqual({ kind: "cancelled", analysisJobId: null })
+    expect(mocks.refundCredits).toHaveBeenCalledWith("log-1")
+  })
+
+  it("a measured LLM call (anthropic-sync, copilot-turn) is not held by the stop rule: D10 decides — a tier hold is cancelled and refunded as before", async () => {
+    for (const kind of ["anthropic-sync", "copilot-turn"]) {
+      vi.clearAllMocks()
+      tables(jobsTable(live({ status: "processing", provider_kind: kind, provider_call_started_at: T0 })), usageLogsTable([{ id: "tier-log", job_id: JOB, action: "generate-script:economy" }]))
+      expect(await cancelOwnedJob(JOB, USER), kind).toEqual({ kind: "cancelled", analysisJobId: null })
+      expect(mocks.refundCredits, kind).toHaveBeenCalledWith("tier-log")
+    }
+  })
+
+  it("a call that went out between the read and the flip is not flipped: in_flight, nothing refunded, nothing withdrawn", async () => {
+    const read = live({ status: "processing" })
+    for (const sent of [
+      { ...read, provider_task_id: "task-late" },
+      { ...read, provider_kind: "elevenlabs-sync", provider_call_started_at: T0 },
+      { ...read, video_send_started_at: T0 },
+    ]) {
+      vi.clearAllMocks()
+      const jobs = jobsTable(read, [{ id: JOB }], sent, undefined, sent)
+      tables(jobs, usageLogsTable([{ id: "log-1" }]))
+      expect(await cancelOwnedJob(JOB, USER)).toEqual({ kind: "in_flight" })
+      expect(jobs._update).toHaveBeenCalledTimes(1)
+      expect(mocks.refundCredits).not.toHaveBeenCalled()
+      expect(lanes.withdrawFromLane).not.toHaveBeenCalled()
+      expect(side.settle).not.toHaveBeenCalled()
+    }
+  })
+
+  it("the flip carries the rule's filters, and names the send marker only where the database has the column", async () => {
+    const withColumn = jobsTable(live())
+    tables(withColumn)
+    expect(await cancelOwnedJob(JOB, USER)).toEqual({ kind: "cancelled", analysisJobId: null })
+    expect(withColumn._flips[0]).toContainEqual(["is", ["provider_task_id", null]])
+    expect(withColumn._flips[0]).toContainEqual(["or", ["provider_call_started_at.is.null,provider_kind.is.null,provider_kind.in.(pre-task,anthropic-sync,copilot-turn)"]])
+    expect(withColumn._flips[0]).toContainEqual(["is", ["video_send_started_at", null]])
+
+    const without = jobsTable(live())
+    without.select.mockReturnValueOnce({
+      eq: vi.fn().mockReturnValue({ single: async () => ({ data: null, error: { code: "42703", message: "column jobs.video_send_started_at does not exist" } }) }),
+    })
+    tables(without)
+    expect(await cancelOwnedJob(JOB, USER)).toEqual({ kind: "cancelled", analysisJobId: null })
+    expect(without._flips[0]).toContainEqual(["is", ["provider_task_id", null]])
+    expect(without._flips[0]).not.toContainEqual(["is", ["video_send_started_at", null]])
   })
 })
 
@@ -360,6 +487,14 @@ describe("cancelOwnedJob — a job parked between the read and the flip", () => 
     expect(await cancelOwnedJob(JOB, USER)).toEqual({ kind: "cancelled", analysisJobId: null })
     expect(mocks.withdrawHeldJob).toHaveBeenCalledWith(JOB)
     // The withdrawal owns the refund (plus the object deletion and the audit row).
+    expect(mocks.refundCredits).not.toHaveBeenCalled()
+  })
+
+  it("a row parked in between carries its provider task (the provider delivered): still the withdrawal, never in_flight", async () => {
+    const parked = { status: "pending_review", provider_task_id: "task-out-at-the-provider" }
+    tables(jobsTable(live({ status: "processing" }), [{ id: JOB }], parked, undefined, live(parked)), usageLogsTable([{ id: "log-1" }]))
+    expect(await cancelOwnedJob(JOB, USER)).toEqual({ kind: "cancelled", analysisJobId: null })
+    expect(mocks.withdrawHeldJob).toHaveBeenCalledWith(JOB)
     expect(mocks.refundCredits).not.toHaveBeenCalled()
   })
 

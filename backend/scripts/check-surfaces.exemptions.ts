@@ -296,6 +296,13 @@ export const SURFACE_EXEMPTIONS: readonly SurfaceExemption[] = [
     atom: "GET /v1/billing/plans",
     reason: "public pricing-page data for people choosing a plan, served by REST and the SDK; no agent task needs it",
   },
+  // The pricing block's own data: what a pricing page draws, for people choosing a plan.
+  ...(["mcp", "cli"] as const).map((surface) => ({
+    feature: "billing",
+    surface,
+    atom: "GET /v1/billing/pricing-page",
+    reason: "the pricing block's own data (what each plan and pack makes of the models it lists), drawn by a pricing page through REST and the SDK; no agent or script task needs the block's shape, and plans and model prices have their own commands and tools",
+  })),
   {
     feature: "billing",
     surface: "mcp",

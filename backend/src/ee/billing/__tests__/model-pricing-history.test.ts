@@ -27,7 +27,7 @@ vi.mock("@/lib/supabase.js", () => {
   return { supabase: { from: vi.fn(from) } }
 })
 
-const { readModelPricingChanges, readModelPricingChange, revertPlanOf } = await import("../model-pricing-history.js")
+const { priceRevertPlanOf, readModelPricingChanges, readModelPricingChange, revertPlanOf } = await import("../model-pricing-history.js")
 
 const ACTOR = "00000000-0000-4000-8000-0000000000a1"
 const change = (over: Partial<ModelPricingChange>): ModelPricingChange => ({
@@ -115,6 +115,50 @@ describe("revertPlanOf", () => {
   it("a change that created the row: the row is deleted", () => {
     const { write } = writeOf(revertPlanOf(change({ change_kind: "created", old_credit_cost: null, old_is_enabled: null, old_admin_locked: null, source: "system" }), null, null))
     expect(write).toEqual({ op: "delete", target: { identifier: "model:5s:720p" }, actorUserId: null, source: "revert", reason: null, reverts: "00000000-0000-4000-8000-0000000000c1" })
+  })
+})
+
+describe("priceRevertPlanOf: an undo of the price alone", () => {
+  const writeOf = (plan: ReturnType<typeof priceRevertPlanOf>) => {
+    if (plan.kind !== "write") throw new Error("expected a write")
+    return plan
+  }
+
+  it("puts only the price back to what it was before the change, and only while the price is still the one the admin saw", () => {
+    // The change also switched the model on and lifted a plan limit: an undo of the price leaves both.
+    const old = change({ old_is_enabled: false, new_is_enabled: true, old_tier_restriction: "pro", new_tier_restriction: null, old_admin_locked: true, new_admin_locked: false })
+    expect(writeOf(priceRevertPlanOf(old, 300, ACTOR, "back")).write).toEqual({
+      op: "update",
+      target: { identifier: "model:5s:720p" },
+      fields: { credit_cost: 100 },
+      // Not the 120 the change left: the price moved again since, and the admin saw 300.
+      expected: { credit_cost: 300 },
+      lockOnPriceChange: true,
+      actorUserId: ACTOR,
+      source: "revert",
+      reason: "back",
+      reverts: "00000000-0000-4000-8000-0000000000c1",
+    })
+  })
+
+  it("a change that moved no price has nothing to undo: a switch, a lock, a row created or deleted", () => {
+    for (const still of [
+      change({ old_credit_cost: 100, new_credit_cost: 100, old_is_enabled: true, new_is_enabled: false }),
+      change({ old_credit_cost: 100, new_credit_cost: 100, old_admin_locked: true, new_admin_locked: false, source: "unlock" }),
+      change({ change_kind: "created", old_credit_cost: null, old_is_enabled: null, old_admin_locked: null }),
+      change({ change_kind: "deleted", new_credit_cost: null, new_is_enabled: null, new_admin_locked: null }),
+    ]) {
+      expect(priceRevertPlanOf(still, 300, ACTOR, null)).toEqual({ kind: "nothing" })
+    }
+  })
+
+  it("the price the admin saw is already the one before the change: nothing is written", () => {
+    expect(priceRevertPlanOf(change({}), 100, ACTOR, null)).toEqual({ kind: "nothing", why: "at-price" })
+  })
+
+  it("a row deleted since is created again as it was before the change, as any undo of it would", () => {
+    const { ifGone } = writeOf(priceRevertPlanOf(change({ old_is_enabled: false, new_is_enabled: true, old_tier_restriction: "pro", new_tier_restriction: null }), 300, ACTOR, null))
+    expect(ifGone).toMatchObject({ op: "insert", fields: { credit_cost: 100, is_enabled: false, tier_restriction: "pro", category: "video" }, source: "revert", lockOnPriceChange: true })
   })
 })
 

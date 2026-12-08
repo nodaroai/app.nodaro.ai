@@ -1456,6 +1456,8 @@ function routeAudioOutput(
   output: string,
   targetType: string,
   sourceNodeId: string,
+  /** The pip the wire enters (Song Mashup: which song it is). */
+  targetHandle?: string | null,
 ): void {
   if (targetType === "mix-audio" || targetType === "combine-audio" || targetType === "assemble-narrated-video") {
     inputs.audioUrls = [...(inputs.audioUrls ?? []), output]
@@ -1466,8 +1468,12 @@ function routeAudioOutput(
       { url: output, sourceNodeId },
     ]
   } else if (targetType === "suno-mashup") {
-    // suno-mashup needs 2 audio URLs — first goes to audioUrl, second to audioUrl2
-    if (!inputs.audioUrl) {
+    // Song 1 is the Audio 1 pip and song 2 the Audio 2 pip, whatever order the
+    // wires were made in: the Vocals choice "Song 1's words" names the pip. A
+    // wire on neither (an older graph) fills the first free song, as before.
+    if (targetHandle === "audio2") {
+      inputs.audioUrl2 = output
+    } else if (targetHandle === "audio1" || !inputs.audioUrl) {
       inputs.audioUrl = output
     } else {
       inputs.audioUrl2 = output
@@ -1923,7 +1929,7 @@ function routeOutput(
     } else if (lane === "video") {
       routeVideoOutput(inputs, output, targetType, src.id, lengthOf(output))
     } else if (lane === "audio") {
-      routeAudioOutput(inputs, output, targetType, src.id)
+      routeAudioOutput(inputs, output, targetType, src.id, edge.targetHandle)
     } else {
       inputs.prompt = output
     }
@@ -2275,8 +2281,11 @@ function routeOutput(
     inputs.endFrameUrl = output
     return
   }
-  if (edge.targetHandle === "audio") {
-    routeAudioOutput(inputs, output, targetType, src.id)
+  // Song Mashup's two song pips are audio pips too: by the pip, whatever the
+  // source, or a source with no branch of its own here (Split into Chunks)
+  // hands its audio part to neither song. Mirrors the editor resolver.
+  if (edge.targetHandle === "audio" || (targetType === "suno-mashup" && (edge.targetHandle === "audio1" || edge.targetHandle === "audio2"))) {
+    routeAudioOutput(inputs, output, targetType, src.id, edge.targetHandle)
     return
   }
   // cinematic-avatar reference handles — one upstream producer per handle.
@@ -2369,7 +2378,7 @@ function routeOutput(
     }
     if (out?.imageUrl) inputs.imageUrl = out.imageUrl
     if (out?.videoUrl) routeVideoOutput(inputs, out.videoUrl, targetType, src.id, lengthOf(out.videoUrl))
-    if (out?.audioUrl) routeAudioOutput(inputs, out.audioUrl, targetType, src.id)
+    if (out?.audioUrl) routeAudioOutput(inputs, out.audioUrl, targetType, src.id, edge.targetHandle)
     // Text goes to prompt/caption context — never into an image-ref array.
     if (out?.text) {
       if (SOCIAL_POST_NODE_TYPES.has(targetType)) inputs.caption = out.text
@@ -2477,7 +2486,7 @@ function routeOutput(
       return
     }
     if (colType === "audio-url") {
-      routeAudioOutput(inputs, output, targetType, src.id)
+      routeAudioOutput(inputs, output, targetType, src.id, edge.targetHandle)
       return
     }
     // text column falls through to the list text-routing / prompt fallback below
@@ -2534,7 +2543,7 @@ function routeOutput(
           return
         }
         if (first.type === "audio") {
-          routeAudioOutput(inputs, output, targetType, src.id)
+          routeAudioOutput(inputs, output, targetType, src.id, edge.targetHandle)
           return
         }
       }
@@ -2616,7 +2625,7 @@ function routeOutput(
     } else if (VIDEO_URL_RE.test(output)) {
       routeVideoOutput(inputs, output, targetType, src.id, lengthOf(output))
     } else if (AUDIO_URL_RE.test(output)) {
-      routeAudioOutput(inputs, output, targetType, src.id)
+      routeAudioOutput(inputs, output, targetType, src.id, edge.targetHandle)
     } else {
       inputs.prompt = output
     }
@@ -2759,13 +2768,13 @@ function routeOutput(
 
   // --- Reference audio ---
   if (srcType === "reference-audio") {
-    routeAudioOutput(inputs, output, targetType, src.id)
+    routeAudioOutput(inputs, output, targetType, src.id, edge.targetHandle)
     return
   }
 
   // --- Upload audio ---
   if (srcType === "upload-audio") {
-    routeAudioOutput(inputs, output, targetType, src.id)
+    routeAudioOutput(inputs, output, targetType, src.id, edge.targetHandle)
     return
   }
 
@@ -2797,7 +2806,7 @@ function routeOutput(
       // silently dropped the clip from combine-videos (only the final input survived).
       routeVideoOutput(inputs, output, targetType, src.id, lengthOf(output))
     } else {
-      routeAudioOutput(inputs, output, targetType, src.id)
+      routeAudioOutput(inputs, output, targetType, src.id, edge.targetHandle)
     }
     return
   }
@@ -2810,7 +2819,7 @@ function routeOutput(
     if (producedVideoIn(src, nodeStates)) {
       routeVideoOutput(inputs, output, targetType, src.id, lengthOf(output))
     } else {
-      routeAudioOutput(inputs, output, targetType, src.id)
+      routeAudioOutput(inputs, output, targetType, src.id, edge.targetHandle)
     }
     return
   }
@@ -2820,7 +2829,7 @@ function routeOutput(
   // through to the prompt fallback and the track was silently dropped. Other
   // targets keep their routing. Mirrors the editor resolver. ---
   if (srcType === "split-media" && targetType === "mix-audio") {
-    routeAudioOutput(inputs, output, targetType, src.id)
+    routeAudioOutput(inputs, output, targetType, src.id, edge.targetHandle)
     return
   }
 
@@ -2835,7 +2844,7 @@ function routeOutput(
       if (targetType === "mix-audio") routeVideoOutput(inputs, output, targetType, src.id, lengthOf(output))
       else inputs.videoUrl = output
     } else {
-      routeAudioOutput(inputs, output, targetType, src.id)
+      routeAudioOutput(inputs, output, targetType, src.id, edge.targetHandle)
     }
     return
   }
@@ -2851,7 +2860,7 @@ function routeOutput(
       if (targetType === "mix-audio") routeVideoOutput(inputs, output, targetType, src.id, lengthOf(output))
       else inputs.videoUrl = output
     } else {
-      routeAudioOutput(inputs, output, targetType, src.id)
+      routeAudioOutput(inputs, output, targetType, src.id, edge.targetHandle)
     }
     return
   }
@@ -2868,7 +2877,7 @@ function routeOutput(
       if (targetType === "mix-audio") routeVideoOutput(inputs, output, targetType, src.id, lengthOf(output))
       else inputs.videoUrl = output
     } else {
-      routeAudioOutput(inputs, output, targetType, src.id)
+      routeAudioOutput(inputs, output, targetType, src.id, edge.targetHandle)
     }
     return
   }
@@ -2888,7 +2897,7 @@ function routeOutput(
     if (producedVideo) {
       routeVideoOutput(inputs, output, targetType, src.id, lengthOf(output))
     } else {
-      routeAudioOutput(inputs, output, targetType, src.id)
+      routeAudioOutput(inputs, output, targetType, src.id, edge.targetHandle)
     }
     return
   }
@@ -2898,13 +2907,13 @@ function routeOutput(
   // the plan; `text`, Chapters' show notes) took the text branch above. ---
   if (isUseCaseNodeType(srcType) && !usecaseDataPip) {
     if (producedVideoIn(src, nodeStates)) routeVideoOutput(inputs, output, targetType, src.id, lengthOf(output))
-    else routeAudioOutput(inputs, output, targetType, src.id)
+    else routeAudioOutput(inputs, output, targetType, src.id, edge.targetHandle)
     return
   }
 
   // --- Audio output nodes ---
   if (AUDIO_OUTPUT_NODE_TYPES.has(srcType)) {
-    routeAudioOutput(inputs, output, targetType, src.id)
+    routeAudioOutput(inputs, output, targetType, src.id, edge.targetHandle)
 
     // Suno track/task ID passthrough. A run in THIS execution has no
     // selection yet — its output is the source of truth. A skipped/frozen
@@ -3046,7 +3055,7 @@ function routeOutput(
     } else if (mediaType === "video") {
       routeVideoOutput(inputs, output, targetType, src.id, lengthOf(output))
     } else if (mediaType === "audio") {
-      routeAudioOutput(inputs, output, targetType, src.id)
+      routeAudioOutput(inputs, output, targetType, src.id, edge.targetHandle)
     } else {
       inputs.prompt = output
     }
@@ -3093,7 +3102,7 @@ function routeOutput(
     } else if (isImageSourceType(srcType) && srcType !== "extract-frame") {
       inputs.imageUrl = output
     } else if (AUDIO_OUTPUT_NODE_TYPES.has(srcType) || srcType === "upload-audio" || srcType === "reference-audio") {
-      routeAudioOutput(inputs, output, targetType, src.id)
+      routeAudioOutput(inputs, output, targetType, src.id, edge.targetHandle)
     } else {
       inputs.caption = output
     }

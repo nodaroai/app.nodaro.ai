@@ -26,7 +26,7 @@ export const seedanceRefEstimateBody = z.object({
   seed: z.number().int().optional(),
   generateAudio: z.boolean().optional(),
   unsupportedSettings: z.boolean().optional(),
-  /** A model whose price follows its reference clips (Seedance 2, Kling 4.0, Kling 4.0 Flash, Gemini Omni Flash 1.2), or MAGI-2 (a routable model priced per second of output, its clips adding nothing). */
+  /** A model whose price follows its reference clips (Seedance 2, Kling 4.0, Kling 4.0 Flash, Gemini Omni Flash 1.2, Wan 3.0, Wan 3.0 Prime), or MAGI-2 (a routable model priced per second of output, its clips adding nothing). */
   provider: z.string().min(1).max(64),
   /** The run's resolution; omitted = the model's default, as the run sends it. */
   resolution: z.string().min(1).max(16).optional(),
@@ -98,7 +98,7 @@ export function registerSeedanceRefEstimate(app: FastifyInstance): void {
   openApiRegistry.registerPath({
     method: "post", path: ROUTE,
     description:
-      "Credits for a video generation with reference video(s) whose price follows its clips (the Seedance 2 family and Kling 4.0; " +
+      "Credits for a video generation with reference video(s) whose price follows its clips (the Seedance 2 family, Kling 4.0 and Wan 3.0 / Prime; " +
       "and MAGI-2, priced per second of output video on either route: its reference videos do not change the price), without creating a job. " +
       "The reference clips are probed and priced exactly as the run's reservation prices them (input + output seconds). " +
       "Clips not produced yet (unknownReferenceVideos) are quoted at the provider's worst case (exact: false; min = the least the run can reserve, whatever their length). Both are reservations: a run whose length the model decides is charged what it makes, which can be below min.",
@@ -141,7 +141,7 @@ export function registerSeedanceRefEstimate(app: FastifyInstance): void {
     // quote when routed, else its plain row — per second of output either way.
     const clipsFreeOnDefault = !billsReferenceVideoSeconds(provider)
     if (clipsFreeOnDefault && !isRoutableVideoModel(provider)) {
-      return reply.status(400).send({ error: { code: "validation_error", message: `"${provider}" is not a model this estimate prices (Seedance 2, Kling 4.0, Kling 4.0 Flash, Gemini Omni Flash 1.2, MAGI-2).` } })
+      return reply.status(400).send({ error: { code: "validation_error", message: `"${provider}" is not a model this estimate prices (Seedance 2, Kling 4.0, Kling 4.0 Flash, Gemini Omni Flash 1.2, Wan 3.0, Wan 3.0 Prime, MAGI-2).` } })
     }
     const soundtrack = parsed.data.soundtrackAudioUrl !== undefined || parsed.data.unknownSoundtrack === true
     if (referenceVideoUrls.length + unknownClips === 0 && !soundtrack) {
@@ -150,7 +150,7 @@ export function registerSeedanceRefEstimate(app: FastifyInstance): void {
 
     try {
       // The run's own gate: the same probe, the same refusal.
-      const check = await probeAndCheckRefVideoDurations({ provider, referenceVideoUrls })
+      const check = await probeAndCheckRefVideoDurations({ provider, referenceVideoUrls, outputDurationSec: pricedOutputDurationSec(provider, duration) })
       if (!check.ok) {
         return reply.status(400).send({ error: { code: check.code ?? "video_too_long", message: check.message } })
       }

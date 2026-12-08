@@ -342,6 +342,8 @@ export interface Column {
   readonly label: string
   readonly end?: boolean
   readonly hint?: string
+  /** The heading is for a screen reader alone: it names the column's cells, and shows no words (a column of buttons that say what they do). */
+  readonly hidden?: boolean
 }
 
 /** What the columns say, in words: what is under the pointer is out of reach of a touch or a keyboard. */
@@ -374,7 +376,7 @@ export function Table({ head, children, label }: { readonly head: readonly Colum
             <tr>
               {head.map((h) => (
                 <th key={h.key} scope="col" title={h.hint} className={`px-3 py-2 align-bottom font-medium ${h.end ? "text-end" : "text-start"}`}>
-                  {h.label}
+                  {h.hidden ? <span className="sr-only">{h.label}</span> : h.label}
                 </th>
               ))}
             </tr>

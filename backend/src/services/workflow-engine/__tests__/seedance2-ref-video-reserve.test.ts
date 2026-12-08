@@ -121,6 +121,8 @@ vi.mock("@/lib/app-settings.js", () => ({ getAppSettings: mockGetAppSettings }))
 vi.mock("@/ee/billing/seedance2-ref-video-credits.js", () => ({
   seedance2RefVideoBaseCreditsFromUrls: mockSeedance2FromUrls,
   seedance2RefVideoBaseCreditsFromDurations: mockSeedance2FromDurations,
+  // The stored-rows pass hands the pricer a row reader; this harness's pricer ignores it.
+  pricedWithStoredRows: async <T,>(price: (rowBase: (id: string) => number | undefined) => T) => price(() => undefined),
 }))
 
 vi.mock("@/ee/billing/minimax-h3-credits.js", () => ({
@@ -328,7 +330,7 @@ describe("node-executor — reference-video duration gate (Task 14)", () => {
     )
 
     await expect(executeNode(makeNode(), {}, [], [], {}, makeCtx())).rejects.toThrow(
-      /Each reference video must be between 2 and 15 seconds — one is 52\.8s/,
+      /Each reference video must be between 2 and 15 seconds — one is 52\.84s/,
     )
 
     // Nothing was reserved, and nothing was even checked for affordability.
@@ -366,7 +368,7 @@ describe("node-executor — reference-video duration gate (Task 14)", () => {
     )
 
     await expect(executeNode(makeNode(), {}, [], [], {}, makeCtx())).rejects.toThrow(
-      /must not exceed 15 seconds in total — these add up to 18\.0s/,
+      /must not exceed 15 seconds in total — these add up to 18\.00s/,
     )
     expect(mockReserveCredits).not.toHaveBeenCalled()
   })
@@ -518,6 +520,54 @@ describe("node-executor — reference-video duration gate (Task 14)", () => {
     expect(updateFn).toHaveBeenCalledWith(
       expect.objectContaining({ input_data: expect.objectContaining({ refVideoDurationsSec: [6] }) }),
     )
+  })
+})
+
+describe("node-executor — Wan 3.0 with reference videos (decided 2026-12-08)", () => {
+  beforeEach(() => {
+    resetHarness()
+  })
+
+  it("clips + output over the provider's 30 s throws before the reservation, with the routes' sentence and code, and leaves no jobs row", async () => {
+    mockProbeMediaDuration.mockResolvedValue(10)
+    setBuiltPayload({ provider: "wan-3", resolution: "720p", duration: 25, referenceVideoUrls: ["https://ref.mp4"] }, "wan-3:25s:720p")
+    const err = (await executeNode(makeNode(), {}, [], [], {}, makeCtx()).catch((e: unknown) => e)) as Error & { errorCode?: string }
+    expect(err.message).toMatch(/at most 30 seconds of reference video and output together/)
+    expect(err.errorCode).toBe("video_too_long")
+    expect(mockCheckCredits).not.toHaveBeenCalled()
+    expect(mockReserveCredits).not.toHaveBeenCalled()
+    expect(mockSeedance2FromDurations).not.toHaveBeenCalled()
+    expect(mockJobDelete).toHaveBeenCalledWith("id", "test-job-id")
+  })
+
+  it("a clip over 15 s is refused too", async () => {
+    mockProbeMediaDuration.mockResolvedValue(15.03)
+    setBuiltPayload({ provider: "wan-3", resolution: "720p", duration: 5, referenceVideoUrls: ["https://ref.mp4"] }, "wan-3:5s:720p")
+    await expect(executeNode(makeNode(), {}, [], [], {}, makeCtx())).rejects.toThrow(/between 1 and 15 seconds — one is 15\.03s/)
+    expect(mockReserveCredits).not.toHaveBeenCalled()
+  })
+
+  it("a legal clip holds the reference-seconds price, from the gate's one probe of the clip", async () => {
+    mockProbeMediaDuration.mockResolvedValue(5)
+    mockSeedance2FromDurations.mockReturnValue(600)
+    setBuiltPayload({ provider: "wan-3", resolution: "720p", duration: 10, referenceVideoUrls: ["https://ref.mp4"] }, "wan-3:10s:720p")
+    await expect(executeNode(makeNode(), {}, [], [], {}, makeCtx())).rejects.toThrow(/reservation-sentinel|Credit reservation failed/)
+    expect(mockProbeMediaDuration).toHaveBeenCalledTimes(1)
+    expect(mockSeedance2FromDurations).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: "wan-3", resolution: "720p", outputDurationSec: 10, requestedDuration: 10, durationsSec: [5] }),
+    )
+    expect(mockReserveCredits).toHaveBeenCalledWith(
+      "user-1", "test-job-id", "wan-3:10s:720p", 0, 0,
+      expect.objectContaining({ creditOverride: 600 }),
+    )
+  })
+
+  it("no reference video: no probe and no reference-seconds hold, as before", async () => {
+    setBuiltPayload({ provider: "wan-3", resolution: "720p", duration: 10 }, "wan-3:10s:720p")
+    await expect(executeNode(makeNode(), {}, [], [], {}, makeCtx())).rejects.toThrow(/reservation-sentinel|Credit reservation failed/)
+    expect(mockProbeMediaDuration).not.toHaveBeenCalled()
+    expect(mockSeedance2FromDurations).not.toHaveBeenCalled()
+    expect(mockSeedance2FromUrls).not.toHaveBeenCalled()
   })
 })
 

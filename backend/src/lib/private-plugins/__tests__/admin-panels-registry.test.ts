@@ -71,6 +71,14 @@ describe("adminPanelOf — the accepted entry as the host keeps it", () => {
   it("leaves the Hebrew title out when none was declared", () => {
     expect(adminPanelOf(panel({ title: { en: "First" } }))).toEqual({ id: "first-panel", title: { en: "First" }, route: "/v1/admin/example/panel" })
   })
+
+  it("keeps the mark of a new panel only when it is declared true; anything else is no mark, never a refusal", () => {
+    expect(adminPanelOf(panel({ isNew: true }))).toEqual({ id: "first-panel", title: { en: "First panel", he: "לוח ראשון" }, route: "/v1/admin/example/panel", isNew: true })
+    for (const isNew of [false, "true", 1, null, undefined]) {
+      expect(adminPanelProblem(panel({ isNew }), none)).toBeNull()
+      expect(adminPanelOf(panel({ isNew }))).not.toHaveProperty("isNew")
+    }
+  })
 })
 
 describe("the registry", () => {

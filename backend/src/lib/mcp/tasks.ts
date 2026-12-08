@@ -147,11 +147,11 @@ export class TaskCancelUnavailableError extends Error {
 }
 
 /**
- * The stop rule (lib/stop-rule.ts) for an MCP cancel. A followed video run, or
- * a segmented one, is cancelled only through the shared cancel, which leaves a
- * video whose task already started to finish (it is delivered and charged) and
- * never releases what a run already billed. Any other job is not this
- * function's: the caller flips it as before.
+ * The stop rule (lib/stop-rule.ts) for an MCP cancel. A job whose paid call
+ * already went out, a followed video run or a segmented one is cancelled only
+ * through the shared cancel, which leaves a job whose call went out to finish
+ * (it is delivered and charged) and never releases what a run already billed.
+ * Any other job is not this function's: the caller flips it as before.
  *
  * A read that FAILS cancels nothing: flipping a row whose send may have
  * started would throw away a paid video, so the cancel is refused (retryable).
@@ -176,8 +176,11 @@ async function cancelUnderStopRule(jobId: string, userId: string): Promise<"not-
 
 async function markJobCancelled(jobId: string, userId: string): Promise<"cancelled" | "left-running"> {
   const { supabase } = await import("../supabase.js")
-  // Fast path, unchanged: a job still on a worker is cancelled by flipping the
-  // row — the worker's own pickup / completion CAS then no-ops and refunds.
+  // Fast path: a job still on a worker is cancelled by flipping the row — the
+  // worker's own pickup / completion CAS then no-ops and refunds. Only while
+  // its paid call has not gone out (the stop rule): one sent since the read in
+  // cancelUnderStopRule is not flipped, and the shared cancel below leaves it
+  // to finish.
   // The status filter is the guard: without it, cancelling a taskId whose job
   // already completed would clobber a `completed` row with `cancelled` and lose
   // the finished result. A use-case wrapper is never flipped here: no worker
@@ -189,13 +192,17 @@ async function markJobCancelled(jobId: string, userId: string): Promise<"cancell
   // take its parked entry off the queue. It falls through to `cancelOwnedJob`
   // too, which withdraws it from its lane, removes the entry by its stored
   // BullMQ id and refunds it.
-  const { data: flipped } = await supabase
-    .from("jobs")
-    .update({ status: "cancelled" })
-    .eq("id", jobId)
-    .in("status", ["pending", "processing"])
-    .or("provider.is.null,provider.neq.use-case")
-    .select("id, input_data")
+  const { withUnsentFilters } = await import("../stop-rule.js")
+  const { videoRouteSchemaReady } = await import("../video-route-schema.js")
+  const { data: flipped } = await withUnsentFilters(
+    supabase
+      .from("jobs")
+      .update({ status: "cancelled" })
+      .eq("id", jobId)
+      .in("status", ["pending", "processing"])
+      .or("provider.is.null,provider.neq.use-case"),
+    await videoRouteSchemaReady(),
+  ).select("id, input_data")
   if (flipped && flipped.length > 0) {
     // The conversation node waiting on this job stops showing it running (flows/hydrate.ts).
     void import("./flows/hydrate.js").then((m) => m.hydrateFlowNodeForJob(jobId)).catch(() => undefined)

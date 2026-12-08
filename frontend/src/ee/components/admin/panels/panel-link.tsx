@@ -1,3 +1,4 @@
+import { ExternalLink } from "lucide-react"
 import { Link, useInRouterContext } from "react-router-dom"
 import { cn } from "@/lib/utils"
 import type { PanelLink } from "@/ee/lib/admin-panels-types"
@@ -50,7 +51,7 @@ export function safeHrefOf(href: unknown): SafeHref | null {
   return { kind: "external", href: url.href }
 }
 
-const LINK = "rounded-sm font-medium text-[#1F4FB8] underline underline-offset-4 hover:text-[#163C8C] dark:text-blue-300"
+const LINK = "rounded-sm text-[#1F4FB8] underline underline-offset-4 hover:text-[#163C8C] dark:text-blue-300"
 
 /** One link, or its label alone when its address is not one a panel may link to. */
 export function PanelLinkText({ link, newTab }: { readonly link: PanelLink; readonly newTab: string }) {
@@ -62,7 +63,9 @@ export function PanelLinkText({ link, newTab }: { readonly link: PanelLink; read
   if (safe.kind === "external") {
     return (
       <a href={safe.href} target="_blank" rel="noopener noreferrer" className={cn(LINK, FOCUS_RING)}>
-        {label}{" "}
+        {label}
+        {/* Another site: marked for the eye by its icon, for a screen reader by its words. */}
+        <ExternalLink aria-hidden="true" className="ms-1 inline size-3.5 align-[-0.1em]" />{" "}
         <span className="sr-only">{newTab}</span>
       </a>
     )

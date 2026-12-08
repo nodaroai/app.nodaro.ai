@@ -162,6 +162,7 @@ export const ROUTE_ONLY_FAMILIES: Readonly<Record<string, string>> = {
   download: "downloading a finished asset",
   "edit-image": "the Edit Image route",
   "editor-projects": "video-editor projects saved to the account, read and written by the video editor page (Cloud)",
+  "editor-agent": "an agent working in the video-editor tab a person has open: the tab's pairing, command stream and answers, and the MCP server's own internal hop (Cloud; reached through the MCP editor tools, no SDK resource on purpose)",
   embed: "embedded apps",
   "extract-youtube-audio": "audio from a YouTube link",
   faces: "saved faces",

@@ -57,6 +57,7 @@ vi.mock("@/ee/billing/credits.js", () => ({
 vi.mock("@/ee/billing/seedance2-ref-video-credits.js", () => ({
   seedance2RefVideoBaseCreditsFromUrls: mockSeedance2FromUrls,
   seedance2RefVideoBaseCreditsFromDurations: mockSeedance2FromDurations,
+  pricedWithStoredRows: async <T,>(price: (rowBase: (id: string) => number | undefined) => T) => price(() => undefined),
 }))
 vi.mock("@/providers/video/ffmpeg-utils.js", () => ({ probeMediaDuration: mockProbeMediaDuration }))
 

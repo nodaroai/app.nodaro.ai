@@ -12,6 +12,7 @@ import type {
   BillingCheckoutStatus,
   BillingCheckoutInput,
   BillingLoadInput,
+  PricingPage,
 } from "../../index.js"
 
 function mockOk<T>(body: T) {
@@ -89,6 +90,44 @@ describe("billing.plans()", () => {
   it("surfaces a 404 as NotFoundError — the route exists only on Nodaro Cloud", async () => {
     const fetchMock = vi.fn<typeof fetch>().mockReturnValueOnce(mockErr(404, { error: { code: "not_found", message: "Not found" } }))
     await expect(client(fetchMock).billing.plans()).rejects.toBeInstanceOf(NotFoundError)
+  })
+})
+
+const PRICING_PAGE: PricingPage = {
+  contract: 1,
+  currency: "USD",
+  recommendedPlanId: "pro",
+  plans: [],
+  freePlan: null,
+  packs: [],
+  customAmount: { min: 5, max: 1000, points: [{ price: 10, credits: 3300 }] },
+  cardModels: [],
+  tableModels: [],
+  startingValues: { makes: "video", imagesPerMonth: 50, videosPerMonth: 5, source: "admin" },
+  facts: { packValidityDays: 90, packsNeedPlanForSiteTools: true, failedResultRefunded: true },
+  generatedAt: "2026-12-06T00:00:00.000Z",
+}
+
+describe("billing.pricingPage()", () => {
+  it("GETs /v1/billing/pricing-page signed out and returns the whole answer", async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockReturnValueOnce(mockOk(PRICING_PAGE))
+    const result = await client(fetchMock, NO_TOKEN).billing.pricingPage()
+
+    expect(fetchMock.mock.calls[0][0]).toBe("https://api.example.com/v1/billing/pricing-page")
+    expect((fetchMock.mock.calls[0][1] as { method: string }).method).toBe("GET")
+    expect((fetchMock.mock.calls[0][1] as { headers: Record<string, string> }).headers.Authorization).toBeUndefined()
+    expect(result).toEqual(PRICING_PAGE)
+    expectTypeOf(result).toEqualTypeOf<PricingPage>()
+  })
+
+  it("surfaces a 404 as NotFoundError — the route exists only on Nodaro Cloud", async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockReturnValueOnce(mockErr(404, { error: { code: "not_found", message: "Not found" } }))
+    await expect(client(fetchMock).billing.pricingPage()).rejects.toBeInstanceOf(NotFoundError)
+  })
+
+  it("surfaces a 503 as a NodaroError with its code", async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockReturnValueOnce(mockErr(503, { error: { code: "plan_prices_unavailable", message: "later" } }))
+    await expect(client(fetchMock).billing.pricingPage()).rejects.toMatchObject({ status: 503, code: "plan_prices_unavailable" })
   })
 })
 

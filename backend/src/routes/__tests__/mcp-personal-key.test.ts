@@ -138,3 +138,25 @@ describe("/mcp with any other credential, unchanged", () => {
     expect(opts.clientName).toBe("Nodaro Web")
   })
 })
+
+describe("/mcp names the credential the session was opened with", () => {
+  // Every request its tools make carries it (lib/mcp-caller-auth.ts), so a route can refuse an API key.
+  it("as the request's own auth kind, for each credential", async () => {
+    expect((await post(await appAs(personalKey("Instinct")))).callerAuthKind).toBe("api_token")
+    expect((await post(await appAs({ authKind: "jwt" }))).callerAuthKind).toBe("jwt")
+    expect(
+      (await post(await appAs({ authKind: "app_token", appAuthorization: { appId: "00000000-0000-4000-8000-00000000a003", authorizationId: "z", scopes: [] } }))).callerAuthKind,
+    ).toBe("app_token")
+    expect((await post(await appAs({ authKind: "billing_key" }))).callerAuthKind).toBe("billing_key")
+  })
+})
+
+describe("/mcp names the OAuth app the session was opened through", () => {
+  // Every request its tools make carries it (lib/mcp-caller-auth.ts), so a route can bind what it makes to that app.
+  it("an app token's own app; no app for any other credential", async () => {
+    const appId = "00000000-0000-4000-8000-00000000a003"
+    expect((await post(await appAs({ authKind: "app_token", appAuthorization: { appId, authorizationId: "z", scopes: [] } }))).callerAppId).toBe(appId)
+    expect((await post(await appAs({ authKind: "jwt" }))).callerAppId).toBeUndefined()
+    expect((await post(await appAs(personalKey("Instinct")))).callerAppId).toBeUndefined()
+  })
+})

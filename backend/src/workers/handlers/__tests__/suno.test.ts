@@ -62,11 +62,12 @@ vi.mock("@/lib/nodaro-connect.js", () => ({ isNodaroConnected: mocks.mockIsNodar
 vi.mock("@/providers/nodaro/run-on-cloud.js", () => ({ runJobOnCloud: mocks.mockRunJobOnCloud }))
 const market = vi.hoisted(() => ({ coverById: vi.fn() }))
 vi.mock("@/providers/kie/suno-market.js", async (importOriginal) => ({
-  // The real refusal class and the rest; the by-id cover and the two add-track runs are stubbed.
+  // The real refusal class and the rest; the by-id cover, the two add-track runs and the mashup are stubbed.
   ...(await importOriginal<typeof import("@/providers/kie/suno-market.js")>()),
   sunoCoverById: market.coverById,
   sunoAddInstrumental: mocks.mockSunoAddInstrumental,
   sunoAddVocals: mocks.mockSunoAddVocals,
+  sunoMashup: mocks.mockSunoMashup,
 }))
 /** The add-track source rule (lib/suno-add-track-source.ts, tested on its own): the file and the style a run resolves to. */
 const addTrackSource = vi.hoisted(() => ({ resolve: vi.fn() }))
@@ -74,13 +75,14 @@ vi.mock("@/lib/suno-add-track-source.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/suno-add-track-source.js")>()),
   resolveSunoAddTrackSource: addTrackSource.resolve,
 }))
-vi.mock("@/providers/kie/suno-client.js", () => ({
+vi.mock("@/providers/kie/suno-client.js", async (importOriginal) => ({
+  // The real pure helpers (storedSunoTrack, sunoTrackTextsOf), the calls mocked.
+  ...(await importOriginal<typeof import("@/providers/kie/suno-client.js")>()),
   sunoGenerate: mocks.mockSunoGenerate,
   sunoCover: mocks.mockSunoCover,
   sunoExtend: mocks.mockSunoExtend,
   sunoLyrics: mocks.mockSunoLyrics,
   sunoMusicVideo: mocks.mockSunoMusicVideo,
-  sunoMashup: mocks.mockSunoMashup,
   sunoReplaceSection: mocks.mockSunoReplaceSection,
   sunoAddInstrumental: mocks.mockSunoAddInstrumental,
   sunoAddVocals: mocks.mockSunoAddVocals,
@@ -91,6 +93,16 @@ vi.mock("@/providers/kie/suno-client.js", () => ({
   sunoCreditType: (model: string | undefined, fallback: string) =>
     ({ V6: "suno-v6", V6_WILD: "suno-v6_wild", V6_MINI: "suno-v6_mini", V5_5: "suno-v5_5", V5: "suno-v5" } as Record<string, string>)[model ?? ""] ?? fallback,
 }))
+// What a mashup reads about its songs: our records, the provider's record of a
+// task, a transcription. Each is a call, so each is pinned here (a developer
+// backend/.env carries a real KIE key, which would otherwise reach the provider).
+const mashupReads = vi.hoisted(() => ({ sources: vi.fn(), trackTexts: vi.fn(), transcribe: vi.fn() }))
+vi.mock("@/lib/suno-mashup-sources.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/suno-mashup-sources.js")>()),
+  mashupSourcesFromRecords: mashupReads.sources,
+}))
+vi.mock("@/providers/kie/suno-track-texts.js", () => ({ readSunoTrackTexts: mashupReads.trackTexts }))
+vi.mock("@/providers/audio/transcribe.js", () => ({ transcribe: mashupReads.transcribe }))
 vi.mock("../../shared.js", async (importOriginal) => ({
   // The real importRightsOf: what the engine receives is pinned below.
   importRightsOf: (await importOriginal<typeof import("../../shared.js")>()).importRightsOf,
@@ -105,17 +117,25 @@ vi.mock("../../shared.js", async (importOriginal) => ({
   withProgressRamp: vi.fn(async (_job: unknown, _id: unknown, _opts: unknown, fn: () => Promise<unknown>) => fn()),
 }))
 
+import { SUNO_MASHUP_LYRICS_MAX } from "@nodaro/shared/models"
 import { runSunoTracksJob, sunoHandlers } from "../suno.js"
+import { DeterministicJobError } from "@/lib/deterministic-job-error.js"
 import { config } from "@/lib/config.js"
 import { registerPromptPolicy, clearPromptPolicies } from "../../../lib/prompt-policy.js"
 import { withLinkImportsOff } from "@/test/link-imports-off.js"
 
 function makeJob(name: string, data: Record<string, unknown> = {}) {
-  return { name, data: { jobId: "job-1", ...data }, id: "bull-1", updateProgress: vi.fn() }
+  return { name, data: { jobId: "job-1", ...data }, id: "bull-1", updateProgress: vi.fn(), updateData: vi.fn() }
 }
 
 function makeCtx(overrides: Record<string, unknown> = {}) {
   return { jobId: "job-1", jobUserId: "user-1", usageLogId: "usage-1", shouldWatermark: false, ...overrides }
+}
+
+/** A transcript that reads as singing (120 words in two minutes, four stanzas), naming the file it was heard in. */
+function sungTranscript(url: string): string {
+  const tag = url.includes("b.mp3") ? "bee" : "ay"
+  return Array.from({ length: 120 }, (_, i) => `${tag}${i}`).join(" ")
 }
 
 const SUNO_TRACK = { id: "track-1", audioUrl: "https://suno.example.com/track.mp3", title: "My Song", duration: 120, imageUrl: "https://suno.example.com/cover.jpg" }
@@ -129,6 +149,9 @@ beforeEach(() => {
   mocks.mockSunoLyrics.mockResolvedValue({ taskId: "suno-task-1", lyrics: "La la la" })
   mocks.mockSunoMusicVideo.mockResolvedValue({ taskId: "suno-task-1", videoUrl: "https://suno.example.com/video.mp4" })
   mocks.mockSunoMashup.mockResolvedValue(SUNO_RESULT)
+  mashupReads.sources.mockResolvedValue([{}, {}])
+  mashupReads.trackTexts.mockResolvedValue([])
+  mashupReads.transcribe.mockImplementation(async (url: string) => ({ text: sungTranscript(url), billedDurationSec: 120, cost: 0.003 }))
   mocks.mockSunoReplaceSection.mockResolvedValue(SUNO_RESULT)
   mocks.mockSunoAddInstrumental.mockResolvedValue(SUNO_RESULT)
   mocks.mockSunoAddVocals.mockResolvedValue(SUNO_RESULT)
@@ -432,6 +455,128 @@ describe("suno-mashup handler", () => {
     const job = makeJob("suno-mashup", { uploadUrlList: ["https://example.com/a.mp3", "https://example.com/b.mp3"] })
     await expect(handler(job as never, makeCtx())).rejects.toThrow("Suno mashup returned no tracks")
   })
+
+  const URLS = ["https://example.com/a.mp3", "https://example.com/b.mp3"]
+  const sentRun = () => mocks.mockSunoMashup.mock.calls[0]![0] as { lyrics?: string; vocalGender?: string }
+  const savedOutput = () => (mocks.mockMarkJobCompleted.mock.calls[0]![1] as { output_data: Record<string, unknown> }).output_data
+
+  it("by default sings both songs' words, read from the files, and says where they came from", async () => {
+    await handler(makeJob("suno-mashup", { uploadUrlList: URLS }) as never, makeCtx())
+    expect(mashupReads.transcribe).toHaveBeenCalledTimes(2)
+    expect(sentRun().lyrics).toContain("ay0")
+    expect(sentRun().lyrics).toContain("bee0")
+    expect(savedOutput()).toMatchObject({ mashupVocals: "songs", mashupLyricsFrom: { song1: "transcript", song2: "transcript" } })
+  })
+
+  it("song2 sings only the second song's words, and reads only that song", async () => {
+    await handler(makeJob("suno-mashup", { uploadUrlList: URLS, vocals: "song2" }) as never, makeCtx())
+    expect(mashupReads.transcribe).toHaveBeenCalledTimes(1)
+    expect(mashupReads.transcribe.mock.calls[0]![0]).toBe(URLS[1])
+    expect(sentRun().lyrics).toContain("bee0")
+    expect(sentRun().lyrics).not.toContain("ay0")
+    expect(savedOutput()).toMatchObject({ mashupVocals: "song2", mashupLyricsFrom: { song2: "transcript" } })
+  })
+
+  it.each([2, 4, 8] as const)("with %i lines per turn, each song sings that many lines of its heard words before the other", async (linesPerTurn) => {
+    await handler(makeJob("suno-mashup", { uploadUrlList: URLS, linesPerTurn }) as never, makeCtx())
+    const [first, second] = sentRun().lyrics!.split("\n\n")
+    expect(first!.split("\n")).toHaveLength(linesPerTurn)
+    expect(first).toMatch(/^ay0 /)
+    expect(second!.split("\n")).toHaveLength(linesPerTurn)
+    expect(second).toMatch(/^bee0 /)
+  })
+
+  it("a song sung in Japanese, read from its file, is singing: its words are sung as heard, with no spaces added (2026-12-05)", async () => {
+    // A language with no spaces between its words: counted by spaces, this was one word and read as no singing.
+    const japanese = "朝の電車に揺られて、窓の外は桜色。君の笑顔を思い出す。春の風が吹いている。".repeat(4)
+    mashupReads.transcribe.mockResolvedValueOnce({ text: japanese, billedDurationSec: 60, cost: 0.003 })
+    await handler(makeJob("suno-mashup", { uploadUrlList: URLS, vocals: "song1" }) as never, makeCtx())
+    expect(mocks.mockSunoMashup).toHaveBeenCalled()
+    expect(sentRun().lyrics!.replace(/\s/g, "")).toBe(japanese)
+    expect(savedOutput()).toMatchObject({ mashupLyricsFrom: { song1: "transcript" } })
+  })
+
+  it("song1 takes the first song's saved lyrics without reading the file", async () => {
+    mashupReads.sources.mockResolvedValueOnce([{ lyrics: "[Verse]\nsaved words here" }, {}])
+    await handler(makeJob("suno-mashup", { uploadUrlList: URLS, vocals: "song1" }) as never, makeCtx())
+    expect(mashupReads.transcribe).not.toHaveBeenCalled()
+    expect(sentRun().lyrics).toContain("saved words here")
+  })
+
+  it("a one-song choice whose song has no singing fails before the mashup is asked for", async () => {
+    mashupReads.sources.mockResolvedValueOnce([{ sings: false }, {}])
+    await expect(handler(makeJob("suno-mashup", { uploadUrlList: URLS, vocals: "song1" }) as never, makeCtx())).rejects.toThrow(/Song 1 has no singing/)
+    expect(mocks.mockSunoMashup).not.toHaveBeenCalled()
+  })
+
+  it("music-only reads nothing and sends no lyrics and no voice", async () => {
+    await handler(makeJob("suno-mashup", { uploadUrlList: URLS, vocals: "music-only", vocalGender: "female" }) as never, makeCtx())
+    expect(mashupReads.transcribe).not.toHaveBeenCalled()
+    expect(sentRun().lyrics).toBeUndefined()
+    expect(sentRun().vocalGender).toBeUndefined()
+  })
+
+  it("an older job's instrumental flag still reads as music only", async () => {
+    await handler(makeJob("suno-mashup", { uploadUrlList: URLS, instrumental: true }) as never, makeCtx())
+    expect(sentRun().lyrics).toBeUndefined()
+    expect(savedOutput()).toMatchObject({ mashupVocals: "music-only" })
+  })
+
+  it("lyrics sings the words given, as given", async () => {
+    await handler(makeJob("suno-mashup", { uploadUrlList: URLS, vocals: "lyrics", lyrics: "[Chorus]\nmy own words" }) as never, makeCtx())
+    expect(mashupReads.transcribe).not.toHaveBeenCalled()
+    expect(sentRun().lyrics).toBe("[Chorus]\nmy own words")
+  })
+
+  it("a job without two songs is refused before anything is read or asked for", async () => {
+    for (const uploadUrlList of [undefined, [URLS[0]], [URLS[0], " "]]) {
+      const run = handler(makeJob("suno-mashup", { uploadUrlList }) as never, makeCtx())
+      await expect(run).rejects.toBeInstanceOf(DeterministicJobError)
+    }
+    expect(mashupReads.sources).not.toHaveBeenCalled()
+    expect(mocks.mockSunoMashup).not.toHaveBeenCalled()
+  })
+
+  it("keeps the words it read in the job, so a retry after a failed mashup does not read the songs again", async () => {
+    mocks.mockSunoMashup.mockRejectedValueOnce(new Error("upstream down"))
+    const job = makeJob("suno-mashup", { uploadUrlList: URLS })
+    job.updateData.mockImplementation(async (next: Record<string, unknown>) => { job.data = next as typeof job.data })
+    await expect(handler(job as never, makeCtx())).rejects.toThrow("upstream down")
+    expect(mashupReads.transcribe).toHaveBeenCalledTimes(2)
+
+    await handler(job as never, makeCtx())
+    expect(mashupReads.transcribe).toHaveBeenCalledTimes(2)
+    expect((mocks.mockSunoMashup.mock.calls[1]![0] as { lyrics?: string }).lyrics).toContain("bee0")
+  })
+
+  describe("lyrics over the limit after the prompt policy", () => {
+    afterEach(() => clearPromptPolicies())
+    const addsText = (extra: number) => registerPromptPolicy({
+      id: "audio",
+      apply: (a) => (a.kind === "audio" ? { ...a, prompt: `${a.prompt} ${"x".repeat(extra)}` } : a),
+    })
+    const stanza = (tag: string, i: number) =>
+      `[Verse ${i}]\n${Array.from({ length: 4 }, (_, l) => `${tag} ${i} line ${l} ${"w".repeat(80)}`).join("\n")}`
+    const longLyrics = (tag: string) => Array.from({ length: 14 }, (_, i) => stanza(tag, i)).join("\n\n")
+
+    it("the songs' own words are cut at a section to fit, and still sent", async () => {
+      mashupReads.sources.mockResolvedValueOnce([{ lyrics: longLyrics("ay") }, { lyrics: longLyrics("bee") }])
+      addsText(400)
+      await handler(makeJob("suno-mashup", { uploadUrlList: URLS }) as never, makeCtx())
+      const sent = sentRun().lyrics!
+      expect(sent.length).toBeLessThanOrEqual(SUNO_MASHUP_LYRICS_MAX)
+      expect(sent).toContain("ay 0 line 0")
+      expect(sent).toContain("bee 0 line 0")
+    })
+
+    it("the person's own lyrics are never cut: over the limit, the run is refused", async () => {
+      addsText(400)
+      const own = "y".repeat(SUNO_MASHUP_LYRICS_MAX - 100)
+      const run = handler(makeJob("suno-mashup", { uploadUrlList: URLS, vocals: "lyrics", lyrics: own }) as never, makeCtx())
+      await expect(run).rejects.toBeInstanceOf(DeterministicJobError)
+      expect(mocks.mockSunoMashup).not.toHaveBeenCalled()
+    })
+  })
 })
 
 describe("suno-replace-section handler", () => {
@@ -447,6 +592,27 @@ describe("suno-replace-section handler", () => {
     )
     expect(mocks.mockUploadToR2).toHaveBeenCalledWith("https://suno.example.com/track.mp3", "job-1", "audio", "user-1")
     expect(mocks.mockCommitJobCredits).toHaveBeenCalledWith("usage-1", "job-1")
+  })
+
+  const SECTION = { taskId: "suno-task-1", audioId: "audio-1", infillStartS: 10, infillEndS: 20, prompt: "new verse", tags: "rock" }
+  const sentSection = () => mocks.mockSunoReplaceSection.mock.calls[0]![0] as { title?: string; fullLyrics?: string }
+
+  it("a request without a title or full lyrics takes the song's own from the provider's record", async () => {
+    mashupReads.trackTexts.mockResolvedValueOnce([{ id: "other", title: "No", lyrics: "no" }, { id: "audio-1", title: "The Song", lyrics: "[Verse]\nits words" }])
+    await handler(makeJob("suno-replace-section", SECTION) as never, makeCtx())
+    expect(mashupReads.trackTexts).toHaveBeenCalledWith("suno-task-1")
+    expect(sentSection()).toMatchObject({ title: "The Song", fullLyrics: "[Verse]\nits words" })
+  })
+
+  it("the request's own title and full lyrics are kept, and the record is not read", async () => {
+    await handler(makeJob("suno-replace-section", { ...SECTION, title: "Mine", fullLyrics: "my words" }) as never, makeCtx())
+    expect(mashupReads.trackTexts).not.toHaveBeenCalled()
+    expect(sentSection()).toMatchObject({ title: "Mine", fullLyrics: "my words" })
+  })
+
+  it("a song the record cannot describe takes the fallback title and the new section's words", async () => {
+    await handler(makeJob("suno-replace-section", SECTION) as never, makeCtx())
+    expect(sentSection()).toMatchObject({ title: "Untitled", fullLyrics: "new verse" })
   })
 
   it("throws when no tracks returned", async () => {
@@ -650,6 +816,26 @@ describe("bespoke operations replay on the connected cloud when this install has
     expect(payload).not.toHaveProperty("taskId")
     expect(payload).not.toHaveProperty("audioId")
     expect(mocks.mockSunoAddVocals).not.toHaveBeenCalled()
+  })
+
+  it("suno-mashup with one song's words relays the choice when our records do not hold that song's words", async () => {
+    mocks.mockRunJobOnCloud.mockResolvedValueOnce({ sunoTracks: [{ id: "c1", audioUrl: "https://cloud.example/out.mp3" }], sunoTaskId: "cloud-task" })
+    await sunoHandlers["suno-mashup"]!(makeJob("suno-mashup", { uploadUrlList: ["https://x/a.mp3", "https://x/b.mp3"], vocals: "song2" }) as never, makeCtx() as never)
+    const [jobType, payload] = mocks.mockRunJobOnCloud.mock.calls[0]
+    expect(jobType).toBe("suno-mashup")
+    expect(payload).toMatchObject({ vocals: "song2" })
+    expect(payload).not.toHaveProperty("lyrics")
+    expect(mashupReads.transcribe).not.toHaveBeenCalled()
+    expect(mocks.mockSunoMashup).not.toHaveBeenCalled()
+  })
+
+  it("suno-mashup with one song's words relays that song's lyrics when our records hold them", async () => {
+    mashupReads.sources.mockResolvedValueOnce([{}, { lyrics: "[Verse]\nsecond song words" }])
+    mocks.mockRunJobOnCloud.mockResolvedValueOnce({ sunoTracks: [{ id: "c1", audioUrl: "https://cloud.example/out.mp3" }], sunoTaskId: "cloud-task" })
+    await sunoHandlers["suno-mashup"]!(makeJob("suno-mashup", { uploadUrlList: ["https://x/a.mp3", "https://x/b.mp3"], vocals: "song2" }) as never, makeCtx() as never)
+    const [, payload] = mocks.mockRunJobOnCloud.mock.calls[0]
+    expect(payload).toMatchObject({ lyrics: "[Verse]\nsecond song words" })
+    expect(payload).not.toHaveProperty("vocals")
   })
 
   it("suno-lyrics: cloud text passes straight through — no media, no R2", async () => {

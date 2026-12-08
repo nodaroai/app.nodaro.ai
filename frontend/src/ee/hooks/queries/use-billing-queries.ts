@@ -6,7 +6,9 @@ import {
   getManageSubscriptionUrl,
   changePlan,
   getBillingPlans,
+  getPricingPage,
   BillingPlansError,
+  PricingPageUnreadableError,
 } from "@/lib/api"
 import { createClient } from "@/lib/supabase"
 import { hasCredits } from "@/lib/edition"
@@ -45,8 +47,35 @@ export function useBillingPlans(options: { readonly when?: boolean } = {}) {
     queryFn: () => getBillingPlans(),
     enabled: hasCredits() && (options.when ?? surfaceBillingSelfServe()),
     staleTime: 5 * 60_000,
-    // A refusal (4xx) is the answer, never retried; a server or network failure is tried once more.
-    retry: (failureCount: number, error: unknown) => !(error instanceof BillingPlansError && error.status < 500) && failureCount < 1,
+    retry: retryBillingRead,
+  })
+}
+
+/**
+ * A refusal (4xx) is the answer, never retried; nor is a pricing page that did
+ * not come in time or came in another shape (the page shows the plans list's
+ * figures instead). A server or network failure is tried once more.
+ */
+function retryBillingRead(failureCount: number, error: unknown): boolean {
+  if (error instanceof PricingPageUnreadableError) return false
+  return !(error instanceof BillingPlansError && error.status < 500) && failureCount < 1
+}
+
+/**
+ * What the pricing page shows (`GET /v1/billing/pricing-page`, public): the
+ * plans with their prices, credits and what each includes, the free plan, the
+ * packs and the custom amount. The server answers it by the same rule as the
+ * plans list, so it is asked, keyed and retried the same way. The server
+ * caches it for a minute; so does this.
+ */
+export function usePricingPageData(options: { readonly when?: boolean } = {}) {
+  const userId = useCachedUserId()
+  return useQuery({
+    queryKey: queryKeys.billing.pricingPage(userId ?? ""),
+    queryFn: () => getPricingPage(),
+    enabled: hasCredits() && (options.when ?? surfaceBillingSelfServe()),
+    staleTime: 60_000,
+    retry: retryBillingRead,
   })
 }
 

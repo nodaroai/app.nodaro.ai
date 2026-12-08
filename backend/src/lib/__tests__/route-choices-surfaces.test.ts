@@ -61,8 +61,9 @@ const SURFACE_FILES: ReadonlyArray<readonly [string, string | null]> = [
   ["ee/billing/video-route-admission.ts", "routedRefVideoEstimate"],
   // A plugin parent's quote of its reference-video child falls back as that child's admission does.
   ["ee/billing/video-route-admission.ts", "routedRefVideoHoldQuote"],
-  // A draft's finalize is refused by name where its 1080p is hidden, at its admission and its quote.
-  ["ee/billing/video-route-admission.ts", "routedFinalizeQuote"],
+  // A draft's finalize is refused by name where its 1080p is hidden, at its admission, its quote and its
+  // platform-priced ask: all three build its request through the one builder, which asks first.
+  ["ee/billing/video-route-admission.ts", "draftFinalizeRouteRequest"],
   // A run's pre-run check, the estimates and the app lanes read each node through the one reading.
   ["lib/route-choice-refusal.ts", "hiddenRouteChoiceRunRefusal"],
   // A Pro run's planned pricing falls back as its segments' admission does.

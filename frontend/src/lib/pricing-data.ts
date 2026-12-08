@@ -76,7 +76,7 @@ export const PRICING_TIERS: readonly PricingTier[] = [
     storage: "10 GB",
     features: [
       { key: "pricing.feat.noSubscription" },
-      { key: "pricing.feat.creditsValid12Months" },
+      { key: "pricing.feat.creditsValid90Days" },
       { key: "pricing.feat.allModelsUnlocked" },
       { key: "pricing.feat.noWatermark" },
       { key: "pricing.feat.noDailyCap" },

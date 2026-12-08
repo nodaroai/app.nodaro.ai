@@ -220,7 +220,7 @@ export const textToVideoPricing: RoutePricing = {
       // statically import ee/, so the helpers are loaded dynamically (the
       // allowed escape hatch — same pattern the credit-guard shim uses).
       if (billsReferenceVideoSeconds(b?.provider as string | undefined) && hasVideoRef) {
-        const { seedance2RefVideoBaseCreditsFromDurations } =
+        const { seedance2RefVideoBaseCreditsFromDurations, pricedWithStoredRows } =
           await import("../ee/billing/seedance2-ref-video-credits.js")
         const priceArgs = {
           provider: b.provider as string,
@@ -247,14 +247,16 @@ export const textToVideoPricing: RoutePricing = {
         // 4.0 or Flash a character's video subject is not one (decided 2026-11-14).
         const durationsSec = await pricedRefVideoDurations(priceArgs.provider, b, sentDurationsSec)
         await noteRefVideoPricing(req, { ...priceArgs, rawDuration: b.duration, durationsSec, settlesToActual: true })
-        return seedance2RefVideoBaseCreditsFromDurations({
+        // A model priced on its own ladder (Wan 3.0) reads the admin's rows.
+        return pricedWithStoredRows((rowBase) => seedance2RefVideoBaseCreditsFromDurations({
           ...priceArgs,
           requestedDuration: b.duration,
           // The RESOLVED declaration (the body's own field is only a request):
           // a declared `reference` with an automatic length holds the worst case.
           referenceTaskType: req.videoNorm?.referenceTaskType,
           durationsSec,
-        })
+          rowBase,
+        }))
       }
       // MiniMax Hailuo 3: unit×(input+output) for ref-video runs + a
       // surcharge for input images beyond the first 5. Predict the

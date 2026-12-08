@@ -16,6 +16,7 @@ import {
   NODARO_PRESENCE,
   NODARO_UNDO_EDIT,
 } from "@nodaro/shared/media"
+import { NODARO_RENDER_FRAMES } from "./agent/agent-protocol"
 
 /** One line of what the agents did, for an editor that keeps an activity log (capability `studio-layout`). */
 export interface ActivityLine {
@@ -85,17 +86,22 @@ export interface OpsResult {
   readonly results?: readonly unknown[]
   readonly recorded?: boolean
   readonly timeline?: unknown
-  readonly error?: { readonly message: string; readonly index?: number }
+  readonly error?: { readonly message: string; readonly index?: number; readonly code?: string }
+  /** With a batch id (capability `agent-session`): the timeline's revision after the answer. */
+  readonly revision?: number
+  /** Why a batch with a batch id was refused (`too_late`: past its `commitBy`, capability `agent-deadline`). */
+  readonly reason?: "revision_changed" | "op_failed" | "too_late"
+  readonly failedIndex?: number
 }
 
 const REPLY_TIMEOUT_MS = 45_000
 
 let sequence = 0
 
-/** The editor did not take a request: it is closed, or it did not answer in time. */
+/** The editor did not take a request: it is closed, it did not answer in time, or the asker stopped waiting. */
 export class EditorLinkError extends Error {
-  constructor(readonly reason: "closed" | "no-answer") {
-    super(reason === "closed" ? "The editor is not open" : "The editor did not answer")
+  constructor(readonly reason: "closed" | "no-answer" | "stopped") {
+    super(reason === "closed" ? "The editor is not open" : reason === "stopped" ? "The request was stopped" : "The editor did not answer")
     this.name = "EditorLinkError"
   }
 }
@@ -103,10 +109,38 @@ export class EditorLinkError extends Error {
 /** Original | Split | Edited, in the editor's own player (capability `compare`). */
 export type CompareMode = "program" | "source" | "split"
 
+/**
+ * What a parent that runs agents adds to an edit (capability `agent-session`):
+ * the revision the batch was built on, and the batch id and agent its undo
+ * entry keeps; with capability `agent-deadline`, the time it must commit by
+ * (`commitBy`, epoch ms) or not at all. `timeoutMs`: how long to wait for the
+ * answer.
+ */
+export interface ApplyOptions {
+  readonly history?: boolean
+  readonly expectRevision?: number
+  readonly batchId?: string
+  readonly agent?: string
+  readonly commitBy?: number
+  readonly timeoutMs?: number
+}
+
+/** A file to import from the panel; `source` names where it came from (the page saves it by that address). */
+export interface ImportedFile {
+  readonly ref: string
+  readonly name: string
+  readonly type: string
+  readonly buffer: ArrayBuffer
+  readonly source?: { readonly assetUrl: string; readonly assetId?: string }
+}
+
+/** An editor's answer as it came (`FREECUT_TIMELINE`, `FREECUT_UNDO_RESULT`, `FREECUT_IMPORT_RESULT`, `FREECUT_FRAMES`). */
+export type EditorAnswer = Record<string, unknown>
+
 export interface EditorLink {
   getTimeline(): Promise<unknown>
   /** One undo entry under `label`; `history: false` applies without one (a new tab, not an edit of this timeline). */
-  applyOps(label: string, ops: ReadonlyArray<Record<string, unknown>>, options?: { readonly history?: boolean }): Promise<OpsResult>
+  applyOps(label: string, ops: ReadonlyArray<Record<string, unknown>>, options?: ApplyOptions): Promise<OpsResult>
   undoEdit(label: string): Promise<{ readonly undone: boolean; readonly timeline?: unknown }>
   importFile(ref: string, name: string, type: string, buffer: ArrayBuffer): void
   playback(action: "seek" | "play" | "pause", frame?: number): void
@@ -120,11 +154,26 @@ export interface EditorLink {
   dispose(): void
 }
 
+/** The requests an agent session makes of the editor, besides the panel's own. */
+export interface AgentLinkRequests {
+  /** The whole timeline answer; with `withOperations` set (true or false), also its revision and recent batches. */
+  readTimeline(options: { readonly withOperations: boolean; readonly timeoutMs?: number }): Promise<EditorAnswer>
+  /** Undoes the batch `batchId`, only while it is the newest entry of the open tab's history (and, given `commitBy`, only until then). */
+  undoBatch(batchId: string, options?: { readonly timeoutMs?: number; readonly commitBy?: number }): Promise<EditorAnswer>
+  /**
+   * Imports files and waits for the editor's answer on each (`FREECUT_IMPORT_RESULT`). The buffers are handed over,
+   * unless `signal` stopped it first; once it stops, the answer is no longer waited for.
+   */
+  importFiles(files: readonly ImportedFile[], options?: { readonly timeoutMs?: number; readonly signal?: AbortSignal }): Promise<EditorAnswer>
+  /** Composited stills of the open timeline (`FREECUT_FRAMES`). */
+  renderFrames(seconds: readonly number[], width: number, options?: { readonly timeoutMs?: number }): Promise<EditorAnswer>
+}
+
 /**
  * A link to the editor framed in `frame`, at `origin`. Replies are taken only
  * from that frame's window on that origin.
  */
-export function createEditorLink(frame: () => Window | null | undefined, origin: string): EditorLink {
+export function createEditorLink(frame: () => Window | null | undefined, origin: string): EditorLink & AgentLinkRequests {
   const waiting = new Map<string, { resolve: (payload: Record<string, unknown>) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>()
 
   const onMessage = (event: MessageEvent) => {
@@ -146,30 +195,74 @@ export function createEditorLink(frame: () => Window | null | undefined, origin:
     target.postMessage({ type, payload }, origin, transfer)
   }
 
-  const ask = (type: string, payload: Record<string, unknown>) =>
+  const ask = (
+    type: string,
+    payload: Record<string, unknown>,
+    { timeoutMs = REPLY_TIMEOUT_MS, transfer = [] as Transferable[], signal }: { timeoutMs?: number; transfer?: Transferable[]; signal?: AbortSignal } = {},
+  ) =>
     new Promise<Record<string, unknown>>((resolve, reject) => {
+      if (signal?.aborted) return reject(new EditorLinkError("stopped"))
       const requestId = `ai-edit-${Date.now().toString(36)}-${++sequence}`
-      const timer = setTimeout(() => {
-        waiting.delete(requestId)
-        reject(new EditorLinkError("no-answer"))
-      }, REPLY_TIMEOUT_MS)
-      waiting.set(requestId, { resolve, reject, timer })
-      try {
-        post(type, { ...payload, requestId })
-      } catch (error) {
+      const settle = () => {
         waiting.delete(requestId)
         clearTimeout(timer)
+        signal?.removeEventListener("abort", onAbort)
+      }
+      const onAbort = () => {
+        settle()
+        reject(new EditorLinkError("stopped"))
+      }
+      const timer = setTimeout(() => {
+        settle()
+        reject(new EditorLinkError("no-answer"))
+      }, Math.max(0, timeoutMs))
+      waiting.set(requestId, {
+        resolve: (answer) => {
+          settle()
+          resolve(answer)
+        },
+        reject,
+        timer,
+      })
+      signal?.addEventListener("abort", onAbort, { once: true })
+      try {
+        post(type, { ...payload, requestId }, transfer)
+      } catch (error) {
+        settle()
         reject(error instanceof Error ? error : new EditorLinkError("closed"))
       }
     })
 
   return {
     getTimeline: async () => (await ask(NODARO_GET_TIMELINE, {})).timeline,
-    applyOps: async (label, ops, options) => (await ask(NODARO_APPLY_OPS, { label, ops, ...(options?.history === false ? { history: false } : {}) })) as unknown as OpsResult,
+    readTimeline: ({ withOperations, timeoutMs }) => ask(NODARO_GET_TIMELINE, { withOperations }, { timeoutMs }),
+    applyOps: async (label, ops, options) =>
+      (await ask(
+        NODARO_APPLY_OPS,
+        {
+          label,
+          ops,
+          ...(options?.history === false ? { history: false } : {}),
+          ...(options?.expectRevision !== undefined ? { expectRevision: options.expectRevision } : {}),
+          ...(options?.batchId ? { batchId: options.batchId } : {}),
+          ...(options?.agent ? { agent: options.agent } : {}),
+          ...(options?.commitBy !== undefined ? { commitBy: options.commitBy } : {}),
+        },
+        { timeoutMs: options?.timeoutMs },
+      )) as unknown as OpsResult,
     undoEdit: async (label) => {
       const reply = await ask(NODARO_UNDO_EDIT, { label })
       return { undone: reply.undone === true, timeline: reply.timeline }
     },
+    undoBatch: (batchId, options) =>
+      ask(NODARO_UNDO_EDIT, { batchId, ...(options?.commitBy !== undefined ? { commitBy: options.commitBy } : {}) }, { timeoutMs: options?.timeoutMs }),
+    importFiles: (files, options) =>
+      ask(
+        NODARO_IMPORT_FILES,
+        { files: files.map((f) => ({ ref: f.ref, name: f.name, type: f.type, size: f.buffer.byteLength, buffer: f.buffer, ...(f.source ? { source: f.source } : {}) })) },
+        { timeoutMs: options?.timeoutMs, transfer: files.map((f) => f.buffer), signal: options?.signal },
+      ),
+    renderFrames: (seconds, width, options) => ask(NODARO_RENDER_FRAMES, { seconds: [...seconds], width }, { timeoutMs: options?.timeoutMs }),
     importFile: (ref, name, type, buffer) =>
       post(NODARO_IMPORT_FILES, { files: [{ ref, name, type, size: buffer.byteLength, buffer }] }, [buffer]),
     playback: (action, frame) => post(NODARO_PLAYBACK, { action, ...(frame === undefined ? {} : { frame }) }),

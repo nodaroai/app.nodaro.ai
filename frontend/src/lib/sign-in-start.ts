@@ -80,3 +80,60 @@ export async function retrySignIn(
     return false
   }
 }
+
+/**
+ * The failures a restart of the sign-in completes: the browser no longer holds
+ * the PKCE verifier its code is exchanged with (auth-js's own
+ * `pkce_code_verifier_not_found`, or a verifier the auth server does not
+ * match, `bad_code_verifier`), or the auth server no longer holds the flow
+ * state the verifier belongs to (`flow_state_not_found`). Every other failure
+ * (a refusal at the provider, a blocked account, an expired flow) is said,
+ * never retried.
+ */
+const LOST_VERIFIER_CODES: ReadonlySet<string> = new Set(["flow_state_not_found", "bad_code_verifier", "pkce_code_verifier_not_found"])
+
+/** The code of a return that brought a code and nothing to exchange it with: this browser holds no verifier for it. */
+export const NO_VERIFIER_CODE = "pkce_code_verifier_not_found"
+
+/** The code of a return whose exchange did not answer within {@link SIGN_IN_CALLBACK_WAIT_MS}. */
+export const CALLBACK_TIMEOUT_CODE = "callback_timeout"
+
+/** How long the callback waits for the code exchange to answer before saying the sign-in did not complete. */
+export const SIGN_IN_CALLBACK_WAIT_MS = 30_000
+
+/** Whether a sign-in failure is a lost verifier: the one a restart completes. */
+export function isLostVerifier(errorCode: string): boolean {
+  return LOST_VERIFIER_CODES.has(errorCode)
+}
+
+/**
+ * The code of an auth error, as the event reports it: the error's own code
+ * (the code exchange's), else the code the auth server put on the address (an
+ * error read from it), else `flow_state_not_found` for an invalid flow state
+ * that carries none, else its class name; `unknown` for anything else.
+ */
+export function signInErrorCode(error: unknown): string {
+  if (typeof error !== "object" || error === null) return "unknown"
+  const { code, details, message, name } = error as { code?: unknown; details?: { code?: unknown }; message?: unknown; name?: unknown }
+  if (typeof code === "string" && code) return code
+  if (typeof details?.code === "string" && details.code) return details.code
+  if (typeof message === "string" && /invalid flow state/i.test(message)) return "flow_state_not_found"
+  return typeof name === "string" && name ? name : "unknown"
+}
+
+/**
+ * Where to start again a sign-in that came back to the callback with a lost
+ * verifier: the start's own way back, once (`planSignInRecovery`, which marks
+ * nothing; `retrySignIn` marks the start retried). Null for any other failure,
+ * for a start already retried or completed, and with no start known.
+ */
+export function lostVerifierRetry(errorCode: string): { readonly returnTo: string } | null {
+  if (!isLostVerifier(errorCode)) return null
+  const plan = planSignInRecovery({
+    start: readSignInStart(),
+    signedIn: false,
+    errorCode,
+    fallback: { login: `${window.location.origin}/login`, target: `${window.location.origin}${DEFAULT_SIGN_IN_PATH}` },
+  })
+  return plan.kind === "retry" ? { returnTo: plan.returnTo } : null
+}

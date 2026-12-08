@@ -89,6 +89,7 @@ const { VIDEO_ROUTE_STAMP_KEY, videoRouteStamp, videoRouteStampOf } = await impo
 const { defaultVideoRoutePolicy } = await import("../../../lib/video-route-policy.js")
 const { ROUTE_REFUSAL_MESSAGES, isRouteCannotTakeRequestError } = await import("../../../lib/video-route-refusal.js")
 const { CREDIT_BASE_USD } = await import("@nodaro/shared/models")
+const { PLATFORM_RUN_WATCH_KEY, payerTagOf, platformRunWatch, platformRunWatchOf } = await import("../../../lib/platform-run-watch.js")
 type Ask = import("../../../lib/private-plugins/types.js").PluginPlatformRouteAsk
 type Answer = import("../../../lib/private-plugins/types.js").PluginPlatformRouteAnswer
 
@@ -180,6 +181,42 @@ describe("admitPlatformRoute", () => {
     expect(input.__videoRouteOutcome).toMatchObject({ route: "alternate", priceMode: "platform", model: "seedance-2-5", baseCredits: 100 })
     // The job's own inputs are kept.
     expect(input.prompt).toBe("a cat")
+  })
+
+  it("keeps a watched run on the default provider: only a signed record is written, and a replay asks nothing", async () => {
+    platformRoute.mockReturnValueOnce({ default: true, watch: { key: "w-1" } })
+    expect(await admitPlatformRoute({ jobId: JOB, priceId: PRICE, heldCredits: 110 })).toBeNull()
+    const input = stored()!
+    expect(input[VIDEO_ROUTE_STAMP_KEY]).toBeUndefined()
+    expect(input.__videoRouteOutcome).toBeUndefined()
+    expect(platformRunWatchOf(input, JOB)).toMatchObject({ kind: "video", model: "seedance-2-5", key: "w-1", service: "image-to-video", baseCredits: 100 })
+    expect(input.prompt).toBe("a cat")
+    expect(funnels.markJobFailedDetailed).not.toHaveBeenCalled()
+    // A replayed reservation of the same job keeps it as it is.
+    h.job = { ...h.job!, input_data: input }
+    platformRoute.mockClear()
+    expect(await admitPlatformRoute({ jobId: JOB, priceId: PRICE, heldCredits: 110 })).toBeNull()
+    expect(platformRoute).not.toHaveBeenCalled()
+  })
+
+  it("names the payer of a watched run only by its opaque tag", async () => {
+    h.job = { ...h.job!, user_id: "user-123" }
+    platformRoute.mockReturnValueOnce({ default: true, watch: { key: "w-1" } })
+    expect(await admitPlatformRoute({ jobId: JOB, priceId: PRICE, heldCredits: 110 })).toBeNull()
+    const input = stored()!
+    expect(platformRunWatchOf(input, JOB)?.payer).toBe(payerTagOf("user-123"))
+    expect(JSON.stringify(input[PLATFORM_RUN_WATCH_KEY])).not.toContain("user-123")
+  })
+
+  it.each([
+    ["an empty key", { default: true, watch: { key: "" } }],
+    ["no watch", { default: true }],
+    ["a key too long", { default: true, watch: { key: "x".repeat(201) } }],
+  ])("reads %s as a null answer: nothing written", async (_name, answer) => {
+    platformRoute.mockReturnValueOnce(answer as never)
+    expect(await admitPlatformRoute({ jobId: JOB, priceId: PRICE, heldCredits: 110 })).toBeNull()
+    expect(h.updates).toEqual([])
+    expect(stored()?.[PLATFORM_RUN_WATCH_KEY]).toBeUndefined()
   })
 
   it("takes the run's add-ons off the base it asks with", async () => {
@@ -516,7 +553,37 @@ describe("reportPlatformSettled", () => {
   it("tells the route what the person was charged and what it billed, once the charge is committed", async () => {
     h.job = { [VIDEO_ROUTE_STAMP_KEY]: platformStamp(), outcome: { baseCredits: 100 } }
     await reportPlatformSettled({ jobId: JOB, usageLogId: "log" })
-    expect(settled).toHaveBeenCalledWith({ jobId: JOB, model: "seedance-2-5", service: "image-to-video", routeId: "rt:x", chargedCredits: 110, baseCredits: 100, billedUsd: 0.75 })
+    expect(settled).toHaveBeenCalledWith({ jobId: JOB, model: "seedance-2-5", service: "image-to-video", routeId: "rt:x", chargedCredits: 110, baseCredits: 100, billedUsd: 0.75, deliveredBy: "route" })
+  })
+
+  it("says the default provider delivered a route-decided job the route never delivered", async () => {
+    h.job = { [VIDEO_ROUTE_STAMP_KEY]: platformStamp(), outcome: { baseCredits: 100 } }
+    h.ledger = { tasks: [{ send: 1, ref: "t0", billedUsd: null, outcome: "failed" }] }
+    await reportPlatformSettled({ jobId: JOB, usageLogId: "log" })
+    expect(settled.mock.calls[0]![0]).toMatchObject({ routeId: "rt:x", billedUsd: null, deliveredBy: "default" })
+    expect(settled.mock.calls[0]![0]).not.toHaveProperty("watchKey")
+  })
+
+  it("reports a watched run the default provider delivered, with its key, in the environment that admitted it", async () => {
+    const watch = platformRunWatch(JOB, { kind: "video", model: "seedance-2-5", key: "w-1", service: "image-to-video", baseCredits: 100 })
+    h.job = { watch }
+    await reportPlatformSettled({ jobId: JOB, usageLogId: "log" })
+    expect(settled).toHaveBeenCalledWith({ jobId: JOB, model: "seedance-2-5", service: "image-to-video", routeId: "", chargedCredits: 110, baseCredits: 100, billedUsd: null, deliveredBy: "default", watchKey: "w-1" })
+    // Another environment's watched run, an image's, a copy onto another job, or a charge not committed: nothing.
+    settled.mockClear()
+    const envBefore = process.env.RUNTIME_ENV
+    process.env.RUNTIME_ENV = "elsewhere"
+    await reportPlatformSettled({ jobId: JOB, usageLogId: "log" })
+    if (envBefore === undefined) delete process.env.RUNTIME_ENV
+    else process.env.RUNTIME_ENV = envBefore
+    h.job = { watch: platformRunWatch(JOB, { kind: "image", model: "m", key: "w-1", baseCredits: 1 }) }
+    await reportPlatformSettled({ jobId: JOB, usageLogId: "log" })
+    h.job = { watch: platformRunWatch("another-job", { kind: "video", model: "m", key: "w-1", baseCredits: 1 }) }
+    await reportPlatformSettled({ jobId: JOB, usageLogId: "log" })
+    h.job = { watch }
+    h.log = { status: "reserved", credits_used: 110 }
+    await reportPlatformSettled({ jobId: JOB, usageLogId: "log" })
+    expect(settled).not.toHaveBeenCalled()
   })
 
   it("says nothing for a job not run at the platform's price, a charge not committed, or a route that does not listen", async () => {

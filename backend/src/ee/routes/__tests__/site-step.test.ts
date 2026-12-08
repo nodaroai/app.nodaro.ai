@@ -238,6 +238,26 @@ describe("POST /v1/site/step", () => {
     expect(rpc).not.toHaveBeenCalled()
   })
 
+  it("counts a signed-out visit once in its week and month only where the admin turned that on", async () => {
+    const uniques = () => rpc.mock.calls.filter(([fn]) => fn === "bump_site_unique").map(([, args]) => (args as { p_period: string }).p_period)
+    await step({ mark: "visit" })
+    expect(uniques()).toEqual([])
+    vi.mocked(getSiteStepConfig).mockResolvedValue({ offCountries: [], uniquePeriods: true })
+    // Another browser on the network, then the same one again, then on another site: one of each period.
+    await step({ mark: "visit" }, { "user-agent": IPHONE })
+    await step({ mark: "visit" }, { "user-agent": IPHONE })
+    await step({ mark: "visit" }, { "user-agent": IPHONE, origin: "https://nodaro.ai" })
+    expect(uniques()).toEqual(["week", "month"])
+    // The same browser in another language is another key; a step that is not a visit, or a signed-in one, is not counted.
+    await step({ mark: "visit" }, { "user-agent": IPHONE, "accept-language": "he-IL,he;q=0.9" })
+    expect(uniques()).toEqual(["week", "month", "week", "month"])
+    await step({ mark: "pricing_open" }, { "user-agent": GOOGLEBOT })
+    await step({ mark: "visit" }, { authorization: "Bearer good", "x-forwarded-for": "81.2.69.161" })
+    expect(uniques()).toHaveLength(4)
+    // No key in Redis holds the address or the browser's name.
+    expect([...fake.redis!.strings.keys()].some((k) => k.includes(ADDRESS) || k.includes("iPhone"))).toBe(false)
+  })
+
   it("counts nothing in a country the switch turns off, or anywhere under '*'", async () => {
     vi.mocked(getSiteStepConfig).mockResolvedValue({ offCountries: ["DE"] })
     await step({ mark: "visit" })

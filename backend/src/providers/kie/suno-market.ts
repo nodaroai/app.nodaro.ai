@@ -12,7 +12,10 @@
  *   - Add Vocals         — `ai-music-api/add-vocals` with the song's file
  *                          (`upload_url`) and the person's direction;
  *   - Add Instrumental   — `ai-music-api/add-instrumental`, likewise
- *                          (bodies: `suno-add-track.ts`).
+ *                          (bodies: `suno-add-track.ts`);
+ *   - Song Mashup        — `ai-music-api/mashup` with the two songs' files
+ *                          and the lyrics to sing (body: `suno-mashup.ts`,
+ *                          decided 2026-12-05).
  *
  * Every other Suno call keeps its own endpoint and body in `suno-client.ts`,
  * byte for byte: a cover of an uploaded file, a WAV of a generated track.
@@ -38,9 +41,11 @@ import {
   sunoAddVocalsInput,
   type SunoAddTrackRun,
 } from "./suno-add-track.js"
+import { SUNO_MASHUP_MARKET_MODEL, sunoMashupInput, type SunoMashupRun } from "./suno-mashup.js"
 import {
   SUNO_MAX_POLL_ATTEMPTS,
   pollSunoEndpoint,
+  sunoTrackTextsOf,
   type SunoConvertWavResult,
   type SunoTaskResult,
   type SunoTrack,
@@ -114,6 +119,7 @@ export function sunoMarketTracksOf(data: Record<string, unknown> | undefined): S
       ...(str(t.title) ? { title: str(t.title) } : {}),
       ...(typeof duration === "number" && Number.isFinite(duration) ? { duration } : {}),
       ...(str(t.image_url) ?? str(t.imageUrl) ? { imageUrl: str(t.image_url) ?? str(t.imageUrl) } : {}),
+      ...sunoTrackTextsOf(t),
     }]
   })
 }
@@ -264,8 +270,8 @@ export async function sunoConvertWavStem(
 // ADD VOCALS / ADD INSTRUMENTAL
 // =============================================================================
 
-/** One add-track task: create it, save its id, poll it to its tracks. */
-async function runSunoAddTrack(
+/** One music task on this lane: create it, save its id, poll it to its tracks. */
+async function runSunoMarketMusic(
   label: string,
   marketModel: string,
   input: Record<string, unknown>,
@@ -283,10 +289,27 @@ async function runSunoAddTrack(
 
 /** Sing over a song: the song's file, the style, and the lyrics or direction when given. */
 export async function sunoAddVocals(run: SunoAddTrackRun, reconcileOpts?: ReconcileOpts): Promise<SunoTaskResult> {
-  return runSunoAddTrack("Add vocals", SUNO_ADD_VOCALS_MARKET_MODEL, sunoAddVocalsInput(run), reconcileOpts)
+  return runSunoMarketMusic("Add vocals", SUNO_ADD_VOCALS_MARKET_MODEL, sunoAddVocalsInput(run), reconcileOpts)
 }
 
 /** Play under a vocal: the song's file and the style (sent as `tags`). */
 export async function sunoAddInstrumental(run: SunoAddTrackRun, reconcileOpts?: ReconcileOpts): Promise<SunoTaskResult> {
-  return runSunoAddTrack("Add instrumental", SUNO_ADD_INSTRUMENTAL_MARKET_MODEL, sunoAddInstrumentalInput(run), reconcileOpts)
+  return runSunoMarketMusic("Add instrumental", SUNO_ADD_INSTRUMENTAL_MARKET_MODEL, sunoAddInstrumentalInput(run), reconcileOpts)
 }
+
+// =============================================================================
+// SONG MASHUP
+// =============================================================================
+
+/** Mix two songs into one: their files, the style, the title, and the lyrics to sing (none: no singing). */
+export async function sunoMashup(run: SunoMashupRun, reconcileOpts?: ReconcileOpts): Promise<SunoTaskResult> {
+  return runSunoMarketMusic("Mashup", SUNO_MASHUP_MARKET_MODEL, sunoMashupInput(run), reconcileOpts)
+}
+
+/**
+ * What KIE charges for one mashup request (both takes): 12 KIE credits, the
+ * figure every test run on 2026-12-05 reported (`creditsConsumed`), with or
+ * without lyrics.
+ */
+export const SUNO_MASHUP_KIE_CREDITS = 12
+export const SUNO_MASHUP_PROVIDER_COST_USD = SUNO_MASHUP_KIE_CREDITS * KIE_CREDIT_USD

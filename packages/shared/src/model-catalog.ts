@@ -519,7 +519,10 @@ export interface ModelCatalogEntryFields {
   resolutionsByAspectRatio?: Readonly<Record<string, readonly string[]>>
   /** The resolution a caller who names none lands on when it is not the
    *  cheapest entry (see `defaultResolutionFor`). `GET /v1/models` and MCP
-   *  `list_models` serve it as declared, on the models that declare it. */
+   *  `list_models` serve it as declared, on the models that declare it. A
+   *  model may declare it even where it is the first entry: the pricing page
+   *  then states that size for the price of a request that names none (its
+   *  bare id), so declare it only where the run it starts is sent at that size. */
   defaultResolution?: string
   /**
    * What this model actually RENDERS for a resolution outside `resolutions`.
@@ -1027,6 +1030,8 @@ const IMAGE_MODELS: Record<string, ModelCatalogEntry> = {
     features: ["reference-image", "google-search"],
     aspectRatios: NANO_BANANA_RATIOS,
     resolutions: ["1K", "2K", "4K"],
+    // A run that names no size is sent at 1K (its provider config's `resolution: "1K"`), at the bare id's price.
+    defaultResolution: "1K",
     pricing: [
       { identifier: "nano-banana-2", credits: 20, note: "1K default" },
       { identifier: "nano-banana-2:2K", credits: 50, note: "2K" },
@@ -1048,6 +1053,8 @@ const IMAGE_MODELS: Record<string, ModelCatalogEntry> = {
     features: ["reference-image"],
     aspectRatios: NANO_BANANA_2_1_RATIOS,
     resolutions: ["1K", "2K", "4K"],
+    // A run that names no size is sent at 1K (its provider config's `resolution: "1K"`), at the bare id's price.
+    defaultResolution: "1K",
     pricing: [
       { identifier: "nano-banana-2-1", credits: 10, note: "1K default" },
       { identifier: "nano-banana-2-1:2K", credits: 20, note: "2K" },
@@ -1436,6 +1443,8 @@ const IMAGE_MODELS: Record<string, ModelCatalogEntry> = {
     features: ["reference-image"],
     aspectRatios: GPT_IMAGE_2_RATIOS,
     resolutions: ["1K", "2K", "4K"],
+    // A run that names no size is sent at 1K (its provider config's `resolution: "1K"`), at the bare id's price.
+    defaultResolution: "1K",
     pricing: [
       { identifier: "gpt-image-2", credits: 15, note: "1K default" },
       { identifier: "gpt-image-2:2K", credits: 25, note: "2K" },
@@ -1458,6 +1467,8 @@ const IMAGE_MODELS: Record<string, ModelCatalogEntry> = {
     features: ["reference-image"],
     aspectRatios: GPT_IMAGE_2_RATIOS,
     resolutions: ["1K", "2K", "4K"],
+    // A run that names no size is sent at 1K (its provider config's `resolution: "1K"`), at the bare id's price.
+    defaultResolution: "1K",
     pricing: [
       { identifier: "gpt-image-2-i2i", credits: 15, note: "1K default" },
       { identifier: "gpt-image-2-i2i:2K", credits: 25, note: "2K" },
@@ -1478,6 +1489,8 @@ const IMAGE_MODELS: Record<string, ModelCatalogEntry> = {
     features: ["reference-image"],
     aspectRatios: GPT_IMAGE_2_5_RATIOS,
     resolutions: ["1K", "2K", "4K"],
+    // A run that names no size is sent at 1K (its provider config's `resolution: "1K"`), at the bare id's price.
+    defaultResolution: "1K",
     resolutionsByAspectRatio: GPT_IMAGE_2_5_RESOLUTIONS_BY_RATIO,
     backgrounds: GPT_IMAGE_BACKGROUNDS,
     transparentResolution: "1K",
@@ -1507,6 +1520,8 @@ const IMAGE_MODELS: Record<string, ModelCatalogEntry> = {
     features: ["reference-image"],
     aspectRatios: GPT_IMAGE_2_5_RATIOS,
     resolutions: ["1K", "2K", "4K"],
+    // A run that names no size is sent at 1K (its provider config's `resolution: "1K"`), at the bare id's price.
+    defaultResolution: "1K",
     resolutionsByAspectRatio: GPT_IMAGE_2_5_RESOLUTIONS_BY_RATIO,
     backgrounds: GPT_IMAGE_BACKGROUNDS,
     transparentResolution: "1K",
@@ -1536,6 +1551,8 @@ const IMAGE_MODELS: Record<string, ModelCatalogEntry> = {
     features: ["reference-image"],
     aspectRatios: GPT_IMAGE_2_5_RATIOS,
     resolutions: ["1K", "2K", "4K"],
+    // A run that names no size is sent at 1K (its provider config's `resolution: "1K"`), at the bare id's price.
+    defaultResolution: "1K",
     resolutionsByAspectRatio: GPT_IMAGE_2_5_RESOLUTIONS_BY_RATIO,
     backgrounds: GPT_IMAGE_BACKGROUNDS,
     transparentResolution: "1K",
@@ -1565,6 +1582,8 @@ const IMAGE_MODELS: Record<string, ModelCatalogEntry> = {
     features: ["reference-image"],
     aspectRatios: GPT_IMAGE_2_5_RATIOS,
     resolutions: ["1K", "2K", "4K"],
+    // A run that names no size is sent at 1K (its provider config's `resolution: "1K"`), at the bare id's price.
+    defaultResolution: "1K",
     resolutionsByAspectRatio: GPT_IMAGE_2_5_RESOLUTIONS_BY_RATIO,
     backgrounds: GPT_IMAGE_BACKGROUNDS,
     transparentResolution: "1K",
@@ -2545,7 +2564,7 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     modes: ["i2v", "t2v"] as const,
     family: "MiniMax",
     maker: "minimax",
-    label: "minimax-h3",
+    label: "MiniMax H3",
     series: "Hailuo",
     description: "MiniMax H3 — premium multimodal tier: first/last frame + image/video/audio references, native audio, 2K (default) or 768P output, 4-15s per-second pricing.",
     useCases: ["premium", "narrative"],
@@ -3206,16 +3225,16 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     // KIE refuses a seed on Seedance 2.5 (422) — the provider config omits it.
     noSeed: true,
     pricing: [
-      { identifier: "seedance-2-5", credits: 1260, note: "default 8s 720p — see :Ns:res variants for exact" },
-      { identifier: "seedance-2-5:8s:480p", credits: 560, note: "8s 480p" },
-      { identifier: "seedance-2-5:8s:720p", credits: 1260, note: "8s 720p" },
-      { identifier: "seedance-2-5:8s:1080p", credits: 3160, note: "8s 1080p" },
+      { identifier: "seedance-2-5", credits: 861, note: "default 8s 720p — see :Ns:res variants for exact" },
+      { identifier: "seedance-2-5:8s:480p", credits: 381, note: "8s 480p" },
+      { identifier: "seedance-2-5:8s:720p", credits: 861, note: "8s 720p" },
+      { identifier: "seedance-2-5:8s:1080p", credits: 2116, note: "8s 1080p" },
       { identifier: "seedance-2-5:8s:480p-ref", credits: 340, note: "8s 480p with reference video" },
       { identifier: "seedance-2-5:8s:720p-ref", credits: 760, note: "8s 720p with reference video" },
       { identifier: "seedance-2-5:8s:1080p-ref", credits: 1900, note: "8s 1080p with reference video" },
-      { identifier: "seedance-2-5:30s:480p", credits: 2100, note: "30s 480p (max)" },
-      { identifier: "seedance-2-5:30s:720p", credits: 4730, note: "30s 720p (max)" },
-      { identifier: "seedance-2-5:30s:1080p", credits: 11850, note: "30s 1080p (max)" },
+      { identifier: "seedance-2-5:30s:480p", credits: 1440, note: "30s 480p (max)" },
+      { identifier: "seedance-2-5:30s:720p", credits: 3207, note: "30s 720p (max)" },
+      { identifier: "seedance-2-5:30s:1080p", credits: 7909, note: "30s 1080p (max)" },
       { identifier: "seedance-2-5:8s:4k", credits: 5020, note: "8s 4K" },
       { identifier: "seedance-2-5:8s:4k-ref", credits: 3100, note: "8s 4K with reference video" },
       { identifier: "seedance-2-5:30s:4k", credits: 18830, note: "30s 4K (max)" },
@@ -3288,14 +3307,14 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     defaultDuration: 5,
     resolutions: ["480p", "720p", "1080p"],
     pricing: [
-      { identifier: "wan-3", credits: 200, note: "default 5s 720p — see :Ns:res variants for exact" },
-      { identifier: "wan-3:5s:720p", credits: 200, note: "5s 720p (the default tier)" },
-      { identifier: "wan-3:8s:480p", credits: 160, note: "8s 480p" },
-      { identifier: "wan-3:8s:720p", credits: 320, note: "8s 720p" },
-      { identifier: "wan-3:8s:1080p", credits: 640, note: "8s 1080p" },
-      { identifier: "wan-3:30s:480p", credits: 600, note: "30s 480p (max)" },
-      { identifier: "wan-3:30s:720p", credits: 1200, note: "30s 720p (max)" },
-      { identifier: "wan-3:30s:1080p", credits: 2400, note: "30s 1080p (max)" },
+      { identifier: "wan-3", credits: 171, note: "default 5s 720p — see :Ns:res variants for exact" },
+      { identifier: "wan-3:5s:720p", credits: 171, note: "5s 720p (the default tier)" },
+      { identifier: "wan-3:8s:480p", credits: 138, note: "8s 480p" },
+      { identifier: "wan-3:8s:720p", credits: 275, note: "8s 720p" },
+      { identifier: "wan-3:8s:1080p", credits: 550, note: "8s 1080p" },
+      { identifier: "wan-3:30s:480p", credits: 515, note: "30s 480p (max)" },
+      { identifier: "wan-3:30s:720p", credits: 1031, note: "30s 720p (max)" },
+      { identifier: "wan-3:30s:1080p", credits: 2061, note: "30s 1080p (max)" },
     ],
   },
   "wan-3-prime": {

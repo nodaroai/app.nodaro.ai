@@ -356,8 +356,10 @@ model's own rows, and read through one resolver that a totality test holds.
 
 ## Known gaps
 
-- **No upstream cancel.** Cancelling refunds the job, but the run it started is
-  not stopped upstream.
+- **No upstream cancel.** A cancel refunds the job only before its run starts.
+  Once the claim is written, the job is left running and is charged (the stop
+  rule, `backend/src/lib/stop-rule.ts`): the run it started is not stopped
+  upstream.
 - **A run lost between `start` and saving its reference is paid upstream and
   refunded here.** This happens when the worker dies in that window, or the
   save fails and the worker dies later. The claim stops a second run, and the

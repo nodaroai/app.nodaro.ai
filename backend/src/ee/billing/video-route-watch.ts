@@ -17,8 +17,12 @@
  *      not (known losses: a run that failed or was cancelled, a replaced send,
  *      a send given up on whose bill arrived) — beside what the route reports
  *      its account spent that whole UTC day (`spend()` counts whole UTC days).
- *      The account is shared, so here its figure is context only. Unreported
- *      bills, unresolved sends and known losses are alerted from the ledger.
+ *      The account is shared by every environment on this database, so its
+ *      spend is set against EVERY environment's bills and routed image jobs'
+ *      cost for the day (video-route-account.ts `recordedUsdByEnv`; each
+ *      environment's figure beside the sum), never against this one's alone,
+ *      and the difference is context only. Unreported bills, unresolved sends
+ *      and known losses are alerted from this environment's ledger.
  *    - the WHOLE account (once per account, ee/billing/video-route-account.ts):
  *      the account's spend against everything recorded for the day across
  *      every environment and the unrouted alternate-route jobs, alerting both
@@ -34,8 +38,11 @@ import { getPluginServices } from "../../lib/private-plugins/services-registry.j
 import { unpaidChargesEnforced } from "../../lib/video-route-policy.js"
 import { readSettingsRowValue, updateSettingsRow, videoRouteSpendDaysKey } from "../../lib/video-route-policy-store.js"
 import { countHeldRouteSettles, countLateBills, countStuckDeferredRepayments, envWroteLedgerSince, readOtherEnvOpenSettles } from "../../lib/video-route-ledger.js"
-import { fetchKieCreditSnapshotsSince } from "../routes/admin-kie-credits.js"
-import { ACCOUNT_DAYS_TRAILING, MIDNIGHT_STRADDLE_ALLOWANCE_USD, ledgerTasksBilledBetween, reconcileRouteAccount } from "./video-route-account.js"
+import { fetchKieCreditReadingsSince } from "../routes/admin-kie-credits.js"
+import {
+  ACCOUNT_DAYS_TRAILING, MIDNIGHT_STRADDLE_ALLOWANCE_USD, ledgerTasksBilledBetween, reconcileRouteAccount, recordedUsdByEnv, roundUsd, routedImageFigures, routedImageJobsBetween,
+  type BilledTask, type RoutedImageJob,
+} from "./video-route-account.js"
 export { MIDNIGHT_STRADDLE_ALLOWANCE_USD } from "./video-route-account.js"
 
 /** One balance alert per account at most this often. */
@@ -56,21 +63,26 @@ function alertThrottled(key: string, now: number): boolean {
 export interface BalanceCheck {
   route: { availableUsd: number; heldUsd: number; observedAt: string } | null
   defaultProviderCredits: number | null
+  /** False: this environment kept no reading in the last hours, so the figure is another environment's. Null with no figure. */
+  defaultProviderSameEnvironment: boolean | null
   alerted: string[]
 }
 
-/** Both balances as they stand (the route's live account, the default provider's latest snapshot). Never throws. */
-export async function readBalances(): Promise<Pick<BalanceCheck, "route" | "defaultProviderCredits">> {
+/** The note an alert or a screen adds to a figure read from another environment's readings. */
+export const ANOTHER_ENVIRONMENTS_READING = "read from another environment's balance readings: this one has none yet"
+
+/** Both balances as they stand (the route's live account, the default provider's latest snapshot, this environment's). Never throws. */
+export async function readBalances(): Promise<Pick<BalanceCheck, "route" | "defaultProviderCredits" | "defaultProviderSameEnvironment">> {
   const service = getPluginServices().alternateRoutes
   const route = typeof service?.account === "function" ? await service.account().catch(() => null) : null
-  const snapshots = await fetchKieCreditSnapshotsSince(3).catch(() => [])
-  const latest = snapshots.at(-1)
-  return { route, defaultProviderCredits: latest ? latest.credits : null }
+  const readings = await fetchKieCreditReadingsSince(3).catch(() => ({ rows: [], sameEnvironment: true }))
+  const latest = readings.rows.at(-1)
+  return { route, defaultProviderCredits: latest ? latest.credits : null, defaultProviderSameEnvironment: latest ? readings.sameEnvironment : null }
 }
 
 /** The hourly balance check. Never throws. */
 export async function checkRouteBalances(now = Date.now()): Promise<BalanceCheck> {
-  const out: BalanceCheck = { route: null, defaultProviderCredits: null, alerted: [] }
+  const out: BalanceCheck = { route: null, defaultProviderCredits: null, defaultProviderSameEnvironment: null, alerted: [] }
   try {
     const policy = (await getAppSettings()).video_route_policy
     Object.assign(out, await readBalances())
@@ -83,8 +95,9 @@ export async function checkRouteBalances(now = Date.now()): Promise<BalanceCheck
     }
     const defaultFloor = policy?.defaultProviderBalanceAlertCredits
     if (out.defaultProviderCredits !== null && typeof defaultFloor === "number" && out.defaultProviderCredits < defaultFloor && !alertThrottled("default", now)) {
-      console.error(`[ALERT] the default video provider's account holds ${out.defaultProviderCredits} of its credits (below the ${defaultFloor} set in Admin → Video route).`)
-      await recordVideoRouteAlert({ key: "balance:default", kind: "balance", message: `Default provider balance ${out.defaultProviderCredits} is below the configured ${defaultFloor} credit threshold.` })
+      const whose = out.defaultProviderSameEnvironment === false ? ` (${ANOTHER_ENVIRONMENTS_READING})` : ""
+      console.error(`[ALERT] the default video provider's account holds ${out.defaultProviderCredits} of its credits (below the ${defaultFloor} set in Admin → Video route)${whose}.`)
+      await recordVideoRouteAlert({ key: "balance:default", kind: "balance", message: `Default provider balance ${out.defaultProviderCredits} is below the configured ${defaultFloor} credit threshold${whose}.` })
       lastBalanceAlert.set("default", now)
       out.alerted.push("default")
     }
@@ -96,16 +109,46 @@ export async function checkRouteBalances(now = Date.now()): Promise<BalanceCheck
 
 export interface SpendDay {
   day: string
-  /** Cost recorded on the routed jobs that completed that day. */
+  /** Cost recorded in THIS environment on the routed jobs that completed that day. */
   recordedUsd: number
-  /** Cost recorded on routed jobs that failed after the route billed them (refunded to the person): known losses. */
+  /** Cost recorded in THIS environment on routed jobs that failed after the route billed them (refunded to the person): known losses. */
   lossesUsd: number
+  /**
+   * THIS environment's routed image jobs of that day the route billed (they
+   * write no ledger; video-route-account.ts `routedImageFigures`): the billed
+   * figures and how many had one, those with none at their quote and those
+   * with no quote either, and those that did not complete (a known loss, within
+   * the others). Absent on a day kept before they were counted.
+   */
+  imagesUsd?: number
+  imagePendingUsd?: number
+  imageUnpriced?: number
+  imageLossUsd?: number
+  imageLossJobs?: number
+  imageJobs?: number
+  /**
+   * Everything every environment recorded that day: its verified bills
+   * (charged runs and known losses alike) and its routed image jobs' cost
+   * (`recordedUsdByEnv`, the account check's own rule), the figure the
+   * account's spend is set against. Absent on a day kept before it was
+   * recorded.
+   */
+  allEnvironmentsUsd?: number
+  /** The same, per environment. Absent on a day kept before it was recorded. */
+  byEnv?: Record<string, number>
   /** What the route reports it spent that whole UTC day. */
   actualUsd: number | null
   videoSeconds: number | null
-  /** What the shared account spent beyond this environment's ledger: actual − recorded − losses (null with no route figure). Context only: never attributed to this environment, never alerted here (the account's own pass compares the account with every environment). */
+  /**
+   * What the shared account spent beyond everything every environment
+   * recorded: actual − `allEnvironmentsUsd` (null with no route figure; the policy's known other
+   * spend, `accountOtherSpendUsdPerDay`, is not taken off). Context only, never
+   * alerted here (the account's own pass alerts, with the bills still to come,
+   * the unrouted jobs and the known other spend counted too). A day kept before `allEnvironmentsUsd`
+   * was recorded holds it against this environment's bills alone.
+   */
   unexplainedUsd: number | null
-  /** What this environment's ledger recorded beyond the WHOLE shared account's spend (0 when none; null with no route figure). Context only: the account's own pass alerts it, against every environment's bills. */
+  /** What every environment's bills come to beyond the shared account's spend (0 when none; null with no route figure). Context only: the account's own pass alerts it. */
   overRecordedUsd?: number | null
   jobs: number
   failedJobs: number
@@ -124,16 +167,20 @@ export function spendDrifted(recordedUsd: number, unexplainedUsd: number, percen
   return unexplainedUsd > Math.max(recordedUsd * (percent / 100), MIDNIGHT_STRADDLE_ALLOWANCE_USD)
 }
 
+type OwnTask = { jobId: string; billedUsd: number | null; outcome: string | null; ownLoss: boolean; status: string | null; at: string }
+
 /**
- * This environment's task rows whose bill belongs to the day [start, end) on
- * the route's books (video-route-account.ts `ledgerTasksBilledBetween`: the
- * route's own completion time, else the time the task was first read done),
- * with the status of the job each belongs to. A job's own sends and a plugin
- * run's segments (rows of their parent) are each there: the ledger, not
- * `jobs.provider_cost`.
+ * The task rows whose bill belongs to the day [start, end) on the route's
+ * books (video-route-account.ts `ledgerTasksBilledBetween`: the route's own
+ * completion time, else the time the task was first read done), of every
+ * environment (`all`), and this environment's (`own`) with the status of the
+ * job each belongs to. A job's own sends and a plugin run's segments (rows of
+ * their parent) are each there: the ledger, not `jobs.provider_cost`.
  */
-async function ledgerTasksBetween(start: Date, end: Date): Promise<Array<{ jobId: string; billedUsd: number | null; outcome: string | null; ownLoss: boolean; status: string | null; at: string }>> {
-  const tasks = await ledgerTasksBilledBetween(start, end, getRuntimeEnv())
+async function ledgerTasksBetween(start: Date, end: Date): Promise<{ own: OwnTask[]; all: BilledTask[] }> {
+  const all = await ledgerTasksBilledBetween(start, end)
+  const env = getRuntimeEnv()
+  const tasks = all.filter((t) => t.env === env)
   const ids = [...new Set(tasks.map((t) => t.jobId))]
   const status = new Map<string, string>()
   for (let i = 0; i < ids.length; i += PAGE) {
@@ -142,7 +189,8 @@ async function ledgerTasksBetween(start: Date, end: Date): Promise<Array<{ jobId
     if (error) throw new Error(error.message)
     for (const r of (data ?? []) as Array<{ id: string; status: string }>) status.set(r.id, r.status)
   }
-  return tasks.map((t) => ({ jobId: t.jobId, billedUsd: t.billedUsd, outcome: t.outcome, ownLoss: t.ownLoss, status: status.get(t.jobId) ?? null, at: t.at }))
+  const own = tasks.map((t) => ({ jobId: t.jobId, billedUsd: t.billedUsd, outcome: t.outcome, ownLoss: t.ownLoss, status: status.get(t.jobId) ?? null, at: t.at }))
+  return { own, all }
 }
 
 /**
@@ -163,7 +211,8 @@ export async function reconcileRouteSpend(now = new Date()): Promise<SpendDay | 
     if (!settings.video_route_policy) return null
     const { day, start, end } = previousUtcDay(now)
     const windowStart = new Date(end.getTime() - ACCOUNT_DAYS_TRAILING * 86_400_000)
-    const tasks = await ledgerTasksBetween(windowStart, end)
+    const [{ own: tasks, all: everyEnv }, images] = await Promise.all([ledgerTasksBetween(windowStart, end), routedImageJobsBetween(windowStart, end, now)])
+    const env = getRuntimeEnv()
     const kept = new Map(spendDaysOf(await readSettingsRowValue(videoRouteSpendDaysKey()).catch(() => null)).map((d) => [d.day, d]))
     const at = new Date().toISOString()
 
@@ -175,12 +224,13 @@ export async function reconcileRouteSpend(now = new Date()): Promise<SpendDay | 
     for (let i = 0; i < ACCOUNT_DAYS_TRAILING; i++) {
       const dayStart = end.getTime() - (i + 1) * 86_400_000
       const thisDay = new Date(dayStart).toISOString().slice(0, 10)
-      const own = tasks.filter((t) => {
+      const inDay = (t: { at: string }): boolean => {
         const ms = Date.parse(t.at)
         return ms >= dayStart && ms < dayStart + 86_400_000
-      })
+      }
       const figures = i === 0 ? latest : { actualUsd: kept.get(thisDay)?.actualUsd ?? null, videoSeconds: kept.get(thisDay)?.videoSeconds ?? null }
-      const summary = summarizeSpendDay(thisDay, own, figures, at)
+      const dayImages = images.filter(inDay)
+      const summary = summarizeSpendDay(thisDay, tasks.filter(inDay), dayImages.filter((j) => j.env === env), recordedUsdByEnv(everyEnv.filter(inDay), dayImages), figures, at)
       results.push(summary.day)
       if (i > 0) continue
       if (summary.unresolved > 0) {
@@ -203,10 +253,17 @@ export async function reconcileRouteSpend(now = new Date()): Promise<SpendDay | 
   }
 }
 
-/** One day of this environment's ledger, summed (the day's tasks only). Pure. */
+/**
+ * One day of this environment's ledger and routed images, summed (the day's
+ * only), beside what every environment recorded for the day (`byEnv`,
+ * `recordedUsdByEnv`): the shared account's spend is set against their sum.
+ * Pure.
+ */
 function summarizeSpendDay(
   day: string,
-  tasks: ReadonlyArray<{ jobId: string; billedUsd: number | null; outcome: string | null; ownLoss: boolean; status: string | null }>,
+  tasks: ReadonlyArray<OwnTask>,
+  ownImages: ReadonlyArray<RoutedImageJob>,
+  byEnv: Readonly<Record<string, number>>,
   figures: { actualUsd: number | null; videoSeconds: number | null },
   at: string,
 ): { day: SpendDay; unresolved: number; unresolvedJobs: string[]; unreported: number } {
@@ -241,13 +298,22 @@ function summarizeSpendDay(
       recordedUsd += task.billedUsd
     }
   }
-  // The account is shared (other environments, traffic that never reaches this ledger): both
-  // differences are context here. The account's own pass compares it with everything recorded.
+  // The account is shared by every environment on this database, so its spend is set against all of
+  // their bills, never this one's alone. Both differences are context here (traffic that never reaches
+  // a ledger is another reason): the account's own pass compares it with everything recorded and alerts.
   const { actualUsd, videoSeconds } = figures
-  const unexplainedUsd = actualUsd === null ? null : actualUsd - recordedUsd - lossesUsd
-  const overRecordedUsd = actualUsd === null ? null : Math.max(0, recordedUsd + lossesUsd - actualUsd)
+  // This environment's routed images, summed the one way the account check sums every environment's.
+  const img = routedImageFigures(ownImages)
+  const allEnvironmentsUsd = roundUsd(Object.values(byEnv).reduce((sum, usd) => sum + usd, 0))
+  const unexplainedUsd = actualUsd === null ? null : roundUsd(actualUsd - allEnvironmentsUsd)
+  const overRecordedUsd = actualUsd === null ? null : roundUsd(Math.max(0, allEnvironmentsUsd - actualUsd))
   return {
-    day: { day, recordedUsd, lossesUsd, actualUsd, videoSeconds, unexplainedUsd, overRecordedUsd, jobs: delivered.size, failedJobs: lost.size, at },
+    day: {
+      day, recordedUsd, lossesUsd,
+      imagesUsd: img.billedUsd, imageJobs: img.billedJobs, imagePendingUsd: img.pendingUsd, imageUnpriced: img.unpriced, imageLossUsd: img.lossUsd, imageLossJobs: img.lossJobs,
+      allEnvironmentsUsd, byEnv: { ...byEnv },
+      actualUsd, videoSeconds, unexplainedUsd, overRecordedUsd, jobs: delivered.size, failedJobs: lost.size, at,
+    },
     unresolved, unresolvedJobs: [...unresolvedJobs], unreported,
   }
 }

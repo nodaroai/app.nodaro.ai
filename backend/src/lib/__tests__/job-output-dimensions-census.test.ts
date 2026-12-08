@@ -68,7 +68,6 @@ const LEDGER: ReadonlyMap<string, Entry> = new Map<string, Entry>([
   ["routes/jobs-from-upload.ts", { publishes: ["image-edit"], via: JOBS_FROM_UPLOAD_LANES }],
 
   ["workers/handlers/suno.ts", { notAnOutput: "each Suno track's cover art, nested in sunoTracks[] of an audio job" }],
-  ["lib/reconcile/kie.ts", { notAnOutput: "the same Suno track cover art, on the reconcile path" }],
   ["workers/handlers/heygen-avatar.ts", { notAnOutput: "the avatar photo sent to HeyGen; the job's output is a video" }],
   ["lib/private-plugins/toolkit.ts", { notAnOutput: "the start frame a plugin's video render sends to the provider (frame fit)" }],
   ["routes/image-overlay-placement.ts", { notAnOutput: "the request's image the vision model reads; the job's output is a placement (JSON)" }],

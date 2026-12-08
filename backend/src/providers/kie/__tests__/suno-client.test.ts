@@ -8,7 +8,6 @@
  *   - sunoGenerate     /api/v1/generate
  *   - sunoCover        /api/v1/generate/upload-cover
  *   - sunoExtend       /api/v1/generate/extend
- *   - sunoMashup       /api/v1/generate/mashup
  *   - sunoReplaceSection /api/v1/generate/replace-section
  *   - sunoUploadExtend /api/v1/generate/upload-extend
  *   (all poll via /api/v1/generate/record-info)
@@ -51,7 +50,7 @@ vi.mock("@/lib/config.js", () => ({
 
 import {
   sunoGenerate, sunoCover, sunoExtend, sunoLyrics, sunoSeparate,
-  sunoMusicVideo, sunoMashup, sunoReplaceSection, sunoStyleBoost,
+  sunoMusicVideo, sunoReplaceSection, sunoStyleBoost,
   sunoConvertWav, sunoUploadExtend,
 } from "../suno-client.js"
 import { KIE_API_BASE, KieError } from "../client.js"
@@ -1204,26 +1203,7 @@ describe("sunoMusicVideo", () => {
   })
 })
 
-// ===========================================================================
-// 7) sunoMashup
-// ===========================================================================
-
-describe("sunoMashup", () => {
-  it("posts to /api/v1/generate/mashup with upload_url_list", async () => {
-    fetchMock
-      .mockResolvedValueOnce(jsonResponse({ code: 0, data: { taskId: "t" } }))
-      .mockResolvedValueOnce(recordInfoSuccess())
-
-    await withTimers(() =>
-      sunoMashup({ uploadUrlList: ["https://a.mp3", "https://b.mp3"] }),
-    )
-
-    expect(fetchMock.mock.calls[0][0]).toBe(`${KIE_API_BASE}/api/v1/generate/mashup`)
-    const body = JSON.parse((fetchMock.mock.calls[0][1] as { body: string }).body)
-    expect(body.upload_url_list).toEqual(["https://a.mp3", "https://b.mp3"])
-    expect(body.model).toBe("V6") // default
-  })
-})
+// 7) Song Mashup runs on the market lane: providers/kie/suno-mashup.ts and its test.
 
 // ===========================================================================
 // 8) sunoReplaceSection
@@ -1526,7 +1506,6 @@ describe("create-task error parity (all generation functions)", () => {
     ["sunoLyrics",         () => sunoLyrics({ prompt: "p" })],
     ["sunoSeparate",       () => sunoSeparate({ taskId: "t", audioId: "a", type: "separate_vocal" })],
     ["sunoMusicVideo",     () => sunoMusicVideo({ taskId: "t", audioId: "a" })],
-    ["sunoMashup",         () => sunoMashup({ uploadUrlList: ["a", "b"] })],
     ["sunoReplaceSection", () => sunoReplaceSection({ taskId: "t", audioId: "a", infillStartS: 1, infillEndS: 6, prompt: "p", tags: "t" })],
     ["sunoConvertWav",     () => sunoConvertWav({ taskId: "t", audioId: "a" })],
     ["sunoUploadExtend",   () => sunoUploadExtend({ uploadUrl: "u", continueAt: 0 })],
@@ -1579,7 +1558,7 @@ describe("create-task error parity (all generation functions)", () => {
 // ===========================================================================
 //
 // Every task-creating Suno function (sunoGenerate / sunoCover / sunoExtend /
-// sunoLyrics / sunoSeparate / sunoMusicVideo / sunoMashup / sunoReplaceSection
+// sunoLyrics / sunoSeparate / sunoMusicVideo / sunoReplaceSection
 // / sunoAddInstrumental / sunoAddVocals / sunoConvertWav / sunoUploadExtend)
 // extracts a fresh upstream Suno taskId from the create response and then
 // polls. The Phase 1 reconciliation pipeline needs a chance to persist

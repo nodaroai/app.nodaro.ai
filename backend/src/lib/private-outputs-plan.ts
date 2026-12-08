@@ -19,7 +19,12 @@ const PRIVATE_OUTPUTS_TIERS: ReadonlySet<string> = new Set(["standard", "pro", "
  */
 export function planAllowsPrivateOutputs(storedTier: string | null | undefined): boolean {
   if (!hasCredits()) return true
-  return PRIVATE_OUTPUTS_TIERS.has(payerCoverage()?.tier ?? storedTier ?? "free")
+  return planIncludesPrivateOutputs(payerCoverage()?.tier ?? storedTier ?? "free")
+}
+
+/** Whether the plan `tier` includes private outputs, as the plan itself says (what a pricing page states of it). */
+export function planIncludesPrivateOutputs(tier: string): boolean {
+  return PRIVATE_OUTPUTS_TIERS.has(tier)
 }
 
 /**

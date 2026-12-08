@@ -873,6 +873,18 @@ describe("resolveNodeInputs", () => {
     expect(inputs.audioUrl).toBe("http://audio1.mp3")
   })
 
+  it("routes suno-mashup's songs by the pip each wire enters, not the order the wires were made", () => {
+    const audio1 = makeNode("a1", "upload-audio", { r2Url: "http://audio1.mp3" })
+    const audio2 = makeNode("a2", "upload-audio", { r2Url: "http://audio2.mp3" })
+    const target = makeNode("m1", "suno-mashup")
+    // Audio 2's wire was made first: song 1 is still the one on Audio 1.
+    const edges = [makeEdge("a2", "m1", { targetHandle: "audio2" }), makeEdge("a1", "m1", { targetHandle: "audio1" })]
+
+    const inputs = resolveNodeInputs(target, [audio2, audio1, target], edges)
+    expect(inputs.audioUrl).toBe("http://audio1.mp3")
+    expect(inputs.audioUrl2).toBe("http://audio2.mp3")
+  })
+
   it("resolves suno-style-boost output as prompt (text)", () => {
     const styleBoost = makeNode("sb1", "suno-style-boost", {
       generatedText: "boosted style text",

@@ -571,6 +571,7 @@ const BASE_TARGET_HANDLE_ACCEPTS: Record<string, ReadonlyArray<TargetHandleEntry
   "suno-mashup": [
     { handleId: "audio1", label: AUDIO_TEXT_HANDLE_LABELS["suno-mashup"].audio1, accepts: (s) => isValidSunoMashupConnection("audio1", s) },
     { handleId: "audio2", label: AUDIO_TEXT_HANDLE_LABELS["suno-mashup"].audio2, accepts: (s) => isValidSunoMashupConnection("audio2", s) },
+    { handleId: "field-lyrics", label: AUDIO_TEXT_HANDLE_LABELS["suno-mashup"]["field-lyrics"], accepts: (s) => isValidSunoMashupConnection("field-lyrics", s) },
   ],
   "suno-replace-section": [
     { handleId: "audio",  label: AUDIO_TEXT_HANDLE_LABELS["suno-replace-section"].audio,  accepts: (s) => isValidSunoReplaceSectionConnection("audio",  s, isVisualPickerType) },

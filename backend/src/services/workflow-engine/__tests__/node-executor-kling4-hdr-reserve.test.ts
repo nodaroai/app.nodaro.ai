@@ -94,6 +94,7 @@ vi.mock("@/lib/app-settings.js", () => ({ getAppSettings: mockGetAppSettings }))
 vi.mock("@/ee/billing/seedance2-ref-video-credits.js", () => ({
   seedance2RefVideoBaseCreditsFromUrls: mockSeedance2FromUrls,
   seedance2RefVideoBaseCreditsFromDurations: mockSeedance2FromDurations,
+  pricedWithStoredRows: async <T,>(price: (rowBase: (id: string) => number | undefined) => T) => price(() => undefined),
 }))
 
 vi.mock("@/ee/billing/minimax-h3-credits.js", () => ({

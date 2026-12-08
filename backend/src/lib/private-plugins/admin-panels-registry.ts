@@ -26,11 +26,21 @@ function isTitleText(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0 && value.trim().length <= MAX_TITLE_LENGTH
 }
 
+/**
+ * A path a plugin names that stays where it was put: plain characters only (no
+ * space, control character, backslash, query or fragment), and no "//" or "..".
+ * The one rule for a plugin's panel route and for an admin page a plugin's
+ * words link to (ee/billing/price-sheet-beside.ts).
+ */
+export function isPlainPath(path: string): boolean {
+  return PLAIN_PATH.test(path) && !path.includes("//") && !path.includes("..")
+}
+
 function routeProblem(route: unknown): string | null {
   if (typeof route !== "string" || !route.startsWith(ROUTE_PREFIX) || route.length === ROUTE_PREFIX.length) {
     return `route must start with "${ROUTE_PREFIX}"`
   }
-  if (route.length > MAX_ROUTE_LENGTH || !PLAIN_PATH.test(route) || route.includes("//") || route.includes("..")) {
+  if (route.length > MAX_ROUTE_LENGTH || !isPlainPath(route)) {
     return "route must be a plain path (no query, fragment, \"..\" or \"//\")"
   }
   return null
@@ -52,13 +62,18 @@ export function adminPanelProblem(entry: unknown, takenIds: ReadonlySet<string>)
   return problem ? `panel "${id}": ${problem}` : null
 }
 
-/** An accepted entry as the host keeps it: its declared members only, the titles trimmed. Call only when `adminPanelProblem` found none. */
+/**
+ * An accepted entry as the host keeps it: its declared members only, the titles
+ * trimmed. `isNew` is kept only when it is `true`: anything else is no mark,
+ * never a reason to refuse the panel. Call only when `adminPanelProblem` found none.
+ */
 export function adminPanelOf(entry: unknown): PluginAdminPanel {
-  const { id, title, route } = entry as { id: string; title: { en: string; he?: string }; route: string }
+  const { id, title, route, isNew } = entry as { id: string; title: { en: string; he?: string }; route: string; isNew?: unknown }
   return {
     id,
     title: { en: title.en.trim(), ...(title.he !== undefined ? { he: title.he.trim() } : {}) },
     route,
+    ...(isNew === true ? { isNew: true } : {}),
   }
 }
 

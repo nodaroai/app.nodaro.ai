@@ -7,8 +7,8 @@ import { executionOutcome } from "@nodaro/shared/workflow"
  * GET  /v1/workflows/:id/executions — List executions for a workflow
  */
 
-import { stopRuleSelect } from "../lib/video-route-schema.js"
-import { STOP_RULE_COLUMNS, finishesWhenStopped, stopsAtSegmentBoundary, followedLane, type StopRuleRow } from "../lib/stop-rule.js"
+import { stopRuleSelect, videoRouteSchemaReady } from "../lib/video-route-schema.js"
+import { STOP_RULE_COLUMNS, finishesWhenStopped, stopsAtSegmentBoundary, withUnsentFilters, type StopRuleRow } from "../lib/stop-rule.js"
 import type { FastifyInstance } from "fastify"
 import { z } from "zod"
 import { assertCanvasExecutionAllowed, SequenceExecutionRequiredError } from "@nodaro/shared/pipeline"
@@ -1512,8 +1512,8 @@ export async function workflowExecutionRoutes(app: FastifyInstance) {
         return withdrawal.kind === "in_flight" ? { success: true, inFlight: true } : { success: true }
       }
 
-      // The stop rule (lib/stop-rule.ts): a followed video run whose task already
-      // started finishes in the owner's library and is charged — not cancelled.
+      // The stop rule (lib/stop-rule.ts): a job whose paid call already went out
+      // finishes in the owner's library and is charged — not cancelled, not refunded.
       if (finishesWhenStopped(job as StopRuleRow)) return { success: true, inFlight: true }
 
       // Try to remove from BullMQ queue before marking cancelled
@@ -1523,14 +1523,17 @@ export async function workflowExecutionRoutes(app: FastifyInstance) {
       // between the status read above and this write must NOT be trampled
       // `completed → cancelled` after its credits committed. Refund only
       // when WE flipped the row (mirrors the child-job branch below).
-      let single = supabase
-        .from("jobs")
-        .update({ status: "cancelled" })
-        .eq("id", parsed.data.id)
-        .eq("user_id", req.userId)
-        .in("status", ["pending", "queued", "processing", "running"])
-      // A followed run is cancelled only while no task exists (a free cancel).
-      if (followedLane(job as StopRuleRow)) single = single.is("provider_task_id", null).is("video_send_started_at", null)
+      // Only while its paid call has not gone out (a free cancel): one that went
+      // out since the read above keeps running and keeps its hold.
+      const single = withUnsentFilters(
+        supabase
+          .from("jobs")
+          .update({ status: "cancelled" })
+          .eq("id", parsed.data.id)
+          .eq("user_id", req.userId)
+          .in("status", ["pending", "queued", "processing", "running"]),
+        await videoRouteSchemaReady(),
+      )
       const { data: cancelledRows } = await single.select("id")
 
       if (cancelledRows && cancelledRows.length > 0) {
@@ -1558,7 +1561,9 @@ export async function workflowExecutionRoutes(app: FastifyInstance) {
     // mode: "after_current" → status "stopping" (finish current level, then stop)
     // mode: "discard"        → status "discarded" (graceful: in-flight jobs finish
     //                          into My Library, canvas detaches — NO cancel/refund)
-    // mode: undefined/default → status "cancelled" (stop ASAP, cancel + refund jobs)
+    // mode: undefined/default → status "cancelled" (stop ASAP: cancel + refund the
+    //                          jobs not yet sent to the model; a job already sent
+    //                          finishes into My Library and is charged — the stop rule)
     // Unknown/typo'd modes are rejected with 400 — they must NEVER fall through to
     // the destructive "cancelled" branch (which forfeits paid-for results).
     const cancelBody = z.object({
@@ -1592,14 +1597,18 @@ export async function workflowExecutionRoutes(app: FastifyInstance) {
     }
 
     await supabase
+      // tenant-scope-ignore: ownership verified above (the execution was read with .eq("user_id", req.userId))
       .from("workflow_executions")
       .update(updates)
       .eq("id", parsed.data.id)
 
-    // For immediate cancellation, also cancel all pending/queued/processing jobs
-    // belonging to this execution so the BullMQ worker discards their results,
-    // and refund their reserved credit holds so the user isn't charged for
-    // never-completed nodes (workflow-level analog of cancel-jobs.ts #1508).
+    // For immediate cancellation, also cancel every pending/queued/processing job
+    // of this execution whose paid call has not gone out, so the BullMQ worker
+    // discards it, and refund its reserved credit hold (workflow-level analog of
+    // cancel-jobs.ts #1508). A job whose call already went out is never cancelled
+    // or refunded (the stop rule, lib/stop-rule.ts, decided 2026-12-05): the
+    // provider bills it whatever we do, so it finishes into My Library and is
+    // charged.
     // Fire-and-forget — the DB status is already set, so the orchestrator will
     // pick up the cancellation regardless.
     if (targetStatus === "cancelled") {
@@ -1626,8 +1635,8 @@ export async function workflowExecutionRoutes(app: FastifyInstance) {
             console.error(`[cancel] use-case wrapper ${id}:`, err),
           )
         }
-        // The stop rule (lib/stop-rule.ts): a followed video run whose task already
-        // started is left running — it finishes in the library and is charged.
+        // The stop rule (lib/stop-rule.ts): a job whose paid call already went out
+        // is left running — it finishes in the library and is charged.
         const proJobs = (activeJobs ?? []).filter(stopsAtSegmentBoundary)
         // One job's cancel failing never leaves the others of the run uncancelled.
         for (const job of proJobs) {
@@ -1639,34 +1648,21 @@ export async function workflowExecutionRoutes(app: FastifyInstance) {
         if (bulk.length > 0) {
           const jobIds = bulk.map((j) => j.id)
           await Promise.allSettled(jobIds.map((jid) => tryRemoveFromQueue(jid)))
-          // A followed run (no task yet when read) is cancelled only while it still has none.
-          const followedIds = bulk.filter((j) => followedLane(j as StopRuleRow)).map((j) => j.id)
-          const otherIds = jobIds.filter((jid) => !followedIds.includes(jid))
-          if (otherIds.length > 0) {
-            await supabase
+          // CAS: only cancel jobs still live AND whose paid call has not gone out.
+          // A worker can complete (and commit) a job, or send its call, in the
+          // window between the SELECT above and this UPDATE: that row is not
+          // flipped (a completed one keeps its terminal status and its output; a
+          // sent one keeps running and keeps its hold, which its own settle charges).
+          const { data: flippedRows } = await withUnsentFilters(
+            supabase
               .from("jobs")
               .update({ status: "cancelled" })
-              .in("id", otherIds)
-              // CAS: only cancel jobs still live. A worker can complete (and commit)
-              // a job in the window between the SELECT above and this UPDATE; without
-              // this guard the UPDATE would flip that completed+committed row to
-              // "cancelled" (user charged, output detached from its terminal status).
-              .in("status", ["pending", "queued", "processing"])
-          }
-          // A followed run is cancelled only while it still has no task; one whose
-          // task was saved in between keeps running and keeps its hold.
-          const followedFlipped: string[] = []
-          if (followedIds.length > 0) {
-            const { data } = await supabase
-              .from("jobs")
-              .update({ status: "cancelled" })
-              .in("id", followedIds)
-              .in("status", ["pending", "queued", "processing"])
-              .is("provider_task_id", null).is("video_send_started_at", null)
-              .select("id")
-            for (const r of (data ?? []) as Array<{ id: string }>) followedFlipped.push(r.id)
-          }
-          const refundable = [...otherIds, ...followedFlipped]
+              .in("id", jobIds)
+              .in("status", ["pending", "queued", "processing"]),
+            await videoRouteSchemaReady(),
+          ).select("id")
+          // Only what WE flipped is refunded.
+          const refundable = ((flippedRows ?? []) as Array<{ id: string }>).map((r) => r.id)
           // Its queued children leave their lanes again, now that they are
           // cancelled (a pickup between the removal and the flip could have
           // parked one once more). A processing child's lease is its worker's.

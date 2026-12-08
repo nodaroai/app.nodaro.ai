@@ -45,6 +45,19 @@ describe("the panel page", () => {
     expect(h.get).toHaveBeenCalledWith("/v1/admin/example", { lang: "en" })
   })
 
+  it("opens on the view its address names, so another admin page can link to one tab of a panel", async () => {
+    at("/admin/panels/example?view=prices")
+    expect(await screen.findByRole("heading", { level: 1, name: "The example view" })).toBeInTheDocument()
+    expect(h.get).toHaveBeenCalledTimes(1)
+    expect(h.get).toHaveBeenCalledWith("/v1/admin/example", { lang: "en", view: "prices" })
+  })
+
+  it("an address that names no view, or an empty one, asks for the panel's own first view", async () => {
+    at("/admin/panels/example?view=%20")
+    expect(await screen.findByRole("heading", { level: 1, name: "The example view" })).toBeInTheDocument()
+    expect(h.get).toHaveBeenCalledWith("/v1/admin/example", { lang: "en" })
+  })
+
   it("says there is no such panel for an id the server does not list", () => {
     at("/admin/panels/missing")
     expect(screen.getByRole("alert")).toHaveTextContent("There is no such panel")

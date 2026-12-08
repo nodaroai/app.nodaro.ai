@@ -22,12 +22,6 @@
     },
     {
       "file": "src/routes/workflow-execution.ts",
-      "table": "workflow_executions",
-      "hash": "9695b238352f",
-      "line": 995
-    },
-    {
-      "file": "src/routes/workflow-execution.ts",
       "table": "jobs",
       "hash": "d48eb142533b",
       "line": 1096

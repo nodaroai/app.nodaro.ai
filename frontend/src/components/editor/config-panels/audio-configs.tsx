@@ -89,9 +89,10 @@ import type {
   ForcedAlignmentData,
   GeneratedScript,
 } from "@/types/nodes"
-import { VOICE_CHANGER_MODELS, DEFAULT_VOICE_CHANGER_MODEL, REPLICATE_LIP_SYNC_PROVIDERS, retiredLipSyncProviderName, FAL_LIP_SYNC_PROVIDERS, VIDEO_INPUT_LIP_SYNC_PROVIDERS, SEEDANCE_LIP_SYNC_PROVIDERS, MAX_VIDEO_PROMPT_CHARS_BY_PROVIDER, lipSyncTakesLever, SUNO_ADD_TRACK_MODELS, DEFAULT_SUNO_MODEL, sunoModelHonoursDuration, SUNO_HARD_CEILING, SUNO_TITLE_MAX, getMaxSunoPromptChars, getMaxSunoStyleChars, getMaxTtsChars, DEFAULT_TEXT_TO_AUDIO_PROVIDER, DEFAULT_TTS_PROVIDER, TTS_OUTPUT_FORMATS, dialogueProviderOf, getDialogueCapabilities, dialogueMaxSpeakers, dialogueVoicesForModel, SUNO_SEPARATE_TYPES, SUNO_STEM_NAMES, DEFAULT_SUNO_STEM_NAME, SUNO_SEPARATE_STEM_FIELDS, type SunoSeparateType, type SunoStemName } from "@nodaro/shared/models"
+import { VOICE_CHANGER_MODELS, DEFAULT_VOICE_CHANGER_MODEL, REPLICATE_LIP_SYNC_PROVIDERS, retiredLipSyncProviderName, FAL_LIP_SYNC_PROVIDERS, VIDEO_INPUT_LIP_SYNC_PROVIDERS, SEEDANCE_LIP_SYNC_PROVIDERS, MAX_VIDEO_PROMPT_CHARS_BY_PROVIDER, lipSyncTakesLever, SUNO_ADD_TRACK_MODELS, DEFAULT_SUNO_MODEL, sunoModelHonoursDuration, SUNO_HARD_CEILING, SUNO_TITLE_MAX, getMaxSunoPromptChars, getMaxSunoStyleChars, getMaxTtsChars, DEFAULT_TEXT_TO_AUDIO_PROVIDER, DEFAULT_TTS_PROVIDER, TTS_OUTPUT_FORMATS, dialogueProviderOf, getDialogueCapabilities, dialogueMaxSpeakers, dialogueVoicesForModel, SUNO_SEPARATE_TYPES, SUNO_STEM_NAMES, DEFAULT_SUNO_STEM_NAME, SUNO_SEPARATE_STEM_FIELDS, SUNO_MASHUP_LYRICS_MAX, SUNO_MASHUP_STYLE_MAX, sunoMashupVocalsOf, sunoMashupVocalsRefusal, sunoMashupLinesPerTurnOf, type SunoSeparateType, type SunoStemName } from "@nodaro/shared/models"
 import { AUDIO_FX_PRESETS, AUDIO_FX_REVERB_PRESETS, type AudioFxPreset } from "@nodaro/shared/media"
-import { lipSyncFifteenSecondCreditId, sunoCreditType } from "@nodaro/shared/credits"
+import { lipSyncFifteenSecondCreditId, sunoCreditType, sunoMashupCreditId } from "@nodaro/shared/credits"
+import { MashupAdvancedSettings, MashupVocalsChoice } from "./suno-mashup-vocals"
 import { getEffectiveSunoCustomMode } from "@nodaro/prompts/assembly"
 import { dialogueTextBeforeCap } from "@nodaro/prompts/prompt-fields"
 import { MappableField } from "./mappable-field"
@@ -1333,6 +1334,12 @@ export function SunoMusicVideoConfig({ data, onUpdate, nodes, edges, nodeId }: C
 export function SunoMashupConfig({ data, onUpdate, sources, fieldMappings, onMapField, nodeRefs, refMap, variableDisplayMode }: ConfigProps<SunoMashupData>) {
   const t = useT()
   const offeredSunoModels = useOfferedModels(SUNO_MODELS, { nodeType: "suno-mashup", field: "model" }, data.model || DEFAULT_SUNO_MODEL)
+  const vocals = sunoMashupVocalsOf(data.vocals)
+  // A stored value that is none of the five shows no choice (the run refuses
+  // it), so picking any option, the default included, replaces it.
+  const vocalsUnknown = sunoMashupVocalsRefusal(data.vocals) !== undefined
+  // The server cuts the style to the model's limit (V4: 200), so the box stops there too.
+  const styleMax = Math.min(SUNO_MASHUP_STYLE_MAX, getMaxSunoStyleChars(data.model))
   return (
     <div className="flex flex-col gap-3">
       <p className="text-xs text-muted-foreground">{t("audiocfg.hintMashup")}</p>
@@ -1341,35 +1348,59 @@ export function SunoMashupConfig({ data, onUpdate, sources, fieldMappings, onMap
           <SelectTrigger aria-label={t("field.model")}><SelectValue /></SelectTrigger>
           <SelectContent>
             {offeredSunoModels.map((m) => (
-              <ModelSelectOption key={m.value} value={m.value} label={m.label} desc={m.desc} creditId={sunoCreditType(m.value, "suno-mashup")} />
+              <ModelSelectOption key={m.value} value={m.value} label={m.label} desc={m.desc} creditId={sunoMashupCreditId(vocals)} />
             ))}
           </SelectContent>
         </Select>
       </MappableField>
       <ModelDescriptionHint modelId={data.model} />
-      <div className="flex items-center gap-2">
-        <Checkbox id="mashup-custom-mode" checked={data.customMode} onCheckedChange={(v) => onUpdate({ customMode: !!v })} />
-        <Label htmlFor="mashup-custom-mode" className="text-xs">{t("audiocfg.customMode")}</Label>
-      </div>
+      <MashupVocalsChoice value={vocals} unknown={vocalsUnknown} onChange={(v) => onUpdate({ vocals: v })} />
+      {vocals === "lyrics" && (
+        <MappableField field="lyrics" label={t("audiocfg.fieldLyrics")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
+          <>
+            <TagTextarea
+              rows={5}
+              value={data.lyrics ?? ""}
+              onChange={(v) => { if (v.length <= SUNO_MASHUP_LYRICS_MAX) onUpdate({ lyrics: v }) }}
+              placeholder={t("audiocfg.phMashupLyrics")}
+              maxLength={SUNO_MASHUP_LYRICS_MAX}
+              tagMode="suno"
+              customTags={SUNO_LYRICS_SUGGESTION_ITEMS}
+              nodeRefs={nodeRefs}
+              displayMode={variableDisplayMode}
+              refMap={refMap}
+            />
+            <PromptLengthCounter value={data.lyrics ?? ""} max={SUNO_MASHUP_LYRICS_MAX} noun={t("audiocfg.lyrics")} />
+          </>
+        </MappableField>
+      )}
       <MappableField field="title" label={t("audiocfg.titleOptional")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
-        <Input value={data.title ?? ""} maxLength={SUNO_TITLE_MAX} onChange={(e) => onUpdate({ title: e.target.value })} placeholder={t("audiocfg.phSongTitle")} />
+        <Input value={data.title ?? ""} maxLength={SUNO_TITLE_MAX} onChange={(e) => onUpdate({ title: e.target.value })} placeholder={t("audiocfg.phMashupTitle")} />
       </MappableField>
       <MappableField field="style" label={t("audiocfg.styleOptional")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
-        <TagTextarea rows={2} value={data.style ?? ""} onChange={(v) => { if (v.length <= 500) onUpdate({ style: v }) }} placeholder={t("audiocfg.phGenreTags3")} maxLength={500} tagMode="suno" customTags={SUNO_STYLE_SUGGESTION_ITEMS} nodeRefs={nodeRefs} displayMode={variableDisplayMode} refMap={refMap} />
+        <>
+          <TagTextarea rows={2} value={data.style ?? ""} onChange={(v) => { if (v.length <= styleMax || v.length < (data.style ?? "").length) onUpdate({ style: v }) }} placeholder={t("audiocfg.phMashupStyle")} maxLength={styleMax} tagMode="suno" customTags={SUNO_STYLE_SUGGESTION_ITEMS} nodeRefs={nodeRefs} displayMode={variableDisplayMode} refMap={refMap} />
+          <PromptLengthCounter value={data.style ?? ""} max={styleMax} modelLabel={data.model ?? DEFAULT_SUNO_MODEL} noun={t("audiocfg.style")} />
+        </>
       </MappableField>
-      <MappableField field="negativeStyle" label={t("audiocfg.negativeStyleOptional")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
-        <TagTextarea rows={2} value={data.negativeStyle ?? ""} onChange={(v) => { if (v.length <= 500) onUpdate({ negativeStyle: v }) }} placeholder={t("audiocfg.phStylesToAvoid")} maxLength={500} tagMode="suno" customTags={SUNO_STYLE_SUGGESTION_ITEMS} nodeRefs={nodeRefs} displayMode={variableDisplayMode} refMap={refMap} />
-      </MappableField>
-      <MappableField field="vocalGender" label={t("audiocfg.vocalGenderOptional")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
-        <Select value={data.vocalGender ?? "auto"} onValueChange={(v) => onUpdate({ vocalGender: v === "auto" ? "" : v })}>
-          <SelectTrigger aria-label={t("audiocfg.vocalGender")}><SelectValue placeholder={t("audiocfg.phAuto")} /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="auto">{t("audiocfg.phAuto")}</SelectItem>
-            {surfaceVoiceGenderAllowed("male") && <SelectItem value="male">{t("audiocfg.male")}</SelectItem>}
-            {surfaceVoiceGenderAllowed("female") && <SelectItem value="female">{t("audiocfg.female")}</SelectItem>}
-          </SelectContent>
-        </Select>
-      </MappableField>
+      {vocals !== "music-only" && (
+        <MappableField field="vocalGender" label={t("audiocfg.vocalGenderOptional")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
+          <Select value={data.vocalGender || "auto"} onValueChange={(v) => onUpdate({ vocalGender: v === "auto" ? "" : v })}>
+            <SelectTrigger aria-label={t("audiocfg.vocalGender")}><SelectValue placeholder={t("audiocfg.phAuto")} /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="auto">{t("audiocfg.phAuto")}</SelectItem>
+              {surfaceVoiceGenderAllowed("male") && <SelectItem value="male">{t("audiocfg.male")}</SelectItem>}
+              {surfaceVoiceGenderAllowed("female") && <SelectItem value="female">{t("audiocfg.female")}</SelectItem>}
+            </SelectContent>
+          </Select>
+        </MappableField>
+      )}
+      {vocals === "songs" && (
+        <MashupAdvancedSettings
+          linesPerTurn={sunoMashupLinesPerTurnOf(data.linesPerTurn)}
+          onChange={(linesPerTurn) => onUpdate({ linesPerTurn })}
+        />
+      )}
     </div>
   )
 }

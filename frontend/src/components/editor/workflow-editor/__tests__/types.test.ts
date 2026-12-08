@@ -243,8 +243,12 @@ describe("EXECUTABLE_TYPES — new nodes", () => {
 // ---------------------------------------------------------------------------
 
 describe("NODE_CREDIT_COSTS — new nodes", () => {
-  it("has suno-mashup at 30 credits", () => {
-    expect(NODE_CREDIT_COSTS["suno-mashup"]).toBe(30)
+  it("has a Song Mashup row for each Vocals choice", () => {
+    expect(NODE_CREDIT_COSTS["suno-mashup"]).toBe(65)
+    expect(NODE_CREDIT_COSTS["suno-mashup:song1"]).toBe(60)
+    expect(NODE_CREDIT_COSTS["suno-mashup:song2"]).toBe(60)
+    expect(NODE_CREDIT_COSTS["suno-mashup:music-only"]).toBe(54)
+    expect(NODE_CREDIT_COSTS["suno-mashup:lyrics"]).toBe(54)
   })
 
   it("has suno-replace-section at 20 credits", () => {

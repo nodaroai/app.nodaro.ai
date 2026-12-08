@@ -197,6 +197,33 @@ describe("isPlatformOperator: the same gate for an act with no request (a plugin
     expect(await isPlatformOperator("", "tk.adminPricing.set")).toBe(false)
     expect(h.isAdmin).not.toHaveBeenCalled()
   })
+
+  it("quiet (a read that only decides what an admin is shown): the same verdicts, but no refusal reaches the audit log", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const error = vi.spyOn(console, "error").mockImplementation(() => {})
+    try {
+      __setDeploymentPayerForTests("payer-acct")
+      expect(await isPlatformOperator("u-1", "a display", { quiet: true })).toBe(true)
+      h.getUserById.mockResolvedValue({ data: { user: { id: "u-1", email: "their-admin@acme.example", app_metadata: {} } }, error: null })
+      expect(await isPlatformOperator("u-1", "a display", { quiet: true })).toBe(false)
+      h.getUserById.mockResolvedValue({ data: { user: { id: "u-1", email: "owner@nodaro.ai", app_metadata: { sso: "sai" } } }, error: null })
+      expect(await isPlatformOperator("u-1", "a display", { quiet: true })).toBe(false)
+      h.getUserById.mockResolvedValue({ data: null, error: { message: "down" } })
+      expect(await isPlatformOperator("u-1", "a display", { quiet: true })).toBe(false)
+      process.env.PLATFORM_OWNER_EMAIL = ""
+      expect(await isPlatformOperator("u-1", "a display", { quiet: true })).toBe(false)
+      expect(warn).not.toHaveBeenCalled()
+      expect(error).not.toHaveBeenCalled()
+      // Without it, the refusal is still logged: the audit trail of an attempt on the money surface.
+      process.env.PLATFORM_OWNER_EMAIL = "owner@nodaro.ai"
+      h.getUserById.mockResolvedValue({ data: { user: { id: "u-1", email: "their-admin@acme.example", app_metadata: {} } }, error: null })
+      expect(await isPlatformOperator("u-1", "tk.adminPricing.set")).toBe(false)
+      expect(warn).toHaveBeenCalledTimes(1)
+    } finally {
+      warn.mockRestore()
+      error.mockRestore()
+    }
+  })
 })
 
 describe("platformOperatorEmails", () => {

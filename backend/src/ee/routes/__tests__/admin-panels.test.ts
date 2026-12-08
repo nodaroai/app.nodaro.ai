@@ -55,6 +55,21 @@ describe("GET /v1/admin/panels", () => {
     })
   })
 
+  it("says which panels are marked new, and says nothing of it for the others", async () => {
+    setPluginAdminPanels([
+      { id: "fresh", title: { en: "Fresh" }, route: "/v1/admin/fresh", isNew: true },
+      { id: "old", title: { en: "Old" }, route: "/v1/admin/old", isNew: false },
+      { id: "plain", title: { en: "Plain" }, route: "/v1/admin/plain" },
+    ])
+    expect((await list(ADMIN_UUID)).json()).toEqual({
+      data: [
+        { id: "fresh", title: { en: "Fresh" }, route: "/v1/admin/fresh", isNew: true },
+        { id: "old", title: { en: "Old" }, route: "/v1/admin/old" },
+        { id: "plain", title: { en: "Plain" }, route: "/v1/admin/plain" },
+      ],
+    })
+  })
+
   it("answers an empty list when no plugin declares a panel", async () => {
     const res = await list(ADMIN_UUID)
     expect(res.statusCode).toBe(200)

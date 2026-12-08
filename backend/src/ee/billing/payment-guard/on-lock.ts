@@ -28,12 +28,18 @@ const MAX_PAGES = 20
 export interface LockedCustomer {
   readonly customerId: string
   /**
-   * Set when the customer is an organization's: only the pages this member
-   * opened are closed (a Checkout for an organization names who opened it),
-   * so one member's lock does not close the pages of the others.
+   * Set when the customer is not known to be only this account's (an
+   * organization's, or one no row maps): only the pages this account opened
+   * are closed, so one member's lock does not close the pages of the others.
+   * Every Checkout names who opened it: an organization's its member
+   * (`actorUserId`), a person's own its buyer (`userId`).
    */
   readonly onlyOpenedBy: string | null
 }
+
+/** Did this account open the page? Read from the names the server writes on every Checkout. */
+const openedBy = (session: { readonly metadata?: Record<string, string> | null }, userId: string): boolean =>
+  session.metadata?.actorUserId === userId || session.metadata?.userId === userId
 
 /**
  * Expires the customer's open Checkout sessions, page after page until none
@@ -47,7 +53,7 @@ export async function closeOpenCheckouts(customer: LockedCustomer): Promise<numb
       const open = await getStripe().checkout.sessions.list({ customer: customer.customerId, status: "open", limit: 100, ...(after ? { starting_after: after } : {}) })
       if (open.data.length === 0) break
       for (const session of open.data) {
-        if (customer.onlyOpenedBy !== null && session.metadata?.actorUserId !== customer.onlyOpenedBy) continue
+        if (customer.onlyOpenedBy !== null && !openedBy(session, customer.onlyOpenedBy)) continue
         try {
           await getStripe().checkout.sessions.expire(session.id)
           closed += 1

@@ -1,8 +1,11 @@
 import { useId } from "react"
+import { ChevronLeft, ChevronRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { FUNNEL_CHANNEL_CHIPS } from "@/ee/components/admin/journey/channels"
+import { inputDay } from "./funnel-copy"
+import { daysIn, presetOf, presetRange, RANGE_PRESETS, stepRange } from "./range-presets"
 
 const ANY = "__any__"
 
@@ -84,7 +87,11 @@ export function FunnelFilters({
   )
 }
 
-/** The range both sections of the page read, both days included. */
+/**
+ * The days every section of the page reads, both included: one press for the
+ * usual ranges, arrows that step the range by its own length, and two dates
+ * for anything else. A single day is a range of one.
+ */
 export function RangeInputs({
   fromDay,
   toDay,
@@ -95,16 +102,39 @@ export function RangeInputs({
   readonly onChange: (next: { readonly fromDay: string; readonly toDay: string }) => void
 }) {
   const fieldId = useId()
+  const today = inputDay(new Date())
+  const range = { fromDay, toDay }
+  const pressed = presetOf(range, today)
+  const length = daysIn(range)
+  const earlier = stepRange(range, -1, today)
+  const later = stepRange(range, 1, today)
+  const lengthText = length === 1 ? "1 day" : `${length} days`
   return (
-    <div className="flex flex-wrap items-end gap-3">
-      <label htmlFor={`${fieldId}-from`} className="flex flex-col gap-1 text-xs text-muted-foreground">
-        From
-        <Input id={`${fieldId}-from`} type="date" value={fromDay} max={toDay} onChange={(e) => onChange({ fromDay: e.target.value, toDay })} className="h-8 w-[150px] text-sm" />
-      </label>
-      <label htmlFor={`${fieldId}-to`} className="flex flex-col gap-1 text-xs text-muted-foreground">
-        To
-        <Input id={`${fieldId}-to`} type="date" value={toDay} min={fromDay} onChange={(e) => onChange({ fromDay, toDay: e.target.value })} className="h-8 w-[150px] text-sm" />
-      </label>
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Days">
+        {RANGE_PRESETS.map((p) => (
+          <Button key={p.id} size="sm" variant={pressed === p.id ? "default" : "outline"} className="rounded-full" aria-pressed={pressed === p.id} onClick={() => onChange(presetRange(p.id, today))}>
+            {p.label}
+          </Button>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-end gap-3">
+        <Button size="sm" variant="outline" className="h-8 w-8 p-0" disabled={!earlier} aria-label={`The ${lengthText} before`} onClick={() => earlier && onChange(earlier)}>
+          <ChevronLeft className="h-4 w-4" />
+        </Button>
+        <label htmlFor={`${fieldId}-from`} className="flex flex-col gap-1 text-xs text-muted-foreground">
+          From
+          <Input id={`${fieldId}-from`} type="date" value={fromDay} max={toDay} onChange={(e) => onChange({ fromDay: e.target.value, toDay })} className="h-8 w-[150px] text-sm" />
+        </label>
+        <label htmlFor={`${fieldId}-to`} className="flex flex-col gap-1 text-xs text-muted-foreground">
+          To
+          <Input id={`${fieldId}-to`} type="date" value={toDay} min={fromDay} onChange={(e) => onChange({ fromDay, toDay: e.target.value })} className="h-8 w-[150px] text-sm" />
+        </label>
+        <Button size="sm" variant="outline" className="h-8 w-8 p-0" disabled={!later} aria-label={`The ${lengthText} after`} onClick={() => later && onChange(later)}>
+          <ChevronRight className="h-4 w-4" />
+        </Button>
+        {length > 0 && <span className="pb-1.5 text-sm text-muted-foreground">{lengthText}</span>}
+      </div>
     </div>
   )
 }
