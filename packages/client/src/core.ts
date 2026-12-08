@@ -19,7 +19,7 @@
 import { readBinaryResponse } from "./binary-response.js"
 import { canReportUploadProgress, xhrFetch, type UploadProgressListener } from "./xhr-transport.js"
 import { throwFromResponse } from "./errors.js"
-import type { Auth } from "./auth.js"
+import { TOKEN_REJECTED_WAIT_MS, type Auth } from "./auth.js"
 import type { DeveloperAppKind, DeveloperAppScope } from "./resources/developer-apps.js"
 import { WORKSPACE_HEADER, type MeOrganizations } from "@nodaro/shared/organizations"
 
@@ -266,6 +266,7 @@ export class NodaroClientCore {
         : await this.fetch(url, init)
 
       if (!res.ok) {
+        if (res.status === 401 && token) await this.tokenRejected(token)
         let errBody: Record<string, unknown> = {}
         try {
           errBody = await res.json() as Record<string, unknown>
@@ -279,6 +280,29 @@ export class NodaroClientCore {
     } finally {
       clearTimeout(timeoutId)
       options.signal?.removeEventListener("abort", abort)
+    }
+  }
+
+  /**
+   * A 401 to a request that carried `token`: the auth provider is told
+   * ({@link Auth.tokenRejected}) and waited for, briefly, so a session that
+   * ended is already dropped when the caller sees the `UnauthorizedError`.
+   * Never throws and never outlasts {@link TOKEN_REJECTED_WAIT_MS}.
+   */
+  private async tokenRejected(token: string): Promise<void> {
+    if (!this.auth.tokenRejected) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      await Promise.race([
+        this.auth.tokenRejected(token),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, TOKEN_REJECTED_WAIT_MS)
+        }),
+      ])
+    } catch {
+      // The provider's own failure changes nothing about the 401.
+    } finally {
+      clearTimeout(timer)
     }
   }
 

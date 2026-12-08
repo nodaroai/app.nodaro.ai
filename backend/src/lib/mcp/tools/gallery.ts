@@ -868,6 +868,7 @@ export function registerGallery({ server, session, fastify }: RegisterGalleryOpt
           const { retryable, guidance, suggestedProvider } = failureGuidance({
             error_message: reason,
             error_hint: (data as { error_hint?: unknown }).error_hint,
+            input_data: (data as { input_data?: unknown }).input_data,
           })
           // The failure's words in the deployment's own name (deployment-name.ts); read off the words as saved.
           const statedReason = reason === null ? null : statedName(reason)

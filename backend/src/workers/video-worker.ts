@@ -35,6 +35,7 @@ import {
   audioRefusedOf,
   requestRefusedHintOf,
   sentVideoInput,
+  sentAudioInput,
   creditsHintOf,
   jobBlockHintOf,
   queueTimeoutHintOf,
@@ -772,7 +773,7 @@ export function createVideoWorker() {
           (Object.hasOwn(privatePluginHandlers, job.name) && hasUserSafeMessage(err))
         const errorMessage =
           block && block.class === "safety" && !keepOwnMessage
-            ? safetyBlockMessage(block.fallback ? fallbackLabelOf(block.fallback) : undefined, safetyRetried)
+            ? safetyBlockMessage(block.fallback ? fallbackLabelOf(block.fallback) : undefined, safetyRetried, sentAudioInput(job.data))
             : userFacingMessage(err, message)
         // THE failure writer (lib/job-failure.ts). Its CAS is what keeps a job
         // a concurrent writer already moved to a terminal state (inflight-

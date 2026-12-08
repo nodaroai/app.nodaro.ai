@@ -13,6 +13,7 @@ import {
   refusalHintFor,
   jobModelIdOf,
   safetyBlockMessage,
+  sentAudioInput,
   fallbackLabelOf,
   hasUserSafeMessage,
   type SafetyBlock,
@@ -215,6 +216,34 @@ describe("safetyBlockMessage", () => {
     expect(safetyBlockMessage()).toBe(
       "The provider's safety filter blocked this output. This filter is not always consistent, so the request was retried once. Try adjusting the prompt or the input image.",
     )
+  })
+})
+
+describe("safetyBlockMessage on a job that sent audio", () => {
+  it("names the audio among the inputs to change", () => {
+    expect(safetyBlockMessage(undefined, false, true)).toBe(
+      "The provider's safety filter blocked this output. Try adjusting the prompt, the input image or the audio.",
+    )
+  })
+
+  it("keeps the fallback sentence when a fallback model is offered", () => {
+    expect(safetyBlockMessage("Nano Banana Pro", false, true)).toBe(
+      "The provider's safety filter blocked this output. You can try the same prompt and references on Nano Banana Pro, or adjust the prompt.",
+    )
+  })
+})
+
+describe("sentAudioInput", () => {
+  it("is true for a lip-sync payload's driving audio and for reference audio", () => {
+    expect(sentAudioInput({ type: "lip-sync", audioUrl: "https://cdn.example/a.mp3", imageUrl: "https://cdn.example/i.png" })).toBe(true)
+    expect(sentAudioInput({ referenceAudioUrls: ["https://cdn.example/a.mp3"] })).toBe(true)
+    expect(sentAudioInput({ audioUrls: ["", "https://cdn.example/a.mp3"] })).toBe(true)
+  })
+
+  it("is false for a payload with no audio", () => {
+    expect(sentAudioInput({ imageUrl: "https://cdn.example/i.png", audioUrl: " " })).toBe(false)
+    expect(sentAudioInput({ referenceAudioUrls: [] })).toBe(false)
+    expect(sentAudioInput(null)).toBe(false)
   })
 })
 

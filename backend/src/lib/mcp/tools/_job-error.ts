@@ -18,6 +18,7 @@
  * discourage re-running a genuinely transient failure.
  */
 import { balanceManagedByDeployment, balanceNextStep } from "../amounts.js"
+import { sentAudioInput } from "../../safety-block.js"
 import { VOICE_NOT_FOUND_FRAGMENT } from "../../../providers/elevenlabs/voice-not-found.js"
 
 // Content-policy / moderation (permanent for the given prompt/image). Split
@@ -222,6 +223,9 @@ export function isRetryableFailure(errorMessage: string | null | undefined): boo
 export function failureGuidance(job: {
   error_message?: string | null
   error_hint?: unknown
+  /** The job's request, when the caller holds it: a safety block on a job that
+   *  sent audio names the audio among the inputs to change. */
+  input_data?: unknown
 }): { retryable: boolean; suggestedProvider?: string; guidance: string } {
   const retryable = isRetryableFailure(job.error_message)
   const hint = job.error_hint as
@@ -354,7 +358,9 @@ export function failureGuidance(job: {
         }
       : {
           retryable,
-          guidance: "The provider's safety filter blocked this output; change the prompt or the input image.",
+          guidance: sentAudioInput(job.input_data)
+            ? "The provider's safety filter blocked this output; change the prompt, the input image or the audio."
+            : "The provider's safety filter blocked this output; change the prompt or the input image.",
         }
   }
 

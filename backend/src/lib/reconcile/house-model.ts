@@ -43,6 +43,7 @@ import {
   safetyBlockMessage,
   safetyBlockOf,
   sentVideoInput,
+  sentAudioInput,
   type ErrorHint,
 } from "../safety-block.js"
 import { DrainAbortError, isWorkerDraining } from "../worker-drain.js"
@@ -97,7 +98,7 @@ function hintOf(err: unknown, input: Record<string, unknown> | null): ErrorHint 
 export function houseModelFailureMessage(err: Error, input: Record<string, unknown> | null): string {
   const block = safetyBlockOf(err, jobModelIdOf(input))
   return block && block.class === "safety" && !isHouseModelRunError(err)
-    ? safetyBlockMessage(block.fallback ? fallbackLabelOf(block.fallback) : undefined, false)
+    ? safetyBlockMessage(block.fallback ? fallbackLabelOf(block.fallback) : undefined, false, sentAudioInput(input))
     : userFacingMessage(err, err.message)
 }
 

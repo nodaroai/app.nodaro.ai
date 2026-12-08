@@ -270,7 +270,7 @@ export function jobView(row: JobRowLike, reader?: JobReader): JobView {
   }
   if (isPreviewRender(row.job_type, out?.quality)) view.preview = true
   if (status === "failed" || status === "cancelled") {
-    const g = failureGuidance({ error_message: row.error_message ?? null, error_hint: row.error_hint })
+    const g = failureGuidance({ error_message: row.error_message ?? null, error_hint: row.error_hint, input_data: row.input_data })
     view.retryable = g.retryable
     view.guidance = statedName(g.guidance)
     if (g.suggestedProvider) view.suggestedProvider = g.suggestedProvider

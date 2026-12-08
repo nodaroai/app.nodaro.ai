@@ -455,6 +455,23 @@ export function refusalHintFor(
   return requestRefused
 }
 
+/** True when the job's payload sent an audio file to the provider: the
+ *  driving audio of a lip-sync or an audio-driven video (`audioUrl` /
+ *  `audioUrls`) or a reference audio (`referenceAudioUrl` /
+ *  `referenceAudioUrls`). A provider's safety refusal does not say which
+ *  input it judged, so the message names the audio among the things to change
+ *  only on such a job. */
+export function sentAudioInput(data: unknown): boolean {
+  if (typeof data !== "object" || data === null) return false
+  const d = data as { audioUrl?: unknown; audioUrls?: unknown; referenceAudioUrl?: unknown; referenceAudioUrls?: unknown }
+  return (
+    nonBlank(d.audioUrl) ||
+    nonBlank(d.referenceAudioUrl) ||
+    (Array.isArray(d.audioUrls) && d.audioUrls.some(nonBlank)) ||
+    (Array.isArray(d.referenceAudioUrls) && d.referenceAudioUrls.some(nonBlank))
+  )
+}
+
 /** The model a job runs under, read off its payload (the BullMQ data or the
  *  `jobs.input_data` request — same keys): `model` wins when set — the
  *  synthetic LoRA model, or, on a workflow run, the image-to-image sibling a
@@ -498,14 +515,19 @@ export function hasUserSafeMessage(err: unknown): boolean {
  *  likeness blocks are deterministic and never retried, so they keep KIE's
  *  existing `CONTENT_POLICY_MESSAGES` text unchanged. `retried` must reflect
  *  what actually happened: a model without the stochastic flag gets ONE
- *  attempt, and its message must not claim a retry. */
-export function safetyBlockMessage(fallbackLabel?: string, retried = true): string {
+ *  attempt, and its message must not claim a retry. `sentAudio`
+ *  (`sentAudioInput` of the job's payload) adds the audio to the inputs the
+ *  message suggests changing: the filter judges it too, and its refusal does
+ *  not say which input it was. */
+export function safetyBlockMessage(fallbackLabel?: string, retried = true, sentAudio = false): string {
   const lead = retried
     ? "The provider's safety filter blocked this output. This filter is not always consistent, so the request was retried once."
     : "The provider's safety filter blocked this output."
   return fallbackLabel
     ? `${lead} You can try the same prompt and references on ${fallbackLabel}, or adjust the prompt.`
-    : `${lead} Try adjusting the prompt or the input image.`
+    : sentAudio
+      ? `${lead} Try adjusting the prompt, the input image or the audio.`
+      : `${lead} Try adjusting the prompt or the input image.`
 }
 
 /** The catalog display label for a fallback model id, or undefined when the

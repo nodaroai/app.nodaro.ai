@@ -98,6 +98,7 @@ import {
   requestRefusedHintOf,
   safetyBlockMessage,
   safetyBlockOf,
+  sentAudioInput,
   sentVideoInput,
 } from "../safety-block.js"
 
@@ -144,7 +145,7 @@ function workerFailureFields(err: unknown): Record<string, unknown> {
   const keepOwnMessage = isHouseModelRunError(err)
   const errorMessage =
     block && block.class === "safety" && !keepOwnMessage
-      ? safetyBlockMessage(block.fallback ? fallbackLabelOf(block.fallback) : undefined, false)
+      ? safetyBlockMessage(block.fallback ? fallbackLabelOf(block.fallback) : undefined, false, sentAudioInput(INPUT))
       : userFacingMessage(err, message)
   const hint =
     refusalHintFor(block, false, inputVideoRefusedOf(err) && sentVideoInput(INPUT), inputImageRefusedOf(err), requestRefusedHintOf(err, INPUT), promptRefusedOf(err), audioRefusedOf(err)) ??
@@ -501,7 +502,7 @@ describe("the worker path's fields are the video worker's own", () => {
       "refusalHintFor(block, safetyRetried, inputVideoRefused, inputImageRefusedOf(err), requestRefusedHintOf(err, job.data), promptRefusedOf(err), audioRefusedOf(err)) ?? creditsHintOf(err) ?? queueTimeoutHintOf(err) ?? jobBlockHintOf(err) ?? inputUnusableHintOf(err)",
     )
     expect(src).toContain("const block = safetyBlockOf(err, modelId)")
-    expect(src).toContain("safetyBlockMessage(block.fallback ? fallbackLabelOf(block.fallback) : undefined, safetyRetried)")
+    expect(src).toContain("safetyBlockMessage(block.fallback ? fallbackLabelOf(block.fallback) : undefined, safetyRetried, sentAudioInput(job.data))")
     expect(src).toContain("isHouseModelRunError(err) ||")
     expect(src).toContain('block && block.class === "safety" && !keepOwnMessage')
   })

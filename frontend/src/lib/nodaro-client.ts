@@ -1,5 +1,5 @@
 import type { ClientOptions } from "@nodaro/sdk/client"
-import { NodaroClientCore, CallbackAuth } from "@nodaro/sdk/core"
+import { NodaroClientCore, supabaseAuth, type Auth } from "@nodaro/sdk/core"
 import { ContentRightsResource } from "@nodaro/sdk/content-rights"
 import { DeveloperAppsResource } from "@nodaro/sdk/developer-apps"
 import { ExecutionsResource } from "@nodaro/sdk/executions"
@@ -36,6 +36,18 @@ export class AppNodaroClient extends NodaroClientCore {
   readonly contentRights = new ContentRightsResource(this)
 }
 
+/** The SDK's session auth for the Supabase client in use now, one per client (it remembers the token it last confirmed). */
+const sessionAuths = new WeakMap<object, Auth>()
+function sessionAuth(): Auth {
+  const supabase = createSupabaseClient()
+  let auth = sessionAuths.get(supabase)
+  if (!auth) {
+    auth = supabaseAuth(supabase)
+    sessionAuths.set(supabase, auth)
+  }
+  return auth
+}
+
 /**
  * Singleton Nodaro API client configured for the existing Vite proxy:
  * baseUrl="" so paths resolve same-origin (Caddy/Vite proxies /v1/* to backend).
@@ -65,11 +77,13 @@ export class AppNodaroClient extends NodaroClientCore {
  */
 export const NODARO_CLIENT_OPTIONS: ClientOptions = {
   baseUrl: "",
-  auth: new CallbackAuth(async () => {
-    const supabase = createSupabaseClient()
-    const { data } = await supabase.auth.getSession()
-    return data.session?.access_token ?? null
-  }),
+  auth: {
+    getToken: () => sessionAuth().getToken(),
+    // A token the platform refuses is confirmed with the auth server: a
+    // session that ended elsewhere signs this browser out (the SDK's
+    // `supabaseAuth`), instead of every request failing until a manual sign-out.
+    tokenRejected: async (token) => sessionAuth().tokenRejected?.(token),
+  },
 }
 
 /**
