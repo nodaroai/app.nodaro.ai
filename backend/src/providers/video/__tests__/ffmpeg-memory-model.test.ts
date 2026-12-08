@@ -570,8 +570,10 @@ describe("census: every caller of the memory model states its input count", () =
     // Composite (three files for the video fill, two for pixelate / blur), Video Mask (its source re-encode, and one estimate at the mask's geometry its chunk split, cut scan and mask encode share), Video Face Mesh (its two lockstep decodes, the clip and the mask), Mask Composite's face grow (the clip decoded at the mask's size),
     // Split into Chunks' constant-rate re-encode, the extend stitch (two inputs, one encode), Video Remake's side by side (two inputs, one encode), and Video Overlay's render
     // when it decodes more than the base (its video layer files and the base),
-    // and the browser-safe preview of a kept video original (one file at its own size, the tone map when HDR).
+    // the browser-safe preview of a kept video original (one file at its own size, the tone map when HDR),
+    // and the content check's frame tool (one file, opened once per frame taken).
     expect(sites.map((s) => s.file).sort()).toEqual([
+      "lib/content-check-tools.ts",
       "providers/video/browser-safe-preview.ts",
       "providers/video/edl-timeline.ts",
       "providers/video/extend-stitch.ts",

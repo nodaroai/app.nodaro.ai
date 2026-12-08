@@ -200,6 +200,14 @@ export class ReplicateVideoProvider
       input: replicateInput,
       label: "[replicate:imageToVideo]",
       reconcileOpts,
+      // The start frame and end frame under whichever field the model names, and its references.
+      contentCheck: {
+        check: {
+          texts: ["prompt", "negative_prompt"],
+          images: [cfg.imageParam, ...(cfg.endFrameParam ? [cfg.endFrameParam] : []), "reference_images"],
+        },
+        model: resolvedModel,
+      },
     })
 
     const videoUrl = extractUrl(typeof output === "string" ? output : Array.isArray(output) && output.length > 0 ? output[0] : output)
@@ -237,6 +245,7 @@ export class ReplicateVideoProvider
       },
       label: "[replicate:textToVideo]",
       reconcileOpts,
+      contentCheck: { check: { texts: ["prompt"] }, model: resolvedModel },
     })
 
     const resultUrl = extractUrl(typeof output === "string" ? output : Array.isArray(output) && output.length > 0 ? output[0] : output)

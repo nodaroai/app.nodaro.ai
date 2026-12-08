@@ -33,6 +33,7 @@ import type { LlmBillingLedgerWrite } from "../lib/llm-billing-ledger.js"
 import { ledgerLane, meteredSpendFromRow, rowBilling } from "../lib/llm-row-spend.js"
 export { meteredSpendFromRow }
 import { hasJobPolicyFor, type HeldCommitReplay } from "../lib/job-policy.js"
+import { hasContentChecker } from "../lib/content-check.js"
 import { routedSettleCandidate } from "../lib/video-route-policy.js"
 import { stampSettlesOnRoute } from "../lib/video-route-decision.js"
 import { imageRouteSettleListens } from "../lib/image-route-request.js"
@@ -337,6 +338,14 @@ export async function markJobCompletedDetailed(
   // `display_cost` is derived here from the row's own `provider_cost`, before
   // the gate, so a held row parks the pair and approve writes it as it is.
   const stamped = withSourceNotice(await withPairedDisplayCost(await withOutputImageDimensions(fields)))
+
+  // The content check's result hook (lib/content-check-result.ts), ahead of the
+  // policy gate: only with a checker registered, and then only for a job whose
+  // request a supplier's check saw. A block fails the job as the gate's does.
+  if (hasContentChecker()) {
+    const { checkJobResult } = await import("../lib/content-check-result.js")
+    if ((await checkJobResult(jobId, stamped)) === "blocked") return "blocked"
+  }
 
   if (hasJobPolicyFor("result")) {
     const { applyResultGate } = await import("../lib/job-policy-gate.js")

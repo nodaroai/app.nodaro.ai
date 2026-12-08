@@ -760,7 +760,9 @@ export async function finalizeJobWithMedia(
     {
       output_data: outputData,
       ...(result.providerUsed != null && { provider: result.providerUsed }),
-      ...(result.cost != null && { provider_cost: result.cost }),
+      // The cost's basis rides with it: the completion funnel writes it beside
+      // the cost (null when the result states none), never without one.
+      ...(result.cost != null && { provider_cost: result.cost, ...(result.costBasis && { provider_cost_basis: result.costBasis }) }),
       ...(result.kieTaskId && { provider_task_id: result.kieTaskId }),
       // Relay provenance (spec §8.2 lane 1, migration 383). `{}` for every
       // result no NodaroCloud* provider produced, so a vendor-direct

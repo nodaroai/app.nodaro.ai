@@ -26,6 +26,7 @@ export async function replicateVideoDepth(
     reconcileOpts,
     costModelKey: provider,
     keyCoverage: VIDEO_DEPTH_KEY_COVERAGE,
+    contentCheck: { exempt: "draws a depth map, not a picture" },
   })
   const first = typeof output === "string" ? output : Array.isArray(output) && output.length > 0 ? output[0] : output
   return { videoUrl: extractUrl(first), cost }

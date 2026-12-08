@@ -49,6 +49,15 @@ vi.mock("../../replicate/client.js", () => ({
     wait: mocks.replicateWait,
   },
   extractCost: mocks.extractCost,
+  // The client's checked creates, passed through to the SDK mocks (every lane here is exempt from the content check).
+  runReplicateModel: (identifier: string, opts: { input: Record<string, unknown>; contentCheck: unknown }) => {
+    expect(opts.contentCheck).toMatchObject({ exempt: expect.any(String) })
+    return mocks.replicateRun(identifier, { input: opts.input })
+  },
+  createReplicatePrediction: (opts: { version?: string; input: Record<string, unknown>; contentCheck: unknown }) => {
+    expect(opts.contentCheck).toMatchObject({ exempt: expect.any(String) })
+    return mocks.predictionsCreate({ version: opts.version, input: opts.input })
+  },
 }))
 
 vi.mock("../../kie/audio.js", () => ({

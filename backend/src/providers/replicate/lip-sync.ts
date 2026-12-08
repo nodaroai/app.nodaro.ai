@@ -55,6 +55,8 @@ const LIP_SYNC_MODEL_CONFIGS: Record<string, LipSyncModelConfig> = {
 }
 
 export interface ReplicateLipSyncParams {
+  /** The face input is a still picture, not a clip: what the content check reads it as. Absent: a clip. */
+  faceIsImage?: boolean
   // LatentSync
   guidanceScale?: number
   inferenceSteps?: number
@@ -146,6 +148,8 @@ export async function replicateLipSync(
     label: "[replicate:lipSync]",
     reconcileOpts,
     costModelKey: provider,
+    // The face the clip is made from (a clip or a portrait); the voice is not a picture.
+    contentCheck: { check: params.faceIsImage ? { images: [cfg.faceParam] } : { videos: [cfg.faceParam] }, model: provider },
   })
 
   const videoUrl = extractUrl(

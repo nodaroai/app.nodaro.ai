@@ -64,6 +64,7 @@ vi.mock(import("@/lib/concurrency-lanes/registry.js"), async (importOriginal) =>
 import { getPluginEngines, getPluginRecipes, getPluginServices, getPluginSupports, loadPrivatePlugins } from "../load.js"
 import { pluginNodeVoiceReaderOf, pluginNodeVoiceReadersLoaded, _resetPluginNodeVoiceReadersForTests } from "../node-voices-registry.js"
 import { getPluginAdminPanels, _resetPluginAdminPanelsForTests } from "../admin-panels-registry.js"
+import { clearContentChecker, getContentChecker } from "@/lib/content-check.js"
 import type { NodaroPrivatePlugin, PluginAdminPanel, PluginJobLaneClass, PluginNodeVoiceReader, PluginToolkit } from "../types.js"
 import type { LaneClass } from "@/lib/concurrency-lanes/types.js"
 import {
@@ -361,6 +362,60 @@ describe("services — the surface core seams delegate to", () => {
     })
     expect(result.services).toEqual({})
     expect(getPluginServices()).toEqual({})
+  })
+})
+
+describe("services — the content checker is registered where plugins load", () => {
+  const checker = { id: "example-checker", settingFields: [], onFailure: "block" as const, maxWaitMs: 60_000, check: async () => ({ outcome: "pass" as const }) }
+  const loadWith = (services: Record<string, unknown> | null) =>
+    loadPrivatePlugins({
+      importer: async () => ({
+        contractVersion: 1,
+        plugins: [{ name: "a", ...(services ? { services: () => services as never } : {}) }] as NodaroPrivatePlugin[],
+      }),
+      exit: vi.fn() as unknown as (code: number) => never,
+      toolkit: fakeToolkit,
+    })
+
+  beforeEach(() => {
+    mockHasCreditsRef.value = true
+    clearContentChecker()
+  })
+
+  it("a plugin's checker is registered by the load", async () => {
+    await loadWith({ contentChecker: checker })
+    expect(getContentChecker()?.id).toBe("example-checker")
+  })
+
+  it("a load whose plugins offer none clears one registered before", async () => {
+    await loadWith({ contentChecker: checker })
+    await loadWith(null)
+    expect(getContentChecker()).toBeNull()
+  })
+
+  it("a checker that cannot run is refused with a log, never a load failure", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const result = await loadWith({ contentChecker: { id: "Not An Id", check: "no" } })
+    expect(getContentChecker()).toBeNull()
+    expect(result.loaded).toEqual(["a"])
+    warn.mockRestore()
+  })
+
+  it("a checker that does not say what a failed check does, or how long to wait, is refused", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const { onFailure: _onFailure, ...noEffect } = checker
+    await loadWith({ contentChecker: noEffect })
+    expect(getContentChecker()).toBeNull()
+    const { maxWaitMs: _maxWaitMs, ...noWait } = checker
+    await loadWith({ contentChecker: noWait })
+    expect(getContentChecker()).toBeNull()
+    warn.mockRestore()
+  })
+
+  it("a failed load clears it", async () => {
+    await loadWith({ contentChecker: checker })
+    await loadPrivatePlugins({ importer: async () => { throw new Error("unavailable") }, exit: vi.fn() as unknown as (code: number) => never, toolkit: fakeToolkit })
+    expect(getContentChecker()).toBeNull()
   })
 })
 

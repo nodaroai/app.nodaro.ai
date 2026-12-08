@@ -57,6 +57,7 @@ import { redactProviderDetail } from "./provider-error-detail.js"
 import { AlternateRouteJobEndedError, AlternateRoutePendingError } from "./alternate-route.js"
 import { routedProviderUsed } from "./alternate-route-request.js"
 import { isRouteContentRefusal, RoutedContentRefusalError } from "./routed-content-refusal.js"
+import { CheckedRouteSend, type RouteSendMemo } from "./content-check-routes.js"
 import { isRouteBusy, ROUTE_BUSY_BACKOFF_MS } from "./routed-busy.js"
 import { carriesImageRouteStamp, foreignImageRouteStamp, imageRouteRequestKey, imageRouteStampOf, type ImageRouteStamp } from "./image-route-decision.js"
 import {
@@ -254,10 +255,12 @@ async function startRouted(
   request: PluginAlternateImageRequest,
   row: JobRow,
 ): Promise<ProviderResult | null> {
+  // The send's content-check verdict: every turn of this loop sends what the first one was answered.
+  const checked: RouteSendMemo<PluginAlternateImageRequest> = {}
   let current = row
   for (;;) {
     try {
-      return await startRoutedOnce(service, jobId, stamp, request, current)
+      return await startRoutedOnce(service, jobId, stamp, request, current, checked)
     } catch (err) {
       if (!(err instanceof ImageRouteNoRoom)) throw err
       current = await afterNoRoom(jobId, stamp, err)
@@ -277,13 +280,18 @@ async function startRoutedOnce(
   stamp: ImageRouteStamp,
   request: PluginAlternateImageRequest,
   row: JobRow,
+  /** The send's content-check verdict, kept by its loop (`startRouted`). */
+  checked: RouteSendMemo<PluginAlternateImageRequest>,
 ): Promise<ProviderResult | null> {
+  // The content check, once per send and before its claim: a start after a
+  // wait for room sends the first answer, and a blocked request claims nothing.
+  const sent = await CheckedRouteSend.image(checked, request, { jobId })
   // A job cancelled while it was checked is never started.
   await throwIfJobCancelled()
   const waitsForRoom = stamp.waitSec !== undefined
   const kept = waitsForRoom ? waitKept(row.input_data) : {}
   const claimedInput = withImageRouteRun(row.input_data, { state: "claimed", at: Date.now(), routeId: stamp.routeId, ...kept })
-  const claimed = await claim(jobId, claimedInput)
+  const claimed = await claim(jobId, claimedInput, sent)
   if (claimed === "error") {
     if (stamp.priceMode === "platform") return null
     throw new AlternateRoutePendingError(PENDING_MESSAGE)
@@ -297,7 +305,7 @@ async function startRoutedOnce(
 
   let started: { taskRef?: unknown } | undefined
   try {
-    started = await service.startImage(stamp.routeId, request, { jobId })
+    started = await service.startImage(stamp.routeId, sent.request, { jobId })
   } catch (err) {
     const createdNone = typeof err === "object" && err !== null && (err as { created?: unknown }).created === "none"
     if (!createdNone) {
@@ -337,8 +345,12 @@ async function startRoutedOnce(
   })
 }
 
-/** The claim: a compare-and-set on a live row with no task id yet. */
-async function claim(jobId: string, inputData: Record<string, unknown>): Promise<"claimed" | "lost" | "error"> {
+/**
+ * The claim: a compare-and-set on a live row with no task id yet. Taken only
+ * for a send the content check answered (`_checked`, which only the check
+ * makes): nothing is claimed for a request that was not checked.
+ */
+async function claim(jobId: string, inputData: Record<string, unknown>, _checked: CheckedRouteSend<PluginAlternateImageRequest>): Promise<"claimed" | "lost" | "error"> {
   try {
     const { data, error } = await supabase
       .from("jobs")

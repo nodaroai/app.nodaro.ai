@@ -28,6 +28,7 @@ import { config } from "../../lib/config.js"
 import { fireOnTaskCreated } from "../../lib/reconcile/fire-on-task-created.js"
 import type { ReconcileOpts } from "../provider.interface.js"
 import { egressSdkFetch } from "../egress.js"
+import { checkSupplierSend, sendJobIdOf, type SupplierSendCheck } from "../../lib/content-check-send.js"
 
 /** Default poll cadence (ms). fal's own SDK defaults to 500ms; 3s keeps our
  *  queue-status load light for the long-running media jobs we use fal for. */
@@ -240,6 +241,13 @@ export async function runFalRequest(opts: {
   endpoint: string
   input: Record<string, unknown>
   label: string
+  /**
+   * What the content check reads of `input` before it is submitted
+   * (lib/content-check-send.ts): the fields to check, or `exempt` with the
+   * reason. Required, so no send can leave it unsaid. A resumed request was
+   * checked when it was submitted and is not checked again.
+   */
+  contentCheck: SupplierSendCheck
   reconcileOpts?: ReconcileOpts
   /** Poll cadence override (ms). Defaults to 3000; pass 0 in tests. */
   pollIntervalMs?: number
@@ -282,7 +290,9 @@ export async function runFalRequest(opts: {
   if (opts.resumeRequestId) {
     requestId = opts.resumeRequestId
   } else {
-    const submitted = await fal.queue.submit(opts.endpoint, { input: opts.input })
+    // The content check sees what is really sent and answers the texts to send; a block stops here, nothing submitted.
+    const input = await checkSupplierSend("fal", opts.input, opts.contentCheck, { jobId: sendJobIdOf(opts.reconcileOpts) })
+    const submitted = await fal.queue.submit(opts.endpoint, { input })
     requestId = (submitted as { request_id: string }).request_id
     if (opts.onSubmitted) await opts.onSubmitted(requestId)
     await fireOnTaskCreated(opts.reconcileOpts, requestId, opts.label)

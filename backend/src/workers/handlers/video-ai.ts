@@ -1,4 +1,5 @@
 import { markVideoSendStarted } from "../../lib/video-send-start.js"
+import type { ProviderCostBasis } from "../../lib/job-cost-basis.js"
 // @reads-none reads only the media it renders or extracts into work dirs
 import { dirname } from "node:path"
 import { supabase } from "../../lib/supabase.js"
@@ -190,6 +191,7 @@ import { makeOnTaskCreated } from "../../lib/reconcile/persistence.js"
 import { uploadSwapWithSourceAudio } from "./face-swap-audio.js"
 import { faceSwapFaceImage } from "../../lib/face-swap-face-image.js"
 import { DeterministicJobError, isDeterministicJobError } from "../../lib/deterministic-job-error.js"
+import { isContentCheckBlocked } from "../../lib/content-check-send.js"
 import {
   providerKindForVideoModel,
   providerKindForLipSyncModel,
@@ -332,9 +334,11 @@ async function dispatchLtxIfRequested(
  *    of output and the reference clips, the seconds the charge bills (the
  *    runner cannot see the clips' lengths and reports only the 2 × output
  *    floor);
- *  - Wan 3.0 / Prime with a reference video: the task's own bill when its
- *    record states one (`costIsProviderBill`), else the requested output +
- *    the reference clips' seconds (`wan3SendCostUsd`), the seconds the charge bills.
+ *  - Wan 3.0 / Prime with a reference video: the requested output + the
+ *    reference clips' seconds (`wan3SendCostUsd`), the seconds the charge bills.
+ * A result that is the task's own bill (`costBasis: "provider_bill"`, its
+ * record stated it) is kept as it is, for every model; a figure derived here is
+ * marked `formula`.
  * Recorded only: finalize hands `result.cost` to the commit, where neither the
  * reserved tier nor the measured `meteredBaseCredits` reads it. Shared by the
  * i2v and t2v lanes.
@@ -343,7 +347,7 @@ async function dispatchLtxIfRequested(
  * run, billed to the far end's account); and a length that could not be
  * measured, which keeps the adapter's figure.
  */
-function withMeasuredRenderCost<R extends { cost: number | null; routedVia?: string; costIsProviderBill?: boolean }>(
+function withMeasuredRenderCost<R extends { cost: number | null; routedVia?: string; costBasis?: ProviderCostBasis }>(
   result: R,
   run: {
     provider: string
@@ -361,20 +365,22 @@ function withMeasuredRenderCost<R extends { cost: number | null; routedVia?: str
   // figure: the default upstream's rates do not describe it.
   if (result.routedVia) return result
   if (typeof result.cost !== "number") return result
+  // The task's own bill (its record stated it) is kept, whatever the model.
+  if (result.costBasis === "provider_bill") return result
+  const derived = (cost: number): R => ({ ...result, cost, costBasis: "formula" })
   const hasVideoRef = Array.isArray(run.referenceVideoUrls) && run.referenceVideoUrls.length > 0
   if (isKling4RunnerProvider(run.provider)) {
     const seconds = run.settle.seconds
     if (!hasVideoRef || !seconds) return result
-    return { ...result, cost: kling4CostUsd({ provider: run.provider, resolution: run.resolution, dynamicRange: run.dynamicRange, hasVideoRef, outputSec: seconds.outputSec, inputSec: seconds.inputSec }) }
+    return derived(kling4CostUsd({ provider: run.provider, resolution: run.resolution, dynamicRange: run.dynamicRange, hasVideoRef, outputSec: seconds.outputSec, inputSec: seconds.inputSec }))
   }
   if (isWan3Provider(run.provider)) {
-    // The task's own bill (its record) is kept; otherwise a run with reference
-    // video(s) is billed its requested output plus the clips' seconds.
+    // A run with reference video(s) is billed its requested output plus the clips' seconds.
     const seconds = run.settle.seconds
-    if (result.costIsProviderBill || !hasVideoRef || !seconds) return result
+    if (!hasVideoRef || !seconds) return result
     const outputSec = pricedOutputDurationSec(run.provider, typeof run.duration === "number" || typeof run.duration === "string" ? run.duration : undefined)
     const cost = wan3SendCostUsd(run.provider, normalizeWan3Resolution(run.resolution), outputSec, seconds.inputSec)
-    return cost === null ? result : { ...result, cost }
+    return cost === null ? result : derived(cost)
   }
   if (run.provider !== "seedance-2-5" && run.provider !== "seedance-2-5-flash") return result
   const fixedSec = hasVideoRef ? undefined : positiveSeconds(run.duration)
@@ -383,9 +389,9 @@ function withMeasuredRenderCost<R extends { cost: number | null; routedVia?: str
   const inputSec = run.settle.seconds?.inputSec ?? 0
   // Each model at its own KIE rates: Flash never reads 2.5's (and has no draft).
   if (run.provider === "seedance-2-5-flash") {
-    return { ...result, cost: seedance25FlashCostUsd({ resolution: run.resolution, hasVideoRef, outputSec, inputSec }) }
+    return derived(seedance25FlashCostUsd({ resolution: run.resolution, hasVideoRef, outputSec, inputSec }))
   }
-  return { ...result, cost: seedance25CostUsd({ resolution: run.resolution, draft: run.draft === true, hasVideoRef, outputSec, inputSec }) }
+  return derived(seedance25CostUsd({ resolution: run.resolution, draft: run.draft === true, hasVideoRef, outputSec, inputSec }))
 }
 
 /**
@@ -1139,6 +1145,8 @@ const handleLipSync: HandlerFn = async function handleLipSync(job, ctx) {
 
   let resultUrl: string
   let resultCost: number | null = null
+  /** Where `resultCost` came from (`ProviderResult.costBasis`); undefined: not stated. */
+  let resultCostBasis: ProviderCostBasis | undefined
   let resultProviderUsed: string = resolvedProvider
   // The full ProviderResult (was `Parameters<typeof buildProviderMeta>[0]`,
   // which is a Pick that drops the relay pair): `buildProviderMeta` accepts it
@@ -1206,7 +1214,7 @@ const handleLipSync: HandlerFn = async function handleLipSync(job, ctx) {
       resolvedProvider,
       faceUrl,
       sendAudioUrl,
-      { guidanceScale, inferenceSteps, seed, pads, smooth, fps, resizeFactor, enhancer, preprocess, still, poseStyle, expressionScale, enableDynamicDuration, disableMusicTrack, enableSpeechEnhancement, syncMode, temperature, activeSpeaker },
+      { guidanceScale, inferenceSteps, seed, pads, smooth, fps, resizeFactor, enhancer, preprocess, still, poseStyle, expressionScale, enableDynamicDuration, disableMusicTrack, enableSpeechEnhancement, syncMode, temperature, activeSpeaker, ...(videoUrl ? {} : { faceIsImage: true }) },
       { onTaskCreated: lipSyncOnTaskCreated },
     )
     resultUrl = outUrl
@@ -1232,6 +1240,7 @@ const handleLipSync: HandlerFn = async function handleLipSync(job, ctx) {
     resultUrl = result.url
     // What the runner records: the rate on the seconds sent.
     resultCost = result.cost
+    resultCostBasis = result.costBasis
     resultProviderUsed = result.providerUsed
     resultMeta = result
   } else if (SEEDANCE_LIP_SYNC_PROVIDERS.has(resolvedProvider as never)) {
@@ -1277,7 +1286,14 @@ const handleLipSync: HandlerFn = async function handleLipSync(job, ctx) {
     // Seedance 2.5 and 2.5 Flash: what KIE bills an 8-second run with no
     // reference video, at the resolution sent (the adapter reports a nominal
     // figure). The Seedance 2.0 models have no cost helper yet and keep it.
-    resultCost = laneProviderCost(result, () => seedanceLipSyncProviderCost(result.cost, resolvedProvider, seedanceLipSyncSentResolution))
+    // The task's own bill, when its record stated it, is kept as it is.
+    if (result.costBasis === "provider_bill") {
+      resultCost = result.cost
+      resultCostBasis = result.costBasis
+    } else {
+      resultCost = laneProviderCost(result, () => seedanceLipSyncProviderCost(result.cost, resolvedProvider, seedanceLipSyncSentResolution))
+      resultCostBasis = result.routedVia ? result.costBasis : resultCost !== result.cost ? "formula" : result.costBasis
+    }
     resultProviderUsed = withRouteProvider(result).providerUsed
     resultMeta = result
   } else if (FAL_LIP_SYNC_PROVIDERS.has(resolvedProvider as never)) {
@@ -1292,7 +1308,7 @@ const handleLipSync: HandlerFn = async function handleLipSync(job, ctx) {
       resolvedProvider,
       faceUrl,
       sendAudioUrl,
-      { syncMode, audioDurationSec, activeSpeaker },
+      { syncMode, audioDurationSec, activeSpeaker, ...(videoUrl ? {} : { faceIsImage: true }) },
       { onTaskCreated: lipSyncOnTaskCreated },
     )
     resultUrl = out.videoUrl
@@ -1314,6 +1330,7 @@ const handleLipSync: HandlerFn = async function handleLipSync(job, ctx) {
     )
     resultUrl = result.url
     resultCost = result.cost
+    resultCostBasis = result.costBasis
     resultProviderUsed = result.providerUsed
     resultMeta = result
   } else {
@@ -1331,6 +1348,7 @@ const handleLipSync: HandlerFn = async function handleLipSync(job, ctx) {
     )
     resultUrl = result.url
     resultCost = result.cost
+    resultCostBasis = result.costBasis
     resultProviderUsed = result.providerUsed
     resultMeta = result
   }
@@ -1378,6 +1396,7 @@ const handleLipSync: HandlerFn = async function handleLipSync(job, ctx) {
     result: {
       url: resultUrl,
       cost: resultCost,
+      ...(resultCostBasis && { costBasis: resultCostBasis }),
       providerUsed: resultProviderUsed,
       // Relay provenance (spec §8.2 lane 1, migration 383): this literal is
       // rebuilt from flattened locals, so the pair the NodaroCloud video
@@ -1831,6 +1850,7 @@ const handleVideoUpscale: HandlerFn = async function handleVideoUpscale(job, ctx
       // A draft finalize: what the provider bills for its render (recorded; the
       // charge is the reserved row). VEO: none.
       cost: isTopaz ? upscaleMeta?.cost ?? null : finalizeMeta?.cost ?? null,
+      ...(!isTopaz && finalizeMeta?.costBasis && { costBasis: finalizeMeta.costBasis }),
       providerUsed: upscaleProvider,
       // Same rebuilt-literal carry as lip-sync above, same reason.
       ...(upscaleMeta?.relayJobId && { relayJobId: upscaleMeta.relayJobId, relayCredits: upscaleMeta.relayCredits ?? null }),
@@ -3162,6 +3182,9 @@ const handleVoicedVideo: HandlerFn = async function handleVoicedVideo(job, ctx) 
       voiceTrackMux = voiceTrackMuxRecipe(trackUrl)
     } catch (err) {
       if (err && typeof err === "object" && ("routedFailure" in err || ["AlternateRoutePendingError", "DrainAbortError", "JobCancelledError", "JobStopRequestedError"].includes((err as Error).name))) throw err
+      // A content-check block is final: the silent clip would send the same
+      // request again, to be refused again.
+      if (isContentCheckBlocked(err)) throw err
       console.warn(`[worker] voiced-video ${ctx.jobId}: audio_driven voice chain failed — falling back to a silent clip: ${err instanceof Error ? err.message : String(err)}`)
       voiceWarning = "voice_chain_failed"
       result = undefined

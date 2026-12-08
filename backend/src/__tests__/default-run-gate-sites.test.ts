@@ -137,6 +137,7 @@ const NEVER_A_ROUTABLE_RUN: Readonly<Record<string, string>> = {
   "providers/kie/seedance-draft.ts::runSeedanceDraftFinalize":
     "a draft's full render finishes where the draft was made, so a customer holding a draft can always finish it; its price did not move",
   "lib/reconcile/seedance-edit-resubmit.ts::resubmitSeedanceEdit": "the resubmit of a send that passed the gate in the same run",
+  "lib/content-check-tools.ts::runKieMarketTask": "a content check's own task, on the model its checker names: never a run's generation",
 }
 
 const SRC = join(__dirname, "..")

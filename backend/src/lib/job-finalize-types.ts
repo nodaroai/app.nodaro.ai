@@ -6,6 +6,8 @@
  * them from there.
  */
 
+import type { ProviderCostBasis } from "./job-cost-basis.js"
+
 /**
  * Provider-side input to `finalizeJobWithMedia`. Mirrors the relevant fields
  * of `ProviderResult` (`backend/src/providers/provider.interface.ts`) but
@@ -21,6 +23,9 @@ export interface ProviderFinalizeResult {
   /** See ProviderResult.autoQualityKieCredits — GPT Image 2.6 at quality Auto. */
   autoQualityKieCredits?: number
   cost: number | null
+  /** See ProviderResult.costBasis: where `cost` came from, written beside it as
+   *  `jobs.provider_cost_basis`. Absent: not stated. */
+  costBasis?: ProviderCostBasis
   /** See ProviderResult.meteredCost — true only for genuine GPU-time providers
    *  (commit trues-up from cost); fixed/composite providers commit reserved. */
   meteredCost?: boolean

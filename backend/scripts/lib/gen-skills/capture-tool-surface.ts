@@ -55,6 +55,8 @@ if (edition === "cloud") {
     videoAssemblyRecovery: {} as never,
     // The words beside the admin price sheet are asked only by its admin routes; no tool registers on them.
     priceSheet: {} as never,
+    // The content check is asked only before a supplier send and before a result completes; no tool registers on it.
+    contentChecker: {} as never,
   }
   const engines: Required<{ [K in keyof PluginEngines]: never }> = { scene3d: engine, surround: engine, smartCut: engine }
   publishStandInPluginServices(services)

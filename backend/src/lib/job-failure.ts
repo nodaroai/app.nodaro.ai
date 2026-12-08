@@ -153,15 +153,17 @@ export async function markJobFailedDetailed(jobId: string, input: MarkJobFailedI
  */
 async function extraWithPairedDisplayCost(extra: Record<string, unknown> | undefined): Promise<Record<string, unknown>> {
   if (!extra) return {}
-  if (!("provider_cost" in extra) && !("display_cost" in extra)) return extra
+  if (!("provider_cost" in extra) && !("display_cost" in extra) && !("provider_cost_basis" in extra)) return extra
   try {
     const { withPairedDisplayCost } = await import("./job-cost-columns.js")
     return await withPairedDisplayCost(extra)
   } catch {
     // The pairing module could not load: no display figure beside a cost it
-    // was not derived from (job-cost-columns.ts is its only writer).
-    const { display_cost: _dropped, ...rest } = extra
+    // was not derived from (job-cost-columns.ts is its only writer), and no
+    // basis written without knowing the column exists.
+    const { display_cost: _dropped, provider_cost_basis: _basis, ...rest } = extra
     void _dropped
+    void _basis
     return rest
   }
 }

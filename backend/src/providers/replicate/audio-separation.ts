@@ -129,6 +129,7 @@ export class ReplicateAudioSeparationProvider implements AudioSeparationProvider
         input,
         label: "Audio separation",
         costModelKey: "demucs",
+        contentCheck: { exempt: "splits a sound track, no picture" },
       })
     } finally {
       releaseSlot()

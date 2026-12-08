@@ -16,6 +16,7 @@
 
 import { kieTaskCreditsConsumed } from "./image-cost.js"
 import { KIE_CREDIT_USD } from "./models.js"
+import type { ProviderCostBasis } from "../../lib/job-cost-basis.js"
 
 /** KIE credits in USD: the one conversion every recorded KIE bill goes through. */
 export function kieCreditsUsd(credits: number): number {
@@ -23,8 +24,32 @@ export function kieCreditsUsd(credits: number): number {
 }
 
 export function kieBilledCostUsd(record: Record<string, unknown> | undefined, listedUsd: number): number {
+  return kieRecordedCost(record, listedUsd, "list_price").cost
+}
+
+/** A lane's recorded cost with where it came from (`ProviderResult.cost` + `costBasis`). */
+export interface KieRecordedCost {
+  readonly cost: number
+  readonly costBasis: ProviderCostBasis
+}
+
+/**
+ * {@link kieBilledCostUsd} with its basis, spread onto a lane's result:
+ * `provider_bill` when the task's record states the bill, else the lane's own
+ * estimate under the basis it names — `list_price` for the model's fixed list
+ * figure, `formula` for a figure the lane computes from the run's settings or
+ * seconds. The one way a video lane here states its cost
+ * (`__tests__/kie-billed-cost-guard.test.ts`).
+ */
+export function kieRecordedCost(
+  record: Record<string, unknown> | undefined,
+  estimateUsd: number,
+  estimateBasis: Exclude<ProviderCostBasis, "provider_bill">,
+): KieRecordedCost {
   const credits = kieTaskCreditsConsumed(record)
-  return credits !== undefined ? kieCreditsUsd(credits) : listedUsd
+  return credits !== undefined
+    ? { cost: kieCreditsUsd(credits), costBasis: "provider_bill" }
+    : { cost: estimateUsd, costBasis: estimateBasis }
 }
 
 /**

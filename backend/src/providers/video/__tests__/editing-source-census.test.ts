@@ -145,6 +145,7 @@ const NOT_A_SOURCE_READ: Readonly<Record<string, string>> = {
   "lib/seedance-extend-mov-chain.ts :: cutChainedMovTail": PROVIDER_INPUT,
   "lib/large-upload-media.ts :: storedVideoPoster": `${MEASURE} (an upload's first frame)`,
   "lib/clip-measure.ts :: download": MEASURE,
+  "lib/content-check-tools.ts :: sampleVideoFrames": "a content check's frames of the video it is handed (a supplier request's input, or a result before it completes), read as given",
   "utils/thumbnail.ts :: generateThumbnailFromUrl": "a thumbnail of the job's own playable result (the preview is what plays)",
   // ── products, catalog media, routes ──
   "providers/video/side-by-side.ts :: composeSideBySide": `${PRODUCT} (Video Remake's side by side, which tone-maps its own way)`,

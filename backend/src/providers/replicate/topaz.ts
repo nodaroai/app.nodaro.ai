@@ -88,6 +88,7 @@ export async function runTopazVideoUpscale(
     input: { video: videoUrl, target_resolution: run.resolution, target_fps: run.fps },
     label: "[replicate:topaz-video]",
     reconcileOpts,
+    contentCheck: { check: { videos: ["video"] }, model: "topaz-video-upscale" },
   })
   const url = extractUrl(Array.isArray(output) ? output[0] : output)
   const billedUnits = topazBilledUnits(metrics)
@@ -148,6 +149,7 @@ export async function runTopazImageUpscale(
     input: { image: source, upscale_factor: wireFactor, output_format: outputFormat },
     label: "[replicate:topaz-image]",
     reconcileOpts,
+    contentCheck: { check: { images: ["image"] }, model: "topaz-image-upscale" },
   })
   const url = extractUrl(Array.isArray(output) ? output[0] : output)
   const billedUnits = topazBilledUnits(metrics)

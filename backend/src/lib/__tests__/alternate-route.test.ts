@@ -48,6 +48,9 @@ vi.mock("../supabase.js", () => ({ supabase: { from: mocks.from } }))
 vi.mock("../job-cost-columns.js", () => ({
   jobCostColumns: async (cost: number) => ({ provider_cost: cost }),
 }))
+// The content check at the route's sends (lib/content-check-routes.ts): passes by default; a case sets its answer.
+const contentCheck = vi.hoisted(() => ({ send: vi.fn() }))
+vi.mock("../content-check-send.js", async (orig) => ({ ...(await orig<typeof import("../content-check-send.js")>()), checkSupplierSend: contentCheck.send }))
 
 import { setPluginServices, _resetPluginServicesForTests } from "../private-plugins/services-registry.js"
 import type { PluginAlternateRoutesService } from "../private-plugins/types.js"
@@ -59,6 +62,7 @@ import {
   takeAlternateRoute,
 } from "../alternate-route.js"
 import { ALTERNATE_ROUTE_CLAIM_REF, ALTERNATE_ROUTE_KEY } from "../alternate-route-request.js"
+import { ContentCheckBlockedError } from "../content-check-send.js"
 
 const BODY = Object.freeze({
   prompt: "Swap the shirt in @video_1 for the one in @image_1",
@@ -100,6 +104,8 @@ let warnSpy: ReturnType<typeof vi.spyOn>
 const savesReference = (patch: Record<string, unknown>) => typeof patch.provider_task_id === "string" && patch.provider_task_id.startsWith("alt:") && patch.provider_task_id !== ALTERNATE_ROUTE_CLAIM_REF
 
 beforeEach(() => {
+  contentCheck.send.mockReset()
+  contentCheck.send.mockImplementation(async (_s: string, input: Record<string, unknown>) => input)
   vi.clearAllMocks()
   _resetPluginServicesForTests()
   for (const k of Object.keys(mocks.rows)) delete mocks.rows[k]
@@ -254,6 +260,29 @@ describe("falls back to the default request", () => {
     expect(await takeAlternateRoute(RUN)).toBeNull()
     expectFellBack("start-unanswered")
     expect(errorSpy.mock.calls.map((c: unknown[]) => String(c[0])).join("\n")).toMatch(/\[ALERT\] job j-1: .*possible orphan paid task/)
+  })
+
+  it("a request the content check blocked: checked before the claim, so nothing is claimed, started or saved to resend", async () => {
+    contentCheck.send.mockRejectedValue(new ContentCheckBlockedError("Not allowed here."))
+    const s = service()
+    const before = structuredClone(mocks.rows)
+    const err = await takeAlternateRoute(RUN).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(ContentCheckBlockedError)
+    expect(err).toMatchObject({ message: "Not allowed here.", routedFailure: true, deterministic: true })
+    expect(s.start).not.toHaveBeenCalled()
+    // No claim, so no saved default request a recovery could send.
+    expect(mocks.rows).toEqual(before)
+    expect(record()).toBeUndefined()
+    expect(errorSpy).not.toHaveBeenCalled()
+  })
+
+  it("the route starts with the answered prompt; the saved default request keeps the job's own", async () => {
+    contentCheck.send.mockImplementation(async (_s: string, input: Record<string, unknown>) => ({ ...input, prompt: "an answered prompt" }))
+    const s = service()
+    await takeAlternateRoute(RUN)
+    expect(contentCheck.send).toHaveBeenCalledOnce()
+    expect(s.start.mock.calls[0]![1]).toMatchObject({ prompt: "an answered prompt" })
+    expect((record()?.fallback as { body: { prompt: string } }).body.prompt).toBe(BODY.prompt)
   })
 
   it("a start rejection without the contract's shape is read as no answer", async () => {

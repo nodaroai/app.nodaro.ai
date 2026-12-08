@@ -59,6 +59,12 @@ export interface FalLipSyncParams {
    * The route already accepts `activeSpeaker`; this is where it reaches fal.
    */
   activeSpeaker?: boolean
+  /**
+   * The face input is a still picture, not a clip (the handler sends a
+   * portrait when no video is given): what the content check reads it as.
+   * Absent: a clip.
+   */
+  faceIsImage?: boolean
 }
 
 /**
@@ -93,6 +99,8 @@ export async function falLipSync(
     input: await applyProviderSafety(falLipSyncSafetyEntry(provider), input),
     label: "[fal:lipSync]",
     reconcileOpts,
+    // The face the clip is made from (a clip or a portrait); the voice is not a picture.
+    contentCheck: { check: params.faceIsImage ? { images: [cfg.videoParam] } : { videos: [cfg.videoParam] }, model: provider },
   })
 
   const videoUrlOut = extractFalUrl(output)

@@ -1833,6 +1833,8 @@ const HOST_CAPABILITIES: PluginCapabilities = Object.freeze({
   adminPricing: true,
   // tk.operatorAlerts: a plugin files an internal alert in the admin's list, deduplicated by key (ee/billing/video-route-alerts.ts).
   operatorAlerts: true,
+  // tk.foundersSlack: a plugin posts to the founders' Slack channel through the host's webhook, deduplicated and rate-limited (ee/notifications/plugin-founders-slack.ts).
+  foundersSlack: true,
   // tk.providers.defaultFor: the provider of the platform's own chain that runs a model, named (providers/serving-provider.ts).
   providerDefaults: true,
   // tk.providers.balance (where credits exist): the default provider's balance as last read (ee/billing/default-provider-balance.ts).
@@ -2046,6 +2048,22 @@ export interface BuildToolkitOptions {
    * toolkit must not depend on `app.ts`, which loads the plugins.
    */
   workerApp?: () => Promise<FastifyInstance>
+}
+
+/** `tk.foundersSlack` for one plugin: its messages' keys are deduplicated under its name. */
+function foundersSlackFor(pluginName: string): NonNullable<PluginToolkit["foundersSlack"]> {
+  return {
+    post: async (message) => (await import("../../ee/notifications/plugin-founders-slack.js")).postPluginFoundersSlack(message, pluginName),
+  }
+}
+
+/**
+ * The toolkit as one plugin receives it (`load.ts`): the same members, with
+ * the ones that act in the plugin's own name bound to it. A toolkit with no
+ * such member (a test's stand-in) is handed over as it is.
+ */
+export function toolkitForPlugin(tk: PluginToolkit, pluginName: string): PluginToolkit {
+  return tk.foundersSlack ? { ...tk, foundersSlack: foundersSlackFor(pluginName) } : tk
 }
 
 export function buildToolkit(opts: BuildToolkitOptions = {}): PluginToolkit {
@@ -2985,6 +3003,9 @@ export function buildToolkit(opts: BuildToolkitOptions = {}): PluginToolkit {
     operatorAlerts: {
       record: async (alert) => (await import("../../ee/billing/video-route-alerts.js")).recordPluginOperatorAlert(alert),
     },
+    // A message to the founders' Slack channel through the host's own webhook, deduplicated and rate-limited (ee/notifications/plugin-founders-slack.ts); loaded on use.
+    // The loader binds each plugin's name onto it (`toolkitForPlugin`); unbound, its keys share one unnamed scope.
+    foundersSlack: foundersSlackFor(""),
     auth: {
       workflowAccess: async (userId, workflowId) =>
         (await import("../workflow-access.js")).workflowAccess(userId, workflowId),

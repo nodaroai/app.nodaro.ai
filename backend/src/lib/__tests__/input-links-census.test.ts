@@ -95,6 +95,8 @@ const EXEMPT_BODY = "the body of a route that is exempt (a stored graph, a listi
 const PACK_TOOL_SETTINGS = "a podcast pack tool's settings: sent on, inside the tool's own body, to that tool's own judged route"
 
 const SUBTREES: Readonly<Record<string, string>> = {
+  // An installed content checker's answer, never a request body: its record is cleaned to short words and numbers before it is kept.
+  "lib/content-check.ts record": NOT_CONTENT,
   "lib/use-case/pack-body.ts tools.tighten-episode": PACK_TOOL_SETTINGS,
   "lib/use-case/pack-body.ts tools.episode-chapters": PACK_TOOL_SETTINGS,
   "lib/use-case/pack-body.ts tools.episode-trailer": PACK_TOOL_SETTINGS,

@@ -2,6 +2,7 @@ import type { DeclaredSeedanceTaskType, TopazVideoResolution, TtsOutputFormat } 
 import type { FrameFit, FrameDelivery, VideoCharacterReference } from "@nodaro/shared/video"
 import type { AlternateRouteJobType } from "../lib/alternate-route-request.js"
 import type { ImageRouteJobType } from "../lib/image-route-request.js"
+import type { ProviderCostBasis } from "../lib/job-cost-basis.js"
 
 // Result types
 export interface ProviderResult {
@@ -19,11 +20,13 @@ export interface ProviderResult {
    *  markup is applied once at reserve over the base price. See the pricing-
    *  convention design (decision A). */
   meteredCost?: boolean
-  /** True only when `cost` is the provider's own statement of the task's bill
+  /** Where `cost` came from (`jobs.provider_cost_basis`, lib/job-cost-basis.ts):
+   *  `provider_bill` when it is the provider's own statement of the task's bill
    *  (its task record's credits), so a lane that would otherwise derive the
-   *  run's cost from measured seconds keeps this figure (Wan 3.0). Recorded
-   *  only: the charge never reads `cost`. */
-  costIsProviderBill?: boolean
+   *  run's cost from measured seconds keeps this figure; `list_price` or
+   *  `formula` for an estimate. Absent: not stated. Recorded only: the charge
+   *  never reads `cost`. */
+  costBasis?: ProviderCostBasis
   kieTaskId?: string  // KIE task ID for chained operations (VEO/Runway extend-upscale; Grok task-chained edit/segment)
   /** Grok 2 segment-map only: named region metadata, order-aligned with
    *  [url, ...extraUrls] (and thus with the R2-uploaded output imageUrls).

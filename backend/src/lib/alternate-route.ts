@@ -21,7 +21,11 @@
  *   - Fallback (`start` refused, no answer, or the task failed or expired
  *     without being charged) is ONE compare-and-set that clears the claim and
  *     records the decision; only when it lands does the default request go out.
- *     A job that records a fallback never tries the route again.
+ *     A job that records a fallback never tries the route again. Every send
+ *     is content-checked once, BEFORE its claim (lib/content-check-routes.ts:
+ *     a claim takes the check's answer as its proof): a blocked request is
+ *     never claimed, so it leaves no saved default request to send, and the
+ *     run fails with the block's sentence, refunded.
  *   - A task still running when the budget runs out, a status that cannot be
  *     read here, or a fallback write that did not land ⇒
  *     `AlternateRoutePendingError`: the run is checked again by the recovery,
@@ -64,6 +68,7 @@ import { getAppSettings, settingsReadFailed } from "./app-settings.js"
 import { noteRouteFailure } from "./video-route-failures.js"
 import { probeRefVideoDurations } from "./ref-video-probe.js"
 import { isRouteContentRefusal, ROUTE_CONTENT_REFUSED_CODE, RoutedContentRefusalError } from "./routed-content-refusal.js"
+import { CheckedRouteSend, type RouteSendMemo } from "./content-check-routes.js"
 import { isRouteBusy, ROUTE_BUSY_BACKOFF_MS, ROUTE_BUSY_CODE, ROUTE_BUSY_RESENDS, ROUTED_BUSY_MESSAGE, RouteBusyError } from "./routed-busy.js"
 
 /** How long the worker reads a running task before leaving it to the recovery. */
@@ -382,11 +387,13 @@ export async function takeAlternateRoute(run: AlternateRouteRun): Promise<Provid
   }
   if (typeof routeId !== "string" || routeId.length === 0) return null
 
+  // The content check, once and before the claim: a blocked request writes nothing here.
+  const sent = await CheckedRouteSend.video({}, req, { jobId })
   // A job cancelled while it was checked is never started.
   await throwIfJobCancelled()
   const fallback: SavedDefaultRequest = { taskModel: run.taskModel, modelKey: run.provider, body: run.body }
   const claimedInput = withAlternateRouteRecord(row.input_data, { state: "claimed", at: Date.now(), routeId, fallback })
-  const claimed = await claim(jobId, claimedInput)
+  const claimed = await claim(jobId, claimedInput, sent)
   if (claimed === "error") return null
   if (claimed === "lost") {
     const now = await readJob(jobId)
@@ -396,7 +403,7 @@ export async function takeAlternateRoute(run: AlternateRouteRun): Promise<Provid
 
   let started: { taskRef?: unknown; plannedCostUsd?: unknown } | undefined
   try {
-    started = await service.start(routeId, req, { jobId })
+    started = await service.start(routeId, sent.request, { jobId })
   } catch (err) {
     const created = createdOf(err)
     if (created === "unknown") {
@@ -466,8 +473,12 @@ function unrecordedTaskError(jobId: string, taskRef: string, why: string): Error
   return Object.assign(new Error("This video could not be finished, and it will not be retried."), { deterministic: true as const })
 }
 
-/** The claim: a compare-and-set on a live row with no task id yet. */
-async function claim(jobId: string, inputData: Record<string, unknown>): Promise<"claimed" | "lost" | "error"> {
+/**
+ * The claim: a compare-and-set on a live row with no task id yet. Taken only
+ * for a send the content check answered (`_checked`, which only the check
+ * makes): nothing is claimed for a request that was not checked.
+ */
+async function claim(jobId: string, inputData: Record<string, unknown>, _checked: CheckedRouteSend<PluginAlternateRouteRequest>): Promise<"claimed" | "lost" | "error"> {
   try {
     const { data, error } = await supabase
       .from("jobs")
@@ -873,10 +884,12 @@ async function runRouted(
   sendOf: { send: number; requote: boolean } = { send: 1, requote: false },
 ): Promise<ProviderResult> {
   const { jobId } = run.reconcileOpts!.routeJob!
+  // The send's content-check verdict: every turn of this loop sends what the first one was answered.
+  const checked: RouteSendMemo<PluginAlternateRouteRequest> = {}
   let current = row
   for (;;) {
     try {
-      return await runRoutedOnce(service, run, current, stamp, prepared, sendOf)
+      return await runRoutedOnce(service, run, current, stamp, prepared, sendOf, checked)
     } catch (err) {
       if (!(err instanceof RouteBusyError)) throw err
       current = await afterBusyTask(jobId, stamp, err)
@@ -971,6 +984,8 @@ async function runRoutedOnce(
   prepared?: PluginAlternateRouteRequest,
   /** Which send of the job this is, and whether it is quoted afresh (a later send). */
   sendOf: { send: number; requote: boolean } = { send: 1, requote: false },
+  /** The send's content-check verdict, kept by its loop (`runRouted`). */
+  checked: RouteSendMemo<PluginAlternateRouteRequest> = {},
 ): Promise<ProviderResult> {
   const { jobId, jobType } = run.reconcileOpts!.routeJob!
   // Priced at the platform's own price, before any claim of this send and with no
@@ -1060,13 +1075,17 @@ async function runRoutedOnce(
   }
   // A platform-priced run that waits for room takes a start refused before any task existed as no room.
   const waitsForRoom = stamp.waitSec !== undefined
+  // The content check, once per send and before its claim: a later turn of the
+  // same send (its second start, a start after a wait for room) sends the first answer.
+  const sent = await CheckedRouteSend.video(checked, req, { jobId })
+  await throwIfJobCancelled()
   let claimedInput = withAlternateRouteRecord(row.input_data, { state: "claimed", at: Date.now(), routeId: stamp.routeId, routed: true, attempt: 1, send: sendOf.send, ...busyResends })
-  const claimed = await claim(jobId, claimedInput)
+  const claimed = await claim(jobId, claimedInput, sent)
   if (claimed === "error") throw new AlternateRoutePendingError(PENDING_MESSAGE)
   if (claimed === "lost") {
     const now = await readJob(jobId)
     if (!now?.provider_task_id) throw new AlternateRoutePendingError(PENDING_MESSAGE)
-    return runRoutedOnce(service, run, now, stamp, prepared, sendOf)
+    return runRoutedOnce(service, run, now, stamp, prepared, sendOf, checked)
   }
 
   // The start is recorded on the route ledger BEFORE it goes out: a send whose
@@ -1081,7 +1100,7 @@ async function runRoutedOnce(
   let started: { taskRef?: unknown; plannedCostUsd?: unknown } | undefined
   for (let attempt = 1; ; attempt++) {
     try {
-      started = await service.start(stamp.routeId, req, { jobId })
+      started = await service.start(stamp.routeId, sent.request, { jobId })
       break
     } catch (err) {
       const created = createdOf(err)
@@ -1228,6 +1247,9 @@ async function runRowlessRouted(run: AlternateRouteRun): Promise<ProviderResult>
   } catch {
     throw failure("the route gave no quote for it")
   }
+  // The content check, once per segment and before its start is recorded: its
+  // second start sends the same answer, and a blocked segment records nothing.
+  const sent = await CheckedRouteSend.video({}, req, { jobId: parentJobId })
   // Recorded on the parent's route ledger BEFORE the start: a segment whose
   // start is recorded already may have a paid task with no checkpoint (a crash
   // between the start and `onTaskCreated`) — it is never started again.
@@ -1242,7 +1264,7 @@ async function runRowlessRouted(run: AlternateRouteRun): Promise<ProviderResult>
     await throwIfJobCancelled()
     if (stopsAtSegmentBoundary({ job_type: token.service })) await beginPlannedVideoSegment(parentJobId, true)
     try {
-      started = await service.start(routeId, req, { jobId: parentJobId })
+      started = await service.start(routeId, sent.request, { jobId: parentJobId })
       break
     } catch (err) {
       const created = createdOf(err)

@@ -44,7 +44,7 @@ beforeEach(() => {
 describe("runReplicatePrediction — a failed API call", () => {
   it("create refused (the production 429): the user reads 'busy', the operator the raw text; nothing is registered for reconcile", async () => {
     mockCreate.mockRejectedValue(apiError(429, RAW_429))
-    const err = await runReplicatePrediction({ model: "owner/model", input: { prompt: "hi" }, label: "[replicate:img]" }).catch((e) => e)
+    const err = await runReplicatePrediction({ contentCheck: { exempt: "a test send" },  model: "owner/model", input: { prompt: "hi" }, label: "[replicate:img]" }).catch((e) => e)
     expect(err).toBeInstanceOf(ReplicateSanitizedError)
     expect(err.message).toBe(REPLICATE_BUSY_MESSAGE)
     expect(err.message).not.toContain("replicate.com")
@@ -56,7 +56,7 @@ describe("runReplicatePrediction — a failed API call", () => {
   it("wait refused with a 4xx: the 'rejected these settings' sentence", async () => {
     mockCreate.mockResolvedValue({ id: "p1" })
     mockWait.mockRejectedValue(apiError(422, "Request to https://api.replicate.com/v1/predictions/p1 failed with status 422 Unprocessable Entity: {}"))
-    const err = await runReplicatePrediction({ version: "v1", input: {}, label: "[x]" }).catch((e) => e)
+    const err = await runReplicatePrediction({ contentCheck: { exempt: "a test send" },  version: "v1", input: {}, label: "[x]" }).catch((e) => e)
     expect(err).toBeInstanceOf(ReplicateSanitizedError)
     expect(err.message).toBe(REPLICATE_REJECTED_MESSAGE)
     expect(mockFire).toHaveBeenCalledTimes(1)
@@ -66,6 +66,6 @@ describe("runReplicatePrediction — a failed API call", () => {
     mockCreate.mockResolvedValue({ id: "p1" })
     const modelFailure = new Error("Prediction failed: cannot reshape tensor of 0 elements")
     mockWait.mockRejectedValue(modelFailure)
-    await expect(runReplicatePrediction({ version: "v1", input: {}, label: "[x]" })).rejects.toBe(modelFailure)
+    await expect(runReplicatePrediction({ contentCheck: { exempt: "a test send" },  version: "v1", input: {}, label: "[x]" })).rejects.toBe(modelFailure)
   })
 })

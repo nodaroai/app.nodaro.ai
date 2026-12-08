@@ -176,3 +176,29 @@ describe("the KIE image provider hands each prepared send to the hook first", ()
     expect(opts.modelKey).toBe("nano-banana-pro")
   })
 })
+
+/**
+ * The content check runs once per routed image send, BEFORE its claim
+ * (lib/content-check-routes.ts): the claim takes the check's answer as its
+ * proof, and the start sends that answer's request.
+ */
+describe("the content check on the image route's send", () => {
+  const src = readFileSync(join(SRC, "lib/image-route.ts"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1")
+
+  it("every startImage sends the checked request, checked before the claim", () => {
+    const starts = [...src.matchAll(/service\.startImage\(([^,]+),\s*([^,]+),/g)]
+    expect(starts.length).toBe(1)
+    for (const m of starts) {
+      expect(m[2]!.trim()).toBe("sent.request")
+      const fn = src.slice(src.lastIndexOf("\nasync function ", m.index!), m.index!)
+      const checkAt = fn.search(/const sent = await CheckedRouteSend\.image\(/)
+      expect(checkAt).toBeGreaterThan(0)
+      expect(fn.search(/await claim\(/)).toBeGreaterThan(checkAt)
+    }
+  })
+
+  it("a claim requires the check's answer, and is always handed it", () => {
+    expect(src).toMatch(/async function claim\(jobId: string, inputData: Record<string, unknown>, _checked: CheckedRouteSend</)
+    for (const m of src.matchAll(/await claim\(([^)]*)\)/g)) expect(m[1]!.split(",").map((a) => a.trim())[2], m[0]).toBe("sent")
+  })
+})

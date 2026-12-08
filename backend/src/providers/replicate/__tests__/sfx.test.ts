@@ -22,6 +22,11 @@ vi.mock("../client.js", () => {
   })
   return {
     replicate: { predictions: { create }, wait },
+    // The client's checked create, passed through to the SDK mock (a sound track: exempt from the content check).
+    createReplicatePrediction: (opts: { version?: string; input: Record<string, unknown>; contentCheck: { exempt?: string } }) => {
+      if (typeof opts.contentCheck?.exempt !== "string") throw new Error("the sound lane must be exempt")
+      return create({ version: opts.version, input: opts.input })
+    },
   }
 })
 

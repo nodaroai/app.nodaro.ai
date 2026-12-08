@@ -553,6 +553,25 @@ describe("voiced-video handler — audio_driven (Seedance 2)", () => {
       }),
     )
   })
+
+  it("a content-check block of the voiced send ends the run: no silent clip is sent after it", async () => {
+    const { ContentCheckBlockedError } = await import("@/lib/content-check-send.js")
+    const block = new ContentCheckBlockedError("Not allowed here.")
+    mocks.mockImageToVideo.mockRejectedValueOnce(block)
+    await expect(
+      handler(
+        makeJob({
+          imageUrl: "https://x.png", prompt: "she greets", provider: "seedance-2", duration: 8,
+          characterVoices: [{ voiceId: "W3C2vBPukr5b5jvoXhPK", voiceType: "library", speaker: "Natalie" }],
+          dialogue: [{ speaker: "Natalie", line: "good morning" }],
+          voicedAudioAddon: 4,
+        }) as never,
+        ctx,
+      ),
+    ).rejects.toBe(block)
+    expect(mocks.mockImageToVideo).toHaveBeenCalledTimes(1)
+    expect(mocks.mockFinalizeJobWithMedia).not.toHaveBeenCalled()
+  })
 })
 
 describe("voiced-video handler — native_speech (VEO)", () => {

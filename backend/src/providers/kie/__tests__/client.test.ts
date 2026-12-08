@@ -387,6 +387,35 @@ describe("split tasks", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
+  it("createKieTask with omitResponseText keeps KIE's answer out of the log and the error", async () => {
+    fetchMock.mockImplementation(async () => new Response("refused: a quoted request text", { status: 400 }))
+    const error = vi.spyOn(console, "error").mockImplementation(() => {})
+    try {
+      const { createKieTask } = await import("../client.js")
+      const err = (await createKieTask("example/model", { prompt: "x" }, undefined, { omitResponseText: true }).catch((e: unknown) => e)) as Error & { internalDetails?: string }
+      expect(err).toBeInstanceOf(Error)
+      expect(`${err.message} ${err.internalDetails ?? ""}`).not.toContain("a quoted request text")
+      expect(error.mock.calls.flat().join(" ")).not.toContain("a quoted request text")
+      expect(error.mock.calls.flat().join(" ")).toContain("400")
+    } finally {
+      error.mockRestore()
+    }
+  })
+
+  it("createKieTask with a signal stops when it is aborted", async () => {
+    fetchMock.mockImplementation((_url: string, init: { signal: AbortSignal }) =>
+      new Promise((_, reject) => {
+        if (init.signal.aborted) reject(init.signal.reason)
+        else init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true })
+      }),
+    )
+    const { createKieTask } = await import("../client.js")
+    const controller = new AbortController()
+    const pending = createKieTask("example/model", { prompt: "x" }, undefined, { signal: controller.signal }).catch((e: unknown) => e)
+    controller.abort(new Error("caller stopped"))
+    expect(((await pending) as Error).message).toBe("caller stopped")
+  })
+
   /** A task the provider takes, then fails with `failMsg`. */
   function failsLater(failMsg: string) {
     fetchMock.mockImplementation(async (url: string) => {

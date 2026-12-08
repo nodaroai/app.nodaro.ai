@@ -86,6 +86,8 @@ const KEPT_JOB_COLUMNS = [
   "provider_task_id",
   "provider_call_started_at",
   "provider_cost",
+  // Where provider_cost came from (920): billing provenance, kept with the cost.
+  "provider_cost_basis",
   // The metered LLM billing ledger (552): the billing record — cost, source,
   // lanes — never the runner's content, kept with the other billing columns.
   "llm_billing",

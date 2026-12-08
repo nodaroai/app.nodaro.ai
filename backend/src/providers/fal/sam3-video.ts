@@ -71,6 +71,7 @@ export async function runSam3Video(params: Sam3VideoParams): Promise<Sam3VideoRe
       detection_threshold: params.threshold,
     },
     label: "[fal:sam3Video]",
+    contentCheck: { exempt: "draws a mask, not a picture" },
   })
   const rle = parseSam3VideoOutput(output)
   return { rle, requestId, cost: falCostUsd(model.priceId, { frames: params.frameCount ?? rle.length }) }

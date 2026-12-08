@@ -55,8 +55,10 @@ import type {
   PluginRedisLeaseToolkit,
   PluginTriggersToolkit,
 } from "./daemon-contract.js"
+import type { ContentChecker } from "./content-check-contract.js"
 export type * from "./scene3d-contract.js"
 export type * from "./daemon-contract.js"
+export type * from "./content-check-contract.js"
 
 // ============================================================================
 // Job / handler shapes
@@ -3878,6 +3880,13 @@ export interface PluginToolkit {
    */
   operatorAlerts?: PluginOperatorAlertsToolkit
   /**
+   * Posts a message to the founders' Slack channel through the host's own
+   * webhook, deduplicated and rate-limited (`PluginFoundersSlackToolkit`).
+   * ADDITIVE-OPTIONAL (no CONTRACT_VERSION bump; `capabilities.foundersSlack`)
+   * — `?.`-guard it.
+   */
+  foundersSlack?: PluginFoundersSlackToolkit
+  /**
    * The generic account-secret store (`plugin_account_secrets`). Its
    * decrypting members exist only in the daemon host's toolkit — see
    * `PluginAccountSecretsToolkit`. ADDITIVE-OPTIONAL — `?.`-guard it.
@@ -4410,6 +4419,67 @@ export interface PluginOperatorAlertsToolkit {
   record(alert: PluginOperatorAlert): Promise<void>
 }
 
+// ============================================================================
+// tk.foundersSlack — backend/src/ee/notifications/plugin-founders-slack.ts
+// ============================================================================
+
+/** One message a plugin posts to the founders' Slack channel (`tk.foundersSlack.post`). */
+export interface PluginFoundersSlackMessage {
+  /**
+   * The message's stable id (1 to 200 characters, trimmed, no control
+   * character): a second message from the same plugin with the same key within
+   * `dedupeMinutes` is not posted (another plugin's same key is its own) (`{ sent: false, reason: "duplicate" }`).
+   * Key it by what the message is about (a model, a job), so a repeat is
+   * dropped and a new fact is not.
+   */
+  readonly key: string
+  /**
+   * What the channel reads, in plain words (not empty; no control character
+   * but a newline or a tab; cut at 3,000 characters). Link and media previews
+   * are off. NO SENSITIVE DETAILS: no secret, key or token, no account or card
+   * details, no person's name, address or other identity. A job id or an
+   * amount is fine.
+   */
+  readonly text: string
+  /** How long a key holds back a repeat, in whole minutes (1 to 10,080). Absent: 60. */
+  readonly dedupeMinutes?: number
+}
+
+/**
+ * What became of one post. `sent: false` never throws:
+ *  - `not_configured`: no Slack webhook is set on this install (Admin →
+ *    notifications), or it is not a webhook address;
+ *  - `standby`: this server is a standby (staging) sender, which never posts;
+ *  - `duplicate`: the same key was posted within its window;
+ *  - `rate_limited`: the plugins' shared allowance for the window is used up;
+ *  - `failed`: Slack did not take it (the key is released, so a retry may post).
+ */
+export type PluginFoundersSlackResult =
+  | { readonly sent: true }
+  | { readonly sent: false; readonly reason: "not_configured" | "standby" | "duplicate" | "rate_limited" | "failed" }
+
+/**
+ * A plugin posts a message to the founders' Slack channel: the host's own
+ * webhook (`notify_slack_webhook_url`, Admin → notifications), which never
+ * leaves the host. Deduplicated by key, within the plugin that posts it,
+ * across every process of the environment, and held to a shared allowance
+ * (`PLUGIN_SLACK_RATE_LIMIT` messages per `PLUGIN_SLACK_RATE_WINDOW_MINUTES`,
+ * all plugins together), so a loop in one plugin cannot flood the channel.
+ * Meant for facts a founder acts on (a stopped model, a check that failed),
+ * not per-request chatter. ADDITIVE-OPTIONAL (no CONTRACT_VERSION bump;
+ * `capabilities.foundersSlack`) — `?.`-guard the group.
+ */
+export interface PluginFoundersSlackToolkit {
+  /**
+   * Posts `message` once. Resolves with what became of it; never throws for
+   * an install with no webhook, a standby sender, a repeat, the allowance or a
+   * Slack failure. Throws only on a malformed message (no key or a longer one,
+   * an empty text, a control character, a window out of range), and posts
+   * nothing then. A field this host does not know is ignored.
+   */
+  post(message: PluginFoundersSlackMessage): Promise<PluginFoundersSlackResult>
+}
+
 /** One member per gated feature. `organizations` = `hasOrganizations()`. */
 export interface PluginFeatures {
   organizations: boolean
@@ -4891,6 +4961,13 @@ export interface PluginCapabilities {
    * a plugin then logs what it would have filed.
    */
   readonly operatorAlerts?: boolean
+  /**
+   * `tk.foundersSlack` exists (`PluginFoundersSlackToolkit`): a plugin posts a
+   * message to the founders' Slack channel through the host's own webhook,
+   * deduplicated by key and rate-limited. False (or absent): an older host,
+   * with no such member.
+   */
+  readonly foundersSlack?: boolean
   /**
    * `tk.providers.defaultFor` exists: the provider of the platform's own chain
    * that runs a model, with its name. False (or absent): an older host, with
@@ -7241,6 +7318,15 @@ export interface PluginServices {
    * log (`lib/alternate-route.ts`, docs/design/alternate-routes.md).
    */
   alternateRoutes?: PluginAlternateRoutesService
+  /**
+   * ADDITIVE-OPTIONAL (no CONTRACT_VERSION bump) — an older host never asks it.
+   * The content check: a checker the platform asks before a request is sent
+   * to a supplier and before a result is delivered (`content-check-contract.ts`,
+   * host side `lib/content-check.ts`). The loader registers it in every process
+   * that loads plugins; a malformed one is refused with a log, never a load
+   * failure. Absent ⇒ no check is ever run, with no read and no log.
+   */
+  contentChecker?: ContentChecker
 }
 
 // ============================================================================

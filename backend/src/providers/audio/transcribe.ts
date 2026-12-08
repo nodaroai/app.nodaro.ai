@@ -7,7 +7,7 @@ import {
   DEFAULT_TRANSCRIBE_PROVIDER,
 } from "@nodaro/shared/models"
 import { transcribeTranslationRefusal, transcribeTargetLanguageOf } from "@nodaro/shared/nodes"
-import { replicate, extractCost } from "../replicate/client.js"
+import { replicate, extractCost, createReplicatePrediction } from "../replicate/client.js"
 import { withReplicateRequestFailure } from "../replicate/failure-messages.js"
 import { directSpeechToText } from "../elevenlabs/direct-stt.js"
 import {
@@ -76,6 +76,9 @@ const TRANSCRIBE_MODELS: Record<string, string> = {
   whisper: "openai/whisper:8099696689d249cf8b122d833c36ac3f75505c666a395ca40ef26f68e7d3d16e",
   "incredibly-fast-whisper": "vaibhavs10/incredibly-fast-whisper:c6433aab18b7318bbae316495f1a097fc067deef7d59dc2f33e45077ae5956c7",
 }
+
+/** Transcription: the content check does not read these requests. */
+const TRANSCRIBE_CONTENT_CHECK = { exempt: "writes down speech, no picture" } as const
 
 /** The audio files `transcribe` made from a video and is transcribing right now: never converted again. */
 const CONVERTED_AUDIO_URLS = new Set<string>()
@@ -241,9 +244,10 @@ export async function transcribe(
     // The label names the pin, so a refused-version alert says which one to move.
     const label = "[transcribe:incredibly-fast-whisper]"
     const prediction = await withReplicateRequestFailure(label, () =>
-      replicate.predictions.create({
+      createReplicatePrediction({
         version: extractVersion(model),
         input,
+        contentCheck: TRANSCRIBE_CONTENT_CHECK,
       }),
     )
     await options?.onTaskCreated?.(prediction.id)
@@ -280,9 +284,10 @@ export async function transcribe(
   // A literal, never the caller's provider string: the alert keeps one timer per label.
   const label = "[transcribe:whisper]"
   const prediction = await withReplicateRequestFailure(label, () =>
-    replicate.predictions.create({
+    createReplicatePrediction({
       version: extractVersion(model),
       input,
+      contentCheck: TRANSCRIBE_CONTENT_CHECK,
     }),
   )
   await options?.onTaskCreated?.(prediction.id)

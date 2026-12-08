@@ -65,8 +65,7 @@ import {
   kieModelAcceptsResolution,
   type KieModelConfig,
 } from "./models.js"
-import { kieBilledCostUsd } from "./billed-cost.js"
-import { kieTaskCreditsConsumed } from "./image-cost.js"
+import { kieRecordedCost, type KieRecordedCost } from "./billed-cost.js"
 import { kling3CostUsd } from "./kling3-cost.js"
 import { logCreditAudit, extractCreditFields } from "../../lib/credit-audit.js"
 import { downloadFile, runFfmpeg, getVideoDuration, createWorkDir, cleanupWorkDir } from "../video/ffmpeg-utils.js"
@@ -451,14 +450,14 @@ export { applyMinimaxH3Params, minimaxH3TaskModel }
 
 /**
  * What the generic createTask branch of Image to Video and Text to Video
- * records as a run's provider cost (`jobs.provider_cost`). MiniMax Hailuo 3
- * records what KIE billed for its task (decided 2026-11-22): its price follows
- * its length and resolution, so its one catalog figure misstated almost every
- * run, and the cost-shortfall check read that figure as a loss. Every other
- * model on the branch keeps its catalog figure until it is moved too.
+ * records as a run's provider cost (`jobs.provider_cost`) and its basis: what
+ * the provider billed for the task when its record states it, for every model on the
+ * branch (MiniMax Hailuo 3 first, decided 2026-11-22: a catalog figure
+ * misstates a run whose price follows its length and resolution), else the
+ * model's catalog figure, marked as a list figure.
  */
-function recordedGenericVideoCost(provider: string, rawRecordInfo: Parameters<typeof kieBilledCostUsd>[0], catalogCost: number): number {
-  return isMinimaxH3Provider(provider) ? kieBilledCostUsd(rawRecordInfo, catalogCost) : catalogCost
+function recordedGenericVideoCost(rawRecordInfo: Parameters<typeof kieRecordedCost>[0], catalogCost: number): KieRecordedCost {
+  return kieRecordedCost(rawRecordInfo, catalogCost, "list_price")
 }
 
 // Audio-duration cap per lip-sync provider (seconds).
@@ -1318,7 +1317,7 @@ async function runKling3(
     notes: `kling-3.0 ${result.durationSec}s ${result.sound ? "audio" : "no-audio"} ${mode}`,
   })
 
-  return { url: result.videoUrl, cost: kieBilledCostUsd(result.rawRecordInfo, listedUsd) }
+  return { url: result.videoUrl, ...kieRecordedCost(result.rawRecordInfo, listedUsd, "formula") }
 }
 
 /** KIE Gemini Omni accepted resolution values (lowercase, per the API) for THIS
@@ -1545,13 +1544,13 @@ async function runGeminiOmni(
       throw err
     }
   }
-  const { resultJson, taskId: gTaskId, providerMs } = run
+  const { resultJson, taskId: gTaskId, providerMs, rawRecordInfo } = run
   const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
   if (!videoUrl) {
     throw createSanitizedError(`${logLabel} task succeeded but no URL found`, "Video generation")
   }
   console.log(`[KIE.ai] ${logLabel} completed: ${videoUrl} (tier cost: $${tierCostUsd.toFixed(4)})`)
-  return { url: videoUrl, cost: tierCostUsd, ...(gTaskId && { kieTaskId: gTaskId }), ...(providerMs !== undefined && { providerMs }) }
+  return { url: videoUrl, ...kieRecordedCost(rawRecordInfo, tierCostUsd, "formula"), ...(gTaskId && { kieTaskId: gTaskId }), ...(providerMs !== undefined && { providerMs }) }
 }
 
 /**
@@ -1660,13 +1659,13 @@ async function runGeminiOmni12(
       throw err
     }
   }
-  const { resultJson, taskId, providerMs } = run
+  const { resultJson, taskId, providerMs, rawRecordInfo } = run
   const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
   if (!videoUrl) {
     throw createSanitizedError(`${logLabel} task succeeded but no URL found`, "Video generation")
   }
   console.log(`[KIE.ai] ${logLabel} completed: ${videoUrl} (cost: $${tierCostUsd.toFixed(4)})`)
-  return { url: videoUrl, cost: tierCostUsd, ...(taskId && { kieTaskId: taskId }), ...(providerMs !== undefined && { providerMs }) }
+  return { url: videoUrl, ...kieRecordedCost(rawRecordInfo, tierCostUsd, "formula"), ...(taskId && { kieTaskId: taskId }), ...(providerMs !== undefined && { providerMs }) }
 }
 
 /**
@@ -1766,13 +1765,11 @@ async function runWan3(
   }
   // The task's own bill when its record states one (reference seconds and all),
   // else the tier's output-seconds figure.
-  const billedByRecord = kieTaskCreditsConsumed(rawRecordInfo) !== undefined
-  const cost = kieBilledCostUsd(rawRecordInfo, tierCostUsd)
-  console.log(`[KIE.ai] ${logLabel} completed: ${videoUrl} (cost: $${cost.toFixed(4)}${billedByRecord ? ", from the task's record" : ""})`)
+  const recorded = kieRecordedCost(rawRecordInfo, tierCostUsd, "formula")
+  console.log(`[KIE.ai] ${logLabel} completed: ${videoUrl} (cost: $${recorded.cost.toFixed(4)}${recorded.costBasis === "provider_bill" ? ", from the task's record" : ""})`)
   return {
     url: videoUrl,
-    cost,
-    ...(billedByRecord && { costIsProviderBill: true }),
+    ...recorded,
     ...(taskId && { kieTaskId: taskId }),
     ...(providerMs !== undefined && { providerMs }),
   }
@@ -1895,7 +1892,7 @@ async function runViduQ4(
   const tierCostUsd = rate !== undefined ? rate * snapped : modelConfig.cost
 
   console.log(`[KIE.ai] ${logLabel} (${taskModel}) input:`, JSON.stringify(input, null, 2))
-  const { resultJson, taskId, providerMs } = await runKieTask(
+  const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
     taskModel, input, kieVideoPollAttempts(modelKey, input), options?.onProgress,
     { ...reconcileOpts, modelKey, dimensions: { ...reconcileOpts?.dimensions, ...deriveKieEgressDimensions(input) } },
   )
@@ -1904,7 +1901,7 @@ async function runViduQ4(
     throw createSanitizedError(`${logLabel} task succeeded but no URL found`, "Video generation")
   }
   console.log(`[KIE.ai] ${logLabel} completed: ${videoUrl} (tier cost: $${tierCostUsd.toFixed(4)})`)
-  return { url: videoUrl, cost: tierCostUsd, ...(taskId && { kieTaskId: taskId }), ...(providerMs !== undefined && { providerMs }) }
+  return { url: videoUrl, ...kieRecordedCost(rawRecordInfo, tierCostUsd, "formula"), ...(taskId && { kieTaskId: taskId }), ...(providerMs !== undefined && { providerMs }) }
 }
 
 /**
@@ -2040,7 +2037,7 @@ async function runKling4(
   })
   if (alternate) return alternate
   const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, kling4RoutedBody(model, input))
-  const { resultJson, taskId, providerMs } = await runKieTask(
+  const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
     // 4K and HDR render slower: polled for the model's render budget (long-render.ts).
     model, input, kieVideoPollAttempts(modelKey, input), options?.onProgress,
     { ...upstreamOpts, modelKey, dimensions: { ...upstreamOpts.dimensions, ...deriveKieEgressDimensions(input), ...videoInputOverride } },
@@ -2050,7 +2047,7 @@ async function runKling4(
     throw createSanitizedError(`${logLabel} task succeeded but no URL found`, "Video generation")
   }
   console.log(`[KIE.ai] ${logLabel} completed: ${videoUrl} (tier cost: $${tierCostUsd.toFixed(4)})`)
-  return { url: videoUrl, cost: tierCostUsd, ...(taskId && { kieTaskId: taskId }), ...(providerMs !== undefined && { providerMs }) }
+  return { url: videoUrl, ...kieRecordedCost(rawRecordInfo, tierCostUsd, "formula"), ...(taskId && { kieTaskId: taskId }), ...(providerMs !== undefined && { providerMs }) }
 }
 
 /**
@@ -2189,7 +2186,7 @@ async function runGrokVideo15(
     actualKieCredits: extractCreditFields(rawRecordInfo)?.credits as number | undefined,
     notes: `i2v grok-imagine-video-1.5 ${resolution}`,
   })
-  return { url: videoUrl, cost: tierCostUsd, ...(taskId && { kieTaskId: taskId }), ...(providerMs !== undefined && { providerMs }) }
+  return { url: videoUrl, ...kieRecordedCost(rawRecordInfo, tierCostUsd, "formula"), ...(taskId && { kieTaskId: taskId }), ...(providerMs !== undefined && { providerMs }) }
 }
 
 /**
@@ -2276,7 +2273,7 @@ async function runPixverseV6Max(
     actualKieCredits: extractCreditFields(rawRecordInfo)?.credits as number | undefined,
     notes: `${startFrameUrl ? "i2v" : "t2v"} pixverse-v6-max ${quality}${withAudio ? " audio" : ""}`,
   })
-  return { url: videoUrl, cost: tierCostUsd, ...(taskId && { kieTaskId: taskId }), ...(providerMs !== undefined && { providerMs }) }
+  return { url: videoUrl, ...kieRecordedCost(rawRecordInfo, tierCostUsd, "formula"), ...(taskId && { kieTaskId: taskId }), ...(providerMs !== undefined && { providerMs }) }
 }
 
 /**
@@ -2388,7 +2385,7 @@ async function runLtx25(
     actualKieCredits: extractCreditFields(rawRecordInfo)?.credits as number | undefined,
     notes: `${drivingAudioUrl ? "a2v" : startFrameUrl ? "i2v" : "t2v"} ${modelKey} ${resolution} ${String(input.fps)}fps`,
   })
-  return { url: videoUrl, cost: tierCostUsd, ...(taskId && { kieTaskId: taskId }), ...(providerMs !== undefined && { providerMs }) }
+  return { url: videoUrl, ...kieRecordedCost(rawRecordInfo, tierCostUsd, "formula"), ...(taskId && { kieTaskId: taskId }), ...(providerMs !== undefined && { providerMs }) }
 }
 
 /** A lane's run handed to {@link takeRoute}: the route's run, and each re-encoded reference video's source. */
@@ -2556,7 +2553,7 @@ async function runMagi2(
     actualKieCredits: extractCreditFields(rawRecordInfo)?.credits as number | undefined,
     notes: `${model} ${modelKey} ${String(input.resolution)}`,
   })
-  return { url: videoUrl, cost: tierCostUsd, ...(taskId && { kieTaskId: taskId }), ...(providerMs !== undefined && { providerMs }) }
+  return { url: videoUrl, ...kieRecordedCost(rawRecordInfo, tierCostUsd, "formula"), ...(taskId && { kieTaskId: taskId }), ...(providerMs !== undefined && { providerMs }) }
 }
 
 export class KieVideoProvider
@@ -2809,12 +2806,13 @@ export class KieVideoProvider
         )
       }
 
+      const veoRecorded = kieRecordedCost(veoResult.rawRecordInfo, modelConfig.cost, "list_price")
       console.log(
-        `[KIE.ai] VEO Video completed: ${videoUrl} (cost: $${modelConfig.cost.toFixed(4)})`
+        `[KIE.ai] VEO Video completed: ${videoUrl} (cost: $${veoRecorded.cost.toFixed(4)}, ${veoRecorded.costBasis})`
       )
       return {
         url: videoUrl,
-        cost: modelConfig.cost,
+        ...veoRecorded,
         kieTaskId: veoResult.taskId,
         seed: veoResult.seed,
         fallbackFlag: veoResult.fallbackFlag,
@@ -2844,7 +2842,7 @@ export class KieVideoProvider
       console.log(
         `[KIE.ai] Runway Video completed: ${videoUrl} (cost: $${modelConfig.cost.toFixed(4)})`
       )
-      return { url: videoUrl, cost: modelConfig.cost, kieTaskId: runwayTaskId }
+      return { url: videoUrl, cost: modelConfig.cost, costBasis: "list_price", kieTaskId: runwayTaskId }
     }
 
     // Gemini Omni Flash 1.2 — its own request builder (gemini-omni-12.ts). MUST
@@ -3259,8 +3257,9 @@ export class KieVideoProvider
       )
     }
 
+    const i2vCost = recordedGenericVideoCost(rawRecordInfo, modelConfig.cost)
     console.log(
-      `[KIE.ai] Video completed: ${videoUrl} (cost: $${modelConfig.cost.toFixed(4)})`
+      `[KIE.ai] Video completed: ${videoUrl} (cost: $${i2vCost.cost.toFixed(4)}, ${i2vCost.costBasis})`
     )
 
     // Audit log for standard I2V path
@@ -3273,7 +3272,7 @@ export class KieVideoProvider
       notes: `i2v-standard ${provider}`,
     })
 
-    return { url: videoUrl, cost: recordedGenericVideoCost(provider, rawRecordInfo, modelConfig.cost), ...(kieTaskId && { kieTaskId }), ...(providerMs !== undefined && { providerMs }) }
+    return { url: videoUrl, ...i2vCost, ...(kieTaskId && { kieTaskId }), ...(providerMs !== undefined && { providerMs }) }
   }
 
   async textToVideo(
@@ -3371,12 +3370,13 @@ export class KieVideoProvider
         )
       }
 
+      const veoRecorded = kieRecordedCost(veoResult.rawRecordInfo, modelConfig.cost, "list_price")
       console.log(
-        `[KIE.ai] VEO Text-to-video completed: ${videoUrl} (cost: $${modelConfig.cost.toFixed(4)})`
+        `[KIE.ai] VEO Text-to-video completed: ${videoUrl} (cost: $${veoRecorded.cost.toFixed(4)}, ${veoRecorded.costBasis})`
       )
       return {
         url: videoUrl,
-        cost: modelConfig.cost,
+        ...veoRecorded,
         kieTaskId: veoResult.taskId,
         seed: veoResult.seed,
         fallbackFlag: veoResult.fallbackFlag,
@@ -3406,7 +3406,7 @@ export class KieVideoProvider
       console.log(
         `[KIE.ai] Runway Text-to-video completed: ${videoUrl} (cost: $${modelConfig.cost.toFixed(4)})`
       )
-      return { url: videoUrl, cost: modelConfig.cost, kieTaskId: runwayTaskId }
+      return { url: videoUrl, cost: modelConfig.cost, costBasis: "list_price", kieTaskId: runwayTaskId }
     }
 
     // Gemini Omni Flash 1.2 — same request builder as its image lane. MUST stay
@@ -3628,12 +3628,12 @@ export class KieVideoProvider
       )
     }
 
-    const t2vCost = recordedGenericVideoCost(provider, rawRecordInfo, modelConfig.cost)
+    const t2vCost = recordedGenericVideoCost(rawRecordInfo, modelConfig.cost)
     console.log(
-      `[KIE.ai] Text-to-video completed: ${videoUrl} (cost: $${t2vCost.toFixed(4)})`
+      `[KIE.ai] Text-to-video completed: ${videoUrl} (cost: $${t2vCost.cost.toFixed(4)})`
     )
 
-    return { url: videoUrl, cost: t2vCost, ...(kieTaskId && { kieTaskId }), ...(providerMs !== undefined && { providerMs }) }
+    return { url: videoUrl, ...t2vCost, ...(kieTaskId && { kieTaskId }), ...(providerMs !== undefined && { providerMs }) }
   }
 
   async videoToVideo(
@@ -3699,7 +3699,7 @@ export class KieVideoProvider
       console.log(
         `[KIE.ai] Runway Aleph completed: ${outputUrl} (cost: $${modelConfig.cost.toFixed(4)})`
       )
-      return { url: outputUrl, cost: modelConfig.cost, kieTaskId: alephTaskId }
+      return { url: outputUrl, cost: modelConfig.cost, costBasis: "list_price", kieTaskId: alephTaskId }
     }
 
     // Luma Modify uses a special API endpoint
@@ -3715,11 +3715,11 @@ export class KieVideoProvider
           "Video generation"
         )
       }
-      const cost = kieBilledCostUsd(rawRecordInfo, modelConfig.cost)
+      const { cost, costBasis } = kieRecordedCost(rawRecordInfo, modelConfig.cost, "list_price")
       console.log(
         `[KIE.ai] Luma Modify completed: ${outputUrl} (cost: $${cost.toFixed(4)})`
       )
-      return { url: outputUrl, cost }
+      return { url: outputUrl, cost, costBasis }
     }
 
     // HappyHorse Video Edit takes ONE video as a string `video_url` ("URL of the
@@ -3751,9 +3751,9 @@ export class KieVideoProvider
       if (!outputUrl) {
         throw createSanitizedError("HappyHorse Edit task succeeded but no URL found", "Video generation")
       }
-      const cost = kieBilledCostUsd(rawRecordInfo, modelConfig.cost)
+      const { cost, costBasis } = kieRecordedCost(rawRecordInfo, modelConfig.cost, "list_price")
       console.log(`[KIE.ai] HappyHorse Edit completed: ${outputUrl} (cost: $${cost.toFixed(4)})`)
-      return { url: outputUrl, cost, ...(providerMs !== undefined && { providerMs }) }
+      return { url: outputUrl, cost, costBasis, ...(providerMs !== undefined && { providerMs }) }
     }
 
     // Wan 2.7 VideoEdit — single video_url string, optional reference_image
@@ -3789,11 +3789,11 @@ export class KieVideoProvider
           "Video generation"
         )
       }
-      const cost = kieBilledCostUsd(rawRecordInfo, modelConfig.cost)
+      const { cost, costBasis } = kieRecordedCost(rawRecordInfo, modelConfig.cost, "list_price")
       console.log(
         `[KIE.ai] Wan VideoEdit completed: ${outputUrl} (cost: $${cost.toFixed(4)})`
       )
-      return { url: outputUrl, cost, ...(providerMs !== undefined && { providerMs }) }
+      return { url: outputUrl, cost, costBasis, ...(providerMs !== undefined && { providerMs }) }
     }
 
     // Standard createTask endpoint for Wan V2V providers (Wan 2.6, Wan Flash).
@@ -3844,12 +3844,12 @@ export class KieVideoProvider
       )
     }
 
-    const cost = kieBilledCostUsd(rawRecordInfo, modelConfig.cost)
+    const { cost, costBasis } = kieRecordedCost(rawRecordInfo, modelConfig.cost, "list_price")
     console.log(
       `[KIE.ai] V2V completed: ${outputUrl} (cost: $${cost.toFixed(4)})`
     )
 
-    return { url: outputUrl, cost, ...(providerMs !== undefined && { providerMs }) }
+    return { url: outputUrl, cost, costBasis, ...(providerMs !== undefined && { providerMs }) }
   }
 
   async motionTransfer(
@@ -3970,12 +3970,12 @@ export class KieVideoProvider
         )
       }
 
-      const cost = kieBilledCostUsd(rawRecordInfo, modelConfig.cost)
+      const { cost, costBasis } = kieRecordedCost(rawRecordInfo, modelConfig.cost, "list_price")
       console.log(
         `[KIE.ai] Kling 3.0 Motion transfer completed: ${outputUrl} (cost: $${cost.toFixed(4)})`
       )
 
-      return { url: outputUrl, cost, ...(providerMs !== undefined && { providerMs }) }
+      return { url: outputUrl, cost, costBasis, ...(providerMs !== undefined && { providerMs }) }
     }
 
     // Wan 2.2 Animate (Move/Replace) — standard createTask
@@ -4023,12 +4023,12 @@ export class KieVideoProvider
         )
       }
 
-      const cost = kieBilledCostUsd(rawRecordInfo, modelConfig.cost)
+      const { cost, costBasis } = kieRecordedCost(rawRecordInfo, modelConfig.cost, "list_price")
       console.log(
         `[KIE.ai] Wan Animate completed: ${outputUrl} (cost: $${cost.toFixed(4)})`
       )
 
-      return { url: outputUrl, cost, ...(providerMs !== undefined && { providerMs }) }
+      return { url: outputUrl, cost, costBasis, ...(providerMs !== undefined && { providerMs }) }
     }
 
     // Kling 2.6 Motion Control — original behavior
@@ -4077,12 +4077,12 @@ export class KieVideoProvider
       )
     }
 
-    const cost = kieBilledCostUsd(rawRecordInfo, modelConfig.cost)
+    const { cost, costBasis } = kieRecordedCost(rawRecordInfo, modelConfig.cost, "list_price")
     console.log(
       `[KIE.ai] Motion transfer completed: ${outputUrl} (cost: $${cost.toFixed(4)})`
     )
 
-    return { url: outputUrl, cost, ...(providerMs !== undefined && { providerMs }) }
+    return { url: outputUrl, cost, costBasis, ...(providerMs !== undefined && { providerMs }) }
   }
 
   async lipSync(
@@ -4155,7 +4155,7 @@ export class KieVideoProvider
       console.log(`[KIE.ai] Lip-sync audio duration: ${audioDurationSec.toFixed(1)}s, poll budget: ${pollAttempts}`)
     }
 
-    const { resultJson, providerMs } = await runKieTask(
+    const { resultJson, providerMs, rawRecordInfo } = await runKieTask(
       modelConfig.model,
       input,
       pollAttempts,
@@ -4172,17 +4172,21 @@ export class KieVideoProvider
       )
     }
 
-    // A per-second model's provider cost is what KIE bills for the audio it is
-    // sent (its own rounding: the hair past a whole second the run forgives is
-    // the platform's), never the flat display anchor.
-    const cost = prepared && modelConfig.kieCreditsPerAudioSecond !== undefined
+    // The task's bill when its record states it. Else a per-second model's
+    // provider cost is what the provider bills for the audio it is sent (its own
+    // rounding: the hair past a whole second the run forgives is the
+    // platform's), never the flat display anchor.
+    const perSecondUsd = prepared && modelConfig.kieCreditsPerAudioSecond !== undefined
       ? lipSyncKieCostUsd(modelConfig.kieCreditsPerAudioSecond, prepared.providerBilledSeconds)
-      : modelConfig.cost
+      : undefined
+    const { cost, costBasis } = perSecondUsd !== undefined
+      ? kieRecordedCost(rawRecordInfo, perSecondUsd, "formula")
+      : kieRecordedCost(rawRecordInfo, modelConfig.cost, "list_price")
     console.log(
       `[KIE.ai] Lip sync completed: ${videoUrl} (cost: $${cost.toFixed(4)})`
     )
 
-    return { url: videoUrl, cost, ...(providerMs !== undefined && { providerMs }) }
+    return { url: videoUrl, cost, costBasis, ...(providerMs !== undefined && { providerMs }) }
   }
 
   /**
@@ -4241,7 +4245,7 @@ export class KieVideoProvider
       console.log(`[KIE.ai] Lip-sync audio duration: ${audioDurationSec.toFixed(1)}s, poll budget: ${pollAttempts}`)
     }
 
-    const { resultJson, providerMs } = await runKieTask(
+    const { resultJson, providerMs, rawRecordInfo } = await runKieTask(
       modelConfig.model,
       input,
       pollAttempts,
@@ -4257,8 +4261,9 @@ export class KieVideoProvider
       )
     }
 
-    console.log(`[KIE.ai] Video lip-sync completed: ${outUrl} (cost: $${modelConfig.cost.toFixed(4)})`)
-    return { url: outUrl, cost: modelConfig.cost, ...(providerMs !== undefined && { providerMs }) }
+    const recorded = kieRecordedCost(rawRecordInfo, modelConfig.cost, "list_price")
+    console.log(`[KIE.ai] Video lip-sync completed: ${outUrl} (cost: $${recorded.cost.toFixed(4)})`)
+    return { url: outUrl, ...recorded, ...(providerMs !== undefined && { providerMs }) }
   }
 
   async speechToVideo(
@@ -4338,7 +4343,7 @@ export class KieVideoProvider
       JSON.stringify(input, null, 2)
     )
 
-    const { resultJson, providerMs } = await runKieTask(
+    const { resultJson, providerMs, rawRecordInfo } = await runKieTask(
       modelConfig.model,
       input,
       MAX_POLL_ATTEMPTS_VIDEO,
@@ -4355,11 +4360,12 @@ export class KieVideoProvider
       )
     }
 
+    const recorded = kieRecordedCost(rawRecordInfo, modelConfig.cost, "list_price")
     console.log(
-      `[KIE.ai] Speech-to-video completed: ${videoUrl} (cost: $${modelConfig.cost.toFixed(4)})`
+      `[KIE.ai] Speech-to-video completed: ${videoUrl} (cost: $${recorded.cost.toFixed(4)})`
     )
 
-    return { url: videoUrl, cost: modelConfig.cost, ...(providerMs !== undefined && { providerMs }) }
+    return { url: videoUrl, ...recorded, ...(providerMs !== undefined && { providerMs }) }
   }
 }
 

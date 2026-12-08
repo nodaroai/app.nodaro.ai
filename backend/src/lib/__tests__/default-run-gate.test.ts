@@ -36,8 +36,17 @@ vi.mock("../supabase.js", () => ({
     }),
   },
 }))
+const reports = vi.hoisted(() => ({ rows: [] as Array<Record<string, unknown>> }))
+vi.mock("../app-reports.js", () => ({
+  insertAppReport: async (input: Record<string, unknown>) => {
+    reports.rows.push(input)
+    return true
+  },
+}))
 
 import { BELOW_COST_LOG_TAG, DEFAULT_RUN_CLOSED_CODE, DEFAULT_RUN_CLOSED_MESSAGE, DEFAULT_RUN_UNKNOWN_CODE, defaultRunClosedError,UNKNOWN_NO_WAIT_WINDOW_MS, UNKNOWN_RETRY_DELAYS_MS, assertDefaultRunAllowed, resetDefaultRunWaitForTests, defaultRunVerdict, defaultSendCover, defaultSendDecision } from "../default-run-gate.js"
+import { DEFAULT_SEND_UNCOVERED_REASON, DEFAULT_SEND_UNCOVERED_REPORT_KIND, isDefaultSendUncoveredError, reportUncoveredSend } from "../default-run-gate.js"
+import { providerDetailOf } from "../provider-error-detail.js"
 import { envSchema } from "../config.js"
 import { isDeterministicJobError } from "../deterministic-job-error.js"
 
@@ -75,6 +84,54 @@ describe("the default send's cost check, whatever the routing says", () => {
     // The stable code a caller reads instead of the sentence (the values are the contract with the plugins).
     expect((err as { code?: unknown }).code).toBe(DEFAULT_RUN_CLOSED_CODE)
     expect([DEFAULT_RUN_CLOSED_CODE, DEFAULT_RUN_UNKNOWN_CODE]).toEqual(["default_run_closed", "default_run_unknown"])
+  })
+
+  it("a cost-check stop carries its stable reason (and as the job's error detail) and files one report with the price id, the charge and the cost", async () => {
+    reports.rows.length = 0
+    h.charge = { priceId: "wan-3:5s:720p", chargedCredits: 189 }
+    const err = await assertDefaultRunAllowed(send).catch((e: unknown) => e)
+    expect((err as { code?: unknown }).code).toBe(DEFAULT_RUN_CLOSED_CODE)
+    expect((err as { reason?: unknown }).reason).toBe("default_send_uncovered")
+    expect(DEFAULT_SEND_UNCOVERED_REASON).toBe("default_send_uncovered")
+    expect(isDefaultSendUncoveredError(err)).toBe(true)
+    expect(providerDetailOf(err)).toBe("default_send_uncovered")
+    expect(reports.rows).toHaveLength(1)
+    expect(reports.rows[0]).toMatchObject({
+      node: "default-send-cost",
+      kind: DEFAULT_SEND_UNCOVERED_REPORT_KIND,
+      severity: "warning",
+      jobId: JOB,
+      payload: { reason: "default_send_uncovered", model: "wan-3", priceId: "wan-3:5s:720p", chargedCredits: 189, jobId: JOB, rowlessSend: false },
+    })
+    const payload = reports.rows[0]!.payload as { paidUsd: number; costUsd: number }
+    expect(payload.paidUsd).toBeCloseTo(0.378, 9)
+    expect(payload.costUsd).toBeCloseTo(0.4, 9)
+    // The recovery's decision tells it apart from a routing refusal.
+    await expect(defaultSendDecision(send)).resolves.toBe("uncovered")
+  })
+
+  it("a send with no row of its own is filed under the job it runs inside, so its (kind, job_id) row is one per job", async () => {
+    reports.rows.length = 0
+    h.charge = { priceId: "wan-3:5s:720p", chargedCredits: 189 }
+    h.jobId = PARENT
+    const rowless = { provider: "wan-3", body: send.body, reconcileOpts: { routeRowless: true as const } }
+    await expect(reportUncoveredSend(rowless, (await defaultSendCover(rowless))!)).resolves.toBeUndefined()
+    expect(reports.rows[0]).toMatchObject({ jobId: PARENT, payload: { jobId: PARENT, rowlessSend: true } })
+    h.jobId = undefined
+    reports.rows.length = 0
+    await reportUncoveredSend(rowless, (await defaultSendCover(rowless))!)
+    expect(reports.rows[0]).toMatchObject({ jobId: null, payload: { jobId: null, rowlessSend: true } })
+  })
+
+  it("report mode files nothing; a routing refusal carries no cost reason", async () => {
+    reports.rows.length = 0
+    h.charge = { priceId: "wan-3:5s:720p", chargedCredits: 189 }
+    h.mode = "report"
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    await expect(assertDefaultRunAllowed(send)).resolves.toBeUndefined()
+    warn.mockRestore()
+    expect(reports.rows).toEqual([])
+    expect(isDefaultSendUncoveredError(defaultRunClosedError())).toBe(false)
   })
 
   it("a routing's own final refusal carries the closed code too", () => {

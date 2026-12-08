@@ -58,6 +58,14 @@ const SCAN_LIMIT = 500
 const PROMPT_EXCERPT_MAX = 1000
 const ERROR_EXCERPT_MAX = 500
 const ID_CHUNK = 100
+/** How many executions' `node_states` one read carries. An execution's
+ *  `node_states` holds every node's output and runs to hundreds of kilobytes
+ *  (2.5 GB over 7,683 executions in production, 2026-12-08), so the scan never
+ *  selects it: it is read only for the executions a report is about to be
+ *  filed for, this many at a time. Selected in the scan, it made one read of
+ *  up to 500 of them every 15 minutes, which the statement timeout cancelled
+ *  and the database's memory paid for. */
+const NODE_STATES_CHUNK = 10
 
 interface FailedJobRow {
   id: string
@@ -85,6 +93,9 @@ interface FailedExecutionRow {
   node_states: Record<string, { status?: string; error?: string }> | null
   completed_at: string | null
 }
+
+/** A failed execution as the scan reads it: everything but `node_states`. */
+type ScannedExecutionRow = Omit<FailedExecutionRow, "node_states">
 
 function promptField(inputData: Record<string, unknown> | null, key: string): string | null {
   const v = inputData?.[key]
@@ -342,7 +353,7 @@ export function executionFailureReportFor(execution: FailedExecutionRow): Parame
 export async function sweepFailedExecutions(): Promise<{ scanned: number; reported: number }> {
   const since = new Date(Date.now() - LOOKBACK_HOURS * 3_600_000).toISOString()
   const { data, error } = await (supabase.from("workflow_executions") as any)
-    .select("id, workflow_id, user_id, status, trigger_type, error_message, node_states, completed_at")
+    .select("id, workflow_id, user_id, status, trigger_type, error_message, completed_at")
     .in("status", ["failed", "timed_out"])
     .gte("completed_at", since)
     .order("completed_at", { ascending: false })
@@ -352,7 +363,7 @@ export async function sweepFailedExecutions(): Promise<{ scanned: number; report
     return { scanned: 0, reported: 0 }
   }
 
-  const rows = (data ?? []) as unknown as FailedExecutionRow[]
+  const rows = (data ?? []) as unknown as ScannedExecutionRow[]
   if (rows.length === 0) return { scanned: 0, reported: 0 }
 
   // Executions whose failure already produced a failed job are covered by the
@@ -380,17 +391,36 @@ export async function sweepFailedExecutions(): Promise<{ scanned: number; report
     .in("execution_id", candidates.map((e) => e.id))
   const seen = new Set(((existing ?? []) as Array<{ execution_id: string }>).map((r) => r.execution_id))
 
+  // Only now `node_states`, and only for the executions a report is filed for
+  // (NODE_STATES_CHUNK). An execution whose states cannot be read is left for
+  // the next run: a report filed without its failed nodes would stay that way,
+  // since the dedup never files it again.
+  const toFile = candidates.filter((e) => !seen.has(e.id))
   let reported = 0
-  const filed: FiledReport[] = []
-  for (const execution of candidates) {
-    if (seen.has(execution.id)) continue
-    const report = executionFailureReportFor(execution)
-    if (await insertAppReport(report)) {
-      reported++
-      filed.push({ kind: report.kind, source: execution as unknown as SourceRow })
+  for (let i = 0; i < toFile.length; i += NODE_STATES_CHUNK) {
+    const chunk = toFile.slice(i, i + NODE_STATES_CHUNK)
+    const { data: states, error: statesError } = await (supabase.from("workflow_executions") as any)
+      .select("id, node_states")
+      .in("id", chunk.map((e) => e.id))
+    if (statesError) {
+      console.warn(`[app-reports] execution sweep states read failed: ${statesError.message}`)
+      continue
     }
+    const statesOf = new Map(
+      ((states ?? []) as Array<Pick<FailedExecutionRow, "id" | "node_states">>).map((r) => [r.id, r.node_states]),
+    )
+    const filed: FiledReport[] = []
+    for (const scanned of chunk) {
+      if (!statesOf.has(scanned.id)) continue
+      const execution: FailedExecutionRow = { ...scanned, node_states: statesOf.get(scanned.id) ?? null }
+      const report = executionFailureReportFor(execution)
+      if (await insertAppReport(report)) {
+        reported++
+        filed.push({ kind: report.kind, source: execution as unknown as SourceRow })
+      }
+    }
+    await clearReportsOfErasedSources(filed, EXECUTION_SOURCES)
   }
-  await clearReportsOfErasedSources(filed, EXECUTION_SOURCES)
   return { scanned: rows.length, reported }
 }
 

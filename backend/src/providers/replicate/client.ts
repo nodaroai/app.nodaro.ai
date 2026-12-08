@@ -12,6 +12,7 @@ import type { ReconcileOpts } from "../provider.interface.js"
 import { liveProviderClient, requireProviderKey, type ProviderKeyCoverage } from "../provider-keys.js"
 import { egressSdkFetch } from "../egress.js"
 import { replicateRequestFailure } from "./failure-messages.js"
+import { checkSupplierSend, sendJobIdOf, type SupplierSendCheck } from "../../lib/content-check-send.js"
 
 // Singleton Replicate client.
 //
@@ -146,6 +147,61 @@ export function extractCost(
   return null
 }
 
+// ── Every create goes through here ──────────────────────────────────────────
+//
+// A prediction, a model run and a training are created ONLY by the three
+// functions below (`providers/__tests__/content-check-send-sites.test.ts`
+// fails an SDK create anywhere else). Each takes its `contentCheck`: the input fields the
+// content check reads before the request goes out (lib/content-check-send.ts),
+// or `exempt` with the reason. The check sends the texts it answers, in the
+// same fields, and a block stops the create with a final, refunded error.
+// Errors of the create itself are the SDK's own: callers map them as before.
+
+/** The input a create sends: `input` as the content check answers it. */
+function checkedInput(input: Record<string, unknown>, contentCheck: SupplierSendCheck, context: { reconcileOpts?: ReconcileOpts; model?: string | null }): Promise<Record<string, unknown>> {
+  return checkSupplierSend("replicate", input, contentCheck, { jobId: sendJobIdOf(context.reconcileOpts), model: context.model ?? null })
+}
+
+/** Creates one prediction (`predictions.create`), with exactly one of `version` / `model`. */
+export async function createReplicatePrediction(opts: {
+  version?: string
+  model?: string
+  input: Record<string, unknown>
+  contentCheck: SupplierSendCheck
+  reconcileOpts?: ReconcileOpts
+  /** The model the check records, when the caller names it better than `model`. */
+  checkModel?: string
+}): Promise<Awaited<ReturnType<typeof replicate.predictions.create>>> {
+  const input = await checkedInput(opts.input, opts.contentCheck, { reconcileOpts: opts.reconcileOpts, model: opts.checkModel ?? opts.model ?? null })
+  return replicate.predictions.create(
+    opts.version !== undefined
+      ? { version: opts.version, input }
+      : { model: opts.model as `${string}/${string}`, input },
+  )
+}
+
+/** Runs a model to its end (`replicate.run`). */
+export async function runReplicateModel(
+  identifier: Parameters<typeof replicate.run>[0],
+  opts: { input: Record<string, unknown>; contentCheck: SupplierSendCheck; reconcileOpts?: ReconcileOpts },
+): Promise<unknown> {
+  const input = await checkedInput(opts.input, opts.contentCheck, { reconcileOpts: opts.reconcileOpts, model: identifier.split(":")[0] ?? null })
+  return replicate.run(identifier, { input })
+}
+
+/** Creates a training (`trainings.create`). */
+export async function createReplicateTraining(
+  owner: string,
+  name: string,
+  version: string,
+  options: Parameters<typeof replicate.trainings.create>[3],
+  contentCheck: SupplierSendCheck,
+): Promise<Awaited<ReturnType<typeof replicate.trainings.create>>> {
+  // The SDK types a training's input as a bare object; the check reads it by field.
+  const input = await checkedInput((options.input ?? {}) as Record<string, unknown>, contentCheck, { model: `${owner}/${name}` })
+  return replicate.trainings.create(owner, name, version, { ...options, input })
+}
+
 /**
  * Shared dispatch envelope for the single-prediction Replicate providers
  * (image, video, face-swap, lip-sync): `predictions.create` →
@@ -169,24 +225,29 @@ export async function runReplicatePrediction(opts: {
   costModelKey?: string
   /** For a lane the nodaro.ai connection cannot run: the missing-key message must not offer it. */
   keyCoverage?: ProviderKeyCoverage
+  /** What the content check reads of `input` before it is sent, or `exempt` with the reason (see `createReplicatePrediction`). */
+  contentCheck: SupplierSendCheck
 }): Promise<{ output: unknown; cost: number | null; predictionId: string; metrics?: Record<string, unknown> }> {
   // Keyless self-hosts reach this through DIRECT handlers (face-swap,
   // lip-sync, ...) that bypass the registry, so key-aware registration can't
   // protect them — without this guard the call dies as a raw Replicate 401
   // (founder hit it live on face-swap, 2026-08-15).
   requireProviderKey(config.REPLICATE_API_TOKEN, "REPLICATE_API_TOKEN", opts.label, opts.keyCoverage)
-  const createOptions =
-    opts.version !== undefined
-      ? { version: opts.version, input: opts.input }
-      : { model: opts.model as `${string}/${string}`, input: opts.input }
 
   // A failed API call (a 429 while the account is throttled, a 4xx on the
   // body, a 5xx) is the SDK's ApiError, whose message names the API address and
   // echoes the response body — never the user's to read. The status picks the
   // sentence; the raw text rides on `internalDetails` (failure-messages.ts).
+  // A content-check block is not an API failure: it has no status, so it passes the mapping unchanged.
   let prediction: Awaited<ReturnType<typeof replicate.predictions.create>>
   try {
-    prediction = await replicate.predictions.create(createOptions)
+    prediction = await createReplicatePrediction({
+      ...(opts.version !== undefined ? { version: opts.version } : { model: opts.model }),
+      input: opts.input,
+      contentCheck: opts.contentCheck,
+      reconcileOpts: opts.reconcileOpts,
+      ...(opts.costModelKey ? { checkModel: opts.costModelKey } : {}),
+    })
   } catch (err) {
     throw replicateRequestFailure(err, opts.label) ?? err
   }

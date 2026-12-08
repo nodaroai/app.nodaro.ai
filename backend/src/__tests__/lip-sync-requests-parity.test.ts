@@ -110,7 +110,8 @@ vi.mock("@/middleware/credit-guard.js", async (importOriginal) => ({
 vi.mock("@/providers/replicate/client.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../providers/replicate/client.js")>()),
   runReplicatePrediction: vi.fn(async (args: Record<string, unknown>) => {
-    const { reconcileOpts: _r, ...request } = args
+    // The content check's declaration is the send's, never part of the request (decided 2026-12-08).
+    const { reconcileOpts: _r, contentCheck: _c, ...request } = args
     h.sent.push({ via: "replicate", ...JSON.parse(JSON.stringify(request)) })
     return { output: "https://out.test/lip-sync.mp4", cost: 0.01 }
   }),
@@ -131,7 +132,10 @@ vi.mock("@/providers/index.js", () => {
 })
 vi.mock("@/providers/fal/lip-sync.js", () => ({
   falLipSync: vi.fn(async (...args: unknown[]) => {
-    h.sent.push({ via: "falLipSync", args: JSON.parse(JSON.stringify(args.slice(0, 4))) })
+    // `faceIsImage` tells the content check what the face is (decided 2026-12-08); fal is not sent it.
+    const [model, face, audio, params] = args as [unknown, unknown, unknown, Record<string, unknown> | undefined]
+    const { faceIsImage: _f, ...sentParams } = params ?? {}
+    h.sent.push({ via: "falLipSync", args: JSON.parse(JSON.stringify([model, face, audio, params ? sentParams : params])) })
     return { videoUrl: "https://out.test/lip-sync.mp4", cost: 0.01 }
   }),
 }))

@@ -189,6 +189,18 @@ describe("KieVideoProvider.imageToVideo", () => {
     expect(mocks.mockRunKieTask).not.toHaveBeenCalled()
     expect(result.url).toBe("https://cdn.kie.ai/veo-video.mp4")
     expect(result.cost).toBe(1.25)
+    expect(result.costBasis).toBe("list_price")
+  })
+
+  it("VEO records the task's bill when its record states one, and logs that figure", async () => {
+    mocks.mockRunVeoTask.mockResolvedValueOnce({ resultJson: { resultUrls: ["https://cdn.kie.ai/veo-video.mp4"] }, rawRecordInfo: { data: { creditsConsumed: 200 } } })
+    const log = vi.spyOn(console, "log").mockImplementation(() => {})
+    const result = await provider.imageToVideo("https://img.png", "cinematic", "veo3")
+    const logged = log.mock.calls.map((c) => String(c[0])).find((l) => l.includes("VEO Video completed"))
+    log.mockRestore()
+    expect(result.cost).toBeCloseTo(200 * KIE_CREDIT_USD, 10)
+    expect(result.costBasis).toBe("provider_bill")
+    expect(logged).toContain(`cost: $${(200 * KIE_CREDIT_USD).toFixed(4)}`)
   })
 
   it("calls runVeoTask for veo3.1", async () => {
@@ -943,10 +955,10 @@ describe("Video to Video and Motion Transfer record what KIE billed for the task
   })
 })
 
-// MiniMax Hailuo 3 records what KIE billed for its task on the generic
-// createTask branch (its price follows its length and resolution); every other
-// model there keeps its catalog figure.
-describe("MiniMax Hailuo 3 records what KIE billed for the task", () => {
+// Every model on the generic createTask branch records what the provider billed
+// for its task when the record states it (marked provider_bill), else its
+// catalog figure (marked list_price).
+describe("the generic branch records what the provider billed for the task", () => {
   const record = (data: Record<string, unknown>) => ({ code: 200, message: "success", data })
   const done = (rawRecordInfo?: Record<string, unknown>) => ({ resultJson: { resultUrls: ["https://cdn.kie.ai/out.mp4"] }, ...(rawRecordInfo ? { rawRecordInfo } : {}) })
 
@@ -954,6 +966,7 @@ describe("MiniMax Hailuo 3 records what KIE billed for the task", () => {
     mocks.mockRunKieTask.mockResolvedValueOnce(done(record({ creditsConsumed: 112.5 })))
     const result = await provider.imageToVideo("https://img.png", "cinematic", "minimax-h3", 5)
     expect(result.cost).toBeCloseTo(112.5 * KIE_CREDIT_USD, 10)
+    expect(result.costBasis).toBe("provider_bill")
     expect(result).not.toHaveProperty("meteredCost")
   })
 
@@ -967,11 +980,20 @@ describe("MiniMax Hailuo 3 records what KIE billed for the task", () => {
     mocks.mockRunKieTask.mockResolvedValueOnce(done(record({ costTime: 30 })))
     const result = await provider.imageToVideo("https://img.png", "cinematic", "minimax-h3", 5)
     expect(result.cost).toBe(KIE_VIDEO_MODELS["minimax-h3"]!.cost)
+    expect(result.costBasis).toBe("list_price")
   })
 
-  it("another model on the branch keeps its catalog figure, whatever the record says", async () => {
+  it("another model on the branch records the task's bill too", async () => {
     mocks.mockRunKieTask.mockResolvedValueOnce(done(record({ creditsConsumed: 999 })))
     const result = await provider.imageToVideo("https://img.png", "cinematic", "kling", 5)
+    expect(result.cost).toBeCloseTo(999 * KIE_CREDIT_USD, 10)
+    expect(result.costBasis).toBe("provider_bill")
+  })
+
+  it("another model with no figure on its record keeps its catalog figure, marked list_price", async () => {
+    mocks.mockRunKieTask.mockResolvedValueOnce(done(record({ costTime: 30 })))
+    const result = await provider.imageToVideo("https://img.png", "cinematic", "kling", 5)
     expect(result.cost).toBe(KIE_VIDEO_MODELS.kling!.cost)
+    expect(result.costBasis).toBe("list_price")
   })
 })

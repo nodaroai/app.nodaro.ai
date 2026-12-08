@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from "vitest"
 
 vi.mock("@/lib/supabase.js", () => ({ supabase: { from: vi.fn() } }))
 
-import { buildToolkit } from "../toolkit.js"
+import { buildToolkit, toolkitForPlugin } from "../toolkit.js"
 import { CONTRACT_VERSION, type NodaroPrivatePlugin, type PrivatePluginsModule } from "../types.js"
 
 /**
@@ -153,6 +153,25 @@ describe("tk.capabilities", () => {
     const tk = buildToolkit()
     expect(tk.capabilities?.operatorAlerts).toBe(true)
     expect(typeof tk.operatorAlerts?.record).toBe("function")
+  })
+
+  it("advertises tk.foundersSlack, and has its post member", () => {
+    // ee/notifications/__tests__/plugin-founders-slack.test.ts proves the member; it reaches ee/ only through a dynamic import.
+    const tk = buildToolkit()
+    expect(tk.capabilities?.foundersSlack).toBe(true)
+    expect(typeof tk.foundersSlack?.post).toBe("function")
+  })
+
+  it("each plugin gets tk.foundersSlack bound to its own name; every other member is the same", () => {
+    const tk = buildToolkit()
+    const forA = toolkitForPlugin(tk, "plugin-a")
+    expect(forA.foundersSlack).not.toBe(tk.foundersSlack)
+    expect(typeof forA.foundersSlack?.post).toBe("function")
+    expect(forA.operatorAlerts).toBe(tk.operatorAlerts)
+    expect(forA.capabilities).toBe(tk.capabilities)
+    // A stand-in toolkit without the member is handed over as it is.
+    const bare = { capabilities: {} } as unknown as typeof tk
+    expect(toolkitForPlugin(bare, "plugin-a")).toBe(bare)
   })
 
   it("advertises tk.providers.defaultFor, and has it", () => {
