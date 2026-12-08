@@ -215,7 +215,7 @@ describe("every section set against the same days earlier", () => {
     await waitFor(async () => expect(await cell("visitors", 7)).toBe("1,600+25%"))
     expect(await cell("visitors", 14)).toBe("1,000+100%")
     expect(await cell("visitors", 21)).toBe("4,000−50%")
-    // 280 against 250 is +12%. With no signed-in accounts read here, the step before is the sign-in window: 56% of it now, 50% then.
+    // 280 against 250 is +12%. The step before is the sign-in window: 56% of it now, 50% then.
     expect(await cell("signed_up", 7)).toBe("250+12%share +6 pts")
     // 100 of 200 made something now, 80 of 200 then.
     expect(await cell("first_generation", 7)).toBe("80+25%share +10 pts")

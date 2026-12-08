@@ -21,6 +21,12 @@ export interface Gate {
   readonly note: string | null
   /** Counted over every day picked: only such a gate is set against another. */
   readonly whole: boolean
+  /**
+   * Beside the path, not a step of it: no step is measured against it, and it
+   * has no "step before" of its own. The people who saw the sign-in window are
+   * the ones who can sign up; the accounts that signed in are mostly others.
+   */
+  readonly aside?: boolean
 }
 
 export const GATE_ORDER: readonly GateKey[] = [
@@ -98,7 +104,7 @@ export function gatesOf(site: SiteStepsView | null, chain: AccountChainView, day
       note: c ? markNote(c.visit) : unread,
       whole: c?.visit.coverage === "whole",
     },
-    { key: "different_visitors", label: "Different visitors", unit: "browsers", ...differentVisitors(site, days) },
+    { key: "different_visitors", label: "Different visitors", unit: "browsers", aside: true, ...differentVisitors(site, days) },
     {
       key: "signin_shown",
       label: "Saw the sign-in window",
@@ -107,7 +113,7 @@ export function gatesOf(site: SiteStepsView | null, chain: AccountChainView, day
       note: c ? markNote(c.signin_shown) : unread,
       whole: c?.signin_shown.coverage === "whole",
     },
-    { key: "signed_in", label: "Signed in", unit: "accounts", ...signedIn(site, days) },
+    { key: "signed_in", label: "Signed in", unit: "accounts", aside: true, ...signedIn(site, days) },
   ]
   const accountGates = chain.steps.map((step): Gate => ({
     key: step.key,
@@ -136,19 +142,21 @@ export interface GateRow {
 const comparable = (g: Gate): g is Gate & { count: number } => g.whole && g.count !== null
 
 /**
- * Each gate with its share. In `step` mode a gate is set against the last gate
- * before it that is counted over every day picked; in `pivot` mode every gate
- * from the pivot down is set against the pivot. A gate with no number, or one
- * not counted over every day, gets no share and is never a base.
+ * Each gate with its share. In `step` mode a gate is set against the last step
+ * of the path before it that is counted over every day picked; a gate beside
+ * the path is skipped as a base and has no share of its own, so the new
+ * accounts are set against the people who saw the sign-in window. In `pivot`
+ * mode every gate from the pivot down is set against the pivot. A gate with no
+ * number, or one not counted over every day, gets no share and is never a base.
  */
 export function gateRows(gates: readonly Gate[], mode: PercentMode): GateRow[] {
   const pivotAt = mode.kind === "pivot" ? gates.findIndex((g) => g.key === mode.pivot) : -1
   return gates.reduce<{ rows: GateRow[]; before: (Gate & { count: number }) | null }>(
     ({ rows, before }, gate, i) => {
-      const base = mode.kind === "step" ? before : pivotAt >= 0 && i >= pivotAt && comparable(gates[pivotAt]!) ? (gates[pivotAt] as Gate & { count: number }) : null
+      const base = mode.kind === "step" ? (gate.aside ? null : before) : pivotAt >= 0 && i >= pivotAt && comparable(gates[pivotAt]!) ? (gates[pivotAt] as Gate & { count: number }) : null
       const share = base && base.count > 0 && comparable(gate) ? gate.count / base.count : null
       const row: GateRow = { gate, share, of: share === null ? null : base, approximate: share !== null && base !== null && base.unit !== gate.unit }
-      return { rows: [...rows, row], before: comparable(gate) && gate.count > 0 ? gate : before }
+      return { rows: [...rows, row], before: !gate.aside && comparable(gate) && gate.count > 0 ? gate : before }
     },
     { rows: [], before: null },
   ).rows

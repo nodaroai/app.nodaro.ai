@@ -164,6 +164,11 @@ other:
 3. **Saw the sign-in window**: the signed-out visitor-days offered a sign-in.
 4. **Signed in**: the different accounts that used a site signed in on these days, new
    or not, with how many of them signed up before.
+
+   "Different visitors" and "Signed in" stand beside the path: no step is a percentage
+   of them. So "Saw the sign-in window" is a percentage of the visitors, and "Signed up"
+   is a percentage of the people who saw the sign-in window (an estimate, marked "≈",
+   because one is counted in visitor-days and the other in accounts).
 5. **Signed up**: the new accounts, from the account records.
 6. **Got the free credits**, then **made a first video or image**, then **opened
    pricing**, then **opened checkout**, then **paid**.

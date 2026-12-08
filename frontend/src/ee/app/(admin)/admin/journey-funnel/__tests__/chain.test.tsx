@@ -111,13 +111,15 @@ describe("the gates of the path", () => {
 describe("each gate's share", () => {
   const shares = (rows: ReturnType<typeof gateRows>) => Object.fromEntries(rows.map((r) => [r.gate.key, shareText(r)]))
 
-  it("of the step before: every gate against the one above it", () => {
+  it("of the step before: every step against the step of the path above it, the new accounts against the sign-in window", () => {
     expect(shares(gateRows(gatesOf(SITE, CHAIN, WEEK), { kind: "step" }))).toEqual({
       visitors: "—",
-      different_visitors: "≈ 63%",
-      signin_shown: "≈ 40%",
-      signed_in: "≈ 80%",
-      signed_up: "70%",
+      // Beside the path: no share of their own, and nothing is set against them.
+      different_visitors: "—",
+      signin_shown: "25%",
+      signed_in: "—",
+      // 280 new accounts against the 500 visitor-days that saw the sign-in window.
+      signed_up: "≈ 56%",
       credits_granted: "71%",
       first_generation: "50%",
       pricing_opened: "40%",
@@ -181,7 +183,7 @@ describe("FunnelChainSection", () => {
     await screen.findByTestId("gate-paid")
     expect(screen.getAllByRole("row")).toHaveLength(11)
     expect(cells("visitors")[0]).toBe("2,000")
-    expect(cells("signed_up").slice(0, 3)).toEqual(["280", "", "70%of step 4"])
+    expect(cells("signed_up").slice(0, 3)).toEqual(["280", "", "≈ 56%of step 3"])
     expect(cells("paid")[0]).toBe("10")
     expect(screen.getByTestId("paid-any-order")).toHaveTextContent("12 accounts paid within 7 days in any order; 2 of them did not take every step above in this order.")
     expect(screen.getByText(/263 of the new accounts signed up less than 7 days ago/)).toBeInTheDocument()

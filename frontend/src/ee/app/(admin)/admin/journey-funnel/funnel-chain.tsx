@@ -113,7 +113,7 @@ function GateTable({ rows, mode, earlier }: { readonly rows: readonly GateRow[];
             <tr key={row.gate.key} className="border-b last:border-b-0" data-testid={`gate-${row.gate.key}`}>
               <th scope="row" className="px-3 py-2 text-start font-medium">
                 <span className="text-muted-foreground tabular-nums">{i + 1}. </span>
-                {row.gate.label} <span className="font-normal text-muted-foreground">({row.gate.unit})</span>
+                {row.gate.label} <span className="font-normal text-muted-foreground">({row.gate.unit}{row.gate.aside ? ", beside the path" : ""})</span>
                 {row.gate.note && <span className="block text-xs font-normal text-muted-foreground">{row.gate.note}</span>}
               </th>
               <td className="px-3 py-2 text-end text-base font-semibold tabular-nums">{row.gate.count === null ? "—" : fmt(row.gate.count)}</td>
@@ -231,7 +231,7 @@ export function FunnelChainSection({
             </p>
           )}
           <p className="text-xs text-muted-foreground">
-            A visitor-day is one browser on one day, a different visitor is one browser in a whole week or month, and the rest are accounts. A percentage marked &ldquo;≈&rdquo; sets one unit against another, so it is an estimate and can pass 100%. A step not counted over every day picked gets no percentage and is skipped by the step after it. &ldquo;Signed in&rdquo; is every account that used a site signed in on these days, new or not. Each earlier column gives the count of the same days then, the change to the days picked, and how the percentage moved, in points.
+            A visitor-day is one browser on one day, a different visitor is one browser in a whole week or month, and the rest are accounts. A percentage marked &ldquo;≈&rdquo; sets one unit against another, so it is an estimate and can pass 100%. A step not counted over every day picked gets no percentage and is skipped by the step after it. &ldquo;Different visitors&rdquo; and &ldquo;Signed in&rdquo; stand beside the path: no step is a percentage of them, so the new accounts are set against the people who saw the sign-in window. &ldquo;Signed in&rdquo; is every account that used a site signed in on these days, new or not. Each earlier column gives the count of the same days then, the change to the days picked, and how the percentage moved, in points.
           </p>
           <ChainDrop chain={chainView} />
         </div>
