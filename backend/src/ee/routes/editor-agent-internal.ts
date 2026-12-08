@@ -10,18 +10,25 @@ import { readProject } from "../lib/editor-projects/rows.js"
 import { sendRefusal, tabErrorOf } from "../lib/editor-agent/errors.js"
 import { framesAskedCount, giveBackFrames } from "../lib/editor-agent/frame-budget.js"
 import {
+  AGENT_ID_PATTERN,
   BATCH_ID_PATTERN,
   COMMAND_BUDGET_MS,
   EDIT_KINDS,
   EDITOR_READ_SCOPE,
   EDITOR_WRITE_SCOPE,
+  FRAME_WIDTHS,
+  FRAMES_COMMANDS_PER_MINUTE,
+  LABEL_MAX,
+  MAX_ADD_ITEMS,
   MAX_FRAMES,
+  MAX_OPS,
+  PROJECT_REF_PATTERN,
   newAddRequestId,
   newBatchId,
   type CommandKind,
   type Grant,
 } from "../lib/editor-agent/keys.js"
-import { editorAgentRelay, type FramesAsked, type Relay } from "../lib/editor-agent/relay.js"
+import { commandIdsOf, editorAgentRelay, type FramesAsked, type Relay } from "../lib/editor-agent/relay.js"
 import { bodyOf, editorAgentHandler } from "../lib/editor-agent/route-kit.js"
 import { editorAgentSessions, type SessionRecord, type SessionStore } from "../lib/editor-agent/sessions.js"
 import { agentLink, toolsSiteBase } from "../lib/editor-agent/tools-link.js"
@@ -73,9 +80,6 @@ import { agentLink, toolsSiteBase } from "../lib/editor-agent/tools-link.js"
  */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
-/** The editor address's `cut` value as an agent may give it; only a project id of the caller's opens one. */
-const PROJECT_REF = /^[A-Za-z0-9_-]{1,64}$/
-const AGENT_ID = /^[a-z0-9][a-z0-9-]{0,39}$/
 /** Every character that is not printable: controls, format characters (bidi overrides, zero-width), and the rest of `\p{C}`. */
 const NOT_PRINTABLE = /\p{C}+/gu
 /** Shown to the person in the panel, as the agent wrote it: printable characters only, or refused. */
@@ -95,7 +99,7 @@ const cleanedName = (max: number) =>
     .pipe(z.string().min(1, "a name with printable characters"))
 
 const createBody = z
-  .object({ projectId: z.string().regex(PROJECT_REF).optional(), clientName: cleanedName(100), agentName: cleanedName(60).optional(), grant: z.enum(["read", "edit"]) })
+  .object({ projectId: z.string().regex(PROJECT_REF_PATTERN).optional(), clientName: cleanedName(100), agentName: cleanedName(60).optional(), grant: z.enum(["read", "edit"]) })
   .strict()
 const closeBody = z.object({}).strict()
 
@@ -119,8 +123,8 @@ function isOwnStorageAddress(url: string): boolean {
   return isOurCdnUrl(url, process.env.R2_PUBLIC_URL ?? "", process.env.R2_PUBLIC_FALLBACK_DOMAIN ?? "")
 }
 
-const agent = z.string().regex(AGENT_ID).default("agent")
-const label = shownText(80)
+const agent = z.string().regex(AGENT_ID_PATTERN).default("agent")
+const label = shownText(LABEL_MAX)
 const commandBody = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("timeline"), args: z.object({ withOperations: z.boolean().default(false) }).strict() }).strict(),
   z
@@ -131,8 +135,9 @@ const commandBody = z.discriminatedUnion("kind", [
           label,
           agent,
           // The editor's own operations, checked by the editor; media reach them only as refs of imports.
-          ops: z.array(z.looseObject({ op: z.string().min(1).max(64) })).min(1).max(200),
-          expectRevision: z.number().int().min(0).optional(),
+          ops: z.array(z.looseObject({ op: z.string().min(1).max(64) })).min(1).max(MAX_OPS),
+          // The revision the batch was built on: the tab applies it only on that revision, so a batch sent twice cannot land twice.
+          expectRevision: z.number().int().min(0),
         })
         .strict(),
     })
@@ -157,7 +162,7 @@ const commandBody = z.discriminatedUnion("kind", [
                 .strict(),
             )
             .min(1)
-            .max(10),
+            .max(MAX_ADD_ITEMS),
           place: z
             .object({ atSeconds: z.number().finite().min(0), trackId: z.string().min(1).max(64).optional(), newTrack: z.enum(["above", "below"]).optional() })
             .strict()
@@ -174,7 +179,7 @@ const commandBody = z.discriminatedUnion("kind", [
       args: z
         .object({
           seconds: z.array(z.number().finite().min(0)).min(1).max(MAX_FRAMES),
-          width: z.union([z.literal(320), z.literal(480), z.literal(640)]).default(640),
+          width: z.union([z.literal(FRAME_WIDTHS[0]), z.literal(FRAME_WIDTHS[1]), z.literal(FRAME_WIDTHS[2])]).default(640),
           sheet: z.boolean().optional(),
         })
         .strict(),
@@ -245,9 +250,6 @@ async function onlyTheMcpHop(req: FastifyRequest, reply: FastifyReply) {
 const perUser = (name: string, max: number) => ({
   rateLimit: { max, timeWindow: "1 minute", hook: "preHandler" as const, keyGenerator: (req: FastifyRequest) => `editor-agent-internal-${name}:${req.userId ?? ""}` },
 })
-
-/** How many frames commands an account may send a minute. */
-const FRAMES_COMMANDS_PER_MINUTE = 10
 
 export interface EditorAgentInternalRouteDeps {
   store?: SessionStore
@@ -416,7 +418,7 @@ export async function editorAgentInternalRoutes(app: FastifyInstance, deps: Edit
       const answer = outcome.reply
       if (!answer.ok) {
         if ("refusal" in answer) return sendRefusal(reply, answer.refusal.code, answer.refusal.details)
-        const { status, body: refusal } = tabErrorOf(answer.error)
+        const { status, body: refusal } = tabErrorOf(answer.error, { kind, ...commandIdsOf(args) })
         return reply.status(status).header("cache-control", "no-store").send(refusal)
       }
       return reply.header("cache-control", "no-store").send({

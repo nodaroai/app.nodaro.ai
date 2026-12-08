@@ -46,7 +46,9 @@ instead: create one in **Settings → API Tokens**, named after the client, and
 send it on every request to the MCP endpoint as `Authorization: Bearer ndr_…`.
 
 - The session gets every tool an OAuth client can be granted, except the
-  workspace tools (`list_workspaces`, `select_workspace`).
+  workspace tools (`list_workspaces`, `select_workspace`) and the
+  [editor session tools](tools.md#editor-session-tools), which work in the
+  person's own editor tab and are only for an app they authorized.
 - A token limited to specific workflows cannot be used for MCP: the endpoint
   answers `403 forbidden`. A token bound to a workspace (organizations) gets
   only the tools that need no scope, as before.

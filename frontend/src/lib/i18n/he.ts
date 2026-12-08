@@ -3408,6 +3408,9 @@ export const he: ChromeDict = {
   "oauth.permissions": "הרשאות",
   "oauth.allow": "אישור",
   "oauth.revokeNotice": "ניתן לבטל את הגישה בכל עת דרך הגדרות החשבון.",
+  "oauth.framedTitle": "יש לפתוח את הדף הזה בנפרד",
+  "oauth.framedBody": "לשם אבטחה, ניתן לאשר גישה רק בדף נפרד, ולעולם לא בתוך אתר אחר.",
+  "oauth.framedOpen": "פתיחה בחלון חדש",
   "oauth.connectingAs": "מתחברים בתור {email}",
   "oauth.useDifferentAccount": "שימוש בחשבון אחר",
   "oauth.signingOut": "מתנתק…",
@@ -3425,6 +3428,8 @@ export const he: ChromeDict = {
   "oauth.scope.pipelinesExecute": "הרצת פייפליינים בשמכם (עלול לצרוך קרדיטים)",
   "oauth.scope.pipelinesApprove": "אישור שלבי פייפליין בשמכם",
   "oauth.scope.presetsRead": "קריאת הפריסטים השמורים שלכם",
+  "oauth.scope.editorRead": "קריאת הפרויקטים וציר הזמן בעורך הווידאו שלכם",
+  "oauth.scope.editorWrite": "עריכת הפרויקטים בעורך הווידאו שלכם והפעלת עריכות בתשלום שתאשרו",
 
   // ── Pricing ──
   "pricing.monthly": "חודשי",

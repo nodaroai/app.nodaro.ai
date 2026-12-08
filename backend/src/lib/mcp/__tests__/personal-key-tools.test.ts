@@ -15,6 +15,18 @@ async function toolNames(scopes: readonly Scope[]): Promise<Set<string>> {
   return new Set((await listTools(server)).map((t) => t.name))
 }
 
+const EDITOR_SESSION_TOOLS = [
+  "open_editor_session",
+  "get_editor_session",
+  "close_editor_session",
+  "editor_get_timeline",
+  "editor_get_frames",
+  "editor_apply_edits",
+  "editor_undo",
+  "editor_add_media",
+]
+const WITHHELD_FROM_KEYS = ["list_workspaces", "select_workspace", ...EDITOR_SESSION_TOOLS]
+
 describe("the tools a personal API key sees on MCP (decided 2026-12-03)", () => {
   // Each build registers the whole catalog: three builds, once, for every test.
   let built: { personal: Set<string>; none: Set<string>; everything: Set<string> }
@@ -30,9 +42,16 @@ describe("the tools a personal API key sees on MCP (decided 2026-12-03)", () => 
     expect(built.personal.size).toBeGreaterThan(built.none.size)
   })
 
-  it("are every tool a client granted every scope sees, but the workspace ones", () => {
+  it("are every tool a client granted every scope sees, but the workspace and editor-session ones", () => {
     const onlyWithEverything = [...built.everything].filter((name) => !built.personal.has(name))
-    expect(onlyWithEverything.every((name) => ["list_workspaces", "select_workspace"].includes(name)), onlyWithEverything.join(", ")).toBe(true)
+    expect(onlyWithEverything.every((name) => WITHHELD_FROM_KEYS.includes(name)), onlyWithEverything.join(", ")).toBe(true)
     expect([...built.personal].filter((name) => !built.everything.has(name))).toEqual([])
+  })
+
+  it("never include an editor-session tool: only an OAuth app the person authorized works in their editor", () => {
+    for (const tool of EDITOR_SESSION_TOOLS) {
+      expect(built.everything, tool).toContain(tool)
+      expect(built.personal, tool).not.toContain(tool)
+    }
   })
 })

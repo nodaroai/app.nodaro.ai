@@ -3,10 +3,13 @@ import { supabase } from "../supabase.js"
 import { TRASHED_JOB_COLUMN } from "../public-job-data.js"
 import { RESTRICTED_ASSET_COLUMN } from "../content-restrictions-column.js"
 
+/** The media kinds an asset id resolves to. */
+export type AssetKind = "image" | "video" | "audio"
+
 interface ResolveOpts {
   assetId: string | null | undefined
   userId: string
-  expectedKind: "image" | "video" | "audio"
+  expectedKind: AssetKind
 }
 
 /**
@@ -107,7 +110,7 @@ const AUDIO_TYPES = new Set<string>([
  * give. The type only admits the job: the URL field read from its
  * `output_data` is what decides, so a job without that media still fails.
  */
-function jobTypeGives(jobType: string, kind: ResolveOpts["expectedKind"]): boolean {
+export function jobTypeGives(jobType: string, kind: AssetKind): boolean {
   const listed = kind === "image" ? IMAGE_TYPES : kind === "video" ? VIDEO_TYPES : AUDIO_TYPES
   const produced = kind === "image" ? IMAGE_PRODUCER_TYPES : kind === "video" ? VIDEO_PRODUCER_TYPES : AUDIO_PRODUCER_TYPES
   if (listed.has(jobType) || produced.has(jobType) || DYNAMIC_PRODUCER_TYPES.has(jobType)) return true

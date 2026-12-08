@@ -25,7 +25,9 @@ authorizing the connector; missing scopes cause tools to be omitted entirely
 | `presets:read` | `get_node_preset`, `list_node_presets` |
 | `workspaces:read` | `list_workspaces`† |
 | `workspaces:write` | `select_workspace`† |
+| `editor:read` | `close_editor_session`†, `editor_get_frames`†, `editor_get_timeline`†, `get_editor_session`†, `open_editor_session`† |
 | `workflows:write` + `workflows:execute` | `describe_studio_production`†, `generate_studio_clip`†, `generate_studio_keyframe`†, `generate_studio_still`†, `new_studio_shot_from_frame`†, `revoice_studio_clip`†, `score_studio_production`†, `voice_studio_shot`† |
+| `editor:read` + `editor:write` | `editor_add_media`†, `editor_apply_edits`†, `editor_undo`† |
 | `workflows:execute` + `assets:write` | `train_character`† |
 
 **Always visible (no scope):** `build_ugc_cards`†, `build_ugc_clips`†, `build_ugc_creator`†, `get_node_skill`, `get_picker_catalog`, `get_recast_authoring_skill`†, `get_recipe`, `get_shot_shape`, `get_studio_production_skill`†, `list_brand_presets`, `list_models`, `list_shot_shapes`, `ping`, `start_film_director`†, `start_video_director`, `start_workflow_editor`, `ugc_finish_clips`†, `ugc_split_speech`†, `validate_recast_script`†
@@ -38,6 +40,13 @@ Every tool's parameters: [MCP tool parameters](tool-parameters.md).
 The workspace scopes are deliberately **not** granted to tokens issued before
 organizations existed: consenting to an app back then could not have meant
 agreeing to let it choose where your work lands. Re-authorize to grant them.
+
+The editor scopes (`editor:read`, `editor:write`) are granted only to an app
+the person authorizes through Nodaro's sign-in, by their own click on the
+consent screen: never to a personal API key, never by a deployment's
+[assertion exchange](../oauth-flow.md#consent-only-scopes), and a connection
+made before they existed does not hold them: reconnect the client to grant
+them. See [Editor session tools](#editor-session-tools).
 
 ## What a deployment offers
 
@@ -263,6 +272,289 @@ removed from a class.
 Selecting records where the session's work belongs. It grants nothing and
 moves nothing, so selecting the wrong one wastes a step rather than exposing
 anything.
+
+---
+
+## Editor session tools
+
+**Nodaro Cloud only, and only for an MCP client connected through Nodaro's
+sign-in (OAuth).** These tools let an agent work in the video editor a person
+has open in their own browser: read its timeline, edit it, undo its own
+edits, add files from the person's media and look at frames. They are listed
+only for a connection granted `editor:read`; the three that change the
+timeline (`editor_apply_edits`, `editor_undo`, `editor_add_media`) need
+`editor:write` as well. A personal API key is never given either scope, so a
+client connected with one does not see these tools. A connection made before
+the two scopes existed does not hold them: reconnect the client and allow
+the editor.
+
+How a session goes:
+
+1. `open_editor_session` answers a **link**. Give it to the person to open in
+   the browser where they use the editor; it works once, within one hour.
+2. Call `get_editor_session` until `state` is `connected`.
+3. Read with `editor_get_timeline`, then change the timeline with
+   `editor_apply_edits`, passing the `revision` you read as
+   `expect_revision`. Each batch is applied whole or not at all, and is one
+   step in the person's undo history.
+4. `close_editor_session` when you are done. A session ends by itself after
+   24 hours at most. A reloaded editor tab rejoins it by itself; a tab away
+   for more than 3 minutes ends it.
+
+Every tool takes the `session_id` the open answered, except the open itself.
+The tools cost no credits. Frames are limited per account (240 images an hour
+and 10 calls a minute). Anything in the editor that spends credits waits for
+the person to confirm it there.
+
+**Answers.** The session's own keys come back in the tools' spelling
+(`session_id`, `batch_id`, `media_adds`) and its times as ISO 8601 dates.
+The editor's own data (`timeline`, `operations`, an edit's `results`) and a
+refusal's `details` come back exactly as the editor and the server wrote them,
+in their own spelling.
+
+**Refusals.** A refusal is `isError: true` with
+`{ "error": { status, code, message, recovery, details? } }`, passed on as the
+server wrote it (the codes are listed in
+[Editor agent sessions](../api-integration.md#18c-editor-agent-sessions-cloud-edition)).
+`recovery` says what to do next. A tool never sends a call again by itself:
+
+- `502 outcome_unknown` and `504 tab_not_responding` mean the editor may
+  have done it. Look first: for an edit or an undo, read the timeline and look
+  for the batch in `recent_batches`; for files, read `media_adds` in
+  `get_editor_session`. Send it again only when it is not there.
+- `409 too_late` means the editor could not start an edit or an undo in time
+  (the person was in the middle of a change, or the tab was busy): nothing
+  changed, so send the same call again, an edit with `expect_revision` from a
+  fresh `editor_get_timeline`.
+- `409 tab_was_busy` (the tab was still busy with earlier commands) and
+  `409 project_not_open` (another project, or a saved version, is on screen in
+  the tab) mean the tab did not start the call: send it again. If
+  `project_not_open` repeats, ask the person to open the session's project.
+- `editor_unreachable`: the tab could not reach its editor. For a read it is
+  `503`: ask again. For an edit it is `502`: look first, as the recovery says.
+- `409 tab_hidden`: the editor tab is in the background and could not draw the
+  frames. Nothing changed: ask the person to bring the tab to the front, then
+  call again.
+- `422 revision_required`: the tab got the edit without the revision it was
+  built on and did not hand it to the editor. Nothing changed: read the
+  timeline and send it again with `expect_revision`.
+- `409 batch_already_sent`: the tab had already handed this batch to the
+  editor once. Look first: read `recent_batches` with `editor_get_timeline`
+  before doing anything else, as the recovery says.
+- `503 store_unavailable` and `503 not_available` may be tried again later.
+- `409 tab_not_connected`: try again in a few seconds (a reloaded tab rejoins
+  by itself). If the tab stays away, ask the person to bring the editor tab to
+  the front, or open a new session and give them its link.
+- A connection or server with no editor sessions at all answers
+  `404 not_available`.
+
+### `open_editor_session`
+
+Open a session with the person's editor and get the link to give them.
+
+**Scope:** `editor:read`
+**Input:** `project_id` (optional): the editor project to open (the `cut`
+value in the editor's address). Without it, the session works in the project
+the tab has open.
+
+The person sees the name your client gave itself. The session can edit only
+when the connection holds `editor:write` (`can_edit`).
+
+**Response shape:**
+```json
+{
+  "session_id": "eas_…",
+  "link": "https://…",
+  "expires_at": "2026-12-08T13:00:00.000Z",
+  "session_expires_at": "2026-12-09T12:00:00.000Z",
+  "project_id": "uuid",
+  "can_edit": true,
+  "next": "Give the person the link …"
+}
+```
+
+`expires_at` is when the link stops working; `session_expires_at` when the
+session ends at the latest.
+
+---
+
+### `get_editor_session`
+
+Read a session: whether the tab is there, and how each file you asked to add
+is doing.
+
+**Scope:** `editor:read`
+**Input:** `session_id`
+
+**Response shape:**
+```json
+{
+  "session_id": "eas_…",
+  "state": "connected",
+  "client_name": "Claude",
+  "agent_name": "Claude",
+  "project_id": "uuid",
+  "editor_ready": true,
+  "last_seen_at": "2026-12-08T12:01:00.000Z",
+  "expires_at": "2026-12-09T12:00:00.000Z",
+  "media_adds": [
+    { "request_id": "…", "items": [{ "asset_id": "uuid", "ref": "…", "state": "added", "media_id": "…" }] }
+  ],
+  "can_edit": true
+}
+```
+
+`state` is `waiting_for_tab`, `connected`, `tab_away` or `ended`. Also, when
+they apply: `link_expires_at` (still waiting for the tab), `rejoinable_until`
+(the tab is away: when the session ends unless it comes back), and
+`ended_reason` / `ended_by` (`person`, `agent` or `system`). Each media item
+reads `requested`, `fetching`, `importing`, `added`, `placed` or `failed`
+(with a `reason`).
+
+---
+
+### `close_editor_session`
+
+End a session. The tab disconnects; the person's project stays as it is.
+
+**Scope:** `editor:read`
+**Input:** `session_id`
+
+**Response shape:** `{ "closed": true, "already_ended": false }`
+
+---
+
+### `editor_get_timeline`
+
+Read the timeline open in the tab.
+
+**Scope:** `editor:read`
+**Input:** `session_id`, `with_operations` (optional, default `false`): also
+list the operations `editor_apply_edits` takes and their fields.
+
+**Response shape:**
+```json
+{
+  "revision": 7,
+  "sequence_id": "…",
+  "timeline": { "…": "the editor's own format" },
+  "recent_batches": [{ "batch_id": "b_…", "label": "Tighten intro", "agent": "agent" }],
+  "operations": ["… with with_operations only"]
+}
+```
+
+Read before every edit and pass `revision` to `editor_apply_edits` as
+`expect_revision`. Ask for `operations` once a session; it makes the answer
+larger. An answer over 2 MB is not passed on (`413 answer_too_large`).
+
+---
+
+### `editor_get_frames`
+
+See the timeline as rendered.
+
+**Scope:** `editor:read`
+**Input:** `session_id`, `at_seconds` (1–12 times on the timeline, in
+seconds), `width` (optional: `320`, `480` or `640`, default `640`), `sheet`
+(optional, default `true` for several times).
+
+Several times come back as one contact sheet image, one time as that frame.
+With `sheet: false` and several times, only the frames' addresses come back,
+with no image. The image is an MCP image item (`image/jpeg`) next to the text;
+the text holds the addresses (`urls`, `sheet_url`), each readable for a day
+(`expires_at`), and what the editor says about the frames.
+
+Free, but limited per account: 240 images an hour (a sheet counts as one more)
+and 10 calls a minute (`429 frames_budget_exhausted`,
+`429 frames_rate_limited`).
+
+---
+
+### `editor_apply_edits`
+
+Change the timeline with one batch of the editor's operations.
+
+**Scope:** `editor:read` + `editor:write`
+**Input:** `session_id`, `label` (1–80 printable characters, shown in the
+editor's history), `ops` (1–200 operations, each `{ "op": "…", …its fields }`
+as `editor_get_timeline` with `with_operations` lists them), `expect_revision`
+(required: the revision the batch is built on, which is the `revision` of your
+last `editor_get_timeline`, or the `revision` your last successful
+`editor_apply_edits` or `editor_undo` returned; when that was `null`, read the
+timeline again), `agent` (optional: the name your edits are kept under,
+lowercase letters, digits and dashes; default `agent`).
+
+**Response shape:**
+```json
+{ "batch_id": "b_…", "revision": 8, "results": ["… the editor's own"] }
+```
+
+A batch is applied whole or not at all and is one step in the person's undo
+history. Nothing is applied when the timeline changed since `expect_revision`
+(`409 revision_changed`): read it again and rebuild the batch. Because every
+batch names the revision it was built on, a batch sent twice cannot land
+twice. When one
+operation fails, nothing is applied (`422 op_failed`, with
+`details.failedIndex`). When the editor could not start the batch in time (the
+person was in the middle of a change, such as a drag, or the tab was busy),
+nothing is applied (`409 too_late`): unlike an unclear outcome, send the same
+batch again, with `expect_revision` from a fresh `editor_get_timeline`. Files
+come in only through `editor_add_media`.
+
+---
+
+### `editor_undo`
+
+Undo one of your batches.
+
+**Scope:** `editor:read` + `editor:write`
+**Input:** `session_id`, `batch_id` (from `editor_apply_edits` or
+`recent_batches`), `agent` (optional).
+
+**Response shape:** `{ "revision": 9, … }` (the tab's answer: `revision` is
+the timeline's revision after the undo, which the next `editor_apply_edits`
+can pass as `expect_revision`)
+
+The editor undoes a batch only while it is the newest change; otherwise
+nothing is undone (`409 not_newest`) and you reverse it with
+`editor_apply_edits`. A batch no longer in the history was undone already
+(`409 batch_not_found`). An undo the editor could not start in time undid
+nothing (`409 too_late`): send it again as it was.
+
+---
+
+### `editor_add_media`
+
+Add files from the person's Nodaro media to the editor, and optionally place
+them on the timeline.
+
+**Scope:** `editor:read` + `editor:write`
+**Input:** `session_id`, `items` (1–10 `{ "asset_id": "…" }`: an upload's id
+from `browse_uploads`, or a finished generation's job id), `place` (optional:
+`at_seconds`, and `track_id` or `new_track: "above" | "below"`), `label`
+(optional, default `Add media`), `agent` (optional).
+
+Only files of your own account, named by id: the tool looks each one up and
+hands the editor its stored address; it never takes an address from you. An
+id that is not a file of yours, or a generation with no image, video or audio
+yet, refuses the whole call (`404 asset_not_found`, `details.refused` saying
+which and why) and nothing is added. When every refused id is a file of yours
+that cannot go on a timeline (not an image, video or audio, such as a
+document), the refusal is `422 unsupported_media` instead. A file kept outside
+this deployment's own storage is refused by the server
+(`400 validation_error`); the refusal's `note` names the id.
+
+**Response shape:**
+```json
+{ "items": [{ "asset_id": "uuid", "ref": "…", "state": "requested" }], "request_id": "…" }
+```
+
+The tab adds the files in the background. Follow `request_id` in
+`get_editor_session`'s `media_adds` until each item is `added`, `placed` or
+`failed`. With `place`, the tab places the files as one batch on the timeline
+revision it reads just before placing, so this tool takes no
+`expect_revision`: when the timeline changes in between, nothing is placed
+and the files are only added.
 
 ---
 

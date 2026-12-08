@@ -37,7 +37,11 @@ import { closeEditorAgentRedis } from "../lib/editor-agent/store-client.js"
  * Every route after pairing but rejoin needs the panel secret pairing (or the
  * last rejoin) handed out (`X-Editor-Panel`) AND the session's own account:
  * another account's session reads as not found, and a second tab that knows
- * only the session id is refused (`not_this_panel`). A reloaded page has lost
+ * only the session id is refused (`not_this_panel`). The end alone is held by
+ * the panel secret whoever is signed in (another person signing in to the tab
+ * ends the first one's session as their Disconnect would): an unknown session,
+ * a missing secret and a wrong one are one answer there (404
+ * `session_not_found`), so ending tells nothing. A reloaded page has lost
  * its panel secret: it rejoins with the rejoin token the tab kept, within the
  * grace window (`AWAY_END_S`) after its last heartbeat. A page never ends the
  * session as it unloads — it cannot tell a reload from a close; a closed tab
@@ -178,12 +182,18 @@ export interface EditorAgentRouteDeps {
  */
 const STORED_FRAME_KEYS = ["urls", "sheetUrl", "expiresAt", "image"] as const
 
-/** The tab's `result` of a frames answer without the keys this server writes (`STORED_FRAME_KEYS`). */
+/** A key as letters only, any case: `sheetUrl`, `sheet_url` and `SheetURL` are one key to an agent's tools. */
+const keyLetters = (key: string): string => key.replace(/[^a-z0-9]/gi, "").toLowerCase()
+const STORED_FRAME_KEY_LETTERS: ReadonlySet<string> = new Set(STORED_FRAME_KEYS.map(keyLetters))
+
+/**
+ * The tab's `result` of a frames answer without the keys this server writes (`STORED_FRAME_KEYS`), in any
+ * spelling: the tools rename keys into the agent's (`sheetUrl` → `sheet_url`), so a tab's `sheet_url` would
+ * otherwise reach the agent as an address this server never stored.
+ */
 export function tabFramesResult(result: unknown): Record<string, unknown> {
   if (typeof result !== "object" || result === null || Array.isArray(result)) return {}
-  const own: Record<string, unknown> = { ...(result as Record<string, unknown>) }
-  for (const key of STORED_FRAME_KEYS) delete own[key]
-  return own
+  return Object.fromEntries(Object.entries(result as Record<string, unknown>).filter(([key]) => !STORED_FRAME_KEY_LETTERS.has(keyLetters(key))))
 }
 
 /**
@@ -433,15 +443,14 @@ export async function editorAgentRoutes(app: FastifyInstance, deps: EditorAgentR
     "/v1/editor-agent/sessions/:sid/end",
     { preHandler: [onlyThePerson], config: perSession("end", 30) },
     editorAgentHandler("Failed to end the editor session", async (req: SessionRequest, reply) => {
-      const userId = personOf(req, reply)
-      if (!userId) return reply
+      if (!personOf(req, reply)) return reply
       const body = bodyOf(endBody, req, reply)
       if (!body) return reply
-      const check = await store().checkPanel(req.params.sid, userId, firstHeaderValue(req.headers[EDITOR_PANEL_HEADER]))
-      // Ending an ended session is answered as ending it: the tab sends this as it unloads, and may send it twice.
-      if (!check.ok && check.code === "session_ended") return reply.status(204).send()
-      if (!check.ok) return sendPanelRefusal(reply, check)
-      await store().end(check.record.sessionId, END_REASONS[body.reason], "person")
+      // The panel secret alone, not the account: the tab calls with whoever is signed in now, and
+      // another person signing in to it ends the first one's session as their Disconnect would.
+      // Ending an ended session is answered as ending it: the tab may send it twice.
+      const ended = await store().endByPanel(req.params.sid, firstHeaderValue(req.headers[EDITOR_PANEL_HEADER]), END_REASONS[body.reason])
+      if (ended === "not_found") return sendRefusal(reply, "session_not_found")
       return reply.status(204).send()
     }),
   )

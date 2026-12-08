@@ -44,6 +44,7 @@ import {
   num,
   ok,
   refusedAsLate,
+  revisionOf,
   SILENT,
   text,
   type CommandContext,
@@ -117,7 +118,12 @@ async function apply(args: Readonly<Record<string, unknown>>, ctx: CommandContex
   if (ctx.stacks.wasSent(batchId)) return fail("batch_already_sent", `Batch ${batchId} was already sent to the editor; it was not sent again.`)
   const waiting = ops.find((op) => typeof op.ref === "string" && ctx.importing.has(op.ref))
   if (waiting) return fail("media_still_importing", "That file is still being added to the editor.", { ref: waiting.ref })
-  const expectRevision = num(args.expectRevision)
+  // An edit is applied only on the revision it was built on, so a change by the person in between refuses it.
+  // The server always sends one; a command without it is refused before the editor sees the batch.
+  const expectRevision = revisionOf(args.expectRevision)
+  if (expectRevision === undefined) {
+    return fail("revision_required", "The batch came without the timeline revision it was built on, so it was not sent to the editor.")
+  }
   if (!mayPostEdit(ctx, deadline)) {
     return fail("too_late", "Too little of the call's time was left to apply the batch safely, so it was not sent to the editor. Send it again.")
   }
@@ -127,7 +133,7 @@ async function apply(args: Readonly<Record<string, unknown>>, ctx: CommandContex
     answer = await ctx.link.applyOps(label, ops, {
       batchId,
       agent,
-      ...(expectRevision !== undefined ? { expectRevision } : {}),
+      expectRevision,
       ...commitByOf(ctx, deadline),
       timeoutMs: lateAnswerTimeout(deadline),
     })

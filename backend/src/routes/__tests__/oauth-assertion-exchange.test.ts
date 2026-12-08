@@ -52,8 +52,16 @@ vi.mock("../../lib/access-blocks.js", async (orig) => {
   return { ...actual, isUserBlocked: async (id: string | null | undefined) => (id ? fake.blocked.has(id) : false) || actual.isUserBlocked(id) }
 })
 
+import { createHash } from "node:crypto"
+import Fastify from "fastify"
 import { buildApp } from "../../app.js"
 import { config } from "../../lib/config.js"
+import { registerAuthHook } from "../../middleware/auth.js"
+import { ASSERTION_EXCHANGE_GRANT_TYPE, mintAppAccessToken } from "../../lib/oauth-tokens.js"
+import { isConsentOnlyScope, type Scope } from "../../lib/scopes.js"
+import { mcpSessionScopes } from "../../lib/mcp/session-scopes.js"
+import { newSession } from "../../lib/mcp/session.js"
+import { EDITOR_SESSIONS_URL, callEditor } from "../../lib/mcp/tools/editor-call.js"
 import { hashSecret } from "../developer-apps.js"
 import { __resetSurfaceProfileCacheForTests } from "../../lib/surface-profile.js"
 import type { OAuthMemoryDb } from "./helpers/oauth-memory-db.js"
@@ -277,6 +285,180 @@ describe("the MCP assertion exchange, on the dedicated lane", () => {
         config.MCP_ALLOWED_CLIENT_IDS = saved.list
         config.MCP_ASSERTION_EXCHANGE_CLIENT_IDS = saved.exchange
       }
+    })
+  })
+
+  describe("the consent-only scopes, beside the exchange (decided 2026-12-08)", () => {
+    // One grant per person and app; the editor scopes reach a token only when
+    // the consent screen issued it. The consent screen's token is minted by the
+    // same function POST /v1/oauth/token calls after the person's click.
+    const EDITOR_TOOLS = ["close_editor_session", "editor_add_media", "editor_apply_edits", "editor_get_frames", "editor_get_timeline", "editor_undo", "get_editor_session", "open_editor_session"]
+    const CONSENTED = ["jobs:read", "assets:read", "editor:read", "editor:write"]
+    const ownApp = () => db.apps.find((a) => a.client_id === SECRET_CLIENT_ID)!
+
+    function linkedPerson(email: string) {
+      return harness.seedAccount({ email, user_metadata: { sso: PROVIDER_ID, sso_subject: `idp-${email}` }, app_metadata: { sso: PROVIDER_ID, sso_subject: `idp-${email}` } })
+    }
+    async function consentToken(userId: string, scopes: string[] = CONSENTED): Promise<string> {
+      const minted = await mintAppAccessToken({ appId: ownApp().id as string, userId, scopes })
+      expect(minted.ok).toBe(true)
+      return (minted as { accessToken: string }).accessToken
+    }
+    async function exchangedToken(email: string): Promise<string> {
+      const res = await exchange(await signAssertion({ email, sub: `idp-${email}` }))
+      expect(res.statusCode, res.body).toBe(200)
+      return (res.json() as { access_token: string }).access_token
+    }
+    async function editorTools(bearer: string): Promise<string[]> {
+      expect((await mcp(bearer)).statusCode).toBe(200)
+      const res = await mcp(bearer, { jsonrpc: "2.0", id: 2, method: "tools/list" })
+      expect(res.statusCode, res.body).toBe(200)
+      const names = (res.json().result.tools as Array<{ name: string }>).map((t) => t.name)
+      expect(names.length).toBeGreaterThan(EDITOR_TOOLS.length)
+      return names.filter((n) => EDITOR_TOOLS.includes(n)).sort()
+    }
+    const grantOf = (userId: string) => db.authorizations.filter((a) => a.user_id === userId)
+
+    /** What the real auth hook makes of a bearer, as the MCP route reads it (mcpSessionScopes). */
+    async function sessionScopes(bearer: string): Promise<{ scopes: Scope[]; appId: string; userId: string }> {
+      const probe = Fastify()
+      registerAuthHook(probe)
+      probe.get("/probe", async (req) => ({ scopes: mcpSessionScopes(req), appId: req.appAuthorization?.appId, userId: req.userId }))
+      try {
+        const res = await probe.inject({ method: "GET", url: "/probe", headers: { authorization: `Bearer ${bearer}` } })
+        expect(res.statusCode, res.body).toBe(200)
+        return res.json()
+      } finally {
+        await probe.close()
+      }
+    }
+
+    it("invariants 1 and 2: consent, then exchange, then exchange again: one grant, the consent's token keeps the editor tools, no exchanged token has them", async () => {
+      const person = linkedPerson("orders@example.com")
+      const consent = await consentToken(person.id)
+      expect(await editorTools(consent)).toEqual(EDITOR_TOOLS)
+
+      const exchanged = await exchangedToken("orders@example.com")
+      expect(grantOf(person.id)).toHaveLength(1)
+      expect(grantOf(person.id)[0]!.scopes_granted).toEqual(CONSENTED)
+      expect(await editorTools(exchanged)).toEqual([])
+      expect(await editorTools(consent)).toEqual(EDITOR_TOOLS)
+
+      const again = await exchangedToken("orders@example.com")
+      expect(grantOf(person.id)).toHaveLength(1)
+      expect(grantOf(person.id)[0]!.scopes_granted).toEqual(CONSENTED)
+      expect(await editorTools(again)).toEqual([])
+      expect(await editorTools(consent)).toEqual(EDITOR_TOOLS)
+    })
+
+    it("invariants 1 and 2: a consent after an exchange gives its own token the editor tools and the exchanged token none; a consent without them takes them from every token", async () => {
+      const person = linkedPerson("consents-again@example.com")
+      const first = await consentToken(person.id)
+      const exchanged = await exchangedToken("consents-again@example.com")
+
+      const second = await consentToken(person.id)
+      expect(grantOf(person.id)).toHaveLength(1)
+      expect(await editorTools(second)).toEqual(EDITOR_TOOLS)
+      expect(await editorTools(exchanged)).toEqual([])
+
+      await consentToken(person.id, ["jobs:read"])
+      expect(await editorTools(first)).toEqual([])
+      expect(await editorTools(second)).toEqual([])
+    })
+
+    it("invariant 1, exchange first: a token exchanged before the person ever consented never gains the editor tools from a later consent", async () => {
+      const person = linkedPerson("exchange-first@example.com")
+      const exchanged = await exchangedToken("exchange-first@example.com")
+      expect(grantOf(person.id)[0]!.scopes_granted).toEqual(["jobs:read", "assets:read"])
+      const consent = await consentToken(person.id)
+      expect(grantOf(person.id)[0]!.scopes_granted).toEqual(CONSENTED)
+      expect(await editorTools(exchanged)).toEqual([])
+      expect(await editorTools(consent)).toEqual(EDITOR_TOOLS)
+    })
+
+    it("invariant 3: a consent's MCP session keeps the editor across an exchange; an exchanged token's session gets editor_not_granted on the internal routes", async () => {
+      const person = linkedPerson("sessions@example.com")
+      const consent = await consentToken(person.id)
+      const exchanged = await exchangedToken("sessions@example.com")
+
+      const consentSession = await sessionScopes(consent)
+      expect(consentSession.scopes).toEqual(expect.arrayContaining(["editor:read", "editor:write"]))
+      const exchangedSession = await sessionScopes(exchanged)
+      expect(exchangedSession).toMatchObject({ appId: ownApp().id, userId: person.id })
+      expect(exchangedSession.scopes.filter(isConsentOnlyScope)).toEqual([])
+
+      // The exchanged session has no editor tool to call; the internal route it
+      // would reach, called over the real MCP hop with that session's grant, refuses.
+      const session = newSession({ userId: person.id, scopes: exchangedSession.scopes, clientName: "Chat", callerAuthKind: "app_token", callerAppId: exchangedSession.appId })
+      const out = await callEditor(app, session, { kind: "read", method: "POST", url: EDITOR_SESSIONS_URL, payload: { clientName: "Chat", grant: "read" } })
+      expect(out).toMatchObject({ ok: false, refusal: { status: 403, code: "editor_not_granted" } })
+      // And the tool itself is not there to call.
+      const call = (await mcp(exchanged, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "open_editor_session", arguments: {} } })).json()
+      expect(call.error !== undefined || call.result?.isError === true, JSON.stringify(call)).toBe(true)
+      expect(JSON.stringify(call)).not.toContain("session_id")
+    })
+
+    it("invariant 4: a consent's token is marked as one; a token whose grant type is unknown, or a database without the column, keeps no consent-only scope (fails closed)", async () => {
+      const person = linkedPerson("unknown-type@example.com")
+      const consent = await consentToken(person.id)
+      const row = db.tokens.find((t) => t.token_hash === createHash("sha256").update(consent).digest("hex"))!
+      expect(row.grant_type).toBe("authorization_code") // the consent's mark (migration 915)
+      expect(await editorTools(consent)).toEqual(EDITOR_TOOLS)
+
+      row.grant_type = "something-else"
+      expect(await editorTools(consent)).toEqual([])
+      expect((await sessionScopes(consent)).scopes.filter(isConsentOnlyScope)).toEqual([])
+      row.grant_type = "Authorization_Code"
+      expect(await editorTools(consent)).toEqual([])
+      // A token written with no grant type (every consent token before 915) reads as a consent's until the rule flips.
+      delete row.grant_type
+      expect(await editorTools(consent)).toEqual(EDITOR_TOOLS)
+      row.grant_type = "authorization_code"
+
+      db.missingColumns.add("developer_app_tokens.grant_type")
+      try {
+        // Still a credential (never a 401), without the consent-only scopes.
+        expect(await editorTools(consent)).toEqual([])
+        expect((await sessionScopes(consent)).scopes).toEqual(["jobs:read", "assets:read"])
+      } finally {
+        db.missingColumns.delete("developer_app_tokens.grant_type")
+      }
+      expect(await editorTools(consent)).toEqual(EDITOR_TOOLS)
+    })
+
+    it("before migration 915 reaches the database (651's check): a consent's token is written unmarked and keeps the editor tools; an exchanged one never has them", async () => {
+      db.grantTypeCheck = "651"
+      try {
+        const person = linkedPerson("before-release@example.com")
+        const consent = await consentToken(person.id)
+        const row = db.tokens.find((t) => t.token_hash === createHash("sha256").update(consent).digest("hex"))!
+        expect("grant_type" in row).toBe(false) // the mint's fallback: the token without a grant type
+        expect(await editorTools(consent)).toEqual(EDITOR_TOOLS)
+        const exchanged = await exchangedToken("before-release@example.com")
+        expect(db.tokens.find((t) => t.token_hash === createHash("sha256").update(exchanged).digest("hex"))!.grant_type).toBe(ASSERTION_EXCHANGE_GRANT_TYPE)
+        expect(await editorTools(exchanged)).toEqual([])
+        expect(await editorTools(consent)).toEqual(EDITOR_TOOLS)
+      } finally {
+        db.grantTypeCheck = "915"
+      }
+    })
+
+    it("invariant 5: revoking the connection ends both kinds of token, and the exchange does not bring it back", async () => {
+      const person = linkedPerson("revokes-both@example.com")
+      const consent = await consentToken(person.id)
+      const exchanged = await exchangedToken("revokes-both@example.com")
+      db.sessions.set("jwt-session-of-revokes-both", person.id)
+      const list = await app.inject({ method: "GET", url: "/v1/me/connected-apps", headers: { authorization: "Bearer jwt-session-of-revokes-both" } })
+      const apps = list.json().apps as Array<{ authorizationId: string; scopes: string[]; grantedBy?: string }>
+      // The grant as the person approved it; its exchanged tokens use it without the editor scopes.
+      expect(apps).toEqual([expect.objectContaining({ scopes: CONSENTED, grantedBy: "assertion_exchange" })])
+
+      const revoke = await app.inject({ method: "POST", url: `/v1/me/connected-apps/${apps[0]!.authorizationId}/revoke`, headers: { authorization: "Bearer jwt-session-of-revokes-both" } })
+      expect(revoke.statusCode).toBe(200)
+      expect((await mcp(consent)).statusCode).toBe(401)
+      expect((await mcp(exchanged)).statusCode).toBe(401)
+      expect((await exchange(await signAssertion({ email: "revokes-both@example.com", sub: "idp-revokes-both@example.com" }))).statusCode).toBe(400)
+      expect((await mcp(consent)).statusCode).toBe(401)
     })
   })
 

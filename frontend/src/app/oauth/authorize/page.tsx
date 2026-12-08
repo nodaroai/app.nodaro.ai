@@ -30,6 +30,9 @@ const SCOPE_DESCRIPTIONS: Record<string, MessageKey> = {
   "pipelines:execute": "oauth.scope.pipelinesExecute",
   "pipelines:approve": "oauth.scope.pipelinesApprove",
   "presets:read": "oauth.scope.presetsRead",
+  // editor:write can start paid edits (the person confirms each in the editor).
+  "editor:read": "oauth.scope.editorRead",
+  "editor:write": "oauth.scope.editorWrite",
 }
 
 /**
@@ -43,11 +46,29 @@ function consentReturnTo(): string {
   return window.location.pathname + window.location.search
 }
 
+/**
+ * Whether this page is inside another page's frame. No site may frame the
+ * consent page (a page that framed it could cover it and steer a click on
+ * Allow), and the proxy refuses a frame with frame-ancestors 'none', but that
+ * header guards only a LOAD of this page: a framed page of ours that moves
+ * here inside the app (a sign-in's redirect) loads no new document. So the
+ * page checks for itself and, framed, offers Allow nowhere. A pop-up window or
+ * a tab is not a frame.
+ */
+function insideAFrame(): boolean {
+  try {
+    return window.self !== window.top
+  } catch {
+    return true
+  }
+}
+
 export default function OAuthAuthorizePage() {
   const t = useT()
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const { user, loading: authLoading } = useAuth()
+  const [framed] = useState(insideAFrame)
 
   const clientId = params.get("client_id") ?? ""
   const redirectUri = params.get("redirect_uri") ?? ""
@@ -79,7 +100,7 @@ export default function OAuthAuthorizePage() {
           : null
 
   useEffect(() => {
-    if (missingParam) return
+    if (missingParam || framed) return
     let cancelled = false
     getOAuthAppInfo(clientId, redirectUri, resourcesKey ? resourcesKey.split("\n") : [])
       .then((info) => { if (!cancelled) setAppInfo(info) })
@@ -87,7 +108,7 @@ export default function OAuthAuthorizePage() {
       // `t` to the deps — which would re-fetch the app info on every locale switch.
       .catch((err) => { if (!cancelled) setLoadError(err instanceof Error ? err.message : tx("oauth.failedLoadAppInfo")) })
     return () => { cancelled = true }
-  }, [clientId, redirectUri, resourcesKey, missingParam])
+  }, [clientId, redirectUri, resourcesKey, missingParam, framed])
 
   // The server compares redirect_uri with the app's registered list (exact
   // match, same rule the Allow path enforces in POST /v1/oauth/authorize).
@@ -104,13 +125,14 @@ export default function OAuthAuthorizePage() {
 
   // Redirect to login if not authenticated, preserving return URL
   useEffect(() => {
-    if (authLoading) return
+    // Never sign in inside a frame: the page opened on its own does that.
+    if (authLoading || framed) return
     // A rejected redirect_uri renders an error whoever is signed in, so an
     // attacker link must not push an anonymous visitor through login first.
     if (!user && !missingParam && !redirectUriRejected) {
       navigate(`/login?return_to=${encodeURIComponent(consentReturnTo())}`)
     }
-  }, [user, authLoading, navigate, missingParam, redirectUriRejected])
+  }, [user, authLoading, navigate, missingParam, redirectUriRejected, framed])
 
   function buildErrorRedirect(error: string, description?: string) {
     const url = new URL(redirectUri)
@@ -189,6 +211,24 @@ export default function OAuthAuthorizePage() {
       toast.error(msg)
       setSubmitting(false)
     }
+  }
+
+  if (framed) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-4">
+        <div className="max-w-md w-full p-6 rounded-lg border bg-card text-card-foreground shadow">
+          <div className="flex items-center gap-2 mb-4">
+            <ShieldCheck className="h-5 w-5 text-primary-ink" />
+            <h1 className="text-lg font-semibold">{t("oauth.framedTitle")}</h1>
+          </div>
+          <p className="text-sm text-muted-foreground">{t("oauth.framedBody")}</p>
+          {/* This same request, opened as a page of its own, where Allow is offered. */}
+          <Button asChild className="mt-4 w-full">
+            <a href={window.location.href} target="_blank" rel="noopener noreferrer">{t("oauth.framedOpen")}</a>
+          </Button>
+        </div>
+      </div>
+    )
   }
 
   if (missingParam) {

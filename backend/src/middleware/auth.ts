@@ -19,6 +19,8 @@ import { clientAddress } from "../lib/client-address.js"
 import { ACCESS_BLOCKED_BODY, isUserBlocked } from "../lib/access-blocks.js"
 import { SSO_APP_METADATA_KEY } from "../lib/sso-linking.js"
 import { markHostRequest } from "../lib/job-submission-context.js"
+import { appTokenScopes } from "../lib/app-token-scopes.js"
+import { isMissingColumnError } from "../lib/postgrest-errors.js"
 
 /**
  * Extend Fastify request with auth data.
@@ -611,15 +613,32 @@ export function registerAuthHook(app: FastifyInstance): void {
     // --- OAuth access token path (developer apps) ---
     if (token?.startsWith("ndr_app_")) {
       const tokenHash = createHash("sha256").update(token).digest("hex")
-      const { data } = await supabase
-        .from("developer_app_tokens")
-        .select(`
-          id, authorization_id, expires_at, revoked_at,
-          developer_app_authorizations!inner ( id, app_id, user_id, scopes_granted, revoked_at, monthly_spend_cap_credits,
-            developer_apps!inner ( kind, owner_user_id ) )
-        `)
-        .eq("token_hash", tokenHash)
-        .maybeSingle()
+      // The token's grant type says whether the consent screen issued it,
+      // which decides its consent-only scopes (appTokenScopes, below). A
+      // database without the column (migration 651) is read without it, and
+      // its tokens then keep none of those scopes: fails closed, never a 401.
+      const readToken = (withGrantType: boolean) =>
+        withGrantType
+          ? supabase
+              .from("developer_app_tokens")
+              .select(`
+                id, authorization_id, expires_at, revoked_at, grant_type,
+                developer_app_authorizations!inner ( id, app_id, user_id, scopes_granted, revoked_at, monthly_spend_cap_credits,
+                  developer_apps!inner ( kind, owner_user_id ) )
+              `)
+              .eq("token_hash", tokenHash)
+              .maybeSingle()
+          : supabase
+              .from("developer_app_tokens")
+              .select(`
+                id, authorization_id, expires_at, revoked_at,
+                developer_app_authorizations!inner ( id, app_id, user_id, scopes_granted, revoked_at, monthly_spend_cap_credits,
+                  developer_apps!inner ( kind, owner_user_id ) )
+              `)
+              .eq("token_hash", tokenHash)
+              .maybeSingle()
+      let { data, error: tokenReadError } = await readToken(true)
+      if (tokenReadError && isMissingColumnError(tokenReadError)) ({ data } = await readToken(false))
 
       if (!data || data.revoked_at) {
         if (isPublic) return
@@ -661,7 +680,8 @@ export function registerAuthHook(app: FastifyInstance): void {
       req.appAuthorization = {
         appId: authRow.app_id,
         authorizationId: authRow.id,
-        scopes: authRow.scopes_granted,
+        // The one place a grant becomes a token's scopes (lib/app-token-scopes.ts).
+        scopes: appTokenScopes(authRow.scopes_granted, (data as { grant_type?: unknown }).grant_type),
         appKind: authRow.developer_apps?.kind ?? "user",
         monthlySpendCapCredits: authRow.monthly_spend_cap_credits ?? null,
       }

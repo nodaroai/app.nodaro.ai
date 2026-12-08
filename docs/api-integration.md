@@ -860,7 +860,9 @@ deployment turns that on — see [the assertion exchange](./oauth-flow.md#assert
 Such assertions carry the provider's `exchangeAudience`; `GET /v1/sso/:provider`
 refuses them (`401 invalid_claims`), and the exchange refuses a sign-in
 assertion. A grant obtained that way is listed by `GET /v1/me/connected-apps`
-with `"grantedBy": "assertion_exchange"` (absent on every other grant).
+with `"grantedBy": "assertion_exchange"` (absent on every other grant). Its
+`scopes` are the grant as the person allowed it; the exchanged tokens use them
+without the [consent-only scopes](./oauth-flow.md#consent-only-scopes).
 
 ## 4. Worked example: generate an image
 
@@ -9893,8 +9895,9 @@ the rate-limit envelope (too many requests this minute; retry after
 > **Cloud edition only.** An agent connected over MCP can work in the
 > video-editor tab a person has open: read its timeline, apply edits, undo
 > its own, add media and look at frames. On Community and Business the routes
-> are not registered (`404`). Nothing in the editor or the MCP tools uses them
-> yet; they are documented here for when that lands.
+> are not registered (`404`). The agent's side is the MCP
+> [editor session tools](mcp/tools.md#editor-session-tools); the tab's side is
+> the editor's Edit with AI panel.
 
 A session joins one agent to one editor tab:
 
@@ -9927,7 +9930,7 @@ so, the agent treats an edit that timed out as one that may have been made
 **Staying connected: pings and heartbeats.** The tab counts as connected
 while its stream is live. The server pings the stream as soon as it opens and
 every 10 seconds after (`editor_ping { streamId, seq }`, `seq` counting from
-1); a stream is named live when it opens and, for 30 seconds, by each
+1); a stream is named live when it opens and, for 60 seconds, by each
 heartbeat that names it. The panel:
 
 - answers each ping (and each command) with
@@ -9975,7 +9978,12 @@ not on an `app.` host names that site in `TOOLS_SITE_URL` (see
 Only the person's own signed-in session may call these: an API token, an
 OAuth app token or the internal lane is refused `403 forbidden`. Every route
 after pairing but rejoin needs the `X-Editor-Panel` header, and another
-account's session reads as `404 session_not_found`.
+account's session reads as `404 session_not_found`. The end is the one
+exception: the session's own `X-Editor-Panel` secret ends it whoever is signed
+in to the tab, so when another person signs in, the tab can still end the
+first person's session, as their Disconnect would. An unknown session, a
+missing secret and a wrong one all answer the same `404 session_not_found`
+there, so ending tells nothing about a session to anyone without its secret.
 
 | Method | Path | Body | Answer |
 |---|---|---|---|
@@ -9985,7 +9993,7 @@ account's session reads as `404 session_not_found`.
 | `POST` | `/v1/editor-agent/sessions/:sid/heartbeat` | `{ projectId: string \| null, streamId?: string }` (`streamId`: the stream the pings name) | `{ state: "connected" \| "tab_away" }`, or `410 session_ended` with `{ reason, by }` |
 | `POST` | `/v1/editor-agent/sessions/:sid/replies` | `{ commandId, ok, result?, error?: { code, message, details? }, images?: { frames: string[], sheet?: string } }` (at most 4 MB) | `204`; `410 late_answer` when nobody waits for the answer any more; `413 answer_too_large` when the answer is over 2 MB (the agent is told the same) |
 | `POST` | `/v1/editor-agent/sessions/:sid/media` | `{ requestId, items: [{ assetId, ref, state, mediaId?, reason? }] }` | `204`, or `404 unknown_request` |
-| `POST` | `/v1/editor-agent/sessions/:sid/end` | `{ reason: "disconnect" \| "project_changed" }` | `204` (also for a session that already ended) |
+| `POST` | `/v1/editor-agent/sessions/:sid/end` | `{ reason: "disconnect" \| "project_changed" }` (any signed-in person, with the session's `X-Editor-Panel` secret) | `204` (also for a session that already ended); `404 session_not_found` for an unknown session or a missing or wrong secret |
 
 Only the newest stream of a session receives commands: when the panel opens
 a new one (after a network drop, say), the older stream closes. A tab whose
@@ -10047,8 +10055,9 @@ app (Nodaro's sign-in for apps). Every call is checked:
 | `POST` | `/v1/editor-agent/internal/sessions/:sid/commands` | `{ kind, args }` | `{ result, batchId?, requestId? }` |
 
 Command kinds: `timeline { withOperations }`, `apply { label, agent, ops,
-expectRevision? }` (the server adds the `batchId` the edit is undone and
-found by, and answers it), `undo { batchId, agent? }` (`batchId` is required:
+expectRevision }` (`expectRevision` is required: the revision the batch was
+built on, so a batch sent twice cannot land twice; the server adds the
+`batchId` the edit is undone and found by, and answers it), `undo { batchId, agent? }` (`batchId` is required:
 the `batchId` the `apply` answered; the tab undoes that batch only while it is
 the newest change, refusing `409 not_newest` otherwise, and answers
 `409 batch_not_found` when the batch is no longer in the editor's history,
@@ -10110,7 +10119,9 @@ not passed on.
 ### Errors
 
 Every refusal is `{ error: { code, message, recovery, details? } }`:
-`recovery` says what to do next.
+`recovery` says what to do next. A refusal of the agent's routes is written for
+an agent using the MCP tools, so its `recovery` names their arguments
+(`batch_id`, `expect_revision`, `media_adds`); the MCP tools pass it on as it is.
 
 | Status | Code | Meaning |
 |---|---|---|
@@ -10123,7 +10134,7 @@ Every refusal is `{ error: { code, message, recovery, details? } }`:
 | 403 | `upload_blocked` | The deployment's upload policy refused the frames. |
 | 403 | `personal_key_refused` | The MCP client is connected with an API key: connect it with Nodaro's sign-in (OAuth). |
 | 403 | `editor_not_granted` | The MCP connection's grant does not hold the editor (`details.scope`: `editor:read`), or editing (`editor:write`) for an edit. Reconnect the client and allow it. |
-| 404 | `session_not_found` | No such session of the caller's. |
+| 404 | `session_not_found` | No such session of the caller's. On the tab's end route, also a missing or wrong `X-Editor-Panel` secret, whoever is signed in. |
 | 404 | `project_not_found` | No such project of the caller's. |
 | 404 | `unknown_request` | A media report for a request the server did not make. |
 | 404 | `asset_not_found` | The editor could not find a file it was asked to add. |
@@ -10133,12 +10144,19 @@ Every refusal is `{ error: { code, message, recovery, details? } }`:
 | 409 | `editor_too_old` | The editor in the tab cannot take agent commands yet: reload it. |
 | 409 | `revision_changed`, `media_still_importing`, `nothing_to_undo`, `not_newest` | The editor refused the command (see `recovery`). |
 | 409 | `batch_not_found` | The batch an undo names is not in the editor's history: it was undone already. Nothing was undone now. |
+| 409 | `too_late` | The editor could not start an edit or undo in time (the person was in the middle of a change, such as a drag, or the tab was busy). Nothing was changed, so the same call is safe to send again: for an edit, with `expect_revision` from a fresh timeline read. Not look-first, unlike `outcome_unknown`. |
+| 409 | `tab_was_busy` | The tab was still working through earlier commands when this one's time was nearly up, so it did not start it. Nothing was done: the same call is safe to send again. |
+| 409 | `project_not_open` | The session's project is not the one on screen in the tab (for example, a saved version is showing). Nothing was done: call again in a moment, or ask the person to open the project. |
+| 409 | `tab_hidden` | The editor tab is in the background, so it could not draw the frames. Nothing changed: ask the person to bring the editor tab to the front, then call again. |
+| 409 | `batch_already_sent` | The tab had already handed this batch to the editor once and did not hand it over again. Look-first, like `outcome_unknown`: `details` carries the command's kind and batch id, and `recent_batches` is read before anything else is done. |
+| 502 or 503 | `editor_unreachable` | The tab could not hand the command to its editor. For a read it is `503`, and the read is safe to ask again. For an edit it is `502`, like `outcome_unknown`: `details` carries the command's kind and ids, and the edit is looked for before it is sent again (the tab reports it as not made). |
 | 410 | `session_ended` | The session ended; `details.reason` says why. |
 | 410 | `link_used_or_expired` | The link was used or has expired. |
 | 410 | `late_answer` | An answer arrived after its call gave up. |
 | 413 | `too_large` | A file too large to add this way. |
 | 413 | `answer_too_large` | The editor answered, but the answer is over 2 MB and was not passed on; `details.limitBytes`, and for an edit the ids to look for. |
 | 422 | `op_failed`, `out_of_range`, `unsupported_media`, `editor_error` | The editor could not do the command. |
+| 422 | `revision_required` | The tab got an edit without the timeline revision it was built on, so it did not hand the batch to the editor. Nothing was applied: read the timeline and send the batch again with `expect_revision`. |
 | 422 | `frames_refused` | The tab sent frames the server cannot take. |
 | 429 | `too_many_sessions` | Five sessions are open for the account: close one first. |
 | 429 | `frames_budget_exhausted` | The account's frames for this hour are used up; `details.retryAt` says when more can be asked. |

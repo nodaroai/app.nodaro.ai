@@ -36,6 +36,7 @@ import {
   num,
   ok,
   refusedAsLate,
+  revisionOf,
   text,
   type CommandContext,
   type Deadline,
@@ -229,7 +230,12 @@ async function placeAll(
   } catch {
     return { kind: "refused", message: "The editor did not report its timeline, so nothing was placed." }
   }
-  const revision = num(report.revision)
+  const revision = revisionOf(report.revision)
+  // Placing is pinned to the revision read here, so a change by the person in between refuses it. Without one,
+  // nothing could tell: the files stay added, as when the timeline changed.
+  if (revision === undefined) {
+    return { kind: "refused", message: `The editor did not report its timeline revision, so nothing was placed. ${PLACE_YOURSELF}` }
+  }
   const timeline = isRecord(report.timeline) ? report.timeline : {}
   const fps = num(timeline.fps) ?? 30
   const media = new Map((Array.isArray(timeline.media) ? timeline.media : []).filter(isRecord).map((entry) => [entry.id, entry]))
@@ -259,7 +265,7 @@ async function placeAll(
     answer = await ctx.link.applyOps(label, ops, {
       batchId,
       agent,
-      ...(revision !== undefined ? { expectRevision: revision } : {}),
+      expectRevision: revision,
       ...commitByOf(ctx, deadline),
       timeoutMs: lateAnswerTimeout(deadline),
     })

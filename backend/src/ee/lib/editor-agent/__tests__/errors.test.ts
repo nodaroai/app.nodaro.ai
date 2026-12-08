@@ -38,15 +38,39 @@ describe("the editor agent error catalogue", () => {
       project_mismatch: 409,
       tab_busy: 409,
       revision_changed: 409,
+      revision_required: 422,
       op_failed: 422,
       media_still_importing: 409,
       nothing_to_undo: 409,
       not_newest: 409,
+      too_late: 409,
+      tab_was_busy: 409,
+      project_not_open: 409,
+      tab_hidden: 409,
+      batch_already_sent: 409,
       out_of_range: 422,
       render_failed: 500,
     }
     for (const [code, status] of Object.entries(expected)) {
       expect(EDITOR_AGENT_ERRORS[code as EditorAgentErrorCode].status, code).toBe(status)
+    }
+  })
+
+  it("an editor the tab could not reach is 503 for a read and 502 for an edit, since an edit is looked for first", () => {
+    // From these routes a 503 means "try again later": an answer that says to look first is never one.
+    for (const kind of ["timeline", "frames"]) expect(refusalOf("editor_unreachable", { kind }).status, kind).toBe(503)
+    for (const kind of ["apply", "undo", "add_media"]) expect(refusalOf("editor_unreachable", { kind }).status, kind).toBe(502)
+    expect(tabErrorOf({ code: "editor_unreachable" }, { kind: "apply", batchId: "b_1" }).status).toBe(502)
+    expect(tabErrorOf({ code: "editor_unreachable" }, { kind: "timeline" }).status).toBe(503)
+  })
+
+  it("no refusal whose recovery says to look first is a 503", () => {
+    const codes = Object.keys(EDITOR_AGENT_ERRORS) as EditorAgentErrorCode[]
+    for (const code of codes) {
+      for (const kind of ["apply", "undo", "add_media", "timeline", "frames"]) {
+        const { status, body } = refusalOf(code, { kind, batchId: "b_1", requestId: "add_1" })
+        if (/^First call/.test(body.error.recovery)) expect(status, `${code} ${kind}`).not.toBe(503)
+      }
     }
   })
 
@@ -67,16 +91,16 @@ describe("the editor agent error catalogue", () => {
       expect(a.recovery, code).toContain("b_9")
       expect(a.recovery, code).toContain("recent_batches")
       // Sent again pinned to what was just read, so an original that lands meanwhile refuses the copy.
-      expect(a.recovery, code).toMatch(/send the edit again only if it is not there, with expectRevision set to the revision/)
+      expect(a.recovery, code).toMatch(/send the edit again only if it is not there, with expect_revision set to the revision/)
       expect(a.message, code).toMatch(/edit may/)
       const u = refusalOf(code, undo).body.error
       expect(u.recovery, code).toContain("b_4")
       expect(u.recovery, code).toContain("recent_batches")
-      expect(u.recovery, code).toMatch(/is gone, the undo went through; call undo again .*only if it is still there/)
+      expect(u.recovery, code).toMatch(/is gone, the undo went through; call editor_undo again .*only if it is still there/)
       expect(u.recovery, code).not.toMatch(/send the edit again only if it is not there/)
       const m = refusalOf(code, add).body.error
       expect(m.recovery, code).toContain("add_7")
-      expect(m.recovery, code).toContain("mediaAdds")
+      expect(m.recovery, code).toContain("media_adds")
       expect(m.recovery, code).toContain("requested")
       // A request pushed out of the newest 20 has its own way on.
       expect(m.recovery, code).toMatch(/no longer listed.*newest 20.*do not send it again/)
@@ -117,6 +141,75 @@ describe("the editor agent error catalogue", () => {
     expect(gone.body.error.message).toContain("b_4")
     expect(gone.body.error.recovery).not.toMatch(/editor_apply_edits/)
     expect(gone.body.error.recovery).toContain("recent_batches")
+  })
+
+  it("an edit or undo the editor refused as too late changed nothing and may be sent again, without looking first", () => {
+    const late = tabErrorOf({ code: "too_late", message: "The deadline (commitBy) passed", details: { revision: 7 } })
+    expect(late.status).toBe(409)
+    expect(late.body.error.code).toBe("too_late")
+    expect(late.body.error.message).toMatch(/^Nothing was changed/)
+    expect(late.body.error.message).toContain("revision 7")
+    expect(late.body.error.recovery).toMatch(/safe to send the same call again/)
+    expect(late.body.error.recovery).toContain("expect_revision")
+    expect(late.body.error.recovery).toContain("editor_undo")
+    // Unlike an unknown outcome, there is nothing to look for first.
+    expect(late.body.error.recovery).not.toMatch(/recent_batches|media_adds|First call/)
+    expect(late.body.error.details).toEqual({ revision: 7 })
+    expect(tabErrorOf({ code: "too_late" }).body.error.message).toMatch(/tab was busy\)\.$/)
+  })
+
+  it("a command the tab did not start (busy, or another project on screen) did nothing and may be sent again", () => {
+    const busy = tabErrorOf({ code: "tab_was_busy", message: "Busy with an earlier command." })
+    expect([busy.status, busy.body.error.code]).toEqual([409, "tab_was_busy"])
+    expect(busy.body.error.message).toMatch(/did not start this one\. Nothing was done\./)
+    expect(busy.body.error.recovery).toBe("It is safe to send the same call again.")
+    const elsewhere = tabErrorOf({ code: "project_not_open", message: "A saved version is showing." })
+    expect([elsewhere.status, elsewhere.body.error.code]).toEqual([409, "project_not_open"])
+    expect(elsewhere.body.error.message).toMatch(/saved version.*Nothing was done\./)
+    expect(elsewhere.body.error.recovery).toMatch(/ask the person to open the project/)
+    // Neither carries the command: nothing to look for.
+    expect(tabErrorOf({ code: "tab_was_busy" }, { kind: "apply", batchId: "b_1" }).body.error.details).toBeUndefined()
+  })
+
+  it("an editor the tab could not reach: a read is asked again, an edit is looked for first by the ids the server made", () => {
+    const read = tabErrorOf({ code: "editor_unreachable", message: "The editor tab could not be reached." }, { kind: "frames" })
+    expect([read.status, read.body.error.code]).toEqual([503, "editor_unreachable"])
+    expect(read.body.error.message).toBe("The editor in the tab could not be reached.")
+    expect(read.body.error.recovery).toMatch(/^Call again in a few seconds/)
+    const apply = tabErrorOf({ code: "editor_unreachable", details: { batchId: "b_tab" } }, { kind: "apply", batchId: "b_9", agent: "bot" })
+    expect(apply.body.error.message).toMatch(/the tab reports the edit was not made/)
+    expect(apply.body.error.recovery).toContain("b_9")
+    expect(apply.body.error.recovery).toContain("recent_batches")
+    expect(apply.body.error.details).toEqual({ batchId: "b_9", kind: "apply", agent: "bot" })
+    const undo = tabErrorOf({ code: "editor_unreachable" }, { kind: "undo", batchId: "b_4" })
+    expect(undo.body.error.recovery).toMatch(/is gone, the undo went through/)
+  })
+
+  it("frames a background tab could not draw changed nothing: the person brings the tab to the front", () => {
+    const hidden = tabErrorOf({ code: "tab_hidden", message: "In the background." }, { kind: "frames" })
+    expect([hidden.status, hidden.body.error.code]).toEqual([409, "tab_hidden"])
+    expect(hidden.body.error.message).toMatch(/background.*Nothing changed\./)
+    expect(hidden.body.error.recovery).toBe("Ask the person to bring the editor tab to the front, then call again.")
+    expect(hidden.body.error.details).toBeUndefined()
+  })
+
+  it("a batch the tab had already handed over is looked for first, by the batch id the server made", () => {
+    const again = tabErrorOf({ code: "batch_already_sent", message: "Already sent.", details: { batchId: "b_tab" } }, { kind: "apply", batchId: "b_7", agent: "bot" })
+    expect([again.status, again.body.error.code]).toEqual([409, "batch_already_sent"])
+    expect(again.body.error.message).toMatch(/batch b_7 once already.*may or may not have been made/)
+    expect(again.body.error.recovery).toContain("b_7")
+    expect(again.body.error.recovery).toContain("recent_batches")
+    expect(again.body.error.recovery).toMatch(/^First call editor_get_timeline/)
+    expect(again.body.error.details).toEqual({ batchId: "b_7", kind: "apply", agent: "bot" })
+  })
+
+  it("a batch the tab refused for coming without its revision was never sent: read the timeline and send it with one", () => {
+    const bare = tabErrorOf({ code: "revision_required", message: "No revision." }, { kind: "apply", batchId: "b_7", agent: "bot" })
+    expect([bare.status, bare.body.error.code]).toEqual([422, "revision_required"])
+    expect(bare.body.error.message).toMatch(/without the timeline revision.*Nothing was applied\./)
+    expect(bare.body.error.recovery).toBe("Call editor_get_timeline and send the batch again with expect_revision set to its revision.")
+    // Not look-first: nothing reached the editor.
+    expect(bare.body.error.recovery).not.toMatch(/^First call/)
   })
 
   it("an answer from the tab keeps its details; an unknown code becomes editor_error", () => {

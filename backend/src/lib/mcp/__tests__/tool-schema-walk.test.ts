@@ -34,6 +34,7 @@ import { framingSourceInputShape } from "../tools/verbs-use-case-framing.js"
 import { trendRunShape } from "../tools/trends.js"
 import { castSwapRolePreviewArgs, castSwapRolePrevizArgs, castSwapRolePrevizArgsBrief } from "../tools/cast-swap.js"
 import { videoOverlayBoxArgs } from "../tools/verbs-video-overlay.js"
+import { editorAgentArgs, editorSessionArgs } from "../tools/_editor-args.js"
 
 const TOOLS_DIR = join(__dirname, "..", "tools")
 const TOOL_FILES = readdirSync(TOOLS_DIR).filter(
@@ -151,6 +152,10 @@ const SCHEMA_FRAGMENTS: Record<string, readonly string[]> = {
   videoOverlayBoxArgs: Object.keys(videoOverlayBoxArgs),
   // generate_image / modify_image / image_to_image: the output format and a GIF's or an SVG's levers.
   imageFormatArgs: Object.keys(imageFormatArgs),
+  // The editor-session tools: the session every in-session tool names (session_id),
+  // and the history name the edit tools keep changes under (agent); both read by name.
+  editorSessionArgs: Object.keys(editorSessionArgs),
+  editorAgentArgs: Object.keys(editorAgentArgs),
 }
 
 /**

@@ -16,6 +16,14 @@ import { join, relative } from "node:path"
 
 const TOOLS_DIR = join(__dirname, "..", "tools")
 
+/**
+ * The editor-session tools take `project_id` as the EDITOR project an agent
+ * asks to open (not a workflow project): they forward it to the
+ * editor-session routes, which open only a project of the caller's, and read
+ * no table themselves. Held to that: such a file may not touch the database.
+ */
+const FORWARDS_PROJECT_ID = new Set(["editor-session.ts", "editor-edits.ts", "editor-call.ts"])
+
 function walk(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir)) {
     const full = join(dir, entry)
@@ -34,6 +42,7 @@ describe("MCP tools: project_id is a narrowing filter, user_id is the authorizat
     const offenders: string[] = []
     for (const file of walk(TOOLS_DIR)) {
       const source = readFileSync(file, "utf8")
+      if (FORWARDS_PROJECT_ID.has(relative(TOOLS_DIR, file))) continue
       let offset = 0
       for (const block of source.split(/\n\s*\n/)) {
         const start = offset
@@ -55,5 +64,14 @@ describe("MCP tools: project_id is a narrowing filter, user_id is the authorizat
       }
     }
     expect(offenders, "filter on user_id in the same block as every project_id read/compare").toEqual([])
+  })
+})
+
+describe("MCP editor-session tools: project_id is forwarded, never read", () => {
+  it("the files that forward an editor project id read no table", () => {
+    for (const name of FORWARDS_PROJECT_ID) {
+      const source = readFileSync(join(TOOLS_DIR, name), "utf8")
+      expect(source, name).not.toMatch(/\bsupabase\b|\.from\(|\.rpc\(/)
+    }
   })
 })

@@ -29,6 +29,8 @@ const DEFAULT_CAPTURE_SCOPES = [
   "pipelines:read",
   "pipelines:execute",
   "pipelines:approve",
+  "editor:read",
+  "editor:write",
 ] as const
 
 /**

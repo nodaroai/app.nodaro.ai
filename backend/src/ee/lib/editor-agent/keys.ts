@@ -13,8 +13,15 @@ import { appBaseUrl } from "../../../lib/deployment-urls.js"
 
 /** An unused link lives this long. */
 export const LINK_TTL_S = 3_600
-/** The tab counts as connected this long after its stream attached or its last heartbeat naming that stream. */
-export const LIVE_TTL_S = 30
+/**
+ * The tab counts as connected this long after its stream attached or its last
+ * heartbeat naming that stream. Chrome delays both timers and stream reads in a
+ * hidden tab: heartbeats a healthy tab hidden for 13 minutes sent came up to
+ * 35 s apart, so a shorter window read such a tab as away for seconds at a
+ * time. A tab whose stream closes is detached at once whatever this is; only a
+ * half-open or frozen tab is noticed this late.
+ */
+export const LIVE_TTL_S = 60
 /**
  * How often the server pings the tab's stream (`editor_ping`). The panel
  * answers a ping with a heartbeat from the stream's own read callback, which a
@@ -72,12 +79,28 @@ export type Grant = "read" | "edit"
  * The OAuth scopes an MCP connection needs for the editor: `editor:read` to
  * open a session and use it at all, `editor:write` to edit through it. Checked
  * against the MCP session's own scopes, which the internal hop carries
- * (`callerGrantOf`), on every call. The shared scope list declares them with
- * the editor tools; until then they are compared here as plain strings, and no
- * connection holds them.
+ * (`callerGrantOf`), on every call. The shared scope list (`OAUTH_SCOPES`)
+ * declares them, and the MCP editor tools (`lib/mcp/editor-session-limits.ts`)
+ * name the same strings: `__tests__/mcp-tool-limits.test.ts` holds the three
+ * equal, without core importing this file.
  */
 export const EDITOR_READ_SCOPE = "editor:read"
 export const EDITOR_WRITE_SCOPE = "editor:write"
+
+/** The editor address's `cut` value as an agent may give it; only a project id of the caller's opens one. */
+export const PROJECT_REF_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
+/** The agent an edit is kept under in the person's history (its lane). */
+export const AGENT_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/
+/** An edit's label, shown in the editor's history. */
+export const LABEL_MAX = 80
+/** The operations one batch may carry. */
+export const MAX_OPS = 200
+/** The files one media add may carry. */
+export const MAX_ADD_ITEMS = 10
+/** The widths a frame may be rendered at. */
+export const FRAME_WIDTHS = [320, 480, 640] as const
+/** How many frames commands an account may send a minute. */
+export const FRAMES_COMMANDS_PER_MINUTE = 10
 
 /** The kinds a read-only session may not send. */
 export const EDIT_KINDS: ReadonlySet<CommandKind> = new Set<CommandKind>(["apply", "undo", "add_media"])

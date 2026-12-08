@@ -17,8 +17,11 @@ vi.mock("react-router-dom", () => ({
   useSearchParams: () => [new URLSearchParams(window.location.search)],
 }))
 
+const SIGNED_IN = { id: "u1", email: "user@example.com" }
+let mockAuthUser: typeof SIGNED_IN | null = SIGNED_IN
+
 vi.mock("@/hooks/use-auth", () => ({
-  useAuth: () => ({ user: { id: "u1", email: "user@example.com" }, loading: false }),
+  useAuth: () => ({ user: mockAuthUser, loading: false }),
 }))
 
 vi.mock("@/lib/supabase", () => ({
@@ -45,6 +48,7 @@ const REDIRECT_URI = "http://localhost:3000/v1/nodaro-connect/callback"
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mockAuthUser = SIGNED_IN
   mockAppInfo.mockResolvedValue({ name: "Nodaro instance (localhost:3000)", kind: "user", redirectUriRegistered: true })
   window.history.replaceState({}, "", AUTHORIZE_PATH)
 })
@@ -180,5 +184,53 @@ describe("OAuth consent screen — the resource the client asks for reaches the 
     expect(await screen.findByText(/only from the clients it has set up/i)).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /allow/i })).toBeNull()
     expect(screen.queryByRole("button", { name: /cancel/i })).toBeNull()
+  })
+})
+
+/**
+ * The consent page is never answered inside another page's frame: a page that
+ * framed it could cover it and steer a click on Allow. The proxy's
+ * frame-ancestors 'none' guards only a load of this page; a framed page of ours
+ * that moves here inside the app (a sign-in's redirect) loads no new document,
+ * so the page checks for itself. `window.self` stands in for a frame: `top` is
+ * unforgeable in the DOM, `self` is replaceable.
+ */
+describe("OAuth consent screen — never inside another page", () => {
+  function framed(run: () => Promise<void>): () => Promise<void> {
+    return async () => {
+      const own = Object.getOwnPropertyDescriptor(window, "self")
+      Object.defineProperty(window, "self", { configurable: true, value: {} })
+      try {
+        await run()
+      } finally {
+        if (own) Object.defineProperty(window, "self", own)
+      }
+    }
+  }
+
+  it("offers no Allow and no Cancel inside a frame, only a link that opens this same request on its own", framed(async () => {
+    render(<OAuthAuthorizePage />)
+    const open = await screen.findByRole("link", { name: /open in a new window/i })
+    expect(open).toHaveAttribute("href", window.location.href)
+    expect(open).toHaveAttribute("target", "_blank")
+    expect(open.getAttribute("rel")).toMatch(/noopener/)
+    expect(screen.queryByRole("button", { name: /allow/i })).toBeNull()
+    expect(screen.queryByRole("button", { name: /cancel/i })).toBeNull()
+    expect(screen.queryByText(/user@example\.com/)).toBeNull()
+    expect(mockAppInfo).not.toHaveBeenCalled()
+    expect(mockAuthorize).not.toHaveBeenCalled()
+  }))
+
+  it("does not send a signed-out visitor to sign in inside the frame", framed(async () => {
+    mockAuthUser = null
+    render(<OAuthAuthorizePage />)
+    await screen.findByRole("link", { name: /open in a new window/i })
+    expect(mockNavigate).not.toHaveBeenCalled()
+  }))
+
+  it("a page of its own (a tab or a pop-up window) still shows Allow", async () => {
+    render(<OAuthAuthorizePage />)
+    expect(await screen.findByRole("button", { name: /allow/i })).toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: /open in a new window/i })).toBeNull()
   })
 })

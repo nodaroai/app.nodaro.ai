@@ -5,9 +5,11 @@
  *
  * The tests compare the two paths with stand-ins for the plugins. This boots
  * the real app (buildApp, which loads the plugins as the API does; it starts no
- * worker or cron) and, for every grant connected clients hold (the distinct
- * `scopes_granted` of the authorizations not revoked, plus the empty grant of a
- * browser or API token), builds the MCP server both ways and compares the
+ * worker or cron) and, for every set of scopes a connected client's token can
+ * hold (each authorization not revoked, read as the token the consent screen
+ * issued and as one the assertion exchange issued would read it, through the
+ * auth hook's own appTokenScopes; plus the empty grant of a browser or API
+ * token), builds the MCP server both ways and compares the
  * handshake (`initialize`), `tools/list`, `resources/list` and
  * `resources/templates/list`. It calls no tool and changes no data; a shared
  * build that fails is logged and reported as it is for a request. It works
@@ -91,6 +93,7 @@ async function main(): Promise<number> {
   const { mcpServerForRequest } = await import("../lib/mcp/tools-built-once.js")
   const { mcpLaneAddresses } = await import("../lib/mcp-lane-addresses.js")
   const { supabase } = await import("../lib/supabase.js")
+  const { appTokenScopes, ASSERTION_EXCHANGE_GRANT_TYPE, CONSENT_GRANT_TYPE } = await import("../lib/app-token-scopes.js")
 
   const app = await buildApp()
   await app.ready()
@@ -102,10 +105,12 @@ async function main(): Promise<number> {
     }
     const grants = new Map<string, { scopes: string[]; authorizations: number }>([["", { scopes: [], authorizations: 0 }]])
     for (const row of (data ?? []) as Array<{ scopes_granted: string[] | null }>) {
-      const scopes = [...new Set(row.scopes_granted ?? [])].sort()
-      const key = scopes.join(" ")
-      const entry = grants.get(key) ?? { scopes, authorizations: 0 }
-      grants.set(key, { ...entry, authorizations: entry.authorizations + 1 })
+      // A token's scopes as the auth hook makes them, for either kind of token.
+      const asTokens = new Set([CONSENT_GRANT_TYPE, ASSERTION_EXCHANGE_GRANT_TYPE].map((grantType) => [...new Set(appTokenScopes(row.scopes_granted, grantType))].sort().join(" ")))
+      for (const key of asTokens) {
+        const entry = grants.get(key) ?? { scopes: key === "" ? [] : key.split(" "), authorizations: 0 }
+        grants.set(key, { ...entry, authorizations: entry.authorizations + 1 })
+      }
     }
     const callers = [{ label: "a user", userId: NO_USER }]
     const admin = process.env.MCP_COMPARE_ADMIN_USER_ID?.trim()

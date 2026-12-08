@@ -3,7 +3,7 @@ import { z } from "zod"
 import { findAppByClientId, verifyClientSecret } from "./developer-apps.js"
 import { callerKeyHash } from "./oauth-register.js"
 import { mintAppAccessToken } from "../lib/oauth-tokens.js"
-import { ALL_SCOPES } from "../lib/scopes.js"
+import { SCOPES_WITHOUT_CONSENT, isConsentOnlyScope } from "../lib/scopes.js"
 import { mcpSignInRefusal, type McpClientFacts } from "../lib/mcp-listed-clients.js"
 import { redeemAssertion } from "../lib/sso-redeem.js"
 import { takeClientAllowance, takeNetworkAllowance } from "../lib/assertion-exchange-limits.js"
@@ -112,12 +112,21 @@ async function secretMatches(hash: string, secret: string): Promise<boolean> {
   }
 }
 
-/** The scopes asked for (RFC 6749 §3.3, space-separated), or every scope the client declared when none is asked; a description of the refusal otherwise. */
+/**
+ * The scopes asked for (RFC 6749 §3.3, space-separated), or every scope the
+ * client declared when none is asked; a description of the refusal otherwise.
+ * Never a consent-only scope (lib/scopes.ts): the exchange has no consent
+ * click, so one asked by name is refused like any scope the client may not
+ * request, and the default leaves them out whatever the client declares.
+ */
 function grantedScopes(asked: string | undefined, declared: readonly string[]): { ok: true; scopes: string[] } | { ok: false; description: string } {
-  const own = declared.filter((s) => (ALL_SCOPES as readonly string[]).includes(s))
+  const own = declared.filter((s) => (SCOPES_WITHOUT_CONSENT as readonly string[]).includes(s))
   const wanted = asked === undefined ? own : [...new Set(asked.split(" ").filter(Boolean))]
   if (asked !== undefined && wanted.length === 0) return { ok: false, description: "scope is empty: omit it for every scope this client may request." }
-  for (const s of wanted) if (!own.includes(s)) return { ok: false, description: `Scope ${s} is not one this client may request.` }
+  for (const s of wanted) {
+    if (isConsentOnlyScope(s)) return { ok: false, description: `Scope ${s} is granted only on the consent screen, never by an exchange.` }
+    if (!own.includes(s)) return { ok: false, description: `Scope ${s} is not one this client may request.` }
+  }
   return wanted.length > 0 ? { ok: true, scopes: wanted } : { ok: false, description: "This client declares no scope a token could carry." }
 }
 

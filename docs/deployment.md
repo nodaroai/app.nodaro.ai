@@ -840,6 +840,14 @@ CORS_ORIGIN=https://nodaro.example.com
 …and restart the stack so the frontend's Vite build picks up the new
 `PUBLIC_URL`.
 
+The OAuth consent page (`/oauth/authorize`, and `/oauth/authorize/*`) is the
+one page no other site may frame: Caddy serves it with
+`Content-Security-Policy: frame-ancestors 'none'` and
+`X-Frame-Options: DENY`, in any letter case and with a trailing slash. Every
+other page keeps its headers and can still be framed. If you serve the editor
+through a proxy of your own instead of this Caddyfile, send those two headers
+on that path too.
+
 ### Serving other apps on the same host
 
 The container's Caddy also reads every `*.caddy` file in
@@ -3577,7 +3585,9 @@ there).
 
 **The token.** An ordinary app token for that person and the application's
 client, with the scopes it asks for — never wider than the client's
-`scopesRequested` — recorded as obtained by the exchange (the person's
+`scopesRequested`, and never the editor scopes (`editor:read`,
+`editor:write`), which only the person's own consent grants
+([consent-only scopes](oauth-flow.md#consent-only-scopes)) — recorded as obtained by the exchange (the person's
 **Settings → Connected apps** shows the app as "Connected through your
 sign-in"). It lives `MCP_ASSERTION_EXCHANGE_TOKEN_TTL_SECONDS`: an hour by
 default, never the 90 days of a consent token; there is no refresh token, the

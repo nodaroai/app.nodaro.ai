@@ -1,8 +1,8 @@
 {
   "cloud/every-scope": {
-    "tools": 270,
-    "bytes": 586555,
-    "sha256": "62a80837ea51dc19b6e11863cd53c9cde2c3abea0321ed4dbc4e00f197d66161"
+    "tools": 278,
+    "bytes": 597663,
+    "sha256": "9c28d41b364dacfdfba7055815fbbd555825c4a770946beb16f17b49ba487edb"
   },
   "cloud/all": {
     "tools": 261,

@@ -78,6 +78,21 @@ describe("add_media", () => {
     expect(reply).toMatchObject({ ok: true, result: { placed: false, placementError: expect.stringMatching(/changed/i), items: [{ state: "added", mediaId: "m-a.png" }] } })
   })
 
+  it("a timeline read without its revision places nothing, since nothing could tell a change by the person in between, and says so", async () => {
+    const h = harness()
+    importsAll(h)
+    h.link.readTimeline.mockResolvedValue({ timeline: { fps: 30, media: [] }, recentBatches: [] })
+    const reply = await h.answer("add_media", { requestId: "add_1", items: [IMAGE], place: { atSeconds: 0 }, agent: "cutter" })
+    expect(h.link.applyOps).not.toHaveBeenCalled()
+    expect(h.stacks.agents()).toEqual([])
+    expect(reply).toMatchObject({
+      ok: true,
+      result: { placed: false, placementError: expect.stringMatching(/revision[\s\S]*nothing was placed[\s\S]*place them/i), items: [{ state: "added", mediaId: "m-a.png" }] },
+    })
+    const states = h.mediaPosts.flatMap((post) => post.items.map((item) => `${item.assetId}:${item.state}`))
+    expect(states).not.toContain("as1:placed")
+  })
+
   describe("with an editor that keeps the deadline (agent-deadline)", () => {
     const DEADLINE_CAPS = ["edit-ops", "timeline-read", "playback", "presence", "agent-session", "agent-deadline"]
 

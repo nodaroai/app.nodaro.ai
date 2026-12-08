@@ -202,15 +202,16 @@ export function sessionStoreContract(envOf: () => StoreEnv): void {
     await pairAs(store, created.token)
     await store.attachStream(created.sessionId, "stream-1")
     expect(await store.liveStream(created.sessionId)).toBe("stream-1")
-    expect(LIVE_TTL_S).toBe(30)
-    env.clock.now += 50_000
+    expect(LIVE_TTL_S).toBe(60)
+    // Past the live window: a heartbeat names the stream live again.
+    env.clock.now += (LIVE_TTL_S + 20) * 1_000
     expect(await store.heartbeat((await store.load(created.sessionId))!, PROJECT, "stream-1")).toEqual({ state: "connected" })
     expect(await store.liveStream(created.sessionId)).toBe("stream-1")
     const ttl = await env.ttl(store.keys.live(created.sessionId))
     expect(ttl).toBeGreaterThan(LIVE_TTL_S - 5)
     expect(ttl).toBeLessThanOrEqual(LIVE_TTL_S)
     expect((await store.load(created.sessionId))?.lastSeenAt).toBe(env.clock.now)
-    env.clock.now += 50_000
+    env.clock.now += (LIVE_TTL_S + 20) * 1_000
     expect((await store.load(created.sessionId))?.state).toBe("paired")
     expect(await store.heartbeat((await store.load(created.sessionId))!, ELSEWHERE, "stream-1")).toEqual({ ended: { reason: "project_changed", by: "person" } })
     expect(await store.liveStream(created.sessionId)).toBeNull()
@@ -339,6 +340,32 @@ export function sessionStoreContract(envOf: () => StoreEnv): void {
     expect(await store.checkPanel("not-a-session", ME, paired.panelSecret)).toEqual({ ok: false, code: "session_not_found" })
     await store.end(created.sessionId, "tab_closed", "person")
     expect(await store.checkPanel(created.sessionId, ME, paired.panelSecret)).toMatchObject({ ok: false, code: "session_ended" })
+  })
+
+  it("the panel's own end: the session's newest panel secret alone ends it, and anything else is one answer", async () => {
+    const env = envOf()
+    const store = env.makeStore()
+    const created = await opened(store)
+    // A session no tab has opened yet has no panel secret.
+    expect(await store.endByPanel(created.sessionId, "x".repeat(43), "disconnected_in_tab")).toBe("not_found")
+    const first = await pairAs(store, created.token)
+    if (!first.ok) throw new Error("unreachable")
+    for (const secret of [undefined, "", "y".repeat(43)]) expect(await store.endByPanel(created.sessionId, secret, "disconnected_in_tab")).toBe("not_found")
+    expect(await store.endByPanel("eas_" + "f".repeat(32), first.panelSecret, "disconnected_in_tab")).toBe("not_found")
+    expect(await store.endByPanel("not-a-session", first.panelSecret, "disconnected_in_tab")).toBe("not_found")
+    // A rejoin hands out a new secret: the old one no longer ends the session.
+    const back = await rejoinAs(store, created.sessionId, first.rejoinToken)
+    if (!back.ok) throw new Error("unreachable")
+    expect(await store.endByPanel(created.sessionId, first.panelSecret, "disconnected_in_tab")).toBe("not_found")
+    expect((await store.load(created.sessionId))?.state).toBe("paired")
+
+    expect(await store.endByPanel(created.sessionId, back.panelSecret, "disconnected_in_tab")).toBe("ended")
+    expect(await store.load(created.sessionId)).toMatchObject({ state: "ended", endedReason: "disconnected_in_tab", endedBy: "person" })
+    // Again with its secret: ended before, the first reason kept. Without it: not found, as before.
+    expect(await store.endByPanel(created.sessionId, back.panelSecret, "project_changed")).toBe("already_ended")
+    expect(await store.endByPanel(created.sessionId, "y".repeat(43), "project_changed")).toBe("not_found")
+    expect(await store.endByPanel(created.sessionId, first.panelSecret, "project_changed")).toBe("not_found")
+    expect((await store.load(created.sessionId))?.endedReason).toBe("disconnected_in_tab")
   })
 
   it("media states are kept per request the server made, at most 20 requests", async () => {

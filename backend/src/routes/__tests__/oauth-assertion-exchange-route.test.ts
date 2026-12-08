@@ -26,13 +26,14 @@ const state = vi.hoisted(() => ({
   mint: null as unknown,
   provider: { id: "chat", kind: "assertion", exchangeAudience: "nodaro-mcp-exchange" } as unknown,
   calls: { secret: 0, client: 0, redeem: 0, mint: [] as unknown[] },
+  declared: ["jobs:read", "assets:read"] as string[],
 }))
 
 vi.mock("../../lib/supabase.js", () => ({ supabase: {} }))
 vi.mock("../developer-apps.js", () => ({
   findAppByClientId: async (id: string) =>
     id === `app_${"5".repeat(32)}`
-      ? { id: "dapp-1", client_id: id, client_secret_hash: "bcrypt-hash-placeholder", scopes_requested: ["jobs:read", "assets:read"], status: "active", kind: "user", redirect_uris: [] }
+      ? { id: "dapp-1", client_id: id, client_secret_hash: "bcrypt-hash-placeholder", scopes_requested: state.declared, status: "active", kind: "user", redirect_uris: [] }
       : null,
   verifyClientSecret: async (_hash: string, secret: string) => {
     state.calls.secret += 1
@@ -88,6 +89,7 @@ beforeEach(async () => {
   Object.assign(state, { redeem: { ok: true, userId: "user-1", email: "a@example.com", action: "linked" }, redeemThrows: false, network: { ok: true }, client: { ok: true }, limitsThrow: false })
   state.mint = { ok: true, accessToken: TOKEN, tokenType: "Bearer", scope: "jobs:read assets:read", expiresIn: 3600 }
   state.calls = { secret: 0, client: 0, redeem: 0, mint: [] }
+  state.declared = ["jobs:read", "assets:read"]
   lines = []
   const stream = new Writable({
     write(chunk, _enc, done) {
@@ -170,6 +172,27 @@ describe("the order of the checks", () => {
     expect((await exchange({ scope: "workflows:write" })).json()).toMatchObject({ error: "invalid_scope" })
     expect((await exchange({ resource: "https://elsewhere.example/mcp" })).json()).toMatchObject({ error: "invalid_target" })
     expect(state.calls.redeem).toBe(0)
+  })
+
+  it("never grants a consent-only scope: a request naming one is refused, and the default leaves them out whatever the client declares", async () => {
+    state.declared = ["jobs:read", "editor:read", "editor:write"]
+    for (const scope of ["editor:read", "jobs:read editor:write"]) {
+      const refused = await exchange({ scope })
+      expect(refused.statusCode, scope).toBe(400)
+      expect(refused.json(), scope).toMatchObject({ error: "invalid_scope", error_description: expect.stringMatching(/consent screen/) })
+    }
+    expect(state.calls.redeem).toBe(0)
+    expect(state.calls.mint).toHaveLength(0)
+
+    const res = await exchange()
+    expect(res.statusCode).toBe(200)
+    expect(state.calls.mint).toEqual([{ appId: "dapp-1", userId: "user-1", scopes: ["jobs:read"], assertionExchange: { ttlSeconds: 3600 } }])
+
+    state.declared = ["editor:read", "editor:write"]
+    const none = await exchange()
+    expect(none.statusCode).toBe(400)
+    expect(none.json()).toEqual({ error: "invalid_scope", error_description: "This client declares no scope a token could carry." })
+    expect(state.calls.mint).toHaveLength(1)
   })
 
   it("the token is minted for the redeemed person, with the client's scopes and the configured lifetime", async () => {
