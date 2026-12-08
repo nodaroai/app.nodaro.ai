@@ -1,0 +1,207 @@
+// @test-units-by-name names no node type: it asks the route service about routable video models by id
+import { beforeEach, describe, expect, it, vi } from "vitest"
+
+const h = vi.hoisted(() => ({
+  service: undefined as Record<string, unknown> | undefined,
+  credits: true,
+  jobId: undefined as string | undefined,
+  rows: new Map<string, { job_type: string; parent_job_id: string | null }>(),
+  mode: "enforce" as "off" | "report" | "enforce",
+  charge: null as { priceId: string; chargedCredits: number } | null,
+}))
+
+vi.mock("../config.js", async (orig) => {
+  const real = await orig<typeof import("../config.js")>()
+  return {
+    ...real,
+    hasCredits: () => h.credits,
+    config: new Proxy(real.config, { get: (t, k) => (k === "DEFAULT_SEND_COST_CHECK" ? h.mode : (t as Record<string | symbol, unknown>)[k]) }),
+  }
+})
+vi.mock("../../ee/billing/default-send-charge.js", () => ({ defaultSendChargedCredits: async () => h.charge }))
+vi.mock("../private-plugins/services-registry.js", () => ({ getPluginServices: () => ({ alternateRoutes: h.service }) }))
+vi.mock("../job-cancellation.js", async (orig) => ({ ...(await orig<typeof import("../job-cancellation.js")>()), getJobId: () => h.jobId }))
+vi.mock("../supabase.js", () => ({
+  supabase: {
+    from: () => ({
+      select: () => ({
+        eq: (_col: string, id: string) => ({ maybeSingle: async () => ({ data: h.rows.get(id) ?? null, error: null }) }),
+      }),
+    }),
+  },
+}))
+
+import { BELOW_COST_LOG_TAG, DEFAULT_RUN_CLOSED_MESSAGE, assertDefaultRunAllowed, defaultRunVerdict, defaultSendCover } from "../default-run-gate.js"
+import { envSchema } from "../config.js"
+import { isDeterministicJobError } from "../deterministic-job-error.js"
+
+const BODY = { prompt: "a cat walks", resolution: "720P", duration: 5, aspect_ratio: "16:9", first_frame_url: "https://cdn.example/f.png" }
+const JOB = "11111111-1111-4111-8111-111111111111"
+const PARENT = "22222222-2222-4222-8222-222222222222"
+
+beforeEach(() => {
+  h.service = undefined
+  h.credits = true
+  h.jobId = undefined
+  h.rows.clear()
+  h.mode = "enforce"
+  h.charge = null
+})
+
+describe("the default send's cost check, whatever the routing says", () => {
+  // Wan 3.0, 5 s at 720p: the default provider bills 0.40 USD for it (default-send-cost.ts).
+  const send = { provider: "wan-3", body: { prompt: "p", resolution: "720P", duration: 5 }, reconcileOpts: { routeJob: { jobId: JOB, jobType: "text-to-video" as const } } }
+
+  it("charged at or above the cost (220 credits = 0.44 USD for 0.40): the send goes on", async () => {
+    h.charge = { priceId: "wan-3:5s:720p", chargedCredits: 220 }
+    await expect(assertDefaultRunAllowed(send)).resolves.toBeUndefined()
+    expect(await defaultSendCover(send)).toMatchObject({ covered: true, chargedCredits: 220 })
+    h.charge = { priceId: "wan-3:5s:720p", chargedCredits: 200 } // 0.40 USD: equal is covered
+    await expect(assertDefaultRunAllowed(send)).resolves.toBeUndefined()
+  })
+
+  it("charged below it (189 credits = 0.378 USD for 0.40): stopped with a final refusal", async () => {
+    h.charge = { priceId: "wan-3:5s:720p", chargedCredits: 189 }
+    const err = await assertDefaultRunAllowed(send).catch((e: unknown) => e)
+    expect((err as Error).message).toBe(DEFAULT_RUN_CLOSED_MESSAGE)
+    expect(isDeterministicJobError(err)).toBe(true)
+  })
+
+  it("even with no route service at all", async () => {
+    h.service = undefined
+    h.charge = { priceId: "wan-3:5s:720p", chargedCredits: 189 }
+    await expect(assertDefaultRunAllowed(send)).rejects.toThrow(DEFAULT_RUN_CLOSED_MESSAGE)
+  })
+
+  it("report only logs it, on one searchable line with the model, the price id, the charge and the cost; off skips it", async () => {
+    h.charge = { priceId: "wan-3:5s:720p", chargedCredits: 189 }
+    h.mode = "report"
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    await expect(assertDefaultRunAllowed(send)).resolves.toBeUndefined()
+    expect(warn).toHaveBeenCalledWith(`${BELOW_COST_LOG_TAG} action=would-stop model=wan-3 priceId=wan-3:5s:720p chargedCredits=189 paidUsd=0.3780 costUsd=0.4000`)
+    warn.mockRestore()
+    h.mode = "off"
+    await expect(assertDefaultRunAllowed(send)).resolves.toBeUndefined()
+  })
+
+  it("Wan 3.0 with reference clips of known length: the output's seconds plus theirs, against the same row", async () => {
+    // 5 s + 10 s of reference at 720p bills 15 s = 1.20 USD; the 5 s row's 220 credits pay 0.44.
+    h.charge = { priceId: "wan-3:5s:720p", chargedCredits: 220 }
+    const refs = { ...send, body: { ...send.body, reference_video_urls: ["https://cdn.example/r.mp4"] }, facts: { referenceVideoSec: [10] } }
+    expect(await defaultSendCover(refs)).toMatchObject({ covered: false, costUsd: expect.closeTo(1.2, 10) })
+    await expect(assertDefaultRunAllowed(refs)).rejects.toThrow(DEFAULT_RUN_CLOSED_MESSAGE)
+  })
+
+  it("not made when the charge or the cost cannot be told (reference clips of unknown length), or with no credits", async () => {
+    h.charge = null
+    await expect(assertDefaultRunAllowed(send)).resolves.toBeUndefined()
+    h.charge = { priceId: "wan-3:5s:720p", chargedCredits: 1 }
+    await expect(assertDefaultRunAllowed({ ...send, body: { ...send.body, reference_video_urls: ["https://cdn.example/r.mp4"] } })).resolves.toBeUndefined()
+    h.credits = false
+    await expect(assertDefaultRunAllowed(send)).resolves.toBeUndefined()
+  })
+
+  it("the deployment's default is to report, not to stop", () => {
+    expect(envSchema.shape.DEFAULT_SEND_COST_CHECK.parse(undefined)).toBe("report")
+  })
+})
+
+describe("the default provider's send of a routable model asks the route service first", () => {
+  it("a model no route may take: nothing is asked", async () => {
+    const ask = vi.fn(() => false)
+    h.service = { defaultRunAllowed: ask }
+    await expect(assertDefaultRunAllowed({ provider: "veo-3", body: BODY, reconcileOpts: { routeJob: { jobId: JOB, jobType: "image-to-video" } } })).resolves.toBeUndefined()
+    expect(ask).not.toHaveBeenCalled()
+  })
+
+  it("no route service, or one that does not answer this: the send goes on, as before", async () => {
+    await expect(assertDefaultRunAllowed({ provider: "wan-3", body: BODY, reconcileOpts: { routeJob: { jobId: JOB, jobType: "image-to-video" } } })).resolves.toBeUndefined()
+    h.service = {}
+    await expect(assertDefaultRunAllowed({ provider: "wan-3", body: BODY, reconcileOpts: { routeJob: { jobId: JOB, jobType: "image-to-video" } } })).resolves.toBeUndefined()
+  })
+
+  it("an install without credits asks nothing", async () => {
+    h.credits = false
+    const ask = vi.fn(() => false)
+    h.service = { defaultRunAllowed: ask }
+    await expect(assertDefaultRunAllowed({ provider: "wan-3", body: BODY, reconcileOpts: { routeJob: { jobId: JOB, jobType: "image-to-video" } } })).resolves.toBeUndefined()
+    expect(ask).not.toHaveBeenCalled()
+  })
+
+  it("a job's send: asked with its model, its service and the request built from the prepared body", async () => {
+    h.rows.set(JOB, { job_type: "image-to-video", parent_job_id: null })
+    const ask = vi.fn(() => true)
+    h.service = { defaultRunAllowed: ask }
+    await assertDefaultRunAllowed({ provider: "wan-3", body: BODY, reconcileOpts: { routeJob: { jobId: JOB, jobType: "image-to-video" } } })
+    expect(ask).toHaveBeenCalledWith({
+      model: "wan-3",
+      service: "image-to-video",
+      request: expect.objectContaining({ jobId: JOB, jobType: "image-to-video", model: "wan-3", service: "image-to-video", resolution: "720P", durationSec: 5, firstFrameUrl: "https://cdn.example/f.png" }),
+    })
+  })
+
+  it("a child job's service is its parent's type", async () => {
+    h.rows.set(JOB, { job_type: "image-to-video", parent_job_id: PARENT })
+    h.rows.set(PARENT, { job_type: "cast-swap", parent_job_id: null })
+    const ask = vi.fn(() => true)
+    h.service = { defaultRunAllowed: ask }
+    await assertDefaultRunAllowed({ provider: "seedance-2-5", body: BODY, reconcileOpts: { routeJob: { jobId: JOB, jobType: "image-to-video" } } })
+    expect(ask).toHaveBeenCalledWith(expect.objectContaining({ service: "cast-swap", request: expect.objectContaining({ parent: { jobId: PARENT, jobType: "cast-swap" } }) }))
+  })
+
+  it("a plugin's segment (no row of its own): the service is the job it runs inside", async () => {
+    h.jobId = PARENT
+    h.rows.set(PARENT, { job_type: "generate-video-pro", parent_job_id: null })
+    const ask = vi.fn(() => true)
+    h.service = { defaultRunAllowed: ask }
+    await assertDefaultRunAllowed({ provider: "seedance-2-5", body: BODY, reconcileOpts: { routeRowless: true } })
+    expect(ask).toHaveBeenCalledWith(expect.objectContaining({ model: "seedance-2-5", service: "generate-video-pro", request: expect.objectContaining({ jobId: PARENT, service: "generate-video-pro" }) }))
+  })
+
+  it("a body a route request cannot carry is asked with no request", async () => {
+    h.rows.set(JOB, { job_type: "text-to-video", parent_job_id: null })
+    const ask = vi.fn(() => true)
+    h.service = { defaultRunAllowed: ask }
+    await assertDefaultRunAllowed({ provider: "wan-3", body: { ...BODY, some_new_lever: true }, reconcileOpts: { routeJob: { jobId: JOB, jobType: "text-to-video" } } })
+    expect(ask).toHaveBeenCalledWith({ model: "wan-3", service: "text-to-video", request: null })
+  })
+
+  it("false: the send is stopped with a final refusal that returns the hold", async () => {
+    h.rows.set(JOB, { job_type: "image-to-video", parent_job_id: null })
+    h.service = { defaultRunAllowed: () => false }
+    const err = await assertDefaultRunAllowed({ provider: "wan-3", body: BODY, reconcileOpts: { routeJob: { jobId: JOB, jobType: "image-to-video" } } }).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(Error)
+    expect((err as Error).message).toBe(DEFAULT_RUN_CLOSED_MESSAGE)
+    expect(isDeterministicJobError(err)).toBe(true)
+  })
+
+  it("true: the send goes on", async () => {
+    h.rows.set(JOB, { job_type: "image-to-video", parent_job_id: null })
+    h.service = { defaultRunAllowed: () => true }
+    await expect(assertDefaultRunAllowed({ provider: "wan-3", body: BODY, reconcileOpts: { routeJob: { jobId: JOB, jobType: "image-to-video" } } })).resolves.toBeUndefined()
+  })
+
+  it("nothing known (null, anything else, a throw): the send is stopped too, as a retryable failure with the same sentence", async () => {
+    h.rows.set(JOB, { job_type: "image-to-video", parent_job_id: null })
+    for (const answer of [() => null, () => "no", () => undefined, () => { throw new Error("boom") }]) {
+      h.service = { defaultRunAllowed: answer }
+      const err = await assertDefaultRunAllowed({ provider: "wan-3", body: BODY, reconcileOpts: { routeJob: { jobId: JOB, jobType: "image-to-video" } } }).catch((e: unknown) => e)
+      expect(err).toBeInstanceOf(Error)
+      expect((err as Error).message).toBe(DEFAULT_RUN_CLOSED_MESSAGE)
+      expect(isDeterministicJobError(err)).toBe(false)
+    }
+  })
+
+  it("the verdicts", async () => {
+    h.rows.set(JOB, { job_type: "image-to-video", parent_job_id: null })
+    const send = { provider: "wan-3", body: BODY, reconcileOpts: { routeJob: { jobId: JOB, jobType: "image-to-video" as const } } }
+    h.service = { defaultRunAllowed: () => true }
+    await expect(defaultRunVerdict(send)).resolves.toBe("allowed")
+    h.service = { defaultRunAllowed: () => false }
+    await expect(defaultRunVerdict(send)).resolves.toBe("closed")
+    h.service = { defaultRunAllowed: () => null }
+    await expect(defaultRunVerdict(send)).resolves.toBe("unknown")
+    h.service = undefined
+    await expect(defaultRunVerdict(send)).resolves.toBe("allowed")
+  })
+})

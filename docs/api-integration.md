@@ -2331,6 +2331,17 @@ job payload that carries `error_message`: `GET /v1/jobs`, `GET /v1/jobs/:id`,
 `GET /v1/jobs/:id/status`, `GET /v1/jobs/status`, and
 `POST /v1/jobs/batch-status`.
 
+(Cloud edition only.) A video job can also fail after it was accepted, before
+anything was generated, with the message *This model can't run right now. Your
+credits have been returned. Try again later, or try another model.* The model
+had no way to run this request at that moment. Nothing was generated or
+charged, and the hold is returned in full. A segment of a multi-segment run
+(Generate Video Pro) can fail the same way, and is not generated or charged
+either. Re-run it later, or pick another model. A deployment can also have the
+same happen when the only way left to run the request would cost more than the
+price it was charged at (`DEFAULT_SEND_COST_CHECK` in
+[deployment](./deployment.md)).
+
 #### The provider's own words (`error_detail`)
 
 For a failed ffmpeg render, `error_detail` can include the exit code or signal

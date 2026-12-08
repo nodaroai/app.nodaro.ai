@@ -53,6 +53,8 @@ const queue = vi.hoisted(() => ({ live: [] as Array<{ data: { jobId: string } }>
 vi.mock("../../queue.js", () => ({ videoQueue: { getJob: async () => null, getJobs: async () => queue.live } }))
 vi.mock("../../concurrency-lanes/columns.js", () => ({ readBullEntry: async () => null }))
 vi.mock("../../video-route-ledger.js", async (orig) => ({ ...(await orig<typeof import("../../video-route-ledger.js")>()), recordRouteTask: async (...a: unknown[]) => { queue.tasks.push(a); return true } }))
+const credits = vi.hoisted(() => ({ on: false }))
+vi.mock("../../config.js", async (orig) => ({ ...(await orig<typeof import("../../config.js")>()), hasCredits: () => credits.on }))
 vi.mock("../../../providers/kie/client.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../providers/kie/client.js")>()),
   createKieTask: mocks.createKieTask,
@@ -141,6 +143,64 @@ describe("a Kling 4.0 resend at 4K or in HDR keeps the long kind", () => {
     service(async () => ({ state: "failed", message: "refused" }))
     await reconcileAlternateRouteJob(rowArg())
     expect(job()).toMatchObject({ provider_kind: kind, provider_task_id: "default-1" })
+  })
+})
+
+describe("a resend the saved routing keeps off the default provider is never sent", () => {
+  afterEach(() => {
+    credits.on = false
+  })
+
+  const KLING = { taskModel: "kling-4.0/reference-to-video", modelKey: "kling-4", body: { prompt: "p", resolution: "720p" } }
+  const routed = (allowed: () => unknown) => {
+    credits.on = true
+    job().input_data = { provider: "kling-4", [ALTERNATE_ROUTE_KEY]: { state: "running", at: Date.now() - 40 * 60_000, routeId: "route-1", taskRef: "task-9", fallback: KLING } }
+    const s = { accepts: vi.fn(() => ({ routeId: "route-1" })), start: vi.fn(), poll: vi.fn(async () => ({ state: "failed", message: "refused" })), defaultRunAllowed: vi.fn(allowed) }
+    setPluginServices({ alternateRoutes: s as unknown as PluginAlternateRoutesService })
+    return s
+  }
+
+  const answers: Array<[string, () => boolean | null]> = [["false", () => false], ["not known", () => null]]
+  it.each(answers)("%s: asked only after the claim; failed and refunded only while the row holds that claim; nothing sent", async (_label, allowed) => {
+    const s = routed(allowed)
+    let heldWhenAsked: unknown
+    s.defaultRunAllowed.mockImplementation(() => {
+      heldWhenAsked = job().provider_task_id
+      return allowed()
+    })
+    await reconcileAlternateRouteJob(rowArg())
+    expect(s.defaultRunAllowed).toHaveBeenCalledWith(expect.objectContaining({ model: "kling-4" }))
+    expect(String(heldWhenAsked)).toMatch(/^alt:resending:/)
+    expect(mocks.createKieTask).not.toHaveBeenCalled()
+    expect(mocks.markJobFailed).toHaveBeenCalledWith("j-1", expect.objectContaining({ reconcile_last_error: "alternate_route_default_closed", whileTaskIdIs: heldWhenAsked }))
+    expect(mocks.refund).toHaveBeenCalledWith("j-1")
+  })
+
+  it("a process that reaches the row while another holds the resend's claim asks nothing and fails nothing (the holder may have sent it)", async () => {
+    const s = routed(() => null)
+    job().provider_task_id = "alt:resending:held-by-another"
+    job().input_data = { ...(job().input_data as Record<string, unknown>), [ALTERNATE_ROUTE_KEY]: { ...record(), state: "resubmitting", at: Date.now() } }
+    await reconcileAlternateRouteJob({ ...rowArg(), provider_task_id: "alt:resending:held-by-another" })
+    expect(s.defaultRunAllowed).not.toHaveBeenCalled()
+    expect(mocks.markJobFailed).not.toHaveBeenCalled()
+    expect(mocks.refund).not.toHaveBeenCalled()
+    expect(mocks.createKieTask).not.toHaveBeenCalled()
+  })
+
+  it("another environment's run is left to that environment's recovery: nothing asked, sent or failed", async () => {
+    const s = routed(() => true)
+    job().input_data = { ...(job().input_data as Record<string, unknown>), [ALTERNATE_ROUTE_KEY]: { ...record(), env: "some-other-environment" } }
+    await reconcileAlternateRouteJob(rowArg())
+    expect(s.defaultRunAllowed).not.toHaveBeenCalled()
+    expect(mocks.createKieTask).not.toHaveBeenCalled()
+    expect(mocks.markJobFailed).not.toHaveBeenCalled()
+  })
+
+  it("allowed: the default request is sent, as before", async () => {
+    routed(() => true)
+    await reconcileAlternateRouteJob(rowArg())
+    expect(mocks.createKieTask).toHaveBeenCalledTimes(1)
+    expect(mocks.markJobFailed).not.toHaveBeenCalled()
   })
 })
 

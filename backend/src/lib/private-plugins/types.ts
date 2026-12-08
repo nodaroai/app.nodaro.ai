@@ -7610,6 +7610,20 @@ export interface PluginAlternateRoutesService {
    */
   routeChoices?(model: string): PluginRouteChoices | null
   /**
+   * ADDITIVE-OPTIONAL (no CONTRACT_VERSION bump). Asked at the default
+   * provider's send of a routable video model, after the route did not take
+   * the request (no decision, a decision that stepped aside, a plugin's
+   * segment sent without a routed hold, a recovery's resend): may the default
+   * provider run it? `true` sends it. `false` stops the send before anything
+   * is created upstream; the job (or the plugin's segment) fails with "try
+   * again later" and its hold is returned (lib/default-run-gate.ts). `null`,
+   * any other answer or a throw (nothing known) stops it too, as a retryable
+   * failure: the last attempt fails the job with its hold returned. Absence
+   * (an older plugin, no router) sends it, as before. Pure and synchronous;
+   * asked for routable video models only.
+   */
+  defaultRunAllowed?(ask: PluginDefaultRunAsk): boolean | null
+  /**
    * ADDITIVE-OPTIONAL. A reference figure for one price id, in base credits
    * (the unit of a price-list row, before markup), that the admin price sheet
    * shows beside the row's price (`GET /v1/admin/model-pricing/sheet`,
@@ -7719,6 +7733,16 @@ export interface PluginAlternateRoutesService {
 
 /** A setting `PluginAlternateRoutesService.routeChoices` may name. */
 export type PluginRouteChoiceSetting = "mode" | "input" | "resolution" | "duration" | "aspectRatio" | "sound" | "referenceTaskType"
+
+/** What `PluginAlternateRoutesService.defaultRunAllowed` is asked with. */
+export interface PluginDefaultRunAsk {
+  /** The catalog model id of the send. */
+  readonly model: string
+  /** The service the run belongs to (the parent job's type for a plugin's segment or child job, else the lane); absent when the host cannot tell. */
+  readonly service?: string
+  /** The request as the host would offer it to a route, built from the prepared body; null when the body has a setting a route request cannot carry. */
+  readonly request: PluginAlternateRouteRequest | null
+}
 
 /** What `PluginAlternateRoutesService.routeChoices` answers for one model. */
 export interface PluginRouteChoices {

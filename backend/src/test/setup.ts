@@ -46,6 +46,10 @@ process.env.STRIPE_SECRET_KEY = ""
 // sets the key on `config`.
 process.env.ANTHROPIC_API_KEY = ""
 process.env.KIE_API_KEY = ""
+// The default send's cost check (lib/default-run-gate.ts) reads the price store
+// before every default video send; the tests that drive a runner have none, so
+// it is off here. Its own tests turn it on (lib/__tests__/default-run-gate.test.ts).
+process.env.DEFAULT_SEND_COST_CHECK = "off"
 // EDITION=cloud above means hasCredits() is true by default in every test
 // file, so any test that calls the real buildApp() (or imports
 // video-worker.ts) exercises the real loadPrivatePlugins() path

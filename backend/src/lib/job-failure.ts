@@ -68,6 +68,8 @@ export interface MarkJobFailedInput {
   /** Statuses this failure may flip FROM. Defaults to FAILABLE_STATUSES.
    *  `["pending_review"]` is the review reject path and nothing else. */
   readonly from?: readonly string[]
+  /** Flip only while the row still holds this `provider_task_id` (a claim the caller made). Absent: any. */
+  readonly whileTaskIdIs?: string
 }
 
 /**
@@ -92,23 +94,25 @@ export type JobFailureOutcome = "flipped" | "missed" | "error"
  */
 export async function markJobFailedDetailed(jobId: string, input: MarkJobFailedInput): Promise<JobFailureOutcome> {
   const extra = await extraWithPairedDisplayCost(input.extra)
-  const { data, error } = await withServerOutput("id, user_id", (cols) => supabase
-    .from("jobs")
-    .update({
-      status: "failed",
-      error_message: input.error_message.slice(0, 500),
-      ...(input.error_detail !== undefined ? { error_detail: input.error_detail } : {}),
-      ...(input.error_hint ? { error_hint: input.error_hint } : {}),
-      ...(input.reconcile_attempts !== undefined ? { reconcile_attempts: input.reconcile_attempts } : {}),
-      ...(input.reconcile_last_error ? { reconcile_last_error: input.reconcile_last_error } : {}),
-      completed_at: new Date().toISOString(),
-      ...extra,
-    })
-    .eq("id", jobId)
-    .in("status", [...(input.from ?? FAILABLE_STATUSES)])
+  const { data, error } = await withServerOutput("id, user_id", (cols) => {
+    const flip = supabase
+      .from("jobs")
+      .update({
+        status: "failed",
+        error_message: input.error_message.slice(0, 500),
+        ...(input.error_detail !== undefined ? { error_detail: input.error_detail } : {}),
+        ...(input.error_hint ? { error_hint: input.error_hint } : {}),
+        ...(input.reconcile_attempts !== undefined ? { reconcile_attempts: input.reconcile_attempts } : {}),
+        ...(input.reconcile_last_error ? { reconcile_last_error: input.reconcile_last_error } : {}),
+        completed_at: new Date().toISOString(),
+        ...extra,
+      })
+      .eq("id", jobId)
+      .in("status", [...(input.from ?? FAILABLE_STATUSES)])
     // user_id + server_output (695): what a video store kept beside its
     // playable copy, discarded below.
-    .select(cols))
+    return (input.whileTaskIdIs !== undefined ? flip.eq("provider_task_id", input.whileTaskIdIs) : flip).select(cols)
+  })
 
   if (error) {
     console.error(`[job-failure] failed to mark job ${jobId} failed:`, error.message)
