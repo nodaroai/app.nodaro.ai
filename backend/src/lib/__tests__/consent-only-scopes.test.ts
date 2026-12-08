@@ -115,6 +115,8 @@ const REVIEWED_MIGRATIONS: Readonly<Record<string, string>> = {
     "Lets a consent's token say so (grant_type 'authorization_code', beside the exchange's value and NULL) under a new constraint name, and marks every token written with no grant type that way: each was a consent's. Writes no grant, no scope and no exchanged token, and defines no function.",
   "914_developer_app_authorizations_read_only_for_people.sql":
     "Takes every write of the grant table from the person's own database session (093 let it write its rows): it reads them only, the app's owner still reads who authorized their app, the service role is unchanged. Writes no row and defines no function.",
+  "926_rls_one_policy_per_role_and_action.sql":
+    "Rewrites the grant and token tables' row-security policies as one per role and action, each asking auth.uid() / auth.role() once per statement; every role reads and writes exactly the rows it did (people still write neither table, the service role is unchanged). Writes no row and defines no function.",
 }
 
 /** The files that name a grant's scopes (`scopes_granted`), and what each does with them. */
