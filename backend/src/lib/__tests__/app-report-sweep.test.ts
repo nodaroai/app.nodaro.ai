@@ -256,6 +256,27 @@ describe("sweepFailedExecutions", () => {
     expect(reportsChain.insert).not.toHaveBeenCalled()
   })
 
+  it("never reads node_states in the scan: only for the executions it files a report for", async () => {
+    const execChain = chain({ data: [FAILED_EXECUTION] })
+    dispatch(execChain, chain({ data: [] }), chain({ data: [] }))
+
+    await sweepFailedExecutions()
+    const selects = execChain.select.mock.calls.map((c: unknown[]) => c[0] as string)
+    expect(selects[0]).not.toContain("node_states")
+    // The states read names exactly the execution being reported (the reads after it are the erased-source re-read).
+    expect(selects[1]).toBe("id, node_states")
+    expect(execChain.in).toHaveBeenCalledWith("id", ["exec-1"])
+  })
+
+  it("reads no node_states at all when nothing is to be reported", async () => {
+    const execChain = chain({ data: [FAILED_EXECUTION] })
+    dispatch(execChain, chain({ data: [] }), chain({ data: [{ execution_id: "exec-1" }] }))
+
+    await sweepFailedExecutions()
+    expect(execChain.select).toHaveBeenCalledTimes(1)
+    expect(execChain.select.mock.calls[0][0]).not.toContain("node_states")
+  })
+
   it("returns zeros (and doesn't throw) when the scan fails", async () => {
     const execChain = chain({ data: null, error: { message: "boom" } })
     vi.mocked(supabase.from).mockImplementation(() => execChain as never)
