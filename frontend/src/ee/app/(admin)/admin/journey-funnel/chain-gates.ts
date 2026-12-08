@@ -22,11 +22,14 @@ export interface Gate {
   /** Counted over every day picked: only such a gate is set against another. */
   readonly whole: boolean
   /**
-   * Beside the path, not a step of it: no step is measured against it, and it
-   * has no "step before" of its own. The people who saw the sign-in window are
-   * the ones who can sign up; the accounts that signed in are mostly others.
+   * Beside the path, not a step of it: no step is measured against it. The
+   * people who saw the sign-in window either signed in to an account they
+   * had or signed up, so both are set against the window, never one against
+   * the other.
    */
   readonly aside?: boolean
+  /** A gate beside the path that still has a share of the step before it. */
+  readonly sharesStepBefore?: boolean
 }
 
 export const GATE_ORDER: readonly GateKey[] = [
@@ -50,8 +53,6 @@ const CHAIN_LABELS: Readonly<Record<AccountStepKey, string>> = {
   checkout_started: "Then opened checkout",
   paid: "Then paid",
 }
-
-const fmt = (n: number) => n.toLocaleString("en-US")
 
 /** The last UTC day of the month a day is in (YYYY-MM-DD). */
 function monthEnd(day: string): string {
@@ -87,8 +88,9 @@ function signedIn(site: SiteStepsView | null, days: SiteStepsDays): Pick<Gate, "
   if (!unique) return { count: null, note: "cannot be read right now", whole: false }
   if (unique.accountsFrom === null) return { count: null, note: "not recorded yet", whole: false }
   const whole = unique.accountsFrom <= days.fromDay
-  const before = `${fmt(unique.range.returning)} of them signed up before these days`
-  return { count: unique.range.accounts, note: whole ? before : `${before}; recorded since ${dayLabel(unique.accountsFrom)}`, whole }
+  // Only the accounts that existed before these days: the new ones are the row below, so the two rows add up.
+  const what = "accounts that signed up before these days and used a site signed in on them"
+  return { count: unique.range.returning, note: whole ? what : `${what}; recorded since ${dayLabel(unique.accountsFrom)}`, whole }
 }
 
 /** Every gate of the path for the days picked. `site` is null while the visitor counts cannot be read. */
@@ -113,7 +115,7 @@ export function gatesOf(site: SiteStepsView | null, chain: AccountChainView, day
       note: c ? markNote(c.signin_shown) : unread,
       whole: c?.signin_shown.coverage === "whole",
     },
-    { key: "signed_in", label: "Signed in", unit: "accounts", aside: true, ...signedIn(site, days) },
+    { key: "signed_in", label: "Signed in to an account they had", unit: "accounts", aside: true, sharesStepBefore: true, ...signedIn(site, days) },
   ]
   const accountGates = chain.steps.map((step): Gate => ({
     key: step.key,
@@ -144,8 +146,8 @@ const comparable = (g: Gate): g is Gate & { count: number } => g.whole && g.coun
 /**
  * Each gate with its share. In `step` mode a gate is set against the last step
  * of the path before it that is counted over every day picked; a gate beside
- * the path is skipped as a base and has no share of its own, so the new
- * accounts are set against the people who saw the sign-in window. In `pivot`
+ * the path is skipped as a base, so the accounts that came back and the new
+ * accounts are both set against the people who saw the sign-in window. In `pivot`
  * mode every gate from the pivot down is set against the pivot. A gate with no
  * number, or one not counted over every day, gets no share and is never a base.
  */
@@ -153,7 +155,7 @@ export function gateRows(gates: readonly Gate[], mode: PercentMode): GateRow[] {
   const pivotAt = mode.kind === "pivot" ? gates.findIndex((g) => g.key === mode.pivot) : -1
   return gates.reduce<{ rows: GateRow[]; before: (Gate & { count: number }) | null }>(
     ({ rows, before }, gate, i) => {
-      const base = mode.kind === "step" ? (gate.aside ? null : before) : pivotAt >= 0 && i >= pivotAt && comparable(gates[pivotAt]!) ? (gates[pivotAt] as Gate & { count: number }) : null
+      const base = mode.kind === "step" ? (gate.aside && !gate.sharesStepBefore ? null : before) : pivotAt >= 0 && i >= pivotAt && comparable(gates[pivotAt]!) ? (gates[pivotAt] as Gate & { count: number }) : null
       const share = base && base.count > 0 && comparable(gate) ? gate.count / base.count : null
       const row: GateRow = { gate, share, of: share === null ? null : base, approximate: share !== null && base !== null && base.unit !== gate.unit }
       return { rows: [...rows, row], before: !gate.aside && comparable(gate) && gate.count > 0 ? gate : before }

@@ -162,13 +162,15 @@ other:
    calendar month, and only where the count is switched on (see "Different people",
    below); otherwise the row says why it has none.
 3. **Saw the sign-in window**: the signed-out visitor-days offered a sign-in.
-4. **Signed in**: the different accounts that used a site signed in on these days, new
-   or not, with how many of them signed up before.
+4. **Signed in to an account they had**: the accounts that signed up before these days
+   and used a site signed in on them. The new accounts are the next row, so the two do
+   not overlap and can be added.
 
-   "Different visitors" and "Signed in" stand beside the path: no step is a percentage
-   of them. So "Saw the sign-in window" is a percentage of the visitors, and "Signed up"
-   is a percentage of the people who saw the sign-in window (an estimate, marked "≈",
-   because one is counted in visitor-days and the other in accounts).
+   "Different visitors" and "Signed in to an account they had" stand beside the path: no
+   step is a percentage of them. So "Saw the sign-in window" is a percentage of the
+   visitors, and both "Signed in to an account they had" and "Signed up" are a
+   percentage of the people who saw the sign-in window (an estimate, marked "≈", because
+   one is counted in visitor-days and the others in accounts).
 5. **Signed up**: the new accounts, from the account records.
 6. **Got the free credits**, then **made a first video or image**, then **opened
    pricing**, then **opened checkout**, then **paid**.
