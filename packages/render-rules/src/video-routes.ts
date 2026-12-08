@@ -84,6 +84,13 @@ export interface RouteRequestDefaults {
 
 const SEEDANCE_ASKS: RouteRequestDefaults = { resolution: "720p", durationSec: 8, aspectRatio: "adaptive", sound: true }
 const WAN_3_ASKS: RouteRequestDefaults = { resolution: "720p", durationSec: 5, aspectRatio: "adaptive", sound: true }
+/**
+ * MiniMax H3: its request adapter always sends a size (2K when none is asked)
+ * and its length defaults to 6 s; every one of its videos carries a
+ * soundtrack (it has no sound-off lever). Its shape follows the run's inputs
+ * (the adapter's own rule), so none is named here.
+ */
+const MINIMAX_H3_ASKS: RouteRequestDefaults = { resolution: "2K", durationSec: 6, sound: true }
 /** A model whose default request names none of these levers (its own request body is built per model). */
 const NOTHING_ASKED: RouteRequestDefaults = { sound: false }
 
@@ -99,6 +106,9 @@ const ROUTABLE_VIDEO_MODEL_TABLE: Readonly<Record<string, RoutableVideoModel>> =
   // route service's own platform-priced choice) ever routes them.
   "wan-3": { priceHeads: { "wan-3": "generate" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: false, requestDefaults: WAN_3_ASKS },
   "wan-3-prime": { priceHeads: { "wan-3-prime": "generate" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: false, requestDefaults: WAN_3_ASKS },
+  // Text, first and last frame, and references: one generation head, its 2K
+  // and 768P rows both under it.
+  "minimax-h3": { priceHeads: { "minimax-h3": "generate" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: false, requestDefaults: MINIMAX_H3_ASKS },
   "kling-4": { priceHeads: { "kling-4": "generate" }, routedBillsReferenceVideoSeconds: true, ignoresSeed: true, policyOnly: true, stopFinishesStartedRun: false, requestDefaults: NOTHING_ASKED },
   "kling-4-flash": { priceHeads: { "kling-4-flash": "generate" }, routedBillsReferenceVideoSeconds: true, ignoresSeed: true, policyOnly: true, stopFinishesStartedRun: false, requestDefaults: NOTHING_ASKED },
   "gemini-omni-flash-1-2": { priceHeads: { "gemini-omni-flash-1-2": "generate" }, routedBillsReferenceVideoSeconds: false, policyOnly: true, stopFinishesStartedRun: false, requestDefaults: NOTHING_ASKED },
@@ -110,7 +120,7 @@ export function routeRequestDefaultsOf(model: unknown): RouteRequestDefaults {
   return (typeof model === "string" && ROUTABLE_VIDEO_MODEL_TABLE[model]?.requestDefaults) || NOTHING_ASKED
 }
 
-/** The models a route may be chosen for: every Seedance 2.x model, MAGI-2, Wan 3.0 (and Prime), Kling 4.0 (and Flash), Gemini Omni Flash 1.2 and Grok Imagine Video 1.5. */
+/** The models a route may be chosen for: every Seedance 2.x model, MAGI-2, Wan 3.0 (and Prime), MiniMax H3, Kling 4.0 (and Flash), Gemini Omni Flash 1.2 and Grok Imagine Video 1.5. */
 export const ROUTABLE_VIDEO_MODELS: readonly string[] = Object.freeze(Object.keys(ROUTABLE_VIDEO_MODEL_TABLE))
 
 const ROUTABLE: ReadonlySet<string> = new Set(ROUTABLE_VIDEO_MODELS)

@@ -1,6 +1,8 @@
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 import { seedance25CostUsd, seedance25FlashCostUsd } from "./seedance-cost.js"
-import { VIDEO_REF_VIDEO_DURATION_LIMITS } from "@nodaro/shared/models"
+import { normalizeMinimaxH3Resolution, VIDEO_REF_VIDEO_DURATION_LIMITS } from "@nodaro/shared/models"
+import { KIE_CREDIT_USD } from "./models.js"
+import { MINIMAX_H3_EXTRA_IMAGE_KIE_CREDITS, MINIMAX_H3_FREE_INPUT_IMAGES, MINIMAX_H3_KIE_CREDITS_PER_SEC } from "./minimax-h3-request.js"
 import { refVideoLadderBilledSec } from "../../lib/ref-video-ladder-seconds.js"
 import { refVideoWorstCaseSecFor } from "../../lib/ref-video-worst-case.js"
 
@@ -104,6 +106,16 @@ export function measuredReferenceSec(body: Readonly<Record<string, unknown>>, fa
  * it can cost, against the most the run is held at.
  */
 export function wan3ReferenceSec(model: string, body: Readonly<Record<string, unknown>>, facts: DefaultSendFacts): number {
+  return heldReferenceSec(model, body, facts)
+}
+
+/**
+ * The reference seconds a send is costed at, for a model that bills its clips'
+ * seconds (Wan 3.0, MiniMax H3): each clip at its measured length, a clip not
+ * measured at the longest the model takes, the sum capped at the model's clip
+ * total. 0 with no clip.
+ */
+export function heldReferenceSec(model: string, body: Readonly<Record<string, unknown>>, facts: DefaultSendFacts): number {
   const n = refCount(body)
   if (n === 0) return 0
   const worst = refVideoWorstCaseSecFor(model)
@@ -121,6 +133,27 @@ const wan3 = (model: string): DefaultSendCost => (body, facts) => {
   const sec = sendOutputSec(model, body)
   const res = str(body.resolution)
   return sec === undefined || !res ? null : wan3SendCostUsd(model, res.toUpperCase(), sec, wan3ReferenceSec(model, body, facts))
+}
+
+/** The input images a MiniMax H3 send is billed for past the free ones (its reference images; a frame run sends none). */
+export function minimaxH3ExtraImages(body: Readonly<Record<string, unknown>>): number {
+  const images = Array.isArray(body.reference_image_urls) ? body.reference_image_urls.length : 0
+  return Math.max(0, images - MINIMAX_H3_FREE_INPUT_IMAGES)
+}
+
+/**
+ * A MiniMax H3 send's cost: its size's per-second rate (an unknown size renders
+ * at 2K, as the adapter sends it) × the output's seconds plus its reference
+ * clips' ({@link heldReferenceSec}: unknown ones at the most they can be), and
+ * each input image past the free ones.
+ */
+const minimaxH3: DefaultSendCost = (body, facts) => {
+  const sec = sendOutputSec("minimax-h3", body)
+  if (sec === undefined) return null
+  const size = normalizeMinimaxH3Resolution(str(body.resolution)) === "768P" ? "768P" : "2K"
+  const kieCredits = MINIMAX_H3_KIE_CREDITS_PER_SEC[size] * (sec + heldReferenceSec("minimax-h3", body, facts))
+    + MINIMAX_H3_EXTRA_IMAGE_KIE_CREDITS * minimaxH3ExtraImages(body)
+  return kieCredits * KIE_CREDIT_USD
 }
 
 const seedance25: DefaultSendCost = (body) => {
@@ -144,6 +177,7 @@ export const DEFAULT_SEND_COST: Readonly<Record<string, DefaultSendCost>> = {
   "wan-3-prime": wan3("wan-3-prime"),
   "seedance-2-5": seedance25,
   "seedance-2-5-flash": seedance25Flash,
+  "minimax-h3": minimaxH3,
 }
 
 /** The routable models with no entry above, and why: their sends are checked against the saved routing only. */

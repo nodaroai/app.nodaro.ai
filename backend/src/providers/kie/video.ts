@@ -91,6 +91,7 @@ import { measuredReferenceSec, wan3SendCostUsd, type DefaultSendFacts } from "./
 import { isRoutableVideoModel } from "../../lib/video-route-policy.js"
 import { stopFinishesStartedRun } from "@nodaro/render-rules"
 import { buildWan3Request, WAN_3_DEFAULT_DURATION_SEC } from "./wan-3.js"
+import { applyMinimaxH3Params, minimaxH3TaskModel } from "./minimax-h3-request.js"
 import { geminiOmni12RoutedBody, grokVideo15RoutedBody, kling4RoutedBody, wan3RoutedBody } from "./routed-bodies.js"
 import { join } from "node:path"
 import { longRenderPollAttempts } from "./long-render.js"
@@ -445,112 +446,8 @@ async function runVideoTaskWithSeedanceEditRetry(
 }
 
 
-/**
- * MiniMax Hailuo 3 fixed aspect enum. t2v REQUIRES one of these (no adaptive);
- * r2v additionally accepts "adaptive" (its default); i2v has NO aspect param
- * at all (inferred from the frame). docs.kie.ai/market/minimax-h3.
- */
-const MINIMAX_H3_FIXED_ASPECTS = new Set(["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"])
-
-/**
- * Merge MiniMax Hailuo 3 options into the KIE payload (I2V + T2V entry paths).
- *
- * Reuses the shared Seedance-2 input resolver — H3's three KIE endpoints map
- * 1:1 onto the resolver's modes (identical 9/3/3 reference caps and the same
- * frames-fold-into-references semantics), but unlike Seedance each mode is a
- * DIFFERENT KIE task model; the swap happens in {@link minimaxH3TaskModel}
- * right before runKieTask:
- *   first-frame / first-last-frame → minimax-h3/image-to-video
- *   reference (any ref present)    → minimax-h3/reference-to-video
- *   neither (t2v entry path)       → minimax-h3/text-to-video
- *
- * Param hygiene per H3's per-endpoint schemas:
- *   - `resolution` IS an H3 param on all three endpoints (enum 768P | 2K,
- *     default 2K — lever added 2026-08-03): normalized via the shared
- *     normalizeMinimaxH3Resolution and ALWAYS sent, so the render is pinned
- *     to exactly the tier billing collapsed to (anything not 768P → 2K).
- *   - `web_search` / `nsfw_checker` / `generate_audio` are NOT H3 params on
- *     any endpoint — always dropped (audio is always on, there is no toggle).
- *   - `aspect_ratio`: i2v has none (inferred from frame) → dropped; r2v is
- *     optional with an "adaptive" default → forwarded only when documented;
- *     t2v REQUIRES a member of the fixed enum → adaptive/unknown coerce to
- *     "16:9".
- *   - `duration` must be an integer 4-15 (the generic path stringifies).
- */
-export function applyMinimaxH3Params(
-  input: Record<string, unknown>,
-  options: ProviderOptions | undefined,
-): void {
-  // Two-rate resolution lever: normalize and ALWAYS send the KIE enum value —
-  // "768P" only for a verified selection, anything else pins the "2K" default
-  // explicitly, so the render can never drift from the billed tier (billing
-  // collapses through the SAME shared normalize).
-  input.resolution = normalizeMinimaxH3Resolution(
-    typeof input.resolution === "string" ? input.resolution : undefined,
-  )
-  delete input.web_search
-  delete input.nsfw_checker
-  delete input.generate_audio
-  if (input.duration !== undefined) input.duration = Number(input.duration)
-
-  const resolved = resolveSeedance2Inputs({
-    prompt: typeof input.prompt === "string" ? input.prompt : undefined,
-    firstFrameUrl: typeof input.first_frame_url === "string" ? input.first_frame_url : undefined,
-    lastFrameUrl: typeof input.last_frame_url === "string" ? input.last_frame_url : undefined,
-    refImageUrls: options?.referenceImageUrls,
-    refVideoUrls: options?.referenceVideoUrls,
-    refAudioUrls: options?.referenceAudioUrls,
-  })
-
-  if (resolved.firstFrameUrl) input.first_frame_url = resolved.firstFrameUrl
-  else delete input.first_frame_url
-  if (resolved.lastFrameUrl) input.last_frame_url = resolved.lastFrameUrl
-  else delete input.last_frame_url
-
-  if (resolved.referenceImageUrls.length > 0) input.reference_image_urls = resolved.referenceImageUrls
-  else delete input.reference_image_urls
-  if (resolved.referenceVideoUrls.length > 0) input.reference_video_urls = resolved.referenceVideoUrls
-  else delete input.reference_video_urls
-  if (resolved.referenceAudioUrls.length > 0) input.reference_audio_urls = resolved.referenceAudioUrls
-  else delete input.reference_audio_urls
-
-  if (resolved.promptSuffix) {
-    const base = typeof input.prompt === "string" ? input.prompt : ""
-    input.prompt = base ? `${base}\n\n${resolved.promptSuffix}` : resolved.promptSuffix
-  }
-
-  // Aspect is normalized AFTER the mode is known (see docstring). The request
-  // value can arrive on the input (t2v generic path) or in options (i2v path).
-  const raw = (typeof input.aspect_ratio === "string" ? input.aspect_ratio : undefined) ?? options?.aspectRatio
-  const rawAspect = raw?.trim()
-  const hasFrames = Boolean(input.first_frame_url || input.last_frame_url)
-  if (resolved.mode === "reference") {
-    const ar = rawAspect === "Auto" || rawAspect === "auto" ? "adaptive" : rawAspect
-    if (ar && (ar === "adaptive" || MINIMAX_H3_FIXED_ASPECTS.has(ar))) input.aspect_ratio = ar
-    else delete input.aspect_ratio // KIE defaults r2v to adaptive
-  } else if (hasFrames) {
-    delete input.aspect_ratio // i2v: no aspect param — inferred from the frame
-  } else {
-    // Pure t2v: aspect_ratio is REQUIRED and the enum has no adaptive member.
-    input.aspect_ratio = rawAspect && MINIMAX_H3_FIXED_ASPECTS.has(rawAspect) ? rawAspect : "16:9"
-  }
-}
-
-/**
- * The KIE task model for a prepared minimax-h3 `input`: any reference array
- * swaps the call onto the reference-to-video endpoint; frames stay on
- * image-to-video; neither (t2v entry path) keeps the map default. Audio refs
- * never appear alone (the resolver pairs them with an image/video ref), but
- * they're checked anyway so a future resolver change can't mis-route.
- */
-export function minimaxH3TaskModel(defaultModel: string, input: Record<string, unknown>): string {
-  const has = (k: string) => Array.isArray(input[k]) && (input[k] as unknown[]).length > 0
-  if (has("reference_image_urls") || has("reference_video_urls") || has("reference_audio_urls")) {
-    return "minimax-h3/reference-to-video"
-  }
-  if (input.first_frame_url || input.last_frame_url) return "minimax-h3/image-to-video"
-  return defaultModel
-}
+// MiniMax Hailuo 3's body (pure, shared with admission): minimax-h3-request.ts.
+export { applyMinimaxH3Params, minimaxH3TaskModel }
 
 /**
  * What the generic createTask branch of Image to Video and Text to Video

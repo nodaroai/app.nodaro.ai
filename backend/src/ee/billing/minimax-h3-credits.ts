@@ -1,6 +1,7 @@
 import { resolveSeedance2Inputs } from "@nodaro/prompts/assembly"
 import { normalizeMinimaxH3Resolution } from "@nodaro/shared/models"
 import { STATIC_CREDIT_COSTS, PriceNotConfiguredError } from "./credits.js"
+import { MINIMAX_H3_FREE_INPUT_IMAGES } from "../../providers/kie/minimax-h3-request.js"
 // The probe lives in CORE (lib/ref-video-probe.ts) for the same reason the
 // seedance twin re-exports it: the routes' and the DAG's duration pre-check is
 // plain input validation and must run in community/business, where no ee/
@@ -29,9 +30,10 @@ const PROVIDER_ID = "minimax-h3"
 
 /**
  * KIE bills minimax-h3 input images beyond the FIRST FIVE at 11 KIE cr each
- * (docs.kie.ai/market/minimax-h3 pricing; reference audio is free).
+ * (docs.kie.ai/market/minimax-h3 pricing; reference audio is free). One
+ * figure, beside the request builder the default send's cost reads it from.
  */
-export const MINIMAX_H3_FREE_INPUT_IMAGES = 5
+export { MINIMAX_H3_FREE_INPUT_IMAGES }
 
 /**
  * BASE credits per chargeable input image: 11 KIE cr × 2.5
