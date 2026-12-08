@@ -9,6 +9,14 @@ import { createHash, randomUUID } from "node:crypto"
  * A test may seed any other table in `db.extra`; every table it does not seed
  * reads as empty: one row → null, a list → [].
  *
+ * As in the real database, every update of a grant (`developer_app_authorizations`)
+ * moves its `updated_at` (093's trigger), and a token read that names
+ * `grant_type` returns null for a token written without one. A token's grant
+ * type is checked as the database's constraint does (`grantTypeCheck`: 915's
+ * by default, or 651's, as on a database 915 has not reached), refused with
+ * the same 23514, message and details. A second grant for the same person and
+ * app is refused (23505), as the table's unique (app_id, user_id) refuses it.
+ *
  * Filters: `eq`, `is`, `in` and `lt` narrow the known tables; every other
  * filter method is accepted and ignored (no test here depends on one). `db.calls` records every
  * query, so a test can prove a request read nothing. `db.failReads` makes every
@@ -37,10 +45,18 @@ export interface OAuthMemoryDb {
    * PostgREST's PGRST204 as the real database would.
    */
   missingColumns: Set<string>
+  /** Which constraint checks a token's grant type: migration 915's (the default) or 651's, which refuses the consent mark. */
+  grantTypeCheck: "915" | "651"
 }
 
+/** The grant types each constraint allows besides NULL, and its name (as the migrations define them). */
+const GRANT_TYPE_CHECKS = {
+  "915": { name: "developer_app_tokens_grant_type_known", allows: ["authorization_code", "urn:ietf:params:oauth:grant-type:jwt-bearer"] },
+  "651": { name: "developer_app_tokens_grant_type_check", allows: ["urn:ietf:params:oauth:grant-type:jwt-bearer"] },
+} as const
+
 export function newOAuthMemoryDb(): OAuthMemoryDb {
-  return { apps: [], authorizations: [], tokens: [], apiTokens: [], profiles: [], sessions: new Map(), extra: {}, calls: [], failReads: new Set(), missingColumns: new Set() }
+  return { apps: [], authorizations: [], tokens: [], apiTokens: [], profiles: [], sessions: new Map(), extra: {}, calls: [], failReads: new Set(), missingColumns: new Set(), grantTypeCheck: "915" }
 }
 
 export function sha256Hex(value: string): string {
@@ -48,7 +64,11 @@ export function sha256Hex(value: string): string {
 }
 
 type Op = "select" | "update" | "insert" | "upsert" | "delete"
-type Result = { data: unknown; error: { code?: string; message: string } | null; count?: number | null }
+
+let touches = 0
+/** A new `updated_at` for every write, as 093's trigger gives one (never the same twice, even within a millisecond). */
+const touched = (): string => new Date(Date.UTC(2026, 0, 1) + ++touches).toISOString()
+type Result = { data: unknown; error: { code?: string; message: string; details?: string } | null; count?: number | null }
 
 const PASS_THROUGH = [
   "order", "limit", "range", "gte", "gt", "lte", "neq", "overlaps", "contains", "textSearch", "not", "or", "filter", "match", "ilike", "like",
@@ -146,7 +166,7 @@ class Query {
       }
       case "update": {
         const hit = rows === null ? [] : rows.filter((r) => this.matches(r))
-        for (const r of hit) Object.assign(r, this.payload as Row)
+        for (const r of hit) Object.assign(r, this.payload as Row, this.table === "developer_app_authorizations" ? { updated_at: touched() } : {})
         return this.returning ? this.shape(hit, shape) : { data: null, error: null }
       }
       case "delete": {
@@ -156,6 +176,21 @@ class Query {
         return this.returning ? this.shape(hit, shape) : { data: null, error: null }
       }
       case "insert": {
+        const values = this.payload as Row
+        // The grant table's unique (app_id, user_id), as the database answers it.
+        if (this.table === "developer_app_authorizations" && rows?.some((r) => r.app_id === values.app_id && r.user_id === values.user_id)) {
+          return { data: null, error: { code: "23505", message: "duplicate key value violates unique constraint" } }
+        }
+        // The token table's check on grant_type, refused as Postgres refuses it (its details carry the row).
+        if (this.table === "developer_app_tokens" && values.grant_type != null) {
+          const check = GRANT_TYPE_CHECKS[this.db.grantTypeCheck]
+          if (!(check.allows as readonly unknown[]).includes(values.grant_type)) {
+            return {
+              data: null,
+              error: { code: "23514", message: `new row for relation "developer_app_tokens" violates check constraint "${check.name}"`, details: `Failing row contains (${Object.values(values).join(", ")}).` },
+            }
+          }
+        }
         const row: Row = { id: randomUUID(), created_at: new Date().toISOString(), updated_at: new Date().toISOString(), kind: "user", status: "active", ...(this.payload as Row) }
         rows?.push(row)
         return this.returning ? this.shape([row], shape) : { data: null, error: null }
@@ -164,9 +199,9 @@ class Query {
         const values = this.payload as Row
         if (rows === null) return { data: null, error: null }
         let row = this.table === "developer_app_authorizations" ? rows.find((r) => r.app_id === values.app_id && r.user_id === values.user_id) : undefined
-        if (row) Object.assign(row, values)
+        if (row) Object.assign(row, values, this.table === "developer_app_authorizations" ? { updated_at: touched() } : {})
         else {
-          row = { id: randomUUID(), created_at: new Date().toISOString(), ...values }
+          row = { id: randomUUID(), created_at: new Date().toISOString(), updated_at: touched(), ...values }
           rows.push(row)
         }
         return this.returning ? this.shape([row], shape) : { data: null, error: null }
@@ -184,13 +219,15 @@ class Query {
   /** `developer_app_tokens` with its authorization and that authorization's app, both `!inner`. */
   private tokensWithJoin(): Row[] {
     const out: Row[] = []
-    for (const token of this.db.tokens.filter((r) => this.matches(r))) {
+    for (const { grant_type: grantType, ...token } of this.db.tokens.filter((r) => this.matches(r))) {
       const authorization = this.db.authorizations.find((a) => a.id === token.authorization_id)
       if (!authorization) continue
       const app = this.db.apps.find((a) => a.id === authorization.app_id)
       if (!app) continue
       out.push({
         ...token,
+        // A read that does not select the column never sees it.
+        ...(/\bgrant_type\b/.test(this.selected) ? { grant_type: grantType ?? null } : {}),
         developer_app_authorizations: {
           ...authorization,
           monthly_spend_cap_credits: authorization.monthly_spend_cap_credits ?? null,

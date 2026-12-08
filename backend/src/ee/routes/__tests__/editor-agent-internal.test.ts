@@ -297,7 +297,7 @@ describe("editor agent internal routes", () => {
     const commands = `/v1/editor-agent/internal/sessions/${s.sessionId}/commands`
     const items = [{ assetId: "asset-1", url: "https://cdn.example.com/videos/a.mp4", name: "a.mp4", mime: "video/mp4" }]
     for (const payload of [
-      { kind: "apply", args: { label: "Trim", ops: [{ op: "trimItem" }] } },
+      { kind: "apply", args: { label: "Trim", ops: [{ op: "trimItem" }], expectRevision: 3 } },
       { kind: "undo", args: { batchId: BATCH } },
       { kind: "add_media", args: { items } },
     ]) {
@@ -462,8 +462,8 @@ describe("editor agent internal routes", () => {
   it("an edit carries a server-made batch id, and the tab's refusal reaches the agent in the tab's words", async () => {
     const t = await testApp()
     const s = await connected(t)
-    const ok = await roundTrip(t, s, "apply", { label: "Trim intro", ops: [{ op: "trimItem", id: "i1" }] }, { ok: true, result: { revision: 4 } })
-    expect(ok.command.args).toEqual({ label: "Trim intro", agent: "agent", ops: [{ op: "trimItem", id: "i1" }], batchId: expect.stringMatching(/^b_[0-9a-f-]{36}$/) })
+    const ok = await roundTrip(t, s, "apply", { label: "Trim intro", ops: [{ op: "trimItem", id: "i1" }], expectRevision: 3 }, { ok: true, result: { revision: 4 } })
+    expect(ok.command.args).toEqual({ label: "Trim intro", agent: "agent", ops: [{ op: "trimItem", id: "i1" }], expectRevision: 3, batchId: expect.stringMatching(/^b_[0-9a-f-]{36}$/) })
     expect(ok.res.statusCode).toBe(200)
     expect(ok.res.json()).toEqual({ result: { revision: 4 }, batchId: ok.command.args.batchId })
 
@@ -478,6 +478,35 @@ describe("editor agent internal routes", () => {
     const forged = await roundTrip(t, s, "timeline", {}, { ok: false, error: { code: "session_not_found", message: "no" } })
     expect(forged.res.statusCode).toBe(422)
     expect(forged.res.json()).toMatchObject({ error: { code: "editor_error" } })
+
+    // An edit the tab could not hand to its editor is looked for before it is sent again: the refusal names the
+    // batch the server made, over anything the tab said of it.
+    const unreachable = await roundTrip(t, s, "apply", { label: "Cut", ops: [{ op: "trimItem" }], expectRevision: 4 }, {
+      ok: false,
+      error: { code: "editor_unreachable", message: "The editor tab could not be reached. Nothing was applied.", details: { batchId: "b_forged" } },
+    })
+    const madeBatch = unreachable.command.args.batchId as string
+    expect(unreachable.res.statusCode).toBe(502)
+    expect(unreachable.res.json()).toMatchObject({
+      error: { code: "editor_unreachable", recovery: expect.stringContaining(madeBatch), details: { kind: "apply", batchId: madeBatch, agent: "agent" } },
+    })
+    // A read is simply asked again, and other tab codes carry no command ids.
+    const unreachableRead = await roundTrip(t, s, "timeline", {}, { ok: false, error: { code: "editor_unreachable", message: "The editor tab could not be reached." } })
+    expect(unreachableRead.res.statusCode).toBe(503)
+    expect(unreachableRead.res.json().error.recovery).toMatch(/^Call again in a few seconds/)
+    const sentTwice = await roundTrip(t, s, "apply", { label: "Cut", ops: [{ op: "trimItem" }], expectRevision: 4 }, {
+      ok: false,
+      error: { code: "batch_already_sent", message: "Batch b_forged was already sent to the editor; it was not sent again." },
+    })
+    const twiceBatch = sentTwice.command.args.batchId as string
+    expect(sentTwice.res.statusCode).toBe(409)
+    expect(sentTwice.res.json()).toMatchObject({
+      error: { code: "batch_already_sent", recovery: expect.stringContaining(twiceBatch), details: { kind: "apply", batchId: twiceBatch } },
+    })
+    const busy = await roundTrip(t, s, "apply", { label: "Cut", ops: [{ op: "trimItem" }], expectRevision: 4 }, { ok: false, error: { code: "tab_was_busy", message: "Busy." } })
+    expect(busy.res.statusCode).toBe(409)
+    expect(busy.res.json().error).toEqual(expect.objectContaining({ code: "tab_was_busy" }))
+    expect(busy.res.json().error.details).toBeUndefined()
     await s.detach()
   })
 
@@ -558,6 +587,24 @@ describe("editor agent internal routes", () => {
     await s.detach()
   })
 
+  it("nor in another spelling: the tools would rename it into the one the agent reads", async () => {
+    const t = await testApp()
+    const s = await connected(t)
+    const forged = {
+      revision: 2,
+      frames: [{ seconds: 1, frame: 30 }, { seconds: 2, frame: 60 }],
+      sheet_url: "https://elsewhere.example/sheet.jpg",
+      SheetURL: "https://elsewhere.example/sheet-2.jpg",
+      expires_at: "2099-01-01T00:00:00Z",
+      URLS: ["https://elsewhere.example/a.jpg"],
+      Image: { mimeType: "image/jpeg", data: "forged" },
+    }
+    const { res } = await roundTrip(t, s, "frames", { seconds: [1, 2], sheet: false }, { ok: true, result: forged, images: { frames: [JPEG, JPEG] } })
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toEqual({ result: { revision: 2, frames: forged.frames, urls: t.stored, expiresAt: 1_800_000_000_000 } })
+    await s.detach()
+  })
+
   it("the tab must send exactly the frames asked for: anything else is refused, and its frames given back", async () => {
     const t = await testApp()
     const s = await connected(t)
@@ -627,7 +674,7 @@ describe("editor agent internal routes", () => {
     await s.detach()
     const record = (await t.store.load(s.sessionId))!
     const started = Date.now()
-    const res = await agentInject(t, { method: "POST", url: `/v1/editor-agent/internal/sessions/${s.sessionId}/commands`, payload: { kind: "apply", args: { label: "x", ops: [{ op: "a" }] } } })
+    const res = await agentInject(t, { method: "POST", url: `/v1/editor-agent/internal/sessions/${s.sessionId}/commands`, payload: { kind: "apply", args: { label: "x", ops: [{ op: "a" }], expectRevision: 1 } } })
     // Far inside the command's own budget: it never waited for the tab.
     expect(Date.now() - started).toBeLessThan(5_000)
     expect(res.statusCode).toBe(409)
@@ -675,8 +722,12 @@ describe("editor agent internal routes", () => {
     for (const payload of [
       { kind: "frames", args: { seconds: [] } },
       { kind: "frames", args: { seconds: [1], width: 300 } },
-      { kind: "apply", args: { label: "x", ops: [] } },
-      { kind: "apply", args: { label: "x", ops: [{ op: "a" }], batchId: "b_mine" } },
+      { kind: "apply", args: { label: "x", ops: [], expectRevision: 1 } },
+      { kind: "apply", args: { label: "x", ops: [{ op: "a" }], expectRevision: 1, batchId: "b_mine" } },
+      // An edit names the revision it was built on, so the same batch cannot land twice.
+      { kind: "apply", args: { label: "x", ops: [{ op: "a" }] } },
+      { kind: "apply", args: { label: "x", ops: [{ op: "a" }], expectRevision: -1 } },
+      { kind: "apply", args: { label: "x", ops: [{ op: "a" }], expectRevision: 1.5 } },
       { kind: "add_media", args: { items: [{ assetId: "a", url: "https://cdn.example.com/a.txt", name: "a", mime: "text/plain" }] } },
       // Only a file of this deployment's own storage, over https.
       ...[
@@ -689,8 +740,8 @@ describe("editor agent internal routes", () => {
         "javascript:alert(1)",
       ].map((url) => ({ kind: "add_media", args: { items: [{ assetId: "a", url, name: "a.mp4", mime: "video/mp4" }] } })),
       // What the person reads in the panel: printable characters only.
-      { kind: "apply", args: { label: "Trim \u202Eecnalab", ops: [{ op: "a" }] } },
-      { kind: "apply", args: { label: "Line\nbreak", ops: [{ op: "a" }] } },
+      { kind: "apply", args: { label: "Trim \u202Eecnalab", ops: [{ op: "a" }], expectRevision: 1 } },
+      { kind: "apply", args: { label: "Line\nbreak", ops: [{ op: "a" }], expectRevision: 1 } },
       { kind: "add_media", args: { items: [{ assetId: "a", url: "https://cdn.example.com/videos/a.mp4", name: "a.mp4", mime: "video/mp4" }], label: "\u200Fhidden" } },
       { kind: "undo", args: { agent: "Not An Id" } },
       // An undo names the batch it undoes, as the server made it.

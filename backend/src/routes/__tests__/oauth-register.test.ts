@@ -363,6 +363,44 @@ describe("community cloud-connect DCR branch", () => {
 })
 
 // ---------------------------------------------------------------------------
+// Consent-only scopes (decided 2026-12-08): a client that names no scope is
+// registered for every scope but those; it asks for them by name.
+// ---------------------------------------------------------------------------
+
+describe("the scopes a registration declares", () => {
+  const register = async (scope: string | undefined, address: string) => {
+    const app = await makeApp()
+    mockState.lastInsert = null
+    const res = await app.inject({
+      method: "POST",
+      url: "/v1/oauth/register",
+      payload: { client_name: "Claude", redirect_uris: ["https://claude.ai/api/mcp/auth_callback"], ...(scope === undefined ? {} : { scope }) },
+      headers: { "x-forwarded-for": address },
+    })
+    expect(res.statusCode).toBe(201)
+    const row = mockState.lastInsert as Record<string, unknown> | null
+    return { declared: row?.scopes_requested as string[], answered: (JSON.parse(res.body) as { scope: string }).scope.split(" ") }
+  }
+
+  it("names none, or none we know: every scope but the consent-only ones", async () => {
+    const { ALL_SCOPES, CONSENT_ONLY_SCOPES } = await import("../../lib/scopes.js")
+    const expected = ALL_SCOPES.filter((s) => !(CONSENT_ONLY_SCOPES as readonly string[]).includes(s))
+    for (const [scope, address] of [[undefined, "10.0.2.1"], ["openid profile email", "10.0.2.2"]] as const) {
+      const { declared, answered } = await register(scope, address)
+      expect(declared).toEqual(expected)
+      expect(answered).toEqual(expected)
+      expect(declared).not.toContain("editor:read")
+      expect(declared).not.toContain("editor:write")
+    }
+  })
+
+  it("a client that names the editor scopes is registered for them", async () => {
+    const { declared } = await register("jobs:read editor:read editor:write", "10.0.2.3")
+    expect(declared).toEqual(["jobs:read", "editor:read", "editor:write"])
+  })
+})
+
+// ---------------------------------------------------------------------------
 // Who may register (decided 2026-12-03): any MCP client by default; the
 // allowlist is the operator's choice, and compares names whole.
 // ---------------------------------------------------------------------------

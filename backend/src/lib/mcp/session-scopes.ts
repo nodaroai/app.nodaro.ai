@@ -9,8 +9,10 @@ type ScopedRequest = Pick<FastifyRequest, "appAuthorization" | "authKind" | "api
  * sees:
  *  - an OAuth app's token: what its grant holds;
  *  - the account's personal API key, unrestricted: `PERSONAL_KEY_MCP_SCOPES`,
- *    every tool an OAuth client can be granted but the workspace ones
- *    (decided 2026-12-03; before, a key got none);
+ *    every tool an OAuth client can be granted but the workspace ones and the
+ *    editor-session ones (decided 2026-12-03; before, a key got none; the
+ *    editor scopes, `editor:read` / `editor:write`, are for an OAuth app the
+ *    person authorized only, `PERSONAL_KEY_MCP_WITHHELD` says why);
  *  - anything else: none, so only the tools that need no scope, as before.
  *    That includes a restricted key: one limited to some workflows (refused
  *    on /mcp before this anyway, middleware/token-workflow-scope.ts), and one

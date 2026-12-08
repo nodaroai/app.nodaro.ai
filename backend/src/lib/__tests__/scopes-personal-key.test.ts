@@ -19,6 +19,22 @@ describe("a personal API key's scopes on MCP", () => {
     expect(PERSONAL_KEY_MCP_SCOPES).not.toContain("workspaces:write")
     expect(PERSONAL_KEY_MCP_SCOPES).toEqual(expect.arrayContaining(["workflows:execute", "jobs:read", "assets:write", "credits:read"]))
   })
+
+  it("withholds both editor scopes: only an OAuth app the person authorized opens an editor session", () => {
+    for (const scope of ["editor:read", "editor:write"] as const) {
+      expect(ALL_SCOPES).toContain(scope)
+      expect(PERSONAL_KEY_MCP_SCOPES).not.toContain(scope)
+      expect(PERSONAL_KEY_MCP_WITHHELD[scope]?.length ?? 0, `${scope}: say why`).toBeGreaterThan(30)
+    }
+  })
+
+  it("an OAuth grant that holds the editor scopes keeps them; the personal key never has them", () => {
+    const app = mcpSessionScopes({ appAuthorization: { appId: "a", authorizationId: "z", scopes: ["editor:read", "editor:write"] }, authKind: "app_token" } as never)
+    expect(app).toEqual(["editor:read", "editor:write"])
+    const personal = mcpSessionScopes({ authKind: "api_token", apiToken: { id: "t", userId: "u", name: "k", workflowIds: [], rateLimit: 30, tokenHash: "h", workspaceId: null } } as never)
+    expect(personal).not.toContain("editor:read")
+    expect(personal).not.toContain("editor:write")
+  })
 })
 
 describe("mcpSessionScopes", () => {

@@ -3430,6 +3430,9 @@ export const en = {
   "oauth.permissions": "Permissions",
   "oauth.allow": "Allow",
   "oauth.revokeNotice": "You can revoke this access at any time from your account settings.",
+  "oauth.framedTitle": "Open this page on its own",
+  "oauth.framedBody": "For your safety, access can be allowed only on a page of its own, never inside another site.",
+  "oauth.framedOpen": "Open in a new window",
   "oauth.connectingAs": "Connecting as {email}",
   "oauth.useDifferentAccount": "Use a different account",
   "oauth.signingOut": "Signing out…",
@@ -3447,6 +3450,8 @@ export const en = {
   "oauth.scope.pipelinesExecute": "Run pipelines on your behalf (this can spend your credits)",
   "oauth.scope.pipelinesApprove": "Approve pipeline stages on your behalf",
   "oauth.scope.presetsRead": "Read your saved presets",
+  "oauth.scope.editorRead": "Read your video editor projects and timeline",
+  "oauth.scope.editorWrite": "Edit your video editor projects and start paid edits you confirm",
 
   // ── Pricing ──
   "pricing.monthly": "Monthly",

@@ -47,7 +47,7 @@ You can rotate the secret at any time via the "Rotate secret" button — invalid
 
 ## Step 2: Scope vocabulary
 
-Eleven scopes, all of which exist in your app's `scopes_requested`:
+The scopes an app can ask for (the full, current list with every route each one gates is in [oauth-flow.md](../oauth-flow.md#4-scope-vocabulary)); each one you ask for must be in your app's `scopes_requested`:
 
 | Scope | What it grants | Routes gated |
 |---|---|---|
@@ -62,6 +62,8 @@ Eleven scopes, all of which exist in your app's `scopes_requested`:
 | `pipelines:read` | Read Story-to-Video pipelines | `GET /v1/pipelines/*` |
 | `pipelines:execute` | Run / branch pipeline stages | `POST /v1/pipelines/:id/branch` and run routes |
 | `pipelines:approve` | Approve pipeline stage output | pipeline approval routes; the scene-helper routes (`POST /v1/pipelines/:id/entities/:sceneId/helpers/*`) |
+| `editor:read` | Read the user's video editor projects and timeline | the MCP editor-session read tools (Nodaro Cloud) |
+| `editor:write` | Edit the user's video editor projects; start paid edits the user confirms | with `editor:read`, the MCP editor-session tools that change the timeline |
 
 **Request only what you need.** Users see the requested scopes on the consent screen; over-asking causes drop-off.
 

@@ -10,7 +10,8 @@ import { harness } from "./command-harness"
  */
 afterEach(() => vi.useRealTimers())
 
-const APPLY = { label: "Trim intro", agent: "cutter", ops: [{ op: "removeItems", ids: ["a"] }], batchId: "b_1" }
+// The server always sends the revision the batch was built on.
+const APPLY = { label: "Trim intro", agent: "cutter", ops: [{ op: "removeItems", ids: ["a"] }], batchId: "b_1", expectRevision: 41 }
 
 describe("every command", () => {
   it("is refused as editor_too_old when the editor cannot take agent commands", async () => {
@@ -199,6 +200,19 @@ describe("apply", () => {
     expect(h.link.applyOps).toHaveBeenCalledWith("Trim intro", APPLY.ops, expect.objectContaining({ expectRevision: 41, batchId: "b_1", agent: "cutter" }))
     expect(reply).toMatchObject({ ok: true, result: { applied: true, batchId: "b_1", revision: 8, results: [{ id: "item-1" }] } })
     expect(h.stacks.top("cutter")).toEqual({ batchId: "b_1", label: "Trim intro" })
+  })
+
+  it("a batch that comes without the revision it was built on is refused before the editor sees it, and may be sent again with one", async () => {
+    const h = harness()
+    const { expectRevision: _built, ...bare } = APPLY
+    for (const args of [bare, { ...bare, expectRevision: null }, { ...bare, expectRevision: "41" }, { ...bare, expectRevision: -1 }, { ...bare, expectRevision: 4.5 }]) {
+      expect(await h.answer("apply", args)).toMatchObject({ ok: false, error: { code: "revision_required" } })
+    }
+    expect(h.link.applyOps).not.toHaveBeenCalled()
+    expect(h.stacks.wasSent("b_1")).toBe(false)
+    expect(h.stacks.agents()).toEqual([])
+    expect(await h.answer("apply", APPLY)).toMatchObject({ ok: true, result: { applied: true, batchId: "b_1" } })
+    expect(h.link.applyOps).toHaveBeenCalledTimes(1)
   })
 
   it("a batch built on an older revision is refused with both revisions", async () => {

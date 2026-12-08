@@ -22,6 +22,11 @@
  * - Disconnect ends the session, and so does every end this tab starts: the
  *   link, the credentials and the session it ended are never tried again
  *   here, whoever is signed in. Unmounting never does: a reload rejoins.
+ * - Another person signing in to the tab ends the session started for the
+ *   first, live or still connecting, as their Disconnect would
+ *   (`disconnected_in_tab`); the server takes that end on the session's panel
+ *   secret, whoever is signed in by then. Being signed out for a while ends
+ *   nothing.
  *
  * The panel secret and the rejoin credential live in this object only.
  */
@@ -88,6 +93,8 @@ interface Attempt {
   started: boolean
   cancelled: boolean
   wake: (() => void) | null
+  /** Who was signed in when it started. */
+  user: string | null
 }
 
 interface Live {
@@ -96,6 +103,8 @@ interface Live {
   readonly grant: PanelGrant
   /** The link or credential the session was paired or rejoined with. */
   readonly origin: string
+  /** Who was signed in when it was paired or rejoined. */
+  readonly user: string | null
   held: string | null
   readonly stacks: BatchStacks
   readonly runner: CommandRunner
@@ -194,7 +203,7 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
    * named. When the page has moved to another project meanwhile, the session is ended at once rather than held for
    * the wrong one.
    */
-  function connect(grant: PanelGrant, origin: string, requested: string | null) {
+  function connect(grant: PanelGrant, origin: string, requested: string | null, user: string | null) {
     attempt = null
     if (requested && project && project !== requested) {
       decline(grant.sessionId, origin, grant.rejoinToken)
@@ -255,7 +264,7 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
         },
       },
     })
-    live = { sessionId, secret, grant, origin, held: requested ?? project, stacks, runner, heartbeat, stream, lastAction: null, notice: null }
+    live = { sessionId, secret, grant, origin, user, held: requested ?? project, stacks, runner, heartbeat, stream, lastAction: null, notice: null }
     // The credential first: a reload a moment later rejoins with it.
     if (!disposed) deps.post(NODARO_AGENT_REJOIN, { sessionId, credential: grant.rejoinToken })
     tell("connected", { clientName: grant.clientName })
@@ -282,7 +291,7 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
         }
         return
       }
-      if (result.ok) return connect(result.value, current.secret, requested)
+      if (result.ok) return connect(result.value, current.secret, requested, current.user)
       signIns = result.status === 401 ? signIns + 1 : 0
       if (signIns >= SIGN_IN_TRIES) {
         attempt = null
@@ -329,6 +338,7 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
       return
     }
     current.started = true
+    current.user = userId
     tell("connecting")
     show({ phase: "connecting" })
     void run(current)
@@ -337,7 +347,7 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
   function consider(next: FramedInit) {
     const who = userId ?? "-"
     const candidate: Attempt | null = next.agentLink
-      ? { key: `${who}:link:${next.agentLink}`, kind: "link", secret: next.agentLink, started: false, cancelled: false, wake: null }
+      ? { key: `${who}:link:${next.agentLink}`, kind: "link", secret: next.agentLink, started: false, cancelled: false, wake: null, user: null }
       : next.agentRejoin
         ? {
             key: `${who}:rejoin:${next.agentRejoin.sessionId}:${next.agentRejoin.credential}`,
@@ -347,13 +357,15 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
             started: false,
             cancelled: false,
             wake: null,
+            user: null,
           }
         : null
     if (!candidate || tried.has(candidate.key) || attempt?.key === candidate.key) return
     // A link, credential or session this tab ended: the person's Disconnect holds.
     if (declined.has(candidate.secret) || (candidate.sessionId !== undefined && declined.has(candidate.sessionId))) return
-    // The session this panel already holds or is rejoining.
+    // The session this panel already holds or is rejoining, or the link it was paired with (seen again once the person changed).
     if (candidate.kind === "rejoin" && (live?.sessionId === candidate.sessionId || attempt?.sessionId === candidate.sessionId)) return
+    if (live?.origin === candidate.secret) return
     const busy = live !== null || attempt?.started === true
     if (busy) {
       tried.add(candidate.key)
@@ -368,6 +380,26 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
       return
     }
     attempt = candidate
+  }
+
+  /** The connecting attempt is given up as the person's Disconnect: a pairing that lands anyway is ended (`run`). */
+  function cancelAttempt() {
+    if (!attempt) return
+    decline(attempt.secret, attempt.sessionId)
+    attempt.cancelled = true
+    attempt.wake?.()
+    attempt = null
+    tell("ended", { reason: "disconnected_in_tab" })
+    show({ phase: "ended", reason: "disconnected_in_tab" })
+  }
+
+  /** Someone other than the person it started for signed in to this tab: the session ends as that person's Disconnect would. */
+  function onPerson(who: string) {
+    if (live) {
+      if (live.user !== who) endLive("disconnected_in_tab")
+      return
+    }
+    if (attempt?.started && attempt.user !== who) cancelAttempt()
   }
 
   function onProject() {
@@ -385,6 +417,7 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
     update(next, who) {
       if (disposed) return
       init = next
+      if (who !== null) onPerson(who)
       userId = who
       if ("cloudProjectId" in next) {
         project = next.cloudProjectId ?? null
@@ -398,14 +431,7 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
         endLive("disconnected_in_tab")
         return
       }
-      if (attempt) {
-        decline(attempt.secret, attempt.sessionId)
-        attempt.cancelled = true
-        attempt.wake?.()
-        attempt = null
-        tell("ended", { reason: "disconnected_in_tab" })
-        show({ phase: "ended", reason: "disconnected_in_tab" })
-      }
+      cancelAttempt()
     },
     dispose() {
       disposed = true

@@ -471,6 +471,7 @@
         "backend/src/lib/app-settings-read-status.ts",
         "backend/src/lib/app-settings-version.ts",
         "backend/src/lib/app-settings.ts",
+        "backend/src/lib/app-token-scopes.ts",
         "backend/src/lib/apply-edl-plan.ts",
         "backend/src/lib/asset-companion-release.ts",
         "backend/src/lib/asset-companions.ts",

@@ -23,6 +23,11 @@ export const OAUTH_SCOPES = [
   "presets:read",
   "workspaces:read",
   "workspaces:write",
+  // The person's video editor, through an editor session they open with a link
+  // (the MCP editor tools): `editor:read` reads the projects and the timeline,
+  // `editor:write` edits and starts paid edits the person confirms.
+  "editor:read",
+  "editor:write",
 ] as const
 
 export type OAuthScope = (typeof OAUTH_SCOPES)[number]

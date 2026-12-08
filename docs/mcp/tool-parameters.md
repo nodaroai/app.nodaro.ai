@@ -426,6 +426,14 @@ Needs `workflows:write` · Nodaro Cloud only.
 | `production_id` | string | yes | The production to copy. |
 | `name` | string |  | Defaults to the source name plus " copy". From 1 to 200 characters. |
 
+## `close_editor_session`
+
+Needs `editor:read` · Nodaro Cloud only.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `session_id` | string | yes | The session_id open_editor_session returned. |
+
 ## `combine_videos`
 
 Needs `workflows:execute`.
@@ -762,6 +770,65 @@ Needs `workflows:write` · Nodaro Cloud only.
 | `expected_version` | integer |  | The `version` you composed this batch against. At least 0. |
 | `strict` | boolean |  | Refuse with a conflict instead of rebasing when the production moved. Needs `expected_version`. |
 | `dry_run` | boolean |  | PREVIEW the batch instead of applying it: what each operation would do, at which version, and nothing written. Use it to show a person the change before they accept it. |
+
+## `editor_add_media`
+
+Needs `editor:read` and `editor:write` · Nodaro Cloud only.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `session_id` | string | yes | The session_id open_editor_session returned. |
+| `items` | object[] | yes | From 1 to 10 items. |
+| `items[].asset_id` | string | yes | A Media asset id or a generation's job id. From 1 to 64 characters. |
+| `place` | object |  |  |
+| `place.at_seconds` | number | yes | Where on the timeline, in seconds. At least 0. |
+| `place.track_id` | string |  | The track to put them on, as editor_get_timeline names it. From 1 to 64 characters. |
+| `place.new_track` | string |  | Put them on a new track above or below that track. One of `above`, `below`. |
+| `label` | string |  | The name of the step in the editor's history. Default "Add media". From 1 to 80 characters. |
+| `agent` | string |  | The name your edits are kept under in the person's history: lowercase letters, digits and dashes. Default "agent". |
+
+## `editor_apply_edits`
+
+Needs `editor:read` and `editor:write` · Nodaro Cloud only.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `session_id` | string | yes | The session_id open_editor_session returned. |
+| `label` | string | yes | A short name for the batch, shown in the editor's history. From 1 to 80 characters. |
+| `ops` | object[] | yes | The editor's operations, each { op, ...its fields }, as editor_get_timeline's operations list them. From 1 to 200 items. |
+| `ops[].op` | string | yes | From 1 to 64 characters. |
+| `expect_revision` | integer | yes | The revision the batch is built on: from editor_get_timeline, or your last successful edit or undo. At least 0. |
+| `agent` | string |  | The name your edits are kept under in the person's history: lowercase letters, digits and dashes. Default "agent". |
+
+## `editor_get_frames`
+
+Needs `editor:read` · Nodaro Cloud only.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `session_id` | string | yes | The session_id open_editor_session returned. |
+| `at_seconds` | number[] | yes | Times on the timeline, in seconds. From 1 to 12 items. |
+| `width` | number |  | Frame width in pixels. Default 640. One of `320`, `480`, `640`. |
+| `sheet` | boolean |  | Join several frames into one contact sheet image. Default: true for several times. |
+
+## `editor_get_timeline`
+
+Needs `editor:read` · Nodaro Cloud only.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `session_id` | string | yes | The session_id open_editor_session returned. |
+| `with_operations` | boolean |  | Also list the operations editor_apply_edits takes. Default false. |
+
+## `editor_undo`
+
+Needs `editor:read` and `editor:write` · Nodaro Cloud only.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `session_id` | string | yes | The session_id open_editor_session returned. |
+| `batch_id` | string | yes | The batch to undo, as editor_apply_edits returned it. |
+| `agent` | string |  | The name your edits are kept under in the person's history: lowercase letters, digits and dashes. Default "agent". |
 
 ## `enhance_prompt`
 
@@ -1543,6 +1610,14 @@ Needs `assets:read`.
 | `job_id` | string | yes | The dub's job id, or the job id of a language added to it. At least 1 character. |
 | `language` | string | yes | A language code the dub lists, or "source" for the original speech. From 2 to 10 characters. |
 | `format` | string |  | The file format. Default srt. One of `srt`, `vtt`. |
+
+## `get_editor_session`
+
+Needs `editor:read` · Nodaro Cloud only.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `session_id` | string | yes | The session_id open_editor_session returned. |
 
 ## `get_job`
 
@@ -2421,6 +2496,14 @@ Needs `workflows:write` and `workflows:execute` · Nodaro Cloud only.
 | `timestamp` | number |  | Seconds, for mode "timestamp". At least 0. |
 | `target` | string |  | What to do with it. Default "new-shot". One of `new-shot`, `start-frame`, `end-frame`, `still`. |
 | `client_request_id` | string |  | Optional retry token (8–128 chars of letters, digits, `_ - . :`). If a call times out or the connection drops, reuse the same value when retrying so the run is not started or charged twice; use a fresh value for a genuinely new run. From 8 to 128 characters. |
+
+## `open_editor_session`
+
+Needs `editor:read` · Nodaro Cloud only.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `project_id` | string |  | The editor project to open (the cut value in the editor's address). |
 
 ## `overlay_images`
 

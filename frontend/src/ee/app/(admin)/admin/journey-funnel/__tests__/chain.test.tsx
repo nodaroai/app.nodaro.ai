@@ -70,7 +70,8 @@ describe("the gates of the path", () => {
       ["visitors", "visitor-days", 2000],
       ["different_visitors", "browsers", 1250],
       ["signin_shown", "visitor-days", 500],
-      ["signed_in", "accounts", 400],
+      // Only the accounts that existed before these days; the new ones are the next row.
+      ["signed_in", "accounts", 120],
       ["signed_up", "accounts", 280],
       ["credits_granted", "accounts", 200],
       ["first_generation", "accounts", 100],
@@ -78,7 +79,7 @@ describe("the gates of the path", () => {
       ["checkout_started", "accounts", 20],
       ["paid", "accounts", 10],
     ])
-    expect(gates.find((g) => g.key === "signed_in")?.note).toBe("120 of them signed up before these days")
+    expect(gates.find((g) => g.key === "signed_in")?.note).toBe("accounts that signed up before these days and used a site signed in on them")
   })
 
   it("has different visitors only for days that are exactly a whole week or month", () => {
@@ -104,7 +105,7 @@ describe("the gates of the path", () => {
   it("says since when the signed-in accounts are recorded, and sets nothing against them", () => {
     const late = { ...SITE, unique: { ...SITE.unique!, accountsFrom: "2026-12-03" } }
     const gate = gatesOf(late, CHAIN, WEEK).find((g) => g.key === "signed_in")
-    expect(gate).toMatchObject({ whole: false, note: "120 of them signed up before these days; recorded since 3 Dec 2026" })
+    expect(gate).toMatchObject({ whole: false, note: "accounts that signed up before these days and used a site signed in on them; recorded since 3 Dec 2026" })
   })
 })
 
@@ -114,10 +115,11 @@ describe("each gate's share", () => {
   it("of the step before: every step against the step of the path above it, the new accounts against the sign-in window", () => {
     expect(shares(gateRows(gatesOf(SITE, CHAIN, WEEK), { kind: "step" }))).toEqual({
       visitors: "—",
-      // Beside the path: no share of their own, and nothing is set against them.
+      // Beside the path: nothing is set against them.
       different_visitors: "—",
       signin_shown: "25%",
-      signed_in: "—",
+      // 120 accounts that came back, against the 500 that saw the sign-in window.
+      signed_in: "≈ 24%",
       // 280 new accounts against the 500 visitor-days that saw the sign-in window.
       signed_up: "≈ 56%",
       credits_granted: "71%",

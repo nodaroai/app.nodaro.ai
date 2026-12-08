@@ -49,11 +49,25 @@
 }
 
 :3000 {
-	# Security headers (no X-Frame-Options — app supports iframe embedding)
+	# Security headers (no X-Frame-Options site-wide — app supports iframe embedding)
 	header {
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"
 		Permissions-Policy "camera=(), microphone=(self), geolocation=()"
+	}
+
+	# The OAuth consent page is the one page no site may frame: a page that
+	# framed it could hide or cover it and steer a person's click on Allow.
+	# Nothing of ours frames it (every connect flow opens it as a page of its
+	# own). Matched on the path as Caddy cleans it, in any case and with an
+	# escaped letter decoded, as the editor routes it; /oauth/authorize/* takes a
+	# trailing slash. Every other page keeps today's headers. These headers guard
+	# a load of the page only; a framed page of the app that moves to it inside
+	# the app loads nothing, so the page itself also offers no Allow in a frame.
+	@consent_screen path /oauth/authorize /oauth/authorize/*
+	header @consent_screen {
+		Content-Security-Policy "frame-ancestors 'none'"
+		X-Frame-Options "DENY"
 	}
 
 	handle /v1/* {

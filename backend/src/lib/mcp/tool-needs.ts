@@ -78,6 +78,7 @@ const GRAPH = "runs a saved graph; every node in it is judged when it runs"
 const UPLOAD = "hands out an upload of the caller's own file and runs no node"
 const ACCOUNT = "reads the caller's balance or account"
 const DIAGNOSTIC = "a connectivity check"
+const EDITOR_TAB = "acts in the person's own open editor tab and runs no node"
 
 /** Recast renders a Generate Video Pro run; every Recast route follows that node (lib/route-node-gate.ts). */
 const RECAST = needs(["generate-video-pro"], "prepares a Recast run, which Generate Video Pro renders")
@@ -191,6 +192,16 @@ export const TOOL_NEEDS: Readonly<Record<string, ToolNeed>> = Object.freeze({
   save_image_defaults: none(OWN_WRITE),
   save_post: none(OWN_WRITE),
   list_saved_posts: none(READ),
+
+  // ── Editor sessions: the person's own editor tab, through a link they open ──
+  open_editor_session: none(EDITOR_TAB),
+  get_editor_session: none(EDITOR_TAB),
+  close_editor_session: none(EDITOR_TAB),
+  editor_get_timeline: none(EDITOR_TAB),
+  editor_get_frames: none(EDITOR_TAB),
+  editor_apply_edits: none(EDITOR_TAB),
+  editor_undo: none(EDITOR_TAB),
+  editor_add_media: none(EDITOR_TAB),
 
   // ── Entities: the library is the caller's; making a sheet runs the node ──
   list_characters: none(READ),

@@ -3,7 +3,7 @@ import { z } from "zod"
 import { supabase } from "../lib/supabase.js"
 import { sendInternalError } from "../lib/http-errors.js"
 import { isMissingColumnError } from "../lib/postgrest-errors.js"
-import { ASSERTION_EXCHANGE_GRANT_TYPE } from "../lib/oauth-tokens.js"
+import { ASSERTION_EXCHANGE_GRANT_TYPE } from "../lib/app-token-scopes.js"
 
 /**
  * Connected apps — every app the signed-in user has granted access to their
@@ -94,6 +94,9 @@ export async function connectedAppsRoutes(app: FastifyInstance) {
           name: row.developer_apps?.name ?? null,
           kind: row.developer_apps?.kind ?? "user",
           homepageUrl: row.developer_apps?.homepage_url ?? null,
+          // The grant as the person approved it: what the app holds, through
+          // the tokens of the consent screen. A token the exchange issued uses
+          // these less the consent-only ones (lib/app-token-scopes.ts).
           scopes: row.scopes_granted ?? [],
           connectedAt: row.created_at,
           lastUsedAt: lastUsed.get(row.id) ?? null,

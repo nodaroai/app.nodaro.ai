@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto"
 import { supabase } from "../lib/supabase.js"
 import { config } from "../lib/config.js"
 import { clientNetworkHash, rateLimitAddressKey, type AddressedRequest } from "../lib/client-address.js"
-import { ALL_SCOPES } from "../lib/scopes.js"
+import { ALL_SCOPES, SCOPES_WITHOUT_CONSENT } from "../lib/scopes.js"
 import { hashSecret } from "./developer-apps.js"
 import { sendInternalError } from "../lib/http-errors.js"
 import { registrationClosedByClientList } from "../lib/mcp-listed-clients.js"
@@ -124,15 +124,17 @@ function genClientSecret(): string {
 }
 
 function parseScope(scope?: string): string[] {
-  if (!scope) return [...ALL_SCOPES]
+  // A client that names no scope is registered for every scope but the
+  // consent-only ones (lib/scopes.ts): it asks for those by name.
+  if (!scope) return [...SCOPES_WITHOUT_CONSENT]
   const requested = scope.split(/\s+/).filter(Boolean)
   const filtered = requested.filter((s) => (ALL_SCOPES as readonly string[]).includes(s))
   // DCR clients (Claude.ai, etc.) often declare legacy OAuth scopes like
   // "openid profile email" that don't intersect Nodaro's surface. Falling back
   // to [] would make the DB row's scopes_requested empty, then every later
   // authorize call fails with invalid_scope. Treat "no recognized scopes" as
-  // "all scopes" — the consent UI is the actual gate.
-  return filtered.length > 0 ? filtered : [...ALL_SCOPES]
+  // naming none — the consent UI is the actual gate.
+  return filtered.length > 0 ? filtered : [...SCOPES_WITHOUT_CONSENT]
 }
 
 async function countOpenRegistrations(clientName: string, redirectUris: string[], kind: string): Promise<number> {

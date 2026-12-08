@@ -31,6 +31,8 @@ import { registerResearchTools } from "./tools/research.js"
 import { registerSavedPostTools } from "./tools/saved-posts.js"
 import { registerCompetitorTools } from "./tools/competitors.js"
 import { registerReplaceAudioTools } from "./tools/verbs-replace-audio.js"
+import { registerEditorSessionTools } from "./tools/editor-session.js"
+import { registerEditorEditTools } from "./tools/editor-edits.js"
 import { registerSkillLoaders } from "./tools/skill-loaders.js"
 import { registerPipelineTools } from "./tools/pipelines.js"
 import { registerReduce } from "./tools/reduce.js"
@@ -336,6 +338,11 @@ export function registerMcpTools(server: McpServer, session: McpSession, opts: M
     registerCompetitorTools({ server, session, fastify: opts.fastify })
     // Replace Audio (replace_audio): the `/v1/replace-audio` route is the cloud plugin's.
     registerReplaceAudioTools({ server, session, fastify: opts.fastify })
+    // Editor sessions (the person's own video editor tab): the
+    // `/v1/editor-agent/internal/*` routes are registered under hasCredits().
+    // Reading needs editor:read; editing needs editor:write as well.
+    registerEditorSessionTools({ server, session, fastify: opts.fastify })
+    registerEditorEditTools({ server, session, fastify: opts.fastify })
   }
   registerReduce({ server, session, fastify: opts.fastify })
   registerPromptHelper({ server, session, fastify: opts.fastify })

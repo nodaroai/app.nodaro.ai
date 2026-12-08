@@ -143,6 +143,14 @@ export interface EndResult {
   by: EndedBy | null
 }
 
+/**
+ * A panel's own end: the session ended now, or had ended before. `not_found`
+ * is every other case in one answer (no such session, a missing secret, or
+ * a secret that is not the session's newest), so ending tells nothing about a
+ * session to anyone without its secret.
+ */
+export type PanelEnd = "ended" | "already_ended" | "not_found"
+
 export interface CreateInput {
   userId: string
   /** The OAuth app whose connection opens the session. */
@@ -161,6 +169,13 @@ export interface SessionStore {
   rejoin(input: { sessionId: string; rejoinToken: string; userId: string; projectId: string | null; editorReady: boolean }): Promise<RejoinResult>
   load(sessionId: string): Promise<SessionRecord | null>
   checkPanel(sessionId: string, userId: string, panelSecret: string | undefined): Promise<PanelCheck>
+  /**
+   * The tab ends its session (by the person): held by the session's newest
+   * panel secret alone, not by who is signed in, so a tab another person has
+   * signed in to can still end the first person's session as their Disconnect
+   * would. The secret is compared in constant time.
+   */
+  endByPanel(sessionId: string, panelSecret: string | undefined, reason: EndReason): Promise<PanelEnd>
   end(sessionId: string, reason: EndReason, by: EndedBy): Promise<EndResult>
   /**
    * The tab is still there: its project is the one held (or a first one is
@@ -439,6 +454,17 @@ export function createSessionStore(opts: { redis: () => Promise<EditorAgentRedis
       if (record.state === "ended") return { ok: false, code: "session_ended", reason: record.endedReason, by: record.endedBy }
       if (record.state !== "paired" || !panelSecret || !sameSecret(panelSecret, record.panelSecretHash)) return { ok: false, code: "not_this_panel" }
       return { ok: true, record }
+    },
+
+    async endByPanel(sessionId, panelSecret, reason) {
+      const record = await store.load(sessionId)
+      // The secret first, whatever the session's state: a missing or wrong one reads as no session at all.
+      // (A session no tab has opened has no secret to match.)
+      if (!record || !panelSecret || !sameSecret(panelSecret, record.panelSecretHash)) return "not_found"
+      if (record.state === "ended") return "already_ended"
+      const ended = await store.end(sessionId, reason, "person")
+      if (!ended.found) return "not_found"
+      return ended.alreadyEnded ? "already_ended" : "ended"
     },
 
     async end(sessionId, reason, by) {

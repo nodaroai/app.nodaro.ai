@@ -231,7 +231,7 @@ export function FunnelChainSection({
             </p>
           )}
           <p className="text-xs text-muted-foreground">
-            A visitor-day is one browser on one day, a different visitor is one browser in a whole week or month, and the rest are accounts. A percentage marked &ldquo;≈&rdquo; sets one unit against another, so it is an estimate and can pass 100%. A step not counted over every day picked gets no percentage and is skipped by the step after it. &ldquo;Different visitors&rdquo; and &ldquo;Signed in&rdquo; stand beside the path: no step is a percentage of them, so the new accounts are set against the people who saw the sign-in window. &ldquo;Signed in&rdquo; is every account that used a site signed in on these days, new or not. Each earlier column gives the count of the same days then, the change to the days picked, and how the percentage moved, in points.
+            A visitor-day is one browser on one day, a different visitor is one browser in a whole week or month, and the rest are accounts. A percentage marked &ldquo;≈&rdquo; sets one unit against another, so it is an estimate and can pass 100%. A step not counted over every day picked gets no percentage and is skipped by the step after it. &ldquo;Different visitors&rdquo; and &ldquo;Signed in to an account they had&rdquo; stand beside the path: no step is a percentage of them. The accounts that came back and the new accounts are both set against the people who saw the sign-in window, and they do not overlap, so the two can be added. Each earlier column gives the count of the same days then, the change to the days picked, and how the percentage moved, in points.
           </p>
           <ChainDrop chain={chainView} />
         </div>

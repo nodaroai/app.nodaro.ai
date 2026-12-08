@@ -14,11 +14,14 @@ import { MAX_ANSWER_BYTES, MAX_OPEN_PER_USER } from "./keys.js"
 export type Details = Readonly<Record<string, unknown>>
 
 interface Entry {
-  readonly status: number
+  /** A number, or, where it depends on the command (an edit is looked for first, a read is asked again), worked out from its details. */
+  readonly status: number | ((d: Details) => number)
   readonly message: (d: Details) => string
   readonly next: (d: Details) => string
   /** The tab may answer a command with it. */
   readonly fromTab?: true
+  /** A tab's answer with it carries the command's kind and ids (as an unknown outcome does), so its recovery can say where to look. */
+  readonly withCommand?: true
 }
 
 const text = (value: unknown): string | null => (typeof value === "string" && value.trim() ? value.trim() : null)
@@ -50,15 +53,15 @@ const lookFirst = (d: Details): string => {
   if (d.kind === "undo") {
     const agent = text(d.agent)
     const which = batch ? `batch ${batch}` : `the newest batch ${agent ? `agent ${agent}` : "your agent"} made (the one you meant to undo)`
-    return `First call editor_get_timeline and look for ${which} in recent_batches: if it is gone, the undo went through; call undo again (with the same batchId) only if it is still there.`
+    return `First call editor_get_timeline and look for ${which} in recent_batches: if it is gone, the undo went through; call editor_undo again (with the same batch_id) only if it is still there.`
   }
   if (batch) {
-    return `First call editor_get_timeline and look for batch ${batch} in recent_batches; send the edit again only if it is not there, with expectRevision set to the revision that call returned, so the edit cannot land twice.`
+    return `First call editor_get_timeline and look for batch ${batch} in recent_batches; send the edit again only if it is not there, with expect_revision set to the revision that call returned, so the edit cannot land twice.`
   }
   const request = text(d.requestId)
   if (request) {
     return (
-      `First call get_editor_session and look at media request ${request} in mediaAdds: once any of its items reads anything but requested, the tab took the request, so do not send it again; send it again only if every item still reads requested a minute from now. ` +
+      `First call get_editor_session and look at media request ${request} in media_adds: once any of its items reads anything but requested, the tab took the request, so do not send it again; send it again only if every item still reads requested a minute from now. ` +
       `If the request is no longer listed (a session keeps its newest 20 requests), its state is not known any more: do not send it again; call editor_get_timeline, and add the files again only if they are not in the editor.`
     )
   }
@@ -225,6 +228,12 @@ export const EDITOR_AGENT_ERRORS = {
     next: fixed("Call editor_get_timeline and build the batch from the new revision."),
     fromTab: true,
   },
+  revision_required: {
+    status: 422,
+    message: fixed("The batch came without the timeline revision it was built on, so it was not sent to the editor. Nothing was applied."),
+    next: fixed("Call editor_get_timeline and send the batch again with expect_revision set to its revision."),
+    fromTab: true,
+  },
   op_failed: {
     status: 422,
     message: (d) => `Operation ${num(d.failedIndex) ?? "?"} failed${editorWords(d.editorMessage) ? `: ${editorWords(d.editorMessage)}` : ""}. Nothing was applied.`,
@@ -261,6 +270,59 @@ export const EDITOR_AGENT_ERRORS = {
     },
     next: fixed("Nothing was undone. Undo works only on a batch while it is the newest change; reverse it with editor_apply_edits instead."),
     fromTab: true,
+  },
+  // The editor refused to commit past the command's deadline: nothing changed, so unlike
+  // outcome_unknown this is NOT look-first — the same call is safe to send again.
+  too_late: {
+    status: 409,
+    message: (d) =>
+      `Nothing was changed: the editor could not start this change in time (the person was in the middle of a change, such as a drag, or the tab was busy)${num(d.revision) !== null ? `. The timeline is at revision ${num(d.revision)}` : ""}.`,
+    next: fixed(
+      "It is safe to send the same call again. For editor_apply_edits, first call editor_get_timeline and pass the revision it returns as expect_revision; editor_undo can be sent again as it was.",
+    ),
+    fromTab: true,
+  },
+  // Answered before the command started: the tab was still working through earlier ones when this one's time ran out.
+  tab_was_busy: {
+    status: 409,
+    message: fixed("The tab was still busy with an earlier command when this one's time was nearly up, so it did not start this one. Nothing was done."),
+    next: fixed("It is safe to send the same call again."),
+    fromTab: true,
+  },
+  // Answered before the command started: the tab shows something other than the session's project.
+  project_not_open: {
+    status: 409,
+    message: fixed("The session's project is not the one on screen in the tab right now (the person may be looking at a saved version). Nothing was done."),
+    next: fixed("Call again in a moment. If it is refused again, ask the person to open the project the session is for in the editor tab, then call again."),
+    fromTab: true,
+  },
+  // The tab could not hand the command to its editor. The tab reports an edit as not made, but an edit is
+  // looked for before it is sent again: the tab's word is the only thing saying so.
+  // 502 for an edit, like outcome_unknown: from these routes a 503 means "try again later", and an edit is looked for first.
+  editor_unreachable: {
+    status: (d) => (EDITS.has(d.kind) ? 502 : 503),
+    message: (d) => `The editor in the tab could not be reached${EDITS.has(d.kind) ? "; the tab reports the edit was not made" : ""}.`,
+    next: (d) =>
+      EDITS.has(d.kind) ? lookFirst(d) : "Call again in a few seconds. If it keeps failing, ask the person to reload the editor tab, then open a new session if this one ends.",
+    fromTab: true,
+    withCommand: true,
+  },
+  // A frames read in a background tab: the browser does not let it draw. Nothing changed.
+  tab_hidden: {
+    status: 409,
+    message: fixed("The editor tab is in the background, so it could not draw the frames. Nothing changed."),
+    next: fixed("Ask the person to bring the editor tab to the front, then call again."),
+    fromTab: true,
+  },
+  // The tab had handed this batch to its editor once already and did not hand it over again. The
+  // first hand-over may have been applied, so it is looked for before anything else is done.
+  batch_already_sent: {
+    status: 409,
+    message: (d) =>
+      `The editor tab was handed ${text(d.batchId) ? `batch ${text(d.batchId)}` : "this batch"} once already, so it did not hand it to the editor again.${maybeMade(d)}`,
+    next: lookFirst,
+    fromTab: true,
+    withCommand: true,
   },
   asset_not_found: {
     status: 404,
@@ -329,7 +391,7 @@ export function refusalOf(code: EditorAgentErrorCode, details: Details = {}): { 
   const entry: Entry = EDITOR_AGENT_ERRORS[code]
   const { editorMessage: _said, ...rest } = details
   return {
-    status: entry.status,
+    status: typeof entry.status === "function" ? entry.status(details) : entry.status,
     body: {
       error: {
         code,
@@ -341,11 +403,16 @@ export function refusalOf(code: EditorAgentErrorCode, details: Details = {}): { 
   }
 }
 
-/** A refusal for what the tab answered a command with: its own code when the tab may use it, else `editor_error`. */
-export function tabErrorOf(error: { code?: unknown; message?: unknown; details?: unknown }): { status: number; body: RefusalBody } {
+/**
+ * A refusal for what the tab answered a command with: its own code when the tab may use it, else `editor_error`.
+ * `command` is the command's kind and ids as the server made them; a code marked `withCommand` carries them
+ * (over anything the tab said of them), so its recovery names the batch or request to look for.
+ */
+export function tabErrorOf(error: { code?: unknown; message?: unknown; details?: unknown }, command: Details = {}): { status: number; body: RefusalBody } {
   const details = (typeof error.details === "object" && error.details !== null && !Array.isArray(error.details) ? error.details : {}) as Details
   const code = isErrorCode(error.code) && (EDITOR_AGENT_ERRORS[error.code] as Entry).fromTab ? error.code : "editor_error"
-  return refusalOf(code, { ...details, editorMessage: error.message })
+  const withCommand = (EDITOR_AGENT_ERRORS[code] as Entry).withCommand === true
+  return refusalOf(code, { ...details, ...(withCommand ? command : {}), editorMessage: error.message })
 }
 
 export function sendRefusal(reply: FastifyReply, code: EditorAgentErrorCode, details?: Details) {

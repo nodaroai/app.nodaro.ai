@@ -50,44 +50,44 @@
     "headers": {
       "access-control-allow-credentials": "true",
       "cache-control": "public, max-age=3600",
-      "content-length": "856",
+      "content-length": "885",
       "content-type": "application/json; charset=utf-8",
       "vary": "Origin"
     },
-    "body": "{\"issuer\":\"https://app.nodaro.ai\",\"authorization_endpoint\":\"https://app.nodaro.ai/v1/oauth/authorize\",\"token_endpoint\":\"https://app.nodaro.ai/v1/oauth/token\",\"registration_endpoint\":\"https://app.nodaro.ai/v1/oauth/register\",\"revocation_endpoint\":\"https://app.nodaro.ai/v1/oauth/revoke\",\"response_types_supported\":[\"code\"],\"grant_types_supported\":[\"authorization_code\"],\"token_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"code_challenge_methods_supported\":[\"S256\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\"],\"revocation_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"service_documentation\":\"https://app.nodaro.ai/docs/oauth\"}"
+    "body": "{\"issuer\":\"https://app.nodaro.ai\",\"authorization_endpoint\":\"https://app.nodaro.ai/v1/oauth/authorize\",\"token_endpoint\":\"https://app.nodaro.ai/v1/oauth/token\",\"registration_endpoint\":\"https://app.nodaro.ai/v1/oauth/register\",\"revocation_endpoint\":\"https://app.nodaro.ai/v1/oauth/revoke\",\"response_types_supported\":[\"code\"],\"grant_types_supported\":[\"authorization_code\"],\"token_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"code_challenge_methods_supported\":[\"S256\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\",\"editor:read\",\"editor:write\"],\"revocation_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"service_documentation\":\"https://app.nodaro.ai/docs/oauth\"}"
   },
   "mcp.nodaro.ai GET /.well-known/oauth-protected-resource": {
     "status": 200,
     "headers": {
       "access-control-allow-credentials": "true",
       "cache-control": "public, max-age=3600",
-      "content-length": "381",
+      "content-length": "410",
       "content-type": "application/json; charset=utf-8",
       "vary": "Origin"
     },
-    "body": "{\"resource\":\"https://mcp.nodaro.ai/mcp\",\"authorization_servers\":[\"https://app.nodaro.ai\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\"],\"bearer_methods_supported\":[\"header\"]}"
+    "body": "{\"resource\":\"https://mcp.nodaro.ai/mcp\",\"authorization_servers\":[\"https://app.nodaro.ai\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\",\"editor:read\",\"editor:write\"],\"bearer_methods_supported\":[\"header\"]}"
   },
   "mcp.nodaro.ai GET /.well-known/oauth-protected-resource/mcp": {
     "status": 200,
     "headers": {
       "access-control-allow-credentials": "true",
       "cache-control": "public, max-age=3600",
-      "content-length": "381",
+      "content-length": "410",
       "content-type": "application/json; charset=utf-8",
       "vary": "Origin"
     },
-    "body": "{\"resource\":\"https://mcp.nodaro.ai/mcp\",\"authorization_servers\":[\"https://app.nodaro.ai\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\"],\"bearer_methods_supported\":[\"header\"]}"
+    "body": "{\"resource\":\"https://mcp.nodaro.ai/mcp\",\"authorization_servers\":[\"https://app.nodaro.ai\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\",\"editor:read\",\"editor:write\"],\"bearer_methods_supported\":[\"header\"]}"
   },
   "mcp.nodaro.ai GET /.well-known/oauth-authorization-server/mcp": {
     "status": 200,
     "headers": {
       "access-control-allow-credentials": "true",
       "cache-control": "public, max-age=3600",
-      "content-length": "856",
+      "content-length": "885",
       "content-type": "application/json; charset=utf-8",
       "vary": "Origin"
     },
-    "body": "{\"issuer\":\"https://app.nodaro.ai\",\"authorization_endpoint\":\"https://app.nodaro.ai/v1/oauth/authorize\",\"token_endpoint\":\"https://app.nodaro.ai/v1/oauth/token\",\"registration_endpoint\":\"https://app.nodaro.ai/v1/oauth/register\",\"revocation_endpoint\":\"https://app.nodaro.ai/v1/oauth/revoke\",\"response_types_supported\":[\"code\"],\"grant_types_supported\":[\"authorization_code\"],\"token_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"code_challenge_methods_supported\":[\"S256\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\"],\"revocation_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"service_documentation\":\"https://app.nodaro.ai/docs/oauth\"}"
+    "body": "{\"issuer\":\"https://app.nodaro.ai\",\"authorization_endpoint\":\"https://app.nodaro.ai/v1/oauth/authorize\",\"token_endpoint\":\"https://app.nodaro.ai/v1/oauth/token\",\"registration_endpoint\":\"https://app.nodaro.ai/v1/oauth/register\",\"revocation_endpoint\":\"https://app.nodaro.ai/v1/oauth/revoke\",\"response_types_supported\":[\"code\"],\"grant_types_supported\":[\"authorization_code\"],\"token_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"code_challenge_methods_supported\":[\"S256\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\",\"editor:read\",\"editor:write\"],\"revocation_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"service_documentation\":\"https://app.nodaro.ai/docs/oauth\"}"
   },
   "mcp.nodaro.ai GET /.well-known/oauth-protected-resource/v1/mcp": {
     "status": 401,
@@ -250,44 +250,44 @@
     "headers": {
       "access-control-allow-credentials": "true",
       "cache-control": "public, max-age=3600",
-      "content-length": "856",
+      "content-length": "885",
       "content-type": "application/json; charset=utf-8",
       "vary": "Origin"
     },
-    "body": "{\"issuer\":\"https://app.nodaro.ai\",\"authorization_endpoint\":\"https://app.nodaro.ai/v1/oauth/authorize\",\"token_endpoint\":\"https://app.nodaro.ai/v1/oauth/token\",\"registration_endpoint\":\"https://app.nodaro.ai/v1/oauth/register\",\"revocation_endpoint\":\"https://app.nodaro.ai/v1/oauth/revoke\",\"response_types_supported\":[\"code\"],\"grant_types_supported\":[\"authorization_code\"],\"token_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"code_challenge_methods_supported\":[\"S256\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\"],\"revocation_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"service_documentation\":\"https://app.nodaro.ai/docs/oauth\"}"
+    "body": "{\"issuer\":\"https://app.nodaro.ai\",\"authorization_endpoint\":\"https://app.nodaro.ai/v1/oauth/authorize\",\"token_endpoint\":\"https://app.nodaro.ai/v1/oauth/token\",\"registration_endpoint\":\"https://app.nodaro.ai/v1/oauth/register\",\"revocation_endpoint\":\"https://app.nodaro.ai/v1/oauth/revoke\",\"response_types_supported\":[\"code\"],\"grant_types_supported\":[\"authorization_code\"],\"token_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"code_challenge_methods_supported\":[\"S256\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\",\"editor:read\",\"editor:write\"],\"revocation_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"service_documentation\":\"https://app.nodaro.ai/docs/oauth\"}"
   },
   "app.nodaro.ai GET /.well-known/oauth-protected-resource": {
     "status": 200,
     "headers": {
       "access-control-allow-credentials": "true",
       "cache-control": "public, max-age=3600",
-      "content-length": "381",
+      "content-length": "410",
       "content-type": "application/json; charset=utf-8",
       "vary": "Origin"
     },
-    "body": "{\"resource\":\"https://mcp.nodaro.ai/mcp\",\"authorization_servers\":[\"https://app.nodaro.ai\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\"],\"bearer_methods_supported\":[\"header\"]}"
+    "body": "{\"resource\":\"https://mcp.nodaro.ai/mcp\",\"authorization_servers\":[\"https://app.nodaro.ai\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\",\"editor:read\",\"editor:write\"],\"bearer_methods_supported\":[\"header\"]}"
   },
   "app.nodaro.ai GET /.well-known/oauth-protected-resource/mcp": {
     "status": 200,
     "headers": {
       "access-control-allow-credentials": "true",
       "cache-control": "public, max-age=3600",
-      "content-length": "381",
+      "content-length": "410",
       "content-type": "application/json; charset=utf-8",
       "vary": "Origin"
     },
-    "body": "{\"resource\":\"https://mcp.nodaro.ai/mcp\",\"authorization_servers\":[\"https://app.nodaro.ai\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\"],\"bearer_methods_supported\":[\"header\"]}"
+    "body": "{\"resource\":\"https://mcp.nodaro.ai/mcp\",\"authorization_servers\":[\"https://app.nodaro.ai\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\",\"editor:read\",\"editor:write\"],\"bearer_methods_supported\":[\"header\"]}"
   },
   "app.nodaro.ai GET /.well-known/oauth-authorization-server/mcp": {
     "status": 200,
     "headers": {
       "access-control-allow-credentials": "true",
       "cache-control": "public, max-age=3600",
-      "content-length": "856",
+      "content-length": "885",
       "content-type": "application/json; charset=utf-8",
       "vary": "Origin"
     },
-    "body": "{\"issuer\":\"https://app.nodaro.ai\",\"authorization_endpoint\":\"https://app.nodaro.ai/v1/oauth/authorize\",\"token_endpoint\":\"https://app.nodaro.ai/v1/oauth/token\",\"registration_endpoint\":\"https://app.nodaro.ai/v1/oauth/register\",\"revocation_endpoint\":\"https://app.nodaro.ai/v1/oauth/revoke\",\"response_types_supported\":[\"code\"],\"grant_types_supported\":[\"authorization_code\"],\"token_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"code_challenge_methods_supported\":[\"S256\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\"],\"revocation_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"service_documentation\":\"https://app.nodaro.ai/docs/oauth\"}"
+    "body": "{\"issuer\":\"https://app.nodaro.ai\",\"authorization_endpoint\":\"https://app.nodaro.ai/v1/oauth/authorize\",\"token_endpoint\":\"https://app.nodaro.ai/v1/oauth/token\",\"registration_endpoint\":\"https://app.nodaro.ai/v1/oauth/register\",\"revocation_endpoint\":\"https://app.nodaro.ai/v1/oauth/revoke\",\"response_types_supported\":[\"code\"],\"grant_types_supported\":[\"authorization_code\"],\"token_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"code_challenge_methods_supported\":[\"S256\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\",\"editor:read\",\"editor:write\"],\"revocation_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"service_documentation\":\"https://app.nodaro.ai/docs/oauth\"}"
   },
   "app.nodaro.ai GET /.well-known/oauth-protected-resource/v1/mcp": {
     "status": 401,
@@ -453,44 +453,44 @@
     "headers": {
       "access-control-allow-credentials": "true",
       "cache-control": "public, max-age=3600",
-      "content-length": "856",
+      "content-length": "885",
       "content-type": "application/json; charset=utf-8",
       "vary": "Origin"
     },
-    "body": "{\"issuer\":\"https://app.nodaro.ai\",\"authorization_endpoint\":\"https://app.nodaro.ai/v1/oauth/authorize\",\"token_endpoint\":\"https://app.nodaro.ai/v1/oauth/token\",\"registration_endpoint\":\"https://app.nodaro.ai/v1/oauth/register\",\"revocation_endpoint\":\"https://app.nodaro.ai/v1/oauth/revoke\",\"response_types_supported\":[\"code\"],\"grant_types_supported\":[\"authorization_code\"],\"token_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"code_challenge_methods_supported\":[\"S256\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\"],\"revocation_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"service_documentation\":\"https://app.nodaro.ai/docs/oauth\"}"
+    "body": "{\"issuer\":\"https://app.nodaro.ai\",\"authorization_endpoint\":\"https://app.nodaro.ai/v1/oauth/authorize\",\"token_endpoint\":\"https://app.nodaro.ai/v1/oauth/token\",\"registration_endpoint\":\"https://app.nodaro.ai/v1/oauth/register\",\"revocation_endpoint\":\"https://app.nodaro.ai/v1/oauth/revoke\",\"response_types_supported\":[\"code\"],\"grant_types_supported\":[\"authorization_code\"],\"token_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"code_challenge_methods_supported\":[\"S256\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\",\"editor:read\",\"editor:write\"],\"revocation_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"service_documentation\":\"https://app.nodaro.ai/docs/oauth\"}"
   },
   "studio.example.com GET /.well-known/oauth-protected-resource": {
     "status": 200,
     "headers": {
       "access-control-allow-credentials": "true",
       "cache-control": "public, max-age=3600",
-      "content-length": "381",
+      "content-length": "410",
       "content-type": "application/json; charset=utf-8",
       "vary": "Origin"
     },
-    "body": "{\"resource\":\"https://mcp.nodaro.ai/mcp\",\"authorization_servers\":[\"https://app.nodaro.ai\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\"],\"bearer_methods_supported\":[\"header\"]}"
+    "body": "{\"resource\":\"https://mcp.nodaro.ai/mcp\",\"authorization_servers\":[\"https://app.nodaro.ai\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\",\"editor:read\",\"editor:write\"],\"bearer_methods_supported\":[\"header\"]}"
   },
   "studio.example.com GET /.well-known/oauth-protected-resource/mcp": {
     "status": 200,
     "headers": {
       "access-control-allow-credentials": "true",
       "cache-control": "public, max-age=3600",
-      "content-length": "381",
+      "content-length": "410",
       "content-type": "application/json; charset=utf-8",
       "vary": "Origin"
     },
-    "body": "{\"resource\":\"https://mcp.nodaro.ai/mcp\",\"authorization_servers\":[\"https://app.nodaro.ai\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\"],\"bearer_methods_supported\":[\"header\"]}"
+    "body": "{\"resource\":\"https://mcp.nodaro.ai/mcp\",\"authorization_servers\":[\"https://app.nodaro.ai\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\",\"editor:read\",\"editor:write\"],\"bearer_methods_supported\":[\"header\"]}"
   },
   "studio.example.com GET /.well-known/oauth-authorization-server/mcp": {
     "status": 200,
     "headers": {
       "access-control-allow-credentials": "true",
       "cache-control": "public, max-age=3600",
-      "content-length": "856",
+      "content-length": "885",
       "content-type": "application/json; charset=utf-8",
       "vary": "Origin"
     },
-    "body": "{\"issuer\":\"https://app.nodaro.ai\",\"authorization_endpoint\":\"https://app.nodaro.ai/v1/oauth/authorize\",\"token_endpoint\":\"https://app.nodaro.ai/v1/oauth/token\",\"registration_endpoint\":\"https://app.nodaro.ai/v1/oauth/register\",\"revocation_endpoint\":\"https://app.nodaro.ai/v1/oauth/revoke\",\"response_types_supported\":[\"code\"],\"grant_types_supported\":[\"authorization_code\"],\"token_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"code_challenge_methods_supported\":[\"S256\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\"],\"revocation_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"service_documentation\":\"https://app.nodaro.ai/docs/oauth\"}"
+    "body": "{\"issuer\":\"https://app.nodaro.ai\",\"authorization_endpoint\":\"https://app.nodaro.ai/v1/oauth/authorize\",\"token_endpoint\":\"https://app.nodaro.ai/v1/oauth/token\",\"registration_endpoint\":\"https://app.nodaro.ai/v1/oauth/register\",\"revocation_endpoint\":\"https://app.nodaro.ai/v1/oauth/revoke\",\"response_types_supported\":[\"code\"],\"grant_types_supported\":[\"authorization_code\"],\"token_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"code_challenge_methods_supported\":[\"S256\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\",\"editor:read\",\"editor:write\"],\"revocation_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"service_documentation\":\"https://app.nodaro.ai/docs/oauth\"}"
   },
   "studio.example.com GET /.well-known/oauth-protected-resource/v1/mcp": {
     "status": 401,
@@ -656,44 +656,44 @@
     "headers": {
       "access-control-allow-credentials": "true",
       "cache-control": "public, max-age=3600",
-      "content-length": "856",
+      "content-length": "885",
       "content-type": "application/json; charset=utf-8",
       "vary": "Origin"
     },
-    "body": "{\"issuer\":\"https://app.nodaro.ai\",\"authorization_endpoint\":\"https://app.nodaro.ai/v1/oauth/authorize\",\"token_endpoint\":\"https://app.nodaro.ai/v1/oauth/token\",\"registration_endpoint\":\"https://app.nodaro.ai/v1/oauth/register\",\"revocation_endpoint\":\"https://app.nodaro.ai/v1/oauth/revoke\",\"response_types_supported\":[\"code\"],\"grant_types_supported\":[\"authorization_code\"],\"token_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"code_challenge_methods_supported\":[\"S256\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\"],\"revocation_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"service_documentation\":\"https://app.nodaro.ai/docs/oauth\"}"
+    "body": "{\"issuer\":\"https://app.nodaro.ai\",\"authorization_endpoint\":\"https://app.nodaro.ai/v1/oauth/authorize\",\"token_endpoint\":\"https://app.nodaro.ai/v1/oauth/token\",\"registration_endpoint\":\"https://app.nodaro.ai/v1/oauth/register\",\"revocation_endpoint\":\"https://app.nodaro.ai/v1/oauth/revoke\",\"response_types_supported\":[\"code\"],\"grant_types_supported\":[\"authorization_code\"],\"token_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"code_challenge_methods_supported\":[\"S256\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\",\"editor:read\",\"editor:write\"],\"revocation_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"service_documentation\":\"https://app.nodaro.ai/docs/oauth\"}"
   },
   "unlisted.example.net GET /.well-known/oauth-protected-resource": {
     "status": 200,
     "headers": {
       "access-control-allow-credentials": "true",
       "cache-control": "public, max-age=3600",
-      "content-length": "381",
+      "content-length": "410",
       "content-type": "application/json; charset=utf-8",
       "vary": "Origin"
     },
-    "body": "{\"resource\":\"https://mcp.nodaro.ai/mcp\",\"authorization_servers\":[\"https://app.nodaro.ai\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\"],\"bearer_methods_supported\":[\"header\"]}"
+    "body": "{\"resource\":\"https://mcp.nodaro.ai/mcp\",\"authorization_servers\":[\"https://app.nodaro.ai\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\",\"editor:read\",\"editor:write\"],\"bearer_methods_supported\":[\"header\"]}"
   },
   "unlisted.example.net GET /.well-known/oauth-protected-resource/mcp": {
     "status": 200,
     "headers": {
       "access-control-allow-credentials": "true",
       "cache-control": "public, max-age=3600",
-      "content-length": "381",
+      "content-length": "410",
       "content-type": "application/json; charset=utf-8",
       "vary": "Origin"
     },
-    "body": "{\"resource\":\"https://mcp.nodaro.ai/mcp\",\"authorization_servers\":[\"https://app.nodaro.ai\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\"],\"bearer_methods_supported\":[\"header\"]}"
+    "body": "{\"resource\":\"https://mcp.nodaro.ai/mcp\",\"authorization_servers\":[\"https://app.nodaro.ai\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\",\"editor:read\",\"editor:write\"],\"bearer_methods_supported\":[\"header\"]}"
   },
   "unlisted.example.net GET /.well-known/oauth-authorization-server/mcp": {
     "status": 200,
     "headers": {
       "access-control-allow-credentials": "true",
       "cache-control": "public, max-age=3600",
-      "content-length": "856",
+      "content-length": "885",
       "content-type": "application/json; charset=utf-8",
       "vary": "Origin"
     },
-    "body": "{\"issuer\":\"https://app.nodaro.ai\",\"authorization_endpoint\":\"https://app.nodaro.ai/v1/oauth/authorize\",\"token_endpoint\":\"https://app.nodaro.ai/v1/oauth/token\",\"registration_endpoint\":\"https://app.nodaro.ai/v1/oauth/register\",\"revocation_endpoint\":\"https://app.nodaro.ai/v1/oauth/revoke\",\"response_types_supported\":[\"code\"],\"grant_types_supported\":[\"authorization_code\"],\"token_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"code_challenge_methods_supported\":[\"S256\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\"],\"revocation_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"service_documentation\":\"https://app.nodaro.ai/docs/oauth\"}"
+    "body": "{\"issuer\":\"https://app.nodaro.ai\",\"authorization_endpoint\":\"https://app.nodaro.ai/v1/oauth/authorize\",\"token_endpoint\":\"https://app.nodaro.ai/v1/oauth/token\",\"registration_endpoint\":\"https://app.nodaro.ai/v1/oauth/register\",\"revocation_endpoint\":\"https://app.nodaro.ai/v1/oauth/revoke\",\"response_types_supported\":[\"code\"],\"grant_types_supported\":[\"authorization_code\"],\"token_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"code_challenge_methods_supported\":[\"S256\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\",\"editor:read\",\"editor:write\"],\"revocation_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"service_documentation\":\"https://app.nodaro.ai/docs/oauth\"}"
   },
   "unlisted.example.net GET /.well-known/oauth-protected-resource/v1/mcp": {
     "status": 401,
@@ -859,44 +859,44 @@
     "headers": {
       "access-control-allow-credentials": "true",
       "cache-control": "public, max-age=3600",
-      "content-length": "856",
+      "content-length": "885",
       "content-type": "application/json; charset=utf-8",
       "vary": "Origin"
     },
-    "body": "{\"issuer\":\"https://app.nodaro.ai\",\"authorization_endpoint\":\"https://app.nodaro.ai/v1/oauth/authorize\",\"token_endpoint\":\"https://app.nodaro.ai/v1/oauth/token\",\"registration_endpoint\":\"https://app.nodaro.ai/v1/oauth/register\",\"revocation_endpoint\":\"https://app.nodaro.ai/v1/oauth/revoke\",\"response_types_supported\":[\"code\"],\"grant_types_supported\":[\"authorization_code\"],\"token_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"code_challenge_methods_supported\":[\"S256\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\"],\"revocation_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"service_documentation\":\"https://app.nodaro.ai/docs/oauth\"}"
+    "body": "{\"issuer\":\"https://app.nodaro.ai\",\"authorization_endpoint\":\"https://app.nodaro.ai/v1/oauth/authorize\",\"token_endpoint\":\"https://app.nodaro.ai/v1/oauth/token\",\"registration_endpoint\":\"https://app.nodaro.ai/v1/oauth/register\",\"revocation_endpoint\":\"https://app.nodaro.ai/v1/oauth/revoke\",\"response_types_supported\":[\"code\"],\"grant_types_supported\":[\"authorization_code\"],\"token_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"code_challenge_methods_supported\":[\"S256\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\",\"editor:read\",\"editor:write\"],\"revocation_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"service_documentation\":\"https://app.nodaro.ai/docs/oauth\"}"
   },
   "app.nodaro.ai + x-forwarded-host studio.example.com GET /.well-known/oauth-protected-resource": {
     "status": 200,
     "headers": {
       "access-control-allow-credentials": "true",
       "cache-control": "public, max-age=3600",
-      "content-length": "381",
+      "content-length": "410",
       "content-type": "application/json; charset=utf-8",
       "vary": "Origin"
     },
-    "body": "{\"resource\":\"https://mcp.nodaro.ai/mcp\",\"authorization_servers\":[\"https://app.nodaro.ai\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\"],\"bearer_methods_supported\":[\"header\"]}"
+    "body": "{\"resource\":\"https://mcp.nodaro.ai/mcp\",\"authorization_servers\":[\"https://app.nodaro.ai\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\",\"editor:read\",\"editor:write\"],\"bearer_methods_supported\":[\"header\"]}"
   },
   "app.nodaro.ai + x-forwarded-host studio.example.com GET /.well-known/oauth-protected-resource/mcp": {
     "status": 200,
     "headers": {
       "access-control-allow-credentials": "true",
       "cache-control": "public, max-age=3600",
-      "content-length": "381",
+      "content-length": "410",
       "content-type": "application/json; charset=utf-8",
       "vary": "Origin"
     },
-    "body": "{\"resource\":\"https://mcp.nodaro.ai/mcp\",\"authorization_servers\":[\"https://app.nodaro.ai\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\"],\"bearer_methods_supported\":[\"header\"]}"
+    "body": "{\"resource\":\"https://mcp.nodaro.ai/mcp\",\"authorization_servers\":[\"https://app.nodaro.ai\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\",\"editor:read\",\"editor:write\"],\"bearer_methods_supported\":[\"header\"]}"
   },
   "app.nodaro.ai + x-forwarded-host studio.example.com GET /.well-known/oauth-authorization-server/mcp": {
     "status": 200,
     "headers": {
       "access-control-allow-credentials": "true",
       "cache-control": "public, max-age=3600",
-      "content-length": "856",
+      "content-length": "885",
       "content-type": "application/json; charset=utf-8",
       "vary": "Origin"
     },
-    "body": "{\"issuer\":\"https://app.nodaro.ai\",\"authorization_endpoint\":\"https://app.nodaro.ai/v1/oauth/authorize\",\"token_endpoint\":\"https://app.nodaro.ai/v1/oauth/token\",\"registration_endpoint\":\"https://app.nodaro.ai/v1/oauth/register\",\"revocation_endpoint\":\"https://app.nodaro.ai/v1/oauth/revoke\",\"response_types_supported\":[\"code\"],\"grant_types_supported\":[\"authorization_code\"],\"token_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"code_challenge_methods_supported\":[\"S256\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\"],\"revocation_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"service_documentation\":\"https://app.nodaro.ai/docs/oauth\"}"
+    "body": "{\"issuer\":\"https://app.nodaro.ai\",\"authorization_endpoint\":\"https://app.nodaro.ai/v1/oauth/authorize\",\"token_endpoint\":\"https://app.nodaro.ai/v1/oauth/token\",\"registration_endpoint\":\"https://app.nodaro.ai/v1/oauth/register\",\"revocation_endpoint\":\"https://app.nodaro.ai/v1/oauth/revoke\",\"response_types_supported\":[\"code\"],\"grant_types_supported\":[\"authorization_code\"],\"token_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"code_challenge_methods_supported\":[\"S256\"],\"scopes_supported\":[\"workflows:read\",\"workflows:write\",\"workflows:execute\",\"jobs:read\",\"assets:read\",\"assets:write\",\"credits:read\",\"apps:read\",\"pipelines:read\",\"pipelines:execute\",\"pipelines:approve\",\"presets:read\",\"workspaces:read\",\"workspaces:write\",\"editor:read\",\"editor:write\"],\"revocation_endpoint_auth_methods_supported\":[\"client_secret_post\"],\"service_documentation\":\"https://app.nodaro.ai/docs/oauth\"}"
   },
   "app.nodaro.ai + x-forwarded-host studio.example.com GET /.well-known/oauth-protected-resource/v1/mcp": {
     "status": 401,

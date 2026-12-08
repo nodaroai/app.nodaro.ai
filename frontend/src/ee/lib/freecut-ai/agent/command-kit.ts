@@ -133,3 +133,5 @@ export const agentOf = (args: Readonly<Record<string, unknown>>) => text(args.ag
 /** The editor did not answer within the wait (as opposed to not being reachable at all). */
 export const noAnswer = (error: unknown) => error instanceof EditorLinkError && error.reason === "no-answer"
 export const num = (value: unknown): number | undefined => (typeof value === "number" && Number.isFinite(value) ? value : undefined)
+/** A timeline revision: a whole number from 0, else none. */
+export const revisionOf = (value: unknown): number | undefined => (Number.isSafeInteger(value) && (value as number) >= 0 ? (value as number) : undefined)

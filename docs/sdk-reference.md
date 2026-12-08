@@ -6835,7 +6835,11 @@ console.log(data.clientId, data.clientSecret) // save both
 
 - `redirectUris`: 1-10 entries, each `https://...` or `http://localhost...`
 - `allowedOrigins`: 0-5 bare origins (no path/query/hash)
-- `scopesRequested`: at least 1 scope from the `DeveloperAppScope` union
+- `scopesRequested`: at least 1 scope from the `DeveloperAppScope` union. It
+  includes `editor:read` and `editor:write`, which give the app's MCP
+  connection the [editor-session tools](./mcp/tools.md#editor-session-tools)
+  (Nodaro Cloud). The SDK has no editor-session methods: those tools are MCP
+  only, and a personal API key is never given either scope.
 
 #### `update(id, input)`
 

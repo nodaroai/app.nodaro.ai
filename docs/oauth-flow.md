@@ -74,7 +74,12 @@ The seven steps in plain English:
    the signed-in account the token will belong to — the browser's current
    session — and offers **Use a different account**, which signs out and
    returns to the same consent URL so the grant can be made from another
-   account.
+   account. The consent page cannot be shown inside a frame: it is served
+   with `Content-Security-Policy: frame-ancestors 'none'` and
+   `X-Frame-Options: DENY`, so open it as a page of its own (a redirect or a
+   pop-up window), never in an iframe. If it is reached inside a frame
+   anyway (another page of the app that was framed moved to it), it offers
+   no Allow, only a link that opens the same request in a new window.
 4. **User clicks Allow.** The frontend POSTs to `/v1/oauth/authorize`
    (authenticated as the user) and receives a one-shot authorization
    `code`.
@@ -168,7 +173,7 @@ authorization-server document advertises:
   `grant_types_supported: ["authorization_code"]`
 - `code_challenge_methods_supported: ["S256"]` (PKCE — S256 only)
 - `token_endpoint_auth_methods_supported: ["client_secret_post"]`
-- all 11 entries in `scopes_supported`
+- every scope of the [vocabulary](#4-scope-vocabulary) in `scopes_supported`
 
 #### On a deployment that serves MCP by path
 
@@ -227,6 +232,15 @@ screen renders an extra warning so the user knows the app identity wasn't
 vetted by an operator. Its declared
 scopes are informational — the user-controlled consent screen is the
 actual gate, so any valid Nodaro scope may be requested at authorize-time.
+
+A client that names no `scope` when it registers (or names none Nodaro
+knows) is registered for every scope but the
+[consent-only ones](#consent-only-scopes), `editor:read` and `editor:write`,
+and the registration's answer lists that set in `scope`. A client that wants
+them names them. A `dynamic_mcp` client may still ask for them on the consent
+screen, where the person allows them or not; a `community_instance` client's
+declared scopes are checked there, so it must have named them when it
+registered.
 
 ### Deployments that list their MCP clients
 
@@ -292,7 +306,7 @@ your server only:
 | `assertion` | The signed assertion (below). In the body, never in the URL. |
 | `client_id`, `client_secret` | The client the exchange is on for. A confidential client: the secret is required. |
 | `resource` | The MCP endpoint the token is for, exactly as this deployment states it: `MCP_PUBLIC_URL` + `/mcp`, or on a deployment that serves [MCP by path](deployment.md#mcp-by-path-no-dedicated-mcp-host) the endpoint on the host you call the token endpoint through (`https://<host>/v1/mcp`). A trailing slash is ignored; nothing else is. |
-| `scope` | Optional, space-separated. Never wider than the client's `scopesRequested`; omitted = all of them. |
+| `scope` | Optional, space-separated. Never wider than the client's `scopesRequested`, and never a [consent-only scope](#consent-only-scopes): a request naming `editor:read` or `editor:write` is refused with `invalid_scope`. Omitted = all of the client's `scopesRequested` but the consent-only ones. |
 
 A complete example, every value made up:
 
@@ -380,7 +394,7 @@ async function nodaroMcpToken(person: { id: string; email: string }) {
 | 400 | `invalid_request` | A part is missing (the `assertion`, say) |
 | 401 | `invalid_client` | No `client_secret`, or the wrong one. Checked before the assertion is read, so a refused request spends nothing. |
 | 400 | `invalid_target` | `resource` missing, or not this deployment's MCP endpoint (the description names the endpoint) |
-| 400 | `invalid_scope` | A `scope` the client may not request |
+| 400 | `invalid_scope` | A `scope` the client may not request, or a consent-only scope (`editor:read`, `editor:write`), which an exchange never grants. Also when the client declares no scope a token could carry. |
 | 400 | `invalid_grant` | The assertion: bad signature, wrong `aud`, expired, lifetime over the cap, no `jti`, no email, or already used — the description says which. Or no account: the person cannot be signed in by the provider's assertions (an unverified address with no account, an existing account the linking rules do not adopt, a blocked account), or revoked your app (below). Every account outcome has the same description, so the endpoint never tells whether an account exists. |
 | 429 | `slow_down` | Too many exchanges from your network or for your client in a minute (300 each); wait `Retry-After` seconds |
 | 503 | `temporarily_unavailable` | The exchange cannot be checked right now; try again |
@@ -399,7 +413,7 @@ for the same client — reconnects it.
 
 ## 4. Scope vocabulary
 
-There are 14 scopes total. The canonical list is `OAUTH_SCOPES` in
+There are 16 scopes total. The canonical list is `OAUTH_SCOPES` in
 [`packages/shared/src/oauth-scopes.ts`](https://github.com/nodaroai/app.nodaro.ai/blob/main/packages/shared/src/oauth-scopes.ts)
 — the server validates against it and `@nodaro/sdk` types `DeveloperAppScope` from it.
 
@@ -419,17 +433,63 @@ There are 14 scopes total. The canonical list is `OAUTH_SCOPES` in
 | `presets:read` | Read the user's saved node presets | `GET /v1/node-presets`, `GET /v1/node-presets/favorites`, `GET /v1/node-preset-groups`; the MCP `list_node_presets` / `get_node_preset` tools. The built-in catalog (`GET /v1/node-presets/factory`) is public and needs no scope; the MCP `list_node_presets` tool still requires `presets:read` because it mixes in the caller's own presets. Writing presets needs `assets:write` |
 | `workspaces:read` | See the workspaces the user belongs to | the MCP `list_workspaces` tool |
 | `workspaces:write` | Choose which workspace the app works in | the MCP `select_workspace` tool |
+| `editor:read` | Read the user's video editor projects and the timeline open in their editor | the MCP editor-session tools that read: `open_editor_session`, `get_editor_session`, `close_editor_session`, `editor_get_timeline`, `editor_get_frames` (Nodaro Cloud; see [Editor session tools](mcp/tools.md#editor-session-tools)) |
+| `editor:write` | Edit the user's video editor projects, and start paid edits the user confirms in the editor | with `editor:read`, the MCP editor-session tools that change the timeline: `editor_apply_edits`, `editor_undo`, `editor_add_media` |
 
 `GET /v1/app/:slug`, the public app loader, needs no scope. Scopes apply to
 OAuth app tokens only: session tokens and personal API tokens are not
-scope-checked.
+scope-checked. The exception is the two `editor:*` scopes: a personal API
+token is never given them, so the editor-session tools are only for an app the
+user authorized.
+
+<a id="consent-only-scopes"></a>**Consent-only scopes.** `editor:read` and
+`editor:write` let an app work in the editor the person has open in their
+browser, so they reach a token only through the person's own click on the
+consent screen:
+
+- The [assertion exchange](#assertion-exchange) never grants them. A request
+  that names one is refused (`400 invalid_scope`), and an exchange that names
+  no scope leaves them out, whatever scopes the client declares.
+- A client that [registers itself](#dynamic-client-registration-dcr) without
+  naming scopes is not registered for them; it names them to be.
+- A personal API token, a [plugin connection](#plugin-connect-handshake-figma)
+  and Nodaro's own in-app assistants never hold them.
+
+A person has one grant per app, and the latest grant decides its scopes. A
+token's consent-only scopes also depend on how the token was issued, which
+each token records: `authorization_code` for a token from the consent screen
+or a plugin connection, `urn:ietf:params:oauth:grant-type:jwt-bearer` for one
+from the exchange. A token recorded as `authorization_code` uses every scope
+of the grant; a token recorded as anything else, or whose record cannot be
+read, uses the grant's scopes without the consent-only ones. Tokens issued
+before the record existed are recorded as `authorization_code`. So a client
+that both obtains tokens by the exchange and asks the person's consent works
+like this:
+
+- An exchange for that person keeps, in the grant, the consent-only scopes
+  the person allowed on the consent screen. The app's consent-screen tokens
+  keep the editor, its exchanged tokens never have it, whatever the order of
+  the two.
+- A later consent sets the grant to what the person allows then, editor
+  included or not, for every token of the app.
+- Revoking the app in **Settings → Connected apps** ends every token of the
+  grant, both kinds.
+
+Connected apps lists the grant as the person allowed it. Changing the scopes
+an app declares (`PATCH /v1/developer-apps/:id`) changes no existing grant.
+
+A person's own session cannot write their grants directly through the
+database API: the grant table is read-only for it, and every change goes
+through Nodaro's routes (consent, Connected apps, Connected instances).
 
 > **Honest disclosure:** most scopes gate real routes today —
 > `workflows:read`, `workflows:write`, `workflows:execute`, `jobs:read`,
 > `apps:read`, the three `pipelines:*` scopes, `assets:read`, `assets:write`,
-> `presets:read` and the two `workspaces:*` scopes. Only one is a reserved name
-> that future routes will gate: `credits:read`. The two
-> `workspaces:*` scopes are never added to a grant made before they existed. Request scopes only if you actually intend to use them —
+> `presets:read`, the two `workspaces:*` scopes and the two `editor:*`
+> scopes. Only one is a reserved name that future routes will gate:
+> `credits:read`. The two `workspaces:*` scopes and the two `editor:*` scopes
+> are never added to a grant made before they existed: the user reconnects the
+> app to grant them. Request scopes only if you actually intend to use them —
 > minimal scope sets earn user trust.
 
 **Managing published apps (`/v1/apps/*`).** With an OAuth app token,

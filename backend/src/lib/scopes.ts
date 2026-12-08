@@ -59,7 +59,31 @@ export const PERSONAL_KEY_MCP_SCOPES: readonly Scope[] = [
 export const PERSONAL_KEY_MCP_WITHHELD: Readonly<Partial<Record<Scope, string>>> = {
   "workspaces:read": "Not grandfathered onto existing grants (above); withheld from personal keys the same way.",
   "workspaces:write": "Not grandfathered onto existing grants (above); withheld from personal keys the same way.",
+  "editor:read":
+    "An editor session acts in the person's own open editor tab, which they connect by opening a link; only an OAuth app the person authorized for it may open one, and the editor-session routes refuse a key (`personal_key_refused`).",
+  "editor:write":
+    "Edits the person's open editor tab and can start paid edits they confirm there; only an OAuth app the person authorized for it, never a key that reaches every route as the account.",
 }
+
+/**
+ * Scopes a person grants only by their own click on the consent screen
+ * (decided 2026-12-08): never by the MCP assertion exchange, never by default
+ * to a client that registers without naming scopes, never to a personal key
+ * or a first-party surface. An editor session acts in the person's open
+ * editor tab, so it needs the person to have said yes to exactly that.
+ * `__tests__/consent-only-scopes.test.ts` lists every path that makes a
+ * token's or a session's scopes without that click, and how each is held.
+ */
+export const CONSENT_ONLY_SCOPES: readonly Scope[] = ["editor:read", "editor:write"]
+
+const CONSENT_ONLY_SET = new Set<string>(CONSENT_ONLY_SCOPES)
+
+export function isConsentOnlyScope(s: string): boolean {
+  return CONSENT_ONLY_SET.has(s)
+}
+
+/** Every scope but the consent-only ones: the most a path with no consent click may grant, and what a client that names no scope is registered for. */
+export const SCOPES_WITHOUT_CONSENT: readonly Scope[] = ALL_SCOPES.filter((s) => !CONSENT_ONLY_SET.has(s))
 
 export function isValidScope(s: string): s is Scope {
   return ALL_SCOPES_SET.has(s)

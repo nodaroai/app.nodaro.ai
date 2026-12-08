@@ -57,7 +57,10 @@ function setup() {
     heartbeat: vi.fn<AgentApi["heartbeat"]>(async () => okv({ state: "connected" })),
     reply: vi.fn<AgentApi["reply"]>(async () => okv(null)),
     media: vi.fn<AgentApi["media"]>(async () => okv(null)),
-    end: vi.fn<AgentApi["end"]>(async () => okv(null)),
+    // As the server answers: the session's own panel secret ends it, whoever is signed in; anything else is not found.
+    end: vi.fn<AgentApi["end"]>(async (sessionId, secret) =>
+      sessionId === SID && secret === GRANT.panelSecret ? okv(null) : refused(404, "session_not_found"),
+    ),
     openStream: vi.fn<AgentApi["openStream"]>((_sid, _secret, signal) => feed.open(signal)),
   }
   const posts: Array<{ type: string; payload: Record<string, unknown> }> = []
@@ -285,6 +288,92 @@ describe("Disconnect holds", () => {
     s.session.update(base({ agentRejoin: { sessionId: SID, credential: "D".repeat(43) } }), USER)
     await flush()
     expect(s.api.rejoin).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("another person signs in", () => {
+  it("while connected: the session is ended here and on the server, and neither its link nor its credential is tried for them", async () => {
+    const s = setup()
+    s.session.update(base({ agentLink: LINK, cloudProjectId: PROJECT_X }), USER)
+    await flush()
+    s.session.update(base({ agentLink: LINK, cloudProjectId: PROJECT_X }), "user-2")
+    await flush()
+    expect(s.states().at(-1)).toEqual({ state: "ended", reason: "disconnected_in_tab" })
+    expect(s.session.view()).toEqual({ phase: "ended", reason: "disconnected_in_tab" })
+    expect(s.api.end).toHaveBeenCalledWith(SID, GRANT.panelSecret, "disconnect")
+    // The end carries the first person's session secret, which ends it on the server whoever is signed in now.
+    await expect(s.api.end.mock.results[0]!.value).resolves.toEqual(okv(null))
+    s.session.update(base({ agentRejoin: { sessionId: SID, credential: GRANT.rejoinToken }, cloudProjectId: PROJECT_X }), "user-2")
+    s.session.update(base({ agentLink: LINK, cloudProjectId: PROJECT_X }), USER)
+    await flush()
+    expect(s.api.pair).toHaveBeenCalledTimes(1)
+    expect(s.api.rejoin).not.toHaveBeenCalled()
+  })
+
+  it("an end the server refuses (404, as it did when the end was held by the signed-in account): tried once, and never rejoined here", async () => {
+    const s = setup()
+    s.api.end.mockResolvedValue(refused(404, "session_not_found"))
+    s.session.update(base({ agentLink: LINK, cloudProjectId: PROJECT_X }), USER)
+    await flush()
+    s.session.update(base({ agentLink: LINK, cloudProjectId: PROJECT_X }), "user-2")
+    await flush()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(s.api.end).toHaveBeenCalledTimes(1)
+    expect(s.api.end).toHaveBeenCalledWith(SID, GRANT.panelSecret, "disconnect")
+    expect(s.session.view()).toEqual({ phase: "ended", reason: "disconnected_in_tab" })
+    // The first person signs back in and the page offers the session's credential: this tab does not take it.
+    s.session.update(base({ agentRejoin: { sessionId: SID, credential: GRANT.rejoinToken }, cloudProjectId: PROJECT_X }), USER)
+    await flush()
+    expect(s.api.rejoin).not.toHaveBeenCalled()
+    expect(s.api.openStream).toHaveBeenCalledTimes(1)
+    expect(s.session.view()).toEqual({ phase: "ended", reason: "disconnected_in_tab" })
+  })
+
+  it("while pairing: shown as ended at once, and a pairing that lands anyway is ended on the server", async () => {
+    const s = setup()
+    let answer: (value: ApiResult<PanelGrant>) => void = () => undefined
+    s.api.pair.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    s.session.update(base({ agentLink: LINK }), USER)
+    await flush()
+    s.session.update(base({ agentLink: LINK }), "user-2")
+    expect(s.session.view()).toEqual({ phase: "ended", reason: "disconnected_in_tab" })
+    expect(s.states().at(-1)).toEqual({ state: "ended", reason: "disconnected_in_tab" })
+    answer(okv(GRANT))
+    await flush()
+    expect(s.api.end).toHaveBeenCalledWith(SID, GRANT.panelSecret, "disconnect")
+    expect(s.api.openStream).not.toHaveBeenCalled()
+    expect(s.api.pair).toHaveBeenCalledTimes(1)
+    expect(s.session.view()).toEqual({ phase: "ended", reason: "disconnected_in_tab" })
+  })
+
+  it("while rejoining: the session is not rejoined for them", async () => {
+    const s = setup()
+    s.api.rejoin.mockImplementationOnce(() => new Promise(() => undefined))
+    s.session.update(base({ agentRejoin: { sessionId: SID, credential: "C".repeat(43) } }), USER)
+    await flush()
+    s.session.update(base({ agentRejoin: { sessionId: SID, credential: "C".repeat(43) } }), "user-2")
+    s.session.update(base({ agentRejoin: { sessionId: SID, credential: "D".repeat(43) } }), "user-2")
+    await flush()
+    expect(s.api.rejoin).toHaveBeenCalledTimes(1)
+    expect(s.session.view()).toEqual({ phase: "ended", reason: "disconnected_in_tab" })
+  })
+
+  it("signed out for a moment, then the same person again, ends nothing; someone else after that does", async () => {
+    const s = setup()
+    s.session.update(base({ agentLink: LINK }), USER)
+    await flush()
+    s.session.update(base({ agentLink: LINK }), null)
+    s.session.update(base({ agentLink: LINK }), USER)
+    await flush()
+    // Its own link seen again is not another agent's.
+    expect(s.session.view()).toMatchObject({ phase: "connected", notice: null })
+    expect(s.states().some((p) => p.reason === "tab_busy")).toBe(false)
+    expect(s.api.end).not.toHaveBeenCalled()
+    s.session.update(base({ agentLink: LINK }), null)
+    s.session.update(base({ agentLink: LINK }), "user-2")
+    await flush()
+    expect(s.session.view()).toEqual({ phase: "ended", reason: "disconnected_in_tab" })
+    expect(s.api.end).toHaveBeenCalledWith(SID, GRANT.panelSecret, "disconnect")
   })
 })
 

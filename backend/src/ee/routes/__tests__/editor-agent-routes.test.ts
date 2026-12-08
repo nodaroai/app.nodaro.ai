@@ -197,6 +197,76 @@ describe("editor agent panel routes", () => {
     expect((await t.store.load(sessionId))?.endedReason).toBe("disconnected_in_tab")
   })
 
+  it("the end is held by the panel secret alone: another person signed in to the tab ends the first one's session", async () => {
+    const t = await testApp()
+    const { sessionId, panelSecret, rejoinToken } = await paired(t)
+    // The tab calls with whoever is signed in now; the secret is the first person's session's.
+    const res = await t.app.inject({ method: "POST", url: `/v1/editor-agent/sessions/${sessionId}/end`, headers: panel(panelSecret, OTHER), payload: { reason: "disconnect" } })
+    expect(res.statusCode).toBe(204)
+    expect(await t.store.load(sessionId)).toMatchObject({ state: "ended", endedReason: "disconnected_in_tab", endedBy: "person" })
+    // The first person signing back in and reloading within the away window finds it ended: it is not rejoined.
+    const back = await rejoin(t, sessionId, rejoinToken)
+    expect(back.statusCode).toBe(410)
+    expect(back.json()).toMatchObject({ reason: "disconnected_in_tab", by: "person", error: { code: "session_ended" } })
+  })
+
+  it("ending tells a caller nothing: an unknown session, a missing secret and a wrong one are one answer, whoever asks", async () => {
+    const t = await testApp()
+    const { sessionId, panelSecret } = await paired(t)
+    const unknown = "eas_" + "f".repeat(32)
+    const end = (sid: string, headers: Record<string, string>) =>
+      t.app.inject({ method: "POST", url: `/v1/editor-agent/sessions/${sid}/end`, headers, payload: { reason: "disconnect" } })
+    const answers = [
+      await end(sessionId, jwt()),
+      await end(sessionId, jwt(OTHER)),
+      await end(sessionId, panel("y".repeat(43))),
+      await end(sessionId, panel("y".repeat(43), OTHER)),
+      await end(unknown, panel(panelSecret)),
+      await end(unknown, panel(panelSecret, OTHER)),
+    ]
+    const first = answers[0]!
+    expect(first.statusCode).toBe(404)
+    expect(first.json()).toMatchObject({ error: { code: "session_not_found" } })
+    for (const res of answers) {
+      expect(res.statusCode).toBe(first.statusCode)
+      expect(res.json()).toEqual(first.json())
+      expect(res.headers["cache-control"]).toBe(first.headers["cache-control"])
+    }
+    expect((await t.store.load(sessionId))?.state).toBe("paired")
+    // An ended session as well: only its own secret hears that it ended.
+    await t.store.end(sessionId, "closed_by_agent", "agent")
+    for (const headers of [panel("y".repeat(43)), panel("y".repeat(43), OTHER), jwt(OTHER)]) {
+      const res = await end(sessionId, headers)
+      expect(res.statusCode).toBe(404)
+      expect(res.json()).toEqual(first.json())
+    }
+    expect((await end(sessionId, panel(panelSecret, OTHER))).statusCode).toBe(204)
+    expect(await t.store.load(sessionId)).toMatchObject({ endedReason: "closed_by_agent", endedBy: "agent" })
+  })
+
+  it("every other panel route stays the session's own account's, even with the right secret", async () => {
+    const t = await testApp()
+    const { sessionId, panelSecret } = await paired(t)
+    const routes = [
+      { method: "GET" as const, url: `/v1/editor-agent/sessions/${sessionId}/stream` },
+      { method: "POST" as const, url: `/v1/editor-agent/sessions/${sessionId}/heartbeat`, payload: { projectId: PROJECT } },
+      { method: "POST" as const, url: `/v1/editor-agent/sessions/${sessionId}/replies`, payload: { commandId: "cmd_00000000-0000-4000-8000-000000000000", ok: true } },
+      {
+        method: "POST" as const,
+        url: `/v1/editor-agent/sessions/${sessionId}/media`,
+        payload: { requestId: "add_00000000-0000-4000-8000-000000000000", items: [{ assetId: "a1", ref: "r1", state: "added" }] },
+      },
+    ]
+    const before = await t.store.load(sessionId)
+    for (const route of routes) {
+      const res = await t.app.inject({ ...route, headers: panel(panelSecret, OTHER) })
+      expect(res.statusCode, route.url).toBe(404)
+      expect(res.json(), route.url).toMatchObject({ error: { code: "session_not_found" } })
+    }
+    expect(await t.store.load(sessionId)).toEqual(before)
+    expect(before?.state).toBe("paired")
+  })
+
   it("a tab never ends the session as it unloads: tab_closed is not a reason it may send", async () => {
     const t = await testApp()
     const { sessionId, panelSecret } = await paired(t)
