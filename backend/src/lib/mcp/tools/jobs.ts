@@ -493,6 +493,7 @@ export function registerJobs({ server, session, fastify }: RegisterJobsOpts): vo
               failureGuidance({
                 error_message: publicData.error_message as string | null,
                 error_hint: (publicData as { error_hint?: unknown }).error_hint,
+                input_data: (publicData as { input_data?: unknown }).input_data,
               }),
               ["guidance"],
             ),

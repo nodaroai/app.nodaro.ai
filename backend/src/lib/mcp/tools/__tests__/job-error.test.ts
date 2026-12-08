@@ -173,6 +173,18 @@ describe("failureGuidance (PR9 — offers the safety-block fallback)", () => {
     )
   })
 
+  it("names the audio among the inputs to change when the job sent audio", () => {
+    const result = failureGuidance({
+      error_message: "The provider's safety filter blocked this output. Try adjusting the prompt, the input image or the audio.",
+      error_hint: { kind: "safety-block", class: "safety", retried: false },
+      input_data: { type: "lip-sync", audioUrl: "https://cdn.example/a.mp3", imageUrl: "https://cdn.example/i.png" },
+    })
+    expect(result.retryable).toBe(false)
+    expect(result.guidance).toBe(
+      "The provider's safety filter blocked this output; change the prompt, the input image or the audio.",
+    )
+  })
+
   it("offers the change-the-input guidance when the hint has no fallback", () => {
     const result = failureGuidance({
       error_message: "Blocked for copyright: the provider refused this generation.",
