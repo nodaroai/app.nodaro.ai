@@ -1,5 +1,15 @@
 # @nodaro/shared
 
+## 3.82.0
+
+### Minor Changes
+
+- ad5cd9f: Wan 3.0 and Wan 3.0 Prime (`wan-3`, `wan-3-prime`) with reference videos: `billsReferenceVideoSeconds()` now includes them, and the new `billsReferenceVideoOnOutputLadder()` names models whose reference-video runs are billed the model's own per-second row for `ceil(output seconds + total reference-video seconds)`, at most 30. The new `refVideoRunRendersRequestedLength()` names models whose reference-video runs render exactly the requested length (Kling 4.0 and Wan 3.0). `VIDEO_REF_VIDEO_DURATION_LIMITS` gains rows for both Wan models (each clip 1–15 s, 15 s together) and a new optional `maxWithOutputSec` field (reference seconds plus output seconds, 30 s on Wan 3.0), which `checkRefVideoDurations()` checks when it is given the run's output seconds as a new optional third argument. Its refusal messages now show a measured length in hundredths, rounded away from the bound it broke (a 15.03 s clip reads "15.03s", never "15.0s").
+
+### Patch Changes
+
+- b561511: `MODEL_CATALOG` pricing rows: Wan 3.0 (`wan-3`) is cheaper, and Seedance 2.5 (`seedance-2-5`) lists a fixed price for its runs without a reference video at 480p, 720p and 1080p. A 5-second Wan 3.0 clip at 720p is charged 189 credits (was 220), and a 5-second Seedance 2.5 clip at 480p 264. MiniMax H3 video (`minimax-h3`) is now labelled "MiniMax H3" (was its id); its id and prices are unchanged.
+
 ## 3.81.0
 
 ### Minor Changes
