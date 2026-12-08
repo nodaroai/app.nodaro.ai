@@ -1,5 +1,5 @@
 // @test-units-by-name names no node type: it asks the route service about routable video models by id
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const h = vi.hoisted(() => ({
   service: undefined as Record<string, unknown> | undefined,
@@ -31,7 +31,7 @@ vi.mock("../supabase.js", () => ({
   },
 }))
 
-import { BELOW_COST_LOG_TAG, DEFAULT_RUN_CLOSED_MESSAGE, assertDefaultRunAllowed, defaultRunVerdict, defaultSendCover } from "../default-run-gate.js"
+import { BELOW_COST_LOG_TAG, DEFAULT_RUN_CLOSED_MESSAGE, UNKNOWN_NO_WAIT_WINDOW_MS, UNKNOWN_RETRY_DELAYS_MS, assertDefaultRunAllowed, resetDefaultRunWaitForTests, defaultRunVerdict, defaultSendCover, defaultSendDecision } from "../default-run-gate.js"
 import { envSchema } from "../config.js"
 import { isDeterministicJobError } from "../deterministic-job-error.js"
 
@@ -46,6 +46,7 @@ beforeEach(() => {
   h.rows.clear()
   h.mode = "enforce"
   h.charge = null
+  resetDefaultRunWaitForTests()
 })
 
 describe("the default send's cost check, whatever the routing says", () => {
@@ -181,15 +182,144 @@ describe("the default provider's send of a routable model asks the route service
     await expect(assertDefaultRunAllowed({ provider: "wan-3", body: BODY, reconcileOpts: { routeJob: { jobId: JOB, jobType: "image-to-video" } } })).resolves.toBeUndefined()
   })
 
-  it("nothing known (null, anything else, a throw): the send is stopped too, as a retryable failure with the same sentence", async () => {
-    h.rows.set(JOB, { job_type: "image-to-video", parent_job_id: null })
-    for (const answer of [() => null, () => "no", () => undefined, () => { throw new Error("boom") }]) {
-      h.service = { defaultRunAllowed: answer }
-      const err = await assertDefaultRunAllowed({ provider: "wan-3", body: BODY, reconcileOpts: { routeJob: { jobId: JOB, jobType: "image-to-video" } } }).catch((e: unknown) => e)
-      expect(err).toBeInstanceOf(Error)
-      expect((err as Error).message).toBe(DEFAULT_RUN_CLOSED_MESSAGE)
-      expect(isDeterministicJobError(err)).toBe(false)
+  it("nothing known (null, anything else, a throw) on every ask: the send is stopped too, as a retryable failure with the same sentence", async () => {
+    vi.useFakeTimers()
+    try {
+      h.rows.set(JOB, { job_type: "image-to-video", parent_job_id: null })
+      for (const answer of [() => null, () => "no", () => undefined, () => { throw new Error("boom") }]) {
+        const ask = vi.fn(answer)
+        h.service = { defaultRunAllowed: ask }
+        resetDefaultRunWaitForTests() // each answer waits it out afresh (the window after a full wait is held below)
+        const pending = assertDefaultRunAllowed({ provider: "wan-3", body: BODY, reconcileOpts: { routeJob: { jobId: JOB, jobType: "image-to-video" } } }).catch((e: unknown) => e)
+        await vi.advanceTimersByTimeAsync(UNKNOWN_RETRY_DELAYS_MS.reduce((a, b) => a + b, 0))
+        const err = await pending
+        expect(err).toBeInstanceOf(Error)
+        expect((err as Error).message).toBe(DEFAULT_RUN_CLOSED_MESSAGE)
+        expect(isDeterministicJobError(err)).toBe(false)
+        expect(ask).toHaveBeenCalledTimes(UNKNOWN_RETRY_DELAYS_MS.length + 1)
+      }
+    } finally {
+      vi.useRealTimers()
     }
+  })
+
+  describe("a passing \"unknown\" (a process that has just started) is asked again before the send is stopped", () => {
+    const send = { provider: "wan-3", body: BODY, reconcileOpts: { routeJob: { jobId: JOB, jobType: "image-to-video" as const } } }
+    beforeEach(() => {
+      vi.useFakeTimers()
+      h.rows.set(JOB, { job_type: "image-to-video", parent_job_id: null })
+    })
+    afterEach(() => vi.useRealTimers())
+
+    it("the pauses add up to about ten seconds", () => {
+      const total = UNKNOWN_RETRY_DELAYS_MS.reduce((a, b) => a + b, 0)
+      expect(total).toBeGreaterThanOrEqual(9000)
+      expect(total).toBeLessThanOrEqual(10_000)
+    })
+
+    it("unknown, then known after a pause: the send goes on, and nothing is asked after the answer", async () => {
+      const answers: unknown[] = [null, undefined, true]
+      const ask = vi.fn(() => answers.shift())
+      h.service = { defaultRunAllowed: ask }
+      let done = false
+      const pending = assertDefaultRunAllowed(send).then(() => { done = true })
+      await vi.advanceTimersByTimeAsync(UNKNOWN_RETRY_DELAYS_MS[0]! - 1)
+      expect(done).toBe(false)
+      expect(ask).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(1 + UNKNOWN_RETRY_DELAYS_MS[1]!)
+      await pending
+      expect(done).toBe(true)
+      expect(ask).toHaveBeenCalledTimes(3)
+    })
+
+    it("unknown, then a refusal: a final refusal, at once", async () => {
+      const answers: unknown[] = [null, false]
+      h.service = { defaultRunAllowed: vi.fn(() => answers.shift()) }
+      const pending = assertDefaultRunAllowed(send).catch((e: unknown) => e)
+      await vi.advanceTimersByTimeAsync(UNKNOWN_RETRY_DELAYS_MS[0]!)
+      expect(isDeterministicJobError(await pending)).toBe(true)
+    })
+
+    it("a first answer is never waited on", async () => {
+      const ask = vi.fn(() => false)
+      h.service = { defaultRunAllowed: ask }
+      const err = await assertDefaultRunAllowed(send).catch((e: unknown) => e)
+      expect(isDeterministicJobError(err)).toBe(true)
+      expect(ask).toHaveBeenCalledTimes(1)
+    })
+
+    it("the recovery's decision asks the same way", async () => {
+      const answers: unknown[] = [null, null, true]
+      h.service = { defaultRunAllowed: vi.fn(() => answers.shift()) }
+      h.mode = "off"
+      const pending = defaultSendDecision(send)
+      await vi.advanceTimersByTimeAsync(UNKNOWN_RETRY_DELAYS_MS[0]! + UNKNOWN_RETRY_DELAYS_MS[1]!)
+      await expect(pending).resolves.toBe("allowed")
+      h.service = { defaultRunAllowed: () => null }
+      const still = defaultSendDecision(send)
+      await vi.advanceTimersByTimeAsync(UNKNOWN_RETRY_DELAYS_MS.reduce((a, b) => a + b, 0))
+      await expect(still).resolves.toBe("unknown")
+    })
+
+    describe("a lasting outage does not slow every send: after a full wait that ended unknown, a short window with no wait", () => {
+      const fullWait = UNKNOWN_RETRY_DELAYS_MS.reduce((a, b) => a + b, 0)
+      /** One send that waits it out, ending "unknown". */
+      async function waitItOut(): Promise<void> {
+        const pending = assertDefaultRunAllowed(send).catch((e: unknown) => e)
+        await vi.advanceTimersByTimeAsync(fullWait)
+        expect(isDeterministicJobError(await pending)).toBe(false)
+      }
+
+      it("a second send inside the window asks once and is stopped at once, retryably", async () => {
+        h.service = { defaultRunAllowed: () => null }
+        await waitItOut()
+        const ask = vi.fn(() => null)
+        h.service = { defaultRunAllowed: ask }
+        const err = await assertDefaultRunAllowed(send).catch((e: unknown) => e)
+        expect(ask).toHaveBeenCalledTimes(1)
+        expect((err as Error).message).toBe(DEFAULT_RUN_CLOSED_MESSAGE)
+        expect(isDeterministicJobError(err)).toBe(false)
+        // Still inside the window, a real answer goes through at once.
+        h.service = { defaultRunAllowed: () => true }
+        await expect(assertDefaultRunAllowed(send)).resolves.toBeUndefined()
+      })
+
+      it("after the window, the wait comes back", async () => {
+        h.service = { defaultRunAllowed: () => null }
+        await waitItOut()
+        await vi.advanceTimersByTimeAsync(UNKNOWN_NO_WAIT_WINDOW_MS)
+        const ask = vi.fn(() => null)
+        h.service = { defaultRunAllowed: ask }
+        const pending = assertDefaultRunAllowed(send).catch((e: unknown) => e)
+        await vi.advanceTimersByTimeAsync(fullWait)
+        await pending
+        expect(ask).toHaveBeenCalledTimes(UNKNOWN_RETRY_DELAYS_MS.length + 1)
+      })
+
+      it("after a real answer, the wait comes back at once", async () => {
+        h.service = { defaultRunAllowed: () => null }
+        await waitItOut()
+        h.service = { defaultRunAllowed: () => false }
+        await assertDefaultRunAllowed(send).catch(() => undefined)
+        const answers: unknown[] = [null, true]
+        const ask = vi.fn(() => answers.shift())
+        h.service = { defaultRunAllowed: ask }
+        const pending = assertDefaultRunAllowed(send)
+        await vi.advanceTimersByTimeAsync(UNKNOWN_RETRY_DELAYS_MS[0]!)
+        await expect(pending).resolves.toBeUndefined()
+        expect(ask).toHaveBeenCalledTimes(2)
+      })
+
+      it("a send nothing asks about (a model no route may take) does not end the window", async () => {
+        h.service = { defaultRunAllowed: () => null }
+        await waitItOut()
+        await assertDefaultRunAllowed({ ...send, provider: "kling-2.6" })
+        const ask = vi.fn(() => null)
+        h.service = { defaultRunAllowed: ask }
+        await assertDefaultRunAllowed(send).catch(() => undefined)
+        expect(ask).toHaveBeenCalledTimes(1)
+      })
+    })
   })
 
   it("the verdicts", async () => {

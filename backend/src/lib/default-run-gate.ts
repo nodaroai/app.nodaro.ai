@@ -16,7 +16,9 @@
  *     its credits came back, as a deterministic failure, so the worker fails the
  *     row and returns the hold on this attempt (a retry would be refused the
  *     same way); a plugin's segment fails its run the same way;
- *   - nothing known (`null`, anything else, or a throw): the send is stopped
+ *   - nothing known (`null`, anything else, or a throw): asked again a few
+ *     times over about ten seconds (`UNKNOWN_RETRY_DELAYS_MS`); still nothing
+ *     known, the send is stopped
  *     too, as a RETRYABLE failure with the same sentence: the queue tries the
  *     job again, and its last attempt fails it with the hold returned. The
  *     question is asked before the send is marked started, so a stopped send
@@ -96,9 +98,14 @@ async function runContextOf(reconcileOpts: ReconcileOpts | undefined): Promise<{
  * anything else, a throw included. Never throws.
  */
 export async function defaultRunVerdict(send: DefaultRunSend): Promise<DefaultRunVerdict> {
-  if (!isRoutableVideoModel(send.provider) || !hasCredits()) return "allowed"
+  return (await askedVerdict(send)).verdict
+}
+
+/** {@link defaultRunVerdict}, and whether the route service was asked (false: nothing asks, "allowed"). */
+async function askedVerdict(send: DefaultRunSend): Promise<{ readonly verdict: DefaultRunVerdict; readonly asked: boolean }> {
+  if (!isRoutableVideoModel(send.provider) || !hasCredits()) return { verdict: "allowed", asked: false }
   const service = getPluginServices().alternateRoutes
-  if (typeof service?.defaultRunAllowed !== "function") return "allowed"
+  if (typeof service?.defaultRunAllowed !== "function") return { verdict: "allowed", asked: false }
   const run = await runContextOf(send.reconcileOpts).catch(() => null)
   const base = run
     ? alternateRouteRequestOf(send.body, { jobId: run.jobId, jobType: run.jobType as AlternateRouteJobType, model: send.provider, parent: run.parent })
@@ -110,20 +117,72 @@ export async function defaultRunVerdict(send: DefaultRunSend): Promise<DefaultRu
     answer = service.defaultRunAllowed(ask)
   } catch (err) {
     console.warn(`[default-run] defaultRunAllowed(${ask.model}) threw; the send is held back: ${err instanceof Error ? err.message : String(err)}`)
-    return "unknown"
+    return { verdict: "unknown", asked: true }
   }
-  if (answer === true) return "allowed"
+  if (answer === true) return { verdict: "allowed", asked: true }
   console.warn(`[default-run] ${send.provider} for ${run?.service ?? "an unknown service"} (job ${run?.jobId ?? "?"}): ${answer === false ? "the saved routing keeps it off the default provider" : "the routing is not known yet"}; stopped before the send`)
-  return answer === false ? "closed" : "unknown"
+  return { verdict: answer === false ? "closed" : "unknown", asked: true }
+}
+
+/**
+ * The pauses between asks while the answer is "unknown" (about ten seconds in
+ * all): a process that has just started reads the saved routing within that
+ * time, so a passing "unknown" never fails a run whose caller does not retry.
+ */
+export const UNKNOWN_RETRY_DELAYS_MS: readonly number[] = Object.freeze([500, 1000, 2000, 3000, 3500])
+
+/**
+ * After a full wait that ended "unknown", how long this process asks once and
+ * does not wait again: a lasting outage of the route service is not a process
+ * that has just started, and waiting on every send would hold a worker's slot
+ * ten seconds a send and slow the whole video queue. A real answer (yes or no)
+ * from the service ends the window at once.
+ */
+export const UNKNOWN_NO_WAIT_WINDOW_MS = 30_000
+
+/** When this process last spent a full wait that ended "unknown" (null: never, or a real answer since). */
+let lastUnknownAfterWaitAt: number | null = null
+
+/** Tests only: forgets the last full wait. */
+export function resetDefaultRunWaitForTests(): void {
+  lastUnknownAfterWaitAt = null
+}
+
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+/**
+ * {@link defaultRunVerdict}, asked again after each pause of
+ * {@link UNKNOWN_RETRY_DELAYS_MS} while it is "unknown"; "unknown" only when
+ * every ask was. A first "allowed" or "closed" is answered at once. Within
+ * {@link UNKNOWN_NO_WAIT_WINDOW_MS} of a full wait that ended "unknown", asked
+ * once with no wait. Never throws.
+ */
+export async function settledDefaultRunVerdict(send: DefaultRunSend): Promise<DefaultRunVerdict> {
+  const quiet = lastUnknownAfterWaitAt !== null && Date.now() - lastUnknownAfterWaitAt < UNKNOWN_NO_WAIT_WINDOW_MS
+  let result = await askedVerdict(send)
+  if (!quiet) {
+    for (const ms of UNKNOWN_RETRY_DELAYS_MS) {
+      if (result.verdict !== "unknown") break
+      await pause(ms)
+      result = await askedVerdict(send)
+    }
+  }
+  if (result.verdict === "unknown") {
+    if (!quiet) lastUnknownAfterWaitAt = Date.now()
+  } else if (result.asked) {
+    lastUnknownAfterWaitAt = null
+  }
+  return result.verdict
 }
 
 /**
  * Throws when the default provider may not run this send: a final refusal on
- * "closed", a retryable one on "unknown" (same sentence); then, the send's
- * cost check ({@link assertDefaultSendCovered}). Returns when the send may go.
+ * "closed", a retryable one on "unknown" (same sentence) once the asks of
+ * {@link settledDefaultRunVerdict} are spent; then, the send's cost check
+ * ({@link assertDefaultSendCovered}). Returns when the send may go.
  */
 export async function assertDefaultRunAllowed(send: DefaultRunSend): Promise<void> {
-  const verdict = await defaultRunVerdict(send)
+  const verdict = await settledDefaultRunVerdict(send)
   if (verdict === "closed") throw new DeterministicJobError(DEFAULT_RUN_CLOSED_MESSAGE)
   if (verdict === "unknown") throw new Error(DEFAULT_RUN_CLOSED_MESSAGE)
   await assertDefaultSendCovered(send)
@@ -135,7 +194,7 @@ export async function assertDefaultRunAllowed(send: DefaultRunSend): Promise<voi
  * stops the send. Never throws.
  */
 export async function defaultSendDecision(send: DefaultRunSend): Promise<DefaultRunVerdict> {
-  const verdict = await defaultRunVerdict(send)
+  const verdict = await settledDefaultRunVerdict(send)
   if (verdict !== "allowed") return verdict
   try {
     await assertDefaultSendCovered(send)

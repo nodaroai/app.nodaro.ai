@@ -4124,10 +4124,14 @@ export interface PluginAdminPricingToolkit {
    * each price id, from the same charged price table as every listing and the
    * Run button, and `seededBaseCredits`: the base the platform's own price list
    * seeds the id with, which an admin's edit of the row never moves (absent
-   * for an id the code does not seed). An id priced nowhere is left out. Up to
-   * 1,000 ids.
+   * for an id the code does not seed). ADDITIVE-OPTIONAL `defaultCostUsd`:
+   * what the default provider bills for the send the id prices, in USD, the
+   * figure the default send's check holds that send to (absent where it is
+   * not told). It is the platform's own cost: serve it only on a route a
+   * platform administrator alone can reach, never to a customer. An id priced
+   * nowhere is left out. Up to 1,000 ids.
    */
-  get(priceIds: readonly string[]): Promise<ReadonlyArray<{ id: string; baseCredits: number; chargedCredits: number; seededBaseCredits?: number }>>
+  get(priceIds: readonly string[]): Promise<ReadonlyArray<{ id: string; baseCredits: number; chargedCredits: number; seededBaseCredits?: number; defaultCostUsd?: number }>>
   /**
    * Saves base credits on existing price-list rows exactly as Admin → Models
    * does: the same rule (whole credits, 0 or more), this process's price

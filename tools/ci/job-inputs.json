@@ -282,6 +282,7 @@
         "backend/src/ee/billing/credit-transaction-retry.ts",
         "backend/src/ee/billing/credits.ts",
         "backend/src/ee/billing/default-provider-balance.ts",
+        "backend/src/ee/billing/default-send-canonical.ts",
         "backend/src/ee/billing/default-send-charge.ts",
         "backend/src/ee/billing/deployment-allowance-service.ts",
         "backend/src/ee/billing/docs-price-settings.json",

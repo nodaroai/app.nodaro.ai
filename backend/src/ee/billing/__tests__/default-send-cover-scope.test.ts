@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest"
 import { CREDIT_BASE_USD } from "@nodaro/shared/models"
 import { STATIC_CREDIT_COSTS } from "../credits.js"
 import { defaultSendPriceId } from "../default-send-charge.js"
+import { CANONICAL_DEFAULT_SENDS } from "../default-send-canonical.js"
 import { applyMarkupPercent } from "../service-margin.js"
 import { loadDocsPriceSettings } from "../docs-pricing.js"
 import { DEFAULT_SEND_COST, defaultSendCostUsd } from "../../../providers/kie/default-send-cost.js"
@@ -28,18 +29,8 @@ interface Send {
 
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i)
 
-/** Each model's plain sends: every length and resolution, a draft where there is one, and an Auto length. */
-const BASE_SENDS: readonly Send[] = [
-  ...["wan-3", "wan-3-prime"].flatMap((provider) => [
-    ...range(2, 30).flatMap((duration) => ["480P", "720P", "1080P"].map((resolution) => ({ provider, body: { prompt: "p", duration, resolution } }))),
-    ...["480P", "720P", "1080P"].map((resolution) => ({ provider, body: { prompt: "p", duration: -1, resolution } })),
-  ]),
-  ...[...range(4, 30), -1].flatMap((duration) => [
-    ...["480p", "720p", "1080p", "4k"].map((resolution) => ({ provider: "seedance-2-5", body: { prompt: "p", duration, resolution } })),
-    { provider: "seedance-2-5", body: { prompt: "p", duration, resolution: "480p", draft: true } },
-    ...["480p", "720p"].map((resolution) => ({ provider: "seedance-2-5-flash", body: { prompt: "p", duration, resolution } })),
-  ]),
-]
+/** Each model's plain sends: every length and resolution, a draft where there is one, and an Auto length (the one canonical list). */
+const BASE_SENDS: readonly Send[] = CANONICAL_DEFAULT_SENDS
 
 /**
  * Every shape a runner sends a plain run in: each send above as it is, with

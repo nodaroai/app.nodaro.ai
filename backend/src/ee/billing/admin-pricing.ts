@@ -28,6 +28,8 @@ import { pricedAsId } from "../../lib/retired-price-id.js"
 import { PluginHttpError } from "../../lib/private-plugins/types.js"
 import { isPlatformOperator } from "../middleware/require-platform-operator.js"
 import { STATIC_CREDIT_COSTS, getChargedPriceTable } from "./credits.js"
+import { canonicalSendOf } from "./default-send-canonical.js"
+import { defaultSendCostUsd } from "../../providers/kie/default-send-cost.js"
 import { GLOBAL_MARKUP_KEY, SERVICE_MARGIN_KEY, markupInForce, markupSettingError } from "./service-margin.js"
 import { modelPricingUpdateSchema, updateModelPricing } from "./model-pricing-save.js"
 import { readBillingPlans } from "./plans.js"
@@ -61,12 +63,30 @@ async function settingsInForce(): Promise<Awaited<ReturnType<typeof getAppSettin
 }
 
 /**
+ * What the default provider bills for the send a price id prices, in USD: the
+ * figure the default send's check holds that send to
+ * (providers/kie/default-send-cost.ts), for the canonical send the id names
+ * (default-send-canonical.ts); undefined for an id no canonical send builds.
+ *
+ * ADMIN SCREENS ONLY: it is what a send costs the platform, never a figure for
+ * a customer. `get` names no caller, so the plugin route that serves it must
+ * be one a platform administrator alone can reach (the supplier router's panel
+ * checks `tk.auth.isPlatformAdmin` on every request).
+ */
+export function defaultCostUsdOf(priceId: string): number | undefined {
+  const send = canonicalSendOf(pricedAsId(priceId))
+  const usd = send ? defaultSendCostUsd(send.provider, send.body) : null
+  return typeof usd === "number" ? usd : undefined
+}
+
+/**
  * `get`: base and charged credits of each id on the default path, and the base
  * the platform's own price list seeds the id with (`STATIC_CREDIT_COSTS`, held
  * to the latest seed migration), which an admin's edit of the row never moves;
- * an id priced nowhere is left out.
+ * and, where it is told, what the default provider bills for the send the id
+ * prices (`defaultCostUsd`). An id priced nowhere is left out.
  */
-export async function adminPricingGet(priceIds: readonly string[]): Promise<ReadonlyArray<{ id: string; baseCredits: number; chargedCredits: number; seededBaseCredits?: number }>> {
+export async function adminPricingGet(priceIds: readonly string[]): Promise<ReadonlyArray<{ id: string; baseCredits: number; chargedCredits: number; seededBaseCredits?: number; defaultCostUsd?: number }>> {
   const parsed = z.array(priceIdSchema).max(MAX_IDS).safeParse(priceIds)
   if (!parsed.success) throw invalid(`priceIds must be at most ${MAX_IDS} price ids`)
   await settingsInForce()
@@ -77,7 +97,14 @@ export async function adminPricingGet(priceIds: readonly string[]): Promise<Read
     const base = prices.base(id)
     if (base === undefined) return []
     const seeded = (STATIC_CREDIT_COSTS as Readonly<Record<string, number | undefined>>)[pricedAsId(id)]
-    return [{ id, baseCredits: base, chargedCredits: prices.charge(id, base), ...(typeof seeded === "number" ? { seededBaseCredits: seeded } : {}) }]
+    const cost = defaultCostUsdOf(id)
+    return [{
+      id,
+      baseCredits: base,
+      chargedCredits: prices.charge(id, base),
+      ...(typeof seeded === "number" ? { seededBaseCredits: seeded } : {}),
+      ...(cost !== undefined ? { defaultCostUsd: cost } : {}),
+    }]
   })
 }
 
