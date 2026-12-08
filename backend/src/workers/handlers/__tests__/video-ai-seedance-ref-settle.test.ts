@@ -451,6 +451,60 @@ describe("Seedance 2.5 — the recorded provider cost", () => {
   })
 })
 
+describe("Wan 3.0 — the settlement and the recorded provider cost of a reference-video run", () => {
+  // The provider bills a reference-video run per second of the requested
+  // output + the clips' total (provider credits/s: wan-3 16 @720p, 32 @1080p;
+  // Prime 25.2 @720p). The task's own record states the bill when it can; when
+  // it does not, the worker records the cost over the seconds the charge settled on.
+  const i2v = videoAIHandlers["image-to-video"]
+  const t2v = videoAIHandlers["text-to-video"]
+  const finalResult = () => finalizeArg().result as Record<string, unknown>
+
+  it("hands finalize the settlement's measured base ONCE, from one measurement", async () => {
+    mocks.mockMeasure.mockResolvedValueOnce(measured(600, 10, 5))
+    await t2v(makeJob("text-to-video", { prompt: "p", provider: "wan-3", resolution: "720p", duration: 10, referenceVideoUrls: REFS, refVideoDurationsSec: [5] }) as never, ctx as never)
+    expect(mocks.mockMeasure).toHaveBeenCalledTimes(1)
+    expect(mocks.mockMeasure).toHaveBeenCalledWith(expect.objectContaining({ provider: "wan-3", referenceVideoUrls: REFS, refVideoDurationsSec: [5], duration: 10 }))
+    expect(mocks.mockFinalizeJobWithMedia).toHaveBeenCalledTimes(1)
+    expect(finalizeArg().meteredBaseCredits).toBe(600)
+  })
+
+  it("no record figure: 10 s out + a 4.2 s clip at 720p records 16 × ceil(14.2) = 16 × 15 provider credits", async () => {
+    mocks.mockMeasure.mockResolvedValueOnce(measured(600, 9, 4.2))
+    await i2v(
+      makeJob("image-to-video", { imageUrl: "https://x.png", provider: "wan-3", resolution: "720p", duration: 10, referenceVideoUrls: REFS, refVideoDurationsSec: [4.2] }) as never,
+      ctx as never,
+    )
+    // The requested 10 s, not the 9 s the container measured.
+    expect(finalResult().cost).toBeCloseTo(16 * 15 * KIE_CREDIT_USD, 12)
+  })
+
+  it("Prime at 720p, 5 s + 3 s: 25.2 × 8", async () => {
+    mocks.mockMeasure.mockResolvedValueOnce(measured(420, 5, 3))
+    await t2v(makeJob("text-to-video", { prompt: "p", provider: "wan-3-prime", resolution: "720p", duration: 5, referenceVideoUrls: REFS, refVideoDurationsSec: [3] }) as never, ctx as never)
+    expect(finalResult().cost).toBeCloseTo(25.2 * 8 * KIE_CREDIT_USD, 12)
+  })
+
+  it("the task's own bill, when its record states one, is kept as it is", async () => {
+    const billed = { ...RESULT, providerUsed: "wan-3", cost: 1.234, costIsProviderBill: true }
+    mocks.mockTextToVideo.mockResolvedValueOnce(billed)
+    mocks.mockMeasure.mockResolvedValueOnce(measured(600, 10, 5))
+    await t2v(makeJob("text-to-video", { prompt: "p", provider: "wan-3", resolution: "720p", duration: 10, referenceVideoUrls: REFS, refVideoDurationsSec: [5] }) as never, ctx as never)
+    expect(finalResult().cost).toBe(1.234)
+    expect(finalizeArg().meteredBaseCredits).toBe(600)
+  })
+
+  it("no reference video, or no measurement: the runner's own figure and the reserved row", async () => {
+    await t2v(makeJob("text-to-video", { prompt: "p", provider: "wan-3", resolution: "720p", duration: 10 }) as never, ctx as never)
+    expect(finalResult()).toEqual(RESULT)
+    expect(finalizeArg().meteredBaseCredits).toBeUndefined()
+    mocks.mockFinalizeJobWithMedia.mockClear()
+    await t2v(makeJob("text-to-video", { prompt: "p", provider: "wan-3", resolution: "720p", duration: 10, referenceVideoUrls: REFS }) as never, ctx as never)
+    expect(finalResult()).toEqual(RESULT)
+    expect(finalizeArg().meteredBaseCredits).toBeUndefined()
+  })
+})
+
 describe("Kling 4.0 and Kling 4.0 Flash — the recorded provider cost of a reference-video run", () => {
   // The provider bills a reference-video run per second of output + the longer
   // of output and the reference clips, at its with-video rate (KIE credits/s:

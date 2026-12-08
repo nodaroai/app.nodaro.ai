@@ -8,7 +8,7 @@ import type { VideoSourceTrim } from "../../lib/gemini-omni-12-source.js"
 import { resolveVideoRequestNorm, videoRequestAsRun, videoRequestReferenceMedia } from "../../lib/video-request-norm.js"
 import { refVideoWorstCaseSecFor } from "../../lib/ref-video-worst-case.js"
 import type { SeedanceDraftFinalizePlan } from "../../lib/seedance-draft-finalize.js"
-import { seedance2RefVideoBaseCreditsFromDurations, seedance2RefVideoExpectedBaseCredits, seedanceDraftHeldOutputSec } from "./seedance2-ref-video-credits.js"
+import { pricedWithStoredRows, seedance2RefVideoBaseCreditsFromDurations, seedance2RefVideoExpectedBaseCredits, seedanceDraftHeldOutputSec, type RefVideoRowBase } from "./seedance2-ref-video-credits.js"
 import { applyServiceMarkup } from "./service-margin.js"
 
 /** What a Seedance 2 reference-video run is quoted at (charged credits). */
@@ -55,7 +55,9 @@ export interface Seedance2RefVideoQuote {
  */
 export async function seedance2RefVideoChargedQuote(args: Seedance2RefVideoQuoteRequest): Promise<Seedance2RefVideoQuote> {
   const settings = await getAppSettings()
-  return seedance2RefVideoQuote({ ...args, charge: (identifier, base) => applyServiceMarkup(base, settings, identifier) })
+  // A model priced on its own ladder (Wan 3.0) is quoted from the admin's rows, as its run is held.
+  return pricedWithStoredRows((rowBase) =>
+    seedance2RefVideoQuote({ ...args, rowBase, charge: (identifier, base) => applyServiceMarkup(base, settings, identifier) }))
 }
 
 /** What a reference-video quote is asked to price. */
@@ -82,6 +84,9 @@ export interface Seedance2RefVideoQuoteRequest {
   /** A Kling 4.0 HDR run's add-on, in BASE credits (0 or absent without one): its own line on the output
    *  seconds, added to every figure before the markup, as the run holds it — never on the reference ladder. */
   hdrAddonBase?: number
+  /** Where a ladder-priced model (Wan 3.0) reads its rows: the admin's (`pricedWithStoredRows`,
+   *  `ChargedPriceTable.base`). Absent: the code's table. */
+  rowBase?: RefVideoRowBase
 }
 
 /**
@@ -92,7 +97,7 @@ export interface Seedance2RefVideoQuoteRequest {
 export function seedance2RefVideoQuote(
   args: Seedance2RefVideoQuoteRequest & { charge: (identifier: string, baseCredits: number) => number },
 ): Seedance2RefVideoQuote {
-  const { provider, videoTrim } = args
+  const { provider, videoTrim, rowBase } = args
   const hdr = Math.max(0, args.hdrAddonBase ?? 0)
   const cap = refVideoCapFor(provider)
   const known = args.durationsSec.slice(0, cap)
@@ -102,7 +107,7 @@ export function seedance2RefVideoQuote(
   // The ceiling: the declaration decided with every unknown clip at the
   // provider's worst case, whose amount counts them as unmeasurable.
   const ceiling = seedance2RefVideoQuoteBasis(args, withUnknownAt(refVideoWorstCaseSecFor(provider)))
-  const ceilingBase = seedance2RefVideoBaseCreditsFromDurations({ ...ceiling.priceArgs, videoTrim, durationsSec: withUnknownAt(Number.NaN) })
+  const ceilingBase = seedance2RefVideoBaseCreditsFromDurations({ ...ceiling.priceArgs, videoTrim, rowBase, durationsSec: withUnknownAt(Number.NaN) })
   // Marked up once, at the identifier the run's reservation is marked up at.
   const credits = args.charge(ceiling.identifier, ceilingBase + hdr)
   if (unknown === 0) return { credits, min: credits, exact: true }
@@ -120,7 +125,7 @@ export function seedance2RefVideoQuote(
   const min = Math.min(...floorLengths.map((sec) => {
     const clips = withUnknownAt(sec)
     const { priceArgs, identifier } = seedance2RefVideoQuoteBasis(args, clips)
-    return args.charge(identifier, seedance2RefVideoBaseCreditsFromDurations({ ...priceArgs, videoTrim, durationsSec: clips }) + hdr)
+    return args.charge(identifier, seedance2RefVideoBaseCreditsFromDurations({ ...priceArgs, videoTrim, rowBase, durationsSec: clips }) + hdr)
   }))
   return { credits, min, exact: false }
 }
@@ -197,17 +202,21 @@ export async function seedance2RefVideoChargedHoldQuote(args: {
   const charge = (identifier: string, base: number) => applyServiceMarkup(base, settings, identifier)
   const durationsSec = args.durationsSec.map((d) => (typeof d === "number" ? d : Number.NaN))
   const request = { ...args, referenceTaskType: args.referenceTaskType, durationsSec }
-  const hold = seedance2RefVideoQuote({ ...request, unknownClips: 0, charge }).credits
   const known = durationsSec.slice(0, refVideoCapFor(args.provider))
   const { priceArgs, identifier, runDuration } = seedance2RefVideoQuoteBasis(request, known)
-  const expectedBase = seedance2RefVideoExpectedBaseCredits({
-    provider: priceArgs.provider,
-    resolution: priceArgs.resolution,
-    outputDurationSec: priceArgs.outputDurationSec,
-    autoDuration: isAutoVideoDuration(runDuration),
-    durationsSec: known,
+  // A model priced on its own ladder (Wan 3.0) is quoted from the admin's rows, as its run is held.
+  return pricedWithStoredRows((rowBase) => {
+    const hold = seedance2RefVideoQuote({ ...request, unknownClips: 0, charge, rowBase }).credits
+    const expectedBase = seedance2RefVideoExpectedBaseCredits({
+      provider: priceArgs.provider,
+      resolution: priceArgs.resolution,
+      outputDurationSec: priceArgs.outputDurationSec,
+      autoDuration: isAutoVideoDuration(runDuration),
+      durationsSec: known,
+      rowBase,
+    })
+    return { hold, expected: expectedBase === undefined ? null : charge(identifier, expectedBase) }
   })
-  return { hold, expected: expectedBase === undefined ? null : charge(identifier, expectedBase) }
 }
 
 /**

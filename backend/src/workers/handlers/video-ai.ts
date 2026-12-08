@@ -104,6 +104,7 @@ import { ALTERNATE_ROUTE_REF_PREFIX, routedProviderUsed } from "../../lib/altern
 import { getPluginServices } from "../../lib/private-plugins/services-registry.js"
 import { seedance25CostUsd, seedance25FlashCostUsd } from "../../providers/kie/seedance-cost.js"
 import { kling4CostUsd } from "../../providers/kie/kling4-cost.js"
+import { wan3SendCostUsd } from "../../providers/kie/default-send-cost.js"
 import { measureSeedanceDraftRenderSec, draftRenderOutputData, positiveSeconds, seedanceDraftFinalizeQueuedBilledSec } from "../../lib/seedance-draft-finalize.js"
 import { generateVideoAudioMergeRecipe, voiceTrackMuxRecipe, draftAudioMuxMergeArgs, draftAudioMuxOutputData, readDraftAudioMux, type DraftAudioMux } from "../../lib/seedance-draft-audio.js"
 import { applyDraftAudioMux, draftAudioWarningOutputData } from "../../lib/seedance-draft-audio-apply.js"
@@ -118,7 +119,7 @@ import {
 import { unitRateBaseCredits } from "../../lib/credit-base-cost.js"
 import { TOPAZ_VIDEO_UNIT_CREDIT_ID } from "@nodaro/render-rules"
 import type { DeclaredSeedanceTaskType, TopazVideoResolution } from "@nodaro/shared/models"
-import { isKling4RunnerProvider, isNodaroVideoUpscaleTier, NODARO_VIDEO_UPSCALE_PROVIDER, nodaroVideoUpscaleQueuedModeOf, TOPAZ_RHEA_VIDEO_UPSCALE_PROVIDER } from "@nodaro/shared/models"
+import { isKling4RunnerProvider, isWan3Provider, normalizeWan3Resolution, pricedOutputDurationSec, isNodaroVideoUpscaleTier, NODARO_VIDEO_UPSCALE_PROVIDER, nodaroVideoUpscaleQueuedModeOf, TOPAZ_RHEA_VIDEO_UPSCALE_PROVIDER } from "@nodaro/shared/models"
 import { runHouseModelTask } from "../../lib/house-models.js"
 import { houseModelTiming } from "../../lib/house-model-timeouts.js"
 import { deliverHouseModelRun } from "../../lib/house-model-delivery.js"
@@ -330,7 +331,10 @@ async function dispatchLtxIfRequested(
  *  - Kling 4.0 / Kling 4.0 Flash with a reference video: output + the longer
  *    of output and the reference clips, the seconds the charge bills (the
  *    runner cannot see the clips' lengths and reports only the 2 × output
- *    floor).
+ *    floor);
+ *  - Wan 3.0 / Prime with a reference video: the task's own bill when its
+ *    record states one (`costIsProviderBill`), else the requested output +
+ *    the reference clips' seconds (`wan3SendCostUsd`), the seconds the charge bills.
  * Recorded only: finalize hands `result.cost` to the commit, where neither the
  * reserved tier nor the measured `meteredBaseCredits` reads it. Shared by the
  * i2v and t2v lanes.
@@ -339,7 +343,7 @@ async function dispatchLtxIfRequested(
  * run, billed to the far end's account); and a length that could not be
  * measured, which keeps the adapter's figure.
  */
-function withMeasuredRenderCost<R extends { cost: number | null; routedVia?: string }>(
+function withMeasuredRenderCost<R extends { cost: number | null; routedVia?: string; costIsProviderBill?: boolean }>(
   result: R,
   run: {
     provider: string
@@ -362,6 +366,15 @@ function withMeasuredRenderCost<R extends { cost: number | null; routedVia?: str
     const seconds = run.settle.seconds
     if (!hasVideoRef || !seconds) return result
     return { ...result, cost: kling4CostUsd({ provider: run.provider, resolution: run.resolution, dynamicRange: run.dynamicRange, hasVideoRef, outputSec: seconds.outputSec, inputSec: seconds.inputSec }) }
+  }
+  if (isWan3Provider(run.provider)) {
+    // The task's own bill (its record) is kept; otherwise a run with reference
+    // video(s) is billed its requested output plus the clips' seconds.
+    const seconds = run.settle.seconds
+    if (result.costIsProviderBill || !hasVideoRef || !seconds) return result
+    const outputSec = pricedOutputDurationSec(run.provider, typeof run.duration === "number" || typeof run.duration === "string" ? run.duration : undefined)
+    const cost = wan3SendCostUsd(run.provider, normalizeWan3Resolution(run.resolution), outputSec, seconds.inputSec)
+    return cost === null ? result : { ...result, cost }
   }
   if (run.provider !== "seedance-2-5" && run.provider !== "seedance-2-5-flash") return result
   const fixedSec = hasVideoRef ? undefined : positiveSeconds(run.duration)
@@ -3223,7 +3236,10 @@ const handleVoicedVideo: HandlerFn = async function handleVoicedVideo(job, ctx) 
   const { ok } = await finalizeJobWithMedia({
     jobId: ctx.jobId,
     jobType: "image-to-video",
-    result,
+    // Wan 3.0 records its reference seconds here as on the unvoiced lanes; every other model as before.
+    result: isWan3Provider(provider)
+      ? withMeasuredRenderCost(result, { provider, resolution: d.resolution, draft: d.draft, referenceVideoUrls: d.referenceVideoUrls, duration: d.duration, dynamicRange: undefined, settle })
+      : result,
     video: finalVideo,
     // Charge the audio step only when it ran; otherwise finalize commits at the
     // video provider cost and the reserved addon is refunded automatically.

@@ -2,6 +2,8 @@ import { MODEL_CATALOG, SEEDANCE_DRAFT_FINALIZE_PROVIDER, SEEDANCE_DRAFT_MODELS,
 import {
   VIDEO_REF_VIDEO_DURATION_LIMITS,
   VIDEO_REF_RATE_PROVIDERS,
+  billsReferenceVideoOnOutputLadder,
+  refVideoRunRendersRequestedLength,
   isGeminiOmniPerSecondProvider,
   isKling4Provider,
   normalizeKling4Resolution,
@@ -21,6 +23,7 @@ import { STATIC_CREDIT_COSTS, PriceNotConfiguredError, getModelCreditBaseCost } 
 // this module are unaffected.
 import { probeRefVideoDurations, refVideoProbeCandidates } from "../../lib/ref-video-probe.js"
 import { refVideoWorstCaseSecFor } from "../../lib/ref-video-worst-case.js"
+import { refVideoLadderBilledSec } from "../../lib/ref-video-ladder-seconds.js"
 import { geminiOmni12LadderSec, videoRefBilledDurations, type VideoSourceTrim } from "../../lib/gemini-omni-12-source.js"
 import { probeMediaDuration } from "../../providers/video/ffmpeg-utils.js"
 
@@ -28,6 +31,47 @@ export { probeRefVideoDurations, refVideoCapFor } from "../../lib/ref-video-prob
 export { refVideoWorstCaseSecFor } from "../../lib/ref-video-worst-case.js"
 
 const isUsableDuration = (d: number): boolean => Number.isFinite(d) && d > 0
+
+/** The BASE credits of a price row, or undefined when it is priced nowhere. */
+export type RefVideoRowBase = (identifier: string) => number | undefined
+
+const staticRowBase: RefVideoRowBase = (identifier) => STATIC_CREDIT_COSTS[identifier]
+
+/**
+ * Run `price` with the rows it reads taken from `model_pricing` (the admin's
+ * prices; `getModelCreditBaseCost`, which falls back to the code's table), so
+ * a reference-video run priced on its model's own ladder (Wan 3.0) is priced
+ * from the same source as the same model's run without one. `price` is pure:
+ * a first pass with the code's rows names the rows it reads, they are read
+ * once, and the second pass prices with them. A model whose reference-video
+ * price reads no row through `rowBase` (every other one today) is priced
+ * exactly as before, with no read.
+ */
+export async function pricedWithStoredRows<T>(price: (rowBase: RefVideoRowBase) => T): Promise<T> {
+  const read = new Set<string>()
+  const reader: RefVideoRowBase = (identifier) => {
+    read.add(identifier)
+    return staticRowBase(identifier)
+  }
+  let first: { value: T } | undefined
+  try {
+    first = { value: price(reader) }
+  } catch (err) {
+    // A row the code's table lacks may still be stored; the second pass decides.
+    if (!(err instanceof PriceNotConfiguredError) || read.size === 0) throw err
+  }
+  // Nothing read through `rowBase`: that pass is the price, exactly as before.
+  if (read.size === 0) return first!.value
+  const stored = new Map<string, number | undefined>(await Promise.all([...read].map(async (identifier) => {
+    try {
+      return [identifier, (await getModelCreditBaseCost(identifier)).creditCost] as const
+    } catch (err) {
+      if (err instanceof PriceNotConfiguredError) return [identifier, undefined] as const
+      throw err
+    }
+  })))
+  return price((identifier) => (stored.has(identifier) ? stored.get(identifier) : staticRowBase(identifier)))
+}
 
 /**
  * BASE (0%-markup) credit total for a Seedance 2 "with video input" reference run.
@@ -60,6 +104,10 @@ export function seedance2RefVideoBaseCredits(args: {
   resolution: string
   outputDurationSec: number
   inputVideoDurationSec: number
+  /** Where a model priced on its own ladder ({@link billsReferenceVideoOnOutputLadder}: Wan 3.0)
+   *  reads the BASE credits of a row — the admin's `model_pricing` row on every lane that can
+   *  read it ({@link pricedWithStoredRows}, `ChargedPriceTable.base`). Absent: the code's table. */
+  rowBase?: RefVideoRowBase
 }): number {
   const { provider, resolution, outputDurationSec, inputVideoDurationSec } = args
 
@@ -71,6 +119,19 @@ export function seedance2RefVideoBaseCredits(args: {
     )
     const row = STATIC_CREDIT_COSTS[ladderId]
     if (row === undefined) throw new PriceNotConfiguredError(ladderId)
+    return row
+  }
+
+  // Wan 3.0 / Prime bill output + reference seconds at the model's own
+  // per-second row (no `-ref` rate): the row of that many seconds, at the
+  // resolution the run renders (the identifier builder's own clamp).
+  if (billsReferenceVideoOnOutputLadder(provider)) {
+    const seconds = billedRefVideoSeconds(provider, outputDurationSec, inputVideoDurationSec)
+    const rowId = buildVideoCreditModelIdentifier(
+      provider, seconds, undefined, undefined, undefined, resolution, /* hasVideoRef */ true,
+    )
+    const row = (args.rowBase ?? staticRowBase)(rowId)
+    if (row === undefined) throw new PriceNotConfiguredError(rowId)
     return row
   }
 
@@ -110,9 +171,16 @@ export function seedance2RefVideoBaseCredits(args: {
  *    20s, with a 15s input 25s).
  *  - per-second Gemini Omni: the output alone, which follows the source clip
  *    (kie.ai/gemini-omni-1-2-flash: "billed for the length of the input video").
+ *  - Wan 3.0 / Prime ({@link billsReferenceVideoOnOutputLadder}): output +
+ *    input, rounded UP to a whole second (a 5 s output with a 3.2 s clip bills
+ *    9 s), never more than the provider's input + output cap
+ *    (`maxWithOutputSec`, 30 s): past it the provider refuses the run, so it
+ *    can bill no more — the cap only ever bites on a clip that could not be
+ *    measured, which is counted at its worst case.
  */
 export function billedRefVideoSeconds(provider: string, outputDurationSec: number, inputVideoDurationSec: number): number {
   if (isGeminiOmniPerSecondProvider(provider)) return outputDurationSec
+  if (billsReferenceVideoOnOutputLadder(provider)) return refVideoLadderBilledSec(provider, outputDurationSec, inputVideoDurationSec)
   return VIDEO_REF_RATE_PROVIDERS.has(provider)
     ? outputDurationSec + Math.max(outputDurationSec, inputVideoDurationSec)
     : inputVideoDurationSec + outputDurationSec
@@ -121,10 +189,11 @@ export function billedRefVideoSeconds(provider: string, outputDurationSec: numbe
 /**
  * Whether the provider may render LONGER than the requested duration because
  * of its reference clip. Only Seedance does (an edit renders the clip's own
- * length); Kling 4.0 always renders the requested duration.
+ * length); Kling 4.0 and Wan 3.0 always render the requested duration
+ * (`refVideoRunRendersRequestedLength`).
  */
 function outputFollowsReferenceClip(provider: string): boolean {
-  return !VIDEO_REF_RATE_PROVIDERS.has(provider)
+  return !refVideoRunRendersRequestedLength(provider)
 }
 
 /**
@@ -251,6 +320,8 @@ export function seedance2RefVideoBaseCreditsFromDurations(args: {
   durationsSec: readonly number[]
   /** The node's trim of its source clip (per-second Gemini Omni: it decides what is billed). */
   videoTrim?: VideoSourceTrim
+  /** Where a ladder-priced model's rows are read ({@link seedance2RefVideoBaseCredits}). */
+  rowBase?: RefVideoRowBase
 }): number {
   const { provider, resolution } = args
   const durationsSec = videoRefBilledDurations(provider, args.durationsSec, args.videoTrim)
@@ -260,6 +331,7 @@ export function seedance2RefVideoBaseCreditsFromDurations(args: {
     resolution,
     outputDurationSec: seedance2RefVideoHeldOutputSec({ ...args, durationsSec }),
     inputVideoDurationSec: totalSec,
+    rowBase: args.rowBase,
   })
 }
 
@@ -284,13 +356,15 @@ export function seedance2RefVideoExpectedBaseCredits(args: {
   outputDurationSec: number
   autoDuration: boolean
   durationsSec: readonly number[]
+  /** Where a ladder-priced model's rows are read ({@link seedance2RefVideoBaseCredits}). */
+  rowBase?: RefVideoRowBase
 }): number | undefined {
   const { provider, resolution, outputDurationSec, autoDuration, durationsSec } = args
   if (durationsSec.length === 0 || !durationsSec.every(isUsableDuration)) return undefined
   const { perClip, totalSec } = billedInputSeconds(provider, durationsSec)
   const followsClip = isGeminiOmniPerSecondProvider(provider) || (autoDuration && outputFollowsReferenceClip(provider))
   const renderedSec = followsClip ? perClip[0]! : outputDurationSec
-  return seedance2RefVideoBaseCredits({ provider, resolution, outputDurationSec: renderedSec, inputVideoDurationSec: totalSec })
+  return seedance2RefVideoBaseCredits({ provider, resolution, outputDurationSec: renderedSec, inputVideoDurationSec: totalSec, rowBase: args.rowBase })
 }
 
 /**
@@ -318,7 +392,8 @@ export async function seedance2RefVideoBaseCreditsFromUrls(args: {
 }): Promise<number> {
   const { provider, resolution, outputDurationSec, requestedDuration, referenceTaskType, referenceVideoUrls, videoTrim } = args
   const durationsSec = await probeRefVideoDurations({ provider, referenceVideoUrls })
-  return seedance2RefVideoBaseCreditsFromDurations({ provider, resolution, outputDurationSec, requestedDuration, referenceTaskType, durationsSec, videoTrim })
+  return pricedWithStoredRows((rowBase) =>
+    seedance2RefVideoBaseCreditsFromDurations({ provider, resolution, outputDurationSec, requestedDuration, referenceTaskType, durationsSec, videoTrim, rowBase }))
 }
 
 /**
@@ -363,12 +438,14 @@ export async function seedance2RefVideoActualBaseCredits(
   measured?: Pick<Seedance2RefVideoActualSeconds, "chargedOutputSec" | "inputSec">,
 ): Promise<number> {
   const { chargedOutputSec, inputSec } = measured ?? await seedance2RefVideoActualSeconds(args)
-  return seedance2RefVideoBaseCredits({
+  // The settlement reads the rows the hold read: the admin's, where the model's run is priced on its own ladder.
+  return pricedWithStoredRows((rowBase) => seedance2RefVideoBaseCredits({
     provider: args.provider,
     resolution: args.resolution,
     outputDurationSec: chargedOutputSec,
     inputVideoDurationSec: inputSec,
-  })
+    rowBase,
+  }))
 }
 
 /** What {@link seedance2RefVideoActualSeconds} measures a delivered reference-video run with. */
@@ -449,6 +526,11 @@ export async function seedance2RefVideoActualSeconds(args: Seedance2RefVideoActu
   } else if (heldSec === undefined) {
     alertOverrunPastHold(args, deliveredSec, heldClipsSec)
   }
+  // Wan 3.0 / Prime are billed for the output length the run ASKED for (the
+  // request's `duration`), whatever the container measures: the charge reads
+  // that length, the hold's own, so a take a few frames short is never
+  // charged a second below what the provider bills.
+  if (billsReferenceVideoOnOutputLadder(provider)) chargedOutputSec = worstCaseHeldOutputSec(args, heldClipsSec)
   return { deliveredSec, chargedOutputSec, inputSec: billedInputSeconds(provider, durationsSec).totalSec, measuredSec: measuredOutputSec }
 }
 

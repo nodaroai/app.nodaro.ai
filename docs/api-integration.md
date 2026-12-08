@@ -3544,8 +3544,13 @@ so a value the model doesn't support is ignored, never a 400:
   unsupported value renders and bills at **720p**. `aspectRatio` defaults to
   `"adaptive"` and the model's own set is `adaptive` / `16:9` / `4:3` / `1:1` /
   `3:4` / `9:16` (no `21:9`). Prime is the faster, pricier SKU on an identical
-  schema. Reference-video runs bill output seconds only — there is no
-  input-duration surcharge on Wan 3.0.
+  schema. A run with reference videos is billed the price of
+  `ceil(output seconds + total reference-video seconds)` seconds (at most
+  30) at the run's resolution. Each reference video must be 1–15 s,
+  15 s together, and reference + output seconds ≤ 30 s, else the request
+  is refused with `400 video_too_long` before anything is charged. Up to
+  5 reference videos are sent; a sixth or later one is left out, and is
+  neither measured nor charged.
 - **`vidu-q4`** (Vidu Q4) has **no text-to-video mode**: it needs an
   `imageUrl` (start frame) or at least one `referenceImageUrls` entry, and
   `POST /v1/text-to-video` answers `image_required`. One id serves two
@@ -6151,7 +6156,7 @@ Send `{}` (no draft) for the lowest price any draft can finalize for, returned w
 
 ### Seedance reference-video estimates
 
-`POST /v1/credits/seedance-ref-estimate` returns the credits a Seedance 2 or Kling 4.0 generation with reference video(s) reserves (`seedance-2`, `seedance-2-fast`, `seedance-2-mini`, `seedance-2-5`, `kling-4`, `kling-4-flash`) — Generate Video with reference videos wired, or Video to Video's Seedance 2.5 Edit lane, whose source clip is reference video 1. Such a run is billed for the reference clips' seconds plus the output seconds (on `kling-4` and `kling-4-flash`, the output plus the longer of the output and the clips), so the price depends on the clips' real lengths: the server measures them and prices them exactly as the run's reservation does. It also prices `magi-2` with reference video(s), though a MAGI-2 run is priced per second of output video on either route and its reference videos do not change the price: the answer is the price of its output length. It reads prices without creating a job or reserving credits. Cloud only; requires authentication; rate-limited to 60 requests a minute.
+`POST /v1/credits/seedance-ref-estimate` returns the credits a Seedance 2, Kling 4.0 or Wan 3.0 generation with reference video(s) reserves (`seedance-2`, `seedance-2-fast`, `seedance-2-mini`, `seedance-2-5`, `kling-4`, `kling-4-flash`, `wan-3`, `wan-3-prime`) — Generate Video with reference videos wired, or Video to Video's Seedance 2.5 Edit lane, whose source clip is reference video 1. Such a run is billed for the reference clips' seconds plus the output seconds (on `kling-4` and `kling-4-flash`, the output plus the longer of the output and the clips; on `wan-3` and `wan-3-prime`, the ladder row of the output plus the clips rounded up to a whole second, at most 30), so the price depends on the clips' real lengths: the server measures them and prices them exactly as the run's reservation does. It also prices `magi-2` with reference video(s), though a MAGI-2 run is priced per second of output video on either route and its reference videos do not change the price: the answer is the price of its output length. It reads prices without creating a job or reserving credits. Cloud only; requires authentication; rate-limited to 60 requests a minute.
 
 ```json
 {"provider":"seedance-2-5","resolution":"720p","duration":8,"referenceVideoUrls":["https://…/clip.mp4"]}

@@ -44,7 +44,7 @@ import {
   SEEDANCE_VIDEO_EDIT_TASK_TYPE,
   segmentDurationsFor,
   supportsAutoVideoDuration,
-  VIDEO_REF_RATE_PROVIDERS,
+  refVideoRunRendersRequestedLength,
   VIDEO_REF_VIDEO_DURATION_LIMITS,
   type TailExtendProvider,
 } from "@nodaro/shared/models"
@@ -180,7 +180,8 @@ export const AUTO_EDIT_MARGIN_SEC = 1
  * clips' lengths (an unknown one at {@link referenceClipWorstCaseSec}):
  * - a per-second Gemini Omni edit renders its source clip (the first);
  * - a model that renders exactly the requested length (Kling 4.0,
- *   `VIDEO_REF_RATE_PROVIDERS`), and any model that does not bill its clips'
+ *   `VIDEO_REF_RATE_PROVIDERS`; Wan 3.0 and Prime — `refVideoRunRendersRequestedLength`),
+ *   and any model that does not bill its clips'
  *   seconds, renders `renderedSec`;
  * - a Seedance run that DECLARES an edit at an automatic length, with every
  *   clip known, renders the clip it edits — the model may edit any of them, so
@@ -211,7 +212,7 @@ export function referenceClipOutputSec(
   const known = (s: number | undefined): s is number => typeof s === "number" && Number.isFinite(s) && s > 0
   const clips = clipSecs.map((s) => (known(s) ? s : worst))
   if (isGeminiOmniPerSecondProvider(provider)) return Math.ceil(clips[0]! - 0.05)
-  if (VIDEO_REF_RATE_PROVIDERS.has(provider)) return renderedSec
+  if (refVideoRunRendersRequestedLength(provider)) return renderedSec
   const declaresEdit = listedSeedanceTaskType(provider, referenceTaskType) === SEEDANCE_VIDEO_EDIT_TASK_TYPE
   if (isAutoVideoDuration(requestedDuration) && supportsAutoVideoDuration(provider) && clipSecs.every(known) && declaresEdit) {
     return Math.min(Math.ceil(Math.max(...clips)) + AUTO_EDIT_MARGIN_SEC, pricedOutputDurationSec(provider, VIDEO_DURATION_AUTO))

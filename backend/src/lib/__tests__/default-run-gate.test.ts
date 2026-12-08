@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
   rows: new Map<string, { job_type: string; parent_job_id: string | null }>(),
   mode: "enforce" as "off" | "report" | "enforce",
   charge: null as { priceId: string; chargedCredits: number } | null,
+  chargeArgs: undefined as unknown[] | undefined,
 }))
 
 vi.mock("../config.js", async (orig) => {
@@ -18,7 +19,12 @@ vi.mock("../config.js", async (orig) => {
     config: new Proxy(real.config, { get: (t, k) => (k === "DEFAULT_SEND_COST_CHECK" ? h.mode : (t as Record<string | symbol, unknown>)[k]) }),
   }
 })
-vi.mock("../../ee/billing/default-send-charge.js", () => ({ defaultSendChargedCredits: async () => h.charge }))
+vi.mock("../../ee/billing/default-send-charge.js", () => ({
+  defaultSendChargedCredits: async (...args: unknown[]) => {
+    h.chargeArgs = args
+    return h.charge
+  },
+}))
 vi.mock("../private-plugins/services-registry.js", () => ({ getPluginServices: () => ({ alternateRoutes: h.service }) }))
 vi.mock("../job-cancellation.js", async (orig) => ({ ...(await orig<typeof import("../job-cancellation.js")>()), getJobId: () => h.jobId }))
 vi.mock("../supabase.js", () => ({
@@ -85,19 +91,43 @@ describe("the default send's cost check, whatever the routing says", () => {
     await expect(assertDefaultRunAllowed(send)).resolves.toBeUndefined()
   })
 
-  it("Wan 3.0 with reference clips of known length: the output's seconds plus theirs, against the same row", async () => {
-    // 5 s + 10 s of reference at 720p bills 15 s = 1.20 USD; the 5 s row's 220 credits pay 0.44.
-    h.charge = { priceId: "wan-3:5s:720p", chargedCredits: 220 }
+  it("Wan 3.0 with reference clips of known length: the cost AND the charge count the output's seconds plus theirs", async () => {
+    // 5 s + 10 s of reference at 720p bills 15 s = 1.20 USD. The charge is the 15 s
+    // row's (ee/billing/default-send-charge.ts, handed the same clip lengths): 660 credits pay 1.32.
     const refs = { ...send, body: { ...send.body, reference_video_urls: ["https://cdn.example/r.mp4"] }, facts: { referenceVideoSec: [10] } }
-    expect(await defaultSendCover(refs)).toMatchObject({ covered: false, costUsd: expect.closeTo(1.2, 10) })
+    h.charge = { priceId: "wan-3:5s:720p", chargedCredits: 660 }
+    expect(await defaultSendCover(refs)).toMatchObject({ covered: true, costUsd: expect.closeTo(1.2, 10) })
+    expect(h.chargeArgs).toEqual(["wan-3", refs.body, { referenceVideoSec: [10] }])
+    await expect(assertDefaultRunAllowed(refs)).resolves.toBeUndefined()
+    // Charged below those 15 s (589 credits = 1.178 USD): stopped.
+    h.charge = { priceId: "wan-3:5s:720p", chargedCredits: 589 }
+    expect(await defaultSendCover(refs)).toMatchObject({ covered: false })
     await expect(assertDefaultRunAllowed(refs)).rejects.toThrow(DEFAULT_RUN_CLOSED_MESSAGE)
   })
 
-  it("not made when the charge or the cost cannot be told (reference clips of unknown length), or with no credits", async () => {
+  it("Wan 3.0 billed seconds are rounded up and capped as the charge bills them: 5 s + a 3.2 s clip costs 9 s", async () => {
+    h.charge = { priceId: "wan-3:5s:720p", chargedCredits: 10_000 }
+    const refs = { ...send, body: { ...send.body, reference_video_urls: ["https://cdn.example/r.mp4"] }, facts: { referenceVideoSec: [3.2] } }
+    expect(await defaultSendCover(refs)).toMatchObject({ costUsd: expect.closeTo(0.08 * 9, 10) })
+  })
+
+  it("Wan 3.0 with a reference clip of unknown length is still checked, at the most it can cost: 5 s + 15 s = 1.60 USD", async () => {
+    const unknown = { ...send, body: { ...send.body, reference_video_urls: ["https://cdn.example/r.mp4"] } }
+    // Covered at the row such a run is held at (the 20 s row, 880 credits = 1.76 USD).
+    h.charge = { priceId: "wan-3:5s:720p", chargedCredits: 880 }
+    expect(await defaultSendCover(unknown)).toMatchObject({ covered: true, costUsd: expect.closeTo(1.6, 10) })
+    await expect(assertDefaultRunAllowed(unknown)).resolves.toBeUndefined()
+    // A low price is stopped (enforce), whether no length was measured or a clip read as unknown.
+    h.charge = { priceId: "wan-3:5s:720p", chargedCredits: 1 }
+    await expect(assertDefaultRunAllowed(unknown)).rejects.toThrow(DEFAULT_RUN_CLOSED_MESSAGE)
+    await expect(assertDefaultRunAllowed({ ...unknown, facts: { referenceVideoSec: [null] } })).rejects.toThrow(DEFAULT_RUN_CLOSED_MESSAGE)
+  })
+
+  it("not made when the charge cannot be told, or with no credits", async () => {
     h.charge = null
     await expect(assertDefaultRunAllowed(send)).resolves.toBeUndefined()
-    h.charge = { priceId: "wan-3:5s:720p", chargedCredits: 1 }
     await expect(assertDefaultRunAllowed({ ...send, body: { ...send.body, reference_video_urls: ["https://cdn.example/r.mp4"] } })).resolves.toBeUndefined()
+    h.charge = { priceId: "wan-3:5s:720p", chargedCredits: 1 }
     h.credits = false
     await expect(assertDefaultRunAllowed(send)).resolves.toBeUndefined()
   })

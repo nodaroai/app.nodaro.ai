@@ -581,7 +581,8 @@ function perSecRate(provider: string, resolution: string, ref: boolean): number 
  * divide — those take {@link segmentCost} instead.
  *
  * Wan 3.0 is the subtle one: it DOES seed a per-second `wan-3:8s:<res>` row,
- * but reference-video runs bill OUTPUT seconds only, so there is deliberately
+ * and a reference-video run bills its output + clip seconds on that same
+ * ladder (`billsReferenceVideoOnOutputLadder`), so there is deliberately
  * no `-ref` twin — which keeps it off this axis AND out of
  * GVP_EXTEND_PROVIDERS (the catalog `video-reference` feature is what gates
  * that, and wan does not declare it). Adding the feature without seeding the

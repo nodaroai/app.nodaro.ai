@@ -1765,8 +1765,11 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   //    "720p" (@nodaro/shared), which is what runWan3 sends when the request
   //    omits `resolution`. KIE's own default is 1080P — the provider layer pins
   //    720P so the rendered tier equals the billed tier.
-  //    Reference-video runs bill OUTPUT seconds only, so there is no "-ref"
-  //    dimension and no computeCredits hook (unlike seedance-2 / minimax-h3).
+  //    A run with reference VIDEO(s) bills the output seconds PLUS the clips'
+  //    total seconds, at these same rows: the row of ceil(output + clips)
+  //    seconds (at most 30, the input + output cap), held from the probed
+  //    clips and settled on delivery (seedance2-ref-video-credits.ts,
+  //    `billsReferenceVideoOnOutputLadder`). So there is no "-ref" dimension.
   "wan-3": 200,                   // (5s 720p default render)
   // 480p — ceil(8 × s ÷ 4) × 10
   "wan-3:2s:480p": 40, "wan-3:3s:480p": 60, "wan-3:4s:480p": 80, "wan-3:5s:480p": 100, "wan-3:6s:480p": 120,

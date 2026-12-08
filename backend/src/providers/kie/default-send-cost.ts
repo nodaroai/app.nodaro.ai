@@ -1,5 +1,8 @@
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 import { seedance25CostUsd, seedance25FlashCostUsd } from "./seedance-cost.js"
+import { VIDEO_REF_VIDEO_DURATION_LIMITS } from "@nodaro/shared/models"
+import { refVideoLadderBilledSec } from "../../lib/ref-video-ladder-seconds.js"
+import { refVideoWorstCaseSecFor } from "../../lib/ref-video-worst-case.js"
 
 /**
  * What the default provider bills for ONE send of a routable video model, from
@@ -8,8 +11,9 @@ import { seedance25CostUsd, seedance25FlashCostUsd } from "./seedance-cost.js"
  * as the job's provider cost and the default send's cost check
  * (lib/default-run-gate.ts) holds the customer's charge to, so the two can
  * never drift apart. USD; null when this send's cost cannot be told (a
- * reference video whose seconds are not known, a model that bills reference
- * seconds at its own rate): the check is then not made for it.
+ * model that bills reference seconds at its own rate): the check is then not
+ * made for it. A Wan 3.0 reference clip whose seconds are not known is costed
+ * at the most it can be ({@link wan3ReferenceSec}), as its run is held.
  *
  * A send that leaves its length to the model (`duration` 0 or below, "Auto")
  * is costed at the model's longest length, the length its order is priced at.
@@ -47,6 +51,19 @@ export function wan3CostUsd(model: string, wireResolution: string, billedSec: nu
   return rate === undefined ? null : rate * billedSec
 }
 
+/**
+ * A Wan 3.0 send's cost from its output seconds and its reference clips'
+ * summed seconds (0 without any): the seconds billed are the ones the
+ * customer's charge bills (`refVideoLadderBilledSec`: output + clips, rounded
+ * up to a whole second, at most the input + output cap), so the recorded cost,
+ * the default send's check and the charge count one length. THE Wan 3.0 cost:
+ * the runner, the worker's measured re-pricing and the check all read it.
+ */
+export function wan3SendCostUsd(model: string, wireResolution: string, outputSec: number, referenceSec: number): number | null {
+  const billedSec = referenceSec > 0 ? refVideoLadderBilledSec(model, outputSec, referenceSec) : outputSec
+  return wan3CostUsd(model, wireResolution, billedSec)
+}
+
 const num = (v: unknown): number | undefined => {
   const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN
   return Number.isFinite(n) ? n : undefined
@@ -77,11 +94,33 @@ export function measuredReferenceSec(body: Readonly<Record<string, unknown>>, fa
   return (sec as readonly number[]).reduce((a, b) => a + b, 0)
 }
 
+/**
+ * The reference seconds a Wan 3.0 send is held, charged and costed at — the
+ * reservation's own input rule: each clip sent at its measured length, a clip
+ * not measured (or no measurement at all) at the longest the model takes
+ * (`refVideoWorstCaseSecFor`, 15 s), the sum capped at the model's clip total
+ * (`maxTotalSec`, 15 s). 0 with no clip. Never undefined, so no Wan 3.0 send
+ * with clips goes unchecked: a clip of unknown length is checked at the most
+ * it can cost, against the most the run is held at.
+ */
+export function wan3ReferenceSec(model: string, body: Readonly<Record<string, unknown>>, facts: DefaultSendFacts): number {
+  const n = refCount(body)
+  if (n === 0) return 0
+  const worst = refVideoWorstCaseSecFor(model)
+  const measured = facts.referenceVideoSec?.length === n ? facts.referenceVideoSec : undefined
+  const perClip = Array.from({ length: n }, (_, i) => {
+    const s = measured?.[i]
+    return typeof s === "number" && Number.isFinite(s) && s > 0 ? s : worst
+  })
+  const sum = perClip.reduce((a, b) => a + b, 0)
+  const cap = VIDEO_REF_VIDEO_DURATION_LIMITS[model]?.maxTotalSec
+  return cap === undefined ? sum : Math.min(sum, cap)
+}
+
 const wan3 = (model: string): DefaultSendCost => (body, facts) => {
   const sec = sendOutputSec(model, body)
-  const refSec = measuredReferenceSec(body, facts)
   const res = str(body.resolution)
-  return sec === undefined || refSec === undefined || !res ? null : wan3CostUsd(model, res.toUpperCase(), sec + refSec)
+  return sec === undefined || !res ? null : wan3SendCostUsd(model, res.toUpperCase(), sec, wan3ReferenceSec(model, body, facts))
 }
 
 const seedance25: DefaultSendCost = (body) => {

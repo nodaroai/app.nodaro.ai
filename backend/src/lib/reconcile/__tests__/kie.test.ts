@@ -317,6 +317,29 @@ describe("reconcileKieJob", () => {
     expect(mocks.finalizeMock).toHaveBeenCalledWith(expect.objectContaining({ jobId: "j-seedance", meteredBaseCredits: 7193 }))
   })
 
+  it("a Wan 3.0 reference-video run recovered by the cron settles once, from the row's own inputs, like the worker would", async () => {
+    mocks.pollKieTaskMock.mockResolvedValueOnce({
+      resultJson: { resultUrls: ["https://kie.example/wan.mp4"] },
+      providerMs: 40000,
+      taskId: "t-wan",
+    })
+    settle.measure.mockResolvedValueOnce(600)
+    await reconcileKieJob({
+      id: "j-wan",
+      provider_kind: "kie-standard",
+      provider_task_id: "t-wan",
+      reconcile_attempts: 0,
+      job_type: "text-to-video",
+      input_data: { provider: "wan-3", resolution: "720p", duration: 10, referenceVideoUrls: ["https://r2.example.com/videos/ref.mp4"], refVideoDurationsSec: [5] },
+    })
+    expect(settle.measure).toHaveBeenCalledTimes(1)
+    expect(settle.measure).toHaveBeenCalledWith(expect.objectContaining({
+      provider: "wan-3", resolution: "720p", outputUrl: "https://kie.example/wan.mp4", refVideoDurationsSec: [5], duration: 10, jobId: "j-wan",
+    }))
+    expect(mocks.finalizeMock).toHaveBeenCalledTimes(1)
+    expect(mocks.finalizeMock).toHaveBeenCalledWith(expect.objectContaining({ jobId: "j-wan", meteredBaseCredits: 600 }))
+  })
+
   it("a recovered run hands the settlement the reference task type its job recorded (the hold it sized)", async () => {
     mocks.pollKieTaskMock.mockResolvedValueOnce({
       resultJson: { resultUrls: ["https://kie.example/out.mp4"] },

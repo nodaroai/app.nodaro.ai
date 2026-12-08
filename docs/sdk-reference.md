@@ -3995,8 +3995,10 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 > display value — the platform
 > normalizes to the provider's uppercase enum, and an omitted or unsupported
 > value renders and bills at 720p); `aspectRatio` defaults to `"adaptive"`.
-> Reference videos bill output seconds only here, and input + output duration
-> must stay ≤ 30 s. `wan-3-prime` is the high-speed, higher-priced SKU on the
+> A run with reference videos is billed the price of `ceil(output seconds +
+> total reference-video seconds)` seconds (at most 30), and input + output
+> duration must stay ≤ 30 s (refused with `video_too_long` before anything
+> is charged). `wan-3-prime` is the high-speed, higher-priced SKU on the
 > same schema.
 > **Vidu Q4** (`vidu-q4`) has no text-to-video mode — use
 > `run("generate-video", …)` with an `imageUrl` (start frame) or

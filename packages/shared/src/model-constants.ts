@@ -3756,6 +3756,8 @@ export interface RefVideoDurationLimit {
   maxSec: number
   /** Cap on the SUM of all reference-video durations, when the provider has one. */
   maxTotalSec?: number
+  /** Cap on the reference videos' summed seconds PLUS the requested output seconds, when the provider has one. */
+  maxWithOutputSec?: number
 }
 
 /** How many reference images, videos and audio clips a request sends. `frames` counts a start / end frame that joins the image list when any reference is sent. */
@@ -3866,6 +3868,12 @@ export const VIDEO_REF_VIDEO_DURATION_LIMITS: Record<string, RefVideoDurationLim
   // MAGI-2 — "Each video must be 2–30 seconds long, and all reference videos
   // together at most 30 seconds" (docs.kie.ai MAGI-2 reference-to-video).
   "magi-2": { minSec: 2, maxSec: 30, maxTotalSec: 30 },
+  // Wan 3.0 and Wan 3.0 Prime — "Each clip must be 1–15 seconds, with a total
+  // duration ≤ 15 seconds", up to 5 clips, and "the input video duration +
+  // `duration` must not exceed 30 seconds" (the model's public API reference;
+  // Prime's page states the same bounds). Read 2026-12-08.
+  "wan-3": { minSec: 1, maxSec: 15, maxTotalSec: 15, maxWithOutputSec: 30 },
+  "wan-3-prime": { minSec: 1, maxSec: 15, maxTotalSec: 15, maxWithOutputSec: 30 },
 }
 
 /**
@@ -4010,6 +4018,8 @@ export function checkCharacterClipDurations(
 export function checkRefVideoDurations(
   provider: string,
   durationsSec: readonly number[],
+  /** The output seconds the run asks for — read only where the provider caps input + output (`maxWithOutputSec`). */
+  outputDurationSec?: number,
 ): { ok: true } | { ok: false; message: string } {
   const limit = VIDEO_REF_VIDEO_DURATION_LIMITS[provider]
   if (!limit) return { ok: true }
@@ -4017,11 +4027,17 @@ export function checkRefVideoDurations(
   const usable = durationsSec.filter((d) => Number.isFinite(d) && d > 0)
   if (usable.length === 0) return { ok: true }
 
+  // A measured length is shown in hundredths, rounded AWAY from the bound it
+  // broke (up past a maximum, down under a minimum), so a clip just outside a
+  // bound never reads as inside it (15.03 s, never "15.0 s").
+  const shownUp = (sec: number) => (Math.ceil(sec * 100 - 1e-9) / 100).toFixed(2)
+  const shownDown = (sec: number) => (Math.floor(sec * 100 + 1e-9) / 100).toFixed(2)
   const offender = usable.find((d) => d < limit.minSec || d > limit.maxSec)
   if (offender !== undefined) {
+    const shown = offender > limit.maxSec ? shownUp(offender) : shownDown(offender)
     return {
       ok: false,
-      message: `Each reference video must be between ${limit.minSec} and ${limit.maxSec} seconds — one is ${offender.toFixed(1)}s. Trim it (a Trim Video node upstream works) and run again.`,
+      message: `Each reference video must be between ${limit.minSec} and ${limit.maxSec} seconds — one is ${shown}s. Trim it (a Trim Video node upstream works) and run again.`,
     }
   }
 
@@ -4030,7 +4046,17 @@ export function checkRefVideoDurations(
     if (total > limit.maxTotalSec) {
       return {
         ok: false,
-        message: `Reference videos must not exceed ${limit.maxTotalSec} seconds in total — these add up to ${total.toFixed(1)}s. Remove one or trim them and run again.`,
+        message: `Reference videos must not exceed ${limit.maxTotalSec} seconds in total — these add up to ${shownUp(total)}s. Remove one or trim them and run again.`,
+      }
+    }
+  }
+
+  if (limit.maxWithOutputSec !== undefined && outputDurationSec !== undefined && Number.isFinite(outputDurationSec) && outputDurationSec > 0) {
+    const total = usable.reduce((a, b) => a + b, 0)
+    if (total + outputDurationSec > limit.maxWithOutputSec) {
+      return {
+        ok: false,
+        message: `This model takes at most ${limit.maxWithOutputSec} seconds of reference video and output together — the reference videos add up to ${shownUp(total)}s and the video asks for ${outputDurationSec}s. Shorten the video or trim the references and run again.`,
       }
     }
   }
@@ -4130,8 +4156,10 @@ export const VIDEO_REF_RATE_PROVIDERS = new Set<string>([
 /**
  * Video models whose reference-VIDEO runs also bill the clips' own seconds:
  * the Seedance 2 family (`unit × (input + output)`), the
- * VIDEO_REF_RATE_PROVIDERS (Kling 4.0: `unit × (output + max(output, input))`)
- * and the per-second Gemini Omni SKUs (`unit × source clip`, the output follows it).
+ * VIDEO_REF_RATE_PROVIDERS (Kling 4.0: `unit × (output + max(output, input))`),
+ * the per-second Gemini Omni SKUs (`unit × source clip`, the output follows it)
+ * and Wan 3.0 / Prime ({@link billsReferenceVideoOnOutputLadder}: the model's
+ * own row for `ceil(output + input)` seconds).
  * The reservation holds the worst case from the probed clips and the
  * settlement meters down to what was delivered (backend
  * ee/billing/seedance2-ref-video-credits.ts) — this is the one gate every lane
@@ -4141,6 +4169,32 @@ export function billsReferenceVideoSeconds(provider: string | undefined): boolea
   return isSeedance2Provider(provider)
     || isGeminiOmniPerSecondProvider(provider)
     || (!!provider && VIDEO_REF_RATE_PROVIDERS.has(provider))
+    || billsReferenceVideoOnOutputLadder(provider)
+}
+
+/**
+ * Video models whose reference-VIDEO runs bill `output + Σ reference clips`
+ * seconds at the model's OWN per-second row — no `-ref` rate: Wan 3.0 and Wan
+ * 3.0 Prime ("billed seconds = output duration + total duration of reference
+ * videos"). The billed seconds are rounded up to a whole second and are never
+ * more than the provider's input + output cap
+ * (`VIDEO_REF_VIDEO_DURATION_LIMITS[…].maxWithOutputSec`), past which it
+ * refuses the run. Their output is the requested length, whatever the clips.
+ */
+export function billsReferenceVideoOnOutputLadder(provider: string | undefined): boolean {
+  return isWan3Provider(provider)
+}
+
+/**
+ * Whether a reference-video run of `provider` renders exactly the requested
+ * length, whatever its clips' lengths: Kling 4.0 (VIDEO_REF_RATE_PROVIDERS)
+ * and the {@link billsReferenceVideoOnOutputLadder} models. False for a model
+ * whose output may follow its clip (Seedance 2: an edit renders the clip's own
+ * length). The reservation's hold, the settlement and the length estimate
+ * all read it.
+ */
+export function refVideoRunRendersRequestedLength(provider: string | undefined): boolean {
+  return !!provider && (VIDEO_REF_RATE_PROVIDERS.has(provider) || billsReferenceVideoOnOutputLadder(provider))
 }
 
 /**
@@ -4840,7 +4894,8 @@ export const VIDEO_VARIABLE_PRICING: Record<string, "duration" | "duration+audio
   // video-ref dimension, no per-image or per-frame part).
   "grok-imagine-video-1.5": "duration+resolution",
   // Wan 3.0 family — per-second billing at three resolution rates (no video-ref
-  // dimension: reference runs bill output seconds only). No gemini-omni-flash
+  // dimension: a reference run bills the row of output + clip seconds,
+  // `billsReferenceVideoOnOutputLadder`). No gemini-omni-flash
   // entry, mirroring gemini-omni-video which has none either.
   "wan-3": "duration+resolution",
   "wan-3-prime": "duration+resolution",

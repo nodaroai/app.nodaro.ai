@@ -513,12 +513,25 @@ which is why it has a bespoke runner instead of the generic `createTask` builder
   `reference_*_urls` arrays; `resolveSeedance2Inputs` demotes a frame into
   `reference_image_urls` (bound in prose) rather than rejecting the run.
 - Reference caps are 10 images / 5 videos / 5 audio
-  (`VIDEO_REF_LIMITS_BY_PROVIDER`). Reference videos are each 1–15s, ≤15s
-  combined, and input seconds + output duration ≤ 30s — documented, not
-  pre-flighted (same as `seedance-2` / `minimax-h3`). Reference **audio** is the
-  exception: the ≤15s per-clip cap runs in `validateSeedance2AudioPreHandler`
+  (`VIDEO_REF_LIMITS_BY_PROVIDER`; a sixth video is cut silently, never
+  probed or priced). Reference videos are each 1–15s, ≤15s combined, and input
+  seconds + output duration ≤ 30s (`VIDEO_REF_VIDEO_DURATION_LIMITS`, the
+  combined one as `maxWithOutputSec`): pre-flighted by
+  `probeAndCheckRefVideoDurations` on the routes, the DAG and the estimate,
+  a 400 `video_too_long` before credits are reserved. Reference **audio**: the
+  ≤15s per-clip cap runs in `validateSeedance2AudioPreHandler`
   (`SEEDANCE_2_R2V_MAX_AUDIO_SEC_BY_PROVIDER`), so an over-long clip 400s with
   `audio_too_long` before credits are reserved.
+- A run with reference video(s) bills `ceil(output + Σ clips)` seconds (≤ 30)
+  on the model's own per-second row (`billsReferenceVideoOnOutputLadder`,
+  `ee/billing/seedance2-ref-video-credits.ts`), read DB-first
+  (`pricedWithStoredRows`), held from the probed clips and settled on delivery
+  like Seedance / Kling 4.0. `runWan3` records the task's own bill
+  (`kieBilledCostUsd`, `costIsProviderBill`) when the record states one; else
+  output + clip seconds (`wan3SendCostUsd` in `default-send-cost.ts`, the one
+  Wan cost the runner, the worker's re-pricing and the default send's check
+  read). The default send's charge (`ee/billing/default-send-charge.ts`)
+  prices a send with clips at the row of those same seconds.
 - `duration: -1`, `reference_file_urls`, `reference_link_urls` and
   `nsfw_checker` are deliberately never emitted **on the Wan wire**. `-1` IS
   emitted platform-wide only by the Seedance 2.5 edit-mode resubmit below, and

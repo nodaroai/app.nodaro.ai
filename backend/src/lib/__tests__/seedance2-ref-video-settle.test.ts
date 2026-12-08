@@ -108,6 +108,25 @@ describe("measureSeedance2RefVideoBaseCredits", () => {
     expect(settle.actual).not.toHaveBeenCalled()
   })
 
+  it("Wan 3.0 with a reference video settles through the same measurement, once", async () => {
+    for (const provider of ["wan-3", "wan-3-prime"]) {
+      settle.refSeconds.mockClear()
+      settle.actual.mockClear()
+      const wan = { ...args, provider, resolution: "720p", duration: 10, refVideoDurationsSec: [5] }
+      await expect(measureSeedance2RefVideoBaseCredits(wan)).resolves.toBe(7193)
+      expect(settle.refSeconds).toHaveBeenCalledTimes(1)
+      expect(settle.actual).toHaveBeenCalledTimes(1)
+      expect(settle.refSeconds.mock.calls[0]![0]).toMatchObject({ provider, requestedDuration: 10, durationsSec: [5] })
+    }
+  })
+
+  it("Wan 3.0 without a reference video → undefined: its reserved row is committed as before (Auto included)", async () => {
+    await expect(measureSeedance2RefVideoBaseCredits({ ...args, provider: "wan-3", referenceVideoUrls: [], duration: 10 })).resolves.toBeUndefined()
+    await expect(measureSeedance2RefVideoBaseCredits({ ...args, provider: "wan-3", referenceVideoUrls: undefined, duration: -1 })).resolves.toBeUndefined()
+    expect(settle.refSeconds).not.toHaveBeenCalled()
+    expect(settle.autoSeconds).not.toHaveBeenCalled()
+  })
+
   it("no reference video wired → undefined (the -ref composite already prices it)", async () => {
     await expect(measureSeedance2RefVideoBaseCredits({ ...args, referenceVideoUrls: [] })).resolves.toBeUndefined()
     await expect(measureSeedance2RefVideoBaseCredits({ ...args, referenceVideoUrls: undefined })).resolves.toBeUndefined()

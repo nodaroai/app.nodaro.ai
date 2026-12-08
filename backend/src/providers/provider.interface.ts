@@ -19,6 +19,11 @@ export interface ProviderResult {
    *  markup is applied once at reserve over the base price. See the pricing-
    *  convention design (decision A). */
   meteredCost?: boolean
+  /** True only when `cost` is the provider's own statement of the task's bill
+   *  (its task record's credits), so a lane that would otherwise derive the
+   *  run's cost from measured seconds keeps this figure (Wan 3.0). Recorded
+   *  only: the charge never reads `cost`. */
+  costIsProviderBill?: boolean
   kieTaskId?: string  // KIE task ID for chained operations (VEO/Runway extend-upscale; Grok task-chained edit/segment)
   /** Grok 2 segment-map only: named region metadata, order-aligned with
    *  [url, ...extraUrls] (and thus with the R2-uploaded output imageUrls).

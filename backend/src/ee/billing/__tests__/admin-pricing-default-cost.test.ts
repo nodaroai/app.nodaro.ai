@@ -30,6 +30,12 @@ describe("the default provider's figure of a price id", () => {
   it("reads a few ids back to their send", () => {
     expect(defaultCostUsdOf("wan-3:5s:720p")).toBeCloseTo(0.4, 10)
     expect(defaultCostUsdOf("wan-3:30s:1080p")).toBeCloseTo(4.8, 10)
+    // A Wan 3.0 row's figure is its send WITHOUT a reference video (the row's own length), whatever a run with clips is charged at it.
+    for (const id of ["wan-3:15s:720p", "wan-3-prime:9s:480p"]) {
+      const send = canonicalSendOf(id)!
+      expect(send.body).not.toHaveProperty("reference_video_urls")
+      expect(defaultCostUsdOf(id)).toBeCloseTo(defaultSendCostUsd(send.provider, send.body)!, 10)
+    }
     expect(canonicalSendOf("seedance-2-5:8s:720p")).toMatchObject({ provider: "seedance-2-5", body: { duration: 8, resolution: "720p" } })
   })
 

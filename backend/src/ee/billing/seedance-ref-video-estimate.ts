@@ -56,6 +56,8 @@ export function seedanceRefVideoEstimateCredits(
     unknownClips: input.unknownClips,
     videoTrim: input.videoTrim,
     charge: (identifier, base) => prices.charge(identifier, base),
+    // A model priced on its own ladder (Wan 3.0) reads the table's rows: the admin's, as its run is held.
+    rowBase: (identifier) => prices.base(identifier),
   }).credits
 }
 

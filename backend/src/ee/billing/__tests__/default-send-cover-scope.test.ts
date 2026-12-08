@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest"
 import { CREDIT_BASE_USD } from "@nodaro/shared/models"
 import { STATIC_CREDIT_COSTS } from "../credits.js"
-import { defaultSendPriceId } from "../default-send-charge.js"
+import { defaultSendChargeRowId, defaultSendPriceId } from "../default-send-charge.js"
 import { CANONICAL_DEFAULT_SENDS } from "../default-send-canonical.js"
 import { applyMarkupPercent } from "../service-margin.js"
 import { loadDocsPriceSettings } from "../docs-pricing.js"
@@ -73,5 +73,66 @@ describe("the default send's cost check against every plain price row of a routa
       if (priced.charged * CREDIT_BASE_USD + 1e-9 < cost) below.add(`${priced.priceId}${send.body.draft === true ? " (draft)" : ""}`)
     }
     expect([...below].sort()).toEqual([...APPROVED_BELOW_COST].sort())
+  })
+})
+
+/**
+ * Wan 3.0 sends WITH reference clips (decided 2026-12-08): the customer is
+ * charged the row of ceil(output + clips) seconds, marked up at the send's own
+ * price id, and the provider bills those same seconds. Every legal shape —
+ * each output length, each resolution, one clip and two, whole and
+ * fractional clip lengths, up to the 15 s clip total and the 30 s cap — is
+ * held to its cost: none is charged below it.
+ */
+describe("the default send's cost check against Wan 3.0 sends with reference clips", () => {
+  // A null is a clip whose length is not known: held, charged and costed at the most it can be (15 s).
+  const clipSets: ReadonlyArray<ReadonlyArray<number | null>> = [[1], [3.2], [5], [9.99], [15], [4, 4.5], [7.5, 7.5], [null], [4, null], [null, null]]
+  const knownSec = (clips: ReadonlyArray<number | null>) => clips.reduce<number>((a, b) => a + (b ?? 0), 0)
+  const REF_SENDS = ["wan-3", "wan-3-prime"].flatMap((provider) =>
+    range(2, 29).flatMap((duration) => ["480P", "720P", "1080P"].flatMap((resolution) =>
+      clipSets
+        .filter((clips) => duration + knownSec(clips) <= 30)
+        .map((clips) => ({
+          provider,
+          body: { prompt: "p", duration, resolution, reference_video_urls: clips.map((_, i) => `https://cdn.example/r${i}.mp4`) },
+          facts: { referenceVideoSec: clips },
+        })))))
+
+  const chargedWithClips = (send: (typeof REF_SENDS)[number]) => {
+    const priceId = defaultSendPriceId(send.provider, send.body)!
+    const rowId = defaultSendChargeRowId(send.provider, send.body, send.facts)!
+    // Marked up once at the send's own price id, as its run is held.
+    return { rowId, charged: applyMarkupPercent(STATIC_CREDIT_COSTS[rowId]!, priceSettings.cost_markup_percent), priceId }
+  }
+
+  it("covers both models, every length and size, with clips", () => {
+    expect(new Set(REF_SENDS.map((s) => s.provider))).toEqual(new Set(["wan-3", "wan-3-prime"]))
+    expect(REF_SENDS.length).toBeGreaterThan(800)
+  })
+
+  it("charges the row of ceil(output + clips) seconds, never the output's row", () => {
+    const send = REF_SENDS.find((s) => s.provider === "wan-3" && s.body.duration === 5 && s.body.resolution === "720P" && s.facts.referenceVideoSec[0] === 3.2)!
+    expect(chargedWithClips(send)).toMatchObject({ priceId: "wan-3:5s:720p", rowId: "wan-3:9s:720p" })
+  })
+
+  it("no send is charged below its cost", () => {
+    const below: string[] = []
+    for (const send of REF_SENDS) {
+      const { rowId, charged } = chargedWithClips(send)
+      const cost = defaultSendCostUsd(send.provider, send.body, send.facts)
+      expect(cost, `${send.provider} ${JSON.stringify(send.body)}`).not.toBeNull()
+      if (charged * CREDIT_BASE_USD + 1e-9 < cost!) below.push(`${rowId} for ${JSON.stringify(send.facts.referenceVideoSec)}`)
+    }
+    expect(below).toEqual([])
+  })
+
+  it("a clip whose length is not known is still checked: charged at the row it is held at, costed at the most it can cost", () => {
+    const body = { prompt: "p", duration: 5, resolution: "720P", reference_video_urls: ["https://cdn.example/r.mp4"] }
+    for (const facts of [{ referenceVideoSec: [null] }, {}]) {
+      expect(defaultSendChargeRowId("wan-3", body, facts)).toBe("wan-3:20s:720p")
+      expect(defaultSendCostUsd("wan-3", body, facts)).not.toBeNull()
+    }
+    // Past 30 s with the worst case: the 30 s row, never a row that does not exist.
+    expect(defaultSendChargeRowId("wan-3", { ...body, duration: 25 }, {})).toBe("wan-3:30s:720p")
   })
 })

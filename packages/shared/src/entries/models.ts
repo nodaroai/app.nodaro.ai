@@ -277,6 +277,8 @@ export {
   videoKeyframesMiddleCap,
   VIDEO_REF_RATE_PROVIDERS,
   billsReferenceVideoSeconds,
+  billsReferenceVideoOnOutputLadder,
+  refVideoRunRendersRequestedLength,
   GEMINI_OMNI_PROVIDERS,
   isGeminiOmniProvider,
   GEMINI_OMNI_PER_SECOND_PROVIDERS,

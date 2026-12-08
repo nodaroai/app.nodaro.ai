@@ -66,6 +66,7 @@ import {
   type KieModelConfig,
 } from "./models.js"
 import { kieBilledCostUsd } from "./billed-cost.js"
+import { kieTaskCreditsConsumed } from "./image-cost.js"
 import { kling3CostUsd } from "./kling3-cost.js"
 import { logCreditAudit, extractCreditFields } from "../../lib/credit-audit.js"
 import { downloadFile, runFfmpeg, getVideoDuration, createWorkDir, cleanupWorkDir } from "../video/ffmpeg-utils.js"
@@ -86,7 +87,7 @@ import { pictureShapeSentence } from "./aspect-ratio-sentence.js"
 import { displayedSize, planImageSize } from "../../lib/image-min-size.js"
 import { takeAlternateRoute, type AlternateRouteRun } from "../../lib/alternate-route.js"
 import { assertDefaultRunAllowed } from "../../lib/default-run-gate.js"
-import { measuredReferenceSec, wan3CostUsd, type DefaultSendFacts } from "./default-send-cost.js"
+import { measuredReferenceSec, wan3SendCostUsd, type DefaultSendFacts } from "./default-send-cost.js"
 import { isRoutableVideoModel } from "../../lib/video-route-policy.js"
 import { stopFinishesStartedRun } from "@nodaro/render-rules"
 import { buildWan3Request, WAN_3_DEFAULT_DURATION_SEC } from "./wan-3.js"
@@ -1771,7 +1772,6 @@ async function runGeminiOmni12(
   return { url: videoUrl, cost: tierCostUsd, ...(taskId && { kieTaskId: taskId }), ...(providerMs !== undefined && { providerMs }) }
 }
 
-
 /**
  * Shared runner for the Wan 3.0 family (wan-3 / wan-3-prime), reached from BOTH
  * imageToVideo and textToVideo. The body comes from the pure `buildWan3Request`
@@ -1837,10 +1837,14 @@ async function runWan3(
     console.log(`[KIE.ai] ${logLabel}: dropped ${droppedRefImages} trailing reference image(s) to fit the ${imageCap}-image cap`)
   }
 
-  // The per-tier rate the default send's cost check reads too (default-send-cost.ts).
-  // Reference clips bill their own seconds too, where their lengths are known.
+  // The send's cost by the rule the default send's cost check reads too
+  // (default-send-cost.ts): the output plus the reference clips' seconds,
+  // rounded up and capped as the charge bills them, where their lengths are
+  // known. The task's own bill, when its record states one, replaces it below;
+  // a clip whose length is not known here is priced in by the worker from the
+  // settlement's measurement (`withMeasuredRenderCost`).
   const wan3Facts: DefaultSendFacts = { referenceVideoSec: options?.referenceVideoDurationsSec }
-  const tierCostUsd = wan3CostUsd(modelKey, resolution, snapped + (measuredReferenceSec(input, wan3Facts) ?? 0)) ?? modelConfig.cost
+  const tierCostUsd = wan3SendCostUsd(modelKey, resolution, snapped, measuredReferenceSec(input, wan3Facts) ?? 0) ?? modelConfig.cost
 
   console.log(`[KIE.ai] ${logLabel} input:`, JSON.stringify(input, null, 2))
   // A plugin's alternate route may run this request instead (lib/alternate-route.ts),
@@ -1855,7 +1859,7 @@ async function runWan3(
   })
   if (alternate) return alternate
   const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, wan3RoutedBody(input), wan3Facts)
-  const { resultJson, taskId, providerMs } = await runKieTask(
+  const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
     modelConfig.model, input, kieVideoPollAttempts(modelKey, input), options?.onProgress,
     { ...upstreamOpts, modelKey, dimensions: { ...upstreamOpts.dimensions, ...deriveKieEgressDimensions(input) } },
   )
@@ -1863,8 +1867,18 @@ async function runWan3(
   if (!videoUrl) {
     throw createSanitizedError(`${logLabel} task succeeded but no URL found`, "Video generation")
   }
-  console.log(`[KIE.ai] ${logLabel} completed: ${videoUrl} (tier cost: $${tierCostUsd.toFixed(4)})`)
-  return { url: videoUrl, cost: tierCostUsd, ...(taskId && { kieTaskId: taskId }), ...(providerMs !== undefined && { providerMs }) }
+  // The task's own bill when its record states one (reference seconds and all),
+  // else the tier's output-seconds figure.
+  const billedByRecord = kieTaskCreditsConsumed(rawRecordInfo) !== undefined
+  const cost = kieBilledCostUsd(rawRecordInfo, tierCostUsd)
+  console.log(`[KIE.ai] ${logLabel} completed: ${videoUrl} (cost: $${cost.toFixed(4)}${billedByRecord ? ", from the task's record" : ""})`)
+  return {
+    url: videoUrl,
+    cost,
+    ...(billedByRecord && { costIsProviderBill: true }),
+    ...(taskId && { kieTaskId: taskId }),
+    ...(providerMs !== undefined && { providerMs }),
+  }
 }
 
 /**

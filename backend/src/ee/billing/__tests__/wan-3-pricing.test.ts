@@ -275,7 +275,7 @@ describe("wan-3 family — the bare id IS the default render (render == billed)"
       expect(buildVideoCreditModelIdentifier(model, 30, undefined, "image-to-video", undefined, "1080p", undefined)).toBe(`${model}:30s:1080p`)
     })
 
-    it(`${model}: a reference video does NOT add a "-ref" dimension (output seconds only)`, () => {
+    it(`${model}: a reference video does NOT add a "-ref" dimension (its seconds are priced on this same ladder, wan-3-ref-video-pricing.test.ts)`, () => {
       expect(
         buildVideoCreditModelIdentifier(model, 8, undefined, "image-to-video", undefined, "720p", true),
       ).toBe(`${model}:8s:720p`)

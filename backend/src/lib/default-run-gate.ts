@@ -229,7 +229,8 @@ export async function defaultSendCover(send: Pick<DefaultRunSend, "provider" | "
   if (costUsd === null) return null
   try {
     // ee/ code, loaded only on a credits edition.
-    const charge = await (await import("../ee/billing/default-send-charge.js")).defaultSendChargedCredits(send.provider, send.body)
+    // The same facts the cost read: a Wan 3.0 send with reference clips is charged for their seconds too.
+    const charge = await (await import("../ee/billing/default-send-charge.js")).defaultSendChargedCredits(send.provider, send.body, send.facts ?? {})
     if (!charge) return null
     const paidUsd = charge.chargedCredits * CREDIT_BASE_USD
     return { ...charge, paidUsd, costUsd, covered: paidUsd + 1e-9 >= costUsd }

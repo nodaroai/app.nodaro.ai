@@ -2043,7 +2043,7 @@ async function computeSeedance2RefVideoCreditOverride(
   }
   const pricedDurationsSec = priced.durationsSec ? [...priced.durationsSec] : undefined
 
-  const { seedance2RefVideoBaseCreditsFromUrls, seedance2RefVideoBaseCreditsFromDurations } =
+  const { seedance2RefVideoBaseCreditsFromUrls, seedance2RefVideoBaseCreditsFromDurations, pricedWithStoredRows } =
     await import("../../ee/billing/seedance2-ref-video-credits.js")
   const priceArgs = {
     provider: provider as string,
@@ -2066,7 +2066,8 @@ async function computeSeedance2RefVideoCreditOverride(
   // from the very array the CHECK read (NaN entries included, still charged at
   // the worst case). No stash => no gate ran for this provider => probe here.
   const refBaseCredits = pricedDurationsSec
-    ? seedance2RefVideoBaseCreditsFromDurations({ ...priceArgs, durationsSec: pricedDurationsSec })
+    // A model priced on its own ladder (Wan 3.0) reads the admin's rows, as the routes do.
+    ? await pricedWithStoredRows((rowBase) => seedance2RefVideoBaseCreditsFromDurations({ ...priceArgs, durationsSec: pricedDurationsSec, rowBase }))
     : await seedance2RefVideoBaseCreditsFromUrls({
         ...priceArgs,
         referenceVideoUrls: referenceVideoUrls as unknown[],
@@ -2629,6 +2630,11 @@ async function executeWorkerNode(
     // A video subject's clip is seated among the reference videos (payload
     // builder, seatCharacterVideos) and held to its own length bound too.
     characterReferences: payload.characterReferences,
+    // A provider that caps the clips and the output together (Wan 3.0, 30 s)
+    // is refused here with the routes' own sentence, before the reservation.
+    outputDurationSec: typeof payload.provider === "string"
+      ? pricedOutputDurationSec(payload.provider, payload.duration as number | string | undefined)
+      : undefined,
   })
   if (!refVideoCheck.ok) {
     await supabase.from("jobs").delete().eq("id", jobId)
