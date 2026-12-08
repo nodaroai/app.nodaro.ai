@@ -54,6 +54,9 @@ vi.mock("../supabase.js", () => ({ supabase: { from: mocks.from } }))
 vi.mock("../job-cost-columns.js", () => ({
   jobCostColumns: async (cost: number) => ({ provider_cost: cost }),
 }))
+// The content check at the route's sends (lib/content-check-routes.ts): passes by default; a case sets its answer.
+const contentCheck = vi.hoisted(() => ({ send: vi.fn() }))
+vi.mock("../content-check-send.js", async (orig) => ({ ...(await orig<typeof import("../content-check-send.js")>()), checkSupplierSend: contentCheck.send }))
 
 const settingsState = vi.hoisted(() => ({ failed: false, policy: { models: {} } as unknown }))
 vi.mock("../app-settings.js", () => ({
@@ -119,6 +122,7 @@ import { audioRefusedOf, inputImageRefusedOf, promptRefusedOf, refusalHintFor, s
 import { noteRouteFailure } from "../video-route-failures.js"
 import { VIDEO_ROUTE_STAMP_KEY, videoRouteRequestKey, videoRouteStamp } from "../video-route-decision.js"
 import { isDeterministicJobError } from "../deterministic-job-error.js"
+import { ContentCheckBlockedError } from "../content-check-send.js"
 
 const BODY = Object.freeze({
   prompt: "A cat walks",
@@ -154,6 +158,8 @@ const refused = (code?: string) => Object.assign(new Error("no"), { created: "no
 
 beforeEach(() => {
   vi.clearAllMocks()
+  contentCheck.send.mockReset()
+  contentCheck.send.mockImplementation(async (_s: string, input: Record<string, unknown>) => input)
   _resetPluginServicesForTests()
   ledger.rows.length = 0
   for (const k of Object.keys(mocks.rows)) delete mocks.rows[k]
@@ -219,10 +225,36 @@ describe("an admin-routed run", () => {
     expect(record()).toMatchObject({ state: "running", routed: true })
   })
 
+  it("a request the content check blocked: checked before the claim, so never claimed, started or recorded; the block's sentence, uncounted", async () => {
+    contentCheck.send.mockRejectedValue(new ContentCheckBlockedError("Not allowed here."))
+    const s = service()
+    const err = await failure(takeAlternateRoute(run()))
+    expect(err).toBeInstanceOf(ContentCheckBlockedError)
+    expect(err).toMatchObject({ message: "Not allowed here.", routedFailure: true })
+    expect(isDeterministicJobError(err)).toBe(true)
+    expect(s.start).not.toHaveBeenCalled()
+    expect(record()).toBeUndefined()
+    expect(job().provider_task_id).toBeNull()
+    expect(ledger.rows).toEqual([])
+    expect(withdrawRouteStart).not.toHaveBeenCalled()
+    expect(noteRouteFailure).not.toHaveBeenCalled()
+  })
+
+  it("the route starts with the answered prompt", async () => {
+    contentCheck.send.mockImplementation(async (_s: string, input: Record<string, unknown>) => ({ ...input, prompt: "an answered prompt" }))
+    const s = service()
+    await takeAlternateRoute(run())
+    expect(s.start.mock.calls[0]![1]).toMatchObject({ prompt: "an answered prompt" })
+  })
+
   it("retries a start refused before anything existed ONCE, recording the attempt first", async () => {
+    contentCheck.send.mockImplementation(async (_s: string, input: Record<string, unknown>) => ({ ...input, prompt: "an answered prompt" }))
     const s = service({ start: vi.fn().mockRejectedValueOnce(refused()).mockResolvedValueOnce({ taskRef: "task-9" }) })
     expect(await takeAlternateRoute(run())).toMatchObject({ url: "https://out.example/v.mp4" })
     expect(s.start).toHaveBeenCalledTimes(2)
+    // The second start sends the first start's verdict: never checked again.
+    expect(contentCheck.send).toHaveBeenCalledOnce()
+    expect(s.start.mock.calls.map((c) => (c[1] as { prompt: string }).prompt)).toEqual(["an answered prompt", "an answered prompt"])
   })
 
   it("fails (refunded, deterministic) after a second refusal — never the default route", async () => {
@@ -269,6 +301,8 @@ describe("an admin-routed run", () => {
       expect(ledger.rows.filter((r) => r.kind === "start")).toHaveLength(1)
       expect(record()).toMatchObject({ state: "running", taskRef: "task-2", send: 1, busyResends: 1 })
       expect(noteRouteFailure).not.toHaveBeenCalled()
+      // The send started again after its wait takes the first verdict: checked once.
+      expect(contentCheck.send).toHaveBeenCalledOnce()
     })
 
     it("stops after the last try: fails with the busy sentence, refunded, its task recorded failed and counted", async () => {
@@ -727,6 +761,19 @@ describe("a plugin's segment sent inside its parent with its run's bound token (
     expect(err).toMatchObject({ contentPolicy: true, contentPolicyClass: "copyright", deterministic: true })
     expect(noteRouteFailure).not.toHaveBeenCalled()
     expect(ledger.rows.filter((r) => r.kind === "task")).toEqual([])
+  })
+
+  it("a segment the content check blocked: checked before its start is recorded, so never started or recorded, uncounted", async () => {
+    contentCheck.send.mockRejectedValue(new ContentCheckBlockedError("Not allowed here."))
+    const s = service()
+    const err = await failure(takeAlternateRoute(segment(await bound())))
+    expect(err).toBeInstanceOf(ContentCheckBlockedError)
+    expect(err).toMatchObject({ message: "Not allowed here.", routedFailure: true, deterministic: true })
+    expect(s.start).not.toHaveBeenCalled()
+    expect(contentCheck.send.mock.calls[0]![3]).toMatchObject({ jobId: "parent-1" })
+    expect(withdrawRouteStart).not.toHaveBeenCalled()
+    expect(ledger.rows).toEqual([])
+    expect(noteRouteFailure).not.toHaveBeenCalled()
   })
 
   it("a segment the route gives no quote is never sent (never priced at 0)", async () => {

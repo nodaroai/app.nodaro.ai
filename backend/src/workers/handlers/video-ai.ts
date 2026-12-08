@@ -190,6 +190,7 @@ import { makeOnTaskCreated } from "../../lib/reconcile/persistence.js"
 import { uploadSwapWithSourceAudio } from "./face-swap-audio.js"
 import { faceSwapFaceImage } from "../../lib/face-swap-face-image.js"
 import { DeterministicJobError, isDeterministicJobError } from "../../lib/deterministic-job-error.js"
+import { isContentCheckBlocked } from "../../lib/content-check-send.js"
 import {
   providerKindForVideoModel,
   providerKindForLipSyncModel,
@@ -1206,7 +1207,7 @@ const handleLipSync: HandlerFn = async function handleLipSync(job, ctx) {
       resolvedProvider,
       faceUrl,
       sendAudioUrl,
-      { guidanceScale, inferenceSteps, seed, pads, smooth, fps, resizeFactor, enhancer, preprocess, still, poseStyle, expressionScale, enableDynamicDuration, disableMusicTrack, enableSpeechEnhancement, syncMode, temperature, activeSpeaker },
+      { guidanceScale, inferenceSteps, seed, pads, smooth, fps, resizeFactor, enhancer, preprocess, still, poseStyle, expressionScale, enableDynamicDuration, disableMusicTrack, enableSpeechEnhancement, syncMode, temperature, activeSpeaker, ...(videoUrl ? {} : { faceIsImage: true }) },
       { onTaskCreated: lipSyncOnTaskCreated },
     )
     resultUrl = outUrl
@@ -1292,7 +1293,7 @@ const handleLipSync: HandlerFn = async function handleLipSync(job, ctx) {
       resolvedProvider,
       faceUrl,
       sendAudioUrl,
-      { syncMode, audioDurationSec, activeSpeaker },
+      { syncMode, audioDurationSec, activeSpeaker, ...(videoUrl ? {} : { faceIsImage: true }) },
       { onTaskCreated: lipSyncOnTaskCreated },
     )
     resultUrl = out.videoUrl
@@ -3162,6 +3163,9 @@ const handleVoicedVideo: HandlerFn = async function handleVoicedVideo(job, ctx) 
       voiceTrackMux = voiceTrackMuxRecipe(trackUrl)
     } catch (err) {
       if (err && typeof err === "object" && ("routedFailure" in err || ["AlternateRoutePendingError", "DrainAbortError", "JobCancelledError", "JobStopRequestedError"].includes((err as Error).name))) throw err
+      // A content-check block is final: the silent clip would send the same
+      // request again, to be refused again.
+      if (isContentCheckBlocked(err)) throw err
       console.warn(`[worker] voiced-video ${ctx.jobId}: audio_driven voice chain failed — falling back to a silent clip: ${err instanceof Error ? err.message : String(err)}`)
       voiceWarning = "voice_chain_failed"
       result = undefined

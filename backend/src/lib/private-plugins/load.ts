@@ -140,6 +140,7 @@ import { setPluginSupports } from "./supports-registry.js"
 import { setPluginNodeVoiceReaders } from "./node-voices-registry.js"
 export { getPluginAdminPanels } from "./admin-panels-registry.js"
 import { adminPanelOf, adminPanelProblem, setPluginAdminPanels } from "./admin-panels-registry.js"
+import { adoptPluginContentChecker, clearContentChecker } from "../content-check.js"
 import { runOverlayChecksAfterPlugins } from "../overlay/after-plugins.js"
 
 /**
@@ -167,6 +168,7 @@ function emptyResult(): LoadPrivatePluginsResult {
   setPluginSupports({})
   setPluginNodeVoiceReaders(new Map())
   setPluginAdminPanels([])
+  clearContentChecker()
   // Fresh object per call — loadPrivatePlugins() is called from more than
   // one boot path (app.ts + video-worker.ts, Task 10), and callers merge
   // into `handlers` (e.g. Object.assign(allHandlers, handlers)). Sharing one
@@ -395,6 +397,9 @@ async function loadPrivatePluginsOnce(opts: LoadPrivatePluginsOpts): Promise<Loa
   applyJobLanes(Object.keys(handlers), jobLanes)
 
   setPluginServices(services)
+  // The content check's registry: in every process that loads plugins (the API
+  // server and the workers). A checker that cannot run is refused with a log.
+  adoptPluginContentChecker(services.contentChecker)
   setPluginJobTypes(Object.keys(handlers))
   setPluginEngines(engines)
   setPluginRecipes(recipes)

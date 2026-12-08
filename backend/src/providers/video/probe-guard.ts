@@ -438,6 +438,16 @@ export function storedCopyProbeArgs(): string[] {
 }
 
 /**
+ * The input options an ffmpeg run places right before each `-i` of a LOCAL
+ * copy of a user's file: {@link storedCopyProbeArgs} without `-enable_drefs`,
+ * which the ffmpeg CLI refuses for a demuxer that does not have it (see
+ * {@link ffmpegLinkInputArgs}). The mov demuxer keeps it off by default.
+ */
+export function storedCopyFfmpegInputArgs(): string[] {
+  return ["-protocol_whitelist", LOCAL_PROBE_PROTOCOLS, "-format_whitelist", REMOTE_PROBE_FORMATS.join(",")]
+}
+
+/**
  * What a route answers a link that is not an ordinary media file (a refusal
  * with reason `container`): a 400 the user can act on.
  */

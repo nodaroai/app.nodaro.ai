@@ -134,7 +134,7 @@ vi.mock("../llm-side-hold.js", () => sideHolds)
 const platformRefund = vi.hoisted(() => ({ refundSettledLlmCharges: vi.fn(async (_id: string) => 0) }))
 vi.mock("../llm-platform-refund.js", () => platformRefund)
 
-import { applyResultGate, rejectHeldJobRow, withdrawHeldJob } from "../job-policy-gate.js"
+import { applyContentCheckResultBlock, applyResultGate, rejectHeldJobRow, withdrawHeldJob } from "../job-policy-gate.js"
 import {
   registerJobPolicy,
   clearJobPolicies,
@@ -1099,5 +1099,58 @@ describe("withdrawHeldJob — the owner's own cancel wins (D17)", () => {
     db.jobRow.value = { ...HELD, status: "completed" }
     expect(await withdrawHeldJob("job-1")).toEqual({ ok: false, reason: "not_held" })
     expect(db.updateArgs).toEqual([])
+  })
+})
+
+describe("the content check's result block (lib/content-check-result.ts)", () => {
+  it("fails the job with the check's sentence, refunds it, deletes what it stored, and records no policy decision", async () => {
+    const outcome = await applyContentCheckResultBlock("job-1", { output_data: OUT, provider_cost: 0.4 }, "Not allowed here.")
+    expect(outcome).toBe("blocked")
+    const arg = failure.markJobFailedDetailed.mock.calls[0]![1] as Record<string, any>
+    expect(arg.error_message).toBe("Not allowed here.")
+    expect(arg.error_hint).toEqual({ kind: "policy-block", policyId: "content-check", reason: "Not allowed here.", hookPoint: "result" })
+    expect(arg.extra).toMatchObject({ provider_cost: 0.4, output_data: null })
+    expect(credits.refundReservedCreditsForJob).toHaveBeenCalledWith("job-1")
+    expect(storage.batchDeleteFromR2).toHaveBeenCalledWith(["images/job-1.png"])
+    expect(audit.recordJobPolicyDecision).not.toHaveBeenCalled()
+    expect(audit.setDecisionApplied).not.toHaveBeenCalled()
+  })
+
+  it("a cancel that won the row: no refund, nothing deleted, reported under the check's own name, never as a policy decision", async () => {
+    failure.markJobFailedDetailed.mockResolvedValue("missed")
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    expect(await applyContentCheckResultBlock("job-1", { output_data: OUT }, "Not allowed here.")).toBe("blocked")
+    expect(credits.refundReservedCreditsForJob).not.toHaveBeenCalled()
+    expect(storage.batchDeleteFromR2).not.toHaveBeenCalled()
+    expect(reports.insertAppReport.mock.calls.map((c) => c[0])).toEqual([expect.objectContaining({ node: "content-check", kind: "content-check-result-lost-race", jobId: "job-1" })])
+    expect(audit.setDecisionApplied).not.toHaveBeenCalled()
+    expect(warn.mock.calls.flat().join(" ")).toMatch(/\[content-check\] job job-1/)
+    warn.mockRestore()
+  })
+
+  it("a database error on the block's write is tried once more, and a landed second try blocks as usual", async () => {
+    failure.markJobFailedDetailed.mockResolvedValueOnce("error").mockResolvedValueOnce("flipped")
+    expect(await applyContentCheckResultBlock("job-1", { output_data: OUT }, "Not allowed here.")).toBe("blocked")
+    expect(failure.markJobFailedDetailed).toHaveBeenCalledTimes(2)
+    expect(credits.refundReservedCreditsForJob).toHaveBeenCalledWith("job-1")
+    expect(storage.batchDeleteFromR2).toHaveBeenCalledWith(["images/job-1.png"])
+  })
+
+  it("a database error twice: the completion goes on unblocked, with an alert naming the job (never a silent block)", async () => {
+    failure.markJobFailedDetailed.mockResolvedValue("error")
+    const error = vi.spyOn(console, "error").mockImplementation(() => {})
+    expect(await applyContentCheckResultBlock("job-1", { output_data: OUT }, "Not allowed here.")).toBe("allow")
+    expect(failure.markJobFailedDetailed).toHaveBeenCalledTimes(2)
+    expect(credits.refundReservedCreditsForJob).not.toHaveBeenCalled()
+    expect(storage.batchDeleteFromR2).not.toHaveBeenCalled()
+    expect(error.mock.calls.flat().join(" ")).toMatch(/\[ALERT\] \[content-check\] job job-1/)
+    expect(reports.insertAppReport).not.toHaveBeenCalled()
+    error.mockRestore()
+  })
+
+  it("a row confirmed absent: nothing to block", async () => {
+    db.jobRow.value = null
+    expect(await applyContentCheckResultBlock("job-1", { output_data: OUT }, "Not allowed here.")).toBe("allow")
+    expect(failure.markJobFailedDetailed).not.toHaveBeenCalled()
   })
 })

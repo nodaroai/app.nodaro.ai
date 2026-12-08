@@ -26,6 +26,7 @@
  */
 import { runFalRequest, extractFalUrl, FalRequestError } from "./client.js"
 import { DeterministicJobError, isDeterministicJobError } from "../../lib/deterministic-job-error.js"
+import { JobCancelledError, JobStopRequestedError } from "../../lib/job-cancellation.js"
 import type { ProviderKeyCoverage } from "../provider-keys.js"
 
 /** fal's endpoint for the engine (the slashed id never leaves this module). */
@@ -209,6 +210,7 @@ export async function falGeminiOmniExtend(
       input: geminiOmniExtendInput(req),
       label: "[fal:geminiOmniExtend]",
       keyCoverage: GEMINI_OMNI_EXTEND_KEY_COVERAGE,
+      contentCheck: { check: { texts: ["prompt"], videos: ["video_url"] }, model: "gemini-omni-flash-1-2-extend" },
       statusErrorRetries: GEMINI_OMNI_EXTEND_STATUS_ERROR_RETRIES,
       // One submit creates one billed run: the SDK must not re-send it after
       // an outcome it cannot read (a 502 / 503 / 504, a lost connection).
@@ -225,6 +227,8 @@ export async function falGeminiOmniExtend(
     // that ran out) its own.
     if (err instanceof Error && (err as { code?: unknown }).code === "provider_key_missing") throw err
     if (isDeterministicJobError(err)) throw err
+    // The job's own end (a cancel, a stop) reaches the worker as itself.
+    if (err instanceof JobCancelledError || err instanceof JobStopRequestedError) throw err
     // Any 422 is final (the same request is refused again): the clip's
     // refusal in its words, any other in the request's.
     const wrapped = isGeminiOmniExtendRefusal(err)

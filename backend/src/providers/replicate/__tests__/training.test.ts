@@ -1,13 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 // Mock the Replicate client BEFORE importing the module under test.
-vi.mock("../client.js", () => ({
-  replicate: {
+vi.mock("../client.js", () => {
+  const replicate = {
     accounts: { current: vi.fn() },
     models: { get: vi.fn(), create: vi.fn() },
     trainings: { create: vi.fn(), cancel: vi.fn() },
-  },
-}))
+  }
+  return {
+    replicate,
+    // The client's checked create, passed through to the SDK mock (a training: exempt from the content check).
+    createReplicateTraining: (owner: string, name: string, version: string, options: unknown, contentCheck: { exempt?: string }) => {
+      if (typeof contentCheck?.exempt !== "string") throw new Error("a training must be exempt")
+      return replicate.trainings.create(owner, name, version, options as never)
+    },
+  }
+})
 vi.mock("../../../lib/reconcile/fire-on-task-created.js", () => ({
   fireOnTaskCreated: vi.fn().mockResolvedValue(undefined),
 }))

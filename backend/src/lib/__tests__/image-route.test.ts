@@ -45,6 +45,9 @@ vi.mock("../supabase.js", () => {
 })
 vi.mock("../config.js", async (orig) => ({ ...(await orig<typeof import("../config.js")>()), hasCredits: () => db.credits }))
 vi.mock("../job-cancellation.js", async (orig) => ({ ...(await orig<typeof import("../job-cancellation.js")>()), throwIfJobCancelled: async () => {} }))
+// The content check at the route's sends (lib/content-check-routes.ts): passes by default; a case sets its answer.
+const contentCheck = vi.hoisted(() => ({ send: vi.fn() }))
+vi.mock("../content-check-send.js", async (orig) => ({ ...(await orig<typeof import("../content-check-send.js")>()), checkSupplierSend: contentCheck.send }))
 
 const {
   takeImageRoute, withoutImageRouteJob, withImageRouteProvider, ROUTED_IMAGE_FAILURE_MESSAGE, ROUTED_IMAGE_BUSY_MESSAGE,
@@ -54,6 +57,7 @@ const { IMAGE_ROUTE_STAMP_KEY, imageRouteRequestKey, imageRouteStamp } = await i
 const { IMAGE_ROUTE_CLAIM_REF, IMAGE_ROUTE_PROVIDER_KIND, IMAGE_ROUTE_RUN_KEY, imageRouteReference } = await import("../image-route-request.js")
 const { setPluginServices, _resetPluginServicesForTests } = await import("../private-plugins/services-registry.js")
 const { AlternateRoutePendingError } = await import("../alternate-route.js")
+const { ContentCheckBlockedError } = await import("../content-check-send.js")
 type Poll = import("../private-plugins/types.js").PluginAlternateImagePoll
 
 const JOB = "55555555-5555-4555-8555-555555555555"
@@ -95,6 +99,8 @@ const run = (over: Record<string, unknown> = {}) => takeImageRoute({
 })
 
 beforeEach(() => {
+  contentCheck.send.mockReset()
+  contentCheck.send.mockImplementation(async (_s: string, input: Record<string, unknown>) => input)
   db.row = null
   db.reads = 0
   db.writes = []
@@ -214,6 +220,30 @@ describe("a routed image", () => {
     warn.mockRestore()
   })
 
+  it("a request the content check blocked: checked before the claim, so never claimed or started; the job fails with the block's sentence, the default provider never runs it", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    for (const mode of ["platform", "route"] as const) {
+      rowWith(mode)
+      startImage.mockClear()
+      db.writes = []
+      contentCheck.send.mockRejectedValueOnce(new ContentCheckBlockedError("Not allowed here."))
+      const err = await run().catch((e: unknown) => e)
+      expect(err, mode).toBeInstanceOf(ContentCheckBlockedError)
+      expect(err, mode).toMatchObject({ message: "Not allowed here.", deterministic: true, routedFailure: true })
+      expect(startImage, mode).not.toHaveBeenCalled()
+      expect(db.writes, mode).toEqual([])
+    }
+    warn.mockRestore()
+  })
+
+  it("the route starts with the answered prompt", async () => {
+    contentCheck.send.mockImplementation(async (_s: string, input: Record<string, unknown>) => ({ ...input, prompt: "an answered prompt" }))
+    rowWith("route")
+    polls.push({ state: "done", resultUrl: "https://route.example/out.png", providerCostUsd: 0.04 })
+    await run()
+    expect(startImage.mock.calls[0]![1]).toMatchObject({ prompt: "an answered prompt" })
+  })
+
   it("a start refused on a route-priced job fails it, refunded", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     rowWith("route")
@@ -319,8 +349,9 @@ describe("a platform-priced run that waits for room (its decision's waitSec)", (
     polls.push({ state: "done", resultUrl: "https://route.example/out.png", providerCostUsd: 0.04 })
     expect(await run()).toMatchObject({ url: "https://route.example/out.png", routedVia: "r-img" })
     expect(startImage).toHaveBeenCalledTimes(2)
-    // The second start is the same request.
+    // The second start is the same request, under the first start's verdict: checked once.
     expect(startImage.mock.calls[1]![1]).toEqual(startImage.mock.calls[0]![1])
+    expect(contentCheck.send).toHaveBeenCalledOnce()
     // Freed between the tries; the tries and the end of the wait stay on the record.
     expect(db.writes.some((w) => w.provider_kind === "pre-task" && w.provider_task_id === null)).toBe(true)
     expect(record()).toMatchObject({ state: "done", taskRef: "t-1", busyResends: 1 })

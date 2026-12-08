@@ -6,7 +6,7 @@
  */
 
 import type { ReconcileOpts } from "../provider.interface.js"
-import { replicate } from "./client.js"
+import { replicate, createReplicatePrediction } from "./client.js"
 import { fireOnTaskCreated } from "../../lib/reconcile/fire-on-task-created.js"
 import { withReplicateRequestFailure } from "./failure-messages.js"
 
@@ -46,8 +46,10 @@ export async function generateVideoSfx(
   // An API refusal (the SDK's ApiError: address + body in its message) is
   // told to the user by its status; the raw text stays operator-only.
   const prediction = await withReplicateRequestFailure("[replicate:videoSfx]", () =>
-    replicate.predictions.create({
+    createReplicatePrediction({
       version: MMAUDIO_VERSION_HASH,
+      reconcileOpts,
+      contentCheck: { exempt: "makes a sound track, no picture" },
       input: {
         video: input.videoUrl,
         prompt: input.prompt ?? "",

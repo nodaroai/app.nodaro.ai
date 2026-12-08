@@ -36,6 +36,7 @@ export async function replicateFaceSwap(
     label: "[replicate:faceSwap]",
     reconcileOpts,
     costModelKey: FACE_SWAP_COST_MODEL_KEY,
+    contentCheck: { check: { images: ["swap_image"], videos: ["target_video"] } },
   })
 
   const videoUrl = extractUrl(

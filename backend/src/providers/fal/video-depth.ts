@@ -40,6 +40,6 @@ export async function falVideoDepth(
     ...(levers.has("resolution") && params.resolution ? { resolution: params.resolution } : {}),
     ...(levers.has("sideBySide") && params.sideBySide ? { side_by_side: true } : {}),
   }
-  const { output } = await runFalRequest({ endpoint: cfg.endpoint, input, label: "[fal:videoDepth]", reconcileOpts, keyCoverage: VIDEO_DEPTH_KEY_COVERAGE })
+  const { output } = await runFalRequest({ endpoint: cfg.endpoint, input, label: "[fal:videoDepth]", reconcileOpts, keyCoverage: VIDEO_DEPTH_KEY_COVERAGE, contentCheck: { exempt: "draws a depth map, not a picture" } })
   return { videoUrl: extractFalUrl(output), cost: falCostUsd(provider, { seconds: params.durationSec ?? 0 }) }
 }

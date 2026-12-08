@@ -20,7 +20,7 @@
  *         is the inverted mask). See pickMaskFromOutput.
  */
 
-import { replicate } from "./client.js"
+import { replicate, createReplicatePrediction } from "./client.js"
 import type { ReconcileOpts } from "../provider.interface.js"
 import { extractUrl } from "./client.js"
 import { fireOnTaskCreated } from "../../lib/reconcile/fire-on-task-created.js"
@@ -96,7 +96,7 @@ export async function runGroundedSam(
   console.log(`[Replicate:groundedSam] image=${imageUrl.slice(0, 60)}...`)
   console.log(`[Replicate:groundedSam] prompt="${textPrompt}" boxThreshold=${boxThreshold}`)
 
-  // Decomposed from `replicate.run(...)` into `predictions.create` +
+  // Decomposed from a model run into a created prediction +
   // `replicate.wait` so we can fire onTaskCreated with prediction.id before
   // entering the poll loop (matches the rest of this provider). The version is
   // PINNED (never floating owner/name) per replicate/CLAUDE.md.
@@ -106,8 +106,10 @@ export async function runGroundedSam(
   // generate-mask caller but is not a model input for this model.
   let prediction: Awaited<ReturnType<typeof replicate.predictions.create>>
   try {
-    prediction = await replicate.predictions.create({
+    prediction = await createReplicatePrediction({
       version: GROUNDED_SAM_VERSION,
+      reconcileOpts,
+      contentCheck: { exempt: "draws a mask, not a picture" },
       input: {
         image: imageUrl,
         mask_prompt: textPrompt,

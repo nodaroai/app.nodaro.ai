@@ -196,6 +196,7 @@ const CLEANED_AT_JOB_END: Readonly<Record<string, string>> = {
  * job's id. A new call site fails this census until someone checks which.
  */
 const SCRATCH_CALL_SITES: Readonly<Record<string, string>> = {
+  "lib/content-check-tools.ts :: \"content-check-frame\"": "a content check's frames of a video, under the job the check is for: the request names it (`ContentCheckRequest.jobId`, passed as the fifth argument; a check with no job takes no frames), and the tool deletes them when its caller is done or the check fails",
   "lib/voice-replica.ts :: \"replica-source\"": "a one-off voice clone's reference recording, the bytes `readReplica` judged (never the caller's link), sent to KIE: `stageReplica` is called only from the speech handlers, inside a video-worker job (the running job's id)",
   "lib/voice-replica.ts :: \"replica-consent\"": "a one-off voice clone's consent recording, the bytes judged, sent to KIE: from the speech handlers, inside a video-worker job (the running job's id)",
   "lib/private-plugins/toolkit.ts :: name": "the plugin toolkit's `storage.uploadJobScratchFile`: a plugin's job handler, which the video worker runs inside `runWithJobCancellation` (the running job's id; the member takes no job id)",

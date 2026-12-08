@@ -1912,6 +1912,23 @@ row exists to point at — so the reuse guarantee is a result-gate one; a repeat
 request is a repeated decision.) `JOB_HOLD_TTL_HOURS` bounds how long a hold may
 wait. Design note: [`docs/design/job-policy-seam.md`](design/job-policy-seam.md).
 
+**Content check.** A deployment may install a content
+checker; on Cloud it comes with the private plugin build, and other editions
+have none, so nothing changes for them. With one installed, the requests the
+platform sends to some suppliers are checked before they are sent, and the
+results of those requests are checked before the job completes. Each hook has
+its own mode, `off` (the default) or `record`, and each supplier its own
+switch, saved per environment (the `app_settings` row
+`content_check_settings:<environment>`). In `record` mode the platform records what each
+check would have done and the run goes on, unless the check stops it. The
+checker declares whether a check that cannot answer (it fails, or gives no
+answer within the wait it asks for) stops the run; either way the record names
+what went wrong. A blocked request fails the job before
+anything is sent and never moves to another supplier; a blocked result fails
+the job and deletes the files it made. Both return the job's credits today.
+With no checker installed, or both hooks off, nothing is checked and nothing is
+recorded. Design note: [`docs/design/content-check.md`](design/content-check.md).
+
 Set `brand.platformLinks: false` to hide platform-owned legal, documentation,
 release-note and product-promotion links. Explicit `siblings.apps` links remain
 available; the app menu uses `brand.productName`. Omitted = stock links remain.

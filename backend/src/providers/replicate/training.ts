@@ -11,7 +11,7 @@
  */
 
 import type { ReconcileOpts } from "../provider.interface.js"
-import { replicate } from "./client.js"
+import { replicate, createReplicateTraining } from "./client.js"
 import { fireOnTaskCreated } from "../../lib/reconcile/fire-on-task-created.js"
 import { config } from "../../lib/config.js"
 import { providerFetch } from "../egress.js"
@@ -113,7 +113,7 @@ export async function createCharacterTraining(
   // Reuse the owner it resolved so create + dispatch target the same model.
   const owner = await ensureCharacterModel(args.characterId)
 
-  const training = await replicate.trainings.create(
+  const training = await createReplicateTraining(
     "ostris",
     "flux-dev-lora-trainer",
     TRAINER_VERSION_HASH,
@@ -130,6 +130,7 @@ export async function createCharacterTraining(
       webhook: `${config.PUBLIC_URL}/v1/webhooks/replicate-training`,
       webhook_events_filter: ["completed"],
     },
+    { exempt: "trains a model, makes no picture" },
   )
   if (!training?.id) {
     throw new Error("[Replicate:training] trainings.create returned no id")

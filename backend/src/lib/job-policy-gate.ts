@@ -30,6 +30,7 @@ import { IN_FLIGHT_JOB_STATUSES, isParkedJobStatus } from "./job-status.js"
 import { refundReservedCreditsForJob } from "./credits-job-lifecycle.js"
 import { insertAppReport } from "./app-reports.js"
 import { policyBlockHint } from "./safety-block.js"
+import { CONTENT_CHECK_BLOCK_REASON } from "./content-check.js"
 import {
   ALL_POLICIES_ALLOWED_ID,
   applyJobResultPolicies,
@@ -321,8 +322,35 @@ async function applyBlock(
   /** The row's request, when we could read it: whether the job is a SET. */
   rowInputData?: Record<string, unknown> | null,
 ): Promise<ResultGateOutcome> {
+  const flipped = await failBlockedJob(jobId, fields, policyId, userMessage, rowOutputData)
+  // The same three arms as the hold, for the same reason: a DB error is not a
+  // lost race. The UPDATE never ran, so the row is still live and the next
+  // completion attempt re-applies this stored verdict — which only works while
+  // `applied` stays unset and no lost-race report has been filed.
+  if (flipped === "error") return "blocked"
+  if (flipped === "missed") {
+    await recordLostRace(jobId, decisionId, "block")
+    return "blocked"
+  }
+  await undoBlockedJob(jobId, fields, rowOutputData, rowInputData)
+  // LAST, for the same reason as the hold: a row that is `failed` with a
+  // policy-block hint while its decision still says `applied IS NULL` is a
+  // block whose CAS landed and whose refund did not — the one residue this
+  // change does not itself repair, made findable instead of invisible.
+  await setDecisionApplied(decisionId, true)
+  return "blocked"
+}
+
+/** The block's compare-and-set: the live job failed with the block's sentence and hint, its output withheld. */
+function failBlockedJob(
+  jobId: string,
+  fields: Record<string, unknown>,
+  policyId: string,
+  userMessage: string,
+  rowOutputData: Record<string, unknown> | null,
+): ReturnType<typeof markJobFailedDetailed> {
   const { output_data: _withheld, ...columns } = fields
-  const flipped = await markJobFailedDetailed(jobId, {
+  return markJobFailedDetailed(jobId, {
     error_message: userMessage,
     error_hint: policyBlockHint(policyId, userMessage, "result"),
     extra: {
@@ -339,15 +367,15 @@ async function applyBlock(
       ...(rowOutputData ? { held_output_data: rowOutputData } : {}),
     },
   })
-  // The same three arms as the hold, for the same reason: a DB error is not a
-  // lost race. The UPDATE never ran, so the row is still live and the next
-  // completion attempt re-applies this stored verdict — which only works while
-  // `applied` stays unset and no lost-race report has been filed.
-  if (flipped === "error") return "blocked"
-  if (flipped === "missed") {
-    await recordLostRace(jobId, decisionId, "block")
-    return "blocked"
-  }
+}
+
+/** What follows a block's landed compare-and-set: the credits given back and every file the job stored deleted. */
+async function undoBlockedJob(
+  jobId: string,
+  fields: Record<string, unknown>,
+  rowOutputData: Record<string, unknown> | null,
+  rowInputData: Record<string, unknown> | null | undefined,
+): Promise<void> {
   // A platform gate's false positives are OURS — a deliberate exception to the
   // "provider delivered ⇒ never refund" doctrine (D19). Money only ever moves
   // behind the CAS boolean.
@@ -363,11 +391,52 @@ async function applyBlock(
   // Their bytes go back to the owner's storage too: the job stored them, and
   // nothing will ever name them now.
   await deleteOwnedObjects(jobId, allOwnedObjects(jobId, fields.output_data as Record<string, unknown> | undefined, rowOutputData), { refundOwner: true, ...setHintOf(rowInputData) })
-  // LAST, for the same reason as the hold: a row that is `failed` with a
-  // policy-block hint while its decision still says `applied IS NULL` is a
-  // block whose CAS landed and whose refund did not — the one residue this
-  // change does not itself repair, made findable instead of invisible.
-  await setDecisionApplied(decisionId, true)
+}
+
+/**
+ * The content check's result block (lib/content-check-result.ts): the gate's
+ * own block action, with the check's sentence. The job fails, its credits are
+ * given back and every file it stored is deleted, exactly as a policy's
+ * result block. No decision row is written: the check keeps its own record.
+ * Never throws (as `applyBlock`); a row confirmed absent has nothing to block.
+ *
+ * Unlike a policy's block, nothing re-applies this one on a later completion
+ * (there is no stored decision to re-apply), so a compare-and-set that met a
+ * database error is tried once more, and if it fails again the completion goes
+ * on unblocked, with an alert: answering "blocked" then would leave the job
+ * live with its files at their public addresses and nothing saying so, while
+ * a completion that goes on either lands (the result delivered, the alert
+ * names the job) or meets the same database error and takes the job's own
+ * retry, which checks the result again. A row that had already ended (a
+ * cancel won the race) is left as it is, reported under the check's own name.
+ */
+export async function applyContentCheckResultBlock(
+  jobId: string,
+  fields: Record<string, unknown>,
+  userMessage: string,
+): Promise<"blocked" | "allow"> {
+  const read = await loadGateRow(jobId)
+  // Confirmed absent: nothing to block, and the completion's own CAS misses too.
+  if (read.kind === "missing") return "allow"
+  const row = read.kind === "row" ? read.row : null
+  let flipped = await failBlockedJob(jobId, fields, CONTENT_CHECK_BLOCK_REASON, userMessage, row?.output_data ?? null)
+  if (flipped === "error") flipped = await failBlockedJob(jobId, fields, CONTENT_CHECK_BLOCK_REASON, userMessage, row?.output_data ?? null)
+  if (flipped === "error") {
+    console.error(`[ALERT] [content-check] job ${jobId}: the result check blocked the result, but the job could not be failed for it (a database error, twice); the completion goes on unblocked`)
+    return "allow"
+  }
+  if (flipped === "missed") {
+    console.warn(`[content-check] job ${jobId}: the result check blocked the result, but the job had already ended; it is left as it is`)
+    await insertAppReport({
+      node: "content-check",
+      kind: "content-check-result-lost-race",
+      severity: "warning",
+      title: `job ${jobId}: a content-check result block failed no row; the job had already ended`,
+      jobId,
+    })
+    return "blocked"
+  }
+  await undoBlockedJob(jobId, fields, row?.output_data ?? null, row?.input_data ?? null)
   return "blocked"
 }
 

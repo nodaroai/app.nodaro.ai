@@ -702,7 +702,7 @@ describe("lip-sync handler", () => {
     )
   })
 
-  it("fal branch falls back to imageUrl when no videoUrl is provided", async () => {
+  it("fal branch falls back to imageUrl when no videoUrl is provided, and tells the content check the face is a picture", async () => {
     const job = makeJob("lip-sync", {
       provider: "sync-lipsync-v3",
       imageUrl: "https://portrait.png",
@@ -714,7 +714,7 @@ describe("lip-sync handler", () => {
       "sync-lipsync-v3",
       "https://portrait.png",
       "https://speech.mp3",
-      { syncMode: undefined, audioDurationSec: undefined },
+      { syncMode: undefined, audioDurationSec: undefined, faceIsImage: true },
       expect.objectContaining({ onTaskCreated: expect.any(Function) }),
     )
     expect(mocks.mockLipSync).not.toHaveBeenCalled()

@@ -39,6 +39,9 @@ import {
   __resetFalConfiguredForTests,
 } from "../client.js"
 
+/** A send these tests make: the content check is not what they are about. */
+const TEST_SEND = { exempt: "a test send" } as const
+
 beforeEach(() => {
   mockFalConfig.mockReset()
   mockSubmit.mockReset()
@@ -68,7 +71,7 @@ describe("submitOnceFetch", () => {
     mockSubmit.mockResolvedValue({ request_id: "req-once" })
     mockStatus.mockResolvedValue({ status: "COMPLETED" })
     mockResult.mockResolvedValue({ data: {} })
-    await runFalRequest({ endpoint: ONCE, input: {}, label: "[fal:once]", pollIntervalMs: 0, submitOnce: true })
+    await runFalRequest({ contentCheck: TEST_SEND,  endpoint: ONCE, input: {}, label: "[fal:once]", pollIntervalMs: 0, submitOnce: true })
   }
 
   it.each([502, 503, 504])("a %s answered to a send-once submit becomes an error the SDK does not retry", async (status) => {
@@ -119,7 +122,7 @@ describe("runFalRequest", () => {
     const saved = mockConfig.FAL_KEY
     mockConfig.FAL_KEY = ""
     try {
-      const err = await runFalRequest({ endpoint: "fal-ai/x", input: {}, label: "t", keyCoverage: { coveredByConnection: false } }).catch((e: Error) => e)
+      const err = await runFalRequest({ contentCheck: TEST_SEND,  endpoint: "fal-ai/x", input: {}, label: "t", keyCoverage: { coveredByConnection: false } }).catch((e: Error) => e)
       expect(err).toBeInstanceOf(Error)
       expect((err as Error).message).toMatch(/needs FAL_KEY \(your own\)/i)
       expect((err as Error).message).not.toContain("which covers it")
@@ -154,6 +157,7 @@ describe("runFalRequest", () => {
     })
 
     const res = await runFalRequest({
+      contentCheck: TEST_SEND,
       endpoint: "fal-ai/sync-lipsync/v3",
       input: { video_url: "https://x/v.mp4", audio_url: "https://x/a.mp3" },
       label: "[fal:lipsync]",
@@ -183,8 +187,8 @@ describe("runFalRequest", () => {
     mockStatus.mockResolvedValue({ status: "COMPLETED" })
     mockResult.mockResolvedValue({ data: { image: { url: "https://x/i.png" } }, requestId: "r1" })
 
-    await runFalRequest({ endpoint: "ep", input: {}, label: "l", pollIntervalMs: 0 })
-    await runFalRequest({ endpoint: "ep", input: {}, label: "l", pollIntervalMs: 0 })
+    await runFalRequest({ contentCheck: TEST_SEND,  endpoint: "ep", input: {}, label: "l", pollIntervalMs: 0 })
+    await runFalRequest({ contentCheck: TEST_SEND,  endpoint: "ep", input: {}, label: "l", pollIntervalMs: 0 })
 
     expect(mockFalConfig).toHaveBeenCalledTimes(1)
     expect(mockFalConfig).toHaveBeenCalledWith(
@@ -197,7 +201,7 @@ describe("runFalRequest", () => {
     mockStatus.mockResolvedValue({ status: "ERROR", error: "model exploded" })
 
     await expect(
-      runFalRequest({ endpoint: "ep", input: {}, label: "[fal:x]", pollIntervalMs: 0 }),
+      runFalRequest({ contentCheck: TEST_SEND,  endpoint: "ep", input: {}, label: "[fal:x]", pollIntervalMs: 0 }),
     ).rejects.toThrow("fal request failed (req-err): model exploded")
   })
 
@@ -209,7 +213,7 @@ describe("runFalRequest", () => {
     mockStatus.mockRejectedValue(new Error("socket hang up"))
 
     await expect(
-      runFalRequest({ endpoint: "ep", input: { a: 1 }, label: "[fal:x]", pollIntervalMs: 0 }),
+      runFalRequest({ contentCheck: TEST_SEND,  endpoint: "ep", input: { a: 1 }, label: "[fal:x]", pollIntervalMs: 0 }),
     ).rejects.toThrow("socket hang up")
     expect(mockSubmit).toHaveBeenCalledTimes(1)
     expect(mockSubmit).toHaveBeenCalledWith("ep", { input: { a: 1 } })
@@ -222,7 +226,7 @@ describe("runFalRequest", () => {
     mockResult.mockResolvedValue({ data: { video: { url: "https://fal.media/o.mp4" } } })
     const onSubmitted = vi.fn(async () => {})
 
-    const out = await runFalRequest({ endpoint: "ep", input: {}, label: "[fal:x]", pollIntervalMs: 0, resumeRequestId: "req-old", onSubmitted })
+    const out = await runFalRequest({ contentCheck: TEST_SEND,  endpoint: "ep", input: {}, label: "[fal:x]", pollIntervalMs: 0, resumeRequestId: "req-old", onSubmitted })
     expect(out.requestId).toBe("req-old")
     expect(mockSubmit).not.toHaveBeenCalled()
     expect(mockFire).not.toHaveBeenCalled()
@@ -240,7 +244,7 @@ describe("runFalRequest", () => {
       .mockRejectedValueOnce(new Error("blip 4"))
       .mockRejectedValueOnce(new Error("blip 5"))
     await expect(
-      runFalRequest({ endpoint: "ep", input: {}, label: "[fal:x]", pollIntervalMs: 0, statusErrorRetries: 2 }),
+      runFalRequest({ contentCheck: TEST_SEND,  endpoint: "ep", input: {}, label: "[fal:x]", pollIntervalMs: 0, statusErrorRetries: 2 }),
     ).rejects.toThrow("blip 5")
     expect(mockSubmit).toHaveBeenCalledTimes(1)
   })
@@ -249,7 +253,7 @@ describe("runFalRequest", () => {
     mockSubmit.mockResolvedValue({ request_id: "req-slow" })
     mockStatus.mockResolvedValue({ status: "IN_PROGRESS" })
     await expect(
-      runFalRequest({ endpoint: "ep", input: {}, label: "[fal:x]", pollIntervalMs: 0, maxPolls: 4 }),
+      runFalRequest({ contentCheck: TEST_SEND,  endpoint: "ep", input: {}, label: "[fal:x]", pollIntervalMs: 0, maxPolls: 4 }),
     ).rejects.toThrow("fal request failed (req-slow): timed out after 4 polls")
     expect(mockStatus).toHaveBeenCalledTimes(4)
   })
@@ -262,7 +266,7 @@ describe("runFalRequest", () => {
       // Each status read takes 40 s of wall clock.
       mockStatus.mockImplementation(async () => { now += 40_000; return { status: "IN_PROGRESS" } })
       await expect(
-        runFalRequest({ endpoint: "ep", input: {}, label: "[fal:x]", pollIntervalMs: 0, maxPolls: 1000, maxWaitMs: 100_000 }),
+        runFalRequest({ contentCheck: TEST_SEND,  endpoint: "ep", input: {}, label: "[fal:x]", pollIntervalMs: 0, maxPolls: 1000, maxWaitMs: 100_000 }),
       ).rejects.toThrow("fal request failed (req-late): timed out after 100 s")
       // 0 s, 40 s, 80 s: three reads; the 120 s mark is past the bound.
       expect(mockStatus).toHaveBeenCalledTimes(3)
@@ -277,7 +281,7 @@ describe("runFalRequest", () => {
     mockResult.mockRejectedValue(new Error("422 Unprocessable Entity"))
 
     await expect(
-      runFalRequest({ endpoint: "ep", input: {}, label: "[fal:x]", pollIntervalMs: 0 }),
+      runFalRequest({ contentCheck: TEST_SEND,  endpoint: "ep", input: {}, label: "[fal:x]", pollIntervalMs: 0 }),
     ).rejects.toThrow("fal request failed (req-boom): 422 Unprocessable Entity")
   })
 
@@ -297,7 +301,7 @@ describe("runFalRequest", () => {
     // Reason must NOT be empty after the colon — it must carry the HTTP status
     // and the body detail (the regex requires content after the colon).
     await expect(
-      runFalRequest({ endpoint: "ep", input: {}, label: "[fal:x]", pollIntervalMs: 0 }),
+      runFalRequest({ contentCheck: TEST_SEND,  endpoint: "ep", input: {}, label: "[fal:x]", pollIntervalMs: 0 }),
     ).rejects.toThrow(
       /fal request failed \(req-sparse\): HTTP 422: .*video_url could not be fetched/,
     )

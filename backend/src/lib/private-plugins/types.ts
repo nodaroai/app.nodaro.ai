@@ -55,8 +55,10 @@ import type {
   PluginRedisLeaseToolkit,
   PluginTriggersToolkit,
 } from "./daemon-contract.js"
+import type { ContentChecker } from "./content-check-contract.js"
 export type * from "./scene3d-contract.js"
 export type * from "./daemon-contract.js"
+export type * from "./content-check-contract.js"
 
 // ============================================================================
 // Job / handler shapes
@@ -7241,6 +7243,15 @@ export interface PluginServices {
    * log (`lib/alternate-route.ts`, docs/design/alternate-routes.md).
    */
   alternateRoutes?: PluginAlternateRoutesService
+  /**
+   * ADDITIVE-OPTIONAL (no CONTRACT_VERSION bump) — an older host never asks it.
+   * The content check: a checker the platform asks before a request is sent
+   * to a supplier and before a result is delivered (`content-check-contract.ts`,
+   * host side `lib/content-check.ts`). The loader registers it in every process
+   * that loads plugins; a malformed one is refused with a log, never a load
+   * failure. Absent ⇒ no check is ever run, with no read and no log.
+   */
+  contentChecker?: ContentChecker
 }
 
 // ============================================================================

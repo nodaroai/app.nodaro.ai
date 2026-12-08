@@ -962,6 +962,21 @@ export async function createKieTask(
   model: string,
   input: Record<string, unknown>,
   meta?: EgressMeta,
+  opts?: {
+    /**
+     * A caller's own bound on the create (a content check's deadline): the
+     * request is also aborted with it. An abort while the create is in flight
+     * cannot say whether KIE made the task, so a caller that passes one
+     * accepts a task it will never read.
+     */
+    readonly signal?: AbortSignal
+    /**
+     * Keep KIE's answer out of the logs and the error (only its status or
+     * code): for a caller whose request text must not reach a log line, and
+     * KIE's words about a refused create can quote it.
+     */
+    readonly omitResponseText?: boolean
+  },
 ): Promise<CreateKieTaskResult> {
   // Cancellation is only honored BEFORE we call the external provider — once the
   // task is submitted, KIE has no cancel API and it runs to completion. If the
@@ -983,7 +998,7 @@ export async function createKieTask(
   // With nothing set this is the same object, so the request is byte-identical.
   const requestBody = { model, input: await applyProviderSafety(kieSafetyEntry(model, meta?.modelKey), input) }
 
-  if (DEBUG) {
+  if (DEBUG && opts?.omitResponseText !== true) {
     console.log(`[KIE.ai] >>>>>> SENDING TO KIE.AI API <<<<<<`)
     console.log(`[KIE.ai] Endpoint: ${KIE_API_BASE}/api/v1/jobs/createTask`)
     console.log(`[KIE.ai] Model: ${model}`)
@@ -1008,24 +1023,27 @@ export async function createKieTask(
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify(requestBody),
-      signal: AbortSignal.timeout(30_000),
+      signal: opts?.signal ? AbortSignal.any([AbortSignal.timeout(30_000), opts.signal]) : AbortSignal.timeout(30_000),
     }
   )
 
   const responseText = await createResponse.text()
-  if (DEBUG) {
+  const quiet = opts?.omitResponseText === true
+  /** KIE's answer as a log line or an error may carry it: itself, or nothing when the caller keeps it out. */
+  const said = (text: string): string => (quiet ? "(answer withheld)" : text)
+  if (DEBUG && !quiet) {
     console.log(`[KIE.ai] Response status: ${createResponse.status}`)
     console.log(`[KIE.ai] Response body (first 500 chars): ${responseText.substring(0, 500)}`)
   }
 
   if (!createResponse.ok) {
     console.error(
-      `[KIE.ai] createTask HTTP error - Status: ${createResponse.status}, Body: ${responseText}`
+      `[KIE.ai] createTask HTTP error - Status: ${createResponse.status}, Body: ${said(responseText)}`
     )
     // A10: if a decorator's observe() marked this response user-safe, honor that
     // verbatim instead of running the sanitizer heuristic (default: no mark).
     throw createSanitizedError(
-      `createTask failed: ${createResponse.status} - ${responseText}`,
+      `createTask failed: ${createResponse.status} - ${said(responseText)}`,
       "Generation",
       false,
       false,
@@ -1038,7 +1056,7 @@ export async function createKieTask(
     createData = JSON.parse(responseText) as KieTaskResponse
   } catch {
     throw createSanitizedError(
-      `response is not valid JSON: ${responseText}`,
+      `response is not valid JSON: ${said(responseText)}`,
       "Generation"
     )
   }
@@ -1049,10 +1067,10 @@ export async function createKieTask(
     createData.code !== undefined
   ) {
     console.error(
-      `[KIE.ai] createTask API error - Code: ${createData.code}, Message: ${createData.message}, Full: ${JSON.stringify(createData)}`
+      `[KIE.ai] createTask API error - Code: ${createData.code}, Message: ${said(String(createData.message))}, Full: ${said(JSON.stringify(createData))}`
     )
     throw createSanitizedError(
-      `createTask error (code ${createData.code}): ${createData.message ?? JSON.stringify(createData)}`,
+      `createTask error (code ${createData.code}): ${said(createData.message ?? JSON.stringify(createData))}`,
       "Generation",
       false,
       false,
@@ -1062,7 +1080,7 @@ export async function createKieTask(
 
   if (!createData.data?.taskId) {
     throw createSanitizedError(
-      `createTask response missing taskId: ${JSON.stringify(createData)}`,
+      `createTask response missing taskId: ${said(JSON.stringify(createData))}`,
       "Generation"
     )
   }

@@ -45,6 +45,7 @@ describe("runReplicatePrediction", () => {
     })
 
     const res = await runReplicatePrediction({
+      contentCheck: { exempt: "a test send" },
       version: "v123",
       input: { a: 1 },
       label: "[replicate:test]",
@@ -65,6 +66,7 @@ describe("runReplicatePrediction", () => {
     mockWait.mockResolvedValue({ output: ["https://x/a.png"], metrics: {} })
 
     const res = await runReplicatePrediction({
+      contentCheck: { exempt: "a test send" },
       model: "owner/model",
       input: { prompt: "hi" },
       label: "[replicate:img]",

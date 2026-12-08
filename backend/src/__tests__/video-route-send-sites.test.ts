@@ -289,3 +289,51 @@ describe("every routable model's runner hands its prepared request to the altern
     expect(routed.reference_audio_urls).toEqual(["https://scratch.example/converted-1.mp3", "https://cdn.example/line.mp3"])
   })
 })
+
+/**
+ * The content check runs once per routed send, BEFORE the send's claim
+ * (lib/content-check-routes.ts): the claim takes the check's answer as its
+ * proof (a `CheckedRouteSend`, which only the check makes), and every start in
+ * lib/alternate-route.ts sends that answer's request. A rowless segment has
+ * no claim: its check comes before its start is recorded on the parent's
+ * ledger. A new start site, a start that sends anything else, or a claim or a
+ * recorded start ahead of the check fails here.
+ */
+describe("the content check on the alternate route's sends", () => {
+  const strip = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1")
+  const route = strip(readFileSync(join(SRC, "lib/alternate-route.ts"), "utf8"))
+  const functionStartBefore = (at: number) => Math.max(route.lastIndexOf("\nasync function ", at), route.lastIndexOf("\nexport async function ", at))
+
+  it("every start sends the checked request", () => {
+    const starts = [...route.matchAll(/service\.start\(([^,]+),\s*([^,]+),/g)]
+    expect(starts.length).toBe(3)
+    for (const m of starts) expect(m[2]!.trim(), m[0]).toBe("sent.request")
+  })
+
+  it("in every function that starts, the check comes before any claim or recorded start", () => {
+    for (const m of route.matchAll(/service\.start\(/g)) {
+      const fn = route.slice(functionStartBefore(m.index!), m.index!)
+      const checkAt = fn.search(/const sent = await CheckedRouteSend\.video\(/)
+      expect(checkAt, fn.slice(0, 80)).toBeGreaterThan(0)
+      for (const write of fn.matchAll(/await claim\(|recordRouteStart\(/g)) expect(write.index!, `${write[0]} in ${fn.slice(0, 80)}`).toBeGreaterThan(checkAt)
+    }
+  })
+
+  it("a claim requires the check's answer, and is always handed it", () => {
+    expect(route).toMatch(/async function claim\(jobId: string, inputData: Record<string, unknown>, _checked: CheckedRouteSend</)
+    for (const m of route.matchAll(/await claim\(([^)]*)\)/g)) expect(m[1]!.split(",").map((a) => a.trim())[2], m[0]).toBe("sent")
+  })
+
+  it("no other file starts a run on the route service: the two route modules are its only senders", () => {
+    const senders = new Set(["lib/alternate-route.ts", "lib/image-route.ts"])
+    const found: string[] = []
+    for (const file of walk(SRC)) {
+      const name = relative(SRC, file).split(sep).join("/")
+      if (senders.has(name)) continue
+      const src = strip(readFileSync(file, "utf8"))
+      if (!/\balternateRoutes\b|PluginAlternateRoutesService|imageRouteServiceOf/.test(src)) continue
+      if (/\.start\(|\.startImage\(/.test(src)) found.push(name)
+    }
+    expect(found).toEqual([])
+  })
+})

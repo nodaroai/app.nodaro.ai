@@ -110,6 +110,7 @@ export async function falTopazRheaUpscale(opts: {
       input: await applyProviderSafety(topazRheaSafetyEntry(), topazRheaRequestInput(opts.videoUrl, opts.upscaleFactor)),
       label: "[fal:topazRhea]",
       reconcileOpts: opts.reconcileOpts,
+      contentCheck: { check: { videos: ["video_url"] }, model: TOPAZ_RHEA_VIDEO_UPSCALE_PROVIDER },
       keyCoverage: TOPAZ_RHEA_KEY_COVERAGE,
       maxPolls: TOPAZ_RHEA_MAX_POLLS,
       maxWaitMs: TOPAZ_RHEA_MAX_WAIT_MS,

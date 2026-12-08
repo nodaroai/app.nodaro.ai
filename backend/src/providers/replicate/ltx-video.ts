@@ -20,7 +20,7 @@
  *
  * Cost: extracted via `extractCost(metrics.predict_time * 0.000225)`.
  */
-import { replicate, extractUrl, extractCost } from "./client.js"
+import { replicate, extractUrl, extractCost, createReplicatePrediction } from "./client.js"
 import { replicateRequestFailure } from "./failure-messages.js"
 import type { ReconcileOpts } from "../provider.interface.js"
 import { fireOnTaskCreated } from "../../lib/reconcile/fire-on-task-created.js"
@@ -215,9 +215,12 @@ async function dispatchAndWait(
   // `internalDetails` — see failure-messages.ts.
   let prediction: Awaited<ReturnType<typeof replicate.predictions.create>>
   try {
-    prediction = await replicate.predictions.create({
+    prediction = await createReplicatePrediction({
       model: modelId,
       input,
+      reconcileOpts,
+      // Every LTX task makes a picture: its prompt, its frames and the clip it extends or retakes; never its sound.
+      contentCheck: { check: { texts: ["prompt", "negative_prompt"], images: ["image", "last_frame_image"], videos: ["video"] } },
     })
   } catch (err) {
     throw replicateRequestFailure(err, logPrefix) ?? err

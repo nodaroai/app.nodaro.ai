@@ -14,6 +14,7 @@ import type {
   ReconcileOpts,
 } from "../provider.interface.js"
 import { extractUrl, runReplicatePrediction } from "./client.js"
+import type { SendCheckFields } from "../../lib/content-check-send.js"
 import { runTopazImageUpscale } from "./topaz.js"
 import { translateToEnglish } from "../../lib/translate.js"
 import { isFlux2Model } from "@nodaro/shared/model-catalog"
@@ -206,6 +207,16 @@ const IMAGE_MODELS: Record<string, ReplicateModelSpec> = {
 // has its own provider enum and doesn't dispatch to Replicate.
 export const REPLICATE_IMAGE_MODEL_IDS = Object.keys(IMAGE_MODELS)
 
+/**
+ * What the content check reads of an image request, across every spec above:
+ * its prompt, and every input picture under whichever field its schema names.
+ * Never the inpainting mask (`mask`): it marks where to paint, not what.
+ */
+export const REPLICATE_IMAGE_CHECK_FIELDS = {
+  texts: ["prompt", "negative_prompt"],
+  images: ["images", "input_images", "input_image_1", "input_image_2", "image"],
+} as const satisfies SendCheckFields
+
 async function runImagePrediction(
   prompt: string,
   model: string,
@@ -250,6 +261,7 @@ async function runImagePrediction(
     input,
     label: "[replicate:image]",
     reconcileOpts,
+    contentCheck: { check: REPLICATE_IMAGE_CHECK_FIELDS, model },
   })
 
   const raw =
