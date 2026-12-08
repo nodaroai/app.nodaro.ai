@@ -10,8 +10,9 @@
  * origin (`isAllowedEmbedParent`, the rule the session handoff uses): framed
  * anywhere else, the panel never starts.
  */
-import { AI_PANEL_PROTOCOL_VERSION, NODARO_AI_PANEL_INIT, type AiPanelInitPayload, type AiPanelVideo } from "@nodaro/shared/media"
+import { AI_PANEL_PROTOCOL_VERSION, NODARO_AI_PANEL_INIT, type AiPanelVideo } from "@nodaro/shared/media"
 import { isAllowedEmbedParent } from "@/lib/embed-origins"
+import { readAgentFields, type FramedInit } from "./agent/agent-protocol"
 
 /** More than any editor project holds; a longer list is cut, not refused. */
 const MAX_VIDEOS = 50
@@ -33,8 +34,11 @@ function isVideoAddress(value: unknown, allowLocalhost: boolean): value is strin
   }
 }
 
-/** The INIT payload as sent, or null when it is not one this panel can use. */
-export function readInitPayload(value: unknown, { allowLocalhost = import.meta.env.DEV } = {}): AiPanelInitPayload | null {
+/**
+ * The INIT payload as sent, or null when it is not one this panel can use. An
+ * agent session's fields (`agent/agent-protocol.ts`) are kept only when well formed.
+ */
+export function readInitPayload(value: unknown, { allowLocalhost = import.meta.env.DEV } = {}): FramedInit | null {
   if (!isRecord(value) || value.version !== AI_PANEL_PROTOCOL_VERSION) return null
   const capabilities = Array.isArray(value.capabilities)
     ? value.capabilities.filter((c): c is string => typeof c === "string" && c.length <= 64).slice(0, MAX_CAPABILITIES)
@@ -52,12 +56,13 @@ export function readInitPayload(value: unknown, { allowLocalhost = import.meta.e
     videos,
     ...(opened ? { openedVideoUrl: opened } : {}),
     ...(project !== undefined ? { project } : {}),
+    ...readAgentFields(value),
   }
 }
 
 export interface HostInit {
   readonly origin: string
-  readonly init: AiPanelInitPayload
+  readonly init: FramedInit
 }
 
 /**

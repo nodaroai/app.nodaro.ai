@@ -276,7 +276,7 @@ export const EDITOR_AGENT_ERRORS = {
   },
   too_large: {
     status: 413,
-    message: fixed("Files above 1 GiB cannot be added this way."),
+    message: fixed("Files above 512 MiB cannot be added this way."),
     next: fixed("Ask the person to add it in the editor."),
     fromTab: true,
   },

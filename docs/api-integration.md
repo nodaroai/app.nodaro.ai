@@ -9920,7 +9920,8 @@ heartbeat that names it. The panel:
   tab's timers, but keeps reading a stream it holds), with one heartbeat in
   flight at a time and at most one every 8 seconds;
 - keeps a 10-second timer of its own as a backstop;
-- aborts and reopens the stream when no ping has come for 25 seconds.
+- aborts and reopens the stream when no ping has come for 45 seconds (a
+  background tab's reads of the stream can arrive up to half a minute late).
 
 A heartbeat names a stream live again only while that stream is still the
 session's newest: one from a stream that has closed, or been replaced, keeps

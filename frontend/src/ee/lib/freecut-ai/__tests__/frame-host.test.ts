@@ -61,6 +61,41 @@ describe("readInitPayload", () => {
   })
 })
 
+describe("readInitPayload: an agent session's fields", () => {
+  const LINK = "Ab3_-x".padEnd(43, "q")
+  const PROJECT = "1B2C3D4E-0000-4000-8000-00000000000A"
+  const read = (extra: Record<string, unknown>) => readInitPayload(init(extra).payload, { allowLocalhost: false })
+
+  it("reads the agent link and cloud project id", () => {
+    expect(read({ agentLink: LINK, cloudProjectId: PROJECT })).toMatchObject({ agentLink: LINK, cloudProjectId: PROJECT.toLowerCase() })
+    // null is a value of its own: no account project yet, or a version is being looked at.
+    expect(read({ cloudProjectId: null })).toHaveProperty("cloudProjectId", null)
+  })
+
+  it("reads a rejoin grant", () => {
+    const rejoin = { sessionId: `eas_${"a".repeat(32)}`, credential: "c".repeat(43) }
+    expect(read({ agentRejoin: rejoin })?.agentRejoin).toEqual(rejoin)
+  })
+
+  it("drops a malformed agent link", () => {
+    for (const agentLink of ["short", "x".repeat(201), "has spaces in it and is long enough", "a+b/c=".padEnd(43, "a"), 7, null]) {
+      expect(read({ agentLink })).not.toHaveProperty("agentLink")
+    }
+  })
+
+  it("drops a malformed rejoin grant and a project id that is not one", () => {
+    expect(read({ agentRejoin: { sessionId: "eas_1", credential: "c".repeat(43) } })).not.toHaveProperty("agentRejoin")
+    expect(read({ agentRejoin: { sessionId: `eas_${"a".repeat(32)}`, credential: "c c" } })).not.toHaveProperty("agentRejoin")
+    expect(read({ agentRejoin: "eas_x" })).not.toHaveProperty("agentRejoin")
+    expect(read({ cloudProjectId: "not-a-project" })).not.toHaveProperty("cloudProjectId")
+    expect(read({ cloudProjectId: 42 })).not.toHaveProperty("cloudProjectId")
+  })
+
+  it("an INIT without them reads exactly as before", () => {
+    expect(Object.keys(read({}) ?? {}).sort()).toEqual(["capabilities", "openedVideoUrl", "version", "videos"])
+  })
+})
+
 describe("classifyHostMessage", () => {
   const from = (data: unknown, origin = "https://nodaro.ai", source: unknown = parent) => ({ data, origin, source })
 
@@ -82,6 +117,11 @@ describe("classifyHostMessage", () => {
   it("takes a local parent only on a dev build", () => {
     expect(classifyHostMessage(from(init(), "http://localhost:4332"), parent, { allowLocalhost: true })).not.toBeNull()
     expect(classifyHostMessage(from(init(), "http://localhost:4332"), parent, { allowLocalhost: false })).toBeNull()
+  })
+
+  it("carries an agent link through", () => {
+    const link = "L".repeat(43)
+    expect(classifyHostMessage(from(init({ agentLink: link })), parent, { allowLocalhost: false })?.init.agentLink).toBe(link)
   })
 
   it("ignores every other message", () => {

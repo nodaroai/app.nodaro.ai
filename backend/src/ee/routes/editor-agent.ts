@@ -56,7 +56,7 @@ import { closeEditorAgentRedis } from "../lib/editor-agent/store-client.js"
  *     browser slows timers in a hidden tab, but not a stream it is reading —
  *     with one in flight at a time and at most one per 8 s;
  *   - keeps its own `HEARTBEAT_MS` timer as a backstop;
- *   - aborts and reopens the stream when no ping has come for 25 s.
+ *   - aborts and reopens the stream when no ping has come for 45 s.
  * Only the newest stream of a session (the session's attach count) carries
  * commands; an older one is told to close.
  */
