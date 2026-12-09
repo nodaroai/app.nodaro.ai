@@ -216,6 +216,7 @@ import { publishRouteListing } from "./ee/billing/video-route-listing-publish.js
 import { videoRouteInternalRoutes } from "./ee/routes/video-route-internal.js"
 import { imageRouteInternalRoutes } from "./ee/routes/image-route-internal.js"
 import { adminProviderSafetyRoutes } from "./ee/routes/admin-provider-safety.js"
+import { adminContentCheckRoutes } from "./ee/routes/admin-content-check.js"
 import { providerSafetyLocksRoutes } from "./routes/provider-safety-locks.js"
 import { motionTransferRoutes } from "./routes/motion-transfer.js"
 import { videoUpscaleRoutes } from "./routes/video-upscale.js"
@@ -941,6 +942,8 @@ if (hasCredits()) await app.register(videoRouteInternalRoutes)
 if (hasCredits()) await app.register(imageRouteInternalRoutes)
   // Provider content filters, per model (admin read; platform operator write).
   if (hasAdmin()) await app.register(adminProviderSafetyRoutes)
+  // Admin → Content Check: its settings for this environment (admin read; platform operator write) and its reports.
+  if (hasAdmin()) await app.register(adminContentCheckRoutes)
   // Which models an admin forced the filter on for: the node checkbox shows it.
   await app.register(providerSafetyLocksRoutes)
   // The review surface only means something where the grant exists.

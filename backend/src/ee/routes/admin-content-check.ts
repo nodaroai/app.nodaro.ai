@@ -1,0 +1,341 @@
+/**
+ * Admin → Content Check: the content check's settings for this environment,
+ * and the reports of what it recorded (`content_checks`, migration 916).
+ * Registered under `hasAdmin()` (app.ts).
+ *
+ *   GET  /v1/admin/content-check/settings                 the settings, the installed checker and its declared settings, whether the caller may save
+ *   PUT  /v1/admin/content-check/settings                 { settings, expectedUpdatedAt }: save (platform operators; audit-logged)
+ *   GET  /v1/admin/content-check/summary?from&to          the range's counts
+ *   GET  /v1/admin/content-check/daily?from&to&tz         per day of the range, per decision
+ *   GET  /v1/admin/content-check/checks?from&to&…         the range's checks, newest first, filtered and paged
+ *   GET  /v1/admin/content-check/models?from&to           the range's models (the model filter, read once per range)
+ *   GET  /v1/admin/content-check/accounts?from&to&limit   the accounts with the most flagged checks
+ *   POST /v1/admin/content-check/checks/:id/review        { review }: an admin's call on one check
+ *   GET  /v1/admin/content-check/jobs/:jobId              one job's checks (the admin job page)
+ *
+ * Settings belong to this environment (`content_check_settings:<env>`): a save
+ * on staging never changes production. A save is a compare-and-set on the
+ * row's `updated_at` (a page edited over a newer save is refused, 409), its
+ * `admin_actions` row is written before the change, and a failed save leaves a
+ * `_failed` row beside it. The checker's own settings are read against the
+ * fields the registered checker declares, never named here. With no checker
+ * installed, a save may only turn both hooks off (its saved settings are kept
+ * as they are); anything else answers 409 `no_checker`. A save answers with
+ * what it wrote, never a second read.
+ *
+ * Every report is this environment's, read by migration 929's functions with
+ * the service role. They reach the shared database only with the release that
+ * ships them, and staging runs ahead of it: until then a report answers 503
+ * `content_check_reports_unavailable` with a sentence the page shows, never a
+ * 500. An argument a function refuses (SQLSTATE 22023) is a 400. A report
+ * never carries a text or media: the table holds none.
+ */
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
+import { z } from "zod"
+import { invalidateSettingsCache } from "../../lib/app-settings.js"
+import { getContentChecker } from "../../lib/content-check.js"
+import { contentCheckSettingsSchema, type ContentCheckSettings } from "../../lib/content-check-settings.js"
+import { sendInternalError } from "../../lib/http-errors.js"
+import { isMissingFunctionError } from "../../lib/postgrest-errors.js"
+import { getRuntimeEnv } from "../../lib/runtime-env.js"
+import { supabase } from "../../lib/supabase.js"
+import { formatZodError } from "../../lib/zod-error.js"
+import { requireAdmin } from "../middleware/require-admin.js"
+import { isPlatformOperator, requirePlatformOperator } from "../middleware/require-platform-operator.js"
+import {
+  CONTENT_CHECK_DECISIONS,
+  CONTENT_CHECK_HOOKS,
+  CONTENT_CHECK_SUPPLIERS,
+  checkerValuesProblem,
+  contentCheckSettingsView,
+  contentCheckSettingsViewOf,
+  readContentCheckSettingsRow,
+  recordContentCheckSettingsChange,
+  sameRevision,
+  saveContentCheckSettingsRow,
+} from "../lib/content-check-admin.js"
+import {
+  contentCheckAccountsOf,
+  contentCheckDailyOf,
+  contentCheckJobRowsOf,
+  contentCheckListOf,
+  contentCheckModelsOf,
+  contentCheckReviewOf,
+  contentCheckSummaryOf,
+} from "../lib/content-check-reports.js"
+
+const SAVE_LIMIT = { rateLimit: { max: 30, timeWindow: "1 minute" } }
+/** An admin works down a page of checks, one call each. */
+const REVIEW_LIMIT = { rateLimit: { max: 120, timeWindow: "1 minute" } }
+
+/** The list function's offset is an INT. */
+const MAX_OFFSET = 2_147_483_647
+/** The widest range a report reads: 31 days, plus the hour a daylight-saving change adds to a range of local days (migration 929 holds the same). */
+const MAX_RANGE_MS = 31 * 24 * 3_600_000 + 3_600_000
+
+const UNAVAILABLE = {
+  code: "content_check_reports_unavailable",
+  message: "Content check reports need the database update that ships with the next production release.",
+} as const
+const STALE = {
+  code: "stale_settings",
+  message: "Someone else changed these settings. Reload.",
+} as const
+const NO_CHECKER = {
+  code: "no_checker",
+  message: "No content checker is installed on this deployment.",
+} as const
+
+const instant = z.string().datetime({ offset: true })
+
+function refineRange(q: { from: string; to: string }, ctx: z.RefinementCtx): void {
+  if (Date.parse(q.to) <= Date.parse(q.from)) ctx.addIssue({ code: "custom", path: ["to"], message: "to must be after from" })
+  else if (Date.parse(q.to) - Date.parse(q.from) > MAX_RANGE_MS) ctx.addIssue({ code: "custom", path: ["to"], message: "the range may span at most 31 days" })
+}
+
+/** Whether this runtime knows `tz` as an IANA time zone. */
+function isKnownTimeZone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz })
+    return true
+  } catch {
+    return false
+  }
+}
+
+const flag = z.enum(["true", "false"]).transform((v) => v === "true")
+const limit = z.coerce.number().int().min(1).max(200)
+
+export const contentCheckRangeQuery = z.object({ from: instant, to: instant }).superRefine(refineRange)
+
+export const contentCheckDailyQuery = z
+  .object({
+    from: instant,
+    to: instant,
+    /** The days' time zone, an IANA name (never an offset such as "+02"); UTC when left out. */
+    tz: z.string().min(1).max(64).regex(/^[A-Za-z][A-Za-z0-9_+\-/]*$/, "an IANA time zone name").refine(isKnownTimeZone, "not a known time zone").optional(),
+  })
+  .superRefine(refineRange)
+
+export const contentCheckListQuery = z
+  .object({
+    from: instant,
+    to: instant,
+    /** Comma-separated decisions; left out: the four that flag a run. */
+    decision: z
+      .string()
+      .transform((v) => [...new Set(v.split(",").map((d) => d.trim()).filter((d) => d !== ""))])
+      .pipe(z.array(z.enum(CONTENT_CHECK_DECISIONS)).min(1))
+      .optional(),
+    hook: z.enum(CONTENT_CHECK_HOOKS).optional(),
+    supplier: z.enum(CONTENT_CHECK_SUPPLIERS).optional(),
+    model: z.string().trim().min(1).max(200).optional(),
+    userId: z.string().uuid().optional(),
+    severe: flag.optional(),
+    /** The checker's own verdict and the decision differ (migration 929's `content_check_disagrees`). */
+    disagree: flag.optional(),
+    unreviewed: flag.optional(),
+    /** Only checks that could not answer (a skipped or blocked row with its `check_error`). */
+    errored: flag.optional(),
+    offset: z.coerce.number().int().min(0).max(MAX_OFFSET).optional(),
+    limit: limit.optional(),
+  })
+  .superRefine(refineRange)
+
+export const contentCheckModelsQuery = contentCheckRangeQuery
+
+export const contentCheckAccountsQuery = z.object({ from: instant, to: instant, limit: limit.optional() }).superRefine(refineRange)
+
+const reviewParams = z.strictObject({ id: z.string().uuid() })
+export const contentCheckReviewBody = z.strictObject({ review: z.enum(["correct", "wrong"]).nullable() })
+const jobParams = z.strictObject({ jobId: z.string().uuid() })
+
+export const contentCheckSettingsBody = z.strictObject({
+  settings: contentCheckSettingsSchema.strict(),
+  /** The page's `updatedAt` the edit was made on (null: never saved): a save over a newer one is refused (409). */
+  expectedUpdatedAt: z.string().nullable(),
+})
+
+function badRequest(reply: FastifyReply, error: z.ZodError): FastifyReply {
+  return reply.status(400).send({ error: { code: "validation_error", ...formatZodError(error) } })
+}
+
+/** A function's refusal of an argument (SQLSTATE 22023), in its own words without the function's name. */
+function refusedArgument(error: unknown): string | null {
+  if (typeof error !== "object" || error === null || (error as { code?: unknown }).code !== "22023") return null
+  const message = (error as { message?: unknown }).message
+  return typeof message === "string" && message !== "" ? message.replace(/^[a-z_]+:\s*/, "") : "An argument was refused."
+}
+
+/** A report read that failed: 400 for an argument the function refuses, 503 while the function is not in the database yet (logged), else the generic 500. */
+function readFailed(reply: FastifyReply, req: FastifyRequest, error: unknown, failed: string): FastifyReply {
+  const refused = refusedArgument(error)
+  if (refused !== null) return reply.status(400).send({ error: { code: "validation_error", message: refused } })
+  if (isMissingFunctionError(error)) {
+    req.log.warn({ route: req.routeOptions.url, err: error }, "Content check: the database function is missing")
+    return reply.status(503).send({ error: UNAVAILABLE })
+  }
+  return sendInternalError(reply, req, error, failed)
+}
+
+/** Calls one of migration 929's functions; answers its data, or sends the failure and answers undefined. */
+async function callReport(req: FastifyRequest, reply: FastifyReply, fn: string, args: Record<string, unknown>, failed: string): Promise<{ data: unknown } | undefined> {
+  try {
+    const { data, error } = await supabase.rpc(fn, args)
+    if (error) {
+      readFailed(reply, req, error, failed)
+      return undefined
+    }
+    return { data }
+  } catch (err) {
+    sendInternalError(reply, req, err, failed)
+    return undefined
+  }
+}
+
+async function canSave(req: FastifyRequest): Promise<boolean> {
+  // A read that only decides what is shown: quiet, and never a failure of the page.
+  return isPlatformOperator(req.userId ?? "", "/v1/admin/content-check/settings", { quiet: true }).catch(() => false)
+}
+
+export async function adminContentCheckRoutes(app: FastifyInstance): Promise<void> {
+  app.get("/v1/admin/content-check/settings", { preHandler: requireAdmin }, async (req, reply) => {
+    try {
+      return { data: await contentCheckSettingsView(await canSave(req)) }
+    } catch (e) {
+      return sendInternalError(reply, req, e, "Failed to read the content check settings")
+    }
+  })
+
+  app.put("/v1/admin/content-check/settings", { preHandler: requirePlatformOperator, config: SAVE_LIMIT }, async (req, reply) => {
+    const parsed = contentCheckSettingsBody.safeParse(req.body)
+    if (!parsed.success) return badRequest(reply, parsed.error)
+    const checker = getContentChecker()
+    const asked = parsed.data.settings
+    // With no checker installed, the one save that means anything is turning the checks off.
+    if (!checker && !(asked.request === "off" && asked.result === "off")) return reply.status(409).send({ error: NO_CHECKER })
+    // No checker: no setting of its can be named (any key is refused).
+    const problem = checkerValuesProblem(checker?.settingFields ?? [], asked.checker)
+    if (problem) return reply.status(400).send({ error: { code: "validation_error", message: problem } })
+    const expected = parsed.data.expectedUpdatedAt
+    try {
+      // The version the page pins, read once: a save over a newer one is refused here, before anything is written.
+      const current = await readContentCheckSettingsRow()
+      if (!sameRevision(current.updatedAt, expected)) return reply.status(409).send({ error: STALE })
+      const before = current.saved ? current.settings : null
+      // With no checker installed, its saved settings stay as they are: nothing here can read them.
+      const after: ContentCheckSettings = checker ? asked : { ...asked, checker: current.settings.checker }
+      // Written first and required, so a save can never stand unaudited.
+      await recordContentCheckSettingsChange(req.userId!, "update_content_check_settings", { before, after })
+      // A compare-and-set on the row's `updated_at`: another save landing between the read above and
+      // this write is never overwritten, and the audit trail then says this one did not happen.
+      let written: { updatedAt: string } | null
+      try {
+        written = await saveContentCheckSettingsRow(after, expected)
+      } catch (e) {
+        await recordContentCheckSettingsChange(req.userId!, "update_content_check_settings_failed", { before, after, reason: "error" }).catch(() => {})
+        throw e
+      }
+      if (!written) {
+        await recordContentCheckSettingsChange(req.userId!, "update_content_check_settings_failed", { before, after, reason: "stale" }).catch(() => {})
+        return reply.status(409).send({ error: STALE })
+      }
+      invalidateSettingsCache()
+      // What was just written, never a second read: a saved change is never answered as a failure. The
+      // gate above is the platform operator's, so the caller may save.
+      return { data: contentCheckSettingsViewOf(after, written.updatedAt, true) }
+    } catch (e) {
+      return sendInternalError(reply, req, e, "Failed to save the content check settings")
+    }
+  })
+
+  app.get("/v1/admin/content-check/summary", { preHandler: requireAdmin }, async (req, reply) => {
+    const parsed = contentCheckRangeQuery.safeParse(req.query ?? {})
+    if (!parsed.success) return badRequest(reply, parsed.error)
+    const failed = "Failed to read the content check summary"
+    const res = await callReport(req, reply, "admin_content_check_summary", { p_env: getRuntimeEnv(), p_from: parsed.data.from, p_to: parsed.data.to }, failed)
+    if (!res) return reply
+    return reply.send({ data: contentCheckSummaryOf(res.data) })
+  })
+
+  app.get("/v1/admin/content-check/daily", { preHandler: requireAdmin }, async (req, reply) => {
+    const parsed = contentCheckDailyQuery.safeParse(req.query ?? {})
+    if (!parsed.success) return badRequest(reply, parsed.error)
+    const q = parsed.data
+    const failed = "Failed to read the content check days"
+    const res = await callReport(req, reply, "admin_content_check_daily", { p_env: getRuntimeEnv(), p_from: q.from, p_to: q.to, p_tz: q.tz ?? "UTC" }, failed)
+    if (!res) return reply
+    return reply.send({ data: { days: contentCheckDailyOf(res.data) } })
+  })
+
+  app.get("/v1/admin/content-check/checks", { preHandler: requireAdmin }, async (req, reply) => {
+    const parsed = contentCheckListQuery.safeParse(req.query ?? {})
+    if (!parsed.success) return badRequest(reply, parsed.error)
+    const q = parsed.data
+    const failed = "Failed to read the content checks"
+    const res = await callReport(req, reply, "admin_content_check_list", {
+      p_env: getRuntimeEnv(),
+      p_from: q.from,
+      p_to: q.to,
+      p_decisions: q.decision ?? null,
+      p_hook: q.hook ?? null,
+      p_supplier: q.supplier ?? null,
+      p_model: q.model ?? null,
+      p_user_id: q.userId ?? null,
+      p_severe: q.severe === true ? true : null,
+      p_disagree: q.disagree === true ? true : null,
+      p_unreviewed: q.unreviewed === true ? true : null,
+      p_errored: q.errored === true ? true : null,
+      p_offset: q.offset ?? 0,
+      p_limit: q.limit ?? 50,
+    }, failed)
+    if (!res) return reply
+    return reply.send({ data: contentCheckListOf(res.data) })
+  })
+
+  app.get("/v1/admin/content-check/models", { preHandler: requireAdmin }, async (req, reply) => {
+    const parsed = contentCheckModelsQuery.safeParse(req.query ?? {})
+    if (!parsed.success) return badRequest(reply, parsed.error)
+    const failed = "Failed to read the content check models"
+    const res = await callReport(req, reply, "admin_content_check_models", { p_env: getRuntimeEnv(), p_from: parsed.data.from, p_to: parsed.data.to }, failed)
+    if (!res) return reply
+    return reply.send({ data: { models: contentCheckModelsOf(res.data) } })
+  })
+
+  app.get("/v1/admin/content-check/accounts", { preHandler: requireAdmin }, async (req, reply) => {
+    const parsed = contentCheckAccountsQuery.safeParse(req.query ?? {})
+    if (!parsed.success) return badRequest(reply, parsed.error)
+    const q = parsed.data
+    const failed = "Failed to read the content check accounts"
+    const res = await callReport(req, reply, "admin_content_check_accounts", { p_env: getRuntimeEnv(), p_from: q.from, p_to: q.to, p_limit: q.limit ?? 50 }, failed)
+    if (!res) return reply
+    return reply.send({ data: { accounts: contentCheckAccountsOf(res.data) } })
+  })
+
+  app.post("/v1/admin/content-check/checks/:id/review", { preHandler: requireAdmin, config: REVIEW_LIMIT }, async (req, reply) => {
+    const params = reviewParams.safeParse(req.params)
+    if (!params.success) return badRequest(reply, params.error)
+    const body = contentCheckReviewBody.safeParse(req.body)
+    if (!body.success) return badRequest(reply, body.error)
+    const failed = "Failed to save the review"
+    const res = await callReport(req, reply, "admin_content_check_review", {
+      p_env: getRuntimeEnv(),
+      p_id: params.data.id,
+      p_review: body.data.review,
+      p_admin: req.userId ?? null,
+    }, failed)
+    if (!res) return reply
+    const saved = contentCheckReviewOf(res.data)
+    if (!saved) return reply.status(404).send({ error: { code: "not_found", message: "No check with that id in this environment." } })
+    return reply.send({ data: saved })
+  })
+
+  app.get("/v1/admin/content-check/jobs/:jobId", { preHandler: requireAdmin }, async (req, reply) => {
+    const params = jobParams.safeParse(req.params)
+    if (!params.success) return badRequest(reply, params.error)
+    const failed = "Failed to read the job's content checks"
+    const res = await callReport(req, reply, "admin_content_check_job", { p_env: getRuntimeEnv(), p_job_id: params.data.jobId }, failed)
+    if (!res) return reply
+    return reply.send({ data: { rows: contentCheckJobRowsOf(res.data) } })
+  })
+}

@@ -1,0 +1,280 @@
+import { getAuthHeaders } from "@/lib/api"
+
+/**
+ * Admin → Content Check's client: `/v1/admin/content-check/*`, typed. The
+ * wire types mirror the server's (`backend/src/ee/lib/content-check-admin.ts`,
+ * `backend/src/ee/lib/content-check-reports.ts` and
+ * `backend/src/ee/routes/admin-content-check.ts`); keep them in step.
+ *
+ * Content-free like the server: the modes a hook can be set to, and the
+ * checker's own settings, are whatever the server answers. A failure becomes
+ * a `ContentCheckApiError` with the server's code, message and status, so the
+ * page can say the server's own sentence (the 409 of a stale save, the 503
+ * while the database lacks the reports).
+ */
+
+export type ContentCheckHook = "request" | "result"
+export type ContentCheckSupplier = "alternate-route" | "fal" | "replicate"
+export type ContentCheckDecision = "pass" | "would_block" | "would_rewrite" | "rewritten" | "blocked" | "skipped"
+export type ContentCheckReviewValue = "correct" | "wrong"
+/** Why a check gave no usable answer (the record's `check_error`). */
+export type ContentCheckError = "threw" | "timed_out" | "malformed"
+/** The checker's own verdict, as the record keeps it. */
+export type ContentCheckVerdict = "pass" | "block"
+/** What a check that cannot answer does to the run, as the registered checker declares it. */
+export type ContentCheckFailureEffect = "block" | "continue"
+
+export const CONTENT_CHECK_DECISIONS: readonly ContentCheckDecision[] = ["pass", "would_block", "would_rewrite", "rewritten", "blocked", "skipped"]
+export const CONTENT_CHECK_HOOKS: readonly ContentCheckHook[] = ["request", "result"]
+export const CONTENT_CHECK_SUPPLIERS: readonly ContentCheckSupplier[] = ["alternate-route", "fal", "replicate"]
+
+export type ContentCheckSettingField =
+  | { key: string; label: string; help?: string; kind: "number"; min?: number; max?: number; integer?: boolean; default: number }
+  | { key: string; label: string; help?: string; kind: "select"; options: { value: string; label: string }[]; default: string }
+  | { key: string; label: string; help?: string; kind: "boolean"; default: boolean }
+
+export interface ContentCheckSupplierSwitches {
+  alternateRoute: boolean
+  fal: boolean
+  replicate: boolean
+}
+
+export interface ContentCheckSettings {
+  /** A mode the server offers (`modes`). */
+  request: string
+  result: string
+  suppliers: ContentCheckSupplierSwitches
+  /** The checker's own settings, as saved. */
+  checker: Record<string, unknown>
+}
+
+export interface ContentCheckModeOption {
+  value: string
+  label: string
+  consequence: string
+}
+
+export interface ContentCheckSettingsView {
+  settings: ContentCheckSettings
+  /** null = never saved in this environment. */
+  updatedAt: string | null
+  environment: string
+  /** The registered checker: its settings, what a check that cannot answer does, and the longest wait for an answer. */
+  checker: { id: string; settingFields: ContentCheckSettingField[]; onFailure: ContentCheckFailureEffect; maxWaitMs: number } | null
+  /** The checker's settings as a run reads them (saved when it fits, else the default). */
+  checkerSettings: Record<string, unknown>
+  modes: ContentCheckModeOption[]
+  /** Whether the caller may save (a platform operator). */
+  canSave: boolean
+}
+
+export type DecisionCounts = Record<ContentCheckDecision, number>
+
+export interface ContentCheckSummary {
+  total: number
+  byDecision: DecisionCounts
+  byHook: Record<ContentCheckHook, { total: number; byDecision: DecisionCounts; medianLatencyMs: number | null }>
+  skipped: number
+  /** 0 to 1; null with no checks. */
+  skippedShare: number | null
+  /** Skipped because the check could not answer (the run went on). */
+  skippedWithError: number
+  providerCredits: number
+  reviewed: { correct: number; wrong: number }
+  severe: number
+}
+
+export interface ContentCheckDay {
+  day: string
+  counts: DecisionCounts
+}
+
+export interface ContentCheckListRow {
+  id: string
+  createdAt: string
+  hook: ContentCheckHook
+  supplier: ContentCheckSupplier
+  model: string | null
+  jobType: string | null
+  jobId: string | null
+  userId: string | null
+  email: string | null
+  mode: string
+  decision: ContentCheckDecision
+  severe: boolean
+  checkError: ContentCheckError | null
+  textReplaced: boolean | null
+  level: string | null
+  checkerVerdict: ContentCheckVerdict | null
+  itemsChecked: number | null
+  latencyMs: number | null
+  skipReason: string | null
+  chargeKept: boolean | null
+  review: ContentCheckReviewValue | null
+  reviewedAt: string | null
+}
+
+export interface ContentCheckList {
+  total: number
+  rows: ContentCheckListRow[]
+}
+
+export interface ContentCheckAccount {
+  userId: string
+  email: string | null
+  /** Flagged checks. */
+  flagged: number
+  /** Runs with at least one flagged check (never more than `runs`). */
+  flaggedRuns: number
+  /** Runs checked in all. */
+  runs: number
+  lastAt: string | null
+}
+
+export interface ContentCheckJobRow {
+  id: string
+  createdAt: string
+  hook: ContentCheckHook
+  supplier: ContentCheckSupplier
+  model: string | null
+  mode: string
+  decision: ContentCheckDecision
+  severe: boolean
+  checkError: ContentCheckError | null
+  level: string | null
+  checkerVerdict: ContentCheckVerdict | null
+  itemsChecked: number | null
+  latencyMs: number | null
+  skipReason: string | null
+  /** The checker's named signals for this check (short words and figures), or null. */
+  signals: Record<string, number | string> | null
+  review: ContentCheckReviewValue | null
+}
+
+export interface ContentCheckReview {
+  id: string
+  review: ContentCheckReviewValue | null
+  reviewedBy: string | null
+  reviewedAt: string | null
+}
+
+export interface ContentCheckRange {
+  from: string
+  to: string
+}
+
+/** One page of checks: a filter left out is no filter (the decisions: the four that flag a run). */
+export interface ContentCheckListParams extends ContentCheckRange {
+  decisions?: readonly ContentCheckDecision[]
+  hook?: ContentCheckHook
+  supplier?: ContentCheckSupplier
+  model?: string
+  userId?: string
+  severe?: boolean
+  disagree?: boolean
+  unreviewed?: boolean
+  /** Only checks that could not answer. */
+  errored?: boolean
+  offset: number
+  limit: number
+}
+
+/** A request the server answered with a failure: its code and sentence, and the HTTP status. */
+export class ContentCheckApiError extends Error {
+  readonly code: string
+  readonly status: number
+
+  constructor(code: string, message: string, status: number) {
+    super(message)
+    this.name = "ContentCheckApiError"
+    this.code = code
+    this.status = status
+  }
+}
+
+async function failureFrom(res: Response): Promise<ContentCheckApiError> {
+  const payload = (await res.json().catch(() => null)) as { error?: { code?: unknown; message?: unknown } } | null
+  const code = payload?.error?.code
+  const message = payload?.error?.message
+  return new ContentCheckApiError(
+    typeof code === "string" && code !== "" ? code : "http_error",
+    typeof message === "string" && message !== "" ? message : `The request failed (HTTP ${res.status}).`,
+    res.status,
+  )
+}
+
+const BASE = "/v1/admin/content-check"
+
+async function getData<T>(path: string): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, { headers: await getAuthHeaders() })
+  if (!res.ok) throw await failureFrom(res)
+  return ((await res.json()) as { data: T }).data
+}
+
+async function sendData<T>(method: "PUT" | "POST", path: string, body: unknown): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, {
+    method,
+    headers: { ...(await getAuthHeaders()), "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) throw await failureFrom(res)
+  return ((await res.json()) as { data: T }).data
+}
+
+const rangeQuery = (range: ContentCheckRange) => new URLSearchParams({ from: range.from, to: range.to })
+
+/** The query string of a page of checks: a filter left out is no key at all. */
+export function contentCheckListQueryOf(params: ContentCheckListParams): string {
+  const q = rangeQuery(params)
+  if (params.decisions !== undefined && params.decisions.length > 0) q.set("decision", params.decisions.join(","))
+  if (params.hook !== undefined) q.set("hook", params.hook)
+  if (params.supplier !== undefined) q.set("supplier", params.supplier)
+  if (params.model !== undefined) q.set("model", params.model)
+  if (params.userId !== undefined) q.set("userId", params.userId)
+  if (params.severe === true) q.set("severe", "true")
+  if (params.disagree === true) q.set("disagree", "true")
+  if (params.unreviewed === true) q.set("unreviewed", "true")
+  if (params.errored === true) q.set("errored", "true")
+  q.set("offset", String(params.offset))
+  q.set("limit", String(params.limit))
+  return q.toString()
+}
+
+export function fetchContentCheckSettings(): Promise<ContentCheckSettingsView> {
+  return getData("/settings")
+}
+
+export function saveContentCheckSettings(body: { settings: ContentCheckSettings; expectedUpdatedAt: string | null }): Promise<ContentCheckSettingsView> {
+  return sendData("PUT", "/settings", body)
+}
+
+export function fetchContentCheckSummary(range: ContentCheckRange): Promise<ContentCheckSummary> {
+  return getData(`/summary?${rangeQuery(range).toString()}`)
+}
+
+export async function fetchContentCheckDaily(range: ContentCheckRange & { tz: string }): Promise<ContentCheckDay[]> {
+  const q = rangeQuery(range)
+  q.set("tz", range.tz)
+  return (await getData<{ days: ContentCheckDay[] }>(`/daily?${q.toString()}`)).days
+}
+
+export function fetchContentChecks(params: ContentCheckListParams): Promise<ContentCheckList> {
+  return getData(`/checks?${contentCheckListQueryOf(params)}`)
+}
+
+/** The range's models, for the model filter: read once per range, not per page of checks. */
+export async function fetchContentCheckModels(range: ContentCheckRange): Promise<string[]> {
+  return (await getData<{ models: string[] }>(`/models?${rangeQuery(range).toString()}`)).models
+}
+
+export async function fetchContentCheckAccounts(range: ContentCheckRange): Promise<ContentCheckAccount[]> {
+  return (await getData<{ accounts: ContentCheckAccount[] }>(`/accounts?${rangeQuery(range).toString()}`)).accounts
+}
+
+export function reviewContentCheck(id: string, review: ContentCheckReviewValue | null): Promise<ContentCheckReview> {
+  return sendData("POST", `/checks/${encodeURIComponent(id)}/review`, { review })
+}
+
+export async function fetchJobContentChecks(jobId: string): Promise<ContentCheckJobRow[]> {
+  return (await getData<{ rows: ContentCheckJobRow[] }>(`/jobs/${encodeURIComponent(jobId)}`)).rows
+}

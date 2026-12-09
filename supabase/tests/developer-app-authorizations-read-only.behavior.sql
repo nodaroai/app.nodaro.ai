@@ -129,12 +129,18 @@ DO $$ BEGIN
   PERFORM pg_temp.assert_eq('anon holds no UPDATE on the grants', has_table_privilege('anon', 'public.developer_app_authorizations', 'UPDATE')::text, 'false');
   PERFORM pg_temp.assert_eq('anon holds no DELETE on the grants', has_table_privilege('anon', 'public.developer_app_authorizations', 'DELETE')::text, 'false');
   PERFORM pg_temp.assert_eq('authenticated still reads the grants', has_table_privilege('authenticated', 'public.developer_app_authorizations', 'SELECT')::text, 'true');
+  -- A write policy that names a browser role may only be the service role's:
+  -- each of its expressions (USING, and WITH CHECK where it has one; an
+  -- INSERT policy has only WITH CHECK, since 926 writes one per action) asks
+  -- for the service role.
   PERFORM pg_temp.assert_eq('no write policy on the grants names a browser role',
     (SELECT count(*)::text FROM pg_policies
       WHERE schemaname = 'public' AND tablename = 'developer_app_authorizations'
         AND cmd IN ('INSERT', 'UPDATE', 'DELETE', 'ALL')
         AND (roles && ARRAY['authenticated', 'anon', 'public']::name[])
-        AND coalesce(qual, '') NOT LIKE '%service_role%'), '0');
+        AND (coalesce(qual, with_check) IS NULL
+             OR coalesce(qual, '') NOT LIKE '%service_role%' AND qual IS NOT NULL
+             OR coalesce(with_check, '') NOT LIKE '%service_role%' AND with_check IS NOT NULL)), '0');
 END $$;
 
 -- ------------------------------------------------------- the app's owner

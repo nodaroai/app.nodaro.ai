@@ -20,6 +20,7 @@ import { MODEL_MAKER_LOGOS_KEY, modelMakerLogosError } from "../../lib/maker-log
 import { LANE_LIVE_WAIT_KEY, LANE_QUEUE_TIMEOUT_KEY, LANES_ENFORCED_KEY } from "../../lib/concurrency-lanes/settings-keys.js"
 import { REPEAT_INFRINGER_POLICY_KEY } from "../../lib/repeat-infringer-policy.js"
 import { PROVIDER_SAFETY_OVERRIDES_KEY } from "../../lib/provider-safety-settings.js"
+import { contentCheckSettingsKey } from "../../lib/content-check-settings.js"
 import { requireAdmin } from "../middleware/require-admin.js"
 import { requirePlatformOperator } from "../middleware/require-platform-operator.js"
 import { markupSettingError } from "../billing/service-margin.js"
@@ -36,6 +37,21 @@ const DEDICATED_SETTING_ROUTES: Readonly<Record<string, string>> = Object.freeze
   [REPEAT_INFRINGER_POLICY_KEY]: "PUT /v1/admin/repeat-infringer-policy",
   [PROVIDER_SAFETY_OVERRIDES_KEY]: "PUT /v1/admin/provider-safety",
 })
+
+/**
+ * Settings kept one row per runtime environment, refused by the prefix their
+ * keys share. The content check's: validated against the installed checker,
+ * compare-and-set, audited before the change, and an operator's alone.
+ */
+const DEDICATED_SETTING_PREFIXES: ReadonlyArray<{ readonly prefix: string; readonly route: string }> = Object.freeze([
+  { prefix: contentCheckSettingsKey(""), route: "PUT /v1/admin/content-check/settings" },
+])
+
+/** The route that sets `key` when this one refuses it, or undefined. */
+function dedicatedRouteOf(key: string): string | undefined {
+  if (Object.hasOwn(DEDICATED_SETTING_ROUTES, key)) return DEDICATED_SETTING_ROUTES[key]
+  return DEDICATED_SETTING_PREFIXES.find((p) => key.startsWith(p.prefix))?.route
+}
 
 const settingKeyParams = z.object({
   key: z.string().min(1),
@@ -138,7 +154,7 @@ export async function adminSettingsRoutes(app: FastifyInstance) {
     // miss. The repeat-infringer policy: validated as a ladder, audited with
     // what it replaced, and set by an administrator in the app, not only by
     // the platform operators this route admits.
-    const dedicatedRoute = Object.hasOwn(DEDICATED_SETTING_ROUTES, key) ? DEDICATED_SETTING_ROUTES[key] : undefined
+    const dedicatedRoute = dedicatedRouteOf(key)
     if (dedicatedRoute) {
       return reply.status(400).send({
         error: { code: "validation_error", message: `${key} is set through ${dedicatedRoute}` },

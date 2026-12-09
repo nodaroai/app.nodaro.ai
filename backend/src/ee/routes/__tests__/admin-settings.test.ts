@@ -325,6 +325,20 @@ describe("PUT /v1/admin/settings — the repeat-infringer policy has its own rou
   })
 })
 
+describe("PUT /v1/admin/settings — the content check's settings have their own route", () => {
+  // One row per environment, so the refusal is by the keys' shared prefix. Its route
+  // validates against the installed checker, pins the version, and audits before the change.
+  it.each(["content_check_settings:production", "content_check_settings:staging"])("refuses %s and names its route", async (key) => {
+    const res = await app.inject({
+      method: "PUT", url: `/v1/admin/settings/${encodeURIComponent(key)}`,
+      payload: { value: { request: "record", result: "record", suppliers: { alternateRoute: true, fal: true, replicate: true }, checker: {} }, userId: "admin-1" },
+    })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error.message).toBe(`${key} is set through PUT /v1/admin/content-check/settings`)
+    expect(supabase.from).not.toHaveBeenCalled()
+  })
+})
+
 describe("PUT /v1/admin/settings — copilot tier controls", () => {
   it("rejects a default tier outside the ladder", async () => {
     const res = await app.inject({

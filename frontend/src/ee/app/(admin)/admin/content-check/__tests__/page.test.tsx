@@ -1,0 +1,403 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { MemoryRouter } from "react-router-dom"
+import type { ContentCheckList, ContentCheckListRow, ContentCheckSettingsView, ContentCheckSummary } from "@/ee/lib/content-check-api"
+
+const h = vi.hoisted(() => ({
+  settings: vi.fn(),
+  save: vi.fn(),
+  summary: vi.fn(),
+  daily: vi.fn(),
+  checks: vi.fn(),
+  models: vi.fn(),
+  accounts: vi.fn(),
+  review: vi.fn(),
+}))
+
+vi.mock("@/lib/edition", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/edition")>()),
+  hasAdmin: () => true,
+  hasCredits: () => false,
+}))
+vi.mock("@/ee/lib/content-check-api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/ee/lib/content-check-api")>()),
+  fetchContentCheckSettings: h.settings,
+  saveContentCheckSettings: h.save,
+  fetchContentCheckSummary: h.summary,
+  fetchContentCheckDaily: h.daily,
+  fetchContentChecks: h.checks,
+  fetchContentCheckModels: h.models,
+  fetchContentCheckAccounts: h.accounts,
+  reviewContentCheck: h.review,
+}))
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+
+import { toast } from "sonner"
+import { ContentCheckApiError } from "@/ee/lib/content-check-api"
+import AdminContentCheck from "../page"
+
+const MODES = [
+  { value: "off", label: "Off", consequence: "Nothing is checked." },
+  { value: "record", label: "Record only", consequence: "Every check is recorded." },
+]
+
+function view(overrides: Partial<ContentCheckSettingsView> = {}): ContentCheckSettingsView {
+  return {
+    settings: { request: "off", result: "off", suppliers: { alternateRoute: false, fal: false, replicate: false }, checker: {} },
+    updatedAt: "2026-12-01T10:00:00.000Z",
+    environment: "staging",
+    checker: {
+      id: "test-checker",
+      onFailure: "continue",
+      maxWaitMs: 20_000,
+      settingFields: [
+        { key: "alpha", label: "Alpha strength", help: "How hard alpha looks.", kind: "number", min: 1, max: 10, integer: true, default: 4 },
+        { key: "beta", label: "Beta style", kind: "select", options: [{ value: "one", label: "One" }, { value: "two", label: "Two" }], default: "one" },
+      ],
+    },
+    checkerSettings: { alpha: 4, beta: "one" },
+    modes: MODES,
+    canSave: true,
+    ...overrides,
+  }
+}
+
+const counts = { pass: 0, would_block: 0, would_rewrite: 0, rewritten: 0, blocked: 0, skipped: 0 }
+function summary(overrides: Partial<ContentCheckSummary> = {}): ContentCheckSummary {
+  return {
+    total: 3,
+    byDecision: { ...counts, pass: 2, would_block: 1 },
+    byHook: {
+      request: { total: 2, byDecision: { ...counts, pass: 1, would_block: 1 }, medianLatencyMs: 420 },
+      result: { total: 1, byDecision: { ...counts, pass: 1 }, medianLatencyMs: 1500 },
+    },
+    skipped: 0,
+    skippedShare: 0,
+    skippedWithError: 0,
+    providerCredits: 1.5,
+    reviewed: { correct: 0, wrong: 0 },
+    severe: 0,
+    ...overrides,
+  }
+}
+
+const ROW_ID = "00000000-0000-4000-8000-0000000000c1"
+const ROW_B = "00000000-0000-4000-8000-0000000000c2"
+const ROW_NEXT_PAGE = "00000000-0000-4000-8000-0000000000c3"
+function row(overrides: Partial<ContentCheckListRow> = {}): ContentCheckListRow {
+  return { ...list().rows[0]!, ...overrides }
+}
+function list(): ContentCheckList {
+  return {
+    total: 1,
+    rows: [
+      {
+        id: ROW_ID,
+        createdAt: "2026-12-07T09:30:00.000Z",
+        hook: "request",
+        supplier: "fal",
+        model: "model-a",
+        jobType: "generate-image",
+        jobId: "00000000-0000-4000-8000-0000000000a1",
+        userId: "00000000-0000-4000-8000-0000000000b1",
+        email: "someone@example.com",
+        mode: "record",
+        decision: "would_block",
+        severe: false,
+        checkError: null,
+        textReplaced: null,
+        level: "high",
+        checkerVerdict: "block",
+        itemsChecked: 1,
+        latencyMs: 400,
+        skipReason: null,
+        chargeKept: null,
+        review: null,
+        reviewedAt: null,
+      },
+    ],
+  }
+}
+
+function renderPage() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter>
+        <AdminContentCheck />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+beforeEach(() => {
+  for (const fn of Object.values(h)) fn.mockReset()
+  vi.mocked(toast.error).mockClear()
+  h.settings.mockResolvedValue(view())
+  h.summary.mockResolvedValue(summary())
+  h.daily.mockResolvedValue([])
+  h.checks.mockResolvedValue(list())
+  h.models.mockResolvedValue(["model-a"])
+  h.accounts.mockResolvedValue([])
+})
+
+/** A promise the test settles. */
+function deferred<T>() {
+  let resolve!: (v: T) => void
+  let reject!: (e: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+/** The list answers each page once; asked again, it never answers (so the page shows what the cache holds). */
+function answerEachPageOnce(pages: Record<number, ContentCheckList>) {
+  const asked = new Set<number>()
+  h.checks.mockImplementation(async (params: { offset: number }) => {
+    if (asked.has(params.offset)) return new Promise<never>(() => undefined)
+    asked.add(params.offset)
+    return pages[params.offset] ?? { total: 0, rows: [] }
+  })
+}
+
+const pressedOf = (table: HTMLElement, rowText: string, label: string): string | null => {
+  const tr = within(table).getAllByRole("row").find((r) => r.textContent?.includes(rowText))
+  if (!tr) throw new Error(`no row with ${rowText}`)
+  return within(tr).getByRole("button", { name: label }).getAttribute("aria-pressed")
+}
+
+afterEach(cleanup)
+
+describe("Admin → Content Check", () => {
+  it("with no checker installed, offers only a save that turns both checks off", async () => {
+    const saved = { request: "record" as const, result: "off" as const, suppliers: { alternateRoute: true, fal: false, replicate: false }, checker: { alpha: 5 } }
+    h.settings.mockResolvedValue(view({ checker: null, checkerSettings: {}, settings: saved }))
+    h.save.mockImplementation(async (body: { settings: ContentCheckSettingsView["settings"] }) => view({ checker: null, checkerSettings: {}, settings: body.settings }))
+    renderPage()
+    expect(await screen.findByText(/No content checker is installed on this deployment\./)).toBeTruthy()
+    expect(screen.queryByText("Checker settings")).toBeNull()
+    const save = () => screen.getByRole("button", { name: "Save" }) as HTMLButtonElement
+    expect(save().disabled).toBe(true)
+    fireEvent.click(screen.getByRole("switch", { name: "Alternate route" }))
+    expect(save().disabled).toBe(true)
+    expect(screen.getByText("With no checker installed, set both checks to Off to save.")).toBeTruthy()
+    fireEvent.change(screen.getByLabelText("Request check"), { target: { value: "off" } })
+    expect(save().disabled).toBe(false)
+    fireEvent.click(save())
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1))
+    expect(h.save.mock.calls[0]![0].settings).toEqual({ request: "off", result: "off", suppliers: { alternateRoute: false, fal: false, replicate: false }, checker: {} })
+  })
+
+  it("draws the checker's settings from what it declares, showing its default where nothing is saved", async () => {
+    renderPage()
+    const alpha = (await screen.findByLabelText("Alpha strength")) as HTMLInputElement
+    expect(alpha.value).toBe("4")
+    expect(screen.getByText("How hard alpha looks.")).toBeTruthy()
+    expect(screen.getByText("Takes a whole number from 1 to 10.")).toBeTruthy()
+    expect((screen.getByLabelText("Beta style") as HTMLSelectElement).value).toBe("one")
+    expect(screen.getAllByText("Record only", { selector: "option" })).toHaveLength(2)
+  })
+
+  it("saves with the time it read, and sends only the settings the checker declares", async () => {
+    h.settings.mockResolvedValue(view({ settings: { ...view().settings, checker: { beta: "two", gone: 7 } }, checkerSettings: { alpha: 4, beta: "two" } }))
+    h.save.mockImplementation(async (body: { settings: ContentCheckSettingsView["settings"] }) => view({ settings: body.settings, updatedAt: "2026-12-08T10:00:00.000Z" }))
+    renderPage()
+    const alpha = await screen.findByLabelText("Alpha strength")
+    fireEvent.change(alpha, { target: { value: "7" } })
+    fireEvent.change(screen.getByLabelText("Request check"), { target: { value: "record" } })
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1))
+    expect(h.save.mock.calls[0]![0]).toEqual({
+      settings: { request: "record", result: "off", suppliers: { alternateRoute: false, fal: false, replicate: false }, checker: { beta: "two", alpha: 7 } },
+      expectedUpdatedAt: "2026-12-01T10:00:00.000Z",
+    })
+  })
+
+  it("refuses a value the setting does not take before sending it", async () => {
+    renderPage()
+    fireEvent.change(await screen.findByLabelText("Alpha strength"), { target: { value: "11" } })
+    expect(screen.getByText("Enter a value this setting takes.")).toBeTruthy()
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it("asks for a reload when someone else saved first", async () => {
+    h.save.mockRejectedValue(new ContentCheckApiError("stale_settings", "Someone else changed these settings. Reload.", 409))
+    renderPage()
+    fireEvent.change(await screen.findByLabelText("Result check"), { target: { value: "record" } })
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    expect(await screen.findByRole("button", { name: "Reload" })).toBeTruthy()
+  })
+
+  it("shows the form read-only to an admin who is not a platform operator", async () => {
+    h.settings.mockResolvedValue(view({ canSave: false }))
+    renderPage()
+    expect(await screen.findByText("Only a platform operator can change these settings.")).toBeTruthy()
+    expect((screen.getByLabelText("Request check") as HTMLSelectElement).disabled).toBe(true)
+  })
+
+  it("sends a review, and pressing the pressed one clears it", async () => {
+    // The server keeps the call, so the list asked again after a review carries it.
+    let stored: "correct" | "wrong" | null = null
+    h.checks.mockImplementation(async () => {
+      const page = list()
+      return { ...page, rows: page.rows.map((row) => ({ ...row, review: stored })) }
+    })
+    h.review.mockImplementation(async (id: string, review: "correct" | "wrong" | null) => {
+      stored = review
+      return { id, review, reviewedBy: review === null ? null : "x", reviewedAt: review === null ? null : "2026-12-08T10:00:00.000Z" }
+    })
+    renderPage()
+    const table = await screen.findByRole("table", { name: "Checks" })
+    const wrong = () => within(table).getByRole("button", { name: "Wrong" })
+    fireEvent.click(wrong())
+    await waitFor(() => expect(h.review).toHaveBeenCalledWith(ROW_ID, "wrong"))
+    await waitFor(() => expect(wrong().getAttribute("aria-pressed")).toBe("true"))
+    await waitFor(() => expect((wrong() as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(wrong())
+    await waitFor(() => expect(h.review).toHaveBeenLastCalledWith(ROW_ID, null))
+    await waitFor(() => expect(wrong().getAttribute("aria-pressed")).toBe("false"))
+  })
+
+  it("puts a refused review back on the page it was made on, never on the page shown since", async () => {
+    answerEachPageOnce({
+      0: { total: 60, rows: [row({ id: ROW_ID, email: "first@example.com" })] },
+      50: { total: 60, rows: [row({ id: ROW_NEXT_PAGE, email: "second@example.com" })] },
+    })
+    const sent = deferred<never>()
+    h.review.mockReturnValue(sent.promise)
+    renderPage()
+    const table = await screen.findByRole("table", { name: "Checks" })
+    await screen.findByText("first@example.com")
+    fireEvent.click(within(table).getByRole("button", { name: "Wrong" }))
+    await waitFor(() => expect(pressedOf(table, "first@example.com", "Wrong")).toBe("true"))
+    fireEvent.click(screen.getByRole("button", { name: "Next" }))
+    await screen.findByText("second@example.com")
+    sent.reject(new Error("refused"))
+    // The hook says so after putting the row back: once it has, the put-back is done.
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("refused"))
+    // The page shown keeps its own rows.
+    expect(screen.getByText("second@example.com")).toBeTruthy()
+    expect(screen.queryByText("first@example.com")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Prev" }))
+    await screen.findByText("first@example.com")
+    await waitFor(() => expect(pressedOf(screen.getByRole("table", { name: "Checks" }), "first@example.com", "Wrong")).toBe("false"))
+  })
+
+  it("a refused review puts back only its own row: a later review on another row stands", async () => {
+    answerEachPageOnce({
+      0: { total: 2, rows: [row({ id: ROW_ID, email: "first@example.com" }), row({ id: ROW_B, email: "second@example.com" })] },
+    })
+    const first = deferred<never>()
+    const second = deferred<{ id: string; review: "wrong"; reviewedBy: string; reviewedAt: string }>()
+    h.review.mockImplementation((id: string) => (id === ROW_ID ? first.promise : second.promise))
+    renderPage()
+    const table = await screen.findByRole("table", { name: "Checks" })
+    await screen.findByText("second@example.com")
+    const rowWith = (text: string) => within(table).getAllByRole("row").find((r) => r.textContent?.includes(text))!
+    fireEvent.click(within(rowWith("first@example.com")).getByRole("button", { name: "Wrong" }))
+    fireEvent.click(within(rowWith("second@example.com")).getByRole("button", { name: "Wrong" }))
+    await waitFor(() => expect(h.review).toHaveBeenCalledTimes(2))
+    first.reject(new Error("refused"))
+    // Said even though a later review was made since.
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("refused"))
+    expect(pressedOf(table, "first@example.com", "Wrong")).toBe("false")
+    expect(pressedOf(table, "second@example.com", "Wrong")).toBe("true")
+    second.resolve({ id: ROW_B, review: "wrong", reviewedBy: "x", reviewedAt: "2026-12-08T10:00:00.000Z" })
+    await new Promise((r) => setTimeout(r, 0))
+    expect(pressedOf(table, "second@example.com", "Wrong")).toBe("true")
+  })
+
+  it("reads the range's models once, not with each page of checks", async () => {
+    h.checks.mockResolvedValue({ ...list(), total: 60 })
+    renderPage()
+    await screen.findByRole("table", { name: "Checks" })
+    await waitFor(() => expect(h.models).toHaveBeenCalledTimes(1))
+    fireEvent.click(screen.getByRole("button", { name: "Next" }))
+    await waitFor(() => expect(h.checks.mock.calls.some(([p]) => p.offset === 50)).toBe(true))
+    expect(h.models).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole("option", { name: "model-a" })).toBeTruthy()
+  })
+
+  it("shows each account's flagged runs over its runs checked, beside its flagged checks", async () => {
+    // 20 flagged checks over 12 runs: a run flagged at both hooks counts once, so the share is 6 of 12, never past 100%.
+    h.accounts.mockResolvedValue([
+      { userId: "00000000-0000-4000-8000-0000000000b1", email: "someone@example.com", flagged: 20, flaggedRuns: 6, runs: 12, lastAt: "2026-12-07T09:30:00.000Z" },
+    ])
+    renderPage()
+    const table = await screen.findByRole("table", { name: "Accounts with flagged checks" })
+    expect(within(table).getByRole("columnheader", { name: "Share" })).toBeTruthy()
+    expect(within(table).getByRole("columnheader", { name: "Flagged checks" })).toBeTruthy()
+    expect(await within(table).findByText("50.0%")).toBeTruthy()
+    expect(within(table).getByText("20")).toBeTruthy()
+  })
+
+  it("shows what a check that cannot answer does, and the longest wait, read-only", async () => {
+    renderPage()
+    expect(await screen.findByText("the run continues")).toBeTruthy()
+    expect(screen.getByText("When a check cannot answer:")).toBeTruthy()
+    expect(screen.getByText("20 s")).toBeTruthy()
+    cleanup()
+    h.settings.mockResolvedValue(view({ checker: { ...view().checker!, onFailure: "block", maxWaitMs: 7_500 } }))
+    renderPage()
+    expect(await screen.findByText("the run is stopped")).toBeTruthy()
+    expect(screen.getByText("7.5 s")).toBeTruthy()
+  })
+
+  it("counts the skipped checks that could not answer, and notes why on each", async () => {
+    h.summary.mockResolvedValue(summary({ skipped: 2, skippedWithError: 1 }))
+    h.checks.mockResolvedValue({ total: 1, rows: [row({ decision: "skipped", checkError: "malformed", checkerVerdict: null })] })
+    renderPage()
+    const figure = (await screen.findByText("Skipped with an error", { selector: "dt" })).parentElement!
+    expect(within(figure).getByText("1")).toBeTruthy()
+    const table = await screen.findByRole("table", { name: "Checks" })
+    expect(within(table).getByText("No answer: unreadable answer")).toBeTruthy()
+  })
+
+  it("finds the skipped checks that could not answer from the decision filter", async () => {
+    renderPage()
+    await waitFor(() => expect(h.checks).toHaveBeenCalled())
+    fireEvent.change(screen.getByLabelText("Decision"), { target: { value: "skipped_error" } })
+    await waitFor(() => expect(h.checks.mock.calls.some(([p]) => p.errored === true)).toBe(true))
+    const asked = h.checks.mock.calls.find(([p]) => p.errored === true)![0]
+    expect(asked.decisions).toEqual(["skipped"])
+    expect(asked.offset).toBe(0)
+  })
+
+  it("names the default filter with the four flagged decisions", async () => {
+    renderPage()
+    expect(await screen.findByRole("option", { name: "Flagged (would block, would rewrite, rewritten, blocked)" })).toBeTruthy()
+  })
+
+  it("asks for the flagged checks by default, and the severe ones from the banner", async () => {
+    h.summary.mockResolvedValue(summary({ severe: 2 }))
+    renderPage()
+    await waitFor(() => expect(h.checks).toHaveBeenCalled())
+    const first = h.checks.mock.calls[0]![0]
+    expect(first.decisions).toBeUndefined()
+    expect(first.offset).toBe(0)
+    expect(first.limit).toBe(50)
+    fireEvent.click(await screen.findByRole("button", { name: "Show them" }))
+    await waitFor(() => expect(h.checks.mock.calls.some(([p]) => p.severe === true)).toBe(true))
+  })
+
+  it("says the server's own sentence while the reports are not there", async () => {
+    const unavailable = new ContentCheckApiError("content_check_reports_unavailable", "Content check reports need the database update that ships with the next production release.", 503)
+    h.checks.mockRejectedValue(unavailable)
+    h.summary.mockRejectedValue(unavailable)
+    renderPage()
+    expect((await screen.findAllByText(unavailable.message)).length).toBeGreaterThan(0)
+  })
+
+  it("asks for nothing over a range it refuses, and says why", async () => {
+    renderPage()
+    await waitFor(() => expect(h.checks).toHaveBeenCalled())
+    h.checks.mockClear()
+    fireEvent.change(screen.getByLabelText("From"), { target: { value: "2026-01-01" } })
+    fireEvent.change(screen.getByLabelText("To"), { target: { value: "2026-03-01" } })
+    expect(await screen.findByText("Pick 31 days or fewer")).toBeTruthy()
+    expect(h.checks).not.toHaveBeenCalled()
+  })
+})

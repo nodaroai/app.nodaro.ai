@@ -190,6 +190,8 @@ export const ENTRY_BY_LINK: readonly string[] = [
   "gallery-moderation",
   // Provider safety — admin-only: what can be changed about each provider's content filter.
   "provider-safety",
+  // Content Check — admin-only: the content check's settings for this environment, and its reports.
+  "content-check",
   // Video route — admin-only, Cloud (per-model routing of the Seedance family).
   "video-route",
   // Trends — admin-only (and only where credits exist), its editor a child path.
