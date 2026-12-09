@@ -7,6 +7,9 @@ vi.mock("@/ee/hooks/queries/use-admin-job-page", () => ({
   useAdminJobPage: vi.fn(),
   useAdminChildJobs: vi.fn(),
 }))
+vi.mock("@/ee/hooks/queries/use-content-check", () => ({
+  useJobContentChecks: vi.fn(),
+}))
 // The Cast Swap steps box reads its own route; nothing here is a Cast Swap run.
 vi.mock("../../jobs/job-generation-details", () => ({
   JobGenerationDetails: () => null,
@@ -16,6 +19,7 @@ vi.mock("../../jobs/job-generation-details", () => ({
 }))
 
 import { useAdminChildJobs, useAdminJobPage } from "@/ee/hooks/queries/use-admin-job-page"
+import { useJobContentChecks } from "@/ee/hooks/queries/use-content-check"
 import AdminJobPage from "../page"
 
 const ID = "0b1c2d3e-0000-4000-8000-000000000001"
@@ -54,6 +58,7 @@ function renderAt(url: string) {
 
 beforeEach(() => {
   vi.mocked(useAdminChildJobs).mockReturnValue({ data: undefined, isError: false } as unknown as ReturnType<typeof useAdminChildJobs>)
+  vi.mocked(useJobContentChecks).mockReturnValue({ data: [], isError: false } as unknown as ReturnType<typeof useJobContentChecks>)
 })
 
 afterEach(() => {
@@ -112,6 +117,40 @@ describe("AdminJobPage", () => {
     pageReturns({ data: { kind: "found", job: job() }, isError: false })
     renderAt(`/admin/job/${ID}`)
     expect(screen.queryByRole("region", { name: "Error" })).toBeNull()
+  })
+
+  it("shows the job's content checks right after its error, for the page's own job only", () => {
+    vi.mocked(useJobContentChecks).mockReturnValue({
+      data: [{
+        id: "c1", createdAt: "2026-11-01T12:00:05Z", hook: "request", supplier: "fal", model: "model-a", mode: "record",
+        decision: "would_block", severe: false, checkError: null, level: "high", checkerVerdict: "block",
+        itemsChecked: 2, latencyMs: 1500, skipReason: null, signals: { score: 0.82, band: "high" }, review: null,
+      }, {
+        id: "c2", createdAt: "2026-11-01T12:00:09Z", hook: "result", supplier: "fal", model: "model-a", mode: "record",
+        decision: "skipped", severe: false, checkError: "timed_out", level: null, checkerVerdict: null,
+        itemsChecked: null, latencyMs: null, skipReason: null, signals: null, review: null,
+      }],
+      isError: false,
+    } as unknown as ReturnType<typeof useJobContentChecks>)
+    pageReturns({ data: { kind: "found", job: job({ status: "failed", error_message: "provider said no" }) }, isError: false })
+    renderAt(`/admin/job/${ID}`)
+    const section = screen.getByRole("region", { name: "Content check" })
+    expect(within(section).getByText("Would block")).toBeTruthy()
+    expect(within(section).getByText("1.5 s")).toBeTruthy()
+    // The checker's signals, each a "key: value" chip; a check that could not answer says why.
+    const signals = within(section).getByRole("list", { name: "Signals" })
+    expect(within(signals).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["score: 0.82", "band: high"])
+    expect(within(section).getByText("No answer: timed out")).toBeTruthy()
+    const error = screen.getByRole("region", { name: "Error" })
+    expect(error.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(section.compareDocumentPosition(screen.getByRole("region", { name: "Input" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(vi.mocked(useJobContentChecks).mock.calls.every(([id]) => id === ID)).toBe(true)
+  })
+
+  it("has no content check section for a job that was never checked", () => {
+    pageReturns({ data: { kind: "found", job: job() }, isError: false })
+    renderAt(`/admin/job/${ID}`)
+    expect(screen.queryByRole("region", { name: "Content check" })).toBeNull()
   })
 
   it("says when there is no such job, and when it could not be read", () => {

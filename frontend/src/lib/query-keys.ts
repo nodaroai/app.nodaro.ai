@@ -546,6 +546,15 @@ export const queryKeys = {
       ["admin", "motion-price-check", "run", jobId, kieStamp] as const,
     /** Admin → Remake faults: a page of the range's faulted Video Remake runs. */
     remakeFaults: (params: object | null) => ["admin", "remake-faults", params] as const,
+    /** Admin → Content Check: everything under one prefix, so a save or a review can refresh the page's reports at once. */
+    contentCheck: ["admin", "content-check"] as const,
+    contentCheckSettings: ["admin", "content-check", "settings"] as const,
+    contentCheckSummary: (range: object | null) => ["admin", "content-check", "summary", range] as const,
+    contentCheckDaily: (params: object | null) => ["admin", "content-check", "daily", params] as const,
+    contentChecks: (params: object | null) => ["admin", "content-check", "checks", params] as const,
+    contentCheckModels: (range: object | null) => ["admin", "content-check", "models", range] as const,
+    contentCheckAccounts: (range: object | null) => ["admin", "content-check", "accounts", range] as const,
+    contentCheckJob: (jobId: string) => ["admin", "content-check", "job", jobId] as const,
   },
 
   nodeDefaults: {

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import { Link, useParams, useSearchParams } from "react-router-dom"
 import { ArrowLeft, ExternalLink, Loader2 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
@@ -22,6 +23,7 @@ import {
   statusVariant,
 } from "../jobs/job-detail-view"
 import { hasSideBySide, SideBySideButton } from "./side-by-side-button"
+import { ContentCheckJobSection } from "../content-check/job-section"
 
 /**
  * One job on a page of its own (`/admin/job/:id`): everything the Jobs page's
@@ -87,7 +89,7 @@ export default function AdminJobPage() {
             )}
           </header>
 
-          <JobBody job={page.data.job} />
+          <JobBody job={page.data.job} afterError={<ContentCheckJobSection jobId={page.data.job.id} />} />
 
           <ChildJobsSection
             jobId={page.data.job.id}
@@ -104,9 +106,11 @@ export default function AdminJobPage() {
 /**
  * A job's facts, then its error, its input and its output, each in full. The
  * error is the sentence the platform showed and the provider's own words about
- * the failure; a job that kept either one has the section.
+ * the failure; a job that kept either one has the section. `afterError` is
+ * the page's own job's extra section (its content checks): a child job's card
+ * has none, so the page never asks once per child.
  */
-function JobBody({ job }: { job: AdminJobPageJob | AdminChildJob }) {
+function JobBody({ job, afterError }: { job: AdminJobPageJob | AdminChildJob; afterError?: ReactNode }) {
   const full = { input_data: job.input_data, output_data: job.output_data }
   return (
     <div className="flex flex-col gap-6">
@@ -117,6 +121,7 @@ function JobBody({ job }: { job: AdminJobPageJob | AdminChildJob }) {
           <JobErrorView message={job.error_message} detail={job.error_detail} size="large" />
         </section>
       )}
+      {afterError}
       <section className="flex flex-col gap-2" aria-label="Input">
         <h2 className="text-sm font-semibold">Input</h2>
         <JobDataView state={{ data: job.input_data, isError: false }} size="large" />

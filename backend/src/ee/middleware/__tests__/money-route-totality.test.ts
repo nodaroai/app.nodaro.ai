@@ -69,6 +69,10 @@ const MONEY_MARKERS: ReadonlyArray<{ re: RegExp; what: string }> = [
   // Not money, but the same boundary: what the platform's own provider accounts
   // are asked to allow is the platform's call, never a customer's admins'.
   { re: /saveProviderSafetyRow\(/, what: "writes the provider content-filter settings (what the platform's provider accounts are asked to allow)" },
+  // Not money either, but the same boundary: whether the platform checks what it sends to a
+  // supplier, and what comes back, is the platform's call. The named write, never a bare
+  // `updateSettingsRow(`, which would also catch the video-route PUTs.
+  { re: /saveContentCheckSettingsRow\(/, what: "writes the content check settings (whether the platform checks supplier requests and results)" },
 ]
 
 /**
@@ -186,6 +190,8 @@ describe("money-route totality", () => {
       "POST /v1/admin/lanes/jobs/:jobId/cancel",
       // Provider content filters (ee/routes/admin-provider-safety.ts).
       "PUT /v1/admin/provider-safety",
+      // The content check's settings (ee/routes/admin-content-check.ts).
+      "PUT /v1/admin/content-check/settings",
     ]) {
       expect(gatedPaths, `${expected} must carry requirePlatformOperator`).toContain(expected)
     }

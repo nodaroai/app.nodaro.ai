@@ -152,6 +152,7 @@ const AdminTrends = lazy(() => import("@/ee/app/(admin)/admin/trends/page"))
 const AdminTrendEditor = lazy(() => import("@/ee/app/(admin)/admin/trends/detail/page"))
 const AdminNodaroMotion = lazy(() => import("@/ee/app/(admin)/admin/nodaro-motion/page"))
 const AdminProviderSafety = lazy(() => import("@/ee/app/(admin)/admin/provider-safety/page"))
+const AdminContentCheck = lazy(() => import("@/ee/app/(admin)/admin/content-check/page"))
 const AdminVideoRoute = lazy(() => import("@/ee/app/(admin)/admin/video-route/page"))
 const AdminMotionPriceCheck = lazy(() => import("@/ee/app/(admin)/admin/motion-price-check/page"))
 const AdminRemakeFaults = lazy(() => import("@/ee/app/(admin)/admin/remake-faults/page"))
@@ -243,6 +244,7 @@ const adminRoutes: RouteObject[] = hasAdmin() ? [
       { path: "complaints", element: <SuspenseWrapper><AdminComplaints /></SuspenseWrapper> },
       { path: "complaints/:id", element: <SuspenseWrapper><AdminComplaintCase /></SuspenseWrapper> },
       { path: "provider-safety", element: <SuspenseWrapper><AdminProviderSafety /></SuspenseWrapper> },
+      { path: "content-check", element: <SuspenseWrapper><AdminContentCheck /></SuspenseWrapper> },
       { path: "video-route", element: <SuspenseWrapper><AdminVideoRoute /></SuspenseWrapper> },
       { path: "review", element: <SuspenseWrapper><AdminReview /></SuspenseWrapper> },
       // A panel a server plugin declares (GET /v1/admin/panels): one generic page renders what its route answers.

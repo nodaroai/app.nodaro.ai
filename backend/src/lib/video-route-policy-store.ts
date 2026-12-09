@@ -72,6 +72,19 @@ export async function readSettingsRowValue(key: string): Promise<unknown> {
  * new value, or undefined for "no change". Returns the value written, or undefined.
  */
 export async function updateSettingsRow(key: string, change: (current: unknown, updatedAt: string | null) => unknown): Promise<unknown> {
+  return (await updateSettingsRowAt(key, change))?.value
+}
+
+/**
+ * `updateSettingsRow`, answering also the `updated_at` it wrote: the row's new
+ * compare-and-set revision, so a caller can answer with what it saved without
+ * reading the row again. An ISO instant (compare it as an instant: a read of
+ * the row spells the same one in the database's own format).
+ */
+export async function updateSettingsRowAt(
+  key: string,
+  change: (current: unknown, updatedAt: string | null) => unknown,
+): Promise<{ value: unknown; updatedAt: string } | undefined> {
   for (let attempt = 0; attempt < 5; attempt++) {
     const row = await readRow(key)
     const value = change(row?.value ?? null, row?.updatedAt ?? null)
@@ -84,7 +97,7 @@ export async function updateSettingsRow(key: string, change: (current: unknown, 
       const { error } = await supabase.from("app_settings").insert({ key, value, updated_at: now })
       if (!error) {
         invalidateSettingsCache()
-        return value
+        return { value, updatedAt: now }
       }
       if (error.code !== "23505") throw new Error(`Could not save ${key}: ${error.message}`)
       continue // someone inserted first: read again
@@ -95,7 +108,7 @@ export async function updateSettingsRow(key: string, change: (current: unknown, 
     if (error) throw new Error(`Could not save ${key}: ${error.message}`)
     if (Array.isArray(data) && data.length > 0) {
       invalidateSettingsCache()
-      return value
+      return { value, updatedAt: now }
     }
   }
   throw new Error(`Could not save ${key}: it kept changing under this write`)

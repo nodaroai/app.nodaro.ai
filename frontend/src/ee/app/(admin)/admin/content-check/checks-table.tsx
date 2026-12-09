@@ -1,0 +1,194 @@
+/**
+ * Admin → Content Check: one page of the range's checks, newest first (the
+ * server's order), and the pager. No text and no media anywhere: the job's
+ * own page (a new tab, `JobPageLink`) is where an admin sees what was run.
+ *
+ * - A check that could not answer says why under its decision ("No answer:
+ *   timed out").
+ * - Review: "Correct" and "Wrong" per row (on every decision: was the
+ *   decision right?), each a toggle (pressing the pressed one clears the
+ *   call). The page shows the call at once.
+ * - Account: its address (else the start of its id), linked to its admin
+ *   page, with a button that keeps the list to it.
+ * - Charge kept: shown only where credits exist.
+ * - In its own scroll box, so a phone scrolls the table and never the page.
+ */
+import { Link } from "react-router-dom"
+import { Filter } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import type { ContentCheckListRow, ContentCheckReviewValue } from "@/ee/lib/content-check-api"
+import { JobPageLink } from "../jobs/job-detail-view"
+import { DECISION_LABELS, HOOK_LABELS, SUPPLIER_LABELS, checkErrorNote, decisionTone, formatCount, formatWhen } from "./format"
+
+const CELL = "whitespace-nowrap p-2 align-top"
+const NONE = "—"
+
+const REVIEWS: ReadonlyArray<{ value: ContentCheckReviewValue; label: string }> = [
+  { value: "correct", label: "Correct" },
+  { value: "wrong", label: "Wrong" },
+]
+
+function chargeText(kept: boolean | null): string {
+  if (kept === true) return "Kept"
+  if (kept === false) return "Refunded"
+  return NONE
+}
+
+function accountLabel(row: ContentCheckListRow): string {
+  if (row.email) return row.email
+  return row.userId ? `${row.userId.slice(0, 8)}…` : NONE
+}
+
+function CheckRow({
+  row,
+  showCharge,
+  reviewing,
+  onReview,
+  onOnlyAccount,
+}: {
+  row: ContentCheckListRow
+  showCharge: boolean
+  reviewing: boolean
+  onReview(review: ContentCheckReviewValue | null): void
+  onOnlyAccount(user: { id: string; label: string }): void
+}) {
+  return (
+    <tr className="border-b border-border/50 last:border-0 hover:bg-muted/20" data-check-id={row.id}>
+      <td className={`${CELL} tabular-nums`}>{formatWhen(row.createdAt)}</td>
+      <td className={CELL}>{HOOK_LABELS[row.hook]}</td>
+      <td className={CELL}>
+        <span className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium ${decisionTone(row.decision)}`}>
+          {DECISION_LABELS[row.decision]}
+        </span>
+        {row.severe && <span className="ms-1 text-xs font-semibold text-red-700 dark:text-red-400">Severe</span>}
+        {row.checkError && <div className="text-xs text-muted-foreground">{checkErrorNote(row.checkError)}</div>}
+        {row.skipReason && <div className="max-w-48 truncate text-xs text-muted-foreground" title={row.skipReason}>{row.skipReason}</div>}
+      </td>
+      <td className={CELL}>{row.level ?? NONE}</td>
+      <td className={CELL}>{row.checkerVerdict ?? NONE}</td>
+      <td className={CELL}>{SUPPLIER_LABELS[row.supplier]}</td>
+      <td className={CELL}>
+        <span className="inline-block max-w-40 truncate align-bottom" title={row.model ?? undefined}>{row.model ?? NONE}</span>
+      </td>
+      <td className={CELL}>
+        {row.userId ? (
+          <span className="inline-flex items-center gap-1">
+            <Link to={`/admin/users/${row.userId}`} className="inline-block max-w-48 truncate align-bottom underline-offset-4 hover:underline" title={row.email ?? row.userId}>
+              {accountLabel(row)}
+            </Link>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="min-h-11 min-w-11"
+              aria-label={`Only checks of ${accountLabel(row)}`}
+              title="Only this account's checks"
+              onClick={() => onOnlyAccount({ id: row.userId!, label: accountLabel(row) })}
+            >
+              <Filter className="size-4" aria-hidden="true" />
+            </Button>
+          </span>
+        ) : NONE}
+      </td>
+      <td className={CELL}>
+        {row.jobId ? (
+          <JobPageLink jobId={row.jobId} className="inline-flex min-h-11 min-w-11 items-center gap-1 text-sm underline-offset-4 hover:underline">
+            Open
+          </JobPageLink>
+        ) : NONE}
+      </td>
+      {showCharge && <td className={CELL}>{chargeText(row.chargeKept)}</td>}
+      <td className={CELL}>
+        <div role="group" aria-label="Review" className="flex gap-1">
+          {REVIEWS.map(({ value, label }) => {
+            const pressed = row.review === value
+            return (
+              <Button
+                key={value}
+                type="button"
+                size="sm"
+                variant={pressed ? "default" : "outline"}
+                className="min-h-11"
+                aria-pressed={pressed}
+                disabled={reviewing}
+                onClick={() => onReview(pressed ? null : value)}
+              >
+                {label}
+              </Button>
+            )
+          })}
+        </div>
+      </td>
+    </tr>
+  )
+}
+
+export function ChecksTable({
+  rows,
+  total,
+  offset,
+  limit,
+  showCharge,
+  reviewingId,
+  onPage,
+  onReview,
+  onOnlyAccount,
+}: {
+  rows: readonly ContentCheckListRow[]
+  total: number
+  offset: number
+  limit: number
+  showCharge: boolean
+  /** The check whose review is being saved, if any. */
+  reviewingId: string | null
+  onPage(offset: number): void
+  onReview(id: string, review: ContentCheckReviewValue | null): void
+  onOnlyAccount(user: { id: string; label: string }): void
+}) {
+  const columns = ["Time", "Hook", "Decision", "Level", "Checker verdict", "Supplier", "Model", "User", "Job", ...(showCharge ? ["Charge kept"] : []), "Review"]
+  const last = Math.min(offset + limit, total)
+  return (
+    <div className="space-y-2">
+      {rows.length === 0 ? (
+        <p className="rounded-lg border border-border p-6 text-center text-sm text-muted-foreground">No check matches these filters.</p>
+      ) : (
+        <div className="overflow-x-auto rounded-lg border border-border">
+          <table aria-label="Checks" className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-border bg-muted/30">
+                {columns.map((c) => (
+                  <th key={c} scope="col" className="whitespace-nowrap p-2 text-start font-medium text-muted-foreground">{c}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <CheckRow
+                  key={row.id}
+                  row={row}
+                  showCharge={showCharge}
+                  reviewing={reviewingId === row.id}
+                  onReview={(review) => onReview(row.id, review)}
+                  onOnlyAccount={onOnlyAccount}
+                />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {total > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm tabular-nums text-muted-foreground">{`${formatCount(Math.min(offset + 1, last))}–${formatCount(last)} of ${formatCount(total)}`}</p>
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" size="sm" className="min-h-11 min-w-11" disabled={offset === 0} onClick={() => onPage(Math.max(0, offset - limit))}>
+              Prev
+            </Button>
+            <Button type="button" variant="outline" size="sm" className="min-h-11 min-w-11" disabled={offset + limit >= total} onClick={() => onPage(offset + limit)}>
+              Next
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

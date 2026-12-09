@@ -31,6 +31,7 @@ import {
   HeartPulse,
   AlertTriangle,
   ShieldCheck,
+  ScanEye,
   Gift,
   Wallet,
   Server,
@@ -112,6 +113,7 @@ const ADMIN_NAV = [
   // there is no admin `NavKey` and `nav.hide`'s vocabulary is the END-USER
   // nav; the whole /admin block is already edition-gated by hasAdmin().
   { href: "/admin/provider-safety", label: "Provider Safety", icon: ShieldCheck },
+  { href: "/admin/content-check", label: "Content Check", words: { en: "Content Check", he: "בדיקת תוכן" }, isNew: true, icon: ScanEye },
   ...(hasCredits() ? [{ href: "/admin/video-route", label: "Video Route", icon: Route }] : []),
   { href: "/admin/review", label: "Content Review", labelKey: "adminReview.navLabel" as MessageKey, icon: ShieldAlert },
   { href: "/admin/pricing", label: "Pricing", icon: DollarSign },
