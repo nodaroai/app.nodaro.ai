@@ -137,9 +137,14 @@ range of one. Every day is a UTC day.
 
 **Against the same days earlier.** Every number of the first three parts is set against
 the same days 7, 14 and 21 days before, side by side, so each day is set against the
-same weekday. In the table of the whole path each earlier period has a column: its
-count, the change to the days picked in percent ("+12%" is 12% more than then), and how
-the row's percentage moved, in points, where both are a share of the same step. Under a
+same weekday. In the table of the whole path each earlier period has a column, and a
+switch above the table picks what it compares. **Percentages** (the default): the
+row's percentage then and how it moved, in points, with the earlier count and its
+change below. A step can grow in count and still do worse: 20 of 50 now after 10 of 20
+then is twice the count and −10 points (40% after 50%). A row whose two percentages are
+not of the same step, or that has none, gives its count instead. **Counts**: the count
+then, the change to the days picked in percent ("+12%" is 12% more than then), and how
+the row's percentage moved, in points, below. Under a
 bar of the visitors, a cell of a service and a step of the account funnel, one line
 gives the three changes ("7d +12% · 14d −3% · 21d +40%"); pointing at one shows the
 earlier number.
@@ -168,9 +173,13 @@ other:
 
    "Different visitors" and "Signed in to an account they had" stand beside the path: no
    step is a percentage of them. So "Saw the sign-in window" is a percentage of the
-   visitors, and both "Signed in to an account they had" and "Signed up" are a
-   percentage of the people who saw the sign-in window (an estimate, marked "≈", because
-   one is counted in visitor-days and the others in accounts).
+   visitors, and "Signed in to an account they had" is a percentage of the people who
+   saw the sign-in window. "Signed up" is a percentage of the rest of them: the people
+   who saw the sign-in window less the accounts that came back (shown as "of step 3 −
+   step 4"). With 53 who saw the window, 13 accounts that came back and 34 new accounts,
+   that is 34 of 40, or 85%. Both are estimates, marked "≈", because one is counted in
+   visitor-days and the others in accounts. Where the accounts that came back are not
+   counted over every day picked, "Signed up" is a percentage of the whole step 3.
 5. **Signed up**: the new accounts, from the account records.
 6. **Got the free credits**, then **made a first video or image**, then **opened
    pricing**, then **opened checkout**, then **paid**.
