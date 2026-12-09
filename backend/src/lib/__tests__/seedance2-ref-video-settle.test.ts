@@ -165,6 +165,15 @@ describe("measureSeedance2RefVideoBaseCredits", () => {
       expect(settle.actual).not.toHaveBeenCalled()
     })
 
+    it("HappyWan's Auto settles the same way (decided 2026-12-09); a fixed length commits its row", async () => {
+      for (const provider of ["happywan", "happywan-prime"]) {
+        settle.auto.mockClear()
+        await expect(measureSeedance2RefVideoBaseCredits({ ...auto, provider, resolution: "720p" })).resolves.toBe(311)
+        expect(settle.auto).toHaveBeenCalledWith({ provider, resolution: "720p", outputUrl: args.outputUrl }, 9)
+        await expect(measureSeedance2RefVideoBaseCredits({ ...auto, provider, duration: 8 })).resolves.toBeUndefined()
+      }
+    })
+
     it("a fixed duration with nothing wired still commits its reservation", async () => {
       await expect(measureSeedance2RefVideoBaseCredits({ ...auto, duration: 8 })).resolves.toBeUndefined()
       await expect(measureSeedance2RefVideoBaseCredits({ ...auto, duration: undefined })).resolves.toBeUndefined()
@@ -239,6 +248,15 @@ describe("measureSeedance2Settle", () => {
     settle.actual.mockResolvedValue(960)
     await expect(measureSeedance2Settle({ ...args, duration: -1 })).resolves.toEqual({ baseCredits: 960, seconds: { outputSec: 9.5, inputSec: 4.1 } })
     expect(settle.actual).toHaveBeenCalledWith({ ...args, requestedDuration: -1 }, { deliveredSec: 9.5, chargedOutputSec: 6, inputSec: 4.1 })
+  })
+
+  it("HappyWan's seconds are the ones the charge bills (an Auto run's whole seconds past the overhang), never the clip rounded to the nearest second", async () => {
+    // A 6.4 s delivery: rounded it reads 6, billed it is 7.
+    settle.refSeconds.mockResolvedValue({ deliveredSec: 6, chargedOutputSec: 7, inputSec: 4 })
+    settle.actual.mockResolvedValue(960)
+    for (const provider of ["happywan", "happywan-prime"]) {
+      await expect(measureSeedance2Settle({ ...args, provider, duration: -1 }), provider).resolves.toEqual({ baseCredits: 960, seconds: { outputSec: 7, inputSec: 4 } })
+    }
   })
 
   it("auto duration with nothing wired: the length chosen is the output, nothing is input", async () => {

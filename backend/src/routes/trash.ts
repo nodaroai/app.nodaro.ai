@@ -15,6 +15,7 @@ import { sendInternalError } from "../lib/http-errors.js"
 import { decodeTrashCursor, isTrashTool, listTrash } from "../lib/trash-listing.js"
 import { MAX_JOB_LIST_FILTER_VALUES } from "../lib/job-list-filters.js"
 import { NO_PROJECT } from "../lib/generation-sessions-schemas.js"
+import { jobsFailureTextFor } from "../lib/provider-words-readers.js"
 import { sanitizeJobForPublic, type JobRecord } from "./jobs.js"
 
 const typeList = z
@@ -98,12 +99,15 @@ export async function trashRoutes(app: FastifyInstance) {
     })
     if (page.error) return sendInternalError(reply, req, page.error, "Failed to list the Trash")
     const isAdmin = req.userRole === "admin" || req.userRole === "super_admin"
+    // Each job as this reader reads its failure text (a job whose request the content check
+    // answered keeps it for admins): one read for the page (lib/provider-words-readers.ts).
+    const judged = await jobsFailureTextFor(page.data.map((entry) => entry.job), { isAdmin })
     return {
       // The job as GET /v1/jobs/:id answers it, plus — only here — when it was deleted.
-      data: page.data.map((entry) => ({
-        ...entry,
-        job: { ...sanitizeJobForPublic(entry.job, isAdmin), deleted_at: entry.job.deleted_at ?? null },
-      })),
+      data: page.data.map((entry, i) => {
+        const job = judged[i] ?? entry.job
+        return { ...entry, job: { ...sanitizeJobForPublic(job, isAdmin), deleted_at: entry.job.deleted_at ?? null } }
+      }),
       next: page.next,
     }
   })

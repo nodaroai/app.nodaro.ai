@@ -151,6 +151,28 @@ export interface ContentCheckJobRow {
   review: ContentCheckReviewValue | null
 }
 
+/** One text a rewritten request sent: the request field it went in, the text, whether the check changed it, and whether it was cut to fit before it was stored. */
+export interface ContentCheckSentText {
+  role: string
+  text: string
+  replaced: boolean
+  cut: boolean
+}
+
+/** The texts one rewritten request check sent in place of the request's own. */
+export interface ContentCheckSentTexts {
+  checkId: string
+  createdAt: string
+  texts: ContentCheckSentText[]
+}
+
+/** One job's content checks, for the admin job page. */
+export interface ContentCheckJobView {
+  rows: ContentCheckJobRow[]
+  /** The texts each rewritten request sent, oldest first; null when they could not be read. */
+  sentTexts: ContentCheckSentTexts[] | null
+}
+
 export interface ContentCheckReview {
   id: string
   review: ContentCheckReviewValue | null
@@ -275,6 +297,10 @@ export function reviewContentCheck(id: string, review: ContentCheckReviewValue |
   return sendData("POST", `/checks/${encodeURIComponent(id)}/review`, { review })
 }
 
-export async function fetchJobContentChecks(jobId: string): Promise<ContentCheckJobRow[]> {
-  return (await getData<{ rows: ContentCheckJobRow[] }>(`/jobs/${encodeURIComponent(jobId)}`)).rows
+export async function fetchJobContentChecks(jobId: string): Promise<ContentCheckJobView> {
+  const data = await getData<{ rows?: ContentCheckJobRow[]; sentTexts?: ContentCheckSentTexts[] | null }>(`/jobs/${encodeURIComponent(jobId)}`)
+  return {
+    rows: Array.isArray(data.rows) ? data.rows : [],
+    sentTexts: data.sentTexts === null ? null : Array.isArray(data.sentTexts) ? data.sentTexts : [],
+  }
 }

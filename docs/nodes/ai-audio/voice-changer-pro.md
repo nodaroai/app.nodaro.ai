@@ -84,9 +84,9 @@ The reverb presets use `wetDryMix`; the `echo` and `custom` presets use `delayMs
 Each **recast** (non-null) entry in your Ordered Voices list is priced by the
 audio it converts. A speech-to-speech voice is billed **by the length of its
 stem** — the stem runs from the start of the clip to that speaker's last
-line — at the `voice-changer-pro` rate (44 credits<!-- credits-rate: voice-changer-pro --> per minute, prorated
+line — at the `voice-changer-pro` rate (66 credits<!-- credits-rate: voice-changer-pro --> per minute, prorated
 per second). Every speech-to-speech voice has a floor of six billable seconds,
-and the run as a whole a floor of 5 credits<!-- credits: voice-changer-pro@0.1 -->. The recast voices are
+and the run as a whole a floor of 7 credits<!-- credits: voice-changer-pro@0.1 -->. The recast voices are
 summed and the run is charged once, rounded up to a whole credit.
 
 A Re-speak (`engine: "v3"` or `"v4"`) voice is billed by the **characters of
@@ -102,31 +102,51 @@ units per voice** (both rows are 4.4<!-- credits-rate: elevenlabs-v3:per-100-cha
 so a Re-speak voice adds at least 35.2<!-- credits-rate: elevenlabs-v3:per-100-chars@8 --> credits):
 
 ```
-sts voice      ≈ 44 × max(6, stemSeconds) / 60
+sts voice      ≈ 66 × max(6, stemSeconds) / 60
 re-speak voice = max(8, ceil(chars / 100)) × 4.4
-total          = ceil(sum of every recast voice), at least 5
+total          = ceil(sum of every recast voice), at least 7
 ```
 
 | Recast voices | Credits |
 |---------------|---------|
-| 1 speech-to-speech voice, last line ends at 26.76 s | 20<!-- credits: voice-changer-pro@0.45 --> |
-| 1 speech-to-speech voice, 60 s stem | 44<!-- credits: voice-changer-pro --> |
-| 1 speech-to-speech voice, 61 s stem | 46<!-- credits: voice-changer-pro@1.025 --> |
-| 1 speech-to-speech voice, 3 s stem | 5<!-- credits: voice-changer-pro@0.1 --> (floor) |
+| 1 speech-to-speech voice, last line ends at 26.76 s | 30<!-- credits: voice-changer-pro@0.45 --> |
+| 1 speech-to-speech voice, 60 s stem | 66<!-- credits: voice-changer-pro --> |
+| 1 speech-to-speech voice, 63 s stem | 70<!-- credits: voice-changer-pro@1.05 --> |
+| 1 speech-to-speech voice, 3 s stem | 7<!-- credits: voice-changer-pro@0.1 --> (floor) |
 | 1 Re-speak voice of 340 characters (either engine) | 36<!-- credits: elevenlabs-v3:per-100-chars@8 --> (the minimum) |
 | 1 Re-speak voice of 1,000 characters | 44<!-- credits: elevenlabs-v3:per-100-chars@10 --> |
 | 1 Re-speak voice of 1,001 characters | 49<!-- credits: elevenlabs-v3:per-100-chars@11 --> |
 | 1 Re-speak voice of 5,000 characters | 220<!-- credits: elevenlabs-v3:per-100-chars@50 --> |
-| 2 speech-to-speech voices at 60 s + 1 Re-speak voice of 1,500 characters | 154<!-- credits: (voice-changer-pro@2 + elevenlabs-v3:per-100-chars@15) --> |
+| 2 speech-to-speech voices at 60 s + 1 Re-speak voice of 1,500 characters | 198<!-- credits: (voice-changer-pro@2 + elevenlabs-v3:per-100-chars@15) --> |
 
 Unmapped speakers (those beyond the length of your Ordered Voices list) and
 keep-slots (`null` entries) are passed through without charge — credits count
 only the **recast** entries. The per-minute rate is the credit identifier
 `voice-changer-pro`; the Re-speak rates are the Text to Speech node's
 per-100-characters rows for v3 and v4 (and, until length pricing reaches
-your instance, the flat `voice-changer-pro-respeak` row); the `analyze`
-step (`voice-changer-pro-analyze`, 11 credits<!-- credits: voice-changer-pro-analyze -->) and the `export` step
-(`voice-changer-pro-export`, 2 credits<!-- credits: voice-changer-pro-export -->) are flat.
+your instance, the flat `voice-changer-pro-respeak` row); the `export` step
+(`voice-changer-pro-export`, 2 credits<!-- credits: voice-changer-pro-export -->) is flat.
+
+The `analyze` step is priced **by the length of the clip**, at the
+`voice-changer-pro-analyze` rate (13.2 credits<!-- credits-rate: voice-changer-pro-analyze --> per minute, prorated per
+second and rounded up to a whole credit), with a minimum of fifty billable
+seconds:
+
+```
+analyze ≈ 13.2 × max(50, clipSeconds) / 60
+```
+
+| Clip | Credits |
+|------|---------|
+| 30 s (under the minimum) | 11<!-- credits: voice-changer-pro-analyze@0.8333 --> |
+| 1 minute | 14<!-- credits: voice-changer-pro-analyze@1 --> |
+| 5 minutes | 66<!-- credits: voice-changer-pro-analyze@5 --> |
+| 10 minutes | 132<!-- credits: voice-changer-pro-analyze@10 --> |
+
+The request reads the clip's length before it reserves credits, so the
+reservation is the price. When the length cannot be read up front, the step
+reserves the price of a 15-minute clip (198 credits<!-- credits: voice-changer-pro-analyze@15 -->), charges the length it
+measures, and returns the rest.
 
 > **Quoting a whole convert:** the credits above are per voice in base
 > units; the run adds them up and applies your account's pricing once, so

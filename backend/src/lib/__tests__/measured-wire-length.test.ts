@@ -23,6 +23,7 @@ import {
   GENERATE_VIDEO_PRO_DEFAULT_MAX_DURATION_SEC,
   LENGTH_DECIDING_MAPPABLE_FIELDS,
   PASS_THROUGH_VIDEO_TYPES,
+  longestCatalogVideoSec,
   longestModelClipSec,
   videoProviderRenderedSec,
   EXACT_QUOTE_PLANNED_CLIP_SLACK_SEC,
@@ -256,7 +257,8 @@ describe("the slack: once on each clip a node makes in the run, carried on by th
 
   it("a ceiling that reads no setting is a planned clip too (3D Render Pro, UGC Clip)", () => {
     expect(read("p", [{ id: "p", type: "pro-3d-render", data: {} }], [], TENTH)).toBeCloseTo(60 + TENTH, 9)
-    expect(read("k", [{ id: "k", type: "ugc-clip", data: {} }], [], VO)).toBeCloseTo(30 + VO, 9)
+    // UGC Clip's ceiling is the catalog's longest clip (a model with a longer one raises it).
+    expect(read("k", [{ id: "k", type: "ugc-clip", data: {} }], [], VO)).toBeCloseTo(longestCatalogVideoSec() + VO, 9)
   })
 
   it("once per clip made, never again at a step that only carries its input (Lip Sync → Motion Transfer adds two; → Resize → Fade adds one)", () => {

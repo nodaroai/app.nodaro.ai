@@ -188,6 +188,29 @@ describe("OAuth consent screen — the resource the client asks for reaches the 
 })
 
 /**
+ * What the person agrees to is the line the page shows. `editor:read` lets an
+ * app read the editor, show itself there and point at what it reads, all
+ * without changing the project; changing it is `editor:write`'s line alone.
+ */
+describe("OAuth consent screen — the editor permissions", () => {
+  it("the editor:read line says it can read, show itself in the editor and point at what it reads", async () => {
+    window.history.replaceState({}, "", AUTHORIZE_PATH.replace("scope=jobs%3Aread", "scope=editor%3Aread"))
+    render(<OAuthAuthorizePage />)
+    const line = await screen.findByText(/^Read your video editor projects and timeline/)
+    expect(line).toHaveTextContent(/show itself in your editor/)
+    expect(line).toHaveTextContent(/point at what it reads/)
+    expect(line).not.toHaveTextContent(/\bedit\b/i)
+  })
+
+  it("the editor:write line still says it edits and starts paid edits the person confirms", async () => {
+    window.history.replaceState({}, "", AUTHORIZE_PATH.replace("scope=jobs%3Aread", "scope=editor%3Aread%20editor%3Awrite"))
+    render(<OAuthAuthorizePage />)
+    expect(await screen.findByText("Edit your video editor projects and start paid edits you confirm")).toBeInTheDocument()
+    expect(screen.getByText(/^Read your video editor projects and timeline/)).toBeInTheDocument()
+  })
+})
+
+/**
  * The consent page is never answered inside another page's frame: a page that
  * framed it could cover it and steer a click on Allow. The proxy's
  * frame-ancestors 'none' guards only a load of this page; a framed page of ours

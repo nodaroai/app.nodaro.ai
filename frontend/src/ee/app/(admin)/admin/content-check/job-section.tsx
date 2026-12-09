@@ -4,9 +4,17 @@
  * answer, the checker's signals as small "key: value" chips, how many items
  * it read, when, and how long it took). Nothing while they load, when the
  * read fails, or when the job has none: most jobs were never checked.
+ *
+ * Under them, "Text prepared to send": the texts a request was prepared with
+ * after the check adjusted its text (`enforce`, decision Rewritten), each with
+ * the request field it goes in and whether the check changed it. Every send of
+ * that request carries them, a fallback to another provider included; a send
+ * that never happened (the job failed first) leaves them as they were
+ * prepared. Admins only; the job keeps the text its owner wrote (the page's
+ * Input).
  */
 import { useJobContentChecks } from "@/ee/hooks/queries/use-content-check"
-import type { ContentCheckJobRow } from "@/ee/lib/content-check-api"
+import type { ContentCheckJobRow, ContentCheckSentTexts } from "@/ee/lib/content-check-api"
 import { DECISION_LABELS, HOOK_LABELS, SUPPLIER_LABELS, checkErrorNote, decisionTone, formatCount, formatMs, formatWhen } from "./format"
 
 const CELL = "whitespace-nowrap p-2 align-top"
@@ -24,9 +32,50 @@ function Signals({ signals }: { signals: ContentCheckJobRow["signals"] }) {
   )
 }
 
+/** The texts each rewritten request was prepared with; a note where a rewritten request's texts were not kept or could not be read. */
+function SentTexts({ rows, sentTexts }: { rows: readonly ContentCheckJobRow[]; sentTexts: readonly ContentCheckSentTexts[] | null }) {
+  const rewritten = rows.filter((row) => row.hook === "request" && row.decision === "rewritten")
+  const kept = sentTexts ?? []
+  if (rewritten.length === 0 && kept.length === 0) return null
+  const notKept = sentTexts === null ? 0 : rewritten.filter((row) => !kept.some((s) => s.checkId === row.id)).length
+  return (
+    <section aria-label="Text prepared to send" className="flex flex-col gap-2">
+      <h3 className="text-sm font-semibold">Text prepared to send</h3>
+      <p className="text-xs text-muted-foreground">
+        Admins only. The request was prepared with these texts, and any send of it carries them, a fallback to another provider included. The job keeps the text its owner wrote (Input).
+      </p>
+      {sentTexts === null && <p role="status" className="text-sm text-muted-foreground">The text prepared to send could not be read.</p>}
+      {kept.map((entry) => (
+        <div key={entry.checkId} className="flex flex-col gap-2 rounded-lg border p-3">
+          <p className="text-xs tabular-nums text-muted-foreground">{formatWhen(entry.createdAt)}</p>
+          {entry.texts.map((t, i) => (
+            <figure key={`${entry.checkId}-${i}`} className="flex flex-col gap-1">
+              <figcaption className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-mono">{t.role === "" ? NONE : t.role}</span>
+                {t.replaced ? (
+                  <span className={`inline-flex items-center rounded-md border px-2 py-0.5 font-medium ${decisionTone("rewritten")}`}>Adjusted by the check</span>
+                ) : (
+                  <span className="text-muted-foreground">Unchanged</span>
+                )}
+                {t.cut && <span className="text-muted-foreground">Cut to fit before it was kept</span>}
+              </figcaption>
+              <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded bg-muted/30 p-2 font-mono text-xs">{t.text}</pre>
+            </figure>
+          ))}
+        </div>
+      ))}
+      {notKept > 0 && (
+        <p className="text-sm text-muted-foreground">
+          {notKept === 1 ? "A request was prepared with its text adjusted, and its text was not kept." : `${formatCount(notKept)} requests were prepared with their text adjusted, and their texts were not kept.`}
+        </p>
+      )}
+    </section>
+  )
+}
+
 export function ContentCheckJobSection({ jobId }: { jobId: string }) {
   const checks = useJobContentChecks(jobId)
-  const rows = checks.data ?? []
+  const rows = checks.data?.rows ?? []
   if (rows.length === 0) return null
   return (
     <section className="flex flex-col gap-2" aria-label="Content check">
@@ -63,6 +112,7 @@ export function ContentCheckJobSection({ jobId }: { jobId: string }) {
           </tbody>
         </table>
       </div>
+      <SentTexts rows={rows} sentTexts={checks.data ? checks.data.sentTexts : []} />
     </section>
   )
 }

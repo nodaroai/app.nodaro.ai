@@ -28,7 +28,17 @@ vi.mock("../../lib/supabase.js", async () => {
   }
 })
 
+// The content check's mark and its record (lib/content-check-mark.ts, lib/content-check-audit.ts):
+// unset, and no job answered, unless a test says so; the read point itself runs for real.
+const check = vi.hoisted(() => ({ marked: false, unreadable: false, unknown: false, hang: false, answered: new Set<string>(), reads: [] as string[][] }))
+vi.mock("../../lib/content-check-mark.js", () => ({ replacementsMark: async () => (check.unreadable ? "unreadable" : check.marked ? "set" : "unset") }))
+vi.mock("../../lib/content-check-audit.js", async (orig) => ({
+  ...(await orig<typeof import("../../lib/content-check-audit.js")>()),
+  jobsWithRequestTextReplaced: async (ids: readonly string[]) => (check.reads.push([...ids]), check.hang ? new Promise<null>(() => {}) : check.unknown ? null : new Set(ids.filter((id) => check.answered.has(id)))),
+}))
+
 import { trashRoutes } from "../trash.js"
+import { ANSWERED_REQUEST_FAILURE_MESSAGE } from "../../lib/provider-words.js"
 import { decodeTrashCursor, encodeTrashCursor } from "../../lib/trash-listing.js"
 
 const OWNER = "00000000-0000-4000-8000-000000000001"
@@ -41,6 +51,12 @@ const JOB_B = "00000000-0000-4000-8000-0000000000b1"
 let app: FastifyInstance
 
 beforeEach(async () => {
+  check.marked = false
+  check.unreadable = false
+  check.unknown = false
+  check.hang = false
+  check.answered.clear()
+  check.reads.length = 0
   db.log.length = 0
   db.rpc.mockReset()
   db.rpc.mockResolvedValue({ data: [], error: null })
@@ -49,6 +65,8 @@ beforeEach(async () => {
   app.addHook("preHandler", async (req) => {
     const user = req.headers["x-user-id"]
     if (typeof user === "string") req.userId = user
+    const role = req.headers["x-user-role"]
+    if (typeof role === "string") req.userRole = role as typeof req.userRole
     const ws = req.headers["x-workspace-id"]
     if (typeof ws === "string") req.workspaceId = ws
     const scopes = req.headers["x-app-scopes"]
@@ -63,6 +81,48 @@ afterEach(async () => {
 })
 
 const as = { "x-user-id": OWNER }
+
+describe("GET /v1/trash — a failed job whose request the content check answered with other texts", () => {
+  const SENTENCE = "The provider refused the prompt 'a red fox at dawn'"
+  async function listed(role?: string): Promise<Record<string, string | null>> {
+    db.rpc.mockResolvedValue({
+      data: [
+        { kind: "deleted", at: "2026-10-25T10:00:00+00:00", job_id: JOB_A, session_id: null, sort_key: `d:${JOB_A}` },
+        { kind: "deleted", at: "2026-10-24T10:00:00+00:00", job_id: JOB_B, session_id: null, sort_key: `d:${JOB_B}` },
+      ],
+      error: null,
+    })
+    db.respond = (q) => (q.table === "jobs"
+      ? {
+        data: [JOB_A, JOB_B].map((id) => ({ id, status: "failed", error_message: SENTENCE, user_id: OWNER, deleted_at: "2026-10-25T10:00:00+00:00", input_data: { type: "generate-image" } })),
+        error: null,
+      }
+      : { data: [], error: null })
+    const res = await app.inject({ method: "GET", url: "/v1/trash", headers: { ...as, ...(role ? { "x-user-role": role } : {}) } })
+    expect(res.statusCode).toBe(200)
+    return Object.fromEntries((res.json().data as Array<{ job: { id: string; error_message: string | null } }>).map((e) => [e.job.id, e.job.error_message]))
+  }
+
+  it("its owner reads the neutral sentence for that job and the other's own, in one read of the record for the page", async () => {
+    check.marked = true
+    check.answered.add(JOB_A)
+    expect(await listed()).toEqual({ [JOB_A]: ANSWERED_REQUEST_FAILURE_MESSAGE, [JOB_B]: SENTENCE })
+    expect(check.reads).toEqual([[JOB_A, JOB_B]])
+  })
+
+  it("an admin reads each job's own sentence, and the record is not asked", async () => {
+    check.marked = true
+    check.answered.add(JOB_A)
+    expect(await listed("admin")).toEqual({ [JOB_A]: SENTENCE, [JOB_B]: SENTENCE })
+    expect(check.reads).toEqual([])
+  })
+
+  it("the database's mark unset: each job's own sentence, and nothing asks the record", async () => {
+    check.answered.add(JOB_A)
+    expect(await listed()).toEqual({ [JOB_A]: SENTENCE, [JOB_B]: SENTENCE })
+    expect(check.reads).toEqual([])
+  })
+})
 
 describe("GET /v1/trash", () => {
   it("maps the scope onto one list_trash call for the caller and their workspace", async () => {

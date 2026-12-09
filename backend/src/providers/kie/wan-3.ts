@@ -1,5 +1,15 @@
 /**
- * Wan 3.0 request bodies (`wan-3`, `wan-3-prime`) — pure, no I/O.
+ * Wan 3.0 request bodies (`wan-3`, `wan-3-prime`) — pure, no I/O. HappyWan
+ * (`happywan`, `happywan-prime`), a different model, speaks the same request
+ * (`speaksWan3Request`) with three differences, each keyed on the model's own
+ * capability, never on its name:
+ *   - an automatic length (`duration: -1`, the model picks it) is sent as
+ *     asked where the catalog offers one (`supportsAutoVideoDuration`);
+ *   - a lone last frame is sent as `last_frame_url` where the model takes one
+ *     (`videoProviderTakesLoneEndFrame`), not folded into a reference image;
+ *   - a run with references declares `reference_task_type: "reference"`
+ *     (`REFERENCE_TASK_TYPE_PROVIDERS`), so the model never reads it as an
+ *     edit or an extension, which are not offered.
  *
  * One KIE id per model serves every mode, so the mode is expressed purely by
  * which input keys the body carries. The generic createTask builder cannot
@@ -18,13 +28,24 @@
  * alternate route is asked about and what it is sent come from this one
  * builder.
  */
-import { applyVideoAudioToggle, normalizeWan3Resolution, SEEDANCE_2_REF_LIMITS, VIDEO_REF_LIMITS_BY_PROVIDER } from "@nodaro/shared/models"
+import { applyVideoAudioToggle, isHappyWanProvider, normalizeWan3Resolution, SEEDANCE_2_REF_LIMITS, supportsAutoVideoDuration, VIDEO_REF_LIMITS_BY_PROVIDER, videoProviderTakesLoneEndFrame } from "@nodaro/shared/models"
 import { getModel } from "@nodaro/shared/model-catalog"
 import { resolveSeedance2Inputs } from "@nodaro/prompts/assembly"
 import { snapAspectRatioToken } from "../video/aspect-ratio.js"
 
 /** The length a Wan 3 run renders when it asks none (or 0, or the -1 "model chooses" sentinel). */
 export const WAN_3_DEFAULT_DURATION_SEC = 5
+
+/** The `duration` that asks the model to pick the length (HappyWan only, `supportsAutoVideoDuration`). */
+export const WAN_3_AUTO_DURATION = -1
+
+/**
+ * The models whose run with references declares `reference_task_type:
+ * "reference"`. HappyWan's own default (`auto`) lets the model read a run as an
+ * edit or an extension of a reference video, which are not offered (decided
+ * 2026-12-09); Wan 3.0 has no such field.
+ */
+const REFERENCE_TASK_TYPE_PROVIDERS: (modelKey: string) => boolean = isHappyWanProvider
 
 /**
  * Resolve the aspect_ratio Wan 3 will accept.
@@ -51,7 +72,7 @@ export interface Wan3RequestArgs {
   /** OUR Nodaro key (`wan-3` / `wan-3-prime`). */
   modelKey: string
   prompt: string
-  /** Already snapped to the model's durations. */
+  /** Already snapped to the model's durations, or {@link WAN_3_AUTO_DURATION} on a model that takes an automatic length. */
   durationSec: number
   /** Any spelling; an unknown or absent value pins the 720P default tier. */
   resolution?: string
@@ -84,8 +105,12 @@ export function buildWan3Request(args: Wan3RequestArgs): Wan3Request {
     // identifier billed (billing collapses through the SAME shared default).
     resolution: normalizeWan3Resolution(args.resolution),
     aspect_ratio: resolveWan3Aspect(args.modelKey, args.aspectRatio),
-    // INTEGER on purpose — see the module docstring.
-    duration: args.durationSec,
+    // INTEGER on purpose — see the module docstring. -1 (the model picks the
+    // length) only on a model that offers it; anything else non-positive takes
+    // the default length.
+    duration: args.durationSec > 0 || (args.durationSec === WAN_3_AUTO_DURATION && supportsAutoVideoDuration(args.modelKey))
+      ? args.durationSec
+      : WAN_3_DEFAULT_DURATION_SEC,
     // KIE's own default is `true`; sent explicitly so the audit log and
     // deriveKieEgressDimensions see the value that actually rendered.
     audio: true,
@@ -103,6 +128,19 @@ export function buildWan3Request(args: Wan3RequestArgs): Wan3Request {
   const limits = {
     ...SEEDANCE_2_REF_LIMITS,
     ...(VIDEO_REF_LIMITS_BY_PROVIDER[args.modelKey] ?? {}),
+  }
+  // A lone last frame (no first frame, no reference) goes as `last_frame_url`
+  // on a model that takes one; the resolver below would fold it into a
+  // reference image (Wan 3.0 has no last-frame-only mode).
+  const loneLastFrame = videoProviderTakesLoneEndFrame(args.modelKey)
+    && !args.firstFrameUrl?.trim() && !!args.lastFrameUrl?.trim()
+    && !(args.referenceImageUrls ?? []).some((u) => u?.trim())
+    && !(args.referenceVideoUrls ?? []).some((u) => u?.trim())
+    && !(args.referenceAudioUrls ?? []).some((u) => u?.trim())
+  if (loneLastFrame) {
+    input.last_frame_url = args.lastFrameUrl!.trim()
+    if (!args.omitSeed && args.seed !== undefined && args.seed >= 0) input.seed = args.seed
+    return { input, droppedRefImages: 0, imageCap: limits.images }
   }
   const resolved = resolveSeedance2Inputs({
     prompt: args.prompt,
@@ -123,6 +161,10 @@ export function buildWan3Request(args: Wan3RequestArgs): Wan3Request {
     const base = typeof input.prompt === "string" ? input.prompt : ""
     input.prompt = base ? `${base}\n\n${resolved.promptSuffix}` : resolved.promptSuffix
   }
+  if (resolved.mode === "reference" && REFERENCE_TASK_TYPE_PROVIDERS(args.modelKey)
+    && (resolved.referenceImageUrls.length > 0 || resolved.referenceVideoUrls.length > 0 || resolved.referenceAudioUrls.length > 0)) {
+    input.reference_task_type = "reference"
+  }
 
   // Omit the -1 "random" sentinel (and any negative); only forward real seeds.
   if (!args.omitSeed && args.seed !== undefined && args.seed >= 0) {
@@ -130,6 +172,8 @@ export function buildWan3Request(args: Wan3RequestArgs): Wan3Request {
   }
 
   // `reference_file_urls`, `reference_link_urls` and `nsfw_checker` are
-  // deliberately never emitted (declared out of scope for this launch).
+  // deliberately never emitted (declared out of scope for this launch); nor
+  // HappyWan's `output_format`, `return_last_frame` or an edit / extend
+  // `reference_task_type` (not offered).
   return { input, droppedRefImages: resolved.droppedRefImages, imageCap: limits.images }
 }

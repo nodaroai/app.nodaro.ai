@@ -99,6 +99,44 @@ export function jobRowProviderWordsTo<T extends object>(row: T, reader: Provider
 }
 
 /**
+ * The failure sentence a reader who is not an admin reads for a job whose
+ * request went to a supplier with texts the content check answered
+ * (lib/content-check-replaced.ts): the supplier's own failure text, in either
+ * column, may quote them.
+ */
+export const ANSWERED_REQUEST_FAILURE_MESSAGE = "The provider could not complete this request."
+
+/** A failed job's sentence, or one on a row read without its status: a cancelled or stopped job's is the platform's own. */
+function failureSentenceOf(rec: Record<string, unknown>): boolean {
+  return rec.error_message != null && (!("status" in rec) || rec.status === "failed")
+}
+
+/**
+ * Whether this job row carries failure text that would reach a reader who is
+ * not an admin — a failed job's sentence, or its words where the deployment
+ * lets such a reader read them: so whether a fact that withholds it from such
+ * a reader (`provider-words-readers.ts`) is worth looking up. False for an
+ * admin.
+ */
+export function jobRowFailureTextReachesNonAdmin(row: object, isAdmin: boolean): boolean {
+  if (isAdmin) return false
+  const rec = row as Record<string, unknown>
+  return failureSentenceOf(rec) || (rec.error_detail != null && providerWordsShown(false))
+}
+
+/** The row as a reader who is not an admin reads it when its failure text is withheld: no words, and {@link ANSWERED_REQUEST_FAILURE_MESSAGE} for a failed job's sentence. */
+export function jobRowFailureTextWithheld<T extends object>(row: T): T {
+  const rec = row as unknown as Record<string, unknown>
+  const sentence = failureSentenceOf(rec)
+  if (rec.error_detail == null && !sentence) return row
+  return {
+    ...rec,
+    ...(rec.error_detail != null ? { error_detail: null } : {}),
+    ...(sentence ? { error_message: ANSWERED_REQUEST_FAILURE_MESSAGE } : {}),
+  } as unknown as T
+}
+
+/**
  * Whether serving this job row depends on its reader's relation to the RUN it
  * belongs to: true only when the row carries words, belongs to a run (its
  * `workflow_execution_id`), the reader is not an admin, and the deployment

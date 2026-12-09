@@ -10,6 +10,7 @@ import {
   validateModelInput,
   MODEL_CATALOG,
   SEEDANCE_2_PROVIDERS,
+  HAPPYWAN_PROVIDERS,
 } from "../index.js"
 
 /**
@@ -26,9 +27,11 @@ describe("auto video duration", () => {
     for (const v of [undefined, null, 0, 1, 8, "8", "auto", NaN]) expect(isAutoVideoDuration(v), String(v)).toBe(false)
   })
 
-  it("is a catalog capability of exactly the Seedance 2 family", () => {
+  it("is a catalog capability of exactly the Seedance 2 family and HappyWan", () => {
     const declared = Object.keys(MODEL_CATALOG).filter((id) => MODEL_CATALOG[id]!.autoDuration === true).sort()
-    expect(declared).toEqual([...SEEDANCE_2_PROVIDERS].sort())
+    // HappyWan's `duration: -1` (decided 2026-12-09); Wan 3.0's is not offered.
+    expect(declared).toEqual([...SEEDANCE_2_PROVIDERS, ...HAPPYWAN_PROVIDERS].sort())
+    expect(supportsAutoVideoDuration("wan-3")).toBe(false)
     for (const id of declared) expect(supportsAutoVideoDuration(id)).toBe(true)
     expect(supportsAutoVideoDuration("kling-3.0")).toBe(false)
     expect(supportsAutoVideoDuration(undefined)).toBe(false)
@@ -43,6 +46,11 @@ describe("auto video duration", () => {
     }
     expect(pricedOutputDurationSec("seedance-2-5", -1)).toBe(30)
     expect(pricedOutputDurationSec("seedance-2", -1)).toBe(15)
+    // HappyWan holds an Auto run at its longest clip, 45 s.
+    for (const id of HAPPYWAN_PROVIDERS) {
+      expect(pricedOutputDurationSec(id, -1), id).toBe(45)
+      expect(buildVideoCreditModelIdentifier(id, -1, undefined, undefined, undefined, "720p"), id).toBe(`${id}:45s:720p`)
+    }
   })
 
   it("never prices the cheapest tier for Auto (the under-reserve this guards)", () => {

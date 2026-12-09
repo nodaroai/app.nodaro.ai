@@ -91,6 +91,7 @@ import {
   generateAndUploadThumbnail,
 } from "../../workers/shared.js"
 import { supabase } from "../supabase.js"
+import { jobsFailureTextFor } from "../provider-words-readers.js"
 import { isRelayOwnedObject } from "../asset-delete.js"
 import { markJobFailed } from "../job-failure.js"
 import { IN_FLIGHT_JOB_STATUSES } from "../job-status.js"
@@ -832,13 +833,15 @@ async function findJobByIdempotencyKey(
     throw new Error(`Failed to read idempotent job: ${error.message}`)
   }
   if (!data) return null
+  // Its failure text as the plugin's reader, never an admin one, reads it (lib/provider-words-readers.ts).
+  const judged = (await jobsFailureTextFor([data as Record<string, unknown>], PLUGIN_READER))[0] ?? data
   return {
     id: data.id as string,
     ...(data.privateUgcAdmission != null ? { privateUgcAdmission: data.privateUgcAdmission } : {}),
     status: data.status as string,
     input_data: (data.input_data as Record<string, unknown> | null) ?? null,
     output_data: (data.output_data as Record<string, unknown> | null) ?? null,
-    error_message: (data.error_message as string | null) ?? null,
+    error_message: (judged.error_message as string | null) ?? null,
   }
 }
 
@@ -1128,7 +1131,24 @@ function toPluginJobRow(data: unknown): PluginJobRow {
 async function readJob(jobId: string): Promise<PluginJobRow | null> {
   const { data } = await supabase.from("jobs").select(JOB_ROW_COLUMNS).eq("id", jobId).maybeSingle()
   if (!data) return null
-  return toPluginJobRow(data)
+  return toPluginJobRow(await pluginReadOf(data))
+}
+
+/**
+ * Who a plugin's job reads are read for: a reader who is not an admin (a
+ * plugin shows its owner what it reads). These reads hand rows to a caller,
+ * so a record that cannot be read withholds, as on any read.
+ */
+const PLUGIN_READER = Object.freeze({ isAdmin: false })
+
+/**
+ * A job row as a plugin reads it: a failed job's failure text as a reader who
+ * is not an admin reads it: a job whose request the content check answered
+ * keeps it for admins (lib/provider-words-readers.ts).
+ */
+async function pluginReadOf(data: unknown): Promise<unknown> {
+  const [judged] = await jobsFailureTextFor([data as Record<string, unknown>], PLUGIN_READER)
+  return judged ?? data
 }
 
 /**
@@ -1258,7 +1278,7 @@ async function readJobStrict(jobId: string): Promise<PluginJobRow | null> {
     throw new JobReadError()
   }
   if (!data) return null
-  return toPluginJobRow(data)
+  return toPluginJobRow(await pluginReadOf(data))
 }
 
 /**
@@ -1514,7 +1534,8 @@ async function readJobsOwnedBy(
     .is(TRASHED_JOB_COLUMN, null)
   if (error) throw new Error(`Failed to read jobs: ${error.message}`)
 
-  return ((data ?? []) as unknown as Array<Record<string, unknown>>).map((raw) => ({
+  // Their failure text as a reader who is not an admin reads it: one read for them all (pluginReadOf).
+  return (await jobsFailureTextFor((data ?? []) as unknown as Array<Record<string, unknown>>, PLUGIN_READER)).map((raw) => ({
     id: raw.id as string,
     status: (raw.status as string) ?? "pending",
     // `output_data` can carry server-only fields (a remux base, `__` resume
@@ -2452,6 +2473,15 @@ export function buildToolkit(opts: BuildToolkitOptions = {}): PluginToolkit {
           throw new Error("computeVoiceChangerProTranslatePricing requires a Cloud-edition build")
         }
         const { computeVoiceChangerProTranslatePricing: computePricing } = await import(
+          "../../ee/billing/voice-changer-pro-credits.js"
+        )
+        return computePricing(args)
+      },
+      computeVoiceChangerProAnalyzePricing: async (args) => {
+        if (!hasCredits()) {
+          throw new Error("computeVoiceChangerProAnalyzePricing requires a Cloud-edition build")
+        }
+        const { computeVoiceChangerProAnalyzePricing: computePricing } = await import(
           "../../ee/billing/voice-changer-pro-credits.js"
         )
         return computePricing(args)

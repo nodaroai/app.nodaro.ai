@@ -3450,7 +3450,7 @@ export const en = {
   "oauth.scope.pipelinesExecute": "Run pipelines on your behalf (this can spend your credits)",
   "oauth.scope.pipelinesApprove": "Approve pipeline stages on your behalf",
   "oauth.scope.presetsRead": "Read your saved presets",
-  "oauth.scope.editorRead": "Read your video editor projects and timeline",
+  "oauth.scope.editorRead": "Read your video editor projects and timeline, show itself in your editor and point at what it reads",
   "oauth.scope.editorWrite": "Edit your video editor projects and start paid edits you confirm",
 
   // ── Pricing ──
@@ -5850,6 +5850,9 @@ export const en = {
   "vidcfg.wan3Note": "Priced by length and resolution; the Run button shows the price of the length you pick. Ambient audio is generated with the clip. “Adaptive” matches the wired input; pure text-to-video renders 16:9 unless a concrete ratio is picked.",
   "vidcfg.wan3VideoRefLimits": "Wan 3.0 requires each source clip to be 1–15s, all connected clips to total ≤ 15s, and input duration + output duration to stay ≤ 30s. These are checked by the provider when the job runs, not before it is submitted.",
   "vidcfg.wan3AudioRefLimits": "Each audio reference must be 1–15s (checked before the job is submitted), and all connected audio together must total ≤ 15s.",
+  "vidcfg.happywanNote": "Priced by length and resolution; the Run button shows the price of the length you pick. “Auto” lets the model choose the length: it is held at 45 s and charged for the length delivered. Ambient audio is generated with the clip. “Adaptive” matches the wired input.",
+  "vidcfg.happywanVideoRefLimits": "Each source clip must be 2–45 s, all connected clips must total ≤ 45 s, and input duration + output duration must stay ≤ 90 s. Their seconds are charged with the clip.",
+  "vidcfg.happywanAudioRefLimits": "Each audio reference must be 2–45 s (checked before the job is submitted), and all connected audio together must total ≤ 45 s.",
   "vidcfg.viduQ4Note": "Priced by length and resolution; the Run button shows the price of the length you pick. A start frame alone animates that frame; connecting reference images or audio switches to reference mode, which needs a prompt. Aspect ratio applies to reference runs only — a start-frame run keeps the frame's shape. Sound is generated with the clip.",
   "vidcfg.viduQ4AudioRefLimits": "Vidu Q4 takes MP3 audio only, 3–12s per clip. Other formats or lengths are refused before the job is submitted — convert the clip to MP3 first.",
   "vidcfg.modeKeyframes": "Keyframes — start frame, in-between frames, end frame",

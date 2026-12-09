@@ -519,8 +519,8 @@ describe("reference-video duration pre-check — minimax-h3", () => {
   })
 
   it("probes and prices the PROVIDER's 3 clips, not the routes' flat 10-URL ceiling", async () => {
-    // (A): the routes' Zod cap is SEEDANCE_2_5_REF_LIMITS.videos = 10 for every
-    // provider, but h3 takes 3 (VIDEO_REF_LIMITS_BY_PROVIDER["minimax-h3"]) and
+    // (A): the routes' Zod cap on reference videos is videoRefWireCaps(provider).videos
+    // = 10 for every provider (the legacy floor), but h3 takes 3 (VIDEO_REF_LIMITS_BY_PROVIDER["minimax-h3"]) and
     // resolveSeedance2Inputs truncates to 3 before dispatch. Probing/pricing
     // the same 3 is what keeps CHECK == DEBIT == what actually ships.
     const app = await buildApp("generate-video")

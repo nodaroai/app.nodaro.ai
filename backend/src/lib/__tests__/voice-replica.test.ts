@@ -120,8 +120,42 @@ describe("what the job row keeps, and what a payload carries", () => {
     expect(payloadReplicas({ text: "hi" })).toEqual([])
   })
 
-  it("a refusal KIE answers is worded by the platform, never quoted", () => {
-    expect(replicaRefusalMessage("task failed: [422] Invalid consent audio.")).toMatch(/^The consent recording was not accepted/)
-    expect(replicaRefusalMessage("task failed: [422] something else")).toMatch(/^The voice recordings were not accepted/)
+  describe("a refusal KIE answers is worded by the platform with its reason named, never quoted", () => {
+    it("recordings not heard as one voice: says so, and how to record them again", () => {
+      for (const text of [
+        "task failed: [422] Voice sample and consent audio do not match.",
+        "Consent audio doesn't match the voice sample",
+        "voice sample / consent mismatch",
+      ]) {
+        const msg = replicaRefusalMessage(text)
+        expect(msg).toMatch(/^The consent recording and the reference recording did not match as the same voice\. /)
+        expect(msg).toContain("Record both in one session: the same person, in the same room, on the same microphone at the same distance")
+        expect(msg).toContain("no noise removal, enhancement, speed or pitch change, or re-encoding")
+        expect(msg).toContain("the reference 10–30 seconds of natural speech")
+        expect(msg).not.toContain("Voice sample and consent audio")
+      }
+    })
+
+    it("the consent recording itself refused: it must be a real recording of the owner reading the sentence", () => {
+      for (const text of ["task failed: [422] Invalid consent audio.", "consent audio is not valid"]) {
+        expect(replicaRefusalMessage(text)).toBe(
+          "The consent recording itself was not accepted. It must be a real recording (not AI-generated) of the voice's owner reading the consent sentence.",
+        )
+      }
+    })
+
+    it("any other consent refusal keeps the general consent sentence", () => {
+      expect(replicaRefusalMessage("task failed: [422] Consent audio could not be verified")).toBe(
+        "The consent recording was not accepted. It must be the voice's owner, recorded (not AI-generated), reading the consent sentence in the same room and on the same microphone as the reference recording.",
+      )
+    })
+
+    it("a refusal that is not about the consent keeps the recordings sentence", () => {
+      const recordings = "The voice recordings were not accepted. Both must be real recordings of the same adult (not AI-generated), each a WAV file, the reference 10–30 seconds of natural speech."
+      expect(replicaRefusalMessage("task failed: [422] something else")).toBe(recordings)
+      expect(replicaRefusalMessage("Inline voice sample replication is not supported")).toBe(recordings)
+      // "Match" wording that names neither recording is not read as a mismatch of the two.
+      expect(replicaRefusalMessage("Language does not match")).toBe(recordings)
+    })
   })
 })

@@ -2414,6 +2414,21 @@ export interface VoiceChangerProPricing {
 }
 
 /**
+ * Mirrors the return shape of `computeVoiceChangerProAnalyzePricing`
+ * (`ee/billing/voice-changer-pro-credits.ts`): the analyze step priced by the
+ * length of its clip. BASE (pre-markup) credits: the unit is the
+ * `voice-changer-pro-analyze` row per minute of clip, prorated per second.
+ */
+export interface VoiceChangerProAnalyzePricing {
+  /** BASE credits per minute of clip (admin-tunable). */
+  unitPerMinute: number
+  /** BASE floor: the minimum billable length at the unit. */
+  floor: number
+  /** BASE credits for the clip; for an unknown length, the reservation ceiling. */
+  reserveBase: number
+}
+
+/**
  * Mirrors the return shape of `computeVoiceChangerProTranslatePricing`
  * (`ee/billing/voice-changer-pro-credits.ts`) — the translate step of
  * "Re-speak in another language". BASE (pre-markup) credits: the floor is
@@ -2759,6 +2774,17 @@ export interface PluginHttpToolkit {
     sourceChars: number
     tier: "economy" | "standard" | "premium"
   }): Promise<VoiceChangerProTranslatePricing>
+  /**
+   * The analyze step's price for a clip of `sourceSec` seconds, from the
+   * host's `model_pricing` unit: see `VoiceChangerProAnalyzePricing`. An
+   * unknown length (null, 0) prices the reservation ceiling. Same
+   * dynamic-import gate as `computeVoiceChangerProPricing`. ADDITIVE-OPTIONAL
+   * (no contract bump): `?.`-guard it; an older host has no such member and
+   * reserves the row as it is.
+   */
+  computeVoiceChangerProAnalyzePricing?(args: {
+    sourceSec: number | null | undefined
+  }): Promise<VoiceChangerProAnalyzePricing>
   /**
    * ADDITIVE-OPTIONAL (no CONTRACT_VERSION bump) — feature-detect it
    * (`typeof tk.http.unitRatePrice === "function"`).

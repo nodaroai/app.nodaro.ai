@@ -4,6 +4,9 @@ import { newSession } from "../../session.js"
 import type { Scope } from "../../../scopes.js"
 import { buildServer, callTool, listTools } from "./_helpers.js"
 
+// The content check's mark (lib/content-check-mark.ts): unset, so no failure text here is withheld
+// (what diagnose_run does once it may be set: provider-words-diagnose.test.ts).
+vi.mock("../../../content-check-mark.js", () => ({ replacementsMark: async () => "unset" }))
 vi.mock("../../../supabase.js", () => ({
   supabase: { from: vi.fn() },
 }))

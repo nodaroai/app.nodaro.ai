@@ -4000,6 +4000,17 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 > duration must stay ≤ 30 s (refused with `video_too_long` before anything
 > is charged). `wan-3-prime` is the high-speed, higher-priced SKU on the
 > same schema.
+> **HappyWan** (`happywan`, `happywan-prime`) is a different model with Wan
+> 3.0's request shape: 50 image / 10 video (MP4 or MOV) / 10 audio
+> references, each video and audio clip 2–45 s and ≤ 45 s combined per type,
+> input + output ≤ 90 s with a reference video. A frame sent beside
+> references folds into `referenceImageUrls`; an `endFrameUrl` alone is the
+> closing frame. `duration` is a whole number 2–45 (default 5) or `-1`
+> (Auto: held at 45 s, charged for the length delivered); `resolution`
+> `480p` / `720p` / `1080p` (720p when omitted); `aspectRatio` defaults to
+> `"adaptive"` and takes `21:9` too; no seed. A run with reference videos is
+> billed the output's row plus a row of the clips' whole seconds (at most
+> 45). `happywan-prime` is the higher tier on the same schema.
 > **Vidu Q4** (`vidu-q4`) has no text-to-video mode — use
 > `run("generate-video", …)` with an `imageUrl` (start frame) or
 > `referenceImageUrls`; `run("text-to-video", …)` answers `image_required`. A start frame alone animates that frame

@@ -1387,7 +1387,7 @@ const RAW_NODE_REGISTRY: NodeDescriptor[] = [
     outputType: "audio",
     // Per started minute of one speech-to-speech voice's stem; Re-speak voices
     // are priced per started 1K characters. See docs/nodes/ai-audio/voice-changer-pro.md.
-    creditCost: 40,
+    creditCost: 60,
     capabilities: ["multi-speaker", "video-revoice", "dual-output-handles"],
     inputSchema: {
       fields: [

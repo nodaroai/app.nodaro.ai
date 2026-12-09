@@ -1917,15 +1917,29 @@ checker; on Cloud it comes with the private plugin build, and other editions
 have none, so nothing changes for them. With one installed, the requests the
 platform sends to some suppliers are checked before they are sent, and the
 results of those requests are checked before the job completes. Each hook has
-its own mode, `off` (the default) or `record`, and each supplier its own
-switch, saved per environment (the `app_settings` row
+its own mode, `off` (the default), `record` or `enforce`, and each supplier its
+own switch, saved per environment (the `app_settings` row
 `content_check_settings:<environment>`). In `record` mode the platform records what each
-check would have done and the run goes on, unless the check stops it. The
+check would have done and the run goes on, unless the check stops it. In
+`enforce` mode a failing request is refused before it is sent and not charged,
+or sent with its text adjusted; a failing result is withheld and refunded. A
+request sent with its text adjusted keeps the text its owner wrote on the job;
+the text it was prepared with is kept for admins only (the table
+`content_check_sent_texts`, shown as "Text prepared to send" on the admin job
+page), and every send of that request carries it, a fallback to another
+provider included. A failed job whose request went with adjusted text keeps
+its provider's words for admins only. Switch a hook to `enforce` only once
+every process (the API servers, the workflow orchestrator, the workers) and the
+admin page run a build that knows `enforce`. An older build reads a mode it does
+not know as `off`, and an older admin page that saves any field writes back the
+mode it read. An older worker that picks a job up again after a fallback sends
+the job's own text, and an older orchestrator copies the provider's words onto
+the run. The
 checker declares whether a check that cannot answer (it fails, or gives no
 answer within the wait it asks for) stops the run; either way the record names
 what went wrong. A blocked request fails the job before
 anything is sent and never moves to another supplier; a blocked result fails
-the job and deletes the files it made. Both return the job's credits today.
+the job and deletes the files it made. Both return the job's credits.
 With no checker installed, or both hooks off, nothing is checked and nothing is
 recorded. Design note: [`docs/design/content-check.md`](design/content-check.md).
 

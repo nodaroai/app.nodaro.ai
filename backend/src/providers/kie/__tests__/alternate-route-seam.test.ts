@@ -38,7 +38,10 @@ const mocks = vi.hoisted(() => {
   }
   return {
     job,
-    from: vi.fn((_table: string) => ({ select: () => builder(), update: (patch: Record<string, unknown>) => builder(patch) })),
+    // The settings (lib/app-settings.ts) read no row: every hook off, and no hook ever saved in a mode that sends answered texts.
+    from: vi.fn((table: string) => (table === "app_settings"
+      ? { select: async () => ({ data: [], error: null }) }
+      : { select: () => builder(), update: (patch: Record<string, unknown>) => builder(patch) })),
     mockRunKieTask: vi.fn(),
     mockRunVeoTask: vi.fn(),
     mockCreateSanitizedError: vi.fn((msg: string, ctx: string) => new Error(`[${ctx}] ${msg}`)),
@@ -51,6 +54,11 @@ const mocks = vi.hoisted(() => {
 // The database has the routed-video columns (probed once per process in production: lib/video-route-schema.ts).
 vi.mock("../../../lib/video-route-schema.js", () => ({ videoRouteSchemaReady: async () => true, stopRuleSelect: async (select: string) => select }))
 vi.mock("../../../lib/supabase.js", () => ({ supabase: { from: mocks.from } }))
+vi.mock("../../../lib/app-settings-version.js", () => ({
+  appSettingsVersion: async () => null,
+  appSettingsChangedSince: async () => false,
+  forgetAppSettingsVersion: () => {},
+}))
 vi.mock("../../../lib/job-cost-columns.js", () => ({ jobCostColumns: async (cost: number) => ({ provider_cost: cost }) }))
 
 vi.mock("../client.js", () => ({
@@ -136,7 +144,9 @@ describe.each(Object.keys(lanes) as Array<keyof typeof lanes>)("%s lane", (lane)
     expect(withOptIn!.opts).not.toHaveProperty("routeJob")
     // The image lane's credit audit writes its own table, with or without the
     // opt-in. An opted-in submission now checks the parent job type for Stop.
-    expect(mocks.from.mock.calls.filter((c) => c[0] !== "credit_cost_audit")).toEqual([["jobs"]])
+    // The settings are the cached ones every process keeps; with no hook ever
+    // saved in a mode that sends answered texts, the check's record is not read.
+    expect(mocks.from.mock.calls.filter((c) => c[0] !== "credit_cost_audit" && c[0] !== "app_settings")).toEqual([["jobs"]])
   })
 
   it("taken: the default upstream is not called; the result has the route's figure and no default task id", async () => {

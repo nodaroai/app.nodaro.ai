@@ -12,6 +12,16 @@
  * recorded with its `check_error`, and the run stops or goes on as the
  * checker declared (`onFailure`, lib/content-check.ts). A cancelled or
  * stopped job is not the checker's failure: that error goes on to the caller.
+ *
+ * A replacement text is fitted to the send (`content-check-fit.ts`: the length
+ * its model takes), and the texts a request would go out with after one are
+ * asked of the content guard: its refusal is recorded with the check and stops
+ * the send (final, refunded), and those texts are never kept.
+ *
+ * A request prepared with its text adjusted (`enforce`, decision `rewritten`)
+ * has the texts it was to be sent with kept for admins
+ * (`content-check-sent-texts.ts`), after its record and before the send: the
+ * job's own input is never changed.
  */
 import {
   CONTENT_CHECK_BLOCK_REASON,
@@ -48,6 +58,10 @@ export interface ContentCheckInput {
   readonly model: string | null
   readonly jobType: string | null
   readonly items: readonly ContentCheckItem[]
+  /** What the send makes, where it says (else its model's kind in the catalog): how an answered text is fitted and guarded. */
+  readonly kind?: "image" | "video" | "audio" | null
+  /** The send's own field of each TEXT item, in order (a request hook's): how an answered text is fitted. */
+  readonly textFields?: readonly string[]
 }
 
 /** Why a run stops: what its owner is told, and the machine reason. */
@@ -194,7 +208,7 @@ export async function runContentCheck(input: ContentCheckInput): Promise<Content
     )
     if (raw === BACKSTOP) checkError = "timed_out"
     else {
-      answer = readContentCheckAnswer(raw, originals.length)
+      answer = readContentCheckAnswer(raw, originals.length, mode)
       if (!answer) checkError = "malformed"
     }
   } catch (err) {
@@ -208,9 +222,25 @@ export async function runContentCheck(input: ContentCheckInput): Promise<Content
   if (checkError === "timed_out") console.error(`[content-check] checker "${checker.id}" did not answer the ${input.hook} check of job ${input.jobId ?? "(none)"} in time`)
   if (checkError === "malformed") console.error(`[content-check] checker "${checker.id}" answered the ${input.hook} check of job ${input.jobId ?? "(none)"} in a shape the platform does not read`)
 
-  const verdict: ContentCheckVerdict = answer ? decideContentCheck(mode, answer, originals) : failedCheckVerdict(checker.onFailure, originals)
+  // A replacement is fitted to the send as the request's own text is (the length its model takes).
+  const fitting = input.hook === "request" && answer?.replacementTexts?.some((t) => typeof t === "string") ? await import("./content-check-fit.js") : null
+  const kind = fitting?.sendKindOf(input.kind, input.model)
+  const verdict: ContentCheckVerdict = answer
+    ? decideContentCheck(mode, answer, originals, fitting?.replacementFitter(input.textFields ?? [], kind, input.model))
+    : failedCheckVerdict(checker.onFailure, originals)
   if (input.hook === "request") noteCheckedSend(input.jobId)
-  const checkId = await record(input, mode, verdict, answer, checkError, Date.now() - startedAt)
+  // The texts a request would go out with after a replacement are asked of the content guard, as every
+  // final prompt is. A refusal is recorded with the check, stops the send, and its texts are never kept.
+  const refused = verdict.textReplaced === true && fitting ? await fitting.guardAnsweredTexts(verdict.texts, kind, input.supplier) : null
+  // A refused request was never sent with the answered texts: it is recorded as what happened to it, a block.
+  const recorded: ContentCheckVerdict = refused ? { ...verdict, decision: "blocked", block: true, textReplaced: false } : verdict
+  const checkId = await record(input, mode, recorded, answer, checkError, Date.now() - startedAt)
+  // A request prepared with its text adjusted: what it was to be sent with is kept for admins (the job keeps its owner's own).
+  if (input.hook === "request" && verdict.textReplaced === true && !refused) {
+    const { sentTextsOf, storeSentTexts } = await import("./content-check-sent-texts.js")
+    await storeSentTexts({ checkId, jobId: input.jobId, texts: sentTextsOf(input.items, verdict.texts) })
+  }
+  if (refused) throw refused
   return {
     decision: verdict.decision,
     texts: verdict.texts,

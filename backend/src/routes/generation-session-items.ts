@@ -34,6 +34,7 @@ import {
   removeItemQuery,
 } from "../lib/generation-sessions-schemas.js"
 import { CHILD_JOB_COLUMN, TRASHED_JOB_COLUMN } from "../lib/public-job-data.js"
+import { jobsFailureTextFor } from "../lib/provider-words-readers.js"
 import { sanitizeJobForPublic, type JobRecord } from "./jobs.js"
 import { WRITE_LIMIT, badCursor, badRequest, notFound, notInTrash, reader, unauthorized } from "./generation-sessions-http.js"
 
@@ -109,9 +110,17 @@ export function registerSessionItemRoutes(app: FastifyInstance): void {
     if (titles.error) return sendInternalError(reply, req, titles.error, "Failed to list session items")
 
     const isAdmin = req.userRole === "admin" || req.userRole === "super_admin"
+    // Each item's job as this reader reads its failure text (a job whose request the content
+    // check answered keeps it for admins): one read for the page (lib/provider-words-readers.ts).
+    const jobs = rows.flatMap((r) => {
+      const job = Array.isArray(r.job) ? r.job[0] : r.job
+      return job ? [job] : []
+    })
+    const judged = await jobsFailureTextFor(jobs, { isAdmin })
+    const judgedOf = new Map(jobs.map((job, i) => [job, judged[i] ?? job]))
     const last = rows[rows.length - 1]
     return {
-      data: rows.flatMap((r) => feedItemOf(r, titles.data, isAdmin)),
+      data: rows.flatMap((r) => feedItemOf(r, titles.data, isAdmin, judgedOf)),
       next: rows.length === limit && last
         ? encodeCursor({ at: (removed ? last.removed_at : last.added_at) ?? last.added_at, id: last.job_id })
         : null,
@@ -267,9 +276,10 @@ export function registerSessionItemRoutes(app: FastifyInstance): void {
 /** One feed row as the API answers it, or none: a row whose job did not
  *  come back, or a child job for a non-admin (it is shown only through its
  *  parent, however it got into the session — CHILD_JOB_COLUMN). */
-function feedItemOf(r: FeedRow, titles: ReadonlyMap<string, string | null>, isAdmin: boolean) {
-  const job = Array.isArray(r.job) ? r.job[0] : r.job
-  if (!job) return []
+function feedItemOf(r: FeedRow, titles: ReadonlyMap<string, string | null>, isAdmin: boolean, judgedOf: ReadonlyMap<JobRecord, JobRecord>) {
+  const read = Array.isArray(r.job) ? r.job[0] : r.job
+  if (!read) return []
+  const job = judgedOf.get(read) ?? read
   if (!isAdmin && (job as unknown as Record<string, unknown>)[CHILD_JOB_COLUMN] != null) return []
   const fromId = r.imported_from_session_id
   return [{

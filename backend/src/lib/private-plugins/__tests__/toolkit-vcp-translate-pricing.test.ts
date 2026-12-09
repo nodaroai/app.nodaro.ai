@@ -76,3 +76,33 @@ describe("toolkit http.computeVoiceChangerProTranslatePricing (additive-optional
     expect(mockGetModelCreditBaseCost).not.toHaveBeenCalled()
   })
 })
+
+describe("toolkit http.computeVoiceChangerProAnalyzePricing (additive-optional)", () => {
+  let tk: PluginToolkit
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockHasCreditsRef.value = true
+    mockGetModelCreditBaseCost.mockResolvedValue(row(12))
+    tk = buildToolkit()
+  })
+
+  it("is present on this host (a dropped wiring line would leave every analyze at the flat row)", () => {
+    expect(typeof tk.http.computeVoiceChangerProAnalyzePricing).toBe("function")
+  })
+
+  it("answers the ee formula from the model_pricing unit: 5 minutes at 12 per minute", async () => {
+    expect(await tk.http.computeVoiceChangerProAnalyzePricing!({ sourceSec: 300 })).toEqual({ unitPerMinute: 12, floor: 10, reserveBase: 60 })
+    expect(mockGetModelCreditBaseCost).toHaveBeenCalledWith("voice-changer-pro-analyze")
+  })
+
+  it("an unknown length prices the reservation ceiling", async () => {
+    expect((await tk.http.computeVoiceChangerProAnalyzePricing!({ sourceSec: null })).reserveBase).toBe(180)
+  })
+
+  it("refuses outside a Cloud-edition build", async () => {
+    mockHasCreditsRef.value = false
+    tk = buildToolkit()
+    await expect(tk.http.computeVoiceChangerProAnalyzePricing!({ sourceSec: 60 })).rejects.toThrow(/Cloud-edition/)
+  })
+})

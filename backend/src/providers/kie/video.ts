@@ -23,13 +23,13 @@ import type {
   ProviderOptions,
   ReconcileOpts,
 } from "../provider.interface.js"
-import { snapToNearestDuration, FRAME_MODE_ADAPTIVE_ONLY_ASPECT, supportsAutoVideoDuration, listedSeedanceTaskType, seedanceTaskTypeFitsMedia, type DeclaredSeedanceTaskType, isSeedance2Provider, isMinimaxH3Provider, normalizeMinimaxH3Resolution, isGeminiOmniProvider, isWan3Provider, normalizeWan3Resolution, isViduQ4Provider, normalizeViduQ4Resolution, isKling4RunnerProvider, isGrokVideo15Provider, videoStartFrameOnlyResolution, videoStartFrameOnlyMessage, isVeoProvider, videoProviderReferenceSyntax, applyVideoNegativePrompt, applyVideoAudioToggle, DEFAULT_VIDEO_PROVIDER, SEEDANCE_2_REF_LIMITS, VIDEO_REF_LIMITS_BY_PROVIDER } from "@nodaro/shared/models"
+import { snapToNearestDuration, FRAME_MODE_ADAPTIVE_ONLY_ASPECT, supportsAutoVideoDuration, listedSeedanceTaskType, seedanceTaskTypeFitsMedia, type DeclaredSeedanceTaskType, isSeedance2Provider, isMinimaxH3Provider, normalizeMinimaxH3Resolution, isGeminiOmniProvider, isHappyWanProvider, speaksWan3Request, normalizeWan3Resolution, isViduQ4Provider, normalizeViduQ4Resolution, isKling4RunnerProvider, isGrokVideo15Provider, videoStartFrameOnlyResolution, videoStartFrameOnlyMessage, isVeoProvider, videoProviderReferenceSyntax, applyVideoNegativePrompt, applyVideoAudioToggle, DEFAULT_VIDEO_PROVIDER, SEEDANCE_2_REF_LIMITS, VIDEO_REF_LIMITS_BY_PROVIDER } from "@nodaro/shared/models"
 import { VIDEO_DURATION_AUTO, isAutoVideoDuration, getModel, isSeedanceDraftCapable, SEEDANCE_DRAFT_RESOLUTION, isVideoAutoAspectToken, videoAutoAspectRunsAt } from "@nodaro/shared/model-catalog"
 import { getLipSyncMaxAudioSeconds, motionTransferResolution } from "@nodaro/shared/credits"
 import { videoCharacterClipsBilledAsReferenceVideo, videoCharacterRefProblem, videoCharacterRefUnits, videoCharacterVoiceCap } from "@nodaro/shared/video"
 import { resolveSeedance2Inputs, resolveGeminiOmniI2vInputs, resolveVeoI2vInputs, placeFramesAfterReferences } from "@nodaro/prompts/assembly"
 import { kling3RenderMode, isGeminiOmniPerSecondProvider, isPixverseV6MaxProvider, isLtx25Provider, isMagi2Provider, pricedOutputDurationSec, type Ltx25Provider, QUEUED_VIDEO_TO_VIDEO_JOB_PROVIDER } from "@nodaro/shared/models"
-import { GEMINI_OMNI_12_RATE_USD_PER_SEC, buildGeminiOmni12Request, geminiOmni12AsksAuto, geminiOmni12DurationSec, geminiOmni12FixedAspect, geminiOmni12FrameAspect, geminiOmni12Resolution, geminiOmni12SendsRealFrames, prepareGeminiOmni12Source } from "./gemini-omni-12.js"
+import { GEMINI_OMNI_12_MAX_IMAGES, GEMINI_OMNI_12_RATE_USD_PER_SEC, buildGeminiOmni12Request, geminiOmni12AsksAuto, geminiOmni12DurationSec, geminiOmni12FixedAspect, geminiOmni12FrameAspect, geminiOmni12Resolution, geminiOmni12SendsRealFrames, prepareGeminiOmni12Source } from "./gemini-omni-12.js"
 import {
   createSanitizedError,
   runKieTask,
@@ -84,14 +84,14 @@ import { imageHasMetadata } from "../../lib/image-metadata.js"
 import { labelInputFailure, urlForLog, type InputStep } from "./input-label.js"
 import { pictureShapeSentence } from "./aspect-ratio-sentence.js"
 import { displayedSize, planImageSize } from "../../lib/image-min-size.js"
-import { takeAlternateRoute, type AlternateRouteRun } from "../../lib/alternate-route.js"
+import { isSendDefault, takeAlternateRoute, type AlternateRouteRun } from "../../lib/alternate-route.js"
 import { assertDefaultRunAllowed } from "../../lib/default-run-gate.js"
-import { measuredReferenceSec, wan3SendCostUsd, type DefaultSendFacts } from "./default-send-cost.js"
+import { happywanSendCostUsd, measuredReferenceSec, sendOutputSec, wan3SendCostUsd, type DefaultSendFacts } from "./default-send-cost.js"
 import { isRoutableVideoModel } from "../../lib/video-route-policy.js"
 import { stopFinishesStartedRun } from "@nodaro/render-rules"
-import { buildWan3Request, WAN_3_DEFAULT_DURATION_SEC } from "./wan-3.js"
+import { buildWan3Request, WAN_3_AUTO_DURATION, WAN_3_DEFAULT_DURATION_SEC } from "./wan-3.js"
 import { applyMinimaxH3Params, minimaxH3TaskModel } from "./minimax-h3-request.js"
-import { geminiOmni12RoutedBody, grokVideo15RoutedBody, kling4RoutedBody, wan3RoutedBody } from "./routed-bodies.js"
+import { geminiOmni12RoutedBody, grokVideo15RoutedBody, happywanRoutedBody, kling4RoutedBody, wan3RoutedBody } from "./routed-bodies.js"
 import { join } from "node:path"
 import { longRenderPollAttempts } from "./long-render.js"
 import { readFile } from "node:fs/promises"
@@ -1177,6 +1177,16 @@ function veoDurationFor(
 const SEEDANCE_2_REF_MAX_DIMENSION = 2048
 
 /**
+ * The image cap of a runner that seats references by the Seedance 2 rule
+ * (`resolveSeedance2Inputs`) at the model's own limits over the 2.0 defaults —
+ * the very `limits` Wan 3.0 / HappyWan (`buildWan3Request`), Vidu Q4, MAGI-2
+ * (`magi2Limits`) and the Seedance 2 family (`applySeedance2Params`) pass it.
+ */
+function seedanceRuleImageCap(provider: string): number {
+  return { ...SEEDANCE_2_REF_LIMITS, ...(VIDEO_REF_LIMITS_BY_PROVIDER[provider] ?? {}) }.images
+}
+
+/**
  * Normalize a Seedance 2 run's user `referenceImageUrls` through the SAME
  * `ensureImageForProvider` pipeline the i2v start/end frames go through (2048px
  * longest-side cap + JPEG re-encode for the Hailuo/MiniMax family) BEFORE handing
@@ -1191,13 +1201,28 @@ const SEEDANCE_2_REF_MAX_DIMENSION = 2048
  *
  * Returns the original `options` unchanged when there are no references to
  * process, so the common no-reference path stays allocation-free.
+ *
+ * `keep` is how many references the caller's runner can keep — the image cap
+ * its own resolver runs at — and the ones past it are never downloaded
+ * (decided 2026-12-09: a dead link past the cap failed a run that would never
+ * have sent it). Every runner that passes a number keeps the first references
+ * up to that cap (`placeFramesAfterReferences`, frames taking seats from the
+ * end), so the cut drops none it keeps. A blank entry fails its download
+ * either way, so a run that succeeds today keeps exactly the same images.
+ * `"all"` is for a runner whose rule is not "the first N": Gemini Omni's
+ * caller-assembled list is refused over its quota, never cut.
  */
 async function normalizeReferenceImages(
   provider: string,
   options: ProviderOptions | undefined,
+  keep: number | "all",
 ): Promise<ProviderOptions | undefined> {
-  const refs = options?.referenceImageUrls
-  if (!refs || refs.length === 0) return options
+  const listed = options?.referenceImageUrls
+  if (!listed || listed.length === 0) return options
+  const refs = keep === "all" ? listed : listed.slice(0, keep)
+  if (refs.length < listed.length) {
+    console.log(`[KIE.ai] ${provider}: ${listed.length - refs.length} reference image(s) past the ${keep}-image cap not fetched`)
+  }
   const constraints: ImageConstraints = {
     context: "Video generation",
     maxDimension: SEEDANCE_2_REF_MAX_DIMENSION,
@@ -1590,7 +1615,7 @@ async function runGeminiOmni12(
   const source = videoUrls[0]
     ? await prepareGeminiOmni12Source(videoUrls[0], { start: options?.videoTrimStart, end: options?.videoTrimEnd }, logLabel)
     : undefined
-  const normalized = await normalizeReferenceImages(modelKey, options)
+  const normalized = await normalizeReferenceImages(modelKey, options, GEMINI_OMNI_12_MAX_IMAGES)
   const durationSec = geminiOmni12DurationSec(duration, modelConfig.allowedDurations ?? [])
   const resolution = geminiOmni12Resolution(modelKey, options?.resolution)
   const isAuto = geminiOmni12AsksAuto(aspectRatioValue)
@@ -1625,17 +1650,18 @@ async function runGeminiOmni12(
 
   // A plugin's alternate route may run this request instead (lib/alternate-route.ts),
   // in the route request's words (`geminiOmni12RoutedBody`: character ids or a seed
-  // keep the run off the route); null = send the default request, unchanged.
+  // keep the run off the route); else the default request goes out as `route.body`.
   warnIfRouteContextMissing(modelKey, reconcileOpts)
-  const alternate = await takeRoute({
+  const route = await takeRoute({
     provider: modelKey,
     taskModel: modelConfig.model,
     body: input,
     reconcileOpts,
     routedBody: async () => geminiOmni12RoutedBody(input),
   })
-  if (alternate) return alternate
-  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, geminiOmni12RoutedBody(input))
+  if ("result" in route) return route.result
+  const sendBody: Record<string, unknown> = route.body === input ? input : { ...route.body }
+  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, geminiOmni12RoutedBody(sendBody))
   const submit = (body: Record<string, unknown>) => {
     console.log(`[KIE.ai] ${logLabel} (${mode}) input:`, JSON.stringify(body, null, 2))
     return runKieTask(
@@ -1645,7 +1671,7 @@ async function runGeminiOmni12(
   }
   let run
   try {
-    run = await submit(input)
+    run = await submit(sendBody)
   } catch (err) {
     // As on 1.1: a CACHED id KIE rejects is forgotten, recreated ONCE and the
     // task resubmitted; a fresh id that is rejected is a real error.
@@ -1654,7 +1680,9 @@ async function runGeminiOmni12(
       // This model's own cache scope (`characterIdScope`): a recreate never touches another model's entry.
       await forgetOmniCharacters(characterRefs.filter((_, i) => characters!.fromCache[i]), modelKey)
       characters = await resolveOmniCharacterIds(characterRefs, characterMeta)
-      run = await submit(buildRequest(characters.ids).input)
+      const rebuilt = buildRequest(characters.ids).input
+      // The resubmit carries the prompt the first send carried (the content check's answer, when it gave one).
+      run = await submit(sendBody === input ? rebuilt : { ...rebuilt, prompt: sendBody.prompt })
     } else {
       throw err
     }
@@ -1669,8 +1697,9 @@ async function runGeminiOmni12(
 }
 
 /**
- * Shared runner for the Wan 3.0 family (wan-3 / wan-3-prime), reached from BOTH
- * imageToVideo and textToVideo. The body comes from the pure `buildWan3Request`
+ * Shared runner for the Wan 3.0 family (wan-3 / wan-3-prime) and HappyWan
+ * (happywan / happywan-prime, which speaks the same request:
+ * `speaksWan3Request`), reached from BOTH imageToVideo and textToVideo. The body comes from the pure `buildWan3Request`
  * (wan-3.ts: integer duration, uppercase resolution, the `audio` lever, frames
  * vs references), after the reference images are size-normalized and the
  * length snapped here.
@@ -1683,7 +1712,12 @@ async function runGeminiOmni12(
  *
  * The alternate route may run the prepared request instead (`takeRoute`, as on
  * every routed send), built from the same body in the route request's words
- * (`wan3RoutedBody`); the default request below is unchanged.
+ * (`wan3RoutedBody`, `happywanRoutedBody`); the default request below is
+ * unchanged.
+ *
+ * HappyWan takes an automatic length (`duration: -1`, the model picks it, held
+ * at the longest), sent as asked; its cost is the output at the longest until
+ * the worker re-prices it on what was delivered (`withMeasuredRenderCost`).
  */
 async function runWan3(
   modelConfig: KieModelConfig,
@@ -1705,15 +1739,17 @@ async function runWan3(
   // A missing / 0 / -1 request takes the documented 5s default. Guarded rather
   // than `?? 5` so a falsy 0 can't snap to the bottom of the 2..30 ladder, and
   // the model-chosen `-1` sentinel is deliberately not exposed.
+  // An automatic length goes as asked only on a model that offers one (HappyWan).
+  const auto = duration === WAN_3_AUTO_DURATION && supportsAutoVideoDuration(modelKey)
   const requested = duration !== undefined && duration > 0 ? duration : WAN_3_DEFAULT_DURATION_SEC
-  const snapped = snapToAllowedDuration(requested, modelConfig.allowedDurations ?? [])
+  const snapped = auto ? WAN_3_AUTO_DURATION : snapToAllowedDuration(requested, modelConfig.allowedDurations ?? [])
   if (duration !== undefined && duration > 0 && snapped !== duration) {
     console.log(`[KIE.ai] ${logLabel}: duration ${duration}s not allowed, snapped to ${snapped}s`)
   }
 
   // Reference images are size-normalized first (the builder is synchronous);
   // the frame URLs the caller passes are already normalized by imageToVideo.
-  const normalizedOptions = await normalizeReferenceImages(modelKey, options)
+  const normalizedOptions = await normalizeReferenceImages(modelKey, options, seedanceRuleImageCap(modelKey))
   const { input, droppedRefImages, imageCap } = buildWan3Request({
     modelKey,
     prompt,
@@ -1732,6 +1768,11 @@ async function runWan3(
   if (droppedRefImages > 0) {
     console.log(`[KIE.ai] ${logLabel}: dropped ${droppedRefImages} trailing reference image(s) to fit the ${imageCap}-image cap`)
   }
+  // Reference audio in a format the model does not take goes as an MP3 copy of
+  // our own, on the default send and the routed one alike (HappyWan's
+  // `VIDEO_REF_AUDIO_RULES` row says `convertsTo`; its gate admits such a clip
+  // on that promise). Wan 3.0 declares no conversion: its clips go as they came.
+  await convertSeedanceReferenceAudio(input, modelKey)
 
   // The send's cost by the rule the default send's cost check reads too
   // (default-send-cost.ts): the output plus the reference clips' seconds,
@@ -1740,24 +1781,29 @@ async function runWan3(
   // a clip whose length is not known here is priced in by the worker from the
   // settlement's measurement (`withMeasuredRenderCost`).
   const wan3Facts: DefaultSendFacts = { referenceVideoSec: options?.referenceVideoDurationsSec }
-  const tierCostUsd = wan3SendCostUsd(modelKey, resolution, snapped, measuredReferenceSec(input, wan3Facts) ?? 0) ?? modelConfig.cost
+  const referenceSec = measuredReferenceSec(input, wan3Facts) ?? 0
+  const tierCostUsd = (isHappyWanProvider(modelKey)
+    ? happywanSendCostUsd(modelKey, resolution, sendOutputSec(modelKey, input) ?? snapped, referenceSec)
+    : wan3SendCostUsd(modelKey, resolution, snapped, referenceSec)) ?? modelConfig.cost
+  const routedBodyOf = isHappyWanProvider(modelKey) ? happywanRoutedBody : wan3RoutedBody
 
   console.log(`[KIE.ai] ${logLabel} input:`, JSON.stringify(input, null, 2))
   // A plugin's alternate route may run this request instead (lib/alternate-route.ts),
-  // in the route request's words; null = send the default request, unchanged.
+  // in the route request's words; else the default request goes out as `route.body`.
   warnIfRouteContextMissing(modelKey, reconcileOpts)
-  const alternate = await takeRoute({
+  const route = await takeRoute({
     provider: modelKey,
     taskModel: modelConfig.model,
     body: input,
     reconcileOpts,
-    routedBody: async () => wan3RoutedBody(input),
+    routedBody: async () => routedBodyOf(input),
   })
-  if (alternate) return alternate
-  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, wan3RoutedBody(input), wan3Facts)
+  if ("result" in route) return route.result
+  const sendBody: Record<string, unknown> = route.body === input ? input : { ...route.body }
+  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, routedBodyOf(sendBody), wan3Facts)
   const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
-    modelConfig.model, input, kieVideoPollAttempts(modelKey, input), options?.onProgress,
-    { ...upstreamOpts, modelKey, dimensions: { ...upstreamOpts.dimensions, ...deriveKieEgressDimensions(input) } },
+    modelConfig.model, sendBody, kieVideoPollAttempts(modelKey, sendBody), options?.onProgress,
+    { ...upstreamOpts, modelKey, dimensions: { ...upstreamOpts.dimensions, ...deriveKieEgressDimensions(sendBody) } },
   )
   const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
   if (!videoUrl) {
@@ -1841,7 +1887,7 @@ async function runViduQ4(
   // the start frame the caller passes is already normalized by imageToVideo.
   // No reference VIDEO lane exists on either endpoint: `videos: 0` overrides
   // the Seedance base so nothing can reach the wire as reference_video_urls.
-  const normalizedOptions = await normalizeReferenceImages(modelKey, options)
+  const normalizedOptions = await normalizeReferenceImages(modelKey, options, seedanceRuleImageCap(modelKey))
   const limits = { ...SEEDANCE_2_REF_LIMITS, ...(VIDEO_REF_LIMITS_BY_PROVIDER[modelKey] ?? {}), videos: 0 }
   const userPrompt = prompt?.trim() ? prompt : undefined
   const resolved = resolveSeedance2Inputs({
@@ -2026,21 +2072,22 @@ async function runKling4(
   // A plugin's alternate route may run this request instead (lib/alternate-route.ts),
   // in the route request's words (`kling4RoutedBody`: a setting it cannot carry —
   // subjects, voices, HDR, a kept original sound — keeps the run off the route);
-  // null = send the default request, unchanged.
+  // else the default request goes out as `route.body`.
   warnIfRouteContextMissing(modelKey, reconcileOpts)
-  const alternate = await takeRoute({
+  const route = await takeRoute({
     provider: modelKey,
     taskModel: model,
     body: input,
     reconcileOpts,
     routedBody: async () => kling4RoutedBody(model, input),
   })
-  if (alternate) return alternate
-  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, kling4RoutedBody(model, input))
+  if ("result" in route) return route.result
+  const sendBody: Record<string, unknown> = route.body === input ? input : { ...route.body }
+  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, kling4RoutedBody(model, sendBody))
   const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
     // 4K and HDR render slower: polled for the model's render budget (long-render.ts).
-    model, input, kieVideoPollAttempts(modelKey, input), options?.onProgress,
-    { ...upstreamOpts, modelKey, dimensions: { ...upstreamOpts.dimensions, ...deriveKieEgressDimensions(input), ...videoInputOverride } },
+    model, sendBody, kieVideoPollAttempts(modelKey, sendBody), options?.onProgress,
+    { ...upstreamOpts, modelKey, dimensions: { ...upstreamOpts.dimensions, ...deriveKieEgressDimensions(sendBody), ...videoInputOverride } },
   )
   const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
   if (!videoUrl) {
@@ -2155,21 +2202,22 @@ async function runGrokVideo15(
   console.log(`[KIE.ai] ${logLabel} (${modelConfig.model}) input:`, JSON.stringify(input, null, 2))
   // A plugin's alternate route may run this request instead (lib/alternate-route.ts),
   // in the route request's words (`grokVideo15RoutedBody`: a loop as the same picture
-  // at both ends, the in-between frames as `keyframes`); null = send the default
-  // request, unchanged.
+  // at both ends, the in-between frames as `keyframes`); else the default request
+  // goes out as `route.body`.
   warnIfRouteContextMissing(modelKey, reconcileOpts)
-  const alternate = await takeRoute({
+  const route = await takeRoute({
     provider: modelKey,
     taskModel: modelConfig.model,
     body: input,
     reconcileOpts,
     routedBody: async () => grokVideo15RoutedBody(input),
   })
-  if (alternate) return alternate
-  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, grokVideo15RoutedBody(input))
+  if ("result" in route) return route.result
+  const sendBody: Record<string, unknown> = route.body === input ? input : { ...route.body }
+  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, grokVideo15RoutedBody(sendBody))
   const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
-    modelConfig.model, input, kieVideoPollAttempts(modelKey, input), options?.onProgress,
-    { ...upstreamOpts, modelKey, dimensions: { ...upstreamOpts.dimensions, ...deriveKieEgressDimensions(input) } },
+    modelConfig.model, sendBody, kieVideoPollAttempts(modelKey, sendBody), options?.onProgress,
+    { ...upstreamOpts, modelKey, dimensions: { ...upstreamOpts.dimensions, ...deriveKieEgressDimensions(sendBody) } },
   )
   const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
   if (!videoUrl) {
@@ -2393,6 +2441,14 @@ interface RoutedVideoRun extends AlternateRouteRun {
   readonly referenceVideoSources?: ReadonlyMap<string, string>
 }
 
+/**
+ * What {@link takeRoute} answers: the route's result, or the body the default
+ * send goes out with — the lane's own prepared request, or, after a fallback
+ * whose content check answered its texts, that request with the answered
+ * texts. A lane sends `body`, never its own prepared request.
+ */
+type RouteTake = { readonly result: ProviderResult } | { readonly body: Readonly<Record<string, unknown>> }
+
 /** The image formats a routed send gives every image (`routed-media.ts`). */
 const ROUTED_IMAGES: Set<string> = new Set(ROUTED_IMAGE_FORMATS)
 
@@ -2410,11 +2466,12 @@ const ROUTED_IMAGES: Set<string> = new Set(ROUTED_IMAGE_FORMATS)
  * the clip it prepared) — except a reference video larger than the route
  * takes, encoded again within its limit, and a reference audio clip larger
  * than the route takes, sent as an MP3 copy of its whole length. The default request — the
- * legacy consult and a fallback — is never changed.
+ * legacy consult and a fallback — is never changed, except that a fallback after the content
+ * check answered its texts goes out with them (`RouteTake.body`).
  */
-function takeRoute(run: RoutedVideoRun): Promise<ProviderResult | null> {
+async function takeRoute(run: RoutedVideoRun): Promise<RouteTake> {
   const { routedBody, referenceVideoSources, ...rest } = run
-  return takeAlternateRoute({
+  const answer = await takeAlternateRoute({
     ...rest,
     routedBody: async () => routedMediaBody(routedBody ? await routedBody() : run.body, {
       image: (url, { label, reencode }) => ensureImageForProvider(url, run.provider, {
@@ -2436,6 +2493,9 @@ function takeRoute(run: RoutedVideoRun): Promise<ProviderResult | null> {
       video: (url, { label, maxBytes }) => reencodeReferenceVideo(referenceVideoSources?.get(url) ?? url, run.provider, label, maxBytes),
     }),
   })
+  if (answer === null) return { body: run.body }
+  if (isSendDefault(answer)) return { body: answer.defaultBody }
+  return { result: answer }
 }
 
 /**
@@ -2489,7 +2549,7 @@ async function runMagi2(
   if (duration !== undefined && duration > 0 && snapped !== duration) {
     console.log(`[KIE.ai] ${logLabel}: duration ${duration}s not allowed, snapped to ${snapped}s`)
   }
-  const normalizedOptions = await normalizeReferenceImages(modelKey, options)
+  const normalizedOptions = await normalizeReferenceImages(modelKey, options, seedanceRuleImageCap(modelKey))
   // A reference run needs an aspect ratio. When the request names none and a
   // frame is wired, the clip follows the frame's shape (decided 2026-11-27) —
   // also a frame the dispatch step moved into the references (a "reference"
@@ -2522,22 +2582,23 @@ async function runMagi2(
   const tierCostUsd = magi2CostUsd(snapped)
   console.log(`[KIE.ai] ${logLabel} (${model}) input:`, JSON.stringify(input, null, 2))
   // A plugin's alternate route may run this request instead (lib/alternate-route.ts),
-  // built as the route takes it (see above); null = send the default request, unchanged.
+  // built as the route takes it (see above); else the default request goes out as `route.body`.
   warnIfRouteContextMissing(modelKey, reconcileOpts)
-  const alternate = await takeRoute({
+  const route = await takeRoute({
     provider: modelKey,
     taskModel: model,
     body: input,
     reconcileOpts,
     routedBody: () => magi2RoutedBody(requestArgs, model, input),
   })
-  if (alternate) return alternate
+  if ("result" in route) return route.result
+  const sendBody: Record<string, unknown> = route.body === input ? input : { ...route.body }
   // (The default body: MAGI-2's routed body converts media, which a question must never do.)
-  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, input)
+  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, sendBody)
   // A long clip renders past the standard poll ceiling: polled for its length (long-render.ts).
   const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
-    model, input, kieVideoPollAttempts(modelKey, input), options?.onProgress,
-    { ...upstreamOpts, modelKey, dimensions: { ...upstreamOpts.dimensions, ...deriveKieEgressDimensions(input) } },
+    model, sendBody, kieVideoPollAttempts(modelKey, sendBody), options?.onProgress,
+    { ...upstreamOpts, modelKey, dimensions: { ...upstreamOpts.dimensions, ...deriveKieEgressDimensions(sendBody) } },
   )
   const videoUrl = resultJson.resultUrls?.[0] ?? resultJson.videoUrl
   if (!videoUrl) {
@@ -2680,10 +2741,11 @@ export class KieVideoProvider
       i2vConstraints.maxAspectRatio = 2.5
     }
     if (provider === "happyhorse-ref2v") i2vConstraints.minDimension = 400
-    // Wan 3.0 documented input contract: each side [240, 8000] px, aspect ratio
-    // ≤ 8:1 (the 2048px cap above already satisfies the upper side bound, and
-    // the module-level 10MB byte cap is stricter than Wan's 20MB).
-    if (isWan3Provider(provider)) {
+    // Wan 3.0 documented input contract (HappyWan documents the same): each
+    // side [240, 8000] px, aspect ratio ≤ 8:1 (the 2048px cap above already
+    // satisfies the upper side bound, and the module-level 10MB byte cap is
+    // stricter than Wan's 20MB and HappyWan's 30MB).
+    if (speaksWan3Request(provider)) {
       i2vConstraints.minDimension = 240
       i2vConstraints.minAspectRatio = 0.125
       i2vConstraints.maxAspectRatio = 8
@@ -2868,7 +2930,15 @@ export class KieVideoProvider
     // below is model-agnostic and each SKU's own KIE id, resolution list,
     // aspect list, input quota and tier cost are looked up per model.
     if (isGeminiOmniProvider(provider)) {
-      options = await normalizeReferenceImages(provider, options)
+      // With a start frame the references are cut to the model's input quota
+      // (`resolveGeminiOmniI2vInputs` keeps the first ones); without one the
+      // list goes whole and `runGeminiOmni` refuses it over the quota, so it is
+      // never cut here.
+      options = await normalizeReferenceImages(
+        provider,
+        options,
+        effectiveImageUrl ? (VIDEO_REF_LIMITS_BY_PROVIDER[provider]?.images ?? "all") : "all",
+      )
       // With a start frame, the list is OURS to describe and budget
       // (resolveGeminiOmniI2vInputs): image 1 is bound as the opening frame
       // and the rest as identity references — a multimodal model treats an
@@ -2918,12 +2988,12 @@ export class KieVideoProvider
       )
     }
 
-    // Wan 3.0 family — bespoke builder (integer duration, uppercase resolution,
-    // `audio` lever, frames-vs-references assembly). MUST stay above the generic
-    // createTask path: that path would send `duration: "5"` and a lowercase
-    // resolution, both of which the Wan schema rejects.
-    if (isWan3Provider(provider)) {
-      options = await normalizeReferenceImages(provider, options)
+    // Wan 3.0 family and HappyWan — bespoke builder (integer duration, uppercase
+    // resolution, `audio` lever, frames-vs-references assembly). MUST stay above
+    // the generic createTask path: that path would send `duration: "5"` and a
+    // lowercase resolution, both of which the Wan schema rejects.
+    if (speaksWan3Request(provider)) {
+      options = await normalizeReferenceImages(provider, options, seedanceRuleImageCap(provider))
       return runWan3(
         modelConfig,
         provider,
@@ -2967,7 +3037,7 @@ export class KieVideoProvider
       if (effectiveEndFrameUrl) {
         console.log(`[KIE.ai] Vidu Q4: end frame ignored — neither Vidu Q4 endpoint accepts one`)
       }
-      options = await normalizeReferenceImages(provider, options)
+      options = await normalizeReferenceImages(provider, options, seedanceRuleImageCap(provider))
       return runViduQ4(
         modelConfig,
         provider,
@@ -3077,10 +3147,17 @@ export class KieVideoProvider
     // reaches KIE unprocessed and 400/500s on a common multi-reference path. VEO/
     // runway-kie reference raw URLs via their own endpoints (mirrors the start frame).
     if (modelConfig.maxRefImages && options?.referenceImageUrls?.length) {
+      // Only the first `maxRefImages` can be kept (placeFramesAfterReferences
+      // below keeps the first ones), so the ones past it are never downloaded
+      // (decided 2026-12-09).
+      const fetched = options.referenceImageUrls.slice(0, modelConfig.maxRefImages)
+      if (!usesRawImageUrls && fetched.length < options.referenceImageUrls.length) {
+        console.log(`[KIE.ai] ${provider}: ${options.referenceImageUrls.length - fetched.length} reference image(s) past the ${modelConfig.maxRefImages}-image cap not fetched`)
+      }
       const refs = usesRawImageUrls
         ? options.referenceImageUrls
         : await Promise.all(
-            options.referenceImageUrls.map((u, i) => ensureImageForProvider(u, provider, { ...i2vConstraints, inputLabel: `reference image #${i + 1}` })),
+            fetched.map((u, i) => ensureImageForProvider(u, provider, { ...i2vConstraints, inputLabel: `reference image #${i + 1}` })),
           )
       // Platform frame-slot convention (a maxRefImages model carries frame and
       // references in ONE list): the caller's refs first (their image token N
@@ -3201,7 +3278,7 @@ export class KieVideoProvider
       // here. The frame URLs the resolver moves into the pool are already
       // processed (effectiveImageUrl/effectiveEndFrameUrl), so they're not
       // touched again.
-      const seedance2Options = await normalizeReferenceImages(provider, options)
+      const seedance2Options = await normalizeReferenceImages(provider, options, seedanceRuleImageCap(provider))
       applySeedance2Params(input, seedance2Options, provider)
       // Reference videos go re-encoded, never as the file they came in.
       referenceVideoSources = await reencodeSeedanceReferenceVideos(input, provider)
@@ -3211,7 +3288,7 @@ export class KieVideoProvider
     if (isMinimaxH3Provider(provider)) {
       // Same 2048px-cap normalization pipeline as Seedance 2 (the frames were
       // already processed into effectiveImageUrl/effectiveEndFrameUrl above).
-      const h3Options = await normalizeReferenceImages(provider, options)
+      const h3Options = await normalizeReferenceImages(provider, options, seedanceRuleImageCap(provider))
       applyMinimaxH3Params(input, h3Options)
     }
 
@@ -3241,12 +3318,13 @@ export class KieVideoProvider
       ? minimaxH3TaskModel(modelConfig.model, input)
       : modelConfig.model
     // A plugin's alternate route may run this prepared request instead
-    // (lib/alternate-route.ts); null = send it here, unchanged.
+    // (lib/alternate-route.ts); else it is sent here as `route.body`.
     warnIfRouteContextMissing(provider, reconcileOpts)
-    const alternate = await takeRoute({ provider, taskModel, body: input, reconcileOpts, referenceVideoSources })
-    if (alternate) return alternate
+    const route = await takeRoute({ provider, taskModel, body: input, reconcileOpts, referenceVideoSources })
+    if ("result" in route) return route.result
+    const sendBody: Record<string, unknown> = route.body === input ? input : { ...route.body }
     const { resultJson, rawRecordInfo, taskId: kieTaskId, providerMs, sentInput } =
-      await runVideoTaskWithSeedanceEditRetry(provider, taskModel, input, options, reconcileOpts)
+      await runVideoTaskWithSeedanceEditRetry(provider, taskModel, sendBody, options, reconcileOpts)
 
     const videoUrl =
       resultJson.resultUrls?.[0] ?? resultJson.videoUrl
@@ -3429,7 +3507,9 @@ export class KieVideoProvider
     // Gemini Omni family (pro + flash) — text-to-video (defensive V2V/I2V if
     // refs present). Family-keyed so a sibling SKU inherits the whole branch.
     if (isGeminiOmniProvider(provider)) {
-      options = await normalizeReferenceImages(provider, options)
+      // The caller-assembled list goes whole: `runGeminiOmni` refuses it over
+      // the model's input quota, it never keeps the first ones.
+      options = await normalizeReferenceImages(provider, options, "all")
       const imageUrls = (options?.referenceImageUrls ?? []).filter((u): u is string => !!u)
       return runGeminiOmni(
         modelConfig,
@@ -3466,8 +3546,9 @@ export class KieVideoProvider
     // runs (including reference-video-only runs) are dispatched here by the
     // unified Generate Video node, so the resolver picks reference mode when
     // refs are wired and the degenerate no-input mode when they are not.
-    if (isWan3Provider(provider)) {
-      options = await normalizeReferenceImages(provider, options)
+    // HappyWan speaks the same request (`speaksWan3Request`).
+    if (speaksWan3Request(provider)) {
+      options = await normalizeReferenceImages(provider, options, seedanceRuleImageCap(provider))
       return runWan3(
         modelConfig,
         provider,
@@ -3588,7 +3669,7 @@ export class KieVideoProvider
     if (isSeedance2Provider(provider)) {
       // Size-normalize the user's reference images before the resolver runs —
       // same rationale as the i2v path (applySeedance2Params is synchronous).
-      const seedance2Options = await normalizeReferenceImages(provider, options)
+      const seedance2Options = await normalizeReferenceImages(provider, options, seedanceRuleImageCap(provider))
       applySeedance2Params(input, seedance2Options, provider)
       // Reference videos go re-encoded, never as the file they came in.
       referenceVideoSources = await reencodeSeedanceReferenceVideos(input, provider)
@@ -3599,7 +3680,7 @@ export class KieVideoProvider
       // Same rationale as the i2v path (applyMinimaxH3Params is synchronous;
       // reference images ride the shared 2048px-cap normalization first).
       // With references wired, the task model swaps to reference-to-video.
-      const h3Options = await normalizeReferenceImages(provider, options)
+      const h3Options = await normalizeReferenceImages(provider, options, seedanceRuleImageCap(provider))
       applyMinimaxH3Params(input, h3Options)
     }
 
@@ -3614,10 +3695,11 @@ export class KieVideoProvider
       : modelConfig.model
     // See the image-to-video path: an alternate route may run it instead.
     warnIfRouteContextMissing(provider, reconcileOpts)
-    const alternate = await takeRoute({ provider, taskModel: t2vTaskModel, body: input, reconcileOpts, referenceVideoSources })
-    if (alternate) return alternate
+    const route = await takeRoute({ provider, taskModel: t2vTaskModel, body: input, reconcileOpts, referenceVideoSources })
+    if ("result" in route) return route.result
+    const sendBody: Record<string, unknown> = route.body === input ? input : { ...route.body }
     const { resultJson, taskId: kieTaskId, providerMs, rawRecordInfo } =
-      await runVideoTaskWithSeedanceEditRetry(provider, t2vTaskModel, input, options, reconcileOpts)
+      await runVideoTaskWithSeedanceEditRetry(provider, t2vTaskModel, sendBody, options, reconcileOpts)
 
     const videoUrl =
       resultJson.resultUrls?.[0] ?? resultJson.videoUrl

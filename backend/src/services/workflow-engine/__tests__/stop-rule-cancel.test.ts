@@ -86,7 +86,17 @@ vi.mock("../../../lib/cancel-job.js", () => ({ settleMeteredHoldsBeforeCancel: a
 vi.mock("../../../lib/llm-side-hold.js", () => ({ settleSideHoldsAfterFlip: async () => {} }))
 vi.mock("../../../lib/concurrency-lanes/withdraw.js", () => ({ withdrawFromLane: async () => {} }))
 
+// The content check's mark and its record (lib/content-check-mark.ts, lib/content-check-audit.ts):
+// unset, and no job answered, unless a test says so; the run copy's own question runs for real.
+const check = vi.hoisted(() => ({ marked: false, unreadable: false, unknown: false, hang: false, answered: new Set<string>(), reads: [] as string[][] }))
+vi.mock("../../../lib/content-check-mark.js", () => ({ replacementsMark: async () => (check.unreadable ? "unreadable" : check.marked ? "set" : "unset") }))
+vi.mock("../../../lib/content-check-audit.js", async (orig) => ({
+  ...(await orig<typeof import("../../../lib/content-check-audit.js")>()),
+  jobsWithRequestTextReplaced: async (ids: readonly string[]) => (check.reads.push([...ids]), check.hang ? new Promise<null>(() => {}) : check.unknown ? null : new Set(ids.filter((id) => check.answered.has(id)))),
+}))
+
 const { cancelJobAndThrow } = await import("../node-executor.js")
+const { ANSWERED_REQUEST_FAILURE_MESSAGE } = await import("../../../lib/provider-words.js")
 const { STOPPED_FINISHING_CODE, TIMED_OUT_FINISHING_CODE } = await import("../../../lib/stop-rule.js")
 
 const ctx = { userId: "u-1", stepCharges: undefined } as never
@@ -95,6 +105,12 @@ const T0 = "2026-12-05T10:00:00Z"
 const STOP_RULE_OR = "or:provider_call_started_at.is.null,provider_kind.is.null,provider_kind.in.(pre-task,anthropic-sync,copilot-turn)"
 
 beforeEach(() => {
+  check.marked = false
+  check.unreadable = false
+  check.unknown = false
+  check.hang = false
+  check.answered.clear()
+  check.reads.length = 0
   h.flips = []
   h.refunds = []
   h.stopped = []
@@ -242,5 +258,31 @@ describe("cancelJobAndThrow — the stop rule", () => {
       expect(h.row.status).toBe("cancelled")
       expect(h.refunds).toEqual(["j-1"])
     }
+  })
+})
+
+describe("cancelJobAndThrow — a job that failed in the gap, whose request the content check answered with other texts", () => {
+  const SENTENCE = "The provider refused the prompt 'a red fox at dawn'"
+  const failedInTheGap = () => {
+    h.row = { status: "failed", job_type: "generate-image", provider_task_id: null, error_message: SENTENCE, output_data: null }
+    return thrown(cancelJobAndThrow("j-1", "log-1", "Execution cancelled", "generate-image", 4, ctx))
+  }
+
+  it("the run's copy carries the neutral sentence, decided with one read of the record", async () => {
+    check.marked = true
+    check.answered.add("j-1")
+    expect((await failedInTheGap())?.message).toBe(ANSWERED_REQUEST_FAILURE_MESSAGE)
+    expect(check.reads).toEqual([["j-1"]])
+  })
+
+  it("a job the check never answered: the run's copy carries its own sentence", async () => {
+    check.marked = true
+    expect((await failedInTheGap())?.message).toBe(SENTENCE)
+  })
+
+  it("the database's mark unset: its own sentence, and nothing asks the record", async () => {
+    check.answered.add("j-1")
+    expect((await failedInTheGap())?.message).toBe(SENTENCE)
+    expect(check.reads).toEqual([])
   })
 })

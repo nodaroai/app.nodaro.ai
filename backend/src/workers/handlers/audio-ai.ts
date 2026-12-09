@@ -998,8 +998,9 @@ async function assertOneOffCloneAllowed(hostType: "text-to-speech" | "text-to-di
 const ONE_OFF_CLONE_UNAVAILABLE_MESSAGE = "Voice cloning is not available on this deployment, so this run can't use a cloned voice. Choose one of the model's voices instead."
 
 /**
- * A one-off clone KIE refused (a consent recording it did not accept, AI-made audio), worded by the
- * platform from its failure text and never retried (the same recordings fail again); any other error as it is.
+ * A one-off clone KIE refused (recordings it did not hear as one voice, a consent recording it did not accept,
+ * AI-made audio), worded by the platform from its failure text with the reason named (`replicaRefusalMessage`)
+ * and never retried (the same recordings fail again); any other error as it is.
  */
 function replicaFailure(err: unknown): unknown {
   // Only a failure about the recordings is theirs; a transient provider failure (busy, timed out, an internal

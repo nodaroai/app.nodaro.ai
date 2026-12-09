@@ -31,7 +31,7 @@ import { WIDGET_URI } from "../widgets/registrar.js"
 import { widgetModelOf } from "../widget-models.js"
 import { MODEL_CATALOG, modelIdsByKindMode, SEEDANCE_DRAFT_FINALIZE_PROVIDER, isSeedanceDraftCapable, VIDEO_UPSCALE_RESOLUTIONS } from "@nodaro/shared/model-catalog"
 import { EXPLICIT_4K_ONLY_VIDEO_MODELS, explicitFourKOf, isFourKResolution, lipSyncResolutions, lipSyncResolutionSummary, VIDEO_DYNAMIC_RANGES } from "@nodaro/shared/models"
-import { VIDEO_REF_LIMITS_BY_PROVIDER, SEEDANCE_2_REF_LIMITS, SEEDANCE_2_5_REF_LIMITS, MOTION_TRANSFER_PROVIDERS, LIP_SYNC_PROVIDERS, VIDEO_TO_VIDEO_NODE_PROVIDERS, isSeedanceVideoEditProvider, videoToVideoProviderOf, SEEDANCE_VIDEO_EDIT_SHAPE, SEEDANCE_VIDEO_EDIT_TASK_TYPE, SEEDANCE_REFERENCE_TASK_TYPES, CAPTION_TRANSCRIBE_LANES, TOPAZ_VIDEO_FPS_MAX, TOPAZ_VIDEO_FPS_MIN, VIDEO_UPSCALE_PROVIDERS, NODARO_MOTION_ENGINES, TEXT_TO_VIDEO_PROVIDERS, VIDEO_GEN_PROVIDERS, resolveVideoModeForInputs, EXTEND_VIDEO_PROVIDERS, canonicalVideoProvider, extendHasSoundSwitch, isGrokExtendProvider, type ExtendVideoProvider, NODARO_VIDEO_UPSCALE_PROVIDER, NODARO_VIDEO_UPSCALE_MODES, TOPAZ_RHEA_VIDEO_UPSCALE_PROVIDER } from "@nodaro/shared/models"
+import { VIDEO_REF_LIMITS_BY_PROVIDER, VIDEO_REF_WIRE_MAX, videoRefWireCaps, SEEDANCE_2_REF_LIMITS, MOTION_TRANSFER_PROVIDERS, LIP_SYNC_PROVIDERS, VIDEO_TO_VIDEO_NODE_PROVIDERS, isSeedanceVideoEditProvider, videoToVideoProviderOf, SEEDANCE_VIDEO_EDIT_SHAPE, SEEDANCE_VIDEO_EDIT_TASK_TYPE, SEEDANCE_REFERENCE_TASK_TYPES, CAPTION_TRANSCRIBE_LANES, TOPAZ_VIDEO_FPS_MAX, TOPAZ_VIDEO_FPS_MIN, VIDEO_UPSCALE_PROVIDERS, NODARO_MOTION_ENGINES, TEXT_TO_VIDEO_PROVIDERS, VIDEO_GEN_PROVIDERS, resolveVideoModeForInputs, EXTEND_VIDEO_PROVIDERS, canonicalVideoProvider, extendHasSoundSwitch, isGrokExtendProvider, type ExtendVideoProvider, NODARO_VIDEO_UPSCALE_PROVIDER, NODARO_VIDEO_UPSCALE_MODES, TOPAZ_RHEA_VIDEO_UPSCALE_PROVIDER } from "@nodaro/shared/models"
 import { ALL_CAPTION_STYLES, CAPTION_LOOK_IDS, SUPPORTED_FONT_NAMES, CAPTION_MAX_WORDS_PER_LINE_MIN, CAPTION_MAX_WORDS_PER_LINE_MAX } from "@nodaro/shared/captions"
 import { COMBINE_TRANSITION_IDS, AUDIO_CROSSFADE_CURVE_IDS, EDIT_PLAN_MODES, EDIT_PLAN_TIERS, EDL_SOURCE_ROLES, resolveEditPlanSources, describeAudioSyncOffsetIssue, transcriptSpeakerLabels, cameraSwitchEdlProblem, cameraSwitchSpeakerMap, speakerMapResultOf, cleanSpeakerNames, CAMERA_SWITCH_BOUNDS } from "@nodaro/shared/edl"
 import { type VideoAnalysisTier, VIDEO_ANALYSIS_TIER_LABELS, resolveVideoAnalysisModel } from "@nodaro/shared/llm-models"
@@ -202,18 +202,19 @@ const extendModelArg = z.preprocess((v) => canonicalVideoProvider(v), z.enum(EXT
  * The reference caps an MCP video call cuts its lists at: the model's own
  * (`VIDEO_REF_LIMITS_BY_PROVIDER`), except on a model that refuses an
  * over-limit request (`requestRefusesOverLimit`, Seedance 2.5 Flash — decided
- * 2026-11-16), whose lists go to the route uncut (up to the route's own body
- * limit) so the route refuses them with the limit named.
+ * 2026-11-16), whose lists go to the route uncut up to the route's own bound
+ * for that model (`videoRefWireCaps`) so the route refuses them with the
+ * limit named.
  */
 function mcpVideoRefCaps(provider: string): { images?: number; videos?: number; audio?: number } {
   // An audio-to-video model (catalog `drivingAudio`, LTX 2.5 Fast): its audio list goes to the route uncut
-  // (up to the route's own body limit), which measures and prices the one clip and refuses a second with
-  // the reason — as the API and SDK do — rather than this tool dropping it.
+  // (up to the route's own bound for that model), which measures and prices the one clip and refuses a
+  // second with the reason — as the API and SDK do — rather than this tool dropping it.
   const row = takesDrivingAudio(provider)
-    ? { ...(VIDEO_REF_LIMITS_BY_PROVIDER[provider] ?? {}), audio: SEEDANCE_2_5_REF_LIMITS.audio }
+    ? { ...(VIDEO_REF_LIMITS_BY_PROVIDER[provider] ?? {}), audio: videoRefWireCaps(provider).audio }
     : (VIDEO_REF_LIMITS_BY_PROVIDER[provider] ?? {})
   if (!row.requestRefusesOverLimit) return row
-  return { images: SEEDANCE_2_5_REF_LIMITS.images, videos: SEEDANCE_2_5_REF_LIMITS.videos, audio: SEEDANCE_2_5_REF_LIMITS.audio }
+  return videoRefWireCaps(provider)
 }
 
 /** A-14 (audit 2026-09-06): the lip_sync model list derives from LIP_SYNC_PROVIDERS and
@@ -308,7 +309,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
           .optional()
           .describe(
             "Identity/reference images (URLs or Nodaro asset IDs), capped at the model's own " +
-            "limit (seedance-2-5 30, seedance-2-5-flash / magi-2 10/5/5 img/vid/audio, more refused, seedance-2 family + minimax-h3 9, wan-3 / wan-3-prime 10, " +
+            "limit (happywan(-prime) 50, seedance-2-5 30, seedance-2-5-flash / magi-2 10/5/5 img/vid/audio, more refused, seedance-2 family + minimax-h3 9, wan-3 / wan-3-prime 10, " +
             "gemini-omni-video / gemini-omni-flash 7, gemini-omni-flash-1-2 6, veo3/veo3.1 3, ...). " +
             "Dropped on models with no reference path, except where the model's image-to-video " +
             "id takes them: grok then runs as grok-i2v (7). Accepts an array; a lone URL or " +
@@ -319,14 +320,14 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
           .optional()
           .describe(
             "Reference videos for style/motion transfer, capped at the model's own limit " +
-            "(seedance-2-5 10, seedance-2 family + minimax-h3 3, wan-3 / wan-3-prime / kling-4(-flash) / seedance-2-5-flash / magi-2 5, " +
+            "(seedance-2-5 / happywan(-prime) 10, seedance-2 family + minimax-h3 3, wan-3 / wan-3-prime / kling-4(-flash) / seedance-2-5-flash / magi-2 5, " +
             "gemini-omni-video / gemini-omni-flash / gemini-omni-flash-1-2 1). Wan 3.0 takes each clip at 1-15s and " +
-            "≤15s combined, and input video seconds + output duration must stay ≤30s. " +
+            "≤15s combined, and input video seconds + output duration must stay ≤30s; HappyWan 2-45s each, ≤45s combined, ≤90s with the output. " +
             "Dropped on models without video-reference support.",
           ),
         reference_video_captions: z
           .array(z.string().max(500))
-          .max(10)
+          .max(VIDEO_REF_WIRE_MAX.videos)
           .optional()
           .describe(
             "Index-aligned with reference_video_urls: what each clip is FOR. Rendered `@video_N: <caption>.`",
@@ -336,7 +337,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
           .optional()
           .describe(
             "Reference audio, capped per model (seedance-2-5 10; seedance-2 family, minimax-h3 3; " +
-            "wan-3 5, 1-15s each, ≤15s total; magi-2 5, 2-30s each, ≤30s total; kling-4 3, clip 1 = soundtrack; kling-4-flash 7, clip N = character N's voice if it's a subject); else dropped.",
+            "wan-3 5, 1-15s each, ≤15s total; happywan(-prime) 10, 2-45s each, ≤45s total; magi-2 5, 2-30s each, ≤30s total; kling-4 3, clip 1 = soundtrack; kling-4-flash 7, clip N = character N's voice if it's a subject); else dropped.",
           ),
         character_references: z
           .array(z.object({
@@ -652,7 +653,7 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
           .optional()
           .describe(
             "Identity/reference images (URLs or Nodaro asset IDs), capped at the model's own " +
-            "limit: seedance-2-5 30, seedance-2-5-flash / magi-2 10 (more is refused), seedance-2 family + minimax-h3 9, wan-3 / wan-3-prime 10, " +
+            "limit: happywan(-prime) 50, seedance-2-5 30, seedance-2-5-flash / magi-2 10 (more is refused), seedance-2 family + minimax-h3 9, wan-3 / wan-3-prime 10, " +
             "gemini-omni-video / gemini-omni-flash / kling-3-omni / grok-i2v 7, gemini-omni-flash-1-2 6, " +
             "happyhorse-ref2v 9, veo3/veo3.1 3. Resolved server-side; " +
             "silently dropped on models with no reference path. " +
@@ -663,8 +664,8 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
           .optional()
           .describe(
             "Reference videos for style/motion transfer (URLs or Nodaro asset IDs). " +
-            "seedance-2-5 up to 10, seedance-2-5-flash / magi-2 up to 5 (more is refused), seedance-2 family + minimax-h3 up to 3, wan-3 / wan-3-prime " +
-            "up to 5 (each clip 1-15s, ≤15s combined; input seconds + output duration ≤30s), " +
+            "seedance-2-5 / happywan(-prime) up to 10, seedance-2-5-flash / magi-2 up to 5 (more is refused), seedance-2 family + minimax-h3 up to 3, wan-3 / wan-3-prime " +
+            "up to 5 (each clip 1-15s, ≤15s combined; input seconds + output duration ≤30s; HappyWan 2-45s, ≤45s, ≤90s), " +
             "gemini-omni-video / gemini-omni-flash / gemini-omni-flash-1-2 1; " +
             "dropped on models without video-reference support. Ignored in 'frames' mode. " +
             "Accepts an array; a lone URL or JSON-stringified array is coerced.",
@@ -674,8 +675,8 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
           .optional()
           .describe(
             "Reference audio for soundtrack-driven motion (URLs or Nodaro asset IDs). " +
-            "seedance-2-5 up to 10, seedance-2-5-flash / magi-2 up to 5 (more is refused), seedance-2 family + minimax-h3 up to 3, wan-3 / wan-3-prime " +
-            "up to 5 (each clip 1-15s, ≤15s combined); dropped on models " +
+            "seedance-2-5 / happywan(-prime) up to 10, seedance-2-5-flash / magi-2 up to 5 (more is refused), seedance-2 family + minimax-h3 up to 3, wan-3 / wan-3-prime " +
+            "up to 5 (each clip 1-15s, ≤15s combined; HappyWan 2-45s, ≤45s); dropped on models " +
             "without audio-reference support. Ignored in 'frames' mode. " +
             "Accepts an array; a lone URL or JSON-stringified array is coerced.",
           ),
@@ -792,8 +793,9 @@ export function registerVideoVerbs({ server, session, fastify, videoRemakeSizes 
           : undefined)
       // Multimodal / identity refs — capped per model from the shared table
       // (the same source the routes and resolvers enforce), so every offered
-      // model carries refs at its own caps: Seedance 2.5 30/10/10, the 2.0
-      // family + Hailuo 3 9/3/3, gemini-omni 7 images, VEO 3.x 3 images, etc.
+      // model carries refs at its own caps (`mcpVideoRefCaps`): HappyWan
+      // 50/10/10, Seedance 2.5 30/10/10, the 2.0 family + Hailuo 3 9/3/3,
+      // gemini-omni 7 images, VEO 3.x 3 images, etc.
       // Models absent from the table have no reference-forwarding path —
       // their args are dropped here, matching route behavior.
       const refLimits = mcpVideoRefCaps(model)

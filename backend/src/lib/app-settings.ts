@@ -25,7 +25,7 @@ import { NODARO_MOTION_SHOT_LOCK_KEY, parseNodaroMotionShotLock, type NodaroMoti
 import { NODARO_MOTION_SHOT_LIST_FPS_KEY, parseNodaroMotionShotListFps, type NodaroMotionShotListFps } from "./nodaro-motion-shot-list-fps.js"
 import { NODARO_MOTION_FLASH_OFFER_KEY, parseNodaroMotionFlashOffer, type NodaroMotionFlashOffer } from "./nodaro-motion-flash-offer.js"
 import { videoRoutePolicyKey, videoRoutePriceFactorsKey, parseVideoRoutePolicy, parseVideoRoutePriceFactors, type VideoRoutePolicy, type VideoRoutePriceFactors } from "./video-route-policy.js"
-import { contentCheckSettingsKey, defaultContentCheckSettings, parseContentCheckSettings, type ContentCheckSettings } from "./content-check-settings.js"
+import { CONTENT_CHECK_REPLACEMENTS_KEY, contentCheckSettingsApplyReplacement, contentCheckSettingsKey, defaultContentCheckSettings, isContentCheckSettingsKey, parseContentCheckSettings, type ContentCheckSettings } from "./content-check-settings.js"
 import { NODARO_MOTION_FACE_GROW_KEY, parseNodaroMotionFaceGrow, type NodaroMotionFaceGrow } from "./nodaro-motion-face-grow-setting.js"
 import { NODARO_MOTION_STEPS_KEY, parseNodaroMotionSteps, type NodaroMotionSteps } from "./nodaro-motion-steps.js"
 import { NODARO_MOTION_PULSE_AUDIO_KEY, parseNodaroMotionPulseAudio, type CastSwapPulseAudio } from "./cast-swap-pulse-audio.js"
@@ -291,6 +291,8 @@ export interface AppSettings {
   video_route_listing?: unknown
   /** The content check's settings for this environment (content-check-settings.ts). No row: everything off. */
   content_check_settings: ContentCheckSettings
+  /** Whether a hook of any environment sharing this database was ever saved in a mode that sends answered texts (CONTENT_CHECK_REPLACEMENTS_KEY, or such a mode in any environment's row now). Absent: never. */
+  content_check_replacements_applied?: boolean
 }
 
 // The settings are kept in memory so a job does not read every row each time.
@@ -301,7 +303,9 @@ export interface AppSettings {
 let cachedSettings: AppSettings | null = null
 let cacheTimestamp = 0
 let cachedVersion: number | null = null
-const CACHE_TTL_MS = 60_000
+/** How long a kept copy of the settings is trusted at most (the whole rule while the version cannot be read). */
+export const APP_SETTINGS_CACHE_TTL_MS = 60_000
+const CACHE_TTL_MS = APP_SETTINGS_CACHE_TTL_MS
 
 // Stampede protection: if a refresh is in-flight, share the promise
 let inflight: Promise<AppSettings> | null = null
@@ -516,8 +520,16 @@ async function refreshSettings(): Promise<AppSettings> {
       settings.video_route_policy = parseVideoRoutePolicy(row.value)
       continue
     }
-    if (row.key === contentCheckSettingsKey()) {
-      settings.content_check_settings = parseContentCheckSettings(row.value)
+    if (isContentCheckSettingsKey(row.key)) {
+      // This environment's row is its settings; any environment's row that puts a hook in a mode
+      // that sends answered texts counts as the database's mark too (one written without it).
+      const stored = parseContentCheckSettings(row.value)
+      if (row.key === contentCheckSettingsKey()) settings.content_check_settings = stored
+      if (contentCheckSettingsApplyReplacement(stored)) settings.content_check_replacements_applied = true
+      continue
+    }
+    if (row.key === CONTENT_CHECK_REPLACEMENTS_KEY) {
+      if (row.value === true) settings.content_check_replacements_applied = true
       continue
     }
     if (row.key === "video_route_listing") {

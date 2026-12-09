@@ -17,6 +17,7 @@
  */
 import { supabase } from "./supabase.js"
 import { getRuntimeEnv } from "./runtime-env.js"
+import { isMissingTableError } from "./postgrest-errors.js"
 import type { CleanContentCheckRecord, ContentCheckActiveMode, ContentCheckDecision, ContentCheckError, ContentCheckHook, ContentCheckSupplier } from "./content-check.js"
 
 export interface ContentCheckRow {
@@ -78,6 +79,73 @@ export function contentCheckInsert(row: ContentCheckRow, runtimeEnv: string): Re
 
 interface InsertReturningId {
   insert(row: Record<string, unknown>): { select(columns: "id"): { single(): PromiseLike<{ data: { id: string } | null; error: { message: string; code?: string } | null }> } }
+}
+
+type RequestChecksAnswer = PromiseLike<{ data: unknown[] | null; error: { message: string; code?: string } | null }>
+interface RequestChecksQuery {
+  eq(column: "supplier", value: ContentCheckSupplier): RequestChecksQuery
+  abortSignal(signal: AbortSignal): RequestChecksAnswer
+}
+interface ReadsRequestChecks {
+  select(columns: "job_id"): {
+    in(column: "job_id", values: string[]): {
+      eq(column: "hook", value: "request"): {
+        eq(column: "text_replaced", value: true): RequestChecksQuery
+      }
+    }
+  }
+}
+
+/**
+ * How long a read of which jobs had their texts replaced may take: it sits in
+ * a job read, which it must never hold up. Past it, the answer is unknown.
+ */
+export const REPLACED_TEXT_READ_TIMEOUT_MS = 1_500
+
+/** The most jobs one read names (a page of a list can name more: it is read in parts, at once). */
+export const REPLACED_TEXT_READ_CHUNK = 50
+
+/**
+ * Which of these jobs had a request check recorded with its texts replaced
+ * (decision `rewritten`: the request was prepared with the answered texts),
+ * by `supplier`'s check when one is named. Reads of at most
+ * {@link REPLACED_TEXT_READ_CHUNK} jobs, all at once. Never throws. A table
+ * this database does not have holds no record: none of them. Any other read
+ * error, or no answer to every part within
+ * {@link REPLACED_TEXT_READ_TIMEOUT_MS}: null, unknown
+ * (`content-check-replaced.ts` decides what that means where it is asked).
+ */
+export async function jobsWithRequestTextReplaced(jobIds: readonly string[], supplier?: ContentCheckSupplier): Promise<Set<string> | null> {
+  const ids = [...new Set(jobIds.filter((id) => UUID.test(id)))]
+  if (ids.length === 0) return new Set()
+  const abort = new AbortController()
+  const timer = setTimeout(() => abort.abort(), REPLACED_TEXT_READ_TIMEOUT_MS)
+  const timedOut = new Promise<null>((resolve) => abort.signal.addEventListener("abort", () => resolve(null), { once: true }))
+  try {
+    const parts: string[][] = []
+    for (let i = 0; i < ids.length; i += REPLACED_TEXT_READ_CHUNK) parts.push(ids.slice(i, i + REPLACED_TEXT_READ_CHUNK))
+    const answers = await Promise.race([Promise.all(parts.map((part) => readReplacedPart(part, supplier, abort.signal))), timedOut])
+    if (answers === null || answers.some((a) => a === null)) return null
+    return new Set(answers.flatMap((a) => [...a!]))
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
+    abort.abort()
+  }
+}
+
+async function readReplacedPart(ids: string[], supplier: ContentCheckSupplier | undefined, signal: AbortSignal): Promise<Set<string> | null> {
+  const table = supabase.from("content_checks" as "assets") as unknown as ReadsRequestChecks
+  let query = table.select("job_id").in("job_id", ids).eq("hook", "request").eq("text_replaced", true)
+  if (supplier) query = query.eq("supplier", supplier)
+  const { data, error } = await query.abortSignal(signal)
+  if (error) return isMissingTableError(error) ? new Set() : null
+  if (!Array.isArray(data)) return null
+  return new Set(data.flatMap((row) => {
+    const id = (row as { job_id?: unknown } | null)?.job_id
+    return typeof id === "string" ? [id] : []
+  }))
 }
 
 /** Writes the row; answers its id, or null when the write failed (logged, never thrown). */

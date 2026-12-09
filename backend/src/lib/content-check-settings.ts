@@ -15,11 +15,31 @@
  */
 import { z } from "zod"
 import { getRuntimeEnv } from "./runtime-env.js"
-import { isContentCheckSettingMode, type ContentCheckSettingMode, type ContentCheckSupplier } from "./content-check.js"
+import { contentCheckModeAppliesReplacement, isContentCheckSettingMode, type ContentCheckSettingMode, type ContentCheckSupplier } from "./content-check.js"
+
+const SETTINGS_KEY_PREFIX = "content_check_settings:"
 
 export function contentCheckSettingsKey(env = getRuntimeEnv()): string {
-  return `content_check_settings:${env}`
+  return `${SETTINGS_KEY_PREFIX}${env}`
 }
+
+/** Whether `key` names the content check's settings row of some environment (this one or another sharing the database). */
+export function isContentCheckSettingsKey(key: unknown): boolean {
+  return typeof key === "string" && key.startsWith(SETTINGS_KEY_PREFIX)
+}
+
+/**
+ * One row for the whole database (every environment that shares it): set to
+ * `true` by the save that first puts a hook of any environment in a mode
+ * that sends the checker's answered texts, and never cleared. While it is not
+ * set, no request in this database went out with answered texts, so nothing
+ * asks the check's record whether one did (`content-check-replaced.ts`).
+ * Written only by that save (`ee/lib/content-check-admin.ts`); the generic
+ * settings route refuses the key. A settings row of any environment that puts
+ * a hook in such a mode counts as the mark too (`lib/app-settings.ts`): a row
+ * written some other way is never read as "none sent".
+ */
+export const CONTENT_CHECK_REPLACEMENTS_KEY = "content_check_replacements_applied"
 
 /** The suppliers' switches, keyed as stored. */
 export interface ContentCheckSupplierSwitches {
@@ -57,6 +77,21 @@ export const contentCheckSettingsSchema = z.object({
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v)
 
+/**
+ * A stored hook mode as this build reads it: a mode it knows as itself; a
+ * mode it does not know (saved by a newer build) as `record`; anything else
+ * (absent, not a word) as `fallback`. A newer mode always turns a check on, so
+ * a build that predates it still checks and records rather than skipping the
+ * check. `record` never sends a replacement and never stops a run on a failing
+ * answer, but it does stop one where every mode does: on a severe answer, and
+ * on a check that cannot answer when the checker declares that such a check
+ * stops the run.
+ */
+function storedMode(value: unknown, fallback: ContentCheckSettingMode): ContentCheckSettingMode {
+  if (isContentCheckSettingMode(value)) return value
+  return typeof value === "string" && /^[a-z][a-z_-]{0,39}$/.test(value) ? "record" : fallback
+}
+
 /** Reads a stored row tolerantly: every field that does not parse is its default. */
 export function parseContentCheckSettings(raw: unknown): ContentCheckSettings {
   const defaults = defaultContentCheckSettings()
@@ -64,8 +99,8 @@ export function parseContentCheckSettings(raw: unknown): ContentCheckSettings {
   const switches = isPlainObject(raw.suppliers) ? raw.suppliers : {}
   const flag = (value: unknown, fallback: boolean) => (typeof value === "boolean" ? value : fallback)
   return {
-    request: isContentCheckSettingMode(raw.request) ? raw.request : defaults.request,
-    result: isContentCheckSettingMode(raw.result) ? raw.result : defaults.result,
+    request: storedMode(raw.request, defaults.request),
+    result: storedMode(raw.result, defaults.result),
     suppliers: {
       alternateRoute: flag(switches.alternateRoute, defaults.suppliers.alternateRoute),
       fal: flag(switches.fal, defaults.suppliers.fal),
@@ -73,6 +108,11 @@ export function parseContentCheckSettings(raw: unknown): ContentCheckSettings {
     },
     checker: isPlainObject(raw.checker) ? { ...raw.checker } : defaults.checker,
   }
+}
+
+/** Whether these settings put either hook in a mode that sends the checker's answered texts. */
+export function contentCheckSettingsApplyReplacement(settings: ContentCheckSettings): boolean {
+  return contentCheckModeAppliesReplacement(settings.request) || contentCheckModeAppliesReplacement(settings.result)
 }
 
 /** Whether runs to `supplier` are checked at all. */

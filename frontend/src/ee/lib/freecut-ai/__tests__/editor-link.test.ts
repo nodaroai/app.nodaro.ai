@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createEditorLink, EditorLinkError } from "../editor-link"
+import { createEditorLink, EditorLinkError, withOwnBatches } from "../editor-link"
 
 /**
  * The line to the editor, as an agent session uses it: the editor's own
@@ -122,5 +122,66 @@ describe("editor link: an agent session's requests", () => {
     const settled = expect(reading).rejects.toBeInstanceOf(EditorLinkError)
     vi.advanceTimersByTime(1_001)
     await settled
+  })
+})
+
+describe("editor link: the panel's own edits", () => {
+  const BATCH_UNDO = ["edit-ops", "agent-session"]
+
+  it("an undo by label is sent exactly as before", () => {
+    void link.undoEdit("Captions").catch(() => undefined)
+    expect(sent().message).toEqual({ type: "NODARO_UNDO_EDIT", payload: { label: "Captions", requestId: expect.any(String) } })
+  })
+
+  it("an undo by batch id names the batch, and its label for an editor that undoes by label only", async () => {
+    const undoing = link.undoEdit("Captions", "p_1")
+    const { message } = sent()
+    expect(message).toEqual({ type: "NODARO_UNDO_EDIT", payload: { label: "Captions", batchId: "p_1", requestId: expect.any(String) } })
+    answer("FREECUT_UNDO_RESULT", { requestId: message.payload.requestId, undone: false, reason: "not_on_top", top: { label: "Captions", batchId: "b_1", agent: "captions" } })
+    await expect(undoing).resolves.toMatchObject({ undone: false })
+  })
+
+  it("with an editor that undoes by batch id, each edit with an undo entry goes under a new batch id of its own, which the answer names", async () => {
+    const own = withOwnBatches(link, BATCH_UNDO)
+    const first = own.applyOps("Captions", [{ op: "addTranscriptCaptions" }])
+    const firstSent = sent().message
+    answer("FREECUT_OPS_RESULT", { requestId: firstSent.payload.requestId, ok: true, recorded: true, revision: 2 })
+    const second = own.applyOps("Captions", [{ op: "addTranscriptCaptions" }])
+    const secondSent = sent().message
+    answer("FREECUT_OPS_RESULT", { requestId: secondSent.payload.requestId, ok: true, recorded: true, revision: 3 })
+    const ids = [firstSent.payload.batchId, secondSent.payload.batchId]
+    // Never an agent's batch: an agent session's undo names only the batch ids the server made (`b_`).
+    for (const id of ids) expect(id).toMatch(/^p_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
+    expect(ids[0]).not.toBe(ids[1])
+    expect(firstSent.payload).not.toHaveProperty("agent")
+    await expect(first).resolves.toMatchObject({ ok: true, batchId: ids[0] })
+    await expect(second).resolves.toMatchObject({ ok: true, batchId: ids[1] })
+  })
+
+  it("reads the timeline an edit under its batch id leaves as the editor's timeline answer reports it: as long as its items reach", async () => {
+    const own = withOwnBatches(link, BATCH_UNDO)
+    const applying = own.applyOps("Captions", [{ op: "addTranscriptCaptions" }])
+    const { message } = sent()
+    // An edit with a batch id is answered the timeline agents read: a layer composition reports the length it was given.
+    const items = [{ id: "a", from: 0, durationInFrames: 120 }, { id: "b", from: 90, durationInFrames: 210 }]
+    answer("FREECUT_OPS_RESULT", { requestId: message.payload.requestId, ok: true, recorded: true, revision: 2, timeline: { fps: 30, durationInFrames: 900, items } })
+    expect((await applying).timeline).toEqual({ fps: 30, durationInFrames: 300, items })
+  })
+
+  it("an edit with no undo entry, or with a batch id already given, keeps what it was sent with", () => {
+    const own = withOwnBatches(link, BATCH_UNDO)
+    void own.applyOps("New tab", [{ op: "createSequence" }], { history: false }).catch(() => undefined)
+    expect(sent().message.payload).not.toHaveProperty("batchId")
+    void own.applyOps("Trim", [{ op: "removeItems", ids: ["a"] }], { batchId: "b_1", agent: "cutter" }).catch(() => undefined)
+    expect(sent().message.payload).toMatchObject({ batchId: "b_1", agent: "cutter" })
+  })
+
+  it("with an editor that does not undo by batch id, the edits are sent exactly as before", async () => {
+    const own = withOwnBatches(link, ["edit-ops"])
+    const applying = own.applyOps("Captions", [{ op: "addTranscriptCaptions" }])
+    const { message } = sent()
+    expect(Object.keys(message.payload).sort()).toEqual(["label", "ops", "requestId"])
+    answer("FREECUT_OPS_RESULT", { requestId: message.payload.requestId, ok: true, recorded: true })
+    expect(await applying).not.toHaveProperty("batchId")
   })
 })

@@ -92,6 +92,8 @@ export interface OpsResult {
   /** Why a batch with a batch id was refused (`too_late`: past its `commitBy`, capability `agent-deadline`). */
   readonly reason?: "revision_changed" | "op_failed" | "too_late"
   readonly failedIndex?: number
+  /** The batch id the panel's own link sent the edit under (`withOwnBatches`); the editor does not send it back. */
+  readonly batchId?: string
 }
 
 const REPLY_TIMEOUT_MS = 45_000
@@ -141,7 +143,14 @@ export interface EditorLink {
   getTimeline(): Promise<unknown>
   /** One undo entry under `label`; `history: false` applies without one (a new tab, not an edit of this timeline). */
   applyOps(label: string, ops: ReadonlyArray<Record<string, unknown>>, options?: ApplyOptions): Promise<OpsResult>
-  undoEdit(label: string): Promise<{ readonly undone: boolean; readonly timeline?: unknown }>
+  /**
+   * Undoes the newest undo entry when it is an edit request with that label.
+   * Given the `batchId` it went under, an editor that keeps batch ids
+   * (capability `agent-session`) undoes exactly that batch, and only while it
+   * is the newest entry; the label rides along for an editor that undoes by
+   * label only.
+   */
+  undoEdit(label: string, batchId?: string): Promise<{ readonly undone: boolean; readonly timeline?: unknown }>
   importFile(ref: string, name: string, type: string, buffer: ArrayBuffer): void
   playback(action: "seek" | "play" | "pause", frame?: number): void
   /** Shows the original, both split, or the edit, in the editor's player. */
@@ -250,8 +259,8 @@ export function createEditorLink(frame: () => Window | null | undefined, origin:
         },
         { timeoutMs: options?.timeoutMs },
       )) as unknown as OpsResult,
-    undoEdit: async (label) => {
-      const reply = await ask(NODARO_UNDO_EDIT, { label })
+    undoEdit: async (label, batchId) => {
+      const reply = await ask(NODARO_UNDO_EDIT, { label, ...(batchId ? { batchId } : {}) })
       return { undone: reply.undone === true, timeline: reply.timeline }
     },
     undoBatch: (batchId, options) =>
@@ -277,6 +286,54 @@ export function createEditorLink(frame: () => Window | null | undefined, origin:
         entry.reject(new EditorLinkError("closed"))
       }
       waiting.clear()
+    },
+  }
+}
+
+/** An editor that keeps a batch id in each undo entry and undoes one batch by its id. */
+const BATCH_UNDO_CAPABILITY = "agent-session"
+
+/**
+ * A batch id for an edit the panel makes itself. Never `b_`: an agent session
+ * may undo only the `b_` batches the server made for its own edits, so it can
+ * never name one of these.
+ */
+const newOwnBatchId = () => `p_${crypto.randomUUID()}`
+
+/**
+ * The timeline as the editor's timeline answer reports it: as long as its items
+ * reach. An edit with a batch id is answered the timeline agents read, which
+ * differs in that one field: a layer composition reports the length it was
+ * given. The panel reads the length its items reach, as after any other edit.
+ */
+function lengthItemsReach(timeline: unknown): unknown {
+  if (timeline === null || typeof timeline !== "object") return timeline
+  const { items } = timeline as { readonly items?: unknown }
+  if (!Array.isArray(items)) return timeline
+  const end = items.reduce<number>((reach, item: unknown) => {
+    const { from, durationInFrames } = (item ?? {}) as { readonly from?: unknown; readonly durationInFrames?: unknown }
+    return typeof from === "number" && typeof durationInFrames === "number" ? Math.max(reach, from + durationInFrames) : reach
+  }, 0)
+  return { ...timeline, durationInFrames: end }
+}
+
+/**
+ * The panel's own line to the editor. With an editor that keeps batch ids,
+ * each edit it makes with an undo entry goes under a batch id of its own, and
+ * the answer names it (`batchId`), so the panel undoes exactly its own edits:
+ * an agent's batch that carries the same label is never undone in their place.
+ * An edit with no undo entry, or one already given a batch id, is sent as it
+ * is; so is every edit to an editor without batch ids.
+ */
+export function withOwnBatches(link: EditorLink, capabilities: readonly string[]): EditorLink {
+  if (!capabilities.includes(BATCH_UNDO_CAPABILITY)) return link
+  return {
+    ...link,
+    applyOps: async (label, ops, options) => {
+      if (options?.history === false || options?.batchId) return link.applyOps(label, ops, options)
+      const batchId = newOwnBatchId()
+      const answer = await link.applyOps(label, ops, { ...options, batchId })
+      return { ...answer, ...(answer.timeline === undefined ? {} : { timeline: lengthItemsReach(answer.timeline) }), batchId }
     },
   }
 }

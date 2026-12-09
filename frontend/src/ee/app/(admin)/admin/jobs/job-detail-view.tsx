@@ -6,7 +6,9 @@ import { JobAssetView } from "@/components/admin/job-asset-view"
 import { JobSourceBadge } from "@/components/admin/job-source-badge"
 import type { AdminJob } from "@/ee/hooks/queries/use-admin-queries"
 import { JobGenerationDetails, JobRunSteps, JobSkippedSteps, JobStepOutputs } from "./job-generation-details"
-import { creditDetailLines } from "./admin-job-credits"
+import { chargedDollarLines, creditDetailLines } from "./admin-job-credits"
+import { rowJobType } from "./job-kinds"
+import { voiceChangerFacts } from "./job-voice-changer-details"
 
 /**
  * One job's details, shared by the Jobs page's detail dialog and the job page
@@ -171,10 +173,20 @@ export function JobInfoSections({
 
       <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm border rounded-lg p-4">
         <div>
+          <span className="text-muted-foreground">Type</span>
+          <p className="break-all">{rowJobType(job) ?? "-"}</p>
+        </div>
+        <div>
           <span className="text-muted-foreground">Provider</span>
           <p>{job.provider ?? "-"}</p>
         </div>
         {full && <JobGenerationDetails input={full.input_data} />}
+        {full && voiceChangerFacts(full.input_data).map(({ label, text }) => (
+          <div key={label} className="min-w-0">
+            <span className="text-muted-foreground">{label}</span>
+            <p className="break-words">{text}</p>
+          </div>
+        ))}
         <div>
           <span className="text-muted-foreground">Cost</span>
           <p>{job.display_cost != null ? `$${job.display_cost.toFixed(4)}` : "-"}</p>
@@ -183,6 +195,12 @@ export function JobInfoSections({
           <span className="text-muted-foreground">Provider Cost</span>
           <p>{job.provider_cost != null ? `$${job.provider_cost.toFixed(4)}` : "-"}</p>
         </div>
+        {chargedDollarLines(job).length > 0 && (
+          <div>
+            <span className="text-muted-foreground">Charged in dollars</span>
+            {chargedDollarLines(job).map((line) => <p key={line}>{line}</p>)}
+          </div>
+        )}
         <div>
           <span className="text-muted-foreground">Credits</span>
           {/* The settled charge beside the hold (jobs.credits is the hold), and a parent's run with its steps. */}

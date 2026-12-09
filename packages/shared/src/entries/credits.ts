@@ -24,6 +24,7 @@ export {
   normalizedImageGenModelId,
   imageGenAutoAspectNeedsSourceImage,
   buildVideoCreditModelIdentifier,
+  referenceVideoInputPartCreditId,
   videoHdrAddonCreditId,
   seedanceVideoEditCreditId,
   tailExtendCreditId,

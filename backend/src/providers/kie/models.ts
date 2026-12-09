@@ -1965,6 +1965,47 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
     allowedDurations: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30],
   },
 
+  // HappyWan / HappyWan Prime — Alibaba's HappyWan video model, a DIFFERENT
+  // model from Wan 3.0 that speaks the same request shape (integer duration,
+  // UPPERCASE resolution, the boolean `audio` lever, frames or reference
+  // lists, never both), so it is dispatched through the same bespoke
+  // `runWan3` (`speaksWan3Request`) and `extraParams` is DECLARATIVE ONLY,
+  // as on wan-3. Against Wan 3.0: 2-45s or a length the model picks
+  // (`duration: -1`), a lone last frame, 50 images / 10 videos / 10 audio
+  // clips, `reference_task_type: "reference"` on a reference run, and NO seed.
+  // KIE's edit / extend task types are not offered.
+  //
+  // Per-second billing (KIE): HappyWan 10 / 20 / 40 cr/s at 480P / 720P /
+  // 1080P (its reference clips at the same rate); Prime 13.6 / 28 / 56 cr/s
+  // (its clips at 8.16 / 16.8 / 33.6). `credits`/`cost` are the KIE-side
+  // DEFAULT tier (5s @720P) for audit logging only; the runner reports each
+  // run's cost (`happywanSendCostUsd`).
+  // See: docs.kie.ai/market/happywan/video and /video-prime (read 2026-12-09).
+  "happywan": {
+    model: "happywan/video",
+    safetyLevers: [NSFW_CHECKER_LEVER],
+    credits: 100,            // KIE: 20 cr/s × 5 (5s @720P default tier)
+    cost: 0.50,
+    imageParam: "first_frame_url",
+    supportsEndFrame: true,
+    endFrameParam: "last_frame_url",
+    omitSeed: true,          // no seed in the schema (catalog `noSeed`)
+    extraParams: { resolution: "720p", aspect_ratio: "adaptive", duration: 5, audio: true },
+    allowedDurations: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45],
+  },
+  "happywan-prime": {
+    model: "happywan/video-prime",
+    safetyLevers: [NSFW_CHECKER_LEVER],
+    credits: 140,            // KIE: 28 cr/s × 5 (5s @720P default tier)
+    cost: 0.70,
+    imageParam: "first_frame_url",
+    supportsEndFrame: true,
+    endFrameParam: "last_frame_url",
+    omitSeed: true,
+    extraParams: { resolution: "720p", aspect_ratio: "adaptive", duration: 5, audio: true },
+    allowedDurations: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45],
+  },
+
   // Gemini Omni Flash 1.1 — the faster/cheaper Omni tier. Same multimodal
   // request shape as gemini-omni-video (runGeminiOmni builds `image_urls` +
   // `video_list` itself, so no imageParam), but note the KIE id carries the
@@ -2369,6 +2410,27 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
     cost: 0.63,
     extraParams: { resolution: "720p", aspect_ratio: "adaptive", duration: 5, audio: true },
     allowedDurations: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30],
+  },
+
+  // HappyWan / Prime T2V — ONE KIE id per SKU serves every mode, registered
+  // in both maps like wan-3 (see the i2v entries above).
+  "happywan": {
+    model: "happywan/video",
+    safetyLevers: [NSFW_CHECKER_LEVER],
+    credits: 100,            // KIE: 20 cr/s × 5 (5s @720P default tier)
+    cost: 0.50,
+    omitSeed: true,
+    extraParams: { resolution: "720p", aspect_ratio: "adaptive", duration: 5, audio: true },
+    allowedDurations: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45],
+  },
+  "happywan-prime": {
+    model: "happywan/video-prime",
+    safetyLevers: [NSFW_CHECKER_LEVER],
+    credits: 140,            // KIE: 28 cr/s × 5 (5s @720P default tier)
+    cost: 0.70,
+    omitSeed: true,
+    extraParams: { resolution: "720p", aspect_ratio: "adaptive", duration: 5, audio: true },
+    allowedDurations: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45],
   },
 
   // Wan 2.7 T2V — 2–15s, 720p/1080p

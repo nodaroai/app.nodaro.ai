@@ -1819,6 +1819,116 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "wan-3-prime:17s:1080p": 2150, "wan-3-prime:18s:1080p": 2270, "wan-3-prime:19s:1080p": 2400, "wan-3-prime:20s:1080p": 2520, "wan-3-prime:21s:1080p": 2650,
   "wan-3-prime:22s:1080p": 2780, "wan-3-prime:23s:1080p": 2900, "wan-3-prime:24s:1080p": 3030, "wan-3-prime:25s:1080p": 3150, "wan-3-prime:26s:1080p": 3280,
   "wan-3-prime:27s:1080p": 3410, "wan-3-prime:28s:1080p": 3530, "wan-3-prime:29s:1080p": 3660, "wan-3-prime:30s:1080p": 3780,
+  // ── HappyWan (KIE happywan/video) and HappyWan Prime (happywan/video-prime) ──
+  //    A different model from Wan 3.0. Per-second billing at three resolution
+  //    rates (decided 2026-12-09): credits = KIE credits per second × 2.5 ×
+  //    seconds, each row rounded UP to a whole credit. KIE cr/s at
+  //    480P/720P/1080P: happywan 10 / 20 / 40, happywan-prime 13.6 / 28 / 56.
+  //    ONE ROW PER SECOND across 2-45s: the tier lookup snaps UP and falls back
+  //    to the LAST tier, and commit_credits only ever refunds a surplus.
+  //    The bare id is the DEFAULT render (5s @ 720p): PRICING_DEFAULT_RESOLUTION
+  //    = "720p" (@nodaro/shared), which runWan3 always sends (KIE's own default
+  //    is 1080P). An automatic length (`-1`) holds the 45s row and settles on
+  //    the delivered seconds.
+  //    A run with reference VIDEO(s) bills the clips' seconds on top of the
+  //    output's own row, as a part of their own (`billsReferenceVideoInputPart`,
+  //    seedance2-ref-video-credits.ts): HappyWan at these same rows, rounded up
+  //    to a whole second; Prime "at a separate input-video rate", the
+  //    `happywan-prime-ref-video` rows below (KIE 8.16 / 16.8 / 33.6 cr/s). Not
+  //    a "-ref" dimension: output + clips reach 90 s, past the 45 s rows.
+  //    Machine-generated with migration 934 — never edit one value by hand.
+  "happywan": 250,            // (5s 720p default render)
+  // 480p — 25 per second
+  "happywan:2s:480p": 50, "happywan:3s:480p": 75, "happywan:4s:480p": 100, "happywan:5s:480p": 125, "happywan:6s:480p": 150,
+  "happywan:7s:480p": 175, "happywan:8s:480p": 200, "happywan:9s:480p": 225, "happywan:10s:480p": 250, "happywan:11s:480p": 275,
+  "happywan:12s:480p": 300, "happywan:13s:480p": 325, "happywan:14s:480p": 350, "happywan:15s:480p": 375, "happywan:16s:480p": 400,
+  "happywan:17s:480p": 425, "happywan:18s:480p": 450, "happywan:19s:480p": 475, "happywan:20s:480p": 500, "happywan:21s:480p": 525,
+  "happywan:22s:480p": 550, "happywan:23s:480p": 575, "happywan:24s:480p": 600, "happywan:25s:480p": 625, "happywan:26s:480p": 650,
+  "happywan:27s:480p": 675, "happywan:28s:480p": 700, "happywan:29s:480p": 725, "happywan:30s:480p": 750, "happywan:31s:480p": 775,
+  "happywan:32s:480p": 800, "happywan:33s:480p": 825, "happywan:34s:480p": 850, "happywan:35s:480p": 875, "happywan:36s:480p": 900,
+  "happywan:37s:480p": 925, "happywan:38s:480p": 950, "happywan:39s:480p": 975, "happywan:40s:480p": 1000, "happywan:41s:480p": 1025,
+  "happywan:42s:480p": 1050, "happywan:43s:480p": 1075, "happywan:44s:480p": 1100, "happywan:45s:480p": 1125,
+  // 720p — 50 per second
+  "happywan:2s:720p": 100, "happywan:3s:720p": 150, "happywan:4s:720p": 200, "happywan:5s:720p": 250, "happywan:6s:720p": 300,
+  "happywan:7s:720p": 350, "happywan:8s:720p": 400, "happywan:9s:720p": 450, "happywan:10s:720p": 500, "happywan:11s:720p": 550,
+  "happywan:12s:720p": 600, "happywan:13s:720p": 650, "happywan:14s:720p": 700, "happywan:15s:720p": 750, "happywan:16s:720p": 800,
+  "happywan:17s:720p": 850, "happywan:18s:720p": 900, "happywan:19s:720p": 950, "happywan:20s:720p": 1000, "happywan:21s:720p": 1050,
+  "happywan:22s:720p": 1100, "happywan:23s:720p": 1150, "happywan:24s:720p": 1200, "happywan:25s:720p": 1250, "happywan:26s:720p": 1300,
+  "happywan:27s:720p": 1350, "happywan:28s:720p": 1400, "happywan:29s:720p": 1450, "happywan:30s:720p": 1500, "happywan:31s:720p": 1550,
+  "happywan:32s:720p": 1600, "happywan:33s:720p": 1650, "happywan:34s:720p": 1700, "happywan:35s:720p": 1750, "happywan:36s:720p": 1800,
+  "happywan:37s:720p": 1850, "happywan:38s:720p": 1900, "happywan:39s:720p": 1950, "happywan:40s:720p": 2000, "happywan:41s:720p": 2050,
+  "happywan:42s:720p": 2100, "happywan:43s:720p": 2150, "happywan:44s:720p": 2200, "happywan:45s:720p": 2250,
+  // 1080p — 100 per second
+  "happywan:2s:1080p": 200, "happywan:3s:1080p": 300, "happywan:4s:1080p": 400, "happywan:5s:1080p": 500, "happywan:6s:1080p": 600,
+  "happywan:7s:1080p": 700, "happywan:8s:1080p": 800, "happywan:9s:1080p": 900, "happywan:10s:1080p": 1000, "happywan:11s:1080p": 1100,
+  "happywan:12s:1080p": 1200, "happywan:13s:1080p": 1300, "happywan:14s:1080p": 1400, "happywan:15s:1080p": 1500, "happywan:16s:1080p": 1600,
+  "happywan:17s:1080p": 1700, "happywan:18s:1080p": 1800, "happywan:19s:1080p": 1900, "happywan:20s:1080p": 2000, "happywan:21s:1080p": 2100,
+  "happywan:22s:1080p": 2200, "happywan:23s:1080p": 2300, "happywan:24s:1080p": 2400, "happywan:25s:1080p": 2500, "happywan:26s:1080p": 2600,
+  "happywan:27s:1080p": 2700, "happywan:28s:1080p": 2800, "happywan:29s:1080p": 2900, "happywan:30s:1080p": 3000, "happywan:31s:1080p": 3100,
+  "happywan:32s:1080p": 3200, "happywan:33s:1080p": 3300, "happywan:34s:1080p": 3400, "happywan:35s:1080p": 3500, "happywan:36s:1080p": 3600,
+  "happywan:37s:1080p": 3700, "happywan:38s:1080p": 3800, "happywan:39s:1080p": 3900, "happywan:40s:1080p": 4000, "happywan:41s:1080p": 4100,
+  "happywan:42s:1080p": 4200, "happywan:43s:1080p": 4300, "happywan:44s:1080p": 4400, "happywan:45s:1080p": 4500,
+  "happywan-prime": 350,      // (5s 720p default render)
+  // 480p — 34 per second
+  "happywan-prime:2s:480p": 68, "happywan-prime:3s:480p": 102, "happywan-prime:4s:480p": 136, "happywan-prime:5s:480p": 170, "happywan-prime:6s:480p": 204,
+  "happywan-prime:7s:480p": 238, "happywan-prime:8s:480p": 272, "happywan-prime:9s:480p": 306, "happywan-prime:10s:480p": 340, "happywan-prime:11s:480p": 374,
+  "happywan-prime:12s:480p": 408, "happywan-prime:13s:480p": 442, "happywan-prime:14s:480p": 476, "happywan-prime:15s:480p": 510, "happywan-prime:16s:480p": 544,
+  "happywan-prime:17s:480p": 578, "happywan-prime:18s:480p": 612, "happywan-prime:19s:480p": 646, "happywan-prime:20s:480p": 680, "happywan-prime:21s:480p": 714,
+  "happywan-prime:22s:480p": 748, "happywan-prime:23s:480p": 782, "happywan-prime:24s:480p": 816, "happywan-prime:25s:480p": 850, "happywan-prime:26s:480p": 884,
+  "happywan-prime:27s:480p": 918, "happywan-prime:28s:480p": 952, "happywan-prime:29s:480p": 986, "happywan-prime:30s:480p": 1020, "happywan-prime:31s:480p": 1054,
+  "happywan-prime:32s:480p": 1088, "happywan-prime:33s:480p": 1122, "happywan-prime:34s:480p": 1156, "happywan-prime:35s:480p": 1190, "happywan-prime:36s:480p": 1224,
+  "happywan-prime:37s:480p": 1258, "happywan-prime:38s:480p": 1292, "happywan-prime:39s:480p": 1326, "happywan-prime:40s:480p": 1360, "happywan-prime:41s:480p": 1394,
+  "happywan-prime:42s:480p": 1428, "happywan-prime:43s:480p": 1462, "happywan-prime:44s:480p": 1496, "happywan-prime:45s:480p": 1530,
+  // 720p — 70 per second
+  "happywan-prime:2s:720p": 140, "happywan-prime:3s:720p": 210, "happywan-prime:4s:720p": 280, "happywan-prime:5s:720p": 350, "happywan-prime:6s:720p": 420,
+  "happywan-prime:7s:720p": 490, "happywan-prime:8s:720p": 560, "happywan-prime:9s:720p": 630, "happywan-prime:10s:720p": 700, "happywan-prime:11s:720p": 770,
+  "happywan-prime:12s:720p": 840, "happywan-prime:13s:720p": 910, "happywan-prime:14s:720p": 980, "happywan-prime:15s:720p": 1050, "happywan-prime:16s:720p": 1120,
+  "happywan-prime:17s:720p": 1190, "happywan-prime:18s:720p": 1260, "happywan-prime:19s:720p": 1330, "happywan-prime:20s:720p": 1400, "happywan-prime:21s:720p": 1470,
+  "happywan-prime:22s:720p": 1540, "happywan-prime:23s:720p": 1610, "happywan-prime:24s:720p": 1680, "happywan-prime:25s:720p": 1750, "happywan-prime:26s:720p": 1820,
+  "happywan-prime:27s:720p": 1890, "happywan-prime:28s:720p": 1960, "happywan-prime:29s:720p": 2030, "happywan-prime:30s:720p": 2100, "happywan-prime:31s:720p": 2170,
+  "happywan-prime:32s:720p": 2240, "happywan-prime:33s:720p": 2310, "happywan-prime:34s:720p": 2380, "happywan-prime:35s:720p": 2450, "happywan-prime:36s:720p": 2520,
+  "happywan-prime:37s:720p": 2590, "happywan-prime:38s:720p": 2660, "happywan-prime:39s:720p": 2730, "happywan-prime:40s:720p": 2800, "happywan-prime:41s:720p": 2870,
+  "happywan-prime:42s:720p": 2940, "happywan-prime:43s:720p": 3010, "happywan-prime:44s:720p": 3080, "happywan-prime:45s:720p": 3150,
+  // 1080p — 140 per second
+  "happywan-prime:2s:1080p": 280, "happywan-prime:3s:1080p": 420, "happywan-prime:4s:1080p": 560, "happywan-prime:5s:1080p": 700, "happywan-prime:6s:1080p": 840,
+  "happywan-prime:7s:1080p": 980, "happywan-prime:8s:1080p": 1120, "happywan-prime:9s:1080p": 1260, "happywan-prime:10s:1080p": 1400, "happywan-prime:11s:1080p": 1540,
+  "happywan-prime:12s:1080p": 1680, "happywan-prime:13s:1080p": 1820, "happywan-prime:14s:1080p": 1960, "happywan-prime:15s:1080p": 2100, "happywan-prime:16s:1080p": 2240,
+  "happywan-prime:17s:1080p": 2380, "happywan-prime:18s:1080p": 2520, "happywan-prime:19s:1080p": 2660, "happywan-prime:20s:1080p": 2800, "happywan-prime:21s:1080p": 2940,
+  "happywan-prime:22s:1080p": 3080, "happywan-prime:23s:1080p": 3220, "happywan-prime:24s:1080p": 3360, "happywan-prime:25s:1080p": 3500, "happywan-prime:26s:1080p": 3640,
+  "happywan-prime:27s:1080p": 3780, "happywan-prime:28s:1080p": 3920, "happywan-prime:29s:1080p": 4060, "happywan-prime:30s:1080p": 4200, "happywan-prime:31s:1080p": 4340,
+  "happywan-prime:32s:1080p": 4480, "happywan-prime:33s:1080p": 4620, "happywan-prime:34s:1080p": 4760, "happywan-prime:35s:1080p": 4900, "happywan-prime:36s:1080p": 5040,
+  "happywan-prime:37s:1080p": 5180, "happywan-prime:38s:1080p": 5320, "happywan-prime:39s:1080p": 5460, "happywan-prime:40s:1080p": 5600, "happywan-prime:41s:1080p": 5740,
+  "happywan-prime:42s:1080p": 5880, "happywan-prime:43s:1080p": 6020, "happywan-prime:44s:1080p": 6160, "happywan-prime:45s:1080p": 6300,
+  // 480p — 20.4 per second
+  "happywan-prime-ref-video:2s:480p": 41, "happywan-prime-ref-video:3s:480p": 62, "happywan-prime-ref-video:4s:480p": 82, "happywan-prime-ref-video:5s:480p": 102, "happywan-prime-ref-video:6s:480p": 123,
+  "happywan-prime-ref-video:7s:480p": 143, "happywan-prime-ref-video:8s:480p": 164, "happywan-prime-ref-video:9s:480p": 184, "happywan-prime-ref-video:10s:480p": 204, "happywan-prime-ref-video:11s:480p": 225,
+  "happywan-prime-ref-video:12s:480p": 245, "happywan-prime-ref-video:13s:480p": 266, "happywan-prime-ref-video:14s:480p": 286, "happywan-prime-ref-video:15s:480p": 306, "happywan-prime-ref-video:16s:480p": 327,
+  "happywan-prime-ref-video:17s:480p": 347, "happywan-prime-ref-video:18s:480p": 368, "happywan-prime-ref-video:19s:480p": 388, "happywan-prime-ref-video:20s:480p": 408, "happywan-prime-ref-video:21s:480p": 429,
+  "happywan-prime-ref-video:22s:480p": 449, "happywan-prime-ref-video:23s:480p": 470, "happywan-prime-ref-video:24s:480p": 490, "happywan-prime-ref-video:25s:480p": 510, "happywan-prime-ref-video:26s:480p": 531,
+  "happywan-prime-ref-video:27s:480p": 551, "happywan-prime-ref-video:28s:480p": 572, "happywan-prime-ref-video:29s:480p": 592, "happywan-prime-ref-video:30s:480p": 612, "happywan-prime-ref-video:31s:480p": 633,
+  "happywan-prime-ref-video:32s:480p": 653, "happywan-prime-ref-video:33s:480p": 674, "happywan-prime-ref-video:34s:480p": 694, "happywan-prime-ref-video:35s:480p": 714, "happywan-prime-ref-video:36s:480p": 735,
+  "happywan-prime-ref-video:37s:480p": 755, "happywan-prime-ref-video:38s:480p": 776, "happywan-prime-ref-video:39s:480p": 796, "happywan-prime-ref-video:40s:480p": 816, "happywan-prime-ref-video:41s:480p": 837,
+  "happywan-prime-ref-video:42s:480p": 857, "happywan-prime-ref-video:43s:480p": 878, "happywan-prime-ref-video:44s:480p": 898, "happywan-prime-ref-video:45s:480p": 918,
+  // 720p — 42 per second
+  "happywan-prime-ref-video:2s:720p": 84, "happywan-prime-ref-video:3s:720p": 126, "happywan-prime-ref-video:4s:720p": 168, "happywan-prime-ref-video:5s:720p": 210, "happywan-prime-ref-video:6s:720p": 252,
+  "happywan-prime-ref-video:7s:720p": 294, "happywan-prime-ref-video:8s:720p": 336, "happywan-prime-ref-video:9s:720p": 378, "happywan-prime-ref-video:10s:720p": 420, "happywan-prime-ref-video:11s:720p": 462,
+  "happywan-prime-ref-video:12s:720p": 504, "happywan-prime-ref-video:13s:720p": 546, "happywan-prime-ref-video:14s:720p": 588, "happywan-prime-ref-video:15s:720p": 630, "happywan-prime-ref-video:16s:720p": 672,
+  "happywan-prime-ref-video:17s:720p": 714, "happywan-prime-ref-video:18s:720p": 756, "happywan-prime-ref-video:19s:720p": 798, "happywan-prime-ref-video:20s:720p": 840, "happywan-prime-ref-video:21s:720p": 882,
+  "happywan-prime-ref-video:22s:720p": 924, "happywan-prime-ref-video:23s:720p": 966, "happywan-prime-ref-video:24s:720p": 1008, "happywan-prime-ref-video:25s:720p": 1050, "happywan-prime-ref-video:26s:720p": 1092,
+  "happywan-prime-ref-video:27s:720p": 1134, "happywan-prime-ref-video:28s:720p": 1176, "happywan-prime-ref-video:29s:720p": 1218, "happywan-prime-ref-video:30s:720p": 1260, "happywan-prime-ref-video:31s:720p": 1302,
+  "happywan-prime-ref-video:32s:720p": 1344, "happywan-prime-ref-video:33s:720p": 1386, "happywan-prime-ref-video:34s:720p": 1428, "happywan-prime-ref-video:35s:720p": 1470, "happywan-prime-ref-video:36s:720p": 1512,
+  "happywan-prime-ref-video:37s:720p": 1554, "happywan-prime-ref-video:38s:720p": 1596, "happywan-prime-ref-video:39s:720p": 1638, "happywan-prime-ref-video:40s:720p": 1680, "happywan-prime-ref-video:41s:720p": 1722,
+  "happywan-prime-ref-video:42s:720p": 1764, "happywan-prime-ref-video:43s:720p": 1806, "happywan-prime-ref-video:44s:720p": 1848, "happywan-prime-ref-video:45s:720p": 1890,
+  // 1080p — 84 per second
+  "happywan-prime-ref-video:2s:1080p": 168, "happywan-prime-ref-video:3s:1080p": 252, "happywan-prime-ref-video:4s:1080p": 336, "happywan-prime-ref-video:5s:1080p": 420, "happywan-prime-ref-video:6s:1080p": 504,
+  "happywan-prime-ref-video:7s:1080p": 588, "happywan-prime-ref-video:8s:1080p": 672, "happywan-prime-ref-video:9s:1080p": 756, "happywan-prime-ref-video:10s:1080p": 840, "happywan-prime-ref-video:11s:1080p": 924,
+  "happywan-prime-ref-video:12s:1080p": 1008, "happywan-prime-ref-video:13s:1080p": 1092, "happywan-prime-ref-video:14s:1080p": 1176, "happywan-prime-ref-video:15s:1080p": 1260, "happywan-prime-ref-video:16s:1080p": 1344,
+  "happywan-prime-ref-video:17s:1080p": 1428, "happywan-prime-ref-video:18s:1080p": 1512, "happywan-prime-ref-video:19s:1080p": 1596, "happywan-prime-ref-video:20s:1080p": 1680, "happywan-prime-ref-video:21s:1080p": 1764,
+  "happywan-prime-ref-video:22s:1080p": 1848, "happywan-prime-ref-video:23s:1080p": 1932, "happywan-prime-ref-video:24s:1080p": 2016, "happywan-prime-ref-video:25s:1080p": 2100, "happywan-prime-ref-video:26s:1080p": 2184,
+  "happywan-prime-ref-video:27s:1080p": 2268, "happywan-prime-ref-video:28s:1080p": 2352, "happywan-prime-ref-video:29s:1080p": 2436, "happywan-prime-ref-video:30s:1080p": 2520, "happywan-prime-ref-video:31s:1080p": 2604,
+  "happywan-prime-ref-video:32s:1080p": 2688, "happywan-prime-ref-video:33s:1080p": 2772, "happywan-prime-ref-video:34s:1080p": 2856, "happywan-prime-ref-video:35s:1080p": 2940, "happywan-prime-ref-video:36s:1080p": 3024,
+  "happywan-prime-ref-video:37s:1080p": 3108, "happywan-prime-ref-video:38s:1080p": 3192, "happywan-prime-ref-video:39s:1080p": 3276, "happywan-prime-ref-video:40s:1080p": 3360, "happywan-prime-ref-video:41s:1080p": 3444,
+  "happywan-prime-ref-video:42s:1080p": 3528, "happywan-prime-ref-video:43s:1080p": 3612, "happywan-prime-ref-video:44s:1080p": 3696, "happywan-prime-ref-video:45s:1080p": 3780,
   // ── Vidu Q4 (KIE vidu-q4/image-to-video + vidu-q4/reference-to-video) ──
   //    ONE per-second ladder for both endpoints and for audio on or off:
   //    credits = the tier's per-second base rate × seconds, rounded UP to the
@@ -3110,12 +3220,12 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   // route/handler read this unit through ee/billing/voice-changer-pro-credits.ts;
   // its siblings -analyze/-export/-respeak are seeded by the plugin and rowed
   // by migration 427).
-  "voice-changer-pro": 40,
+  "voice-changer-pro": 60,
   // The plugin's own seeds (staticCreditCosts(), registered over these on
   // load) — repeated here at the same values so migration 427's rows are not
   // ghosts and ee/billing/voice-changer-pro-credits.ts prices without the
   // plugin loaded (tests, previews). Keep the four pairs equal.
-  "voice-changer-pro-analyze": 10,   // flat: one separation + one diarization
+  "voice-changer-pro-analyze": 12,   // per MINUTE of clip, prorated per second (voice-changer-pro-pricing.ts)
   "voice-changer-pro-export": 1,     // flat: a stream-copy remux
   "voice-changer-pro-respeak": 30,   // per started 1K re-spoken chars (elevenlabs-v3 parity)
   // The FLOOR of the metered translate step ("Re-speak in another language"):

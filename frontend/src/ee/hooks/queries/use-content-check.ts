@@ -155,7 +155,7 @@ export function useReviewContentCheck(listParams: ContentCheckListParams | null,
   })
 }
 
-/** One job's checks, for the admin job page. */
+/** One job's checks, and the texts a rewritten request sent, for the admin job page. */
 export function useJobContentChecks(jobId: string) {
   return useQuery({
     queryKey: queryKeys.admin.contentCheckJob(jobId),

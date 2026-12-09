@@ -181,7 +181,7 @@ describe("/v1/admin/video-route", () => {
     expect(data.route).toEqual({ present: false, v2: false })
     expect(data.models.map((m: { id: string }) => m.id)).toEqual([
       "seedance-2", "seedance-2-fast", "seedance-2-mini", "seedance-2-5", "seedance-2-5-flash", "magi-2",
-      "wan-3", "wan-3-prime", "minimax-h3", "kling-4", "kling-4-flash", "gemini-omni-flash-1-2", "grok-imagine-video-1.5",
+      "wan-3", "wan-3-prime", "happywan", "happywan-prime", "minimax-h3", "kling-4", "kling-4-flash", "gemini-omni-flash-1-2", "grok-imagine-video-1.5",
     ])
     expect(data.services.platform).toContain("extend-video")
   })

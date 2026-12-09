@@ -3,6 +3,7 @@ import {
   VIDEO_REF_VIDEO_DURATION_LIMITS,
   VIDEO_REF_RATE_PROVIDERS,
   billsReferenceVideoOnOutputLadder,
+  billsReferenceVideoInputPart,
   refVideoRunRendersRequestedLength,
   isGeminiOmniPerSecondProvider,
   isKling4Provider,
@@ -13,7 +14,7 @@ import {
   pricedOutputDurationSec,
   supportsAutoVideoDuration,
 } from "@nodaro/shared/models"
-import { buildVideoCreditModelIdentifier } from "@nodaro/shared/credits"
+import { buildVideoCreditModelIdentifier, referenceVideoInputPartCreditId } from "@nodaro/shared/credits"
 import { CONTAINER_OVERHANG_SEC } from "@nodaro/shared/video"
 import { STATIC_CREDIT_COSTS, PriceNotConfiguredError, getModelCreditBaseCost } from "./credits.js"
 // The probe lives in CORE (lib/ref-video-probe.ts) because the routes' duration
@@ -23,7 +24,7 @@ import { STATIC_CREDIT_COSTS, PriceNotConfiguredError, getModelCreditBaseCost } 
 // this module are unaffected.
 import { probeRefVideoDurations, refVideoProbeCandidates } from "../../lib/ref-video-probe.js"
 import { refVideoWorstCaseSecFor } from "../../lib/ref-video-worst-case.js"
-import { refVideoLadderBilledSec } from "../../lib/ref-video-ladder-seconds.js"
+import { refVideoInputPartBilledSec, refVideoLadderBilledSec } from "../../lib/ref-video-ladder-seconds.js"
 import { geminiOmni12LadderSec, videoRefBilledDurations, type VideoSourceTrim } from "../../lib/gemini-omni-12-source.js"
 import { probeMediaDuration } from "../../providers/video/ffmpeg-utils.js"
 
@@ -122,6 +123,24 @@ export function seedance2RefVideoBaseCredits(args: {
     return row
   }
 
+  // HappyWan / Prime price their clips as a part of their own: the output's
+  // own row plus the input head's row of the clips' seconds (rounded up, at
+  // most the 45 s clip total), both at the resolution the run renders. Output
+  // + clips (up to 90 s) would not fit one row of the 2-45 s ladder.
+  if (billsReferenceVideoInputPart(provider)) {
+    const rowBase = args.rowBase ?? staticRowBase
+    const outputId = buildVideoCreditModelIdentifier(
+      provider, outputDurationSec, undefined, undefined, undefined, resolution, /* hasVideoRef */ true,
+    )
+    const outputRow = rowBase(outputId)
+    if (outputRow === undefined) throw new PriceNotConfiguredError(outputId)
+    const inputId = referenceVideoInputPartCreditId(provider, refVideoInputPartBilledSec(provider, inputVideoDurationSec), resolution)
+    if (inputId === undefined) return outputRow
+    const inputRow = rowBase(inputId)
+    if (inputRow === undefined) throw new PriceNotConfiguredError(inputId)
+    return outputRow + inputRow
+  }
+
   // Wan 3.0 / Prime bill output + reference seconds at the model's own
   // per-second row (no `-ref` rate): the row of that many seconds, at the
   // resolution the run renders (the identifier builder's own clamp).
@@ -177,9 +196,14 @@ export function seedance2RefVideoBaseCredits(args: {
  *    (`maxWithOutputSec`, 30 s): past it the provider refuses the run, so it
  *    can bill no more — the cap only ever bites on a clip that could not be
  *    measured, which is counted at its worst case.
+ *  - HappyWan / Prime ({@link billsReferenceVideoInputPart}): output + input,
+ *    the input rounded UP to a whole second and capped at the 45 s clip total
+ *    (`refVideoInputPartBilledSec`); its two parts are priced on rows of their
+ *    own ({@link seedance2RefVideoBaseCredits}), not one row of this sum.
  */
 export function billedRefVideoSeconds(provider: string, outputDurationSec: number, inputVideoDurationSec: number): number {
   if (isGeminiOmniPerSecondProvider(provider)) return outputDurationSec
+  if (billsReferenceVideoInputPart(provider)) return outputDurationSec + refVideoInputPartBilledSec(provider, inputVideoDurationSec)
   if (billsReferenceVideoOnOutputLadder(provider)) return refVideoLadderBilledSec(provider, outputDurationSec, inputVideoDurationSec)
   return VIDEO_REF_RATE_PROVIDERS.has(provider)
     ? outputDurationSec + Math.max(outputDurationSec, inputVideoDurationSec)
@@ -531,6 +555,16 @@ export async function seedance2RefVideoActualSeconds(args: Seedance2RefVideoActu
   // that length, the hold's own, so a take a few frames short is never
   // charged a second below what the provider bills.
   if (billsReferenceVideoOnOutputLadder(provider)) chargedOutputSec = worstCaseHeldOutputSec(args, heldClipsSec)
+  // HappyWan / Prime are billed the length the run asked for, like Wan 3.0; an
+  // automatic length (the model picks it) is charged the whole seconds it
+  // delivered (rounded up past a container's overhang), never above the hold
+  // (the model's longest, 45 s).
+  if (billsReferenceVideoInputPart(provider)) {
+    const heldOutputSec = worstCaseHeldOutputSec(args, heldClipsSec)
+    chargedOutputSec = isAutoVideoDuration(requestedDuration) && supportsAutoVideoDuration(provider)
+      ? Math.min(Math.max(1, Math.ceil(measuredOutputSec - CONTAINER_OVERHANG_SEC)), heldOutputSec)
+      : heldOutputSec
+  }
   return { deliveredSec, chargedOutputSec, inputSec: billedInputSeconds(provider, durationsSec).totalSec, measuredSec: measuredOutputSec }
 }
 

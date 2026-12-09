@@ -62,8 +62,11 @@ export type RunEvent =
   /** Which agents are at work now (for the status line). */
   | { readonly type: "agents"; readonly working: readonly AgentId[] }
   | { readonly type: "feed"; readonly agent: AgentId; readonly key: MessageKey; readonly vars?: Vars }
-  /** One undo entry this run made in the editor, with its label and the step it stands for. */
-  | { readonly type: "recorded"; readonly label: string; readonly step: EditStep }
+  /**
+   * One undo entry this run made in the editor, with its label, the batch id it
+   * went under (none with an editor that does not keep them) and the step it stands for.
+   */
+  | { readonly type: "recorded"; readonly label: string; readonly batchId: string | undefined; readonly step: EditStep }
   | { readonly type: "made"; readonly result: MadeResult }
   /** A wait for a free slot on the person's account (other runs are using them). */
   | { readonly type: "waiting"; readonly waiting: boolean }

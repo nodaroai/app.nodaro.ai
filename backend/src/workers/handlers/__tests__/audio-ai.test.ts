@@ -2318,8 +2318,18 @@ describe("a one-off clone on Gemini 3.8 Flash (replica, decided 2026-11-13)", ()
     const { KieError } = await import("../../../providers/kie/client.js")
     gemini.runGeminiSpeech.mockRejectedValueOnce(new KieError("Speech generation failed", "task failed: [422] Invalid consent audio.", "Speech generation", true))
     const err = await audioAIHandlers["text-to-speech"]!(makeJob("text-to-speech", { text: "Hi.", provider: "gemini-3-8-flash-tts", replica: REPLICA }) as never, makeCtx()).catch((e: unknown) => e)
-    expect(String(err)).toContain("The consent recording was not accepted")
+    expect(String(err)).toContain("The consent recording itself was not accepted")
     expect(String(err)).not.toContain("Invalid consent audio")
+    expect((err as { deterministic?: boolean }).deterministic).toBe(true)
+  })
+
+  it("recordings KIE did not hear as one voice fail with that reason named, never KIE's text, and are not retried", async () => {
+    config.KIE_API_KEY = "kie_test"
+    const { KieError } = await import("../../../providers/kie/client.js")
+    gemini.runGeminiSpeech.mockRejectedValueOnce(new KieError("Speech generation failed", "task failed: [422] Voice sample and consent audio do not match.", "Speech generation", true))
+    const err = await audioAIHandlers["text-to-speech"]!(makeJob("text-to-speech", { text: "Hi.", provider: "gemini-3-8-flash-tts", replica: REPLICA }) as never, makeCtx()).catch((e: unknown) => e)
+    expect(String(err)).toContain("The consent recording and the reference recording did not match as the same voice")
+    expect(String(err)).not.toContain("Voice sample and consent audio")
     expect((err as { deterministic?: boolean }).deterministic).toBe(true)
   })
 

@@ -73,15 +73,51 @@ interface EarlierRows {
 /** A gate's number where it is counted over every day of its range. */
 const comparableCount = (gate: Gate | undefined): number | null => (gate && gate.whole ? gate.count : null)
 
-/** One earlier period's cell of a gate: its count, the change to the days picked, and the share's change in points. */
-function EarlierCell({ row, earlier }: { readonly row: GateRow; readonly earlier: EarlierRows }) {
+/** What an earlier column sets against the days picked: each gate's percentage, or its count. */
+export type EarlierCompare = "share" | "count"
+
+function CompareControls({ compare, onChange }: { readonly compare: EarlierCompare; readonly onChange: (compare: EarlierCompare) => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Earlier days">
+      <span className="text-sm text-muted-foreground me-1">Against earlier days, compare:</span>
+      <Button size="sm" variant={compare === "share" ? "default" : "outline"} className="rounded-full" aria-pressed={compare === "share"} onClick={() => onChange("share")}>
+        Percentages
+      </Button>
+      <Button size="sm" variant={compare === "count" ? "default" : "outline"} className="rounded-full" aria-pressed={compare === "count"} onClick={() => onChange("count")}>
+        Counts
+      </Button>
+    </div>
+  )
+}
+
+/**
+ * One earlier period's cell of a gate. Comparing percentages: the percentage
+ * then and how it moved, in points, with the count below; a gate with no
+ * percentage on both sides of the same step falls back to its count. Comparing
+ * counts: the count then and its change, with the percentage's move below.
+ */
+function EarlierCell({ row, earlier, compare }: { readonly row: GateRow; readonly earlier: EarlierRows; readonly compare: EarlierCompare }) {
   const before = earlier.rows?.find((r) => r.gate.key === row.gate.key)
   const count = comparableCount(before?.gate)
   const change = changeOf(comparableCount(row.gate), count)
   // Two shares are set against each other only when they are of the same step.
-  const points = before && before.of?.key === row.of?.key ? pointsText(row.share, before.share) : null
+  const sameBase = before !== undefined && before.of?.key === row.of?.key && before.less?.key === row.less?.key
+  const points = sameBase ? pointsText(row.share, before.share) : null
+  const testId = `gate-${row.gate.key}-${earlier.offset}`
+  if (compare === "share" && before && points !== null && row.share !== null && before.share !== null) {
+    return (
+      <td className="px-3 py-2 text-end tabular-nums" data-testid={testId}>
+        <span className="text-muted-foreground">{shareText(before)}</span>
+        <span className={`block font-semibold ${changeTone(row.share - before.share)}`}>{points}</span>
+        <span className="block text-xs text-muted-foreground">
+          count {count === null ? "—" : fmt(count)}
+          {change !== null && ` · ${changeText(change)}`}
+        </span>
+      </td>
+    )
+  }
   return (
-    <td className="px-3 py-2 text-end tabular-nums" data-testid={`gate-${row.gate.key}-${earlier.offset}`}>
+    <td className="px-3 py-2 text-end tabular-nums" data-testid={testId}>
       <span className="text-muted-foreground">{count === null ? "—" : fmt(count)}</span>
       <span className={`block font-semibold ${changeTone(change)}`}>{changeText(change)}</span>
       {points && <span className="block text-xs text-muted-foreground">share {points}</span>}
@@ -89,8 +125,19 @@ function EarlierCell({ row, earlier }: { readonly row: GateRow; readonly earlier
   )
 }
 
-function GateTable({ rows, mode, earlier }: { readonly rows: readonly GateRow[]; readonly mode: PercentMode; readonly earlier: readonly EarlierRows[] }) {
+function GateTable({
+  rows,
+  mode,
+  earlier,
+  compare,
+}: {
+  readonly rows: readonly GateRow[]
+  readonly mode: PercentMode
+  readonly earlier: readonly EarlierRows[]
+  readonly compare: EarlierCompare
+}) {
   const top = Math.max(0, ...rows.map((r) => r.gate.count ?? 0))
+  const stepOf = (gate: Gate) => rows.findIndex((r) => r.gate.key === gate.key) + 1
   return (
     <div className="overflow-x-auto rounded-lg border bg-card">
       <table className="w-full text-sm">
@@ -120,12 +167,12 @@ function GateTable({ rows, mode, earlier }: { readonly rows: readonly GateRow[];
               <td className="px-3 py-2">
                 <div aria-hidden className={`h-3 rounded-sm ${row.gate.whole ? UNIT_TONES[row.gate.unit] : "bg-muted-foreground/40"}`} style={{ width: `${barWidth(row.gate.count, top)}%` }} />
               </td>
-              <td className="px-3 py-2 text-end tabular-nums" title={row.of ? `of “${row.of.label}”` : undefined}>
+              <td className="px-3 py-2 text-end tabular-nums" title={row.of ? `of “${row.of.label}”${row.less ? ` less “${row.less.label}”` : ""}` : undefined}>
                 {shareText(row)}
-                {row.of && mode.kind === "step" && <span className="block text-xs text-muted-foreground">of step {rows.findIndex((r) => r.gate.key === row.of?.key) + 1}</span>}
+                {row.of && mode.kind === "step" && <span className="block text-xs text-muted-foreground">of step {stepOf(row.of)}{row.less ? ` − step ${stepOf(row.less)}` : ""}</span>}
               </td>
               {earlier.map((e) => (
-                <EarlierCell key={e.offset} row={row} earlier={e} />
+                <EarlierCell key={e.offset} row={row} earlier={e} compare={compare} />
               ))}
             </tr>
           ))}
@@ -185,6 +232,7 @@ export function FunnelChainSection({
   const site = useSiteSteps(days)
   const chain = useAccountChain(range ? { ...range, window, product: "" } : null)
   const [mode, setMode] = useState<PercentMode>({ kind: "step" })
+  const [compare, setCompare] = useState<EarlierCompare>("share")
   const headingId = useId()
   const chainView = chain.data && !chain.data.unavailable ? chain.data : null
   const siteView = site.data && !site.data.unavailable ? site.data : null
@@ -222,8 +270,11 @@ export function FunnelChainSection({
       ) : chainView ? (
         // An earlier answer shown while the new one loads is dimmed, so it is never read as the new range's.
         <div aria-busy={stale} className={`space-y-4 transition-opacity ${stale ? "opacity-60" : ""}`}>
-          <ModeControls mode={mode} gates={gates} onChange={setMode} />
-          <GateTable rows={gateRows(gates, mode)} mode={mode} earlier={earlier} />
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+            <ModeControls mode={mode} gates={gates} onChange={setMode} />
+            {earlier.length > 0 && <CompareControls compare={compare} onChange={setCompare} />}
+          </div>
+          <GateTable rows={gateRows(gates, mode)} mode={mode} earlier={earlier} compare={compare} />
           <OutOfOrder chain={chainView} />
           {chainView.unfinished > 0 && (
             <p className="text-sm text-muted-foreground">
@@ -231,7 +282,7 @@ export function FunnelChainSection({
             </p>
           )}
           <p className="text-xs text-muted-foreground">
-            A visitor-day is one browser on one day, a different visitor is one browser in a whole week or month, and the rest are accounts. A percentage marked &ldquo;≈&rdquo; sets one unit against another, so it is an estimate and can pass 100%. A step not counted over every day picked gets no percentage and is skipped by the step after it. &ldquo;Different visitors&rdquo; and &ldquo;Signed in to an account they had&rdquo; stand beside the path: no step is a percentage of them. The accounts that came back and the new accounts are both set against the people who saw the sign-in window, and they do not overlap, so the two can be added. Each earlier column gives the count of the same days then, the change to the days picked, and how the percentage moved, in points.
+            A visitor-day is one browser on one day, a different visitor is one browser in a whole week or month, and the rest are accounts. A percentage marked &ldquo;≈&rdquo; sets one unit against another, so it is an estimate and can pass 100%. A step not counted over every day picked gets no percentage and is skipped by the step after it. &ldquo;Different visitors&rdquo; and &ldquo;Signed in to an account they had&rdquo; stand beside the path: no step is a percentage of them. The accounts that came back are set against the people who saw the sign-in window, and the new accounts against the rest of them: that step less the accounts that came back. The two do not overlap, so they can be added. Each earlier column sets the same days then against the days picked. Comparing percentages, it gives the percentage then and how it moved, in points (40% after 50% is −10 pts, even when the count doubled), with the count below; a step with no percentage of the same step on both sides gives its count instead. Comparing counts, it gives the count then, its change, and the percentage&rsquo;s move below.
           </p>
           <ChainDrop chain={chainView} />
         </div>

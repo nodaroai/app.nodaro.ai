@@ -225,13 +225,15 @@ export function guardAssembledPrompt(a: PromptAssembly): void {
  * `JobBlockedError`, which a worker treats as final and refunds. The rewrite
  * needs the request's final images (after dedupe and format conversion), which
  * exist only in the provider, so it cannot run before the funnel. With no
- * guard registered it returns at once.
+ * guard registered it returns at once. Also asked of the texts the content
+ * check answered in place of a request's own (`content-check-fit.ts`), whose
+ * send may not know what it makes (`kind` undefined, as on the insert funnel).
  */
-export async function guardProviderWireText(texts: readonly string[], kind: PromptAssembly["kind"], lane: string): Promise<void> {
+export async function guardProviderWireText(texts: readonly string[], kind: PromptAssembly["kind"] | undefined, lane: string): Promise<void> {
   if (!activeGuard) return
   const minorSignal = texts.some((t) => containsMinorAgeHint(t)) || (await jobRecordSaysMinor())
   const block = refuseProhibitedContent(
-    { texts, minorSignal, kind },
+    { texts, minorSignal, ...(kind ? { kind } : {}) },
     { lane: `provider:${lane}`, userId: currentRequestUserId() ?? getJobUserId() ?? null },
   )
   if (block) throw new JobBlockedError(block)

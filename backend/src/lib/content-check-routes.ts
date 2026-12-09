@@ -28,6 +28,7 @@
  */
 import type { PluginAlternateImageRequest, PluginAlternateRouteRequest } from "./private-plugins/types.js"
 import { checkSupplierSend, isContentCheckBlocked, routedContentCheckBlock, sendCheckItems, type SendCheckFields } from "./content-check-send.js"
+import { JobBlockedError, jobBlockOf } from "./job-policy.js"
 
 /** The fields of a video route request the check reads (built to the request's shape). */
 export const ROUTE_VIDEO_REQUEST_FIELDS: SendCheckFields = {
@@ -60,10 +61,12 @@ function checkedKeyOf(shape: Readonly<Record<string, unknown>>, fields: SendChec
 interface CheckOf<T extends { prompt: string }> {
   readonly shape: (req: T) => Record<string, unknown>
   readonly fields: SendCheckFields
+  /** What the request makes: the texts the check answers are fitted and guarded as that kind's prompts are. */
+  readonly kind: "image" | "video"
 }
 
-const VIDEO: CheckOf<PluginAlternateRouteRequest> = { shape: videoCheckShape, fields: ROUTE_VIDEO_REQUEST_FIELDS }
-const IMAGE: CheckOf<PluginAlternateImageRequest> = { shape: (req) => req as unknown as Record<string, unknown>, fields: ROUTE_IMAGE_REQUEST_FIELDS }
+const VIDEO: CheckOf<PluginAlternateRouteRequest> = { shape: videoCheckShape, fields: ROUTE_VIDEO_REQUEST_FIELDS, kind: "video" }
+const IMAGE: CheckOf<PluginAlternateImageRequest> = { shape: (req) => req as unknown as Record<string, unknown>, fields: ROUTE_IMAGE_REQUEST_FIELDS, kind: "image" }
 
 /** A route request the content check passed: the request to send. Only {@link CheckedRouteSend.video} and {@link CheckedRouteSend.image} make one. */
 export class CheckedRouteSend<T> {
@@ -71,6 +74,12 @@ export class CheckedRouteSend<T> {
     /** The request to send: the texts as the check answered them. */
     readonly request: T,
     private readonly checkedKey: string,
+    /**
+     * The check answered texts other than the request's own. A default send
+     * after this one (a fallback, a run that steps aside) must carry them too,
+     * or not go at all.
+     */
+    readonly textsAnswered: boolean,
   ) {}
 
   /** Checks a video route request once (or takes `memo`'s verdict for the same request). Throws a routed block. */
@@ -93,18 +102,20 @@ export class CheckedRouteSend<T> {
     const prior = memo.last
     if (prior && prior.checkedKey === key) {
       const prompt = prior.request.prompt
-      return new CheckedRouteSend(prompt === req.prompt ? req : { ...req, prompt }, key)
+      return new CheckedRouteSend(prompt === req.prompt ? req : { ...req, prompt }, key, prompt !== req.prompt)
     }
     let answered: Record<string, unknown>
     try {
-      answered = await checkSupplierSend("alternate-route", of.shape(req), { check: of.fields }, { jobId: ctx.jobId, jobType: req.jobType, model: req.model })
+      answered = await checkSupplierSend("alternate-route", of.shape(req), { check: of.fields }, { jobId: ctx.jobId, jobType: req.jobType, model: req.model, kind: of.kind })
     } catch (err) {
-      if (!isContentCheckBlocked(err)) throw err
+      const block = jobBlockOf(err)
+      if (!block) throw err
       console.warn(`[content-check] job ${ctx.jobId}: the request to the alternate route was stopped before it was claimed`)
-      throw routedContentCheckBlock(err)
+      // The check's own block, or the content guard's on the texts it answered: either ends the routed run where it is.
+      throw isContentCheckBlocked(err) ? routedContentCheckBlock(err) : Object.assign(new JobBlockedError(block), { routedFailure: true as const })
     }
     const prompt = typeof answered.prompt === "string" ? answered.prompt : req.prompt
-    const sent = new CheckedRouteSend(prompt === req.prompt ? req : { ...req, prompt }, key)
+    const sent = new CheckedRouteSend(prompt === req.prompt ? req : { ...req, prompt }, key, prompt !== req.prompt)
     memo.last = sent
     return sent
   }

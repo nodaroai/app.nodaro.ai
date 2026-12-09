@@ -51,6 +51,14 @@ vi.mock("../job-cost-columns.js", () => ({
 // The content check at the route's sends (lib/content-check-routes.ts): passes by default; a case sets its answer.
 const contentCheck = vi.hoisted(() => ({ send: vi.fn() }))
 vi.mock("../content-check-send.js", async (orig) => ({ ...(await orig<typeof import("../content-check-send.js")>()), checkSupplierSend: contentCheck.send }))
+// The check's record of a job whose request it answered with other texts (lib/content-check-replaced.ts): none by default.
+// `mayExist`: whether the database may hold such a request (its mark); the record is not read when it may not.
+const replaced = vi.hoisted(() => ({ jobs: new Set<string>(), asked: [] as string[], suppliers: [] as string[], mayExist: true }))
+vi.mock("../content-check-replaced.js", () => ({
+  answeredTextsMayExist: async () => replaced.mayExist,
+  jobRequestTextReplaced: async (id: string, supplier: string) => (replaced.asked.push(id), replaced.suppliers.push(supplier), replaced.jobs.has(id)),
+  jobsWithWordsWithheld: async (ids: Iterable<string>) => new Set([...ids].filter((id) => replaced.jobs.has(id))),
+}))
 
 import { setPluginServices, _resetPluginServicesForTests } from "../private-plugins/services-registry.js"
 import type { PluginAlternateRoutesService } from "../private-plugins/types.js"
@@ -61,8 +69,10 @@ import {
   AlternateRoutePendingError,
   takeAlternateRoute,
 } from "../alternate-route.js"
-import { ALTERNATE_ROUTE_CLAIM_REF, ALTERNATE_ROUTE_KEY } from "../alternate-route-request.js"
+import { ALTERNATE_ROUTE_CLAIM_REF, ALTERNATE_ROUTE_KEY, ROUTE_TEXT_BODY_KEYS, alternateRouteRequestOf, answeredTextsOnto, defaultBodyAnswered, routeTextsOf } from "../alternate-route-request.js"
+import { ROUTE_VIDEO_REQUEST_FIELDS } from "../content-check-routes.js"
 import { ContentCheckBlockedError } from "../content-check-send.js"
+import type { ProviderResult } from "../../providers/provider.interface.js"
 
 const BODY = Object.freeze({
   prompt: "Swap the shirt in @video_1 for the one in @image_1",
@@ -104,6 +114,10 @@ let warnSpy: ReturnType<typeof vi.spyOn>
 const savesReference = (patch: Record<string, unknown>) => typeof patch.provider_task_id === "string" && patch.provider_task_id.startsWith("alt:") && patch.provider_task_id !== ALTERNATE_ROUTE_CLAIM_REF
 
 beforeEach(() => {
+  replaced.jobs.clear()
+  replaced.asked.length = 0
+  replaced.suppliers.length = 0
+  replaced.mayExist = true
   contentCheck.send.mockReset()
   contentCheck.send.mockImplementation(async (_s: string, input: Record<string, unknown>) => input)
   vi.clearAllMocks()
@@ -131,6 +145,42 @@ describe("inert without an opt-in", () => {
     expect(mocks.from).not.toHaveBeenCalled()
     expect(warnSpy).not.toHaveBeenCalled()
     expect(errorSpy).not.toHaveBeenCalled()
+    // Not a model a route runs: the check's record is not asked either.
+    expect(replaced.asked).toEqual([])
+  })
+
+  describe("no service registered, a model a route runs", () => {
+    const ROUTABLE = { ...RUN, provider: "seedance-2" }
+
+    it("a job the check never answered with other texts: null, the default request as it is (its row and the check's record read)", async () => {
+      expect(await takeAlternateRoute(ROUTABLE)).toBeNull()
+      expect(replaced.asked).toEqual(["j-1"])
+      // Asked of the route's own checks only: another supplier's answered send is not this route's.
+      expect(replaced.suppliers).toEqual(["alternate-route"])
+      expect(mocks.from.mock.calls).toEqual([["jobs"]])
+    })
+
+    it("a job whose request the check answered with other texts (another process's record): failed and refunded, never sent with its own texts", async () => {
+      replaced.jobs.add("j-1")
+      const err = await takeAlternateRoute(ROUTABLE).catch((e: unknown) => e)
+      expect(err).toMatchObject({ deterministic: true, routedFailure: true })
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("[ALERT] job j-1"))
+    })
+
+    it("a job whose own route record saved an answered request: failed and refunded, without asking the check's record", async () => {
+      job().input_data = { [ALTERNATE_ROUTE_KEY]: { state: "fell-back", at: 1, reason: "failed", fallback: { taskModel: "vendor/model-a", modelKey: "model-a", body: BODY, answered: true, askedTexts: { prompt: "an earlier prompt" } } } }
+      const err = await takeAlternateRoute(ROUTABLE).catch((e: unknown) => e)
+      expect(err).toMatchObject({ deterministic: true, routedFailure: true })
+      expect(replaced.asked).toEqual([])
+    })
+
+    it("a database that never held an answered request: nothing read at all, the default request as it is", async () => {
+      replaced.mayExist = false
+      replaced.jobs.add("j-1")
+      expect(await takeAlternateRoute(ROUTABLE)).toBeNull()
+      expect(replaced.asked).toEqual([])
+      expect(mocks.from).not.toHaveBeenCalled()
+    })
   })
 
   it("no routeJob on the call: null, nothing read, the plugin not asked", async () => {
@@ -219,13 +269,13 @@ describe("taken", () => {
     service({ poll })
     const p = takeAlternateRoute(RUN)
     await vi.advanceTimersByTimeAsync(ALTERNATE_ROUTE_BUDGET_MS)
-    expect((await p)?.url).toBe("https://out.example/v.mp4")
+    expect(((await p) as ProviderResult | null)?.url).toBe("https://out.example/v.mp4")
     expect(job().provider_task_id).toBe("alt:task-9")
   })
 
   it("a task that reports no figure records the planned one", async () => {
     service({ poll: vi.fn(async () => ({ state: "done" as const, resultUrl: "https://out.example/v.mp4" })) })
-    expect((await takeAlternateRoute(RUN))?.cost).toBe(0.5)
+    expect(((await takeAlternateRoute(RUN)) as ProviderResult | null)?.cost).toBe(0.5)
   })
 
   it("reads on while running, on the cadence the plugin names", async () => {
@@ -236,7 +286,7 @@ describe("taken", () => {
     service({ poll })
     const p = takeAlternateRoute(RUN)
     await vi.advanceTimersByTimeAsync(5_000)
-    expect((await p)?.url).toBe("https://out.example/v.mp4")
+    expect(((await p) as ProviderResult | null)?.url).toBe("https://out.example/v.mp4")
     expect(poll).toHaveBeenCalledTimes(2)
   })
 })
@@ -276,13 +326,116 @@ describe("falls back to the default request", () => {
     expect(errorSpy).not.toHaveBeenCalled()
   })
 
-  it("the route starts with the answered prompt; the saved default request keeps the job's own", async () => {
+  it("the route starts with the answered prompt; the saved default request carries it too, marked as the check's", async () => {
     contentCheck.send.mockImplementation(async (_s: string, input: Record<string, unknown>) => ({ ...input, prompt: "an answered prompt" }))
     const s = service()
     await takeAlternateRoute(RUN)
     expect(contentCheck.send).toHaveBeenCalledOnce()
     expect(s.start.mock.calls[0]![1]).toMatchObject({ prompt: "an answered prompt" })
-    expect((record()?.fallback as { body: { prompt: string } }).body.prompt).toBe(BODY.prompt)
+    expect(record()?.fallback).toMatchObject({ body: { ...BODY, prompt: "an answered prompt" }, answered: true })
+    // The job keeps its owner's input.
+    expect(job().input_data).toMatchObject({ provider: "model-a" })
+    expect((job().input_data as Record<string, unknown>).prompt).toBeUndefined()
+  })
+
+  it("a check that answered the request as it was saves the prepared body as it is, unmarked", async () => {
+    service()
+    await takeAlternateRoute(RUN)
+    expect(record()?.fallback).toMatchObject({ body: BODY })
+    expect(record()?.fallback).not.toHaveProperty("answered")
+  })
+
+  describe("after the check answered the prompt, every fallback sends the answered request", () => {
+    const ANSWERED = { ...BODY, prompt: "an answered prompt" }
+    beforeEach(() => {
+      contentCheck.send.mockImplementation(async (_s: string, input: Record<string, unknown>) => ({ ...input, prompt: "an answered prompt" }))
+    })
+
+    it.each([
+      ["a start refused before a task existed", { start: vi.fn(async () => { throw { created: "none", message: "busy" } }) }],
+      ["a start with no answer", { start: vi.fn(async () => { throw { created: "unknown", message: "timed out" } }) }],
+      ["a start with no reference", { start: vi.fn(async () => ({ taskRef: "" })) }],
+      ["a task that failed", { poll: vi.fn(async () => ({ state: "failed" as const, message: "refused" })) }],
+      ["a task that expired", { poll: vi.fn(async () => ({ state: "expired" as const, message: "late" })) }],
+    ])("%s", async (_name, over) => {
+      service(over as Partial<PluginAlternateRoutesService>)
+      expect(await takeAlternateRoute(RUN)).toEqual({ defaultBody: ANSWERED })
+      // Saved with the texts the check was asked: which request the answered texts belong to.
+      expect(record()).toMatchObject({ state: "fell-back", fallback: { body: ANSWERED, answered: true, askedTexts: { prompt: BODY.prompt } } })
+    })
+
+    it("a claim that could not be written", async () => {
+      service()
+      mocks.failWrite.when = (patch) => patch.provider_task_id === ALTERNATE_ROUTE_CLAIM_REF
+      expect(await takeAlternateRoute(RUN)).toEqual({ defaultBody: ANSWERED })
+    })
+
+    const fellBack = (fallback: Record<string, unknown>) => {
+      job().input_data = { [ALTERNATE_ROUTE_KEY]: { state: "fell-back", at: 1, reason: "failed", fallback: { taskModel: "vendor/model-a", modelKey: "model-a", ...fallback } } }
+    }
+    const SAVED = { body: { ...ANSWERED, reference_image_urls: ["https://media.example/jobs/j-1/earlier-process.jpg"] }, answered: true, askedTexts: { prompt: BODY.prompt } }
+
+    it("the same job picked up again after its fallback: the request prepared now, with the answered texts; not checked again", async () => {
+      const s = service()
+      fellBack(SAVED)
+      // The re-pick prepared its own media: they go, not the ones the earlier process saved.
+      expect(await takeAlternateRoute(RUN)).toEqual({ defaultBody: ANSWERED })
+      expect(contentCheck.send).not.toHaveBeenCalled()
+      expect(s.start).not.toHaveBeenCalled()
+    })
+
+    describe("a later send of the job after its fallback (a rewrite of the request the default provider refused)", () => {
+      const SEND_2 = { ...RUN, body: { ...BODY, prompt: "a rewritten prompt" }, reconcileOpts: { routeJob: { ...RUN.reconcileOpts.routeJob, send: 2 } } }
+
+      it("is checked as its own request and sent as the check answers it, never the earlier send's saved request", async () => {
+        const s = service()
+        fellBack(SAVED)
+        contentCheck.send.mockImplementation(async (_s: string, input: Record<string, unknown>) => ({ ...input, prompt: "the rewrite, answered" }))
+        expect(await takeAlternateRoute(SEND_2)).toEqual({ defaultBody: { ...BODY, prompt: "the rewrite, answered" } })
+        expect(contentCheck.send).toHaveBeenCalledOnce()
+        expect((contentCheck.send.mock.calls[0]![1] as Record<string, unknown>).prompt).toBe("a rewritten prompt")
+        expect(s.start).not.toHaveBeenCalled()
+      })
+
+      it("a check that keeps its texts: its own request goes (it was checked)", async () => {
+        service()
+        fellBack(SAVED)
+        contentCheck.send.mockImplementation(async (_s: string, input: Record<string, unknown>) => input)
+        expect(await takeAlternateRoute(SEND_2)).toBeNull()
+        expect(contentCheck.send).toHaveBeenCalledOnce()
+      })
+
+      it("a check that blocks it: the block's own end, nothing sent", async () => {
+        service()
+        fellBack(SAVED)
+        contentCheck.send.mockRejectedValue(new ContentCheckBlockedError("Not allowed here."))
+        await expect(takeAlternateRoute(SEND_2)).rejects.toMatchObject({ message: "Not allowed here.", routedFailure: true })
+      })
+
+      it("a request the check cannot read (not one the route takes) of a job whose texts it answered: failed and refunded on the job's own record, the check's record not asked", async () => {
+        service()
+        fellBack(SAVED)
+        const send = { ...SEND_2, provider: "seedance-2", body: { ...SEND_2.body, unknown_setting: 1 } }
+        const err = await takeAlternateRoute(send).catch((e: unknown) => e)
+        expect(err).toMatchObject({ deterministic: true, routedFailure: true })
+        expect(contentCheck.send).not.toHaveBeenCalled()
+        expect(replaced.asked).toEqual([])
+        // A fallback whose check kept the job's texts, and no record of an answer: its request goes as it is.
+        fellBack({ body: BODY })
+        expect(await takeAlternateRoute(send)).toBeNull()
+        expect(replaced.asked).toEqual(["j-1"])
+        // The same, with the check's record of an answer (another process's): failed and refunded.
+        replaced.jobs.add("j-1")
+        await expect(takeAlternateRoute(send)).rejects.toMatchObject({ deterministic: true, routedFailure: true })
+      })
+
+      it("after a fallback whose check kept the job's texts: its own request, as before (nothing checked)", async () => {
+        service()
+        fellBack({ body: BODY })
+        expect(await takeAlternateRoute(SEND_2)).toBeNull()
+        expect(contentCheck.send).not.toHaveBeenCalled()
+      })
+    })
   })
 
   it("a start rejection without the contract's shape is read as no answer", async () => {
@@ -355,7 +508,7 @@ describe("never falls back while the task may still run", () => {
     service({ poll })
     const p = takeAlternateRoute(RUN)
     await vi.advanceTimersByTimeAsync(60_000)
-    expect((await p)?.routedVia).toBe("route-1")
+    expect(((await p) as ProviderResult | null)?.routedVia).toBe("route-1")
   })
 
   it("done without a result file (charged): never falls back; one alert; left to the recovery at the budget", async () => {
@@ -444,7 +597,7 @@ describe("never falls back while the task may still run", () => {
       provider_task_id: "alt:task-3",
       input_data: { [ALTERNATE_ROUTE_KEY]: { state: "running", at: 1, routeId: "route-1", taskRef: "task-3", fallback: { taskModel: "vendor/model-a", modelKey: "model-a", body: BODY } } },
     })
-    expect((await takeAlternateRoute(RUN))?.routedVia).toBe("route-1")
+    expect(((await takeAlternateRoute(RUN)) as ProviderResult | null)?.routedVia).toBe("route-1")
     expect(s.start).not.toHaveBeenCalled()
     expect(s.poll).toHaveBeenCalledWith("route-1", "task-3")
   })
@@ -498,4 +651,59 @@ it("never changes the prepared body", async () => {
   const before = JSON.stringify(body)
   await takeAlternateRoute({ ...RUN, body })
   expect(JSON.stringify(body)).toBe(before)
+})
+
+describe("the default body carrying the texts the check answered (defaultBodyAnswered)", () => {
+  const asked = alternateRouteRequestOf(BODY, { jobId: "j-1", jobType: "text-to-video", model: "model-a", parent: null })!
+
+  it("every text the route's check reads has the body key it is read from", () => {
+    expect(Object.keys(ROUTE_TEXT_BODY_KEYS).sort()).toEqual([...(ROUTE_VIDEO_REQUEST_FIELDS.texts ?? [])].sort())
+  })
+
+  // What makes putting an answered text back in its key sound: the request reads each text straight
+  // from that key, as it is. A mapper that trimmed, cut or rewrote a text would fail here.
+  it.each([
+    ["spaces at both ends", "  a calm sea  "],
+    ["line breaks and tabs", "first line\n\tsecond line\r\n"],
+    ["a pair of surrogates", "a kite \u{1F98A} at dusk"],
+    ["combining marks", "cafe\u0301 au lait"],
+    ["an empty text", ""],
+  ])("the request reads the prompt key as it is (%s)", (_label, text) => {
+    const req = alternateRouteRequestOf({ ...BODY, prompt: text }, { jobId: "j-1", jobType: "text-to-video", model: "model-a", parent: null })
+    for (const [field, key] of Object.entries(ROUTE_TEXT_BODY_KEYS)) {
+      expect(req?.[field as keyof typeof ROUTE_TEXT_BODY_KEYS]).toBe(({ ...BODY, prompt: text } as Record<string, unknown>)[key])
+    }
+  })
+
+  it("the body itself when no text was answered", () => {
+    expect(defaultBodyAnswered(BODY, asked)).toBe(BODY)
+    expect(defaultBodyAnswered(BODY, { ...asked })).toBe(BODY)
+  })
+
+  it("the answered prompt in the prompt key, every other key as it was, the body never changed; read back as the answer", () => {
+    const out = defaultBodyAnswered(BODY, { ...asked, prompt: "an answered prompt" })
+    expect(out).toEqual({ ...BODY, prompt: "an answered prompt" })
+    expect(BODY.prompt).toBe("Swap the shirt in @video_1 for the one in @image_1")
+    expect(alternateRouteRequestOf(out, { jobId: "j-1", jobType: "text-to-video", model: "model-a", parent: null })).toEqual({ ...asked, prompt: "an answered prompt" })
+  })
+})
+
+describe("a re-pick carries the answered texts only onto the request the check was asked (answeredTextsOnto)", () => {
+  const ANSWERED_BODY = { ...BODY, prompt: "an answered prompt" }
+  const saved = { taskModel: "kie-model-a", modelKey: "model-a", body: ANSWERED_BODY, answered: true as const, askedTexts: routeTextsOf(BODY) }
+
+  it("the same texts as asked: the body prepared now, with the answered texts", () => {
+    const fresh = { ...BODY, image_urls: ["https://example.test/fresh.png"] }
+    expect(answeredTextsOnto(fresh, saved)).toEqual({ ...fresh, prompt: "an answered prompt" })
+  })
+
+  it("other texts (a later send of the job): null, so the request is checked as its own", () => {
+    expect(answeredTextsOnto({ ...BODY, prompt: "a rewritten prompt" }, saved)).toBeNull()
+  })
+
+  it("no answered texts saved, or no asked texts with them: null", () => {
+    expect(answeredTextsOnto(BODY, { ...saved, answered: undefined })).toBeNull()
+    expect(answeredTextsOnto(BODY, { taskModel: "kie-model-a", modelKey: "model-a", body: ANSWERED_BODY, answered: true })).toBeNull()
+    expect(answeredTextsOnto(BODY, undefined)).toBeNull()
+  })
 })

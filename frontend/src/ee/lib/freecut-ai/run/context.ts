@@ -115,8 +115,9 @@ export class RunContext {
   }
 
   /**
-   * One edit, under the step's undo label. Edits from agents working at once go
-   * to the editor one at a time. A refusal comes back with the editor's words.
+   * One edit, under the step's undo label (and the batch id the panel's own
+   * link gives it, which its undo entry names). Edits from agents working at
+   * once go to the editor one at a time. A refusal comes back with the editor's words.
    */
   apply(step: EditStep, ops: ReadonlyArray<Record<string, unknown>>, options: { readonly history?: boolean } = {}): Promise<Applied> {
     const run = async (): Promise<Applied> => {
@@ -128,7 +129,7 @@ export class RunContext {
       }
       const next = readTimelineView(result.timeline)
       if (next) this.timeline = next
-      if (result.recorded !== false && options.history !== false) this.emit({ type: "recorded", label: this.label(step), step })
+      if (result.recorded !== false && options.history !== false) this.emit({ type: "recorded", label: this.label(step), batchId: result.batchId, step })
       return { ok: true, result }
     }
     const turn = this.queue.then(run, run)

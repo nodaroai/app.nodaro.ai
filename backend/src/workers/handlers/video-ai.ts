@@ -67,7 +67,7 @@ import {
 } from "@nodaro/shared/models"
 import { SEEDANCE_LIP_SYNC_SECONDS, isDrivingAudioLipSyncProvider, isLipSyncChargedAtRunCost, isSeedanceLipSyncProvider, seedanceLipSyncResolution, grokExtendSeconds, ltxExtendDurationSec, ltxRetakeDurationSec, pixverseExtendCreditId, pixverseExtendQuality, tailExtendResolution, usdToCredits } from "@nodaro/shared/credits"
 import { faceSwapSettle } from "../../lib/face-swap-input.js"
-import { ttsSupportsAudioTags, SEEDANCE_DRAFT_FINALIZE_PROVIDER } from "@nodaro/shared/model-catalog"
+import { isAutoVideoDuration, ttsSupportsAudioTags, SEEDANCE_DRAFT_FINALIZE_PROVIDER } from "@nodaro/shared/model-catalog"
 import type { CharacterVoiceSpec, DialogueLine, ResolvedDialogueVoiceLine } from "@nodaro/shared/pipeline"
 import type { VideoCharacterReference, FrameFit, FrameDelivery } from "@nodaro/shared/video"
 import { mergeVideoAudio } from "../../providers/video/merge-video-audio.js"
@@ -105,7 +105,7 @@ import { ALTERNATE_ROUTE_REF_PREFIX, routedProviderUsed } from "../../lib/altern
 import { getPluginServices } from "../../lib/private-plugins/services-registry.js"
 import { seedance25CostUsd, seedance25FlashCostUsd } from "../../providers/kie/seedance-cost.js"
 import { kling4CostUsd } from "../../providers/kie/kling4-cost.js"
-import { wan3SendCostUsd } from "../../providers/kie/default-send-cost.js"
+import { happywanSendCostUsd, wan3SendCostUsd } from "../../providers/kie/default-send-cost.js"
 import { measureSeedanceDraftRenderSec, draftRenderOutputData, positiveSeconds, seedanceDraftFinalizeQueuedBilledSec } from "../../lib/seedance-draft-finalize.js"
 import { generateVideoAudioMergeRecipe, voiceTrackMuxRecipe, draftAudioMuxMergeArgs, draftAudioMuxOutputData, readDraftAudioMux, type DraftAudioMux } from "../../lib/seedance-draft-audio.js"
 import { applyDraftAudioMux, draftAudioWarningOutputData } from "../../lib/seedance-draft-audio-apply.js"
@@ -120,7 +120,7 @@ import {
 import { unitRateBaseCredits } from "../../lib/credit-base-cost.js"
 import { TOPAZ_VIDEO_UNIT_CREDIT_ID } from "@nodaro/render-rules"
 import type { DeclaredSeedanceTaskType, TopazVideoResolution } from "@nodaro/shared/models"
-import { isKling4RunnerProvider, isWan3Provider, normalizeWan3Resolution, pricedOutputDurationSec, isNodaroVideoUpscaleTier, NODARO_VIDEO_UPSCALE_PROVIDER, nodaroVideoUpscaleQueuedModeOf, TOPAZ_RHEA_VIDEO_UPSCALE_PROVIDER } from "@nodaro/shared/models"
+import { isHappyWanProvider, isKling4RunnerProvider, isWan3Provider, normalizeWan3Resolution, pricedOutputDurationSec, supportsAutoVideoDuration, isNodaroVideoUpscaleTier, NODARO_VIDEO_UPSCALE_PROVIDER, nodaroVideoUpscaleQueuedModeOf, TOPAZ_RHEA_VIDEO_UPSCALE_PROVIDER } from "@nodaro/shared/models"
 import { runHouseModelTask } from "../../lib/house-models.js"
 import { houseModelTiming } from "../../lib/house-model-timeouts.js"
 import { deliverHouseModelRun } from "../../lib/house-model-delivery.js"
@@ -336,6 +336,9 @@ async function dispatchLtxIfRequested(
  *    floor);
  *  - Wan 3.0 / Prime with a reference video: the requested output + the
  *    reference clips' seconds (`wan3SendCostUsd`), the seconds the charge bills.
+ *  - HappyWan / Prime with a reference video or an automatic length: the
+ *    output (requested, or delivered for an automatic length) + the clips'
+ *    seconds at their own rate (`happywanSendCostUsd`).
  * A result that is the task's own bill (`costBasis: "provider_bill"`, its
  * record stated it) is kept as it is, for every model; a figure derived here is
  * marked `formula`.
@@ -380,6 +383,20 @@ function withMeasuredRenderCost<R extends { cost: number | null; routedVia?: str
     if (!hasVideoRef || !seconds) return result
     const outputSec = pricedOutputDurationSec(run.provider, typeof run.duration === "number" || typeof run.duration === "string" ? run.duration : undefined)
     const cost = wan3SendCostUsd(run.provider, normalizeWan3Resolution(run.resolution), outputSec, seconds.inputSec)
+    return cost === null ? result : derived(cost)
+  }
+  if (isHappyWanProvider(run.provider)) {
+    // Billed its output (the requested length, or for an automatic length the
+    // whole seconds it delivered, as the charge bills them — the settlement's
+    // `outputSec`) plus the clips' seconds; a fixed-length run with no clip is
+    // the runner's own figure.
+    const seconds = run.settle.seconds
+    const auto = isAutoVideoDuration(run.duration) && supportsAutoVideoDuration(run.provider)
+    if ((!hasVideoRef && !auto) || !seconds) return result
+    const outputSec = auto
+      ? seconds.outputSec
+      : pricedOutputDurationSec(run.provider, typeof run.duration === "number" || typeof run.duration === "string" ? run.duration : undefined)
+    const cost = happywanSendCostUsd(run.provider, normalizeWan3Resolution(run.resolution), outputSec, seconds.inputSec)
     return cost === null ? result : derived(cost)
   }
   if (run.provider !== "seedance-2-5" && run.provider !== "seedance-2-5-flash") return result
@@ -3259,8 +3276,8 @@ const handleVoicedVideo: HandlerFn = async function handleVoicedVideo(job, ctx) 
   const { ok } = await finalizeJobWithMedia({
     jobId: ctx.jobId,
     jobType: "image-to-video",
-    // Wan 3.0 records its reference seconds here as on the unvoiced lanes; every other model as before.
-    result: isWan3Provider(provider)
+    // Wan 3.0 and HappyWan record their reference seconds here as on the unvoiced lanes; every other model as before.
+    result: isWan3Provider(provider) || isHappyWanProvider(provider)
       ? withMeasuredRenderCost(result, { provider, resolution: d.resolution, draft: d.draft, referenceVideoUrls: d.referenceVideoUrls, duration: d.duration, dynamicRange: undefined, settle })
       : result,
     video: finalVideo,

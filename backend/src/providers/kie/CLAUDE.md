@@ -163,6 +163,8 @@ Base URL: `https://api.kie.ai`, Auth: `Bearer KIE_API_KEY`
 | `seedance-2-5-flash` | `bytedance/seedance-2-5-flash` (the Seedance 2 family path, `applySeedance2Params`; see "Seedance 2.5 Flash wire notes") | [seedance 2.5 flash](https://docs.kie.ai/market/bytedance/seedance-2-5-flash.md) |
 | `wan-3` | `wan/3-0-video` (bespoke `runWan3`) | [wan 3.0](https://docs.kie.ai/market/wan/3-0-video.md) |
 | `wan-3-prime` | `wan/3-0-video-prime` (bespoke `runWan3`) | [wan 3.0 prime](https://docs.kie.ai/market/wan/3-0-video-prime.md) |
+| `happywan` | `happywan/video` (Wan 3.0's runner `runWan3`, `speaksWan3Request`; a different model) | [happywan](https://docs.kie.ai/market/happywan/video) |
+| `happywan-prime` | `happywan/video-prime` (`runWan3`) | [happywan prime](https://docs.kie.ai/market/happywan/video-prime) |
 | `vidu-q4` | `vidu-q4/image-to-video` (bespoke `runViduQ4`; swaps to `vidu-q4/reference-to-video` — `VIDU_Q4_REFERENCE_MODEL` — when a reference image or audio is wired). No t2v entry: KIE has no Q4 text-to-video. | [vidu q4 i2v](https://docs.kie.ai/market/vidu-q4/image-to-video.md) / [r2v](https://docs.kie.ai/market/vidu-q4/reference-to-video.md) |
 | `magi-2` | `magi-2/image-to-video` (bespoke `runMagi2`, body from `magi-2.ts`; a run with no frame takes the t2v config's `magi-2/text-to-video`, and any reference swaps to `magi-2/reference-to-video` — `MAGI_2_REFERENCE_TO_VIDEO_MODEL`) | MAGI-2 image-to-video / reference-to-video (docs.kie.ai, read 2026-11-26) |
 | `kling-4` | `kling-4.0/reference-to-video` (bespoke `runKling4`, body from `kling4.ts`) | [kling 4.0 reference](https://docs.kie.ai/market/kling/v4-reference-to-video.md) |
@@ -200,6 +202,8 @@ Base URL: `https://api.kie.ai`, Auth: `Bearer KIE_API_KEY`
 | `seedance-2-5-flash` | `bytedance/seedance-2-5-flash` (ONE KIE id serves every mode) | [seedance 2.5 flash](https://docs.kie.ai/market/bytedance/seedance-2-5-flash.md) |
 | `wan-3` | `wan/3-0-video` (ONE KIE id serves both modes) | [wan 3.0](https://docs.kie.ai/market/wan/3-0-video.md) |
 | `wan-3-prime` | `wan/3-0-video-prime` (ONE KIE id serves both modes) | [wan 3.0 prime](https://docs.kie.ai/market/wan/3-0-video-prime.md) |
+| `happywan` | `happywan/video` (ONE KIE id serves every mode) | [happywan](https://docs.kie.ai/market/happywan/video) |
+| `happywan-prime` | `happywan/video-prime` (ONE KIE id serves every mode) | [happywan prime](https://docs.kie.ai/market/happywan/video-prime) |
 | `magi-2` | `magi-2/text-to-video` (bespoke `runMagi2`; references swap to `magi-2/reference-to-video`, the i2v config carries the frame task model) | MAGI-2 text-to-video (docs.kie.ai, read 2026-11-26) |
 | `kling-4` | `kling-4.0/reference-to-video` (ONE KIE id serves both modes) | [kling 4.0 reference](https://docs.kie.ai/market/kling/v4-reference-to-video.md) |
 | `kling-4-keyframes` | `kling-4.0/keyframe-to-video` (ONE KIE id serves both modes) | [kling 4.0 keyframe](https://docs.kie.ai/market/kling/v4-keyframe-to-video.md) |
@@ -533,9 +537,61 @@ which is why it has a bespoke runner instead of the generic `createTask` builder
   read). The default send's charge (`ee/billing/default-send-charge.ts`)
   prices a send with clips at the row of those same seconds.
 - `duration: -1`, `reference_file_urls`, `reference_link_urls` and
-  `nsfw_checker` are deliberately never emitted **on the Wan wire**. `-1` IS
-  emitted platform-wide only by the Seedance 2.5 edit-mode resubmit below, and
-  its recovery-lane twin (`lib/reconcile/seedance-edit-resubmit.ts`).
+  `nsfw_checker` are deliberately never emitted **on the Wan 3.0 wire**. `-1`
+  IS emitted by the Seedance 2.5 edit-mode resubmit below and its
+  recovery-lane twin (`lib/reconcile/seedance-edit-resubmit.ts`), and for a
+  HappyWan Auto run (below).
+
+### HappyWan wire notes (`happywan` / `happywan-prime`, Wan 3.0's runner)
+
+A DIFFERENT model from Wan 3.0 (its own KIE market entry, `happywan/video` and
+`happywan/video-prime`, decided 2026-12-09) that speaks Wan 3.0's request, so
+it runs through `runWan3` and `buildWan3Request` (`speaksWan3Request` =
+`isWan3Provider || isHappyWanProvider`); every Wan-only branch keys on
+`isWan3Provider` and stays Wan-only. Everything in the Wan 3.0 notes above
+holds except:
+
+- `duration` is an integer **2–45**, or **`-1`** where the catalog offers an
+  automatic length (`autoDuration`, `supportsAutoVideoDuration`): the model
+  picks it. An Auto run is held at 45 s (the model's longest) and settled on
+  the delivered clip's whole seconds (`seedance2AutoDurationActualBaseCredits`
+  through `measureSeedance2Settle`; with clips, the output part of
+  `seedance2RefVideoActualSeconds`). The send's cost reads 45 s for it.
+- **A lone last frame** (no first frame, no reference) is sent as
+  `last_frame_url` (`videoProviderTakesLoneEndFrame`), never folded into a
+  reference image (`videoProviderFoldsLoneEndFrame` stays Wan-only); the
+  workflow run keeps it in the end slot (the DAG's lone-end-frame swap skips a
+  model that takes one).
+- A run with any reference list sends `reference_task_type: "reference"`
+  (KIE's default `auto` could read it as an edit or an extension, not
+  offered); a frame run, a lone last frame or a text run sends none. Never
+  `edit` / `extend`, `output_format` or `return_last_frame`.
+- No `seed` in the schema (catalog `noSeed`, both configs `omitSeed`).
+- Aspect ratios add `21:9` (`VIDEO_RATIOS_HAPPYWAN`). Prompt cap 20,000.
+- References 50 images / 10 videos / 10 audio clips (the schema's `maxItems`;
+  KIE's prose says 10 / 5 / 5 — the schema is followed). Videos MP4 / MOV
+  (`VIDEO_REF_VIDEO_FORMATS`), each 2–45 s, ≤ 45 s together, input + output
+  ≤ 90 s; audio MP3 / WAV (else converted to MP3), each 2–45 s, ≤ 45 s
+  together (`VIDEO_REF_AUDIO_RULES`). All refused before the hold.
+- **Billing (KIE):** per second of output plus per second of reference video:
+  HappyWan 10 / 20 / 40 cr/s at 480P / 720P / 1080P with its clips at the same
+  rate; Prime 13.6 / 28 / 56 with its clips at 8.16 / 16.8 / 33.6. The charge
+  is the output's `<id>:<N>s:<res>` row (2–45) plus the clips' row
+  (`referenceVideoInputPartCreditId`: under `happywan` itself, or Prime's own
+  `happywan-prime-ref-video` head — `REF_VIDEO_INPUT_PRICE_HEAD`,
+  `billsReferenceVideoInputPart`), the clips' seconds rounded up and capped at
+  45 (`refVideoInputPartBilledSec`). Output + clips (up to 90 s) never has to
+  fit one 2–45 row. `happywanSendCostUsd` (`default-send-cost.ts`) is THE
+  provider cost the runner, the worker's re-pricing and the default send's
+  check read.
+- **Alternate route:** routable like Wan 3.0 (`video-routes.ts`, generation
+  head only, clips billed by the route, `stopFinishesStartedRun`). The routed
+  body is `happywanRoutedBody` (`routed-bodies.ts`: `reference_task_type` →
+  `omni_reference_task_type`), built by admission from the same builder.
+- **Unmeasured:** render time (no `renderBudget`: a 45 s 1080p render runs on
+  the default video poll budget, `MAX_POLL_ATTEMPTS_VIDEO`, ~19 min, and may
+  outlast it), the output's codec and frame rate, and the delivered length of
+  an Auto run.
 
 ### Vidu Q4 wire notes (`vidu-q4`, bespoke `runViduQ4`)
 
@@ -1753,4 +1809,4 @@ Do not declare it per family — the Imagen 4 tiers disagree. A SKU whose schema
 | Area | Rule |
 |------|------|
 | KIE i2v image input | Every KIE image-to-video provider runs its start + end frames through `ensureImageForProvider` (`backend/src/providers/kie/video.ts`) before the API call: longest side capped at 2048px (no i2v model uses a larger input), and the Hailuo/MiniMax family (`modelConfig.model.startsWith("hailuo/")` → `minimax`, `hailuo-2.3`, `hailuo-2.3-pro`, `hailuo-standard`) is also re-encoded to JPEG (`forceJpeg`) because the MiniMax backend returns "internal error" on large RGBA PNGs despite the docs only listing a 10MB cap. VEO (`isVeoProvider`) and `runway-kie` are excepted — own endpoints, and they reference the raw URLs directly. `isVeoProvider`/`VEO_PROVIDERS` live in `packages/shared/src/model-constants.ts` alongside `isSeedance2Provider`. |
-| Input image minimum side | A model's minimum side (`ImageConstraints.minDimension`: Kling 4 300, Wan 2.6 256, HappyHorse 300/400, Wan 3 240, MiniMax H3 256, Kling 2.6 motion 300; OmniHuman 2.0's portrait 300 via `LIP_SYNC_INPUT_RULES` — `omnihumanPortraitUrl` plans it from its header and sends a portrait that fits as given, never downloaded or re-encoded) is never a refusal on its own: `ensureImageForProvider` asks `planImageSize` (`backend/src/lib/image-min-size.ts`) and enlarges a smaller picture (rotated upright first, lanczos3, shape kept, shorter side to the minimum, metadata stripped, its own format when accepted). Refused only when no enlarged copy fits (ratio outside the bounds, or the long side would pass `maxDimension`) or when `preserveGeometry` holds the grid (a mask). No smallest starting size: 50×50 goes as 300×300. `lib/__tests__/image-min-size-guard.test.ts` fails a min-side comparison in a file that does not call `planImageSize`. |
+| Input image minimum side | A model's minimum side (`ImageConstraints.minDimension`: Kling 4 300, Wan 2.6 256, HappyHorse 300/400, Wan 3 and HappyWan 240, MiniMax H3 256, Kling 2.6 motion 300; OmniHuman 2.0's portrait 300 via `LIP_SYNC_INPUT_RULES` — `omnihumanPortraitUrl` plans it from its header and sends a portrait that fits as given, never downloaded or re-encoded) is never a refusal on its own: `ensureImageForProvider` asks `planImageSize` (`backend/src/lib/image-min-size.ts`) and enlarges a smaller picture (rotated upright first, lanczos3, shape kept, shorter side to the minimum, metadata stripped, its own format when accepted). Refused only when no enlarged copy fits (ratio outside the bounds, or the long side would pass `maxDimension`) or when `preserveGeometry` holds the grid (a mask). No smallest starting size: 50×50 goes as 300×300. `lib/__tests__/image-min-size-guard.test.ts` fails a min-side comparison in a file that does not call `planImageSize`. |

@@ -31,7 +31,21 @@ vi.mock("../../../workflow-access.js", async (importOriginal) => {
   return { ...actual, workflowAccess: vi.fn(actual.workflowAccess) }
 })
 
+// The content check's record of a job whose request it answered with other texts (lib/content-check-replaced.ts): none by default.
+// `mayExist`: whether the database may hold such a request (its mark).
+const replaced = vi.hoisted(() => ({ jobs: new Set<string>(), asked: [] as string[][], mayExist: true }))
+vi.mock("../../../content-check-replaced.js", () => ({
+  answeredTextsMayExist: async () => replaced.mayExist,
+  jobsWithWordsWithheld: async (ids: Iterable<string>) => {
+    const list = [...ids]
+    replaced.asked.push(list)
+    return new Set(list.filter((id) => replaced.jobs.has(id)))
+  },
+  jobRequestTextReplaced: async (id: string) => replaced.jobs.has(id),
+}))
+
 const { registerDiagnose } = await import("../diagnose.js")
+const { ANSWERED_REQUEST_FAILURE_MESSAGE } = await import("../../../provider-words.js")
 const { supabase } = await import("../../../supabase.js")
 const { workflowAccess } = await import("../../../workflow-access.js")
 const accessLookup = vi.mocked(workflowAccess)
@@ -59,6 +73,9 @@ let workflowReads: Array<{ select: string; eq: Record<string, unknown> }> = []
 
 beforeEach(() => {
   vi.clearAllMocks()
+  replaced.jobs.clear()
+  replaced.asked.length = 0
+  replaced.mayExist = true
   // Back to the real rule, with no answer left queued by an earlier test.
   accessLookup.mockReset()
   workflowReads = []
@@ -152,7 +169,7 @@ const byNode = (out: Record<string, any>) =>
  * `errorDetail` (it has no job), and `n3`'s state names a job that carries
  * none, so the state's words are the fallback.
  */
-function failedRun(words: boolean, workflow: Record<string, unknown>) {
+function failedRun(words: boolean, workflow: Record<string, unknown>, jobVStatus: string | null = "failed") {
   return {
     workflow,
     execution: {
@@ -167,8 +184,9 @@ function failedRun(words: boolean, workflow: Record<string, unknown>) {
       error_message: "Execution failed",
     },
     jobsBatch: [
-      { id: "job-v", error_message: SENTENCE, error_detail: words ? JOB_WORDS : null, input_data: { provider: "gemini-omni-flash" }, credits_actual: null },
-      { id: "job-i", error_message: "Provider returned status 500", error_detail: null, input_data: { provider: "flux" }, credits_actual: null },
+      // `jobVStatus` null: job-v's row cannot be read (gone, or not the reader's).
+      ...(jobVStatus === null ? [] : [{ id: "job-v", status: jobVStatus, error_message: SENTENCE, error_detail: words ? JOB_WORDS : null, input_data: { provider: "gemini-omni-flash" }, credits_actual: null }]),
+      { id: "job-i", status: "failed", error_message: "Provider returned status 500", error_detail: null, input_data: { provider: "flux" }, credits_actual: null },
     ],
   }
 }
@@ -292,5 +310,63 @@ describe("diagnose_run on a single job — providerReason", () => {
     mockSupabase(failedJob(null))
     const none = await diagnose("job-x")
     expect(withheld.out).toEqual(none.out)
+  })
+})
+
+describe("diagnose_run — a job whose request the content check answered with other texts", () => {
+  it("on a run: that node carries no words and a neutral sentence, the others keep theirs; one read for the run's failed jobs", async () => {
+    replaced.jobs.add("job-v")
+    mockSupabase(failedRun(true, OWN_WORKFLOW))
+    const { out, result } = await diagnose("exec1")
+    const nodes = byNode(out)
+    expect(nodes.n1).not.toHaveProperty("providerReason")
+    expect(nodes.n1?.error).toBe(ANSWERED_REQUEST_FAILURE_MESSAGE)
+    expect(nodes.n3?.providerReason).toBe(STATE_WORDS)
+    expect(nodes.n3?.error).toBe("Provider returned status 500")
+    expect(result.content[0]?.text).not.toContain(JOB_WORDS)
+    expect(result.content[0]?.text).not.toContain(SENTENCE)
+    expect(replaced.asked).toEqual([["job-v", "job-i"]])
+  })
+
+  it("on a run whose words the reader is not shown: the sentence is still withheld", async () => {
+    replaced.jobs.add("job-v")
+    mockSupabase(failedRun(true, THEIR_WORKFLOW))
+    const nodes = byNode((await diagnose("exec1")).out)
+    expect(nodes.n1?.error).toBe(ANSWERED_REQUEST_FAILURE_MESSAGE)
+    expect(nodes.n1).not.toHaveProperty("providerReason")
+  })
+
+  it("on a run whose answered job was cancelled (its node failed): its words withheld, its own sentence kept; asked about with the others", async () => {
+    replaced.jobs.add("job-v")
+    mockSupabase(failedRun(true, OWN_WORKFLOW, "cancelled"))
+    const { out, result } = await diagnose("exec1")
+    const nodes = byNode(out)
+    expect(nodes.n1?.error).toBe(SENTENCE)
+    expect(nodes.n1).not.toHaveProperty("providerReason")
+    expect(result.content[0]?.text).not.toContain(JOB_WORDS)
+    expect(replaced.asked).toEqual([["job-v", "job-i"]])
+  })
+
+  it("on a run whose node's job row cannot be read: withheld once the database may hold such a request (no words, the neutral sentence)", async () => {
+    mockSupabase(failedRun(true, OWN_WORKFLOW, null))
+    const nodes = byNode((await diagnose("exec1")).out)
+    expect(nodes.n1?.error).toBe(ANSWERED_REQUEST_FAILURE_MESSAGE)
+    expect(nodes.n1).not.toHaveProperty("providerReason")
+    expect(nodes.n3?.error).toBe("Provider returned status 500")
+  })
+
+  it("the same with the database's mark unset: the node's own sentence", async () => {
+    replaced.mayExist = false
+    mockSupabase(failedRun(true, OWN_WORKFLOW, null))
+    expect(byNode((await diagnose("exec1")).out).n1?.error).toBe("node-level error")
+  })
+
+  it("on a single job: its owner reads no words and a neutral sentence", async () => {
+    replaced.jobs.add("job-x")
+    mockSupabase(failedJob(JOB_WORDS))
+    const { out } = await diagnose("job-x")
+    expect(out.failures[0]).not.toHaveProperty("providerReason")
+    expect(out.failures[0]?.error).toBe(ANSWERED_REQUEST_FAILURE_MESSAGE)
+    expect(replaced.asked).toEqual([["job-x"]])
   })
 })

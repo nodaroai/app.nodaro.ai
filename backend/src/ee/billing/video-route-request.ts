@@ -1,15 +1,15 @@
-import { isGeminiOmniPerSecondProvider, isGrokVideo15Provider, isKling4RunnerProvider, isMagi2Provider, isMinimaxH3Provider, isWan3Provider, pricedOutputDurationSec, snapToNearestDuration } from "@nodaro/shared/models"
+import { isGeminiOmniPerSecondProvider, isGrokVideo15Provider, isHappyWanProvider, isKling4RunnerProvider, isMagi2Provider, isMinimaxH3Provider, pricedOutputDurationSec, snapToNearestDuration, speaksWan3Request, supportsAutoVideoDuration } from "@nodaro/shared/models"
 import { SEEDANCE_LIP_SYNC_SECONDS, seedanceLipSyncResolution, tailExtendResolution } from "@nodaro/shared/credits"
 import { isSeedanceExtendProvider } from "@nodaro/shared/models"
 import { isSeedanceDraftCapable } from "@nodaro/shared/model-catalog"
 import { routeRequestSettings, routeRequestVoiced } from "@nodaro/render-rules"
 import { buildMagi2Request } from "../../providers/kie/magi-2.js"
-import { buildWan3Request, WAN_3_DEFAULT_DURATION_SEC } from "../../providers/kie/wan-3.js"
+import { buildWan3Request, WAN_3_AUTO_DURATION, WAN_3_DEFAULT_DURATION_SEC } from "../../providers/kie/wan-3.js"
 import { buildKling4Request } from "../../providers/kie/kling4.js"
 import { buildGeminiOmni12RequestWith, geminiOmni12AsksAuto, geminiOmni12DurationSec, geminiOmni12FixedAspect, geminiOmni12Resolution } from "../../providers/kie/gemini-omni-12-request.js"
 import { buildGrokVideo15Request } from "../../providers/kie/grok-video-15.js"
 import { buildMinimaxH3Body, MINIMAX_H3_DEFAULT_DURATION_SEC } from "../../providers/kie/minimax-h3-request.js"
-import { geminiOmni12RoutedBody, grokVideo15RoutedBody, kling4RoutedBody, wan3RoutedBody } from "../../providers/kie/routed-bodies.js"
+import { geminiOmni12RoutedBody, grokVideo15RoutedBody, happywanRoutedBody, kling4RoutedBody, wan3RoutedBody } from "../../providers/kie/routed-bodies.js"
 import { routedAdmissionLink, routedFrameAdmissionLink } from "../../providers/kie/routed-media.js"
 import { alternateRouteRequestOf } from "../../lib/alternate-route-request.js"
 import { KIE_VIDEO_MODELS, KIE_TEXT_TO_VIDEO_MODELS } from "../../providers/kie/models.js"
@@ -211,7 +211,7 @@ function seatedLikeMagi2Route(req: PluginAlternateRouteRequest, frameAspectRatio
  */
 export const VOICE_TRACK_STAND_IN = "https://voice-track.invalid/track.mp3"
 
-// ── Bespoke runners: Wan 3.0, Kling 4.0, Gemini Omni Flash 1.2, Grok Imagine Video 1.5; MiniMax H3's own body ──
+// ── Bespoke runners: Wan 3.0 and HappyWan, Kling 4.0, Gemini Omni Flash 1.2, Grok Imagine Video 1.5; MiniMax H3's own body ──
 
 /**
  * Whether `model`'s routed send is built from its own default body: a bespoke
@@ -220,7 +220,7 @@ export const VOICE_TRACK_STAND_IN = "https://voice-track.invalid/track.mp3"
  * already in the route request's words.
  */
 export function hasBespokeRoutedBody(model: string): boolean {
-  return isWan3Provider(model) || isKling4RunnerProvider(model) || isGeminiOmniPerSecondProvider(model) || isGrokVideo15Provider(model) || isMinimaxH3Provider(model)
+  return speaksWan3Request(model) || isKling4RunnerProvider(model) || isGeminiOmniPerSecondProvider(model) || isGrokVideo15Provider(model) || isMinimaxH3Provider(model)
 }
 
 /** What the default request carries that the route's request has no field for, read from the job's input when it is known. */
@@ -261,11 +261,13 @@ export function bespokeRoutedBody(req: PluginAlternateRouteRequest, extras: Besp
     referenceAudioUrls: req.referenceAudioUrls,
   }
   try {
-    if (isWan3Provider(req.model)) {
+    if (speaksWan3Request(req.model)) {
+      // HappyWan's automatic length is sent as asked (`runWan3` keeps it too).
+      const auto = req.durationSec === WAN_3_AUTO_DURATION && supportsAutoVideoDuration(req.model)
       const { input } = buildWan3Request({
         modelKey: req.model,
         prompt: req.prompt,
-        durationSec: snappedSec(req, WAN_3_DEFAULT_DURATION_SEC),
+        durationSec: auto ? WAN_3_AUTO_DURATION : snappedSec(req, WAN_3_DEFAULT_DURATION_SEC),
         resolution: req.resolution,
         aspectRatio: req.aspectRatio,
         firstFrameUrl: req.firstFrameUrl,
@@ -274,7 +276,7 @@ export function bespokeRoutedBody(req: PluginAlternateRouteRequest, extras: Besp
         ...(req.generateAudio !== undefined ? { audio: { sound: req.generateAudio } } : {}),
         omitSeed: true,
       })
-      return wan3RoutedBody(input)
+      return isHappyWanProvider(req.model) ? happywanRoutedBody(input) : wan3RoutedBody(input)
     }
     if (isKling4RunnerProvider(req.model)) {
       const { model, input } = buildKling4Request({
@@ -362,8 +364,9 @@ function seatedLikeBespokeRoute(req: PluginAlternateRouteRequest): PluginAlterna
     ...(sent.keyframes ? { keyframes: sent.keyframes.map((k, i) => ({ url: routedAdmissionLink(k.url, "image", i), atSec: k.atSec })) } : {}),
     service: req.service,
     kind: req.kind,
-    // The length asked; an edit's is its source's, read from the measured clip (`adjustedRouteRequest`).
-    ...(sent.durationSec !== undefined ? { outputSec: sent.durationSec } : {}),
+    // The length asked; an edit's is its source's, read from the measured clip
+    // (`adjustedRouteRequest`); an automatic length (HappyWan's -1) names none.
+    ...(sent.durationSec !== undefined && sent.durationSec > 0 ? { outputSec: sent.durationSec } : {}),
     // Measured lengths stay index-aligned only while the clip list is unchanged.
     ...(req.referenceVideoDurationsSec && sent.referenceVideoUrls.length === req.referenceVideoUrls.length ? { referenceVideoDurationsSec: req.referenceVideoDurationsSec } : {}),
   }

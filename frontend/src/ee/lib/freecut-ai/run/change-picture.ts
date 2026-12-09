@@ -37,8 +37,8 @@ export interface PictureChangeRequest {
   readonly choice: PictureChoice
   readonly userId: string
   readonly signal: AbortSignal
-  /** One undo entry was made under the label. */
-  readonly onRecorded: () => void
+  /** One undo entry was made under the label (and the batch id it went under, when it has one). */
+  readonly onRecorded: (batchId: string | undefined) => void
 }
 
 export type PictureChangeResult =
@@ -87,12 +87,12 @@ export async function applyPictureChange(editor: EditorLink, request: PictureCha
   const beside = view && item ? speakerCopiesOf(view, item).map((i) => i.id) : []
   const mediaId = row.record?.mediaId ?? (view ? videoUnder(view, row.from) : null)
   const motion = motionOf(Math.round(row.from))
-  const apply = applyThrough((ops) => editor.applyOps(request.label, ops), () => editor.getTimeline(), (recorded) => recorded && request.onRecorded())
+  const apply = applyThrough((ops) => editor.applyOps(request.label, ops), () => editor.getTimeline(), (recorded, batchId) => recorded && request.onRecorded(batchId))
   if (choice.kind === "remove") {
     if (!row.itemId) return { ok: true, ...(row.record ? { forget: row.record.id } : {}) }
     const removed = await editor.applyOps(request.label, [{ op: "removeItems", ids: [row.itemId, ...beside] }])
     if (!removed.ok) return { ok: false, refused: removed.error?.message }
-    if (removed.recorded !== false) request.onRecorded()
+    if (removed.recorded !== false) request.onRecorded(removed.batchId)
     return { ok: true, ...(row.record ? { forget: row.record.id } : {}) }
   }
 
@@ -150,7 +150,8 @@ export interface AddPictureRequest {
   readonly choice: PictureSourceChoice
   readonly userId: string
   readonly signal: AbortSignal
-  readonly onRecorded: () => void
+  /** One undo entry was made under the label (and the batch id it went under, when it has one). */
+  readonly onRecorded: (batchId: string | undefined) => void
 }
 
 /**

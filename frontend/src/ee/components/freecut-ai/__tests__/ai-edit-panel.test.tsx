@@ -24,7 +24,8 @@ const editor = vi.hoisted(() => ({
   applyOps: vi.fn(async () => ({ ok: true, recorded: true })),
 }))
 
-vi.mock("@/ee/lib/freecut-ai/editor-link", () => ({
+vi.mock("@/ee/lib/freecut-ai/editor-link", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/ee/lib/freecut-ai/editor-link")>()),
   createEditorLink: () => ({
     getTimeline: vi.fn(async () => ({
       fps: 30,
@@ -96,22 +97,22 @@ vi.mock("@/ee/lib/freecut-ai/run-ai-edit", async (importOriginal) => {
         run.paces.push(opts.pace?.() ?? 1)
       }
       for (const step of asked.filter((s) => s === "pauses" || s === "fillers")) {
-        opts.onEvent({ type: "recorded", label: `label:${step}`, step })
+        opts.onEvent({ type: "recorded", label: `label:${step}`, batchId: `p_${step}`, step })
         opts.onEvent({ type: "step", step, state: "done", key: step === "pauses" ? "freecutAi.summaryPauses" : "freecutAi.summaryFillersOne", vars: { n: step === "pauses" ? 7 : 1 }, progress: 1 })
       }
       if (asked.includes("captions")) {
-        opts.onEvent({ type: "recorded", label: "label:captions", step: "captions" })
+        opts.onEvent({ type: "recorded", label: "label:captions", batchId: "p_captions", step: "captions" })
         opts.onEvent({ type: "step", step: "captions", state: "done", key: "freecutAi.summaryCaptions", vars: { n: 19 }, progress: 1 })
       }
       if (asked.includes("music")) {
         if (run.musicFails) opts.onEvent({ type: "step", step: "music", state: "failed", key: "freecutAi.musicFailed", progress: 1, detail: "Suno refused the prompt" })
         else {
-          opts.onEvent({ type: "recorded", label: "label:music", step: "music" })
+          opts.onEvent({ type: "recorded", label: "label:music", batchId: "p_music", step: "music" })
           opts.onEvent({ type: "step", step: "music", state: "done", key: "freecutAi.musicDoneCard", progress: 1 })
         }
       }
       if (asked.includes("phone") && run.framing) {
-        opts.onEvent({ type: "recorded", label: "label:phone", step: "phone" })
+        opts.onEvent({ type: "recorded", label: "label:phone", batchId: "p_phone", step: "phone" })
         opts.onEvent({ type: "framing", framing: { mediaId: "media-0", source: { width: 1920, height: 1080 }, wide: { width: 1920, height: 1080 }, phone: { width: 1080, height: 1920 }, path: [{ t: 0, cx: 0.5 }] } })
         opts.onEvent({ type: "step", step: "phone", state: "done", key: "freecutAi.phoneDone", progress: 1 })
       }
@@ -125,7 +126,7 @@ vi.mock("@/ee/lib/freecut-ai/run-ai-edit", async (importOriginal) => {
       opts.onEvent({ type: "done", summary })
       return summary
     }),
-    undoAiEdit: vi.fn(async (_link: unknown, recorded: readonly string[]) => run.undone ?? recorded.length),
+    undoAiEdit: vi.fn(async (_link: unknown, recorded: readonly unknown[]) => run.undone ?? recorded.length),
   }
 })
 
@@ -456,8 +457,34 @@ describe("Edit with AI panel: undo, videos and projects", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Undo all" }))
     expect(await screen.findByText("Undone")).toBeTruthy()
-    expect(undoAiEdit).toHaveBeenCalledWith(expect.anything(), ["label:pauses", "label:music"])
+    // Each entry by the batch it went under: never another edit that carries the same label.
+    expect(undoAiEdit).toHaveBeenCalledWith(expect.anything(), [
+      expect.objectContaining({ label: "label:pauses", batchId: "p_pauses" }),
+      expect.objectContaining({ label: "label:music", batchId: "p_music" }),
+    ])
     expect(row("Cut the pauses").hasAttribute("disabled")).toBe(false)
+  })
+
+  it("an edit the panel makes after the run goes under a batch id of its own, which Undo all names", async () => {
+    run.framing = true
+    editor.applyOps.mockClear()
+    renderPanel({ capabilities: [...ALL, "agent-session"] })
+    fireEvent.click(row("Phone version 9:16"))
+    start()
+    await done()
+
+    const format = screen.getByRole("radiogroup", { name: "Format" })
+    fireEvent.click(within(format).getByRole("radio", { name: "Wide 16:9" }))
+    await waitFor(() => expect(within(format).getByRole("radio", { name: "Wide 16:9" }).getAttribute("aria-checked")).toBe("true"))
+    const options = (editor.applyOps.mock.calls.at(-1) as unknown[] | undefined)?.[2] as { batchId?: string } | undefined
+    expect(options?.batchId).toMatch(/^p_/)
+
+    fireEvent.click(screen.getByRole("button", { name: "Undo all" }))
+    expect(await screen.findByText("Undone")).toBeTruthy()
+    expect(undoAiEdit).toHaveBeenCalledWith(expect.anything(), [
+      expect.objectContaining({ label: "label:phone", batchId: "p_phone" }),
+      expect.objectContaining({ label: "Wide 16:9", batchId: options?.batchId }),
+    ])
   })
 
   it("an Undo all stopped part way gives back only the steps it reverted", async () => {

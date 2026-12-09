@@ -18,6 +18,8 @@ const { mockWorkflowAccess, db } = vi.hoisted(() => ({
   db: {
     runs: [] as Array<Record<string, unknown>>,
     jobs: [] as Array<Record<string, unknown>>,
+    /** The app_settings rows (the content check's mark among them). */
+    settings: [] as Array<Record<string, unknown>>,
     /** A read of the runs by the run rule fails (the link lookups too). */
     runReadsFail: false,
     reads: [] as Array<{ table: string; columns: string }>,
@@ -46,7 +48,7 @@ vi.mock("@/lib/supabase.js", () => {
     return out
   }
   function table(name: string) {
-    const rows = name === "workflow_executions" ? db.runs : name === "jobs" ? db.jobs : []
+    const rows = name === "workflow_executions" ? db.runs : name === "jobs" ? db.jobs : name === "app_settings" ? db.settings : []
     const read = { table: name, columns: "" }
     db.reads.push(read)
     const filters: Array<(row: Record<string, unknown>) => boolean> = []
@@ -93,6 +95,15 @@ vi.mock("@/lib/job-owner-state.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/job-owner-state.js")>()),
   jobOwnerStateFor: async () => new Map(),
 }))
+// The content check's record (lib/content-check-audit.ts): which jobs' requests it answered with other texts.
+// The real lib/content-check-replaced.ts reads it; `unreadable` answers as a read that failed or timed out.
+const replaced = vi.hoisted(() => ({ jobs: new Set<string>(), asked: [] as string[][], unreadable: false }))
+vi.mock("@/lib/content-check-audit.js", () => ({
+  jobsWithRequestTextReplaced: async (ids: readonly string[]) => {
+    replaced.asked.push([...ids])
+    return replaced.unreadable ? null : new Set(ids.filter((id) => replaced.jobs.has(id)))
+  },
+}))
 vi.mock("@/lib/workflow-access.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/workflow-access.js")>()),
   workflowAccess: mockWorkflowAccess,
@@ -104,6 +115,10 @@ import { __resetSurfaceProfileCacheForTests } from "../../lib/surface-profile.js
 import { outerRunStamp } from "../../lib/use-case-outer-run.js"
 import { runsWordsReadable } from "../../lib/provider-words-readers.js"
 import { USE_CASE_MAX_DEPTH } from "../../lib/use-case/lanes.js"
+import { invalidateSettingsCache } from "../../lib/app-settings.js"
+import { _resetReplacementsMarkForTests } from "../../lib/content-check-mark.js"
+import { CONTENT_CHECK_REPLACEMENTS_KEY } from "../../lib/content-check-settings.js"
+import { ANSWERED_REQUEST_FAILURE_MESSAGE } from "../../lib/provider-words.js"
 
 type Row = Record<string, unknown>
 
@@ -171,8 +186,14 @@ let app: FastifyInstance
 
 beforeEach(async () => {
   vi.clearAllMocks()
+  replaced.jobs.clear()
+  replaced.asked.length = 0
+  replaced.unreadable = false
   db.runs = []
   db.jobs = []
+  db.settings = []
+  invalidateSettingsCache()
+  _resetReplacementsMarkForTests()
   db.reads = []
   db.runReadsFail = false
   mockWorkflowAccess.mockImplementation(async (_user: string, workflowId: string) => ACCESS[workflowId] ?? "none")
@@ -388,5 +409,120 @@ describe("cost: links are followed level by level, one read for every run at tha
     const r = run({ workflow_id: OWN_WF })
     await runsWordsReadable(READER, [r as never])
     expect(db.reads.filter((x) => x.table === "workflow_executions")).toEqual([])
+  })
+})
+
+describe("a job whose request the content check answered with other texts (a supplier's failure text may quote them)", () => {
+  // A route that fell back after its check answered the prompt; the default provider then failed the job with its own words.
+  const SUPPLIER_WORDS = "task failed: [400] the prompt 'an answered prompt' was refused"
+  const SENTENCE = "Generation failed"
+  /** The database's mark: a hook was once saved in a mode that sends answered texts (no checker in this process). */
+  function marked(): void {
+    db.settings = [{ key: CONTENT_CHECK_REPLACEMENTS_KEY, value: true }]
+    invalidateSettingsCache()
+    _resetReplacementsMarkForTests()
+  }
+  beforeEach(() => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    marked()
+  })
+
+  function failedAfterAnsweredFallback(over: Row = {}, answered = true): Row {
+    const r = run({ workflow_id: OWN_WF })
+    const job: Row = { ...jobOf(r), job_type: "text-to-video", error_detail: SUPPLIER_WORDS, ...over }
+    if (answered) replaced.jobs.add(job.id as string)
+    db.runs = [r]
+    db.jobs = [...db.jobs, job]
+    return job
+  }
+  const read = async (job: Row, role = "user") => {
+    const res = await app.inject({ method: "GET", url: `/v1/jobs/${job.id}`, headers: { "x-test-role": role } })
+    expect(res.statusCode).toBe(200)
+    return res.json().data as Row
+  }
+  const list = async () => {
+    const res = await app.inject({ method: "GET", url: "/v1/jobs", headers: { "x-test-role": "user" } })
+    expect(res.statusCode).toBe(200)
+    return res.json().data as Row[]
+  }
+
+  it("its owner reads neither the supplier's words nor its sentence: a neutral sentence", async () => {
+    const job = await read(failedAfterAnsweredFallback())
+    expect(job.error_detail ?? null).toBeNull()
+    expect(job.error_message).toBe(ANSWERED_REQUEST_FAILURE_MESSAGE)
+  })
+
+  it("a job with no run: the same", async () => {
+    const job = await read(failedAfterAnsweredFallback({ workflow_execution_id: null }))
+    expect(job.error_detail ?? null).toBeNull()
+    expect(job.error_message).toBe(ANSWERED_REQUEST_FAILURE_MESSAGE)
+  })
+
+  it("a job with a sentence and no words: the sentence is withheld too", async () => {
+    const job = await read(failedAfterAnsweredFallback({ error_detail: null, workflow_execution_id: null }))
+    expect(job.error_message).toBe(ANSWERED_REQUEST_FAILURE_MESSAGE)
+  })
+
+  it("a cancelled job keeps its own sentence (the platform's): only a failed job's is withheld", async () => {
+    const job = await read(failedAfterAnsweredFallback({ status: "cancelled", error_message: "Cancelled", error_detail: null, workflow_execution_id: null }))
+    expect(job.error_message).toBe("Cancelled")
+  })
+
+  it("an admin reads both as the job keeps them, and an admin's read never asks the record", async () => {
+    const seeded = failedAfterAnsweredFallback()
+    const job = await read(seeded, "admin")
+    expect(job.error_detail).toBe(SUPPLIER_WORDS)
+    expect(job.error_message).toBe(SENTENCE)
+    expect(db.jobs[0]!.error_detail).toBe(SUPPLIER_WORDS)
+    expect(replaced.asked).toEqual([])
+  })
+
+  it("a job the check never answered with other texts keeps both for its owner", async () => {
+    const seeded = failedAfterAnsweredFallback({}, false)
+    const job = await read(seeded)
+    expect(job.error_detail).toBe(SUPPLIER_WORDS)
+    expect(job.error_message).toBe(SENTENCE)
+    expect(replaced.asked).toEqual([[seeded.id]])
+  })
+
+  it("a job with no failure text: the record is not asked", async () => {
+    await read(failedAfterAnsweredFallback({ error_detail: null, error_message: null, workflow_execution_id: null }))
+    expect(replaced.asked).toEqual([])
+  })
+
+  it("the owner's job list: one read of the record for the page, the answered job withheld, the other kept", async () => {
+    const answered = failedAfterAnsweredFallback({ workflow_execution_id: null })
+    const other = failedAfterAnsweredFallback({ workflow_execution_id: null }, false)
+    const listed = await list()
+    expect(listed.find((j) => j.id === answered.id)!.error_detail ?? null).toBeNull()
+    expect(listed.find((j) => j.id === answered.id)!.error_message).toBe(ANSWERED_REQUEST_FAILURE_MESSAGE)
+    expect(listed.find((j) => j.id === other.id)!.error_detail).toBe(SUPPLIER_WORDS)
+    expect(replaced.asked).toHaveLength(1)
+    expect([...replaced.asked[0]!].sort()).toEqual([answered.id, other.id].sort())
+  })
+
+  it("a record that cannot be read: withheld from the owner for that read, never kept; an admin still reads them", async () => {
+    const seeded = failedAfterAnsweredFallback({}, false)
+    replaced.unreadable = true
+    const withheld = await read(seeded)
+    expect(withheld.error_detail ?? null).toBeNull()
+    expect(withheld.error_message).toBe(ANSWERED_REQUEST_FAILURE_MESSAGE)
+    expect((await read(seeded, "admin")).error_detail).toBe(SUPPLIER_WORDS)
+    // The next read asks again: the unknown answer was not kept.
+    replaced.unreadable = false
+    expect((await read(seeded)).error_detail).toBe(SUPPLIER_WORDS)
+    expect(replaced.asked).toEqual([[seeded.id], [seeded.id]])
+  })
+
+  it("the database's mark not set (every deployment before a hook sends answered texts): the record is never read, the job reads as it is", async () => {
+    db.settings = []
+    invalidateSettingsCache()
+    _resetReplacementsMarkForTests()
+    const seeded = failedAfterAnsweredFallback()
+    replaced.unreadable = true
+    const job = await read(seeded)
+    expect(job.error_detail).toBe(SUPPLIER_WORDS)
+    expect(job.error_message).toBe(SENTENCE)
+    expect(replaced.asked).toEqual([])
   })
 })

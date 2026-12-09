@@ -155,11 +155,28 @@ function table(name: string, rows: Row[]): unknown {
   return proxy
 }
 
+/**
+ * The settings every process keeps cached (lib/app-settings.ts): no row, so the
+ * content check's mark is unset and nothing asks its record. Not counted in `reads`.
+ */
+function noSettings(): unknown {
+  const answer = { data: [], error: null }
+  const chain: unknown = new Proxy({}, {
+    get(_t, prop) {
+      if (prop === "then") return (res: (v: unknown) => void) => res(answer)
+      if (prop === "maybeSingle" || prop === "single") return () => Promise.resolve({ data: null, error: null })
+      return () => chain
+    },
+  })
+  return chain
+}
+
 function seed(jobs: Row[]): void {
   vi.mocked(supabase.from).mockImplementation((name: string) => {
     if (name === "jobs") return table(name, jobs) as never
     if (name === "workflow_executions") return table(name, RUNS) as never
     if (name === "usage_logs") return table(name, []) as never
+    if (name === "app_settings" || name === "app_settings_version") return noSettings() as never
     throw new Error(`unexpected table ${name}`)
   })
 }

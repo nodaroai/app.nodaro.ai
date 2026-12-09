@@ -24,7 +24,7 @@ import {
   type ContentCheckSettingMode,
   type ContentCheckSupplier,
 } from "../../lib/content-check.js"
-import { contentCheckSettingsKey, parseContentCheckSettings, type ContentCheckSettings } from "../../lib/content-check-settings.js"
+import { CONTENT_CHECK_REPLACEMENTS_KEY, contentCheckSettingsApplyReplacement, contentCheckSettingsKey, parseContentCheckSettings, type ContentCheckSettings } from "../../lib/content-check-settings.js"
 
 /** Every save of this per-environment setting is filed under this fixed id. */
 export const CONTENT_CHECK_AUDIT_TARGET = "00000000-0000-4000-8000-00000000cc01"
@@ -65,6 +65,13 @@ const MODE_WORDS: { readonly [M in ContentCheckSettingMode]: { readonly label: s
       "Every check is recorded. Content that fails it is recorded as would block, and the run goes on. "
       + "Two cases still stop the run: a finding the checker marks severe, and a check that cannot answer "
       + "when the installed checker says such a check stops the run.",
+  },
+  enforce: {
+    label: "Enforce",
+    consequence:
+      "A failing request is refused before it is sent and not charged, or sent with its text adjusted; "
+      + "a failing result is withheld and refunded. Every check is recorded, and a text sent adjusted "
+      + "is shown to admins on the job's page.",
   },
 }
 
@@ -158,8 +165,21 @@ export function sameRevision(a: string | null, b: string | null): boolean {
  * Throws on a database error.
  */
 export async function saveContentCheckSettingsRow(after: ContentCheckSettings, expected: string | null): Promise<{ updatedAt: string } | null> {
+  // First, and required: no hook can send answered texts before the database says one may have.
+  if (contentCheckSettingsApplyReplacement(after)) await markReplacementsApplied()
   const written = await updateSettingsRowAt(contentCheckSettingsKey(), (_raw, rowUpdatedAt) => (sameRevision(rowUpdatedAt, expected) ? after : undefined))
   return written ? { updatedAt: written.updatedAt } : null
+}
+
+/**
+ * Sets the database's one record that a hook was saved in a mode that sends
+ * answered texts (CONTENT_CHECK_REPLACEMENTS_KEY). Only ever written `true`;
+ * nothing clears it. Throws on a database error, so the save that needs it
+ * stops before the mode is written.
+ */
+async function markReplacementsApplied(): Promise<void> {
+  const { error } = await supabase.from("app_settings").upsert({ key: CONTENT_CHECK_REPLACEMENTS_KEY, value: true }, { onConflict: "key" })
+  if (error) throw new Error(`Could not save ${CONTENT_CHECK_REPLACEMENTS_KEY}: ${error.message}`)
 }
 
 export type ContentCheckSettingsAction = "update_content_check_settings" | "update_content_check_settings_failed"

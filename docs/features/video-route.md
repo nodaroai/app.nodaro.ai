@@ -2,7 +2,7 @@
 
 **Admin → Video route** chooses which provider runs each routable video
 model — the Seedance 2.x models (Seedance 2, 2 Fast, 2 Mini, 2.5 and 2.5
-Flash), MAGI-2, Wan 3.0 and Wan 3.0 Prime, MiniMax H3, Kling 4.0 and Kling 4.0 Flash,
+Flash), MAGI-2, Wan 3.0 and Wan 3.0 Prime, HappyWan and HappyWan Prime, MiniMax H3, Kling 4.0 and Kling 4.0 Flash,
 Gemini Omni Flash 1.2 and Grok Imagine Video 1.5: the platform's default provider, or an **alternate route**
 the deployment operates. The choice is
 made per model, and can be overridden per service: a platform lane (Generate
@@ -153,7 +153,7 @@ request is decided, priced and sent the same way:
 
 ## Stopping a run
 
-For the Seedance 2.x models and MAGI-2 (on either provider), a run whose
+For the Seedance 2.x models, MAGI-2 and HappyWan (both tiers; on either provider), a run whose
 video has already started is not cancelled by **Stop**, by stopping an app
 run, or by a node that timed out. The provider is already making it, so it finishes, lands
 in **My Library**, and is charged like any finished run. The node shows that

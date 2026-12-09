@@ -19,7 +19,9 @@
  *   - The PLATFORM maps an answer to what happens, per the hook's mode, never
  *     the checker: in `record` a `fail` is recorded as `would_block` and the
  *     run goes on, a replacement is recorded as `would_rewrite` and the
- *     original text is sent; `severe: true` blocks in every mode.
+ *     original text is sent; in `enforce` (decided 2026-12-09) a `fail` is
+ *     `blocked` and a replacement is sent in place of the original text,
+ *     recorded as `rewritten`; `severe: true` blocks in every mode.
  *   - The platform owns the words a person is shown and the record's shape:
  *     what a checker writes to the record is kept only as short words and
  *     figures (`cleanContentCheckRecord`), never a text or an address.
@@ -89,10 +91,16 @@ interface ModeEffect {
  * THE mode table: every mode a hook can run in, and what it does with an
  * answer. Adding a mode is one row here; the settings, the run and the record
  * all read their modes from this table.
+ *
+ * - `record`: a `fail` is recorded as a block that would have happened, and a
+ *   replacement as one that would have been made; the run goes on as asked.
+ * - `enforce`: a `fail` stops the run (a request before it is sent, a result
+ *   before it is delivered), and a replacement is what is sent.
  */
 const ACTIVE_MODE_EFFECTS = {
   record: { onFail: "would_block", appliesReplacement: false },
-} as const satisfies Partial<Record<ContentCheckMode, ModeEffect>>
+  enforce: { onFail: "blocked", appliesReplacement: true },
+} as const satisfies Record<ContentCheckMode, ModeEffect>
 
 /** A mode a hook runs in. */
 export type ContentCheckActiveMode = keyof typeof ACTIVE_MODE_EFFECTS
@@ -101,6 +109,11 @@ export type ContentCheckSettingMode = "off" | ContentCheckActiveMode
 
 export const CONTENT_CHECK_ACTIVE_MODES = Object.keys(ACTIVE_MODE_EFFECTS) as readonly ContentCheckActiveMode[]
 export const CONTENT_CHECK_SETTING_MODES: readonly ContentCheckSettingMode[] = ["off", ...CONTENT_CHECK_ACTIVE_MODES]
+
+/** Whether a hook in `mode` sends the texts the checker answers in place of a request's own. */
+export function contentCheckModeAppliesReplacement(mode: ContentCheckSettingMode): boolean {
+  return mode !== "off" && ACTIVE_MODE_EFFECTS[mode].appliesReplacement
+}
 
 export function isContentCheckSettingMode(value: unknown): value is ContentCheckSettingMode {
   return typeof value === "string" && (CONTENT_CHECK_SETTING_MODES as readonly string[]).includes(value)
@@ -253,6 +266,16 @@ export function clearContentChecker(): void {
 // Reading an answer, and what it decides
 // ---------------------------------------------------------------------------
 
+/**
+ * The longest replacement text a mode that applies replacements reads, in
+ * UTF-16 units: the platform's own ceiling for a prompt (`PROMPT_HARD_CEILING`
+ * in `@nodaro/shared`, held equal by this module's tests). No route takes a
+ * longer prompt, so under such a mode an answer with a longer one is one the
+ * platform does not read (`replacementOversize`). A mode that sends the
+ * request's own text reads it as it reads any replacement.
+ */
+export const CONTENT_CHECK_REPLACEMENT_MAX_UNITS = 30_000
+
 const answerSchema = z.object({
   outcome: z.enum(["pass", "fail", "skipped"]),
   severe: z.boolean().optional(),
@@ -261,12 +284,19 @@ const answerSchema = z.object({
   record: z.record(z.string(), z.unknown()).nullable().optional(),
 })
 
-/** The answer as the platform reads it: `null` when its shape is not one the platform reads (a malformed answer blocks). */
-export function readContentCheckAnswer(raw: unknown, textCount: number): ContentCheckAnswer | null {
+/**
+ * The answer as the platform reads it under `mode`: `null` when its shape is
+ * not one the platform reads — under a mode that applies replacements, a
+ * replacement text longer than {@link CONTENT_CHECK_REPLACEMENT_MAX_UNITS}
+ * included — which is a check that cannot answer (`malformed`, what
+ * `onFailure` declares).
+ */
+export function readContentCheckAnswer(raw: unknown, textCount: number, mode: ContentCheckActiveMode): ContentCheckAnswer | null {
   const parsed = answerSchema.safeParse(raw)
   if (!parsed.success) return null
   const answer = parsed.data
   if (answer.replacementTexts !== undefined && answer.replacementTexts.length !== textCount) return null
+  if (ACTIVE_MODE_EFFECTS[mode].appliesReplacement && replacementOversize(answer.replacementTexts)) return null
   return {
     outcome: answer.outcome,
     severe: answer.severe,
@@ -274,6 +304,11 @@ export function readContentCheckAnswer(raw: unknown, textCount: number): Content
     wouldReplaceText: answer.wouldReplaceText,
     record: (answer.record ?? undefined) as ContentCheckRecord | undefined,
   }
+}
+
+/** Whether a replacement is longer than a mode that applies replacements reads. */
+function replacementOversize(texts: ReadonlyArray<string | null | undefined> | undefined): boolean {
+  return texts?.some((t) => typeof t === "string" && t.length > CONTENT_CHECK_REPLACEMENT_MAX_UNITS) === true
 }
 
 /** What an answer does under a mode. */
@@ -292,8 +327,18 @@ export function textsOf(items: readonly ContentCheckItem[]): string[] {
   return items.flatMap((item) => (item.kind === "text" ? [item.text] : []))
 }
 
-/** THE mapping from an answer to what happens. Pure. */
-export function decideContentCheck(mode: ContentCheckActiveMode, answer: ContentCheckAnswer, texts: readonly string[]): ContentCheckVerdict {
+/**
+ * THE mapping from an answer to what happens. Pure. `fit` (the send's own
+ * fitting of a text, where it has one: the length its model takes) shapes each
+ * replacement before it is compared and sent, so a replacement is sent as the
+ * request's own text would be.
+ */
+export function decideContentCheck(
+  mode: ContentCheckActiveMode,
+  answer: ContentCheckAnswer,
+  texts: readonly string[],
+  fit: (text: string, index: number) => string = (text) => text,
+): ContentCheckVerdict {
   const effect: ModeEffect = ACTIVE_MODE_EFFECTS[mode]
   const unchanged = { texts, textReplaced: null }
   if (answer.severe === true) return { decision: "blocked", block: true, ...unchanged }
@@ -301,7 +346,8 @@ export function decideContentCheck(mode: ContentCheckActiveMode, answer: Content
   if (answer.outcome === "skipped") return { decision: "skipped", block: false, ...unchanged }
   const proposed = texts.map((text, i) => {
     const replacement = answer.replacementTexts?.[i]
-    return typeof replacement === "string" && replacement !== text ? replacement : text
+    const fitted = typeof replacement === "string" ? fit(replacement, i) : undefined
+    return fitted !== undefined && fitted !== "" && fitted !== text ? fitted : text
   })
   const replaces = proposed.some((text, i) => text !== texts[i])
   if (replaces && effect.appliesReplacement) return { decision: "rewritten", block: false, texts: proposed, textReplaced: true }

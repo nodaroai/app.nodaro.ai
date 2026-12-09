@@ -54,10 +54,11 @@ import { throwIfJobCancelled } from "./job-cancellation.js"
 import { sleep } from "./sleep.js"
 import { DrainAbortError, isWorkerDraining } from "./worker-drain.js"
 import { redactProviderDetail } from "./provider-error-detail.js"
-import { AlternateRouteJobEndedError, AlternateRoutePendingError } from "./alternate-route.js"
+import { AlternateRouteJobEndedError, AlternateRoutePendingError, type SendDefault } from "./alternate-route.js"
 import { routedProviderUsed } from "./alternate-route-request.js"
 import { isRouteContentRefusal, RoutedContentRefusalError } from "./routed-content-refusal.js"
 import { CheckedRouteSend, type RouteSendMemo } from "./content-check-routes.js"
+import { jobRequestTextReplaced } from "./content-check-replaced.js"
 import { isRouteBusy, ROUTE_BUSY_BACKOFF_MS } from "./routed-busy.js"
 import { carriesImageRouteStamp, foreignImageRouteStamp, imageRouteRequestKey, imageRouteStampOf, type ImageRouteStamp } from "./image-route-decision.js"
 import {
@@ -116,6 +117,13 @@ const LIVE_STATUSES: readonly string[] = IN_FLIGHT_JOB_STATUSES.filter((s) => !i
 
 export interface ImageRouteRun extends ImageRouteSend {
   readonly reconcileOpts?: ReconcileOpts
+  /**
+   * The default provider's prepared body, about to be sent: its `prompt` is
+   * this send's `prompt`. A platform-priced run that goes to the default
+   * provider after the content check answered its prompt is sent this body
+   * with the answered prompt ({@link SendDefault}), never its own.
+   */
+  readonly body: Readonly<Record<string, unknown>>
 }
 
 interface JobRow {
@@ -181,11 +189,13 @@ async function readJob(jobId: string): Promise<JobRow | null> {
 
 /**
  * The default provider's image send asks here first (see the module doc).
- * Throws `AlternateRoutePendingError` when the run must be left to the
- * recovery, `DrainAbortError` on a drain once the reference is saved, and a
- * deterministic error when a routed image fails.
+ * Answers the routed result, null ("send your prepared body"), or a
+ * {@link SendDefault} ("send this body": the prepared one with the prompt the
+ * content check answered). Throws `AlternateRoutePendingError` when the run
+ * must be left to the recovery, `DrainAbortError` on a drain once the
+ * reference is saved, and a deterministic error when a routed image fails.
  */
-export async function takeImageRoute(run: ImageRouteRun): Promise<ProviderResult | null> {
+export async function takeImageRoute(run: ImageRouteRun): Promise<ProviderResult | SendDefault | null> {
   const job = run.reconcileOpts?.imageRouteJob
   // Only a credits edition prices a job on a route, so only there can a job carry a decision.
   if (!job || !hasCredits()) return null
@@ -221,6 +231,7 @@ export async function takeImageRoute(run: ImageRouteRun): Promise<ProviderResult
   }
   if (!service) {
     if (stamp.priceMode === "platform") {
+      await refuseIfTextReplaced(job.jobId, "this process has no image route service to send it to")
       console.warn(`[image-route] job ${job.jobId}: no image route service is loaded in this process; the default provider runs it at the same price`)
       return null
     }
@@ -235,12 +246,49 @@ export async function takeImageRoute(run: ImageRouteRun): Promise<ProviderResult
     : undefined
   if (mismatch || "uncarried" in built) {
     if (stamp.priceMode === "platform") {
+      await refuseIfTextReplaced(job.jobId, "a step aside to the default request is not checked")
       console.warn(`[image-route] job ${job.jobId}: ${mismatch}; the default provider runs it at the same price`)
       return null
     }
     throw routedImageFailure(job.jobId, mismatch ?? "not offered")
   }
-  return startRouted(service, job.jobId, stamp, built.request, current)
+  return startRouted(service, job.jobId, stamp, built.request, current, run.body)
+}
+
+/**
+ * A platform-priced run going to the default provider before any check of
+ * this send (no image route service here, or a send the route cannot take as
+ * decided): a job whose request the route's check answered with other texts —
+ * its record says so, whichever process wrote it — is never sent with texts
+ * the check did not answer. Final and refunded. Nothing is read until the
+ * database may hold such a request (`content-check-replaced.ts`); a record
+ * that cannot be read lets the send go.
+ */
+async function refuseIfTextReplaced(jobId: string, why: string): Promise<void> {
+  if (!(await jobRequestTextReplaced(jobId, "alternate-route"))) return
+  console.error(`[ALERT] job ${jobId}: the content check answered texts of this job and ${why}; failing the job (refunded) rather than sending texts it did not answer.`)
+  throw routedImageFailure(jobId, "the default request would carry texts its check did not answer")
+}
+
+/**
+ * What a platform-priced run sends to the default provider after its content
+ * check: its prepared body as it is (null) when the check answered its own
+ * prompt, else that body with the answered prompt. A body whose prompt is not
+ * the request's cannot carry it: the run fails, refunded, rather than sending
+ * the job's own prompt after the check answered another.
+ */
+function defaultAfterCheck(
+  jobId: string,
+  body: Readonly<Record<string, unknown>>,
+  request: PluginAlternateImageRequest,
+  sent: CheckedRouteSend<PluginAlternateImageRequest>,
+): SendDefault | null {
+  if (!sent.textsAnswered) return null
+  if (body.prompt !== request.prompt) {
+    console.error(`[ALERT] job ${jobId}: the content check answered this image's prompt and the default request cannot carry it; failing the job (refunded) rather than sending its own prompt.`)
+    throw routedImageFailure(jobId, "the default request cannot carry the prompt its check answered")
+  }
+  return { defaultBody: { ...body, prompt: sent.request.prompt } }
 }
 
 /**
@@ -254,13 +302,14 @@ async function startRouted(
   stamp: ImageRouteStamp,
   request: PluginAlternateImageRequest,
   row: JobRow,
-): Promise<ProviderResult | null> {
+  body: Readonly<Record<string, unknown>>,
+): Promise<ProviderResult | SendDefault | null> {
   // The send's content-check verdict: every turn of this loop sends what the first one was answered.
   const checked: RouteSendMemo<PluginAlternateImageRequest> = {}
   let current = row
   for (;;) {
     try {
-      return await startRoutedOnce(service, jobId, stamp, request, current, checked)
+      return await startRoutedOnce(service, jobId, stamp, request, current, checked, body)
     } catch (err) {
       if (!(err instanceof ImageRouteNoRoom)) throw err
       current = await afterNoRoom(jobId, stamp, err)
@@ -282,7 +331,9 @@ async function startRoutedOnce(
   row: JobRow,
   /** The send's content-check verdict, kept by its loop (`startRouted`). */
   checked: RouteSendMemo<PluginAlternateImageRequest>,
-): Promise<ProviderResult | null> {
+  /** The default provider's prepared body (see `ImageRouteRun.body`). */
+  body: Readonly<Record<string, unknown>>,
+): Promise<ProviderResult | SendDefault | null> {
   // The content check, once per send and before its claim: a start after a
   // wait for room sends the first answer, and a blocked request claims nothing.
   const sent = await CheckedRouteSend.image(checked, request, { jobId })
@@ -293,7 +344,8 @@ async function startRoutedOnce(
   const claimedInput = withImageRouteRun(row.input_data, { state: "claimed", at: Date.now(), routeId: stamp.routeId, ...kept })
   const claimed = await claim(jobId, claimedInput, sent)
   if (claimed === "error") {
-    if (stamp.priceMode === "platform") return null
+    // The default provider's send, with the prompt the check answered.
+    if (stamp.priceMode === "platform") return defaultAfterCheck(jobId, body, request, sent)
     throw new AlternateRoutePendingError(PENDING_MESSAGE)
   }
   if (claimed === "lost") {
@@ -315,7 +367,7 @@ async function startRoutedOnce(
     console.warn(`[image-route] job ${jobId}: route ${stamp.routeId} refused the image before creating a task: ${errText(err)}`)
     // Nothing was created: a run that waits for room starts again after a wait (`startRouted`), until its wait is over.
     if (waitsForRoom) throw new ImageRouteNoRoom("", IMAGE_ROUTE_CLAIM_REF)
-    if (stamp.priceMode === "platform" && await releaseClaim(jobId, row.input_data)) return null
+    if (stamp.priceMode === "platform" && await releaseClaim(jobId, row.input_data)) return defaultAfterCheck(jobId, body, request, sent)
     throw routedImageFailure(jobId, "the start was refused")
   }
   const taskRef = typeof started?.taskRef === "string" && started.taskRef.length > 0 ? started.taskRef : undefined

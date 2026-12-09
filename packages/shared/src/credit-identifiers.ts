@@ -25,7 +25,7 @@ import {
   isMinimaxH3Provider,
   isGeminiOmniProvider,
   isGeminiOmniPerSecondProvider,
-  isWan3Provider,
+  speaksWan3Request,
   isViduQ4Provider,
   isKling4Provider,
   normalizeKling4Resolution,
@@ -46,6 +46,7 @@ import {
   normalizeMinimaxH3Resolution,
   normalizeWan3Resolution,
   normalizeViduQ4Resolution,
+  REF_VIDEO_INPUT_PRICE_HEAD,
   videoAudioPricedOn,
   type VideoAudioRequest,
   canonicalVideoProvider,
@@ -569,7 +570,8 @@ function ltxPricedTier(
  * spelling. `undefined` passes through untouched for every other provider.
  */
 function wireNormalizedResolution(provider: string, resolution: string | undefined): string | undefined {
-  if (isWan3Provider(provider)) return normalizeWan3Resolution(resolution).toLowerCase()
+  // HappyWan's runner sends through the same normalizer (speaksWan3Request).
+  if (speaksWan3Request(provider)) return normalizeWan3Resolution(resolution).toLowerCase()
   if (isViduQ4Provider(provider)) return normalizeViduQ4Resolution(resolution)
   if (isKling4Provider(provider)) return normalizeKling4Resolution(resolution)
   // Kling 4.0 Flash renders 720p whatever it is asked (its runner sends 720p).
@@ -759,7 +761,8 @@ export function buildVideoCreditModelIdentifier(
     // the 720p row, a shortfall `commit_credits` (refund-only) can never collect.
     // Collapsing through the SAME normalizer the runner uses makes render == billed
     // by construction for every spelling, including garbage (→ the declared 720p).
-    // Scoped to the families whose runner normalizes on purpose (Wan 3.0, Vidu
+    // Scoped to the families whose runner normalizes on purpose (Wan 3.0 and
+    // HappyWan, Vidu
     // Q4, Kling 4.0, Grok Imagine Video 1.5, PixVerse V6 Max): the other RESOLUTION_DURATION_PRICING members pass `resolution` to
     // their wire verbatim, so case-folding their billing without probing their
     // wire would reprice live models.
@@ -796,6 +799,22 @@ export function buildVideoCreditModelIdentifier(
   }
 
   return identifier
+}
+
+/**
+ * The price id of the reference-clip part of a run whose clips are priced as a
+ * part of their own (`REF_VIDEO_INPUT_PRICE_HEAD`: HappyWan and Prime): the
+ * input head's row of `seconds` (the whole seconds the clips bill,
+ * `refVideoInputPartBilledSec` on the server) at the resolution the run
+ * renders. The row is the output id the same seconds would build, under the
+ * input head, so its length tier and its resolution clamp are the output's
+ * own. Undefined for any other model, or with no seconds.
+ */
+export function referenceVideoInputPartCreditId(provider: string, seconds: number, resolution: string | undefined): string | undefined {
+  if (!Object.hasOwn(REF_VIDEO_INPUT_PRICE_HEAD, provider) || !(seconds > 0)) return undefined
+  const head = REF_VIDEO_INPUT_PRICE_HEAD[provider]!
+  const outputId = buildVideoCreditModelIdentifier(provider, seconds, undefined, undefined, undefined, resolution, true)
+  return outputId.startsWith(`${provider}:`) ? `${head}${outputId.slice(provider.length)}` : undefined
 }
 
 /**

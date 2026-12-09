@@ -63,7 +63,8 @@ describe("a video route send", () => {
     expect(declared.check.images).toEqual(expect.arrayContaining(["firstFrameUrl", "lastFrameUrl", "referenceImageUrls", "keyframeUrls"]))
     expect(declared.check.videos).toEqual(["referenceVideoUrls"])
     expect(JSON.stringify(declared)).not.toMatch(/audio/i)
-    expect(context).toEqual({ jobId: JOB, jobType: "image-to-video", model: "model-v" })
+    // The kind of send it is: an answered text is cut and guarded as a video prompt.
+    expect(context).toEqual({ jobId: JOB, jobType: "image-to-video", model: "model-v", kind: "video" })
   })
 
   it("a block is the run's routed end, with the block's own sentence", async () => {

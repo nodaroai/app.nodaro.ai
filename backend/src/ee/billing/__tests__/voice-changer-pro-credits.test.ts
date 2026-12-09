@@ -21,10 +21,14 @@ import {
   voiceChangerProFloor,
   VOICE_CHANGER_PRO_MINUTE_MODEL,
   VOICE_CHANGER_PRO_RESPEAK_MODEL,
+  VOICE_CHANGER_PRO_ANALYZE_MODEL,
+  computeVoiceChangerProAnalyzePricing,
+  priceVoiceChangerProAnalyze,
+  voiceChangerProAnalyzeFloor,
 } from "../voice-changer-pro-credits.js"
 import { STATIC_CREDIT_COSTS, PriceNotConfiguredError, invalidateModelPricingCache } from "../credits.js"
 
-const UNIT = 40   // credits per started minute of stem audio (STATIC seed)
+const UNIT = 60   // credits per started minute of stem audio (STATIC seed)
 const PER_1K = 30 // credits per started 1K re-spoken chars (migration 427 / plugin seed)
 
 beforeEach(() => {
@@ -49,12 +53,12 @@ describe("voiceChangerProFloor", () => {
 describe("stsSlotCredits — per started minute of stem audio", () => {
   const floor = voiceChangerProFloor(UNIT)
   it.each([
-    [26.76, 18],   // the 27 s clip that started this: ceil(40 × 26.76 / 60) = 18
-    [60, 40],      // exactly one minute = one unit
-    [61, 41],      // prorated per second, rounded up
-    [180.9, 121],  // three minutes
-    [3, 4],        // below the floor → floor
-    [0.5, 4],
+    [26.76, 27],   // the 27 s clip that started this: ceil(60 × 26.76 / 60) = 27
+    [60, 60],      // exactly one minute = one unit
+    [63, 63],      // prorated per second, rounded up
+    [180.9, 181],  // three minutes
+    [3, 6],        // below the floor → floor
+    [0.5, 6],
   ])("%s s → %s base credits", (sec, credits) => {
     expect(stsSlotCredits(UNIT, floor, sec)).toBe(credits)
   })
@@ -90,13 +94,13 @@ describe("priceVoiceChangerPro — the reservation / commit total", () => {
     const p = priceVoiceChangerPro(UNIT, PER_1K, { stsSlotSeconds: [26.76, 60], respeakChars: [1500] })
     expect(p.unitPerMinute).toBe(UNIT)
     expect(p.respeakPer1K).toBe(PER_1K)
-    expect(p.floor).toBe(4)
-    expect(p.stsCredits).toEqual([18, 40])
+    expect(p.floor).toBe(6)
+    expect(p.stsCredits).toEqual([27, 60])
     expect(p.respeakCredits).toEqual([60])
-    expect(p.reserveBase).toBe(18 + 40 + 60)
+    expect(p.reserveBase).toBe(27 + 60 + 60)
   })
   it("an empty mapping still reserves the floor (a keep-only recast is never free)", () => {
-    expect(priceVoiceChangerPro(UNIT, PER_1K, { stsSlotSeconds: [], respeakChars: [] }).reserveBase).toBe(4)
+    expect(priceVoiceChangerPro(UNIT, PER_1K, { stsSlotSeconds: [], respeakChars: [] }).reserveBase).toBe(6)
   })
   it("the blind one-speaker recast reserves one minute", () => {
     expect(priceVoiceChangerPro(UNIT, PER_1K, { stsSlotSeconds: [null], respeakChars: [] }).reserveBase).toBe(UNIT)
@@ -116,5 +120,46 @@ describe("computeVoiceChangerProPricing — reads both units through the credit 
     const p = await computeVoiceChangerProPricing({ stsSlotSeconds: [60], respeakChars: [] })
     expect(p.unitPerMinute).toBe(UNIT)
     expect(p.reserveBase).toBe(UNIT)
+  })
+})
+
+describe("the analyze step: priced by the length of the clip", () => {
+  const ANALYZE_UNIT = 12 // credits per minute of clip (STATIC seed)
+
+  it("the per-minute unit is the voice-changer-pro-analyze static seed", () => {
+    expect(STATIC_CREDIT_COSTS[VOICE_CHANGER_PRO_ANALYZE_MODEL]).toBe(ANALYZE_UNIT)
+  })
+
+  it("the floor is fifty billable seconds at the unit, never below 1", () => {
+    expect(voiceChangerProAnalyzeFloor(12)).toBe(10)
+    expect(voiceChangerProAnalyzeFloor(24)).toBe(20)
+    expect(voiceChangerProAnalyzeFloor(0)).toBe(1)
+  })
+
+  it.each([
+    [20, 10],    // under the minimum: the floor
+    [30, 10],
+    [50, 10],    // exactly the minimum
+    [60, 12],    // one minute = one unit
+    [61, 13],    // prorated per second, rounded up
+    [300, 60],   // five minutes
+    [600, 120],  // ten minutes
+    [778, 156],  // the longest clip seen before the change
+  ])("%s s → %s base credits", (sec, credits) => {
+    expect(priceVoiceChangerProAnalyze(ANALYZE_UNIT, sec)).toEqual({ unitPerMinute: ANALYZE_UNIT, floor: 10, reserveBase: credits })
+  })
+
+  it("an UNKNOWN length reserves the 15-minute ceiling", () => {
+    for (const unknown of [null, undefined, 0, -3, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(priceVoiceChangerProAnalyze(ANALYZE_UNIT, unknown).reserveBase).toBe(180)
+    }
+  })
+
+  it("computeVoiceChangerProAnalyzePricing reads the unit through the credit layer", async () => {
+    if (STATIC_CREDIT_COSTS[VOICE_CHANGER_PRO_ANALYZE_MODEL] === undefined) {
+      await expect(computeVoiceChangerProAnalyzePricing({ sourceSec: 60 })).rejects.toBeInstanceOf(PriceNotConfiguredError)
+      return
+    }
+    expect(await computeVoiceChangerProAnalyzePricing({ sourceSec: 300 })).toEqual({ unitPerMinute: ANALYZE_UNIT, floor: 10, reserveBase: 60 })
   })
 })

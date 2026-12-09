@@ -67,6 +67,9 @@ describe("GVP_SUPPORTED_PROVIDERS", () => {
       "grok-i2v",
       "wan-3",
       "wan-3-prime",
+      // HappyWan (decided 2026-12-09): keyframes only, like Wan 3.0.
+      "happywan",
+      "happywan-prime",
       "happyhorse-ref2v",
       "vidu-q4",
       // `magi-2` meets the bar and is left out by its catalog `gvpExcluded` (decided 2026-11-30).
@@ -266,6 +269,8 @@ describe("GVP_END_FRAME_PROVIDERS", () => {
       "gemini-omni-flash-1-2",
       "wan-3",
       "wan-3-prime",
+      "happywan",
+      "happywan-prime",
       // `magi-2` left with GVP_SUPPORTED_PROVIDERS (its catalog `gvpExcluded`).
     ])
   })

@@ -112,7 +112,7 @@ describe("the gates of the path", () => {
 describe("each gate's share", () => {
   const shares = (rows: ReturnType<typeof gateRows>) => Object.fromEntries(rows.map((r) => [r.gate.key, shareText(r)]))
 
-  it("of the step before: every step against the step of the path above it, the new accounts against the sign-in window", () => {
+  it("of the step before: every step against the step of the path above it, the new accounts against the sign-in window less the accounts that came back", () => {
     expect(shares(gateRows(gatesOf(SITE, CHAIN, WEEK), { kind: "step" }))).toEqual({
       visitors: "—",
       // Beside the path: nothing is set against them.
@@ -120,14 +120,31 @@ describe("each gate's share", () => {
       signin_shown: "25%",
       // 120 accounts that came back, against the 500 that saw the sign-in window.
       signed_in: "≈ 24%",
-      // 280 new accounts against the 500 visitor-days that saw the sign-in window.
-      signed_up: "≈ 56%",
+      // 280 new accounts against the 500 that saw the sign-in window less the 120 that came back.
+      signed_up: "≈ 74%",
       credits_granted: "71%",
       first_generation: "50%",
       pricing_opened: "40%",
       checkout_started: "50%",
       paid: "50%",
     })
+  })
+
+  it("takes the accounts that came back off the sign-in window only for the new accounts, and only where both are counted", () => {
+    const gates = gatesOf(SITE, CHAIN, WEEK)
+    const row = (rows: ReturnType<typeof gateRows>, key: string) => rows.find((r) => r.gate.key === key)!
+    const rows = gateRows(gates, { kind: "step" })
+    expect(row(rows, "signed_in")).toMatchObject({ of: { key: "signin_shown" }, less: null })
+    expect(row(rows, "signed_up")).toMatchObject({ of: { key: "signin_shown" }, less: { key: "signed_in" }, approximate: true })
+    expect(row(rows, "credits_granted")).toMatchObject({ of: { key: "signed_up" }, less: null })
+    // The accounts that came back are not recorded over every day: the whole window is the base.
+    const late = gatesOf({ ...SITE, unique: { ...SITE.unique!, accountsFrom: "2026-12-03" } }, CHAIN, WEEK)
+    expect(row(gateRows(late, { kind: "step" }), "signed_up")).toMatchObject({ share: 280 / 500, less: null })
+    // Nobody is left once they are taken off: no percentage.
+    const all = gates.map((g) => (g.key === "signed_in" ? { ...g, count: 500 } : g))
+    expect(row(gateRows(all, { kind: "step" }), "signed_up")).toMatchObject({ share: null, of: null, less: null })
+    // Against one step picked, nothing is taken off.
+    expect(gateRows(gates, { kind: "pivot", pivot: "signin_shown" }).every((r) => r.less === null)).toBe(true)
   })
 
   it("of one step: every gate from it down against it, and none above it", () => {
@@ -185,7 +202,7 @@ describe("FunnelChainSection", () => {
     await screen.findByTestId("gate-paid")
     expect(screen.getAllByRole("row")).toHaveLength(11)
     expect(cells("visitors")[0]).toBe("2,000")
-    expect(cells("signed_up").slice(0, 3)).toEqual(["280", "", "≈ 56%of step 3"])
+    expect(cells("signed_up").slice(0, 3)).toEqual(["280", "", "≈ 74%of step 3 − step 4"])
     expect(cells("paid")[0]).toBe("10")
     expect(screen.getByTestId("paid-any-order")).toHaveTextContent("12 accounts paid within 7 days in any order; 2 of them did not take every step above in this order.")
     expect(screen.getByText(/263 of the new accounts signed up less than 7 days ago/)).toBeInTheDocument()

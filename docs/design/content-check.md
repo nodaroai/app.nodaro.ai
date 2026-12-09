@@ -10,8 +10,47 @@ a generation) and the **result** (just before that job completes).
 
 What a checker looks for is its own. Nothing in this repository names it; a
 public description would explain how to get around it. With **no** checker
-installed every hook returns at its first line, nothing is read or recorded,
-and the platform is byte-identical.
+installed every hook returns at its first line, nothing is checked or
+recorded, and the platform behaves as it did before. Until a hook is first
+saved in a mode that sends answered texts, nothing asks the check's record
+either: a job read, a run's copy of a failure and a send read only a mark the
+cached settings carry ("Which jobs went with answered texts", below).
+
+## Modes
+
+Each hook is set on its own, per environment, on Admin → Content Check, and
+both start `off`. A checker answers `pass`, `fail` or `skipped`, may mark an
+answer severe, and with a `pass` may give replacement texts. The platform alone
+decides what an answer does, from one table (`lib/content-check.ts`):
+
+| Mode | A `fail` | A `pass` with replacement texts | Severe | `skipped` |
+|---|---|---|---|---|
+| `off` | not asked | not asked | not asked | not asked |
+| `record` | recorded as `would_block`; the run goes on | recorded as `would_rewrite`; the request's own texts are sent | blocked | recorded; the run goes on |
+| `enforce` | blocked | the replacement texts are sent, recorded as `rewritten` | blocked | recorded; the run goes on |
+
+In `enforce` a failing request is refused before it is sent and not charged,
+or sent with its text adjusted; a failing result is withheld and refunded. A
+checker that only says it would replace a text, giving none, has nothing to
+apply: the request's own texts are sent, recorded as `would_rewrite`. A check
+that cannot answer does what the checker declared, in either mode.
+
+A replacement text is a final text like the one it replaces, and goes through
+the same last steps (`lib/content-check-fit.ts`):
+
+- where the platform cuts a request's own text to its model's limit (an
+  image prompt's, a video prompt's or a negative prompt's, read off the
+  model), the replacement is cut the same way, so it never sends more than
+  the text it stands for could; elsewhere only the bound below applies;
+- it is asked of the deployment's content guard (`lib/content-guard.ts`), as
+  every final text is: a refusal there ends the request as the guard's own
+  block, the check recorded as `blocked` (the request never went with those
+  texts) and no text kept;
+- in `enforce`, a replacement longer than the platform reads
+  (`CONTENT_CHECK_REPLACEMENT_MAX_UNITS`) makes the answer one in a shape the
+  platform does not read, so it is handled as a check that cannot answer. In
+  `record`, which never sends a replacement, such an answer is read as any
+  other (recorded as `would_rewrite`).
 
 ## Where it is asked
 
@@ -32,13 +71,57 @@ video from the request (speech to text, splitting or making sound, depth maps,
 masks, training a model). A mask is never sent to the check, and neither is
 sound. A request resumed after a restart was checked when it was first sent.
 
-The checker may answer with replacement texts; the send then carries them in
-the same fields. In `record` mode the platform only records that it would have.
+The checker may answer with replacement texts; in `enforce` the send then
+carries them in the same fields, in a copy of the request: the job keeps the
+text its owner wrote. In `record` mode the platform only records that it would
+have.
 
 On the alternate route the answer is kept for the whole send: a second start
 after a refusal, and a start after a wait for room, send the first answer and
 are not checked again. A run picked up again by another process is checked
 again.
+
+A request the route was offered may still go to the default provider: the
+route refused its start, its task failed or expired, its claim could not be
+written, or the recovery resends a run whose worker died around the start.
+Every such send carries the texts the check answered, never the job's own.
+The route's request reads each text from its field of the prepared request
+as it is, so each answer goes back into the field it was read from
+(`lib/alternate-route-request.ts` `defaultBodyAnswered`). The default request
+saved with the claim (in the job's input, under a server-only key that no
+read of a job carries) is the prepared request with the answered texts, saved
+with the texts the check was asked:
+
+- the worker's fallback, and the recovery's resend, send it;
+- the same job picked up again after its fallback prepares its request again,
+  its media included, and sends it with the answered texts, when its texts
+  are the ones the check was asked;
+- a later send of the job after a fallback that carried answered texts (a
+  request rewritten after the default provider refused the first) is a
+  request of its own: it is checked as one, and sent as its check answers it,
+  never with the earlier send's texts;
+- a later send after a fallback whose check passed the job's texts (or ran
+  no check) goes as its runner prepared it, and is not checked again.
+
+Four cases fail instead, refunded:
+
+- a later request of a job whose texts the check answered, which the check
+  cannot read (one the route does not take);
+- a run priced at the platform's own price that would step aside to the
+  default provider after its check answered other texts;
+- a job whose route record saved an answered request but never fell back
+  (its run lost its task before a fallback was written): neither the saved
+  request nor the job's own texts are sent;
+- a job whose request the check answered with other texts, about to go to the
+  default provider with no check of this send: in a process with no route
+  service, or a platform-priced send that steps aside before its check. The
+  job's own route record decides first; a job without one that says so asks
+  the check's record of the route's own checks, whichever process wrote it
+  (`lib/content-check-replaced.ts`). A check of another supplier's send is not
+  the route's, and refuses nothing here.
+
+An image job decided for the route at the platform's price that goes to the
+default provider after its check is sent the answered prompt in the same way.
 
 The result hook sits in the completion funnel (`markJobCompletedDetailed`,
 `workers/shared.ts`), ahead of the job-policy result gate. It runs only for a
@@ -47,6 +130,10 @@ this environment names the supplier, model and job type. It looks at each
 picture the job stored (every one of a set) or its video, never a thumbnail.
 
 ## What a block is
+
+A request is blocked by a `fail` in `enforce`, by a severe answer in either
+mode, and by a check that cannot answer when the checker declares that it
+stops the run. Each takes the same path.
 
 A blocked request stops the send before anything leaves the platform. The job
 fails as a job-policy block does: a final failure with a `policy-block` hint
@@ -65,20 +152,186 @@ answer within the wait the checker asks for (kept within the platform's own
 range). Either way the record names what went wrong. A job's own end
 (cancelled, stopped) is never the check's failure.
 
+### Which jobs went with answered texts
+
+A supplier's error may quote the request it was sent, and a supplier's own
+failure text can reach a job's failure sentence as well as its words. So the
+failure text of a failed job whose request went with texts the check answered
+(the provider's words, `error_detail`, and the failure sentence,
+`error_message`) is read by admins alone: anyone else reads no words and a
+neutral sentence. The columns keep them as they came, and nothing is added to
+the failure write. A read is what decides, at one read point
+(`lib/provider-words-readers.ts` `jobsFailureTextFor`):
+
+- every read of a job that serves its failure text to someone who is not an
+  admin passes it: the jobs API, the MCP job tools, their wait and task
+  status, a single job's diagnosis, a webhook's body, a standalone job read
+  as a run (by id, its stream, both run lists), a session's feed, the Trash,
+  and a plugin's reads of its jobs. Each asks the check's record once for the
+  rows that carry failure text (a page of a list included), and withholds it
+  for such a job; an admin's read asks nothing;
+- a copy of a job's failure that others read is made as a reader who is not
+  an admin reads it, decided when it is written: the workflow run's failed
+  node (`services/workflow-engine/node-executor.ts`, its poll and the stop
+  rule's gap alike), the recovery's copy onto a run's states, an
+  assistant-started job's outcome on its conversation's stored graph, a
+  pipeline stage's failure, and a video analysis's failure that becomes its
+  parent's. So a run's states, its live events, its diagnosis
+  and an app run's view carry neither the words nor the sentence, for admins
+  too (the job keeps them);
+- a webhook's body is built through that same read when the event is first
+  sent, and a resend or the delivery log serves the body as it was built.
+
+`lib/__tests__/provider-words-totality.test.ts` holds this as an invariant:
+every read of jobs whose columns name the failure sentence is counted and
+classified, and passes the read point unless it is an admin route or one of
+the reasoned exceptions that never hand the stored sentence to anyone (a
+read-back of the platform's own sentence, a trend run's, whose public reads
+get the platform's own, a job whose request never goes through a checked
+send, a wrapper's failure written from its inner run's copy, a lookup no one
+reads).
+
+All the job's failure text is withheld, the platform's own included, since
+the columns do not say who wrote it.
+
+The check's record is asked only once the database may hold such a request.
+The save that first puts a hook of any environment sharing the database in a
+mode that sends answered texts (`enforce`) writes a mark first
+(`content_check_replacements_applied`, a server-only settings row the generic
+settings route refuses), and nothing clears it. A settings row of any
+environment that puts a hook in such a mode counts as the mark too, however
+it was written. The mark is per database, not per environment: the first
+such save in ANY environment sharing the database turns the record's read on
+for every environment on that database, for good. Every process reads it
+with the settings it keeps cached. While it is not set, a job read, a run's
+copy and a send read nothing more, whatever checker a process has: every job
+reads and copies as it did before. Once it is set, they ask the record in
+every process, with a checker or without one (the workflow orchestrator
+loads none).
+
+When the settings cannot be read, a process keeps what it last read: a mark
+read set stays set (nothing clears it), and one read unset stays trusted for
+at most the settings cache's TTL (a minute) from its last successful read.
+Past that, and in a process that has never read the settings, the mark is
+unknown. Then a read asks the record and, if the record cannot be read
+either, withholds the failure text from that read; a copy this platform keeps
+for others (a run's state, a conversation's graph, a pipeline's stage, a
+parent job's failure) keeps the job's own text, since a copy is kept for good
+and an outage must not rewrite it on a database where nothing was ever
+answered. A read that hands rows to a caller (an API, a tool, a plugin) is a
+read, never such a copy. With the mark known set, a copy is not made while
+the record cannot be read.
+
+The read has a short time limit and names at most 50 jobs at a time (a longer
+page is read in parts, together), so it never holds a job read up. Its
+answers:
+
+- a database without the record's table holds no record: the failure text is
+  shown;
+- any other error, or no answer in time, is unknown: the failure text is
+  withheld from that one read and the answer is never kept, so the next read
+  asks again (admins are not affected). The run's copy is not made;
+- a send about to go without a check of its own, asking the same, goes on
+  as it would when the answer is unknown.
+
+A record that cannot be read is logged at most once a minute.
+
+### Where a run goes on unchecked
+
+The check is built to stop the run only where it means to. These are the
+places where `enforce` lets a run go on without an answer applied, by design:
+
+- a process with no checker (one that loads no plugins), and a settings row
+  that cannot be read, which reads as every hook off;
+- a send whose caller declares `exempt`, a field the caller does not declare,
+  and a request with nothing to check (no text, picture or video);
+- a request resumed after a restart, which was checked when it was first sent;
+- a check that cannot answer, where the checker declares that it does not
+  stop the run;
+- the check's own record, the job's owner and type, or the texts to keep,
+  when they cannot be read or written: the send goes on, logged;
+- the result hook, which looks only at a job whose request check it finds:
+  a request record that was not written, or cannot be read, leaves the result
+  unchecked, and so does a failure of the result hook itself;
+- a request record that was not written when a later step asks whether the
+  job's texts were answered: the job's failure text is shown, and a send with
+  no check of its own goes with the job's texts. So does a send whose
+  question gets no answer (an error, or none in time);
+- a later send of a job after a fallback whose check passed its texts;
+- a process on a build that does not know the stored mode (below).
+
+### Switching a hook to a new mode
+
+Switch a hook to `enforce` only once every process runs a build that knows
+it: the API servers (which also run workflow runs), the workflow
+orchestrator, the workers, and the admin page. On an older build:
+
+- a process reads a mode it does not know as `off`, and skips the check;
+- an admin page that saves any field writes back the mode it read;
+- a worker that picks up a job after its fallback sends the job's own texts,
+  not the answered ones;
+- a workflow run copies a supplier's words onto its failed node for a job
+  whose texts were answered.
+
+A build from `enforce` on reads a mode it does not know as `record`. It checks
+and records, and sends no text the check answered. Like every mode, `record`
+still stops a run on a severe answer, and on a check that cannot answer when
+the checker declares that such a check stops the run.
+
 ## Records
 
 Every check is one row of `content_checks` (server-only), with the
-environment, the job, the hook, the supplier, the model and the decision. The
-texts sent are not stored. What the checker adds to the record is kept only as
-short words (a slug) and figures, a few named ones at most; anything else is
-dropped before the row is written, so no text or address can be stored.
+environment, the job, the hook, the supplier, the model and the decision. What
+the checker adds to the record is kept only as short words (a slug) and
+figures, a few named ones at most; anything else is dropped before the row is
+written, so no text or address can be stored there.
+
+The texts a request was prepared with in place of its own are kept in two
+places, both server-only. When a request check ends `rewritten`, they are
+written to `content_check_sent_texts` (migration 933;
+`lib/content-check-sent-texts.ts`), one row per check, each text with the
+request field it goes in and whether the check changed it, at most 8 texts of
+at most 20,000 characters each. Admins see them as "Text prepared to send" on
+the admin job page: every send of the request carries them, a fallback to
+another provider included, and a request that was never sent (the job failed
+first) leaves them as they were prepared. No other read names the table. They
+are kept apart from `jobs`, whose every column is one read away from the job's
+owner, and are deleted with the job or with the check's row. Writing them
+never stops the send: a write that fails is logged, and the page says the text
+was not kept. A request offered to the alternate route also keeps them in the
+default request saved with its claim, the one a fallback sends, under a
+server-only key of the job's input: no read of a job, an owner's or an
+admin's, carries it.
+
+## Known limits
+
+- a later send of a job with the texts the check was asked and other media
+  goes with the answered texts and its own media, and is not checked again;
+- a job's route record or check record saved by an earlier build, which does
+  not say whether the job's texts were answered, is read as not answered;
+- run states, and webhook bodies recorded for a later resend, written before
+  a job's failure text was withheld keep what was copied into them; a
+  webhook body built while the record could not be read keeps the neutral
+  sentence, since a resend sends the body as it was built;
+- a process sees the mark with the settings it keeps cached: about a second
+  after the save, or up to a minute while the settings' version cannot be
+  read. A read in that window reads as before;
+- a stored copy (a run's state, a conversation's graph, a pipeline's stage)
+  is decided when it is written: an admin reads the neutral sentence there
+  too, and a copy made while the record could not be read (with the mark
+  known set) keeps it;
+- a process that trusts a mark it read unset during a settings outage reads
+  and copies as before for up to a minute after its last successful read,
+  even if another environment set the mark meanwhile.
 
 ## Loading
 
 The checker comes with the private plugin build and is registered in every
 process that loads plugins: the API server and the workers that load them.
 Processes that load none (the render worker, the workflow orchestrator) have
-no checker, and every hook there does nothing.
+no checker, and every hook there does nothing. The workflow orchestrator still
+reads the check's record before it copies a failed job's failure text onto a
+run, once the database may hold an answered request.
 
 ## Totality
 
@@ -94,4 +347,39 @@ no checker, and every hook there does nothing.
   No other file starts a run on the route service.
 - `lib/__tests__/content-check-imports.test.ts` keeps the modules a send point
   and the completion funnel import light: the run, the gate and the host tools
-  load only when a checker is installed.
+  load only when a checker is installed. It also holds the texts prepared to
+  send to their store and the admin job route (no other file names their
+  table), and reads a job as its owner and as an admin: neither read carries
+  an answered text.
+- `providers/__tests__/content-check-enforce-sends.test.ts` runs `enforce`
+  through each checked supplier's send: the replaced text on the wire, the
+  caller's input unchanged, and a `fail` refused before anything is sent.
+- `providers/__tests__/content-check-default-send.test.ts` runs every routable
+  video model's runner, and every image model a route may be offered, through
+  the route's own claim and take and the real check: the route is sent the
+  answered texts, so is every send to the default provider after the check
+  (the fallback, the same job picked up again, a later send checked as its
+  own, the recovery's resend), and the job keeps its owner's text. It runs
+  both ways a job meets the route: the plugin's own offer, and the admin's
+  decision stored on the job with the routing setting saved, where a send
+  whose check answered other texts goes to the route or ends, refunded. A
+  model added to the routable list fails there until it is listed with what
+  its default request is.
+- `__tests__/image-route-send-sites.test.ts` drives each hooked image send
+  with a default request the hook answers, and holds the request on the wire
+  to that answer.
+- `routes/__tests__/run-and-job-provider-words.test.ts`,
+  `services/workflow-engine/__tests__/node-executor-error-hint.test.ts` and
+  `lib/__tests__/content-check-replaced.test.ts` hold a failed job whose texts
+  the check answered: its owner reads neither the supplier's words nor its
+  sentence, an admin reads both, the run's copy carries neither, and with the
+  database's mark unset nothing asks the record;
+  `lib/webhooks/__tests__/provider-words-run-jobs.test.ts` holds a webhook's
+  first body to the same, and its resend and delivery log to that body; and
+  each other surface's own test holds it the same way (a standalone job read
+  as a run, the session feed, the Trash, the MCP wait and task status, a
+  plugin's reads, and the copies onto a run, a conversation's graph and a
+  pipeline's stage).
+- `lib/__tests__/provider-words-totality.test.ts` fails a new read of jobs
+  that names the failure sentence until it is counted and passes the read
+  point, or is classified with its reason.

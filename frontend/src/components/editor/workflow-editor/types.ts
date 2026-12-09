@@ -238,7 +238,7 @@ export const NODE_CREDIT_COSTS: Record<string, number> = composeRecord("NODE_CRE
   "object": 20,
   "location": 20,
   "voice-changer": 40,
-  "voice-changer-pro": 40,
+  "voice-changer-pro": 60,
   "dubbing": 80,
   "voice-remix": 40,
   "voice-design": 50,
@@ -502,7 +502,7 @@ export function estimateGenerateVideoProCredits(data: GenerateVideoProNodeData, 
   const fee = getCachedCredits("generate-video-pro") ?? GVP_FEE_FALLBACK
 
   // FLAT-PRICED providers (veo3 family, the Gemini Omni family, grok-i2v,
-  // happyhorse-ref2v, wan-3/wan-3-prime) have no per-second axis HERE — GVP
+  // happyhorse-ref2v, wan-3/wan-3-prime, happywan/happywan-prime) have no per-second axis HERE — GVP
   // prices them per SEGMENT composite, matching the backend's `segmentCost`
   // reserve. (Wan is duration-priced on the plain generate-video path, but it
   // is deliberately out of GVP_EXTEND_PROVIDERS, so the pro engine renders it

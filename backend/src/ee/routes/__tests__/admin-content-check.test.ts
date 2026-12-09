@@ -38,18 +38,38 @@ const h = vi.hoisted(() => ({
   raceTo: null as string | null,
   saveError: null as string | null,
   auditError: null as string | null,
+  /** The database's mark that a hook was saved in a mode that sends answered texts: its writes, and an error. */
+  marks: [] as Record<string, unknown>[],
+  markError: null as string | null,
   /** Set: a read of the row fails once the row has been saved. */
   readFailsAfterSave: false,
   audits: [] as Record<string, unknown>[],
   order: [] as string[],
   invalidated: 0,
   rpc: vi.fn(),
+  /** The texts rewritten requests sent (`content_check_sent_texts`): its rows, an error, and the filters each read used. */
+  sentRows: [] as unknown[],
+  sentError: null as { code?: string; message: string } | null,
+  sentReads: [] as Array<Array<[string, string]>>,
 }))
 
 vi.mock("@/lib/supabase.js", () => ({
   supabase: {
     rpc: (...args: unknown[]) => h.rpc(...args),
     from: (table: string) => {
+      if (table === "content_check_sent_texts") {
+        const filters: Array<[string, string]> = []
+        const chain = {
+          select: () => chain,
+          eq: (column: string, value: string) => (filters.push([column, value]), chain),
+          order: () => chain,
+          limit: async () => {
+            h.sentReads.push(filters)
+            return h.sentError ? { data: null, error: h.sentError } : { data: h.sentRows, error: null }
+          },
+        }
+        return chain
+      }
       if (table === "admin_actions") {
         return {
           insert: async (row: Record<string, unknown>) => {
@@ -62,6 +82,12 @@ vi.mock("@/lib/supabase.js", () => ({
       }
       if (table !== "app_settings") throw new Error(`unexpected table ${table}`)
       const chain = {
+        upsert: async (row: Record<string, unknown>, opts: Record<string, unknown>) => {
+          if (h.markError) return { error: { message: h.markError } }
+          h.marks.push({ row, opts })
+          h.order.push("mark")
+          return { error: null }
+        },
         select: () => chain,
         eq: () => chain,
         maybeSingle: async () => (h.readFailsAfterSave && h.order.includes("save") ? { data: null, error: { message: "read failed" } } : { data: h.row, error: null }),
@@ -134,12 +160,17 @@ beforeEach(async () => {
   h.raceTo = null
   h.saveError = null
   h.auditError = null
+  h.marks.length = 0
+  h.markError = null
   h.readFailsAfterSave = false
   h.audits.length = 0
   h.order.length = 0
   h.invalidated = 0
   h.rpc.mockReset()
   h.rpc.mockResolvedValue({ data: null, error: null })
+  h.sentRows = []
+  h.sentError = null
+  h.sentReads = []
   clearContentChecker()
   app = Fastify()
   app.decorateRequest("userId", null as unknown as string)
@@ -176,7 +207,7 @@ describe("GET /v1/admin/content-check/settings", () => {
       checkerSettings: {},
       canSave: true,
     })
-    expect(data.modes.map((m: { value: string }) => m.value)).toEqual(["off", "record"])
+    expect(data.modes.map((m: { value: string }) => m.value)).toEqual(["off", "record", "enforce"])
     for (const mode of data.modes) {
       expect(mode.label.length).toBeGreaterThan(0)
       expect(mode.consequence.length).toBeGreaterThan(0)
@@ -185,6 +216,11 @@ describe("GET /v1/admin/content-check/settings", () => {
     const record = data.modes.find((m: { value: string }) => m.value === "record")
     expect(record.consequence).toContain("the checker marks severe")
     expect(record.consequence).toContain("a check that cannot answer")
+    // Enforce says what it does to a request and to a result.
+    const enforce = data.modes.find((m: { value: string }) => m.value === "enforce")
+    expect(enforce.label).toBe("Enforce")
+    expect(enforce.consequence).toContain("A failing request is refused before it is sent and not charged, or sent with its text adjusted")
+    expect(enforce.consequence).toContain("a failing result is withheld and refunded")
   })
 
   it("with a checker: its declared settings, and each one's value as a run reads it", async () => {
@@ -303,8 +339,58 @@ describe("PUT /v1/admin/content-check/settings", () => {
     expect(h.order).toEqual([])
   })
 
+  it("saves enforce for either hook, or both", async () => {
+    installChecker()
+    for (const settings of [{ ...SAVED, request: "enforce" }, { ...SAVED, result: "enforce" }, { ...SAVED, request: "enforce", result: "enforce" }]) {
+      h.row = null
+      const res = await putSettings(settings, null)
+      expect(res.statusCode).toBe(200)
+      // The save wrote the row (read through `h`, which the save changed under the test's feet).
+      const written = (h as { row: { value: unknown } | null }).row
+      expect(written?.value).toEqual(settings)
+      expect(res.json().data.settings).toEqual(settings)
+    }
+  })
+
+  it("a save that puts either hook in enforce writes the database's mark (true) before the settings; a save in record or off writes no mark", async () => {
+    installChecker()
+    const MARK = { row: { key: "content_check_replacements_applied", value: true }, opts: { onConflict: "key" } }
+    expect((await putSettings({ ...SAVED, request: "enforce" }, null)).statusCode).toBe(200)
+    expect(h.order).toEqual(["audit:update_content_check_settings", "mark", "save"])
+    expect(h.marks).toEqual([MARK])
+    h.order.length = 0
+    h.marks.length = 0
+    expect((await putSettings({ ...SAVED, request: "off", result: "enforce" }, h.row!.updated_at)).statusCode).toBe(200)
+    expect(h.order).toEqual(["audit:update_content_check_settings", "mark", "save"])
+    expect(h.marks).toEqual([MARK])
+    h.order.length = 0
+    h.marks.length = 0
+    // Back to record, then to off: no write of the mark at all (the save never sets it false).
+    expect((await putSettings({ ...SAVED, request: "record", result: "record" }, h.row!.updated_at)).statusCode).toBe(200)
+    expect((await putSettings({ ...SAVED, request: "off", result: "off" }, h.row!.updated_at)).statusCode).toBe(200)
+    expect(h.marks).toEqual([])
+    expect(h.order).toEqual(["audit:update_content_check_settings", "save", "audit:update_content_check_settings", "save"])
+  })
+
+  it("a mark that cannot be written: the save fails and the mode is not written", async () => {
+    installChecker()
+    h.markError = "database down"
+    const res = await putSettings({ ...SAVED, result: "enforce" }, null)
+    expect(res.statusCode).toBe(500)
+    expect(h.order).not.toContain("save")
+    expect(h.row).toBeNull()
+  })
+
+  it("refuses enforce with no checker installed, as any mode that leaves a hook on", async () => {
+    const res = await putSettings({ ...SAVED, request: "enforce", result: "off", checker: {} }, null)
+    expect(res.statusCode).toBe(409)
+    expect(res.json().error.code).toBe("no_checker")
+    expect(h.order).toEqual([])
+  })
+
   it.each([
-    ["a mode the settings do not take", { ...SAVED, request: "enforce" }],
+    ["a mode the settings do not take", { ...SAVED, request: "block" }],
+    ["a mode spelled another way", { ...SAVED, result: "Enforce" }],
     ["a key the settings do not have", { ...SAVED, extra: true }],
     ["a supplier switch that is not a boolean", { ...SAVED, suppliers: { ...SAVED.suppliers, fal: "on" } }],
   ])("refuses %s", async (_name, settings) => {
@@ -530,6 +616,40 @@ describe("the reports", () => {
       expect.objectContaining({ id: CHECK_2, hook: "result", decision: "skipped", checkError: "malformed", signals: null }),
     ])
     expect((await get("jobs/not-an-id")).statusCode).toBe(400)
+    // No request of this job was sent rewritten: no texts as sent.
+    expect(res.json().data.sentTexts).toEqual([])
+  })
+
+  it("a job's read carries the texts its rewritten requests sent, this environment's, read tolerantly", async () => {
+    h.rpc.mockResolvedValue({ data: [], error: null })
+    h.sentRows = [
+      { check_id: CHECK, created_at: "2026-12-08T10:00:00+00:00", texts: [{ role: "prompt", text: "a calm kite", replaced: true, cut: false }, { text: 1 }] },
+    ]
+    const res = await get(`jobs/${JOB}`)
+    expect(res.statusCode).toBe(200)
+    expect(res.json().data.sentTexts).toEqual([
+      { checkId: CHECK, createdAt: "2026-12-08T10:00:00+00:00", texts: [{ role: "prompt", text: "a calm kite", replaced: true, cut: false }] },
+    ])
+    expect(h.sentReads).toEqual([[["job_id", JOB], ["runtime_env", "staging"]]])
+  })
+
+  it("a database without the texts' table yet: none; a read that fails: null beside the checks, never a failed page", async () => {
+    h.rpc.mockResolvedValue({ data: [], error: null })
+    h.sentError = { code: "PGRST205", message: "no such table" }
+    expect((await get(`jobs/${JOB}`)).json().data.sentTexts).toEqual([])
+    const error = vi.spyOn(console, "error").mockImplementation(() => {})
+    h.sentError = { code: "08006", message: "connection reset" }
+    const res = await get(`jobs/${JOB}`)
+    expect(res.statusCode).toBe(200)
+    expect(res.json().data).toEqual({ rows: [], sentTexts: null })
+    expect(res.body).not.toContain("connection reset")
+    error.mockRestore()
+  })
+
+  it("the texts as sent are never read for a non-admin", async () => {
+    h.admin = false
+    expect((await get(`jobs/${JOB}`)).statusCode).toBe(403)
+    expect(h.sentReads).toEqual([])
   })
 
   it.each(["summary", "daily", "checks", "models", "accounts"])("%s answers 503 with a sentence while the database lacks its function", async (path) => {
@@ -659,6 +779,17 @@ describe("the arguments the routes send, against the functions' own signatures",
     expect(migrations).toContain(`GRANT EXECUTE ON FUNCTION ${sig} TO service_role;`)
     const body = migrations.slice(migrations.search(new RegExp(String.raw`CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.${fn}\s*\(`)))
     expect(body.slice(0, body.indexOf("AS $$"))).toMatch(/SECURITY INVOKER\s+SET search_path = ''/)
+  })
+
+  it("the texts as sent are the service role's alone: RLS on, no policy, no client privilege", () => {
+    const table = "public.content_check_sent_texts"
+    expect(migrations).toContain(`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY;`)
+    for (const role of ["PUBLIC", "anon", "authenticated"]) expect(migrations).toContain(`REVOKE ALL ON TABLE ${table} FROM ${role};`)
+    expect(migrations).toContain(`GRANT ALL ON TABLE ${table} TO service_role;`)
+    expect(migrations).not.toMatch(/CREATE\s+POLICY[^;]*ON\s+public\.content_check_sent_texts/i)
+    expect(migrations).not.toMatch(/GRANT[^;]*ON\s+(?:TABLE\s+)?public\.content_check_sent_texts\s+TO\s+(?:anon|authenticated|PUBLIC)/i)
+    // Never a column of jobs, which a job's owner reads.
+    expect(migrations).not.toMatch(/ALTER\s+TABLE\s+(?:public\.)?jobs\b[^;]*sent_text/i)
   })
 
   it("every report caps its range at 31 days (and a daylight-saving hour)", () => {

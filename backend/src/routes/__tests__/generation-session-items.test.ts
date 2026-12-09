@@ -30,7 +30,17 @@ vi.mock("../../lib/supabase.js", async () => {
   }
 })
 
+// The content check's mark and its record (lib/content-check-mark.ts, lib/content-check-audit.ts):
+// unset, and no job answered, unless a test says so; the read point itself runs for real.
+const check = vi.hoisted(() => ({ marked: false, unreadable: false, unknown: false, hang: false, answered: new Set<string>(), reads: [] as string[][] }))
+vi.mock("../../lib/content-check-mark.js", () => ({ replacementsMark: async () => (check.unreadable ? "unreadable" : check.marked ? "set" : "unset") }))
+vi.mock("../../lib/content-check-audit.js", async (orig) => ({
+  ...(await orig<typeof import("../../lib/content-check-audit.js")>()),
+  jobsWithRequestTextReplaced: async (ids: readonly string[]) => (check.reads.push([...ids]), check.hang ? new Promise<null>(() => {}) : check.unknown ? null : new Set(ids.filter((id) => check.answered.has(id)))),
+}))
+
 import { generationSessionRoutes } from "../generation-sessions.js"
+import { ANSWERED_REQUEST_FAILURE_MESSAGE } from "../../lib/provider-words.js"
 
 const OWNER = "00000000-0000-4000-8000-000000000001"
 const WORKSPACE = "00000000-0000-4000-8000-0000000000f1"
@@ -61,6 +71,12 @@ function withLink(link: { removed_at: string | null; job: { deleted_at: string |
 }
 
 beforeEach(async () => {
+  check.marked = false
+  check.unreadable = false
+  check.unknown = false
+  check.hang = false
+  check.answered.clear()
+  check.reads.length = 0
   db.log.length = 0
   db.rpc.mockReset()
   db.rpc.mockResolvedValue({ data: [], error: null })
@@ -69,6 +85,8 @@ beforeEach(async () => {
   app.addHook("preHandler", async (req) => {
     const user = req.headers["x-user-id"]
     if (typeof user === "string") req.userId = user
+    const role = req.headers["x-user-role"]
+    if (typeof role === "string") req.userRole = role as typeof req.userRole
     const ws = req.headers["x-workspace-id"]
     if (typeof ws === "string") req.workspaceId = ws
     const scopes = req.headers["x-app-scopes"]
@@ -267,6 +285,40 @@ describe("POST /v1/sessions/:id/items/move", () => {
     })
     expect(res.statusCode).toBe(403)
     expect(db.rpc).not.toHaveBeenCalled()
+  })
+})
+
+describe("GET /v1/sessions/:id/items — a failed job whose request the content check answered with other texts", () => {
+  const SENTENCE = "The provider refused the prompt 'a red fox at dawn'"
+  const item = (jobId: string) => ({
+    job_id: jobId, kind: "native", added_at: "2026-10-15T10:00:00+00:00", removed_at: null, imported_from_session_id: null,
+    job: { id: jobId, status: "failed", error_message: SENTENCE, user_id: OWNER, parent_job_id: null, input_data: { type: "generate-image" } },
+  })
+  async function feed(role?: string): Promise<Record<string, string | null>> {
+    db.respond = (q) => (q.table === "generation_sessions" ? { data: SESSION_ROW, error: null } : { data: [item(JOB_A), item(JOB_B)], error: null })
+    const res = await app.inject({ method: "GET", url: `/v1/sessions/${SESSION}/items`, headers: { ...as, ...(role ? { "x-user-role": role } : {}) } })
+    expect(res.statusCode).toBe(200)
+    return Object.fromEntries((res.json().data as Array<{ jobId: string; job: { error_message: string | null } }>).map((i) => [i.jobId, i.job.error_message]))
+  }
+
+  it("its owner reads the neutral sentence for that job and the other's own, in one read of the record for the page", async () => {
+    check.marked = true
+    check.answered.add(JOB_A)
+    expect(await feed()).toEqual({ [JOB_A]: ANSWERED_REQUEST_FAILURE_MESSAGE, [JOB_B]: SENTENCE })
+    expect(check.reads).toEqual([[JOB_A, JOB_B]])
+  })
+
+  it("an admin reads each job's own sentence, and the record is not asked", async () => {
+    check.marked = true
+    check.answered.add(JOB_A)
+    expect(await feed("admin")).toEqual({ [JOB_A]: SENTENCE, [JOB_B]: SENTENCE })
+    expect(check.reads).toEqual([])
+  })
+
+  it("the database's mark unset: each job's own sentence, and nothing asks the record", async () => {
+    check.answered.add(JOB_A)
+    expect(await feed()).toEqual({ [JOB_A]: SENTENCE, [JOB_B]: SENTENCE })
+    expect(check.reads).toEqual([])
   })
 })
 

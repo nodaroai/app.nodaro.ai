@@ -11,6 +11,7 @@ const db = vi.hoisted(() => ({
   reads: 0,
   writes: [] as Array<Record<string, unknown>>,
   readFails: false,
+  writeFails: false,
   credits: true,
 }))
 
@@ -31,6 +32,7 @@ vi.mock("../supabase.js", () => {
       },
       then: (resolve: (v: unknown) => void) => {
         if (!patch) return resolve({ data: [], error: null })
+        if (db.writeFails) return resolve({ data: null, error: { message: "write failed" } })
         const hit = db.row !== null && filters.every((f) => f(db.row!))
         if (hit) {
           db.row = { ...db.row!, ...patch }
@@ -48,6 +50,12 @@ vi.mock("../job-cancellation.js", async (orig) => ({ ...(await orig<typeof impor
 // The content check at the route's sends (lib/content-check-routes.ts): passes by default; a case sets its answer.
 const contentCheck = vi.hoisted(() => ({ send: vi.fn() }))
 vi.mock("../content-check-send.js", async (orig) => ({ ...(await orig<typeof import("../content-check-send.js")>()), checkSupplierSend: contentCheck.send }))
+// The check's record of a job whose request it answered with other texts (lib/content-check-replaced.ts): none by default.
+const replaced = vi.hoisted(() => ({ jobs: new Set<string>() }))
+vi.mock("../content-check-replaced.js", () => ({
+  jobRequestTextReplaced: async (id: string) => replaced.jobs.has(id),
+  jobsWithWordsWithheld: async (ids: Iterable<string>) => new Set([...ids].filter((id) => replaced.jobs.has(id))),
+}))
 
 const {
   takeImageRoute, withoutImageRouteJob, withImageRouteProvider, ROUTED_IMAGE_FAILURE_MESSAGE, ROUTED_IMAGE_BUSY_MESSAGE,
@@ -59,6 +67,7 @@ const { setPluginServices, _resetPluginServicesForTests } = await import("../pri
 const { AlternateRoutePendingError } = await import("../alternate-route.js")
 const { ContentCheckBlockedError } = await import("../content-check-send.js")
 type Poll = import("../private-plugins/types.js").PluginAlternateImagePoll
+type ProviderResult = import("../../providers/provider.interface.js").ProviderResult
 
 const JOB = "55555555-5555-4555-8555-555555555555"
 const INPUT = { provider: "nano-banana-pro", prompt: "a cat", resolution: "2K", aspectRatio: "16:9" }
@@ -89,22 +98,31 @@ function rowWith(priceMode: "route" | "platform", input: Record<string, unknown>
   db.row = { id: JOB, status: "processing", provider_kind: "pre-task", provider_task_id: null, input_data: { ...input, [IMAGE_ROUTE_STAMP_KEY]: stamp }, ...extra }
 }
 
+/** The hook's answer: the routed result, or (after a fallback) the default body to send. */
+type RouteAnswer = ProviderResult & { readonly defaultBody?: Readonly<Record<string, unknown>> }
+
+/** The default provider's prepared body for the run below: its prompt is the request's. */
+const DEFAULT_BODY = Object.freeze({ prompt: "a cat", resolution: "2K", aspect_ratio: "16:9" })
+
 const run = (over: Record<string, unknown> = {}) => takeImageRoute({
   model: "nano-banana-pro",
   prompt: "a cat",
   inputImageUrls: [],
   settings: { resolution: "2K", aspect_ratio: "16:9" },
   reconcileOpts: { imageRouteJob: { jobId: JOB, jobType: "generate-image" } },
+  body: DEFAULT_BODY,
   ...over,
-})
+}) as unknown as Promise<RouteAnswer | null>
 
 beforeEach(() => {
+  replaced.jobs.clear()
   contentCheck.send.mockReset()
   contentCheck.send.mockImplementation(async (_s: string, input: Record<string, unknown>) => input)
   db.row = null
   db.reads = 0
   db.writes = []
   db.readFails = false
+  db.writeFails = false
   db.credits = true
   polls.length = 0
   startImage.mockClear()
@@ -202,6 +220,16 @@ describe("a routed image", () => {
     warn.mockRestore()
   })
 
+  it("a platform-priced job whose send is not the request decided, and whose request the check answered with other texts on an earlier try: fails, refunded", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    rowWith("platform")
+    replaced.jobs.add(JOB)
+    await expect(run({ settings: { resolution: "2K", seed: 4 } })).rejects.toMatchObject({ message: ROUTED_IMAGE_FAILURE_MESSAGE, deterministic: true, routedFailure: true })
+    expect(contentCheck.send).not.toHaveBeenCalled()
+    expect(startImage).not.toHaveBeenCalled()
+  })
+
   it("a route-priced job whose send is not the request decided fails, refunded, never the default provider", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     rowWith("route")
@@ -242,6 +270,52 @@ describe("a routed image", () => {
     polls.push({ state: "done", resultUrl: "https://route.example/out.png", providerCostUsd: 0.04 })
     await run()
     expect(startImage.mock.calls[0]![1]).toMatchObject({ prompt: "an answered prompt" })
+  })
+
+  describe("a platform-priced run the content check answered, then sent to the default provider", () => {
+    const answered = () => contentCheck.send.mockImplementation(async (_s: string, input: Record<string, unknown>) => ({ ...input, prompt: "an answered prompt" }))
+
+    it("a start refused before anything existed: the default provider gets the answered prompt, the rest of its body as prepared", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+      answered()
+      rowWith("platform")
+      startImage.mockRejectedValueOnce(Object.assign(new Error("no"), { created: "none" }))
+      expect(await run()).toEqual({ defaultBody: { ...DEFAULT_BODY, prompt: "an answered prompt" } })
+      expect(db.row).toMatchObject({ provider_kind: "pre-task", provider_task_id: null })
+      // The job keeps its owner's prompt.
+      expect((db.row!.input_data as Record<string, unknown>).prompt).toBe("a cat")
+      warn.mockRestore()
+    })
+
+    it("a claim that could not be written: the default provider gets the answered prompt", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+      answered()
+      rowWith("platform")
+      db.writeFails = true
+      expect(await run()).toEqual({ defaultBody: { ...DEFAULT_BODY, prompt: "an answered prompt" } })
+      expect(startImage).not.toHaveBeenCalled()
+      warn.mockRestore()
+    })
+
+    it("a check that answered the prompt as it was: the prepared body goes as it is", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+      rowWith("platform")
+      startImage.mockRejectedValueOnce(Object.assign(new Error("no"), { created: "none" }))
+      expect(await run()).toBeNull()
+      warn.mockRestore()
+    })
+
+    it("a prepared body whose prompt is not the request's cannot carry the answer: the job fails, refunded, never its own prompt", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+      const error = vi.spyOn(console, "error").mockImplementation(() => {})
+      answered()
+      rowWith("platform")
+      startImage.mockRejectedValueOnce(Object.assign(new Error("no"), { created: "none" }))
+      await expect(run({ body: { ...DEFAULT_BODY, prompt: "a cat, in a frame" } })).rejects.toMatchObject({ message: ROUTED_IMAGE_FAILURE_MESSAGE, deterministic: true })
+      expect(error.mock.calls.some((c) => String(c[0]).includes("[ALERT]"))).toBe(true)
+      warn.mockRestore()
+      error.mockRestore()
+    })
   })
 
   it("a start refused on a route-priced job fails it, refunded", async () => {
@@ -461,6 +535,15 @@ describe("a decision this process cannot honour", () => {
     expect(await run()).toBeNull()
     expect(db.writes).toEqual([])
     warn.mockRestore()
+  })
+
+  it("at the platform's price, in a process with no image route service, a job whose request the check answered with other texts: fails, refunded, never sent with its own prompt", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    videoOnly()
+    rowWith("platform")
+    replaced.jobs.add(JOB)
+    await expect(run()).rejects.toMatchObject({ message: ROUTED_IMAGE_FAILURE_MESSAGE, deterministic: true, routedFailure: true })
+    expect(startImage).not.toHaveBeenCalled()
   })
 
   it("a job already holding the route's task, in a process that cannot read it, is left to the recovery (never sent beside it)", async () => {

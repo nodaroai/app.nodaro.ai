@@ -121,7 +121,8 @@ export interface LayPicture {
   readonly place: PicturePlace
   readonly mediaId: string
   readonly motion: PictureMotion
-  readonly onRecorded?: () => void
+  /** One undo entry was made under the label (and the batch id it went under, when it has one). */
+  readonly onRecorded?: (batchId: string | undefined) => void
 }
 
 /**
@@ -136,11 +137,11 @@ export async function layPicture(editor: EditorLink, lay: LayPicture): Promise<{
     { op: "placeMedia", ref: lay.base, from: lay.from, durationInFrames: lay.frames, fit: "cover" },
   ])
   if (!applied.ok) return { ok: false, reason: applied.error?.message }
-  if (applied.recorded !== false) lay.onRecorded?.()
+  if (applied.recorded !== false) lay.onRecorded?.(applied.batchId)
   const placed = applied.results?.find((r) => r && typeof r === "object" && "id" in r) as { id?: string } | undefined
   const timeline = readTimelineView(applied.timeline) ?? readTimelineView(await editor.getTimeline())
   if (!timeline || !placed?.id) return { ok: true }
-  const apply = applyThrough((ops) => editor.applyOps(lay.label, ops), () => editor.getTimeline(), (recorded) => recorded && lay.onRecorded?.())
+  const apply = applyThrough((ops) => editor.applyOps(lay.label, ops), () => editor.getTimeline(), (recorded, batchId) => recorded && lay.onRecorded?.(batchId))
   const arranged = await arrangePicture(apply, timeline, { pictureId: placed.id, mediaId: lay.mediaId, place: lay.place, motion: lay.motion })
   return arranged.ok ? { ok: true, place: arranged.place } : { ok: false, reason: arranged.reason }
 }

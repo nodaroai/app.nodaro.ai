@@ -103,7 +103,7 @@ vi.mock("@/lib/api", () => ({
 
 
 import { cameraSwitch, cancelJob, editPlan, generateImage, llmStructuredApi, podcastPack, speakerFrames, sunoGenerateApi, transcribeApi, trimVideoApi, videoToVideo } from "@/lib/api"
-import type { EditorLink, OpsResult, PresenceCursor } from "../editor-link"
+import { withOwnBatches, type EditorLink, type OpsResult, type PresenceCursor } from "../editor-link"
 import { EDIT_STEPS } from "../edit-plan"
 import { RunDeclined, RunFailed, RunStopped, musicFileOf, openedVideoMedia, runAiEdit, undoAiEdit, type RunEvent } from "../run-ai-edit"
 import { readTimelineView } from "../edit-plan"
@@ -116,7 +116,7 @@ type Item = Record<string, unknown> & { id: string; type: string; trackId: strin
 
 interface FakeLink extends EditorLink {
   /** Each edit request, with the tab that was open when it came. */
-  readonly applied: Array<{ label: string; ops: ReadonlyArray<Record<string, unknown>>; history?: boolean; tab: string }>
+  readonly applied: Array<{ label: string; ops: ReadonlyArray<Record<string, unknown>>; history?: boolean; batchId?: string; tab: string }>
   readonly imported: string[]
   readonly presences: Array<readonly PresenceCursor[]>
   readonly compares: string[]
@@ -209,7 +209,7 @@ function fakeLink(opts: { refuseCuts?: number; cameras?: boolean; stuckInTabs?: 
     state,
     getTimeline: async () => report(),
     applyOps: async (label, ops, options): Promise<OpsResult> => {
-      applied.push({ label, ops, history: options?.history, tab: state.open })
+      applied.push({ label, ops, history: options?.history, batchId: options?.batchId, tab: state.open })
       try {
         const results = ops.map(apply)
         return { ok: true, recorded: options?.history !== false, timeline: report(), results }
@@ -629,10 +629,117 @@ describe("openedVideoMedia", () => {
 })
 
 describe("undoAiEdit", () => {
-  it("undoes exactly the run's entries, newest first, and stops at an edit made by hand", async () => {
-    const undone: string[] = []
-    const link = { ...fakeLink(), undoEdit: async (label: string) => (label === "b" ? (undone.push(label), { undone: true }) : { undone: false }) }
-    expect(await undoAiEdit(link, ["a", "b"])).toBe(1)
-    expect(undone).toEqual(["b"])
+  /** One entry of the editor's undo history: an edit request a parent sent (with its batch id and agent, if any), or an edit made by hand. */
+  interface HistoryEntry {
+    readonly label: string
+    readonly batchId?: string
+    readonly agent?: string
+    readonly byHand?: true
+  }
+
+  /**
+   * The editor's undo history, undone the way the embedded editor undoes it: by
+   * batch id, only that batch and only while it is the newest entry; else the
+   * newest entry when it is an edit request (with the label, when one is named).
+   */
+  function historyLink(entries: readonly HistoryEntry[]) {
+    const history = [...entries]
+    const asked: Array<Record<string, unknown>> = []
+    const link: EditorLink = {
+      ...fakeLink(),
+      undoEdit: async (label: string, batchId?: string) => {
+        asked.push({ label, ...(batchId === undefined ? {} : { batchId }) })
+        const top = history.at(-1)
+        const request = top !== undefined && !top.byHand
+        const undone = batchId !== undefined ? request && top.batchId === batchId : request && (typeof label !== "string" || label === top.label)
+        if (undone) history.pop()
+        return { undone }
+      },
+    }
+    return { link, history, asked }
+  }
+
+  it("rewind undoes the run's batches newest first by batch id", async () => {
+    const { link, history, asked } = historyLink([
+      { label: "label:pauses", batchId: "p_1" },
+      { label: "label:captions", batchId: "p_2" },
+    ])
+    const reverted = await undoAiEdit(link, [
+      { label: "label:pauses", batchId: "p_1" },
+      { label: "label:captions", batchId: "p_2" },
+    ])
+    expect(reverted).toBe(2)
+    expect(history).toEqual([])
+    // The label rides along, for an editor that undoes by label only.
+    expect(asked).toEqual([
+      { label: "label:captions", batchId: "p_2" },
+      { label: "label:pauses", batchId: "p_1" },
+    ])
+  })
+
+  it("rewind stops at an agent batch that carries the run's label", async () => {
+    const agentBatch: HistoryEntry = { label: "label:captions", batchId: "b_00000000-0000-4000-8000-000000000000", agent: "captions" }
+    const { link, history, asked } = historyLink([{ label: "label:captions", batchId: "p_1" }, agentBatch])
+    expect(await undoAiEdit(link, [{ label: "label:captions", batchId: "p_1" }])).toBe(0)
+    // The agent's batch is still there, and so is the run's own under it.
+    expect(history).toEqual([{ label: "label:captions", batchId: "p_1" }, agentBatch])
+    expect(asked).toEqual([{ label: "label:captions", batchId: "p_1" }])
+  })
+
+  it("rewind stops at an edit made by hand", async () => {
+    const { link, history } = historyLink([
+      { label: "label:pauses", batchId: "p_1" },
+      { label: "label:captions", batchId: "p_2" },
+      { label: "Move clip", byHand: true },
+    ])
+    expect(await undoAiEdit(link, [
+      { label: "label:pauses", batchId: "p_1" },
+      { label: "label:captions", batchId: "p_2" },
+    ])).toBe(0)
+    expect(history).toHaveLength(3)
+  })
+
+  it("an editor without batch undo rewinds by label as before", async () => {
+    const { link, history, asked } = historyLink([
+      { label: "a" },
+      { label: "b" },
+      { label: "Move clip", byHand: true },
+      { label: "c" },
+    ])
+    expect(await undoAiEdit(link, [
+      { label: "a", batchId: undefined },
+      { label: "b", batchId: undefined },
+      { label: "c", batchId: undefined },
+    ])).toBe(1)
+    expect(history).toHaveLength(3)
+    expect(asked).toEqual([{ label: "c" }, { label: "b" }])
+  })
+})
+
+describe("the run's undo entries and their batch ids", () => {
+  const BATCH_UNDO = [...ALL, "agent-session"]
+
+  it("with an editor that undoes by batch id, each entry names the batch it went under", async () => {
+    const link = fakeLink()
+    const events: RunEvent[] = []
+    await run(withOwnBatches(link, BATCH_UNDO), events, undefined, { request: "cut the pauses, add captions", capabilities: BATCH_UNDO })
+    const recorded = events.filter((e): e is Extract<RunEvent, { type: "recorded" }> => e.type === "recorded")
+    const sent = link.applied.filter((a) => a.history !== false).map((a) => a.batchId)
+    expect(recorded.length).toBeGreaterThan(0)
+    expect(recorded.map((r) => r.batchId)).toEqual(sent)
+    for (const id of sent) expect(id).toMatch(/^p_[0-9a-f-]{36}$/)
+    expect(new Set(sent).size).toBe(sent.length)
+    // An edit with no undo entry (a new tab) goes under no batch.
+    expect(link.applied.filter((a) => a.history === false).every((a) => a.batchId === undefined)).toBe(true)
+  })
+
+  it("with an editor that does not, the edits are sent and recorded as before", async () => {
+    const link = fakeLink()
+    const events: RunEvent[] = []
+    await run(withOwnBatches(link, ALL), events, undefined, { request: "cut the pauses, add captions" })
+    const recorded = events.filter((e): e is Extract<RunEvent, { type: "recorded" }> => e.type === "recorded")
+    expect(recorded.length).toBeGreaterThan(0)
+    expect(recorded.every((r) => r.batchId === undefined)).toBe(true)
+    expect(link.applied.every((a) => a.batchId === undefined)).toBe(true)
   })
 })

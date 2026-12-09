@@ -237,3 +237,49 @@ export function priceVoiceChangerProFromUnits(
   }
   return priceVoiceChangerProByLength(units.minute, units.respeak, { v3: units.v3, v4: units.v4 }, priced)
 }
+
+// ---------------------------------------------------------------------------
+// The analyze step (decided 2026-12-09): priced by the LENGTH of the clip.
+//
+// Analyze separates the voice from the music and diarizes the clip, and both
+// are billed to the platform by the length of the audio. A flat price covered
+// a fixed length whatever the clip, so every longer clip was charged below
+// what it took. The `voice-changer-pro-analyze` row is now a per-MINUTE unit,
+// prorated per second and rounded up, with a floor of
+// VOICE_CHANGER_PRO_ANALYZE_MIN_BILLABLE_SEC at the unit, so the floor moves
+// with the unit when an admin retunes it.
+// ---------------------------------------------------------------------------
+
+/** Credits per MINUTE of clip for one analyze: prorated per second, rounded up. */
+export const VOICE_CHANGER_PRO_ANALYZE_MODEL = "voice-changer-pro-analyze"
+/** The shortest clip an analyze is billed as: fifty seconds at the per-minute unit. */
+export const VOICE_CHANGER_PRO_ANALYZE_MIN_BILLABLE_SEC = 50
+/** The length an analyze is RESERVED for when the clip's length could not be
+ *  read before the reservation. The worker measures the clip and commits its
+ *  real length under this ceiling. */
+export const VOICE_CHANGER_PRO_ANALYZE_UNKNOWN_RESERVE_SEC = 900
+
+export interface VoiceChangerProAnalyzePricing {
+  /** BASE credits per minute of clip, the `voice-changer-pro-analyze` row. */
+  unitPerMinute: number
+  /** BASE floor: the minimum billable length at the unit. */
+  floor: number
+  /** BASE credits for the clip, or for the unknown-length ceiling (pre-markup). */
+  reserveBase: number
+}
+
+export function voiceChangerProAnalyzeFloor(unitPerMinute: number): number {
+  return Math.max(1, Math.ceil((unitPerMinute * VOICE_CHANGER_PRO_ANALYZE_MIN_BILLABLE_SEC) / 60))
+}
+
+/** BASE credits for one analyze of a clip `sourceSec` long; an unknown length
+ *  (null, 0, not finite) prices the reservation ceiling. */
+export function priceVoiceChangerProAnalyze(
+  unitPerMinute: number,
+  sourceSec: number | null | undefined,
+): VoiceChangerProAnalyzePricing {
+  const floor = voiceChangerProAnalyzeFloor(unitPerMinute)
+  const known = sourceSec != null && Number.isFinite(sourceSec) && sourceSec > 0
+  const seconds = known ? sourceSec : VOICE_CHANGER_PRO_ANALYZE_UNKNOWN_RESERVE_SEC
+  return { unitPerMinute, floor, reserveBase: Math.max(floor, Math.ceil((unitPerMinute * seconds) / 60)) }
+}

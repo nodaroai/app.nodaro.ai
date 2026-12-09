@@ -44,7 +44,8 @@ import { isOwnMediaUrl } from "./fetch-own-media.js"
  * The number of reference-video URLs this PROVIDER actually accepts.
  *
  * R16: `SEEDANCE_2_REF_LIMITS.videos` is 3 (the 2.0 family), but seedance-2-5
- * accepts 10 and the routes' Zod ceiling agrees (`SEEDANCE_2_5_REF_LIMITS`).
+ * accepts 10 and the routes' Zod ceiling agrees (`videoRefWireCaps`: 10 videos on every model today, the
+ * legacy floor no model's video cap is above).
  * Slicing with the 2.0 constant silently skipped clips 4-10 on 2.5 — they were
  * never probed, so the run was UNDER-reserved (and would also have escaped the
  * duration check). Same provider-spread `validateSeedance2AudioPreHandler`
@@ -54,7 +55,7 @@ import { isOwnMediaUrl } from "./fetch-own-media.js"
  * provider whose cap is below the routes' flat wire ceiling: minimax-h3 caps
  * videos at 3 (`VIDEO_REF_LIMITS_BY_PROVIDER["minimax-h3"]`), which is exactly
  * what `resolveSeedance2Inputs` forwards, while the routes' Zod accepts up to
- * `SEEDANCE_2_5_REF_LIMITS.videos` (10) for every provider.
+ * `videoRefWireCaps(provider).videos` (10 for every provider today).
  */
 export function refVideoCapFor(provider: string): number {
   return { ...SEEDANCE_2_REF_LIMITS, ...(VIDEO_REF_LIMITS_BY_PROVIDER[provider] ?? {}) }.videos

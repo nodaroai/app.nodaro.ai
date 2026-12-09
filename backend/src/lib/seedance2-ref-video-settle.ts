@@ -1,4 +1,4 @@
-import { billsReferenceVideoSeconds, isGeminiOmniPerSecondProvider, isSeedance2Provider } from "@nodaro/shared/models"
+import { billsReferenceVideoInputPart, billsReferenceVideoSeconds, isGeminiOmniPerSecondProvider, isHappyWanProvider, isSeedance2Provider } from "@nodaro/shared/models"
 import { isAutoVideoDuration } from "@nodaro/shared/model-catalog"
 import { hasCredits } from "./config.js"
 import { pricedRefVideoInput } from "./ref-video-probe.js"
@@ -69,10 +69,14 @@ export interface Seedance2SettleArgs {
 export interface Seedance2Settle {
   /** The BASE credits to commit in place of the reservation; undefined = commit the reservation. */
   baseCredits: number | undefined
-  /** The seconds those credits were measured from: `outputSec` is the delivered clip's
-   *  length (what was rendered, never capped at a hold), `inputSec` the reference clips
-   *  as billed (0 without one). Undefined when nothing was measured; kept when only the
-   *  pricing failed (`baseCredits` undefined: the reservation is committed). */
+  /** The seconds those credits were measured from: `outputSec` is the output seconds the
+   *  provider bills — the delivered clip's length (what was rendered, never capped at a
+   *  hold), except on a model whose charge reads the provider's own billed seconds
+   *  (HappyWan, `billsReferenceVideoInputPart`: the requested length, or an automatic
+   *  length's whole delivered seconds past a container's overhang), where it is those —
+   *  and `inputSec` the reference clips as billed (0 without one). Undefined when nothing
+   *  was measured; kept when only the pricing failed (`baseCredits` undefined: the
+   *  reservation is committed). */
   seconds: { outputSec: number; inputSec: number } | undefined
   /** The delivered clip's length as measured, unrounded — what a length-following
    *  run records for the step after it (`finalizeJobWithMedia`'s
@@ -132,7 +136,8 @@ export async function measureSeedance2Settle(args: Seedance2SettleArgs): Promise
   const referenceVideoUrls = priced.referenceVideoUrls
   const refVideoDurationsSec = priced.referenceVideoUrls === args.referenceVideoUrls ? args.refVideoDurationsSec : priced.durationsSec
   // Every model whose reference-video runs bill the clips' seconds (Seedance 2,
-  // Kling 4.0) settles here; only Seedance has the Auto-duration case below.
+  // Kling 4.0, HappyWan) settles here; only Seedance and HappyWan have the
+  // Auto-duration case below.
   if (!billsReferenceVideoSeconds(provider)) return NOT_MEASURED
   // A per-second Gemini Omni edit is billed for its source clip, and the hold is
   // already that clip's price. Only a clip the hold could not read settles on
@@ -140,9 +145,10 @@ export async function measureSeedance2Settle(args: Seedance2SettleArgs): Promise
   if (isGeminiOmniPerSecondProvider(provider) && everyClipMeasured(refVideoDurationsSec)) return NOT_MEASURED
   const hasVideoRef = Array.isArray(referenceVideoUrls) && referenceVideoUrls.length > 0
   if (!hasVideoRef) {
-    if (!isSeedance2Provider(provider)) return NOT_MEASURED
+    if (!isSeedance2Provider(provider) && !isHappyWanProvider(provider)) return NOT_MEASURED
     // AUTO duration, nothing wired: reserved at the model's longest clip, so
-    // settle to the tier of the length the model actually chose.
+    // settle to the tier of the length the model actually chose (Seedance 2,
+    // HappyWan).
     if (!isAutoVideoDuration(args.duration)) return NOT_MEASURED
     try {
       const { seedance2AutoDurationMeasure, seedance2AutoDurationActualBaseCredits } = await import("../ee/billing/seedance2-ref-video-credits.js")
@@ -172,7 +178,10 @@ export async function measureSeedance2Settle(args: Seedance2SettleArgs): Promise
     }
     const measured = await seedance2RefVideoActualSeconds(run)
     return await priceMeasured(
-      { outputSec: measured.deliveredSec, inputSec: measured.inputSec },
+      // HappyWan is billed the seconds its charge reads (decided 2026-12-09): an
+      // automatic length's whole delivered seconds past a container's overhang,
+      // never the clip rounded to the nearest second (a 6.4 s clip is billed 7).
+      { outputSec: billsReferenceVideoInputPart(provider) ? measured.chargedOutputSec : measured.deliveredSec, inputSec: measured.inputSec },
       // The HDR add-on rides on the measured base at the price it was held at
       // (the requested seconds, which Kling 4.0 renders exactly).
       async () => (await seedance2RefVideoActualBaseCredits(run, measured))

@@ -137,6 +137,8 @@ export interface GateRow {
   readonly share: number | null
   /** The gate the share is of. */
   readonly of: Gate | null
+  /** A gate beside the path taken off `of` first: the share is of what is left of it. */
+  readonly less: Gate | null
   /** The two are in different units: an estimate, not a share of the same people. */
   readonly approximate: boolean
 }
@@ -145,22 +147,38 @@ const comparable = (g: Gate): g is Gate & { count: number } => g.whole && g.coun
 
 /**
  * Each gate with its share. In `step` mode a gate is set against the last step
- * of the path before it that is counted over every day picked; a gate beside
- * the path is skipped as a base, so the accounts that came back and the new
- * accounts are both set against the people who saw the sign-in window. In `pivot`
- * mode every gate from the pivot down is set against the pivot. A gate with no
- * number, or one not counted over every day, gets no share and is never a base.
+ * of the path before it that is counted over every day picked. A gate beside
+ * the path is never a base; one that has a share of the step before it (the
+ * accounts that came back, of the people who saw the sign-in window) is taken
+ * off that step for the step after, so the new accounts are set against the
+ * people who saw the window and did not sign in to an account they had. In
+ * `pivot` mode every gate from the pivot down is set against the pivot. A gate
+ * with no number, or one not counted over every day, gets no share, is never a
+ * base and is never taken off one.
  */
 export function gateRows(gates: readonly Gate[], mode: PercentMode): GateRow[] {
+  type Counted = Gate & { count: number }
   const pivotAt = mode.kind === "pivot" ? gates.findIndex((g) => g.key === mode.pivot) : -1
-  return gates.reduce<{ rows: GateRow[]; before: (Gate & { count: number }) | null }>(
-    ({ rows, before }, gate, i) => {
-      const base = mode.kind === "step" ? (gate.aside && !gate.sharesStepBefore ? null : before) : pivotAt >= 0 && i >= pivotAt && comparable(gates[pivotAt]!) ? (gates[pivotAt] as Gate & { count: number }) : null
-      const share = base && base.count > 0 && comparable(gate) ? gate.count / base.count : null
-      const row: GateRow = { gate, share, of: share === null ? null : base, approximate: share !== null && base !== null && base.unit !== gate.unit }
-      return { rows: [...rows, row], before: !gate.aside && comparable(gate) && gate.count > 0 ? gate : before }
+  return gates.reduce<{ rows: GateRow[]; before: Counted | null; beside: Counted | null; lastStep: Gate | null }>(
+    ({ rows, before, beside, lastStep }, gate, i) => {
+      const base = mode.kind === "step" ? (gate.aside && !gate.sharesStepBefore ? null : before) : pivotAt >= 0 && i >= pivotAt && comparable(gates[pivotAt]!) ? (gates[pivotAt] as Counted) : null
+      const less = mode.kind === "step" && !gate.aside ? beside : null
+      const left = base ? base.count - (less?.count ?? 0) : 0
+      const share = base && left > 0 && comparable(gate) ? gate.count / left : null
+      const row: GateRow = {
+        gate,
+        share,
+        of: share === null ? null : base,
+        less: share === null ? null : less,
+        approximate: share !== null && base !== null && (base.unit !== gate.unit || (less !== null && less.unit !== base.unit)),
+      }
+      const counted = comparable(gate) && gate.count > 0
+      if (!gate.aside) return { rows: [...rows, row], before: counted ? gate : before, beside: counted ? null : beside, lastStep: gate }
+      // Taken off the step before only when that step is the one this gate is a share of.
+      const takenOff = gate.sharesStepBefore && counted && before !== null && before === lastStep
+      return { rows: [...rows, row], before, beside: takenOff ? gate : beside, lastStep }
     },
-    { rows: [], before: null },
+    { rows: [], before: null, beside: null, lastStep: null },
   ).rows
 }
 

@@ -1,5 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 
+// The content check's mark (lib/content-check-mark.ts): unset, so a failed job's stage error is its
+// own and nothing reads the settings or the check's record here (once set: poll-job-failure-text.test.ts).
+vi.mock("../../../../lib/content-check-mark.js", () => ({ replacementsMark: async () => "unset" }))
+
 // Mocks must precede SUT import so the dynamic-imports inside the wrapper
 // (videoQueue / CreditsService) pick them up.
 vi.mock("../../../../lib/queue.js", () => ({

@@ -594,16 +594,25 @@ export async function runAiEdit(opts: RunAiEditOptions): Promise<RunSummary> {
   }
 }
 
+/** One undo entry the panel made: its label, and the batch id it went under (none with an editor that does not keep them). */
+export interface RecordedEdit {
+  readonly label: string
+  readonly batchId: string | undefined
+}
+
 /**
  * Undo the undo entries a run made, newest first (`recorded`, in the order
- * they were made). The editor undoes an entry only when it is a request with
- * that label, so an edit the person made by hand on top stops it there.
- * Answers how many it reverted.
+ * they were made). An entry with a batch id is undone by it: the editor undoes
+ * exactly that batch, only while it is the newest entry, so an edit the person
+ * made by hand on top stops it there, and so does an agent's batch that
+ * carries the same label. An entry without one (an editor that does not keep
+ * batch ids) is undone by its label, as the editor undoes the newest edit
+ * request with that label. Answers how many it reverted.
  */
-export async function undoAiEdit(link: EditorLink, recorded: readonly string[]): Promise<number> {
+export async function undoAiEdit(link: EditorLink, recorded: readonly RecordedEdit[]): Promise<number> {
   let reverted = 0
-  for (const label of [...recorded].reverse()) {
-    if (!(await link.undoEdit(label)).undone) break
+  for (const { label, batchId } of [...recorded].reverse()) {
+    if (!(await link.undoEdit(label, batchId)).undone) break
     reverted += 1
   }
   return reverted

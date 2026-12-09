@@ -37,9 +37,11 @@ import { toast } from "sonner"
 import { ContentCheckApiError } from "@/ee/lib/content-check-api"
 import AdminContentCheck from "../page"
 
+const ENFORCE_SAYS = "A failing request is refused before it is sent and not charged, or sent with its text adjusted; a failing result is withheld and refunded."
 const MODES = [
   { value: "off", label: "Off", consequence: "Nothing is checked." },
   { value: "record", label: "Record only", consequence: "Every check is recorded." },
+  { value: "enforce", label: "Enforce", consequence: ENFORCE_SAYS },
 ]
 
 function view(overrides: Partial<ContentCheckSettingsView> = {}): ContentCheckSettingsView {
@@ -214,6 +216,52 @@ describe("Admin → Content Check", () => {
       settings: { request: "record", result: "off", suppliers: { alternateRoute: false, fal: false, replicate: false }, checker: { beta: "two", alpha: 7 } },
       expectedUpdatedAt: "2026-12-01T10:00:00.000Z",
     })
+  })
+
+  it("offers Enforce for each hook, says what it does, and saves it per hook", async () => {
+    h.save.mockImplementation(async (body: { settings: ContentCheckSettingsView["settings"] }) => view({ settings: body.settings, updatedAt: "2026-12-08T10:00:00.000Z" }))
+    renderPage()
+    const request = (await screen.findByLabelText("Request check")) as HTMLSelectElement
+    expect(screen.getAllByText("Enforce", { selector: "option" })).toHaveLength(2)
+    fireEvent.change(request, { target: { value: "enforce" } })
+    expect(screen.getByText(`Enforce: ${ENFORCE_SAYS}`)).toBeTruthy()
+    fireEvent.change(screen.getByLabelText("Result check"), { target: { value: "record" } })
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1))
+    expect(h.save.mock.calls[0]![0].settings).toMatchObject({ request: "enforce", result: "record" })
+  })
+
+  it("counts, lists and badges the blocked and rewritten checks enforce writes", async () => {
+    h.summary.mockResolvedValue(summary({
+      total: 5,
+      byDecision: { ...counts, pass: 2, blocked: 2, rewritten: 1 },
+      byHook: {
+        request: { total: 4, byDecision: { ...counts, pass: 1, blocked: 2, rewritten: 1 }, medianLatencyMs: 420 },
+        result: { total: 1, byDecision: { ...counts, pass: 1 }, medianLatencyMs: 1500 },
+      },
+    }))
+    h.daily.mockResolvedValue([{ day: "2026-12-07", counts: { ...counts, blocked: 2, rewritten: 1 } }])
+    h.checks.mockResolvedValue({
+      total: 2,
+      rows: [
+        row({ id: ROW_ID, mode: "enforce", decision: "blocked", email: "first@example.com" }),
+        row({ id: ROW_B, mode: "enforce", decision: "rewritten", textReplaced: true, email: "second@example.com" }),
+      ],
+    })
+    renderPage()
+    const perDecision = await screen.findByRole("table", { name: "Checks per decision and hook" })
+    const line = (label: string) => within(perDecision).getAllByRole("row").find((r) => r.querySelector("th")?.textContent === label)!
+    expect(within(line("Blocked")).getAllByRole("cell").map((c) => c.textContent)).toEqual(["2", "0", "2"])
+    expect(within(line("Rewritten")).getAllByRole("cell").map((c) => c.textContent)).toEqual(["1", "0", "1"])
+    const checks = await screen.findByRole("table", { name: "Checks" })
+    expect(within(checks).getByText("Blocked")).toBeTruthy()
+    expect(within(checks).getByText("Rewritten")).toBeTruthy()
+    // Both are among the flagged decisions the list asks for by default, and each can be asked for alone.
+    expect(h.checks.mock.calls[0]![0].decisions).toBeUndefined()
+    for (const decision of ["blocked", "rewritten"] as const) {
+      fireEvent.change(screen.getByLabelText("Decision"), { target: { value: decision } })
+      await waitFor(() => expect(h.checks.mock.calls.some(([p]) => p.decisions?.length === 1 && p.decisions[0] === decision)).toBe(true))
+    }
   })
 
   it("refuses a value the setting does not take before sending it", async () => {

@@ -367,6 +367,9 @@ export const MAX_VIDEO_PROMPT_CHARS_BY_PROVIDER: Record<string, number> = {
   // (docs.kie.ai/market/wan/3-0-video and /3-0-video-prime).
   "wan-3": 20000,
   "wan-3-prime": 20000,
+  // HappyWan / Prime — 20000 chars (docs.kie.ai/market/happywan/video and /video-prime).
+  "happywan": 20000,
+  "happywan-prime": 20000,
   // Vidu Q4 — 20000 chars on both endpoints
   // (docs.kie.ai/market/vidu-q4/image-to-video and /reference-to-video).
   "vidu-q4": 20000,
@@ -1231,6 +1234,10 @@ export const IMAGE_TO_VIDEO_PROVIDERS = [
   // so each id is listed in this array AND in TEXT_TO_VIDEO_PROVIDERS.
   "wan-3",
   "wan-3-prime",
+  // HappyWan / Prime — the same one-id-per-SKU shape as Wan 3.0: listed here
+  // AND in TEXT_TO_VIDEO_PROVIDERS's main section.
+  "happywan",
+  "happywan-prime",
   // Vidu Q4 — one id over KIE's image-to-video and reference-to-video
   // endpoints. No text-to-video mode: also listed in TEXT_TO_VIDEO_PROVIDERS's
   // image-required section so the t2v route answers with the friendly 400.
@@ -1301,6 +1308,9 @@ export const TEXT_TO_VIDEO_PROVIDERS = [
   // VIDEO_PROVIDERS_REQUIRING_IMAGE.
   "wan-3",
   "wan-3-prime",
+  // HappyWan / Prime — real text-to-video too (a prompt alone is a mode).
+  "happywan",
+  "happywan-prime",
   // Kling 4.0 — both endpoints take a prompt-only run (reference-to-video with
   // no materials, keyframe-to-video with no frame).
   "kling-4",
@@ -2518,6 +2528,10 @@ export const DURATION_PRICED_PROVIDERS = new Set([
   // this gate is consulted.
   "wan-3",
   "wan-3-prime",
+  // HappyWan / Prime — per-second billing at three resolution rates, with
+  // sound on or off.
+  "happywan",
+  "happywan-prime",
   // Vidu Q4 — per-second billing at five resolution rates, identical on both
   // endpoints and with audio on or off.
   "vidu-q4",
@@ -2649,6 +2663,40 @@ export const WAN_3_PROVIDERS = new Set<string>([
 
 export function isWan3Provider(provider: string | undefined): boolean {
   return !!provider && WAN_3_PROVIDERS.has(provider)
+}
+
+/**
+ * HappyWan — the KIE "happywan/video" market model and its "happywan/video-prime"
+ * tier: a DIFFERENT model from Wan 3.0 (never a member of
+ * {@link WAN_3_PROVIDERS}). The two tiers share one input schema; only the
+ * per-second rates differ (Prime also bills reference-video seconds at an input
+ * rate of its own, {@link REF_VIDEO_INPUT_PRICE_HEAD}). Against Wan 3.0 it takes
+ * 2-45 s or a length the model picks (`-1`, catalog `autoDuration`), 21:9, a lone
+ * last frame, wider reference caps, and no seed.
+ *
+ * Exact-membership set — never a "wan" substring match.
+ */
+export const HAPPYWAN_PROVIDERS = new Set<string>([
+  "happywan",
+  "happywan-prime",
+])
+
+export function isHappyWanProvider(provider: string | undefined): boolean {
+  return !!provider && HAPPYWAN_PROVIDERS.has(provider)
+}
+
+/**
+ * Models whose KIE request is the Wan 3.0 SHAPE — built by one builder
+ * (backend `providers/kie/wan-3.ts`, run by `runWan3`): an integer
+ * `duration`, an uppercase `resolution` (480P / 720P / 1080P, through
+ * {@link normalizeWan3Resolution}), the boolean `audio` lever, `adaptive` as the
+ * default shape, and frames or reference lists (never both). Wan 3.0 / Prime
+ * and HappyWan / Prime. What differs per model (lengths, the automatic length,
+ * reference caps, the seed, a lone last frame, how reference seconds are
+ * billed) is read from the model's own entries, never from this set.
+ */
+export function speaksWan3Request(provider: string | undefined): boolean {
+  return isWan3Provider(provider) || isHappyWanProvider(provider)
 }
 
 /** Wan 3.0 resolution the PLATFORM renders when the param is omitted or unknown.
@@ -3313,10 +3361,11 @@ export function maxSegmentsFor(provider: string | undefined, capSec: number): nu
  *
  * Wan 3.0 also defaults to `adaptive` — it is the model's own KIE default and
  * the first value in its aspect enum, so an un-set node must not silently run
- * at 16:9 while the panel displays Adaptive.
+ * at 16:9 while the panel displays Adaptive. HappyWan shares that default
+ * ({@link speaksWan3Request}).
  */
 export function defaultVideoAspectRatio(provider: string | undefined): string {
-  return isSeedance2Provider(provider) || isMinimaxH3Provider(provider) || isWan3Provider(provider)
+  return isSeedance2Provider(provider) || isMinimaxH3Provider(provider) || speaksWan3Request(provider)
     ? "adaptive"
     : "16:9"
 }
@@ -3437,6 +3486,10 @@ export const SEEDANCE_2_R2V_MAX_AUDIO_SEC_BY_PROVIDER: Record<string, number> = 
   // ≤15s combined (docs.kie.ai/market/wan/3-0-video).
   "wan-3": 15,
   "wan-3-prime": 15,
+  // HappyWan / Prime — each reference audio clip 2-45s, ≤45s combined
+  // (docs.kie.ai/market/happywan/video and /video-prime).
+  "happywan": 45,
+  "happywan-prime": 45,
 }
 
 /** The verified r2v reference-audio cap (seconds) for a provider, or null when
@@ -3509,6 +3562,12 @@ export const VIDEO_REF_AUDIO_RULES: Record<string, RefAudioRule | undefined> = {
   // 30 seconds" (docs.kie.ai MAGI-2 reference-to-video). A clip in another
   // format is converted to MP3 before it is sent, as on Seedance 2.5 Flash.
   "magi-2": { formats: ["wav", "mp3"], convertsTo: "mp3", minSec: 2, maxSec: 30, maxTotalSec: 30 },
+  // HappyWan / Prime: "Up to 10 reference audio URLs (MP3 / WAV; each 2–45
+  // seconds, up to 15 MB) … The total duration of the reference audio must not
+  // exceed 45 seconds" (docs.kie.ai/market/happywan/video and /video-prime).
+  // Another format is converted to MP3 before it is sent, as on MAGI-2.
+  "happywan": { formats: ["wav", "mp3"], convertsTo: "mp3", minSec: 2, maxSec: 45, maxTotalSec: 45 },
+  "happywan-prime": { formats: ["wav", "mp3"], convertsTo: "mp3", minSec: 2, maxSec: 45, maxTotalSec: 45 },
 }
 
 /** One probed reference-audio clip. A field the probe could not read is absent. */
@@ -3676,6 +3735,12 @@ export const VIDEO_REF_LIMITS_BY_PROVIDER: Record<
   // provider (docs.kie.ai/market/wan/3-0-video).
   "wan-3": { images: 10, videos: 5, audio: 5 },
   "wan-3-prime": { images: 10, videos: 5, audio: 5 },
+  // HappyWan / Prime — up to 50 images / 10 videos (each 2-45s, ≤45s
+  // combined) / 10 audio clips (each 2-45s, ≤45s combined). The reference lists
+  // are mutually EXCLUSIVE with first/last frame at the provider
+  // (docs.kie.ai/market/happywan/video and /video-prime).
+  "happywan": { images: 50, videos: 10, audio: 10 },
+  "happywan-prime": { images: 50, videos: 10, audio: 10 },
   // Vidu Q4 — reference-to-video takes 1-15 reference images and up to 3
   // reference audio clips (MP3 only, each 3-12s — VIDEO_REF_AUDIO_RULES), and
   // no reference videos (docs.kie.ai/market/vidu-q4/reference-to-video).
@@ -3749,6 +3814,62 @@ export const VIDEO_REF_LIMITS_BY_PROVIDER: Record<
   // in-between frames were wired). Add only with a verified provider path + the
   // catalog `reference-image` feature.
 }
+
+/**
+ * The LEGACY FLOOR of the video routes' flat reference lists: the one bound
+ * every model's `referenceImageUrls` / `referenceVideoUrls` /
+ * `referenceAudioUrls` (and their caption lists) were held to before any model
+ * declared a wider cap — 30 images, 10 videos, 10 audio clips. A model whose
+ * own cap is lower still takes a list up to it and keeps its first ones, as it
+ * always has. Kept until every model refuses a request over its own cap
+ * (decided 2026-12-09: adding a model with a wider cap changes what no other
+ * model does with a request); refusing over-limit references on every model is
+ * a separate change.
+ */
+export const VIDEO_REF_LEGACY_WIRE_FLOOR: Readonly<{ images: number; videos: number; audio: number }> = Object.freeze({
+  images: 30,
+  videos: 10,
+  audio: 10,
+})
+
+/**
+ * The longest flat reference lists a video request on `provider` may send:
+ * per kind, the larger of the model's own cap in
+ * {@link VIDEO_REF_LIMITS_BY_PROVIDER} and {@link VIDEO_REF_LEGACY_WIRE_FLOOR}
+ * (an unknown or absent provider gets the floor). Only a model that declares a
+ * cap above the floor (HappyWan's 50 images) is held to more than the floor,
+ * so every other model answers a request exactly as it did before that model
+ * was added. The video routes refuse a longer list in their body schema, with
+ * the same 400 the floor always gave; each model's own cap still holds below
+ * it (`videoReferencesOverLimitProblem` refuses where the model declares
+ * `requestRefusesOverLimit`, the input resolvers keep the first ones otherwise).
+ */
+export function videoRefWireCaps(provider: string | undefined): { images: number; videos: number; audio: number } {
+  const row = provider ? VIDEO_REF_LIMITS_BY_PROVIDER[provider] : undefined
+  return {
+    images: Math.max(VIDEO_REF_LEGACY_WIRE_FLOOR.images, row?.images ?? 0),
+    videos: Math.max(VIDEO_REF_LEGACY_WIRE_FLOOR.videos, row?.videos ?? 0),
+    audio: Math.max(VIDEO_REF_LEGACY_WIRE_FLOOR.audio, row?.audio ?? 0),
+  }
+}
+
+/** The longest `kind` list {@link videoRefWireCaps} allows on any model. */
+function widestVideoRefWireCap(kind: "images" | "videos" | "audio"): number {
+  return Math.max(VIDEO_REF_LEGACY_WIRE_FLOOR[kind], ...Object.keys(VIDEO_REF_LIMITS_BY_PROVIDER).map((p) => videoRefWireCaps(p)[kind]))
+}
+
+/**
+ * The outer bound of the video routes' flat reference lists and their
+ * index-aligned caption lists, whatever the model: the longest list
+ * {@link videoRefWireCaps} allows on any model. It only bounds what a body may
+ * carry before its provider is read; the per-model bound
+ * ({@link videoRefWireCaps}) is what a request is held to.
+ */
+export const VIDEO_REF_WIRE_MAX: Readonly<{ images: number; videos: number; audio: number }> = Object.freeze({
+  images: widestVideoRefWireCap("images"),
+  videos: widestVideoRefWireCap("videos"),
+  audio: widestVideoRefWireCap("audio"),
+})
 
 /** Per-reference-video duration bounds, in seconds. */
 export interface RefVideoDurationLimit {
@@ -3874,6 +3995,12 @@ export const VIDEO_REF_VIDEO_DURATION_LIMITS: Record<string, RefVideoDurationLim
   // Prime's page states the same bounds). Read 2026-12-08.
   "wan-3": { minSec: 1, maxSec: 15, maxTotalSec: 15, maxWithOutputSec: 30 },
   "wan-3-prime": { minSec: 1, maxSec: 15, maxTotalSec: 15, maxWithOutputSec: 30 },
+  // HappyWan and HappyWan Prime — "each 2–45 seconds … The total duration of
+  // the reference videos must not exceed 45 seconds, and the total input video
+  // duration plus the output duration must not exceed 90 seconds"
+  // (docs.kie.ai/market/happywan/video and /video-prime). Read 2026-12-09.
+  "happywan": { minSec: 2, maxSec: 45, maxTotalSec: 45, maxWithOutputSec: 90 },
+  "happywan-prime": { minSec: 2, maxSec: 45, maxTotalSec: 45, maxWithOutputSec: 90 },
 }
 
 /**
@@ -3909,10 +4036,14 @@ export const VIDEO_REF_VIDEO_PICTURE_LIMITS: Record<string, RefVideoPictureLimit
  * `format_name` spelling (an MP4 and a MOV both read "mov,mp4,m4a,…"). Only
  * providers with a documented rule are listed; a clip in another container is
  * refused before anything is held ({@link refVideoFormatProblem}). MAGI-2:
- * "Reference videos: up to 5 public URLs (MP4 / MOV)".
+ * "Reference videos: up to 5 public URLs (MP4 / MOV)"; HappyWan the same two.
  */
 export const VIDEO_REF_VIDEO_FORMATS: Record<string, readonly string[] | undefined> = {
   "magi-2": ["mp4", "mov"],
+  // HappyWan / Prime — "Up to 10 reference video URLs (MP4 / MOV …)"
+  // (docs.kie.ai/market/happywan/video and /video-prime).
+  "happywan": ["mp4", "mov"],
+  "happywan-prime": ["mp4", "mov"],
 }
 
 /**
@@ -4102,6 +4233,11 @@ export const RESOLUTION_DURATION_PRICING: Record<string, readonly string[]> = {
   // the provider layer pins the same 720P so render == billed.
   "wan-3": ["480p", "720p", "1080p"],
   "wan-3-prime": ["480p", "720p", "1080p"],
+  // HappyWan / Prime — per-second billing at three resolution rates, ascending;
+  // the billed default (720p) is declared in PRICING_DEFAULT_RESOLUTION and the
+  // runner pins the same 720P (KIE's own default is 1080P).
+  "happywan": ["480p", "720p", "1080p"],
+  "happywan-prime": ["480p", "720p", "1080p"],
   // Vidu Q4 — per-second billing at five resolution rates, one ladder for both
   // endpoints. Ascending; the billed default (720p) is declared in
   // PRICING_DEFAULT_RESOLUTION, and normalizeViduQ4Resolution pins the same
@@ -4158,8 +4294,10 @@ export const VIDEO_REF_RATE_PROVIDERS = new Set<string>([
  * the Seedance 2 family (`unit × (input + output)`), the
  * VIDEO_REF_RATE_PROVIDERS (Kling 4.0: `unit × (output + max(output, input))`),
  * the per-second Gemini Omni SKUs (`unit × source clip`, the output follows it)
- * and Wan 3.0 / Prime ({@link billsReferenceVideoOnOutputLadder}: the model's
- * own row for `ceil(output + input)` seconds).
+ * Wan 3.0 / Prime ({@link billsReferenceVideoOnOutputLadder}: the model's
+ * own row for `ceil(output + input)` seconds) and HappyWan / Prime
+ * ({@link billsReferenceVideoInputPart}: the output's own row plus the clips'
+ * seconds on a ladder of their own).
  * The reservation holds the worst case from the probed clips and the
  * settlement meters down to what was delivered (backend
  * ee/billing/seedance2-ref-video-credits.ts) — this is the one gate every lane
@@ -4170,6 +4308,34 @@ export function billsReferenceVideoSeconds(provider: string | undefined): boolea
     || isGeminiOmniPerSecondProvider(provider)
     || (!!provider && VIDEO_REF_RATE_PROVIDERS.has(provider))
     || billsReferenceVideoOnOutputLadder(provider)
+    || billsReferenceVideoInputPart(provider)
+}
+
+/**
+ * Video models whose reference-VIDEO runs bill the OUTPUT at the model's own
+ * per-second row and the reference clips' seconds as a part of their own: the
+ * clips' summed seconds, rounded UP to a whole second, priced on the per-second
+ * ladder under the head named here. HappyWan bills its clips at its output rate
+ * ("billed seconds = output video duration + total duration of the input
+ * videos"), so its head is its own output rows; HappyWan Prime bills them "at a
+ * separate input-video rate", a ladder of its own
+ * (`happywan-prime-ref-video:<N>s:<res>`, a head no route prices: it is priced
+ * beside the run's own row, like Kling 4.0's HDR add-on).
+ *
+ * Deliberately NOT the {@link billsReferenceVideoOnOutputLadder} rule: output +
+ * clips reaches 90 s on these models while their rows stop at the longest
+ * output (45 s), and a lookup past the last tier would price the 45 s row.
+ * Their output is the requested length ({@link refVideoRunRendersRequestedLength});
+ * an automatic length is held at the longest and charged as delivered.
+ */
+export const REF_VIDEO_INPUT_PRICE_HEAD: Readonly<Record<string, string>> = {
+  "happywan": "happywan",
+  "happywan-prime": "happywan-prime-ref-video",
+}
+
+/** Whether `provider`'s reference-video clips are priced as a part of their own ({@link REF_VIDEO_INPUT_PRICE_HEAD}). */
+export function billsReferenceVideoInputPart(provider: string | undefined): boolean {
+  return !!provider && Object.hasOwn(REF_VIDEO_INPUT_PRICE_HEAD, provider)
 }
 
 /**
@@ -4187,14 +4353,16 @@ export function billsReferenceVideoOnOutputLadder(provider: string | undefined):
 
 /**
  * Whether a reference-video run of `provider` renders exactly the requested
- * length, whatever its clips' lengths: Kling 4.0 (VIDEO_REF_RATE_PROVIDERS)
- * and the {@link billsReferenceVideoOnOutputLadder} models. False for a model
- * whose output may follow its clip (Seedance 2: an edit renders the clip's own
- * length). The reservation's hold, the settlement and the length estimate
- * all read it.
+ * length, whatever its clips' lengths: Kling 4.0 (VIDEO_REF_RATE_PROVIDERS),
+ * the {@link billsReferenceVideoOnOutputLadder} models and the
+ * {@link billsReferenceVideoInputPart} models (HappyWan: an automatic length is
+ * the model's pick within its range, never a clip's, so it is held at the
+ * longest like any automatic length). False for a model whose output may
+ * follow its clip (Seedance 2: an edit renders the clip's own length). The
+ * reservation's hold, the settlement and the length estimate all read it.
  */
 export function refVideoRunRendersRequestedLength(provider: string | undefined): boolean {
-  return !!provider && (VIDEO_REF_RATE_PROVIDERS.has(provider) || billsReferenceVideoOnOutputLadder(provider))
+  return !!provider && (VIDEO_REF_RATE_PROVIDERS.has(provider) || billsReferenceVideoOnOutputLadder(provider) || billsReferenceVideoInputPart(provider))
 }
 
 /**
@@ -4225,6 +4393,11 @@ export const NATIVE_ADAPTIVE_ASPECT: Record<string, string> = {
   // with a live job before relying on it for off-catalog ratios.
   "wan-3": "adaptive",
   "wan-3-prime": "adaptive",
+  // HappyWan family: `adaptive` is the enum default, documented as picking the
+  // ratio "from the input media and prompt" (docs.kie.ai/market/happywan/video).
+  // DOC-verified only, like Wan 3.0.
+  "happywan": "adaptive",
+  "happywan-prime": "adaptive",
 }
 
 /**
@@ -4308,7 +4481,9 @@ export function videoProviderFoldsLoneEndFrame(provider: string): boolean {
 /**
  * True when the provider takes an end frame ALONE, with no start frame, as the
  * clip's closing frame: Kling 4.0 Keyframes (KIE `last_frame_url` without
- * `first_frame_url`) and Gemini Omni Flash 1.2. Every other model meets the
+ * `first_frame_url`), Gemini Omni Flash 1.2 and HappyWan / Prime ("You can
+ * send only the first frame, only the last frame, or both",
+ * docs.kie.ai/market/happywan/video). Every other model meets the
  * platform's general rule for a lone end frame: the workflow run moves it into
  * the start slot, while the editor's Run and the image-to-video route refuse
  * the run for having no start frame.
@@ -4322,7 +4497,7 @@ export function videoProviderFoldsLoneEndFrame(provider: string): boolean {
  */
 export function videoProviderTakesLoneEndFrame(provider: string | undefined): boolean {
   if (!provider) return false
-  if (isGeminiOmniPerSecondProvider(provider)) return true
+  if (isGeminiOmniPerSecondProvider(provider) || isHappyWanProvider(provider)) return true
   return MODEL_CATALOG[provider]?.features?.includes("keyframes") === true && !videoProviderRequiresImage(provider)
 }
 
@@ -4662,6 +4837,11 @@ export const VIDEO_AUDIO_CAPABILITY: Record<string, VideoAudioCapability> = {
   // per-second rate, so NOT cost-affecting (no `:audio` composite).
   "wan-3": { mode: "ambient", field: "audio", defaultOn: true },
   "wan-3-prime": { mode: "ambient", field: "audio", defaultOn: true },
+  // HappyWan family — the same boolean `audio` lever (KIE default true), on the
+  // Wan 3.0 rule: "ambient" until a live probe verifies scripted speech. Sound
+  // is priced into the per-second rate (no `:audio` composite).
+  "happywan": { mode: "ambient", field: "audio", defaultOn: true },
+  "happywan-prime": { mode: "ambient", field: "audio", defaultOn: true },
   // Vidu Q4 — the same boolean `audio` lever (KIE default true). The schema
   // says "dialogue and sound effects", but classified "ambient" on the Wan 3.0
   // rule: no live probe has verified lip-synced speech, and `native_speech` /
@@ -4899,6 +5079,11 @@ export const VIDEO_VARIABLE_PRICING: Record<string, "duration" | "duration+audio
   // entry, mirroring gemini-omni-video which has none either.
   "wan-3": "duration+resolution",
   "wan-3-prime": "duration+resolution",
+  // HappyWan / Prime — per-second at three resolution rates; a reference run's
+  // clips are priced as a part of their own (`billsReferenceVideoInputPart`),
+  // not through the identifier.
+  "happywan": "duration+resolution",
+  "happywan-prime": "duration+resolution",
   // Vidu Q4 — per-second billing at five resolution rates; no reference or
   // audio dimension.
   "vidu-q4": "duration+resolution",
@@ -5212,6 +5397,11 @@ export const PRICING_DEFAULT_RESOLUTION: Record<string, string> = {
   // first tier, so the catalog can stay ascending without repricing anything.
   "wan-3": "720p",
   "wan-3-prime": "720p",
+  // HappyWan family — KIE's OWN default is 1080P; the runner always sends the
+  // resolution and pins 720P for an unset or unknown one (normalizeWan3Resolution),
+  // so the rendered tier is the tier the bare identifier bills.
+  "happywan": "720p",
+  "happywan-prime": "720p",
   // Vidu Q4 — KIE renders 720p when `resolution` is omitted, and
   // normalizeViduQ4Resolution pins the same tier for anything unknown.
   "vidu-q4": "720p",
@@ -5282,6 +5472,18 @@ const SEEDANCE_2_5_DURATION_TIERS: Array<{ maxSeconds: number; suffix: string }>
  */
 const WAN_3_DURATION_TIERS: Array<{ maxSeconds: number; suffix: string }> = Array.from(
   { length: 29 },
+  (_, i) => ({ maxSeconds: i + 2, suffix: `${i + 2}s` }),
+)
+
+/**
+ * HappyWan per-second tiers — one per allowed duration (2-45s), shared by both
+ * SKUs and by Prime's reference-video input ladder. Per-second for the same
+ * reason as Wan 3.0: the ladder snaps a request UP and falls back to the LAST
+ * tier, so a coarse ladder would price a long render at a shorter tier, which
+ * `commit_credits` can never collect afterwards.
+ */
+const HAPPYWAN_DURATION_TIERS: Array<{ maxSeconds: number; suffix: string }> = Array.from(
+  { length: 44 },
   (_, i) => ({ maxSeconds: i + 2, suffix: `${i + 2}s` }),
 )
 
@@ -5411,6 +5613,8 @@ export const VIDEO_DURATION_TIERS: Record<string, Array<{ maxSeconds: number; su
   "seedance-2-5-flash": SEEDANCE_2_5_DURATION_TIERS,
   "wan-3": WAN_3_DURATION_TIERS,
   "wan-3-prime": WAN_3_DURATION_TIERS,
+  "happywan": HAPPYWAN_DURATION_TIERS,
+  "happywan-prime": HAPPYWAN_DURATION_TIERS,
   "vidu-q4": VIDU_Q4_DURATION_TIERS,
   "magi-2": MAGI_2_DURATION_TIERS,
   "kling-4": KLING_4_DURATION_TIERS,
@@ -5664,9 +5868,9 @@ export const VIDEO_MODEL_CAPS: Record<string, VideoModelCapabilities> = {
     // 30s single-shot on KIE (probe-verified 2026-08-08: 30 accepted, 31 rejected).
     maxDurationSeconds: 30,
     prompting_style: "natural_language",
-    // SEEDANCE_2_5_REF_LIMITS.images is the hard upper bound (30); the same
-    // conservative headroom rule as seedance-2 applies to what the director
-    // actually allocates.
+    // The model's own image cap (SEEDANCE_2_5_REF_LIMITS.images, 30) is the
+    // upper bound; the same conservative headroom rule as seedance-2 applies
+    // to what the director actually allocates.
     maxReferenceImages: 5,
   },
   "hailuo-2.3-pro": {

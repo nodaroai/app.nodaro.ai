@@ -722,6 +722,8 @@ const MODEL_DESCRIPTIONS_DE: Record<string, string> = {
   "High quality, 5-10s": "Hohe Qualität, 5-10 s",
   "High quality, 5-15s, 1080p": "Hohe Qualität, 5-15 s, 1080p",
   "High-speed Wan 3.0, 2–30s, 480p/720p/1080p, native audio, image/video/audio refs": "Wan 3.0 mit hoher Geschwindigkeit, 2–30 s, 480p/720p/1080p, natives Audio, Bild-/Video-/Audio-Referenzen",
+  "Alibaba HappyWan, 2–45s or Auto, 480p/720p/1080p, native audio, first/last frame or image/video/audio refs": "Alibaba HappyWan, 2–45 s oder Auto, 480p/720p/1080p, natives Audio, Start-/End-Frame oder Bild-/Video-/Audio-Referenzen",
+  "HappyWan's higher tier, 2–45s or Auto, 480p/720p/1080p, native audio, first/last frame or image/video/audio refs": "Höhere Stufe von HappyWan, 2–45 s oder Auto, 480p/720p/1080p, natives Audio, Start-/End-Frame oder Bild-/Video-/Audio-Referenzen",
   "ShengShu Vidu Q4, 3–16s, 540p–4K, native audio, start frame or 15 image + 3 MP3 audio refs": "ShengShu Vidu Q4, 3–16 s, 540p–4K, natives Audio, Startframe oder 15 Bild- + 3 MP3-Audio-Referenzen",
   "ShengShu Vidu Q4, 3–16s, 540p–4K, native audio (image required)": "ShengShu Vidu Q4, 3–16 s, 540p–4K, natives Audio (Bild erforderlich)",
   "Sand AI MAGI-2, 4–30s, 1080p, sound in one pass, first/last frame or image/video/audio refs": "Sand AI MAGI-2, 4–30 s, 1080p, Ton im selben Durchgang, Start-/End-Frame oder Bild-/Video-/Audio-Referenzen",

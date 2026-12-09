@@ -123,7 +123,7 @@ export type TitleChoiceChange =
 export type TitleChangeResult = { readonly ok: true; /** The texts as they now are. */ readonly records?: readonly TitleRecord[]; readonly forget?: string } | { readonly ok: false; readonly refused: string | undefined }
 
 /** One text changed or taken off: an edit like the rest, under one label. */
-export async function applyTitleChange(editor: EditorLink, request: { readonly label: string; readonly row: TitleRow; readonly change: TitleChoiceChange; readonly onRecorded: () => void }): Promise<TitleChangeResult> {
+export async function applyTitleChange(editor: EditorLink, request: { readonly label: string; readonly row: TitleRow; readonly change: TitleChoiceChange; readonly onRecorded: (batchId: string | undefined) => void }): Promise<TitleChangeResult> {
   const { row, change } = request
   const view = readTimelineView(await editor.getTimeline())
   const now = view ? titleRows(view, []).find((r) => r.key === row.key) : undefined
@@ -142,6 +142,6 @@ export async function applyTitleChange(editor: EditorLink, request: { readonly l
   const ops = change.kind === "remove" ? [{ op: "removeItems", ids: [row.key] }] : records.flatMap(set)
   const applied = await editor.applyOps(request.label, ops)
   if (!applied.ok) return { ok: false, refused: applied.error?.message }
-  if (applied.recorded !== false) request.onRecorded()
+  if (applied.recorded !== false) request.onRecorded(applied.batchId)
   return change.kind === "remove" ? { ok: true, forget: row.key } : { ok: true, records }
 }

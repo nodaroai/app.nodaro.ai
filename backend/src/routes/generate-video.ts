@@ -36,7 +36,7 @@ import { judgeVoicesUnderLock } from "../lib/voice-lock.js"
 import { voiceNotAvailableBody } from "../lib/voice-policy.js"
 import { sendInternalError } from "../lib/http-errors.js"
 import { applyPromptPolicies } from "../lib/prompt-policy.js"
-import { videoReferencesOverLimitProblem, type VideoReferenceCounts, VIDEO_GEN_PROVIDERS, SEEDANCE_2_REF_LIMITS, SEEDANCE_2_5_REF_LIMITS, SEEDANCE_REFERENCE_TASK_TYPES, PROMPT_HARD_CEILING, videoSourceTrimMaxSec, isSeedance2Provider, billsReferenceVideoSeconds, pricedOutputDurationSec, isMinimaxH3Provider, isVeoProvider, seedance2AudioLimitSec, findSeedance2AudioOverLimit, videoModelCanSpeakDialogue, getVideoAudioCapability, TTS_PROVIDERS, applyDefaultVideoSelection, VIDEO_REF_LIMITS_BY_PROVIDER, videoProviderRequiresImage, videoProviderFoldsLoneEndFrame, videoProviderTakesLoneEndFrame, videoProviderRefsReplaceStartFrame, videoStartFrameOnlyProblem, videoProviderRefModeFrameSeats, resolveVideoProviderForMode, VIDEO_DYNAMIC_RANGES, videoRunsHdr } from "@nodaro/shared/models"
+import { videoReferencesOverLimitProblem, type VideoReferenceCounts, VIDEO_GEN_PROVIDERS, SEEDANCE_2_REF_LIMITS, VIDEO_REF_WIRE_MAX, SEEDANCE_REFERENCE_TASK_TYPES, PROMPT_HARD_CEILING, videoSourceTrimMaxSec, isSeedance2Provider, billsReferenceVideoSeconds, pricedOutputDurationSec, isMinimaxH3Provider, isVeoProvider, seedance2AudioLimitSec, findSeedance2AudioOverLimit, videoModelCanSpeakDialogue, getVideoAudioCapability, TTS_PROVIDERS, applyDefaultVideoSelection, VIDEO_REF_LIMITS_BY_PROVIDER, videoProviderRequiresImage, videoProviderFoldsLoneEndFrame, videoProviderTakesLoneEndFrame, videoProviderRefsReplaceStartFrame, videoStartFrameOnlyProblem, videoProviderRefModeFrameSeats, resolveVideoProviderForMode, VIDEO_DYNAMIC_RANGES, videoRunsHdr } from "@nodaro/shared/models"
 import { VIDEO_DURATION_AUTO, isAutoVideoDuration, isSeedanceDraftCapable, hasFeature, ttsNamedVoices } from "@nodaro/shared/model-catalog"
 import { buildVideoCreditModelIdentifier } from "@nodaro/shared/credits"
 import { videoCharacterRefProblem, FRAME_FITS, FRAME_DELIVERIES } from "@nodaro/shared/video"
@@ -52,6 +52,7 @@ import { characterReferencesSchema } from "../lib/character-reference-schema.js"
 import { applyPromptPoliciesToCharacterReferences } from "../lib/character-reference-policy.js"
 import { subjectSchema } from "../lib/subject-schema.js"
 import { formatZodError } from "../lib/zod-error.js"
+import { refineVideoReferenceListsToModel } from "../lib/video-ref-wire-caps.js"
 import { backendHybridRoles } from "../lib/reference-format.js"
 import { generateVideoChildFields, seedance25OutputFormatFor } from "../lib/seedance25-output-format.js"
 import { CONTENT_RESTRICTED_MESSAGE, restrictedInputKey } from "../lib/content-restriction-gate.js"
@@ -132,12 +133,14 @@ const generateVideoPublicFields = z.object({
   videoSize: z.enum(["standard", "high"]).optional(),
   seed: z.number().int().min(-1).max(2147483647).optional(),
   cameraFixed: z.boolean().optional(),
-  // The wire ceiling is the WIDEST provider's caps (Seedance 2.5: 30/10/10,
-  // 2026-08-15) — per-provider enforcement lives in the input resolvers,
-  // which drop trailing entries to the actual provider's own limits.
-  referenceImageUrls: z.array(safeUrlSchema).max(SEEDANCE_2_5_REF_LIMITS.images).optional(),
-  referenceVideoUrls: z.array(safeUrlSchema).max(SEEDANCE_2_5_REF_LIMITS.videos).optional(),
-  referenceAudioUrls: z.array(safeUrlSchema).max(SEEDANCE_2_5_REF_LIMITS.audio).optional(),
+  // Outer bound only (VIDEO_REF_WIRE_MAX). The body's refine holds each list to
+  // the model it names: its own cap, never below the legacy floor of 30 / 10 /
+  // 10 (`refineVideoReferenceListsToModel`, decided 2026-12-09). Below that the
+  // input resolvers keep the model's first ones (or the model refuses, where it
+  // declares `requestRefusesOverLimit`).
+  referenceImageUrls: z.array(safeUrlSchema).max(VIDEO_REF_WIRE_MAX.images).optional(),
+  referenceVideoUrls: z.array(safeUrlSchema).max(VIDEO_REF_WIRE_MAX.videos).optional(),
+  referenceAudioUrls: z.array(safeUrlSchema).max(VIDEO_REF_WIRE_MAX.audio).optional(),
   // Identity inputs for models with a dedicated character channel (Gemini Omni:
   // a portrait + description per person, up to 3). Distinct from
   // `referenceImageUrls`, which a multimodal model treats as loose context —
@@ -174,8 +177,8 @@ const generateVideoPublicFields = z.object({
   // Rendered as `@video_N: <caption>.` / `@audio_N: <caption>.` and bounded by
   // the shipped rail counts, so a caption for a url the provider dropped never
   // binds a slot the payload does not carry. Absent → unchanged.
-  referenceVideoCaptions: z.array(referenceCaptionSchema).max(SEEDANCE_2_5_REF_LIMITS.videos).optional(),
-  referenceAudioCaptions: z.array(referenceCaptionSchema).max(SEEDANCE_2_5_REF_LIMITS.audio).optional(),
+  referenceVideoCaptions: z.array(referenceCaptionSchema).max(VIDEO_REF_WIRE_MAX.videos).optional(),
+  referenceAudioCaptions: z.array(referenceCaptionSchema).max(VIDEO_REF_WIRE_MAX.audio).optional(),
   // User-defined reorder of the injected reference list (stable tile ids),
   // honored by `resolveVideoReferenceCore`'s `applyReferenceOrderToVideo` pass.
   referenceOrder: z.array(z.string()).max(14).optional(),
@@ -261,11 +264,11 @@ function refineTrimWindow(b: { provider?: string; videoTrimStart?: number; video
 }
 
 /** The documented body (OpenAPI): the public fields only. */
-const generateVideoPublicBody = generateVideoPublicFields.superRefine(refineTrimWindow)
+const generateVideoPublicBody = generateVideoPublicFields.superRefine(refineTrimWindow).superRefine(refineVideoReferenceListsToModel)
 
 /** The body the route parses: the public fields plus a server-side child job's
  *  own (`generateVideoChildFields` — never documented). */
-export const generateVideoBody = generateVideoPublicFields.extend(generateVideoChildFields).superRefine(refineTrimWindow)
+export const generateVideoBody = generateVideoPublicFields.extend(generateVideoChildFields).superRefine(refineTrimWindow).superRefine(refineVideoReferenceListsToModel)
 
 const IDENTITY_PRESERVE_SUFFIX =
   "The subject must remain exactly the same person — preserve facial identity, eye color, hair color, skin tone, and unique features."

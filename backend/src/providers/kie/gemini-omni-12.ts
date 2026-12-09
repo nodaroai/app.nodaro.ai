@@ -20,6 +20,7 @@ import { buildGeminiOmni12RequestWith, type GeminiOmni12Request, type GeminiOmni
 
 export {
   GEMINI_OMNI_12_DEFAULT_DURATION_SEC,
+  GEMINI_OMNI_12_MAX_IMAGES,
   geminiOmni12AsksAuto,
   geminiOmni12DurationSec,
   geminiOmni12FixedAspect,
