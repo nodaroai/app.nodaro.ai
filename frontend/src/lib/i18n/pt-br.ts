@@ -3345,7 +3345,7 @@ export const ptBR: ChromeDict = {
   "oauth.scope.pipelinesExecute": "Executar pipelines em seu nome (isso pode gastar seus créditos)",
   "oauth.scope.pipelinesApprove": "Aprovar etapas de pipelines em seu nome",
   "oauth.scope.presetsRead": "Ler suas predefinições salvas",
-  "oauth.scope.editorRead": "Ler seus projetos do editor de vídeo e a linha do tempo",
+  "oauth.scope.editorRead": "Ler seus projetos do editor de vídeo e a linha do tempo, aparecer no seu editor e apontar para o que ele lê",
   "oauth.scope.editorWrite": "Editar seus projetos do editor de vídeo e iniciar edições pagas que você confirmar",
   "pricing.monthly": "Mensal",
   "pricing.annual": "Anual",

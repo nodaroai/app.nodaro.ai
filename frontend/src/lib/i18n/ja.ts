@@ -3449,7 +3449,7 @@ export const ja: ChromeDict = {
   "oauth.scope.pipelinesExecute": "ユーザーに代わってパイプラインを実行する（クレジットが消費される場合があります）",
   "oauth.scope.pipelinesApprove": "ユーザーに代わってパイプラインのステージを承認する",
   "oauth.scope.presetsRead": "保存済みのプリセットを読み取る",
-  "oauth.scope.editorRead": "動画エディターのプロジェクトとタイムラインを読み取る",
+  "oauth.scope.editorRead": "動画エディターのプロジェクトとタイムラインを読み取り、エディターに自身を表示して、読み取った箇所を指し示す",
   "oauth.scope.editorWrite": "動画エディターのプロジェクトを編集し、確認した有料の編集を開始する",
   "pricing.monthly": "月払い",
   "pricing.annual": "年払い",

@@ -3428,7 +3428,7 @@ export const he: ChromeDict = {
   "oauth.scope.pipelinesExecute": "הרצת פייפליינים בשמכם (עלול לצרוך קרדיטים)",
   "oauth.scope.pipelinesApprove": "אישור שלבי פייפליין בשמכם",
   "oauth.scope.presetsRead": "קריאת הפריסטים השמורים שלכם",
-  "oauth.scope.editorRead": "קריאת הפרויקטים וציר הזמן בעורך הווידאו שלכם",
+  "oauth.scope.editorRead": "קריאת הפרויקטים וציר הזמן בעורך הווידאו שלכם, הופעה בעורך והצבעה על מה שהוא קורא",
   "oauth.scope.editorWrite": "עריכת הפרויקטים בעורך הווידאו שלכם והפעלת עריכות בתשלום שתאשרו",
 
   // ── Pricing ──

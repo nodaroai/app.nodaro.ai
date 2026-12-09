@@ -3345,7 +3345,7 @@ export const ko: ChromeDict = {
   "oauth.scope.pipelinesExecute": "사용자를 대신해 파이프라인 실행(크레딧이 사용될 수 있음)",
   "oauth.scope.pipelinesApprove": "사용자를 대신해 파이프라인 단계 승인",
   "oauth.scope.presetsRead": "저장된 프리셋 읽기",
-  "oauth.scope.editorRead": "내 동영상 편집기 프로젝트와 타임라인 읽기",
+  "oauth.scope.editorRead": "내 동영상 편집기 프로젝트와 타임라인 읽기, 편집기에 자신을 표시하고 읽은 부분 가리키기",
   "oauth.scope.editorWrite": "내 동영상 편집기 프로젝트 편집 및 확인한 유료 편집 시작",
   "pricing.monthly": "월간",
   "pricing.annual": "연간",

@@ -3450,7 +3450,7 @@ export const en = {
   "oauth.scope.pipelinesExecute": "Run pipelines on your behalf (this can spend your credits)",
   "oauth.scope.pipelinesApprove": "Approve pipeline stages on your behalf",
   "oauth.scope.presetsRead": "Read your saved presets",
-  "oauth.scope.editorRead": "Read your video editor projects and timeline",
+  "oauth.scope.editorRead": "Read your video editor projects and timeline, show itself in your editor and point at what it reads",
   "oauth.scope.editorWrite": "Edit your video editor projects and start paid edits you confirm",
 
   // ── Pricing ──

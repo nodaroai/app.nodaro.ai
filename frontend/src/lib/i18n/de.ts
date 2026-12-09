@@ -3345,7 +3345,7 @@ export const de: ChromeDict = {
   "oauth.scope.pipelinesExecute": "Pipelines in deinem Namen ausführen (dabei können deine Credits verbraucht werden)",
   "oauth.scope.pipelinesApprove": "Pipeline-Schritte in deinem Namen freigeben",
   "oauth.scope.presetsRead": "Deine gespeicherten Voreinstellungen lesen",
-  "oauth.scope.editorRead": "Deine Videoeditor-Projekte und ihre Zeitleiste lesen",
+  "oauth.scope.editorRead": "Deine Videoeditor-Projekte und ihre Zeitleiste lesen, in deinem Editor erscheinen und auf das zeigen, was es liest",
   "oauth.scope.editorWrite": "Deine Videoeditor-Projekte bearbeiten und kostenpflichtige Bearbeitungen starten, die du bestätigst",
   "pricing.monthly": "Monatlich",
   "pricing.annual": "Jährlich",
