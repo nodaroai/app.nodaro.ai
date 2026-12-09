@@ -39,7 +39,7 @@ export const TIMED_OUT_FINISHING_MESSAGE = "Stopped waiting. This step had alrea
 
 /**
  * The models whose video lanes run through a route that follows a started run
- * to its end — the Seedance 2.x family and MAGI-2 today (the shared routable
+ * to its end — the Seedance 2.x family, MAGI-2 and HappyWan today (the shared routable
  * list says it per model, `stopFinishesStartedRun`). Every job follows the
  * stop rule itself ({@link finishesWhenStopped}); this marks the lanes a
  * RESUMED run leaves to finish when it finds them started, instead of

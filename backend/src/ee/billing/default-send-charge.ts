@@ -1,12 +1,12 @@
 // @registry-enumerates prices the one credit id it builds from a send via getModelCreditCostFromDB — a credit id, not a node type, so not a @registry-lookup
-import { videoGenerationCreditId } from "@nodaro/shared/credits"
-import { isMinimaxH3Provider, isWan3Provider } from "@nodaro/shared/models"
+import { referenceVideoInputPartCreditId, videoGenerationCreditId } from "@nodaro/shared/credits"
+import { billsReferenceVideoInputPart, isMinimaxH3Provider, isWan3Provider } from "@nodaro/shared/models"
 import { getModelCreditBaseCost, getModelCreditCostFromDB } from "./credits.js"
 import { minimaxH3BaseCreditsFromDurations } from "./minimax-h3-credits.js"
 import { applyServiceMarkup } from "./service-margin.js"
 import { getAppSettings } from "../../lib/app-settings.js"
-import { refVideoLadderBilledSec } from "../../lib/ref-video-ladder-seconds.js"
-import { minimaxH3ExtraImages, sendOutputSec, wan3ReferenceSec, type DefaultSendFacts } from "../../providers/kie/default-send-cost.js"
+import { refVideoInputPartBilledSec, refVideoLadderBilledSec } from "../../lib/ref-video-ladder-seconds.js"
+import { heldReferenceSec, minimaxH3ExtraImages, sendOutputSec, wan3ReferenceSec, type DefaultSendFacts } from "../../providers/kie/default-send-cost.js"
 
 /**
  * What a customer is charged for ONE default send of a routable video model,
@@ -26,9 +26,10 @@ import { minimaxH3ExtraImages, sendOutputSec, wan3ReferenceSec, type DefaultSend
  *
  * Null when the id cannot be built with confidence from the body: a run with a
  * reference video on a model whose reference runs price on rows of their own
- * (every routable model but Wan 3.0 and MiniMax H3, whose rows have no
- * reference dimension: a MiniMax H3 send with references is charged as its
- * run is held, by `minimaxH3ReferenceBase`),
+ * (every routable model but Wan 3.0, MiniMax H3 and HappyWan, whose rows have
+ * no reference dimension: a MiniMax H3 send with references is charged as its
+ * run is held, by `minimaxH3ReferenceBase`, a HappyWan one with its input
+ * part's row beside its own, by `referenceInputPartRowId`),
  * or one whose length is not known. The default send's cost check
  * (lib/default-run-gate.ts) is then not made for it.
  */
@@ -45,6 +46,14 @@ export async function defaultSendChargedCredits(
   // plus each image past the free ones, marked up once at the send's own price id.
   const h3Base = minimaxH3ReferenceBase(provider, body, facts)
   if (h3Base !== undefined) return { priceId, chargedCredits: applyServiceMarkup(h3Base, await getAppSettings(), priceId) }
+  // A HappyWan send with reference clips is charged as its run is held: its
+  // own row plus the input part's row of the clips' seconds (a clip not
+  // measured at the most it can be), marked up once at the send's own price id.
+  const partRowId = referenceInputPartRowId(provider, body, facts)
+  if (partRowId !== undefined) {
+    const [output, input] = await Promise.all([getModelCreditBaseCost(priceId), getModelCreditBaseCost(partRowId)])
+    return { priceId, chargedCredits: applyServiceMarkup(output.creditCost + input.creditCost, await getAppSettings(), priceId) }
+  }
   const rowId = defaultSendChargeRowId(provider, body, facts)
   if (rowId === null) return null
   if (rowId === priceId) {
@@ -91,6 +100,20 @@ function wan3ReferenceRowId(provider: string, body: Readonly<Record<string, unkn
 }
 
 /**
+ * The input part's row a HappyWan send with reference clips is charged at
+ * beside its own price id (the run's own rule, `refVideoInputPartBilledSec`:
+ * the clips' seconds by `heldReferenceSec` — measured, else the most the model
+ * takes — rounded up, at most 45); undefined for every other send. Pure.
+ */
+export function referenceInputPartRowId(provider: string, body: Readonly<Record<string, unknown>>, facts: DefaultSendFacts = {}): string | undefined {
+  if (!billsReferenceVideoInputPart(provider)) return undefined
+  const refSec = heldReferenceSec(provider, body, facts)
+  if (refSec === 0) return undefined
+  const resolution = typeof body.resolution === "string" && body.resolution !== "" ? body.resolution : undefined
+  return referenceVideoInputPartCreditId(provider, refVideoInputPartBilledSec(provider, refSec), resolution)
+}
+
+/**
  * The BASE credits a MiniMax H3 send with references is held at (the run's own
  * rule, `minimaxH3BaseCreditsFromDurations`: each clip at its measured length,
  * one not measured at the most it can be, and each image past the free ones);
@@ -117,8 +140,8 @@ export function minimaxH3ReferenceBase(provider: string, body: Readonly<Record<s
 /** The price id of a default send, built from its body (see {@link defaultSendChargedCredits}); null when it cannot be. Pure. */
 export function defaultSendPriceId(provider: string, body: Readonly<Record<string, unknown>>): string | null {
   const hasVideoRef = Array.isArray(body.reference_video_urls) && body.reference_video_urls.length > 0
-  // Wan 3.0 and MiniMax H3 price a reference run on the send's own id (their charge adds the clips' seconds).
-  if (hasVideoRef && !isWan3Provider(provider) && !isMinimaxH3Provider(provider)) return null
+  // Wan 3.0, MiniMax H3 and HappyWan price a reference run on the send's own id (their charge adds the clips' seconds).
+  if (hasVideoRef && !isWan3Provider(provider) && !isMinimaxH3Provider(provider) && !billsReferenceVideoInputPart(provider)) return null
   const duration = sendOutputSec(provider, body)
   if (duration === undefined) return null
   const resolution = typeof body.resolution === "string" && body.resolution !== "" ? body.resolution : undefined

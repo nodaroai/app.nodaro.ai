@@ -1,7 +1,7 @@
 ---
 node_type: image-to-video
-generated_at: 2026-12-04T13:20:57.492Z
-generated_from: 304f081a65
+generated_at: 2026-12-09T14:11:24.623Z
+generated_from: d7a5cf5b7b
 ---
 
 # image-to-video
@@ -464,6 +464,36 @@ subject → action → scene/environment → lighting → camera movement → st
 
 Source: KIE Wan 3.0 market contract (docs.kie.ai/market/wan/3-0-video,
 docs.kie.ai/market/wan/3-0-video-prime). Captured 2026-09-01.
+
+### HappyWan (happywan, happywan-prime)
+
+Prompt structure (no public HappyWan prompt guide exists — the KIE API contract is the
+doctrine source, like Wan 3.0; platform-standard structure applies):
+subject → action → scene/environment → lighting → camera movement → style → constraints.
+
+**Modes (mutually exclusive at the provider)**
+- Frame mode: a first frame, a last frame, or both, and NO references. A last frame alone is the clip's closing frame. Describe MOTION and camera, not the still.
+- Reference mode: image / video / audio reference arrays. The provider cannot take these together with a frame, so when both are wired the platform folds the frame into the reference images (after the caller's own, ordinals unchanged) and binds it in the prompt as the opening/closing frame. Write for reference mode whenever a reference is attached.
+- Text-only runs are supported. The prompt is optional when an image, video or audio input is wired.
+
+**Reference binding**
+- Assets bind by ORDINAL TOKEN in array order: Image1, Image2, …, Video1, …, Audio1, …, with no space.
+- Write the binding into the prompt explicitly ("the woman in Image1 walks into the cafe in Image2"); an unnamed reference may simply be ignored.
+- Caps: up to 50 images, 10 videos, 10 audio clips. Each video and each audio clip must be 2-45s, with ≤45s combined per array. Videos are MP4 or MOV; audio MP3 or WAV.
+
+**Duration, resolution, aspect**
+- 2-45 seconds (default 5), or Auto, where the model picks the length from the prompt and inputs. With reference videos there is an extra ceiling: input video duration + output duration ≤ 90 seconds.
+- 480p / 720p / 1080p. Aspect "adaptive" (the default — the ratio follows the input media and prompt) or 21:9 / 16:9 / 4:3 / 1:1 / 3:4 / 9:16.
+- Prompts up to 20,000 characters.
+
+**Audio**
+- The "audio" boolean defaults ON and produces a sound track with the clip. Describe the soundscape you want plainly ("rain on glass, distant traffic"), state the exclusion, or turn the toggle off. The contract documents no lip-synced dialogue guarantee — plan spoken lines as a separate TTS + lip-sync pass.
+
+**Tiers**
+- happywan and happywan-prime take identical inputs and limits; Prime is the higher tier at a higher per-second rate.
+
+Source: KIE HappyWan market contract (docs.kie.ai/market/happywan/video,
+docs.kie.ai/market/happywan/video-prime). Captured 2026-12-09.
 
 ### Vidu Q4 (vidu-q4)
 

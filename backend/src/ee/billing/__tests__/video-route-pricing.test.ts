@@ -96,7 +96,10 @@ describe("routed price ids", () => {
    * add-on priced beside the clip's own row (Kling 4.0's HDR). Never a routed
    * run's, and listed here so a new head of another shape still fails below.
    */
-  const ADD_ON_HEADS: Readonly<Record<string, string>> = { "kling-4-hdr": "the HDR add-on, beside the clip's own row" }
+  const ADD_ON_HEADS: Readonly<Record<string, string>> = {
+    "kling-4-hdr": "the HDR add-on, beside the clip's own row",
+    "happywan-prime-ref-video": "HappyWan Prime's reference-clip seconds, priced beside the clip's own row",
+  }
   /**
    * A static id that belongs to routable model `m`: its head is `m`, one of
    * `m`'s routed heads, or `m` followed by `-` (an extend or finalize of it) —
@@ -150,9 +153,9 @@ describe("routed price ids", () => {
     expect(isRoutablePriceId("generate-video-pro")).toBe(false)
   })
 
-  it("every Seedance 2.x model, MAGI-2, Wan 3.0 and Prime, Kling 4.0 and Flash, Gemini Omni Flash 1.2 and Grok Imagine Video 1.5 may be routed (the one shared list)", () => {
+  it("every Seedance 2.x model, MAGI-2, Wan 3.0 and Prime, HappyWan and Prime, Kling 4.0 and Flash, Gemini Omni Flash 1.2 and Grok Imagine Video 1.5 may be routed (the one shared list)", () => {
     for (const m of SEEDANCE_2_PROVIDERS) expect(ROUTABLE_VIDEO_MODELS, m).toContain(m)
-    for (const m of ["magi-2", "wan-3", "wan-3-prime", "kling-4", "kling-4-flash", "gemini-omni-flash-1-2", "grok-imagine-video-1.5"]) {
+    for (const m of ["magi-2", "wan-3", "wan-3-prime", "happywan", "happywan-prime", "kling-4", "kling-4-flash", "gemini-omni-flash-1-2", "grok-imagine-video-1.5"]) {
       expect(ROUTABLE_VIDEO_MODELS, m).toContain(m)
       expect(isRoutableVideoModel(m), m).toBe(true)
     }

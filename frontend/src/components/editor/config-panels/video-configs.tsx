@@ -61,7 +61,7 @@ import { motionTransferShownSize, motionTransferSizes, motionTransferSnap } from
 import { TOPAZ_VIDEO_RESOLUTION_LABELS, VIDEO_UPSCALE_RESOLUTION_LABELS } from "@/lib/topaz-video-labels"
 import { nodeStartFrameOnlyProblem, startFrameOnlyText } from "@/lib/video-start-frame-only"
 import { nodaroTransparentRunsHere, nodaroVideoUpscaleShownMode, topazVideoQuotedTarget } from "@/lib/video-utility-estimate"
-import { isSeedance2Provider, isSeedanceVideoEditProvider, isMinimaxH3Provider, isGeminiOmniProvider, isWan3Provider, isViduQ4Provider, isMagi2Provider, isKling4Provider, isKling4FlashProvider, kling4KeyframeFrameCap, isGrokVideo15Provider, isPixverseV6MaxProvider, isLtx25Provider, videoTakesHdr, videoKeyframesMiddleCap, VIDEO_REF_LIMITS_BY_PROVIDER, defaultVideoAspectRatio, maxSegmentSecFor, supportsExtendRender, SEEDANCE_2_REF_LIMITS, VIDEO_PROMPT_MAX, getMaxVideoPromptChars, getMaxNegativePromptChars, type GvpAnchorChoice } from "@nodaro/shared/models"
+import { isSeedance2Provider, isSeedanceVideoEditProvider, isMinimaxH3Provider, isGeminiOmniProvider, isHappyWanProvider, speaksWan3Request, isViduQ4Provider, isMagi2Provider, isKling4Provider, isKling4FlashProvider, kling4KeyframeFrameCap, isGrokVideo15Provider, isPixverseV6MaxProvider, isLtx25Provider, videoTakesHdr, videoKeyframesMiddleCap, VIDEO_REF_LIMITS_BY_PROVIDER, defaultVideoAspectRatio, maxSegmentSecFor, supportsExtendRender, SEEDANCE_2_REF_LIMITS, VIDEO_PROMPT_MAX, getMaxVideoPromptChars, getMaxNegativePromptChars, type GvpAnchorChoice } from "@nodaro/shared/models"
 import { gvpAnchorChoicesFor } from "@nodaro/render-rules"
 import { videoToVideoProviderOf, videoSourceTrimMaxSec, extendHasSoundSwitch, isCatalogExtendProvider, isGrokExtendProvider, isPixverseExtendProvider, pricedOutputDurationSec, snapToNearestDuration, GROK_EXTEND_PROVIDER, type CatalogExtendProvider } from "@nodaro/shared/models"
 import { VIDEO_AUDIT_BUCKET_CREDITS, catalogExtendCreditId, geminiOmniExtendQuoteCreditId, grokExtendCreditId, grokExtendSeconds, grokExtendWiredSourceResolution, ltxExtendDurationSec, pixverseExtendQuality, drivingAudioMaxSec, drivingAudioMinSec, drivingAudioOf, isDrivingAudioRun } from "@nodaro/shared/credits"
@@ -683,7 +683,7 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
           frame into the reference pool exactly like Seedance 2 / MiniMax H3
           and needs the same preview; `limits` keeps the drop count on the
           provider's own image cap (wan-3 = 10, not Seedance's 9). */}
-      {(isSeedance2Provider(currentI2VProvider) || isMinimaxH3Provider(currentI2VProvider) || isWan3Provider(currentI2VProvider) || isViduQ4Provider(currentI2VProvider) || isMagi2Provider(currentI2VProvider)) && (() => {
+      {(isSeedance2Provider(currentI2VProvider) || isMinimaxH3Provider(currentI2VProvider) || speaksWan3Request(currentI2VProvider) || isViduQ4Provider(currentI2VProvider) || isMagi2Provider(currentI2VProvider)) && (() => {
         const modeLimits = { ...SEEDANCE_2_REF_LIMITS, ...(VIDEO_REF_LIMITS_BY_PROVIDER[currentI2VProvider] ?? {}) }
         const s2 = resolveSeedance2Inputs({
           firstFrameUrl: connectedImages.some((img) => img.targetHandle !== "endFrame") ? "first" : undefined,
@@ -1273,14 +1273,14 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
         </>
       )}
 
-      {/* Wan 3.0 — the same three levers the unified Generate Video panel
+      {/* Wan 3.0 (and HappyWan, which speaks its request) — the same three levers the unified Generate Video panel
           exposes. `wan-3` / `wan-3-prime` are offered in VIDEO_I2V_MODELS, so
           this node must be able to configure them; without the block the
           model rendered at defaults with no visible control. The displayed
           resolution default is `uiResolutionFill` (720p), never opts[0] —
           the catalog list is ascending and 480p is neither what the credit
           identifier bills nor what `runWan3` renders. */}
-      {isWan3Provider(currentI2VProvider) && (
+      {speaksWan3Request(currentI2VProvider) && (
         <>
           {(() => {
             const opts = getVideoResolutionOptions(currentI2VProvider)
@@ -1319,7 +1319,7 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
             />
             <label htmlFor="i2v-wan3Audio" className="text-xs">{t("vidcfg.generateAudioDefaultOn")}</label>
           </div>
-          <p className="text-[11px] text-muted-foreground px-1">{t("vidcfg.wan3Note")}</p>
+          <p className="text-[11px] text-muted-foreground px-1">{t(isHappyWanProvider(currentI2VProvider) ? "vidcfg.happywanNote" : "vidcfg.wan3Note")}</p>
         </>
       )}
 
@@ -2985,12 +2985,12 @@ function TextToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
         </>
       )}
 
-      {/* Wan 3.0 — same three levers as the unified Generate Video panel.
+      {/* Wan 3.0 (and HappyWan, which speaks its request) — same three levers as the unified Generate Video panel.
           `wan-3` / `wan-3-prime` are offered in VIDEO_T2V_MODELS, so this node
           must be able to configure them. Displayed resolution default is
           `uiResolutionFill` (720p), never opts[0]: the catalog list is
           ascending and 480p is neither the billed nor the rendered tier. */}
-      {isWan3Provider(currentProvider) && (
+      {speaksWan3Request(currentProvider) && (
         <>
           {(() => {
             const opts = getVideoResolutionOptions(currentProvider)
@@ -3029,7 +3029,7 @@ function TextToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
             />
             <label htmlFor="t2v-wan3Audio" className="text-xs">{t("vidcfg.generateAudioDefaultOn")}</label>
           </div>
-          <p className="text-[11px] text-muted-foreground px-1">{t("vidcfg.wan3Note")}</p>
+          <p className="text-[11px] text-muted-foreground px-1">{t(isHappyWanProvider(currentProvider) ? "vidcfg.happywanNote" : "vidcfg.wan3Note")}</p>
         </>
       )}
 
@@ -3295,7 +3295,9 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
   // reference-input caps — the SAME map `handle-limits.ts` reads, so the panel
   // denominators and the handle popover can no longer disagree.
   const isGeminiOmni = isGeminiOmniProvider(currentProvider)
-  const isWan3 = isWan3Provider(currentProvider)
+  // Wan 3.0 and HappyWan share one request (`speaksWan3Request`) and these levers.
+  const isWan3 = speaksWan3Request(currentProvider)
+  const isHappyWan = isHappyWanProvider(currentProvider)
   const isViduQ4 = isViduQ4Provider(currentProvider)
   const isMagi2 = isMagi2Provider(currentProvider)
   const isKling4 = isKling4Provider(currentProvider)
@@ -3684,7 +3686,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
             ))}
           </div>
           {isWan3 && (
-            <p className="text-[11px] leading-snug text-muted-foreground px-1">{t("vidcfg.wan3VideoRefLimits")}</p>
+            <p className="text-[11px] leading-snug text-muted-foreground px-1">{t(isHappyWan ? "vidcfg.happywanVideoRefLimits" : "vidcfg.wan3VideoRefLimits")}</p>
           )}
         </div>
       )}
@@ -3701,7 +3703,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
             ))}
           </div>
           {isWan3 && (
-            <p className="text-[11px] leading-snug text-muted-foreground px-1">{t("vidcfg.wan3AudioRefLimits")}</p>
+            <p className="text-[11px] leading-snug text-muted-foreground px-1">{t(isHappyWan ? "vidcfg.happywanAudioRefLimits" : "vidcfg.wan3AudioRefLimits")}</p>
           )}
           {isViduQ4 && (
             <p className="text-[11px] leading-snug text-muted-foreground px-1">{t("vidcfg.viduQ4AudioRefLimits")}</p>
@@ -4302,7 +4304,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
             />
             <label htmlFor="gv-wan3Audio" className="text-xs">{t("vidcfg.generateAudioDefaultOn")}</label>
           </div>
-          <p className="text-[11px] text-muted-foreground px-1">{t("vidcfg.wan3Note")}</p>
+          <p className="text-[11px] text-muted-foreground px-1">{t(isHappyWan ? "vidcfg.happywanNote" : "vidcfg.wan3Note")}</p>
         </>
       )}
 

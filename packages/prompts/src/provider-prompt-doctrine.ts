@@ -422,6 +422,51 @@ Source: KIE Wan 3.0 market contract (docs.kie.ai/market/wan/3-0-video,
 docs.kie.ai/market/wan/3-0-video-prime). Captured 2026-09-01.`,
 }
 
+// HappyWan is a DIFFERENT model from Wan 3.0 (its own KIE market entry), so it
+// has its own doctrine, though its request speaks Wan 3.0's words (the same
+// Image1 / Video1 / Audio1 tokens, adaptive aspect, boolean audio). There is no
+// published HappyWan prompt guide: the body below is KIE contract facts only,
+// like Wan 3.0's.
+const HAPPYWAN_DOCTRINE: ProviderPromptDoctrine = {
+  providers: ["happywan", "happywan-prime"],
+  heading: "HappyWan (happywan, happywan-prime)",
+  tips: [
+    "Three modes: text only; first frame, last frame or both; or references (images, videos, audio). Frames and references never mix: with a reference wired, the frame joins the references, named in the prompt.",
+    "References bind by ordinal token in array order: Image1, Image2, Video1, Audio1 — no space. Name every wired asset or it may be ignored.",
+    "Reference caps: 50 images / 10 videos / 10 audio clips; each video and each audio clip 2-45s, with ≤45s combined per array. With reference videos, input seconds + output duration ≤ 90.",
+    "2-45 seconds (default 5), or Auto: the model picks the length. 480p/720p/1080p; aspect adaptive (default, follows the input media and prompt) or 21:9 / 16:9 / 4:3 / 1:1 / 3:4 / 9:16. Prompt cap 20,000 chars.",
+    "`audio` is a boolean, ON by default: the clip comes back with a sound track. Cue the sound you want in the prompt, or state the exclusion (\"no music\").",
+    "A reference run here generates FROM the references: editing or extending a reference video is not offered.",
+  ],
+  doctrine: `Prompt structure (no public HappyWan prompt guide exists — the KIE API contract is the
+doctrine source, like Wan 3.0; platform-standard structure applies):
+subject → action → scene/environment → lighting → camera movement → style → constraints.
+
+**Modes (mutually exclusive at the provider)**
+- Frame mode: a first frame, a last frame, or both, and NO references. A last frame alone is the clip's closing frame. Describe MOTION and camera, not the still.
+- Reference mode: image / video / audio reference arrays. The provider cannot take these together with a frame, so when both are wired the platform folds the frame into the reference images (after the caller's own, ordinals unchanged) and binds it in the prompt as the opening/closing frame. Write for reference mode whenever a reference is attached.
+- Text-only runs are supported. The prompt is optional when an image, video or audio input is wired.
+
+**Reference binding**
+- Assets bind by ORDINAL TOKEN in array order: Image1, Image2, …, Video1, …, Audio1, …, with no space.
+- Write the binding into the prompt explicitly ("the woman in Image1 walks into the cafe in Image2"); an unnamed reference may simply be ignored.
+- Caps: up to 50 images, 10 videos, 10 audio clips. Each video and each audio clip must be 2-45s, with ≤45s combined per array. Videos are MP4 or MOV; audio MP3 or WAV.
+
+**Duration, resolution, aspect**
+- 2-45 seconds (default 5), or Auto, where the model picks the length from the prompt and inputs. With reference videos there is an extra ceiling: input video duration + output duration ≤ 90 seconds.
+- 480p / 720p / 1080p. Aspect "adaptive" (the default — the ratio follows the input media and prompt) or 21:9 / 16:9 / 4:3 / 1:1 / 3:4 / 9:16.
+- Prompts up to 20,000 characters.
+
+**Audio**
+- The "audio" boolean defaults ON and produces a sound track with the clip. Describe the soundscape you want plainly ("rain on glass, distant traffic"), state the exclusion, or turn the toggle off. The contract documents no lip-synced dialogue guarantee — plan spoken lines as a separate TTS + lip-sync pass.
+
+**Tiers**
+- happywan and happywan-prime take identical inputs and limits; Prime is the higher tier at a higher per-second rate.
+
+Source: KIE HappyWan market contract (docs.kie.ai/market/happywan/video,
+docs.kie.ai/market/happywan/video-prime). Captured 2026-12-09.`,
+}
+
 // Vidu Q4 — no public Q4 prompt guide is captured, so like Wan 3.0 / MiniMax H3
 // the body is KIE contract facts plus the platform-standard structure. The
 // contract names references "reference image 2" / "reference audio 1"; the
@@ -679,6 +724,7 @@ export const PROVIDER_PROMPT_DOCTRINES: readonly ProviderPromptDoctrine[] = [
   GROK_IMAGINE_DOCTRINE,
   WAN_DOCTRINE,
   WAN_3_DOCTRINE,
+  HAPPYWAN_DOCTRINE,
   VIDU_Q4_DOCTRINE,
   KLING_4_DOCTRINE,
   KLING_4_FLASH_DOCTRINE,

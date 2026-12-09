@@ -185,7 +185,7 @@ Whether a stopped run whose video already started is finished and charged
 (`stopFinishesStartedRun`): a model added to the list later keeps its stop as
 it was until that is decided for it.
 
-Models sent by a bespoke runner (Wan 3.0, Kling 4.0, Gemini Omni Flash 1.2,
+Models sent by a bespoke runner (Wan 3.0, HappyWan, Kling 4.0, Gemini Omni Flash 1.2,
 Grok Imagine Video 1.5) hand the route their runner's own prepared body in the
 route request's words (`providers/kie/routed-bodies.ts`): a key with a plain
 equivalent there is renamed, and every other key is carried over, so the

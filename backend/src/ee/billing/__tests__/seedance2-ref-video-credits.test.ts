@@ -17,7 +17,7 @@ const probe = vi.hoisted(() => ({
 vi.mock("../../../providers/video/ffmpeg-utils.js", () => ({ probeMediaDuration: probe.probeMediaDuration }))
 
 import { MODEL_CATALOG, VIDEO_DURATION_AUTO } from "@nodaro/shared/model-catalog"
-import { VIDEO_REF_RATE_PROVIDERS, billsReferenceVideoSeconds, pricedOutputDurationSec, supportsAutoVideoDuration } from "@nodaro/shared/models"
+import { billsReferenceVideoSeconds, pricedOutputDurationSec, refVideoRunRendersRequestedLength, supportsAutoVideoDuration } from "@nodaro/shared/models"
 import {
   SETTLE_REMEASURE_CLIP_TIMEOUT_MS,
   SETTLE_REMEASURE_TOTAL_MS,
@@ -213,9 +213,14 @@ describe("the Auto-duration edit hold", () => {
 
   it("every model whose output follows its reference clip and that takes Auto holds the (longest) clip + margin", () => {
     const models = Object.keys(MODEL_CATALOG).filter(
-      (id) => billsReferenceVideoSeconds(id) && supportsAutoVideoDuration(id) && !VIDEO_REF_RATE_PROVIDERS.has(id),
+      (id) => billsReferenceVideoSeconds(id) && supportsAutoVideoDuration(id) && !refVideoRunRendersRequestedLength(id),
     )
     expect(models).toEqual(expect.arrayContaining(["seedance-2", "seedance-2-fast", "seedance-2-mini", "seedance-2-5"]))
+    // HappyWan takes Auto but renders a length of its own pick, never a clip's (decided 2026-12-09): held at its longest.
+    expect(models).not.toContain("happywan")
+    for (const provider of ["happywan", "happywan-prime"]) {
+      expect(seedance2RefVideoHeldOutputSec({ provider, outputDurationSec: pricedOutputDurationSec(provider, AUTO), requestedDuration: AUTO, referenceTaskType: undefined, durationsSec: [4.1] }), provider).toBe(45)
+    }
     for (const provider of models) {
       const outputDurationSec = pricedOutputDurationSec(provider, AUTO)
       expect(seedance2RefVideoHeldOutputSec({ provider, outputDurationSec, requestedDuration: AUTO, referenceTaskType: undefined, durationsSec: [4.1] }), provider).toBe(6)

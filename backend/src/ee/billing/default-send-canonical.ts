@@ -23,6 +23,11 @@ export const CANONICAL_DEFAULT_SENDS: readonly CanonicalSend[] = Object.freeze([
     ...range(2, 30).flatMap((duration) => ["480P", "720P", "1080P"].map((resolution) => ({ provider, body: { prompt: "p", duration, resolution } }))),
     ...["480P", "720P", "1080P"].map((resolution) => ({ provider, body: { prompt: "p", duration: -1, resolution } })),
   ]),
+  // HappyWan and Prime: 2-45 s at the three sizes, and an Auto length (priced at 45 s).
+  ...["happywan", "happywan-prime"].flatMap((provider) => [
+    ...range(2, 45).flatMap((duration) => ["480P", "720P", "1080P"].map((resolution) => ({ provider, body: { prompt: "p", duration, resolution } }))),
+    ...["480P", "720P", "1080P"].map((resolution) => ({ provider, body: { prompt: "p", duration: -1, resolution } })),
+  ]),
   ...[...range(4, 30), -1].flatMap((duration) => [
     ...["480p", "720p", "1080p", "4k"].map((resolution) => ({ provider: "seedance-2-5", body: { prompt: "p", duration, resolution } })),
     { provider: "seedance-2-5", body: { prompt: "p", duration, resolution: "480p", draft: true } },

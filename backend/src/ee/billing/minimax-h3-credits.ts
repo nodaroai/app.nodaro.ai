@@ -21,7 +21,7 @@ const REF_VIDEO_WORST_CASE_SEC = 15
  * The provider id every helper here prices for. Passed to the shared probe so
  * the clip cap is read from `VIDEO_REF_LIMITS_BY_PROVIDER["minimax-h3"]`
  * (videos: 3) instead of a hand-kept local constant — R16: the routes' Zod
- * ceiling is a FLAT `SEEDANCE_2_5_REF_LIMITS.videos` (10) for every provider,
+ * ceiling is `videoRefWireCaps(provider).videos` (10 for every provider today),
  * so "how many clips do we probe and price" must come from the same map the
  * dispatch path truncates by (`resolveSeedance2Inputs`), never from a number
  * typed twice.

@@ -75,6 +75,8 @@
  "happyhorse-edit": "video-to-video",
  "happyhorse-i2v": "character creature generate-video image-to-video location object text-to-video",
  "happyhorse-ref2v": "character creature generate-video generate-video-pro image-to-video location object text-to-video",
+ "happywan": "character creature generate-video generate-video-pro image-to-video location object text-to-video video-to-video",
+ "happywan-prime": "character creature generate-video generate-video-pro image-to-video location object text-to-video video-to-video",
  "heygen-lipsync-precision": "lip-sync",
  "ideogram-edit": "modify-image",
  "ideogram-remix": "modify-image",

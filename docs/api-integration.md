@@ -1202,7 +1202,7 @@ Three video-specific rules:
 
 A few models **ignore** an unsupported resolution and render a fixed default
 instead of the nearest band — `minimax-h3` renders 2K for anything that is not
-`768P`, the `wan-3` family, `vidu-q4`, `kling-4` / `kling-4-keyframes` / `kling-4-flash` and `pixverse-v6-max` render 720p, `ltx-2.5-fast` / `ltx-2.5-pro` and `magi-2` render 1080p, and `grok-imagine-video-1.5` renders 480p (all described under
+`768P`, the `wan-3` and `happywan` families, `vidu-q4`, `kling-4` / `kling-4-keyframes` / `kling-4-flash` and `pixverse-v6-max` render 720p, `ltx-2.5-fast` / `ltx-2.5-pro` and `magi-2` render 1080p, and `grok-imagine-video-1.5` renders 480p (all described under
 [Seedance 2 video capabilities](#seedance-2-video-capabilities)).
 For those the correction targets the band the provider will actually produce, so
 the price still matches the render. Each such model declares this in the catalog
@@ -1219,7 +1219,7 @@ reported in `adjustments`: a 7 s request on Kling renders and bills 5 s, a 7 s
 request on an LTX 2.3 model renders and bills 6 s.
 
 `duration: -1` means **Auto** on the models that support it (the Seedance 2
-family — `autoDuration: true` in `GET /v1/models`): the model picks the clip
+family and HappyWan — `autoDuration: true` in `GET /v1/models`): the model picks the clip
 length, which is the source clip's length when it edits a reference video. An
 Auto run reserves credits for the model's longest clip — or, with measured
 reference videos, for the longest reference video's length rounded up to a whole
@@ -1228,7 +1228,9 @@ any of the reference videos) — and is refunded down to the length actually
 delivered. A request that declares `referenceTaskType: "reference"` (see
 [Seedance 2.5 reference task type](#seedance-25-reference-task-type)) with an
 Auto length is reserved at the longest output the model can make, and charged
-what it makes. On any other model `-1` is ignored and the model
+what it makes. On HappyWan (`happywan` / `happywan-prime`) an Auto run is
+held at 45 s, its longest clip, and charged for the whole seconds delivered.
+On any other model `-1` is ignored and the model
 renders its default duration.
 
 ## 4e. Generation sessions
@@ -3553,6 +3555,27 @@ so a value the model doesn't support is ignored, never a 400:
   is refused with `400 video_too_long` before anything is charged. Up to
   5 reference videos are sent; a sixth or later one is left out, and is
   neither measured nor charged.
+- **`happywan` / `happywan-prime`** (HappyWan / HappyWan Prime) are a
+  different model from Wan 3.0 that takes the same request shape:
+  `referenceImageUrls` (≤ 50), `referenceVideoUrls` (≤ 10, MP4 or MOV) and
+  `referenceAudioUrls` (≤ 10); every reference video and audio clip is
+  2–45 s, 45 s together per media type, and with a reference video
+  reference + output seconds must be ≤ 90 s, else the request is refused
+  (`400 video_too_long`, `video_format_unsupported`, `audio_too_short`,
+  `audio_too_long` or `audio_total_too_long`) before anything is charged.
+  Frames and references are exclusive on its wire, so a frame sent beside
+  references folds into `referenceImageUrls` exactly as on Wan 3.0. An
+  `endFrameUrl` with no `imageUrl` is the clip's closing frame. `duration` is
+  a whole number of seconds from **2 to 45** (default 5), or `-1` (Auto, see
+  [On the video routes](#on-the-video-routes)); `resolution` is `480p` /
+  `720p` / `1080p` (lowercase; an omitted or unsupported value renders and
+  bills at **720p**); `aspectRatio` is `adaptive` (default) / `21:9` / `16:9`
+  / `4:3` / `1:1` / `3:4` / `9:16`; audio is on by default and can be switched
+  off; no seed; prompt up to 20,000 characters. A run with reference videos
+  is billed the output's row plus a row for the reference clips' whole
+  seconds (at most 45) at the run's resolution — on `happywan-prime` at a
+  lower per-second input rate. Editing or extending a reference video is
+  not offered. Prime is the higher tier on an identical schema.
 - **`vidu-q4`** (Vidu Q4) has **no text-to-video mode**: it needs an
   `imageUrl` (start frame) or at least one `referenceImageUrls` entry, and
   `POST /v1/text-to-video` answers `image_required`. One id serves two
@@ -6158,7 +6181,7 @@ Send `{}` (no draft) for the lowest price any draft can finalize for, returned w
 
 ### Seedance reference-video estimates
 
-`POST /v1/credits/seedance-ref-estimate` returns the credits a Seedance 2, Kling 4.0 or Wan 3.0 generation with reference video(s) reserves (`seedance-2`, `seedance-2-fast`, `seedance-2-mini`, `seedance-2-5`, `kling-4`, `kling-4-flash`, `wan-3`, `wan-3-prime`) — Generate Video with reference videos wired, or Video to Video's Seedance 2.5 Edit lane, whose source clip is reference video 1. Such a run is billed for the reference clips' seconds plus the output seconds (on `kling-4` and `kling-4-flash`, the output plus the longer of the output and the clips; on `wan-3` and `wan-3-prime`, the ladder row of the output plus the clips rounded up to a whole second, at most 30), so the price depends on the clips' real lengths: the server measures them and prices them exactly as the run's reservation does. It also prices `magi-2` with reference video(s), though a MAGI-2 run is priced per second of output video on either route and its reference videos do not change the price: the answer is the price of its output length. It reads prices without creating a job or reserving credits. Cloud only; requires authentication; rate-limited to 60 requests a minute.
+`POST /v1/credits/seedance-ref-estimate` returns the credits a Seedance 2, Kling 4.0, Wan 3.0 or HappyWan generation with reference video(s) reserves (`seedance-2`, `seedance-2-fast`, `seedance-2-mini`, `seedance-2-5`, `kling-4`, `kling-4-flash`, `wan-3`, `wan-3-prime`, `happywan`, `happywan-prime`) — Generate Video with reference videos wired, or Video to Video's Seedance 2.5 Edit lane, whose source clip is reference video 1. Such a run is billed for the reference clips' seconds plus the output seconds (on `kling-4` and `kling-4-flash`, the output plus the longer of the output and the clips; on `wan-3` and `wan-3-prime`, the ladder row of the output plus the clips rounded up to a whole second, at most 30; on `happywan` and `happywan-prime`, the output's row plus a row of the clips' seconds rounded up, at most 45), so the price depends on the clips' real lengths: the server measures them and prices them exactly as the run's reservation does. It also prices `magi-2` with reference video(s), though a MAGI-2 run is priced per second of output video on either route and its reference videos do not change the price: the answer is the price of its output length. It reads prices without creating a job or reserving credits. Cloud only; requires authentication; rate-limited to 60 requests a minute.
 
 ```json
 {"provider":"seedance-2-5","resolution":"720p","duration":8,"referenceVideoUrls":["https://…/clip.mp4"]}

@@ -1,8 +1,8 @@
 /**
  * A bespoke runner's prepared default request, in the words of the alternate
  * route's request (lib/alternate-route-request.ts, its request table): what a
- * ROUTED send of Wan 3.0, Kling 4.0, Gemini Omni Flash 1.2 or Grok Imagine
- * Video 1.5 is built from. Pure, no I/O; the default body is read, never
+ * ROUTED send of Wan 3.0, HappyWan, Kling 4.0, Gemini Omni Flash 1.2 or Grok
+ * Imagine Video 1.5 is built from. Pure, no I/O; the default body is read, never
  * changed.
  *
  * One rule for every model here: a key the route's request has under its own
@@ -41,6 +41,18 @@ export function wan3RoutedBody(body: Body): Record<string, unknown> {
   const out = without(body, "audio")
   if (typeof body.resolution === "string") out.resolution = body.resolution.toLowerCase()
   if (typeof body.audio === "boolean") out.generate_audio = body.audio
+  return out
+}
+
+/**
+ * HappyWan (`happywan`, `happywan-prime`): Wan 3.0's request words (its body
+ * is built by the same builder), plus its declared reference task type under
+ * the route request's name for it. An automatic length (`duration: -1`) is
+ * carried as it is.
+ */
+export function happywanRoutedBody(body: Body): Record<string, unknown> {
+  const out = without(wan3RoutedBody(body), "reference_task_type")
+  if (body.reference_task_type !== undefined) out.omni_reference_task_type = body.reference_task_type
   return out
 }
 

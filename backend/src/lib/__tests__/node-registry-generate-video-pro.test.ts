@@ -48,6 +48,9 @@ describe("generate-video-pro node registry", () => {
       "grok-i2v",
       "wan-3",
       "wan-3-prime",
+      // HappyWan (decided 2026-12-09): keyframes only, like Wan 3.0.
+      "happywan",
+      "happywan-prime",
       "happyhorse-ref2v",
       "vidu-q4",
       // `magi-2` is left out by its catalog `gvpExcluded` (decided 2026-11-30).

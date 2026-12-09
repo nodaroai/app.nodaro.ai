@@ -741,6 +741,8 @@ const MODEL_DESCRIPTIONS_HE: Record<string, string> = {
   "High quality, 5-10s": "איכות גבוהה, 5–10 שניות",
   "High quality, 5-15s, 1080p": "איכות גבוהה, 5–15 שניות, 1080p",
   "High-speed Wan 3.0, 2–30s, 480p/720p/1080p, native audio, image/video/audio refs": "Wan 3.0 במהירות גבוהה, 2–30 שניות, 480p/720p/1080p, אודיו מובנה, רפרנסים (תמונה/וידאו/אודיו)",
+  "Alibaba HappyWan, 2–45s or Auto, 480p/720p/1080p, native audio, first/last frame or image/video/audio refs": "Alibaba HappyWan, 2–45 שניות או אוטומטי, 480p/720p/1080p, אודיו מובנה, פריים פתיחה/סיום או רפרנסים (תמונה/וידאו/אודיו)",
+  "HappyWan's higher tier, 2–45s or Auto, 480p/720p/1080p, native audio, first/last frame or image/video/audio refs": "הדרגה הגבוהה של HappyWan, 2–45 שניות או אוטומטי, 480p/720p/1080p, אודיו מובנה, פריים פתיחה/סיום או רפרנסים (תמונה/וידאו/אודיו)",
   "ShengShu Vidu Q4, 3–16s, 540p–4K, native audio, start frame or 15 image + 3 MP3 audio refs": "ShengShu Vidu Q4, 3–16 שניות, 540p–4K, אודיו מובנה, פריים פתיחה או 15 תמונות רפרנס + 3 קטעי אודיו רפרנס (MP3)",
   "ShengShu Vidu Q4, 3\u201316s, 540p\u20134K, native audio (image required)": "ShengShu Vidu Q4, 3–16 שניות, 540p–4K, אודיו מובנה (נדרשת תמונה)",
   "Sand AI MAGI-2, 4–30s, 1080p, sound in one pass, first/last frame or image/video/audio refs": "Sand AI MAGI-2, 4–30 שניות, 1080p, סאונד באותו מעבר, פריים פתיחה/סיום או רפרנסים (תמונה/וידאו/אודיו)",

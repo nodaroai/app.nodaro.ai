@@ -34,7 +34,8 @@ import { respellImageMentions } from "./image-mentions.js"
 /** Our id for this model: its catalog entry says how the prompt names images. */
 const MODEL_KEY = "gemini-omni-flash-1-2"
 /** Most images in `image_urls`. */
-const MAX_IMAGES = 6
+export const GEMINI_OMNI_12_MAX_IMAGES = 6
+const MAX_IMAGES = GEMINI_OMNI_12_MAX_IMAGES
 /** images + {@link VIDEO_QUOTA_UNITS} for a source video must stay within this. */
 const INPUT_QUOTA = 7
 const VIDEO_QUOTA_UNITS = 2

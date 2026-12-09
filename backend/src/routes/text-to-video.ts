@@ -17,7 +17,7 @@ import { probeRefVideoDurations } from "../lib/ref-video-probe.js"
 import { insertJobIdempotent } from "../lib/insert-job.js"
 import { sendInternalError } from "../lib/http-errors.js"
 import { applyPromptPolicies } from "../lib/prompt-policy.js"
-import { TEXT_TO_VIDEO_PROVIDERS, SEEDANCE_2_5_REF_LIMITS, SEEDANCE_REFERENCE_TASK_TYPES, PROMPT_HARD_CEILING, videoProviderRequiresImage, isSeedance2Provider, billsReferenceVideoSeconds, pricedOutputDurationSec, isMinimaxH3Provider, applyDefaultVideoSelection, VIDEO_DYNAMIC_RANGES, videoRunsHdr } from "@nodaro/shared/models"
+import { TEXT_TO_VIDEO_PROVIDERS, VIDEO_REF_WIRE_MAX, SEEDANCE_REFERENCE_TASK_TYPES, PROMPT_HARD_CEILING, videoProviderRequiresImage, isSeedance2Provider, billsReferenceVideoSeconds, pricedOutputDurationSec, isMinimaxH3Provider, applyDefaultVideoSelection, VIDEO_DYNAMIC_RANGES, videoRunsHdr } from "@nodaro/shared/models"
 import { VIDEO_DURATION_AUTO, isAutoVideoDuration, isSeedanceDraftCapable } from "@nodaro/shared/model-catalog"
 import { buildVideoCreditModelIdentifier } from "@nodaro/shared/credits"
 import { videoCharacterRefProblem } from "@nodaro/shared/video"
@@ -36,6 +36,7 @@ import { applyPromptPoliciesToCharacterReferences } from "../lib/character-refer
 import { subjectSchema } from "../lib/subject-schema.js"
 import { assembleVideoConnectedReferences, hasVideoReferenceChannels, REFERENCE_TOKEN_PROBE, validateRefVideoDurationPreHandler, validateSeedance2AudioPreHandler, refuseVideoReferencesOverLimitPreHandler, applyAudioSoundtrackPreHandler, drivingAudioPreHandler, pricedReferenceVideoCount, pricedRefVideoDurations } from "./generate-video.js"
 import { formatZodError } from "../lib/zod-error.js"
+import { refineVideoReferenceListsToModel } from "../lib/video-ref-wire-caps.js"
 import { videoRunModel } from "../lib/run-model.js"
 import { seedance25OutputFormatFor } from "../lib/seedance25-output-format.js"
 import { enqueueRouteJob } from "../lib/enqueue-route-job.js"
@@ -80,11 +81,13 @@ export const textToVideoBody = z.object({
   // the request is dropped, and any other model ignores it.
   referenceTaskType: z.enum(SEEDANCE_REFERENCE_TASK_TYPES).optional(),
   generateAudio: z.boolean().optional(),
-  // Wire ceiling = the widest provider's caps (Seedance 2.5: 30/10/10);
-  // per-provider enforcement lives in the input resolvers.
-  referenceImageUrls: z.array(safeUrlSchema).max(SEEDANCE_2_5_REF_LIMITS.images).optional(),
-  referenceVideoUrls: z.array(safeUrlSchema).max(SEEDANCE_2_5_REF_LIMITS.videos).optional(),
-  referenceAudioUrls: z.array(safeUrlSchema).max(SEEDANCE_2_5_REF_LIMITS.audio).optional(),
+  // Outer bound only (VIDEO_REF_WIRE_MAX); the body's refine holds each list to
+  // the model it names, never below the legacy floor of 30 / 10 / 10
+  // (`refineVideoReferenceListsToModel`, decided 2026-12-09). Below that the
+  // input resolvers keep the model's first ones (or the model refuses).
+  referenceImageUrls: z.array(safeUrlSchema).max(VIDEO_REF_WIRE_MAX.images).optional(),
+  referenceVideoUrls: z.array(safeUrlSchema).max(VIDEO_REF_WIRE_MAX.videos).optional(),
+  referenceAudioUrls: z.array(safeUrlSchema).max(VIDEO_REF_WIRE_MAX.audio).optional(),
   // Identity inputs (parity with /v1/generate-video, same shared schema): a
   // portrait + description per person on models with a dedicated character
   // channel. Model support and the shared input budget are enforced in the
@@ -113,8 +116,8 @@ export const textToVideoBody = z.object({
   // Captions INDEX-ALIGNED with `referenceVideoUrls` / `referenceAudioUrls`,
   // rendered as `@video_N: <caption>.` / `@audio_N: <caption>.` and bounded by
   // the shipped rail counts. Absent → unchanged.
-  referenceVideoCaptions: z.array(referenceCaptionSchema).max(SEEDANCE_2_5_REF_LIMITS.videos).optional(),
-  referenceAudioCaptions: z.array(referenceCaptionSchema).max(SEEDANCE_2_5_REF_LIMITS.audio).optional(),
+  referenceVideoCaptions: z.array(referenceCaptionSchema).max(VIDEO_REF_WIRE_MAX.videos).optional(),
+  referenceAudioCaptions: z.array(referenceCaptionSchema).max(VIDEO_REF_WIRE_MAX.audio).optional(),
   referenceOrder: z.array(z.string()).max(14).optional(),
   // Structured cinematic direction: catalog IDS, not hint text (parity with
   // /v1/generate-video, same shared schema). Rendered server-side with the
@@ -138,7 +141,7 @@ export const textToVideoBody = z.object({
   // treated as mp4, the field dropped. Never moves the price.
   outputFormat: z.enum(["mp4", "mov"]).optional(),
   userId: z.string().uuid().optional(),
-})
+}).superRefine(refineVideoReferenceListsToModel)
 
 /**
  * Everything /v1/text-to-video prices a request with — registered as the

@@ -962,6 +962,11 @@ const VIDEO_RATIOS_HAPPYHORSE_11 = ["16:9", "9:16", "1:1", "4:3", "3:4", "4:5", 
 // so VIDEO_RATIOS_SEEDANCE_2 must NOT be reused here
 // (docs.kie.ai/market/wan/3-0-video and /3-0-video-prime — identical schemas).
 const VIDEO_RATIOS_WAN_3 = ["adaptive", "16:9", "4:3", "1:1", "3:4", "9:16"] as const
+// HappyWan (standard + Prime) — the model's own seven-ratio enum, `adaptive`
+// first because it is the KIE default (picks the ratio from the inputs and the
+// prompt). Unlike Wan 3.0 it takes 21:9 (docs.kie.ai/market/happywan/video and
+// /video-prime — identical schemas).
+const VIDEO_RATIOS_HAPPYWAN = ["adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] as const
 // Vidu Q4 — the reference-to-video enum (docs.kie.ai/market/vidu-q4/reference-to-video,
 // default 16:9). The image-to-video endpoint takes NO aspect ratio: its output
 // inherits the start frame's shape, so these apply to reference runs only.
@@ -3200,8 +3205,9 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
   // durations run to 30s (2.0 caps at 15s). 1080p arrived on KIE 2026-08-17;
   // native 4K on 2026-11-19 (probe-verified 2026-11-22: 3840x2160 HEVC Main
   // 10, BT.709 SDR — stored as the provider sent it, beside a preview copy).
-  // Reference caps are also wider (30 images / 10 videos / 10 audio) — see
-  // SEEDANCE_2_5_REF_LIMITS in model-constants.
+  // Its own reference caps are also wider than the 2.0 family's (30 images /
+  // 10 videos / 10 audio, SEEDANCE_2_5_REF_LIMITS in model-constants); the
+  // widest any model takes are HappyWan's (VIDEO_REF_LIMITS_BY_PROVIDER).
   "seedance-2-5": {
     id: "seedance-2-5",
     kind: "video",
@@ -3342,6 +3348,76 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
       { identifier: "wan-3-prime:30s:480p", credits: 920, note: "30s 480p (max)" },
       { identifier: "wan-3-prime:30s:720p", credits: 1890, note: "30s 720p (max)" },
       { identifier: "wan-3-prime:30s:1080p", credits: 3780, note: "30s 1080p (max)" },
+    ],
+  },
+  // HappyWan (standard + Prime) — Alibaba's HappyWan video model, a different
+  // model from Wan 3.0 (listed beside it; no default, preset or role moves to
+  // it). One KIE id per SKU serves every mode it is offered in: text alone,
+  // first frame, last frame or both, or reference images / videos / audio
+  // (bound in the prompt as Image1 / Video1 / Audio1); frames and reference
+  // lists are never combined. Native sound behind a boolean `audio` lever, no
+  // seed, 2-45 s or a length the model picks (`autoDuration`: KIE `-1`), at
+  // 480p/720p/1080p. KIE's edit and extend task types are not offered here.
+  // A reference-video run also bills its clips' seconds (KIE): HappyWan at its
+  // output rate (its own rows), Prime at an input rate of its own
+  // (`happywan-prime-ref-video:<N>s:<res>`), see REF_VIDEO_INPUT_PRICE_HEAD.
+  "happywan": {
+    id: "happywan",
+    unlistedResolutionRendersAs: "720p",
+    kind: "video",
+    modes: ["i2v", "t2v"] as const,
+    family: "Alibaba",
+    maker: "alibaba",
+    label: "HappyWan",
+    series: "HappyWan",
+    description: "HappyWan — multimodal: first and/or last frame or up to 50 image / 10 video / 10 audio references, native sound, 2-45s or a length the model picks, at 480p/720p/1080p.",
+    useCases: ["motion", "narrative", "long-form"],
+    features: ["end-frame", "audio", "reference-image", "reference-to-video"],
+    aspectRatios: VIDEO_RATIOS_HAPPYWAN,
+    durations: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45],
+    defaultDuration: 5,
+    autoDuration: true,
+    resolutions: ["480p", "720p", "1080p"],
+    // KIE's HappyWan schema has no seed — the provider config omits it.
+    noSeed: true,
+    pricing: [
+      { identifier: "happywan", credits: 250, note: "default 5s 720p — see :Ns:res variants for exact" },
+      { identifier: "happywan:5s:720p", credits: 250, note: "5s 720p (the default tier)" },
+      { identifier: "happywan:5s:480p", credits: 125, note: "5s 480p" },
+      { identifier: "happywan:5s:1080p", credits: 500, note: "5s 1080p" },
+      { identifier: "happywan:45s:480p", credits: 1125, note: "45s 480p (max)" },
+      { identifier: "happywan:45s:720p", credits: 2250, note: "45s 720p (max)" },
+      { identifier: "happywan:45s:1080p", credits: 4500, note: "45s 1080p (max)" },
+    ],
+  },
+  "happywan-prime": {
+    id: "happywan-prime",
+    unlistedResolutionRendersAs: "720p",
+    kind: "video",
+    modes: ["i2v", "t2v"] as const,
+    family: "Alibaba",
+    maker: "alibaba",
+    label: "HappyWan Prime",
+    series: "HappyWan",
+    description: "HappyWan Prime — the higher HappyWan tier: the same inputs, sound and 2-45s range at a higher per-second rate; reference videos are billed at a lower input rate.",
+    useCases: ["motion", "narrative", "long-form"],
+    features: ["end-frame", "audio", "reference-image", "reference-to-video"],
+    aspectRatios: VIDEO_RATIOS_HAPPYWAN,
+    durations: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45],
+    defaultDuration: 5,
+    autoDuration: true,
+    resolutions: ["480p", "720p", "1080p"],
+    noSeed: true,
+    pricing: [
+      { identifier: "happywan-prime", credits: 350, note: "default 5s 720p — see :Ns:res variants for exact" },
+      { identifier: "happywan-prime:5s:720p", credits: 350, note: "5s 720p (the default tier)" },
+      { identifier: "happywan-prime:5s:480p", credits: 170, note: "5s 480p" },
+      { identifier: "happywan-prime:5s:1080p", credits: 700, note: "5s 1080p" },
+      { identifier: "happywan-prime:45s:480p", credits: 1530, note: "45s 480p (max)" },
+      { identifier: "happywan-prime:45s:720p", credits: 3150, note: "45s 720p (max)" },
+      { identifier: "happywan-prime:45s:1080p", credits: 6300, note: "45s 1080p (max)" },
+      { identifier: "happywan-prime-ref-video:5s:720p", credits: 210, note: "5s of reference video at 720p (the input rate, beside the output's own row)" },
+      { identifier: "happywan-prime-ref-video:45s:1080p", credits: 3780, note: "45s of reference video at 1080p (max)" },
     ],
   },
   "wan-i2v": {

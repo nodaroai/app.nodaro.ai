@@ -55,7 +55,7 @@ interface RoutableVideoModel {
    * Whether a started run of the model is finished, delivered and charged when
    * it is stopped (backend `lib/stop-rule.ts`), on either route. Stated for
    * every model, so a new one says which it is: true for the Seedance 2.x
-   * family and MAGI-2, whose rule came with their routing; false for a model
+   * family, MAGI-2 and HappyWan, whose rule came with their routing; false for a model
    * added to this list later, whose stop stays what it always was (the job is
    * cancelled and its credits returned) until that rule is decided for it.
    */
@@ -84,6 +84,8 @@ export interface RouteRequestDefaults {
 
 const SEEDANCE_ASKS: RouteRequestDefaults = { resolution: "720p", durationSec: 8, aspectRatio: "adaptive", sound: true }
 const WAN_3_ASKS: RouteRequestDefaults = { resolution: "720p", durationSec: 5, aspectRatio: "adaptive", sound: true }
+/** HappyWan asks what Wan 3.0 asks (its runner is Wan 3.0's): 720p, 5 s, adaptive, sound on. */
+const HAPPYWAN_ASKS: RouteRequestDefaults = WAN_3_ASKS
 /**
  * MiniMax H3: its request adapter always sends a size (2K when none is asked)
  * and its length defaults to 6 s; every one of its videos carries a
@@ -106,6 +108,11 @@ const ROUTABLE_VIDEO_MODEL_TABLE: Readonly<Record<string, RoutableVideoModel>> =
   // route service's own platform-priced choice) ever routes them.
   "wan-3": { priceHeads: { "wan-3": "generate" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: false, requestDefaults: WAN_3_ASKS },
   "wan-3-prime": { priceHeads: { "wan-3-prime": "generate" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: false, requestDefaults: WAN_3_ASKS },
+  // HappyWan (and Prime): the same request shape and defaults as Wan 3.0, its
+  // generation head only. A stopped started run is finished, delivered and
+  // charged (decided 2026-12-09).
+  "happywan": { priceHeads: { "happywan": "generate" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: HAPPYWAN_ASKS },
+  "happywan-prime": { priceHeads: { "happywan-prime": "generate" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: HAPPYWAN_ASKS },
   // Text, first and last frame, and references: one generation head, its 2K
   // and 768P rows both under it.
   "minimax-h3": { priceHeads: { "minimax-h3": "generate" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: false, requestDefaults: MINIMAX_H3_ASKS },
@@ -120,7 +127,7 @@ export function routeRequestDefaultsOf(model: unknown): RouteRequestDefaults {
   return (typeof model === "string" && ROUTABLE_VIDEO_MODEL_TABLE[model]?.requestDefaults) || NOTHING_ASKED
 }
 
-/** The models a route may be chosen for: every Seedance 2.x model, MAGI-2, Wan 3.0 (and Prime), MiniMax H3, Kling 4.0 (and Flash), Gemini Omni Flash 1.2 and Grok Imagine Video 1.5. */
+/** The models a route may be chosen for: every Seedance 2.x model, MAGI-2, Wan 3.0 (and Prime), HappyWan (and Prime), MiniMax H3, Kling 4.0 (and Flash), Gemini Omni Flash 1.2 and Grok Imagine Video 1.5. */
 export const ROUTABLE_VIDEO_MODELS: readonly string[] = Object.freeze(Object.keys(ROUTABLE_VIDEO_MODEL_TABLE))
 
 const ROUTABLE: ReadonlySet<string> = new Set(ROUTABLE_VIDEO_MODELS)

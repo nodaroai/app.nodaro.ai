@@ -18,7 +18,7 @@ import {
 import {
   isGeminiOmniProvider,
   isGeminiOmniPerSecondProvider,
-  isWan3Provider,
+  speaksWan3Request,
   isViduQ4Provider,
   isKling4RunnerProvider,
   isPixverseV6MaxProvider,
@@ -134,8 +134,8 @@ export function generateVideoProviderSnap(
     // first option, 4s). Family-scoped so gemini-omni-flash inherits it.
     if (data.duration == null) updates.duration = openVideoDuration(limits, provider, offered("duration", [8, ...(VIDEO_DURATION_OPTIONS[provider]?.map((o) => o.value) ?? [])]))
   }
-  if (isWan3Provider(provider)) {
-    // Wan 3.0 is priced on a duration × resolution ladder and its BARE credit
+  if (speaksWan3Request(provider)) {
+    // Wan 3.0 (and HappyWan, which speaks its request) is priced on a duration × resolution ladder and its BARE credit
     // identifier is the 5s @ 720p tier. Persist those two values explicitly so
     // the dropdown, the credit badge and the KIE payload quote the same render —
     // never `opts[0]`, which is 480p under the catalog's ascending convention.

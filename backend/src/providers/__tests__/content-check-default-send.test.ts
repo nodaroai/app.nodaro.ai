@@ -186,6 +186,8 @@ const DEFAULT_REQUEST: Record<string, "offered" | "routed only by the admin's se
   "magi-2": "routed only by the admin's setting",
   "wan-3": "routed only by the admin's setting",
   "wan-3-prime": "routed only by the admin's setting",
+  "happywan": "routed only by the admin's setting",
+  "happywan-prime": "routed only by the admin's setting",
   "minimax-h3": "routed only by the admin's setting",
   "kling-4": "routed only by the admin's setting",
   "kling-4-flash": "routed only by the admin's setting",

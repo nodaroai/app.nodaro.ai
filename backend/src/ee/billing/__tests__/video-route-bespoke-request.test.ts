@@ -125,6 +125,33 @@ describe("the request admission asks about is the request the runner sends", () 
     expect(fromRun?.referenceImageUrls).toHaveLength(2)
   })
 
+  it("HappyWan with a reference clip and nothing asked: the reference task type, its default length, size, shape and sound (decided 2026-12-09)", async () => {
+    const input = { provider: "happywan", prompt: "a cat walks", referenceVideoUrls: [CLIP] }
+    await new KieVideoProvider().textToVideo("a cat walks", "happywan", undefined, undefined, { referenceVideoUrls: [CLIP] }, job("text-to-video"))
+    const fromRun = await sent("text-to-video", "happywan")
+    expect(shapeOf(asked("text-to-video", "happywan", input, [4]))).toEqual(shapeOf(fromRun))
+    expect(fromRun).toMatchObject({ resolution: "720p", durationSec: 5, generateAudio: true, aspectRatio: "adaptive", referenceTaskType: "reference" })
+  })
+
+  it("HappyWan Prime with a lone end frame at 21:9: the end frame alone, the shape kept", async () => {
+    const input = { provider: "happywan-prime", prompt: "a cat walks", endFrameUrl: END, duration: 12, resolution: "1080p", aspectRatio: "21:9" }
+    await new KieVideoProvider().imageToVideo(undefined, "a cat walks", "happywan-prime", 12, END, { resolution: "1080p", aspectRatio: "21:9" }, job("image-to-video"))
+    const fromRun = await sent("image-to-video", "happywan-prime")
+    expect(shapeOf(asked("image-to-video", "happywan-prime", input))).toEqual(shapeOf(fromRun))
+    expect(fromRun).toMatchObject({ resolution: "1080p", durationSec: 12, aspectRatio: "21:9" })
+    expect(fromRun?.firstFrameUrl).toBeUndefined()
+    expect(fromRun?.lastFrameUrl).toEqual(expect.any(String))
+    expect(fromRun?.referenceTaskType).toBeUndefined()
+  })
+
+  it("HappyWan on Auto: the automatic length carried as asked, on both sides", async () => {
+    const input = { provider: "happywan", prompt: "a cat walks", duration: -1 }
+    await new KieVideoProvider().textToVideo("a cat walks", "happywan", -1, undefined, undefined, job("text-to-video"))
+    const fromRun = await sent("text-to-video", "happywan")
+    expect(shapeOf(asked("text-to-video", "happywan", input))).toEqual(shapeOf(fromRun))
+    expect(fromRun?.durationSec).toBe(-1)
+  })
+
   it("Kling 4.0: the frame among the reference images, `auto` as `adaptive`, 4K asked as 4K", async () => {
     const input = { provider: "kling-4", prompt: "a cat walks", imageUrl: FRAME, duration: 10, resolution: "4k", aspectRatio: "auto" }
     await new KieVideoProvider().imageToVideo(FRAME, "a cat walks", "kling-4", 10, undefined, { resolution: "4k", aspectRatio: "auto" }, job("image-to-video"))

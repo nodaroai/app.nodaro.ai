@@ -22,6 +22,7 @@ import {
   videoProviderRefsReplaceStartFrame,
   videoProviderFoldsLoneEndFrame,
   isGeminiOmniPerSecondProvider,
+  isHappyWanProvider,
   resolveVideoModeForInputs,
   isGvpSupportedProvider,
 } from "../model-constants.js"
@@ -157,13 +158,16 @@ describe("a lone end frame and references alone: Grok keeps the general rule", (
   it("every other model answers exactly as the rules these helpers replace did", () => {
     for (const id of videoIds) {
       if (id === ID) continue
-      const oldTakesLoneEnd = hasFeature(id, "keyframes") || isGeminiOmniPerSecondProvider(id)
+      // HappyWan takes a lone last frame too (decided 2026-12-09), so it joins the old rule.
+      const oldTakesLoneEnd = hasFeature(id, "keyframes") || isGeminiOmniPerSecondProvider(id) || isHappyWanProvider(id)
       expect(videoProviderTakesLoneEndFrame(id), id).toBe(oldTakesLoneEnd)
       const oldRefsCarried = (VIDEO_REF_LIMITS_BY_PROVIDER[id]?.images ?? 0) > 0
       expect(videoProviderRefsReplaceStartFrame(id), id).toBe(oldRefsCarried)
     }
     expect(videoProviderTakesLoneEndFrame("kling-4-keyframes")).toBe(true)
     expect(videoProviderTakesLoneEndFrame("gemini-omni-flash-1-2")).toBe(true)
+    expect(videoProviderTakesLoneEndFrame("happywan")).toBe(true)
+    expect(videoProviderTakesLoneEndFrame("wan-3")).toBe(false)
   })
 })
 

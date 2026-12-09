@@ -3,7 +3,7 @@ import { seedance25CostUsd, seedance25FlashCostUsd } from "./seedance-cost.js"
 import { normalizeMinimaxH3Resolution, VIDEO_REF_VIDEO_DURATION_LIMITS } from "@nodaro/shared/models"
 import { KIE_CREDIT_USD } from "./models.js"
 import { MINIMAX_H3_EXTRA_IMAGE_KIE_CREDITS, MINIMAX_H3_FREE_INPUT_IMAGES, MINIMAX_H3_KIE_CREDITS_PER_SEC } from "./minimax-h3-request.js"
-import { refVideoLadderBilledSec } from "../../lib/ref-video-ladder-seconds.js"
+import { refVideoInputPartBilledSec, refVideoLadderBilledSec } from "../../lib/ref-video-ladder-seconds.js"
 import { refVideoWorstCaseSecFor } from "../../lib/ref-video-worst-case.js"
 
 /**
@@ -66,6 +66,40 @@ export function wan3SendCostUsd(model: string, wireResolution: string, outputSec
   return wan3CostUsd(model, wireResolution, billedSec)
 }
 
+/**
+ * Per-second rate (USD) of HappyWan, by WIRE resolution tier, for the output
+ * and for the reference clips. The provider publishes credits per second at
+ * $0.005 a credit: 10 / 20 / 40 for happywan (its clips at the same rate) and
+ * 13.6 / 28 / 56 for happywan-prime (its clips at 8.16 / 16.8 / 33.6). It
+ * bills the output's seconds plus the clips'. The runner reports it as the
+ * job's provider cost; the customer's charge is the seeded rows, not this.
+ */
+export const HAPPYWAN_RATE_USD_PER_SEC: Readonly<Record<string, { readonly output: Readonly<Record<string, number>>; readonly reference: Readonly<Record<string, number>> }>> = {
+  "happywan": {
+    output: { "480P": 0.05, "720P": 0.1, "1080P": 0.2 },
+    reference: { "480P": 0.05, "720P": 0.1, "1080P": 0.2 },
+  },
+  "happywan-prime": {
+    output: { "480P": 0.068, "720P": 0.14, "1080P": 0.28 },
+    reference: { "480P": 0.0408, "720P": 0.084, "1080P": 0.168 },
+  },
+}
+
+/**
+ * A HappyWan send's cost: the output's seconds at the output rate plus the
+ * reference clips' seconds as the charge bills them (`refVideoInputPartBilledSec`:
+ * rounded up, at most the 45 s clip total) at the clips' rate. THE HappyWan
+ * cost: the runner, the worker's measured re-pricing and the default send's
+ * check all read it. Null for a tier with no rate.
+ */
+export function happywanSendCostUsd(model: string, wireResolution: string, outputSec: number, referenceSec: number): number | null {
+  const rates = HAPPYWAN_RATE_USD_PER_SEC[model]
+  const output = rates?.output[wireResolution]
+  const reference = rates?.reference[wireResolution]
+  if (output === undefined || reference === undefined) return null
+  return output * outputSec + reference * refVideoInputPartBilledSec(model, referenceSec)
+}
+
 const num = (v: unknown): number | undefined => {
   const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN
   return Number.isFinite(n) ? n : undefined
@@ -111,7 +145,7 @@ export function wan3ReferenceSec(model: string, body: Readonly<Record<string, un
 
 /**
  * The reference seconds a send is costed at, for a model that bills its clips'
- * seconds (Wan 3.0, MiniMax H3): each clip at its measured length, a clip not
+ * seconds (Wan 3.0, MiniMax H3, HappyWan): each clip at its measured length, a clip not
  * measured at the longest the model takes, the sum capped at the model's clip
  * total. 0 with no clip.
  */
@@ -133,6 +167,12 @@ const wan3 = (model: string): DefaultSendCost => (body, facts) => {
   const sec = sendOutputSec(model, body)
   const res = str(body.resolution)
   return sec === undefined || !res ? null : wan3SendCostUsd(model, res.toUpperCase(), sec, wan3ReferenceSec(model, body, facts))
+}
+
+const happywan = (model: string): DefaultSendCost => (body, facts) => {
+  const sec = sendOutputSec(model, body)
+  const res = str(body.resolution)
+  return sec === undefined || !res ? null : happywanSendCostUsd(model, res.toUpperCase(), sec, heldReferenceSec(model, body, facts))
 }
 
 /** The input images a MiniMax H3 send is billed for past the free ones (its reference images; a frame run sends none). */
@@ -175,6 +215,8 @@ const seedance25Flash: DefaultSendCost = (body) => {
 export const DEFAULT_SEND_COST: Readonly<Record<string, DefaultSendCost>> = {
   "wan-3": wan3("wan-3"),
   "wan-3-prime": wan3("wan-3-prime"),
+  "happywan": happywan("happywan"),
+  "happywan-prime": happywan("happywan-prime"),
   "seedance-2-5": seedance25,
   "seedance-2-5-flash": seedance25Flash,
   "minimax-h3": minimaxH3,
