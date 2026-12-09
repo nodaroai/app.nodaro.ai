@@ -24,7 +24,7 @@
 # cannot print it.
 set -eu
 
-PIN="0.43.5"
+PIN="0.43.7"
 VERSION="${SHARED_HEADER_PKG_VERSION:-$PIN}"
 
 if [ "${VITE_EDITION:-}" != "cloud" ]; then
