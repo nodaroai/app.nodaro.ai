@@ -97,7 +97,7 @@ describe("Video to Video's Seedance edit shares the bound", () => {
       // The lane declares the edit it runs, as the run resolves it.
       const run = seedanceTaskTypeAsRun({ provider, duration: auto, data: { referenceTaskType: SEEDANCE_VIDEO_EDIT_TASK_TYPE }, referenceVideoSec: [clip] })
       const held = seedance2RefVideoHeldOutputSec({ provider, outputDurationSec: pricedOutputDurationSec(provider, run.duration), requestedDuration: run.duration, referenceTaskType: run.taskType, durationsSec: [clip ?? Number.NaN] })
-      const planned = plannedVideoLengthSec(node, () => clip, [node, { id: "u", type: "upload-video" }], edges)
+      const planned = plannedVideoLengthSec(node, () => clip, [node, { id: "u", type: "upload-video" }], edges, { ugcClipCeilingSec: undefined })
       const atLeast = clip === undefined ? held : Math.max(clip, held)
       if (run.taskType === SEEDANCE_VIDEO_EDIT_TASK_TYPE) expect(planned, `${provider} with ${String(clip)}`).toBe(atLeast)
       else {

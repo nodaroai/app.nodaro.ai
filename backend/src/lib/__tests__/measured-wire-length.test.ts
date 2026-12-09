@@ -24,6 +24,7 @@ import {
   LENGTH_DECIDING_MAPPABLE_FIELDS,
   PASS_THROUGH_VIDEO_TYPES,
   longestCatalogVideoSec,
+  longestClipOfVideoModels,
   longestModelClipSec,
   videoProviderRenderedSec,
   EXACT_QUOTE_PLANNED_CLIP_SLACK_SEC,
@@ -43,6 +44,7 @@ import {
   type EstimateGraphEdge,
   type EstimateGraphNode,
 } from "@nodaro/render-rules"
+import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 import { getLipSyncMaxAudioSeconds, ltxExtendDurationSec } from "@nodaro/shared/credits"
 import { pricedOutputDurationSec, resolveVideoProviderForMode } from "@nodaro/shared/models"
 import { NODE_MAPPABLE_FIELDS, settingsProviderModels } from "@nodaro/shared/nodes"
@@ -57,10 +59,12 @@ const gen = (id: string, data: Record<string, unknown>): N => ({ id, type: "gene
 const TENTH = EXACT_QUOTE_PLANNED_CLIP_SLACK_SEC
 const LIP = MEASURED_INPUT_PLANNED_CLIP_SLACK_SEC["lip-sync"]
 const VO = VIDEO_OVERLAY_PLANNED_CLIP_SLACK_SEC
+/** The listing's reading of a row (no `measured`), on a deployment that registers no UGC clip models. */
+const LISTING = { ugcClipCeilingSec: undefined } as const
 
 /** The walk from `id` over `nodes` / `edges`, with every node running (or `run`), at `slack`. */
 const read = (id: string, nodes: N[], edges: EstimateGraphEdge[], slack = 0, run: Iterable<string> = nodes.map((n) => n.id)) =>
-  measuredWireLengthSec(id, nodes, edges, new Set(run), { plannedClipSlackSec: slack })
+  measuredWireLengthSec(id, nodes, edges, new Set(run), { plannedClipSlackSec: slack, ugcClipCeilingSec: undefined })
 
 describe("the slack constants: one per measuring step", () => {
   it("Mask Composite charges the container, its quote and charge forgiving the same 0.05 s: the whole made-clip overshoot, 0.15 s; the steps whose quote reads exactly, a tenth; Video Overlay the stream (one 24 fps frame)", () => {
@@ -120,7 +124,7 @@ describe("generations: the length the model renders for the settings", () => {
   it("no model and no duration: the run's own default (its model at its short default), not that model's own default", () => {
     expect(read("g", [gen("g", {})], [])).toBe(4)
     // The listing's reading of the same row is unchanged: the default model at its own default.
-    expect(VIDEO_LENGTH_RULES["generate-video"]!.run!({ id: "g", type: "generate-video", data: {} }, [])).toEqual({ fixedSec: pricedOutputDurationSec("seedance-2-fast", undefined), perEpisodeSec: 0 })
+    expect(VIDEO_LENGTH_RULES["generate-video"]!.run!({ id: "g", type: "generate-video", data: {} }, [], LISTING)).toEqual({ fixedSec: pricedOutputDurationSec("seedance-2-fast", undefined), perEpisodeSec: 0 })
   })
 
   it("Auto: the model's longest clip", () => {
@@ -138,15 +142,15 @@ describe("generations: the length the model renders for the settings", () => {
 
   it("the listing's reading of a generation with a reference clip is unchanged: the configured length", () => {
     const inputs = [{ sourceId: "u", handle: "videoReferences", kind: "video" as const, length: { fixedSec: 12, perEpisodeSec: 0 } }]
-    expect(VIDEO_LENGTH_RULES["generate-video"]!.run!({ id: "g", type: "generate-video", data: { provider: "seedance-2-5", duration: 5 } }, inputs)).toEqual({ fixedSec: 5, perEpisodeSec: 0 })
+    expect(VIDEO_LENGTH_RULES["generate-video"]!.run!({ id: "g", type: "generate-video", data: { provider: "seedance-2-5", duration: 5 } }, inputs, LISTING)).toEqual({ fixedSec: 5, perEpisodeSec: 0 })
   })
 
   it("Generate Video Pro reads the cap it is given (the server's env; the editor's default)", () => {
     const pro: N = { id: "p", type: "generate-video-pro", data: { provider: "seedance-2", duration: 200 } }
-    const at = (cap: number) => measuredWireLengthSec("p", [pro], [], new Set(["p"]), { generateVideoProCapSec: cap })
+    const at = (cap: number) => measuredWireLengthSec("p", [pro], [], new Set(["p"]), { generateVideoProCapSec: cap, ugcClipCeilingSec: undefined })
     expect(at(60)).toBe(generateVideoProLengthSec("seedance-2", 200, 60))
     expect(at(GENERATE_VIDEO_PRO_DEFAULT_MAX_DURATION_SEC)).toBe(generateVideoProLengthSec("seedance-2", 200, GENERATE_VIDEO_PRO_DEFAULT_MAX_DURATION_SEC))
-    expect(measuredWireLengthSec("p", [pro], [], new Set(["p"]))).toBe(at(GENERATE_VIDEO_PRO_DEFAULT_MAX_DURATION_SEC))
+    expect(measuredWireLengthSec("p", [pro], [], new Set(["p"]), { ugcClipCeilingSec: undefined })).toBe(at(GENERATE_VIDEO_PRO_DEFAULT_MAX_DURATION_SEC))
   })
 })
 
@@ -255,10 +259,11 @@ describe("the slack: once on each clip a node makes in the run, carried on by th
     expect(read("v", [upload("u", 12), v2v], [wire("u", "v")], VO)).toBeCloseTo(12 + VO, 9)
   })
 
-  it("a ceiling that reads no setting is a planned clip too (3D Render Pro, UGC Clip)", () => {
+  it("a ceiling that reads no setting is a planned clip too (3D Render Pro, UGC Clip: a quarter second past it, LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC)", () => {
     expect(read("p", [{ id: "p", type: "pro-3d-render", data: {} }], [], TENTH)).toBeCloseTo(60 + TENTH, 9)
-    // UGC Clip's ceiling is the catalog's longest clip (a model with a longer one raises it).
-    expect(read("k", [{ id: "k", type: "ugc-clip", data: {} }], [], VO)).toBeCloseTo(longestCatalogVideoSec() + VO, 9)
+    // UGC Clip with nothing registered: the catalog's longest clip (45 s, HappyWan's; a model with a longer one raises it), a quarter second past it.
+    expect(longestCatalogVideoSec()).toBe(45)
+    expect(read("k", [{ id: "k", type: "ugc-clip", data: {} }], [], VO)).toBeCloseTo(45 + LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC, 9)
   })
 
   it("once per clip made, never again at a step that only carries its input (Lip Sync → Motion Transfer adds two; → Resize → Fade adds one)", () => {
@@ -294,7 +299,7 @@ describe("the slack: once on each clip a node makes in the run, carried on by th
       expect(read("n", [upload("u", 10), { id: "n", type: "dubbing", data: {} }], [wire("u", "n")], slack), String(slack)).toBeCloseTo(10.25, 9)
     }
     // A step that measures the video stream (Video Overlay, Video Upscale) keeps its own frame: a dub keeps its input's picture exactly.
-    const stream = (nodes: N[], edges: EstimateGraphEdge[]) => measuredWireLengthSec("n", nodes, edges, new Set(nodes.map((n) => n.id)), { plannedClipSlackSec: VO, reading: "video-stream" })
+    const stream = (nodes: N[], edges: EstimateGraphEdge[]) => measuredWireLengthSec("n", nodes, edges, new Set(nodes.map((n) => n.id)), { plannedClipSlackSec: VO, reading: "video-stream", ugcClipCeilingSec: undefined })
     expect(stream([upload("u", 10), { id: "n", type: "dubbing", data: {} }], [wire("u", "n")])).toBeCloseTo(10 + VO, 9)
     expect(stream([upload("u", 10), { id: "n", type: "audio-isolation", data: {} }], [wire("u", "n", "audio")])).toBeCloseTo(10 + VO, 9)
     // Once, on the file it makes: a Trim after it carries it on, and a step that reads with no slack (Nemotron) adds none.
@@ -313,20 +318,20 @@ describe("the slack: once on each clip a node makes in the run, carried on by th
     }
     // Its picture runs past too (0.144 s measured): a step that measures the video stream takes the quarter second as well.
     const nodes = [upload("u", 10), ext("pixverse-v6-extend")]
-    expect(measuredWireLengthSec("e", nodes, [wire("u", "e")], new Set(["u", "e"]), { plannedClipSlackSec: VO, reading: "video-stream" })).toBeCloseTo(15.25, 9)
+    expect(measuredWireLengthSec("e", nodes, [wire("u", "e")], new Set(["u", "e"]), { plannedClipSlackSec: VO, reading: "video-stream", ugcClipCeilingSec: undefined })).toBeCloseTo(15.25, 9)
   })
 
   it("a generated voice made again in the run: unknown, unless the caller asks for its take as a minimum (Lip Sync)", () => {
     const tts = (sec: number | undefined): N => ({ id: "t", type: "text-to-speech", data: { text: "hi", ...(sec === undefined ? {} : take(sec)) } })
     expect(read("t", [tts(40)], [], LIP)).toBeUndefined()
-    const asLipSync = (nodes: N[]) => measuredWireLengthSec("t", nodes, [], new Set(nodes.map((n) => n.id)), { plannedClipSlackSec: LIP, voiceTakeAsMinimum: true })
+    const asLipSync = (nodes: N[]) => measuredWireLengthSec("t", nodes, [], new Set(nodes.map((n) => n.id)), { plannedClipSlackSec: LIP, voiceTakeAsMinimum: true, ugcClipCeilingSec: undefined })
     expect(asLipSync([tts(40)])).toBe(40)
     expect(asLipSync([tts(undefined)])).toBeUndefined()
     expect(asLipSync([{ id: "t", type: "text-to-dialogue", data: { ...take(33) } }])).toBe(33)
     // A known length the caller reads (the listing's script) comes first.
-    expect(measuredWireLengthSec("t", [tts(40)], [], new Set(["t"]), { voiceTakeAsMinimum: true, knownLengthSec: () => 12 })).toBe(12)
+    expect(measuredWireLengthSec("t", [tts(40)], [], new Set(["t"]), { voiceTakeAsMinimum: true, knownLengthSec: () => 12, ugcClipCeilingSec: undefined })).toBe(12)
     // Not a voice: unchanged.
-    expect(measuredWireLengthSec("m", [{ id: "m", type: "generate-music", data: { ...take(120) } }], [], new Set(["m"]), { voiceTakeAsMinimum: true })).toBeUndefined()
+    expect(measuredWireLengthSec("m", [{ id: "m", type: "generate-music", data: { ...take(120) } }], [], new Set(["m"]), { voiceTakeAsMinimum: true, ugcClipCeilingSec: undefined })).toBeUndefined()
   })
 
   it("a provider step that keeps its input's length re-renders the clip: it adds the slack once; a local one adds none", () => {
@@ -433,7 +438,7 @@ describe("a value the run's user types with no bound (openSourceIds, a listing's
     const x: N = { id: "x", type: "text-prompt", data: { text: "5" } }
     const g: N = gen("g", { provider: "kling-4", duration: 5, fieldMappings: { duration: { sourceNodeId: "x" } } })
     expect(read("g", [x, g], [])).toBe(5)
-    expect(measuredWireLengthSec("g", [x, g], [], new Set(["g"]), { openSourceIds: new Set(["x"]) })).toBe(longestModelClipSec("kling-4"))
+    expect(measuredWireLengthSec("g", [x, g], [], new Set(["g"]), { openSourceIds: new Set(["x"]), ugcClipCeilingSec: undefined })).toBe(longestModelClipSec("kling-4"))
   })
 })
 
@@ -459,13 +464,13 @@ describe("Video to Video on a Seedance edit model: the Auto edit's bound", () =>
 describe("plannedVideoLengthSec: one node from its inputs' lengths", () => {
   it("a Mix Audio that ends with its voice keeps the voice's length (outside the table)", () => {
     const mix: N = { id: "m", type: "mix-audio", data: { endAt: "voice", duckUnder: "v" } }
-    expect(plannedVideoLengthSec(mix, (id) => (id === "v" ? 42 : 90), [mix], [wire("v", "m", "in"), wire("b", "m", "in")])).toBe(42)
+    expect(plannedVideoLengthSec(mix, (id) => (id === "v" ? 42 : 90), [mix], [wire("v", "m", "in"), wire("b", "m", "in")], { ugcClipCeilingSec: undefined })).toBe(42)
   })
 
   it("Mask Composite with a pixelate fill follows its background", () => {
     const mc: N = { id: "c", type: "mask-composite", data: { fill: "pixelate" } }
     const lengths: Record<string, number> = { f: 12, b: 41 }
-    expect(plannedVideoLengthSec(mc, (id) => lengths[id], [mc], [wire("f", "c"), wire("b", "c", "background-video")])).toBe(41)
+    expect(plannedVideoLengthSec(mc, (id) => lengths[id], [mc], [wire("f", "c"), wire("b", "c", "background-video")], { ugcClipCeilingSec: undefined })).toBe(41)
   })
 })
 
@@ -475,5 +480,78 @@ describe("the listing composes the same rows", () => {
     for (const type of Object.keys(VIDEO_OUTPUT_LENGTH_RULES).filter((t) => !(t in VIDEO_LENGTH_RULES))) {
       expect(videoOutputLength({ id: "n", type, data: {} }, []), type).toBe("unknown")
     }
+  })
+})
+
+describe("UGC Clip: planned at the longest clip of the models the deployment renders it with (decided 2026-12-09)", () => {
+  const ugc: N = { id: "k", type: "ugc-clip", data: {} }
+  const longestOf = (id: string) => Math.max(0, ...(MODEL_CATALOG[id]?.durations ?? []))
+  // A video model whose longest clip is below the catalog's longest — the deployment registers it; never named here.
+  // A model whose longest clip is 30 s registered while the catalog's longest is 45 s (HappyWan's): picked by its length, never named.
+  const REGISTERED_ID = Object.keys(MODEL_CATALOG).find((id) => MODEL_CATALOG[id]!.kind === "video" && longestOf(id) === 30)!
+  const SHORT = longestClipOfVideoModels([REGISTERED_ID]).sec!
+  const walk = (ugcClipCeilingSec: number | undefined, slack = VO) =>
+    measuredWireLengthSec("k", [ugc], [], new Set(["k"]), { plannedClipSlackSec: slack, ugcClipCeilingSec })
+
+  it("the case: a 30 s model registered, a 45 s model in the catalog", () => {
+    expect(REGISTERED_ID).toBeDefined()
+    expect(SHORT).toBe(30)
+    expect(longestCatalogVideoSec()).toBe(45)
+  })
+
+  it("registered: the measured walk plans one clip at that model's longest clip (30 s, not the catalog's 45 s), a quarter second past it on every step", () => {
+    // No catalog model declares how far its clips run past the length asked: a UGC clip takes the longest
+    // overshoot the walk declares, on the container and the video stream alike (decided 2026-12-09).
+    expect(walk(SHORT)).toBeCloseTo(30 + LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC, 9)
+    expect(walk(SHORT, TENTH)).toBeCloseTo(30 + LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC, 9)
+    expect(measuredWireLengthSec("k", [ugc], [], new Set(["k"]), { plannedClipSlackSec: VO, reading: "video-stream", ugcClipCeilingSec: SHORT })).toBeCloseTo(30 + LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC, 9)
+    expect(plannedVideoLengthSec(ugc, () => undefined, [ugc], [], { ugcClipCeilingSec: SHORT })).toBe(30)
+  })
+
+  it("a UGC Finish hands on clips that run as far past the ceiling", () => {
+    const finish: N = { id: "f", type: "ugc-finish-clips", data: {} }
+    expect(measuredWireLengthSec("f", [finish], [], new Set(["f"]), { plannedClipSlackSec: VO, ugcClipCeilingSec: SHORT })).toBeCloseTo(30 + LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC, 9)
+  })
+
+  it("a step that reads with no slack at all adds none (the zero-slack rule)", () => {
+    expect(walk(SHORT, 0)).toBe(30)
+  })
+
+  it("registered: the listing's reading of the row is one clip at that length", () => {
+    expect(VIDEO_LENGTH_RULES["ugc-clip"]!.run!(ugc, [], { ugcClipCeilingSec: SHORT })).toEqual({ fixedSec: 30, perEpisodeSec: 0 })
+  })
+
+  it("nothing registered: the longest clip any catalog video model declares (45 s), a quarter second past it", () => {
+    expect(walk(undefined)).toBeCloseTo(45 + LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC, 9)
+    expect(plannedVideoLengthSec(ugc, () => undefined, [ugc], [], { ugcClipCeilingSec: undefined })).toBe(45)
+    expect(VIDEO_LENGTH_RULES["ugc-clip"]!.run!(ugc, [], { ugcClipCeilingSec: undefined })).toEqual({ fixedSec: 45, perEpisodeSec: 0 })
+  })
+
+  it("a ceiling no clip can be read as nothing registered", () => {
+    for (const bad of [0, -5, Number.NaN, Number.POSITIVE_INFINITY]) expect(walk(bad), String(bad)).toBeCloseTo(45 + LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC, 9)
+  })
+
+  it("a clip outside the run hands on its take, whatever the ceiling", () => {
+    const made: N = { id: "k", type: "ugc-clip", data: take(12) }
+    expect(measuredWireLengthSec("k", [made], [], new Set(), { plannedClipSlackSec: VO, ugcClipCeilingSec: SHORT })).toBe(12)
+  })
+
+  it("a reading that plans cannot leave the ceiling out: the type system is the guard", () => {
+    // Never called: these lines are checked by the typecheck, not run.
+    const unchecked = () => {
+      // @ts-expect-error a planning read states the ceiling it has (undefined when it cannot know the registration)
+      measuredWireLengthSec("k", [ugc], [], new Set(["k"]), { plannedClipSlackSec: VO })
+      // @ts-expect-error and has no default options to fall back on
+      measuredWireLengthSec("k", [ugc], [], new Set(["k"]))
+      // @ts-expect-error a known-only read plans nothing, so it carries no ceiling
+      measuredWireLengthSec("k", [ugc], [], new Set(["k"]), { knownOnly: true, ugcClipCeilingSec: SHORT })
+      // @ts-expect-error the planned length of a node states it too
+      plannedVideoLengthSec(ugc, () => undefined, [ugc], [], {})
+      // @ts-expect-error a rule's reading always carries its context
+      VIDEO_LENGTH_RULES["ugc-clip"]!.run!(ugc, [])
+    }
+    expect(typeof unchecked).toBe("function")
+    // A known-only read compiles without one, and never plans.
+    expect(measuredWireLengthSec("k", [ugc], [], new Set(["k"]), { knownOnly: true })).toBeUndefined()
   })
 })

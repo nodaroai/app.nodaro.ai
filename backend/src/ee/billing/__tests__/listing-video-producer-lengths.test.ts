@@ -10,7 +10,7 @@
  * Lip Sync, an avatar, a generation) is listed with the slack the measured walk
  * adds to each clip made (`VIDEO_UTILITY_PLANNED_CLIP_SLACK_SEC`).
  */
-import { describe, it, expect } from "vitest"
+import { afterEach, describe, it, expect } from "vitest"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { AI_AVATAR_MAX_AUDIO_SEC, VIDEO_SFX_PRICING, VIDEO_UTIL_PRICING, getLipSyncMaxAudioSeconds, videoSfxCreditId } from "@nodaro/shared/credits"
@@ -32,6 +32,8 @@ import {
   motionTransferCeilingSec,
 } from "../../../lib/video-output-length.js"
 import { generateVideoProLengthSec } from "../../../lib/generate-video-pro-length.js"
+import { adoptUgcClipModels, clearUgcClipCeiling } from "../../../lib/private-plugins/ugc-clip-ceiling-registry.js"
+import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 import { LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC, VIDEO_UTILITY_PLANNED_CLIP_SLACK_SEC as SLACK, generatedVideoRenderedSec } from "@nodaro/render-rules"
 
 type N = { id: string; type: string; data?: Record<string, unknown> }
@@ -180,10 +182,29 @@ describe("steps with a length of their own", () => {
     expect(d.fixed).toBe(combineCharge([motionTransferCeilingSec() + SLACK]))
   })
 
-  it("UGC Clip: one clip, at most the longest clip any catalog video model declares, fixed", () => {
+  // A UGC clip takes a quarter second past its length in place of the slack: no catalog model declares
+  // how far its clips run past the length asked (LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC, decided 2026-12-09).
+  it("UGC Clip, nothing registered: one clip, at most the longest clip any catalog video model declares (45 s), a quarter second past it, fixed", () => {
+    expect(longestCatalogVideoSec()).toBe(45)
     const d = chain({ id: "step", type: "ugc-clip", data: {} }, [], combine)
     expect(d.perMinute).toBe(0)
-    expect(d.fixed).toBe(combineCharge([longestCatalogVideoSec() + SLACK]))
+    expect(d.fixed).toBe(combineCharge([45 + LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC]))
+  })
+
+  describe("UGC Clip with the deployment's clip models registered (decided 2026-12-09)", () => {
+    const longestOf = (id: string) => Math.max(0, ...(MODEL_CATALOG[id]?.durations ?? []))
+    // A model whose longest clip is 30 s, while the catalog's longest is 45 s (HappyWan's): picked by its length, never named.
+    const SHORT_ID = Object.keys(MODEL_CATALOG).find((id) => MODEL_CATALOG[id]!.kind === "video" && longestOf(id) === 30)!
+    afterEach(() => clearUgcClipCeiling())
+
+    it("one clip at that model's longest clip (30 s, not the catalog's 45 s), a quarter second past it, fixed", () => {
+      expect(adoptUgcClipModels({ clipModels: () => [SHORT_ID] })).toBe(30)
+      expect(longestCatalogVideoSec()).toBe(45)
+      const d = chain({ id: "step", type: "ugc-clip", data: {} }, [], combine)
+      expect(d.perMinute).toBe(0)
+      expect(d.fixed).toBe(combineCharge([30 + LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC]))
+      expect(d.fixed).toBeLessThan(combineCharge([45 + LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC]))
+    })
   })
 
   it("Merge Video Audio keeps the video's length when its audio is a recording", () => {

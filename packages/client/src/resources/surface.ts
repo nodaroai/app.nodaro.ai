@@ -48,9 +48,13 @@ export interface SurfaceAvailability {
    * setting the model is not offered right now ({@link SurfaceHiddenChoices}); do not offer
    * them, as a request that makes one is refused (`route_cannot_take_request`, reason
    * `choice_not_offered`). Present only where some model hides something: absent means
-   * every value is offered.
+   * every value is offered. `ugcClipCeilingSec`: the longest clip, in seconds, the video
+   * models this deployment renders UGC Clip with can make; a price quoted before a run
+   * counts each UGC Clip at it for a step priced by the length it is handed (Trim, Loop,
+   * Combine Videos, Video SFX). Present only where the deployment names those models:
+   * absent, each is counted at the longest clip any video model can make.
    */
-  models: { denied: string[]; restricted?: boolean; deniedModes?: string[]; hiddenChoices?: Record<string, SurfaceHiddenChoices> }
+  models: { denied: string[]; restricted?: boolean; deniedModes?: string[]; hiddenChoices?: Record<string, SurfaceHiddenChoices>; ugcClipCeilingSec?: number }
   /** Web Scrape sources withdrawn with the node that governs them (Instagram follows the Instagram node). */
   webScrapeSources: { denied: string[]; hiddenFromUsers: string[] }
   /** Every world, in the deployment's display order. */

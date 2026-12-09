@@ -29,6 +29,14 @@ export function ConnectProviderWatcher() {
   const [pending, setPending] = useState<{ label: string; id: string; alsoBlocked: number } | null>(null)
   /** Failures already considered — one dialog per failure, not one per render. */
   const seen = useRef<Set<string>>(new Set())
+  /** Whether the watcher is still on screen: an answer that comes back after it left is dropped. */
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
 
   useEffect(() => {
     if (isCloud()) return
@@ -48,21 +56,28 @@ export function ConnectProviderWatcher() {
     if (!fresh) return
     seen.current.add(fresh.id)
 
-    let cancelled = false
+    // The answer is not tied to this render's graph: the graph can change while
+    // it is asked (another node's status, React Flow measuring the nodes, the
+    // store re-issuing the graph when the availability answer lands, decided
+    // 2026-12-09), and the failure is already marked seen, so dropping the
+    // answer would lose the dialog for good. It is read against the graph as it
+    // stands when the answer comes: the dialog opens while the node is still
+    // failed, and counts what is failed then.
     void fetchProviderReadiness().then((readiness) => {
-      if (cancelled || readiness === null || readiness.ok) return
-      const data = fresh.data as { label?: string }
+      if (!mounted.current || readiness === null || readiness.ok) return
+      const now = useWorkflowStore.getState().nodes
+      const isFailed = (n: (typeof now)[number]) => (n.data as { executionStatus?: string }).executionStatus === "failed"
+      const node = now.find((n) => n.id === fresh.id)
+      if (!node || !isFailed(node)) return
+      const data = node.data as { label?: string }
       setPending({
-        id: fresh.id,
+        id: node.id,
         label: data.label ?? "This node",
         // Everything else that stopped in the same run is blocked by the same
         // missing provider, so one connection covers them too.
-        alsoBlocked: failed.length - 1,
+        alsoBlocked: now.filter(isFailed).length - 1,
       })
     })
-    return () => {
-      cancelled = true
-    }
   }, [nodes])
 
   if (!pending) return null

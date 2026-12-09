@@ -69,7 +69,7 @@ function behaviour(mod: LengthModule): Record<string, unknown> {
   return Object.fromEntries(
     Object.entries(mod.VIDEO_OUTPUT_LENGTH_RULES).map(([type, rule]) => [
       type,
-      { via: rule.via, runs: rule.run ? DATA.flatMap((data) => BATTERY.map((inputs) => rule.run!({ id: "n", type, data }, inputs))) : null },
+      { via: rule.via, runs: rule.run ? DATA.flatMap((data) => BATTERY.map((inputs) => rule.run!({ id: "n", type, data }, inputs, { ugcClipCeilingSec: undefined }))) : null },
     ]),
   )
 }
@@ -95,8 +95,8 @@ describe("unitUnknownLengths: the rows a \"length:unknown\" unit adds", () => {
     const unit = rules["fixture-echo"]!
     expect(unit.via).toBe(legacy.via)
     for (const data of DATA) for (const inputs of BATTERY) {
-      expect(unit.run!({ id: "n", type: "fixture-echo", data }, inputs)).toBe("unknown")
-      expect(unit.run!({ id: "n", type: "fixture-echo", data }, inputs)).toBe(legacy.run!({ id: "n", type: "render-video", data }, inputs))
+      expect(unit.run!({ id: "n", type: "fixture-echo", data }, inputs, { ugcClipCeilingSec: undefined })).toBe("unknown")
+      expect(unit.run!({ id: "n", type: "fixture-echo", data }, inputs, { ugcClipCeilingSec: undefined })).toBe(legacy.run!({ id: "n", type: "render-video", data }, inputs, { ugcClipCeilingSec: undefined }))
     }
   })
 

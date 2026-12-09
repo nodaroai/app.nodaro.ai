@@ -11,7 +11,9 @@
  * what only the server has: the rows of the node units with the
  * "length:unknown" capability (composed from the unit descriptors), the
  * listing's floor ({@link floorLength}), the deployment's Generate Video Pro
- * cap, and the generated-voice readings (`generatedVoiceLength`).
+ * cap, the longest clip its UGC plugin's clip models make
+ * (`registeredUgcClipCeilingSec`), and the generated-voice readings
+ * (`generatedVoiceLength`).
  *
  * A rule is an UPPER BOUND on what the node delivers. What a rule cannot bound
  * is `"unknown"`, and says why in {@link UNBOUNDED_LENGTH_REASONS}: the listing
@@ -45,6 +47,7 @@ import {
   type OutputWireLength,
 } from "@nodaro/render-rules"
 import { generateVideoProCapSec } from "./generate-video-pro-length.js"
+import { registeredUgcClipCeilingSec } from "./private-plugins/ugc-clip-ceiling-registry.js"
 // @registry-enumerates VIDEO_OUTPUT_LENGTH_RULES and UNBOUNDED_LENGTH_REASONS carry every node unit with the "length:unknown" capability, and the rules every use-case node whose spec declares an outputLength
 import { UNIT_NODE_DESCRIPTORS } from "./unit-descriptors.js"
 import { composeRecord, unitsWith } from "./unit-compose.js"
@@ -226,5 +229,5 @@ export function chargedVideoOutputLength(node: LengthNode, inputs: readonly Wire
 export function videoOutputLength(node: LengthNode, inputs: readonly WireInput[]): WireLength | "no-rule" {
   const rule = VIDEO_OUTPUT_LENGTH_RULES[node.type]
   if (!rule || rule.via !== "rule" || !rule.run) return "no-rule"
-  return floorLength(rule.run(node, inputs, { generateVideoProCapSec: generateVideoProCapSec() }), node.data)
+  return floorLength(rule.run(node, inputs, { generateVideoProCapSec: generateVideoProCapSec(), ugcClipCeilingSec: registeredUgcClipCeilingSec() }), node.data)
 }

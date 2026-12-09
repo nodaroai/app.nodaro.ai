@@ -55,6 +55,8 @@ import { __resetSurfaceProfileCacheForTests } from "../../lib/surface-profile.js
 import { __resetModelSwitchForTests } from "../../lib/model-switch.js"
 import { ownLabelModelIds } from "../../lib/house-models-served.js"
 import { serveEveryHouseModel, serveNoHouseModel } from "../../test/house-models.js"
+import { adoptUgcClipModels, clearUgcClipCeiling } from "../../lib/private-plugins/ugc-clip-ceiling-registry.js"
+import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 
 const USER = "user-1"
 const ADMIN = "admin-1"
@@ -81,6 +83,7 @@ afterEach(async () => {
   __resetSurfaceProfileCacheForTests()
   __resetModelSwitchForTests()
   transparent.available = true
+  clearUgcClipCeiling()
 })
 
 const get = (userId?: string) =>
@@ -140,6 +143,14 @@ describe("GET /v1/surface/availability", () => {
 
   // `restricted` is what the editor reads to decide whether a new node may start
   // on another model than its default; a switched-off row alone is no restriction.
+  it("names the longest clip of the deployment's UGC clip models, for anyone, only where the deployment names those models", async () => {
+    for (const who of [USER, ADMIN]) expect((await get(who)).json().models).not.toHaveProperty("ugcClipCeilingSec")
+    // A catalog video model whose longest clip is 30 s, beside the catalog's 45 s (HappyWan's): picked by its length, never named.
+    const id = Object.keys(MODEL_CATALOG).find((m) => MODEL_CATALOG[m]!.kind === "video" && Math.max(0, ...(MODEL_CATALOG[m]!.durations ?? [])) === 30)!
+    expect(adoptUgcClipModels({ clipModels: () => [id] })).toBe(30)
+    for (const who of [USER, ADMIN]) expect((await get(who)).json().models.ugcClipCeilingSec).toBe(30)
+  })
+
   it("says whether the deployment restricts models — never for a switched-off row alone", async () => {
     __resetModelSwitchForTests(["flux-flex"])
     expect((await get(USER)).json().models.restricted).toBe(false)

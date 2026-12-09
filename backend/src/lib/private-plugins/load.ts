@@ -141,6 +141,7 @@ import { setPluginNodeVoiceReaders } from "./node-voices-registry.js"
 export { getPluginAdminPanels } from "./admin-panels-registry.js"
 import { adminPanelOf, adminPanelProblem, setPluginAdminPanels } from "./admin-panels-registry.js"
 import { adoptPluginContentChecker, clearContentChecker } from "../content-check.js"
+import { adoptUgcClipModels, clearUgcClipCeiling } from "./ugc-clip-ceiling-registry.js"
 import { runOverlayChecksAfterPlugins } from "../overlay/after-plugins.js"
 
 /**
@@ -169,6 +170,7 @@ function emptyResult(): LoadPrivatePluginsResult {
   setPluginNodeVoiceReaders(new Map())
   setPluginAdminPanels([])
   clearContentChecker()
+  clearUgcClipCeiling()
   // Fresh object per call — loadPrivatePlugins() is called from more than
   // one boot path (app.ts + video-worker.ts, Task 10), and callers merge
   // into `handlers` (e.g. Object.assign(allHandlers, handlers)). Sharing one
@@ -400,6 +402,8 @@ async function loadPrivatePluginsOnce(opts: LoadPrivatePluginsOpts): Promise<Loa
   // The content check's registry: in every process that loads plugins (the API
   // server and the workers). A checker that cannot run is refused with a log.
   adoptPluginContentChecker(services.contentChecker)
+  // The video models UGC Clip renders with: read once, validated against the catalog (never a load failure).
+  adoptUgcClipModels(services.ugc)
   setPluginJobTypes(Object.keys(handlers))
   setPluginEngines(engines)
   setPluginRecipes(recipes)

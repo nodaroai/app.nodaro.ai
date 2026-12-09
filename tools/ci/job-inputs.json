@@ -918,6 +918,7 @@
         "backend/src/lib/private-plugins/toolkit.ts",
         "backend/src/lib/private-plugins/tts-capabilities-toolkit.ts",
         "backend/src/lib/private-plugins/types.ts",
+        "backend/src/lib/private-plugins/ugc-clip-ceiling-registry.ts",
         "backend/src/lib/pro-delivery-store.ts",
         "backend/src/lib/probed-credit-ids.ts",
         "backend/src/lib/process-limits.ts",

@@ -145,6 +145,7 @@ import {
   type WireLength,
 } from "../../lib/video-output-length.js"
 import { generateVideoProCapSec as generateVideoProCapSecOfEnv } from "../../lib/generate-video-pro-length.js"
+import { registeredUgcClipCeilingSec } from "../../lib/private-plugins/ugc-clip-ceiling-registry.js"
 import { previewStopsForListing, previewStopsWhenEnabled } from "../../lib/preview-stop-rule.js"
 import { ugcGraphVideos, ugcRunSetVideos, ugcVideoEstimate } from "./ugc-run-set.js"
 import { UgcListingUnpricedError, UgcPartUnpricedError } from "./ugc-listing-unpriced.js"
@@ -6708,7 +6709,9 @@ function withoutReplacedShape(nodes: ReadonlyArray<EstimateNode>, replacedMediaI
  * length, an Extend Video at its source plus what it adds, every other
  * producer by its length rule), plus the step's slack once on each clip a
  * node makes on the way. Frozen nodes never count as running. Unknown is `undefined`:
- * the step's cap. The deployment's Generate Video Pro cap is its env's.
+ * the step's cap. The deployment's Generate Video Pro cap is its env's, and a
+ * UGC Clip is planned at the longest clip of the models its plugin registered
+ * (`registeredUgcClipCeilingSec`; none: the catalog's longest clip).
  */
 function measuredWireLengthOf(
   nodes: ReadonlyArray<EstimateNode>,
@@ -6720,8 +6723,9 @@ function measuredWireLengthOf(
   const gateNodes = listingGateNodes(nodes)
   const gateEdges = listingGateEdges(edges)
   const generateVideoProCapSec = generateVideoProCapSecOfEnv()
+  const ugcClipCeilingSec = registeredUgcClipCeilingSec()
   // The step's row last: nothing a caller passes sets a slack or a reading.
-  return (sourceId, step, extra) => measuredWireLengthSec(sourceId, gateNodes, gateEdges, rerunIds, { generateVideoProCapSec, openSourceIds, ...extra, ...measuringStepReadOptions(step) })
+  return (sourceId, step, extra) => measuredWireLengthSec(sourceId, gateNodes, gateEdges, rerunIds, { generateVideoProCapSec, ugcClipCeilingSec, openSourceIds, ...extra, ...measuringStepReadOptions(step) })
 }
 
 /** The length the graph KNOWS a wire's clip is (a recording, a take's record), over the same graph as {@link measuredWireLengthOf}; nothing planned. */
@@ -7745,6 +7749,7 @@ function listingUtilityWireSecOf(
   const gateNodes = listingGateNodes(nodes)
   const gateEdges = listingGateEdges(edges)
   const generateVideoProCapSec = generateVideoProCapSecOfEnv()
+  const ugcClipCeilingSec = registeredUgcClipCeilingSec()
   const knownLengthSec = (origin: { id: string; type?: string | null; data?: unknown }): number | undefined =>
     SPEECH_NODE_TYPES.has(origin.type ?? "")
       ? knownLength(listedVoiceLength({ id: origin.id, type: origin.type ?? "", data: origin.data as Record<string, unknown> | undefined }, nodes, edges, speechTextCaps))?.fixedSec
@@ -7752,6 +7757,7 @@ function listingUtilityWireSecOf(
   return (sourceId, step, extra) =>
     measuredWireLengthSec(sourceId, gateNodes, gateEdges, rerunIds, {
       generateVideoProCapSec,
+      ugcClipCeilingSec,
       openSourceIds,
       knownLengthSec,
       ...extra,

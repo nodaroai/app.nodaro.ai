@@ -22,6 +22,7 @@ import {
   type EdgeTypes,
 } from "@xyflow/react"
 import { useSearchParams, useNavigate } from "react-router-dom"
+import { useFocusTypeDeepLink } from "./use-focus-type-deep-link"
 import { cn } from "@/lib/utils"
 import { nodeHasPromptField } from "@/lib/prompt-fields"
 import { computeUnusedPromptEdges } from "@/lib/unused-prompt-edges"
@@ -641,27 +642,7 @@ export function WorkflowCanvas({ sidebarVisible, onToggleSidebar }: WorkflowCanv
   // Same positions used on both mobile and desktop — no separate layout
 
   // Focus on a specific node type when navigating via ?focusType= search param
-  const focusType = searchParams.get("focusType")
-  const focusedRef = useRef(false)
-  useEffect(() => {
-    if (!focusType || focusedRef.current || nodes.length === 0) return
-    const target = nodes.find((n) => n.type === focusType)
-    if (!target) return
-    focusedRef.current = true
-    // Small delay to let React Flow finish layout
-    const timer = setTimeout(() => {
-      const pos = target.position
-      setCenter(pos.x + 100, pos.y + 50, { zoom: 1, duration: 400 })
-      selectNode(target.id)
-      // Clean up the search param
-      setSearchParams((prev) => {
-        const next = new URLSearchParams(prev)
-        next.delete("focusType")
-        return next
-      }, { replace: true })
-    }, 300)
-    return () => clearTimeout(timer)
-  }, [focusType, nodes, setCenter, selectNode, setSearchParams, isMobile])
+  useFocusTypeDeepLink(searchParams.get("focusType"), nodes, setCenter, selectNode, setSearchParams)
 
   // "Show on canvas": select and frame a set of nodes someone else picked.
   // Delivered as a DOM event because the sender (the Copilot panel) lives

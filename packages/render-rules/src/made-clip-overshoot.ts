@@ -17,7 +17,8 @@ import type { MeasuredFileReading } from "./video-output-length"
  * held by the overshoot guard). A Dubbing, an Audio Isolation and a PixVerse
  * V6 extension run further; their rows declare their own overshoot
  * (`LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC`), which the measured walk reads in
- * place of the step's slack.
+ * place of the step's slack. A UGC Clip and a UGC Finish declare it too: the
+ * model a UGC clip renders with is not known before the run.
  */
 export const MADE_CLIP_OVERSHOOT_SEC: Readonly<Record<MeasuredFileReading, number>> = {
   "container": 0.15,
