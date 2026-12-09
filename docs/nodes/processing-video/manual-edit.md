@@ -52,7 +52,7 @@ The first cuts are shown one at a time, with a moment of play across each join; 
 
 ### After a run
 
-One line says what the edit did ("3:02 → 2:31 · 23 cuts · 148 captions · music 112 BPM"). **Original | Split | Edited** compares the edit with the original in the editor's own player, side by side in **Split**; a run ends on Split, playing. Once there is a phone version, **Wide | Phone** switches between the two formats. **Undo all** undoes every step the panel's runs made, newest first, but never an edit you made yourself.
+One line says what the edit did ("3:02 → 2:31 · 23 cuts · 148 captions · music 112 BPM"). **Original | Split | Edited** compares the edit with the original in the editor's own player, side by side in **Split**; a run ends on Split, playing. Once there is a phone version, **Wide | Phone** switches between the two formats. **Undo all** undoes every step the panel's runs made, newest first, but never an edit you made yourself, nor one an assistant connected to the editor made, even when it carries the same name in the editor's history.
 
 What is made from the video waits under **Made from this video**. Each clip and the trailer is a timeline tab of its own (**Open its tab**), with its pauses cut and its captions inside it, and each clip is framed for the phone on the face. The chapters are marked on the ruler, and **Copy** copies their list for the video's description. What is made stays when the edit is undone.
 

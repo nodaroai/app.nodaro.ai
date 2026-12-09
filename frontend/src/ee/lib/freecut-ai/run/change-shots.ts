@@ -20,15 +20,15 @@ export interface ShotChangeRequest {
   readonly faces: { readonly set: ShotTrackSet; readonly layout: SpeakerLayout }
   /** What the timeline calls a clip framed this way. */
   readonly nameOf?: (framing: Pick<ShotFraming, "kind" | "slots">) => string
-  /** One undo entry was made under the label. */
-  readonly onRecorded: () => void
+  /** One undo entry was made under the label (and the batch id it went under, when it has one). */
+  readonly onRecorded: (batchId: string | undefined) => void
 }
 
 /** Applies the change; `ok: false` with the editor's own words when it refused. */
 export async function applyShotChange(editor: EditorLink, request: ShotChangeRequest): Promise<{ readonly ok: boolean; readonly reason?: string }> {
   const apply = async (ops: ReadonlyArray<Record<string, unknown>>) => {
     const result = await editor.applyOps(request.label, ops)
-    if (result.ok && result.recorded !== false) request.onRecorded()
+    if (result.ok && result.recorded !== false) request.onRecorded(result.batchId)
     return result
   }
   for (const row of request.rows) {

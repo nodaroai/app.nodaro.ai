@@ -116,11 +116,11 @@ export async function arrangePicture(apply: ApplyOps, view: TimelineView, reques
 
 /** `ApplyOps` over an editor request that answers `{ ok, results, timeline, error }`. */
 export const applyThrough =
-  (request: (ops: ReadonlyArray<Record<string, unknown>>) => Promise<{ readonly ok: boolean; readonly results?: readonly unknown[]; readonly timeline?: unknown; readonly error?: { readonly message: string } }>, reread: () => Promise<unknown>, onOk?: (recorded: boolean) => void): ApplyOps =>
+  (request: (ops: ReadonlyArray<Record<string, unknown>>) => Promise<{ readonly ok: boolean; readonly results?: readonly unknown[]; readonly timeline?: unknown; readonly error?: { readonly message: string }; readonly recorded?: boolean; readonly batchId?: string }>, reread: () => Promise<unknown>, onOk?: (recorded: boolean, batchId: string | undefined) => void): ApplyOps =>
   async (ops) => {
     if (ops.length === 0) return { ok: true, timeline: null }
     const out = await request(ops)
     if (!out.ok) return { ok: false, timeline: null, reason: out.error?.message }
-    onOk?.((out as { recorded?: boolean }).recorded !== false)
+    onOk?.(out.recorded !== false, out.batchId)
     return { ok: true, results: out.results, timeline: readTimelineView(out.timeline) ?? readTimelineView(await reread()) }
   }

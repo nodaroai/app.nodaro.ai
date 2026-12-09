@@ -7,9 +7,10 @@
  * was heard (listening is paid once per video), which steps are done, the
  * phone version's framing (Wide | Phone switches with it), the color look's
  * effects, and what was made (clips, a trailer, chapters). Undo all reverts
- * every undo entry the panel's runs made, newest first; what was heard and
- * what was made stay. A fresh project in the editor (`forget`) forgets the
- * edit and its entries.
+ * every undo entry the panel's runs made, newest first, each by the batch id
+ * it went under when the editor keeps them; what was heard and what was made
+ * stay. A fresh project in the editor (`forget`) forgets the edit and its
+ * entries.
  */
 import { applyTitleChange, type TitleChoiceChange } from "@/ee/lib/freecut-ai/run/titles"
 import type { TitleRow } from "@/ee/lib/freecut-ai/title-rows"
@@ -19,13 +20,13 @@ import type { AiPanelVideo } from "@nodaro/shared/media"
 import { localeText, useT, type MessageKey } from "@/lib/i18n"
 import { PLATFORM_LANGUAGES } from "@/lib/i18n/platform-languages"
 import { getCurrentUserId } from "@/lib/api"
-import type { EditorLink } from "@/ee/lib/freecut-ai/editor-link"
+import { withOwnBatches, type EditorLink } from "@/ee/lib/freecut-ai/editor-link"
 import { EDIT_STEPS, readTimelineView, type EditPlan, type EditStep } from "@/ee/lib/freecut-ai/edit-plan"
 import { ABILITY_NAME, ABILITY_PHRASE, cardPhraseKeys, LAYOUT_WIDE_PHRASE, requestSteps, toggleStepInRequest, type AgentId } from "@/ee/lib/freecut-ai/abilities"
 import { formatOps, type PhoneFraming } from "@/ee/lib/freecut-ai/crop-path"
 import type { CardPhrase } from "@/ee/lib/freecut-ai/request-reading"
 import { lockedSteps, outcomesAfterStop, withoutSteps, type Phase, type RunStage, type StepOutcomes } from "@/ee/lib/freecut-ai/panel-model"
-import { AGENT_COLORS, RunDeclined, RunFailed, RunStopped, runAiEdit, undoAiEdit, type HeardVideo, type MadeResult, type RunEvent } from "@/ee/lib/freecut-ai/run-ai-edit"
+import { AGENT_COLORS, RunDeclined, RunFailed, RunStopped, runAiEdit, undoAiEdit, type HeardVideo, type MadeResult, type RecordedEdit, type RunEvent } from "@/ee/lib/freecut-ai/run-ai-edit"
 import { captionOps } from "@/ee/lib/freecut-ai/run/captions"
 import { JobFailed, JobTimedOut, keyOf } from "@/ee/lib/freecut-ai/run/jobs"
 import { applyPictureChange, type PictureChoice, addPictureAtPlayhead, type PictureSourceChoice } from "@/ee/lib/freecut-ai/run/change-picture"
@@ -84,9 +85,8 @@ interface VideoMemory {
   readonly made: readonly MadeResult[]
 }
 
-/** One undo entry a run made: its label, the video, and the step it stands for. */
-interface Entry {
-  readonly label: string
+/** One undo entry a run made: its label and batch id (`RecordedEdit`), the video, and the step it stands for. */
+interface Entry extends RecordedEdit {
   readonly url: string
   readonly step: EditStep
 }
@@ -160,6 +160,12 @@ export function useEditSession({ link, videos, openedVideoUrl, matchByName = fal
   const names = useMemo(() => Object.fromEntries(AGENTS.map((a) => [a, t(AGENT_NAME[a])])) as Record<AgentId, string>, [t])
   const stepLabels = useMemo(() => Object.fromEntries(EDIT_STEPS.map((s) => [s, t(ABILITY_NAME[s])])) as Record<EditStep, string>, [t])
 
+  /** The panel's own line to the editor: each edit it makes goes under a batch id of its own, which Undo all names. */
+  const editorLink = () => {
+    const found = link()
+    return found ? withOwnBatches(found, capabilities) : null
+  }
+
   const remember = (url: string, change: (m: VideoMemory) => VideoMemory) =>
     setMemory((prev) => ({ ...prev, [url]: change(prev[url] ?? EMPTY) }))
   const keepEntries = (next: Entry[]) => {
@@ -205,7 +211,7 @@ export function useEditSession({ link, videos, openedVideoUrl, matchByName = fal
   }
 
   async function start() {
-    const editor = link()
+    const editor = editorLink()
     const text = request.trim()
     if (!editor || !video || !text || running || busy) return
     const url = video.url
@@ -227,7 +233,7 @@ export function useEditSession({ link, videos, openedVideoUrl, matchByName = fal
     const onEvent = (event: RunEvent) => {
       // Kept even after a stop: Undo all must still find the entries, and what was heard was paid for.
       if (event.type === "recorded") {
-        keepEntries([...recordedRef.current, { label: event.label, url, step: event.step }])
+        keepEntries([...recordedRef.current, { label: event.label, batchId: event.batchId, url, step: event.step }])
         return
       }
       if (event.type === "heard") {
@@ -347,7 +353,7 @@ export function useEditSession({ link, videos, openedVideoUrl, matchByName = fal
   const lateUrl = Object.keys(memory).find((u) => (memory[u]?.late?.length ?? 0) > 0)
   const late = lateUrl ? memory[lateUrl]?.late?.[0] : undefined
   useEffect(() => {
-    const editor = link()
+    const editor = editorLink()
     if (!late || !lateUrl || running || busy || !editor) return
     const controller = new AbortController()
     const label = t(ABILITY_NAME.picture)
@@ -360,7 +366,7 @@ export function useEditSession({ link, videos, openedVideoUrl, matchByName = fal
     void placeLatePicture(editor, late, label, controller.signal).then(
       (laid) => {
         if (controller.signal.aborted) return
-        if (laid.recorded) keepEntries([...recordedRef.current, { label, url: lateUrl, step: "picture" }])
+        if (laid.recorded) keepEntries([...recordedRef.current, { label, batchId: laid.batchId, url: lateUrl, step: "picture" }])
         settle(laid.placed ? { state: "done", key: "freecutAi.pictureDoneCard", vars: spanLabel(late.span) } : laid.refused ? { state: "failed", key: "freecutAi.editorRefused", detail: laid.refused } : { state: "skipped", key: "freecutAi.pictureNoShot" })
       },
       (error: unknown) => {
@@ -385,9 +391,9 @@ export function useEditSession({ link, videos, openedVideoUrl, matchByName = fal
     resolve?.(yes)
   }
 
-  // Exactly the undo entries the panel's runs made, newest first; an edit by hand on top stops it.
+  // Exactly the undo entries the panel's runs made, newest first; an edit by hand on top stops it, and so does an agent's batch.
   async function undoAll() {
-    const editor = link()
+    const editor = editorLink()
     const recorded = recordedRef.current
     if (!editor || busy || running) return
     if (recorded.length === 0) {
@@ -396,7 +402,7 @@ export function useEditSession({ link, videos, openedVideoUrl, matchByName = fal
     }
     setBusy(true)
     try {
-      const reverted = await undoAiEdit(editor, recorded.map((e) => e.label))
+      const reverted = await undoAiEdit(editor, recorded)
       const kept = recorded.slice(0, recorded.length - reverted)
       keepEntries(kept)
       if (reverted === recorded.length) {
@@ -426,7 +432,7 @@ export function useEditSession({ link, videos, openedVideoUrl, matchByName = fal
 
   /** Wide | Phone: the same edit, framed for the other screen (captions laid again in the new frame). */
   async function switchFormat(to: "wide" | "phone") {
-    const editor = link()
+    const editor = editorLink()
     const framing = current.framing
     if (!editor || !framing || busy || running || current.format === to) return
     setBusy(true)
@@ -441,7 +447,7 @@ export function useEditSession({ link, videos, openedVideoUrl, matchByName = fal
       const label = t(to === "phone" ? "freecutAi.format.phone" : "freecutAi.format.wide")
       const result = await editor.applyOps(label, [...ops, ...captions])
       if (result.ok) {
-        if (result.recorded !== false) keepEntries([...recordedRef.current, { label, url: videoUrl, step: "phone" }])
+        if (result.recorded !== false) keepEntries([...recordedRef.current, { label, batchId: result.batchId, url: videoUrl, step: "phone" }])
         remember(videoUrl, (m) => ({ ...m, format: to }))
       } else {
         setNote({ key: "freecutAi.editorRefusedNote", vars: { reason: result.error?.message ?? "" } })
@@ -455,7 +461,7 @@ export function useEditSession({ link, videos, openedVideoUrl, matchByName = fal
 
   /** Stretches of the speaker layout shown another way, as the person chose: edits like the rest, undone with them. */
   async function changeShots(rows: readonly LayoutRow[], choice: ShotChoice) {
-    const editor = link()
+    const editor = editorLink()
     const faces = current.faces
     if (!editor || !faces || busy || running || rows.length === 0) return
     setBusy(true)
@@ -467,7 +473,7 @@ export function useEditSession({ link, videos, openedVideoUrl, matchByName = fal
         choice,
         faces,
         nameOf: (framing) => t(clipNameKey(framing)),
-        onRecorded: () => keepEntries([...recordedRef.current, { label, url: videoUrl, step: "layout" }]),
+        onRecorded: (batchId) => keepEntries([...recordedRef.current, { label, batchId, url: videoUrl, step: "layout" }]),
       })
       if (changed.ok) editor.playback("seek", rows[0]!.from)
       else setNote({ key: "freecutAi.editorRefusedNote", vars: { reason: changed.reason ?? "" } })
@@ -480,7 +486,7 @@ export function useEditSession({ link, videos, openedVideoUrl, matchByName = fal
 
   /** One picture on the words made again, replaced by the person's own, or taken off: an edit like the rest, undone with them. */
   async function changePicture(row: PictureRow, choice: PictureChoice) {
-    const editor = link()
+    const editor = editorLink()
     if (!editor || busy || running) return
     setBusy(true)
     setNote(null)
@@ -499,7 +505,7 @@ export function useEditSession({ link, videos, openedVideoUrl, matchByName = fal
         choice,
         userId,
         signal: controller.signal,
-        onRecorded: () => keepEntries([...recordedRef.current, { label, url, step: "broll" }]),
+        onRecorded: (batchId) => keepEntries([...recordedRef.current, { label, batchId, url, step: "broll" }]),
       })
       if (result.ok) {
         remember(url, (m) => ({ ...m, pictures: [...(m.pictures ?? []).filter((p) => p.id !== result.forget), ...(result.record ? [result.record] : [])] }))
@@ -529,7 +535,7 @@ export function useEditSession({ link, videos, openedVideoUrl, matchByName = fal
 
   /** A picture added by hand where the playhead is: an edit like the rest, undone with them. */
   async function addPicture(choice: PictureSourceChoice) {
-    const editor = link()
+    const editor = editorLink()
     if (!editor || busy || running) return
     setBusy(true)
     setNote(null)
@@ -542,7 +548,7 @@ export function useEditSession({ link, videos, openedVideoUrl, matchByName = fal
         return
       }
       const label = t("freecutAi.pictures.addLabel")
-      const result = await addPictureAtPlayhead(editor, { label, choice, userId, signal: controller.signal, onRecorded: () => keepEntries([...recordedRef.current, { label, url, step: "broll" }]) })
+      const result = await addPictureAtPlayhead(editor, { label, choice, userId, signal: controller.signal, onRecorded: (batchId) => keepEntries([...recordedRef.current, { label, batchId, url, step: "broll" }]) })
       if (result.ok) {
         const added = result.record
         if (added) remember(url, (m) => ({ ...m, pictures: [...(m.pictures ?? []), added] }))
@@ -563,14 +569,14 @@ export function useEditSession({ link, videos, openedVideoUrl, matchByName = fal
 
   /** One text on the screen changed or taken off: an edit like the rest, undone with them. */
   async function changeTitle(row: TitleRow, change: TitleChoiceChange) {
-    const editor = link()
+    const editor = editorLink()
     if (!editor || busy || running) return
     setBusy(true)
     setNote(null)
     const url = videoUrl
     try {
       const label = t("freecutAi.titles.changeLabel")
-      const result = await applyTitleChange(editor, { label, row, change, onRecorded: () => keepEntries([...recordedRef.current, { label, url, step: "titles" }]) })
+      const result = await applyTitleChange(editor, { label, row, change, onRecorded: (batchId) => keepEntries([...recordedRef.current, { label, batchId, url, step: "titles" }]) })
       if (result.ok) {
         const kept = result.records ?? []
         const gone = new Set([...kept.map((r) => r.id), ...(result.forget ? [result.forget] : [])])
@@ -598,7 +604,7 @@ export function useEditSession({ link, videos, openedVideoUrl, matchByName = fal
   }
 
   function play() {
-    const editor = link()
+    const editor = editorLink()
     if (!editor) return
     editor.playback("seek", 0)
     editor.playback("play")

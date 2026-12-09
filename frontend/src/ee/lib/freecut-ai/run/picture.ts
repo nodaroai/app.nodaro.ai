@@ -152,7 +152,7 @@ export const LATE_PICTURE_MS = 2 * 60 * 60_000
  * is on the edit by then. Answers whether it was laid; throws what a job
  * throws (failed, stopped) and `JobTimedOut` when it never finished.
  */
-export async function placeLatePicture(editor: EditorLink, late: LatePicture, label: string, signal: AbortSignal): Promise<{ readonly placed: boolean; readonly recorded: boolean; readonly refused?: string }> {
+export async function placeLatePicture(editor: EditorLink, late: LatePicture, label: string, signal: AbortSignal): Promise<{ readonly placed: boolean; readonly recorded: boolean; readonly batchId?: string; readonly refused?: string }> {
   const output = await waitForJob(late.jobId, signal, LATE_PICTURE_MS)
   const url = typeof output.videoUrl === "string" ? output.videoUrl : null
   if (!url) throw new JobFailed("no video")
@@ -170,7 +170,7 @@ export async function placeLatePicture(editor: EditorLink, late: LatePicture, la
   const applied = await editor.applyOps(label, [{ op: "placeMedia", ref, from: from.frame, durationInFrames: duration, fit: "cover" }])
   if (!applied.ok) return { placed: false, recorded: false, refused: applied.error?.message }
   editor.playback("seek", from.frame)
-  return { placed: true, recorded: applied.recorded !== false }
+  return { placed: true, recorded: applied.recorded !== false, ...(applied.batchId ? { batchId: applied.batchId } : {}) }
 }
 
 export interface PictureOutcome {
