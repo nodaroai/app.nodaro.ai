@@ -23,9 +23,12 @@ import { speechUnitBaseCredits } from "../../lib/speech-credits.js"
 import { getModelCreditBaseCost } from "./credits.js"
 import {
   RESPEAK_ENGINE_MODELS,
+  VOICE_CHANGER_PRO_ANALYZE_MODEL,
   VOICE_CHANGER_PRO_MINUTE_MODEL,
   VOICE_CHANGER_PRO_RESPEAK_MODEL,
+  priceVoiceChangerProAnalyze,
   priceVoiceChangerProFromUnits,
+  type VoiceChangerProAnalyzePricing,
   type VoiceChangerProPricing,
   type VoiceChangerProPricingArgs,
 } from "./voice-changer-pro-pricing.js"
@@ -54,6 +57,21 @@ export async function computeVoiceChangerProPricing(args: VoiceChangerProPricing
     lengthPricing ? speechUnitBaseCredits(RESPEAK_ENGINE_MODELS.v4) : undefined,
   ])
   return priceVoiceChangerProFromUnits({ minute: minute.creditCost, respeak: respeak.creditCost, v3, v4 }, lengthPricing, args)
+}
+
+/**
+ * The analyze step's price for a clip of `sourceSec` seconds: the per-minute
+ * unit read through `getModelCreditBaseCost` (a `model_pricing` row wins over
+ * the static seed; a missing identifier throws `PriceNotConfiguredError`),
+ * priced by `priceVoiceChangerProAnalyze`. The route reserves it from the
+ * length it reads before the reservation (unknown: the ceiling) and the worker
+ * commits it from the length it measured, never above the reservation.
+ */
+export async function computeVoiceChangerProAnalyzePricing(
+  args: { sourceSec: number | null | undefined },
+): Promise<VoiceChangerProAnalyzePricing> {
+  const unit = await getModelCreditBaseCost(VOICE_CHANGER_PRO_ANALYZE_MODEL)
+  return priceVoiceChangerProAnalyze(unit.creditCost, args.sourceSec)
 }
 
 // ---------------------------------------------------------------------------

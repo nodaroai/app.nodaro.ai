@@ -48,7 +48,7 @@ import {
 } from "../voice-changer-pro-credits.js"
 import { STATIC_CREDIT_COSTS, invalidateModelPricingCache } from "../credits.js"
 
-const UNIT = 40   // voice-changer-pro: credits per minute of stem audio (static seed)
+const UNIT = 60   // voice-changer-pro: credits per minute of stem audio (static seed)
 const PER_1K = 30 // voice-changer-pro-respeak: credits per started 1K re-spoken chars (static seed)
 const V3_UNIT = 4 // elevenlabs-v3's per-100-characters row (static seed)
 const V4_UNIT = 4 // elevenlabs-v4's per-100-characters row (static seed)
@@ -84,7 +84,7 @@ describe("flag OFF — characterization: today's per-started-1K price, byte for 
   })
 
   it("a keep-only recast still reserves the speech-to-speech floor", async () => {
-    expect((await computeVoiceChangerProPricing({ stsSlotSeconds: [], respeakChars: [] })).reserveBase).toBe(4)
+    expect((await computeVoiceChangerProPricing({ stsSlotSeconds: [], respeakChars: [] })).reserveBase).toBe(6)
   })
 })
 
@@ -159,13 +159,13 @@ describe("flag ON — a Re-speak speaker costs what the Text to Speech node char
     const off = priceVoiceChangerPro(UNIT, PER_1K, { stsSlotSeconds: [26.76, 60, 3, null], respeakChars: [] })
     const on = await computeVoiceChangerProPricing({ stsSlotSeconds: [26.76, 60, 3, null], respeakChars: [] })
     expect(on).toEqual(off)
-    expect(on.stsCredits).toEqual([18, 40, 4, 40])
-    expect((await computeVoiceChangerProPricing({ stsSlotSeconds: [], respeakChars: [] })).reserveBase).toBe(4)
+    expect(on.stsCredits).toEqual([27, 60, 6, 60])
+    expect((await computeVoiceChangerProPricing({ stsSlotSeconds: [], respeakChars: [] })).reserveBase).toBe(6)
     const mixed = await computeVoiceChangerProPricing({ stsSlotSeconds: [26.76], respeakChars: [1500, 200], respeakEngines: ["v4", "v3"] })
-    expect(mixed.stsCredits).toEqual([18])
+    expect(mixed.stsCredits).toEqual([27])
     expect(mixed.respeakCredits).toEqual([60, 32])
-    expect(mixed.floor).toBe(4)
-    expect(mixed.reserveBase).toBe(18 + 60 + 32)
+    expect(mixed.floor).toBe(6)
+    expect(mixed.reserveBase).toBe(27 + 60 + 32)
   })
 
   it("the result still reports the flat Re-speak row (what is charged while length pricing is off)", async () => {
@@ -178,12 +178,12 @@ describe("flag ON — a Re-speak speaker costs what the Text to Speech node char
 describe("priceVoiceChangerProByLength — the pure length branch", () => {
   it("prices each Re-speak slot on its engine's unit, the speech-to-speech slots as before, and floors the whole at the speech-to-speech floor", () => {
     const p = priceVoiceChangerProByLength(UNIT, PER_1K, { v3: 4, v4: 5 }, { stsSlotSeconds: [60], respeakChars: [100, 100, 1000], respeakEngines: ["v3", "v4", undefined] })
-    expect(p.stsCredits).toEqual([40])
+    expect(p.stsCredits).toEqual([60])
     expect(p.respeakCredits).toEqual([speechCredits(100, 4), speechCredits(100, 5), speechCredits(1000, 4)])
     expect(p.respeakCredits).toEqual([32, 40, 40])
-    expect(p.floor).toBe(4)
-    expect(p.reserveBase).toBe(40 + 32 + 40 + 40)
-    expect(priceVoiceChangerProByLength(UNIT, PER_1K, { v3: 4, v4: 4 }, { stsSlotSeconds: [], respeakChars: [] }).reserveBase).toBe(4)
+    expect(p.floor).toBe(6)
+    expect(p.reserveBase).toBe(60 + 32 + 40 + 40)
+    expect(priceVoiceChangerProByLength(UNIT, PER_1K, { v3: 4, v4: 4 }, { stsSlotSeconds: [], respeakChars: [] }).reserveBase).toBe(6)
   })
 
   it("an admin retune of ONE engine's row moves only that engine's speakers", () => {

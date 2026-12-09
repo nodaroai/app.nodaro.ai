@@ -3110,12 +3110,12 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   // route/handler read this unit through ee/billing/voice-changer-pro-credits.ts;
   // its siblings -analyze/-export/-respeak are seeded by the plugin and rowed
   // by migration 427).
-  "voice-changer-pro": 40,
+  "voice-changer-pro": 60,
   // The plugin's own seeds (staticCreditCosts(), registered over these on
   // load) — repeated here at the same values so migration 427's rows are not
   // ghosts and ee/billing/voice-changer-pro-credits.ts prices without the
   // plugin loaded (tests, previews). Keep the four pairs equal.
-  "voice-changer-pro-analyze": 10,   // flat: one separation + one diarization
+  "voice-changer-pro-analyze": 12,   // per MINUTE of clip, prorated per second (voice-changer-pro-pricing.ts)
   "voice-changer-pro-export": 1,     // flat: a stream-copy remux
   "voice-changer-pro-respeak": 30,   // per started 1K re-spoken chars (elevenlabs-v3 parity)
   // The FLOOR of the metered translate step ("Re-speak in another language"):

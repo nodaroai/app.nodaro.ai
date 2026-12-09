@@ -238,7 +238,7 @@ export const NODE_CREDIT_COSTS: Record<string, number> = composeRecord("NODE_CRE
   "object": 20,
   "location": 20,
   "voice-changer": 40,
-  "voice-changer-pro": 40,
+  "voice-changer-pro": 60,
   "dubbing": 80,
   "voice-remix": 40,
   "voice-design": 50,

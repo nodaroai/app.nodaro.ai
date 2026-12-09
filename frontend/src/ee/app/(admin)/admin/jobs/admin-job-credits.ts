@@ -1,3 +1,5 @@
+import { creditsToUsd } from "@nodaro/shared/credits"
+import { CREDIT_BASE_USD } from "@nodaro/shared/models"
 import type { AdminJob, AdminJobCredit } from "@/ee/hooks/queries/use-admin-queries"
 
 // What the admin Jobs page shows for a job's credits. `jobs.credits` is the
@@ -97,6 +99,33 @@ export function creditTileLabel(job: Pick<AdminJob, "credits" | "credit">): stri
   const own = ownFigures(job)
   if (own.charged !== null) return `${n(own.charged)} cr`
   return holdOpen(job) ? `held ${n(own.held ?? 0)} cr` : `${n(own.held ?? 0)} cr`
+}
+
+const usd = (v: number): string => `$${v.toFixed(4)}`
+
+/**
+ * The job's own settled charge in dollars, at the credit's base value, and the
+ * provider's bill beside it: "$0.5180 (259 credits at $0.002 per credit)",
+ * then "$0.1863 below the provider cost". No lines until the job has a settled
+ * charge; no second line when it recorded no provider cost. A parent's steps
+ * carry their own costs, so only the job's own charge is compared.
+ */
+export function chargedDollarLines(job: Pick<AdminJob, "provider_cost" | "credit">): string[] {
+  const charged = job.credit?.charged ?? null
+  if (charged === null) return []
+  const value = creditsToUsd(charged)
+  const lines = [`${usd(value)} (${n(charged)} ${charged === 1 ? "credit" : "credits"} at $${CREDIT_BASE_USD} per credit)`]
+  const cost = job.provider_cost
+  if (cost != null && Number.isFinite(cost) && cost >= 0) {
+    // Compared as shown, to four decimals, so a float's tail never reads as a gap.
+    const gap = Math.round((value - cost) * 10_000) / 10_000
+    lines.push(
+      gap === 0 ? "Equal to the provider cost"
+        : gap > 0 ? `${usd(gap)} above the provider cost`
+          : `${usd(-gap)} below the provider cost`,
+    )
+  }
+  return lines
 }
 
 /** A trend test run's charge line: its run figures, "Held N" while it runs. */

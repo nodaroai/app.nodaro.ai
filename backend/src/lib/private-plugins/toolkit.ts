@@ -2456,6 +2456,15 @@ export function buildToolkit(opts: BuildToolkitOptions = {}): PluginToolkit {
         )
         return computePricing(args)
       },
+      computeVoiceChangerProAnalyzePricing: async (args) => {
+        if (!hasCredits()) {
+          throw new Error("computeVoiceChangerProAnalyzePricing requires a Cloud-edition build")
+        }
+        const { computeVoiceChangerProAnalyzePricing: computePricing } = await import(
+          "../../ee/billing/voice-changer-pro-credits.js"
+        )
+        return computePricing(args)
+      },
       // The per-unit charge lanes in this repo price through `unitRateBaseCredits`
       // (lib/credit-base-cost.ts); a plugin route reserves through this same
       // composition, so its charge reads the row its quote reads.
