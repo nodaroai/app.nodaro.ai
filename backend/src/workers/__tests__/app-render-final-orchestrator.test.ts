@@ -104,7 +104,7 @@ vi.mock("@/lib/reconcile/node-states.js", () => ({
   reconcileNodeStatesFromJobs: vi.fn(async (states: unknown) => ({ next: states, changed: false })),
 }))
 vi.mock("@/lib/reconcile/cancel-inflight-jobs.js", () => ({
-  cancelInFlightChildJobs: vi.fn().mockResolvedValue({ cancelled: 0, adoptable: new Map() }),
+  cancelInFlightChildJobs: vi.fn().mockResolvedValue({ cancelled: 0, adoptable: new Map(), adoptableIterations: new Map() }),
 }))
 vi.mock("@/lib/app-run-final-column.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/app-run-final-column.js")>()),

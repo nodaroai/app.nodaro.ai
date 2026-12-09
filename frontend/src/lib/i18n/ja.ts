@@ -11847,6 +11847,7 @@ export const ja: ChromeDict = {
   "nodeRun.tightenReviewListDriven": "ノードがリストの項目ごとに1回ずつ実行される場合、「レンダリング前に確認」は使えません。リストを実行するにはオフにしてください。",
   "nodeRun.stoppedFinishing": "停止しました。このステップはすでにモデルに送信されているため、マイライブラリで完成し、料金が発生します。",
   "nodeRun.timedOutFinishing": "待機を停止しました。このステップはすでにモデルに送信されているため、マイライブラリで完成し、料金が発生します。",
+  "nodeRun.stoppedNotRerun": "停止しました。このステップのリクエストは送信されましたが、結果が届くことはないため、クレジットは返却されました。実行が停止されたため、再実行はされていません。",
   "nodeRun.usecaseListDriven": "{label}は録画を1つだけ受け付けます。録画ごとにワークフローを個別に実行してください。",
   "nodeRun.usecaseListDrivenEpisode": "{label}は1つの会話の録画を受け付けます。エピソードごとにワークフローを個別に実行してください。",
   "nodeRun.clipPackNoneRendered": "{count} 本のクリップはいずれもレンダリングできませんでした：{reason}。",

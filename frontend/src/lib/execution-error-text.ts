@@ -157,6 +157,8 @@ const NODE_CODE_TEXT: Readonly<Record<string, MessageKey>> = {
   // (the server's stop rule, backend/src/lib/stop-rule.ts — codes mirrored here).
   stopped_finishing: "nodeRun.stoppedFinishing",
   timed_out_finishing: "nodeRun.timedOutFinishing",
+  // A resumed run's sent video whose worker died: refunded, and not run again because the run was stopped (decided 2026-12-09).
+  stopped_not_rerun: "nodeRun.stoppedNotRerun",
   // A review-on use-case node about to run once per list item.
   [USE_CASE_REVIEW_LIST_DRIVEN]: "nodeRun.tightenReviewListDriven",
   // A use-case run's recordings that cannot run (usecaseRecordingsProblem, and a Master audio that is not audio).

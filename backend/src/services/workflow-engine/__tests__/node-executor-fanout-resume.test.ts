@@ -122,6 +122,20 @@ describe("loadCompletedFanOutIterations", () => {
     }
   })
 
+  // Sub-workflow identity (decided 2026-12-09): a completed job of a node inside
+  // a sub-workflow (stamped with its `subWorkflowScope`) is that inner node's,
+  // never an item of the top-level fan-out node that shares its id.
+  it("a completed job of a node inside a sub-workflow is never reused as an item of the top-level node of that id", async () => {
+    jobsRef.value = [
+      row({ id: "inner-0", output_data: { imageUrl: "https://inner.png" }, credits_actual: 2, input_data: { node_id: "fan", iterationIndex: 0, subWorkflowScope: ["sw-a"] } }),
+      row({ id: "fan-1", output_data: { imageUrl: "https://img1.png" }, credits_actual: 2, input_data: { node_id: "fan", iterationIndex: 1 } }),
+      // Stamped at the top level (the empty path): the top-level node's own item.
+      row({ id: "fan-2", output_data: { imageUrl: "https://img2.png" }, credits_actual: 2, input_data: { node_id: "fan", iterationIndex: 2, subWorkflowScope: [] } }),
+    ]
+    const map = await loadCompletedFanOutIterations("exec-1", "owner-1", "fan", "generate-image")
+    expect([...map.keys()].sort()).toEqual([1, 2])
+  })
+
   it("returns an empty map on a first run (no completed iteration jobs yet)", async () => {
     jobsRef.value = []
     const map = await loadCompletedFanOutIterations("exec-1", "owner-1", "fan", "generate-image")

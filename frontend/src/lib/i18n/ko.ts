@@ -11847,6 +11847,7 @@ export const ko: ChromeDict = {
   "nodeRun.tightenReviewListDriven": "노드가 목록 항목마다 한 번씩 실행될 때는 '렌더링 전에 검토'를 사용할 수 없습니다. 목록을 실행하려면 끄세요.",
   "nodeRun.stoppedFinishing": "중지했습니다. 이 단계는 이미 모델로 전송되어 내 라이브러리에서 완성되며 요금이 부과됩니다.",
   "nodeRun.timedOutFinishing": "대기를 중지했습니다. 이 단계는 이미 모델로 전송되어 내 라이브러리에서 완성되며 요금이 부과됩니다.",
+  "nodeRun.stoppedNotRerun": "중지했습니다. 이 단계의 요청은 전송되었지만 결과가 도착할 수 없어 크레딧이 환불되었습니다. 실행이 중지되어 다시 실행되지 않았습니다.",
   "nodeRun.usecaseListDriven": "“{label}”에는 녹음을 하나만 연결할 수 있습니다. 녹음마다 워크플로를 따로 실행하세요.",
   "nodeRun.usecaseListDrivenEpisode": "“{label}”에는 한 대화의 녹음을 연결합니다. 에피소드마다 워크플로를 따로 실행하세요.",
   "nodeRun.clipPackNoneRendered": "클립 {count}개 중 어느 것도 렌더링하지 못했습니다: {reason}.",

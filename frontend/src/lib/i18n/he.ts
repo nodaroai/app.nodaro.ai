@@ -12057,6 +12057,7 @@ export const he: ChromeDict = {
   "nodeRun.tightenReviewListDriven": "בדיקה לפני רינדור אינה זמינה כשהרכיב רץ פעם אחת לכל פריט ברשימה — כבו אותה כדי להריץ את הרשימה.",
   "nodeRun.stoppedFinishing": "נעצר. השלב הזה כבר נשלח למודל, ולכן הוא יסתיים בספרייה שלי ויחויב.",
   "nodeRun.timedOutFinishing": "ההמתנה נעצרה. השלב הזה כבר נשלח למודל, ולכן הוא יסתיים בספרייה שלי ויחויב.",
+  "nodeRun.stoppedNotRerun": "נעצר. הבקשה של השלב הזה נשלחה, אבל שום תוצאה לא יכולה להגיע, ולכן הקרדיטים הוחזרו. השלב לא הורץ שוב כי ההרצה נעצרה.",
   "nodeRun.usecaseListDriven": "{label}: הקלטה אחת בלבד. הריצו את תהליך העבודה בנפרד לכל הקלטה.",
   "nodeRun.usecaseListDrivenEpisode": "הרכיב \"{label}\" מקבל את ההקלטות של שיחה אחת. הריצו את תהליך העבודה בנפרד לכל פרק.",
   "nodeRun.clipPackNoneRendered": "אף אחד מ־{count} הקליפים לא רונדר: {reason}.",

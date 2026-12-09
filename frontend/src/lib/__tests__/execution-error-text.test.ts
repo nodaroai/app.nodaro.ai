@@ -102,3 +102,16 @@ describe("executionErrorText", () => {
     expect(executionErrorText("")).toBeNull()
   })
 })
+
+describe("a dead send left unrun by a Stop (decided 2026-12-09)", () => {
+  afterEach(() => useLocaleStore.getState().setLocale("en"))
+
+  it("its node reads the stop's own words, in the reader's language, not the server's English", () => {
+    const state = { error: "Stopped. (server English)", errorCode: "stopped_not_rerun" }
+    expect(nodeStateErrorText(state)).toBe(translate("en", "nodeRun.stoppedNotRerun"))
+    expect(nodeStateErrorText(state)).toMatch(/credits were returned/)
+    useLocaleStore.getState().setLocale("de")
+    expect(nodeStateErrorText(state)).toBe(translate("de", "nodeRun.stoppedNotRerun"))
+  })
+})
+

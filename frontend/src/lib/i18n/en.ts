@@ -12150,6 +12150,7 @@ export const en = {
   "nodeRun.tightenReviewListDriven": "Review before render isn't available when the node runs once per list item — turn it off to run the list.",
   "nodeRun.stoppedFinishing": "Stopped. This step had already been sent to the model, so it will finish in My Library and be charged.",
   "nodeRun.timedOutFinishing": "Stopped waiting. This step had already been sent to the model, so it will finish in My Library and be charged.",
+  "nodeRun.stoppedNotRerun": "Stopped. This step's request was sent, but no result can arrive, so its credits were returned. It was not run again because the run was stopped.",
   "nodeRun.usecaseListDriven": "{label} takes one recording. Use a separate workflow run for each recording.",
   "nodeRun.usecaseListDrivenEpisode": "{label} takes the recordings of one conversation. Use a separate workflow run for each episode.",
   "nodeRun.clipPackNoneRendered": "None of the {count} clips could be rendered: {reason}.",

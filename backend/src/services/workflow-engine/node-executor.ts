@@ -117,7 +117,7 @@ import { pickerFanoutTargets } from "@nodaro/prompts/picker-catalogs"
 import { syncLaneHeaders } from "./sync-lane-headers.js"
 import { PARENT_EXECUTION_HEADER } from "../../lib/concurrency-lanes/parent-execution.js"
 import { STEP_OF_RUN_HEADER } from "../../lib/step-of-run.js"
-import { executionCancelledNow } from "./execution-cancel-check.js"
+import { afterDeadSend, executionCancelledNow } from "./execution-cancel-check.js"
 import { executeUseCaseNode } from "./use-case-node.js"
 import { isRoutablePriceId, isUseCaseNodeType, previewRefusalOfCode } from "@nodaro/render-rules"
 import { getAppSettings } from "../../lib/app-settings.js"
@@ -181,7 +181,9 @@ import { BudgetedDeadline, executionBudgetExcessMs } from "../../lib/execution-b
 import { addRunLaneWait, executionQueuedMs } from "../../lib/concurrency-lanes/execution-wait.js"
 import { isParkedJobStatus, PARKED_JOB_STATUSES } from "../../lib/job-status.js"
 import { isSourceNode, isSkipNode } from "./execution-graph.js"
+import { isSubWorkflowJob, subWorkflowScopeStamp, takeAdoptedJob } from "./adopted-jobs.js"
 import { cancelInFlightChildJobs } from "../../lib/reconcile/cancel-inflight-jobs.js"
+import { DeadSendReplacedError, deadSendRunEndedError, deadSendStatusUnreadError, deadSendStoppedError, isDeadSend, isSweptDeadSend, replaceDeadSend } from "../../lib/reconcile/dead-send.js"
 import { withdrawFromLane } from "../../lib/concurrency-lanes/withdraw.js"
 import { refundReservedCreditsForJob } from "../../lib/credits-job-lifecycle.js"
 import { isWorkerDraining, DrainAbortError } from "../../lib/worker-drain.js"
@@ -700,11 +702,11 @@ export async function executeNode(
   // worker-queued compose, which re-fetches the entity and finds the new panels.
   if (node.type === "reference-sheet") {
     await ensureWorkflowSheetPanels(node, ctx, { nodes: allNodes, edges, nodeStates })
-    return executeWorkerNode(node, resolvedInputs, ctx, edges, allNodes, nodeStates, userPromptTemplate, iterationIndex, authoredData, listRow)
+    return executeWorkerNode(node, resolvedInputs, ctx, edges, allNodes, nodeStates, userPromptTemplate, iterationIndex, authoredData, listRow, idempotencyScope)
   }
 
   // Worker-queued nodes (default)
-  return executeWorkerNode(node, resolvedInputs, ctx, edges, allNodes, nodeStates, userPromptTemplate, iterationIndex, authoredData, listRow)
+  return executeWorkerNode(node, resolvedInputs, ctx, edges, allNodes, nodeStates, userPromptTemplate, iterationIndex, authoredData, listRow, idempotencyScope)
 }
 
 // ---------------------------------------------------------------------------
@@ -850,9 +852,10 @@ async function executeSyncHttpNode(
   // this run stamps, registers and — on a resume — adopts, as the 3D nodes'.
   const isUgcJob = UGC_JOB_TYPES.has(node.type)
   const ownsJob = isScene3D || isUgcJob
-  const adopted = ownsJob && iterationIndex === undefined ? ctx.adoptableJobs?.get(node.id) : undefined
+  // (Single-shot only: a UGC or 3D job is not a lane the stop rule leaves to
+  // finish, so the resume never adopts one for a fan-out iteration.)
+  const adopted = ownsJob && iterationIndex === undefined ? takeAdoptedJob(ctx, node.id, undefined, idempotencyScope) : undefined
   if (adopted) {
-    ctx.adoptableJobs!.delete(node.id)
     ctx.onJobCreated?.(node.id, adopted.jobId)
     if (isScene3D) return pollJobToCompletion(adopted.jobId, node.type, ctx, adopted.usageLogId, adopted.creditsReserved)
     // A UGC job on the clocks its first dispatch started. Its reservation is
@@ -1062,7 +1065,17 @@ async function executeSyncHttpNode(
         const existing = (row?.input_data as Record<string, unknown>) ?? {}
         await supabase
           .from("jobs")
-          .update({ input_data: { ...existing, node_id: node.id, ...(ownsJob && iterationIndex !== undefined ? { iterationIndex } : {}) }, ...(ownsJob ? { workflow_execution_id: ctx.executionId } : {}) })
+          .update({
+            input_data: {
+              ...existing,
+              node_id: node.id,
+              ...(ownsJob && iterationIndex !== undefined ? { iterationIndex } : {}),
+              // Inside a sub-workflow: the path it ran under (decided 2026-12-09), so neither a
+              // resume nor the crash recovery hands this job to another instance of the node.
+              ...subWorkflowScopeStamp(idempotencyScope),
+            },
+            ...(ownsJob ? { workflow_execution_id: ctx.executionId } : {}),
+          })
           .eq("id", stampJobId)
       }
     } catch (err) {
@@ -2408,35 +2421,58 @@ async function executeWorkerNode(
   // so its §4.6 settle pass can tell an authored prompt field from a mapped one.
   authoredData?: Record<string, unknown>,
   listRow?: number,
+  // The sub-workflow path the node runs under (`executeNode`'s idempotency
+  // scope); empty or undefined at the top level. Stamped on the job and keyed
+  // on for adoption (decided 2026-12-09).
+  idempotencyScope?: readonly string[],
 ): Promise<ExecuteNodeResult> {
-  // 0. Adoption: a prior orchestrator attempt's in-flight job for THIS node
-  // that must not be re-run — its provider call already went out (audit A2:
-  // a cancel+re-run would pay the provider a second time for the same
-  // content), or it is a budgeted render whose worker is still heartbeating
-  // (Track 0.11 follow-up: a re-run would restart hours of render from zero).
-  // Poll it to completion instead of creating a new job. The adopted job keeps
-  // its original credit reservation (committed on completion / refunded on
-  // failure by the normal lifecycle), and the reconcile system owns its
-  // terminal outcome if its worker is gone — so the poll below always sees a
-  // terminal status. Fan-out iterations are never adoptable (see
-  // cancelInFlightChildJobs).
-  if (iterationIndex === undefined) {
-    const adopted = ctx.adoptableJobs?.get(node.id)
-    if (adopted) {
-      ctx.adoptableJobs!.delete(node.id)
-      console.log(
-        `[orchestrator/resume] node ${node.id}: adopting in-flight job ${adopted.jobId} (provider already paid) — polling instead of re-running`,
-      )
-      ctx.onJobCreated?.(node.id, adopted.jobId)
-      // Same ceilings the original dispatch had: the budget the adopted job's
-      // row declares (`cancelInFlightChildJobs` reads it through the registry).
-      // A live render's clocks also start where the original dispatch's did
-      // (`adopted.clocks`), so no re-pick hands it a fresh budget.
-      const adoptedCeilings = nodeCeilings(adopted.budgetMs)
-      addBudgetExcess(ctx, adoptedCeilings.excessMs)
-      return pollJobToCompletion(
+  // 0. Adoption: a prior orchestrator attempt's in-flight job for THIS node —
+  // or for THIS iteration of a fan-out (decided 2026-12-09) — that must not be
+  // re-run: its provider call already went out (audit A2: a cancel+re-run
+  // would pay the provider a second time for the same content; a started run
+  // the stop rule leaves to finish would be paid for twice), or it is a
+  // budgeted render whose worker is still heartbeating (Track 0.11 follow-up:
+  // a re-run would restart hours of render from zero). Poll it to completion
+  // instead of creating a new job. The adopted job keeps its original credit
+  // reservation (committed on completion / refunded on failure by the normal
+  // lifecycle), and the reconcile system owns its terminal outcome if its
+  // worker is gone — so the poll below sees a terminal status, or gives up at
+  // its ceilings through the stop rule (the job left to finish, charged) like
+  // any dispatch's poll. Which jobs are adopted: cancelInFlightChildJobs.
+  // A node inside a sub-workflow takes only its own instance's job (its path).
+  const adopted = takeAdoptedJob(ctx, node.id, iterationIndex, idempotencyScope)
+  if (adopted) {
+    console.log(
+      `[orchestrator/resume] node ${node.id}${iterationIndex === undefined ? "" : ` iteration ${iterationIndex}`}: ` +
+      `adopting in-flight job ${adopted.jobId} (provider already paid) — polling instead of re-running`,
+    )
+    ctx.onJobCreated?.(node.id, adopted.jobId)
+    // Same ceilings the original dispatch had: the budget the adopted job's
+    // row declares (`cancelInFlightChildJobs` reads it through the registry).
+    // A live render's clocks also start where the original dispatch's did
+    // (`adopted.clocks`), so no re-pick hands it a fresh budget.
+    const adoptedCeilings = nodeCeilings(adopted.budgetMs)
+    addBudgetExcess(ctx, adoptedCeilings.excessMs)
+    try {
+      return await pollJobToCompletion(
         adopted.jobId, node.type, ctx, adopted.usageLogId, adopted.creditsReserved, adoptedCeilings, adopted.clocks,
+        adopted.watchDeadSend === true,
       )
+    } catch (err) {
+      if (!(err instanceof DeadSendReplacedError)) throw err
+      // Its send died before its task id came back: failed and refunded by
+      // the poll. The step runs fresh below — unless the run was stopped, has
+      // already ended, or its status cannot be read: then nothing new starts
+      // (decided 2026-12-09). An ended run's attempt then writes no status over
+      // the end it has (`ctx.runAlreadyEnded`, read at the level boundary).
+      const next = await afterDeadSend(ctx)
+      if (next === "stopped") throw deadSendStoppedError()
+      if (next === "ended") {
+        ctx.runAlreadyEnded = true
+        throw deadSendRunEndedError()
+      }
+      if (next === "unknown") throw deadSendStatusUnreadError()
+      console.warn(`[orchestrator/resume] node ${node.id}${iterationIndex === undefined ? "" : ` iteration ${iterationIndex}`}: adopted job ${adopted.jobId} never started — running it fresh`)
     }
   }
 
@@ -2465,7 +2501,7 @@ async function executeWorkerNode(
     workflow_execution_id: ctx.executionId,
     user_id: ctx.userId,
     status: "pending",
-    input_data: { type: node.type, node_id: node.id, ...(iterationIndex !== undefined ? { iterationIndex } : {}) },
+    input_data: { type: node.type, node_id: node.id, ...(iterationIndex !== undefined ? { iterationIndex } : {}), ...subWorkflowScopeStamp(idempotencyScope) },
     job_type: node.type,
     // An Apply EDL preview (proxy) is private on every lane (F1). The node's
     // data already carries this run's overrides (merged before seeding).
@@ -3110,6 +3146,9 @@ async function executeWorkerNode(
     type: node.type,
     node_id: node.id,
     ...(iterationIndex !== undefined ? { iterationIndex } : {}),
+    // Inside a sub-workflow, the path the node ran under — after the payload
+    // too, so no payload field can drop or replace it (decided 2026-12-09).
+    ...subWorkflowScopeStamp(idempotencyScope),
     // The gate's ffprobe of the reference clips, so the settlement (worker or
     // reconcile cron) prices from the SAME numbers the reservation below does.
     ...(refVideoDurationsSec ? { refVideoDurationsSec } : {}),
@@ -3545,10 +3584,14 @@ function completedJobResult(
  *
  * This loads the prior attempt's COMPLETED iteration jobs (matched by
  * executionId + node_id + the `iterationIndex` stamped on input_data) so the
- * re-run REUSES their output instead of re-executing them. Pending/processing
- * iterations were already cancelled+refunded by cancelInFlightChildJobs, so they
- * re-run fresh and charge once. Net: no data-loss, no double-charge, no
- * duplicate provider spend.
+ * re-run REUSES their output instead of re-executing them. An iteration still
+ * in flight whose paid call already went out, and which the stop rule leaves
+ * to finish, was ADOPTED by cancelInFlightChildJobs under the same (node,
+ * iteration) identity (`ctx.adoptableIterations`, decided 2026-12-09): the
+ * re-run polls that job for its index instead of dispatching it again
+ * (executeWorkerNode, `takeAdoptedJob`). Every other pending/processing
+ * iteration was cancelled+refunded there, so it re-runs fresh and charges
+ * once. Net: no data-loss, no double-charge, no duplicate provider spend.
  *
  * Safe by construction: the items list is derived from the carried-forward
  * (immutable, already-completed) upstream, so index i maps to the same item
@@ -3577,7 +3620,9 @@ export async function loadCompletedFanOutIterations(
   if (error || !jobs) return byIndex
   for (const j of jobs) {
     const inp = (j.input_data as Record<string, unknown> | null) ?? {}
-    if (inp.node_id !== nodeId) continue
+    // A job a node inside a sub-workflow made is that inner node's, whatever
+    // its id (decided 2026-12-09): never an item of this top-level node.
+    if (inp.node_id !== nodeId || isSubWorkflowJob(inp)) continue
     const idx = typeof inp.iterationIndex === "number" ? inp.iterationIndex : undefined
     if (idx === undefined || byIndex.has(idx)) continue
     try {
@@ -3758,6 +3803,9 @@ async function readStopRuleRow(jobId: string): Promise<(StopRuleRow & { live: bo
 /** Today's ceilings — what every job that declares no budget polls under. */
 const DEFAULT_NODE_CEILINGS: NodeCeilings = nodeCeilings()
 
+/** What a watched send's poll reads besides (`dead-send.ts`). */
+const WATCHED_SEND_COLUMNS = "provider_task_id, provider_call_started_at, reconcile_last_error"
+
 /** The row `pollJobToCompletion` reads each tick. */
 interface JobPollRow extends RoutedWaitRow {
   status: string
@@ -3770,6 +3818,9 @@ interface JobPollRow extends RoutedWaitRow {
   error_detail?: string | null
   slot_wait_ms?: number | null
   lane_wait_ms?: number | null
+  provider_task_id?: string | null
+  provider_call_started_at?: string | null
+  reconcile_last_error?: string | null
 }
 
 async function pollJobToCompletion(
@@ -3783,7 +3834,13 @@ async function pollJobToCompletion(
    *  clocks count from the row, not from this call. Omitted → today's clocks
    *  (dispatch = now, processing = first poll that sees `processing`). */
   clocks?: AdoptedJobClocks,
+  /** An ADOPTED send whose task id is not back (decided 2026-12-09): each
+   *  tick also reads its heartbeat, and a send whose worker is gone is failed
+   *  and refunded — `DeadSendReplacedError`, the step runs fresh. Watched until
+   *  its task id comes back. */
+  watchDeadSend = false,
 ): Promise<ExecuteNodeResult> {
+  let watchingSend = watchDeadSend
   let processingStartTime: number | null = clocks?.processingStartedAtMs ?? null
   /** Raised once, the first tick the row reads as a routed run waiting on its
    *  route (lib/routed-wait.ts): both node clocks grow to the routed wait, and
@@ -3879,11 +3936,21 @@ async function pollJobToCompletion(
     // `slot_wait_ms` (migration 451) and `lane_wait_ms` (migration 568) only
     // once each has reached this shared database: naming a missing column
     // fails the whole select (poll-job-row.ts drops exactly the missing one).
-    const POLL_COLUMNS = `status, output_data, error_message, progress, credits_actual, credits, error_hint, error_detail, ${ROUTED_WAIT_COLUMNS}`
+    const POLL_COLUMNS = `status, output_data, error_message, progress, credits_actual, credits, error_hint, error_detail, ${ROUTED_WAIT_COLUMNS}${watchingSend ? `, ${WATCHED_SEND_COLUMNS}` : ""}`
     const { data: jobRecord } = await readPollJobRow<JobPollRow>(jobId, POLL_COLUMNS)
 
     if (!jobRecord) {
       throw new Error(`Job ${jobId} not found`)
+    }
+    // A watched send (decided 2026-12-09): its task id back → an adopted job
+    // like any other; its worker gone (or the sweep got there first) → the
+    // send is replaced and the step runs fresh, before the failure below
+    // would end the node.
+    if (watchingSend) {
+      if (jobRecord.provider_task_id) watchingSend = false
+      else if ((isDeadSend(jobRecord, Date.now()) || isSweptDeadSend(jobRecord)) && (await replaceDeadSend(jobId, Date.now()))) {
+        throw new DeadSendReplacedError(jobId)
+      }
     }
     if (!routedWaitCounted && waitsOnRoute(jobRecord)) {
       routedWaitCounted = true
@@ -4015,7 +4082,9 @@ async function pollJobToCompletion(
     // resume then does with the child depends on its row, NOT on this throw:
     // one that finished meanwhile is picked up by `reconcileNodeStatesFromJobs`;
     // one still in flight WITH `provider_task_id` is adopted and re-polled
-    // (`cancelInFlightChildJobs`); a BUDGETED render (apply-edl) whose worker
+    // (`cancelInFlightChildJobs`), and so is a started run the stop rule
+    // leaves to finish — a fan-out iteration's included, for its own index
+    // (decided 2026-12-09); a BUDGETED render (apply-edl) whose worker
     // is still heartbeating is adopted too, and polled on its original clocks —
     // the render never restarts because the orchestrator did. Any other job
     // still in flight WITHOUT a provider task (a short ffmpeg job, or a render

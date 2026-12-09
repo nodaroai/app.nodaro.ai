@@ -241,7 +241,29 @@ the edit it renders) is held to that budget instead, and the run's
 limit grows by the same amount — so only runs containing a long render
 may run longer. If the orchestrator restarts mid-run, a budgeted node
 whose worker is still alive is re-attached rather than re-run, on the
-clock it started with. Sub-workflows (referenced via the `sub-workflow` node
+clock it started with. So is a step whose request already went out to
+the model and that is being left to finish — including one item of a
+node that runs once per list item: the resumed run waits for that
+result instead of asking (and charging) for it a second time. If that
+step fails, the node fails as it would have without the restart. A
+video whose request went out but whose task was never confirmed is
+waited for only while its worker is still alive: once the worker is
+gone, that attempt is failed and refunded and the step runs again. A
+run that was stopped or discarded starts nothing new for it: the step
+says it was stopped and not run again and, when nothing else failed
+beside it, the run ends as the Stop it is (a discarded run stays
+discarded). A run that has already ended starts nothing new either:
+the step fails, and the restarted attempt stops without changing the
+status, message or end time the run already has. When the run's status
+cannot be read, even on a second try, nothing new starts and the step
+fails. Each step inside a sub-workflow is matched to its own instance
+of that sub-workflow, so a restart never hands one instance's result to
+another. A step started before that matching existed does not record
+where it ran, so it is matched as before: the first step with its
+node's id to resume takes it, at the top level or inside any
+sub-workflow. An item of a list started then is not taken: it finishes
+on its own, charged, and the item runs again.
+Sub-workflows (referenced via the `sub-workflow` node
 type) execute recursively with a depth limit of 5 and cycle detection.
 
 ## 6. Auth model — three modes

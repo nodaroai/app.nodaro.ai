@@ -934,6 +934,29 @@ export interface AdoptedJobClocks {
   readonly queuedMs?: number
 }
 
+/** An in-flight child job a re-picked orchestrator ADOPTS — polls to its end —
+ *  instead of making a new one (`cancelInFlightChildJobs` decides which). */
+export interface AdoptedChildJob {
+  jobId: string
+  usageLogId?: string
+  creditsReserved?: number
+  /** The budget the job's row declares (`lib/job-budget.ts`, read off
+   *  `job_type` + `input_data` exactly as the orchestrator read the dispatched
+   *  payload), so the adopting poll runs under the ceilings the original
+   *  dispatch had. Undefined → the default ceilings. */
+  budgetMs?: number
+  /** Where the adopting poll's clocks start — set for a live budgeted render
+   *  (and a job still waiting for its slot) only: the row's ORIGINAL dispatch
+   *  and pickup, so a re-pick never hands the render a fresh budget.
+   *  Undefined for a provider-task adoption, whose clocks start at adoption. */
+  clocks?: AdoptedJobClocks
+  /** A send whose task id had not come back when it was adopted, on the
+   *  default provider (decided 2026-12-09): the adopting poll watches its
+   *  worker's heartbeat, and once it is stale with still no task id the job is
+   *  failed and refunded and the step runs fresh (`lib/reconcile/dead-send.ts`). */
+  watchDeadSend?: boolean
+}
+
 export interface OrchestratorContext {
   /** The nodes that try every one of their kind (`usecaseTriesEvery`): a
    *  node named here that runs over a list tries every item (a Clip Pack's
@@ -1044,15 +1067,34 @@ export interface OrchestratorContext {
    *  one: a provider job whose call already went out (audit A2 — no second
    *  provider charge), or a budgeted render whose worker is still heartbeating
    *  (Track 0.11 follow-up — the render never restarts; `clocks` carry its
-   *  original start). Keyed by owning node id; populated on re-pick by
-   *  cancelInFlightChildJobs. */
-  adoptableJobs?: Map<string, {
-    jobId: string
-    usageLogId?: string
-    creditsReserved?: number
-    budgetMs?: number
-    clocks?: AdoptedJobClocks
-  }>
+   *  original start). Keyed by the owning node's adoption slot — its id at
+   *  the top level, its sub-workflow path and id inside a sub-workflow
+   *  (`adoptionSlot`, decided 2026-12-09); populated on re-pick by
+   *  cancelInFlightChildJobs. A node's single run only — a fan-out's
+   *  iterations are in `adoptableIterations`. */
+  adoptableJobs?: Map<string, AdoptedChildJob>
+  /** The same for a fan-out's ITERATIONS (decided 2026-12-09): node slot →
+   *  iteration index → the job the prior attempt started for that iteration,
+   *  whose paid call already went out and which the stop rule leaves to finish.
+   *  The resumed fan-out polls it for that index instead of dispatching the
+   *  iteration again (`takeAdoptedJob`), so no one pays for it twice. Kept
+   *  apart from `adoptableJobs`, whose entries a Stop finishes before the run
+   *  ends: a re-picked run claimed `stopping` does not wait for these — they
+   *  finish in the owner's library, charged, and nothing is run again. */
+  adoptableIterations?: Map<string, Map<number, AdoptedChildJob>>
+  /** Single-run adoptions of rows made before the sub-workflow stamp existed,
+   *  by node id: the first node of that id to ask takes one, at the top level
+   *  or inside any sub-workflow, as before the stamp (decided 2026-12-09;
+   *  `setAsideUnstampedAdoptions`). */
+  unstampedJobs?: Map<string, AdoptedChildJob>
+  /** A Stop after current is finishing this re-picked run's adopted jobs
+   *  (the orchestrator's `finishingAdopted`): nothing new may start, so a dead
+   *  send it replaces is not run again (decided 2026-12-09). */
+  finishingAdoptedOnly?: boolean
+  /** A step whose adopted send died found the run already ended — another
+   *  writer (a sweep onto a live run) wrote its end (decided 2026-12-09). This
+   *  attempt ends at its level boundary and writes no status over that end. */
+  runAlreadyEnded?: boolean
   /** Whether this execution is running a published app (affects free-tier app credit allowance) */
   isAppRun?: boolean
   /**

@@ -110,7 +110,7 @@ vi.mock("@/lib/reconcile/node-states.js", () => ({
 }))
 
 vi.mock("@/lib/reconcile/cancel-inflight-jobs.js", () => ({
-  cancelInFlightChildJobs: vi.fn().mockResolvedValue({ cancelled: 0, adoptable: new Map() }),
+  cancelInFlightChildJobs: vi.fn().mockResolvedValue({ cancelled: 0, adoptable: new Map(), adoptableIterations: new Map() }),
 }))
 
 vi.mock("@/lib/execution-writes.js", () => ({

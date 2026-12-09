@@ -107,7 +107,7 @@ vi.mock("@/lib/reconcile/node-states.js", () => ({
   reconcileNodeStatesFromJobs: vi.fn(async (states: unknown) => ({ next: states, changed: false })),
 }))
 vi.mock("@/lib/reconcile/cancel-inflight-jobs.js", () => ({
-  cancelInFlightChildJobs: vi.fn().mockResolvedValue({ cancelled: 0, adoptable: new Map() }),
+  cancelInFlightChildJobs: vi.fn().mockResolvedValue({ cancelled: 0, adoptable: new Map(), adoptableIterations: new Map() }),
 }))
 vi.mock("@/lib/execution-writes.js", () => ({ updateExecutionWithRetry: mocks.updateExecutionWithRetry }))
 vi.mock("@/lib/orchestration-queue.js", () => ({ orchestrationQueue: { getJob: mocks.getJob } }))
@@ -294,7 +294,7 @@ describe("orchestrator resume — a live budgeted render is re-attached, not res
       budgetMs: 4 * 60 * MIN,
       clocks: { dispatchedAtMs: Date.now() - 61 * MIN, processingStartedAtMs: Date.now() - 60 * MIN },
     }
-    vi.mocked(cancelInFlightChildJobs).mockResolvedValueOnce({ cancelled: 0, adoptable: new Map([["cut", adopted]]) })
+    vi.mocked(cancelInFlightChildJobs).mockResolvedValueOnce({ cancelled: 0, adoptable: new Map([["cut", adopted]]), adoptableIterations: new Map(), unstampedSlots: new Set() })
     let seen: OrchestratorContext["adoptableJobs"]
     mocks.setExecuteNodeImpl(async (nodeId, ctx) => {
       if (nodeId === "cut") seen = (ctx as unknown as OrchestratorContext).adoptableJobs
@@ -306,5 +306,25 @@ describe("orchestrator resume — a live budgeted render is re-attached, not res
     // …and its children still waiting for a concurrency slot (concurrency lanes, decided 2026-10-30).
     expect(cancelInFlightChildJobs).toHaveBeenCalledWith("exec-1", "owner-1", { adoptLiveBudgetedRenders: true, adoptQueued: true })
     expect(seen?.get("cut")).toEqual(adopted)
+  })
+
+  it("the started fan-out iterations it adopts reach the node executor too, by node and index (decided 2026-12-09)", async () => {
+    const iterations = new Map([["cut", new Map([[2, { jobId: "j-iter-2", usageLogId: "ul-2", creditsReserved: 40 }]])]])
+    vi.mocked(cancelInFlightChildJobs).mockResolvedValueOnce({ cancelled: 0, adoptable: new Map(), adoptableIterations: iterations, unstampedSlots: new Set() })
+    let seen: OrchestratorContext["adoptableIterations"]
+    let single: OrchestratorContext["adoptableJobs"]
+    mocks.setExecuteNodeImpl(async (nodeId, ctx) => {
+      if (nodeId === "cut") {
+        seen = (ctx as unknown as OrchestratorContext).adoptableIterations
+        single = (ctx as unknown as OrchestratorContext).adoptableJobs
+      }
+      return { output: { text: "x" }, creditsUsed: 0 }
+    })
+
+    await runOrchestratorJob(makeJob(), "tok")
+
+    expect(seen?.get("cut")?.get(2)).toEqual({ jobId: "j-iter-2", usageLogId: "ul-2", creditsReserved: 40 })
+    // Iterations never become a single-shot adoption (a Stop finishes those, not these).
+    expect(single).toBeUndefined()
   })
 })

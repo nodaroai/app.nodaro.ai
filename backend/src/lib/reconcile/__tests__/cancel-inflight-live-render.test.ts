@@ -23,6 +23,8 @@ const db = vi.hoisted(() => ({
   refunds: [] as string[],
   /** Before migration 451 reaches the database: a select naming the column fails. */
   slotWaitColumnMissing: false,
+  /** An update this answers with a database error instead of applying it. */
+  failUpdate: null as null | ((patch: Record<string, unknown>) => boolean),
 }))
 
 vi.mock("../../supabase.js", () => {
@@ -56,6 +58,7 @@ vi.mock("../../supabase.js", () => {
     const settle = async () => {
       if (op === "update") {
         db.casFilters.push({ ...filters })
+        if (db.failUpdate?.(patch)) return { data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } }
         const row = db.truth.get(filters["eq:id"] as string)
         if (!row || !matches(row) || !(await passesOr(row))) return { data: [], error: null }
         db.truth.set(row.id as string, { ...row, ...patch })
@@ -90,11 +93,15 @@ vi.mock("../../video-route-schema.js", async (importOriginal) => ({
 }))
 // Concurrency lanes: a child cancelled outside a resume leaves its line (withdraw.test.ts) — never a real Redis here.
 vi.mock("../../concurrency-lanes/withdraw.js", () => ({ withdrawFromLane: vi.fn(async (_jobId: string) => {}) }))
+// What a failure write starts on its way out (job-failure.ts), kept out of this unit.
+vi.mock("../../mcp/flows/hydrate.js", () => ({ hydrateFlowNodeForJob: vi.fn(async () => {}) }))
+vi.mock("../../image-set-storage.js", () => ({ discardEndedSetImages: vi.fn(async () => {}) }))
 vi.mock("../../credits-job-lifecycle.js", () => ({
   refundReservedCreditsForJob: vi.fn(async (id: string) => { db.refunds.push(id); return 1 }),
 }))
 
 import { cancelInFlightChildJobs, isLiveRenderRow, LIVE_PRE_TASK_STAMP_MS } from "../cancel-inflight-jobs.js"
+import { DEAD_SEND_MARKER } from "../dead-send.js"
 import { STALE_THRESHOLD_MS } from "../types.js"
 import { declaredJobBudgetMs } from "../../job-budget.js"
 import { syncHttpIdempotencyKey } from "../../../services/workflow-engine/idempotency-key.js"
@@ -143,6 +150,7 @@ beforeEach(() => {
   vi.setSystemTime(NOW)
   db.casFilters = []
   db.refunds = []
+  db.failUpdate = null
 })
 afterEach(() => {
   vi.useRealTimers()
@@ -323,8 +331,8 @@ describe("the supersede-cancel never races a render that came alive (no double d
     expect(adoptable.size).toBe(0)
   })
 
-  it("first live row per node wins; a second one for the same node is cancelled", async () => {
-    stage([renderRow(), renderRow({ id: "j-dup" })])
+  it("the oldest live row per node wins (whatever order they are read in); a second one for the same node is cancelled", async () => {
+    stage([renderRow({ id: "j-dup", created_at: iso(100 * MINUTE) }), renderRow()])
     const { cancelled, adoptable } = await cancelInFlightChildJobs("exec-1", "owner-1", RESUME)
     expect(adoptable.get("cut")?.jobId).toBe("j-render")
     expect(cancelled).toBe(1)
@@ -480,5 +488,137 @@ describe("a cancelled resume job gives back this run's request key, never a rout
     expect(cancelled).toBe(0)
     expect(adoptable.get("script")?.jobId).toBe("j-script")
     expect(db.truth.get("j-script")!.idempotency_key).toBe(SCRIPT_KEY)
+  })
+})
+
+// A dead send (decided 2026-12-09): a video whose send mark is set but whose
+// task id never came back, on the default provider (the `pre-task` sentinel
+// its worker beats), is adopted by the resume only while that worker is
+// demonstrably alive — the same heartbeat a live render is judged by. Once the
+// heartbeat is stale it is failed and refunded at once and its node (or item)
+// runs fresh. The fail is pinned to the row as it was judged: a beat, a re-pick
+// or a task id landing since rewrites the stamp, the flip misses, and the row
+// is read again.
+describe("orchestrator resume — a sent video whose task id never came back", () => {
+  const SENT_INPUT = { node_id: "clip", type: "image-to-video", provider: "seedance-2-5" }
+  function sentRow(over: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+      id: "j-sent", status: "processing", job_type: "image-to-video", input_data: SENT_INPUT,
+      provider_task_id: null, provider_kind: "pre-task", provider_call_started_at: iso(1 * MINUTE),
+      video_send_started_at: iso(40 * MINUTE), created_at: iso(41 * MINUTE), started_at: iso(40 * MINUTE),
+      usage_log_id: "ul-sent", credits: 40, reconcile_attempts: 0, reconcile_last_error: null, ...over,
+    }
+  }
+  const STALE = iso(LIVE_PRE_TASK_STAMP_MS + 1 * MINUTE)
+
+  it("its worker still beating: adopted, and watched for a dead send — nothing written", async () => {
+    stage([sentRow()])
+    const { adoptable, cancelled } = await cancelInFlightChildJobs("exec-1", "owner-1", RESUME)
+    expect(adoptable.get("clip")).toEqual({ jobId: "j-sent", usageLogId: "ul-sent", creditsReserved: 40, watchDeadSend: true })
+    expect(cancelled).toBe(0)
+    expect(db.casFilters).toHaveLength(0)
+    expect(db.refunds).toHaveLength(0)
+  })
+
+  it("its heartbeat stale: the request key this run sent is given back with the fail, as a superseded cancel gives it; a route's own key stays", async () => {
+    stage([
+      sentRow({ provider_call_started_at: STALE, idempotency_key: "wf-exec-1-clip" }),
+      sentRow({ id: "j-own", provider_call_started_at: STALE, idempotency_key: "route-own-key", input_data: { ...SENT_INPUT, node_id: "clip-2" }, created_at: iso(42 * MINUTE) }),
+    ])
+    await cancelInFlightChildJobs("exec-1", "owner-1", RESUME)
+
+    expect(db.truth.get("j-sent")!).toMatchObject({ status: "failed", idempotency_key: null })
+    expect(db.truth.get("j-own")!).toMatchObject({ status: "failed", idempotency_key: "route-own-key" })
+  })
+
+  it("its heartbeat stale: failed and refunded at once, its node released, not adopted — the node runs fresh", async () => {
+    stage([sentRow({ provider_call_started_at: STALE })])
+    const { adoptable, adoptableIterations } = await cancelInFlightChildJobs("exec-1", "owner-1", RESUME)
+
+    expect(adoptable.size).toBe(0)
+    expect(adoptableIterations.size).toBe(0)
+    const row = db.truth.get("j-sent")!
+    expect(row.status).toBe("failed")
+    expect(row.reconcile_last_error).toBe(DEAD_SEND_MARKER)
+    expect(row.reconcile_attempts).toBe(1)
+    // Released from its node, as a superseded cancel is: the crash recovery never maps it onto the re-run.
+    expect((row.input_data as Record<string, unknown>).node_id).toBeUndefined()
+    expect((row.input_data as Record<string, unknown>).superseded_node_id).toBe("clip")
+    expect(db.refunds).toEqual(["j-sent"])
+    // Pinned to the row as it was judged dead.
+    expect(db.casFilters.at(-1)).toMatchObject({
+      "eq:id": "j-sent", "eq:provider_call_started_at": STALE, "is:provider_task_id": null, "eq:provider_kind": "pre-task",
+    })
+  })
+
+  it("a fan-out item whose send is dead is failed and refunded, and not adopted for its index", async () => {
+    stage([sentRow({ provider_call_started_at: STALE, input_data: { ...SENT_INPUT, iterationIndex: 2 } })])
+    const { adoptableIterations } = await cancelInFlightChildJobs("exec-1", "owner-1", RESUME)
+    expect(adoptableIterations.size).toBe(0)
+    expect(db.truth.get("j-sent")!.status).toBe("failed")
+    expect(db.refunds).toEqual(["j-sent"])
+  })
+
+  it("a beat or a re-pick lands between the read and the fail: the flip misses, and the now-live send is adopted and watched", async () => {
+    stage([sentRow({ provider_call_started_at: STALE })], [sentRow({ provider_call_started_at: iso(0) })])
+    const { adoptable } = await cancelInFlightChildJobs("exec-1", "owner-1", RESUME)
+    expect(adoptable.get("clip")).toMatchObject({ jobId: "j-sent", watchDeadSend: true })
+    expect(db.truth.get("j-sent")!.status).toBe("processing")
+    expect(db.refunds).toHaveLength(0)
+  })
+
+  it("its task id lands between the read and the fail: the flip misses, and the row is adopted by its task id", async () => {
+    stage([sentRow({ provider_call_started_at: STALE })], [sentRow({ provider_task_id: "task-1", provider_kind: "kie-video", provider_call_started_at: iso(0) })])
+    const { adoptable } = await cancelInFlightChildJobs("exec-1", "owner-1", RESUME)
+    expect(adoptable.get("clip")?.jobId).toBe("j-sent")
+    expect(adoptable.get("clip")?.watchDeadSend).toBeUndefined()
+    expect(db.truth.get("j-sent")!.status).toBe("processing")
+    expect(db.refunds).toHaveLength(0)
+  })
+
+  it("the reconcile sweep failed it between the read and the fail: the flip misses, the swept row is released from its node, nothing more is refunded", async () => {
+    stage([sentRow({ provider_call_started_at: STALE })], [sentRow({ provider_call_started_at: STALE, status: "failed", reconcile_last_error: "reconcile_no_recovery" })])
+    const { adoptable } = await cancelInFlightChildJobs("exec-1", "owner-1", RESUME)
+    expect(adoptable.size).toBe(0)
+    const row = db.truth.get("j-sent")!
+    expect((row.input_data as Record<string, unknown>).node_id).toBeUndefined()
+    expect((row.input_data as Record<string, unknown>).superseded_node_id).toBe("clip")
+    expect(db.refunds).toHaveLength(0)
+  })
+
+  it("a swept send gives back the request key this run sent, so the step's new request is not answered with the swept job", async () => {
+    const swept = { provider_call_started_at: STALE, idempotency_key: "wf-exec-1-clip" }
+    stage([sentRow(swept)], [sentRow({ ...swept, status: "failed", reconcile_last_error: "reconcile_no_recovery" })])
+    await cancelInFlightChildJobs("exec-1", "owner-1", RESUME)
+    expect(db.truth.get("j-sent")!).toMatchObject({ status: "failed", idempotency_key: null })
+  })
+
+  it("a release the database answers with an error is logged, not thrown: the resume goes on", async () => {
+    const swept = { provider_call_started_at: STALE, idempotency_key: "wf-exec-1-clip" }
+    stage([sentRow(swept)], [sentRow({ ...swept, status: "failed", reconcile_last_error: "reconcile_no_recovery" })])
+    db.failUpdate = (patch) => "idempotency_key" in patch
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      const { adoptable } = await cancelInFlightChildJobs("exec-1", "owner-1", RESUME)
+      expect(adoptable.size).toBe(0)
+      expect(warn.mock.calls.some(([line]) => String(line).includes("j-sent") && String(line).includes("could not release"))).toBe(true)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it("a send on a routed lane is not judged by the worker's heartbeat: adopted as before, never failed here", async () => {
+    stage([sentRow({ provider_kind: "alternate-route", provider_call_started_at: STALE })])
+    const { adoptable } = await cancelInFlightChildJobs("exec-1", "owner-1", RESUME)
+    expect(adoptable.get("clip")?.jobId).toBe("j-sent")
+    expect(adoptable.get("clip")?.watchDeadSend).toBeUndefined()
+    expect(db.casFilters).toHaveLength(0)
+  })
+
+  it("a cancel that ends the run never fails a dead send: it is left to finish, as every started run is", async () => {
+    stage([sentRow({ provider_call_started_at: STALE })])
+    await cancelInFlightChildJobs("exec-1", "owner-1")
+    expect(db.truth.get("j-sent")!.status).toBe("processing")
+    expect(db.refunds).toHaveLength(0)
   })
 })

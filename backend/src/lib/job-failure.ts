@@ -70,6 +70,12 @@ export interface MarkJobFailedInput {
   readonly from?: readonly string[]
   /** Flip only while the row still holds this `provider_task_id` (a claim the caller made). Absent: any. */
   readonly whileTaskIdIs?: string
+  /** Flip only while the row is still a send its worker never confirmed: on
+   *  the `pre-task` sentinel, with no task id, and stamped exactly this
+   *  (`null`: no stamp) — the stamp the caller judged stale. A beat, a re-pick
+   *  or a task id since rewrites the stamp, and the flip matches no row
+   *  (`lib/reconcile/dead-send.ts`, decided 2026-12-09). Absent: any. */
+  readonly whilePreTaskStampIs?: string | null
 }
 
 /**
@@ -109,9 +115,15 @@ export async function markJobFailedDetailed(jobId: string, input: MarkJobFailedI
       })
       .eq("id", jobId)
       .in("status", [...(input.from ?? FAILABLE_STATUSES)])
+    const claimed = input.whileTaskIdIs !== undefined ? flip.eq("provider_task_id", input.whileTaskIdIs) : flip
+    const pinned = input.whilePreTaskStampIs === undefined
+      ? claimed
+      : input.whilePreTaskStampIs === null
+        ? claimed.eq("provider_kind", "pre-task").is("provider_task_id", null).is("provider_call_started_at", null)
+        : claimed.eq("provider_kind", "pre-task").is("provider_task_id", null).eq("provider_call_started_at", input.whilePreTaskStampIs)
     // user_id + server_output (695): what a video store kept beside its
     // playable copy, discarded below.
-    return (input.whileTaskIdIs !== undefined ? flip.eq("provider_task_id", input.whileTaskIdIs) : flip).select(cols)
+    return pinned.select(cols)
   })
 
   if (error) {

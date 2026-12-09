@@ -11847,6 +11847,7 @@ export const de: ChromeDict = {
   "nodeRun.tightenReviewListDriven": "„Vor dem Rendern prüfen“ ist nicht verfügbar, wenn der Node einmal pro Listeneintrag läuft – deaktiviere es, um die Liste auszuführen.",
   "nodeRun.stoppedFinishing": "Gestoppt. Dieser Schritt war bereits an das Modell gesendet, daher wird er in „Meine Bibliothek“ fertiggestellt und berechnet.",
   "nodeRun.timedOutFinishing": "Warten beendet. Dieser Schritt war bereits an das Modell gesendet, daher wird er in „Meine Bibliothek“ fertiggestellt und berechnet.",
+  "nodeRun.stoppedNotRerun": "Gestoppt. Die Anfrage dieses Schritts wurde gesendet, aber es kann kein Ergebnis mehr ankommen, daher wurden die Credits zurückerstattet. Er wurde nicht erneut ausgeführt, weil der Lauf gestoppt wurde.",
   "nodeRun.usecaseListDriven": "Der Node „{label}“ verarbeitet eine Aufnahme. Nutze für jede Aufnahme eine eigene Workflow-Ausführung.",
   "nodeRun.usecaseListDrivenEpisode": "Der Node „{label}“ verarbeitet die Aufnahmen eines Gesprächs. Nutze für jede Episode eine eigene Workflow-Ausführung.",
   "nodeRun.clipPackNoneRendered": "Keiner der {count} Clips konnte gerendert werden: {reason}.",

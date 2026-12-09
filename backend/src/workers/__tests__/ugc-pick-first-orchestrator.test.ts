@@ -63,7 +63,7 @@ const mocks = vi.hoisted(() => {
     },
     insert: () => ({ select: () => ({ single: async () => ({ data: null, error: null }) }) }),
   }))
-  const cancelInFlightChildJobs = vi.fn().mockResolvedValue({ cancelled: 0, adoptable: new Map() })
+  const cancelInFlightChildJobs = vi.fn().mockResolvedValue({ cancelled: 0, adoptable: new Map(), adoptableIterations: new Map() })
 
   return { executeNode, executeNodeCalls, outputs, failures, runningStates, updateExecutionWithRetry, directUpdates, from, workflows, execSelectRow, cancelInFlightChildJobs }
 })

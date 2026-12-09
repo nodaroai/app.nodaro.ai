@@ -43,7 +43,9 @@ export const TIMED_OUT_FINISHING_MESSAGE = "Stopped waiting. This step had alrea
  * list says it per model, `stopFinishesStartedRun`). Every job follows the
  * stop rule itself ({@link finishesWhenStopped}); this marks the lanes a
  * RESUMED run leaves to finish when it finds them started, instead of
- * cancelling and re-running them (`cancelInFlightChildJobs`).
+ * cancelling and re-running them — adopted by the node or fan-out iteration
+ * they belong to, which waits for them (`cancelInFlightChildJobs`, decided
+ * 2026-12-09).
  */
 export function followsStartedRunToEnd(model: unknown): boolean {
   return stopFinishesStartedRun(model) || isSeedanceExtendProvider(model) || model === SEEDANCE_DRAFT_FINALIZE_PROVIDER

@@ -966,7 +966,10 @@ async function freeForNextSend(jobId: string, held: string, inputData: Record<st
   try {
     const { data } = await supabase
       .from("jobs")
-      .update({ provider_kind: "pre-task", provider_task_id: null })
+      // Restamped as `recordFallback` does: back on the sentinel, the row's worker
+      // is the one that freed it, alive now — an old stamp would read as a dead
+      // send to the resume and as stale to the sweep (decided 2026-12-09).
+      .update({ provider_kind: "pre-task", provider_task_id: null, provider_call_started_at: new Date().toISOString() })
       .eq("id", jobId)
       .eq("provider_kind", ALTERNATE_ROUTE_PROVIDER_KIND)
       .eq("provider_task_id", held)
@@ -1089,7 +1092,8 @@ async function freeBusyTask(jobId: string, held: string, inputData: Record<strin
   try {
     const { data } = await supabase
       .from("jobs")
-      .update({ provider_kind: "pre-task", provider_task_id: null, input_data: inputData })
+      // Restamped as `recordFallback` does (see freeForNextSend).
+      .update({ provider_kind: "pre-task", provider_task_id: null, provider_call_started_at: new Date().toISOString(), input_data: inputData })
       .eq("id", jobId)
       .eq("provider_kind", ALTERNATE_ROUTE_PROVIDER_KIND)
       .eq("provider_task_id", held)

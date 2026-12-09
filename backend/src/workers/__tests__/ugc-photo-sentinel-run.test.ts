@@ -78,7 +78,7 @@ vi.mock("@/services/workflow-engine/node-executor.js", () => ({
 vi.mock("@/lib/reconcile/node-states.js", () => ({
   reconcileNodeStatesFromJobs: vi.fn(async (states: unknown) => ({ next: states, changed: false })),
 }))
-vi.mock("@/lib/reconcile/cancel-inflight-jobs.js", () => ({ cancelInFlightChildJobs: vi.fn().mockResolvedValue({ cancelled: 0, adoptable: new Map() }) }))
+vi.mock("@/lib/reconcile/cancel-inflight-jobs.js", () => ({ cancelInFlightChildJobs: vi.fn().mockResolvedValue({ cancelled: 0, adoptable: new Map(), adoptableIterations: new Map() }) }))
 vi.mock("@/lib/execution-writes.js", () => ({ updateExecutionWithRetry: vi.fn().mockResolvedValue({ ok: true, cancelledRace: false, attempts: 1 }) }))
 vi.mock("@/services/execution-stats.js", () => ({
   buildStatsKey: vi.fn().mockReturnValue(null),

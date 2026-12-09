@@ -46,6 +46,8 @@ import { reconcileNodeStatesFromJobs } from "../lib/reconcile/node-states.js"
 import { chargedCreditsOfRejection, fanOutProgressOfRejection, retainedOutputOfRejection } from "../services/workflow-engine/failed-node-output.js"
 import { settleRunStepCharges } from "../services/workflow-engine/run-step-charges.js"
 import { usecaseFanOutRefusal } from "../services/workflow-engine/use-case-request.js"
+import { hasAdoptionForTopLevelNode, hasTopLevelAdoption, setAsideUnstampedAdoptions } from "../services/workflow-engine/adopted-jobs.js"
+import { DEAD_SEND_STOPPED_CODE } from "../lib/reconcile/dead-send.js"
 import { cancelInFlightChildJobs } from "../lib/reconcile/cancel-inflight-jobs.js"
 import { updateExecutionWithRetry } from "../lib/execution-writes.js"
 // Redis-free leaf (M-10a): the constants only, so importing THIS module never
@@ -1366,9 +1368,17 @@ export async function processWorkflowExecution(job: Job<WorkflowExecutionJob>): 
     // forward as done). No-op on a first pick. See cancelInFlightChildJobs for
     // the residual-race note. A child still waiting for a concurrency slot
     // (`queued`) is adopted too, keeping its place in line and the time it
-    // has waited (`adoptQueued`), never cancelled and re-dispatched.
-    const { adoptable } = await cancelInFlightChildJobs(executionId, userId, { adoptLiveBudgetedRenders: true, adoptQueued: true })
+    // has waited (`adoptQueued`), never cancelled and re-dispatched. And every
+    // started run the stop rule leaves to finish is adopted by its owner — a
+    // node, or one iteration of a fan-out node (`adoptableIterations`, decided
+    // 2026-12-09) — so the resume waits for it instead of paying for it again.
+    const { adoptable, adoptableIterations, unstampedSlots } = await cancelInFlightChildJobs(executionId, userId, { adoptLiveBudgetedRenders: true, adoptQueued: true })
     if (adoptable.size > 0) ctx.adoptableJobs = adoptable
+    if (adoptableIterations.size > 0) ctx.adoptableIterations = adoptableIterations
+    // A row made before the sub-workflow stamp existed is matched as before it:
+    // the first node of its id to ask takes it, in any scope (decided 2026-12-09).
+    setAsideUnstampedAdoptions(ctx, unstampedSlots ?? new Set())
+    const topLevelNodeIds: ReadonlySet<string> = new Set(nodes.map((n) => n.id))
     // Jobs → owning node. Fan-out creates one job per iteration, so the
     // scalar nodeStates[node].jobId field would only remember the last one
     // and onJobProgress couldn't find earlier iterations.
@@ -1700,7 +1710,7 @@ export async function processWorkflowExecution(job: Job<WorkflowExecutionJob>): 
     // run here, before any node reserves a credit. Inert when the request set no
     // link. (`workers/orchestrator-video-links.ts`.) Skipped for a run claimed
     // `stopping` with nothing to finish: its first level boundary ends it.
-    if (!claimedStopping || (ctx.adoptableJobs?.size ?? 0) > 0) {
+    if (!claimedStopping || hasTopLevelAdoption(ctx, topLevelNodeIds)) {
       const fetched = await prepareVideoLinksForRun({
         userId,
         executionId,
@@ -1823,7 +1833,15 @@ export async function processWorkflowExecution(job: Job<WorkflowExecutionJob>): 
       // polled to their end, recorded and counted like a level's — and nothing
       // else is dispatched (`finishingAdopted`, the filter below). The executor
       // takes each entry as it adopts it, so the boundary after them settles.
-      finishingAdopted = controlStatus === "stopping" && (ctx.adoptableJobs?.size ?? 0) > 0
+      // A fan-out's adopted iterations (`ctx.adoptableIterations`) are not
+      // waited for here: running their node would dispatch its other items, so
+      // they finish in the owner's library, charged, and nothing runs again.
+      // Nor is a job adopted for a node INSIDE a sub-workflow (decided
+      // 2026-12-09), for the same reason: only a top-level node's adoption
+      // counts (`hasTopLevelAdoption`).
+      finishingAdopted = controlStatus === "stopping" && hasTopLevelAdoption(ctx, topLevelNodeIds)
+      // …and while it does, an adopted send that died is not run again (decided 2026-12-09).
+      ctx.finishingAdoptedOnly = finishingAdopted
       if (controlStatus === "cancelled" || (controlStatus === "stopping" && !finishingAdopted)) {
         ctx.cancelled = true
         await settleStepCharges()
@@ -1912,7 +1930,7 @@ export async function processWorkflowExecution(job: Job<WorkflowExecutionJob>): 
         if (nodeSubset && !nodeSubset.has(node.id)) return false
         if (nodeStates[node.id]?.status === "completed") return false
         // Stopping: only the adopted children of the current level are finished.
-        if (finishingAdopted && !ctx.adoptableJobs?.has(node.id)) return false
+        if (finishingAdopted && !hasAdoptionForTopLevelNode(ctx, node.id)) return false
         return true
       })
 
@@ -2286,9 +2304,51 @@ export async function processWorkflowExecution(job: Job<WorkflowExecutionJob>): 
         totalCreditsUsed: totalCredits,
       })
 
+      // A step whose adopted send died found the run already ended — another
+      // writer (a sweep onto a live run) wrote its end (decided 2026-12-09).
+      // This attempt ends here and writes no status over that end: the run
+      // keeps the status, message and end time it has; the step keeps its own
+      // failed state (written above), its dead send refunded.
+      if (ctx.runAlreadyEnded) {
+        await settleStepCharges()
+        console.warn(`[orchestrator] execution ${executionId}: already ended by another writer — this attempt ends without writing a status over it`)
+        return
+      }
+
       // A Stop held back part of a tries-every stage: the run stops here, as a
       // Stop seen at a level boundary does (the nodes after it never run).
       if (stoppedMidLevel) {
+        await settleStepCharges()
+        await markExecutionCancelled(executionId, nodeStates, { completedNodes: completedCount, failedNodes: failedCount, totalCreditsUsed: totalCredits })
+        return
+      }
+
+      // A node whose adopted send died and was refunded, and not run again
+      // because the run was stopped (decided 2026-12-09), was ended by the
+      // Stop, not by a failure: when that is every failure of the level, the
+      // run ends as the Stop it is — discarded when it was discarded,
+      // cancelled otherwise, never failed.
+      const failedStates = Object.values(nodeStates).filter((s) => s?.status === "failed")
+      if (failedCount > 0 && failedStates.length > 0 && failedStates.every((s) => s.errorCode === DEAD_SEND_STOPPED_CODE)) {
+        // Discard Run keeps its own status and event (the canvas detaches on
+        // it), as the level boundary's discarded branch writes them.
+        const stoppedAs = await checkExecutionControl(executionId)
+        if (stoppedAs === "discarded") {
+          await updateExecution(executionId, {
+            status: "discarded",
+            node_states: nodeStates,
+            completed_at: new Date().toISOString(),
+          })
+          emitExecutionEvent({
+            type: "execution:discarded",
+            executionId,
+            nodeStates: { ...nodeStates },
+            completedNodes: completedCount,
+            failedNodes: failedCount,
+            totalCreditsUsed: totalCredits,
+          })
+          return
+        }
         await settleStepCharges()
         await markExecutionCancelled(executionId, nodeStates, { completedNodes: completedCount, failedNodes: failedCount, totalCreditsUsed: totalCredits })
         return

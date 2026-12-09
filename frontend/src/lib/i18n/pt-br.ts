@@ -11847,6 +11847,7 @@ export const ptBR: ChromeDict = {
   "nodeRun.tightenReviewListDriven": "Revisar antes de renderizar não está disponível quando o nó roda uma vez por item da lista — desative para rodar a lista.",
   "nodeRun.stoppedFinishing": "Parado. Esta etapa já tinha sido enviada ao modelo, então ela vai terminar em Minha biblioteca e será cobrada.",
   "nodeRun.timedOutFinishing": "A espera foi interrompida. Esta etapa já tinha sido enviada ao modelo, então ela vai terminar em Minha biblioteca e será cobrada.",
+  "nodeRun.stoppedNotRerun": "Parado. A solicitação desta etapa foi enviada, mas nenhum resultado pode chegar, então os créditos foram devolvidos. Ela não foi executada de novo porque a execução foi parada.",
   "nodeRun.usecaseListDriven": "{label} aceita uma única gravação. Use uma execução separada do fluxo de trabalho para cada gravação.",
   "nodeRun.usecaseListDrivenEpisode": "{label} aceita as gravações de uma única conversa. Use uma execução separada do fluxo de trabalho para cada episódio.",
   "nodeRun.clipPackNoneRendered": "Não foi possível renderizar nenhum dos clipes ({count}): {reason}.",

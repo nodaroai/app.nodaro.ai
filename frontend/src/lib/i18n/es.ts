@@ -11847,6 +11847,7 @@ export const es: ChromeDict = {
   "nodeRun.tightenReviewListDriven": "«Revisar antes de renderizar» no está disponible cuando el nodo se ejecuta una vez por elemento de la lista — desactívalo para ejecutar la lista.",
   "nodeRun.stoppedFinishing": "Detenido. Este paso ya se había enviado al modelo, así que terminará en Mi biblioteca y se cobrará.",
   "nodeRun.timedOutFinishing": "Se dejó de esperar. Este paso ya se había enviado al modelo, así que terminará en Mi biblioteca y se cobrará.",
+  "nodeRun.stoppedNotRerun": "Detenido. La solicitud de este paso se envió, pero no puede llegar ningún resultado, así que se devolvieron los créditos. No se volvió a ejecutar porque la ejecución se detuvo.",
   "nodeRun.usecaseListDriven": "{label} admite una sola grabación. Usa una ejecución del flujo de trabajo independiente para cada grabación.",
   "nodeRun.usecaseListDrivenEpisode": "{label} admite las grabaciones de una sola conversación. Usa una ejecución del flujo de trabajo independiente para cada episodio.",
   "nodeRun.clipPackNoneRendered": "No se pudo renderizar ninguno de los clips ({count}): {reason}.",
