@@ -155,17 +155,38 @@ export async function stageReplica(replica: TtsReplica, signal?: AbortSignal): P
 
 /**
  * The sentence for a clone KIE refused, from its failure text — never that
- * text itself. Probed 2026-11-13: an AI-made consent recording fails with
+ * text itself — naming which requirement failed, so the caller knows what to
+ * record again. Probed 2026-11-13: an AI-made consent recording fails with
  * "Invalid consent audio."; 3.8 Flash-Lite with "Inline voice sample
- * replication is not supported" (it is not offered there). A refused clone is
+ * replication is not supported" (it is not offered there). Also answered (a
+ * 422): "Voice sample and consent audio do not match." A refused clone is
  * charged nothing by KIE.
  */
 export function replicaRefusalMessage(providerText: string): string {
+  if (REFUSED_AS_MISMATCH.test(providerText) && NAMES_A_RECORDING.test(providerText)) return REPLICA_MISMATCH_MESSAGE
   if (/consent/i.test(providerText)) {
-    return "The consent recording was not accepted. It must be the voice's owner, recorded (not AI-generated), reading the consent sentence in the same room and on the same microphone as the reference recording."
+    return INVALID_WORDING.test(providerText) ? REPLICA_CONSENT_INVALID_MESSAGE : REPLICA_CONSENT_MESSAGE
   }
-  return "The voice recordings were not accepted. Both must be real recordings of the same adult (not AI-generated), each a WAV file, the reference 10–30 seconds of natural speech."
+  return REPLICA_RECORDINGS_MESSAGE
 }
+
+/** The two recordings were not heard as one voice: "do not match", "doesn't match", "mismatch". */
+const REFUSED_AS_MISMATCH = /mis-?match|\b(?:do|does|did)(?:\s+not|n['’]t)\s+match\b/i
+/** A text about the recordings: the consent audio, the voice sample, the reference or source audio. */
+const NAMES_A_RECORDING = /consent|sample|reference|source|recording/i
+/** The consent recording itself refused: "Invalid consent audio.", "consent audio is not valid". */
+const INVALID_WORDING = /\binvalid\b|\bnot\s+valid\b/i
+
+const REPLICA_MISMATCH_MESSAGE =
+  "The consent recording and the reference recording did not match as the same voice. " +
+  "Record both in one session: the same person, in the same room, on the same microphone at the same distance, " +
+  `with neither file edited or processed on its own (no noise removal, enhancement, speed or pitch change, or re-encoding), and the reference ${REPLICA_SOURCE_MIN_SEC}–${REPLICA_SOURCE_MAX_SEC} seconds of natural speech.`
+const REPLICA_CONSENT_INVALID_MESSAGE =
+  "The consent recording itself was not accepted. It must be a real recording (not AI-generated) of the voice's owner reading the consent sentence."
+const REPLICA_CONSENT_MESSAGE =
+  "The consent recording was not accepted. It must be the voice's owner, recorded (not AI-generated), reading the consent sentence in the same room and on the same microphone as the reference recording."
+const REPLICA_RECORDINGS_MESSAGE =
+  `The voice recordings were not accepted. Both must be real recordings of the same adult (not AI-generated), each a WAV file, the reference ${REPLICA_SOURCE_MIN_SEC}–${REPLICA_SOURCE_MAX_SEC} seconds of natural speech.`
 
 /**
  * A request as its job row records it: a one-off clone's recording links taken
